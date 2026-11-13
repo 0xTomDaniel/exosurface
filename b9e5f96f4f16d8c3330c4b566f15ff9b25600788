@@ -1,0 +1,11 @@
+{
+ "tier": "full",
+ "head": "b9e5f96f4f16d8c3330c4b566f15ff9b25600788",
+ "branch": "gh247",
+ "clean": true,
+ "gate_config": "5d2331e758d7e0034594be8ae45b754a3e1cd0edffa6051ec8d28c15205a3e56",
+ "list": "absent",
+ "reason": "forced (--full); no fast recipe in this repo: its one gate is the full tier",
+ "seconds": 315.0,
+ "at": "2026-11-13T21:58:28Z"
+}
