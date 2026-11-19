@@ -1,0 +1,11 @@
+{
+ "tier": "full",
+ "head": "8dfaea91ef4ddd336ae2e0cde1e10d0d8ea341bc",
+ "branch": "gh213",
+ "clean": true,
+ "gate_config": "8e648086c821b3c3e52b3ff84d6be4ae53339fedf916d966a8dcac615f8f8d45",
+ "list": "absent",
+ "reason": "forced (--full); no fast recipe in this repo: its one gate is the full tier; pilot: no full pass recorded on gh213",
+ "seconds": 350.0,
+ "at": "2026-11-19T03:36:24Z"
+}
