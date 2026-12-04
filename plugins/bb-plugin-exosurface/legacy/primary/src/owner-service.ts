@@ -5,6 +5,7 @@ import { createServer, createConnection, type Socket } from 'node:net';
 import { existsSync, mkdirSync, chmodSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import { replayJournalSuffix } from './journal.ts';
+import { viewEvent } from './view-event.ts';
 import { requireLocal } from './local-config.ts';
 import { HOME, CANONICAL_HOME, CANONICAL_PROFILE, PI_CLI, VAULT, load, save, binding, threadProfile, threadPagesHome } from './state.ts';
 import { PiRpc } from './pi-rpc.ts';
@@ -101,13 +102,13 @@ function onEvent(lane: Lane, e: any) {
     lane.streaming = false; checkpoint = ++lane.sequence;
     lane.checkpoints.set(checkpoint, size(lane.sessionFile)); state();
   }
-  outgoing(lane, e, checkpoint);
+  outgoing(lane, viewEvent(e), checkpoint);
 }
 
 // Read only the unprojected suffix of the authoritative native journal. No extra
 // full-content journal, full-history RPC frame, or old-conversation replay.
 function replayJournal(lane: Lane, socket: Socket, through: number) {
-  return replayJournalSuffix(lane.sessionFile, lane.acknowledged, through, event => write(socket, { kind: 'event', event })).opened;
+  return replayJournalSuffix(lane.sessionFile, lane.acknowledged, through, event => { write(socket, { kind: 'event', event: viewEvent(event) }); }).opened;
 }
 
 /** Starts a thread's own Pi on its own profile. Never takes over a profile another process holds. */

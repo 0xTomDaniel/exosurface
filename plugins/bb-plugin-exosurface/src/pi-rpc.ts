@@ -23,13 +23,17 @@ this.event = event;
 this.lost = lost;
 
     this.child = spawn(process.execPath, [cli, '--mode', 'rpc', ...args], { cwd, env, stdio: 'pipe' });
+    // Pi emits whole tool results and turn snapshots, including base64 images.
+    // Bound each JSONL record, not the combined contents of a stdout chunk.
+    const MAX_FRAME_LENGTH = 64 * 1024 * 1024;
+    const refuseOversize = () => { this.fail(new Error('Pi RPC frame exceeded 64 MiB character limit')); this.child.kill(); };
     let buffer = '';
     this.child.stdout.setEncoding('utf8');
     this.child.stdout.on('data', (chunk: string) => {
       buffer += chunk;
-      if (buffer.length > 8_000_000) { this.fail(new Error('Pi RPC frame exceeded spike bound')); this.child.kill(); return; }
       let at: number;
       while ((at = buffer.indexOf('\n')) >= 0) {
+        if (at > MAX_FRAME_LENGTH) { refuseOversize(); return; }
         const line = buffer.slice(0, at).replace(/\r$/, ''); buffer = buffer.slice(at + 1);
         try {
           const message: unknown = JSON.parse(line);
@@ -45,6 +49,7 @@ this.lost = lost;
           } else this.event(message);
         } catch { this.fail(new Error('Invalid Pi RPC record or event translation')); this.child.kill(); return; }
       }
+      if (buffer.length > MAX_FRAME_LENGTH) refuseOversize();
     });
     // Drain diagnostics without retaining or printing provider output/credentials.
     this.child.stderr.resume();
