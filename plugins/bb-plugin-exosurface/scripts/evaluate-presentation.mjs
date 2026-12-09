@@ -7,7 +7,9 @@
 // node --experimental-transform-types scripts/evaluate-presentation.mjs \
 //   --root /tmp/PRIVATE --origin http://127.0.0.1:PORT --cdp http://127.0.0.1:CDP \
 //   --bb-cli /absolute/bb.js --thread THREAD --case status --phase before \
-//   --out /absolute/artifacts --send
+//   --out /absolute/artifacts --provider openai --model gpt-6.2-sol --thinking medium \
+//   --pi-config ~/.pi/agent --send
+// --pi-config is the box's Pi agent dir, read only for the provider's baseUrl and api (never its keys).
 // Omit --send for a capture-only artifact smoke. Never use a shared/production root.
 import assert from 'node:assert/strict';
 import { parseArgs } from 'node:util';
@@ -25,13 +27,15 @@ const { values } = parseArgs({ options: {
   root: { type: 'string' }, origin: { type: 'string' }, cdp: { type: 'string' }, 'bb-cli': { type: 'string' }, thread: { type: 'string' },
   case: { type: 'string' }, phase: { type: 'string' }, out: { type: 'string' }, 'expected-session': { type: 'string' },
   'turn-timeout-ms': { type: 'string' }, 'installed-plugin-root': { type: 'string' },
+  provider: { type: 'string' }, model: { type: 'string' }, thinking: { type: 'string' }, 'pi-config': { type: 'string' },
   send: { type: 'boolean', default: false },
   'capture-existing': { type: 'boolean', default: false },
 } });
-/** @param {'root' | 'origin' | 'cdp' | 'bb-cli' | 'thread' | 'case' | 'phase' | 'out'} key */
+/** @param {'root' | 'origin' | 'cdp' | 'bb-cli' | 'thread' | 'case' | 'phase' | 'out' | 'provider' | 'model' | 'thinking' | 'pi-config'} key */
 const required = key => { const value = values[key]; assert.ok(value, `--${key} required`); return value; };
 const rootArg = required('root'), origin = required('origin'), cdp = required('cdp'), bbCli = required('bb-cli'), threadId = required('thread');
 const caseId = required('case'), phase = required('phase'), outDir = required('out');
+const provider = required('provider'), modelId = required('model'), thinking = required('thinking'), boxPiConfig = required('pi-config');
 const send = values.send, captureExisting = values['capture-existing'], expectedSession = values['expected-session'];
 assert.ok(['before', 'after'].includes(phase), '--phase before|after');
 assert.ok(!(send && captureExisting), 'capture-existing never sends');
@@ -54,6 +58,15 @@ const save = (name, data) => { writeFileSync(join(output, name), typeof data ===
 const hash = file => createHash('sha256').update(readFileSync(file)).digest('hex');
 /** @param {string} file */
 const readJson = file => z.unknown().parse(JSON.parse(readFileSync(file, 'utf8')));
+// The expected route comes from the box's Pi configuration for this provider, never a literal: baseUrl from
+// models.json, api from the provider's own api, else its model entry, else the Pi model catalog (models-store.json).
+const routeModel = z.object({ id: z.string(), api: z.string().optional() });
+const boxProvider = z.object({ providers: z.record(z.string(), z.object({ baseUrl: z.string().optional(), api: z.string().optional(), models: z.array(routeModel).optional() })) }).parse(readJson(join(boxPiConfig, 'models.json'))).providers[provider];
+assert.ok(boxProvider?.baseUrl, `box Pi config has no baseUrl for provider ${provider}`);
+const catalog = z.record(z.string(), z.object({ models: z.array(routeModel) })).parse(readJson(join(boxPiConfig, 'models-store.json')));
+const expectedApi = boxProvider.api ?? boxProvider.models?.find(m => m.id === modelId)?.api ?? catalog[provider]?.models.find(m => m.id === modelId)?.api;
+assert.ok(expectedApi, `box Pi config names no api for ${provider}/${modelId}`);
+const expectedRoute = { provider, model: modelId, api: expectedApi, baseUrl: boxProvider.baseUrl, thinking };
 const env = { HOME: join(root, 'h'), TMPDIR: join(root, 't'), PATH: process.env['PATH'], BB_DATA_DIR: join(root, 'bb'), BB_SERVER_URL: origin, GOMAXPROCS: '2', NODE_OPTIONS: '--max-old-space-size=1536' };
 /** @param {string[]} args @returns {unknown} */
 function bb(args) {
@@ -97,16 +110,16 @@ function passiveState() {
   assert.ok(lane?.ready, 'retained lane must be ready');
   assert.ok(lane.piPid, 'retained lane must name its Pi process');
   process.kill(all.ownerPid, 0); process.kill(lane.piPid, 0);
-  const configured = z.object({ providers: z.object({ openai: z.object({ baseUrl: z.string().optional() }).optional() }).optional() }).parse(readJson(join(root, 's/pi-config/models.json')));
+  const configured = z.object({ providers: z.record(z.string(), z.object({ baseUrl: z.string().optional() })) }).parse(readJson(join(root, 's/pi-config/models.json')));
   let journalMessageCount = 0;
   try { journalMessageCount = jsonl(info.sessionFile, entrySchema).filter(e => e.type === 'message').length; }
   catch (error) { if (!missing(error)) throw error; }
-  return { model: info.model, configuredBaseUrl: configured.providers?.openai?.baseUrl,
+  return { model: info.model, configuredBaseUrl: configured.providers[provider]?.baseUrl,
     thinkingLevel: info.thinking, sessionId: info.sessionId, sessionFile: info.sessionFile,
     ready: lane.ready, streaming: lane.streaming, journalMessageCount, ownerUpdatedAt: all.updatedAt,
     observation: 'Passive runtime-info + owner state + journal metadata. NOT native get_state. Native pending queue is not exposed or claimed.' };
 }
-const passiveSchema = z.object({ model: z.object({ provider: z.literal('openai'), id: z.literal('gpt-6.1-sol'), api: z.literal('openai-responses') }), configuredBaseUrl: z.literal('https://tom-cliproxy.exe.xyz/v1'), thinkingLevel: z.literal('high'), sessionId: z.string(), sessionFile: z.string(), ready: z.boolean(), streaming: z.boolean(), journalMessageCount: z.number(), ownerUpdatedAt: z.string(), observation: z.string() });
+const passiveSchema = z.object({ model: z.object({ provider: z.literal(provider), id: z.literal(modelId), api: z.literal(expectedApi) }), configuredBaseUrl: z.literal(expectedRoute.baseUrl), thinkingLevel: z.literal(thinking), sessionId: z.string(), sessionFile: z.string(), ready: z.boolean(), streaming: z.boolean(), journalMessageCount: z.number(), ownerUpdatedAt: z.string(), observation: z.string() });
 const threadSchema = z.object({ thread: z.object({ id: z.string(), status: z.string(), queuedMessageCount: z.number() }) });
 const blockSchema = z.object({ working: z.boolean(), said: z.string(), words: z.string() });
 /** @typedef {z.infer<typeof passiveSchema>} Passive @typedef {z.infer<typeof threadSchema>} Thread @typedef {z.infer<typeof eventSchema>} BBEvent */
@@ -148,7 +161,7 @@ let evaluate;
 // chrome-remote-interface has no per-command deadline; bound each command as the driver did.
 /** @template T @param {Promise<T>} command @param {string} what @returns {Promise<T>} */
 const bounded = (command, what) => Promise.race([command, sleep(5000, undefined, { ref: false }).then(() => { throw Error(`CDP ${what} timeout`); })]);
-const manifest = { run, phase, case: fixture, send, started: new Date().toISOString(), plugin, root, origin, thread: threadId, review: 'Pending independent GPT qualitative judgment. Counts and instruction checks are not semantic quality verdicts.', boundary: 'Installed private BB in Chrome, not native Electron, not full-wire or independently built dist equivalence. Fixture-only observational extension.' };
+const manifest = { run, phase, case: fixture, send, started: new Date().toISOString(), plugin, root, origin, thread: threadId, expectedRoute, review: 'Pending independent GPT qualitative judgment. Counts and instruction checks are not semantic quality verdicts.', boundary: 'Installed private BB in Chrome, not native Electron, not full-wire or independently built dist equivalence. Fixture-only observational extension.' };
 try {
   save('input.json', fixture);
   /** @param {string[]} args @param {string} [cwd] */
@@ -201,7 +214,7 @@ try {
   const navigationEvents = events(bb(['thread', 'log', threadId])).filter(e => e.seq > navigationCursor);
   save('navigation-events.json', { cursor: navigationCursor, events: navigationEvents });
   assert.ok(!navigationEvents.some(e => ['client/turn/requested', 'turn/started', 'turn/input/accepted'].includes(e.type)), 'surface selection must not request or accept a turn');
-  const choice = z.object({ provider: z.literal('openai'), model: z.literal('gpt-6.1-sol'), thinking: z.literal('high') });
+  const choice = z.object({ provider: z.literal(provider), model: z.literal(modelId), thinking: z.literal(thinking) });
   const config = z.object({ namer: choice }).parse(readJson(join(root, 'h/.config/exo/exosurface.json')));
   // Overview caches the thread list for60s and can omit a newly created target.
   // Require the exact target's existing public workspace readiness instead.
@@ -213,9 +226,9 @@ try {
   save('target-ready-source.json', { source: 'exact public workspace plus canonical binding, not cached overview membership', threadId: workspaceBefore.threadId, ready: workspaceBefore.ready, ...targetBinding });
   const roles = z.object({ compactor: choice, subagent: choice }).parse(readJson(join(root, 'o/profiles', profile, 'config.json')));
   save('model-role-metadata.json', { profile, namer: config.namer, ...roles });
-  const authResult = spawnSync(process.execPath, [...PARENT_WATCH, join(plugin, 'node_modules/@earendil-works/pi-coding-agent/dist/bundle/cli.js'), 'auth', 'check', '--provider', 'openai', '--json', '--no-refresh'], { env: { ...env, PI_CODING_AGENT_DIR: join(root, 's/pi-config') }, encoding: 'utf8', timeout: 10000 });
+  const authResult = spawnSync(process.execPath, [...PARENT_WATCH, join(plugin, 'node_modules/@earendil-works/pi-coding-agent/dist/bundle/cli.js'), 'auth', 'check', '--provider', provider, '--json', '--no-refresh'], { env: { ...env, PI_CODING_AGENT_DIR: join(root, 's/pi-config') }, encoding: 'utf8', timeout: 10000 });
   assert.equal(authResult.status, 0, 'supported no-refresh auth readiness failed');
-  const ready = z.object({ status: z.literal('ready'), provider: z.literal('openai'), authType: z.string() }).parse(JSON.parse(authResult.stdout));
+  const ready = z.object({ status: z.literal('ready'), provider: z.literal(provider), authType: z.string() }).parse(JSON.parse(authResult.stdout));
   save('auth-readiness-metadata.json', ready);
   const before = passiveSchema.parse(passiveState());
   assert.equal(targetBinding.sessionFile, before.sessionFile, 'binding and passive runtime must identify the same journal');
@@ -300,8 +313,9 @@ try {
     assert.ok(!block.working, 'never label a working screenshot settled');
     // HTML paragraph layout changes whitespace in textContent. Compare the
     // browser's visible text with whitespace normalized, not Markdown source bytes.
+    // The reply renders its Markdown: emphasis, code and heading/list markers are not visible text.
     /** @param {string} text */
-    const visibleWords = text => text.trim().split(/\s+/).join(' ');
+    const visibleWords = text => text.replaceAll(/[*_`]/g, '').replaceAll(/^\s*(?:#{1,6}|[-+]|\d+\.)\s+/gm, '').trim().split(/\s+/).join(' ');
     assert.ok(await settled(async () => visibleWords(z.string().parse(await evaluateIn('document.querySelector("[data-exo-reply]")?.innerText ?? ""'))) === visibleWords(block.words), 10000, 100), 'rendered reply must match settled public reply');
   }
   const after = passiveSchema.parse(passiveState()), threadAfter = threadSchema.parse(bb(['thread', 'show', threadId]));
@@ -317,7 +331,7 @@ try {
   if (!stillUnpersisted) assert.equal(realpathSync(after.sessionFile), after.sessionFile, 'persisted journal must remain canonical');
   const entries = stillUnpersisted ? [] : jsonl(after.sessionFile, entrySchema).slice(prior);
   const metadata = entries.flatMap(r => r.message?.role === 'assistant' ? [{ id: r.id, provider: r.message.provider, model: r.message.model, api: r.message.api, stopReason: r.message.stopReason, timestamp: r.message.timestamp, recordedAt: r.timestamp, usage: r.message.usage }] : []);
-  if (capturesResponse) { assert.ok(metadata.length && metadata.at(-1)?.stopReason === 'stop', 'completed actual assistant required'); for (const m of metadata) assert.ok(m.provider === 'openai' && m.model === 'gpt-6.1-sol' && m.api === 'openai-responses', 'actual assistant metadata must be GPT-only'); }
+  if (capturesResponse) { assert.ok(metadata.length && metadata.at(-1)?.stopReason === 'stop', 'completed actual assistant required'); for (const m of metadata) assert.ok(m.provider === provider && m.model === modelId && m.api === expectedApi, `actual assistant metadata must be ${provider}/${modelId} on ${expectedApi} only`); }
   save('assistant-metadata.json', metadata);
   const eventsAfter = events(bb(['thread', 'log', threadId])).filter(e => e.seq > lastSequence);
   save('accepted-turn-events.json', eventsAfter);
@@ -333,7 +347,7 @@ try {
   let recorded = [];
   try { recorded = jsonl(hookFile, requestSchema); } catch (e) { if (capturesResponse || !missing(e)) throw e; }
   const requests = recorded.slice(captureExisting ? 0 : hookBefore).filter(r => r.sessionId === after.sessionId && (!captureSince || Date.parse(r.at) >= captureSince));
-  if (capturesResponse) assert.ok(requests.length && requests.every(r => r.sessionId === after.sessionId && r.provider === 'openai' && r.model === 'gpt-6.1-sol' && r.thinking === 'high' && r.presentation.length > 0 && r.tools.length > 0), 'matching actual observational request required');
+  if (capturesResponse) assert.ok(requests.length && requests.every(r => r.sessionId === after.sessionId && r.provider === provider && r.model === modelId && r.api === expectedApi && r.thinking === thinking && r.presentation.length > 0 && r.tools.length > 0), 'matching actual observational request required');
   save('delivered-presentation.json', requests);
   save('visible.txt', await evaluateIn('document.body.innerText'));
   const dimensions = z.object({ height: z.number(), total: z.number() }).parse(await evaluateIn('(()=>{const e=document.querySelector("main.exo-canvas");return {height:e.clientHeight,total:e.scrollHeight}})()'));
