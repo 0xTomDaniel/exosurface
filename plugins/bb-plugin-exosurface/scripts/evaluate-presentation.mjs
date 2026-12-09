@@ -311,12 +311,28 @@ try {
   if (capturesResponse) {
     assert.equal(block.said, fixture.prompt, 'captured response must be the original case prompt');
     assert.ok(!block.working, 'never label a working screenshot settled');
-    // HTML paragraph layout changes whitespace in textContent. Compare the
-    // browser's visible text with whitespace normalized, not Markdown source bytes.
-    // The reply renders its Markdown: emphasis, code and heading/list markers are not visible text.
+    // Expected text comes from the surface's own renderer: bb's plugin runtime Markdown (what
+    // exo-turn.tsx's <Markdown> resolves to), rendered in this page beside the reply, at its width,
+    // then removed. Both sides are browser innerText; only layout whitespace is normalized.
+    const renderExpected = `(async content => {
+      const rt = globalThis.__bbPluginRuntime, reply = document.querySelector('[data-exo-reply]');
+      if (!rt?.pluginSdkApp?.Markdown || !rt.reactDomClient || !rt.react) throw Error('bb plugin runtime Markdown renderer unavailable');
+      if (!reply) throw Error('Exo reply missing');
+      if (!content.trim()) return '';
+      const host = document.createElement('div'); host.className = reply.className; host.setAttribute('aria-hidden', 'true');
+      host.style.cssText = 'position:absolute;left:-100000px;top:0;width:' + reply.clientWidth + 'px';
+      document.body.append(host); const root = rt.reactDomClient.createRoot(host);
+      try {
+        root.render(rt.react.createElement(rt.pluginSdkApp.Markdown, { content }));
+        let last = null;
+        for (let i = 0; i < 100; i++) { await new Promise(r => setTimeout(r, 100)); const now = host.innerText; if (now.trim() && now === last) return now; last = now; }
+        throw Error('bb Markdown renderer did not settle');
+      } finally { root.unmount(); host.remove(); }
+    })(${JSON.stringify(block.words)})`;
     /** @param {string} text */
-    const visibleWords = text => text.replaceAll(/[*_`]/g, '').replaceAll(/^\s*(?:#{1,6}|[-+]|\d+\.)\s+/gm, '').trim().split(/\s+/).join(' ');
-    assert.ok(await settled(async () => visibleWords(z.string().parse(await evaluateIn('document.querySelector("[data-exo-reply]")?.innerText ?? ""'))) === visibleWords(block.words), 10000, 100), 'rendered reply must match settled public reply');
+    const layout = text => text.trim().split(/\s+/).join(' ');
+    const expectedReply = layout(z.string().parse(await evaluateIn(renderExpected)));
+    assert.ok(await settled(async () => layout(z.string().parse(await evaluateIn('document.querySelector("[data-exo-reply]")?.innerText ?? ""'))) === expectedReply, 10000, 100), 'rendered reply must match settled public reply');
   }
   const after = passiveSchema.parse(passiveState()), threadAfter = threadSchema.parse(bb(['thread', 'show', threadId]));
   if (capturesResponse) assert.ok(idle(after, threadAfter), 'successful submitted turn must finish idle');
