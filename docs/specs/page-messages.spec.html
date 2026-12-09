@@ -1,0 +1,109 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Page messages: every page drawn in A2UI 1.0, earlier pages read as stored - Exosurface spec</title>
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="./.style/spec.css">
+<script defer src="./.viz/runtime.js"></script>
+</head>
+<body>
+<article class="spec" data-spec-version="1" data-spec-contract="shaped-sections-v1">
+
+<header data-anchor="header">
+<h1 data-anchor="title">Page messages: every page drawn in A2UI 1.0, earlier pages read as stored</h1>
+<p class="lede" data-anchor="context">Exo writes pages in the snapshot format; Exosurface turns them into page messages, the A2UI messages a page is stored, drawn and pressed in.
+Page messages follow <a href="https://a2ui.org/specification/v1.0-a2ui/">A2UI 1.0</a>, drawn by the official A2UI packages with Exo's catalog of blocks.
+Page versions stored in A2UI v0.9.1 stay exactly as stored and are turned into A2UI 1.0 as they are read, so one renderer and one catalog draw every page.</p>
+<p data-anchor="vocabulary">Vocabulary follows the glossary: page, block, version, page history, kept page, Exo block, snapshot format, page messages, press. Exo's own blocks are named here by what the person sees: note, meter, timeline, table, chart, flow diagram and collapsible group.</p>
+</header>
+
+<section data-spec-section="user-stories" data-anchor="user-stories" id="user-stories">
+<h2>User stories</h2>
+<p data-user-story data-user-facing="true" data-guided-journey="no" data-anchor="story-earlier-pages">As a person, every page and every earlier version I have, whatever A2UI version it was stored in, opens and works as it did when it was made, so nothing I made with Exo is lost or changed.</p>
+<p data-user-story data-user-facing="true" data-guided-journey="no" data-anchor="story-kept-refresh">As a person, Exo refreshes a kept page stored in an earlier A2UI version like any other kept page, with no error, so my kept pages stay alive.</p>
+<p data-user-story data-user-facing="true" data-guided-journey="no" data-anchor="story-formatted-blocks">As a person, formatting in a table, a timeline or a flow diagram shows the way it does in page text, and a flow diagram shows the whole text of each step, so what Exo writes reads as it meant it.</p>
+<p data-user-story data-user-facing="true" data-guided-journey="no" data-anchor="story-screen-reader">As a person using a screen reader, every labelled field and button on a page is read out by its label, so I can fill in and press what Exo offers.</p>
+<p data-user-story data-user-facing="false" data-anchor="story-current-a2ui">As a maintainer, every page message Exosurface writes and draws is A2UI 1.0, drawn by the official A2UI packages with no fork, so Exosurface stays on the supported A2UI release.</p>
+</section>
+
+<section data-spec-section="acceptance" data-acceptance-scope="traceability" data-anchor="acceptance" id="acceptance">
+<h2>Acceptance criteria</h2>
+<p data-acceptance-criterion data-anchor="acceptance-earlier-page-opens" data-story="story-earlier-pages"><span data-acceptance-scenario>Given a person with a surface whose page history holds a page stored in A2UI v0.9.1 with a heading, a paragraph, a note, a table and a filled-in text field (a fixture must be added to provide it), When the person opens that page from the page history,</span> <span data-acceptance-observable>Then the page shows the heading as a heading, the paragraph, the note, the table and the text field with its value, as they were stored.</span></p>
+<p data-acceptance-criterion data-anchor="acceptance-earlier-version-opens" data-story="story-earlier-pages"><span data-acceptance-scenario>Given a person on a surface with a page Exo changed twice, both versions stored in A2UI v0.9.1 (a fixture must be added to provide it), When the person opens the surface's activity, then opens the page's earlier version from it,</span> <span data-acceptance-observable>Then the page shows as it was at that version, marked as an earlier version.</span></p>
+<p data-acceptance-criterion data-anchor="acceptance-earlier-page-press" data-story="story-earlier-pages"><span data-acceptance-scenario>Given a person on a page stored in A2UI v0.9.1 with a button (a fixture must be added to provide it), When the person presses the button, then waits until Exo finishes its turn,</span> <span data-acceptance-observable>Then the top of the page shows the button's label as the person's bubble, and the page carries Exo's answer to the press.</span></p>
+<p data-acceptance-criterion data-anchor="acceptance-earlier-kept-refresh" data-story="story-kept-refresh"><span data-acceptance-scenario>Given a person on a surface with a kept page stored in A2UI v0.9.1 (a fixture must be added to provide it), When the person asks Exo to update the kept page, then waits until Exo finishes its turn,</span> <span data-acceptance-observable>Then the kept page shows the update, the page strip lists it once, and the surface shows no error.</span></p>
+<p data-acceptance-criterion data-anchor="acceptance-new-page-headings" data-story="story-earlier-pages story-current-a2ui"><span data-acceptance-scenario>Given a person on a surface, When the person asks Exo for a page with a heading and a paragraph with bold words, then waits until Exo finishes its turn,</span> <span data-acceptance-observable>Then the new page shows the heading as a heading and the bold words in bold, with no Markdown marks shown.</span></p>
+<p data-acceptance-criterion data-anchor="acceptance-stored-current" data-story="story-current-a2ui"><span data-acceptance-scenario>Given Exo on a surface, When Exo draws a page, then changes it,</span> <span data-acceptance-observable>Then every page message stored for both versions is A2UI 1.0, valid against the published A2UI 1.0 schema and Exo's catalog; no screen shows it.</span></p>
+<p data-acceptance-criterion data-anchor="acceptance-stored-untouched" data-story="story-earlier-pages"><span data-acceptance-scenario>Given a person with page versions stored in A2UI v0.9.1 (a fixture must be added to provide it), When the person opens each of them,</span> <span data-acceptance-observable>Then every stored version stays exactly as it was stored; no screen shows it.</span></p>
+<p data-acceptance-criterion data-anchor="acceptance-table-formatting" data-story="story-formatted-blocks"><span data-acceptance-scenario>Given a person with a page holding a table whose cells have bold words (a fixture must be added to provide it), When the person opens that page,</span> <span data-acceptance-observable>Then the table shows those words in bold, with no asterisks shown.</span></p>
+<p data-acceptance-criterion data-anchor="acceptance-flow-whole-text" data-story="story-formatted-blocks"><span data-acceptance-scenario>Given a person with a page holding a flow diagram whose steps have labels and details as long as a step allows (a fixture must be added to provide it), When the person opens that page,</span> <span data-acceptance-observable>Then every step of the flow diagram shows its whole label and detail, none cut off.</span></p>
+<p data-acceptance-criterion data-anchor="acceptance-field-name" data-story="story-screen-reader"><span data-acceptance-scenario>Given a person using a screen reader, on a page with a text field labelled by Exo, When the person moves focus to the text field,</span> <span data-acceptance-observable>Then the screen reader reads the field's label.</span></p>
+<p data-acceptance-criterion data-anchor="acceptance-button-name" data-story="story-screen-reader"><span data-acceptance-scenario>Given a person using a screen reader, on a page with a button, When the person moves focus to the button,</span> <span data-acceptance-observable>Then the screen reader reads the button's label.</span></p>
+</section>
+
+<section data-spec-section="modular-boundaries" data-anchor="modular-boundaries" id="modular-boundaries">
+<h2>Modular boundaries</h2>
+<p data-modular-boundary data-anchor="boundary-page-messages"><span data-boundary-responsibility>Page messages own turning what Exo writes into A2UI 1.0 page messages, checking them before a version is stored, and reading every stored version, whatever A2UI version it was stored in, as A2UI 1.0.</span> <span data-boundary-seam>Caller-facing seam: one writer that takes a page change from the snapshot format and returns its A2UI 1.0 messages, and one reader that takes a stored version and returns its A2UI 1.0 messages.</span> <span data-boundary-dependency>Dependency direction: self-contained; it depends on no host, such as BB, and on no renderer, and pages and the page renderer depend on it.</span> <span data-boundary-scope>Observable scope: the stored page versions and the messages every page is drawn from.</span></p>
+<p data-modular-boundary data-anchor="boundary-catalog"><span data-boundary-responsibility>Exo's catalog owns the blocks a page can hold and what each accepts.</span> <span data-boundary-seam>Caller-facing seam: one A2UI 1.0 catalog, read by page messages to check a page and by the page renderer to draw it.</span> <span data-boundary-dependency>Dependency direction: external provider, the official A2UI packages, whose 1.0 basic catalog it extends; page messages and the page renderer depend on it.</span> <span data-boundary-scope>Observable scope: which blocks a page shows.</span></p>
+<p data-modular-boundary data-anchor="boundary-renderer"><span data-boundary-responsibility>The page renderer owns drawing page messages, sending presses and page edits back as A2UI 1.0, and the one Markdown renderer for page text, block text and the words Exo ends a turn with in the Exo block.</span> <span data-boundary-seam>Caller-facing seam: a page's A2UI 1.0 messages in, the person's presses and edits out; Markdown text in, formatted text out.</span> <span data-boundary-dependency>Dependency direction: external provider, the official A2UI renderer packages, used unforked and unpatched; it depends on page messages and Exo's catalog, and the surface view depends on it.</span> <span data-boundary-scope>Observable scope: everything a page shows, and how the Exo block formats the words Exo ends a turn with.</span></p>
+</section>
+
+<section data-anchor="messages" id="messages">
+<h2>Page messages</h2>
+<figure data-anchor="messages-path">
+<h3 data-anchor="messages-path-heading">From what Exo writes to what the person sees</h3>
+<div class="rail-wrap"><div class="rail" data-anchor="messages-rail">
+<div data-anchor="rail-write"><span class="n">1 WRITE</span>Exo draws or changes a page in the snapshot format.</div>
+<div data-anchor="rail-store"><span class="n">2 STORE</span>Page messages turn it into A2UI 1.0, check it against Exo's catalog, and store it as the page's next version.</div>
+<div data-anchor="rail-read"><span class="n">3 READ</span>A stored version is read as A2UI 1.0; one stored in A2UI v0.9.1 is turned into A2UI 1.0 as it is read and never rewritten.</div>
+<div data-anchor="rail-draw"><span class="n">4 DRAW</span>The page renderer draws it with Exo's catalog; a press or an edit goes back as A2UI 1.0.</div>
+</div></div>
+<figcaption data-anchor="messages-path-caption">Every page takes this one path; no page skips the reader, whatever version it was stored in.</figcaption>
+</figure>
+<div class="clauses" data-anchor="messages-clauses">
+<p class="clause" data-anchor="messages-current"><span class="clause-id">M1</span> Every page message Exosurface writes, stores, draws or sends back from a press or an edit is <a href="https://a2ui.org/specification/v1.0-a2ui/">A2UI 1.0</a>, and a page is checked against the published A2UI 1.0 schema and Exo's catalog before its version is stored.</p>
+<p class="clause" data-anchor="messages-snapshot"><span class="clause-id">M2</span> Exo writes pages only in the snapshot format, never in A2UI; the snapshot format does not depend on the A2UI version.</p>
+<p class="clause" data-anchor="messages-as-stored"><span class="clause-id">M3</span> A page version stored in A2UI v0.9.1 is never rewritten: it is turned into A2UI 1.0 each time it is read, and shows the same blocks, text, headings, values and buttons it was stored with (<a href="../adr/0002-read-earlier-a2ui-pages-as-stored.md">ADR 0002</a>).</p>
+<p class="clause" data-anchor="messages-one-renderer"><span class="clause-id">M4</span> One renderer and one catalog, both A2UI 1.0, draw every page; Exosurface draws no page in another A2UI version.</p>
+<p class="clause" data-anchor="messages-official"><span class="clause-id">M5</span> The page renderer and Exo's catalog are built on the official A2UI packages, used unforked and unpatched.</p>
+<p class="clause" data-anchor="messages-no-error"><span class="clause-id">M6</span> Exo drawing, refreshing or redrawing a page, whatever version its earlier versions were stored in, never shows the person an error; a page keeps its identity across all of its versions.</p>
+</div>
+</section>
+
+<section data-anchor="catalog" id="catalog">
+<h2>Exo's catalog</h2>
+<div class="clauses" data-anchor="catalog-clauses">
+<p class="clause" data-anchor="catalog-blocks"><span class="clause-id">C1</span> Exo's catalog is the A2UI 1.0 basic catalog plus Exo's own blocks, in the table below; every block a page shows comes from it.</p>
+<p class="clause" data-anchor="catalog-markdown"><span class="clause-id">C2</span> Text in page text, notes, table cells, timeline items and flow diagram steps is Markdown, drawn by the one Markdown renderer that also draws the words Exo ends a turn with in the Exo block (<a href="./pages-and-activity.spec.html#exo-block-markdown">E12</a>), so Markdown marks never show as characters.</p>
+<p class="clause" data-anchor="catalog-headings"><span class="clause-id">C3</span> A heading on a page is drawn as a heading.</p>
+<p class="clause" data-anchor="catalog-flow-whole"><span class="clause-id">C4</span> A flow diagram step shows its whole label and detail, wrapping within the step instead of being cut off.</p>
+<p class="clause" data-anchor="catalog-names"><span class="clause-id">C5</span> A screen reader reads every labelled field and button on a page by its label, and each of Exo's own blocks by its title, caption or summary.</p>
+</div>
+<div class="table-scroll" data-anchor="catalog-table-wrap">
+<table data-anchor="catalog-table"><caption>Exo's own blocks, beside the A2UI 1.0 basic catalog</caption>
+<thead><tr><th>Block</th><th>What it shows</th><th>Read out by</th></tr></thead>
+<tbody>
+<tr data-anchor="block-note"><td>Note</td><td>A titled note with a tone: note, decision, caution or good</td><td>Its title, else its tone</td></tr>
+<tr data-anchor="block-meter"><td>Meter</td><td>A labelled value, with an optional detail and progress</td><td>Its label and value; its progress as a meter</td></tr>
+<tr data-anchor="block-timeline"><td>Timeline</td><td>Items with a time, a detail and a state</td><td>Its items</td></tr>
+<tr data-anchor="block-table"><td>Table</td><td>A captioned table with an optional highlighted column</td><td>Its caption, rows and columns</td></tr>
+<tr data-anchor="block-chart"><td>Chart</td><td>A bar or line chart of labelled values</td><td>Its caption and every value</td></tr>
+<tr data-anchor="block-flow"><td>Flow diagram</td><td>Steps joined by arrows, across or down</td><td>Its caption and every link between steps</td></tr>
+<tr data-anchor="block-collapsible"><td>Collapsible group</td><td>A titled group that opens to show its blocks</td><td>Its title</td></tr>
+</tbody>
+</table>
+</div>
+</section>
+
+<section data-anchor="non-goals" id="non-goals">
+<h2>Non-goals</h2>
+<p data-anchor="non-goal-outside-agents">Accepting page messages from an agent other than Exo.</p>
+<p data-anchor="non-goal-new-capabilities">Using what A2UI 1.0 adds beyond what pages already do, such as function calls between agent and renderer or mixing catalogs on one page.</p>
+<p data-anchor="non-goal-snapshot">Changing the snapshot format Exo writes.</p>
+</section>
+
+</article>
+</body>
+</html>
