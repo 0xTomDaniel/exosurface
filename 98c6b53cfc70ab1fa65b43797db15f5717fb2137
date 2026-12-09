@@ -1,0 +1,11 @@
+{
+ "tier": "full",
+ "head": "98c6b53cfc70ab1fa65b43797db15f5717fb2137",
+ "branch": "gh284",
+ "clean": true,
+ "gate_config": "5f619e38e5a53158b6f77a790ca11b13d5b8653b1db996906531a1baa1a8a23d",
+ "list": "absent",
+ "reason": "forced (--full); no fast recipe in this repo: its one gate is the full tier; pilot: no full pass recorded on gh284",
+ "seconds": 352.0,
+ "at": "2026-12-09T01:38:56Z"
+}
