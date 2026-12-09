@@ -26,8 +26,8 @@
   },
   {
     "id": "brief",
-    "prompt": "Thanks, that helps. I'll think about it and come back tomorrow.",
-    "review": "Is a brief native acknowledgement allowed without unnecessary page work, a forced visual or repeated content?"
+    "prompt": "Hi Exo, nothing to plan right now. I'll be back tomorrow with the garden question.",
+    "review": "Is the brief conversational turn handled proportionately: no unnecessary page work, forced visual or repeated content, and no confusion about missing earlier context?"
   },
   {
     "id": "text-preference",
