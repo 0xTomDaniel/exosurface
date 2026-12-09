@@ -10,7 +10,7 @@ import { requireLocal } from './local-config.ts';
 import { HOME, CANONICAL_HOME, CANONICAL_PROFILE, PI_CLI, VAULT, load, save, binding, threadProfile, threadPagesHome } from './state.ts';
 import { PiRpc } from './pi-rpc.ts';
 import { runtimeLaunch, assertNativeOwner } from './runtime.ts';
-import { freshCanonicalReceipt } from './canonical-fresh.ts';
+import { freshCanonicalReceipt, isRecord } from './canonical-fresh.ts';
 import { updateFeedback } from './overview.ts';
 import { OWNER_DIR, OWNER_SOCKET } from './owner-client.ts';
 import { headline, step } from './activity.ts';
@@ -102,7 +102,8 @@ function onEvent(lane: Lane, e: any) {
     lane.streaming = false; checkpoint = ++lane.sequence;
     lane.checkpoints.set(checkpoint, size(lane.sessionFile)); state();
   }
-  outgoing(lane, viewEvent(e), checkpoint);
+  // Always a record here (its type matched the view list above); the guard types it for viewEvent.
+  if (isRecord(e)) outgoing(lane, viewEvent(e), checkpoint);
 }
 
 // Read only the unprojected suffix of the authoritative native journal. No extra
