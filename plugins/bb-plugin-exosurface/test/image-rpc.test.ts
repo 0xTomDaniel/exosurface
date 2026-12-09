@@ -29,7 +29,7 @@ for (const [name, Client] of [['canonical owner', LegacyPiRpc], ['first-run owne
     try {
       const fixtureSource = fixture.replace('./parent-watch.mjs', new URL('./parent-watch.mjs', import.meta.url).href);
       await writeFile(cli, fixtureSource);
-      const pi = new Client(cli, [], root, process.env, (event: Readonly<Record<string, unknown>>) => { seen.push(event['type']); }, () => {});
+      const pi = new Client(cli, [], root, process.env, (event: Readonly<Record<string, unknown>>) => { seen.push(event['type']); }, () => undefined /* close() below ends Pi on purpose; its loss is expected */);
       try {
         assert.equal(await pi.send('prompt', {}, 10_000), 'ready');
         assert.deepEqual(seen, ['turn_end']);
