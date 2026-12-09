@@ -313,8 +313,9 @@ try {
     assert.ok(!block.working, 'never label a working screenshot settled');
     // HTML paragraph layout changes whitespace in textContent. Compare the
     // browser's visible text with whitespace normalized, not Markdown source bytes.
+    // The reply renders its Markdown: emphasis, code and heading/list markers are not visible text.
     /** @param {string} text */
-    const visibleWords = text => text.trim().split(/\s+/).join(' ');
+    const visibleWords = text => text.replaceAll(/[*_`]/g, '').replaceAll(/^\s*(?:#{1,6}|[-+]|\d+\.)\s+/gm, '').trim().split(/\s+/).join(' ');
     assert.ok(await settled(async () => visibleWords(z.string().parse(await evaluateIn('document.querySelector("[data-exo-reply]")?.innerText ?? ""'))) === visibleWords(block.words), 10000, 100), 'rendered reply must match settled public reply');
   }
   const after = passiveSchema.parse(passiveState()), threadAfter = threadSchema.parse(bb(['thread', 'show', threadId]));
