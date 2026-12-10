@@ -87,7 +87,7 @@ function RewindView({threadId,at:ref,revision,onCurrent,onPressed}:{threadId:str
  const view=useRef<WorkspaceView|null>(null),press=useRef<(a:any)=>void>(()=>{});
  useEffect(()=>{let alive=true;setMeta(null);setError('');
   rpc.call('surfaceAt',{threadId,surface:ref.surface,revision:ref.revision}).then(async m=>{if(!alive)return;if(m.onStage){onCurrent(m.surface);return;}
-   const v=new WorkspaceView(a=>press.current(a),()=>tick(n=>n+1),CATALOGS);v.accept(deliverySchema.parse({epoch:`rewind-${m.surface}-${m.revision}`,checkpoint:m.snapshot,updates:[],preview:null}));
+   const v=new WorkspaceView(a=>press.current(a),()=>tick(n=>n+1),CATALOGS);v.accept(deliverySchema.parse({epoch:`rewind-${m.surface}-${String(m.revision)}`,checkpoint:m.snapshot,updates:[],preview:null}));
    const p=await rpc.call('pending',{threadId,op:'get'}).catch(()=>null);if(p&&p.surface===m.surface&&p.revision===m.revision)for(const u of p.updates)v.processor.getSurfaces().get(m.surface)?.dataModel.set(u.path,u.value);
    view.current?.dispose();view.current=v;setMeta(m);}).catch(e=>alive&&setError(String(e)));
   return()=>{alive=false;view.current?.dispose();view.current=null;};},[ref.surface,ref.revision,threadId]);
