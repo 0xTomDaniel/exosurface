@@ -1,6 +1,6 @@
 import { defineRpcContract, type BbPluginApi, type JsonValue } from '@get-bb/plugin-sdk';
 import { z } from 'zod';
-import { binding, CANONICAL_MODEL, SOL_MODEL, HOME, CANONICAL_HOME, CANONICAL_PROFILE, SOURCE, load, isBoundThread, mainModel, NEW_THREAD_PROMPT, PI_CLI } from './src/state.ts';
+import { binding, bindingSchema, CANONICAL_MODEL, SOL_MODEL, HOME, CANONICAL_HOME, CANONICAL_PROFILE, SOURCE, load, isBoundThread, mainModel, NEW_THREAD_PROMPT, PI_CLI } from './src/state.ts';
 import { local, LOCAL_CONFIG, requireLocal } from './src/local-config.ts';
 import { NEW_SURFACE, NAME_RECORD, namerChoice, personsFirst, personsFirstInLog, EVENT_PAGE, replyTo, namePrompt, callNamer, personName, type NameRecord } from './src/surface-name.ts';
 import type { ModelChoice } from '../../src/config.ts';
@@ -19,6 +19,9 @@ import { randomUUID } from 'node:crypto';
 import { pressViaOwner } from '../surface/src/canvas-client.ts';
 // Logged once per process: the namer runs in the primary Pi agent folder (callNamer, an OAuth credential there).
 let namerInPrimaryLogged = false;
+// The home thread pointer (canonical-fresh.ts) and the admitted initialization candidate (canonical-control.ts).
+const homePointer = z.object({ threadId: z.string() });
+const setupCandidate = z.object({ operationId: z.string(), threadId: z.string(), projectId: z.string() }).optional();
 const setupInput = z.object({ operationId: z.string().min(8).max(80), projectId: z.string().min(1), vault: z.string().min(1), piCli: z.string().min(1), optchat: z.string().min(1), authorizeInitialization: z.literal(true), recoverDeadLock: z.boolean().default(false) }).strict();
 export const rpcContract = defineRpcContract({
   canonical_setup_status: { input: z.null(), output: z.object({ stage: z.string(), operationId: z.string().nullable(), projectId: z.string().nullable(), threadId: z.string().nullable(), nativeDispatchAllowed: z.boolean(), initializationAvailable: z.boolean(), releaseReady: z.literal(false), defaults: z.object({ vault: z.string(), piCli: z.string(), optchat: z.string() }) }) },
@@ -51,7 +54,7 @@ export default function plugin(bb: BbPluginApi, registerRpc = bb.rpc.register.bi
     capabilities: { supportsServiceTier: false, supportsNativeUserQuestion: false, fork: 'none', supportsManualCompaction: false, supportsThreadArchive: false, supportsThreadRename: false, permissionModes: ['full'], reasoningLevels: ['low', 'high'] },
     composerActions: [], models: { fallback: [CANONICAL_MODEL, SOL_MODEL], scope: 'host' }, env: { passthrough: [] },
     completedTurnDisplay: 'flat',
-    deriveProviderOptions(ctx): Readonly<Record<string, JsonValue>> { const candidate = loadIf(join(HOME, 'canonical-native-candidate.json')), journal = setupStatus(HOME); const setupOperation = journal && ['spawning', 'thread-ready'].includes(journal.stage) && candidate?.threadId === ctx.threadId && candidate?.projectId === ctx.projectId && candidate?.operationId === journal.request.operationId ? candidate.operationId : undefined; return { ...(setupOperation ? { canonicalSetupOperation: setupOperation } : {}) }; },
+    deriveProviderOptions(ctx): Readonly<Record<string, JsonValue>> { const candidate = setupCandidate.parse(loadIf(join(HOME, 'canonical-native-candidate.json'))), journal = setupStatus(HOME); const setupOperation = journal && ['spawning', 'thread-ready'].includes(journal.stage) && candidate?.threadId === ctx.threadId && candidate.projectId === ctx.projectId && candidate.operationId === journal.request.operationId ? candidate.operationId : undefined; return { ...(setupOperation ? { canonicalSetupOperation: setupOperation } : {}) }; },
     extensionKinds: { 'pi-ui': { state: z.object({ statuses: z.record(z.string(), z.string()), notifications: z.array(z.object({ id: z.string(), text: z.string(), type: z.string() })) }) } },
   });
   // Admission runs before provider construction; initial input need not be included in thread/start.
@@ -101,9 +104,9 @@ export default function plugin(bb: BbPluginApi, registerRpc = bb.rpc.register.bi
       const record = (value: NameRecord) => bb.sdk.threads.updatePluginMetadata({ threadId, set: { [NAME_RECORD]: value } });
       let choice: ModelChoice | undefined;
       try {
-        choice = namerChoice(LOCAL_CONFIG).choice;
+        const picked = namerChoice(LOCAL_CONFIG).choice; choice = picked;
         const { name, usage } = await callNamer(choice, namePrompt(turn.message, turn.reply), { piCli: requireLocal(PI_CLI, 'piCli'), agentDir: requireLocal(local('primaryAgentDir'), 'primaryAgentDir'), stateDir: HOME, cwd: HOME,
-          primary: () => { if (namerInPrimaryLogged) return; namerInPrimaryLogged = true; bb.log.info(`Surface namer runs in the primary Pi agent folder: its ${choice!.provider} credential there is one Pi refreshes (OAuth), so it stays under that folder's lock`); } });
+          primary: () => { if (namerInPrimaryLogged) return; namerInPrimaryLogged = true; bb.log.info(`Surface namer runs in the primary Pi agent folder: its ${picked.provider} credential there is one Pi refreshes (OAuth), so it stays under that folder's lock`); } });
         const used = choice;
         const person = await nameWrite(threadId, async () => {
           const person = await named(threadId);
@@ -112,7 +115,7 @@ export default function plugin(bb: BbPluginApi, registerRpc = bb.rpc.register.bi
           await record({ by: 'exo', state: 'named', name, model: `${used.provider}/${used.model}`, thinking: used.thinking, at: new Date().toISOString(), ...(usage ? { usage } : {}) });
         });
         if (person !== undefined) { bb.log.info(`Surface ${threadId} keeps the person's name "${person}": Exo's "${name}" is dropped`); return; }
-        bb.log.info(`Surface ${threadId} named "${name}" by ${choice.provider}/${choice.model} thinking ${choice.thinking}${usage ? ` (${usage.input} in, ${usage.output} out tokens)` : ''}`);
+        bb.log.info(`Surface ${threadId} named "${name}" by ${choice.provider}/${choice.model} thinking ${choice.thinking}${usage ? ` (${String(usage.input)} in, ${String(usage.output)} out tokens)` : ''}`);
         bb.realtime.publish('surface-names', { threadId, title: name });
       } catch (e) {
         const reason = (e instanceof Error ? e.message : String(e)).replace(/\s+/g, ' ').slice(0, 400);
@@ -139,7 +142,7 @@ export default function plugin(bb: BbPluginApi, registerRpc = bb.rpc.register.bi
       const authorizedSetup = setupPorts ?? canonicalSystemPorts({ localConfig: LOCAL_CONFIG, runtimeRoot: SOURCE, node: process.execPath, native: canonicalBBNativeAdapter(bb.sdk.threads, true, bb.sdk.projects), ownerLabel: local('ownerLabel') || undefined });
       if (!authorizedSetup.nativeDispatchAllowed) throw Error('Canonical native dispatch is separately gated; no setup changes made');
       // Preflight before any setup change: the thread must run on the project's own source at the vault path.
-      if (!setupPorts) await vaultHost(bb.sdk.projects, request as never);
+      if (!setupPorts) await vaultHost(bb.sdk.projects, request);
       if (recoverDeadLock) recoverSetupLock(request);
       return canonicalSetup(request, authorizedSetup);
     },
@@ -163,7 +166,7 @@ export default function plugin(bb: BbPluginApi, registerRpc = bb.rpc.register.bi
     },
     exo_send: async ({ threadId, text, page }) => {
       validatePrompt(text);
-      if ((await bb.sdk.threads.get({ threadId })).providerId !== 'exo-spike' || binding(threadId)?.runtimeKind !== 'canonical') throw new Error('Only an Exo surface thread takes a send from its input');
+      if ((await bb.sdk.threads.get({ threadId })).providerId !== 'exo-spike' || bindingSchema.optional().parse(binding(threadId))?.runtimeKind !== 'canonical') throw new Error('Only an Exo surface thread takes a send from its input');
       // Commit the captured initiating page before dispatch, so the native outline and the immutable origin agree.
       // A failed promotion must not silently send against another page's context. A send with no page, or one while Exo
       // works (the owner takes no page command then), still goes as before: its turn is read by the page on stage.
@@ -181,7 +184,7 @@ export default function plugin(bb: BbPluginApi, registerRpc = bb.rpc.register.bi
     thread_list: async () => {
       const pointer = join(HOME, 'canonical-thread.json');
       if (!existsSync(pointer)) return { threads: [] };
-      const home = load(pointer).threadId as string;
+      const home = homePointer.parse(load(pointer)).threadId;
       const others = (await bb.sdk.threads.list({ hasParent: false, limit: 200 })).filter(t => t.providerId === 'exo-spike' && t.id !== home && !t.parentThreadId && isBoundThread(t.id))
         .map(t => ({ t, at: lastActivity(t.createdAt, sessionOf(t.id)) })).sort((a, b) => b.at - a.at || b.t.createdAt - a.t.createdAt).map(({ t }) => t);
       return { threads: [{ threadId: home, title: 'Home', home: true }, ...others.map(t => ({ threadId: t.id, title: t.title || 'New surface', home: false }))] };
@@ -189,7 +192,7 @@ export default function plugin(bb: BbPluginApi, registerRpc = bb.rpc.register.bi
     thread_new: async () => {
       const pointer = join(HOME, 'canonical-thread.json');
       if (!existsSync(pointer)) throw new Error('Initialize the primary Exo thread before starting a new surface');
-      const home = await bb.sdk.threads.get({ threadId: load(pointer).threadId });
+      const home = await bb.sdk.threads.get({ threadId: homePointer.parse(load(pointer)).threadId });
       if (home.providerId !== 'exo-spike' || !home.environmentId) throw new Error('New surface requires the primary Exo thread with its environment');
       // Same Exo (S10): the primary's provider, current model, project and environment (the vault). Its admission binds it.
       const thread = await bb.sdk.threads.spawn({ projectId: home.projectId, environment: { type: 'reuse', environmentId: home.environmentId }, providerId: 'exo-spike', model: mainModel(), reasoningLevel: 'high', permissionMode: 'full', title: 'New surface', prompt: NEW_THREAD_PROMPT });
@@ -200,9 +203,9 @@ export default function plugin(bb: BbPluginApi, registerRpc = bb.rpc.register.bi
     thread_rename: async ({ threadId, name }) => {
       const title = personName(name);
       const pointer = join(HOME, 'canonical-thread.json');
-      if (existsSync(pointer) && load(pointer).threadId === threadId) throw new Error('Home keeps its name');
+      if (existsSync(pointer) && homePointer.parse(load(pointer)).threadId === threadId) throw new Error('Home keeps its name');
       const thread = await bb.sdk.threads.get({ threadId }).catch(() => undefined);
-      if (!thread || thread.providerId !== 'exo-spike' || thread.parentThreadId || !isBoundThread(threadId)) throw new Error('Only an Exo surface can be renamed');
+      if (thread?.providerId !== 'exo-spike' || thread.parentThreadId || !isBoundThread(threadId)) throw new Error('Only an Exo surface can be renamed');
       await nameWrite(threadId, async () => {
         await bb.sdk.threads.updatePluginMetadata({ threadId, set: { [NAME_RECORD]: { by: 'person', state: 'named', name: title, at: new Date().toISOString() } satisfies NameRecord } });
         await bb.sdk.threads.update({ threadId, title });
