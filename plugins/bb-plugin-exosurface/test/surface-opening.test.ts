@@ -16,7 +16,7 @@ const host = bridge(f);
 f.provider.deliver = (threadId, text) => { host.send(threadId, text); };
 assert.equal((await host.start('primary')).error, undefined);
 const { kit, app, close, browser } = await renderedApp(), { fireEvent } = kit.testing;
-const panel = app.navPanels.find((p: any) => p.path === 'surface');
+const panel = required(app.navPanels.find(p => p.path === 'surface'), 'the surface panel');
 let view = kit.renderSlot(panel, { subPath: '' }, { rpc: f.rpc });
 after(async () => {
   view.unmount(); close();
@@ -25,13 +25,13 @@ after(async () => {
   rmSync(f.root, { recursive: true, force: true });
 });
 
-const main = () => view.container.querySelector('main') as HTMLElement;
-const title = () => main().querySelector('h1, h2, h3, h4, h5, h6') as HTMLElement | null;
-const block = () => view.container.querySelector('section[aria-label="Exo"]') as HTMLElement | null;
+const mainRegion = () => view.container.querySelector('main'), main = () => required(mainRegion(), 'the main region');
+const title = () => main().querySelector<HTMLElement>('h1, h2, h3, h4, h5, h6');
+const block = () => view.container.querySelector<HTMLElement>('section[aria-label="Exo"]');
 const bubble = () => block()?.querySelector('[data-exo-said]') as HTMLElement | null;
 const reply = () => block()?.querySelector('[data-exo-reply]') as HTMLElement | null;
-const input = () => view.container.querySelector('form[aria-label="Message Exo"] textarea') as HTMLTextAreaElement | null;
-const until = waiter(() => `page: ${main()?.textContent}`);
+const input = () => view.container.querySelector<HTMLTextAreaElement>('form[aria-label="Message Exo"] textarea');
+const until = waiter(() => `page: ${String(mainRegion()?.textContent)}`);
 async function send(text: string) {
   await until('the input to take a message', () => !!input() && !required(input(), "Expected input() to be non-null").disabled);
   fireEvent.change(required(input(), "Expected input() to be non-null"), { target: { value: text } });
@@ -51,7 +51,7 @@ void test('after a second send and Exo\'s finished turn: the name, the second me
   f.release('exo-optchat');
   await until('the second reply', () => reply()?.textContent === 'Exo (exo-optchat): hold: plan the week, with Friday off');
 
-  const page = main().querySelector('[data-surface]') as HTMLElement;
+  const page = required(main().querySelector<HTMLElement>('[data-surface]'), 'the drawn page');
   assert.equal(required(title(), "Expected title() to be non-null").textContent, 'Home');
   assert.equal(required(bubble(), "Expected bubble() to be non-null").textContent, 'hold: plan the week, with Friday off');
   // Screen order: the title, the bubble, the reply, the page's content; one scrolling region holds them all.
@@ -85,7 +85,7 @@ void test('a press on its page and a send both scroll the surface back to its to
   }
   async function press(who: string) {
     await until('the page\'s Book button, idle', idle);
-    const at = revision(), field = main().querySelector('[data-surface] input') as HTMLInputElement;
+    const at = revision(), field = required(main().querySelector<HTMLInputElement>('[data-surface] input'), 'the page input');
     fireEvent.input(field, { target: { value: who } });
     fireEvent.click(required(book(), "Expected book() to be non-null"));
     // Exo's turn on the press ends and the pressed page is polled in; neither scrolls again.
@@ -115,7 +115,7 @@ void test('after a press and Exo\'s finished turn, the person\'s bubble is the b
   // #141 (acceptance-press-to-top, F6: a press shows as the person's bubble with the button's label, never the press line).
   const book = () => [...main().querySelectorAll('[data-surface] button')].find(b => b.textContent?.trim() === 'Book') as HTMLButtonElement | undefined;
   await until('the page\'s Book button, idle', () => !!book() && !required(book(), "Expected book() to be non-null").closest('[inert]') && !!input() && !required(input(), "Expected input() to be non-null").disabled);
-  fireEvent.input(main().querySelector('[data-surface] input') as HTMLInputElement, { target: { value: 'Ada' } });
+  fireEvent.input(required(main().querySelector<HTMLInputElement>('[data-surface] input'), 'the page input'), { target: { value: 'Ada' } });
   fireEvent.click(required(book(), "Expected book() to be non-null"));
   await until('Exo\'s reply to the press', () => !!reply()?.textContent?.startsWith('Exo (exo-optchat): ▸') && required(required(reply(), "Expected reply() to be non-null").textContent, "Expected reply().textContent to be non-null").includes('Ada'));
   assert.equal(bubble()?.textContent, 'Book');
@@ -131,8 +131,8 @@ void test('a press on an earlier version of the page, opened from its card in th
   const card = /::exo-surface\{surface="([^"]+)" revision="1" action="drew"\}/;
   const drawn = host.deltas('primary').map((d: any) => d.kind === 'item.textClose' ? card.exec(d.text) : null).find(Boolean);
   assert.ok(drawn, 'the chat card of the drawn page');
-  const directive = app.messageDirectives.find((d: any) => d.id === 'exo-surface');
-  const chat = kit.renderSlot(directive, { attributes: { surface: drawn[1], revision: '1', action: 'drew' }, message: { threadId: 'primary' } }, { rpc: f.rpc });
+  const directive = required(app.messageDirectives.find(d => d.id === 'exo-surface'), 'the exo-surface directive');
+  const chat = kit.renderSlot(directive, { attributes: { surface: required(drawn[1], 'the drawn surface id'), revision: '1', action: 'drew' }, source: drawn[0], message: { id: 'card', threadId: 'primary', turnId: null, projectId: null }, openWorkspaceFile: null }, { rpc: f.rpc });
   try {
     const earlier = () => [...main().querySelectorAll('[role="status"]')].some(s => s.textContent?.startsWith('Earlier version'));
     const book = () => [...main().querySelectorAll('[data-surface] button')].find(b => b.textContent?.trim() === 'Book') as HTMLButtonElement | undefined;
@@ -154,10 +154,10 @@ void test('a surface whose stored name is "Garden plan" shows "Garden plan" as i
   const made = (await f.rpc.thread_new(null)).threadId;
   f.retitle(made, 'Garden plan');
   view.unmount(); view = kit.renderSlot(panel, { subPath: '' }, { rpc: f.rpc });
-  const sidebar = () => view.container.querySelector('nav[aria-label="Surfaces"]') as HTMLElement;
+  const nav = () => view.container.querySelector<HTMLElement>('nav[aria-label="Surfaces"]'), sidebar = () => required(nav(), 'the sidebar');
   const open = (name: string) => fireEvent.click(required([...sidebar().querySelectorAll('li button')].find(b => b.textContent === name), "Expected [...sidebar().querySelectorAll('li button')].find(b => b.textConten... to be non-null"));
   const headings = () => [...view.container.querySelectorAll('h1, h2, h3, h4, h5, h6')].map(h => h.textContent);
-  await until('Garden plan in the sidebar', () => !!sidebar() && [...sidebar().querySelectorAll('li button')].some(b => b.textContent === 'Garden plan'));
+  await until('Garden plan in the sidebar', () => !!nav() && [...sidebar().querySelectorAll('li button')].some(b => b.textContent === 'Garden plan'));
   open('Garden plan');
   await until('Garden plan as the title', () => title()?.textContent === 'Garden plan');
   assert.ok(required(main().textContent, "Expected main().textContent to be non-null").startsWith('Garden plan'), required(main().textContent, "Expected main().textContent to be non-null"));
@@ -177,7 +177,7 @@ void test('a press on a button whose label holds " — " or " · " shows exactly
   const button = (label: string) => [...main().querySelectorAll('[data-surface] button')].find(b => b.textContent?.trim() === label) as HTMLButtonElement | undefined;
   for (const [label, note] of [['Keep — later', 'first'], ['Plan · Keep', 'second']]) {
     await until(`the ${label} button, idle`, () => !!button(label) && !required(button(label), "Expected button(label) to be non-null").closest('[inert]') && !!input() && !required(input(), "Expected input() to be non-null").disabled);
-    fireEvent.input(main().querySelector('[data-surface] input') as HTMLInputElement, { target: { value: note } });
+    fireEvent.input(required(main().querySelector<HTMLInputElement>('[data-surface] input'), 'the page input'), { target: { value: note } });
     fireEvent.click(required(button(label), "Expected button(label) to be non-null"));
     await until(`Exo's reply to the ${label} press`, () => reply()?.textContent === `Exo (exo-optchat): ▸ Plan · Week · ${label} — Note: “${note}”`);
     assert.equal(bubble()?.textContent, label);

@@ -18,7 +18,7 @@ const host = bridge(f);
 f.provider.deliver = (threadId, text) => { host.send(threadId, text); };
 assert.equal((await host.start('primary')).error, undefined);
 const { kit, app, close } = await renderedApp();
-const view = kit.renderSlot(app.navPanels.find((p: any) => p.path === 'surface'), { subPath: '' }, { rpc: f.rpc });
+const view = kit.renderSlot(required(app.navPanels.find(p => p.path === 'surface'), 'the surface panel'), { subPath: '' }, { rpc: f.rpc });
 f.realtime.deliver = (channel, payload) => { void view.emitRealtime(channel, payload); };
 after(async () => {
   try {
@@ -33,7 +33,7 @@ const until = (what: string, ok: () => boolean | Promise<boolean>) => wait(what,
 /** Exo would act within moments of a turn's end: a wall-clock bounded wait for a change that must not come (false: none came). */
 const unchanged = async (changed: () => boolean | Promise<boolean>) => !(await settled(changed, 1500));
 const boundaries = (threadId: string) => host.deltas(threadId).filter(d => d.kind === 'turn.boundary').length;
-const sidebar = () => within(view.container.querySelector('nav[aria-label="Surfaces"]') as HTMLElement);
+const sidebar = () => within(required(view.container.querySelector<HTMLElement>('nav[aria-label="Surfaces"]'), 'the sidebar'));
 // The sidebar shows once the tab has read that Exo is set up (#130).
 const entries = () => view.container.querySelector('nav[aria-label="Surfaces"]') ? sidebar().queryAllByRole('listitem').map((li: any) => li.textContent as string) : [];
 /** The title at the top of the surface in view (the header's text). */
@@ -62,7 +62,7 @@ async function turn(threadId: string, text: string) {
  *  Rename action, type the name, Enter. */
 async function rename(from: string, to: string) {
   fireEvent.click(required(sidebar().getAllByRole('button', { name: `Rename ${from}` })[0], "Expected sidebar().getAllByRole('button', { name: `Rename ${from}` })[0] to be non-null"));
-  const field = sidebar().getByRole('textbox', { name: 'Surface name' }) as HTMLInputElement;
+  const field = sidebar().getByRole<HTMLInputElement>('textbox', { name: 'Surface name' });
   const shown = field.value;
   assert.equal(shown, from);
   fireEvent.change(field, { target: { value: to } });
@@ -154,14 +154,14 @@ void test('the rename RPC refuses Home, an empty name, a too long name and a thr
   const field = sidebar().getByRole('textbox', { name: 'Surface name' });
   fireEvent.change(field, { target: { value: ' ' } });
   fireEvent.keyDown(field, { key: 'Enter' });
-  await until('the refusal shown', () => /empty/.test(sidebar().queryByRole('alert')?.textContent ?? ''));
+  await until('the refusal shown', () => (sidebar().queryByRole('alert')?.textContent ?? '').includes('empty'));
   assert.equal(shows('textbox', 'Surface name'), true);
   fireEvent.keyDown(sidebar().getByRole('textbox', { name: 'Surface name' }), { key: 'Escape' });
   assert.equal(entries()[1], listed);
 });
 
 /** The top of the surface in view (its title and revision line), as queries; never held by an assert. */
-const header = () => within(view.container.querySelector('main .exo-topline') as HTMLElement);
+const header = () => within(required(view.container.querySelector<HTMLElement>('main .exo-topline'), 'the title line'));
 /** An element's opacity as the browser computes it from the app's own stylesheets (jsdom: no :hover, no layout or paint). */
 const opacity = (el: Element) => Number(getComputedStyle(el).opacity || '1');
 /** Whether a pencil shows faintly at rest (computed opacity strictly between 0 and 1: the stylesheet applied, and not hidden) and
@@ -194,10 +194,10 @@ void test('acceptance-rename: the title at the top renames the surface in view (
 
   // A refusal shows at the top and keeps the field open; Escape leaves the name as it was.
   fireEvent.doubleClick(header().getByRole('heading', { name: 'Patio lights' }));
-  assert.equal((header().getByRole('textbox', { name: 'Surface name' }) as HTMLInputElement).value, 'Patio lights');
+  assert.equal((header().getByRole<HTMLInputElement>('textbox', { name: 'Surface name' })).value, 'Patio lights');
   fireEvent.change(header().getByRole('textbox', { name: 'Surface name' }), { target: { value: '  ' } });
   fireEvent.keyDown(header().getByRole('textbox', { name: 'Surface name' }), { key: 'Enter' });
-  await until('the refusal shown at the top', () => /empty/.test(header().queryByRole('alert')?.textContent ?? ''));
+  await until('the refusal shown at the top', () => (header().queryByRole('alert')?.textContent ?? '').includes('empty'));
   assert.equal(header().queryByRole('textbox', { name: 'Surface name' }) !== null, true);
   fireEvent.keyDown(header().getByRole('textbox', { name: 'Surface name' }), { key: 'Escape' });
   assert.equal(title(), 'Patio lights');
@@ -210,7 +210,7 @@ void test('acceptance-rename: the title at the top renames the surface in view (
   assert.equal(await listedName(made), 'Backyard');
   // The pencil opens the same field.
   fireEvent.click(header().getByRole('button', { name: 'Rename Backyard' }));
-  assert.equal((header().getByRole('textbox', { name: 'Surface name' }) as HTMLInputElement).value, 'Backyard');
+  assert.equal((header().getByRole<HTMLInputElement>('textbox', { name: 'Surface name' })).value, 'Backyard');
   fireEvent.keyDown(header().getByRole('textbox', { name: 'Surface name' }), { key: 'Escape' });
   assert.equal(title(), 'Backyard');
 });

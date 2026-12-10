@@ -60,11 +60,11 @@ const logged = (level: string, threadId: string, text: string | RegExp) => f.log
 
 void test('a new surface is named from its first message by the namer\'s answer, in the rendered sidebar and the title at the top; a second turn does not rename it; Home keeps its name', async () => {
   f.model.state.reply = 'Spring vegetable garden';
-  const view = kit.renderSlot(app.navPanels.find((p: any) => p.path === 'surface'), { subPath: '' }, { rpc: f.rpc });
+  const view = kit.renderSlot(required(app.navPanels.find(p => p.path === 'surface'), 'the surface panel'), { subPath: '' }, { rpc: f.rpc });
   f.realtime.deliver = (channel, payload) => { void view.emitRealtime(channel, payload); };
   const sidebar = () => required(view.container.querySelector('nav[aria-label="Surfaces"]'), "Expected view.container.querySelector('nav[aria-label=\"Surfaces\"]') to be non-null");
   const entries = () => [...(view.container.querySelector('nav[aria-label="Surfaces"]')?.querySelectorAll('li') ?? [])].map(li => li.textContent);
-  const input = () => view.container.querySelector('form[aria-label="Message Exo"] textarea') as HTMLTextAreaElement | null;
+  const input = () => view.container.querySelector<HTMLTextAreaElement>('form[aria-label="Message Exo"] textarea');
   /** The surface's title at the top of the view (the header's text). */
   const title = () => view.container.querySelector('main h1')?.textContent ?? null;
   const { fireEvent } = kit.testing;
@@ -113,11 +113,11 @@ void test('a new surface is named from its first message by the namer\'s answer,
 
 void test('acceptance-auto-name: the name shows in the title and the sidebar while Exo\'s first turn is still running, from the first message alone; it stays after the turn and a later send; the namer is asked once', async () => {
   f.model.state.reply = 'Garden beds while working';
-  const view = kit.renderSlot(app.navPanels.find((p: any) => p.path === 'surface'), { subPath: '' }, { rpc: f.rpc });
+  const view = kit.renderSlot(required(app.navPanels.find(p => p.path === 'surface'), 'the surface panel'), { subPath: '' }, { rpc: f.rpc });
   f.realtime.deliver = (channel, payload) => { void view.emitRealtime(channel, payload); };
   const sidebar = () => required(view.container.querySelector('nav[aria-label="Surfaces"]'), "Expected view.container.querySelector('nav[aria-label=\"Surfaces\"]') to be non-null");
   const entries = () => [...(view.container.querySelector('nav[aria-label="Surfaces"]')?.querySelectorAll('li') ?? [])].map(li => li.textContent);
-  const input = () => view.container.querySelector('form[aria-label="Message Exo"] textarea') as HTMLTextAreaElement | null;
+  const input = () => view.container.querySelector<HTMLTextAreaElement>('form[aria-label="Message Exo"] textarea');
   const title = () => view.container.querySelector('main h1')?.textContent ?? null;
   const { fireEvent } = kit.testing;
   try {
@@ -159,11 +159,11 @@ void test('acceptance-auto-name: the name shows in the title and the sidebar whi
 
 void test('acceptance-auto-name: an agent\'s or the system\'s message on a new surface before the person\'s first message names nothing and uses up nothing; the person\'s first message then names it while Exo\'s turn runs, once', async () => {
   f.model.state.reply = 'Rose garden';
-  const view = kit.renderSlot(app.navPanels.find((p: any) => p.path === 'surface'), { subPath: '' }, { rpc: f.rpc });
+  const view = kit.renderSlot(required(app.navPanels.find(p => p.path === 'surface'), 'the surface panel'), { subPath: '' }, { rpc: f.rpc });
   f.realtime.deliver = (channel, payload) => { void view.emitRealtime(channel, payload); };
   const sidebar = () => required(view.container.querySelector('nav[aria-label="Surfaces"]'), "Expected view.container.querySelector('nav[aria-label=\"Surfaces\"]') to be non-null");
   const entries = () => [...(view.container.querySelector('nav[aria-label="Surfaces"]')?.querySelectorAll('li') ?? [])].map(li => li.textContent);
-  const input = () => view.container.querySelector('form[aria-label="Message Exo"] textarea') as HTMLTextAreaElement | null;
+  const input = () => view.container.querySelector<HTMLTextAreaElement>('form[aria-label="Message Exo"] textarea');
   const title = () => view.container.querySelector('main h1')?.textContent ?? null;
   const { fireEvent } = kit.testing;
   try {
@@ -217,11 +217,11 @@ void test('acceptance-auto-name: an agent\'s or the system\'s message on a new s
 
 void test('acceptance-auto-name: 150 agent messages on a new surface, then the person\'s first message sent with BB\'s Send-now (no dispatch pass): it is found past BB\'s event page of 100 and names the surface once Exo\'s turn ends', async () => {
   f.model.state.reply = 'Creek orchard';
-  const view = kit.renderSlot(app.navPanels.find((p: any) => p.path === 'surface'), { subPath: '' }, { rpc: f.rpc });
+  const view = kit.renderSlot(required(app.navPanels.find(p => p.path === 'surface'), 'the surface panel'), { subPath: '' }, { rpc: f.rpc });
   f.realtime.deliver = (channel, payload) => { void view.emitRealtime(channel, payload); };
   const sidebar = () => required(view.container.querySelector('nav[aria-label="Surfaces"]'), "Expected view.container.querySelector('nav[aria-label=\"Surfaces\"]') to be non-null");
   const entries = () => [...(view.container.querySelector('nav[aria-label="Surfaces"]')?.querySelectorAll('li') ?? [])].map(li => li.textContent);
-  const input = () => view.container.querySelector('form[aria-label="Message Exo"] textarea') as HTMLTextAreaElement | null;
+  const input = () => view.container.querySelector<HTMLTextAreaElement>('form[aria-label="Message Exo"] textarea');
   const title = () => view.container.querySelector('main h1')?.textContent ?? null;
   const { fireEvent } = kit.testing;
   try {

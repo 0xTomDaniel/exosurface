@@ -19,7 +19,7 @@ const host = bridge(f);
 f.provider.deliver = (threadId, text) => { host.send(threadId, text); };
 assert.equal((await host.start('primary')).error, undefined);
 const { kit, app, close } = await renderedApp(), { fireEvent } = kit.testing;
-const view = kit.renderSlot(app.navPanels.find((p: any) => p.path === 'surface'), { subPath: '' }, { rpc: f.rpc });
+const view = kit.renderSlot(required(app.navPanels.find(p => p.path === 'surface'), 'the surface panel'), { subPath: '' }, { rpc: f.rpc });
 after(async () => {
   try {
     view.unmount(); close();
@@ -31,7 +31,7 @@ after(async () => {
 const block = () => view.container.querySelector('section[aria-label="Exo"]');
 const said = () => block()?.querySelector('[data-exo-said]')?.textContent ?? '';
 const reply = () => block()?.querySelector('[data-exo-reply]')?.textContent ?? '';
-const input = () => view.container.querySelector('form[aria-label="Message Exo"] textarea') as HTMLTextAreaElement | null;
+const input = () => view.container.querySelector<HTMLTextAreaElement>('form[aria-label="Message Exo"] textarea');
 const until = waiter(() => `bubble ${JSON.stringify(said())}; reply ${JSON.stringify(reply())}`);
 /** Every person's message the model was sent, as text. */
 const piMessage = z.object({ role: z.string(), content: z.union([z.string(), z.array(z.object({ text: z.string().optional() }))]) });

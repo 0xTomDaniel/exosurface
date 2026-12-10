@@ -17,7 +17,7 @@ import { renderedApp } from './app-render.ts';
 const f = await liveFixture();
 const ownerProcess = await owner(f);
 const { kit, app, close } = await renderedApp(), { fireEvent } = kit.testing;
-const panel = app.navPanels.find((p: any) => p.title === 'Exo');
+const panel = required(app.navPanels.find(p => p.title === 'Exo'), 'the Exo panel');
 // host.ts as BB runs it, started by the model-switch test below.
 let host: ReturnType<typeof bridge> | undefined;
 after(async () => {

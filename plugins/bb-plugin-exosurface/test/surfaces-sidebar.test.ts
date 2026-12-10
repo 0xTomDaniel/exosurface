@@ -19,11 +19,11 @@ const homePage = () => ({ ...empty('primary'), revision: 1, delivery: { epoch: '
 ] }, updates: [], preview: null } });
 /** Home's page as rendered on the canvas: its surface section. */
 const homeShown = () => document.querySelector('main[aria-label="Exo"] section[data-surface="week"]') !== null;
-const input = () => document.querySelector('form[aria-label="Message Exo"] textarea') as HTMLTextAreaElement | null;
+const input = () => document.querySelector<HTMLTextAreaElement>('form[aria-label="Message Exo"] textarea');
 
 void test('New surface puts a new surface in view with one empty page; the sidebar lists Home, then the new surface', async t => {
   const threads = [{ threadId: 'primary', title: 'Home', home: true }];
-  const panel = app.navPanels.find((p: any) => p.path === 'surface');
+  const panel = required(app.navPanels.find(p => p.path === 'surface'), 'the surface panel');
   const view = kit.renderSlot(panel, { subPath: '' }, { rpc: {
     thread_list: async () => ({ threads }),
     thread_new: async () => { threads.push({ threadId: 'thread-2', title: 'New surface', home: false }); return { threadId: 'thread-2' }; },
@@ -33,7 +33,7 @@ void test('New surface puts a new surface in view with one empty page; the sideb
     canonical_setup_status: async () => ({ stage: 'bound' }),
   } });
   // Unmounted even on a red: a mounted view keeps the file alive until the runner's test timeout (scripts/check).
-  t.after(() => view.unmount());
+  t.after(() => { view.unmount(); });
   const nav = () => screen.queryByRole('navigation', { name: 'Surfaces' });
   const sidebar = () => within(screen.getByRole('navigation', { name: 'Surfaces' }));
   // Plain strings read off the screen, empty while the sidebar is not drawn yet, so a wait can poll them.
@@ -72,7 +72,7 @@ void test('New surface puts a new surface in view with one empty page; the sideb
 // it; nothing around them scrolls, so they stay in view wherever that region is scrolled.
 void test('acceptance-sidebar-pinned: with more surfaces than fit, scrolled to the tree\'s end, New surface stays at the top and the Settings gear at the bottom', async () => {
   const threads = [{ threadId: 'primary', title: 'Home', home: true }, ...Array.from({ length: 40 }, (_, i) => ({ threadId: `thread-${String(i + 2)}`, title: `Surface ${String(i + 1)}`, home: false }))];
-  const panel = app.navPanels.find((p: any) => p.path === 'surface');
+  const panel = required(app.navPanels.find(p => p.path === 'surface'), 'the surface panel');
   const view = kit.renderSlot(panel, { subPath: '' }, { rpc: {
     thread_list: async () => ({ threads }),
     workspace: async (input: any) => input.threadId ? empty(input.threadId) : homePage(),

@@ -11,11 +11,12 @@ import { installedFixture } from './mock-bb.ts';
 import { reapOnExit } from './reap.ts';
 import { settled, waiter } from './wait.ts';
 import { renderedApp } from './app-render.ts';
+import { required } from './required.ts';
 import { exoTab } from './exo-tab.ts';
 
 const f = await installedFixture();
 const { kit, app, close } = await renderedApp();
-const panel = app.navPanels.find((p: any) => p.title === 'Exo');
+const panel = required(app.navPanels.find(p => p.title === 'Exo'), 'the Exo panel');
 after(async () => {
   close();
   // Any Pi a set-up started, seen gone by a wall-clock deadline before the fixture is removed.

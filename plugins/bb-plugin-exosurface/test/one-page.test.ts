@@ -18,7 +18,7 @@ const host = bridge(f);
 f.provider.deliver = (threadId, text) => { host.send(threadId, text); };
 assert.equal((await host.start('primary')).error, undefined);
 const { kit, app, close } = await renderedApp(), { fireEvent } = kit.testing;
-const panel = app.navPanels.find((p: any) => p.path === 'surface');
+const panel = required(app.navPanels.find(p => p.path === 'surface'), 'the surface panel');
 let view = kit.renderSlot(panel, { subPath: '' }, { rpc: f.rpc });
 after(async () => {
   view.unmount(); close();
@@ -27,9 +27,9 @@ after(async () => {
   rmSync(f.root, { recursive: true, force: true });
 });
 
-const main = () => view.container.querySelector('main') as HTMLElement;
-const reply = () => view.container.querySelector('section[aria-label="Exo"] [data-exo-reply]') as HTMLElement | null;
-const input = () => view.container.querySelector('form[aria-label="Message Exo"] textarea') as HTMLTextAreaElement | null;
+const main = () => required(view.container.querySelector('main'), 'the main region');
+const reply = () => view.container.querySelector<HTMLElement>('section[aria-label="Exo"] [data-exo-reply]');
+const input = () => view.container.querySelector<HTMLTextAreaElement>('form[aria-label="Message Exo"] textarea');
 // Shown: neither it nor anything around it is hidden from the person (aria-hidden, the hidden attribute, display:none).
 const shown = (el: Element) => { for (let at: Element | null = el; at; at = at.parentElement) if (at.getAttribute('aria-hidden') === 'true' || at.hasAttribute('hidden') || getComputedStyle(at).display === 'none') return false; return true; };
 /** The pages rendered in view, by their titles. */
