@@ -21,6 +21,24 @@ const journalMessage = z.object({ type: z.literal('message'), message: z.discrim
 ]) });
 const journalLine = z.object({ type: z.string() });
 const journalRole = z.object({ message: z.object({ role: z.string() }) });
+// Pi journal lines as reply-through-page reads them (journalEntry below).
+const piContent = z.array(z.union([z.object({ type: z.literal('text'), text: z.string() }), z.object({ type: z.string() })]));
+const piMessage = z.discriminatedUnion('role', [
+  z.object({ role: z.literal('user'), content: z.union([z.string(), piContent]) }),
+  z.object({ role: z.literal('assistant'), content: piContent, stopReason: z.string() }),
+  z.object({ role: z.literal('toolResult'), toolName: z.string(), content: piContent }),
+  z.object({ role: z.literal('system') }),
+]);
+const journalMessageEntry = z.object({ type: z.literal('message'), message: piMessage });
+const journalRecordEntry = z.object({ type: z.enum(['custom', 'custom_message']), customType: z.string() });
+type JournalEntry = z.infer<typeof journalMessageEntry> | z.infer<typeof journalRecordEntry> | { type: 'other' };
+/** One Pi journal line: a message or a pages-extension record validated by its schema; any other entry by its type only. */
+function journalEntry(line: string): JournalEntry {
+  const { type } = journalLine.parse(JSON.parse(line));
+  if (type === 'message') return journalMessageEntry.parse(JSON.parse(line));
+  if (type === 'custom' || type === 'custom_message') return journalRecordEntry.parse(JSON.parse(line));
+  return { type: 'other' };
+}
 function messages(file: string) {
   return readFileSync(file, 'utf8').trim().split('\n').flatMap(line => {
     const raw: unknown = JSON.parse(line);
@@ -546,42 +564,55 @@ async function replyThroughPage() {
   const pageText = () => main()?.querySelector('.exo-stage [data-surface]')?.textContent ?? '';
   const until = waiter(() => `in view ${inView()}; bubble ${JSON.stringify(said())}; block ${JSON.stringify(reply())}`);
   const session = () => required(z.array(z.object({ profile: z.string(), sessionFile: z.string() })).parse(f.piRuns()).find(r => r.profile === f.setup.profile), 'Expected the primary Pi run').sessionFile;
-  // The journal entries of the person's latest message's turn: Exo's endings, refusals and misses, in order.
-  const turnLog = (message: string) => {
-    const entries = readFileSync(session(), 'utf8').trim().split('\n').map(l => JSON.parse(l) as { type: string; customType?: string; message?: { role: string; content: unknown; stopReason?: string; toolName?: string } });
-    const from = entries.map(e => e.type === 'message' && e.message?.role === 'user' && JSON.stringify(e.message.content).includes(message)).lastIndexOf(true);
-    return entries.slice(from + 1).flatMap(e => {
-      if (e.type === 'custom_message' || e.type === 'custom') return e.customType?.startsWith('exosurface-reply') ? [e.customType] : [];
-      if (e.type !== 'message' || !e.message) return [];
-      if (e.message.role === 'toolResult') return [`${e.message.toolName ?? 'tool'} result`];
+  // The events of the person's latest message's turn in Pi's journal, in order: Exo's endings (its final words, none for no
+  // words), its tool steps, and the pages extension's refusals and misses (spec E11). Each line Pi wrote is validated as the
+  // record this demo reads; an incompatible one fails naming its line.
+  type TurnEvent = { kind: 'ends'; words: string } | { kind: 'tool' } | { kind: 'tool result'; tool: string } | { kind: 'refused' } | { kind: 'miss' };
+  const turnLog = (message: string): TurnEvent[] => {
+    const file = session(), entries = readFileSync(file, 'utf8').trim().split('\n').map((line, i) => {
+      try { return journalEntry(line); } catch (e) { throw new Error(`Pi journal ${file} line ${String(i + 1)} is not a record this demo reads: ${e instanceof Error ? e.message : String(e)}`); }
+    });
+    const from = entries.map(e => e.type === 'message' && e.message.role === 'user' && JSON.stringify(e.message.content).includes(message)).lastIndexOf(true);
+    return entries.slice(from + 1).flatMap((e): TurnEvent[] => {
+      if (e.type === 'custom' || e.type === 'custom_message') return e.customType === 'exosurface-reply-refused' ? [{ kind: 'refused' }] : e.customType === 'exosurface-reply-miss' ? [{ kind: 'miss' }] : [];
+      if (e.type !== 'message') return [];
+      if (e.message.role === 'toolResult') return [{ kind: 'tool result', tool: e.message.toolName }];
       if (e.message.role !== 'assistant') return [];
-      const text = (Array.isArray(e.message.content) ? e.message.content : []).filter((c: { type: string }) => c.type === 'text').map((c: { text: string }) => c.text).join('');
-      return [e.message.stopReason === 'toolUse' ? 'Exo calls a tool' : `Exo ends with ${text ? JSON.stringify(text) : 'no words'}`];
+      if (e.message.stopReason === 'toolUse') return [{ kind: 'tool' }];
+      return [{ kind: 'ends', words: e.message.content.flatMap(c => c.type === 'text' && 'text' in c ? [c.text] : []).join('') }];
     });
   };
+  const describe = (e: TurnEvent) => e.kind === 'ends' ? `Exo ends with ${e.words ? JSON.stringify(e.words) : 'no words'}` : e.kind === 'tool' ? 'Exo calls a tool' : e.kind === 'tool result' ? `${e.tool} result` : `exosurface-reply-${e.kind}`;
+  const count = (log: TurnEvent[], kind: TurnEvent['kind']) => log.filter(e => e.kind === kind).length;
+  const endings = (log: TurnEvent[]) => log.flatMap(e => e.kind === 'ends' ? [e.words] : []);
   const send = async (text: string, page: string) => {
     await until('the input', () => !!input() && !control(input()).disabled && !working());
     fireEvent.change(required(input(), "Expected demo element or value"), { target: { value: text } }); fireEvent.click(view.getByRole('button', { name: 'Send' }));
     await until(`Exo's finished turn on ${JSON.stringify(text)}`, async () => { const b = await f.rpc.exo_block({ threadId: 'primary' }); return said() === text && !working() && inView() === page && !b.working && reply().trim() === b.words.trim(); });
     console.log(`sent ${JSON.stringify(text)}; Exo's turn finished`);
-    for (const line of turnLog(text)) console.log(`  journal: ${line}`);
+    for (const event of turnLog(text)) console.log(`  journal: ${describe(event)}`);
     console.log(`  page in view: ${JSON.stringify(inView())}`);
     console.log(`  Exo block bubble: ${JSON.stringify(said())}`);
     console.log(`  Exo block words: ${reply() ? JSON.stringify(reply().trim()) : 'none'}`);
   };
   try {
+    // Behaviour only (the journal's tool steps above are diagnostic): how many endings went back, which words were refused
+    // and never shown, what the page in view carries, and the bounded miss.
+    // The page in view renders its content after its title: wait for the answer on it, bounded, before reading the screen.
+    const carries = async (text: string) => { try { await until(`${JSON.stringify(text)} on the page in view`, () => pageText().includes(text), 10000); return true; } catch { return false; } };
     await send(week, 'Week plan');
-    let ok = reply() === '' && turnLog(week).join('|') === 'Exo calls a tool|update_exosurface result|Exo ends with no words';
+    const weekLog = turnLog(week), weekCarried = await carries('Monday: dentist at 9');
+    let ok = reply() === '' && count(weekLog, 'refused') === 0 && count(weekLog, 'miss') === 0 && endings(weekLog).at(-1) === '' && weekCarried;
     await send(garden, 'Garden beds');
     const first = 'In words: Garden beds.';
-    const sentBack = turnLog(garden);
-    console.log(`  words-only ending sent back: ${String(sentBack.filter(l => l === 'exosurface-reply-refused').length)} time(s); shown on screen: ${view.container.textContent.includes(first) ? 'YES' : 'no'}; page carries the answer: ${pageText().includes('Tomatoes along the south fence') ? 'yes' : 'NO'}`);
-    ok &&= sentBack.join('|') === `Exo ends with ${JSON.stringify(first)}|exosurface-reply-refused|Exo calls a tool|update_exosurface result|Exo calls a tool|update_exosurface result|Exo ends with no words`
-      && reply() === '' && !view.container.textContent.includes(first) && pageText().includes('Tomatoes along the south fence');
+    const sentBack = turnLog(garden), gardenCarried = await carries('Tomatoes along the south fence');
+    console.log(`  words-only ending sent back: ${String(count(sentBack, 'refused'))} time(s); shown on screen: ${view.container.textContent.includes(first) ? 'YES' : 'no'}; page carries the answer: ${gardenCarried ? 'yes' : 'NO'}`);
+    ok &&= count(sentBack, 'refused') === 1 && count(sentBack, 'miss') === 0 && endings(sentBack).at(0) === first && endings(sentBack).at(-1) === ''
+      && reply() === '' && !view.container.textContent.includes(first) && gardenCarried;
     await send(saturday, 'Garden beds');
     const miss = turnLog(saturday);
-    console.log(`  last resort: sent back ${String(miss.filter(l => l === 'exosurface-reply-refused').length)} time(s), miss recorded: ${miss.at(-1) === 'exosurface-reply-miss' ? 'yes' : 'NO'}`);
-    ok &&= miss.join('|') === [`Exo ends with ${JSON.stringify(words)}`, 'exosurface-reply-refused', `Exo ends with ${JSON.stringify(words)}`, 'exosurface-reply-refused', `Exo ends with ${JSON.stringify(words)}`, 'exosurface-reply-miss'].join('|') && reply().trim() === words;
+    console.log(`  last resort: sent back ${String(count(miss, 'refused'))} time(s), miss recorded: ${miss.at(-1)?.kind === 'miss' ? 'yes' : 'NO'}`);
+    ok &&= count(miss, 'refused') === 2 && count(miss, 'miss') === 1 && miss.at(-1)?.kind === 'miss' && endings(miss).length === 3 && endings(miss).every(w => w === words) && reply().trim() === words;
     if (!ok) throw new Error('reply-through-page failed');
   } finally {
     view.unmount(); close();
