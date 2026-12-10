@@ -57,7 +57,7 @@ function screenOf(view: any) {
 void test('with Exo set up, pressing Settings shows set up, the model, running and the owner profile, and no input or test control', async () => {
   const view = kit.renderSlot(panel, { subPath: '' }, { rpc: f.rpc });
   const s = screenOf(view);
-  const until = waiter(() => `sidebar ${JSON.stringify(s.listed())}; surface shown ${s.surfaceShown()}; settings ${JSON.stringify(s.facts())}`);
+  const until = waiter(() => `sidebar ${JSON.stringify(s.listed())}; surface shown ${String(s.surfaceShown())}; settings ${JSON.stringify(s.facts())}`);
   try {
     await until('the sidebar listing Home, Home in view', () => s.listed().join('|') === 'Home' && s.surfaceShown() === 1);
     // T3: one Settings button, below the tree (after the surfaces in screen order), not a surface in the list.

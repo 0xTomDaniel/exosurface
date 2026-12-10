@@ -84,7 +84,7 @@ void test('a send Exo answers in several steps: the Exo block shows one line of 
   const at = gradientStops(gradient).map(x => ({ stop: x.color, at: x.at ?? NaN }));
   const base = at[0]?.stop, peak = at.findIndex(x => x.stop !== base), back = at.findIndex((x, i) => i > peak && x.stop === base);
   const band = (at[back]?.at - at[peak - 1]?.at) * size;
-  assert.ok(band > 0 && band <= 0.15, `band ${band} of the text's width: ${gradient}, size ${size}`);
+  assert.ok(band > 0 && band <= 0.15, `band ${String(band)} of the text's width: ${gradient}, size ${String(size)}`);
   // The band moves the text toward the page background (owner re-check on #85): in BB's light and dark themes alike, each
   // band stop, resolved with that theme's colours, is nearer the background (OKLab distance) and contrasts less with it
   // than the base text colour does, yet stays readable: at least 2:1 against the background. Theme values: BB 0.48's own

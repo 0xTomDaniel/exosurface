@@ -236,7 +236,7 @@ void test('acceptance-auto-name: 150 agent messages on a new surface, then the p
     // Another thread tells the surface 150 things: BB admits and logs each (author "agent"); their turns are not what this
     // is about, so the provider is not reached for them.
     const deliver = f.provider.deliver; f.provider.deliver = () => {};
-    try { for (let i = 0; i < 150; i++) await f.tell(made, `agent note ${i} about the cabin trip`, { senderThreadId: 'thread-other' }); }
+    try { for (let i = 0; i < 150; i++) await f.tell(made, `agent note ${String(i)} about the cabin trip`, { senderThreadId: 'thread-other' }); }
     finally { f.provider.deliver = deliver; }
     assert.equal(await unchanged(() => f.model.requests.length > asked || title() !== 'New surface'), true, 'agent messages name nothing');
 

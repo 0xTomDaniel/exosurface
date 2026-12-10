@@ -42,7 +42,7 @@ void test('opening the Exo tab shows the sidebar and Home, with the input shown'
     const entries = (): string[] => screen.queryByRole('navigation', { name: 'Surfaces' }) ? sidebar().queryAllByRole('listitem').map((li: any) => String(li.textContent)) : [];
     const pages = () => document.querySelectorAll('section[data-surface="week"]').length;
     const inputs = () => document.querySelectorAll('form[aria-label="Message Exo"] textarea:not([disabled])').length;
-    const until = waiter(() => `sidebar ${JSON.stringify(entries())}; Home pages ${pages()}; enabled inputs ${inputs()}`);
+    const until = waiter(() => `sidebar ${JSON.stringify(entries())}; Home pages ${String(pages())}; enabled inputs ${String(inputs())}`);
     await until('the sidebar listing Home', () => entries().join('|') === 'Home');
     assert.deepEqual(entries(), ['Home']);
     assert.deepEqual(inView(), ['Home']);
