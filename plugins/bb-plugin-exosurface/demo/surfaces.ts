@@ -9,7 +9,7 @@ import { readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { liveFixture, installedFixture, owner, bridge, stepsTurn, stepsShown, modelRequests } from '../test/mock-bb.ts';
 import { exoTab } from '../test/exo-tab.ts';
-import { exoReply, inBox, renderedAppTyped as renderedApp, rightAligned, divided, pinnedToBottom, column, fadeStart, centeredIn } from '../test/app-render.ts';
+import { exoReply, inBox, inOrder, renderedAppTyped as renderedApp, rightAligned, divided, pinnedToBottom, column, fadeStart, centeredIn } from '../test/app-render.ts';
 import { waiter, settled } from '../test/wait.ts';
 import { reapOnExit } from '../test/reap.ts';
 import { required } from '../test/required.ts';
@@ -162,7 +162,7 @@ async function parallel() {
   const start = await host.start('primary'); if (start.error) throw new Error(start.error.message);
   const { kit, app, close } = await renderedApp(), { fireEvent } = kit.testing;
   const view = kit.renderSlot(required(app.navPanels.find(p => p.path === 'surface'), "Expected demo element or value"), { subPath: '' }, { rpc: f.rpc });
-  f.realtime.deliver = (channel, payload) => { void view.emitRealtime(channel, payload); };
+  const emit = inOrder(view); f.realtime.deliver = (channel, payload) => { void emit(channel, payload); };
   const stopStreams = f.streams(), t0 = Date.now(), at = () => `${String(Date.now() - t0).padStart(6)}ms`;
   const sidebar = () => view.container.querySelector('nav[aria-label="Surfaces"]');
   const current = () => [...(sidebar()?.querySelectorAll('button[aria-current="page"]') ?? [])].map(b => b.textContent).join('|');
@@ -676,7 +676,7 @@ async function autoName() {
   const start = await host.start('primary'); if (start.error) throw new Error(start.error.message);
   const { kit, app, close } = await renderedApp(), { fireEvent } = kit.testing;
   const view = kit.renderSlot(required(app.navPanels.find(p => p.path === 'surface'), "Expected demo element or value"), { subPath: '' }, { rpc: f.rpc });
-  f.realtime.deliver = (channel, payload) => { void view.emitRealtime(channel, payload); };
+  const emit = inOrder(view); f.realtime.deliver = (channel, payload) => { void emit(channel, payload); };
   const sidebar = () => view.container.querySelector('nav[aria-label="Surfaces"]');
   const entries = () => [...(sidebar()?.querySelectorAll('li') ?? [])].map(li => li.textContent);
   const title = () => view.container.querySelector('main h1')?.textContent ?? null;
@@ -747,7 +747,7 @@ async function rename() {
   const start = await host.start('primary'); if (start.error) throw new Error(start.error.message);
   const { kit, app, close } = await renderedApp(), { fireEvent } = kit.testing;
   const view = kit.renderSlot(required(app.navPanels.find(p => p.path === 'surface'), "Expected demo element or value"), { subPath: '' }, { rpc: f.rpc });
-  f.realtime.deliver = (channel, payload) => { void view.emitRealtime(channel, payload); };
+  const emit = inOrder(view); f.realtime.deliver = (channel, payload) => { void emit(channel, payload); };
   const sidebar = () => view.container.querySelector('nav[aria-label="Surfaces"]');
   const entries = () => [...(sidebar()?.querySelectorAll('li') ?? [])].map(li => li.textContent);
   const title = () => view.container.querySelector('main h1')?.textContent ?? null;
@@ -1220,7 +1220,7 @@ async function sidebarLayout() {
   const start = await host.start('primary'); if (start.error) throw new Error(start.error.message);
   const { kit, app, close } = await renderedApp(), { fireEvent } = kit.testing;
   const view = kit.renderSlot(required(app.navPanels.find(p => p.path === 'surface'), "Expected demo element or value"), { subPath: '' }, { rpc: f.rpc });
-  f.realtime.deliver = (channel, payload) => { void view.emitRealtime(channel, payload); };
+  const emit = inOrder(view); f.realtime.deliver = (channel, payload) => { void emit(channel, payload); };
   const nav = () => view.container.querySelector('nav[aria-label="Surfaces"]');
   const entries = () => [...(nav()?.querySelectorAll('li') ?? [])].map(li => li.textContent);
   const until = waiter(() => `sidebar ${entries().join(', ')}`);

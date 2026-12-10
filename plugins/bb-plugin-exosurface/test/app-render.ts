@@ -280,3 +280,13 @@ export function inBox(el: Element): boolean {
     return sides > 1 || !['', 'transparent', 'rgba(0, 0, 0, 0)', 'initial'].includes(s.backgroundColor) || !['', 'none', 'initial'].includes(s.backgroundImage) || !['', 'none', 'initial'].includes(s.boxShadow);
   });
 }
+
+/** BB's realtime as the app receives it: each payload after the one before. The SDK test runtime's emitRealtime is an async
+ *  act() scope; two of them at once overlap, and React then holds every later update made outside act() (a poll's result),
+ *  so the view stops rendering (#301). `view`: a rendered slot. Returns a deliver function; each call's promise rejects with
+ *  that delivery's error. */
+export function inOrder(view: unknown) {
+  const rendered = view as { emitRealtime(channel: string, payload: unknown): Promise<void> };
+  let last: Promise<void> = Promise.resolve();
+  return (channel: string, payload: unknown) => { const next = last.then(() => rendered.emitRealtime(channel, payload)); last = next.catch(() => undefined); return next; };
+}
