@@ -49,7 +49,7 @@ export function inputBindings(s:Snapshot,id:string):Map<string,any>{
 }
 export function inputSignature(n:any){return JSON.stringify({component:n.component,path:n.value.path,variant:n.variant,options:n.options?.map((o:any)=>o.value),min:n.min,max:n.max});}
 export function validateInput(n:any,value:unknown){
- if(n.component==='TextField'&&typeof value==='string'&&value.length>MAX_ACTION_UNITS)throw Error(`The typed text is ${value.length} characters; a page input holds at most ${MAX_ACTION_UNITS}. Nothing was changed or sent.`);
+ if(n.component==='TextField'&&typeof value==='string'&&value.length>MAX_ACTION_UNITS)throw Error(`The typed text is ${String(value.length)} characters; a page input holds at most ${String(MAX_ACTION_UNITS)}. Nothing was changed or sent.`);
  atom.parse(value);
  if(n.component==='TextField'&&typeof value==='string')return value;
  if(n.component==='CheckBox'&&typeof value==='boolean')return value;
@@ -84,7 +84,7 @@ export function validateSnapshot(value:unknown):Snapshot{
     if(EXO_COMPONENTS.includes(c.component)){if(create.catalogId!==EXO_CATALOG)throw Error(`${c.component} requires a surface created with catalogId ${EXO_CATALOG}`);checkExoComponent(c);}
     if(c.action){
      const e=c.action.event;if(c.component!=='Button'||!e||Object.keys(c.action).join()!=='event')throw Error('Only declared Button event actions');
-     identifier.parse(e.name);if(!e.context||typeof e.context!=='object'||Object.keys(e.context).length>MAX_SENDS)throw Error(`A button can send at most ${MAX_SENDS} inputs (inputs are already saved as the person edits them)`);
+     identifier.parse(e.name);if(!e.context||typeof e.context!=='object'||Object.keys(e.context).length>MAX_SENDS)throw Error(`A button can send at most ${String(MAX_SENDS)} inputs (inputs are already saved as the person edits them)`);
      for(const[k,v]of Object.entries(e.context)){identifier.parse(k);if(v&&typeof v==='object'&&!Array.isArray(v)){if(Object.keys(v).join()!=='path')throw Error('Only literal or bound action values');checkPath((v as any).path);}else atom.parse(v);}
     }
     nodes.set(c.id,c);
@@ -140,7 +140,7 @@ export function latestSnapshot(branch:readonly any[]):Snapshot|null{
 export function validateAction(snapshot:Snapshot,revision:number,raw:unknown){
  if(snapshot.incomplete)throw Error('Workspace is still being composed');
  if(snapshot.revision!==revision)throw Error('Stale workspace action; refresh before trying again');
- const units=JSON.stringify(raw).length;if(units>MAX_ACTION_UNITS)throw Error(`This press carries ${units} characters with its typed text; a press carries at most ${MAX_ACTION_UNITS}. Nothing was sent; shorten the text and press again.`);
+ const units=JSON.stringify(raw).length;if(units>MAX_ACTION_UNITS)throw Error(`This press carries ${String(units)} characters with its typed text; a press carries at most ${String(MAX_ACTION_UNITS)}. Nothing was sent; shorten the text and press again.`);
  const a=actionSchema.parse(raw),c=moduleNodes(snapshot,a.surfaceId).find(n=>n.id===a.sourceComponentId);
  if(c?.action?.event?.name!==a.name)throw Error('Action not offered by this component');
  const offered=c.action.event.context,bindings=inputBindings(snapshot,a.surfaceId);

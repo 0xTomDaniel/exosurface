@@ -13,7 +13,7 @@ export function describeComponent(n:any):string{
  switch(n?.component){
   case 'Text':return cut(plain(literal(n.text)),160);
   case 'Callout':return cut(`${n.tone?`[${n.tone}] `:''}${n.title?plain(n.title)+': ':''}${plain(literal(n.text))}`,200);
-  case 'Metric':return cut(`${plain(n.label)}: ${plain(n.value)}${n.detail?` (${plain(n.detail)})`:''}${n.progress!==undefined?` ${Math.round(n.progress*100)}%`:''}`,120);
+  case 'Metric':return cut(`${plain(n.label)}: ${plain(n.value)}${n.detail?` (${plain(n.detail)})`:''}${n.progress!==undefined?` ${String(Math.round(n.progress*100))}%`:''}`,120);
   case 'Timeline':return cut('timeline: '+n.items.map((i:any)=>`${i.when?i.when+' ':''}${plain(i.label)}${i.state?` (${i.state})`:''}`).join('; '),320);
   case 'Table':return cut(`table${n.caption?` "${plain(n.caption)}"`:''}: ${n.columns.map(plain).filter(Boolean).join(' | ')}${n.highlightColumn!==undefined?` [recommended: ${plain(n.columns[n.highlightColumn])}]`:''} — `+n.rows.map((r:any)=>r.cells.map(plain).join(' / ')).join('; '),400);
   case 'Chart':return cut(`${n.kind} chart${n.caption?` "${plain(n.caption)}"`:''}: `+n.points.map((p:any)=>`${plain(p.label)} ${p.value}${n.unit??''}`).join(', '),240);
@@ -45,7 +45,7 @@ export function describeDelta(after:Snapshot|null,messages:any[],layout?:any,lim
 /** Per-request current canvas: outline for the stage and context surfaces, titles for the rest. */
 export function outlineCanvas(s:Snapshot,limit=7000):string{
  const ids=moduleIds(s),focus=s.layout?.focus&&ids.includes(s.layout.focus)?s.layout.focus:ids.at(-1),beside=(s.layout?.beside??[]).filter(id=>ids.includes(id));
- const lines=[`EXOSURFACE_CURRENT_WORKSPACE revision ${s.revision}. Outline only (component id, type, meaning); read_workspace returns exact JSON for a surface when you need it.`];
+ const lines=[`EXOSURFACE_CURRENT_WORKSPACE revision ${String(s.revision)}. Outline only (component id, type, meaning); read_workspace returns exact JSON for a surface when you need it.`];
  const tree=(id:string)=>{const nodes=moduleNodes(s,id),by=new Map(nodes.map(n=>[n.id,n])),seen=new Set<string>(),out:string[]=[];
   const walk=(nid:string,depth:number)=>{const n=by.get(nid);if(!n||seen.has(nid)||out.length>70)return;seen.add(nid);const d=describeComponent(n);out.push(`${'  '.repeat(depth)}${nid} ${n.component}${d&&d!=='[button]'?': '+d:''}`);for(const c of [...(n.children??[]),...(n.child?[n.child]:[]),...(n.tabs?.map((t:any)=>t.child)??[])])walk(c,depth+1);};
   walk('root',1);return out;};
@@ -81,15 +81,15 @@ export function boundUpdates(s:Snapshot,action:{surfaceId:string;sourceComponent
 export type Earlier={count:number;recent:{surface:string;title:string}[]};
 export function snapshotOutline(s:Snapshot,earlier:Earlier={count:0,recent:[]},limit=12000):string{
  const ids=moduleIds(s),focus=s.layout?.focus&&ids.includes(s.layout.focus)?s.layout.focus:ids.at(-1),beside=(s.layout?.beside??[]).filter(id=>ids.includes(id)&&id!==focus);
- const head=`EXOSURFACE revision ${s.revision}.${focus?` Stage: ${focus}.`:' No pages yet.'}${beside.length?` Beside: ${beside.join(', ')}.`:''}`;
+ const head=`EXOSURFACE revision ${String(s.revision)}.${focus?` Stage: ${focus}.`:' No pages yet.'}${beside.length?` Beside: ${beside.join(', ')}.`:''}`;
  const full=[...(focus?[focus]:[]),...beside].map(id=>surfaceSnapshot(s,id));
  const shelf=ids.filter(id=>id!==focus&&!beside.includes(id)).map(id=>`- region ${JSON.stringify(surfaceTitle(moduleNodes(s,id),id))} [ref=${id}]   (shelf)`);
  const past=earlier.recent.map(e=>`- region ${JSON.stringify(e.title)} [ref=${e.surface}]   (history)`);
- const history=earlier.count?[`Earlier pages in this conversation (${earlier.count}; kept by the system, nothing to manage; read_exosurface shows one, and editing or redrawing its ref brings it back):`,...past,...(earlier.count>past.length?[`…and ${earlier.count-past.length} more`]:[])]:[];
+ const history=earlier.count?[`Earlier pages in this conversation (${String(earlier.count)}; kept by the system, nothing to manage; read_exosurface shows one, and editing or redrawing its ref brings it back):`,...past,...(earlier.count>past.length?[`…and ${String(earlier.count-past.length)} more`]:[])]:[];
  let body=[...full,...(shelf.length?['Shelf (read_exosurface for a page in full):',...shelf]:[]),...history].join('\n');
  if(body.length>limit&&full.length>1)body=[full[0],...beside.map(id=>`- region ${JSON.stringify(surfaceTitle(moduleNodes(s,id),id))} [ref=${id}]   (beside; read_exosurface for it in full)`),...(shelf.length?['Shelf:',...shelf]:[]),...history].join('\n');
  // Over the limit, say so in plain words and how to read the rest; never a silent cut of a person's typed text (#143).
- return `${head}\n${body.length>limit?`${body.slice(0,limit)}\n[The outline stops here: the pages run to ${body.length} characters, more than the ${limit} it holds. read_exosurface with a page's ref shows it in full, typed text included.]`:body}`;
+ return `${head}\n${body.length>limit?`${body.slice(0,limit)}\n[The outline stops here: the pages run to ${String(body.length)} characters, more than the ${String(limit)} it holds. read_exosurface with a page's ref shows it in full, typed text included.]`:body}`;
 }
 /** Page edits by the person since the last agent turn, as snapshot-style lines. */
 export function describeEdits(s:Snapshot,deltas:{messages:any[]}[]):string[]{
