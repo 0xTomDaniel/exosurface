@@ -307,6 +307,10 @@
       "record": "20261118T202106Z-b1cc0d69",
       "commit": "c8bcc335e5d7d5bc3831c4af38482809d9de36db",
       "tests": []
+    },
+    "acceptance-reply-through-page": {
+      "status": "planned",
+      "pr": null
     }
   }
 }
