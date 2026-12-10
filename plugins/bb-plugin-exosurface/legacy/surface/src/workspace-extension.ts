@@ -34,14 +34,13 @@ export default function workspace(pi:ExtensionAPI){
  const remember=(vs:Version[])=>{if(!vs.length)return;versions.push(...vs);appendFileSync(historyFile,vs.map(v=>JSON.stringify(v)).join('\n')+'\n',{mode:0o600});};
  const live=()=>current?moduleIds(current):[];
  const fromHistory=(sid:string)=>{const v=archived(versions,live()).find(x=>x.surface===sid);return v?versionSnapshot(v):null;};
- let offer:Offer|null=null,controller:AbortController|null=null,lastRun:any=null;
+ let offer:Offer|null=null,lastRun:any=null;
  let observerArm:{id:string;route:Route;surfaceId:string}|null=null,observerTurn:ObserverTurn|null=null,observerStatus:ObserverStatus|null=null,observerId:string|null=null;
  const cancelObserver=()=>{observerId=null;observerArm=null;observerTurn?.cancel();observerTurn=null;};
- const cancelComposition=()=>{controller?.abort();};
  const previewFile=join(HOME,'workspace','preview.json'),streams=new Map<string,StreamFrames|SnapshotStream>();
  const clearPreview=()=>{rmSync(previewFile,{force:true});streams.clear();};
- const materialize=(ctx:ExtensionContext)=>save(join(HOME,'workspace','latest.json'),{sessionId:ctx.sessionManager.getSessionId(),epoch,workspace:current,earlier:(()=>{const a=archived(versions,live());return {count:a.length,recent:a.slice(0,8).map(v=>({surface:v.surface,title:v.title}))};})(),updates,presentation:{mode:'direct',activeTools:pi.getActiveTools()},observer:observerStatus?{...observerStatus,armed:!!observerArm,running:!!observerTurn}:null,composition:{configured:!!offer,surfaceId:offer?.surfaceId??null,candidateCount:offer?.candidates.length??0,running:!!controller,lastRun}});
- const restore=(ctx:ExtensionContext)=>{cancelObserver();observerStatus=null;cancelComposition();{const h=replayHistory(ctx.sessionManager.getBranch());current=h.current;versions=h.versions;writeHistory();}offer=null;lastRun=null;for(const e of ctx.sessionManager.getBranch()){const m=(e as any).message;if(m?.role==='toolResult'&&m.toolName===OFFER&&!m.isError)offer=validateOffer(m.details.offer);if(e.type==='custom'&&e.customType===OFFER_ENTRY)offer=validateOffer((e.data as any).offer);if(e.type==='custom'&&e.customType===RUN)lastRun=(e.data as any).summary;if(e.type==='custom'&&e.customType===OBS_MODE)observerArm=restoredObserverMode((e.data as any).mode);if(e.type==='custom'&&e.customType===OBS_RUN){observerStatus=(e.data as any).status??null;if(observerStatus&&!['Complete','Disarmed','Live UI enabled — chat normally'].includes(observerStatus.phase)&&!observerStatus.phase.startsWith('Failed'))observerStatus={...observerStatus,phase:'Interrupted — explicitly rearm to continue'};}}epoch=randomUUID();updates=[];clearPreview();materialize(ctx);};
+ const materialize=(ctx:ExtensionContext)=>save(join(HOME,'workspace','latest.json'),{sessionId:ctx.sessionManager.getSessionId(),epoch,workspace:current,earlier:(()=>{const a=archived(versions,live());return {count:a.length,recent:a.slice(0,8).map(v=>({surface:v.surface,title:v.title}))};})(),updates,presentation:{mode:'direct',activeTools:pi.getActiveTools()},observer:observerStatus?{...observerStatus,armed:!!observerArm,running:!!observerTurn}:null,composition:{configured:!!offer,surfaceId:offer?.surfaceId??null,candidateCount:offer?.candidates.length??0,running:false,lastRun}});
+ const restore=(ctx:ExtensionContext)=>{cancelObserver();observerStatus=null;{const h=replayHistory(ctx.sessionManager.getBranch());current=h.current;versions=h.versions;writeHistory();}offer=null;lastRun=null;for(const e of ctx.sessionManager.getBranch()){const m=(e as any).message;if(m?.role==='toolResult'&&m.toolName===OFFER&&!m.isError)offer=validateOffer(m.details.offer);if(e.type==='custom'&&e.customType===OFFER_ENTRY)offer=validateOffer((e.data as any).offer);if(e.type==='custom'&&e.customType===RUN)lastRun=(e.data as any).summary;if(e.type==='custom'&&e.customType===OBS_MODE)observerArm=restoredObserverMode((e.data as any).mode);if(e.type==='custom'&&e.customType===OBS_RUN){observerStatus=(e.data as any).status??null;if(observerStatus&&!['Complete','Disarmed','Live UI enabled — chat normally'].includes(observerStatus.phase)&&!observerStatus.phase.startsWith('Failed'))observerStatus={...observerStatus,phase:'Interrupted — explicitly rearm to continue'};}}epoch=randomUUID();updates=[];clearPreview();materialize(ctx);};
  // Clone: only the page tools plus OptChat's read-only memory tools. Main: Exo keeps every tool exactly as it is; this
  // extension only adds the page tools (registering a tool activates it) and never registers the legacy A2UI-era tools,
  // which exist only to replay the clone's older history.
@@ -49,9 +48,9 @@ export default function workspace(pi:ExtensionAPI){
  const tools=()=>{if(!MAIN_MODE)pi.setActiveTools(allowed());};
  pi.on('session_start',(_e,ctx)=>{restore(ctx);tools();materialize(ctx);});
  pi.on('session_tree',(_e,ctx)=>restore(ctx));
- pi.on('session_shutdown',()=>{cancelObserver();cancelComposition();clearPreview();});
+ pi.on('session_shutdown',()=>{cancelObserver();clearPreview();});
  pi.registerCommand('workspace-observer-replay',{description:'Archived experiment: recompose exact paid native assistant source',handler:async(args,ctx)=>{requirePresentationExperiment();
-  if(!ctx.isIdle()||controller||observerTurn)throw Error('Idle clone required');const r=JSON.parse(args),branch=ctx.sessionManager.getBranch();
+  if(!ctx.isIdle()||observerTurn)throw Error('Idle clone required');const r=JSON.parse(args),branch=ctx.sessionManager.getBranch();
   if(!/^[0-9a-f-]{36}$/.test(r.runId)||!Number.isInteger(r.baseRevision)||r.baseRevision!==(current?.revision??0)||!/^\w{1,80}$/.test(r.sourceEntryId)||!/^[0-9a-f]{64}$/.test(r.sourceSha256)||branch.some(e=>e.type==='custom'&&e.customType===OBS_RUN&&(e.data as any)?.status?.id===r.runId))throw Error('Invalid/stale/already attempted exact-source replay');
   const message=(branch.find(e=>e.id===r.sourceEntryId) as any)?.message;if(message?.role!=='assistant'||message.stopReason!=='stop')throw Error('Completed paid native assistant source required');
   const source=message.content.filter((c:any)=>c.type==='text').map((c:any)=>c.text).join('');if(createHash('sha256').update(source).digest('hex')!==r.sourceSha256)throw Error('Exact native source hash mismatch');
@@ -62,7 +61,7 @@ export default function workspace(pi:ExtensionAPI){
  }});
  pi.registerCommand('workspace-observer-cancel',{description:'Cancel only the exact observer run; no queue clearing',handler:async(args)=>{const id=JSON.parse(args),turn=observerTurn;if(!turn||turn.status.id!==id)throw Error('Observer run changed');turn.cancel();}});
  pi.registerCommand('workspace-observer',{description:'Select continuous clone-local live UI route for ordinary chat, or turn it off',handler:async(args,ctx)=>{
-  if(!ctx.isIdle()||controller||observerTurn)throw Error('Idle clone required');const r=JSON.parse(args);
+  if(!ctx.isIdle()||observerTurn)throw Error('Idle clone required');const r=JSON.parse(args);
   if(!/^[0-9a-f-]{36}$/.test(r.runId)||!['sidecar','direct','off'].includes(r.route)||r.baseRevision!==(current?.revision??0))throw Error('Invalid/stale observer arm');
   if(r.route!=='off')requirePresentationExperiment();
   const surfaceId=observerSurface(current,offer?.surfaceId??'sightline_lab');observerArm=r.route==='off'?null:{id:r.runId,route:r.route,surfaceId};
@@ -78,7 +77,7 @@ export default function workspace(pi:ExtensionAPI){
   if(!observerTurn)return;current=foldCanvas(ctx.sessionManager.getBranch());const last=ctx.sessionManager.getBranch().filter(e=>e.type==='custom'&&e.customType===OBS_RUN).at(-1) as any;observerStatus=last?.data?.status??observerStatus;if(observerStatus&&observerStatus.phase!=='Complete'&&!observerStatus.phase.startsWith('Failed'))observerStatus={...observerStatus,phase:'Failed — interrupted before final admission',error:'Opus stopped before the final observer boundary; no observer commit.'};observerTurn=null;observerId=null;updates=[];clearPreview();materialize(ctx);
  });
  pi.registerCommand('workspace-recover-offer',{description:'Archived experiment: recover exact paid candidate serialization',handler:async(args,ctx)=>{requirePresentationExperiment();
-  if(!ctx.isIdle()||controller)throw Error('Idle clone required');const toolCallId=JSON.parse(args),recovered=recoverOffer(ctx.sessionManager.getBranch(),toolCallId);
+  if(!ctx.isIdle())throw Error('Idle clone required');const toolCallId=JSON.parse(args),recovered=recoverOffer(ctx.sessionManager.getBranch(),toolCallId);
   pi.appendEntry(OFFER_ENTRY,{offer:recovered,source:{toolCallId,recovery:'Parse only slots/data JSON-string fields from the failed native call; original paid records unchanged'}});offer=recovered;materialize(ctx);ctx.ui.notify('Recovered paid candidate contract; original failed tool evidence retained.','info');
  }});
  pi.registerCommand('workspace-compose',{description:'Archived experiment: native candidate composition',handler:async()=>{requirePresentationExperiment();}});
@@ -90,7 +89,7 @@ export default function workspace(pi:ExtensionAPI){
   if(!ctx.isIdle())throw Error('Idle cloned session required');
   current=reduceCanvas(current,{source:'reset',value:validateSnapshot({revision:(current?.revision??0)+1,messages:[]})});pi.appendEntry(RESET,{workspace:current});epoch=randomUUID();updates=[];clearPreview();materialize(ctx);ctx.ui.notify('Surface cleared; native history preserved.','info');
  }});
- pi.on('before_agent_start',(e,ctx)=>{cancelComposition();
+ pi.on('before_agent_start',(e,ctx)=>{
   const arm=nextObserver(restoredObserverMode(observerArm?{...observerArm,surfaceId:observerSurface(current,observerArm.surfaceId)}:null));
   if(arm){
    const generation=epoch,base=current;observerId=arm.id;
@@ -219,8 +218,8 @@ export default function workspace(pi:ExtensionAPI){
  }});
  pi.on('message_end',(e,ctx)=>{
   const m=e.message;if(m.role==='assistant'&&m.stopReason==='stop')observerTurn?.sourceComplete();if(m.role!=='toolResult')return;
-  if(m.toolName===OFFER&&!m.isError){cancelComposition();offer=validateOffer((m.details as any).offer);materialize(ctx);}
-  else if((m.toolName===UPDATE||m.toolName===SURFACE_UPDATE)&&!m.isError){cancelComposition();const d=(m.details as {delta:Delta}).delta,prev=current;current=reduceCanvas(current,{source:'agent',delta:d,toolCallId:m.toolCallId});remember(versionsOf(prev,current,d,'agent',new Date().toISOString(),(m.details as any).cards,(m.details as any).retired??[]));updates.push(d);while(updates.length>128||JSON.stringify(updates).length>512*1024)updates.shift();materialize(ctx);clearPreview();}
+  if(m.toolName===OFFER&&!m.isError){offer=validateOffer((m.details as any).offer);materialize(ctx);}
+  else if((m.toolName===UPDATE||m.toolName===SURFACE_UPDATE)&&!m.isError){const d=(m.details as {delta:Delta}).delta,prev=current;current=reduceCanvas(current,{source:'agent',delta:d,toolCallId:m.toolCallId});remember(versionsOf(prev,current,d,'agent',new Date().toISOString(),(m.details as any).cards,(m.details as any).retired??[]));updates.push(d);while(updates.length>128||JSON.stringify(updates).length>512*1024)updates.shift();materialize(ctx);clearPreview();}
   else if(m.toolName===PUBLICATION&&!m.isError){current=validateSnapshot((m.details as {workspace:Snapshot}).workspace);epoch=randomUUID();updates=[];clearPreview();materialize(ctx);}
   else if(m.toolName===UPDATE||m.toolName===SURFACE_UPDATE)clearPreview();
  });
