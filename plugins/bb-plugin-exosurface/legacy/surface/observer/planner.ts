@@ -1,7 +1,7 @@
 // No configured element candidates, json-render composer or page archetypes.
 // Generic typed questions -> validated arbitrary bounded tree -> standard A2UI.
 import {z} from 'zod';import{createHash}from'node:crypto';
-import{CATALOG,applyDelta,moduleNodes,moduleData,type Snapshot,type Delta}from'../src/workspace.ts';
+import{CATALOG,applyDelta,moduleNodes,moduleData,boundPath,type Snapshot,type Delta}from'../src/workspace.ts';
 import type{Provider}from'../composition/provider.ts';
 export const atomSchema=z.object({id:z.string().regex(/^[a-z][a-z0-9_]{0,39}$/),kind:z.enum(['content','input','action']),text:z.string().min(1).max(900),evidence:z.string().min(3).max(900),valueType:z.enum(['string','boolean']).optional(),initial:z.union([z.literal(''),z.literal(false)]).optional()}).strict();
 export type Atom=z.infer<typeof atomSchema>;
@@ -26,12 +26,12 @@ export async function plan(atoms:Atom[],provider:Pick<Provider,'decide'>,signal:
  return{types,parents,positions};
 }
 export function compile(atoms:Atom[],p:Plan,base:Snapshot|null,displayed:Snapshot|null,surfaceId:string):Delta{
- const old=(displayed??base)?moduleNodes((displayed??base)!,surfaceId):[],oldData=(displayed??base)?moduleData((displayed??base)!,surfaceId)??{}:{},components:any[]=[],data:any={};
+ const old=(displayed??base)?moduleNodes((displayed??base)!,surfaceId):[],oldData:Record<string,unknown>=(displayed??base)?moduleData((displayed??base)!,surfaceId)??{}:{},components:any[]=[],data:any={};
  const actual=(id:string)=>id==='root'?'root':/^g[0-2]$/.test(id)?'ob_'+id:key(atoms.find(a=>a.id===id)!);
  const childIds=(id:string)=>Object.keys(p.parents).filter(k=>p.parents[k]===id).sort((a,b)=>p.positions[a]-p.positions[b]||a.localeCompare(b)).map(actual);
  components.push({id:'root',component:p.types.root,children:childIds('root')});for(const g of ['g0','g1','g2'])if(p.types[g]!=='none')components.push({id:actual(g),component:p.types[g],children:childIds(g)});
  const inputs=atoms.filter(a=>a.kind==='input');for(const a of atoms){const id=key(a),type=p.types[a.id];if(a.kind==='content')components.push({id,component:'Text',text:a.text,variant:type.slice(5)});
-  else if(a.kind==='input'){const path='/'+id,n=old.find(n=>n.id===id),compatible=n?.value?.path===path&&typeof oldData[id]===(a.valueType==='boolean'?'boolean':'string');data[id]=compatible?oldData[id]:a.initial;components.push(a.valueType==='boolean'?{id,component:'CheckBox',label:a.text,value:{path}}:{id,component:'TextField',label:a.text,value:{path},variant:type==='TextField_long'?'longText':'shortText'});}
+  else if(a.kind==='input'){const path='/'+id,n=old.find(n=>n.id===id),compatible=boundPath(n?.value)===path&&typeof oldData[id]===(a.valueType==='boolean'?'boolean':'string');data[id]=compatible?oldData[id]:a.initial;components.push(a.valueType==='boolean'?{id,component:'CheckBox',label:a.text,value:{path}}:{id,component:'TextField',label:a.text,value:{path},variant:type==='TextField_long'?'longText':'shortText'});}
   else{const label=id+'_label';components.push({id:label,component:'Text',text:a.text,variant:'body'},{id,component:'Button',child:label,variant:type==='Button_primary'?'primary':'default',action:{event:{name:'observer_discuss',context:Object.fromEntries(inputs.map(a=>[a.id,{path:'/'+key(a)}]))}}});}}
  const messages:any[]=[];if(!(displayed??base)?.messages.some(m=>m.createSurface?.surfaceId===surfaceId))messages.push({version:'v0.9.1',createSurface:{surfaceId,catalogId:CATALOG}});
  const changed=components.filter(c=>JSON.stringify(old.find(n=>n.id===c.id))!==JSON.stringify(c));if(changed.length)messages.push({version:'v0.9.1',updateComponents:{surfaceId,components:changed}});

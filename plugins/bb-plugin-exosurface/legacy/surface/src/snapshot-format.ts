@@ -151,7 +151,9 @@ export function snapshotToA2ui(src:string):Message[]{
 }
 
 // ---------- A2UI → snapshot (reading direction) ----------
-const literal=(v:unknown,data:any)=>typeof v==='string'?v:typeof v==='number'?String(v):v&&typeof v==='object'&&typeof (v as any).path==='string'?String(atPath(data,(v as any).path)??''):'';
+/** A bound data value as text, exactly as String(value??'') renders a JSON value. */
+const asText=(value:unknown):string=>typeof value==='string'?value:typeof value==='number'||typeof value==='boolean'?String(value):Array.isArray(value)?value.map(asText).join():value===undefined||value===null?'':'[object Object]';
+const literal=(v:unknown,data:any)=>typeof v==='string'?v:typeof v==='number'?String(v):v&&typeof v==='object'&&typeof (v as any).path==='string'?asText(atPath(data,(v as any).path)):'';
 /** One committed surface as snapshot lines (refs = component ids; values = current data). */
 function surfaceLines(s:Snapshot,sid:string):Line{
  const nodes=new Map(moduleNodes(s,sid).map((n:any)=>[n.id,n])),data=moduleData(s,sid);
@@ -183,9 +185,9 @@ function surfaceLines(s:Snapshot,sid:string):Line{
    case 'Table':return L('table',{name:n.caption,attrs:{...r,...(n.highlightColumn!==undefined?{highlight:String(n.highlightColumn)}:{})},children:[L('row',{attrs:{header:true},text:joinCells(n.columns)}),...n.rows.map((x:any)=>L('row',{attrs:clean({tone:x.tone}),text:joinCells(x.cells)}))]});
    case 'Chart':return L('figure',{name:n.caption,attrs:clean({...r,chart:n.kind,unit:n.unit,max:n.max!==undefined?String(n.max):undefined}),children:n.points.map((p:any)=>L('row',{attrs:clean({tone:p.tone}),text:joinCells([p.label,String(p.value),...(p.note?[p.note]:[])])}))});
    case 'Disclosure':return L('group',{name:n.title,attrs:{...r,collapsible:true,...(n.open?{expanded:true as const}:{})},children:[...(n.summary?[L('/summary',{text:n.summary})]:[]),...inline(n.child)]});
-   case 'TextField':return L('textbox',{name:literal(n.label,data),text:String(atPath(data,n.value?.path)??'')||undefined,attrs:{...r,...(n.variant==='longText'?{multiline:true as const}:{})}});
+   case 'TextField':return L('textbox',{name:literal(n.label,data),text:asText(atPath(data,n.value?.path))||undefined,attrs:{...r,...(n.variant==='longText'?{multiline:true as const}:{})}});
    case 'CheckBox':return L('checkbox',{name:literal(n.label,data),attrs:{...r,...(atPath(data,n.value?.path)===true?{checked:true as const}:{})}});
-   case 'Slider':return L('slider',{name:literal(n.label,data),text:String(atPath(data,n.value?.path)??''),attrs:{...r,min:String(n.min??0),max:String(n.max)}});
+   case 'Slider':return L('slider',{name:literal(n.label,data),text:asText(atPath(data,n.value?.path)),attrs:{...r,min:String(n.min??0),max:String(n.max)}});
    case 'ChoicePicker':{const picked=atPath(data,n.value?.path),sel=Array.isArray(picked)?picked:[picked],single=n.variant==='mutuallyExclusive';
     return L(single?'radiogroup':'listbox',{name:literal(n.label,data),attrs:{...r,...(n.displayStyle==='chips'?{chips:true as const}:{})},children:n.options.map((o:any)=>L(single?'radio':'option',{name:literal(o.label,data),attrs:{...(sel.includes(o.value)?{[single?'checked':'selected']:true as const}:{}),value:o.value}}))});}
    case 'Button':{const label=literal(nodes.get(n.child)?.text,data),e=n.action?.event,sends=Object.values(e?.context??{}).flatMap((v:any)=>v?.path&&inputByPath.has(v.path)?[inputByPath.get(v.path)!]:[]);

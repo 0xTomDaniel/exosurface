@@ -2,7 +2,8 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {snapshotToA2ui} from '../legacy/surface/src/snapshot-format.ts';
-import {validateSnapshot,validateAction,moduleNodes,moduleData} from '../legacy/surface/src/workspace.ts';
+import {validateSnapshot,validateAction,moduleNodes,moduleData,prop} from '../legacy/surface/src/workspace.ts';
+import {required} from './required.ts';
 import {boundUpdates,describePress} from '../legacy/surface/src/canvas-memory.ts';
 import {planData,planRestore,assertOwnerCommand} from '../legacy/surface/src/canvas-input.ts';
 import {versionsOf,replayHistory} from '../legacy/surface/src/canvas-history.ts';
@@ -10,7 +11,7 @@ const source='- region "Fixture" [ref=page]:\n  - textbox "Full input" [ref=entr
 const initial=()=>validateSnapshot({revision:1,messages:snapshotToA2ui(source)});
 const value=('Line α 🧪 e\u0301\n').repeat(90); // 1170 UTF-16 units; >1000 code points, within the press bound.
 const mutationId='00000000-0000-4000-8000-000000000001';
-function action(s:ReturnType<typeof initial>,text:string){const offered=moduleNodes(s,'page').find(n=>n.id==='send').action.event;return {...offered,surfaceId:'page',sourceComponentId:'send',timestamp:'2000-01-01T00:00:00.000Z',context:{entry:text}};}
+function action(s:ReturnType<typeof initial>,text:string){const name=prop(prop(required(moduleNodes(s,'page').find(n=>n.id==='send'),'the send button').action,'event'),'name');return {name,surfaceId:'page',sourceComponentId:'send',timestamp:'2000-01-01T00:00:00.000Z',context:{entry:text}};}
 void test('complete Unicode/multiline press description and native history replay are lossless',()=>{
  const s=initial(),before=JSON.stringify(s),a=validateAction(s,1,action(s,value));
  assert.ok([...value].length>1000);assert.ok(value.length<2000);
@@ -18,10 +19,10 @@ void test('complete Unicode/multiline press description and native history repla
  const r={revision:1,surfaceId:'page',updates:boundUpdates(s,a),mutationId,source:'press' as const};
  const {delta,next}=planData(s,r);assert.equal(JSON.stringify(s),before);
  const replayed=replayHistory([{type:'custom',customType:'exosurface-workspace-reset',data:{workspace:s}},{type:'custom',customType:'exosurface-composition-commit',data:{source:'canvas-press',delta}}]);
- assert.deepEqual(replayed.current,next);assert.equal(moduleData(next,'page').entry,value);
+ assert.deepEqual(replayed.current,next);assert.equal(required(moduleData(next,'page'),'the page data')['entry'],value);
  const v=versionsOf(s,next,delta,'press','2000-01-01T00:00:00.000Z')[0];
  const restored=planRestore(s,v,{surfaceId:'page',revision:v.revision,updates:[],mutationId});
- assert.equal(moduleData(restored.next,'page').entry,value);assert.equal(JSON.stringify(s),before);
+ assert.equal(required(moduleData(restored.next,'page'),'the page data')['entry'],value);assert.equal(JSON.stringify(s),before);
 });
 void test('oversize atoms and whole owner commands reject before touching the original snapshot',()=>{
  const s=initial(),before=JSON.stringify(s);
@@ -37,5 +38,5 @@ void test('prospective whole-workspace and historical restore validation reject 
  assert.throws(()=>planData(s!,r),/Workspace exceeds/);assert.equal(JSON.stringify(s),before);
  const small=initial(),{delta,next}=planData(small,{...r,updates:[{path:'/entry',value:'remembered'}]});
  const v=versionsOf(small,next,delta,'press','2000-01-01T00:00:00.000Z')[0];
- assert.equal(moduleData(small,'page').entry,'initial');
+ assert.equal(required(moduleData(small,'page'),'the page data')['entry'],'initial');
 });
