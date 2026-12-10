@@ -16,6 +16,7 @@ const identifier=z.string().regex(/^[a-zA-Z0-9_-]{1,80}$/);
 export const MAX_ACTION_UNITS=16384;
 const atom=z.union([z.string().max(MAX_ACTION_UNITS),z.number().finite(),z.boolean(),z.array(z.string().max(160)).max(24)]);
 export const actionSchema=z.object({name:identifier,surfaceId:identifier,sourceComponentId:identifier,timestamp:z.string().datetime(),context:z.record(identifier,atom)}).strict();
+export type PressAction=z.infer<typeof actionSchema>;
 // A2UI v0.9 page messages, typed where a snapshot or delta message enters. Local, not the renderer's, so they outlive
 // the A2UI 1.0 upgrade (#234). Components and data stay open here: the checks below and the catalogs bound them.
 export const isRecord=(v:unknown):v is Record<string,unknown>=>typeof v==='object'&&v!==null&&!Array.isArray(v);
