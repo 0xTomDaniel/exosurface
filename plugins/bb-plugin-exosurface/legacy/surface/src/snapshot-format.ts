@@ -35,7 +35,9 @@ Roles:
   button "Label" [ref=id] [action=event_name] [primary|borderless] [sends=input_ref,…]   (sends the named inputs' current values, ≤24; inputs are saved as the person edits them, so sends is optional)
 tone ∈ neutral|accent|good|caution|risk. Bounds: 64 components per page, depth 8.`;
 
-interface Line {depth:number;role:string;name?:string|undefined;attrs:Record<string,string|true>;text?:string|undefined;children:Line[];at:number}
+/** boundName: a tab title the page holds as other than a string (an A2UI {path} binding), kept as the page holds it:
+ *  written as its JSON where a name goes, and back into the tab's title when the page is rebuilt from these lines. */
+interface Line {depth:number;role:string;name?:string|undefined;boundName?:unknown;attrs:Record<string,string|true>;text?:string|undefined;children:Line[];at:number}
 const HEAD=/^-\s+(\/?[a-z][a-z-]*)(?:\s+"((?:[^"\\]|\\.)*)")?((?:\s*\[[^\]]*\])*)\s*(?::(?:\s(.*))?)?$/;
 const ID=/^[a-zA-Z0-9_-]{1,80}$/;
 const unescapeText=(s:string)=>s.replace(/\\n/g,'\n');
@@ -60,7 +62,7 @@ function parseLines(src:string,base=0):Line[]{
 function formatLines(lines:Line[],depth=0):string{
  return lines.map(n=>{
   const attrs=Object.entries(n.attrs).sort(([a],[b])=>a==='ref'?-1:b==='ref'?1:0).map(([k,v])=>v===true?`[${k}]`:`[${k}=${v}]`).join(' ');
-  const head=`${'  '.repeat(depth)}- ${n.role}${n.name!==undefined?' '+JSON.stringify(n.name):''}${attrs?' '+attrs:''}`;
+  const head=`${'  '.repeat(depth)}- ${n.role}${n.name!==undefined?' '+JSON.stringify(n.name):n.boundName!==undefined?' '+JSON.stringify(n.boundName):''}${attrs?' '+attrs:''}`;
   const tail=n.text!==undefined?`: ${escapeText(n.text)}`:n.children.length?':':'';
   return head+tail+(n.children.length?'\n'+formatLines(n.children,depth+1):'');
  }).join('\n');
@@ -75,13 +77,17 @@ const clean=<T extends object>(o:T)=>Object.fromEntries(Object.entries(o).filter
 const L=(role:string,o:Partial<Line>={}):Line=>({depth:0,role,attrs:{},children:[],at:0,...o});
 const optionValue=(label:string)=>label.toLowerCase().replace(/[^a-z0-9]+/g,'_').replace(/^_|_$/g,'').slice(0,60)||'option';
 
-interface Built {sid:string;title?:string|undefined;components:Component[];data:DataModel}
+/** The components a page is built into: the snapshot data's, except that a tab title may be a kept binding (boundName). */
+interface BuiltTabsNode extends Omit<TabsNode,'tabs'> {tabs:{title:unknown;child:string}[]}
+type BuiltNode=Exclude<Component,TabsNode>|BuiltTabsNode;
+type BuiltMessage=Exclude<Message,{updateComponents:object}>|{version:'v0.9.1';updateComponents:{surfaceId:string;components:BuiltNode[]}};
+interface Built {sid:string;title?:string|undefined;components:BuiltNode[];data:DataModel}
 /** One region line → one surface (components root-first, data). Helper nodes get ids derived
  *  from their parent (`<id>__label`, `<id>__body`, …) so translation is deterministic. */
 function buildSurface(region:Line):Built{
  if(region.role!=='region')throw Error(`line ${String(region.at)}: top-level lines must be pages (region lines)`);
  const sid=String(region.attrs["ref"]??'');if(!ID.test(sid))throw Error(`line ${String(region.at)}: region needs [ref=page_id]`);
- const components:Component[]=[],data:DataModel={},used=new Set<string>(['root']);let auto=0;
+ const components:BuiltNode[]=[],data:DataModel={},used=new Set<string>(['root']);let auto=0;
  const claim=(v:string,at:number)=>{if(!ID.test(v))throw Error(`line ${String(at)}: bad ref ${v}`);if(used.has(v))throw Error(`line ${String(at)}: duplicate ref ${v}`);used.add(v);return v;};
  const id=(n:Line,hint:string)=>{if(typeof n.attrs["ref"]==='string')return claim(n.attrs["ref"],n.at);let v;do v=`${hint}${String(++auto)}`;while(used.has(v));return claim(v,n.at);};
  const kids=(ls:Line[])=>ls.filter(k=>!k.role.startsWith('/'));
@@ -111,7 +117,7 @@ function buildSurface(region:Line):Built{
      if(!k.children.length){claim(item,k.at);components.push({id:item,component:'Text',text:k.text??k.name??''});return item;}
      return stack(item,[...(k.text?[L('text',{text:k.text,attrs:{ref:`${item}__text`}})]:[]),...k.children]);});
     return wrap?.id??i;}
-   case 'tablist':{const i=id(n,'tabs'),c:TabsNode={id:i,component:'Tabs',tabs:[]};components.push(c);c.tabs=n.children.filter(k=>k.role==='tab').map((k,j)=>({title:k.name??k.text??'Tab',child:stack(`${i}__tab${String(j+1)}`,k.children)}));return i;}
+   case 'tablist':{const i=id(n,'tabs'),c:BuiltTabsNode={id:i,component:'Tabs',tabs:[]};components.push(c);c.tabs=n.children.filter(k=>k.role==='tab').map((k,j)=>({title:k.boundName??k.name??k.text??'Tab',child:stack(`${i}__tab${String(j+1)}`,k.children)}));return i;}
    case 'note':{const i=id(n,'n'),text=[n.text,...n.children.filter(k=>k.role==='text').map(k=>k.text)].filter(Boolean).join('\n\n');components.push(clean({id:i,component:'Callout',title:n.name,tone:typeof a["tone"]==='string'?a["tone"]:undefined,text}));return i;}
    case 'meter':{const i=id(n,'m');components.push(clean({id:i,component:'Metric',label:n.name??'',value:n.text??'',detail:prop(n,'detail'),tone:tone(n),progress:a["progress"]!==undefined?num(a["progress"],n.at,'progress'):undefined}));return i;}
    case 'table':{const i=id(n,'tb'),rows=n.children.filter(k=>k.role==='row'),head=rows.find(r=>r.attrs["header"])??rows[0];
@@ -142,10 +148,10 @@ function buildSurface(region:Line):Built{
 }
 
 const create=(sid:string):CreateSurface=>({version:'v0.9.1',createSurface:{surfaceId:sid,catalogId:EXO_CATALOG}});
-const surfaceMessages=(b:Built,data:DataModel):Message[]=>[create(b.sid),{version:'v0.9.1',updateComponents:{surfaceId:b.sid,components:b.components}},{version:'v0.9.1',updateDataModel:{surfaceId:b.sid,path:'/',value:data}}];
+const surfaceMessages=(b:Built,data:DataModel):BuiltMessage[]=>[create(b.sid),{version:'v0.9.1',updateComponents:{surfaceId:b.sid,components:b.components}},{version:'v0.9.1',updateDataModel:{surfaceId:b.sid,path:'/',value:data}}];
 
 /** Translate a snapshot (one or more complete surfaces) to A2UI messages for an empty canvas. */
-export function snapshotToA2ui(src:string):Message[]{
+export function snapshotToA2ui(src:string):BuiltMessage[]{
  const regions=parseLines(src);if(!regions.length)throw Error('Snapshot has no page (region line)');
  return regions.flatMap(r=>{const b=buildSurface(r);return surfaceMessages(b,b.data);});
 }
@@ -184,7 +190,7 @@ function surfaceLines(s:Snapshot,sid:string):Line{
     if(k.component==='Text')return [L('listitem',{text:literal(k.text,data)})];
     const inner=k.component==='Column'?children(k.children):[line(k)],lead=inner[0]?.role==='text'&&String(member(k.children,'0')).endsWith('__text')?inner.shift()?.text:undefined;
     return [L('listitem',{text:lead,children:inner})];})});
-   case 'Tabs':return L('tablist',{attrs:r,children:list(n.tabs).map(t=>L('tab',{name:strOf(t,'title'),children:inline(member(t,'child'))}))});
+   case 'Tabs':return L('tablist',{attrs:r,children:list(n.tabs).map(t=>{const title=member(t,'title');return L('tab',{...(typeof title==='string'?{name:title}:{boundName:title}),children:inline(member(t,'child'))});})});
    case 'Callout':{const tone=str(n.tone);return L('note',{name:str(n.title),text:literal(n.text,data),attrs:{...r,...(tone?{tone}:{})}});}
    case 'Metric':{const tone=str(n.tone),detail=str(n.detail);return L('meter',{name:str(n.label),text:str(n.value),attrs:{...r,...(tone?{tone}:{}),...(typeof n.progress==='number'?{progress:String(n.progress)}:{})},children:detail?[L('/detail',{text:detail})]:[]});}
    case 'Timeline':return L('list',{attrs:{...r,timeline:true},children:list(n.items).map(i=>L('listitem',{name:strOf(i,'label'),text:strOf(i,'detail'),attrs:clean({when:strOf(i,'when'),state:strOf(i,'state')})}))});
@@ -232,12 +238,12 @@ const isDefault=(v:unknown)=>v===''||v===false||(Array.isArray(v)&&!v.length)||v
 /** Messages that (re)draw surfaces, apply edits and delete surfaces against the committed canvas.
  *  A redrawn surface keeps the person's input values by component id when the new line leaves them at default. */
 export function changeMessages(current:Snapshot|null,args:{snapshot?:string;edits?:Edit[];delete?:string[]},history?:(surface:string)=>Snapshot|null){
- const existing=new Set(current?moduleIds(current):[]),messages:Message[]=[],drawn:string[]=[],edited:string[]=[];
+ const existing=new Set(current?moduleIds(current):[]),messages:BuiltMessage[]=[],drawn:string[]=[],edited:string[]=[];
  const replace=(b:Built)=>{
   let data=b.data;
   if(current&&existing.has(b.sid)){
    const old=moduleData(current,b.sid),oldNodes=new Map(moduleNodes(current,b.sid).map(n=>[n.id,n]));data={...b.data};
-   for(const n of b.components)if(isInput(n)&&n.value.path){const o=oldNodes.get(n.id),path=boundPath(o?.value);if(path&&o?.component===n.component&&isDefault(data[n.id])){const v=atPath(old,path);if(v!==undefined)data[n.id]=v;}}
+   for(const n of b.components)if(n.component!=='Tabs'&&isInput(n)&&n.value.path){const o=oldNodes.get(n.id),path=boundPath(o?.value);if(path&&o?.component===n.component&&isDefault(data[n.id])){const v=atPath(old,path);if(v!==undefined)data[n.id]=v;}}
    messages.push({version:'v0.9.1',deleteSurface:{surfaceId:b.sid}});
   }
   messages.push(...surfaceMessages(b,data));existing.add(b.sid);
