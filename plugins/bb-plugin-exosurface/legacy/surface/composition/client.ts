@@ -3,7 +3,7 @@ import {join} from 'node:path';
 import {HOME} from '../src/state.ts';
 import type {Mode} from './provider.ts';
 // Transport-owned structural copy; archived engine remains intact and unreachable.
-export interface CompositionRequest {runId:string;baseRevision:number;mode:Mode;prompt:string;resumeRunId?:string}
+export interface CompositionRequest {runId:string;baseRevision:number;mode:Mode;prompt:string;resumeRunId?:string|undefined}
 // One non-attaching command connection. Never launches Pi or replaces a view owner.
 export function composeViaOwner(threadId:string,request:CompositionRequest):Promise<void>{
  return new Promise((resolve,reject)=>{

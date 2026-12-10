@@ -7,7 +7,7 @@ function ownerResponse(value:unknown):{id:string;ok?:boolean;error?:string|null}
 import {assertOwnerCommand} from './canvas-input.ts';
 import type {PressEntry} from './press-line.ts';
 import{createConnection}from'node:net';import{join}from'node:path';import{HOME}from'./state.ts';
-export interface CanvasData {revision:number;surfaceId:string;updates:{path:string;value?:unknown}[];mutationId:string;source:'edit'|'press';keep?:true}
+export interface CanvasData {revision:number;surfaceId:string;updates:{path:string;value?:unknown}[];mutationId:string;source:'edit'|'press';keep?:true|undefined}
 export function canvasDataViaOwner(threadId:string,request:CanvasData,home=HOME):Promise<void>{return ownerCommand(threadId,'canvas-data',request,home);}
 export interface CanvasRestore {surfaceId:string;revision:number;updates:{path:string;value?:unknown}[];mutationId:string;announced?:boolean}
 export function restoreViaOwner(threadId:string,request:CanvasRestore,home=HOME):Promise<void>{return ownerCommand(threadId,'canvas-restore',request,home);}
