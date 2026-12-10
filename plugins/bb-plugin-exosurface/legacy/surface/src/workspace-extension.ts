@@ -83,7 +83,7 @@ export default function workspace(pi:ExtensionAPI){
  }});
  pi.registerCommand('workspace-compose',{description:'Archived experiment: native candidate composition',handler:async()=>{requirePresentationExperiment();}});
  register({name:OFFER,label:'Offer atomic composition vocabulary',executionMode:'sequential',description:'Configure a synthetic, conversation-specific candidate vocabulary for the optional native Jev/Haiku composition lane. This is NOT a menu of prebuilt modules. Params: surfaceId,purpose,candidates:[{id,description,root:boolean,resource?:string,element:{type,props}}],slots:{slot:{brief,fallback}},data:{stringLeaf:string},required:[semantic keys]. Every props object has a unique stable key. Column/Row props:{key}; Text:{key,slot,variant:h1/h2/h3/body/caption}; TextField:{key,label,path:/knownStringLeaf}; Button:{key,label,event,context:{key:literal or {path:/knownStringLeaf}}}; Divider:{key}. Only Row/Column may root; competing roots share a resource. Atomic candidates only, no children/executable JS. Copy changes only declared Text slots. Required semantic keys enforce necessary information and controls. 3–16 candidates,12 slots,16KB. Do not alter existing agenda modules; choose a new synthetic surface if capacity permits.',parameters:offerParameters,execute:async(_id,args)=>{
-  const next=validateOffer(args);return {content:[{type:'text',text:`Configured ${next.candidates.length} atomic candidates for ${next.surfaceId}; no layout/commit yet. Native composition can reuse the relevant synthetic conversation directly.`}],details:{offer:next}};
+  const next=validateOffer(args);return {content:[{type:'text',text:`Configured ${String(next.candidates.length)} atomic candidates for ${next.surfaceId}; no layout/commit yet. Native composition can reuse the relevant synthetic conversation directly.`}],details:{offer:next}};
  }});
  pi.on('agent_settled',()=>clearPreview());
  pi.registerCommand('workspace-clear',{description:'Retire current synthetic workspace; preserve all native history',handler:async(_args,ctx)=>{
@@ -137,7 +137,7 @@ export default function workspace(pi:ExtensionAPI){
   if(observerTurn?.status.route==='direct'&&(args.layout||args.messages.some((m:any)=>(m.createSurface??m.updateComponents??m.updateDataModel??m.deleteSurface)?.surfaceId!==observerTurn!.status.surfaceId)))throw Error('Direct observer baseline may alter only its reserved synthetic surface; preserve outer layout');
   const delta:Delta={baseRevision:args.baseRevision,revision:args.baseRevision+1,messages:args.messages,...(args.layout?{layout:args.layout}:{})};
   let next:Snapshot;try{next=applyDelta(current,delta);}catch(error){pi.appendEntry('exosurface-failed-call',{toolCallId:id,args,error:String(error)});throw error;}
-  return {content:[{type:'text',text:`Surface updated: revision ${next.revision}${next.incomplete?', awaiting further definitions/data':''}.`}],details:{delta}};
+  return {content:[{type:'text',text:`Surface updated: revision ${String(next.revision)}${next.incomplete?', awaiting further definitions/data':''}.`}],details:{delta}};
  }});
  // Registered for branch history/reversal compatibility, never active in this trial.
  register({name:PUBLICATION,label:'Legacy workspace checkpoint',description:'Legacy full snapshot; not active in incremental trial.',parameters:Type.Object({baseRevision:Type.Integer(),messages:Type.Array(Type.Any())}),execute:async(_id,args)=>{current=validateSnapshot({revision:args.baseRevision+1,messages:args.messages});return {content:[{type:'text',text:'Legacy checkpoint'}],details:{workspace:current}};}});
@@ -149,7 +149,7 @@ export default function workspace(pi:ExtensionAPI){
   execute:async(id,args)=>{
    try{
     checkUpdateArguments(args,'page');
-    if(args.baseRevision!==(current?.revision??0))throw Error(`stale baseRevision ${args.baseRevision}; the surface is at revision ${current?.revision??0} (see the outline)`);
+    if(args.baseRevision!==(current?.revision??0))throw Error(`stale baseRevision ${String(args.baseRevision)}; the surface is at revision ${String(current?.revision??0)} (see the outline)`);
     const change=changeMessages(current,{snapshot:args.snapshot,edits:args.edits?.map((e:any)=>({surface:e.page,ref:e.ref,op:e.op,lines:e.lines})) as Edit[]|undefined,delete:args.delete},fromHistory);
     const keep=(xs:string[]|undefined)=>xs?.filter(x=>!change.deleted.includes(x));
     // Drawing moves the stage by default; edits and deletes leave it where it is.
@@ -162,7 +162,7 @@ export default function workspace(pi:ExtensionAPI){
     const said=[change.drawn.length&&`drew page ${change.drawn.join(', ')}`,change.edited.length&&`edited page ${change.edited.join(', ')}`,change.deleted.length&&`withdrew page ${change.deleted.join(', ')}`].filter(Boolean).join('; ');
     // stage: the page on stage after this change as applyDelta settled it (withdrawal fallback included), null when none;
     // the Exo block reads it to place a later turn that changed no page and has no page it came from journaled (#134, #187).
-    return {content:[{type:'text',text:`Surface revision ${next.revision}: ${said}.${focus?` On stage: ${focus}.`:''}`}],details:{delta,revision:next.revision,cards,retired,stage:focus??null}};
+    return {content:[{type:'text',text:`Surface revision ${String(next.revision)}: ${said}.${focus?` On stage: ${focus}.`:''}`}],details:{delta,revision:next.revision,cards,retired,stage:focus??null}};
    }catch(error){
     // Validator errors come back as plain words, never raw schema JSON (which misled the model into cutting content).
     const issues=(error as any)?.issues as {path:(string|number)[];message:string}[]|undefined;
@@ -172,11 +172,11 @@ export default function workspace(pi:ExtensionAPI){
  }});
  register({name:SURFACE_READ,label:'Read pages on the surface',description:SURFACE_READ_DESCRIPTION,promptSnippet:'Read a page in full (snapshot format).',parameters:Type.Object({page:Type.Optional(Type.String())}),execute:async(_id,args)=>{
   const page=args.page;
-  if(!current||!moduleIds(current).length)return {content:[{type:'text',text:`No pages on the surface (revision ${current?.revision??0}).`}],details:{revision:current?.revision??0}};
+  if(!current||!moduleIds(current).length)return {content:[{type:'text',text:`No pages on the surface (revision ${String(current?.revision??0)}).`}],details:{revision:current?.revision??0}};
   if(page&&!moduleIds(current).includes(page)){const old=fromHistory(page);if(!old)throw Error(`No page ${page} on the surface or in its history`);
    return {content:[{type:'text',text:`From history (not on the surface now; editing or redrawing it brings it back):\n`+surfaceSnapshot(old,page)}],details:{revision:current.revision}};}
   const ids=page?[page]:moduleIds(current);
-  return {content:[{type:'text',text:`Revision ${current.revision}.\n`+ids.map(i=>surfaceSnapshot(current!,i)).join('\n')}],details:{revision:current.revision}};
+  return {content:[{type:'text',text:`Revision ${String(current.revision)}.\n`+ids.map(i=>surfaceSnapshot(current!,i)).join('\n')}],details:{revision:current.revision}};
  }});
  register({name:'read_workspace',label:'Read committed A2UI workspace',description:READ_DESCRIPTION,promptSnippet:'Legacy: read committed page JSON.',parameters:Type.Object({surfaceId:Type.Optional(Type.String())}),execute:async(_id,args)=>{
   if(!current)return {content:[{type:'text',text:'No pages yet (revision 0).'}],details:{revision:0}};
