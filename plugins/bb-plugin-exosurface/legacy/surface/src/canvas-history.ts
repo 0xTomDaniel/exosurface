@@ -1,15 +1,22 @@
 // Surfaces as conversation history: every version of every surface, derived from the
 // native session (never a second source of truth), plus the system's rule for keeping
 // the live canvas small. The agent never manages the past; nothing is ever deleted.
-import {applyDelta,moduleIds,moduleNodes,validateSnapshot,MAX_BYTES,MAX_SURFACES,RESET,PUBLICATION,UPDATE,SURFACE_UPDATE_TOOL,type Snapshot,type Delta} from './workspace.ts';
+import {z} from 'zod';
+import {applyDelta,deltaSchema,moduleIds,moduleNodes,validateSnapshot,prop,list,MAX_BYTES,MAX_SURFACES,RESET,PUBLICATION,UPDATE,SURFACE_UPDATE_TOOL,type Snapshot,type Delta,type PageMessage} from './workspace.ts';
 import {surfaceTitle} from './stage.ts';
 
-export type Action='drew'|'edited'|'changed'|'brought back'|'retired'|'withdrawn';
-export type Version={revision:number;at:string;surface:string;title:string;action:Action;messages:any[]};
+const action=z.enum(['drew','edited','changed','brought back','retired','withdrawn']);
+export type Action=z.infer<typeof action>;
+export interface Version {revision:number;at:string;surface:string;title:string;action:Action;messages:PageMessage[]}
+// A tool result's cards as the update tool writes them; a card of another shape names no action.
+const card=z.object({surface:z.string(),action});
+const strings=(v:unknown)=>list(v).filter((x):x is string=>typeof x==='string');
+/** A delta's messages, each still to be read (applyDelta parses them). */
+const messagesOf=(delta:Delta):readonly unknown[]=>delta.messages;
 
 const surfaceMessages=(s:Snapshot,id:string)=>s.messages.filter(m=>(m.createSurface??m.updateComponents??m.updateDataModel)?.surfaceId===id);
 const touched=(delta:Delta)=>{const t=new Set<string>(),created=new Set<string>(),deleted=new Set<string>();
- for(const m of delta.messages){const b=m.createSurface??m.updateComponents??m.updateDataModel??m.deleteSurface;if(!b)continue;if(m.deleteSurface)deleted.add(b.surfaceId);else{t.add(b.surfaceId);if(m.createSurface)created.add(b.surfaceId);}}
+ for(const m of messagesOf(delta)){const b=prop(m,'createSurface')??prop(m,'updateComponents')??prop(m,'updateDataModel')??prop(m,'deleteSurface'),id=prop(b,'surfaceId');if(!b||typeof id!=='string')continue;if(prop(m,'deleteSurface'))deleted.add(id);else{t.add(id);if(prop(m,'createSurface'))created.add(id);}}
  return {t,created,deleted};};
 
 /** Versions produced by one committed change. `cards` (from the tool result) names the agent's actions. */
@@ -25,19 +32,19 @@ export function versionsOf(prev:Snapshot|null,next:Snapshot,delta:Delta,source:'
 }
 
 /** Replay the active branch from its last reset, visiting every committed canvas change in order. */
-export function replayHistory(branch:readonly any[]):{current:Snapshot|null;versions:Version[]}{
+export function replayHistory(branch:readonly unknown[]):{current:Snapshot|null;versions:Version[]}{
  let current:Snapshot|null=null,start=0;const versions:Version[]=[];
- for(let i=branch.length-1;i>=0;i--){const e=branch[i],m=e.message;
-  if(e.type==='custom'&&e.customType===RESET){current=validateSnapshot(e.data.workspace);start=i+1;break;}
-  if(m?.role==='toolResult'&&m.toolName===PUBLICATION&&!m.isError&&m.details?.workspace){current=validateSnapshot(m.details.workspace);start=i+1;break;}
+ for(let i=branch.length-1;i>=0;i--){const e=branch[i],m=prop(e,'message'),workspace=prop(prop(m,'details'),'workspace');
+  if(prop(e,'type')==='custom'&&prop(e,'customType')===RESET){current=validateSnapshot(prop(prop(e,'data'),'workspace'));start=i+1;break;}
+  if(prop(m,'role')==='toolResult'&&prop(m,'toolName')===PUBLICATION&&!prop(m,'isError')&&workspace){current=validateSnapshot(workspace);start=i+1;break;}
  }
- for(const e of branch.slice(start)){const m=e.message,at=e.timestamp??new Date(0).toISOString();
-  let delta:Delta|undefined,source:any,cards,retired:string[]=[];
-  if(m?.role==='toolResult'&&(m.toolName===UPDATE||m.toolName===SURFACE_UPDATE_TOOL)&&!m.isError&&m.details?.delta){delta=m.details.delta;source='agent';cards=m.details.cards;
+ for(const e of branch.slice(start)){const m=prop(e,'message'),details=prop(m,'details'),data=prop(e,'data'),tool=prop(m,'toolName'),timestamp=prop(e,'timestamp'),at=typeof timestamp==='string'?timestamp:new Date(0).toISOString();
+  let delta:Delta|undefined,source:'agent'|'edit'|'press'|'restore'='agent',cards:{surface:string;action:Action}[]|undefined,retired:string[]=[];
+  if(prop(m,'role')==='toolResult'&&(tool===UPDATE||tool===SURFACE_UPDATE_TOOL)&&!prop(m,'isError')&&prop(details,'delta')){delta=deltaSchema.parse(prop(details,'delta'));source='agent';cards=list(prop(details,'cards')).flatMap(c=>{const parsed=card.safeParse(c);return parsed.success?[parsed.data]:[];});
    // Before surfaces became history (no cards in the result), the agent deleted surfaces to keep the canvas tidy:
    // those were housekeeping, so they count as retired (reachable), not withdrawn.
-   retired=m.details.cards?m.details.retired??[]:delta!.messages.flatMap((x:any)=>x.deleteSurface?[x.deleteSurface.surfaceId]:[]);}
-  else if(e.type==='custom'&&e.customType==='exosurface-composition-commit'&&e.data?.delta){delta=e.data.delta;source=e.data.source==='canvas-restore'?'restore':e.data.source==='canvas-press'?'press':e.data.source==='canvas-edit'?'edit':'agent';retired=e.data.retired??[];}
+   retired=prop(details,'cards')?strings(prop(details,'retired')):strings(messagesOf(delta).map(x=>prop(prop(x,'deleteSurface'),'surfaceId')));}
+  else if(prop(e,'type')==='custom'&&prop(e,'customType')==='exosurface-composition-commit'&&prop(data,'delta')){const from=prop(data,'source');delta=deltaSchema.parse(prop(data,'delta'));source=from==='canvas-restore'?'restore':from==='canvas-press'?'press':from==='canvas-edit'?'edit':'agent';retired=strings(prop(data,'retired'));}
   if(!delta)continue;
   const next=applyDelta(current,delta);versions.push(...versionsOf(current,next,delta,source,at,cards,retired));current=next;
  }
@@ -57,15 +64,15 @@ export function archived(versions:readonly Version[],live:readonly string[]):Ver
 /** One historical version as a single-surface snapshot the renderer and translator accept. */
 export const versionSnapshot=(v:Version):Snapshot=>validateSnapshot({revision:v.revision,messages:v.messages,incremental:true});
 
-const idsAfter=(current:Snapshot|null,messages:any[])=>{const order=current?moduleIds(current):[];for(const m of messages){const id=(m.createSurface??m.deleteSurface)?.surfaceId;if(!id)continue;const i=order.indexOf(id);if(i>=0)order.splice(i,1);if(m.createSurface)order.push(id);}return order;};
+const idsAfter=(current:Snapshot|null,messages:readonly unknown[])=>{const order=current?moduleIds(current):[];for(const m of messages){const id=prop(prop(m,'createSurface')??prop(m,'deleteSurface'),'surfaceId');if(typeof id!=='string'||!id)continue;const i=order.indexOf(id);if(i>=0)order.splice(i,1);if(prop(m,'createSurface'))order.push(id);}return order;};
 /** The live canvas holds what is in view. When a change would leave more than MAX_SURFACES surfaces
  *  (or exceed the byte bound), the system retires the least recently changed ones that are not
  *  protected (stage, beside, just changed). Retired surfaces stay in history and can be reopened. */
-export function retirement(current:Snapshot|null,messages:any[],layout:Delta['layout'],protect:readonly string[]):{messages:any[];retired:string[]}{
+export function retirement(current:Snapshot|null,messages:unknown[],layout:Delta['layout'],protect:readonly string[]):{messages:unknown[];retired:string[]}{
  const baseRevision=current?.revision??0,retired:string[]=[];let all=messages;
  for(let guard=0;guard<64;guard++){
-  let next:Snapshot;try{next=applyDelta(current,{baseRevision,revision:baseRevision+1,messages:all,...(layout?{layout}:{})});}
-  catch(e){const tooMany=String(e).includes('too_big')||String(e).includes('exceeds 40KB');if(!tooMany)throw e;next=null as any;}
+  let next:Snapshot|null;try{next=applyDelta(current,{baseRevision,revision:baseRevision+1,messages:all,...(layout?{layout}:{})});}
+  catch(e){const tooMany=String(e).includes('too_big')||String(e).includes('exceeds 40KB');if(!tooMany)throw e;next=null;}
   const ids=next?moduleIds(next):idsAfter(current,all);
   const bytes=next?JSON.stringify(next).length:Infinity;
   if(next&&ids.length<=MAX_SURFACES&&bytes<=MAX_BYTES*0.9)return {messages:all,retired};

@@ -21,7 +21,7 @@ export type PressAction=z.infer<typeof actionSchema>;
 // the A2UI 1.0 upgrade (#234). Components and data stay open here: the checks below and the catalogs bound them.
 export const isRecord=(v:unknown):v is Record<string,unknown>=>typeof v==='object'&&v!==null&&!Array.isArray(v);
 // One component: any object, its props open (the catalogs check them). Named here are the props the surface reads.
-export interface PageComponent {[prop:string]:unknown;id?:unknown;component?:unknown;child?:unknown;children?:unknown;tabs?:unknown;action?:unknown;value?:unknown;options?:unknown;label?:unknown;text?:unknown;variant?:unknown;min?:unknown;max?:unknown;title?:unknown;summary?:unknown;tone?:unknown;detail?:unknown;progress?:unknown;items?:unknown;caption?:unknown;columns?:unknown;highlightColumn?:unknown;rows?:unknown;kind?:unknown;points?:unknown;unit?:unknown;nodes?:unknown;edges?:unknown}
+export interface PageComponent {[prop:string]:unknown;id?:unknown;component?:unknown;child?:unknown;children?:unknown;tabs?:unknown;action?:unknown;value?:unknown;options?:unknown;label?:unknown;text?:unknown;variant?:unknown;min?:unknown;max?:unknown;title?:unknown;summary?:unknown;tone?:unknown;detail?:unknown;progress?:unknown;items?:unknown;caption?:unknown;columns?:unknown;highlightColumn?:unknown;rows?:unknown;kind?:unknown;points?:unknown;unit?:unknown;nodes?:unknown;edges?:unknown;direction?:unknown;open?:unknown;displayStyle?:unknown}
 // Each message carries exactly one operation; the others are absent, so a truthy check narrows the union.
 interface Ops {createSurface?:never;updateComponents?:never;updateDataModel?:never;deleteSurface?:never}
 type Op<K extends keyof Ops,V>=Omit<Ops,K>&{version:'v0.9'|'v0.9.1'}&Record<K,V>;
