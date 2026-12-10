@@ -111,6 +111,10 @@ export default function optchat(pi){
    return stream;}});
 }`;
 
+/** The records of a JSON-lines file FAKE_OPTCHAT appends to from its own process: each line its newline ends. A reader
+ *  polling while Pi appends can see a record's first bytes before its newline; that record is not yet written, so the
+ *  text after the last newline is left for the next read (an exo-block run once read a torn model request, #292). */
+const records = (file: string) => existsSync(file) ? readFileSync(file, 'utf8').split('\n').slice(0, -1) : [];
 // A Pi run record as FAKE_OPTCHAT writes it (pi-runs.jsonl).
 const piRun = z.strictObject({ pid: z.number(), profile: z.string(), cwd: z.string(), model: z.string(), instructions: z.string(), pageExtensions: z.boolean(), sessionFile: z.string() });
 // The owner's state file, read only for its readiness.
@@ -270,7 +274,7 @@ export async function installedFixture() {
   const { handlers: rpc, spawns, sends, provider, realtime, streams, retitle, idle, logs, tell, sendNow, faults, metadata } = await serverRpc(vault);
   /** Lets the profile's "hold:" turn be answered. */
   const release = (profile: string) => { mkdirSync(join(optchatHome, 'release'), { recursive: true }); writeFileSync(join(optchatHome, 'release', profile), ''); };
-  return { root, home, optchatHome, vault, optchat, piCli: PI_CLI, config, rpc, spawns, sends, provider, realtime, streams, retitle, idle, logs, tell, sendNow, faults, metadata, model, release, piRuns: () => existsSync(join(optchatHome, 'pi-runs.jsonl')) ? readFileSync(join(optchatHome, 'pi-runs.jsonl'), 'utf8').trim().split('\n').map(l => piRun.parse(JSON.parse(l))) : [] };
+  return { root, home, optchatHome, vault, optchat, piCli: PI_CLI, config, rpc, spawns, sends, provider, realtime, streams, retitle, idle, logs, tell, sendNow, faults, metadata, model, release, piRuns: () => records(join(optchatHome, 'pi-runs.jsonl')).map(l => piRun.parse(JSON.parse(l))) };
 }
 type Fixture = Awaited<ReturnType<typeof installedFixture>>;
 
@@ -285,7 +289,7 @@ export async function liveFixture() {
 // A request the fake model received, as FAKE_OPTCHAT writes it (model-requests.jsonl); messages are Pi's, kept as sent.
 const modelRequest = z.strictObject({ profile: z.string(), messages: z.array(z.unknown()), started: z.array(z.object({ role: z.string(), content: z.unknown().optional() })) });
 /** Each request the model received, in order: its profile and messages as sent (the page state among them). */
-export const modelRequests = (f: Fixture) => { const file = join(f.optchatHome, 'model-requests.jsonl'); return existsSync(file) ? readFileSync(file, 'utf8').trim().split('\n').map(l => modelRequest.parse(JSON.parse(l))) : []; };
+export const modelRequests = (f: Fixture) => records(join(f.optchatHome, 'model-requests.jsonl')).map(l => modelRequest.parse(JSON.parse(l)));
 
 const childEnv = (f: Fixture) => ({ EXO_CONFIG: f.config, HOME: f.root, TMPDIR: f.root, PATH: process.env["PATH"] ?? '/usr/bin:/bin' });
 
