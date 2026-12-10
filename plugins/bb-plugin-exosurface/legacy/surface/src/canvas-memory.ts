@@ -2,58 +2,12 @@
 // Deterministic text forms of (1) a canvas update ("what Exo showed"), (2) the
 // current canvas for each request (outline + ids + values) and (3) a button press
 // ("what the person did"). The A2UI JSON stays in native canvas entries only.
-import {moduleIds,moduleNodes,moduleData,inputBindings,atPath,prop,list,childRefs,boundPath,offeredContext,type Snapshot,type PageComponent,type PageMessage} from './workspace.ts';
-import {surfaceTitle,type Layout} from './stage.ts';
+import {moduleIds,moduleNodes,moduleData,inputBindings,atPath,prop,list,boundPath,offeredContext,type Snapshot} from './workspace.ts';
+import {surfaceTitle} from './stage.ts';
 import {surfaceSnapshot} from './snapshot-format.ts';
 const plain=(s:unknown)=>String(s??'').replace(/[*_`#>]/g,'').replace(/\[([^\]]*)\]\([^)]*\)/g,'$1').replace(/\s+/g,' ').trim();
 const cut=(s:string,n:number)=>s.length>n?s.slice(0,n-1)+'…':s;
 const literal=(v:unknown)=>typeof v==='string'?v:typeof v==='number'?String(v):'';
-/** One component's meaning, or '' for pure structure. */
-export function describeComponent(n:PageComponent|undefined):string{
- switch(n?.component){
-  case 'Text':return cut(plain(literal(n.text)),160);
-  case 'Callout':return cut(`${n.tone?`[${literal(n.tone)}] `:''}${n.title?plain(n.title)+': ':''}${plain(literal(n.text))}`,200);
-  case 'Metric':return cut(`${plain(n.label)}: ${plain(n.value)}${n.detail?` (${plain(n.detail)})`:''}${n.progress!==undefined?` ${String(Math.round(Number(n.progress)*100))}%`:''}`,120);
-  case 'Timeline':return cut('timeline: '+list(n.items).map(i=>{const when=prop(i,'when'),state=prop(i,'state');return `${when?literal(when)+' ':''}${plain(prop(i,'label'))}${state?` (${literal(state)})`:''}`;}).join('; '),320);
-  case 'Table':return cut(`table${n.caption?` "${plain(n.caption)}"`:''}: ${list(n.columns).map(plain).filter(Boolean).join(' | ')}${n.highlightColumn!==undefined?` [recommended: ${plain(prop(n.columns,literal(n.highlightColumn)))}]`:''} — `+list(n.rows).map(r=>list(prop(r,'cells')).map(plain).join(' / ')).join('; '),400);
-  case 'Chart':return cut(`${String(n.kind)} chart${n.caption?` "${plain(n.caption)}"`:''}: `+list(n.points).map(p=>`${plain(prop(p,'label'))} ${String(prop(p,'value'))}${literal(n.unit)}`).join(', '),240);
-  case 'Flow':{const label=new Map(list(n.nodes).map((x):[unknown,string]=>[prop(x,'id'),plain(prop(x,'label'))])),edges=list(n.edges);return cut(`flow${n.caption?` "${plain(n.caption)}"`:''}: `+(edges.length?edges.map(e=>`${String(label.get(prop(e,'from')))} → ${String(label.get(prop(e,'to')))}${prop(e,'label')?` (${plain(prop(e,'label'))})`:''}`).join('; '):[...label.values()].join(', ')),280);}
-  case 'Disclosure':return cut(`▸ ${plain(n.title)}${n.summary?` — ${plain(n.summary)}`:''}`,140);
-  case 'Tabs':return cut('tabs: '+list(n.tabs).map(t=>plain(prop(t,'title'))).join(' | '),140);
-  case 'ChoicePicker':return cut(`choice "${plain(n.label)}": `+list(n.options).map(o=>plain(prop(o,'label'))).join(' / '),200);
-  case 'TextField':return cut(`text input "${plain(n.label)}"`,120);
-  case 'CheckBox':return cut(`checkbox "${plain(n.label)}"`,140);
-  case 'Slider':return cut(`slider "${plain(n.label)}" ${literal(n.min??0)}–${String(n.max)}`,120);
-  case 'Button':return '[button]';
-  default:return '';
- }
-}
-/** "What Exo showed": a bounded text form of one apply_workspace call. */
-export function describeDelta(after:Snapshot|null,messages:readonly PageMessage[],layout?:Layout,limit=1400):string{
- const bySurface=new Map<string,string[]>(),order:string[]=[];
- const at=(id:string)=>{if(!bySurface.has(id)){bySurface.set(id,[]);order.push(id);}return bySurface.get(id)!;};
- for(const m of messages){
-  if(m.createSurface)at(m.createSurface.surfaceId).unshift('new');
-  if(m.deleteSurface)at(m.deleteSurface.surfaceId).push('removed');
-  if(m.updateComponents)for(const n of m.updateComponents.components){const d=describeComponent(n);if(d&&d!=='[button]')at(m.updateComponents.surfaceId).push(d);}
-  if(m.updateDataModel){const u=m.updateDataModel,v=JSON.stringify(u.value);at(u.surfaceId).push(`data ${u.path&&u.path!=='/'?u.path:'(all)'} = ${cut(v??'removed',120)}`);}
- }
- const parts=order.map(id=>{const nodes=after&&moduleIds(after).includes(id)?moduleNodes(after,id):[];const title=surfaceTitle(nodes,id);return `${title}${title!==id?` [${id}]`:''}: ${bySurface.get(id)!.join('; ')}`;});
- if(layout?.focus)parts.push(`stage → ${layout.focus}`);if(layout?.beside?.length)parts.push(`beside: ${layout.beside.join(', ')}`);
- return cut('Showed on the surface — '+parts.join(' || '),limit);
-}
-/** Per-request current canvas: outline for the stage and context surfaces, titles for the rest. */
-export function outlineCanvas(s:Snapshot,limit=7000):string{
- const ids=moduleIds(s),focus=s.layout?.focus&&ids.includes(s.layout.focus)?s.layout.focus:ids.at(-1),beside=(s.layout?.beside??[]).filter(id=>ids.includes(id));
- const lines=[`EXOSURFACE_CURRENT_WORKSPACE revision ${String(s.revision)}. Outline only (component id, type, meaning); read_workspace returns exact JSON for a surface when you need it.`];
- const tree=(id:string)=>{const nodes=moduleNodes(s,id),by=new Map(nodes.map(n=>[n.id,n])),seen=new Set<unknown>(),out:string[]=[];
-  const walk=(nid:unknown,depth:number)=>{const n=by.get(nid);if(!n||seen.has(nid)||out.length>70)return;seen.add(nid);const d=describeComponent(n);out.push(`${'  '.repeat(depth)}${String(nid)} ${String(n.component)}${d&&d!=='[button]'?': '+d:''}`);for(const c of childRefs(n))walk(c,depth+1);};
-  walk('root',1);return out;};
- const surface=(id:string,role:string)=>{const nodes=moduleNodes(s,id),create=s.messages.find(m=>m.createSurface?.surfaceId===id)?.createSurface;lines.push(`[${role}] ${id} "${surfaceTitle(nodes,id)}" (${create?.catalogId.includes('exo-visual')?'exo catalog':'basic catalog'})`,...tree(id),`  data ${cut(JSON.stringify(moduleData(s,id)??{}),600)}`);};
- if(focus)surface(focus,'stage');for(const id of beside)if(id!==focus)surface(id,'beside');
- const rest=ids.filter(id=>id!==focus&&!beside.includes(id));if(rest.length)lines.push('[earlier] '+rest.map(id=>`${id} "${surfaceTitle(moduleNodes(s,id),id)}"`).join(', '));
- return cut(lines.join('\n'),limit);
-}
 /** The pressed button's label, as its press line names it. */
 export function pressedLabel(s:Snapshot,action:{surfaceId:string;sourceComponentId:string}):string{
  const nodes=moduleNodes(s,action.surfaceId),button=nodes.find(n=>n.id===action.sourceComponentId);

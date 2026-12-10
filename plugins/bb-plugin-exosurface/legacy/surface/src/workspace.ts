@@ -10,7 +10,7 @@ export const CATALOG=basicCatalog.id, PUBLICATION='publish_workspace', UPDATE='a
 export const CATALOGS=[CATALOG,EXO_CATALOG];
 export const MAX_BYTES=40*1024, MAX_SURFACES=8, MAX_SENDS=24;
 export const BASIC_COMPONENTS=['Text','Column','Row','List','Card','Button','TextField','CheckBox','ChoicePicker','Slider','Divider','Tabs'] as const;
-export const COMPONENTS=[...BASIC_COMPONENTS,...EXO_COMPONENTS];
+const COMPONENTS=[...BASIC_COMPONENTS,...EXO_COMPONENTS];
 const identifier=z.string().regex(/^[a-zA-Z0-9_-]{1,80}$/);
 // A press is bounded as a whole (MAX_ACTION_UNITS, validateAction); a person's typed text may fill it (#31, #143).
 export const MAX_ACTION_UNITS=16384;
@@ -44,7 +44,7 @@ export const prop=(v:unknown,key:string):unknown=>v===null||v===undefined?undefi
 /** A list field, or none: the stage reads only fixed lists. */
 export const list=(v:unknown):unknown[]=>Array.isArray(v)?v:[];
 /** A component's child references: its children, its child, each tab's child. */
-export const childRefs=(n:PageComponent):unknown[]=>[...list(n.children),...(n.child?[n.child]:[]),...list(n.tabs).map(t=>prop(t,'child'))];
+const childRefs=(n:PageComponent):unknown[]=>[...list(n.children),...(n.child?[n.child]:[]),...list(n.tabs).map(t=>prop(t,'child'))];
 /** Object.entries, values unknown (a context may be an array: its indices are its keys). */
 const entriesOf=(o:object):[string,unknown][]=>Object.entries(o);
 /** The JSON Pointer a `{path}` binding names. */
