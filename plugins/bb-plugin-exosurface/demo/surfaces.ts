@@ -9,7 +9,7 @@ import { readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { liveFixture, installedFixture, owner, bridge, stepsTurn, stepsShown, modelRequests } from '../test/mock-bb.ts';
 import { exoTab } from '../test/exo-tab.ts';
-import { renderedAppTyped as renderedApp, rightAligned, boxed, divided, pinnedToBottom, column, fadeStart, centeredIn } from '../test/app-render.ts';
+import { renderedApp, rightAligned, boxed, divided, pinnedToBottom, column, fadeStart, centeredIn } from '../test/app-render.ts';
 import { waiter, settled } from '../test/wait.ts';
 import { reapOnExit } from '../test/reap.ts';
 import { required } from '../test/required.ts';
@@ -49,12 +49,12 @@ async function parallelThreads() {
     const bindings: [string, string][] = [['primary', f.setup.profile], ['second', second.profile]];
     for (const [id, profile] of bindings) {
       const t = host.turn(required(id, "Expected demo element or value")), open = required(t.open, 'Expected the turn to have opened'), end = required(t.end, 'Expected the turn to have ended'); spans[id] = [open.at, end.at];
-      console.log(`thread ${required(id, "Expected demo element or value").padEnd(7)} profile ${required(profile, "Expected demo element or value").padEnd(28)} pi ${required(runs[profile], 'Expected a Pi run').pid}  turn ${String(open.at).padStart(5)}ms -> ${String(end.at).padStart(5)}ms  ${end.status}  reply: ${JSON.stringify(t.replies)}`);
+      console.log(`thread ${required(id, "Expected demo element or value").padEnd(7)} profile ${required(profile, "Expected demo element or value").padEnd(28)} pi ${String(required(runs[profile], 'Expected a Pi run').pid)}  turn ${String(open.at).padStart(5)}ms -> ${String(end.at).padStart(5)}ms  ${end.status}  reply: ${JSON.stringify(t.replies)}`);
       ok &&= end.status === 'completed' && t.replies.length === 1 && t.replies[0]?.startsWith(`Exo (${profile})`) === true;
     }
     const overlap = required(spans['primary'], 'Expected primary turn')[0] < required(spans['second'], 'Expected second turn')[1] && required(spans['second'], 'Expected second turn')[0] < required(spans['primary'], 'Expected primary turn')[1];
     const refusals = host.lines.filter(l => l.value.error || l.value.method === 'error').length;
-    console.log(`overlap: ${overlap ? 'yes' : 'NO'}  refusals: ${refusals}  (fake Pi answers a "together" turn only while the other thread's turn runs)`);
+    console.log(`overlap: ${overlap ? 'yes' : 'NO'}  refusals: ${String(refusals)}  (fake Pi answers a "together" turn only while the other thread's turn runs)`);
     if (!overlap || refusals || !ok) throw new Error('parallel-threads failed');
   } finally {
     for (const child of [host.child, ownerProcess]) { child.kill('SIGTERM'); if (child.exitCode === null) await new Promise(r => child.once('close', r)); }
@@ -87,13 +87,13 @@ async function newSurface() {
     const chat = document.body.textContent.includes(`ThreadChat stub (${fresh})`);
     const replies = host.deltas(fresh).filter(d => d.kind === 'item.textClose').length;
     console.log(`surface in view: ${current.join(', ')} (thread ${page.threadId})`);
-    console.log(`  page: ${pages === 0 && page.revision === 0 && !page.delivery.checkpoint ? 'one empty page' : `${pages} drawn page(s), revision ${page.revision}`}`);
+    console.log(`  page: ${pages === 0 && page.revision === 0 && !page.delivery.checkpoint ? 'one empty page' : `${String(pages)} drawn page(s), revision ${String(page.revision)}`}`);
     console.log(`  input: ${inputs.length ? `shown, ${inputs.every(e => ('value' in e && typeof e.value === 'string' ? e.value : e.textContent) === '') ? 'empty' : 'NOT empty'}` : chat ? `BB's conversation input of thread ${fresh} (ThreadChat), a new thread with no draft` : 'NOT shown'}`);
-    console.log(`  activity: ${replies} Exo message(s)`);
+    console.log(`  activity: ${String(replies)} Exo message(s)`);
     console.log(`sidebar: ${listed().join(', ')}`);
     const runs = Object.fromEntries(f.piRuns().map(r => [r.profile, r.pid]));
     for (const t of threads) { const b = (await f.rpc.workspace({ deployment: 'main', ...(t.home ? {} : { threadId: t.threadId }), cursor: null })); console.log(`  ${t.title.padEnd(12)} thread ${t.threadId.padEnd(9)} pages of thread ${b.threadId}`); }
-    console.log(`Exo runs: ${Object.entries(runs).map(([p, pid]) => `${p} (pi ${pid})`).join(', ')}`);
+    console.log(`Exo runs: ${Object.entries(runs).map(([p, pid]) => `${p} (pi ${String(pid)})`).join(', ')}`);
     const ok = current.length === 1 && current[0] === 'New surface' && page.threadId === fresh && pages === 0 && page.revision === 0 && (inputs.length ? inputs.every(e => ('value' in e && typeof e.value === 'string' ? e.value : e.textContent) === '') : chat)
       && replies === 0 && listed().join('|') === 'Home|New surface' && required(threads[0], "Expected demo element or value").threadId === f.setup.threadId && fresh !== f.setup.threadId && !made.parentThreadId;
     if (!ok) throw new Error('new-surface failed');
@@ -180,7 +180,7 @@ async function parallel() {
     await send('together: book the cabin');
     await host.settled(['primary', surface]);
     const one = host.turn('primary'), two = host.turn(surface), oneEnd = required(one.end, 'Expected Home\'s turn to have ended'), twoEnd = required(two.end, 'Expected the surface\'s turn to have ended'), oneOpen = required(one.open, 'Expected Home\'s turn to have opened'), twoOpen = required(two.open, 'Expected the surface\'s turn to have opened'), overlap = oneOpen.at < twoEnd.at && twoOpen.at < oneEnd.at;
-    console.log(`${at()}  both turns ended; Home's ${oneOpen.at}->${oneEnd.at}ms, New surface's ${twoOpen.at}->${twoEnd.at}ms (bridge clock), overlap: ${overlap ? 'yes' : 'NO'}`);
+    console.log(`${at()}  both turns ended; Home's ${String(oneOpen.at)}->${String(oneEnd.at)}ms, New surface's ${String(twoOpen.at)}->${String(twoEnd.at)}ms (bridge clock), overlap: ${overlap ? 'yes' : 'NO'}`);
     await new Promise(r => setTimeout(r, 5500)); // one more full poll of the page in view
     watching = false;
     // After its first turn the surface is named by the fixture's namer (#82): the same surface under its new label.
@@ -233,7 +233,7 @@ async function opening() {
       fireEvent.change(required(input(), "Expected demo element or value"), { target: { value: text } });
       fireEvent.click(view.getByRole('button', { name: 'Send' }));
       console.log(`sent: ${JSON.stringify(text)}`);
-      if (text === latest) { await until('the send accepted', () => control(input()).value === '' && said()?.textContent === text); scroll = `scrolled ${was} -> ${required(main(), "Expected demo element or value").scrollTop} after send, requested ${JSON.stringify(browser.scrolls.slice(asked))}`; console.log(`  ${scroll}`);
+      if (text === latest) { await until('the send accepted', () => control(input()).value === '' && said()?.textContent === text); scroll = `scrolled ${String(was)} -> ${String(required(main(), "Expected demo element or value").scrollTop)} after send, requested ${JSON.stringify(browser.scrolls.slice(asked))}`; console.log(`  ${scroll}`);
         await until('the working block', () => reply()?.textContent === 'Reading your message'); console.log(`  while working: bubble ${JSON.stringify(said()?.textContent)}, block ${JSON.stringify(required(reply(), "Expected demo element or value").textContent)}`); }
       await until(`the reply to ${JSON.stringify(text)}`, () => said()?.textContent === text && !!reply()?.textContent.startsWith('Exo (') && required(reply(), "Expected demo element or value").textContent.endsWith(`: ${text}`));
     }
@@ -300,7 +300,7 @@ async function onePage() {
     fireEvent.click(view.getByRole('button', { name: 'Send' }));
     await until(`Exo's finished turn on ${JSON.stringify(text)}`, () => reply()?.textContent === `Exo (${f.setup.profile}): ${text}` && inView().includes(page));
     console.log(`sent ${JSON.stringify(text)}; Exo's turn finished, nothing scrolled, clicked or typed since`);
-    console.log(`  pages in view (${inView().length}): ${JSON.stringify(inView())}`);
+    console.log(`  pages in view (${String(inView().length)}): ${JSON.stringify(inView())}`);
     console.log(`  page strip pills: ${JSON.stringify(pills())}`);
     console.log(`  top down: ${order()}`);
   };
@@ -515,7 +515,7 @@ async function inputFloats() {
     console.log(`pinned:  ${held ? `sticky at bottom ${getComputedStyle(held.pinned).bottom} of ${name(held.scroller)}, stays in view while the page scrolls` : 'NOT pinned'}`);
     console.log(`flow:    ${after ? 'after the page, in the same column: the page\'s last lines scroll clear above it' : 'NOT after the page'}`);
     console.log(`column:  the page sits in ${name(col)}; the input's width follows ${name(own)} (${own === col ? 'the same column, not the window' : 'NOT the page\'s column'})`);
-    console.log(`fade:    ${start === null ? 'NONE' : `starts ${start * 100}% down the floating box, clear to opaque at its bottom edge`}; the input ${middle ? 'is centred in that box, so the fade starts at the input\'s middle' : 'is NOT centred in it'}`);
+    console.log(`fade:    ${start === null ? 'NONE' : `starts ${String(start * 100)}% down the floating box, clear to opaque at its bottom edge`}; the input ${middle ? 'is centred in that box, so the fade starts at the input\'s middle' : 'is NOT centred in it'}`);
     fireEvent.change(required(input(), "Expected demo element or value"), { target: { value: 'plan the week, with Friday off' } });
     fireEvent.click(view.getByRole('button', { name: 'Send' }));
     await until('the second reply', () => !!(reply()?.textContent.endsWith(': plan the week, with Friday off')));
@@ -601,7 +601,7 @@ async function autoName() {
       const at = boundaries(made); await f.tell(made, required(text, "Expected demo element or value"), from);
       await until(`Exo's turn on the ${who} message`, () => boundaries(made) > at, 30000);
       await settled(() => f.model.requests.length > 0 || title() !== 'New surface', 1500);
-      console.log(`after a message from the ${who} and Exo's turn on it: sidebar ${entries().join(', ')}; title at the top ${JSON.stringify(title())}; namer asked ${f.model.requests.length} times`);
+      console.log(`after a message from the ${who} and Exo's turn on it: sidebar ${entries().join(', ')}; title at the top ${JSON.stringify(title())}; namer asked ${String(f.model.requests.length)} times`);
     }
     const untouched = title() === 'New surface' && entries()[1] === 'New surface' && f.model.requests.length === 0;
     const turns = boundaries(made);
@@ -609,7 +609,7 @@ async function autoName() {
     await until('the name in the sidebar and the title', () => entries()[1] !== 'New surface' && title() !== 'New surface', 30000);
     const running = boundaries(made) === turns, request = f.model.requests[0];
     console.log(`while Exo's turn is still running (${running ? 'its turn has not ended' : 'TURN ALREADY ENDED'}): sidebar ${entries().join(', ')}; title at the top ${JSON.stringify(title())}`);
-    console.log(`  the model received: ${request?.path} model ${request?.body.model}, reasoning ${JSON.stringify(request?.body.reasoning ?? null)}; from the first message alone: ${!JSON.stringify(request?.body ?? '').includes('The reply:')}`);
+    console.log(`  the model received: ${request?.path} model ${request?.body.model}, reasoning ${JSON.stringify(request?.body.reasoning ?? null)}; from the first message alone: ${String(!JSON.stringify(request?.body ?? '').includes('The reply:'))}`);
     for (const line of f.logs) console.log(`  log ${line}`);
     const named = entries()[1], titled = title();
     f.model.state.reply = 'Something else entirely';
@@ -623,7 +623,7 @@ async function autoName() {
     await until('the later turn to end', () => boundaries(made) > later, 30000);
     const changed = await settled(() => f.model.requests.length > 1 || entries()[1] !== named || title() !== titled, 2000);
     const after = entries()[1], asked = f.model.requests.length;
-    console.log(`after a later send:     sidebar ${entries().join(', ')}; title at the top ${JSON.stringify(title())} (${!changed ? 'unchanged' : 'CHANGED'}; namer asked ${asked} time${asked === 1 ? '' : 's'} in all)`);
+    console.log(`after a later send:     sidebar ${entries().join(', ')}; title at the top ${JSON.stringify(title())} (${!changed ? 'unchanged' : 'CHANGED'}; namer asked ${String(asked)} time${asked === 1 ? '' : 's'} in all)`);
     const ok = before === 'New surface' && titleBefore === 'New surface' && untouched && running && named === 'Spring vegetable garden' && titled === named && !changedAtEnd && !changed && after === named && asked === 1 && entries()[0] === 'Home'
       && !config.namer && request?.path === '/v1/responses' && request.body.model === 'gpt-6-luna' && request.body.reasoning?.effort === 'none'; // the default: openai, gpt-6-luna, thinking off
     if (!ok) throw new Error('auto-name failed');
@@ -676,7 +676,7 @@ async function rename() {
     await until(`the sidebar and the title to show ${to}`, () => entries()[1] === to && title() === to);
   };
   const top = () => view.container.querySelector('main .exo-topline');
-  const show = async (when: string, id: string) => { const n = await name(id); console.log(`  ${when.padEnd(30)} name ${JSON.stringify(n)}  title at the top ${JSON.stringify(title())}  sidebar: ${entries().join(', ')}  namer calls: ${f.model.requests.length}`); return n === title() ? n : `${n} (title ${title()})`; };
+  const show = async (when: string, id: string) => { const n = await name(id); console.log(`  ${when.padEnd(30)} name ${JSON.stringify(n)}  title at the top ${JSON.stringify(title())}  sidebar: ${entries().join(', ')}  namer calls: ${String(f.model.requests.length)}`); return n === title() ? n : `${n} (title ${title()})`; };
   try {
     await until('Home listed', () => entries().join('|') === 'Home');
     const homeRpc = await f.rpc.thread_rename({ threadId: f.setup.threadId, name: 'My home' }).then(() => 'ACCEPTED', e => `refused (${e.message})`);
@@ -704,7 +704,7 @@ async function rename() {
     const early = await show('after the rename:', two);
     await turn(two, 'Book the cabin for June');
     const kept = await show('after its first turn:', two), againTwo = f.model.requests.length - before;
-    console.log(`namer asked again: ${againOne} (Backyard), ${againTwo} (Cabin trip)`);
+    console.log(`namer asked again: ${String(againOne)} (Backyard), ${String(againTwo)} (Cabin trip)`);
     console.log('--- renamed from the title at the top ---');
     const pencil = !!required(top(), "Expected demo element or value").querySelector('button[aria-label="Rename Cabin trip"]');
     fireEvent.doubleClick(required(required(top(), "Expected demo element or value").querySelector('h1'), "Expected demo element or value"));
@@ -751,7 +751,7 @@ async function badArguments() {
       console.log(`${required(name, "Expected demo element or value").padEnd(20)} ${required(r, "Expected demo element or value").isError ? 'error ' : 'saved '} ${isRaw ? 'RAW SCHEMA TEXT ' : ''}${JSON.stringify(text)}`);
     }
     const page = await f.rpc.workspace({ deployment: 'main', cursor: null });
-    console.log(`surface after the calls: revision ${page.revision}`);
+    console.log(`surface after the calls: revision ${String(page.revision)}`);
     if (raw || page.revision !== 1 || results().slice(0, -1).some(r => !r.isError) || required(results().at(-1), "Expected demo element or value").isError) throw new Error('bad-arguments failed');
   } finally {
     // The fixture's processes: the bridge, the owner and the Pi the owner started (its pid from the fake OptChat's record).
@@ -780,7 +780,7 @@ async function activityLine() {
     const blocks = await stepsTurn(f, 'primary', 'garden', b => { if (b.working && b.activity && b.activity !== lines.at(-1)) { lines.push(b.activity); console.log(`${at()}  working, activity: ${JSON.stringify(b.activity)}`); } });
     const block = required(blocks.at(-1), 'Expected the completed steps turn block');
     console.log(`${at()}  turn ended: words ${JSON.stringify(block.words)}, activity: ${'activity' in block ? JSON.stringify(block.activity) : 'none'}`);
-    if (lines.length < 2) throw new Error(`activity-line failed: the line never changed (${lines.length} line(s))`);
+    if (lines.length < 2) throw new Error(`activity-line failed: the line never changed (${String(lines.length)} line(s))`);
     if ('activity' in block || block.words !== `Exo (${f.setup.profile}): ${text}`) throw new Error('activity-line failed: the line survived the reply, or no reply');
   } finally {
     // As bad-arguments: the bridge, the owner and its Pis seen gone by a wall-clock deadline, else the fixture is kept.
@@ -820,7 +820,7 @@ async function activityBlock() {
     line();
     const after = required(reply(), "Expected demo element or value").textContent, survived = !!status();
     console.log(`${at()}  turn ended: Exo block ${JSON.stringify(after)}, activity line: ${survived ? 'STILL SHOWN' : 'none'}`);
-    if (new Set(lines).size < 2) throw new Error(`activity-block failed: the line never changed (${lines.length} line(s))`);
+    if (new Set(lines).size < 2) throw new Error(`activity-block failed: the line never changed (${String(lines.length)} line(s))`);
     if (survived || after !== `Exo (${f.setup.profile}): ${text}`) throw new Error('activity-block failed: the line survived the reply, or no reply');
   } finally {
     view.unmount(); close();
@@ -842,7 +842,7 @@ async function oneTab() {
   host.send('primary', 'draw week: Week plan'); await host.settled(['primary']);
   const { kit, app, close } = await renderedApp();
   const titles = app.navPanels.map(p => p.title), name = z.object({ bb: z.object({ name: z.string() }) }).parse(JSON.parse(readFileSync(join(import.meta.dirname, '..', 'package.json'), 'utf8'))).bb.name;
-  console.log(`nav panels: ${titles.map(t => JSON.stringify(t)).join(', ')} (${titles.length})`);
+  console.log(`nav panels: ${titles.map(t => JSON.stringify(t)).join(', ')} (${String(titles.length)})`);
   console.log(`plugin display name (package.json bb.name): ${JSON.stringify(name)}`);
   const panel = app.navPanels.find(p => p.title === 'Exo');
   if (!panel) { close(); throw new Error('no panel titled "Exo"'); }
@@ -890,7 +890,7 @@ async function settings() {
   const page = () => all('main[aria-label="Exo"] section[data-surface]').map(s => s.getAttribute('aria-label'));
   const facts = () => [...(panel()?.querySelectorAll('dt') ?? [])].map(dt => [dt.textContent, dt.nextElementSibling?.textContent]);
   const press = (name: string, within: () => Element | null | undefined) => fireEvent.click(required([...required(within(), "Expected demo element or value").querySelectorAll('button')].find(b => (b.getAttribute('aria-label') ?? b.textContent) === name), "Expected demo element or value"));
-  const until = waiter(() => `in view ${JSON.stringify(inView())}; surface shown ${surface()}; page ${JSON.stringify(page())}; settings ${JSON.stringify(facts())}`);
+  const until = waiter(() => `in view ${JSON.stringify(inView())}; surface shown ${String(surface())}; page ${JSON.stringify(page())}; settings ${JSON.stringify(facts())}`);
   try {
     await until('Home with its page', () => inView().join() === 'Home' && page().join() === 'Week plan');
     console.log(`Exo tab: in view ${inView().join(', ')}; page ${page().join(', ')}; sidebar buttons ${[...required(sidebar(), "Expected demo element or value").querySelectorAll('button')].map(b => JSON.stringify(b.textContent)).join(', ')}`);
@@ -899,7 +899,7 @@ async function settings() {
     console.log(`pressed Settings: surface shown ${surface() ? 'yes' : 'no'}; settings show:`);
     for (const [term, value] of facts()) console.log(`  ${term}: ${value}`);
     const controls = [...required(panel(), "Expected demo element or value").querySelectorAll('button, a, [role="button"]')].map(b => b.textContent), inputs = all('input, textarea, select, [contenteditable="true"], [role="textbox"]').length;
-    console.log(`  controls: ${controls.map(c => JSON.stringify(c)).join(', ')}; inputs in view: ${inputs}`);
+    console.log(`  controls: ${controls.map(c => JSON.stringify(c)).join(', ')}; inputs in view: ${String(inputs)}`);
     const shownFacts = facts().map(([, v]) => v);
     if (shownFacts[0] !== 'Exo is set up' || shownFacts[2] !== 'Exo is running' || shownFacts[1] === 'Not reported yet' || surface()) throw new Error('settings do not show a set-up, running Exo in place of the surface');
     press('Close', panel);
@@ -935,7 +935,7 @@ async function firstRun() {
     const t0 = Date.now(); s.press('Set up Exo'); console.log('pressed Set up Exo');
     await until('the sidebar and Home with the input', () => s.listed().join('|') === 'Home' && s.inView().join('|') === 'Home' && s.input() !== null, 60000);
     const status = await f.rpc.canonical_setup_status(null);
-    console.log(`set-up finished in ${Date.now() - t0} ms: stage ${status.stage}; BB conversations created ${f.spawns.length}`);
+    console.log(`set-up finished in ${String(Date.now() - t0)} ms: stage ${status.stage}; BB conversations created ${String(f.spawns.length)}`);
     console.log(`Exo tab: sidebar ${s.listed().join(', ')}; in view ${s.inView().join(', ')}; settings ${s.settingsShown() ? 'SHOWN' : 'none'}; surface ${s.surfaceShown() ? 'shown' : 'NONE'}; input ${s.input() === '' ? 'shown, empty' : JSON.stringify(s.input())}`);
     if (!first || status.stage !== 'bound' || f.spawns.length !== 1 || s.input() !== '' || s.settingsShown() || s.surfaceShown() !== 1) throw new Error('first-run failed');
   } finally {
@@ -973,7 +973,7 @@ async function pressToTop() {
     await until('the page idle', idle);
     required(main(), "Expected demo element or value").scrollTop = 400; const was = required(main(), "Expected demo element or value").scrollTop, asked = browser.scrolls.length;
     await act();
-    const requested = browser.scrolls.slice(asked), line = `${what.padEnd(28)} scrollTop ${was} -> ${required(main(), "Expected demo element or value").scrollTop}  requested ${requested.map(r => `top ${r.top} behavior ${r.behavior}`).join('; ') || 'nothing'}`;
+    const requested = browser.scrolls.slice(asked), line = `${what.padEnd(28)} scrollTop ${String(was)} -> ${String(required(main(), "Expected demo element or value").scrollTop)}  requested ${requested.map(r => `top ${String(r.top)} behavior ${r.behavior}`).join('; ') || 'nothing'}`;
     console.log(line); results.push(JSON.stringify(requested));
   };
   try {
@@ -1075,12 +1075,12 @@ async function pressNotes() {
     await until('the drawn page with its notes box and Apply', () => !!box() && !!apply() && !required(apply(), "Expected demo element or value").closest('[inert]') && !control(apply()).disabled);
     const asked = prompts().length;
     fireEvent.input(required(box(), "Expected demo element or value"), { target: { value: note } });
-    console.log(`typed into "Batch 2 notes": ${note.length} characters, ${note.split('\n').length} lines, ending ${JSON.stringify(note.slice(-40))}`);
+    console.log(`typed into "Batch 2 notes": ${String(note.length)} characters, ${String(note.split('\n').length)} lines, ending ${JSON.stringify(note.slice(-40))}`);
     fireEvent.click(required(apply(), "Expected demo element or value"));
     await until('the press to reach Exo', () => prompts().slice(asked).some(p => p.startsWith('▸')));
     const press = prompts().slice(asked).find(p => p.startsWith('▸')), open = required(press, "Expected demo element or value").indexOf('“'), received = required(press, "Expected demo element or value").slice(open + 1, required(press, "Expected demo element or value").lastIndexOf('”'));
-    console.log(`Exo received: ${JSON.stringify(required(press, "Expected demo element or value").slice(0, open + 30))}… (${required(press, "Expected demo element or value").length} characters in all)`);
-    console.log(`typed ${note.length}, received ${received.length}: ${received.length === note.length ? 'equal' : 'NOT EQUAL'}`);
+    console.log(`Exo received: ${JSON.stringify(required(press, "Expected demo element or value").slice(0, open + 30))}… (${String(required(press, "Expected demo element or value").length)} characters in all)`);
+    console.log(`typed ${String(note.length)}, received ${String(received.length)}: ${received.length === note.length ? 'equal' : 'NOT EQUAL'}`);
     console.log(`last words ${JSON.stringify(last)} in what Exo received: ${required(press, "Expected demo element or value").includes(last) ? 'found' : 'MISSING'}; cut mark "…" in the note: ${received.includes('…') ? 'YES' : 'none'}`);
     if (received !== note || !required(press, "Expected demo element or value").includes(last)) throw new Error('press-notes failed');
   } finally {
@@ -1165,9 +1165,9 @@ async function sidebarLayout() {
     const regions = [required(nav(), "Expected sidebar"), ...required(nav(), "Expected demo element or value").querySelectorAll('*')].filter(scrolls), list = regions[0];
     required(list, "Expected demo element or value").scrollTop = required(list, "Expected demo element or value").scrollHeight;
     const settingsButton = required(nav(), "Expected demo element or value").querySelector('button[aria-label="Settings"]'), children = [...required(nav(), "Expected demo element or value").children];
-    const where = (b: Element) => `child ${children.indexOf(b) + 1} of ${children.length} in the sidebar, ${required(list, "Expected demo element or value").contains(b) ? 'INSIDE' : 'outside'} the scrolling list, ${required(list, "Expected demo element or value").compareDocumentPosition(b) & Node.DOCUMENT_POSITION_PRECEDING ? 'above' : 'below'} it`;
-    console.log(`scrolling regions in the sidebar: ${regions.length} (${regions.map(r => `<${required(r, "Expected demo element or value").tagName.toLowerCase()}> overflow-y ${style(required(r, "Expected demo element or value")).overflowY}, flex-grow ${style(required(r, "Expected demo element or value")).flexGrow}, min-height ${style(required(r, "Expected demo element or value")).minHeight}`).join('; ')}); the sidebar itself: overflow-y ${style(required(nav(), "Expected demo element or value")).overflowY || 'visible'}, display ${style(required(nav(), "Expected demo element or value")).display} ${style(required(nav(), "Expected demo element or value")).flexDirection}`);
-    console.log(`the list holds ${[...required(list, "Expected demo element or value").querySelectorAll('li')].length} of ${entries().length} rows, first ${JSON.stringify(entries()[0])}, last ${JSON.stringify(entries().at(-1))}; scrolled to its end (scrollTop ${required(list, "Expected demo element or value").scrollTop} of ${required(list, "Expected demo element or value").scrollHeight}: jsdom does no layout)`);
+    const where = (b: Element) => `child ${String(children.indexOf(b) + 1)} of ${String(children.length)} in the sidebar, ${required(list, "Expected demo element or value").contains(b) ? 'INSIDE' : 'outside'} the scrolling list, ${required(list, "Expected demo element or value").compareDocumentPosition(b) & Node.DOCUMENT_POSITION_PRECEDING ? 'above' : 'below'} it`;
+    console.log(`scrolling regions in the sidebar: ${String(regions.length)} (${regions.map(r => `<${required(r, "Expected demo element or value").tagName.toLowerCase()}> overflow-y ${style(required(r, "Expected demo element or value")).overflowY}, flex-grow ${style(required(r, "Expected demo element or value")).flexGrow}, min-height ${style(required(r, "Expected demo element or value")).minHeight}`).join('; ')}); the sidebar itself: overflow-y ${style(required(nav(), "Expected demo element or value")).overflowY || 'visible'}, display ${style(required(nav(), "Expected demo element or value")).display} ${style(required(nav(), "Expected demo element or value")).flexDirection}`);
+    console.log(`the list holds ${String([...required(list, "Expected demo element or value").querySelectorAll('li')].length)} of ${String(entries().length)} rows, first ${JSON.stringify(entries()[0])}, last ${JSON.stringify(entries().at(-1))}; scrolled to its end (scrollTop ${String(required(list, "Expected demo element or value").scrollTop)} of ${String(required(list, "Expected demo element or value").scrollHeight)}: jsdom does no layout)`);
     console.log(`New surface: ${where(required(newSurfaceButton(), "Expected demo element or value"))}`);
     console.log(`Settings (shown ${JSON.stringify(required(settingsButton, "Expected demo element or value").textContent)}, named ${JSON.stringify(required(settingsButton, "Expected demo element or value").getAttribute('aria-label'))}): ${where(required(settingsButton, "Expected demo element or value"))}`);
     const ok = before === 'Home | Garden plan | Weekend trip | Kitchen remodel | Reading list' && working && whileWorking === 'Home | Reading list | Garden plan | Weekend trip | Kitchen remodel' && afterSend === 'Home | Reading list | Garden plan | Weekend trip | Kitchen remodel'

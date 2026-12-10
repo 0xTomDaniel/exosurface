@@ -8,6 +8,7 @@ import assert from 'node:assert/strict';
 import { rmSync } from 'node:fs';
 import { liveFixture, owner, bridge } from './mock-bb.ts';
 import { renderedApp } from './app-render.ts';
+import { required } from './required.ts';
 
 const f = await liveFixture();
 const ownerProcess = await owner(f);
@@ -28,10 +29,10 @@ after(async () => {
 
 /** Renders the surface panel from one bundle until its page shows; what the person sees of it, as primitives. */
 async function shown(bundle: Awaited<ReturnType<typeof renderedApp>>) {
-  const panel = bundle.app.navPanels.find((p: any) => p.path === 'surface');
-  let view: any;
-  try { view = bundle.kit.renderSlot(panel, { subPath: '' }, { rpc: f.rpc }); } catch (e) { errors.push(String(e)); return { title: null, root: null, upgraded: false, text: '' }; }
-  const page = () => view.container.querySelector('section[data-surface]') as HTMLElement | null;
+  const panel = bundle.app.navPanels.find(p => p.path === 'surface');
+  let view: ReturnType<typeof bundle.kit.renderSlot>;
+  try { view = bundle.kit.renderSlot(required(panel, 'the surface panel'), { subPath: '' }, { rpc: f.rpc }); } catch (e) { errors.push(String(e)); return { title: null, root: null, upgraded: false, text: '' }; }
+  const page = () => view.container.querySelector<HTMLElement>('section[data-surface]');
   // Until the page's A2UI elements have rendered its heading (they render it themselves once upgraded).
   for (let waited = 0; !page()?.textContent?.includes('Week plan') && waited < 20000; waited += 50) await new Promise(r => setTimeout(r, 50));
   const root = page()?.firstElementChild ?? null, tag = root?.tagName.toLowerCase() ?? '';

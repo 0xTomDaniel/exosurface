@@ -16,7 +16,7 @@ const host = bridge(f);
 f.provider.deliver = (threadId, text) => { host.send(threadId, text); };
 assert.equal((await host.start('primary')).error, undefined);
 const { kit, app, close } = await renderedApp();
-const view = kit.renderSlot(app.navPanels.find((p: any) => p.path === 'surface'), { subPath: '' }, { rpc: f.rpc });
+const view = kit.renderSlot(required(app.navPanels.find(p => p.path === 'surface'), 'the surface panel'), { subPath: '' }, { rpc: f.rpc });
 f.realtime.deliver = (channel, payload) => { void view.emitRealtime(channel, payload); };
 after(async () => {
   try {
@@ -28,7 +28,7 @@ after(async () => {
 const { fireEvent } = kit.testing;
 const sidebar = () => view.container.querySelector('nav[aria-label="Surfaces"]');
 /** The sidebar's surfaces in screen order: Home, then the tree's top level. */
-const entries = () => [...(sidebar()?.querySelectorAll('li') ?? [])].map(li => String(li.textContent));
+const entries = () => [...(sidebar()?.querySelectorAll('li') ?? [])].map(li => li.textContent);
 const until = waiter(() => `sidebar ${JSON.stringify(entries())}`);
 const boundaries = (threadId: string) => host.deltas(threadId).filter(d => d.kind === 'turn.boundary').length;
 const ids = async () => (await f.rpc.thread_list(null)).threads.map((t: any) => t.threadId as string);
@@ -81,8 +81,8 @@ void test('a send alone is activity (N9): right after a send from the input of t
   await until('three surfaces listed', () => entries().join('|') === 'Home|New surface|Garden plan|Weekend trip');
   const row = required([...required(sidebar(), "Expected sidebar() to be non-null").querySelectorAll('li button')].find(b => b.textContent === 'Weekend trip'), "Expected [...sidebar().querySelectorAll('li button')].find(b => b.textConten... to be non-null");
   fireEvent.click(row);
-  const weekend = required((await f.rpc.thread_list(null)).threads.find((t: any) => t.title === 'Weekend trip'), "Expected (await f.rpc[\"thread_list\"](null)).threads.find((t: any) => t.title... to be non-null").threadId as string;
-  const input = () => view.container.querySelector('form[aria-label="Message Exo"] textarea') as HTMLTextAreaElement | null;
+  const weekend = required((await f.rpc.thread_list(null)).threads.find((t: any) => t.title === 'Weekend trip'), "Expected (await f.rpc[\"thread_list\"](null)).threads.find((t: any) => t.title... to be non-null").threadId;
+  const input = () => view.container.querySelector<HTMLTextAreaElement>('form[aria-label="Message Exo"] textarea');
   await until('Weekend trip in view with its input', () => !!input() && !required(input(), "Expected input() to be non-null").disabled && !!required(sidebar(), "Expected sidebar() to be non-null").querySelector('li button[aria-current="page"]') && required(required(sidebar(), "Expected sidebar() to be non-null").querySelector('li button[aria-current="page"]'), "Expected sidebar().querySelector('li button[aria-current=\"page\"]') to be non-null").textContent === 'Weekend trip');
   const before = boundaries(weekend);
   fireEvent.change(required(input(), "Expected input() to be non-null"), { target: { value: 'hold: pack for the coast' } });

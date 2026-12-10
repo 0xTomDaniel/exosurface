@@ -21,7 +21,7 @@ f.provider.deliver = (threadId, text) => { host.send(threadId, text); };
 assert.equal((await host.start('primary')).error, undefined);
 writeFileSync(join(f.vault, 'garden.md'), '# The garden\n');
 const { kit, app, close } = await renderedApp(), { fireEvent } = kit.testing;
-const view = kit.renderSlot(app.navPanels.find((p: any) => p.path === 'surface'), { subPath: '' }, { rpc: f.rpc });
+const view = kit.renderSlot(required(app.navPanels.find(p => p.path === 'surface'), 'the surface panel'), { subPath: '' }, { rpc: f.rpc });
 // The bridge, the owner and the Pis the owner started, each seen gone by a wall-clock deadline before the fixture is removed.
 after(async () => {
   view.unmount(); close();
@@ -33,9 +33,9 @@ after(async () => {
   else throw new Error(`fixture processes still running; fixture kept at ${f.root}`);
 });
 
-const reply = () => view.container.querySelector('section[aria-label="Exo"] [data-exo-reply]') as HTMLElement | null;
-const status = () => reply()?.querySelector('[role="status"]') as HTMLElement | null;
-const input = () => view.container.querySelector('form[aria-label="Message Exo"] textarea') as HTMLTextAreaElement | null;
+const reply = () => view.container.querySelector<HTMLElement>('section[aria-label="Exo"] [data-exo-reply]');
+const status = () => reply()?.querySelector<HTMLElement>('[role="status"]');
+const input = () => view.container.querySelector<HTMLTextAreaElement>('form[aria-label="Message Exo"] textarea');
 const until = waiter(() => `Exo block: ${reply()?.textContent}`);
 
 void test('a send Exo answers in several steps: the Exo block shows one line of what Exo does, changing as it goes, then only the reply', async () => {
@@ -84,7 +84,7 @@ void test('a send Exo answers in several steps: the Exo block shows one line of 
   const at = gradientStops(gradient).map(x => ({ stop: x.color, at: x.at ?? NaN }));
   const base = at[0]?.stop, peak = at.findIndex(x => x.stop !== base), back = at.findIndex((x, i) => i > peak && x.stop === base);
   const band = (at[back]?.at - at[peak - 1]?.at) * size;
-  assert.ok(band > 0 && band <= 0.15, `band ${band} of the text's width: ${gradient}, size ${size}`);
+  assert.ok(band > 0 && band <= 0.15, `band ${String(band)} of the text's width: ${gradient}, size ${String(size)}`);
   // The band moves the text toward the page background (owner re-check on #85): in BB's light and dark themes alike, each
   // band stop, resolved with that theme's colours, is nearer the background (OKLab distance) and contrasts less with it
   // than the base text colour does, yet stays readable: at least 2:1 against the background. Theme values: BB 0.48's own
@@ -120,7 +120,7 @@ void test('a send Exo answers in several steps: the Exo block shows one line of 
 });
 
 void test('a send on a new surface whose turn the provider fails before any step: the Exo block shows one line from the send until the turn ends, then none', async () => {
-  const sidebar = () => view.container.querySelector('nav[aria-label="Surfaces"]') as HTMLElement;
+  const sidebar = () => required(view.container.querySelector<HTMLElement>('nav[aria-label="Surfaces"]'), 'the sidebar');
   fireEvent.click(required([...sidebar().querySelectorAll('button')].find(b => b.textContent === 'New surface'), "Expected [...sidebar().querySelectorAll('button')].find(b => b.textContent =... to be non-null"));
   await until('the new surface in view', () => [...sidebar().querySelectorAll('button[aria-current="page"]')].some(b => b.textContent === 'New surface'));
   // BB starts the spawned thread with its first message, as it does after spawn.

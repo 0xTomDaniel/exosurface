@@ -8,7 +8,7 @@ import { rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { liveFixture, owner, bridge, modelRequests } from './mock-bb.ts';
 import { waiter } from './wait.ts';
-import { renderedAppTyped as renderedApp } from './app-render.ts';
+import { renderedApp } from './app-render.ts';
 
 const f = await liveFixture();
 let ownerProcess = await owner(f);
