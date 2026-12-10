@@ -130,10 +130,18 @@ assert.equal(exo.length, 1); assert.equal(exo[0].scope, shadow ? 'project' : 'te
 // Run against an unchanged installed runtime first: v4 is expected to fail here.
 if (variant === 'integrated') {
   const delivered = z.object({ header: z.string().nullable(), presentation: z.string().nullable() }).parse(probe.request);
-  assert.ok(delivered.presentation?.includes('The Exo block opens the page in view'),
-    'E8 instruction delivery: the model request must describe the Exo block opening the page in view');
-  assert.ok(delivered.header?.includes('no separate chat column'),
-    'E8 instruction delivery: the active presentation header must describe the integrated surface');
+  assert.ok(delivered.presentation?.includes('HOW YOU PRESENT (Exo presentation guide v6)'),
+    'Guide v6 delivery: the model request must carry presentation guide v6');
+  assert.ok(delivered.presentation?.includes('Give your answer with update_exosurface, by drawing a page or editing one, and end the turn with no final message.'),
+    'E5/E11 instruction delivery: answer through update_exosurface with no final message');
+  assert.ok(delivered.presentation?.includes('Words you write while you work are welcome'),
+    'E9 instruction delivery: words while working are welcome');
+  assert.ok(delivered.presentation?.includes('When the person asks for text only, answer on a page made of plain prose text blocks.'),
+    'Text-only request delivery: plain prose text blocks on a page');
+  assert.ok(!delivered.presentation?.includes('The Exo block adds only what is not already visible'),
+    'Guide v6 drops the v5 reply rule (words carry judgement or nuance)');
+  assert.ok(delivered.header?.includes('no separate chat column') && delivered.header.includes('You answer through the page'),
+    'E8 instruction delivery: the active presentation header must describe the integrated surface answered through the page');
   // Exact delivered instructions only, not a verdict on the model's topic/page choice.
   assert.ok(delivered.presentation?.includes("Choose the conversational topic and page from the person's latest message and the full conversation context"),
     'Topic/page instruction delivery: choose from the latest message and full conversation context');

@@ -97,10 +97,6 @@ export function rightAligned(el: Element): boolean {
   const shrunk = !['', 'auto', '100%'].includes(own.width) || !['', 'none', '100%'].includes(own.maxWidth) || own.display === 'table';
   return own.marginLeft === 'auto' && shrunk;
 }
-const painted = (s: CSSStyleDeclaration) =>
-  ['Top', 'Right', 'Bottom', 'Left'].some(side => !['', 'none', 'hidden'].includes((s as any)[`border${side}Style`]) && !['0', '0px'].includes((s as any)[`border${side}Width`]))
-  || !['', 'transparent', 'rgba(0, 0, 0, 0)', 'initial'].includes(s.backgroundColor) || !['', 'none', 'initial'].includes(s.backgroundImage)
-  || !['', 'none', 'initial'].includes(s.boxShadow);
 const zero = (v: string) => ['0', '0px'].includes(v);
 const scrolls = (s: CSSStyleDeclaration) => [s.overflow, s.overflowY].some(v => ['auto', 'scroll'].includes(v));
 /** What holds an element over the bottom of the region that scrolls around it: the element or its nearest ancestor kept
@@ -256,13 +252,6 @@ export function animation(text: string): { name: string; seconds: number; infini
   const seconds = time && time.type === 'Dimension' ? Number(time.value) / (time.unit === 'ms' ? 1000 : 1) : 0;
   return { name: name.name, seconds, infinite: parts.some(n => n.type === 'Identifier' && n.name === 'infinite') };
 }
-/** Whether an element is drawn in a box: it, anything inside it, or any element between it and `within` (inclusive) has a
- *  border, a background or a shadow. */
-export function boxed(el: Element, within: Element): boolean {
-  const chain: Element[] = [...el.querySelectorAll('*')];
-  for (let at: Element | null = el; at; at = at === within ? null : at.parentElement) chain.push(at);
-  return chain.some(e => painted(css(e)));
-}
 const line = (s: CSSStyleDeclaration, side: 'Top' | 'Bottom') => !['', 'none', 'hidden'].includes((s as any)[`border${side}Style`]) && !['0', '0px', ''].includes((s as any)[`border${side}Width`]);
 /** Whether a hairline sets `above` off from `below` (which follows it on screen): a bottom border or shadow on `above` or on
  *  a box holding it and not `below`, a top border on `below` or on a box holding it and not `above`, or an <hr> between them. */
@@ -271,4 +260,23 @@ export function divided(above: Element, below: Element): boolean {
   if (up(above, below).some(e => line(css(e), 'Bottom') || !['', 'none', 'initial'].includes(css(e).boxShadow))) return true;
   if (up(below, above).some(e => line(css(e), 'Top'))) return true;
   return [...(above.ownerDocument.querySelectorAll('hr'))].some(hr => !!(above.compareDocumentPosition(hr) & Node.DOCUMENT_POSITION_FOLLOWING) && !!(hr.compareDocumentPosition(below) & Node.DOCUMENT_POSITION_FOLLOWING));
+}
+
+/** What the Exo block says under the person's bubble, as the person reads it: while Exo works, the block's reply area with
+ *  its one activity line; after the turn, the remark Exo ended it with, drawn under the page title (or at the top of a page
+ *  with no title), else the block's empty reply area. */
+export function exoReply(container: unknown): HTMLElement | null {
+  const root = container as ParentNode, area = root.querySelector<HTMLElement>('section[aria-label="Exo"] [data-exo-reply]');
+  if (area?.querySelector('[role="status"]')) return area;
+  return root.querySelector<HTMLElement>('[data-exo-remark]') ?? area;
+}
+
+/** Whether `el` (or anything inside it) sits in a box of its own: a background, a shadow, or a border on more than one side.
+ *  One rule along a side is no box (spec pages-and-activity acceptance-opening: words drawn as part of the page, "not in a
+ *  separate box"). */
+export function inBox(el: Element): boolean {
+  return [el, ...el.querySelectorAll('*')].some(e => {
+    const s = css(e), sides = ['top', 'right', 'bottom', 'left'].filter(side => !['', 'none', 'hidden'].includes(s.getPropertyValue(`border-${side}-style`)) && !['0', '0px'].includes(s.getPropertyValue(`border-${side}-width`))).length;
+    return sides > 1 || !['', 'transparent', 'rgba(0, 0, 0, 0)', 'initial'].includes(s.backgroundColor) || !['', 'none', 'initial'].includes(s.backgroundImage) || !['', 'none', 'initial'].includes(s.boxShadow);
+  });
 }

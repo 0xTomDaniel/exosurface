@@ -8,8 +8,10 @@ import { HOME, binding, load } from './state.ts';
 import { PRESS_ENTRY } from '../../surface/src/press-line.ts';
 import { linesBackward } from './journal-lines.ts';
 
-/** ended: Exo's latest message after the person's closes a reply (not a tool step), as the journal holds it. */
-export type LatestTurn = { userEntry: string | null; said: string; words: string; ended: boolean };
+/** ended: Exo's latest message after the person's closes a reply (not a tool step), as the journal holds it. words: the
+ *  words Exo ended the turn with (its final message's text, spec E1), never words written while working; interim: the latest
+ *  words Exo wrote while working (a message that went on to a tool step, spec E9), if any. */
+export type LatestTurn = { userEntry: string | null; said: string; words: string; ended: boolean; interim?: string };
 const text = (message: any) => (Array.isArray(message?.content) ? message.content : []).filter((p: any) => p?.type === 'text' && typeof p.text === 'string').map((p: any) => p.text).join('');
 
 /** The pages a page change names: those it drew or edited (its cards), and the page on stage after it: the stage the
@@ -36,7 +38,7 @@ export function latestTurn(sessionFile: string | undefined, page?: string): Late
   // read by the stage (quiet) may still be on the page; last: the turn just read; undecided: last changed no page, and the
   // entry before its message may name the page it came from.
   let found: LatestTurn | undefined, last: LatestTurn | undefined, undecided = false;
-  let replied: boolean | undefined;
+  let replied: boolean | undefined, interim: string | undefined;
   const byStage = () => { if (undecided) { quiet ??= last; undecided = false; } };
   for (const line of linesBackward(sessionFile)) {
     const entry = JSON.parse(line);
@@ -56,7 +58,7 @@ export function latestTurn(sessionFile: string | undefined, page?: string): Late
     if (found && !quiet) return found;
     byStage(); last = undefined;
     if (entry.message?.role === 'user') {
-      const turn = { userEntry: String(entry.id), said: typeof entry.message.content === 'string' ? entry.message.content : text(entry.message), words: said.reverse().filter(Boolean).join('\n\n'), ended: replied ?? false };
+      const turn = { userEntry: String(entry.id), said: typeof entry.message.content === 'string' ? entry.message.content : text(entry.message), words: said.reverse().filter(Boolean).join('\n\n'), ended: replied ?? false, ...(interim ? { interim } : {}) };
       last = turn;
       if (page === undefined) { found = turn; continue; }
       // A turn that changed no page and whose message has no page it came from beside it is on the page on stage when
@@ -64,10 +66,15 @@ export function latestTurn(sessionFile: string | undefined, page?: string): Late
       if (quiet && focus !== undefined) { if (focus === page) return quiet; quiet = undefined; if (found) return found; }
       if (!found && pages?.includes(page)) found = turn;
       else if (!found && !pages?.length) undecided = true;
-      said = []; pages = undefined; focus = undefined; replied = undefined;
+      said = []; pages = undefined; focus = undefined; replied = undefined; interim = undefined;
       continue;
     }
-    if (entry.message?.role === 'assistant') { said.push(text(entry.message)); replied ??= entry.message.stopReason !== 'toolUse'; }
+    if (entry.message?.role === 'assistant') {
+      const words = String(text(entry.message)), tool = entry.message.stopReason === 'toolUse';
+      if (replied === undefined && !tool) said.push(words);
+      if (tool && words.trim()) interim ??= words.replace(/\s+/g, ' ').trim();
+      replied ??= !tool;
+    }
   }
   if (found) return found;
   if (page !== undefined) return { userEntry: null, said: '', words: '', ended: false };

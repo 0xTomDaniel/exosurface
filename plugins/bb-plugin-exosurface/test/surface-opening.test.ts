@@ -8,7 +8,7 @@ import assert from 'node:assert/strict';
 import { rmSync } from 'node:fs';
 import { liveFixture, owner, bridge } from './mock-bb.ts';
 import { waiter } from './wait.ts';
-import { renderedApp, rightAligned, boxed } from './app-render.ts';
+import { exoReply, renderedApp, rightAligned, inBox } from './app-render.ts';
 
 const f = await liveFixture();
 const ownerProcess = await owner(f);
@@ -29,7 +29,7 @@ const main = () => view.container.querySelector('main') as HTMLElement;
 const title = () => main().querySelector('h1, h2, h3, h4, h5, h6') as HTMLElement | null;
 const block = () => view.container.querySelector('section[aria-label="Exo"]') as HTMLElement | null;
 const bubble = () => block()?.querySelector('[data-exo-said]') as HTMLElement | null;
-const reply = () => block()?.querySelector('[data-exo-reply]') as HTMLElement | null;
+const reply = () => exoReply(main());
 const input = () => view.container.querySelector('form[aria-label="Message Exo"] textarea') as HTMLTextAreaElement | null;
 const until = waiter(() => `page: ${main()?.textContent}`);
 async function send(text: string) {
@@ -54,12 +54,15 @@ void test('after a second send and Exo\'s finished turn: the name, the second me
   const page = main().querySelector('[data-surface]') as HTMLElement;
   assert.equal(required(title(), "Expected title() to be non-null").textContent, 'Home');
   assert.equal(required(bubble(), "Expected bubble() to be non-null").textContent, 'hold: plan the week, with Friday off');
-  // Screen order: the title, the bubble, the reply, the page's content; one scrolling region holds them all.
-  assert.ok(before(required(title(), "Expected title() to be non-null"), required(bubble(), "Expected bubble() to be non-null")) && before(required(bubble(), "Expected bubble() to be non-null"), required(reply(), "Expected reply() to be non-null")) && before(required(reply(), "Expected reply() to be non-null"), page), main().innerHTML);
+  // Screen order: the title, the bubble, then the page: its title, the words Exo ended the turn with drawn as part of it,
+  // then the rest of its content; one scrolling region holds them all.
+  const words = required(reply(), "Expected reply() to be non-null"), pageTitle = required(page.querySelector('h1, h2, h3'), 'Expected the page title');
+  const rest = required([...page.querySelectorAll('input, button')].at(0), 'Expected the page content');
+  assert.ok(before(required(title(), "Expected title() to be non-null"), required(bubble(), "Expected bubble() to be non-null")) && before(required(bubble(), "Expected bubble() to be non-null"), page) && page.contains(words) && before(pageTitle, words) && before(words, rest), main().innerHTML);
   assert.ok(main().contains(bubble()) && main().contains(page));
-  // The bubble sits on the right; the reply is plain text, not in a box (computed styles; layout: the owner's RDP walkthrough).
+  // The bubble sits on the right; the words are part of the page, not in a box of their own (computed styles; layout: the owner's RDP walkthrough).
   assert.equal(rightAligned(required(bubble(), "Expected bubble() to be non-null")), true);
-  assert.equal(boxed(required(reply(), "Expected reply() to be non-null"), required(block(), "Expected block() to be non-null")), false);
+  assert.equal(inBox(required(reply(), "Expected reply() to be non-null")), false);
   // Nothing of the first message or its reply.
   assert.equal(required(view.container.textContent, "Expected view.container.textContent to be non-null").includes('draw: Week plan'), false);
   assert.equal(required(input(), "Expected input() to be non-null").value, '');
@@ -121,7 +124,7 @@ void test('after a press and Exo\'s finished turn, the person\'s bubble is the b
   assert.equal(bubble()?.textContent, 'Book');
   assert.equal(rightAligned(required(bubble(), "Expected bubble() to be non-null")), true);
   assert.equal(before(required(bubble(), "Expected bubble() to be non-null"), required(reply(), "Expected reply() to be non-null")), true);
-  assert.equal(boxed(required(reply(), "Expected reply() to be non-null"), required(block(), "Expected block() to be non-null")), false);
+  assert.equal(inBox(required(reply(), "Expected reply() to be non-null")), false);
 });
 
 void test('a press on an earlier version of the page, opened from its card in the chat, scrolls the surface back to its top through the same eased scroll', async () => {

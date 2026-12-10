@@ -69,7 +69,8 @@ export default function optchat(pi){
    appendFileSync(join(process.env.OPTCHAT_HOME,'model-requests.jsonl'),JSON.stringify({profile:pi.getFlag('optchat-profile'),messages:context.messages,started:started.splice(0)})+'\\n');
    void(async()=>{// The person's messages, without the per-request page-state context the pages extension adds as a user message.
     const textOf=m=>typeof m.content==='string'?m.content:(m.content??[]).filter(p=>p.type==='text').map(p=>p.text).join('');
-    const messages=context.messages.filter(m=>!(m.role==='user'&&textOf(m).startsWith('Machine state of the surface')));
+    // Nor the pages extension's refusal of a words-only ending (spec E11): the person's latest message stays the one answered.
+    const messages=context.messages.filter(m=>!(m.role==='user'&&(textOf(m).startsWith('Machine state of the surface')||textOf(m).startsWith('Your words were not shown'))));
     const last=messages.findLast(m=>m.role==='user'),said=typeof last?.content==='string'?last.content:(last?.content??[]).filter(p=>p.type==='text').map(p=>p.text).join('');
     const name=pi.getFlag('optchat-profile'),turns=join(process.env.OPTCHAT_HOME,'turns');stream.push({type:'start',partial:message});
     // "draw: <title>" draws a page with one input and one button on the thread's own pages, then answers once drawn.
@@ -77,7 +78,8 @@ export default function optchat(pi){
      const toolCall={type:'toolCall',id:'draw_'+Date.now(),name:'update_exosurface',arguments:{baseRevision:0,snapshot:'- region '+JSON.stringify(title)+' [ref=trip]:\\n  - textbox "Who" [ref=who]: Ada\\n  - button "Book" [ref=book] [action=book] [sends=who]'}};
      message.content.push(toolCall);message.stopReason='toolUse';stream.push({type:'toolcall_start',contentIndex:0,partial:message});stream.push({type:'toolcall_end',contentIndex:0,toolCall,partial:message});
      stream.push({type:'done',reason:'toolUse',message});stream.end();return;}
-    if(said.startsWith('steps: ')){const topic=said.slice(7).trim(),at=messages.at(-1)?.role;
+    const sentBack=textOf(context.messages.filter(m=>!(m.role==='user'&&textOf(m).startsWith('Machine state of the surface'))).at(-1)??{content:''}).startsWith('Your words were not shown');
+    if(said.startsWith('steps: ')&&!sentBack){const topic=said.slice(7).trim(),at=messages.at(-1)?.role;
      const hold=async n=>{const gate=join(process.env.OPTCHAT_HOME,'steps',topic+'-'+n);for(const end=Date.now()+60000;!existsSync(gate)&&Date.now()<end;)await sleep(25);rmSync(gate,{force:true});};
      const think=async deltas=>{const block={type:'thinking',thinking:''},i=message.content.push(block)-1;stream.push({type:'thinking_start',contentIndex:i,partial:message});
       for(const delta of deltas){block.thinking+=delta;stream.push({type:'thinking_delta',contentIndex:i,delta,partial:message});await sleep(50);}
@@ -92,6 +94,28 @@ export default function optchat(pi){
     const page=/^draw ([a-z]+): (.+?)(?: beside ([a-z]+))?$/.exec(said),stale=messages.at(-1)?.role==='toolResult'?/the surface is at revision (\\d+)/.exec(textOf(messages.at(-1))):null;
     if(page&&(messages.at(-1)?.role==='user'||stale)){const[,ref,title,beside]=page,revision=Number(stale?.[1]??0);
      const toolCall={type:'toolCall',id:'draw_'+Date.now(),name:'update_exosurface',arguments:{baseRevision:revision,snapshot:'- region '+JSON.stringify(title)+' [ref='+ref+']:\\n  - heading '+JSON.stringify(title)+' [ref=title]',...(beside?{focus:ref,beside:[beside]}:{})}};
+     message.content.push(toolCall);message.stopReason='toolUse';stream.push({type:'toolcall_start',contentIndex:0,partial:message});stream.push({type:'toolcall_end',contentIndex:0,toolCall,partial:message});
+     stream.push({type:'done',reason:'toolUse',message});stream.end();return;}
+    // "page: <title> | <closing words> | <line> ; <line>" answers through a page: draws page <title> (its heading, then each
+    // line as a paragraph), then ends the turn with the closing words, none when empty. "ask: <title>" first answers only in
+    // words; sent back (the pages extension's refusal, spec E11), it draws page <title> instead and ends with no words.
+    // "words: <text>" answers only in words, <text>, every time. Each draw tries revision 0 and, told the surface is further
+    // on, draws again on that revision.
+    // A message the test scripted in OPTCHAT_HOME/answers.json ({message: form}) is answered as that form, so the bubble
+    // shows the person's own words.
+    const answers=join(process.env.OPTCHAT_HOME,'answers.json'),script=existsSync(answers)?JSON.parse(readFileSync(answers,'utf8'))[said]:undefined;
+    // "note <ref>: <text> | <closing words>" answers on page <ref>: adds <text> as its last paragraph (an edit), then ends
+    // with the closing words, none when empty.
+    const form=/^(page|ask|words|note [a-z_]+): (.*)$/.exec(typeof script==='string'?script:said),refused=sentBack;
+    if(form){const[,kind,rest]=form,[title,closing='',body='']=rest.split(' | '),after=messages.at(-1),drawn=after?.role==='toolResult'&&after.toolName==='update_exosurface';
+     const stale2=drawn?/the surface is at revision (\\d+)/.exec(textOf(after)):null,end=t=>{if(t){const at=message.content.push({type:'text',text:t})-1;stream.push({type:'text_start',contentIndex:at,partial:message});stream.push({type:'text_delta',contentIndex:at,delta:t,partial:message});stream.push({type:'text_end',contentIndex:at,content:t,partial:message});}stream.push({type:'done',reason:'stop',message});stream.end();};
+     if(kind==='words')return end(title);
+     if(drawn&&!stale2&&!after.isError)return end(kind==='ask'?'':closing);
+     if(kind==='ask'&&!refused&&!drawn)return end('In words: '+title+'.');
+     const ref=title.toLowerCase().replace(/[^a-z0-9]+/g,'_').replace(/^_|_$/g,'').slice(0,40)||'page';
+     const snapshot='- region '+JSON.stringify(title)+' [ref='+ref+']:\\n  - heading '+JSON.stringify(title)+' [level=1] [ref=title]'+body.split(' ; ').filter(Boolean).map((l,i)=>'\\n  - text [ref=line'+i+']: '+l).join('');
+     const note=kind.startsWith('note ')?kind.slice(5):undefined,change=note?{edits:[{page:note,ref:note,op:'insertInto',lines:'- text: '+title}]}:{snapshot};
+     const toolCall={type:'toolCall',id:'page_'+Date.now(),name:'update_exosurface',arguments:{baseRevision:Number(stale2?.[1]??0),...change}};
      message.content.push(toolCall);message.stopReason='toolUse';stream.push({type:'toolcall_start',contentIndex:0,partial:message});stream.push({type:'toolcall_end',contentIndex:0,toolCall,partial:message});
      stream.push({type:'done',reason:'toolUse',message});stream.end();return;}
     // "call: <JSON>" makes one update_exosurface call with exactly those arguments, well-formed or not, then answers.
