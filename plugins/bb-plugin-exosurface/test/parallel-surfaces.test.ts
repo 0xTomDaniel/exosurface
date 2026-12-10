@@ -8,7 +8,7 @@ import assert from 'node:assert/strict';
 import { rmSync } from 'node:fs';
 import { liveFixture, owner, bridge } from './mock-bb.ts';
 import { settled, waiter } from './wait.ts';
-import { exoReply, renderedApp } from './app-render.ts';
+import { exoReply, inOrder, renderedApp } from './app-render.ts';
 
 const f = await liveFixture();
 const ownerProcess = await owner(f);
@@ -21,7 +21,8 @@ const { kit, app, close } = await renderedApp(), { fireEvent } = kit.testing;
 const view = kit.renderSlot(app.navPanels.find((p: any) => p.path === 'surface'), { subPath: '' }, { rpc: f.rpc });
 // The plugin's page streams run as in BB; what they publish reaches the rendered app's realtime subscriptions.
 const published: { channel: string; threadId: string | null; at: number }[] = [];
-f.realtime.deliver = (channel, payload) => { published.push({ channel, threadId: (payload as any)?.threadId ?? null, at: inView.length }); void view.emitRealtime(channel, payload); };
+const emit = inOrder(view);
+f.realtime.deliver = (channel, payload) => { published.push({ channel, threadId: (payload as any)?.threadId ?? null, at: inView.length }); void emit(channel, payload); };
 const stopStreams = f.streams();
 // The surface in view, as the sidebar marks it, sampled every 20 ms for the whole file.
 const inView: string[] = [];

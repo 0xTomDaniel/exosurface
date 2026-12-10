@@ -7,7 +7,7 @@ import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { rmSync } from 'node:fs';
 import { liveFixture, owner, bridge } from './mock-bb.ts';
-import { renderedApp } from './app-render.ts';
+import { inOrder, renderedApp } from './app-render.ts';
 import { waiter } from './wait.ts';
 
 const f = await liveFixture();
@@ -17,7 +17,7 @@ f.provider.deliver = (threadId, text) => { host.send(threadId, text); };
 assert.equal((await host.start('primary')).error, undefined);
 const { kit, app, close } = await renderedApp();
 const view = kit.renderSlot(app.navPanels.find((p: any) => p.path === 'surface'), { subPath: '' }, { rpc: f.rpc });
-f.realtime.deliver = (channel, payload) => { void view.emitRealtime(channel, payload); };
+const emit = inOrder(view); f.realtime.deliver = (channel, payload) => { void emit(channel, payload); };
 after(async () => {
   try {
     view.unmount(); close();
