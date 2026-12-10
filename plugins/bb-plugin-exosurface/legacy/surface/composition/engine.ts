@@ -1,7 +1,7 @@
 import {experimental_composeSpec,type Spec} from '@json-render/core';
 import {catalog,fallbacks,mapSpec,validateOffer,type Offer} from './contract.ts';
 import {Provider,type Mode,type Call} from './provider.ts';
-import {applyDelta,moduleData,type Snapshot,type Delta} from '../src/workspace.ts';
+import {applyDelta,moduleData,isRecord,type Snapshot,type Delta} from '../src/workspace.ts';
 export interface CompositionRequest {runId:string;baseRevision:number;mode:Mode;prompt:string;resumeRunId?:string}
 export interface CompositionResult {delta:Delta;spec:Spec;copy:Record<string,string>;calls:Call[];elapsedMs:number;firstPreviewMs:number|null;firstCopyMs:number|null;stopReason:string}
 // Exact complete candidates only; a new native offer invalidates an older generation.
@@ -9,7 +9,7 @@ export async function compose(input:{offer:Offer;current:Snapshot|null;context:u
  const {current,context,request}=input,local=new AbortController(),signal=AbortSignal.any([input.signal,local.signal]),offer=validateOffer(input.offer),start=performance.now(),provider=input.provider??new Provider(start);
  if(request.baseRevision!==(current?.revision??0))throw Error('Stale composition base revision');
  let spec:Spec|null=input.resume?structuredClone(input.resume.spec):null,firstPreviewMs:number|null=null,firstCopyMs:number|null=null,stopReason=input.resume?'finish':'unavailable';
- const copy={...fallbacks(offer),...(current?moduleData(current,offer.surfaceId)?.copy??{}:{}),...(input.resume?.copy??{})},received=new Set<string>(input.resume?.received??[]),messages:any[]=[];
+ const kept=current?moduleData(current,offer.surfaceId)?.['copy']:undefined,copy={...fallbacks(offer),...(isRecord(kept)?Object.fromEntries(Object.entries(kept).filter((e):e is [string,string]=>typeof e[1]==='string')):{}),...(input.resume?.copy??{})},received=new Set<string>(input.resume?.received??[]),messages:any[]=[];
  const copyContext={conversation:context,presentationRequest:request.prompt};
  const check=()=>{signal.throwIfAborted();if(!input.fresh())throw Error('Stale composition generation');};
  const preview=()=>{

@@ -69,7 +69,7 @@ void test('a send on a surface is a turn in that surface only; a press on its pa
   const drawn = (await pages(made)).delivery.checkpoint;
   const nodes = drawn.messages.flatMap((m: any) => m.updateComponents?.components ?? []);
   const button = nodes.find((n: any) => n.action?.event);
-  const surfaceId = drawn.messages.find((m: any) => m.createSurface).createSurface.surfaceId;
+  const surfaceId = required(drawn.messages.find((m: any) => m.createSurface)?.createSurface, 'the drawn surface').surfaceId;
   const context = Object.fromEntries(Object.keys(button.action.event.context).map(k => [k, 'Grace']));
   assert.deepEqual(await f.rpc.action({ threadId: made, revision: 1, event: { version: 'v0.9.1', action: { name: button.action.event.name, surfaceId, sourceComponentId: button.id, timestamp: new Date().toISOString(), context } }, actionId: randomUUID(), metadata: { a2uiClientCapabilities: { 'v0.9.1': { supportedCatalogIds: [CATALOG] } } } }), { accepted: true });
   // The press's values were committed to the new surface's pages only, then its words were sent to its own thread.

@@ -1,10 +1,10 @@
 // Client-local drafts, NOT conversation authority or model knowledge.
-import {inputBindings,inputSignature,validateInput,moduleIds,atPath,moduleData,type Snapshot} from './workspace.ts';
+import {inputBindings,inputSignature,validateInput,moduleIds,atPath,moduleData,type Snapshot,type PageComponent} from './workspace.ts';
 export interface Draft {surfaceId:string;path:string;signature:string;value:any}
 export class DraftStore{
  readonly edits=new Map<string,Draft>();
  key(surfaceId:string,path:string){return `${surfaceId}:${path}`;}
- record(surfaceId:string,path:string,node:any,value:any,published:any){
+ record(surfaceId:string,path:string,node:PageComponent,value:unknown,published:unknown){
   validateInput(node,value);const key=this.key(surfaceId,path);
   if(JSON.stringify(value)===JSON.stringify(published))this.edits.delete(key);
   else this.edits.set(key,{surfaceId,path,signature:inputSignature(node),value:structuredClone(value)});

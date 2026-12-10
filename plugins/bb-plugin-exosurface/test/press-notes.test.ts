@@ -54,7 +54,7 @@ void test('a press sending a long multiline typed note: Exo\'s prompt holds all 
   await until('the drawn page', async () => (await pages()).revision === 1 && turns() >= 1);
   const drawn = (await pages()).delivery.checkpoint;
   button = drawn.messages.flatMap((m: any) => m.updateComponents?.components ?? []).find((n: any) => n.action?.event);
-  surfaceId = drawn.messages.find((m: any) => m.createSurface).createSurface.surfaceId;
+  surfaceId = required(drawn.messages.find((m: any) => m.createSurface)?.createSurface, 'the drawn surface').surfaceId;
   const context = Object.fromEntries(Object.keys(button.action.event.context).map(k => [k, NOTE]));
   const before = turns();
   const pressed = await f.rpc.action({ threadId: 'primary', revision: 1, event: { version: 'v0.9.1', action: { name: button.action.event.name, surfaceId, sourceComponentId: button.id, timestamp: new Date().toISOString(), context } }, actionId: randomUUID(), metadata: { a2uiClientCapabilities: { 'v0.9.1': { supportedCatalogIds: [CATALOG] } } } });
