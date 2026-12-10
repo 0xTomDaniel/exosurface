@@ -6,6 +6,7 @@
 // Pi extension holding the profile lock and binding entry, plus its profile API module) and the model (Pi's `anthropic`
 // provider replaced by an offline stream; a Pi that loads no extension, as the surface namer, reaches the fake model over
 // HTTP, test/fake-model-http.ts, through the agent folder's models.json).
+import { required } from './required.ts';
 import { fakeModelHttp } from './fake-model-http.ts';
 import { mkdtempSync, mkdirSync, writeFileSync, existsSync, realpathSync, readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -135,7 +136,7 @@ async function serverRpc(vault: string) {
   const requested = new Map<string, any[]>();
   const logRequest = (threadId: string, text: string, initiator: string, senderThreadId: string | null, source: 'spawn' | 'tell') => {
     const rows = requested.get(threadId) ?? []; requested.set(threadId, rows);
-    rows.push({ id: `event-${threadId}-${rows.length + 1}`, threadId, seq: rows.length + 1, createdAt: Date.now(), scope: { kind: 'thread' }, type: 'client/turn/requested', data: { direction: 'outbound', initiator, senderThreadId, source, input: [{ type: 'text', text, mentions: [] }] } });
+    rows.push({ id: `event-${threadId}-${String(rows.length + 1)}`, threadId, seq: rows.length + 1, createdAt: Date.now(), scope: { kind: 'thread' }, type: 'client/turn/requested', data: { direction: 'outbound', initiator, senderThreadId, source, input: [{ type: 'text', text, mentions: [] }] } });
   };
   /** BB's dispatch of a message to an existing thread by its author: the dispatch pass (its context carrying that author),
    *  then the request row in the thread's event log, then the turn goes to the thread's provider. */
@@ -178,7 +179,7 @@ async function serverRpc(vault: string) {
         // BB creates the thread, then runs the dispatch pass on its first message before any provider sees it.
         async spawn(args: { prompt: string; projectId: string; parentThreadId?: string; title?: string; providerId: string; environment: unknown }) {
           spawns.push(args);
-          const id = threads.size ? `thread-${threads.size + 1}` : 'primary';
+          const id = threads.size ? `thread-${String(threads.size + 1)}` : 'primary';
           // createdAt as BB stamps it: the wall-clock milliseconds it was made, each thread after the one before.
           const createdAt = Math.max(Date.now(), ...[...threads.values()].map(t => t.createdAt + 1));
           const created = { id, providerId: args.providerId, projectId: args.projectId, parentThreadId: args.parentThreadId ?? null, environmentId: 'env', title: args.title ?? null, status: 'idle', createdAt };
@@ -262,7 +263,7 @@ type Fixture = Awaited<ReturnType<typeof installedFixture>>;
 /** A fresh canonical install made through server.ts's canonical_setup RPC, as the setup panel runs it. Sets EXO_CONFIG. */
 export async function liveFixture() {
   const f = await installedFixture();
-  const setup = await f.rpc["canonical_setup"]({ operationId: 'fixture-operation', projectId: 'project', vault: f.vault, piCli: f.piCli, optchat: f.optchat, authorizeInitialization: true });
+  const setup = await f.rpc.canonical_setup({ operationId: 'fixture-operation', projectId: 'project', vault: f.vault, piCli: f.piCli, optchat: f.optchat, authorizeInitialization: true });
   // The person's own instructions, written after setup: every Exo thread must read exactly these.
   writeFileSync(join(f.optchatHome, 'profiles', setup.profile, 'AGENTS.md'), INSTRUCTIONS);
   return { ...f, setup };
@@ -275,7 +276,7 @@ const childEnv = (f: Fixture) => ({ EXO_CONFIG: f.config, HOME: f.root, TMPDIR: 
 /** The release owner as launchd runs it, from source. Resolves once it reports ready. */
 export async function owner(f: Fixture) {
   const child = reaped(spawn(process.execPath, [...PARENT_WATCH, '--experimental-transform-types', '--no-warnings', join(PLUGIN, 'legacy/primary/release-owner.ts')], { cwd: f.vault, env: childEnv(f), stdio: ['ignore', 'pipe', 'pipe'] }));
-  let errors = ''; child.stderr!.on('data', b => { errors += b; });
+  let errors = ''; required(child.stderr, "Expected child.stderr to be non-null").on('data', b => { errors += b; });
   const state = join(f.home, 'owner', 'state.json');
   await settled(() => child.exitCode !== null || (existsSync(state) && JSON.parse(readFileSync(state, 'utf8')).ready), 15000, 25);
   if (child.exitCode === null && existsSync(state) && JSON.parse(readFileSync(state, 'utf8')).ready) return child;
@@ -288,17 +289,17 @@ export function bridge(f: Fixture) {
   const shim = `import{createInterface}from'node:readline';const{handleLine}=await import(${JSON.stringify(pathToFileURL(join(PLUGIN, 'host.ts')).href)});for await(const line of createInterface({input:process.stdin}))handleLine(line);`;
   const child: ChildProcess = reaped(spawn(process.execPath, [...PARENT_WATCH, '--experimental-transform-types', '--no-warnings', '--input-type=module', '-e', shim], { cwd: f.vault, env: childEnv(f), stdio: ['pipe', 'pipe', 'pipe'] }));
   const t0 = Date.now(), lines: BridgeLine[] = [], providers = new Map<string, string>(); let buffer = '', errors = '', id = 0;
-  child.stdout!.setEncoding('utf8'); child.stderr!.on('data', b => { errors += b; });
+  required(child.stdout, "Expected child.stdout to be non-null").setEncoding('utf8'); required(child.stderr, "Expected child.stderr to be non-null").on('data', b => { errors += b; });
   // As BB does when a turn ends (the bridge's turn.boundary), the thread goes idle: thread.idle to the plugin's listeners.
-  child.stdout!.on('data', chunk => { buffer += chunk; let end: number; while ((end = buffer.indexOf('\n')) >= 0) { const l = buffer.slice(0, end); buffer = buffer.slice(end + 1); if (l.trim()) {
+  required(child.stdout, "Expected child.stdout to be non-null").on('data', chunk => { buffer += chunk; let end: number; while ((end = buffer.indexOf('\n')) >= 0) { const l = buffer.slice(0, end); buffer = buffer.slice(end + 1); if (l.trim()) {
     const value = JSON.parse(l); lines.push({ at: Date.now() - t0, value });
     if (value.method === 'thread/delta' && value.params.deltas.some((d: any) => d.kind === 'turn.boundary')) void f.idle(value.params.threadId);
   } } });
   const options = { model: 'exo-opus-5-5', reasoningLevel: 'high', permissionMode: 'full', permissionScope: 'full', approvalReviewer: null, permissionEscalation: null, providerOptions: {} };
-  const request = (method: string, params: object) => { const n = ++id; child.stdin!.write(JSON.stringify({ jsonrpc: '2.0', id: n, method, params }) + '\n'); return n; };
+  const request = (method: string, params: object) => { const n = ++id; required(child.stdin, "Expected child.stdin to be non-null").write(JSON.stringify({ jsonrpc: '2.0', id: n, method, params }) + '\n'); return n; };
   const response = async (n: number, ms = 15000) => {
-    if (await settled(() => lines.some(l => l.value.id === n), ms, 20)) return lines.find(l => l.value.id === n)!.value;
-    throw new Error(`No response to request ${n}: ${errors}`);
+    if (await settled(() => lines.some(l => l.value.id === n), ms, 20)) return required(lines.find(l => l.value.id === n), "Expected lines.find(l => l.value.id === n) to be non-null").value;
+    throw new Error(`No response to request ${String(n)}: ${errors}`);
   };
   const deltas = (threadId: string) => lines.filter(l => l.value.method === 'thread/delta' && l.value.params.threadId === threadId).flatMap(l => l.value.params.deltas.map((d: any) => ({ at: l.at, ...d })));
   /** The turn this bridge started: from its turn.open to the boundary after Exo's reply. */
@@ -340,12 +341,12 @@ export function ownerRequest(f: Fixture, value: object) {
 export async function stepsTurn(f: Fixture, threadId: string, topic: string, seen: (block: any) => void = () => {}): Promise<Awaited<ReturnType<FixtureRpc['exo_block']>>[]> {
   const blocks: any[] = [], gates = join(f.optchatHome, 'steps'); let released = 0;
   mkdirSync(gates, { recursive: true });
-  await f.rpc["exo_send"]({ threadId, text: `steps: ${topic}` });
+  await f.rpc.exo_send({ threadId, text: `steps: ${topic}` });
   for (const end = Date.now() + 60000; ;) {
     if (Date.now() > end) throw new Error(`Exo's turn did not end: ${JSON.stringify(blocks)}`);
-    const block = await f.rpc["exo_block"]({ threadId });
+    const block = await f.rpc.exo_block({ threadId });
     if (JSON.stringify(block) !== JSON.stringify(blocks.at(-1))) { blocks.push(block); seen(block); }
-    for (const lines = new Set(blocks.map(b => b.activity).filter(Boolean)).size; released < lines;) writeFileSync(join(gates, `${topic}-${++released}`), '');
+    for (const lines = new Set(blocks.map(b => b.activity).filter(Boolean)).size; released < lines;) writeFileSync(join(gates, `${topic}-${String(++released)}`), '');
     if (!block.working) return blocks;
     await new Promise(r => setTimeout(r, 25));
   }
@@ -360,7 +361,7 @@ export async function stepsShown(f: Fixture, topic: string, line: () => string |
   for (const end = Date.now() + ms; ;) {
     const now = line();
     if (now !== undefined && now !== lines.at(-1)) lines.push(now);
-    for (const count = new Set(lines).size; released < count;) writeFileSync(join(gates, `${topic}-${++released}`), '');
+    for (const count = new Set(lines).size; released < count;) writeFileSync(join(gates, `${topic}-${String(++released)}`), '');
     if (done()) return lines;
     if (Date.now() > end) throw new Error(`Exo's turn did not end on screen; lines seen: ${JSON.stringify(lines)}`);
     await new Promise(r => setTimeout(r, 25));

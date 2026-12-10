@@ -1,6 +1,7 @@
 // #69 (spec pages-and-activity S1, S2, E1-E4, E7): the surface view shows its page, one Exo block and one input, and no
 // chat. The app (app.tsx) is rendered through the SDK's app test runtime (test/app-render.ts); its RPCs run on server.ts, a send goes through
 // the mock BB to host.ts and the release owner on the real Pi CLI (test/mock-bb.ts). Fake: BB's host, OptChat, the model.
+import { required } from './required.ts';
 import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { rmSync, writeFileSync } from 'node:fs';
@@ -40,11 +41,11 @@ const block = () => view.container.querySelector('section[aria-label="Exo"]') as
 // Exo's words in the block (since #79 the block opens with the person's latest message as a bubble above them).
 const reply = () => block()?.querySelector('[data-exo-reply]') as HTMLElement | null;
 const input = () => view.container.querySelector('form[aria-label="Message Exo"] textarea') as HTMLTextAreaElement | null;
-const pageText = () => view.container.querySelector('main')!.textContent + (view.container.querySelector('form[aria-label="Message Exo"]')?.textContent ?? '');
+const pageText = () => required(view.container.querySelector('main'), "Expected view.container.querySelector('main') to be non-null").textContent + (view.container.querySelector('form[aria-label="Message Exo"]')?.textContent ?? '');
 const until = waiter(() => `page: ${pageText()}`);
 async function send(text: string) {
-  await until('the input to take a message', () => !!input() && !input()!.disabled);
-  fireEvent.change(input()!, { target: { value: text } });
+  await until('the input to take a message', () => !!input() && !required(input(), "Expected input() to be non-null").disabled);
+  fireEvent.change(required(input(), "Expected input() to be non-null"), { target: { value: text } });
   fireEvent.click(view.getByRole('button', { name: 'Send' }));
 }
 const count = (haystack: string, needle: string) => haystack.split(needle).length - 1;
@@ -65,30 +66,30 @@ const busy = () => screen.container.querySelector('p.exo-status')?.getAttribute(
 // its last turn instead of the message when there is one, so only who answered is checked.
 const answered = (profile: string, bubble: string) => said() === bubble && !!reply()?.textContent.startsWith(`Exo (${profile}): `);
 
-test('after a send and Exo\'s finished turn, the Exo block shows the reply, the input is shown and empty, and no chat shows', async () => {
+void test('after a send and Exo\'s finished turn, the Exo block shows the reply, the input is shown and empty, and no chat shows', async () => {
   await send('plan the week');
   // E4: while Exo works, its block says so.
   await until('the block to say Exo is working', () => reply()?.textContent === 'Reading your message');
   await until('Exo\'s reply in the block', () => reply()?.textContent === 'Exo (exo-optchat): plan the week');
-  assert.equal(input()!.value, '');
+  assert.equal(required(input(), "Expected input() to be non-null").value, '');
   // S1: no chat column and no transcript; the person's message is on screen only as the block's bubble and in Exo's words echoing it.
   assert.ok(view.queryByTestId('bb-thread-chat') === null, 'no chat column');
   assert.equal(count(pageText(), 'plan the week'), 2);
   // E7: only Exo writes the block; nothing in it takes the person's input.
-  assert.equal(block()!.querySelectorAll('textarea, input, button, [contenteditable]').length, 0);
+  assert.equal(required(block(), "Expected block() to be non-null").querySelectorAll('textarea, input, button, [contenteditable]').length, 0);
 });
 
-test('after a second send on the same topic, the Exo block shows only the reply to the new message', async () => {
+void test('after a second send on the same topic, the Exo block shows only the reply to the new message', async () => {
   await send('plan the week, with Friday off');
   await until('the new reply in the block', () => reply()?.textContent === 'Exo (exo-optchat): plan the week, with Friday off');
-  assert.equal(input()!.value, '');
+  assert.equal(required(input(), "Expected input() to be non-null").value, '');
   assert.ok(view.queryByTestId('bb-thread-chat') === null, 'no chat column');
   // E2: the earlier reply and messages are gone from the screen (they stay in the thread).
   assert.equal(count(pageText(), 'Exo (exo-optchat)'), 1);
   assert.equal(count(pageText(), 'plan the week'), 2); // the bubble and Exo's echo of the second message
 });
 
-test('a turn in which Exo says nothing leaves the Exo block empty', async () => {
+void test('a turn in which Exo says nothing leaves the Exo block empty', async () => {
   // Held until the block has been seen saying Exo is working, so the turn cannot end before the block shows it.
   await send('hold: quiet: only redraw the page');
   await until('the block to say Exo is working', () => reply()?.textContent === 'Reading your message');
@@ -97,32 +98,32 @@ test('a turn in which Exo says nothing leaves the Exo block empty', async () => 
   const ended = () => { const d = host.deltas('primary'), third = d.filter(x => x.kind === 'turn.open')[2]; return !!third && d.slice(d.indexOf(third)).some(x => x.kind === 'turn.boundary'); };
   await until('the third turn to end', ended);
   await until('the block to stop saying Exo is working', () => block()?.querySelector('[role="status"]') === null);
-  assert.equal(reply()!.textContent, '');
-  assert.equal(input()!.value, '');
+  assert.equal(required(reply(), "Expected reply() to be non-null").textContent, '');
+  assert.equal(required(input(), "Expected input() to be non-null").value, '');
 });
 
-test('a surface made by New surface shows no transcript, not even its control first message; its Exo block shows only its own latest turn', async () => {
+void test('a surface made by New surface shows no transcript, not even its control first message; its Exo block shows only its own latest turn', async () => {
   const sidebar = () => view.container.querySelector('nav[aria-label="Surfaces"]') as HTMLElement;
-  fireEvent.click([...sidebar().querySelectorAll('button')].find(b => b.textContent === 'New surface')!);
+  fireEvent.click(required([...sidebar().querySelectorAll('button')].find(b => b.textContent === 'New surface'), "Expected [...sidebar().querySelectorAll('button')].find(b => b.textContent =... to be non-null"));
   await until('the new surface in view', () => [...sidebar().querySelectorAll('button[aria-current="page"]')].some(b => b.textContent === 'New surface'));
   // BB starts the spawned thread with its first message, as it does after spawn.
-  const fresh = (await f.rpc["thread_list"](null)).threads[1].threadId;
+  const fresh = (await f.rpc.thread_list(null)).threads[1].threadId;
   providerThreads.set(fresh, startedThread(await host.start(fresh, [{ type: 'text', text: f.spawns.at(-1).prompt }])));
-  await until('the new surface to be ready with an empty Exo block', () => !!input() && !input()!.disabled && reply()?.textContent === '');
+  await until('the new surface to be ready with an empty Exo block', () => !!input() && !required(input(), "Expected input() to be non-null").disabled && reply()?.textContent === '');
   // S1: New surface's control first message is no transcript line anywhere in the view (sidebar, page, Exo block, input).
-  const control = '/exosurface-new-surface', shown = () => view.container.textContent!.includes(control) || input()!.value.includes(control);
+  const control = '/exosurface-new-surface', shown = () => required(view.container.textContent, "Expected view.container.textContent to be non-null").includes(control) || required(input(), "Expected input() to be non-null").value.includes(control);
   assert.equal(f.spawns.at(-1).prompt, control);
   assert.equal(shown(), false);
   await send('book the cabin');
   const profile = f.piRuns().at(-1).profile;
   await until('the new surface\'s reply in its block', () => reply()?.textContent === `Exo (${profile}): book the cabin`);
-  assert.equal(input()!.value, '');
+  assert.equal(required(input(), "Expected input() to be non-null").value, '');
   assert.equal(count(pageText(), 'Exo ('), 1);
   assert.equal(count(pageText(), 'Friday'), 0);
   assert.equal(shown(), false);
 });
 
-test('each page\'s Exo block shows the person\'s latest message on that page and Exo\'s reply to it, never a turn on another page', async () => {
+void test('each page\'s Exo block shows the person\'s latest message on that page and Exo\'s reply to it, never a turn on another page', async () => {
   // #134, owner ruling 2026-11-06 (spec E1, E8): on the New surface in view, turns drawing different pages, then the earlier
   // page picked from the page strip. Real turns on the thread's own journal; the association is the app's to find.
   const profile = f.piRuns().at(-1).profile, said = () => block()?.querySelector('[data-exo-said]')?.textContent ?? '';
@@ -132,19 +133,19 @@ test('each page\'s Exo block shows the person\'s latest message on that page and
   await turn('draw garden: Garden plan');
   await turn('and the roses by the fence');
   await until('the week page as a pill', () => strip().some(b => b.textContent === 'Week plan'));
-  fireEvent.click(strip().find(b => b.textContent === 'Week plan')!);
+  fireEvent.click(required(strip().find(b => b.textContent === 'Week plan'), "Expected strip().find(b => b.textContent === 'Week plan') to be non-null"));
   await until('the week page\'s own message in its block', () => said() === 'draw week: Week plan');
-  assert.equal(reply()!.textContent, `Exo (${profile}): draw week: Week plan`);
-  assert.equal(count(block()!.textContent!, 'Garden'), 0);
-  assert.equal(count(block()!.textContent!, 'roses'), 0);
+  assert.equal(required(reply(), "Expected reply() to be non-null").textContent, `Exo (${profile}): draw week: Week plan`);
+  assert.equal(count(required(required(block(), "Expected block() to be non-null").textContent, "Expected block().textContent to be non-null"), 'Garden'), 0);
+  assert.equal(count(required(required(block(), "Expected block() to be non-null").textContent, "Expected block().textContent to be non-null"), 'roses'), 0);
   // Back on the latest page: its own latest message, a turn that drew nothing while it was the topic.
   fireEvent.click(view.getByRole('button', { name: 'Back to the current topic' }));
   await until('the garden page\'s own message in its block', () => said() === 'and the roses by the fence');
-  assert.equal(reply()!.textContent, `Exo (${profile}): and the roses by the fence`);
-  assert.equal(count(block()!.textContent!, 'Week'), 0);
+  assert.equal(required(reply(), "Expected reply() to be non-null").textContent, `Exo (${profile}): and the roses by the fence`);
+  assert.equal(count(required(required(block(), "Expected block() to be non-null").textContent, "Expected block().textContent to be non-null"), 'Week'), 0);
 });
 
-test('after Exo withdraws the page in view, a message that draws nothing shows in the Exo block of the page that comes back into view', async () => {
+void test('after Exo withdraws the page in view, a message that draws nothing shows in the Exo block of the page that comes back into view', async () => {
   // #134 review: week drawn, then garden; Exo withdraws garden (revision 2 to 3) and the stage falls back to week; the next
   // message draws nothing, so it is on week, the page in view.
   const profile = f.piRuns().at(-1).profile, said = () => block()?.querySelector('[data-exo-said]')?.textContent ?? '';
@@ -154,18 +155,18 @@ test('after Exo withdraws the page in view, a message that draws nothing shows i
   await send('and the hedge along the path');
   await until('the week page\'s latest message and Exo\'s reply in its block', () => reply()?.textContent === `Exo (${profile}): and the hedge along the path`);
   assert.equal(said(), 'and the hedge along the path');
-  assert.equal(count(block()!.textContent!, 'draw week'), 0);
+  assert.equal(count(required(required(block(), "Expected block() to be non-null").textContent, "Expected block().textContent to be non-null"), 'draw week'), 0);
 });
 
 // #187 (spec pages-and-activity E10, S3): a send or a press is on the page in view it came from.
 const said = () => block()?.querySelector('[data-exo-said]')?.textContent ?? '';
 const inView = () => [...view.container.querySelectorAll('.exo-stage [data-surface]')].map(s => s.getAttribute('data-surface')).join(',');
 
-test('pages-and-activity#acceptance-exo-block-sent-page: a question sent from the kept page and answered without changing any page shows in that page\'s Exo block', async () => {
+void test('pages-and-activity#acceptance-exo-block-sent-page: a question sent from the kept page and answered without changing any page shows in that page\'s Exo block', async () => {
   const profile = f.piRuns().at(-1).profile, strip = () => [...view.container.querySelectorAll('nav button[aria-pressed]')] as HTMLElement[];
   const turn = async (text: string, answer = `Exo (${profile}): ${text}`) => { await send(text); await until(`Exo's reply to ${JSON.stringify(text)}`, () => reply()?.textContent === answer); };
   // The kept page, with a button, made in reply to one message; a later page made in reply to another.
-  const revision = Number(view.getByLabelText('Surface revision').textContent!.replace('Revision ', ''));
+  const revision = Number(required(view.getByLabelText('Surface revision').textContent, "Expected view.getByLabelText('Surface revision').textContent to be non-null").replace('Revision ', ''));
   const snapshot = '- region "Plum plan" [ref=plum]:\n  - heading "Plum plan" [ref=title]\n  - button "Pick plums" [ref=pick] [action=pick]';
   await turn(`call: ${JSON.stringify({ baseRevision: revision, snapshot })}`);
   await until('Keep on the idle plum page', () => !!view.queryByRole('button', { name: 'Keep', exact: true }) && view.container.querySelector('p.exo-status')?.getAttribute('data-busy') === 'false');
@@ -174,8 +175,8 @@ test('pages-and-activity#acceptance-exo-block-sent-page: a question sent from th
   await turn('draw pear: Pear plan');
   fireEvent.click(view.getByRole('button', { name: 'Plum plan (kept)', exact: true }));
   await until('the plum page in view', () => inView() === 'plum');
-  const surfaceName = view.container.querySelector('nav[aria-label="Surfaces"] li button[aria-current="page"]')!.textContent!;
-  const surfaceRow = (name: string) => [...view.container.querySelectorAll('nav[aria-label="Surfaces"] li button')].find(button => button.textContent === name)!;
+  const surfaceName = required(required(view.container.querySelector('nav[aria-label="Surfaces"] li button[aria-current="page"]'), "Expected view.container.querySelector('nav[aria-label=\"Surfaces\"] li button[... to be non-null").textContent, "Expected view.container.querySelector('nav[aria-label=\"Surfaces\"] li button[... to be non-null");
+  const surfaceRow = (name: string) => required([...view.container.querySelectorAll('nav[aria-label="Surfaces"] li button')].find(button => button.textContent === name), "Expected [...view.container.querySelectorAll('nav[aria-label=\"Surfaces\"] li ... to be non-null");
   fireEvent.click(view.getByRole('button', { name: 'Settings', exact: true }));
   await until('settings in view', () => !!view.queryByRole('button', { name: 'Close', exact: true }));
   fireEvent.click(view.getByRole('button', { name: 'Close', exact: true }));
@@ -187,27 +188,27 @@ test('pages-and-activity#acceptance-exo-block-sent-page: a question sent from th
   await until('the earlier page restored on returning to its surface', () => inView() === 'plum');
   // Match the installed owner journal: origin, optchat.run, changed system prompt, user, no-draw assistant.
   writeFileSync(join(f.optchatHome, 'system-prompt'), 'Keep the full surface conversation.');
-  const question = 'which plums are ripe?', originalSend = f.rpc["exo_send"];
+  const question = 'which plums are ripe?', originalSend = f.rpc.exo_send;
   const payloads: unknown[] = [];
-  f.rpc["exo_send"] = async payload => { payloads.push(payload); return originalSend(payload); };
-  const threadId = (await f.rpc["thread_list"](null)).threads[1].threadId;
-  try { await send(question); } finally { f.rpc["exo_send"] = originalSend; }
+  f.rpc.exo_send = async payload => { payloads.push(payload); return originalSend(payload); };
+  const threadId = (await f.rpc.thread_list(null)).threads[1].threadId;
+  try { await send(question); } finally { f.rpc.exo_send = originalSend; }
   await until('the question to reach the model', () => JSON.stringify(modelRequests(f).filter(r => r.profile === profile).at(-1)?.messages).includes(question));
-  await until('the no-draw turn to finish', async () => !(await f.rpc["exo_block"]({ threadId })).working);
+  await until('the no-draw turn to finish', async () => !(await f.rpc.exo_block({ threadId })).working);
   assert.deepEqual(payloads, [{ threadId, text: question, page: 'plum' }]);
-  const started = modelRequests(f).filter(r => r.profile === profile).at(-1)!.started;
+  const started = required(modelRequests(f).filter(r => r.profile === profile).at(-1), "Expected modelRequests(f).filter(r => r.profile === profile).at(-1) to be non-null").started;
   const user = started.findIndex(message => message.role === 'user' && JSON.stringify(message.content).includes(question));
   assert.ok(user >= 0 && started.slice(0, user).some(message => message.role === 'system'), 'Pi emits a system update before the question at its public message boundary');
   const context = JSON.stringify(modelRequests(f).filter(r => r.profile === profile).at(-1)?.messages);
   assert.ok(context.includes('Plum plan') && context.includes('Pear plan') && context.includes('book the cabin'), 'full thread context reaches the model, not just the selected page');
-  const selected = await f.rpc["exo_block"]({ threadId, page: 'plum' });
+  const selected = await f.rpc.exo_block({ threadId, page: 'plum' });
   assert.equal(selected.said, question);
   assert.equal(selected.words, `Exo (${profile}): ${question}`);
-  assert.equal((await f.rpc["exo_block"]({ threadId, page: 'pear' })).said, 'draw pear: Pear plan');
+  assert.equal((await f.rpc.exo_block({ threadId, page: 'pear' })).said, 'draw pear: Pear plan');
   await until('the selected page reply to render', () => reply()?.textContent === `Exo (${profile}): ${question}`);
   assert.equal(inView(), 'plum');
   assert.equal(said(), 'which plums are ripe?');
-  assert.equal(reply()!.textContent, `Exo (${profile}): which plums are ripe?`);
+  assert.equal(required(reply(), "Expected reply() to be non-null").textContent, `Exo (${profile}): which plums are ripe?`);
 });
 
 // #215, pages-and-activity#acceptance-exo-block-sent-page: the diagnostic above can pass while the native stage and the
