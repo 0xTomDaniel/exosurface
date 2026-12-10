@@ -1,0 +1,11 @@
+{
+ "tier": "full",
+ "head": "fa886df30dffc9c27f8549b33a7213c6a12eb7e8",
+ "branch": "gh291",
+ "clean": true,
+ "gate_config": "5f619e38e5a53158b6f77a790ca11b13d5b8653b1db996906531a1baa1a8a23d",
+ "list": "absent",
+ "reason": "no fast recipe in this repo: its one gate is the full tier; pilot: no full pass recorded on gh291",
+ "seconds": 361.0,
+ "at": "2026-12-10T03:21:05Z"
+}
