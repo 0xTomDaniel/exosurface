@@ -88,7 +88,7 @@ export default function optchat(pi){
       const toolCall={type:'toolCall',id:'read_'+Date.now(),name:'read',arguments:{path:topic+'.md'}};message.content.push(toolCall);message.stopReason='toolUse';
       stream.push({type:'toolcall_start',contentIndex:message.content.length-1,partial:message});stream.push({type:'toolcall_end',contentIndex:message.content.length-1,toolCall,partial:message});
       stream.push({type:'done',reason:'toolUse',message});stream.end();return;}
-     await hold(3);await think(['Now I can answer about the ',topic+'. ','A short reply will do.']);await hold(4);}
+     if(at==='toolResult'&&messages.at(-1).toolName==='read'){await hold(3);await think(['Now I can answer about the ',topic+'. ','A short reply will do.']);await hold(4);}}
     // "draw <ref>: <title>" draws a page about that topic as page <ref>; "draw <ref>: <title> beside <other>" also asks for
     // page <other> beside it. It tries revision 0 and, told the surface is further on, draws again on that revision.
     const page=/^draw ([a-z]+): (.+?)(?: beside ([a-z]+))?$/.exec(said),stale=messages.at(-1)?.role==='toolResult'?/the surface is at revision (\\d+)/.exec(textOf(messages.at(-1))):null;
@@ -109,6 +109,8 @@ export default function optchat(pi){
     const form=/^(page|ask|words|note [a-z_]+): (.*)$/.exec(typeof script==='string'?script:said),refused=sentBack;
     if(form){const[,kind,rest]=form,[title,closing='',body='']=rest.split(' | '),after=messages.at(-1),drawn=after?.role==='toolResult'&&after.toolName==='update_exosurface';
      const stale2=drawn?/the surface is at revision (\\d+)/.exec(textOf(after)):null,end=t=>{if(t){const at=message.content.push({type:'text',text:t})-1;stream.push({type:'text_start',contentIndex:at,partial:message});stream.push({type:'text_delta',contentIndex:at,delta:t,partial:message});stream.push({type:'text_end',contentIndex:at,content:t,partial:message});}stream.push({type:'done',reason:'stop',message});stream.end();};
+     // A scripted "together" message is answered only once another profile's turn runs too, as below.
+     if(said.includes('together')&&!drawn){mkdirSync(turns,{recursive:true});writeFileSync(join(turns,name),'');for(const end=Date.now()+5000;readdirSync(turns).length<2&&Date.now()<end;)await sleep(50);}
      if(kind==='words')return end(title);
      if(drawn&&!stale2&&!after.isError)return end(kind==='ask'?'':closing);
      if(kind==='ask'&&!refused&&!drawn)return end('In words: '+title+'.');
@@ -116,7 +118,7 @@ export default function optchat(pi){
      const snapshot='- region '+JSON.stringify(title)+' [ref='+ref+']:\\n  - heading '+JSON.stringify(title)+' [level=1] [ref=title]'+body.split(' ; ').filter(Boolean).map((l,i)=>'\\n  - text [ref=line'+i+']: '+l).join('');
      const note=kind.startsWith('note ')?kind.slice(5):undefined,change=note?{edits:[{page:note,ref:note,op:'insertInto',lines:'- text: '+title}]}:{snapshot};
      const toolCall={type:'toolCall',id:'page_'+Date.now(),name:'update_exosurface',arguments:{baseRevision:Number(stale2?.[1]??0),...change}};
-     message.content.push(toolCall);message.stopReason='toolUse';stream.push({type:'toolcall_start',contentIndex:0,partial:message});stream.push({type:'toolcall_end',contentIndex:0,toolCall,partial:message});
+     const ci=message.content.push(toolCall)-1;message.stopReason='toolUse';stream.push({type:'toolcall_start',contentIndex:ci,partial:message});stream.push({type:'toolcall_end',contentIndex:ci,toolCall,partial:message});
      stream.push({type:'done',reason:'toolUse',message});stream.end();return;}
     // "call: <JSON>" makes one update_exosurface call with exactly those arguments, well-formed or not, then answers.
     if(said.startsWith('call: ')&&messages.at(-1)?.role==='user'){
