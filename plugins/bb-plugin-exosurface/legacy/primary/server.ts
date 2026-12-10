@@ -112,7 +112,7 @@ export default function plugin(bb: BbPluginApi, registerRpc = bb.rpc.register.bi
           await record({ by: 'exo', state: 'named', name, model: `${used.provider}/${used.model}`, thinking: used.thinking, at: new Date().toISOString(), ...(usage ? { usage } : {}) });
         });
         if (person !== undefined) { bb.log.info(`Surface ${threadId} keeps the person's name "${person}": Exo's "${name}" is dropped`); return; }
-        bb.log.info(`Surface ${threadId} named "${name}" by ${choice.provider}/${choice.model} thinking ${choice.thinking}${usage ? ` (${usage.input} in, ${usage.output} out tokens)` : ''}`);
+        bb.log.info(`Surface ${threadId} named "${name}" by ${choice.provider}/${choice.model} thinking ${choice.thinking}${usage ? ` (${String(usage.input)} in, ${String(usage.output)} out tokens)` : ''}`);
         bb.realtime.publish('surface-names', { threadId, title: name });
       } catch (e) {
         const reason = (e instanceof Error ? e.message : String(e)).replace(/\s+/g, ' ').slice(0, 400);
