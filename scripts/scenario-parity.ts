@@ -20,9 +20,10 @@ const demo = 'plugins/bb-plugin-exosurface/demo';
 const [ref, ...picked] = process.argv.slice(2);
 if (!ref) { console.error('usage: node scripts/scenario-parity.ts <old-ref> [scenario ...]'); process.exit(2); }
 const sha = execFileSync('git', ['rev-parse', '--verify', `${ref}^{commit}`], { cwd: repo, encoding: 'utf8' }).trim();
-const bounds = { ...process.env, GOMAXPROCS: '2', NODE_OPTIONS: '--max-old-space-size=1536' };
+
 
 const cache = join(process.env['XDG_CACHE_HOME'] ?? join(homedir(), '.cache'), 'exosurface', 'scenario-parity');
+const bounds = { ...process.env, GOMAXPROCS: '2', NODE_OPTIONS: '--max-old-space-size=1536' };
 
 /** The old tree, installed and built once per commit for every caller: under flock, into <sha>.building, then renamed. */
 function oldTree(): string {
@@ -30,9 +31,9 @@ function oldTree(): string {
   if (existsSync(root)) return root;
   mkdirSync(cache, { recursive: true });
   // Under the lock a <sha>.building left by a killed build is stale: removed first. A caller that waited finds the tree.
-  const build = 'test -d "$2" && exit 0; rm -rf "$3"; mkdir "$3" && git -C "$1" archive "$4" | tar -x -C "$3" && cd "$3" ' +
-    '&& pnpm install --frozen-lockfile --reporter=silent && ./scripts/build >/dev/null && cd / && mv "$3" "$2"';
-  execFileSync('flock', [`${root}.lock`, 'sh', '-c', build, 'sh', repo, root, `${root}.building`, sha], { stdio: 'inherit', env: bounds });
+  const build = 'exec 9>"$2.lock" && flock 9 && { test -d "$2" && exit 0; rm -rf "$3"; mkdir "$3" && git -C "$1" archive "$4" | tar -x -C "$3" && cd "$3" ' +
+    '&& pnpm install --frozen-lockfile --reporter=silent && ./scripts/build >/dev/null && cd / && mv "$3" "$2"; }';
+  execFileSync('sh', ['-c', build, 'sh', repo, root, `${root}.building`, sha], { stdio: 'inherit', env: bounds });
   return root;
 }
 
@@ -82,7 +83,7 @@ const differ: string[] = [];
 try {
   // This checkout's build, under its own worktree's lock: two runs in one checkout never rebuild it at once.
   const lock = execFileSync('git', ['rev-parse', '--path-format=absolute', '--git-path', 'scenario-parity-build.lock'], { cwd: repo, encoding: 'utf8' }).trim();
-  execFileSync('flock', [lock, join(repo, 'scripts/build')], { cwd: repo, stdio: ['ignore', 'ignore', 'inherit'] });
+  execFileSync('sh', ['-c', 'exec 9>"$1" && flock 9 && exec "$2"', 'sh', lock, join(repo, 'scripts/build')], { cwd: repo, stdio: ['ignore', 'ignore', 'inherit'] });
   const names = picked.length ? picked : scenarios(repo);
   for (const name of names) {
     const sides: string[] = [];
