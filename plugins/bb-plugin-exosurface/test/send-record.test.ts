@@ -10,6 +10,7 @@ import { readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { liveFixture, owner, bridge, modelRequests } from './mock-bb.ts';
 import { waiter } from './wait.ts';
 import { renderedApp } from './app-render.ts';
+import { z } from 'zod';
 
 const f = await liveFixture();
 writeFileSync(f.config, JSON.stringify({ ...JSON.parse(readFileSync(f.config, 'utf8')), surfaceMain: 'off' }));
@@ -33,8 +34,9 @@ const reply = () => block()?.querySelector('[data-exo-reply]')?.textContent ?? '
 const input = () => view.container.querySelector('form[aria-label="Message Exo"] textarea') as HTMLTextAreaElement | null;
 const until = waiter(() => `bubble ${JSON.stringify(said())}; reply ${JSON.stringify(reply())}`);
 /** Every person's message the model was sent, as text. */
-const personMessages = () => modelRequests(f).flatMap(r => r.messages).filter(m => m.role === 'user')
-  .map(m => typeof m.content === 'string' ? m.content : m.content.map((c: any) => c.text ?? '').join(''));
+const piMessage = z.object({ role: z.string(), content: z.union([z.string(), z.array(z.object({ text: z.string().optional() }))]) });
+const personMessages = () => modelRequests(f).flatMap(r => r.messages).map(m => piMessage.parse(m)).filter(m => m.role === 'user')
+  .map(m => typeof m.content === 'string' ? m.content : m.content.map(c => c.text ?? '').join(''));
 
 void test('a send that no Pi command can record goes alone: the model and the Exo block see only the person\'s message', async () => {
   for (const text of ['plan the week', 'which plums are ripe?']) {

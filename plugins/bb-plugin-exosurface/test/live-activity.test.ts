@@ -8,6 +8,7 @@ import { join } from 'node:path';
 import { liveFixture, owner, bridge, stepsTurn } from './mock-bb.ts';
 import { settled } from './wait.ts';
 import { reapOnExit } from './reap.ts';
+import { required } from './required.ts';
 
 const f = await liveFixture();
 const ownerProcess = await owner(f);
@@ -43,7 +44,7 @@ void test('exo_block as BB serves it: its output passes the contract, an input t
 void test('two surfaces working at once: each exo_block reports its own line, never the other\'s', async () => {
   await f.rpc.thread_bind({ threadId: 'second' });
   assert.equal((await host.start('second')).error, undefined);
-  const profile = f.piRuns().at(-1).profile;
+  const profile = required(f.piRuns().at(-1), 'a Pi run').profile;
   const [home, second] = await Promise.all([stepsTurn(f, 'primary', 'garden'), stepsTurn(f, 'second', 'cabin')]);
   assert.deepEqual(lines(home), ['Reading your message', 'Planning the garden', 'Reading the garden note', 'Now I can answer about the garden.']);
   assert.deepEqual(lines(second), ['Reading your message', 'Planning the cabin', 'Reading the cabin note', 'Now I can answer about the cabin.']);

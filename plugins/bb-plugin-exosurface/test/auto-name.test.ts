@@ -42,7 +42,7 @@ const optchatRewrite = (profile: string) => {
 /** New surface through the server, started by BB with its first message, as the sidebar's button does. */
 async function newSurface() {
   const { threadId } = await f.rpc.thread_new(null);
-  assert.equal((await host.start(threadId, [{ type: 'text', text: f.spawns.at(-1).prompt }])).error, undefined);
+  assert.equal((await host.start(threadId, [{ type: 'text', text: required(f.spawns.at(-1), 'a spawned thread').prompt }])).error, undefined);
   await until('the new surface settles', () => boundaries(threadId) > 0);
   return threadId;
 }
@@ -73,7 +73,7 @@ void test('a new surface is named from its first message by the namer\'s answer,
     fireEvent.click(required([...sidebar().querySelectorAll('button')].find(b => b.textContent === 'New surface' && !b.closest('li')), "Expected [...sidebar().querySelectorAll('button')].find(b => b.textContent =... to be non-null"));
     await until('the new surface listed', () => entries().join('|') === 'Home|New surface');
     const made = (await f.rpc.thread_list(null)).threads[1].threadId;
-    assert.equal((await host.start(made, [{ type: 'text', text: f.spawns.at(-1).prompt }])).error, undefined);
+    assert.equal((await host.start(made, [{ type: 'text', text: required(f.spawns.at(-1), 'a spawned thread').prompt }])).error, undefined);
     await until('the new surface ready', () => !!input() && !required(input(), "Expected input() to be non-null").disabled && boundaries(made) > 0 && title() === 'New surface');
     assert.ok(await unchanged(() => f.model.requests.length > 0 || title() !== 'New surface'), 'not named before its first message');
     assert.deepEqual(entries(), ['Home', 'New surface'], 'not named before its first message');
@@ -126,8 +126,8 @@ void test('acceptance-auto-name: the name shows in the title and the sidebar whi
     fireEvent.click(required([...sidebar().querySelectorAll('button')].find(b => b.textContent === 'New surface' && !b.closest('li')), "Expected [...sidebar().querySelectorAll('button')].find(b => b.textContent =... to be non-null"));
     await until('the new surface listed', () => entries().length === count + 1);
     const made = (await f.rpc.thread_list(null)).threads[1].threadId;
-    assert.equal((await host.start(made, [{ type: 'text', text: f.spawns.at(-1).prompt }])).error, undefined);
-    const profile = f.piRuns().at(-1).profile;
+    assert.equal((await host.start(made, [{ type: 'text', text: required(f.spawns.at(-1), 'a spawned thread').prompt }])).error, undefined);
+    const profile = required(f.piRuns().at(-1), 'a Pi run').profile;
     await until('the new surface ready', () => !!input() && !required(input(), "Expected input() to be non-null").disabled && boundaries(made) > 0 && title() === 'New surface');
     const asked = f.model.requests.length, sent = boundaries(made);
 
@@ -172,8 +172,8 @@ void test('acceptance-auto-name: an agent\'s or the system\'s message on a new s
     fireEvent.click(required([...sidebar().querySelectorAll('button')].find(b => b.textContent === 'New surface' && !b.closest('li')), "Expected [...sidebar().querySelectorAll('button')].find(b => b.textContent =... to be non-null"));
     await until('the new surface listed', () => entries().length === count + 1);
     const made = (await f.rpc.thread_list(null)).threads[1].threadId;
-    assert.equal((await host.start(made, [{ type: 'text', text: f.spawns.at(-1).prompt }])).error, undefined);
-    const profile = f.piRuns().at(-1).profile;
+    assert.equal((await host.start(made, [{ type: 'text', text: required(f.spawns.at(-1), 'a spawned thread').prompt }])).error, undefined);
+    const profile = required(f.piRuns().at(-1), 'a Pi run').profile;
     await until('the new surface ready', () => !!input() && !required(input(), "Expected input() to be non-null").disabled && boundaries(made) > 0 && title() === 'New surface');
     const asked = f.model.requests.length;
 
@@ -230,7 +230,7 @@ void test('acceptance-auto-name: 150 agent messages on a new surface, then the p
     fireEvent.click(required([...sidebar().querySelectorAll('button')].find(b => b.textContent === 'New surface' && !b.closest('li')), "Expected [...sidebar().querySelectorAll('button')].find(b => b.textContent =... to be non-null"));
     await until('the new surface listed', () => entries().length === count + 1);
     const made = (await f.rpc.thread_list(null)).threads[1].threadId;
-    assert.equal((await host.start(made, [{ type: 'text', text: f.spawns.at(-1).prompt }])).error, undefined);
+    assert.equal((await host.start(made, [{ type: 'text', text: required(f.spawns.at(-1), 'a spawned thread').prompt }])).error, undefined);
     await until('the new surface ready', () => !!input() && !required(input(), "Expected input() to be non-null").disabled && boundaries(made) > 0 && title() === 'New surface');
     const asked = f.model.requests.length;
     // Another thread tells the surface 150 things: BB admits and logs each (author "agent"); their turns are not what this
@@ -270,7 +270,7 @@ void test('the namer is the Exosurface local config\'s "namer" (provider, model,
   optchatRewrite(f.setup.profile);
   f.model.state.reply = '"Tax return checklist."';
   const haiku = await newSurface();
-  optchatRewrite(f.piRuns().at(-1).profile);
+  optchatRewrite(required(f.piRuns().at(-1), 'a Pi run').profile);
   await turn(haiku, 'What do I need for my tax return?');
   await until('named', async () => (await listedName(haiku)) === 'Tax return checklist');
   const asked = required(f.model.requests.at(-1), "Expected f.model.requests.at(-1) to be non-null");

@@ -18,7 +18,7 @@ const { kit, app, close } = await renderedApp();
 const panel = app.navPanels.find((p: any) => p.title === 'Exo');
 after(async () => {
   close();
-  const pis = f.piRuns().map(r => r.pid as number); for (const pid of pis) reapOnExit(pid);
+  const pis = f.piRuns().map(r => r.pid); for (const pid of pis) reapOnExit(pid);
   const alive = (pid: number) => { try { process.kill(pid, 0); return true; } catch (e) { return (e as NodeJS.ErrnoException).code !== 'ESRCH'; } };
   if (!(await settled(() => !pis.some(alive), 15000))) throw new Error(`Pi still running (${pis.filter(alive).join(', ')}); fixture kept at ${f.root}`);
   rmSync(f.root, { recursive: true, force: true });

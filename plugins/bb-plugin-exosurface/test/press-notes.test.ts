@@ -26,7 +26,7 @@ const pages = () => f.rpc.workspace({ deployment: 'main', cursor: null });
 const until = async (what: string, ok: () => boolean | Promise<boolean>) => { if (!(await settled(ok, 20000))) throw new Error(`timed out: ${what}`); };
 const turns = () => host.deltas('primary').filter((d: any) => d.kind === 'turn.boundary').length;
 /** Every entry of the primary's Pi session journal: what Exo received, as Pi recorded it. */
-const journal = () => readFileSync(f.piRuns()[0].sessionFile, 'utf8').trim().split('\n').map(l => JSON.parse(l));
+const journal = () => readFileSync(required(f.piRuns()[0], 'a Pi run').sessionFile, 'utf8').trim().split('\n').map(l => JSON.parse(l));
 const textOf = (m: any) => typeof m?.content === 'string' ? m.content : (m?.content ?? []).filter((p: any) => p.type === 'text').map((p: any) => p.text).join('');
 /** The person's last message to Exo (a press arrives as one). */
 const lastPrompt = () => textOf(journal().findLast(e => e.type === 'message' && e.message.role === 'user')?.message);

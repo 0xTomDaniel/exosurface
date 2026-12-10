@@ -57,8 +57,8 @@ void test('send on Home, open another surface before Exo finishes, Home\'s turn 
   await until('the new surface in view', () => current().join() === 'New surface');
   const opened = inView.length;
   surface = (await f.rpc.thread_list(null)).threads[1].threadId;
-  assert.equal((await host.start(surface, [{ type: 'text', text: f.spawns.at(-1).prompt }])).error, undefined);
-  profile = f.piRuns().at(-1).profile;
+  assert.equal((await host.start(surface, [{ type: 'text', text: required(f.spawns.at(-1), 'a spawned thread').prompt }])).error, undefined);
+  profile = required(f.piRuns().at(-1), 'a Pi run').profile;
   assert.equal(host.turn('primary').end, undefined, 'Home\'s turn was still running when the other surface opened');
   f.release(f.setup.profile); // Home's turn may end now, with the other surface in view
   await until('Home\'s turn to end', () => ended('primary', 'Exo (exo-optchat): hold: plan the week'));
