@@ -10,7 +10,7 @@ import assert from 'node:assert/strict';
 import { rmSync } from 'node:fs';
 import { liveFixture, owner, bridge } from './mock-bb.ts';
 import { waiter } from './wait.ts';
-import { renderedApp, divided } from './app-render.ts';
+import { exoReply, renderedApp, divided } from './app-render.ts';
 
 const f = await liveFixture();
 const ownerProcess = await owner(f);
@@ -28,7 +28,7 @@ after(async () => {
 });
 
 const main = () => required(view.container.querySelector('main'), 'the main region');
-const reply = () => view.container.querySelector<HTMLElement>('section[aria-label="Exo"] [data-exo-reply]');
+const reply = () => exoReply(view.container);
 const input = () => view.container.querySelector<HTMLTextAreaElement>('form[aria-label="Message Exo"] textarea');
 // Shown: neither it nor anything around it is hidden from the person (aria-hidden, the hidden attribute, display:none).
 const shown = (el: Element) => { for (let at: Element | null = el; at; at = at.parentElement) if (at.getAttribute('aria-hidden') === 'true' || at.hasAttribute('hidden') || getComputedStyle(at).display === 'none') return false; return true; };

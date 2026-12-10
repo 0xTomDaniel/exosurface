@@ -130,7 +130,8 @@ void test('after the person picks Sol in BB and sends, Settings show Sol as the 
   assert.equal((await host.start('primary')).error ?? null, null);
   host.send('primary', 'hello on Sol', 'exo-gpt-6-1-sol');
   await host.settled(['primary']);
-  assert.deepEqual(host.turn('primary').replies, ['Exo (exo-optchat): hello on Sol']);
+  // Words only: sent back to Exo twice, then shown (spec E11), each answered on Sol.
+  assert.deepEqual(host.turn('primary').replies, Array.from({ length: 3 }, () => 'Exo (exo-optchat): hello on Sol'));
   const view = kit.renderSlot(panel, { subPath: '' }, { rpc: f.rpc });
   const s = screenOf(view);
   const until = waiter(() => `settings ${JSON.stringify(s.facts())}`);

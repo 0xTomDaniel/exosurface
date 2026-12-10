@@ -158,9 +158,11 @@ export default function plugin(bb: BbPluginApi, registerRpc = bb.rpc.register.bi
       const latest = latestTurn(sessionOf(threadId)), turn = page === undefined ? latest : latestTurn(sessionOf(threadId), page), sent = awaiting.get(threadId);
       if (sent !== undefined && sent.entry !== latest.userEntry && latest.ended) awaiting.delete(threadId);
       const working = awaiting.has(threadId) || ownerWorking(threadId);
-      // While it works, the one line of what Exo is doing right now (E9): the owner's, else (sent, the owner's turn not yet
-      // started) the turn's first step; never after the reply.
-      const activity = working ? ownerActivity(threadId) ?? FIRST_STEP : undefined;
+      // While it works, the one line of what Exo is doing right now (E9): the words it last wrote while working in the turn
+      // the journal holds as running, else the owner's line, else (sent, the owner's turn not yet started) the turn's first
+      // step; never after the turn ends.
+      const running = !latest.ended && sent?.entry !== latest.userEntry ? latest.interim : undefined;
+      const activity = working ? running ?? ownerActivity(threadId) ?? FIRST_STEP : undefined;
       // Until the journal holds the message just sent, the person's latest message is the one the input sent.
       return { working, said: awaiting.get(threadId)?.text ?? turn.said, words: working ? '' : turn.words, ...(activity ? { activity } : {}) };
     },

@@ -8,7 +8,7 @@ import assert from 'node:assert/strict';
 import { rmSync, readFileSync, readdirSync, existsSync, mkdirSync, writeFileSync, lstatSync, readlinkSync, realpathSync } from 'node:fs';
 import { join, dirname } from 'node:path';
 import { liveFixture, owner, bridge } from './mock-bb.ts';
-import { renderedApp } from './app-render.ts';
+import { inOrder, renderedApp } from './app-render.ts';
 import { waiter, settled } from './wait.ts';
 import { reapOnExit } from './reap.ts';
 
@@ -19,7 +19,7 @@ f.provider.deliver = (threadId, text) => { host.send(threadId, text); };
 assert.equal((await host.start('primary')).error, undefined);
 const { kit, app, close } = await renderedApp();
 const view = kit.renderSlot(required(app.navPanels.find(p => p.path === 'surface'), 'the surface panel'), { subPath: '' }, { rpc: f.rpc });
-f.realtime.deliver = (channel, payload) => { void view.emitRealtime(channel, payload); };
+const emit = inOrder(view); f.realtime.deliver = (channel, payload) => { void emit(channel, payload); };
 after(async () => {
   try {
     view.unmount(); close();

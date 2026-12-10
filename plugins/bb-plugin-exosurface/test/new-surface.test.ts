@@ -86,6 +86,7 @@ void test('a send on a surface is a turn in that surface only; a press on its pa
   const seenAll = replies().length;
   host.send('primary', 'hello Home');
   await host.settled(['primary']);
-  assert.deepEqual(host.turn('primary').replies, [`Exo (${f.setup.profile}): hello Home`]);
+  // Words only: sent back to Exo twice, then shown (spec E11), all on Home's own thread.
+  assert.deepEqual(host.turn('primary').replies, Array.from({ length: 3 }, () => `Exo (${f.setup.profile}): hello Home`));
   assert.equal(replies().length, seenAll);
 });

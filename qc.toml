@@ -22,3 +22,50 @@ command = 'env GOMAXPROCS=2 NODE_OPTIONS=--max-old-space-size=1536 "$QC_REPO/plu
 [values]
 home = "Home"
 new_surface = "New surface"
+
+# Each claimed criterion's demo (quality spec #qc-run): the offline launcher scenario that proves it, through the entry above,
+# after the setup it needs. Its exit status is the scenario's own checks of the criterion's observable.
+[demo."pages-and-activity#acceptance-reply-through-page"]
+command = 'pnpm install --frozen-lockfile >&2 && ./scripts/build >&2 && env GOMAXPROCS=2 NODE_OPTIONS=--max-old-space-size=1536 "$QC_REPO/plugins/bb-plugin-exosurface/demo/surfaces" reply-through-page'
+covers = ["plugins/bb-plugin-exosurface/legacy/surface/src/workspace-extension.ts", "plugins/bb-plugin-exosurface/legacy/primary/src/exo-turn.ts", "plugins/bb-plugin-exosurface/legacy/surface/src/exo-turn.tsx"]
+tests = ["plugins/bb-plugin-exosurface/test/exo-block.test.ts"]
+
+[demo."pages-and-activity#acceptance-opening"]
+command = 'pnpm install --frozen-lockfile >&2 && ./scripts/build >&2 && env GOMAXPROCS=2 NODE_OPTIONS=--max-old-space-size=1536 "$QC_REPO/plugins/bb-plugin-exosurface/demo/surfaces" opening'
+covers = ["plugins/bb-plugin-exosurface/legacy/surface/src/exo-turn.tsx", "plugins/bb-plugin-exosurface/legacy/surface/app.tsx", "plugins/bb-plugin-exosurface/legacy/surface/lib/exo-theme.ts"]
+tests = ["plugins/bb-plugin-exosurface/test/surface-opening.test.ts"]
+
+[demo."pages-and-activity#acceptance-no-chat"]
+command = 'pnpm install --frozen-lockfile >&2 && ./scripts/build >&2 && env GOMAXPROCS=2 NODE_OPTIONS=--max-old-space-size=1536 "$QC_REPO/plugins/bb-plugin-exosurface/demo/surfaces" exo-block'
+covers = ["plugins/bb-plugin-exosurface/legacy/surface/src/exo-turn.tsx", "plugins/bb-plugin-exosurface/legacy/surface/app.tsx", "plugins/bb-plugin-exosurface/legacy/primary/server.ts"]
+tests = ["plugins/bb-plugin-exosurface/test/exo-block.test.ts"]
+
+[demo."pages-and-activity#acceptance-exo-block-latest"]
+command = 'pnpm install --frozen-lockfile >&2 && ./scripts/build >&2 && env GOMAXPROCS=2 NODE_OPTIONS=--max-old-space-size=1536 "$QC_REPO/plugins/bb-plugin-exosurface/demo/surfaces" exo-block'
+covers = ["plugins/bb-plugin-exosurface/legacy/primary/src/exo-turn.ts", "plugins/bb-plugin-exosurface/legacy/surface/src/exo-turn.tsx"]
+tests = ["plugins/bb-plugin-exosurface/test/exo-block.test.ts"]
+
+[demo."pages-and-activity#acceptance-press-to-top"]
+command = 'pnpm install --frozen-lockfile >&2 && ./scripts/build >&2 && env GOMAXPROCS=2 NODE_OPTIONS=--max-old-space-size=1536 "$QC_REPO/plugins/bb-plugin-exosurface/demo/surfaces" press-to-top'
+covers = ["plugins/bb-plugin-exosurface/legacy/surface/app.tsx", "plugins/bb-plugin-exosurface/legacy/surface/src/exo-turn.tsx", "plugins/bb-plugin-exosurface/legacy/surface/src/press-line.ts"]
+tests = ["plugins/bb-plugin-exosurface/test/surface-opening.test.ts"]
+
+[demo."pages-and-activity#acceptance-parallel-first"]
+command = 'pnpm install --frozen-lockfile >&2 && ./scripts/build >&2 && env GOMAXPROCS=2 NODE_OPTIONS=--max-old-space-size=1536 "$QC_REPO/plugins/bb-plugin-exosurface/demo/surfaces" parallel'
+covers = ["plugins/bb-plugin-exosurface/legacy/primary/server.ts", "plugins/bb-plugin-exosurface/legacy/surface/src/exo-turn.tsx", "plugins/bb-plugin-exosurface/legacy/surface/app.tsx"]
+tests = ["plugins/bb-plugin-exosurface/test/parallel-surfaces.test.ts"]
+
+[demo."pages-and-activity#acceptance-exo-block-own-page"]
+command = 'pnpm install --frozen-lockfile >&2 && ./scripts/build >&2 && env GOMAXPROCS=2 NODE_OPTIONS=--max-old-space-size=1536 "$QC_REPO/plugins/bb-plugin-exosurface/demo/surfaces" exo-block-own-page'
+covers = ["plugins/bb-plugin-exosurface/legacy/primary/src/exo-turn.ts", "plugins/bb-plugin-exosurface/legacy/surface/src/exo-turn.tsx"]
+tests = ["plugins/bb-plugin-exosurface/test/exo-block.test.ts"]
+
+[demo."pages-and-activity#acceptance-exo-block-sent-page"]
+command = 'pnpm install --frozen-lockfile >&2 && ./scripts/build >&2 && env GOMAXPROCS=2 NODE_OPTIONS=--max-old-space-size=1536 "$QC_REPO/plugins/bb-plugin-exosurface/demo/surfaces" exo-block-sent-page'
+covers = ["plugins/bb-plugin-exosurface/legacy/surface/src/workspace-extension.ts", "plugins/bb-plugin-exosurface/legacy/primary/src/exo-turn.ts", "plugins/bb-plugin-exosurface/legacy/primary/server.ts"]
+tests = ["plugins/bb-plugin-exosurface/test/exo-block.test.ts"]
+
+[demo."pages-and-activity#acceptance-live-activity-ends"]
+command = 'pnpm install --frozen-lockfile >&2 && ./scripts/build >&2 && env GOMAXPROCS=2 NODE_OPTIONS=--max-old-space-size=1536 "$QC_REPO/plugins/bb-plugin-exosurface/demo/surfaces" activity-block'
+covers = ["plugins/bb-plugin-exosurface/legacy/primary/server.ts", "plugins/bb-plugin-exosurface/legacy/primary/src/exo-turn.ts", "plugins/bb-plugin-exosurface/legacy/surface/src/exo-turn.tsx"]
+tests = ["plugins/bb-plugin-exosurface/test/activity-block.test.ts", "plugins/bb-plugin-exosurface/test/live-activity.test.ts"]

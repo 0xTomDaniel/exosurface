@@ -9,7 +9,7 @@ import assert from 'node:assert/strict';
 import { readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { liveFixture, owner, bridge, modelRequests } from './mock-bb.ts';
 import { waiter } from './wait.ts';
-import { renderedApp } from './app-render.ts';
+import { exoReply, renderedApp } from './app-render.ts';
 import { z } from 'zod';
 
 const f = await liveFixture();
@@ -30,7 +30,7 @@ after(async () => {
 
 const block = () => view.container.querySelector('section[aria-label="Exo"]');
 const said = () => block()?.querySelector('[data-exo-said]')?.textContent ?? '';
-const reply = () => block()?.querySelector('[data-exo-reply]')?.textContent ?? '';
+const reply = () => exoReply(view.container)?.textContent ?? '';
 const input = () => view.container.querySelector<HTMLTextAreaElement>('form[aria-label="Message Exo"] textarea');
 const until = waiter(() => `bubble ${JSON.stringify(said())}; reply ${JSON.stringify(reply())}`);
 /** Every person's message the model was sent, as text. */
