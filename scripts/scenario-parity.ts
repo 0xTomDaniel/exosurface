@@ -24,7 +24,7 @@ function oldTree(): string {
   mkdirSync(root, { recursive: true });
   execFileSync('sh', ['-c', 'git -C "$1" archive "$2" | tar -x -C "$3"', 'sh', repo, sha, root], { stdio: 'inherit' });
   execFileSync('pnpm', ['install', '--frozen-lockfile', '--reporter=silent'], { cwd: root, stdio: 'inherit', env: bounds });
-  execFileSync('./scripts/build', { cwd: root, stdio: ['ignore', 'ignore', 'inherit'] });
+  execFileSync(join(root, 'scripts/build'), { cwd: root, stdio: ['ignore', 'ignore', 'inherit'] });
   writeFileSync(ready, `${sha}\n`);
   return root;
 }
@@ -66,7 +66,7 @@ function normalize(text: string, root: string): string {
 
 const old = oldTree();
 console.log(`old ${sha.slice(0, 7)}: ${old}`);
-execFileSync('./scripts/build', { cwd: repo, stdio: ['ignore', 'ignore', 'inherit'] });
+execFileSync(join(repo, 'scripts/build'), { cwd: repo, stdio: ['ignore', 'ignore', 'inherit'] });
 const names = picked.length ? picked : scenarios(repo);
 const out = mkdtempSync(join(tmpdir(), 'scenario-parity-run-'));
 const differ: string[] = [];

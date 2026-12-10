@@ -24,7 +24,7 @@ after(async () => {
   close();
   if (host) { host.child.kill('SIGTERM'); if (!(await settled(() => host!.child.exitCode !== null || host!.child.signalCode !== null, 15000))) throw new Error(`host.ts still running; fixture kept at ${f.root}`); }
   // The owner and the Pi it started, each seen gone by a wall-clock deadline before the fixture is removed.
-  const pis = f.piRuns().map(r => r.pid as number); for (const pid of pis) reapOnExit(pid);
+  const pis = f.piRuns().map(r => r.pid); for (const pid of pis) reapOnExit(pid);
   const alive = (pid: number) => { try { process.kill(pid, 0); return true; } catch (e) { return (e as NodeJS.ErrnoException).code !== 'ESRCH'; } };
   ownerProcess.kill('SIGTERM');
   const gone = await settled(() => (ownerProcess.exitCode !== null || ownerProcess.signalCode !== null) && !pis.some(alive), 15000);

@@ -39,7 +39,7 @@ async function newSurface() {
   fireEvent.click(button);
   await until('the new surface listed', () => entries().length === count + 1);
   const made = required((await ids()).find(id => !before.includes(id)), "Expected (await ids()).find(id => before.includes(id)) to be non-null");
-  assert.equal((await host.start(made, [{ type: 'text', text: f.spawns.at(-1).prompt }])).error, undefined);
+  assert.equal((await host.start(made, [{ type: 'text', text: required(f.spawns.at(-1), 'a spawned thread').prompt }])).error, undefined);
   await until('the new surface settles', () => boundaries(made) > 0);
   return made;
 }

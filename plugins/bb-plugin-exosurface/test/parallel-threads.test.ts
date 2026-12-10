@@ -5,6 +5,7 @@ import assert from 'node:assert/strict';
 import { realpathSync, rmSync } from 'node:fs';
 import { liveFixture, owner, bridge, ownerRequest, INSTRUCTIONS } from './mock-bb.ts';
 import { settled } from './wait.ts';
+import { required } from './required.ts';
 
 const f = await liveFixture();
 const ownerProcess = await owner(f);
@@ -36,15 +37,17 @@ void test('two bound canonical threads run turns at once; each reply reaches onl
   const one = host.turn('primary'), two = host.turn('second');
   assert.deepEqual(one.replies, [`Exo (${f.setup.profile}): together: plan the week`]);
   assert.deepEqual(two.replies, [`Exo (${second.profile}): together: book the cabin`]);
-  assert.deepEqual([one.end.status, two.end.status], ['completed', 'completed']);
-  assert.ok(one.open.at < two.end.at && two.open.at < one.end.at, 'turns overlap');
+  const oneEnd = required(one.end, 'the primary turn ended'), twoEnd = required(two.end, 'the second turn ended');
+  assert.deepEqual([oneEnd.status, twoEnd.status], ['completed', 'completed']);
+  assert.ok(required(one.open, 'the primary turn opened').at < twoEnd.at && required(two.open, 'the second turn opened').at < oneEnd.at, 'turns overlap');
   assert.equal(host.lines.some(l => l.value.error || l.value.method === 'error'), false, JSON.stringify(host.lines));
 
   // S10: each thread its own Pi and session; the same instructions, model and vault. Each loads pages, on its own (#68).
   const runs = f.piRuns();
   assert.deepEqual(runs.map(r => r.profile), [f.setup.profile, second.profile]);
-  assert.notEqual(runs[0].pid, runs[1].pid);
-  assert.notEqual(runs[0].sessionFile, runs[1].sessionFile);
+  const [first, other] = [required(runs[0], 'a Pi run'), required(runs[1], 'a second Pi run')];
+  assert.notEqual(first.pid, other.pid);
+  assert.notEqual(first.sessionFile, other.sessionFile);
   for (const r of runs) assert.deepEqual([r.instructions, r.model, realpathSync(r.cwd)], [INSTRUCTIONS, 'anthropic/claude-opus-5-5/high', f.vault]);
   assert.deepEqual(runs.map(r => r.pageExtensions), [true, true]);
 });

@@ -48,7 +48,7 @@ async function newSurface() {
   fireEvent.click(required(sidebar().getAllByRole('button', { name: 'New surface' }).find((b: any) => !b.closest('li')), "Expected sidebar().getAllByRole('button', { name: 'New surface' }).find((b: ... to be non-null"));
   await until('the new surface listed', () => entries().length === count + 1);
   const made = (await f.rpc.thread_list(null)).threads[1].threadId;
-  assert.equal((await host.start(made, [{ type: 'text', text: f.spawns.at(-1).prompt }])).error, undefined);
+  assert.equal((await host.start(made, [{ type: 'text', text: required(f.spawns.at(-1), 'a spawned thread').prompt }])).error, undefined);
   await until('the new surface settles', () => boundaries(made) > 0);
   return made;
 }

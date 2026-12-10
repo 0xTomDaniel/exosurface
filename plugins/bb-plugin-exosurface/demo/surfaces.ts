@@ -48,9 +48,9 @@ async function parallelThreads() {
     let ok = true; const spans: Record<string, [number, number]> = {};
     const bindings: [string, string][] = [['primary', f.setup.profile], ['second', second.profile]];
     for (const [id, profile] of bindings) {
-      const t = host.turn(required(id, "Expected demo element or value")); spans[id] = [t.open.at, t.end.at];
-      console.log(`thread ${required(id, "Expected demo element or value").padEnd(7)} profile ${required(profile, "Expected demo element or value").padEnd(28)} pi ${runs[profile].pid}  turn ${String(t.open.at).padStart(5)}ms -> ${String(t.end.at).padStart(5)}ms  ${t.end.status}  reply: ${JSON.stringify(t.replies)}`);
-      ok &&= t.end.status === 'completed' && t.replies.length === 1 && t.replies[0].startsWith(`Exo (${profile})`);
+      const t = host.turn(required(id, "Expected demo element or value")), open = required(t.open, 'Expected the turn to have opened'), end = required(t.end, 'Expected the turn to have ended'); spans[id] = [open.at, end.at];
+      console.log(`thread ${required(id, "Expected demo element or value").padEnd(7)} profile ${required(profile, "Expected demo element or value").padEnd(28)} pi ${required(runs[profile], 'Expected a Pi run').pid}  turn ${String(open.at).padStart(5)}ms -> ${String(end.at).padStart(5)}ms  ${end.status}  reply: ${JSON.stringify(t.replies)}`);
+      ok &&= end.status === 'completed' && t.replies.length === 1 && t.replies[0]?.startsWith(`Exo (${profile})`) === true;
     }
     const overlap = required(spans['primary'], 'Expected primary turn')[0] < required(spans['second'], 'Expected second turn')[1] && required(spans['second'], 'Expected second turn')[0] < required(spans['primary'], 'Expected primary turn')[1];
     const refusals = host.lines.filter(l => l.value.error || l.value.method === 'error').length;
@@ -76,7 +76,7 @@ async function newSurface() {
     fireEvent.click(sidebar().getByRole('button', { name: 'New surface' }));
     await waitFor(() => { if (listed().length !== 2) throw new Error('no new surface listed'); }, { timeout: 10000 });
     // BB starts the spawned thread with its first message, as it does after spawn.
-    const made = f.spawns.at(-1), threads = (await f.rpc.thread_list(null)).threads, fresh = required(threads[1], "Expected demo element or value").threadId;
+    const made = required(f.spawns.at(-1), 'Expected a spawned thread'), threads = (await f.rpc.thread_list(null)).threads, fresh = required(threads[1], "Expected demo element or value").threadId;
     const started = await host.start(fresh, [{ type: 'text', text: made.prompt }]);
     if (started.error) throw new Error(started.error.message);
     await waitFor(async () => { if (!(await f.rpc.workspace({ deployment: 'main', threadId: fresh, cursor: null })).ready) throw new Error('not ready'); }, { timeout: 15000 });
@@ -166,8 +166,8 @@ async function parallel() {
     fireEvent.click(required([...required(sidebar(), "Expected demo element or value").querySelectorAll('button')].find(b => b.textContent === 'New surface' && !b.closest('li')), "Expected demo element or value")); did = 'pressed New surface';
     await until('the new surface', () => current() === 'New surface');
     const surface = required((await f.rpc.thread_list(null)).threads[1], "Expected demo element or value").threadId;
-    const started = await host.start(surface, [{ type: 'text', text: f.spawns.at(-1).prompt }]); if (started.error) throw new Error(started.error.message);
-    const profile = f.piRuns().at(-1).profile;
+    const started = await host.start(surface, [{ type: 'text', text: required(f.spawns.at(-1), 'a spawned thread').prompt }]); if (started.error) throw new Error(started.error.message);
+    const profile = required(f.piRuns().at(-1), 'a Pi run').profile;
     await until('the new surface ready', () => !!input() && !control(input()).disabled && block()?.textContent === '');
     click('Home'); did = 'opened Home';
     await until('Home in view', () => current() === 'Home');
@@ -179,8 +179,8 @@ async function parallel() {
     await until('the new surface', () => current() === 'New surface');
     await send('together: book the cabin');
     await host.settled(['primary', surface]);
-    const one = host.turn('primary'), two = host.turn(surface), overlap = one.open.at < two.end.at && two.open.at < one.end.at;
-    console.log(`${at()}  both turns ended; Home's ${one.open.at}->${one.end.at}ms, New surface's ${two.open.at}->${two.end.at}ms (bridge clock), overlap: ${overlap ? 'yes' : 'NO'}`);
+    const one = host.turn('primary'), two = host.turn(surface), oneEnd = required(one.end, 'Expected Home\'s turn to have ended'), twoEnd = required(two.end, 'Expected the surface\'s turn to have ended'), oneOpen = required(one.open, 'Expected Home\'s turn to have opened'), twoOpen = required(two.open, 'Expected the surface\'s turn to have opened'), overlap = oneOpen.at < twoEnd.at && twoOpen.at < oneEnd.at;
+    console.log(`${at()}  both turns ended; Home's ${oneOpen.at}->${oneEnd.at}ms, New surface's ${twoOpen.at}->${twoEnd.at}ms (bridge clock), overlap: ${overlap ? 'yes' : 'NO'}`);
     await new Promise(r => setTimeout(r, 5500)); // one more full poll of the page in view
     watching = false;
     // After its first turn the surface is named by the fixture's namer (#82): the same surface under its new label.
@@ -213,7 +213,7 @@ async function opening() {
   const start = await host.start('primary'); if (start.error) throw new Error(start.error.message);
   const surface = (await f.rpc.thread_new(null)).threadId;
   f.retitle(surface, 'Garden plan'); // BB's stored name of the thread
-  const started = await host.start(surface, [{ type: 'text', text: f.spawns.at(-1).prompt }]); if (started.error) throw new Error(started.error.message);
+  const started = await host.start(surface, [{ type: 'text', text: required(f.spawns.at(-1), 'a spawned thread').prompt }]); if (started.error) throw new Error(started.error.message);
   const { kit, app, close, browser } = await renderedApp(), { fireEvent } = kit.testing;
   const view = kit.renderSlot(required(app.navPanels.find(p => p.path === 'surface'), "Expected demo element or value"), { subPath: '' }, { rpc: f.rpc });
   const main = () => view.container.querySelector('main'), sidebar = () => view.container.querySelector('nav[aria-label="Surfaces"]');
@@ -588,8 +588,8 @@ async function autoName() {
     fireEvent.click(required([...required(sidebar(), "Expected demo element or value").querySelectorAll('button')].find(b => b.textContent === 'New surface' && !b.closest('li')), "Expected demo element or value"));
     await until('the new surface', () => entries().length === 2);
     const made = required((await f.rpc.thread_list(null)).threads[1], "Expected demo element or value").threadId;
-    const started = await host.start(made, [{ type: 'text', text: f.spawns.at(-1).prompt }]); if (started.error) throw new Error(started.error.message);
-    const profile = f.piRuns().at(-1).profile;
+    const started = await host.start(made, [{ type: 'text', text: required(f.spawns.at(-1), 'a spawned thread').prompt }]); if (started.error) throw new Error(started.error.message);
+    const profile = required(f.piRuns().at(-1), 'a Pi run').profile;
     await until('the new surface ready', () => !!input() && !control(input()).disabled && boundaries(made) > 0 && title() === 'New surface');
     const config = z.object({ namer: z.unknown().optional() }).parse(JSON.parse(readFileSync(f.config, 'utf8')));
     console.log(`namer from the Exosurface local config ${f.config}: ${config.namer ? JSON.stringify(config.namer) : '"namer" absent (default openai/gpt-6-luna, thinking off)'}`);
@@ -664,7 +664,7 @@ async function rename() {
     fireEvent.click(required([...required(sidebar(), "Expected demo element or value").querySelectorAll('button')].find(b => b.textContent === 'New surface' && !b.closest('li')), "Expected demo element or value"));
     await until('the new surface', () => entries().length === count + 1);
     const made = required((await f.rpc.thread_list(null)).threads[1], "Expected demo element or value").threadId;
-    const started = await host.start(made, [{ type: 'text', text: f.spawns.at(-1).prompt }]); if (started.error) throw new Error(started.error.message);
+    const started = await host.start(made, [{ type: 'text', text: required(f.spawns.at(-1), 'a spawned thread').prompt }]); if (started.error) throw new Error(started.error.message);
     await until('the new surface ready', () => boundaries(made) > 0);
     return made;
   };
@@ -1115,7 +1115,7 @@ async function sidebarLayout() {
     fireEvent.click(required(newSurfaceButton(), "Expected demo element or value"));
     await until('the new surface listed', () => entries().length === count + 1);
     const made = (await ids()).find(id => !before.includes(id));
-    const started = await host.start(required(made, "Expected demo element or value"), [{ type: 'text', text: f.spawns.at(-1).prompt }]); if (started.error) throw new Error(started.error.message);
+    const started = await host.start(required(made, "Expected demo element or value"), [{ type: 'text', text: required(f.spawns.at(-1), 'a spawned thread').prompt }]); if (started.error) throw new Error(started.error.message);
     await until('the new surface ready', () => boundaries(required(made, "Expected demo element or value")) > 0);
     await f.rpc.thread_rename({ threadId: made, name });
     return made;

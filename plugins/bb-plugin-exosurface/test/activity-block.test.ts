@@ -125,9 +125,9 @@ void test('a send on a new surface whose turn the provider fails before any step
   await until('the new surface in view', () => [...sidebar().querySelectorAll('button[aria-current="page"]')].some(b => b.textContent === 'New surface'));
   // BB starts the spawned thread with its first message, as it does after spawn.
   const fresh = (await f.rpc.thread_list(null)).threads[1].threadId;
-  assert.equal((await host.start(fresh, [{ type: 'text', text: f.spawns.at(-1).prompt }])).error, undefined);
+  assert.equal((await host.start(fresh, [{ type: 'text', text: required(f.spawns.at(-1), 'a spawned thread').prompt }])).error, undefined);
   await until('the new surface to take a message', () => !!input() && !required(input(), "Expected input() to be non-null").disabled && reply()?.textContent === '');
-  const profile = f.piRuns().at(-1).profile, opened = host.deltas(fresh).filter(d => d.kind === 'turn.open').length;
+  const profile = required(f.piRuns().at(-1), 'a Pi run').profile, opened = host.deltas(fresh).filter(d => d.kind === 'turn.open').length;
   // The provider fails the turn once released: no reasoning, no tool step, no words, only an error.
   fireEvent.change(required(input(), "Expected input() to be non-null"), { target: { value: 'hold: fail: create a design for a flying car' } });
   fireEvent.click(view.getByRole('button', { name: 'Send' }));
