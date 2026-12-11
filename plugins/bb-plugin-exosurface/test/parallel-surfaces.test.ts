@@ -8,7 +8,7 @@ import assert from 'node:assert/strict';
 import { rmSync } from 'node:fs';
 import { liveFixture, owner, bridge } from './mock-bb.ts';
 import { settled, waiter } from './wait.ts';
-import { renderedApp } from './app-render.ts';
+import { exoReply, inOrder, renderedApp } from './app-render.ts';
 
 const f = await liveFixture();
 const ownerProcess = await owner(f);
@@ -21,7 +21,8 @@ const { kit, app, close } = await renderedApp(), { fireEvent } = kit.testing;
 const view = kit.renderSlot(app.navPanels.find((p: any) => p.path === 'surface'), { subPath: '' }, { rpc: f.rpc });
 // The plugin's page streams run as in BB; what they publish reaches the rendered app's realtime subscriptions.
 const published: { channel: string; threadId: string | null; at: number }[] = [];
-f.realtime.deliver = (channel, payload) => { published.push({ channel, threadId: (payload as any)?.threadId ?? null, at: inView.length }); void view.emitRealtime(channel, payload); };
+const emit = inOrder(view);
+f.realtime.deliver = (channel, payload) => { published.push({ channel, threadId: (payload as any)?.threadId ?? null, at: inView.length }); void emit(channel, payload); };
 const stopStreams = f.streams();
 // The surface in view, as the sidebar marks it, sampled every 20 ms for the whole file.
 const inView: string[] = [];
@@ -37,7 +38,7 @@ const sidebar = () => view.container.querySelector('nav[aria-label="Surfaces"]')
 const current = () => [...(sidebar()?.querySelectorAll('button[aria-current="page"]') ?? [])].map(b => b.textContent ?? '');
 const open = (title: string) => fireEvent.click(required([...sidebar().querySelectorAll('li button')].find(b => b.textContent === title), "Expected [...sidebar().querySelectorAll('li button')].find(b => b.textConten... to be non-null"));
 // Exo's words in the surface's Exo block (since #79 the block opens with the person's message as a bubble above them).
-const block = () => view.container.querySelector('section[aria-label="Exo"] [data-exo-reply]') as HTMLElement | null;
+const block = () => exoReply(view.container);
 const input = () => view.container.querySelector('form[aria-label="Message Exo"] textarea') as HTMLTextAreaElement | null;
 const pageText = () => view.container.textContent;
 const until = waiter(() => `in view: ${current()}; page: ${pageText()}`);

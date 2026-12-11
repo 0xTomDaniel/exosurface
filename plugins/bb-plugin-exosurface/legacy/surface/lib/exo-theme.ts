@@ -25,6 +25,13 @@ export const exoTheme=`
 .exo-topline h1{font-family:var(--exo-display);font-size:1rem;font-weight:650;letter-spacing:-.005em;margin:0}
 .exo-topline p{margin:0;font-size:.8rem;color:var(--exo-quiet)}
 .exo-bubble{margin:0 0 .9rem;margin-left:auto;width:fit-content;max-width:80%;padding:.5rem .85rem;border-radius:1.1rem;background:color-mix(in oklab,var(--exo-ink) 7%,var(--exo-paper));white-space:pre-wrap;overflow-wrap:anywhere}
+/* Words Exo ended a turn with are drawn as part of the page (E8): the page's own body text size and leading, not the block's small print. */
+.exo-closing{font-size:var(--a2ui-font-size);line-height:var(--a2ui-line-height-body)}
+[data-exo-remark-slot]>.exo-closing{margin:.35rem 0 .9rem}
+.exo-closing .a2ui-text p:last-child{margin-bottom:0}
+/* Exo's remark: a thin accent rule and a small "Exo" attribution, a look no page block has (no box: E8, acceptance-opening). */
+.exo-remark{border-left:2px solid var(--exo-accent);padding:.05rem 0 .1rem .85rem;color:color-mix(in oklab,var(--exo-ink) 88%,var(--exo-paper))}
+.exo-remark::before{content:"Exo";display:block;margin:0 0 .1rem;font-size:.7rem;line-height:1.2;letter-spacing:.06em;text-transform:uppercase;font-weight:650;color:var(--exo-accent-ink)}
 /* The Exo block's activity line (E9) stays one line: a long one ends in an ellipsis instead of wrapping. */
 .exo-activity{margin:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 /* While it shows, a narrow band of the quiet colour half-mixed into the page background sweeps left to right across the quiet text (gradient painted through the

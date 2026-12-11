@@ -1,13 +1,15 @@
 // The surface view's Exo block and input (#69, #79; spec pages-and-activity S1, S2, E1-E4, E7, E8), for whichever thread is
-// in view. The block opens the page: the person's latest message as a bubble, then only Exo's words from that turn as plain
-// text, or while Exo works one line of what it is doing (E9: the exo_block activity, from the send the turn's first step);
+// in view. The block opens the page: the person's latest message as a bubble, then any words Exo ended that turn with, drawn
+// as part of the page, or while Exo works one line of what it is doing (E9: the exo_block activity, from the send the turn's first step);
 // the person never writes in it.
 // The input sends a turn on the thread and is empty again once BB accepts it. There is no transcript: earlier turns
 // stay in the thread.
 // It floats over the bottom of the surface in the page's column (#80, S11): the page scrolls beneath it, and the content
 // under it fades out from its middle down.
 import {useCallback,useEffect,useState,type FormEvent,type KeyboardEvent} from 'react';
-import {Markdown,useRpc} from '@get-bb/plugin-sdk/app';
+import {createPortal} from 'react-dom';
+import {useRpc} from '@get-bb/plugin-sdk/app';
+import {renderMarkdown} from '@a2ui/markdown-it';
 import type {rpcContract} from '../../primary/server';
 import {FIRST_STEP} from '../../primary/src/first-step';
 
@@ -30,12 +32,42 @@ export function ExoBlock({threadId,page}:{threadId:string|null;page?:string}){
   sent.add(onSent);void read();
   return()=>{stopped=true;clearTimeout(timer);sent.delete(onSent);};
  },[threadId,page,rpc]);
- return <section aria-label="Exo" data-exo-block="" className="exo-block mb-6 text-sm">
+ const[anchor,setAnchor]=useState<HTMLElement|null>(null),slot=useTitleSlot(anchor,page);
+ return <section ref={setAnchor} aria-label="Exo" data-exo-block="" className="exo-block mb-6 text-sm">
   {block?.said?<p data-exo-said="" className="exo-bubble">{block.said}</p>:null}
-  <div data-exo-reply="" className="exo-reply max-w-prose">{block?.working?<p role="status" aria-live="polite" className="exo-activity"><span className="exo-shimmer">{block.activity??FIRST_STEP}</span></p>
-   :block?.words?<Markdown content={block.words}/>:null}</div>
+  <div data-exo-reply="" className="exo-reply">{block?.working?<p role="status" aria-live="polite" className="exo-activity"><span className="exo-shimmer">{block.activity??FIRST_STEP}</span></p>
+   :block?.words&&!slot?<ClosingWords words={block.words}/>:null}</div>
+  {!block?.working&&block?.words&&slot?createPortal(<ClosingWords words={block.words}/>,slot):null}
   {error&&<p role="alert" className="text-destructive">{error}</p>}
  </section>;
+}
+
+/** Where the words Exo ended a turn with go on the page in view: right under its title (the page's first block, when it is a
+ *  heading), in a slot this block keeps there; none on a page without a title, where they stay at the top of the page. The
+ *  slot is outside the page model: rendered per turn, never stored in the page. */
+function useTitleSlot(anchor:HTMLElement|null,page:string|undefined){
+ const[slot,setSlot]=useState<HTMLElement|null>(null);
+ useEffect(()=>{
+  const root=anchor?.parentElement;setSlot(null);if(!root||!page)return;
+  const el=document.createElement('div');el.setAttribute('data-exo-remark-slot','');
+  const place=()=>{
+   const first=root.querySelector(`.exo-stage [data-surface="${CSS.escape(page)}"] .a2ui-text`),title=first&&/\bh[1-3]\b/.test(first.className)?first.parentElement:null;
+   if(!title){if(el.isConnected){el.remove();setSlot(null);}return;}
+   if(title.nextSibling!==el){title.after(el);setSlot(el);}
+  };
+  const watch=new MutationObserver(place);watch.observe(root,{childList:true,subtree:true});place();
+  return()=>{watch.disconnect();el.remove();};
+ },[anchor,page]);
+ return slot;
+}
+
+/** Words Exo ended its turn with, drawn as part of the page (spec E8): the page's own Markdown renderer (sanitized) and body
+ *  text, marked as Exo's remark (a look no page block has, so Exo cannot draw it); not a reply strip. Rendered per turn from
+ *  the journal, never kept in the page. */
+function ClosingWords({words}:{words:string}){
+ const[html,setHtml]=useState('');
+ useEffect(()=>{let live=true;void renderMarkdown(words).then(h=>{if(live)setHtml(h.trim());});return()=>{live=false;};},[words]);
+ return <div data-exo-remark="" className="exo-generated exo-closing exo-remark" aria-label="Exo"><span className="a2ui-text body" dangerouslySetInnerHTML={{__html:html}}/></div>;
 }
 
 /** `page`: the page in view, journaled beside each send as the page it came from (spec E10). */

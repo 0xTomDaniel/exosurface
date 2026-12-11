@@ -9,7 +9,7 @@ Drive criterion: `pages-and-activity#acceptance-exo-block-sent-page`
 
 ## Sub-features
 
-- `exo-block-sent-page` Exo draws a kept page with a button (Plum plan), then a later page (Pear plan). The person opens the kept page from the page strip, sends a question Exo answers without changing any page, then presses the kept page's button. The kept page is made current before Exo's context is built (model and native stage name it), each turn shows in the kept page's Exo block, and the later page keeps its own exchange.
+- `exo-block-sent-page` Exo draws a kept page with a button (Plum plan), then a later page (Pear plan). The person opens the kept page from the page strip, sends a question about the kept page, which Exo answers on it (an edit of the kept page, no closing words), then presses the kept page's button. The kept page is made current before Exo's context is built (model and native stage name it), each turn shows in the kept page's Exo block, and the later page keeps its own exchange.
 
 ## How to get to it (user POV)
 
@@ -23,7 +23,7 @@ Preconditions: `verify-app launch` printed `ready`; `verify-app doctor` exits 0.
 Run: `.agents/skills/verify-app/scripts/verify-app drive exo-block-sent-page`. Evidence: `$VERIFY_APP_EVIDENCE_DIR/exo-block-sent-page/exo-block-sent-page.{cmd,stdout,stderr,exit,files,procs}` and `summary.txt`.
 
 - **Earlier page made current.** Observe exit 0 and on stdout `current page before Exo's context: model stage "plum", native stage "plum"`.
-- **Question and press on the kept page.** `after the question (draws nothing): page in view "Plum plan"` with bubble `"which plums are ripe?"`; `after the press: page in view "Plum plan"` with bubble `"Pick plums"`.
+- **Question and press on the kept page.** `  kept page carries the answer: yes`, `after the question (answered on the kept page): page in view "Plum plan"` with bubble `"which plums are ripe?"`; `after the press: page in view "Plum plan"` with bubble `"Pick plums"`.
 - **Later page keeps its own.** `later page opened from the page strip: page in view "Pear plan"` with bubble `"draw pear: Pear plan"`.
 - **Side effects.** `.files` and `.procs` are empty.
 

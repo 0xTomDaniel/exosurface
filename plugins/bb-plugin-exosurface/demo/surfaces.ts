@@ -9,7 +9,7 @@ import { readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { liveFixture, installedFixture, owner, bridge, stepsTurn, stepsShown, modelRequests } from '../test/mock-bb.ts';
 import { exoTab } from '../test/exo-tab.ts';
-import { renderedAppTyped as renderedApp, rightAligned, boxed, divided, pinnedToBottom, column, fadeStart, centeredIn } from '../test/app-render.ts';
+import { exoReply, inBox, inOrder, renderedAppTyped as renderedApp, rightAligned, divided, pinnedToBottom, column, fadeStart, centeredIn } from '../test/app-render.ts';
 import { waiter, settled } from '../test/wait.ts';
 import { reapOnExit } from '../test/reap.ts';
 import { required } from '../test/required.ts';
@@ -21,6 +21,24 @@ const journalMessage = z.object({ type: z.literal('message'), message: z.discrim
 ]) });
 const journalLine = z.object({ type: z.string() });
 const journalRole = z.object({ message: z.object({ role: z.string() }) });
+// Pi journal lines as reply-through-page reads them (journalEntry below).
+const piContent = z.array(z.union([z.object({ type: z.literal('text'), text: z.string() }), z.object({ type: z.string() })]));
+const piMessage = z.discriminatedUnion('role', [
+  z.object({ role: z.literal('user'), content: z.union([z.string(), piContent]) }),
+  z.object({ role: z.literal('assistant'), content: piContent, stopReason: z.string() }),
+  z.object({ role: z.literal('toolResult'), toolName: z.string(), content: piContent }),
+  z.object({ role: z.literal('system') }),
+]);
+const journalMessageEntry = z.object({ type: z.literal('message'), message: piMessage });
+const journalRecordEntry = z.object({ type: z.enum(['custom', 'custom_message']), customType: z.string() });
+type JournalEntry = z.infer<typeof journalMessageEntry> | z.infer<typeof journalRecordEntry> | { type: 'other' };
+/** One Pi journal line: a message or a pages-extension record validated by its schema; any other entry by its type only. */
+function journalEntry(line: string): JournalEntry {
+  const { type } = journalLine.parse(JSON.parse(line));
+  if (type === 'message') return journalMessageEntry.parse(JSON.parse(line));
+  if (type === 'custom' || type === 'custom_message') return journalRecordEntry.parse(JSON.parse(line));
+  return { type: 'other' };
+}
 function messages(file: string) {
   return readFileSync(file, 'utf8').trim().split('\n').flatMap(line => {
     const raw: unknown = JSON.parse(line);
@@ -50,7 +68,8 @@ async function parallelThreads() {
     for (const [id, profile] of bindings) {
       const t = host.turn(required(id, "Expected demo element or value")); spans[id] = [t.open.at, t.end.at];
       console.log(`thread ${required(id, "Expected demo element or value").padEnd(7)} profile ${required(profile, "Expected demo element or value").padEnd(28)} pi ${runs[profile].pid}  turn ${String(t.open.at).padStart(5)}ms -> ${String(t.end.at).padStart(5)}ms  ${t.end.status}  reply: ${JSON.stringify(t.replies)}`);
-      ok &&= t.end.status === 'completed' && t.replies.length === 1 && t.replies[0].startsWith(`Exo (${profile})`);
+      // Words only: each ending goes back to Exo twice, then shows (spec E11), every one from its own profile.
+      ok &&= t.end.status === 'completed' && t.replies.length === 3 && [0, 1, 2].every(i => t.replies[i].startsWith(`Exo (${profile})`));
     }
     const overlap = required(spans['primary'], 'Expected primary turn')[0] < required(spans['second'], 'Expected second turn')[1] && required(spans['second'], 'Expected second turn')[0] < required(spans['primary'], 'Expected primary turn')[1];
     const refusals = host.lines.filter(l => l.value.error || l.value.method === 'error').length;
@@ -105,35 +124,42 @@ async function newSurface() {
   }
 }
 
-// #69: the surface view (app.tsx, rendered) after two sends on one topic: one Exo block holding only the latest reply,
-// the input shown and empty, no chat column and no transcript.
+// #69, #297 (acceptance-no-chat, acceptance-exo-block-latest): the surface view after two sends on one topic. Exo answers
+// on the page: the first send draws it (no closing words), the second adds to it and ends with a few words. The page in view
+// carries each answer, the Exo block holds only the latest message and its words, the input is shown and empty, no chat
+// column and no transcript.
 async function exoBlock() {
-  const f = await liveFixture(), ownerProcess = await owner(f), host = bridge(f);
+  const f = await liveFixture();
+  const sends = ['plan the week', 'plan the week, with Friday off'], monday = 'Monday: dentist at 9', friday = 'Friday: day off', words = 'Friday is clear now.';
+  // The scripted model's answers (test/mock-bb.ts): a page, then an edit of it with closing words.
+  writeFileSync(join(f.optchatHome, 'answers.json'), JSON.stringify({ [sends[0] ?? '']: `page: Week plan |  | ${monday}`, [sends[1] ?? '']: `note week_plan: ${friday} | ${words}` }));
+  const ownerProcess = await owner(f), host = bridge(f);
   f.provider.deliver = (threadId, text) => { host.send(threadId, text); };
   const start = await host.start('primary'); if (start.error) throw new Error(start.error.message);
   const { kit, app, close } = await renderedApp(), { fireEvent } = kit.testing;
   const view = kit.renderSlot(required(app.navPanels.find(p => p.path === 'surface'), "Expected demo element or value"), { subPath: '' }, { rpc: f.rpc });
-  const block = () => view.container.querySelector('section[aria-label="Exo"] [data-exo-reply]'), input = () => view.container.querySelector('form[aria-label="Message Exo"] textarea');
-  const until = waiter();
+  const main = () => required(view.container.querySelector('main'), 'Expected the surface view');
+  const reply = () => exoReply(main())?.textContent ?? '', input = () => view.container.querySelector('form[aria-label="Message Exo"] textarea');
+  const said = () => main().querySelector('section[aria-label="Exo"] [data-exo-said]')?.textContent ?? '';
+  const working = () => !!main().querySelector('section[aria-label="Exo"] [role="status"]');
+  const page = () => main().querySelector('.exo-stage [data-surface]')?.textContent ?? '';
+  const until = waiter(() => `bubble ${JSON.stringify(said())}; words ${JSON.stringify(reply())}; page ${JSON.stringify(page())}`);
+  let ok = true;
   try {
-    const sends = ['plan the week', 'plan the week, with Friday off'];
-    for (const text of sends) {
+    for (const [text, answer, closing] of [[sends[0], monday, ''], [sends[1], friday, words]] as const) {
       await until('the input', () => !!input() && !control(input()).disabled);
       fireEvent.change(required(input(), "Expected demo element or value"), { target: { value: text } });
       fireEvent.click(view.getByRole('button', { name: 'Send' }));
       console.log(`sent: ${JSON.stringify(text)}`);
-      await until(`the reply to ${JSON.stringify(text)}`, () => block()?.textContent === `Exo (${f.setup.profile}): ${text}`);
+      await until(`Exo's answer to ${JSON.stringify(text)}`, async () => said() === text && !working() && page().includes(answer) && reply() === closing && !(await f.rpc.exo_block({ threadId: 'primary' })).working);
+      const shown = main().textContent + (view.container.querySelector('form[aria-label="Message Exo"]')?.textContent ?? ''), count = (x: string) => shown.split(x).length - 1;
+      const chat = view.queryByTestId('bb-thread-chat') !== null, earlier = count(required(sends[0], 'Expected the first message')) !== 1;
+      console.log(`  page in view carries the answer (${JSON.stringify(answer)}): ${page().includes(answer) ? 'yes' : 'NO'}`);
+      console.log(`  Exo block: bubble ${JSON.stringify(said())}, closing words ${reply() ? JSON.stringify(reply()) : 'none'}`);
+      console.log(`  input: shown, value ${JSON.stringify(control(input()).value)}; chat column: ${chat ? 'SHOWN' : 'none'}; earlier turn on screen: ${earlier ? 'SHOWN' : 'none'}`);
+      ok &&= !chat && !earlier && control(input()).value === '' && said() === text && reply() === closing && page().includes(answer);
     }
-    const page = required(view.container.querySelector('main'), "Expected demo element or value").textContent + required(view.container.querySelector('form[aria-label="Message Exo"]'), "Expected demo element or value").textContent;
-    const chat = view.queryByTestId('bb-thread-chat') !== null, count = (s: string) => page.split(s).length - 1;
-    // Only the latest turn is on screen: one reply from Exo, and the topic's words only in the bubble and the reply.
-    const earlier = count(`Exo (${f.setup.profile})`) !== 1 || count(required(sends[0], "Expected demo element or value")) !== 2;
-    console.log('--- the surface view after two sends ---');
-    console.log(`page:      ${JSON.stringify(required(view.container.querySelector('main'), "Expected demo element or value").textContent.replace(required(block(), "Expected demo element or value").textContent, ''))}`);
-    console.log(`Exo block: ${JSON.stringify(required(block(), "Expected demo element or value").textContent)}`);
-    console.log(`input:     shown, value ${JSON.stringify(control(input()).value)}`);
-    console.log(`chat column: ${chat ? 'SHOWN' : 'none'}   transcript (earlier reply or messages on screen): ${earlier ? 'SHOWN' : 'none'}`);
-    if (chat || earlier || control(input()).value !== '' || required(block(), "Expected demo element or value").textContent !== `Exo (${f.setup.profile}): ${sends[1]}`) throw new Error('exo-block failed');
+    if (!ok) throw new Error('exo-block failed');
   } finally {
     view.unmount(); close();
     for (const child of [host.child, ownerProcess]) { child.kill('SIGTERM'); if (child.exitCode === null) await new Promise(r => child.once('close', r)); }
@@ -145,18 +171,23 @@ async function exoBlock() {
 // #70: two overlapping turns through the rendered surface view: send on Home, open the other surface before Exo finishes,
 // send there too. The surface in view is the one the person opened throughout; afterwards each Exo block holds its own reply.
 async function parallel() {
-  const f = await liveFixture(), ownerProcess = await owner(f), host = bridge(f);
+  const f = await liveFixture();
+  // #297: each surface's Exo answers on a page (the scripted model, test/mock-bb.ts, still only while the other's turn runs).
+  const week = 'Monday: dentist at 9', cabin = 'Cabin booked for Friday night', weekWords = 'The week is set.', cabinWords = 'Booked.';
+  writeFileSync(join(f.optchatHome, 'answers.json'), JSON.stringify({ 'together: plan the week': `page: Week plan | ${weekWords} | ${week}`, 'together: book the cabin': `page: Cabin trip | ${cabinWords} | ${cabin}` }));
+  const ownerProcess = await owner(f), host = bridge(f);
   f.provider.deliver = (threadId, text) => { host.send(threadId, text); };
   const start = await host.start('primary'); if (start.error) throw new Error(start.error.message);
   const { kit, app, close } = await renderedApp(), { fireEvent } = kit.testing;
   const view = kit.renderSlot(required(app.navPanels.find(p => p.path === 'surface'), "Expected demo element or value"), { subPath: '' }, { rpc: f.rpc });
-  f.realtime.deliver = (channel, payload) => { void view.emitRealtime(channel, payload); };
+  const emit = inOrder(view); f.realtime.deliver = (channel, payload) => { void emit(channel, payload); };
   const stopStreams = f.streams(), t0 = Date.now(), at = () => `${String(Date.now() - t0).padStart(6)}ms`;
   const sidebar = () => view.container.querySelector('nav[aria-label="Surfaces"]');
   const current = () => [...(sidebar()?.querySelectorAll('button[aria-current="page"]') ?? [])].map(b => b.textContent).join('|');
   const click = (title: string) => fireEvent.click(required([...required(sidebar(), "Expected demo element or value").querySelectorAll('li button')].find(b => b.textContent === title), "Expected demo element or value"));
-  const block = () => view.container.querySelector('section[aria-label="Exo"] [data-exo-reply]'), input = () => view.container.querySelector('form[aria-label="Message Exo"] textarea');
-  const until = waiter();
+  const block = () => exoReply(view.container), said = () => view.container.querySelector('section[aria-label="Exo"] [data-exo-said]')?.textContent ?? '';
+  const page = () => view.container.querySelector('.exo-stage [data-surface]')?.textContent ?? '', idle = () => !view.container.querySelector('section[aria-label="Exo"] [role="status"]'), input = () => view.container.querySelector('form[aria-label="Message Exo"] textarea');
+  const until = waiter(() => `in view ${current()}; bubble ${JSON.stringify(said())}; words ${JSON.stringify(block()?.textContent)}; page ${JSON.stringify(page())}`);
   // The surface in view, sampled every 20 ms; each change is printed with what the person did last.
   let did = 'opened the panel', last = '', changes: { now: string; did: string }[] = [], watching = false;
   const sampler = setInterval(() => { const now = current(); if (now !== last) { last = now; console.log(`${at()}  in view: ${now || '(none)'}   after: ${did}`); if (watching) changes.push({ now, did }); } }, 20);
@@ -167,7 +198,6 @@ async function parallel() {
     await until('the new surface', () => current() === 'New surface');
     const surface = required((await f.rpc.thread_list(null)).threads[1], "Expected demo element or value").threadId;
     const started = await host.start(surface, [{ type: 'text', text: f.spawns.at(-1).prompt }]); if (started.error) throw new Error(started.error.message);
-    const profile = f.piRuns().at(-1).profile;
     await until('the new surface ready', () => !!input() && !control(input()).disabled && block()?.textContent === '');
     click('Home'); did = 'opened Home';
     await until('Home in view', () => current() === 'Home');
@@ -188,12 +218,15 @@ async function parallel() {
     const stayed = changes.map(c => same(c.now)).filter((v, i, a) => v !== a[i - 1]).join(' > ') === 'New surface' && same(current()) === 'New surface';
     console.log(`surface in view throughout: ${['Home', ...changes.map(c => c.now)].join(' > ')} (${stayed ? 'only where the person went' : 'CHANGED BY EXO'})`);
     console.log('--- each surface\'s Exo block afterwards ---');
-    await until('the new surface\'s reply', () => !!(block()?.textContent.startsWith('Exo (') || block()?.textContent.startsWith('ALONE')));
-    const theirs = required(block(), "Expected demo element or value").textContent; console.log(`New surface: ${JSON.stringify(theirs)}`);
+    await until('the new surface\'s answer on its page', () => idle() && said() === 'together: book the cabin' && page().includes(cabin) && block()?.textContent === cabinWords);
+    const theirs = `bubble ${JSON.stringify(said())}, page carries ${JSON.stringify(cabin)}: ${page().includes(cabin) ? 'yes' : 'NO'}, closing words ${block()?.textContent ? JSON.stringify(block()?.textContent) : 'none'}`;
+    console.log(`New surface: ${theirs}`);
+    const theirsOk = block()?.textContent === cabinWords && page().includes(cabin);
     click('Home'); did = 'went back to Home';
-    await until('Home\'s reply', () => current() === 'Home' && !!block()?.textContent && required(block(), "Expected demo element or value").textContent !== 'Reading your message');
-    const home = required(block(), "Expected demo element or value").textContent; console.log(`Home:        ${JSON.stringify(home)}`);
-    const ok = stayed && overlap && home === `Exo (${f.setup.profile}): together: plan the week` && theirs === `Exo (${profile}): together: book the cabin`;
+    await until('Home\'s answer on its page', () => current() === 'Home' && idle() && said() === 'together: plan the week' && page().includes(week) && block()?.textContent === weekWords);
+    const home = `bubble ${JSON.stringify(said())}, page carries ${JSON.stringify(week)}: ${page().includes(week) ? 'yes' : 'NO'}, closing words ${block()?.textContent ? JSON.stringify(block()?.textContent) : 'none'}`;
+    console.log(`Home:        ${home}`);
+    const ok = stayed && overlap && theirsOk && block()?.textContent === weekWords && page().includes(week) && !page().includes(cabin) && said() === 'together: plan the week';
     if (!ok) throw new Error('parallel failed');
   } finally {
     clearInterval(sampler); stopStreams(); view.unmount(); close();
@@ -218,7 +251,7 @@ async function opening() {
   const view = kit.renderSlot(required(app.navPanels.find(p => p.path === 'surface'), "Expected demo element or value"), { subPath: '' }, { rpc: f.rpc });
   const main = () => view.container.querySelector('main'), sidebar = () => view.container.querySelector('nav[aria-label="Surfaces"]');
   const block = () => view.container.querySelector('section[aria-label="Exo"]'), input = () => view.container.querySelector('form[aria-label="Message Exo"] textarea');
-  const said = () => block()?.querySelector('[data-exo-said]'), reply = () => block()?.querySelector('[data-exo-reply]');
+  const said = () => block()?.querySelector('[data-exo-said]'), reply = () => exoReply(view.container);
   const until = waiter(() => `page: ${main()?.textContent}`);
   try {
     await until('the sidebar', () => [...(sidebar()?.querySelectorAll('li button') ?? [])].some(b => b.textContent === 'Garden plan'));
@@ -240,21 +273,25 @@ async function opening() {
     await until('the drawn page', () => !!required(main(), "Expected demo element or value").querySelector('[data-surface]')?.firstElementChild?.tagName.includes('-'));
     // Everything shown at the top of the surface, in screen (document) order.
     const shown = (el: Element) => { for (let at: Element | null = el; at; at = at.parentElement) if (at.getAttribute('aria-hidden') === 'true' || getComputedStyle(at).display === 'none') return false; return true; };
-    const parts = [...required(main(), "Expected demo element or value").querySelectorAll('h1, nav, [data-exo-said], [data-exo-reply], [data-surface]')].filter(el => shown(el) && (el.tagName !== 'NAV' || !!el.querySelector('button[aria-pressed]')));
-    const kind = (el: Element) => el.tagName === 'H1' ? 'title' : el.tagName === 'NAV' ? 'strip' : el.hasAttribute('data-exo-said') ? 'bubble' : el.hasAttribute('data-exo-reply') ? 'reply' : 'page';
+    const parts = [...required(main(), "Expected demo element or value").querySelectorAll('h1, nav, [data-exo-said], [data-exo-remark], [data-surface]')].filter(el => shown(el) && (el.tagName !== 'NAV' || !!el.querySelector('button[aria-pressed]')));
+    const kind = (el: Element) => el.tagName === 'H1' ? 'title' : el.tagName === 'NAV' ? 'strip' : el.hasAttribute('data-exo-said') ? 'bubble' : el.hasAttribute('data-exo-remark') ? 'words' : 'page';
     const strip = parts.find(el => kind(el) === 'strip'), pillsOf = (el: Element) => JSON.stringify([...el.querySelectorAll('button[aria-pressed]')].map(b => b.textContent));
     // The page shows as its title and its rendered root element (its A2UI element, under this bundle's own tag name).
     const pageText = (el: Element) => `${JSON.stringify(el.getAttribute('aria-label'))}, rendered as <${el.firstElementChild?.tagName.toLowerCase()}>`;
     console.log('--- the surface view, top to bottom ---');
     for (const el of parts) {
       const k = kind(el); // presentation from computed styles (test/app-render.ts); true layout: the owner's RDP walkthrough
-      console.log(`${k.padEnd(6)} ${k === 'page' ? pageText(el) : k === 'strip' ? `pills ${pillsOf(el)}  (${divided(el, required(block(), "Expected demo element or value")) ? 'hairline below it, before the Exo block' : 'NO hairline before the Exo block'})` : JSON.stringify(el.textContent)}${k === 'bubble' ? `  (${rightAligned(el) ? 'right-aligned' : 'NOT right-aligned'})` : ''}${k === 'reply' ? `  (${boxed(el, required(block(), "Expected demo element or value")) ? 'IN A BOX' : 'plain text, no box'})` : ''}`);
+      console.log(`${k.padEnd(6)} ${k === 'page' ? pageText(el) : k === 'strip' ? `pills ${pillsOf(el)}  (${divided(el, required(block(), "Expected demo element or value")) ? 'hairline below it, before the Exo block' : 'NO hairline before the Exo block'})` : JSON.stringify(el.textContent)}${k === 'bubble' ? `  (${rightAligned(el) ? 'right-aligned' : 'NOT right-aligned'})` : ''}${k === 'words' ? `  (${inBox(el) ? 'IN A BOX' : 'part of the page, no box'})` : ''}`);
     }
     const first = sends.slice(0, -1).some(t => view.container.textContent.includes(t));
     console.log(`earlier messages ${sends.slice(0, -1).map(t => JSON.stringify(t)).join(', ')}: ${first ? 'SHOWN' : 'absent'}`);
     const order = parts.map(kind).join(' > ');
     console.log(`order: ${order}`);
-    const viewOk = scroll.startsWith('scrolled 400 -> 0 after send') && order === 'title > strip > bubble > reply > page' && required(parts[0], "Expected demo element or value").textContent === 'Garden plan' && pillsOf(required(strip, "Expected demo element or value")) === '["Week plan"]' && divided(required(strip, "Expected demo element or value"), required(block(), "Expected demo element or value")) && required(said(), "Expected demo element or value").textContent === latest && required(reply(), "Expected demo element or value").textContent.endsWith(`: ${latest}`) && rightAligned(required(said(), "Expected demo element or value")) && !boxed(required(reply(), "Expected demo element or value"), required(block(), "Expected demo element or value")) && !first
+    // The words are drawn as part of the page in view: inside it, under its title (#297, acceptance-opening).
+    const wordsEl = parts.find(el => kind(el) === 'words'), pageEl = parts.find(el => kind(el) === 'page'), heading = pageEl?.querySelector('h1, h2, h3');
+    const underTitle = !!wordsEl && !!pageEl && !!heading && pageEl.contains(wordsEl) && !!(heading.compareDocumentPosition(wordsEl) & Node.DOCUMENT_POSITION_FOLLOWING);
+    console.log(`words drawn inside the page in view, under its title ${JSON.stringify(heading?.textContent)}: ${underTitle ? 'yes' : 'NO'}`);
+    const viewOk = scroll.startsWith('scrolled 400 -> 0 after send') && underTitle && order === 'title > strip > bubble > page > words' && required(parts[0], "Expected demo element or value").textContent === 'Garden plan' && pillsOf(required(strip, "Expected demo element or value")) === '["Week plan"]' && divided(required(strip, "Expected demo element or value"), required(block(), "Expected demo element or value")) && required(said(), "Expected demo element or value").textContent === latest && required(reply(), "Expected demo element or value").textContent.endsWith(`: ${latest}`) && rightAligned(required(said(), "Expected demo element or value")) && !inBox(required(reply(), "Expected demo element or value")) && !first
       && ![...view.container.querySelectorAll('h1, h2, h3, h4, h5, h6')].some(h => h.textContent.includes('Exosurface'));
     // The same send to top for a person who asked their system for reduced motion (jsdom: the requested scroll only; the
     // visible easing is the owner's RDP re-check).
@@ -286,7 +323,7 @@ async function onePage() {
   const { kit, app, close } = await renderedApp(), { fireEvent } = kit.testing;
   const view = kit.renderSlot(required(app.navPanels.find(p => p.path === 'surface'), "Expected demo element or value"), { subPath: '' }, { rpc: f.rpc });
   const main = () => view.container.querySelector('main'), input = () => view.container.querySelector('form[aria-label="Message Exo"] textarea');
-  const reply = () => view.container.querySelector('section[aria-label="Exo"] [data-exo-reply]');
+  const reply = () => exoReply(view.container);
   const shown = (el: Element) => { for (let at: Element | null = el; at; at = at.parentElement) if (at.getAttribute('aria-hidden') === 'true' || at.hasAttribute('hidden') || getComputedStyle(at).display === 'none') return false; return true; };
   const inView = () => [...required(main(), "Expected demo element or value").querySelectorAll('section[data-surface]')].filter(shown).map(s => s.getAttribute('aria-label'));
   const pills = () => [...required(main(), "Expected demo element or value").querySelectorAll('nav button[aria-pressed]')].filter(shown).map(b => b.textContent);
@@ -329,7 +366,7 @@ async function exoBlockOwnPage() {
   const { kit, app, close } = await renderedApp(), { fireEvent } = kit.testing;
   const view = kit.renderSlot(required(app.navPanels.find(p => p.path === 'surface'), "Expected demo element or value"), { subPath: '' }, { rpc: f.rpc });
   const main = () => view.container.querySelector('main'), input = () => view.container.querySelector('form[aria-label="Message Exo"] textarea');
-  const said = () => required(main(), "Expected demo element or value").querySelector('section[aria-label="Exo"] [data-exo-said]')?.textContent ?? '', reply = () => required(main(), "Expected demo element or value").querySelector('section[aria-label="Exo"] [data-exo-reply]')?.textContent ?? '';
+  const said = () => required(main(), "Expected demo element or value").querySelector('section[aria-label="Exo"] [data-exo-said]')?.textContent ?? '', reply = () => exoReply(required(main(), "Expected demo element or value"))?.textContent ?? '';
   const shown = (el: Element) => { for (let at: Element | null = el; at; at = at.parentElement) if (at.getAttribute('aria-hidden') === 'true' || getComputedStyle(at).display === 'none') return false; return true; };
   const inView = () => [...required(main(), "Expected demo element or value").querySelectorAll('section[data-surface]')].filter(shown).map(s => s.getAttribute('aria-label')).join(', ');
   const pills = () => [...required(main(), "Expected demo element or value").querySelectorAll('nav button[aria-pressed]')].filter(shown);
@@ -345,7 +382,11 @@ async function exoBlockOwnPage() {
     console.log(`  Exo block bubble: ${JSON.stringify(said())}`);
     console.log(`  Exo block reply:  ${JSON.stringify(reply())}`);
     console.log(`  another page's turn in the block: ${other ? 'SHOWN' : 'none'}`);
-    ok &&= !other;
+    // #297: the page in view carries its own answer (the page Exo drew in reply, its title on top) and nothing of another page's turn.
+    const section = required(main(), "Expected demo element or value").querySelector('.exo-stage [data-surface]'), title = section?.querySelector('h1, h2, h3')?.textContent;
+    const elsewhere = Object.entries(own).filter(([p]) => p !== page).some(([, t]) => !!section?.textContent.includes(t));
+    console.log(`  page carries its own answer (titled ${JSON.stringify(title)}), another page's turn on it: ${elsewhere ? 'SHOWN' : 'none'}`);
+    ok &&= !other && title === page && !elsewhere;
   };
   try {
     // acceptance-exo-block-own-page: a kept page Exo made in reply to one message; the person sends a message about
@@ -397,16 +438,20 @@ async function exoBlockOwnPage() {
 }
 
 // #187 (spec pages-and-activity E10, S3): the rendered surface view; Exo draws a kept page with a button, then a later page;
-// the person opens the kept page from the page strip, sends a question Exo answers without changing any page, and presses
-// the kept page's button, which draws nothing either. Each page's Exo block, as the view shows it.
+// the person opens the kept page from the page strip, sends a question about it, which Exo answers on it (#297), and presses
+// the kept page's button, which draws nothing. Each page's Exo block, as the view shows it.
 async function exoBlockSentPage() {
-  const f = await liveFixture(), ownerProcess = await owner(f), host = bridge(f);
+  const f = await liveFixture();
+  // #297: the question about the kept page is answered on it (the scripted model adds a line to the plum page, no closing words).
+  const question = 'which plums are ripe?', ripe = 'The two plums by the gate are ripe.';
+  writeFileSync(join(f.optchatHome, 'answers.json'), JSON.stringify({ [question]: `note plum: ${ripe}` }));
+  const ownerProcess = await owner(f), host = bridge(f);
   f.provider.deliver = (threadId, text) => { host.send(threadId, text); };
   const start = await host.start('primary'); if (start.error) throw new Error(start.error.message);
   const { kit, app, close } = await renderedApp(), { fireEvent } = kit.testing;
   const view = kit.renderSlot(required(app.navPanels.find(p => p.path === 'surface'), "Expected demo element or value"), { subPath: '' }, { rpc: f.rpc });
   const main = () => view.container.querySelector('main'), input = () => view.container.querySelector('form[aria-label="Message Exo"] textarea');
-  const said = () => required(main(), "Expected demo element or value").querySelector('section[aria-label="Exo"] [data-exo-said]')?.textContent ?? '', reply = () => required(main(), "Expected demo element or value").querySelector('section[aria-label="Exo"] [data-exo-reply]')?.textContent ?? '';
+  const said = () => required(main(), "Expected demo element or value").querySelector('section[aria-label="Exo"] [data-exo-said]')?.textContent ?? '', reply = () => exoReply(required(main(), "Expected demo element or value"))?.textContent ?? '';
   const inView = () => [...required(main(), "Expected demo element or value").querySelectorAll('.exo-stage [data-surface]')].map(s => s.getAttribute('aria-label')).join(', ');
   const pills = () => [...required(main(), "Expected demo element or value").querySelectorAll('nav button[aria-pressed]')];
   const until = waiter(() => `in view ${inView()}; bubble ${JSON.stringify(said())}; reply ${JSON.stringify(reply())}`);
@@ -415,12 +460,13 @@ async function exoBlockSentPage() {
   const send = async (text: string, page: string) => {
     await until('the input', idle);
     fireEvent.change(required(input(), "Expected demo element or value"), { target: { value: text } }); fireEvent.click(view.getByRole('button', { name: 'Send' }));
-    await until(`Exo's finished turn on ${JSON.stringify(text)}`, () => reply() === answer(text) && inView() === page);
+    // A page command's words are drawn as page text (Markdown drops JSON's escapes): read them as the journal holds them.
+    await until(`Exo's finished turn on ${JSON.stringify(text)}`, async () => inView() === page && (text.startsWith('call: ') ? (await f.rpc.exo_block({ threadId: 'primary' })).words === answer(text) && said() === text && !!reply() : reply() === answer(text)));
     console.log(`sent ${JSON.stringify(text.length > 60 ? text.slice(0, 57) + '...' : text)}; Exo's turn finished; page in view ${JSON.stringify(inView())}`);
   };
   let ok = true;
   const show = (what: string, page: string, bubble: string, words: string) => {
-    const right = inView() === page && said() === bubble && reply() === answer(words);
+    const right = inView() === page && said() === bubble && reply() === (words ? answer(words) : '');
     console.log(`${what}: page in view ${JSON.stringify(inView())}`);
     console.log(`  Exo block bubble: ${JSON.stringify(said())}`);
     console.log(`  Exo block reply:  ${JSON.stringify(reply())}`);
@@ -449,24 +495,31 @@ async function exoBlockSentPage() {
     console.log('Settings close and surface away/back preserve selected Plum plan, without changing the model stage');
     // #189: Pi journals an updated system prompt after the send's origin, before its user message.
     writeFileSync(join(f.optchatHome, 'system-prompt'), 'Keep the full surface conversation.');
-    const question = 'which plums are ripe?', originalSend = f.rpc.exo_send, payloads: Parameters<typeof originalSend>[0][] = [];
+    const originalSend = f.rpc.exo_send, payloads: Parameters<typeof originalSend>[0][] = [];
     f.rpc.exo_send = async (payload: Parameters<typeof originalSend>[0]) => { payloads.push(payload); return originalSend(payload); };
-    try { await send(question, 'Plum plan'); } finally { f.rpc.exo_send = originalSend; }
+    try {
+      await until('the input', idle);
+      fireEvent.change(required(input(), "Expected demo element or value"), { target: { value: question } }); fireEvent.click(view.getByRole('button', { name: 'Send' }));
+      await until(`Exo's answer on the kept page`, async () => said() === question && inView() === 'Plum plan' && !!main()?.querySelector('.exo-stage [data-surface]')?.textContent.includes(ripe) && !(await f.rpc.exo_block({ threadId: 'primary' })).working);
+      console.log(`sent ${JSON.stringify(question)}; Exo's turn finished; page in view ${JSON.stringify(inView())}`);
+    } finally { f.rpc.exo_send = originalSend; }
     if (JSON.stringify(payloads) !== JSON.stringify([{ threadId: 'primary', text: question, page: 'plum' }])) throw new Error('selected-page send payload differs');
     const request = modelRequests(f).filter(r => r.profile === f.setup.profile).at(-1);
-    const user = required(request, "Expected demo element or value").started.findIndex(message => message.role === 'user' && JSON.stringify(message.content).includes(question));
-    if (user < 0 || !required(request, "Expected demo element or value").started.slice(0, user).some(message => message.role === 'system')) throw new Error('Pi did not emit a system update before the question');
+    const asked = modelRequests(f).filter(r => r.profile === f.setup.profile && JSON.stringify(r.started).includes(question)).at(-1);
+    const user = required(asked, "Expected demo element or value").started.findIndex(message => message.role === 'user' && JSON.stringify(message.content).includes(question));
+    if (user < 0 || !required(asked, "Expected demo element or value").started.slice(0, user).some(message => message.role === 'system')) throw new Error('Pi did not emit a system update before the question');
     const context = JSON.stringify(required(request, "Expected demo element or value").messages);
     if (!context.includes('Plum plan') || !context.includes('Pear plan')) throw new Error('model lost surface context');
     const selected = await f.rpc.exo_block({ threadId: 'primary', page: 'plum' }), newer = await f.rpc.exo_block({ threadId: 'primary', page: 'pear' });
-    if (selected.said !== question || selected.words !== answer(question) || newer.said !== 'draw pear: Pear plan' || newer.words !== answer('draw pear: Pear plan')) throw new Error('public page association differs');
+    if (selected.said !== question || selected.words !== '' || newer.said !== 'draw pear: Pear plan' || newer.words !== answer('draw pear: Pear plan')) throw new Error('public page association differs');
     console.log('Pi public message_start: system update -> question; selected-page RPC payload and both page associations verified; full thread context retained');
     // #215: the page the question came from is made current before Exo's context is built, so the model's stage names it.
     const modelStage = [...context.matchAll(/EXOSURFACE revision \d+\. Stage: ([^.]+)\./g)].at(-1)?.[1];
     const nativeStage = (await f.rpc.workspace({ deployment: 'main', cursor: null })).delivery.checkpoint?.layout?.focus;
     console.log(`current page before Exo's context: model stage ${JSON.stringify(modelStage)}, native stage ${JSON.stringify(nativeStage)}`);
     ok &&= modelStage === 'plum' && nativeStage === 'plum';
-    show('after the question (draws nothing)', 'Plum plan', question, question);
+    console.log(`  kept page carries the answer: ${main()?.querySelector('.exo-stage [data-surface]')?.textContent.includes(ripe) ? 'yes' : 'NO'}`);
+    show('after the question (answered on the kept page)', 'Plum plan', question, '');
     await until('the page to take a press', idle);
     fireEvent.click(view.getByRole('button', { name: 'Pick plums' }));
     const line = '▸ Plum plan · Pick plums';
@@ -489,6 +542,86 @@ async function exoBlockSentPage() {
   }
 }
 
+// #297 (spec E11, acceptance-reply-through-page): Exo answers through the page. On a page, the person asks something the
+// scripted model first answers only in words; the pages extension sends that ending back, and Exo answers on a page and ends
+// with no words. Then a model that only ever answers in words: sent back twice, then its words show as a last resort and the
+// activity records the miss. The journal and the rendered view, as the person sees them.
+async function replyThroughPage() {
+  const f = await liveFixture();
+  const week = 'What does the week look like?', garden = 'Where should the tomatoes go?', saturday = 'Is Saturday still free?';
+  const words = 'Yes, Saturday still works: nothing else is booked that day.';
+  // The fake model's scripted answers (test/mock-bb.ts): a page with no closing words; words first, then a page; words only.
+  writeFileSync(join(f.optchatHome, 'answers.json'), JSON.stringify({ [week]: 'page: Week plan |  | Monday: dentist at 9 ; Friday: day off', [garden]: 'ask: Garden beds |  | Tomatoes along the south fence ; Basil between the tomatoes', [saturday]: `words: ${words}` }));
+  const ownerProcess = await owner(f), host = bridge(f);
+  f.provider.deliver = (threadId, text) => { host.send(threadId, text); };
+  const start = z.object({ error: z.object({ message: z.string() }).optional() }).parse(await host.start('primary')); if (start.error) throw new Error(start.error.message);
+  const { kit, app, close } = await renderedApp(), { fireEvent } = kit.testing;
+  const view = kit.renderSlot(required(app.navPanels.find(p => p.path === 'surface'), "Expected demo element or value"), { subPath: '' }, { rpc: f.rpc });
+  const main = () => view.container.querySelector('main'), input = () => view.container.querySelector('form[aria-label="Message Exo"] textarea');
+  const said = () => main()?.querySelector('section[aria-label="Exo"] [data-exo-said]')?.textContent ?? '', reply = () => (main() ? exoReply(required(main(), "Expected demo element or value")) : null)?.textContent ?? '';
+  const working = () => !!main()?.querySelector('section[aria-label="Exo"] [role="status"]');
+  const inView = () => [...(main()?.querySelectorAll('.exo-stage [data-surface]') ?? [])].map(s => s.getAttribute('aria-label')).join(', ');
+  const pageText = () => main()?.querySelector('.exo-stage [data-surface]')?.textContent ?? '';
+  const until = waiter(() => `in view ${inView()}; bubble ${JSON.stringify(said())}; block ${JSON.stringify(reply())}`);
+  const session = () => required(z.array(z.object({ profile: z.string(), sessionFile: z.string() })).parse(f.piRuns()).find(r => r.profile === f.setup.profile), 'Expected the primary Pi run').sessionFile;
+  // The events of the person's latest message's turn in Pi's journal, in order: Exo's endings (its final words, none for no
+  // words), its tool steps, and the pages extension's refusals and misses (spec E11). Each line Pi wrote is validated as the
+  // record this demo reads; an incompatible one fails naming its line.
+  type TurnEvent = { kind: 'ends'; words: string } | { kind: 'tool' } | { kind: 'tool result'; tool: string } | { kind: 'refused' } | { kind: 'miss' };
+  const turnLog = (message: string): TurnEvent[] => {
+    const file = session(), entries = readFileSync(file, 'utf8').trim().split('\n').map((line, i) => {
+      try { return journalEntry(line); } catch (e) { throw new Error(`Pi journal ${file} line ${String(i + 1)} is not a record this demo reads: ${e instanceof Error ? e.message : String(e)}`); }
+    });
+    const from = entries.map(e => e.type === 'message' && e.message.role === 'user' && JSON.stringify(e.message.content).includes(message)).lastIndexOf(true);
+    return entries.slice(from + 1).flatMap((e): TurnEvent[] => {
+      if (e.type === 'custom' || e.type === 'custom_message') return e.customType === 'exosurface-reply-refused' ? [{ kind: 'refused' }] : e.customType === 'exosurface-reply-miss' ? [{ kind: 'miss' }] : [];
+      if (e.type !== 'message') return [];
+      if (e.message.role === 'toolResult') return [{ kind: 'tool result', tool: e.message.toolName }];
+      if (e.message.role !== 'assistant') return [];
+      if (e.message.stopReason === 'toolUse') return [{ kind: 'tool' }];
+      return [{ kind: 'ends', words: e.message.content.flatMap(c => c.type === 'text' && 'text' in c ? [c.text] : []).join('') }];
+    });
+  };
+  const describe = (e: TurnEvent) => e.kind === 'ends' ? `Exo ends with ${e.words ? JSON.stringify(e.words) : 'no words'}` : e.kind === 'tool' ? 'Exo calls a tool' : e.kind === 'tool result' ? `${e.tool} result` : `exosurface-reply-${e.kind}`;
+  const count = (log: TurnEvent[], kind: TurnEvent['kind']) => log.filter(e => e.kind === kind).length;
+  const endings = (log: TurnEvent[]) => log.flatMap(e => e.kind === 'ends' ? [e.words] : []);
+  const send = async (text: string, page: string) => {
+    await until('the input', () => !!input() && !control(input()).disabled && !working());
+    fireEvent.change(required(input(), "Expected demo element or value"), { target: { value: text } }); fireEvent.click(view.getByRole('button', { name: 'Send' }));
+    await until(`Exo's finished turn on ${JSON.stringify(text)}`, async () => { const b = await f.rpc.exo_block({ threadId: 'primary' }); return said() === text && !working() && inView() === page && !b.working && reply().trim() === b.words.trim(); });
+    console.log(`sent ${JSON.stringify(text)}; Exo's turn finished`);
+    for (const event of turnLog(text)) console.log(`  journal: ${describe(event)}`);
+    console.log(`  page in view: ${JSON.stringify(inView())}`);
+    console.log(`  Exo block bubble: ${JSON.stringify(said())}`);
+    console.log(`  Exo block words: ${reply() ? JSON.stringify(reply().trim()) : 'none'}`);
+  };
+  try {
+    // Behaviour only (the journal's tool steps above are diagnostic): how many endings went back, which words were refused
+    // and never shown, what the page in view carries, and the bounded miss.
+    // The page in view renders its content after its title: wait for the answer on it, bounded, before reading the screen.
+    const carries = async (text: string) => { try { await until(`${JSON.stringify(text)} on the page in view`, () => pageText().includes(text), 10000); return true; } catch { return false; } };
+    await send(week, 'Week plan');
+    const weekLog = turnLog(week), weekCarried = await carries('Monday: dentist at 9');
+    let ok = reply() === '' && count(weekLog, 'refused') === 0 && count(weekLog, 'miss') === 0 && endings(weekLog).at(-1) === '' && weekCarried;
+    await send(garden, 'Garden beds');
+    const first = 'In words: Garden beds.';
+    const sentBack = turnLog(garden), gardenCarried = await carries('Tomatoes along the south fence');
+    console.log(`  words-only ending sent back: ${String(count(sentBack, 'refused'))} time(s); shown on screen: ${view.container.textContent.includes(first) ? 'YES' : 'no'}; page carries the answer: ${gardenCarried ? 'yes' : 'NO'}`);
+    ok &&= count(sentBack, 'refused') === 1 && count(sentBack, 'miss') === 0 && endings(sentBack).at(0) === first && endings(sentBack).at(-1) === ''
+      && reply() === '' && !view.container.textContent.includes(first) && gardenCarried;
+    await send(saturday, 'Garden beds');
+    const miss = turnLog(saturday);
+    console.log(`  last resort: sent back ${String(count(miss, 'refused'))} time(s), miss recorded: ${miss.at(-1)?.kind === 'miss' ? 'yes' : 'NO'}`);
+    ok &&= count(miss, 'refused') === 2 && count(miss, 'miss') === 1 && miss.at(-1)?.kind === 'miss' && endings(miss).length === 3 && endings(miss).every(w => w === words) && reply().trim() === words;
+    if (!ok) throw new Error('reply-through-page failed');
+  } finally {
+    view.unmount(); close();
+    for (const child of [host.child, ownerProcess]) { child.kill('SIGTERM'); if (child.exitCode === null) await new Promise(r => child.once('close', r)); }
+    await new Promise(r => setTimeout(r, 1000));
+    rmSync(f.root, { recursive: true, force: true });
+  }
+}
+
 // #80: the rendered surface view with a drawn page: where the input sits, what its width follows, and where the fade over the
 // content beneath it starts. Read from computed styles (test/app-render.ts); jsdom does no layout, so true layout and paint
 // are the owner's RDP walkthrough.
@@ -499,7 +632,7 @@ async function inputFloats() {
   const { kit, app, close } = await renderedApp(), { fireEvent } = kit.testing;
   const view = kit.renderSlot(required(app.navPanels.find(p => p.path === 'surface'), "Expected demo element or value"), { subPath: '' }, { rpc: f.rpc });
   const main = () => view.container.querySelector('main'), form = () => view.container.querySelector('form[aria-label="Message Exo"]');
-  const input = () => form()?.querySelector('textarea'), reply = () => view.container.querySelector('section[aria-label="Exo"] [data-exo-reply]');
+  const input = () => form()?.querySelector('textarea'), reply = () => exoReply(view.container);
   const until = waiter();
   const name = (el: Element | null) => el === main() ? 'the scrolling surface (main "Exo")' : el?.matches('form') ? 'the input itself' : el ? `the page's column (max-width ${getComputedStyle(el).maxWidth})` : 'the window';
   try {
@@ -574,7 +707,7 @@ async function autoName() {
   const start = await host.start('primary'); if (start.error) throw new Error(start.error.message);
   const { kit, app, close } = await renderedApp(), { fireEvent } = kit.testing;
   const view = kit.renderSlot(required(app.navPanels.find(p => p.path === 'surface'), "Expected demo element or value"), { subPath: '' }, { rpc: f.rpc });
-  f.realtime.deliver = (channel, payload) => { void view.emitRealtime(channel, payload); };
+  const emit = inOrder(view); f.realtime.deliver = (channel, payload) => { void emit(channel, payload); };
   const sidebar = () => view.container.querySelector('nav[aria-label="Surfaces"]');
   const entries = () => [...(sidebar()?.querySelectorAll('li') ?? [])].map(li => li.textContent);
   const title = () => view.container.querySelector('main h1')?.textContent ?? null;
@@ -645,7 +778,7 @@ async function rename() {
   const start = await host.start('primary'); if (start.error) throw new Error(start.error.message);
   const { kit, app, close } = await renderedApp(), { fireEvent } = kit.testing;
   const view = kit.renderSlot(required(app.navPanels.find(p => p.path === 'surface'), "Expected demo element or value"), { subPath: '' }, { rpc: f.rpc });
-  f.realtime.deliver = (channel, payload) => { void view.emitRealtime(channel, payload); };
+  const emit = inOrder(view); f.realtime.deliver = (channel, payload) => { void emit(channel, payload); };
   const sidebar = () => view.container.querySelector('nav[aria-label="Surfaces"]');
   const entries = () => [...(sidebar()?.querySelectorAll('li') ?? [])].map(li => li.textContent);
   const title = () => view.container.querySelector('main h1')?.textContent ?? null;
@@ -794,15 +927,20 @@ async function activityLine() {
 }
 
 // #85 (spec E9, amends E4): the same multi-step send from the rendered surface view. Prints the Exo block's text each time it
-// changes while Exo works, then what the block shows once the turn ends: the reply alone, no activity line.
+// changes while Exo works, then once the turn ends: no activity line, and the page in view carrying Exo's answer (#297).
 async function activityBlock() {
-  const f = await liveFixture(), ownerProcess = await owner(f), host = bridge(f);
+  const f = await liveFixture();
+  // #297: after its steps Exo answers on a page (the scripted model, test/mock-bb.ts) and ends with no words.
+  const answer = 'Beds along the south fence';
+  writeFileSync(join(f.optchatHome, 'answers.json'), JSON.stringify({ 'steps: garden': `page: Garden note |  | ${answer}` }));
+  const ownerProcess = await owner(f), host = bridge(f);
   f.provider.deliver = (threadId, text) => { host.send(threadId, text); };
   const t0 = Date.now(), at = () => `${String(Date.now() - t0).padStart(6)}ms`;
   const { kit, app, close } = await renderedApp(), { fireEvent } = kit.testing;
   const view = kit.renderSlot(required(app.navPanels.find(p => p.path === 'surface'), "Expected demo element or value"), { subPath: '' }, { rpc: f.rpc });
-  const reply = () => view.container.querySelector('section[aria-label="Exo"] [data-exo-reply]'), status = () => reply()?.querySelector('[role="status"]');
+  const reply = () => exoReply(view.container), status = () => reply()?.querySelector('[role="status"]');
   const input = () => view.container.querySelector('form[aria-label="Message Exo"] textarea'), until = waiter();
+  const page = () => view.container.querySelector('.exo-stage [data-surface]')?.textContent ?? '';
   try {
     writeFileSync(join(f.vault, 'garden.md'), '# The garden\n');
     const start = await host.start('primary'); if (start.error) throw new Error(start.error.message);
@@ -816,12 +954,12 @@ async function activityBlock() {
       if (shown !== last) { last = shown; console.log(`${at()}  Exo block: ${JSON.stringify(shown)}${!status() ? '' : shown === 'Reading your message' ? ' (activity line: the first step, before any model event)' : ' (activity line)'}${status() ? `, shimmer: ${getComputedStyle(required(required(status(), "Expected demo element or value").firstElementChild ?? status(), "Expected demo element or value")).animation}` : ''}`); }
       return status() ? shown : undefined;
     };
-    const lines = await stepsShown(f, 'garden', line, () => !status() && !!reply()?.textContent);
+    const lines = await stepsShown(f, 'garden', line, () => !status() && page().includes(answer));
     line();
-    const after = required(reply(), "Expected demo element or value").textContent, survived = !!status();
-    console.log(`${at()}  turn ended: Exo block ${JSON.stringify(after)}, activity line: ${survived ? 'STILL SHOWN' : 'none'}`);
+    const after = reply()?.textContent ?? '', survived = !!status(), carried = page().includes(answer);
+    console.log(`${at()}  turn ended: activity line: ${survived ? 'STILL SHOWN' : 'none'}; page in view carries the answer (${JSON.stringify(answer)}): ${carried ? 'yes' : 'NO'}; closing words: ${after ? JSON.stringify(after) : 'none'}`);
     if (new Set(lines).size < 2) throw new Error(`activity-block failed: the line never changed (${lines.length} line(s))`);
-    if (survived || after !== `Exo (${f.setup.profile}): ${text}`) throw new Error('activity-block failed: the line survived the reply, or no reply');
+    if (survived || !carried || after !== '') throw new Error('activity-block failed: the line survived the turn, or the page does not carry the answer');
   } finally {
     view.unmount(); close();
     const pis = f.piRuns().map(r => r.pid); for (const pid of pis) reapOnExit(pid);
@@ -961,12 +1099,22 @@ async function pressToTop() {
   const { kit, app, close, browser } = await renderedApp(), { fireEvent } = kit.testing;
   const view = kit.renderSlot(required(app.navPanels.find(p => p.path === 'surface'), "Expected demo element or value"), { subPath: '' }, { rpc: f.rpc });
   const main = () => view.container.querySelector('main'), input = () => view.container.querySelector('form[aria-label="Message Exo"] textarea');
-  const said = () => view.container.querySelector('section[aria-label="Exo"] [data-exo-said]'), reply = () => view.container.querySelector('section[aria-label="Exo"] [data-exo-reply]');
+  const said = () => view.container.querySelector('section[aria-label="Exo"] [data-exo-said]'), reply = () => exoReply(view.container);
   const book = () => [...required(main(), "Expected demo element or value").querySelectorAll('[data-surface] button')].find(b => b.textContent.trim() === 'Book');
   const until = waiter(() => `page: ${main()?.textContent}`);
   const idle = () => !!(!!input() && !control(input()).disabled && reply()?.textContent !== 'Exo is working on this page…' && book() && !required(book(), "Expected demo element or value").closest('[inert]'));
   const sendText = async (text: string) => { fireEvent.change(required(input(), "Expected demo element or value"), { target: { value: text } }); fireEvent.click(view.getByRole('button', { name: 'Send' })); await until(`the reply to ${JSON.stringify(text)}`, () => !!(said()?.textContent === text && reply()?.textContent.endsWith(`: ${text}`))); };
-  const press = async (who: string) => { fireEvent.input(required(required(main(), "Expected demo element or value").querySelector('[data-surface] input'), "Expected demo element or value"), { target: { value: who } }); fireEvent.click(required(book(), "Expected demo element or value")); await until(`the reply to the press (Who: ${who})`, () => !!reply()?.textContent.includes('▸') && required(reply(), "Expected demo element or value").textContent.includes(who)); };
+  // After a press and Exo's finished turn (#297, acceptance-press-to-top): the top of the page in view, the button's label as
+  // the person's bubble, and Exo's answer to the press below it as part of the page (inside it, under its title).
+  const answered: boolean[] = [];
+  const press = async (who: string) => {
+    fireEvent.input(required(required(main(), "Expected demo element or value").querySelector('[data-surface] input'), "Expected demo element or value"), { target: { value: who } }); fireEvent.click(required(book(), "Expected demo element or value"));
+    await until(`the reply to the press (Who: ${who})`, () => !!reply()?.textContent.includes('▸') && required(reply(), "Expected demo element or value").textContent.includes(who));
+    const page = required(main(), "Expected demo element or value").querySelector('.exo-stage [data-surface]'), heading = page?.querySelector('h1, h2, h3'), words = required(reply(), "Expected demo element or value");
+    const right = said()?.textContent === 'Book' && required(main(), "Expected demo element or value").scrollTop === 0 && !!page?.contains(words) && !!heading && !!(heading.compareDocumentPosition(words) & Node.DOCUMENT_POSITION_FOLLOWING);
+    console.log(`  after the press: bubble ${JSON.stringify(said()?.textContent)}, at the top: ${required(main(), "Expected demo element or value").scrollTop === 0 ? 'yes' : 'NO'}, Exo's answer drawn in the page under its title: ${page?.contains(words) ? 'yes' : 'NO'}`);
+    answered.push(right);
+  };
   // One step: scrolled below the first screen, act, then print what the surface asked its scroll container for.
   const results: string[] = [];
   const step = async (what: string, act: () => Promise<void>) => {
@@ -988,7 +1136,7 @@ async function pressToTop() {
     await step('press Book', () => press('Lin'));
     await step('send "and Sunday"', () => sendText('and Sunday'));
     const eased = '[{"top":0,"behavior":"smooth"}]', instant = '[{"top":0,"behavior":"auto"}]';
-    const ok = results.join('|') === [eased, eased, instant, instant].join('|');
+    const ok = results.join('|') === [eased, eased, instant, instant].join('|') && answered.length === 2 && answered.every(Boolean);
     console.log(`press and send through the one scroll to top: ${ok ? 'yes (smooth, then auto under reduced motion)' : 'NO'}`);
     if (!ok) throw new Error('press-to-top failed');
   } finally {
@@ -1014,7 +1162,7 @@ async function pressBubble() {
   const { kit, app, close } = await renderedApp(), { fireEvent } = kit.testing;
   const view = kit.renderSlot(required(app.navPanels.find(p => p.path === 'surface'), "Expected demo element or value"), { subPath: '' }, { rpc: f.rpc });
   const main = () => view.container.querySelector('main'), input = () => view.container.querySelector('form[aria-label="Message Exo"] textarea');
-  const block = () => view.container.querySelector('section[aria-label="Exo"]'), said = () => block()?.querySelector('[data-exo-said]'), reply = () => block()?.querySelector('[data-exo-reply]');
+  const block = () => view.container.querySelector('section[aria-label="Exo"]'), said = () => block()?.querySelector('[data-exo-said]'), reply = () => exoReply(view.container);
   const label = 'Keep — later · Book', book = () => [...required(main(), "Expected demo element or value").querySelectorAll('[data-surface] button')].find(b => b.textContent.trim() === label);
   const until = waiter(() => `page: ${main()?.textContent}`);
   try {
@@ -1026,7 +1174,7 @@ async function pressBubble() {
     fireEvent.input(required(required(main(), "Expected demo element or value").querySelector('[data-surface] input'), "Expected demo element or value"), { target: { value: 'Ada' } });
     fireEvent.click(required(book(), "Expected demo element or value"));
     await until('Exo\'s reply to the press', () => !!reply()?.textContent.includes('▸') && required(reply(), "Expected demo element or value").textContent.includes('Ada'));
-    const bubble = required(said(), "Expected demo element or value").textContent, right = rightAligned(required(said(), "Expected demo element or value")), below = !!(required(said(), "Expected demo element or value").compareDocumentPosition(required(reply(), "Expected demo element or value")) & Node.DOCUMENT_POSITION_FOLLOWING), plain = !boxed(required(reply(), "Expected demo element or value"), required(block(), "Expected demo element or value"));
+    const bubble = required(said(), "Expected demo element or value").textContent, right = rightAligned(required(said(), "Expected demo element or value")), below = !!(required(said(), "Expected demo element or value").compareDocumentPosition(required(reply(), "Expected demo element or value")) & Node.DOCUMENT_POSITION_FOLLOWING), plain = !inBox(required(reply(), "Expected demo element or value"));
     console.log(`bubble ${JSON.stringify(bubble)}  (${right ? 'right-aligned as the person\'s' : 'NOT right-aligned'})`);
     console.log(`reply  ${JSON.stringify(required(reply(), "Expected demo element or value").textContent)}  (${below ? 'below the bubble' : 'NOT below the bubble'}, ${plain ? 'plain text, no box' : 'IN A BOX'})`);
     console.log(`bubble equals the button's label ${JSON.stringify(label)}: ${bubble === label ? 'yes' : 'NO'}`);
@@ -1103,7 +1251,7 @@ async function sidebarLayout() {
   const start = await host.start('primary'); if (start.error) throw new Error(start.error.message);
   const { kit, app, close } = await renderedApp(), { fireEvent } = kit.testing;
   const view = kit.renderSlot(required(app.navPanels.find(p => p.path === 'surface'), "Expected demo element or value"), { subPath: '' }, { rpc: f.rpc });
-  f.realtime.deliver = (channel, payload) => { void view.emitRealtime(channel, payload); };
+  const emit = inOrder(view); f.realtime.deliver = (channel, payload) => { void emit(channel, payload); };
   const nav = () => view.container.querySelector('nav[aria-label="Surfaces"]');
   const entries = () => [...(nav()?.querySelectorAll('li') ?? [])].map(li => li.textContent);
   const until = waiter(() => `sidebar ${entries().join(', ')}`);
@@ -1188,7 +1336,7 @@ async function sidebarLayout() {
   }
 }
 
-const SCENARIOS: Record<string, () => Promise<void>> = { 'sidebar-layout': sidebarLayout, 'first-run': firstRun, settings, 'one-tab': oneTab, 'press-notes': pressNotes, 'press-bubble': pressBubble, 'press-to-top': pressToTop, 'bad-arguments': badArguments, 'parallel-threads': parallelThreads, 'new-surface': newSurface, 'exo-block': exoBlock, parallel, opening, 'one-page': onePage, 'exo-block-own-page': exoBlockOwnPage, 'exo-block-sent-page': exoBlockSentPage, 'second-bundle': secondBundle, 'input-floats': inputFloats, 'auto-name': autoName, rename, 'activity-line': activityLine, 'activity-block': activityBlock };
+const SCENARIOS: Record<string, () => Promise<void>> = { 'sidebar-layout': sidebarLayout, 'first-run': firstRun, settings, 'one-tab': oneTab, 'press-notes': pressNotes, 'press-bubble': pressBubble, 'press-to-top': pressToTop, 'bad-arguments': badArguments, 'parallel-threads': parallelThreads, 'new-surface': newSurface, 'exo-block': exoBlock, parallel, opening, 'one-page': onePage, 'exo-block-own-page': exoBlockOwnPage, 'exo-block-sent-page': exoBlockSentPage, 'second-bundle': secondBundle, 'input-floats': inputFloats, 'auto-name': autoName, rename, 'activity-line': activityLine, 'activity-block': activityBlock, 'reply-through-page': replyThroughPage };
 const scenario = SCENARIOS[process.argv[2] ?? ''];
 if (!scenario) { console.error(`usage: demo/surfaces <${Object.keys(SCENARIOS).join('|')}>`); process.exit(2); }
 try { await scenario(); } catch (e) { console.error(e instanceof Error ? e.message : String(e)); process.exitCode = 1; }

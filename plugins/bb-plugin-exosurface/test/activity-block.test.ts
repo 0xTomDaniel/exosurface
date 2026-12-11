@@ -12,7 +12,7 @@ import { join } from 'node:path';
 import { liveFixture, owner, bridge, stepsShown } from './mock-bb.ts';
 import { waiter, settled } from './wait.ts';
 import { reapOnExit } from './reap.ts';
-import { renderedApp, declared, keyframed, animation, gradientStops, themeColor, contrast, toOklab } from './app-render.ts';
+import { exoReply, renderedApp, declared, keyframed, animation, gradientStops, themeColor, contrast, toOklab } from './app-render.ts';
 
 const f = await liveFixture();
 const ownerProcess = await owner(f);
@@ -33,7 +33,7 @@ after(async () => {
   else throw new Error(`fixture processes still running; fixture kept at ${f.root}`);
 });
 
-const reply = () => view.container.querySelector('section[aria-label="Exo"] [data-exo-reply]') as HTMLElement | null;
+const reply = () => exoReply(view.container);
 const status = () => reply()?.querySelector('[role="status"]') as HTMLElement | null;
 const input = () => view.container.querySelector('form[aria-label="Message Exo"] textarea') as HTMLTextAreaElement | null;
 const until = waiter(() => `Exo block: ${reply()?.textContent}`);

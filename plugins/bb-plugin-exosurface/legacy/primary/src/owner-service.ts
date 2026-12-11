@@ -72,7 +72,8 @@ function outgoing(lane: Lane, event: any, checkpoint?: number) {
  * reasoning and tool steps, cleared at its end. True when the line changed. */
 function noteActivity(lane: Lane, e: any) {
   const before = lane.activity, m = e.type === 'message_update' ? e.assistantMessageEvent : undefined;
-  if (e.type === 'agent_start') lane.activity = FIRST_STEP;
+  // A send-back of a words-only ending (spec E11) starts another agent run inside the same activity: the line goes on.
+  if (e.type === 'agent_start') lane.activity ??= FIRST_STEP;
   else if (e.type === 'agent_settled') lane.activity = undefined;
   else if (e.type === 'tool_execution_start') lane.activity = step(String(e.toolName ?? ''), e.args);
   else if (m?.type === 'thinking_start') lane.thinking = '';

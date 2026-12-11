@@ -3,7 +3,7 @@ import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { rmSync } from 'node:fs';
 import { liveFixture, owner, bridge } from './mock-bb.ts';
-import { renderedApp } from './app-render.ts';
+import { exoReply, renderedApp } from './app-render.ts';
 import { waiter } from './wait.ts';
 
 const f = await liveFixture();
@@ -12,7 +12,7 @@ f.provider.deliver = (threadId, text) => { host.send(threadId, text); };
 assert.equal((await host.start('primary')).error, undefined);
 const { kit, app, close } = await renderedApp(), { fireEvent } = kit.testing;
 const view = kit.renderSlot(app.navPanels.find((p: { path: string }) => p.path === 'surface'), { subPath: '' }, { rpc: f.rpc });
-const reply = () => view.container.querySelector('[data-exo-reply]')?.textContent;
+const reply = () => exoReply(view.container)?.textContent;
 const until = waiter(() => view.container.textContent ?? '');
 const workspace = () => f.rpc.workspace({ deployment: 'main', cursor: null });
 async function send(text: string) {
