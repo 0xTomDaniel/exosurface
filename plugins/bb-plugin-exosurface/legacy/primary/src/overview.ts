@@ -1,6 +1,6 @@
 import { existsSync } from 'node:fs';
 import { join } from 'node:path';
-import { HOME, binding, feedback, load, runs, save } from './state.ts';
+import { HOME, binding, bindingSchema, feedback, load, runs, save } from './state.ts';
 
 import { z } from 'zod';
 const threadSchema = z.object({ id: z.string(), providerId: z.string(), title: z.string().nullable(),
@@ -8,8 +8,6 @@ const threadSchema = z.object({ id: z.string(), providerId: z.string(), title: z
 const laneSchema = z.object({ ready: z.boolean().optional(), streaming: z.boolean().optional() });
 const ownerSchema = laneSchema.extend({ threadId: z.string().optional(), ownerPid: z.number().optional(),
   threads: z.record(z.string(), laneSchema).optional() });
-const bindingSchema = z.object({ runtimeKind: z.string().optional(), profile: z.string().optional(), childId: z.string().optional(),
-  commands: z.array(z.object({ name: z.string() })).optional() });
 const feedbackSchema = z.object({ statuses: z.record(z.string(), z.string()), notifications: z.array(z.object({
   id: z.string(), text: z.string(), type: z.string() })) });
 const feedbackEventSchema = z.union([

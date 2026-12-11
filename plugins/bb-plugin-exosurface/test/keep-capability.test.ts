@@ -9,6 +9,7 @@ import { join } from 'node:path';
 import { liveFixture, modelRequests, PLUGIN } from './mock-bb.ts';
 import { settled } from './wait.ts';
 import { reaped, PARENT_WATCH } from './reap.ts';
+import { boundPath, offeredContext, prop } from '../legacy/surface/src/workspace.ts';
 
 void test('acceptance-keep #199: retained page Keep and edits refuse before a turn when workspace-data is absent', async () => {
   const f = await liveFixture();
@@ -43,8 +44,8 @@ void test('acceptance-keep #199: retained page Keep and edits refuse before a tu
     await client!.send('prompt', { message: `call: ${JSON.stringify({ baseRevision: 0, snapshot })}` });
     assert.ok(await settled(async () => (await workspace()).revision === 1 && !(await client!.send('get_state')).isStreaming, 25000, 25));
     const drawn = (await workspace()).delivery.checkpoint;
-    const button = drawn.messages.flatMap((m: { updateComponents?: { components: { action?: { event?: { context: Record<string, { path: string }> } } }[] } }) => m.updateComponents?.components ?? []).find((n: { action?: { event?: unknown } }) => n.action?.event);
-    const path = button.action.event.context.note.path;
+    const button = drawn.messages.flatMap((m) => m.updateComponents?.components ?? []).find((n) => prop(n.action, 'event'));
+    const path = required(boundPath(offeredContext(button).find(([key]) => key === 'note')?.[1]), 'the note binding');
     const requestCount = modelRequests(f).length, eventCount = events.length;
     assert.deepEqual(await f.rpc.edit({ threadId: 'primary', revision: 1, surfaceId: 'plum', updates: [{ path, value: 'Saved while on' }], mutationId: crypto.randomUUID() }), { revision: 2 });
     assert.ok(JSON.stringify((await workspace()).delivery.checkpoint).includes('Saved while on'));

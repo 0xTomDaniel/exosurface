@@ -7,7 +7,7 @@ export const MAX_OWNER_COMMAND_UNITS=20000;
 export function assertOwnerCommand(request:unknown){
  if(JSON.stringify(request).length>MAX_OWNER_COMMAND_UNITS)throw Error(`Page command exceeds ${String(MAX_OWNER_COMMAND_UNITS)} serialized UTF-16 units. Nothing was changed or sent.`);
 }
-export interface DataRequest {revision:number;surfaceId:string;updates:{path:string;value?:unknown}[];mutationId:string;source:'edit'|'press';keep?:true}
+export interface DataRequest {revision:number;surfaceId:string;updates:{path:string;value?:unknown}[];mutationId:string;source:'edit'|'press';keep?:true|undefined}
 export function planData(current:Snapshot,r:DataRequest){
  assertOwnerCommand(r);
  if(r.revision!==current.revision)throw Error(`stale_revision ${String(current.revision)}`);
@@ -25,7 +25,7 @@ export function planRestore(current:Snapshot|null,v:Version,r:{surfaceId:string;
  assertOwnerCommand(r);
  if(!/^[0-9a-f-]{36}$/.test(r.mutationId)||typeof r.surfaceId!=='string'||!Number.isInteger(r.revision)||!Array.isArray(r.updates)||r.updates.length>16)throw Error('Invalid bring-back');
  const old=versionSnapshot(v),bindings=inputBindings(old,r.surfaceId);
- const data=structuredClone(old.messages.find(m=>m.updateDataModel)?.updateDataModel.value??{});
+ const data=structuredClone(old.messages.find(m=>m.updateDataModel)?.updateDataModel?.value??{});
  for(const u of r.updates){const n=bindings.get(u.path);if(!n)throw Error('Only offered inputs can be edited');const keys=String(u.path).split('/').slice(1);let o:any=data;keys.slice(0,-1).forEach(k=>{o[k]??={};o=o[k];});o[keys.at(-1)!]=validateInput(n,u.value);}
  const body=old.messages.filter(m=>m.createSurface||m.updateComponents);
  const msgs=[...(current&&moduleIds(current).includes(r.surfaceId)?[{version:'v0.9.1',deleteSurface:{surfaceId:r.surfaceId}}]:[]),...body,{version:'v0.9.1',updateDataModel:{surfaceId:r.surfaceId,path:'/',value:data}}];

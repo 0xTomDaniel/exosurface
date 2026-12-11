@@ -6,7 +6,7 @@ import { existsSync, watch, readFileSync, writeFileSync, rmSync, readdirSync } f
 import { join } from 'node:path';
 import { homedir } from 'node:os';
 import { mkdirSync } from 'node:fs';
-import { load, CANONICAL_MODEL, CLONE_HOME } from './src/state.ts';
+import { load, CLONE_HOME } from './src/state.ts';
 import { CATALOG, actionSchema, validateAction, validateSnapshot, deltaSchema } from './src/workspace.ts';
 import { describePress, pressedLabel, boundUpdates } from './src/canvas-memory.ts';
 import { canvasDataViaOwner, restoreViaOwner, pressViaOwner } from './src/canvas-client.ts';
@@ -21,6 +21,7 @@ const observerSchema=z.object({id:z.string(),route:z.enum(['sidecar','direct']),
 const compositionSchema=z.object({configured:z.boolean(),surfaceId:z.string().nullable(),candidateCount:z.number(),running:z.boolean(),lastRun:z.object({id:z.string(),mode:z.string(),status:z.string(),elapsedMs:z.number().optional(),calls:z.number().optional(),costUsd:z.number().nullable().optional()}).nullable()});
 const statusSchema=z.object({threadId:z.string().nullable(),ready:z.boolean(),streaming:z.boolean(),revision:z.number(),delivery:deliverySchema,composition:compositionSchema,observer:observerSchema.nullable()});
 const eventSchema=z.object({version:z.literal('v0.9.1'),action:actionSchema}).strict();
+const canonicalBinding=z.object({runtimeKind:z.literal('canonical')});
 const versionRef=z.object({surface:z.string().max(80),revision:z.number().int().nonnegative()}).strict();
 const pendingSchema=z.object({deployment:z.enum(['clone','main']).default('clone'),threadId:z.string(),surface:z.string(),revision:z.number().int(),title:z.string(),at:z.string(),updates:z.array(z.object({path:z.string().max(160),value:z.any()}).strict()).max(16)}).strict();
 // Two deployments of the same surface: the isolated clone and the primary Exo session. Each has its own state folder
@@ -92,9 +93,9 @@ export default function plugin(bb:BbPluginApi, registerRpc = bb.rpc.register.bin
     const followed=new Map<string,ReturnType<typeof watch>[]>();let fail:(e:unknown)=>void=()=>{};
     const follow=(threadId:string)=>{const d=followed.has(threadId)?null:boundDeployment(threadId);if(!d||signal.aborted)return;
       mkdirSync(join(d.home,'workspace'),{recursive:true,mode:0o700});mkdirSync(join(d.home,'owner'),{recursive:true,mode:0o700});
-      followed.set(threadId,[watch(join(d.home,'workspace'),()=> { schedule(threadId); }),watch(join(d.home,'owner'),(_event,name)=>{if(name==='state.json')schedule(threadId);})]);
-      for(const x of followed.get(threadId)!)x.on('error',e=> { fail(e); });};
-    const w=watch(root,(_event,name)=>{const threadId=String(name??'');if(!threadId)return;follow(threadId);schedule(threadId);});
+      const ws=[watch(join(d.home,'workspace'),()=> { schedule(threadId); }),watch(join(d.home,'owner'),(_event,name)=>{if(name==='state.json')schedule(threadId);})];followed.set(threadId,ws);
+      for(const x of ws)x.on('error',e=> { fail(e); });};
+    const w=watch(root,(_event,name)=>{const threadId=name??'';if(!threadId)return;follow(threadId);schedule(threadId);});
     for(const threadId of readdirSync(root))follow(threadId);
     let abort:()=>void=()=>{};
     try{await new Promise<void>((resolve,reject)=>{abort=resolve;fail=reject;w.on('error',reject);signal.addEventListener('abort',abort,{once:true});if(signal.aborted)abort();});}
@@ -110,7 +111,7 @@ export default function plugin(bb:BbPluginApi, registerRpc = bb.rpc.register.bin
       const q=query.toLowerCase();return [...latest.values()].filter(v=>!q||v.title.toLowerCase().includes(q)||v.surface.includes(q)).sort((a,b)=>b.revision-a.revision).slice(0,12)
         .map(v=>{const last=[...all].reverse().find(x=>x.surface===v.surface&&x.action!=='retired'&&x.action!=='withdrawn')!;return {id:`${d.name}|${v.surface}@${String(last.revision)}`,title:last.title,subtitle:new Date(last.at).toLocaleString('en-US',{timeZone:'America/Denver',month:'short',day:'numeric',hour:'numeric',minute:'2-digit'}),icon:'PanelsTopLeft'};});},
     resolve:async itemId=>{
-      const m=SURFACE_ITEM.exec(itemId);if(!m)return {context:''};const d=byName(m[1]??'clone'),surface=m[2],revision=Number(m[3]),st=status(d),all=history(d),v=versionAt(all,surface,revision);if(!v||!st.threadId)return {context:''};
+      const m=SURFACE_ITEM.exec(itemId);if(!m?.[2])return {context:''};const d=byName(m[1]??'clone'),surface=m[2],revision=Number(m[3]),st=status(d),all=history(d),v=versionAt(all,surface,revision);if(!v||!st.threadId)return {context:''};
       const later=all.some(x=>x.surface===surface&&x.revision>v.revision&&x.action!=='retired'&&x.action!=='withdrawn'),live=!!st.workspace?.messages.some(x=>x.createSurface?.surfaceId===surface),p=readPending(d),same=!!p&&p.surface===surface&&p.revision===v.revision;
       const stamp=new Date(v.at).toLocaleString('en-US',{timeZone:'America/Denver',month:'short',day:'numeric',hour:'numeric',minute:'2-digit'});
       const ids=(st.workspace?.messages??[]).flatMap(x=>x.createSurface?[x.createSurface.surfaceId]:[]),stage=st.workspace?.layout?.focus&&ids.includes(st.workspace.layout.focus)?st.workspace.layout.focus:ids.at(-1);
@@ -138,9 +139,9 @@ export default function plugin(bb:BbPluginApi, registerRpc = bb.rpc.register.bin
     surfaceAt:async({threadId,surface,revision})=>{
       const d=deploymentFor(threadId),st=status(d);const all=history(d),v=versionAt(all,surface,revision);if(!v)throw Error(`No version of ${surface} at revision ${String(revision)}`);
       // Current = this is the surface's latest version and it is on the live canvas (no rewind needed, just focus it).
-      const later=all.some(x=>x.surface===surface&&x.revision>v.revision&&x.action!=='retired'&&x.action!=='withdrawn'),live=!!st.workspace?.messages.some((m:any)=>m.createSurface?.surfaceId===surface);
+      const later=all.some(x=>x.surface===surface&&x.revision>v.revision&&x.action!=='retired'&&x.action!=='withdrawn'),live=!!st.workspace?.messages.some(m=>m.createSurface?.surfaceId===surface);
       // On stage = the surface the conversation is on now (layout focus, else the last drawn): only its latest card just loads it.
-      const ids=(st.workspace?.messages??[]).flatMap((m:any)=>m.createSurface?[m.createSurface.surfaceId]:[]),stage=st.workspace?.layout?.focus&&ids.includes(st.workspace.layout.focus)?st.workspace.layout.focus:ids.at(-1);
+      const ids=(st.workspace?.messages??[]).flatMap(m=>m.createSurface?[m.createSurface.surfaceId]:[]),stage=st.workspace?.layout?.focus&&ids.includes(st.workspace.layout.focus)?st.workspace.layout.focus:ids.at(-1);
       return {surface,revision:v.revision,title:v.title,at:v.at,action:v.action,current:live&&!later,onStage:live&&!later&&stage===surface,panel:d.panel,snapshot:versionSnapshot(v)};
     },
     pending:async({threadId,op,version,updates})=>{
@@ -167,7 +168,7 @@ export default function plugin(bb:BbPluginApi, registerRpc = bb.rpc.register.bin
       const work=(async()=>{
         const d=deploymentFor(threadId);let s=status(d);if(!s.ready || s.streaming || !s.workspace)throw new Error('Idle Exo with pages required');
         const bindingFile=join(ownerHome(d),'bindings',`${threadId}.json`),thread=await bb.sdk.threads.get({threadId});
-        if(thread.providerId!==d.providerId||!existsSync(bindingFile)||load(bindingFile).runtimeKind!=='canonical')throw new Error('Wrong Exosurface thread');
+        if(thread.providerId!==d.providerId||!existsSync(bindingFile)||!canonicalBinding.safeParse(load(bindingFile)).success)throw new Error('Wrong Exosurface thread');
         if(s.preview)throw Error('Provisional UI cannot submit actions');
         // Preflight the ENTIRE restore + input commit + verbatim submission before the first mutation.
         let prospective=s.workspace,restoreRequest:{surfaceId:string;revision:number;updates:{path:string;value?:unknown}[];mutationId:string}|undefined;

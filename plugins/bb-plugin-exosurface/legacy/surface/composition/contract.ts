@@ -1,6 +1,6 @@
 // Application vocabulary/IR only. json-render composes; the existing A2UI renderer renders.
 import {z} from 'zod';
-import {CATALOG,applyDelta,moduleIds,moduleNodes,moduleData,checkPath,type Snapshot,type Delta} from '../src/workspace.ts';
+import {CATALOG,applyDelta,moduleIds,moduleNodes,moduleData,checkPath,isRecord,type Snapshot,type Delta} from '../src/workspace.ts';
 export const OFFER='configure_composition', OFFER_ENTRY='exosurface-composition-offer', COMMIT='exosurface-composition-commit', RUN='exosurface-composition-run';
 const id=z.string().regex(/^[a-zA-Z][a-zA-Z0-9_-]{0,47}$/);
 const key={key:id};
@@ -69,7 +69,7 @@ export function mapSpec(o:Offer,spec:Spec,copy:Record<string,string>,current:Sna
  if(!exists)messages.push({version:'v0.9.1',createSurface:{surfaceId,catalogId:CATALOG}});
  const previous=exists?moduleNodes(current,surfaceId):[],changed=nodes.filter(n=>JSON.stringify(previous.find(p=>p.id===n.id))!==JSON.stringify(n));
  if(changed.length)messages.push({version:'v0.9.1',updateComponents:{surfaceId,components:changed}});
- const oldData=exists?moduleData(current,surfaceId):{},data={...o.data,...oldData,copy:{...(oldData?.copy??{}),...copy}};
+ const oldData=exists?moduleData(current,surfaceId):{},oldCopy=oldData?.['copy'],data={...o.data,...oldData,copy:{...(isRecord(oldCopy)?oldCopy:{}),...copy}};
  if(JSON.stringify(oldData)!==JSON.stringify(data))messages.push({version:'v0.9.1',updateDataModel:{surfaceId,path:'/',value:data}});
  // A no-op still has a valid standard message, useful for identical warm comparisons.
  if(!messages.length)messages.push({version:'v0.9.1',updateDataModel:{surfaceId,path:'/copy',value:data.copy}});

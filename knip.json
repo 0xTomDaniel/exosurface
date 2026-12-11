@@ -11,7 +11,8 @@
         "scripts/lint.ts",
         "scripts/codemods/*.ts",
         "scripts/check-languages.ts",
-        "scripts/own-tool-paths.ts"
+        "scripts/own-tool-paths.ts",
+        "scripts/scenario-parity.ts"
       ],
       "project": [
         "scripts/**/*.ts"

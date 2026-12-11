@@ -1,6 +1,6 @@
 // Jev chooses generic composition over the ORIGINAL semantic hierarchy.
 // Code owns coverage, parentage and source order. No prepared page archetypes.
-import type{Provider}from'../composition/provider.ts';import{CATALOG,moduleNodes,moduleData,type Snapshot,type Delta}from'../src/workspace.ts';
+import type{Provider}from'../composition/provider.ts';import{CATALOG,moduleNodes,moduleData,boundPath,type Snapshot,type Delta}from'../src/workspace.ts';
 import{nodes,documentState,digest,reconstruct,type Document,type Section,type Hints}from'./document.ts';
 const q=(instructions:string,criteria:Record<string,string>)=>({type:'choice'as const,instructions,criteria});
 export type DocumentPlan=Record<string,{style:string;layout:string}>;
@@ -21,14 +21,14 @@ export async function planDocument(doc:Document,hints:Hints,provider:Pick<Provid
  return Object.fromEntries(sections.map(s=>[s.id,{style:selected[s.id+'_style'].choice,layout:selected[s.id+'_layout'].choice}]));
 }
 export function compileDocument(doc:Document,hints:Hints,plan:DocumentPlan,base:Snapshot|null,displayed:Snapshot|null,surfaceId:string):Delta{
- const current=displayed??base,old=current?moduleNodes(current,surfaceId):[],oldData=current?moduleData(current,surfaceId)??{}:{},components:any[]=[],data:any={},inputs=hints.inputs.map(id=>doc.questions.find(q=>q.id===id)!).sort((a,b)=>doc.questions.indexOf(a)-doc.questions.indexOf(b));
+ const current=displayed??base,old=current?moduleNodes(current,surfaceId):[],oldData:Record<string,unknown>=current?moduleData(current,surfaceId)??{}:{},components:any[]=[],data:any={},inputs=hints.inputs.map(id=>doc.questions.find(q=>q.id===id)!).sort((a,b)=>doc.questions.indexOf(a)-doc.questions.indexOf(b));
  if(inputs.some(q=>!q))throw Error('Unknown document question');
  const inputKey=(i:number)=>'doc_answer_'+digest(inputs[i].text).slice(0,12),lastBlock=inputs.at(-1)?.blockId;
  const build=(n:Document['root']|Document['root']['children'][number]):string=>{
   if(n.kind==='block'){
    components.push({id:n.id,component:'Text',variant:'body',text:n.raw.trim()});
    const own=inputs.map((q,i)=>({q,i})).filter(({q})=>q.blockId===n.id);if(!own.length)return n.id;
-   const children=[n.id];for(const{i}of own){const id=inputKey(i),previous=old.find(c=>c.id===id);data[id]=previous?.value?.path==='/'+id&&typeof oldData[id]==='string'?oldData[id]:'';components.push({id,component:'TextField',label:`Answer ${String(i+1)}`,variant:'longText',value:{path:'/'+id}});children.push(id);}
+   const children=[n.id];for(const{i}of own){const id=inputKey(i),previous=old.find(c=>c.id===id);data[id]=boundPath(previous?.value)==='/'+id&&typeof oldData[id]==='string'?oldData[id]:'';components.push({id,component:'TextField',label:`Answer ${String(i+1)}`,variant:'longText',value:{path:'/'+id}});children.push(id);}
    if(n.id===lastBlock){const label='doc_discuss_label',button='doc_discuss';components.push({id:label,component:'Text',variant:'body',text:'Discuss answers'},{id:button,component:'Button',variant:'primary',child:label,action:{event:{name:'observer_discuss',context:Object.fromEntries(inputs.map((_,i)=>['answer_'+String((i+1)),{path:'/'+inputKey(i)}]))}}});children.push(button);}
    const id=n.id+'_answers';components.push({id,component:'Column',children});return id;
   }
@@ -49,7 +49,7 @@ export function compileDocument(doc:Document,hints:Hints,plan:DocumentPlan,base:
  build(doc.root);if(components.length>64)throw Error('Document component count outside bound');
  // Retire old flat-experiment definitions, or compact accumulated orphan definitions.
  // Standard delete/create only for this test surface; compatible bound values survive.
- const exists=!!current?.messages.some(m=>m.createSurface?.surfaceId===surfaceId),reset=exists&&(old.some(n=>n.id!=='root'&&!n.id.startsWith('doc_'))||new Set([...old,...components].map(n=>n.id)).size>64),messages:any[]=[];
+ const exists=!!current?.messages.some(m=>m.createSurface?.surfaceId===surfaceId),reset=exists&&(old.some(n=>n.id!=='root'&&!(typeof n.id==='string'&&n.id.startsWith('doc_')))||new Set([...old,...components].map(n=>n.id)).size>64),messages:any[]=[];
  if(reset)messages.push({version:'v0.9.1',deleteSurface:{surfaceId}});
  if(!exists||reset)messages.push({version:'v0.9.1',createSurface:{surfaceId,catalogId:CATALOG}});
  const changed=reset||!exists?components:components.filter(c=>JSON.stringify(old.find(n=>n.id===c.id))!==JSON.stringify(c));if(changed.length)messages.push({version:'v0.9.1',updateComponents:{surfaceId,components:changed}});
