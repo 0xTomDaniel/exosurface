@@ -17,6 +17,8 @@ import { spawnSync } from 'node:child_process';
 import { createHash, randomUUID } from 'node:crypto';
 import { readFileSync, writeFileSync, mkdirSync, realpathSync, lstatSync, readdirSync } from 'node:fs';
 import { join, resolve, dirname, basename } from 'node:path';
+import { createRequire } from 'node:module';
+import { pathToFileURL } from 'node:url';
 import { setTimeout as sleep } from 'node:timers/promises';
 import CDP from 'chrome-remote-interface';
 import { z } from 'zod';
@@ -331,8 +333,36 @@ try {
     })(${JSON.stringify(block.words)})`;
     /** @param {string} text */
     const layout = text => text.trim().split(/\s+/).join(' ');
-    const expectedReply = layout(z.string().parse(await evaluateIn(renderExpected)));
-    assert.ok(await settled(async () => layout(z.string().parse(await evaluateIn('document.querySelector("[data-exo-reply]")?.innerText ?? ""'))) === expectedReply, 10000, 100), 'rendered reply must match settled public reply');
+    // Where the installed product draws Exo's closing words: since #297 as a remark on the page ([data-exo-remark], under the
+    // page title or at the top of the page), rendered by the page's own @a2ui/markdown-it renderMarkdown; before it, in the
+    // Exo block reply ([data-exo-reply], bb's runtime Markdown). Read from the installed, hash-recorded app bundle.
+    const pageRemark = readFileSync(join(plugin, 'dist/app.js'), 'utf8').includes('data-exo-remark');
+    let expectedReply, visibleQuery;
+    if (pageRemark) {
+      // The product's renderer from the installed root (sanitizing needs a DOM window in Node: jsdom, as its docs say).
+      const { JSDOM } = await import('jsdom');
+      if (!Reflect.has(globalThis, 'window')) Reflect.set(globalThis, 'window', new JSDOM('').window);
+      const markdownIt = createRequire(join(plugin, 'legacy/surface/package.json')).resolve('@a2ui/markdown-it');
+      const { renderMarkdown } = z.object({ renderMarkdown: z.function({ input: [z.string()], output: z.promise(z.string()) }) }).parse(await import(pathToFileURL(markdownIt).href));
+      const html = z.string().parse(await renderMarkdown(block.words)).trim();
+      // Rendered with the remark's own markup and classes in this page (offscreen, then removed); innerText both sides.
+      expectedReply = layout(z.string().parse(await evaluateIn(`(html => {
+        if (!html) return '';
+        const block = document.querySelector('[data-exo-block]'); if (!block?.parentElement) throw Error('Exo block missing');
+        const host = document.createElement('div'); host.className = 'exo-generated exo-closing exo-remark'; host.setAttribute('aria-hidden', 'true');
+        host.style.cssText = 'position:absolute;left:-100000px;top:0;width:' + block.clientWidth + 'px';
+        const span = document.createElement('span'); span.className = 'a2ui-text body'; span.innerHTML = html; host.append(span);
+        block.parentElement.append(host); try { return host.innerText; } finally { host.remove(); }
+      })(${JSON.stringify(html)})`)));
+      visibleQuery = '(() => { const r = document.querySelectorAll("[data-exo-remark]"); if (r.length > 1) throw Error("more than one Exo remark"); return r[0]?.innerText ?? ""; })()';
+    } else {
+      expectedReply = layout(z.string().parse(await evaluateIn(renderExpected)));
+      visibleQuery = 'document.querySelector("[data-exo-reply]")?.innerText ?? ""';
+    }
+    let visibleReply = '';
+    const matched = await settled(async () => { visibleReply = layout(z.string().parse(await evaluateIn(visibleQuery))); return visibleReply === expectedReply; }, 10000, 100);
+    save('rendered-reply.json', { renderer: pageRemark ? 'page remark [data-exo-remark], @a2ui/markdown-it renderMarkdown' : 'Exo block reply [data-exo-reply], bb runtime Markdown', expected: expectedReply, visible: visibleReply, matched });
+    assert.ok(matched, 'rendered reply must match settled public reply');
   }
   const after = passiveSchema.parse(passiveState()), threadAfter = threadSchema.parse(bb(['thread', 'show', threadId]));
   if (capturesResponse) assert.ok(idle(after, threadAfter), 'successful submitted turn must finish idle');

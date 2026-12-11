@@ -63,13 +63,21 @@ export default function optchat(pi){
  pi.on('input',()=>{if(existsSync(join(process.env.OPTCHAT_HOME,'system-prompt')))pi.setActiveTools(pi.getActiveTools().filter(name=>name!=='read'));});
  // OptChat assembles the final request in context_with_system, its system prompt first; the pages extension, loaded after
  // it, then attaches the page state (legacy/surface/src/workspace-frame.ts).
- pi.on('context_with_system',e=>({messages:[...e.messages.filter(m=>m.role==='system'),...e.messages.filter(m=>m.role!=='system')]}));
+ // Like OptChat, the run's own messages reach the model as message events delivered them: a custom message Pi never
+ // announced with message_end (OptChat's run record) does not reach the model.
+ const announced=[],key=m=>m.customType+' '+JSON.stringify(m.content);
+ pi.on('message_end',e=>{if(e.message.role==='custom')announced.push(key(e.message));});
+ pi.on('context_with_system',e=>{const seen=[...announced],told=m=>{const i=seen.indexOf(key(m));if(i<0)return false;seen.splice(i,1);return true;};
+  const messages=e.messages.filter(m=>m.role!=='custom'||told(m));
+  return {messages:[...messages.filter(m=>m.role==='system'),...messages.filter(m=>m.role!=='system')]};});
  // Opus and Sol (state.ts EXO_MODELS, the models picked in BB), each answered by this offline stream.
  for(const[provider,id]of[['anthropic','claude-opus-5-5'],['openai-codex','gpt-6.1-sol']])pi.registerProvider(provider,{baseUrl:'http://fixture.invalid',apiKey:'fixture-not-a-secret',api:'exo-fixture-'+provider,
   models:[{id,name:'fixture',reasoning:true,input:['text'],cost:{input:0,output:0,cacheRead:0,cacheWrite:0},contextWindow:200000,maxTokens:8192}],
   streamSimple:(model,context)=>{const stream=createAssistantMessageEventStream();
    const message={role:'assistant',api:model.api,provider:model.provider,model:model.id,content:[],timestamp:Date.now(),stopReason:'stop',usage:{input:0,output:0,cacheRead:0,cacheWrite:0,totalTokens:0,cost:{input:0,output:0,cacheRead:0,cacheWrite:0,total:0}}};
    appendFileSync(join(process.env.OPTCHAT_HOME,'model-requests.jsonl'),JSON.stringify({profile:pi.getFlag('optchat-profile'),messages:context.messages,started:started.splice(0)})+'\\n');
+   // Anthropic refuses a request that ends with Exo's own message (assistant prefill): so does this model.
+   if(context.messages.at(-1)?.role==='assistant'){message.stopReason='error';message.errorMessage='400 This model does not support assistant message prefill. The conversation must end with a user message.';stream.push({type:'start',partial:message});stream.push({type:'error',reason:'error',error:message});stream.end();return stream;}
    void(async()=>{// The person's messages, without the per-request page-state context the pages extension adds as a user message.
     const textOf=m=>typeof m.content==='string'?m.content:(m.content??[]).filter(p=>p.type==='text').map(p=>p.text).join('');
     // Nor the pages extension's refusal of a words-only ending (spec E11): the person's latest message stays the one answered.
