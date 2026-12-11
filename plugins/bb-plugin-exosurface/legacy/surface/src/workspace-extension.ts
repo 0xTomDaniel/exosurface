@@ -91,7 +91,10 @@ export default function workspace(pi:ExtensionAPI){
   const last=e.context.contextMessages.at(-1);
   const words=last?.role==='assistant'?last.content.filter(c=>c.type==='text').map(c=>c.text).join('').trim():'';
   if(e.outcome!=='completed'||e.continue||pageChanged||!words)return;
-  if(refusals<REFUSALS){refusals++;return{entries:[...e.entries,{type:'custom_message',customType:REPLY_REFUSED,content:REFUSAL,display:false}],continue:true};}
+  // The send-back goes as a message Pi announces (message_start/message_end), not as a boundary custom_message draft: a
+  // draft is journaled and projected but never announced, so a context builder that records the run from message events
+  // (OptChat) leaves it out and the continuation ends with Exo's own words, which Anthropic refuses as prefill (#305).
+  if(refusals<REFUSALS){refusals++;pi.sendMessage({customType:REPLY_REFUSED,content:REFUSAL,display:false},{deliverAs:'followUp'});return{continue:true};}
   return{entries:[...e.entries,{type:'custom',customType:REPLY_MISS,data:{refusals}}]};
  });
  pi.on('agent_settled',(_e,ctx)=>{
