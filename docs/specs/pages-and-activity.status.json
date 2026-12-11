@@ -319,8 +319,8 @@
     "acceptance-exo-block-sent-page": {
       "status": "built",
       "pr": 268,
-      "record": "20261210T044933Z-1a049151",
-      "commit": "07d8907cbdbbd205436d3ac359fc026ce7027e13",
+      "record": "20261211T030338Z-13e3c943",
+      "commit": "707523c1070047a2bc7aeefe78e561e1b948c216",
       "tests": [
         "plugins/bb-plugin-exosurface/test/exo-block.test.ts"
       ]
@@ -328,8 +328,8 @@
     "acceptance-reply-through-page": {
       "status": "built",
       "pr": 304,
-      "record": "20261210T044930Z-1a36be28",
-      "commit": "07d8907cbdbbd205436d3ac359fc026ce7027e13",
+      "record": "20261211T030337Z-ccda4f5d",
+      "commit": "707523c1070047a2bc7aeefe78e561e1b948c216",
       "tests": [
         "plugins/bb-plugin-exosurface/test/exo-block.test.ts"
       ]
