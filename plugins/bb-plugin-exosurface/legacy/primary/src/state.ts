@@ -32,6 +32,9 @@ export const bindingFile = (thread: string) => {
   if (!/^[a-zA-Z0-9_-]+$/.test(thread)) throw new Error('Invalid spike thread ID');
   return join(HOME, 'bindings', `${thread}.json`);
 };
+/** A thread's binding file (thread-profiles.ts, canonical-fresh.ts, host.ts write it): the fields its readers use. */
+export const bindingSchema = z.object({ runtimeKind: z.string().optional(), profile: z.string().optional(), childId: z.string().optional(),
+  sessionFile: z.string().optional(), commands: z.array(z.object({ name: z.string() })).optional() });
 export function binding(thread: string) { const file = bindingFile(thread); return existsSync(file) ? load(file) : undefined; }
 export const CANONICAL_HOME = local('primaryOptchatHome') || join(homedir(), '.optchat-exocortex-test');
 export const CANONICAL_PROFILE = local('primaryProfile') || 'exo-optchat';

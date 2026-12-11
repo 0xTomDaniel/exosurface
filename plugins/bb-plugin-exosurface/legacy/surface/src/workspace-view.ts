@@ -4,12 +4,12 @@ import {MessageProcessor,STRICT_VALIDATION} from '@a2ui/web_core/v0_9';
 import {basicCatalog} from '@a2ui/web_core/v0_9/basic_catalog';
 import {exoApiCatalog} from './exo-catalog.ts';
 import type {ReactCatalogComponent} from '@a2ui/react/v0_9';
-import {applyDelta,rendererMessages,moduleIds,inputBindings,moduleData,atPath,type Snapshot,type Delta} from './workspace.ts';
+import {applyDelta,rendererMessages,moduleIds,inputBindings,moduleData,atPath,type Snapshot,type Delta,type PressAction} from './workspace.ts';
 import {DraftStore,type Draft} from './drafts.ts';
 import type {Delivery} from './delivery.ts';
 const firstDiff=(a:any[],b:any[])=>{let i=0;while(i<a.length&&i<b.length&&JSON.stringify(a[i])===JSON.stringify(b[i]))i++;return i;};
 export class WorkspaceView{
-private action: (a:any)=>void;
+private action: (a:PressAction)=>void;
 private changed: ()=>void;
 private catalogs: any[];
 
@@ -19,12 +19,13 @@ private catalogs: any[];
  preview:{id:string;messages:any[]}|null=null;
  private subscriptions:{unsubscribe():void}[]=[];private muted=false;
  // Frontend passes the React-rendered Exo catalog; tests use schema-only catalogs.
- constructor( action:(a:any)=>void, changed:()=>void, catalogs:any[]=[basicCatalog,exoApiCatalog]){
+ constructor( action:(a:PressAction)=>void, changed:()=>void, catalogs:any[]=[basicCatalog,exoApiCatalog]){
 this.action = action;
 this.changed = changed;
 this.catalogs = catalogs;
 this.processor=this.create();}
- private create(){return new MessageProcessor<ReactCatalogComponent>(this.catalogs,a=> { this.action(a); },{validationConfig:{...STRICT_VALIDATION,allowOrphanComponents:true,allowDanglingReferences:true,allowMissingRoot:true}});}
+ // A press reaches the owner as the renderer emits it, typed as the action contract; the server validates it (validateAction).
+ private create(){return new MessageProcessor<ReactCatalogComponent>(this.catalogs,a=> { this.action(a as PressAction); },{validationConfig:{...STRICT_VALIDATION,allowOrphanComponents:true,allowDanglingReferences:true,allowMissingRoot:true}});}
  cursor(){return {epoch:this.epoch,revision:this.committed?.revision??0};}
  private unsub(){this.subscriptions.forEach(s=> { s.unsubscribe(); });this.subscriptions=[];}
  private sync(snapshot:Snapshot|null,ack:boolean){

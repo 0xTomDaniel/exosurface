@@ -18,7 +18,7 @@ const started = await host.start('primary');
 assert.equal(started.error, undefined, JSON.stringify(started));
 assert.ok(started.result?.providerThreadId, 'the bridge gives Home a provider thread');
 const { kit, app, close } = await renderedApp(), { fireEvent } = kit.testing;
-const view = kit.renderSlot(app.navPanels.find((p: any) => p.path === 'surface'), { subPath: '' }, { rpc: f.rpc });
+const view = kit.renderSlot(required(app.navPanels.find(p => p.path === 'surface'), 'the surface panel'), { subPath: '' }, { rpc: f.rpc });
 // The plugin's page streams run as in BB; what they publish reaches the rendered app's realtime subscriptions.
 const published: { channel: string; threadId: string | null; at: number }[] = [];
 const emit = inOrder(view);
@@ -34,12 +34,12 @@ after(async () => {
   rmSync(f.root, { recursive: true, force: true });
 });
 
-const sidebar = () => view.container.querySelector('nav[aria-label="Surfaces"]') as HTMLElement;
-const current = () => [...(sidebar()?.querySelectorAll('button[aria-current="page"]') ?? [])].map(b => b.textContent ?? '');
+const nav = () => view.container.querySelector<HTMLElement>('nav[aria-label="Surfaces"]'), sidebar = () => required(nav(), 'the sidebar');
+const current = () => [...(nav()?.querySelectorAll('button[aria-current="page"]') ?? [])].map(b => b.textContent ?? '');
 const open = (title: string) => fireEvent.click(required([...sidebar().querySelectorAll('li button')].find(b => b.textContent === title), "Expected [...sidebar().querySelectorAll('li button')].find(b => b.textConten... to be non-null"));
 // Exo's words in the surface's Exo block (since #79 the block opens with the person's message as a bubble above them).
 const block = () => exoReply(view.container);
-const input = () => view.container.querySelector('form[aria-label="Message Exo"] textarea') as HTMLTextAreaElement | null;
+const input = () => view.container.querySelector<HTMLTextAreaElement>('form[aria-label="Message Exo"] textarea');
 const pageText = () => view.container.textContent;
 const until = waiter(() => `in view: ${current()}; page: ${pageText()}`);
 async function send(text: string) {
@@ -58,8 +58,8 @@ void test('send on Home, open another surface before Exo finishes, Home\'s turn 
   await until('the new surface in view', () => current().join() === 'New surface');
   const opened = inView.length;
   surface = (await f.rpc.thread_list(null)).threads[1].threadId;
-  assert.equal((await host.start(surface, [{ type: 'text', text: f.spawns.at(-1).prompt }])).error, undefined);
-  profile = f.piRuns().at(-1).profile;
+  assert.equal((await host.start(surface, [{ type: 'text', text: required(f.spawns.at(-1), 'a spawned thread').prompt }])).error, undefined);
+  profile = required(f.piRuns().at(-1), 'a Pi run').profile;
   assert.equal(host.turn('primary').end, undefined, 'Home\'s turn was still running when the other surface opened');
   f.release(f.setup.profile); // Home's turn may end now, with the other surface in view
   await until('Home\'s turn to end', () => ended('primary', 'Exo (exo-optchat): hold: plan the week'));

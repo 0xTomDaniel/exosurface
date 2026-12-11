@@ -11,14 +11,15 @@ import { installedFixture } from './mock-bb.ts';
 import { reapOnExit } from './reap.ts';
 import { settled, waiter } from './wait.ts';
 import { renderedApp } from './app-render.ts';
+import { required } from './required.ts';
 import { exoTab } from './exo-tab.ts';
 
 const f = await installedFixture();
 const { kit, app, close } = await renderedApp();
-const panel = app.navPanels.find((p: any) => p.title === 'Exo');
+const panel = required(app.navPanels.find(p => p.title === 'Exo'), 'the Exo panel');
 after(async () => {
   close();
-  const pis = f.piRuns().map(r => r.pid as number); for (const pid of pis) reapOnExit(pid);
+  const pis = f.piRuns().map(r => r.pid); for (const pid of pis) reapOnExit(pid);
   const alive = (pid: number) => { try { process.kill(pid, 0); return true; } catch (e) { return (e as NodeJS.ErrnoException).code !== 'ESRCH'; } };
   if (!(await settled(() => !pis.some(alive), 15000))) throw new Error(`Pi still running (${pis.filter(alive).join(', ')}); fixture kept at ${f.root}`);
   rmSync(f.root, { recursive: true, force: true });
@@ -35,7 +36,7 @@ void test('a set-up that stopped part way shows as resumable in settings and res
     await until('set-up stopped part way, offered to resume', () => s.setUpButton() === 'Resume set-up', 60000);
     assert.equal(s.sidebarShown(), 0);
     assert.equal(s.inputs(), 0);
-    assert.ok(s.text().some(t => /stopped part way/.test(t)), 'settings say set-up stopped part way');
+    assert.ok(s.text().some(t => t.includes('stopped part way')), 'settings say set-up stopped part way');
     // Opened again, the tab still offers to resume, with what set-up was started with.
     view.unmount();
     view = kit.renderSlot(panel, { subPath: '' }, { rpc: f.rpc }); s = exoTab(view, kit.testing.fireEvent);

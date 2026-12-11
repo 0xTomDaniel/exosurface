@@ -26,7 +26,7 @@ const pages = () => f.rpc.workspace({ deployment: 'main', cursor: null });
 const until = async (what: string, ok: () => boolean | Promise<boolean>) => { if (!(await settled(ok, 20000))) throw new Error(`timed out: ${what}`); };
 const turns = () => host.deltas('primary').filter((d: any) => d.kind === 'turn.boundary').length;
 /** Every entry of the primary's Pi session journal: what Exo received, as Pi recorded it. */
-const journal = () => readFileSync(f.piRuns()[0].sessionFile, 'utf8').trim().split('\n').map(l => JSON.parse(l));
+const journal = () => readFileSync(required(f.piRuns()[0], 'a Pi run').sessionFile, 'utf8').trim().split('\n').map(l => JSON.parse(l));
 const textOf = (m: any) => typeof m?.content === 'string' ? m.content : (m?.content ?? []).filter((p: any) => p.type === 'text').map((p: any) => p.text).join('');
 /** The person's last message to Exo (a press arrives as one). */
 const lastPrompt = () => textOf(journal().findLast(e => e.type === 'message' && e.message.role === 'user')?.message);
@@ -54,7 +54,7 @@ void test('a press sending a long multiline typed note: Exo\'s prompt holds all 
   await until('the drawn page', async () => (await pages()).revision === 1 && turns() >= 1);
   const drawn = (await pages()).delivery.checkpoint;
   button = drawn.messages.flatMap((m: any) => m.updateComponents?.components ?? []).find((n: any) => n.action?.event);
-  surfaceId = drawn.messages.find((m: any) => m.createSurface).createSurface.surfaceId;
+  surfaceId = required(drawn.messages.find((m: any) => m.createSurface)?.createSurface, 'the drawn surface').surfaceId;
   const context = Object.fromEntries(Object.keys(button.action.event.context).map(k => [k, NOTE]));
   const before = turns();
   const pressed = await f.rpc.action({ threadId: 'primary', revision: 1, event: { version: 'v0.9.1', action: { name: button.action.event.name, surfaceId, sourceComponentId: button.id, timestamp: new Date().toISOString(), context } }, actionId: randomUUID(), metadata: { a2uiClientCapabilities: { 'v0.9.1': { supportedCatalogIds: [CATALOG] } } } });

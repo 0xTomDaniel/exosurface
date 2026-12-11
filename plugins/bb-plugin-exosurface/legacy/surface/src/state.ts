@@ -15,7 +15,6 @@ export function save(file: string, value: unknown) {
 export function load(file: string): any { return JSON.parse(readFileSync(file, 'utf8')); }
 // 'canonical' is the reused adapter mode, but its entire home is the ISOLATED clone.
 const CANONICAL_HOME = MAIN_MODE ? (process.env["EXOSURFACE_OPTCHAT_HOME"] ?? '') : CLONE_OPTCHAT_HOME;
-export const CANONICAL_MODEL = { id: 'a2ui-clone-opus', model: 'a2ui-clone-opus', displayName: 'A2UI — cloned Exo / Opus 5.5', description: 'Private cloned OptChat home, separate session and owner; NOT main Exo', isDefault: true, supportedReasoningEfforts: [{ reasoningEffort: 'high' as const, description: 'Existing Exo Opus setting' }], defaultReasoningEffort: 'high' as const };
 
 /** Accident guard for the Pi extensions: the clone runs only on the cloned home; main mode only on a primary home that is
  *  explicitly named and is never the clone's. Same-user guard, not a security boundary. */
