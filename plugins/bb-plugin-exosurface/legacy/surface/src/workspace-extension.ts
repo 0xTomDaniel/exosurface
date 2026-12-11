@@ -46,6 +46,8 @@ const agentDetails=z.object({cards:z.array(z.object({surface:z.string(),action:z
 const validationFailure=z.object({issues:z.array(z.object({path:z.array(z.unknown()),message:z.string()}))});
 /** One A2UI message's operation body, read as `(m.createSurface??m.updateComponents??m.updateDataModel??m.deleteSurface)`. */
 const operation=(m:unknown)=>prop(m,'createSurface')??prop(m,'updateComponents')??prop(m,'updateDataModel')??prop(m,'deleteSurface');
+const REPLY_REFUSED='exosurface-reply-refused',REPLY_MISS='exosurface-reply-miss',REFUSALS=2;
+const REFUSAL='Your words were not shown: the person sees only the page. Answer through update_exosurface, or end with no words if nothing needs showing.';
 export const OMITTED='Legacy: layout JSON kept out of conversation history; this call was applied.';
 export default function workspace(pi:ExtensionAPI){
  assertDeployment();
@@ -98,6 +100,20 @@ export default function workspace(pi:ExtensionAPI){
   if(!observerTurn||e.continue)return;const turn=observerTurn,result=await turn.finish(e.outcome);if(observerTurn!==turn)return;if(result.delta&&!turn.input.fresh()){result.delta=undefined;result.status.phase='Failed — prior UI retained';result.status.error='Stale final observer admission';}const entries=[...e.entries];
   if(result.delta){applyDelta(current,result.delta);entries.push({type:'custom',customType:COMMIT,data:{runId:turn.status.id,source:'generic-observer',delta:result.delta}});}
   entries.push({type:'custom',customType:OBS_RUN,data:result});return{entries};
+ });
+ // Exo answers through the page (spec pages-and-activity E11): an activity that would end with words and no page drawn or
+ // edited goes back to Exo, at most REFUSALS times; the next such ending shows as a last resort, recorded as a miss. Code
+ // only: a successful update_exosurface with cards counts as a page change, nothing else does.
+ let refusals=0,pageChanged=false;
+ // Reset once the activity has settled: a continuation starts another agent run (agent_start) inside the same activity.
+ pi.on('agent_settled',()=>{refusals=0;pageChanged=false;});
+ pi.on('message_end',e=>{const m=e.message;if(m.role==='toolResult'&&m.toolName===SURFACE_UPDATE&&!m.isError&&((m.details as {cards?:unknown[]}|undefined)?.cards?.length??0)>0)pageChanged=true;});
+ pi.on('agent_before_settle',e=>{
+  const last=e.context.contextMessages.at(-1);
+  const words=last?.role==='assistant'?last.content.filter(c=>c.type==='text').map(c=>c.text).join('').trim():'';
+  if(e.outcome!=='completed'||e.continue||pageChanged||!words)return;
+  if(refusals<REFUSALS){refusals++;return{entries:[...e.entries,{type:'custom_message',customType:REPLY_REFUSED,content:REFUSAL,display:false}],continue:true};}
+  return{entries:[...e.entries,{type:'custom',customType:REPLY_MISS,data:{refusals}}]};
  });
  pi.on('agent_settled',(_e,ctx)=>{
   if(!observerTurn)return;current=foldCanvas(ctx.sessionManager.getBranch());const last=ctx.sessionManager.getBranch().filter(e=>e.type==='custom'&&e.customType===OBS_RUN).at(-1);observerStatus=statusOf(prop(prop(last,'data'),'status'))??observerStatus;if(observerStatus&&observerStatus.phase!=='Complete'&&!observerStatus.phase.startsWith('Failed'))observerStatus={...observerStatus,phase:'Failed — interrupted before final admission',error:'Opus stopped before the final observer boundary; no observer commit.'};observerTurn=null;observerId=null;updates=[];clearPreview();materialize(ctx);

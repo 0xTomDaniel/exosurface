@@ -9,7 +9,7 @@ import assert from 'node:assert/strict';
 import { rmSync } from 'node:fs';
 import { liveFixture, owner, bridge } from './mock-bb.ts';
 import { waiter } from './wait.ts';
-import { renderedApp, pinnedToBottom, column, fadeStart, centeredIn } from './app-render.ts';
+import { exoReply, renderedApp, pinnedToBottom, column, fadeStart, centeredIn } from './app-render.ts';
 
 const f = await liveFixture();
 const ownerProcess = await owner(f);
@@ -28,7 +28,7 @@ after(async () => {
 const mainRegion = () => view.container.querySelector('main'), main = () => required(mainRegion(), 'the main region');
 const form = () => view.container.querySelector<HTMLFormElement>('form[aria-label="Message Exo"]');
 const input = () => form()?.querySelector<HTMLTextAreaElement>('textarea');
-const reply = () => view.container.querySelector<HTMLElement>('section[aria-label="Exo"] [data-exo-reply]');
+const reply = () => exoReply(view.container);
 const until = waiter(() => `page: ${String(mainRegion()?.textContent)}`);
 async function send(text: string) {
   await until('the input to take a message', () => !!input() && !required(input(), "Expected input() to be non-null").disabled);

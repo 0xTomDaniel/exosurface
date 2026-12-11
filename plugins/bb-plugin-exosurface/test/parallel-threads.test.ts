@@ -35,8 +35,9 @@ void test('two bound canonical threads run turns at once; each reply reaches onl
 
   // The model answers a "together" turn only while the other thread's turn is running too.
   const one = host.turn('primary'), two = host.turn('second');
-  assert.deepEqual(one.replies, [`Exo (${f.setup.profile}): together: plan the week`]);
-  assert.deepEqual(two.replies, [`Exo (${second.profile}): together: book the cabin`]);
+  // The fake model answers only in words: each thread's ending goes back to Exo twice, then shows (spec E11), all its own.
+  assert.deepEqual(one.replies, Array.from({ length: 3 }, () => `Exo (${f.setup.profile}): together: plan the week`));
+  assert.deepEqual(two.replies, Array.from({ length: 3 }, () => `Exo (${second.profile}): together: book the cabin`));
   const oneEnd = required(one.end, 'the primary turn ended'), twoEnd = required(two.end, 'the second turn ended');
   assert.deepEqual([oneEnd.status, twoEnd.status], ['completed', 'completed']);
   assert.ok(required(one.open, 'the primary turn opened').at < twoEnd.at && required(two.open, 'the second turn opened').at < oneEnd.at, 'turns overlap');

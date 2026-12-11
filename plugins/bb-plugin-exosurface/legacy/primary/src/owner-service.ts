@@ -94,7 +94,8 @@ function outgoing(lane: Lane, event: PiEvent, checkpoint?: number) {
  * reasoning and tool steps, cleared at its end. True when the line changed. */
 function noteActivity(lane: Lane, e: PiEvent) {
   const before = lane.activity, m = assistantEvent(e);
-  if (e.type === 'agent_start') lane.activity = FIRST_STEP;
+  // A send-back of a words-only ending (spec E11) starts another agent run inside the same activity: the line goes on.
+  if (e.type === 'agent_start') lane.activity ??= FIRST_STEP;
   else if (e.type === 'agent_settled') lane.activity = undefined;
   else if (e.type === 'tool_execution_start') {
     const toolName: unknown = e.toolName ?? ''; // Pi's name as it came, whatever JSON value it is
