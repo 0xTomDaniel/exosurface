@@ -2,7 +2,7 @@ import { z } from 'zod';
 import { primaryModelDefinition, isExoModel, mainModel, mainModelFile, save } from './state.ts';
 
 interface Rpc { send(type: string, fields?: Record<string, unknown>): Promise<unknown> }
-const rpcState = z.object({
+export const rpcState = z.object({
   model: z.object({ provider: z.string(), id: z.string() }).nullish(),
   thinkingLevel: z.string().optional(),
   isStreaming: z.boolean().optional(),

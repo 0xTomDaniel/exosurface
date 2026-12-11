@@ -42,7 +42,7 @@ const optchatRewrite = (profile: string) => {
 /** New surface through the server, started by BB with its first message, as the sidebar's button does. */
 async function newSurface() {
   const { threadId } = await f.rpc.thread_new(null);
-  assert.equal((await host.start(threadId, [{ type: 'text', text: f.spawns.at(-1).prompt }])).error, undefined);
+  assert.equal((await host.start(threadId, [{ type: 'text', text: required(f.spawns.at(-1), 'a spawned thread').prompt }])).error, undefined);
   await until('the new surface settles', () => boundaries(threadId) > 0);
   return threadId;
 }
@@ -60,11 +60,11 @@ const logged = (level: string, threadId: string, text: string | RegExp) => f.log
 
 void test('a new surface is named from its first message by the namer\'s answer, in the rendered sidebar and the title at the top; a second turn does not rename it; Home keeps its name', async () => {
   f.model.state.reply = 'Spring vegetable garden';
-  const view = kit.renderSlot(app.navPanels.find((p: any) => p.path === 'surface'), { subPath: '' }, { rpc: f.rpc });
+  const view = kit.renderSlot(required(app.navPanels.find(p => p.path === 'surface'), 'the surface panel'), { subPath: '' }, { rpc: f.rpc });
   const emit = inOrder(view); f.realtime.deliver = (channel, payload) => { void emit(channel, payload); };
   const sidebar = () => required(view.container.querySelector('nav[aria-label="Surfaces"]'), "Expected view.container.querySelector('nav[aria-label=\"Surfaces\"]') to be non-null");
   const entries = () => [...(view.container.querySelector('nav[aria-label="Surfaces"]')?.querySelectorAll('li') ?? [])].map(li => li.textContent);
-  const input = () => view.container.querySelector('form[aria-label="Message Exo"] textarea') as HTMLTextAreaElement | null;
+  const input = () => view.container.querySelector<HTMLTextAreaElement>('form[aria-label="Message Exo"] textarea');
   /** The surface's title at the top of the view (the header's text). */
   const title = () => view.container.querySelector('main h1')?.textContent ?? null;
   const { fireEvent } = kit.testing;
@@ -73,7 +73,7 @@ void test('a new surface is named from its first message by the namer\'s answer,
     fireEvent.click(required([...sidebar().querySelectorAll('button')].find(b => b.textContent === 'New surface' && !b.closest('li')), "Expected [...sidebar().querySelectorAll('button')].find(b => b.textContent =... to be non-null"));
     await until('the new surface listed', () => entries().join('|') === 'Home|New surface');
     const made = (await f.rpc.thread_list(null)).threads[1].threadId;
-    assert.equal((await host.start(made, [{ type: 'text', text: f.spawns.at(-1).prompt }])).error, undefined);
+    assert.equal((await host.start(made, [{ type: 'text', text: required(f.spawns.at(-1), 'a spawned thread').prompt }])).error, undefined);
     await until('the new surface ready', () => !!input() && !required(input(), "Expected input() to be non-null").disabled && boundaries(made) > 0 && title() === 'New surface');
     assert.ok(await unchanged(() => f.model.requests.length > 0 || title() !== 'New surface'), 'not named before its first message');
     assert.deepEqual(entries(), ['Home', 'New surface'], 'not named before its first message');
@@ -113,11 +113,11 @@ void test('a new surface is named from its first message by the namer\'s answer,
 
 void test('acceptance-auto-name: the name shows in the title and the sidebar while Exo\'s first turn is still running, from the first message alone; it stays after the turn and a later send; the namer is asked once', async () => {
   f.model.state.reply = 'Garden beds while working';
-  const view = kit.renderSlot(app.navPanels.find((p: any) => p.path === 'surface'), { subPath: '' }, { rpc: f.rpc });
+  const view = kit.renderSlot(required(app.navPanels.find(p => p.path === 'surface'), 'the surface panel'), { subPath: '' }, { rpc: f.rpc });
   const emit = inOrder(view); f.realtime.deliver = (channel, payload) => { void emit(channel, payload); };
   const sidebar = () => required(view.container.querySelector('nav[aria-label="Surfaces"]'), "Expected view.container.querySelector('nav[aria-label=\"Surfaces\"]') to be non-null");
   const entries = () => [...(view.container.querySelector('nav[aria-label="Surfaces"]')?.querySelectorAll('li') ?? [])].map(li => li.textContent);
-  const input = () => view.container.querySelector('form[aria-label="Message Exo"] textarea') as HTMLTextAreaElement | null;
+  const input = () => view.container.querySelector<HTMLTextAreaElement>('form[aria-label="Message Exo"] textarea');
   const title = () => view.container.querySelector('main h1')?.textContent ?? null;
   const { fireEvent } = kit.testing;
   try {
@@ -126,8 +126,8 @@ void test('acceptance-auto-name: the name shows in the title and the sidebar whi
     fireEvent.click(required([...sidebar().querySelectorAll('button')].find(b => b.textContent === 'New surface' && !b.closest('li')), "Expected [...sidebar().querySelectorAll('button')].find(b => b.textContent =... to be non-null"));
     await until('the new surface listed', () => entries().length === count + 1);
     const made = (await f.rpc.thread_list(null)).threads[1].threadId;
-    assert.equal((await host.start(made, [{ type: 'text', text: f.spawns.at(-1).prompt }])).error, undefined);
-    const profile = f.piRuns().at(-1).profile;
+    assert.equal((await host.start(made, [{ type: 'text', text: required(f.spawns.at(-1), 'a spawned thread').prompt }])).error, undefined);
+    const profile = required(f.piRuns().at(-1), 'a Pi run').profile;
     await until('the new surface ready', () => !!input() && !required(input(), "Expected input() to be non-null").disabled && boundaries(made) > 0 && title() === 'New surface');
     const asked = f.model.requests.length, sent = boundaries(made);
 
@@ -159,11 +159,11 @@ void test('acceptance-auto-name: the name shows in the title and the sidebar whi
 
 void test('acceptance-auto-name: an agent\'s or the system\'s message on a new surface before the person\'s first message names nothing and uses up nothing; the person\'s first message then names it while Exo\'s turn runs, once', async () => {
   f.model.state.reply = 'Rose garden';
-  const view = kit.renderSlot(app.navPanels.find((p: any) => p.path === 'surface'), { subPath: '' }, { rpc: f.rpc });
+  const view = kit.renderSlot(required(app.navPanels.find(p => p.path === 'surface'), 'the surface panel'), { subPath: '' }, { rpc: f.rpc });
   const emit = inOrder(view); f.realtime.deliver = (channel, payload) => { void emit(channel, payload); };
   const sidebar = () => required(view.container.querySelector('nav[aria-label="Surfaces"]'), "Expected view.container.querySelector('nav[aria-label=\"Surfaces\"]') to be non-null");
   const entries = () => [...(view.container.querySelector('nav[aria-label="Surfaces"]')?.querySelectorAll('li') ?? [])].map(li => li.textContent);
-  const input = () => view.container.querySelector('form[aria-label="Message Exo"] textarea') as HTMLTextAreaElement | null;
+  const input = () => view.container.querySelector<HTMLTextAreaElement>('form[aria-label="Message Exo"] textarea');
   const title = () => view.container.querySelector('main h1')?.textContent ?? null;
   const { fireEvent } = kit.testing;
   try {
@@ -172,8 +172,8 @@ void test('acceptance-auto-name: an agent\'s or the system\'s message on a new s
     fireEvent.click(required([...sidebar().querySelectorAll('button')].find(b => b.textContent === 'New surface' && !b.closest('li')), "Expected [...sidebar().querySelectorAll('button')].find(b => b.textContent =... to be non-null"));
     await until('the new surface listed', () => entries().length === count + 1);
     const made = (await f.rpc.thread_list(null)).threads[1].threadId;
-    assert.equal((await host.start(made, [{ type: 'text', text: f.spawns.at(-1).prompt }])).error, undefined);
-    const profile = f.piRuns().at(-1).profile;
+    assert.equal((await host.start(made, [{ type: 'text', text: required(f.spawns.at(-1), 'a spawned thread').prompt }])).error, undefined);
+    const profile = required(f.piRuns().at(-1), 'a Pi run').profile;
     await until('the new surface ready', () => !!input() && !required(input(), "Expected input() to be non-null").disabled && boundaries(made) > 0 && title() === 'New surface');
     const asked = f.model.requests.length;
 
@@ -217,11 +217,11 @@ void test('acceptance-auto-name: an agent\'s or the system\'s message on a new s
 
 void test('acceptance-auto-name: 150 agent messages on a new surface, then the person\'s first message sent with BB\'s Send-now (no dispatch pass): it is found past BB\'s event page of 100 and names the surface once Exo\'s turn ends', async () => {
   f.model.state.reply = 'Creek orchard';
-  const view = kit.renderSlot(app.navPanels.find((p: any) => p.path === 'surface'), { subPath: '' }, { rpc: f.rpc });
+  const view = kit.renderSlot(required(app.navPanels.find(p => p.path === 'surface'), 'the surface panel'), { subPath: '' }, { rpc: f.rpc });
   const emit = inOrder(view); f.realtime.deliver = (channel, payload) => { void emit(channel, payload); };
   const sidebar = () => required(view.container.querySelector('nav[aria-label="Surfaces"]'), "Expected view.container.querySelector('nav[aria-label=\"Surfaces\"]') to be non-null");
   const entries = () => [...(view.container.querySelector('nav[aria-label="Surfaces"]')?.querySelectorAll('li') ?? [])].map(li => li.textContent);
-  const input = () => view.container.querySelector('form[aria-label="Message Exo"] textarea') as HTMLTextAreaElement | null;
+  const input = () => view.container.querySelector<HTMLTextAreaElement>('form[aria-label="Message Exo"] textarea');
   const title = () => view.container.querySelector('main h1')?.textContent ?? null;
   const { fireEvent } = kit.testing;
   try {
@@ -230,13 +230,13 @@ void test('acceptance-auto-name: 150 agent messages on a new surface, then the p
     fireEvent.click(required([...sidebar().querySelectorAll('button')].find(b => b.textContent === 'New surface' && !b.closest('li')), "Expected [...sidebar().querySelectorAll('button')].find(b => b.textContent =... to be non-null"));
     await until('the new surface listed', () => entries().length === count + 1);
     const made = (await f.rpc.thread_list(null)).threads[1].threadId;
-    assert.equal((await host.start(made, [{ type: 'text', text: f.spawns.at(-1).prompt }])).error, undefined);
+    assert.equal((await host.start(made, [{ type: 'text', text: required(f.spawns.at(-1), 'a spawned thread').prompt }])).error, undefined);
     await until('the new surface ready', () => !!input() && !required(input(), "Expected input() to be non-null").disabled && boundaries(made) > 0 && title() === 'New surface');
     const asked = f.model.requests.length;
     // Another thread tells the surface 150 things: BB admits and logs each (author "agent"); their turns are not what this
     // is about, so the provider is not reached for them.
     const deliver = f.provider.deliver; f.provider.deliver = () => {};
-    try { for (let i = 0; i < 150; i++) await f.tell(made, `agent note ${i} about the cabin trip`, { senderThreadId: 'thread-other' }); }
+    try { for (let i = 0; i < 150; i++) await f.tell(made, `agent note ${String(i)} about the cabin trip`, { senderThreadId: 'thread-other' }); }
     finally { f.provider.deliver = deliver; }
     assert.equal(await unchanged(() => f.model.requests.length > asked || title() !== 'New surface'), true, 'agent messages name nothing');
 
@@ -270,7 +270,7 @@ void test('the namer is the Exosurface local config\'s "namer" (provider, model,
   optchatRewrite(f.setup.profile);
   f.model.state.reply = '"Tax return checklist."';
   const haiku = await newSurface();
-  optchatRewrite(f.piRuns().at(-1).profile);
+  optchatRewrite(required(f.piRuns().at(-1), 'a Pi run').profile);
   await turn(haiku, 'What do I need for my tax return?');
   await until('named', async () => (await listedName(haiku)) === 'Tax return checklist');
   const asked = required(f.model.requests.at(-1), "Expected f.model.requests.at(-1) to be non-null");

@@ -17,7 +17,7 @@ const host = bridge(f);
 f.provider.deliver = (threadId, text) => { host.send(threadId, text); };
 assert.equal((await host.start('primary')).error, undefined);
 const { kit, app, close } = await renderedApp(), { fireEvent } = kit.testing;
-const view = kit.renderSlot(app.navPanels.find((p: any) => p.path === 'surface'), { subPath: '' }, { rpc: f.rpc });
+const view = kit.renderSlot(required(app.navPanels.find(p => p.path === 'surface'), 'the surface panel'), { subPath: '' }, { rpc: f.rpc });
 after(async () => {
   view.unmount(); close();
   for (const child of [host.child, ownerProcess]) { child.kill('SIGTERM'); if (child.exitCode === null) await new Promise(r => child.once('close', r)); }
@@ -25,11 +25,11 @@ after(async () => {
   rmSync(f.root, { recursive: true, force: true });
 });
 
-const main = () => view.container.querySelector('main') as HTMLElement;
-const form = () => view.container.querySelector('form[aria-label="Message Exo"]') as HTMLFormElement | null;
-const input = () => form()?.querySelector('textarea') as HTMLTextAreaElement | null;
+const mainRegion = () => view.container.querySelector('main'), main = () => required(mainRegion(), 'the main region');
+const form = () => view.container.querySelector<HTMLFormElement>('form[aria-label="Message Exo"]');
+const input = () => form()?.querySelector<HTMLTextAreaElement>('textarea');
 const reply = () => exoReply(view.container);
-const until = waiter(() => `page: ${main()?.textContent}`);
+const until = waiter(() => `page: ${String(mainRegion()?.textContent)}`);
 async function send(text: string) {
   await until('the input to take a message', () => !!input() && !required(input(), "Expected input() to be non-null").disabled);
   fireEvent.change(required(input(), "Expected input() to be non-null"), { target: { value: text } });
@@ -41,7 +41,7 @@ void test('on a drawn page, the input floats over the bottom of the scrolling su
   await send('draw: Week plan');
   await until('the reply', () => reply()?.textContent === 'Exo (exo-optchat): draw: Week plan');
   await until('the drawn page', () => !!main().querySelector('[data-surface]'));
-  const page = main().querySelector('[data-surface]') as HTMLElement;
+  const page = required(main().querySelector<HTMLElement>('[data-surface]'), 'the drawn page');
   // Assertions compare booleans only: a failing assert on jsdom elements makes node inspect the whole DOM graph.
   // Pinned over the bottom of the surface that scrolls the page, not of the window.
   const held = pinnedToBottom(required(form(), "Expected form() to be non-null"));
