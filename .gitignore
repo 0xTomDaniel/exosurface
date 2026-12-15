@@ -3,3 +3,13 @@ __pycache__/
 *.py[cod]
 node_modules/
 .pnpm-store/
+# Spec Chat skill links (install-spec-chat): box-local links into this box's Spec Chat clone, not tracked.
+/.agents/skills/spec-chat-shape
+/.agents/skills/spec-chat-review
+/.agents/skills/repair-specs
+/.claude/skills/spec-chat-shape
+/.claude/skills/spec-chat-review
+/.claude/skills/repair-specs
+/.codex/skills/spec-chat-shape
+/.codex/skills/spec-chat-review
+/.codex/skills/repair-specs

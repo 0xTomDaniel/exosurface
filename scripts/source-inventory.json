@@ -585,33 +585,33 @@
     },
     "docs/specs/.viz/vendor/echarts-5.5.1.min.js": {
       "classification": "vendored-dependency",
-      "pin": "docs/specs/.viz/vendor/echarts-5.5.1/ORIGIN.json",
-      "format": "json-files",
-      "key": "package/dist/echarts.min.js"
+      "pin": "docs/specs/.viz/PINNED.md",
+      "format": "audit-table",
+      "key": "docs/specs/.viz/vendor/echarts-5.5.1.min.js"
     },
     "docs/specs/.viz/vendor/echarts-5.5.1/LICENSE": {
       "classification": "vendored-dependency",
-      "pin": "docs/specs/.viz/vendor/echarts-5.5.1/ORIGIN.json",
-      "format": "json-files",
-      "key": "package/LICENSE"
+      "pin": "docs/specs/.viz/PINNED.md",
+      "format": "audit-table",
+      "key": "docs/specs/.viz/vendor/echarts-5.5.1/LICENSE"
     },
     "docs/specs/.viz/vendor/echarts-5.5.1/NOTICE": {
       "classification": "vendored-dependency",
-      "pin": "docs/specs/.viz/vendor/echarts-5.5.1/ORIGIN.json",
-      "format": "json-files",
-      "key": "package/NOTICE"
+      "pin": "docs/specs/.viz/PINNED.md",
+      "format": "audit-table",
+      "key": "docs/specs/.viz/vendor/echarts-5.5.1/NOTICE"
     },
     "docs/specs/.viz/vendor/echarts-5.5.1/licenses/LICENSE-d3": {
       "classification": "vendored-dependency",
-      "pin": "docs/specs/.viz/vendor/echarts-5.5.1/ORIGIN.json",
-      "format": "json-files",
-      "key": "package/licenses/LICENSE-d3"
+      "pin": "docs/specs/.viz/PINNED.md",
+      "format": "audit-table",
+      "key": "docs/specs/.viz/vendor/echarts-5.5.1/licenses/LICENSE-d3"
     },
     "docs/specs/.viz/vendor/echarts-5.5.1/upstream-package.json": {
       "classification": "vendored-dependency",
-      "pin": "docs/specs/.viz/vendor/echarts-5.5.1/ORIGIN.json",
-      "format": "json-files",
-      "key": "package/package.json"
+      "pin": "docs/specs/.viz/PINNED.md",
+      "format": "audit-table",
+      "key": "docs/specs/.viz/vendor/echarts-5.5.1/upstream-package.json"
     },
     "plugins/bb-plugin-exosurface/compat/consolidation/canonical-session-proof/guard.cjs": {
       "classification": "capture-integrity",
@@ -720,6 +720,24 @@
       "pin": "docs/specs/.viz/PINNED.md",
       "format": "audit-table",
       "key": "docs/specs/.viz/runtime.js"
+    },
+    "docs/specs/.style/spec.css": {
+      "classification": "vendored-dependency",
+      "pin": "docs/specs/.viz/PINNED.md",
+      "format": "audit-table",
+      "key": "docs/specs/.style/spec.css"
+    },
+    "docs/specs/.viz/vendor/echarts-5.5.1/ORIGIN.json": {
+      "classification": "vendored-dependency",
+      "pin": "docs/specs/.viz/PINNED.md",
+      "format": "audit-table",
+      "key": "docs/specs/.viz/vendor/echarts-5.5.1/ORIGIN.json"
+    },
+    "docs/specs/.viz/vendor/echarts-5.5.1/licenses/LICENSE-zrender": {
+      "classification": "vendored-dependency",
+      "pin": "docs/specs/.viz/PINNED.md",
+      "format": "audit-table",
+      "key": "docs/specs/.viz/vendor/echarts-5.5.1/licenses/LICENSE-zrender"
     },
     "plugins/bb-plugin-exosurface/compat/consolidation/evidence/initial-wrong-runtime-server.js": {
       "classification": "capture-integrity",
