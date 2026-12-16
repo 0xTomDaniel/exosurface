@@ -250,8 +250,8 @@
     "acceptance-page-markdown": {
       "status": "built",
       "pr": 324,
-      "record": "20261216T175926Z-2baadeff",
-      "commit": "01c7653910988f0eca9fcca4002301db3691568f",
+      "record": "20261216T195527Z-0eaca539",
+      "commit": "12bb0184555890bb97d2ec5f0adfdb9026ab677d",
       "tests": [
         "plugins/bb-plugin-exosurface/test/page-markdown.test.ts"
       ]
