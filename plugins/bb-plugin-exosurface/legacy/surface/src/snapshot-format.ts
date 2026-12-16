@@ -38,16 +38,17 @@ tone ∈ neutral|accent|good|caution|risk. Bounds: 64 components per page, depth
 /** boundName: a tab title the page holds as other than a string (an A2UI {path} binding), kept as the page holds it:
  *  written as its JSON where a name goes, and back into the tab's title when the page is rebuilt from these lines. */
 interface Line {depth:number;role:string;name?:string|undefined;boundName?:unknown;attrs:Record<string,string|true>;text?:string|undefined;children:Line[];at:number}
-// One [attr] or [attr=value]: a value that is one whole JSON string may hold ] and [; any other value ends at the first ].
-const ATTR_SRC=String.raw`\[[^\]=]*(?:=(?:\s*"(?:[^"\\]|\\.)*"\s*(?=\])|[^\]]*))?\]`;
-const HEAD=new RegExp(String.raw`^-\s+(\/?[a-z][a-z-]*)(?:\s+"((?:[^"\\]|\\.)*)")?((?:\s*${ATTR_SRC})*)\s*(?::(?:\s(.*))?)?$`);
-const ATTR=new RegExp(ATTR_SRC,'g');
+// An attribute value reads bare, to the first ] (BARE_ATTR), except a value that is exactly one valid JSON string (RFC 8259:
+// only the legal escapes, no raw control character), which reads as that string. Only a line no bare reading takes may
+// read a JSON string holding a raw ] (QUOTED_ATTR).
+const JSON_STRING=String.raw`"(?:[^"\\\u0000-\u001f]|\\["\\/bfnrt]|\\u[0-9a-fA-F]{4})*"`;
+const BARE_ATTR=String.raw`\[[^\]]*\]`,QUOTED_ATTR=String.raw`\[[^\]=]*(?:=(?:\s*${JSON_STRING}\s*(?=\])|[^\]]*))?\]`;
+const READINGS=[BARE_ATTR,QUOTED_ATTR].map(attr=>({head:new RegExp(String.raw`^-\s+(\/?[a-z][a-z-]*)(?:\s+"((?:[^"\\]|\\.)*)")?((?:\s*${attr})*)\s*(?::(?:\s(.*))?)?$`),attr:new RegExp(attr,'g')}));
 const ID=/^[a-zA-Z0-9_-]{1,80}$/;
 const unescapeText=(s:string)=>s.replace(/\\n/g,'\n');
 const escapeText=(s:string)=>s.replace(/\r?\n/g,'\\n');
-// An attribute value written in double quotes is the JSON string inside, as a quoted name is: [when="Thu AM"] is Thu AM.
-const QUOTED=/^"(?:[^"\\]|\\.)*"$/;
-const attrValue=(s:string):string=>QUOTED.test(s)?String(JSON.parse(s)):s;
+const WHOLE_JSON=new RegExp(`^${JSON_STRING}$`);
+const attrValue=(s:string):string=>WHOLE_JSON.test(s)?String(JSON.parse(s)):s;
 // A value that would not read back as itself bare (a quote, bracket, backslash, control character, outer space, empty).
 const UNSAFE_BARE=/^$|^\s|\s$|["[\]\\\u0000-\u001f\u2028\u2029]/;
 
@@ -55,10 +56,10 @@ function parseLines(src:string,base=0):Line[]{
  const roots:Line[]=[],stack:Line[]=[];
  src.replace(/\r/g,'').split('\n').forEach((raw,i)=>{
   if(!raw.trim()||raw.trim().startsWith('#'))return;
-  const indent=/^ */.exec(raw)![0].length,m=HEAD.exec(raw.trim());
-  if(!m)throw Error(`line ${String(base+i+1)}: expected "- role \\"name\\" [attrs]: text", got: ${raw.trim().slice(0,80)}`);
+  const reading=READINGS.find(r=>r.head.test(raw.trim())),indent=/^ */.exec(raw)![0].length,m=reading?.head.exec(raw.trim());
+  if(!reading||!m)throw Error(`line ${String(base+i+1)}: expected "- role \\"name\\" [attrs]: text", got: ${raw.trim().slice(0,80)}`);
   const attrs:Record<string,string|true>={};
-  for(const a of (m[3]??'').match(ATTR)??[]){const [k,...v]=a.slice(1,-1).split('=');attrs[k.trim()]=v.length?attrValue(v.join('=').trim()):true;}
+  for(const a of (m[3]??'').match(reading.attr)??[]){const [k,...v]=a.slice(1,-1).split('=');attrs[k.trim()]=v.length?attrValue(v.join('=').trim()):true;}
   const node:Line={depth:indent,role:m[1],name:m[2]!==undefined?JSON.parse(`"${m[2]}"`):undefined,attrs,text:m[4]?.trim()?unescapeText(m[4].trim()):undefined,children:[],at:base+i+1};
   while(stack.length&&stack.at(-1)!.depth>=indent)stack.pop();
   (stack.length?stack.at(-1)!.children:roots).push(node);stack.push(node);
@@ -69,7 +70,7 @@ function parseLines(src:string,base=0):Line[]{
 /** Lines back to text (canonical attribute order: ref first). */
 function formatLines(lines:Line[],depth=0):string{
  return lines.map(n=>{
-  const attrs=Object.entries(n.attrs).sort(([a],[b])=>a==='ref'?-1:b==='ref'?1:0).map(([k,v])=>v===true?`[${k}]`:`[${k}=${UNSAFE_BARE.test(v)?JSON.stringify(v):v}]`).join(' ');
+  const attrs=Object.entries(n.attrs).sort(([a],[b])=>a==='ref'?-1:b==='ref'?1:0).map(([k,v])=>v===true?`[${k}]`:`[${k}=${UNSAFE_BARE.test(v)?JSON.stringify(v).replace(/\]/g,'\\u005d'):v}]`).join(' ');
   const head=`${'  '.repeat(depth)}- ${n.role}${n.name!==undefined?' '+JSON.stringify(n.name):n.boundName!==undefined?' '+JSON.stringify(n.boundName):''}${attrs?' '+attrs:''}`;
   const tail=n.text!==undefined?`: ${escapeText(n.text)}`:n.children.length?':':'';
   return head+tail+(n.children.length?'\n'+formatLines(n.children,depth+1):'');
