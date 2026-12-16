@@ -1,4 +1,4 @@
-#!/usr/bin/env sh
-set -eu
-cd "$(git rev-parse --show-toplevel)"
-exec just check
+#!/usr/bin/env bash
+# The fast tier for a writer's commit, never the full gate (AGENTS.md); integration and CI run just check.
+# The rule: scripts/pre-commit.ts.
+exec node scripts/pre-commit.ts

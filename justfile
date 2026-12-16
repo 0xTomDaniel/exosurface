@@ -1,4 +1,4 @@
-# The one gate (AGENTS.md): agents, .githooks/pre-commit and CI run `just check`.
+# The gate's two tiers (AGENTS.md): the commit hook runs `just fast`; integration and CI run `just check`.
 
 set shell := ["bash", "-euo", "pipefail", "-c"]
 # Recipe arguments reach the shell as "$@", never as pasted text.
@@ -40,6 +40,16 @@ check_languages := "TypeScript:tsc:check-ts:ts-files TypeScript:eslint:check-lan
 
 check:
     plugins/bb-plugin-exosurface/scripts/check
+
+# The fast tier, the commit hook's (scripts/pre-commit.ts; owner ruling 2026-12-16, #317): the GATE_RECIPES steps in
+# order, under the gate's heap and GOMAXPROCS bounds, every ratchet applying as in check, but two. check-arch reads
+# dist/runtime-graph.json from the immediately preceding real runtime build, which fast never runs (no owner or
+# runtime build, no typecheck, no mock-BB tests): those stay in check. check-ts runs the compiler ratchet and coverage
+# check-languages already ran (its ts-files recipe: the same lint.ts compiler over the same ts_projects, failing it).
+# As in check, each step drops a hook's GIT_DIR/GIT_WORK_TREE and keeps GIT_INDEX_FILE: a linked worktree's root and
+# the staged view of the commit being made.
+fast:
+    @for r in {{GATE_RECIPES}}; do [[ "$r" != check-arch && "$r" != check-ts ]] || continue; echo "fast: step $r"; env -u GIT_DIR -u GIT_WORK_TREE GOMAXPROCS=2 NODE_OPTIONS=--max-old-space-size=1536 just --justfile "{{justfile()}}" "$r" || { rc=$?; echo "fast: FAILED step $r (exit $rc)"; exit "$rc"; }; done; echo 'fast: ok'
 
 check-source-integrity:
     PYTHONDONTWRITEBYTECODE=1 python -B scripts/source-inventory.py
