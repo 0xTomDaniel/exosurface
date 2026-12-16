@@ -2,7 +2,7 @@
 // no URLs, no HTML from the model except through Markdown rendered by
 // markdown-it and sanitized by DOMPurify (the page renderer's own stack).
 // Meaning is always carried by words; tone colour only adds.
-import {useEffect,useMemo,useState} from 'react';
+import {useEffect,useLayoutEffect,useMemo,useRef,useState} from 'react';
 import {createComponentImplementation,useMarkdownRenderer} from '@a2ui/react/v0_9';
 import MarkdownIt from 'markdown-it';
 import DOMPurify from 'dompurify';
@@ -105,32 +105,104 @@ function layers(nodes:{id:string}[],edges:{from:string;to:string}[]){
  for(let pass=0;pass<nodes.length;pass++){let changed=false;for(const e of edges){const next=depth.get(e.from)!+1;if(next>depth.get(e.to)!&&next<nodes.length){depth.set(e.to,next);changed=true;}}if(!changed)break;}
  return depth;
 }
+// A node box has a fixed width and grows to hold its whole label and detail (spec P10); the layout follows the grown boxes.
+// Its height is the browser's measure of its text once painted; before that (and in a DOM with no layout) it is reckoned
+// from the words: greedy word wrap at generous glyph widths, so the first paint already holds the text. Sizes in px, as the
+// page styles set them (exo-theme.ts .exo-node).
+const NW=150,NH=60,PAD_X=10,PAD_Y=7,BORDER=1.5,GAP=1,TEXT_W=NW-2*PAD_X-2*BORDER;
+const LABEL={size:13*1.06,line:16.25},DETAIL={size:11.5,line:14.95};// the label's weight (620) widens its glyphs
+/** A glyph's width in em, on the wide side of common UI sans-serif faces. */
+const glyph=(c:string)=>/\s/.test(c)?0.32:/[ijlrtf.,;:'!|()[\]{}]/.test(c)?0.4:/[mwMW@%]/.test(c)?0.95:/[A-Z]/.test(c)?0.76:0.62;
+/** Lines `text` takes at TEXT_W in a font of `size` px: words wrap greedily; a word longer than a line breaks anywhere. */
+function lineCount(text:string,size:number){
+ let n=1,at=0;const space=glyph(' ')*size;
+ for(const word of text.split(/\s+/).filter(Boolean)){
+  let w=0;for(const c of word)w+=glyph(c)*size;
+  if(at>0&&at+space+w<=TEXT_W){at+=space+w;continue;}
+  if(at>0){n++;at=0;}
+  if(w<=TEXT_W){at=w;continue;}
+  for(const c of word){const g=glyph(c)*size;if(at+g>TEXT_W){n++;at=0;}at+=g;}
+ }
+ return n;
+}
+const reckoned=(n:{label:string;detail?:string|undefined})=>2*BORDER+2*PAD_Y+lineCount(mdWords(n.label),LABEL.size)*LABEL.line+(n.detail?GAP+lineCount(mdWords(n.detail),DETAIL.size)*DETAIL.line:0);
+/** The height a painted node's text takes, or undefined where nothing is laid out. */
+function measuredHeight(node:HTMLElement){
+ const label=node.querySelector<HTMLElement>('.exo-node-label'),detail=node.querySelector<HTMLElement>('.exo-node-detail');
+ if(!label?.offsetHeight)return undefined;
+ return 2*BORDER+2*PAD_Y+label.offsetHeight+(detail?GAP+detail.offsetHeight:0);
+}
+type Pt=[number,number];
+/** A path through `pts` with rounded corners. */
+function rounded(pts:Pt[]){
+ const f=(n:number)=>String(Math.round(n*10)/10);
+ return pts.map(([x,y],i)=>{
+  const prev=pts[i-1],next=pts[i+1];
+  if(!prev)return `M${f(x)},${f(y)}`;
+  if(!next)return `L${f(x)},${f(y)}`;
+  const r=Math.min(6,Math.hypot(x-prev[0],y-prev[1])/2,Math.hypot(next[0]-x,next[1]-y)/2),toward=(p:Pt,d:number):Pt=>{const len=Math.hypot(p[0]-x,p[1]-y)||1;return[x+(p[0]-x)/len*d,y+(p[1]-y)/len*d];};
+  const[a,b]=[toward(prev,r),toward(next,r)];
+  return `L${f(a[0])},${f(a[1])} Q${f(x)},${f(y)} ${f(b[0])},${f(b[1])}`;
+ }).join(' ');
+}
+
 const Flow=createComponentImplementation(FlowApi,({props})=>{
  const depthCount=Math.max(...layers(props.nodes,props.edges).values())+1;
  // Wide chains read better top-down unless Exo asked otherwise.
- const down=props.direction?props.direction==='down':depthCount>4,NW=150,NH=60,GX=down?20:44,GY=down?44:18;
- const geo=useMemo(()=>{const depth=layers(props.nodes,props.edges),cols=new Map<number,string[]>();for(const n of props.nodes){const d=depth.get(n.id)!;cols.set(d,[...(cols.get(d)??[]),n.id]);}
-  const pos=new Map<string,{x:number;y:number}>();for(const[d,ids]of cols)ids.forEach((id,i)=>pos.set(id,down?{x:i*(NW+GX),y:d*(NH+GY)}:{x:d*(NW+GX),y:i*(NH+GY)}));
-  const back=props.edges.some(e=>down?depth.get(e.to)!<=depth.get(e.from)!:depth.get(e.to)!<=depth.get(e.from)!);
-  const W=Math.max(...[...pos.values()].map(p=>p.x))+NW+(back&&down?56:0),H=Math.max(...[...pos.values()].map(p=>p.y))+NH+(back&&!down?44:0);return{pos,W,H};},[props.nodes,props.edges,down]);
+ const down=props.direction?props.direction==='down':depthCount>4,GX=down?20:44,GY=down?44:18;
+ // Each node's text height as painted, by id; re-read after each render and whenever the text's box changes size (fonts).
+ const nodeEls=useRef(new Map<string,HTMLElement>()),[measured,setMeasured]=useState<Record<string,number>>({}),[,setResized]=useState(0);
+ useLayoutEffect(()=>{
+  const next:Record<string,number>={};
+  for(const[id,el]of nodeEls.current){const h=measuredHeight(el);if(h!==undefined)next[id]=h;}
+  const ids=Object.keys(next);
+  if(ids.length!==Object.keys(measured).length||ids.some(id=>Math.abs((measured[id]??0)-(next[id]??0))>0.5))setMeasured(next);
+ });
+ useEffect(()=>{
+  if(typeof ResizeObserver==='undefined')return;
+  const watch=new ResizeObserver(()=>{setResized(n=>n+1);});
+  for(const el of nodeEls.current.values())for(const part of el.children)watch.observe(part);
+  return()=>{watch.disconnect();};
+ },[props.nodes]);
+ const geo=useMemo(()=>{
+  const depth=layers(props.nodes,props.edges),ranks=new Map<number,string[]>();
+  for(const n of props.nodes){const d=depth.get(n.id)??0;ranks.set(d,[...(ranks.get(d)??[]),n.id]);}
+  const height=new Map(props.nodes.map(n=>[n.id,Math.max(NH,Math.ceil(measured[n.id]??reckoned(n)))]));
+  // Ranks (columns left to right, rows top-down) in depth order, each as deep as its tallest node when top-down.
+  const start:number[]=[],size:number[]=[];
+  for(let d=0,at=0;d<=Math.max(0,...ranks.keys());d++){const ids=ranks.get(d)??[];start[d]=at;size[d]=down?Math.max(NH,...ids.map(id=>height.get(id)??NH)):NW;at+=(size[d]??0)+(down?GY:GX);}
+  const pos=new Map<string,{x:number;y:number;h:number}>();
+  for(const[d,ids]of ranks){let y=0;ids.forEach((id,i)=>{const h=height.get(id)??NH;pos.set(id,down?{x:i*(NW+GX),y:start[d]??0,h}:{x:start[d]??0,y,h});y+=h+GY;});}
+  const boxes=[...pos.values()],right=Math.max(...boxes.map(p=>p.x+NW)),bottom=Math.max(...boxes.map(p=>p.y+p.h));
+  // A back edge (to an earlier or the same rank) runs in the gutters, never across a node: out of its node into the gap
+  // after that rank, to a lane past the whole drawing (below it left to right, beside it top-down), back to the gap
+  // before the target's rank, and into the target from the side forward edges enter. Each back edge has its own lane.
+  let k=0;
+  const edges=props.edges.flatMap(e=>{const a=pos.get(e.from),b=pos.get(e.to),da=depth.get(e.from)??0,db=depth.get(e.to)??0;if(!a||!b)return[];
+   if(db>da){const[x1,y1,x2,y2]=down?[a.x+NW/2,a.y+a.h,b.x+NW/2,b.y]:[a.x+NW,a.y+a.h/2,b.x,b.y+b.h/2];return[{e,back:false,x1,y1,x2,y2,route:[] as Pt[]}];}
+   const step=12+(k%3)*8,lane=(down?right:bottom)+20+k*24;k++;
+   const route:Pt[]=down
+    ?[[a.x+NW/2,a.y+a.h],[a.x+NW/2,(start[da]??0)+(size[da]??0)+step],[lane,(start[da]??0)+(size[da]??0)+step],[lane,(start[db]??0)-step],[b.x+NW/2,(start[db]??0)-step],[b.x+NW/2,b.y]]
+    :[[a.x+NW,a.y+a.h/2],[a.x+NW+step,a.y+a.h/2],[a.x+NW+step,lane],[b.x-step,lane],[b.x-step,b.y+b.h/2],[b.x,b.y+b.h/2]];
+   return[{e,back:true,x1:0,y1:0,x2:0,y2:0,route}];});
+  const xs=[0,right,...edges.flatMap(g=>g.route.map(p=>p[0]+(down&&g.e.label?mdWords(g.e.label).length*6.6+8:0)))],ys=[0,bottom,...edges.flatMap(g=>g.route.map(p=>p[1]+(!down&&g.e.label?16:0)))];
+  const minX=Math.min(...xs),minY=Math.min(...ys);
+  return{pos,edges,minX,minY,W:Math.max(...xs)-minX,H:Math.max(...ys)-minY};},[props.nodes,props.edges,down,measured]);
  const byId=new Map(props.nodes.map(n=>[n.id,n]));
  const words=(t?:string)=>t===undefined?'':mdWords(t);
  const summary=(props.caption?mdWords(props.caption)+'. ':'')+props.edges.map(e=>`${words(byId.get(e.from)?.label)} → ${words(byId.get(e.to)?.label)}${e.label?` (${mdWords(e.label)})`:''}`).join('; ');
  return <figure className="exo-flow">
   {props.caption&&<figcaption><Md text={props.caption} inline/></figcaption>}
-  <svg viewBox={`-6 -6 ${String(geo.W+12)} ${String(geo.H+12)}`} style={{maxWidth:geo.W+12}} role="img" aria-label={summary||props.nodes.map(n=>mdWords(n.label)).join(', ')}>
+  <svg viewBox={`${String(geo.minX-6)} ${String(geo.minY-6)} ${String(geo.W+12)} ${String(geo.H+12)}`} style={{maxWidth:geo.W+12}} role="img" aria-label={summary||props.nodes.map(n=>mdWords(n.label)).join(', ')}>
    <defs><marker id="exo-arrow" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L8,4 L0,8 z" className="exo-arrowhead"/></marker></defs>
-   {props.edges.map((e,i)=>{const a=geo.pos.get(e.from)!,b=geo.pos.get(e.to)!;
-    const[x1,y1,x2,y2]=down?[a.x+NW/2,a.y+NH,b.x+NW/2,b.y]:[a.x+NW,a.y+NH/2,b.x,b.y+NH/2];
-    const back=down?y2<=y1:x2<=x1,c=down?Math.max(20,Math.abs(y2-y1)/2):Math.max(20,Math.abs(x2-x1)/2);
-    if(back){// loop under (left→right) or beside (top→down) the chain, so it never crosses nodes
-     const[sx,sy,ex,ey]=down?[a.x+NW,a.y+NH/2,b.x+NW,b.y+NH/2]:[a.x+NW/2,a.y+NH,b.x+NW/2,b.y+NH],off=down?Math.max(sx,ex)+40:Math.max(sy,ey)+34;
-     const d=down?`M${String(sx)},${String(sy)} C${String(off)},${String(sy)} ${String(off)},${String(ey)} ${String(ex)},${String(ey)}`:`M${String(sx)},${String(sy)} C${String(sx)},${String(off)} ${String(ex)},${String(off)} ${String(ex)},${String(ey)}`;
-     return <g key={i}><path d={d} className="exo-edge exo-edge-back" markerEnd="url(#exo-arrow)"/>{e.label&&<text x={down?off-8:(sx+ex)/2} y={down?(sy+ey)/2:off-4} textAnchor={down?'end':'middle'} className="exo-edge-label">{mdWords(e.label)}</text>}</g>;}
+   {geo.edges.map(({e,back,x1,y1,x2,y2,route},i)=>{
+    if(back){const[,p1,p2,p3,p4]=route,mid:Pt=p2&&p3?[(p2[0]+p3[0])/2,(p2[1]+p3[1])/2]:[0,0];
+     return <g key={i}><path d={rounded(route)} className="exo-edge exo-edge-back" markerEnd="url(#exo-arrow)"/>{e.label&&<text x={down?mid[0]+6:((p1??mid)[0]+(p4??mid)[0])/2} y={down?mid[1]:mid[1]+13} textAnchor={down?'start':'middle'} className="exo-edge-label">{mdWords(e.label)}</text>}</g>;}
+    const c=down?Math.max(20,Math.abs(y2-y1)/2):Math.max(20,Math.abs(x2-x1)/2);
     const d=down?`M${String(x1)},${String(y1)} C${String(x1)},${String(y1+c)} ${String(x2)},${String(y2-c)} ${String(x2)},${String(y2)}`:`M${String(x1)},${String(y1)} C${String(x1+c)},${String(y1)} ${String(x2-c)},${String(y2)} ${String(x2)},${String(y2)}`;
     return <g key={i}><path d={d} className="exo-edge" markerEnd="url(#exo-arrow)"/>{e.label&&<text x={(x1+x2)/2} y={(y1+y2)/2-6} textAnchor="middle" className="exo-edge-label">{mdWords(e.label)}</text>}</g>;})}
-   {props.nodes.map(n=>{const p=geo.pos.get(n.id)!;return <foreignObject key={n.id} x={p.x} y={p.y} width={NW} height={NH}>
-    <div className={`exo-node${toneClass(n.tone)}`}><span className="exo-node-label"><Md text={n.label} inline/></span>{n.detail&&<span className="exo-node-detail"><Md text={n.detail} inline/></span>}</div>
+   {props.nodes.map(n=>{const p=geo.pos.get(n.id);return p&&<foreignObject key={n.id} x={p.x} y={p.y} width={NW} height={p.h}>
+    <div ref={el=>{if(el)nodeEls.current.set(n.id,el);else nodeEls.current.delete(n.id);}} className={`exo-node${toneClass(n.tone)}`}><span className="exo-node-label"><Md text={n.label} inline/></span>{n.detail&&<span className="exo-node-detail"><Md text={n.detail} inline/></span>}</div>
    </foreignObject>;})}
   </svg>
  </figure>;

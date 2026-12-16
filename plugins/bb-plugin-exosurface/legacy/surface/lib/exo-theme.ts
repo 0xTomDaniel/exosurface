@@ -184,11 +184,12 @@ export const exoTheme=`
 .exo-edge-back{stroke-dasharray:4 4}
 .exo-arrowhead{fill:color-mix(in oklab,var(--exo-ink) 35%,var(--exo-paper))}
 .exo-edge-label{font-size:11px;fill:var(--exo-quiet);paint-order:stroke;stroke:var(--exo-paper);stroke-width:4px}
+/* A flow node grows to hold its whole text (P10): nothing clamped or hidden. Its sizes are in px: Flow (exo-components.tsx) reckons a node's height from them until the browser measures it. */
 :where(.exo-node){--tone:color-mix(in oklab,var(--exo-ink) 22%,var(--exo-paper))}
-.exo-node{box-sizing:border-box;height:100%;border:1.5px solid var(--tone);border-radius:10px;background:var(--exo-paper);padding:.45rem .65rem;display:flex;flex-direction:column;justify-content:center;gap:.05rem;overflow:hidden;font-family:var(--exo-text);color:var(--exo-ink)}
+.exo-node{box-sizing:border-box;height:100%;border:1.5px solid var(--tone);border-radius:10px;background:var(--exo-paper);padding:7px 10px;display:flex;flex-direction:column;justify-content:center;gap:1px;font-family:var(--exo-text);color:var(--exo-ink)}
 .exo-node.exo-tone-accent{background:color-mix(in oklab,var(--exo-accent) 9%,var(--exo-paper))}
-.exo-node-label{font-size:13px;font-weight:620;line-height:1.25;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
-.exo-node-detail{font-size:11.5px;line-height:1.3;color:var(--exo-quiet);display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+.exo-node-label{font-size:13px;font-weight:620;line-height:1.25;flex-shrink:0;overflow-wrap:anywhere}
+.exo-node-detail{font-size:11.5px;line-height:1.3;color:var(--exo-quiet);flex-shrink:0;overflow-wrap:anywhere}
 .exo-disclosure{border-top:1px solid var(--exo-line);border-bottom:1px solid var(--exo-line);margin:.2rem 0}
 .exo-disclosure+.exo-disclosure,a2ui-react-host+a2ui-react-host>.exo-disclosure{border-top:0}
 .exo-disclosure summary{cursor:pointer;list-style:none;padding:.65rem 0;display:flex;flex-wrap:wrap;align-items:baseline;gap:.3rem .75rem}

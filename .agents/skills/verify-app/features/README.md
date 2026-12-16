@@ -48,6 +48,7 @@ Offline-provable: the scenario drives the feature on the real plugin code; "file
 | [exo-block-sent-page](./exo-block-sent-page.md) (file); Keep | `acceptance-exo-block-sent-page`, `acceptance-keep` | `exo-block-sent-page` | `legacy/surface/src/workspace-extension.ts` (`workspace-press`), `legacy/primary/src/owner-service.ts`, `legacy/surface/app.tsx` (Keep) |
 | [reply-through-page](./reply-through-page.md) (file) | `acceptance-reply-through-page` | `reply-through-page` | `legacy/surface/src/workspace-extension.ts` (refusal rule, E11), `legacy/primary/src/exo-turn.ts`, `legacy/surface/src/exo-turn.tsx` |
 | [page-markdown](./page-markdown.md) (file) | `acceptance-page-markdown` | `page-markdown` | `legacy/surface/src/exo-components.tsx`, `legacy/surface/lib/exo-theme.ts` (styles) |
+| [page-text-whole](./page-text-whole.md) (file) | `acceptance-page-text-whole` | `page-text-whole` | `legacy/surface/src/exo-components.tsx` (Flow), `legacy/surface/lib/exo-theme.ts` (styles); painted in headless Chrome |
 | Input floats over the page (computed styles only) | `acceptance-input-floats` | `input-floats` | `legacy/surface/src/exo-turn.tsx` (input form), `legacy/surface/lib/exo-theme.ts` (styles) |
 | Surface auto-name (fake namer model over HTTP) | `acceptance-auto-name` | `auto-name` | `legacy/primary/src/surface-name.ts`, `legacy/primary/src/local-config.ts` |
 | Rename | `acceptance-rename` | `rename` | `legacy/surface/src/surface-rename.tsx`, `legacy/primary/server.ts` (`thread_rename`) |
