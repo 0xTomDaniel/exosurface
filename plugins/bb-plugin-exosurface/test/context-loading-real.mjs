@@ -130,22 +130,21 @@ assert.equal(exo.length, 1); assert.equal(exo[0].scope, shadow ? 'project' : 'te
 // Run against an unchanged installed runtime first: v4 is expected to fail here.
 if (variant === 'integrated') {
   const delivered = z.object({ header: z.string().nullable(), presentation: z.string().nullable() }).parse(probe.request);
-  assert.ok(delivered.presentation?.includes('HOW YOU PRESENT (Exo presentation guide v8)'),
-    'Guide v8 delivery: the model request must carry presentation guide v8');
-  for (const rule of ['There is no closing message to hold your reasoning', 'Your last update_exosurface call ends the turn: write nothing after it',
+  assert.ok(delivered.presentation?.includes('HOW YOU PRESENT (Exo presentation guide v9)'),
+    'Guide v9 delivery: the model request must carry presentation guide v9');
+  for (const rule of ['There is no closing message to hold your reasoning', 'That prose is the whole answer: end the turn with no words',
     'THE PAGE CARRIES THE REASONING.', 'write a gate, condition or safety boundary into the step it governs', 'A gate closes a place, not a kind of work',
     'Check each step, the first included, by where it puts a person or a thing', 'Parallel work: show work that runs at the same time side by side',
-    'show a causal argument as a flow that draws its fork', 'work the comparison out before you pick', 'the headline states that condition before the verdict'])
-    assert.ok(delivered.presentation?.includes(rule), `Guide v8 reasoning rule delivery (E5): ${rule}`);
-  for (const gone of ['That prose is the whole answer', 'check every step against every constraint', 'A dependency that decides between options'])
-    assert.ok(!delivered.presentation?.includes(gone), `Guide v8 drops v7 wording that did not hold (#326): ${gone}`);
+    'show a causal argument as a flow that draws its fork', 'A dependency that decides between options'])
+    assert.ok(delivered.presentation?.includes(rule), `Guide v9 rule delivery (E5, v7 plus the gate rule): ${rule}`);
+  for (const gone of ['check every step against every constraint', 'Your last update_exosurface call ends the turn', 'work the comparison out before you pick'])
+    assert.ok(!delivered.presentation?.includes(gone), `Guide v9 keeps only v8's gate rule (#328): ${gone}`);
   assert.ok(delivered.presentation?.includes('Give your answer with update_exosurface, by drawing a page or editing one, and end the turn with no final message.'),
     'E5/E11 instruction delivery: answer through update_exosurface with no final message');
   assert.ok(delivered.presentation?.includes('Words you write while you work are welcome'),
     'E9 instruction delivery: words while working are welcome');
-  assert.ok(delivered.presentation?.includes('A request for plain text, text only, or no page or layout is about the form of the answer, not where it goes')
-    && delivered.presentation.includes('Answer it on a page of plain prose text blocks; that page meets the request in full.'),
-    'Text-only request delivery: plain prose text blocks on a page, met in full there');
+  assert.ok(delivered.presentation?.includes('When the person asks for text only, answer on a page made of plain prose text blocks.'),
+    'Text-only request delivery: plain prose text blocks on a page');
   assert.ok(!delivered.presentation?.includes('The Exo block adds only what is not already visible'),
     'Guide v6 drops the v5 reply rule (words carry judgement or nuance)');
   assert.ok(delivered.header?.includes('no separate chat column') && delivered.header.includes('You answer through the page'),
