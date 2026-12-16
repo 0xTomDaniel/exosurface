@@ -44,7 +44,7 @@ export function runtimeLaunch(profile: string, threadId: string, sessionFile?: s
   const own = isThreadProfile(profile) && profile === threadProfile(threadId);
   const surface = (profile === CANONICAL_PROFILE || own) && local('surfaceMain') !== 'off' ? SOURCE : '';
   if(surface && !existsSync(join(surface,'dist/workspace-extension.js')))throw Error('Packaged Exosurface runtime missing; refusing a shell-only launch');
-  // Primary Exo starts on the model last picked in BB.
+  // Primary Exo starts on the configured route, or the remembered BB model when unpinned.
   const launchModel = primaryModelDefinition(mainModel());
   const args = ['--approve', ...(surface ? ['-e', join(surface, 'dist/workspace-extension.js')] : []), '-e', OPTCHAT, ...(surface ? ['-e', join(surface, 'dist/workspace-frame.js')] : []), '-e', join(SOURCE, 'dist/live.js'), ...(surface ? ['--skill', join(surface, 'resources/skills/exosurface')] : []), '--provider', launchModel.provider, '--model', launchModel.modelId, '--thinking', launchModel.thinking, '--session-dir', join(CANONICAL_HOME, 'pi-sessions')];
   args.push('--optchat-profile', profile);

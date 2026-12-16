@@ -158,7 +158,17 @@ Registration creates the **Exo** plugin (id `exosurface`) and `exo-spike` provid
 
 6. Confirm your intended model in BB, send a short message, ask for a page with a textbox/button, perform an action, then reopen the same conversation and verify the same thread/session and page. This passed once in the isolated test (see above). Note: clicking an earlier page card and then sending a message **brings that earlier version back** as a new revision; to check persistence, open the page from the latest card.
 
-The main model aliases remain `exo-opus-5-5` → `anthropic/claude-opus-5-5` (high), and the separately selected alternative `exo-gpt-6-1-sol` → `openai-codex/gpt-6.1-sol` (high). No automatic fallback is configured.
+**Pin the main model without rebuilding.** In the native plugin’s `EXO_CONFIG` file (default `~/.config/exo/exosurface.json`), merge this field into the existing JSON, preserving the other settings:
+
+```json
+{"models":{"main":{"provider":"exo-cliproxy","model":"gpt-6.3-astra","thinking":"medium"}}}
+```
+
+Use the provider ID defined in the **primary Pi agent directory**. Register a new model there first if Pi does not list it. Keep the endpoint and credentials there, not in this field. Restart the owner and BB plugin after changing the route. The picker shows only the configured route. Startup, resume, new surfaces and later sends ignore old BB choices while pinned. If Pi cannot confirm the exact provider, model and thinking, Exo does not send the turn. This does not configure the namer, compactor or subagent.
+
+To switch again, edit `models.main` and restart. To restore the previous BB choice, remove `models.main` and restart. The saved choice is not overwritten.
+
+Without a pin, the main model aliases remain `exo-opus-5-5` → `anthropic/claude-opus-5-5` (high), and the separately selected alternative `exo-gpt-6-1-sol` → `openai-codex/gpt-6.1-sol` (high). No automatic fallback is configured.
 
 **ChatGPT sign-in with Pi 1.1:** Pi 1.1 stores a ChatGPT login under provider `openai` and lists `gpt-6.1-sol` there, not under `openai-codex`. To use GPT-6.1 Sol with that login, add the existing optional key `"primarySolProvider": "openai"` to the local configuration (it only changes the Sol alias's provider; Opus is unaffected, and setup's configuration check permits this extra key), reload the plugin/owner so both read it, then pick **Exo — GPT-6.1 Sol** in BB's model picker. The owner starts on the last picked model (Opus by default) and switches before sending; a model whose provider is not signed in fails rather than falling back. This mapping was used for the isolated test conversation above. The generic profile also names compactor `anthropic/claude-sonnet-5-5` (medium) and subagent `anthropic/claude-opus-5-5` (high); provision/authenticate a role before using it. Setup itself requests no inference for any role.
 
