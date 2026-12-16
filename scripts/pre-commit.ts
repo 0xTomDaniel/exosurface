@@ -1,7 +1,6 @@
-// The git hook's rule (.githooks/pre-commit), from the octo-feather TypeScript template: the fast tier (`just fast`)
-// only for a writer's commit, else one line saying why it skipped; never the full gate `just check` (owner ruling
-// 2026-12-16, #317). It cannot stop an agent whose environment lost OCTO_FEATHER_ROLE (taken for a maintainer), nor
-// --no-verify.
+// The git hook's rule (.githooks/pre-commit), from the octo-feather TypeScript template: `just fast` only for a
+// writer's commit, else one line saying why it skipped (which tier runs where: AGENTS.md Commands). It cannot stop
+// an agent whose environment lost OCTO_FEATHER_ROLE (taken for a maintainer), nor --no-verify.
 import { spawnSync } from 'node:child_process';
 import { existsSync } from 'node:fs';
 

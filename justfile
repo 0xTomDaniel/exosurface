@@ -1,4 +1,4 @@
-# The gate's two tiers (AGENTS.md): the commit hook runs `just fast`; integration and CI run `just check`.
+# The gate's two tiers, `just fast` and `just check`; who runs which: AGENTS.md Commands.
 
 set shell := ["bash", "-euo", "pipefail", "-c"]
 # Recipe arguments reach the shell as "$@", never as pasted text.
@@ -41,7 +41,7 @@ check_languages := "TypeScript:tsc:check-ts:ts-files TypeScript:eslint:check-lan
 check:
     plugins/bb-plugin-exosurface/scripts/check
 
-# The fast tier, the commit hook's (scripts/pre-commit.ts; owner ruling 2026-12-16, #317): the GATE_RECIPES steps in
+# The fast tier (who runs it: AGENTS.md Commands; owner ruling 2026-12-16, #317): the GATE_RECIPES steps in
 # order, under the gate's heap and GOMAXPROCS bounds, every ratchet applying as in check, but two. check-arch reads
 # dist/runtime-graph.json from the immediately preceding real runtime build, which fast never runs (no owner or
 # runtime build, no typecheck, no mock-BB tests): those stay in check. check-ts runs the compiler ratchet and coverage
