@@ -203,8 +203,8 @@
     "acceptance-opening": {
       "status": "built",
       "pr": 89,
-      "record": "20261211T025034Z-7befed64",
-      "commit": "7aa36ae44406f6a7fa0490a0e8742be610e735a5",
+      "record": "20261216T171917Z-e1314d9f",
+      "commit": "cd2ead50545f9658389c5aad8360348852abbf1f",
       "tests": [
         "plugins/bb-plugin-exosurface/test/surface-opening.test.ts"
       ]
@@ -248,8 +248,13 @@
       "tests": []
     },
     "acceptance-page-markdown": {
-      "status": "planned",
-      "pr": null
+      "status": "built",
+      "pr": 324,
+      "record": "20261216T171917Z-9ac9b04c",
+      "commit": "cd2ead50545f9658389c5aad8360348852abbf1f",
+      "tests": [
+        "plugins/bb-plugin-exosurface/test/page-markdown.test.ts"
+      ]
     },
     "acceptance-page-text-whole": {
       "status": "planned",
