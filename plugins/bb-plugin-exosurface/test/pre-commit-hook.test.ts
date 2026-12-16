@@ -1,7 +1,7 @@
 // The commit hook as git runs it (owner ruling 2026-12-16, #317): a real `git commit` in a disposable repository
 // holding this repo's .githooks/pre-commit, scripts/pre-commit.ts and justfile, its standards recipes and `check`
 // replaced by stubs that log their name, the worktree root and the staged view they see. Expected logs are literals.
-import { test } from 'node:test';
+import { test, type TestContext } from 'node:test';
 import assert from 'node:assert/strict';
 import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { spawnSync } from 'node:child_process';
@@ -14,7 +14,7 @@ const stubbed = ['check', 'check-source-integrity', 'check-languages', 'check-sc
 // Each stub logs from a subdirectory: a hook's GIT_DIR left in place would make git take that subdirectory as the root.
 const stub = (name: string) => `${name}:\n    @cd scripts && echo "${name} $(git rev-parse --show-toplevel) $(git diff --cached --name-only | paste -sd, -)" >> "$FAST_LOG"; [[ "\${FAIL_STEP:-}" != ${name} ]]\n`;
 
-function hookRepo(t: { after: (f: () => void) => void }) {
+function hookRepo(t: TestContext) {
   const home = realpathSync(mkdtempSync(join(tmpdir(), 'pre-commit-hook-'))); t.after(() => { rmSync(home, { recursive: true, force: true }); });
   const root = join(home, 'main');
   mkdirSync(join(root, '.githooks'), { recursive: true }); mkdirSync(join(root, 'scripts'));
