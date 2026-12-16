@@ -28,12 +28,12 @@ export const UPDATE_GUIDELINES=[
 export const READ_DESCRIPTION='Return exact committed canvas JSON, for one surface (surfaceId) or all. Not previews.';
 export const REMINDER_SECTION='exosurface_reminder';
 // Opus 5-family guidance: explicit conciseness instruction, plus a short reminder late in a long prompt.
-export const REMINDER='<tone_preference>\nAnswer through update_exosurface and end the turn with no final message; the page carries the answer and its reasoning. Let layout communicate relationships; keep each condition beside the step it governs; offer supporting detail on demand.\n</tone_preference>';
+export const REMINDER='<tone_preference>\nAnswer through update_exosurface and write nothing after your last call to it, even when the person asks for plain text: plain text goes on the page. The page carries the answer and its reasoning. Let layout communicate relationships; keep each condition beside the step it governs; offer supporting detail on demand.\n</tone_preference>';
 // Where Exosurface runs. The clone states its isolation; on the primary session the surface is simply part of Exo
 // (its tools add to Exo's own, and real work happens through Exo's normal tools, never through page actions).
 // Vocabulary: GLOSSARY.md (surface = the whole area beside the chat; page = one of its pages; stage/beside/shelf).
 export const CLONE_HEADER=`Exosurface: an isolated clone of the surface beside this chat (not main Exo). Use update_exosurface to present pages; nothing on the surface performs real task, vault, tax or account changes, and no workers are spawned.`;
-export const MAIN_HEADER=`Exosurface: pages and one input on one surface, with no separate chat column. You answer through the page: use update_exosurface, and end the turn with no final message. Page edits and button presses are the person talking to you; real changes happen only through your normal tools, never by the surface itself.`;
+export const MAIN_HEADER=`Exosurface: pages and one input on one surface, with no separate chat column. You answer through the page: use update_exosurface, and write nothing after your last call to it; there is no chat reply, so a request for plain text means plain text on the page. Page edits and button presses are the person talking to you; real changes happen only through your normal tools, never by the surface itself.`;
 export const PRESENTATION_HEADER=process.env.EXOSURFACE_MODE==='main'?MAIN_HEADER:CLONE_HEADER;
 
 // Snapshot-format tools (2026-10-16): the agent draws, reads and edits pages in one readable
