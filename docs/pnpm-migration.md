@@ -42,7 +42,7 @@ Runtime license traversal follows declared production dependency edges through N
 
 ## Current standards gate (#216)
 
-The pilot table below and the "Enforcement handoff" section are #217 history. Current policy: strict TS (root `tsconfig.json`, owner tsconfigs extend it), typed ESLint, knip, dependency-cruiser, ShellCheck, language coverage and spec/status validation run in `just check` (`GATE_RECIPES`). The TS/JS tool gates are a counted no-raise ratchet against `scripts/standards-baseline.json` ([owner decision](https://github.com/0xTomDaniel/exosurface/issues/216#issuecomment-6829935664)). DEFERRED BY OWNER, not compliant, waived or exempt: Python lint/type ([6828772822](https://github.com/0xTomDaniel/exosurface/issues/216#issuecomment-6828772822)) and the trees `plugins/bb-plugin-exo-spike/`, `spikes/a2a-pi/`, `spikes/ag-ui-pi/` ([6830616474](https://github.com/0xTomDaniel/exosurface/issues/216#issuecomment-6830616474)); `scripts/owner-deferrals.ts` holds both.
+The pilot table below and the "Enforcement handoff" section are #217 history. Current policy: strict TS (root `tsconfig.json`, owner tsconfigs extend it), typed ESLint, knip, dependency-cruiser, ShellCheck, language coverage and spec/status validation run in `just check` (`GATE_RECIPES`). Which tier runs where (commit hook, integration, CI): [AGENTS.md](../AGENTS.md) Commands; what `just fast` runs and leaves to `just check`: the `justfile` recipe `fast`. The TS/JS tool gates are a counted no-raise ratchet against `scripts/standards-baseline.json` ([owner decision](https://github.com/0xTomDaniel/exosurface/issues/216#issuecomment-6829935664)). DEFERRED BY OWNER, not compliant, waived or exempt: Python lint/type ([6828772822](https://github.com/0xTomDaniel/exosurface/issues/216#issuecomment-6828772822)) and the trees `plugins/bb-plugin-exo-spike/`, `spikes/a2a-pi/`, `spikes/ag-ui-pi/` ([6830616474](https://github.com/0xTomDaniel/exosurface/issues/216#issuecomment-6830616474)); `scripts/owner-deferrals.ts` holds both.
 
 ## Template inventory (#217 pilot, historical)
 
@@ -52,7 +52,7 @@ The pilot table below and the "Enforcement handoff" section are #217 history. Cu
 | pnpm package/lock | In progress | Explicit workspace, selector overrides, pinned local BB; frozen graph proof pending |
 | mise.toml/mise.lock/mise-version | Adapted subset | Template Node/pnpm/just blocks; shellcheck/scc deferred with enforcement |
 | justfile setup/check/tool PATH | Adapted | Template tool PATH script and setup; existing bounded offline native pipeline, no install in gate |
-| hooks/CI | Adapted | Hook and CI use just check; CI frozen install and native BB build; execution pending |
+| hooks/CI | Adapted | Tier per caller: AGENTS.md Commands; CI frozen install and native BB build; execution pending |
 | integrate/qc recipes | Intentionally absent | ADR0017 brownfield exception; supervisor runs existing kit command |
 | strictest tsconfig/NodeNext/erasable syntax | Deferred | Preserve current tsconfig and native typecheck, no weakened coverage; full strictness/JS coverage later |
 | ESLint typed strict/stylistic | Deferred | No new enforcement allowed in #217 |
