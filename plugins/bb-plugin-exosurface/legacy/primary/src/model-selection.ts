@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { primaryModelDefinition, isExoModel, mainModel, mainModelFile, save } from './state.ts';
+import { pinnedModel, primaryModelDefinition, isExoModel, mainModel, mainModelFile, save } from './state.ts';
 
 interface Rpc { send(type: string, fields?: Record<string, unknown>): Promise<unknown> }
 export const rpcState = z.object({
@@ -15,7 +15,8 @@ const remember = (id: string) => {
 
 /** Saved preferences select a target, never establish what the running Pi actually uses. */
 async function selectPrimaryModel(rpc: Rpc, picked: unknown, persist = remember) {
-  const id = picked ?? mainModel();
+  // BB can replay a stale model on every turn, including the first message of a resumed thread.
+  const id = pinnedModel ?? picked ?? mainModel();
   if (!isExoModel(id)) throw new Error('Unsupported primary Exo model; choose an Exo model in BB');
   const target = primaryModelDefinition(id), before = rpcState.parse(await rpc.send('get_state'));
   const modelChanged = before.model?.provider !== target.provider || before.model?.id !== target.modelId;

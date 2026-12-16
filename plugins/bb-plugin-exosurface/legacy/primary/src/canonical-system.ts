@@ -41,7 +41,7 @@ export async function vaultHost(projects: Pick<BbPluginApi['sdk']['projects'], '
   return host;
 }
 export function canonicalBBNativeAdapter(threads: Pick<BbPluginApi['sdk']['threads'], 'spawn' | 'get'>, dispatchAllowed = false, projects?: Pick<BbPluginApi['sdk']['projects'], 'get'>) {
-  return canonicalNativeAdapter({ create: async (request, prompt) => threads.spawn({ projectId: request.projectId, environment: { type: 'host', ...(projects ? { hostId: await vaultHost(projects, request) } : {}), workspace: { type: 'unmanaged', path: request.vault } }, providerId: 'exo-spike', model: CANONICAL_MODEL.id, reasoningLevel: 'high', permissionMode: 'full', title: 'Exo initialization', prompt }), get: id => threads.get({ threadId: id }) }, dispatchAllowed);
+  return canonicalNativeAdapter({ create: async (request, prompt) => threads.spawn({ projectId: request.projectId, environment: { type: 'host', ...(projects ? { hostId: await vaultHost(projects, request) } : {}), workspace: { type: 'unmanaged', path: request.vault } }, providerId: 'exo-spike', model: CANONICAL_MODEL.id, reasoningLevel: CANONICAL_MODEL.defaultReasoningEffort, permissionMode: 'full', title: 'Exo initialization', prompt }), get: id => threads.get({ threadId: id }) }, dispatchAllowed);
 }
 export function canonicalSystemPorts(options: {
   localConfig: string; runtimeRoot: string; node: string;
