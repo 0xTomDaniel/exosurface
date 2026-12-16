@@ -13,6 +13,7 @@ import { exoReply, inBox, inOrder, renderedApp, rightAligned, divided, pinnedToB
 import { waiter, settled } from '../test/wait.ts';
 import { reapOnExit } from '../test/reap.ts';
 import { required } from '../test/required.ts';
+import { ANSWERS, ASK, PAGE } from '../test/markdown-page.ts';
 
 const content = z.array(z.object({ type: z.string(), text: z.string().optional() }));
 const journalMessage = z.object({ type: z.literal('message'), message: z.discriminatedUnion('role', [
@@ -1336,7 +1337,64 @@ async function sidebarLayout() {
   }
 }
 
-const SCENARIOS: Record<string, () => Promise<void>> = { 'sidebar-layout': sidebarLayout, 'first-run': firstRun, settings, 'one-tab': oneTab, 'press-notes': pressNotes, 'press-bubble': pressBubble, 'press-to-top': pressToTop, 'bad-arguments': badArguments, 'parallel-threads': parallelThreads, 'new-surface': newSurface, 'exo-block': exoBlock, parallel, opening, 'one-page': onePage, 'exo-block-own-page': exoBlockOwnPage, 'exo-block-sent-page': exoBlockSentPage, 'second-bundle': secondBundle, 'input-floats': inputFloats, 'auto-name': autoName, rename, 'activity-line': activityLine, 'activity-block': activityBlock, 'reply-through-page': replyThroughPage };
+// #319 (spec pages-and-activity P9, acceptance-page-markdown): the person asks for a repair plan; the scripted model draws a
+// page with **bold** and *em* in the text of every block (test/markdown-page.ts). Per block of the rendered page: the
+// formatted elements found (<strong>/<em>, with their words) and whether a literal * or _ marker remains in its text;
+// text inside an SVG drawing (chart axis labels) shows its words alone.
+async function pageMarkdown() {
+  const f = await liveFixture();
+  writeFileSync(join(f.optchatHome, 'answers.json'), JSON.stringify(ANSWERS));
+  const ownerProcess = await owner(f), host = bridge(f);
+  f.provider.deliver = (threadId, text) => { host.send(threadId, text); };
+  const { kit, app, close } = await renderedApp(), { fireEvent } = kit.testing;
+  const view = kit.renderSlot(required(app.navPanels.find(p => p.path === 'surface'), 'Expected the surface panel'), { subPath: '' }, { rpc: f.rpc });
+  const page = () => view.container.querySelector(`.exo-stage section[data-surface][aria-label="${PAGE}"]`), input = () => view.container.querySelector('form[aria-label="Message Exo"] textarea');
+  const until = waiter(() => `page text ${JSON.stringify(page()?.textContent ?? null)}`);
+  // Each block's parts as the person reads them: [block, part, selector].
+  const blocks: [string, string, string][] = [
+    ['table', 'caption', '.exo-table caption'], ['table', 'headers', '.exo-table thead th'], ['table', 'cells', '.exo-table tbody :is(th,td)'],
+    ['timeline', 'labels', '.exo-tl-label'], ['timeline', 'when', '.exo-tl-when'], ['timeline', 'details', '.exo-tl-detail'],
+    ['bar chart', 'caption', '.exo-bars figcaption'], ['bar chart', 'labels', '.exo-bar-label'], ['bar chart', 'notes', '.exo-bar-note'],
+    ['line chart', 'caption', '.exo-line figcaption'], ['flow', 'caption', '.exo-flow figcaption'], ['flow', 'node labels', '.exo-node-label'], ['flow', 'node details', '.exo-node-detail'],
+    ['meter', 'label', '.exo-metric-label'], ['meter', 'value', '.exo-metric-value'], ['meter', 'detail', '.exo-metric-detail'],
+    ['note', 'title', '.exo-callout-title'], ['note', 'text', '.exo-callout-body'], ['disclosure', 'title', '.exo-disclosure-title'], ['disclosure', 'summary', '.exo-disclosure-summary'],
+  ];
+  const marker = (text: string) => /\*|(^|\W)_|_(\W|$)/.test(text);
+  try {
+    const start = await host.start('primary'); if (start.error) throw new Error(start.error.message);
+    await until('the input', () => !!input() && !control(input()).disabled);
+    fireEvent.change(required(input(), 'Expected the message input'), { target: { value: ASK } }); fireEvent.click(view.getByRole('button', { name: 'Send' }));
+    console.log(`sent ${JSON.stringify(ASK)}; the scripted model draws ${JSON.stringify(PAGE)} with **bold** and *em* in every block`);
+    // The page renderer formats asynchronously: wait for the page and every part to have answered (or the deadline).
+    await until('the drawn page', () => !!page());
+    await settled(() => blocks.every(([, , sel]) => !!required(page(), 'Expected the page').querySelector(`:is(${sel}) :is(strong, em)`)), 20000);
+    let ok = true;
+    for (const [block, part, sel] of blocks) {
+      const els = [...required(page(), 'Expected the page').querySelectorAll(sel)];
+      const found = els.flatMap(el => [...el.querySelectorAll('strong, em')].map(e => `<${e.tagName.toLowerCase()}>${e.textContent}</${e.tagName.toLowerCase()}>`));
+      const left = els.filter(el => marker(el.textContent)).map(el => JSON.stringify(el.textContent));
+      console.log(`${`${block}, ${part}:`.padEnd(26)} ${found.join(' ') || 'NO FORMATTED ELEMENT'}; literal markers: ${left.join(', ') || 'none'}`);
+      ok &&= els.length > 0 && found.length > 0 && left.length === 0;
+    }
+    const svg = [...required(page(), 'Expected the page').querySelectorAll('svg text')].map(t => t.textContent), labels = [...required(page(), 'Expected the page').querySelectorAll('[aria-label]')].map(e => e.getAttribute('aria-label') ?? '');
+    console.log(`${'line chart, SVG text:'.padEnd(26)} ${JSON.stringify(svg)}; literal markers: ${svg.filter(marker).join(', ') || 'none'}`);
+    console.log(`${'labels read aloud:'.padEnd(26)} literal markers: ${labels.filter(marker).map(l => JSON.stringify(l)).join(', ') || 'none'}`);
+    const whole = required(page(), 'Expected the page').textContent;
+    console.log(`page text: literal markers: ${marker(whole) ? 'REMAIN' : 'none'}`);
+    ok &&= svg.length > 0 && !svg.some(marker) && !labels.some(marker) && !marker(whole);
+    if (!ok) throw new Error('page-markdown failed');
+  } finally {
+    view.unmount(); close();
+    const pis = f.piRuns().map(r => r.pid); for (const pid of pis) reapOnExit(pid);
+    const ended = (c: ChildProcess) => c.exitCode !== null || c.signalCode !== null;
+    const alive = (pid: number) => { try { process.kill(pid, 0); return true; } catch (e) { return !(e instanceof Error && 'code' in e && e.code === 'ESRCH'); } };
+    for (const child of [host.child, ownerProcess]) child.kill('SIGTERM');
+    if (await settled(() => ended(host.child) && ended(ownerProcess) && !pis.some(alive), 15000)) rmSync(f.root, { recursive: true, force: true });
+    else { console.error(`fixture processes still running; fixture kept at ${f.root}`); process.exitCode = 1; }
+  }
+}
+
+const SCENARIOS: Record<string, () => Promise<void>> = { 'sidebar-layout': sidebarLayout, 'first-run': firstRun, settings, 'one-tab': oneTab, 'press-notes': pressNotes, 'press-bubble': pressBubble, 'press-to-top': pressToTop, 'bad-arguments': badArguments, 'parallel-threads': parallelThreads, 'new-surface': newSurface, 'exo-block': exoBlock, parallel, opening, 'one-page': onePage, 'exo-block-own-page': exoBlockOwnPage, 'exo-block-sent-page': exoBlockSentPage, 'second-bundle': secondBundle, 'input-floats': inputFloats, 'auto-name': autoName, rename, 'activity-line': activityLine, 'activity-block': activityBlock, 'reply-through-page': replyThroughPage, 'page-markdown': pageMarkdown };
 const scenario = SCENARIOS[process.argv[2] ?? ''];
 if (!scenario) { console.error(`usage: demo/surfaces <${Object.keys(SCENARIOS).join('|')}>`); process.exit(2); }
 try { await scenario(); } catch (e) { console.error(e instanceof Error ? e.message : String(e)); process.exitCode = 1; }
