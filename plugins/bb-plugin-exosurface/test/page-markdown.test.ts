@@ -46,7 +46,7 @@ await (async () => {
   await settled(() => (page()?.querySelectorAll('strong, em').length ?? 0) >= 31, 20000);
 })();
 
-void test('table headers, cells and caption, timeline labels and a figure caption render <strong>/<em>, and no * shows in the page', () => {
+void test('pages-and-activity#acceptance-page-markdown: table headers, cells and caption, timeline labels and a figure caption render <strong>/<em>, and no * shows in the page', () => {
   assert.deepEqual(parts('.exo-table caption').map(formatted), [['<strong>Materials</strong>', '<em>cap</em>']]);
   assert.deepEqual(parts('.exo-table thead th').map(formatted), [['<strong>Item</strong>'], ['<em>Cost</em>']]);
   assert.deepEqual(parts('.exo-table tbody :is(th,td)').map(formatted), [['<strong>Paint</strong>'], ['<em>$40</em>']]);
