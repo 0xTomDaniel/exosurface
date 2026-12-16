@@ -3,10 +3,13 @@
 // harness (test/mock-bb.ts): server.ts RPC (canonical_setup, thread_bind), host.ts provider bridge and the release owner
 // (legacy/primary) on the real Pi CLI; fake BB, OptChat and model at the boundary. Needs build:owner and build:runtime.
 // Usage: demo/surfaces <scenario>   Scenarios are dispatched by name; later tickets add theirs to SCENARIOS.
-import type { ChildProcess } from 'node:child_process';
+import { spawn, type ChildProcess } from 'node:child_process';
 import { z } from 'zod';
-import { readFileSync, rmSync, writeFileSync } from 'node:fs';
+import CDP from 'chrome-remote-interface';
+import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { homedir, tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { pathToFileURL } from 'node:url';
 import { liveFixture, installedFixture, owner, bridge, stepsTurn, stepsShown, modelRequests } from '../test/mock-bb.ts';
 import { exoTab } from '../test/exo-tab.ts';
 import { exoReply, inBox, inOrder, renderedApp, rightAligned, divided, pinnedToBottom, column, fadeStart, centeredIn } from '../test/app-render.ts';
@@ -14,6 +17,7 @@ import { waiter, settled } from '../test/wait.ts';
 import { reapOnExit } from '../test/reap.ts';
 import { required } from '../test/required.ts';
 import { ANSWERS, ASK, BAR_WORDS, CELL_WORDS, FORMATTED, PAGE, SUMMARIES, SVG_WORDS } from '../test/markdown-page.ts';
+import { ANSWERS as FLOW_ANSWERS, ASK as FLOW_ASK, NODES as FLOW_NODES, PAGE as FLOW_PAGE } from '../test/flow-page.ts';
 
 const content = z.array(z.object({ type: z.string(), text: z.string().optional() }));
 const journalMessage = z.object({ type: z.literal('message'), message: z.discriminatedUnion('role', [
@@ -1398,7 +1402,158 @@ async function pageMarkdown() {
   }
 }
 
-const SCENARIOS: Record<string, () => Promise<void>> = { 'sidebar-layout': sidebarLayout, 'first-run': firstRun, settings, 'one-tab': oneTab, 'press-notes': pressNotes, 'press-bubble': pressBubble, 'press-to-top': pressToTop, 'bad-arguments': badArguments, 'parallel-threads': parallelThreads, 'new-surface': newSurface, 'exo-block': exoBlock, parallel, opening, 'one-page': onePage, 'exo-block-own-page': exoBlockOwnPage, 'exo-block-sent-page': exoBlockSentPage, 'second-bundle': secondBundle, 'input-floats': inputFloats, 'auto-name': autoName, rename, 'activity-line': activityLine, 'activity-block': activityBlock, 'reply-through-page': replyThroughPage, 'page-markdown': pageMarkdown };
+/** A flow node as painted: its node box, the box its text takes, whether its label or detail is cut short, and what it
+ *  overlaps (screen pixels); per back edge, the nodes it runs through. What the painted page returns, parsed at that edge. */
+const paintedBox = z.strictObject({ left: z.number(), top: z.number(), right: z.number(), bottom: z.number() });
+const paintedFlow = z.array(z.strictObject({ caption: z.string(), back: z.array(z.strictObject({ hits: z.array(z.string()) })), nodes: z.array(z.strictObject({
+  label: z.string(), detail: z.string(), outside: z.number(), cut: z.array(z.string()), overlaps: z.array(z.string()), node: paintedBox, text: paintedBox })) }));
+type PaintedFlow = z.infer<typeof paintedFlow>[number];
+type Box = z.infer<typeof paintedBox>;
+/** Runs in the painted page (headless Chrome): per flow on the page in view, per node, its node box (its foreignObject's
+ *  box within the node's border) against the box its label and detail text takes; the label or detail cut short (hidden
+ *  overflow, a line clamp or an ellipsis that cuts text), text past the node box, and what it overlaps (its label over its
+ *  detail, another node); per back edge, the nodes its path runs through. */
+async function paintedFlows(): Promise<PaintedFlow[]> {
+  await document.fonts.ready;
+  const box = (r: DOMRect | Box): Box => ({ left: r.left, top: r.top, right: r.right, bottom: r.bottom });
+  const meet = (a: Box, b: Box) => a.left < b.right - 0.5 && b.left < a.right - 0.5 && a.top < b.bottom - 0.5 && b.top < a.bottom - 0.5;
+  const union = (rs: Box[]): Box => ({ left: Math.min(...rs.map(r => r.left)), top: Math.min(...rs.map(r => r.top)), right: Math.max(...rs.map(r => r.right)), bottom: Math.max(...rs.map(r => r.bottom)) });
+  const textOf = (el: Element | null): Box[] => { if (!el) return []; const r = document.createRange(); r.selectNodeContents(el); return [...r.getClientRects()].filter(q => q.width > 0 && q.height > 0).map(box); };
+  const cutShort = (el: Element | null, what: string): string[] => {
+    if (!el) return [];
+    const s = getComputedStyle(el), hides = s.overflowX !== 'visible' || s.overflowY !== 'visible', over = el.scrollHeight > el.clientHeight + 1 || el.scrollWidth > el.clientWidth + 1;
+    const clamp = s.getPropertyValue('-webkit-line-clamp');
+    return [...(hides && over ? [`${what} hidden past its box`] : []), ...(clamp && clamp !== 'none' && over ? [`${what} clamped to ${clamp} lines with an ellipsis`] : []), ...(s.textOverflow === 'ellipsis' && over ? [`${what} ellipsized`] : [])];
+  };
+  const stage = document.querySelector('.exo-stage section[data-surface]');
+  return [...(stage?.querySelectorAll('figure.exo-flow') ?? [])].map(figure => {
+    const objects = [...figure.querySelectorAll('foreignObject')];
+    const boxes = objects.map(fo => {
+      const node = fo.querySelector('.exo-node'), s = node ? getComputedStyle(node) : undefined, scale = fo.getBoundingClientRect().width / fo.width.baseVal.value;
+      const outer = box(fo.getBoundingClientRect()), inner = node ? box(node.getBoundingClientRect()) : outer;
+      const visible = { left: Math.max(outer.left, inner.left), top: Math.max(outer.top, inner.top), right: Math.min(outer.right, inner.right), bottom: Math.min(outer.bottom, inner.bottom) };
+      const b = s ? parseFloat(s.borderTopWidth) * scale : 0;
+      return { left: visible.left + b, top: visible.top + b, right: visible.right - b, bottom: visible.bottom - b };
+    });
+    const nodes = objects.map((fo, i) => {
+      const label = fo.querySelector('.exo-node-label'), detail = fo.querySelector('.exo-node-detail'), node = boxes[i] ?? box(fo.getBoundingClientRect());
+      const words = [...textOf(label), ...textOf(detail)], text = words.length ? union(words) : node;
+      const outside = Math.max(0, node.left - text.left, node.top - text.top, text.right - node.right, text.bottom - node.bottom);
+      const labelBox = textOf(label), detailBox = textOf(detail);
+      const overlaps = [...(labelBox.some(l => detailBox.some(d => meet(l, d))) ? ['its label over its detail'] : []),
+        ...boxes.flatMap((other, j) => j !== i && (meet(other, node) || meet(other, text)) ? [`node ${String(j + 1)}`] : [])];
+      return { label: label?.textContent ?? '', detail: detail?.textContent ?? '', node, text, outside, cut: [...cutShort(fo.querySelector('.exo-node'), 'node'), ...cutShort(label, 'label'), ...cutShort(detail, 'detail')], overlaps };
+    });
+    const back = [...figure.querySelectorAll<SVGPathElement>('path.exo-edge-back')].map(path => {
+      const m = path.getScreenCTM(), hits = new Set<string>(), length = path.getTotalLength();
+      for (let at = 0; m && at <= length; at += 1) {
+        const p = new DOMPoint(path.getPointAtLength(at).x, path.getPointAtLength(at).y).matrixTransform(m);
+        boxes.forEach((n, j) => { if (p.x > n.left + 1 && p.x < n.right - 1 && p.y > n.top + 1 && p.y < n.bottom - 1) hits.add(`node ${String(j + 1)}`); });
+      }
+      return { hits: [...hits] };
+    });
+    return { caption: figure.querySelector('figcaption')?.textContent ?? '', nodes, back };
+  });
+}
+/** The headless Chromium shell to paint in: the qc contract's [browser] pin where a drive sets PLAYWRIGHT_BROWSERS_PATH,
+ *  else agent-browser's Playwright shells on this box, newest first; undefined when there is none. */
+function headlessChrome() {
+  const shells = process.env['PLAYWRIGHT_BROWSERS_PATH'] ?? join(homedir(), '.cache', 'ms-playwright');
+  return (existsSync(shells) ? readdirSync(shells) : []).filter(d => d.startsWith('chromium_headless_shell-')).sort().reverse()
+    .flatMap(d => readdirSync(join(shells, d)).map(sub => join(shells, d, sub, 'chrome-headless-shell'))).find(p => existsSync(p));
+}
+
+/** Paints the document jsdom holds now in headless Chrome with BB's own stylesheet (bb-app's), animations off, and runs
+ *  `measure` there; with `capture`, keeps the page and its screenshot there as <name>.html and <name>.png. */
+async function painted<T>(chromeShell: string, measure: () => Promise<T>, capture?: { dir: string; name: string }): Promise<unknown> {
+  const assets = join(import.meta.dirname, '..', '..', '..', 'node_modules', 'bb-app', 'app', 'dist', 'assets');
+  const sheet = readdirSync(assets).find(n => /^index-.*\.css$/.test(n));
+  if (!sheet) throw new Error(`no BB stylesheet in ${assets} (just setup)`);
+  const dir = mkdtempSync(join(tmpdir(), 'exo-paint-')), page = join(dir, 'page.html');
+  writeFileSync(page, '<!doctype html>' + document.documentElement.outerHTML.replace('<head>', `<head><meta charset="utf-8"><link rel="stylesheet" href="${pathToFileURL(join(assets, sheet)).href}"><style>*,*::before,*::after{animation:none!important}</style>`));
+  const chrome = spawn(chromeShell, ['--no-sandbox', '--hide-scrollbars', '--allow-file-access-from-files', '--remote-debugging-port=0', `--user-data-dir=${join(dir, 'profile')}`, '--window-size=1000,1400', 'about:blank'], { stdio: 'ignore' });
+  const exited = new Promise(r => chrome.once('exit', r));
+  try {
+    const portFile = join(dir, 'profile', 'DevToolsActivePort');
+    if (!await settled(() => existsSync(portFile) && readFileSync(portFile, 'utf8').includes('\n'), 15000)) throw new Error('headless Chrome did not start');
+    const client = await CDP({ port: Number(z.string().regex(/^\d+$/).parse(readFileSync(portFile, 'utf8').split('\n')[0])) });
+    try {
+      await client.Emulation.setDeviceMetricsOverride({ width: 1000, height: 1400, deviceScaleFactor: 1, mobile: false });
+      await client.Page.navigate({ url: pathToFileURL(page).href });
+      const loaded = async () => (await client.Runtime.evaluate({ expression: 'document.readyState', returnByValue: true })).result.value === 'complete';
+      if (!await settled(loaded, 15000)) throw new Error('the painted page did not load');
+      const r = await client.Runtime.evaluate({ expression: `(${measure.toString()})()`, awaitPromise: true, returnByValue: true });
+      if (r.exceptionDetails) throw new Error(`in the painted page: ${JSON.stringify(r.exceptionDetails.exception?.description ?? r.exceptionDetails.text)}`);
+      if (capture) {
+        const { cssContentSize } = await client.Page.getLayoutMetrics();
+        const shot = await client.Page.captureScreenshot({ format: 'png', captureBeyondViewport: true, clip: { x: 0, y: 0, width: 1000, height: Math.ceil(cssContentSize.height), scale: 1 } });
+        writeFileSync(join(capture.dir, `${capture.name}.png`), Buffer.from(shot.data, 'base64'));
+        writeFileSync(join(capture.dir, `${capture.name}.html`), readFileSync(page));
+      }
+      return r.result.value;
+    } finally { await client.close(); }
+  } finally {
+    chrome.kill('SIGTERM'); if (chrome.exitCode === null && chrome.signalCode === null) await exited;
+    rmSync(dir, { recursive: true, force: true });
+  }
+}
+
+// #320 (spec pages-and-activity P10, acceptance-page-text-whole): the person asks for a hall booking plan; the scripted model
+// draws a page with two flows, one left to right and one top-down, whose node labels and details run past one line at the
+// node's width, each with a step that loops back (test/flow-page.ts). The rendered page is painted in headless Chrome with
+// BB's stylesheet; per node, its text box against its node box, what is cut short, and what it overlaps; per back edge, the
+// nodes it runs through. Exits non-zero on any clipped, overlapped or ellipsized node or a back edge through a node.
+// PAGE_TEXT_CAPTURE=<dir> keeps the painted page and its screenshot there (page-text-whole.html, .png). Exit 77 with no
+// headless Chromium shell to paint in.
+async function pageTextWhole() {
+  // Without a browser this demo cannot paint: a step it needs could not run here (exit 77), not a failed check.
+  const chromeShell = headlessChrome();
+  if (!chromeShell) { console.error(`page-text-whole needs a headless Chromium shell: none in ${process.env['PLAYWRIGHT_BROWSERS_PATH'] ?? '~/.cache/ms-playwright'}`); process.exitCode = 77; return; }
+  const f = await liveFixture();
+  writeFileSync(join(f.optchatHome, 'answers.json'), JSON.stringify(FLOW_ANSWERS));
+  const ownerProcess = await owner(f), host = bridge(f);
+  f.provider.deliver = (threadId, text) => { host.send(threadId, text); };
+  const { kit, app, close } = await renderedApp(), { fireEvent } = kit.testing;
+  const view = kit.renderSlot(required(app.navPanels.find(p => p.path === 'surface'), 'Expected the surface panel'), { subPath: '' }, { rpc: f.rpc });
+  const page = () => view.container.querySelector(`.exo-stage section[data-surface][aria-label="${FLOW_PAGE}"]`), input = () => view.container.querySelector('form[aria-label="Message Exo"] textarea');
+  const until = waiter(() => `page text ${JSON.stringify(page()?.textContent ?? null)}`);
+  const expected = [FLOW_NODES.right, FLOW_NODES.down], directions = ['right', 'down'];
+  try {
+    const start = await host.start('primary'); if (start.error) throw new Error(start.error.message);
+    await until('the input', () => !!input() && !control(input()).disabled);
+    fireEvent.change(required(input(), 'Expected the message input'), { target: { value: FLOW_ASK } }); fireEvent.click(view.getByRole('button', { name: 'Send' }));
+    console.log(`sent ${JSON.stringify(FLOW_ASK)}; the scripted model draws ${JSON.stringify(FLOW_PAGE)} with a flow right and a flow down`);
+    await until('both flows drawn', () => (page()?.querySelectorAll('.exo-node').length ?? 0) === expected.flat().length);
+    const dir = process.env['PAGE_TEXT_CAPTURE'];
+    const flows = paintedFlow.parse(await painted(chromeShell, paintedFlows, dir ? { dir, name: 'page-text-whole' } : undefined));
+    const px = (n: number) => n.toFixed(1), size = (b: Box) => `${px(b.right - b.left)}x${px(b.bottom - b.top)}`;
+    let ok = flows.length === expected.length;
+    flows.forEach((flow, i) => {
+      console.log(`flow ${directions[i] ?? '?'} ${JSON.stringify(flow.caption)}: ${String(flow.nodes.length)} nodes, ${String(flow.back.length)} back edge(s)`);
+      flow.nodes.forEach((n, j) => {
+        const [label, detail] = expected[i]?.[j] ?? ['', ''], words = n.label === label && n.detail === detail;
+        const whole = n.outside <= 0.5 && n.cut.length === 0 && n.overlaps.length === 0 && words;
+        console.log(`  node ${String(j + 1)} ${JSON.stringify(n.label)}: text ${size(n.text)} in node ${size(n.node)}; ${whole ? 'whole' : 'NOT WHOLE'}; past the box: ${n.outside > 0.5 ? `${px(n.outside)}px` : 'none'}; cut short: ${n.cut.join(', ') || 'none'}; overlaps: ${n.overlaps.join(', ') || 'none'}; words as written: ${words ? 'yes' : 'NO'}`);
+        ok &&= whole;
+      });
+      flow.back.forEach((b, j) => { console.log(`  back edge ${String(j + 1)}: ${b.hits.length ? `RUNS THROUGH ${b.hits.join(', ')}` : 'clear of every node'}`); ok &&= b.hits.length === 0; });
+      ok &&= flow.nodes.length === (expected[i]?.length ?? -1) && flow.back.length > 0;
+    });
+    if (dir) console.log(`captured: ${join(dir, 'page-text-whole.png')}`);
+    console.log(ok ? 'page-text-whole: ok' : 'page-text-whole: FAILED');
+    if (!ok) throw new Error('page-text-whole failed');
+  } finally {
+    view.unmount(); close();
+    const pis = f.piRuns().map(r => r.pid); for (const pid of pis) reapOnExit(pid);
+    const ended = (c: ChildProcess) => c.exitCode !== null || c.signalCode !== null;
+    const alive = (pid: number) => { try { process.kill(pid, 0); return true; } catch (e) { return !(e instanceof Error && 'code' in e && e.code === 'ESRCH'); } };
+    for (const child of [host.child, ownerProcess]) child.kill('SIGTERM');
+    if (await settled(() => ended(host.child) && ended(ownerProcess) && !pis.some(alive), 15000)) rmSync(f.root, { recursive: true, force: true });
+    else { console.error(`fixture processes still running; fixture kept at ${f.root}`); process.exitCode = 1; }
+  }
+}
+
+const SCENARIOS: Record<string, () => Promise<void>> = { 'sidebar-layout': sidebarLayout, 'first-run': firstRun, settings, 'one-tab': oneTab, 'press-notes': pressNotes, 'press-bubble': pressBubble, 'press-to-top': pressToTop, 'bad-arguments': badArguments, 'parallel-threads': parallelThreads, 'new-surface': newSurface, 'exo-block': exoBlock, parallel, opening, 'one-page': onePage, 'exo-block-own-page': exoBlockOwnPage, 'exo-block-sent-page': exoBlockSentPage, 'second-bundle': secondBundle, 'input-floats': inputFloats, 'auto-name': autoName, rename, 'activity-line': activityLine, 'activity-block': activityBlock, 'reply-through-page': replyThroughPage, 'page-markdown': pageMarkdown, 'page-text-whole': pageTextWhole };
 const scenario = SCENARIOS[process.argv[2] ?? ''];
 if (!scenario) { console.error(`usage: demo/surfaces <${Object.keys(SCENARIOS).join('|')}>`); process.exit(2); }
 try { await scenario(); } catch (e) { console.error(e instanceof Error ? e.message : String(e)); process.exitCode = 1; }
