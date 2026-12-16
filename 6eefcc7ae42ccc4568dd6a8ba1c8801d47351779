@@ -1,0 +1,11 @@
+{
+ "tier": "full",
+ "head": "6eefcc7ae42ccc4568dd6a8ba1c8801d47351779",
+ "branch": "gh287",
+ "clean": true,
+ "gate_config": "69168b8651cc2326f719db66534095dc23f0a33e92e50cf462f9398ae28eeeea",
+ "list": "absent",
+ "reason": "forced (--full)",
+ "seconds": 418.0,
+ "at": "2026-12-16T20:41:07Z"
+}
