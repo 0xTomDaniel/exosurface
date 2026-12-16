@@ -38,9 +38,10 @@ tone ∈ neutral|accent|good|caution|risk. Bounds: 64 components per page, depth
 /** boundName: a tab title the page holds as other than a string (an A2UI {path} binding), kept as the page holds it:
  *  written as its JSON where a name goes, and back into the tab's title when the page is rebuilt from these lines. */
 interface Line {depth:number;role:string;name?:string|undefined;boundName?:unknown;attrs:Record<string,string|true>;text?:string|undefined;children:Line[];at:number}
-const HEAD=/^-\s+(\/?[a-z][a-z-]*)(?:\s+"((?:[^"\\]|\\.)*)")?((?:\s*\[(?:[^\]"]|"(?:[^"\\]|\\.)*")*\])*)\s*(?::(?:\s(.*))?)?$/;
-// One [attr] or [attr=value]; a JSON string inside it may hold ] and [.
-const ATTR=/\[(?:[^\]"]|"(?:[^"\\]|\\.)*")*\]/g;
+// One [attr] or [attr=value]: a value that is one whole JSON string may hold ] and [; any other value ends at the first ].
+const ATTR_SRC=String.raw`\[[^\]=]*(?:=(?:\s*"(?:[^"\\]|\\.)*"\s*(?=\])|[^\]]*))?\]`;
+const HEAD=new RegExp(String.raw`^-\s+(\/?[a-z][a-z-]*)(?:\s+"((?:[^"\\]|\\.)*)")?((?:\s*${ATTR_SRC})*)\s*(?::(?:\s(.*))?)?$`);
+const ATTR=new RegExp(ATTR_SRC,'g');
 const ID=/^[a-zA-Z0-9_-]{1,80}$/;
 const unescapeText=(s:string)=>s.replace(/\\n/g,'\n');
 const escapeText=(s:string)=>s.replace(/\r?\n/g,'\\n');
