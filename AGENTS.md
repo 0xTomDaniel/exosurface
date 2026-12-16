@@ -7,7 +7,8 @@ Repo skills: typescript, pnpm, nodejs, verify-app
 ## Commands
 
 - `just setup`: locked mise tools, frozen pnpm dependency installation, local Git hook. pnpm store, and removing an old worktree `.pnpm-store`: [docs/pnpm-migration.md](docs/pnpm-migration.md) (`setup-dependencies`).
-- `just check`: canonical offline native owner/runtime build, existing TypeScript check and bounded mock-BB Node test harness. Hook and CI call the same gate.
+- `just check`: canonical offline native owner/runtime build, existing TypeScript check and bounded mock-BB Node test harness. The full tier: integration (`octo-feather-integrate`) and CI run it, never the commit hook.
+- `just fast`: the fast tier and hand-off gate. The commit hook (`.githooks/pre-commit` execs `scripts/pre-commit.ts`) runs it for a writer's commit, in the main checkout or a linked worktree, and prints one skip line for a machine commit (which is which: `scripts/pre-commit.ts`); commit without `--no-verify` (owner ruling 2026-12-16, [#317](https://github.com/0xTomDaniel/exosurface/issues/317)). What it runs, what it leaves to `just check`, and why: the `justfile` recipe `fast`. About 2 min and 1.7 GiB peak (typed ESLint over the whole TS/JS universe).
 - `./scripts/build`: real owner and runtime artifacts in `plugins/bb-plugin-exosurface/dist` and generated resources.
 - `pnpm --dir plugins/bb-plugin-exosurface exec bb plugin build`: native BB host/server/app packaging. Use an isolated `BB_DATA_DIR`, no service or provider calls.
 - `.agents/skills/verify-app/scripts/verify-app run`: offline drive of one `demo/surfaces` scenario plus an evidence record; no live BB. Skill: [.agents/skills/verify-app](.agents/skills/verify-app/SKILL.md).
