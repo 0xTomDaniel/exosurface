@@ -259,8 +259,8 @@
     "acceptance-page-text-whole": {
       "status": "built",
       "pr": 324,
-      "record": "20261216T184816Z-2484ed29",
-      "commit": "940c34f6296737f2729b86fb6fb711ca4ad49bbb",
+      "record": "20261216T190358Z-cb851ae5",
+      "commit": "21305084c67c5375e1b41f05222aff33513ccb35",
       "tests": [
         "plugins/bb-plugin-exosurface/test/page-text-whole.test.ts"
       ]
