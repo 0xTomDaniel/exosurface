@@ -1,25 +1,36 @@
 // React views for the Exo visual catalog. Presentational only: no actions,
-// no URLs, no HTML from the model except through the official sanitized
-// Markdown renderer. Meaning is always carried by words; tone colour only adds.
+// no URLs, no HTML from the model except through Markdown rendered by
+// markdown-it and sanitized by DOMPurify (the page renderer's own stack).
+// Meaning is always carried by words; tone colour only adds.
 import {useEffect,useMemo,useState} from 'react';
 import {createComponentImplementation,useMarkdownRenderer} from '@a2ui/react/v0_9';
 import MarkdownIt from 'markdown-it';
+import DOMPurify from 'dompurify';
 import {CalloutApi,MetricApi,TimelineApi,TableApi,ChartApi,FlowApi,DisclosureApi,exoCatalog} from './exo-catalog.ts';
 
-// Inline text (a cell, a label, a caption) is one run of words: a line that would open a Markdown block (heading, list,
-// quote, rule, fence, setext underline, table row) keeps its characters, so only emphasis, code and links format.
-const inlineOnly=(md:string)=>md.split('\n').map(l=>l.trim().replace(/^(\d{1,9})([.)])(?=\s|$)/,'$1\\$2').replace(/^(?=#{1,6}(?:\s|$)|[-+*](?:\s|$)|>|([-*_=])(?:\s*\1)+\s*$|[:-][-:| ]*\|[-:| ]*$|`{3}|~{3}|\|)/,'\\')).join('\n');
-// The page renderer answers inline text as paragraphs (it has no inline mode): their phrasing content, joined, so a cell,
-// label or caption holds no <p>.
-const phrasing=(html:string)=>html.trim().replace(/^<p>|<\/p>$/g,'').replace(/<\/p>\s*<p>/g,' ');
+// Markdown's own grammar, as the page renderer (@a2ui/markdown-it) configures it: markdown-it defaults, raw HTML off.
+const grammar=new MarkdownIt();
+type Token=ReturnType<MarkdownIt['parseInline']>[number];
+// The page renderer's sanitizer, DOMPurify, made for this window on first use as that renderer makes it.
+let purify:ReturnType<typeof DOMPurify>|undefined;
+const sanitized=(html:string)=>(purify??=typeof DOMPurify.sanitize==='function'?DOMPurify:DOMPurify(window)).sanitize(html);
+/** Words of Markdown inline tokens, markers dropped; an image reads as its alt text's words. */
+const tokenWords=(tokens:Token[]):string=>tokens.map(t=>t.type==='text'||t.type==='code_inline'?t.content:t.type.endsWith('break')?' ':t.type==='image'?tokenWords(t.children??[]):'').join('');
 /** The words of Markdown text with its markers dropped, as Markdown's own inline grammar reads them, for text that cannot
  *  hold markup (SVG <text>, aria-label). */
-const grammar=new MarkdownIt();
-const mdWords=(md:string)=>grammar.parseInline(md,{}).flatMap(t=>t.children??[]).map(t=>['text','code_inline','image'].includes(t.type)?t.content:t.type.endsWith('break')?' ':'').join('');
+const mdWords=(md:string)=>tokenWords(grammar.parseInline(md,{}).flatMap(t=>t.children??[]));
+/** Text Exo wrote for one line of a block (a cell, a label, a caption): Markdown's inline grammar only, so no line of it
+ *  opens a block (a list, a heading, a link reference definition that would swallow it), then sanitized as page text is. */
+function InlineMd({text}:{text:string}){
+ const html=useMemo(()=>sanitized(grammar.renderInline(text)),[text]);
+ return <span className="exo-md" dangerouslySetInnerHTML={{__html:html}}/>;
+}
+/** Block text (a note's body): the page's own Markdown renderer. Until it answers (or with none), the words without
+ *  their markers: never a literal ** or *. */
 function Md({text,inline}:{text:string;inline?:boolean}){
  const render=useMarkdownRenderer(),[html,setHtml]=useState<string|null>(null);
- useEffect(()=>{let live=true;if(!render){setHtml(null);return;}render(inline?inlineOnly(text):text,{renderMode:inline?'inline':'block'}).then(h=>{if(live)setHtml(inline?phrasing(h):h);}).catch(()=>{if(live)setHtml(null);});return()=>{live=false;};},[text,render,inline]);
- // Until the renderer answers (or with none), the words without their markers: never a literal ** or *.
+ useEffect(()=>{let live=true;if(inline||!render){setHtml(null);return;}render(text,{renderMode:'block'}).then(h=>{if(live)setHtml(h);}).catch(()=>{if(live)setHtml(null);});return()=>{live=false;};},[text,render,inline]);
+ if(inline)return <InlineMd text={text}/>;
  return html===null?<span className="exo-md">{mdWords(text)}</span>:<span className="exo-md" dangerouslySetInnerHTML={{__html:html}}/>;
 }
 
@@ -60,13 +71,15 @@ const Table=createComponentImplementation(TableApi,({props})=>
 const fmt=(v:number,unit?:string)=>`${Number.isInteger(v)?v.toLocaleString():v.toLocaleString(undefined,{maximumFractionDigits:2})}${unit?(/^[%$]/.test(unit)?'':' ')+unit:''}`.replace(/^(.*) \$$/,'$$$1');
 const Chart=createComponentImplementation(ChartApi,({props})=>{
  const values=props.points.map(p=>p.value),max=props.max??Math.max(...values,0),min=Math.min(0,...values);
- const summary=`${mdWords(props.caption??'Chart')}: `+props.points.map(p=>`${mdWords(p.label)} ${fmt(p.value,props.unit)}`).join(', ');
+ // The unit is text Exo wrote: formatted beside a bar's value; its words in the drawing and the label read aloud.
+ const unit=props.unit===undefined?undefined:mdWords(props.unit);
+ const summary=`${mdWords(props.caption??'Chart')}: `+props.points.map(p=>`${mdWords(p.label)} ${fmt(p.value,unit)}`).join(', ');
  if(props.kind==='bar')return <figure className="exo-chart exo-bars" aria-label={summary}>
   {props.caption&&<figcaption><Md text={props.caption} inline/></figcaption>}
   {props.points.map((p,i)=><div key={i} className={`exo-bar${toneClass(p.tone)}`}>
    <span className="exo-bar-label"><Md text={p.label} inline/></span>
    <span className="exo-bar-track"><span style={{width:`${String(max>min?Math.max(0,(p.value-min)/(max-min))*100:0)}%`}}/></span>
-   <span className="exo-bar-value">{fmt(p.value,props.unit)}{p.note&&<span className="exo-bar-note"><Md text={p.note} inline/></span>}</span>
+   <span className="exo-bar-value"><Md text={fmt(p.value,props.unit)} inline/>{p.note&&<span className="exo-bar-note"><Md text={p.note} inline/></span>}</span>
   </div>)}
  </figure>;
  const W=720,H=170,pad={l:14,r:14,t:24,b:30},lo=Math.min(...values),hi=Math.max(...values,props.max??-Infinity),span=hi-lo||1;
@@ -79,7 +92,7 @@ const Chart=createComponentImplementation(ChartApi,({props})=>{
    <path d={d} className="exo-line-path"/>
    {props.points.map((p,i)=><g key={i} className={toneClass(p.tone).trim()||undefined}>
     <circle cx={x(i)} cy={y(p.value)} r={i===props.points.length-1?4.5:3}/>
-    {(props.points.length<=8||i===0||i===props.points.length-1||p.note||p.tone)&&<text x={x(i)} y={y(p.value)-9} textAnchor={i===0?'start':i===props.points.length-1?'end':'middle'} className="exo-line-value">{fmt(p.value,props.unit)}</text>}
+    {(props.points.length<=8||i===0||i===props.points.length-1||p.note||p.tone)&&<text x={x(i)} y={y(p.value)-9} textAnchor={i===0?'start':i===props.points.length-1?'end':'middle'} className="exo-line-value">{fmt(p.value,unit)}</text>}
     <text x={x(i)} y={H-10} textAnchor={i===0?'start':i===props.points.length-1?'end':'middle'} className="exo-line-label">{mdWords(p.label)}</text>
    </g>)}
   </svg>

@@ -12,7 +12,7 @@ import { join } from 'node:path';
 import { liveFixture, owner, bridge } from './mock-bb.ts';
 import { settled, waiter } from './wait.ts';
 import { renderedApp } from './app-render.ts';
-import { ANSWERS, ASK, PAGE } from './markdown-page.ts';
+import { ANSWERS, ASK, BAR_WORDS, CELL_WORDS, FORMATTED, PAGE, SUMMARIES, SVG_WORDS } from './markdown-page.ts';
 
 const f = await liveFixture();
 writeFileSync(join(f.optchatHome, 'answers.json'), JSON.stringify(ANSWERS));
@@ -41,34 +41,27 @@ await (async () => {
   await until('the input to take a message', () => !!input() && !required(input(), 'the input').disabled);
   fireEvent.change(required(input(), 'the input'), { target: { value: ASK } });
   fireEvent.click(view.getByRole('button', { name: 'Send' }));
-  // The page's Markdown renders asynchronously (the page renderer's promise): wait for all 31 formatted runs the page's
-  // text holds (test/markdown-page.ts) to show; with the defect they never do, and the tests below say where.
-  await settled(() => (page()?.querySelectorAll('strong, em').length ?? 0) >= 31, 20000);
+  // The page's block Markdown renders asynchronously (the page renderer's promise): wait for every formatted run the page's
+  // text holds (test/markdown-page.ts) to show; with a defect they never do, and the tests below say where.
+  await settled(() => (page()?.querySelectorAll('strong, em').length ?? 0) >= FORMATTED.flatMap(([, , , runs]) => runs.flat()).length, 20000);
 })();
 
+const [acceptance, others] = [FORMATTED.slice(0, 5), FORMATTED.slice(5)];
 void test('pages-and-activity#acceptance-page-markdown: table headers, cells and caption, timeline labels and a figure caption render <strong>/<em>, and no * shows in the page', () => {
-  assert.deepEqual(parts('.exo-table caption').map(formatted), [['<strong>Materials</strong>', '<em>cap</em>']]);
-  assert.deepEqual(parts('.exo-table thead th').map(formatted), [['<strong>Item</strong>'], ['<em>Cost</em>']]);
-  assert.deepEqual(parts('.exo-table tbody :is(th,td)').map(formatted), [['<strong>Paint</strong>'], ['<em>$40</em>']]);
-  assert.deepEqual(parts('.exo-tl-label').map(formatted), [['<strong>Prep</strong>'], ['<em>Paint</em>']]);
-  assert.deepEqual(parts('.exo-chart figcaption').map(formatted), [['<strong>Spend</strong>', '<em>week</em>'], ['<em>Volunteers</em>']]);
+  for (const [, , selector, expected] of acceptance) assert.deepEqual(parts(selector).map(formatted), expected, selector);
+  // A cell Markdown would read as a link reference definition, were it a block, keeps every word.
+  assert.deepEqual(parts('.exo-table tbody :is(th,td)').map(c => c.textContent), CELL_WORDS);
   assert.equal(required(page(), 'the page').textContent.includes('*'), false, required(page(), 'the page').textContent);
 });
 
 void test('every other text Exo writes renders its Markdown too, and SVG text shows its words with the markers dropped', () => {
-  const each: [string, string[][]][] = [
-    ['.exo-tl-when', [['<em>Thu</em>'], ['<strong>Fri</strong>']]], ['.exo-tl-detail', [['<em>loose</em>'], ['<strong>coats</strong>']]],
-    ['.exo-bar-label', [['<strong>Week 1</strong>'], ['<em>Week 2</em>']]], ['.exo-bar-note', [['<em>paint</em>']]],
-    ['.exo-flow figcaption', [['<strong>Order</strong>', '<em>work</em>']]],
-    ['.exo-node-label', [['<strong>Scrape</strong>'], ['<em>Prime</em>']]], ['.exo-node-detail', [['<em>loose</em>'], ['<strong>one</strong>']]],
-    ['.exo-metric-label', [['<strong>Paint</strong>']]], ['.exo-metric-value', [['<em>3</em>']]], ['.exo-metric-detail', [['<strong>two</strong>']]],
-    ['.exo-callout-title', [['<strong>Heads</strong>']]], ['.exo-callout-body', [['<em>Wear</em>']]],
-    ['.exo-disclosure-title', [['<strong>Extras</strong>']]], ['.exo-disclosure-summary', [['<em>optional</em>']]],
-  ];
-  for (const [selector, expected] of each) assert.deepEqual(parts(selector).map(formatted), expected, selector);
-  // SVG <text> holds no markup: the line chart's axis labels show the words alone.
-  assert.deepEqual(parts('.exo-line svg text.exo-line-label').map(t => t.textContent), ['Mon', 'Tue']);
-  // Labels read out instead of the drawing (aria-label) carry no markers either.
+  for (const [, , selector, expected] of others) assert.deepEqual(parts(selector).map(formatted), expected, selector);
+  // A chart's unit is text Exo wrote: formatted beside the bar's value, words only in the drawing and its label.
+  assert.deepEqual(parts('.exo-bar-value').map(v => v.textContent), BAR_WORDS);
+  // SVG <text> holds no markup: the line chart's values and axis labels (one an image, read by its alt) show the words alone.
+  assert.deepEqual(parts('.exo-line svg text').map(t => t.textContent), SVG_WORDS);
+  // Labels read out instead of the drawing (aria-label) carry the words, no markers.
+  assert.deepEqual(parts('.exo-chart[aria-label], .exo-chart svg[aria-label]').map(e => e.getAttribute('aria-label')), SUMMARIES);
   const labels = [...required(page(), 'the page').querySelectorAll('[aria-label]')].map(e => e.getAttribute('aria-label') ?? '');
   assert.deepEqual(labels.filter(l => l.includes('*')), []);
 });

@@ -650,7 +650,7 @@
     },
     {
       "path": "resources/provenance/workspace/plugins/bb-plugin-exosurface/legacy/surface/package.json",
-      "sha256": "7d4beb63c462e956ede561228e04a342427da2af94721ddbc1486995ea391270"
+      "sha256": "5ff2ece9c8863dc01fa95d8d89e5a813b449b42907c9ca22a4f3984e38606c46"
     },
     {
       "path": "resources/provenance/workspace/plugins/bb-plugin-exosurface/legacy/surface/vendor/zod3/zod-3.25.76-exosurface.1.tgz",
@@ -662,7 +662,7 @@
     },
     {
       "path": "resources/provenance/workspace/pnpm-lock.yaml",
-      "sha256": "74289b0d6c5e42a129da0bca7cdc5a5a356e7420afad0908f5b1196347214aa8"
+      "sha256": "fb69ec6c23c660043d8ddd327acf951ea9dd3c6b0ef2135f2cfaccf640eaa409"
     },
     {
       "path": "resources/provenance/workspace/pnpm-workspace.yaml",

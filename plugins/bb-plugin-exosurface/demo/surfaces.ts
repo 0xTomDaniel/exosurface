@@ -13,7 +13,7 @@ import { exoReply, inBox, inOrder, renderedApp, rightAligned, divided, pinnedToB
 import { waiter, settled } from '../test/wait.ts';
 import { reapOnExit } from '../test/reap.ts';
 import { required } from '../test/required.ts';
-import { ANSWERS, ASK, PAGE } from '../test/markdown-page.ts';
+import { ANSWERS, ASK, BAR_WORDS, CELL_WORDS, FORMATTED, PAGE, SUMMARIES, SVG_WORDS } from '../test/markdown-page.ts';
 
 const content = z.array(z.object({ type: z.string(), text: z.string().optional() }));
 const journalMessage = z.object({ type: z.literal('message'), message: z.discriminatedUnion('role', [
@@ -1338,9 +1338,9 @@ async function sidebarLayout() {
 }
 
 // #319 (spec pages-and-activity P9, acceptance-page-markdown): the person asks for a repair plan; the scripted model draws a
-// page with **bold** and *em* in the text of every block (test/markdown-page.ts). Per block of the rendered page: the
-// formatted elements found (<strong>/<em>, with their words) and whether a literal * or _ marker remains in its text;
-// text inside an SVG drawing (chart axis labels) shows its words alone.
+// page with **bold** and *em* in the text of every block (test/markdown-page.ts). Per block part of the rendered page: the
+// formatted elements found (<strong>/<em>, with their words) against the page's literal expectations, and whether a literal
+// * or _ marker remains; then the words of cells, bar values, the SVG drawing and the labels read aloud.
 async function pageMarkdown() {
   const f = await liveFixture();
   writeFileSync(join(f.optchatHome, 'answers.json'), JSON.stringify(ANSWERS));
@@ -1350,38 +1350,42 @@ async function pageMarkdown() {
   const view = kit.renderSlot(required(app.navPanels.find(p => p.path === 'surface'), 'Expected the surface panel'), { subPath: '' }, { rpc: f.rpc });
   const page = () => view.container.querySelector(`.exo-stage section[data-surface][aria-label="${PAGE}"]`), input = () => view.container.querySelector('form[aria-label="Message Exo"] textarea');
   const until = waiter(() => `page text ${JSON.stringify(page()?.textContent ?? null)}`);
-  // Each block's parts as the person reads them: [block, part, selector].
-  const blocks: [string, string, string][] = [
-    ['table', 'caption', '.exo-table caption'], ['table', 'headers', '.exo-table thead th'], ['table', 'cells', '.exo-table tbody :is(th,td)'],
-    ['timeline', 'labels', '.exo-tl-label'], ['timeline', 'when', '.exo-tl-when'], ['timeline', 'details', '.exo-tl-detail'],
-    ['bar chart', 'caption', '.exo-bars figcaption'], ['bar chart', 'labels', '.exo-bar-label'], ['bar chart', 'notes', '.exo-bar-note'],
-    ['line chart', 'caption', '.exo-line figcaption'], ['flow', 'caption', '.exo-flow figcaption'], ['flow', 'node labels', '.exo-node-label'], ['flow', 'node details', '.exo-node-detail'],
-    ['meter', 'label', '.exo-metric-label'], ['meter', 'value', '.exo-metric-value'], ['meter', 'detail', '.exo-metric-detail'],
-    ['note', 'title', '.exo-callout-title'], ['note', 'text', '.exo-callout-body'], ['disclosure', 'title', '.exo-disclosure-title'], ['disclosure', 'summary', '.exo-disclosure-summary'],
-  ];
   const marker = (text: string) => /\*|(^|\W)_|_(\W|$)/.test(text);
+  const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
+  const runs = (el: Element) => [...el.querySelectorAll('strong, em')].map(e => `<${e.tagName.toLowerCase()}>${e.textContent}</${e.tagName.toLowerCase()}>`);
   try {
     const start = await host.start('primary'); if (start.error) throw new Error(start.error.message);
     await until('the input', () => !!input() && !control(input()).disabled);
     fireEvent.change(required(input(), 'Expected the message input'), { target: { value: ASK } }); fireEvent.click(view.getByRole('button', { name: 'Send' }));
     console.log(`sent ${JSON.stringify(ASK)}; the scripted model draws ${JSON.stringify(PAGE)} with **bold** and *em* in every block`);
-    // The page renderer formats asynchronously: wait for the page and every part to have answered (or the deadline).
+    // The note's body formats asynchronously (the page renderer's promise): wait for every expected run (or the deadline).
     await until('the drawn page', () => !!page());
-    await settled(() => blocks.every(([, , sel]) => !!required(page(), 'Expected the page').querySelector(`:is(${sel}) :is(strong, em)`)), 20000);
+    const all = (sel: string) => [...required(page(), 'Expected the page').querySelectorAll(sel)];
+    await settled(() => FORMATTED.every(([, , sel, expected]) => same(all(sel).map(runs), expected)), 20000);
     let ok = true;
-    for (const [block, part, sel] of blocks) {
-      const els = [...required(page(), 'Expected the page').querySelectorAll(sel)];
-      const found = els.flatMap(el => [...el.querySelectorAll('strong, em')].map(e => `<${e.tagName.toLowerCase()}>${e.textContent}</${e.tagName.toLowerCase()}>`));
-      const left = els.filter(el => marker(el.textContent)).map(el => JSON.stringify(el.textContent));
-      console.log(`${`${block}, ${part}:`.padEnd(26)} ${found.join(' ') || 'NO FORMATTED ELEMENT'}; literal markers: ${left.join(', ') || 'none'}`);
-      ok &&= els.length > 0 && found.length > 0 && left.length === 0;
+    // Per block part, per element: its formatted runs (- for none), checked against the page's literal expectations.
+    for (const [block, part, sel, expected] of FORMATTED) {
+      const els = all(sel), found = els.map(runs), left = els.filter(el => marker(el.textContent)).map(el => JSON.stringify(el.textContent));
+      const as = same(found, expected);
+      console.log(`${`${block}, ${part}:`.padEnd(26)} ${found.map(r => r.join(' ') || '-').join(' | ') || 'NONE'}; as expected: ${as ? 'yes' : 'NO'}; literal markers: ${left.join(', ') || 'none'}`);
+      ok &&= as && left.length === 0;
     }
-    const svg = [...required(page(), 'Expected the page').querySelectorAll('svg text')].map(t => t.textContent), labels = [...required(page(), 'Expected the page').querySelectorAll('[aria-label]')].map(e => e.getAttribute('aria-label') ?? '');
-    console.log(`${'line chart, SVG text:'.padEnd(26)} ${JSON.stringify(svg)}; literal markers: ${svg.filter(marker).join(', ') || 'none'}`);
+    // The words the person reads where they matter: every word of a cell kept, a unit beside its value, SVG text and the
+    // labels read aloud instead of the drawings.
+    const words: [string, string[], string[]][] = [
+      ['table, cell words:', all('.exo-table tbody :is(th,td)').map(c => c.textContent), CELL_WORDS],
+      ['bar chart, value words:', all('.exo-bar-value').map(v => v.textContent), BAR_WORDS],
+      ['line chart, SVG text:', all('.exo-line svg text').map(t => t.textContent), SVG_WORDS],
+      ['charts, read aloud:', all('.exo-chart[aria-label], .exo-chart svg[aria-label]').map(e => e.getAttribute('aria-label') ?? ''), SUMMARIES],
+    ];
+    for (const [what, found, expected] of words) {
+      console.log(`${what.padEnd(26)} ${JSON.stringify(found)}; as expected: ${same(found, expected) ? 'yes' : 'NO'}`);
+      ok &&= same(found, expected);
+    }
+    const labels = all('[aria-label]').map(e => e.getAttribute('aria-label') ?? ''), whole = required(page(), 'Expected the page').textContent;
     console.log(`${'labels read aloud:'.padEnd(26)} literal markers: ${labels.filter(marker).map(l => JSON.stringify(l)).join(', ') || 'none'}`);
-    const whole = required(page(), 'Expected the page').textContent;
     console.log(`page text: literal markers: ${marker(whole) ? 'REMAIN' : 'none'}`);
-    ok &&= svg.length > 0 && !svg.some(marker) && !labels.some(marker) && !marker(whole);
+    ok &&= !labels.some(marker) && !marker(whole);
     if (!ok) throw new Error('page-markdown failed');
   } finally {
     view.unmount(); close();

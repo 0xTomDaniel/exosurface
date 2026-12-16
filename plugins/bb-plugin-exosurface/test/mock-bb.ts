@@ -27,6 +27,8 @@ type FixtureRpc = {
 export const PLUGIN = resolve(import.meta.dirname, '..');
 const PI_CLI = realpathSync(join(PLUGIN, 'node_modules/@earendil-works/pi-coding-agent/dist/bundle/cli.js'));
 const PI_AI = pathToFileURL(join(PLUGIN, 'node_modules/@earendil-works/pi-ai/dist/index.js')).href;
+// The fake model validates what it reads from the test's files with the plugin's own Zod.
+const ZOD = import.meta.resolve('zod');
 export const INSTRUCTIONS = '# Exo\n\nThe one Exo instructions source.\n';
 
 // OptChat 0.8.6 profile API surface used by src/optchat-init.ts (profilePath, createProfile, loadConfig, saveConfig, instructions).
@@ -46,7 +48,7 @@ export const instructions=d=>readFileSync(join(d,'AGENTS.md'),'utf8');`;
 // answered in several steps, once the turn's first step ("Reading your message") has been seen: a reasoning summary headed "**Planning the <topic>**", a read of <topic>.md, then reasoning
 // with no bold headline (as Claude's summaries may come), then the reply. It holds each step until stepsTurn has seen its line.
 const FAKE_OPTCHAT = `import{createServer}from'node:net';import{appendFileSync,existsSync,mkdirSync,readdirSync,readFileSync,rmSync,writeFileSync}from'node:fs';import{join}from'node:path';
-import{createAssistantMessageEventStream}from${JSON.stringify(PI_AI)};
+import{createAssistantMessageEventStream}from${JSON.stringify(PI_AI)};import{z}from${JSON.stringify(ZOD)};
 const sleep=ms=>new Promise(r=>setTimeout(r,ms)),arg=f=>process.argv.includes(f)?process.argv[process.argv.indexOf(f)+1]:undefined;
 export default function optchat(pi){
  pi.registerFlag('optchat-profile',{description:'OptChat profile',type:'string'});
@@ -114,7 +116,7 @@ export default function optchat(pi){
     // on, draws again on that revision.
     // A message the test scripted in OPTCHAT_HOME/answers.json ({message: form}) is answered as that form, so the bubble
     // shows the person's own words.
-    const answers=join(process.env.OPTCHAT_HOME,'answers.json'),script=existsSync(answers)?JSON.parse(readFileSync(answers,'utf8'))[said]:undefined;
+    const answers=join(process.env.OPTCHAT_HOME,'answers.json'),script=existsSync(answers)?z.record(z.string(),z.string()).parse(JSON.parse(readFileSync(answers,'utf8')))[said]:undefined;
     // "note <ref>: <text> | <closing words>" answers on page <ref>: adds <text> as its last paragraph (an edit), then ends
     // with the closing words, none when empty.
     const form=/^(page|ask|words|note [a-z_]+): (.*)$/.exec(typeof script==='string'?script:said),refused=sentBack;
@@ -135,7 +137,7 @@ export default function optchat(pi){
     // message scripted (answers.json) as "call: <JSON>" makes that call, so the bubble shows the person's own words.
     const call=[said,script].find(s=>typeof s==='string'&&s.startsWith('call: '));
     if(call&&messages.at(-1)?.role==='user'){
-     const toolCall={type:'toolCall',id:'call_'+Date.now(),name:'update_exosurface',arguments:JSON.parse(call.slice(6))};
+     const toolCall={type:'toolCall',id:'call_'+Date.now(),name:'update_exosurface',arguments:z.json().parse(JSON.parse(call.slice(6)))};
      message.content.push(toolCall);message.stopReason='toolUse';stream.push({type:'toolcall_start',contentIndex:0,partial:message});stream.push({type:'toolcall_end',contentIndex:0,toolCall,partial:message});
      stream.push({type:'done',reason:'toolUse',message});stream.end();return;}
     if(said.startsWith('hold:'))for(const end=Date.now()+60000;!existsSync(join(process.env.OPTCHAT_HOME,'release',name))&&Date.now()<end;)await sleep(25);
