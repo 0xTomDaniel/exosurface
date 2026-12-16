@@ -1,6 +1,7 @@
 // #320 (spec pages-and-activity P10, acceptance-page-text-whole): a page Exo draws with two flows, one left to right and
 // one top-down, whose node labels and details each run past one line at the node's width (one an unbroken address), each
-// with a step that loops back, as the scripted model draws it (test/mock-bb.ts, answers.json "call: <JSON>").
+// with a step that loops back, as the scripted model draws it (test/mock-bb.ts, answers.json "call: <JSON>"). One node's
+// ref is "__proto__", which the snapshot format accepts.
 // Shared by test/page-text-whole.test.ts and demo/surfaces page-text-whole.
 export const ASK = 'Plan the hall booking';
 export const PAGE = 'Hall booking plan';
@@ -23,8 +24,8 @@ const SNAPSHOT = [
   `  - heading ${JSON.stringify(PAGE)} [level=1] [ref=title]`,
   '  - list "Booking, **in order**" [flow] [direction=right] [ref=booking]:',
   `    - listitem ${JSON.stringify(NODES.right[0][0])} [ref=venue] [to=deposit]: ${NODES.right[0][1]}`,
-  `    - listitem "Collect the **deposit** from the club treasurer" [ref=deposit] [to=cleaners,rota]: ${NODES.right[1][1]}`,
-  `    - listitem ${JSON.stringify(NODES.right[2][0])} [ref=cleaners]: ${NODES.right[2][1]}`,
+  `    - listitem "Collect the **deposit** from the club treasurer" [ref=deposit] [to=__proto__,rota]: ${NODES.right[1][1]}`,
+  `    - listitem ${JSON.stringify(NODES.right[2][0])} [ref=__proto__]: ${NODES.right[2][1]}`,
   `    - listitem ${JSON.stringify(NODES.right[3][0])} [ref=rota] [to=deposit]: Send the rota by *email* and pin a printed copy on the hall noticeboard by the door`,
   '  - list "Notice, top down" [flow] [direction=down] [ref=notice]:',
   `    - listitem ${JSON.stringify(NODES.down[0][0])} [ref=draft] [to=review]: ${NODES.down[0][1]}`,
