@@ -130,8 +130,12 @@ assert.equal(exo.length, 1); assert.equal(exo[0].scope, shadow ? 'project' : 'te
 // Run against an unchanged installed runtime first: v4 is expected to fail here.
 if (variant === 'integrated') {
   const delivered = z.object({ header: z.string().nullable(), presentation: z.string().nullable() }).parse(probe.request);
-  assert.ok(delivered.presentation?.includes('HOW YOU PRESENT (Exo presentation guide v6)'),
-    'Guide v6 delivery: the model request must carry presentation guide v6');
+  assert.ok(delivered.presentation?.includes('HOW YOU PRESENT (Exo presentation guide v7)'),
+    'Guide v7 delivery: the model request must carry presentation guide v7');
+  for (const rule of ['There is no closing message to hold your reasoning', 'That prose is the whole answer: end the turn with no words',
+    'THE PAGE CARRIES THE REASONING.', 'write a gate, condition or safety boundary into the step it governs', 'Parallel work: show work that runs at the same time side by side',
+    'show a causal argument as a flow that draws its fork', 'A dependency that decides between options'])
+    assert.ok(delivered.presentation?.includes(rule), `Guide v7 reasoning rule delivery (E5): ${rule}`);
   assert.ok(delivered.presentation?.includes('Give your answer with update_exosurface, by drawing a page or editing one, and end the turn with no final message.'),
     'E5/E11 instruction delivery: answer through update_exosurface with no final message');
   assert.ok(delivered.presentation?.includes('Words you write while you work are welcome'),
