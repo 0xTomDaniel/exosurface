@@ -11,7 +11,7 @@ import {surfaceTitle} from './stage.ts';
 
 export const SNAPSHOT_FORMAT=`Exosurface snapshot format — one line per component, modelled on Playwright aria snapshots:
   - role "name" [attr] [attr=value]: inline text
-Indentation (2 spaces) nests children. Quote names with JSON escaping; text after ": " is literal to the end of the line (markdown allowed in every block's text, quoted names included: table cells and captions, timeline and flow labels, figure captions; input labels and page titles stay plain; \\n for a line break). [ref=id] gives a stable id (letters, digits, _ -); refs are unique within a page and are how you edit later. Lines you write without a ref get one assigned (you'll see it in the surface outline). "- /prop: value" child lines set extra properties.
+Indentation (2 spaces) nests children. Quote names with JSON escaping (an attribute value may be quoted the same way: [when="Thu AM"]); text after ": " is literal to the end of the line (markdown allowed in every block's text, quoted names included: table cells and captions, timeline and flow labels, figure captions; input labels and page titles stay plain; \\n for a line break). [ref=id] gives a stable id (letters, digits, _ -); refs are unique within a page and are how you edit later. Lines you write without a ref get one assigned (you'll see it in the surface outline). "- /prop: value" child lines set extra properties.
 One page per top-level line:  - region "Page title" [ref=page_id]:
 Roles:
   heading "Text" [level=1|2|3]                     (default level 2)
@@ -25,7 +25,7 @@ Roles:
   tablist:  - tab "Title":  (children = panel content)
   note "Optional title" [tone=note|decision|caution|good]: Text (markdown)
   meter "Label" [tone=…] [progress=0..1]: Value      with optional child  - /detail: one line
-  table "Caption" [highlight=column index]:  - row [header]: A | B | C   then  - row [tone=…]: a | b | c   (≤6 columns, ≤14 rows)
+  table "Caption" [highlight=column index, 0-based; the row-label column is 0]:  - row [header]: A | B | C   then  - row [tone=…]: a | b | c   (≤6 columns, ≤14 rows)
   figure "Caption" [chart=bar|line] [unit=…] [max=…]:  - row [tone=…]: Label | number | optional note   (≤16 rows; the chart's data, like an accessible data table)
   textbox "Label" [ref=id] [multiline]: current value
   checkbox "Label" [ref=id] [checked]
