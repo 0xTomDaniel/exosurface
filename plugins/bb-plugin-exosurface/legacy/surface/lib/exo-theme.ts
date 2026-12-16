@@ -114,6 +114,7 @@ export const exoTheme=`
 /* Exo visual vocabulary */
 .exo-sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
 .exo-md p{margin:.1rem 0 .4rem}.exo-md p:last-child{margin-bottom:0}.exo-md ul,.exo-md ol{padding-inline-start:1.2em;margin:.2rem 0}
+.exo-md strong{font-weight:650}
 .exo-callout{border-left:3px solid var(--tone);background:color-mix(in oklab,var(--tone) 7%,var(--exo-paper));border-radius:0 10px 10px 0;padding:.8rem 1rem .85rem;margin:.2rem 0}
 .exo-callout-decision{--tone:var(--exo-accent)}.exo-callout-caution{--tone:var(--exo-caution)}.exo-callout-good{--tone:var(--exo-good)}.exo-callout-note{--tone:color-mix(in oklab,var(--exo-ink) 45%,var(--exo-paper))}
 .exo-callout-title{font-family:var(--exo-display);font-weight:650;font-size:1.02rem;margin:0 0 .2rem;color:color-mix(in oklab,var(--tone) 70%,var(--exo-ink))}

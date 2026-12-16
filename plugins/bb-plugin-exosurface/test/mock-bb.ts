@@ -131,9 +131,11 @@ export default function optchat(pi){
      const toolCall={type:'toolCall',id:'page_'+Date.now(),name:'update_exosurface',arguments:{baseRevision:Number(stale2?.[1]??0),...change}};
      const ci=message.content.push(toolCall)-1;message.stopReason='toolUse';stream.push({type:'toolcall_start',contentIndex:ci,partial:message});stream.push({type:'toolcall_end',contentIndex:ci,toolCall,partial:message});
      stream.push({type:'done',reason:'toolUse',message});stream.end();return;}
-    // "call: <JSON>" makes one update_exosurface call with exactly those arguments, well-formed or not, then answers.
-    if(said.startsWith('call: ')&&messages.at(-1)?.role==='user'){
-     const toolCall={type:'toolCall',id:'call_'+Date.now(),name:'update_exosurface',arguments:JSON.parse(said.slice(6))};
+    // "call: <JSON>" makes one update_exosurface call with exactly those arguments, well-formed or not, then answers. A
+    // message scripted (answers.json) as "call: <JSON>" makes that call, so the bubble shows the person's own words.
+    const call=[said,script].find(s=>typeof s==='string'&&s.startsWith('call: '));
+    if(call&&messages.at(-1)?.role==='user'){
+     const toolCall={type:'toolCall',id:'call_'+Date.now(),name:'update_exosurface',arguments:JSON.parse(call.slice(6))};
      message.content.push(toolCall);message.stopReason='toolUse';stream.push({type:'toolcall_start',contentIndex:0,partial:message});stream.push({type:'toolcall_end',contentIndex:0,toolCall,partial:message});
      stream.push({type:'done',reason:'toolUse',message});stream.end();return;}
     if(said.startsWith('hold:'))for(const end=Date.now()+60000;!existsSync(join(process.env.OPTCHAT_HOME,'release',name))&&Date.now()<end;)await sleep(25);
