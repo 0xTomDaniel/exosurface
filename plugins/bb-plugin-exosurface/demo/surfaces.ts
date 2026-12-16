@@ -1403,10 +1403,12 @@ async function pageMarkdown() {
 }
 
 /** A flow node as painted: its node box, the box its text takes, whether its label or detail is cut short, and what it
- *  overlaps. Screen pixels. */
-interface PaintedNode { label: string; detail: string; node: Box; text: Box; outside: number; cut: string[]; overlaps: string[] }
-interface Box { left: number; top: number; right: number; bottom: number }
-interface PaintedFlow { caption: string; nodes: PaintedNode[]; back: { hits: string[] }[] }
+ *  overlaps (screen pixels); per back edge, the nodes it runs through. What the painted page returns, parsed at that edge. */
+const paintedBox = z.strictObject({ left: z.number(), top: z.number(), right: z.number(), bottom: z.number() });
+const paintedFlow = z.array(z.strictObject({ caption: z.string(), back: z.array(z.strictObject({ hits: z.array(z.string()) })), nodes: z.array(z.strictObject({
+  label: z.string(), detail: z.string(), outside: z.number(), cut: z.array(z.string()), overlaps: z.array(z.string()), node: paintedBox, text: paintedBox })) }));
+type PaintedFlow = z.infer<typeof paintedFlow>[number];
+type Box = z.infer<typeof paintedBox>;
 /** Runs in the painted page (headless Chrome): per flow on the page in view, per node, its node box (its foreignObject's
  *  box within the node's border) against the box its label and detail text takes; the label or detail cut short (hidden
  *  overflow, a line clamp or an ellipsis that cuts text), text past the node box, and what it overlaps (its label over its
@@ -1453,10 +1455,6 @@ async function paintedFlows(): Promise<PaintedFlow[]> {
     return { caption: figure.querySelector('figcaption')?.textContent ?? '', nodes, back };
   });
 }
-const paintedFlow = z.array(z.object({ caption: z.string(), back: z.array(z.object({ hits: z.array(z.string()) })), nodes: z.array(z.object({
-  label: z.string(), detail: z.string(), outside: z.number(), cut: z.array(z.string()), overlaps: z.array(z.string()),
-  node: z.object({ left: z.number(), top: z.number(), right: z.number(), bottom: z.number() }), text: z.object({ left: z.number(), top: z.number(), right: z.number(), bottom: z.number() }) })) }));
-
 /** The headless Chromium shell to paint in: the qc contract's [browser] pin where a drive sets PLAYWRIGHT_BROWSERS_PATH,
  *  else agent-browser's Playwright shells on this box, newest first; undefined when there is none. */
 function headlessChrome() {
@@ -1478,7 +1476,7 @@ async function painted<T>(chromeShell: string, measure: () => Promise<T>, captur
   try {
     const portFile = join(dir, 'profile', 'DevToolsActivePort');
     if (!await settled(() => existsSync(portFile) && readFileSync(portFile, 'utf8').includes('\n'), 15000)) throw new Error('headless Chrome did not start');
-    const client = await CDP({ port: Number(readFileSync(portFile, 'utf8').split('\n')[0]) });
+    const client = await CDP({ port: Number(z.string().regex(/^\d+$/).parse(readFileSync(portFile, 'utf8').split('\n')[0])) });
     try {
       await client.Emulation.setDeviceMetricsOverride({ width: 1000, height: 1400, deviceScaleFactor: 1, mobile: false });
       await client.Page.navigate({ url: pathToFileURL(page).href });
