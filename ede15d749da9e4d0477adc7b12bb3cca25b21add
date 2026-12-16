@@ -1,0 +1,11 @@
+{
+ "tier": "full",
+ "head": "ede15d749da9e4d0477adc7b12bb3cca25b21add",
+ "branch": "gh317",
+ "clean": true,
+ "gate_config": "cc6b4a47cac065f27304091507bd8af4ea41516817889cfe64930c7620db1248",
+ "list": "absent",
+ "reason": "forced (--full); pilot: no full pass recorded on gh317",
+ "seconds": 578.0,
+ "at": "2026-12-16T17:03:10Z"
+}
