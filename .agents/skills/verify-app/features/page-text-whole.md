@@ -9,7 +9,7 @@ Drive criterion: `pages-and-activity#acceptance-page-text-whole`
 
 ## Sub-features
 
-- `page-text-whole` The person asks "Plan the hall booking"; the scripted model draws "Hall booking plan" with two flows (`test/flow-page.ts`): "Booking, in order" left to right and "Notice, top down" top-down, whose node labels and details run past one line at the node's width (near the catalog's 48 and 90 character caps; one detail an unbroken web address), each with a step that loops back. The rendered page is painted in headless Chrome with BB's own stylesheet; per node, its text box against its node box, what is cut short (hidden overflow, a line clamp, an ellipsis), and what it overlaps (its label over its detail, another node); per back edge, the nodes its path runs through.
+- `page-text-whole` The person asks "Plan the hall booking"; the scripted model draws "Hall booking plan" with two flows (`test/flow-page.ts`): "Booking, in order" left to right and "Notice, top down" top-down, whose node labels and details run past one line at the node's width (near the catalog's 48 and 90 character caps; one detail an unbroken web address; one node's ref `__proto__`, which the snapshot format accepts), each with a step that loops back. The rendered page is painted in headless Chrome with BB's own stylesheet; per node, its text box against its node box, what is cut short (hidden overflow, a line clamp, an ellipsis), and what it overlaps (its label over its detail, another node); per back edge, the nodes its path runs through.
 
 ## How to get to it (user POV)
 

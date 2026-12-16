@@ -150,13 +150,13 @@ const Flow=createComponentImplementation(FlowApi,({props})=>{
  const depthCount=Math.max(...layers(props.nodes,props.edges).values())+1;
  // Wide chains read better top-down unless Exo asked otherwise.
  const down=props.direction?props.direction==='down':depthCount>4,GX=down?20:44,GY=down?44:18;
- // Each node's text height as painted, by id; re-read after each render and whenever the text's box changes size (fonts).
- const nodeEls=useRef(new Map<string,HTMLElement>()),[measured,setMeasured]=useState<Record<string,number>>({}),[,setResized]=useState(0);
+ // Each node's text height as painted, by id (a Map: an id is any ref, "__proto__" too); re-read after each render and
+ // whenever the text's box changes size (fonts).
+ const nodeEls=useRef(new Map<string,HTMLElement>()),[measured,setMeasured]=useState<ReadonlyMap<string,number>>(new Map()),[,setResized]=useState(0);
  useLayoutEffect(()=>{
-  const next:Record<string,number>={};
-  for(const[id,el]of nodeEls.current){const h=measuredHeight(el);if(h!==undefined)next[id]=h;}
-  const ids=Object.keys(next);
-  if(ids.length!==Object.keys(measured).length||ids.some(id=>Math.abs((measured[id]??0)-(next[id]??0))>0.5))setMeasured(next);
+  const next=new Map<string,number>();
+  for(const[id,el]of nodeEls.current){const h=measuredHeight(el);if(h!==undefined)next.set(id,h);}
+  if(next.size!==measured.size||[...next].some(([id,h])=>Math.abs((measured.get(id)??0)-h)>0.5))setMeasured(next);
  });
  useEffect(()=>{
   if(typeof ResizeObserver==='undefined')return;
@@ -167,7 +167,7 @@ const Flow=createComponentImplementation(FlowApi,({props})=>{
  const geo=useMemo(()=>{
   const depth=layers(props.nodes,props.edges),ranks=new Map<number,string[]>();
   for(const n of props.nodes){const d=depth.get(n.id)??0;ranks.set(d,[...(ranks.get(d)??[]),n.id]);}
-  const height=new Map(props.nodes.map(n=>[n.id,Math.max(NH,Math.ceil(measured[n.id]??reckoned(n)))]));
+  const height=new Map(props.nodes.map(n=>[n.id,Math.max(NH,Math.ceil(measured.get(n.id)??reckoned(n)))]));
   // Ranks (columns left to right, rows top-down) in depth order, each as deep as its tallest node when top-down.
   const start:number[]=[],size:number[]=[];
   for(let d=0,at=0;d<=Math.max(0,...ranks.keys());d++){const ids=ranks.get(d)??[];start[d]=at;size[d]=down?Math.max(NH,...ids.map(id=>height.get(id)??NH)):NW;at+=(size[d]??0)+(down?GY:GX);}
