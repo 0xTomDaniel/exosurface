@@ -85,7 +85,7 @@ export const CANONICAL_MODEL = pin && pinnedModel ? {
 } : { id: 'exo-opus-5-5', model: 'exo-opus-5-5', displayName: 'Exo — Opus 5.5 (exo-optchat)', description: 'Existing personal OptChat history; one canonical BB conversation', isDefault: true, ...reasoning };
 // Models the primary Exo conversation can run on, picked in BB's model picker. Same session, history and memory;
 // the choice is remembered (main-model.json) so restarts keep it. Auth comes from the owner's own Pi agent folder.
-export const SOL_MODEL = { id: 'exo-gpt-6-1-sol', model: 'exo-gpt-6-1-sol', displayName: 'Exo — GPT-6.1 Sol (exo-optchat)', description: 'Same Exo history and memory, answered by GPT-6.1 Sol via the locally configured provider', isDefault: false, supportedReasoningEfforts: [{ reasoningEffort: 'high' as const, description: 'High' }], defaultReasoningEffort: 'high' as const };
+const SOL_MODEL = { id: 'exo-gpt-6-1-sol', model: 'exo-gpt-6-1-sol', displayName: 'Exo — GPT-6.1 Sol (exo-optchat)', description: 'Same Exo history and memory, answered by GPT-6.1 Sol via the locally configured provider', isDefault: false, supportedReasoningEfforts: [{ reasoningEffort: 'high' as const, description: 'High' }], defaultReasoningEffort: 'high' as const };
 export const pickerModels = pin ? [CANONICAL_MODEL] : [CANONICAL_MODEL, SOL_MODEL];
 const EXO_MODELS: Record<string, { provider: string; modelId: string; thinking: string }> = pin ? {
   [CANONICAL_MODEL.id]: { provider: pin.provider, modelId: pin.model, thinking: pin.thinking },
