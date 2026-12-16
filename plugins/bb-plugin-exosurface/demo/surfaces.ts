@@ -18,6 +18,7 @@ import { reapOnExit } from '../test/reap.ts';
 import { required } from '../test/required.ts';
 import { ANSWERS, ASK, BAR_WORDS, CELL_WORDS, FORMATTED, PAGE, SUMMARIES, SVG_WORDS } from '../test/markdown-page.ts';
 import { ANSWERS as FLOW_ANSWERS, ASK as FLOW_ASK, NODES as FLOW_NODES, PAGE as FLOW_PAGE } from '../test/flow-page.ts';
+import { ANSWERS as QUIRK_ANSWERS, ASK as QUIRK_ASK, COLUMNS as QUIRK_COLUMNS, HIGHLIGHT as QUIRK_HIGHLIGHT, ITEMS as QUIRK_ITEMS, PAGE as QUIRK_PAGE } from '../test/quirks-page.ts';
 
 const content = z.array(z.object({ type: z.string(), text: z.string().optional() }));
 const journalMessage = z.object({ type: z.literal('message'), message: z.discriminatedUnion('role', [
@@ -1553,7 +1554,56 @@ async function pageTextWhole() {
   }
 }
 
-const SCENARIOS: Record<string, () => Promise<void>> = { 'sidebar-layout': sidebarLayout, 'first-run': firstRun, settings, 'one-tab': oneTab, 'press-notes': pressNotes, 'press-bubble': pressBubble, 'press-to-top': pressToTop, 'bad-arguments': badArguments, 'parallel-threads': parallelThreads, 'new-surface': newSurface, 'exo-block': exoBlock, parallel, opening, 'one-page': onePage, 'exo-block-own-page': exoBlockOwnPage, 'exo-block-sent-page': exoBlockSentPage, 'second-bundle': secondBundle, 'input-floats': inputFloats, 'auto-name': autoName, rename, 'activity-line': activityLine, 'activity-block': activityBlock, 'reply-through-page': replyThroughPage, 'page-markdown': pageMarkdown, 'page-text-whole': pageTextWhole };
+// #321 (#287 items 3 and 4): the scripted model draws a timeline whose times Exo wrote in double quotes ([when="Thu AM"], as
+// gpt v4 and v6 repair-plan did) and a table it highlights by column index (as gpt v5 comparison did). Prints each time,
+// label and the highlighted column as the page shows them; fails on a quote character Exo did not mean (one it escaped
+// inside a value is meant) or a highlight on another column than the index Exo named.
+async function pageQuirks() {
+  const f = await liveFixture();
+  writeFileSync(join(f.optchatHome, 'answers.json'), JSON.stringify(QUIRK_ANSWERS));
+  const ownerProcess = await owner(f), host = bridge(f);
+  f.provider.deliver = (threadId, text) => { host.send(threadId, text); };
+  const { kit, app, close } = await renderedApp(), { fireEvent } = kit.testing;
+  const view = kit.renderSlot(required(app.navPanels.find(p => p.path === 'surface'), 'Expected the surface panel'), { subPath: '' }, { rpc: f.rpc });
+  const page = () => view.container.querySelector(`.exo-stage section[data-surface][aria-label="${QUIRK_PAGE}"]`), input = () => view.container.querySelector('form[aria-label="Message Exo"] textarea');
+  const until = waiter(() => `page text ${JSON.stringify(page()?.textContent ?? null)}`);
+  const all = (sel: string) => [...required(page(), 'Expected the page').querySelectorAll(sel)];
+  const quotes = (s: string) => (s.match(/["“”]/g) ?? []).length;
+  try {
+    const start = await host.start('primary'); if (start.error) throw new Error(start.error.message);
+    await until('the input', () => !!input() && !control(input()).disabled);
+    fireEvent.change(required(input(), 'Expected the message input'), { target: { value: QUIRK_ASK } }); fireEvent.click(view.getByRole('button', { name: 'Send' }));
+    console.log(`sent ${JSON.stringify(QUIRK_ASK)}; the scripted model draws ${JSON.stringify(QUIRK_PAGE)}: timeline times in double quotes, a table with [highlight=${String(QUIRK_HIGHLIGHT)}]`);
+    await until('the timeline and table drawn', () => (page()?.querySelectorAll('.exo-tl-when').length ?? 0) === QUIRK_ITEMS.length && !!page()?.querySelector('.exo-table'));
+    let ok = true;
+    const whens = all('.exo-tl-when').map(e => e.textContent), labels = all('.exo-tl-label').map(e => e.textContent), states = all('.exo-tl-state').map(e => e.textContent);
+    QUIRK_ITEMS.forEach(([when, label, state], i) => {
+      const shown = whens[i] ?? '', word = states[i] ?? '', read = (labels[i] ?? '').slice(0, -word.length || undefined), fine = shown === when && read === label && word === state;
+      console.log(`timeline item ${String(i + 1)}: time ${JSON.stringify(shown)}, label ${JSON.stringify(read)}, state ${word}; quote characters Exo did not mean: ${String(Math.max(0, quotes(shown) - quotes(when)) + Math.max(0, quotes(read) - quotes(label)))}; as Exo meant: ${fine ? 'yes' : 'NO'}`);
+      ok &&= fine;
+    });
+    const head = all('.exo-table thead th'), marked = head.flatMap((th, i) => th.classList.contains('exo-hl') ? [i] : []);
+    const cellsOff = all('.exo-table tbody tr').flatMap(tr => [...tr.children].flatMap((c, j) => c.classList.contains('exo-hl') && j !== QUIRK_HIGHLIGHT ? [j] : []));
+    const named = QUIRK_COLUMNS[QUIRK_HIGHLIGHT], as = marked.length === 1 && marked[0] === QUIRK_HIGHLIGHT && cellsOff.length === 0;
+    console.log(`table: Exo named column ${String(QUIRK_HIGHLIGHT)} ${JSON.stringify(named)}; marked: ${marked.map(i => `${String(i)} ${JSON.stringify(head[i]?.textContent ?? '')}`).join(', ') || 'none'}; body cells marked in another column: ${String(cellsOff.length)}; as Exo named: ${as ? 'yes' : 'NO'}`);
+    ok &&= as;
+    const meant = QUIRK_ITEMS.reduce((n, [when]) => n + quotes(when), 0), shownQuotes = quotes(required(page(), 'Expected the page').textContent);
+    console.log(`page text: ${String(shownQuotes)} quote characters, ${String(meant)} meant`);
+    ok &&= shownQuotes === meant;
+    console.log(ok ? 'page-quirks: ok' : 'page-quirks: FAILED');
+    if (!ok) throw new Error('page-quirks failed');
+  } finally {
+    view.unmount(); close();
+    const pis = f.piRuns().map(r => r.pid); for (const pid of pis) reapOnExit(pid);
+    const ended = (c: ChildProcess) => c.exitCode !== null || c.signalCode !== null;
+    const alive = (pid: number) => { try { process.kill(pid, 0); return true; } catch (e) { return !(e instanceof Error && 'code' in e && e.code === 'ESRCH'); } };
+    for (const child of [host.child, ownerProcess]) child.kill('SIGTERM');
+    if (await settled(() => ended(host.child) && ended(ownerProcess) && !pis.some(alive), 15000)) rmSync(f.root, { recursive: true, force: true });
+    else { console.error(`fixture processes still running; fixture kept at ${f.root}`); process.exitCode = 1; }
+  }
+}
+
+const SCENARIOS: Record<string, () => Promise<void>> = { 'sidebar-layout': sidebarLayout, 'first-run': firstRun, settings, 'one-tab': oneTab, 'press-notes': pressNotes, 'press-bubble': pressBubble, 'press-to-top': pressToTop, 'bad-arguments': badArguments, 'parallel-threads': parallelThreads, 'new-surface': newSurface, 'exo-block': exoBlock, parallel, opening, 'one-page': onePage, 'exo-block-own-page': exoBlockOwnPage, 'exo-block-sent-page': exoBlockSentPage, 'second-bundle': secondBundle, 'input-floats': inputFloats, 'auto-name': autoName, rename, 'activity-line': activityLine, 'activity-block': activityBlock, 'reply-through-page': replyThroughPage, 'page-markdown': pageMarkdown, 'page-text-whole': pageTextWhole, 'page-quirks': pageQuirks };
 const scenario = SCENARIOS[process.argv[2] ?? ''];
 if (!scenario) { console.error(`usage: demo/surfaces <${Object.keys(SCENARIOS).join('|')}>`); process.exit(2); }
 try { await scenario(); } catch (e) { console.error(e instanceof Error ? e.message : String(e)); process.exitCode = 1; }
