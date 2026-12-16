@@ -56,3 +56,27 @@ void test('session entries replay into versions: cards name actions, a deletion 
   [3,'1970-01-01T00:00:00.000Z','p1','P p1','changed'],
   [4,'2001-01-04T00:00:00.000Z','p2','P p2','retired']]);
 });
+
+// #321 rework (PR #324 review, lossy-snapshot): a quoted attribute value (rule: legacy/surface/src/snapshot-format.ts)
+// through a page drawn, read back as Exo sees it and drawn again from that text. Expected values: the literals Exo wrote.
+const timeline=(src:string)=>{
+ const outline=surfaceSnapshot(validateSnapshot({revision:1,messages:snapshotToA2ui(src)}),'q');
+ const again=validateSnapshot({revision:1,messages:snapshotToA2ui(outline)});
+ const items=snapshotToA2ui(surfaceSnapshot(again,'q')).flatMap(m=>'updateComponents' in m?m.updateComponents.components:[]).flatMap(c=>c.component==='Timeline'?c.items:[]);
+ return {outline,items};
+};
+const drawnTime=(when:string)=>`- region "Q" [ref=q]:\n  - list [timeline] [ref=tl]:\n    - listitem "Inspect" [when=${when}]: d`;
+void test('rule (#287 item 3): a quoted time with an escaped line break keeps it through read and redraw, its outline one line per component',()=>{
+ const {outline,items}=timeline(drawnTime(String.raw`"Thu\nAM"`));
+ assert.deepEqual(items,[{label:'Inspect',when:'Thu\nAM',detail:'d'}]);
+ assert.equal(outline.split('\n').length,3,outline);
+});
+void test('rule (#287 item 3): a quoted time holding "] [state=done" stays one time through read and redraw, no state added',()=>{
+ assert.deepEqual(timeline(drawnTime(String.raw`"Thu\u005d [state=done"`)).items,[{label:'Inspect',when:'Thu] [state=done',detail:'d'}]);
+});
+void test('rule (#287 item 3): a quoted time holding brackets is read, and kept through redraw',()=>{
+ assert.deepEqual(timeline(drawnTime('"Thu [AM]"')).items,[{label:'Inspect',when:'Thu [AM]',detail:'d'}]);
+});
+void test('rule (#287 item 3): a quoted time with surrounding spaces keeps them through read and redraw',()=>{
+ assert.deepEqual(timeline(drawnTime('" Thu AM "')).items,[{label:'Inspect',when:' Thu AM ',detail:'d'}]);
+});
