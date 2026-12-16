@@ -12,6 +12,7 @@
         "scripts/codemods/*.ts",
         "scripts/check-languages.ts",
         "scripts/own-tool-paths.ts",
+        "scripts/pre-commit.ts",
         "scripts/scenario-parity.ts"
       ],
       "project": [
