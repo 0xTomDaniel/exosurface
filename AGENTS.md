@@ -1,7 +1,5 @@
 # Exosurface
 
-Prototype command: node scripts/model-routing-demo.ts
-
 Existing native BB plugin, not a standalone CLI. Pilot migration scope and remaining standards: [docs/pnpm-migration.md](docs/pnpm-migration.md). No full template-conformance claim.
 
 Repo skills: typescript, pnpm, nodejs, verify-app

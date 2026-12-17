@@ -6,7 +6,7 @@ import { createConnection } from 'node:net';
 import { join } from 'node:path';
 import { requireLocal, local } from './local-config.ts';
 import { realpathSync } from 'node:fs';
-import { HOME, SOURCE, OPTCHAT, CANONICAL_HOME, CANONICAL_PROFILE, profileHome, isThreadProfile, threadProfile, threadPagesHome, main, primaryModelDefinition } from './state.ts';
+import { HOME, SOURCE, OPTCHAT, CANONICAL_HOME, CANONICAL_PROFILE, profileHome, isThreadProfile, threadProfile, threadPagesHome, mainModel, primaryModelDefinition } from './state.ts';
 
 export async function assertNativeOwner(profile: string, pid: number | undefined) {
   if (!pid) throw new Error('Pi owner PID missing');
@@ -44,14 +44,13 @@ export function runtimeLaunch(profile: string, threadId: string, sessionFile?: s
   const own = isThreadProfile(profile) && profile === threadProfile(threadId);
   const surface = (profile === CANONICAL_PROFILE || own) && local('surfaceMain') !== 'off' ? SOURCE : '';
   if(surface && !existsSync(join(surface,'dist/workspace-extension.js')))throw Error('Packaged Exosurface runtime missing; refusing a shell-only launch');
-  const launchModel = primaryModelDefinition();
-  const keys: NodeJS.ProcessEnv = {};
-  for (const entry of main.route) if ('api_key_env' in entry) keys[entry.api_key_env] = process.env[entry.api_key_env];
+  // Primary Exo starts on the model last picked in BB.
+  const launchModel = primaryModelDefinition(mainModel());
   const args = ['--approve', ...(surface ? ['-e', join(surface, 'dist/workspace-extension.js')] : []), '-e', OPTCHAT, ...(surface ? ['-e', join(surface, 'dist/workspace-frame.js')] : []), '-e', join(SOURCE, 'dist/live.js'), ...(surface ? ['--skill', join(surface, 'resources/skills/exosurface')] : []), '--provider', launchModel.provider, '--model', launchModel.modelId, '--thinking', launchModel.thinking, '--session-dir', join(CANONICAL_HOME, 'pi-sessions')];
   args.push('--optchat-profile', profile);
   if (sessionFile) args.push('--session', sessionFile);
   const fresh = freshCanonicalReceipt(HOME, CANONICAL_HOME, CANONICAL_PROFILE);
-  const env = { ...(fresh ? childEnv() : process.env), ...keys, EXO_MAIN_ROUTE: JSON.stringify(main), OPTCHAT_HOME: profileHome(profile), PI_CODING_AGENT_DIR: agentDir, PI_OFFLINE: '0', PI_TELEMETRY: '0', EXO_BB_PROFILE: profile, EXO_BB_INFO_FILE: join(HOME, 'runtime-info', `${threadId}.json`), ...(surface ? { EXOSURFACE_MODE: 'main', EXOSURFACE_HOME: own ? threadPagesHome(threadId) : HOME, EXOSURFACE_OPTCHAT_HOME: CANONICAL_HOME } : {}) };
+  const env = { ...(fresh ? childEnv() : process.env), OPTCHAT_HOME: profileHome(profile), PI_CODING_AGENT_DIR: agentDir, PI_OFFLINE: '0', PI_TELEMETRY: '0', EXO_BB_PROFILE: profile, EXO_BB_INFO_FILE: join(HOME, 'runtime-info', `${threadId}.json`), ...(surface ? { EXOSURFACE_MODE: 'main', EXOSURFACE_HOME: own ? threadPagesHome(threadId) : HOME, EXOSURFACE_OPTCHAT_HOME: CANONICAL_HOME } : {}) };
   mkdirSync(join(HOME, 'runtime-info'), { recursive: true, mode: 0o700 });
   return { args, env };
 }

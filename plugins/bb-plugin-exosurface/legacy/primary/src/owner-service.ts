@@ -8,7 +8,6 @@ import { replayJournalSuffix } from './journal.ts';
 import { viewEvent } from './view-event.ts';
 import { requireLocal } from './local-config.ts';
 import { HOME, CANONICAL_HOME, CANONICAL_PROFILE, PI_CLI, VAULT, load, save, binding, bindingSchema, threadProfile, threadPagesHome } from './state.ts';
-import { promptWithPrimaryModel } from './model-selection.ts';
 import { PiRpc } from './pi-rpc.ts';
 import { runtimeLaunch, assertNativeOwner } from './runtime.ts';
 import { freshCanonicalReceipt, isRecord } from './canonical-fresh.ts';
@@ -221,8 +220,7 @@ const server = createServer(socket => {
               const { commands } = piCommandsSchema.parse(await page.pi.send('get_commands'));
               if (!commands.some(c => c.name === 'workspace-data' && c.source === 'extension')) throw new Error('No workspace-data command in this Pi; edit refused');
             }
-            const message = (m.type === 'canvas-data' ? '/workspace-data ' : '/workspace-restore ') + JSON.stringify(m.request);
-            const sent = piPromptSchema.parse(await promptWithPrimaryModel(page.pi, undefined, () => page.pi.send('prompt', { message })));
+            const sent = piPromptSchema.parse(await page.pi.send('prompt', { message: (m.type === 'canvas-data' ? '/workspace-data ' : '/workspace-restore ') + JSON.stringify(m.request) }));
             if (m.type === 'canvas-data' && sent?.disposition !== 'handled') { write(socket, { kind: 'response', id: m.id, ok: false, error: 'not_applied' }); return; }
             const after = rev();
             write(socket, after === before + 1 ? { kind: 'response', id: m.id, ok: true, data: { revision: after } } : { kind: 'response', id: m.id, ok: false, error: `not_applied ${String(after)}` }); return;
@@ -237,7 +235,7 @@ const server = createServer(socket => {
             const { commands } = piCommandsSchema.parse(await page.pi.send('get_commands'));
             if (!commands.some(c => c.name === 'workspace-press' && c.source === 'extension')) throw new Error('No workspace-press command in this Pi; record skipped');
             const request = pageRequest(m), initiating = request.page;
-            const sent = piPromptSchema.parse(await promptWithPrimaryModel(page.pi, undefined, () => page.pi.send('prompt', { message: '/workspace-press ' + JSON.stringify({ label: request.label, line: request.line, page: initiating }) })));
+            const sent = piPromptSchema.parse(await page.pi.send('prompt', { message: '/workspace-press ' + JSON.stringify({ label: request.label, line: request.line, page: initiating }) }));
             // Pi reports a registered command as handled even when its handler throws. Verify committed promotion.
             const file = join(page === p ? HOME : threadPagesHome(page.threadId), 'workspace', 'latest.json');
             if (initiating !== undefined && (!existsSync(file) || committedFocus(file) !== initiating)) throw new Error('Initiating page promotion was not committed');
@@ -277,7 +275,7 @@ const server = createServer(socket => {
           const allowed = ['prompt','get_state','get_commands','get_session_stats','abort','clear_queue','set_model','set_thinking_level'];
           const { id, type, ...fields } = m;
           if (typeof type !== 'string' || !allowed.includes(type)) throw new Error('Command outside owner view contract');
-          const data: unknown = type === 'prompt' ? await promptWithPrimaryModel(own.pi, undefined, () => own.pi.send(type, fields)) : await own.pi.send(type, fields);
+          const data: unknown = await own.pi.send(type, fields);
           write(socket, { kind: 'response', id, ok: true, data });
         } catch {
           // Never print provider output or credentials. Detailed native evidence

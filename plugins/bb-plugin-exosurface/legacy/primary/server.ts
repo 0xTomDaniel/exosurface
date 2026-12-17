@@ -1,6 +1,6 @@
 import { defineRpcContract, type BbPluginApi, type JsonValue } from '@get-bb/plugin-sdk';
 import { z } from 'zod';
-import { binding, bindingSchema, CANONICAL_MODEL, pickerModels, HOME, CANONICAL_HOME, CANONICAL_PROFILE, SOURCE, load, isBoundThread, mainModel, NEW_THREAD_PROMPT, PI_CLI } from './src/state.ts';
+import { binding, bindingSchema, CANONICAL_MODEL, SOL_MODEL, HOME, CANONICAL_HOME, CANONICAL_PROFILE, SOURCE, load, isBoundThread, mainModel, NEW_THREAD_PROMPT, PI_CLI } from './src/state.ts';
 import { local, LOCAL_CONFIG, requireLocal } from './src/local-config.ts';
 import { NEW_SURFACE, NAME_RECORD, namerChoice, personsFirst, personsFirstInLog, EVENT_PAGE, replyTo, namePrompt, callNamer, personName, type NameRecord } from './src/surface-name.ts';
 import type { ModelChoice } from '../../src/config.ts';
@@ -51,8 +51,8 @@ export default function plugin(bb: BbPluginApi, registerRpc = bb.rpc.register.bi
     id: 'exo-spike', displayName: 'Exo Pi / OptChat', icon: 'Bot', family: 'exo',
     strings: { signInHint: 'Uses the existing Pi authentication.', expiredHint: 'Check the existing Pi authentication route; do not paste credentials here.', installUrl: 'https://github.com/get-bb/bb', brandPrefix: 'Exo ' },
     maintenance: { health: false, usage: false, installation: false },
-    capabilities: { supportsServiceTier: false, supportsNativeUserQuestion: false, fork: 'none', supportsManualCompaction: false, supportsThreadArchive: false, supportsThreadRename: false, permissionModes: ['full'], reasoningLevels: [CANONICAL_MODEL.defaultReasoningEffort] },
-    composerActions: [], models: { fallback: pickerModels, scope: 'host' }, env: { passthrough: [] },
+    capabilities: { supportsServiceTier: false, supportsNativeUserQuestion: false, fork: 'none', supportsManualCompaction: false, supportsThreadArchive: false, supportsThreadRename: false, permissionModes: ['full'], reasoningLevels: ['low', 'high'] },
+    composerActions: [], models: { fallback: [CANONICAL_MODEL, SOL_MODEL], scope: 'host' }, env: { passthrough: [] },
     completedTurnDisplay: 'flat',
     deriveProviderOptions(ctx): Readonly<Record<string, JsonValue>> { const candidate = setupCandidate.parse(loadIf(join(HOME, 'canonical-native-candidate.json'))), journal = setupStatus(HOME); const setupOperation = journal && ['spawning', 'thread-ready'].includes(journal.stage) && candidate?.threadId === ctx.threadId && candidate.projectId === ctx.projectId && candidate.operationId === journal.request.operationId ? candidate.operationId : undefined; return { ...(setupOperation ? { canonicalSetupOperation: setupOperation } : {}) }; },
     extensionKinds: { 'pi-ui': { state: z.object({ statuses: z.record(z.string(), z.string()), notifications: z.array(z.object({ id: z.string(), text: z.string(), type: z.string() })) }) } },
@@ -197,7 +197,7 @@ export default function plugin(bb: BbPluginApi, registerRpc = bb.rpc.register.bi
       const home = await bb.sdk.threads.get({ threadId: homePointer.parse(load(pointer)).threadId });
       if (home.providerId !== 'exo-spike' || !home.environmentId) throw new Error('New surface requires the primary Exo thread with its environment');
       // Same Exo (S10): the primary's provider, current model, project and environment (the vault). Its admission binds it.
-      const thread = await bb.sdk.threads.spawn({ projectId: home.projectId, environment: { type: 'reuse', environmentId: home.environmentId }, providerId: 'exo-spike', model: mainModel(), reasoningLevel: CANONICAL_MODEL.defaultReasoningEffort, permissionMode: 'full', title: 'New surface', prompt: NEW_THREAD_PROMPT });
+      const thread = await bb.sdk.threads.spawn({ projectId: home.projectId, environment: { type: 'reuse', environmentId: home.environmentId }, providerId: 'exo-spike', model: mainModel(), reasoningLevel: 'high', permissionMode: 'full', title: 'New surface', prompt: NEW_THREAD_PROMPT });
       bindThread(thread.id);
       return { threadId: thread.id };
     },

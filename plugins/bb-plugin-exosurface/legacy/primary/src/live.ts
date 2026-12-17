@@ -1,11 +1,7 @@
 // Runtime identity only: the owner reads the profile binding from the info file. No fake provider, model output, or tool results.
-import type { Main } from './main-settings.ts';
-import { registerMain } from './main-stream.ts';
 import { writeFileSync, renameSync } from 'node:fs';
 import type { ExtensionAPI, ExtensionContext } from '@earendil-works/pi-coding-agent';
 export default function live(pi: ExtensionAPI) {
-  const route = process.env['EXO_MAIN_ROUTE'];
-  if (route) registerMain(pi, JSON.parse(route) as Main);
   const info = (ctx: ExtensionContext) => {
     const prompt = ctx.getSystemPrompt();
     const data = { mode: ctx.mode, cwd: ctx.cwd, profile: process.env['EXO_BB_PROFILE'], projectTrusted: ctx.isProjectTrusted(),
@@ -27,6 +23,7 @@ export default function live(pi: ExtensionAPI) {
     return data;
   };
   pi.on('session_start', (_e, ctx) => { info(ctx); });
+  // A model picked in BB reaches the running Pi as set_model (model-selection.ts): Pi emits model_select, not session_start.
   pi.on('model_select', (_e, ctx) => { info(ctx); });
   pi.registerCommand('exo-info', { description: 'Inspect Exo runtime identity/resources without a model call', handler: async (_args, ctx) => {
     const data = info(ctx);

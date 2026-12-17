@@ -30,7 +30,6 @@ const dependencyInputs=['legacy/surface/package.json','legacy/surface/vendor/zod
 // Resources are generated, never a checkout dependency or evidence directory.
 if(existsSync(join(root,'resources')))rmSync(join(root,'resources'),{recursive:true});
 mkdirSync(join(root,'resources'),{recursive:true});
-cpSync(join(root,'../../config/defaults.toml'),join(root,'resources/config/defaults.toml'));
 cpSync(join(root,'legacy/surface/skills'),join(root,'resources/skills'),{recursive:true});
 cpSync(join(root,'legacy/surface/vendor/zod3'),join(root,'resources/provenance/zod3'),{recursive:true});
 // Locate the workspace owning the installed graph, including when source is

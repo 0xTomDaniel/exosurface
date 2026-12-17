@@ -142,36 +142,6 @@ Registration creates the **Exo** plugin (id `exosurface`) and `exo-spike` provid
 
    Check readiness without a model call or token refresh, using the same environment: `… "$NODE" "$PI_CLI" auth check --provider <provider> --json --no-refresh`. In the isolated test a ChatGPT login was stored by Pi 1.1 as provider **`openai`** (`ready`, OAuth); `anthropic` and `openai-codex` reported `credentials_not_configured`. That is credential metadata only; no inference has been run with it yet.
 
-### Choose the main model before the first turn
-
-Edit `~/.config/exo/exosurface.toml` in the owner and plugin user's home. Keep the existing JSON for paths and other roles. The tracked config/defaults.toml supplies claude-opus-5-5 with high thinking, but no provider. Give every model you use a nonempty ordered list. For example:
-
-```toml
-[models.main]
-model = "gpt-6.3-astra"
-thinking = "medium"
-
-[models.routes]
-"claude-opus-5-5" = ["Home"]
-"gpt-6.3-astra" = ["Studio", "Travel account"]
-"gpt-6.2-sol" = ["Travel account", "Studio"]
-
-[providers.Home]
-pi_provider = "anthropic"
-
-[providers.Studio]
-api = "openai-responses"
-base_url = "https://studio.example/v1"
-api_key_env = "STUDIO_API_KEY"
-
-[providers."Travel account"]
-pi_provider = "openai"
-```
-
-Replace examples with endpoints and model IDs your providers support. Use one definition per name. For a Pi provider use its exact registered ID and existing login in the primary agent directory (Pi 1.1 uses openai for ChatGPT). For an API use an HTTPS base URL and a private environment variable name, never its value. Exo registers the API with Pi for the session. Supply the variable to the owner, including through the clean environment below if applicable. Do not put credentials in TOML or BB.
-
-Restart both owner and plugin after edits. Removing just thinking restores high; removing just model restores the shipped model. BB selections and JSON model fields are ignored, saved choices untouched. A missing route or unconfirmed model or thinking blocks the turn. Check the exo-provider runtime status for the serving name. The next turn starts at the first name again. A pre-execution rejection such as HTTP 429 may advance; a refusal, partial response or uncertain disconnect stops. Never resubmit interrupted work without checking history. This does not select the namer, compactor or subagent.
-
 5. Start the retained owner in a **separate terminal**, using the same Node, plugin and config paths:
 
    ```sh
@@ -181,13 +151,16 @@ Restart both owner and plugin after edits. Removing just thinking restores high;
    OWNER_TMP="$(mktemp -d /private/tmp/exo-owner.XXXXXX)"
    env -i HOME="$OWNER_HOME" TMPDIR="$OWNER_TMP" \
      PATH="$(dirname "$NODE"):/usr/bin:/bin" EXO_CONFIG="$CONFIG" \
-     STUDIO_API_KEY="${STUDIO_API_KEY:-}" \
      "$NODE" "$PLUGIN/dist/owner-service.js"
    ```
 
    Keep this process running while testing. **Do not use `dist/first-run-shell-owner-service.js`**: that is the separate historical shell. No launchd/reboot supervision is provisioned by this spike. With the owner absent, the bridge may request its configured supervisor label; do not point the fresh config at another live owner's label.
 
-6. Check the configured model, send a short message, ask for a page with a textbox/button, perform an action, then reopen the same conversation and verify the same thread/session and page. This passed once in the isolated test (see above). Note: clicking an earlier page card and then sending a message **brings that earlier version back** as a new revision; to check persistence, open the page from the latest card.
+6. Confirm your intended model in BB, send a short message, ask for a page with a textbox/button, perform an action, then reopen the same conversation and verify the same thread/session and page. This passed once in the isolated test (see above). Note: clicking an earlier page card and then sending a message **brings that earlier version back** as a new revision; to check persistence, open the page from the latest card.
+
+The main model aliases remain `exo-opus-5-5` → `anthropic/claude-opus-5-5` (high), and the separately selected alternative `exo-gpt-6-1-sol` → `openai-codex/gpt-6.1-sol` (high). No automatic fallback is configured.
+
+**ChatGPT sign-in with Pi 1.1:** Pi 1.1 stores a ChatGPT login under provider `openai` and lists `gpt-6.1-sol` there, not under `openai-codex`. To use GPT-6.1 Sol with that login, add the existing optional key `"primarySolProvider": "openai"` to the local configuration (it only changes the Sol alias's provider; Opus is unaffected, and setup's configuration check permits this extra key), reload the plugin/owner so both read it, then pick **Exo — GPT-6.1 Sol** in BB's model picker. The owner starts on the last picked model (Opus by default) and switches before sending; a model whose provider is not signed in fails rather than falling back. This mapping was used for the isolated test conversation above. The generic profile also names compactor `anthropic/claude-sonnet-5-5` (medium) and subagent `anthropic/claude-opus-5-5` (high); provision/authenticate a role before using it. Setup itself requests no inference for any role.
 
 ## Isolated test instance
 
