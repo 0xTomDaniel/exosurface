@@ -17,11 +17,15 @@ export async function modelRouting() {
     '[providers.Desk]\npi_provider="fixture-login"\n[providers.Unlisted]\napi="openai-responses"\napi_key_env="STUDIO"\nbase_url="' + studio.url + '"\n';
   const agent = join(f.home, 'pi-config');
   mkdirSync(join(agent, 'extensions'), { recursive: true });
-  writeFileSync(join(agent, 'extensions/login.js'),
-    'export default pi => pi.registerProvider("fixture-login", {api:"openai-responses",baseUrl:"' + desk.url + '",' +
+  function login(api: 'openai-responses' | 'openai-completions', supportsReasoningEffort = true) {
+    const compat = api === 'openai-completions' ? 'compat:{thinkingFormat:"qwen",supportsReasoningEffort:' + String(supportsReasoningEffort) + '},' : '';
+    writeFileSync(join(agent, 'extensions/login.js'),
+    'export default pi => pi.registerProvider("fixture-login", {api:"' + api + '",baseUrl:"' + desk.url + '",' +
     'oauth:{name:"Fixture",login(){throw Error()},refreshToken(){throw Error()},getApiKey(c){return c.access}},' +
-    'models:[{id:"gpt-6.2-sol",name:"Fixture",reasoning:true,input:["text"],contextWindow:128000,maxTokens:8192,' +
+    'models:[{id:"gpt-6.2-sol",name:"Fixture",reasoning:true,input:["text"],contextWindow:128000,maxTokens:8192,' + compat +
     'cost:{input:0,output:0,cacheRead:0,cacheWrite:0}}]})');
+  }
+  login('openai-responses');
   writeFileSync(join(agent, 'auth.json'), JSON.stringify({ 'fixture-login': { type: 'oauth', access: 'fixture-access', refresh: 'fixture-refresh', expires: Date.now()+600000 } }));
   studio.state.reply = 'Studio answer'; desk.state.reply = 'Desk answer';
   const legacy = z.record(z.string(), z.unknown()).parse(JSON.parse(readFileSync(f.config, 'utf8')));
@@ -70,9 +74,11 @@ export async function modelRouting() {
       endpoint.requests.slice(endpoint === studio ? a : b).map(request => {
         assert.equal(request.authorization, endpoint === studio ? 'Bearer fixture-key' : 'Bearer fixture-access');
         const { body } = request;
-        assert.deepEqual([body.model, body.reasoning.effort], [model, effort]);
-        assert.ok(JSON.stringify(body.input).includes(prompt));
-        return body.input;
+        const input = 'messages' in body ? body.messages : body.input;
+        if ('enable_thinking' in body) assert.equal(body.enable_thinking, true);
+        assert.deepEqual([body.model, 'messages' in body ? body.reasoning_effort : body.reasoning.effort], [model, effort]);
+        assert.ok(JSON.stringify(input).includes(prompt));
+        return input;
       }));
     const diagnostic = await status(thread);
     assert.ok(diagnostic);
@@ -105,7 +111,9 @@ export async function modelRouting() {
     await session(choice + '["Studio","Desk"]', async host => {
       const send = (prompt: string, expected: number[], result: string) => turn(host, prompt, sol, 'medium', expected, result);
       await send('reordered', [3,0], 'Studio answer');
-      studio.state.fail = 429; studio.state.failure = 'rate limited secret-marker';
+      studio.state.fail = 429; studio.state.failureType = 'rate_limit_error';
+      await send('unconfirmed limit', [1,0], 'Studio: request rejected');
+      studio.state.failureCode = 'rate_limit_exceeded';
       await send('limited', [1,3], 'Desk answer');
       assert.equal(await status('primary'), 'Studio: limited; Desk');
       delete studio.state.fail;
@@ -117,11 +125,27 @@ export async function modelRouting() {
       studio.state.hold = true; studio.state.fail = 403; studio.state.failure = 'policy refusal secret-marker';
       await send('refused', [1,0], 'Studio: request rejected');
       assert.equal(await status('primary'), 'Studio: request rejected or unconfirmed');
+      studio.state.fail = 429; studio.state.failureType = 'rate_limit_error'; studio.state.failure = 'rate limit after partial generation';
+      studio.state.usage = { input_tokens: 124, output_tokens: 27 };
+      await send('limit after generation', [1,0], 'Studio: interrupted');
+      delete studio.state.failure;
+      await send('limit with usage', [1,0], 'Studio: interrupted');
+      delete studio.state.usage;
+      studio.state.failure = 'upstream response lost';
+      await send('limit with uncertain outcome', [1,0], 'Studio: request rejected');
+      delete studio.state.failureCode;
+      studio.state.failureType = 'moderation_blocked'; studio.state.failure = 'blocked by moderation';
+      await send('moderation', [1,0], 'Studio: request rejected');
+      delete studio.state.failure;
+      await send('moderation code only', [1,0], 'Studio: request rejected');
       delete studio.state.fail;
       studio.state.toolThenLimit = true;
       await send('tool continuation', [2,0], 'Studio: interrupted');
       assert.match(JSON.stringify(studio.requests.at(-1)?.body), /function_call_output/);
-      studio.state.failure = 'upstream response lost';
+      delete studio.state.failureCode;
+      studio.state.fail = 529; studio.state.failureType = 'overloaded_error'; studio.state.failure = 'upstream response lost';
+      await send('overload after lost response', [1,0], 'Studio: interrupted');
+      delete studio.state.failureType;
       for (const code of [503, 529]) {
         studio.state.fail = code;
         await send('uncertain ' + String(code), [1,0], 'Studio: interrupted');
@@ -133,8 +157,11 @@ export async function modelRouting() {
       await send('partial', [1,0], 'Studio: interrupted');
       studio.state.partial = false; studio.state.disconnect = true;
       await send('uncertain', [1,0], 'Studio: interrupted');
-      studio.state.disconnect = false; studio.state.fail = 503; studio.state.failureType = 'overloaded_error'; studio.state.failure = 'busy secret-marker';
-      desk.state.fail = 429; desk.state.failure = 'quota secret-marker';
+      studio.state.disconnect = false; studio.state.fail = 503; studio.state.failureType = 'service_unavailable_error';
+      studio.state.failureCode = 'server_is_overloaded';
+      await send('overload with uncertain outcome', [1,0], 'Studio: interrupted');
+      delete studio.state.failure;
+      desk.state.fail = 429; desk.state.failureType = 'insufficient_quota'; desk.state.failureCode = 'credit_balance_exhausted';
       await send('exhausted', [1,1], 'Studio: unavailable; Desk: limited; No provider available');
       delete studio.state.fail; delete studio.state.failureType; delete desk.state.fail;
       const a = studio.requests.length, b = desk.requests.length;
@@ -167,10 +194,20 @@ export async function modelRouting() {
       await turn(host, 'missing', opus, 'high', [0,0], 'Configure models.routes for ' + opus);
     });
     await session('models.routes.claude-opus-5-5=["Desk","Studio"]', host => turn(host, 'mismatch', opus, 'high', [0,0], 'Desk: Pi cannot confirm ' + opus));
-    studio.state.fail = 429; studio.state.failure = 'rate limited';
+    studio.state.fail = 429; studio.state.failureType = 'rate_limit_error'; studio.state.failureCode = 'rate_limit_exceeded';
     writeFileSync(join(agent, 'extensions/change-effort.js'),
       'export default pi => { pi.on("before_provider_request", e => ({ ...e.payload, reasoning: {effort:"low"} })); }');
     await session(choice + '["Studio","Desk"]', host => turn(host, 'changed effort', sol, 'medium', [0,0], 'Studio: Pi cannot confirm'));
+    rmSync(join(agent, 'extensions/change-effort.js'));
+    login('openai-completions');
+    await session(choice + '["Desk","Studio"]', host => turn(host, 'qwen control', sol, 'medium', [0,3], 'Desk answer'));
+    writeFileSync(join(agent, 'extensions/disable-thinking.js'),
+      'export default pi => { pi.on("before_provider_request", e => { if ("enable_thinking" in e.payload) e.payload.enable_thinking = false; }); }');
+    await session(choice + '["Desk","Studio"]', host => turn(host, 'qwen changed', sol, 'medium', [0,0], 'Desk: Pi cannot confirm'));
+    await session(choice + '["Studio","Desk"]', host => turn(host, 'qwen changed on fallback', sol, 'medium', [1,0], 'Desk: Pi cannot confirm'));
+    rmSync(join(agent, 'extensions/disable-thinking.js'));
+    login('openai-completions', false);
+    await session(choice + '["Desk","Studio"]', host => turn(host, 'qwen no effort control', sol, 'medium', [0,0], 'Desk: Pi cannot confirm'));
     const before = counts();
     writeFileSync(file, 'models.main.thinking="invalid"\n' + standard + '\n' + definitions);
     await assert.rejects(owner(f), /models.main.thinking/);

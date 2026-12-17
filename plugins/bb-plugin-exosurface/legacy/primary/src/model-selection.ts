@@ -2,6 +2,10 @@ import { z } from 'zod';
 import { main, primaryModelDefinition } from './state.ts';
 
 interface Rpc { send(type: string, fields?: Record<string, unknown>): Promise<unknown> }
+// Pi get_state and its model are extensible SDK records (session metadata,
+// capabilities, pricing and adapter options). Project only the fields used for
+// selection and busy-state checks; strict rejection of unrelated fields would
+// block valid Pi sessions. host.ts extends this projection for session identity.
 export const rpcState = z.object({
   model: z.object({ provider: z.string(), id: z.string(), api: z.string().optional() }).nullish(),
   thinkingLevel: z.string().optional(),
