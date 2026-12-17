@@ -1,4 +1,5 @@
 import { createHash } from 'node:crypto';
+import { z } from 'zod';
 import { createAssistantMessageEventStream, getSupportedThinkingLevels, type AssistantMessage } from '@earendil-works/pi-ai';
 import type { ExtensionAPI, ExtensionContext } from '@earendil-works/pi-coding-agent';
 import type { Main } from './main-settings.ts';
@@ -6,6 +7,12 @@ import type { Main } from './main-settings.ts';
 // A status may rule out execution (auth, rate limiting). A gateway outage alone
 // cannot: it could have lost a completed upstream response. Provider text can
 // veto a retry, never authorize one, and is not part of a diagnostic.
+// Only a provider's explicit overload rejection qualifies, not a generic
+// service_unavailable from a gateway. Extra fields (e.g. usage) fail closed.
+const overload = z.strictObject({
+  type: z.literal('error').optional(), request_id: z.string().optional(),
+  error: z.strictObject({ type: z.literal('overloaded_error'), message: z.string() }),
+});
 const terminal = /policy|refus|safety|invalid.request|content.filter|cancel|aborted|outcome unknown/i;
 async function rejectedBeforeExecution(response: Response) {
   if (![401, 429, 503, 529].includes(response.status)) return '';
@@ -15,9 +22,7 @@ async function rejectedBeforeExecution(response: Response) {
   if (response.status === 429) return 'limited';
   let body: unknown;
   try { body = JSON.parse(text); } catch { return ''; }
-  const error = body && typeof body === 'object' && 'error' in body ? body.error : null;
-  const type = error && typeof error === 'object' && 'type' in error ? error.type : undefined;
-  return type === 'overloaded_error' || type === 'service_unavailable' ? 'unavailable' : '';
+  return overload.safeParse(body).success ? 'unavailable' : '';
 }
 
 // Pi extensions may replace the final payload. Keep provider-specific encodings
@@ -71,6 +76,7 @@ export function registerMain(pi: ExtensionAPI, main: Main) {
       async function run() {
         if (!ctx || stopped || selected.api !== main.api || selected.provider !== 'exo-main' || selected.id !== main.model ||
           (options?.reasoning ?? 'off') !== main.thinking) { stop('Unconfirmed main model or thinking'); return; }
+        if (locked === undefined) ctx.ui.setStatus('exo-provider', undefined);
         const registry = ctx.modelRegistry;
         for (const [index, entry] of main.route.entries()) {
           if (locked !== undefined && locked !== index) continue;

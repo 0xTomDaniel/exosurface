@@ -2,16 +2,17 @@ import assert from 'node:assert/strict';
 import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { z } from 'zod';
-import { fakeModelHttp } from '../test/fake-model-http.ts';
+import { mainModelHttp } from '../test/fake-model-http.ts';
 import { bridge, liveFixture, owner } from '../test/mock-bb.ts';
 import { settled } from '../test/wait.ts';
 
 // One installation, including its Pi history, across owner and bridge restarts.
 export async function modelRouting() {
-  const f = await liveFixture(), studio = await fakeModelHttp(), desk = await fakeModelHttp();
+  const f = await liveFixture(), studio = await mainModelHttp(), desk = await mainModelHttp();
   const file = join(f.root, '.config/exo/exosurface.toml'), saved = join(f.home, 'main-model.json');
   const opus = 'claude-opus-5-5', sol = 'gpt-6.2-sol';
   const definitions =
+    '[providers.Missing]\napi="openai-responses"\napi_key_env="ABSENT"\nbase_url="' + desk.url + '"\n' +
     '[providers.Studio]\napi="openai-responses"\napi_key_env="STUDIO"\nbase_url="' + studio.url + '"\n' +
     '[providers.Desk]\npi_provider="fixture-login"\n[providers.Unlisted]\napi="openai-responses"\napi_key_env="STUDIO"\nbase_url="' + studio.url + '"\n';
   const agent = join(f.home, 'pi-config');
@@ -23,6 +24,8 @@ export async function modelRouting() {
     'cost:{input:0,output:0,cacheRead:0,cacheWrite:0}}]})');
   writeFileSync(join(agent, 'auth.json'), JSON.stringify({ 'fixture-login': { type: 'oauth', access: 'fixture-access', refresh: 'fixture-refresh', expires: Date.now()+600000 } }));
   studio.state.reply = 'Studio answer'; desk.state.reply = 'Desk answer';
+  const legacy = z.record(z.string(), z.unknown()).parse(JSON.parse(readFileSync(f.config, 'utf8')));
+  writeFileSync(f.config, JSON.stringify({ ...legacy, models: { main: { model: 'ignored', thinking: 'low' } } }));
   const old = '{"id":"exo-gpt-6-1-sol"}';
   writeFileSync(saved, old);
   const counts = () => [studio.requests.length, desk.requests.length];
@@ -42,34 +45,46 @@ export async function modelRouting() {
       }
     }
   }
+  async function status(thread: string) {
+    const { threads } = await f.rpc.overview(null);
+    const current = threads.find(t => t.id === thread);
+    assert.ok(current, 'Thread missing from overview: ' + thread);
+    return current.feedback.statuses['exo-provider'];
+  }
   async function turn(host: ReturnType<typeof bridge>, prompt: string, model: string, effort: string,
     expected: number[], result: string, thread = 'primary') {
     const a = studio.requests.length, b = desk.requests.length;
     host.lines.length = 0;
     host.send(thread, prompt, 'exo-gpt-6-1-sol');
+    if (studio.state.hold) {
+      try {
+        assert.ok(await settled(() => studio.requests.length > a, 5000));
+        assert.ok(await settled(async () => (await status(thread)) === undefined, 5000), 'prior provider still shown during a new request');
+      } finally { studio.release(); }
+    }
     await host.settled([thread]);
     const replies = host.turn(thread).replies.join(' ');
     assert.ok(replies.includes(result), replies);
     assert.deepEqual([studio.requests.length-a, desk.requests.length-b], expected);
-    for (const endpoint of [studio, desk]) {
-      for (const request of endpoint.requests.slice(endpoint === studio ? a : b)) {
+    const inputs = [studio, desk].map(endpoint =>
+      endpoint.requests.slice(endpoint === studio ? a : b).map(request => {
         assert.equal(request.authorization, endpoint === studio ? 'Bearer fixture-key' : 'Bearer fixture-access');
-        z.object({ model: z.literal(model), reasoning: z.object({ effort: z.literal(effort) }) }).parse(request.body);
-        assert.ok(JSON.stringify(request.body).includes(prompt));
-      }
-    }
-    const feedback = join(f.home, 'feedback', thread + '.json');
-    const diagnostic = z.object({ statuses: z.object({ 'exo-provider': z.string() }) })
-      .parse(JSON.parse(readFileSync(feedback, 'utf8'))).statuses['exo-provider'];
+        const { body } = request;
+        assert.deepEqual([body.model, body.reasoning.effort], [model, effort]);
+        assert.ok(JSON.stringify(body.input).includes(prompt));
+        return body.input;
+      }));
+    const diagnostic = await status(thread);
+    assert.ok(diagnostic);
     assert.doesNotMatch(JSON.stringify(host.lines) + diagnostic, /fixture-key|fixture-access|fixture-refresh|secret-marker/);
     // Plain words trigger two page corrections. Neither may restart routing or replay the user turn.
     if (result.endsWith(' answer')) {
       const name = result === 'Studio answer' ? 'Studio' : 'Desk';
       assert.equal(diagnostic.split('; ').at(-1), name);
-      const served = name === 'Studio' ? studio.requests.slice(a) : desk.requests.slice(b);
-      const inputs = served.map(r => z.object({ input: z.array(z.unknown()) }).parse(r.body).input);
-      for (const [index, input] of inputs.entries()) {
-        if (index) assert.ok(input.length > (inputs[index-1]?.length ?? 0), 'continuation must advance history');
+      const served = inputs[name === 'Studio' ? 0 : 1];
+      assert.ok(served);
+      for (const [index, input] of served.entries()) {
+        if (index) assert.ok(input.length > (served[index-1]?.length ?? 0), 'continuation must advance history');
       }
     } else assert.ok(diagnostic.includes(result), diagnostic);
     console.log('routing:', prompt, model, effort, 'Studio,Desk', expected.join(','), diagnostic);
@@ -92,17 +107,28 @@ export async function modelRouting() {
       await send('reordered', [3,0], 'Studio answer');
       studio.state.fail = 429; studio.state.failure = 'rate limited secret-marker';
       await send('limited', [1,3], 'Desk answer');
-      assert.match(readFileSync(join(f.home,'feedback/primary.json'),'utf8'), /Studio: limited; Desk/);
+      assert.equal(await status('primary'), 'Studio: limited; Desk');
       delete studio.state.fail;
       await send('recovered', [3,0], 'Studio answer');
-      assert.doesNotMatch(readFileSync(join(f.home,'feedback/primary.json'),'utf8'), /Desk/);
+      assert.equal(await status('primary'), 'Studio');
+      assert.match(JSON.stringify(studio.requests.at(-1)?.body), /limited/);
+      studio.state.fail = 429;
+      await send('limited again', [1,3], 'Desk answer');
+      studio.state.hold = true; studio.state.fail = 403; studio.state.failure = 'policy refusal secret-marker';
+      await send('refused', [1,0], 'Studio: request rejected');
+      assert.equal(await status('primary'), 'Studio: request rejected or unconfirmed');
+      delete studio.state.fail;
       studio.state.toolThenLimit = true;
       await send('tool continuation', [2,0], 'Studio: interrupted');
       assert.match(JSON.stringify(studio.requests.at(-1)?.body), /function_call_output/);
-      studio.state.fail = 403; studio.state.failure = 'policy refusal secret-marker';
-      await send('refused', [1,0], 'Studio: request rejected');
-      studio.state.fail = 503; studio.state.failure = 'execution outcome unknown';
-      await send('uncertain outage', [1,0], 'Studio: interrupted');
+      studio.state.failure = 'upstream response lost';
+      for (const code of [503, 529]) {
+        studio.state.fail = code;
+        await send('uncertain ' + String(code), [1,0], 'Studio: interrupted');
+      }
+      studio.state.fail = 503; studio.state.failureType = 'service_unavailable';
+      await send('gateway outage', [1,0], 'Studio: interrupted');
+      delete studio.state.failureType;
       delete studio.state.fail; studio.state.partial = true;
       await send('partial', [1,0], 'Studio: interrupted');
       studio.state.partial = false; studio.state.disconnect = true;
@@ -110,11 +136,38 @@ export async function modelRouting() {
       studio.state.disconnect = false; studio.state.fail = 503; studio.state.failureType = 'overloaded_error'; studio.state.failure = 'busy secret-marker';
       desk.state.fail = 429; desk.state.failure = 'quota secret-marker';
       await send('exhausted', [1,1], 'Studio: unavailable; Desk: limited; No provider available');
-      delete studio.state.fail;
+      delete studio.state.fail; delete studio.state.failureType; delete desk.state.fail;
+      const a = studio.requests.length, b = desk.requests.length;
+      studio.state.hold = true;
+      try {
+        host.send('primary', 'cancel this turn');
+        assert.ok(await settled(() => studio.requests.length > a, 5000));
+        const current = async () => (await f.rpc.overview(null)).threads.find(t => t.id === 'primary')?.status;
+        assert.equal(await current(), 'running');
+        assert.equal((await host.interrupt('primary')).error, undefined);
+        assert.ok(await settled(async () => (await current()) === 'idle', 5000));
+      } finally { studio.release(); }
+      assert.deepEqual(counts(), [a+1,b]);
+      console.log('routing: cancelled during request Studio,Desk 1,0');
+    });
+    await session('models.main.model="gpt-6.3-astra"\nmodels.routes."gpt-6.3-astra"=["Missing","Studio"]', async host => {
+      await turn(host, 'model only', 'gpt-6.3-astra', 'high', [3,0], 'Studio answer');
+      assert.equal(await status('primary'), 'Missing: credentials unavailable; Studio');
     });
     await session(standard, host => turn(host, 'removed', opus, 'high', [3,0], 'Studio answer'));
-    await session('', host => turn(host, 'missing', opus, 'high', [0,0], 'Configure models.routes for ' + opus));
+    await session('', async host => {
+      const listing = await host.models();
+      const models = z.strictObject({
+        models: z.array(z.strictObject({
+          id: z.string(), model: z.string(), displayName: z.string(), description: z.string(), isDefault: z.boolean(),
+          defaultReasoningEffort: z.string(), supportedReasoningEfforts: z.array(z.strictObject({ reasoningEffort: z.string(), description: z.string() })),
+        })), selectedOnlyModels: z.array(z.unknown()),
+      }).parse(listing.result);
+      assert.deepEqual(models.models.map(m => [m.displayName, m.defaultReasoningEffort]), [['Exo: claude-opus-5-5', 'high']]);
+      await turn(host, 'missing', opus, 'high', [0,0], 'Configure models.routes for ' + opus);
+    });
     await session('models.routes.claude-opus-5-5=["Desk","Studio"]', host => turn(host, 'mismatch', opus, 'high', [0,0], 'Desk: Pi cannot confirm ' + opus));
+    studio.state.fail = 429; studio.state.failure = 'rate limited';
     writeFileSync(join(agent, 'extensions/change-effort.js'),
       'export default pi => { pi.on("before_provider_request", e => ({ ...e.payload, reasoning: {effort:"low"} })); }');
     await session(choice + '["Studio","Desk"]', host => turn(host, 'changed effort', sol, 'medium', [0,0], 'Studio: Pi cannot confirm'));

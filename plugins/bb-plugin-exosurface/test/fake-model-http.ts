@@ -8,16 +8,29 @@ import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { z } from 'zod';
 
-export type ModelRequest = { path: string; authorization?: string | undefined; body: any };
-export async function fakeModelHttp() {
-  const requests: ModelRequest[] = [];
+const requestBody = z.strictObject({
+  model: z.string(), reasoning: z.strictObject({ effort: z.string(), summary: z.string().optional() }),
+  input: z.array(z.unknown()), stream: z.boolean(), prompt_cache_key: z.string().optional(),
+  store: z.boolean().optional(), max_output_tokens: z.number().optional(),
+  tools: z.array(z.unknown()).optional(), include: z.array(z.string()).optional(),
+});
+
+export function mainModelHttp() {
+  return fakeModelHttp(raw => requestBody.parse(JSON.parse(raw)));
+}
+
+export type ModelRequest<Body> = { path: string; authorization?: string | undefined; body: Body };
+// The existing namer recorder captures either wire format verbatim. Main routing
+// validates the pinned Responses API shape before recording or answering it.
+export async function fakeModelHttp<Body extends { model: string }>(parse: (raw: string) => Body) {
+  const requests: ModelRequest<Body>[] = [];
   const state: { reply: string; fail?: number; hold?: boolean; partial?: boolean; failure?: string; failureType?: string; disconnect?: boolean; toolThenLimit?: boolean } = { reply: 'Fake name' };
   const held: (() => void)[] = [];
   const server: Server = createServer((req, res) => {
     let raw = '';
     req.on('data', c => { raw += c; });
     req.on('end', () => {
-      const body = raw ? JSON.parse(raw) : null;
+      const body = parse(raw);
       requests.push({ path: req.url ?? '', authorization: req.headers.authorization, body });
       if (state.disconnect) { res.destroy(); return; }
       const answer = () => {
@@ -34,7 +47,7 @@ export async function fakeModelHttp() {
         sse('message_stop', {});
       } else {
         if (state.toolThenLimit) {
-          const { model } = z.object({ model: z.string() }).parse(body);
+          const { model } = body;
           const item = { id: 'fc_read', type: 'function_call', name: 'read_exosurface', call_id: 'call_read', arguments: '{}', status: 'completed' };
           sse('response.created', { response: { id: 'resp_read', status: 'in_progress', model, output: [] } });
           sse('response.output_item.added', { output_index: 0, item: { ...item, status: 'in_progress', arguments: '' } });
