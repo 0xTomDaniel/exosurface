@@ -7,7 +7,7 @@ import assert from 'node:assert/strict';
 import { spawn, execFileSync } from 'node:child_process';
 import { cpSync, existsSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { dirname, join, resolve } from 'node:path';
+import { dirname, join, relative, resolve } from 'node:path';
 import { PARENT_WATCH, reaped } from './reap.ts';
 import { settled } from './wait.ts';
 
@@ -31,8 +31,11 @@ function scratchGitEnv(template: string): NodeJS.ProcessEnv {
 void test('the runtime build leaves the tracked release.json unchanged', async t => {
   for (const modules of ['node_modules', 'legacy/surface/node_modules', 'legacy/surface/composition/node_modules'])
     assert.ok(existsSync(join(plugin, modules)), `${modules} missing: run just setup (frozen pnpm installation) before the offline gate`);
-  const copy = mkdtempSync(join(tmpdir(), 'exosurface-release-clean-'));
-  t.after(() => rmSync(copy, { recursive: true, force: true }));
+  const scratch = mkdtempSync(join(tmpdir(), 'exosurface-release-clean-'));
+  t.after(() => rmSync(scratch, { recursive: true, force: true }));
+  // Keep the plugin relative to its shipped settings as in the source tree.
+  const copy = join(scratch, relative(root, plugin));
+  cpSync(join(root, 'config/defaults.toml'), join(scratch, 'config/defaults.toml'));
   // The plugin as this checkout has it: tracked files with their working bytes, untracked unignored files too.
   for (const file of git(plugin, 'ls-files', '-z', '--cached', '--others', '--exclude-standard').split('\0')) {
     if (!file || !existsSync(join(plugin, file))) continue;
