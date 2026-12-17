@@ -10,7 +10,7 @@ import { join } from 'node:path';
 export type ModelRequest = { path: string; body: any };
 export async function fakeModelHttp() {
   const requests: ModelRequest[] = [];
-  const state: { reply: string; fail?: number; hold?: boolean } = { reply: 'Fake name' };
+  const state: { reply: string; fail?: number; hold?: boolean; partial?: boolean; failure?: string } = { reply: 'Fake name' };
   const held: (() => void)[] = [];
   const server: Server = createServer((req, res) => {
     let raw = '';
@@ -19,7 +19,7 @@ export async function fakeModelHttp() {
       const body = raw ? JSON.parse(raw) : null;
       requests.push({ path: req.url ?? '', body });
       const answer = () => {
-      if (state.fail) { res.writeHead(state.fail, { 'content-type': 'application/json' }); res.end(JSON.stringify({ error: { message: 'fake model refused' } })); return; }
+      if (state.fail) { res.writeHead(state.fail, { 'content-type': 'application/json' }); res.end(JSON.stringify({ error: { message: state.failure ?? 'fake model refused' } })); return; }
       res.writeHead(200, { 'content-type': 'text/event-stream' });
       const text = state.reply;
       const sse = (event: string, data: object) => res.write(`event: ${event}\ndata: ${JSON.stringify({ type: event, ...data })}\n\n`);
@@ -36,6 +36,7 @@ export async function fakeModelHttp() {
         sse('response.output_item.added', { output_index: 0, item: { ...item, status: 'in_progress', content: [] } });
         sse('response.content_part.added', { output_index: 0, item_id: 'msg_fake', content_index: 0, part: { type: 'output_text', text: '', annotations: [] } });
         sse('response.output_text.delta', { output_index: 0, item_id: 'msg_fake', content_index: 0, delta: text });
+        if (state.partial) { res.end(); return; }
         sse('response.output_text.done', { output_index: 0, item_id: 'msg_fake', content_index: 0, text });
         sse('response.content_part.done', { output_index: 0, item_id: 'msg_fake', content_index: 0, part: item.content[0] });
         sse('response.output_item.done', { output_index: 0, item });
@@ -50,7 +51,7 @@ export async function fakeModelHttp() {
   server.unref(); // never what keeps a test process alive
   const port = (server.address() as { port: number }).port;
   return {
-    requests, state,
+    requests, state, url: 'http://127.0.0.1:' + String(port) + '/v1',
     /** Answers every held request with the current `reply` or `fail`, and stops holding. */
     release() { state.hold = false; for (const answer of held.splice(0)) answer(); },
     /** Writes models.json in a Pi agent folder so Pi's built-in openai and anthropic providers reach this server. */

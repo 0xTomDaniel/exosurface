@@ -10,7 +10,7 @@ import {
 } from '@get-bb/plugin-sdk/provider-bridge';
 import { OwnerClient } from './src/owner-client.ts';
 import { updateFeedback } from './src/overview.ts';
-import { HOME, CANONICAL_MODEL, SOL_MODEL, CANONICAL_PROFILE, VAULT, load, save, binding, bindingFile, threadProfile, isBoundThread, NEW_THREAD_PROMPT } from './src/state.ts';
+import { HOME, main, pickerModels, CANONICAL_PROFILE, VAULT, load, save, binding, bindingFile, threadProfile, isBoundThread, NEW_THREAD_PROMPT } from './src/state.ts';
 import { prepareRuntime, assertNativeOwner } from './src/runtime.ts';
 import { promptWithPrimaryModel, rpcState } from './src/model-selection.ts';
 import { consumeCanonicalInitialization, consumeAdmittedCanonicalStart } from './src/canonical-control.ts';
@@ -74,7 +74,7 @@ function event(s: Session, raw: unknown) {
   if (e.type === 'message_update' && e.assistantMessageEvent.type === 'text_delta' && e.assistantMessageEvent.delta !== undefined && s.messageKey)
     emit(s, [{ kind: 'item.textDelta', key: { providerItemId: s.messageKey }, channel: 'agentMessage', text: e.assistantMessageEvent.delta }]);
   if (e.type === 'message_end' && e.message.role === 'assistant' && s.messageKey) {
-    emit(s, [{ kind: 'item.textClose', key: { providerItemId: s.messageKey }, channel: 'agentMessage', text: text(e.message.content) || (e.message.stopReason === 'toolUse' ? '[Tool request]' : e.message.errorMessage ?? '') }]);
+    emit(s, [{ kind: 'item.textClose', key: { providerItemId: s.messageKey }, channel: 'agentMessage', text: [text(e.message.content), e.message.stopReason === 'toolUse' ? '[Tool request]' : e.message.errorMessage].filter(Boolean).join('\n') }]);
     s.failed ||= e.message.stopReason === 'error'; s.messageKey = undefined;
   }
   if (e.type === 'tool_execution_start') {
@@ -171,7 +171,7 @@ async function selectedPrompt(s: Session, picked: unknown, input: Input, request
   const send = () => prompt(s, input, requestId);
   if (!s.rpc) return send();
   return promptWithPrimaryModel(s.rpc, picked, async () => {
-    audit(s, 'model-verified', { model: picked });
+    audit(s, 'model-verified', { model: main.model, thinking: main.thinking });
     return send();
   });
 }
@@ -203,7 +203,7 @@ function parseCall<M extends Method>(method: M, params: unknown): Call<M> | z.Zo
 }
 async function request(id: string | number, { method, p }: Call) {
   if (method === 'initialize') { io.sendResult(id, { protocolVersion: PROVIDER_BRIDGE_PROTOCOL_VERSION, capabilities: { grammarVersions: [THREAD_DELTA_GRAMMAR_V3, THREAD_DELTA_GRAMMAR_V3], sessionRestore: true, fork: 'none', threadArchive: false, threadRename: false, threadGoalClear: false, approvalEnforcedBy: 'provider', steerMode: 'queue' } }); return; }
-  if (method === 'model/list') { io.sendResult(id, { models: [CANONICAL_MODEL, SOL_MODEL], selectedOnlyModels: [] }); return; }
+  if (method === 'model/list') { io.sendResult(id, { models: pickerModels, selectedOnlyModels: [] }); return; }
   if (method === 'thread/start' || method === 'turn/start') {
     const setupOperation = p.options.providerOptions?.['canonicalSetupOperation'];
     const setup = method === 'thread/start' && !p.input?.length && typeof setupOperation === 'string' && setupStatus(HOME)?.stage !== 'bound'

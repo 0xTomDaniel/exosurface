@@ -300,6 +300,8 @@ export async function installedFixture() {
   writeFileSync(join(optchat, 'package.json'), JSON.stringify({ name: 'pi-optchat', version: '0.8.6', type: 'module', pi: { extensions: ['./src/index.js'] } }));
   writeFileSync(join(optchat, 'src', 'profiles.ts'), FAKE_PROFILES); writeFileSync(join(optchat, 'src', 'index.js'), FAKE_OPTCHAT);
   // The installer's local config names the state homes and profile; setup confirms the rest and refuses any conflict.
+  mkdirSync(join(root, '.config/exo'), { recursive: true });
+  writeFileSync(join(root, '.config/exo/exosurface.toml'), '[models.routes]\n"claude-opus-5-5" = ["Fixture"]\n[providers.Fixture]\npi_provider = "anthropic"\n');
   const config = join(root, 'exosurface.json');
   writeFileSync(config, JSON.stringify({ ownerLabel: 'fixture.owner', primaryStateDir: home, primaryOptchatHome: optchatHome, primaryProfile: 'exo-optchat', primaryAgentDir: join(home, 'pi-config'), vault, optchat, piCli: PI_CLI }));
   process.env["EXO_CONFIG"] = config; // legacy/primary reads its local config once, at import: one fixture per process.
@@ -328,8 +330,8 @@ export const modelRequests = (f: Fixture) => records(join(f.optchatHome, 'model-
 const childEnv = (f: Fixture) => ({ EXO_CONFIG: f.config, HOME: f.root, TMPDIR: f.root, PATH: process.env["PATH"] ?? '/usr/bin:/bin' });
 
 /** The release owner as launchd runs it, from source. Resolves once it reports ready. */
-export async function owner(f: Fixture) {
-  const child = reaped(spawn(process.execPath, [...PARENT_WATCH, '--experimental-transform-types', '--no-warnings', join(PLUGIN, 'legacy/primary/release-owner.ts')], { cwd: f.vault, env: childEnv(f), stdio: ['ignore', 'pipe', 'pipe'] }));
+export async function owner(f: Fixture, keys: Record<string,string> = {}) {
+  const child = reaped(spawn(process.execPath, [...PARENT_WATCH, '--experimental-transform-types', '--no-warnings', join(PLUGIN, 'legacy/primary/release-owner.ts')], { cwd: f.vault, env: { ...childEnv(f), ...keys }, stdio: ['ignore', 'pipe', 'pipe'] }));
   let errors = ''; required(child.stderr, "Expected child.stderr to be non-null").on('data', (b: Buffer) => { errors += b.toString(); });
   const state = join(f.home, 'owner', 'state.json'), ready = () => existsSync(state) && ownerState.parse(JSON.parse(readFileSync(state, 'utf8'))).ready === true;
   await settled(() => child.exitCode !== null || ready(), 15000, 25);
