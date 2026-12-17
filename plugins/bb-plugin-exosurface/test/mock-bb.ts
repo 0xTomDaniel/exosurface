@@ -306,8 +306,12 @@ export async function installedFixture() {
   writeFileSync(config, JSON.stringify({ ownerLabel: 'fixture.owner', primaryStateDir: home, primaryOptchatHome: optchatHome, primaryProfile: 'exo-optchat', primaryAgentDir: join(home, 'pi-config'), vault, optchat, piCli: PI_CLI }));
   process.env["EXO_CONFIG"] = config; // legacy/primary reads its local config once, at import: one fixture per process.
   // The model as reached over HTTP (the namer's Pi): answers every request with model.state.reply. Closed when this process exits.
-  const model = await fakeModelHttp(); model.agentDir(join(home, 'pi-config'));
-  const { handlers: rpc, spawns, sends, provider, realtime, streams, retitle, idle, logs, tell, sendNow, faults, metadata } = await serverRpc(vault);
+  const model = await fakeModelHttp(JSON.parse); model.agentDir(join(home, 'pi-config'));
+  const previous = process.env['HOME'];
+  process.env['HOME'] = root;
+  const { handlers: rpc, spawns, sends, provider, realtime, streams, retitle, idle, logs, tell, sendNow, faults, metadata } = await serverRpc(vault).finally(() => {
+    if (previous === undefined) delete process.env['HOME']; else process.env['HOME'] = previous;
+  });
   /** Lets the profile's "hold:" turn be answered. */
   const release = (profile: string) => { mkdirSync(join(optchatHome, 'release'), { recursive: true }); writeFileSync(join(optchatHome, 'release', profile), ''); };
   return { root, home, optchatHome, vault, optchat, piCli: PI_CLI, config, rpc, spawns, sends, provider, realtime, streams, retitle, idle, logs, tell, sendNow, faults, metadata, model, release, piRuns: () => records(join(optchatHome, 'pi-runs.jsonl')).map(l => piRun.parse(JSON.parse(l))) };
@@ -372,6 +376,8 @@ export function bridge(f: Fixture) {
   };
   return {
     child, lines, errors: () => errors, deltas, turn,
+    models: () => response(request('model/list', {})),
+    interrupt: (threadId: string) => response(request('thread/stop', { threadId, providerThreadId: providers.get(threadId), activeTurnId: null, intent: 'interrupt' })),
     /** thread/start, with the thread's first message as BB sends it for a spawned thread. */
     async start(threadId: string, input?: object[], providerThreadId?: string) {
       const answer = await response(request('thread/start', { threadId, ...(providerThreadId ? { providerThreadId } : {}), cwd: f.vault, instructionMode: 'append', options, ...(input ? { input } : {}) }));

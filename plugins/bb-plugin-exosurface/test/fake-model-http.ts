@@ -6,20 +6,35 @@
 import { createServer, type Server } from 'node:http';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { z } from 'zod';
 
-export type ModelRequest = { path: string; body: any };
-export async function fakeModelHttp() {
-  const requests: ModelRequest[] = [];
-  const state: { reply: string; fail?: number; hold?: boolean; partial?: boolean; failure?: string } = { reply: 'Fake name' };
+const requestBody = z.strictObject({
+  model: z.string(), reasoning: z.strictObject({ effort: z.string(), summary: z.string().optional() }),
+  input: z.array(z.unknown()), stream: z.boolean(), prompt_cache_key: z.string().optional(),
+  store: z.boolean().optional(), max_output_tokens: z.number().optional(),
+  tools: z.array(z.unknown()).optional(), include: z.array(z.string()).optional(),
+});
+
+export function mainModelHttp() {
+  return fakeModelHttp(raw => requestBody.parse(JSON.parse(raw)));
+}
+
+export type ModelRequest<Body> = { path: string; authorization?: string | undefined; body: Body };
+// The existing namer recorder captures either wire format verbatim. Main routing
+// validates the pinned Responses API shape before recording or answering it.
+export async function fakeModelHttp<Body extends { model: string }>(parse: (raw: string) => Body) {
+  const requests: ModelRequest<Body>[] = [];
+  const state: { reply: string; fail?: number; hold?: boolean; partial?: boolean; failure?: string; failureType?: string; disconnect?: boolean; toolThenLimit?: boolean } = { reply: 'Fake name' };
   const held: (() => void)[] = [];
   const server: Server = createServer((req, res) => {
     let raw = '';
     req.on('data', c => { raw += c; });
     req.on('end', () => {
-      const body = raw ? JSON.parse(raw) : null;
-      requests.push({ path: req.url ?? '', body });
+      const body = parse(raw);
+      requests.push({ path: req.url ?? '', authorization: req.headers.authorization, body });
+      if (state.disconnect) { res.destroy(); return; }
       const answer = () => {
-      if (state.fail) { res.writeHead(state.fail, { 'content-type': 'application/json' }); res.end(JSON.stringify({ error: { message: state.failure ?? 'fake model refused' } })); return; }
+      if (state.fail) { res.writeHead(state.fail, { 'content-type': 'application/json' }); res.end(JSON.stringify({ error: { type: state.failureType, message: state.failure ?? 'fake model refused' } })); return; }
       res.writeHead(200, { 'content-type': 'text/event-stream' });
       const text = state.reply;
       const sse = (event: string, data: object) => res.write(`event: ${event}\ndata: ${JSON.stringify({ type: event, ...data })}\n\n`);
@@ -31,6 +46,17 @@ export async function fakeModelHttp() {
         sse('message_delta', { delta: { stop_reason: 'end_turn' }, usage: { output_tokens: 3 } });
         sse('message_stop', {});
       } else {
+        if (state.toolThenLimit) {
+          const { model } = body;
+          const item = { id: 'fc_read', type: 'function_call', name: 'read_exosurface', call_id: 'call_read', arguments: '{}', status: 'completed' };
+          sse('response.created', { response: { id: 'resp_read', status: 'in_progress', model, output: [] } });
+          sse('response.output_item.added', { output_index: 0, item: { ...item, status: 'in_progress', arguments: '' } });
+          sse('response.function_call_arguments.delta', { output_index: 0, item_id: item.id, delta: '{}' });
+          sse('response.output_item.done', { output_index: 0, item });
+          sse('response.completed', { response: { id: 'resp_read', status: 'completed', model, output: [item] } });
+          state.toolThenLimit = false; state.fail = 429; state.failure = 'rate limited';
+          res.end(); return;
+        }
         const item = { id: 'msg_fake', type: 'message', role: 'assistant', status: 'completed', content: [{ type: 'output_text', text, annotations: [] }] };
         sse('response.created', { response: { id: 'resp_fake', status: 'in_progress', model: body.model, output: [] } });
         sse('response.output_item.added', { output_index: 0, item: { ...item, status: 'in_progress', content: [] } });

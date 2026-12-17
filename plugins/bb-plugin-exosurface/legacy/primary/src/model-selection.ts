@@ -9,8 +9,10 @@ export const rpcState = z.object({
   isCompacting: z.boolean().optional(),
   pendingMessageCount: z.number().optional(),
 });
+export class MainSelectionError extends Error {}
+
 export async function promptWithPrimaryModel<T>(rpc: Rpc, _picked: unknown, prompt: () => Promise<T>): Promise<T> {
-  if (!main.route.length) throw Error('Configure models.routes for ' + main.model + ' in exosurface.toml');
+  if (!main.route.length) throw new MainSelectionError('Configure models.routes for ' + main.model + ' in exosurface.toml');
   const target = primaryModelDefinition(), before = rpcState.parse(await rpc.send('get_state'));
   const modelChanged = before.model?.provider !== target.provider || before.model.id !== target.modelId || before.model.api !== main.api;
   const thinkingChanged = before.thinkingLevel !== target.thinking;
@@ -22,7 +24,7 @@ export async function promptWithPrimaryModel<T>(rpc: Rpc, _picked: unknown, prom
     await rpc.send('set_thinking_level', { level: target.thinking });
     const actual = rpcState.parse(await rpc.send('get_state'));
     if (actual.model?.provider !== target.provider || actual.model.id !== target.modelId || actual.model.api !== main.api || actual.thinkingLevel !== target.thinking)
-      throw new Error('Pi did not confirm the selected model and reasoning; message was not sent');
+      throw new MainSelectionError('Pi did not confirm the selected model and reasoning; message was not sent');
   }
   return prompt();
 }

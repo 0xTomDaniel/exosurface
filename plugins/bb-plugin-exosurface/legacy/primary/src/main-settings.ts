@@ -35,7 +35,7 @@ function decode(source: string, file: string) {
   if (!result.success) throw Error('Invalid ' + (result.error.issues[0]?.path.join('.') ?? 'settings') + ' in ' + file);
   return result.data;
 }
-export function resolveMain(defaults: string, personal: string) {
+function resolveMain(defaults: string, personal: string) {
   const base = decode(defaults, 'defaults.toml'), own = decode(personal, 'exosurface.toml');
   const main = choice.parse({ ...base.models?.main, ...own.models?.main });
   const routes = { ...base.models?.routes, ...own.models?.routes };

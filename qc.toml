@@ -69,3 +69,93 @@ tests = ["plugins/bb-plugin-exosurface/test/exo-block.test.ts"]
 command = 'pnpm install --frozen-lockfile >&2 && ./scripts/build >&2 && env GOMAXPROCS=2 NODE_OPTIONS=--max-old-space-size=1536 "$QC_REPO/plugins/bb-plugin-exosurface/demo/surfaces" activity-block'
 covers = ["plugins/bb-plugin-exosurface/legacy/primary/server.ts", "plugins/bb-plugin-exosurface/legacy/primary/src/exo-turn.ts", "plugins/bb-plugin-exosurface/legacy/surface/src/exo-turn.tsx"]
 tests = ["plugins/bb-plugin-exosurface/test/activity-block.test.ts", "plugins/bb-plugin-exosurface/test/live-activity.test.ts"]
+
+[demo."model-routing#acceptance-default"]
+command = 'timeout 90 pnpm install --offline --frozen-lockfile >&2 && timeout 60 ./scripts/build >&2 && timeout 120 env GOMAXPROCS=2 NODE_OPTIONS=--max-old-space-size=1536 "$QC_REPO/plugins/bb-plugin-exosurface/demo/surfaces" model-routing'
+covers = ["plugins/bb-plugin-exosurface/legacy/primary/src/main-settings.ts", "plugins/bb-plugin-exosurface/legacy/primary/src/state.ts", "plugins/bb-plugin-exosurface/legacy/primary/src/model-selection.ts", "plugins/bb-plugin-exosurface/legacy/primary/host.ts", "plugins/bb-plugin-exosurface/legacy/primary/src/runtime.ts", "plugins/bb-plugin-exosurface/legacy/primary/src/main-stream.ts"]
+tests = ["plugins/bb-plugin-exosurface/test/native-routing.test.ts"]
+
+[demo."model-routing#acceptance-override"]
+command = 'timeout 90 pnpm install --offline --frozen-lockfile >&2 && timeout 60 ./scripts/build >&2 && timeout 120 env GOMAXPROCS=2 NODE_OPTIONS=--max-old-space-size=1536 "$QC_REPO/plugins/bb-plugin-exosurface/demo/surfaces" model-routing'
+covers = ["plugins/bb-plugin-exosurface/legacy/primary/src/main-settings.ts", "plugins/bb-plugin-exosurface/legacy/primary/src/state.ts", "plugins/bb-plugin-exosurface/legacy/primary/src/model-selection.ts", "plugins/bb-plugin-exosurface/legacy/primary/host.ts", "plugins/bb-plugin-exosurface/legacy/primary/src/runtime.ts", "plugins/bb-plugin-exosurface/legacy/primary/src/main-stream.ts"]
+tests = ["plugins/bb-plugin-exosurface/test/native-routing.test.ts"]
+
+[demo."model-routing#acceptance-change"]
+command = 'timeout 90 pnpm install --offline --frozen-lockfile >&2 && timeout 60 ./scripts/build >&2 && timeout 120 env GOMAXPROCS=2 NODE_OPTIONS=--max-old-space-size=1536 "$QC_REPO/plugins/bb-plugin-exosurface/demo/surfaces" model-routing'
+covers = ["plugins/bb-plugin-exosurface/legacy/primary/src/main-settings.ts", "plugins/bb-plugin-exosurface/legacy/primary/src/state.ts", "plugins/bb-plugin-exosurface/legacy/primary/src/model-selection.ts", "plugins/bb-plugin-exosurface/legacy/primary/host.ts", "plugins/bb-plugin-exosurface/legacy/primary/src/runtime.ts", "plugins/bb-plugin-exosurface/legacy/primary/src/main-stream.ts"]
+tests = ["plugins/bb-plugin-exosurface/test/native-routing.test.ts"]
+
+[demo."model-routing#acceptance-remove"]
+command = 'timeout 90 pnpm install --offline --frozen-lockfile >&2 && timeout 60 ./scripts/build >&2 && timeout 120 env GOMAXPROCS=2 NODE_OPTIONS=--max-old-space-size=1536 "$QC_REPO/plugins/bb-plugin-exosurface/demo/surfaces" model-routing'
+covers = ["plugins/bb-plugin-exosurface/legacy/primary/src/main-settings.ts", "plugins/bb-plugin-exosurface/legacy/primary/src/state.ts", "plugins/bb-plugin-exosurface/legacy/primary/src/model-selection.ts", "plugins/bb-plugin-exosurface/legacy/primary/host.ts", "plugins/bb-plugin-exosurface/legacy/primary/src/runtime.ts", "plugins/bb-plugin-exosurface/legacy/primary/src/main-stream.ts"]
+tests = ["plugins/bb-plugin-exosurface/test/native-routing.test.ts"]
+
+[demo."model-routing#acceptance-resume"]
+command = 'timeout 90 pnpm install --offline --frozen-lockfile >&2 && timeout 60 ./scripts/build >&2 && timeout 120 env GOMAXPROCS=2 NODE_OPTIONS=--max-old-space-size=1536 "$QC_REPO/plugins/bb-plugin-exosurface/demo/surfaces" model-routing'
+covers = ["plugins/bb-plugin-exosurface/legacy/primary/src/main-settings.ts", "plugins/bb-plugin-exosurface/legacy/primary/src/state.ts", "plugins/bb-plugin-exosurface/legacy/primary/src/model-selection.ts", "plugins/bb-plugin-exosurface/legacy/primary/host.ts", "plugins/bb-plugin-exosurface/legacy/primary/src/runtime.ts", "plugins/bb-plugin-exosurface/legacy/primary/src/main-stream.ts"]
+tests = ["plugins/bb-plugin-exosurface/test/native-routing.test.ts"]
+
+[demo."model-routing#acceptance-new"]
+command = 'timeout 90 pnpm install --offline --frozen-lockfile >&2 && timeout 60 ./scripts/build >&2 && timeout 120 env GOMAXPROCS=2 NODE_OPTIONS=--max-old-space-size=1536 "$QC_REPO/plugins/bb-plugin-exosurface/demo/surfaces" model-routing'
+covers = ["plugins/bb-plugin-exosurface/legacy/primary/src/main-settings.ts", "plugins/bb-plugin-exosurface/legacy/primary/src/state.ts", "plugins/bb-plugin-exosurface/legacy/primary/src/model-selection.ts", "plugins/bb-plugin-exosurface/legacy/primary/host.ts", "plugins/bb-plugin-exosurface/legacy/primary/src/runtime.ts", "plugins/bb-plugin-exosurface/legacy/primary/src/main-stream.ts", "plugins/bb-plugin-exosurface/legacy/primary/server.ts"]
+tests = ["plugins/bb-plugin-exosurface/test/native-routing.test.ts"]
+
+[demo."model-routing#acceptance-repeat"]
+command = 'timeout 90 pnpm install --offline --frozen-lockfile >&2 && timeout 60 ./scripts/build >&2 && timeout 120 env GOMAXPROCS=2 NODE_OPTIONS=--max-old-space-size=1536 "$QC_REPO/plugins/bb-plugin-exosurface/demo/surfaces" model-routing'
+covers = ["plugins/bb-plugin-exosurface/legacy/primary/src/main-settings.ts", "plugins/bb-plugin-exosurface/legacy/primary/src/state.ts", "plugins/bb-plugin-exosurface/legacy/primary/src/model-selection.ts", "plugins/bb-plugin-exosurface/legacy/primary/host.ts", "plugins/bb-plugin-exosurface/legacy/primary/src/runtime.ts", "plugins/bb-plugin-exosurface/legacy/primary/src/main-stream.ts"]
+tests = ["plugins/bb-plugin-exosurface/test/native-routing.test.ts"]
+
+[demo."model-routing#acceptance-order"]
+command = 'timeout 90 pnpm install --offline --frozen-lockfile >&2 && timeout 60 ./scripts/build >&2 && timeout 120 env GOMAXPROCS=2 NODE_OPTIONS=--max-old-space-size=1536 "$QC_REPO/plugins/bb-plugin-exosurface/demo/surfaces" model-routing'
+covers = ["plugins/bb-plugin-exosurface/legacy/primary/src/main-settings.ts", "plugins/bb-plugin-exosurface/legacy/primary/src/state.ts", "plugins/bb-plugin-exosurface/legacy/primary/src/model-selection.ts", "plugins/bb-plugin-exosurface/legacy/primary/host.ts", "plugins/bb-plugin-exosurface/legacy/primary/src/runtime.ts", "plugins/bb-plugin-exosurface/legacy/primary/src/main-stream.ts"]
+tests = ["plugins/bb-plugin-exosurface/test/native-routing.test.ts"]
+
+[demo."model-routing#acceptance-api"]
+command = 'timeout 90 pnpm install --offline --frozen-lockfile >&2 && timeout 60 ./scripts/build >&2 && timeout 120 env GOMAXPROCS=2 NODE_OPTIONS=--max-old-space-size=1536 "$QC_REPO/plugins/bb-plugin-exosurface/demo/surfaces" model-routing'
+covers = ["plugins/bb-plugin-exosurface/legacy/primary/src/main-settings.ts", "plugins/bb-plugin-exosurface/legacy/primary/src/state.ts", "plugins/bb-plugin-exosurface/legacy/primary/src/model-selection.ts", "plugins/bb-plugin-exosurface/legacy/primary/host.ts", "plugins/bb-plugin-exosurface/legacy/primary/src/runtime.ts", "plugins/bb-plugin-exosurface/legacy/primary/src/main-stream.ts"]
+tests = ["plugins/bb-plugin-exosurface/test/native-routing.test.ts"]
+
+[demo."model-routing#acceptance-oauth"]
+command = 'timeout 90 pnpm install --offline --frozen-lockfile >&2 && timeout 60 ./scripts/build >&2 && timeout 120 env GOMAXPROCS=2 NODE_OPTIONS=--max-old-space-size=1536 "$QC_REPO/plugins/bb-plugin-exosurface/demo/surfaces" model-routing'
+covers = ["plugins/bb-plugin-exosurface/legacy/primary/src/main-settings.ts", "plugins/bb-plugin-exosurface/legacy/primary/src/state.ts", "plugins/bb-plugin-exosurface/legacy/primary/src/model-selection.ts", "plugins/bb-plugin-exosurface/legacy/primary/host.ts", "plugins/bb-plugin-exosurface/legacy/primary/src/runtime.ts", "plugins/bb-plugin-exosurface/legacy/primary/src/main-stream.ts"]
+tests = ["plugins/bb-plugin-exosurface/test/native-routing.test.ts"]
+
+[demo."model-routing#acceptance-fallback"]
+command = 'timeout 90 pnpm install --offline --frozen-lockfile >&2 && timeout 60 ./scripts/build >&2 && timeout 120 env GOMAXPROCS=2 NODE_OPTIONS=--max-old-space-size=1536 "$QC_REPO/plugins/bb-plugin-exosurface/demo/surfaces" model-routing'
+covers = ["plugins/bb-plugin-exosurface/legacy/primary/src/main-settings.ts", "plugins/bb-plugin-exosurface/legacy/primary/src/state.ts", "plugins/bb-plugin-exosurface/legacy/primary/src/model-selection.ts", "plugins/bb-plugin-exosurface/legacy/primary/host.ts", "plugins/bb-plugin-exosurface/legacy/primary/src/runtime.ts", "plugins/bb-plugin-exosurface/legacy/primary/src/main-stream.ts"]
+tests = ["plugins/bb-plugin-exosurface/test/native-routing.test.ts"]
+
+[demo."model-routing#acceptance-fresh"]
+command = 'timeout 90 pnpm install --offline --frozen-lockfile >&2 && timeout 60 ./scripts/build >&2 && timeout 120 env GOMAXPROCS=2 NODE_OPTIONS=--max-old-space-size=1536 "$QC_REPO/plugins/bb-plugin-exosurface/demo/surfaces" model-routing'
+covers = ["plugins/bb-plugin-exosurface/legacy/primary/src/main-settings.ts", "plugins/bb-plugin-exosurface/legacy/primary/src/state.ts", "plugins/bb-plugin-exosurface/legacy/primary/src/model-selection.ts", "plugins/bb-plugin-exosurface/legacy/primary/host.ts", "plugins/bb-plugin-exosurface/legacy/primary/src/runtime.ts", "plugins/bb-plugin-exosurface/legacy/primary/src/main-stream.ts"]
+tests = ["plugins/bb-plugin-exosurface/test/native-routing.test.ts"]
+
+[demo."model-routing#acceptance-invalid"]
+command = 'timeout 90 pnpm install --offline --frozen-lockfile >&2 && timeout 60 ./scripts/build >&2 && timeout 120 env GOMAXPROCS=2 NODE_OPTIONS=--max-old-space-size=1536 "$QC_REPO/plugins/bb-plugin-exosurface/demo/surfaces" model-routing'
+covers = ["plugins/bb-plugin-exosurface/legacy/primary/src/main-settings.ts", "plugins/bb-plugin-exosurface/legacy/primary/src/state.ts"]
+tests = ["plugins/bb-plugin-exosurface/test/native-routing.test.ts"]
+
+[demo."model-routing#acceptance-missing"]
+command = 'timeout 90 pnpm install --offline --frozen-lockfile >&2 && timeout 60 ./scripts/build >&2 && timeout 120 env GOMAXPROCS=2 NODE_OPTIONS=--max-old-space-size=1536 "$QC_REPO/plugins/bb-plugin-exosurface/demo/surfaces" model-routing'
+covers = ["plugins/bb-plugin-exosurface/legacy/primary/src/main-settings.ts", "plugins/bb-plugin-exosurface/legacy/primary/src/state.ts", "plugins/bb-plugin-exosurface/legacy/primary/src/model-selection.ts", "plugins/bb-plugin-exosurface/legacy/primary/host.ts"]
+tests = ["plugins/bb-plugin-exosurface/test/native-routing.test.ts"]
+
+[demo."model-routing#acceptance-mismatch"]
+command = 'timeout 90 pnpm install --offline --frozen-lockfile >&2 && timeout 60 ./scripts/build >&2 && timeout 120 env GOMAXPROCS=2 NODE_OPTIONS=--max-old-space-size=1536 "$QC_REPO/plugins/bb-plugin-exosurface/demo/surfaces" model-routing'
+covers = ["plugins/bb-plugin-exosurface/legacy/primary/src/main-settings.ts", "plugins/bb-plugin-exosurface/legacy/primary/src/state.ts", "plugins/bb-plugin-exosurface/legacy/primary/src/model-selection.ts", "plugins/bb-plugin-exosurface/legacy/primary/host.ts", "plugins/bb-plugin-exosurface/legacy/primary/src/runtime.ts", "plugins/bb-plugin-exosurface/legacy/primary/src/main-stream.ts"]
+tests = ["plugins/bb-plugin-exosurface/test/native-routing.test.ts"]
+
+[demo."model-routing#acceptance-exhausted"]
+command = 'timeout 90 pnpm install --offline --frozen-lockfile >&2 && timeout 60 ./scripts/build >&2 && timeout 120 env GOMAXPROCS=2 NODE_OPTIONS=--max-old-space-size=1536 "$QC_REPO/plugins/bb-plugin-exosurface/demo/surfaces" model-routing'
+covers = ["plugins/bb-plugin-exosurface/legacy/primary/src/main-settings.ts", "plugins/bb-plugin-exosurface/legacy/primary/src/state.ts", "plugins/bb-plugin-exosurface/legacy/primary/src/model-selection.ts", "plugins/bb-plugin-exosurface/legacy/primary/host.ts", "plugins/bb-plugin-exosurface/legacy/primary/src/runtime.ts", "plugins/bb-plugin-exosurface/legacy/primary/src/main-stream.ts"]
+tests = ["plugins/bb-plugin-exosurface/test/native-routing.test.ts"]
+
+[demo."model-routing#acceptance-partial"]
+command = 'timeout 90 pnpm install --offline --frozen-lockfile >&2 && timeout 60 ./scripts/build >&2 && timeout 120 env GOMAXPROCS=2 NODE_OPTIONS=--max-old-space-size=1536 "$QC_REPO/plugins/bb-plugin-exosurface/demo/surfaces" model-routing'
+covers = ["plugins/bb-plugin-exosurface/legacy/primary/src/main-settings.ts", "plugins/bb-plugin-exosurface/legacy/primary/src/state.ts", "plugins/bb-plugin-exosurface/legacy/primary/src/model-selection.ts", "plugins/bb-plugin-exosurface/legacy/primary/host.ts", "plugins/bb-plugin-exosurface/legacy/primary/src/runtime.ts", "plugins/bb-plugin-exosurface/legacy/primary/src/main-stream.ts"]
+tests = ["plugins/bb-plugin-exosurface/test/native-routing.test.ts"]
+
+[demo."model-routing#acceptance-refusal"]
+command = 'timeout 90 pnpm install --offline --frozen-lockfile >&2 && timeout 60 ./scripts/build >&2 && timeout 120 env GOMAXPROCS=2 NODE_OPTIONS=--max-old-space-size=1536 "$QC_REPO/plugins/bb-plugin-exosurface/demo/surfaces" model-routing'
+covers = ["plugins/bb-plugin-exosurface/legacy/primary/src/main-settings.ts", "plugins/bb-plugin-exosurface/legacy/primary/src/state.ts", "plugins/bb-plugin-exosurface/legacy/primary/src/model-selection.ts", "plugins/bb-plugin-exosurface/legacy/primary/host.ts", "plugins/bb-plugin-exosurface/legacy/primary/src/runtime.ts", "plugins/bb-plugin-exosurface/legacy/primary/src/main-stream.ts"]
+tests = ["plugins/bb-plugin-exosurface/test/native-routing.test.ts"]
