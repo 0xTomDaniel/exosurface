@@ -20,9 +20,17 @@ const chatBody = z.strictObject({
   stream_options: z.strictObject({ include_usage: z.boolean() }).optional(),
   tools: z.array(z.unknown()).optional(), store: z.boolean().optional(),
   max_completion_tokens: z.number().optional(), max_tokens: z.number().optional(),
-  enable_thinking: z.boolean(), reasoning_effort: z.string().optional(),
+  enable_thinking: z.boolean().optional(), reasoning_effort: z.string().optional(),
+  chat_template_args: z.strictObject({ enable_thinking: z.boolean() }).optional(),
 });
-const mainBody = z.union([requestBody, chatBody]);
+const messagesBody = z.strictObject({
+  model: z.string(), stream: z.literal(true), messages: z.array(z.unknown()), max_tokens: z.number(),
+  system: z.array(z.unknown()).optional(), tools: z.array(z.unknown()).optional(), betas: z.array(z.string()).optional(),
+  thinking: z.strictObject({ type: z.string(), display: z.string().optional(), budget_tokens: z.number().optional(),
+    block_binding: z.strictObject({ prefix_mismatch_behavior: z.string() }).optional() }),
+  output_config: z.strictObject({ effort: z.string() }).optional(),
+});
+const mainBody = z.union([requestBody, chatBody, messagesBody]);
 export function mainModelHttp() {
   return fakeModelHttp(raw => mainBody.parse(JSON.parse(raw)));
 }
@@ -39,7 +47,7 @@ export async function fakeModelHttp<Body extends { model: string }>(parse: (raw:
     req.on('data', c => { raw += c; });
     req.on('end', () => {
       const body = parse(raw);
-      requests.push({ path: req.url ?? '', authorization: req.headers.authorization, body });
+      requests.push({ path: req.url ?? '', authorization: req.headers.authorization ?? req.headers['x-api-key']?.toString(), body });
       if (state.disconnect) { res.destroy(); return; }
       const answer = () => {
       if (state.fail) {

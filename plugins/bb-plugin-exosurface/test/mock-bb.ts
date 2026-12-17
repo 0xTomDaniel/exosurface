@@ -78,7 +78,8 @@ export default function optchat(pi){
    void(async()=>{
    const effort=options?.reasoning;
    const controls=provider==='anthropic'?(effort?{thinking:{type:'adaptive'},output_config:{effort}}:{thinking:{type:'disabled'}}):{reasoning:{effort:effort??'none'}};
-   try{await options?.onPayload?.({model:model.id,stream:true,messages:context.messages,...controls},model);}
+   const input=provider==='anthropic'?{messages:context.messages,max_tokens:model.maxTokens}:{input:context.messages};
+   try{await options?.onPayload?.({model:model.id,stream:true,...input,...controls},model);}
    catch{message.stopReason='error';stream.push({type:'error',reason:'error',error:message});stream.end();return;}
    appendFileSync(join(process.env.OPTCHAT_HOME,'model-requests.jsonl'),JSON.stringify({profile:pi.getFlag('optchat-profile'),messages:context.messages,started:started.splice(0)})+'\\n');
    // Anthropic refuses a request that ends with Exo's own message (assistant prefill): so does this model.
