@@ -1,0 +1,92 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Main model routing - Exosurface spec</title>
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="./.style/spec.css">
+<script defer src="./.viz/runtime.js"></script>
+</head>
+<body>
+<article class="spec" data-spec-version="1" data-spec-contract="shaped-sections-v1">
+<header data-anchor="header">
+<h1 data-anchor="title">Main model routing</h1>
+<p data-anchor="promise">Choose the model once. If a provider is unavailable, only a provider you named may take its place.</p>
+</header>
+<section data-spec-section="user-stories" data-anchor="user-stories">
+<h2>User stories</h2>
+<p data-user-story data-anchor="story-choose" data-user-facing="true" data-guided-journey="no">As an Exo owner, I want to choose the main model and thinking level without rebuilding Exo or relying on BB.</p>
+<p data-user-story data-anchor="story-route" data-user-facing="true" data-guided-journey="no">As an Exo owner, I want to name my API and signed-in providers and order them separately for each model.</p>
+<p data-user-story data-anchor="story-safe" data-user-facing="true" data-guided-journey="no">As an Exo owner, I want to know who handled my turn and stop safely rather than change models or duplicate work.</p>
+</section>
+<section data-spec-section="acceptance" data-acceptance-scope="traceability" data-anchor="acceptance">
+<h2>Acceptance criteria</h2>
+<p data-acceptance-criterion data-anchor="acceptance-default" data-story="story-choose"><span data-acceptance-scenario>Given an Exo owner with a configured provider for the shipped model but no personal model choice, When the owner starts Exo then sends a message,</span> <span data-acceptance-observable>Then Exo uses Opus 5.5 with high thinking through that provider.</span></p>
+<p data-acceptance-criterion data-anchor="acceptance-override" data-story="story-choose"><span data-acceptance-scenario>Given an Exo owner with a personal thinking override only, When the owner restarts Exo then sends a message,</span> <span data-acceptance-observable>Then the shipped model runs with the personal thinking level.</span></p>
+<p data-acceptance-criterion data-anchor="acceptance-change" data-story="story-choose"><span data-acceptance-scenario>Given an Exo owner with a newly registered model with a route, When the owner sets that model and thinking in personal settings then restarts Exo and sends a message,</span> <span data-acceptance-observable>Then the requested pair takes effect without a rebuild.</span></p>
+<p data-acceptance-criterion data-anchor="acceptance-remove" data-story="story-choose"><span data-acceptance-scenario>Given an Exo owner with a working route for the default model and a personal model override, When the owner removes the override then restarts Exo and sends a message,</span> <span data-acceptance-observable>Then the shipped choice applies regardless of the saved BB selection.</span></p>
+<p data-acceptance-criterion data-anchor="acceptance-resume" data-story="story-choose"><span data-acceptance-scenario>Given an Exo owner with an existing surface with a conflicting remembered BB model, When the owner resumes that surface then sends a message,</span> <span data-acceptance-observable>Then the configured model and thinking apply to the first message in that same history.</span></p>
+<p data-acceptance-criterion data-anchor="acceptance-new" data-story="story-choose"><span data-acceptance-scenario>Given an Exo owner with a client that supplies a conflicting selection, When the owner creates a surface then sends a message,</span> <span data-acceptance-observable>Then the new surface uses the configured model and thinking.</span></p>
+<p data-acceptance-criterion data-anchor="acceptance-repeat" data-story="story-choose"><span data-acceptance-scenario>Given an Exo owner with a client that repeats an obsolete selection, When the owner sends another message,</span> <span data-acceptance-observable>Then the configured pair still applies.</span></p>
+<p data-acceptance-criterion data-anchor="acceptance-order" data-story="story-route"><span data-acceptance-scenario>Given an Exo owner with several named providers for the chosen model, When the owner changes their order then restarts Exo and sends a message,</span> <span data-acceptance-observable>Then Pi uses the first available name in the revised order and the turn identifies that name.</span></p>
+<p data-acceptance-criterion data-anchor="acceptance-api" data-story="story-route"><span data-acceptance-scenario>Given an Exo owner with a compatible endpoint and a private key reference, When the owner defines a named API provider in TOML then assigns it to the model then restarts Exo and sends a message,</span> <span data-acceptance-observable>Then Pi serves the turn through that endpoint without a separate manual Pi configuration edit.</span></p>
+<p data-acceptance-criterion data-anchor="acceptance-oauth" data-story="story-route"><span data-acceptance-scenario>Given an Exo owner with a named route to an authenticated Pi account, When the owner sends a message,</span> <span data-acceptance-observable>Then Pi uses the existing login without copying its credentials into Exo settings.</span></p>
+<p data-acceptance-criterion data-anchor="acceptance-fallback" data-story="story-route"><span data-acceptance-scenario>Given an Exo owner with a rate-limited preferred provider and a working alternative, When the owner sends a message,</span> <span data-acceptance-observable>Then the next listed provider answers at the exact model and thinking level and is identified by name.</span></p>
+<p data-acceptance-criterion data-anchor="acceptance-fresh" data-story="story-route"><span data-acceptance-scenario>Given an Exo owner with a recovered preferred provider after a fallback, When the owner sends another message,</span> <span data-acceptance-observable>Then Exo tries the preferred provider first again.</span></p>
+<p data-acceptance-criterion data-anchor="acceptance-invalid" data-story="story-safe"><span data-acceptance-scenario>Given an Exo owner with an invalid personal thinking level, When the owner starts Exo,</span> <span data-acceptance-observable>Then Exo identifies the invalid setting and blocks main turns instead of applying a default.</span></p>
+<p data-acceptance-criterion data-anchor="acceptance-missing" data-story="story-safe"><span data-acceptance-scenario>Given an Exo owner with no provider route for the chosen model, When the owner sends a message,</span> <span data-acceptance-observable>Then Exo names the model needing a route and sends nothing.</span></p>
+<p data-acceptance-criterion data-anchor="acceptance-mismatch" data-story="story-safe"><span data-acceptance-scenario>Given an Exo owner with a Pi session that cannot confirm the requested settings, When the owner sends a message,</span> <span data-acceptance-observable>Then Exo reports the mismatch and withholds the message from every provider.</span></p>
+<p data-acceptance-criterion data-anchor="acceptance-exhausted" data-story="story-safe"><span data-acceptance-scenario>Given an Exo owner with a route whose providers are all unavailable, When the owner sends a message,</span> <span data-acceptance-observable>Then Exo reports the attempted names and reasons without secrets or an unlisted attempt.</span></p>
+<p data-acceptance-criterion data-anchor="acceptance-partial" data-story="story-safe"><span data-acceptance-scenario>Given an Exo owner with a provider that disconnects after starting a reply, When the owner sends a message,</span> <span data-acceptance-observable>Then Exo reports the interrupted turn without replaying it.</span></p>
+<p data-acceptance-criterion data-anchor="acceptance-refusal" data-story="story-safe"><span data-acceptance-scenario>Given an Exo owner with a provider that declines the request on policy grounds, When the owner sends a message,</span> <span data-acceptance-observable>Then the refusal stands without another provider receiving the request.</span></p>
+</section>
+<section data-spec-section="modular-boundaries" data-anchor="modular-boundaries">
+<h2>Modular boundaries</h2>
+<p data-modular-boundary data-anchor="boundary-settings"><span data-boundary-responsibility>Installation settings own provider names, definitions and order.</span> <span data-boundary-seam>Callers ask for the main choice and its ordered providers.</span> <span data-boundary-dependency>Direction is self-contained: settings depend on shipped and personal TOML, never on BB.</span> <span data-boundary-scope>They return a complete route or an actionable configuration error.</span></p>
+<p data-modular-boundary data-anchor="boundary-turn"><span data-boundary-responsibility>Exo owns selection and safe fallback for a main turn.</span> <span data-boundary-seam>Clients submit work on a surface and receive a result or failure with provider diagnostics.</span> <span data-boundary-dependency>Direction is external-provider: Exo resolves installation settings and relies on Pi for authentication, execution and confirmation.</span> <span data-boundary-scope>Only the main conversation is routed, not naming, compaction or subagent work.</span></p>
+</section>
+<section data-anchor="settings">
+<h2>One choice for every surface</h2>
+<p data-anchor="source">The tracked <code>config/defaults.toml</code> ships <code>models.main</code> with <code>model = "claude-opus-5-5"</code> and <code>thinking = "high"</code>, never a provider or endpoint.</p>
+<p data-anchor="personal">Personal settings in <code>~/.config/exo/exosurface.toml</code> override individual fields after restarting the owner and plugin. A provider list replaces the whole list for its model.</p>
+<p data-anchor="choice">Accept Pi model IDs without a product allowlist, including <code>gpt-6.3-astra</code> and <code>gpt-6.2-sol</code>. Thinking must be supported by Pi and the chosen model, with no rounding.</p>
+<p data-anchor="authority">BB may describe only the resolved choice. Neither client selections, saved preferences, resumed state nor legacy JSON select a route. Leave saved preferences untouched.</p>
+<p data-anchor="example">Example personal settings: the names identify providers, not positions. Reordering the list changes priority without renaming anything.</p>
+<pre data-anchor="toml"><code>[models.main]
+model = "gpt-6.3-astra"
+thinking = "medium"
+
+[models.routes]
+"gpt-6.3-astra" = ["Studio", "Travel account"]
+"gpt-6.2-sol" = ["Travel account", "Studio"]
+
+[providers.Studio]
+api = "openai-responses"
+base_url = "https://studio.example/v1"
+api_key_env = "STUDIO_API_KEY"
+
+[providers."Travel account"]
+pi_provider = "openai"</code></pre>
+<p data-anchor="identity">Each unique friendly name identifies one Pi provider or one compatible API definition. Use references to private credentials, never inline keys. Pi owns login and credential use.</p>
+<p data-anchor="validation">Malformed TOML, conflicting definitions, empty lists, duplicate names in a list and unknown references are configuration errors. Identify the setting to fix without disclosing credentials. Missing credentials for a known provider count as unavailability instead.</p>
+</section>
+<section data-anchor="attempts">
+<h2>When a provider can change</h2>
+<p data-anchor="sequence">Start each main turn at the head of its model’s list. Try one provider at a time through Pi. Confirm the intended provider, model and thinking before releasing the prompt on each attempt.</p>
+<div class="table-scroll"><table>
+<thead><tr><th>What Pi reports</th><th>What Exo does</th></tr></thead>
+<tbody>
+<tr data-anchor="stop-uncertain"><td>Output, tool work, partial execution or uncertainty about whether work began</td><td>Keep the turn with that provider. Report interruptions without replay.</td></tr>
+<tr data-anchor="stop-invalid"><td>Unconfirmed settings, a mismatch, invalid request, safety refusal or cancellation</td><td>Stop. Never route around a refusal or substitute another model.</td></tr>
+<tr data-anchor="advance"><td>Before execution: unavailable credentials, rate limit, exhausted quota, connection failure or temporary outage</td><td>Advance to the next listed name once safe non-execution is established. Never cycle.</td></tr>
+<tr data-anchor="done"><td>Success</td><td>Identify the serving provider by its friendly name in the turn’s diagnostics. Keep the same surface and history.</td></tr>
+<tr data-anchor="fail"><td>No eligible name left or any other failure</td><td>Stop with the reason and attempted names. Never guess a provider.</td></tr>
+</tbody></table></div>
+</section>
+<section data-anchor="scope"><h2>Outside this contract</h2>
+<p data-anchor="limits">No model fallback, picker redesign, setup wizard, new shared service or migration of unrelated JSON settings.</p>
+</section>
+</article>
+</body>
+</html>
