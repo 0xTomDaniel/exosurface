@@ -74,6 +74,18 @@ const Chart=createComponentImplementation(ChartApi,({props})=>{
  // The unit is text Exo wrote: formatted beside a bar's value; its words in the drawing and the label read aloud.
  const unit=props.unit===undefined?undefined:mdWords(props.unit);
  const summary=`${mdWords(props.caption??'Chart')}: `+props.points.map(p=>`${mdWords(p.label)} ${fmt(p.value,unit)}`).join(', ');
+ // Leave one column per point, sized to the widest painted label or value.
+ const plot=useRef<SVGSVGElement>(null),[width,setWidth]=useState(0);
+ useLayoutEffect(()=>{
+  const texts=plot.current?.querySelectorAll('text');
+  if(!texts?.length||typeof SVGTextContentElement==='undefined')return;
+  const measure=()=>{setWidth(Math.ceil(Math.max(...[...texts].map(t=>t.getComputedTextLength()))));};
+  measure();
+  if(typeof ResizeObserver==='undefined')return;
+  const watch=new ResizeObserver(measure);
+  for(const t of texts)watch.observe(t);
+  return()=>{watch.disconnect();};
+ },[summary,props.kind,props.points]);
  if(props.kind==='bar')return <figure className="exo-chart exo-bars" aria-label={summary}>
   {props.caption&&<figcaption><Md text={props.caption} inline/></figcaption>}
   {props.points.map((p,i)=><div key={i} className={`exo-bar${toneClass(p.tone)}`}>
@@ -82,18 +94,21 @@ const Chart=createComponentImplementation(ChartApi,({props})=>{
    <span className="exo-bar-value"><Md text={fmt(p.value,props.unit)} inline/>{p.note&&<span className="exo-bar-note"><Md text={p.note} inline/></span>}</span>
   </div>)}
  </figure>;
- const W=720,H=170,pad={l:14,r:14,t:24,b:30},lo=Math.min(...values),hi=Math.max(...values,props.max??-Infinity),span=hi-lo||1;
+ const labels=props.points.map(p=>mdWords(p.label));
+ // Before layout (including static snapshots), allow an em per character.
+ const column=12+(width||12*Math.max(...labels.map(label=>label.length),...values.map(v=>fmt(v,unit).length)));
+ const W=Math.max(720,column*labels.length),H=170,pad={l:column/2,r:column/2,t:24,b:30},lo=Math.min(...values),hi=Math.max(...values,props.max??-Infinity),span=hi-lo||1;
  const x=(i:number)=>pad.l+(props.points.length===1?0.5:i/(props.points.length-1))*(W-pad.l-pad.r),y=(v:number)=>pad.t+(1-(v-lo)/span)*(H-pad.t-pad.b);
  const d=props.points.map((p,i)=>`${i?'L':'M'}${x(i).toFixed(1)},${y(p.value).toFixed(1)}`).join(' ');
  return <figure className="exo-chart exo-line">
   {props.caption&&<figcaption><Md text={props.caption} inline/></figcaption>}
-  <svg viewBox={`0 0 ${String(W)} ${String(H)}`} role="img" aria-label={summary}>
+  <svg ref={plot} style={{minWidth:column*labels.length}} viewBox={`0 0 ${String(W)} ${String(H)}`} role="img" aria-label={summary}>
    <line x1={pad.l} x2={W-pad.r} y1={H-pad.b} y2={H-pad.b} className="exo-axis"/>
    <path d={d} className="exo-line-path"/>
    {props.points.map((p,i)=><g key={i} className={toneClass(p.tone).trim()||undefined}>
     <circle cx={x(i)} cy={y(p.value)} r={i===props.points.length-1?4.5:3}/>
-    {(props.points.length<=8||i===0||i===props.points.length-1||p.note||p.tone)&&<text x={x(i)} y={y(p.value)-9} textAnchor={i===0?'start':i===props.points.length-1?'end':'middle'} className="exo-line-value">{fmt(p.value,unit)}</text>}
-    <text x={x(i)} y={H-10} textAnchor={i===0?'start':i===props.points.length-1?'end':'middle'} className="exo-line-label">{mdWords(p.label)}</text>
+    {(props.points.length<=8||i===0||i===props.points.length-1||p.note||p.tone)&&<text x={x(i)} y={y(p.value)-9} textAnchor="middle" className="exo-line-value">{fmt(p.value,unit)}</text>}
+    <text x={x(i)} y={H-10} textAnchor="middle" className="exo-line-label">{labels[i]}</text>
    </g>)}
   </svg>
  </figure>;

@@ -166,11 +166,12 @@ export const exoTheme=`
 :where(.exo-bar){--tone:var(--exo-accent)}
 .exo-bar{display:contents;font-size:.9rem}
 .exo-bar>*{font-size:.9rem}
-.exo-bar-label{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.exo-bar-label{overflow-wrap:anywhere;white-space:normal}
 .exo-bar-track{height:.7rem;border-radius:99px;background:color-mix(in oklab,var(--exo-ink) 6%,var(--exo-paper))}
 .exo-bar-track>span{display:block;height:100%;border-radius:99px;background:var(--tone);min-width:2px}
 .exo-bar-value{font-variant-numeric:tabular-nums;font-weight:600;white-space:nowrap}
 .exo-bar-note{font-weight:400;color:var(--exo-quiet);margin-left:.4rem;font-size:.84rem}
+.exo-line{overflow-x:auto}
 .exo-line svg{width:100%;height:auto;overflow:visible}
 .exo-axis{stroke:var(--exo-line)}
 .exo-line-path{fill:none;stroke:var(--exo-accent);stroke-width:2.25;stroke-linejoin:round;stroke-linecap:round}

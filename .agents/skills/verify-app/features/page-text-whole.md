@@ -23,6 +23,7 @@ Preconditions: `verify-app launch` printed `ready`; `verify-app doctor` exits 0;
 Run: `.agents/skills/verify-app/scripts/verify-app drive page-text-whole`. Evidence: `$VERIFY_APP_EVIDENCE_DIR/page-text-whole/page-text-whole.{cmd,stdout,stderr,exit,files,procs}` and `summary.txt`.
 
 - **Whole text, both directions.** Observe exit 0, `flow right "Booking, in order": 4 nodes, 2 back edge(s)` and `flow down "Notice, top down": 3 nodes, 1 back edge(s)`, then one line per node, e.g. `  node 1 "Confirm the venue booking with the hall manager": text 117.3x130.2 in node 137.9x145.4; whole; past the box: none; cut short: none; overlaps: none; words as written: yes` (sizes in screen px, the font's).
+- **Chart labels.** The same page includes a budget bar and sixteen monthly attendance points. Expect one `chart label` line per label, each `whole; cut: none; overlaps: none`. Chrome checks the wrapped bar text against its box and the line labels against the SVG and their neighbours. Wide plots scroll horizontally.
 - **Back edges clear.** `  back edge 1: clear of every node` per back edge, then `page-text-whole: ok`.
 - **Side effects.** `.files` and `.procs` are empty.
 
