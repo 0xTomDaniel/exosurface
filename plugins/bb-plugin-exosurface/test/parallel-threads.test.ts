@@ -49,7 +49,7 @@ void test('two bound canonical threads run turns at once; each reply reaches onl
   const [first, other] = [required(runs[0], 'a Pi run'), required(runs[1], 'a second Pi run')];
   assert.notEqual(first.pid, other.pid);
   assert.notEqual(first.sessionFile, other.sessionFile);
-  for (const r of runs) assert.deepEqual([r.instructions, r.model, realpathSync(r.cwd)], [INSTRUCTIONS, 'anthropic/claude-opus-5-5/high', f.vault]);
+  for (const r of runs) assert.deepEqual([r.instructions, r.model, realpathSync(r.cwd)], [INSTRUCTIONS, 'exo-main/claude-opus-5-5/high', f.vault]);
   assert.deepEqual(runs.map(r => r.pageExtensions), [true, true]);
 });
 
