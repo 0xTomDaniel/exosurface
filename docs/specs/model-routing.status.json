@@ -1,0 +1,79 @@
+{
+  "spec": "model-routing.spec.html",
+  "accepted_commit": "09a8f66cdd6e04a2d40912835eb48772f4b34efc",
+  "prior_at": "45d388164387b4143b1307e85a1e538d41eb3d61",
+  "criteria": {
+    "acceptance-default": {
+      "status": "planned",
+      "pr": null
+    },
+    "acceptance-override": {
+      "status": "planned",
+      "pr": null
+    },
+    "acceptance-change": {
+      "status": "planned",
+      "pr": null
+    },
+    "acceptance-remove": {
+      "status": "planned",
+      "pr": null
+    },
+    "acceptance-resume": {
+      "status": "planned",
+      "pr": null
+    },
+    "acceptance-new": {
+      "status": "planned",
+      "pr": null
+    },
+    "acceptance-repeat": {
+      "status": "planned",
+      "pr": null
+    },
+    "acceptance-order": {
+      "status": "planned",
+      "pr": null
+    },
+    "acceptance-api": {
+      "status": "planned",
+      "pr": null
+    },
+    "acceptance-oauth": {
+      "status": "planned",
+      "pr": null
+    },
+    "acceptance-fallback": {
+      "status": "planned",
+      "pr": null
+    },
+    "acceptance-fresh": {
+      "status": "planned",
+      "pr": null
+    },
+    "acceptance-invalid": {
+      "status": "planned",
+      "pr": null
+    },
+    "acceptance-missing": {
+      "status": "planned",
+      "pr": null
+    },
+    "acceptance-mismatch": {
+      "status": "planned",
+      "pr": null
+    },
+    "acceptance-exhausted": {
+      "status": "planned",
+      "pr": null
+    },
+    "acceptance-partial": {
+      "status": "planned",
+      "pr": null
+    },
+    "acceptance-refusal": {
+      "status": "planned",
+      "pr": null
+    }
+  }
+}
