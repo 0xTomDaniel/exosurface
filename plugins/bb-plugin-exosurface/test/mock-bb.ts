@@ -73,14 +73,20 @@ export default function optchat(pi){
   const messages=e.messages.filter(m=>m.role!=='custom'||told(m));
   return {messages:[...messages.filter(m=>m.role==='system'),...messages.filter(m=>m.role!=='system')]};});
  // Opus and Sol (state.ts EXO_MODELS, the models picked in BB), each answered by this offline stream.
- for(const[provider,id]of[['anthropic','claude-opus-5-5'],['openai-codex','gpt-6.1-sol']])pi.registerProvider(provider,{baseUrl:'http://fixture.invalid',apiKey:'fixture-not-a-secret',api:'exo-fixture-'+provider,
+ for(const[provider,id]of[['anthropic','claude-opus-5-5'],['openai-codex','gpt-6.1-sol']])pi.registerProvider(provider,{baseUrl:'http://fixture.invalid',apiKey:'fixture-not-a-secret',api:provider==='anthropic'?'anthropic-messages':'openai-codex-responses',
   models:[{id,name:'fixture',reasoning:true,input:['text'],cost:{input:0,output:0,cacheRead:0,cacheWrite:0},contextWindow:200000,maxTokens:8192}],
-  streamSimple:(model,context)=>{const stream=createAssistantMessageEventStream();
+  streamSimple:(model,context,options)=>{const stream=createAssistantMessageEventStream();
    const message={role:'assistant',api:model.api,provider:model.provider,model:model.id,content:[],timestamp:Date.now(),stopReason:'stop',usage:{input:0,output:0,cacheRead:0,cacheWrite:0,totalTokens:0,cost:{input:0,output:0,cacheRead:0,cacheWrite:0,total:0}}};
+   void(async()=>{
+   const effort=options?.reasoning;
+   const controls=provider==='anthropic'?(effort?{thinking:{type:'adaptive'},output_config:{effort}}:{thinking:{type:'disabled'}}):{reasoning:{effort:effort??'none'}};
+   const input=provider==='anthropic'?{messages:context.messages,max_tokens:model.maxTokens}:{input:context.messages};
+   try{await options?.onPayload?.({model:model.id,stream:true,...input,...controls},model);}
+   catch{message.stopReason='error';stream.push({type:'error',reason:'error',error:message});stream.end();return;}
    appendFileSync(join(process.env.OPTCHAT_HOME,'model-requests.jsonl'),JSON.stringify({profile:pi.getFlag('optchat-profile'),messages:context.messages,started:started.splice(0)})+'\\n');
    // Anthropic refuses a request that ends with Exo's own message (assistant prefill): so does this model.
    if(context.messages.at(-1)?.role==='assistant'){message.stopReason='error';message.errorMessage='400 This model does not support assistant message prefill. The conversation must end with a user message.';stream.push({type:'start',partial:message});stream.push({type:'error',reason:'error',error:message});stream.end();return stream;}
-   void(async()=>{// The person's messages, without the per-request page-state context the pages extension adds as a user message.
+   // The person's messages, without the per-request page-state context the pages extension adds as a user message.
     const textOf=m=>typeof m.content==='string'?m.content:(m.content??[]).filter(p=>p.type==='text').map(p=>p.text).join('');
     // Nor the pages extension's refusal of a words-only ending (spec E11): the person's latest message stays the one answered.
     const messages=context.messages.filter(m=>!(m.role==='user'&&(textOf(m).startsWith('Machine state of the surface')||textOf(m).startsWith('Your words were not shown'))));
@@ -304,12 +310,18 @@ export async function installedFixture() {
   writeFileSync(join(optchat, 'package.json'), JSON.stringify({ name: 'pi-optchat', version: '0.8.6', type: 'module', pi: { extensions: ['./src/index.js'] } }));
   writeFileSync(join(optchat, 'src', 'profiles.ts'), FAKE_PROFILES); writeFileSync(join(optchat, 'src', 'index.js'), FAKE_OPTCHAT);
   // The installer's local config names the state homes and profile; setup confirms the rest and refuses any conflict.
+  mkdirSync(join(root, '.config/exo'), { recursive: true });
+  writeFileSync(join(root, '.config/exo/exosurface.toml'), '[models.routes]\n"claude-opus-5-5" = ["Fixture"]\n[providers.Fixture]\npi_provider = "anthropic"\n');
   const config = join(root, 'exosurface.json');
   writeFileSync(config, JSON.stringify({ ownerLabel: 'fixture.owner', primaryStateDir: home, primaryOptchatHome: optchatHome, primaryProfile: 'exo-optchat', primaryAgentDir: join(home, 'pi-config'), vault, optchat, piCli: PI_CLI }));
   process.env["EXO_CONFIG"] = config; // legacy/primary reads its local config once, at import: one fixture per process.
   // The model as reached over HTTP (the namer's Pi): answers every request with model.state.reply. Closed when this process exits.
-  const model = await fakeModelHttp(); model.agentDir(join(home, 'pi-config'));
-  const { handlers: rpc, spawns, sends, provider, realtime, streams, retitle, idle, logs, tell, sendNow, faults, metadata } = await serverRpc(vault);
+  const model = await fakeModelHttp(JSON.parse); model.agentDir(join(home, 'pi-config'));
+  const previous = process.env['HOME'];
+  process.env['HOME'] = root;
+  const { handlers: rpc, spawns, sends, provider, realtime, streams, retitle, idle, logs, tell, sendNow, faults, metadata } = await serverRpc(vault).finally(() => {
+    if (previous === undefined) delete process.env['HOME']; else process.env['HOME'] = previous;
+  });
   /** Lets the profile's "hold:" turn be answered. */
   const release = (profile: string) => { mkdirSync(join(optchatHome, 'release'), { recursive: true }); writeFileSync(join(optchatHome, 'release', profile), ''); };
   return { root, home, optchatHome, vault, optchat, piCli: PI_CLI, config, rpc, spawns, sends, provider, realtime, streams, retitle, idle, logs, tell, sendNow, faults, metadata, model, release, piRuns: () => records(join(optchatHome, 'pi-runs.jsonl')).map(l => piRun.parse(JSON.parse(l))) };
@@ -332,8 +344,8 @@ export const modelRequests = (f: Fixture) => records(join(f.optchatHome, 'model-
 const childEnv = (f: Fixture) => ({ EXO_CONFIG: f.config, HOME: f.root, TMPDIR: f.root, PATH: process.env["PATH"] ?? '/usr/bin:/bin' });
 
 /** The release owner as launchd runs it, from source. Resolves once it reports ready. */
-export async function owner(f: Fixture) {
-  const child = reaped(spawn(process.execPath, [...PARENT_WATCH, '--experimental-transform-types', '--no-warnings', join(PLUGIN, 'legacy/primary/release-owner.ts')], { cwd: f.vault, env: childEnv(f), stdio: ['ignore', 'pipe', 'pipe'] }));
+export async function owner(f: Fixture, keys: Record<string,string> = {}) {
+  const child = reaped(spawn(process.execPath, [...PARENT_WATCH, '--experimental-transform-types', '--no-warnings', join(PLUGIN, 'legacy/primary/release-owner.ts')], { cwd: f.vault, env: { ...childEnv(f), ...keys }, stdio: ['ignore', 'pipe', 'pipe'] }));
   let errors = ''; required(child.stderr, "Expected child.stderr to be non-null").on('data', (b: Buffer) => { errors += b.toString(); });
   const state = join(f.home, 'owner', 'state.json'), ready = () => existsSync(state) && ownerState.parse(JSON.parse(readFileSync(state, 'utf8'))).ready === true;
   await settled(() => child.exitCode !== null || ready(), 15000, 25);
@@ -374,6 +386,8 @@ export function bridge(f: Fixture) {
   };
   return {
     child, lines, errors: () => errors, deltas, turn,
+    models: () => response(request('model/list', {})),
+    interrupt: (threadId: string) => response(request('thread/stop', { threadId, providerThreadId: providers.get(threadId), activeTurnId: null, intent: 'interrupt' })),
     /** thread/start, with the thread's first message as BB sends it for a spawned thread. */
     async start(threadId: string, input?: object[], providerThreadId?: string) {
       const answer = await response(request('thread/start', { threadId, ...(providerThreadId ? { providerThreadId } : {}), cwd: f.vault, instructionMode: 'append', options, ...(input ? { input } : {}) }));

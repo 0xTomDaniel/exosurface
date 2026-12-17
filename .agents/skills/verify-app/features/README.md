@@ -23,7 +23,7 @@ This directory is the maintained source for verifying the user-facing behavior o
 
 ## Acceptance criteria
 
-What each feature must do lives in this repo's specs: [pages-and-activity.spec.html](../../../../docs/specs/pages-and-activity.spec.html) (user-facing), [page-bounds.spec.html](../../../../docs/specs/page-bounds.spec.html) (planned) and [quality-gate.spec.html](../../../../docs/specs/quality-gate.spec.html) (the gate, not a user feature). Feature files link their criteria by anchor. A drive's evidence record changes no status file.
+What each feature must do lives in this repo's specs: [model-routing.spec.html](../../../../docs/specs/model-routing.spec.html), [pages-and-activity.spec.html](../../../../docs/specs/pages-and-activity.spec.html) (user-facing), [page-bounds.spec.html](../../../../docs/specs/page-bounds.spec.html) (planned) and [quality-gate.spec.html](../../../../docs/specs/quality-gate.spec.html) (the gate, not a user feature). Feature files link their criteria by anchor. A drive's evidence record changes no status file.
 
 ## Feature entry contract
 
@@ -39,6 +39,7 @@ Offline-provable: the scenario drives the feature on the real plugin code; "file
 
 | Feature | Criteria (`docs/specs/pages-and-activity.spec.html#...`) | Scenario | Source |
 | --- | --- | --- | --- |
+| [model-routing](./model-routing.md) (file) | model-routing (all) | `model-routing` | `legacy/primary/src/main-settings.ts`, `legacy/primary/src/main-stream.ts`, `legacy/primary/host.ts` |
 | [new-surface](./new-surface.md) (file) | `acceptance-new-surface` | `new-surface` | `legacy/surface/src/thread-sidebar.tsx` (button), `legacy/primary/server.ts` (`thread_new`, `thread_list`) |
 | Exo block, latest turn only, no chat | `acceptance-no-chat`, `acceptance-exo-block-latest` | `exo-block` | `legacy/surface/src/exo-turn.tsx`, `legacy/surface/app.tsx` |
 | Parallel surfaces, each its own Exo | `acceptance-parallel-second`, `acceptance-parallel-first` | `parallel`, `parallel-threads` | `legacy/primary/server.ts` (`thread_bind`), `legacy/primary/src/thread-profiles.ts` |
