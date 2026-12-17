@@ -20,7 +20,7 @@
 <p data-user-story data-anchor="story-route" data-user-facing="true" data-guided-journey="no">As an Exo owner, I want to name my API and signed-in providers and order them separately for each model.</p>
 <p data-user-story data-anchor="story-safe" data-user-facing="true" data-guided-journey="no">As an Exo owner, I want to know who handled my turn and stop safely rather than change models or duplicate work.</p>
 </section>
-<section data-spec-section="acceptance" data-acceptance-scope="Main turns" data-anchor="acceptance">
+<section data-spec-section="acceptance" data-acceptance-scope="traceability" data-anchor="acceptance">
 <h2>Acceptance criteria</h2>
 <p data-acceptance-criterion data-anchor="acceptance-default" data-story="story-choose"><span data-acceptance-scenario>Given an Exo owner with a configured provider for the shipped model but no personal model choice, When the owner starts Exo then sends a message,</span> <span data-acceptance-observable>Then Exo uses Opus 5.5 with high thinking through that provider.</span></p>
 <p data-acceptance-criterion data-anchor="acceptance-override" data-story="story-choose"><span data-acceptance-scenario>Given an Exo owner with a personal thinking override only, When the owner restarts Exo then sends a message,</span> <span data-acceptance-observable>Then the shipped model runs with the personal thinking level.</span></p>
