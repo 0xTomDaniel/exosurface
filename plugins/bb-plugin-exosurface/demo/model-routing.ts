@@ -17,13 +17,14 @@ export async function modelRouting() {
     '[providers.Desk]\npi_provider="fixture-login"\n[providers.Unlisted]\napi="openai-responses"\napi_key_env="STUDIO"\nbase_url="' + studio.url + '"\n';
   const agent = join(f.home, 'pi-config');
   mkdirSync(join(agent, 'extensions'), { recursive: true });
-  function login(api: 'openai-responses' | 'openai-completions', supportsReasoningEffort = true) {
-    const compat = api === 'openai-completions' ? 'compat:{thinkingFormat:"qwen",supportsReasoningEffort:' + String(supportsReasoningEffort) + '},' : '';
+  function login(api: 'openai-responses' | 'openai-completions' | 'anthropic-messages', supportsReasoningEffort = true, template?: boolean, samplingParams?: { reasoning_effort: string }) {
+    const format = template === undefined ? 'thinkingFormat:"qwen"' : 'thinkingFormat:"baseten",chatTemplateArgs:{enable_thinking:' + String(template) + '}';
+    const compat = api === 'openai-completions' ? 'compat:{' + format + ',supportsReasoningEffort:' + String(supportsReasoningEffort) + '},' : '';
     writeFileSync(join(agent, 'extensions/login.js'),
     'export default pi => pi.registerProvider("fixture-login", {api:"' + api + '",baseUrl:"' + desk.url + '",' +
     'oauth:{name:"Fixture",login(){throw Error()},refreshToken(){throw Error()},getApiKey(c){return c.access}},' +
     'models:[{id:"gpt-6.2-sol",name:"Fixture",reasoning:true,input:["text"],contextWindow:128000,maxTokens:8192,' + compat +
-    'cost:{input:0,output:0,cacheRead:0,cacheWrite:0}}]})');
+    (samplingParams ? 'samplingParams:' + JSON.stringify(samplingParams) + ',' : '') + 'cost:{input:0,output:0,cacheRead:0,cacheWrite:0}}]})');
   }
   login('openai-responses');
   writeFileSync(join(agent, 'auth.json'), JSON.stringify({ 'fixture-login': { type: 'oauth', access: 'fixture-access', refresh: 'fixture-refresh', expires: Date.now()+600000 } }));
@@ -33,8 +34,8 @@ export async function modelRouting() {
   const old = '{"id":"exo-gpt-6-1-sol"}';
   writeFileSync(saved, old);
   const counts = () => [studio.requests.length, desk.requests.length];
-  async function session(settings: string, run: (host: ReturnType<typeof bridge>) => Promise<void>) {
-    writeFileSync(file, settings + '\n' + definitions);
+  async function session(settings: string, run: (host: ReturnType<typeof bridge>) => Promise<void>, providers = definitions) {
+    writeFileSync(file, settings + '\n' + providers);
     const service = await owner(f, { STUDIO: 'fixture-key' }), host = bridge(f);
     try {
       const started = await host.start('primary');
@@ -72,11 +73,18 @@ export async function modelRouting() {
     assert.deepEqual([studio.requests.length-a, desk.requests.length-b], expected);
     const inputs = [studio, desk].map(endpoint =>
       endpoint.requests.slice(endpoint === studio ? a : b).map(request => {
-        assert.equal(request.authorization, endpoint === studio ? 'Bearer fixture-key' : 'Bearer fixture-access');
         const { body } = request;
+        assert.equal(request.authorization, 'thinking' in body ? 'fixture-key' : endpoint === studio ? 'Bearer fixture-key' : 'Bearer fixture-access');
         const input = 'messages' in body ? body.messages : body.input;
-        if ('enable_thinking' in body) assert.equal(body.enable_thinking, true);
-        assert.deepEqual([body.model, 'messages' in body ? body.reasoning_effort : body.reasoning.effort], [model, effort]);
+        assert.equal(body.model, model);
+        if ('thinking' in body) {
+          assert.equal(body.thinking.type, 'adaptive');
+          assert.equal(body.max_tokens, 128000);
+          assert.deepEqual(body.messages.at(-1), { role: 'system', content: [], output_config: { effort } });
+        } else if ('messages' in body) {
+          assert.equal(body.enable_thinking ?? body.chat_template_args?.enable_thinking, true);
+          assert.equal(body.reasoning_effort, effort);
+        } else assert.equal(body.reasoning.effort, effort);
         assert.ok(JSON.stringify(input).includes(prompt));
         return input;
       }));
@@ -208,6 +216,18 @@ export async function modelRouting() {
     rmSync(join(agent, 'extensions/disable-thinking.js'));
     login('openai-completions', false);
     await session(choice + '["Desk","Studio"]', host => turn(host, 'qwen no effort control', sol, 'medium', [0,0], 'Desk: Pi cannot confirm'));
+    login('openai-completions', false, undefined, { reasoning_effort: 'medium' });
+    await session(choice + '["Desk","Studio"]', host => turn(host, 'unsupported sampled effort', sol, 'medium', [0,0], 'Desk: Pi cannot confirm'));
+    login('openai-completions', true, false);
+    await session(choice + '["Desk","Studio"]', host => turn(host, 'baseten disabled', sol, 'medium', [0,0], 'Desk: Pi cannot confirm'));
+    login('openai-completions', true, true);
+    await session(choice + '["Desk","Studio"]', host => turn(host, 'baseten control', sol, 'medium', [0,3], 'Desk answer'));
+    login('anthropic-messages');
+    await session(choice + '["Desk","Studio"]', host => turn(host, 'messages clipped', sol, 'medium', [0,0], 'Desk: Pi cannot confirm'));
+    delete studio.state.fail;
+    const messages = definitions.replace('[providers.Studio]\napi="openai-responses"', '[providers.Studio]\napi="anthropic-messages"');
+    await session(standard, host => turn(host, 'messages default', opus, 'high', [3,0], 'Studio answer'), messages);
+    await session('models.main.thinking="medium"\n' + standard, host => turn(host, 'messages override', opus, 'medium', [3,0], 'Studio answer'), messages);
     const before = counts();
     writeFileSync(file, 'models.main.thinking="invalid"\n' + standard + '\n' + definitions);
     await assert.rejects(owner(f), /models.main.thinking/);

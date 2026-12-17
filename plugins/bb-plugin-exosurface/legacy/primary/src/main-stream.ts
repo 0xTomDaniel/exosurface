@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto';
 import { isDeepStrictEqual } from 'node:util';
 import { z } from 'zod';
+import { ANTHROPIC_MODELS } from '@earendil-works/pi-ai/providers/anthropic.models';
 import { createAssistantMessageEventStream, getSupportedThinkingLevels, type AssistantMessage } from '@earendil-works/pi-ai';
 import type { ExtensionAPI, ExtensionContext } from '@earendil-works/pi-coding-agent';
 import type { Main } from './main-settings.ts';
@@ -37,42 +38,77 @@ async function rejectedBeforeExecution(response: Response, api: string) {
   return '';
 }
 
-// Pi owns these SDK payloads, whose fields vary by adapter. Project the
-// explicit controls only to establish the requested level; the hook check
-// below compares the full, unprojected payload (including nested controls).
-const effort = z.object({ effort: z.string().optional(), enabled: z.boolean().optional() });
-const wire = z.object({
-  model: z.string(), stream: z.literal(true), enable_thinking: z.boolean().optional(), reasoning_effort: z.string().optional(),
-  reasoning: effort.optional(), thinking: z.union([z.string(), z.object({ type: z.string(), budget_tokens: z.number().optional() })]).optional(),
-  max_tokens: z.number().optional(), output_config: effort.optional(), messages: z.array(z.unknown()).optional(),
+// Accept only complete, known Pi wire encodings. No extra routing, sampling,
+// budget or template fields may compete with the controls checked below.
+const common = {
+  model: z.string(), stream: z.literal(true), tools: z.array(z.unknown()).optional(),
+  tool_choice: z.string().optional(), temperature: z.number().optional(),
+};
+const openai = {
+  ...common, store: z.literal(false).optional(), prompt_cache_key: z.string().optional(),
+  prompt_cache_retention: z.string().optional(),
+};
+const responses = z.strictObject({
+  ...openai, input: z.array(z.unknown()), instructions: z.string().optional(),
+  prompt_cache_options: z.strictObject({ mode: z.literal('explicit').optional(), ttl: z.string().optional() }).optional(),
+  max_output_tokens: z.number().optional(),
+  reasoning: z.strictObject({ effort: z.string(), summary: z.string().optional() }).optional(),
+  include: z.array(z.string()).optional(), parallel_tool_calls: z.boolean().optional(),
+  text: z.strictObject({ verbosity: z.string() }).optional(), service_tier: z.string().optional(),
 });
-const managedEffort = z.object({ role: z.literal('system'), output_config: effort });
-function confirmsChoice(payload: unknown, api: string, reasoning: boolean, main: Main) {
-  const parsed = wire.safeParse(payload);
-  if (!parsed.success || parsed.data.model !== main.model) return false;
-  const p = parsed.data, enabled = main.thinking !== 'off';
-  if (p.enable_thinking !== undefined && p.enable_thinking !== enabled) return false;
-  if (p.reasoning?.enabled !== undefined && p.reasoning.enabled !== enabled) return false;
-  if (api === 'anthropic-messages') {
-    if (typeof p.thinking === 'string') return false;
-    if (!enabled) return !reasoning || p.thinking?.type === 'disabled';
-    // Pi encodes older Claude levels as token budgets, not effort strings.
-    if (p.thinking?.type === 'enabled') {
-      if (!p.max_tokens || main.thinking === 'off' || main.thinking === 'xhigh' || main.thinking === 'max') return false;
-      // Pi 1.1 simple-options reserves 1024 answer tokens. A clipped budget
-      // cannot distinguish the requested effort from a lower one.
-      const tokens = { minimal: 1024, low: 2048, medium: 8192, high: 16384 }[main.thinking];
-      return p.thinking.budget_tokens === tokens && p.max_tokens >= tokens + 1024;
-    }
-    const active = managedEffort.safeParse(p.messages?.at(-1)).data?.output_config.effort;
-    return p.thinking?.type === 'adaptive' && (active ?? p.output_config?.effort) === main.thinking;
+const chat = z.strictObject({
+  ...openai, messages: z.array(z.unknown()), stream_options: z.strictObject({ include_usage: z.boolean() }).optional(),
+  max_tokens: z.number().optional(), max_completion_tokens: z.number().optional(), reasoning_effort: z.string().optional(),
+  enable_thinking: z.boolean().optional(), chat_template_args: z.strictObject({ enable_thinking: z.boolean() }).optional(),
+});
+const effort = z.strictObject({ effort: z.string() });
+const managedEffort = z.strictObject({ role: z.literal('system'), content: z.tuple([]), output_config: effort });
+const messages = z.strictObject({
+  ...common, messages: z.array(z.unknown()), system: z.array(z.unknown()).optional(), betas: z.array(z.string()).optional(),
+  max_tokens: z.number(), output_config: effort.optional(),
+  thinking: z.discriminatedUnion('type', [
+    z.strictObject({ type: z.literal('disabled') }),
+    z.strictObject({ type: z.literal('enabled'), budget_tokens: z.number(), display: z.string().optional() }),
+    z.strictObject({ type: z.literal('adaptive'), display: z.string().optional(),
+      block_binding: z.strictObject({ prefix_mismatch_behavior: z.literal('drop_block') }).optional() }),
+  ]).optional(),
+});
+function confirmsChoice(payload: unknown, api: string, reasoning: boolean, compat: unknown, main: Main) {
+  const enabled = main.thinking !== 'off';
+  const expected = enabled ? main.thinking : 'none';
+  if (api === 'openai-responses' || api === 'openai-codex-responses') {
+    const p = responses.safeParse(payload).data;
+    return p?.model === main.model && (p.reasoning?.effort ?? (!reasoning ? 'none' : undefined)) === expected;
   }
-  if (typeof p.thinking === 'object' && p.thinking.type !== (enabled ? 'enabled' : 'disabled')) return false;
-  const levels = [p.reasoning_effort, p.reasoning?.effort, typeof p.thinking === 'string' ? p.thinking : undefined]
-    .filter(level => level !== undefined);
-  // A boolean switch alone cannot confirm e.g. medium rather than high.
-  if (!levels.length) return !enabled && (!reasoning || p.enable_thinking === false || p.reasoning?.enabled === false);
-  return levels.every(level => level === (enabled ? main.thinking : 'none'));
+  if (api === 'openai-completions') {
+    const p = chat.safeParse(payload).data;
+    if (p?.model !== main.model) return false;
+    const format = compat && typeof compat === 'object' && 'thinkingFormat' in compat ? compat.thinkingFormat : 'openai';
+    if (format === 'baseten') {
+      if (p.chat_template_args?.enable_thinking !== enabled || p.enable_thinking !== undefined) return false;
+    } else if (format === 'qwen') {
+      if (p.enable_thinking !== enabled || p.chat_template_args !== undefined) return false;
+    } else if (format !== 'openai' || p.enable_thinking !== undefined || p.chat_template_args !== undefined) return false;
+    // Boolean-only adapters cannot distinguish medium from high.
+    return p.reasoning_effort === expected || (!enabled && !p.reasoning_effort && (!reasoning || format !== 'openai'));
+  }
+  if (api !== 'anthropic-messages') return false;
+  const p = messages.safeParse(payload).data;
+  if (p?.model !== main.model) return false;
+  if (p.thinking?.type === 'adaptive') {
+    // Pi's managed Messages encoding fixes the prefix at high. The trailing
+    // system block, not historical levels or that prefix, sets this request.
+    if (compat && typeof compat === 'object' && 'supportsMidConvoEffort' in compat && compat.supportsMidConvoEffort === true) {
+      return p.output_config?.effort === 'high' && managedEffort.safeParse(p.messages.at(-1)).data?.output_config.effort === main.thinking;
+    }
+    return p.output_config?.effort === main.thinking && !p.thinking.block_binding;
+  }
+  if (p.output_config) return false;
+  if (!enabled) return p.thinking?.type === 'disabled' || (!reasoning && !p.thinking);
+  if (p.thinking?.type !== 'enabled' || main.thinking === 'off' || main.thinking === 'xhigh' || main.thinking === 'max') return false;
+  // Pi 1.1 reserves 1024 answer tokens. Never accept a clipped legacy budget.
+  const tokens = { minimal: 1024, low: 2048, medium: 8192, high: 16384 }[main.thinking];
+  return p.thinking.budget_tokens === tokens && p.max_tokens >= tokens + 1024;
 }
 
 // Pi owns both the agent loop and the physical requests. Never resubmit a prompt,
@@ -84,7 +120,11 @@ export function registerMain(pi: ExtensionAPI, main: Main) {
   const providers = main.route.map(entry => {
     if ('pi_provider' in entry) return entry.pi_provider;
     const provider = 'exo-main-api-' + createHash('sha256').update(entry.name).digest('hex').slice(0, 24);
-    pi.registerProvider(provider, { api: entry.api, baseUrl: entry.base_url, apiKey: '$' + entry.api_key_env, models: [model] });
+    // Borrow only the installed Pi catalog's capabilities, never its endpoint or auth.
+    const known = entry.api === 'anthropic-messages' ? Object.values(ANTHROPIC_MODELS).find(m => m.id === main.model) : undefined;
+    const physical = known ? { ...model, maxTokens: known.maxTokens, contextWindow: known.contextWindow,
+      thinkingLevelMap: known.thinkingLevelMap, reasoning: known.reasoning, compat: known.compat } : model;
+    pi.registerProvider(provider, { api: entry.api, baseUrl: entry.base_url, apiKey: '$' + entry.api_key_env, models: [physical] });
     return provider;
   });
   let ctx: ExtensionContext | undefined;
@@ -122,7 +162,11 @@ export function registerMain(pi: ExtensionAPI, main: Main) {
           const physical = registry.find(provider, main.model);
           const label = entry.name + ': ';
           active = label;
+          // Pi merges sampling overrides last. A matching effort field cannot
+          // certify a capability the adapter explicitly disclaims.
           if (physical?.provider !== provider || physical.id !== main.model ||
+            (physical.api === 'openai-completions' && physical.compat && 'supportsReasoningEffort' in physical.compat &&
+              !physical.compat.supportsReasoningEffort && main.thinking !== 'off') ||
             !['openai-responses','openai-codex-responses','openai-completions','anthropic-messages'].includes(physical.api) || !getSupportedThinkingLevels(physical).includes(main.thinking) ||
             ('api' in entry && (physical.api !== entry.api || physical.baseUrl !== entry.base_url))) {
             stop(label + 'Pi cannot confirm ' + main.model + ' at ' + main.thinking); return;
@@ -136,6 +180,7 @@ export function registerMain(pi: ExtensionAPI, main: Main) {
           let rejection = '';
           let sent = false;
           const { api, baseUrl, reasoning } = physical;
+          const compat = structuredClone(physical.compat);
           const outcome = { uncertain: false, mismatch: false, confirmed: false };
           // Capture the HTTP result, not an error string which could quote arbitrary provider text.
           // Refuse redirects and opaque retries. Timeouts and lost responses do not prove non-execution.
@@ -171,7 +216,7 @@ export function registerMain(pi: ExtensionAPI, main: Main) {
               const replacement = await options?.onPayload?.(payload, model);
               const final = replacement === undefined ? payload : replacement;
               if (model.provider !== provider || model.id !== main.model || model.api !== api || model.baseUrl !== baseUrl ||
-                !confirmsChoice(before, api, reasoning, main) || !isDeepStrictEqual(before, final)) throw Error('Pi request settings changed');
+                !isDeepStrictEqual(compat, model.compat) || !confirmsChoice(before, api, reasoning, compat, main) || !isDeepStrictEqual(before, final)) throw Error('Pi request settings changed');
               outcome.confirmed = true;
               outcome.mismatch = false;
               return before;
