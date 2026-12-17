@@ -1,41 +1,78 @@
 import { createHash } from 'node:crypto';
+import { isDeepStrictEqual } from 'node:util';
 import { z } from 'zod';
 import { createAssistantMessageEventStream, getSupportedThinkingLevels, type AssistantMessage } from '@earendil-works/pi-ai';
 import type { ExtensionAPI, ExtensionContext } from '@earendil-works/pi-coding-agent';
 import type { Main } from './main-settings.ts';
 
-// A status may rule out execution (auth, rate limiting). A gateway outage alone
-// cannot: it could have lost a completed upstream response. Provider text can
-// veto a retry, never authorize one, and is not part of a diagnostic.
-// Only a provider's explicit overload rejection qualifies, not a generic
-// service_unavailable from a gateway. Extra fields (e.g. usage) fail closed.
-const overload = z.strictObject({
+// Pi can discard usage when translating HTTP errors. Only accept a machine-only
+// admission rejection at the matching status. Prose, usage, output and unknown
+// fields can contradict it; never infer non-execution from provider wording.
+const admission = z.strictObject({
   type: z.literal('error').optional(), request_id: z.string().optional(),
-  error: z.strictObject({ type: z.literal('overloaded_error'), message: z.string() }),
+  error: z.strictObject({ type: z.string(), code: z.string().optional(), message: z.string().optional() }),
 });
-const terminal = /policy|refus|safety|invalid.request|content.filter|cancel|aborted|outcome unknown/i;
-async function rejectedBeforeExecution(response: Response) {
-  if (![401, 429, 503, 529].includes(response.status)) return '';
-  const text = await response.clone().text();
-  if (terminal.test(text)) return '';
-  if (response.status === 401) return 'credentials unavailable';
-  if (response.status === 429) return 'limited';
-  let body: unknown;
-  try { body = JSON.parse(text); } catch { return ''; }
-  return overload.safeParse(body).success ? 'unavailable' : '';
+async function rejectedBeforeExecution(response: Response, api: string) {
+  if (![401, 429, 503].includes(response.status) || !/^application\/json(?:;|$)/i.test(response.headers.get('content-type') ?? '')) return '';
+  const body: unknown = await response.clone().json().catch(() => null);
+  const parsed = admission.safeParse(body);
+  if (!parsed.success) return undefined;
+  const { type, code, message } = parsed.data.error;
+  if (message) return '';
+  // RFC 9110 15.5.2: 401 means the request was not applied for lack of credentials.
+  if (response.status === 401 && type === 'authentication_error' && !code) return 'credentials unavailable';
+  // https://platform.claude.com/docs/en/api/errors : the enforced spend cap
+  // pauses access. A generic 429 or overload alone does not establish that.
+  if (api === 'anthropic-messages') return response.status === 429 && type === 'rate_limit_error' &&
+    code === 'enforced_spend_limit_reached' ? 'limited' : '';
+  if (api !== 'openai-responses' && api !== 'openai-completions') return '';
+  // https://developers.openai.com/api/docs/guides/rate-limits : for streaming
+  // requests these HTTP errors are pre-stream admission decisions. The specific
+  // codes identify traffic throttling, a closed billing gate or capacity denial,
+  // not a gateway timeout or an error event inside an accepted stream.
+  if (response.status === 503 && type === 'service_unavailable_error' && code === 'server_is_overloaded') return 'unavailable';
+  if (response.status !== 429 || !code) return '';
+  if (type === 'rate_limit_error' && ['rate_limit_exceeded', 'slow_down'].includes(code)) return 'limited';
+  if (type === 'insufficient_quota' && ['credit_balance_exhausted', 'project_spend_limit_exceeded', 'organization_spend_limit_exceeded'].includes(code)) return 'limited';
+  return '';
 }
 
-// Pi extensions may replace the final payload. Keep provider-specific encodings
-// (including thinking budgets), but never let a hook change the confirmed pair.
-function wireChoice(payload: unknown) {
-  if (!payload || typeof payload !== 'object') return undefined;
-  return JSON.stringify({
-    model: 'model' in payload ? payload.model : undefined,
-    reasoning: 'reasoning' in payload ? payload.reasoning : undefined,
-    effort: 'reasoning_effort' in payload ? payload.reasoning_effort : undefined,
-    thinking: 'thinking' in payload ? payload.thinking : undefined,
-    output: 'output_config' in payload ? payload.output_config : undefined,
-  });
+// Pi owns these SDK payloads, whose fields vary by adapter. Project the
+// explicit controls only to establish the requested level; the hook check
+// below compares the full, unprojected payload (including nested controls).
+const effort = z.object({ effort: z.string().optional(), enabled: z.boolean().optional() });
+const wire = z.object({
+  model: z.string(), stream: z.literal(true), enable_thinking: z.boolean().optional(), reasoning_effort: z.string().optional(),
+  reasoning: effort.optional(), thinking: z.union([z.string(), z.object({ type: z.string(), budget_tokens: z.number().optional() })]).optional(),
+  max_tokens: z.number().optional(), output_config: effort.optional(), messages: z.array(z.unknown()).optional(),
+});
+const managedEffort = z.object({ role: z.literal('system'), output_config: effort });
+function confirmsChoice(payload: unknown, api: string, reasoning: boolean, main: Main) {
+  const parsed = wire.safeParse(payload);
+  if (!parsed.success || parsed.data.model !== main.model) return false;
+  const p = parsed.data, enabled = main.thinking !== 'off';
+  if (p.enable_thinking !== undefined && p.enable_thinking !== enabled) return false;
+  if (p.reasoning?.enabled !== undefined && p.reasoning.enabled !== enabled) return false;
+  if (api === 'anthropic-messages') {
+    if (typeof p.thinking === 'string') return false;
+    if (!enabled) return !reasoning || p.thinking?.type === 'disabled';
+    // Pi encodes older Claude levels as token budgets, not effort strings.
+    if (p.thinking?.type === 'enabled') {
+      if (!p.max_tokens || main.thinking === 'off' || main.thinking === 'xhigh' || main.thinking === 'max') return false;
+      // Pi 1.1 simple-options reserves 1024 answer tokens. A clipped budget
+      // cannot distinguish the requested effort from a lower one.
+      const tokens = { minimal: 1024, low: 2048, medium: 8192, high: 16384 }[main.thinking];
+      return p.thinking.budget_tokens === tokens && p.max_tokens >= tokens + 1024;
+    }
+    const active = managedEffort.safeParse(p.messages?.at(-1)).data?.output_config.effort;
+    return p.thinking?.type === 'adaptive' && (active ?? p.output_config?.effort) === main.thinking;
+  }
+  if (typeof p.thinking === 'object' && p.thinking.type !== (enabled ? 'enabled' : 'disabled')) return false;
+  const levels = [p.reasoning_effort, p.reasoning?.effort, typeof p.thinking === 'string' ? p.thinking : undefined]
+    .filter(level => level !== undefined);
+  // A boolean switch alone cannot confirm e.g. medium rather than high.
+  if (!levels.length) return !enabled && (!reasoning || p.enable_thinking === false || p.reasoning?.enabled === false);
+  return levels.every(level => level === (enabled ? main.thinking : 'none'));
 }
 
 // Pi owns both the agent loop and the physical requests. Never resubmit a prompt,
@@ -85,32 +122,37 @@ export function registerMain(pi: ExtensionAPI, main: Main) {
           const physical = registry.find(provider, main.model);
           const label = entry.name + ': ';
           active = label;
-          if (physical?.provider !== provider || physical.id !== main.model || physical.api === 'pi-virtual' ||
-            physical.api === main.api || !getSupportedThinkingLevels(physical).includes(main.thinking) ||
+          if (physical?.provider !== provider || physical.id !== main.model ||
+            !['openai-responses','openai-codex-responses','openai-completions','anthropic-messages'].includes(physical.api) || !getSupportedThinkingLevels(physical).includes(main.thinking) ||
             ('api' in entry && (physical.api !== entry.api || physical.baseUrl !== entry.base_url))) {
             stop(label + 'Pi cannot confirm ' + main.model + ' at ' + main.thinking); return;
           }
           if (signal?.aborted) { stop(label + 'cancelled'); return; }
+          // No credential means no request has been dispatched to this provider.
           if (('api_key_env' in entry && !process.env[entry.api_key_env]) || !registry.hasConfiguredAuth(physical)) {
             attempts.push(label + 'credentials unavailable');
             continue;
           }
           let rejection = '';
           let sent = false;
-          const outcome = { uncertain: false, mismatch: false };
+          const { api, baseUrl, reasoning } = physical;
+          const outcome = { uncertain: false, mismatch: false, confirmed: false };
           // Capture the HTTP result, not an error string which could quote arbitrary provider text.
           // Refuse redirects and opaque retries. Timeouts and lost responses do not prove non-execution.
           const request: typeof fetch = async (input, init) => {
+            if (!outcome.confirmed) { outcome.mismatch = true; throw Error('Pi did not confirm the request'); }
             if (sent) { rejection = ''; throw Error('Duplicate request blocked'); }
             sent = true;
             try {
               const response = await fetch(input, { ...init, redirect: 'error' });
-              outcome.uncertain = response.ok || response.status >= 500;
-              rejection = await rejectedBeforeExecution(response);
+              const reason = await rejectedBeforeExecution(response, api);
+              outcome.uncertain = response.ok || response.status >= 500 || reason === undefined;
+              rejection = reason ?? '';
               return response;
             } catch (error) {
               outcome.uncertain = true;
               const cause = error instanceof Error ? error.cause : undefined;
+              // DNS resolution failed or the TCP connection was refused before sending HTTP.
               if (cause instanceof Error && 'code' in cause && ['ECONNREFUSED','ENOTFOUND','EAI_AGAIN'].includes(String(cause.code))) {
                 rejection = 'connection unavailable';
               }
@@ -122,23 +164,27 @@ export function registerMain(pi: ExtensionAPI, main: Main) {
             ...(signal && { signal }), ...(options?.reasoning && { reasoning: options.reasoning }), maxRetries: 0, transport: 'sse', fetch: request,
             ...(options?.sessionId && { sessionId: options.sessionId }),
             async onPayload(payload, model) {
-              const before = wireChoice(payload);
+              // A provider can encode thinking anywhere, including nested messages.
+              // Compare the entire Pi request and send only our detached snapshot.
+              outcome.mismatch = true;
+              const before: unknown = structuredClone(payload);
               const replacement = await options?.onPayload?.(payload, model);
               const final = replacement === undefined ? payload : replacement;
-              if (wireChoice(final) !== before || (final && typeof final === 'object' && 'model' in final && final.model !== main.model)) {
-                outcome.mismatch = true;
-                throw Error('Pi request settings changed');
-              }
-              return replacement;
+              if (model.provider !== provider || model.id !== main.model || model.api !== api || model.baseUrl !== baseUrl ||
+                !confirmsChoice(before, api, reasoning, main) || !isDeepStrictEqual(before, final)) throw Error('Pi request settings changed');
+              outcome.confirmed = true;
+              outcome.mismatch = false;
+              return before;
             },
           });
           let advance = false;
           for await (const event of events) {
+            if (outcome.mismatch || !outcome.confirmed) { stop(label + 'Pi cannot confirm ' + main.model + ' at ' + main.thinking); return; }
             if (event.type === 'error') {
-              if (outcome.mismatch) { stop(label + 'Pi cannot confirm ' + main.model + ' at ' + main.thinking); return; }
-              const message = event.error.errorMessage ?? '';
-              if (locked === undefined && rejection && !event.error.content.length && !event.error.usage.totalTokens && !signal?.aborted && event.reason !== 'aborted' &&
-                !terminal.test(message)) {
+              const { usage, content } = event.error;
+              if (locked === undefined && rejection && !content.length && !signal?.aborted && event.reason !== 'aborted' &&
+                !event.error.responseId && !event.error.deferred && !event.error.rawStopReason &&
+                !usage.reasoning && !usage.cacheWrite1h && usage.cost.total === 0 && usage.totalTokens === 0 && usage.input === 0 && usage.output === 0 && usage.cacheRead === 0 && usage.cacheWrite === 0) {
                 attempts.push(label + rejection);
                 advance = true;
                 break;

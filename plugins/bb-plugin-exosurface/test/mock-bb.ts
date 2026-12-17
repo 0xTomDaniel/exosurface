@@ -71,14 +71,19 @@ export default function optchat(pi){
   const messages=e.messages.filter(m=>m.role!=='custom'||told(m));
   return {messages:[...messages.filter(m=>m.role==='system'),...messages.filter(m=>m.role!=='system')]};});
  // Opus and Sol (state.ts EXO_MODELS, the models picked in BB), each answered by this offline stream.
- for(const[provider,id]of[['anthropic','claude-opus-5-5'],['openai-codex','gpt-6.1-sol']])pi.registerProvider(provider,{baseUrl:'http://fixture.invalid',apiKey:'fixture-not-a-secret',api:'exo-fixture-'+provider,
+ for(const[provider,id]of[['anthropic','claude-opus-5-5'],['openai-codex','gpt-6.1-sol']])pi.registerProvider(provider,{baseUrl:'http://fixture.invalid',apiKey:'fixture-not-a-secret',api:provider==='anthropic'?'anthropic-messages':'openai-codex-responses',
   models:[{id,name:'fixture',reasoning:true,input:['text'],cost:{input:0,output:0,cacheRead:0,cacheWrite:0},contextWindow:200000,maxTokens:8192}],
-  streamSimple:(model,context)=>{const stream=createAssistantMessageEventStream();
+  streamSimple:(model,context,options)=>{const stream=createAssistantMessageEventStream();
    const message={role:'assistant',api:model.api,provider:model.provider,model:model.id,content:[],timestamp:Date.now(),stopReason:'stop',usage:{input:0,output:0,cacheRead:0,cacheWrite:0,totalTokens:0,cost:{input:0,output:0,cacheRead:0,cacheWrite:0,total:0}}};
+   void(async()=>{
+   const effort=options?.reasoning;
+   const controls=provider==='anthropic'?(effort?{thinking:{type:'adaptive'},output_config:{effort}}:{thinking:{type:'disabled'}}):{reasoning:{effort:effort??'none'}};
+   try{await options?.onPayload?.({model:model.id,stream:true,messages:context.messages,...controls},model);}
+   catch{message.stopReason='error';stream.push({type:'error',reason:'error',error:message});stream.end();return;}
    appendFileSync(join(process.env.OPTCHAT_HOME,'model-requests.jsonl'),JSON.stringify({profile:pi.getFlag('optchat-profile'),messages:context.messages,started:started.splice(0)})+'\\n');
    // Anthropic refuses a request that ends with Exo's own message (assistant prefill): so does this model.
    if(context.messages.at(-1)?.role==='assistant'){message.stopReason='error';message.errorMessage='400 This model does not support assistant message prefill. The conversation must end with a user message.';stream.push({type:'start',partial:message});stream.push({type:'error',reason:'error',error:message});stream.end();return stream;}
-   void(async()=>{// The person's messages, without the per-request page-state context the pages extension adds as a user message.
+   // The person's messages, without the per-request page-state context the pages extension adds as a user message.
     const textOf=m=>typeof m.content==='string'?m.content:(m.content??[]).filter(p=>p.type==='text').map(p=>p.text).join('');
     // Nor the pages extension's refusal of a words-only ending (spec E11): the person's latest message stays the one answered.
     const messages=context.messages.filter(m=>!(m.role==='user'&&(textOf(m).startsWith('Machine state of the surface')||textOf(m).startsWith('Your words were not shown'))));

@@ -15,8 +15,16 @@ const requestBody = z.strictObject({
   tools: z.array(z.unknown()).optional(), include: z.array(z.string()).optional(),
 });
 
+const chatBody = z.strictObject({
+  model: z.string(), messages: z.array(z.unknown()), stream: z.boolean(),
+  stream_options: z.strictObject({ include_usage: z.boolean() }).optional(),
+  tools: z.array(z.unknown()).optional(), store: z.boolean().optional(),
+  max_completion_tokens: z.number().optional(), max_tokens: z.number().optional(),
+  enable_thinking: z.boolean(), reasoning_effort: z.string().optional(),
+});
+const mainBody = z.union([requestBody, chatBody]);
 export function mainModelHttp() {
-  return fakeModelHttp(raw => requestBody.parse(JSON.parse(raw)));
+  return fakeModelHttp(raw => mainBody.parse(JSON.parse(raw)));
 }
 
 export type ModelRequest<Body> = { path: string; authorization?: string | undefined; body: Body };
@@ -24,7 +32,7 @@ export type ModelRequest<Body> = { path: string; authorization?: string | undefi
 // validates the pinned Responses API shape before recording or answering it.
 export async function fakeModelHttp<Body extends { model: string }>(parse: (raw: string) => Body) {
   const requests: ModelRequest<Body>[] = [];
-  const state: { reply: string; fail?: number; hold?: boolean; partial?: boolean; failure?: string; failureType?: string; disconnect?: boolean; toolThenLimit?: boolean } = { reply: 'Fake name' };
+  const state: { reply: string; fail?: number; hold?: boolean; partial?: boolean; failure?: string; failureType?: string; failureCode?: string; usage?: { input_tokens: number; output_tokens: number }; disconnect?: boolean; toolThenLimit?: boolean } = { reply: 'Fake name' };
   const held: (() => void)[] = [];
   const server: Server = createServer((req, res) => {
     let raw = '';
@@ -34,11 +42,19 @@ export async function fakeModelHttp<Body extends { model: string }>(parse: (raw:
       requests.push({ path: req.url ?? '', authorization: req.headers.authorization, body });
       if (state.disconnect) { res.destroy(); return; }
       const answer = () => {
-      if (state.fail) { res.writeHead(state.fail, { 'content-type': 'application/json' }); res.end(JSON.stringify({ error: { type: state.failureType, message: state.failure ?? 'fake model refused' } })); return; }
+      if (state.fail) {
+        res.writeHead(state.fail, { 'content-type': 'application/json' });
+        res.end(JSON.stringify({ error: { type: state.failureType, code: state.failureCode, message: state.failure }, usage: state.usage, request_id: 'secret-marker' }));
+        return;
+      }
       res.writeHead(200, { 'content-type': 'text/event-stream' });
       const text = state.reply;
       const sse = (event: string, data: object) => res.write(`event: ${event}\ndata: ${JSON.stringify({ type: event, ...data })}\n\n`);
-      if ((req.url ?? '').includes('/messages')) {
+      if ((req.url ?? '').includes('/chat/completions')) {
+        const chunk = { id: 'chatcmpl-test', model: body.model, object: 'chat.completion.chunk', created: 1 };
+        res.write('data: ' + JSON.stringify({ ...chunk, choices: [{ index: 0, delta: { role: 'assistant', content: text }, finish_reason: null }] }) + '\n\n');
+        res.write('data: ' + JSON.stringify({ ...chunk, choices: [{ index: 0, delta: {}, finish_reason: 'stop' }] }) + '\n\ndata: [DONE]\n\n');
+      } else if ((req.url ?? '').includes('/messages')) {
         sse('message_start', { message: { id: 'msg_fake', type: 'message', role: 'assistant', model: body.model, content: [], stop_reason: null, usage: { input_tokens: 10, output_tokens: 0 } } });
         sse('content_block_start', { index: 0, content_block: { type: 'text', text: '' } });
         sse('content_block_delta', { index: 0, delta: { type: 'text_delta', text } });
@@ -54,7 +70,7 @@ export async function fakeModelHttp<Body extends { model: string }>(parse: (raw:
           sse('response.function_call_arguments.delta', { output_index: 0, item_id: item.id, delta: '{}' });
           sse('response.output_item.done', { output_index: 0, item });
           sse('response.completed', { response: { id: 'resp_read', status: 'completed', model, output: [item] } });
-          state.toolThenLimit = false; state.fail = 429; state.failure = 'rate limited';
+          state.toolThenLimit = false; state.fail = 429; state.failureType = 'rate_limit_error'; state.failureCode = 'rate_limit_exceeded';
           res.end(); return;
         }
         const item = { id: 'msg_fake', type: 'message', role: 'assistant', status: 'completed', content: [{ type: 'output_text', text, annotations: [] }] };
