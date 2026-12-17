@@ -21,7 +21,7 @@ try {
   for (const file of ['build.mjs','build-runtime.mjs']) await run(process.execPath, [file], { cwd, env, timeout: 30000 });
   const result = await run(process.execPath, ['--experimental-transform-types','--test','--test-concurrency=2','--test-timeout=120000',
     'test/native-routing.test.ts','test/configured-main.test.ts','test/main-routing.test.ts','test/settings.test.ts','test/new-surface.test.ts'], { cwd, env, timeout: 240000 });
-  report = result.stdout.split('\n').filter(line => /^(ok |# (pass|fail|Pi mismatch|Stale BB|rate limited|recovered|partial|refused|cancelled|exhausted)[: ])/.test(line)).join('\n');
+  report = result.stdout.split('\n').filter(line => /^(ok |# (routing|pass|fail|Pi mismatch|Stale BB|rate limited|recovered|partial|refused|cancelled|exhausted)[: ])/.test(line)).join('\n');
 } catch (error) {
   report = 'Offline demonstration failed. Check the frozen pnpm cache and run the routing tests locally.';
   console.error(error);

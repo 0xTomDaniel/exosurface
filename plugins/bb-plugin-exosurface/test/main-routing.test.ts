@@ -64,7 +64,7 @@ void test('Pi RPC: named API to Pi login on 429, recovery, refusal, partial and 
   await turn('refused', [3,1], /Studio: request rejected/);
   delete studio.state.fail; studio.state.partial = true;
   await turn('partial', [4,1], /Studio: interrupted/);
-  studio.state.partial = false; studio.state.fail = 503; studio.state.failure = 'busy'; travel.state.fail = 429; travel.state.failure = 'quota';
+  studio.state.partial = false; studio.state.fail = 503; studio.state.failureType = 'overloaded_error'; studio.state.failure = 'busy'; travel.state.fail = 429; travel.state.failure = 'quota';
   await turn('exhausted', [5,2], /Missing: credentials unavailable; Studio: unavailable; Travel account: limited/);
   await pi.send('set_thinking_level', { level: 'low' });
   events.length = 0;

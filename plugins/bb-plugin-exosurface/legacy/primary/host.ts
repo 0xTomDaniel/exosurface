@@ -12,7 +12,7 @@ import { OwnerClient } from './src/owner-client.ts';
 import { updateFeedback } from './src/overview.ts';
 import { HOME, main, pickerModels, CANONICAL_PROFILE, VAULT, load, save, binding, bindingFile, threadProfile, isBoundThread, NEW_THREAD_PROMPT } from './src/state.ts';
 import { prepareRuntime, assertNativeOwner } from './src/runtime.ts';
-import { promptWithPrimaryModel, rpcState } from './src/model-selection.ts';
+import { MainSelectionError, promptWithPrimaryModel, rpcState } from './src/model-selection.ts';
 import { consumeCanonicalInitialization, consumeAdmittedCanonicalStart } from './src/canonical-control.ts';
 import { setupStatus } from './src/canonical-setup.ts';
 
@@ -167,6 +167,13 @@ async function close(s: Session) {
 }
 // New surface (#68): the thread_new RPC's first message only bound the thread at admission; no turn reaches Pi.
 const newSurface = (s: Session, input: Input | undefined) => isBoundThread(s.threadId) && (input ?? []).map(i => i.type === 'text' ? i.text : '').join('').trim() === NEW_THREAD_PROMPT;
+function rejectTurn(s: Session, error: unknown) {
+  // A preflight failure never reaches Pi's status hook. Replace any old serving name.
+  if (error instanceof MainSelectionError)
+    updateFeedback(s.threadId, { method: 'setStatus', statusKey: 'exo-provider', statusText: error.message });
+  message(s, `[Rejected] ${error instanceof Error ? error.message : String(error)}`);
+  settle(s, 'failed');
+}
 async function selectedPrompt(s: Session, picked: unknown, input: Input, requestId?: string) {
   const send = () => prompt(s, input, requestId);
   if (!s.rpc) return send();
@@ -232,7 +239,7 @@ async function request(id: string | number, { method, p }: Call) {
     if (p.input?.length && newSurface(s, p.input)) settle(s);
     else if (p.input?.length) {
       try { await selectedPrompt(s, p.options.model, p.input); }
-      catch (error) { message(s, `[Rejected] ${error instanceof Error ? error.message : String(error)}`); settle(s, 'failed'); }
+      catch (error) { rejectTurn(s, error); }
     }
     return;
   }
@@ -248,7 +255,7 @@ async function request(id: string | number, { method, p }: Call) {
     io.sendResult(id, {});
     if (newSurface(s, p.input)) { if (p.clientRequestId) emit(s, [{ kind: 'input.accepted', clientRequestId: p.clientRequestId }]); settle(s); return; }
     try { await selectedPrompt(s, p.options.model, p.input, p.clientRequestId); }
-    catch (error) { message(s, `[Rejected] ${error instanceof Error ? error.message : String(error)}`); settle(s, 'failed'); }
+    catch (error) { rejectTurn(s, error); }
     return;
   }
   if (method === 'turn/steer') {

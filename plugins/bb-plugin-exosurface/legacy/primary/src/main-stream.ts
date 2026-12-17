@@ -3,6 +3,36 @@ import { createAssistantMessageEventStream, getSupportedThinkingLevels, type Ass
 import type { ExtensionAPI, ExtensionContext } from '@earendil-works/pi-coding-agent';
 import type { Main } from './main-settings.ts';
 
+// A status may rule out execution (auth, rate limiting). A gateway outage alone
+// cannot: it could have lost a completed upstream response. Provider text can
+// veto a retry, never authorize one, and is not part of a diagnostic.
+const terminal = /policy|refus|safety|invalid.request|content.filter|cancel|aborted|outcome unknown/i;
+async function rejectedBeforeExecution(response: Response) {
+  if (![401, 429, 503, 529].includes(response.status)) return '';
+  const text = await response.clone().text();
+  if (terminal.test(text)) return '';
+  if (response.status === 401) return 'credentials unavailable';
+  if (response.status === 429) return 'limited';
+  let body: unknown;
+  try { body = JSON.parse(text); } catch { return ''; }
+  const error = body && typeof body === 'object' && 'error' in body ? body.error : null;
+  const type = error && typeof error === 'object' && 'type' in error ? error.type : undefined;
+  return type === 'overloaded_error' || type === 'service_unavailable' ? 'unavailable' : '';
+}
+
+// Pi extensions may replace the final payload. Keep provider-specific encodings
+// (including thinking budgets), but never let a hook change the confirmed pair.
+function wireChoice(payload: unknown) {
+  if (!payload || typeof payload !== 'object') return undefined;
+  return JSON.stringify({
+    model: 'model' in payload ? payload.model : undefined,
+    reasoning: 'reasoning' in payload ? payload.reasoning : undefined,
+    effort: 'reasoning_effort' in payload ? payload.reasoning_effort : undefined,
+    thinking: 'thinking' in payload ? payload.thinking : undefined,
+    output: 'output_config' in payload ? payload.output_config : undefined,
+  });
+}
+
 // Pi owns both the agent loop and the physical requests. Never resubmit a prompt,
 // create a second user message or retry a tool continuation on a different route.
 export function registerMain(pi: ExtensionAPI, main: Main) {
@@ -18,19 +48,21 @@ export function registerMain(pi: ExtensionAPI, main: Main) {
   let ctx: ExtensionContext | undefined;
   let locked: number | undefined;
   let stopped = false;
+  let attempts: string[] = [];
   pi.on('session_start', (_event, context) => { ctx = context; });
-  pi.on('agent_settled', () => { locked = undefined; stopped = false; });
+  pi.on('agent_settled', () => { locked = undefined; stopped = false; attempts = []; });
   pi.on('cache_warming_decision', () => ({ action: 'stop' as const }));
   pi.registerProvider('exo-main', {
     api: main.api, apiKey: 'local-dispatch', baseUrl: 'http://127.0.0.1', models: [model],
     streamSimple(selected, context, options) {
       const output = createAssistantMessageEventStream();
       const signal = options?.signal;
-      const attempts: string[] = [];
+      let active = '';
       const stop = (reason: string, partial?: AssistantMessage) => {
         stopped = true;
         const stopReason = signal?.aborted || partial?.stopReason === 'aborted' ? 'aborted' : 'error';
         const errorMessage = [...attempts, reason].join('; ');
+        ctx?.ui.setStatus('exo-provider', errorMessage);
         const error: AssistantMessage = { role: 'assistant', provider: selected.provider, model: selected.id, api: selected.api,
           timestamp: Date.now(), content: partial?.content ?? [], stopReason, errorMessage,
           usage: partial?.usage ?? { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, totalTokens: 0, cost: { ...model.cost, total: 0 } } };
@@ -46,6 +78,7 @@ export function registerMain(pi: ExtensionAPI, main: Main) {
           if (!provider) { stop('Missing provider'); return; }
           const physical = registry.find(provider, main.model);
           const label = entry.name + ': ';
+          active = label;
           if (physical?.provider !== provider || physical.id !== main.model || physical.api === 'pi-virtual' ||
             physical.api === main.api || !getSupportedThinkingLevels(physical).includes(main.thinking) ||
             ('api' in entry && (physical.api !== entry.api || physical.baseUrl !== entry.base_url))) {
@@ -58,6 +91,7 @@ export function registerMain(pi: ExtensionAPI, main: Main) {
           }
           let rejection = '';
           let sent = false;
+          const outcome = { uncertain: false, mismatch: false };
           // Capture the HTTP result, not an error string which could quote arbitrary provider text.
           // Refuse redirects and opaque retries. Timeouts and lost responses do not prove non-execution.
           const request: typeof fetch = async (input, init) => {
@@ -65,13 +99,11 @@ export function registerMain(pi: ExtensionAPI, main: Main) {
             sent = true;
             try {
               const response = await fetch(input, { ...init, redirect: 'error' });
-              switch (response.status) {
-                case 401: rejection = 'credentials unavailable'; break;
-                case 429: rejection = 'limited'; break;
-                case 503: case 529: rejection = 'unavailable'; break;
-              }
+              outcome.uncertain = response.ok || response.status >= 500;
+              rejection = await rejectedBeforeExecution(response);
               return response;
             } catch (error) {
+              outcome.uncertain = true;
               const cause = error instanceof Error ? error.cause : undefined;
               if (cause instanceof Error && 'code' in cause && ['ECONNREFUSED','ENOTFOUND','EAI_AGAIN'].includes(String(cause.code))) {
                 rejection = 'connection unavailable';
@@ -81,19 +113,32 @@ export function registerMain(pi: ExtensionAPI, main: Main) {
           };
           // Do not pass dispatcher credentials or headers. Pi resolves this provider's own login.
           const events = registry.streamSimple(physical, context, {
-            ...(signal && { signal }), ...(options?.reasoning && { reasoning: options.reasoning }), maxRetries: 0, fetch: request,
-            ...(options?.sessionId && { sessionId: options.sessionId }), ...(options?.onPayload && { onPayload: options.onPayload }) });
+            ...(signal && { signal }), ...(options?.reasoning && { reasoning: options.reasoning }), maxRetries: 0, transport: 'sse', fetch: request,
+            ...(options?.sessionId && { sessionId: options.sessionId }),
+            async onPayload(payload, model) {
+              const before = wireChoice(payload);
+              const replacement = await options?.onPayload?.(payload, model);
+              const final = replacement === undefined ? payload : replacement;
+              if (wireChoice(final) !== before || (final && typeof final === 'object' && 'model' in final && final.model !== main.model)) {
+                outcome.mismatch = true;
+                throw Error('Pi request settings changed');
+              }
+              return replacement;
+            },
+          });
           let advance = false;
           for await (const event of events) {
             if (event.type === 'error') {
+              if (outcome.mismatch) { stop(label + 'Pi cannot confirm ' + main.model + ' at ' + main.thinking); return; }
               const message = event.error.errorMessage ?? '';
-              if (locked === undefined && rejection && !event.error.content.length && !signal?.aborted && event.reason !== 'aborted' &&
-                !/policy|refus|safety|invalid.request|content.filter/i.test(message)) {
+              if (locked === undefined && rejection && !event.error.content.length && !event.error.usage.totalTokens && !signal?.aborted && event.reason !== 'aborted' &&
+                !terminal.test(message)) {
                 attempts.push(label + rejection);
                 advance = true;
                 break;
               }
-              stop(label + (locked === undefined ? 'request rejected or unconfirmed' : 'interrupted'), event.error); return;
+              stop(label + (signal?.aborted || event.reason === 'aborted' ? 'cancelled' :
+                locked !== undefined || outcome.uncertain ? 'interrupted' : 'request rejected or unconfirmed'), event.error); return;
             }
             locked = index;
             if (event.type === 'done') {
@@ -108,7 +153,7 @@ export function registerMain(pi: ExtensionAPI, main: Main) {
         }
         stop('No provider available for ' + main.model);
       }
-      void run().catch(() => { stop('Pi request interrupted'); });
+      void run().catch(() => { stop(active + 'Pi request interrupted'); });
       return output;
     },
   });
