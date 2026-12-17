@@ -38,17 +38,41 @@ tone ∈ neutral|accent|good|caution|risk. Bounds: 64 components per page, depth
 /** boundName: a tab title the page holds as other than a string (an A2UI {path} binding), kept as the page holds it:
  *  written as its JSON where a name goes, and back into the tab's title when the page is rebuilt from these lines. */
 interface Line {depth:number;role:string;name?:string|undefined;boundName?:unknown;attrs:Record<string,string|true>;text?:string|undefined;children:Line[];at:number}
-// An attribute value reads bare, to the first ] (BARE_ATTR), except a value that is exactly one valid JSON string (RFC 8259:
-// only the legal escapes, no raw control character), which reads as that string. Only a line no bare reading takes may
-// read a JSON string holding a raw ] (QUOTED_ATTR).
-const JSON_STRING=String.raw`"(?:[^"\\\u0000-\u001f]|\\["\\/bfnrt]|\\u[0-9a-fA-F]{4})*"`;
-const BARE_ATTR=String.raw`\[[^\]]*\]`,QUOTED_ATTR=String.raw`\[[^\]=]*(?:=(?:\s*${JSON_STRING}\s*(?=\])|[^\]]*))?\]`;
-const READINGS=[BARE_ATTR,QUOTED_ATTR].map(attr=>({head:new RegExp(String.raw`^-\s+(\/?[a-z][a-z-]*)(?:\s+"((?:[^"\\]|\\.)*)")?((?:\s*${attr})*)\s*(?::(?:\s(.*))?)?$`),attr:new RegExp(attr,'g')}));
+const HEAD=/^-\s+(\/?[a-z][a-z-]*)(?:\s+"((?:[^"\\]|\\.)*)")?/;
+// Prefer the original boundaries (first ]). Only retry a rejected line with quoted brackets allowed.
+function fields(line:string,start:number,quoted:boolean){
+ const attrs:Record<string,string|true>={};
+ const key=/\s*\[([^\]=]*)([=\]])/y, string=/\s*("(?:[^"\\]|\\.)*")\s*\]/y;
+ let at=start;
+ for(;;){
+  key.lastIndex=at;
+  const match=key.exec(line);
+  if(!match)break;
+  const name=(match[1]??'').trim();at=key.lastIndex;
+  if(match[2]===']'){attrs[name]=true;continue;}
+  const end=line.indexOf(']',at);
+  if(end<0)return;
+  string.lastIndex=at;
+  const token=quoted?string.exec(line):null;
+  const bare=line.slice(at,end).trim();
+  const value=token?.[1]??bare;
+  if(value.startsWith('"')&&value.endsWith('"')){
+   try{
+    attrs[name]=String(JSON.parse(value));
+    at=token?string.lastIndex:end+1;
+    continue;
+   }catch{/* Invalid escapes and partial strings are bare text. */}
+  }
+  attrs[name]=bare;at=end+1;
+ }
+ const tail=/\s*(?::(?:\s(.*))?)?$/y;
+ tail.lastIndex=at;
+ const suffix=tail.exec(line);
+ return suffix?{attrs,text:suffix[1]?.trim()}:undefined;
+}
 const ID=/^[a-zA-Z0-9_-]{1,80}$/;
 const unescapeText=(s:string)=>s.replace(/\\n/g,'\n');
 const escapeText=(s:string)=>s.replace(/\r?\n/g,'\\n');
-const WHOLE_JSON=new RegExp(`^${JSON_STRING}$`);
-const attrValue=(s:string):string=>WHOLE_JSON.test(s)?String(JSON.parse(s)):s;
 // A value that would not read back as itself bare (a quote, bracket, backslash, control character, outer space, empty).
 const UNSAFE_BARE=/^$|^\s|\s$|["[\]\\\u0000-\u001f\u2028\u2029]/;
 
@@ -56,11 +80,10 @@ function parseLines(src:string,base=0):Line[]{
  const roots:Line[]=[],stack:Line[]=[];
  src.replace(/\r/g,'').split('\n').forEach((raw,i)=>{
   if(!raw.trim()||raw.trim().startsWith('#'))return;
-  const reading=READINGS.find(r=>r.head.test(raw.trim())),indent=/^ */.exec(raw)![0].length,m=reading?.head.exec(raw.trim());
-  if(!reading||!m)throw Error(`line ${String(base+i+1)}: expected "- role \\"name\\" [attrs]: text", got: ${raw.trim().slice(0,80)}`);
-  const attrs:Record<string,string|true>={};
-  for(const a of (m[3]??'').match(reading.attr)??[]){const [k,...v]=a.slice(1,-1).split('=');attrs[k.trim()]=v.length?attrValue(v.join('=').trim()):true;}
-  const node:Line={depth:indent,role:m[1],name:m[2]!==undefined?JSON.parse(`"${m[2]}"`):undefined,attrs,text:m[4]?.trim()?unescapeText(m[4].trim()):undefined,children:[],at:base+i+1};
+  const line=raw.trim(),indent=/^ */.exec(raw)![0].length,m=HEAD.exec(line);
+  const rest=m&&(fields(line,m[0].length,false)??fields(line,m[0].length,true));
+  if(!m||!rest)throw Error(`line ${String(base+i+1)}: expected "- role \\"name\\" [attrs]: text", got: ${raw.trim().slice(0,80)}`);
+  const node:Line={depth:indent,role:m[1],name:m[2]!==undefined?JSON.parse(`"${m[2]}"`):undefined,attrs:rest.attrs,text:rest.text?unescapeText(rest.text):undefined,children:[],at:base+i+1};
   while(stack.length&&stack.at(-1)!.depth>=indent)stack.pop();
   (stack.length?stack.at(-1)!.children:roots).push(node);stack.push(node);
  });

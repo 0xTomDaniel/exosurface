@@ -1,7 +1,4 @@
-// #321 rework 3 (PR #324 review, lossy-snapshot), seam rule `legacy/surface/src/snapshot-format.ts` (snapshotToA2ui):
-// an attribute value reads as main 45d3881 read it, except a value that is exactly one valid JSON string, which reads as
-// that string. A seeded corpus of timeline lines mixing quotes, backslashes (valid and invalid escapes), ], [, spaces and
-// control characters in attribute values, followed by more attributes and a detail, read by the parser against main's.
+// #321: differential against the historical parser below.
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {snapshotToA2ui,surfaceSnapshot} from '../legacy/surface/src/snapshot-format.ts';
@@ -42,6 +39,12 @@ const items=(src:string)=>snapshotToA2ui(src).flatMap(m=>'updateComponents' in m
 const read=(item:string)=>{try{return {ok:true as const,items:items(page(item))};}catch(e){return {ok:false as const,error:(e as Error).message};}};
 /** The timeline item a parsed line makes (the Timeline build in snapshot-format.ts), undefined fields dropped. */
 const item=(n:ReturnType<typeof mainLine>)=>Object.fromEntries(Object.entries({label:n.name??n.text??'',when:typeof n.attrs['when']==='string'?n.attrs['when']:undefined,detail:n.name!==undefined?n.text:undefined,state:typeof n.attrs['state']==='string'?n.attrs['state']:undefined}).filter(([,v])=>v!==undefined));
+
+void test('many quoted attributes before a malformed suffix or a bracketed time',()=>{
+ const prefix='- listitem "Inspect" '+'[x="ok"] '.repeat(64);
+ assert.throws(()=>items(page(prefix+'[when="unfinished')),/expected/);
+ assert.deepEqual(items(page(prefix+'[when="Thu] AM"] [state=next]: Fit')),[{label:'Inspect',when:'Thu] AM',state:'next',detail:'Fit'}]);
+});
 
 void test('rule (#287 item 3): over a seeded corpus, every line reads as main read it, a value that is one valid JSON string as that string',()=>{
  const r=random(321);let compared=0,json=0,redrawn=0;

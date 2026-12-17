@@ -18,7 +18,7 @@ import { waiter, settled } from '../test/wait.ts';
 import { reapOnExit } from '../test/reap.ts';
 import { required } from '../test/required.ts';
 import { ANSWERS, ASK, BAR_WORDS, CELL_WORDS, FORMATTED, PAGE, SUMMARIES, SVG_WORDS } from '../test/markdown-page.ts';
-import { ANSWERS as FLOW_ANSWERS, ASK as FLOW_ASK, NODES as FLOW_NODES, PAGE as FLOW_PAGE } from '../test/flow-page.ts';
+import { ANSWERS as FLOW_ANSWERS, ASK as FLOW_ASK, BAR, MONTHS, NODES as FLOW_NODES, PAGE as FLOW_PAGE } from '../test/flow-page.ts';
 import { ANSWERS as QUIRK_ANSWERS, ASK as QUIRK_ASK, COLUMNS as QUIRK_COLUMNS, HIGHLIGHT as QUIRK_HIGHLIGHT, ITEMS as QUIRK_ITEMS, PAGE as QUIRK_PAGE } from '../test/quirks-page.ts';
 
 const content = z.array(z.object({ type: z.string(), text: z.string().optional() }));
@@ -1409,13 +1409,13 @@ async function pageMarkdown() {
 const paintedBox = z.strictObject({ left: z.number(), top: z.number(), right: z.number(), bottom: z.number() });
 const paintedFlow = z.array(z.strictObject({ caption: z.string(), back: z.array(z.strictObject({ hits: z.array(z.string()) })), nodes: z.array(z.strictObject({
   label: z.string(), detail: z.string(), outside: z.number(), cut: z.array(z.string()), overlaps: z.array(z.string()), node: paintedBox, text: paintedBox })) }));
-type PaintedFlow = z.infer<typeof paintedFlow>[number];
+const paintedPage = z.strictObject({ flows: paintedFlow, labels: z.array(z.strictObject({ words: z.string(), cut: z.array(z.string()), overlaps: z.array(z.string()) })) });
 type Box = z.infer<typeof paintedBox>;
 /** Runs in the painted page (headless Chrome): per flow on the page in view, per node, its node box (its foreignObject's
  *  box within the node's border) against the box its label and detail text takes; the label or detail cut short (hidden
  *  overflow, a line clamp or an ellipsis that cuts text), text past the node box, and what it overlaps (its label over its
  *  detail, another node); per back edge, the nodes its path runs through. */
-async function paintedFlows(): Promise<PaintedFlow[]> {
+async function paintedFlows(): Promise<z.infer<typeof paintedPage>> {
   await document.fonts.ready;
   const box = (r: DOMRect | Box): Box => ({ left: r.left, top: r.top, right: r.right, bottom: r.bottom });
   const meet = (a: Box, b: Box) => a.left < b.right - 0.5 && b.left < a.right - 0.5 && a.top < b.bottom - 0.5 && b.top < a.bottom - 0.5;
@@ -1428,7 +1428,15 @@ async function paintedFlows(): Promise<PaintedFlow[]> {
     return [...(hides && over ? [`${what} hidden past its box`] : []), ...(clamp && clamp !== 'none' && over ? [`${what} clamped to ${clamp} lines with an ellipsis`] : []), ...(s.textOverflow === 'ellipsis' && over ? [`${what} ellipsized`] : [])];
   };
   const stage = document.querySelector('.exo-stage section[data-surface]');
-  return [...(stage?.querySelectorAll('figure.exo-flow') ?? [])].map(figure => {
+  const labels = [...(stage?.querySelectorAll('.exo-bar-label, .exo-line-label') ?? [])].map(el => {
+    const words = textOf(el), frame = (el.closest('svg') ?? el).getBoundingClientRect();
+    const cut = cutShort(el, 'label');
+    if (!words.length || words.some(r => r.left < frame.left - 0.5 || r.right > frame.right + 0.5 || r.top < frame.top - 0.5 || r.bottom > frame.bottom + 0.5)) cut.push('outside frame');
+    const neighbours = el.closest('figure')?.querySelectorAll('text, .exo-bar-label, .exo-bar-track, .exo-bar-value') ?? [];
+    const overlaps = [...neighbours].filter(other => other !== el && words.some(r => meet(r, other.getBoundingClientRect()))).map(other => other.textContent || 'track');
+    return { words: el.textContent, cut, overlaps };
+  });
+  const flows = [...(stage?.querySelectorAll('figure.exo-flow') ?? [])].map(figure => {
     const objects = [...figure.querySelectorAll('foreignObject')];
     const boxes = objects.map(fo => {
       const node = fo.querySelector('.exo-node'), s = node ? getComputedStyle(node) : undefined, scale = fo.getBoundingClientRect().width / fo.width.baseVal.value;
@@ -1456,6 +1464,7 @@ async function paintedFlows(): Promise<PaintedFlow[]> {
     });
     return { caption: figure.querySelector('figcaption')?.textContent ?? '', nodes, back };
   });
+  return { flows, labels };
 }
 /** The headless Chromium shell to paint in: the qc contract's [browser] pin where a drive sets PLAYWRIGHT_BROWSERS_PATH,
  *  else agent-browser's Playwright shells on this box, newest first; undefined when there is none. */
@@ -1527,9 +1536,15 @@ async function pageTextWhole() {
     console.log(`sent ${JSON.stringify(FLOW_ASK)}; the scripted model draws ${JSON.stringify(FLOW_PAGE)} with a flow right and a flow down`);
     await until('both flows drawn', () => (page()?.querySelectorAll('.exo-node').length ?? 0) === expected.flat().length);
     const dir = process.env['PAGE_TEXT_CAPTURE'];
-    const flows = paintedFlow.parse(await painted(chromeShell, paintedFlows, dir ? { dir, name: 'page-text-whole' } : undefined));
+    const { flows, labels } = paintedPage.parse(await painted(chromeShell, paintedFlows, dir ? { dir, name: 'page-text-whole' } : undefined));
     const px = (n: number) => n.toFixed(1), size = (b: Box) => `${px(b.right - b.left)}x${px(b.bottom - b.top)}`;
-    let ok = flows.length === expected.length;
+    const expectedLabels = [BAR, ...MONTHS];
+    let ok = flows.length === expected.length && labels.length === expectedLabels.length;
+    labels.forEach(({ words, cut, overlaps }, i) => {
+      const whole = words === expectedLabels[i] && !cut.length && !overlaps.length;
+      console.log(`chart label ${JSON.stringify(words)}: ${whole ? 'whole' : 'NOT WHOLE'}; cut: ${cut.join(', ') || 'none'}; overlaps: ${overlaps.join(', ') || 'none'}`);
+      ok &&= whole;
+    });
     flows.forEach((flow, i) => {
       console.log(`flow ${directions[i] ?? '?'} ${JSON.stringify(flow.caption)}: ${String(flow.nodes.length)} nodes, ${String(flow.back.length)} back edge(s)`);
       flow.nodes.forEach((n, j) => {
@@ -1557,8 +1572,7 @@ async function pageTextWhole() {
 
 // #321 (#287 items 3 and 4): the scripted model draws a timeline whose times Exo wrote in double quotes ([when="Thu AM"], as
 // gpt v4 and v6 repair-plan did) and a table it highlights by column index (as gpt v5 comparison did). Prints each time,
-// label and the highlighted column as the page shows them; fails on a quote character Exo did not mean (one it escaped
-// inside a value is meant) or a highlight on another column than the index Exo named.
+// label and the highlighted column as the page shows them against test/quirks-page.ts.
 async function pageQuirks() {
   const f = await liveFixture();
   writeFileSync(join(f.optchatHome, 'answers.json'), JSON.stringify(QUIRK_ANSWERS));

@@ -19,6 +19,8 @@ export const NODES = {
     ['Print and post the notices around the village', 'Shop windows, the library, the surgery and both church porches'],
   ],
 } as const;
+export const BAR = 'Community hall refurbishment costs';
+export const MONTHS = Array.from({length:16}, (_, i) => new Intl.DateTimeFormat('en-US', {month:'long', year:'numeric', timeZone:'UTC'}).format(Date.UTC(2026, i)));
 const SNAPSHOT = [
   `- region ${JSON.stringify(PAGE)} [ref=hall]:`,
   `  - heading ${JSON.stringify(PAGE)} [level=1] [ref=title]`,
@@ -31,6 +33,10 @@ const SNAPSHOT = [
   `    - listitem ${JSON.stringify(NODES.down[0][0])} [ref=draft] [to=review]: ${NODES.down[0][1]}`,
   `    - listitem ${JSON.stringify(NODES.down[1][0])} [ref=review] [to=print,draft]: ${NODES.down[1][1]}`,
   `    - listitem ${JSON.stringify(NODES.down[2][0])} [ref=print]: ${NODES.down[2][1]}`,
+  '  - figure "Budget" [chart=bar] [ref=budget]:',
+  `    - row: **${BAR}** | 120`,
+  '  - figure "Attendance" [chart=line] [ref=attendance]:',
+  ...MONTHS.map((month,i) => `    - row: *${month}* | ${String(i+1)}`),
 ].join('\n');
 /** The scripted model's answer to ASK: one update_exosurface call drawing the page. */
 export const ANSWERS = { [ASK]: `call: ${JSON.stringify({ baseRevision: 0, snapshot: SNAPSHOT })}` };
