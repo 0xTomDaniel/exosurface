@@ -41,7 +41,7 @@ export async function vaultHost(projects: Pick<BbPluginApi['sdk']['projects'], '
   return host;
 }
 export function canonicalBBNativeAdapter(threads: Pick<BbPluginApi['sdk']['threads'], 'spawn' | 'get'>, dispatchAllowed = false, projects?: Pick<BbPluginApi['sdk']['projects'], 'get'>) {
-  return canonicalNativeAdapter({ create: async (request, prompt) => threads.spawn({ projectId: request.projectId, environment: { type: 'host', ...(projects ? { hostId: await vaultHost(projects, request) } : {}), workspace: { type: 'unmanaged', path: request.vault } }, providerId: 'exo-spike', model: CANONICAL_MODEL.id, reasoningLevel: 'high', permissionMode: 'full', title: 'Exo initialization', prompt }), get: id => threads.get({ threadId: id }) }, dispatchAllowed);
+  return canonicalNativeAdapter({ create: async (request, prompt) => threads.spawn({ projectId: request.projectId, environment: { type: 'host', ...(projects ? { hostId: await vaultHost(projects, request) } : {}), workspace: { type: 'unmanaged', path: request.vault } }, providerId: 'exo-spike', model: CANONICAL_MODEL.id, reasoningLevel: CANONICAL_MODEL.defaultReasoningEffort, permissionMode: 'full', title: 'Exo initialization', prompt }), get: id => threads.get({ threadId: id }) }, dispatchAllowed);
 }
 export function canonicalSystemPorts(options: {
   localConfig: string; runtimeRoot: string; node: string;
@@ -93,9 +93,9 @@ export function canonicalSystemPorts(options: {
     async initializeSession(r) {
       const file = join(r.home, 'canonical-pi-intent.json'), old = loadIf(file);
       if (old && (old.operationId !== r.operationId || !existsSync(old.file))) throw Error('Interrupted Pi initialization outcome unknown; explicit reconciliation required');
-      const errors: string[] = [], model = primaryModelDefinition(CANONICAL_MODEL.id);
+      const errors: string[] = [], model = primaryModelDefinition();
       const args = ['--provider', model.provider, '--model', model.modelId, '--thinking', model.thinking, '--offline', '--no-extensions', '--no-mcp', '--no-skills', '--no-prompt-templates', '--no-context-files', '--no-tools', '--session-dir', join(r.optchatHome, 'pi-sessions'), '-e', r.optchat, '-e', join(options.runtimeRoot, 'dist', 'canonical-initialization.js'), '--optchat-profile', r.profile, ...(old ? ['--session', old.file] : [])];
-      const rpc = new PiRpc(r.piCli, args, r.vault, environment(r), event => { if (event.type === 'extension_error') errors.push(String(event.error)); }, () => {});
+      const rpc = new PiRpc(r.piCli, args, r.vault, { ...environment(r), EXO_SETUP_MODEL: JSON.stringify(model) }, event => { if (event.type === 'extension_error') errors.push(String(event.error)); }, () => {});
       try {
         if (!old) await rpc.send('prompt', { message: '/exosurface-initialize-session' });
         const state = await rpc.send('get_state'), result = await rpc.send('get_entries');
