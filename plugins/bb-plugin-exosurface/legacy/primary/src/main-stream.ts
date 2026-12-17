@@ -162,11 +162,14 @@ export function registerMain(pi: ExtensionAPI, main: Main) {
           const physical = registry.find(provider, main.model);
           const label = entry.name + ': ';
           active = label;
-          // Pi merges sampling overrides last. A matching effort field cannot
-          // certify a capability the adapter explicitly disclaims.
+          // Pi merges both sampling layers last. When either supplies effort,
+          // the wire field no longer proves that the adapter supports it.
+          const support = physical?.compat && 'supportsReasoningEffort' in physical.compat
+            ? physical.compat.supportsReasoningEffort : undefined;
+          const sampled = Object.hasOwn(physical?.samplingParams ?? {}, 'reasoning_effort') ||
+            Object.hasOwn(physical?.samplingParamsByThinkingLevel?.[main.thinking] ?? {}, 'reasoning_effort');
           if (physical?.provider !== provider || physical.id !== main.model ||
-            (physical.api === 'openai-completions' && physical.compat && 'supportsReasoningEffort' in physical.compat &&
-              !physical.compat.supportsReasoningEffort && main.thinking !== 'off') ||
+            (physical.api === 'openai-completions' && (sampled ? support !== true : support === false && main.thinking !== 'off')) ||
             !['openai-responses','openai-codex-responses','openai-completions','anthropic-messages'].includes(physical.api) || !getSupportedThinkingLevels(physical).includes(main.thinking) ||
             ('api' in entry && (physical.api !== entry.api || physical.baseUrl !== entry.base_url))) {
             stop(label + 'Pi cannot confirm ' + main.model + ' at ' + main.thinking); return;

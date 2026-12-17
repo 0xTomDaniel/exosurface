@@ -17,17 +17,17 @@ export async function modelRouting() {
     '[providers.Desk]\npi_provider="fixture-login"\n[providers.Unlisted]\napi="openai-responses"\napi_key_env="STUDIO"\nbase_url="' + studio.url + '"\n';
   const agent = join(f.home, 'pi-config');
   mkdirSync(join(agent, 'extensions'), { recursive: true });
-  function login(api: 'openai-responses' | 'openai-completions' | 'anthropic-messages', supportsReasoningEffort = true, template?: boolean, samplingParams?: { reasoning_effort: string }) {
+  function login(api: 'openai-responses' | 'openai-completions' | 'anthropic-messages', supportsReasoningEffort: boolean | null = true, template?: boolean, samplingParams?: { reasoning_effort: string }, provider = 'fixture-login') {
     const format = template === undefined ? 'thinkingFormat:"qwen"' : 'thinkingFormat:"baseten",chatTemplateArgs:{enable_thinking:' + String(template) + '}';
-    const compat = api === 'openai-completions' ? 'compat:{' + format + ',supportsReasoningEffort:' + String(supportsReasoningEffort) + '},' : '';
+    const compat = api === 'openai-completions' ? 'compat:{' + format + (supportsReasoningEffort === null ? '' : ',supportsReasoningEffort:' + String(supportsReasoningEffort)) + '},' : '';
     writeFileSync(join(agent, 'extensions/login.js'),
-    'export default pi => pi.registerProvider("fixture-login", {api:"' + api + '",baseUrl:"' + desk.url + '",' +
+    'export default pi => pi.registerProvider("' + provider + '", {api:"' + api + '",baseUrl:"' + desk.url + '",' +
     'oauth:{name:"Fixture",login(){throw Error()},refreshToken(){throw Error()},getApiKey(c){return c.access}},' +
     'models:[{id:"gpt-6.2-sol",name:"Fixture",reasoning:true,input:["text"],contextWindow:128000,maxTokens:8192,' + compat +
     (samplingParams ? 'samplingParams:' + JSON.stringify(samplingParams) + ',' : '') + 'cost:{input:0,output:0,cacheRead:0,cacheWrite:0}}]})');
+    writeFileSync(join(agent, 'auth.json'), JSON.stringify({ [provider]: { type: 'oauth', access: 'fixture-access', refresh: 'fixture-refresh', expires: Date.now()+600000 } }));
   }
   login('openai-responses');
-  writeFileSync(join(agent, 'auth.json'), JSON.stringify({ 'fixture-login': { type: 'oauth', access: 'fixture-access', refresh: 'fixture-refresh', expires: Date.now()+600000 } }));
   studio.state.reply = 'Studio answer'; desk.state.reply = 'Desk answer';
   const legacy = z.record(z.string(), z.unknown()).parse(JSON.parse(readFileSync(f.config, 'utf8')));
   writeFileSync(f.config, JSON.stringify({ ...legacy, models: { main: { model: 'ignored', thinking: 'low' } } }));
@@ -218,6 +218,9 @@ export async function modelRouting() {
     await session(choice + '["Desk","Studio"]', host => turn(host, 'qwen no effort control', sol, 'medium', [0,0], 'Desk: Pi cannot confirm'));
     login('openai-completions', false, undefined, { reasoning_effort: 'medium' });
     await session(choice + '["Desk","Studio"]', host => turn(host, 'unsupported sampled effort', sol, 'medium', [0,0], 'Desk: Pi cannot confirm'));
+    login('openai-completions', null, undefined, { reasoning_effort: 'medium' }, 'nvidia');
+    await session(choice + '["Desk","Studio"]', host => turn(host, 'inferred unsupported sampled effort', sol, 'medium', [0,0], 'Desk: Pi cannot confirm'),
+      definitions.replace('pi_provider="fixture-login"', 'pi_provider="nvidia"'));
     login('openai-completions', true, false);
     await session(choice + '["Desk","Studio"]', host => turn(host, 'baseten disabled', sol, 'medium', [0,0], 'Desk: Pi cannot confirm'));
     login('openai-completions', true, true);
