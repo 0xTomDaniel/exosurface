@@ -21,7 +21,7 @@ function temp(t:any){const home=mkdtempSync(join(tmpdir(),'exo-pages-'));return 
 void test('extracted snapshot grammar preserves stable refs and ordinary message conversion without A2UI runtime',()=>{
  const messages=snapshotToA2ui(source),s={revision:1,messages};
  assert.equal(moduleNodes(s,'page').find(n=>n.id==='entry')?.component,'TextField');
- assert.deepEqual(moduleNodes(s,'page').find((n):n is ButtonNode=>n.id==='send'&&n.component==='Button')?.action.event,{name:'submit',context:{entry:{path:'/entry'}}});
+ assert.deepEqual(moduleNodes(s,'page').find((n):n is ButtonNode=>n.id==='send'&&n.component==='Button')?.action.event,{name:'submit',context:{entry:{'@path':'/entry'}}});
  assert.match(surfaceSnapshot(s,'page'),/textbox "Full text" \[ref=entry\]/);
  for(const bad of [source.replace('ref=entry','ref=constructor'),source+'\n'+source,source.replace('[multiline]','[__proto__=x]'),' '.repeat(18)+'- region "Deep" [ref=deep]']) {
   if(bad===source+'\n'+source)continue; // Duplicate page is rejected at document admission, not by standalone conversion.

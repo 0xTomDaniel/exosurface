@@ -20,7 +20,7 @@ const REPO = path.resolve(SCRIPT_DIR, "../../../..");
 const CONTRACT = path.join(REPO, "qc.toml");
 const PLUGIN = path.join(REPO, "plugins", "bb-plugin-exosurface");
 /** Each mapped feature with a drive, and the demo/surfaces scenario it runs (features/<feature>.md). */
-const FEATURES: Record<string, string> = { "model-routing": "model-routing", "new-surface": "new-surface", "exo-block-sent-page": "exo-block-sent-page", "exo-block-own-page": "exo-block-own-page", "reply-through-page": "reply-through-page", "page-markdown": "page-markdown", "page-text-whole": "page-text-whole", "exo-block-markdown": "exo-block-markdown" };
+const FEATURES: Record<string, string> = { "model-routing": "model-routing", "new-surface": "new-surface", "exo-block-sent-page": "exo-block-sent-page", "exo-block-own-page": "exo-block-own-page", "reply-through-page": "reply-through-page", "page-markdown": "page-markdown", "page-text-whole": "page-text-whole", "exo-block-markdown": "exo-block-markdown", "current-page": "current-page" };
 /** One scenario's wall-clock bound, then the wait for its process group to be gone once it exited. */
 const CASE_SECONDS = 300;
 const GROUP_GONE_SECONDS = 15;
@@ -472,7 +472,7 @@ async function driveNewSurface(s: State): Promise<boolean> {
 
 /**
  * The stdout lines a page-association scenario must print, besides exit 0 (features/exo-block-sent-page.md,
- * features/exo-block-own-page.md, features/reply-through-page.md, features/page-markdown.md, features/page-text-whole.md, features/exo-block-markdown.md). Each scenario checks its own facts and exits non-zero when one fails.
+ * features/exo-block-own-page.md, features/reply-through-page.md, features/page-markdown.md, features/page-text-whole.md, features/exo-block-markdown.md, features/current-page.md). Each scenario checks its own facts and exits non-zero when one fails.
  */
 const SCENARIO_LINES: Record<string, string[]> = {
   "model-routing": [
@@ -521,7 +521,12 @@ const SCENARIO_LINES: Record<string, string[]> = {
     "table:    [[\"Item\",\"Cost\"],[\"Paint\",\"$40\"],[\"Brush\",\"$8\"]]; as expected: yes",
     "exo-block-markdown: ok",
   ],
-  "exo-block-own-page": [
+  "current-page": [
+    "heading as a heading, bold words in bold, no Markdown marks: yes",
+    "page versions stored: 2",
+    "current-page: ok",
+  ],
+ "exo-block-own-page": [
     "a new topic sent from the earlier page: page in view \"Orchard plan\"",
     "  Exo block bubble: \"draw orchard: Orchard plan\"",
     "the earlier page opened again from the page strip: page in view \"Week plan\"",

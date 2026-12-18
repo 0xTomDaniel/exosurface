@@ -21,7 +21,7 @@ after(async () => {
   else console.error(`fixture processes still running; fixture kept at ${f.root}`);
 });
 
-const CATALOG = 'https://a2ui.org/specification/v0_9/catalogs/basic/catalog.json';
+const CATALOG = 'https://a2ui.org/specification/v1_0/catalogs/basic/catalog.json';
 const pages = () => f.rpc.workspace({ deployment: 'main', cursor: null });
 const until = async (what: string, ok: () => boolean | Promise<boolean>) => { if (!(await settled(ok, 20000))) throw new Error(`timed out: ${what}`); };
 const turns = () => host.deltas('primary').filter((d: any) => d.kind === 'turn.boundary').length;
@@ -57,7 +57,7 @@ void test('a press sending a long multiline typed note: Exo\'s prompt holds all 
   surfaceId = required(drawn.messages.find((m: any) => m.createSurface)?.createSurface, 'the drawn surface').surfaceId;
   const context = Object.fromEntries(Object.keys(button.action.event.context).map(k => [k, NOTE]));
   const before = turns();
-  const pressed = await f.rpc.action({ threadId: 'primary', revision: 1, event: { version: 'v0.9.1', action: { name: button.action.event.name, surfaceId, sourceComponentId: button.id, timestamp: new Date().toISOString(), context } }, actionId: randomUUID(), metadata: { a2uiClientCapabilities: { 'v0.9.1': { supportedCatalogIds: [CATALOG] } } } });
+  const pressed = await f.rpc.action({ threadId: 'primary', revision: 1, event: { version: '1.0', action: { name: button.action.event.name, surfaceId, sourceComponentId: button.id, timestamp: new Date().toISOString(), context } }, actionId: randomUUID(), metadata: { a2uiClientCapabilities: { '1.0': { supportedCatalogIds: [CATALOG] } } } });
   assert.deepEqual(pressed, { accepted: true });
   await until('the press turn', () => turns() > before);
   const prompt = lastPrompt();
@@ -70,7 +70,7 @@ void test('a long typed note Exo hears about on the next turn (inputs changed) a
   assert.ok(surfaceId, 'needs the drawn page');
   const edited = NOTE.replace('Batch 2 review', 'Batch 2 review, second pass');
   const revision = (await pages()).revision;
-  await f.rpc.edit({ threadId: 'primary', revision, surfaceId, updates: [{ path: button.action.event.context[Object.keys(button.action.event.context)[0]].path, value: edited }], mutationId: randomUUID() });
+  await f.rpc.edit({ threadId: 'primary', revision, surfaceId, updates: [{ path: button.action.event.context[Object.keys(button.action.event.context)[0]]['@path'], value: edited }], mutationId: randomUUID() });
   const before = turns();
   host.send('primary', 'what changed?');
   await until('the turn after the edit', () => turns() > before);
@@ -85,7 +85,7 @@ void test('a press near the press bound: Exo\'s prompt holds the whole note', as
   assert.ok(long.length > 12000 && long.length < 15500, `note ${long.length} characters`);
   const revision = (await pages()).revision, before = turns();
   const context = Object.fromEntries(Object.keys(button.action.event.context).map(k => [k, long]));
-  const pressed = await f.rpc.action({ threadId: 'primary', revision, event: { version: 'v0.9.1', action: { name: button.action.event.name, surfaceId, sourceComponentId: button.id, timestamp: new Date().toISOString(), context } }, actionId: randomUUID(), metadata: { a2uiClientCapabilities: { 'v0.9.1': { supportedCatalogIds: [CATALOG] } } } });
+  const pressed = await f.rpc.action({ threadId: 'primary', revision, event: { version: '1.0', action: { name: button.action.event.name, surfaceId, sourceComponentId: button.id, timestamp: new Date().toISOString(), context } }, actionId: randomUUID(), metadata: { a2uiClientCapabilities: { '1.0': { supportedCatalogIds: [CATALOG] } } } });
   assert.deepEqual(pressed, { accepted: true });
   await until('the press turn', () => turns() > before);
   const prompt = lastPrompt();
@@ -95,7 +95,7 @@ void test('a press near the press bound: Exo\'s prompt holds the whole note', as
 void test('the page state sent with each request (the outline): a saved note too long for it is never cut silently', async () => {
   assert.ok(surfaceId, 'needs the drawn page');
   // The person saves a note on the page (edit RPC), then sends a message; the page state is what the model received with it.
-  const path = button.action.event.context[Object.keys(button.action.event.context)[0]].path;
+  const path = button.action.event.context[Object.keys(button.action.event.context)[0]]['@path'];
   async function sentWith(note: string) {
     await f.rpc.edit({ threadId: 'primary', revision: (await pages()).revision, surfaceId, updates: [{ path, value: note }], mutationId: randomUUID() });
     const before = turns();
@@ -114,11 +114,11 @@ void test('the page state sent with each request (the outline): a saved note too
 
 void test('a press or an edit over the bounds is refused in plain words; nothing is changed or sent', async () => {
   assert.ok(surfaceId, 'needs the drawn page');
-  const path = button.action.event.context[Object.keys(button.action.event.context)[0]].path;
+  const path = button.action.event.context[Object.keys(button.action.event.context)[0]]['@path'];
   const revision = (await pages()).revision, before = turns(), sent = f.sends.length, over = 'x'.repeat(16385);
   // Each value at the input bound (BB's rpc contract refuses one longer before the server); the press as a whole runs past its bound.
   const context = Object.fromEntries(Object.keys(button.action.event.context).map(k => [k, 'x'.repeat(16384)]));
-  await assert.rejects(f.rpc.action({ threadId: 'primary', revision, event: { version: 'v0.9.1', action: { name: button.action.event.name, surfaceId, sourceComponentId: button.id, timestamp: new Date().toISOString(), context } }, actionId: randomUUID(), metadata: { a2uiClientCapabilities: { 'v0.9.1': { supportedCatalogIds: [CATALOG] } } } }),
+  await assert.rejects(f.rpc.action({ threadId: 'primary', revision, event: { version: '1.0', action: { name: button.action.event.name, surfaceId, sourceComponentId: button.id, timestamp: new Date().toISOString(), context } }, actionId: randomUUID(), metadata: { a2uiClientCapabilities: { '1.0': { supportedCatalogIds: [CATALOG] } } } }),
     { message: /^This press carries \d+ characters with its typed text; a press carries at most 16384\. Nothing was sent; shorten the text and press again\.$/ });
   await assert.rejects(f.rpc.edit({ threadId: 'primary', revision, surfaceId, updates: [{ path, value: over }], mutationId: randomUUID() }),
     { message: 'The typed text is 16385 characters; a page input holds at most 16384. Nothing was changed or sent.' });
@@ -132,7 +132,7 @@ void test('a press or an edit over the bounds is refused in plain words; nothing
 
 void test('an edit whose page command is exactly 20000 units is saved; one unit more is refused in plain words, the page unchanged', async () => {
   assert.ok(surfaceId, 'needs the drawn page');
-  const path = button.action.event.context[Object.keys(button.action.event.context)[0]].path;
+  const path = button.action.event.context[Object.keys(button.action.event.context)[0]]['@path'];
   const revision = (await pages()).revision, mutationId = randomUUID();
   // The page command the edit becomes, as written to the owner:
   // {"revision":R,"surfaceId":"S","updates":[{"path":"P","value":"A"},{"path":"P","value":"B"}],"mutationId":"M","source":"edit"}
@@ -151,10 +151,10 @@ void test('an edit whose page command is exactly 20000 units is saved; one unit 
 
 void test('a press on an earlier version (bring-back) over the bounds is refused in plain words; nothing is brought back or sent', async () => {
   assert.ok(surfaceId, 'needs the drawn page');
-  const path = button.action.event.context[Object.keys(button.action.event.context)[0]].path;
+  const path = button.action.event.context[Object.keys(button.action.event.context)[0]]['@path'];
   const revision = (await pages()).revision, before = turns(), sent = f.sends.length;
   assert.ok(revision > 1, 'the page as first drawn (revision 1) is an earlier version now');
-  const press = (context: Record<string, string>) => f.rpc.action({ threadId: 'primary', revision, rewind: { surface: surfaceId, revision: 1 }, event: { version: 'v0.9.1', action: { name: button.action.event.name, surfaceId, sourceComponentId: button.id, timestamp: new Date().toISOString(), context } }, actionId: randomUUID(), metadata: { a2uiClientCapabilities: { 'v0.9.1': { supportedCatalogIds: [CATALOG] } } } });
+  const press = (context: Record<string, string>) => f.rpc.action({ threadId: 'primary', revision, rewind: { surface: surfaceId, revision: 1 }, event: { version: '1.0', action: { name: button.action.event.name, surfaceId, sourceComponentId: button.id, timestamp: new Date().toISOString(), context } }, actionId: randomUUID(), metadata: { a2uiClientCapabilities: { '1.0': { supportedCatalogIds: [CATALOG] } } } });
   const keys = Object.keys(button.action.event.context);
   // The person typed 16,385 characters into the earlier version before pressing: the bring-back carries them.
   await f.rpc.pending({ threadId: 'primary', op: 'set', version: { surface: surfaceId, revision: 1 }, updates: [{ path, value: 'x'.repeat(16385) }] });

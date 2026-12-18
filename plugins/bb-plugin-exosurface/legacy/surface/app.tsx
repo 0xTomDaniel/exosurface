@@ -3,9 +3,9 @@ import {definePluginApp,useRpc,useRealtime,useBbNavigate,useComposer} from '@get
 import type {ComposerMention} from '@get-bb/plugin-sdk/app';
 import type {PluginMessageDirectiveProps,PluginRpcResult} from '@get-bb/plugin-sdk/app';
 import {useRewind,setRewind,when,panelOf,type VersionRef} from './src/rewind-store';
-import {A2uiSurface,MarkdownContext} from '@a2ui/react/v0_9';
+import {A2uiSurface,MarkdownContext} from '@a2ui/react';
 import {renderMarkdown} from '@a2ui/markdown-it';
-import {basicCatalog} from '@a2ui/web_core/v0_9/basic_catalog';
+import {basicCatalog} from '@a2ui/web_core/catalogs/basic/v1';
 import type {rpcContract} from './server';
 import {WorkspaceView} from './src/workspace-view';
 import {deliverySchema} from './src/delivery';
@@ -98,7 +98,7 @@ function RewindView({threadId,at:ref,revision,onCurrent,onPressed}:{threadId:str
  // Edits to the earlier version become the pending bring-back (the composer shows it).
  useEffect(()=>{const v=view.current;if(!v||!meta)return;const edits=[...v.drafts.edits.values()].filter(e=>e.surfaceId===meta.surface);if(!edits.length)return;
   const t=setTimeout(()=>{rpc.call('pending',{threadId,op:'set',version:{surface:meta.surface,revision:meta.revision},updates:edits.slice(0,16).map(({path,value})=>({path,value}))}).catch(e=>setError(String(e)));},500);return()=>clearTimeout(t);},[ticks,meta]);
- press.current=async(a:PressAction)=>{if(pending||!meta)return;setPending(true);setError('');try{if((await rpc.call('action',{threadId,revision,rewind:{surface:meta.surface,revision:meta.revision},event:{version:'v0.9.1',action:a},actionId:crypto.randomUUID(),metadata:{a2uiClientCapabilities:{'v0.9.1':{supportedCatalogIds:[basicCatalog.id,exoReactCatalog.id]}}}})).accepted)onPressed();setRewind(null);}catch(e){setError(String(e));}finally{setPending(false);}};
+ press.current=async(a:PressAction)=>{if(pending||!meta)return;setPending(true);setError('');try{if((await rpc.call('action',{threadId,revision,rewind:{surface:meta.surface,revision:meta.revision},event:{version:'1.0',action:a},actionId:crypto.randomUUID(),metadata:{a2uiClientCapabilities:{'1.0':{supportedCatalogIds:[basicCatalog.id,exoReactCatalog.id]}}}})).accepted)onPressed();setRewind(null);}catch(e){setError(String(e));}finally{setPending(false);}};
  const cancel=async()=>{setRewind(null);await rpc.call('pending',{threadId,op:'clear'}).catch(()=>{});};
  const surface=meta?view.current?.processor.getSurfaces().get(meta.surface):null;
  return <div>
@@ -180,7 +180,7 @@ function SurfacePage({deployment,threadId,local,setLocal}:{deployment:'clone'|'m
   const poll=async()=>{if(stopped||inFlight)return;inFlight=true;const before=serial.current;try{const value=await getState();if(!stopped&&before===serial.current)accept(value);}catch(e){if(!stopped)setError(String(e));}finally{inFlight=false;if(!stopped){timer=setTimeout(poll,refresh?0:document.hidden?10000:5000);refresh=false;}}};
   recover.current=()=>{clearTimeout(timer);if(inFlight){refresh=true;return;}void poll();};void poll();return()=>{stopped=true;clearTimeout(timer);recover.current=()=>{};};
  },[rpc]);
- send.current=async(a:PressAction)=>{const v=view.current,s=stateRef.current;if(!v||!s?.threadId||pending||s.streaming||v.preview||v.committed?.incomplete)return;setPending(true);setError('');try{if((await rpc.call('action',{threadId:s.threadId,revision:v.committed?.revision??0,event:{version:'v0.9.1',action:a},actionId:crypto.randomUUID(),metadata:{a2uiClientCapabilities:{'v0.9.1':{supportedCatalogIds:[basicCatalog.id,exoReactCatalog.id]}}}})).accepted)toTop();}catch(e){setError(String(e));}finally{setPending(false);}};
+ send.current=async(a:PressAction)=>{const v=view.current,s=stateRef.current;if(!v||!s?.threadId||pending||s.streaming||v.preview||v.committed?.incomplete)return;setPending(true);setError('');try{if((await rpc.call('action',{threadId:s.threadId,revision:v.committed?.revision??0,event:{version:'1.0',action:a},actionId:crypto.randomUUID(),metadata:{a2uiClientCapabilities:{'1.0':{supportedCatalogIds:[basicCatalog.id,exoReactCatalog.id]}}}})).accepted)toTop();}catch(e){setError(String(e));}finally{setPending(false);}};
  const v=view.current,busy=pending||state?.streaming||!!v?.preview||v?.committed?.incomplete;
  // The page in view: its Exo block shows its own latest turn (#134), and a send from the input is on it (E10).
  const inView=!rewind&&v?.displayed?stagePlan(moduleIds(v.displayed),v.displayed.layout,local)?.focus:undefined;

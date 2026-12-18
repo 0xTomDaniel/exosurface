@@ -78,7 +78,7 @@ export function retirement(current:Snapshot|null,messages:unknown[],layout:Delta
   if(next&&ids.length<=MAX_SURFACES&&bytes<=MAX_BYTES*0.9)return {messages:all,retired};
   const keep=new Set([...protect,...(current?.kept??[]),...(next?.layout?.focus?[next.layout.focus]:[]),...(next?.layout?.beside??[])]);
   const victim=ids.find(id=>!keep.has(id)&&!retired.includes(id));if(!victim){if(next)return {messages:all,retired};throw Error('Canvas bound exceeded by the surfaces in this call alone; split it into smaller surfaces');}
-  retired.push(victim);all=[...all,{version:'v0.9.1',deleteSurface:{surfaceId:victim}}];
+  retired.push(victim);all=[...all,{version:'1.0',deleteSurface:{surfaceId:victim}}];
  }
  throw Error('Retirement did not converge');
 }

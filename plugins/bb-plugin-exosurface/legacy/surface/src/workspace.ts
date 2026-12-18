@@ -1,7 +1,8 @@
-// Bounded generative vocabulary over the REAL A2UI v0.9 Basic Catalog.
+// Bounded generative vocabulary over the REAL A2UI 1.0 Basic Catalog.
 // Surface identifiers, count, order, composition and event names are model-chosen.
-import {MessageProcessor, STRICT_VALIDATION, DataModel} from '@a2ui/web_core/v0_9';
-import {basicCatalog} from '@a2ui/web_core/v0_9/basic_catalog';
+import {MessageProcessor, STRICT_VALIDATION, DataModel} from '@a2ui/web_core/v1_0';
+import {basicCatalog} from '@a2ui/web_core/catalogs/basic/v1';
+import {currentMessage,boundPath as bindingPath} from '../../../src/page-messages.ts';
 import {z} from 'zod';
 import {EXO_CATALOG,EXO_COMPONENTS,exoApiCatalog,checkExoComponent} from './exo-catalog.ts';
 import {nextLayout} from './stage.ts';
@@ -17,29 +18,30 @@ export const MAX_ACTION_UNITS=16384;
 const atom=z.union([z.string().max(MAX_ACTION_UNITS),z.number().finite(),z.boolean(),z.array(z.string().max(160)).max(24)]);
 export const actionSchema=z.object({name:identifier,surfaceId:identifier,sourceComponentId:identifier,timestamp:z.string().datetime(),context:z.record(identifier,atom)}).strict();
 export type PressAction=z.infer<typeof actionSchema>;
-// A2UI v0.9 page messages, typed where a snapshot or delta message enters. Local, not the renderer's, so they outlive
+// A2UI page messages, typed where a snapshot or delta message enters; read as A2UI 1.0 (page-messages M3: one stored in v0.9
+// or v0.9.1 is turned into 1.0 as it is read, never rewritten). Local, not the renderer's, so they outlive
 // the A2UI 1.0 upgrade (#234). Components and data stay open here: the checks below and the catalogs bound them.
 export const isRecord=(v:unknown):v is Record<string,unknown>=>typeof v==='object'&&v!==null&&!Array.isArray(v);
 // One component: any object, its props open (the catalogs check them). Named here are the props the surface reads.
 export interface PageComponent {[prop:string]:unknown;id?:unknown;component?:unknown;child?:unknown;children?:unknown;tabs?:unknown;action?:unknown;value?:unknown;options?:unknown;label?:unknown;text?:unknown;variant?:unknown;min?:unknown;max?:unknown;title?:unknown;summary?:unknown;tone?:unknown;detail?:unknown;progress?:unknown;items?:unknown;caption?:unknown;columns?:unknown;highlightColumn?:unknown;rows?:unknown;kind?:unknown;points?:unknown;unit?:unknown;nodes?:unknown;edges?:unknown;direction?:unknown;open?:unknown;displayStyle?:unknown}
 // Each message carries exactly one operation; the others are absent, so a truthy check narrows the union.
 interface Ops {createSurface?:never;updateComponents?:never;updateDataModel?:never;deleteSurface?:never}
-type Op<K extends keyof Ops,V>=Omit<Ops,K>&{version:'v0.9'|'v0.9.1'}&Record<K,V>;
+type Op<K extends keyof Ops,V>=Omit<Ops,K>&{version:'v0.9'|'v0.9.1'|'1.0'}&Record<K,V>;
 type CreateSurface=Op<'createSurface',{surfaceId:string;catalogId:string;theme?:unknown;sendDataModel?:boolean|undefined}>;
 type UpdateComponents=Op<'updateComponents',{surfaceId:string;components:PageComponent[]}>;
 type UpdateDataModel=Op<'updateDataModel',{surfaceId:string;path?:string|undefined;value?:unknown}>;
 export type PageMessage=CreateSurface|UpdateComponents|UpdateDataModel|Op<'deleteSurface',{surfaceId:string}>;
-const version=z.enum(['v0.9','v0.9.1']);
-// The A2UI v0.9 server-to-client message schema, key for key and in the same order, over the given component schema.
+const version=z.enum(['v0.9','v0.9.1','1.0']);
+// The A2UI server-to-client message schema (v0.9 and 1.0 share these four), key for key and in the same order, over the given component schema.
 const messageSchema=(componentSchema:z.ZodType<PageComponent>):z.ZodType<PageMessage>=>z.union([
  z.object({version,createSurface:z.object({surfaceId:z.string(),catalogId:z.string(),theme:z.unknown().optional(),sendDataModel:z.boolean().optional()}).strict()}).strict(),
  z.object({version,updateComponents:z.object({surfaceId:z.string(),components:z.array(componentSchema).min(1)}).strict()}).strict(),
  z.object({version,updateDataModel:z.object({surfaceId:z.string(),path:z.string().optional(),value:z.unknown().optional()}).strict()}).strict(),
  z.object({version,deleteSurface:z.object({surfaceId:z.string()}).strict()}).strict()]);
 // A delta message parses as the A2UI schema parses it: z.record copies each component, dropping a __proto__ key.
-const deltaMessage=messageSchema(z.record(z.string(),z.unknown()));
+const deltaMessage=messageSchema(z.record(z.string(),z.unknown())).transform(m=>currentMessage(m) as PageMessage);
 // A snapshot keeps each component as given (same object, every key), so the checks below still see every key.
-const snapshotMessage=messageSchema(z.custom<PageComponent>(isRecord));
+const snapshotMessage=messageSchema(z.custom<PageComponent>(isRecord)).transform(m=>currentMessage(m) as PageMessage);
 /** `v?.[key]` over a value not yet narrowed: a primitive reads through its wrapper, as the operator does. */
 export const prop=(v:unknown,key:string):unknown=>v===null||v===undefined?undefined:(new Object(v) as Record<string,unknown>)[key];
 /** A list field, or none: the stage reads only fixed lists. */
@@ -48,8 +50,8 @@ export const list=(v:unknown):unknown[]=>Array.isArray(v)?v:[];
 const childRefs=(n:PageComponent):unknown[]=>[...list(n.children),...(n.child?[n.child]:[]),...list(n.tabs).map(t=>prop(t,'child'))];
 /** Object.entries, values unknown (a context may be an array: its indices are its keys). */
 const entriesOf=(o:object):[string,unknown][]=>Object.entries(o);
-/** The JSON Pointer a `{path}` binding names. */
-export const boundPath=(v:unknown)=>{const path=prop(v,'path');return typeof path==='string'?path:undefined;};
+/** The JSON Pointer a binding names (`{"@path"}`, or `{path}` as stored before A2UI 1.0). */
+export const boundPath=bindingPath;
 /** The [key, value] pairs a Button's event offers as context. */
 export const offeredContext=(n:PageComponent|undefined)=>{const context=prop(prop(n?.action,'event'),'context');return typeof context==='object'&&context!==null?entriesOf(context):[];};
 export const snapshotSchema=z.object({revision:z.number().int().positive(),messages:z.array(snapshotMessage).max(MAX_SURFACES*3),kept:z.array(identifier).max(MAX_SURFACES).optional(),layout:z.object({columns:z.number().int().min(1).max(3).optional(),wide:z.array(identifier).max(MAX_SURFACES).optional(),focus:identifier.optional(),beside:z.array(identifier).max(2).optional()}).strict().optional(),incremental:z.literal(true).optional(),incomplete:z.boolean().optional()}).strict();
@@ -72,8 +74,8 @@ function inspect(value:unknown,depth=0){
  if(Array.isArray(value)){for(const v of value)inspect(v,depth+1);return;}
  if(!isRecord(value))return;
  for(const[k,v]of Object.entries(value)){
-  if(['call','functionCall','url','html','script','__proto__','constructor','prototype'].includes(k))throw Error('Expressions/external content outside spike vocabulary');
-  if(k==='path'&&v!==undefined)checkPath(v);inspect(v,depth+1);
+  if(['call','@call','functionCall','url','html','script','__proto__','constructor','prototype'].includes(k))throw Error('Expressions/external content outside spike vocabulary');
+  if((k==='path'||k==='@path')&&v!==undefined)checkPath(v);inspect(v,depth+1);
  }
 }
 const INPUTS:readonly unknown[]=['TextField','CheckBox','ChoicePicker','Slider'];
@@ -122,7 +124,7 @@ export function validateSnapshot(value:unknown):Snapshot{
     if(c.action){
      const e=prop(c.action,'event'),context=prop(e,'context');if(c.component!=='Button'||!e||!isRecord(c.action)||Object.keys(c.action).join()!=='event')throw Error('Only declared Button event actions');
      identifier.parse(prop(e,'name'));if(!context||typeof context!=='object'||Object.keys(context).length>MAX_SENDS)throw Error(`A button can send at most ${String(MAX_SENDS)} inputs (inputs are already saved as the person edits them)`);
-     for(const[k,v]of entriesOf(context)){identifier.parse(k);if(v&&typeof v==='object'&&!Array.isArray(v)){if(Object.keys(v).join()!=='path')throw Error('Only literal or bound action values');checkPath(prop(v,'path'));}else atom.parse(v);}
+     for(const[k,v]of entriesOf(context)){identifier.parse(k);if(v&&typeof v==='object'&&!Array.isArray(v)){if(Object.keys(v).join()!=='@path')throw Error('Only literal or bound action values');checkPath(prop(v,'@path'));}else atom.parse(v);}
     }
     nodes.set(c.id,c);
    }
@@ -149,9 +151,9 @@ export function applyDelta(current:Snapshot|null,raw:unknown):Snapshot{
  const d=deltaSchema.parse(raw);if(d.baseRevision!==(current?.revision??0)||d.revision!==d.baseRevision+1)throw Error('Stale/nonsequential delta');
  if(JSON.stringify(d).length>MAX_BYTES)throw Error('Delta exceeds bound');
  const surfaces=new Map<string,{create:PageMessage|undefined;nodes:PageComponent[];data:unknown;componentVersion:string;dataVersion:string}>(),parsed:PageMessage[]=[];
- if(current)for(const id of moduleIds(current))surfaces.set(id,{create:structuredClone(current.messages.find(m=>m.createSurface?.surfaceId===id)),nodes:structuredClone(moduleNodes(current,id)),data:structuredClone(moduleData(current,id)),componentVersion:current.messages.find(m=>m.updateComponents?.surfaceId===id)?.version??'v0.9.1',dataVersion:current.messages.find(m=>m.updateDataModel?.surfaceId===id)?.version??'v0.9.1'});
+ if(current)for(const id of moduleIds(current))surfaces.set(id,{create:structuredClone(current.messages.find(m=>m.createSurface?.surfaceId===id)),nodes:structuredClone(moduleNodes(current,id)),data:structuredClone(moduleData(current,id)),componentVersion:current.messages.find(m=>m.updateComponents?.surfaceId===id)?.version??'1.0',dataVersion:current.messages.find(m=>m.updateDataModel?.surfaceId===id)?.version??'1.0'});
  for(const rawMessage of d.messages){
-  const m=deltaMessage.parse(rawMessage);if(m.version!=='v0.9.1')throw Error('New updates use current stable v0.9.1');parsed.push(m);
+  const m=deltaMessage.parse(rawMessage);parsed.push(m);
   const body=m.createSurface??m.updateComponents??m.updateDataModel??m.deleteSurface,id=identifier.parse(body.surfaceId);
   if(m.createSurface){if(surfaces.has(id)||!CATALOGS.includes(m.createSurface.catalogId))throw Error('Duplicate surface/wrong catalog');if(m.createSurface.sendDataModel)throw Error('sendDataModel is outside this stock-chat spike; use explicit event context');inspect(body);surfaces.set(id,{create:structuredClone(m),nodes:[],data:{},componentVersion:m.version,dataVersion:m.version});continue;}
   const s=surfaces.get(id);if(!s)throw Error('Update/delete before create');

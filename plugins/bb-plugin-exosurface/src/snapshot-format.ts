@@ -9,6 +9,9 @@
 import {EXO_CATALOG} from './snapshot-data.ts';
 import {moduleIds,moduleNodes,moduleData,atPath,isInput,MAX_SENDS,type Snapshot,type Component,type StackNode,type ListNode,type CardNode,type DisclosureNode,type TabsNode,type Message,type CreateSurface,type DataModel} from './snapshot-data.ts';
 import {surfaceTitle} from './snapshot-stage.ts';
+import {A2UI_VERSION,boundPath,headingOf} from './page-messages.ts';
+/** A heading as A2UI 1.0 writes it: Markdown's, in a Text the page's Markdown renderer draws as a heading. */
+const heading=(level:number,text:string)=>`${'#'.repeat(level)} ${text}`;
 
 export const SNAPSHOT_FORMAT=`Exosurface snapshot format — one line per component, modelled on Playwright aria snapshots:
   - role "name" [attr] [attr=value]: inline text
@@ -95,7 +98,7 @@ export function buildSurface(region:Line):Built{
  const build=(n:Line):string=>{
   const a=n.attrs;
   switch(n.role){
-   case 'heading':{const i=id(n,'h');components.push({id:i,component:'Text',text:n.name??n.text??'',variant:`h${Math.min(3,Math.max(1,Number(a["level"]??2)))}`});return i;}
+   case 'heading':{const i=id(n,'h');components.push({id:i,component:'Text',text:heading(Math.min(3,Math.max(1,Number(a["level"]??2))),n.name??n.text??'')});return i;}
    case 'text':case 'paragraph':{const i=id(n,'t');components.push(clean({id:i,component:'Text',text:n.text??n.name??'',variant:a["caption"]?'caption':undefined}));return i;}
    case 'separator':{const i=id(n,'d');components.push({id:i,component:'Divider'});return i;}
    case 'article':{const i=id(n,'c'),c:CardNode={id:i,component:'Card',child:''};components.push(c);c.child=stack(`${i}__body`,titled(n.name,i,n.children));return i;}
@@ -111,7 +114,7 @@ export function buildSurface(region:Line):Built{
     const wrap:StackNode|null=n.name!==undefined?{id:`${i}__wrap`,component:'Column',children:[]}:null;
     if(wrap){claim(wrap.id,n.at);components.push(wrap);}
     components.push(c);
-    if(wrap){claim(`${i}__title`,n.at);components.push({id:`${i}__title`,component:'Text',text:n.name??'',variant:'h3'});wrap.children=[`${i}__title`,i];}
+    if(wrap){claim(`${i}__title`,n.at);components.push({id:`${i}__title`,component:'Text',text:heading(3,n.name??'')});wrap.children=[`${i}__title`,i];}
     c.children=items.map((k,j)=>{const item=`${i}__item${String(j+1)}`;
      if(!k.children.length){claim(item,k.at);components.push({id:item,component:'Text',text:k.text??k.name??''});return item;}
      return stack(item,[...(k.text?[L('text',{text:k.text,attrs:{ref:`${item}__text`}})]:[]),...k.children]);});
@@ -124,17 +127,17 @@ export function buildSurface(region:Line):Built{
    case 'figure':{const i=id(n,'ch'),rows=[...n.children,...n.children.filter(k=>k.role==='table').flatMap(k=>k.children)].filter(k=>k.role==='row'&&!k.attrs["header"]);
     const points=rows.filter(r=>Number.isFinite(Number(cells(r.text)[1]?.replace(/[,\s$%]/g,'')))).map(r=>{const [label,value,note]=cells(r.text);return clean({label,value:num((value??'').replace(/[$%]/g,''),r.at,'chart value'),note:note||undefined,tone:tone(r)});});
     components.push(clean({id:i,component:'Chart',kind:a["chart"]==='line'?'line' as const:'bar' as const,caption:n.name,unit:typeof a["unit"]==='string'?a["unit"]:undefined,max:a["max"]!==undefined?num(a["max"],n.at,'max'):undefined,points}));return i;}
-   case 'textbox':{const i=id(n,'in');data[i]=n.text??'';components.push({id:i,component:'TextField',label:n.name??'',value:{path:`/${i}`},variant:a["multiline"]?'longText':'shortText'});return i;}
-   case 'checkbox':{const i=id(n,'cb');data[i]=a["checked"]===true||a["checked"]==='true';components.push({id:i,component:'CheckBox',label:n.name??'',value:{path:`/${i}`}});return i;}
-   case 'slider':{const i=id(n,'sl'),min=num(a["min"]??0,n.at,'min'),max=num(a["max"]??10,n.at,'max');data[i]=n.text!==undefined?num(n.text,n.at,'slider value'):min;components.push({id:i,component:'Slider',label:n.name??'',min,max,value:{path:`/${i}`}});return i;}
+   case 'textbox':{const i=id(n,'in');data[i]=n.text??'';components.push({id:i,component:'TextField',label:n.name??'',value:{'@path':`/${i}`},variant:a["multiline"]?'longText':'shortText'});return i;}
+   case 'checkbox':{const i=id(n,'cb');data[i]=a["checked"]===true||a["checked"]==='true';components.push({id:i,component:'CheckBox',label:n.name??'',value:{'@path':`/${i}`}});return i;}
+   case 'slider':{const i=id(n,'sl'),min=num(a["min"]??0,n.at,'min'),max=num(a["max"]??10,n.at,'max');data[i]=n.text!==undefined?num(n.text,n.at,'slider value'):min;components.push({id:i,component:'Slider',label:n.name??'',min,max,value:{'@path':`/${i}`}});return i;}
    case 'radiogroup':case 'listbox':{const i=id(n,'ch'),opts=n.children.filter(k=>k.role==='radio'||k.role==='option');
     const options=opts.map(k=>({label:k.name??k.text??'',value:typeof k.attrs["value"]==='string'?k.attrs["value"]:optionValue(k.name??k.text??'')}));
     data[i]=opts.flatMap((k,j)=>{const o=options[j];return o&&(k.attrs["checked"]||k.attrs["selected"])?[o.value]:[];});
-    components.push({id:i,component:'ChoicePicker',label:n.name??'',options,value:{path:`/${i}`},variant:n.role==='radiogroup'?'mutuallyExclusive':'multipleSelection',displayStyle:a["chips"]?'chips':'checkbox'});return i;}
+    components.push({id:i,component:'ChoicePicker',label:n.name??'',options,value:{'@path':`/${i}`},variant:n.role==='radiogroup'?'mutuallyExclusive':'multipleSelection',displayStyle:a["chips"]?'chips':'checkbox'});return i;}
    case 'button':{const i=id(n,'b'),label=claim(`${i}__label`,n.at);components.push({id:label,component:'Text',text:n.name??n.text??'OK'});
     const sends=typeof a["sends"]==='string'?a["sends"].split(',').map(s=>s.trim()).filter(Boolean):[];
     if(sends.length>MAX_SENDS)throw Error(`line ${String(n.at)}: button "${n.name??i}" sends ${String(sends.length)} inputs; at most ${String(MAX_SENDS)}. Inputs are saved as the person edits them, so send only the ones the button is about, or none.`);
-    components.push({id:i,component:'Button',child:label,variant:a["primary"]?'primary':a["borderless"]?'borderless':'default',action:{event:{name:typeof a["action"]==='string'?a["action"]:i,context:Object.fromEntries(sends.map(s=>[s,{path:`/${s}`}]))}}});return i;}
+    components.push({id:i,component:'Button',child:label,variant:a["primary"]?'primary':a["borderless"]?'borderless':'default',action:{event:{name:typeof a["action"]==='string'?a["action"]:i,context:Object.fromEntries(sends.map(s=>[s,{'@path':`/${s}`}]))}}});return i;}
    default:throw Error(`line ${String(n.at)}: unknown role "${n.role}"`);
   }
  };
@@ -146,8 +149,8 @@ export function buildSurface(region:Line):Built{
  return {sid,title:region.name,components,data};
 }
 
-const create=(sid:string):CreateSurface=>({version:'v0.9.1',createSurface:{surfaceId:sid,catalogId:EXO_CATALOG}});
-const surfaceMessages=(b:Built,data:DataModel):Message[]=>[create(b.sid),{version:'v0.9.1',updateComponents:{surfaceId:b.sid,components:b.components}},{version:'v0.9.1',updateDataModel:{surfaceId:b.sid,path:'/',value:data}}];
+const create=(sid:string):CreateSurface=>({version:A2UI_VERSION,createSurface:{surfaceId:sid,catalogId:EXO_CATALOG}});
+const surfaceMessages=(b:Built,data:DataModel):Message[]=>[create(b.sid),{version:A2UI_VERSION,updateComponents:{surfaceId:b.sid,components:b.components}},{version:A2UI_VERSION,updateDataModel:{surfaceId:b.sid,path:'/',value:data}}];
 
 /** Translate a snapshot (one or more complete surfaces) to A2UI messages for an empty canvas. */
 export function snapshotToA2ui(src:string):Message[]{
@@ -158,11 +161,11 @@ export function snapshotToA2ui(src:string):Message[]{
 // ---------- A2UI → snapshot (reading direction) ----------
 // Bound values are the input model's primitives (DataModel); anything else reads as empty.
 const show=(v:unknown)=>typeof v==='string'||typeof v==='number'||typeof v==='boolean'?String(v):'';
-const literal=(v:unknown,data:unknown)=>typeof v==='string'?v:typeof v==='number'?String(v):v&&typeof v==='object'&&'path' in v&&typeof v.path==='string'?show(atPath(data,v.path)):'';
+const literal=(v:unknown,data:unknown)=>{const path=boundPath(v);return typeof v==='string'?v:typeof v==='number'?String(v):path!==undefined?show(atPath(data,path)):'';};
 /** One committed surface as snapshot lines (refs = component ids; values = current data). */
 export function surfaceLines(s:Snapshot,sid:string):Line{
  const nodes=new Map(moduleNodes(s,sid).map(n=>[n.id,n])),data=moduleData(s,sid);
- const inputByPath=new Map<string,string>();for(const n of nodes.values())if(isInput(n)&&n.value.path)inputByPath.set(n.value.path,n.id);
+ const inputByPath=new Map<string,string>();for(const n of nodes.values())if(isInput(n)&&n.value['@path'])inputByPath.set(n.value['@path'],n.id);
  const childIds=(id:string)=>{const n=nodes.get(id);return n&&'children' in n?n.children:undefined;};
  const ref=(id:string):Record<string,string|true>=>id.includes('__')?{}:{ref:id};
  const children=(ids:string[]=[])=>ids.flatMap(c=>{const n=nodes.get(c);return n?[line(n)]:[];});
@@ -170,8 +173,8 @@ export function surfaceLines(s:Snapshot,sid:string):Line{
  const line=(n:Component):Line=>{
   const r=ref(n.id),kind:string=n.component;
   switch(n.component){
-   case 'Text':{const t=literal(n.text,data),v=n.variant;
-    if(v==='h1'||v==='h2'||v==='h3')return L('heading',{name:t,attrs:{...r,...(v!=='h2'?{level:v.slice(1)}:{})}});
+   case 'Text':{const t=literal(n.text,data),v=n.variant,h=v===undefined?headingOf(t):undefined;
+    if(h&&h.level<=3)return L('heading',{name:h.text,attrs:{...r,...(h.level!==2?{level:String(h.level)}:{})}});
     return L('text',{text:t,attrs:{...r,...(v==='caption'?{caption:true as const}:{})}});}
    case 'Divider':return L('separator',{attrs:r});
    case 'Row':case 'Column':{
@@ -191,12 +194,12 @@ export function surfaceLines(s:Snapshot,sid:string):Line{
    case 'Table':return L('table',{name:n.caption,attrs:{...r,...(n.highlightColumn!==undefined?{highlight:String(n.highlightColumn)}:{})},children:[L('row',{attrs:{header:true},text:joinCells(n.columns)}),...n.rows.map(x=>L('row',{attrs:clean({tone:x.tone}),text:joinCells(x.cells)}))]});
    case 'Chart':return L('figure',{name:n.caption,attrs:clean({...r,chart:n.kind,unit:n.unit,max:n.max!==undefined?String(n.max):undefined}),children:n.points.map(p=>L('row',{attrs:clean({tone:p.tone}),text:joinCells([p.label,String(p.value),...(p.note?[p.note]:[])])}))});
    case 'Disclosure':return L('group',{name:n.title,attrs:{...r,collapsible:true,...(n.open?{expanded:true as const}:{})},children:[...(n.summary?[L('/summary',{text:n.summary})]:[]),...inline(n.child)]});
-   case 'TextField':return L('textbox',{name:literal(n.label,data),text:show(atPath(data,n.value.path))||undefined,attrs:{...r,...(n.variant==='longText'?{multiline:true as const}:{})}});
-   case 'CheckBox':return L('checkbox',{name:literal(n.label,data),attrs:{...r,...(atPath(data,n.value.path)===true?{checked:true as const}:{})}});
-   case 'Slider':return L('slider',{name:literal(n.label,data),text:show(atPath(data,n.value.path)),attrs:{...r,min:String(n.min),max:String(n.max)}});
-   case 'ChoicePicker':{const picked=atPath(data,n.value.path),sel:unknown[]=Array.isArray(picked)?picked:[picked],single=n.variant==='mutuallyExclusive';
+   case 'TextField':return L('textbox',{name:literal(n.label,data),text:show(atPath(data,n.value['@path']))||undefined,attrs:{...r,...(n.variant==='longText'?{multiline:true as const}:{})}});
+   case 'CheckBox':return L('checkbox',{name:literal(n.label,data),attrs:{...r,...(atPath(data,n.value['@path'])===true?{checked:true as const}:{})}});
+   case 'Slider':return L('slider',{name:literal(n.label,data),text:show(atPath(data,n.value['@path'])),attrs:{...r,min:String(n.min),max:String(n.max)}});
+   case 'ChoicePicker':{const picked=atPath(data,n.value['@path']),sel:unknown[]=Array.isArray(picked)?picked:[picked],single=n.variant==='mutuallyExclusive';
     return L(single?'radiogroup':'listbox',{name:literal(n.label,data),attrs:{...r,...(n.displayStyle==='chips'?{chips:true as const}:{})},children:n.options.map(o=>L(single?'radio':'option',{name:literal(o.label,data),attrs:{...(sel.includes(o.value)?{[single?'checked':'selected']:true as const}:{}),value:o.value}}))});}
-   case 'Button':{const c=nodes.get(n.child),label=literal(c&&'text' in c?c.text:undefined,data),e=n.action.event,sends=Object.values(e.context).flatMap(v=>{const input=v.path?inputByPath.get(v.path):undefined;return input!==undefined?[input]:[];});
+   case 'Button':{const c=nodes.get(n.child),label=literal(c&&'text' in c?c.text:undefined,data),e=n.action.event,sends=Object.values(e.context).flatMap(v=>{const input=v['@path']?inputByPath.get(v['@path']):undefined;return input!==undefined?[input]:[];});
     return L('button',{name:label,attrs:clean({...r,action:e.name&&e.name!==n.id?e.name:undefined,...(n.variant==='primary'?{primary:true as const}:n.variant==='borderless'?{borderless:true as const}:{}),sends:sends.length?sends.join(','):undefined})});}
    default:return L('text',{text:`(${kind})`,attrs:r});
   }
@@ -236,8 +239,8 @@ export function changeMessages(current:Snapshot|null,args:{snapshot?:string;edit
   let data=b.data;
   if(current&&existing.has(b.sid)){
    const old=moduleData(current,b.sid),oldNodes=new Map(moduleNodes(current,b.sid).map(n=>[n.id,n]));data={...b.data};
-   for(const n of b.components)if(isInput(n)&&n.value.path){const o=oldNodes.get(n.id);if(o&&isInput(o)&&o.value.path&&o.component===n.component&&isDefault(data[n.id])){const v=atPath(old,o.value.path);if(v!==undefined)data[n.id]=v;}}
-   messages.push({version:'v0.9.1',deleteSurface:{surfaceId:b.sid}});
+   for(const n of b.components)if(isInput(n)&&n.value['@path']){const o=oldNodes.get(n.id);if(o&&isInput(o)&&o.value['@path']&&o.component===n.component&&isDefault(data[n.id])){const v=atPath(old,o.value['@path']);if(v!==undefined)data[n.id]=v;}}
+   messages.push({version:A2UI_VERSION,deleteSurface:{surfaceId:b.sid}});
   }
   messages.push(...surfaceMessages(b,data));existing.add(b.sid);
  };
@@ -249,7 +252,7 @@ export function changeMessages(current:Snapshot|null,args:{snapshot?:string;edit
   if(!source)throw Error(`No page ${sid} on the surface or in its history`);if(drawn.includes(sid))throw Error(`Page ${sid} is both redrawn and edited; do one`);
   const region=applyEdits(surfaceLines(source,sid),edits);if(region.attrs["ref"]!==sid)throw Error('An edit cannot change a page ref');replace(buildSurface(region));edited.push(sid);
  }
- for(const sid of args.delete??[]){if(!existing.has(sid))throw Error(`No page ${sid} to delete`);messages.push({version:'v0.9.1',deleteSurface:{surfaceId:sid}});existing.delete(sid);}
+ for(const sid of args.delete??[]){if(!existing.has(sid))throw Error(`No page ${sid} to delete`);messages.push({version:A2UI_VERSION,deleteSurface:{surfaceId:sid}});existing.delete(sid);}
  if(!messages.length)throw Error('Nothing to change: give snapshot, edits or delete');
  return {messages,drawn,edited,deleted:args.delete??[]};
 }

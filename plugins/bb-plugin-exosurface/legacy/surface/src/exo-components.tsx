@@ -3,7 +3,7 @@
 // markdown-it and sanitized by DOMPurify (the page renderer's own stack).
 // Meaning is always carried by words; tone colour only adds.
 import {useEffect,useLayoutEffect,useMemo,useRef,useState} from 'react';
-import {createComponentImplementation,useMarkdownRenderer} from '@a2ui/react/v0_9';
+import {createComponentImplementation,useMarkdownRenderer} from '@a2ui/react';
 import MarkdownIt from 'markdown-it';
 import DOMPurify from 'dompurify';
 import {CalloutApi,MetricApi,TimelineApi,TableApi,ChartApi,FlowApi,DisclosureApi,exoCatalog} from './exo-catalog.ts';

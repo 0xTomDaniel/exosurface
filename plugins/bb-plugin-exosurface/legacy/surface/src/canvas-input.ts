@@ -17,7 +17,7 @@ export function planData(current:Snapshot,r:DataRequest){
   return {delta,next:applyDelta(current,delta)};
  }
  if(!/^[0-9a-f-]{36}$/.test(r.mutationId)||!Array.isArray(r.updates)||!r.updates.length||r.updates.length>16)throw Error('Invalid page edit. Nothing was changed or sent.');
- const bindings=inputBindings(current,r.surfaceId),messages=r.updates.map(u=>{const n=bindings.get(u.path);if(!n)throw Error('Only offered inputs can be edited');return {version:'v0.9.1',updateDataModel:{surfaceId:r.surfaceId,path:u.path,value:validateInput(n,u.value)}};});
+ const bindings=inputBindings(current,r.surfaceId),messages=r.updates.map(u=>{const n=bindings.get(u.path);if(!n)throw Error('Only offered inputs can be edited');return {version:'1.0',updateDataModel:{surfaceId:r.surfaceId,path:u.path,value:validateInput(n,u.value)}};});
  const delta:Delta={baseRevision:current.revision,revision:current.revision+1,messages};
  return {delta,next:applyDelta(current,delta)};
 }
@@ -28,7 +28,7 @@ export function planRestore(current:Snapshot|null,v:Version,r:{surfaceId:string;
  const data=structuredClone(old.messages.find(m=>m.updateDataModel)?.updateDataModel?.value??{});
  for(const u of r.updates){const n=bindings.get(u.path);if(!n)throw Error('Only offered inputs can be edited');const keys=String(u.path).split('/').slice(1);let o:any=data;keys.slice(0,-1).forEach(k=>{o[k]??={};o=o[k];});o[keys.at(-1)!]=validateInput(n,u.value);}
  const body=old.messages.filter(m=>m.createSurface||m.updateComponents);
- const msgs=[...(current&&moduleIds(current).includes(r.surfaceId)?[{version:'v0.9.1',deleteSurface:{surfaceId:r.surfaceId}}]:[]),...body,{version:'v0.9.1',updateDataModel:{surfaceId:r.surfaceId,path:'/',value:data}}];
+ const msgs=[...(current&&moduleIds(current).includes(r.surfaceId)?[{version:'1.0',deleteSurface:{surfaceId:r.surfaceId}}]:[]),...body,{version:'1.0',updateDataModel:{surfaceId:r.surfaceId,path:'/',value:data}}];
  const layout={focus:r.surfaceId,...(current?.layout?.beside?{beside:current.layout.beside.filter(b=>b!==r.surfaceId)}:{})};
  const {messages,retired}=retirement(current,msgs,layout,[r.surfaceId]);
  const delta:Delta={baseRevision:current?.revision??0,revision:(current?.revision??0)+1,messages,layout};

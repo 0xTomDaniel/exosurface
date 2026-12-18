@@ -3,6 +3,7 @@
 // (kept mounted, drafts intact, one click to bring back). Pure, shared by the
 // native reducer and frontend.
 import type {PageComponent,PageMessage} from './workspace.ts';
+import {headingOf} from '../../../src/page-messages.ts';
 export interface Layout {columns?:number|undefined;wide?:string[]|undefined;focus?:string|undefined;beside?:string[]|undefined}
 export const MAX_BESIDE=2;
 // Focus follows what the conversation just touched: an explicit layout.focus wins;
@@ -26,9 +27,8 @@ export function nextLayout(previous:Layout|undefined,requested:Layout|undefined,
 }
 const plain=(s:string)=>s.replace(/[*_`#>\[\]]/g,'').replace(/\s+/g,' ').trim();
 // Human title for the shelf: the surface's first heading, else its identifier.
-const HEADINGS:readonly unknown[]=['h1','h2','h3'];
 export function surfaceTitle(nodes:readonly PageComponent[],id:string):string{
- const heading=nodes.find((n):n is PageComponent&{text:string}=>n.component==='Text'&&HEADINGS.includes(n.variant)&&typeof n.text==='string'&&plain(n.text)!=='');
+ const heading=nodes.find((n):n is PageComponent&{text:string}=>n.component==='Text'&&(headingOf(n.text)?.level??4)<=3&&typeof n.text==='string'&&plain(n.text)!=='');
  const text=heading?plain(heading.text):id.replace(/[_-]+/g,' ').replace(/^\w/,c=>c.toUpperCase());
  return text.length>48?text.slice(0,47)+'…':text;
 }

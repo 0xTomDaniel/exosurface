@@ -1,9 +1,9 @@
 // Retained official renderer; committed revision and provisional token preview
 // are separate. Ordered native deltas persist; realtime signals do not.
-import {MessageProcessor,STRICT_VALIDATION} from '@a2ui/web_core/v0_9';
-import {basicCatalog} from '@a2ui/web_core/v0_9/basic_catalog';
+import {MessageProcessor,STRICT_VALIDATION} from '@a2ui/web_core/v1_0';
+import {basicCatalog} from '@a2ui/web_core/catalogs/basic/v1';
 import {exoApiCatalog} from './exo-catalog.ts';
-import type {ReactCatalogComponent} from '@a2ui/react/v0_9';
+import type {ReactCatalogComponent} from '@a2ui/react';
 import {applyDelta,rendererMessages,moduleIds,inputBindings,moduleData,atPath,type Snapshot,type Delta,type PressAction} from './workspace.ts';
 import {DraftStore,type Draft} from './drafts.ts';
 import type {Delivery} from './delivery.ts';

@@ -79,6 +79,16 @@ command = 'pnpm install --frozen-lockfile >&2 && ./scripts/build >&2 && env GOMA
 covers = ["plugins/bb-plugin-exosurface/legacy/surface/src/exo-components.tsx"]
 tests = ["plugins/bb-plugin-exosurface/test/page-markdown.test.ts"]
 
+[demo."page-messages#acceptance-new-page-headings"]
+command = 'pnpm install --frozen-lockfile >&2 && ./scripts/build >&2 && env GOMAXPROCS=2 NODE_OPTIONS=--max-old-space-size=1536 "$QC_REPO/plugins/bb-plugin-exosurface/demo/surfaces" current-page'
+covers = ["plugins/bb-plugin-exosurface/legacy/surface/app.tsx", "plugins/bb-plugin-exosurface/legacy/surface/src/exo-catalog.ts", "plugins/bb-plugin-exosurface/legacy/surface/src/snapshot-format.ts", "plugins/bb-plugin-exosurface/src/page-messages.ts"]
+tests = ["plugins/bb-plugin-exosurface/test/current-page.test.ts"]
+
+[demo."page-messages#acceptance-stored-current"]
+command = 'pnpm install --frozen-lockfile >&2 && ./scripts/build >&2 && env GOMAXPROCS=2 NODE_OPTIONS=--max-old-space-size=1536 "$QC_REPO/plugins/bb-plugin-exosurface/demo/surfaces" current-page'
+covers = ["plugins/bb-plugin-exosurface/src/page-messages.ts", "plugins/bb-plugin-exosurface/src/pages.ts", "plugins/bb-plugin-exosurface/src/snapshot-format.ts", "plugins/bb-plugin-exosurface/legacy/surface/src/workspace.ts", "plugins/bb-plugin-exosurface/legacy/surface/src/exo-catalog.ts"]
+tests = ["plugins/bb-plugin-exosurface/test/page-messages.test.ts"]
+
 [demo."pages-and-activity#acceptance-page-text-whole"]
 command = 'pnpm install --frozen-lockfile >&2 && ./scripts/build >&2 && env GOMAXPROCS=2 NODE_OPTIONS=--max-old-space-size=1536 "$QC_REPO/plugins/bb-plugin-exosurface/demo/surfaces" page-text-whole'
 browser = true
