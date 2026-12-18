@@ -29,6 +29,13 @@ function scrolling(dom: JSDOM): Browser {
   w.Element.prototype.scrollTo = function (this: Element, options: ScrollToOptions) { made.scrolls.push({ top: options.top ?? 0, behavior: options.behavior ?? 'auto' }); this.scrollTop = options.top ?? 0; };
   w.matchMedia = (media: string) => ({ media, matches: /prefers-reduced-motion:\s*reduce/.test(media) && made.reducedMotion, onchange: null, addEventListener() {}, removeEventListener() {}, addListener() {}, removeListener() {}, dispatchEvent: () => false });
   (globalThis as any).matchMedia = w.matchMedia;
+  // jsdom builds constructable stylesheets but has no adoptedStyleSheets, where the A2UI 1.0 basic catalog puts its
+  // components' styles: a plain list on each document and shadow root, as the browser keeps it (applied only in a browser,
+  // where demo/surfaces painted() carries it).
+  for (const proto of [dom.window.Document.prototype, dom.window.ShadowRoot.prototype]) {
+    const sheets = new WeakMap<object, CSSStyleSheet[]>();
+    Object.defineProperty(proto, 'adoptedStyleSheets', { configurable: true, get(this: object) { return sheets.get(this) ?? []; }, set(this: object, v: CSSStyleSheet[]) { sheets.set(this, [...v]); } });
+  }
   return made;
 }
 
