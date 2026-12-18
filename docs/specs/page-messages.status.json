@@ -1,6 +1,6 @@
 {
   "spec": "page-messages.spec.html",
-  "accepted_commit": "a5b2a551464d8faea1a8be33d2e67de0ab4810a6",
+  "accepted_commit": "544832bd209242a591c917b37cae0ae7feb40746",
   "prior_at": "ff600ef18c98b0e7e643c57402100aed9618a945",
   "criteria": {
     "acceptance-earlier-page-opens": {

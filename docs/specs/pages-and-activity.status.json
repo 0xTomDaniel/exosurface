@@ -1,6 +1,6 @@
 {
   "spec": "pages-and-activity.spec.html",
-  "accepted_commit": "c96df8af37d958e4efd54ca5c0259833d0fbbffa",
+  "accepted_commit": "544832bd209242a591c917b37cae0ae7feb40746",
   "criteria": {
     "acceptance-no-chat": {
       "status": "built",
@@ -235,6 +235,10 @@
       "tests": [
         "plugins/bb-plugin-exosurface/test/exo-block.test.ts"
       ]
+    },
+    "acceptance-exo-block-markdown": {
+      "status": "planned",
+      "pr": null
     },
     "acceptance-input-floats": {
       "status": "planned",
