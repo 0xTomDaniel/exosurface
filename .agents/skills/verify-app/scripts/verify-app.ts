@@ -532,6 +532,7 @@ const SCENARIO_LINES: Record<string, string[]> = {
     "no screen shows the versions read (same page on stage, same revision, none of their content in the Exo tab): yes",
     "trip version 3 after the edit and the restart, the same complete page as the first time: yes",
     "version-read: ok",
+  ],
   "earlier-page-press": [
     "after pressing \"Book\" on \"Week plan\": bubble \"Book\"; at the top: yes; Exo's answer \"Exo (exo-optchat): ▸ Week plan · Book — Who: “Grace”\" in the page under its title: yes",
     "earlier page press: ok",
