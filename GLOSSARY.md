@@ -1,6 +1,6 @@
 # Exosurface
 
-What the person and Exo share: surfaces of pages and one input, where each surface's activity is its thread. Words, visuals and presses are senses of one exchange, and every one of them is kept as faithfully as the others. The behaviour is specified in [pages and activity](docs/specs/pages-and-activity.spec.html).
+What the person and Exo share: surfaces of pages and one input, where each surface's activity is its thread. Words, visuals and presses are senses of one exchange, and every one of them is kept as faithfully as the others. The behaviour is specified in [pages and activity](docs/specs/pages-and-activity.spec.html) and [conversation memory](docs/specs/conversation-memory.spec.html).
 
 ## The Exo tab
 

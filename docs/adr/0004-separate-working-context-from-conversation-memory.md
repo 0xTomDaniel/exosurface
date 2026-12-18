@@ -6,4 +6,4 @@ This also lets [page answers](0003-pages-as-semantic-conversational-documents.md
 
 A shared list of outcomes misses tentative ideas and rejected options; a single interleaved conversation mixes unrelated work.
 Separate histories cost more to index and may duplicate summarization work, but preserve the context in which each contribution made sense.
-See [conversation memory](../specs/pages-and-activity.spec.html#trunk).
+See [conversation memory](../specs/conversation-memory.spec.html#trunk).
