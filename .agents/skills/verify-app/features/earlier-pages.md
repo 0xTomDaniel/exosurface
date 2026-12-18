@@ -21,6 +21,7 @@ Preconditions: `verify-app launch` printed `ready`; `verify-app doctor` exits 0.
 
 Run: `.agents/skills/verify-app/scripts/verify-app drive earlier-pages`. Evidence: `$VERIFY_APP_EVIDENCE_DIR/earlier-pages/earlier-pages.{cmd,stdout,stderr,exit,files,procs}` and `summary.txt`.
 
+- **The bound heading.** The page on stage ("guest", stored by the raw page tool `apply_workspace`) holds a v0.9.1 heading whose text follows its "Guest name" field: `bound heading page "guest": headings ["<h2>Grace Hopper"]; field "Guest name": "Grace Hopper"`, then after typing `field typed "Ada Lovelace": heading now "Ada Lovelace"; bound heading shows as a heading and follows its field: yes` (source: `src/page-messages.ts` `HEADING_EXTENSION`, `legacy/surface/src/exo-components.tsx` heading Text).
 - **The earlier page.** `page history lists "Lisbon trip"; opening it`, `earlier page "Lisbon trip": headings ["<h2>Lisbon trip"]; bold ["Friday"]`, `paragraph shown: yes; note shown: yes`, `table: ["Item","Cost","Hotel","420 EUR","Food","180 EUR"]; text field "Traveller": "Ada Lovelace"`, then `earlier page shows heading, paragraph, note, table and filled field as stored: yes`.
 - **Side effects.** `.files` and `.procs` are empty; observe exit 0 and `earlier-pages: ok`.
 

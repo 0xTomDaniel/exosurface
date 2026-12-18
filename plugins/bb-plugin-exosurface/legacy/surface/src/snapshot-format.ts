@@ -8,7 +8,7 @@ import {EXO_CATALOG} from './exo-catalog.ts';
 import {moduleIds,moduleNodes,moduleData,atPath,checkPath,boundPath,offeredContext,prop as member,list,MAX_SENDS,type Snapshot,type PageComponent} from './workspace.ts';
 import {type Component,type StackNode,type ListNode,type CardNode,type DisclosureNode,type TabsNode,type Message,type CreateSurface,type DataModel} from '../../../src/snapshot-data.ts';
 import {surfaceTitle} from './stage.ts';
-import {A2UI_VERSION,headingOf} from '../../../src/page-messages.ts';
+import {A2UI_VERSION,HEADING_EXTENSION,boundHeadingLevel,headingOf} from '../../../src/page-messages.ts';
 import {versionSnapshot,type Version} from './canvas-history.ts';
 /** A heading as A2UI 1.0 writes it: Markdown's, in a Text the page's Markdown renderer draws as a heading. */
 const heading=(level:number,text:string)=>`${'#'.repeat(level)} ${text}`;
@@ -145,7 +145,10 @@ function buildSurface(region:Line):Built{
  const build=(n:Line):string=>{
   const a=n.attrs;
   switch(n.role){
-   case 'heading':{const i=id(n,'h');components.push({id:i,component:'Text',text:heading(Math.min(3,Math.max(1,Number(a["level"]??2))),n.name??n.text??'')});return i;}
+   case 'heading':{const i=id(n,'h'),held=kept(n);
+    // A heading that follows a value, written back as read (M8): still that binding, its level kept as the page held it.
+    if(held){components.push({id:i,component:'Text',text:held,'@metadata':{extensions:{[HEADING_EXTENSION]:Math.min(5,Math.max(1,Number(a["level"]??2)))}}} as BuiltNode);return i;}
+    components.push({id:i,component:'Text',text:heading(Math.min(3,Math.max(1,Number(a["level"]??2))),n.name??n.text??'')});return i;}
    case 'text':case 'paragraph':{const i=id(n,'t');components.push(clean({id:i,component:'Text',text:kept(n)??n.text??n.name??'',variant:a["caption"]?'caption' as const:undefined}));return i;}
    case 'separator':{const i=id(n,'d');components.push({id:i,component:'Divider'});return i;}
    case 'article':{const i=id(n,'c'),c:CardNode={id:i,component:'Card',child:''};components.push(c);c.child=stack(`${i}__body`,titled(n.name,i,n.children));return i;}
@@ -235,7 +238,9 @@ function surfaceLines(s:Snapshot,sid:string):Line{
  const line=(n:Node):Line=>{
   const r=ref(n.id);
   switch(n.component){
-   case 'Text':{const b=said(n.text),t=b.text??'',v=n.variant,h=v===undefined&&b.boundName===undefined?headingOf(t):undefined;
+   case 'Text':{const b=said(n.text),t=b.text??'',v=n.variant,h=v===undefined&&b.boundName===undefined?headingOf(t):undefined,bound=b.boundName===undefined?undefined:boundHeadingLevel(n);
+    // A stored v0.9.1 heading whose text follows a value (page-messages M3): a heading, read-only like any value that follows.
+    if(bound)return L('heading',{name:b.text,boundName:b.boundName,attrs:{...r,...(bound!==2?{level:String(bound)}:{}),...b.attrs}});
     if(h&&h.level<=3)return L('heading',{name:h.text,attrs:{...r,...(h.level!==2?{level:String(h.level)}:{})}});
     return L('text',{...b,attrs:{...r,...(v==='caption'?{caption:true as const}:{}),...b.attrs}});}
    case 'Divider':return L('separator',{attrs:r});
