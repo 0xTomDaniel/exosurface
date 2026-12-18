@@ -107,7 +107,8 @@ export async function accessiblePage(chromeShell: string | undefined, paint: Pai
     // Exo's own look for a default button (legacy/surface/lib/exo-theme.ts): outlined on the page, no fill of its own, as
     // before A2UI 1.0; the basic catalog's look alone fills it with the surface colour.
     const exoLook = edge && !fill;
-    console.log(`focused button as painted: border ${seen.border}; background ${seen.background}; padding ${seen.padding}; radius ${seen.radius}; weight ${seen.weight}; cursor ${seen.cursor}; focus ring ${seen.outline}; looks like a button: ${looksPressable ? 'yes' : 'NO'}; Exo's outlined button look: ${exoLook ? 'yes' : 'NO'}`);
+    console.log(`focused button as painted: border ${seen.border}; background ${seen.background}; padding ${seen.padding}; radius ${seen.radius}; weight ${seen.weight}; cursor ${seen.cursor}; focus ring ${seen.outline}`);
+    console.log(`focused button looks like a button: ${looksPressable ? 'yes' : 'NO'}; in Exo's outlined button look: ${exoLook ? 'yes' : 'NO'}`);
     let blocks = true;
     for (const [, name] of [...BLOCK_NAMES, ['', 'More about the day'] as const]) {
       const node = named.find(n => n.name === name && !['StaticText', 'InlineTextBox'].includes(n.role)) ?? named.find(n => n.role === 'DisclosureTriangle' && n.name.startsWith(name));

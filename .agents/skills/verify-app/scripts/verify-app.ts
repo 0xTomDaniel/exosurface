@@ -543,7 +543,7 @@ const SCENARIO_LINES: Record<string, string[]> = {
   ],
   "button-name": [
     "focus on the button: the screen reader reads {\"role\":\"button\",\"name\":\"Add to the rota\"}; its label: yes",
-    "looks like a button: yes; Exo's outlined button look: yes",
+    "focused button looks like a button: yes; in Exo's outlined button look: yes",
     "every Exo block read by its title, caption or summary: yes",
     "accessible-page: ok",
   ],
