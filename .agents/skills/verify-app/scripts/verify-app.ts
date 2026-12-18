@@ -20,7 +20,7 @@ const REPO = path.resolve(SCRIPT_DIR, "../../../..");
 const CONTRACT = path.join(REPO, "qc.toml");
 const PLUGIN = path.join(REPO, "plugins", "bb-plugin-exosurface");
 /** Each mapped feature with a drive, and the demo/surfaces scenario it runs (features/<feature>.md). */
-const FEATURES: Record<string, string> = { "model-routing": "model-routing", "new-surface": "new-surface", "exo-block-sent-page": "exo-block-sent-page", "exo-block-own-page": "exo-block-own-page", "reply-through-page": "reply-through-page", "page-markdown": "page-markdown", "page-text-whole": "page-text-whole", "exo-block-markdown": "exo-block-markdown", "literal-input": "literal-input", "current-page": "current-page", "earlier-pages": "earlier-pages", "earlier-version": "earlier-pages", "stored-untouched": "earlier-pages", "earlier-page-press": "earlier-actions", "earlier-kept-refresh": "earlier-actions", "version-read": "version-read", "protected-binding": "protected-binding",
+const FEATURES: Record<string, string> = { "model-routing": "model-routing", "new-surface": "new-surface", "exo-block-sent-page": "exo-block-sent-page", "exo-block-own-page": "exo-block-own-page", "reply-through-page": "reply-through-page", "page-markdown": "page-markdown", "page-text-whole": "page-text-whole", "exo-block-markdown": "exo-block-markdown", "literal-input": "literal-input", "current-page": "current-page", "earlier-pages": "earlier-pages", "earlier-version": "earlier-pages", "stored-untouched": "earlier-pages", "earlier-page-press": "earlier-actions", "earlier-kept-refresh": "earlier-actions", "version-read": "version-read", "snapshot-roundtrip": "snapshot-roundtrip", "protected-binding": "protected-binding",
   "table-formatting": "accessible-page", "flow-whole-text": "accessible-page", "field-name": "accessible-page", "button-name": "accessible-page" };
 /** One scenario's wall-clock bound, then the wait for its process group to be gone once it exited. */
 const CASE_SECONDS = 300;
@@ -473,7 +473,7 @@ async function driveNewSurface(s: State): Promise<boolean> {
 
 /**
  * The stdout lines a page-association scenario must print, besides exit 0 (features/exo-block-sent-page.md,
- * features/exo-block-own-page.md, features/reply-through-page.md, features/page-markdown.md, features/page-text-whole.md, features/exo-block-markdown.md, features/literal-input.md, features/current-page.md, features/earlier-pages.md, features/earlier-version.md, features/stored-untouched.md, features/earlier-page-press.md, features/earlier-kept-refresh.md, features/version-read.md, features/table-formatting.md, features/flow-whole-text.md, features/field-name.md, features/button-name.md). Each scenario checks its own facts and exits non-zero when one fails.
+ * features/exo-block-own-page.md, features/reply-through-page.md, features/page-markdown.md, features/page-text-whole.md, features/exo-block-markdown.md, features/literal-input.md, features/current-page.md, features/earlier-pages.md, features/earlier-version.md, features/stored-untouched.md, features/earlier-page-press.md, features/earlier-kept-refresh.md, features/version-read.md, features/snapshot-roundtrip.md, features/table-formatting.md, features/flow-whole-text.md, features/field-name.md, features/button-name.md). Each scenario checks its own facts and exits non-zero when one fails.
  */
 const SCENARIO_LINES: Record<string, string[]> = {
   "model-routing": [
@@ -564,6 +564,13 @@ const SCENARIO_LINES: Record<string, string[]> = {
     "the page and its version stay (revision 4, the same page read, no version 5): yes",
     "after the refusal the tab title still follows the input: yes",
     "protected-binding: ok",
+  ],
+  "snapshot-roundtrip": [
+    "after: same content, order, nesting, labels, connections and values on screen: yes",
+    "the same two values to the same action before and after: yes",
+    "Exo then reads exactly those blocks changed, the flow steps sharing ref n1 untouched: yes",
+    "the v0.9.1 journal entry stays exactly as stored: yes",
+    "snapshot-roundtrip: ok",
   ],
   "earlier-page-press": [
     "after pressing \"Book\" on \"Week plan\": bubble \"Book\"; at the top: yes; Exo's answer \"Exo (exo-optchat): ▸ Week plan · Book — Who: “Grace”\" in the page under its title: yes",

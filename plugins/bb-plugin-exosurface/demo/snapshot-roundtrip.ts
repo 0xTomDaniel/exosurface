@@ -51,7 +51,10 @@ export async function snapshotRoundtrip() {
   /** Exo's turn on `text`, changing the page when `changes`; resolves once the turn has ended, to the change's result. */
   const turn = async (text: string, changes = true) => {
     const before = journal().length, made = results('update_exosurface').length;
-    host.send('primary', text);
+    // A message sent while Exo's last turn is still closing is not taken: once the panel shows Exo idle, send until Exo has it.
+    if (view) await until('Exo idle', () => container().querySelector('p.exo-status')?.getAttribute('data-busy') === 'false');
+    const taken = () => journal().slice(before).some(e => e.message?.role === 'user' && said(e).includes(text));
+    for (let tries = 0; !taken(); tries++) { if (tries === 5) throw new Error(`Exo never took ${JSON.stringify(text.slice(0, 40))}`); host.send('primary', text); await settled(taken, 5000); }
     await until(`Exo's turn on ${JSON.stringify(text.slice(0, 40))}`, () => journal().length > before && idle() && (!changes || results('update_exosurface').length > made));
     const result = changes ? required(results('update_exosurface').at(-1), 'the change') : '';
     if (changes && !result.startsWith('Surface revision')) throw new Error(`Exo's change failed: ${result}`);
