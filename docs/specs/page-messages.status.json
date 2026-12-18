@@ -4,76 +4,167 @@
   "prior_at": "ff600ef18c98b0e7e643c57402100aed9618a945",
   "criteria": {
     "acceptance-earlier-page-opens": {
-      "status": "planned",
-      "pr": null
+      "status": "built",
+      "pr": 338,
+      "record": "20261218T102524Z-a1d22859",
+      "commit": "439be314c0f5017f0cf84785a825349b07707ac0",
+      "tests": [
+        "plugins/bb-plugin-exosurface/test/earlier-pages.test.ts"
+      ]
     },
     "acceptance-earlier-version-opens": {
-      "status": "planned",
-      "pr": null
+      "status": "built",
+      "pr": 338,
+      "record": "20261218T102524Z-e1228641",
+      "commit": "439be314c0f5017f0cf84785a825349b07707ac0",
+      "tests": [
+        "plugins/bb-plugin-exosurface/test/earlier-pages.test.ts"
+      ]
     },
     "acceptance-earlier-page-press": {
-      "status": "planned",
-      "pr": null
+      "status": "built",
+      "pr": 338,
+      "record": "20261218T102525Z-2ded63f7",
+      "commit": "439be314c0f5017f0cf84785a825349b07707ac0",
+      "tests": [
+        "plugins/bb-plugin-exosurface/test/earlier-actions.test.ts"
+      ]
     },
     "acceptance-earlier-kept-refresh": {
-      "status": "planned",
-      "pr": null
+      "status": "built",
+      "pr": 338,
+      "record": "20261218T102525Z-70a9afe2",
+      "commit": "439be314c0f5017f0cf84785a825349b07707ac0",
+      "tests": [
+        "plugins/bb-plugin-exosurface/test/earlier-actions.test.ts"
+      ]
     },
     "acceptance-new-page-headings": {
-      "status": "planned",
-      "pr": null
+      "status": "built",
+      "pr": 338,
+      "record": "20261218T102525Z-b149370c",
+      "commit": "439be314c0f5017f0cf84785a825349b07707ac0",
+      "tests": [
+        "plugins/bb-plugin-exosurface/test/current-page.test.ts"
+      ]
     },
     "acceptance-stored-current": {
-      "status": "planned",
-      "pr": null
+      "status": "built",
+      "pr": 338,
+      "record": "20261218T102525Z-f2bfd89f",
+      "commit": "439be314c0f5017f0cf84785a825349b07707ac0",
+      "tests": [
+        "plugins/bb-plugin-exosurface/test/page-messages.test.ts"
+      ]
     },
     "acceptance-stored-untouched": {
-      "status": "planned",
-      "pr": null
+      "status": "built",
+      "pr": 338,
+      "record": "20261218T102526Z-426e66f2",
+      "commit": "439be314c0f5017f0cf84785a825349b07707ac0",
+      "tests": [
+        "plugins/bb-plugin-exosurface/test/page-messages.test.ts"
+      ]
     },
     "acceptance-read-earlier-version": {
-      "status": "planned",
-      "pr": null
+      "status": "built",
+      "pr": 338,
+      "record": "20261218T102526Z-879a1359",
+      "commit": "439be314c0f5017f0cf84785a825349b07707ac0",
+      "tests": [
+        "plugins/bb-plugin-exosurface/test/version-read.test.ts"
+      ]
     },
     "acceptance-read-edited-version": {
-      "status": "planned",
-      "pr": null
+      "status": "built",
+      "pr": 338,
+      "record": "20261218T102526Z-ca8d6bd0",
+      "commit": "439be314c0f5017f0cf84785a825349b07707ac0",
+      "tests": [
+        "plugins/bb-plugin-exosurface/test/version-read.test.ts"
+      ]
     },
     "acceptance-read-round-trip": {
-      "status": "planned",
-      "pr": null
+      "status": "built",
+      "pr": 338,
+      "record": "20261218T102527Z-1da3e1f5",
+      "commit": "439be314c0f5017f0cf84785a825349b07707ac0",
+      "tests": [
+        "plugins/bb-plugin-exosurface/test/snapshot-roundtrip.test.ts"
+      ]
     },
     "acceptance-value-fidelity": {
-      "status": "planned",
-      "pr": null
+      "status": "built",
+      "pr": 338,
+      "record": "20261218T102527Z-64466cc5",
+      "commit": "439be314c0f5017f0cf84785a825349b07707ac0",
+      "tests": [
+        "plugins/bb-plugin-exosurface/test/snapshot-reading.test.ts",
+        "plugins/bb-plugin-exosurface/test/pages.test.ts"
+      ]
     },
     "acceptance-read-only": {
-      "status": "planned",
-      "pr": null
+      "status": "built",
+      "pr": 338,
+      "record": "20261218T102527Z-aeba334a",
+      "commit": "439be314c0f5017f0cf84785a825349b07707ac0",
+      "tests": [
+        "plugins/bb-plugin-exosurface/test/protected-binding.test.ts"
+      ]
     },
     "acceptance-loss-refused": {
-      "status": "planned",
-      "pr": null
+      "status": "built",
+      "pr": 338,
+      "record": "20261218T102528Z-03b7fbdd",
+      "commit": "439be314c0f5017f0cf84785a825349b07707ac0",
+      "tests": [
+        "plugins/bb-plugin-exosurface/test/protected-binding.test.ts"
+      ]
     },
     "acceptance-version-identity": {
-      "status": "planned",
-      "pr": null
+      "status": "built",
+      "pr": 338,
+      "record": "20261218T102528Z-4759eabe",
+      "commit": "439be314c0f5017f0cf84785a825349b07707ac0",
+      "tests": [
+        "plugins/bb-plugin-exosurface/test/version-read.test.ts"
+      ]
     },
     "acceptance-table-formatting": {
-      "status": "planned",
-      "pr": null
+      "status": "built",
+      "pr": 338,
+      "record": "20261218T102528Z-889efc3c",
+      "commit": "439be314c0f5017f0cf84785a825349b07707ac0",
+      "tests": [
+        "plugins/bb-plugin-exosurface/test/accessible-page.test.ts"
+      ]
     },
     "acceptance-flow-whole-text": {
-      "status": "planned",
-      "pr": null
+      "status": "built",
+      "pr": 338,
+      "record": "20261218T102528Z-cae4971d",
+      "commit": "439be314c0f5017f0cf84785a825349b07707ac0",
+      "tests": [
+        "plugins/bb-plugin-exosurface/test/accessible-page.test.ts"
+      ]
     },
     "acceptance-field-name": {
-      "status": "planned",
-      "pr": null
+      "status": "built",
+      "pr": 338,
+      "record": "20261218T102529Z-19be8114",
+      "commit": "439be314c0f5017f0cf84785a825349b07707ac0",
+      "tests": [
+        "plugins/bb-plugin-exosurface/test/accessible-page.test.ts"
+      ]
     },
     "acceptance-button-name": {
-      "status": "planned",
-      "pr": null
+      "status": "built",
+      "pr": 338,
+      "record": "20261218T102529Z-57cae690",
+      "commit": "439be314c0f5017f0cf84785a825349b07707ac0",
+      "tests": [
+        "plugins/bb-plugin-exosurface/test/accessible-page.test.ts"
+      ]
     }
   }
 }
