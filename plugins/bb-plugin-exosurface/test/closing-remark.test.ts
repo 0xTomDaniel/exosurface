@@ -7,6 +7,7 @@ import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { z } from 'zod';
 import { liveFixture, owner, bridge } from './mock-bb.ts';
 import { waiter } from './wait.ts';
 import { renderedApp } from './app-render.ts';
@@ -49,13 +50,18 @@ async function send(text: string, title: string) {
   await until(`Exo's finished turn on ${JSON.stringify(text)}`, async () => { const b = await f.rpc.exo_block({ threadId: 'primary' }); return said() === text && !b.working && !working() && page()?.getAttribute('aria-label') === title; });
 }
 // Pi's journal after the person's message `text`: Exo's endings (its final words, '' for none) and the pages extension's
-// send-backs of a changed page's words.
+// send-backs of a changed page's words. Each line is parsed as the fields read here; other fields are dropped.
+const part = z.object({ type: z.string(), text: z.string().optional() });
+const entry = z.object({
+  type: z.string(), customType: z.string().optional(),
+  message: z.object({ role: z.string(), stopReason: z.string().optional(), content: z.union([z.string(), z.array(part)]).optional() }).optional(),
+});
 const journal = (text: string) => {
   const file = required(f.piRuns().find(r => r.profile === f.setup.profile), 'the primary Pi run').sessionFile;
-  const entries = readFileSync(file, 'utf8').trim().split('\n').map(l => JSON.parse(l) as { type: string; customType?: string; message?: { role: string; stopReason?: string; content: unknown } });
+  const entries = readFileSync(file, 'utf8').trim().split('\n').map(l => entry.parse(JSON.parse(l)));
   const from = entries.map(e => e.type === 'message' && e.message?.role === 'user' && JSON.stringify(e.message.content).includes(text)).lastIndexOf(true);
   const rest = entries.slice(from + 1);
-  const words = (c: unknown) => Array.isArray(c) ? c.flatMap((p: { type?: string; text?: string }) => p.type === 'text' ? [p.text ?? ''] : []).join('') : '';
+  const words = (c: z.infer<typeof part>[] | string | undefined) => typeof c === 'string' ? c : (c ?? []).flatMap(p => p.type === 'text' ? [p.text ?? ''] : []).join('');
   return {
     returned: rest.filter(e => e.customType === 'exosurface-remark-returned').length,
     endings: rest.flatMap(e => e.type === 'message' && e.message?.role === 'assistant' && e.message.stopReason !== 'toolUse' ? [words(e.message.content)] : []),
