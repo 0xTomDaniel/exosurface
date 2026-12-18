@@ -1,0 +1,79 @@
+{
+  "spec": "page-messages.spec.html",
+  "accepted_commit": "a5b2a551464d8faea1a8be33d2e67de0ab4810a6",
+  "prior_at": "ff600ef18c98b0e7e643c57402100aed9618a945",
+  "criteria": {
+    "acceptance-earlier-page-opens": {
+      "status": "planned",
+      "pr": null
+    },
+    "acceptance-earlier-version-opens": {
+      "status": "planned",
+      "pr": null
+    },
+    "acceptance-earlier-page-press": {
+      "status": "planned",
+      "pr": null
+    },
+    "acceptance-earlier-kept-refresh": {
+      "status": "planned",
+      "pr": null
+    },
+    "acceptance-new-page-headings": {
+      "status": "planned",
+      "pr": null
+    },
+    "acceptance-stored-current": {
+      "status": "planned",
+      "pr": null
+    },
+    "acceptance-stored-untouched": {
+      "status": "planned",
+      "pr": null
+    },
+    "acceptance-read-earlier-version": {
+      "status": "planned",
+      "pr": null
+    },
+    "acceptance-read-edited-version": {
+      "status": "planned",
+      "pr": null
+    },
+    "acceptance-read-round-trip": {
+      "status": "planned",
+      "pr": null
+    },
+    "acceptance-value-fidelity": {
+      "status": "planned",
+      "pr": null
+    },
+    "acceptance-read-only": {
+      "status": "planned",
+      "pr": null
+    },
+    "acceptance-loss-refused": {
+      "status": "planned",
+      "pr": null
+    },
+    "acceptance-version-identity": {
+      "status": "planned",
+      "pr": null
+    },
+    "acceptance-table-formatting": {
+      "status": "planned",
+      "pr": null
+    },
+    "acceptance-flow-whole-text": {
+      "status": "planned",
+      "pr": null
+    },
+    "acceptance-field-name": {
+      "status": "planned",
+      "pr": null
+    },
+    "acceptance-button-name": {
+      "status": "planned",
+      "pr": null
+    }
+  }
+}
