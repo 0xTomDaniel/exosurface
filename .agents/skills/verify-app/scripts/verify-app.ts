@@ -557,8 +557,10 @@ const SCENARIO_LINES: Record<string, string[]> = {
   ],
   "protected-binding": [
     "Exo reads the title, the input it follows and the read-only limit: yes",
+    "Exo reads card's paragraph, checkbox, option and button labels with the input each follows, read-only: yes",
     "after the paragraph edit, changing the input still changes the tab title (on screen and as read): yes",
     "the error names the block and the relationship: yes",
+    "card's paragraph rewrite is refused the same way, revision unchanged: yes",
     "the page and its version stay (revision 4, the same page read, no version 5): yes",
     "after the refusal the tab title still follows the input: yes",
     "protected-binding: ok",
