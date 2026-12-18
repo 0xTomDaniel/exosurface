@@ -15,8 +15,9 @@ export type PagePress=Mutation&{surfaceId:string;ref:string;values:Record<string
 export type PageDraw=Mutation&{snapshot?:string;edits?:Edit[];delete?:string[]};
 interface Receipt {id:string;kind:string;hash:string;revision:number;dispatch?:'pending'|'sent'|'unknown'}
 /** changed: the pages this revision's committed change made a version of (absent in a document written before versions
- *  were recorded: then every page in it). cleared: this revision is an explicit clear; no earlier version reads after it. */
-export interface PageDocument {schema:'exosurface-pages/0';revision:number;snapshot:Snapshot;receipts:Receipt[];changed?:string[];cleared?:true}
+ *  were recorded: then every page in it). cleared: this revision is an explicit clear; no earlier version reads after it. clearedAt: the last explicit clear's revision
+ *  (0: none), carried by every later document, so the clear holds even if its own kept copy cannot be read. */
+export interface PageDocument {schema:'exosurface-pages/0';revision:number;snapshot:Snapshot;receipts:Receipt[];changed?:string[];cleared?:true;clearedAt?:number}
 // Persisted-document and tool-argument shapes, checked by plain guards: owner modules ship as builtins-only relocatable JS.
 // Validation only: readPages keeps the parsed file as is (key order, unknown keys), so a refused document is never reshaped.
 type Guard=(v:unknown)=>boolean;
@@ -43,7 +44,7 @@ const isComponent:Guard=v=>obj(v)&&Object.entries(componentGuards).some(([name,g
 // Exactly one operation per message: the others are absent, as the Message union states.
 const opGuards={createSurface:rec({surfaceId:str,catalogId:str}),updateComponents:rec({surfaceId:str,components:arr(isComponent)}),updateDataModel:rec({surfaceId:str,path:str,value:obj}),deleteSurface:rec({surfaceId:str})} satisfies Record<Exclude<keyof Message,'version'>,Guard>;
 const isMessage:Guard=v=>obj(v)&&v['version']==='1.0'&&Object.keys(opGuards).filter(k=>Object.hasOwn(v,k)).length===1&&Object.entries(opGuards).every(([k,g])=>!Object.hasOwn(v,k)||g(v[k]));
-const isPageDocument=(v:unknown):v is PageDocument=>rec({schema:oneOf('exosurface-pages/0'),revision:num,snapshot:rec({revision:num,messages:arr(isMessage)}),receipts:arr(rec({id:str,kind:str,hash:str,revision:num},{dispatch:oneOf('pending','sent','unknown')}))},{changed:arr(str),cleared:oneOf(true)})(v);
+const isPageDocument=(v:unknown):v is PageDocument=>rec({schema:oneOf('exosurface-pages/0'),revision:num,snapshot:rec({revision:num,messages:arr(isMessage)}),receipts:arr(rec({id:str,kind:str,hash:str,revision:num},{dispatch:oneOf('pending','sent','unknown')}))},{changed:arr(str),cleared:oneOf(true),clearedAt:num})(v);
 export const isPageDraw=(v:unknown):v is PageDraw=>rec({baseRevision:num,mutationId:str},{snapshot:str,edits:arr(rec({surface:str,ref:str,op:oneOf('replace','insertAfter','insertInto','remove')},{lines:str})),delete:arr(str)})(v);
 const file=(state:string)=>join(state,'current-pages.json');
 const own=(v:object,k:string)=>Object.hasOwn(v,k);
@@ -92,8 +93,15 @@ export function pageVersions(state:string):({revision:number;snapshot:Snapshot;c
  for(const name of existsSync(versions(state))?readdirSync(versions(state)):[]){const m=/^(\d{1,9})\.json$/.exec(name);if(!m?.[1])continue;
   try{found.set(Number(m[1]),opened(join(versions(state),name)));}catch{found.set(Number(m[1]),`Page history revision ${m[1]} cannot be read (page-versions/${name}); nothing of it is shown`);}}
  const current=readPages(state);if(current&&!found.has(current.revision))found.set(current.revision,current);
- const all=[...found.entries()].sort(([a],[b])=>a-b),from=all.reduce((at,[,d],i)=>typeof d!=='string'&&d.cleared===true?i:at,-1);
- return all.slice(from+1).map(([revision,d])=>typeof d==='string'?{revision,unreadable:d}:{revision,snapshot:d.snapshot,...(d.changed?{changed:d.changed}:{})});
+ // The clear cutoff is a precondition of every read (fail closed). With the current document's record of the last clear (a
+ // document from before versions were kept counts as none), nothing at or before it reads. Without that record, every
+ // revision at or before the latest clear the kept files show, or the latest kept file that cannot be read, is refused.
+ const record=current?.clearedAt??(current&&current.changed===undefined&&current.cleared===undefined?0:undefined);
+ const known=Math.max(0,...[...found.entries()].map(([revision,d])=>typeof d==='string'?0:Math.max(d.cleared===true?revision:0,d.clearedAt??0)));
+ const fence=record===undefined?Math.max(known,...[...found.entries()].map(([revision,d])=>typeof d==='string'?revision:0)):0;
+ for(const[revision]of found)if(revision<=fence)found.set(revision,`Page history revision ${String(revision)} is at or before a clear whose record is missing or cannot be read; nothing of it is shown`);
+ const all=[...found.entries()].filter(([revision])=>revision>Math.max(record??0,known)||revision<=fence).sort(([a],[b])=>a-b);
+ return all.map(([revision,d])=>typeof d==='string'?{revision,unreadable:d}:{revision,snapshot:d.snapshot,...(d.changed?{changed:d.changed}:{})});
 }
 function checkSnapshot(s:Snapshot){
  if(!Array.isArray(s.messages)||s.messages.length>24||s.messages.length%3)throw Error('Only 8 complete current pages supported');
@@ -164,7 +172,7 @@ function mutate(state:string,kind:'draw'|'edit'|'press'|'clear',args:PageDraw|Pa
   }
  }
  const revision=args.baseRevision+1;snapshot.revision=revision;checkSnapshot(snapshot);checkPageMessages(snapshot.messages);
- const next:PageDocument={schema:'exosurface-pages/0',revision,snapshot,receipts:[...(current?.receipts??[]).slice(-127),{id:args.mutationId,kind,hash,revision,...(kind==='press'?{dispatch:'pending' as const}:{})}],changed,...(kind==='clear'?{cleared:true as const}:{})};
+ const next:PageDocument={schema:'exosurface-pages/0',revision,snapshot,receipts:[...(current?.receipts??[]).slice(-127),{id:args.mutationId,kind,hash,revision,...(kind==='press'?{dispatch:'pending' as const}:{})}],changed,...(kind==='clear'?{cleared:true as const,clearedAt:revision}:current?.clearedAt!==undefined?{clearedAt:current.clearedAt}:!current||(current.changed===undefined&&current.cleared===undefined)?{clearedAt:0}:{})};
  pageBudget(next);if(current)keep(state,current.revision);save(file(state),next);return {revision,duplicate:false,...(message?{message}:{})};
  });}
 export const drawPages=(s:string,a:PageDraw)=>mutate(s,'draw',a);
