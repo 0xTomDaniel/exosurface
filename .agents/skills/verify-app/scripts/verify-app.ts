@@ -566,9 +566,10 @@ const SCENARIO_LINES: Record<string, string[]> = {
     "protected-binding: ok",
   ],
   "snapshot-roundtrip": [
+    "Exo read 55 lines and wrote back the snapshot it read, unchanged: yes",
     "after: same content, order, nesting, labels, connections and values on screen: yes",
     "the same two values to the same action before and after: yes",
-    "Exo then reads exactly those blocks changed, the flow steps sharing ref n1 untouched: yes",
+    "Exo's edits by the original refs deep, b, n1, t2x: on screen yes; Exo then reads exactly those blocks changed, the flow steps sharing ref n1 untouched: yes",
     "the v0.9.1 journal entry stays exactly as stored: yes",
     "snapshot-roundtrip: ok",
   ],

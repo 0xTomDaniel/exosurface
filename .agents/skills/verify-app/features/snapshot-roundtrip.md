@@ -21,7 +21,7 @@ Preconditions: `verify-app launch` printed `ready`; `verify-app doctor` exits 0.
 
 Run: `.agents/skills/verify-app/scripts/verify-app drive snapshot-roundtrip`. Evidence: `$VERIFY_APP_EVIDENCE_DIR/snapshot-roundtrip/snapshot-roundtrip.{cmd,stdout,stderr,exit,files,procs}` and `summary.txt`.
 
-- **Outcomes, per page.** `Send sends {"action":"submit_plan","page":<ref>,"values":{"name":"Ada","notes":"line one\nline two"}}` before; `Exo read 55 lines and wrote back the snapshot it read, unchanged: yes`; `after: same content, order, nesting, labels, connections and values on screen: yes`; `... the same two values to the same action before and after: yes`; `Exo's edits by the original refs ...: on screen yes; Exo then reads exactly those blocks changed, the flow steps sharing ref n1 untouched: yes`. Then `the v0.9.1 journal entry stays exactly as stored: yes` and `snapshot-roundtrip: ok`, exit 0.
+- **Outcomes, per page.** `Send sends {"action":"submit_plan","page":<ref>,"values":{"name":"Ada","notes":"line one\nline two"}}` before; `Exo read 55 lines and wrote back the snapshot it read, unchanged: yes`; `after: same content, order, nesting, labels, connections and values on screen: yes`; `the same two values to the same action before and after: yes`; `Exo's edits by the original refs ...: on screen yes; Exo then reads exactly those blocks changed, the flow steps sharing ref n1 untouched: yes`. Each is a whole stdout line the drive matches (SCENARIO_LINES). Then `the v0.9.1 journal entry stays exactly as stored: yes` and `snapshot-roundtrip: ok`, exit 0.
 - **Side effects.** `.files` and `.procs` are empty.
 
 What is real and what is faked on this path: [README.md](./README.md#what-the-offline-surface-is).

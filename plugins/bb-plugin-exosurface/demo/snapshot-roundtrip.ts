@@ -126,7 +126,8 @@ export async function snapshotRoundtrip() {
       if (JSON.stringify(again.values) !== JSON.stringify(shown.values)) console.log(`values ${JSON.stringify(again.values)}`);
       console.log(`after: same content, order, nesting, labels, connections and values on screen: ${same ? 'yes' : 'NO'}`);
       const sends = JSON.stringify(first) === expectedPress(ref) && JSON.stringify(second) === expectedPress(ref);
-      console.log(`Send sends ${JSON.stringify(second)}; the same two values to the same action before and after: ${sends ? 'yes' : 'NO'}`);
+      console.log(`Send sends ${JSON.stringify(second)}`);
+      console.log(`the same two values to the same action before and after: ${sends ? 'yes' : 'NO'}`);
       await turn(`call: ${JSON.stringify({ baseRevision: await revision(), edits: EDITS.map(e => ({ page: ref, ...e })) })}`);
       await inView(ref, title);
       // On screen (tab Two's insertion is behind its tab), then what Exo reads of the page.
