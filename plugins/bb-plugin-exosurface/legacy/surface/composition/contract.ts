@@ -1,5 +1,6 @@
 // Application vocabulary/IR only. json-render composes; the existing A2UI renderer renders.
 import {z} from 'zod';
+import {currentMessages} from '../../../src/page-messages.ts';
 import {CATALOG,applyDelta,moduleIds,moduleNodes,moduleData,checkPath,isRecord,type Snapshot,type Delta} from '../src/workspace.ts';
 export const OFFER='configure_composition', OFFER_ENTRY='exosurface-composition-offer', COMMIT='exosurface-composition-commit', RUN='exosurface-composition-run';
 const id=z.string().regex(/^[a-zA-Z][a-zA-Z0-9_-]{0,47}$/);
@@ -73,6 +74,6 @@ export function mapSpec(o:Offer,spec:Spec,copy:Record<string,string>,current:Sna
  if(JSON.stringify(oldData)!==JSON.stringify(data))messages.push({version:'v0.9.1',updateDataModel:{surfaceId,path:'/',value:data}});
  // A no-op still has a valid standard message, useful for identical warm comparisons.
  if(!messages.length)messages.push({version:'v0.9.1',updateDataModel:{surfaceId,path:'/copy',value:data.copy}});
- const baseRevision=current?.revision??0,delta={baseRevision,revision:baseRevision+1,messages};const next=applyDelta(current,delta);
+ const baseRevision=current?.revision??0,delta={baseRevision,revision:baseRevision+1,messages:currentMessages(messages)};const next=applyDelta(current,delta);
  if(complete&&next.incomplete)throw Error('Incomplete final A2UI tree');return delta;
 }

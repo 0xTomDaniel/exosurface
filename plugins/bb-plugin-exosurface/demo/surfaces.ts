@@ -3,16 +3,31 @@
 // harness (test/mock-bb.ts): server.ts RPC (canonical_setup, thread_bind), host.ts provider bridge and the release owner
 // (legacy/primary) on the real Pi CLI; fake BB, OptChat and model at the boundary. Needs build:owner and build:runtime.
 // Usage: demo/surfaces <scenario>   Scenarios are dispatched by name; later tickets add theirs to SCENARIOS.
-import type { ChildProcess } from 'node:child_process';
+import { modelRouting } from './model-routing.ts';
+import { accessiblePage } from './accessible-page.ts';
+import { versionRead } from './version-read.ts';
+import { snapshotRoundtrip } from './snapshot-roundtrip.ts';
+import { protectedBinding } from './protected-binding.ts';
+import { earlierActions } from './earlier-actions.ts';
+import { earlierPages } from './earlier-pages.ts';
+import { spawn, type ChildProcess } from 'node:child_process';
 import { z } from 'zod';
-import { readFileSync, rmSync, writeFileSync } from 'node:fs';
+import CDP from 'chrome-remote-interface';
+import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { homedir, tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { pathToFileURL } from 'node:url';
 import { liveFixture, installedFixture, owner, bridge, stepsTurn, stepsShown, modelRequests } from '../test/mock-bb.ts';
 import { exoTab } from '../test/exo-tab.ts';
 import { exoReply, inBox, inOrder, renderedApp, rightAligned, divided, pinnedToBottom, column, fadeStart, centeredIn } from '../test/app-render.ts';
 import { waiter, settled } from '../test/wait.ts';
 import { reapOnExit } from '../test/reap.ts';
 import { required } from '../test/required.ts';
+import { ANSWERS, ASK, BAR_WORDS, CELL_WORDS, FORMATTED, PAGE, SUMMARIES, SVG_WORDS } from '../test/markdown-page.ts';
+import { ANSWERS as FLOW_ANSWERS, ASK as FLOW_ASK, BAR, MONTHS, NODES as FLOW_NODES, PAGE as FLOW_PAGE } from '../test/flow-page.ts';
+import { ANSWERS as WORDS_ANSWERS, ASK as WORDS_ASK, EXPECTED as WORDS_EXPECTED, PAGE as WORDS_PAGE, marked as wordsMarked, read as readWords } from '../test/exo-block-markdown.ts';
+import { ANSWERS as CURRENT_ANSWERS, ASK as CURRENT_ASK, BOLD as CURRENT_BOLD, CHANGE as CURRENT_CHANGE, HEADING as CURRENT_HEADING, PAGE as CURRENT_PAGE, checked as currentChecked, marked as currentMarked } from '../test/current-page.ts';
+import { ANSWERS as QUIRK_ANSWERS, ASK as QUIRK_ASK, COLUMNS as QUIRK_COLUMNS, HIGHLIGHT as QUIRK_HIGHLIGHT, ITEMS as QUIRK_ITEMS, PAGE as QUIRK_PAGE } from '../test/quirks-page.ts';
 
 const content = z.array(z.object({ type: z.string(), text: z.string().optional() }));
 const journalMessage = z.object({ type: z.literal('message'), message: z.discriminatedUnion('role', [
@@ -1336,7 +1351,432 @@ async function sidebarLayout() {
   }
 }
 
-const SCENARIOS: Record<string, () => Promise<void>> = { 'sidebar-layout': sidebarLayout, 'first-run': firstRun, settings, 'one-tab': oneTab, 'press-notes': pressNotes, 'press-bubble': pressBubble, 'press-to-top': pressToTop, 'bad-arguments': badArguments, 'parallel-threads': parallelThreads, 'new-surface': newSurface, 'exo-block': exoBlock, parallel, opening, 'one-page': onePage, 'exo-block-own-page': exoBlockOwnPage, 'exo-block-sent-page': exoBlockSentPage, 'second-bundle': secondBundle, 'input-floats': inputFloats, 'auto-name': autoName, rename, 'activity-line': activityLine, 'activity-block': activityBlock, 'reply-through-page': replyThroughPage };
+// #319 (spec pages-and-activity P9, acceptance-page-markdown): the person asks for a repair plan; the scripted model draws a
+// page with **bold** and *em* in the text of every block (test/markdown-page.ts). Per block part of the rendered page: the
+// formatted elements found (<strong>/<em>, with their words) against the page's literal expectations, and whether a literal
+// * or _ marker remains; then the words of cells, bar values, the SVG drawing and the labels read aloud.
+async function pageMarkdown() {
+  const f = await liveFixture();
+  writeFileSync(join(f.optchatHome, 'answers.json'), JSON.stringify(ANSWERS));
+  const ownerProcess = await owner(f), host = bridge(f);
+  f.provider.deliver = (threadId, text) => { host.send(threadId, text); };
+  const { kit, app, close } = await renderedApp(), { fireEvent } = kit.testing;
+  const view = kit.renderSlot(required(app.navPanels.find(p => p.path === 'surface'), 'Expected the surface panel'), { subPath: '' }, { rpc: f.rpc });
+  const page = () => view.container.querySelector(`.exo-stage section[data-surface][aria-label="${PAGE}"]`), input = () => view.container.querySelector('form[aria-label="Message Exo"] textarea');
+  const until = waiter(() => `page text ${JSON.stringify(page()?.textContent ?? null)}`);
+  const marker = (text: string) => /\*|(^|\W)_|_(\W|$)/.test(text);
+  const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
+  const runs = (el: Element) => [...el.querySelectorAll('strong, em')].map(e => `<${e.tagName.toLowerCase()}>${e.textContent}</${e.tagName.toLowerCase()}>`);
+  try {
+    const start = await host.start('primary'); if (start.error) throw new Error(start.error.message);
+    await until('the input', () => !!input() && !control(input()).disabled);
+    fireEvent.change(required(input(), 'Expected the message input'), { target: { value: ASK } }); fireEvent.click(view.getByRole('button', { name: 'Send' }));
+    console.log(`sent ${JSON.stringify(ASK)}; the scripted model draws ${JSON.stringify(PAGE)} with **bold** and *em* in every block`);
+    // The note's body formats asynchronously (the page renderer's promise): wait for every expected run (or the deadline).
+    await until('the drawn page', () => !!page());
+    const all = (sel: string) => [...required(page(), 'Expected the page').querySelectorAll(sel)];
+    await settled(() => FORMATTED.every(([, , sel, expected]) => same(all(sel).map(runs), expected)), 20000);
+    let ok = true;
+    // Per block part, per element: its formatted runs (- for none), checked against the page's literal expectations.
+    for (const [block, part, sel, expected] of FORMATTED) {
+      const els = all(sel), found = els.map(runs), left = els.filter(el => marker(el.textContent)).map(el => JSON.stringify(el.textContent));
+      const as = same(found, expected);
+      console.log(`${`${block}, ${part}:`.padEnd(26)} ${found.map(r => r.join(' ') || '-').join(' | ') || 'NONE'}; as expected: ${as ? 'yes' : 'NO'}; literal markers: ${left.join(', ') || 'none'}`);
+      ok &&= as && left.length === 0;
+    }
+    // The words the person reads where they matter: every word of a cell kept, a unit beside its value, SVG text and the
+    // labels read aloud instead of the drawings.
+    const words: [string, string[], string[]][] = [
+      ['table, cell words:', all('.exo-table tbody :is(th,td)').map(c => c.textContent), CELL_WORDS],
+      ['bar chart, value words:', all('.exo-bar-value').map(v => v.textContent), BAR_WORDS],
+      ['line chart, SVG text:', all('.exo-line svg text').map(t => t.textContent), SVG_WORDS],
+      ['charts, read aloud:', all('.exo-chart[aria-label], .exo-chart svg[aria-label]').map(e => e.getAttribute('aria-label') ?? ''), SUMMARIES],
+    ];
+    for (const [what, found, expected] of words) {
+      console.log(`${what.padEnd(26)} ${JSON.stringify(found)}; as expected: ${same(found, expected) ? 'yes' : 'NO'}`);
+      ok &&= same(found, expected);
+    }
+    const labels = all('[aria-label]').map(e => e.getAttribute('aria-label') ?? ''), whole = required(page(), 'Expected the page').textContent;
+    console.log(`${'labels read aloud:'.padEnd(26)} literal markers: ${labels.filter(marker).map(l => JSON.stringify(l)).join(', ') || 'none'}`);
+    console.log(`page text: literal markers: ${marker(whole) ? 'REMAIN' : 'none'}`);
+    ok &&= !labels.some(marker) && !marker(whole);
+    if (!ok) throw new Error('page-markdown failed');
+  } finally {
+    view.unmount(); close();
+    const pis = f.piRuns().map(r => r.pid); for (const pid of pis) reapOnExit(pid);
+    const ended = (c: ChildProcess) => c.exitCode !== null || c.signalCode !== null;
+    const alive = (pid: number) => { try { process.kill(pid, 0); return true; } catch (e) { return !(e instanceof Error && 'code' in e && e.code === 'ESRCH'); } };
+    for (const child of [host.child, ownerProcess]) child.kill('SIGTERM');
+    if (await settled(() => ended(host.child) && ended(ownerProcess) && !pis.some(alive), 15000)) rmSync(f.root, { recursive: true, force: true });
+    else { console.error(`fixture processes still running; fixture kept at ${f.root}`); process.exitCode = 1; }
+  }
+}
+
+/** A flow node as painted: its node box, the box its text takes, whether its label or detail is cut short, and what it
+ *  overlaps (screen pixels); per back edge, the nodes it runs through. What the painted page returns, parsed at that edge. */
+const paintedBox = z.strictObject({ left: z.number(), top: z.number(), right: z.number(), bottom: z.number() });
+const paintedFlow = z.array(z.strictObject({ caption: z.string(), back: z.array(z.strictObject({ hits: z.array(z.string()) })), nodes: z.array(z.strictObject({
+  label: z.string(), detail: z.string(), outside: z.number(), cut: z.array(z.string()), overlaps: z.array(z.string()), node: paintedBox, text: paintedBox })) }));
+const paintedPage = z.strictObject({ flows: paintedFlow, labels: z.array(z.strictObject({ words: z.string(), cut: z.array(z.string()), overlaps: z.array(z.string()) })) });
+type Box = z.infer<typeof paintedBox>;
+/** Runs in the painted page (headless Chrome): per flow on the page in view, per node, its node box (its foreignObject's
+ *  box within the node's border) against the box its label and detail text takes; the label or detail cut short (hidden
+ *  overflow, a line clamp or an ellipsis that cuts text), text past the node box, and what it overlaps (its label over its
+ *  detail, another node); per back edge, the nodes its path runs through. */
+async function paintedFlows(): Promise<z.infer<typeof paintedPage>> {
+  await document.fonts.ready;
+  const box = (r: DOMRect | Box): Box => ({ left: r.left, top: r.top, right: r.right, bottom: r.bottom });
+  const meet = (a: Box, b: Box) => a.left < b.right - 0.5 && b.left < a.right - 0.5 && a.top < b.bottom - 0.5 && b.top < a.bottom - 0.5;
+  const union = (rs: Box[]): Box => ({ left: Math.min(...rs.map(r => r.left)), top: Math.min(...rs.map(r => r.top)), right: Math.max(...rs.map(r => r.right)), bottom: Math.max(...rs.map(r => r.bottom)) });
+  const textOf = (el: Element | null): Box[] => { if (!el) return []; const r = document.createRange(); r.selectNodeContents(el); return [...r.getClientRects()].filter(q => q.width > 0 && q.height > 0).map(box); };
+  const cutShort = (el: Element | null, what: string): string[] => {
+    if (!el) return [];
+    const s = getComputedStyle(el), hides = s.overflowX !== 'visible' || s.overflowY !== 'visible', over = el.scrollHeight > el.clientHeight + 1 || el.scrollWidth > el.clientWidth + 1;
+    const clamp = s.getPropertyValue('-webkit-line-clamp');
+    return [...(hides && over ? [`${what} hidden past its box`] : []), ...(clamp && clamp !== 'none' && over ? [`${what} clamped to ${clamp} lines with an ellipsis`] : []), ...(s.textOverflow === 'ellipsis' && over ? [`${what} ellipsized`] : [])];
+  };
+  const stage = document.querySelector('.exo-stage section[data-surface]');
+  const labels = [...(stage?.querySelectorAll('.exo-bar-label, .exo-line-label') ?? [])].map(el => {
+    const words = textOf(el), frame = (el.closest('svg') ?? el).getBoundingClientRect();
+    const cut = cutShort(el, 'label');
+    if (!words.length || words.some(r => r.left < frame.left - 0.5 || r.right > frame.right + 0.5 || r.top < frame.top - 0.5 || r.bottom > frame.bottom + 0.5)) cut.push('outside frame');
+    const neighbours = el.closest('figure')?.querySelectorAll('text, .exo-bar-label, .exo-bar-track, .exo-bar-value') ?? [];
+    const overlaps = [...neighbours].filter(other => other !== el && words.some(r => meet(r, other.getBoundingClientRect()))).map(other => other.textContent || 'track');
+    return { words: el.textContent, cut, overlaps };
+  });
+  const flows = [...(stage?.querySelectorAll('figure.exo-flow') ?? [])].map(figure => {
+    const objects = [...figure.querySelectorAll('foreignObject')];
+    const boxes = objects.map(fo => {
+      const node = fo.querySelector('.exo-node'), s = node ? getComputedStyle(node) : undefined, scale = fo.getBoundingClientRect().width / fo.width.baseVal.value;
+      const outer = box(fo.getBoundingClientRect()), inner = node ? box(node.getBoundingClientRect()) : outer;
+      const visible = { left: Math.max(outer.left, inner.left), top: Math.max(outer.top, inner.top), right: Math.min(outer.right, inner.right), bottom: Math.min(outer.bottom, inner.bottom) };
+      const b = s ? parseFloat(s.borderTopWidth) * scale : 0;
+      return { left: visible.left + b, top: visible.top + b, right: visible.right - b, bottom: visible.bottom - b };
+    });
+    const nodes = objects.map((fo, i) => {
+      const label = fo.querySelector('.exo-node-label'), detail = fo.querySelector('.exo-node-detail'), node = boxes[i] ?? box(fo.getBoundingClientRect());
+      const words = [...textOf(label), ...textOf(detail)], text = words.length ? union(words) : node;
+      const outside = Math.max(0, node.left - text.left, node.top - text.top, text.right - node.right, text.bottom - node.bottom);
+      const labelBox = textOf(label), detailBox = textOf(detail);
+      const overlaps = [...(labelBox.some(l => detailBox.some(d => meet(l, d))) ? ['its label over its detail'] : []),
+        ...boxes.flatMap((other, j) => j !== i && (meet(other, node) || meet(other, text)) ? [`node ${String(j + 1)}`] : [])];
+      return { label: label?.textContent ?? '', detail: detail?.textContent ?? '', node, text, outside, cut: [...cutShort(fo.querySelector('.exo-node'), 'node'), ...cutShort(label, 'label'), ...cutShort(detail, 'detail')], overlaps };
+    });
+    const back = [...figure.querySelectorAll<SVGPathElement>('path.exo-edge-back')].map(path => {
+      const m = path.getScreenCTM(), hits = new Set<string>(), length = path.getTotalLength();
+      for (let at = 0; m && at <= length; at += 1) {
+        const p = new DOMPoint(path.getPointAtLength(at).x, path.getPointAtLength(at).y).matrixTransform(m);
+        boxes.forEach((n, j) => { if (p.x > n.left + 1 && p.x < n.right - 1 && p.y > n.top + 1 && p.y < n.bottom - 1) hits.add(`node ${String(j + 1)}`); });
+      }
+      return { hits: [...hits] };
+    });
+    return { caption: figure.querySelector('figcaption')?.textContent ?? '', nodes, back };
+  });
+  return { flows, labels };
+}
+/** The headless Chromium shell to paint in: the qc contract's [browser] pin where a drive sets PLAYWRIGHT_BROWSERS_PATH,
+ *  else agent-browser's Playwright shells on this box, newest first; undefined when there is none. */
+function headlessChrome() {
+  const shells = process.env['PLAYWRIGHT_BROWSERS_PATH'] ?? join(homedir(), '.cache', 'ms-playwright');
+  return (existsSync(shells) ? readdirSync(shells) : []).filter(d => d.startsWith('chromium_headless_shell-')).sort().reverse()
+    .flatMap(d => readdirSync(join(shells, d)).map(sub => join(shells, d, sub, 'chrome-headless-shell'))).find(p => existsSync(p));
+}
+
+/** Paints the document jsdom holds now in headless Chrome with BB's own stylesheet (bb-app's), animations off, and runs
+ *  `measure` there, then `inspect` with the open page; with `capture`, keeps the page and its screenshot there as
+ *  <name>.html and <name>.png. */
+async function painted<T>(chromeShell: string, measure: () => Promise<T>, capture?: { dir: string; name: string }, inspect?: (client: CDP.Client) => Promise<void>): Promise<unknown> {
+  const assets = join(import.meta.dirname, '..', '..', '..', 'node_modules', 'bb-app', 'app', 'dist', 'assets');
+  const sheet = readdirSync(assets).find(n => /^index-.*\.css$/.test(n));
+  if (!sheet) throw new Error(`no BB stylesheet in ${assets} (just setup)`);
+  const dir = mkdtempSync(join(tmpdir(), 'exo-paint-')), page = join(dir, 'page.html');
+  // The styles the page's components adopted (the A2UI basic catalog's), which outerHTML does not carry: last, as a browser
+  // orders adopted sheets after the document's own.
+  const adopted = [...document.adoptedStyleSheets].flatMap(s => [...s.cssRules].map(r => r.cssText)).join('\n').replaceAll('</', '<\\/');
+  writeFileSync(page, '<!doctype html>' + document.documentElement.outerHTML.replace('<head>', `<head><meta charset="utf-8"><link rel="stylesheet" href="${pathToFileURL(join(assets, sheet)).href}"><style>*,*::before,*::after{animation:none!important}</style>`).replace(/<\/body>(?![\s\S]*<\/body>)/, () => `<style>${adopted}</style></body>`));
+  const chrome = spawn(chromeShell, ['--no-sandbox', '--hide-scrollbars', '--allow-file-access-from-files', '--remote-debugging-port=0', `--user-data-dir=${join(dir, 'profile')}`, '--window-size=1000,1400', 'about:blank'], { stdio: 'ignore' });
+  const exited = new Promise(r => chrome.once('exit', r));
+  try {
+    const portFile = join(dir, 'profile', 'DevToolsActivePort');
+    if (!await settled(() => existsSync(portFile) && readFileSync(portFile, 'utf8').includes('\n'), 15000)) throw new Error('headless Chrome did not start');
+    const client = await CDP({ port: Number(z.string().regex(/^\d+$/).parse(readFileSync(portFile, 'utf8').split('\n')[0])) });
+    try {
+      await client.Emulation.setDeviceMetricsOverride({ width: 1000, height: 1400, deviceScaleFactor: 1, mobile: false });
+      await client.Page.navigate({ url: pathToFileURL(page).href });
+      const loaded = async () => (await client.Runtime.evaluate({ expression: 'document.readyState', returnByValue: true })).result.value === 'complete';
+      if (!await settled(loaded, 15000)) throw new Error('the painted page did not load');
+      const r = await client.Runtime.evaluate({ expression: `(${measure.toString()})()`, awaitPromise: true, returnByValue: true });
+      if (r.exceptionDetails) throw new Error(`in the painted page: ${JSON.stringify(r.exceptionDetails.exception?.description ?? r.exceptionDetails.text)}`);
+      await inspect?.(client);
+      if (capture) {
+        const { cssContentSize } = await client.Page.getLayoutMetrics();
+        const shot = await client.Page.captureScreenshot({ format: 'png', captureBeyondViewport: true, clip: { x: 0, y: 0, width: 1000, height: Math.ceil(cssContentSize.height), scale: 1 } });
+        writeFileSync(join(capture.dir, `${capture.name}.png`), Buffer.from(shot.data, 'base64'));
+        writeFileSync(join(capture.dir, `${capture.name}.html`), readFileSync(page));
+      }
+      return r.result.value;
+    } finally { await client.close(); }
+  } finally {
+    chrome.kill('SIGTERM'); if (chrome.exitCode === null && chrome.signalCode === null) await exited;
+    rmSync(dir, { recursive: true, force: true });
+  }
+}
+
+// #320 (spec pages-and-activity P10, acceptance-page-text-whole): the person asks for a hall booking plan; the scripted model
+// draws a page with two flows, one left to right and one top-down, whose node labels and details run past one line at the
+// node's width, each with a step that loops back (test/flow-page.ts). The rendered page is painted in headless Chrome with
+// BB's stylesheet; per node, its text box against its node box, what is cut short, and what it overlaps; per back edge, the
+// nodes it runs through. Exits non-zero on any clipped, overlapped or ellipsized node or a back edge through a node.
+// PAGE_TEXT_CAPTURE=<dir> keeps the painted page and its screenshot there (page-text-whole.html, .png). Exit 77 with no
+// headless Chromium shell to paint in.
+async function pageTextWhole() {
+  // Without a browser this demo cannot paint: a step it needs could not run here (exit 77), not a failed check.
+  const chromeShell = headlessChrome();
+  if (!chromeShell) { console.error(`page-text-whole needs a headless Chromium shell: none in ${process.env['PLAYWRIGHT_BROWSERS_PATH'] ?? '~/.cache/ms-playwright'}`); process.exitCode = 77; return; }
+  const f = await liveFixture();
+  writeFileSync(join(f.optchatHome, 'answers.json'), JSON.stringify(FLOW_ANSWERS));
+  const ownerProcess = await owner(f), host = bridge(f);
+  f.provider.deliver = (threadId, text) => { host.send(threadId, text); };
+  const { kit, app, close } = await renderedApp(), { fireEvent } = kit.testing;
+  const view = kit.renderSlot(required(app.navPanels.find(p => p.path === 'surface'), 'Expected the surface panel'), { subPath: '' }, { rpc: f.rpc });
+  const page = () => view.container.querySelector(`.exo-stage section[data-surface][aria-label="${FLOW_PAGE}"]`), input = () => view.container.querySelector('form[aria-label="Message Exo"] textarea');
+  const until = waiter(() => `page text ${JSON.stringify(page()?.textContent ?? null)}`);
+  const expected = [FLOW_NODES.right, FLOW_NODES.down], directions = ['right', 'down'];
+  try {
+    const start = await host.start('primary'); if (start.error) throw new Error(start.error.message);
+    await until('the input', () => !!input() && !control(input()).disabled);
+    fireEvent.change(required(input(), 'Expected the message input'), { target: { value: FLOW_ASK } }); fireEvent.click(view.getByRole('button', { name: 'Send' }));
+    console.log(`sent ${JSON.stringify(FLOW_ASK)}; the scripted model draws ${JSON.stringify(FLOW_PAGE)} with a flow right and a flow down`);
+    await until('both flows drawn', () => (page()?.querySelectorAll('.exo-node').length ?? 0) === expected.flat().length);
+    const dir = process.env['PAGE_TEXT_CAPTURE'];
+    const { flows, labels } = paintedPage.parse(await painted(chromeShell, paintedFlows, dir ? { dir, name: 'page-text-whole' } : undefined));
+    const px = (n: number) => n.toFixed(1), size = (b: Box) => `${px(b.right - b.left)}x${px(b.bottom - b.top)}`;
+    const expectedLabels = [BAR, ...MONTHS];
+    let ok = flows.length === expected.length && labels.length === expectedLabels.length;
+    labels.forEach(({ words, cut, overlaps }, i) => {
+      const whole = words === expectedLabels[i] && !cut.length && !overlaps.length;
+      console.log(`chart label ${JSON.stringify(words)}: ${whole ? 'whole' : 'NOT WHOLE'}; cut: ${cut.join(', ') || 'none'}; overlaps: ${overlaps.join(', ') || 'none'}`);
+      ok &&= whole;
+    });
+    flows.forEach((flow, i) => {
+      console.log(`flow ${directions[i] ?? '?'} ${JSON.stringify(flow.caption)}: ${String(flow.nodes.length)} nodes, ${String(flow.back.length)} back edge(s)`);
+      flow.nodes.forEach((n, j) => {
+        const [label, detail] = expected[i]?.[j] ?? ['', ''], words = n.label === label && n.detail === detail;
+        const whole = n.outside <= 0.5 && n.cut.length === 0 && n.overlaps.length === 0 && words;
+        console.log(`  node ${String(j + 1)} ${JSON.stringify(n.label)}: text ${size(n.text)} in node ${size(n.node)}; ${whole ? 'whole' : 'NOT WHOLE'}; past the box: ${n.outside > 0.5 ? `${px(n.outside)}px` : 'none'}; cut short: ${n.cut.join(', ') || 'none'}; overlaps: ${n.overlaps.join(', ') || 'none'}; words as written: ${words ? 'yes' : 'NO'}`);
+        ok &&= whole;
+      });
+      flow.back.forEach((b, j) => { console.log(`  back edge ${String(j + 1)}: ${b.hits.length ? `RUNS THROUGH ${b.hits.join(', ')}` : 'clear of every node'}`); ok &&= b.hits.length === 0; });
+      ok &&= flow.nodes.length === (expected[i]?.length ?? -1) && flow.back.length > 0;
+    });
+    if (dir) console.log(`captured: ${join(dir, 'page-text-whole.png')}`);
+    console.log(ok ? 'page-text-whole: ok' : 'page-text-whole: FAILED');
+    if (!ok) throw new Error('page-text-whole failed');
+  } finally {
+    view.unmount(); close();
+    const pis = f.piRuns().map(r => r.pid); for (const pid of pis) reapOnExit(pid);
+    const ended = (c: ChildProcess) => c.exitCode !== null || c.signalCode !== null;
+    const alive = (pid: number) => { try { process.kill(pid, 0); return true; } catch (e) { return !(e instanceof Error && 'code' in e && e.code === 'ESRCH'); } };
+    for (const child of [host.child, ownerProcess]) child.kill('SIGTERM');
+    if (await settled(() => ended(host.child) && ended(ownerProcess) && !pis.some(alive), 15000)) rmSync(f.root, { recursive: true, force: true });
+    else { console.error(`fixture processes still running; fixture kept at ${f.root}`); process.exitCode = 1; }
+  }
+}
+
+// #321 (#287 items 3 and 4): the scripted model draws a timeline whose times Exo wrote in double quotes ([when="Thu AM"], as
+// gpt v4 and v6 repair-plan did) and a table it highlights by column index (as gpt v5 comparison did). Prints each time,
+// label and the highlighted column as the page shows them against test/quirks-page.ts.
+async function pageQuirks() {
+  const f = await liveFixture();
+  writeFileSync(join(f.optchatHome, 'answers.json'), JSON.stringify(QUIRK_ANSWERS));
+  const ownerProcess = await owner(f), host = bridge(f);
+  f.provider.deliver = (threadId, text) => { host.send(threadId, text); };
+  const { kit, app, close } = await renderedApp(), { fireEvent } = kit.testing;
+  const view = kit.renderSlot(required(app.navPanels.find(p => p.path === 'surface'), 'Expected the surface panel'), { subPath: '' }, { rpc: f.rpc });
+  const page = () => view.container.querySelector(`.exo-stage section[data-surface][aria-label="${QUIRK_PAGE}"]`), input = () => view.container.querySelector('form[aria-label="Message Exo"] textarea');
+  const until = waiter(() => `page text ${JSON.stringify(page()?.textContent ?? null)}`);
+  const all = (sel: string) => [...required(page(), 'Expected the page').querySelectorAll(sel)];
+  const quotes = (s: string) => (s.match(/["“”]/g) ?? []).length;
+  try {
+    const start = await host.start('primary'); if (start.error) throw new Error(start.error.message);
+    await until('the input', () => !!input() && !control(input()).disabled);
+    fireEvent.change(required(input(), 'Expected the message input'), { target: { value: QUIRK_ASK } }); fireEvent.click(view.getByRole('button', { name: 'Send' }));
+    console.log(`sent ${JSON.stringify(QUIRK_ASK)}; the scripted model draws ${JSON.stringify(QUIRK_PAGE)}: timeline times in double quotes, a table with [highlight=${String(QUIRK_HIGHLIGHT)}]`);
+    await until('the timeline and table drawn', () => (page()?.querySelectorAll('.exo-tl-when').length ?? 0) === QUIRK_ITEMS.length && !!page()?.querySelector('.exo-table'));
+    let ok = true;
+    const whens = all('.exo-tl-when').map(e => e.textContent), labels = all('.exo-tl-label').map(e => e.textContent), states = all('.exo-tl-state').map(e => e.textContent);
+    QUIRK_ITEMS.forEach(([when, label, state], i) => {
+      const shown = whens[i] ?? '', word = states[i] ?? '', read = (labels[i] ?? '').slice(0, -word.length || undefined), fine = shown === when && read === label && word === state;
+      console.log(`timeline item ${String(i + 1)}: time ${JSON.stringify(shown)}, label ${JSON.stringify(read)}, state ${word}; quote characters Exo did not mean: ${String(Math.max(0, quotes(shown) - quotes(when)) + Math.max(0, quotes(read) - quotes(label)))}; as Exo meant: ${fine ? 'yes' : 'NO'}`);
+      ok &&= fine;
+    });
+    const head = all('.exo-table thead th'), marked = head.flatMap((th, i) => th.classList.contains('exo-hl') ? [i] : []);
+    const cellsOff = all('.exo-table tbody tr').flatMap(tr => [...tr.children].flatMap((c, j) => c.classList.contains('exo-hl') && j !== QUIRK_HIGHLIGHT ? [j] : []));
+    const named = QUIRK_COLUMNS[QUIRK_HIGHLIGHT], as = marked.length === 1 && marked[0] === QUIRK_HIGHLIGHT && cellsOff.length === 0;
+    console.log(`table: Exo named column ${String(QUIRK_HIGHLIGHT)} ${JSON.stringify(named)}; marked: ${marked.map(i => `${String(i)} ${JSON.stringify(head[i]?.textContent ?? '')}`).join(', ') || 'none'}; body cells marked in another column: ${String(cellsOff.length)}; as Exo named: ${as ? 'yes' : 'NO'}`);
+    ok &&= as;
+    const meant = QUIRK_ITEMS.reduce((n, [when]) => n + quotes(when), 0), shownQuotes = quotes(required(page(), 'Expected the page').textContent);
+    console.log(`page text: ${String(shownQuotes)} quote characters, ${String(meant)} meant`);
+    ok &&= shownQuotes === meant;
+    console.log(ok ? 'page-quirks: ok' : 'page-quirks: FAILED');
+    if (!ok) throw new Error('page-quirks failed');
+  } finally {
+    view.unmount(); close();
+    const pis = f.piRuns().map(r => r.pid); for (const pid of pis) reapOnExit(pid);
+    const ended = (c: ChildProcess) => c.exitCode !== null || c.signalCode !== null;
+    const alive = (pid: number) => { try { process.kill(pid, 0); return true; } catch (e) { return !(e instanceof Error && 'code' in e && e.code === 'ESRCH'); } };
+    for (const child of [host.child, ownerProcess]) child.kill('SIGTERM');
+    if (await settled(() => ended(host.child) && ended(ownerProcess) && !pis.some(alive), 15000)) rmSync(f.root, { recursive: true, force: true });
+    else { console.error(`fixture processes still running; fixture kept at ${f.root}`); process.exitCode = 1; }
+  }
+}
+
+// #337 (spec pages-and-activity E12, acceptance-exo-block-markdown): the person asks for a summary; the scripted model draws
+// a page and ends its turn with words holding a heading, a bulleted list, a link and a table (test/exo-block-markdown.ts).
+// What the Exo block shows of them, as elements, against the fixture's literal expectations, and any Markdown mark left.
+async function exoBlockMarkdown() {
+  const f = await liveFixture();
+  writeFileSync(join(f.optchatHome, 'answers.json'), JSON.stringify(WORDS_ANSWERS));
+  const ownerProcess = await owner(f), host = bridge(f);
+  f.provider.deliver = (threadId, text) => { host.send(threadId, text); };
+  const { kit, app, close } = await renderedApp(), { fireEvent } = kit.testing;
+  const view = kit.renderSlot(required(app.navPanels.find(p => p.path === 'surface'), 'Expected the surface panel'), { subPath: '' }, { rpc: f.rpc });
+  const block = () => view.container.querySelector('section[aria-label="Exo"]'), words = () => exoReply(view.container), input = () => view.container.querySelector('form[aria-label="Message Exo"] textarea');
+  const until = waiter(() => `Exo's words ${JSON.stringify(words()?.innerHTML ?? null)}`);
+  try {
+    const start = await host.start('primary'); if (start.error) throw new Error(start.error.message);
+    await until('the input', () => !!input() && !control(input()).disabled);
+    fireEvent.change(required(input(), 'Expected the message input'), { target: { value: WORDS_ASK } }); fireEvent.click(view.getByRole('button', { name: 'Send' }));
+    console.log(`sent ${JSON.stringify(WORDS_ASK)}; the scripted model draws ${JSON.stringify(WORDS_PAGE)} and ends its turn with Markdown words`);
+    await until('the turn to end with its words drawn', () => block()?.querySelector('[role="status"]') === null && !!words()?.querySelector('table'));
+    const shown = required(words(), "Expected Exo's words"), found = readWords(shown);
+    console.log(`bubble: ${JSON.stringify(block()?.querySelector('[data-exo-said]')?.textContent ?? null)}`);
+    let ok = true;
+    for (const key of ['heading', 'items', 'link', 'table'] as const) {
+      const as = JSON.stringify(found[key]) === JSON.stringify(WORDS_EXPECTED[key]);
+      console.log(`${`${key}:`.padEnd(9)} ${JSON.stringify(found[key])}; as expected: ${as ? 'yes' : 'NO'}`);
+      ok &&= as;
+    }
+    const left = wordsMarked(shown.textContent);
+    console.log(`Exo's words: ${JSON.stringify(shown.textContent)}; Markdown marks shown: ${left ? 'SOME' : 'none'}`);
+    ok &&= !left;
+    console.log(ok ? 'exo-block-markdown: ok' : 'exo-block-markdown: FAILED');
+    if (!ok) throw new Error('exo-block-markdown failed');
+  } finally {
+    view.unmount(); close();
+    const pis = f.piRuns().map(r => r.pid); for (const pid of pis) reapOnExit(pid);
+    const ended = (c: ChildProcess) => c.exitCode !== null || c.signalCode !== null;
+    const alive = (pid: number) => { try { process.kill(pid, 0); return true; } catch (e) { return !(e instanceof Error && 'code' in e && e.code === 'ESRCH'); } };
+    for (const child of [host.child, ownerProcess]) child.kill('SIGTERM');
+    if (await settled(() => ended(host.child) && ended(ownerProcess) && !pis.some(alive), 15000)) rmSync(f.root, { recursive: true, force: true });
+    else { console.error(`fixture processes still running; fixture kept at ${f.root}`); process.exitCode = 1; }
+  }
+}
+
+// #339 (spec page-messages, acceptance-new-page-headings and acceptance-stored-current): the person asks Exo for a page with a
+// heading and bold words, then asks for a change (test/current-page.ts). What the new page shows, drawn by the official A2UI
+// 1.0 renderer, and every page message Pi's session stores for both versions, checked against the published A2UI 1.0 schema
+// and Exo's catalog.
+const storedDelta = z.object({ type: z.literal('message'), message: z.object({ role: z.literal('toolResult'), toolName: z.literal('update_exosurface'), isError: z.literal(false), details: z.object({ revision: z.number(), delta: z.object({ messages: z.array(z.unknown()) }) }) }) });
+async function currentPage() {
+  const f = await liveFixture();
+  writeFileSync(join(f.optchatHome, 'answers.json'), JSON.stringify(CURRENT_ANSWERS));
+  const ownerProcess = await owner(f), host = bridge(f);
+  f.provider.deliver = (threadId, text) => { host.send(threadId, text); };
+  const { kit, app, close } = await renderedApp(), { fireEvent } = kit.testing;
+  const view = kit.renderSlot(required(app.navPanels.find(p => p.path === 'surface'), 'Expected the surface panel'), { subPath: '' }, { rpc: f.rpc });
+  const page = () => view.container.querySelector(`.exo-stage section[data-surface][aria-label="${CURRENT_PAGE}"]`), input = () => view.container.querySelector('form[aria-label="Message Exo"] textarea');
+  const working = () => !!view.container.querySelector('section[aria-label="Exo"] [role="status"]');
+  const until = waiter(() => `page ${JSON.stringify(page()?.textContent ?? null)}`);
+  const send = async (text: string, shows: string) => {
+    await until('the input', () => !!input() && !control(input()).disabled && !working());
+    fireEvent.change(required(input(), 'Expected the message input'), { target: { value: text } }); fireEvent.click(view.getByRole('button', { name: 'Send' }));
+    await until(`Exo's finished turn on ${JSON.stringify(text)}`, () => !working() && (page()?.textContent ?? '').includes(shows) && (page()?.querySelectorAll('strong').length ?? 0) >= CURRENT_BOLD.length);
+    console.log(`sent ${JSON.stringify(text)}; Exo's turn finished`);
+  };
+  try {
+    const start = await host.start('primary'); if (start.error) throw new Error(start.error.message);
+    await send(CURRENT_ASK, 'Plant');
+    const shown = required(page(), 'Expected the page');
+    const headings = [...shown.querySelectorAll('h1,h2,h3,h4,h5,h6')].map(h => `<${h.tagName.toLowerCase()}>${h.textContent.trim()}`), bold = [...shown.querySelectorAll('strong')].map(b => b.textContent);
+    console.log(`new page ${JSON.stringify(CURRENT_PAGE)}: headings ${JSON.stringify(headings)}; bold ${JSON.stringify(bold)}; text ${JSON.stringify(shown.textContent)}`);
+    let ok = headings.length === 1 && headings[0]?.endsWith(`>${CURRENT_HEADING}`) === true && JSON.stringify(bold) === JSON.stringify(CURRENT_BOLD) && !currentMarked(shown.textContent);
+    console.log(`heading as a heading, bold words in bold, no Markdown marks: ${ok ? 'yes' : 'NO'}`);
+    await send(CURRENT_CHANGE, 'next');
+    const file = required(z.array(z.object({ profile: z.string(), sessionFile: z.string() })).parse(f.piRuns()).find(r => r.profile === f.setup.profile), 'Expected the primary Pi run').sessionFile;
+    const versions = readFileSync(file, 'utf8').trim().split('\n').flatMap(line => { const d = storedDelta.safeParse(JSON.parse(line)); return d.success ? [d.data.message.details] : []; });
+    for (const v of versions) {
+      const result = currentChecked(v.delta.messages), kinds = v.delta.messages.map(m => typeof m === 'object' && m !== null ? `${String((m as Record<string, unknown>)['version'])} ${Object.keys(m).filter(k => k !== 'version').join()}` : String(m));
+      console.log(`stored version ${String(v.revision)}: ${JSON.stringify(kinds)}; valid A2UI 1.0 for Exo's catalog: ${JSON.stringify(result)}`);
+      ok &&= result.every(r => r === 'ok') && kinds.every(k => k.startsWith('1.0 '));
+    }
+    ok &&= versions.length === 2;
+    console.log(`page versions stored: ${String(versions.length)}`);
+    console.log(ok ? 'current-page: ok' : 'current-page: FAILED');
+    if (!ok) throw new Error('current-page failed');
+  } finally {
+    view.unmount(); close();
+    const pis = f.piRuns().map(r => r.pid); for (const pid of pis) reapOnExit(pid);
+    const ended = (c: ChildProcess) => c.exitCode !== null || c.signalCode !== null;
+    const alive = (pid: number) => { try { process.kill(pid, 0); return true; } catch (e) { return !(e instanceof Error && 'code' in e && e.code === 'ESRCH'); } };
+    for (const child of [host.child, ownerProcess]) child.kill('SIGTERM');
+    if (await settled(() => ended(host.child) && ended(ownerProcess) && !pis.some(alive), 15000)) rmSync(f.root, { recursive: true, force: true });
+    else { console.error(`fixture processes still running; fixture kept at ${f.root}`); process.exitCode = 1; }
+  }
+}
+
+// #340 (spec page-messages, acceptance-value-fidelity): the person types into a multiline input on a page, with two spaces at
+// each end, a backslash followed by n and a line break; the scripted model (test/mock-bb.ts "rewrite <ref>") reads the page with
+// read_exosurface and writes back exactly the snapshot text it read. What Exo read and wrote, and what the input holds after.
+const rewriteCall = z.object({ type: z.literal('message'), message: z.object({ role: z.literal('assistant'), content: z.array(z.union([
+  z.object({ type: z.literal('toolCall'), name: z.literal('update_exosurface'), arguments: z.object({ snapshot: z.string() }) }), z.object({ type: z.string() })])) }) });
+async function literalInput() {
+  const f = await liveFixture(), ask = 'Tidy my notes page', typed = '  Line one ends with \\n literally\nLine two  ';
+  writeFileSync(join(f.optchatHome, 'answers.json'), JSON.stringify({ [ask]: 'rewrite notes' }));
+  const ownerProcess = await owner(f), host = bridge(f);
+  f.provider.deliver = (threadId, text) => { host.send(threadId, text); };
+  const { kit, app, close } = await renderedApp(), { fireEvent } = kit.testing;
+  let view = kit.renderSlot(required(app.navPanels.find(p => p.path === 'surface'), 'Expected the surface panel'), { subPath: '' }, { rpc: f.rpc });
+  const box = () => view.container.querySelector('.exo-stage [data-surface] textarea'), input = () => view.container.querySelector('form[aria-label="Message Exo"] textarea');
+  const until = waiter(() => `input ${JSON.stringify(box() ? control(box()).value : null)}; Exo's words ${JSON.stringify(exoReply(view.container)?.textContent ?? null)}`);
+  const journal = () => { const file = f.piRuns()[0]?.sessionFile; return file && existsSync(file) ? readFileSync(file, 'utf8').trim().split('\n') : []; };
+  try {
+    const start = await host.start('primary'); if (start.error) throw new Error(start.error.message);
+    host.send('primary', `call: ${JSON.stringify({ baseRevision: 0, snapshot: '- region "Trip notes" [ref=notes]:\n  - textbox "Notes" [ref=box] [multiline]' })}`);
+    await until('the drawn notes input', () => !!box() && !control(box()).closest('[inert]'));
+    fireEvent.input(required(box(), 'Expected the notes input'), { target: { value: typed } });
+    console.log(`typed: ${JSON.stringify(typed)}`);
+    await until('the typed value saved', () => journal().some(l => l.includes('"canvas-edit"')));
+    await until('the input', () => !!input() && !control(input()).disabled);
+    fireEvent.change(required(input(), 'Expected the message input'), { target: { value: ask } }); fireEvent.click(view.getByRole('button', { name: 'Send' }));
+    await until('the rewrite and its words', () => exoReply(view.container)?.textContent.includes('Rewritten as read.') === true && journal().some(l => l.includes('"toolName":"update_exosurface"') && l.includes('Surface revision')));
+    const read = messages(required(f.piRuns()[0]?.sessionFile, 'Expected the Pi journal')).flatMap(m => m.role === 'toolResult' && m.toolName === 'read_exosurface' ? m.content.map(c => c.text ?? '') : []).join('');
+    const wrote = journal().flatMap(l => { const e = rewriteCall.safeParse(JSON.parse(l)); return e.success ? e.data.message.content.flatMap(c => 'arguments' in c ? [c.arguments.snapshot] : []) : []; }).at(-1);
+    const line = (s: string | undefined) => s?.split('\n').find(l => l.includes('textbox')) ?? null, unchanged = wrote !== undefined && read.slice(read.indexOf('\n') + 1) === wrote;
+    console.log(`Exo read:  ${JSON.stringify(line(read))}`);
+    console.log(`Exo wrote: ${JSON.stringify(line(wrote))}; the snapshot it read, unchanged: ${unchanged ? 'yes' : 'NO'}`);
+    // The panel opened afresh after the rewrite shows the committed page, not a field the person last typed into.
+    view.unmount(); view = kit.renderSlot(required(app.navPanels.find(p => p.path === 'surface'), 'Expected the surface panel'), { subPath: '' }, { rpc: f.rpc });
+    await until('the rewritten page, opened afresh', () => !!box());
+    const shown = control(box()).value, exact = shown === typed;
+    console.log(`input after the rewrite: ${JSON.stringify(shown)}`);
+    console.log(`leading spaces: ${shown.startsWith('  L') ? 'kept' : 'LOST'}; trailing spaces: ${shown.endsWith('two  ') ? 'kept' : 'LOST'}; backslash then n: ${shown.includes('\\n literally') ? 'kept' : 'LOST'}; line break: ${shown.split('\n').length === 2 ? 'kept' : 'LOST'}`);
+    console.log(`exactly the characters typed: ${exact ? 'yes' : 'NO'}`);
+    console.log(unchanged && exact ? 'literal-input: ok' : 'literal-input: FAILED');
+    if (!unchanged || !exact) throw new Error('literal-input failed');
+  } finally {
+    view.unmount(); close();
+    const pis = f.piRuns().map(r => r.pid); for (const pid of pis) reapOnExit(pid);
+    const ended = (c: ChildProcess) => c.exitCode !== null || c.signalCode !== null;
+    const alive = (pid: number) => { try { process.kill(pid, 0); return true; } catch (e) { return !(e instanceof Error && 'code' in e && e.code === 'ESRCH'); } };
+    for (const child of [host.child, ownerProcess]) child.kill('SIGTERM');
+    if (await settled(() => ended(host.child) && ended(ownerProcess) && !pis.some(alive), 15000)) rmSync(f.root, { recursive: true, force: true });
+    else { console.error(`fixture processes still running; fixture kept at ${f.root}`); process.exitCode = 1; }
+  }
+}
+
+const SCENARIOS: Record<string, () => Promise<void>> = { 'model-routing': modelRouting, 'sidebar-layout': sidebarLayout, 'first-run': firstRun, settings, 'one-tab': oneTab, 'press-notes': pressNotes, 'press-bubble': pressBubble, 'press-to-top': pressToTop, 'bad-arguments': badArguments, 'parallel-threads': parallelThreads, 'new-surface': newSurface, 'exo-block': exoBlock, parallel, opening, 'one-page': onePage, 'exo-block-own-page': exoBlockOwnPage, 'exo-block-sent-page': exoBlockSentPage, 'second-bundle': secondBundle, 'input-floats': inputFloats, 'auto-name': autoName, rename, 'activity-line': activityLine, 'activity-block': activityBlock, 'reply-through-page': replyThroughPage, 'page-markdown': pageMarkdown, 'page-text-whole': pageTextWhole, 'page-quirks': pageQuirks, 'exo-block-markdown': exoBlockMarkdown, 'literal-input': literalInput, 'current-page': currentPage, 'earlier-pages': earlierPages, 'earlier-actions': earlierActions, 'version-read': versionRead, 'protected-binding': protectedBinding,
+  'accessible-page': () => accessiblePage(headlessChrome(), async (shell, inspect, capture) => paintedPage.parse(await painted(shell, paintedFlows, capture, inspect))), 'snapshot-roundtrip': snapshotRoundtrip };
 const scenario = SCENARIOS[process.argv[2] ?? ''];
 if (!scenario) { console.error(`usage: demo/surfaces <${Object.keys(SCENARIOS).join('|')}>`); process.exit(2); }
 try { await scenario(); } catch (e) { console.error(e instanceof Error ? e.message : String(e)); process.exitCode = 1; }

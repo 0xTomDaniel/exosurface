@@ -3,15 +3,15 @@ import {definePluginApp,useRpc,useRealtime,useBbNavigate,useComposer} from '@get
 import type {ComposerMention} from '@get-bb/plugin-sdk/app';
 import type {PluginMessageDirectiveProps,PluginRpcResult} from '@get-bb/plugin-sdk/app';
 import {useRewind,setRewind,when,panelOf,type VersionRef} from './src/rewind-store';
-import {A2uiSurface,MarkdownContext} from '@a2ui/react/v0_9';
-import {renderMarkdown} from '@a2ui/markdown-it';
-import {basicCatalog} from '@a2ui/web_core/v0_9/basic_catalog';
+import {A2uiSurface,MarkdownContext} from '@a2ui/react';
+import {renderBlock} from './src/markdown';
+import {basicCatalog} from '@a2ui/web_core/catalogs/basic/v1';
 import type {rpcContract} from './server';
 import {WorkspaceView} from './src/workspace-view';
 import {deliverySchema} from './src/delivery';
 import {moduleNodes,moduleIds,type PressAction} from './src/workspace';
 import {stagePlan,nativeFocus,surfaceTitle} from './src/stage';
-import {exoReactCatalog} from './src/exo-components';
+import {exoReactCatalog,basicReactCatalog} from './src/exo-components';
 import {bundleCatalogs} from './src/bundle-tags';
 import {documentStyle} from './lib/document-style';
 import {exoTheme} from './lib/exo-theme';
@@ -26,13 +26,13 @@ type SurfaceAt=PluginRpcResult<typeof rpcContract.surfaceAt>;type Pending=Plugin
 // A realtime signal on a stream channel: its envelope or error, read only for the thread it names and its message.
 type Signal={threadId?:unknown;message?:unknown}|null|undefined;
 // The catalogs pages render with: their elements under this bundle's own tag names (src/bundle-tags.ts).
-const CATALOGS=bundleCatalogs([basicCatalog,exoReactCatalog]);
+const CATALOGS=bundleCatalogs([basicReactCatalog,exoReactCatalog]);
 // The canvas is a stage that follows the conversation: one page in view (S13). Every surface stays
 // mounted (drafts intact); receded ones are one click away on the shelf.
 function Canvas({view,local}:{view:WorkspaceView;local:Local}){
  const snapshot=view.displayed,ids=snapshot?moduleIds(snapshot):[],plan=stagePlan(ids,snapshot?.layout,local);
  const surfaces=view.processor.getSurfaces(),edits=[...view.drafts.edits.values()];
- const render=(id:string)=>{const s=surfaces.get(id);if(!s)return null;return <section key={id} aria-label={snapshot?surfaceTitle(moduleNodes(snapshot,id),id):id} data-surface={id} className={`exo-generated min-w-0${snapshot&&moduleNodes(snapshot,id).some(n=>typeof n.id==='string'&&n.id.startsWith('doc_'))?' exo-document':''}`}><MarkdownContext.Provider value={renderMarkdown}><A2uiSurface surface={s}/></MarkdownContext.Provider></section>;};
+ const render=(id:string)=>{const s=surfaces.get(id);if(!s)return null;return <section key={id} aria-label={snapshot?surfaceTitle(moduleNodes(snapshot,id),id):id} data-surface={id} className={`exo-generated min-w-0${snapshot&&moduleNodes(snapshot,id).some(n=>typeof n.id==='string'&&n.id.startsWith('doc_'))?' exo-document':''}`}><MarkdownContext.Provider value={renderBlock}><A2uiSurface surface={s}/></MarkdownContext.Provider></section>;};
  return <>
   {view.error&&<p role="alert" className="mb-4 text-sm text-destructive">{view.error}</p>}
   {view.orphan.length>0&&<details className="mb-4 text-sm"><summary>Unsent edits no longer fit the new controls; copy them before leaving.</summary><pre className="overflow-auto whitespace-pre-wrap">{JSON.stringify(view.orphan.map(({surfaceId,path,value})=>({surfaceId,path,value})),null,2)}</pre></details>}
@@ -98,7 +98,7 @@ function RewindView({threadId,at:ref,revision,onCurrent,onPressed}:{threadId:str
  // Edits to the earlier version become the pending bring-back (the composer shows it).
  useEffect(()=>{const v=view.current;if(!v||!meta)return;const edits=[...v.drafts.edits.values()].filter(e=>e.surfaceId===meta.surface);if(!edits.length)return;
   const t=setTimeout(()=>{rpc.call('pending',{threadId,op:'set',version:{surface:meta.surface,revision:meta.revision},updates:edits.slice(0,16).map(({path,value})=>({path,value}))}).catch(e=>setError(String(e)));},500);return()=>clearTimeout(t);},[ticks,meta]);
- press.current=async(a:PressAction)=>{if(pending||!meta)return;setPending(true);setError('');try{if((await rpc.call('action',{threadId,revision,rewind:{surface:meta.surface,revision:meta.revision},event:{version:'v0.9.1',action:a},actionId:crypto.randomUUID(),metadata:{a2uiClientCapabilities:{'v0.9.1':{supportedCatalogIds:[basicCatalog.id,exoReactCatalog.id]}}}})).accepted)onPressed();setRewind(null);}catch(e){setError(String(e));}finally{setPending(false);}};
+ press.current=async(a:PressAction)=>{if(pending||!meta)return;setPending(true);setError('');try{if((await rpc.call('action',{threadId,revision,rewind:{surface:meta.surface,revision:meta.revision},event:{version:'1.0',action:a},actionId:crypto.randomUUID(),metadata:{a2uiClientCapabilities:{'1.0':{supportedCatalogIds:[basicCatalog.id,exoReactCatalog.id]}}}})).accepted)onPressed();setRewind(null);}catch(e){setError(String(e));}finally{setPending(false);}};
  const cancel=async()=>{setRewind(null);await rpc.call('pending',{threadId,op:'clear'}).catch(()=>{});};
  const surface=meta?view.current?.processor.getSurfaces().get(meta.surface):null;
  return <div>
@@ -107,7 +107,7 @@ function RewindView({threadId,at:ref,revision,onCurrent,onPressed}:{threadId:str
    <button type="button" aria-label="Back to the current stage" onClick={cancel} className="rounded px-2 py-1 hover:bg-accent">✕</button>
   </div>
   {error&&<p role="alert" className="mb-4 text-sm text-destructive">{error}</p>}
-  <div inert={pending}>{surface&&meta&&<section data-surface={meta.surface} aria-label={meta.title} className="exo-generated min-w-0"><MarkdownContext.Provider value={renderMarkdown}><A2uiSurface surface={surface}/></MarkdownContext.Provider></section>}</div>
+  <div inert={pending}>{surface&&meta&&<section data-surface={meta.surface} aria-label={meta.title} className="exo-generated min-w-0"><MarkdownContext.Provider value={renderBlock}><A2uiSurface surface={surface}/></MarkdownContext.Provider></section>}</div>
  </div>;
 }
 // The bring-back lives in the input box as a pill (like an attachment). Inserted when a pending bring-back appears;
@@ -180,7 +180,7 @@ function SurfacePage({deployment,threadId,local,setLocal}:{deployment:'clone'|'m
   const poll=async()=>{if(stopped||inFlight)return;inFlight=true;const before=serial.current;try{const value=await getState();if(!stopped&&before===serial.current)accept(value);}catch(e){if(!stopped)setError(String(e));}finally{inFlight=false;if(!stopped){timer=setTimeout(poll,refresh?0:document.hidden?10000:5000);refresh=false;}}};
   recover.current=()=>{clearTimeout(timer);if(inFlight){refresh=true;return;}void poll();};void poll();return()=>{stopped=true;clearTimeout(timer);recover.current=()=>{};};
  },[rpc]);
- send.current=async(a:PressAction)=>{const v=view.current,s=stateRef.current;if(!v||!s?.threadId||pending||s.streaming||v.preview||v.committed?.incomplete)return;setPending(true);setError('');try{if((await rpc.call('action',{threadId:s.threadId,revision:v.committed?.revision??0,event:{version:'v0.9.1',action:a},actionId:crypto.randomUUID(),metadata:{a2uiClientCapabilities:{'v0.9.1':{supportedCatalogIds:[basicCatalog.id,exoReactCatalog.id]}}}})).accepted)toTop();}catch(e){setError(String(e));}finally{setPending(false);}};
+ send.current=async(a:PressAction)=>{const v=view.current,s=stateRef.current;if(!v||!s?.threadId||pending||s.streaming||v.preview||v.committed?.incomplete)return;setPending(true);setError('');try{if((await rpc.call('action',{threadId:s.threadId,revision:v.committed?.revision??0,event:{version:'1.0',action:a},actionId:crypto.randomUUID(),metadata:{a2uiClientCapabilities:{'1.0':{supportedCatalogIds:[basicCatalog.id,exoReactCatalog.id]}}}})).accepted)toTop();}catch(e){setError(String(e));}finally{setPending(false);}};
  const v=view.current,busy=pending||state?.streaming||!!v?.preview||v?.committed?.incomplete;
  // The page in view: its Exo block shows its own latest turn (#134), and a send from the input is on it (E10).
  const inView=!rewind&&v?.displayed?stagePlan(moduleIds(v.displayed),v.displayed.layout,local)?.focus:undefined;

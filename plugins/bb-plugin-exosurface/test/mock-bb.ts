@@ -27,6 +27,8 @@ type FixtureRpc = {
 export const PLUGIN = resolve(import.meta.dirname, '..');
 const PI_CLI = realpathSync(join(PLUGIN, 'node_modules/@earendil-works/pi-coding-agent/dist/bundle/cli.js'));
 const PI_AI = pathToFileURL(join(PLUGIN, 'node_modules/@earendil-works/pi-ai/dist/index.js')).href;
+// The fake model validates what it reads from the test's files with the plugin's own Zod.
+const ZOD = import.meta.resolve('zod');
 export const INSTRUCTIONS = '# Exo\n\nThe one Exo instructions source.\n';
 
 // OptChat 0.8.6 profile API surface used by src/optchat-init.ts (profilePath, createProfile, loadConfig, saveConfig, instructions).
@@ -46,7 +48,7 @@ export const instructions=d=>readFileSync(join(d,'AGENTS.md'),'utf8');`;
 // answered in several steps, once the turn's first step ("Reading your message") has been seen: a reasoning summary headed "**Planning the <topic>**", a read of <topic>.md, then reasoning
 // with no bold headline (as Claude's summaries may come), then the reply. It holds each step until stepsTurn has seen its line.
 const FAKE_OPTCHAT = `import{createServer}from'node:net';import{appendFileSync,existsSync,mkdirSync,readdirSync,readFileSync,rmSync,writeFileSync}from'node:fs';import{join}from'node:path';
-import{createAssistantMessageEventStream}from${JSON.stringify(PI_AI)};
+import{createAssistantMessageEventStream}from${JSON.stringify(PI_AI)};import{z}from${JSON.stringify(ZOD)};
 const sleep=ms=>new Promise(r=>setTimeout(r,ms)),arg=f=>process.argv.includes(f)?process.argv[process.argv.indexOf(f)+1]:undefined;
 export default function optchat(pi){
  pi.registerFlag('optchat-profile',{description:'OptChat profile',type:'string'});
@@ -71,14 +73,20 @@ export default function optchat(pi){
   const messages=e.messages.filter(m=>m.role!=='custom'||told(m));
   return {messages:[...messages.filter(m=>m.role==='system'),...messages.filter(m=>m.role!=='system')]};});
  // Opus and Sol (state.ts EXO_MODELS, the models picked in BB), each answered by this offline stream.
- for(const[provider,id]of[['anthropic','claude-opus-5-5'],['openai-codex','gpt-6.1-sol']])pi.registerProvider(provider,{baseUrl:'http://fixture.invalid',apiKey:'fixture-not-a-secret',api:'exo-fixture-'+provider,
+ for(const[provider,id]of[['anthropic','claude-opus-5-5'],['openai-codex','gpt-6.1-sol']])pi.registerProvider(provider,{baseUrl:'http://fixture.invalid',apiKey:'fixture-not-a-secret',api:provider==='anthropic'?'anthropic-messages':'openai-codex-responses',
   models:[{id,name:'fixture',reasoning:true,input:['text'],cost:{input:0,output:0,cacheRead:0,cacheWrite:0},contextWindow:200000,maxTokens:8192}],
-  streamSimple:(model,context)=>{const stream=createAssistantMessageEventStream();
+  streamSimple:(model,context,options)=>{const stream=createAssistantMessageEventStream();
    const message={role:'assistant',api:model.api,provider:model.provider,model:model.id,content:[],timestamp:Date.now(),stopReason:'stop',usage:{input:0,output:0,cacheRead:0,cacheWrite:0,totalTokens:0,cost:{input:0,output:0,cacheRead:0,cacheWrite:0,total:0}}};
+   void(async()=>{
+   const effort=options?.reasoning;
+   const controls=provider==='anthropic'?(effort?{thinking:{type:'adaptive'},output_config:{effort}}:{thinking:{type:'disabled'}}):{reasoning:{effort:effort??'none'}};
+   const input=provider==='anthropic'?{messages:context.messages,max_tokens:model.maxTokens}:{input:context.messages};
+   try{await options?.onPayload?.({model:model.id,stream:true,...input,...controls},model);}
+   catch{message.stopReason='error';stream.push({type:'error',reason:'error',error:message});stream.end();return;}
    appendFileSync(join(process.env.OPTCHAT_HOME,'model-requests.jsonl'),JSON.stringify({profile:pi.getFlag('optchat-profile'),messages:context.messages,started:started.splice(0)})+'\\n');
    // Anthropic refuses a request that ends with Exo's own message (assistant prefill): so does this model.
    if(context.messages.at(-1)?.role==='assistant'){message.stopReason='error';message.errorMessage='400 This model does not support assistant message prefill. The conversation must end with a user message.';stream.push({type:'start',partial:message});stream.push({type:'error',reason:'error',error:message});stream.end();return stream;}
-   void(async()=>{// The person's messages, without the per-request page-state context the pages extension adds as a user message.
+   // The person's messages, without the per-request page-state context the pages extension adds as a user message.
     const textOf=m=>typeof m.content==='string'?m.content:(m.content??[]).filter(p=>p.type==='text').map(p=>p.text).join('');
     // Nor the pages extension's refusal of a words-only ending (spec E11): the person's latest message stays the one answered.
     const messages=context.messages.filter(m=>!(m.role==='user'&&(textOf(m).startsWith('Machine state of the surface')||textOf(m).startsWith('Your words were not shown'))));
@@ -114,10 +122,10 @@ export default function optchat(pi){
     // on, draws again on that revision.
     // A message the test scripted in OPTCHAT_HOME/answers.json ({message: form}) is answered as that form, so the bubble
     // shows the person's own words.
-    const answers=join(process.env.OPTCHAT_HOME,'answers.json'),script=existsSync(answers)?JSON.parse(readFileSync(answers,'utf8'))[said]:undefined;
+    const answers=join(process.env.OPTCHAT_HOME,'answers.json'),script=existsSync(answers)?z.record(z.string(),z.string()).parse(JSON.parse(readFileSync(answers,'utf8')))[said]:undefined;
     // "note <ref>: <text> | <closing words>" answers on page <ref>: adds <text> as its last paragraph (an edit), then ends
-    // with the closing words, none when empty.
-    const form=/^(page|ask|words|note [a-z_]+): (.*)$/.exec(typeof script==='string'?script:said),refused=sentBack;
+    // with the closing words, none when empty. Closing words may span lines (Markdown).
+    const form=/^(page|ask|words|note [a-z_]+): (.*)$/s.exec(typeof script==='string'?script:said),refused=sentBack;
     if(form){const[,kind,rest]=form,[title,closing='',body='']=rest.split(' | '),after=messages.at(-1),drawn=after?.role==='toolResult'&&after.toolName==='update_exosurface';
      const stale2=drawn?/the surface is at revision (\\d+)/.exec(textOf(after)):null,end=t=>{if(t){const at=message.content.push({type:'text',text:t})-1;stream.push({type:'text_start',contentIndex:at,partial:message});stream.push({type:'text_delta',contentIndex:at,delta:t,partial:message});stream.push({type:'text_end',contentIndex:at,content:t,partial:message});}stream.push({type:'done',reason:'stop',message});stream.end();};
      // A scripted "together" message is answered only once another profile's turn runs too, as below.
@@ -131,9 +139,32 @@ export default function optchat(pi){
      const toolCall={type:'toolCall',id:'page_'+Date.now(),name:'update_exosurface',arguments:{baseRevision:Number(stale2?.[1]??0),...change}};
      const ci=message.content.push(toolCall)-1;message.stopReason='toolUse';stream.push({type:'toolcall_start',contentIndex:ci,partial:message});stream.push({type:'toolcall_end',contentIndex:ci,toolCall,partial:message});
      stream.push({type:'done',reason:'toolUse',message});stream.end();return;}
-    // "call: <JSON>" makes one update_exosurface call with exactly those arguments, well-formed or not, then answers.
-    if(said.startsWith('call: ')&&messages.at(-1)?.role==='user'){
-     const toolCall={type:'toolCall',id:'call_'+Date.now(),name:'update_exosurface',arguments:JSON.parse(said.slice(6))};
+    // "call: <JSON>" makes one update_exosurface call with exactly those arguments, well-formed or not, then answers. A
+    // message scripted (answers.json) as "call: <JSON>" makes that call, so the bubble shows the person's own words.
+    const call=[said,script].find(s=>typeof s==='string'&&s.startsWith('call: '));
+    if(call&&messages.at(-1)?.role==='user'){
+     const toolCall={type:'toolCall',id:'call_'+Date.now(),name:'update_exosurface',arguments:z.json().parse(JSON.parse(call.slice(6)))};
+     message.content.push(toolCall);message.stopReason='toolUse';stream.push({type:'toolcall_start',contentIndex:0,partial:message});stream.push({type:'toolcall_end',contentIndex:0,toolCall,partial:message});
+     stream.push({type:'done',reason:'toolUse',message});stream.end();return;}
+    // "rewrite <ref>" (said, or scripted in answers.json) reads page <ref> with read_exosurface, writes it back unchanged:
+    // update_exosurface with exactly the snapshot text read, at the revision read, then ends with "Rewritten as read.". The
+    // person's message is the one before the pages extension's note of their page edits, when there is one.
+    const asked=messages.filter(m=>m.role==='user').map(textOf).filter(t=>!/ changed pages on the surface since your last turn/.test(t)).at(-1)??'';
+    const rewrite=[said,script,asked,existsSync(answers)?z.record(z.string(),z.string()).parse(JSON.parse(readFileSync(answers,'utf8')))[asked]:undefined].map(s=>typeof s==='string'?/^rewrite ([a-z_]+)$/.exec(s):null).find(Boolean),before=messages.at(-1);
+    if(rewrite&&(before?.role==='user'||before?.role==='toolResult'&&before.toolName==='read_exosurface')){
+     const read=before.role==='user'?null:textOf(before),revision=read?/^Revision (\\d+)\\./.exec(read):null;
+     const toolCall=read?{type:'toolCall',id:'rewrite_'+Date.now(),name:'update_exosurface',arguments:{baseRevision:Number(revision?.[1]),snapshot:read.slice(read.indexOf('\\n')+1)}}:{type:'toolCall',id:'read_'+Date.now(),name:'read_exosurface',arguments:{page:rewrite[1]}};
+     message.content.push(toolCall);message.stopReason='toolUse';stream.push({type:'toolcall_start',contentIndex:0,partial:message});stream.push({type:'toolcall_end',contentIndex:0,toolCall,partial:message});
+     stream.push({type:'done',reason:'toolUse',message});stream.end();return;}
+    if(rewrite&&before?.role==='toolResult'){const text='Rewritten as read.',at=message.content.push({type:'text',text})-1;stream.push({type:'text_start',contentIndex:at,partial:message});stream.push({type:'text_delta',contentIndex:at,delta:text,partial:message});
+     stream.push({type:'text_end',contentIndex:at,content:text,partial:message});stream.push({type:'done',reason:'stop',message});stream.end();return;}
+    // "read <ref>@<revision>" (said, or scripted in answers.json; the person's message before the
+    // pages extension's note of their page edits, when there is one) reads that version of page <ref> with read_exosurface, then
+    // ends the turn with no words (nothing to show).
+    const version=[said,script,asked].map(s=>typeof s==='string'?/^read ([a-z_]+)@(\\d+)$/.exec(s):null).find(Boolean);
+    if(version){const after=messages.at(-1);
+     if(after?.role==='toolResult'&&after.toolName==='read_exosurface'){stream.push({type:'done',reason:'stop',message});stream.end();return;}
+     const toolCall={type:'toolCall',id:'version_'+Date.now(),name:'read_exosurface',arguments:{page:version[1],version:Number(version[2])}};
      message.content.push(toolCall);message.stopReason='toolUse';stream.push({type:'toolcall_start',contentIndex:0,partial:message});stream.push({type:'toolcall_end',contentIndex:0,toolCall,partial:message});
      stream.push({type:'done',reason:'toolUse',message});stream.end();return;}
     if(said.startsWith('hold:'))for(const end=Date.now()+60000;!existsSync(join(process.env.OPTCHAT_HOME,'release',name))&&Date.now()<end;)await sleep(25);
@@ -300,12 +331,18 @@ export async function installedFixture() {
   writeFileSync(join(optchat, 'package.json'), JSON.stringify({ name: 'pi-optchat', version: '0.8.6', type: 'module', pi: { extensions: ['./src/index.js'] } }));
   writeFileSync(join(optchat, 'src', 'profiles.ts'), FAKE_PROFILES); writeFileSync(join(optchat, 'src', 'index.js'), FAKE_OPTCHAT);
   // The installer's local config names the state homes and profile; setup confirms the rest and refuses any conflict.
+  mkdirSync(join(root, '.config/exo'), { recursive: true });
+  writeFileSync(join(root, '.config/exo/exosurface.toml'), '[models.routes]\n"claude-opus-5-5" = ["Fixture"]\n[providers.Fixture]\npi_provider = "anthropic"\n');
   const config = join(root, 'exosurface.json');
   writeFileSync(config, JSON.stringify({ ownerLabel: 'fixture.owner', primaryStateDir: home, primaryOptchatHome: optchatHome, primaryProfile: 'exo-optchat', primaryAgentDir: join(home, 'pi-config'), vault, optchat, piCli: PI_CLI }));
   process.env["EXO_CONFIG"] = config; // legacy/primary reads its local config once, at import: one fixture per process.
   // The model as reached over HTTP (the namer's Pi): answers every request with model.state.reply. Closed when this process exits.
-  const model = await fakeModelHttp(); model.agentDir(join(home, 'pi-config'));
-  const { handlers: rpc, spawns, sends, provider, realtime, streams, retitle, idle, logs, tell, sendNow, faults, metadata } = await serverRpc(vault);
+  const model = await fakeModelHttp(JSON.parse); model.agentDir(join(home, 'pi-config'));
+  const previous = process.env['HOME'];
+  process.env['HOME'] = root;
+  const { handlers: rpc, spawns, sends, provider, realtime, streams, retitle, idle, logs, tell, sendNow, faults, metadata } = await serverRpc(vault).finally(() => {
+    if (previous === undefined) delete process.env['HOME']; else process.env['HOME'] = previous;
+  });
   /** Lets the profile's "hold:" turn be answered. */
   const release = (profile: string) => { mkdirSync(join(optchatHome, 'release'), { recursive: true }); writeFileSync(join(optchatHome, 'release', profile), ''); };
   return { root, home, optchatHome, vault, optchat, piCli: PI_CLI, config, rpc, spawns, sends, provider, realtime, streams, retitle, idle, logs, tell, sendNow, faults, metadata, model, release, piRuns: () => records(join(optchatHome, 'pi-runs.jsonl')).map(l => piRun.parse(JSON.parse(l))) };
@@ -328,8 +365,8 @@ export const modelRequests = (f: Fixture) => records(join(f.optchatHome, 'model-
 const childEnv = (f: Fixture) => ({ EXO_CONFIG: f.config, HOME: f.root, TMPDIR: f.root, PATH: process.env["PATH"] ?? '/usr/bin:/bin' });
 
 /** The release owner as launchd runs it, from source. Resolves once it reports ready. */
-export async function owner(f: Fixture) {
-  const child = reaped(spawn(process.execPath, [...PARENT_WATCH, '--experimental-transform-types', '--no-warnings', join(PLUGIN, 'legacy/primary/release-owner.ts')], { cwd: f.vault, env: childEnv(f), stdio: ['ignore', 'pipe', 'pipe'] }));
+export async function owner(f: Fixture, keys: Record<string,string> = {}) {
+  const child = reaped(spawn(process.execPath, [...PARENT_WATCH, '--experimental-transform-types', '--no-warnings', join(PLUGIN, 'legacy/primary/release-owner.ts')], { cwd: f.vault, env: { ...childEnv(f), ...keys }, stdio: ['ignore', 'pipe', 'pipe'] }));
   let errors = ''; required(child.stderr, "Expected child.stderr to be non-null").on('data', (b: Buffer) => { errors += b.toString(); });
   const state = join(f.home, 'owner', 'state.json'), ready = () => existsSync(state) && ownerState.parse(JSON.parse(readFileSync(state, 'utf8'))).ready === true;
   await settled(() => child.exitCode !== null || ready(), 15000, 25);
@@ -370,6 +407,8 @@ export function bridge(f: Fixture) {
   };
   return {
     child, lines, errors: () => errors, deltas, turn,
+    models: () => response(request('model/list', {})),
+    interrupt: (threadId: string) => response(request('thread/stop', { threadId, providerThreadId: providers.get(threadId), activeTurnId: null, intent: 'interrupt' })),
     /** thread/start, with the thread's first message as BB sends it for a spawned thread. */
     async start(threadId: string, input?: object[], providerThreadId?: string) {
       const answer = await response(request('thread/start', { threadId, ...(providerThreadId ? { providerThreadId } : {}), cwd: f.vault, instructionMode: 'append', options, ...(input ? { input } : {}) }));

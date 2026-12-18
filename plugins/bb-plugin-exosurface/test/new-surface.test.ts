@@ -17,7 +17,7 @@ after(async () => {
   await new Promise(r => setTimeout(r, 500));
   rmSync(f.root, { recursive: true, force: true });
 });
-const CATALOG = 'https://a2ui.org/specification/v0_9/catalogs/basic/catalog.json';
+const CATALOG = 'https://a2ui.org/specification/v1_0/catalogs/basic/catalog.json';
 const pages = (threadId?: string) => f.rpc.workspace({ deployment: 'main', ...(threadId ? { threadId } : {}), cursor: null });
 const until = async (check: () => Promise<boolean>, what: string) => { if (!(await settled(check, 10000, 25))) throw new Error(`timed out: ${what}`); };
 /** BB's dispatch of a sent message: the turn/start it hands the provider bridge. */
@@ -48,7 +48,7 @@ void test('New surface starts a top-level Exo thread like Home, listed after Hom
   const runs = f.piRuns();
   assert.equal(runs.length, 2);
   assert.notEqual(required(runs[1], 'a second Pi run').profile, f.setup.profile);
-  for (const r of runs) assert.deepEqual([r.instructions, r.model, realpathSync(r.cwd), r.pageExtensions], [INSTRUCTIONS, 'anthropic/claude-opus-5-5/high', f.vault, true]);
+  for (const r of runs) assert.deepEqual([r.instructions, r.model, realpathSync(r.cwd), r.pageExtensions], [INSTRUCTIONS, 'exo-main/claude-opus-5-5/high', f.vault, true]);
 });
 
 void test('a send on a surface is a turn in that surface only; a press on its page reaches only its own thread and page state', async () => {
@@ -71,7 +71,7 @@ void test('a send on a surface is a turn in that surface only; a press on its pa
   const button = nodes.find((n: any) => n.action?.event);
   const surfaceId = required(drawn.messages.find((m: any) => m.createSurface)?.createSurface, 'the drawn surface').surfaceId;
   const context = Object.fromEntries(Object.keys(button.action.event.context).map(k => [k, 'Grace']));
-  assert.deepEqual(await f.rpc.action({ threadId: made, revision: 1, event: { version: 'v0.9.1', action: { name: button.action.event.name, surfaceId, sourceComponentId: button.id, timestamp: new Date().toISOString(), context } }, actionId: randomUUID(), metadata: { a2uiClientCapabilities: { 'v0.9.1': { supportedCatalogIds: [CATALOG] } } } }), { accepted: true });
+  assert.deepEqual(await f.rpc.action({ threadId: made, revision: 1, event: { version: '1.0', action: { name: button.action.event.name, surfaceId, sourceComponentId: button.id, timestamp: new Date().toISOString(), context } }, actionId: randomUUID(), metadata: { a2uiClientCapabilities: { '1.0': { supportedCatalogIds: [CATALOG] } } } }), { accepted: true });
   // The press's values were committed to the new surface's pages only, then its words were sent to its own thread.
   assert.equal((await pages(made)).revision, 2);
   assert.equal((await pages()).revision, 0);

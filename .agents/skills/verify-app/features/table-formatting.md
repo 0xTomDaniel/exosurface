@@ -1,0 +1,35 @@
+# table-formatting
+
+Criteria:
+
+- [page-messages#acceptance-table-formatting](../../../../docs/specs/page-messages.spec.html#acceptance-table-formatting)
+- Clauses C2, C4, C5 of [page-messages](../../../../docs/specs/page-messages.spec.html)
+
+Drive criterion: `page-messages#acceptance-table-formatting`
+
+## Sub-features
+
+- `accessible-page` (shared by table-formatting, flow-whole-text, field-name and button-name; one scenario, one evidence record per criterion): the person asks "Plan the hall day"; the scripted model draws "Hall day plan" (`test/accessible-page.ts`) holding every Exo block, a table with bold cell words, two flows (right and down) whose steps are as long as a step allows (label and detail at the caps `legacy/surface/src/exo-catalog.ts` FlowApi sets, one detail an unbroken address), a text field Exo labels "Volunteer name" and a button "Add to the rota", drawn on A2UI 1.0 by the official renderer with Exo's catalog. The rendered page is painted in headless Chrome with BB's own stylesheet; this feature checks that the table shows its bold words in bold, no asterisks.
+
+## How to get to it (user POV)
+
+- In BB: ask Exo for a page with a table, a flow, a field and a button; read it, or move focus with a screen reader on.
+- On this box (no BB): `plugins/bb-plugin-exosurface/demo/surfaces accessible-page` renders the panel (`legacy/surface/app.tsx`, `legacy/surface/src/exo-components.tsx`) on the real `exo_send` RPC and the release owner's Pi, paints it in headless Chrome, moves focus to the field and to the button and reads Chrome's accessibility tree. `ACCESSIBLE_PAGE_CAPTURE=<dir>` keeps the painted page and its screenshot there.
+
+## Driving it with verify-app
+
+Preconditions: `verify-app launch` printed `ready`; `verify-app doctor` exits 0; a headless Chromium shell under `$PLAYWRIGHT_BROWSERS_PATH` (the qc.toml `[browser]` pin) or `~/.cache/ms-playwright`. Without one the scenario exits 77.
+
+Run: `.agents/skills/verify-app/scripts/verify-app drive table-formatting`. Evidence: `$VERIFY_APP_EVIDENCE_DIR/table-formatting/table-formatting.{cmd,stdout,stderr,exit,files,procs}` and `summary.txt`.
+
+- **Table bold.** `table cells ["Paint","$40 a tin","Brushes","two of each size"]; painted bold ["Paint (650)",...]; asterisks shown: none`, then `table shows the words in bold, no asterisks: yes` (the weight is the one Chrome paints, BB's stylesheet).
+- **Whole scenario.** Exit 0 and `accessible-page: ok`: the other three criteria held in the same run.
+- **Side effects.** `.files` and `.procs` are empty.
+
+What is real and what is faked on this path: [README.md](./README.md#what-the-offline-surface-is).
+
+## Gotchas
+
+- The painted page is the DOM jsdom rendered, serialized, plus the stylesheets its components adopted (the A2UI basic catalog's; `test/app-render.ts` keeps them, jsdom has none): a typed value is not carried over (the field shows empty there), and the flow's step heights are those Flow reckons before any browser measures them (its first paint). The gate's test (`test/accessible-page.test.ts`) checks the measured path with a stand-in layout.
+- Names come from Chrome's accessibility tree (CDP `Accessibility.getFullAXTree`), what a screen reader is given; no screen reader runs here.
+- stderr carries jsdom's React `act(...)` notices; assert on stdout only.

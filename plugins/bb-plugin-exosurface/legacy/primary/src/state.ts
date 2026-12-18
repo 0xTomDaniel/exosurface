@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { readMain } from './main-settings.ts';
 import { local } from './local-config.ts';
 import { fileURLToPath } from 'node:url';
 import { homedir } from 'node:os';
@@ -70,21 +71,17 @@ export function runs(profile: string, limit?: number): any[] {
     .map(({f}) => { const r=load(join(directory,f));return {id:r.id,state:r.state,report:r.report?.slice(0,500),model:r.model,sessionFile:r.sessionFile,started:r.started,ended:r.ended}; });
   recentRuns.set(key,{mtime,rows});return rows;
 }
-export const CANONICAL_MODEL = { id: 'exo-opus-5-5', model: 'exo-opus-5-5', displayName: 'Exo — Opus 5.5 (exo-optchat)', description: 'Existing personal OptChat history; one canonical BB conversation', isDefault: true, supportedReasoningEfforts: [{ reasoningEffort: 'high' as const, description: 'Existing Exo Opus setting' }], defaultReasoningEffort: 'high' as const };
-// Models the primary Exo conversation can run on, picked in BB's model picker. Same session, history and memory;
-// the choice is remembered (main-model.json) so restarts keep it. Auth comes from the owner's own Pi agent folder.
-export const SOL_MODEL = { id: 'exo-gpt-6-1-sol', model: 'exo-gpt-6-1-sol', displayName: 'Exo — GPT-6.1 Sol (exo-optchat)', description: 'Same Exo history and memory, answered by GPT-6.1 Sol via the locally configured provider', isDefault: false, supportedReasoningEfforts: [{ reasoningEffort: 'high' as const, description: 'High' }], defaultReasoningEffort: 'high' as const };
-export const EXO_MODELS: Record<string, { provider: string; modelId: string; thinking: string }> = {
-  'exo-opus-5-5': { provider: 'anthropic', modelId: 'claude-opus-5-5', thinking: 'high' },
-  'exo-gpt-6-1-sol': { provider: 'openai-codex', modelId: 'gpt-6.1-sol', thinking: 'high' },
-};
-// Optional primary-only provider route. Endpoint/auth/model definitions belong in that agent directory's models.json,
-// never in this public repository. Without local overrides the existing Codex route is unchanged.
-export function primaryModelDefinition(id: string, solProvider = local('primarySolProvider')) {
-  if (!Object.hasOwn(EXO_MODELS, id)) throw new Error('Unsupported primary Exo model');
-  return { ...EXO_MODELS[id], ...(id === SOL_MODEL.id && solProvider ? { provider: solProvider } : {}) };
-}
-export const isExoModel = (id: unknown): id is string => typeof id === 'string' && Object.hasOwn(EXO_MODELS, id);
-export const mainModelFile = () => join(HOME, 'main-model.json');
-export function mainModel(): string { try { const id = z.object({ id: z.unknown() }).parse(load(mainModelFile()) as unknown).id; return isExoModel(id) ? id : 'exo-opus-5-5'; } catch { return 'exo-opus-5-5'; } }
+export const main = readMain(SOURCE);
+const effort = main.thinking === 'off' ? 'none' : main.thinking === 'minimal' ? 'low' : main.thinking;
+const alias = main.model === 'claude-opus-5-5' ? 'exo-opus-5-5' : 'exo-configured';
+export const CANONICAL_MODEL = {
+  id: alias, model: alias, displayName: 'Exo: ' + main.model,
+  description: main.model + ' (' + main.thinking + ')', isDefault: true,
+  supportedReasoningEfforts: [{ reasoningEffort: effort, description: main.thinking }],
+  defaultReasoningEffort: effort,
+} satisfies { id: string; model: string; displayName: string; description: string; isDefault: boolean;
+  supportedReasoningEfforts: { reasoningEffort: typeof effort; description: string }[]; defaultReasoningEffort: typeof effort };
+export const pickerModels = [CANONICAL_MODEL];
+export const mainModel = () => alias;
+export const primaryModelDefinition = () => ({ provider: 'exo-main', modelId: main.model, thinking: main.thinking });
 export const VAULT = local('vault');

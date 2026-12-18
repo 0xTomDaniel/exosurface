@@ -67,7 +67,7 @@ void test('with Exo set up, pressing Settings shows set up, the model, running a
     assert.equal(!!(lastRow.compareDocumentPosition(buttons[0]) & Node.DOCUMENT_POSITION_FOLLOWING), true, 'Settings follows the tree');
     s.press('Settings', s.sidebar);
     await until('settings with the owner\'s status', () => s.facts().length === 4 && s.facts().every(([, v]) => v !== 'Loading…'));
-    assert.deepEqual(s.facts(), [['Set-up', 'Exo is set up'], ['Model', 'anthropic/claude-opus-5-5'], ['Running', 'Exo is running'], ['Owner profile', 'exo-optchat']]);
+    assert.deepEqual(s.facts(), [['Set-up', 'Exo is set up'], ['Model', 'exo-main/claude-opus-5-5'], ['Running', 'Exo is running'], ['Owner profile', 'exo-optchat']]);
     // In place of the surface in view, beside the sidebar.
     assert.equal(s.surfaceShown(), 0);
     assert.equal(!!s.sidebar() && shown(required(s.sidebar(), "Expected s.sidebar() to be non-null")), true);
@@ -123,14 +123,12 @@ void test('on a surface other than Home, Settings then Close shows that surface 
   } finally { view.unmount(); }
 });
 
-// T4, "the model it runs on": the person picks Sol in BB's model picker and sends; host.ts switches the running Pi
-// (set_model, model-selection.ts) and Settings, opened after, show Sol, not the model Exo started on.
-void test('after the person picks Sol in BB and sends, Settings show Sol as the model Exo runs on', async () => {
+void test('Settings ignore a repeated stale Sol selection', async () => {
   host = bridge(f);
   assert.equal((await host.start('primary')).error ?? null, null);
   host.send('primary', 'hello on Sol', 'exo-gpt-6-1-sol');
   await host.settled(['primary']);
-  // Words only: sent back to Exo twice, then shown (spec E11), each answered on Sol.
+  // Words only: sent back to Exo twice, then shown (spec E11), each answered by the configured model.
   assert.deepEqual(host.turn('primary').replies, Array.from({ length: 3 }, () => 'Exo (exo-optchat): hello on Sol'));
   const view = kit.renderSlot(panel, { subPath: '' }, { rpc: f.rpc });
   const s = screenOf(view);
@@ -139,6 +137,6 @@ void test('after the person picks Sol in BB and sends, Settings show Sol as the 
     await until('the sidebar', () => s.listed().length > 0);
     s.press('Settings', s.sidebar);
     await until('settings with the owner\'s status', () => s.facts().length === 4 && s.facts().every(([, v]) => v !== 'Loading…'));
-    assert.deepEqual(s.facts().find(([term]) => term === 'Model'), ['Model', 'openai-codex/gpt-6.1-sol']);
+    assert.deepEqual(s.facts().find(([term]) => term === 'Model'), ['Model', 'exo-main/claude-opus-5-5']);
   } finally { view.unmount(); }
 });

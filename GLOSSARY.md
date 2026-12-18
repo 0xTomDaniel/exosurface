@@ -12,6 +12,18 @@ _Avoid_: Exosurface tab, proof tab
 The screen, opened from the sidebar, where the person sets Exo up and sees how it runs: whether it is set up, its model, whether it is running, and its owner profile. Not a surface; it has no input.
 _Avoid_: diagnostics, proof page, debug panel
 
+## Main model routing
+
+**Main model**:
+The model that answers the person across Exo surfaces, distinct from the models used for naming, compaction and delegated work.
+
+**Provider route**:
+The ordered names of the providers the owner authorizes to serve a particular model.
+
+**Provider fallback**:
+Moving to the next provider on a route for the same model and thinking level, without repeating work.
+_Avoid_: model fallback
+
 ## The surface
 
 **Surface** (Exosurface in full):
@@ -89,7 +101,7 @@ A surface's thread, in time order, across all of its pages: what the person sent
 _Avoid_: chat history, transcript, page history (pages moved off the surface)
 
 **Version**:
-A page as it was after one change. Every version is kept; the conversation's history of pages is append-only.
+A page as it was after one change. Every version is kept, under one identity that never changes; the conversation's history of pages is append-only.
 _Avoid_: snapshot (that is the format), revision (that is the whole surface's counter)
 
 **Page history**:
@@ -113,6 +125,10 @@ _Avoid_: delete, retire
 **Snapshot format**:
 The one-line-per-element language the agent uses to draw, read and edit pages, modelled on Playwright's aria snapshots.
 _Avoid_: DSL, markup, A2UI (the renderer's wire format)
+
+**Page messages**:
+The A2UI messages a page is stored, drawn and pressed in, made from what Exo writes in the snapshot format. Every page is drawn in one A2UI version, whichever version it was stored in.
+_Avoid_: canvas messages, surface messages (A2UI's surface is a page here)
 
 **Ref**:
 A stable name for a page or an element on it, used to edit or point at it.

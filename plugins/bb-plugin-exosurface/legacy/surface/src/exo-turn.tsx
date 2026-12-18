@@ -9,7 +9,7 @@
 import {useCallback,useEffect,useState,type FormEvent,type KeyboardEvent} from 'react';
 import {createPortal} from 'react-dom';
 import {useRpc} from '@get-bb/plugin-sdk/app';
-import {renderMarkdown} from '@a2ui/markdown-it';
+import {renderBlock} from './markdown';
 import type {rpcContract} from '../../primary/server';
 import {FIRST_STEP} from '../../primary/src/first-step';
 
@@ -51,7 +51,7 @@ function useTitleSlot(anchor:HTMLElement|null,page:string|undefined){
   const root=anchor?.parentElement;setSlot(null);if(!root||!page)return;
   const el=document.createElement('div');el.setAttribute('data-exo-remark-slot','');
   const place=()=>{
-   const first=root.querySelector(`.exo-stage [data-surface="${CSS.escape(page)}"] .a2ui-text`),title=first&&/\bh[1-3]\b/.test(first.className)?first.parentElement:null;
+   const first=root.querySelector(`.exo-stage [data-surface="${CSS.escape(page)}"] .a2ui-text`),title=first?.firstElementChild&&/^H[1-3]$/.test(first.firstElementChild.tagName)?first.parentElement:null;// A2UI 1.0: a heading is the Text's Markdown
    if(!title){if(el.isConnected){el.remove();setSlot(null);}return;}
    if(title.nextSibling!==el){title.after(el);setSlot(el);}
   };
@@ -61,12 +61,12 @@ function useTitleSlot(anchor:HTMLElement|null,page:string|undefined){
  return slot;
 }
 
-/** Words Exo ended its turn with, drawn as part of the page (spec E8): the page's own Markdown renderer (sanitized) and body
+/** Words Exo ended its turn with, drawn as part of the page (spec E8): the one Markdown renderer's block mode (./markdown.ts, sanitized) and body
  *  text, marked as Exo's remark (a look no page block has, so Exo cannot draw it); not a reply strip. Rendered per turn from
  *  the journal, never kept in the page. */
 function ClosingWords({words}:{words:string}){
  const[html,setHtml]=useState('');
- useEffect(()=>{let live=true;void renderMarkdown(words).then(h=>{if(live)setHtml(h.trim());});return()=>{live=false;};},[words]);
+ useEffect(()=>{let live=true;void renderBlock(words).then(h=>{if(live)setHtml(h.trim());});return()=>{live=false;};},[words]);
  return <div data-exo-remark="" className="exo-generated exo-closing exo-remark" aria-label="Exo"><span className="a2ui-text body" dangerouslySetInnerHTML={{__html:html}}/></div>;
 }
 

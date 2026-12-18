@@ -1,0 +1,157 @@
+{
+  "schema": "exosurface-pages/0",
+  "revision": 3,
+  "snapshot": {
+    "revision": 3,
+    "messages": [
+      {
+        "version": "v0.9.1",
+        "createSurface": {
+          "surfaceId": "trip",
+          "catalogId": "urn:exosurface:catalog:exo-visual:v1"
+        }
+      },
+      {
+        "version": "v0.9.1",
+        "updateComponents": {
+          "surfaceId": "trip",
+          "components": [
+            {
+              "id": "root",
+              "component": "Column",
+              "children": [
+                "title",
+                "intro",
+                "n1",
+                "tb2",
+                "traveller"
+              ]
+            },
+            {
+              "id": "title",
+              "component": "Text",
+              "text": "Lisbon trip",
+              "variant": "h2"
+            },
+            {
+              "id": "intro",
+              "component": "Text",
+              "text": "We fly out on **Friday** morning."
+            },
+            {
+              "id": "n1",
+              "component": "Callout",
+              "title": "Packing",
+              "tone": "caution",
+              "text": "Bring the plug adapter."
+            },
+            {
+              "id": "tb2",
+              "component": "Table",
+              "caption": "Budget",
+              "columns": [
+                "Item",
+                "Cost"
+              ],
+              "rows": [
+                {
+                  "cells": [
+                    "Hotel",
+                    "420 EUR"
+                  ]
+                },
+                {
+                  "cells": [
+                    "Food",
+                    "180 EUR"
+                  ]
+                }
+              ]
+            },
+            {
+              "id": "traveller",
+              "component": "TextField",
+              "label": "Traveller",
+              "value": {
+                "path": "/traveller"
+              },
+              "variant": "shortText"
+            }
+          ]
+        }
+      },
+      {
+        "version": "v0.9.1",
+        "updateDataModel": {
+          "surfaceId": "trip",
+          "path": "/",
+          "value": {
+            "traveller": "Ada Lovelace"
+          }
+        }
+      },
+      {
+        "version": "v0.9.1",
+        "createSurface": {
+          "surfaceId": "packing",
+          "catalogId": "urn:exosurface:catalog:exo-visual:v1"
+        }
+      },
+      {
+        "version": "v0.9.1",
+        "updateComponents": {
+          "surfaceId": "packing",
+          "components": [
+            {
+              "id": "root",
+              "component": "Column",
+              "children": [
+                "ptitle",
+                "day"
+              ]
+            },
+            {
+              "id": "ptitle",
+              "component": "Text",
+              "text": "Packing plan",
+              "variant": "h2"
+            },
+            {
+              "id": "day",
+              "component": "Text",
+              "text": "Pack on **Wednesday**."
+            }
+          ]
+        }
+      },
+      {
+        "version": "v0.9.1",
+        "updateDataModel": {
+          "surfaceId": "packing",
+          "path": "/",
+          "value": {}
+        }
+      }
+    ]
+  },
+  "receipts": [
+    {
+      "id": "m1",
+      "kind": "draw",
+      "hash": "ba0442e2ba09305b37d770a0979d864a16fe4f16b8e33470457ce9f178bff226",
+      "revision": 1
+    },
+    {
+      "id": "m2",
+      "kind": "draw",
+      "hash": "735de729fa62dbdb3f2bcfea5f6ed80f851fda3ac4d2fdb2befccb716d6c4f3e",
+      "revision": 2
+    },
+    {
+      "id": "m3",
+      "kind": "draw",
+      "hash": "4cc78602676062b504a550230eb314bed6f531a5261a5f23b303d307656f746b",
+      "revision": 3
+    }
+  ]
+}

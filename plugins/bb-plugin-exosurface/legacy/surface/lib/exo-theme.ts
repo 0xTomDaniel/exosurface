@@ -81,7 +81,7 @@ export const exoTheme=`
 .exo-generated .a2ui-text h1{font-family:var(--exo-display);font-size:1.75rem;line-height:1.15;font-weight:680;letter-spacing:-.02em;margin:0 0 .25rem;text-wrap:balance}
 .exo-generated .a2ui-text h2{font-family:var(--exo-display);font-size:1.22rem;line-height:1.25;font-weight:650;letter-spacing:-.01em;margin:.9rem 0 .15rem;text-wrap:balance}
 .exo-generated .a2ui-text h3,.exo-generated .a2ui-text h4{font-size:1rem;line-height:1.35;font-weight:650;margin:.5rem 0 .1rem}
-.exo-generated .a2ui-text.caption,.exo-generated .a2ui-text em{color:var(--exo-quiet);font-size:.86rem;font-style:normal}
+.exo-generated .a2ui-text.a2ui-text-caption,.exo-generated .a2ui-text em{color:var(--exo-quiet);font-size:.86rem;font-style:normal}
 .exo-generated .a2ui-text p{margin:.15rem 0 .5rem;max-width:68ch}
 .exo-generated .a2ui-text strong{font-weight:650}
 .exo-generated .a2ui-text ul,.exo-generated .a2ui-text ol{padding-inline-start:1.3em;margin:.2rem 0 .6rem;max-width:66ch}
@@ -91,10 +91,10 @@ export const exoTheme=`
 .exo-generated .a2ui-card{margin:0;border:1px solid var(--exo-line);border-radius:12px;padding:1.05rem 1.15rem;background:var(--exo-paper);box-shadow:none}
 .exo-generated .a2ui-card .a2ui-card{border:0;padding:0;background:transparent}
 .exo-generated .a2ui-button{transition:background-color .15s}
-.exo-generated .a2ui-button.default{background:transparent;border:1px solid color-mix(in oklab,var(--exo-ink) 18%,var(--exo-paper))}
-.exo-generated .a2ui-button.default:hover{background:var(--exo-wash)}
-.exo-generated .a2ui-button.borderless{padding:.25rem 0;color:var(--exo-accent-ink);text-decoration:underline;text-underline-offset:3px;font-weight:550}
-.exo-generated .a2ui-button.primary{box-shadow:0 1px 0 color-mix(in oklab,var(--exo-accent) 40%,transparent);margin-top:.35rem}
+.exo-generated .a2ui-button.a2ui-button-default{background:transparent;border:1px solid color-mix(in oklab,var(--exo-ink) 18%,var(--exo-paper))}
+.exo-generated .a2ui-button.a2ui-button-default:hover{background:var(--exo-wash)}
+.exo-generated .a2ui-button.a2ui-button-borderless{padding:.25rem 0;color:var(--exo-accent-ink);text-decoration:underline;text-underline-offset:3px;font-weight:550}
+.exo-generated .a2ui-button.a2ui-button-primary{box-shadow:0 1px 0 color-mix(in oklab,var(--exo-accent) 40%,transparent);margin-top:.35rem}
 .exo-generated .a2ui-button .a2ui-text{font-size:.95rem}
 .exo-generated hr{border:0;border-top:1px solid var(--exo-line);margin:.75rem 0}
 .exo-generated :is(input:not([type=checkbox]):not([type=range]),textarea,select){box-sizing:border-box;width:100%;border:1px solid color-mix(in oklab,var(--exo-ink) 16%,var(--exo-paper));border-radius:8px;background:var(--exo-paper);color:inherit;font:inherit;padding:.55rem .7rem}
@@ -103,8 +103,8 @@ export const exoTheme=`
 .exo-generated .a2ui-chips-group{display:flex;flex-wrap:wrap;gap:.45rem;margin-top:.35rem}
 .exo-generated .a2ui-chip{font:inherit;font-size:.9rem;padding:.42rem .85rem;border-radius:999px;border:1px solid color-mix(in oklab,var(--exo-ink) 18%,var(--exo-paper));background:var(--exo-paper);color:var(--exo-ink);cursor:pointer;transition:background-color .15s,border-color .15s}
 .exo-generated .a2ui-chip:hover{background:var(--exo-wash)}
-.exo-generated .a2ui-chip.selected{background:color-mix(in oklab,var(--exo-accent) 12%,var(--exo-paper));border-color:var(--exo-accent);color:var(--exo-accent-ink);font-weight:600}
-.exo-generated .a2ui-chip.selected::before{content:"✓ ";font-weight:700}
+.exo-generated .a2ui-chip.a2ui-chip-selected{background:color-mix(in oklab,var(--exo-accent) 12%,var(--exo-paper));border-color:var(--exo-accent);color:var(--exo-accent-ink);font-weight:600}
+.exo-generated .a2ui-chip.a2ui-chip-selected::before{content:"✓ ";font-weight:700}
 .exo-generated input[type=checkbox]{accent-color:var(--exo-accent);width:1.05rem;height:1.05rem}
 .exo-generated input[type=range]{accent-color:var(--exo-accent);width:100%}
 .exo-generated .a2ui-tab-bar{display:flex;gap:1.25rem;border-bottom:1px solid var(--exo-line);margin-bottom:.9rem;overflow-x:auto}
@@ -114,6 +114,7 @@ export const exoTheme=`
 /* Exo visual vocabulary */
 .exo-sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
 .exo-md p{margin:.1rem 0 .4rem}.exo-md p:last-child{margin-bottom:0}.exo-md ul,.exo-md ol{padding-inline-start:1.2em;margin:.2rem 0}
+.exo-md strong{font-weight:650}
 .exo-callout{border-left:3px solid var(--tone);background:color-mix(in oklab,var(--tone) 7%,var(--exo-paper));border-radius:0 10px 10px 0;padding:.8rem 1rem .85rem;margin:.2rem 0}
 .exo-callout-decision{--tone:var(--exo-accent)}.exo-callout-caution{--tone:var(--exo-caution)}.exo-callout-good{--tone:var(--exo-good)}.exo-callout-note{--tone:color-mix(in oklab,var(--exo-ink) 45%,var(--exo-paper))}
 .exo-callout-title{font-family:var(--exo-display);font-weight:650;font-size:1.02rem;margin:0 0 .2rem;color:color-mix(in oklab,var(--tone) 70%,var(--exo-ink))}
@@ -165,11 +166,12 @@ export const exoTheme=`
 :where(.exo-bar){--tone:var(--exo-accent)}
 .exo-bar{display:contents;font-size:.9rem}
 .exo-bar>*{font-size:.9rem}
-.exo-bar-label{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.exo-bar-label{overflow-wrap:anywhere;white-space:normal}
 .exo-bar-track{height:.7rem;border-radius:99px;background:color-mix(in oklab,var(--exo-ink) 6%,var(--exo-paper))}
 .exo-bar-track>span{display:block;height:100%;border-radius:99px;background:var(--tone);min-width:2px}
 .exo-bar-value{font-variant-numeric:tabular-nums;font-weight:600;white-space:nowrap}
 .exo-bar-note{font-weight:400;color:var(--exo-quiet);margin-left:.4rem;font-size:.84rem}
+.exo-line{overflow-x:auto}
 .exo-line svg{width:100%;height:auto;overflow:visible}
 .exo-axis{stroke:var(--exo-line)}
 .exo-line-path{fill:none;stroke:var(--exo-accent);stroke-width:2.25;stroke-linejoin:round;stroke-linecap:round}
@@ -183,11 +185,12 @@ export const exoTheme=`
 .exo-edge-back{stroke-dasharray:4 4}
 .exo-arrowhead{fill:color-mix(in oklab,var(--exo-ink) 35%,var(--exo-paper))}
 .exo-edge-label{font-size:11px;fill:var(--exo-quiet);paint-order:stroke;stroke:var(--exo-paper);stroke-width:4px}
+/* A flow node grows to hold its whole text (P10): nothing clamped or hidden. Its sizes are in px: Flow (exo-components.tsx) reckons a node's height from them until the browser measures it. */
 :where(.exo-node){--tone:color-mix(in oklab,var(--exo-ink) 22%,var(--exo-paper))}
-.exo-node{box-sizing:border-box;height:100%;border:1.5px solid var(--tone);border-radius:10px;background:var(--exo-paper);padding:.45rem .65rem;display:flex;flex-direction:column;justify-content:center;gap:.05rem;overflow:hidden;font-family:var(--exo-text);color:var(--exo-ink)}
+.exo-node{box-sizing:border-box;height:100%;border:1.5px solid var(--tone);border-radius:10px;background:var(--exo-paper);padding:7px 10px;display:flex;flex-direction:column;justify-content:center;gap:1px;font-family:var(--exo-text);color:var(--exo-ink)}
 .exo-node.exo-tone-accent{background:color-mix(in oklab,var(--exo-accent) 9%,var(--exo-paper))}
-.exo-node-label{font-size:13px;font-weight:620;line-height:1.25;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
-.exo-node-detail{font-size:11.5px;line-height:1.3;color:var(--exo-quiet);display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+.exo-node-label{font-size:13px;font-weight:620;line-height:1.25;flex-shrink:0;overflow-wrap:anywhere}
+.exo-node-detail{font-size:11.5px;line-height:1.3;color:var(--exo-quiet);flex-shrink:0;overflow-wrap:anywhere}
 .exo-disclosure{border-top:1px solid var(--exo-line);border-bottom:1px solid var(--exo-line);margin:.2rem 0}
 .exo-disclosure+.exo-disclosure,a2ui-react-host+a2ui-react-host>.exo-disclosure{border-top:0}
 .exo-disclosure summary{cursor:pointer;list-style:none;padding:.65rem 0;display:flex;flex-wrap:wrap;align-items:baseline;gap:.3rem .75rem}
