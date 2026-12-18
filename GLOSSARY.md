@@ -12,6 +12,18 @@ _Avoid_: Exosurface tab, proof tab
 The screen, opened from the sidebar, where the person sets Exo up and sees how it runs: whether it is set up, its model, whether it is running, and its owner profile. Not a surface; it has no input.
 _Avoid_: diagnostics, proof page, debug panel
 
+## Main model routing
+
+**Main model**:
+The model that answers the person across Exo surfaces, distinct from the models used for naming, compaction and delegated work.
+
+**Provider route**:
+The ordered names of the providers the owner authorizes to serve a particular model.
+
+**Provider fallback**:
+Moving to the next provider on a route for the same model and thinking level, without repeating work.
+_Avoid_: model fallback
+
 ## The surface
 
 **Surface** (Exosurface in full):

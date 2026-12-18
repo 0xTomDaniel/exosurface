@@ -12,6 +12,8 @@
         "scripts/codemods/*.ts",
         "scripts/check-languages.ts",
         "scripts/own-tool-paths.ts",
+        "scripts/pre-commit.ts",
+        "scripts/model-routing-demo.ts",
         "scripts/scenario-parity.ts"
       ],
       "project": [
