@@ -21,7 +21,8 @@ const CONTRACT = path.join(REPO, "qc.toml");
 const PLUGIN = path.join(REPO, "plugins", "bb-plugin-exosurface");
 /** Each mapped feature with a drive, and the demo/surfaces scenario it runs (features/<feature>.md). */
 const FEATURES: Record<string, string> = { "model-routing": "model-routing", "new-surface": "new-surface", "exo-block-sent-page": "exo-block-sent-page", "exo-block-own-page": "exo-block-own-page", "reply-through-page": "reply-through-page", "page-markdown": "page-markdown", "page-text-whole": "page-text-whole", "exo-block-markdown": "exo-block-markdown", "literal-input": "literal-input", "current-page": "current-page",
-  "table-formatting": "accessible-page", "flow-whole-text": "accessible-page", "field-name": "accessible-page", "button-name": "accessible-page" };
+  "table-formatting": "accessible-page", "flow-whole-text": "accessible-page", "field-name": "accessible-page", "button-name": "accessible-page",
+  "earlier-pages": "earlier-pages", "earlier-version": "earlier-pages", "stored-untouched": "earlier-pages", "earlier-page-press": "earlier-actions", "earlier-kept-refresh": "earlier-actions" };
 /** One scenario's wall-clock bound, then the wait for its process group to be gone once it exited. */
 const CASE_SECONDS = 300;
 const GROUP_GONE_SECONDS = 15;
@@ -473,7 +474,7 @@ async function driveNewSurface(s: State): Promise<boolean> {
 
 /**
  * The stdout lines a page-association scenario must print, besides exit 0 (features/exo-block-sent-page.md,
- * features/exo-block-own-page.md, features/reply-through-page.md, features/page-markdown.md, features/page-text-whole.md, features/exo-block-markdown.md, features/literal-input.md, features/current-page.md, features/table-formatting.md, features/flow-whole-text.md, features/field-name.md, features/button-name.md). Each scenario checks its own facts and exits non-zero when one fails.
+ * features/exo-block-own-page.md, features/reply-through-page.md, features/page-markdown.md, features/page-text-whole.md, features/exo-block-markdown.md, features/literal-input.md, features/current-page.md, features/table-formatting.md, features/flow-whole-text.md, features/field-name.md, features/button-name.md, features/earlier-pages.md, features/earlier-version.md, features/stored-untouched.md, features/earlier-page-press.md, features/earlier-kept-refresh.md). Each scenario checks its own facts and exits non-zero when one fails.
  */
 const SCENARIO_LINES: Record<string, string[]> = {
   "model-routing": [
@@ -546,6 +547,31 @@ const SCENARIO_LINES: Record<string, string[]> = {
     "focused button looks like a button: yes; in Exo's outlined button look: yes",
     "every Exo block read by its title, caption or summary: yes",
     "accessible-page: ok",
+  ],
+  "earlier-page-press": [
+    "after pressing \"Book\" on \"Week plan\": bubble \"Book\"; at the top: yes; Exo's answer \"Exo (exo-optchat): ▸ Week plan · Book — Who: “Grace”\" in the page under its title: yes",
+    "earlier page press: ok",
+    "earlier-actions: ok",
+  ],
+  "earlier-kept-refresh": [
+    "after \"Add the stones to the plum plan\": kept page shows \"Plum plan\\nAdded the stones.Buy plum stones\"; page strip lists \"Plum plan\" 1 time(s); kept [\"plum\"]; errors shown []",
+    "earlier kept refresh: ok",
+    "earlier-actions: ok",
+  ],
+  "earlier-pages": [
+    "earlier page shows heading, paragraph, note, table and filled field as stored: yes",
+    "earlier-pages: ok",
+  ],
+  "earlier-version": [
+    "marker: \"Earlier version\"; page text: \" Packing plan\\nPack on Wednesday.\\n \"",
+    "earlier version shows as it was at revision 3, marked as an earlier version: yes",
+    "earlier-pages: ok",
+  ],
+  "stored-untouched": [
+    "stored page versions in the journal: 4, each in A2UI v0.9.1: yes",
+    "every stored version still in the journal exactly as stored: yes",
+    "page store version 4: opens as [\"1.0\"]; file exactly as stored: yes",
+    "earlier-pages: ok",
   ],
   "literal-input": [
     "typed: \"  Line one ends with \\\\n literally\\nLine two  \"",
