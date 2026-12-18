@@ -136,7 +136,9 @@ function buildSurface(region:Line):Built{
  const sid=String(region.attrs["ref"]??'');if(!ID.test(sid))throw Error(`line ${String(region.at)}: region needs [ref=page_id]`);
  const components:BuiltNode[]=[],data:DataModel={},used=new Set<string>(['root']);let auto=0;
  const claim=(v:string,at:number)=>{if(!ID.test(v))throw Error(`line ${String(at)}: bad ref ${v}`);if(used.has(v))throw Error(`line ${String(at)}: duplicate ref ${v}`);used.add(v);return v;};
- const id=(n:Line,hint:string)=>{if(typeof n.attrs["ref"]==='string')return claim(n.attrs["ref"],n.at);let v;do v=`${hint}${String(++auto)}`;while(used.has(v));return claim(v,n.at);};
+ const id=(n:Line,hint:string)=>{if(typeof n.attrs["ref"]==='string')return claim(n.attrs["ref"],n.at);let v;do v=`${hint}${String(++auto)}`;while(used.has(v)||steps.has(v));return claim(v,n.at);};
+ // A ref assigned to a line Exo wrote without one skips every flow step's ref on the page, so it names one thing.
+ const steps=new Set<string>(),walk=(ls:Line[]):void=>{for(const k of ls){if(k.role==='list'&&k.attrs["flow"]!==undefined)k.children.filter(c=>c.role==='listitem').forEach((c,j)=>steps.add(typeof c.attrs["ref"]==='string'?c.attrs["ref"]:`n${String(j+1)}`));walk(k.children);}};walk(region.children);
  const kids=(ls:Line[])=>ls.filter(k=>!k.role.startsWith('/'));
  const stack=(i:string,ls:Line[],layout:'Column'|'Row'='Column')=>{claim(i,0);const c:StackNode={id:i,component:layout,children:[]};components.push(c);c.children=kids(ls).map(build);return i;};
  const titled=(name:string|undefined,owner:string,ls:Line[])=>name!==undefined?[L('heading',{name,attrs:{ref:`${owner}__title`,level:'3'}}),...ls]:ls;
@@ -322,14 +324,16 @@ export function readVersion(versions:readonly Version[],page:string,revision:num
 
 // ---------- edits by ref ----------
 export interface Edit {surface:string;ref:string;op:'replace'|'insertAfter'|'insertInto'|'remove';lines?:string}
-function find(lines:Line[],ref:string,parent:Line|null=null):{list:Line[];index:number;node:Line}|null{
- for(let i=0;i<lines.length;i++){const n=lines[i];if(n.attrs["ref"]===ref)return {list:lines,index:i,node:n};const hit=find(n.children,ref,n);if(hit)return hit;}
+// A flow step's ref is not a block's: one assigned to a step may also name a block, and an edit by that ref means the block.
+const flowStep=(parent:Line|null)=>parent?.role==='list'&&parent.attrs["flow"]!==undefined;
+function find(lines:Line[],ref:string,parent:Line|null=null,steps=false):{list:Line[];index:number;node:Line}|null{
+ for(let i=0;i<lines.length;i++){const n=lines[i];if(n.attrs["ref"]===ref&&steps===flowStep(parent))return {list:lines,index:i,node:n};const hit=find(n.children,ref,n,steps);if(hit)return hit;}
  return null;
 }
 function applyEdits(region:Line,edits:Edit[]):Line{
  const root=structuredClone(region);
  for(const e of edits){
-  const hit=e.ref===root.attrs["ref"]?{list:[root],index:0,node:root}:find(root.children,e.ref);if(!hit)throw Error(`No ref ${e.ref} in page ${e.surface}`);
+  const hit=e.ref===root.attrs["ref"]?{list:[root],index:0,node:root}:find(root.children,e.ref)??find(root.children,e.ref,null,true);if(!hit)throw Error(`No ref ${e.ref} in page ${e.surface}`);
   const fresh=e.op==='remove'?[]:parseLines(e.lines??'');if(e.op!=='remove'&&!fresh.length)throw Error(`Edit ${e.op} on ${e.ref} needs lines`);
   if(e.op==='replace'){if(hit.node===root){if(fresh.length!==1||fresh[0].role!=='region')throw Error('Replacing a page needs one region line');Object.assign(root,fresh[0]);}else hit.list.splice(hit.index,1,...fresh);}
   else if(e.op==='insertAfter'){if(hit.node===root)throw Error('Insert after a page: draw a new page instead');hit.list.splice(hit.index+1,0,...fresh);}
