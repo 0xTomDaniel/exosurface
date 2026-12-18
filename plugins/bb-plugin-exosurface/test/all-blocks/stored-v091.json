@@ -1,0 +1,503 @@
+[
+ {
+  "version": "v0.9.1",
+  "createSurface": {
+   "surfaceId": "older",
+   "catalogId": "urn:exosurface:catalog:exo-visual:v1"
+  }
+ },
+ {
+  "version": "v0.9.1",
+  "updateComponents": {
+   "surfaceId": "older",
+   "components": [
+    {
+     "id": "root",
+     "component": "Column",
+     "children": [
+      "older__title",
+      "lead",
+      "top",
+      "small",
+      "outer",
+      "more",
+      "steps__wrap",
+      "when",
+      "pipe",
+      "loop",
+      "n1",
+      "tabs",
+      "cost",
+      "spend",
+      "name",
+      "notes",
+      "agree",
+      "size",
+      "pace",
+      "extras",
+      "send",
+      "skip"
+     ]
+    },
+    {
+     "id": "older__title",
+     "component": "Text",
+     "text": "Earlier blocks",
+     "variant": "h2"
+    },
+    {
+     "id": "lead",
+     "component": "Text",
+     "text": "Read **this** first."
+    },
+    {
+     "id": "top",
+     "component": "Text",
+     "text": "Plan review",
+     "variant": "h1"
+    },
+    {
+     "id": "small",
+     "component": "Text",
+     "text": "Small print",
+     "variant": "caption"
+    },
+    {
+     "id": "outer",
+     "component": "Column",
+     "children": [
+      "sec",
+      "row"
+     ]
+    },
+    {
+     "id": "sec",
+     "component": "Text",
+     "text": "Section",
+     "variant": "h3"
+    },
+    {
+     "id": "row",
+     "component": "Row",
+     "children": [
+      "card",
+      "warn"
+     ]
+    },
+    {
+     "id": "card",
+     "component": "Card",
+     "child": "card__body"
+    },
+    {
+     "id": "card__body",
+     "component": "Column",
+     "children": [
+      "card__title",
+      "inner"
+     ]
+    },
+    {
+     "id": "card__title",
+     "component": "Text",
+     "text": "Card",
+     "variant": "h3"
+    },
+    {
+     "id": "inner",
+     "component": "Column",
+     "children": [
+      "inner__title",
+      "deep"
+     ]
+    },
+    {
+     "id": "inner__title",
+     "component": "Text",
+     "text": "Inner",
+     "variant": "h3"
+    },
+    {
+     "id": "deep",
+     "component": "Text",
+     "text": "Deep text"
+    },
+    {
+     "id": "warn",
+     "component": "Callout",
+     "title": "Heads up",
+     "tone": "caution",
+     "text": "Watch the *edge*."
+    },
+    {
+     "id": "more",
+     "component": "Disclosure",
+     "title": "More",
+     "summary": "Two extra blocks",
+     "open": true,
+     "child": "more__body"
+    },
+    {
+     "id": "more__body",
+     "component": "Column",
+     "children": [
+      "done",
+      "sep"
+     ]
+    },
+    {
+     "id": "done",
+     "component": "Metric",
+     "label": "Done",
+     "value": "50%",
+     "detail": "half way",
+     "tone": "good",
+     "progress": 0.5
+    },
+    {
+     "id": "sep",
+     "component": "Divider"
+    },
+    {
+     "id": "steps__wrap",
+     "component": "Column",
+     "children": [
+      "steps__title",
+      "steps"
+     ]
+    },
+    {
+     "id": "steps",
+     "component": "List",
+     "children": [
+      "steps__item1",
+      "steps__item2"
+     ]
+    },
+    {
+     "id": "steps__title",
+     "component": "Text",
+     "text": "Steps",
+     "variant": "h3"
+    },
+    {
+     "id": "steps__item1",
+     "component": "Text",
+     "text": "First"
+    },
+    {
+     "id": "steps__item2",
+     "component": "Column",
+     "children": [
+      "steps__item2__text",
+      "sub"
+     ]
+    },
+    {
+     "id": "steps__item2__text",
+     "component": "Text",
+     "text": "Second"
+    },
+    {
+     "id": "sub",
+     "component": "Text",
+     "text": "nested"
+    },
+    {
+     "id": "when",
+     "component": "Timeline",
+     "items": [
+      {
+       "label": "Kickoff",
+       "when": "Mon",
+       "detail": "met",
+       "state": "done"
+      },
+      {
+       "label": "Ship",
+       "when": "Fri",
+       "state": "next"
+      }
+     ]
+    },
+    {
+     "id": "pipe",
+     "component": "Flow",
+     "caption": "Pipeline",
+     "direction": "down",
+     "nodes": [
+      {
+       "id": "a",
+       "label": "Draft",
+       "detail": "write it",
+       "tone": "accent"
+      },
+      {
+       "id": "b",
+       "label": "Review"
+      },
+      {
+       "id": "c",
+       "label": "Ship",
+       "tone": "good"
+      }
+     ],
+     "edges": [
+      {
+       "from": "a",
+       "to": "b"
+      },
+      {
+       "from": "a",
+       "to": "c"
+      },
+      {
+       "from": "b",
+       "to": "c"
+      }
+     ]
+    },
+    {
+     "id": "loop",
+     "component": "Flow",
+     "nodes": [
+      {
+       "id": "n1",
+       "label": "Plan"
+      },
+      {
+       "id": "n2",
+       "label": "Do"
+      }
+     ],
+     "edges": []
+    },
+    {
+     "id": "n1",
+     "component": "Callout",
+     "text": "Remember the snacks."
+    },
+    {
+     "id": "tabs",
+     "component": "Tabs",
+     "tabs": [
+      {
+       "title": "One",
+       "child": "tabs__tab1"
+      },
+      {
+       "title": "Two",
+       "child": "tabs__tab2"
+      }
+     ]
+    },
+    {
+     "id": "tabs__tab1",
+     "component": "Column",
+     "children": [
+      "t1x"
+     ]
+    },
+    {
+     "id": "t1x",
+     "component": "Text",
+     "text": "first tab"
+    },
+    {
+     "id": "tabs__tab2",
+     "component": "Column",
+     "children": [
+      "t2g"
+     ]
+    },
+    {
+     "id": "t2g",
+     "component": "Row",
+     "children": [
+      "t2x"
+     ]
+    },
+    {
+     "id": "t2x",
+     "component": "Text",
+     "text": "second tab"
+    },
+    {
+     "id": "cost",
+     "component": "Table",
+     "caption": "Budget",
+     "columns": [
+      "Item",
+      "Cost"
+     ],
+     "rows": [
+      {
+       "cells": [
+        "Hotel",
+        "420"
+       ],
+       "tone": "risk"
+      }
+     ],
+     "highlightColumn": 1
+    },
+    {
+     "id": "spend",
+     "component": "Chart",
+     "kind": "line",
+     "caption": "Spend",
+     "unit": "EUR",
+     "max": 500,
+     "points": [
+      {
+       "label": "Mon",
+       "value": 120,
+       "note": "low",
+       "tone": "accent"
+      },
+      {
+       "label": "Tue",
+       "value": 300
+      }
+     ]
+    },
+    {
+     "id": "name",
+     "component": "TextField",
+     "label": "Name",
+     "value": {
+      "path": "/name"
+     },
+     "variant": "shortText"
+    },
+    {
+     "id": "notes",
+     "component": "TextField",
+     "label": "Notes",
+     "value": {
+      "path": "/notes"
+     },
+     "variant": "longText"
+    },
+    {
+     "id": "agree",
+     "component": "CheckBox",
+     "label": "Agree",
+     "value": {
+      "path": "/agree"
+     }
+    },
+    {
+     "id": "size",
+     "component": "Slider",
+     "label": "Size",
+     "min": 1,
+     "max": 9,
+     "value": {
+      "path": "/size"
+     }
+    },
+    {
+     "id": "pace",
+     "component": "ChoicePicker",
+     "label": "Pace",
+     "options": [
+      {
+       "label": "Slow",
+       "value": "slow"
+      },
+      {
+       "label": "Fast",
+       "value": "fast"
+      }
+     ],
+     "value": {
+      "path": "/pace"
+     },
+     "variant": "mutuallyExclusive",
+     "displayStyle": "chips"
+    },
+    {
+     "id": "extras",
+     "component": "ChoicePicker",
+     "label": "Extras",
+     "options": [
+      {
+       "label": "Bike",
+       "value": "bike"
+      },
+      {
+       "label": "Boat",
+       "value": "boat"
+      }
+     ],
+     "value": {
+      "path": "/extras"
+     },
+     "variant": "multipleSelection",
+     "displayStyle": "checkbox"
+    },
+    {
+     "id": "send__label",
+     "component": "Text",
+     "text": "Send"
+    },
+    {
+     "id": "send",
+     "component": "Button",
+     "child": "send__label",
+     "variant": "primary",
+     "action": {
+      "event": {
+       "name": "submit_plan",
+       "context": {
+        "name": {
+         "path": "/name"
+        },
+        "notes": {
+         "path": "/notes"
+        }
+       }
+      }
+     }
+    },
+    {
+     "id": "skip__label",
+     "component": "Text",
+     "text": "Skip"
+    },
+    {
+     "id": "skip",
+     "component": "Button",
+     "child": "skip__label",
+     "variant": "borderless",
+     "action": {
+      "event": {
+       "name": "skip",
+       "context": {}
+      }
+     }
+    }
+   ]
+  }
+ },
+ {
+  "version": "v0.9.1",
+  "updateDataModel": {
+   "surfaceId": "older",
+   "path": "/",
+   "value": {
+    "name": "Ada",
+    "notes": "line one\nline two",
+    "agree": true,
+    "size": 4,
+    "pace": [
+     "fast"
+    ],
+    "extras": [
+     "bike"
+    ]
+   }
+  }
+ }
+]

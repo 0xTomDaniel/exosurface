@@ -264,14 +264,16 @@ export function readVersion(versions:readonly Version[],page:string,revision:num
 
 // ---------- edits by ref ----------
 export interface Edit {surface:string;ref:string;op:'replace'|'insertAfter'|'insertInto'|'remove';lines?:string}
-function find(lines:Line[],ref:string,parent:Line|null=null):{list:Line[];index:number;node:Line}|null{
- for(let i=0;i<lines.length;i++){const n=lines[i];if(n.attrs["ref"]===ref)return {list:lines,index:i,node:n};const hit=find(n.children,ref,n);if(hit)return hit;}
+// A flow step's ref is not a block's: one assigned to a step may also name a block, and an edit by that ref means the block.
+const flowStep=(parent:Line|null)=>parent?.role==='list'&&parent.attrs["flow"]!==undefined;
+function find(lines:Line[],ref:string,parent:Line|null=null,steps=false):{list:Line[];index:number;node:Line}|null{
+ for(let i=0;i<lines.length;i++){const n=lines[i];if(n.attrs["ref"]===ref&&steps===flowStep(parent))return {list:lines,index:i,node:n};const hit=find(n.children,ref,n,steps);if(hit)return hit;}
  return null;
 }
 function applyEdits(region:Line,edits:Edit[]):Line{
  const root=structuredClone(region);
  for(const e of edits){
-  const hit=e.ref===root.attrs["ref"]?{list:[root],index:0,node:root}:find(root.children,e.ref);if(!hit)throw Error(`No ref ${e.ref} in page ${e.surface}`);
+  const hit=e.ref===root.attrs["ref"]?{list:[root],index:0,node:root}:find(root.children,e.ref)??find(root.children,e.ref,null,true);if(!hit)throw Error(`No ref ${e.ref} in page ${e.surface}`);
   const fresh=e.op==='remove'?[]:parseLines(e.lines??'');if(e.op!=='remove'&&!fresh.length)throw Error(`Edit ${e.op} on ${e.ref} needs lines`);
   if(e.op==='replace'){if(hit.node===root){if(fresh.length!==1||fresh[0].role!=='region')throw Error('Replacing a page needs one region line');Object.assign(root,fresh[0]);}else hit.list.splice(hit.index,1,...fresh);}
   else if(e.op==='insertAfter'){if(hit.node===root)throw Error('Insert after a page: draw a new page instead');hit.list.splice(hit.index+1,0,...fresh);}
