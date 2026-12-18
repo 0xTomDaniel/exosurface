@@ -237,8 +237,13 @@
       ]
     },
     "acceptance-exo-block-markdown": {
-      "status": "planned",
-      "pr": null
+      "status": "built",
+      "pr": 338,
+      "record": "20261218T055435Z-54f8c463",
+      "commit": "e46fe1c8e809048f265acd559593905e56b5e899",
+      "tests": [
+        "plugins/bb-plugin-exosurface/test/exo-block-markdown.test.ts"
+      ]
     },
     "acceptance-input-floats": {
       "status": "planned",
