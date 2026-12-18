@@ -10,7 +10,7 @@ import {cloneTools,requirePresentationExperiment,restoredObserverMode} from './g
 import {PUBLICATION,UPDATE,RESET,moduleIds,validateSnapshot,applyDelta,prop,type Snapshot,type Delta} from './workspace.ts';
 import {StreamFrames,SnapshotStream} from './stream-frames.ts';
 import {admit} from './page-admission.ts';
-import {changeMessages,surfaceSnapshot,type Edit} from './snapshot-format.ts';
+import {changeMessages,surfaceSnapshot,readVersion,type Edit} from './snapshot-format.ts';
 import {describeEdits} from './canvas-memory.ts';
 import {versionsOf,replayHistory,archived,versionAt,versionSnapshot,retirement,type Version} from './canvas-history.ts';
 import {writeFileSync,renameSync} from 'node:fs';
@@ -215,8 +215,11 @@ export default function workspace(pi:ExtensionAPI){
     pi.appendEntry('exosurface-failed-call',{toolCallId:id,tool:SURFACE_UPDATE,error:said});throw Error(said);
    }
  }});
- register({name:SURFACE_READ,label:'Read pages on the surface',description:SURFACE_READ_DESCRIPTION,promptSnippet:'Read a page in full (snapshot format).',parameters:Type.Object({page:Type.Optional(Type.String())}),execute:async(_id,args)=>{
+ register({name:SURFACE_READ,label:'Read pages on the surface',description:SURFACE_READ_DESCRIPTION,promptSnippet:'Read a page in full (snapshot format).',parameters:Type.Object({page:Type.Optional(Type.String()),version:Type.Optional(Type.Number({description:'With page: the revision that made the version to read (a drawn, edited or changed page result names it).'}))}),execute:async(_id,args)=>{
   const page=args.page;
+  // A version by its identity (page ref, revision): read only, nothing on the surface changes.
+  if(args.version!==undefined){if(!page)throw Error('Name the page whose version to read');
+   return {content:[{type:'text',text:`Page ${page}, version ${String(args.version)} (as committed then; the surface is at revision ${String(current?.revision??0)}):\n`+readVersion(versions,page,args.version)}],details:{revision:current?.revision??0}};}
   if(!current||!moduleIds(current).length)return {content:[{type:'text',text:`No pages on the surface (revision ${String(current?.revision??0)}).`}],details:{revision:current?.revision??0}};
   if(page&&!moduleIds(current).includes(page)){const old=fromHistory(page);if(!old)throw Error(`No page ${page} on the surface or in its history`);
    return {content:[{type:'text',text:`From history (not on the surface now; editing or redrawing it brings it back):\n`+surfaceSnapshot(old,page)}],details:{revision:current.revision}};}

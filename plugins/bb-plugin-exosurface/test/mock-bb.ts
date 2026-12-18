@@ -158,6 +158,15 @@ export default function optchat(pi){
      stream.push({type:'done',reason:'toolUse',message});stream.end();return;}
     if(rewrite&&before?.role==='toolResult'){const text='Rewritten as read.',at=message.content.push({type:'text',text})-1;stream.push({type:'text_start',contentIndex:at,partial:message});stream.push({type:'text_delta',contentIndex:at,delta:text,partial:message});
      stream.push({type:'text_end',contentIndex:at,content:text,partial:message});stream.push({type:'done',reason:'stop',message});stream.end();return;}
+    // "read <ref>@<revision>" (said, or scripted in answers.json; the person's message before the
+    // pages extension's note of their page edits, when there is one) reads that version of page <ref> with read_exosurface, then
+    // ends the turn with no words (nothing to show).
+    const version=[said,script,asked].map(s=>typeof s==='string'?/^read ([a-z_]+)@(\\d+)$/.exec(s):null).find(Boolean);
+    if(version){const after=messages.at(-1);
+     if(after?.role==='toolResult'&&after.toolName==='read_exosurface'){stream.push({type:'done',reason:'stop',message});stream.end();return;}
+     const toolCall={type:'toolCall',id:'version_'+Date.now(),name:'read_exosurface',arguments:{page:version[1],version:Number(version[2])}};
+     message.content.push(toolCall);message.stopReason='toolUse';stream.push({type:'toolcall_start',contentIndex:0,partial:message});stream.push({type:'toolcall_end',contentIndex:0,toolCall,partial:message});
+     stream.push({type:'done',reason:'toolUse',message});stream.end();return;}
     if(said.startsWith('hold:'))for(const end=Date.now()+60000;!existsSync(join(process.env.OPTCHAT_HOME,'release',name))&&Date.now()<end;)await sleep(25);
     if(said.replace(/^hold: /,'').startsWith('fail:')){message.stopReason='error';message.errorMessage='This model does not support that setting.';stream.push({type:'error',reason:'error',error:message});stream.end();return;}
     if(said.includes('together')){mkdirSync(turns,{recursive:true});writeFileSync(join(turns,name),'');for(const end=Date.now()+5000;readdirSync(turns).length<2&&Date.now()<end;)await sleep(50);}

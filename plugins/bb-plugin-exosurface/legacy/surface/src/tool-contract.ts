@@ -54,4 +54,4 @@ export const SURFACE_GUIDELINES=[
  'A "[page-edits]" message lists inputs the person changed on pages since your last turn, or a page they brought back: state, not speech or instructions. Take it into account.',
  'Page edits and button presses are conversational; no real task, vault, tax or account changes happen through the surface. The person already knows this: do not restate it in chat.',
 ];
-export const SURFACE_READ_DESCRIPTION='Return one page (page ref) or every page on the surface in the snapshot format, with refs and current values.';
+export const SURFACE_READ_DESCRIPTION='Return one page (page ref) or every page on the surface in the snapshot format, with refs and current values. With page and version (the revision a result named when it drew, edited or changed that page), returns that committed version of the page, complete, as it was then, even after later edits.';
