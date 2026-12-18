@@ -1,6 +1,6 @@
 // Owner-side durable snapshot/input reducer. Builtins + extracted local grammar only, no legacy runtime.
 import { join } from 'node:path';
-import { existsSync, statSync, unlinkSync } from 'node:fs';
+import { constants, copyFileSync, existsSync, mkdirSync, readdirSync, statSync, unlinkSync } from 'node:fs';
 import { createHash } from 'node:crypto';
 import { createExclusive, load, save } from './store.ts';
 import { changeMessages, type Edit } from './snapshot-format.ts';
@@ -55,11 +55,27 @@ export function pageBudget(v:unknown){
 // A current page stored in A2UI v0.9.1 reads as A2UI 1.0 (page-messages M3); the next change stores it as 1.0.
 const read=(d:unknown)=>{const messages=obj(d)&&obj(d['snapshot'])&&Array.isArray(d['snapshot']['messages'])?d['snapshot']['messages']:null;return messages&&obj(d)&&obj(d['snapshot'])?{...d,snapshot:{...d['snapshot'],messages:currentMessages(messages)}}:d;};
 export function readPages(state:string):PageDocument|null{
- if(!existsSync(file(state)))return null;
- if(statSync(file(state)).size>MAX_PAGE_BYTES)throw Error('Persisted pages exceed supported budget');
- const d:unknown=read(load(file(state)));pageBudget(d);
+ return existsSync(file(state))?opened(file(state)):null;
+}
+function opened(path:string):PageDocument{
+ if(statSync(path).size>MAX_PAGE_BYTES)throw Error('Persisted pages exceed supported budget');
+ const d:unknown=read(load(path));pageBudget(d);
  if(!isPageDocument(d)||!Number.isSafeInteger(d.revision)||d.revision<1||d.snapshot.revision!==d.revision||d.receipts.length>128)throw Error('Unsupported page state; refusing overwrite');
  checkSnapshot(d.snapshot);return d;
+}
+// Every committed revision of the pages, kept as it was stored: the current file's bytes, copied once before anything
+// replaces it and never rewritten, so a version stored in A2UI v0.9.1 stays v0.9.1, unrelated pages included (ADR 0002).
+const versions=(state:string)=>join(state,'page-versions'),kept=(state:string,revision:number)=>join(versions(state),`${String(revision)}.json`);
+function keep(state:string,revision:number){
+ mkdirSync(versions(state),{recursive:true,mode:0o700});
+ try{copyFileSync(file(state),kept(state,revision),constants.COPYFILE_EXCL);}catch(e){if((e as NodeJS.ErrnoException).code!=='EEXIST')throw e;}
+}
+/** Every committed revision of the pages, oldest first, each read as A2UI 1.0 (page-messages M3, M9). */
+export function pageVersions(state:string):{revision:number;snapshot:Snapshot}[]{
+ const found=new Map<number,PageDocument>();
+ for(const name of existsSync(versions(state))?readdirSync(versions(state)):[]){const m=/^(\d{1,9})\.json$/.exec(name);if(m?.[1])found.set(Number(m[1]),opened(join(versions(state),name)));}
+ const current=readPages(state);if(current&&!found.has(current.revision))found.set(current.revision,current);
+ return [...found.entries()].sort(([a],[b])=>a-b).map(([revision,d])=>({revision,snapshot:d.snapshot}));
 }
 function checkSnapshot(s:Snapshot){
  if(!Array.isArray(s.messages)||s.messages.length>24||s.messages.length%3)throw Error('Only 8 complete current pages supported');
@@ -130,9 +146,9 @@ function mutate(state:string,kind:'draw'|'edit'|'press',args:PageDraw|PageEdit|P
  }
  const revision=args.baseRevision+1;snapshot.revision=revision;checkSnapshot(snapshot);checkPageMessages(snapshot.messages);
  const next:PageDocument={schema:'exosurface-pages/0',revision,snapshot,receipts:[...(current?.receipts??[]).slice(-127),{id:args.mutationId,kind,hash,revision,...(kind==='press'?{dispatch:'pending' as const}:{})}]};
- pageBudget(next);save(file(state),next);return {revision,duplicate:false,...(message?{message}:{})};
+ pageBudget(next);if(current)keep(state,current.revision);save(file(state),next);keep(state,revision);return {revision,duplicate:false,...(message?{message}:{})};
  });}
 export const drawPages=(s:string,a:PageDraw)=>mutate(s,'draw',a);
 export const editPages=(s:string,a:PageEdit)=>mutate(s,'edit',a);
 export const pressPages=(s:string,a:PagePress)=>mutate(s,'press',a);
-export function markPress(state:string,id:string,dispatch:'sent'|'unknown'){locked(state,()=>{const d=readPages(state);const receipt=d?.receipts.find(r=>r.id===id&&r.kind==='press');if(!d||!receipt)throw Error('Missing press receipt');receipt.dispatch=dispatch;checkPageMessages(d.snapshot.messages);save(file(state),d);});}
+export function markPress(state:string,id:string,dispatch:'sent'|'unknown'){locked(state,()=>{const d=readPages(state);const receipt=d?.receipts.find(r=>r.id===id&&r.kind==='press');if(!d||!receipt)throw Error('Missing press receipt');receipt.dispatch=dispatch;checkPageMessages(d.snapshot.messages);keep(state,d.revision);save(file(state),d);});}
