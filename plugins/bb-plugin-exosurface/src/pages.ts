@@ -28,7 +28,7 @@ const rec=(req:Record<string,Guard>,opt:Record<string,Guard>={}):Guard=>v=>obj(v
 const binding=rec({'@path':str}),node=(req:Record<string,Guard>,opt:Record<string,Guard>={})=>rec({id:str,...req},opt);
 const componentGuards={
  Text:node({text:str},{variant:oneOf('caption')}),Column:node({children:arr(str)}),Row:node({children:arr(str)}),List:node({children:arr(str)}),Divider:node({}),Card:node({child:str}),
- Disclosure:node({title:str,open:bool,child:str},{summary:str}),Tabs:node({tabs:arr(rec({title:str,child:str}))}),
+ Disclosure:node({title:str,open:bool,child:str},{summary:str}),Tabs:node({tabs:arr(rec({title:v=>str(v)||binding(v),child:str}))}),
  Callout:node({text:str},{title:str,tone:str}),Metric:node({label:str,value:str},{detail:str,tone:str,progress:num}),
  Timeline:node({items:arr(rec({label:str},{when:str,detail:str,state:str}))}),
  Flow:node({nodes:arr(rec({id:str,label:str},{detail:str,tone:str})),edges:arr(rec({from:str,to:str}))},{caption:str,direction:str}),

@@ -21,7 +21,8 @@ const bound=()=>validateSnapshot({revision:1,messages:[
  {version:'v0.9.1',updateComponents:{surfaceId:'m',components:[{id:'root',component:'Column',children:['t']},{id:'t',component:'Tabs',tabs:[{title:{path:'/tt'},child:'x'},{title:'Plain',child:'y'}]},{id:'x',component:'Text',text:'x'},{id:'y',component:'Text',text:'y'}]}},
  {version:'v0.9.1',updateDataModel:{surfaceId:'m',path:'/',value:{tt:'Bound'}}}]});
 
-void test('a committed page reads back as snapshot text, a bound tab title as its JSON, kept through an edit',()=>{
+// #346: a bound tab title reads as its value, what it follows and read-only (spec page-messages M8), no longer as its JSON.
+void test('a committed page reads back as snapshot text, a bound tab title read-only, kept through an edit',()=>{
  const s=validateSnapshot({revision:1,messages:snapshotToA2ui(drawn)});
  assert.equal(surfaceSnapshot(s,'plan'),`- region "Plan" [ref=plan]:
   - meter "Done" [ref=m1] [tone=good] [progress=0.5]: 50%
@@ -33,7 +34,7 @@ void test('a committed page reads back as snapshot text, a bound tab title as it
   - button "Go" [ref=go] [primary] [sends=name]`);
  const tabs=`- region "M" [ref=m]:
   - tablist [ref=t]:
-    - tab {"path":"/tt"}:
+    - tab "Bound" [follows=/tt] [readonly]:
       - text [ref=x]: x
     - tab "Plain":
       - text [ref=y]: y`;

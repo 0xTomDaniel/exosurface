@@ -27,6 +27,7 @@ Roles:
   list [timeline]:  - listitem "Label" [when=Sep 20] [state=done|now|next|later|blocked]: optional detail
   list [flow] [direction=right|down]:  - listitem "Label" [ref=a] [to=b,c] [tone=…]: optional detail
   tablist:  - tab "Title":  (children = panel content)
+Read-only: you read more than you can write. tab "Title" [follows=input_ref] [readonly]: the title follows that input; keep the line as read. A "# incomplete read" line names a part the format cannot show, kept only through edits to other blocks. A change that would lose either is refused and nothing changes.
   note "Optional title" [tone=note|decision|caution|good]: Text (markdown)
   meter "Label" [tone=…] [progress=0..1]: Value      with optional child  - /detail: one line
   table "Caption" [highlight=column index]:  - row [header]: A | B | C   then  - row [tone=…]: a | b | c   (≤6 columns, ≤14 rows)
@@ -82,6 +83,8 @@ const prop=(n:Line,key:string)=>n.children.find(c=>c.role===`/${key}`)?.text;
 const tone=(n:Line)=>typeof n.attrs["tone"]==='string'?n.attrs["tone"]:undefined;
 const clean=<T extends object>(o:T)=>Object.fromEntries(Object.entries(o).filter(([,v])=>v!==undefined)) as {[K in keyof T]:Exclude<T[K],undefined>};
 const L=(role:string,o:Partial<Line>={}):Line=>({depth:0,role,attrs:{},children:[],at:0,...o});
+// A read-only title written back as read: it follows the input it names (where the page puts that input), or the value at a path.
+const followed=(k:Line)=>{const f=k.attrs["follows"];return typeof f==='string'&&k.attrs["readonly"]?{'@path':f.startsWith('/')?f:`/${f}`}:undefined;};
 const optionValue=(label:string)=>label.toLowerCase().replace(/[^a-z0-9]+/g,'_').replace(/^_|_$/g,'').slice(0,60)||'option';
 
 interface Built {sid:string;title?:string|undefined;components:Component[];data:DataModel}
@@ -120,7 +123,7 @@ export function buildSurface(region:Line):Built{
      if(!k.children.length){claim(item,k.at);components.push({id:item,component:'Text',text:k.text??k.name??''});return item;}
      return stack(item,[...(k.text?[L('text',{text:k.text,attrs:{ref:`${item}__text`}})]:[]),...k.children]);});
     return wrap?.id??i;}
-   case 'tablist':{const i=id(n,'tabs'),c:TabsNode={id:i,component:'Tabs',tabs:[]};components.push(c);c.tabs=n.children.filter(k=>k.role==='tab').map((k,j)=>({title:k.name??k.text??'Tab',child:stack(`${i}__tab${String(j+1)}`,k.children)}));return i;}
+   case 'tablist':{const i=id(n,'tabs'),c:TabsNode={id:i,component:'Tabs',tabs:[]};components.push(c);c.tabs=n.children.filter(k=>k.role==='tab').map((k,j)=>({title:followed(k)??k.name??k.text??'Tab',child:stack(`${i}__tab${String(j+1)}`,k.children)}));return i;}
    case 'note':{const i=id(n,'n'),text=[n.text,...n.children.filter(k=>k.role==='text').map(k=>k.text)].filter(Boolean).join('\n\n');components.push(clean({id:i,component:'Callout',title:n.name,tone:typeof a["tone"]==='string'?a["tone"]:undefined,text}));return i;}
    case 'meter':{const i=id(n,'m');components.push(clean({id:i,component:'Metric',label:n.name??'',value:n.text??'',detail:prop(n,'detail'),tone:tone(n),progress:a["progress"]!==undefined?num(a["progress"],n.at,'progress'):undefined}));return i;}
    case 'table':{const i=id(n,'tb'),rows=n.children.filter(k=>k.role==='row'),head=rows.find(r=>r.attrs["header"])??rows[0];
@@ -187,7 +190,9 @@ export function surfaceLines(s:Snapshot,sid:string):Line{
     if(k.component==='Text')return [L('listitem',{text:literal(k.text,data)})];
     const inner=k.component==='Column'?children(k.children):[line(k)],lead=inner[0]?.role==='text'&&String(childIds(c)?.[0]).endsWith('__text')?inner.shift()!.text:undefined;
     return [L('listitem',{text:lead,children:inner})];})});
-   case 'Tabs':return L('tablist',{attrs:r,children:n.tabs.map(t=>L('tab',{name:t.title,children:inline(t.child)}))});
+   // A title that follows a value reads as that value, what it follows and read-only (M8).
+   case 'Tabs':return L('tablist',{attrs:r,children:n.tabs.map(t=>{const path=typeof t.title==='string'?undefined:t.title['@path'];
+    return L('tab',{...(typeof t.title==='string'?{name:t.title}:path!==undefined?{name:valueOf(data,path),attrs:{follows:inputByPath.get(path)??path,readonly:true as const}}:{}),children:inline(t.child)});})});
    case 'Callout':return L('note',{name:n.title,text:literal(n.text,data),attrs:{...r,...(n.tone?{tone:n.tone}:{})}});
    case 'Metric':return L('meter',{name:n.label,text:n.value,attrs:{...r,...(n.tone?{tone:n.tone}:{}),...(n.progress!==undefined?{progress:String(n.progress)}:{})},children:n.detail?[L('/detail',{text:n.detail})]:[]});
    case 'Timeline':return L('list',{attrs:{...r,timeline:true},children:n.items.map(i=>L('listitem',{name:i.label,text:i.detail,attrs:clean({when:i.when,state:i.state})}))});
@@ -210,6 +215,23 @@ export function surfaceLines(s:Snapshot,sid:string):Line{
  return L('region',{name:title,attrs:{ref:sid},children:rootKids});
 }
 export const surfaceSnapshot=(s:Snapshot,sid:string)=>formatLines([surfaceLines(s,sid)]);
+
+// ---------- read-only relationships (spec page-messages M8) ----------
+const valueOf=(data:unknown,path:string)=>{try{return show(atPath(data,path));}catch{return '';}};
+/** Each tab title of a page that follows a value, by its block and what it follows: what Exo can read but not write. */
+function readOnly(nodes:readonly Component[],data:unknown){
+ const byPath=new Map<string,string>();for(const n of nodes)if(isInput(n))byPath.set(n.value['@path'],n.id);
+ const held=new Map<string,string>();
+ for(const n of nodes)if(n.component==='Tabs')n.tabs.forEach((t,i)=>{if(typeof t.title==='string')return;const path=t.title['@path'],input=byPath.get(path);
+  held.set(`${n.id}|${input??path}`,`tab ${JSON.stringify(valueOf(data,path))} (tab ${String(i+1)} of block ${n.id}) has a title that follows ${input!==undefined?`input ${input}`:`the value at ${path}`}`);});
+ return held;
+}
+/** Refuses a change of page sid that would lose a read-only relationship, or add one Exo cannot write. */
+function keepReadOnly(sid:string,was:readonly Component[],wasData:unknown,now:readonly Component[],nowData:unknown){
+ const before=readOnly(was,wasData),after=readOnly(now,nowData);
+ for(const[k,what]of before)if(!after.has(k))throw Error(`Page ${sid}: ${what}, a read-only relationship Exo cannot write. This change would replace it with its current value, so nothing was changed. Write that tab back as read, with its [follows] and [readonly], or change only the other blocks by ref.`);
+ for(const[k,what]of after)if(!before.has(k))throw Error(`Page ${sid}: ${what}; a title that follows a value is read-only and Exo cannot write one, so nothing was changed. Give the tab a plain title.`);
+}
 /** One committed version of a page by its identity, the page's ref and the revision whose committed change made it (spec
  *  page-messages M7, M9), from the committed revisions of the pages: the complete page as it was then, whatever came after.
  *  Every committed change to a page makes a version, even one that reads the same as the last. */
@@ -244,22 +266,23 @@ const isDefault=(v:unknown)=>v===''||v===false||(Array.isArray(v)&&!v.length)||v
  *  A redrawn surface keeps the person's input values by component id when the new line leaves them at default. */
 export function changeMessages(current:Snapshot|null,args:{snapshot?:string;edits?:Edit[];delete?:string[]},history?:(surface:string)=>Snapshot|null){
  const existing=new Set(current?moduleIds(current):[]),messages:Message[]=[],drawn:string[]=[],edited:string[]=[];
- const replace=(b:Built)=>{
+ const replace=(b:Built,source:Snapshot|null)=>{
   let data=b.data;
   if(current&&existing.has(b.sid)){
    const old=moduleData(current,b.sid),oldNodes=new Map(moduleNodes(current,b.sid).map(n=>[n.id,n]));data={...b.data};
    for(const n of b.components)if(isInput(n)&&n.value['@path']){const o=oldNodes.get(n.id);if(o&&isInput(o)&&o.value['@path']&&o.component===n.component&&isDefault(data[n.id])){const v=atPath(old,o.value['@path']);if(v!==undefined)data[n.id]=v;}}
    messages.push({version:A2UI_VERSION,deleteSurface:{surfaceId:b.sid}});
   }
+  keepReadOnly(b.sid,source?moduleNodes(source,b.sid):[],source?moduleData(source,b.sid):undefined,b.components,data);
   messages.push(...surfaceMessages(b,data));existing.add(b.sid);
  };
- for(const r of args.snapshot?parseLines(args.snapshot):[]){const b=buildSurface(r);if(drawn.includes(b.sid))throw Error(`Page ${b.sid} drawn twice`);replace(b);drawn.push(b.sid);}
+ for(const r of args.snapshot?parseLines(args.snapshot):[]){const b=buildSurface(r);if(drawn.includes(b.sid))throw Error(`Page ${b.sid} drawn twice`);replace(b,current&&existing.has(b.sid)?current:null);drawn.push(b.sid);}
  const bySurface=new Map<string,Edit[]>();for(const e of args.edits??[])bySurface.set(e.surface,[...(bySurface.get(e.surface)??[]),e]);
  for(const [sid,edits] of bySurface){
   // A surface from history is reopened by editing it: it comes back as the current version.
   const source=current&&moduleIds(current).includes(sid)?current:history?.(sid)??null;
   if(!source)throw Error(`No page ${sid} on the surface or in its history`);if(drawn.includes(sid))throw Error(`Page ${sid} is both redrawn and edited; do one`);
-  const region=applyEdits(surfaceLines(source,sid),edits);if(region.attrs["ref"]!==sid)throw Error('An edit cannot change a page ref');replace(buildSurface(region));edited.push(sid);
+  const region=applyEdits(surfaceLines(source,sid),edits);if(region.attrs["ref"]!==sid)throw Error('An edit cannot change a page ref');replace(buildSurface(region),source);edited.push(sid);
  }
  for(const sid of args.delete??[]){if(!existing.has(sid))throw Error(`No page ${sid} to delete`);messages.push({version:A2UI_VERSION,deleteSurface:{surfaceId:sid}});existing.delete(sid);}
  if(!messages.length)throw Error('Nothing to change: give snapshot, edits or delete');
