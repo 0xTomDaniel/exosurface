@@ -181,5 +181,5 @@ tests = ["plugins/bb-plugin-exosurface/test/native-routing.test.ts"]
 
 [demo."page-messages#acceptance-value-fidelity"]
 command = 'pnpm install --frozen-lockfile >&2 && ./scripts/build >&2 && env GOMAXPROCS=2 NODE_OPTIONS=--max-old-space-size=1536 "$QC_REPO/plugins/bb-plugin-exosurface/demo/surfaces" literal-input'
-covers = ["plugins/bb-plugin-exosurface/legacy/surface/src/snapshot-format.ts"]
-tests = ["plugins/bb-plugin-exosurface/test/snapshot-reading.test.ts"]
+covers = ["plugins/bb-plugin-exosurface/legacy/surface/src/snapshot-format.ts", "plugins/bb-plugin-exosurface/src/snapshot-format.ts"]
+tests = ["plugins/bb-plugin-exosurface/test/snapshot-reading.test.ts", "plugins/bb-plugin-exosurface/test/pages.test.ts"]
