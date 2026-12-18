@@ -12,7 +12,7 @@ import { renderedApp } from '../test/app-render.ts';
 import { waiter, settled } from '../test/wait.ts';
 import { reapOnExit } from '../test/reap.ts';
 import { required } from '../test/required.ts';
-import { EDITS, PAGES, PRESS, STORED_V091, edited, page } from '../test/all-blocks.ts';
+import { PAGES, PRESS, STORED_V091, edited, edits as editsOf, page } from '../test/all-blocks.ts';
 
 // Pi journal entries this demo reads: every entry's id; a tool result's name and text; an assistant message's end and calls.
 const entry = z.object({ id: z.string().optional(), type: z.string(), message: z.object({ role: z.string(), toolName: z.string().optional(), stopReason: z.string().optional(),
@@ -47,14 +47,22 @@ export async function snapshotRoundtrip() {
     return settled(() => ended(host.child) && ended(ownerProcess) && !pids.some(alive), 15000);
   };
   const start = async () => { const s = await host.start('primary'); if (s.error) throw new Error(s.error.message); };
+  /** No turn of the primary thread is open on the bridge: the last turn delta it sent is a turn's boundary. */
+  const quiet = () => { const turns = host.deltas('primary').filter(d => d.kind === 'turn.open' || d.kind === 'turn.boundary'); return turns.at(-1)?.kind !== 'turn.open'; };
   const revision = async () => (await f.rpc.workspace({ deployment: 'main', cursor: null })).revision;
   /** Exo's turn on `text`, changing the page when `changes`; resolves once the turn has ended, to the change's result. */
   const turn = async (text: string, changes = true) => {
     const before = journal().length, made = results('update_exosurface').length;
-    // A message sent while Exo's last turn is still closing is not taken: once the panel shows Exo idle, send until Exo has it.
-    if (view) await until('Exo idle', () => container().querySelector('p.exo-status')?.getAttribute('data-busy') === 'false');
-    const taken = () => journal().slice(before).some(e => e.message?.role === 'user' && said(e).includes(text));
-    for (let tries = 0; !taken(); tries++) { if (tries === 5) throw new Error(`Exo never took ${JSON.stringify(text.slice(0, 40))}`); host.send('primary', text); await settled(taken, 5000); }
+    // Sent once, when BB would let the person send: every turn the bridge opened has reached its boundary (the thread is idle).
+    // BB's answer to the send and Exo's journal must both show it taken; a message refused or dropped fails the scenario.
+    await until('the thread idle', quiet);
+    const asked = host.send('primary', text), answered = () => host.lines.find(l => l.value.id === asked)?.value;
+    await until(`BB's answer to sending ${JSON.stringify(text.slice(0, 40))}`, () => !!answered());
+    const answer = answered();
+    if (answer?.error !== undefined) throw new Error(`Exo did not take ${JSON.stringify(text.slice(0, 40))}: ${JSON.stringify(answer.error)}`);
+    const sentAt = host.lines.length;
+    const sent = waiter(() => `BB answered ${JSON.stringify(answer)}; bridge since: ${JSON.stringify(host.lines.slice(sentAt).map(l => l.delta ? l.delta.deltas.map(d => d.kind) : l.value.method ?? l.value.id))}; journal tail ${JSON.stringify(journal().slice(-3).map(e => [e.type, e.message?.role, said(e).slice(0, 60)]))}`);
+    await sent(`Exo's journal holding ${JSON.stringify(text.slice(0, 40))} (else it was dropped)`, () => journal().slice(before).some(e => e.message?.role === 'user' && said(e).includes(text)));
     await until(`Exo's turn on ${JSON.stringify(text.slice(0, 40))}`, () => journal().length > before && idle() && (!changes || results('update_exosurface').length > made));
     const result = changes ? required(results('update_exosurface').at(-1), 'the change') : '';
     if (changes && !result.startsWith('Surface revision')) throw new Error(`Exo's change failed: ${result}`);
@@ -114,7 +122,7 @@ export async function snapshotRoundtrip() {
     writeFileSync(file(), readFileSync(file(), 'utf8').replace(/\n?$/, '\n') + stored + '\n');
     ownerProcess = await owner(f); host = bridge(f); await start();
     console.log('page "older" stored in A2UI v0.9.1 (revision 2); Exosurface restarted');
-    for (const { ref, title, stored: form } of PAGES) {
+    for (const { ref, title, stored: form, note } of PAGES) {
       console.log(`--- page ${ref}, stored in A2UI ${form}`);
       await inView(ref, title);
       const shown = await steady(ref), first = await press(ref);
@@ -128,12 +136,14 @@ export async function snapshotRoundtrip() {
       const sends = JSON.stringify(first) === expectedPress(ref) && JSON.stringify(second) === expectedPress(ref);
       console.log(`Send sends ${JSON.stringify(second)}`);
       console.log(`the same two values to the same action before and after: ${sends ? 'yes' : 'NO'}`);
-      await turn(`call: ${JSON.stringify({ baseRevision: await revision(), edits: EDITS.map(e => ({ page: ref, ...e })) })}`);
+      await turn(`call: ${JSON.stringify({ baseRevision: await revision(), edits: editsOf(note).map(e => ({ page: ref, ...e })) })}`);
       await inView(ref, title);
       // On screen (tab Two's insertion is behind its tab), then what Exo reads of the page.
       const words = (await steady(ref)).text, onScreen = ['Deep text, edited', 'Check', 'Remember the water.'].every(w => words.includes(w)) && !['Review', 'Remember the snacks.'].some(w => words.includes(w)) && ['Plan', 'Do'].every(w => words.includes(w));
-      const after = (await rewrite(ref)).text, edits = onScreen && after === edited(ref, title);
-      console.log(`Exo's edits by the original refs ${EDITS.map(e => e.ref).join(', ')}: on screen ${onScreen ? 'yes' : 'NO'}; Exo then reads exactly those blocks changed, the flow steps sharing ref n1 untouched: ${after === edited(ref, title) ? 'yes' : 'NO'}`);
+      const after = (await rewrite(ref)).text, edits = onScreen && after === edited(ref, title, note);
+      console.log(`Exo edits by the original refs ${editsOf(note).map(e => e.ref).join(', ')} (the note's ${note}${note === 'n1' ? ', also a flow step\'s' : ''})`);
+      console.log(`edits on screen: ${onScreen ? 'yes' : 'NO'}`);
+      console.log(`Exo then reads exactly those blocks changed, the flow steps untouched: ${after === edited(ref, title, note) ? 'yes' : 'NO'}`);
       if (!edits) console.log(`${words.replace(/\s+/g, ' ')}\n${after}`);
       ok &&= wrote === text && same && sends && edits;
     }
