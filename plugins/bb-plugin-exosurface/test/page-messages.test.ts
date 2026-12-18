@@ -10,6 +10,7 @@ import { drawPages, readPages } from '../src/pages.ts';
 import { surfaceSnapshot } from '../src/snapshot-format.ts';
 import { EXO_CATALOG } from '../legacy/surface/src/exo-catalog.ts';
 import { checked as isCurrent } from './current-page.ts';
+import { admit } from '../legacy/surface/src/page-admission.ts';
 import { fixtureCleanup } from './fixture-cleanup.ts';
 import { required } from './required.ts';
 import { z } from 'zod';
@@ -50,4 +51,34 @@ void test('a current page stored in A2UI v0.9.1 reads as A2UI 1.0 and its file s
   assert.deepEqual(isCurrent(read), ['ok', 'ok', 'ok']);
   assert.equal(readFileSync(join(state, 'current-pages.json'), 'utf8'), text);
   assert.equal(surfaceSnapshot(required(readPages(state), 'the read pages').snapshot, 'plan'), '- region [ref=plan]:\n  - heading "Next steps" [ref=title]\n  - text [ref=body]: Ship it **today**\n  - textbox "Owner" [ref=owner]: Ann\n  - button "Go" [ref=go] [action=start] [sends=owner]');
+});
+
+// The same criterion at the Page admission seam: every shipping write (the update tools, observer commits, the owner's edits,
+// presses and bring-backs) stores only what admit returns, so a change invalid against the published schema or Exo's catalog
+// is refused whole before anything is stored, and a change written the v0.9.1 way is stored as A2UI 1.0.
+const surfaceChange = (messages: unknown[]) => ({ baseRevision: 0, revision: 1, messages });
+const exo = (components: unknown[]) => [
+  { version: '1.0', createSurface: { surfaceId: 'plan', catalogId: EXO_CATALOG } },
+  { version: '1.0', updateComponents: { surfaceId: 'plan', components: [{ id: 'root', component: 'Column', children: ['m'] }, ...components] } },
+  { version: '1.0', updateDataModel: { surfaceId: 'plan', path: '/', value: {} } }];
+
+void test('a change invalid against the published A2UI 1.0 schema or Exo\'s catalog is refused before it is stored; nothing changes', () => {
+  const before = admit(null, surfaceChange(exo([{ id: 'm', component: 'Metric', label: 'Left', value: '3 tins' }]))).next, kept = structuredClone(before);
+  const change = (components: unknown[]) => ({ baseRevision: 1, revision: 2, messages: exo(components).slice(1) });
+  for (const bad of [
+    [{ id: 'm', component: 'Metric', value: '3 tins' }],             // Exo's catalog: a meter needs its label
+    [{ id: 'm', component: 'Text', text: 'Hi', variant: 'loud' }],  // the published basic catalog: no such Text variant
+    [{ id: 'm', component: 'Text', text: 'Hi', colour: 'red' }],     // no property the schema does not name
+  ]) assert.throws(() => admit(before, change(bad)), /not valid A2UI 1\.0 for Exo's catalog: .+\. Nothing was changed\./, JSON.stringify(bad));
+  assert.deepEqual(before, kept);
+});
+
+void test('a change written the v0.9.1 way is admitted and stored as A2UI 1.0', () => {
+  const { delta, next } = admit(null, surfaceChange([
+    { version: 'v0.9.1', createSurface: { surfaceId: 'plan', catalogId: EXO_CATALOG } },
+    { version: 'v0.9.1', updateComponents: { surfaceId: 'plan', components: [{ id: 'root', component: 'Column', children: ['t'] }, { id: 't', component: 'Text', text: 'Plan', variant: 'h2' }] } },
+    { version: 'v0.9.1', updateDataModel: { surfaceId: 'plan', path: '/', value: {} } }]));
+  assert.deepEqual(isCurrent(delta.messages), ['ok', 'ok', 'ok']);
+  assert.deepEqual(isCurrent(next.messages), ['ok', 'ok', 'ok']);
+  assert.deepEqual(delta.messages[1], { version: '1.0', updateComponents: { surfaceId: 'plan', components: [{ id: 'root', component: 'Column', children: ['t'] }, { id: 't', component: 'Text', text: '## Plan' }] } });
 });

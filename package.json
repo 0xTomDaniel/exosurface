@@ -15,6 +15,9 @@
     },
     "overrides": {
       "@get-bb/plugin-sdk>zod": "4.6.6",
+      "@a2ui/react>zod": "file:plugins/bb-plugin-exosurface/legacy/surface/vendor/zod3/zod-3.25.76-exosurface.1.tgz",
+      "@a2ui/web_core>zod": "file:plugins/bb-plugin-exosurface/legacy/surface/vendor/zod3/zod-3.25.76-exosurface.1.tgz",
+      "zod-to-json-schema>zod": "file:plugins/bb-plugin-exosurface/legacy/surface/vendor/zod3/zod-3.25.76-exosurface.1.tgz",
       "@a2ui/markdown-it>dompurify": "3.4.17"
     },
     "onlyBuiltDependencies": ["esbuild"],
