@@ -560,13 +560,17 @@ async function exoBlockSentPage() {
 // #297 (spec E11, acceptance-reply-through-page): Exo answers through the page. On a page, the person asks something the
 // scripted model first answers only in words; the pages extension sends that ending back, and Exo answers on a page and ends
 // with no words. Then a model that only ever answers in words: sent back twice, then its words show as a last resort and the
-// activity records the miss. The journal and the rendered view, as the person sees them.
+// activity records the miss. #350 (E11's second look, E8, acceptance-closing-remark): a page change ending with words goes
+// back once; Exo either ends with no words (the page alone answers) or keeps words, shown once under the page title.
+// The journal and the rendered view, as the person sees them.
 async function replyThroughPage() {
   const f = await liveFixture();
   const week = 'What does the week look like?', garden = 'Where should the tomatoes go?', saturday = 'Is Saturday still free?';
   const words = 'Yes, Saturday still works: nothing else is booked that day.';
+  const sunday = 'What about Sunday?', rain = 'And if it rains on Sunday?';
+  const repeated = 'Sunday is free: nothing is booked.', kept = 'I can move the picnic indoors if you want.';
   // The fake model's scripted answers (test/mock-bb.ts): a page with no closing words; words first, then a page; words only.
-  writeFileSync(join(f.optchatHome, 'answers.json'), JSON.stringify({ [week]: 'page: Week plan |  | Monday: dentist at 9 ; Friday: day off', [garden]: 'ask: Garden beds |  | Tomatoes along the south fence ; Basil between the tomatoes', [saturday]: `words: ${words}` }));
+  writeFileSync(join(f.optchatHome, 'answers.json'), JSON.stringify({ [week]: 'page: Week plan |  | Monday: dentist at 9 ; Friday: day off', [garden]: 'ask: Garden beds |  | Tomatoes along the south fence ; Basil between the tomatoes', [saturday]: `words: ${words}`, [sunday]: `page: Sunday | ${repeated} | ${repeated} | `, [rain]: `page: Rainy Sunday | ${kept} | Picnic moves to Monday if it rains` }));
   const ownerProcess = await owner(f), host = bridge(f);
   f.provider.deliver = (threadId, text) => { host.send(threadId, text); };
   const start = z.object({ error: z.object({ message: z.string() }).optional() }).parse(await host.start('primary')); if (start.error) throw new Error(start.error.message);
@@ -582,14 +586,14 @@ async function replyThroughPage() {
   // The events of the person's latest message's turn in Pi's journal, in order: Exo's endings (its final words, none for no
   // words), its tool steps, and the pages extension's refusals and misses (spec E11). Each line Pi wrote is validated as the
   // record this demo reads; an incompatible one fails naming its line.
-  type TurnEvent = { kind: 'ends'; words: string } | { kind: 'tool' } | { kind: 'tool result'; tool: string } | { kind: 'refused' } | { kind: 'miss' };
+  type TurnEvent = { kind: 'ends'; words: string } | { kind: 'tool' } | { kind: 'tool result'; tool: string } | { kind: 'refused' } | { kind: 'miss' } | { kind: 'returned' };
   const turnLog = (message: string): TurnEvent[] => {
     const file = session(), entries = readFileSync(file, 'utf8').trim().split('\n').map((line, i) => {
       try { return journalEntry(line); } catch (e) { throw new Error(`Pi journal ${file} line ${String(i + 1)} is not a record this demo reads: ${e instanceof Error ? e.message : String(e)}`); }
     });
     const from = entries.map(e => e.type === 'message' && e.message.role === 'user' && JSON.stringify(e.message.content).includes(message)).lastIndexOf(true);
     return entries.slice(from + 1).flatMap((e): TurnEvent[] => {
-      if (e.type === 'custom' || e.type === 'custom_message') return e.customType === 'exosurface-reply-refused' ? [{ kind: 'refused' }] : e.customType === 'exosurface-reply-miss' ? [{ kind: 'miss' }] : [];
+      if (e.type === 'custom' || e.type === 'custom_message') return e.customType === 'exosurface-reply-refused' ? [{ kind: 'refused' }] : e.customType === 'exosurface-reply-miss' ? [{ kind: 'miss' }] : e.customType === 'exosurface-remark-returned' ? [{ kind: 'returned' }] : [];
       if (e.type !== 'message') return [];
       if (e.message.role === 'toolResult') return [{ kind: 'tool result', tool: e.message.toolName }];
       if (e.message.role !== 'assistant') return [];
@@ -597,7 +601,7 @@ async function replyThroughPage() {
       return [{ kind: 'ends', words: e.message.content.flatMap(c => c.type === 'text' && 'text' in c ? [c.text] : []).join('') }];
     });
   };
-  const describe = (e: TurnEvent) => e.kind === 'ends' ? `Exo ends with ${e.words ? JSON.stringify(e.words) : 'no words'}` : e.kind === 'tool' ? 'Exo calls a tool' : e.kind === 'tool result' ? `${e.tool} result` : `exosurface-reply-${e.kind}`;
+  const describe = (e: TurnEvent) => e.kind === 'ends' ? `Exo ends with ${e.words ? JSON.stringify(e.words) : 'no words'}` : e.kind === 'tool' ? 'Exo calls a tool' : e.kind === 'tool result' ? `${e.tool} result` : e.kind === 'returned' ? 'exosurface-remark-returned' : `exosurface-reply-${e.kind}`;
   const count = (log: TurnEvent[], kind: TurnEvent['kind']) => log.filter(e => e.kind === kind).length;
   const endings = (log: TurnEvent[]) => log.flatMap(e => e.kind === 'ends' ? [e.words] : []);
   const send = async (text: string, page: string) => {
@@ -628,6 +632,20 @@ async function replyThroughPage() {
     const miss = turnLog(saturday);
     console.log(`  last resort: sent back ${String(count(miss, 'refused'))} time(s), miss recorded: ${miss.at(-1)?.kind === 'miss' ? 'yes' : 'NO'}`);
     ok &&= count(miss, 'refused') === 2 && count(miss, 'miss') === 1 && miss.at(-1)?.kind === 'miss' && endings(miss).length === 3 && endings(miss).every(w => w === words) && reply().trim() === words;
+    // No send-back for the silent page changes above (E11's second look needs words).
+    ok &&= count(weekLog, 'returned') === 0 && count(sentBack, 'returned') === 0 && count(miss, 'returned') === 0;
+    // A page change that repeats itself in words: sent back once, Exo ends with no words; none of them show.
+    const occurrences = (text: string) => (main()?.textContent ?? '').split(text).length - 1;
+    const remark = () => main()?.querySelector('[data-exo-remark]') ?? null;
+    await send(sunday, 'Sunday');
+    const corrected = turnLog(sunday), sundayCarried = await carries(repeated);
+    console.log(`  changed page with words: sent back ${String(count(corrected, 'returned'))} time(s); endings ${JSON.stringify(endings(corrected))}; shown ${String(occurrences(repeated))} time(s); remark under the title: ${remark() ? 'YES' : 'none'}`);
+    ok &&= count(corrected, 'returned') === 1 && JSON.stringify(endings(corrected)) === JSON.stringify([repeated, '']) && sundayCarried && occurrences(repeated) === 1 && !remark() && reply() === '';
+    // Words Exo keeps after its one send-back: no second send-back, shown once as its remark under the page title.
+    await send(rain, 'Rainy Sunday');
+    const retained = turnLog(rain), title = main()?.querySelector('.exo-stage [data-surface] h1') ?? null, under = !!title && !!remark() && !!(title.compareDocumentPosition(required(remark(), 'the remark')) & 4 /* following */);
+    console.log(`  changed page, words kept: sent back ${String(count(retained, 'returned'))} time(s); endings ${JSON.stringify(endings(retained))}; remark ${JSON.stringify(remark()?.textContent.trim() ?? null)} under the title: ${under ? 'yes' : 'NO'}; shown ${String(occurrences(kept))} time(s)`);
+    ok &&= count(retained, 'returned') === 1 && JSON.stringify(endings(retained)) === JSON.stringify([kept, kept]) && remark()?.textContent.trim() === kept && under && occurrences(kept) === 1;
     if (!ok) throw new Error('reply-through-page failed');
   } finally {
     view.unmount(); close();
