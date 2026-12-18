@@ -4,6 +4,7 @@
 // (legacy/primary) on the real Pi CLI; fake BB, OptChat and model at the boundary. Needs build:owner and build:runtime.
 // Usage: demo/surfaces <scenario>   Scenarios are dispatched by name; later tickets add theirs to SCENARIOS.
 import { modelRouting } from './model-routing.ts';
+import { accessiblePage } from './accessible-page.ts';
 import { spawn, type ChildProcess } from 'node:child_process';
 import { z } from 'zod';
 import CDP from 'chrome-remote-interface';
@@ -1477,8 +1478,9 @@ function headlessChrome() {
 }
 
 /** Paints the document jsdom holds now in headless Chrome with BB's own stylesheet (bb-app's), animations off, and runs
- *  `measure` there; with `capture`, keeps the page and its screenshot there as <name>.html and <name>.png. */
-async function painted<T>(chromeShell: string, measure: () => Promise<T>, capture?: { dir: string; name: string }): Promise<unknown> {
+ *  `measure` there, then `inspect` with the open page; with `capture`, keeps the page and its screenshot there as
+ *  <name>.html and <name>.png. */
+async function painted<T>(chromeShell: string, measure: () => Promise<T>, capture?: { dir: string; name: string }, inspect?: (client: CDP.Client) => Promise<void>): Promise<unknown> {
   const assets = join(import.meta.dirname, '..', '..', '..', 'node_modules', 'bb-app', 'app', 'dist', 'assets');
   const sheet = readdirSync(assets).find(n => /^index-.*\.css$/.test(n));
   if (!sheet) throw new Error(`no BB stylesheet in ${assets} (just setup)`);
@@ -1497,6 +1499,7 @@ async function painted<T>(chromeShell: string, measure: () => Promise<T>, captur
       if (!await settled(loaded, 15000)) throw new Error('the painted page did not load');
       const r = await client.Runtime.evaluate({ expression: `(${measure.toString()})()`, awaitPromise: true, returnByValue: true });
       if (r.exceptionDetails) throw new Error(`in the painted page: ${JSON.stringify(r.exceptionDetails.exception?.description ?? r.exceptionDetails.text)}`);
+      await inspect?.(client);
       if (capture) {
         const { cssContentSize } = await client.Page.getLayoutMetrics();
         const shot = await client.Page.captureScreenshot({ format: 'png', captureBeyondViewport: true, clip: { x: 0, y: 0, width: 1000, height: Math.ceil(cssContentSize.height), scale: 1 } });
@@ -1764,7 +1767,8 @@ async function literalInput() {
   }
 }
 
-const SCENARIOS: Record<string, () => Promise<void>> = { 'model-routing': modelRouting, 'sidebar-layout': sidebarLayout, 'first-run': firstRun, settings, 'one-tab': oneTab, 'press-notes': pressNotes, 'press-bubble': pressBubble, 'press-to-top': pressToTop, 'bad-arguments': badArguments, 'parallel-threads': parallelThreads, 'new-surface': newSurface, 'exo-block': exoBlock, parallel, opening, 'one-page': onePage, 'exo-block-own-page': exoBlockOwnPage, 'exo-block-sent-page': exoBlockSentPage, 'second-bundle': secondBundle, 'input-floats': inputFloats, 'auto-name': autoName, rename, 'activity-line': activityLine, 'activity-block': activityBlock, 'reply-through-page': replyThroughPage, 'page-markdown': pageMarkdown, 'page-text-whole': pageTextWhole, 'page-quirks': pageQuirks, 'exo-block-markdown': exoBlockMarkdown, 'literal-input': literalInput, 'current-page': currentPage };
+const SCENARIOS: Record<string, () => Promise<void>> = { 'model-routing': modelRouting, 'sidebar-layout': sidebarLayout, 'first-run': firstRun, settings, 'one-tab': oneTab, 'press-notes': pressNotes, 'press-bubble': pressBubble, 'press-to-top': pressToTop, 'bad-arguments': badArguments, 'parallel-threads': parallelThreads, 'new-surface': newSurface, 'exo-block': exoBlock, parallel, opening, 'one-page': onePage, 'exo-block-own-page': exoBlockOwnPage, 'exo-block-sent-page': exoBlockSentPage, 'second-bundle': secondBundle, 'input-floats': inputFloats, 'auto-name': autoName, rename, 'activity-line': activityLine, 'activity-block': activityBlock, 'reply-through-page': replyThroughPage, 'page-markdown': pageMarkdown, 'page-text-whole': pageTextWhole, 'page-quirks': pageQuirks, 'exo-block-markdown': exoBlockMarkdown, 'literal-input': literalInput, 'current-page': currentPage,
+  'accessible-page': () => accessiblePage(headlessChrome(), async (shell, inspect, capture) => paintedPage.parse(await painted(shell, paintedFlows, capture, inspect))) };
 const scenario = SCENARIOS[process.argv[2] ?? ''];
 if (!scenario) { console.error(`usage: demo/surfaces <${Object.keys(SCENARIOS).join('|')}>`); process.exit(2); }
 try { await scenario(); } catch (e) { console.error(e instanceof Error ? e.message : String(e)); process.exitCode = 1; }
