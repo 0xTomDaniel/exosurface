@@ -15,6 +15,7 @@ import { admit } from '../legacy/surface/src/page-admission.ts';
 import { fixtureCleanup } from './fixture-cleanup.ts';
 import { required } from './required.ts';
 import { z } from 'zod';
+import { PACKING, STORED_PAGES } from './earlier-pages.ts';
 
 const page = '- region "Plan" [ref=plan]:\n  - heading "Next steps" [ref=title] [level=2]\n  - text [ref=body]: Ship it **today**\n  - textbox "Owner" [ref=owner]: Ann\n  - button "Go" [ref=go] [action=start] [sends=owner]';
 const stored = (state: string) => z.object({ snapshot: z.object({ messages: z.array(z.unknown()) }) }).parse(JSON.parse(readFileSync(join(state, 'current-pages.json'), 'utf8'))).snapshot.messages;
@@ -99,5 +100,23 @@ void test('the owner page store refuses a page invalid against the published sch
     assert.throws(() => draw(state, { baseRevision: 1, mutationId: 'bad', snapshot: unlabelled }), /not valid A2UI 1\.0 for Exo's catalog: Metric left\/label must NOT have fewer than 1 characters\. Nothing was changed\./);
     assert.equal(readFileSync(join(state, 'current-pages.json'), 'utf8'), before);
     assert.deepEqual(isCurrent(required(readPages(state), 'the read pages').snapshot.messages), ['ok', 'ok', 'ok']);
+  }
+});
+
+// page-messages#acceptance-stored-untouched at the same seam: the owner page store's file at each of its four versions, as
+// the code before A2UI 1.0 wrote it (test/earlier-pages.ts), opens as A2UI 1.0 with the page as it was at that version, and
+// opening it leaves the stored file exactly as stored.
+void test('page-messages#acceptance-stored-untouched: every stored v0.9.1 version opens as it was and stays exactly as stored', t => {
+  const days = ['', 'Tuesday', 'Wednesday', 'Thursday'];
+  for (const { revision, text } of STORED_PAGES) {
+    const state = mkdtempSync(join(tmpdir(), 'exo-page-messages-'));fixtureCleanup(t, state);
+    writeFileSync(join(state, 'current-pages.json'), text);
+    assert.ok(text.includes('"version": "v0.9.1"') && !text.includes('"version": "1.0"'), `version ${String(revision)} is stored in v0.9.1`);
+    const read = required(readPages(state), 'the read pages');
+    assert.equal(read.revision, revision);
+    assert.ok(isCurrent(read.snapshot.messages).every(r => r === 'ok'), JSON.stringify(isCurrent(read.snapshot.messages)));
+    assert.match(surfaceSnapshot(read.snapshot, 'trip'), /textbox "Traveller" \[ref=traveller\]: Ada Lovelace/);
+    if (revision > 1) assert.match(surfaceSnapshot(read.snapshot, PACKING.surface), new RegExp(`Pack on \\*\\*${days[revision - 1] ?? ''}\\*\\*\\.`));
+    assert.equal(readFileSync(join(state, 'current-pages.json'), 'utf8'), text);
   }
 });
