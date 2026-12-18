@@ -12,7 +12,8 @@
     "zod-to-json-schema": "3.25.2",
     "@a2ui/markdown-it": "0.2.1",
     "typebox": "1.3.27",
-    "markdown-it": "14.3.3"
+    "markdown-it": "14.3.3",
+    "dompurify": "3.4.17"
   },
   "name": "@exosurface/surface-runtime",
   "devDependencies": {
