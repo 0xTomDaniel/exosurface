@@ -20,7 +20,7 @@ const REPO = path.resolve(SCRIPT_DIR, "../../../..");
 const CONTRACT = path.join(REPO, "qc.toml");
 const PLUGIN = path.join(REPO, "plugins", "bb-plugin-exosurface");
 /** Each mapped feature with a drive, and the demo/surfaces scenario it runs (features/<feature>.md). */
-const FEATURES: Record<string, string> = { "model-routing": "model-routing", "new-surface": "new-surface", "exo-block-sent-page": "exo-block-sent-page", "exo-block-own-page": "exo-block-own-page", "reply-through-page": "reply-through-page", "page-markdown": "page-markdown", "page-text-whole": "page-text-whole" };
+const FEATURES: Record<string, string> = { "model-routing": "model-routing", "new-surface": "new-surface", "exo-block-sent-page": "exo-block-sent-page", "exo-block-own-page": "exo-block-own-page", "reply-through-page": "reply-through-page", "page-markdown": "page-markdown", "page-text-whole": "page-text-whole", "exo-block-markdown": "exo-block-markdown" };
 /** One scenario's wall-clock bound, then the wait for its process group to be gone once it exited. */
 const CASE_SECONDS = 300;
 const GROUP_GONE_SECONDS = 15;
@@ -472,7 +472,7 @@ async function driveNewSurface(s: State): Promise<boolean> {
 
 /**
  * The stdout lines a page-association scenario must print, besides exit 0 (features/exo-block-sent-page.md,
- * features/exo-block-own-page.md, features/reply-through-page.md, features/page-markdown.md, features/page-text-whole.md). Each scenario checks its own facts and exits non-zero when one fails.
+ * features/exo-block-own-page.md, features/reply-through-page.md, features/page-markdown.md, features/page-text-whole.md, features/exo-block-markdown.md). Each scenario checks its own facts and exits non-zero when one fails.
  */
 const SCENARIO_LINES: Record<string, string[]> = {
   "model-routing": [
@@ -512,6 +512,14 @@ const SCENARIO_LINES: Record<string, string[]> = {
     "flow down \"Notice, top down\": 3 nodes, 1 back edge(s)",
     "  back edge 1: clear of every node",
     "page-text-whole: ok",
+  ],
+  "exo-block-markdown": [
+    "bubble: \"Sum up the hall repair\"",
+    "heading:  [\"H2\",\"What is left\"]; as expected: yes",
+    "items:    [\"Sand the door\",\"Paint the frame\"]; as expected: yes",
+    "link:     [\"the paint chart\",\"https://example.com/paint\"]; as expected: yes",
+    "table:    [[\"Item\",\"Cost\"],[\"Paint\",\"$40\"],[\"Brush\",\"$8\"]]; as expected: yes",
+    "exo-block-markdown: ok",
   ],
   "exo-block-own-page": [
     "a new topic sent from the earlier page: page in view \"Orchard plan\"",
