@@ -9,6 +9,7 @@ import {moduleIds,moduleNodes,moduleData,atPath,checkPath,boundPath,offeredConte
 import {isInput,type Component,type StackNode,type ListNode,type CardNode,type DisclosureNode,type TabsNode,type Message,type CreateSurface,type DataModel} from '../../../src/snapshot-data.ts';
 import {surfaceTitle} from './stage.ts';
 import {A2UI_VERSION,headingOf} from '../../../src/page-messages.ts';
+import {versionSnapshot,type Version} from './canvas-history.ts';
 /** A heading as A2UI 1.0 writes it: Markdown's, in a Text the page's Markdown renderer draws as a heading. */
 const heading=(level:number,text:string)=>`${'#'.repeat(level)} ${text}`;
 // A kept tab title binding reads to Exo as it always has ({path}), and is written back the A2UI 1.0 way ({"@path"}).
@@ -253,6 +254,13 @@ function surfaceLines(s:Snapshot,sid:string):Line{
  return L('region',{name:title,attrs:{ref:sid},children:rootKids});
 }
 export const surfaceSnapshot=(s:Snapshot,sid:string)=>formatLines([surfaceLines(s,sid)]);
+/** One committed version of a page by its identity, the page's ref and the revision that made the version (spec page-messages
+ *  M7, M9): the complete page as it was then, whatever A2UI version it was stored in and whatever came after. */
+export function readVersion(versions:readonly Version[],page:string,revision:number):string{
+ const mine=versions.filter(v=>v.surface===page&&v.action!=='retired'&&v.action!=='withdrawn'),v=mine.find(x=>x.revision===revision);
+ if(!v)throw Error(mine.length?`No version ${String(revision)} of page ${page}; its versions: ${mine.map(x=>String(x.revision)).join(', ')}`:`No page ${page} on the surface or in its history`);
+ return surfaceSnapshot(versionSnapshot(v),page);
+}
 
 // ---------- edits by ref ----------
 export interface Edit {surface:string;ref:string;op:'replace'|'insertAfter'|'insertInto'|'remove';lines?:string}
