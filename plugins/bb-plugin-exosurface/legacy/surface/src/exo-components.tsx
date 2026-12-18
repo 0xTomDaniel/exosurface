@@ -1,32 +1,19 @@
 // React views for the Exo visual catalog. Presentational only: no actions,
-// no URLs, no HTML from the model except through Markdown rendered by
-// markdown-it and sanitized by DOMPurify (the page renderer's own stack).
+// no URLs, no HTML from the model except through the one Markdown renderer
+// (./markdown.ts: markdown-it, sanitized by DOMPurify).
 // Meaning is always carried by words; tone colour only adds.
 import {useEffect,useLayoutEffect,useMemo,useRef,useState} from 'react';
 import {createComponentImplementation,useMarkdownRenderer} from '@a2ui/react';
-import MarkdownIt from 'markdown-it';
-import DOMPurify from 'dompurify';
+import {renderInline,markdownWords as mdWords} from './markdown.ts';
 import {CalloutApi,MetricApi,TimelineApi,TableApi,ChartApi,FlowApi,DisclosureApi,exoCatalog} from './exo-catalog.ts';
 
-// Markdown's own grammar, as the page renderer (@a2ui/markdown-it) configures it: markdown-it defaults, raw HTML off.
-const grammar=new MarkdownIt();
-type Token=ReturnType<MarkdownIt['parseInline']>[number];
-// The page renderer's sanitizer, DOMPurify, made for this window on first use as that renderer makes it.
-let purify:ReturnType<typeof DOMPurify>|undefined;
-const sanitized=(html:string)=>(purify??=typeof DOMPurify.sanitize==='function'?DOMPurify:DOMPurify(window)).sanitize(html);
-/** Words of Markdown inline tokens, markers dropped; an image reads as its alt text's words. */
-const tokenWords=(tokens:Token[]):string=>tokens.map(t=>t.type==='text'||t.type==='code_inline'?t.content:t.type.endsWith('break')?' ':t.type==='image'?tokenWords(t.children??[]):'').join('');
-/** The words of Markdown text with its markers dropped, as Markdown's own inline grammar reads them, for text that cannot
- *  hold markup (SVG <text>, aria-label). */
-const mdWords=(md:string)=>tokenWords(grammar.parseInline(md,{}).flatMap(t=>t.children??[]));
-/** Text Exo wrote for one line of a block (a cell, a label, a caption): Markdown's inline grammar only, so no line of it
- *  opens a block (a list, a heading, a link reference definition that would swallow it), then sanitized as page text is. */
+/** Text Exo wrote for one line of a block (a cell, a label, a caption): the one Markdown renderer's inline mode. */
 function InlineMd({text}:{text:string}){
- const html=useMemo(()=>sanitized(grammar.renderInline(text)),[text]);
+ const html=useMemo(()=>renderInline(text),[text]);
  return <span className="exo-md" dangerouslySetInnerHTML={{__html:html}}/>;
 }
-/** Block text (a note's body): the page's own Markdown renderer. Until it answers (or with none), the words without
- *  their markers: never a literal ** or *. */
+/** Block text (a note's body): the one Markdown renderer's block mode, as the page renderer hands it (app.tsx). Until it
+ *  answers (or with none), the words without their markers: never a literal ** or *. */
 function Md({text,inline}:{text:string;inline?:boolean}){
  const render=useMarkdownRenderer(),[html,setHtml]=useState<string|null>(null);
  useEffect(()=>{let live=true;if(inline||!render){setHtml(null);return;}render(text,{renderMode:'block'}).then(h=>{if(live)setHtml(h);}).catch(()=>{if(live)setHtml(null);});return()=>{live=false;};},[text,render,inline]);

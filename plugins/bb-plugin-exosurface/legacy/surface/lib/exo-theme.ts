@@ -91,10 +91,10 @@ export const exoTheme=`
 .exo-generated .a2ui-card{margin:0;border:1px solid var(--exo-line);border-radius:12px;padding:1.05rem 1.15rem;background:var(--exo-paper);box-shadow:none}
 .exo-generated .a2ui-card .a2ui-card{border:0;padding:0;background:transparent}
 .exo-generated .a2ui-button{transition:background-color .15s}
-.exo-generated .a2ui-button.default{background:transparent;border:1px solid color-mix(in oklab,var(--exo-ink) 18%,var(--exo-paper))}
-.exo-generated .a2ui-button.default:hover{background:var(--exo-wash)}
-.exo-generated .a2ui-button.borderless{padding:.25rem 0;color:var(--exo-accent-ink);text-decoration:underline;text-underline-offset:3px;font-weight:550}
-.exo-generated .a2ui-button.primary{box-shadow:0 1px 0 color-mix(in oklab,var(--exo-accent) 40%,transparent);margin-top:.35rem}
+.exo-generated .a2ui-button.a2ui-button-default{background:transparent;border:1px solid color-mix(in oklab,var(--exo-ink) 18%,var(--exo-paper))}
+.exo-generated .a2ui-button.a2ui-button-default:hover{background:var(--exo-wash)}
+.exo-generated .a2ui-button.a2ui-button-borderless{padding:.25rem 0;color:var(--exo-accent-ink);text-decoration:underline;text-underline-offset:3px;font-weight:550}
+.exo-generated .a2ui-button.a2ui-button-primary{box-shadow:0 1px 0 color-mix(in oklab,var(--exo-accent) 40%,transparent);margin-top:.35rem}
 .exo-generated .a2ui-button .a2ui-text{font-size:.95rem}
 .exo-generated hr{border:0;border-top:1px solid var(--exo-line);margin:.75rem 0}
 .exo-generated :is(input:not([type=checkbox]):not([type=range]),textarea,select){box-sizing:border-box;width:100%;border:1px solid color-mix(in oklab,var(--exo-ink) 16%,var(--exo-paper));border-radius:8px;background:var(--exo-paper);color:inherit;font:inherit;padding:.55rem .7rem}

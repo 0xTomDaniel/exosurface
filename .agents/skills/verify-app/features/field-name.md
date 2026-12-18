@@ -30,6 +30,6 @@ What is real and what is faked on this path: [README.md](./README.md#what-the-of
 
 ## Gotchas
 
-- The painted page is the DOM jsdom rendered, serialized: a typed value is not carried over (the field shows empty there), and the flow's step heights are those Flow reckons before any browser measures them (its first paint). The gate's test (`test/accessible-page.test.ts`) checks the measured path with a stand-in layout.
+- The painted page is the DOM jsdom rendered, serialized, plus the stylesheets its components adopted (the A2UI basic catalog's; `test/app-render.ts` keeps them, jsdom has none): a typed value is not carried over (the field shows empty there), and the flow's step heights are those Flow reckons before any browser measures them (its first paint). The gate's test (`test/accessible-page.test.ts`) checks the measured path with a stand-in layout.
 - Names come from Chrome's accessibility tree (CDP `Accessibility.getFullAXTree`), what a screen reader is given; no screen reader runs here.
 - stderr carries jsdom's React `act(...)` notices; assert on stdout only.

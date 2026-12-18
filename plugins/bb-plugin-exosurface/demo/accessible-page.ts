@@ -34,6 +34,13 @@ function paintedTable() {
 const paintedTableSchema = z.strictObject({ cells: z.array(z.string()), bold: z.array(z.strictObject({ words: z.string(), weight: z.number() })), text: z.string() });
 const axValue = z.object({ value: z.unknown().optional() }).optional();
 const axNodes = z.array(z.object({ role: axValue, name: axValue, ignored: z.boolean(), properties: z.array(z.object({ name: z.string(), value: z.object({ value: z.unknown().optional() }) })).optional() }));
+/** Runs in the painted page with the button focused: what the person sees of it, its painted edge, fill, padding and focus
+ *  ring against the page behind it. */
+function paintedButton() {
+  const b = document.querySelector('.exo-stage section[data-surface] button'), s = b ? getComputedStyle(b) : undefined;
+  return s ? { border: `${s.borderTopWidth} ${s.borderTopStyle} ${s.borderTopColor}`, background: s.backgroundColor, padding: `${s.paddingTop} ${s.paddingLeft}`, radius: s.borderTopLeftRadius, weight: s.fontWeight, cursor: s.cursor, outline: `${s.outlineWidth} ${s.outlineStyle}`, focused: document.activeElement === b } : null;
+}
+const paintedButtonSchema = z.strictObject({ border: z.string(), background: z.string(), padding: z.string(), radius: z.string(), weight: z.string(), cursor: z.string(), outline: z.string(), focused: z.boolean() });
 const word = (v: z.infer<typeof axValue>) => typeof v?.value === 'string' ? v.value : '';
 
 export async function accessiblePage(chromeShell: string | undefined, paint: Paint) {
@@ -54,6 +61,7 @@ export async function accessiblePage(chromeShell: string | undefined, paint: Pai
     console.log(`sent ${JSON.stringify(ASK)}; the scripted model draws ${JSON.stringify(PAGE)}: every Exo block, a table with bold words, two flows at a step's limits, a labelled text field and a button`);
     await until('the page drawn', () => (page()?.querySelectorAll('.exo-table strong').length ?? 0) >= BOLD.length && (page()?.querySelectorAll('.exo-node').length ?? 0) === 2 * STEPS.length && !!page()?.querySelector('button'));
     let table: z.infer<typeof paintedTableSchema> | undefined;
+    let look: z.infer<typeof paintedButtonSchema> | undefined;
     const focused: { role: string; name: string }[] = [], named: { role: string; name: string }[] = [];
     const dir = process.env['ACCESSIBLE_PAGE_CAPTURE'];
     const { flows } = await paint(chromeShell, async client => {
@@ -68,6 +76,7 @@ export async function accessiblePage(chromeShell: string | undefined, paint: Pai
         const node = (await tree()).find(n => word(n.role) !== 'RootWebArea' && n.properties?.some(p => p.name === 'focused' && p.value.value === true));
         focused.push({ role: word(node?.role), name: word(node?.name) });
       }
+      look = paintedButtonSchema.parse(await run(`(${paintedButton.toString()})()`));
       named.push(...(await tree()).map(n => ({ role: word(n.role), name: word(n.name) })));
     }, dir ? { dir, name: 'accessible-page' } : undefined);
     const shown = required(table, 'Expected the painted table');
@@ -91,6 +100,14 @@ export async function accessiblePage(chromeShell: string | undefined, paint: Pai
     const fieldOk = field?.role === 'textbox' && field.name === FIELD, buttonOk = button?.role === 'button' && button.name === BUTTON;
     console.log(`focus on the text field: the screen reader reads ${JSON.stringify(field)}; its label: ${fieldOk ? 'yes' : 'NO'}`);
     console.log(`focus on the button: the screen reader reads ${JSON.stringify(button)}; its label: ${buttonOk ? 'yes' : 'NO'}`);
+    const seen = required(look, 'Expected the painted button');
+    // A button looks pressable: a visible edge or a fill of its own, room around its words, a pointer, a ring when focused.
+    const edge = parseFloat(seen.border) > 0 && !seen.border.endsWith('none') && !/rgba\(.*, 0\)$/.test(seen.border), fill = !/^(transparent|rgba\(0, 0, 0, 0\))$/.test(seen.background);
+    const looksPressable = (edge || fill) && seen.padding.split(' ').every(p => parseFloat(p) >= 4) && seen.cursor === 'pointer' && seen.focused && parseFloat(seen.outline) > 0;
+    // Exo's own look for a default button (legacy/surface/lib/exo-theme.ts): outlined on the page, no fill of its own, as
+    // before A2UI 1.0; the basic catalog's look alone fills it with the surface colour.
+    const exoLook = edge && !fill;
+    console.log(`focused button as painted: border ${seen.border}; background ${seen.background}; padding ${seen.padding}; radius ${seen.radius}; weight ${seen.weight}; cursor ${seen.cursor}; focus ring ${seen.outline}; looks like a button: ${looksPressable ? 'yes' : 'NO'}; Exo's outlined button look: ${exoLook ? 'yes' : 'NO'}`);
     let blocks = true;
     for (const [, name] of [...BLOCK_NAMES, ['', 'More about the day'] as const]) {
       const node = named.find(n => n.name === name && !['StaticText', 'InlineTextBox'].includes(n.role)) ?? named.find(n => n.role === 'DisclosureTriangle' && n.name.startsWith(name));
@@ -99,7 +116,7 @@ export async function accessiblePage(chromeShell: string | undefined, paint: Pai
     }
     console.log(`every Exo block read by its title, caption or summary: ${blocks ? 'yes' : 'NO'}`);
     if (dir) console.log(`captured: ${join(dir, 'accessible-page.png')}`);
-    ok &&= whole && fieldOk && buttonOk && blocks;
+    ok &&= whole && fieldOk && buttonOk && looksPressable && exoLook && blocks;
     console.log(ok ? 'accessible-page: ok' : 'accessible-page: FAILED');
     if (!ok) throw new Error('accessible-page failed');
   } finally {

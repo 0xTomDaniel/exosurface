@@ -1485,7 +1485,10 @@ async function painted<T>(chromeShell: string, measure: () => Promise<T>, captur
   const sheet = readdirSync(assets).find(n => /^index-.*\.css$/.test(n));
   if (!sheet) throw new Error(`no BB stylesheet in ${assets} (just setup)`);
   const dir = mkdtempSync(join(tmpdir(), 'exo-paint-')), page = join(dir, 'page.html');
-  writeFileSync(page, '<!doctype html>' + document.documentElement.outerHTML.replace('<head>', `<head><meta charset="utf-8"><link rel="stylesheet" href="${pathToFileURL(join(assets, sheet)).href}"><style>*,*::before,*::after{animation:none!important}</style>`));
+  // The styles the page's components adopted (the A2UI basic catalog's), which outerHTML does not carry: last, as a browser
+  // orders adopted sheets after the document's own.
+  const adopted = [...document.adoptedStyleSheets].flatMap(s => [...s.cssRules].map(r => r.cssText)).join('\n').replaceAll('</', '<\\/');
+  writeFileSync(page, '<!doctype html>' + document.documentElement.outerHTML.replace('<head>', `<head><meta charset="utf-8"><link rel="stylesheet" href="${pathToFileURL(join(assets, sheet)).href}"><style>*,*::before,*::after{animation:none!important}</style>`).replace(/<\/body>(?![\s\S]*<\/body>)/, () => `<style>${adopted}</style></body>`));
   const chrome = spawn(chromeShell, ['--no-sandbox', '--hide-scrollbars', '--allow-file-access-from-files', '--remote-debugging-port=0', `--user-data-dir=${join(dir, 'profile')}`, '--window-size=1000,1400', 'about:blank'], { stdio: 'ignore' });
   const exited = new Promise(r => chrome.once('exit', r));
   try {

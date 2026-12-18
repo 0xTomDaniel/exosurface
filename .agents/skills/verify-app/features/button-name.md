@@ -23,6 +23,7 @@ Preconditions: `verify-app launch` printed `ready`; `verify-app doctor` exits 0;
 Run: `.agents/skills/verify-app/scripts/verify-app drive button-name`. Evidence: `$VERIFY_APP_EVIDENCE_DIR/button-name/button-name.{cmd,stdout,stderr,exit,files,procs}` and `summary.txt`.
 
 - **Button name.** `focus on the button: the screen reader reads {"role":"button","name":"Add to the rota"}; its label: yes`, then one `  block read as <role> "<name>"` line per Exo block and `every Exo block read by its title, caption or summary: yes`.
+- **Visual affordance.** `focused button as painted: border 1px solid ...; background rgba(0, 0, 0, 0); padding 8px 15.2px; ...; cursor pointer; focus ring 2px solid; looks like a button: yes; Exo's outlined button look: yes`: Exo's own button look (`legacy/surface/lib/exo-theme.ts`) over the A2UI basic catalog's, as before A2UI 1.0.
 - **Whole scenario.** Exit 0 and `accessible-page: ok`: the other three criteria held in the same run.
 - **Side effects.** `.files` and `.procs` are empty.
 
@@ -30,6 +31,6 @@ What is real and what is faked on this path: [README.md](./README.md#what-the-of
 
 ## Gotchas
 
-- The painted page is the DOM jsdom rendered, serialized: a typed value is not carried over (the field shows empty there), and the flow's step heights are those Flow reckons before any browser measures them (its first paint). The gate's test (`test/accessible-page.test.ts`) checks the measured path with a stand-in layout.
+- The painted page is the DOM jsdom rendered, serialized, plus the stylesheets its components adopted (the A2UI basic catalog's; `test/app-render.ts` keeps them, jsdom has none): a typed value is not carried over (the field shows empty there), and the flow's step heights are those Flow reckons before any browser measures them (its first paint). The gate's test (`test/accessible-page.test.ts`) checks the measured path with a stand-in layout.
 - Names come from Chrome's accessibility tree (CDP `Accessibility.getFullAXTree`), what a screen reader is given; no screen reader runs here.
 - stderr carries jsdom's React `act(...)` notices; assert on stdout only.
