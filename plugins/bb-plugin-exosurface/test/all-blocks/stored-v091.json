@@ -209,13 +209,13 @@
      "items": [
       {
        "label": "Kickoff",
-       "when": "Mon",
+       "when": "Mon [AM]",
        "detail": "met",
        "state": "done"
       },
       {
        "label": "Ship",
-       "when": "Fri",
+       "when": " Fri ",
        "state": "next"
       }
      ]
@@ -423,12 +423,12 @@
      "label": "Extras",
      "options": [
       {
-       "label": "Bike",
+       "label": " Bike ] ",
        "value": "bike"
       },
       {
        "label": "Boat",
-       "value": "boat"
+       "value": "boat]"
       }
      ],
      "value": {

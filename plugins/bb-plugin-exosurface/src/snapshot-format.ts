@@ -15,7 +15,7 @@ const heading=(level:number,text:string)=>`${'#'.repeat(level)} ${text}`;
 
 export const SNAPSHOT_FORMAT=`Exosurface snapshot format — one line per component, modelled on Playwright aria snapshots:
   - role "name" [attr] [attr=value]: inline text
-Indentation (2 spaces) nests children. Quote names with JSON escaping; text after ": " is literal to the end of the line (markdown allowed in text and notes; spaces kept as written, \\n for a line break, \\\\ for a backslash). [ref=id] gives a stable id (letters, digits, _ -); refs are unique within a page and are how you edit later. Lines you write without a ref get one assigned (you'll see it in the surface outline). "- /prop: value" child lines set extra properties.
+Indentation (2 spaces) nests children. Quote names with JSON escaping (an attribute value may be quoted the same way: [when="Thu AM"]); text after ": " is literal to the end of the line (markdown allowed in text and notes; spaces kept as written, \\n for a line break, \\\\ for a backslash). [ref=id] gives a stable id (letters, digits, _ -); refs are unique within a page and are how you edit later. Lines you write without a ref get one assigned (you'll see it in the surface outline). "- /prop: value" child lines set extra properties.
 One page per top-level line:  - region "Page title" [ref=page_id]:
 Roles:
   heading "Text" [level=1|2|3]                     (default level 2)
@@ -41,11 +41,46 @@ Read-only: you read more than you can write. tab "Title" [follows=input_ref] [re
 tone ∈ neutral|accent|good|caution|risk. Bounds: 64 components per page, depth 8.`;
 
 export interface Line {depth:number;role:string;name?:string|undefined;attrs:Record<string,string|true>;text?:string|undefined;children:Line[];at:number}
-const HEAD=/^-\s+(\/?[a-z][a-z-]*)(?:\s+"((?:[^"\\]|\\.)*)")?((?:\s*\[[^\]]*\])*)\s*(?::(?:\s(.*))?)?$/;
+const HEAD=/^-\s+(\/?[a-z][a-z-]*)(?:\s+"((?:[^"\\]|\\.)*)")?/;
+// Attribute values: the surface copy's rule (legacy/surface/src/snapshot-format.ts, #321), a whole quoted value read as JSON.
+// Prefer the original boundaries (first ]). Only retry a rejected line with quoted brackets allowed.
+function fields(line:string,start:number,quoted:boolean){
+ const attrs:Record<string,string|true>={};
+ const key=/\s*\[([^\]=]*)([=\]])/y, string=/\s*("(?:[^"\\]|\\.)*")\s*\]/y;
+ let at=start;
+ for(;;){
+  key.lastIndex=at;
+  const match=key.exec(line);
+  if(!match)break;
+  const name=(match[1]??'').trim();at=key.lastIndex;
+  if(['__proto__','constructor','prototype'].includes(name))throw Error('Forbidden attribute');
+  if(match[2]===']'){attrs[name]=true;continue;}
+  const end=line.indexOf(']',at);
+  if(end<0)return;
+  string.lastIndex=at;
+  const token=quoted?string.exec(line):null;
+  const bare=line.slice(at,end).trim();
+  const value=token?.[1]??bare;
+  if(value.startsWith('"')&&value.endsWith('"')){
+   try{
+    attrs[name]=String(JSON.parse(value));
+    at=token?string.lastIndex:end+1;
+    continue;
+   }catch{/* Invalid escapes and partial strings are bare text. */}
+  }
+  attrs[name]=bare;at=end+1;
+ }
+ const tail=/\s*(?::(?:\s(.*))?)?$/y;
+ tail.lastIndex=at;
+ const suffix=tail.exec(line);
+ return suffix?{attrs,text:suffix[1]}:undefined;
+}
 const ID=/^[a-zA-Z0-9_-]{1,80}$/;
 // Text is literal to the line's end, its spaces included; \n is a line break and \\ a backslash, so a typed backslash-n reads back as typed.
 const unescapeText=(s:string)=>s.replace(/\\([\\n])/g,(_,c:string)=>c==='n'?'\n':'\\');
 const escapeText=(s:string)=>s.replace(/\\/g,'\\\\').replace(/\r?\n/g,'\\n');
+// A value that would not read back as itself bare (a quote, bracket, backslash, control character, outer space, empty).
+const UNSAFE_BARE=/^$|^\s|\s$|["[\]\\\u0000-\u001f\u2028\u2029]/;
 
 export function parseLines(src:string,base=0):Line[]{
  if(new TextEncoder().encode(src).length>128*1024)throw Error('Snapshot text exceeds 128KiB; nothing changed');
@@ -54,12 +89,11 @@ export function parseLines(src:string,base=0):Line[]{
  src.replace(/\r/g,'').split('\n').forEach((raw,i)=>{
   if(!raw.trim()||raw.trim().startsWith('#'))return;
   if(raw.length>8192)throw Error('Snapshot line exceeds 8192 characters; nothing changed');
-  const indent=/^ */.exec(raw)![0].length,m=HEAD.exec(raw.trimStart());
+  const line=raw.trimStart(),indent=/^ */.exec(raw)![0].length,m=HEAD.exec(line);
   if(indent>16||indent%2)throw Error('Snapshot indentation exceeds depth8 or is not two-space aligned');
-  if(!m)throw Error(`line ${String(base+i+1)}: expected "- role \\"name\\" [attrs]: text", got: ${raw.trim().slice(0,80)}`);
-  const attrs:Record<string,string|true>={};
-  for(const a of (m[3]??'').match(/\[[^\]]*\]/g)??[]){const [k='',...v]=a.slice(1,-1).split('=');if(['__proto__','constructor','prototype'].includes(k.trim()))throw Error('Forbidden attribute');attrs[k.trim()]=v.length?v.join('=').trim():true;}
-  const node:Line={depth:indent,role:m[1]??'',name:m[2]!==undefined?String(JSON.parse(`"${m[2]}"`)):undefined,attrs,text:m[4]?unescapeText(m[4]):undefined,children:[],at:base+i+1};
+  const rest=m&&(fields(line,m[0].length,false)??fields(line,m[0].length,true));
+  if(!m||!rest)throw Error(`line ${String(base+i+1)}: expected "- role \\"name\\" [attrs]: text", got: ${raw.trim().slice(0,80)}`);
+  const node:Line={depth:indent,role:m[1]??'',name:m[2]!==undefined?String(JSON.parse(`"${m[2]}"`)):undefined,attrs:rest.attrs,text:rest.text?unescapeText(rest.text):undefined,children:[],at:base+i+1};
   while(stack.length&&stack.at(-1)!.depth>=indent)stack.pop();
   (stack.length?stack.at(-1)!.children:roots).push(node);stack.push(node);
  });
@@ -69,7 +103,7 @@ export function parseLines(src:string,base=0):Line[]{
 /** Lines back to text (canonical attribute order: ref first). */
 export function formatLines(lines:Line[],depth=0):string{
  return lines.map(n=>{
-  const attrs=Object.entries(n.attrs).sort(([a],[b])=>a==='ref'?-1:b==='ref'?1:0).map(([k,v])=>v===true?`[${k}]`:`[${k}=${v}]`).join(' ');
+  const attrs=Object.entries(n.attrs).sort(([a],[b])=>a==='ref'?-1:b==='ref'?1:0).map(([k,v])=>v===true?`[${k}]`:`[${k}=${UNSAFE_BARE.test(v)?JSON.stringify(v).replace(/\]/g,'\\u005d'):v}]`).join(' ');
   const head=`${'  '.repeat(depth)}- ${n.role}${n.name!==undefined?' '+JSON.stringify(n.name):''}${attrs?' '+attrs:''}`;
   const tail=n.text!==undefined?`: ${escapeText(n.text)}`:n.children.length?':':'';
   return head+tail+(n.children.length?'\n'+formatLines(n.children,depth+1):'');
@@ -95,7 +129,9 @@ export function buildSurface(region:Line):Built{
  const sid=String(region.attrs["ref"]??'');if(!ID.test(sid)||['__proto__','constructor','prototype'].includes(sid))throw Error(`line ${String(region.at)}: region needs [ref=page_id]`);
  const components:Component[]=[],data:DataModel={},used=new Set<string>(['root']);let auto=0;
  const claim=(v:string,at:number)=>{if(!ID.test(v)||['__proto__','constructor','prototype'].includes(v))throw Error(`line ${String(at)}: bad ref ${v}`);if(used.has(v))throw Error(`line ${String(at)}: duplicate ref ${v}`);used.add(v);return v;};
- const id=(n:Line,hint:string)=>{if(typeof n.attrs["ref"]==='string')return claim(n.attrs["ref"],n.at);let v;do v=`${hint}${String(++auto)}`;while(used.has(v));return claim(v,n.at);};
+ const id=(n:Line,hint:string)=>{if(typeof n.attrs["ref"]==='string')return claim(n.attrs["ref"],n.at);let v;do v=`${hint}${String(++auto)}`;while(used.has(v)||steps.has(v));return claim(v,n.at);};
+ // A ref assigned to a line Exo wrote without one skips every flow step's ref on the page, so it names one thing.
+ const steps=new Set<string>(),walk=(ls:Line[]):void=>{for(const k of ls){if(k.role==='list'&&k.attrs["flow"]!==undefined)k.children.filter(c=>c.role==='listitem').forEach((c,j)=>steps.add(typeof c.attrs["ref"]==='string'?c.attrs["ref"]:`n${String(j+1)}`));walk(k.children);}};walk(region.children);
  const kids=(ls:Line[])=>ls.filter(k=>!k.role.startsWith('/'));
  const stack=(i:string,ls:Line[],layout:'Column'|'Row'='Column')=>{claim(i,0);const c:StackNode={id:i,component:layout,children:[]};components.push(c);c.children=kids(ls).map(build);return i;};
  const titled=(name:string|undefined,owner:string,ls:Line[])=>name!==undefined?[L('heading',{name,attrs:{ref:`${owner}__title`,level:'3'}}),...ls]:ls;

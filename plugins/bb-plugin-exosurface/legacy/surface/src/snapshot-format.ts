@@ -136,7 +136,9 @@ function buildSurface(region:Line):Built{
  const sid=String(region.attrs["ref"]??'');if(!ID.test(sid))throw Error(`line ${String(region.at)}: region needs [ref=page_id]`);
  const components:BuiltNode[]=[],data:DataModel={},used=new Set<string>(['root']);let auto=0;
  const claim=(v:string,at:number)=>{if(!ID.test(v))throw Error(`line ${String(at)}: bad ref ${v}`);if(used.has(v))throw Error(`line ${String(at)}: duplicate ref ${v}`);used.add(v);return v;};
- const id=(n:Line,hint:string)=>{if(typeof n.attrs["ref"]==='string')return claim(n.attrs["ref"],n.at);let v;do v=`${hint}${String(++auto)}`;while(used.has(v));return claim(v,n.at);};
+ const id=(n:Line,hint:string)=>{if(typeof n.attrs["ref"]==='string')return claim(n.attrs["ref"],n.at);let v;do v=`${hint}${String(++auto)}`;while(used.has(v)||steps.has(v));return claim(v,n.at);};
+ // A ref assigned to a line Exo wrote without one skips every flow step's ref on the page, so it names one thing.
+ const steps=new Set<string>(),walk=(ls:Line[]):void=>{for(const k of ls){if(k.role==='list'&&k.attrs["flow"]!==undefined)k.children.filter(c=>c.role==='listitem').forEach((c,j)=>steps.add(typeof c.attrs["ref"]==='string'?c.attrs["ref"]:`n${String(j+1)}`));walk(k.children);}};walk(region.children);
  const kids=(ls:Line[])=>ls.filter(k=>!k.role.startsWith('/'));
  const stack=(i:string,ls:Line[],layout:'Column'|'Row'='Column')=>{claim(i,0);const c:StackNode={id:i,component:layout,children:[]};components.push(c);c.children=kids(ls).map(build);return i;};
  const titled=(name:string|undefined,owner:string,ls:Line[])=>name!==undefined?[L('heading',{name,attrs:{ref:`${owner}__title`,level:'3'}}),...ls]:ls;
