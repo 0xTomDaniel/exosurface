@@ -1,6 +1,6 @@
 // Owner-side durable snapshot/input reducer. Builtins + extracted local grammar only, no legacy runtime.
 import { join } from 'node:path';
-import { constants, copyFileSync, existsSync, mkdirSync, readdirSync, statSync, unlinkSync } from 'node:fs';
+import { closeSync, existsSync, fsyncSync, linkSync, mkdirSync, openSync, readFileSync, readdirSync, rmSync, statSync, unlinkSync, writeSync } from 'node:fs';
 import { createHash } from 'node:crypto';
 import { createExclusive, load, save } from './store.ts';
 import { changeMessages, type Edit } from './snapshot-format.ts';
@@ -68,18 +68,32 @@ function opened(path:string):PageDocument{
 // Every committed revision of the pages, kept as it was stored: the current file's bytes, copied once before anything
 // replaces it and never rewritten, so a version stored in A2UI v0.9.1 stays v0.9.1, unrelated pages included (ADR 0002).
 const versions=(state:string)=>join(state,'page-versions'),kept=(state:string,revision:number)=>join(versions(state),`${String(revision)}.json`);
+/** Keeps the current file as page version `revision` before anything replaces it: written whole and fsynced under a temporary
+ *  name, then published by a hard link, which never replaces a kept file, and its folder fsynced. A kept copy that cannot be
+ *  read, or a copy that cannot be made durable, throws: the caller then changes nothing, so the stored bytes are never lost. */
 function keep(state:string,revision:number){
- mkdirSync(versions(state),{recursive:true,mode:0o700});
- try{copyFileSync(file(state),kept(state,revision),constants.COPYFILE_EXCL);}catch(e){if((e as NodeJS.ErrnoException).code!=='EEXIST')throw e;}
+ const target=kept(state,revision);
+ if(existsSync(target)){try{opened(target);}catch{throw Error(`Kept page version ${String(revision)} cannot be read; nothing changed`);}return;}
+ const temporary=join(versions(state),`.${String(revision)}.json.${String(process.pid)}.tmp`);
+ try{
+  mkdirSync(versions(state),{recursive:true,mode:0o700});rmSync(temporary,{force:true});
+  const bytes=readFileSync(file(state)),fd=openSync(temporary,'wx',0o600);
+  try{writeSync(fd,bytes);fsyncSync(fd);}finally{closeSync(fd);}
+  linkSync(temporary,target);
+  const dir=openSync(versions(state),'r');try{fsyncSync(dir);}finally{closeSync(dir);}
+ }catch(e){throw Error(`Page version ${String(revision)} could not be kept; nothing changed (${String((e as NodeJS.ErrnoException).code??e)})`);}
+ finally{try{rmSync(temporary,{force:true});}catch{/* A temporary name is never read as a version. */}}
 }
 /** Every committed revision of the pages since the last explicit clear, oldest first, each read as A2UI 1.0 with the pages its
  *  change made a version of (page-messages M3, M9). */
-export function pageVersions(state:string):{revision:number;snapshot:Snapshot;changed?:string[]}[]{
- const found=new Map<number,PageDocument>();
- for(const name of existsSync(versions(state))?readdirSync(versions(state)):[]){const m=/^(\d{1,9})\.json$/.exec(name);if(m?.[1])found.set(Number(m[1]),opened(join(versions(state),name)));}
+export function pageVersions(state:string):({revision:number;snapshot:Snapshot;changed?:string[]}|{revision:number;unreadable:string})[]{
+ // A kept file that cannot be read is that revision alone: every other version still reads.
+ const found=new Map<number,PageDocument|string>();
+ for(const name of existsSync(versions(state))?readdirSync(versions(state)):[]){const m=/^(\d{1,9})\.json$/.exec(name);if(!m?.[1])continue;
+  try{found.set(Number(m[1]),opened(join(versions(state),name)));}catch{found.set(Number(m[1]),`Page history revision ${m[1]} cannot be read (page-versions/${name}); nothing of it is shown`);}}
  const current=readPages(state);if(current&&!found.has(current.revision))found.set(current.revision,current);
- const all=[...found.entries()].sort(([a],[b])=>a-b),from=all.reduce((at,[,d],i)=>d.cleared===true?i:at,-1);
- return all.slice(from+1).map(([revision,d])=>({revision,snapshot:d.snapshot,...(d.changed?{changed:d.changed}:{})}));
+ const all=[...found.entries()].sort(([a],[b])=>a-b),from=all.reduce((at,[,d],i)=>typeof d!=='string'&&d.cleared===true?i:at,-1);
+ return all.slice(from+1).map(([revision,d])=>typeof d==='string'?{revision,unreadable:d}:{revision,snapshot:d.snapshot,...(d.changed?{changed:d.changed}:{})});
 }
 function checkSnapshot(s:Snapshot){
  if(!Array.isArray(s.messages)||s.messages.length>24||s.messages.length%3)throw Error('Only 8 complete current pages supported');
@@ -151,7 +165,7 @@ function mutate(state:string,kind:'draw'|'edit'|'press'|'clear',args:PageDraw|Pa
  }
  const revision=args.baseRevision+1;snapshot.revision=revision;checkSnapshot(snapshot);checkPageMessages(snapshot.messages);
  const next:PageDocument={schema:'exosurface-pages/0',revision,snapshot,receipts:[...(current?.receipts??[]).slice(-127),{id:args.mutationId,kind,hash,revision,...(kind==='press'?{dispatch:'pending' as const}:{})}],changed,...(kind==='clear'?{cleared:true as const}:{})};
- pageBudget(next);if(current)keep(state,current.revision);save(file(state),next);keep(state,revision);return {revision,duplicate:false,...(message?{message}:{})};
+ pageBudget(next);if(current)keep(state,current.revision);save(file(state),next);return {revision,duplicate:false,...(message?{message}:{})};
  });}
 export const drawPages=(s:string,a:PageDraw)=>mutate(s,'draw',a);
 export const editPages=(s:string,a:PageEdit)=>mutate(s,'edit',a);
