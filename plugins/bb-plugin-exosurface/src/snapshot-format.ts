@@ -271,8 +271,9 @@ function keepReadOnly(sid:string,was:readonly Component[],wasData:unknown,now:re
 /** One committed version of a page by its identity, the page's ref and the revision whose committed change made it (spec
  *  page-messages M7, M9), from the committed revisions of the pages: the complete page as it was then, whatever came after.
  *  Every committed change to a page makes a version, even one that reads the same as the last. */
-export function readVersion(revisions:readonly {revision:number;snapshot:Snapshot;changed?:readonly string[]}[],page:string,revision:number):string{
- const mine=revisions.filter(r=>moduleIds(r.snapshot).includes(page)&&(r.changed?.includes(page)??true)),v=mine.find(x=>x.revision===revision);
+export function readVersion(revisions:readonly ({revision:number;snapshot:Snapshot;changed?:readonly string[]}|{revision:number;unreadable:string})[],page:string,revision:number):string{
+ const hit=revisions.find(r=>r.revision===revision);if(hit&&'unreadable' in hit)throw Error(hit.unreadable);
+ const mine=revisions.flatMap(r=>'snapshot' in r&&moduleIds(r.snapshot).includes(page)&&(r.changed?.includes(page)??true)?[r]:[]),v=mine.find(x=>x.revision===revision);
  if(!v)throw Error(mine.length?`No version ${String(revision)} of page ${page}; its versions: ${mine.map(x=>String(x.revision)).join(', ')}`:`No page ${page} in the page history`);
  return surfaceSnapshot(v.snapshot,page);
 }

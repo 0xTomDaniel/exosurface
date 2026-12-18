@@ -5,7 +5,7 @@
 // stored and edited, written out by hand.
 import { test } from 'node:test';
 import { execFileSync } from 'node:child_process';
-import { mkdtempSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { chmodSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import assert from 'node:assert/strict';
@@ -135,5 +135,40 @@ void test('page-messages#acceptance-version-identity: owner store: the same rule
   assert.match(versionsOf(() => afterRestart(state, 'garden', 2)), /No page garden in the page history/);
   assert.equal(afterRestart(state, 'trip', 5), TRIP_AT_1);
   // No pruning: every version before the clear stays stored.
-  assert.deepEqual(readdirSync(join(state, 'page-versions')).sort(), ['1.json', '2.json', '3.json', '4.json', '5.json']);
+  assert.deepEqual(readdirSync(join(state, 'page-versions')).sort(), ['1.json', '2.json', '3.json', '4.json']);
+});
+
+// Review note non-atomic-history-write (#343): a kept version is published whole and durably before anything replaces the
+// file it keeps; a kept copy that is cut short or cannot be written refuses the change, so the only stored bytes are never
+// lost; one unreadable kept file leaves every other version readable.
+const cut = (path: string) => { writeFileSync(path, readFileSync(path, 'utf8').slice(0, 40)); };
+void test('page-messages#acceptance-version-identity: owner store: a kept copy cut short refuses the next change, the stored v0.9.1 bytes stay', t => {
+  const state = mkdtempSync(join(tmpdir(), 'exo-version-read-')); fixtureCleanup(t, state);
+  writeFileSync(join(state, 'current-pages.json'), OWNER_V091);
+  mkdirSync(join(state, 'page-versions'), { recursive: true });
+  writeFileSync(join(state, 'page-versions', '3.json'), OWNER_V091.slice(0, 40));
+  assert.throws(() => drawPages(state, { baseRevision: 3, mutationId: 'intro', edits: [SAME] }), /Kept page version 3 cannot be read; nothing changed/);
+  assert.equal(readFileSync(join(state, 'current-pages.json'), 'utf8'), OWNER_V091);
+});
+
+void test('page-messages#acceptance-version-identity: owner store: a version that cannot be kept durably refuses the change, the stored v0.9.1 bytes stay', t => {
+  const state = mkdtempSync(join(tmpdir(), 'exo-version-read-')); fixtureCleanup(t, state);
+  writeFileSync(join(state, 'current-pages.json'), OWNER_V091);
+  mkdirSync(join(state, 'page-versions'), { mode: 0o500 });
+  assert.throws(() => drawPages(state, { baseRevision: 3, mutationId: 'intro', edits: [SAME] }), /Page version 3 could not be kept; nothing changed/);
+  assert.equal(readFileSync(join(state, 'current-pages.json'), 'utf8'), OWNER_V091);
+  chmodSync(join(state, 'page-versions'), 0o700);
+  drawPages(state, { baseRevision: 3, mutationId: 'intro', edits: [SAME] });
+  assert.equal(readFileSync(join(state, 'page-versions', '3.json'), 'utf8'), OWNER_V091);
+  assert.deepEqual(readdirSync(join(state, 'page-versions')), ['3.json'], 'no partial or temporary file left');
+});
+
+void test('page-messages#acceptance-version-identity: owner store: one unreadable kept version leaves every other version readable', t => {
+  const state = ownerStore(t);
+  cut(join(state, 'page-versions', '4.json'));
+  assert.equal(readStored(pageVersions(state), 'trip', 3), TRIP_AT_3);
+  assert.equal(versionsOf(() => readStored(pageVersions(state), 'trip', 4)), 'Page history revision 4 cannot be read (page-versions/4.json); nothing of it is shown');
+  drawPages(state, { baseRevision: 5, mutationId: 'who', edits: [{ surface: 'trip', ref: 'who', op: 'replace', lines: '- textbox "Traveller" [ref=who]: Grace' }] });
+  assert.equal(afterRestart(state, 'trip', 3), TRIP_AT_3);
+  assert.equal(readFileSync(join(state, 'page-versions', '3.json'), 'utf8'), OWNER_V091);
 });
