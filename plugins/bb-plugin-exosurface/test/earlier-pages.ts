@@ -4,6 +4,9 @@
 // - earlier-pages/session.jsonl: the conversation's Pi journal entries from the first ASK on. Exo drew the "Lisbon trip"
 //   page (heading, paragraph, note, table and a filled-in text field), then the "Packing plan" page, then changed it twice;
 //   every stored page message is v0.9.1.
+//   Then, on the clone deployment where the raw A2UI page tool apply_workspace was active, the "Guest" page: a v0.9.1
+//   heading (Text variant h2) whose text is bound to its "Guest name" field (recorded by running that code's
+//   apply_workspace on the replayed conversation).
 // - earlier-pages/current-pages.v<n>.json: the owner page store's file after each of the same four changes.
 // Shared by test/earlier-pages.test.ts, test/page-messages.test.ts and demo/earlier-pages.ts.
 import { appendFileSync, readdirSync, readFileSync } from 'node:fs';
@@ -18,6 +21,8 @@ export const STORED_PAGES = [1, 2, 3, 4].map(n => ({ revision: n, text: readFile
 /** The earlier page, as stored. */
 export const TRIP = { surface: 'trip', title: 'Lisbon trip', heading: 'Lisbon trip', paragraph: 'We fly out on Friday morning.', bold: ['Friday'], note: 'Bring the plug adapter.',
   cells: ['Item', 'Cost', 'Hotel', '420 EUR', 'Food', '180 EUR'], field: { label: 'Traveller', value: 'Ada Lovelace' } };
+/** The page whose heading follows its field, as stored: heading text bound to /who, the field filled. */
+export const GUEST = { surface: 'guest', field: 'Guest name', value: 'Grace Hopper', level: 'h2' };
 /** The page Exo changed twice: drawn at revision 2 (Tuesday), changed at 3 (Wednesday) and 4 (Thursday). */
 export const PACKING = { surface: 'packing', title: 'Packing plan', earlier: { revision: 3, day: 'Wednesday' }, others: ['Tuesday', 'Thursday'] };
 
@@ -37,4 +42,4 @@ export function seed(optchatHome: string) {
   return file;
 }
 /** The stored page messages of every version the journal holds, as stored (their raw JSON lines). */
-export const storedLines = (journal: string) => journal.split('\n').filter(l => l.includes('"toolName":"update_exosurface"') && l.includes('"delta"'));
+export const storedLines = (journal: string) => journal.split('\n').filter(l => /"toolName":"(update_exosurface|apply_workspace)"/.test(l) && l.includes('"delta"'));

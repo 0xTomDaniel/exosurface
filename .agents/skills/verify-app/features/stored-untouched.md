@@ -21,7 +21,7 @@ Preconditions: `verify-app launch` printed `ready`; `verify-app doctor` exits 0.
 
 Run: `.agents/skills/verify-app/scripts/verify-app drive stored-untouched`. Evidence: `$VERIFY_APP_EVIDENCE_DIR/stored-untouched/earlier-pages.{cmd,stdout,stderr,exit,files,procs}` and `summary.txt`.
 
-- **Stored as stored.** `stored page versions in the journal: 4, each in A2UI v0.9.1: yes` before opening, `every stored version still in the journal exactly as stored: yes` after both openings, and `page store version <n>: opens as ["1.0"]; file exactly as stored: yes` for n = 1..4.
+- **Stored as stored.** `stored page versions in the journal: 5, each in A2UI v0.9.1: yes` before opening, `every stored version still in the journal exactly as stored: yes` after both openings, and `page store version <n>: opens as ["1.0"]; file exactly as stored: yes` for n = 1..4.
 - **Side effects.** `.files` and `.procs` are empty; observe exit 0 and `earlier-pages: ok`.
 
 What is real and what is faked on this path: [README.md](./README.md#what-the-offline-surface-is).

@@ -6,6 +6,27 @@ import {useEffect,useLayoutEffect,useMemo,useRef,useState} from 'react';
 import {createComponentImplementation,useMarkdownRenderer} from '@a2ui/react';
 import {renderInline,markdownWords as mdWords} from './markdown.ts';
 import {CalloutApi,MetricApi,TimelineApi,TableApi,ChartApi,FlowApi,DisclosureApi,exoCatalog} from './exo-catalog.ts';
+import {Catalog} from '@a2ui/web_core/v1_0';
+import {A2uiText,basicCatalog} from '@a2ui/web_core/catalogs/basic/v1';
+import {HEADING_EXTENSION} from '../../../src/page-messages.ts';
+
+// A stored v0.9.1 heading whose text follows a value is read as A2UI 1.0 Text bound to that value, its level kept in
+// HEADING_EXTENSION (src/page-messages.ts): drawn as that heading showing the value, as A2UI's own Text drew a v0.9.1 heading
+// (plain text in <hN>). Every other Text draws exactly as A2UI's.
+type TextHost=HTMLElement&{controller?:{props?:{text?:unknown};extensions?:Record<string,unknown>};render():unknown};
+const BaseText=A2uiText.element as unknown as new()=>TextHost;
+class HeadingText extends BaseText {
+ static tagName='a2ui-exo-text';
+ override render(){
+  const level=this.controller?.extensions?.[HEADING_EXTENSION],text=this.controller?.props?.text;
+  if(typeof level!=='number'||!Number.isInteger(level)||level<1||level>5)return super.render();
+  const box=document.createElement('span'),h=document.createElement(`h${String(level)}`);
+  box.className='a2ui-text a2ui-text-body';h.textContent=typeof text==='string'?text:String(text??'');box.append(h);return box;
+ }
+}
+const textImplementation={...A2uiText,tagName:HeadingText.tagName,element:HeadingText};
+/** A2UI's basic catalog, its Text drawing bound headings as above. */
+export const basicReactCatalog=new Catalog(basicCatalog.id,basicCatalog.protocolVersion,[...basicCatalog.components.values()].map(c=>c.name==='Text'?textImplementation:c),[...basicCatalog.functions.values()],basicCatalog.themeSchema,basicCatalog.instructions);
 
 /** Text Exo wrote for one line of a block (a cell, a label, a caption): the one Markdown renderer's inline mode. */
 function InlineMd({text}:{text:string}){
@@ -218,4 +239,4 @@ const Disclosure=createComponentImplementation(DisclosureApi,({props,buildChild}
  </details>;
 });
 
-export const exoReactCatalog=exoCatalog([Callout,Metric,Timeline,Table,Chart,Flow,Disclosure] as any[]);
+export const exoReactCatalog=exoCatalog([Callout,Metric,Timeline,Table,Chart,Flow,Disclosure,textImplementation] as any[]);
