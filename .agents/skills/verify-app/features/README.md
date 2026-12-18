@@ -23,7 +23,7 @@ This directory is the maintained source for verifying the user-facing behavior o
 
 ## Acceptance criteria
 
-What each feature must do lives in this repo's specs: [model-routing.spec.html](../../../../docs/specs/model-routing.spec.html), [pages-and-activity.spec.html](../../../../docs/specs/pages-and-activity.spec.html) (user-facing), [page-bounds.spec.html](../../../../docs/specs/page-bounds.spec.html) (planned) and [quality-gate.spec.html](../../../../docs/specs/quality-gate.spec.html) (the gate, not a user feature). Feature files link their criteria by anchor. A drive's evidence record changes no status file.
+What each feature must do lives in this repo's specs: [model-routing.spec.html](../../../../docs/specs/model-routing.spec.html), [pages-and-activity.spec.html](../../../../docs/specs/pages-and-activity.spec.html) (user-facing), [page-messages.spec.html](../../../../docs/specs/page-messages.spec.html) (user-facing: what Exo writes and reads of a page), [page-bounds.spec.html](../../../../docs/specs/page-bounds.spec.html) (planned) and [quality-gate.spec.html](../../../../docs/specs/quality-gate.spec.html) (the gate, not a user feature). Feature files link their criteria by anchor. A drive's evidence record changes no status file.
 
 ## Feature entry contract
 
@@ -52,6 +52,7 @@ Offline-provable: the scenario drives the feature on the real plugin code; "file
 | [exo-block-markdown](./exo-block-markdown.md) (file) | `acceptance-exo-block-markdown` | `exo-block-markdown` | `legacy/surface/src/exo-turn.tsx` (`ClosingWords`) |
 | [page-text-whole](./page-text-whole.md) (file) | `acceptance-page-text-whole` | `page-text-whole` | `legacy/surface/src/exo-components.tsx` (Flow), `legacy/surface/lib/exo-theme.ts` (styles); painted in headless Chrome |
 | Page quirks (#287 items 3 and 4: quoted timeline times, table highlight) | none (rule: owner ruling on #287, ticket #321) | `page-quirks` | `legacy/surface/src/snapshot-format.ts` (attribute values), `legacy/surface/src/exo-components.tsx` (Timeline, Table) |
+| [literal-input](./literal-input.md) (file) | `page-messages#acceptance-value-fidelity` | `literal-input` | `legacy/surface/src/snapshot-format.ts` (text escaping, read and change); `src/snapshot-format.ts` (owner page store, not driven) |
 | Input floats over the page (computed styles only) | `acceptance-input-floats` | `input-floats` | `legacy/surface/src/exo-turn.tsx` (input form), `legacy/surface/lib/exo-theme.ts` (styles) |
 | Surface auto-name (fake namer model over HTTP) | `acceptance-auto-name` | `auto-name` | `legacy/primary/src/surface-name.ts`, `legacy/primary/src/local-config.ts` |
 | Rename | `acceptance-rename` | `rename` | `legacy/surface/src/surface-rename.tsx`, `legacy/primary/server.ts` (`thread_rename`) |

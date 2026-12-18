@@ -178,3 +178,8 @@ tests = ["plugins/bb-plugin-exosurface/test/native-routing.test.ts"]
 command = 'timeout 90 pnpm install --offline --frozen-lockfile >&2 && timeout 60 ./scripts/build >&2 && timeout 120 env GOMAXPROCS=2 NODE_OPTIONS=--max-old-space-size=1536 "$QC_REPO/plugins/bb-plugin-exosurface/demo/surfaces" model-routing'
 covers = ["plugins/bb-plugin-exosurface/legacy/primary/src/main-settings.ts", "plugins/bb-plugin-exosurface/legacy/primary/src/state.ts", "plugins/bb-plugin-exosurface/legacy/primary/src/model-selection.ts", "plugins/bb-plugin-exosurface/legacy/primary/host.ts", "plugins/bb-plugin-exosurface/legacy/primary/src/runtime.ts", "plugins/bb-plugin-exosurface/legacy/primary/src/main-stream.ts"]
 tests = ["plugins/bb-plugin-exosurface/test/native-routing.test.ts"]
+
+[demo."page-messages#acceptance-value-fidelity"]
+command = 'pnpm install --frozen-lockfile >&2 && ./scripts/build >&2 && env GOMAXPROCS=2 NODE_OPTIONS=--max-old-space-size=1536 "$QC_REPO/plugins/bb-plugin-exosurface/demo/surfaces" literal-input'
+covers = ["plugins/bb-plugin-exosurface/legacy/surface/src/snapshot-format.ts", "plugins/bb-plugin-exosurface/src/snapshot-format.ts"]
+tests = ["plugins/bb-plugin-exosurface/test/snapshot-reading.test.ts", "plugins/bb-plugin-exosurface/test/pages.test.ts"]

@@ -112,3 +112,15 @@ void test('unsupported persisted pages and interrupted mutation locks fail close
  const d=JSON.parse(valid);d.schema='exosurface-pages/99';save(path,d);const newer=readFileSync(path,'utf8');
  assert.throws(()=>drawPages(state,{baseRevision:1,mutationId:'no-overwrite',snapshot:source}),/Unsupported page state/);assert.equal(readFileSync(path,'utf8'),newer);
 });
+// #340 (spec page-messages#acceptance-value-fidelity): the owner page store's read (page-tools read_exosurface) and change
+// (update_exosurface). Expected: the literal characters typed (two outer spaces at each end, a backslash then n, a line break).
+void test('page-messages#acceptance-value-fidelity: a typed value with outer spaces, a literal \\n and a line break survives read and unchanged write',t=>{
+ const state=temp(t).home,typed='  Line one ends with \\n literally\nLine two  ';
+ drawPages(state,{baseRevision:0,mutationId:'draw1',snapshot:source});
+ editPages(state,{baseRevision:1,mutationId:'edit1',surfaceId:'page',ref:'entry',value:typed});
+ const read=surfaceSnapshot(required(readPages(state),'the page after the edit').snapshot,'page');
+ assert.equal(drawPages(state,{baseRevision:2,mutationId:'rewrite1',snapshot:read}).revision,3);
+ const after=required(readPages(state),'the page after the rewrite').snapshot;
+ assert.equal(moduleData(after,'page')?.['entry'],typed);
+ assert.equal(surfaceSnapshot(after,'page'),read);
+});
