@@ -46,7 +46,7 @@ void test('page-messages#acceptance-earlier-page-opens: the earlier v0.9.1 page 
   assert.deepEqual([...shown.querySelectorAll('strong')].map(b => b.textContent), TRIP.bold);
   assert.ok(shown.textContent.includes(TRIP.note), shown.textContent);
   assert.deepEqual([...shown.querySelectorAll('table th, table td')].map(c => c.textContent.trim()).filter(Boolean), TRIP.cells);
-  const field = required([...shown.querySelectorAll<HTMLInputElement>('input')].find(i => i.labels?.[0]?.textContent.includes(TRIP.field.label) ?? shown.textContent.includes(TRIP.field.label)), 'the text field');
+  const field = required([...shown.querySelectorAll<HTMLInputElement>('input')].find(i => i.labels?.[0]?.textContent === TRIP.field.label), 'the text field labelled as stored');
   assert.equal(field.value, TRIP.field.value);
   assert.equal(untouched(), true);
 });

@@ -37,7 +37,7 @@ export async function earlierPages() {
     fireEvent.click(required(pill(), 'Expected the earlier page in the page history'));
     await until('the earlier page, formatted', () => !!page(TRIP.surface)?.querySelector('strong') && !!page(TRIP.surface)?.querySelector('input'));
     const trip = required(page(TRIP.surface), 'Expected the earlier page');
-    const cells = [...trip.querySelectorAll('table th, table td')].map(c => c.textContent.trim()).filter(Boolean), field = required(trip.querySelector<HTMLInputElement>('input'), 'Expected the text field').value;
+    const cells = [...trip.querySelectorAll('table th, table td')].map(c => c.textContent.trim()).filter(Boolean), field = required([...trip.querySelectorAll<HTMLInputElement>('input')].find(i => i.labels?.[0]?.textContent === TRIP.field.label), 'Expected the text field labelled as stored').value;
     console.log(`earlier page ${JSON.stringify(TRIP.title)}: headings ${JSON.stringify(headings(trip))}; bold ${JSON.stringify([...trip.querySelectorAll('strong')].map(b => b.textContent))}`);
     console.log(`  paragraph shown: ${trip.textContent.includes(TRIP.paragraph) ? 'yes' : 'NO'}; note shown: ${trip.textContent.includes(TRIP.note) ? 'yes' : 'NO'}`);
     console.log(`  table: ${JSON.stringify(cells)}; text field ${JSON.stringify(TRIP.field.label)}: ${JSON.stringify(field)}`);

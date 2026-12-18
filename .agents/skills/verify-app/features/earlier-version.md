@@ -8,8 +8,8 @@ Drive criterion: `page-messages#acceptance-earlier-version-opens`
 
 ## How to get to it (user POV)
 
-- In BB: on a surface whose pages Exo made before A2UI 1.0, open an earlier page from the page strip's page history ("Earlier"), or open a page's card in the conversation (the surface's activity). The stored versions are not on any screen.
-- On this box (no BB): `plugins/bb-plugin-exosurface/demo/surfaces earlier-pages` (`demo/earlier-pages.ts`) makes a disposable fixture, continues its Pi session with page versions recorded from the code before A2UI 1.0 (`test/earlier-pages.ts`, `test/earlier-pages/`; gh234 0f42db4, every page message v0.9.1), starts the release owner's Pi on it and renders the panel (`legacy/surface/app.tsx`) on the real `workspace`/`surfaceAt` RPCs.
+- In BB: on a surface whose pages Exo made before A2UI 1.0, open an earlier page from the page strip's page history ("Earlier"), or open a page's card in the conversation (`ExoSurfaceCard`; the dedicated activity view is not built yet, see [README.md](./README.md#features), so the card is the activity this drive uses). The stored versions are not on any screen.
+- On this box (no BB): `plugins/bb-plugin-exosurface/demo/surfaces earlier-pages` (`demo/earlier-pages.ts`) makes a disposable fixture, continues its Pi session with page versions recorded from the code before A2UI 1.0 (`test/earlier-pages.ts`, `test/earlier-pages/`; gh234 0f42db4, every page message v0.9.1), starts the release owner's Pi on it and renders the panel (`legacy/surface/app.tsx`) on the real `workspace`/`surfaceAt` RPCs. Source: the page strip (`PageStrip`) shows the canvas the Pi pages extension rebuilds from the journal (`replayHistory`, `legacy/surface/src/canvas-history.ts`), each message turned into A2UI 1.0 as it is read (`currentMessage`, `src/page-messages.ts`, via `legacy/surface/src/workspace.ts`); a card opens `RewindView`, which asks `surfaceAt` (`legacy/surface/server.ts`) for the version at its revision.
 
 ## Sub-features
 
