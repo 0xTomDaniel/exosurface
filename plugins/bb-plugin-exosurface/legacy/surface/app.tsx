@@ -4,7 +4,7 @@ import type {ComposerMention} from '@get-bb/plugin-sdk/app';
 import type {PluginMessageDirectiveProps,PluginRpcResult} from '@get-bb/plugin-sdk/app';
 import {useRewind,setRewind,when,panelOf,type VersionRef} from './src/rewind-store';
 import {A2uiSurface,MarkdownContext} from '@a2ui/react';
-import {renderMarkdown} from '@a2ui/markdown-it';
+import {renderBlock} from './src/markdown';
 import {basicCatalog} from '@a2ui/web_core/catalogs/basic/v1';
 import type {rpcContract} from './server';
 import {WorkspaceView} from './src/workspace-view';
@@ -32,7 +32,7 @@ const CATALOGS=bundleCatalogs([basicCatalog,exoReactCatalog]);
 function Canvas({view,local}:{view:WorkspaceView;local:Local}){
  const snapshot=view.displayed,ids=snapshot?moduleIds(snapshot):[],plan=stagePlan(ids,snapshot?.layout,local);
  const surfaces=view.processor.getSurfaces(),edits=[...view.drafts.edits.values()];
- const render=(id:string)=>{const s=surfaces.get(id);if(!s)return null;return <section key={id} aria-label={snapshot?surfaceTitle(moduleNodes(snapshot,id),id):id} data-surface={id} className={`exo-generated min-w-0${snapshot&&moduleNodes(snapshot,id).some(n=>typeof n.id==='string'&&n.id.startsWith('doc_'))?' exo-document':''}`}><MarkdownContext.Provider value={renderMarkdown}><A2uiSurface surface={s}/></MarkdownContext.Provider></section>;};
+ const render=(id:string)=>{const s=surfaces.get(id);if(!s)return null;return <section key={id} aria-label={snapshot?surfaceTitle(moduleNodes(snapshot,id),id):id} data-surface={id} className={`exo-generated min-w-0${snapshot&&moduleNodes(snapshot,id).some(n=>typeof n.id==='string'&&n.id.startsWith('doc_'))?' exo-document':''}`}><MarkdownContext.Provider value={renderBlock}><A2uiSurface surface={s}/></MarkdownContext.Provider></section>;};
  return <>
   {view.error&&<p role="alert" className="mb-4 text-sm text-destructive">{view.error}</p>}
   {view.orphan.length>0&&<details className="mb-4 text-sm"><summary>Unsent edits no longer fit the new controls; copy them before leaving.</summary><pre className="overflow-auto whitespace-pre-wrap">{JSON.stringify(view.orphan.map(({surfaceId,path,value})=>({surfaceId,path,value})),null,2)}</pre></details>}
@@ -107,7 +107,7 @@ function RewindView({threadId,at:ref,revision,onCurrent,onPressed}:{threadId:str
    <button type="button" aria-label="Back to the current stage" onClick={cancel} className="rounded px-2 py-1 hover:bg-accent">✕</button>
   </div>
   {error&&<p role="alert" className="mb-4 text-sm text-destructive">{error}</p>}
-  <div inert={pending}>{surface&&meta&&<section data-surface={meta.surface} aria-label={meta.title} className="exo-generated min-w-0"><MarkdownContext.Provider value={renderMarkdown}><A2uiSurface surface={surface}/></MarkdownContext.Provider></section>}</div>
+  <div inert={pending}>{surface&&meta&&<section data-surface={meta.surface} aria-label={meta.title} className="exo-generated min-w-0"><MarkdownContext.Provider value={renderBlock}><A2uiSurface surface={surface}/></MarkdownContext.Provider></section>}</div>
  </div>;
 }
 // The bring-back lives in the input box as a pill (like an attachment). Inserted when a pending bring-back appears;

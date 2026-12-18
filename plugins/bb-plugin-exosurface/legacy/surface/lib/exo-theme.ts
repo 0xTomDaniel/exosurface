@@ -81,7 +81,7 @@ export const exoTheme=`
 .exo-generated .a2ui-text h1{font-family:var(--exo-display);font-size:1.75rem;line-height:1.15;font-weight:680;letter-spacing:-.02em;margin:0 0 .25rem;text-wrap:balance}
 .exo-generated .a2ui-text h2{font-family:var(--exo-display);font-size:1.22rem;line-height:1.25;font-weight:650;letter-spacing:-.01em;margin:.9rem 0 .15rem;text-wrap:balance}
 .exo-generated .a2ui-text h3,.exo-generated .a2ui-text h4{font-size:1rem;line-height:1.35;font-weight:650;margin:.5rem 0 .1rem}
-.exo-generated .a2ui-text.caption,.exo-generated .a2ui-text-caption,.exo-generated .a2ui-text em{color:var(--exo-quiet);font-size:.86rem;font-style:normal}
+.exo-generated .a2ui-text.a2ui-text-caption,.exo-generated .a2ui-text em{color:var(--exo-quiet);font-size:.86rem;font-style:normal}
 .exo-generated .a2ui-text p{margin:.15rem 0 .5rem;max-width:68ch}
 .exo-generated .a2ui-text strong{font-weight:650}
 .exo-generated .a2ui-text ul,.exo-generated .a2ui-text ol{padding-inline-start:1.3em;margin:.2rem 0 .6rem;max-width:66ch}
@@ -91,10 +91,10 @@ export const exoTheme=`
 .exo-generated .a2ui-card{margin:0;border:1px solid var(--exo-line);border-radius:12px;padding:1.05rem 1.15rem;background:var(--exo-paper);box-shadow:none}
 .exo-generated .a2ui-card .a2ui-card{border:0;padding:0;background:transparent}
 .exo-generated .a2ui-button{transition:background-color .15s}
-.exo-generated .a2ui-button.default{background:transparent;border:1px solid color-mix(in oklab,var(--exo-ink) 18%,var(--exo-paper))}
-.exo-generated .a2ui-button.default:hover{background:var(--exo-wash)}
-.exo-generated .a2ui-button.borderless{padding:.25rem 0;color:var(--exo-accent-ink);text-decoration:underline;text-underline-offset:3px;font-weight:550}
-.exo-generated .a2ui-button.primary{box-shadow:0 1px 0 color-mix(in oklab,var(--exo-accent) 40%,transparent);margin-top:.35rem}
+.exo-generated .a2ui-button.a2ui-button-default{background:transparent;border:1px solid color-mix(in oklab,var(--exo-ink) 18%,var(--exo-paper))}
+.exo-generated .a2ui-button.a2ui-button-default:hover{background:var(--exo-wash)}
+.exo-generated .a2ui-button.a2ui-button-borderless{padding:.25rem 0;color:var(--exo-accent-ink);text-decoration:underline;text-underline-offset:3px;font-weight:550}
+.exo-generated .a2ui-button.a2ui-button-primary{box-shadow:0 1px 0 color-mix(in oklab,var(--exo-accent) 40%,transparent);margin-top:.35rem}
 .exo-generated .a2ui-button .a2ui-text{font-size:.95rem}
 .exo-generated hr{border:0;border-top:1px solid var(--exo-line);margin:.75rem 0}
 .exo-generated :is(input:not([type=checkbox]):not([type=range]),textarea,select){box-sizing:border-box;width:100%;border:1px solid color-mix(in oklab,var(--exo-ink) 16%,var(--exo-paper));border-radius:8px;background:var(--exo-paper);color:inherit;font:inherit;padding:.55rem .7rem}
@@ -103,8 +103,8 @@ export const exoTheme=`
 .exo-generated .a2ui-chips-group{display:flex;flex-wrap:wrap;gap:.45rem;margin-top:.35rem}
 .exo-generated .a2ui-chip{font:inherit;font-size:.9rem;padding:.42rem .85rem;border-radius:999px;border:1px solid color-mix(in oklab,var(--exo-ink) 18%,var(--exo-paper));background:var(--exo-paper);color:var(--exo-ink);cursor:pointer;transition:background-color .15s,border-color .15s}
 .exo-generated .a2ui-chip:hover{background:var(--exo-wash)}
-.exo-generated .a2ui-chip.selected{background:color-mix(in oklab,var(--exo-accent) 12%,var(--exo-paper));border-color:var(--exo-accent);color:var(--exo-accent-ink);font-weight:600}
-.exo-generated .a2ui-chip.selected::before{content:"✓ ";font-weight:700}
+.exo-generated .a2ui-chip.a2ui-chip-selected{background:color-mix(in oklab,var(--exo-accent) 12%,var(--exo-paper));border-color:var(--exo-accent);color:var(--exo-accent-ink);font-weight:600}
+.exo-generated .a2ui-chip.a2ui-chip-selected::before{content:"✓ ";font-weight:700}
 .exo-generated input[type=checkbox]{accent-color:var(--exo-accent);width:1.05rem;height:1.05rem}
 .exo-generated input[type=range]{accent-color:var(--exo-accent);width:100%}
 .exo-generated .a2ui-tab-bar{display:flex;gap:1.25rem;border-bottom:1px solid var(--exo-line);margin-bottom:.9rem;overflow-x:auto}
