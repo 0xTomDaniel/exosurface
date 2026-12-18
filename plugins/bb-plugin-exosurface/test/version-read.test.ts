@@ -5,13 +5,14 @@
 // stored and edited, written out by hand.
 import { test } from 'node:test';
 import { execFileSync } from 'node:child_process';
-import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import assert from 'node:assert/strict';
 import { changeMessages, readVersion, snapshotToA2ui } from '../legacy/surface/src/snapshot-format.ts';
 import { replayHistory } from '../legacy/surface/src/canvas-history.ts';
-import { drawPages, pageVersions } from '../src/pages.ts';
+import { clearPages, drawPages, pageVersions } from '../src/pages.ts';
+import { RESET } from '../legacy/surface/src/workspace.ts';
 import { readVersion as readStored } from '../src/snapshot-format.ts';
 import { fixtureCleanup } from './fixture-cleanup.ts';
 import { GARDEN, GARDEN_AFTER_FIRST_EDIT, GARDEN_EDITS, OWNER_V091, STORED_V091, TRIP, TRIP_AT_3 } from './version-history.ts';
@@ -82,4 +83,57 @@ void test('page-messages#acceptance-version-identity: in the owner page store, a
   assert.equal(afterRestart(state, 'trip', 3), first);
   assert.equal(first, TRIP_AT_3);
   assert.equal(readFileSync(join(state, 'page-versions', '3.json'), 'utf8'), OWNER_V091);
+});
+
+// Director ruling on M9 (#343): one identity rule in both stores, a version per committed change to the page, even one that
+// reads the same as the last; other pages keep theirs; an explicit clear wins, before and after a restart and a later draw.
+const SAME = { surface: 'trip', ref: 'intro', op: 'replace' as const, lines: '- text [ref=intro]: Three days in **Lisbon**.' };
+const TRIP_AT_1 = '- region [ref=trip]:\n  - heading "Trip plan" [ref=title]\n  - text [ref=intro]: Three days in **Lisbon**.';
+const GARDEN_AT_2 = '- region [ref=garden]:\n  - heading "Garden" [ref=title]\n  - text [ref=step]: Dig the beds.';
+const versionsOf = (read: () => string) => { try { return read(); } catch (e) { return e instanceof Error ? e.message : String(e); } };
+
+void test('page-messages#acceptance-version-identity: surface store: an equal-looking committed change is a version, other pages keep theirs, a clear wins after restart and a later draw', () => {
+  const branch: unknown[] = [];
+  change(branch, { snapshot: TRIP }, 'drew', 'trip');
+  change(branch, { snapshot: GARDEN }, 'drew', 'garden');
+  change(branch, { edits: [SAME] }, 'edited', 'trip');
+  const { versions } = replayHistory(branch);
+  assert.equal(readVersion(versions, 'trip', 1), TRIP_AT_1);
+  assert.equal(readVersion(versions, 'trip', 3), TRIP_AT_1);
+  assert.equal(versionsOf(() => readVersion(versions, 'trip', 2)), 'No version 2 of page trip; its versions: 1, 3');
+  assert.equal(versionsOf(() => readVersion(versions, 'garden', 3)), 'No version 3 of page garden; its versions: 2');
+  assert.equal(readVersion(versions, 'garden', 2), GARDEN_AT_2);
+  // The explicit clear (the pages extension's workspace-clear entry), then Exo draws trip again; read after a restart.
+  branch.push({ type: 'custom', customType: RESET, data: { workspace: { revision: 4, messages: [] } } });
+  change(branch, { snapshot: TRIP }, 'drew', 'trip');
+  const restarted = replayHistory(JSON.parse(JSON.stringify(branch)) as unknown[]).versions;
+  assert.equal(versionsOf(() => readVersion(restarted, 'trip', 1)), 'No version 1 of page trip; its versions: 5');
+  assert.equal(versionsOf(() => readVersion(restarted, 'garden', 2)), 'No page garden on the surface or in its history');
+  assert.equal(readVersion(restarted, 'trip', 5), TRIP_AT_1);
+});
+
+void test('page-messages#acceptance-version-identity: owner store: the same rule; an oversized change is refused with state intact; a clear wins after restart and a later draw', t => {
+  const state = mkdtempSync(join(tmpdir(), 'exo-version-read-')); fixtureCleanup(t, state);
+  drawPages(state, { baseRevision: 0, mutationId: 'trip', snapshot: TRIP });
+  drawPages(state, { baseRevision: 1, mutationId: 'garden', snapshot: GARDEN });
+  drawPages(state, { baseRevision: 2, mutationId: 'same', edits: [SAME] });
+  assert.equal(readStored(pageVersions(state), 'trip', 1), TRIP_AT_1);
+  assert.equal(readStored(pageVersions(state), 'trip', 3), TRIP_AT_1);
+  assert.equal(versionsOf(() => readStored(pageVersions(state), 'trip', 2)), 'No version 2 of page trip; its versions: 1, 3');
+  assert.equal(versionsOf(() => readStored(pageVersions(state), 'garden', 3)), 'No version 3 of page garden; its versions: 2');
+  assert.equal(readStored(pageVersions(state), 'garden', 2), GARDEN_AT_2);
+  // A change past the 1 MiB version limit is refused whole: nothing stored, every version reads as before.
+  const files = () => [readFileSync(join(state, 'current-pages.json'), 'utf8'), ...readdirSync(join(state, 'page-versions')).sort().map(n => `${n}:${readFileSync(join(state, 'page-versions', n), 'utf8')}`)];
+  const before = files();
+  assert.throws(() => drawPages(state, { baseRevision: 3, mutationId: 'huge', snapshot: `- region "Big" [ref=big]:\n  - text [ref=a]: ${'x'.repeat(1100 * 1024)}` }), /exceeds 1MiB; nothing changed/);
+  assert.deepEqual(files(), before);
+  assert.equal(readStored(pageVersions(state), 'trip', 3), TRIP_AT_1);
+  clearPages(state, { baseRevision: 3, mutationId: 'clear' });
+  drawPages(state, { baseRevision: 4, mutationId: 'again', snapshot: TRIP });
+  assert.equal(versionsOf(() => readStored(pageVersions(state), 'trip', 1)), 'No version 1 of page trip; its versions: 5');
+  assert.match(versionsOf(() => afterRestart(state, 'trip', 1)), /No version 1 of page trip; its versions: 5/);
+  assert.match(versionsOf(() => afterRestart(state, 'garden', 2)), /No page garden in the page history/);
+  assert.equal(afterRestart(state, 'trip', 5), TRIP_AT_1);
+  // No pruning: every version before the clear stays stored.
+  assert.deepEqual(readdirSync(join(state, 'page-versions')).sort(), ['1.json', '2.json', '3.json', '4.json', '5.json']);
 });

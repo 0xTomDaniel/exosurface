@@ -14,7 +14,9 @@ export type PageEdit=Mutation&{surfaceId:string;ref:string;value:InputValue};
 export type PagePress=Mutation&{surfaceId:string;ref:string;values:Record<string,InputValue>};
 export type PageDraw=Mutation&{snapshot?:string;edits?:Edit[];delete?:string[]};
 interface Receipt {id:string;kind:string;hash:string;revision:number;dispatch?:'pending'|'sent'|'unknown'}
-export interface PageDocument {schema:'exosurface-pages/0';revision:number;snapshot:Snapshot;receipts:Receipt[]}
+/** changed: the pages this revision's committed change made a version of (absent in a document written before versions
+ *  were recorded: then every page in it). cleared: this revision is an explicit clear; no earlier version reads after it. */
+export interface PageDocument {schema:'exosurface-pages/0';revision:number;snapshot:Snapshot;receipts:Receipt[];changed?:string[];cleared?:true}
 // Persisted-document and tool-argument shapes, checked by plain guards: owner modules ship as builtins-only relocatable JS.
 // Validation only: readPages keeps the parsed file as is (key order, unknown keys), so a refused document is never reshaped.
 type Guard=(v:unknown)=>boolean;
@@ -41,7 +43,7 @@ const isComponent:Guard=v=>obj(v)&&Object.entries(componentGuards).some(([name,g
 // Exactly one operation per message: the others are absent, as the Message union states.
 const opGuards={createSurface:rec({surfaceId:str,catalogId:str}),updateComponents:rec({surfaceId:str,components:arr(isComponent)}),updateDataModel:rec({surfaceId:str,path:str,value:obj}),deleteSurface:rec({surfaceId:str})} satisfies Record<Exclude<keyof Message,'version'>,Guard>;
 const isMessage:Guard=v=>obj(v)&&v['version']==='1.0'&&Object.keys(opGuards).filter(k=>Object.hasOwn(v,k)).length===1&&Object.entries(opGuards).every(([k,g])=>!Object.hasOwn(v,k)||g(v[k]));
-const isPageDocument=(v:unknown):v is PageDocument=>rec({schema:oneOf('exosurface-pages/0'),revision:num,snapshot:rec({revision:num,messages:arr(isMessage)}),receipts:arr(rec({id:str,kind:str,hash:str,revision:num},{dispatch:oneOf('pending','sent','unknown')}))})(v);
+const isPageDocument=(v:unknown):v is PageDocument=>rec({schema:oneOf('exosurface-pages/0'),revision:num,snapshot:rec({revision:num,messages:arr(isMessage)}),receipts:arr(rec({id:str,kind:str,hash:str,revision:num},{dispatch:oneOf('pending','sent','unknown')}))},{changed:arr(str),cleared:oneOf(true)})(v);
 export const isPageDraw=(v:unknown):v is PageDraw=>rec({baseRevision:num,mutationId:str},{snapshot:str,edits:arr(rec({surface:str,ref:str,op:oneOf('replace','insertAfter','insertInto','remove')},{lines:str})),delete:arr(str)})(v);
 const file=(state:string)=>join(state,'current-pages.json');
 const own=(v:object,k:string)=>Object.hasOwn(v,k);
@@ -70,12 +72,14 @@ function keep(state:string,revision:number){
  mkdirSync(versions(state),{recursive:true,mode:0o700});
  try{copyFileSync(file(state),kept(state,revision),constants.COPYFILE_EXCL);}catch(e){if((e as NodeJS.ErrnoException).code!=='EEXIST')throw e;}
 }
-/** Every committed revision of the pages, oldest first, each read as A2UI 1.0 (page-messages M3, M9). */
-export function pageVersions(state:string):{revision:number;snapshot:Snapshot}[]{
+/** Every committed revision of the pages since the last explicit clear, oldest first, each read as A2UI 1.0 with the pages its
+ *  change made a version of (page-messages M3, M9). */
+export function pageVersions(state:string):{revision:number;snapshot:Snapshot;changed?:string[]}[]{
  const found=new Map<number,PageDocument>();
  for(const name of existsSync(versions(state))?readdirSync(versions(state)):[]){const m=/^(\d{1,9})\.json$/.exec(name);if(m?.[1])found.set(Number(m[1]),opened(join(versions(state),name)));}
  const current=readPages(state);if(current&&!found.has(current.revision))found.set(current.revision,current);
- return [...found.entries()].sort(([a],[b])=>a-b).map(([revision,d])=>({revision,snapshot:d.snapshot}));
+ const all=[...found.entries()].sort(([a],[b])=>a-b),from=all.reduce((at,[,d],i)=>d.cleared===true?i:at,-1);
+ return all.slice(from+1).map(([revision,d])=>({revision,snapshot:d.snapshot,...(d.changed?{changed:d.changed}:{})}));
 }
 function checkSnapshot(s:Snapshot){
  if(!Array.isArray(s.messages)||s.messages.length>24||s.messages.length%3)throw Error('Only 8 complete current pages supported');
@@ -116,23 +120,24 @@ function locked<T>(state:string,f:()=>T):T{
  const lock=join(state,'pages.lock');if(!createExclusive(lock,{pid:process.pid}))throw Error('Page mutation locked; interrupted lock requires reconciliation');
  try{return f();}finally{unlinkSync(lock);}
 }
-function mutate(state:string,kind:'draw'|'edit'|'press',args:PageDraw|PageEdit|PagePress):{revision:number;duplicate:boolean;message?:string}{return locked(state,()=>{
+function mutate(state:string,kind:'draw'|'edit'|'press'|'clear',args:PageDraw|PageEdit|PagePress|Mutation):{revision:number;duplicate:boolean;message?:string}{return locked(state,()=>{
  pageBudget(args);
- const keys=kind==='draw'?['baseRevision','mutationId','snapshot','edits','delete']:kind==='edit'?['baseRevision','mutationId','surfaceId','ref','value']:['baseRevision','mutationId','surfaceId','ref','values'];
+ const keys=kind==='clear'?['baseRevision','mutationId']:kind==='draw'?['baseRevision','mutationId','snapshot','edits','delete']:kind==='edit'?['baseRevision','mutationId','surfaceId','ref','value']:['baseRevision','mutationId','surfaceId','ref','values'];
  if(!args||typeof args!=='object'||Object.keys(args).some(k=>!keys.includes(k)))throw Error('Invalid page mutation envelope');
  identifier(args.mutationId);if(!Number.isSafeInteger(args.baseRevision)||args.baseRevision<0)throw Error('Invalid page base revision');
  const hash=createHash('sha256').update(JSON.stringify(args)).digest('hex'),current=readPages(state),receipt=current?.receipts.find(r=>r.id===args.mutationId);
  if(receipt){if(receipt.hash!==hash||receipt.kind!==kind)throw Error('Mutation ID reused with different payload');if(kind==='press'&&receipt.dispatch!=='sent')throw Error('Prior press dispatch outcome unknown; do not retry');return {revision:receipt.revision,duplicate:true};}
  if(args.baseRevision!==(current?.revision??0))throw Error('Stale page revision; refresh without discarding edits');
- const snapshot:Snapshot=structuredClone(current?.snapshot??{revision:0,messages:[]});let message:string|undefined;
- if(kind==='draw'){
+ const snapshot:Snapshot=structuredClone(current?.snapshot??{revision:0,messages:[]});let message:string|undefined,changed:string[]=[];
+ if(kind==='clear')snapshot.messages=[];
+ else if(kind==='draw'){
   const a=args as PageDraw;if(a.edits&&(a.edits.length>24||a.edits.some(e=>!['replace','insertAfter','insertInto','remove'].includes(e.op))))throw Error('Invalid/bounded snapshot edits required');
   if(a.delete&&(a.delete.length>8||a.delete.some(s=>{identifier(s);return false;})))throw Error('Too many deleted pages');
   const delta=changeMessages(current?.snapshot??null,a),pages=new Map(moduleIds(snapshot).map(sid=>[sid,snapshot.messages.filter(m=>(m.createSurface??m.updateComponents??m.updateDataModel)?.surfaceId===sid)]));
   for(const m of delta.messages){if(m.deleteSurface)pages.delete(m.deleteSurface.surfaceId);else if(m.createSurface)pages.set(m.createSurface.surfaceId,[m]);else {const sid=m.updateComponents?m.updateComponents.surfaceId:m.updateDataModel.surfaceId;const rows=pages.get(sid);if(!rows)throw Error('Snapshot update for an undrawn page');rows.push(m);}}
-  snapshot.messages=[...pages.values()].flat();
+  snapshot.messages=[...pages.values()].flat();changed=[...delta.drawn,...delta.edited];
  }else{
-  const a=args as PageEdit|PagePress;identifier(a.surfaceId);identifier(a.ref);
+  const a=args as PageEdit|PagePress;identifier(a.surfaceId);identifier(a.ref);changed=[a.surfaceId];
   if(kind==='edit')setInput(snapshot,a.surfaceId,a.ref,(a as PageEdit).value);
   else{
    const press=a as PagePress;if(!press.values||Array.isArray(press.values)||typeof press.values!=='object'||Object.keys(press.values).length>24)throw Error('Press values must be a bounded input map');
@@ -145,10 +150,12 @@ function mutate(state:string,kind:'draw'|'edit'|'press',args:PageDraw|PageEdit|P
   }
  }
  const revision=args.baseRevision+1;snapshot.revision=revision;checkSnapshot(snapshot);checkPageMessages(snapshot.messages);
- const next:PageDocument={schema:'exosurface-pages/0',revision,snapshot,receipts:[...(current?.receipts??[]).slice(-127),{id:args.mutationId,kind,hash,revision,...(kind==='press'?{dispatch:'pending' as const}:{})}]};
+ const next:PageDocument={schema:'exosurface-pages/0',revision,snapshot,receipts:[...(current?.receipts??[]).slice(-127),{id:args.mutationId,kind,hash,revision,...(kind==='press'?{dispatch:'pending' as const}:{})}],changed,...(kind==='clear'?{cleared:true as const}:{})};
  pageBudget(next);if(current)keep(state,current.revision);save(file(state),next);keep(state,revision);return {revision,duplicate:false,...(message?{message}:{})};
  });}
 export const drawPages=(s:string,a:PageDraw)=>mutate(s,'draw',a);
 export const editPages=(s:string,a:PageEdit)=>mutate(s,'edit',a);
 export const pressPages=(s:string,a:PagePress)=>mutate(s,'press',a);
+/** The explicit clear: a new revision with no pages; every version before it stays stored and is never read again. */
+export const clearPages=(s:string,a:Mutation)=>mutate(s,'clear',a);
 export function markPress(state:string,id:string,dispatch:'sent'|'unknown'){locked(state,()=>{const d=readPages(state);const receipt=d?.receipts.find(r=>r.id===id&&r.kind==='press');if(!d||!receipt)throw Error('Missing press receipt');receipt.dispatch=dispatch;checkPageMessages(d.snapshot.messages);keep(state,d.revision);save(file(state),d);});}
