@@ -56,3 +56,62 @@ void test('session entries replay into versions: cards name actions, a deletion 
   [3,'1970-01-01T00:00:00.000Z','p1','P p1','changed'],
   [4,'2001-01-04T00:00:00.000Z','p2','P p2','retired']]);
 });
+
+// #321 rework (PR #324 review, lossy-snapshot): a quoted attribute value (rule: legacy/surface/src/snapshot-format.ts)
+// through a page drawn, read back as Exo sees it and drawn again from that text. Expected values: the literals Exo wrote.
+const timeline=(src:string)=>{
+ const outline=surfaceSnapshot(validateSnapshot({revision:1,messages:snapshotToA2ui(src)}),'q');
+ const again=validateSnapshot({revision:1,messages:snapshotToA2ui(outline)});
+ const items=snapshotToA2ui(surfaceSnapshot(again,'q')).flatMap(m=>'updateComponents' in m?m.updateComponents.components:[]).flatMap(c=>c.component==='Timeline'?c.items:[]);
+ return {outline,items};
+};
+const drawnTime=(when:string)=>`- region "Q" [ref=q]:\n  - list [timeline] [ref=tl]:\n    - listitem "Inspect" [when=${when}]: d`;
+void test('rule (#287 item 3): a quoted time with an escaped line break keeps it through read and redraw, its outline one line per component',()=>{
+ const {outline,items}=timeline(drawnTime(String.raw`"Thu\nAM"`));
+ assert.deepEqual(items,[{label:'Inspect',when:'Thu\nAM',detail:'d'}]);
+ assert.equal(outline.split('\n').length,3,outline);
+});
+void test('rule (#287 item 3): a quoted time holding "] [state=done" stays one time through read and redraw, no state added',()=>{
+ assert.deepEqual(timeline(drawnTime(String.raw`"Thu\u005d [state=done"`)).items,[{label:'Inspect',when:'Thu] [state=done',detail:'d'}]);
+});
+void test('rule (#287 item 3): a quoted time holding brackets is read, and kept through redraw',()=>{
+ assert.deepEqual(timeline(drawnTime('"Thu [AM]"')).items,[{label:'Inspect',when:'Thu [AM]',detail:'d'}]);
+});
+void test('rule (#287 item 3): a quoted time with surrounding spaces keeps them through read and redraw',()=>{
+ assert.deepEqual(timeline(drawnTime('" Thu AM "')).items,[{label:'Inspect',when:' Thu AM ',detail:'d'}]);
+});
+// A bare value is read to its first ]: a quote in it is a character, not JSON (PR #324 delta review). Each line is the
+// listitem's attributes and text as Exo wrote them; expected: the time, state and detail as written.
+const drawnItem=(rest:string)=>`- region "Q" [ref=q]:\n  - list [timeline] [ref=tl]:\n    - listitem "Inspect" ${rest}`;
+void test('rule (#287 item 3): a bare time with a quote keeps its state and detail through read and redraw',()=>{
+ assert.deepEqual(timeline(drawnItem('[when=At 6"] [state=next]: Fit 6" [PVC]')).items,[{label:'Inspect',when:'At 6"',detail:'Fit 6" [PVC]',state:'next'}]);
+});
+void test('rule (#287 item 3): a bare time with one quote and no closing one reads as written',()=>{
+ assert.deepEqual(timeline(drawnItem('[when=6" rain]: d')).items,[{label:'Inspect',when:'6" rain',detail:'d'}]);
+});
+void test('rule (#287 item 3): mixes of bare and quoted values read as written, each attribute its own',()=>{
+ const read=(rest:string)=>timeline(drawnItem(rest)).items;
+ // A quote at the start of a bare value that does not quote the whole value: bare, verbatim.
+ assert.deepEqual(read('[when="Thu" AM] [state=next]: d'),[{label:'Inspect',when:'"Thu" AM',detail:'d',state:'next'}]);
+ // An escaped quote inside a quoted value.
+ assert.deepEqual(read(String.raw`[when="Say \"hi\""] [state=next]: d`),[{label:'Inspect',when:'Say "hi"',detail:'d',state:'next'}]);
+ // A ] inside a quoted value next to another attribute.
+ assert.deepEqual(read('[when="Thu ] AM"] [state=next]: d'),[{label:'Inspect',when:'Thu ] AM',detail:'d',state:'next'}]);
+ // A quote that opens and never closes before the next ]: bare to that ].
+ assert.deepEqual(read('[when="Thu] [state=next]: d'),[{label:'Inspect',when:'"Thu',detail:'d',state:'next'}]);
+ // An escaped quote just before the ]: the string does not close there, so the value is bare.
+ assert.deepEqual(read(String.raw`[when="Thu\"] [state=next]: d`),[{label:'Inspect',when:String.raw`"Thu\"`,detail:'d',state:'next'}]);
+ // A line that reads bare to each first ] reads so, though a JSON string could span two attributes: two values.
+ assert.deepEqual(read(String.raw`[when="a\"] [state=next" ] [state=next]: d`),[{label:'Inspect',when:String.raw`"a\"`,detail:'d',state:'next'}]);
+
+ // Spaces around a whole quoted value, and two quoted runs in one value (bare).
+ assert.deepEqual(read('[when= "Thu AM" ] [state=next]: d'),[{label:'Inspect',when:'Thu AM',detail:'d',state:'next'}]);
+ assert.deepEqual(read('[when="Thu" "AM"] [state=next]: d'),[{label:'Inspect',when:'"Thu" "AM"',detail:'d',state:'next'}]);
+});
+// PR #324 delta review at 6eefcc7: an invalid escape (\A, \S) makes no JSON string; bare to the first ], state and detail kept.
+void test('rule (#287 item 3): a quoted-looking time with an invalid escape reads bare, its state and detail kept, through redraw',()=>{
+ assert.deepEqual(timeline(drawnItem(String.raw`[when="Thu\AM] [state=next]: Fit [6"]`)).items,[{label:'Inspect',when:String.raw`"Thu\AM`,detail:'Fit [6"]',state:'next'}]);
+});
+void test('rule (#287 item 3): a whole quoted time with an invalid escape reads verbatim through redraw',()=>{
+ assert.deepEqual(timeline(drawnItem(String.raw`[when="Sat\Sun"]: d`)).items,[{label:'Inspect',when:String.raw`"Sat\Sun"`,detail:'d'}]);
+});

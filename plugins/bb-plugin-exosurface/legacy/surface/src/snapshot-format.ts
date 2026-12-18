@@ -11,7 +11,7 @@ import {surfaceTitle} from './stage.ts';
 
 export const SNAPSHOT_FORMAT=`Exosurface snapshot format — one line per component, modelled on Playwright aria snapshots:
   - role "name" [attr] [attr=value]: inline text
-Indentation (2 spaces) nests children. Quote names with JSON escaping; text after ": " is literal to the end of the line (markdown allowed in text and notes; \\n for a line break). [ref=id] gives a stable id (letters, digits, _ -); refs are unique within a page and are how you edit later. Lines you write without a ref get one assigned (you'll see it in the surface outline). "- /prop: value" child lines set extra properties.
+Indentation (2 spaces) nests children. Quote names with JSON escaping (an attribute value may be quoted the same way: [when="Thu AM"]); text after ": " is literal to the end of the line (markdown allowed in every block's text, quoted names included: table cells and captions, timeline and flow labels, figure captions; input labels and page titles stay plain; \\n for a line break). [ref=id] gives a stable id (letters, digits, _ -); refs are unique within a page and are how you edit later. Lines you write without a ref get one assigned (you'll see it in the surface outline). "- /prop: value" child lines set extra properties.
 One page per top-level line:  - region "Page title" [ref=page_id]:
 Roles:
   heading "Text" [level=1|2|3]                     (default level 2)
@@ -25,7 +25,7 @@ Roles:
   tablist:  - tab "Title":  (children = panel content)
   note "Optional title" [tone=note|decision|caution|good]: Text (markdown)
   meter "Label" [tone=…] [progress=0..1]: Value      with optional child  - /detail: one line
-  table "Caption" [highlight=column index]:  - row [header]: A | B | C   then  - row [tone=…]: a | b | c   (≤6 columns, ≤14 rows)
+  table "Caption" [highlight=column index, 0-based; the row-label column is 0]:  - row [header]: A | B | C   then  - row [tone=…]: a | b | c   (≤6 columns, ≤14 rows)
   figure "Caption" [chart=bar|line] [unit=…] [max=…]:  - row [tone=…]: Label | number | optional note   (≤16 rows; the chart's data, like an accessible data table)
   textbox "Label" [ref=id] [multiline]: current value
   checkbox "Label" [ref=id] [checked]
@@ -38,20 +38,52 @@ tone ∈ neutral|accent|good|caution|risk. Bounds: 64 components per page, depth
 /** boundName: a tab title the page holds as other than a string (an A2UI {path} binding), kept as the page holds it:
  *  written as its JSON where a name goes, and back into the tab's title when the page is rebuilt from these lines. */
 interface Line {depth:number;role:string;name?:string|undefined;boundName?:unknown;attrs:Record<string,string|true>;text?:string|undefined;children:Line[];at:number}
-const HEAD=/^-\s+(\/?[a-z][a-z-]*)(?:\s+"((?:[^"\\]|\\.)*)")?((?:\s*\[[^\]]*\])*)\s*(?::(?:\s(.*))?)?$/;
+const HEAD=/^-\s+(\/?[a-z][a-z-]*)(?:\s+"((?:[^"\\]|\\.)*)")?/;
+// Prefer the original boundaries (first ]). Only retry a rejected line with quoted brackets allowed.
+function fields(line:string,start:number,quoted:boolean){
+ const attrs:Record<string,string|true>={};
+ const key=/\s*\[([^\]=]*)([=\]])/y, string=/\s*("(?:[^"\\]|\\.)*")\s*\]/y;
+ let at=start;
+ for(;;){
+  key.lastIndex=at;
+  const match=key.exec(line);
+  if(!match)break;
+  const name=(match[1]??'').trim();at=key.lastIndex;
+  if(match[2]===']'){attrs[name]=true;continue;}
+  const end=line.indexOf(']',at);
+  if(end<0)return;
+  string.lastIndex=at;
+  const token=quoted?string.exec(line):null;
+  const bare=line.slice(at,end).trim();
+  const value=token?.[1]??bare;
+  if(value.startsWith('"')&&value.endsWith('"')){
+   try{
+    attrs[name]=String(JSON.parse(value));
+    at=token?string.lastIndex:end+1;
+    continue;
+   }catch{/* Invalid escapes and partial strings are bare text. */}
+  }
+  attrs[name]=bare;at=end+1;
+ }
+ const tail=/\s*(?::(?:\s(.*))?)?$/y;
+ tail.lastIndex=at;
+ const suffix=tail.exec(line);
+ return suffix?{attrs,text:suffix[1]?.trim()}:undefined;
+}
 const ID=/^[a-zA-Z0-9_-]{1,80}$/;
 const unescapeText=(s:string)=>s.replace(/\\n/g,'\n');
 const escapeText=(s:string)=>s.replace(/\r?\n/g,'\\n');
+// A value that would not read back as itself bare (a quote, bracket, backslash, control character, outer space, empty).
+const UNSAFE_BARE=/^$|^\s|\s$|["[\]\\\u0000-\u001f\u2028\u2029]/;
 
 function parseLines(src:string,base=0):Line[]{
  const roots:Line[]=[],stack:Line[]=[];
  src.replace(/\r/g,'').split('\n').forEach((raw,i)=>{
   if(!raw.trim()||raw.trim().startsWith('#'))return;
-  const indent=/^ */.exec(raw)![0].length,m=HEAD.exec(raw.trim());
-  if(!m)throw Error(`line ${String(base+i+1)}: expected "- role \\"name\\" [attrs]: text", got: ${raw.trim().slice(0,80)}`);
-  const attrs:Record<string,string|true>={};
-  for(const a of (m[3]??'').match(/\[[^\]]*\]/g)??[]){const [k,...v]=a.slice(1,-1).split('=');attrs[k.trim()]=v.length?v.join('=').trim():true;}
-  const node:Line={depth:indent,role:m[1],name:m[2]!==undefined?JSON.parse(`"${m[2]}"`):undefined,attrs,text:m[4]?.trim()?unescapeText(m[4].trim()):undefined,children:[],at:base+i+1};
+  const line=raw.trim(),indent=/^ */.exec(raw)![0].length,m=HEAD.exec(line);
+  const rest=m&&(fields(line,m[0].length,false)??fields(line,m[0].length,true));
+  if(!m||!rest)throw Error(`line ${String(base+i+1)}: expected "- role \\"name\\" [attrs]: text", got: ${raw.trim().slice(0,80)}`);
+  const node:Line={depth:indent,role:m[1],name:m[2]!==undefined?JSON.parse(`"${m[2]}"`):undefined,attrs:rest.attrs,text:rest.text?unescapeText(rest.text):undefined,children:[],at:base+i+1};
   while(stack.length&&stack.at(-1)!.depth>=indent)stack.pop();
   (stack.length?stack.at(-1)!.children:roots).push(node);stack.push(node);
  });
@@ -61,7 +93,7 @@ function parseLines(src:string,base=0):Line[]{
 /** Lines back to text (canonical attribute order: ref first). */
 function formatLines(lines:Line[],depth=0):string{
  return lines.map(n=>{
-  const attrs=Object.entries(n.attrs).sort(([a],[b])=>a==='ref'?-1:b==='ref'?1:0).map(([k,v])=>v===true?`[${k}]`:`[${k}=${v}]`).join(' ');
+  const attrs=Object.entries(n.attrs).sort(([a],[b])=>a==='ref'?-1:b==='ref'?1:0).map(([k,v])=>v===true?`[${k}]`:`[${k}=${UNSAFE_BARE.test(v)?JSON.stringify(v).replace(/\]/g,'\\u005d'):v}]`).join(' ');
   const head=`${'  '.repeat(depth)}- ${n.role}${n.name!==undefined?' '+JSON.stringify(n.name):n.boundName!==undefined?' '+JSON.stringify(n.boundName):''}${attrs?' '+attrs:''}`;
   const tail=n.text!==undefined?`: ${escapeText(n.text)}`:n.children.length?':':'';
   return head+tail+(n.children.length?'\n'+formatLines(n.children,depth+1):'');

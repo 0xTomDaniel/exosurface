@@ -23,6 +23,10 @@ command = 'env GOMAXPROCS=2 NODE_OPTIONS=--max-old-space-size=1536 "$QC_REPO/plu
 home = "Home"
 new_surface = "New surface"
 
+# The page-text-whole demo paints the page in a headless browser: Playwright's headless Chromium shell at this release.
+[browser]
+playwright = "1.64.1"
+
 # Each claimed criterion's demo (quality spec #qc-run): the offline launcher scenario that proves it, through the entry above,
 # after the setup it needs. Its exit status is the scenario's own checks of the criterion's observable.
 [demo."pages-and-activity#acceptance-reply-through-page"]
@@ -70,6 +74,16 @@ command = 'pnpm install --frozen-lockfile >&2 && ./scripts/build >&2 && env GOMA
 covers = ["plugins/bb-plugin-exosurface/legacy/primary/server.ts", "plugins/bb-plugin-exosurface/legacy/primary/src/exo-turn.ts", "plugins/bb-plugin-exosurface/legacy/surface/src/exo-turn.tsx"]
 tests = ["plugins/bb-plugin-exosurface/test/activity-block.test.ts", "plugins/bb-plugin-exosurface/test/live-activity.test.ts"]
 
+[demo."pages-and-activity#acceptance-page-markdown"]
+command = 'pnpm install --frozen-lockfile >&2 && ./scripts/build >&2 && env GOMAXPROCS=2 NODE_OPTIONS=--max-old-space-size=1536 "$QC_REPO/plugins/bb-plugin-exosurface/demo/surfaces" page-markdown'
+covers = ["plugins/bb-plugin-exosurface/legacy/surface/src/exo-components.tsx"]
+tests = ["plugins/bb-plugin-exosurface/test/page-markdown.test.ts"]
+
+[demo."pages-and-activity#acceptance-page-text-whole"]
+command = 'pnpm install --frozen-lockfile >&2 && ./scripts/build >&2 && env GOMAXPROCS=2 NODE_OPTIONS=--max-old-space-size=1536 "$QC_REPO/plugins/bb-plugin-exosurface/demo/surfaces" page-text-whole'
+browser = true
+covers = ["plugins/bb-plugin-exosurface/legacy/surface/src/exo-components.tsx", "plugins/bb-plugin-exosurface/legacy/surface/lib/exo-theme.ts"]
+tests = ["plugins/bb-plugin-exosurface/test/page-text-whole.test.ts"]
 [demo."model-routing#acceptance-default"]
 command = 'timeout 90 pnpm install --offline --frozen-lockfile >&2 && timeout 60 ./scripts/build >&2 && timeout 120 env GOMAXPROCS=2 NODE_OPTIONS=--max-old-space-size=1536 "$QC_REPO/plugins/bb-plugin-exosurface/demo/surfaces" model-routing'
 covers = ["plugins/bb-plugin-exosurface/legacy/primary/src/main-settings.ts", "plugins/bb-plugin-exosurface/legacy/primary/src/state.ts", "plugins/bb-plugin-exosurface/legacy/primary/src/model-selection.ts", "plugins/bb-plugin-exosurface/legacy/primary/host.ts", "plugins/bb-plugin-exosurface/legacy/primary/src/runtime.ts", "plugins/bb-plugin-exosurface/legacy/primary/src/main-stream.ts"]

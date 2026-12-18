@@ -20,7 +20,7 @@ const REPO = path.resolve(SCRIPT_DIR, "../../../..");
 const CONTRACT = path.join(REPO, "qc.toml");
 const PLUGIN = path.join(REPO, "plugins", "bb-plugin-exosurface");
 /** Each mapped feature with a drive, and the demo/surfaces scenario it runs (features/<feature>.md). */
-const FEATURES: Record<string, string> = { "model-routing": "model-routing", "new-surface": "new-surface", "exo-block-sent-page": "exo-block-sent-page", "exo-block-own-page": "exo-block-own-page", "reply-through-page": "reply-through-page" };
+const FEATURES: Record<string, string> = { "model-routing": "model-routing", "new-surface": "new-surface", "exo-block-sent-page": "exo-block-sent-page", "exo-block-own-page": "exo-block-own-page", "reply-through-page": "reply-through-page", "page-markdown": "page-markdown", "page-text-whole": "page-text-whole" };
 /** One scenario's wall-clock bound, then the wait for its process group to be gone once it exited. */
 const CASE_SECONDS = 300;
 const GROUP_GONE_SECONDS = 15;
@@ -472,7 +472,7 @@ async function driveNewSurface(s: State): Promise<boolean> {
 
 /**
  * The stdout lines a page-association scenario must print, besides exit 0 (features/exo-block-sent-page.md,
- * features/exo-block-own-page.md, features/reply-through-page.md). Each scenario checks its own facts and exits non-zero when one fails.
+ * features/exo-block-own-page.md, features/reply-through-page.md, features/page-markdown.md, features/page-text-whole.md). Each scenario checks its own facts and exits non-zero when one fails.
  */
 const SCENARIO_LINES: Record<string, string[]> = {
   "model-routing": [
@@ -496,6 +496,22 @@ const SCENARIO_LINES: Record<string, string[]> = {
     "  Exo block words: none",
     "  words-only ending sent back: 1 time(s); shown on screen: no; page carries the answer: yes",
     "  last resort: sent back 2 time(s), miss recorded: yes",
+  ],
+  "page-markdown": [
+    "table, caption:            <strong>Materials</strong> <em>cap</em>; as expected: yes; literal markers: none",
+    "table, headers:            <strong>Item</strong> | <em>Cost</em>; as expected: yes; literal markers: none",
+    "table, cells:              <strong>Paint</strong> | <em>$40</em> | <strong>Paint</strong> | -; as expected: yes; literal markers: none",
+    "timeline, labels:          <strong>Prep</strong> | <em>Paint</em>; as expected: yes; literal markers: none",
+    "figure, captions:          <strong>Spend</strong> <em>week</em> | <em>Volunteers</em>; as expected: yes; literal markers: none",
+    "table, cell words:         [\"Paint\",\"$40 a tin\",\"[SKU]: Paint\",\"[SKU]: 12345\"]; as expected: yes",
+    "line chart, SVG text:      [\"3 pts\",\"Mon\",\"5 pts\",\"Tue\"]; as expected: yes",
+    "page text: literal markers: none",
+  ],
+  "page-text-whole": [
+    "flow right \"Booking, in order\": 4 nodes, 2 back edge(s)",
+    "flow down \"Notice, top down\": 3 nodes, 1 back edge(s)",
+    "  back edge 1: clear of every node",
+    "page-text-whole: ok",
   ],
   "exo-block-own-page": [
     "a new topic sent from the earlier page: page in view \"Orchard plan\"",
