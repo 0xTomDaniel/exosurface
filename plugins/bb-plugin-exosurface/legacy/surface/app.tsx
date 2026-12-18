@@ -11,7 +11,7 @@ import {WorkspaceView} from './src/workspace-view';
 import {deliverySchema} from './src/delivery';
 import {moduleNodes,moduleIds,type PressAction} from './src/workspace';
 import {stagePlan,nativeFocus,surfaceTitle} from './src/stage';
-import {exoReactCatalog} from './src/exo-components';
+import {exoReactCatalog,basicReactCatalog} from './src/exo-components';
 import {bundleCatalogs} from './src/bundle-tags';
 import {documentStyle} from './lib/document-style';
 import {exoTheme} from './lib/exo-theme';
@@ -26,7 +26,7 @@ type SurfaceAt=PluginRpcResult<typeof rpcContract.surfaceAt>;type Pending=Plugin
 // A realtime signal on a stream channel: its envelope or error, read only for the thread it names and its message.
 type Signal={threadId?:unknown;message?:unknown}|null|undefined;
 // The catalogs pages render with: their elements under this bundle's own tag names (src/bundle-tags.ts).
-const CATALOGS=bundleCatalogs([basicCatalog,exoReactCatalog]);
+const CATALOGS=bundleCatalogs([basicReactCatalog,exoReactCatalog]);
 // The canvas is a stage that follows the conversation: one page in view (S13). Every surface stays
 // mounted (drafts intact); receded ones are one click away on the shelf.
 function Canvas({view,local}:{view:WorkspaceView;local:Local}){
