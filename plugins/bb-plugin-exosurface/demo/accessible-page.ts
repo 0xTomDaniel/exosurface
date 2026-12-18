@@ -37,9 +37,20 @@ const axNodes = z.array(z.object({ role: axValue, name: axValue, ignored: z.bool
 /** Runs in the painted page with the button focused: what the person sees of it, its painted edge, fill, padding and focus
  *  ring against the page behind it. */
 function paintedButton() {
-  const b = document.querySelector('.exo-stage section[data-surface] button'), s = b ? getComputedStyle(b) : undefined;
+  const b = document.querySelector('.exo-stage section[data-surface] button.a2ui-button'), s = b ? getComputedStyle(b) : undefined;
   return s ? { border: `${s.borderTopWidth} ${s.borderTopStyle} ${s.borderTopColor}`, background: s.backgroundColor, padding: `${s.paddingTop} ${s.paddingLeft}`, radius: s.borderTopLeftRadius, weight: s.fontWeight, cursor: s.cursor, outline: `${s.outlineWidth} ${s.outlineStyle}`, focused: document.activeElement === b } : null;
 }
+/** Runs in the painted page: Exo's own look (legacy/surface/lib/exo-theme.ts) on the basic catalog's caption text, card and
+ *  selected chip, which A2UI 1.0 draws under new class names. */
+function paintedLook() {
+  const root = document.querySelector('.exo-stage section[data-surface]'), rem = parseFloat(getComputedStyle(document.documentElement).fontSize);
+  const caption = [...(root?.querySelectorAll('.a2ui-text') ?? [])].find(e => e.textContent.includes('Times are local')), card = root?.querySelector('.a2ui-card');
+  const chip = [...(root?.querySelectorAll('button') ?? [])].find(b => b.textContent.includes('Morning'));
+  const c = caption ? getComputedStyle(caption) : undefined, k = card ? getComputedStyle(card) : undefined, h = chip ? getComputedStyle(chip) : undefined;
+  return { caption: c ? `${String(parseFloat(c.fontSize) / rem)}rem` : 'none', card: k ? `${k.borderTopWidth} radius ${k.borderTopLeftRadius}` : 'none',
+    chip: h && chip ? `mark ${getComputedStyle(chip, '::before').content}; weight ${h.fontWeight}; ${h.backgroundColor === h.borderTopColor ? 'filled' : 'tinted'}` : 'none' };
+}
+const paintedLookSchema = z.strictObject({ caption: z.string(), card: z.string(), chip: z.string() });
 const paintedButtonSchema = z.strictObject({ border: z.string(), background: z.string(), padding: z.string(), radius: z.string(), weight: z.string(), cursor: z.string(), outline: z.string(), focused: z.boolean() });
 const word = (v: z.infer<typeof axValue>) => typeof v?.value === 'string' ? v.value : '';
 
@@ -59,9 +70,9 @@ export async function accessiblePage(chromeShell: string | undefined, paint: Pai
     await until('the input', () => !!input() && !required(input(), 'Expected the message input').disabled);
     fireEvent.change(required(input(), 'Expected the message input'), { target: { value: ASK } }); fireEvent.click(view.getByRole('button', { name: 'Send' }));
     console.log(`sent ${JSON.stringify(ASK)}; the scripted model draws ${JSON.stringify(PAGE)}: every Exo block, a table with bold words, two flows at a step's limits, a labelled text field and a button`);
-    await until('the page drawn', () => (page()?.querySelectorAll('.exo-table strong').length ?? 0) >= BOLD.length && (page()?.querySelectorAll('.exo-node').length ?? 0) === 2 * STEPS.length && !!page()?.querySelector('button'));
+    await until('the page drawn', () => (page()?.querySelectorAll('.exo-table strong').length ?? 0) >= BOLD.length && (page()?.querySelectorAll('.exo-node').length ?? 0) === 2 * STEPS.length && !!page()?.querySelector('button.a2ui-button'));
     let table: z.infer<typeof paintedTableSchema> | undefined;
-    let look: z.infer<typeof paintedButtonSchema> | undefined;
+    let look: z.infer<typeof paintedButtonSchema> | undefined, theme: z.infer<typeof paintedLookSchema> | undefined;
     const focused: { role: string; name: string }[] = [], named: { role: string; name: string }[] = [];
     const dir = process.env['ACCESSIBLE_PAGE_CAPTURE'];
     const { flows } = await paint(chromeShell, async client => {
@@ -71,12 +82,13 @@ export async function accessiblePage(chromeShell: string | undefined, paint: Pai
       await client.Emulation.setFocusEmulationEnabled({ enabled: true });
       const tree = async () => axNodes.parse((await client.Accessibility.getFullAXTree({})).nodes).filter(n => !n.ignored);
       // Focus moves to each control as a person's Tab would land on it; the screen reader reads the focused node.
-      for (const selector of ['input:not([type=hidden]), textarea', 'button']) {
+      for (const selector of ['input:not([type=hidden]), textarea', 'button.a2ui-button']) {
         await run(`document.querySelector('.exo-stage section[data-surface]').querySelector(${JSON.stringify(selector)}).focus()`);
         const node = (await tree()).find(n => word(n.role) !== 'RootWebArea' && n.properties?.some(p => p.name === 'focused' && p.value.value === true));
         focused.push({ role: word(node?.role), name: word(node?.name) });
       }
       look = paintedButtonSchema.parse(await run(`(${paintedButton.toString()})()`));
+      theme = paintedLookSchema.parse(await run(`(${paintedLook.toString()})()`));
       named.push(...(await tree()).map(n => ({ role: word(n.role), name: word(n.name) })));
     }, dir ? { dir, name: 'accessible-page' } : undefined);
     const shown = required(table, 'Expected the painted table');
@@ -109,6 +121,10 @@ export async function accessiblePage(chromeShell: string | undefined, paint: Pai
     const exoLook = edge && !fill;
     console.log(`focused button as painted: border ${seen.border}; background ${seen.background}; padding ${seen.padding}; radius ${seen.radius}; weight ${seen.weight}; cursor ${seen.cursor}; focus ring ${seen.outline}`);
     console.log(`focused button looks like a button: ${looksPressable ? 'yes' : 'NO'}; in Exo's outlined button look: ${exoLook ? 'yes' : 'NO'}`);
+    // As before A2UI 1.0 (0fff3c7): a caption at .86rem, a card's 1px edge and 12px corners, a selected chip tinted, marked ✓.
+    const shownLook = required(theme, 'Expected the painted look'), exoTheme = shownLook.caption === '0.86rem' && shownLook.card === '1px radius 12px' && shownLook.chip === 'mark "✓ "; weight 600; tinted';
+    console.log(`caption ${shownLook.caption}; card ${shownLook.card}; selected chip ${shownLook.chip}`);
+    console.log(`caption, card and selected chip in Exo's look: ${exoTheme ? 'yes' : 'NO'}`);
     let blocks = true;
     for (const [, name] of [...BLOCK_NAMES, ['', 'More about the day'] as const]) {
       const node = named.find(n => n.name === name && !['StaticText', 'InlineTextBox'].includes(n.role)) ?? named.find(n => n.role === 'DisclosureTriangle' && n.name.startsWith(name));
@@ -117,7 +133,7 @@ export async function accessiblePage(chromeShell: string | undefined, paint: Pai
     }
     console.log(`every Exo block read by its title, caption or summary: ${blocks ? 'yes' : 'NO'}`);
     if (dir) console.log(`captured: ${join(dir, 'accessible-page.png')}`);
-    ok &&= whole && fieldOk && buttonOk && looksPressable && exoLook && blocks;
+    ok &&= whole && fieldOk && buttonOk && looksPressable && exoLook && exoTheme && blocks;
     console.log(ok ? 'accessible-page: ok' : 'accessible-page: FAILED');
     if (!ok) throw new Error('accessible-page failed');
   } finally {

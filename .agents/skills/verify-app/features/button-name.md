@@ -24,6 +24,7 @@ Run: `.agents/skills/verify-app/scripts/verify-app drive button-name`. Evidence:
 
 - **Button name.** `focus on the button: the screen reader reads {"role":"button","name":"Add to the rota"}; its label: yes`, then one `  block read as <role> "<name>"` line per Exo block and `every Exo block read by its title, caption or summary: yes`.
 - **Visual affordance.** `focused button as painted: border 1px solid ...; background rgba(0, 0, 0, 0); padding 8px 15.2px; ...; cursor pointer; focus ring 2px solid`, then `focused button looks like a button: yes; in Exo's outlined button look: yes`: Exo's own button look (`legacy/surface/lib/exo-theme.ts`) over the A2UI basic catalog's, as before A2UI 1.0.
+- **Exo's look on the other basic controls.** `caption 0.86rem; card 1px radius 12px; selected chip mark "✓ "; weight 600; tinted`, then `caption, card and selected chip in Exo's look: yes` (the page holds a caption, a card and a chips choice beside the field and the button).
 - **Whole scenario.** Exit 0 and `accessible-page: ok`: the other three criteria held in the same run.
 - **Side effects.** `.files` and `.procs` are empty.
 

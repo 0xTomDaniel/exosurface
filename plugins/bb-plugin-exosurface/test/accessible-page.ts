@@ -1,8 +1,8 @@
 // #344 (spec page-messages, acceptance-table-formatting, acceptance-flow-whole-text, acceptance-field-name,
 // acceptance-button-name; C2, C4, C5): a page Exo draws holding every Exo block, a table whose cells have bold words, a flow
 // diagram whose steps' labels and details are as long as a step allows (the catalog's caps, 48 and 90 characters), a text
-// field Exo labels and a button, as the scripted model draws it (test/mock-bb.ts, answers.json "call: <JSON>"), and what a
-// person and a screen reader must get from it. Shared by test/accessible-page.test.ts and demo/accessible-page.ts.
+// field Exo labels, a button, a caption, a card and a chips choice, as the scripted model draws it (test/mock-bb.ts,
+// answers.json "call: <JSON>"), and what a person and a screen reader must get from it. Shared by test/accessible-page.test.ts and demo/accessible-page.ts.
 export const ASK = 'Plan the hall day';
 export const PAGE = 'Hall day plan';
 /** The table's body cells as the person reads them, and the words in bold among them, in reading order. */
@@ -52,6 +52,12 @@ const SNAPSHOT = [
   '  - group "More about the day" [collapsible] [ref=more]:',
   '    - /summary: optional',
   '    - text: The hall opens at eight.',
+  '  - text [caption] [ref=note]: Times are local.',
+  '  - article "Who brings what" [ref=card]:',
+  '    - text [ref=cardtext]: Ask before buying.',
+  '  - radiogroup "Shift" [chips] [ref=shift]:',
+  '    - radio "Morning" [checked]',
+  '    - radio "Evening"',
   `  - textbox ${JSON.stringify(FIELD)} [ref=name]: Ada`,
   `  - button ${JSON.stringify(BUTTON)} [ref=add] [action=add] [sends=name]`,
 ].join('\n');
