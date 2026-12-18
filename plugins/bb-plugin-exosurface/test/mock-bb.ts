@@ -124,8 +124,8 @@ export default function optchat(pi){
     // shows the person's own words.
     const answers=join(process.env.OPTCHAT_HOME,'answers.json'),script=existsSync(answers)?z.record(z.string(),z.string()).parse(JSON.parse(readFileSync(answers,'utf8')))[said]:undefined;
     // "note <ref>: <text> | <closing words>" answers on page <ref>: adds <text> as its last paragraph (an edit), then ends
-    // with the closing words, none when empty.
-    const form=/^(page|ask|words|note [a-z_]+): (.*)$/.exec(typeof script==='string'?script:said),refused=sentBack;
+    // with the closing words, none when empty. Closing words may span lines (Markdown).
+    const form=/^(page|ask|words|note [a-z_]+): (.*)$/s.exec(typeof script==='string'?script:said),refused=sentBack;
     if(form){const[,kind,rest]=form,[title,closing='',body='']=rest.split(' | '),after=messages.at(-1),drawn=after?.role==='toolResult'&&after.toolName==='update_exosurface';
      const stale2=drawn?/the surface is at revision (\\d+)/.exec(textOf(after)):null,end=t=>{if(t){const at=message.content.push({type:'text',text:t})-1;stream.push({type:'text_start',contentIndex:at,partial:message});stream.push({type:'text_delta',contentIndex:at,delta:t,partial:message});stream.push({type:'text_end',contentIndex:at,content:t,partial:message});}stream.push({type:'done',reason:'stop',message});stream.end();};
      // A scripted "together" message is answered only once another profile's turn runs too, as below.

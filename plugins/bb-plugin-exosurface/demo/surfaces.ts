@@ -19,6 +19,7 @@ import { reapOnExit } from '../test/reap.ts';
 import { required } from '../test/required.ts';
 import { ANSWERS, ASK, BAR_WORDS, CELL_WORDS, FORMATTED, PAGE, SUMMARIES, SVG_WORDS } from '../test/markdown-page.ts';
 import { ANSWERS as FLOW_ANSWERS, ASK as FLOW_ASK, BAR, MONTHS, NODES as FLOW_NODES, PAGE as FLOW_PAGE } from '../test/flow-page.ts';
+import { ANSWERS as WORDS_ANSWERS, ASK as WORDS_ASK, EXPECTED as WORDS_EXPECTED, PAGE as WORDS_PAGE, marked as wordsMarked, read as readWords } from '../test/exo-block-markdown.ts';
 import { ANSWERS as QUIRK_ANSWERS, ASK as QUIRK_ASK, COLUMNS as QUIRK_COLUMNS, HIGHLIGHT as QUIRK_HIGHLIGHT, ITEMS as QUIRK_ITEMS, PAGE as QUIRK_PAGE } from '../test/quirks-page.ts';
 
 const content = z.array(z.object({ type: z.string(), text: z.string().optional() }));
@@ -1618,7 +1619,49 @@ async function pageQuirks() {
   }
 }
 
-const SCENARIOS: Record<string, () => Promise<void>> = { 'model-routing': modelRouting, 'sidebar-layout': sidebarLayout, 'first-run': firstRun, settings, 'one-tab': oneTab, 'press-notes': pressNotes, 'press-bubble': pressBubble, 'press-to-top': pressToTop, 'bad-arguments': badArguments, 'parallel-threads': parallelThreads, 'new-surface': newSurface, 'exo-block': exoBlock, parallel, opening, 'one-page': onePage, 'exo-block-own-page': exoBlockOwnPage, 'exo-block-sent-page': exoBlockSentPage, 'second-bundle': secondBundle, 'input-floats': inputFloats, 'auto-name': autoName, rename, 'activity-line': activityLine, 'activity-block': activityBlock, 'reply-through-page': replyThroughPage, 'page-markdown': pageMarkdown, 'page-text-whole': pageTextWhole, 'page-quirks': pageQuirks };
+// #337 (spec pages-and-activity E12, acceptance-exo-block-markdown): the person asks for a summary; the scripted model draws
+// a page and ends its turn with words holding a heading, a bulleted list, a link and a table (test/exo-block-markdown.ts).
+// What the Exo block shows of them, as elements, against the fixture's literal expectations, and any Markdown mark left.
+async function exoBlockMarkdown() {
+  const f = await liveFixture();
+  writeFileSync(join(f.optchatHome, 'answers.json'), JSON.stringify(WORDS_ANSWERS));
+  const ownerProcess = await owner(f), host = bridge(f);
+  f.provider.deliver = (threadId, text) => { host.send(threadId, text); };
+  const { kit, app, close } = await renderedApp(), { fireEvent } = kit.testing;
+  const view = kit.renderSlot(required(app.navPanels.find(p => p.path === 'surface'), 'Expected the surface panel'), { subPath: '' }, { rpc: f.rpc });
+  const block = () => view.container.querySelector('section[aria-label="Exo"]'), words = () => exoReply(view.container), input = () => view.container.querySelector('form[aria-label="Message Exo"] textarea');
+  const until = waiter(() => `Exo's words ${JSON.stringify(words()?.innerHTML ?? null)}`);
+  try {
+    const start = await host.start('primary'); if (start.error) throw new Error(start.error.message);
+    await until('the input', () => !!input() && !control(input()).disabled);
+    fireEvent.change(required(input(), 'Expected the message input'), { target: { value: WORDS_ASK } }); fireEvent.click(view.getByRole('button', { name: 'Send' }));
+    console.log(`sent ${JSON.stringify(WORDS_ASK)}; the scripted model draws ${JSON.stringify(WORDS_PAGE)} and ends its turn with Markdown words`);
+    await until('the turn to end with its words drawn', () => block()?.querySelector('[role="status"]') === null && !!words()?.querySelector('table'));
+    const shown = required(words(), "Expected Exo's words"), found = readWords(shown);
+    console.log(`bubble: ${JSON.stringify(block()?.querySelector('[data-exo-said]')?.textContent ?? null)}`);
+    let ok = true;
+    for (const key of ['heading', 'items', 'link', 'table'] as const) {
+      const as = JSON.stringify(found[key]) === JSON.stringify(WORDS_EXPECTED[key]);
+      console.log(`${`${key}:`.padEnd(9)} ${JSON.stringify(found[key])}; as expected: ${as ? 'yes' : 'NO'}`);
+      ok &&= as;
+    }
+    const left = wordsMarked(shown.textContent);
+    console.log(`Exo's words: ${JSON.stringify(shown.textContent)}; Markdown marks shown: ${left ? 'SOME' : 'none'}`);
+    ok &&= !left;
+    console.log(ok ? 'exo-block-markdown: ok' : 'exo-block-markdown: FAILED');
+    if (!ok) throw new Error('exo-block-markdown failed');
+  } finally {
+    view.unmount(); close();
+    const pis = f.piRuns().map(r => r.pid); for (const pid of pis) reapOnExit(pid);
+    const ended = (c: ChildProcess) => c.exitCode !== null || c.signalCode !== null;
+    const alive = (pid: number) => { try { process.kill(pid, 0); return true; } catch (e) { return !(e instanceof Error && 'code' in e && e.code === 'ESRCH'); } };
+    for (const child of [host.child, ownerProcess]) child.kill('SIGTERM');
+    if (await settled(() => ended(host.child) && ended(ownerProcess) && !pis.some(alive), 15000)) rmSync(f.root, { recursive: true, force: true });
+    else { console.error(`fixture processes still running; fixture kept at ${f.root}`); process.exitCode = 1; }
+  }
+}
+
+const SCENARIOS: Record<string, () => Promise<void>> = { 'model-routing': modelRouting, 'sidebar-layout': sidebarLayout, 'first-run': firstRun, settings, 'one-tab': oneTab, 'press-notes': pressNotes, 'press-bubble': pressBubble, 'press-to-top': pressToTop, 'bad-arguments': badArguments, 'parallel-threads': parallelThreads, 'new-surface': newSurface, 'exo-block': exoBlock, parallel, opening, 'one-page': onePage, 'exo-block-own-page': exoBlockOwnPage, 'exo-block-sent-page': exoBlockSentPage, 'second-bundle': secondBundle, 'input-floats': inputFloats, 'auto-name': autoName, rename, 'activity-line': activityLine, 'activity-block': activityBlock, 'reply-through-page': replyThroughPage, 'page-markdown': pageMarkdown, 'page-text-whole': pageTextWhole, 'page-quirks': pageQuirks, 'exo-block-markdown': exoBlockMarkdown };
 const scenario = SCENARIOS[process.argv[2] ?? ''];
 if (!scenario) { console.error(`usage: demo/surfaces <${Object.keys(SCENARIOS).join('|')}>`); process.exit(2); }
 try { await scenario(); } catch (e) { console.error(e instanceof Error ? e.message : String(e)); process.exitCode = 1; }
