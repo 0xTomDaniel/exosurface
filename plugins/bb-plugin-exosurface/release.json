@@ -53,6 +53,7 @@
     "legacy/surface/src/local-config.ts",
     "legacy/surface/src/page-admission.ts",
     "legacy/surface/src/press-line.ts",
+    "legacy/surface/src/published-schema.ts",
     "legacy/surface/src/rewind-store.ts",
     "legacy/surface/src/settings.tsx",
     "legacy/surface/src/snapshot-format.ts",
@@ -696,7 +697,7 @@
     },
     {
       "path": "resources/provenance/workspace/plugins/bb-plugin-exosurface/legacy/surface/package.json",
-      "sha256": "8fb8f75f4d83c69ffcbbc463bafbca418ab67f16eee1988ef4a64dde1175e247"
+      "sha256": "7bf3c5850c0cadc0b4d202a23253192f0f54f36519c6a537363f4064571dbb96"
     },
     {
       "path": "resources/provenance/workspace/plugins/bb-plugin-exosurface/legacy/surface/vendor/zod3/zod-3.25.76-exosurface.1.tgz",
@@ -704,11 +705,11 @@
     },
     {
       "path": "resources/provenance/workspace/plugins/bb-plugin-exosurface/package.json",
-      "sha256": "2d19839b7172d9fe8a3e096a5ad5c23411ab2ed30118bf24c09e5d3647841ca3"
+      "sha256": "bc2a4e92475849a035b5ba24db3a7c47d8058fcd474d304136c9109882bf48d8"
     },
     {
       "path": "resources/provenance/workspace/pnpm-lock.yaml",
-      "sha256": "fe35c56ea0cc3e604034a387694b82d162f0d4680fcdbe950bc05a64f2bc95df"
+      "sha256": "f0ce6009fbb7a5a823521433f110a8facbedf44aa8ae18a5bc89251e03190d30"
     },
     {
       "path": "resources/provenance/workspace/pnpm-workspace.yaml",

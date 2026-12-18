@@ -3,7 +3,8 @@
 // @a2ui/web_core publishes) and Exo's catalog; a page stored in A2UI v0.9.1 reads as 1.0 and stays exactly as stored.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { cpSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { pathToFileURL } from 'node:url';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { drawPages, readPages } from '../src/pages.ts';
@@ -81,4 +82,22 @@ void test('a change written the v0.9.1 way is admitted and stored as A2UI 1.0', 
   assert.deepEqual(isCurrent(delta.messages), ['ok', 'ok', 'ok']);
   assert.deepEqual(isCurrent(next.messages), ['ok', 'ok', 'ok']);
   assert.deepEqual(delta.messages[1], { version: '1.0', updateComponents: { surfaceId: 'plan', components: [{ id: 'root', component: 'Column', children: ['t'] }, { id: 't', component: 'Text', text: '## Plan' }] } });
+});
+
+// The owner's page store takes the same pre-storage check, in the source and in the relocated owner build (dist copied away
+// from every node_modules, as released): a page the snapshot format can write but Exo's catalog refuses (a meter with no
+// label) is refused, the stored page file unchanged.
+const unlabelled = '- region "Stock" [ref=stock]:\n  - meter "" [ref=left]: 3 tins';
+void test('the owner page store refuses a page invalid against the published schema and Exo\'s catalog; the stored file is unchanged', async t => {
+  const relocated = mkdtempSync(join(tmpdir(), 'exo-page-messages-dist-'));fixtureCleanup(t, relocated);
+  cpSync(join(import.meta.dirname, '../dist'), join(relocated, 'dist'), { recursive: true });writeFileSync(join(relocated, 'package.json'), '{"type":"module"}');
+  const built = z.object({ drawPages: z.function() }).parse(await import(pathToFileURL(join(relocated, 'dist/pages.js')).href)) as { drawPages: typeof drawPages };
+  for (const draw of [drawPages, built.drawPages]) {
+    const state = mkdtempSync(join(tmpdir(), 'exo-page-messages-'));fixtureCleanup(t, state);
+    draw(state, { baseRevision: 0, mutationId: 'draw', snapshot: page });
+    const before = readFileSync(join(state, 'current-pages.json'), 'utf8');
+    assert.throws(() => draw(state, { baseRevision: 1, mutationId: 'bad', snapshot: unlabelled }), /not valid A2UI 1\.0 for Exo's catalog: Metric left\/label must NOT have fewer than 1 characters\. Nothing was changed\./);
+    assert.equal(readFileSync(join(state, 'current-pages.json'), 'utf8'), before);
+    assert.deepEqual(isCurrent(required(readPages(state), 'the read pages').snapshot.messages), ['ok', 'ok', 'ok']);
+  }
 });

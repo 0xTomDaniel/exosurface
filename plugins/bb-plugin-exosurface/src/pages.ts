@@ -5,6 +5,7 @@ import { createHash } from 'node:crypto';
 import { createExclusive, load, save } from './store.ts';
 import { changeMessages, type Edit } from './snapshot-format.ts';
 import { currentMessages } from './page-messages.ts';
+import { checkPageMessages } from './page-schema.ts';
 import { moduleIds, moduleNodes, moduleData, isInput, type Snapshot, type InputNode, type ButtonNode, type Component, type Message } from './snapshot-data.ts';
 export const MAX_PAGE_BYTES=1024*1024, MAX_TEXT_BYTES=512*1024;
 export type InputValue=string|number|boolean|string[];
@@ -127,11 +128,11 @@ function mutate(state:string,kind:'draw'|'edit'|'press',args:PageDraw|PageEdit|P
    if(Buffer.byteLength(message)>MAX_TEXT_BYTES)throw Error('Button payload exceeds 512KiB; nothing changed');
   }
  }
- const revision=args.baseRevision+1;snapshot.revision=revision;checkSnapshot(snapshot);
+ const revision=args.baseRevision+1;snapshot.revision=revision;checkSnapshot(snapshot);checkPageMessages(snapshot.messages);
  const next:PageDocument={schema:'exosurface-pages/0',revision,snapshot,receipts:[...(current?.receipts??[]).slice(-127),{id:args.mutationId,kind,hash,revision,...(kind==='press'?{dispatch:'pending' as const}:{})}]};
  pageBudget(next);save(file(state),next);return {revision,duplicate:false,...(message?{message}:{})};
  });}
 export const drawPages=(s:string,a:PageDraw)=>mutate(s,'draw',a);
 export const editPages=(s:string,a:PageEdit)=>mutate(s,'edit',a);
 export const pressPages=(s:string,a:PagePress)=>mutate(s,'press',a);
-export function markPress(state:string,id:string,dispatch:'sent'|'unknown'){locked(state,()=>{const d=readPages(state);const receipt=d?.receipts.find(r=>r.id===id&&r.kind==='press');if(!d||!receipt)throw Error('Missing press receipt');receipt.dispatch=dispatch;save(file(state),d);});}
+export function markPress(state:string,id:string,dispatch:'sent'|'unknown'){locked(state,()=>{const d=readPages(state);const receipt=d?.receipts.find(r=>r.id===id&&r.kind==='press');if(!d||!receipt)throw Error('Missing press receipt');receipt.dispatch=dispatch;checkPageMessages(d.snapshot.messages);save(file(state),d);});}
