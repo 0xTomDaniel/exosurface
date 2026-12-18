@@ -89,7 +89,7 @@ A surface's thread, in time order, across all of its pages: what the person sent
 _Avoid_: chat history, transcript, page history (pages moved off the surface)
 
 **Version**:
-A page as it was after one change. Every version is kept; the conversation's history of pages is append-only.
+A page as it was after one change. Every version is kept, under one identity that never changes; the conversation's history of pages is append-only.
 _Avoid_: snapshot (that is the format), revision (that is the whole surface's counter)
 
 **Page history**:
