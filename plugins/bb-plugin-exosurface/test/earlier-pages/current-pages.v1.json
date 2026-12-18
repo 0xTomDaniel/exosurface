@@ -1,0 +1,103 @@
+{
+  "schema": "exosurface-pages/0",
+  "revision": 1,
+  "snapshot": {
+    "revision": 1,
+    "messages": [
+      {
+        "version": "v0.9.1",
+        "createSurface": {
+          "surfaceId": "trip",
+          "catalogId": "urn:exosurface:catalog:exo-visual:v1"
+        }
+      },
+      {
+        "version": "v0.9.1",
+        "updateComponents": {
+          "surfaceId": "trip",
+          "components": [
+            {
+              "id": "root",
+              "component": "Column",
+              "children": [
+                "title",
+                "intro",
+                "n1",
+                "tb2",
+                "traveller"
+              ]
+            },
+            {
+              "id": "title",
+              "component": "Text",
+              "text": "Lisbon trip",
+              "variant": "h2"
+            },
+            {
+              "id": "intro",
+              "component": "Text",
+              "text": "We fly out on **Friday** morning."
+            },
+            {
+              "id": "n1",
+              "component": "Callout",
+              "title": "Packing",
+              "tone": "caution",
+              "text": "Bring the plug adapter."
+            },
+            {
+              "id": "tb2",
+              "component": "Table",
+              "caption": "Budget",
+              "columns": [
+                "Item",
+                "Cost"
+              ],
+              "rows": [
+                {
+                  "cells": [
+                    "Hotel",
+                    "420 EUR"
+                  ]
+                },
+                {
+                  "cells": [
+                    "Food",
+                    "180 EUR"
+                  ]
+                }
+              ]
+            },
+            {
+              "id": "traveller",
+              "component": "TextField",
+              "label": "Traveller",
+              "value": {
+                "path": "/traveller"
+              },
+              "variant": "shortText"
+            }
+          ]
+        }
+      },
+      {
+        "version": "v0.9.1",
+        "updateDataModel": {
+          "surfaceId": "trip",
+          "path": "/",
+          "value": {
+            "traveller": "Ada Lovelace"
+          }
+        }
+      }
+    ]
+  },
+  "receipts": [
+    {
+      "id": "m1",
+      "kind": "draw",
+      "hash": "ba0442e2ba09305b37d770a0979d864a16fe4f16b8e33470457ce9f178bff226",
+      "revision": 1
+    }
+  ]
+}
