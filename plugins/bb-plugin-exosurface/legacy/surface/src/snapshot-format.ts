@@ -3,7 +3,7 @@
 // `- /prop: value` child lines for extra properties). The agent draws, reads,
 // remembers and edits the canvas in this one language; code translates to and
 // from standard A2UI for the renderer. Parsed line by line, not as YAML, so text
-// after `: ` needs no quoting (use \n for a line break, \| for a literal pipe in rows).
+// after `: ` needs no quoting (use \n for a line break, \\ for a backslash, \| for a literal pipe in rows).
 import {EXO_CATALOG} from './exo-catalog.ts';
 import {moduleIds,moduleNodes,moduleData,atPath,checkPath,boundPath,offeredContext,prop as member,list,MAX_SENDS,type Snapshot,type PageComponent} from './workspace.ts';
 import {isInput,type Component,type StackNode,type ListNode,type CardNode,type DisclosureNode,type TabsNode,type Message,type CreateSurface,type DataModel} from '../../../src/snapshot-data.ts';
@@ -11,7 +11,7 @@ import {surfaceTitle} from './stage.ts';
 
 export const SNAPSHOT_FORMAT=`Exosurface snapshot format — one line per component, modelled on Playwright aria snapshots:
   - role "name" [attr] [attr=value]: inline text
-Indentation (2 spaces) nests children. Quote names with JSON escaping (an attribute value may be quoted the same way: [when="Thu AM"]); text after ": " is literal to the end of the line (markdown allowed in every block's text, quoted names included: table cells and captions, timeline and flow labels, figure captions; input labels and page titles stay plain; \\n for a line break). [ref=id] gives a stable id (letters, digits, _ -); refs are unique within a page and are how you edit later. Lines you write without a ref get one assigned (you'll see it in the surface outline). "- /prop: value" child lines set extra properties.
+Indentation (2 spaces) nests children. Quote names with JSON escaping (an attribute value may be quoted the same way: [when="Thu AM"]); text after ": " is literal to the end of the line (markdown allowed in every block's text, quoted names included: table cells and captions, timeline and flow labels, figure captions; input labels and page titles stay plain; spaces kept as written, \\n for a line break, \\\\ for a backslash). [ref=id] gives a stable id (letters, digits, _ -); refs are unique within a page and are how you edit later. Lines you write without a ref get one assigned (you'll see it in the surface outline). "- /prop: value" child lines set extra properties.
 One page per top-level line:  - region "Page title" [ref=page_id]:
 Roles:
   heading "Text" [level=1|2|3]                     (default level 2)
@@ -68,11 +68,12 @@ function fields(line:string,start:number,quoted:boolean){
  const tail=/\s*(?::(?:\s(.*))?)?$/y;
  tail.lastIndex=at;
  const suffix=tail.exec(line);
- return suffix?{attrs,text:suffix[1]?.trim()}:undefined;
+ return suffix?{attrs,text:suffix[1]}:undefined;
 }
 const ID=/^[a-zA-Z0-9_-]{1,80}$/;
-const unescapeText=(s:string)=>s.replace(/\\n/g,'\n');
-const escapeText=(s:string)=>s.replace(/\r?\n/g,'\\n');
+// Text is literal to the line's end, its spaces included; \n is a line break and \\ a backslash, so a typed backslash-n reads back as typed.
+const unescapeText=(s:string)=>s.replace(/\\([\\n])/g,(_,c:string)=>c==='n'?'\n':'\\');
+const escapeText=(s:string)=>s.replace(/\\/g,'\\\\').replace(/\r?\n/g,'\\n');
 // A value that would not read back as itself bare (a quote, bracket, backslash, control character, outer space, empty).
 const UNSAFE_BARE=/^$|^\s|\s$|["[\]\\\u0000-\u001f\u2028\u2029]/;
 
@@ -80,7 +81,7 @@ function parseLines(src:string,base=0):Line[]{
  const roots:Line[]=[],stack:Line[]=[];
  src.replace(/\r/g,'').split('\n').forEach((raw,i)=>{
   if(!raw.trim()||raw.trim().startsWith('#'))return;
-  const line=raw.trim(),indent=/^ */.exec(raw)![0].length,m=HEAD.exec(line);
+  const line=raw.trimStart(),indent=/^ */.exec(raw)![0].length,m=HEAD.exec(line);
   const rest=m&&(fields(line,m[0].length,false)??fields(line,m[0].length,true));
   if(!m||!rest)throw Error(`line ${String(base+i+1)}: expected "- role \\"name\\" [attrs]: text", got: ${raw.trim().slice(0,80)}`);
   const node:Line={depth:indent,role:m[1],name:m[2]!==undefined?JSON.parse(`"${m[2]}"`):undefined,attrs:rest.attrs,text:rest.text?unescapeText(rest.text):undefined,children:[],at:base+i+1};

@@ -7,15 +7,16 @@ import {validateSnapshot} from '../legacy/surface/src/workspace.ts';
 // The oracle: main's line reading, copied verbatim from 45d3881
 // plugins/bb-plugin-exosurface/legacy/surface/src/snapshot-format.ts lines 41, 43 and 53-54 (HEAD, unescapeText, the
 // attribute loop and the node's name and text), returning instead of building a tree. One change, types only: k='' (split
-// always yields a first element).
+// always yields a first element). #340 (page-messages#acceptance-value-fidelity) changes the text alone: kept to the line's
+// end, its spaces included, \n a line break and \\ a backslash.
 const HEAD=/^-\s+(\/?[a-z][a-z-]*)(?:\s+"((?:[^"\\]|\\.)*)")?((?:\s*\[[^\]]*\])*)\s*(?::(?:\s(.*))?)?$/;
-const unescapeText=(s:string)=>s.replace(/\\n/g,'\n');
+const unescapeText=(s:string)=>s.replace(/\\([\\n])/g,(_,c:string)=>c==='n'?'\n':'\\');
 function mainLine(raw:string){
- const m=HEAD.exec(raw.trim());
+ const m=HEAD.exec(raw.trimStart());
  if(!m)throw Error('main rejects the line');
  const attrs:Record<string,string|true>={};
  for(const a of (m[3]??'').match(/\[[^\]]*\]/g)??[]){const [k='',...v]=a.slice(1,-1).split('=');attrs[k.trim()]=v.length?v.join('=').trim():true;}
- return {role:m[1],name:m[2]!==undefined?JSON.parse(`"${m[2]}"`) as string:undefined,attrs,text:m[4]?.trim()?unescapeText(m[4].trim()):undefined};
+ return {role:m[1],name:m[2]!==undefined?JSON.parse(`"${m[2]}"`) as string:undefined,attrs,text:m[4]?unescapeText(m[4]):undefined};
 }
 /** Exactly one valid JSON string (RFC 8259, as JSON.parse reads it). */
 const jsonString=(s:string)=>{if(!s.startsWith('"'))return false;try{return typeof JSON.parse(s)==='string';}catch{return false;}};

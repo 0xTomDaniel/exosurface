@@ -52,6 +52,7 @@ Offline-provable: the scenario drives the feature on the real plugin code; "file
 | [exo-block-markdown](./exo-block-markdown.md) (file) | `acceptance-exo-block-markdown` | `exo-block-markdown` | `legacy/surface/src/exo-turn.tsx` (`ClosingWords`) |
 | [page-text-whole](./page-text-whole.md) (file) | `acceptance-page-text-whole` | `page-text-whole` | `legacy/surface/src/exo-components.tsx` (Flow), `legacy/surface/lib/exo-theme.ts` (styles); painted in headless Chrome |
 | Page quirks (#287 items 3 and 4: quoted timeline times, table highlight) | none (rule: owner ruling on #287, ticket #321) | `page-quirks` | `legacy/surface/src/snapshot-format.ts` (attribute values), `legacy/surface/src/exo-components.tsx` (Timeline, Table) |
+| [literal-input](./literal-input.md) (file) | `page-messages#acceptance-value-fidelity` | `literal-input` | `legacy/surface/src/snapshot-format.ts` (text escaping, read and change) |
 | Input floats over the page (computed styles only) | `acceptance-input-floats` | `input-floats` | `legacy/surface/src/exo-turn.tsx` (input form), `legacy/surface/lib/exo-theme.ts` (styles) |
 | Surface auto-name (fake namer model over HTTP) | `acceptance-auto-name` | `auto-name` | `legacy/primary/src/surface-name.ts`, `legacy/primary/src/local-config.ts` |
 | Rename | `acceptance-rename` | `rename` | `legacy/surface/src/surface-rename.tsx`, `legacy/primary/server.ts` (`thread_rename`) |

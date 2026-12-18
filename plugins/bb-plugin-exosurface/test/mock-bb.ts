@@ -146,6 +146,18 @@ export default function optchat(pi){
      const toolCall={type:'toolCall',id:'call_'+Date.now(),name:'update_exosurface',arguments:z.json().parse(JSON.parse(call.slice(6)))};
      message.content.push(toolCall);message.stopReason='toolUse';stream.push({type:'toolcall_start',contentIndex:0,partial:message});stream.push({type:'toolcall_end',contentIndex:0,toolCall,partial:message});
      stream.push({type:'done',reason:'toolUse',message});stream.end();return;}
+    // "rewrite <ref>" (said, or scripted in answers.json) reads page <ref> with read_exosurface, writes it back unchanged:
+    // update_exosurface with exactly the snapshot text read, at the revision read, then ends with "Rewritten as read.". The
+    // person's message is the one before the pages extension's note of their page edits, when there is one.
+    const asked=messages.filter(m=>m.role==='user').map(textOf).filter(t=>!/ changed pages on the surface since your last turn/.test(t)).at(-1)??'';
+    const rewrite=[said,script,asked,existsSync(answers)?z.record(z.string(),z.string()).parse(JSON.parse(readFileSync(answers,'utf8')))[asked]:undefined].map(s=>typeof s==='string'?/^rewrite ([a-z_]+)$/.exec(s):null).find(Boolean),before=messages.at(-1);
+    if(rewrite&&(before?.role==='user'||before?.role==='toolResult'&&before.toolName==='read_exosurface')){
+     const read=before.role==='user'?null:textOf(before),revision=read?/^Revision (\\d+)\\./.exec(read):null;
+     const toolCall=read?{type:'toolCall',id:'rewrite_'+Date.now(),name:'update_exosurface',arguments:{baseRevision:Number(revision?.[1]),snapshot:read.slice(read.indexOf('\\n')+1)}}:{type:'toolCall',id:'read_'+Date.now(),name:'read_exosurface',arguments:{page:rewrite[1]}};
+     message.content.push(toolCall);message.stopReason='toolUse';stream.push({type:'toolcall_start',contentIndex:0,partial:message});stream.push({type:'toolcall_end',contentIndex:0,toolCall,partial:message});
+     stream.push({type:'done',reason:'toolUse',message});stream.end();return;}
+    if(rewrite&&before?.role==='toolResult'){const text='Rewritten as read.',at=message.content.push({type:'text',text})-1;stream.push({type:'text_start',contentIndex:at,partial:message});stream.push({type:'text_delta',contentIndex:at,delta:text,partial:message});
+     stream.push({type:'text_end',contentIndex:at,content:text,partial:message});stream.push({type:'done',reason:'stop',message});stream.end();return;}
     if(said.startsWith('hold:'))for(const end=Date.now()+60000;!existsSync(join(process.env.OPTCHAT_HOME,'release',name))&&Date.now()<end;)await sleep(25);
     if(said.replace(/^hold: /,'').startsWith('fail:')){message.stopReason='error';message.errorMessage='This model does not support that setting.';stream.push({type:'error',reason:'error',error:message});stream.end();return;}
     if(said.includes('together')){mkdirSync(turns,{recursive:true});writeFileSync(join(turns,name),'');for(const end=Date.now()+5000;readdirSync(turns).length<2&&Date.now()<end;)await sleep(50);}
