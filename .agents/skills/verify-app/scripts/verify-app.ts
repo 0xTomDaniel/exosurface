@@ -20,7 +20,8 @@ const REPO = path.resolve(SCRIPT_DIR, "../../../..");
 const CONTRACT = path.join(REPO, "qc.toml");
 const PLUGIN = path.join(REPO, "plugins", "bb-plugin-exosurface");
 /** Each mapped feature with a drive, and the demo/surfaces scenario it runs (features/<feature>.md). */
-const FEATURES: Record<string, string> = { "model-routing": "model-routing", "new-surface": "new-surface", "exo-block-sent-page": "exo-block-sent-page", "exo-block-own-page": "exo-block-own-page", "reply-through-page": "reply-through-page", "page-markdown": "page-markdown", "page-text-whole": "page-text-whole", "exo-block-markdown": "exo-block-markdown", "literal-input": "literal-input", "current-page": "current-page", "earlier-pages": "earlier-pages", "earlier-version": "earlier-pages", "stored-untouched": "earlier-pages", "earlier-page-press": "earlier-actions", "earlier-kept-refresh": "earlier-actions", "version-read": "version-read" };
+const FEATURES: Record<string, string> = { "model-routing": "model-routing", "new-surface": "new-surface", "exo-block-sent-page": "exo-block-sent-page", "exo-block-own-page": "exo-block-own-page", "reply-through-page": "reply-through-page", "page-markdown": "page-markdown", "page-text-whole": "page-text-whole", "exo-block-markdown": "exo-block-markdown", "literal-input": "literal-input", "current-page": "current-page", "earlier-pages": "earlier-pages", "earlier-version": "earlier-pages", "stored-untouched": "earlier-pages", "earlier-page-press": "earlier-actions", "earlier-kept-refresh": "earlier-actions", "version-read": "version-read",
+  "table-formatting": "accessible-page", "flow-whole-text": "accessible-page", "field-name": "accessible-page", "button-name": "accessible-page" };
 /** One scenario's wall-clock bound, then the wait for its process group to be gone once it exited. */
 const CASE_SECONDS = 300;
 const GROUP_GONE_SECONDS = 15;
@@ -472,7 +473,7 @@ async function driveNewSurface(s: State): Promise<boolean> {
 
 /**
  * The stdout lines a page-association scenario must print, besides exit 0 (features/exo-block-sent-page.md,
- * features/exo-block-own-page.md, features/reply-through-page.md, features/page-markdown.md, features/page-text-whole.md, features/exo-block-markdown.md, features/literal-input.md, features/current-page.md, features/earlier-pages.md, features/earlier-version.md, features/stored-untouched.md, features/earlier-page-press.md, features/earlier-kept-refresh.md, features/version-read.md). Each scenario checks its own facts and exits non-zero when one fails.
+ * features/exo-block-own-page.md, features/reply-through-page.md, features/page-markdown.md, features/page-text-whole.md, features/exo-block-markdown.md, features/literal-input.md, features/current-page.md, features/earlier-pages.md, features/earlier-version.md, features/stored-untouched.md, features/earlier-page-press.md, features/earlier-kept-refresh.md, features/version-read.md, features/table-formatting.md, features/flow-whole-text.md, features/field-name.md, features/button-name.md). Each scenario checks its own facts and exits non-zero when one fails.
  */
 const SCENARIO_LINES: Record<string, string[]> = {
   "model-routing": [
@@ -525,6 +526,27 @@ const SCENARIO_LINES: Record<string, string[]> = {
     "heading as a heading, bold words in bold, no Markdown marks: yes",
     "page versions stored: 2",
     "current-page: ok",
+  ],
+  "table-formatting": [
+    "table shows the words in bold, no asterisks: yes",
+    "accessible-page: ok",
+  ],
+  "flow-whole-text": [
+    "flow \"Hall day, in order\": 4 steps",
+    "flow \"Hall day, top down\": 4 steps",
+    "every step shows its whole label and detail: yes",
+    "accessible-page: ok",
+  ],
+  "field-name": [
+    "focus on the text field: the screen reader reads {\"role\":\"textbox\",\"name\":\"Volunteer name\"}; its label: yes",
+    "accessible-page: ok",
+  ],
+  "button-name": [
+    "focus on the button: the screen reader reads {\"role\":\"button\",\"name\":\"Add to the rota\"}; its label: yes",
+    "focused button looks like a button: yes; in Exo's outlined button look: yes",
+    "caption, card and selected chip in Exo's look: yes",
+    "every Exo block read by its title, caption or summary: yes",
+    "accessible-page: ok",
   ],
   "version-read": [
     "earlier v0.9.1 version 3, complete with its blocks, labels and values, none of the later edits: yes",
