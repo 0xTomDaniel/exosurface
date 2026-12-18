@@ -13,7 +13,7 @@ Drive criterion: `pages-and-activity#acceptance-exo-block-markdown`
 
 ## How to get to it (user POV)
 
-- In BB: open a surface after Exo ended a turn with words holding Markdown; the words show formatted, as page text would, under the page's title.
+- In BB: open a surface after Exo ended a turn with words holding Markdown; the words show formatted, as page text would: under the page's title, or in the Exo block on a page without one.
 - On this box (no BB): `plugins/bb-plugin-exosurface/demo/surfaces exo-block-markdown` renders the panel (`legacy/surface/app.tsx`) and the Exo block (`legacy/surface/src/exo-turn.tsx`, `ClosingWords`: the page's renderer `@a2ui/markdown-it`, sanitized) on the real `exo_send`/`exo_block` RPCs and the release owner's Pi.
 
 ## Driving it with verify-app
