@@ -115,3 +115,22 @@ void test('rule (#287 item 3): a quoted-looking time with an invalid escape read
 void test('rule (#287 item 3): a whole quoted time with an invalid escape reads verbatim through redraw',()=>{
  assert.deepEqual(timeline(drawnItem(String.raw`[when="Sat\Sun"]: d`)).items,[{label:'Inspect',when:String.raw`"Sat\Sun"`,detail:'d'}]);
 });
+
+// #340 (spec page-messages#acceptance-value-fidelity): what a person typed in a multiline input, read as Exo reads the page
+// and written back unchanged. Expected: the literal characters typed (two outer spaces at each end, a backslash then n, a line
+// break), and in a paragraph beside it the same.
+void test('page-messages#acceptance-value-fidelity: a typed value with outer spaces, a literal \\n and a line break survives read and unchanged write',()=>{
+ const typed='  Line one ends with \\n literally\nLine two  ';
+ const page=validateSnapshot({revision:1,messages:[
+  {version:'v0.9.1',createSurface:{surfaceId:'notes',catalogId:EXO_CATALOG}},
+  {version:'v0.9.1',updateComponents:{surfaceId:'notes',components:[{id:'root',component:'Column',children:['said','box']},{id:'said',component:'Text',text:typed},{id:'box',component:'TextField',label:'Notes',value:{path:'/box'},variant:'longText'}]}},
+  {version:'v0.9.1',updateDataModel:{surfaceId:'notes',path:'/',value:{box:typed}}}]});
+ const read=surfaceSnapshot(page,'notes');
+ assert.equal(read.split('\n').length,3,read);
+ const {messages}=changeMessages(page,{snapshot:read});
+ const written=applyDelta(page,{baseRevision:1,revision:2,messages});
+ assert.deepEqual(snapshotToA2ui(read).flatMap(m=>'updateDataModel' in m?[m.updateDataModel.value]:[]),[{box:typed}]);
+ assert.equal(surfaceSnapshot(written,'notes'),read);
+ const text=snapshotToA2ui(read).flatMap(m=>'updateComponents' in m?m.updateComponents.components:[]).find(c=>c.id==='said');
+ assert.deepEqual(text&&'text' in text?text.text:undefined,typed);
+});

@@ -1714,7 +1714,57 @@ async function currentPage() {
   }
 }
 
-const SCENARIOS: Record<string, () => Promise<void>> = { 'model-routing': modelRouting, 'sidebar-layout': sidebarLayout, 'first-run': firstRun, settings, 'one-tab': oneTab, 'press-notes': pressNotes, 'press-bubble': pressBubble, 'press-to-top': pressToTop, 'bad-arguments': badArguments, 'parallel-threads': parallelThreads, 'new-surface': newSurface, 'exo-block': exoBlock, parallel, opening, 'one-page': onePage, 'exo-block-own-page': exoBlockOwnPage, 'exo-block-sent-page': exoBlockSentPage, 'second-bundle': secondBundle, 'input-floats': inputFloats, 'auto-name': autoName, rename, 'activity-line': activityLine, 'activity-block': activityBlock, 'reply-through-page': replyThroughPage, 'page-markdown': pageMarkdown, 'page-text-whole': pageTextWhole, 'page-quirks': pageQuirks, 'exo-block-markdown': exoBlockMarkdown, 'current-page': currentPage };
+// #340 (spec page-messages, acceptance-value-fidelity): the person types into a multiline input on a page, with two spaces at
+// each end, a backslash followed by n and a line break; the scripted model (test/mock-bb.ts "rewrite <ref>") reads the page with
+// read_exosurface and writes back exactly the snapshot text it read. What Exo read and wrote, and what the input holds after.
+const rewriteCall = z.object({ type: z.literal('message'), message: z.object({ role: z.literal('assistant'), content: z.array(z.union([
+  z.object({ type: z.literal('toolCall'), name: z.literal('update_exosurface'), arguments: z.object({ snapshot: z.string() }) }), z.object({ type: z.string() })])) }) });
+async function literalInput() {
+  const f = await liveFixture(), ask = 'Tidy my notes page', typed = '  Line one ends with \\n literally\nLine two  ';
+  writeFileSync(join(f.optchatHome, 'answers.json'), JSON.stringify({ [ask]: 'rewrite notes' }));
+  const ownerProcess = await owner(f), host = bridge(f);
+  f.provider.deliver = (threadId, text) => { host.send(threadId, text); };
+  const { kit, app, close } = await renderedApp(), { fireEvent } = kit.testing;
+  let view = kit.renderSlot(required(app.navPanels.find(p => p.path === 'surface'), 'Expected the surface panel'), { subPath: '' }, { rpc: f.rpc });
+  const box = () => view.container.querySelector('.exo-stage [data-surface] textarea'), input = () => view.container.querySelector('form[aria-label="Message Exo"] textarea');
+  const until = waiter(() => `input ${JSON.stringify(box() ? control(box()).value : null)}; Exo's words ${JSON.stringify(exoReply(view.container)?.textContent ?? null)}`);
+  const journal = () => { const file = f.piRuns()[0]?.sessionFile; return file && existsSync(file) ? readFileSync(file, 'utf8').trim().split('\n') : []; };
+  try {
+    const start = await host.start('primary'); if (start.error) throw new Error(start.error.message);
+    host.send('primary', `call: ${JSON.stringify({ baseRevision: 0, snapshot: '- region "Trip notes" [ref=notes]:\n  - textbox "Notes" [ref=box] [multiline]' })}`);
+    await until('the drawn notes input', () => !!box() && !control(box()).closest('[inert]'));
+    fireEvent.input(required(box(), 'Expected the notes input'), { target: { value: typed } });
+    console.log(`typed: ${JSON.stringify(typed)}`);
+    await until('the typed value saved', () => journal().some(l => l.includes('"canvas-edit"')));
+    await until('the input', () => !!input() && !control(input()).disabled);
+    fireEvent.change(required(input(), 'Expected the message input'), { target: { value: ask } }); fireEvent.click(view.getByRole('button', { name: 'Send' }));
+    await until('the rewrite and its words', () => exoReply(view.container)?.textContent.includes('Rewritten as read.') === true && journal().some(l => l.includes('"toolName":"update_exosurface"') && l.includes('Surface revision')));
+    const read = messages(required(f.piRuns()[0]?.sessionFile, 'Expected the Pi journal')).flatMap(m => m.role === 'toolResult' && m.toolName === 'read_exosurface' ? m.content.map(c => c.text ?? '') : []).join('');
+    const wrote = journal().flatMap(l => { const e = rewriteCall.safeParse(JSON.parse(l)); return e.success ? e.data.message.content.flatMap(c => 'arguments' in c ? [c.arguments.snapshot] : []) : []; }).at(-1);
+    const line = (s: string | undefined) => s?.split('\n').find(l => l.includes('textbox')) ?? null, unchanged = wrote !== undefined && read.slice(read.indexOf('\n') + 1) === wrote;
+    console.log(`Exo read:  ${JSON.stringify(line(read))}`);
+    console.log(`Exo wrote: ${JSON.stringify(line(wrote))}; the snapshot it read, unchanged: ${unchanged ? 'yes' : 'NO'}`);
+    // The panel opened afresh after the rewrite shows the committed page, not a field the person last typed into.
+    view.unmount(); view = kit.renderSlot(required(app.navPanels.find(p => p.path === 'surface'), 'Expected the surface panel'), { subPath: '' }, { rpc: f.rpc });
+    await until('the rewritten page, opened afresh', () => !!box());
+    const shown = control(box()).value, exact = shown === typed;
+    console.log(`input after the rewrite: ${JSON.stringify(shown)}`);
+    console.log(`leading spaces: ${shown.startsWith('  L') ? 'kept' : 'LOST'}; trailing spaces: ${shown.endsWith('two  ') ? 'kept' : 'LOST'}; backslash then n: ${shown.includes('\\n literally') ? 'kept' : 'LOST'}; line break: ${shown.split('\n').length === 2 ? 'kept' : 'LOST'}`);
+    console.log(`exactly the characters typed: ${exact ? 'yes' : 'NO'}`);
+    console.log(unchanged && exact ? 'literal-input: ok' : 'literal-input: FAILED');
+    if (!unchanged || !exact) throw new Error('literal-input failed');
+  } finally {
+    view.unmount(); close();
+    const pis = f.piRuns().map(r => r.pid); for (const pid of pis) reapOnExit(pid);
+    const ended = (c: ChildProcess) => c.exitCode !== null || c.signalCode !== null;
+    const alive = (pid: number) => { try { process.kill(pid, 0); return true; } catch (e) { return !(e instanceof Error && 'code' in e && e.code === 'ESRCH'); } };
+    for (const child of [host.child, ownerProcess]) child.kill('SIGTERM');
+    if (await settled(() => ended(host.child) && ended(ownerProcess) && !pis.some(alive), 15000)) rmSync(f.root, { recursive: true, force: true });
+    else { console.error(`fixture processes still running; fixture kept at ${f.root}`); process.exitCode = 1; }
+  }
+}
+
+const SCENARIOS: Record<string, () => Promise<void>> = { 'model-routing': modelRouting, 'sidebar-layout': sidebarLayout, 'first-run': firstRun, settings, 'one-tab': oneTab, 'press-notes': pressNotes, 'press-bubble': pressBubble, 'press-to-top': pressToTop, 'bad-arguments': badArguments, 'parallel-threads': parallelThreads, 'new-surface': newSurface, 'exo-block': exoBlock, parallel, opening, 'one-page': onePage, 'exo-block-own-page': exoBlockOwnPage, 'exo-block-sent-page': exoBlockSentPage, 'second-bundle': secondBundle, 'input-floats': inputFloats, 'auto-name': autoName, rename, 'activity-line': activityLine, 'activity-block': activityBlock, 'reply-through-page': replyThroughPage, 'page-markdown': pageMarkdown, 'page-text-whole': pageTextWhole, 'page-quirks': pageQuirks, 'exo-block-markdown': exoBlockMarkdown, 'literal-input': literalInput, 'current-page': currentPage };
 const scenario = SCENARIOS[process.argv[2] ?? ''];
 if (!scenario) { console.error(`usage: demo/surfaces <${Object.keys(SCENARIOS).join('|')}>`); process.exit(2); }
 try { await scenario(); } catch (e) { console.error(e instanceof Error ? e.message : String(e)); process.exitCode = 1; }

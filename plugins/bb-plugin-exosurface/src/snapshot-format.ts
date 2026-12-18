@@ -5,7 +5,7 @@
 // `- /prop: value` child lines for extra properties). The agent draws, reads,
 // remembers and edits the canvas in this one language; code translates to and
 // from standard A2UI for the renderer. Parsed line by line, not as YAML, so text
-// after `: ` needs no quoting (use \n for a line break, \| for a literal pipe in rows).
+// after `: ` needs no quoting (use \n for a line break, \\ for a backslash, \| for a literal pipe in rows).
 import {EXO_CATALOG} from './snapshot-data.ts';
 import {moduleIds,moduleNodes,moduleData,atPath,isInput,MAX_SENDS,type Snapshot,type Component,type StackNode,type ListNode,type CardNode,type DisclosureNode,type TabsNode,type Message,type CreateSurface,type DataModel} from './snapshot-data.ts';
 import {surfaceTitle} from './snapshot-stage.ts';
@@ -15,7 +15,7 @@ const heading=(level:number,text:string)=>`${'#'.repeat(level)} ${text}`;
 
 export const SNAPSHOT_FORMAT=`Exosurface snapshot format — one line per component, modelled on Playwright aria snapshots:
   - role "name" [attr] [attr=value]: inline text
-Indentation (2 spaces) nests children. Quote names with JSON escaping; text after ": " is literal to the end of the line (markdown allowed in text and notes; \\n for a line break). [ref=id] gives a stable id (letters, digits, _ -); refs are unique within a page and are how you edit later. Lines you write without a ref get one assigned (you'll see it in the surface outline). "- /prop: value" child lines set extra properties.
+Indentation (2 spaces) nests children. Quote names with JSON escaping; text after ": " is literal to the end of the line (markdown allowed in text and notes; spaces kept as written, \\n for a line break, \\\\ for a backslash). [ref=id] gives a stable id (letters, digits, _ -); refs are unique within a page and are how you edit later. Lines you write without a ref get one assigned (you'll see it in the surface outline). "- /prop: value" child lines set extra properties.
 One page per top-level line:  - region "Page title" [ref=page_id]:
 Roles:
   heading "Text" [level=1|2|3]                     (default level 2)
@@ -42,8 +42,9 @@ tone ∈ neutral|accent|good|caution|risk. Bounds: 64 components per page, depth
 export interface Line {depth:number;role:string;name?:string|undefined;attrs:Record<string,string|true>;text?:string|undefined;children:Line[];at:number}
 const HEAD=/^-\s+(\/?[a-z][a-z-]*)(?:\s+"((?:[^"\\]|\\.)*)")?((?:\s*\[[^\]]*\])*)\s*(?::(?:\s(.*))?)?$/;
 const ID=/^[a-zA-Z0-9_-]{1,80}$/;
-const unescapeText=(s:string)=>s.replace(/\\n/g,'\n');
-const escapeText=(s:string)=>s.replace(/\r?\n/g,'\\n');
+// Text is literal to the line's end, its spaces included; \n is a line break and \\ a backslash, so a typed backslash-n reads back as typed.
+const unescapeText=(s:string)=>s.replace(/\\([\\n])/g,(_,c:string)=>c==='n'?'\n':'\\');
+const escapeText=(s:string)=>s.replace(/\\/g,'\\\\').replace(/\r?\n/g,'\\n');
 
 export function parseLines(src:string,base=0):Line[]{
  if(new TextEncoder().encode(src).length>128*1024)throw Error('Snapshot text exceeds 128KiB; nothing changed');
@@ -52,12 +53,12 @@ export function parseLines(src:string,base=0):Line[]{
  src.replace(/\r/g,'').split('\n').forEach((raw,i)=>{
   if(!raw.trim()||raw.trim().startsWith('#'))return;
   if(raw.length>8192)throw Error('Snapshot line exceeds 8192 characters; nothing changed');
-  const indent=/^ */.exec(raw)![0].length,m=HEAD.exec(raw.trim());
+  const indent=/^ */.exec(raw)![0].length,m=HEAD.exec(raw.trimStart());
   if(indent>16||indent%2)throw Error('Snapshot indentation exceeds depth8 or is not two-space aligned');
   if(!m)throw Error(`line ${String(base+i+1)}: expected "- role \\"name\\" [attrs]: text", got: ${raw.trim().slice(0,80)}`);
   const attrs:Record<string,string|true>={};
   for(const a of (m[3]??'').match(/\[[^\]]*\]/g)??[]){const [k='',...v]=a.slice(1,-1).split('=');if(['__proto__','constructor','prototype'].includes(k.trim()))throw Error('Forbidden attribute');attrs[k.trim()]=v.length?v.join('=').trim():true;}
-  const node:Line={depth:indent,role:m[1]??'',name:m[2]!==undefined?String(JSON.parse(`"${m[2]}"`)):undefined,attrs,text:m[4]?.trim()?unescapeText(m[4].trim()):undefined,children:[],at:base+i+1};
+  const node:Line={depth:indent,role:m[1]??'',name:m[2]!==undefined?String(JSON.parse(`"${m[2]}"`)):undefined,attrs,text:m[4]?unescapeText(m[4]):undefined,children:[],at:base+i+1};
   while(stack.length&&stack.at(-1)!.depth>=indent)stack.pop();
   (stack.length?stack.at(-1)!.children:roots).push(node);stack.push(node);
  });
