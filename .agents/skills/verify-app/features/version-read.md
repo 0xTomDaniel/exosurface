@@ -15,7 +15,7 @@ Drive criterion: `page-messages#acceptance-read-earlier-version`
 ## How to get to it (user POV)
 
 - In BB: nothing on screen. Exo reads an earlier version of a page by its page ref and the revision a result named for it; what it receives is the complete page as it was then.
-- On this box (no BB): `plugins/bb-plugin-exosurface/demo/surfaces version-read` runs the real release owner and Pi, whose pages extension (`legacy/surface/src/workspace-extension.ts`, `read_exosurface` with `version`) reads the page history replayed from the session journal (`legacy/surface/src/canvas-history.ts`, `replayHistory`) through the snapshot format (`legacy/surface/src/snapshot-format.ts`, `readVersion`). The owner page store (`src/pages.ts`, `src/page-tools.ts`) keeps current pages only and is not driven.
+- On this box (no BB): `plugins/bb-plugin-exosurface/demo/surfaces version-read` runs the real release owner and Pi, whose pages extension (`legacy/surface/src/workspace-extension.ts`, `read_exosurface` with `version`) reads the page history replayed from the session journal (`legacy/surface/src/canvas-history.ts`, `replayHistory`) through the snapshot format (`legacy/surface/src/snapshot-format.ts`, `readVersion`). The owner page store keeps every committed revision as stored (`src/pages.ts`, `page-versions/<revision>.json`, copied before anything replaces it) and reads a version the same way (`src/page-tools.ts` `read_exosurface` `{page, version}`, `src/snapshot-format.ts` `readVersion`); this drive does not reach it (no page-store tools in the BB path), `test/version-read.test.ts` does.
 
 ## Driving it with verify-app
 
