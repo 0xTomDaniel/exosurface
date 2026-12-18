@@ -22,7 +22,7 @@ function closedValues(text:string,from:number){
  return {values,open};
 }
 
-// `{"version":"v0.9.1","updateComponents":{"surfaceId":"x","components":[` — surfaceId before components.
+// `{"version":"1.0","updateComponents":{"surfaceId":"x","components":[` — surfaceId before components.
 const PARTIAL_COMPONENTS=/^\{\s*(?:"version"\s*:\s*"([^"\\]*)"\s*,\s*)?"updateComponents"\s*:\s*\{\s*"surfaceId"\s*:\s*"([^"\\]+)"\s*,\s*"components"\s*:\s*\[/;
 
 export class StreamFrames {
@@ -36,7 +36,7 @@ export class StreamFrames {
   if(open>=0){
    const frame=this.text.slice(open),m=PARTIAL_COMPONENTS.exec(frame);
    if(m){const components=closedValues(frame,m[0].length).values;partial=components.length;
-    if(partial)messages.push({version:m[1]||'v0.9.1',updateComponents:{surfaceId:m[2],components}});}
+    if(partial)messages.push({version:m[1]||'1.0',updateComponents:{surfaceId:m[2],components}});}
   }
   // Progress = complete messages, then components of the one being written.
   const progress=frames.length*1000+partial;

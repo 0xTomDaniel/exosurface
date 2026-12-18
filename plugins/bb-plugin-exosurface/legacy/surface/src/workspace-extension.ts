@@ -9,6 +9,7 @@ import {HOME,save,MAIN_MODE,assertDeployment} from './state.ts';
 import {cloneTools,requirePresentationExperiment,restoredObserverMode} from './generation-policy.ts';
 import {PUBLICATION,UPDATE,RESET,moduleIds,validateSnapshot,applyDelta,prop,type Snapshot,type Delta} from './workspace.ts';
 import {StreamFrames,SnapshotStream} from './stream-frames.ts';
+import {admit} from './page-admission.ts';
 import {changeMessages,surfaceSnapshot,type Edit} from './snapshot-format.ts';
 import {describeEdits} from './canvas-memory.ts';
 import {versionsOf,replayHistory,archived,versionAt,versionSnapshot,retirement,type Version} from './canvas-history.ts';
@@ -83,7 +84,7 @@ export default function workspace(pi:ExtensionAPI){
   const source=message.content.flatMap(c=>c.type==='text'?[c.text]:[]).join('');if(createHash('sha256').update(source).digest('hex')!==r.sourceSha256)throw Error('Exact native source hash mismatch');
   const base=current,generation=epoch,surfaceId=observerSurface(current,observerArm?.surfaceId??offer?.surfaceId??'sightline_lab');observerId=r.runId;
   const turn=new ObserverTurn({id:r.runId,route:'sidecar',surfaceId,base,signal:AbortSignal.timeout(45000),fresh:()=>observerId===r.runId&&epoch===generation&&current===base,preview:messages=>{save(previewFile,{sessionId:ctx.sessionManager.getSessionId(),epoch,toolCallId:r.runId,baseRevision:r.baseRevision,messages});},update:s=>{observerStatus=s;materialize(ctx);}});observerTurn=turn;pi.appendEntry(OBS_RUN,{status:turn.status,sourceEntryId:r.sourceEntryId,sourceReplay:true});materialize(ctx);
-  try{turn.append(source,true);turn.sourceComplete();const result=await turn.finish('completed');if(result.delta){if(!turn.input.fresh())throw Error('Stale replay admission');const next=applyDelta(current,result.delta);pi.appendEntry(COMMIT,{runId:r.runId,source:'lossless-document-replay',sourceEntryId:r.sourceEntryId,sourceSha256:r.sourceSha256,delta:result.delta});current=next;updates.push(result.delta);while(updates.length>128||JSON.stringify(updates).length>512*1024)updates.shift();}observerStatus=result.status;pi.appendEntry(OBS_RUN,{...result,sourceEntryId:r.sourceEntryId,sourceReplay:true});}
+  try{turn.append(source,true);turn.sourceComplete();const result=await turn.finish('completed');if(result.delta){if(!turn.input.fresh())throw Error('Stale replay admission');const {delta:admitted,next}=admit(current,result.delta);result.delta=admitted;pi.appendEntry(COMMIT,{runId:r.runId,source:'lossless-document-replay',sourceEntryId:r.sourceEntryId,sourceSha256:r.sourceSha256,delta:result.delta});current=next;updates.push(result.delta);while(updates.length>128||JSON.stringify(updates).length>512*1024)updates.shift();}observerStatus=result.status;pi.appendEntry(OBS_RUN,{...result,sourceEntryId:r.sourceEntryId,sourceReplay:true});}
   finally{observerTurn=null;observerId=null;clearPreview();materialize(ctx);}
  }});
  pi.registerCommand('workspace-observer-cancel',{description:'Cancel only the exact observer run; no queue clearing',handler:async(args)=>{const id:unknown=JSON.parse(args),turn=observerTurn;if(!turn||turn.status.id!==id)throw Error('Observer run changed');turn.cancel();}});
@@ -98,7 +99,7 @@ export default function workspace(pi:ExtensionAPI){
  }});
  pi.on('agent_before_settle',async(e)=>{
   if(!observerTurn||e.continue)return;const turn=observerTurn,result=await turn.finish(e.outcome);if(observerTurn!==turn)return;if(result.delta&&!turn.input.fresh()){result.delta=undefined;result.status.phase='Failed — prior UI retained';result.status.error='Stale final observer admission';}const entries=[...e.entries];
-  if(result.delta){applyDelta(current,result.delta);entries.push({type:'custom',customType:COMMIT,data:{runId:turn.status.id,source:'generic-observer',delta:result.delta}});}
+  if(result.delta){result.delta=admit(current,result.delta).delta;entries.push({type:'custom',customType:COMMIT,data:{runId:turn.status.id,source:'generic-observer',delta:result.delta}});}
   entries.push({type:'custom',customType:OBS_RUN,data:result});return{entries};
  });
  // Exo answers through the page (spec pages-and-activity E11): an activity that would end with words and no page drawn or
@@ -179,8 +180,8 @@ export default function workspace(pi:ExtensionAPI){
  register({name:UPDATE,label:'Apply incremental A2UI messages',executionMode:'sequential',description:UPDATE_DESCRIPTION,promptSnippet:UPDATE_SNIPPET,promptGuidelines:UPDATE_GUIDELINES,parameters:Type.Object({baseRevision:Type.Integer({minimum:0}),messages:Type.Array(Type.Unknown(),{minItems:1,maxItems:32}),layout:Type.Optional(Type.Object({focus:Type.Optional(Type.String()),beside:Type.Optional(Type.Array(Type.String(),{maxItems:2})),columns:Type.Optional(Type.Integer({minimum:1,maximum:3})),wide:Type.Optional(Type.Array(Type.String(),{maxItems:8}))}))}),execute:async(id,args)=>{
   if(prop(args.messages[0],'omitted'))throw Error('This call only repeats a history summary. Send the complete A2UI messages (createSurface/updateComponents/updateDataModel/deleteSurface).');
   const turn=observerTurn;if(turn?.status.route==='direct'&&(args.layout||args.messages.some(m=>prop(operation(m),'surfaceId')!==turn.status.surfaceId)))throw Error('Direct observer baseline may alter only its reserved synthetic surface; preserve outer layout');
-  const delta:Delta={baseRevision:args.baseRevision,revision:args.baseRevision+1,messages:args.messages,...(args.layout?{layout:args.layout}:{})};
-  let next:Snapshot;try{next=applyDelta(current,delta);}catch(error){pi.appendEntry('exosurface-failed-call',{toolCallId:id,args,error:String(error)});throw error;}
+  let delta:Delta={baseRevision:args.baseRevision,revision:args.baseRevision+1,messages:args.messages,...(args.layout?{layout:args.layout}:{})};
+  let next:Snapshot;try{({delta,next}=admit(current,delta));}catch(error){pi.appendEntry('exosurface-failed-call',{toolCallId:id,args,error:String(error)});throw error;}
   return {content:[{type:'text',text:`Surface updated: revision ${String(next.revision)}${next.incomplete?', awaiting further definitions/data':''}.`}],details:{delta}};
  }});
  // Registered for branch history/reversal compatibility, never active in this trial.
@@ -201,8 +202,7 @@ export default function workspace(pi:ExtensionAPI){
     const layout=args.focus||args.beside?{...(args.focus?{focus:args.focus}:{}),...(args.beside?{beside:args.beside}:{})}:!change.drawn.length&&current?.layout?{...(keep(current.layout.focus?[current.layout.focus]:undefined)?.length?{focus:current.layout.focus}:{}),...(current.layout.beside?{beside:keep(current.layout.beside)}:{})}:undefined;
     // The system keeps the live canvas small: older surfaces retire into history (never deleted, never the agent's job).
     const {messages,retired}=retirement(current,change.messages,layout,[...change.drawn,...change.edited,...(args.focus?[args.focus]:[]),...(args.beside??[])]);
-    const delta:Delta={baseRevision,revision:baseRevision+1,messages,...(layout?{layout}:{})};
-    const next=applyDelta(current,delta),focus=next.layout?.focus??moduleIds(next).at(-1);
+    const {delta,next}=admit(current,{baseRevision,revision:baseRevision+1,messages,...(layout?{layout}:{})}),focus=next.layout?.focus??moduleIds(next).at(-1);
     const cards=[...change.drawn.map(surface=>({surface,action:'drew',revision:next.revision})),...change.edited.map(surface=>({surface,action:'edited',revision:next.revision}))];
     const said=[change.drawn.length&&`drew page ${change.drawn.join(', ')}`,change.edited.length&&`edited page ${change.edited.join(', ')}`,change.deleted.length&&`withdrew page ${change.deleted.join(', ')}`].filter(Boolean).join('; ');
     // stage: the page on stage after this change as applyDelta settled it (withdrawal fallback included), null when none;
@@ -244,8 +244,7 @@ export default function workspace(pi:ExtensionAPI){
   if(typeof from==='string'){
    if(!current||!moduleIds(current).includes(from))throw Error('The initiating page must be brought back before sending');
    if(current.layout?.focus!==from){
-    const delta:Delta={baseRevision:current.revision,revision:current.revision+1,messages:[],layout:{...current.layout,focus:from,beside:(current.layout?.beside??[]).filter(id=>id!==from)}};
-    const next=applyDelta(current,delta);
+    const {delta,next}=admit(current,{baseRevision:current.revision,revision:current.revision+1,messages:[],layout:{...current.layout,focus:from,beside:(current.layout?.beside??[]).filter(id=>id!==from)}});
     pi.appendEntry(COMMIT,{source:'canvas-promote',delta});current=next;updates.push(delta);while(updates.length>128||JSON.stringify(updates).length>512*1024)updates.shift();materialize(ctx);
    }
   }

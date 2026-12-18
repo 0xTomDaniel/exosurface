@@ -81,7 +81,7 @@ export const exoTheme=`
 .exo-generated .a2ui-text h1{font-family:var(--exo-display);font-size:1.75rem;line-height:1.15;font-weight:680;letter-spacing:-.02em;margin:0 0 .25rem;text-wrap:balance}
 .exo-generated .a2ui-text h2{font-family:var(--exo-display);font-size:1.22rem;line-height:1.25;font-weight:650;letter-spacing:-.01em;margin:.9rem 0 .15rem;text-wrap:balance}
 .exo-generated .a2ui-text h3,.exo-generated .a2ui-text h4{font-size:1rem;line-height:1.35;font-weight:650;margin:.5rem 0 .1rem}
-.exo-generated .a2ui-text.caption,.exo-generated .a2ui-text em{color:var(--exo-quiet);font-size:.86rem;font-style:normal}
+.exo-generated .a2ui-text.caption,.exo-generated .a2ui-text-caption,.exo-generated .a2ui-text em{color:var(--exo-quiet);font-size:.86rem;font-style:normal}
 .exo-generated .a2ui-text p{margin:.15rem 0 .5rem;max-width:68ch}
 .exo-generated .a2ui-text strong{font-weight:650}
 .exo-generated .a2ui-text ul,.exo-generated .a2ui-text ol{padding-inline-start:1.3em;margin:.2rem 0 .6rem;max-width:66ch}

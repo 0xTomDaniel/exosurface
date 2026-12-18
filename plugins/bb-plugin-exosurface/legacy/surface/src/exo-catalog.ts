@@ -3,10 +3,11 @@
 // validator, renderer and model contract share one definition; React views live
 // in exo-components.tsx (frontend only).
 import {z} from 'zod';
-import {Catalog,AccessibilityAttributesSchema,ComponentIdSchema,DynamicStringSchema} from '@a2ui/web_core/v0_9';
-import {basicCatalog} from '@a2ui/web_core/v0_9/basic_catalog';
+import {Catalog,ComponentIdSchema,DynamicStringSchema} from '@a2ui/web_core/v1_0';
+import {basicCatalog} from '@a2ui/web_core/catalogs/basic/v1';
 export const EXO_CATALOG='urn:exosurface:catalog:exo-visual:v1';
-const common={accessibility:AccessibilityAttributesSchema.optional(),weight:z.number().optional()};
+// A2UI 1.0: accessibility is the component envelope's (@accessibility), not a block prop.
+const common={weight:z.number().optional()};
 const short=z.string().min(1).max(120),line=z.string().max(400);
 export const TONES=['neutral','accent','good','caution','risk'] as const;
 const tone=z.enum(TONES).optional();
@@ -21,7 +22,7 @@ export const DisclosureApi={name:'Disclosure',schema:z.object({...common,title:s
 export const EXO_APIS=[CalloutApi,MetricApi,TimelineApi,TableApi,ChartApi,FlowApi,DisclosureApi];
 export const EXO_COMPONENTS=EXO_APIS.map(a=>a.name);
 const basicFunctions=[...basicCatalog.functions.values()];
-export const exoCatalog=<T extends {name:string;schema:z.ZodTypeAny}>(implementations:T[])=>new Catalog(EXO_CATALOG,'0.9',[...basicCatalog.components.values(),...implementations] as any[],basicFunctions,basicCatalog.themeSchema);
+export const exoCatalog=<T extends {name:string;schema:z.ZodTypeAny}>(implementations:T[])=>new Catalog(EXO_CATALOG,'1.0',[...basicCatalog.components.values(),...implementations] as any[],basicFunctions,basicCatalog.themeSchema);
 // Server/validator catalog: identical schemas, no rendering code.
 export const exoApiCatalog=exoCatalog(EXO_APIS);
 // Semantic checks beyond per-prop schemas, applied to every committed surface.

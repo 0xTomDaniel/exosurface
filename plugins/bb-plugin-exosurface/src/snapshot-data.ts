@@ -2,11 +2,11 @@
 // Pure data helpers/types extracted from the local spike, without A2UI/Zod/legacy state.
 export const EXO_CATALOG='urn:exosurface:catalog:exo-visual:v1';
 export const MAX_SENDS=24;
-// The A2UI v0.9.1 subset the snapshot format writes: one component per page node, data bound by JSON Pointer.
-interface Binding {path:string}
+// The A2UI 1.0 subset the snapshot format writes: one component per page node, data bound by JSON Pointer.
+interface Binding {'@path':string}
 export type DataModel=Record<string,unknown>;
 interface Base {id:string}
-export interface TextNode extends Base {component:'Text';text:string;variant?:`h${number}`|'caption'}
+export interface TextNode extends Base {component:'Text';text:string;variant?:'caption'}
 export interface StackNode extends Base {component:'Column'|'Row';children:string[]}
 export interface ListNode extends Base {component:'List';children:string[]}
 interface DividerNode extends Base {component:'Divider'}
@@ -29,7 +29,7 @@ export const isInput=(n:Component):n is InputNode=>n.component==='TextField'||n.
 export type Component=TextNode|StackNode|ListNode|DividerNode|CardNode|DisclosureNode|TabsNode|CalloutNode|MetricNode|TimelineNode|FlowNode|TableNode|ChartNode|InputNode|ButtonNode;
 // Each message carries exactly one operation; the others are absent, so a truthy check narrows the union.
 interface Ops {createSurface?:never;updateComponents?:never;updateDataModel?:never;deleteSurface?:never}
-type Op<K extends keyof Ops,V>=Omit<Ops,K>&{version:'v0.9.1'}&Record<K,V>;
+type Op<K extends keyof Ops,V>=Omit<Ops,K>&{version:'1.0'}&Record<K,V>;
 export type CreateSurface=Op<'createSurface',{surfaceId:string;catalogId:string}>;
 type UpdateComponents=Op<'updateComponents',{surfaceId:string;components:Component[]}>;
 type UpdateDataModel=Op<'updateDataModel',{surfaceId:string;path:string;value:DataModel}>;

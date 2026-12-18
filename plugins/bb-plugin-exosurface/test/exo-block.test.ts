@@ -339,7 +339,7 @@ void test('a turn that only withdraws another page is on the page it was sent fr
 void test('an edit of a value on another page starts no turn and changes no exchange or page in view', async () => {
   const threadId = await surfaceThread(), workspace = await surface(threadId);
   const before = await f.rpc.exo_block({ threadId, page: 'cedar' }), requests = modelRequests(f).length;
-  const path = /"label":"Observation","value":\{"path":"([^"]+)"/.exec(JSON.stringify(checkpointOf(workspace).messages))?.[1];
+  const path = /"label":"Observation","value":\{"@path":"([^"]+)"/.exec(JSON.stringify(checkpointOf(workspace).messages))?.[1];
   assert.ok(path, 'the Observation field path');
   await f.rpc.edit({ threadId, revision: workspace.revision, surfaceId: 'notes', updates: [{ path, value: 'Herons in the evening' }], mutationId: crypto.randomUUID() });
   const after = checkpointOf(await surface(threadId));

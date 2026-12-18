@@ -51,7 +51,9 @@
     "legacy/surface/src/exo-components.tsx",
     "legacy/surface/src/exo-turn.tsx",
     "legacy/surface/src/local-config.ts",
+    "legacy/surface/src/page-admission.ts",
     "legacy/surface/src/press-line.ts",
+    "legacy/surface/src/published-schema.ts",
     "legacy/surface/src/rewind-store.ts",
     "legacy/surface/src/settings.tsx",
     "legacy/surface/src/snapshot-format.ts",
@@ -146,28 +148,28 @@
       "sha256": "cc747d7b85047ed466ead75f1869bfc5596d4ce83ca09ea378d767f6135b15dd"
     },
     {
-      "path": "resources/licenses/@a2ui_markdown-it-0.2.1/LICENSE",
-      "sha256": "cb64c585030539d0efa75d6b675a431db9c5cc92545c51e09462e92143f1a55c"
+      "path": "resources/licenses/@a2ui_markdown-it-0.2.6/LICENSE",
+      "sha256": "8c8b5b632d56c4c1658296963c693db5396772a33caaddb9a22593c4155c437a"
     },
     {
-      "path": "resources/licenses/@a2ui_markdown-it-0.2.1/package.json",
-      "sha256": "cafcea795fb62bc5fed0195171812a04027655dc51493ca59eb975dccabb2bb1"
+      "path": "resources/licenses/@a2ui_markdown-it-0.2.6/package.json",
+      "sha256": "6e5f130b72b344844971ca4464cfa86e42b62c421b19cc90021b5875c9082abf"
     },
     {
-      "path": "resources/licenses/@a2ui_react-0.13.0/LICENSE",
-      "sha256": "cb64c585030539d0efa75d6b675a431db9c5cc92545c51e09462e92143f1a55c"
+      "path": "resources/licenses/@a2ui_react-0.17.1/LICENSE",
+      "sha256": "8c8b5b632d56c4c1658296963c693db5396772a33caaddb9a22593c4155c437a"
     },
     {
-      "path": "resources/licenses/@a2ui_react-0.13.0/package.json",
-      "sha256": "221a0303c48dab4307abb79164d081583005fff90f7ea029feec6b766089ffb2"
+      "path": "resources/licenses/@a2ui_react-0.17.1/package.json",
+      "sha256": "e3150ace4a256b7585ad543ccca7e9fdce0554a3732a6cf024b7678e4a601154"
     },
     {
-      "path": "resources/licenses/@a2ui_web_core-0.13.0/LICENSE",
-      "sha256": "cb64c585030539d0efa75d6b675a431db9c5cc92545c51e09462e92143f1a55c"
+      "path": "resources/licenses/@a2ui_web_core-0.18.0/LICENSE",
+      "sha256": "8c8b5b632d56c4c1658296963c693db5396772a33caaddb9a22593c4155c437a"
     },
     {
-      "path": "resources/licenses/@a2ui_web_core-0.13.0/package.json",
-      "sha256": "ad5e48a4dc0fe92dbbb89288e83c492157ed7c4fb2b8366197b01b62f9e5e587"
+      "path": "resources/licenses/@a2ui_web_core-0.18.0/package.json",
+      "sha256": "8e4c6c47dc43fa257aa6b016b98413baa9729b706053ea23832f4b9f54a48054"
     },
     {
       "path": "resources/licenses/@babel_code-frame-7.29.7/LICENSE",
@@ -286,6 +288,14 @@
       "sha256": "5ad1f64db3c7859b486346f9a0cdfc19c3760e8f0732bd1f3199d1e84e77c97a"
     },
     {
+      "path": "resources/licenses/ajv-8.20.0/LICENSE",
+      "sha256": "a05350a88e318e4f5f2c2a1ff1e2e88daa4dd38e6e78b71cccae422bdc762cc3"
+    },
+    {
+      "path": "resources/licenses/ajv-8.20.0/package.json",
+      "sha256": "ce8ae427d58f34eb0f6bbbcfcbee2993e2c50a79aa83b78b874ff373396c8a9b"
+    },
+    {
       "path": "resources/licenses/ansi-regex-5.0.1/license",
       "sha256": "48da2f39e100d4085767e94966b43f4fa95ff6a0698fba57ed460914e35f94a0"
     },
@@ -382,6 +392,22 @@
       "sha256": "5aafc7f3315a68a5af86727c71a8757b21bc8f51b0ae58770daa8853df42df38"
     },
     {
+      "path": "resources/licenses/fast-deep-equal-3.1.3/LICENSE",
+      "sha256": "7bf9b2de73a6b356761c948d0e9eeb4be6c1270bd04c79cd489c1e400ffdfc1a"
+    },
+    {
+      "path": "resources/licenses/fast-deep-equal-3.1.3/package.json",
+      "sha256": "a89fc50fa267a0f710d05a424be66535d5ae37e71949b4d4d51e69732a7f45a5"
+    },
+    {
+      "path": "resources/licenses/fast-uri-3.1.9/LICENSE",
+      "sha256": "b010b0dfdfdb23d7396e03b82cd4621fc9bb8f95d6b0aea70b9c24e12074c786"
+    },
+    {
+      "path": "resources/licenses/fast-uri-3.1.9/package.json",
+      "sha256": "53a2f2c39d31d8a8939e2eb71c6add994cab2f5f72fa5318f53802fa8adf72f0"
+    },
+    {
       "path": "resources/licenses/hono-4.13.18/LICENSE",
       "sha256": "a6ab98e5c77b9070c443eaff2ff81034a6f8cc05a7524d5098eb0f24defa0115"
     },
@@ -406,8 +432,12 @@
       "sha256": "a69b871727fdabc11d44cdf4aee56e00741b38ff1c11754e45010cce7460fcb9"
     },
     {
-      "path": "resources/licenses/jsesc-3.1.0/package.json",
-      "sha256": "b5d9d5b2ed4fec427448a5f32d562e6243cb2a23f682fdb6f380b4c7b829ae6f"
+      "path": "resources/licenses/json-schema-traverse-1.0.0/LICENSE",
+      "sha256": "7bf9b2de73a6b356761c948d0e9eeb4be6c1270bd04c79cd489c1e400ffdfc1a"
+    },
+    {
+      "path": "resources/licenses/json-schema-traverse-1.0.0/package.json",
+      "sha256": "4a81db2ceac47dcbda11dcce2bbaa4abe7111ca06905a0f6f040e243f5922806"
     },
     {
       "path": "resources/licenses/linkify-it-5.0.2/LICENSE",
@@ -534,20 +564,12 @@
       "sha256": "09e091b983080debc57039eea1eedcda7729ada086fa07e1afbd78f956ac7b2c"
     },
     {
-      "path": "resources/licenses/redos-detector-6.1.4/LICENSE",
-      "sha256": "26cdf2329b82081dcbe72b4c72fbfe6ba0c785ad1762af29afb9c6249b8a4416"
+      "path": "resources/licenses/require-from-string-2.0.2/license",
+      "sha256": "6ee0feb1f6ef996ff5a68600f8cf98909cf412d39ef3cdceaefd87d636fa1b7f"
     },
     {
-      "path": "resources/licenses/redos-detector-6.1.4/package.json",
-      "sha256": "d800032a9dbc11f28ae9bdfef6e858728b188d18b62a9d3c19034d93d1731daa"
-    },
-    {
-      "path": "resources/licenses/regjsparser-0.13.0/LICENSE.BSD",
-      "sha256": "2d65cdba6e67bd7fa9c59070eb3ef5b65490cf1644560eb30c931a1d364009c2"
-    },
-    {
-      "path": "resources/licenses/regjsparser-0.13.0/package.json",
-      "sha256": "69cc42cb4aa55bb8da23101e450f82b926caf92305b347a026b528f59cfc7c5f"
+      "path": "resources/licenses/require-from-string-2.0.2/package.json",
+      "sha256": "8db9c7406d768a04c7996620f6f2029141e4e2975dee14d4a89474c813ec560f"
     },
     {
       "path": "resources/licenses/scheduler-0.27.0/LICENSE",
@@ -675,7 +697,7 @@
     },
     {
       "path": "resources/provenance/workspace/plugins/bb-plugin-exosurface/legacy/surface/package.json",
-      "sha256": "5ff2ece9c8863dc01fa95d8d89e5a813b449b42907c9ca22a4f3984e38606c46"
+      "sha256": "7bf3c5850c0cadc0b4d202a23253192f0f54f36519c6a537363f4064571dbb96"
     },
     {
       "path": "resources/provenance/workspace/plugins/bb-plugin-exosurface/legacy/surface/vendor/zod3/zod-3.25.76-exosurface.1.tgz",
@@ -683,11 +705,11 @@
     },
     {
       "path": "resources/provenance/workspace/plugins/bb-plugin-exosurface/package.json",
-      "sha256": "8406e47aa30a7df9c1d4d915a795837d51163464d5f64c4e0eda224c78b5f2ed"
+      "sha256": "bc2a4e92475849a035b5ba24db3a7c47d8058fcd474d304136c9109882bf48d8"
     },
     {
       "path": "resources/provenance/workspace/pnpm-lock.yaml",
-      "sha256": "fa6db3f95f8f01528e8978d96640a6b950d0530f8b8fb5ecfe5a6da54d12bb53"
+      "sha256": "f0ce6009fbb7a5a823521433f110a8facbedf44aa8ae18a5bc89251e03190d30"
     },
     {
       "path": "resources/provenance/workspace/pnpm-workspace.yaml",

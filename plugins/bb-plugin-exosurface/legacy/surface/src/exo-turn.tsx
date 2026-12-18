@@ -51,7 +51,7 @@ function useTitleSlot(anchor:HTMLElement|null,page:string|undefined){
   const root=anchor?.parentElement;setSlot(null);if(!root||!page)return;
   const el=document.createElement('div');el.setAttribute('data-exo-remark-slot','');
   const place=()=>{
-   const first=root.querySelector(`.exo-stage [data-surface="${CSS.escape(page)}"] .a2ui-text`),title=first&&/\bh[1-3]\b/.test(first.className)?first.parentElement:null;
+   const first=root.querySelector(`.exo-stage [data-surface="${CSS.escape(page)}"] .a2ui-text`),title=first?.firstElementChild&&/^H[1-3]$/.test(first.firstElementChild.tagName)?first.parentElement:null;// A2UI 1.0: a heading is the Text's Markdown
    if(!title){if(el.isConnected){el.remove();setSlot(null);}return;}
    if(title.nextSibling!==el){title.after(el);setSlot(el);}
   };

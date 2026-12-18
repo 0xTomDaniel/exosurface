@@ -20,7 +20,7 @@ import {isBoundThread,threadPagesHome} from '../primary/src/state.ts';
 const observerSchema=z.object({id:z.string(),route:z.enum(['sidecar','direct']),surfaceId:z.string(),phase:z.string(),sourceChars:z.number(),firstTextMs:z.number().nullable(),sourceEndMs:z.number().nullable(),firstPreviewMs:z.number().nullable(),firstPreviewSourceChars:z.number().nullable(),elapsedMs:z.number(),error:z.string().optional(),armed:z.boolean(),running:z.boolean()});
 const compositionSchema=z.object({configured:z.boolean(),surfaceId:z.string().nullable(),candidateCount:z.number(),running:z.boolean(),lastRun:z.object({id:z.string(),mode:z.string(),status:z.string(),elapsedMs:z.number().optional(),calls:z.number().optional(),costUsd:z.number().nullable().optional()}).nullable()});
 const statusSchema=z.object({threadId:z.string().nullable(),ready:z.boolean(),streaming:z.boolean(),revision:z.number(),delivery:deliverySchema,composition:compositionSchema,observer:observerSchema.nullable()});
-const eventSchema=z.object({version:z.literal('v0.9.1'),action:actionSchema}).strict();
+const eventSchema=z.object({version:z.literal('1.0'),action:actionSchema}).strict();
 const canonicalBinding=z.object({runtimeKind:z.literal('canonical')});
 const versionRef=z.object({surface:z.string().max(80),revision:z.number().int().nonnegative()}).strict();
 const pendingSchema=z.object({deployment:z.enum(['clone','main']).default('clone'),threadId:z.string(),surface:z.string(),revision:z.number().int(),title:z.string(),at:z.string(),updates:z.array(z.object({path:z.string().max(160),value:z.any()}).strict()).max(16)}).strict();
@@ -51,7 +51,7 @@ export const rpcContract=defineRpcContract({
   edit:{input:z.object({threadId:z.string(),revision:z.number().int().nonnegative(),surfaceId:z.string().max(80),updates:z.array(z.object({path:z.string().max(160),value:z.any()}).strict()).max(16),keep:z.literal(true).optional(),mutationId:z.string().uuid()}).strict(),output:z.object({revision:z.number()})},
   surfaceAt:{input:z.object({threadId:z.string()}).merge(versionRef).strict(),output:z.object({surface:z.string(),revision:z.number(),title:z.string(),at:z.string(),action:z.string(),current:z.boolean(),onStage:z.boolean(),panel:z.string(),snapshot:z.any()})},
   pending:{input:z.object({threadId:z.string(),op:z.enum(['get','set','clear']),version:versionRef.optional(),updates:z.array(z.object({path:z.string().max(160),value:z.any()}).strict()).max(16).optional()}).strict(),output:pendingSchema.nullable()},
-  action:{input:z.object({threadId:z.string(),revision:z.number().int(),rewind:versionRef.optional(),event:eventSchema,actionId:z.string().uuid(),metadata:z.object({a2uiClientCapabilities:z.object({'v0.9.1':z.object({supportedCatalogIds:z.array(z.string())})})})}),output:z.object({accepted:z.boolean()})},
+  action:{input:z.object({threadId:z.string(),revision:z.number().int(),rewind:versionRef.optional(),event:eventSchema,actionId:z.string().uuid(),metadata:z.object({a2uiClientCapabilities:z.object({'1.0':z.object({supportedCatalogIds:z.array(z.string())})})})}),output:z.object({accepted:z.boolean()})},
 });
 export default function plugin(bb:BbPluginApi, registerRpc = bb.rpc.register.bind(bb.rpc)){
   const status=(d:Deployment)=>{
@@ -177,7 +177,7 @@ export default function plugin(bb:BbPluginApi, registerRpc = bb.rpc.register.bin
           restoreRequest={surfaceId:rewind.surface,revision:rewind.revision,updates:same?p.updates:[],mutationId:randomUUID()};
           prospective=planRestore(s.workspace,v,restoreRequest).next;
         }
-        if(!metadata.a2uiClientCapabilities['v0.9.1'].supportedCatalogIds.includes(CATALOG))throw Error('Catalog capability mismatch');
+        if(!metadata.a2uiClientCapabilities['1.0'].supportedCatalogIds.includes(CATALOG))throw Error('Catalog capability mismatch');
         const a=validateAction(prospective,rewind?prospective.revision:revision,event.action);
         const text=describePress(prospective,a);validatePrompt(text);
         const updates=boundUpdates(prospective,a),mutationId=randomUUID();

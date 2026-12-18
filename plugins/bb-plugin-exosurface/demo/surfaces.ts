@@ -20,6 +20,7 @@ import { required } from '../test/required.ts';
 import { ANSWERS, ASK, BAR_WORDS, CELL_WORDS, FORMATTED, PAGE, SUMMARIES, SVG_WORDS } from '../test/markdown-page.ts';
 import { ANSWERS as FLOW_ANSWERS, ASK as FLOW_ASK, BAR, MONTHS, NODES as FLOW_NODES, PAGE as FLOW_PAGE } from '../test/flow-page.ts';
 import { ANSWERS as WORDS_ANSWERS, ASK as WORDS_ASK, EXPECTED as WORDS_EXPECTED, PAGE as WORDS_PAGE, marked as wordsMarked, read as readWords } from '../test/exo-block-markdown.ts';
+import { ANSWERS as CURRENT_ANSWERS, ASK as CURRENT_ASK, BOLD as CURRENT_BOLD, CHANGE as CURRENT_CHANGE, HEADING as CURRENT_HEADING, PAGE as CURRENT_PAGE, checked as currentChecked, marked as currentMarked } from '../test/current-page.ts';
 import { ANSWERS as QUIRK_ANSWERS, ASK as QUIRK_ASK, COLUMNS as QUIRK_COLUMNS, HIGHLIGHT as QUIRK_HIGHLIGHT, ITEMS as QUIRK_ITEMS, PAGE as QUIRK_PAGE } from '../test/quirks-page.ts';
 
 const content = z.array(z.object({ type: z.string(), text: z.string().optional() }));
@@ -1661,6 +1662,58 @@ async function exoBlockMarkdown() {
   }
 }
 
+// #339 (spec page-messages, acceptance-new-page-headings and acceptance-stored-current): the person asks Exo for a page with a
+// heading and bold words, then asks for a change (test/current-page.ts). What the new page shows, drawn by the official A2UI
+// 1.0 renderer, and every page message Pi's session stores for both versions, checked against the published A2UI 1.0 schema
+// and Exo's catalog.
+const storedDelta = z.object({ type: z.literal('message'), message: z.object({ role: z.literal('toolResult'), toolName: z.literal('update_exosurface'), isError: z.literal(false), details: z.object({ revision: z.number(), delta: z.object({ messages: z.array(z.unknown()) }) }) }) });
+async function currentPage() {
+  const f = await liveFixture();
+  writeFileSync(join(f.optchatHome, 'answers.json'), JSON.stringify(CURRENT_ANSWERS));
+  const ownerProcess = await owner(f), host = bridge(f);
+  f.provider.deliver = (threadId, text) => { host.send(threadId, text); };
+  const { kit, app, close } = await renderedApp(), { fireEvent } = kit.testing;
+  const view = kit.renderSlot(required(app.navPanels.find(p => p.path === 'surface'), 'Expected the surface panel'), { subPath: '' }, { rpc: f.rpc });
+  const page = () => view.container.querySelector(`.exo-stage section[data-surface][aria-label="${CURRENT_PAGE}"]`), input = () => view.container.querySelector('form[aria-label="Message Exo"] textarea');
+  const working = () => !!view.container.querySelector('section[aria-label="Exo"] [role="status"]');
+  const until = waiter(() => `page ${JSON.stringify(page()?.textContent ?? null)}`);
+  const send = async (text: string, shows: string) => {
+    await until('the input', () => !!input() && !control(input()).disabled && !working());
+    fireEvent.change(required(input(), 'Expected the message input'), { target: { value: text } }); fireEvent.click(view.getByRole('button', { name: 'Send' }));
+    await until(`Exo's finished turn on ${JSON.stringify(text)}`, () => !working() && (page()?.textContent ?? '').includes(shows) && (page()?.querySelectorAll('strong').length ?? 0) >= CURRENT_BOLD.length);
+    console.log(`sent ${JSON.stringify(text)}; Exo's turn finished`);
+  };
+  try {
+    const start = await host.start('primary'); if (start.error) throw new Error(start.error.message);
+    await send(CURRENT_ASK, 'Plant');
+    const shown = required(page(), 'Expected the page');
+    const headings = [...shown.querySelectorAll('h1,h2,h3,h4,h5,h6')].map(h => `<${h.tagName.toLowerCase()}>${h.textContent.trim()}`), bold = [...shown.querySelectorAll('strong')].map(b => b.textContent);
+    console.log(`new page ${JSON.stringify(CURRENT_PAGE)}: headings ${JSON.stringify(headings)}; bold ${JSON.stringify(bold)}; text ${JSON.stringify(shown.textContent)}`);
+    let ok = headings.length === 1 && headings[0]?.endsWith(`>${CURRENT_HEADING}`) === true && JSON.stringify(bold) === JSON.stringify(CURRENT_BOLD) && !currentMarked(shown.textContent);
+    console.log(`heading as a heading, bold words in bold, no Markdown marks: ${ok ? 'yes' : 'NO'}`);
+    await send(CURRENT_CHANGE, 'next');
+    const file = required(z.array(z.object({ profile: z.string(), sessionFile: z.string() })).parse(f.piRuns()).find(r => r.profile === f.setup.profile), 'Expected the primary Pi run').sessionFile;
+    const versions = readFileSync(file, 'utf8').trim().split('\n').flatMap(line => { const d = storedDelta.safeParse(JSON.parse(line)); return d.success ? [d.data.message.details] : []; });
+    for (const v of versions) {
+      const result = currentChecked(v.delta.messages), kinds = v.delta.messages.map(m => typeof m === 'object' && m !== null ? `${String((m as Record<string, unknown>)['version'])} ${Object.keys(m).filter(k => k !== 'version').join()}` : String(m));
+      console.log(`stored version ${String(v.revision)}: ${JSON.stringify(kinds)}; valid A2UI 1.0 for Exo's catalog: ${JSON.stringify(result)}`);
+      ok &&= result.every(r => r === 'ok') && kinds.every(k => k.startsWith('1.0 '));
+    }
+    ok &&= versions.length === 2;
+    console.log(`page versions stored: ${String(versions.length)}`);
+    console.log(ok ? 'current-page: ok' : 'current-page: FAILED');
+    if (!ok) throw new Error('current-page failed');
+  } finally {
+    view.unmount(); close();
+    const pis = f.piRuns().map(r => r.pid); for (const pid of pis) reapOnExit(pid);
+    const ended = (c: ChildProcess) => c.exitCode !== null || c.signalCode !== null;
+    const alive = (pid: number) => { try { process.kill(pid, 0); return true; } catch (e) { return !(e instanceof Error && 'code' in e && e.code === 'ESRCH'); } };
+    for (const child of [host.child, ownerProcess]) child.kill('SIGTERM');
+    if (await settled(() => ended(host.child) && ended(ownerProcess) && !pis.some(alive), 15000)) rmSync(f.root, { recursive: true, force: true });
+    else { console.error(`fixture processes still running; fixture kept at ${f.root}`); process.exitCode = 1; }
+  }
+}
+
 // #340 (spec page-messages, acceptance-value-fidelity): the person types into a multiline input on a page, with two spaces at
 // each end, a backslash followed by n and a line break; the scripted model (test/mock-bb.ts "rewrite <ref>") reads the page with
 // read_exosurface and writes back exactly the snapshot text it read. What Exo read and wrote, and what the input holds after.
@@ -1711,7 +1764,7 @@ async function literalInput() {
   }
 }
 
-const SCENARIOS: Record<string, () => Promise<void>> = { 'model-routing': modelRouting, 'sidebar-layout': sidebarLayout, 'first-run': firstRun, settings, 'one-tab': oneTab, 'press-notes': pressNotes, 'press-bubble': pressBubble, 'press-to-top': pressToTop, 'bad-arguments': badArguments, 'parallel-threads': parallelThreads, 'new-surface': newSurface, 'exo-block': exoBlock, parallel, opening, 'one-page': onePage, 'exo-block-own-page': exoBlockOwnPage, 'exo-block-sent-page': exoBlockSentPage, 'second-bundle': secondBundle, 'input-floats': inputFloats, 'auto-name': autoName, rename, 'activity-line': activityLine, 'activity-block': activityBlock, 'reply-through-page': replyThroughPage, 'page-markdown': pageMarkdown, 'page-text-whole': pageTextWhole, 'page-quirks': pageQuirks, 'exo-block-markdown': exoBlockMarkdown, 'literal-input': literalInput };
+const SCENARIOS: Record<string, () => Promise<void>> = { 'model-routing': modelRouting, 'sidebar-layout': sidebarLayout, 'first-run': firstRun, settings, 'one-tab': oneTab, 'press-notes': pressNotes, 'press-bubble': pressBubble, 'press-to-top': pressToTop, 'bad-arguments': badArguments, 'parallel-threads': parallelThreads, 'new-surface': newSurface, 'exo-block': exoBlock, parallel, opening, 'one-page': onePage, 'exo-block-own-page': exoBlockOwnPage, 'exo-block-sent-page': exoBlockSentPage, 'second-bundle': secondBundle, 'input-floats': inputFloats, 'auto-name': autoName, rename, 'activity-line': activityLine, 'activity-block': activityBlock, 'reply-through-page': replyThroughPage, 'page-markdown': pageMarkdown, 'page-text-whole': pageTextWhole, 'page-quirks': pageQuirks, 'exo-block-markdown': exoBlockMarkdown, 'literal-input': literalInput, 'current-page': currentPage };
 const scenario = SCENARIOS[process.argv[2] ?? ''];
 if (!scenario) { console.error(`usage: demo/surfaces <${Object.keys(SCENARIOS).join('|')}>`); process.exit(2); }
 try { await scenario(); } catch (e) { console.error(e instanceof Error ? e.message : String(e)); process.exitCode = 1; }
