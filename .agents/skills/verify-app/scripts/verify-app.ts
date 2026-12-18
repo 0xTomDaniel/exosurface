@@ -20,7 +20,8 @@ const REPO = path.resolve(SCRIPT_DIR, "../../../..");
 const CONTRACT = path.join(REPO, "qc.toml");
 const PLUGIN = path.join(REPO, "plugins", "bb-plugin-exosurface");
 /** Each mapped feature with a drive, and the demo/surfaces scenario it runs (features/<feature>.md). */
-const FEATURES: Record<string, string> = { "model-routing": "model-routing", "new-surface": "new-surface", "exo-block-sent-page": "exo-block-sent-page", "exo-block-own-page": "exo-block-own-page", "reply-through-page": "reply-through-page", "page-markdown": "page-markdown", "page-text-whole": "page-text-whole" };
+const FEATURES: Record<string, string> = { "model-routing": "model-routing", "new-surface": "new-surface", "exo-block-sent-page": "exo-block-sent-page", "exo-block-own-page": "exo-block-own-page", "reply-through-page": "reply-through-page", "page-markdown": "page-markdown", "page-text-whole": "page-text-whole", "exo-block-markdown": "exo-block-markdown", "literal-input": "literal-input", "current-page": "current-page", "earlier-pages": "earlier-pages", "earlier-version": "earlier-pages", "stored-untouched": "earlier-pages", "earlier-page-press": "earlier-actions", "earlier-kept-refresh": "earlier-actions", "version-read": "version-read", "snapshot-roundtrip": "snapshot-roundtrip", "protected-binding": "protected-binding",
+  "table-formatting": "accessible-page", "flow-whole-text": "accessible-page", "field-name": "accessible-page", "button-name": "accessible-page" };
 /** One scenario's wall-clock bound, then the wait for its process group to be gone once it exited. */
 const CASE_SECONDS = 300;
 const GROUP_GONE_SECONDS = 15;
@@ -472,7 +473,7 @@ async function driveNewSurface(s: State): Promise<boolean> {
 
 /**
  * The stdout lines a page-association scenario must print, besides exit 0 (features/exo-block-sent-page.md,
- * features/exo-block-own-page.md, features/reply-through-page.md, features/page-markdown.md, features/page-text-whole.md). Each scenario checks its own facts and exits non-zero when one fails.
+ * features/exo-block-own-page.md, features/reply-through-page.md, features/page-markdown.md, features/page-text-whole.md, features/exo-block-markdown.md, features/literal-input.md, features/current-page.md, features/earlier-pages.md, features/earlier-version.md, features/stored-untouched.md, features/earlier-page-press.md, features/earlier-kept-refresh.md, features/version-read.md, features/snapshot-roundtrip.md, features/table-formatting.md, features/flow-whole-text.md, features/field-name.md, features/button-name.md). Each scenario checks its own facts and exits non-zero when one fails.
  */
 const SCENARIO_LINES: Record<string, string[]> = {
   "model-routing": [
@@ -512,6 +513,102 @@ const SCENARIO_LINES: Record<string, string[]> = {
     "flow down \"Notice, top down\": 3 nodes, 1 back edge(s)",
     "  back edge 1: clear of every node",
     "page-text-whole: ok",
+  ],
+  "exo-block-markdown": [
+    "bubble: \"Sum up the hall repair\"",
+    "heading:  [\"H2\",\"What is left\"]; as expected: yes",
+    "items:    [\"Sand the door\",\"Paint the frame\"]; as expected: yes",
+    "link:     [\"the paint chart\",\"https://example.com/paint\"]; as expected: yes",
+    "table:    [[\"Item\",\"Cost\"],[\"Paint\",\"$40\"],[\"Brush\",\"$8\"]]; as expected: yes",
+    "exo-block-markdown: ok",
+  ],
+  "current-page": [
+    "heading as a heading, bold words in bold, no Markdown marks: yes",
+    "page versions stored: 2",
+    "current-page: ok",
+  ],
+  "table-formatting": [
+    "table shows the words in bold, no asterisks: yes",
+    "accessible-page: ok",
+  ],
+  "flow-whole-text": [
+    "flow \"Hall day, in order\": 4 steps",
+    "flow \"Hall day, top down\": 4 steps",
+    "every step shows its whole label and detail: yes",
+    "accessible-page: ok",
+  ],
+  "field-name": [
+    "focus on the text field: the screen reader reads {\"role\":\"textbox\",\"name\":\"Volunteer name\"}; its label: yes",
+    "accessible-page: ok",
+  ],
+  "button-name": [
+    "focus on the button: the screen reader reads {\"role\":\"button\",\"name\":\"Add to the rota\"}; its label: yes",
+    "focused button looks like a button: yes; in Exo's outlined button look: yes",
+    "caption, card and selected chip in Exo's look: yes",
+    "every Exo block read by its title, caption or summary: yes",
+    "accessible-page: ok",
+  ],
+  "version-read": [
+    "earlier v0.9.1 version 3, complete with its blocks, labels and values, none of the later edits: yes",
+    "version garden's first edit made, the complete page, not the edit: yes",
+    "no screen shows the versions read (same page on stage, same revision, none of their content in the Exo tab): yes",
+    "trip version 3 after the edit and the restart, the same complete page as the first time: yes",
+    "an equal-looking committed change is its own version (trip 9 and 10 both read, the same page), garden keeps its versions 4, 5, 6: yes",
+    "an oversized change refused, the surface still at revision 10, trip version 3 reads as before: yes",
+    "after the clear and a new draw of trip, and again after a restart, trip version 3 no longer reads: yes",
+    "version-read: ok",
+  ],
+  "protected-binding": [
+    "Exo reads the title, the input it follows and the read-only limit: yes",
+    "Exo reads card's paragraph, checkbox, option and button labels with the input each follows, read-only: yes",
+    "after the paragraph edit, changing the input still changes the tab title (on screen and as read): yes",
+    "the error names the block and the relationship: yes",
+    "card's paragraph rewrite is refused the same way, revision unchanged: yes",
+    "the page and its version stay (revision 4, the same page read, no version 5): yes",
+    "after the refusal the tab title still follows the input: yes",
+    "protected-binding: ok",
+  ],
+  "snapshot-roundtrip": [
+    "Exo read 55 lines and wrote back the snapshot it read, unchanged: yes",
+    "after: same content, order, nesting, labels, connections and values on screen: yes",
+    "the same two values to the same action before and after: yes",
+    "edits on screen: yes",
+    "Exo then reads exactly those blocks changed, the flow steps untouched: yes",
+    "the v0.9.1 journal entry stays exactly as stored: yes",
+    "snapshot-roundtrip: ok",
+  ],
+  "earlier-page-press": [
+    "after pressing \"Book\" on \"Week plan\": bubble \"Book\"; at the top: yes; Exo's answer \"Exo (exo-optchat): ▸ Week plan · Book — Who: “Grace”\" in the page under its title: yes",
+    "earlier page press: ok",
+    "earlier-actions: ok",
+  ],
+  "earlier-kept-refresh": [
+    "after \"Add the stones to the plum plan\": kept page shows \"Plum plan\\nAdded the stones.Buy plum stones\"; page strip lists \"Plum plan\" 1 time(s); kept [\"plum\"]; errors shown []",
+    "earlier kept refresh: ok",
+    "earlier-actions: ok",
+  ],
+  "earlier-pages": [
+    "field typed \"Ada Lovelace\": heading now \"Ada Lovelace\"; bound heading shows as a heading and follows its field: yes",
+    "earlier page shows heading, paragraph, note, table and filled field as stored: yes",
+    "earlier-pages: ok",
+  ],
+  "earlier-version": [
+    "marker: \"Earlier version\"; page text: \" Packing plan\\nPack on Wednesday.\\n \"",
+    "earlier version shows as it was at revision 3, marked as an earlier version: yes",
+    "earlier-pages: ok",
+  ],
+  "stored-untouched": [
+    "stored page versions in the journal: 5, each in A2UI v0.9.1: yes",
+    "every stored version still in the journal exactly as stored: yes",
+    "page store version 4: opens as [\"1.0\"]; file exactly as stored: yes",
+    "earlier-pages: ok",
+  ],
+  "literal-input": [
+    "typed: \"  Line one ends with \\\\n literally\\nLine two  \"",
+    "input after the rewrite: \"  Line one ends with \\\\n literally\\nLine two  \"",
+    "leading spaces: kept; trailing spaces: kept; backslash then n: kept; line break: kept",
+    "exactly the characters typed: yes",
+    "literal-input: ok",
   ],
   "exo-block-own-page": [
     "a new topic sent from the earlier page: page in view \"Orchard plan\"",

@@ -1,6 +1,7 @@
 // No configured element candidates, json-render composer or page archetypes.
 // Generic typed questions -> validated arbitrary bounded tree -> standard A2UI.
 import {z} from 'zod';import{createHash}from'node:crypto';
+import{currentMessages}from'../../../src/page-messages.ts';
 import{CATALOG,applyDelta,moduleNodes,moduleData,boundPath,type Snapshot,type Delta}from'../src/workspace.ts';
 import type{Provider}from'../composition/provider.ts';
 export const atomSchema=z.object({id:z.string().regex(/^[a-z][a-z0-9_]{0,39}$/),kind:z.enum(['content','input','action']),text:z.string().min(1).max(900),evidence:z.string().min(3).max(900),valueType:z.enum(['string','boolean']).optional(),initial:z.union([z.literal(''),z.literal(false)]).optional()}).strict();
@@ -38,6 +39,6 @@ export function compile(atoms:Atom[],p:Plan,base:Snapshot|null,displayed:Snapsho
  // Merge leaf data. Never erase unrelated values or client-local edits.
  for(const[k,v]of Object.entries(data))if(JSON.stringify(oldData[k])!==JSON.stringify(v))messages.push({version:'v0.9.1',updateDataModel:{surfaceId,path:'/'+k,value:v}});
  if(!messages.length)messages.push({version:'v0.9.1',updateComponents:{surfaceId,components:[components[0]]}});
- const delta={baseRevision:base?.revision??0,revision:(base?.revision??0)+1,messages};return delta;
+ const delta={baseRevision:base?.revision??0,revision:(base?.revision??0)+1,messages:currentMessages(messages)};return delta;
 }
 export function previewDelta(base:Snapshot|null,history:any[],atoms:Atom[],p:Plan,surfaceId:string){const displayed=history.length?applyDelta(base,{baseRevision:base?.revision??0,revision:(base?.revision??0)+1,messages:history}):base;const d=compile(atoms,p,base,displayed,surfaceId);history.push(...d.messages);const delta={baseRevision:base?.revision??0,revision:(base?.revision??0)+1,messages:history};const next=applyDelta(base,delta);if(next.incomplete)throw Error('Incomplete observer tree');return delta;}

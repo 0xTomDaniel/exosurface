@@ -6,8 +6,8 @@
 // controllers, and its children would collide again. So every element this bundle renders gets a tag name of its own: the
 // A2UI tag name plus a suffix drawn once per bundle evaluation, and a subclass of A2UI's element (one class per tag name).
 // The catalogs keep their ids and component APIs; A2UI scopes each element's styles by its tag name.
-import {Catalog} from '@a2ui/web_core/v0_9';
-import {isWebComponentImplementation} from '@a2ui/web_core/v0_9/universal';
+import {Catalog} from '@a2ui/web_core/v1_0';
+import {isWebComponentImplementation} from '@a2ui/web_core/universal';
 
 const random=new Uint32Array(1);crypto.getRandomValues(random);
 /** This bundle's suffix, e.g. "x3k9fq": lowercase letters and digits, so `<tag>-<suffix>` stays a valid custom element name. */

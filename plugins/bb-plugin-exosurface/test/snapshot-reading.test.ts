@@ -21,7 +21,8 @@ const bound=()=>validateSnapshot({revision:1,messages:[
  {version:'v0.9.1',updateComponents:{surfaceId:'m',components:[{id:'root',component:'Column',children:['t']},{id:'t',component:'Tabs',tabs:[{title:{path:'/tt'},child:'x'},{title:'Plain',child:'y'}]},{id:'x',component:'Text',text:'x'},{id:'y',component:'Text',text:'y'}]}},
  {version:'v0.9.1',updateDataModel:{surfaceId:'m',path:'/',value:{tt:'Bound'}}}]});
 
-void test('a committed page reads back as snapshot text, a bound tab title as its JSON, kept through an edit',()=>{
+// #346: a bound tab title reads as its value, what it follows and read-only (spec page-messages M8), no longer as its JSON.
+void test('a committed page reads back as snapshot text, a bound tab title read-only, kept through an edit',()=>{
  const s=validateSnapshot({revision:1,messages:snapshotToA2ui(drawn)});
  assert.equal(surfaceSnapshot(s,'plan'),`- region "Plan" [ref=plan]:
   - meter "Done" [ref=m1] [tone=good] [progress=0.5]: 50%
@@ -33,7 +34,7 @@ void test('a committed page reads back as snapshot text, a bound tab title as it
   - button "Go" [ref=go] [primary] [sends=name]`);
  const tabs=`- region "M" [ref=m]:
   - tablist [ref=t]:
-    - tab {"path":"/tt"}:
+    - tab "Bound" [follows=/tt] [readonly]:
       - text [ref=x]: x
     - tab "Plain":
       - text [ref=y]: y`;
@@ -114,4 +115,23 @@ void test('rule (#287 item 3): a quoted-looking time with an invalid escape read
 });
 void test('rule (#287 item 3): a whole quoted time with an invalid escape reads verbatim through redraw',()=>{
  assert.deepEqual(timeline(drawnItem(String.raw`[when="Sat\Sun"]: d`)).items,[{label:'Inspect',when:String.raw`"Sat\Sun"`,detail:'d'}]);
+});
+
+// #340 (spec page-messages#acceptance-value-fidelity): what a person typed in a multiline input, read as Exo reads the page
+// and written back unchanged. Expected: the literal characters typed (two outer spaces at each end, a backslash then n, a line
+// break), and in a paragraph beside it the same.
+void test('page-messages#acceptance-value-fidelity: a typed value with outer spaces, a literal \\n and a line break survives read and unchanged write',()=>{
+ const typed='  Line one ends with \\n literally\nLine two  ';
+ const page=validateSnapshot({revision:1,messages:[
+  {version:'v0.9.1',createSurface:{surfaceId:'notes',catalogId:EXO_CATALOG}},
+  {version:'v0.9.1',updateComponents:{surfaceId:'notes',components:[{id:'root',component:'Column',children:['said','box']},{id:'said',component:'Text',text:typed},{id:'box',component:'TextField',label:'Notes',value:{path:'/box'},variant:'longText'}]}},
+  {version:'v0.9.1',updateDataModel:{surfaceId:'notes',path:'/',value:{box:typed}}}]});
+ const read=surfaceSnapshot(page,'notes');
+ assert.equal(read.split('\n').length,3,read);
+ const {messages}=changeMessages(page,{snapshot:read});
+ const written=applyDelta(page,{baseRevision:1,revision:2,messages});
+ assert.deepEqual(snapshotToA2ui(read).flatMap(m=>'updateDataModel' in m?[m.updateDataModel.value]:[]),[{box:typed}]);
+ assert.equal(surfaceSnapshot(written,'notes'),read);
+ const text=snapshotToA2ui(read).flatMap(m=>'updateComponents' in m?m.updateComponents.components:[]).find(c=>c.id==='said');
+ assert.deepEqual(text&&'text' in text?text.text:undefined,typed);
 });

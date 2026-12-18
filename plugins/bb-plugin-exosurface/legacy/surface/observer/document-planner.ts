@@ -1,6 +1,6 @@
 // Jev chooses generic composition over the ORIGINAL semantic hierarchy.
 // Code owns coverage, parentage and source order. No prepared page archetypes.
-import type{Provider}from'../composition/provider.ts';import{CATALOG,moduleNodes,moduleData,boundPath,type Snapshot,type Delta}from'../src/workspace.ts';
+import type{Provider}from'../composition/provider.ts';import{currentMessages}from'../../../src/page-messages.ts';import{CATALOG,moduleNodes,moduleData,boundPath,type Snapshot,type Delta}from'../src/workspace.ts';
 import{nodes,documentState,digest,reconstruct,type Document,type Section,type Hints}from'./document.ts';
 const q=(instructions:string,criteria:Record<string,string>)=>({type:'choice'as const,instructions,criteria});
 export type DocumentPlan=Record<string,{style:string;layout:string}>;
@@ -55,5 +55,5 @@ export function compileDocument(doc:Document,hints:Hints,plan:DocumentPlan,base:
  const changed=reset||!exists?components:components.filter(c=>JSON.stringify(old.find(n=>n.id===c.id))!==JSON.stringify(c));if(changed.length)messages.push({version:'v0.9.1',updateComponents:{surfaceId,components:changed}});
  if(reset||!exists)messages.push({version:'v0.9.1',updateDataModel:{surfaceId,path:'/',value:data}});else for(const[k,v]of Object.entries(data))if(JSON.stringify(oldData[k])!==JSON.stringify(v))messages.push({version:'v0.9.1',updateDataModel:{surfaceId,path:'/'+k,value:v}});
  if(!messages.length)messages.push({version:'v0.9.1',updateComponents:{surfaceId,components:[components.find(c=>c.id==='root')]}});
- return{baseRevision:base?.revision??0,revision:(base?.revision??0)+1,messages};
+ return{baseRevision:base?.revision??0,revision:(base?.revision??0)+1,messages:currentMessages(messages)};
 }

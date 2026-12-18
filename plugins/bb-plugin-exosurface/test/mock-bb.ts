@@ -124,8 +124,8 @@ export default function optchat(pi){
     // shows the person's own words.
     const answers=join(process.env.OPTCHAT_HOME,'answers.json'),script=existsSync(answers)?z.record(z.string(),z.string()).parse(JSON.parse(readFileSync(answers,'utf8')))[said]:undefined;
     // "note <ref>: <text> | <closing words>" answers on page <ref>: adds <text> as its last paragraph (an edit), then ends
-    // with the closing words, none when empty.
-    const form=/^(page|ask|words|note [a-z_]+): (.*)$/.exec(typeof script==='string'?script:said),refused=sentBack;
+    // with the closing words, none when empty. Closing words may span lines (Markdown).
+    const form=/^(page|ask|words|note [a-z_]+): (.*)$/s.exec(typeof script==='string'?script:said),refused=sentBack;
     if(form){const[,kind,rest]=form,[title,closing='',body='']=rest.split(' | '),after=messages.at(-1),drawn=after?.role==='toolResult'&&after.toolName==='update_exosurface';
      const stale2=drawn?/the surface is at revision (\\d+)/.exec(textOf(after)):null,end=t=>{if(t){const at=message.content.push({type:'text',text:t})-1;stream.push({type:'text_start',contentIndex:at,partial:message});stream.push({type:'text_delta',contentIndex:at,delta:t,partial:message});stream.push({type:'text_end',contentIndex:at,content:t,partial:message});}stream.push({type:'done',reason:'stop',message});stream.end();};
      // A scripted "together" message is answered only once another profile's turn runs too, as below.
@@ -144,6 +144,27 @@ export default function optchat(pi){
     const call=[said,script].find(s=>typeof s==='string'&&s.startsWith('call: '));
     if(call&&messages.at(-1)?.role==='user'){
      const toolCall={type:'toolCall',id:'call_'+Date.now(),name:'update_exosurface',arguments:z.json().parse(JSON.parse(call.slice(6)))};
+     message.content.push(toolCall);message.stopReason='toolUse';stream.push({type:'toolcall_start',contentIndex:0,partial:message});stream.push({type:'toolcall_end',contentIndex:0,toolCall,partial:message});
+     stream.push({type:'done',reason:'toolUse',message});stream.end();return;}
+    // "rewrite <ref>" (said, or scripted in answers.json) reads page <ref> with read_exosurface, writes it back unchanged:
+    // update_exosurface with exactly the snapshot text read, at the revision read, then ends with "Rewritten as read.". The
+    // person's message is the one before the pages extension's note of their page edits, when there is one.
+    const asked=messages.filter(m=>m.role==='user').map(textOf).filter(t=>!/ changed pages on the surface since your last turn/.test(t)).at(-1)??'';
+    const rewrite=[said,script,asked,existsSync(answers)?z.record(z.string(),z.string()).parse(JSON.parse(readFileSync(answers,'utf8')))[asked]:undefined].map(s=>typeof s==='string'?/^rewrite ([a-z_]+)$/.exec(s):null).find(Boolean),before=messages.at(-1);
+    if(rewrite&&(before?.role==='user'||before?.role==='toolResult'&&before.toolName==='read_exosurface')){
+     const read=before.role==='user'?null:textOf(before),revision=read?/^Revision (\\d+)\\./.exec(read):null;
+     const toolCall=read?{type:'toolCall',id:'rewrite_'+Date.now(),name:'update_exosurface',arguments:{baseRevision:Number(revision?.[1]),snapshot:read.slice(read.indexOf('\\n')+1)}}:{type:'toolCall',id:'read_'+Date.now(),name:'read_exosurface',arguments:{page:rewrite[1]}};
+     message.content.push(toolCall);message.stopReason='toolUse';stream.push({type:'toolcall_start',contentIndex:0,partial:message});stream.push({type:'toolcall_end',contentIndex:0,toolCall,partial:message});
+     stream.push({type:'done',reason:'toolUse',message});stream.end();return;}
+    if(rewrite&&before?.role==='toolResult'){const text='Rewritten as read.',at=message.content.push({type:'text',text})-1;stream.push({type:'text_start',contentIndex:at,partial:message});stream.push({type:'text_delta',contentIndex:at,delta:text,partial:message});
+     stream.push({type:'text_end',contentIndex:at,content:text,partial:message});stream.push({type:'done',reason:'stop',message});stream.end();return;}
+    // "read <ref>@<revision>" (said, or scripted in answers.json; the person's message before the
+    // pages extension's note of their page edits, when there is one) reads that version of page <ref> with read_exosurface, then
+    // ends the turn with no words (nothing to show).
+    const version=[said,script,asked].map(s=>typeof s==='string'?/^read ([a-z_]+)@(\\d+)$/.exec(s):null).find(Boolean);
+    if(version){const after=messages.at(-1);
+     if(after?.role==='toolResult'&&after.toolName==='read_exosurface'){stream.push({type:'done',reason:'stop',message});stream.end();return;}
+     const toolCall={type:'toolCall',id:'version_'+Date.now(),name:'read_exosurface',arguments:{page:version[1],version:Number(version[2])}};
      message.content.push(toolCall);message.stopReason='toolUse';stream.push({type:'toolcall_start',contentIndex:0,partial:message});stream.push({type:'toolcall_end',contentIndex:0,toolCall,partial:message});
      stream.push({type:'done',reason:'toolUse',message});stream.end();return;}
     if(said.startsWith('hold:'))for(const end=Date.now()+60000;!existsSync(join(process.env.OPTCHAT_HOME,'release',name))&&Date.now()<end;)await sleep(25);
