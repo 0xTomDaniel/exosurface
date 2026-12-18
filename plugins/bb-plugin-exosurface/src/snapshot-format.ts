@@ -232,15 +232,13 @@ function keepReadOnly(sid:string,was:readonly Component[],wasData:unknown,now:re
  for(const[k,what]of before)if(!after.has(k))throw Error(`Page ${sid}: ${what}, a read-only relationship Exo cannot write. This change would replace it with its current value, so nothing was changed. Write that tab back as read, with its [follows] and [readonly], or change only the other blocks by ref.`);
  for(const[k,what]of after)if(!before.has(k))throw Error(`Page ${sid}: ${what}; a title that follows a value is read-only and Exo cannot write one, so nothing was changed. Give the tab a plain title.`);
 }
-/** One committed version of a page by its identity, the page's ref and the revision that made the version (spec page-messages
- *  M7, M9), from every committed revision of the pages: the complete page as it was then, whatever came after. A page's
- *  versions are the revisions where what Exo reads of it changed. */
-export function readVersion(revisions:readonly {revision:number;snapshot:Snapshot}[],page:string,revision:number):string{
- const mine:{revision:number;text:string}[]=[];
- for(const r of revisions){const text=moduleIds(r.snapshot).includes(page)?surfaceSnapshot(r.snapshot,page):undefined;if(text!==undefined&&text!==mine.at(-1)?.text)mine.push({revision:r.revision,text});}
- const v=mine.find(x=>x.revision===revision);
+/** One committed version of a page by its identity, the page's ref and the revision whose committed change made it (spec
+ *  page-messages M7, M9), from the committed revisions of the pages: the complete page as it was then, whatever came after.
+ *  Every committed change to a page makes a version, even one that reads the same as the last. */
+export function readVersion(revisions:readonly {revision:number;snapshot:Snapshot;changed?:readonly string[]}[],page:string,revision:number):string{
+ const mine=revisions.filter(r=>moduleIds(r.snapshot).includes(page)&&(r.changed?.includes(page)??true)),v=mine.find(x=>x.revision===revision);
  if(!v)throw Error(mine.length?`No version ${String(revision)} of page ${page}; its versions: ${mine.map(x=>String(x.revision)).join(', ')}`:`No page ${page} in the page history`);
- return v.text;
+ return surfaceSnapshot(v.snapshot,page);
 }
 
 // ---------- edits by ref ----------

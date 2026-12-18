@@ -133,7 +133,9 @@ export default function workspace(pi:ExtensionAPI){
  pi.on('agent_settled',()=>{clearPreview();});
  pi.registerCommand('workspace-clear',{description:'Retire current synthetic workspace; preserve all native history',handler:async(_args,ctx)=>{
   if(!ctx.isIdle())throw Error('Idle cloned session required');
-  current=reduceCanvas(current,{source:'reset',value:validateSnapshot({revision:(current?.revision??0)+1,messages:[]})});pi.appendEntry(RESET,{workspace:current});epoch=randomUUID();updates=[];clearPreview();materialize(ctx);ctx.ui.notify('Surface cleared; native history preserved.','info');
+  current=reduceCanvas(current,{source:'reset',value:validateSnapshot({revision:(current?.revision??0)+1,messages:[]})});pi.appendEntry(RESET,{workspace:current});
+  // An explicit clear wins: no version before it reads again, now or after a restart (replayHistory starts after it).
+  versions=[];writeHistory();epoch=randomUUID();updates=[];clearPreview();materialize(ctx);ctx.ui.notify('Surface cleared; native history preserved.','info');
  }});
  pi.on('before_agent_start',(e,ctx)=>{
   const arm=nextObserver(restoredObserverMode(observerArm?{...observerArm,surfaceId:observerSurface(current,observerArm.surfaceId)}:null));

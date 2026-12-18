@@ -553,6 +553,9 @@ const SCENARIO_LINES: Record<string, string[]> = {
     "version garden's first edit made, the complete page, not the edit: yes",
     "no screen shows the versions read (same page on stage, same revision, none of their content in the Exo tab): yes",
     "trip version 3 after the edit and the restart, the same complete page as the first time: yes",
+    "an equal-looking committed change is its own version (trip 9 and 10 both read, the same page), garden keeps its versions 4, 5, 6: yes",
+    "an oversized change refused, the surface still at revision 10, trip version 3 reads as before: yes",
+    "after the clear and a new draw of trip, and again after a restart, trip version 3 no longer reads: yes",
     "version-read: ok",
   ],
   "protected-binding": [
