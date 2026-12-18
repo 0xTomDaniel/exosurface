@@ -6,8 +6,8 @@
     "acceptance-earlier-page-opens": {
       "status": "built",
       "pr": 338,
-      "record": "20261218T102524Z-a1d22859",
-      "commit": "439be314c0f5017f0cf84785a825349b07707ac0",
+      "record": "20261218T105013Z-381b04ba",
+      "commit": "35da4d8e3c683942e77e4862908caa9979c31b78",
       "tests": [
         "plugins/bb-plugin-exosurface/test/earlier-pages.test.ts"
       ]
@@ -15,8 +15,8 @@
     "acceptance-earlier-version-opens": {
       "status": "built",
       "pr": 338,
-      "record": "20261218T102524Z-e1228641",
-      "commit": "439be314c0f5017f0cf84785a825349b07707ac0",
+      "record": "20261218T105013Z-80e623b5",
+      "commit": "35da4d8e3c683942e77e4862908caa9979c31b78",
       "tests": [
         "plugins/bb-plugin-exosurface/test/earlier-pages.test.ts"
       ]
@@ -24,8 +24,8 @@
     "acceptance-earlier-page-press": {
       "status": "built",
       "pr": 338,
-      "record": "20261218T102525Z-2ded63f7",
-      "commit": "439be314c0f5017f0cf84785a825349b07707ac0",
+      "record": "20261218T105013Z-e4dccc68",
+      "commit": "35da4d8e3c683942e77e4862908caa9979c31b78",
       "tests": [
         "plugins/bb-plugin-exosurface/test/earlier-actions.test.ts"
       ]
@@ -33,8 +33,8 @@
     "acceptance-earlier-kept-refresh": {
       "status": "built",
       "pr": 338,
-      "record": "20261218T102525Z-70a9afe2",
-      "commit": "439be314c0f5017f0cf84785a825349b07707ac0",
+      "record": "20261218T105014Z-418cf1e9",
+      "commit": "35da4d8e3c683942e77e4862908caa9979c31b78",
       "tests": [
         "plugins/bb-plugin-exosurface/test/earlier-actions.test.ts"
       ]
@@ -42,8 +42,8 @@
     "acceptance-new-page-headings": {
       "status": "built",
       "pr": 338,
-      "record": "20261218T102525Z-b149370c",
-      "commit": "439be314c0f5017f0cf84785a825349b07707ac0",
+      "record": "20261218T105014Z-8849761b",
+      "commit": "35da4d8e3c683942e77e4862908caa9979c31b78",
       "tests": [
         "plugins/bb-plugin-exosurface/test/current-page.test.ts"
       ]
@@ -51,8 +51,8 @@
     "acceptance-stored-current": {
       "status": "built",
       "pr": 338,
-      "record": "20261218T102525Z-f2bfd89f",
-      "commit": "439be314c0f5017f0cf84785a825349b07707ac0",
+      "record": "20261218T105014Z-ca7f99f4",
+      "commit": "35da4d8e3c683942e77e4862908caa9979c31b78",
       "tests": [
         "plugins/bb-plugin-exosurface/test/page-messages.test.ts"
       ]
@@ -60,8 +60,8 @@
     "acceptance-stored-untouched": {
       "status": "built",
       "pr": 338,
-      "record": "20261218T102526Z-426e66f2",
-      "commit": "439be314c0f5017f0cf84785a825349b07707ac0",
+      "record": "20261218T105015Z-1d958d6f",
+      "commit": "35da4d8e3c683942e77e4862908caa9979c31b78",
       "tests": [
         "plugins/bb-plugin-exosurface/test/page-messages.test.ts"
       ]
@@ -69,8 +69,8 @@
     "acceptance-read-earlier-version": {
       "status": "built",
       "pr": 338,
-      "record": "20261218T102526Z-879a1359",
-      "commit": "439be314c0f5017f0cf84785a825349b07707ac0",
+      "record": "20261218T105015Z-620372bc",
+      "commit": "35da4d8e3c683942e77e4862908caa9979c31b78",
       "tests": [
         "plugins/bb-plugin-exosurface/test/version-read.test.ts"
       ]
@@ -78,8 +78,8 @@
     "acceptance-read-edited-version": {
       "status": "built",
       "pr": 338,
-      "record": "20261218T102526Z-ca8d6bd0",
-      "commit": "439be314c0f5017f0cf84785a825349b07707ac0",
+      "record": "20261218T105015Z-a54ebd90",
+      "commit": "35da4d8e3c683942e77e4862908caa9979c31b78",
       "tests": [
         "plugins/bb-plugin-exosurface/test/version-read.test.ts"
       ]
@@ -87,8 +87,8 @@
     "acceptance-read-round-trip": {
       "status": "built",
       "pr": 338,
-      "record": "20261218T102527Z-1da3e1f5",
-      "commit": "439be314c0f5017f0cf84785a825349b07707ac0",
+      "record": "20261218T105015Z-e9b9fb88",
+      "commit": "35da4d8e3c683942e77e4862908caa9979c31b78",
       "tests": [
         "plugins/bb-plugin-exosurface/test/snapshot-roundtrip.test.ts"
       ]
@@ -96,8 +96,8 @@
     "acceptance-value-fidelity": {
       "status": "built",
       "pr": 338,
-      "record": "20261218T102527Z-64466cc5",
-      "commit": "439be314c0f5017f0cf84785a825349b07707ac0",
+      "record": "20261218T105016Z-399c9b1b",
+      "commit": "35da4d8e3c683942e77e4862908caa9979c31b78",
       "tests": [
         "plugins/bb-plugin-exosurface/test/snapshot-reading.test.ts",
         "plugins/bb-plugin-exosurface/test/pages.test.ts"
@@ -106,8 +106,8 @@
     "acceptance-read-only": {
       "status": "built",
       "pr": 338,
-      "record": "20261218T102527Z-aeba334a",
-      "commit": "439be314c0f5017f0cf84785a825349b07707ac0",
+      "record": "20261218T105016Z-8325d110",
+      "commit": "35da4d8e3c683942e77e4862908caa9979c31b78",
       "tests": [
         "plugins/bb-plugin-exosurface/test/protected-binding.test.ts"
       ]
@@ -115,8 +115,8 @@
     "acceptance-loss-refused": {
       "status": "built",
       "pr": 338,
-      "record": "20261218T102528Z-03b7fbdd",
-      "commit": "439be314c0f5017f0cf84785a825349b07707ac0",
+      "record": "20261218T105016Z-c7f00f23",
+      "commit": "35da4d8e3c683942e77e4862908caa9979c31b78",
       "tests": [
         "plugins/bb-plugin-exosurface/test/protected-binding.test.ts"
       ]
@@ -124,8 +124,8 @@
     "acceptance-version-identity": {
       "status": "built",
       "pr": 338,
-      "record": "20261218T102528Z-4759eabe",
-      "commit": "439be314c0f5017f0cf84785a825349b07707ac0",
+      "record": "20261218T105017Z-18661cbe",
+      "commit": "35da4d8e3c683942e77e4862908caa9979c31b78",
       "tests": [
         "plugins/bb-plugin-exosurface/test/version-read.test.ts"
       ]
@@ -133,8 +133,8 @@
     "acceptance-table-formatting": {
       "status": "built",
       "pr": 338,
-      "record": "20261218T102528Z-889efc3c",
-      "commit": "439be314c0f5017f0cf84785a825349b07707ac0",
+      "record": "20261218T105017Z-5e4ae7b1",
+      "commit": "35da4d8e3c683942e77e4862908caa9979c31b78",
       "tests": [
         "plugins/bb-plugin-exosurface/test/accessible-page.test.ts"
       ]
@@ -142,8 +142,8 @@
     "acceptance-flow-whole-text": {
       "status": "built",
       "pr": 338,
-      "record": "20261218T102528Z-cae4971d",
-      "commit": "439be314c0f5017f0cf84785a825349b07707ac0",
+      "record": "20261218T105017Z-bcb04598",
+      "commit": "35da4d8e3c683942e77e4862908caa9979c31b78",
       "tests": [
         "plugins/bb-plugin-exosurface/test/accessible-page.test.ts"
       ]
@@ -151,8 +151,8 @@
     "acceptance-field-name": {
       "status": "built",
       "pr": 338,
-      "record": "20261218T102529Z-19be8114",
-      "commit": "439be314c0f5017f0cf84785a825349b07707ac0",
+      "record": "20261218T105018Z-1d594b7b",
+      "commit": "35da4d8e3c683942e77e4862908caa9979c31b78",
       "tests": [
         "plugins/bb-plugin-exosurface/test/accessible-page.test.ts"
       ]
@@ -160,8 +160,8 @@
     "acceptance-button-name": {
       "status": "built",
       "pr": 338,
-      "record": "20261218T102529Z-57cae690",
-      "commit": "439be314c0f5017f0cf84785a825349b07707ac0",
+      "record": "20261218T105018Z-66341d1f",
+      "commit": "35da4d8e3c683942e77e4862908caa9979c31b78",
       "tests": [
         "plugins/bb-plugin-exosurface/test/accessible-page.test.ts"
       ]
