@@ -5,7 +5,7 @@
 // stored and edited, written out by hand.
 import { test } from 'node:test';
 import { execFileSync } from 'node:child_process';
-import { chmodSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import assert from 'node:assert/strict';
@@ -154,10 +154,11 @@ void test('page-messages#acceptance-version-identity: owner store: a kept copy c
 void test('page-messages#acceptance-version-identity: owner store: a version that cannot be kept durably refuses the change, the stored v0.9.1 bytes stay', t => {
   const state = mkdtempSync(join(tmpdir(), 'exo-version-read-')); fixtureCleanup(t, state);
   writeFileSync(join(state, 'current-pages.json'), OWNER_V091);
-  mkdirSync(join(state, 'page-versions'), { mode: 0o500 });
+  // A file where the page-versions folder goes: no copy can be made there, whoever runs the test.
+  writeFileSync(join(state, 'page-versions'), '');
   assert.throws(() => drawPages(state, { baseRevision: 3, mutationId: 'intro', edits: [SAME] }), /Page version 3 could not be kept; nothing changed/);
   assert.equal(readFileSync(join(state, 'current-pages.json'), 'utf8'), OWNER_V091);
-  chmodSync(join(state, 'page-versions'), 0o700);
+  rmSync(join(state, 'page-versions'));
   drawPages(state, { baseRevision: 3, mutationId: 'intro', edits: [SAME] });
   assert.equal(readFileSync(join(state, 'page-versions', '3.json'), 'utf8'), OWNER_V091);
   assert.deepEqual(readdirSync(join(state, 'page-versions')), ['3.json'], 'no partial or temporary file left');
@@ -171,4 +172,42 @@ void test('page-messages#acceptance-version-identity: owner store: one unreadabl
   drawPages(state, { baseRevision: 5, mutationId: 'who', edits: [{ surface: 'trip', ref: 'who', op: 'replace', lines: '- textbox "Traveller" [ref=who]: Grace' }] });
   assert.equal(afterRestart(state, 'trip', 3), TRIP_AT_3);
   assert.equal(readFileSync(join(state, 'page-versions', '3.json'), 'utf8'), OWNER_V091);
+});
+
+// Review note (#343): the clear wins even when its own kept revision cannot be read; versions after it still read.
+void test('page-messages#acceptance-version-identity: owner store: a clear whose kept revision cannot be read still hides every version before it, also after a restart', t => {
+  const state = mkdtempSync(join(tmpdir(), 'exo-version-read-')); fixtureCleanup(t, state);
+  drawPages(state, { baseRevision: 0, mutationId: 'trip', snapshot: TRIP });
+  drawPages(state, { baseRevision: 1, mutationId: 'garden', snapshot: GARDEN });
+  clearPages(state, { baseRevision: 2, mutationId: 'clear' });
+  drawPages(state, { baseRevision: 3, mutationId: 'again', snapshot: TRIP });
+  drawPages(state, { baseRevision: 4, mutationId: 'same', edits: [SAME] });
+  cut(join(state, 'page-versions', '3.json'));
+  assert.equal(versionsOf(() => readStored(pageVersions(state), 'garden', 2)), 'No page garden in the page history');
+  assert.equal(versionsOf(() => readStored(pageVersions(state), 'trip', 1)), 'No version 1 of page trip; its versions: 4, 5');
+  assert.match(versionsOf(() => afterRestart(state, 'garden', 2)), /No page garden in the page history/);
+  assert.match(versionsOf(() => afterRestart(state, 'trip', 1)), /No version 1 of page trip; its versions: 4, 5/);
+  assert.equal(readStored(pageVersions(state), 'trip', 4), TRIP_AT_1);
+  assert.equal(afterRestart(state, 'trip', 5), TRIP_AT_1);
+});
+
+// Director ruling (#343): the clear cutoff is a precondition, not recovery. With the current record of the clear gone and the
+// clear's kept revision cut, every version at or before it is refused (fail closed); later versions still read.
+void test('page-messages#acceptance-version-identity: owner store: with the clear record missing and the kept clear unreadable, reads before it are refused, also after a restart', t => {
+  const state = mkdtempSync(join(tmpdir(), 'exo-version-read-')); fixtureCleanup(t, state);
+  drawPages(state, { baseRevision: 0, mutationId: 'trip', snapshot: TRIP });
+  drawPages(state, { baseRevision: 1, mutationId: 'garden', snapshot: GARDEN });
+  clearPages(state, { baseRevision: 2, mutationId: 'clear' });
+  drawPages(state, { baseRevision: 3, mutationId: 'again', snapshot: TRIP });
+  drawPages(state, { baseRevision: 4, mutationId: 'same', edits: [SAME] });
+  const current = join(state, 'current-pages.json'), { clearedAt, ...rest } = JSON.parse(readFileSync(current, 'utf8')) as { clearedAt: number };
+  assert.equal(clearedAt, 3);
+  writeFileSync(current, JSON.stringify(rest, null, 2) + '\n');
+  cut(join(state, 'page-versions', '3.json'));
+  const refused = (r: number) => `Page history revision ${String(r)} is at or before a clear whose record is missing or cannot be read; nothing of it is shown`;
+  assert.equal(versionsOf(() => readStored(pageVersions(state), 'trip', 1)), refused(1));
+  assert.equal(versionsOf(() => readStored(pageVersions(state), 'garden', 2)), refused(2));
+  assert.match(versionsOf(() => afterRestart(state, 'trip', 1)), new RegExp(refused(1)));
+  assert.equal(readStored(pageVersions(state), 'trip', 4), TRIP_AT_1);
+  assert.equal(afterRestart(state, 'trip', 5), TRIP_AT_1);
 });
