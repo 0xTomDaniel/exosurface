@@ -12,7 +12,8 @@ export interface ListNode extends Base {component:'List';children:string[]}
 interface DividerNode extends Base {component:'Divider'}
 export interface CardNode extends Base {component:'Card';child:string}
 export interface DisclosureNode extends Base {component:'Disclosure';title:string;summary?:string;open:boolean;child:string}
-export interface TabsNode extends Base {component:'Tabs';tabs:{title:string;child:string}[]}
+/** A tab title is written as a string; one stored following a value (a binding) is kept read-only (spec page-messages M8). */
+export interface TabsNode extends Base {component:'Tabs';tabs:{title:string|Binding;child:string}[]}
 interface CalloutNode extends Base {component:'Callout';title?:string;tone?:string;text:string}
 interface MetricNode extends Base {component:'Metric';label:string;value:string;detail?:string;tone?:string;progress?:number}
 interface TimelineNode extends Base {component:'Timeline';items:{label:string;when?:string;detail?:string;state?:string}[]}

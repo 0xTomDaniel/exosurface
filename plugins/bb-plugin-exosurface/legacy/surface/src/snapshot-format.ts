@@ -31,6 +31,7 @@ Roles:
   list [timeline]:  - listitem "Label" [when=Sep 20] [state=done|now|next|later|blocked]: optional detail
   list [flow] [direction=right|down]:  - listitem "Label" [ref=a] [to=b,c] [tone=…]: optional detail
   tablist:  - tab "Title":  (children = panel content)
+Read-only: you read more than you can write. tab "Title" [follows=input_ref] [readonly]: the title follows that input; keep the line as read. A "# incomplete read" line names a part the format cannot show, kept only through edits to other blocks. A change that would lose either is refused and nothing changes.
   note "Optional title" [tone=note|decision|caution|good]: Text (markdown)
   meter "Label" [tone=…] [progress=0..1]: Value      with optional child  - /detail: one line
   table "Caption" [highlight=column index, 0-based; the row-label column is 0]:  - row [header]: A | B | C   then  - row [tone=…]: a | b | c   (≤6 columns, ≤14 rows)
@@ -103,7 +104,7 @@ function parseLines(src:string,base=0):Line[]{
 function formatLines(lines:Line[],depth=0):string{
  return lines.map(n=>{
   const attrs=Object.entries(n.attrs).sort(([a],[b])=>a==='ref'?-1:b==='ref'?1:0).map(([k,v])=>v===true?`[${k}]`:`[${k}=${UNSAFE_BARE.test(v)?JSON.stringify(v).replace(/\]/g,'\\u005d'):v}]`).join(' ');
-  const head=`${'  '.repeat(depth)}- ${n.role}${n.name!==undefined?' '+JSON.stringify(n.name):n.boundName!==undefined?' '+JSON.stringify(n.boundName):''}${attrs?' '+attrs:''}`;
+  const head=`${'  '.repeat(depth)}- ${n.role}${n.name!==undefined?' '+JSON.stringify(n.name):''}${attrs?' '+attrs:''}`;
   const tail=n.text!==undefined?`: ${escapeText(n.text)}`:n.children.length?':':'';
   return head+tail+(n.children.length?'\n'+formatLines(n.children,depth+1):'');
  }).join('\n');
@@ -116,6 +117,8 @@ const prop=(n:Line,key:string)=>n.children.find(c=>c.role===`/${key}`)?.text;
 const tone=(n:Line)=>typeof n.attrs["tone"]==='string'?n.attrs["tone"]:undefined;
 const clean=<T extends object>(o:T)=>Object.fromEntries(Object.entries(o).filter(([,v])=>v!==undefined)) as {[K in keyof T]:Exclude<T[K],undefined>};
 const L=(role:string,o:Partial<Line>={}):Line=>({depth:0,role,attrs:{},children:[],at:0,...o});
+// A read-only title written back as read: it follows the input it names (where the page puts that input), or the value at a path.
+const followed=(k:Line)=>{const f=k.attrs["follows"];return typeof f==='string'&&k.attrs["readonly"]?{'@path':f.startsWith('/')?f:`/${f}`}:undefined;};
 const optionValue=(label:string)=>label.toLowerCase().replace(/[^a-z0-9]+/g,'_').replace(/^_|_$/g,'').slice(0,60)||'option';
 
 /** The components a page is built into: the snapshot data's, except that a tab title may be a kept binding (boundName). */
@@ -158,7 +161,7 @@ function buildSurface(region:Line):Built{
      if(!k.children.length){claim(item,k.at);components.push({id:item,component:'Text',text:k.text??k.name??''});return item;}
      return stack(item,[...(k.text?[L('text',{text:k.text,attrs:{ref:`${item}__text`}})]:[]),...k.children]);});
     return wrap?.id??i;}
-   case 'tablist':{const i=id(n,'tabs'),c:BuiltTabsNode={id:i,component:'Tabs',tabs:[]};components.push(c);c.tabs=n.children.filter(k=>k.role==='tab').map((k,j)=>({title:writeBinding(k.boundName)??k.name??k.text??'Tab',child:stack(`${i}__tab${String(j+1)}`,k.children)}));return i;}
+   case 'tablist':{const i=id(n,'tabs'),c:BuiltTabsNode={id:i,component:'Tabs',tabs:[]};components.push(c);c.tabs=n.children.filter(k=>k.role==='tab').map((k,j)=>({title:followed(k)??writeBinding(k.boundName)??k.name??k.text??'Tab',child:stack(`${i}__tab${String(j+1)}`,k.children)}));return i;}
    case 'note':{const i=id(n,'n'),text=[n.text,...n.children.filter(k=>k.role==='text').map(k=>k.text)].filter(Boolean).join('\n\n');components.push(clean({id:i,component:'Callout',title:n.name,tone:typeof a["tone"]==='string'?a["tone"]:undefined,text}));return i;}
    case 'meter':{const i=id(n,'m');components.push(clean({id:i,component:'Metric',label:n.name??'',value:n.text??'',detail:prop(n,'detail'),tone:tone(n),progress:a["progress"]!==undefined?num(a["progress"],n.at,'progress'):undefined}));return i;}
    case 'table':{const i=id(n,'tb'),rows=n.children.filter(k=>k.role==='row'),head=rows.find(r=>r.attrs["header"])??rows[0];
@@ -231,7 +234,10 @@ function surfaceLines(s:Snapshot,sid:string):Line{
     if(k.component==='Text')return [L('listitem',{text:literal(k.text,data)})];
     const inner=k.component==='Column'?children(k.children):[line(k)],lead=inner[0]?.role==='text'&&String(member(k.children,'0')).endsWith('__text')?inner.shift()?.text:undefined;
     return [L('listitem',{text:lead,children:inner})];})});
-   case 'Tabs':return L('tablist',{attrs:r,children:list(n.tabs).map(t=>{const title=member(t,'title');return L('tab',{...(typeof title==='string'?{name:title}:{boundName:readBinding(title)}),children:inline(member(t,'child'))});})});
+   // A title that follows a value reads as that value, what it follows and read-only (M8); one the format cannot show, incomplete.
+   case 'Tabs':{const followsOf=(path:string)=>{const input=inputByPath.get(path);return typeof input==='string'?input:path;};return L('tablist',{attrs:r,children:list(n.tabs).map(t=>{const title=member(t,'title'),path=typeof title==='string'?undefined:boundPath(title);
+    const kept=typeof title==='string'?{name:title}:{boundName:readBinding(title),...(path!==undefined?{name:valueOf(data,path),attrs:{follows:followsOf(path),readonly:true as const}}:{attrs:{readonly:true as const,incomplete:true as const}})};
+    return L('tab',{...kept,children:inline(member(t,'child'))});})});}
    case 'Callout':{const tone=str(n.tone);return L('note',{name:str(n.title),text:literal(n.text,data),attrs:{...r,...(tone?{tone}:{})}});}
    case 'Metric':{const tone=str(n.tone),detail=str(n.detail);return L('meter',{name:str(n.label),text:str(n.value),attrs:{...r,...(tone?{tone}:{}),...(typeof n.progress==='number'?{progress:String(n.progress)}:{})},children:detail?[L('/detail',{text:detail})]:[]});}
    case 'Timeline':return L('list',{attrs:{...r,timeline:true},children:list(n.items).map(i=>L('listitem',{name:strOf(i,'label'),text:strOf(i,'detail'),attrs:clean({when:strOf(i,'when'),state:strOf(i,'state')})}))});
@@ -253,7 +259,31 @@ function surfaceLines(s:Snapshot,sid:string):Line{
  const rootKids=children(nodes.get('root')?.children),title=rootKids[0]?.role==='heading'&&String(member(nodes.get('root')?.children,'0')).endsWith('__title')?rootKids.shift()?.name:rootKids[0]?.role==='heading'?undefined:surfaceTitle(moduleNodes(s,sid),sid);
  return L('region',{name:title,attrs:{ref:sid},children:rootKids});
 }
-export const surfaceSnapshot=(s:Snapshot,sid:string)=>formatLines([surfaceLines(s,sid)]);
+/** A page as Exo reads it; a part the format cannot show faithfully is named first, the read marked incomplete (M8). */
+export const surfaceSnapshot=(s:Snapshot,sid:string)=>[...readOnly(moduleNodes(s,sid),moduleData(s,sid)).gaps.map(g=>`# incomplete read of page ${sid}: ${g}; read-only, a change that would lose it is refused`),formatLines([surfaceLines(s,sid)])].join('\n');
+
+// ---------- read-only relationships (spec page-messages M8) ----------
+const valueOf=(data:unknown,path:string)=>{try{return asText(atPath(data,path));}catch{return '';}};
+/** What a page holds that Exo can read but not write, by key: each tab title that follows a value (its block and what it
+ *  follows), and each part the snapshot format cannot show at all (gaps, also listed for the incomplete read). */
+function readOnly(nodes:readonly unknown[],data:unknown){
+ const byPath=new Map<string,string>();for(const n of nodes){const p=boundPath(member(n,'value')),id=member(n,'id');if(p&&typeof id==='string')byPath.set(p,id);}
+ const held=new Map<string,{what:string;gap:boolean}>(),gaps:string[]=[];
+ for(const n of nodes){const id=String(member(n,'id')),text=member(n,'text');
+  if(member(n,'component')==='Tabs')list(member(n,'tabs')).forEach((t,i)=>{const title=member(t,'title');if(typeof title==='string')return;
+   const path=boundPath(title),at=`tab ${String(i+1)} of block ${id}`;
+   if(path===undefined){const what=`${at} has a title the snapshot format cannot show (${JSON.stringify(title)})`;held.set(`${id}|${JSON.stringify(title)}`,{what,gap:true});gaps.push(what);return;}
+   const input=byPath.get(path);held.set(`${id}|${input??path}`,{what:`tab ${JSON.stringify(valueOf(data,path))} (${at}) has a title that follows ${input!==undefined?`input ${input}`:`the value at ${path}`}`,gap:false});});
+  if(member(n,'component')==='Text'&&typeof text==='object'&&text!==null&&boundPath(text)===undefined){const what=`text ${id} holds text the snapshot format cannot show (${JSON.stringify(text)})`;held.set(`${id}|text`,{what,gap:true});gaps.push(what);}
+ }
+ return {held,gaps};
+}
+/** Refuses a change of page sid that would lose what it holds read-only, or add a relationship Exo cannot write. */
+function keepReadOnly(sid:string,was:readonly unknown[],wasData:unknown,now:readonly unknown[],nowData:unknown){
+ const before=readOnly(was,wasData).held,after=readOnly(now,nowData).held;
+ for(const[k,{what,gap}]of before)if(!after.has(k))throw Error(gap?`Page ${sid}: ${what}, which Exo can read but not write. This change would lose it, so nothing was changed. Change only the other blocks by ref.`:`Page ${sid}: ${what}, a read-only relationship Exo cannot write. This change would replace it with its current value, so nothing was changed. Write that tab back as read, with its [follows] and [readonly], or change only the other blocks by ref.`);
+ for(const[k,{what}]of after)if(!before.has(k))throw Error(`Page ${sid}: ${what}; a title that follows a value is read-only and Exo cannot write one, so nothing was changed. Give the tab a plain title.`);
+}
 /** One committed version of a page by its identity, the page's ref and the revision that made the version (spec page-messages
  *  M7, M9): the complete page as it was then, whatever A2UI version it was stored in and whatever came after. */
 export function readVersion(versions:readonly Version[],page:string,revision:number):string{
@@ -289,22 +319,25 @@ const isDefault=(v:unknown)=>v===''||v===false||(Array.isArray(v)&&!v.length)||v
  *  A redrawn surface keeps the person's input values by component id when the new line leaves them at default. */
 export function changeMessages(current:Snapshot|null,args:{snapshot?:string;edits?:Edit[];delete?:string[]},history?:(surface:string)=>Snapshot|null){
  const existing=new Set(current?moduleIds(current):[]),messages:BuiltMessage[]=[],drawn:string[]=[],edited:string[]=[];
- const replace=(b:Built)=>{
+ const replace=(b:Built,source:Snapshot|null)=>{
   let data=b.data;
   if(current&&existing.has(b.sid)){
    const old=moduleData(current,b.sid),oldNodes=new Map(moduleNodes(current,b.sid).map(n=>[n.id,n]));data={...b.data};
    for(const n of b.components)if(n.component!=='Tabs'&&isInput(n)&&n.value['@path']){const o=oldNodes.get(n.id),path=boundPath(o?.value);if(path&&o?.component===n.component&&isDefault(data[n.id])){const v=atPath(old,path);if(v!==undefined)data[n.id]=v;}}
+   // The value a kept tab title follows stays with it when no input of the page holds it (M8: unrelated edits preserve it).
+   for(const n of b.components)if(n.component==='Tabs')for(const t of n.tabs){const key=boundPath(t.title)?.split('/')[1];if(key&&!Object.hasOwn(data,key)&&old&&Object.hasOwn(old,key))data[key]=old[key];}
    messages.push({version:A2UI_VERSION,deleteSurface:{surfaceId:b.sid}});
   }
+  keepReadOnly(b.sid,source?moduleNodes(source,b.sid):[],source?moduleData(source,b.sid):undefined,b.components,data);
   messages.push(...surfaceMessages(b,data));existing.add(b.sid);
  };
- for(const r of args.snapshot?parseLines(args.snapshot):[]){const b=buildSurface(r);if(drawn.includes(b.sid))throw Error(`Page ${b.sid} drawn twice`);replace(b);drawn.push(b.sid);}
+ for(const r of args.snapshot?parseLines(args.snapshot):[]){const b=buildSurface(r);if(drawn.includes(b.sid))throw Error(`Page ${b.sid} drawn twice`);replace(b,current&&existing.has(b.sid)?current:null);drawn.push(b.sid);}
  const bySurface=new Map<string,Edit[]>();for(const e of args.edits??[])bySurface.set(e.surface,[...(bySurface.get(e.surface)??[]),e]);
  for(const [sid,edits] of bySurface){
   // A surface from history is reopened by editing it: it comes back as the current version.
   const source=current&&moduleIds(current).includes(sid)?current:history?.(sid)??null;
   if(!source)throw Error(`No page ${sid} on the surface or in its history`);if(drawn.includes(sid))throw Error(`Page ${sid} is both redrawn and edited; do one`);
-  const region=applyEdits(surfaceLines(source,sid),edits);if(region.attrs["ref"]!==sid)throw Error('An edit cannot change a page ref');replace(buildSurface(region));edited.push(sid);
+  const region=applyEdits(surfaceLines(source,sid),edits);if(region.attrs["ref"]!==sid)throw Error('An edit cannot change a page ref');replace(buildSurface(region),source);edited.push(sid);
  }
  for(const sid of args.delete??[]){if(!existing.has(sid))throw Error(`No page ${sid} to delete`);messages.push({version:A2UI_VERSION,deleteSurface:{surfaceId:sid}});existing.delete(sid);}
  if(!messages.length)throw Error('Nothing to change: give snapshot, edits or delete');
