@@ -35,7 +35,7 @@ The one surface that is always at the top of the sidebar, for anything general. 
 _Avoid_: main chat, inbox
 
 **Child surface**:
-A surface nested under another, its parent, in the tree. It reads its parent's pages as they are now; the parent knows its commits.
+A surface nested under another, its parent, in the tree. Its conversation stays distinct from its parent's, even when they refer to each other's work.
 _Avoid_: subthread, errand, child page, new chat
 
 **Page**:
@@ -97,7 +97,7 @@ _Avoid_: archive, close, delete
 ## Pages over time
 
 **Activity**:
-A surface's thread, in time order, across all of its pages: what the person sent and pressed, what Exo said, each page version and each commit. It never records typing or unsent drafts. The pages show the work now; the activity shows how it got here: one record, two views.
+A surface's thread, in time order, across all of its pages: what the person sent and pressed, what Exo said, and each page version. It never records typing or unsent drafts. The pages show the work now; the activity shows how it got here: one record, two views.
 _Avoid_: chat history, transcript, page history (pages moved off the surface)
 
 **Version**:
@@ -135,7 +135,7 @@ A stable name for a page or an element on it, used to edit or point at it.
 _Avoid_: id, key
 
 **Outline**:
-The current message page and kept pages of the surface a turn is on and, for a child surface, of its parent, shown to Exo with each request in the snapshot format. Current state, never history.
+The page in view as Exo receives it with each request, in the snapshot format. Current state, never history.
 _Avoid_: canvas state, frame
 
 **Page edits**:
@@ -148,10 +148,18 @@ _Avoid_: action, event, click
 
 ## One Exo across surfaces
 
-**Trunk**:
-The one shared record of commits for all of the person's surfaces. Every turn on every surface reads it; no surface reads another surface's activity.
-_Avoid_: main thread, shared chat, memory (the vault)
+**Working context**:
+What Exo has in mind on one surface as the person and Exo reason together, including the alternatives, corrections and reasons behind the work in progress.
+_Avoid_: the whole history
 
-**Commit**:
-A one-line record Exo writes to the trunk when a surface decides or finishes something, such as "Weekend trip: booked the lake cabin for Friday and Saturday", linked to the activity entry it came from.
-_Avoid_: summary, note
+**Conversation memory**:
+The shared record of what the person and Exo discussed and did across surfaces, including earlier page versions. It preserves what happened, not a claim that everything once said is still true.
+_Avoid_: working context, vault
+
+**Vault**:
+The person's maintained knowledge, distinct from the record of conversations in which that knowledge developed.
+_Avoid_: conversation archive
+
+**Memory index**:
+A time-ordered map of the person's conversations across surfaces. Each summary opens into more detail down to the original contributions.
+_Avoid_: trunk, feed
