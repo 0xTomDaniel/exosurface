@@ -19,16 +19,22 @@ function value(v:unknown):unknown{
 // v0.9 component mixins (accessibility, checks) are envelope keys in 1.0.
 const MIXINS:Record<string,string>={accessibility:'@accessibility',checks:'@checks'};
 const HEADING=/^h([1-5])$/;
+/** The A2UI 1.0 component extension (`@metadata.extensions`) that keeps a v0.9 heading level whose text is bound to a value:
+ *  the text stays the binding, so the heading still follows it, and the page renderer draws it as that heading. */
+export const HEADING_EXTENSION='exosurface_heading';
+/** The heading level a component keeps in HEADING_EXTENSION (1 to 5), if any. */
+export const boundHeadingLevel=(c:unknown):number|undefined=>{const m=isRecord(c)?c['@metadata']:undefined,x=isRecord(m)?m['extensions']:undefined,l=isRecord(x)?x[HEADING_EXTENSION]:undefined;return typeof l==='number'&&Number.isInteger(l)&&l>=1&&l<=5?l:undefined;};
 /** One v0.9 component as A2UI 1.0. The 1.0 basic Text has no heading variants: a heading is Markdown's, which the page's one
- *  Markdown renderer draws as a heading. */
+ *  Markdown renderer draws as a heading; a bound one keeps its level in HEADING_EXTENSION. */
 function component(c:unknown):unknown{
  if(!isRecord(c))return c;
  const out:Record<string,unknown>={};
  for(const[k,v]of Object.entries(c))out[MIXINS[k]??k]=value(v);
  const level=c['component']==='Text'&&typeof c['variant']==='string'?HEADING.exec(c['variant'])?.[1]:undefined;
  if(level){
-  delete out['variant'];const marks='#'.repeat(Number(level))+' ';
-  out['text']=typeof c['text']==='string'?marks+c['text']:{'@call':'formatString',args:{value:marks+'${'+(boundPath(c['text'])??'')+'}'}};
+  delete out['variant'];
+  if(typeof c['text']==='string')out['text']='#'.repeat(Number(level))+' '+c['text'];
+  else out['@metadata']={extensions:{[HEADING_EXTENSION]:Number(level)}};
  }
  return out;
 }

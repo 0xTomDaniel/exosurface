@@ -576,6 +576,7 @@ const SCENARIO_LINES: Record<string, string[]> = {
     "earlier-actions: ok",
   ],
   "earlier-pages": [
+    "field typed \"Ada Lovelace\": heading now \"Ada Lovelace\"; bound heading shows as a heading and follows its field: yes",
     "earlier page shows heading, paragraph, note, table and filled field as stored: yes",
     "earlier-pages: ok",
   ],
@@ -585,7 +586,7 @@ const SCENARIO_LINES: Record<string, string[]> = {
     "earlier-pages: ok",
   ],
   "stored-untouched": [
-    "stored page versions in the journal: 4, each in A2UI v0.9.1: yes",
+    "stored page versions in the journal: 5, each in A2UI v0.9.1: yes",
     "every stored version still in the journal exactly as stored: yes",
     "page store version 4: opens as [\"1.0\"]; file exactly as stored: yes",
     "earlier-pages: ok",

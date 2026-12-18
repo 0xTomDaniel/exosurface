@@ -10,7 +10,7 @@ import { readFileSync, rmSync } from 'node:fs';
 import { liveFixture, owner, bridge } from './mock-bb.ts';
 import { waiter } from './wait.ts';
 import { renderedApp } from './app-render.ts';
-import { JOURNAL, PACKING, TRIP, seed, storedLines } from './earlier-pages.ts';
+import { GUEST, JOURNAL, PACKING, TRIP, seed, storedLines } from './earlier-pages.ts';
 
 const f = await liveFixture();
 const journal = seed(f.optchatHome);
@@ -48,6 +48,16 @@ void test('page-messages#acceptance-earlier-page-opens: the earlier v0.9.1 page 
   assert.deepEqual([...shown.querySelectorAll('table th, table td')].map(c => c.textContent.trim()).filter(Boolean), TRIP.cells);
   const field = required([...shown.querySelectorAll<HTMLInputElement>('input')].find(i => i.labels?.[0]?.textContent === TRIP.field.label), 'the text field labelled as stored');
   assert.equal(field.value, TRIP.field.value);
+  assert.equal(untouched(), true);
+});
+
+void test('page-messages#acceptance-earlier-page-opens: an earlier v0.9.1 heading bound to a field shows as a heading with the field\'s value and still follows the field', async () => {
+  // The page Exo drew last is on stage; its heading's text is the field's value, as stored (no literal copy).
+  const field = () => [...(page(GUEST.surface)?.querySelectorAll<HTMLInputElement>('input') ?? [])].find(i => i.labels?.[0]?.textContent === GUEST.field);
+  const heading = () => page(GUEST.surface)?.querySelector(GUEST.level)?.textContent.trim();
+  await until('the guest page with its heading and field', () => heading() === GUEST.value && field()?.value === GUEST.value);
+  fireEvent.input(required(field(), 'the guest name field'), { target: { value: 'Ada Lovelace' } });
+  await until('the heading following the field', () => heading() === 'Ada Lovelace');
   assert.equal(untouched(), true);
 });
 

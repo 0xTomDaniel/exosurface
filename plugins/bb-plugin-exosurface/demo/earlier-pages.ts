@@ -13,7 +13,7 @@ import { renderedApp } from '../test/app-render.ts';
 import { waiter, settled } from '../test/wait.ts';
 import { reapOnExit } from '../test/reap.ts';
 import { required } from '../test/required.ts';
-import { JOURNAL, PACKING, STORED_PAGES, TRIP, seed, storedLines } from '../test/earlier-pages.ts';
+import { GUEST, JOURNAL, PACKING, STORED_PAGES, TRIP, seed, storedLines } from '../test/earlier-pages.ts';
 
 export async function earlierPages() {
   const f = await liveFixture(), journal = seed(f.optchatHome), stored = storedLines(JOURNAL);
@@ -30,6 +30,15 @@ export async function earlierPages() {
   let card: { container: HTMLElement; unmount: () => void } | null = null;
   try {
     const start = await host.start('primary'); if (start.error) throw new Error(start.error.message);
+    // The page on stage holds a v0.9.1 heading whose text follows its field (stored by the raw page tool, apply_workspace).
+    const guestField = () => [...(page(GUEST.surface)?.querySelectorAll<HTMLInputElement>('input') ?? [])].find(i => i.labels?.[0]?.textContent === GUEST.field);
+    const guestHeading = () => page(GUEST.surface)?.querySelector(GUEST.level)?.textContent.trim();
+    await until('the guest page with its bound heading', () => guestHeading() === GUEST.value && guestField()?.value === GUEST.value);
+    console.log(`bound heading page ${JSON.stringify(GUEST.surface)}: headings ${JSON.stringify(headings(required(page(GUEST.surface), 'Expected the guest page')))}; field ${JSON.stringify(GUEST.field)}: ${JSON.stringify(guestField()?.value)}`);
+    fireEvent.input(required(guestField(), 'Expected the guest name field'), { target: { value: 'Ada Lovelace' } });
+    await until('the heading following the field', () => guestHeading() === 'Ada Lovelace');
+    const followsOk = headings(required(page(GUEST.surface), 'Expected the guest page')).includes(`<${GUEST.level}>Ada Lovelace`);
+    console.log(`field typed "Ada Lovelace": heading now ${JSON.stringify(guestHeading())}; bound heading shows as a heading and follows its field: ${followsOk ? 'yes' : 'NO'}`);
     // The earlier page, from the page history in the page strip.
     const pill = () => [...(view.container.querySelector('nav[aria-label="Earlier in this conversation"]')?.querySelectorAll('button') ?? [])].find(b => b.textContent === TRIP.title);
     await until('the page history listing the earlier page', () => !!pill());
@@ -68,7 +77,7 @@ export async function earlierPages() {
         kept &&= same && versions.join() === '1.0';
       } finally { rmSync(state, { recursive: true, force: true }); }
     }
-    const ok = pageOk && versionOk && kept;
+    const ok = followsOk && pageOk && versionOk && kept;
     console.log(ok ? 'earlier-pages: ok' : 'earlier-pages: FAILED');
     if (!ok) throw new Error('earlier-pages failed');
   } finally {
