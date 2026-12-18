@@ -4,6 +4,7 @@
 // (legacy/primary) on the real Pi CLI; fake BB, OptChat and model at the boundary. Needs build:owner and build:runtime.
 // Usage: demo/surfaces <scenario>   Scenarios are dispatched by name; later tickets add theirs to SCENARIOS.
 import { modelRouting } from './model-routing.ts';
+import { accessiblePage } from './accessible-page.ts';
 import { versionRead } from './version-read.ts';
 import { earlierActions } from './earlier-actions.ts';
 import { earlierPages } from './earlier-pages.ts';
@@ -1480,13 +1481,17 @@ function headlessChrome() {
 }
 
 /** Paints the document jsdom holds now in headless Chrome with BB's own stylesheet (bb-app's), animations off, and runs
- *  `measure` there; with `capture`, keeps the page and its screenshot there as <name>.html and <name>.png. */
-async function painted<T>(chromeShell: string, measure: () => Promise<T>, capture?: { dir: string; name: string }): Promise<unknown> {
+ *  `measure` there, then `inspect` with the open page; with `capture`, keeps the page and its screenshot there as
+ *  <name>.html and <name>.png. */
+async function painted<T>(chromeShell: string, measure: () => Promise<T>, capture?: { dir: string; name: string }, inspect?: (client: CDP.Client) => Promise<void>): Promise<unknown> {
   const assets = join(import.meta.dirname, '..', '..', '..', 'node_modules', 'bb-app', 'app', 'dist', 'assets');
   const sheet = readdirSync(assets).find(n => /^index-.*\.css$/.test(n));
   if (!sheet) throw new Error(`no BB stylesheet in ${assets} (just setup)`);
   const dir = mkdtempSync(join(tmpdir(), 'exo-paint-')), page = join(dir, 'page.html');
-  writeFileSync(page, '<!doctype html>' + document.documentElement.outerHTML.replace('<head>', `<head><meta charset="utf-8"><link rel="stylesheet" href="${pathToFileURL(join(assets, sheet)).href}"><style>*,*::before,*::after{animation:none!important}</style>`));
+  // The styles the page's components adopted (the A2UI basic catalog's), which outerHTML does not carry: last, as a browser
+  // orders adopted sheets after the document's own.
+  const adopted = [...document.adoptedStyleSheets].flatMap(s => [...s.cssRules].map(r => r.cssText)).join('\n').replaceAll('</', '<\\/');
+  writeFileSync(page, '<!doctype html>' + document.documentElement.outerHTML.replace('<head>', `<head><meta charset="utf-8"><link rel="stylesheet" href="${pathToFileURL(join(assets, sheet)).href}"><style>*,*::before,*::after{animation:none!important}</style>`).replace(/<\/body>(?![\s\S]*<\/body>)/, () => `<style>${adopted}</style></body>`));
   const chrome = spawn(chromeShell, ['--no-sandbox', '--hide-scrollbars', '--allow-file-access-from-files', '--remote-debugging-port=0', `--user-data-dir=${join(dir, 'profile')}`, '--window-size=1000,1400', 'about:blank'], { stdio: 'ignore' });
   const exited = new Promise(r => chrome.once('exit', r));
   try {
@@ -1500,6 +1505,7 @@ async function painted<T>(chromeShell: string, measure: () => Promise<T>, captur
       if (!await settled(loaded, 15000)) throw new Error('the painted page did not load');
       const r = await client.Runtime.evaluate({ expression: `(${measure.toString()})()`, awaitPromise: true, returnByValue: true });
       if (r.exceptionDetails) throw new Error(`in the painted page: ${JSON.stringify(r.exceptionDetails.exception?.description ?? r.exceptionDetails.text)}`);
+      await inspect?.(client);
       if (capture) {
         const { cssContentSize } = await client.Page.getLayoutMetrics();
         const shot = await client.Page.captureScreenshot({ format: 'png', captureBeyondViewport: true, clip: { x: 0, y: 0, width: 1000, height: Math.ceil(cssContentSize.height), scale: 1 } });
@@ -1767,7 +1773,8 @@ async function literalInput() {
   }
 }
 
-const SCENARIOS: Record<string, () => Promise<void>> = { 'model-routing': modelRouting, 'sidebar-layout': sidebarLayout, 'first-run': firstRun, settings, 'one-tab': oneTab, 'press-notes': pressNotes, 'press-bubble': pressBubble, 'press-to-top': pressToTop, 'bad-arguments': badArguments, 'parallel-threads': parallelThreads, 'new-surface': newSurface, 'exo-block': exoBlock, parallel, opening, 'one-page': onePage, 'exo-block-own-page': exoBlockOwnPage, 'exo-block-sent-page': exoBlockSentPage, 'second-bundle': secondBundle, 'input-floats': inputFloats, 'auto-name': autoName, rename, 'activity-line': activityLine, 'activity-block': activityBlock, 'reply-through-page': replyThroughPage, 'page-markdown': pageMarkdown, 'page-text-whole': pageTextWhole, 'page-quirks': pageQuirks, 'exo-block-markdown': exoBlockMarkdown, 'literal-input': literalInput, 'current-page': currentPage, 'earlier-pages': earlierPages, 'earlier-actions': earlierActions, 'version-read': versionRead };
+const SCENARIOS: Record<string, () => Promise<void>> = { 'model-routing': modelRouting, 'sidebar-layout': sidebarLayout, 'first-run': firstRun, settings, 'one-tab': oneTab, 'press-notes': pressNotes, 'press-bubble': pressBubble, 'press-to-top': pressToTop, 'bad-arguments': badArguments, 'parallel-threads': parallelThreads, 'new-surface': newSurface, 'exo-block': exoBlock, parallel, opening, 'one-page': onePage, 'exo-block-own-page': exoBlockOwnPage, 'exo-block-sent-page': exoBlockSentPage, 'second-bundle': secondBundle, 'input-floats': inputFloats, 'auto-name': autoName, rename, 'activity-line': activityLine, 'activity-block': activityBlock, 'reply-through-page': replyThroughPage, 'page-markdown': pageMarkdown, 'page-text-whole': pageTextWhole, 'page-quirks': pageQuirks, 'exo-block-markdown': exoBlockMarkdown, 'literal-input': literalInput, 'current-page': currentPage, 'earlier-pages': earlierPages, 'earlier-actions': earlierActions, 'version-read': versionRead,
+  'accessible-page': () => accessiblePage(headlessChrome(), async (shell, inspect, capture) => paintedPage.parse(await painted(shell, paintedFlows, capture, inspect))) };
 const scenario = SCENARIOS[process.argv[2] ?? ''];
 if (!scenario) { console.error(`usage: demo/surfaces <${Object.keys(SCENARIOS).join('|')}>`); process.exit(2); }
 try { await scenario(); } catch (e) { console.error(e instanceof Error ? e.message : String(e)); process.exitCode = 1; }

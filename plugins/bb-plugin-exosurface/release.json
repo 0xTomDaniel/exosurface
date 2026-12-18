@@ -51,6 +51,7 @@
     "legacy/surface/src/exo-components.tsx",
     "legacy/surface/src/exo-turn.tsx",
     "legacy/surface/src/local-config.ts",
+    "legacy/surface/src/markdown.ts",
     "legacy/surface/src/page-admission.ts",
     "legacy/surface/src/press-line.ts",
     "legacy/surface/src/published-schema.ts",
