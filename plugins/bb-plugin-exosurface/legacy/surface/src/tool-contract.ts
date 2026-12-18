@@ -28,7 +28,7 @@ export const UPDATE_GUIDELINES=[
 export const READ_DESCRIPTION='Return exact committed canvas JSON, for one surface (surfaceId) or all. Not previews.';
 export const REMINDER_SECTION='exosurface_reminder';
 // Opus 5-family guidance: explicit conciseness instruction, plus a short reminder late in a long prompt.
-export const REMINDER='<tone_preference>\nAnswer through update_exosurface and end the turn with no final message; the page carries the answer. Let layout communicate relationships; offer supporting detail on demand.\n</tone_preference>';
+export const REMINDER='<tone_preference>\nAnswer through update_exosurface and end the turn with no final message; the page carries the answer and its reasoning. Let layout communicate relationships; keep each condition beside the step it governs; offer supporting detail on demand.\n</tone_preference>';
 // Where Exosurface runs. The clone states its isolation; on the primary session the surface is simply part of Exo
 // (its tools add to Exo's own, and real work happens through Exo's normal tools, never through page actions).
 // Vocabulary: GLOSSARY.md (surface = the whole area beside the chat; page = one of its pages; stage/beside/shelf).
