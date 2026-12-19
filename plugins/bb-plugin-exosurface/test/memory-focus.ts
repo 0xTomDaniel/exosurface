@@ -8,9 +8,8 @@ import type { ChildProcess } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { liveFixture, owner, bridge, modelRequests } from './mock-bb.ts';
+import { liveFixture, owner, bridge, modelRequests, piRequests, type PiMessage } from './mock-bb.ts';
 import { settled } from './wait.ts';
-import { z } from 'zod';
 import { required } from './required.ts';
 import { MACHINE_STATE } from '../legacy/surface/src/workspace-frame.ts';
 import { boundPath } from '../legacy/surface/src/workspace.ts';
@@ -30,21 +29,16 @@ const FOLLOW_UP = 'What is left to decide?';
 export const CURRENT = ['- region [ref=notes]:', '  - heading "Event notes" [ref=title]', `  - textbox "Notes" [ref=note] [multiline]: ${TYPED.at(-1) ?? ''}`,
   ...EXO_EDITS.map((e, i) => `  - text [ref=t${String(i + 1)}]: ${e.line}`)].join('\n');
 
-// A request's messages as Pi sent them (the model-request log, an edge): only the fields read here. Pi's messages carry
-// more (timestamps, usage, details), so these schemas drop the rest rather than refuse it.
-const part = z.object({ type: z.string(), text: z.string().optional(), name: z.string().optional(), arguments: z.unknown().optional() });
-const message = z.object({ role: z.string(), content: z.union([z.string(), z.array(part)]).optional() });
-type Message = z.infer<typeof message>;
-const parsed = (messages: readonly unknown[]): Message[] => messages.map(m => message.parse(m));
-const textOf = (m: Message) => typeof m.content === 'string' ? m.content : (m.content ?? []).map(p => p.text ?? '').join('');
+// The requests come parsed once against Pi's message shapes (piRequests): readers below take them typed.
+const textOf = (m: PiMessage) => typeof m.content === 'string' ? m.content : m.content.map(p => p.type === 'text' ? p.text : '').join('');
 /** The automatic page context of one request: each message the pages extension added, not the person's or Exo's. */
-export const automatic = (messages: readonly unknown[]) => parsed(messages).filter(m => m.role === 'user' && textOf(m).startsWith(MACHINE_STATE)).map(textOf);
+export const automatic = (messages: readonly PiMessage[]) => messages.filter(m => m.role === 'user' && textOf(m).startsWith(MACHINE_STATE)).map(textOf);
 /** The refs of every page a text holds in full (a region line opening its children), in order. */
 export const fullPages = (text: string) => [...text.matchAll(/^- region(?: "[^"\n]*")? \[ref=([\w-]+)\]:$/gm)].map(m => m[1] ?? '');
 /** The update_exosurface calls Exo made, as the request carries them: Pi's native page operations. */
-export const pageCalls = (messages: readonly unknown[]) => parsed(messages).flatMap(m => m.role === 'assistant' && Array.isArray(m.content) ? m.content.filter(p => p.type === 'toolCall' && p.name === 'update_exosurface') : []);
+export const pageCalls = (messages: readonly PiMessage[]) => messages.flatMap(m => m.role === 'assistant' ? m.content.filter(p => p.type === 'toolCall' && p.name === 'update_exosurface') : []);
 
-export interface Observed { requests: { messages: unknown[] }[]; followUp: number }
+export interface Observed { requests: { messages: PiMessage[] }[]; followUp: number }
 /** Runs the conversation above on a fresh fixture and returns every request the model received, the index of the first
  *  one the follow-up made among them, and the fixture's processes stopped and removed. */
 export async function run(): Promise<Observed> {
@@ -68,7 +62,7 @@ export async function run(): Promise<Observed> {
     for (const value of TYPED) await f.rpc.edit({ threadId: 'primary', revision: (await pages()).revision, surfaceId: STAGE, updates: [{ path, value }], mutationId: randomUUID() });
     const followUp = modelRequests(f).length;
     await turn(FOLLOW_UP);
-    return { requests: modelRequests(f), followUp };
+    return { requests: piRequests(f), followUp };
   } finally {
     for (const child of [host.child, ownerProcess]) child.kill('SIGTERM');
     const ended = (c: ChildProcess) => c.exitCode !== null || c.signalCode !== null;

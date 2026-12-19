@@ -365,6 +365,26 @@ export async function liveFixture() {
 const modelRequest = z.strictObject({ profile: z.string(), messages: z.array(z.unknown()), started: z.array(z.object({ role: z.string(), content: z.unknown().optional() })) });
 /** Each request the model received, in order: its profile and messages as sent (the page state among them). */
 export const modelRequests = (f: Fixture) => records(join(f.optchatHome, 'model-requests.jsonl')).map(l => modelRequest.parse(JSON.parse(l)));
+// Pi's messages as a request carries them (Message in @earendil-works/pi-ai 1.1 dist/types.d.ts), every field Pi defines:
+// an unknown message, part or field is refused, so nothing reaching the model can pass a reader unseen.
+const textPart = z.strictObject({ type: z.literal('text'), text: z.string(), textSignature: z.string().optional() });
+const imagePart = z.strictObject({ type: z.literal('image'), data: z.string(), mimeType: z.string() });
+const thinkingPart = z.strictObject({ type: z.literal('thinking'), thinking: z.string(), thinkingSignature: z.string().optional(), redacted: z.boolean().optional() });
+const toolCallPart = z.strictObject({ type: z.literal('toolCall'), id: z.string(), name: z.string(), arguments: z.record(z.string(), z.unknown()), thoughtSignature: z.string().optional(), namespace: z.string().optional() });
+const cost = z.strictObject({ input: z.number(), output: z.number(), cacheRead: z.number(), cacheWrite: z.number(), total: z.number() });
+const usage = z.strictObject({ input: z.number(), output: z.number(), cacheRead: z.number(), cacheWrite: z.number(), cacheWrite1h: z.number().optional(), reasoning: z.number().optional(), totalTokens: z.number(), cost });
+const piMessage = z.discriminatedUnion('role', [
+  z.strictObject({ role: z.literal('system'), content: z.union([z.string(), z.array(textPart)]), sections: z.record(z.string(), z.string().nullable()).optional(), toolsAdded: z.array(z.unknown()).optional(), toolsRemoved: z.array(z.unknown()).optional(), timestamp: z.number().optional() }),
+  z.strictObject({ role: z.literal('user'), content: z.union([z.string(), z.array(z.discriminatedUnion('type', [textPart, imagePart]))]), timestamp: z.number() }),
+  z.strictObject({ role: z.literal('assistant'), content: z.array(z.discriminatedUnion('type', [textPart, thinkingPart, toolCallPart])), api: z.string(), provider: z.string(), model: z.string(),
+    responseModel: z.string().optional(), responseId: z.string().optional(), providerThinkingLevel: z.string().optional(), thinkingLevel: z.string().optional(), diagnostics: z.array(z.unknown()).optional(),
+    usage, stopReason: z.string(), deferred: z.unknown().optional(), errorMessage: z.string().optional(), rawStopReason: z.string().optional(), endTurn: z.boolean().optional(), timestamp: z.number(), durationMs: z.number().optional() }),
+  z.strictObject({ role: z.literal('toolResult'), toolCallId: z.string(), toolName: z.string(), content: z.array(z.discriminatedUnion('type', [textPart, imagePart])), details: z.unknown().optional(),
+    usage: usage.optional(), nestedCalls: z.unknown().optional(), isError: z.boolean(), timestamp: z.number(), durationMs: z.number().optional() }),
+]);
+export type PiMessage = z.infer<typeof piMessage>;
+/** modelRequests with every message parsed once against Pi's message shapes (above), for readers of what the model saw. */
+export const piRequests = (f: Fixture) => modelRequests(f).map(r => ({ ...r, messages: z.array(piMessage).parse(r.messages) }));
 
 const childEnv = (f: Fixture) => ({ EXO_CONFIG: f.config, HOME: f.root, TMPDIR: f.root, PATH: process.env["PATH"] ?? '/usr/bin:/bin' });
 
