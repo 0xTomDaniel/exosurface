@@ -272,3 +272,8 @@ tests = ["plugins/bb-plugin-exosurface/test/earlier-pages.test.ts"]
 command = 'pnpm install --frozen-lockfile >&2 && ./scripts/build >&2 && env GOMAXPROCS=2 NODE_OPTIONS=--max-old-space-size=1536 "$QC_REPO/plugins/bb-plugin-exosurface/demo/surfaces" earlier-pages'
 covers = ["plugins/bb-plugin-exosurface/src/page-messages.ts", "plugins/bb-plugin-exosurface/src/pages.ts", "plugins/bb-plugin-exosurface/legacy/surface/src/canvas-history.ts"]
 tests = ["plugins/bb-plugin-exosurface/test/page-messages.test.ts"]
+
+[demo."conversation-memory#acceptance-context-focus"]
+command = 'pnpm install --frozen-lockfile >&2 && ./scripts/build >&2 && env GOMAXPROCS=2 NODE_OPTIONS=--max-old-space-size=1536 "$QC_REPO/plugins/bb-plugin-exosurface/demo/surfaces" memory-focus'
+covers = ["plugins/bb-plugin-exosurface/legacy/surface/src/canvas-memory.ts", "plugins/bb-plugin-exosurface/legacy/surface/src/workspace-frame.ts", "plugins/bb-plugin-exosurface/legacy/surface/src/tool-contract.ts"]
+tests = ["plugins/bb-plugin-exosurface/test/memory-focus.test.ts"]
