@@ -1,6 +1,6 @@
 {
   "spec": "pages-and-activity.spec.html",
-  "accepted_commit": "544832bd209242a591c917b37cae0ae7feb40746",
+  "accepted_commit": "28950d04c69a66f67e35d1b0eebf91e1b6abf4fd",
   "criteria": {
     "acceptance-no-chat": {
       "status": "built",
@@ -181,22 +181,6 @@
       "pr": null
     },
     "acceptance-kept-to-surface": {
-      "status": "planned",
-      "pr": null
-    },
-    "acceptance-child-reads-parent": {
-      "status": "planned",
-      "pr": null
-    },
-    "acceptance-trunk-shared": {
-      "status": "planned",
-      "pr": null
-    },
-    "acceptance-parent-knows-child": {
-      "status": "planned",
-      "pr": null
-    },
-    "acceptance-commit-linked": {
       "status": "planned",
       "pr": null
     },
