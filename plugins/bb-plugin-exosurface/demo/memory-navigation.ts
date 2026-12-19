@@ -1,7 +1,7 @@
 // #360 (spec conversation-memory: parent-knows-child, memory-navigation, missing-original): a surface on the pinned stock
 // OptChat through dist/native-optchat.mts, with a page-only answer and a summarized discussion only its session holds
 // (test/memory-navigation.ts). Prints what Exo's archive search, zoom and date returned for each question, the answer page
-// rendered from them, the originals the archive gained, and the gaps it records.
+// rendered from them, and the gaps it records.
 import { run, AT, FIRST, SECOND, FIRST_PAGE, SECOND_PAGE, SUMMARY, type Tools } from '../test/memory-navigation.ts';
 
 export async function memoryNavigation() {
@@ -20,9 +20,9 @@ export async function memoryNavigation() {
   const header = (t: Tools) => (t.zoom ?? '').split('\n')[0] ?? '', body = (t: Tools) => (t.zoom ?? '').split('\n').slice(1).join('\n');
   const exact = [o.tools.first, o.tools.again].every(t => (t.search ?? '').startsWith(`1 message contains "${FIRST}"`) && header(t).includes(`· entry so-draws#0 · page ${FIRST_PAGE} · ${iso}]`) && body(t).endsWith(`${FIRST}"}`) && t.date === instant);
   const distinct = header(o.tools.second).includes(`· entry so-draws#1 · page ${SECOND_PAGE} · ${iso}]`) && body(o.tools.second).endsWith(`${SECOND}"}`) && o.tools.second.date === instant && header(o.tools.first) !== header(o.tools.second);
-  const originals = o.archive.filter(e => e.text.startsWith('[Original ·')), isolated = originals.every(e => e.text.includes('· surface primary ·'));
+  const all = [o.tools.first, o.tools.second, o.tools.quote, o.tools.again], isolated = all.every(t => header(t).includes(' · surface primary · '));
   const gap = o.answers.quote.some(l => /^\d+\+1 note: \[Original missing · /.test(l)) && o.answers.quote.some(l => l.includes('cannot be quoted')) && !o.answers.quote.some(l => l.includes(SUMMARY));
-  console.log(`archive originals added from the session: ${String(originals.length)}, each naming surface primary: ${isolated ? 'yes' : 'NO'}`);
+  console.log(`every original zoom opened names its surface, primary: ${isolated ? 'yes' : 'NO'}`);
   console.log(`one match, exact original text, page version and original time (${iso}) before and after restart: ${exact ? 'yes' : 'NO'}`);
   console.log(`same-instant contributions resolve to distinct entries and page versions (so-draws#0 ${FIRST_PAGE}, so-draws#1 ${SECOND_PAGE}): ${distinct ? 'yes' : 'NO'}`);
   console.log(`missing original named, summary not quoted: ${gap ? 'yes' : 'NO'}`);

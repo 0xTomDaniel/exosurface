@@ -39,18 +39,29 @@ async function optchat(source: string): Promise<OptChat> {
 const text = z.strictObject({ type: z.literal('text'), text: z.string(), textSignature: z.string().optional() });
 const image = z.strictObject({ type: z.literal('image'), data: z.string(), mimeType: z.string() });
 const thinking = z.strictObject({ type: z.literal('thinking'), thinking: z.string(), thinkingSignature: z.string().optional(), redacted: z.boolean().optional() });
-const toolCall = z.strictObject({ type: z.literal('toolCall'), id: z.string(), name: z.string(), arguments: z.record(z.string(), z.unknown()), thoughtSignature: z.string().optional(), namespace: z.string().optional() });
+// Open JSON only where Pi types it open (JsonValue, JsonObject, a tool's parameters); every other record strict.
+const json = z.json(), jsonObject = z.record(z.string(), z.json());
+const cost = z.strictObject({ input: z.number(), output: z.number(), cacheRead: z.number(), cacheWrite: z.number(), total: z.number() });
+const usage = z.strictObject({ input: z.number(), output: z.number(), cacheRead: z.number(), cacheWrite: z.number(), cacheWrite1h: z.number().optional(), reasoning: z.number().optional(), totalTokens: z.number(), cost });
+const constrainedSampling = z.union([z.literal(false), z.strictObject({ type: z.literal('json_schema'), strict: z.enum(['prefer', 'require']) }),
+  z.strictObject({ type: z.literal('grammar'), variants: z.strictObject({ openai_lark: z.string().optional(), openai_regex: z.string().optional() }) })]);
+const tool = z.strictObject({ name: z.string(), description: z.string(), parameters: jsonObject, constrainedSampling: constrainedSampling.optional() });
+const diagnostic = z.strictObject({ type: z.string(), timestamp: z.number(), error: z.strictObject({ name: z.string().optional(), message: z.string(), stack: z.string().optional(), code: z.union([z.string(), z.number()]).optional() }).optional(), details: jsonObject.optional() });
+const deferred = z.strictObject({ provider: z.string(), modelId: z.string(), api: z.string(), id: z.string(), expiresAt: z.number().optional(), pollAfterMs: z.number().optional(), data: json.optional() });
+const nestedCalls = z.strictObject({ calls: z.array(z.strictObject({ id: z.string(), name: z.string(), arguments: jsonObject.optional(), argumentsBytes: z.number().optional(),
+  status: z.enum(['ok', 'error', 'unfinished']), durationMs: z.number().optional(), error: z.string().optional() })), complete: z.boolean() });
+const toolCall = z.strictObject({ type: z.literal('toolCall'), id: z.string(), name: z.string(), arguments: jsonObject, thoughtSignature: z.string().optional(), namespace: z.string().optional() });
 const content = z.union([z.string(), z.array(z.union([text, image]))]);
 const user = z.strictObject({ role: z.literal('user'), content, timestamp: z.number() });
 const assistant = z.strictObject({ role: z.literal('assistant'), content: z.array(z.union([text, thinking, toolCall])), api: z.string(), provider: z.string(), model: z.string(),
-  responseModel: z.string().optional(), responseId: z.string().optional(), providerThinkingLevel: z.string().optional(), thinkingLevel: z.string().optional(), diagnostics: z.array(z.unknown()).optional(),
-  usage: z.unknown(), stopReason: z.string(), deferred: z.unknown().optional(), errorMessage: z.string().optional(), rawStopReason: z.string().optional(), endTurn: z.boolean().optional(), timestamp: z.number(), durationMs: z.number().optional() });
-const toolResult = z.strictObject({ role: z.literal('toolResult'), toolCallId: z.string(), toolName: z.string(), content: z.array(z.union([text, image])), details: z.unknown().optional(),
-  usage: z.unknown().optional(), nestedCalls: z.unknown().optional(), isError: z.boolean(), timestamp: z.number(), durationMs: z.number().optional() });
-const message = z.discriminatedUnion('role', [user, assistant, toolResult,
-  z.strictObject({ role: z.literal('system'), content: z.union([z.string(), z.array(text)]), sections: z.record(z.string(), z.string().nullable()).optional(), toolsAdded: z.array(z.unknown()).optional(), toolsRemoved: z.array(z.unknown()).optional(), timestamp: z.number() }),
+  responseModel: z.string().optional(), responseId: z.string().optional(), providerThinkingLevel: z.string().optional(), thinkingLevel: z.string().optional(), diagnostics: z.array(diagnostic).optional(),
+  usage, stopReason: z.string(), deferred: deferred.optional(), errorMessage: z.string().optional(), rawStopReason: z.string().optional(), endTurn: z.boolean().optional(), timestamp: z.number(), durationMs: z.number().optional() });
+const toolResult = z.strictObject({ role: z.literal('toolResult'), toolCallId: z.string(), toolName: z.string(), content: z.array(z.union([text, image])), details: json.optional(),
+  usage: usage.optional(), nestedCalls: nestedCalls.optional(), isError: z.boolean(), timestamp: z.number(), durationMs: z.number().optional() });
+const system = z.strictObject({ role: z.literal('system'), content: z.union([z.string(), z.array(text)]), sections: z.record(z.string(), z.string().nullable()).optional(), toolsAdded: z.array(tool).optional(), toolsRemoved: z.array(z.strictObject({ name: z.string() })).optional(), timestamp: z.number() });
+const message = z.discriminatedUnion('role', [user, assistant, toolResult, system,
   z.strictObject({ role: z.literal('bashExecution'), command: z.string(), output: z.string(), exitCode: z.number().optional(), cancelled: z.boolean(), truncated: z.boolean(), fullOutputPath: z.string().optional(), timestamp: z.number(), excludeFromContext: z.boolean().optional() }),
-  z.strictObject({ role: z.literal('custom'), customType: z.string(), content, display: z.boolean(), details: z.unknown().optional(), timestamp: z.number() }),
+  z.strictObject({ role: z.literal('custom'), customType: z.string(), content, display: z.boolean(), details: json.optional(), timestamp: z.number() }),
   z.strictObject({ role: z.literal('branchSummary'), summary: z.string(), fromId: z.string().nullable(), timestamp: z.number() }),
   z.strictObject({ role: z.literal('compactionSummary'), summary: z.string(), tokensBefore: z.number(), timestamp: z.number() })]);
 const header = z.strictObject({ type: z.literal('session'), version: z.number().optional(), id: z.string(), timestamp: z.string(), cwd: z.string(), parentSession: z.string().optional() });
@@ -59,28 +70,31 @@ const entry = z.discriminatedUnion('type', [
   z.strictObject({ type: z.literal('message'), ...base, message }),
   z.strictObject({ type: z.literal('thinking_level_change'), ...base, thinkingLevel: z.string() }),
   z.strictObject({ type: z.literal('model_change'), ...base, provider: z.string(), modelId: z.string() }),
-  z.strictObject({ type: z.literal('usage'), ...base, kind: z.string(), provider: z.string(), model: z.string(), usage: z.unknown(), note: z.string().optional() }),
-  z.strictObject({ type: z.literal('compaction'), ...base, summary: z.string(), firstKeptEntryId: z.string(), tokensBefore: z.number(), details: z.unknown().optional(), usage: z.unknown().optional(), fromHook: z.boolean().optional(), systemMessage: z.unknown().optional() }),
-  z.strictObject({ type: z.literal('branch_summary'), ...base, fromId: z.string(), summary: z.string(), details: z.unknown().optional(), usage: z.unknown().optional(), fromHook: z.boolean().optional() }),
-  z.strictObject({ type: z.literal('custom'), ...base, customType: z.string(), data: z.unknown().optional() }),
-  z.strictObject({ type: z.literal('custom_message'), ...base, customType: z.string(), content, details: z.unknown().optional(), display: z.boolean() }),
-  z.strictObject({ type: z.literal('context_edit'), ...base, targetId: z.string(), replacement: z.strictObject({ content: z.unknown() }).nullable() }),
+  z.strictObject({ type: z.literal('usage'), ...base, kind: z.string(), provider: z.string(), model: z.string(), usage, note: z.string().optional() }),
+  z.strictObject({ type: z.literal('compaction'), ...base, summary: z.string(), firstKeptEntryId: z.string(), tokensBefore: z.number(), details: json.optional(), usage: usage.optional(), fromHook: z.boolean().optional(), systemMessage: system.optional() }),
+  z.strictObject({ type: z.literal('branch_summary'), ...base, fromId: z.string(), summary: z.string(), details: json.optional(), usage: usage.optional(), fromHook: z.boolean().optional() }),
+  z.strictObject({ type: z.literal('custom'), ...base, customType: z.string(), data: json.optional() }),
+  z.strictObject({ type: z.literal('custom_message'), ...base, customType: z.string(), content, details: json.optional(), display: z.boolean() }),
+  z.strictObject({ type: z.literal('context_edit'), ...base, targetId: z.string(), replacement: z.strictObject({ content: z.union([content, z.array(z.union([text, thinking, toolCall, image]))]) }).nullable() }),
   z.strictObject({ type: z.literal('label'), ...base, targetId: z.string(), label: z.string().optional() }),
   z.strictObject({ type: z.literal('session_info'), ...base, name: z.string().optional() })]);
 // The page tool's result details (legacy/surface/src/workspace-extension.ts): the page versions a call committed.
-const pageDetails = z.strictObject({ delta: z.unknown().optional(), revision: z.number(), retired: z.unknown().optional(), stage: z.unknown().optional(), cards: z.array(z.strictObject({ surface: z.string(), action: z.string(), revision: z.number() })) });
+const pageDetails = z.strictObject({ delta: json.optional(), revision: z.number(), retired: json.optional(), stage: json.optional(), cards: z.array(z.strictObject({ surface: z.string(), action: z.string(), revision: z.number() })) });
 
 interface Original { kind: Kind; text: string; full: string; date: string; entry: string; pages: string }
 export interface Reconciled { added: number; shortened: number; missing: number; already: number }
 
 const digest = (s: string) => createHash('sha256').update(s).digest('hex');
 
+/** A Pi 1.1 session file, every record validated strictly: its header, then its entries in file order. */
+export function readSession(sessionFile: string) {
+  const [first, ...rest] = readFileSync(sessionFile, 'utf8').split('\n').filter(l => l.trim()).map(l => JSON.parse(l) as unknown);
+  return { session: header.parse(first), entries: rest.map(r => entry.parse(r)) };
+}
+
 /** The session's originals, in file order, each as OptChat's live logger would have archived it and in full. */
 function originals(o: OptChat, sessionFile: string) {
-  const lines = readFileSync(sessionFile, 'utf8').split('\n').filter(l => l.trim());
-  const [first, ...rest] = lines.map(l => JSON.parse(l) as unknown);
-  const session = header.parse(first);
-  const entries = rest.map(r => entry.parse(r));
+  const { session, entries } = readSession(sessionFile);
   const ids = new Set(entries.map(e => e.id));
   const messages = entries.flatMap(e => e.type === 'message' ? [e.message] : []);
   // The page versions each page call committed, by call id.
