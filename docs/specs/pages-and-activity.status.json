@@ -37,8 +37,13 @@
       "pr": null
     },
     "acceptance-activity-commit": {
-      "status": "planned",
-      "pr": null
+      "status": "built",
+      "pr": 357,
+      "record": "20261219T211703Z-26f287fa",
+      "commit": "f10fa5506957fabbc065847bfd4902e296590ad7",
+      "tests": [
+        "plugins/bb-plugin-exosurface/test/activity-original.test.ts"
+      ]
     },
     "acceptance-new-surface": {
       "status": "built",
