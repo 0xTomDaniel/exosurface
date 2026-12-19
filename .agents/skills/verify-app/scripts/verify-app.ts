@@ -252,7 +252,7 @@ function atLeast(a: string, b: string): boolean {
 /** The plugin package.json fields doctor reads (the rest is BB's and pnpm's). */
 const PluginPackage = z.object({ version: z.string().catch("unknown"), engines: z.object({ node: z.string() }).catch({ node: "unknown" }) });
 /** build-runtime.mjs's graph: its entries name the bundles it wrote. */
-const RuntimeGraph = z.object({ entries: z.record(z.string(), z.unknown()) });
+const RuntimeGraph = z.object({ entries: z.record(z.string(), z.object({ outputs: z.record(z.string(), z.unknown()) })) });
 
 function pluginPackage(): { version: string; engines: string } {
   const p = PluginPackage.parse(JSON.parse(fs.readFileSync(path.join(PLUGIN, "package.json"), "utf8")));
@@ -276,9 +276,10 @@ function buildGaps(): { owner: [string[], string[]]; runtime: string[] } {
   const graph = path.join(dist, "runtime-graph.json");
   if (mtime(graph) === undefined) return { owner: [missing, stale], runtime: ["dist/runtime-graph.json"] };
   const parsed = RuntimeGraph.safeParse(JSON.parse(fs.readFileSync(graph, "utf8")));
-  const names = parsed.success ? Object.keys(parsed.data.entries) : [];
-  if (names.length === 0) return { owner: [missing, stale], runtime: ["dist/runtime-graph.json entries"] };
-  return { owner: [missing, stale], runtime: names.map((n) => `dist/${n}.js`).filter((f) => mtime(path.join(PLUGIN, f)) === undefined) };
+  // Each entry's own output file as the build wrote it (dist/native-optchat.mts is not a .js, #358).
+  const outputs = parsed.success ? Object.values(parsed.data.entries).flatMap((e) => Object.keys(e.outputs)) : [];
+  if (outputs.length === 0) return { owner: [missing, stale], runtime: ["dist/runtime-graph.json entries"] };
+  return { owner: [missing, stale], runtime: outputs.filter((f) => mtime(path.join(PLUGIN, f)) === undefined) };
 }
 
 function cmdDoctor(tee?: string): number {
@@ -539,6 +540,7 @@ const SCENARIO_LINES: Record<string, string[]> = {
   ],
   "memory-native": [
     "long request whole: yes; injected archive view or summary: no; other surface transcript: no; OptChat archived the long request: yes",
+    "Home's answer, decided by rule from its request: the correction decides, the proposal superseded, the exception applied, the rejection kept with its reason: yes",
     "memory-native: ok",
   ],
   "memory-focus": [

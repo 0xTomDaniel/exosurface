@@ -25,10 +25,10 @@ Preconditions: `verify-app launch` printed `ready`; `verify-app doctor` exits 0.
 Run: `.agents/skills/verify-app/scripts/verify-app drive memory-native`. Evidence: `$VERIFY_APP_EVIDENCE_DIR/memory-native/memory-native.{cmd,stdout,stderr,exit,files,procs}` and `summary.txt`.
 
 - **Native history.** `Home follow-up request: native history, in order` lists the long request (shortened in print only, with its length), the `update_exosurface` draw, `Add the shed`, the edit, the four discussion lines, then the follow-up.
-- **Answers grounded in it.** `rendered answer on Home:` shows proposal, then correction, the agreed exception and the rejected alternative with its reason; the second surface's answer shows only its own plan.
+- **Answers grounded in it.** `rendered answer on Home:` shows `superseded:` the proposal, `decision:` the correction, `exception applied:` the agreed exception and `still rejected:` the alternative with its reason, then the `Home's answer, decided by rule ...: yes` line; the second surface's answer shows only its own plan.
 - **Scope.** `long request whole: yes; injected archive view or summary: no; other surface transcript: no; OptChat archived the long request: yes`, then `memory-native: ok`.
 
-What is real and what is faked on this path: [README.md](./README.md#what-the-offline-surface-is). Also faked here: the model's "recall" answer lists the earlier messages of its own request that name the topic, oldest first, so the answer shows what reached the model, not model reasoning; OptChat's compactor model is the fake and is not triggered by this short run.
+What is real and what is faked on this path: [README.md](./README.md#what-the-offline-surface-is). Also faked here: Home's "decide" answer is a fixed rule over the person's messages its request carried (last proposal or correction decides, exception applies, rejection keeps its reason), so it proves the correction and exception reached the model in order, not that a live model applies them (live-only); the second surface's "recall" answer lists the earlier messages naming its topic; OptChat's compactor model is the fake and is not triggered by this short run.
 
 ## Gotchas
 
