@@ -68,7 +68,7 @@ export function canonicalSystemPorts(options: {
       const dirs = canonicalRuntimeDirectories(r.home);
       const pkg = document(readFileSync(join(r.optchat, 'package.json'), 'utf8'));
       const piRoot = resolvePiPackage(r.piCli), pi = document(readFileSync(join(piRoot, 'package.json'), 'utf8'));
-      if (pkg['name'] !== 'pi-optchat' || pkg['version'] !== '0.8.6' || pi['name'] !== '@earendil-works/pi-coding-agent' || pi['version'] !== '1.1.0') throw Error('Unsupported installed OptChat/Pi provenance; no dependency repair attempted');
+      if (pkg['name'] !== 'pi-optchat' || pkg['version'] !== '0.15.3' || pi['name'] !== '@earendil-works/pi-coding-agent' || pi['version'] !== '1.10.0') throw Error('Unsupported installed OptChat/Pi provenance; no dependency repair attempted');
       const desired = { ownerLabel: options.ownerLabel ?? 'app.exosurface.owner', primaryStateDir: r.home, primaryOptchatHome: r.optchatHome, primaryProfile: r.profile, primaryAgentDir: join(r.home, 'pi-config'), vault: r.vault, optchat: r.optchat, piCli: r.piCli };
       const old = loadIf(options.localConfig);
       if (old && Object.entries(desired).some(([key, value]) => old[key] !== value)) throw Error('Existing local canonical configuration conflicts; refusing overwrite');

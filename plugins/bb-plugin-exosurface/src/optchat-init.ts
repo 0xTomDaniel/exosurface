@@ -1,5 +1,5 @@
 // Runs in its own Node process with OPTCHAT_HOME set by the caller (src/system.ts), because OptChat resolves its data
-// home from the environment at call time. Uses only OptChat's own exported profile API (src/profiles.ts, v0.8.6):
+// home from the environment at call time. Uses only OptChat's own exported profile API (src/profiles.ts, v0.15.3):
 // createProfile, profilePath, loadConfig, saveConfig. No file formats are written by hand here, and nothing creates
 // active-memory.json: OptChat writes that pointer itself (only for imports); a fresh profile has none.
 //
@@ -14,10 +14,10 @@ interface ProfileApi {
   createProfile(name: string): void;
   loadConfig(dir: string): unknown;
   saveConfig(dir: string, config: unknown): void;
-  instructions(dir: string): unknown;
+  readInstructions(dir: string): unknown;
 }
 const isProfileApi = (v: unknown): v is ProfileApi => isRecord(v)
-  && ['profilePath', 'createProfile', 'loadConfig', 'saveConfig', 'instructions'].every(f => typeof v[f] === 'function');
+  && ['profilePath', 'createProfile', 'loadConfig', 'saveConfig', 'readInstructions'].every(f => typeof v[f] === 'function');
 const record = (v: unknown, what: string) => { if (!isRecord(v)) throw new TypeError(`${what} is not an object`); return v; };
 
 const [source, op, name, choices] = process.argv.slice(2);
@@ -29,7 +29,7 @@ try {
   if (!isProfileApi(api)) throw new Error('OptChat profile API not found');
   const dir = api.profilePath(name);
   if (op === 'create') { api.createProfile(name); out({ ok: true, dir }); }
-  else if (op === 'validate') { api.loadConfig(dir); api.instructions(dir); out({ ok: true, dir }); }
+  else if (op === 'validate') { api.loadConfig(dir); api.readInstructions(dir); out({ ok: true, dir }); }
   else if (op === 'configure') {
     const chosen = record(JSON.parse(choices ?? 'undefined'), 'Model choices');
     const compactor = record(chosen['compactor'], 'compactor choice'), subagent = record(chosen['subagent'], 'subagent choice');

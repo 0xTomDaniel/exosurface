@@ -10,7 +10,7 @@ Drive criterion: `conversation-memory#acceptance-memory-navigation`
 
 ## Sub-features
 
-- `memory-navigation` One surface on the pinned stock OptChat 0.8.6, loaded through `dist/native-optchat.mts` (`test/memory-navigation.ts`). The person says hello, so the surface has a session and an archive. While Exo is stopped its session gains what the archive never saw: a page-only answer of two page draws recorded at the same instant (pages `trip@1`, `trip@2`) and, before it, a Pi summary whose originals are gone. Exo starts and adds those originals to OptChat's archive (`legacy/primary/src/archive-reconcile.ts`). The person asks for the first draft's exact words, the second's, an exact quote of the summarized discussion, then Exo restarts and the person asks for the first draft again. Each answer page shows what the model's `search`, `zoom` and `date` calls on OptChat's archive returned.
+- `memory-navigation` One surface on the pinned stock OptChat (the plugin package.json `pi-optchat`), loaded through `dist/native-optchat.mts` (`test/memory-navigation.ts`). The person says hello, so the surface has a session and an archive. While Exo is stopped its session gains what the archive never saw: a page-only answer of two page draws recorded at the same instant (pages `trip@1`, `trip@2`) and, before it, a Pi summary whose originals are gone. Exo starts and adds those originals to OptChat's archive (`legacy/primary/src/archive-reconcile.ts`). The person asks for the first draft's exact words, the second's, an exact quote of the summarized discussion, then Exo restarts and the person asks for the first draft again. Each answer page shows what the model's `search`, `zoom` and `date` calls on OptChat's archive returned.
 
 ## How to get to it (user POV)
 

@@ -11,7 +11,7 @@ Drive criterion: `conversation-memory#acceptance-native-history`
 
 ## Sub-features
 
-- `memory-native` Two surfaces on the pinned stock OptChat 0.8.6, loaded through `dist/native-optchat.mts` (`test/memory-native.ts`). On Home the person sends a request over 6,000 characters Exo answers only on a page, asks for an edit, proposes, corrects, agrees an exception and rejects an alternative with its reason, then asks for a recommendation. On a second surface the person states another plan, then asks to continue it. Each follow-up request is printed as the native history it carried, then the answer page each surface rendered.
+- `memory-native` Two surfaces on the pinned stock OptChat (the plugin package.json `pi-optchat`), loaded through `dist/native-optchat.mts` (`test/memory-native.ts`). On Home the person sends a request over 6,000 characters Exo answers only on a page, asks for an edit, proposes, corrects, agrees an exception and rejects an alternative with its reason, then asks for a recommendation. On a second surface the person states another plan, then asks to continue it. Each follow-up request is printed as the native history it carried, then the answer page each surface rendered.
 
 ## How to get to it (user POV)
 

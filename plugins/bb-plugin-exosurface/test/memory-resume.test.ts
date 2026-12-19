@@ -47,6 +47,11 @@ void test('conversation-memory#acceptance-compact-resume: after Pi compacts and 
 
 void test('conversation-memory#acceptance-archive-original: in the session Pi compacted, no restart, the long read shortened in the archive is recovered whole, middle included', async () => {
   const o = await once();
+  // Each original is in the archive once, after the compaction's reconcile and again after the restart's: the middle in
+  // the survey draw as OptChat logged it and in the read appended whole; the toast's words in its two draws (the stale
+  // attempt and the one committed), as OptChat logged each.
+  assert.ok(o.answers.middle.includes('matches: 2'), `the draw and the read in full, once each: ${JSON.stringify(o.answers.middle)}`);
+  assert.ok(o.answers.quote.includes('matches: 2'), `the toast's two draws, once each: ${JSON.stringify(o.answers.quote)}`);
   assert.ok(o.middleBeforeRestart, 'asked in the same session, before any restart');
   assert.ok(o.read.length > 30000 && o.read.includes(MIDDLE), 'the read ran past OptChat\'s 30,000-character archive cap');
   assert.ok(o.carriedRead.before > 0 && o.carriedRead.after === 0, `in Pi's context before compaction only: ${JSON.stringify(o.carriedRead)}`);
@@ -54,13 +59,16 @@ void test('conversation-memory#acceptance-archive-original: in the session Pi co
   assert.equal(search?.name, 'search');
   const zooms = rest.filter(t => t.name === 'zoom').map(t => t.text);
   assert.ok(zooms.length >= 2, 'read in pages');
-  const id = /^(\d+)\+1\|echo: /.exec(zooms[0] ?? '')?.[1];
-  // Each page as zoom returns it: the message's line, its slice of the text, then where the slice lies.
-  assert.ok(id !== undefined && zooms.every(z => z.startsWith(`${id}+1|echo: `) && /\n\[showing characters \d+-\d+ of \d+(; next page: offset \d+)?\]$/.test(z)));
-  const whole = zooms.map(z => z.slice(`${id}+1|echo: `.length).replace(/\n\[showing characters [^\]]*\]$/, '')).join('');
+  const [, id, day] = /^(\d+)\+1\|\[IMP (\d{4}-\d{2}-\d{2})\] echo: /.exec(zooms[0] ?? '') ?? [];
+  // Each page as zoom returns it: the message's line (OptChat heads an appended original `[IMP <its day>]`), its slice of
+  // the text, then where the slice lies.
+  const line = `${String(id)}+1|[IMP ${String(day)}] echo: `;
+  assert.ok(id !== undefined && zooms.every(z => z.startsWith(line) && /\n\[showing characters \d+-\d+ of \d+(; next page: offset \d+)?\]$/.test(z)));
+  const whole = zooms.map(z => z.slice(line.length).replace(/\n\[showing characters [^\]]*\]$/, '')).join('');
   const [header = '', ...body] = whole.split('\n');
   const iso = /^\[Original · surface primary · conversation [\w-]+ · entry \w+ · (\S+) · in full; the archive held it shortened\]$/.exec(header)?.[1];
   assert.ok(iso, header);
+  assert.equal(iso.slice(0, 10), day, 'headed with its original day');
   assert.equal(body.join('\n'), `read_exosurface: ${o.read}`, 'the original read in full');
   assert.equal(rest.find(t => t.name === 'date')?.text, new Date(iso).toString(), 'at its original time');
   assert.ok(o.answers.middle.includes(`characters: ${String(whole.length)}`), JSON.stringify(o.answers.middle));

@@ -9,7 +9,7 @@ The plugin's user surface is the Exo tab inside BB (package.json `bb.app`, `app.
 
 What is real and what is faked there (the header of `demo/surfaces.ts` and `test/mock-bb.ts`):
 
-- Real: `server.ts` (its RPCs and `message.dispatch` hook), `host.ts` provider bridge as a child process on JSON-RPC stdio, the release owner (`legacy/primary/release-owner.ts`, packaged in `dist/` by build:owner and build:runtime), the real Pi 1.1 CLI, and the rendered `app.tsx` with Testing Library events.
+- Real: `server.ts` (its RPCs and `message.dispatch` hook), `host.ts` provider bridge as a child process on JSON-RPC stdio, the release owner (`legacy/primary/release-owner.ts`, packaged in `dist/` by build:owner and build:runtime), the real pinned Pi CLI, and the rendered `app.tsx` with Testing Library events.
 - Faked, only at the boundary, by the existing harness `test/mock-bb.ts`: BB (plugin SDK, JSON-RPC peer, thread spawn), OptChat (a Pi extension and its profile API) and the model (an offline stream, plus `test/fake-model-http.ts` for the namer). jsdom stands in for BB's window: no layout, paint or animation.
 - This skill adds no fake and no test-only branch in production code: it runs the demo launcher as a subprocess. What only a real BB, OptChat or model can prove is listed as live-BB-only in [features/README.md](features/README.md) and is not driven.
 
