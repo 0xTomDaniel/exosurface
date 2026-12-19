@@ -10,7 +10,9 @@ import { rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { liveFixture, owner, bridge, modelRequests } from './mock-bb.ts';
 import { settled } from './wait.ts';
+import { z } from 'zod';
 import { required } from './required.ts';
+import { MACHINE_STATE } from '../legacy/surface/src/workspace-frame.ts';
 import { boundPath } from '../legacy/surface/src/workspace.ts';
 
 /** The three pages Exo draws and the person keeps: their refs and titles. */
@@ -28,23 +30,21 @@ const FOLLOW_UP = 'What is left to decide?';
 export const CURRENT = ['- region [ref=notes]:', '  - heading "Event notes" [ref=title]', `  - textbox "Notes" [ref=note] [multiline]: ${TYPED.at(-1) ?? ''}`,
   ...EXO_EDITS.map((e, i) => `  - text [ref=t${String(i + 1)}]: ${e.line}`)].join('\n');
 
-const MACHINE_STATE = 'Machine state of the surface';
-const textOf = (m: unknown): string => {
-  const c = typeof m === 'object' && m !== null && 'content' in m ? m.content : undefined;
-  return typeof c === 'string' ? c : Array.isArray(c) ? c.map((p: unknown) => typeof p === 'object' && p !== null && 'text' in p && typeof p.text === 'string' ? p.text : '').join('') : '';
-};
-const role = (m: unknown) => typeof m === 'object' && m !== null && 'role' in m ? m.role : undefined;
+// A request's messages as Pi sent them (the model-request log, an edge): only the fields read here. Pi's messages carry
+// more (timestamps, usage, details), so these schemas drop the rest rather than refuse it.
+const part = z.object({ type: z.string(), text: z.string().optional(), name: z.string().optional(), arguments: z.unknown().optional() });
+const message = z.object({ role: z.string(), content: z.union([z.string(), z.array(part)]).optional() });
+type Message = z.infer<typeof message>;
+const parsed = (messages: readonly unknown[]): Message[] => messages.map(m => message.parse(m));
+const textOf = (m: Message) => typeof m.content === 'string' ? m.content : (m.content ?? []).map(p => p.text ?? '').join('');
 /** The automatic page context of one request: each message the pages extension added, not the person's or Exo's. */
-export const automatic = (messages: readonly unknown[]) => messages.filter(m => role(m) === 'user' && textOf(m).startsWith(MACHINE_STATE)).map(textOf);
+export const automatic = (messages: readonly unknown[]) => parsed(messages).filter(m => m.role === 'user' && textOf(m).startsWith(MACHINE_STATE)).map(textOf);
 /** The refs of every page a text holds in full (a region line opening its children), in order. */
 export const fullPages = (text: string) => [...text.matchAll(/^- region(?: "[^"\n]*")? \[ref=([\w-]+)\]:$/gm)].map(m => m[1] ?? '');
 /** The update_exosurface calls Exo made, as the request carries them: Pi's native page operations. */
-export const pageCalls = (messages: readonly unknown[]): unknown[] => messages.flatMap((m): unknown[] => {
-  const parts: unknown = role(m) === 'assistant' && typeof m === 'object' && m !== null && 'content' in m ? m.content : [];
-  return Array.isArray(parts) ? parts.filter((c: unknown) => typeof c === 'object' && c !== null && 'type' in c && c.type === 'toolCall' && 'name' in c && c.name === 'update_exosurface') : [];
-});
+export const pageCalls = (messages: readonly unknown[]) => parsed(messages).flatMap(m => m.role === 'assistant' && Array.isArray(m.content) ? m.content.filter(p => p.type === 'toolCall' && p.name === 'update_exosurface') : []);
 
-export interface Observed { requests: { messages: unknown[] }[]; followUp: number; error?: string }
+export interface Observed { requests: { messages: unknown[] }[]; followUp: number }
 /** Runs the conversation above on a fresh fixture and returns every request the model received, the index of the first
  *  one the follow-up made among them, and the fixture's processes stopped and removed. */
 export async function run(): Promise<Observed> {
