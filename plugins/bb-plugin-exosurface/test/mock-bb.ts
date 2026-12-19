@@ -134,7 +134,15 @@ export default function optchat(pi,stock=false){
     // "recall: <title> | <word>,<word>" (scripted) answers on page <title> with one line per earlier message of this request that
     // holds one of the words, oldest first (its first 160 characters): an answer that is only what the request carried (#358).
     const recall=typeof script==='string'?/^recall: (.+?) \\| (.+)$/.exec(script):null,recalled=recall?messages.slice(0,messages.lastIndexOf(last)).flatMap(m=>{const t=textOf(m);return recall[2].split(',').some(w=>t.includes(w))?[t.slice(0,160).replace(/[;|\\n]/g,' ')]:[];}):[];
-    const form=/^(page|ask|words|note [a-z_]+): (.*)$/s.exec(recall?'page: '+recall[1]+' |  | '+recalled.join(' ; '):typeof script==='string'?script:said),refused=sentBack;
+    // "decide: <title> | <word>,<word>" (scripted) answers on page <title> by rule from the person's earlier messages of this
+    // request that hold one of the words, oldest first, each read by its label: per word, the last "Proposal:" or
+    // "Correction:" is the decision and every earlier one superseded; "Agreed exception:" lines apply; "Rejected alternative:"
+    // lines stay rejected with their reason. A missing or misordered message changes the answer (#358).
+    const decide=typeof script==='string'?/^decide: (.+?) \\| (.+)$/.exec(script):null,decided=[];
+    if(decide){const said2=messages.slice(0,messages.lastIndexOf(last)).filter(m=>m.role==='user').map(textOf),words=decide[2].split(',');
+     for(const w of words){const chain=said2.filter(t=>t.includes(w)&&/^(Proposal|Correction):/.test(t));chain.forEach((t,i)=>decided.push((i===chain.length-1?'decision: ':'superseded: ')+t));}
+     for(const t of said2)if(words.some(w=>t.includes(w))){if(t.startsWith('Agreed exception:'))decided.push('exception applied: '+t);if(t.startsWith('Rejected alternative:'))decided.push('still rejected: '+t);}}
+    const form=/^(page|ask|words|note [a-z_]+): (.*)$/s.exec(decide?'page: '+decide[1]+' |  | '+decided.map(t=>t.replace(/[;|]/g,' ')).join(' ; '):recall?'page: '+recall[1]+' |  | '+recalled.join(' ; '):typeof script==='string'?script:said),refused=sentBack;
     if(form){const[,kind,rest]=form,[title,closing='',body='',second]=rest.split(' | '),after=messages.at(-1),drawn=after?.role==='toolResult'&&after.toolName==='update_exosurface';
      const stale2=drawn?/the surface is at revision (\\d+)/.exec(textOf(after)):null,end=t=>{if(t){const at=message.content.push({type:'text',text:t})-1;stream.push({type:'text_start',contentIndex:at,partial:message});stream.push({type:'text_delta',contentIndex:at,delta:t,partial:message});stream.push({type:'text_end',contentIndex:at,content:t,partial:message});}stream.push({type:'done',reason:'stop',message});stream.end();};
      // A scripted "together" message is answered only once another profile's turn runs too, as below.

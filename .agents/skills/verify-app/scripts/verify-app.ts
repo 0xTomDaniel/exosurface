@@ -533,6 +533,7 @@ const SCENARIO_LINES: Record<string, string[]> = {
   ],
   "memory-native": [
     "long request whole: yes; injected archive view or summary: no; other surface transcript: no; OptChat archived the long request: yes",
+    "Home's answer, decided by rule from its request: the correction decides, the proposal superseded, the exception applied, the rejection kept with its reason: yes",
     "memory-native: ok",
   ],
   "memory-focus": [
