@@ -6,8 +6,8 @@
     "acceptance-default": {
       "status": "built",
       "pr": 334,
-      "record": "20261219T211703Z-712b6fcb",
-      "commit": "f10fa5506957fabbc065847bfd4902e296590ad7",
+      "record": "20261219T224029Z-d63ae4b3",
+      "commit": "c690be6512f43c13cfa19147462c309616d3fe33",
       "tests": [
         "plugins/bb-plugin-exosurface/test/native-routing.test.ts"
       ]
@@ -15,8 +15,8 @@
     "acceptance-override": {
       "status": "built",
       "pr": 334,
-      "record": "20261219T211703Z-b0c55b12",
-      "commit": "f10fa5506957fabbc065847bfd4902e296590ad7",
+      "record": "20261219T224030Z-22e8ea4e",
+      "commit": "c690be6512f43c13cfa19147462c309616d3fe33",
       "tests": [
         "plugins/bb-plugin-exosurface/test/native-routing.test.ts"
       ]
@@ -24,8 +24,8 @@
     "acceptance-change": {
       "status": "built",
       "pr": 334,
-      "record": "20261219T211704Z-029f6c3e",
-      "commit": "f10fa5506957fabbc065847bfd4902e296590ad7",
+      "record": "20261219T224030Z-618e9d11",
+      "commit": "c690be6512f43c13cfa19147462c309616d3fe33",
       "tests": [
         "plugins/bb-plugin-exosurface/test/native-routing.test.ts"
       ]
@@ -33,8 +33,8 @@
     "acceptance-remove": {
       "status": "built",
       "pr": 334,
-      "record": "20261219T211704Z-4b40d188",
-      "commit": "f10fa5506957fabbc065847bfd4902e296590ad7",
+      "record": "20261219T224030Z-a058ad0d",
+      "commit": "c690be6512f43c13cfa19147462c309616d3fe33",
       "tests": [
         "plugins/bb-plugin-exosurface/test/native-routing.test.ts"
       ]
@@ -42,8 +42,8 @@
     "acceptance-resume": {
       "status": "built",
       "pr": 334,
-      "record": "20261219T211704Z-8cb66f54",
-      "commit": "f10fa5506957fabbc065847bfd4902e296590ad7",
+      "record": "20261219T224030Z-df2d536e",
+      "commit": "c690be6512f43c13cfa19147462c309616d3fe33",
       "tests": [
         "plugins/bb-plugin-exosurface/test/native-routing.test.ts"
       ]
@@ -51,8 +51,8 @@
     "acceptance-new": {
       "status": "built",
       "pr": 334,
-      "record": "20261219T211704Z-d1932810",
-      "commit": "f10fa5506957fabbc065847bfd4902e296590ad7",
+      "record": "20261219T224031Z-2ab1a6b0",
+      "commit": "c690be6512f43c13cfa19147462c309616d3fe33",
       "tests": [
         "plugins/bb-plugin-exosurface/test/native-routing.test.ts"
       ]
@@ -60,8 +60,8 @@
     "acceptance-repeat": {
       "status": "built",
       "pr": 334,
-      "record": "20261219T211705Z-21fb72a2",
-      "commit": "f10fa5506957fabbc065847bfd4902e296590ad7",
+      "record": "20261219T224031Z-781ab2bc",
+      "commit": "c690be6512f43c13cfa19147462c309616d3fe33",
       "tests": [
         "plugins/bb-plugin-exosurface/test/native-routing.test.ts"
       ]
@@ -69,8 +69,8 @@
     "acceptance-order": {
       "status": "built",
       "pr": 334,
-      "record": "20261219T211705Z-652899e1",
-      "commit": "f10fa5506957fabbc065847bfd4902e296590ad7",
+      "record": "20261219T224031Z-be59c586",
+      "commit": "c690be6512f43c13cfa19147462c309616d3fe33",
       "tests": [
         "plugins/bb-plugin-exosurface/test/native-routing.test.ts"
       ]
@@ -78,8 +78,8 @@
     "acceptance-api": {
       "status": "built",
       "pr": 334,
-      "record": "20261219T211705Z-a49849a3",
-      "commit": "f10fa5506957fabbc065847bfd4902e296590ad7",
+      "record": "20261219T224032Z-0f865707",
+      "commit": "c690be6512f43c13cfa19147462c309616d3fe33",
       "tests": [
         "plugins/bb-plugin-exosurface/test/native-routing.test.ts"
       ]
@@ -87,8 +87,8 @@
     "acceptance-oauth": {
       "status": "built",
       "pr": 334,
-      "record": "20261219T211706Z-0438ee45",
-      "commit": "f10fa5506957fabbc065847bfd4902e296590ad7",
+      "record": "20261219T224032Z-573e6ea1",
+      "commit": "c690be6512f43c13cfa19147462c309616d3fe33",
       "tests": [
         "plugins/bb-plugin-exosurface/test/native-routing.test.ts"
       ]
@@ -96,8 +96,8 @@
     "acceptance-fallback": {
       "status": "built",
       "pr": 334,
-      "record": "20261219T211706Z-485604c5",
-      "commit": "f10fa5506957fabbc065847bfd4902e296590ad7",
+      "record": "20261219T224032Z-9af39303",
+      "commit": "c690be6512f43c13cfa19147462c309616d3fe33",
       "tests": [
         "plugins/bb-plugin-exosurface/test/native-routing.test.ts"
       ]
@@ -105,8 +105,8 @@
     "acceptance-fresh": {
       "status": "built",
       "pr": 334,
-      "record": "20261219T211706Z-8ab91f15",
-      "commit": "f10fa5506957fabbc065847bfd4902e296590ad7",
+      "record": "20261219T224032Z-e030e5c2",
+      "commit": "c690be6512f43c13cfa19147462c309616d3fe33",
       "tests": [
         "plugins/bb-plugin-exosurface/test/native-routing.test.ts"
       ]
@@ -132,8 +132,8 @@
     "acceptance-mismatch": {
       "status": "built",
       "pr": 334,
-      "record": "20261219T211706Z-cadf4746",
-      "commit": "f10fa5506957fabbc065847bfd4902e296590ad7",
+      "record": "20261219T224033Z-2b30ef93",
+      "commit": "c690be6512f43c13cfa19147462c309616d3fe33",
       "tests": [
         "plugins/bb-plugin-exosurface/test/native-routing.test.ts"
       ]
@@ -141,8 +141,8 @@
     "acceptance-exhausted": {
       "status": "built",
       "pr": 334,
-      "record": "20261219T211707Z-180b2c6a",
-      "commit": "f10fa5506957fabbc065847bfd4902e296590ad7",
+      "record": "20261219T224033Z-6a1d4665",
+      "commit": "c690be6512f43c13cfa19147462c309616d3fe33",
       "tests": [
         "plugins/bb-plugin-exosurface/test/native-routing.test.ts"
       ]
@@ -150,8 +150,8 @@
     "acceptance-partial": {
       "status": "built",
       "pr": 334,
-      "record": "20261219T211707Z-5a570a5b",
-      "commit": "f10fa5506957fabbc065847bfd4902e296590ad7",
+      "record": "20261219T224033Z-a8fc4c42",
+      "commit": "c690be6512f43c13cfa19147462c309616d3fe33",
       "tests": [
         "plugins/bb-plugin-exosurface/test/native-routing.test.ts"
       ]
@@ -159,8 +159,8 @@
     "acceptance-refusal": {
       "status": "built",
       "pr": 334,
-      "record": "20261219T211707Z-9de4453b",
-      "commit": "f10fa5506957fabbc065847bfd4902e296590ad7",
+      "record": "20261219T224033Z-e80486f4",
+      "commit": "c690be6512f43c13cfa19147462c309616d3fe33",
       "tests": [
         "plugins/bb-plugin-exosurface/test/native-routing.test.ts"
       ]

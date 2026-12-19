@@ -10,8 +10,8 @@
     "acceptance-trunk-shared": {
       "status": "built",
       "pr": 357,
-      "record": "20261219T211700Z-1a9d20de",
-      "commit": "f10fa5506957fabbc065847bfd4902e296590ad7",
+      "record": "20261219T224026Z-71981016",
+      "commit": "c690be6512f43c13cfa19147462c309616d3fe33",
       "tests": [
         "plugins/bb-plugin-exosurface/test/memory-native.test.ts"
       ]
@@ -19,8 +19,8 @@
     "acceptance-parent-knows-child": {
       "status": "built",
       "pr": 357,
-      "record": "20261219T211700Z-5cf70be2",
-      "commit": "f10fa5506957fabbc065847bfd4902e296590ad7",
+      "record": "20261219T224026Z-c04d8f85",
+      "commit": "c690be6512f43c13cfa19147462c309616d3fe33",
       "tests": [
         "plugins/bb-plugin-exosurface/test/memory-navigation.test.ts"
       ]
@@ -28,8 +28,8 @@
     "acceptance-commit-linked": {
       "status": "built",
       "pr": 357,
-      "record": "20261219T211700Z-9c9c102f",
-      "commit": "f10fa5506957fabbc065847bfd4902e296590ad7",
+      "record": "20261219T224027Z-10b8f1c7",
+      "commit": "c690be6512f43c13cfa19147462c309616d3fe33",
       "tests": [
         "plugins/bb-plugin-exosurface/test/memory-resume.test.ts"
       ]
@@ -37,8 +37,8 @@
     "acceptance-local-reasoning": {
       "status": "built",
       "pr": 357,
-      "record": "20261219T211700Z-dccdc1a3",
-      "commit": "f10fa5506957fabbc065847bfd4902e296590ad7",
+      "record": "20261219T224027Z-5a986eb2",
+      "commit": "c690be6512f43c13cfa19147462c309616d3fe33",
       "tests": [
         "plugins/bb-plugin-exosurface/test/memory-native.test.ts"
       ]
@@ -46,8 +46,8 @@
     "acceptance-context-focus": {
       "status": "built",
       "pr": 357,
-      "record": "20261219T211701Z-2e93a78f",
-      "commit": "f10fa5506957fabbc065847bfd4902e296590ad7",
+      "record": "20261219T224027Z-a268a451",
+      "commit": "c690be6512f43c13cfa19147462c309616d3fe33",
       "tests": [
         "plugins/bb-plugin-exosurface/test/memory-focus.test.ts"
       ]
@@ -55,8 +55,8 @@
     "acceptance-native-history": {
       "status": "built",
       "pr": 357,
-      "record": "20261219T211701Z-7530f221",
-      "commit": "f10fa5506957fabbc065847bfd4902e296590ad7",
+      "record": "20261219T224027Z-e162c2eb",
+      "commit": "c690be6512f43c13cfa19147462c309616d3fe33",
       "tests": [
         "plugins/bb-plugin-exosurface/test/memory-native.test.ts"
       ]
@@ -64,8 +64,8 @@
     "acceptance-archive-original": {
       "status": "built",
       "pr": 357,
-      "record": "20261219T211701Z-bd2e126a",
-      "commit": "f10fa5506957fabbc065847bfd4902e296590ad7",
+      "record": "20261219T224028Z-3243e0b8",
+      "commit": "c690be6512f43c13cfa19147462c309616d3fe33",
       "tests": [
         "plugins/bb-plugin-exosurface/test/memory-resume.test.ts"
       ]
@@ -73,8 +73,8 @@
     "acceptance-memory-navigation": {
       "status": "built",
       "pr": 357,
-      "record": "20261219T211702Z-105c8ae5",
-      "commit": "f10fa5506957fabbc065847bfd4902e296590ad7",
+      "record": "20261219T224028Z-75ccba9a",
+      "commit": "c690be6512f43c13cfa19147462c309616d3fe33",
       "tests": [
         "plugins/bb-plugin-exosurface/test/memory-navigation.test.ts"
       ]
@@ -82,8 +82,8 @@
     "acceptance-index-scope": {
       "status": "built",
       "pr": 357,
-      "record": "20261219T211702Z-53c55220",
-      "commit": "f10fa5506957fabbc065847bfd4902e296590ad7",
+      "record": "20261219T224028Z-bd284a57",
+      "commit": "c690be6512f43c13cfa19147462c309616d3fe33",
       "tests": [
         "plugins/bb-plugin-exosurface/test/memory-native.test.ts"
       ]
@@ -91,8 +91,8 @@
     "acceptance-compact-resume": {
       "status": "built",
       "pr": 357,
-      "record": "20261219T211702Z-9375ddd4",
-      "commit": "f10fa5506957fabbc065847bfd4902e296590ad7",
+      "record": "20261219T224029Z-09ef6e44",
+      "commit": "c690be6512f43c13cfa19147462c309616d3fe33",
       "tests": [
         "plugins/bb-plugin-exosurface/test/memory-resume.test.ts"
       ]
@@ -100,8 +100,8 @@
     "acceptance-missing-original": {
       "status": "built",
       "pr": 357,
-      "record": "20261219T211702Z-d91b6056",
-      "commit": "f10fa5506957fabbc065847bfd4902e296590ad7",
+      "record": "20261219T224029Z-4eb4cf83",
+      "commit": "c690be6512f43c13cfa19147462c309616d3fe33",
       "tests": [
         "plugins/bb-plugin-exosurface/test/memory-navigation.test.ts"
       ]
