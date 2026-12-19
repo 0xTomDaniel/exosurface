@@ -1,0 +1,99 @@
+// #359 (spec pages-and-activity, acceptance-activity-commit): a page-only reply followed by several edits. The person asks
+// for a soup recipe; Exo answers only with a page (no words). Exo then edits that page three times: it changes the
+// simmering time, removes the salt line and adds a serving line. The person opens the original reply from the surface's
+// activity: the card the bridge (host.ts) put in the conversation for that reply, rendered as BB renders it (the app's
+// exo-surface message directive), next to the rendered surface panel. Driven through the mock BB (test/mock-bb.ts, its
+// scripted model answering each message as answers.json says) to the real Pi CLI. Shared by test/activity-original.test.ts
+// and demo/surfaces activity-original.
+import type { ChildProcess } from 'node:child_process';
+import { rmSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { z } from 'zod';
+import { liveFixture, owner, bridge } from './mock-bb.ts';
+import { renderedApp } from './app-render.ts';
+import { settled, waiter } from './wait.ts';
+import { required } from './required.ts';
+
+/** The page-only reply: what the person asked and the page's title, ref and paragraphs as Exo drew them. */
+const ASK = 'How do I make the soup?';
+export const TITLE = 'Soup recipe';
+const REF = 'soup_recipe';
+export const ORIGINAL = ['Simmer for 20 minutes.', 'Salt to taste.'];
+/** Exo's later edits to that page: what the person asked, the edit, and the text each leaves on the page. */
+const EDITS = [
+  { ask: 'Make it simmer longer', edit: { page: REF, ref: 'line0', op: 'replace', lines: '- text [ref=line0]: Simmer for 40 minutes.' } },
+  { ask: 'Drop the salt', edit: { page: REF, ref: 'line1', op: 'remove' } },
+  { ask: 'How do I serve it?', edit: { page: REF, ref: REF, op: 'insertInto', lines: '- text [ref=line2]: Serve with bread.' } },
+];
+/** Text only the later edits put on the page. */
+export const EDITED = ['Simmer for 40 minutes.', 'Serve with bread.'];
+
+// A surface card as the bridge writes it into the conversation (host.ts): an external record, read whole or refused.
+const DIRECTIVE = /^::exo-surface\{surface="([^"]*)" revision="([^"]*)" action="([^"]*)"\}$/;
+const cardAttributes = z.strictObject({ surface: z.string().regex(/^[a-zA-Z0-9_-]{1,80}$/), revision: z.string().regex(/^\d+$/), action: z.enum(['drew', 'edited']) });
+type Card = z.infer<typeof cardAttributes> & { source: string };
+const card = (source: string): Card | null => { const m = DIRECTIVE.exec(source); return m ? { ...cardAttributes.parse({ surface: m[1], revision: m[2], action: m[3] }), source } : null; };
+
+export interface Observed {
+  /** Each message the bridge put in the conversation for the reply to ASK, in order. */
+  reply: string[];
+  /** Of those, Exo's words: neither a card, nor empty, nor the bridge's mark of a tool request (host.ts). */
+  words: string[];
+  /** Every surface card in the conversation, in order. */
+  cards: Card[];
+  /** The page in view as Exo last left it (the surface panel's page, before opening the card). */
+  latest: string;
+  /** After opening the reply's card: the status line shown, the page's headings and its text. */
+  status: string; headings: string[]; text: string;
+}
+
+/** Runs the conversation above on a fresh fixture, opens the reply's card and returns what the person saw; the fixture's
+ *  processes stopped and removed. */
+export async function run(): Promise<Observed> {
+  const f = await liveFixture(), answers: Record<string, string> = { [ASK]: `page: ${TITLE} |  | ${ORIGINAL.join(' ; ')}` };
+  const script = () => { writeFileSync(join(f.optchatHome, 'answers.json'), JSON.stringify(answers)); };
+  script();
+  const ownerProcess = await owner(f), host = bridge(f);
+  f.provider.deliver = (t, x) => { host.send(t, x); };
+  const { kit, app, close } = await renderedApp(), { fireEvent } = kit.testing;
+  const view = kit.renderSlot(required(app.navPanels.find(p => p.path === 'surface'), 'the surface panel'), { subPath: '' }, { rpc: f.rpc });
+  let opened: { container: HTMLElement; unmount: () => void } | null = null;
+  const main = () => required(view.container.querySelector('main'), 'the main region');
+  const page = () => main().querySelector<HTMLElement>(`section[data-surface="${REF}"]`);
+  const until = waiter(() => `main ${JSON.stringify(view.container.querySelector('main')?.textContent ?? null)}`);
+  const said = () => host.deltas('primary').filter(d => d.kind === 'item.textClose').map(d => d.text ?? '');
+  const turns = () => host.deltas('primary').filter(d => d.kind === 'turn.boundary').length;
+  const turn = async (text: string) => { const before = turns(); host.send('primary', text); if (!(await settled(() => turns() > before, 30000))) throw new Error(`Exo's turn on ${JSON.stringify(text)} did not end`); };
+  try {
+    const start = await host.start('primary'); if (start.error) throw new Error(start.error.message);
+    const before = said().length;
+    await turn(ASK);
+    const reply = said().slice(before);
+    for (const e of EDITS) {
+      answers[e.ask] = `call: ${JSON.stringify({ baseRevision: (await f.rpc.workspace({ deployment: 'main', cursor: null })).revision, edits: [e.edit] })}`;
+      script();
+      await turn(e.ask);
+    }
+    await until('the page as Exo last left it', () => EDITED.every(t => page()?.textContent.includes(t) ?? false));
+    const latest = required(page(), 'the page in view').textContent;
+    const cards = said().flatMap(s => { const c = card(s); return c ? [c] : []; });
+    // The person opens the reply's card: the first card the reply to ASK put in the conversation.
+    const original = required(reply.map(card).find(Boolean), `a card in the reply ${JSON.stringify(reply)}`);
+    const directive = required(app.messageDirectives.find(d => d.id === 'exo-surface'), 'the exo-surface directive');
+    const { source, ...attributes } = original;
+    opened = kit.renderSlot(directive, { attributes, source, message: { id: 'reply', threadId: 'primary', turnId: null, projectId: null }, openWorkspaceFile: null }, { rpc: f.rpc });
+    const button = () => opened?.container.querySelector('button');
+    await until('the reply\'s card, titled by its page', () => button()?.getAttribute('aria-label') === `Open page ${TITLE}`);
+    fireEvent.click(required(button(), 'the reply\'s card'));
+    const status = () => [...main().querySelectorAll('[role="status"]')].map(s => s.textContent).find(t => t.startsWith('Earlier version')) ?? '';
+    await until('the reply\'s page, marked', () => !!status() && !!page()?.textContent.trim());
+    const shown = required(page(), 'the reply\'s page');
+    return { reply, words: reply.filter(t => !card(t) && t !== '' && t !== '[Tool request]'), cards, latest, status: status(), headings: [...shown.querySelectorAll('h1,h2,h3,h4,h5,h6')].map(h => h.textContent.trim()), text: shown.textContent };
+  } finally {
+    opened?.unmount(); view.unmount(); close();
+    for (const child of [host.child, ownerProcess]) child.kill('SIGTERM');
+    const ended = (c: ChildProcess) => c.exitCode !== null || c.signalCode !== null;
+    if (await settled(() => ended(host.child) && ended(ownerProcess), 15000)) { await new Promise(r => setTimeout(r, 500)); rmSync(f.root, { recursive: true, force: true }); }
+    else console.error(`fixture processes still running; fixture kept at ${f.root}`);
+  }
+}
