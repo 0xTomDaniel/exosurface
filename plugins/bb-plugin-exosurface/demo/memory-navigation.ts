@@ -21,7 +21,7 @@ export async function memoryNavigation() {
   const exact = [o.tools.first, o.tools.again].every(t => (t.search ?? '').startsWith(`1 message contains "${FIRST}"`) && header(t).includes(`· entry so-draws#0 · page ${FIRST_PAGE} · ${iso}]`) && body(t).endsWith(`${FIRST}"}`) && t.date === instant);
   const distinct = header(o.tools.second).includes(`· entry so-draws#1 · page ${SECOND_PAGE} · ${iso}]`) && body(o.tools.second).endsWith(`${SECOND}"}`) && o.tools.second.date === instant && header(o.tools.first) !== header(o.tools.second);
   const all = [o.tools.first, o.tools.second, o.tools.quote, o.tools.again], isolated = all.every(t => header(t).includes(' · surface primary · '));
-  const gap = o.answers.quote.some(l => /^\d+\+1 note: \[Original missing · /.test(l)) && o.answers.quote.some(l => l.includes('cannot be quoted')) && !o.answers.quote.some(l => l.includes(SUMMARY));
+  const gap = o.answers.quote.some(l => /^\d+\+1 \[IMP \d{4}-\d{2}-\d{2}\] note: \[Original missing · /.test(l)) && o.answers.quote.some(l => l.includes('cannot be quoted')) && !o.answers.quote.some(l => l.includes(SUMMARY));
   console.log(`every original zoom opened names its surface, primary: ${isolated ? 'yes' : 'NO'}`);
   console.log(`one match, exact original text, page version and original time (${iso}) before and after restart: ${exact ? 'yes' : 'NO'}`);
   console.log(`same-instant contributions resolve to distinct entries and page versions (so-draws#0 ${FIRST_PAGE}, so-draws#1 ${SECOND_PAGE}): ${distinct ? 'yes' : 'NO'}`);

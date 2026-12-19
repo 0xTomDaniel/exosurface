@@ -1,7 +1,7 @@
 // Mock-BB harness on the LIVE entry points (#67), shared by test/parallel-threads.test.ts and demo/surfaces.
 // Real: package.json bb.server (server.ts: canonical_setup and thread_bind RPCs, its message.dispatch hook), bb.host
 // (host.ts) as a child process on JSON-RPC stdio, the release owner (legacy/primary/release-owner.ts) as its own process,
-// the packaged runtime (dist/, so build:owner and build:runtime first), and the real Pi 1.1 CLI.
+// the packaged runtime (dist/, so build:owner and build:runtime first), and the real Pi 1.10 CLI.
 // Fake only at the boundaries: BB (sdk + JSON-RPC peer; spawn runs the registered dispatch hook as BB does), OptChat (a
 // Pi extension holding the profile lock and binding entry, plus its profile API module) and the model (Pi's `anthropic`
 // provider replaced by an offline stream; a Pi that loads no extension, as the surface namer, reaches the fake model over
@@ -31,13 +31,13 @@ const PI_AI = pathToFileURL(join(PLUGIN, 'node_modules/@earendil-works/pi-ai/dis
 const ZOD = import.meta.resolve('zod');
 export const INSTRUCTIONS = '# Exo\n\nThe one Exo instructions source.\n';
 
-// OptChat 0.8.6 profile API surface used by src/optchat-init.ts (profilePath, createProfile, loadConfig, saveConfig, instructions).
+// OptChat 0.15.3 profile API surface used by src/optchat-init.ts (profilePath, createProfile, loadConfig, saveConfig, readInstructions).
 const FAKE_PROFILES = `import{existsSync,mkdirSync,readFileSync,writeFileSync}from'node:fs';import{join}from'node:path';
 export const profilePath=n=>{if(!/^[a-z0-9][a-z0-9_-]{0,63}$/.test(n))throw Error('bad profile name');return join(process.env.OPTCHAT_HOME,'profiles',n);};
 export function createProfile(n){const d=profilePath(n);if(existsSync(d))throw Error('Profile already exists: '+n);mkdirSync(d,{recursive:true});saveConfig(d,{compactor:{provider:'fixture',model:'compactor',thinking:'low'},subagent:{provider:'fixture',model:'subagent',thinking:'high'}});writeFileSync(join(d,'AGENTS.md'),'# '+n+'\\n\\nThis is the '+n+' profile.\\n');}
 export const loadConfig=d=>JSON.parse(readFileSync(join(d,'config.json'),'utf8'));
 export const saveConfig=(d,c)=>writeFileSync(join(d,'config.json'),JSON.stringify(c));
-export const instructions=d=>readFileSync(join(d,'AGENTS.md'),'utf8');`;
+export const readInstructions=d=>readFileSync(join(d,'AGENTS.md'),'utf8');`;
 
 // OptChat as Pi sees it: --optchat-profile, one Pi per profile (lock.sock answering "<profile> · PID <pid> · ..."), the
 // optchat.profile session entry. The model: a "call: <JSON>" prompt makes that one update_exosurface call; a "together" prompt is answered only once another profile's turn is running
@@ -147,7 +147,7 @@ export default function optchat(pi,stock=false){
     // until one names the page version the call committed ("Surface revision N: drew page P"), then that hit, and reads
     // that version with read_exosurface (#361).
     const nav=typeof script==='string'?/^archive: (.+?) \\| (.+?)(?: \\| (user|talk|tool|echo|note|work))?$/.exec(script):null,since=messages.slice(messages.lastIndexOf(last)+1),results=n=>since.filter(m=>m.role==='toolResult'&&m.toolName===n).map(textOf),result=n=>results(n).at(-1);
-    const hits=nav&&result('search')?[...(result('search')??'').matchAll(/^(\\d+)(?: \\(in [^)]*\\))? · [^\\n]*? · (\\w+): /gm)].filter(h=>!nav[3]||h[2]===nav[3]).map(h=>Number(h[1])).reverse():[];
+    const hits=nav&&result('search')?[...(result('search')??'').matchAll(/^(\\d+)(?: \\(in [^)]*\\))? · [^\\n]*? · (?:\\[IMP[^\\]]*\\] )?(\\w+)(?: \\([^)]*\\))?: /gm)].filter(h=>!nav[3]||h[2]===nav[3]).map(h=>Number(h[1])).reverse():[];
     const resultOf=id=>results('zoom').find(z=>z.startsWith((id+1)+'+1|')),named=id=>/Surface revision (\\d+): (?:drew|edited) page ([a-z0-9_]+)/.exec(resultOf(id)??'');
     const hitId=nav?.[3]==='tool'?hits.find(id=>resultOf(id)===undefined||named(id)):hits[0];
     const pages=hitId===undefined?[]:results('zoom').filter(z=>z.startsWith(hitId+'+1|')),next=/next page: offset (\\d+)\\]/.exec(pages.at(-1)??'');
@@ -377,13 +377,13 @@ export async function installedFixture(options: FixtureOptions = {}) {
   const home = join(root, 's'), optchatHome = join(root, 'o'), vault = join(root, 'v'), optchat = join(root, 'optchat');
   mkdirSync(vault); writeFileSync(join(vault, 'AGENTS.md'), '# Vault\n');
   mkdirSync(join(optchat, 'src'), { recursive: true });
-  writeFileSync(join(optchat, 'package.json'), JSON.stringify({ name: 'pi-optchat', version: '0.8.6', type: 'module', pi: { extensions: ['./src/index.js'] } }));
+  writeFileSync(join(optchat, 'package.json'), JSON.stringify({ name: 'pi-optchat', version: '0.15.3', type: 'module', pi: { extensions: ['./src/index.js'] } }));
   if (options.optchat === 'pinned') {
     // Copied out of node_modules: src/optchat-init.ts imports profiles.ts with Node's type stripping, which skips node_modules.
     cpSync(join(PINNED_OPTCHAT, 'src'), join(optchat, 'src'), { recursive: true });
     writeFileSync(join(optchat, 'src', 'model.js'), FAKE_OPTCHAT);
     writeFileSync(join(optchat, 'src', 'fixture.ts'), "import model from './model.js';import optchat from './index.ts';\nexport default async function fixture(pi: never){model(pi,true);await optchat(pi);}\n");
-    writeFileSync(join(optchat, 'package.json'), JSON.stringify({ name: 'pi-optchat', version: '0.8.6', type: 'module', pi: { extensions: ['./src/fixture.ts'] } }));
+    writeFileSync(join(optchat, 'package.json'), JSON.stringify({ name: 'pi-optchat', version: '0.15.3', type: 'module', pi: { extensions: ['./src/fixture.ts'] } }));
   } else { writeFileSync(join(optchat, 'src', 'profiles.ts'), FAKE_PROFILES); writeFileSync(join(optchat, 'src', 'index.js'), FAKE_OPTCHAT); }
   // The installer's local config names the state homes and profile; setup confirms the rest and refuses any conflict.
   mkdirSync(join(root, '.config/exo'), { recursive: true });
@@ -416,16 +416,16 @@ export async function liveFixture(options: FixtureOptions = {}) {
 const modelRequest = z.strictObject({ profile: z.string(), messages: z.array(z.unknown()), started: z.array(z.object({ role: z.string(), content: z.unknown().optional() })) });
 /** Each request the model received, in order: its profile and messages as sent (the page state among them). */
 export const modelRequests = (f: Pick<Fixture, 'optchatHome'>) => records(join(f.optchatHome, 'model-requests.jsonl')).map(l => modelRequest.parse(JSON.parse(l)));
-// Pi's messages as a request carries them (Message in @earendil-works/pi-ai 1.1 dist/types.d.ts), every field Pi defines:
+// Pi's messages as a request carries them (Message in @earendil-works/pi-ai 1.10 dist/types.d.ts), every field Pi defines:
 // an unknown message, part or field is refused, so nothing reaching the model can pass a reader unseen.
 // Open JSON only where Pi types it open (JsonValue, JsonObject, a tool's TSchema parameters); every other record strict.
 const jsonObject = z.record(z.string(), z.json());
 const textPart = z.strictObject({ type: z.literal('text'), text: z.string(), textSignature: z.string().optional() });
 const imagePart = z.strictObject({ type: z.literal('image'), data: z.string(), mimeType: z.string() });
 const thinkingPart = z.strictObject({ type: z.literal('thinking'), thinking: z.string(), thinkingSignature: z.string().optional(), redacted: z.boolean().optional() });
-const toolCallPart = z.strictObject({ type: z.literal('toolCall'), id: z.string(), name: z.string(), arguments: jsonObject, thoughtSignature: z.string().optional(), namespace: z.string().optional() });
-const cost = z.strictObject({ input: z.number(), output: z.number(), cacheRead: z.number(), cacheWrite: z.number(), total: z.number() });
-const usage = z.strictObject({ input: z.number(), output: z.number(), cacheRead: z.number(), cacheWrite: z.number(), cacheWrite1h: z.number().optional(), reasoning: z.number().optional(), totalTokens: z.number(), cost });
+const toolCallPart = z.strictObject({ type: z.literal('toolCall'), id: z.string(), name: z.string(), arguments: jsonObject, thoughtSignature: z.string().optional(), namespace: z.string().optional(), argumentsError: z.string().optional() });
+const cost = z.strictObject({ input: z.number(), output: z.number(), cacheRead: z.number(), cacheWrite: z.number(), total: z.number(), totalFromProvider: z.boolean().optional() });
+const usage = z.strictObject({ input: z.number(), output: z.number(), cacheRead: z.number(), cacheWrite: z.number(), cacheWrite1h: z.number().optional(), reasoning: z.number().optional(), imageOutput: z.number().optional(), totalTokens: z.number(), cost });
 const constrainedSampling = z.union([z.literal(false), z.strictObject({ type: z.literal('json_schema'), strict: z.enum(['prefer', 'require']) }),
   z.strictObject({ type: z.literal('grammar'), variants: z.strictObject({ openai_lark: z.string().optional(), openai_regex: z.string().optional() }) })]);
 const tool = z.strictObject({ name: z.string(), description: z.string(), parameters: jsonObject, constrainedSampling: constrainedSampling.optional() });

@@ -15,7 +15,7 @@ export const STATE_SCHEMA = 1;
 export const OWNER_LABEL = 'app.exosurface.owner';
 export const PROVIDER_ID = 'exosurface';
 export const MODEL_ID = 'exo';
-export const PINS = { pi: '1.1.0', optchat: '0.8.6', node: '22.19.0' } as const;
+export const PINS = { pi: '1.10.0', optchat: '0.15.3', node: '22.19.0' } as const;
 // Pi's and OptChat's own thinking levels (OptChat src/profiles.ts THINKING, Pi --thinking).
 export const THINKING = ['off', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max'] as const;
 export type Thinking = (typeof THINKING)[number];

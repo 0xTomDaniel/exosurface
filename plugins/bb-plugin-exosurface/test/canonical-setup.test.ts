@@ -52,8 +52,8 @@ void test('foreign symlink and unknown-stage journals refuse before configuratio
 function systemFixture() {
   const f = fixture(), localConfig = join(f.root, 'local.json');
   f.request.piCli = join(f.root, 'pi', 'dist', 'bundle', 'cli.js');
-  save(join(f.request.optchat, 'package.json'), { name: 'pi-optchat', version: '0.8.6' });
-  save(join(f.root, 'pi', 'package.json'), { name: '@earendil-works/pi-coding-agent', version: '1.1.0' });
+  save(join(f.request.optchat, 'package.json'), { name: 'pi-optchat', version: '0.15.3' });
+  save(join(f.root, 'pi', 'package.json'), { name: '@earendil-works/pi-coding-agent', version: '1.10.0' });
   let environments = 0;
   const system = canonicalSystemPorts({ localConfig, runtimeRoot: f.root, node: process.execPath,
     native: { nativeDispatchAllowed: true, spawnThread: f.ports.spawnThread, verifyThread: f.ports.verifyThread },
