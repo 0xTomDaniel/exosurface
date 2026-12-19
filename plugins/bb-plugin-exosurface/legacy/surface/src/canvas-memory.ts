@@ -30,20 +30,22 @@ export function boundUpdates(s:Snapshot,action:{surfaceId:string;sourceComponent
  return out;
 }
 
-/** Per-request current canvas in the snapshot format the agent writes: stage and beside surfaces
- *  in full (refs, current values), shelf surfaces by title. Current state, never history. */
+/** Per-request current canvas in the snapshot format the agent writes: the page in view (stage) in full and
+ *  complete at any size (refs, current values), every other page by title. Current state, never history.
+ *  The limit bounds only what follows the page in view (spec conversation-memory #turn-context). */
 export interface Earlier {count:number;recent:{surface:string;title:string}[]}
 export function snapshotOutline(s:Snapshot,earlier:Earlier={count:0,recent:[]},limit=12000):string{
  const ids=moduleIds(s),focus=s.layout?.focus&&ids.includes(s.layout.focus)?s.layout.focus:ids.at(-1),beside=(s.layout?.beside??[]).filter(id=>ids.includes(id)&&id!==focus);
  const head=`EXOSURFACE revision ${String(s.revision)}.${focus?` Stage: ${focus}.`:' No pages yet.'}${beside.length?` Beside: ${beside.join(', ')}.`:''}`;
- const full=[...(focus?[focus]:[]),...beside].map(id=>surfaceSnapshot(s,id));
+ const full=focus?surfaceSnapshot(s,focus):'';
+ const aside=beside.map(id=>`- region ${JSON.stringify(surfaceTitle(moduleNodes(s,id),id))} [ref=${id}]   (beside; read_exosurface for it in full)`);
  const shelf=ids.filter(id=>id!==focus&&!beside.includes(id)).map(id=>`- region ${JSON.stringify(surfaceTitle(moduleNodes(s,id),id))} [ref=${id}]   (shelf)`);
  const past=earlier.recent.map(e=>`- region ${JSON.stringify(e.title)} [ref=${e.surface}]   (history)`);
  const history=earlier.count?[`Earlier pages in this conversation (${String(earlier.count)}; kept by the system, nothing to manage; read_exosurface shows one, and editing or redrawing its ref brings it back):`,...past,...(earlier.count>past.length?[`…and ${String(earlier.count-past.length)} more`]:[])]:[];
- let body=[...full,...(shelf.length?['Shelf (read_exosurface for a page in full):',...shelf]:[]),...history].join('\n');
- if(body.length>limit&&full.length>1)body=[full[0],...beside.map(id=>`- region ${JSON.stringify(surfaceTitle(moduleNodes(s,id),id))} [ref=${id}]   (beside; read_exosurface for it in full)`),...(shelf.length?['Shelf:',...shelf]:[]),...history].join('\n');
+ const rest=[...aside,...(shelf.length?['Shelf (read_exosurface for a page in full):',...shelf]:[]),...history].join('\n');
  // Over the limit, say so in plain words and how to read the rest; never a silent cut of a person's typed text (#143).
- return `${head}\n${body.length>limit?`${body.slice(0,limit)}\n[The outline stops here: the pages run to ${String(body.length)} characters, more than the ${String(limit)} it holds. read_exosurface with a page's ref shows it in full, typed text included.]`:body}`;
+ const listed=rest.length>limit?`${rest.slice(0,limit)}\n[The outline stops here: the other pages run to ${String(rest.length)} characters, more than the ${String(limit)} it holds. read_exosurface with a page's ref shows it in full, typed text included.]`:rest;
+ return [head,full,listed].filter(Boolean).join('\n');
 }
 /** Page edits by the person since the last agent turn, as snapshot-style lines. */
 export function describeEdits(s:Snapshot,deltas:readonly {messages:readonly unknown[]}[]):string[]{
