@@ -9,6 +9,9 @@ import type { ChildProcess } from 'node:child_process';
 import { rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { z } from 'zod';
+import { unified } from 'unified';
+import remarkParse from 'remark-parse';
+import remarkDirective from 'remark-directive';
 import { liveFixture, owner, bridge } from './mock-bb.ts';
 import { renderedApp } from './app-render.ts';
 import { settled, waiter } from './wait.ts';
@@ -28,16 +31,31 @@ const EDITS = [
 /** Text only the later edits put on the page. */
 export const EDITED = ['Simmer for 40 minutes.', 'Serve with bread.'];
 
-// A surface card as the bridge writes it into the conversation (host.ts): an external record, read whole or refused.
-const DIRECTIVE = /^::exo-surface\{surface="([^"]*)" revision="([^"]*)" action="([^"]*)"\}$/;
+// A surface card as the bridge writes it into the conversation (host.ts), a generic directive BB renders through the app's
+// exo-surface message directive: an external record. Each message is parsed as Markdown with directives (remark-parse,
+// remark-directive), and every exo-surface leaf directive's complete attributes are validated, or the message refused.
 const cardAttributes = z.strictObject({ surface: z.string().regex(/^[a-zA-Z0-9_-]{1,80}$/), revision: z.string().regex(/^\d+$/), action: z.enum(['drew', 'edited']) });
 type Card = z.infer<typeof cardAttributes> & { source: string };
-const card = (source: string): Card | null => { const m = DIRECTIVE.exec(source); return m ? { ...cardAttributes.parse({ surface: m[1], revision: m[2], action: m[3] }), source } : null; };
+const markdown = unified().use(remarkParse).use(remarkDirective);
+type Root = ReturnType<typeof markdown.parse>;
+type Node = Root | Root['children'][number];
+/** One bridge message, parsed and validated once: its cards, and the text left without them. */
+interface Said { text: string; cards: Card[]; words: string }
+const read = (text: string): Said => {
+  const walk = (node: Node): Card[] => node.type === 'leafDirective' && node.name === 'exo-surface'
+    ? [{ ...cardAttributes.parse(node.attributes ?? {}), source: text.slice(node.position?.start.offset, node.position?.end.offset) }]
+    : 'children' in node ? node.children.flatMap(walk) : [];
+  const cards = walk(markdown.parse(text));
+  return { text, cards, words: cards.reduce((rest, c) => rest.replace(c.source, ''), text).trim() };
+};
 
 export interface Observed {
   /** Each message the bridge put in the conversation for the reply to ASK, in order. */
   reply: string[];
-  /** Of those, Exo's words: neither a card, nor empty, nor the bridge's mark of a tool request (host.ts). */
+  /** The surface cards among them, as parsed. */
+  replyCards: Card[];
+  /** Of those messages, Exo's words: each message's text without its cards, unless empty or the bridge's mark of a tool
+   *  request (host.ts). */
   words: string[];
   /** Every surface card in the conversation, in order. */
   cards: Card[];
@@ -61,14 +79,16 @@ export async function run(): Promise<Observed> {
   const main = () => required(view.container.querySelector('main'), 'the main region');
   const page = () => main().querySelector<HTMLElement>(`section[data-surface="${REF}"]`);
   const until = waiter(() => `main ${JSON.stringify(view.container.querySelector('main')?.textContent ?? null)}`);
-  const said = () => host.deltas('primary').filter(d => d.kind === 'item.textClose').map(d => d.text ?? '');
+  // Every message the bridge closed, each read once as it arrives (read above); later calls read only the new ones.
+  const records: Said[] = [];
+  const said = () => { const all = host.deltas('primary').filter(d => d.kind === 'item.textClose'); for (const d of all.slice(records.length)) records.push(read(d.text ?? '')); return records; };
   const turns = () => host.deltas('primary').filter(d => d.kind === 'turn.boundary').length;
   const turn = async (text: string) => { const before = turns(); host.send('primary', text); if (!(await settled(() => turns() > before, 30000))) throw new Error(`Exo's turn on ${JSON.stringify(text)} did not end`); };
   try {
     const start = await host.start('primary'); if (start.error) throw new Error(start.error.message);
     const before = said().length;
     await turn(ASK);
-    const reply = said().slice(before);
+    const reply = said().slice(before), replyCards = reply.flatMap(r => r.cards);
     for (const e of EDITS) {
       answers[e.ask] = `call: ${JSON.stringify({ baseRevision: (await f.rpc.workspace({ deployment: 'main', cursor: null })).revision, edits: [e.edit] })}`;
       script();
@@ -76,9 +96,9 @@ export async function run(): Promise<Observed> {
     }
     await until('the page as Exo last left it', () => EDITED.every(t => page()?.textContent.includes(t) ?? false));
     const latest = required(page(), 'the page in view').textContent;
-    const cards = said().flatMap(s => { const c = card(s); return c ? [c] : []; });
+    const cards = said().flatMap(r => r.cards);
     // The person opens the reply's card: the first card the reply to ASK put in the conversation.
-    const original = required(reply.map(card).find(Boolean), `a card in the reply ${JSON.stringify(reply)}`);
+    const original = required(replyCards[0], `a card in the reply ${JSON.stringify(reply.map(r => r.text))}`);
     const directive = required(app.messageDirectives.find(d => d.id === 'exo-surface'), 'the exo-surface directive');
     const { source, ...attributes } = original;
     opened = kit.renderSlot(directive, { attributes, source, message: { id: 'reply', threadId: 'primary', turnId: null, projectId: null }, openWorkspaceFile: null }, { rpc: f.rpc });
@@ -88,7 +108,7 @@ export async function run(): Promise<Observed> {
     const status = () => [...main().querySelectorAll('[role="status"]')].map(s => s.textContent).find(t => t.startsWith('Earlier version')) ?? '';
     await until('the reply\'s page, marked', () => !!status() && !!page()?.textContent.trim());
     const shown = required(page(), 'the reply\'s page');
-    return { reply, words: reply.filter(t => !card(t) && t !== '' && t !== '[Tool request]'), cards, latest, status: status(), headings: [...shown.querySelectorAll('h1,h2,h3,h4,h5,h6')].map(h => h.textContent.trim()), text: shown.textContent };
+    return { reply: reply.map(r => r.text), replyCards, words: reply.map(r => r.words).filter(w => w !== '' && w !== '[Tool request]'), cards, latest, status: status(), headings: [...shown.querySelectorAll('h1,h2,h3,h4,h5,h6')].map(h => h.textContent.trim()), text: shown.textContent };
   } finally {
     opened?.unmount(); view.unmount(); close();
     for (const child of [host.child, ownerProcess]) child.kill('SIGTERM');

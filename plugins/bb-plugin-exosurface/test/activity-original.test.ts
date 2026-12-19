@@ -7,7 +7,7 @@ import { run } from './activity-original.ts';
 void test('pages-and-activity#acceptance-activity-commit: the page-only reply opened from the activity after edits shows the complete version that answered, with the text the edits changed', async () => {
   const seen = await run();
   // The reply was the page alone: one card, no words.
-  assert.deepEqual(seen.reply.filter(t => t.startsWith('::exo-surface')), ['::exo-surface{surface="soup_recipe" revision="1" action="drew"}']);
+  assert.deepEqual(seen.replyCards.map(c => ({ surface: c.surface, revision: c.revision, action: c.action })), [{ surface: 'soup_recipe', revision: '1', action: 'drew' }]);
   assert.deepEqual(seen.words, []);
   // Exo did edit it after: the page in view holds only the edited text.
   assert.ok(seen.latest.includes('Simmer for 40 minutes.') && seen.latest.includes('Serve with bread.') && !seen.latest.includes('Salt to taste.'), seen.latest);

@@ -707,11 +707,11 @@
     },
     {
       "path": "resources/provenance/workspace/plugins/bb-plugin-exosurface/package.json",
-      "sha256": "a8d5e733d0bd7e667ec43188832b0fec434d5d150057f6348ec0c8b354746eda"
+      "sha256": "eb9867107c731b779decb89f7ef012ddbd53fdfca9d30b726e55fb7531078943"
     },
     {
       "path": "resources/provenance/workspace/pnpm-lock.yaml",
-      "sha256": "ca1c0cc0e81916138bdc9fafd4ed09e78b8ff630690dcd506e5a0fccf9d870a7"
+      "sha256": "c0192721e7e4b176360d200eb15bfbf7546cebb4f0cb5d18bdd799211db8ecd9"
     },
     {
       "path": "resources/provenance/workspace/pnpm-workspace.yaml",

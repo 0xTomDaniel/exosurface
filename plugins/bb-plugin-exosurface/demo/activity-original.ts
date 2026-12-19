@@ -6,7 +6,7 @@ import { run, EDITED, ORIGINAL, TITLE } from '../test/activity-original.ts';
 export async function activityOriginal() {
   const seen = await run(), words = (t: string) => t.replace(/\s+/g, ' ').trim();
   console.log(`the reply: ${JSON.stringify(seen.reply)}`);
-  const pageOnly = seen.words.length === 0 && seen.reply.filter(t => t.startsWith('::exo-surface{')).length === 1;
+  const pageOnly = seen.words.length === 0 && seen.replyCards.length === 1;
   console.log(`  page-only (one card, Exo's words ${JSON.stringify(seen.words)}): ${pageOnly ? 'yes' : 'NO'}`);
   console.log(`activity cards: ${JSON.stringify(seen.cards.map(c => c.source))}`);
   const edited = seen.cards.filter(c => c.action === 'edited').length >= 3 && EDITED.every(t => seen.latest.includes(t)) && !ORIGINAL.some(t => seen.latest.includes(t));
