@@ -1,0 +1,55 @@
+{
+  "spec": "conversation-memory.spec.html",
+  "accepted_commit": "28950d04c69a66f67e35d1b0eebf91e1b6abf4fd",
+  "prior_at": "ddbebcacd333959ea3553ed4f8ce161857d6970f",
+  "criteria": {
+    "acceptance-child-reads-parent": {
+      "status": "planned",
+      "pr": null
+    },
+    "acceptance-trunk-shared": {
+      "status": "planned",
+      "pr": null
+    },
+    "acceptance-parent-knows-child": {
+      "status": "planned",
+      "pr": null
+    },
+    "acceptance-commit-linked": {
+      "status": "planned",
+      "pr": null
+    },
+    "acceptance-local-reasoning": {
+      "status": "planned",
+      "pr": null
+    },
+    "acceptance-context-focus": {
+      "status": "planned",
+      "pr": null
+    },
+    "acceptance-native-history": {
+      "status": "planned",
+      "pr": null
+    },
+    "acceptance-archive-original": {
+      "status": "planned",
+      "pr": null
+    },
+    "acceptance-memory-navigation": {
+      "status": "planned",
+      "pr": null
+    },
+    "acceptance-index-scope": {
+      "status": "planned",
+      "pr": null
+    },
+    "acceptance-compact-resume": {
+      "status": "planned",
+      "pr": null
+    },
+    "acceptance-missing-original": {
+      "status": "planned",
+      "pr": null
+    }
+  }
+}

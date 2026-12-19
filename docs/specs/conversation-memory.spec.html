@@ -1,0 +1,97 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Conversation memory: working context and original history - Exosurface spec</title>
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="./.style/spec.css">
+<script defer src="./.viz/runtime.js"></script>
+</head>
+<body>
+<article class="spec" data-spec-version="1" data-spec-contract="shaped-sections-v1">
+
+<header data-anchor="header">
+<h1 data-anchor="title">Conversation memory: working context and original history</h1>
+<p class="lede" data-anchor="context">Exo can pick up a discussion after a restart without asking the person to reconstruct it.
+Each surface keeps its own conversation, working context and archive.</p>
+<p data-anchor="commit-defined">A page is a way of having the conversation, as much as a written reply is.
+The page shows the work now, working context carries the reasoning behind it, and conversation memory preserves how it developed.</p>
+<p data-anchor="sources">The record comes from <a href="./pages-and-activity.spec.html#activity-table">each surface’s activity</a>. Exo reads a page as a <a href="./page-messages.spec.html#messages-complete-version">complete version</a>.</p>
+</header>
+
+<section data-spec-section="user-stories" data-anchor="user-stories" id="user-stories">
+<h2>User stories</h2>
+<p data-user-story data-user-facing="true" data-guided-journey="no" data-anchor="story-same-exo">As a person, I can move between surfaces and return to the discussion I left, without mixing up their instructions.</p>
+<p data-user-story data-user-facing="true" data-guided-journey="no" data-anchor="story-commit">As a person, I can recover exactly what we discussed, including an answer given entirely on a page, after a long conversation and a restart.</p>
+<p data-user-story data-user-facing="true" data-guided-journey="no" data-anchor="story-reasoning">As a person, I can develop a complex idea with Exo across turns without restating the reasons, exceptions and corrections we agreed on.</p>
+</section>
+
+<section data-spec-section="acceptance" data-acceptance-scope="traceability" data-anchor="acceptance" id="acceptance">
+<h2>Acceptance criteria</h2>
+<p data-acceptance-criterion data-anchor="acceptance-child-reads-parent" data-story="story-same-exo"><span data-acceptance-scenario>Given a person with a child surface and a parent surface discussing different plans (a fixture must be added to provide it), When the person asks to continue the child’s plan on the child surface, then waits for Exo to finish,</span> <span data-acceptance-observable>Then the answer continues the child’s plan with its own constraints.</span></p>
+<p data-acceptance-criterion data-anchor="acceptance-trunk-shared" data-story="story-reasoning"><span data-acceptance-scenario>Given a person with an earlier proposal and a later correction in the same conversation (a fixture must be added to provide it), When the person asks for a recommendation without repeating the correction, then waits for Exo to finish,</span> <span data-acceptance-observable>Then the answer applies the correction and does not treat the superseded proposal as an instruction.</span></p>
+<p data-acceptance-criterion data-anchor="acceptance-parent-knows-child" data-story="story-commit"><span data-acceptance-scenario>Given a person whose surface contains distinct contributions recorded at the same time (a fixture must be added to provide it), When the person asks Exo for the earlier contribution,</span> <span data-acceptance-observable>Then its source reference resolves to that exact entry and page version, not another entry with the same timestamp; no screen shows it.</span></p>
+<p data-acceptance-criterion data-anchor="acceptance-commit-linked" data-story="story-commit"><span data-acceptance-scenario>Given a person whose existing surface has an edited page-only answer predating native compaction and a restart (a fixture must be added to provide it), When the person asks on that surface for the exact wording of the earlier answer, then waits for Exo to finish,</span> <span data-acceptance-observable>Then the reply quotes the original passage with its source page and version.</span></p>
+<p data-acceptance-criterion data-anchor="acceptance-local-reasoning" data-story="story-reasoning"><span data-acceptance-scenario>Given a person with an agreed exception and a rejected alternative earlier in a long discussion (a fixture must be added to provide it), When the person asks for a revised recommendation without repeating the exception, then waits for Exo to finish,</span> <span data-acceptance-observable>Then the recommendation applies the exception and explains why the rejected alternative still fails.</span></p>
+<p data-acceptance-criterion data-anchor="acceptance-context-focus" data-story="story-reasoning"><span data-acceptance-scenario>Given a person with several kept pages and a repeatedly edited page in view (a fixture must be added to provide it), When the person sends a follow-up,</span> <span data-acceptance-observable>Then the automatic page context contains one complete current snapshot of the page in view and no other full page; no screen shows it.</span></p>
+<p data-acceptance-criterion data-anchor="acceptance-native-history" data-story="story-reasoning"><span data-acceptance-scenario>Given a person whose recent exchange includes a long request and a page-only answer within the available working context (a fixture must be added to provide it), When the person sends another message,</span> <span data-acceptance-observable>Then Exo receives the original request and the page operations in order, not just index summaries; no screen shows it.</span></p>
+<p data-acceptance-criterion data-anchor="acceptance-archive-original" data-story="story-commit"><span data-acceptance-scenario>Given a person with a long page read spanning a request limit and a subsequent compaction (a fixture must be added to provide it), When the person asks Exo to recover the middle of that read,</span> <span data-acceptance-observable>Then the original result remains retrievable in full, including its middle; no screen shows it.</span></p>
+<p data-acceptance-criterion data-anchor="acceptance-memory-navigation" data-story="story-commit"><span data-acceptance-scenario>Given a person with an existing archive and a page-only answer recorded in the surface’s conversation but missing from its archive (a fixture must be added to provide it), When the person asks Exo to find a phrase from that answer, then restarts Exo, then asks again,</span> <span data-acceptance-observable>Then search finds one matching contribution, zoom recovers its original text and date lookup gives its original time; no screen shows it.</span></p>
+<p data-acceptance-criterion data-anchor="acceptance-index-scope" data-story="story-same-exo story-reasoning"><span data-acceptance-scenario>Given a person with separate discussions on two surfaces (a fixture must be added to provide it), When the person sends a follow-up on one surface,</span> <span data-acceptance-observable>Then Exo receives that surface’s native conversation without an injected archive summary, agreement ledger or transcript from another surface; no screen shows it.</span></p>
+<p data-acceptance-criterion data-anchor="acceptance-compact-resume" data-story="story-reasoning story-commit"><span data-acceptance-scenario>Given a person with a conversation long enough for automatic native compaction and a recent page edit (a fixture must be added to provide it), When the person continues the discussion, then restarts Exo, then sends a follow-up,</span> <span data-acceptance-observable>Then Exo receives Pi’s summary and retained recent turns in order alongside the current page, with the original conversation still available for retrieval; no screen shows it.</span></p>
+<p data-acceptance-criterion data-anchor="acceptance-missing-original" data-story="story-commit"><span data-acceptance-scenario>Given a person with a historical summary whose original is missing (a fixture must be added to provide it), When the person asks for an exact quotation, then waits for Exo to finish,</span> <span data-acceptance-observable>Then the answer identifies the missing source instead of presenting the summary as a quotation.</span></p>
+</section>
+
+<section data-spec-section="modular-boundaries" data-anchor="modular-boundaries" id="modular-boundaries">
+<h2>Modular boundaries</h2>
+<p data-modular-boundary data-anchor="boundary-trunk"><span data-boundary-responsibility>Conversation memory owns discovery and recovery of each surface’s originals.</span> <span data-boundary-seam>Caller-facing seam: Exo can search the archive, zoom into a match and check its date.</span> <span data-boundary-dependency>Dependency direction: memory reads activity and page versions and uses the external provider OptChat for archival ingestion and retrieval.</span> <span data-boundary-scope>Observable scope: what Exo can discover and recover on the active surface.</span></p>
+<p data-modular-boundary data-anchor="boundary-context"><span data-boundary-responsibility>Working context owns the reasoning available to a turn.</span> <span data-boundary-seam>Caller-facing seam: a turn receives native local history and the focused page.</span> <span data-boundary-dependency>Dependency direction: context depends on the external provider Pi for native compaction and on the snapshot reader; archival ingestion does not control Pi’s context.</span> <span data-boundary-scope>Observable scope: what reaches Exo before and after compaction.</span></p>
+</section>
+
+<section data-anchor="trunk" id="trunk">
+<h2>Conversation memory and what each turn reads</h2>
+<div class="clauses" data-anchor="trunk-clauses">
+<p class="clause" data-anchor="trunk-one"><span class="clause-id">K1</span> Each surface keeps an independent Pi conversation through restarts.
+Pi retains the rich local exchange until native compaction is needed, then carries its summary and recent turns forward.
+An archival summary never replaces local history.</p>
+<p class="clause" data-anchor="trunk-commit"><span class="clause-id">K2</span> Each surface archives independently.
+Archive summaries help Exo find original contributions on that surface, not decide what its next turn sees.
+Every path back identifies its source surface, conversation, entry and applicable page version even when timestamps coincide.</p>
+<p class="clause" data-anchor="trunk-only-commits"><span class="clause-id">K3</span> Context limits and compaction never shorten or overwrite stored originals.
+Exo can recover both existing archive records and contributions present only in the original session, including page-only answers, tool calls and results.
+Repeated recovery does not duplicate a contribution or rewrite the source.
+An unavailable original is a gap, not something a summary can replace.</p>
+<p class="clause" data-anchor="trunk-no-other-activity"><span class="clause-id">K4</span> A surface’s history stays distinct from other conversations and the vault.
+History is evidence of what was said, not a new instruction or proof that an idea still holds.
+A later correction supersedes the earlier agreement.
+Unsent drafts stay out.</p>
+</div>
+<div class="table-scroll" data-anchor="turn-context-wrap">
+<table data-anchor="turn-context"><caption>What enters working context automatically and what Exo opens when needed</caption>
+<thead><tr><th>Source</th><th>Read</th></tr></thead>
+<tbody>
+<tr data-anchor="ctx-page"><td>Page in view</td><td>One complete <a href="./page-messages.spec.html#messages-complete-version">snapshot</a> per request, replaced as the page changes, never appended as a series of automatic copies</td></tr>
+<tr data-anchor="ctx-activity"><td>This surface’s conversation</td><td>Native history, including page creation and edits. Page answers carry the same weight as words when summarizing the discussion.</td></tr>
+<tr data-anchor="ctx-parent"><td>Other pages on this surface, including kept pages</td><td>Discoverable by name. Open the current page or a specific version on demand.</td></tr>
+<tr data-anchor="ctx-children"><td>Other surfaces, including parents and children</td><td>Their conversations and pages are not automatically added to this turn</td></tr>
+<tr data-anchor="ctx-trunk"><td>Archive summaries</td><td>For navigation on demand, not automatic reminders or a second version of the conversation</td></tr>
+<tr data-anchor="ctx-vault"><td>Vault</td><td>Maintained knowledge and instructions, distinct from the archive. Remembering a discussion does not write a vault note.</td></tr>
+<tr data-anchor="ctx-other"><td>Conversation originals</td><td>Search, zoom and date lookup on this surface, including turns that predate compaction</td></tr>
+</tbody>
+</table>
+</div>
+<p data-anchor="tbd-later-trunk-view">The person need not mark agreements, save a separate record or start a new conversation to continue.</p>
+</section>
+
+<section data-anchor="extensions" id="extensions">
+<h2>Separate capabilities</h2>
+<p data-anchor="worker-research" data-spec-tbd="later">Later: isolate substantial investigations in a worker that returns findings, exceptions and sources to the main conversation.</p>
+<p data-anchor="shared-discovery" data-spec-tbd="later">Later: give every surface access to the same memory while each keeps its own attention.
+A bounded, timestamped index across the owner’s Exosurface histories would expand down to each source without interleaving unrelated conversations or selecting passages to inject.
+A read-only filesystem view would expose the same originals without copying them into the maintained vault.</p>
+</section>
+
+</article>
+</body>
+</html>
