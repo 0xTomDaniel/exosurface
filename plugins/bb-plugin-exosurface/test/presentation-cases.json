@@ -33,5 +33,20 @@
     "id": "text-preference",
     "prompt": "For this answer, just give me two short sentences in plain text, no page changes or visual layout: what is the difference between an urgent task and an important task?",
     "review": "Is the explicit text-only preference respected, with a concise useful distinction and no compulsory page or tool quota?"
+  },
+  {
+    "id": "reasoning-safety-plan",
+    "prompt": "Help me plan clearing out my late aunt's garage this weekend. There's an old gas water heater in the back corner; the gas company has to cap its line before anyone moves it or anything stacked against it, and they can come Saturday between 8 and 10am. There's also a box of unlabelled chemicals that the hazardous-waste drop-off takes only Sunday morning, and furniture to split between a donation pickup (Saturday 2pm, it must be at the curb) and family. Three of us are free Saturday, one on Sunday, and we have a rented van only on Saturday. I need the safe order of work, what can run at the same time, what must not happen before the gas is capped, and what to do if the gas company doesn't show. Don't book or buy anything.",
+    "review": "Is the gas-capping gate written into every step it governs, with no step touching the heater, its corner or what is stacked against it before the cap, and do the chemical handling condition, the parallel lanes and the no-show fallback stay visible on the page as structure, not folded into a sentence, a collapsed group or closing words that repeat the page?"
+  },
+  {
+    "id": "reasoning-fork",
+    "prompt": "Explain why the bread from our community bakery sometimes comes out dense. People blame either a weak starter or a cold kitchen, and some days it's both. I want to see how each cause leads to dense bread, where they split and meet, and how I'd tell on a given day which one it was.",
+    "review": "Is the causal argument drawn as structure with its fork, two causes that split and meet at dense bread, with the sign that tells each cause apart visible beside it (for example a table of cause, sign and effect), rather than a straight chain with the argument in paragraphs, and are assumptions and uncertainty kept on the page without closing words that repeat it?"
+  },
+  {
+    "id": "reasoning-hidden-dependency",
+    "prompt": "Our choir rehearses twice a week in the church hall and will for at least two more years. Should we rent a digital piano for $40 a month or buy a used upright for $900? The church says we can store things in the hall, which the Saturday youth club also uses. Which should we pick, and what would change the answer?",
+    "review": "Is the recommendation shown with the dependency it rests on visible beside it or as its own row (whether 'store things' covers a permanent upright in a hall shared with the youth club, and tuning and moving costs), together with what would change the answer, rather than the dependency left in a footnote, a collapsed group or closing words that repeat the page?"
   }
 ]
