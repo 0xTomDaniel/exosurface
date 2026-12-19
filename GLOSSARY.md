@@ -153,7 +153,7 @@ What Exo has in mind on one surface as the person and Exo reason together, inclu
 _Avoid_: the whole history
 
 **Conversation memory**:
-The shared record of what the person and Exo discussed and did across surfaces, including earlier page versions. It preserves what happened, not a claim that everything once said is still true.
+The record of what the person and Exo discussed and did on a surface, including earlier page versions. It preserves what happened, not a claim that everything once said is still true.
 _Avoid_: working context, vault
 
 **Vault**:
@@ -161,5 +161,5 @@ The person's maintained knowledge, distinct from the record of conversations in 
 _Avoid_: conversation archive
 
 **Memory index**:
-A time-ordered map of the person's conversations across surfaces. Each summary opens into more detail down to the original contributions.
+A time-ordered map of conversation memory. Each summary opens into more detail down to the original contributions.
 _Avoid_: trunk, feed

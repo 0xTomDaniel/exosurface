@@ -16,8 +16,8 @@
 <p class="lede" data-anchor="context">The person and Exo work on a surface: one or more pages and one input, with no separate chat.
 Everything is a page made of general blocks, and a surface's activity is its thread: everything sent, pressed, said and versioned on that surface, across all of its pages.
 Exo gives each new topic a new page, and the person keeps the pages worth coming back to; the pages show the work now, and the activity shows how it got here.
-Each surface has its own working context and shares <a href="./conversation-memory.spec.html">conversation memory</a> with the person’s other surfaces.</p>
-<p data-anchor="vocabulary">Vocabulary follows the glossary: Exo tab, settings, surface, Home, page, message page, kept page, page strip, page history, stage, version, follow mode, sidebar, Needs you, Working, tree, settle, child surface, block, Exo block, input, activity, thread, working context, conversation memory and memory index. A thread and its surface are the same thing; the person-facing word is surface.</p>
+Each surface keeps its own working context and <a href="./conversation-memory.spec.html">conversation memory</a>.</p>
+<p data-anchor="vocabulary">Vocabulary follows the glossary: Exo tab, settings, surface, Home, page, message page, kept page, page strip, page history, stage, version, follow mode, sidebar, Needs you, Working, tree, settle, child surface, block, Exo block, input, activity, thread, working context and conversation memory. A thread and its surface are the same thing; the person-facing word is surface.</p>
 </header>
 
 <section data-spec-section="user-stories" data-anchor="user-stories" id="user-stories">
@@ -124,7 +124,7 @@ Each surface has its own working context and shares <a href="./conversation-memo
 <p class="clause" data-anchor="surface-new-surface"><span class="clause-id">S7</span> New surface is the only button for starting new work, and there is no New page button; New surface starts a top-level surface with one empty page and puts it in view.</p>
 <p class="clause" data-anchor="surface-exo-starts"><span class="clause-id">S8</span> A surface Exo starts, from an offer the person presses or a kept page the person moves, is a child of the surface it came from; one that comes from Home is at the top level of the tree.</p>
 <p class="clause" data-anchor="page-parallel"><span class="clause-id">S9</span> Exo works on several surfaces at the same time; a turn on one surface never waits for a turn on another.</p>
-<p class="clause" data-anchor="page-same-exo"><span class="clause-id">S10</span> Every surface is worked on by the same Exo, with the same identity, vault and conversation memory.</p>
+<p class="clause" data-anchor="page-same-exo"><span class="clause-id">S10</span> Every surface is worked on by the same Exo, with the same identity and vault, and an independent conversation on each surface.</p>
 <p class="clause" data-anchor="surface-input-floats"><span class="clause-id">S11</span> The input floats over the bottom of the surface at the width of the page's content, not the full window; the page scrolls beneath it, and content fades out from the input's middle down.</p>
 <p class="clause" data-anchor="surface-title"><span class="clause-id">S12</span> The top of a surface shows the surface's name as its title, never the product's name.</p>
 <p class="clause" data-anchor="surface-one-page"><span class="clause-id">S13</span> A surface shows one page at a time; its other pages show only as pills in the page strip, never beside the page in view.</p>
