@@ -69,8 +69,8 @@
     "acceptance-read-earlier-version": {
       "status": "built",
       "pr": 338,
-      "record": "20261218T210455Z-33ec816f",
-      "commit": "9de0e81bdfc305280259a790689871bf15a74545",
+      "record": "20261219T165420Z-19fa4e20",
+      "commit": "c5c9f534995ce1a5cf3b4a7253d353b65ec2a8a5",
       "tests": [
         "plugins/bb-plugin-exosurface/test/version-read.test.ts"
       ]
@@ -78,8 +78,8 @@
     "acceptance-read-edited-version": {
       "status": "built",
       "pr": 338,
-      "record": "20261218T210455Z-7b9998f1",
-      "commit": "9de0e81bdfc305280259a790689871bf15a74545",
+      "record": "20261219T165420Z-5bcd3cd2",
+      "commit": "c5c9f534995ce1a5cf3b4a7253d353b65ec2a8a5",
       "tests": [
         "plugins/bb-plugin-exosurface/test/version-read.test.ts"
       ]
@@ -106,8 +106,8 @@
     "acceptance-read-only": {
       "status": "built",
       "pr": 338,
-      "record": "20261218T210456Z-0e79ff1e",
-      "commit": "9de0e81bdfc305280259a790689871bf15a74545",
+      "record": "20261219T165420Z-a2ff910f",
+      "commit": "c5c9f534995ce1a5cf3b4a7253d353b65ec2a8a5",
       "tests": [
         "plugins/bb-plugin-exosurface/test/protected-binding.test.ts"
       ]
@@ -115,8 +115,8 @@
     "acceptance-loss-refused": {
       "status": "built",
       "pr": 338,
-      "record": "20261218T210456Z-51b16bd2",
-      "commit": "9de0e81bdfc305280259a790689871bf15a74545",
+      "record": "20261219T165420Z-e333f5f0",
+      "commit": "c5c9f534995ce1a5cf3b4a7253d353b65ec2a8a5",
       "tests": [
         "plugins/bb-plugin-exosurface/test/protected-binding.test.ts"
       ]
@@ -124,8 +124,8 @@
     "acceptance-version-identity": {
       "status": "built",
       "pr": 338,
-      "record": "20261218T210456Z-9405f7b7",
-      "commit": "9de0e81bdfc305280259a790689871bf15a74545",
+      "record": "20261219T165421Z-302318f6",
+      "commit": "c5c9f534995ce1a5cf3b4a7253d353b65ec2a8a5",
       "tests": [
         "plugins/bb-plugin-exosurface/test/version-read.test.ts"
       ]

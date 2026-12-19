@@ -24,8 +24,13 @@
       "pr": null
     },
     "acceptance-context-focus": {
-      "status": "planned",
-      "pr": null
+      "status": "built",
+      "pr": 357,
+      "record": "20261219T165419Z-c7d7a47c",
+      "commit": "c5c9f534995ce1a5cf3b4a7253d353b65ec2a8a5",
+      "tests": [
+        "plugins/bb-plugin-exosurface/test/memory-focus.test.ts"
+      ]
     },
     "acceptance-native-history": {
       "status": "planned",
