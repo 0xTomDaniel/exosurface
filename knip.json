@@ -31,6 +31,7 @@
         "src/*.ts",
         "legacy/primary/release-owner.ts",
         "legacy/primary/src/live.ts",
+        "legacy/primary/src/native-optchat.ts",
         "legacy/primary/src/canonical-initialization.ts",
         "test/**/*.test.ts",
         "test/**/*.test.mjs",
@@ -54,6 +55,10 @@
         "**/*.ts",
         "**/*.tsx",
         "**/*.mjs"
+      ],
+      // The pinned stock OptChat source the mock BB copies into a fixture by path (test/mock-bb.ts, #358), never imported.
+      "ignoreDependencies": [
+        "pi-optchat"
       ]
     },
     "plugins/bb-plugin-exosurface/legacy/surface": {
