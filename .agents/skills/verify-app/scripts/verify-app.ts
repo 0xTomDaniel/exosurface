@@ -540,7 +540,7 @@ const SCENARIO_LINES: Record<string, string[]> = {
   ],
   "memory-resume": [
     "Pi's one summary, then the recent turns in order, then one current page (packing list with the tent): yes",
-    "in Pi's working context before compaction only (requests carrying it before/after restart: 2/0): yes",
+    "in Pi's working context before compaction only (requests carrying it before/after compaction: 2/0): yes",
     "exact passage \"Raise a glass to the ochre harbour and the keepers of its light\" from page harbour_toast version 2, before the edit: yes",
     "memory-resume: ok",
   ],

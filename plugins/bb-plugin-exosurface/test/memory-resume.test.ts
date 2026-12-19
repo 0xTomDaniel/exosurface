@@ -2,7 +2,7 @@
 // "BB plugin follow-up through Pi compaction, restart and archive retrieval": what the model received after Pi compacted on
 // its own and Exo restarted, and what search, zoom, date and read_exosurface returned to it. The conversation:
 // test/memory-resume.ts. Expected values are worked by hand from it: page revisions survey 1, toast 2, toast edit 3,
-// packing list 4, tent 5.
+// middle's answer page 4, packing list 5, tent 6.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { run, textOf, ASK, CLOSING, MIDDLE, PASSAGE, ROUTE, type Observed } from './memory-resume.ts';
@@ -13,8 +13,8 @@ let observed: Promise<Observed> | undefined;
 /** One run for the three criteria: a failed run fails each, never starts another fixture. */
 const once = () => (observed ??= run());
 /** Pi's compacted-history message (pi-coding-agent core/messages.ts COMPACTION_SUMMARY_PREFIX/SUFFIX) around the scripted
- *  summaries: Pi compacts once the long read's result is in, before Exo answers it, so it splits that turn (pi-coding-agent
- *  core/compaction/compaction.ts): the person's earlier messages, then the turn's own. */
+ *  summaries: Pi compacts as the long read's turn ends, keeping only that turn's last reply, so it splits that turn
+ *  (pi-coding-agent core/compaction/compaction.ts): the person's earlier messages, then the turn's own. */
 const SUMMARY = 'The conversation history before this point was compacted into the following summary:\n\n<summary>\nPI-SUMMARY: the person asked:\n'
   + '- Exosurface disposable setup initialization. User-authorized session creation onl\n'
   + `- ${ASK.survey}\n- ${ASK.toast}\n- ${ASK.edit}\n\n---\n\n**Turn Context (split turn):**\n\nPI-SUMMARY: the person asked:\n- ${ASK.read}\n</summary>`;
@@ -29,24 +29,25 @@ void test('conversation-memory#acceptance-compact-resume: after Pi compacts and 
   const seen = turns(resumed), said = (text: string) => seen.findIndex(t => t.kind === 'user' && t.text === text);
   for (const t of [ASK.survey, ASK.toast, ASK.edit, ASK.read]) assert.equal(said(t), -1, `${t} only in the summary`);
   const calls = seen.flatMap((t, at) => t.kind === 'call' ? [{ at, arguments: t.arguments }] : []);
-  const drawn = calls.find(c => c.arguments['snapshot'] === '- region "Packing list" [ref=packing_list]:\n  - heading "Packing list" [level=1] [ref=title]\n  - text [ref=line0]: Rope\n  - text [ref=line1]: Lantern' && c.arguments['baseRevision'] === 3);
-  const edited = calls.find(c => c.arguments['baseRevision'] === 4);
+  const drawn = calls.find(c => c.arguments['snapshot'] === '- region "Packing list" [ref=packing_list]:\n  - heading "Packing list" [level=1] [ref=title]\n  - text [ref=line0]: Rope\n  - text [ref=line1]: Lantern' && c.arguments['baseRevision'] === 4);
+  const edited = calls.find(c => c.arguments['baseRevision'] === 5);
   assert.ok(drawn && edited, 'the packing list draw and the tent edit');
   assert.deepEqual(edited.arguments['edits'], [{ page: 'packing_list', ref: 'packing_list', op: 'insertInto', lines: '- text: Tent' }]);
   const summaryAt = seen.findIndex(t => t.kind === 'user' && t.text === SUMMARY);
-  const order = [summaryAt, said(ROUTE), said(ASK.packing), drawn.at, said(ASK.tent), edited.at, said(ASK.follow)];
+  const order = [summaryAt, said(ROUTE), said(ASK.middle), said(ASK.packing), drawn.at, said(ASK.tent), edited.at, said(ASK.follow)];
   assert.ok(order.every(i => i >= 0), JSON.stringify(order));
   assert.deepEqual([...order].sort((a, b) => a - b), order, 'summary, then the recent turns in order');
   // The current page: one complete snapshot of the packing list as edited, the page in view.
   const pages = users.filter(u => u.text.startsWith(MACHINE_STATE));
   assert.equal(pages.length, 1, 'one page state');
-  assert.ok(pages[0]?.text.includes('EXOSURFACE revision 5. Stage: packing_list.\n- region [ref=packing_list]:\n  - heading "Packing list" [ref=title] [level=1]\n  - text [ref=line0]: Rope\n  - text [ref=line1]: Lantern\n  - text'), pages[0]?.text.slice(0, 600));
+  assert.ok(pages[0]?.text.includes('EXOSURFACE revision 6. Stage: packing_list.\n- region [ref=packing_list]:\n  - heading "Packing list" [ref=title] [level=1]\n  - text [ref=line0]: Rope\n  - text [ref=line1]: Lantern\n  - text'), pages[0]?.text.slice(0, 600));
   assert.ok(pages[0]?.text.includes('Tent'));
-  assert.ok(!JSON.stringify(resumed).includes(MIDDLE), 'the long read is no longer in the working context');
+  assert.ok(!resumed.some(m => m.role === 'toolResult' && m.toolName === 'read_exosurface' && textOf(m).includes(MIDDLE)), 'the long read is no longer in the working context');
 });
 
-void test('conversation-memory#acceptance-archive-original: the long read, shortened in the archive and compacted out of Pi\'s context, is recovered whole, middle included', async () => {
+void test('conversation-memory#acceptance-archive-original: in the session Pi compacted, no restart, the long read shortened in the archive is recovered whole, middle included', async () => {
   const o = await once();
+  assert.ok(o.middleBeforeRestart, 'asked in the same session, before any restart');
   assert.ok(o.read.length > 30000 && o.read.includes(MIDDLE), 'the read ran past OptChat\'s 30,000-character archive cap');
   assert.ok(o.carriedRead.before > 0 && o.carriedRead.after === 0, `in Pi's context before compaction only: ${JSON.stringify(o.carriedRead)}`);
   const [search, ...rest] = o.tools.middle;

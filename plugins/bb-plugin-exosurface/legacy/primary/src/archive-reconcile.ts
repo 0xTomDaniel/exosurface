@@ -21,8 +21,9 @@ type Kind = 'user' | 'talk' | 'tool' | 'echo' | 'note' | 'work';
 interface Origin { source: 'pi'; conversation: string; message: string; title: string; project?: string }
 interface ArchiveEntry { kind: Kind; text: string; date: string; receipt?: string; origin?: { source: string } }
 interface Archive { readonly root: readonly ArchiveEntry[]; append(kind: Kind, text: string, date: string, receipt: string, origin: Origin): unknown; close(): Promise<void> }
+type OpenArchive = (directory: string, compress: () => Promise<string>, warn: (s: string) => void, ...rest: unknown[]) => Promise<Archive>;
 interface OptChat {
-  memory: { Memory: { open(directory: string, compress: () => Promise<string>, warn: (s: string) => void): Promise<Archive> }; cap(text: string): string };
+  memory: { Memory: { open: OpenArchive }; cap(text: string): string };
   transcript: { logMessage(memory: { append(kind: Kind, text: string, date: string): unknown }, message: unknown): void; boundedMessage<M>(message: M): M; textContent(content: unknown, images?: boolean): string };
   job: { memoryDirectory(dir: string): string; pendingImport(dir: string): unknown };
   profiles: { lockProfile(dir: string, description: string): Promise<() => Promise<void>> };
@@ -92,9 +93,11 @@ export function readSession(sessionFile: string) {
   return { session: header.parse(first), entries: rest.map(r => entry.parse(r)) };
 }
 
-/** The session's originals, in file order, each as OptChat's live logger would have archived it and in full. */
-function originals(o: OptChat, sessionFile: string) {
-  const { session, entries } = readSession(sessionFile);
+/** The session's originals, in file order, each as OptChat's live logger would have archived it and in full; with
+ *  `through`, only those up to that entry (none when it is absent). */
+function originals(o: OptChat, sessionFile: string, through?: string) {
+  const { session, entries: all } = readSession(sessionFile);
+  const entries = through === undefined ? all : all.slice(0, all.findIndex(e => e.id === through) + 1);
   const ids = new Set(entries.map(e => e.id));
   const messages = entries.flatMap(e => e.type === 'message' ? [e.message] : []);
   // The page versions each page call committed, by call id.
@@ -127,38 +130,55 @@ function originals(o: OptChat, sessionFile: string) {
 export async function reconcileArchive(input: { optchat: string; profileDir: string; sessionFile: string; surface: string }): Promise<Reconciled> {
   const o = await optchat(input.optchat);
   if (o.job.pendingImport(input.profileDir)) throw new Error('An OptChat import is pending on this profile; originals not reconciled');
-  const { session, found, gaps } = originals(o, input.sessionFile);
   const unlock = await o.profiles.lockProfile(input.profileDir, `${input.surface} · archive reconciliation · PID ${String(process.pid)}`);
   try {
     const memory = await o.memory.Memory.open(o.job.memoryDirectory(input.profileDir), () => Promise.reject(new Error('Summaries are built by OptChat in Pi')), () => { /* OptChat builds what is owed once Pi opens it */ });
-    try {
-      const receipts = new Set(memory.root.map(e => e.receipt).filter(Boolean));
-      // What the live logger archived, one per original: [kind, text, date] -> count.
-      const live = new Map<string, number>();
-      for (const e of memory.root) if (!e.receipt?.startsWith('import:')) { const k = JSON.stringify([e.kind, e.text, e.date]); live.set(k, (live.get(k) ?? 0) + 1); }
-      const result: Reconciled = { added: 0, shortened: 0, missing: 0, already: 0 };
-      const origin = (message: string): Origin => ({ source: 'pi', conversation: session, message, title: input.surface, project: input.surface });
-      for (const c of found) {
-        const receipt = `import:${digest(JSON.stringify(['exosurface', input.surface, session, c.entry, c.kind]))}`;
-        if (receipts.has(receipt)) { result.already++; continue; }
-        const k = JSON.stringify([c.kind, c.text, c.date]), n = live.get(k) ?? 0;
-        const shortened = n > 0 && c.full !== c.text;
-        if (n > 0) { live.set(k, n - 1); if (!shortened) { result.already++; continue; } }
-        const head = `[Original · surface ${input.surface} · conversation ${session} · entry ${c.entry}${c.pages ? ` · page ${c.pages}` : ''} · ${c.date}${shortened ? ' · in full; the archive held it shortened' : ''}]`;
-        memory.append(c.kind, `${head}\n${c.full}`, c.date, receipt, origin(c.entry));
-        receipts.add(receipt); result[shortened ? 'shortened' : 'added']++;
-      }
-      for (const g of gaps) {
-        const receipt = `import:${digest(JSON.stringify(['exosurface', input.surface, session, 'missing', g.absent]))}`;
-        if (receipts.has(receipt)) continue;
-        const said = g.summary === undefined ? 'No summary of them remains.' : `Pi's summary of them, which is not a quotation of the original:\n${g.summary}`;
-        const at = rest(found, g.entry);
-        memory.append('note', `[Original missing · surface ${input.surface} · conversation ${session} · before entry ${g.entry}]\nThe original contributions before this entry are not in this surface's session: they cannot be quoted. ${said}`, at, receipt, origin(`missing:${g.absent}`));
-        receipts.add(receipt); result.missing++;
-      }
-      return result;
-    } finally { await memory.close(); }
+    try { return appendOriginals(o, memory, input.sessionFile, input.surface); } finally { await memory.close(); }
   } finally { await unlock(); }
+}
+
+/** The archives OptChat opens in this process (its Memory.open, watched from here on), by directory: in Pi, OptChat's own
+ *  memory of the profile it holds. Load before OptChat opens one (#361). */
+export async function watchArchives(source: string) {
+  const o = await optchat(source), opened = new Map<string, Archive>(), memory = o.memory.Memory, open = memory.open.bind(memory);
+  memory.open = async (directory, ...rest) => { const archive = await open(directory, ...rest); opened.set(directory, archive); return archive; };
+  /** Appends the session's originals the profile's open archive lacks, through that archive: the one OptChat holds
+   *  under its profile lock. Nothing happens when OptChat holds no archive of that profile. */
+  // `through`: only the session's entries up to that one, the ones OptChat has logged already.
+  return (input: { profileDir: string; sessionFile: string; surface: string; through?: string }): Reconciled | undefined => {
+    const archive = opened.get(o.job.memoryDirectory(input.profileDir));
+    return archive && appendOriginals(o, archive, input.sessionFile, input.surface, input.through);
+  };
+}
+
+/** Appends what `memory` lacks of the session's originals (above), each with its receipt and source identity. */
+function appendOriginals(o: OptChat, memory: Archive, sessionFile: string, surface: string, through?: string): Reconciled {
+  const { session, found, gaps } = originals(o, sessionFile, through);
+  const receipts = new Set(memory.root.map(e => e.receipt).filter(Boolean));
+  // What the live logger archived, one per original: [kind, text, date] -> count.
+  const live = new Map<string, number>();
+  for (const e of memory.root) if (!e.receipt?.startsWith('import:')) { const k = JSON.stringify([e.kind, e.text, e.date]); live.set(k, (live.get(k) ?? 0) + 1); }
+  const result: Reconciled = { added: 0, shortened: 0, missing: 0, already: 0 };
+  const origin = (message: string): Origin => ({ source: 'pi', conversation: session, message, title: surface, project: surface });
+  for (const c of found) {
+    const receipt = `import:${digest(JSON.stringify(['exosurface', surface, session, c.entry, c.kind]))}`;
+    if (receipts.has(receipt)) { result.already++; continue; }
+    const k = JSON.stringify([c.kind, c.text, c.date]), n = live.get(k) ?? 0;
+    const shortened = n > 0 && c.full !== c.text;
+    if (n > 0) { live.set(k, n - 1); if (!shortened) { result.already++; continue; } }
+    const head = `[Original · surface ${surface} · conversation ${session} · entry ${c.entry}${c.pages ? ` · page ${c.pages}` : ''} · ${c.date}${shortened ? ' · in full; the archive held it shortened' : ''}]`;
+    memory.append(c.kind, `${head}\n${c.full}`, c.date, receipt, origin(c.entry));
+    receipts.add(receipt); result[shortened ? 'shortened' : 'added']++;
+  }
+  for (const g of gaps) {
+    const receipt = `import:${digest(JSON.stringify(['exosurface', surface, session, 'missing', g.absent]))}`;
+    if (receipts.has(receipt)) continue;
+    const said = g.summary === undefined ? 'No summary of them remains.' : `Pi's summary of them, which is not a quotation of the original:\n${g.summary}`;
+    const at = rest(found, g.entry);
+    memory.append('note', `[Original missing · surface ${surface} · conversation ${session} · before entry ${g.entry}]\nThe original contributions before this entry are not in this surface's session: they cannot be quoted. ${said}`, at, receipt, origin(`missing:${g.absent}`));
+    receipts.add(receipt); result.missing++;
+  }
+  return result;
 }
 /** The original time of the first contribution at or after an entry, for a gap's note; now when none follows. */
 const rest = (found: readonly Original[], entry: string) => found.find(f => f.entry === entry || f.entry.startsWith(`${entry}#`))?.date ?? new Date().toISOString();
