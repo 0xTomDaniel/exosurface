@@ -381,7 +381,37 @@ export async function liveFixture(options: FixtureOptions = {}) {
 // A request the fake model received, as FAKE_OPTCHAT writes it (model-requests.jsonl); messages are Pi's, kept as sent.
 const modelRequest = z.strictObject({ profile: z.string(), messages: z.array(z.unknown()), started: z.array(z.object({ role: z.string(), content: z.unknown().optional() })) });
 /** Each request the model received, in order: its profile and messages as sent (the page state among them). */
-export const modelRequests = (f: Fixture) => records(join(f.optchatHome, 'model-requests.jsonl')).map(l => modelRequest.parse(JSON.parse(l)));
+export const modelRequests = (f: Pick<Fixture, 'optchatHome'>) => records(join(f.optchatHome, 'model-requests.jsonl')).map(l => modelRequest.parse(JSON.parse(l)));
+// Pi's messages as a request carries them (Message in @earendil-works/pi-ai 1.1 dist/types.d.ts), every field Pi defines:
+// an unknown message, part or field is refused, so nothing reaching the model can pass a reader unseen.
+// Open JSON only where Pi types it open (JsonValue, JsonObject, a tool's TSchema parameters); every other record strict.
+const jsonObject = z.record(z.string(), z.json());
+const textPart = z.strictObject({ type: z.literal('text'), text: z.string(), textSignature: z.string().optional() });
+const imagePart = z.strictObject({ type: z.literal('image'), data: z.string(), mimeType: z.string() });
+const thinkingPart = z.strictObject({ type: z.literal('thinking'), thinking: z.string(), thinkingSignature: z.string().optional(), redacted: z.boolean().optional() });
+const toolCallPart = z.strictObject({ type: z.literal('toolCall'), id: z.string(), name: z.string(), arguments: jsonObject, thoughtSignature: z.string().optional(), namespace: z.string().optional() });
+const cost = z.strictObject({ input: z.number(), output: z.number(), cacheRead: z.number(), cacheWrite: z.number(), total: z.number() });
+const usage = z.strictObject({ input: z.number(), output: z.number(), cacheRead: z.number(), cacheWrite: z.number(), cacheWrite1h: z.number().optional(), reasoning: z.number().optional(), totalTokens: z.number(), cost });
+const constrainedSampling = z.union([z.literal(false), z.strictObject({ type: z.literal('json_schema'), strict: z.enum(['prefer', 'require']) }),
+  z.strictObject({ type: z.literal('grammar'), variants: z.strictObject({ openai_lark: z.string().optional(), openai_regex: z.string().optional() }) })]);
+const tool = z.strictObject({ name: z.string(), description: z.string(), parameters: jsonObject, constrainedSampling: constrainedSampling.optional() });
+const diagnostic = z.strictObject({ type: z.string(), timestamp: z.number(), error: z.strictObject({ name: z.string().optional(), message: z.string(), stack: z.string().optional(), code: z.union([z.string(), z.number()]).optional() }).optional(), details: jsonObject.optional() });
+const deferred = z.strictObject({ provider: z.string(), modelId: z.string(), api: z.string(), id: z.string(), expiresAt: z.number().optional(), pollAfterMs: z.number().optional(), data: z.json().optional() });
+const nestedCalls = z.strictObject({ calls: z.array(z.strictObject({ id: z.string(), name: z.string(), arguments: jsonObject.optional(), argumentsBytes: z.number().optional(),
+  status: z.enum(['ok', 'error', 'unfinished']), durationMs: z.number().optional(), error: z.string().optional() })), complete: z.boolean() });
+const thinkingLevel = z.enum(['off', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max']);
+const piMessage = z.discriminatedUnion('role', [
+  z.strictObject({ role: z.literal('system'), content: z.union([z.string(), z.array(textPart)]), sections: z.record(z.string(), z.string().nullable()).optional(), toolsAdded: z.array(tool).optional(), toolsRemoved: z.array(z.strictObject({ name: z.string() })).optional(), timestamp: z.number() }),
+  z.strictObject({ role: z.literal('user'), content: z.union([z.string(), z.array(z.discriminatedUnion('type', [textPart, imagePart]))]), timestamp: z.number() }),
+  z.strictObject({ role: z.literal('assistant'), content: z.array(z.discriminatedUnion('type', [textPart, thinkingPart, toolCallPart])), api: z.string(), provider: z.string(), model: z.string(),
+    responseModel: z.string().optional(), responseId: z.string().optional(), providerThinkingLevel: z.string().optional(), thinkingLevel: thinkingLevel.optional(), diagnostics: z.array(diagnostic).optional(),
+    usage, stopReason: z.enum(['pending', 'stop', 'length', 'toolUse', 'error', 'aborted', 'deferred']), deferred: deferred.optional(), errorMessage: z.string().optional(), rawStopReason: z.string().optional(), endTurn: z.boolean().optional(), timestamp: z.number(), durationMs: z.number().optional() }),
+  z.strictObject({ role: z.literal('toolResult'), toolCallId: z.string(), toolName: z.string(), content: z.array(z.discriminatedUnion('type', [textPart, imagePart])), details: z.json().optional(),
+    usage: usage.optional(), nestedCalls: nestedCalls.optional(), isError: z.boolean(), timestamp: z.number(), durationMs: z.number().optional() }),
+]);
+export type PiMessage = z.infer<typeof piMessage>;
+/** modelRequests with every message parsed once against Pi's message shapes (above), for readers of what the model saw. */
+export const piRequests = (f: Pick<Fixture, 'optchatHome'>) => modelRequests(f).map(r => ({ ...r, messages: z.array(piMessage).parse(r.messages) }));
 
 const childEnv = (f: Fixture) => ({ EXO_CONFIG: f.config, HOME: f.root, TMPDIR: f.root, PATH: process.env["PATH"] ?? '/usr/bin:/bin' });
 
