@@ -8,13 +8,14 @@
 // search, zoom and date calls on OptChat's archive tools ("archive:" in test/mock-bb.ts) and is rendered as a page.
 // Shared by test/memory-navigation.test.ts and demo/surfaces memory-navigation.
 import type { ChildProcess } from 'node:child_process';
-import { appendFileSync, existsSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { appendFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { z } from 'zod';
 import { liveFixture, owner, bridge, piRequests, type PiMessage } from './mock-bb.ts';
 import { settled } from './wait.ts';
 import { required } from './required.ts';
 import { MACHINE_STATE } from '../legacy/surface/src/workspace-frame.ts';
+import { readSession } from '../legacy/primary/src/archive-reconcile.ts';
 
 /** The phrases only the session-only page-only answer holds: its first draw, its second. */
 export const FIRST = 'Ochre lantern itinerary', SECOND = 'Saffron kite route';
@@ -44,16 +45,16 @@ function sessionOnly(leaf: string) {
   ].join('\n') + '\n';
 }
 
-const sessionLine = z.object({ type: z.string(), id: z.string().optional(), customType: z.string().optional(), data: z.object({ name: z.string() }).partial().optional() });
+/** OptChat's binding record in a Pi session (its optchat.profile custom entry's data). */
+const binding = z.strictObject({ name: z.string() });
 /** The surface's Pi session: the newest session file bound to its profile. */
 function sessionOf(optchatHome: string, profile: string) {
   const files: string[] = [], walk = (d: string) => { for (const n of readdirSync(d)) { const p = join(d, n); if (statSync(p).isDirectory()) walk(p); else if (n.endsWith('.jsonl')) files.push(p); } };
   walk(join(optchatHome, 'pi-sessions'));
-  const bound = files.filter(f => readFileSync(f, 'utf8').split('\n').filter(Boolean).some(l => { const v = sessionLine.parse(JSON.parse(l)); return v.customType === 'optchat.profile' && v.data?.name === profile; }));
+  const bound = files.filter(f => readSession(f).entries.some(e => e.type === 'custom' && e.customType === 'optchat.profile' && binding.parse(e.data).name === profile));
   return required(bound.sort((a, b) => statSync(b).mtimeMs - statSync(a).mtimeMs)[0], 'the surface session');
 }
 
-const component = z.object({ component: z.string(), text: z.unknown().optional() });
 /** What one archive tool returned to the model, as the request carried it. */
 export interface Tools { search?: string; zoom?: string; date?: string }
 export interface Observed {
@@ -61,10 +62,7 @@ export interface Observed {
   answers: Record<keyof typeof PAGES, string[]>;
   /** What search, zoom and date returned for each question, from the model's requests. */
   tools: Record<keyof typeof PAGES, Tools>;
-  /** OptChat's archive log (its main/*.jsonl), for the demo's count of originals added. */
-  archive: { i: number; kind: string; text: string; date: string }[];
 }
-const archived = z.object({ i: z.number(), kind: z.string(), text: z.string(), date: z.string() });
 
 export async function run(): Promise<Observed> {
   const f = await liveFixture({ optchat: 'pinned' });
@@ -76,7 +74,7 @@ export async function run(): Promise<Observed> {
   const stop = async () => { for (const c of [host.child, ownerProcess]) { c.kill('SIGTERM'); if (c.exitCode === null && c.signalCode === null) await new Promise(r => c.once('close', r)); } };
   const restart = async () => { await stop(); ownerProcess = await owner(f); host = bridge(f); f.provider.deliver = (t, x) => { host.send(t, x); }; const again = await host.start('primary'); if (again.error) throw new Error(again.error.message); };
   const lines = async (ref: string) => ((await f.rpc.workspace({ deployment: 'main', threadId: 'primary', cursor: null })).delivery.checkpoint?.messages ?? [])
-    .filter(m => m.updateComponents?.surfaceId === ref).flatMap(m => m.updateComponents?.components ?? []).map(c => component.parse(c)).flatMap(c => c.component === 'Text' && typeof c.text === 'string' ? [c.text] : []);
+    .filter(m => m.updateComponents?.surfaceId === ref).flatMap(m => m.updateComponents?.components ?? []).flatMap(c => c.component === 'Text' && typeof c.text === 'string' ? [c.text] : []);
   // An answer is in once its page shows the date the model looked up, or the search's own words for no match.
   const ask = async (text: string, ref: string) => { await turn(text); if (!(await settled(async () => (await lines(ref)).some(l => l.startsWith('matches: ')), 60000))) throw new Error(`No answer page ${ref} for ${JSON.stringify(text)}`); };
   const textOf = (m: PiMessage) => m.role === 'system' || m.role === 'user' || m.role === 'toolResult' ? (typeof m.content === 'string' ? m.content : m.content.map(p => p.type === 'text' ? p.text : '').join('')) : '';
@@ -91,17 +89,15 @@ export async function run(): Promise<Observed> {
     const start = await host.start('primary'); if (start.error) throw new Error(start.error.message);
     await turn('Hello');
     await stop();
-    const session = sessionOf(f.optchatHome, f.setup.profile), leaf = required(readFileSync(session, 'utf8').split('\n').filter(Boolean).map(l => sessionLine.parse(JSON.parse(l))).at(-1)?.id, 'the session leaf');
+    const session = sessionOf(f.optchatHome, f.setup.profile), leaf = required(readSession(session).entries.at(-1), 'the session leaf').id;
     appendFileSync(session, sessionOnly(leaf));
     ownerProcess = await owner(f); host = bridge(f); f.provider.deliver = (t, x) => { host.send(t, x); };
     const resumed = await host.start('primary'); if (resumed.error) throw new Error(resumed.error.message);
     await ask(ASK_FIRST, PAGES.first); await ask(ASK_SECOND, PAGES.second); await ask(ASK_QUOTE, PAGES.quote);
     await restart();
     await ask(ASK_AGAIN, PAGES.again);
-    const memory = join(f.optchatHome, 'profiles', f.setup.profile, 'main');
     return {
       answers: { first: await lines(PAGES.first), second: await lines(PAGES.second), quote: await lines(PAGES.quote), again: await lines(PAGES.again) },
-      archive: existsSync(memory) ? readdirSync(memory).sort().flatMap(n => readFileSync(join(memory, n), 'utf8').split('\n').filter(Boolean).map(l => archived.parse(JSON.parse(l)))) : [],
       tools: { first: tools(ASK_FIRST), second: tools(ASK_SECOND), quote: tools(ASK_QUOTE), again: tools(ASK_AGAIN) },
     };
   } finally {
