@@ -322,3 +322,18 @@ tests = ["plugins/bb-plugin-exosurface/test/memory-navigation.test.ts"]
 command = 'pnpm install --frozen-lockfile >&2 && ./scripts/build >&2 && env GOMAXPROCS=2 NODE_OPTIONS=--max-old-space-size=1536 "$QC_REPO/plugins/bb-plugin-exosurface/demo/surfaces" memory-navigation'
 covers = ["plugins/bb-plugin-exosurface/legacy/primary/src/archive-reconcile.ts", "plugins/bb-plugin-exosurface/legacy/primary/src/native-optchat.ts", "plugins/bb-plugin-exosurface/legacy/primary/src/runtime.ts"]
 tests = ["plugins/bb-plugin-exosurface/test/memory-navigation.test.ts"]
+
+[demo."conversation-memory#acceptance-compact-resume"]
+command = 'pnpm install --frozen-lockfile >&2 && ./scripts/build >&2 && env GOMAXPROCS=2 NODE_OPTIONS=--max-old-space-size=1536 "$QC_REPO/plugins/bb-plugin-exosurface/demo/surfaces" memory-resume'
+covers = ["plugins/bb-plugin-exosurface/legacy/primary/src/archive-reconcile.ts", "plugins/bb-plugin-exosurface/legacy/primary/src/native-optchat.ts", "plugins/bb-plugin-exosurface/legacy/primary/src/runtime.ts"]
+tests = ["plugins/bb-plugin-exosurface/test/memory-resume.test.ts"]
+
+[demo."conversation-memory#acceptance-archive-original"]
+command = 'pnpm install --frozen-lockfile >&2 && ./scripts/build >&2 && env GOMAXPROCS=2 NODE_OPTIONS=--max-old-space-size=1536 "$QC_REPO/plugins/bb-plugin-exosurface/demo/surfaces" memory-resume'
+covers = ["plugins/bb-plugin-exosurface/legacy/primary/src/archive-reconcile.ts", "plugins/bb-plugin-exosurface/legacy/primary/src/native-optchat.ts", "plugins/bb-plugin-exosurface/legacy/primary/src/runtime.ts"]
+tests = ["plugins/bb-plugin-exosurface/test/memory-resume.test.ts"]
+
+[demo."conversation-memory#acceptance-commit-linked"]
+command = 'pnpm install --frozen-lockfile >&2 && ./scripts/build >&2 && env GOMAXPROCS=2 NODE_OPTIONS=--max-old-space-size=1536 "$QC_REPO/plugins/bb-plugin-exosurface/demo/surfaces" memory-resume'
+covers = ["plugins/bb-plugin-exosurface/legacy/primary/src/archive-reconcile.ts", "plugins/bb-plugin-exosurface/legacy/primary/src/native-optchat.ts", "plugins/bb-plugin-exosurface/legacy/primary/src/runtime.ts"]
+tests = ["plugins/bb-plugin-exosurface/test/memory-resume.test.ts"]

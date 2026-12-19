@@ -9,8 +9,8 @@ import { existsSync, readFileSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { z } from 'zod';
-import type { ExtensionAPI } from '@earendil-works/pi-coding-agent';
-import { reconcileArchive } from './archive-reconcile.ts';
+import type { ExtensionAPI, ExtensionContext } from '@earendil-works/pi-coding-agent';
+import { reconcileArchive, watchArchives } from './archive-reconcile.ts';
 
 const optchatPackage = z.object({ pi: z.strictObject({ extensions: z.tuple([z.string()]), image: z.string().optional() }) });
 const optchatModule = z.object({ default: z.custom<(pi: ExtensionAPI) => unknown>(v => typeof v === 'function', 'OptChat exports no extension factory') });
@@ -57,7 +57,23 @@ export default async function nativeOptchat(pi: ExtensionAPI) {
     try { await reconcileArchive({ optchat: source, profileDir: join(home, 'profiles', profile), sessionFile, surface: process.env['EXO_SURFACE'] ?? profile }); }
     catch (error) { ctx.ui.notify(`Earlier originals not added to the archive: ${error instanceof Error ? error.message : String(error)}`, 'error'); }
   });
+  // Pi's compaction never shortens a stored original (spec conversation-memory K3, #361): when Pi compacts, the originals
+  // OptChat's archive holds shortened or lacks are appended in full through the archive OptChat holds, under its own profile
+  // lock: at once those of earlier runs (OptChat logged them when they settled), and once the run settles, after OptChat has
+  // logged it (its agent_settled, registered before this one), the run's own.
+  // An OptChat source without OptChat's archive modules leaves Exo running: only a compaction then reports why.
+  const reconcileOpen = await watchArchives(source).catch((error: unknown) => (): never => { throw error instanceof Error ? error : new Error(String(error)); });
+  let compacted = false, logged: string | undefined;
+  const reconcile = (ctx: ExtensionContext, through?: string) => {
+    const profile = pi.getFlag('optchat-profile'), home = process.env['OPTCHAT_HOME'], sessionFile = ctx.sessionManager.getSessionFile();
+    if (typeof profile !== 'string' || !home || !sessionFile || !existsSync(sessionFile)) return;
+    try { reconcileOpen({ profileDir: join(home, 'profiles', profile), sessionFile, surface: process.env['EXO_SURFACE'] ?? profile, ...(through === undefined ? {} : { through }) }); }
+    catch (error) { ctx.ui.notify(`Originals compacted out of the conversation not added to the archive: ${error instanceof Error ? error.message : String(error)}`, 'error'); }
+  };
+  pi.on('before_agent_start', (_e, ctx) => { logged = ctx.sessionManager.getEntries().at(-1)?.id; });
+  pi.on('session_compact', (_e, ctx) => { compacted = true; if (logged !== undefined) reconcile(ctx, logged); });
   await optchat.default(archiveOnly(pi));
+  pi.on('agent_settled', (_e, ctx) => { if (compacted) { compacted = false; reconcile(ctx); } });
   // Exo can search this surface's archive (spec conversation-memory, Modular boundaries): OptChat's search tool, which its
   // profile setting would otherwise leave off, is active for every turn.
   pi.on('before_agent_start', () => { const tools = pi.getActiveTools(); if (!tools.includes('search')) pi.setActiveTools([...tools, 'search']); });

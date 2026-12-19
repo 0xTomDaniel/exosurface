@@ -86,6 +86,12 @@ export default function optchat(pi,stock=false){
    catch{message.stopReason='error';stream.push({type:'error',reason:'error',error:message});stream.end();return;}
    // OptChat's archival compactor (its own session id): logged apart and answered with one marked summary line.
    if(options?.sessionId==='optchat-compactor'){appendFileSync(join(process.env.OPTCHAT_HOME,'compactor-requests.jsonl'),JSON.stringify({messages:context.messages})+'\\n');const text='ARCHIVE-SUMMARY '+Date.now();message.content.push({type:'text',text});stream.push({type:'start',partial:message});stream.push({type:'done',reason:'stop',message});stream.end();return;}
+   // Pi's own compaction (its summarization system prompt, pi-coding-agent compaction/utils.ts) is answered with "PI-SUMMARY:"
+   // and the person's messages it was asked to summarize (the "[User]: " lines of its serialized conversation, 80 characters each).
+   const partsText=c=>typeof c==='string'?c:(c??[]).filter(p=>p.type==='text').map(p=>p.text).join('');
+   if(context.messages[0]?.role==='system'&&partsText(context.messages[0].content).startsWith('You are a context summarization assistant')){
+    const asked=[...context.messages.slice(1).map(m=>partsText(m.content)).join('\\n').matchAll(/^\\[User\\]: (.*)$/gm)].map(x=>'- '+x[1].slice(0,80));
+    const text='PI-SUMMARY: the person asked:\\n'+asked.join('\\n');message.content.push({type:'text',text});stream.push({type:'start',partial:message});stream.push({type:'done',reason:'stop',message});stream.end();return;}
    appendFileSync(join(process.env.OPTCHAT_HOME,'model-requests.jsonl'),JSON.stringify({profile:pi.getFlag('optchat-profile'),messages:context.messages,started:started.splice(0)})+'\\n');
    // Anthropic refuses a request that ends with Exo's own message (assistant prefill): so does this model.
    if(context.messages.at(-1)?.role==='assistant'){message.stopReason='error';message.errorMessage='400 This model does not support assistant message prefill. The conversation must end with a user message.';stream.push({type:'start',partial:message});stream.push({type:'error',reason:'error',error:message});stream.end();return stream;}
@@ -134,13 +140,25 @@ export default function optchat(pi,stock=false){
     // "recall: <title> | <word>,<word>" (scripted) answers on page <title> with one line per earlier message of this request that
     // holds one of the words, oldest first (its first 160 characters): an answer that is only what the request carried (#358).
     // "archive: <title> | <phrase>" (scripted) navigates OptChat's archive (#360): search for <phrase>, zoom into the oldest
-    // hit, ask its date, then answers on page <title> with where and when the match is, never quoting <phrase>: the number of
-    // matches, the zoomed message's first two lines save any holding <phrase>, and the date, each as the tools returned them.
-    const nav=typeof script==='string'?/^archive: (.+?) \\| (.+)$/.exec(script):null,since=messages.slice(messages.lastIndexOf(last)+1),result=n=>since.filter(m=>m.role==='toolResult'&&m.toolName===n).map(textOf).at(-1);
-    if(nav&&!since.some(m=>m.role==='toolResult'&&m.toolName==='update_exosurface')){const found=result('search'),zoomed=result('zoom'),dated=result('date'),oldest=found?(found.match(/^\\d+(?: \\(in [^)]*\\))? · /gm)??[]).at(-1):undefined,id=oldest===undefined?undefined:Number(/^\\d+/.exec(oldest)?.[0]);
-     const call=found===undefined?{name:'search',arguments:{text:nav[2]}}:id!==undefined&&zoomed===undefined?{name:'zoom',arguments:{id}}:id!==undefined&&dated===undefined?{name:'date',arguments:{id}}:undefined;
+    // hit, every page of it (zoom's "next page: offset N"), ask its date, then answers on page <title> with where and when the
+    // match is, never quoting <phrase>: the number of matches, the zoomed message's first two lines save any holding <phrase>,
+    // its length when paged, and the date, each as the tools returned them. "archive: <title> | <phrase> | <kind>" takes the
+    // oldest hit of that archive kind; for kind tool (a call) first the message after each hit, oldest first, the call's result,
+    // until one names the page version the call committed ("Surface revision N: drew page P"), then that hit, and reads
+    // that version with read_exosurface (#361).
+    const nav=typeof script==='string'?/^archive: (.+?) \\| (.+?)(?: \\| (user|talk|tool|echo|note|work))?$/.exec(script):null,since=messages.slice(messages.lastIndexOf(last)+1),results=n=>since.filter(m=>m.role==='toolResult'&&m.toolName===n).map(textOf),result=n=>results(n).at(-1);
+    const hits=nav&&result('search')?[...(result('search')??'').matchAll(/^(\\d+)(?: \\(in [^)]*\\))? · [^\\n]*? · (\\w+): /gm)].filter(h=>!nav[3]||h[2]===nav[3]).map(h=>Number(h[1])).reverse():[];
+    const resultOf=id=>results('zoom').find(z=>z.startsWith((id+1)+'+1|')),named=id=>/Surface revision (\\d+): (?:drew|edited) page ([a-z0-9_]+)/.exec(resultOf(id)??'');
+    const hitId=nav?.[3]==='tool'?hits.find(id=>resultOf(id)===undefined||named(id)):hits[0];
+    const pages=hitId===undefined?[]:results('zoom').filter(z=>z.startsWith(hitId+'+1|')),next=/next page: offset (\\d+)\\]/.exec(pages.at(-1)??'');
+    const answered=hitId===undefined||nav?.[3]!=='tool'?undefined:resultOf(hitId),committed=answered===undefined?null:named(hitId);
+    if(nav&&!since.some(m=>m.role==='toolResult'&&m.toolName==='update_exosurface')){const found=result('search'),dated=result('date'),id=hitId;
+     const call=found===undefined?{name:'search',arguments:{text:nav[2]}}:id!==undefined&&nav[3]==='tool'&&answered===undefined?{name:'zoom',arguments:{id:id+1}}
+      :id!==undefined&&!pages.length?{name:'zoom',arguments:{id}}:id!==undefined&&next?{name:'zoom',arguments:{id,offset:Number(next[1])}}:committed&&result('read_exosurface')===undefined?{name:'read_exosurface',arguments:{page:committed[2],version:Number(committed[1])}}
+      :id!==undefined&&dated===undefined?{name:'date',arguments:{id}}:undefined;
      if(call){const toolCall={type:'toolCall',id:call.name+'_'+Date.now(),...call};message.content.push(toolCall);message.stopReason='toolUse';stream.push({type:'toolcall_start',contentIndex:0,partial:message});stream.push({type:'toolcall_end',contentIndex:0,toolCall,partial:message});stream.push({type:'done',reason:'toolUse',message});stream.end();return;}}
-    const navLines=nav?[...(result('search')===undefined?[]:['matches: '+(/^(\\d+|No) /.exec(result('search')??'')?.[1]??'?')]),...(result('zoom')??'').split('\\n').slice(0,2).filter(l=>!l.toLowerCase().includes(nav[2].toLowerCase())),...(result('date')===undefined?[]:['date: '+result('date')])].filter(Boolean).map(l=>l.slice(0,400).replace(/[;|]/g,' ')):undefined;
+    const navLines=nav?[...(result('search')===undefined?[]:['matches: '+(/^(\\d+|No) /.exec(result('search')??'')?.[1]??'?')]),...(pages[0]??'').split('\\n').slice(0,2).filter(l=>!l.toLowerCase().includes(nav[2].toLowerCase())),
+     ...(pages.length>1?['characters: '+(/ of (\\d+)\\]/.exec(pages.at(-1)??'')?.[1]??'?')]:[]),...(answered===undefined?[]:[answered.split('\\n')[0]??'']),...(committed?[(result('read_exosurface')??'').split('\\n')[0]??'']:[]),...(result('date')===undefined?[]:['date: '+result('date')])].filter(Boolean).map(l=>l.slice(0,400).replace(/[;|]/g,' ')):undefined;
     const recall=typeof script==='string'?/^recall: (.+?) \\| (.+)$/.exec(script):null,recalled=recall?messages.slice(0,messages.lastIndexOf(last)).flatMap(m=>{const t=textOf(m);return recall[2].split(',').some(w=>t.includes(w))?[t.slice(0,160).replace(/[;|\\n]/g,' ')]:[];}):[];
     // "decide: <title> | <word>,<word>" (scripted) answers on page <title> by rule from the person's earlier messages of this
     // request that hold one of the words, oldest first, each read by its label: per word, the last "Proposal:" or
