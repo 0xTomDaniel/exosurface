@@ -11,9 +11,10 @@ import type { ChildProcess } from 'node:child_process';
 import { appendFileSync, existsSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { z } from 'zod';
-import { liveFixture, owner, bridge, modelRequests } from './mock-bb.ts';
+import { liveFixture, owner, bridge, piRequests, type PiMessage } from './mock-bb.ts';
 import { settled } from './wait.ts';
 import { required } from './required.ts';
+import { MACHINE_STATE } from '../legacy/surface/src/workspace-frame.ts';
 
 /** The phrases only the session-only page-only answer holds: its first draw, its second. */
 export const FIRST = 'Ochre lantern itinerary', SECOND = 'Saffron kite route';
@@ -53,13 +54,15 @@ function sessionOf(optchatHome: string, profile: string) {
 }
 
 const component = z.object({ component: z.string(), text: z.unknown().optional() });
+/** What one archive tool returned to the model, as the request carried it. */
+export interface Tools { search?: string; zoom?: string; date?: string }
 export interface Observed {
   /** Each answer page's text lines, as the owner store keeps them. */
   answers: Record<keyof typeof PAGES, string[]>;
-  /** OptChat's archive log (its main/*.jsonl), parsed: kind, text, date. */
+  /** What search, zoom and date returned for each question, from the model's requests. */
+  tools: Record<keyof typeof PAGES, Tools>;
+  /** OptChat's archive log (its main/*.jsonl), for the demo's count of originals added. */
   archive: { i: number; kind: string; text: string; date: string }[];
-  /** How many times each archive entry text appears, by the session-only receipt identity; and the model's tool calls. */
-  toolCalls: string[];
 }
 const archived = z.object({ i: z.number(), kind: z.string(), text: z.string(), date: z.string() });
 
@@ -75,7 +78,15 @@ export async function run(): Promise<Observed> {
   const lines = async (ref: string) => ((await f.rpc.workspace({ deployment: 'main', threadId: 'primary', cursor: null })).delivery.checkpoint?.messages ?? [])
     .filter(m => m.updateComponents?.surfaceId === ref).flatMap(m => m.updateComponents?.components ?? []).map(c => component.parse(c)).flatMap(c => c.component === 'Text' && typeof c.text === 'string' ? [c.text] : []);
   // An answer is in once its page shows the date the model looked up, or the search's own words for no match.
-  const ask = async (text: string, ref: string) => { await turn(text); if (!(await settled(async () => (await lines(ref)).some(l => l.startsWith('date: ') || l.startsWith('No ')), 60000))) throw new Error(`No answer page ${ref} for ${JSON.stringify(text)}`); };
+  const ask = async (text: string, ref: string) => { await turn(text); if (!(await settled(async () => (await lines(ref)).some(l => l.startsWith('matches: ')), 60000))) throw new Error(`No answer page ${ref} for ${JSON.stringify(text)}`); };
+  const textOf = (m: PiMessage) => m.role === 'system' || m.role === 'user' || m.role === 'toolResult' ? (typeof m.content === 'string' ? m.content : m.content.map(p => p.type === 'text' ? p.text : '').join('')) : '';
+  /** The archive tools' results in the last request answering a question (its latest message from the person): those after it, by tool. */
+  const tools = (question: string): Tools => {
+    const said = (ms: readonly PiMessage[]) => ms.filter(m => m.role === 'user' && !textOf(m).startsWith(MACHINE_STATE)).map(textOf).at(-1);
+    const asked = piRequests(f).map(r => r.messages).filter(ms => said(ms) === question).at(-1) ?? [];
+    const after = asked.slice(asked.map(m => m.role === 'user' && textOf(m) === question).lastIndexOf(true));
+    return Object.fromEntries(after.flatMap(m => m.role === 'toolResult' && ['search', 'zoom', 'date'].includes(m.toolName) ? [[m.toolName, textOf(m)]] : []));
+  };
   try {
     const start = await host.start('primary'); if (start.error) throw new Error(start.error.message);
     await turn('Hello');
@@ -91,7 +102,7 @@ export async function run(): Promise<Observed> {
     return {
       answers: { first: await lines(PAGES.first), second: await lines(PAGES.second), quote: await lines(PAGES.quote), again: await lines(PAGES.again) },
       archive: existsSync(memory) ? readdirSync(memory).sort().flatMap(n => readFileSync(join(memory, n), 'utf8').split('\n').filter(Boolean).map(l => archived.parse(JSON.parse(l)))) : [],
-      toolCalls: modelRequests(f).flatMap(r => r.messages).flatMap(m => { const v = z.object({ role: z.string(), content: z.unknown() }).safeParse(m); return v.success && v.data.role === 'assistant' && Array.isArray(v.data.content) ? v.data.content.flatMap(p => { const c = z.object({ type: z.literal('toolCall'), name: z.string(), arguments: z.unknown() }).safeParse(p); return c.success && ['search', 'zoom', 'date'].includes(c.data.name) ? [`${c.data.name} ${JSON.stringify(c.data.arguments)}`] : []; }) : []; }),
+      tools: { first: tools(ASK_FIRST), second: tools(ASK_SECOND), quote: tools(ASK_QUOTE), again: tools(ASK_AGAIN) },
     };
   } finally {
     for (const c of [host.child, ownerProcess]) c.kill('SIGTERM');

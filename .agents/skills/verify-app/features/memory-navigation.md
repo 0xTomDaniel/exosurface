@@ -23,12 +23,12 @@ Preconditions: `verify-app launch` printed `ready`; `verify-app doctor` exits 0.
 
 Run: `.agents/skills/verify-app/scripts/verify-app drive memory-navigation`. Evidence: `$VERIFY_APP_EVIDENCE_DIR/memory-navigation/memory-navigation.{cmd,stdout,stderr,exit,files,procs}` and `summary.txt`.
 
-- **Exact results and original time.** Each answer page lists the search line, the hit, the zoomed `[Original · surface primary · conversation … · entry so-draws#0 · page trip@1 · 2026-11-03T09:15:00.000Z]` header with the original draw, and `date:` with the original time, before and after restart.
+- **Exact results and original time.** For each question the drive prints what `search`, `zoom` and `date` returned, then the answer page. Before and after restart: `search: 1 message contains "Ochre lantern itinerary"`, `zoom:` the `[Original · surface primary · conversation … · entry so-draws#0 · page trip@1 · 2026-11-03T09:15:00.000Z]` header and the original draw in full, `date:` its original time. The answer page reports where and when (`matches: 1`, the header, `date:`) without quoting the phrase.
 - **Same instant, distinct sources.** The second draft resolves to `entry so-draws#1 · page trip@2` at the same time.
-- **Honest gaps.** The quote answer opens `[Original missing · … · before entry k-orphan]`, says the originals cannot be quoted, and never gives the summary as the quotation. After restart the search line reports Exo's own earlier answer as a newer match; the original is the oldest hit, the one opened.
-- **Isolation and restart.** `archive originals added from the session: N, each naming surface primary: yes; the phrase's original archived once across restarts: yes`, then `memory-navigation: ok`.
+- **Honest gaps.** The quote answer opens `[Original missing · … · before entry k-orphan]`, says the originals cannot be quoted, and never gives the summary as the quotation.
+- **Isolation and restart.** `archive originals added from the session: N, each naming surface primary: yes`, `one match, exact original text, page version and original time (2026-11-03T09:15:00.000Z) before and after restart: yes`, then `memory-navigation: ok`.
 
-What is real and what is faked on this path: [README.md](./README.md#what-the-offline-surface-is). Also faked here: the session-only contributions are written into the stopped surface's Pi session by the fixture, as Pi records them; the model's "archive" answer calls search, zoom on the oldest hit and date, then draws their results, so the answer shows what the archive tools returned, not model reasoning; OptChat's compactor is the fake.
+What is real and what is faked on this path: [README.md](./README.md#what-the-offline-surface-is). Also faked here: the session-only contributions are written into the stopped surface's Pi session by the fixture, as Pi records them; the model's "archive" answer calls search, zoom on the oldest hit and date, then draws where and when the match is, so the answer shows what the archive tools returned, not model reasoning; OptChat's compactor is the fake.
 
 ## Gotchas
 

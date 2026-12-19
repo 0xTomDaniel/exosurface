@@ -533,7 +533,7 @@ const SCENARIO_LINES: Record<string, string[]> = {
     "activity-original: ok",
   ],
   "memory-navigation": [
-    "exact original text, page version and original time (2026-11-03T09:15:00.000Z) before and after restart: yes",
+    "one match, exact original text, page version and original time (2026-11-03T09:15:00.000Z) before and after restart: yes",
     "same-instant contributions resolve to distinct entries and page versions (so-draws#0 trip@1, so-draws#1 trip@2): yes",
     "missing original named, summary not quoted: yes",
     "memory-navigation: ok",

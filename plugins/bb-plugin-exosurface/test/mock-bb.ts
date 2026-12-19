@@ -134,13 +134,13 @@ export default function optchat(pi,stock=false){
     // "recall: <title> | <word>,<word>" (scripted) answers on page <title> with one line per earlier message of this request that
     // holds one of the words, oldest first (its first 160 characters): an answer that is only what the request carried (#358).
     // "archive: <title> | <phrase>" (scripted) navigates OptChat's archive (#360): search for <phrase>, zoom into the oldest
-    // hit, ask its date, then answers on page <title> with the search's lines, the zoomed message's first two lines and the
-    // date, each as the tools returned it. No hit: the page says the search's own words.
+    // hit, ask its date, then answers on page <title> with where and when the match is, never quoting <phrase>: the number of
+    // matches, the zoomed message's first two lines save any holding <phrase>, and the date, each as the tools returned them.
     const nav=typeof script==='string'?/^archive: (.+?) \\| (.+)$/.exec(script):null,since=messages.slice(messages.lastIndexOf(last)+1),result=n=>since.filter(m=>m.role==='toolResult'&&m.toolName===n).map(textOf).at(-1);
     if(nav&&!since.some(m=>m.role==='toolResult'&&m.toolName==='update_exosurface')){const found=result('search'),zoomed=result('zoom'),dated=result('date'),oldest=found?(found.match(/^\\d+(?: \\(in [^)]*\\))? · /gm)??[]).at(-1):undefined,id=oldest===undefined?undefined:Number(/^\\d+/.exec(oldest)?.[0]);
      const call=found===undefined?{name:'search',arguments:{text:nav[2]}}:id!==undefined&&zoomed===undefined?{name:'zoom',arguments:{id}}:id!==undefined&&dated===undefined?{name:'date',arguments:{id}}:undefined;
      if(call){const toolCall={type:'toolCall',id:call.name+'_'+Date.now(),...call};message.content.push(toolCall);message.stopReason='toolUse';stream.push({type:'toolcall_start',contentIndex:0,partial:message});stream.push({type:'toolcall_end',contentIndex:0,toolCall,partial:message});stream.push({type:'done',reason:'toolUse',message});stream.end();return;}}
-    const navLines=nav?[...(result('search')??'').split('\\n'),...(result('zoom')??'').split('\\n').slice(0,2),...(result('date')===undefined?[]:['date: '+result('date')])].filter(Boolean).map(l=>l.slice(0,400).replace(/[;|]/g,' ')):undefined;
+    const navLines=nav?[...(result('search')===undefined?[]:['matches: '+(/^(\\d+|No) /.exec(result('search')??'')?.[1]??'?')]),...(result('zoom')??'').split('\\n').slice(0,2).filter(l=>!l.toLowerCase().includes(nav[2].toLowerCase())),...(result('date')===undefined?[]:['date: '+result('date')])].filter(Boolean).map(l=>l.slice(0,400).replace(/[;|]/g,' ')):undefined;
     const recall=typeof script==='string'?/^recall: (.+?) \\| (.+)$/.exec(script):null,recalled=recall?messages.slice(0,messages.lastIndexOf(last)).flatMap(m=>{const t=textOf(m);return recall[2].split(',').some(w=>t.includes(w))?[t.slice(0,160).replace(/[;|\\n]/g,' ')]:[];}):[];
     // "decide: <title> | <word>,<word>" (scripted) answers on page <title> by rule from the person's earlier messages of this
     // request that hold one of the words, oldest first, each read by its label: per word, the last "Proposal:" or
