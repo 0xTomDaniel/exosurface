@@ -24,8 +24,8 @@ export async function memoryResume() {
   console.log('recovering the middle of the long read, in the session Pi compacted (no restart):');
   for (const t of o.tools.middle) console.log(`  ${t.name}: ${cut(t.text.split('\n')[0] ?? '')}${t.name === 'zoom' ? ` | ${t.text.split('\n').at(-1) ?? ''}` : ''}`);
   for (const l of o.answers.middle) console.log(`  answer page: ${cut(l)}`);
-  const pages = o.tools.middle.filter(t => t.name === 'zoom').map(t => t.text), id = /^(\d+)\+1\|/.exec(pages[0] ?? '')?.[1] ?? '';
-  const whole = pages.map(z => z.slice(`${id}+1|echo: `.length).replace(/\n\[showing characters [^\]]*\]$/, '')).join('');
+  const pages = o.tools.middle.filter(t => t.name === 'zoom').map(t => t.text), line = /^\d+\+1\|\[IMP \d{4}-\d{2}-\d{2}\] echo: /.exec(pages[0] ?? '')?.[0] ?? '';
+  const whole = pages.map(z => z.slice(line.length).replace(/\n\[showing characters [^\]]*\]$/, '')).join('');
   const full = whole.split('\n')[0]?.endsWith('· in full; the archive held it shortened]') === true && whole.slice(whole.indexOf('\n') + 1) === `read_exosurface: ${o.read}`;
   console.log(`the read (${String(o.read.length)} characters, over OptChat's 30,000 cap) recovered whole from ${String(pages.length)} zoom pages, middle included: ${full && whole.includes(MIDDLE) ? 'yes' : 'NO'}`);
   console.log(`in Pi's working context before compaction only (requests carrying it before/after compaction: ${String(o.carriedRead.before)}/${String(o.carriedRead.after)}): ${o.carriedRead.before > 0 && o.carriedRead.after === 0 ? 'yes' : 'NO'}`);

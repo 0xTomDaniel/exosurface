@@ -24,7 +24,7 @@ The complete experience needs **BB + this plugin + an Exocortex workspace + mode
 - Install and open the normal **BB desktop app** (tested: 0.45.0); complete whatever first-launch setup BB itself requests. No BB account login or manual machine enrollment is needed for this plugin: BB's own launcher enrolls the local Mac automatically (verified in an isolated instance).
 - Install Git and mise at `mise-version`, then use the repository's locked Node22.23.3/pnpm10.7.0/just1.21.0 tools. Keep Node available when running the owner. The migration's local native-build evidence does not establish a fresh Mac or desktop acceptance result.
 - Provision your own Exocortex workspace/vault separately, including its `AGENTS.md` and `.agents/skills/`. The plugin does not install these or your private memory. Add it to BB as a normal project whose folder is **exactly** the workspace path (initialization refuses any other project before changing anything).
-- Obtain **OptChat 0.8.6** from its [upstream repository](https://github.com/jonaslsaa/pi-optchat), pinned to `aae1caf7715830051d327f819fc776792211167a`, and install its locked dependencies. The plugin uses its public extension/profile API, not the incompatible Pi SDK-root import.
+- Obtain **OptChat 0.15.3** from its [upstream repository](https://github.com/jonaslsaa/pi-optchat), pinned to `2f9ba097543f86e28c3feea854694a38f233872a`, and install its locked dependencies. The plugin uses its public extension/profile API, not the incompatible Pi SDK-root import.
 
 ### 2. Clone and install the locked plugin dependencies
 
@@ -42,7 +42,7 @@ export BB_CLI="/Applications/BB.app/Contents/Resources/app.asar.unpacked/node_mo
 cd "$PLUGIN"
 ```
 
-`just setup` performs the one frozen pnpm workspace installation. The shared root lock preserves distinct owner/SDK Zod4, surface vendored Zod3 and composition Zod4 graphs through explicit importer/selector mappings, not flattening. Pi1.1.0 and SDK0.6.15 remain pinned. Setup may download packages and runs only approved esbuild lifecycle scripts; review/trust sources first. BB0.48.0's exact local build toolchain is supplied through root pnpm packageExtensions, avoiding BB's download/npm fallback. Historical npm inputs remain byte-frozen compatibility provenance, never active install instructions. Full adoption, uncached Mac setup and desktop acceptance remain unproven; see [migration evidence and deferred standards](docs/pnpm-migration.md).
+`just setup` performs the one frozen pnpm workspace installation. The shared root lock preserves distinct owner/SDK Zod4, surface vendored Zod3 and composition Zod4 graphs through explicit importer/selector mappings, not flattening. Pi1.10.0 and SDK0.6.15 remain pinned. Setup may download packages and runs only approved esbuild lifecycle scripts; review/trust sources first. BB0.48.0's exact local build toolchain is supplied through root pnpm packageExtensions, avoiding BB's download/npm fallback. Historical npm inputs remain byte-frozen compatibility provenance, never active install instructions. Full adoption, uncached Mac setup and desktop acceptance remain unproven; see [migration evidence and deferred standards](docs/pnpm-migration.md).
 
 ### 3. Set the local paths before registration
 

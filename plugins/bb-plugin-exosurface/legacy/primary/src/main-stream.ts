@@ -96,10 +96,10 @@ function confirmsChoice(payload: unknown, api: string, reasoning: boolean, compa
   const p = messages.safeParse(payload).data;
   if (p?.model !== main.model) return false;
   if (p.thinking?.type === 'adaptive') {
-    // Pi's managed Messages encoding fixes the prefix at high. The trailing
+    // Pi's managed Messages encoding fixes the prefix at low (Pi 1.4+). The trailing
     // system block, not historical levels or that prefix, sets this request.
     if (compat && typeof compat === 'object' && 'supportsMidConvoEffort' in compat && compat.supportsMidConvoEffort === true) {
-      return p.output_config?.effort === 'high' && managedEffort.safeParse(p.messages.at(-1)).data?.output_config.effort === main.thinking;
+      return p.output_config?.effort === 'low' && managedEffort.safeParse(p.messages.at(-1)).data?.output_config.effort === main.thinking;
     }
     return p.output_config?.effort === main.thinking && !p.thinking.block_binding;
   }

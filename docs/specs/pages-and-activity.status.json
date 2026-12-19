@@ -39,8 +39,8 @@
     "acceptance-activity-commit": {
       "status": "built",
       "pr": 357,
-      "record": "20261219T211703Z-26f287fa",
-      "commit": "f10fa5506957fabbc065847bfd4902e296590ad7",
+      "record": "20261219T224029Z-90cf4dd0",
+      "commit": "c690be6512f43c13cfa19147462c309616d3fe33",
       "tests": [
         "plugins/bb-plugin-exosurface/test/activity-original.test.ts"
       ]

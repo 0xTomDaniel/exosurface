@@ -39,16 +39,16 @@ So put Exocortex identity and policy in the vault's `AGENTS.md` and its skills i
 - macOS with normal BB desktop installed and running (tested BB 0.45.0).
 - Git and the repository's mise-pinned Node22.23.3/pnpm10.7.0/just1.21.0 toolchain. Current pnpm evidence is Linux-native build/fixture evidence, not a new desktop acceptance claim.
 - Writable source checkout of this private repository, access to its locked dependencies and BB's compiler toolchain.
-- OptChat **0.8.6** from [upstream](https://github.com/jonaslsaa/pi-optchat), pinned to `aae1caf7715830051d327f819fc776792211167a`, with its dependencies installed. For a new source checkout:
+- OptChat **0.15.3** from [upstream](https://github.com/jonaslsaa/pi-optchat), pinned to `2f9ba097543f86e28c3feea854694a38f233872a`, with its dependencies installed. For a new source checkout:
 
   ```sh
   git clone https://github.com/jonaslsaa/pi-optchat.git
   cd pi-optchat
-  git checkout aae1caf7715830051d327f819fc776792211167a
+  git checkout 2f9ba097543f86e28c3feea854694a38f233872a
   npm ci
   ```
 
-- Pi **1.1.0** and SDK **0.6.15** are pinned in the repository-root pnpm lockfile. Use the canonical realpath of Pi's declared public bin (`dist/bundle/cli.js`), not its incompatible SDK-root import or a pnpm symlink alias.
+- Pi **1.10.0** and SDK **0.6.15** are pinned in the repository-root pnpm lockfile. Use the canonical realpath of Pi's declared public bin (`dist/bundle/cli.js`), not its incompatible SDK-root import or a pnpm symlink alias.
 - Your own workspace/vault and model-provider account. Normal provider authentication occurs after initialization in the new owner's private Pi directory.
 
 The earlier isolated desktop run reused npm/BB toolchain caches; it does not prove this pnpm head. Repository `just setup` now installs the frozen active workspace, including BB's exact local toolchain through pnpm packageExtensions; the canonical gate installs nothing. A fresh Mac install/desktop run remains untested. The separately pinned OptChat checkout retains its own upstream installation instructions above. No global Pi installation is needed by these instructions. SDK redistribution rights remain unresolved: this source repository does not authorize a public binary/package release.
