@@ -1,9 +1,9 @@
-// #358 (spec conversation-memory: acceptance-native-history, -index-scope, -child-reads-parent, -trunk-shared,
-// -local-reasoning): two surfaces on the pinned stock OptChat (liveFixture({ optchat: 'pinned' })) loaded through
+// #358 (spec conversation-memory: acceptance-native-history, -index-scope, -trunk-shared, -local-reasoning): two surfaces on the pinned stock OptChat (liveFixture({ optchat: 'pinned' })) loaded through
 // dist/native-optchat.mts, the real Pi CLI and the scripted offline model (test/mock-bb.ts). On Home (the parent plan) the
 // person sends a long request Exo answers only on a page, asks for an edit, then makes a proposal, corrects it, agrees an
 // exception and rejects an alternative with its reason, and asks for a recommendation repeating none of them. On a second
-// surface (the child plan) the person states its own plan and constraint, then asks to continue it. The model's "recall"
+// surface the person states another plan and constraint, then asks to continue it (a top-level surface: the product has
+// no nested surfaces; child-reads-parent is follow-up #363). The model's "recall"
 // answer draws a page of the earlier messages its request carried that name the topic, oldest first, so the rendered
 // answer is grounded only in what reached the model. Shared by test/memory-native.test.ts and demo/surfaces memory-native.
 import type { ChildProcess } from 'node:child_process';
@@ -26,9 +26,9 @@ export const PARENT = [
   'Rejected alternative: moving the pond, because the old roots block the dig',
 ];
 export const RECOMMEND = 'What do you recommend for the deck and the pond now?';
-/** The child's own plan and constraint, and its follow-up. */
+/** The second surface's own plan and constraint, and its follow-up. */
 export const CHILD = ['Child plan: paint the fence blue', 'Constraint for the fence: no ladders'];
-export const CONTINUE = 'Continue my plan';
+const CONTINUE = 'Continue my plan';
 /** Words the recall answers look for: the parent's topics and the child's. */
 const PARENT_TOPICS = 'deck,pond', CHILD_TOPICS = 'fence';
 
