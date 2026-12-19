@@ -107,9 +107,10 @@ void test('the page state sent with each request (the outline): a saved note too
   const short = await sentWith(NOTE);
   assert.ok(short.includes(NOTE.replace(/\n/g, '\\n')), 'a note that fits is in the outline whole');
   const long = [2, 3, 4, 5, 6, 7].map(n => NOTE.replace('Batch 2 review', `Batch ${n} review`)).join('\n\n');
-  const outline = await sentWith(long);
-  assert.ok(!outline.endsWith('…'), `no silent cut; ends ${JSON.stringify(outline.slice(-120))}`);
-  assert.match(outline, /\n\[The outline stops here: the pages run to \d+ characters, more than the 12000 it holds\. read_exosurface with a page's ref shows it in full, typed text included\.\]$/);
+  const outline = String(await sentWith(long));
+  // The page in view is sent complete at any size (spec conversation-memory #turn-context): the long note whole, never cut.
+  assert.ok(outline.length > 12000 && outline.includes(long.replace(/\n/g, '\\n')), `the note in full; ends ${JSON.stringify(outline.slice(-120))}`);
+  assert.ok(!outline.includes('[The outline stops here'), 'no cut of the page in view');
 });
 
 void test('a press or an edit over the bounds is refused in plain words; nothing is changed or sent', async () => {

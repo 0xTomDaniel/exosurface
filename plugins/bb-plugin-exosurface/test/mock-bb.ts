@@ -8,7 +8,7 @@
 // HTTP, test/fake-model-http.ts, through the agent folder's models.json).
 import { required } from './required.ts';
 import { fakeModelHttp } from './fake-model-http.ts';
-import { mkdtempSync, mkdirSync, writeFileSync, existsSync, realpathSync, readFileSync } from 'node:fs';
+import { cpSync, mkdtempSync, mkdirSync, writeFileSync, existsSync, realpathSync, readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -50,26 +50,27 @@ export const instructions=d=>readFileSync(join(d,'AGENTS.md'),'utf8');`;
 const FAKE_OPTCHAT = `import{createServer}from'node:net';import{appendFileSync,existsSync,mkdirSync,readdirSync,readFileSync,rmSync,writeFileSync}from'node:fs';import{join}from'node:path';
 import{createAssistantMessageEventStream}from${JSON.stringify(PI_AI)};import{z}from${JSON.stringify(ZOD)};
 const sleep=ms=>new Promise(r=>setTimeout(r,ms)),arg=f=>process.argv.includes(f)?process.argv[process.argv.indexOf(f)+1]:undefined;
-export default function optchat(pi){
- pi.registerFlag('optchat-profile',{description:'OptChat profile',type:'string'});
+// stock: the pinned OptChat (liveFixture({ optchat: 'pinned' })) owns the flag, profile lock, binding and context; this is then only the model.
+export default function optchat(pi,stock=false){
+ if(!stock)pi.registerFlag('optchat-profile',{description:'OptChat profile',type:'string'});
  let lock,recorded=false;const started=[];
  pi.on('message_start',e=>{started.push(e.message);});
  pi.on('session_start',async(_e,ctx)=>{
   const name=pi.getFlag('optchat-profile');if(typeof name!=='string')return;const dir=join(process.env.OPTCHAT_HOME,'profiles',name);
-  if(!lock){lock=createServer(s=>s.end(name+' · PID '+process.pid+' · fixture'));await new Promise((ok,no)=>{lock.once('error',no);lock.listen(join(dir,'lock.sock'),ok);});}
-  if(!ctx.sessionManager.getEntries().some(e=>e.type==='custom'&&e.customType==='optchat.profile'))pi.appendEntry('optchat.profile',{name});
+  if(!stock&&!lock){lock=createServer(s=>s.end(name+' · PID '+process.pid+' · fixture'));await new Promise((ok,no)=>{lock.once('error',no);lock.listen(join(dir,'lock.sock'),ok);});}
+  if(!stock&&!ctx.sessionManager.getEntries().some(e=>e.type==='custom'&&e.customType==='optchat.profile'))pi.appendEntry('optchat.profile',{name});
   if(process.env.EXO_BB_INFO_FILE&&!recorded){recorded=true;appendFileSync(join(process.env.OPTCHAT_HOME,'pi-runs.jsonl'),JSON.stringify({pid:process.pid,profile:name,cwd:process.cwd(),model:arg('--provider')+'/'+arg('--model')+'/'+arg('--thinking'),instructions:readFileSync(join(dir,'AGENTS.md'),'utf8'),pageExtensions:process.argv.some(a=>a.endsWith('workspace-extension.js')),sessionFile:ctx.sessionManager.getSessionFile()})+'\\n');}
  });
  pi.on('session_shutdown',()=>{lock?.close();});
  // A changing OptChat system prompt is journaled by Pi between the origin entry and the user's message.
- pi.on('input',()=>{if(existsSync(join(process.env.OPTCHAT_HOME,'system-prompt')))pi.setActiveTools(pi.getActiveTools().filter(name=>name!=='read'));});
+ if(!stock)pi.on('input',()=>{if(existsSync(join(process.env.OPTCHAT_HOME,'system-prompt')))pi.setActiveTools(pi.getActiveTools().filter(name=>name!=='read'));});
  // OptChat assembles the final request in context_with_system, its system prompt first; the pages extension, loaded after
  // it, then attaches the page state (legacy/surface/src/workspace-frame.ts).
  // Like OptChat, the run's own messages reach the model as message events delivered them: a custom message Pi never
  // announced with message_end (OptChat's run record) does not reach the model.
  const announced=[],key=m=>m.customType+' '+JSON.stringify(m.content);
  pi.on('message_end',e=>{if(e.message.role==='custom')announced.push(key(e.message));});
- pi.on('context_with_system',e=>{const seen=[...announced],told=m=>{const i=seen.indexOf(key(m));if(i<0)return false;seen.splice(i,1);return true;};
+ if(!stock)pi.on('context_with_system',e=>{const seen=[...announced],told=m=>{const i=seen.indexOf(key(m));if(i<0)return false;seen.splice(i,1);return true;};
   const messages=e.messages.filter(m=>m.role!=='custom'||told(m));
   return {messages:[...messages.filter(m=>m.role==='system'),...messages.filter(m=>m.role!=='system')]};});
  // Opus and Sol (state.ts EXO_MODELS, the models picked in BB), each answered by this offline stream.
@@ -83,6 +84,14 @@ export default function optchat(pi){
    const input=provider==='anthropic'?{messages:context.messages,max_tokens:model.maxTokens}:{input:context.messages};
    try{await options?.onPayload?.({model:model.id,stream:true,...input,...controls},model);}
    catch{message.stopReason='error';stream.push({type:'error',reason:'error',error:message});stream.end();return;}
+   // OptChat's archival compactor (its own session id): logged apart and answered with one marked summary line.
+   if(options?.sessionId==='optchat-compactor'){appendFileSync(join(process.env.OPTCHAT_HOME,'compactor-requests.jsonl'),JSON.stringify({messages:context.messages})+'\\n');const text='ARCHIVE-SUMMARY '+Date.now();message.content.push({type:'text',text});stream.push({type:'start',partial:message});stream.push({type:'done',reason:'stop',message});stream.end();return;}
+   // Pi's own compaction (its summarization system prompt, pi-coding-agent compaction/utils.ts) is answered with "PI-SUMMARY:"
+   // and the person's messages it was asked to summarize (the "[User]: " lines of its serialized conversation, 80 characters each).
+   const partsText=c=>typeof c==='string'?c:(c??[]).filter(p=>p.type==='text').map(p=>p.text).join('');
+   if(context.messages[0]?.role==='system'&&partsText(context.messages[0].content).startsWith('You are a context summarization assistant')){
+    const asked=[...context.messages.slice(1).map(m=>partsText(m.content)).join('\\n').matchAll(/^\\[User\\]: (.*)$/gm)].map(x=>'- '+x[1].slice(0,80));
+    const text='PI-SUMMARY: the person asked:\\n'+asked.join('\\n');message.content.push({type:'text',text});stream.push({type:'start',partial:message});stream.push({type:'done',reason:'stop',message});stream.end();return;}
    appendFileSync(join(process.env.OPTCHAT_HOME,'model-requests.jsonl'),JSON.stringify({profile:pi.getFlag('optchat-profile'),messages:context.messages,started:started.splice(0)})+'\\n');
    // Anthropic refuses a request that ends with Exo's own message (assistant prefill): so does this model.
    if(context.messages.at(-1)?.role==='assistant'){message.stopReason='error';message.errorMessage='400 This model does not support assistant message prefill. The conversation must end with a user message.';stream.push({type:'start',partial:message});stream.push({type:'error',reason:'error',error:message});stream.end();return stream;}
@@ -128,7 +137,38 @@ export default function optchat(pi){
     const answers=join(process.env.OPTCHAT_HOME,'answers.json'),script=existsSync(answers)?z.record(z.string(),z.string()).parse(JSON.parse(readFileSync(answers,'utf8')))[said]:undefined;
     // "note <ref>: <text> | <closing words>" answers on page <ref>: adds <text> as its last paragraph (an edit), then ends
     // with the closing words, none when empty. Closing words may span lines (Markdown).
-    const form=/^(page|ask|words|note [a-z_]+): (.*)$/s.exec(typeof script==='string'?script:said),refused=sentBack;
+    // "recall: <title> | <word>,<word>" (scripted) answers on page <title> with one line per earlier message of this request that
+    // holds one of the words, oldest first (its first 160 characters): an answer that is only what the request carried (#358).
+    // "archive: <title> | <phrase>" (scripted) navigates OptChat's archive (#360): search for <phrase>, zoom into the oldest
+    // hit, every page of it (zoom's "next page: offset N"), ask its date, then answers on page <title> with where and when the
+    // match is, never quoting <phrase>: the number of matches, the zoomed message's first two lines save any holding <phrase>,
+    // its length when paged, and the date, each as the tools returned them. "archive: <title> | <phrase> | <kind>" takes the
+    // oldest hit of that archive kind; for kind tool (a call) first the message after each hit, oldest first, the call's result,
+    // until one names the page version the call committed ("Surface revision N: drew page P"), then that hit, and reads
+    // that version with read_exosurface (#361).
+    const nav=typeof script==='string'?/^archive: (.+?) \\| (.+?)(?: \\| (user|talk|tool|echo|note|work))?$/.exec(script):null,since=messages.slice(messages.lastIndexOf(last)+1),results=n=>since.filter(m=>m.role==='toolResult'&&m.toolName===n).map(textOf),result=n=>results(n).at(-1);
+    const hits=nav&&result('search')?[...(result('search')??'').matchAll(/^(\\d+)(?: \\(in [^)]*\\))? · [^\\n]*? · (\\w+): /gm)].filter(h=>!nav[3]||h[2]===nav[3]).map(h=>Number(h[1])).reverse():[];
+    const resultOf=id=>results('zoom').find(z=>z.startsWith((id+1)+'+1|')),named=id=>/Surface revision (\\d+): (?:drew|edited) page ([a-z0-9_]+)/.exec(resultOf(id)??'');
+    const hitId=nav?.[3]==='tool'?hits.find(id=>resultOf(id)===undefined||named(id)):hits[0];
+    const pages=hitId===undefined?[]:results('zoom').filter(z=>z.startsWith(hitId+'+1|')),next=/next page: offset (\\d+)\\]/.exec(pages.at(-1)??'');
+    const answered=hitId===undefined||nav?.[3]!=='tool'?undefined:resultOf(hitId),committed=answered===undefined?null:named(hitId);
+    if(nav&&!since.some(m=>m.role==='toolResult'&&m.toolName==='update_exosurface')){const found=result('search'),dated=result('date'),id=hitId;
+     const call=found===undefined?{name:'search',arguments:{text:nav[2]}}:id!==undefined&&nav[3]==='tool'&&answered===undefined?{name:'zoom',arguments:{id:id+1}}
+      :id!==undefined&&!pages.length?{name:'zoom',arguments:{id}}:id!==undefined&&next?{name:'zoom',arguments:{id,offset:Number(next[1])}}:committed&&result('read_exosurface')===undefined?{name:'read_exosurface',arguments:{page:committed[2],version:Number(committed[1])}}
+      :id!==undefined&&dated===undefined?{name:'date',arguments:{id}}:undefined;
+     if(call){const toolCall={type:'toolCall',id:call.name+'_'+Date.now(),...call};message.content.push(toolCall);message.stopReason='toolUse';stream.push({type:'toolcall_start',contentIndex:0,partial:message});stream.push({type:'toolcall_end',contentIndex:0,toolCall,partial:message});stream.push({type:'done',reason:'toolUse',message});stream.end();return;}}
+    const navLines=nav?[...(result('search')===undefined?[]:['matches: '+(/^(\\d+|No) /.exec(result('search')??'')?.[1]??'?')]),...(pages[0]??'').split('\\n').slice(0,2).filter(l=>!l.toLowerCase().includes(nav[2].toLowerCase())),
+     ...(pages.length>1?['characters: '+(/ of (\\d+)\\]/.exec(pages.at(-1)??'')?.[1]??'?')]:[]),...(answered===undefined?[]:[answered.split('\\n')[0]??'']),...(committed?[(result('read_exosurface')??'').split('\\n')[0]??'']:[]),...(result('date')===undefined?[]:['date: '+result('date')])].filter(Boolean).map(l=>l.slice(0,400).replace(/[;|]/g,' ')):undefined;
+    const recall=typeof script==='string'?/^recall: (.+?) \\| (.+)$/.exec(script):null,recalled=recall?messages.slice(0,messages.lastIndexOf(last)).flatMap(m=>{const t=textOf(m);return recall[2].split(',').some(w=>t.includes(w))?[t.slice(0,160).replace(/[;|\\n]/g,' ')]:[];}):[];
+    // "decide: <title> | <word>,<word>" (scripted) answers on page <title> by rule from the person's earlier messages of this
+    // request that hold one of the words, oldest first, each read by its label: per word, the last "Proposal:" or
+    // "Correction:" is the decision and every earlier one superseded; "Agreed exception:" lines apply; "Rejected alternative:"
+    // lines stay rejected with their reason. A missing or misordered message changes the answer (#358).
+    const decide=typeof script==='string'?/^decide: (.+?) \\| (.+)$/.exec(script):null,decided=[];
+    if(decide){const said2=messages.slice(0,messages.lastIndexOf(last)).filter(m=>m.role==='user').map(textOf),words=decide[2].split(',');
+     for(const w of words){const chain=said2.filter(t=>t.includes(w)&&/^(Proposal|Correction):/.test(t));chain.forEach((t,i)=>decided.push((i===chain.length-1?'decision: ':'superseded: ')+t));}
+     for(const t of said2)if(words.some(w=>t.includes(w))){if(t.startsWith('Agreed exception:'))decided.push('exception applied: '+t);if(t.startsWith('Rejected alternative:'))decided.push('still rejected: '+t);}}
+    const form=/^(page|ask|words|note [a-z_]+): (.*)$/s.exec(nav?'page: '+nav[1]+' |  | '+(navLines??[]).join(' ; '):decide?'page: '+decide[1]+' |  | '+decided.map(t=>t.replace(/[;|]/g,' ')).join(' ; '):recall?'page: '+recall[1]+' |  | '+recalled.join(' ; '):typeof script==='string'?script:said),refused=sentBack;
     if(form){const[,kind,rest]=form,[title,closing='',body='',second]=rest.split(' | '),after=messages.at(-1),drawn=after?.role==='toolResult'&&after.toolName==='update_exosurface';
      const stale2=drawn?/the surface is at revision (\\d+)/.exec(textOf(after)):null,end=t=>{if(t){const at=message.content.push({type:'text',text:t})-1;stream.push({type:'text_start',contentIndex:at,partial:message});stream.push({type:'text_delta',contentIndex:at,delta:t,partial:message});stream.push({type:'text_end',contentIndex:at,content:t,partial:message});}stream.push({type:'done',reason:'stop',message});stream.end();};
      // A scripted "together" message is answered only once another profile's turn runs too, as below.
@@ -324,16 +364,27 @@ async function serverRpc(vault: string) {
   return { handlers, spawns, sends, provider, realtime, streams, retitle, idle, logs, tell, sendNow, faults, metadata };
 }
 
+/** Which OptChat the fixture installs: the fake above (default), or the pinned stock OptChat source (pi-optchat, a dev
+ *  dependency) copied in whole, with the fake only as its model and archival compactor (#358). */
+export interface FixtureOptions { optchat?: 'fake' | 'pinned' }
+const PINNED_OPTCHAT = join(PLUGIN, 'node_modules/pi-optchat');
+
 /** Exo installed and not set up (#130): the plugin registered on a mock BB with the installer's local config, no set-up
  *  run yet. Sets EXO_CONFIG. */
-export async function installedFixture() {
+export async function installedFixture(options: FixtureOptions = {}) {
   if (!existsSync(join(PLUGIN, 'dist', 'canonical-initialization.js')) || !existsSync(join(PLUGIN, 'dist', 'optchat-init.js'))) throw new Error('Run npm run build:owner && npm run build:runtime first (the packaged runtime is what the owner launches)');
   const root = realpathSync(mkdtempSync(join(tmpdir(), 'exo-live-')));
   const home = join(root, 's'), optchatHome = join(root, 'o'), vault = join(root, 'v'), optchat = join(root, 'optchat');
   mkdirSync(vault); writeFileSync(join(vault, 'AGENTS.md'), '# Vault\n');
   mkdirSync(join(optchat, 'src'), { recursive: true });
   writeFileSync(join(optchat, 'package.json'), JSON.stringify({ name: 'pi-optchat', version: '0.8.6', type: 'module', pi: { extensions: ['./src/index.js'] } }));
-  writeFileSync(join(optchat, 'src', 'profiles.ts'), FAKE_PROFILES); writeFileSync(join(optchat, 'src', 'index.js'), FAKE_OPTCHAT);
+  if (options.optchat === 'pinned') {
+    // Copied out of node_modules: src/optchat-init.ts imports profiles.ts with Node's type stripping, which skips node_modules.
+    cpSync(join(PINNED_OPTCHAT, 'src'), join(optchat, 'src'), { recursive: true });
+    writeFileSync(join(optchat, 'src', 'model.js'), FAKE_OPTCHAT);
+    writeFileSync(join(optchat, 'src', 'fixture.ts'), "import model from './model.js';import optchat from './index.ts';\nexport default async function fixture(pi: never){model(pi,true);await optchat(pi);}\n");
+    writeFileSync(join(optchat, 'package.json'), JSON.stringify({ name: 'pi-optchat', version: '0.8.6', type: 'module', pi: { extensions: ['./src/fixture.ts'] } }));
+  } else { writeFileSync(join(optchat, 'src', 'profiles.ts'), FAKE_PROFILES); writeFileSync(join(optchat, 'src', 'index.js'), FAKE_OPTCHAT); }
   // The installer's local config names the state homes and profile; setup confirms the rest and refuses any conflict.
   mkdirSync(join(root, '.config/exo'), { recursive: true });
   writeFileSync(join(root, '.config/exo/exosurface.toml'), '[models.routes]\n"claude-opus-5-5" = ["Fixture"]\n[providers.Fixture]\npi_provider = "anthropic"\n');
@@ -354,8 +405,8 @@ export async function installedFixture() {
 type Fixture = Awaited<ReturnType<typeof installedFixture>>;
 
 /** A fresh canonical install made through server.ts's canonical_setup RPC, as the setup panel runs it. Sets EXO_CONFIG. */
-export async function liveFixture() {
-  const f = await installedFixture();
+export async function liveFixture(options: FixtureOptions = {}) {
+  const f = await installedFixture(options);
   const setup = await f.rpc.canonical_setup({ operationId: 'fixture-operation', projectId: 'project', vault: f.vault, piCli: f.piCli, optchat: f.optchat, authorizeInitialization: true });
   // The person's own instructions, written after setup: every Exo thread must read exactly these.
   writeFileSync(join(f.optchatHome, 'profiles', setup.profile, 'AGENTS.md'), INSTRUCTIONS);
@@ -364,7 +415,37 @@ export async function liveFixture() {
 // A request the fake model received, as FAKE_OPTCHAT writes it (model-requests.jsonl); messages are Pi's, kept as sent.
 const modelRequest = z.strictObject({ profile: z.string(), messages: z.array(z.unknown()), started: z.array(z.object({ role: z.string(), content: z.unknown().optional() })) });
 /** Each request the model received, in order: its profile and messages as sent (the page state among them). */
-export const modelRequests = (f: Fixture) => records(join(f.optchatHome, 'model-requests.jsonl')).map(l => modelRequest.parse(JSON.parse(l)));
+export const modelRequests = (f: Pick<Fixture, 'optchatHome'>) => records(join(f.optchatHome, 'model-requests.jsonl')).map(l => modelRequest.parse(JSON.parse(l)));
+// Pi's messages as a request carries them (Message in @earendil-works/pi-ai 1.1 dist/types.d.ts), every field Pi defines:
+// an unknown message, part or field is refused, so nothing reaching the model can pass a reader unseen.
+// Open JSON only where Pi types it open (JsonValue, JsonObject, a tool's TSchema parameters); every other record strict.
+const jsonObject = z.record(z.string(), z.json());
+const textPart = z.strictObject({ type: z.literal('text'), text: z.string(), textSignature: z.string().optional() });
+const imagePart = z.strictObject({ type: z.literal('image'), data: z.string(), mimeType: z.string() });
+const thinkingPart = z.strictObject({ type: z.literal('thinking'), thinking: z.string(), thinkingSignature: z.string().optional(), redacted: z.boolean().optional() });
+const toolCallPart = z.strictObject({ type: z.literal('toolCall'), id: z.string(), name: z.string(), arguments: jsonObject, thoughtSignature: z.string().optional(), namespace: z.string().optional() });
+const cost = z.strictObject({ input: z.number(), output: z.number(), cacheRead: z.number(), cacheWrite: z.number(), total: z.number() });
+const usage = z.strictObject({ input: z.number(), output: z.number(), cacheRead: z.number(), cacheWrite: z.number(), cacheWrite1h: z.number().optional(), reasoning: z.number().optional(), totalTokens: z.number(), cost });
+const constrainedSampling = z.union([z.literal(false), z.strictObject({ type: z.literal('json_schema'), strict: z.enum(['prefer', 'require']) }),
+  z.strictObject({ type: z.literal('grammar'), variants: z.strictObject({ openai_lark: z.string().optional(), openai_regex: z.string().optional() }) })]);
+const tool = z.strictObject({ name: z.string(), description: z.string(), parameters: jsonObject, constrainedSampling: constrainedSampling.optional() });
+const diagnostic = z.strictObject({ type: z.string(), timestamp: z.number(), error: z.strictObject({ name: z.string().optional(), message: z.string(), stack: z.string().optional(), code: z.union([z.string(), z.number()]).optional() }).optional(), details: jsonObject.optional() });
+const deferred = z.strictObject({ provider: z.string(), modelId: z.string(), api: z.string(), id: z.string(), expiresAt: z.number().optional(), pollAfterMs: z.number().optional(), data: z.json().optional() });
+const nestedCalls = z.strictObject({ calls: z.array(z.strictObject({ id: z.string(), name: z.string(), arguments: jsonObject.optional(), argumentsBytes: z.number().optional(),
+  status: z.enum(['ok', 'error', 'unfinished']), durationMs: z.number().optional(), error: z.string().optional() })), complete: z.boolean() });
+const thinkingLevel = z.enum(['off', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max']);
+const piMessage = z.discriminatedUnion('role', [
+  z.strictObject({ role: z.literal('system'), content: z.union([z.string(), z.array(textPart)]), sections: z.record(z.string(), z.string().nullable()).optional(), toolsAdded: z.array(tool).optional(), toolsRemoved: z.array(z.strictObject({ name: z.string() })).optional(), timestamp: z.number() }),
+  z.strictObject({ role: z.literal('user'), content: z.union([z.string(), z.array(z.discriminatedUnion('type', [textPart, imagePart]))]), timestamp: z.number() }),
+  z.strictObject({ role: z.literal('assistant'), content: z.array(z.discriminatedUnion('type', [textPart, thinkingPart, toolCallPart])), api: z.string(), provider: z.string(), model: z.string(),
+    responseModel: z.string().optional(), responseId: z.string().optional(), providerThinkingLevel: z.string().optional(), thinkingLevel: thinkingLevel.optional(), diagnostics: z.array(diagnostic).optional(),
+    usage, stopReason: z.enum(['pending', 'stop', 'length', 'toolUse', 'error', 'aborted', 'deferred']), deferred: deferred.optional(), errorMessage: z.string().optional(), rawStopReason: z.string().optional(), endTurn: z.boolean().optional(), timestamp: z.number(), durationMs: z.number().optional() }),
+  z.strictObject({ role: z.literal('toolResult'), toolCallId: z.string(), toolName: z.string(), content: z.array(z.discriminatedUnion('type', [textPart, imagePart])), details: z.json().optional(),
+    usage: usage.optional(), nestedCalls: nestedCalls.optional(), isError: z.boolean(), timestamp: z.number(), durationMs: z.number().optional() }),
+]);
+export type PiMessage = z.infer<typeof piMessage>;
+/** modelRequests with every message parsed once against Pi's message shapes (above), for readers of what the model saw. */
+export const piRequests = (f: Pick<Fixture, 'optchatHome'>) => modelRequests(f).map(r => ({ ...r, messages: z.array(piMessage).parse(r.messages) }));
 
 const childEnv = (f: Fixture) => ({ EXO_CONFIG: f.config, HOME: f.root, TMPDIR: f.root, PATH: process.env["PATH"] ?? '/usr/bin:/bin' });
 

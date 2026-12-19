@@ -20,7 +20,7 @@ const REPO = path.resolve(SCRIPT_DIR, "../../../..");
 const CONTRACT = path.join(REPO, "qc.toml");
 const PLUGIN = path.join(REPO, "plugins", "bb-plugin-exosurface");
 /** Each mapped feature with a drive, and the demo/surfaces scenario it runs (features/<feature>.md). */
-const FEATURES: Record<string, string> = { "model-routing": "model-routing", "new-surface": "new-surface", "exo-block-sent-page": "exo-block-sent-page", "exo-block-own-page": "exo-block-own-page", "reply-through-page": "reply-through-page", "closing-remark": "reply-through-page", "page-markdown": "page-markdown", "page-text-whole": "page-text-whole", "exo-block-markdown": "exo-block-markdown", "literal-input": "literal-input", "current-page": "current-page", "earlier-pages": "earlier-pages", "earlier-version": "earlier-pages", "stored-untouched": "earlier-pages", "earlier-page-press": "earlier-actions", "earlier-kept-refresh": "earlier-actions", "version-read": "version-read", "snapshot-roundtrip": "snapshot-roundtrip", "protected-binding": "protected-binding",
+const FEATURES: Record<string, string> = { "model-routing": "model-routing", "new-surface": "new-surface", "exo-block-sent-page": "exo-block-sent-page", "exo-block-own-page": "exo-block-own-page", "reply-through-page": "reply-through-page", "closing-remark": "reply-through-page", "page-markdown": "page-markdown", "page-text-whole": "page-text-whole", "exo-block-markdown": "exo-block-markdown", "literal-input": "literal-input", "current-page": "current-page", "earlier-pages": "earlier-pages", "earlier-version": "earlier-pages", "stored-untouched": "earlier-pages", "earlier-page-press": "earlier-actions", "earlier-kept-refresh": "earlier-actions", "version-read": "version-read", "snapshot-roundtrip": "snapshot-roundtrip", "protected-binding": "protected-binding", "memory-focus": "memory-focus", "memory-native": "memory-native", "memory-navigation": "memory-navigation", "memory-resume": "memory-resume", "activity-original": "activity-original",
   "table-formatting": "accessible-page", "flow-whole-text": "accessible-page", "field-name": "accessible-page", "button-name": "accessible-page" };
 /** One scenario's wall-clock bound, then the wait for its process group to be gone once it exited. */
 const CASE_SECONDS = 300;
@@ -252,7 +252,7 @@ function atLeast(a: string, b: string): boolean {
 /** The plugin package.json fields doctor reads (the rest is BB's and pnpm's). */
 const PluginPackage = z.object({ version: z.string().catch("unknown"), engines: z.object({ node: z.string() }).catch({ node: "unknown" }) });
 /** build-runtime.mjs's graph: its entries name the bundles it wrote. */
-const RuntimeGraph = z.object({ entries: z.record(z.string(), z.unknown()) });
+const RuntimeGraph = z.object({ entries: z.record(z.string(), z.object({ outputs: z.record(z.string(), z.unknown()) })) });
 
 function pluginPackage(): { version: string; engines: string } {
   const p = PluginPackage.parse(JSON.parse(fs.readFileSync(path.join(PLUGIN, "package.json"), "utf8")));
@@ -276,9 +276,10 @@ function buildGaps(): { owner: [string[], string[]]; runtime: string[] } {
   const graph = path.join(dist, "runtime-graph.json");
   if (mtime(graph) === undefined) return { owner: [missing, stale], runtime: ["dist/runtime-graph.json"] };
   const parsed = RuntimeGraph.safeParse(JSON.parse(fs.readFileSync(graph, "utf8")));
-  const names = parsed.success ? Object.keys(parsed.data.entries) : [];
-  if (names.length === 0) return { owner: [missing, stale], runtime: ["dist/runtime-graph.json entries"] };
-  return { owner: [missing, stale], runtime: names.map((n) => `dist/${n}.js`).filter((f) => mtime(path.join(PLUGIN, f)) === undefined) };
+  // Each entry's own output file as the build wrote it (dist/native-optchat.mts is not a .js, #358).
+  const outputs = parsed.success ? Object.values(parsed.data.entries).flatMap((e) => Object.keys(e.outputs)) : [];
+  if (outputs.length === 0) return { owner: [missing, stale], runtime: ["dist/runtime-graph.json entries"] };
+  return { owner: [missing, stale], runtime: outputs.filter((f) => mtime(path.join(PLUGIN, f)) === undefined) };
 }
 
 function cmdDoctor(tee?: string): number {
@@ -473,7 +474,7 @@ async function driveNewSurface(s: State): Promise<boolean> {
 
 /**
  * The stdout lines a page-association scenario must print, besides exit 0 (features/exo-block-sent-page.md,
- * features/exo-block-own-page.md, features/reply-through-page.md, features/closing-remark.md, features/page-markdown.md, features/page-text-whole.md, features/exo-block-markdown.md, features/literal-input.md, features/current-page.md, features/earlier-pages.md, features/earlier-version.md, features/stored-untouched.md, features/earlier-page-press.md, features/earlier-kept-refresh.md, features/version-read.md, features/snapshot-roundtrip.md, features/table-formatting.md, features/flow-whole-text.md, features/field-name.md, features/button-name.md). Each scenario checks its own facts and exits non-zero when one fails.
+ * features/exo-block-own-page.md, features/reply-through-page.md, features/closing-remark.md, features/page-markdown.md, features/page-text-whole.md, features/exo-block-markdown.md, features/literal-input.md, features/current-page.md, features/earlier-pages.md, features/earlier-version.md, features/stored-untouched.md, features/earlier-page-press.md, features/earlier-kept-refresh.md, features/version-read.md, features/snapshot-roundtrip.md, features/table-formatting.md, features/flow-whole-text.md, features/field-name.md, features/button-name.md, features/memory-focus.md, features/memory-native.md, features/memory-navigation.md, features/memory-resume.md, features/activity-original.md). Each scenario checks its own facts and exits non-zero when one fails.
  */
 const SCENARIO_LINES: Record<string, string[]> = {
   "model-routing": [
@@ -526,6 +527,31 @@ const SCENARIO_LINES: Record<string, string[]> = {
     "link:     [\"the paint chart\",\"https://example.com/paint\"]; as expected: yes",
     "table:    [[\"Item\",\"Cost\"],[\"Paint\",\"$40\"],[\"Brush\",\"$8\"]]; as expected: yes",
     "exo-block-markdown: ok",
+  ],
+  "activity-original": [
+    "the reply opens as the complete original, with the text the edits changed: yes",
+    "activity-original: ok",
+  ],
+  "memory-navigation": [
+    "one match, exact original text, page version and original time (2026-11-03T09:15:00.000Z) before and after restart: yes",
+    "same-instant contributions resolve to distinct entries and page versions (so-draws#0 trip@1, so-draws#1 trip@2): yes",
+    "missing original named, summary not quoted: yes",
+    "memory-navigation: ok",
+  ],
+  "memory-resume": [
+    "Pi's one summary, then the recent turns in order, then one current page (packing list with the tent): yes",
+    "in Pi's working context before compaction only (requests carrying it before/after compaction: 2/0): yes",
+    "exact passage \"Raise a glass to the ochre harbour and the keepers of its light\" from page harbour_toast version 2, before the edit: yes",
+    "memory-resume: ok",
+  ],
+  "memory-native": [
+    "long request whole: yes; injected archive view or summary: no; other surface transcript: no; OptChat archived the long request: yes",
+    "Home's answer, decided by rule from its request: the correction decides, the proposal superseded, the exception applied, the rejection kept with its reason: yes",
+    "memory-native: ok",
+  ],
+  "memory-focus": [
+    "every request: at most one automatic page state, one page in full; each follow-up request: the page in view complete and current, other pages by name: yes",
+    "memory-focus: ok",
   ],
   "current-page": [
     "heading as a heading, bold words in bold, no Markdown marks: yes",

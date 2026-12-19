@@ -51,6 +51,10 @@
     "@types/css-tree": "3.2.0",
     "yaml": "2.9.0",
     "chrome-remote-interface": "0.34.0",
-    "@types/chrome-remote-interface": "0.34.1"
+    "@types/chrome-remote-interface": "0.34.1",
+    "pi-optchat": "0.8.6",
+    "unified": "11.0.5",
+    "remark-parse": "11.0.0",
+    "remark-directive": "4.0.0"
   }
 }

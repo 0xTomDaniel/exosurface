@@ -8,48 +8,103 @@
       "pr": null
     },
     "acceptance-trunk-shared": {
-      "status": "planned",
-      "pr": null
+      "status": "built",
+      "pr": 357,
+      "record": "20261219T211700Z-1a9d20de",
+      "commit": "f10fa5506957fabbc065847bfd4902e296590ad7",
+      "tests": [
+        "plugins/bb-plugin-exosurface/test/memory-native.test.ts"
+      ]
     },
     "acceptance-parent-knows-child": {
-      "status": "planned",
-      "pr": null
+      "status": "built",
+      "pr": 357,
+      "record": "20261219T211700Z-5cf70be2",
+      "commit": "f10fa5506957fabbc065847bfd4902e296590ad7",
+      "tests": [
+        "plugins/bb-plugin-exosurface/test/memory-navigation.test.ts"
+      ]
     },
     "acceptance-commit-linked": {
-      "status": "planned",
-      "pr": null
+      "status": "built",
+      "pr": 357,
+      "record": "20261219T211700Z-9c9c102f",
+      "commit": "f10fa5506957fabbc065847bfd4902e296590ad7",
+      "tests": [
+        "plugins/bb-plugin-exosurface/test/memory-resume.test.ts"
+      ]
     },
     "acceptance-local-reasoning": {
-      "status": "planned",
-      "pr": null
+      "status": "built",
+      "pr": 357,
+      "record": "20261219T211700Z-dccdc1a3",
+      "commit": "f10fa5506957fabbc065847bfd4902e296590ad7",
+      "tests": [
+        "plugins/bb-plugin-exosurface/test/memory-native.test.ts"
+      ]
     },
     "acceptance-context-focus": {
-      "status": "planned",
-      "pr": null
+      "status": "built",
+      "pr": 357,
+      "record": "20261219T211701Z-2e93a78f",
+      "commit": "f10fa5506957fabbc065847bfd4902e296590ad7",
+      "tests": [
+        "plugins/bb-plugin-exosurface/test/memory-focus.test.ts"
+      ]
     },
     "acceptance-native-history": {
-      "status": "planned",
-      "pr": null
+      "status": "built",
+      "pr": 357,
+      "record": "20261219T211701Z-7530f221",
+      "commit": "f10fa5506957fabbc065847bfd4902e296590ad7",
+      "tests": [
+        "plugins/bb-plugin-exosurface/test/memory-native.test.ts"
+      ]
     },
     "acceptance-archive-original": {
-      "status": "planned",
-      "pr": null
+      "status": "built",
+      "pr": 357,
+      "record": "20261219T211701Z-bd2e126a",
+      "commit": "f10fa5506957fabbc065847bfd4902e296590ad7",
+      "tests": [
+        "plugins/bb-plugin-exosurface/test/memory-resume.test.ts"
+      ]
     },
     "acceptance-memory-navigation": {
-      "status": "planned",
-      "pr": null
+      "status": "built",
+      "pr": 357,
+      "record": "20261219T211702Z-105c8ae5",
+      "commit": "f10fa5506957fabbc065847bfd4902e296590ad7",
+      "tests": [
+        "plugins/bb-plugin-exosurface/test/memory-navigation.test.ts"
+      ]
     },
     "acceptance-index-scope": {
-      "status": "planned",
-      "pr": null
+      "status": "built",
+      "pr": 357,
+      "record": "20261219T211702Z-53c55220",
+      "commit": "f10fa5506957fabbc065847bfd4902e296590ad7",
+      "tests": [
+        "plugins/bb-plugin-exosurface/test/memory-native.test.ts"
+      ]
     },
     "acceptance-compact-resume": {
-      "status": "planned",
-      "pr": null
+      "status": "built",
+      "pr": 357,
+      "record": "20261219T211702Z-9375ddd4",
+      "commit": "f10fa5506957fabbc065847bfd4902e296590ad7",
+      "tests": [
+        "plugins/bb-plugin-exosurface/test/memory-resume.test.ts"
+      ]
     },
     "acceptance-missing-original": {
-      "status": "planned",
-      "pr": null
+      "status": "built",
+      "pr": 357,
+      "record": "20261219T211702Z-d91b6056",
+      "commit": "f10fa5506957fabbc065847bfd4902e296590ad7",
+      "tests": [
+        "plugins/bb-plugin-exosurface/test/memory-navigation.test.ts"
+      ]
     }
   }
 }
