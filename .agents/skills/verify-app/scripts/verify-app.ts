@@ -20,7 +20,7 @@ const REPO = path.resolve(SCRIPT_DIR, "../../../..");
 const CONTRACT = path.join(REPO, "qc.toml");
 const PLUGIN = path.join(REPO, "plugins", "bb-plugin-exosurface");
 /** Each mapped feature with a drive, and the demo/surfaces scenario it runs (features/<feature>.md). */
-const FEATURES: Record<string, string> = { "model-routing": "model-routing", "new-surface": "new-surface", "exo-block-sent-page": "exo-block-sent-page", "exo-block-own-page": "exo-block-own-page", "reply-through-page": "reply-through-page", "page-markdown": "page-markdown", "page-text-whole": "page-text-whole", "exo-block-markdown": "exo-block-markdown", "literal-input": "literal-input", "current-page": "current-page", "earlier-pages": "earlier-pages", "earlier-version": "earlier-pages", "stored-untouched": "earlier-pages", "earlier-page-press": "earlier-actions", "earlier-kept-refresh": "earlier-actions", "version-read": "version-read", "snapshot-roundtrip": "snapshot-roundtrip", "protected-binding": "protected-binding", "memory-focus": "memory-focus",
+const FEATURES: Record<string, string> = { "model-routing": "model-routing", "new-surface": "new-surface", "exo-block-sent-page": "exo-block-sent-page", "exo-block-own-page": "exo-block-own-page", "reply-through-page": "reply-through-page", "closing-remark": "reply-through-page", "page-markdown": "page-markdown", "page-text-whole": "page-text-whole", "exo-block-markdown": "exo-block-markdown", "literal-input": "literal-input", "current-page": "current-page", "earlier-pages": "earlier-pages", "earlier-version": "earlier-pages", "stored-untouched": "earlier-pages", "earlier-page-press": "earlier-actions", "earlier-kept-refresh": "earlier-actions", "version-read": "version-read", "snapshot-roundtrip": "snapshot-roundtrip", "protected-binding": "protected-binding", "memory-focus": "memory-focus",
   "table-formatting": "accessible-page", "flow-whole-text": "accessible-page", "field-name": "accessible-page", "button-name": "accessible-page" };
 /** One scenario's wall-clock bound, then the wait for its process group to be gone once it exited. */
 const CASE_SECONDS = 300;
@@ -473,7 +473,7 @@ async function driveNewSurface(s: State): Promise<boolean> {
 
 /**
  * The stdout lines a page-association scenario must print, besides exit 0 (features/exo-block-sent-page.md,
- * features/exo-block-own-page.md, features/reply-through-page.md, features/page-markdown.md, features/page-text-whole.md, features/exo-block-markdown.md, features/literal-input.md, features/current-page.md, features/earlier-pages.md, features/earlier-version.md, features/stored-untouched.md, features/earlier-page-press.md, features/earlier-kept-refresh.md, features/version-read.md, features/snapshot-roundtrip.md, features/table-formatting.md, features/flow-whole-text.md, features/field-name.md, features/button-name.md, features/memory-focus.md). Each scenario checks its own facts and exits non-zero when one fails.
+ * features/exo-block-own-page.md, features/reply-through-page.md, features/closing-remark.md, features/page-markdown.md, features/page-text-whole.md, features/exo-block-markdown.md, features/literal-input.md, features/current-page.md, features/earlier-pages.md, features/earlier-version.md, features/stored-untouched.md, features/earlier-page-press.md, features/earlier-kept-refresh.md, features/version-read.md, features/snapshot-roundtrip.md, features/table-formatting.md, features/flow-whole-text.md, features/field-name.md, features/button-name.md, features/memory-focus.md). Each scenario checks its own facts and exits non-zero when one fails.
  */
 const SCENARIO_LINES: Record<string, string[]> = {
   "model-routing": [
@@ -497,6 +497,11 @@ const SCENARIO_LINES: Record<string, string[]> = {
     "  Exo block words: none",
     "  words-only ending sent back: 1 time(s); shown on screen: no; page carries the answer: yes",
     "  last resort: sent back 2 time(s), miss recorded: yes",
+  ],
+  "closing-remark": [
+    "  journal: exosurface-remark-returned",
+    "  changed page with words: sent back 1 time(s); endings [\"Sunday is free: nothing is booked.\",\"\"]; shown 1 time(s); remark under the title: none",
+    "  changed page, words kept: sent back 1 time(s); endings [\"I can move the picnic indoors if you want.\",\"I can move the picnic indoors if you want.\"]; remark \"I can move the picnic indoors if you want.\" under the title: yes; shown 1 time(s)",
   ],
   "page-markdown": [
     "table, caption:            <strong>Materials</strong> <em>cap</em>; as expected: yes; literal markers: none",

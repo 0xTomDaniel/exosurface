@@ -88,8 +88,10 @@ export default function optchat(pi){
    if(context.messages.at(-1)?.role==='assistant'){message.stopReason='error';message.errorMessage='400 This model does not support assistant message prefill. The conversation must end with a user message.';stream.push({type:'start',partial:message});stream.push({type:'error',reason:'error',error:message});stream.end();return stream;}
    // The person's messages, without the per-request page-state context the pages extension adds as a user message.
     const textOf=m=>typeof m.content==='string'?m.content:(m.content??[]).filter(p=>p.type==='text').map(p=>p.text).join('');
-    // Nor the pages extension's refusal of a words-only ending (spec E11): the person's latest message stays the one answered.
-    const messages=context.messages.filter(m=>!(m.role==='user'&&(textOf(m).startsWith('Machine state of the surface')||textOf(m).startsWith('Your words were not shown'))));
+    // Nor the pages extension's send-backs (spec E11): its refusal of a words-only ending and its second look at a changed
+    // page's closing words. The person's latest message stays the one answered; a default answer repeats its words.
+    const returned=m=>m?.role==='user'&&textOf(m).startsWith('You changed the page and ended with words');
+    const messages=context.messages.filter(m=>!(m.role==='user'&&(textOf(m).startsWith('Machine state of the surface')||textOf(m).startsWith('Your words were not shown')||returned(m))));
     const last=messages.findLast(m=>m.role==='user'),said=typeof last?.content==='string'?last.content:(last?.content??[]).filter(p=>p.type==='text').map(p=>p.text).join('');
     const name=pi.getFlag('optchat-profile'),turns=join(process.env.OPTCHAT_HOME,'turns');stream.push({type:'start',partial:message});
     // "draw: <title>" draws a page with one input and one button on the thread's own pages, then answers once drawn.
@@ -115,8 +117,9 @@ export default function optchat(pi){
      const toolCall={type:'toolCall',id:'draw_'+Date.now(),name:'update_exosurface',arguments:{baseRevision:revision,snapshot:'- region '+JSON.stringify(title)+' [ref='+ref+']:\\n  - heading '+JSON.stringify(title)+' [ref=title]',...(beside?{focus:ref,beside:[beside]}:{})}};
      message.content.push(toolCall);message.stopReason='toolUse';stream.push({type:'toolcall_start',contentIndex:0,partial:message});stream.push({type:'toolcall_end',contentIndex:0,toolCall,partial:message});
      stream.push({type:'done',reason:'toolUse',message});stream.end();return;}
-    // "page: <title> | <closing words> | <line> ; <line>" answers through a page: draws page <title> (its heading, then each
-    // line as a paragraph), then ends the turn with the closing words, none when empty. "ask: <title>" first answers only in
+    // "page: <title> | <closing words> | <line> ; <line> | <second ending>" answers through a page: draws page <title> (its
+    // heading, then each line as a paragraph), then ends the turn with the closing words, none when empty. Sent back for
+    // those words (spec E11's second look), it ends with <second ending> (none when empty), the same words when omitted. "ask: <title>" first answers only in
     // words; sent back (the pages extension's refusal, spec E11), it draws page <title> instead and ends with no words.
     // "words: <text>" answers only in words, <text>, every time. Each draw tries revision 0 and, told the surface is further
     // on, draws again on that revision.
@@ -126,11 +129,12 @@ export default function optchat(pi){
     // "note <ref>: <text> | <closing words>" answers on page <ref>: adds <text> as its last paragraph (an edit), then ends
     // with the closing words, none when empty. Closing words may span lines (Markdown).
     const form=/^(page|ask|words|note [a-z_]+): (.*)$/s.exec(typeof script==='string'?script:said),refused=sentBack;
-    if(form){const[,kind,rest]=form,[title,closing='',body='']=rest.split(' | '),after=messages.at(-1),drawn=after?.role==='toolResult'&&after.toolName==='update_exosurface';
+    if(form){const[,kind,rest]=form,[title,closing='',body='',second]=rest.split(' | '),after=messages.at(-1),drawn=after?.role==='toolResult'&&after.toolName==='update_exosurface';
      const stale2=drawn?/the surface is at revision (\\d+)/.exec(textOf(after)):null,end=t=>{if(t){const at=message.content.push({type:'text',text:t})-1;stream.push({type:'text_start',contentIndex:at,partial:message});stream.push({type:'text_delta',contentIndex:at,delta:t,partial:message});stream.push({type:'text_end',contentIndex:at,content:t,partial:message});}stream.push({type:'done',reason:'stop',message});stream.end();};
      // A scripted "together" message is answered only once another profile's turn runs too, as below.
      if(said.includes('together')&&!drawn){mkdirSync(turns,{recursive:true});writeFileSync(join(turns,name),'');for(const end=Date.now()+5000;readdirSync(turns).length<2&&Date.now()<end;)await sleep(50);}
      if(kind==='words')return end(title);
+     if(returned(context.messages.filter(m=>!(m.role==='user'&&textOf(m).startsWith('Machine state of the surface'))).at(-1)))return end(second??closing);
      if(drawn&&!stale2&&!after.isError)return end(kind==='ask'?'':closing);
      if(kind==='ask'&&!refused&&!drawn)return end('In words: '+title+'.');
      const ref=title.toLowerCase().replace(/[^a-z0-9]+/g,'_').replace(/^_|_$/g,'').slice(0,40)||'page';

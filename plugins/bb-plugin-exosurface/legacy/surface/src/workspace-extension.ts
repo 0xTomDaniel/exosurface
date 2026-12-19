@@ -49,6 +49,9 @@ const validationFailure=z.object({issues:z.array(z.object({path:z.array(z.unknow
 const operation=(m:unknown)=>prop(m,'createSurface')??prop(m,'updateComponents')??prop(m,'updateDataModel')??prop(m,'deleteSurface');
 const REPLY_REFUSED='exosurface-reply-refused',REPLY_MISS='exosurface-reply-miss',REFUSALS=2;
 const REFUSAL='Your words were not shown: the person sees only the page. Answer through update_exosurface, or end with no words if nothing needs showing.';
+// The second look at a changed page's closing words (E11, #315 option A): sent once, on facts alone (no judge of the words).
+const REMARK_RETURNED='exosurface-remark-returned';
+const REMARK='You changed the page and ended with words, which show under the page title as your remark. If the page already says them, end now with no words. Otherwise end with only what the page cannot show.';
 export const OMITTED='Legacy: layout JSON kept out of conversation history; this call was applied.';
 export default function workspace(pi:ExtensionAPI){
  assertDeployment();
@@ -104,15 +107,17 @@ export default function workspace(pi:ExtensionAPI){
  });
  // Exo answers through the page (spec pages-and-activity E11): an activity that would end with words and no page drawn or
  // edited goes back to Exo, at most REFUSALS times; the next such ending shows as a last resort, recorded as a miss. Code
- // only: a successful update_exosurface with cards counts as a page change, nothing else does.
- let refusals=0,pageChanged=false;
+ // only: a successful update_exosurface with cards counts as a page change, nothing else does. An activity that changed a
+ // page and would end with words goes back once (remarked); whatever it then ends with shows as Exo's remark (E8).
+ let refusals=0,pageChanged=false,remarked=false;
  // Reset once the activity has settled: a continuation starts another agent run (agent_start) inside the same activity.
- pi.on('agent_settled',()=>{refusals=0;pageChanged=false;});
+ pi.on('agent_settled',()=>{refusals=0;pageChanged=false;remarked=false;});
  pi.on('message_end',e=>{const m=e.message;if(m.role==='toolResult'&&m.toolName===SURFACE_UPDATE&&!m.isError&&((m.details as {cards?:unknown[]}|undefined)?.cards?.length??0)>0)pageChanged=true;});
  pi.on('agent_before_settle',e=>{
   const last=e.context.contextMessages.at(-1);
   const words=last?.role==='assistant'?last.content.filter(c=>c.type==='text').map(c=>c.text).join('').trim():'';
-  if(e.outcome!=='completed'||e.continue||pageChanged||!words)return;
+  if(e.outcome!=='completed'||e.continue||!words)return;
+  if(pageChanged){if(remarked)return;remarked=true;pi.sendMessage({customType:REMARK_RETURNED,content:REMARK,display:false},{deliverAs:'followUp'});return{continue:true};}
   // The send-back goes as a message Pi announces (message_start/message_end), not as a boundary custom_message draft: a
   // draft is journaled and projected but never announced, so a context builder that records the run from message events
   // (OptChat) leaves it out and the continuation ends with Exo's own words, which Anthropic refuses as prefill (#305).

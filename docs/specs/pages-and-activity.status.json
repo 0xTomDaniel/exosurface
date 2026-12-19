@@ -205,8 +205,8 @@
     "acceptance-exo-block-sent-page": {
       "status": "built",
       "pr": 268,
-      "record": "20261218T111124Z-be781402",
-      "commit": "1926fbb27a310bd10c8c8f52568d2bf377ae737f",
+      "record": "20261218T210454Z-9c7682a5",
+      "commit": "9de0e81bdfc305280259a790689871bf15a74545",
       "tests": [
         "plugins/bb-plugin-exosurface/test/exo-block.test.ts"
       ]
@@ -214,10 +214,19 @@
     "acceptance-reply-through-page": {
       "status": "built",
       "pr": 304,
-      "record": "20261218T111125Z-18af63e6",
-      "commit": "1926fbb27a310bd10c8c8f52568d2bf377ae737f",
+      "record": "20261218T210454Z-e45981a5",
+      "commit": "9de0e81bdfc305280259a790689871bf15a74545",
       "tests": [
         "plugins/bb-plugin-exosurface/test/exo-block.test.ts"
+      ]
+    },
+    "acceptance-closing-remark": {
+      "status": "built",
+      "pr": 323,
+      "record": "20261218T210454Z-5972bd75",
+      "commit": "9de0e81bdfc305280259a790689871bf15a74545",
+      "tests": [
+        "plugins/bb-plugin-exosurface/test/closing-remark.test.ts"
       ]
     },
     "acceptance-exo-block-markdown": {
