@@ -23,7 +23,7 @@ interface ArchiveEntry { kind: Kind; text: string; date: string; receipt?: strin
 interface Archive { readonly root: readonly ArchiveEntry[]; append(kind: Kind, text: string, date: string, receipt: string, origin: Origin): unknown; close(): Promise<void> }
 interface OptChat {
   memory: { Memory: { open(directory: string, compress: () => Promise<string>, warn: (s: string) => void): Promise<Archive> }; cap(text: string): string };
-  transcript: { logMessage(memory: { append(kind: Kind, text: string, date: string): unknown }, message: unknown): void; textContent(content: unknown, images?: boolean): string };
+  transcript: { logMessage(memory: { append(kind: Kind, text: string, date: string): unknown }, message: unknown): void; boundedMessage<M>(message: M): M; textContent(content: unknown, images?: boolean): string };
   job: { memoryDirectory(dir: string): string; pendingImport(dir: string): unknown };
   profiles: { lockProfile(dir: string, description: string): Promise<() => Promise<void>> };
 }
@@ -96,7 +96,8 @@ function originals(o: OptChat, sessionFile: string) {
     if (e.type !== 'message') return;
     const m = e.message;
     const logged: { kind: Kind; text: string; date: string }[] = [];
-    o.transcript.logMessage({ append: (kind, t, date) => { logged.push({ kind, text: t, date }); } }, m);
+    // As OptChat's live logger archives it: the message as its message_end bounds it (boundedMessage), then logged (#361).
+    o.transcript.logMessage({ append: (kind, t, date) => { logged.push({ kind, text: t, date }); } }, o.transcript.boundedMessage(m));
     const calls = m.role === 'assistant' ? m.content.filter(b => b.type === 'toolCall') : [];
     let call = 0;
     logged.forEach((l, k) => {
