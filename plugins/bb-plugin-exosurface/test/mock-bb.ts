@@ -133,8 +133,16 @@ export default function optchat(pi,stock=false){
     // with the closing words, none when empty. Closing words may span lines (Markdown).
     // "recall: <title> | <word>,<word>" (scripted) answers on page <title> with one line per earlier message of this request that
     // holds one of the words, oldest first (its first 160 characters): an answer that is only what the request carried (#358).
+    // "archive: <title> | <phrase>" (scripted) navigates OptChat's archive (#360): search for <phrase>, zoom into the oldest
+    // hit, ask its date, then answers on page <title> with the search's lines, the zoomed message's first two lines and the
+    // date, each as the tools returned it. No hit: the page says the search's own words.
+    const nav=typeof script==='string'?/^archive: (.+?) \\| (.+)$/.exec(script):null,since=messages.slice(messages.lastIndexOf(last)+1),result=n=>since.filter(m=>m.role==='toolResult'&&m.toolName===n).map(textOf).at(-1);
+    if(nav&&!since.some(m=>m.role==='toolResult'&&m.toolName==='update_exosurface')){const found=result('search'),zoomed=result('zoom'),dated=result('date'),oldest=found?(found.match(/^\\d+(?: \\(in [^)]*\\))? · /gm)??[]).at(-1):undefined,id=oldest===undefined?undefined:Number(/^\\d+/.exec(oldest)?.[0]);
+     const call=found===undefined?{name:'search',arguments:{text:nav[2]}}:id!==undefined&&zoomed===undefined?{name:'zoom',arguments:{id}}:id!==undefined&&dated===undefined?{name:'date',arguments:{id}}:undefined;
+     if(call){const toolCall={type:'toolCall',id:call.name+'_'+Date.now(),...call};message.content.push(toolCall);message.stopReason='toolUse';stream.push({type:'toolcall_start',contentIndex:0,partial:message});stream.push({type:'toolcall_end',contentIndex:0,toolCall,partial:message});stream.push({type:'done',reason:'toolUse',message});stream.end();return;}}
+    const navLines=nav?[...(result('search')??'').split('\\n'),...(result('zoom')??'').split('\\n').slice(0,2),...(result('date')===undefined?[]:['date: '+result('date')])].filter(Boolean).map(l=>l.slice(0,400).replace(/[;|]/g,' ')):undefined;
     const recall=typeof script==='string'?/^recall: (.+?) \\| (.+)$/.exec(script):null,recalled=recall?messages.slice(0,messages.lastIndexOf(last)).flatMap(m=>{const t=textOf(m);return recall[2].split(',').some(w=>t.includes(w))?[t.slice(0,160).replace(/[;|\\n]/g,' ')]:[];}):[];
-    const form=/^(page|ask|words|note [a-z_]+): (.*)$/s.exec(recall?'page: '+recall[1]+' |  | '+recalled.join(' ; '):typeof script==='string'?script:said),refused=sentBack;
+    const form=/^(page|ask|words|note [a-z_]+): (.*)$/s.exec(nav?'page: '+nav[1]+' |  | '+(navLines??[]).join(' ; '):recall?'page: '+recall[1]+' |  | '+recalled.join(' ; '):typeof script==='string'?script:said),refused=sentBack;
     if(form){const[,kind,rest]=form,[title,closing='',body='',second]=rest.split(' | '),after=messages.at(-1),drawn=after?.role==='toolResult'&&after.toolName==='update_exosurface';
      const stale2=drawn?/the surface is at revision (\\d+)/.exec(textOf(after)):null,end=t=>{if(t){const at=message.content.push({type:'text',text:t})-1;stream.push({type:'text_start',contentIndex:at,partial:message});stream.push({type:'text_delta',contentIndex:at,delta:t,partial:message});stream.push({type:'text_end',contentIndex:at,content:t,partial:message});}stream.push({type:'done',reason:'stop',message});stream.end();};
      // A scripted "together" message is answered only once another profile's turn runs too, as below.

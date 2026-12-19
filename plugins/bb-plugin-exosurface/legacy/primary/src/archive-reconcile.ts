@@ -1,0 +1,149 @@
+// Archive reconciliation (#360, spec conversation-memory K2, K3; ADR 0005): a surface's own Pi session is the original record.
+// Before OptChat opens a profile's memory (native-optchat.ts, its first session_start handler, while the profile lock is
+// free), every original contribution the session holds and the archive lacks is appended through OptChat's own archive
+// (Memory.append, the call its import uses), each with a stable `import:` receipt and its source identity: surface,
+// conversation, entry and page version. Nothing is rewritten and no second index is kept: search, zoom and date stay
+// OptChat's. Repeating it adds nothing.
+//
+// What the archive already holds is matched as OptChat's live logger wrote it (transcript.ts logMessage): same kind, text
+// and original time, one archive entry per original, so identical words at the same time stay distinct contributions. A
+// result the live logger shortened (cap) is appended again in full: the archive held only its head and tail. A break in the
+// session (an entry whose parent is absent) is recorded as a missing original, with Pi's summary marked as not a quotation.
+import { createHash } from 'node:crypto';
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { pathToFileURL } from 'node:url';
+import { z } from 'zod';
+
+// The OptChat 0.8.6 interface used here (memory.ts, transcript.ts, import/job.ts, profiles.ts), loaded from the configured
+// source at run time, as Pi loads OptChat itself.
+type Kind = 'user' | 'talk' | 'tool' | 'echo' | 'note' | 'work';
+interface Origin { source: 'pi'; conversation: string; message: string; title: string; project?: string }
+interface ArchiveEntry { kind: Kind; text: string; date: string; receipt?: string; origin?: { source: string } }
+interface Archive { readonly root: readonly ArchiveEntry[]; append(kind: Kind, text: string, date: string, receipt: string, origin: Origin): unknown; close(): Promise<void> }
+interface OptChat {
+  memory: { Memory: { open(directory: string, compress: () => Promise<string>, warn: (s: string) => void): Promise<Archive> }; cap(text: string): string };
+  transcript: { logMessage(memory: { append(kind: Kind, text: string, date: string): unknown }, message: unknown): void; textContent(content: unknown, images?: boolean): string };
+  job: { memoryDirectory(dir: string): string; pendingImport(dir: string): unknown };
+  profiles: { lockProfile(dir: string, description: string): Promise<() => Promise<void>> };
+}
+async function optchat(source: string): Promise<OptChat> {
+  const load = async (file: string): Promise<unknown> => import(pathToFileURL(join(source, 'src', file)).href);
+  const [memory, transcript, job, profiles] = await Promise.all(['memory.ts', 'transcript.ts', 'import/job.ts', 'profiles.ts'].map(load));
+  return { memory, transcript, job, profiles } as OptChat;
+}
+
+// Pi 1.1 session records (session-manager.d.ts, messages.d.ts, pi-ai types.d.ts): the header and every entry type and
+// message role, each validated strictly; a record of any other form refuses the whole reconciliation. Only user,
+// assistant and tool result messages are contributions; the others are read for their place in the conversation.
+const text = z.strictObject({ type: z.literal('text'), text: z.string(), textSignature: z.string().optional() });
+const image = z.strictObject({ type: z.literal('image'), data: z.string(), mimeType: z.string() });
+const thinking = z.strictObject({ type: z.literal('thinking'), thinking: z.string(), thinkingSignature: z.string().optional(), redacted: z.boolean().optional() });
+const toolCall = z.strictObject({ type: z.literal('toolCall'), id: z.string(), name: z.string(), arguments: z.record(z.string(), z.unknown()), thoughtSignature: z.string().optional(), namespace: z.string().optional() });
+const content = z.union([z.string(), z.array(z.union([text, image]))]);
+const user = z.strictObject({ role: z.literal('user'), content, timestamp: z.number() });
+const assistant = z.strictObject({ role: z.literal('assistant'), content: z.array(z.union([text, thinking, toolCall])), api: z.string(), provider: z.string(), model: z.string(),
+  responseModel: z.string().optional(), responseId: z.string().optional(), providerThinkingLevel: z.string().optional(), thinkingLevel: z.string().optional(), diagnostics: z.array(z.unknown()).optional(),
+  usage: z.unknown(), stopReason: z.string(), deferred: z.unknown().optional(), errorMessage: z.string().optional(), rawStopReason: z.string().optional(), endTurn: z.boolean().optional(), timestamp: z.number(), durationMs: z.number().optional() });
+const toolResult = z.strictObject({ role: z.literal('toolResult'), toolCallId: z.string(), toolName: z.string(), content: z.array(z.union([text, image])), details: z.unknown().optional(),
+  usage: z.unknown().optional(), nestedCalls: z.unknown().optional(), isError: z.boolean(), timestamp: z.number(), durationMs: z.number().optional() });
+const message = z.discriminatedUnion('role', [user, assistant, toolResult,
+  z.strictObject({ role: z.literal('system'), content: z.union([z.string(), z.array(text)]), sections: z.record(z.string(), z.string().nullable()).optional(), toolsAdded: z.array(z.unknown()).optional(), toolsRemoved: z.array(z.unknown()).optional(), timestamp: z.number() }),
+  z.strictObject({ role: z.literal('bashExecution'), command: z.string(), output: z.string(), exitCode: z.number().optional(), cancelled: z.boolean(), truncated: z.boolean(), fullOutputPath: z.string().optional(), timestamp: z.number(), excludeFromContext: z.boolean().optional() }),
+  z.strictObject({ role: z.literal('custom'), customType: z.string(), content, display: z.boolean(), details: z.unknown().optional(), timestamp: z.number() }),
+  z.strictObject({ role: z.literal('branchSummary'), summary: z.string(), fromId: z.string().nullable(), timestamp: z.number() }),
+  z.strictObject({ role: z.literal('compactionSummary'), summary: z.string(), tokensBefore: z.number(), timestamp: z.number() })]);
+const header = z.strictObject({ type: z.literal('session'), version: z.number().optional(), id: z.string(), timestamp: z.string(), cwd: z.string(), parentSession: z.string().optional() });
+const base = { id: z.string(), parentId: z.string().nullable(), timestamp: z.string() };
+const entry = z.discriminatedUnion('type', [
+  z.strictObject({ type: z.literal('message'), ...base, message }),
+  z.strictObject({ type: z.literal('thinking_level_change'), ...base, thinkingLevel: z.string() }),
+  z.strictObject({ type: z.literal('model_change'), ...base, provider: z.string(), modelId: z.string() }),
+  z.strictObject({ type: z.literal('usage'), ...base, kind: z.string(), provider: z.string(), model: z.string(), usage: z.unknown(), note: z.string().optional() }),
+  z.strictObject({ type: z.literal('compaction'), ...base, summary: z.string(), firstKeptEntryId: z.string(), tokensBefore: z.number(), details: z.unknown().optional(), usage: z.unknown().optional(), fromHook: z.boolean().optional(), systemMessage: z.unknown().optional() }),
+  z.strictObject({ type: z.literal('branch_summary'), ...base, fromId: z.string(), summary: z.string(), details: z.unknown().optional(), usage: z.unknown().optional(), fromHook: z.boolean().optional() }),
+  z.strictObject({ type: z.literal('custom'), ...base, customType: z.string(), data: z.unknown().optional() }),
+  z.strictObject({ type: z.literal('custom_message'), ...base, customType: z.string(), content, details: z.unknown().optional(), display: z.boolean() }),
+  z.strictObject({ type: z.literal('context_edit'), ...base, targetId: z.string(), replacement: z.strictObject({ content: z.unknown() }).nullable() }),
+  z.strictObject({ type: z.literal('label'), ...base, targetId: z.string(), label: z.string().optional() }),
+  z.strictObject({ type: z.literal('session_info'), ...base, name: z.string().optional() })]);
+// The page tool's result details (legacy/surface/src/workspace-extension.ts): the page versions a call committed.
+const pageDetails = z.strictObject({ delta: z.unknown().optional(), revision: z.number(), retired: z.unknown().optional(), stage: z.unknown().optional(), cards: z.array(z.strictObject({ surface: z.string(), action: z.string(), revision: z.number() })) });
+
+interface Original { kind: Kind; text: string; full: string; date: string; entry: string; pages: string }
+export interface Reconciled { added: number; shortened: number; missing: number; already: number }
+
+const digest = (s: string) => createHash('sha256').update(s).digest('hex');
+
+/** The session's originals, in file order, each as OptChat's live logger would have archived it and in full. */
+function originals(o: OptChat, sessionFile: string) {
+  const lines = readFileSync(sessionFile, 'utf8').split('\n').filter(l => l.trim());
+  const [first, ...rest] = lines.map(l => JSON.parse(l) as unknown);
+  const session = header.parse(first);
+  const entries = rest.map(r => entry.parse(r));
+  const ids = new Set(entries.map(e => e.id));
+  const messages = entries.flatMap(e => e.type === 'message' ? [e.message] : []);
+  // The page versions each page call committed, by call id.
+  const committed = new Map<string, string>();
+  for (const m of messages) if (m.role === 'toolResult') { const d = pageDetails.safeParse(m.details); if (d.success && d.data.cards.length) committed.set(m.toolCallId, d.data.cards.map(c => `${c.surface}@${String(c.revision)}`).join(', ')); }
+  const found: Original[] = [], gaps: { absent: string; entry: string; summary?: string }[] = [];
+  entries.forEach((e, i) => {
+    // One gap per absent parent, however many entries name it.
+    if (e.parentId !== null && !ids.has(e.parentId) && !gaps.some(g => g.absent === e.parentId)) {
+      const summary = entries.slice(i).flatMap(c => c.type === 'compaction' ? [c.summary] : [])[0];
+      gaps.push({ absent: e.parentId, entry: e.id, ...(summary === undefined ? {} : { summary }) });
+    }
+    if (e.type !== 'message') return;
+    const m = e.message;
+    const logged: { kind: Kind; text: string; date: string }[] = [];
+    o.transcript.logMessage({ append: (kind, t, date) => { logged.push({ kind, text: t, date }); } }, m);
+    const calls = m.role === 'assistant' ? m.content.filter(b => b.type === 'toolCall') : [];
+    let call = 0;
+    logged.forEach((l, k) => {
+      const pages = l.kind === 'tool' ? committed.get(calls[call++]?.id ?? '') : m.role === 'toolResult' ? committed.get(m.toolCallId) : undefined;
+      const full = m.role === 'toolResult' && l.kind === 'echo' ? `${m.toolName}: ${o.transcript.textContent(m.content, m.toolName !== 'zoom')}` : l.text;
+      found.push({ ...l, full, entry: logged.length > 1 ? `${e.id}#${String(k)}` : e.id, pages: pages ?? '' });
+    });
+  });
+  return { session: session.id, found, gaps };
+}
+
+/** Appends the session's originals the archive lacks. Call while no Pi holds the profile (it takes OptChat's profile lock). */
+export async function reconcileArchive(input: { optchat: string; profileDir: string; sessionFile: string; surface: string }): Promise<Reconciled> {
+  const o = await optchat(input.optchat);
+  if (o.job.pendingImport(input.profileDir)) throw new Error('An OptChat import is pending on this profile; originals not reconciled');
+  const { session, found, gaps } = originals(o, input.sessionFile);
+  const unlock = await o.profiles.lockProfile(input.profileDir, `${input.surface} · archive reconciliation · PID ${String(process.pid)}`);
+  try {
+    const memory = await o.memory.Memory.open(o.job.memoryDirectory(input.profileDir), () => Promise.reject(new Error('Summaries are built by OptChat in Pi')), () => { /* OptChat builds what is owed once Pi opens it */ });
+    try {
+      const receipts = new Set(memory.root.map(e => e.receipt).filter(Boolean));
+      // What the live logger archived, one per original: [kind, text, date] -> count.
+      const live = new Map<string, number>();
+      for (const e of memory.root) if (!e.receipt?.startsWith('import:')) { const k = JSON.stringify([e.kind, e.text, e.date]); live.set(k, (live.get(k) ?? 0) + 1); }
+      const result: Reconciled = { added: 0, shortened: 0, missing: 0, already: 0 };
+      const origin = (message: string): Origin => ({ source: 'pi', conversation: session, message, title: input.surface, project: input.surface });
+      for (const c of found) {
+        const receipt = `import:${digest(JSON.stringify(['exosurface', input.surface, session, c.entry, c.kind]))}`;
+        if (receipts.has(receipt)) { result.already++; continue; }
+        const k = JSON.stringify([c.kind, c.text, c.date]), n = live.get(k) ?? 0;
+        const shortened = n > 0 && c.full !== c.text;
+        if (n > 0) { live.set(k, n - 1); if (!shortened) { result.already++; continue; } }
+        const head = `[Original · surface ${input.surface} · conversation ${session} · entry ${c.entry}${c.pages ? ` · page ${c.pages}` : ''} · ${c.date}${shortened ? ' · in full; the archive held it shortened' : ''}]`;
+        memory.append(c.kind, `${head}\n${c.full}`, c.date, receipt, origin(c.entry));
+        receipts.add(receipt); result[shortened ? 'shortened' : 'added']++;
+      }
+      for (const g of gaps) {
+        const receipt = `import:${digest(JSON.stringify(['exosurface', input.surface, session, 'missing', g.absent]))}`;
+        if (receipts.has(receipt)) continue;
+        const said = g.summary === undefined ? 'No summary of them remains.' : `Pi's summary of them, which is not a quotation of the original:\n${g.summary}`;
+        const at = rest(found, g.entry);
+        memory.append('note', `[Original missing · surface ${input.surface} · conversation ${session} · before entry ${g.entry}]\nThe original contributions before this entry are not in this surface's session: they cannot be quoted. ${said}`, at, receipt, origin(`missing:${g.absent}`));
+        receipts.add(receipt); result.missing++;
+      }
+      return result;
+    } finally { await memory.close(); }
+  } finally { await unlock(); }
+}
+/** The original time of the first contribution at or after an entry, for a gap's note; now when none follows. */
+const rest = (found: readonly Original[], entry: string) => found.find(f => f.entry === entry || f.entry.startsWith(`${entry}#`))?.date ?? new Date().toISOString();

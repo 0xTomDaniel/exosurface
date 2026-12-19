@@ -5,11 +5,12 @@
 // over Pi's context: its context_with_system view (archive summaries in place of the native messages), its cancelling of
 // Pi compaction, and its system prompt describing that view. Pi's own ordered messages reach the model, system messages first. A tool result OptChat shortens for its archive stays whole
 // in Pi's own history.
-import { readFileSync, statSync } from 'node:fs';
+import { existsSync, readFileSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { z } from 'zod';
 import type { ExtensionAPI } from '@earendil-works/pi-coding-agent';
+import { reconcileArchive } from './archive-reconcile.ts';
 
 const optchatPackage = z.object({ pi: z.strictObject({ extensions: z.tuple([z.string()]), image: z.string().optional() }) });
 const optchatModule = z.object({ default: z.custom<(pi: ExtensionAPI) => unknown>(v => typeof v === 'function', 'OptChat exports no extension factory') });
@@ -48,5 +49,16 @@ export default async function nativeOptchat(pi: ExtensionAPI) {
   // Pi journals the system prompt where it was first set, which can follow a message (the set-up run's); the request keeps
   // its system messages first, as OptChat's own context did, and every other message in Pi's order.
   pi.on('context_with_system', e => e.messages[0]?.role === 'system' ? undefined : { messages: [...e.messages.filter(m => m.role === 'system'), ...e.messages.filter(m => m.role !== 'system')] });
+  // Before OptChat opens the profile's memory (its session_start, registered after this one) and while its lock is free: the
+  // originals this surface's session holds and the archive lacks are added to the archive (#360, archive-reconcile.ts).
+  pi.on('session_start', async (_e, ctx) => {
+    const profile = pi.getFlag('optchat-profile'), home = process.env['OPTCHAT_HOME'], sessionFile = ctx.sessionManager.getSessionFile();
+    if (typeof profile !== 'string' || !home || !sessionFile || !existsSync(sessionFile)) return;
+    try { await reconcileArchive({ optchat: source, profileDir: join(home, 'profiles', profile), sessionFile, surface: process.env['EXO_SURFACE'] ?? profile }); }
+    catch (error) { ctx.ui.notify(`Earlier originals not added to the archive: ${error instanceof Error ? error.message : String(error)}`, 'error'); }
+  });
   await optchat.default(archiveOnly(pi));
+  // Exo can search this surface's archive (spec conversation-memory, Modular boundaries): OptChat's search tool, which its
+  // profile setting would otherwise leave off, is active for every turn.
+  pi.on('before_agent_start', () => { const tools = pi.getActiveTools(); if (!tools.includes('search')) pi.setActiveTools([...tools, 'search']); });
 }
