@@ -9,6 +9,7 @@
     "server.ts",
     "app.tsx",
     "dist/*.js",
+    "dist/*.mts",
     "dist/*.css",
     "dist/*.json",
     "resources/**",
@@ -706,11 +707,11 @@
     },
     {
       "path": "resources/provenance/workspace/plugins/bb-plugin-exosurface/package.json",
-      "sha256": "2f8f867762017fc702bd4102c0ce200efe2e42299cc2bee69773e48474b60e1e"
+      "sha256": "eb9867107c731b779decb89f7ef012ddbd53fdfca9d30b726e55fb7531078943"
     },
     {
       "path": "resources/provenance/workspace/pnpm-lock.yaml",
-      "sha256": "ae698e50ef6e3141b008bfab8e06d274a25336cdd2163465f9138bfce1cb203a"
+      "sha256": "c0192721e7e4b176360d200eb15bfbf7546cebb4f0cb5d18bdd799211db8ecd9"
     },
     {
       "path": "resources/provenance/workspace/pnpm-workspace.yaml",

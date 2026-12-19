@@ -8,7 +8,7 @@
 // HTTP, test/fake-model-http.ts, through the agent folder's models.json).
 import { required } from './required.ts';
 import { fakeModelHttp } from './fake-model-http.ts';
-import { mkdtempSync, mkdirSync, writeFileSync, existsSync, realpathSync, readFileSync } from 'node:fs';
+import { cpSync, mkdtempSync, mkdirSync, writeFileSync, existsSync, realpathSync, readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -50,26 +50,27 @@ export const instructions=d=>readFileSync(join(d,'AGENTS.md'),'utf8');`;
 const FAKE_OPTCHAT = `import{createServer}from'node:net';import{appendFileSync,existsSync,mkdirSync,readdirSync,readFileSync,rmSync,writeFileSync}from'node:fs';import{join}from'node:path';
 import{createAssistantMessageEventStream}from${JSON.stringify(PI_AI)};import{z}from${JSON.stringify(ZOD)};
 const sleep=ms=>new Promise(r=>setTimeout(r,ms)),arg=f=>process.argv.includes(f)?process.argv[process.argv.indexOf(f)+1]:undefined;
-export default function optchat(pi){
- pi.registerFlag('optchat-profile',{description:'OptChat profile',type:'string'});
+// stock: the pinned OptChat (liveFixture({ optchat: 'pinned' })) owns the flag, profile lock, binding and context; this is then only the model.
+export default function optchat(pi,stock=false){
+ if(!stock)pi.registerFlag('optchat-profile',{description:'OptChat profile',type:'string'});
  let lock,recorded=false;const started=[];
  pi.on('message_start',e=>{started.push(e.message);});
  pi.on('session_start',async(_e,ctx)=>{
   const name=pi.getFlag('optchat-profile');if(typeof name!=='string')return;const dir=join(process.env.OPTCHAT_HOME,'profiles',name);
-  if(!lock){lock=createServer(s=>s.end(name+' · PID '+process.pid+' · fixture'));await new Promise((ok,no)=>{lock.once('error',no);lock.listen(join(dir,'lock.sock'),ok);});}
-  if(!ctx.sessionManager.getEntries().some(e=>e.type==='custom'&&e.customType==='optchat.profile'))pi.appendEntry('optchat.profile',{name});
+  if(!stock&&!lock){lock=createServer(s=>s.end(name+' · PID '+process.pid+' · fixture'));await new Promise((ok,no)=>{lock.once('error',no);lock.listen(join(dir,'lock.sock'),ok);});}
+  if(!stock&&!ctx.sessionManager.getEntries().some(e=>e.type==='custom'&&e.customType==='optchat.profile'))pi.appendEntry('optchat.profile',{name});
   if(process.env.EXO_BB_INFO_FILE&&!recorded){recorded=true;appendFileSync(join(process.env.OPTCHAT_HOME,'pi-runs.jsonl'),JSON.stringify({pid:process.pid,profile:name,cwd:process.cwd(),model:arg('--provider')+'/'+arg('--model')+'/'+arg('--thinking'),instructions:readFileSync(join(dir,'AGENTS.md'),'utf8'),pageExtensions:process.argv.some(a=>a.endsWith('workspace-extension.js')),sessionFile:ctx.sessionManager.getSessionFile()})+'\\n');}
  });
  pi.on('session_shutdown',()=>{lock?.close();});
  // A changing OptChat system prompt is journaled by Pi between the origin entry and the user's message.
- pi.on('input',()=>{if(existsSync(join(process.env.OPTCHAT_HOME,'system-prompt')))pi.setActiveTools(pi.getActiveTools().filter(name=>name!=='read'));});
+ if(!stock)pi.on('input',()=>{if(existsSync(join(process.env.OPTCHAT_HOME,'system-prompt')))pi.setActiveTools(pi.getActiveTools().filter(name=>name!=='read'));});
  // OptChat assembles the final request in context_with_system, its system prompt first; the pages extension, loaded after
  // it, then attaches the page state (legacy/surface/src/workspace-frame.ts).
  // Like OptChat, the run's own messages reach the model as message events delivered them: a custom message Pi never
  // announced with message_end (OptChat's run record) does not reach the model.
  const announced=[],key=m=>m.customType+' '+JSON.stringify(m.content);
  pi.on('message_end',e=>{if(e.message.role==='custom')announced.push(key(e.message));});
- pi.on('context_with_system',e=>{const seen=[...announced],told=m=>{const i=seen.indexOf(key(m));if(i<0)return false;seen.splice(i,1);return true;};
+ if(!stock)pi.on('context_with_system',e=>{const seen=[...announced],told=m=>{const i=seen.indexOf(key(m));if(i<0)return false;seen.splice(i,1);return true;};
   const messages=e.messages.filter(m=>m.role!=='custom'||told(m));
   return {messages:[...messages.filter(m=>m.role==='system'),...messages.filter(m=>m.role!=='system')]};});
  // Opus and Sol (state.ts EXO_MODELS, the models picked in BB), each answered by this offline stream.
@@ -83,6 +84,8 @@ export default function optchat(pi){
    const input=provider==='anthropic'?{messages:context.messages,max_tokens:model.maxTokens}:{input:context.messages};
    try{await options?.onPayload?.({model:model.id,stream:true,...input,...controls},model);}
    catch{message.stopReason='error';stream.push({type:'error',reason:'error',error:message});stream.end();return;}
+   // OptChat's archival compactor (its own session id): logged apart and answered with one marked summary line.
+   if(options?.sessionId==='optchat-compactor'){appendFileSync(join(process.env.OPTCHAT_HOME,'compactor-requests.jsonl'),JSON.stringify({messages:context.messages})+'\\n');const text='ARCHIVE-SUMMARY '+Date.now();message.content.push({type:'text',text});stream.push({type:'start',partial:message});stream.push({type:'done',reason:'stop',message});stream.end();return;}
    appendFileSync(join(process.env.OPTCHAT_HOME,'model-requests.jsonl'),JSON.stringify({profile:pi.getFlag('optchat-profile'),messages:context.messages,started:started.splice(0)})+'\\n');
    // Anthropic refuses a request that ends with Exo's own message (assistant prefill): so does this model.
    if(context.messages.at(-1)?.role==='assistant'){message.stopReason='error';message.errorMessage='400 This model does not support assistant message prefill. The conversation must end with a user message.';stream.push({type:'start',partial:message});stream.push({type:'error',reason:'error',error:message});stream.end();return stream;}
@@ -128,7 +131,10 @@ export default function optchat(pi){
     const answers=join(process.env.OPTCHAT_HOME,'answers.json'),script=existsSync(answers)?z.record(z.string(),z.string()).parse(JSON.parse(readFileSync(answers,'utf8')))[said]:undefined;
     // "note <ref>: <text> | <closing words>" answers on page <ref>: adds <text> as its last paragraph (an edit), then ends
     // with the closing words, none when empty. Closing words may span lines (Markdown).
-    const form=/^(page|ask|words|note [a-z_]+): (.*)$/s.exec(typeof script==='string'?script:said),refused=sentBack;
+    // "recall: <title> | <word>,<word>" (scripted) answers on page <title> with one line per earlier message of this request that
+    // holds one of the words, oldest first (its first 160 characters): an answer that is only what the request carried (#358).
+    const recall=typeof script==='string'?/^recall: (.+?) \\| (.+)$/.exec(script):null,recalled=recall?messages.slice(0,messages.lastIndexOf(last)).flatMap(m=>{const t=textOf(m);return recall[2].split(',').some(w=>t.includes(w))?[t.slice(0,160).replace(/[;|\\n]/g,' ')]:[];}):[];
+    const form=/^(page|ask|words|note [a-z_]+): (.*)$/s.exec(recall?'page: '+recall[1]+' |  | '+recalled.join(' ; '):typeof script==='string'?script:said),refused=sentBack;
     if(form){const[,kind,rest]=form,[title,closing='',body='',second]=rest.split(' | '),after=messages.at(-1),drawn=after?.role==='toolResult'&&after.toolName==='update_exosurface';
      const stale2=drawn?/the surface is at revision (\\d+)/.exec(textOf(after)):null,end=t=>{if(t){const at=message.content.push({type:'text',text:t})-1;stream.push({type:'text_start',contentIndex:at,partial:message});stream.push({type:'text_delta',contentIndex:at,delta:t,partial:message});stream.push({type:'text_end',contentIndex:at,content:t,partial:message});}stream.push({type:'done',reason:'stop',message});stream.end();};
      // A scripted "together" message is answered only once another profile's turn runs too, as below.
@@ -324,16 +330,27 @@ async function serverRpc(vault: string) {
   return { handlers, spawns, sends, provider, realtime, streams, retitle, idle, logs, tell, sendNow, faults, metadata };
 }
 
+/** Which OptChat the fixture installs: the fake above (default), or the pinned stock OptChat source (pi-optchat, a dev
+ *  dependency) copied in whole, with the fake only as its model and archival compactor (#358). */
+export interface FixtureOptions { optchat?: 'fake' | 'pinned' }
+const PINNED_OPTCHAT = join(PLUGIN, 'node_modules/pi-optchat');
+
 /** Exo installed and not set up (#130): the plugin registered on a mock BB with the installer's local config, no set-up
  *  run yet. Sets EXO_CONFIG. */
-export async function installedFixture() {
+export async function installedFixture(options: FixtureOptions = {}) {
   if (!existsSync(join(PLUGIN, 'dist', 'canonical-initialization.js')) || !existsSync(join(PLUGIN, 'dist', 'optchat-init.js'))) throw new Error('Run npm run build:owner && npm run build:runtime first (the packaged runtime is what the owner launches)');
   const root = realpathSync(mkdtempSync(join(tmpdir(), 'exo-live-')));
   const home = join(root, 's'), optchatHome = join(root, 'o'), vault = join(root, 'v'), optchat = join(root, 'optchat');
   mkdirSync(vault); writeFileSync(join(vault, 'AGENTS.md'), '# Vault\n');
   mkdirSync(join(optchat, 'src'), { recursive: true });
   writeFileSync(join(optchat, 'package.json'), JSON.stringify({ name: 'pi-optchat', version: '0.8.6', type: 'module', pi: { extensions: ['./src/index.js'] } }));
-  writeFileSync(join(optchat, 'src', 'profiles.ts'), FAKE_PROFILES); writeFileSync(join(optchat, 'src', 'index.js'), FAKE_OPTCHAT);
+  if (options.optchat === 'pinned') {
+    // Copied out of node_modules: src/optchat-init.ts imports profiles.ts with Node's type stripping, which skips node_modules.
+    cpSync(join(PINNED_OPTCHAT, 'src'), join(optchat, 'src'), { recursive: true });
+    writeFileSync(join(optchat, 'src', 'model.js'), FAKE_OPTCHAT);
+    writeFileSync(join(optchat, 'src', 'fixture.ts'), "import model from './model.js';import optchat from './index.ts';\nexport default async function fixture(pi: never){model(pi,true);await optchat(pi);}\n");
+    writeFileSync(join(optchat, 'package.json'), JSON.stringify({ name: 'pi-optchat', version: '0.8.6', type: 'module', pi: { extensions: ['./src/fixture.ts'] } }));
+  } else { writeFileSync(join(optchat, 'src', 'profiles.ts'), FAKE_PROFILES); writeFileSync(join(optchat, 'src', 'index.js'), FAKE_OPTCHAT); }
   // The installer's local config names the state homes and profile; setup confirms the rest and refuses any conflict.
   mkdirSync(join(root, '.config/exo'), { recursive: true });
   writeFileSync(join(root, '.config/exo/exosurface.toml'), '[models.routes]\n"claude-opus-5-5" = ["Fixture"]\n[providers.Fixture]\npi_provider = "anthropic"\n');
@@ -354,8 +371,8 @@ export async function installedFixture() {
 type Fixture = Awaited<ReturnType<typeof installedFixture>>;
 
 /** A fresh canonical install made through server.ts's canonical_setup RPC, as the setup panel runs it. Sets EXO_CONFIG. */
-export async function liveFixture() {
-  const f = await installedFixture();
+export async function liveFixture(options: FixtureOptions = {}) {
+  const f = await installedFixture(options);
   const setup = await f.rpc.canonical_setup({ operationId: 'fixture-operation', projectId: 'project', vault: f.vault, piCli: f.piCli, optchat: f.optchat, authorizeInitialization: true });
   // The person's own instructions, written after setup: every Exo thread must read exactly these.
   writeFileSync(join(f.optchatHome, 'profiles', setup.profile, 'AGENTS.md'), INSTRUCTIONS);

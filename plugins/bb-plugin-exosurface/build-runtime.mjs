@@ -9,6 +9,9 @@ const root=dirname(fileURLToPath(import.meta.url));
 const entries={
  'owner-service':'legacy/primary/release-owner.ts',
  live:'legacy/primary/src/live.ts',
+ // Emitted as .mts without the require banner, so Pi runs it through its own module loader (jiti, which runs a .js in
+ // this type:module package natively), and the OptChat source it imports resolves Pi's packages as Pi's -e would.
+ 'native-optchat':'legacy/primary/src/native-optchat.ts',
  'canonical-initialization':'legacy/primary/src/canonical-initialization.ts',
  'workspace-extension':'legacy/surface/src/workspace-extension.ts',
  'workspace-frame':'legacy/surface/src/workspace-frame.ts',
@@ -16,7 +19,7 @@ const entries={
 mkdirSync(join(root,'dist'),{recursive:true});
 const graphs={};
 for(const [name,entry] of Object.entries(entries)){
- const result=await build({absWorkingDir:root,entryPoints:[entry],outfile:`dist/${name}.js`,bundle:true,format:'esm',platform:'node',target:'node22.19',sourcemap:false,metafile:true,legalComments:'eof',banner:{js:"import {createRequire as __releaseCreateRequire} from 'node:module';const require=__releaseCreateRequire(import.meta.url);"}});
+ const result=await build({absWorkingDir:root,entryPoints:[entry],outfile:`dist/${name}.${name==='native-optchat'?'mts':'js'}`,bundle:true,format:'esm',platform:'node',target:'node22.19',sourcemap:false,metafile:true,legalComments:'eof',...name==='native-optchat'?{}:{banner:{js:"import {createRequire as __releaseCreateRequire} from 'node:module';const require=__releaseCreateRequire(import.meta.url);"}}});
  for(const output of Object.values(result.metafile.outputs))for(const imp of output.imports)if(imp.external&&!isBuiltin(imp.path))throw Error('Unbundled runtime dependency: '+imp.path);
  const inputs=Object.keys(result.metafile.inputs);
  if(inputs.some(input=>input.includes('@json-render/core')||input.endsWith('composition/engine.ts')))throw Error('Archived composition entered active runtime');
