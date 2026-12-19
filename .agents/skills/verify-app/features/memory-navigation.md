@@ -15,7 +15,7 @@ Drive criterion: `conversation-memory#acceptance-memory-navigation`
 ## How to get to it (user POV)
 
 - In BB: ask Exo on a surface for the exact words of an earlier answer; the answer page is what you see. The archive itself is on no screen.
-- On this box (no BB): `plugins/bb-plugin-exosurface/demo/surfaces memory-navigation` sends through the mock BB to `host.ts`, the release owner and the real Pi CLI with the real pinned OptChat, then reads the owner's pages and OptChat's archive log.
+- On this box (no BB): `plugins/bb-plugin-exosurface/demo/surfaces memory-navigation` sends through the mock BB to `host.ts`, the release owner and the real Pi CLI with the real pinned OptChat, then reads the owner's pages and what the archive tools returned in the fake model's request log.
 
 ## Driving it with verify-app
 
@@ -26,7 +26,7 @@ Run: `.agents/skills/verify-app/scripts/verify-app drive memory-navigation`. Evi
 - **Exact results and original time.** For each question the drive prints what `search`, `zoom` and `date` returned, then the answer page. Before and after restart: `search: 1 message contains "Ochre lantern itinerary"`, `zoom:` the `[Original · surface primary · conversation … · entry so-draws#0 · page trip@1 · 2026-11-03T09:15:00.000Z]` header and the original draw in full, `date:` its original time. The answer page reports where and when (`matches: 1`, the header, `date:`) without quoting the phrase.
 - **Same instant, distinct sources.** The second draft resolves to `entry so-draws#1 · page trip@2` at the same time.
 - **Honest gaps.** The quote answer opens `[Original missing · … · before entry k-orphan]`, says the originals cannot be quoted, and never gives the summary as the quotation.
-- **Isolation and restart.** `archive originals added from the session: N, each naming surface primary: yes`, `one match, exact original text, page version and original time (2026-11-03T09:15:00.000Z) before and after restart: yes`, then `memory-navigation: ok`.
+- **Isolation and restart.** `every original zoom opened names its surface, primary: yes`, `one match, exact original text, page version and original time (2026-11-03T09:15:00.000Z) before and after restart: yes`, then `memory-navigation: ok`.
 
 What is real and what is faked on this path: [README.md](./README.md#what-the-offline-surface-is). Also faked here: the session-only contributions are written into the stopped surface's Pi session by the fixture, as Pi records them; the model's "archive" answer calls search, zoom on the oldest hit and date, then draws where and when the match is, so the answer shows what the archive tools returned, not model reasoning; OptChat's compactor is the fake.
 
