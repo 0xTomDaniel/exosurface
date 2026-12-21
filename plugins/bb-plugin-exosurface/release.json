@@ -174,6 +174,14 @@
       "sha256": "8e4c6c47dc43fa257aa6b016b98413baa9729b706053ea23832f4b9f54a48054"
     },
     {
+      "path": "resources/licenses/@anthropic-ai_sdk-0.129.0/LICENSE",
+      "sha256": "8bf96984ff8bcfae7e48cae76a529e8a25317ba9e02abf7fd3cc64fdf95657a6"
+    },
+    {
+      "path": "resources/licenses/@anthropic-ai_sdk-0.129.0/package.json",
+      "sha256": "caa7c726749d58adf9f43bce1e2bc7f431972d6822d8af29dde3cd32364d00bc"
+    },
+    {
       "path": "resources/licenses/@babel_code-frame-7.29.7/LICENSE",
       "sha256": "117da2af0d4ce0fe1c8e19b5cff9dcd806adf973d328d27b11d4448c4ff24f76"
     },
@@ -214,6 +222,14 @@
       "sha256": "3a96202f693128fcf0d6264ba92469b697a348023c966c3396f74a7189a3f137"
     },
     {
+      "path": "resources/licenses/@google_genai-3.6.1/LICENSE",
+      "sha256": "cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30"
+    },
+    {
+      "path": "resources/licenses/@google_genai-3.6.1/package.json",
+      "sha256": "8977fb318b2482965e7696a870b9c73470883b54cd9e44cb53b77dc2cb3b0767"
+    },
+    {
       "path": "resources/licenses/@json-render_core-0.21.0/LICENSE",
       "sha256": "014bb31e83d5c2e76aea1cc6e82217346ab41362f32cb355ad0f5c10aa0aeaff"
     },
@@ -248,6 +264,14 @@
     {
       "path": "resources/licenses/@preact_signals-core-1.14.5/package.json",
       "sha256": "0582036cc17853b9461b29c18b8971736f35bfe305ba4c883fbf65ffc2282bbd"
+    },
+    {
+      "path": "resources/licenses/@stablelib_base64-1.0.1/LICENSE",
+      "sha256": "1605b77bebe018db1fc27bd22fbcdeed1335c617937a124299a8b042b42b0fb6"
+    },
+    {
+      "path": "resources/licenses/@stablelib_base64-1.0.1/package.json",
+      "sha256": "67a1198800306b1e18e97af04b43d7baeaa02ca0141ba770a89894fd1b66fc35"
     },
     {
       "path": "resources/licenses/@testing-library_dom-10.4.2/LICENSE",
@@ -298,6 +322,14 @@
       "sha256": "5ad1f64db3c7859b486346f9a0cdfc19c3760e8f0732bd1f3199d1e84e77c97a"
     },
     {
+      "path": "resources/licenses/agent-base-7.1.4/LICENSE",
+      "sha256": "8d8c55319c7729d57be811c747452636688d54f19701ee0752b6b15ad3771d9a"
+    },
+    {
+      "path": "resources/licenses/agent-base-7.1.4/package.json",
+      "sha256": "bbc1765e4ad2ead0e68c301c9614c6549cbafa46ceeee96f6465ff7b1fe286df"
+    },
+    {
       "path": "resources/licenses/ajv-8.20.0/LICENSE",
       "sha256": "a05350a88e318e4f5f2c2a1ff1e2e88daa4dd38e6e78b71cccae422bdc762cc3"
     },
@@ -338,12 +370,32 @@
       "sha256": "450a668b715546766ff676e8bfd207bd0b507bcc2dfa7229d0fc6f1da830c3d6"
     },
     {
+      "path": "resources/licenses/base64-js-1.5.1/LICENSE",
+      "sha256": "5b37224c080cdcc97c871ada971c224e9926370fe74f11b539aa1cf9f3b1aca1"
+    },
+    {
+      "path": "resources/licenses/base64-js-1.5.1/package.json",
+      "sha256": "0a9fbb94d41681f895f5978b31de22bacf8da1eea98659f239b986039ced6b68"
+    },
+    {
       "path": "resources/licenses/better-sqlite3-13.0.3/LICENSE",
       "sha256": "09856b52897c91ab67e7456ef43067019f31dfd3b87fda72e655736b1ebdee55"
     },
     {
       "path": "resources/licenses/better-sqlite3-13.0.3/package.json",
       "sha256": "863ca75d385e5f4e3c92b10880c01c1a748cf4ec75d0e080f636751bacac2fbd"
+    },
+    {
+      "path": "resources/licenses/bignumber.js-9.3.1/package.json",
+      "sha256": "2037a799a77a33b1ad5a217cf28c4ad7fdf37ae83321e1e046d415969733c771"
+    },
+    {
+      "path": "resources/licenses/buffer-equal-constant-time-1.0.1/LICENSE.txt",
+      "sha256": "751d0e80fb5c828f8c3de198cc760e1e05377e47c8263ab6ee2f10cdc19ba658"
+    },
+    {
+      "path": "resources/licenses/buffer-equal-constant-time-1.0.1/package.json",
+      "sha256": "5395226cc17fdb2d139c53683066c1415d98e9f9b601813e8cec92e2e60fecb9"
     },
     {
       "path": "resources/licenses/clsx-2.1.1/license",
@@ -370,6 +422,18 @@
       "sha256": "16722a98aca743c504a2c58d9f98d262caee96315485ccbc51d1ae15b8fe6484"
     },
     {
+      "path": "resources/licenses/data-uri-to-buffer-4.0.1/package.json",
+      "sha256": "f23d3c5af24eb22f282bbb9f285a234f3945f665fc31ea763685d53e2c9ec029"
+    },
+    {
+      "path": "resources/licenses/debug-4.4.3/LICENSE",
+      "sha256": "3a61c6c96caf5c1d9b623fb9b04c822b783dfcb78aa7e49c76a3f643e6ed7f95"
+    },
+    {
+      "path": "resources/licenses/debug-4.4.3/package.json",
+      "sha256": "4d4fabca74c1d40ae6dc65c527b825c350b0328340bf715ae20c01c088445f1a"
+    },
+    {
       "path": "resources/licenses/dequal-2.0.3/license",
       "sha256": "306fa513e39b23a6e8747520de761809d206b99800ef41907b530226574c59ae"
     },
@@ -394,12 +458,28 @@
       "sha256": "e537052b4a3636bed6fa562ec351e242382bc58936d2c17cadce121a01a2d9e5"
     },
     {
+      "path": "resources/licenses/ecdsa-sig-formatter-1.0.11/LICENSE",
+      "sha256": "50a6b24f8defc31a078aa9799a91d776f83948071574854f12473362aee74d0d"
+    },
+    {
+      "path": "resources/licenses/ecdsa-sig-formatter-1.0.11/package.json",
+      "sha256": "b4a9e25876228f778c72a69453f4a446adc1030697c4ca6f08c0977ad488b9a0"
+    },
+    {
       "path": "resources/licenses/entities-4.5.0/LICENSE",
       "sha256": "cb992345949ccd6e8394b2cd6c465f7b897c864f845937dbf64e8997f389e164"
     },
     {
       "path": "resources/licenses/entities-4.5.0/package.json",
       "sha256": "5aafc7f3315a68a5af86727c71a8757b21bc8f51b0ae58770daa8853df42df38"
+    },
+    {
+      "path": "resources/licenses/extend-3.0.2/LICENSE",
+      "sha256": "97af7428f93afbab9bf79cd09254da1357161794f4255eb1b4599f04dd2d2e7c"
+    },
+    {
+      "path": "resources/licenses/extend-3.0.2/package.json",
+      "sha256": "6855f40cfcaad5a26e2ac8996c475e81cdf22ce1ec4eb54b1ee4fbdb2e282517"
     },
     {
       "path": "resources/licenses/fast-deep-equal-3.1.3/LICENSE",
@@ -410,6 +490,14 @@
       "sha256": "a89fc50fa267a0f710d05a424be66535d5ae37e71949b4d4d51e69732a7f45a5"
     },
     {
+      "path": "resources/licenses/fast-sha256-1.3.0/LICENSE",
+      "sha256": "88d9b4eb60579c191ec391ca04c16130572d7eedc4a86daa58bf28c6e14c9bcd"
+    },
+    {
+      "path": "resources/licenses/fast-sha256-1.3.0/package.json",
+      "sha256": "fbe183a55a5bc936391d0498db66c2711181ef00905b2778eca9d34d02e478dd"
+    },
+    {
       "path": "resources/licenses/fast-uri-3.1.9/LICENSE",
       "sha256": "b010b0dfdfdb23d7396e03b82cd4621fc9bb8f95d6b0aea70b9c24e12074c786"
     },
@@ -418,12 +506,76 @@
       "sha256": "53a2f2c39d31d8a8939e2eb71c6add994cab2f5f72fa5318f53802fa8adf72f0"
     },
     {
+      "path": "resources/licenses/fetch-blob-3.2.0/LICENSE",
+      "sha256": "a5edccac92c3aa845694dcfaa72a0c098c1ae40d5ca6a37e4e59d778cf8e29bd"
+    },
+    {
+      "path": "resources/licenses/fetch-blob-3.2.0/package.json",
+      "sha256": "5d6c011ced893373d60f81e2bef12b82a326065d99311e8107203440cfd97240"
+    },
+    {
+      "path": "resources/licenses/formdata-polyfill-4.0.10/LICENSE",
+      "sha256": "435a6437e47e5e479942255680e7fbe5f333d55234ada1c35f6115ca641d5bb4"
+    },
+    {
+      "path": "resources/licenses/formdata-polyfill-4.0.10/package.json",
+      "sha256": "902e252287cea6e54e81e1412bf902a098037d5152edab9a7c2ed2cd8c9374de"
+    },
+    {
+      "path": "resources/licenses/gaxios-7.3.1/LICENSE",
+      "sha256": "cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30"
+    },
+    {
+      "path": "resources/licenses/gaxios-7.3.1/package.json",
+      "sha256": "2dfd7e73d20bd9f910ef5a5d9776a0fd52f6a5eb54859470aaeb62f751e70576"
+    },
+    {
+      "path": "resources/licenses/gcp-metadata-8.1.2/LICENSE",
+      "sha256": "cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30"
+    },
+    {
+      "path": "resources/licenses/gcp-metadata-8.1.2/package.json",
+      "sha256": "84f5e4c872d49c7695dbddd9f5930bf1f54222d0ec80b2bc0fdd5e1b999dfca7"
+    },
+    {
+      "path": "resources/licenses/google-auth-library-10.9.1/LICENSE",
+      "sha256": "cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30"
+    },
+    {
+      "path": "resources/licenses/google-auth-library-10.9.1/package.json",
+      "sha256": "71379808d4f316e7f23d8bbbd22625fb04ba63fd73faff4ef9752c1a89fa00d1"
+    },
+    {
+      "path": "resources/licenses/google-logging-utils-1.1.3/LICENSE",
+      "sha256": "cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30"
+    },
+    {
+      "path": "resources/licenses/google-logging-utils-1.1.3/package.json",
+      "sha256": "d0604ab6a5aad5affbaa00bc4849733b0d54bc799c73dbe2e7aa7c9556b5c8bb"
+    },
+    {
+      "path": "resources/licenses/has-flag-4.0.0/license",
+      "sha256": "48da2f39e100d4085767e94966b43f4fa95ff6a0698fba57ed460914e35f94a0"
+    },
+    {
+      "path": "resources/licenses/has-flag-4.0.0/package.json",
+      "sha256": "1afe2b306af2557909bb2b9a1157e4246743c433d027b15d03abaa3a734f26da"
+    },
+    {
       "path": "resources/licenses/hono-4.13.18/LICENSE",
       "sha256": "a6ab98e5c77b9070c443eaff2ff81034a6f8cc05a7524d5098eb0f24defa0115"
     },
     {
       "path": "resources/licenses/hono-4.13.18/package.json",
       "sha256": "c79709b2d394aa3b32df3e55bf5237e11f8b61a40ac99a7f97dc5b8a3f7d8b1c"
+    },
+    {
+      "path": "resources/licenses/https-proxy-agent-7.0.6/LICENSE",
+      "sha256": "8d8c55319c7729d57be811c747452636688d54f19701ee0752b6b15ad3771d9a"
+    },
+    {
+      "path": "resources/licenses/https-proxy-agent-7.0.6/package.json",
+      "sha256": "30461b0f287a32e43ac3914dc48904fca2f73c107d4112f176d21144866e3cb6"
     },
     {
       "path": "resources/licenses/isexe-2.0.0/LICENSE",
@@ -442,12 +594,36 @@
       "sha256": "a69b871727fdabc11d44cdf4aee56e00741b38ff1c11754e45010cce7460fcb9"
     },
     {
+      "path": "resources/licenses/json-bigint-1.0.0/LICENSE",
+      "sha256": "def82c085d05e795fe6a9cb5b70c48e022212355afc0e91d4de047cade28df06"
+    },
+    {
+      "path": "resources/licenses/json-bigint-1.0.0/package.json",
+      "sha256": "a185849689aae612d8a6a9e231fbdc1dd4be30575047c02bcf702a4f00307712"
+    },
+    {
       "path": "resources/licenses/json-schema-traverse-1.0.0/LICENSE",
       "sha256": "7bf9b2de73a6b356761c948d0e9eeb4be6c1270bd04c79cd489c1e400ffdfc1a"
     },
     {
       "path": "resources/licenses/json-schema-traverse-1.0.0/package.json",
       "sha256": "4a81db2ceac47dcbda11dcce2bbaa4abe7111ca06905a0f6f040e243f5922806"
+    },
+    {
+      "path": "resources/licenses/jwa-2.0.1/LICENSE",
+      "sha256": "3320319f8a5f42bc4254e65471eca7a5ea4dc8c883c4c24b4868e36b14890bcf"
+    },
+    {
+      "path": "resources/licenses/jwa-2.0.1/package.json",
+      "sha256": "b41e8828afcfc88d703dd39df4df1e78bca7404cd00b9593351877bf95644dcf"
+    },
+    {
+      "path": "resources/licenses/jws-4.0.1/LICENSE",
+      "sha256": "3320319f8a5f42bc4254e65471eca7a5ea4dc8c883c4c24b4868e36b14890bcf"
+    },
+    {
+      "path": "resources/licenses/jws-4.0.1/package.json",
+      "sha256": "cdc3abab84ee4bc1cef7ca9732d8abfbcaf77faa4f000f3955b50062e4adf137"
     },
     {
       "path": "resources/licenses/linkify-it-5.0.2/LICENSE",
@@ -506,12 +682,52 @@
       "sha256": "08998ec17f77cbc3e63cb251bcce49378935c0807899a30622da7a7d23e795ea"
     },
     {
+      "path": "resources/licenses/ms-2.1.3/license.md",
+      "sha256": "1662fae9b5314d11cf51284e2dcd1f006a354f7343f08712a730fcff9a359801"
+    },
+    {
+      "path": "resources/licenses/ms-2.1.3/package.json",
+      "sha256": "e5e8f9ce482d96b23b325c9d0c74e589618a118e2a4e6bda2b306232d0bfdc79"
+    },
+    {
       "path": "resources/licenses/node-addon-api-8.9.2/LICENSE.md",
       "sha256": "89024017b88a9f2b763f79b941a4f2db3b4428edfcacdc0b23866b2da633ad0c"
     },
     {
       "path": "resources/licenses/node-addon-api-8.9.2/package.json",
       "sha256": "94a1365d14f41919457663c06b5d69c71a240f12c06d0f692e97e2474c053897"
+    },
+    {
+      "path": "resources/licenses/node-domexception-1.0.0/LICENSE",
+      "sha256": "8ec1386f7f078b0c7cd25341cd80f332df902371cda9f40c10ec2b4007b420b7"
+    },
+    {
+      "path": "resources/licenses/node-domexception-1.0.0/package.json",
+      "sha256": "d05c3d51d90e6a68486faf1f52017e86b85945aa827544fbc50ca29c0b87c85d"
+    },
+    {
+      "path": "resources/licenses/node-fetch-3.3.2/LICENSE.md",
+      "sha256": "3e2c11dcf3f17ab585baab8faba54772d7872f1c6e026022acd4b4006665efb0"
+    },
+    {
+      "path": "resources/licenses/node-fetch-3.3.2/package.json",
+      "sha256": "a4e30bc7f57598e0b3a7fd3a5e9da73b8b98462791f74a29a7b0345b404544f1"
+    },
+    {
+      "path": "resources/licenses/openai-7.59.0/LICENSE",
+      "sha256": "636eb7d79da9bb6d515a4b3fd417aa26679eb3cf16396ddab4bc55fa74e616e4"
+    },
+    {
+      "path": "resources/licenses/openai-7.59.0/package.json",
+      "sha256": "d3fba181d1020824f0b40f239b26e34750f4da13690ae25456fddfca3435bcba"
+    },
+    {
+      "path": "resources/licenses/p-retry-4.6.2/license",
+      "sha256": "48da2f39e100d4085767e94966b43f4fa95ff6a0698fba57ed460914e35f94a0"
+    },
+    {
+      "path": "resources/licenses/p-retry-4.6.2/package.json",
+      "sha256": "47a1c056970dd56e3abe6ca86a01bd3795c9c87eceee1d64cc26ff88793e4c56"
     },
     {
       "path": "resources/licenses/partial-json-0.1.7/LICENSE",
@@ -582,6 +798,22 @@
       "sha256": "8db9c7406d768a04c7996620f6f2029141e4e2975dee14d4a89474c813ec560f"
     },
     {
+      "path": "resources/licenses/retry-0.13.1/License",
+      "sha256": "01ad164273e8e095abc9dbd1c21e194594a671af7d528cb43ee7b4c903ba7da3"
+    },
+    {
+      "path": "resources/licenses/retry-0.13.1/package.json",
+      "sha256": "3206f9928833703edb0e6d156814b7b34a9f13146a787e636ad643f02f692a0a"
+    },
+    {
+      "path": "resources/licenses/safe-buffer-5.2.1/LICENSE",
+      "sha256": "c7cc929b57080f4b9d0c6cf57669f0463fc5b39906344dfc8d3bc43426b30eac"
+    },
+    {
+      "path": "resources/licenses/safe-buffer-5.2.1/package.json",
+      "sha256": "23203b8d2b1ef70dcf7d0a7f7d2acc2287cddc92d93fd0f05deb6f1ee35a2d75"
+    },
+    {
       "path": "resources/licenses/scheduler-0.27.0/LICENSE",
       "sha256": "da6d3703ed11cbe42bd212c725957c98da23cbff1998c05fa4b3d976d1a58e93"
     },
@@ -614,6 +846,18 @@
       "sha256": "10761d374ebf0f8568a4b6868f005eb4c547ceef005d2ac2193fe1b279b73ee8"
     },
     {
+      "path": "resources/licenses/standardwebhooks-1.1.1/package.json",
+      "sha256": "083df28874fae8ff92e0838b4c993b8ac908975720bbc66669cfea25edb969b7"
+    },
+    {
+      "path": "resources/licenses/supports-color-7.2.0/license",
+      "sha256": "48da2f39e100d4085767e94966b43f4fa95ff6a0698fba57ed460914e35f94a0"
+    },
+    {
+      "path": "resources/licenses/supports-color-7.2.0/package.json",
+      "sha256": "793377b3257015669f682e9f6459c3717a172e8b1a39322d57521259927e7367"
+    },
+    {
       "path": "resources/licenses/typebox-1.3.27/license",
       "sha256": "e8a7cc256941a26ba8234f04390165243a4d42f74fd6491934140605bf7eae2d"
     },
@@ -638,12 +882,28 @@
       "sha256": "82619f5cb46a07827c56725f6ebfe40d48f2e9026e4f705e4afb5929e0f86842"
     },
     {
+      "path": "resources/licenses/web-streams-polyfill-3.3.3/LICENSE",
+      "sha256": "81008a3fb78f69f3c4a72a9e005c8582342ab62864371b3ab8e1b6af9041e080"
+    },
+    {
+      "path": "resources/licenses/web-streams-polyfill-3.3.3/package.json",
+      "sha256": "4d139a479c271b01c098941956a99ff178dc0b3703bad3b1318922b1eabd70d6"
+    },
+    {
       "path": "resources/licenses/which-2.0.2/LICENSE",
       "sha256": "4ec3d4c66cd87f5c8d8ad911b10f99bf27cb00cdfcff82621956e379186b016b"
     },
     {
       "path": "resources/licenses/which-2.0.2/package.json",
       "sha256": "afae8e41c92d462a555c10fa11c8c8c22016c02d0517fbea4fdfd7081be011cb"
+    },
+    {
+      "path": "resources/licenses/ws-8.22.2/LICENSE",
+      "sha256": "2b29dcfe0d6471f7e8c92c5fb38c9f93edee10330937055440192f1832b1ecef"
+    },
+    {
+      "path": "resources/licenses/ws-8.22.2/package.json",
+      "sha256": "c912ef7cab6e23e401155eda6e72c9519dbb9489e8a5b5726018746f593cca28"
     },
     {
       "path": "resources/licenses/zod-3.25.76+exosurface.1/LICENSE",

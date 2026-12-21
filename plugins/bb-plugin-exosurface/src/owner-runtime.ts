@@ -4,6 +4,7 @@ import { mkdirSync, chmodSync, existsSync } from 'node:fs';
 import { join } from 'node:path';
 import { layout, type Config } from './config.ts';
 import { childEnv } from './env.ts';
+import { compactionEnv } from './compaction-launch.ts';
 import { validatePrompt } from './input.ts';
 import { PiRpc, type PiEvent } from './pi-rpc.ts';
 import { fileURLToPath } from 'node:url';
@@ -56,7 +57,7 @@ export async function startOwner(config: Config) {
     '-e', fileURLToPath(new URL(import.meta.url.endsWith('.ts') ? './compaction-point.ts' : './compaction-point.js', import.meta.url)), '--optchat-profile', config.profile,
     '--provider', config.models.main.provider, '--model', config.models.main.model, '--thinking', config.models.main.thinking,
     '--session', sessionFile], config.vault,
-    childEnv({ OPTCHAT_HOME: l.optchatHome, PI_CODING_AGENT_DIR: config.agentDir, PI_TELEMETRY: '0', EXO_PAGE_STATE: config.stateDir }),
+    childEnv({ OPTCHAT_HOME: l.optchatHome, PI_CODING_AGENT_DIR: config.agentDir, PI_TELEMETRY: '0', EXO_PAGE_STATE: config.stateDir, ...compactionEnv(config.models.main.model) }),
     e => {
       const text = assistantText(e);
       if (text !== undefined) {

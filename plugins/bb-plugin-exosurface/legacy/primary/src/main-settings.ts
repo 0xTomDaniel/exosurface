@@ -1,4 +1,5 @@
 import { createHash } from 'node:crypto';
+import { getBuiltinProviders } from '@earendil-works/pi-ai/providers/all';
 import { parse } from 'smol-toml';
 import { z } from 'zod';
 import { readFileSync, existsSync } from 'node:fs';
@@ -28,9 +29,11 @@ const settings = z.strictObject({
   }).optional(),
   providers: z.record(name, provider).optional(),
 });
-// A model's compaction point, keyed vendor/model (spec model-routing #compaction): shipped in defaults.toml.
+// A model's compaction point, keyed vendor/model (spec model-routing #compaction): shipped in defaults.toml, set or
+// replaced per machine in exosurface.toml (#compact-personal).
 const shipped = settings.extend({
-  compaction: z.record(name.refine(v => /^[^/]+\/[^/].*$/.test(v)), z.int().positive()).optional(),
+  // The vendor is one Pi knows (an unknown reference otherwise); the model ID is not restricted.
+  compaction: z.record(name.refine(v => /^[^/]+\/[^/].*$/.test(v) && (getBuiltinProviders() as string[]).includes(v.slice(0, v.indexOf('/')))), z.int().positive()).optional(),
 });
 function decode<S extends z.ZodType>(source: string, file: string, schema: S): z.output<S> {
   let data: unknown;
@@ -40,19 +43,19 @@ function decode<S extends z.ZodType>(source: string, file: string, schema: S): z
   return result.data;
 }
 /** Each model's point by its Pi model ID, whatever provider serves it; also by its whole key, for IDs that carry the vendor. */
-function resolveCompaction(defaults: string) {
-  const points = new Map<string, number>();
-  // #371 layers the personal file's points here, as resolveMain layers the main choice.
-  for (const [key, point] of Object.entries(decode(defaults, 'defaults.toml', shipped).compaction ?? {})) {
+function resolveCompaction(defaults: string, personal: string) {
+  const points = new Map<string, number>(), own = decode(personal, 'exosurface.toml', shipped).compaction ?? {};
+  // A personal point replaces the shipped one under the same key, as resolveMain layers the main choice.
+  for (const [key, point] of Object.entries({ ...decode(defaults, 'defaults.toml', shipped).compaction, ...own })) {
     const model = key.slice(key.indexOf('/') + 1);
-    if (points.has(model)) throw Error('Conflicting compaction points for ' + model + ' in defaults.toml');
+    if (points.has(model)) throw Error('Conflicting compaction points for ' + model + (Object.hasOwn(own, key) ? ': compaction.' + key + ' in exosurface.toml' : ' in defaults.toml'));
     points.set(model, point).set(key, point);
   }
   return points;
 }
 function resolveMain(defaults: string, personal: string) {
-  const base = decode(defaults, 'defaults.toml', shipped), own = decode(personal, 'exosurface.toml', settings);
-  resolveCompaction(defaults);
+  const base = decode(defaults, 'defaults.toml', shipped), own = decode(personal, 'exosurface.toml', shipped);
+  resolveCompaction(defaults, personal);
   const main = choice.parse({ ...base.models?.main, ...own.models?.main });
   const routes = { ...base.models?.routes, ...own.models?.routes };
   const providers = { ...base.providers, ...own.providers };
@@ -78,5 +81,6 @@ export function readMain(root: string) {
 }
 /** The point a Pi model compacts at, in tokens, or undefined when it has none. Throws the configuration error, as readMain. */
 export function compactionPoint(root: string, model: string) {
-  return resolveCompaction(read(root).defaults).get(model);
+  const { defaults, personal } = read(root);
+  return resolveCompaction(defaults, personal).get(model);
 }
