@@ -2,9 +2,8 @@
 model = "claude-opus-5-5"
 thinking = "high"
 
-# Where each model's Pi agents compact, in tokens, keyed by the model's own vendor and Pi model ID, whatever provider
-# serves it (spec model-routing, "Where each model compacts"). Astra's 272K is a pricing line, not a target: its point
-# leaves 32,000 tokens for one turn's tool results to land past a turn-end check and stay under it.
+# Compaction points in tokens: docs/specs/model-routing.spec.html#compaction. Astra's is 272,000 less a 32,000-token
+# margin for one turn's tool results.
 [compaction]
 "openai/gpt-6.3-astra" = 240000
 "anthropic/claude-opus-5-5" = 367000
