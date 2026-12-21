@@ -19,6 +19,7 @@
 <p data-user-story data-anchor="story-choose" data-user-facing="true" data-guided-journey="no">As an Exo owner, I want to choose the main model and thinking level without rebuilding Exo or relying on BB.</p>
 <p data-user-story data-anchor="story-route" data-user-facing="true" data-guided-journey="no">As an Exo owner, I want to name my API and signed-in providers and order them separately for each model.</p>
 <p data-user-story data-anchor="story-safe" data-user-facing="true" data-guided-journey="no">As an Exo owner, I want to know who handled my turn and stop safely rather than change models or duplicate work.</p>
+<p data-user-story data-anchor="story-compact" data-user-facing="true" data-guided-journey="no">As an Exo owner, I want each Exo agent to compact its context at its model's own operating point, so a long surface does not carry a whole context window into every turn.</p>
 </section>
 <section data-spec-section="acceptance" data-acceptance-scope="traceability" data-anchor="acceptance">
 <h2>Acceptance criteria</h2>
@@ -40,10 +41,13 @@
 <p data-acceptance-criterion data-anchor="acceptance-exhausted" data-story="story-safe"><span data-acceptance-scenario>Given an Exo owner with a route whose providers are all unavailable, When the owner sends a message,</span> <span data-acceptance-observable>Then Exo reports the attempted names and reasons without secrets or an unlisted attempt.</span></p>
 <p data-acceptance-criterion data-anchor="acceptance-partial" data-story="story-safe"><span data-acceptance-scenario>Given an Exo owner with a provider that disconnects after starting a reply, When the owner sends a message,</span> <span data-acceptance-observable>Then Exo reports the interrupted turn without replaying it.</span></p>
 <p data-acceptance-criterion data-anchor="acceptance-refusal" data-story="story-safe"><span data-acceptance-scenario>Given an Exo owner with a provider that declines the request on policy grounds, When the owner sends a message,</span> <span data-acceptance-observable>Then the refusal stands without another provider receiving the request.</span></p>
+<p data-acceptance-criterion data-anchor="acceptance-compact-point" data-story="story-compact"><span data-acceptance-scenario>Given an Exo owner on a model whose shipped compaction point sits below its context window, with no personal compaction setting, When the owner works on one surface until its context passes that point,</span> <span data-acceptance-observable>Then Exo compacts the surface's context at that point, not at the window, and the surface keeps its history.</span></p>
+<p data-acceptance-criterion data-anchor="acceptance-compact-override" data-story="story-compact"><span data-acceptance-scenario>Given an Exo owner with a personal compaction point for the chosen model, When the owner restarts Exo then works on one surface until its context passes that point,</span> <span data-acceptance-observable>Then Exo compacts the surface's context at the personal point, not the shipped one.</span></p>
+<p data-acceptance-criterion data-anchor="acceptance-compact-unlisted" data-story="story-compact"><span data-acceptance-scenario>Given an Exo owner on a model with no compaction point, When the owner starts Exo,</span> <span data-acceptance-observable>Then Exo's diagnostics name the model as having no compaction point, and Pi compacts where it would without Exo.</span></p>
 </section>
 <section data-spec-section="modular-boundaries" data-anchor="modular-boundaries">
 <h2>Modular boundaries</h2>
-<p data-modular-boundary data-anchor="boundary-settings"><span data-boundary-responsibility>Installation settings own provider names, definitions and order.</span> <span data-boundary-seam>Callers ask for the main choice and its ordered providers.</span> <span data-boundary-dependency>Direction is self-contained: settings depend on shipped and personal TOML, never on BB.</span> <span data-boundary-scope>They return a complete route or an actionable configuration error.</span></p>
+<p data-modular-boundary data-anchor="boundary-settings"><span data-boundary-responsibility>Installation settings own provider names, definitions and order, and each model's compaction point.</span> <span data-boundary-seam>Callers ask for the main choice and its ordered providers, or for a model's compaction point.</span> <span data-boundary-dependency>Direction is self-contained: settings depend on shipped and personal TOML, never on BB.</span> <span data-boundary-scope>They return a complete route or an actionable configuration error.</span></p>
 <p data-modular-boundary data-anchor="boundary-turn"><span data-boundary-responsibility>Exo owns selection and safe fallback for a main turn.</span> <span data-boundary-seam>Clients submit work on a surface and receive a result or failure with provider diagnostics.</span> <span data-boundary-dependency>Direction is external-provider: Exo resolves installation settings and relies on Pi for authentication, execution and confirmation.</span> <span data-boundary-scope>Only the main conversation is routed, not naming, compaction or subagent work.</span></p>
 </section>
 <section data-anchor="settings">
@@ -83,6 +87,23 @@ pi_provider = "openai"</code></pre>
 <tr data-anchor="done"><td>Success</td><td>Identify the serving provider by its friendly name in the turn’s diagnostics. Keep the same surface and history.</td></tr>
 <tr data-anchor="fail"><td>No eligible name left or any other failure</td><td>Stop with the reason and attempted names. Never guess a provider.</td></tr>
 </tbody></table></div>
+</section>
+<section data-anchor="compaction">
+<h2>Where each model compacts</h2>
+<p data-anchor="compact-key">A compaction point belongs to a model, named by its own vendor and Pi model ID, such as <code>anthropic/claude-opus-5-5</code>, never by the provider name, endpoint or proxy that serves it.</p>
+<div class="table-scroll"><table data-anchor="compact-shipped">
+<thead><tr><th>Model</th><th>Shipped compaction point</th></tr></thead>
+<tbody>
+<tr><td><code>openai/gpt-6.3-astra</code></td><td>Under 272K tokens, with room for one turn's tool results: 272K is a pricing line, not a target</td></tr>
+<tr><td><code>anthropic/claude-opus-5-5</code></td><td>367K tokens</td></tr>
+<tr><td><code>google/gemini-4-neon</code></td><td>512K tokens</td></tr>
+</tbody></table></div>
+<p data-anchor="compact-agents">Every Pi agent Exo starts that keeps a conversation across turns compacts at its model's point; Pi still does the compaction itself. A one-shot helper with no session, such as naming, has nothing to compact.</p>
+<p data-anchor="compact-personal">Personal settings set or replace a model's point after restarting Exo, as for the main choice. A point that is not a positive whole number of tokens is a configuration error.</p>
+<pre data-anchor="compact-toml"><code>[compaction]
+"anthropic/claude-opus-5-5" = 300000
+"openai/gpt-6.2-sol" = 200000</code></pre>
+<p data-anchor="compact-none">A model with no point compacts where Pi would without Exo, and Exo's diagnostics say so for that model.</p>
 </section>
 <section data-anchor="scope"><h2>Outside this contract</h2>
 <p data-anchor="limits">No model fallback, picker redesign, setup wizard, new shared service or migration of unrelated JSON settings.</p>

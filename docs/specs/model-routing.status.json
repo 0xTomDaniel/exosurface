@@ -164,6 +164,18 @@
       "tests": [
         "plugins/bb-plugin-exosurface/test/native-routing.test.ts"
       ]
+    },
+    "acceptance-compact-point": {
+      "status": "planned",
+      "pr": null
+    },
+    "acceptance-compact-override": {
+      "status": "planned",
+      "pr": null
+    },
+    "acceptance-compact-unlisted": {
+      "status": "planned",
+      "pr": null
     }
   }
 }

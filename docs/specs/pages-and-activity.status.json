@@ -310,6 +310,10 @@
         "plugins/bb-plugin-exosurface/test/live-activity.test.ts"
       ]
     },
+    "acceptance-live-activity-compacting": {
+      "status": "planned",
+      "pr": null
+    },
     "acceptance-one-tab": {
       "status": "built",
       "pr": 133,
