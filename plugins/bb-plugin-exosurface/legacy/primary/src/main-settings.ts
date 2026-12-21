@@ -28,15 +28,31 @@ const settings = z.strictObject({
   }).optional(),
   providers: z.record(name, provider).optional(),
 });
-function decode(source: string, file: string) {
+// A model's compaction point, keyed vendor/model (spec model-routing #compaction): shipped in defaults.toml.
+const shipped = settings.extend({
+  compaction: z.record(name.refine(v => /^[^/]+\/[^/].*$/.test(v)), z.int().positive()).optional(),
+});
+function decode<S extends z.ZodType>(source: string, file: string, schema: S): z.output<S> {
   let data: unknown;
   try { data = parse(source); } catch { throw Error('Malformed TOML in ' + file); }
-  const result = settings.safeParse(data);
+  const result = schema.safeParse(data);
   if (!result.success) throw Error('Invalid ' + (result.error.issues[0]?.path.join('.') ?? 'settings') + ' in ' + file);
   return result.data;
 }
+/** Each model's point by its Pi model ID, whatever provider serves it; also by its whole key, for IDs that carry the vendor. */
+function resolveCompaction(defaults: string) {
+  const points = new Map<string, number>();
+  // #371 layers the personal file's points here, as resolveMain layers the main choice.
+  for (const [key, point] of Object.entries(decode(defaults, 'defaults.toml', shipped).compaction ?? {})) {
+    const model = key.slice(key.indexOf('/') + 1);
+    if (points.has(model)) throw Error('Conflicting compaction points for ' + model + ' in defaults.toml');
+    points.set(model, point).set(key, point);
+  }
+  return points;
+}
 function resolveMain(defaults: string, personal: string) {
-  const base = decode(defaults, 'defaults.toml'), own = decode(personal, 'exosurface.toml');
+  const base = decode(defaults, 'defaults.toml', shipped), own = decode(personal, 'exosurface.toml', settings);
+  resolveCompaction(defaults);
   const main = choice.parse({ ...base.models?.main, ...own.models?.main });
   const routes = { ...base.models?.routes, ...own.models?.routes };
   const providers = { ...base.providers, ...own.providers };
@@ -50,9 +66,17 @@ function resolveMain(defaults: string, personal: string) {
   return { ...main, route, api };
 }
 export type Main = ReturnType<typeof resolveMain>;
-export function readMain(root: string) {
+function read(root: string) {
   const packaged = join(root,'resources/config/defaults.toml');
   const defaults = readFileSync(existsSync(packaged) ? packaged : join(root,'../../config/defaults.toml'),'utf8');
   const file = join(homedir(),'.config/exo/exosurface.toml');
-  return resolveMain(defaults, existsSync(file) ? readFileSync(file,'utf8') : '');
+  return { defaults, personal: existsSync(file) ? readFileSync(file,'utf8') : '' };
+}
+export function readMain(root: string) {
+  const { defaults, personal } = read(root);
+  return resolveMain(defaults, personal);
+}
+/** The point a Pi model compacts at, in tokens, or undefined when it has none. Throws the configuration error, as readMain. */
+export function compactionPoint(root: string, model: string) {
+  return resolveCompaction(read(root).defaults).get(model);
 }

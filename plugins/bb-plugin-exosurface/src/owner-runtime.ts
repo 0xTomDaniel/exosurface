@@ -52,7 +52,8 @@ export async function startOwner(config: Config) {
   const state = (error?: string) => { save(l.ownerState, { ready: !error, status: error ? 'failed' : 'owner-running', busy, ...(error ? { error } : {}) }); };
   const sessionFile = join(l.sessions, 'main.jsonl');
   mkdirSync(l.sessions, { recursive: true, mode: 0o700 });
-  const pi = new PiRpc(config.piCli, ['--no-extensions', '-e', config.optchat, '-e', fileURLToPath(new URL(import.meta.url.endsWith('.ts') ? './page-tools.ts' : './page-tools.js', import.meta.url)), '--optchat-profile', config.profile,
+  const pi = new PiRpc(config.piCli, ['--no-extensions', '-e', config.optchat, '-e', fileURLToPath(new URL(import.meta.url.endsWith('.ts') ? './page-tools.ts' : './page-tools.js', import.meta.url)),
+    '-e', fileURLToPath(new URL(import.meta.url.endsWith('.ts') ? './compaction-point.ts' : './compaction-point.js', import.meta.url)), '--optchat-profile', config.profile,
     '--provider', config.models.main.provider, '--model', config.models.main.model, '--thinking', config.models.main.thinking,
     '--session', sessionFile], config.vault,
     childEnv({ OPTCHAT_HOME: l.optchatHome, PI_CODING_AGENT_DIR: config.agentDir, PI_TELEMETRY: '0', EXO_PAGE_STATE: config.stateDir }),

@@ -48,7 +48,7 @@ export function runtimeLaunch(profile: string, threadId: string, sessionFile?: s
   const launchModel = primaryModelDefinition();
   const keys: NodeJS.ProcessEnv = {};
   for (const entry of main.route) if ('api_key_env' in entry) keys[entry.api_key_env] = process.env[entry.api_key_env];
-  const args = ['--approve', ...(surface ? ['-e', join(surface, 'dist/workspace-extension.js')] : []), '-e', join(SOURCE, 'dist/native-optchat.mts'), ...(surface ? ['-e', join(surface, 'dist/workspace-frame.js')] : []), '-e', join(SOURCE, 'dist/live.js'), ...(surface ? ['--skill', join(surface, 'resources/skills/exosurface')] : []), '--provider', launchModel.provider, '--model', launchModel.modelId, '--thinking', launchModel.thinking, '--session-dir', join(CANONICAL_HOME, 'pi-sessions')];
+  const args = ['--approve', ...(surface ? ['-e', join(surface, 'dist/workspace-extension.js')] : []), '-e', join(SOURCE, 'dist/native-optchat.mts'), ...(surface ? ['-e', join(surface, 'dist/workspace-frame.js')] : []), '-e', join(SOURCE, 'dist/live.js'), '-e', join(SOURCE, 'dist/compaction-point.js'), ...(surface ? ['--skill', join(surface, 'resources/skills/exosurface')] : []), '--provider', launchModel.provider, '--model', launchModel.modelId, '--thinking', launchModel.thinking, '--session-dir', join(CANONICAL_HOME, 'pi-sessions')];
   args.push('--optchat-profile', profile);
   if (sessionFile) args.push('--session', sessionFile);
   const fresh = freshCanonicalReceipt(HOME, CANONICAL_HOME, CANONICAL_PROFILE);

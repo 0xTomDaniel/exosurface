@@ -38,11 +38,11 @@ const ANSWERS = {
   [ASK.middle]: `archive: Survey middle | ${MIDDLE} | echo`, [ASK.quote]: `archive: Toast quote | ${PASSAGE_PHRASE} | tool`,
 };
 /** Pi's compaction settings for the fixture's agent folder: compact once the context passes 24,000 tokens: Exo's
- *  main route model's 128,000-token window (legacy/primary/src/main-stream.ts) less 104,000 reserved. The system prompt and
+ *  main route model's window, the fixture Opus's 200,000 tokens (legacy/primary/src/main-stream.ts reports the route's), less 176,000 reserved. The system prompt and
  *  tools are about 6,400, the long page draw and its read about 7,800 each: Pi's own count passes it as the read's turn
  *  ends, and Pi keeps only that turn's last reply (keepRecentTokens 1,000); after compaction the rest, the route message
  *  (about 3,100) and the middle's recovery (about 8,500) included, stays under it (about 19,000). */
-const COMPACTION = { enabled: true, reserveTokens: 104000, keepRecentTokens: 1000 };
+const COMPACTION = { enabled: true, reserveTokens: 176000, keepRecentTokens: 1000 };
 
 export const textOf = (m: PiMessage) => m.role === 'system' || m.role === 'user' || m.role === 'toolResult' ? (typeof m.content === 'string' ? m.content : m.content.map(p => p.type === 'text' ? p.text : '').join('')) : '';
 /** The person's latest message in a request: its last user message that is not the page state. */

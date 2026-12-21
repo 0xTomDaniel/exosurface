@@ -40,7 +40,7 @@ export type ModelRequest<Body> = { path: string; authorization?: string | undefi
 // validates the pinned Responses API shape before recording or answering it.
 export async function fakeModelHttp<Body extends { model: string }>(parse: (raw: string) => Body) {
   const requests: ModelRequest<Body>[] = [];
-  const state: { reply: string; fail?: number; hold?: boolean; partial?: boolean; failure?: string; failureType?: string; failureCode?: string; usage?: { input_tokens: number; output_tokens: number }; disconnect?: boolean; toolThenLimit?: boolean } = { reply: 'Fake name' };
+  const state: { reply: string; fail?: number; hold?: boolean; partial?: boolean; failure?: string; failureType?: string; failureCode?: string; usage?: { input_tokens: number; output_tokens: number }; disconnect?: boolean; toolThenLimit?: boolean; inputTokens?: number } = { reply: 'Fake name' };
   const held: (() => void)[] = [];
   const server: Server = createServer((req, res) => {
     let raw = '';
@@ -63,7 +63,7 @@ export async function fakeModelHttp<Body extends { model: string }>(parse: (raw:
         res.write('data: ' + JSON.stringify({ ...chunk, choices: [{ index: 0, delta: { role: 'assistant', content: text }, finish_reason: null }] }) + '\n\n');
         res.write('data: ' + JSON.stringify({ ...chunk, choices: [{ index: 0, delta: {}, finish_reason: 'stop' }] }) + '\n\ndata: [DONE]\n\n');
       } else if ((req.url ?? '').includes('/messages')) {
-        sse('message_start', { message: { id: 'msg_fake', type: 'message', role: 'assistant', model: body.model, content: [], stop_reason: null, usage: { input_tokens: 10, output_tokens: 0 } } });
+        sse('message_start', { message: { id: 'msg_fake', type: 'message', role: 'assistant', model: body.model, content: [], stop_reason: null, usage: { input_tokens: state.inputTokens ?? 10, output_tokens: 0 } } });
         sse('content_block_start', { index: 0, content_block: { type: 'text', text: '' } });
         sse('content_block_delta', { index: 0, delta: { type: 'text_delta', text } });
         sse('content_block_stop', { index: 0 });

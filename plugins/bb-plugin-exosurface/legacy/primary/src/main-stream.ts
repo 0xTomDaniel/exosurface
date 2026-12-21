@@ -131,10 +131,15 @@ export function registerMain(pi: ExtensionAPI, main: Main) {
   let locked: number | undefined;
   let stopped = false;
   let attempts: string[] = [];
-  pi.on('session_start', (_event, context) => { ctx = context; });
+  pi.on('session_start', (_event, context) => {
+    ctx = context;
+    // Report the served model's window, so Pi compacts where it would on that model: the smallest the route's Pi models know.
+    const windows = providers.flatMap(provider => context.modelRegistry.find(provider, main.model)?.contextWindow ?? []);
+    if (windows.length) pi.registerProvider('exo-main', { ...dispatch, models: [{ ...model, contextWindow: Math.min(...windows) }] });
+  });
   pi.on('agent_settled', () => { locked = undefined; stopped = false; attempts = []; });
   pi.on('cache_warming_decision', () => ({ action: 'stop' as const }));
-  pi.registerProvider('exo-main', {
+  const dispatch: Parameters<ExtensionAPI['registerProvider']>[1] = {
     api: main.api, apiKey: 'local-dispatch', baseUrl: 'http://127.0.0.1', models: [model],
     streamSimple(selected, context, options) {
       const output = createAssistantMessageEventStream();
@@ -256,5 +261,6 @@ export function registerMain(pi: ExtensionAPI, main: Main) {
       void run().catch(() => { stop(active + 'Pi request interrupted'); });
       return output;
     },
-  });
+  };
+  pi.registerProvider('exo-main', dispatch);
 }
