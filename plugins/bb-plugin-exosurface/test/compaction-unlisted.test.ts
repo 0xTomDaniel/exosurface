@@ -2,15 +2,14 @@
 // model" (test/compaction-point.ts).
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { POINT, UNLISTED, piPoint, run } from './compaction-point.ts';
+import { UNLISTED, run } from './compaction-point.ts';
 
 void test('model-routing#acceptance-compact-unlisted: a model with no point is named in the diagnostics and compacts at Pi\'s own point', async () => {
-  // Past any shipped point (Opus's 367,000) Exo does nothing; past Pi's own (window less reserve, 983,616) Pi compacts.
-  const own = piPoint(UNLISTED);
-  const runs = await run({ model: UNLISTED, usage: { under: (POINT ?? 0) + 3_000, over: own + 5_000, after: 2_000 } });
+  // Past a shipped point (Opus's) Exo does nothing for this model; past Pi's own (window less its reserve) Pi compacts.
+  const runs = (await run({ stands: [UNLISTED] }))[0]?.runs ?? [];
   assert.equal(runs.length, 2, 'the primary surface and a new one');
   for (const r of runs) {
-    assert.match(r.diagnostic ?? '', new RegExp(UNLISTED + ' has no compaction point'), r.surface);
+    assert.match(r.diagnostic ?? '', new RegExp(UNLISTED.key.slice(UNLISTED.key.indexOf('/') + 1) + ' has no compaction point'), r.surface);
     // Pi checks its own point as each run ends; the surface's turn is the reply and its two page corrections, each run
     // reported over the point by the stand-in, so Pi may compact more than once there. Under it: none; after: no more.
     const [under, over, after] = r.compactionsAfter;

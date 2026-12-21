@@ -1,9 +1,8 @@
-// Exo's compaction point (#370, spec model-routing "Where each model compacts"): Pi's trigger-compact pattern
-// (pi-coding-agent examples/extensions/trigger-compact.ts). As a turn ends past its model's point, ask Pi to compact;
-// Pi does the compaction. The point is the model's resolved setting (legacy/primary/src/main-settings.ts), never a
-// number here; a model with none compacts where Pi would, and the surface's diagnostics (its feedback status, as
-// model-routing's configuration diagnostics) name that model (#371). Loaded by every Exo launch that keeps a session
-// (legacy/primary/src/runtime.ts, src/owner-runtime.ts); kept apart so the kit's own extension can replace it.
+// Exo's compaction point (#370; rule: docs/specs/model-routing.spec.html#compaction), after Pi's trigger-compact example
+// (pi-coding-agent examples/extensions/trigger-compact.ts). The point comes from legacy/primary/src/main-settings.ts.
+// A model with none gets a diagnostics line in its surface's feedback statuses, as model-routing's configuration
+// diagnostics (#371; rule: docs/specs/model-routing.spec.html#compact-none).
+// Loaded by legacy/primary/src/runtime.ts and src/owner-runtime.ts; kept apart so the kit's own extension can replace it.
 // Built bundled to dist/compaction-point.js (build.mjs): the owner graph loads it by path, never imports it.
 import type { ExtensionAPI, ExtensionContext } from '@earendil-works/pi-coding-agent';
 import { compactionPoint } from '../legacy/primary/src/main-settings.ts';

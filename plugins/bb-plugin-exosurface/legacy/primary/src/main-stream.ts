@@ -117,14 +117,17 @@ export function registerMain(pi: ExtensionAPI, main: Main) {
   const model = { id: main.model, name: main.model, reasoning: true, input: ['text','image'] as ('text'|'image')[],
     thinkingLevelMap: { xhigh: 'xhigh', max: 'max' }, contextWindow: 128000, maxTokens: 8192,
     cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 } };
+  // Providers whose model carries a Pi catalog's window: a Pi provider's own, or a named API's borrowed below.
+  const catalogued = new Set<string>();
   const providers = main.route.map(entry => {
-    if ('pi_provider' in entry) return entry.pi_provider;
+    if ('pi_provider' in entry) { catalogued.add(entry.pi_provider); return entry.pi_provider; }
     const provider = 'exo-main-api-' + createHash('sha256').update(entry.name).digest('hex').slice(0, 24);
     // Borrow only the installed Pi catalog's capabilities, never its endpoint or auth.
     const known = entry.api === 'anthropic-messages' ? Object.values(ANTHROPIC_MODELS).find(m => m.id === main.model) : undefined;
     const physical = known ? { ...model, maxTokens: known.maxTokens, contextWindow: known.contextWindow,
       thinkingLevelMap: known.thinkingLevelMap, reasoning: known.reasoning, compat: known.compat } : model;
     pi.registerProvider(provider, { api: entry.api, baseUrl: entry.base_url, apiKey: '$' + entry.api_key_env, models: [physical] });
+    if (known) catalogued.add(provider);
     return provider;
   });
   let ctx: ExtensionContext | undefined;
@@ -134,7 +137,10 @@ export function registerMain(pi: ExtensionAPI, main: Main) {
   pi.on('session_start', (_event, context) => {
     ctx = context;
     // Report the served model's window, so Pi compacts where it would on that model: the smallest the route's Pi models know.
-    const windows = providers.flatMap(provider => context.modelRegistry.find(provider, main.model)?.contextWindow ?? []);
+    // A named API with no borrowed model takes the Pi catalog's windows for the model ID, whatever API it speaks.
+    const registry = context.modelRegistry;
+    const catalog = registry.getAll().filter(m => m.id === main.model && !m.provider.startsWith('exo-main'));
+    const windows = providers.flatMap(provider => (catalogued.has(provider) ? [registry.find(provider, main.model)] : catalog).flatMap(m => m?.contextWindow ?? []));
     if (windows.length) pi.registerProvider('exo-main', { ...dispatch, models: [{ ...model, contextWindow: Math.min(...windows) }] });
   });
   pi.on('agent_settled', () => { locked = undefined; stopped = false; attempts = []; });
