@@ -1,16 +1,23 @@
 // Exo's compaction point (#370; rule: docs/specs/model-routing.spec.html#compaction), after Pi's trigger-compact example
-// (pi-coding-agent examples/extensions/trigger-compact.ts). The point comes from legacy/primary/src/main-settings.ts.
+// (pi-coding-agent examples/extensions/trigger-compact.ts). The point is the launched model's resolved value, as its
+// launcher passes it (src/compaction-launch.ts); the extension reads no settings.
 // A model with none gets a diagnostics line in its surface's feedback statuses, as model-routing's configuration
 // diagnostics (#371; rule: docs/specs/model-routing.spec.html#compact-none).
 // Loaded by legacy/primary/src/runtime.ts and src/owner-runtime.ts; kept apart so the kit's own extension can replace it.
 // Built bundled to dist/compaction-point.js (build.mjs): the owner graph loads it by path, never imports it.
 import type { ExtensionAPI, ExtensionContext } from '@earendil-works/pi-coding-agent';
-import { compactionPoint } from '../legacy/primary/src/main-settings.ts';
-import { pluginRoot } from './config.ts';
+import { z } from 'zod';
+
+// The launcher's values: a whole number of tokens, or 'none'. Absent (no launcher), the model has no point.
+const launched = z.strictObject({
+  model: z.string().min(1).optional(),
+  point: z.union([z.literal('none'), z.string().regex(/^[1-9][0-9]*$/).transform(Number)]).optional(),
+});
 
 export default function compactAtPoint(pi: ExtensionAPI) {
-  const root = pluginRoot(import.meta.url), points = new Map<string, number | undefined>();
-  const pointOf = (model: string) => { if (!points.has(model)) points.set(model, compactionPoint(root, model)); return points.get(model); };
+  const { model: launchedModel, point: launchedPoint } = launched.parse({ model: process.env['EXO_COMPACTION_MODEL'], point: process.env['EXO_COMPACTION_POINT'] });
+  // The point belongs to the launched model; any other model Pi switches to has none from Exo.
+  const pointOf = (model: string) => model === launchedModel && typeof launchedPoint === 'number' ? launchedPoint : undefined;
   let compacting = false;
   const diagnose = (ctx: ExtensionContext) => {
     if (ctx.model) ctx.ui.setStatus('exo-compaction', pointOf(ctx.model.id) === undefined ? `${ctx.model.id} has no compaction point; Pi compacts at its own default` : undefined);

@@ -116,17 +116,17 @@ tests = ["plugins/bb-plugin-exosurface/test/native-routing.test.ts"]
 
 [demo."model-routing#acceptance-compact-point"]
 command = 'timeout 90 pnpm install --offline --frozen-lockfile >&2 && timeout 60 ./scripts/build >&2 && timeout 120 env GOMAXPROCS=2 NODE_OPTIONS=--max-old-space-size=1536 "$QC_REPO/plugins/bb-plugin-exosurface/demo/surfaces" compaction-point'
-covers = ["plugins/bb-plugin-exosurface/src/compaction-point.ts", "plugins/bb-plugin-exosurface/legacy/primary/src/main-settings.ts", "plugins/bb-plugin-exosurface/legacy/primary/src/main-stream.ts", "plugins/bb-plugin-exosurface/legacy/primary/src/runtime.ts", "plugins/bb-plugin-exosurface/src/owner-runtime.ts", "config/defaults.toml"]
+covers = ["plugins/bb-plugin-exosurface/src/compaction-point.ts", "plugins/bb-plugin-exosurface/src/compaction-launch.ts", "plugins/bb-plugin-exosurface/legacy/primary/src/main-settings.ts", "plugins/bb-plugin-exosurface/legacy/primary/src/main-stream.ts", "plugins/bb-plugin-exosurface/legacy/primary/src/runtime.ts", "plugins/bb-plugin-exosurface/src/owner-runtime.ts", "config/defaults.toml"]
 tests = ["plugins/bb-plugin-exosurface/test/compaction-point.test.ts", "plugins/bb-plugin-exosurface/test/first-run.test.ts"]
 
 [demo."model-routing#acceptance-compact-override"]
 command = 'timeout 90 pnpm install --offline --frozen-lockfile >&2 && timeout 60 ./scripts/build >&2 && timeout 120 env GOMAXPROCS=2 NODE_OPTIONS=--max-old-space-size=1536 "$QC_REPO/plugins/bb-plugin-exosurface/demo/surfaces" compaction-override'
-covers = ["plugins/bb-plugin-exosurface/src/compaction-point.ts", "plugins/bb-plugin-exosurface/legacy/primary/src/main-settings.ts", "plugins/bb-plugin-exosurface/legacy/primary/src/main-stream.ts", "plugins/bb-plugin-exosurface/legacy/primary/src/runtime.ts", "plugins/bb-plugin-exosurface/src/owner-runtime.ts", "config/defaults.toml"]
+covers = ["plugins/bb-plugin-exosurface/src/compaction-point.ts", "plugins/bb-plugin-exosurface/src/compaction-launch.ts", "plugins/bb-plugin-exosurface/legacy/primary/src/main-settings.ts", "plugins/bb-plugin-exosurface/legacy/primary/src/main-stream.ts", "plugins/bb-plugin-exosurface/legacy/primary/src/runtime.ts", "plugins/bb-plugin-exosurface/src/owner-runtime.ts", "config/defaults.toml"]
 tests = ["plugins/bb-plugin-exosurface/test/compaction-override.test.ts", "plugins/bb-plugin-exosurface/test/compaction-personal.test.ts"]
 
 [demo."model-routing#acceptance-compact-unlisted"]
 command = 'timeout 90 pnpm install --offline --frozen-lockfile >&2 && timeout 60 ./scripts/build >&2 && timeout 120 env GOMAXPROCS=2 NODE_OPTIONS=--max-old-space-size=1536 "$QC_REPO/plugins/bb-plugin-exosurface/demo/surfaces" compaction-unlisted'
-covers = ["plugins/bb-plugin-exosurface/src/compaction-point.ts", "plugins/bb-plugin-exosurface/legacy/primary/src/main-settings.ts", "plugins/bb-plugin-exosurface/legacy/primary/src/main-stream.ts", "plugins/bb-plugin-exosurface/legacy/primary/src/runtime.ts", "plugins/bb-plugin-exosurface/src/owner-runtime.ts", "config/defaults.toml"]
+covers = ["plugins/bb-plugin-exosurface/src/compaction-point.ts", "plugins/bb-plugin-exosurface/src/compaction-launch.ts", "plugins/bb-plugin-exosurface/legacy/primary/src/main-settings.ts", "plugins/bb-plugin-exosurface/legacy/primary/src/main-stream.ts", "plugins/bb-plugin-exosurface/legacy/primary/src/runtime.ts", "plugins/bb-plugin-exosurface/src/owner-runtime.ts", "config/defaults.toml"]
 tests = ["plugins/bb-plugin-exosurface/test/compaction-unlisted.test.ts"]
 
 [demo."model-routing#acceptance-override"]
