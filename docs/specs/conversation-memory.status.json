@@ -10,8 +10,8 @@
     "acceptance-trunk-shared": {
       "status": "built",
       "pr": 357,
-      "record": "20261219T224026Z-71981016",
-      "commit": "c690be6512f43c13cfa19147462c309616d3fe33",
+      "record": "20261221T203049Z-37818ffd",
+      "commit": "353ddd8498a004f5313daab6c0c0fe5809737ef0",
       "tests": [
         "plugins/bb-plugin-exosurface/test/memory-native.test.ts"
       ]
@@ -19,8 +19,8 @@
     "acceptance-parent-knows-child": {
       "status": "built",
       "pr": 357,
-      "record": "20261219T224026Z-c04d8f85",
-      "commit": "c690be6512f43c13cfa19147462c309616d3fe33",
+      "record": "20261221T203049Z-7636d353",
+      "commit": "353ddd8498a004f5313daab6c0c0fe5809737ef0",
       "tests": [
         "plugins/bb-plugin-exosurface/test/memory-navigation.test.ts"
       ]
@@ -28,8 +28,8 @@
     "acceptance-commit-linked": {
       "status": "built",
       "pr": 357,
-      "record": "20261219T224027Z-10b8f1c7",
-      "commit": "c690be6512f43c13cfa19147462c309616d3fe33",
+      "record": "20261221T203049Z-b50495fe",
+      "commit": "353ddd8498a004f5313daab6c0c0fe5809737ef0",
       "tests": [
         "plugins/bb-plugin-exosurface/test/memory-resume.test.ts"
       ]
@@ -37,8 +37,8 @@
     "acceptance-local-reasoning": {
       "status": "built",
       "pr": 357,
-      "record": "20261219T224027Z-5a986eb2",
-      "commit": "c690be6512f43c13cfa19147462c309616d3fe33",
+      "record": "20261221T203049Z-f3e608cb",
+      "commit": "353ddd8498a004f5313daab6c0c0fe5809737ef0",
       "tests": [
         "plugins/bb-plugin-exosurface/test/memory-native.test.ts"
       ]
@@ -55,8 +55,8 @@
     "acceptance-native-history": {
       "status": "built",
       "pr": 357,
-      "record": "20261219T224027Z-e162c2eb",
-      "commit": "c690be6512f43c13cfa19147462c309616d3fe33",
+      "record": "20261221T203050Z-3e95a22e",
+      "commit": "353ddd8498a004f5313daab6c0c0fe5809737ef0",
       "tests": [
         "plugins/bb-plugin-exosurface/test/memory-native.test.ts"
       ]
@@ -64,8 +64,8 @@
     "acceptance-archive-original": {
       "status": "built",
       "pr": 357,
-      "record": "20261219T224028Z-3243e0b8",
-      "commit": "c690be6512f43c13cfa19147462c309616d3fe33",
+      "record": "20261221T203050Z-7de49514",
+      "commit": "353ddd8498a004f5313daab6c0c0fe5809737ef0",
       "tests": [
         "plugins/bb-plugin-exosurface/test/memory-resume.test.ts"
       ]
@@ -73,8 +73,8 @@
     "acceptance-memory-navigation": {
       "status": "built",
       "pr": 357,
-      "record": "20261219T224028Z-75ccba9a",
-      "commit": "c690be6512f43c13cfa19147462c309616d3fe33",
+      "record": "20261221T203050Z-bd3a57a4",
+      "commit": "353ddd8498a004f5313daab6c0c0fe5809737ef0",
       "tests": [
         "plugins/bb-plugin-exosurface/test/memory-navigation.test.ts"
       ]
@@ -82,8 +82,8 @@
     "acceptance-index-scope": {
       "status": "built",
       "pr": 357,
-      "record": "20261219T224028Z-bd284a57",
-      "commit": "c690be6512f43c13cfa19147462c309616d3fe33",
+      "record": "20261221T203051Z-0d575ba1",
+      "commit": "353ddd8498a004f5313daab6c0c0fe5809737ef0",
       "tests": [
         "plugins/bb-plugin-exosurface/test/memory-native.test.ts"
       ]
@@ -91,8 +91,8 @@
     "acceptance-compact-resume": {
       "status": "built",
       "pr": 357,
-      "record": "20261219T224029Z-09ef6e44",
-      "commit": "c690be6512f43c13cfa19147462c309616d3fe33",
+      "record": "20261221T203051Z-50c8351b",
+      "commit": "353ddd8498a004f5313daab6c0c0fe5809737ef0",
       "tests": [
         "plugins/bb-plugin-exosurface/test/memory-resume.test.ts"
       ]
@@ -100,8 +100,8 @@
     "acceptance-missing-original": {
       "status": "built",
       "pr": 357,
-      "record": "20261219T224029Z-4eb4cf83",
-      "commit": "c690be6512f43c13cfa19147462c309616d3fe33",
+      "record": "20261221T203051Z-8f787f06",
+      "commit": "353ddd8498a004f5313daab6c0c0fe5809737ef0",
       "tests": [
         "plugins/bb-plugin-exosurface/test/memory-navigation.test.ts"
       ]
