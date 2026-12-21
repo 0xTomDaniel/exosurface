@@ -90,7 +90,7 @@ pi_provider = "openai"</code></pre>
 </section>
 <section data-anchor="compaction">
 <h2>Where each model compacts</h2>
-<p data-anchor="compact-key">A compaction point belongs to a model, named by its own vendor and Pi model ID, such as <code>anthropic/claude-opus-5-5</code>, never by the provider name, endpoint or proxy that serves it.</p>
+<p data-anchor="compact-key">A compaction point belongs to a model, named by its own vendor and Pi model ID, such as <code>anthropic/claude-opus-5-5</code>, never by the provider name, endpoint or proxy that serves it. Points are settings, never product code: the tracked <code>config/defaults.toml</code> ships them beside the models, and an agent reads only its model's resolved point.</p>
 <div class="table-scroll"><table data-anchor="compact-shipped">
 <thead><tr><th>Model</th><th>Shipped compaction point</th></tr></thead>
 <tbody>
@@ -99,7 +99,7 @@ pi_provider = "openai"</code></pre>
 <tr><td><code>google/gemini-4-neon</code></td><td>512K tokens</td></tr>
 </tbody></table></div>
 <p data-anchor="compact-agents">Every Pi agent Exo starts that keeps a conversation across turns compacts at its model's point; Pi still does the compaction itself. A one-shot helper with no session, such as naming, has nothing to compact.</p>
-<p data-anchor="compact-personal">Personal settings set or replace a model's point after restarting Exo, as for the main choice. A point that is not a positive whole number of tokens is a configuration error.</p>
+<p data-anchor="compact-personal">Personal settings in <code>~/.config/exo/exosurface.toml</code> set or replace a model's point after restarting Exo, layered as for the main choice. As in <a href="#validation">validation</a>, malformed entries and unknown references are configuration errors, and so is a point that is not a positive whole number of tokens.</p>
 <pre data-anchor="compact-toml"><code>[compaction]
 "anthropic/claude-opus-5-5" = 300000
 "openai/gpt-6.2-sol" = 200000</code></pre>
