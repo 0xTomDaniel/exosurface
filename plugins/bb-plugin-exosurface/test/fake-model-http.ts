@@ -90,7 +90,7 @@ export async function fakeModelHttp<Body extends { model: string }>(parse: (raw:
         sse('response.output_text.done', { output_index: 0, item_id: 'msg_fake', content_index: 0, text });
         sse('response.content_part.done', { output_index: 0, item_id: 'msg_fake', content_index: 0, part: item.content[0] });
         sse('response.output_item.done', { output_index: 0, item });
-        sse('response.completed', { response: { id: 'resp_fake', status: 'completed', model: body.model, output: [item], usage: { input_tokens: 10, output_tokens: 3, total_tokens: 13, input_tokens_details: { cached_tokens: 0 }, output_tokens_details: { reasoning_tokens: 0 } } } });
+        sse('response.completed', { response: { id: 'resp_fake', status: 'completed', model: body.model, output: [item], usage: { input_tokens: state.inputTokens ?? 10, output_tokens: 3, total_tokens: (state.inputTokens ?? 10) + 3, input_tokens_details: { cached_tokens: 0 }, output_tokens_details: { reasoning_tokens: 0 } } } });
       }
       res.end();
       };
