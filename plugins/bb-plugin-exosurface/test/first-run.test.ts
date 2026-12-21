@@ -5,6 +5,7 @@ import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { spawn, spawnSync } from 'node:child_process';
+import { z } from 'zod';
 import { bootstrap, type Ports } from '../src/bootstrap.ts';
 import { layout, profileDir, type Config } from '../src/config.ts';
 import { childEnv } from '../src/env.ts';
@@ -96,13 +97,19 @@ void test('relocated dist selftest/readiness side-effect free; missing config ex
 void test('real socket → mock Pi RPC → response page; full long input; wrong thread refused', async t => {
   const { config, cleanup } = fixture(t); save(layout(config.stateDir).primary, { threadId: 'primary' }); mkdirSync(config.agentDir); save(join(config.agentDir, 'auth.json'), {});
   writeFileSync(config.piCli, `import{createInterface}from'node:readline';import{createServer}from'node:net';import{mkdirSync,writeFileSync}from'node:fs';import{join}from'node:path';
-writeFileSync(join(process.env.EXO_PAGE_STATE,'fixture-pi.pid'),String(process.pid));
+writeFileSync(join(process.env.EXO_PAGE_STATE,'fixture-pi.pid'),String(process.pid));writeFileSync(join(process.env.EXO_PAGE_STATE,'fixture-pi-argv.json'),JSON.stringify(process.argv.slice(2)));writeFileSync(join(process.env.EXO_PAGE_STATE,'fixture-pi-compaction.json'),JSON.stringify([process.env.EXO_COMPACTION_MODEL,process.env.EXO_COMPACTION_POINT]));
 process.on('exit',code=>writeFileSync(join(process.env.EXO_PAGE_STATE,'fixture-pi-exit.json'),JSON.stringify({pid:process.pid,code})));
 const dir=join(process.env.OPTCHAT_HOME,'profiles','exo');mkdirSync(dir,{recursive:true});const lock=createServer(s=>s.end('exo · PID '+process.pid+' · fixture'));await new Promise(r=>lock.listen(join(dir,'lock.sock'),r));
 const out=x=>console.log(JSON.stringify(x));for await(const line of createInterface({input:process.stdin})){const r=JSON.parse(line);out({type:'response',id:r.id,success:true,data:{}});if(r.type==='prompt'){if(r.message==='detached owner proof')await new Promise(r=>setTimeout(r,250));out({type:'message_end',message:{role:'assistant',content:[{type:'text',text:r.message}]}});out({type:'agent_end'});}}lock.close();`);
   const owner = await startOwner(config);
   // The owner runs in this process; the Pi it starts is reaped even if this process is killed.
   await settled(() => existsSync(join(config.stateDir, 'fixture-pi.pid')), 10000, 10); reapOnExit(Number(readFileSync(join(config.stateDir, 'fixture-pi.pid'), 'utf8')));
+  // model-routing#compact-agents: the owner's Pi, which keeps a session, loads Exo's compaction point extension.
+  const argv = z.array(z.string()).parse(JSON.parse(readFileSync(join(config.stateDir, 'fixture-pi-argv.json'), 'utf8')));
+  const loaded = argv.filter((a, i) => argv[i - 1] === '-e' && /\/compaction-point\.(ts|js)$/.test(a));
+  assert.equal(loaded.length, 1, JSON.stringify(argv)); assert.ok(existsSync(loaded[0] ?? ''), loaded[0]); assert.ok(argv.includes('--session'));
+  // #371: the launcher resolves the launched model's point and hands it to the extension; the fixture model has none.
+  assert.deepEqual(JSON.parse(readFileSync(join(config.stateDir, 'fixture-pi-compaction.json'), 'utf8')), [model.model, 'none']);
   cleanup.beforeRemove(async () => { const pid = Number(readFileSync(join(config.stateDir, 'fixture-pi.pid'), 'utf8')); await owner.close(); assert.deepEqual(JSON.parse(readFileSync(join(config.stateDir, 'fixture-pi-exit.json'), 'utf8')), {pid,code:0}); cleanup.verifyGone(pid); });
   const text = 'x'.repeat(1800), events: any[] = []; let finish: () => void; const done = new Promise<void>(r => { finish = r; });
   const client = ownerConnection(config, e => { events.push(e); if (e.type === 'agent_end') finish(); }); cleanup.beforeRemove(() => client.close());

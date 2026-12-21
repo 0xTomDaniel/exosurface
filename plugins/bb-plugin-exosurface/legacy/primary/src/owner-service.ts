@@ -14,7 +14,7 @@ import { runtimeLaunch, assertNativeOwner } from './runtime.ts';
 import { freshCanonicalReceipt, isRecord } from './canonical-fresh.ts';
 import { updateFeedback } from './overview.ts';
 import { OWNER_DIR, OWNER_SOCKET } from './owner-client.ts';
-import { headline, step } from './activity.ts';
+import { COMPACTING, headline, step } from './activity.ts';
 import { FIRST_STEP } from './first-step.ts';
 import { z } from 'zod';
 import { snapshotSchema } from '../../surface/src/workspace.ts';
@@ -58,7 +58,11 @@ interface Lane {
   tail: TailRecord[]; tailBytes: number; checkpoints: Map<number, number>; acknowledged: number; startup: Promise<void>;
   /** What Exo is doing right now (activity.ts), while it works; the reasoning block it is read from. */
   activity?: string | undefined; thinking?: string | undefined;
+  /** Whether Pi is compacting the lane's working context (its compaction_start until compaction_end), whatever triggered it. */
+  compacting?: boolean | undefined;
 }
+/** The lane's line as the Exo block shows it (spec E9): Exo is compacting while Pi compacts, else what Exo is doing. */
+const shown = (lane: Lane) => lane.compacting ? COMPACTING : lane.activity;
 const lanes = new Map<string, Lane>();
 const size = (file: string) => existsSync(file) ? statSync(file).size : 0;
 /** The lane's projection cursor: where its BB view has acknowledged the native journal up to. */
@@ -70,12 +74,12 @@ let shuttingDown = false;
 const lanePrimary = () => lanes.get(primary);
 const state = (error?: string) => {
   const p = lanePrimary();
-  save(join(OWNER_DIR, 'state.json'), { version: 2, ready: p?.ready ?? false, streaming: p?.streaming ?? false, activity: p?.activity, ownerPid: process.pid, piPid: p?.pi?.pid,
+  save(join(OWNER_DIR, 'state.json'), { version: 2, ready: p?.ready ?? false, streaming: p?.streaming ?? false, compacting: p?.compacting ?? false, activity: p ? shown(p) : undefined, ownerPid: process.pid, piPid: p?.pi?.pid,
     threadId: primary, profile: CANONICAL_PROFILE, sessionFile: original.sessionFile, clients: p?.attached ? 1 : 0,
-    threads: Object.fromEntries([...lanes.values()].filter(l => l.threadId !== primary).map(l => [l.threadId, { profile: l.profile, ready: l.ready, streaming: l.streaming, activity: l.activity, piPid: l.pi?.pid, clients: l.attached ? 1 : 0 }])),
+    threads: Object.fromEntries([...lanes.values()].filter(l => l.threadId !== primary).map(l => [l.threadId, { profile: l.profile, ready: l.ready, streaming: l.streaming, compacting: l.compacting ?? false, activity: shown(l), piPid: l.pi?.pid, clients: l.attached ? 1 : 0 }])),
     updatedAt: new Date().toISOString(), ...(error ? { error } : {}) });
   // Each bound thread's own pages folder carries its lane's state, as the primary's HOME carries the primary's (#68).
-  for (const l of lanes.values()) if (l.threadId !== primary) save(join(threadPagesHome(l.threadId), 'owner', 'state.json'), { version: 2, ready: l.ready, streaming: l.streaming, activity: l.activity, ownerPid: process.pid, piPid: l.pi?.pid,
+  for (const l of lanes.values()) if (l.threadId !== primary) save(join(threadPagesHome(l.threadId), 'owner', 'state.json'), { version: 2, ready: l.ready, streaming: l.streaming, compacting: l.compacting ?? false, activity: shown(l), ownerPid: process.pid, piPid: l.pi?.pid,
     threadId: l.threadId, profile: l.profile, sessionFile: l.sessionFile, clients: l.attached ? 1 : 0, updatedAt: new Date().toISOString(), ...(error ? { error } : {}) });
 };
 const write = (socket: Socket, value: unknown) => {
@@ -92,12 +96,14 @@ function outgoing(lane: Lane, event: PiEvent, checkpoint?: number) {
   if (lane.attached && lane.client) write(lane.client, value);
 }
 /** Keeps the lane's line of what Exo is doing (spec pages-and-activity E9): the first step at a turn's start, then set by
- * reasoning and tool steps, cleared at its end. True when the line changed. */
+ * reasoning and tool steps, cleared at its end; while Pi compacts, Exo is compacting instead. True when the line shown changed. */
 function noteActivity(lane: Lane, e: PiEvent) {
-  const before = lane.activity, m = assistantEvent(e);
+  const before = shown(lane), m = assistantEvent(e);
   // A send-back of a words-only ending (spec E11) starts another agent run inside the same activity: the line goes on.
   if (e.type === 'agent_start') lane.activity ??= FIRST_STEP;
   else if (e.type === 'agent_settled') lane.activity = undefined;
+  else if (e.type === 'compaction_start') lane.compacting = true;
+  else if (e.type === 'compaction_end') lane.compacting = false;
   else if (e.type === 'tool_execution_start') {
     const toolName: unknown = e.toolName ?? ''; // Pi's name as it came, whatever JSON value it is
     lane.activity = step(String(toolName), e.args);
@@ -107,7 +113,7 @@ function noteActivity(lane: Lane, e: PiEvent) {
     lane.thinking = m.type === 'thinking_end' && typeof m.content === 'string' ? m.content : (lane.thinking ?? '') + (typeof m.delta === 'string' ? m.delta : '');
     lane.activity = headline(lane.thinking, m.type === 'thinking_end') ?? lane.activity;
   }
-  return lane.activity !== before;
+  return shown(lane) !== before;
 }
 function onEvent(lane: Lane, event: unknown) {
   // pi-rpc.ts refuses a null record; any other value that is no object has no type the view lists.

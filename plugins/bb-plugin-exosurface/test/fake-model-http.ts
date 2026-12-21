@@ -1,8 +1,9 @@
 // A fake model at the network boundary, for Pi calls that load no extension (the surface namer): an HTTP server speaking
 // the two wire formats Pi's built-in `openai` (Responses API) and `anthropic` (Messages API) providers use. A Pi agent
 // folder's models.json points those providers' baseUrl here (agentDir()). Every request is recorded; the answer is the
-// test's `reply` (a string), or the HTTP status of `fail`. While `hold` is set, a request is recorded but answered only
-// on release(), so a test acts while the call is in flight without a timed wait.
+// test's `reply` (a string), or the HTTP status of `fail`. While `hold` is set (true, or a test of the request's body that
+// holds), a request is recorded but answered only on release(), so a test acts while the call is in flight without a timed
+// wait. On the Messages wire, `toolUse` answers the next request with that one tool call instead of words.
 import { createServer, type Server } from 'node:http';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -40,7 +41,7 @@ export type ModelRequest<Body> = { path: string; authorization?: string | undefi
 // validates the pinned Responses API shape before recording or answering it.
 export async function fakeModelHttp<Body extends { model: string }>(parse: (raw: string) => Body) {
   const requests: ModelRequest<Body>[] = [];
-  const state: { reply: string; fail?: number; hold?: boolean; partial?: boolean; failure?: string; failureType?: string; failureCode?: string; usage?: { input_tokens: number; output_tokens: number }; disconnect?: boolean; toolThenLimit?: boolean } = { reply: 'Fake name' };
+  const state: { reply: string; fail?: number; hold?: boolean | ((body: Body) => boolean); toolUse?: { name: string; input: object } | undefined; partial?: boolean; failure?: string; failureType?: string; failureCode?: string; usage?: { input_tokens: number; output_tokens: number }; disconnect?: boolean; toolThenLimit?: boolean; inputTokens?: number } = { reply: 'Fake name' };
   const held: (() => void)[] = [];
   const server: Server = createServer((req, res) => {
     let raw = '';
@@ -63,11 +64,17 @@ export async function fakeModelHttp<Body extends { model: string }>(parse: (raw:
         res.write('data: ' + JSON.stringify({ ...chunk, choices: [{ index: 0, delta: { role: 'assistant', content: text }, finish_reason: null }] }) + '\n\n');
         res.write('data: ' + JSON.stringify({ ...chunk, choices: [{ index: 0, delta: {}, finish_reason: 'stop' }] }) + '\n\ndata: [DONE]\n\n');
       } else if ((req.url ?? '').includes('/messages')) {
-        sse('message_start', { message: { id: 'msg_fake', type: 'message', role: 'assistant', model: body.model, content: [], stop_reason: null, usage: { input_tokens: 10, output_tokens: 0 } } });
-        sse('content_block_start', { index: 0, content_block: { type: 'text', text: '' } });
-        sse('content_block_delta', { index: 0, delta: { type: 'text_delta', text } });
+        sse('message_start', { message: { id: 'msg_fake', type: 'message', role: 'assistant', model: body.model, content: [], stop_reason: null, usage: { input_tokens: state.inputTokens ?? 10, output_tokens: 0 } } });
+        const call = state.toolUse; state.toolUse = undefined;
+        if (call) {
+          sse('content_block_start', { index: 0, content_block: { type: 'tool_use', id: 'toolu_fake', name: call.name, input: {} } });
+          sse('content_block_delta', { index: 0, delta: { type: 'input_json_delta', partial_json: JSON.stringify(call.input) } });
+        } else {
+          sse('content_block_start', { index: 0, content_block: { type: 'text', text: '' } });
+          sse('content_block_delta', { index: 0, delta: { type: 'text_delta', text } });
+        }
         sse('content_block_stop', { index: 0 });
-        sse('message_delta', { delta: { stop_reason: 'end_turn' }, usage: { output_tokens: 3 } });
+        sse('message_delta', { delta: { stop_reason: call ? 'tool_use' : 'end_turn' }, usage: { output_tokens: 3 } });
         sse('message_stop', {});
       } else {
         if (state.toolThenLimit) {
@@ -90,11 +97,11 @@ export async function fakeModelHttp<Body extends { model: string }>(parse: (raw:
         sse('response.output_text.done', { output_index: 0, item_id: 'msg_fake', content_index: 0, text });
         sse('response.content_part.done', { output_index: 0, item_id: 'msg_fake', content_index: 0, part: item.content[0] });
         sse('response.output_item.done', { output_index: 0, item });
-        sse('response.completed', { response: { id: 'resp_fake', status: 'completed', model: body.model, output: [item], usage: { input_tokens: 10, output_tokens: 3, total_tokens: 13, input_tokens_details: { cached_tokens: 0 }, output_tokens_details: { reasoning_tokens: 0 } } } });
+        sse('response.completed', { response: { id: 'resp_fake', status: 'completed', model: body.model, output: [item], usage: { input_tokens: state.inputTokens ?? 10, output_tokens: 3, total_tokens: (state.inputTokens ?? 10) + 3, input_tokens_details: { cached_tokens: 0 }, output_tokens_details: { reasoning_tokens: 0 } } } });
       }
       res.end();
       };
-      if (state.hold) held.push(answer); else answer();
+      if (state.hold === true || (typeof state.hold === 'function' && state.hold(body))) held.push(answer); else answer();
     });
   });
   await new Promise<void>(ok => server.listen(0, '127.0.0.1', ok));

@@ -1,6 +1,7 @@
 import { existsSync, mkdirSync } from 'node:fs';
 import { freshCanonicalReceipt } from './canonical-fresh.ts';
 import { childEnv } from '../../../src/env.ts';
+import { compactionEnv } from '../../../src/compaction-launch.ts';
 import { homedir } from 'node:os';
 import { createConnection } from 'node:net';
 import { join } from 'node:path';
@@ -48,11 +49,11 @@ export function runtimeLaunch(profile: string, threadId: string, sessionFile?: s
   const launchModel = primaryModelDefinition();
   const keys: NodeJS.ProcessEnv = {};
   for (const entry of main.route) if ('api_key_env' in entry) keys[entry.api_key_env] = process.env[entry.api_key_env];
-  const args = ['--approve', ...(surface ? ['-e', join(surface, 'dist/workspace-extension.js')] : []), '-e', join(SOURCE, 'dist/native-optchat.mts'), ...(surface ? ['-e', join(surface, 'dist/workspace-frame.js')] : []), '-e', join(SOURCE, 'dist/live.js'), ...(surface ? ['--skill', join(surface, 'resources/skills/exosurface')] : []), '--provider', launchModel.provider, '--model', launchModel.modelId, '--thinking', launchModel.thinking, '--session-dir', join(CANONICAL_HOME, 'pi-sessions')];
+  const args = ['--approve', ...(surface ? ['-e', join(surface, 'dist/workspace-extension.js')] : []), '-e', join(SOURCE, 'dist/native-optchat.mts'), ...(surface ? ['-e', join(surface, 'dist/workspace-frame.js')] : []), '-e', join(SOURCE, 'dist/live.js'), '-e', join(SOURCE, 'dist/compaction-point.js'), ...(surface ? ['--skill', join(surface, 'resources/skills/exosurface')] : []), '--provider', launchModel.provider, '--model', launchModel.modelId, '--thinking', launchModel.thinking, '--session-dir', join(CANONICAL_HOME, 'pi-sessions')];
   args.push('--optchat-profile', profile);
   if (sessionFile) args.push('--session', sessionFile);
   const fresh = freshCanonicalReceipt(HOME, CANONICAL_HOME, CANONICAL_PROFILE);
-  const env = { ...(fresh ? childEnv() : process.env), ...keys, EXO_MAIN_ROUTE: JSON.stringify(main), EXO_OPTCHAT_SOURCE: OPTCHAT, OPTCHAT_HOME: profileHome(profile), PI_CODING_AGENT_DIR: agentDir, PI_OFFLINE: '0', PI_TELEMETRY: '0', EXO_BB_PROFILE: profile, EXO_BB_INFO_FILE: join(HOME, 'runtime-info', `${threadId}.json`), EXO_SURFACE: threadId, ...(surface ? { EXOSURFACE_MODE: 'main', EXOSURFACE_HOME: own ? threadPagesHome(threadId) : HOME, EXOSURFACE_OPTCHAT_HOME: CANONICAL_HOME } : {}) };
+  const env = { ...(fresh ? childEnv() : process.env), ...keys, ...compactionEnv(launchModel.modelId, SOURCE), EXO_MAIN_ROUTE: JSON.stringify(main), EXO_OPTCHAT_SOURCE: OPTCHAT, OPTCHAT_HOME: profileHome(profile), PI_CODING_AGENT_DIR: agentDir, PI_OFFLINE: '0', PI_TELEMETRY: '0', EXO_BB_PROFILE: profile, EXO_BB_INFO_FILE: join(HOME, 'runtime-info', `${threadId}.json`), EXO_SURFACE: threadId, ...(surface ? { EXOSURFACE_MODE: 'main', EXOSURFACE_HOME: own ? threadPagesHome(threadId) : HOME, EXOSURFACE_OPTCHAT_HOME: CANONICAL_HOME } : {}) };
   mkdirSync(join(HOME, 'runtime-info'), { recursive: true, mode: 0o700 });
   return { args, env };
 }
