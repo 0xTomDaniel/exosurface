@@ -3,6 +3,8 @@
 import { basename, extname } from 'node:path';
 
 const MAX = 80;
+/** The line while Pi compacts the surface's working context (E9), whichever trigger started it. */
+export const COMPACTING = 'Compacting';
 const clip = (s: string) => { const t = s.replace(/\s+/g, ' ').trim(); return t.length > MAX ? t.slice(0, MAX - 1).trimEnd() + '…' : t; };
 
 /** A reasoning summary's headline: its latest bold **Title**, else its first sentence (all of it once the block has ended). */
