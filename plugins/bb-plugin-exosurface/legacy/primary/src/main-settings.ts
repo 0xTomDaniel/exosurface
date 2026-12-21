@@ -1,4 +1,5 @@
 import { createHash } from 'node:crypto';
+import { getBuiltinProviders } from '@earendil-works/pi-ai/providers/all';
 import { parse } from 'smol-toml';
 import { z } from 'zod';
 import { readFileSync, existsSync } from 'node:fs';
@@ -31,7 +32,8 @@ const settings = z.strictObject({
 // A model's compaction point, keyed vendor/model (spec model-routing #compaction): shipped in defaults.toml, set or
 // replaced per machine in exosurface.toml (#compact-personal).
 const shipped = settings.extend({
-  compaction: z.record(name.refine(v => /^[^/]+\/[^/].*$/.test(v)), z.int().positive()).optional(),
+  // The vendor is one Pi knows (an unknown reference otherwise); the model ID is not restricted.
+  compaction: z.record(name.refine(v => /^[^/]+\/[^/].*$/.test(v) && (getBuiltinProviders() as string[]).includes(v.slice(0, v.indexOf('/')))), z.int().positive()).optional(),
 });
 function decode<S extends z.ZodType>(source: string, file: string, schema: S): z.output<S> {
   let data: unknown;

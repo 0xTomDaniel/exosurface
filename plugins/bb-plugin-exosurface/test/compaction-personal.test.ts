@@ -14,7 +14,9 @@ void test('model-routing#compact-personal: an invalid personal point is a config
       ['"anthropic/claude-opus-5-5" = 1500.5', 'compaction.anthropic/claude-opus-5-5'],
       ['"anthropic/claude-opus-5-5" = "200000"', 'compaction.anthropic/claude-opus-5-5'],
       ['"claude-opus-5-5" = 200000', 'compaction.claude-opus-5-5'],
-      ['"other/claude-opus-5-5" = 200000', 'compaction.other/claude-opus-5-5']] as const) {
+      ['"openai/claude-opus-5-5" = 200000', 'compaction.openai/claude-opus-5-5'],
+      // An unknown reference: a vendor Pi does not know, on a model no other key names. Model IDs stay unrestricted.
+      ['"antropic/claude-opus-9" = 200000', 'compaction.antropic/claude-opus-9']] as const) {
       writeFileSync(file, '[compaction]\n' + entry + '\n');
       await assert.rejects(owner(f), (e: Error) => e.message.includes(setting) && e.message.includes('exosurface.toml'), entry);
     }
