@@ -7,6 +7,7 @@ import { join } from 'node:path';
 import { HOME, binding, load } from './state.ts';
 import { PRESS_ENTRY } from '../../surface/src/press-line.ts';
 import { linesBackward } from './journal-lines.ts';
+import { z } from 'zod';
 
 /** ended: Exo's latest message after the person's closes a reply (not a tool step), as the journal holds it. words: the
  *  words Exo ended the turn with (its final message's text, spec E1), never words written while working; interim: the latest
@@ -81,12 +82,16 @@ export function latestTurn(sessionFile: string | undefined, page?: string): Late
   return { userEntry: null, said: '', words: said.reverse().filter(Boolean).join('\n\n'), ended: replied ?? false };
 }
 
-/** Whether the owner reports a turn running on this thread (the primary's lane, or a bound thread's own). */
+// A lane in the owner's state.json (owner-service.ts state()): the flags that say Exo is working on it.
+const laneFlags = z.object({ streaming: z.boolean().optional(), compacting: z.boolean().optional() }).nullish();
+/** Whether the owner reports a turn running, or Pi compacting, on this thread (the primary's lane, or a bound thread's own). */
 export function ownerWorking(threadId: string) {
   const file = join(HOME, 'owner', 'state.json');
   if (!existsSync(file)) return false;
   const state = load(file);
-  return state.threadId === threadId ? !!state.streaming : !!state.threads?.[threadId]?.streaming;
+  const lane: unknown = state.threadId === threadId ? state : state.threads?.[threadId];
+  const flags = laneFlags.parse(lane);
+  return !!flags?.streaming || !!flags?.compacting;
 }
 
 /** The owner's one line of what Exo is doing right now on this thread (spec pages-and-activity E9), if any. */
