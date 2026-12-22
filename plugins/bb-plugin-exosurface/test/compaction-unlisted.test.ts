@@ -4,8 +4,8 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { UNLISTED, run } from './compaction-point.ts';
 
-void test('model-routing#acceptance-compact-unlisted: a model with no point is named in the diagnostics and compacts at Pi\'s own point', async () => {
-  // Past a shipped point (Opus's) Exo does nothing for this model; past Pi's own (window less its reserve) Pi compacts.
+void test('model-routing#acceptance-compact-unlisted: a model whose vendor ships no point is named in the diagnostics and compacts at Pi\'s own point', async () => {
+  // Past every shipped point Exo does nothing for this model; past Pi's own (window less its reserve) Pi compacts.
   const runs = (await run({ stands: [UNLISTED] }))[0]?.runs ?? [];
   assert.equal(runs.length, 2, 'the primary surface and a new one');
   for (const r of runs) {
