@@ -118,7 +118,7 @@ void test('valid configured runtime directories preserve state across normal set
 
 void test('public BB native adapter remains denied by default; explicitly authorized adapter uses only initialization control', async () => {
   const f = fixture(); let calls = 0;
-  const threads = { async spawn(input: any) { calls++; assert.deepEqual(input, { projectId: f.request.projectId, environment: { type: 'host', workspace: { type: 'unmanaged', path: f.request.vault } }, providerId: 'exo-spike', model: 'exo-opus-5-5', reasoningLevel: 'high', permissionMode: 'full', title: 'Exo initialization', prompt: initializationControl(f.request.operationId) }); return { id: 'unit-thread' }; }, async get() { return { id: 'unit-thread', projectId: f.request.projectId, providerId: 'exo-spike' }; } };
+  const threads = { async spawn(input: any) { calls++; assert.deepEqual(input, { projectId: f.request.projectId, environment: { type: 'host', workspace: { type: 'unmanaged', path: f.request.vault } }, providerId: 'exo-spike', model: 'exo-configured', reasoningLevel: 'high', permissionMode: 'full', title: 'Exo initialization', prompt: initializationControl(f.request.operationId) }); return { id: 'unit-thread' }; }, async get() { return { id: 'unit-thread', projectId: f.request.projectId, providerId: 'exo-spike' }; } };
   try {
     await assert.rejects(canonicalBBNativeAdapter(threads as any).spawnThread(f.request), /not approved/); assert.equal(calls, 0);
     const authorized = canonicalBBNativeAdapter(threads as any, true);

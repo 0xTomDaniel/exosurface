@@ -1,5 +1,5 @@
 [models.main]
-model = "claude-opus-5-5"
+model = "anthropic/claude-opus-5-5"
 thinking = "high"
 
 # Compaction points in tokens: docs/specs/model-routing.spec.html#compaction. Astra's is 272,000 less a 32,000-token

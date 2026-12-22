@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto';
-import { getBuiltinProviders } from '@earendil-works/pi-ai/providers/all';
+import { getBuiltinModels, getBuiltinProviders } from '@earendil-works/pi-ai/providers/all';
 import { parse } from 'smol-toml';
+import { closest } from './closest-model.ts';
 import { z } from 'zod';
 import { readFileSync, existsSync } from 'node:fs';
 import { homedir } from 'node:os';
@@ -8,7 +9,9 @@ import { join } from 'node:path';
 
 const name = z.string().min(1).refine(v => v === v.trim() && !/\p{Cc}/u.test(v));
 const id = name.refine(v => !v.startsWith('-'));
-const choice = z.strictObject({ model: id, thinking: z.enum(['off','minimal','low','medium','high','xhigh','max']) });
+// vendor/ID, the vendor before the first slash and the rest the exact Pi model ID (spec #model-name), or a bare ID.
+const modelName = id.refine(v => /^[^/-]/.test(v.slice(v.indexOf('/') + 1)) && !v.startsWith('/'));
+const choice = z.strictObject({ model: modelName, thinking: z.enum(['off','minimal','low','medium','high','xhigh','max']) });
 const provider = z.union([
   z.strictObject({ pi_provider: id.refine(v => !v.startsWith('exo-main')) }),
   z.strictObject({
@@ -53,6 +56,24 @@ function resolveCompaction(defaults: string, personal: string) {
   }
   return points;
 }
+interface Named { vendor?: string; model: string }
+/** The vendor and Pi ID a model name means. A bare ID's vendor is the one whose settings key names that ID, else one whose
+ *  Pi catalog lists it: several do for a resold model, so first one the settings name, then the smallest listed window. */
+function nameModel(written: string, keys: readonly string[]): Named {
+  const slash = written.indexOf('/');
+  if (slash > 0) return { vendor: written.slice(0, slash), model: written.slice(slash + 1) };
+  const vendorOf = (key: string) => key.slice(0, Math.max(key.indexOf('/'), 0)) || key;
+  const listed: string[] = getBuiltinProviders().flatMap(vendor => getBuiltinModels(vendor).filter(m => m.id === written))
+    .sort((a, b) => a.contextWindow - b.contextWindow).map(m => m.provider);
+  const naming = keys.find(key => key === vendorOf(key) + '/' + written);
+  const vendor = naming === undefined ? keys.map(vendorOf).find(v => listed.includes(v)) ?? listed[0] : vendorOf(naming);
+  return { ...(vendor && { vendor }), model: written };
+}
+/** A table keyed by vendor or model: the model's own entry (vendor/ID, then its bare ID), else its vendor's. */
+function entryFor<T>(table: Readonly<Record<string, T>>, { vendor, model }: Named): T | undefined {
+  const key = [vendor && vendor + '/' + model, model, vendor].find(k => k && Object.hasOwn(table, k));
+  return key ? table[key] : undefined;
+}
 function resolveMain(defaults: string, personal: string) {
   const base = decode(defaults, 'defaults.toml', shipped), own = decode(personal, 'exosurface.toml', shipped);
   resolveCompaction(defaults, personal);
@@ -62,11 +83,14 @@ function resolveMain(defaults: string, personal: string) {
   for (const [model, names] of Object.entries(routes)) {
     for (const key of names) if (!Object.hasOwn(providers, key)) throw Error('Unknown provider ' + key + ' in models.routes.' + model);
   }
-  const names = Object.hasOwn(routes, main.model) ? routes[main.model] : undefined;
+  const named = nameModel(main.model, Object.keys({ ...routes, ...own.compaction, ...base.compaction }));
+  const names = entryFor(routes, named);
   const route = (names ?? []).map(key => ({ name: key, ...provider.parse(providers[key]) }));
   // Confirm the running dispatcher has the same ordered definitions, not just the same model ID.
   const api = 'exo-main-' + createHash('sha256').update(JSON.stringify(route)).digest('hex');
-  return { ...main, route, api };
+  // What Pi's own catalog says of the vendor, for the running Pi (main-stream.ts): its closest model to the chosen one, and its IDs.
+  const vendor = getBuiltinProviders().find(p => p === named.vendor), catalog = vendor ? getBuiltinModels(vendor) : [];
+  return { ...main, ...named, route, api, listed: closest(named.model, catalog), vendorIds: catalog.map(m => m.id) };
 }
 export type Main = ReturnType<typeof resolveMain>;
 function read(root: string) {

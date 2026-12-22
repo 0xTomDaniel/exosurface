@@ -32,7 +32,7 @@ void test('New surface starts a top-level Exo thread like Home, listed after Hom
   const spawn = required(f.spawns.at(-1), 'a spawned thread'), home = required(f.spawns[0], 'the Home spawn');
   assert.equal(spawn.parentThreadId, undefined, 'top-level');
   // S10: the same Exo provider, model, project and environment as Home.
-  assert.deepEqual([spawn.providerId, spawn.model, spawn.projectId, spawn.environment], ['exo-spike', 'exo-opus-5-5', home.projectId, { type: 'reuse', environmentId: 'env' }]);
+  assert.deepEqual([spawn.providerId, spawn.model, spawn.projectId, spawn.environment], ['exo-spike', 'exo-configured', home.projectId, { type: 'reuse', environmentId: 'env' }]);
   assert.deepEqual((await f.rpc.thread_list(null)).threads, [{ threadId: 'primary', title: 'Home', home: true }, { threadId: made, title: 'New surface', home: false }]);
 
   // BB starts the spawned thread with its first message: no Exo turn, no reply.

@@ -3,6 +3,7 @@
 - [model-routing#acceptance-default](../../../../docs/specs/model-routing.spec.html#acceptance-default)
 - [model-routing#acceptance-override](../../../../docs/specs/model-routing.spec.html#acceptance-override)
 - [model-routing#acceptance-change](../../../../docs/specs/model-routing.spec.html#acceptance-change)
+- [model-routing#acceptance-release](../../../../docs/specs/model-routing.spec.html#acceptance-release)
 - [model-routing#acceptance-remove](../../../../docs/specs/model-routing.spec.html#acceptance-remove)
 - [model-routing#acceptance-resume](../../../../docs/specs/model-routing.spec.html#acceptance-resume)
 - [model-routing#acceptance-new](../../../../docs/specs/model-routing.spec.html#acceptance-new)
@@ -24,6 +25,7 @@ Drive criterion: `model-routing#acceptance-fallback`
 ## Sub-features
 
 - Installation defaults and personal settings, resume and new surfaces, named API and Pi login, provider attempts and stops.
+- A model release Pi does not list, after changing only `models.main.model`: its own scenario, `model-release`.
 
 ## How to get to it (user POV)
 
@@ -32,6 +34,8 @@ Edit ~/.config/exo/exosurface.toml, restart owner and plugin, open Home or New s
 ## Driving it with verify-app
 
 After launch and doctor, run `verify-app drive model-routing` then cleanup. The scenario runs the native bridge and owner against real Pi and loopback HTTP fixtures. Expect exit 0, Studio then Desk on the limited turn, Studio alone on recovery, and no second provider on interruption.
+
+The helper's drive runs `model-routing` only. Run `<run state>/bin/surfaces model-release` by hand (SKILL.md, Drive). Expect exit 0 and, per release, the changed line, the serving provider, the line `Pi does not list <model> for <providers>; using the capabilities of <listed model>` (feedback status `exo-model`), and the model and thinking the stand-in server received.
 
 ## Gotchas
 
