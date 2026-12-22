@@ -193,6 +193,14 @@
       "tests": [
         "plugins/bb-plugin-exosurface/test/compaction-unlisted.test.ts"
       ]
+    },
+    "acceptance-release": {
+      "status": "planned",
+      "pr": null
+    },
+    "acceptance-release-compact": {
+      "status": "planned",
+      "pr": null
     }
   }
 }

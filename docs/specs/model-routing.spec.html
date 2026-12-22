@@ -20,10 +20,11 @@
 <p data-user-story data-anchor="story-route" data-user-facing="true" data-guided-journey="no">As an Exo owner, I want to name my API and signed-in providers and order them separately for each model.</p>
 <p data-user-story data-anchor="story-safe" data-user-facing="true" data-guided-journey="no">As an Exo owner, I want to know who handled my turn and stop safely rather than change models or duplicate work.</p>
 <p data-user-story data-anchor="story-compact" data-user-facing="true" data-guided-journey="no">As an Exo owner, I want each Exo agent to compact its context at its model's own operating point, so a long surface does not carry a whole context window into every turn.</p>
+<p data-user-story data-anchor="story-release" data-user-facing="true" data-guided-journey="no">As an Exo owner, I want to move Exo to a new model release by changing one line, so I can use it the day it ships.</p>
 </section>
 <section data-spec-section="acceptance" data-acceptance-scope="traceability" data-anchor="acceptance">
 <h2>Acceptance criteria</h2>
-<p data-acceptance-criterion data-anchor="acceptance-default" data-story="story-choose"><span data-acceptance-scenario>Given an Exo owner with a configured provider for the shipped model but no personal model choice, When the owner starts Exo then sends a message,</span> <span data-acceptance-observable>Then Exo uses Opus 5.5 with high thinking through that provider.</span></p>
+<p data-acceptance-criterion data-anchor="acceptance-default" data-story="story-choose"><span data-acceptance-scenario>Given an Exo owner with a configured provider for the shipped model but no personal model choice, When the owner starts Exo then sends a message,</span> <span data-acceptance-observable>Then Exo uses the shipped model at the shipped thinking level through that provider.</span></p>
 <p data-acceptance-criterion data-anchor="acceptance-override" data-story="story-choose"><span data-acceptance-scenario>Given an Exo owner with a personal thinking override only, When the owner restarts Exo then sends a message,</span> <span data-acceptance-observable>Then the shipped model runs with the personal thinking level.</span></p>
 <p data-acceptance-criterion data-anchor="acceptance-change" data-story="story-choose"><span data-acceptance-scenario>Given an Exo owner with a newly registered model with a route, When the owner sets that model and thinking in personal settings then restarts Exo and sends a message,</span> <span data-acceptance-observable>Then the requested pair takes effect without a rebuild.</span></p>
 <p data-acceptance-criterion data-anchor="acceptance-remove" data-story="story-choose"><span data-acceptance-scenario>Given an Exo owner with a working route for the default model and a personal model override, When the owner removes the override then restarts Exo and sends a message,</span> <span data-acceptance-observable>Then the shipped choice applies regardless of the saved BB selection.</span></p>
@@ -44,6 +45,8 @@
 <p data-acceptance-criterion data-anchor="acceptance-compact-point" data-story="story-compact"><span data-acceptance-scenario>Given an Exo owner on a model whose shipped compaction point sits below its context window, with no personal compaction setting, When the owner works on one surface until its context passes that point,</span> <span data-acceptance-observable>Then Exo compacts the surface's context at that point, not at the window, and the surface keeps its history.</span></p>
 <p data-acceptance-criterion data-anchor="acceptance-compact-override" data-story="story-compact"><span data-acceptance-scenario>Given an Exo owner with a personal compaction point for the chosen model, When the owner restarts Exo then works on one surface until its context passes that point,</span> <span data-acceptance-observable>Then Exo compacts the surface's context at the personal point, not the shipped one.</span></p>
 <p data-acceptance-criterion data-anchor="acceptance-compact-unlisted" data-story="story-compact"><span data-acceptance-scenario>Given an Exo owner on a model with no compaction point, When the owner starts Exo,</span> <span data-acceptance-observable>Then Exo's diagnostics name the model as having no compaction point, and Pi compacts where it would without Exo.</span></p>
+<p data-acceptance-criterion data-anchor="acceptance-release" data-story="story-release"><span data-acceptance-scenario>Given an Exo owner with a provider list for a vendor and a newer model of that vendor that Pi does not list, When the owner changes only the model in personal settings then restarts Exo and sends a message,</span> <span data-acceptance-observable>Then the new model answers at the configured thinking level through the vendor's first provider and the turn identifies that provider.</span></p>
+<p data-acceptance-criterion data-anchor="acceptance-release-compact" data-story="story-release story-compact"><span data-acceptance-scenario>Given an Exo owner on a model that Pi does not list, whose vendor has a shipped compaction point, with no compaction setting for that model, When the owner works on one surface until its context passes the vendor's point,</span> <span data-acceptance-observable>Then Exo compacts the surface's context at the vendor's point and the surface keeps its history.</span></p>
 </section>
 <section data-spec-section="modular-boundaries" data-anchor="modular-boundaries">
 <h2>Modular boundaries</h2>
@@ -52,18 +55,20 @@
 </section>
 <section data-anchor="settings">
 <h2>One choice for every surface</h2>
-<p data-anchor="source">The tracked <code>config/defaults.toml</code> ships <code>models.main</code> with <code>model = "claude-opus-5-5"</code> and <code>thinking = "high"</code>, never a provider or endpoint.</p>
-<p data-anchor="personal">Personal settings in <code>~/.config/exo/exosurface.toml</code> override individual fields after restarting the owner and plugin. A provider list replaces the whole list for its model.</p>
-<p data-anchor="choice">Accept Pi model IDs without a product allowlist, including <code>gpt-6.3-astra</code> and <code>gpt-6.2-sol</code>. Thinking must be supported by Pi and the chosen model, with no rounding.</p>
+<p data-anchor="source">The tracked <code>config/defaults.toml</code> ships the main model and its thinking level in <code>models.main</code>, and the model that names new surfaces in <code>models.namer</code>, never a provider list or endpoint. It is the only place the product names a model it ships: changing one means changing that line.</p>
+<p data-anchor="model-name">A model is named by its vendor and its Pi model ID, such as <code>anthropic/claude-opus-5-5</code>: the vendor is the part before the first slash, and the rest is the exact ID sent to the provider. A bare ID still names a model. Its vendor is then the one whose settings key names that ID or, failing that, whose Pi catalog lists it; with neither, only settings that name the ID itself apply.</p>
+<p data-anchor="personal">Personal settings in <code>~/.config/exo/exosurface.toml</code> override individual fields after restarting the owner and plugin. A provider list belongs to a vendor, or to one model as an override: a model uses its own list when it has one, else its vendor's. A personal list replaces the whole list under the same name.</p>
+<p data-anchor="choice">No list of allowed models or vendors exists: whether a model can be used is settled by whether it answers through its configured route. Thinking must be supported by Pi and the chosen model, with no rounding.</p>
+<p data-anchor="unlisted">A model Pi does not list is requested with the capabilities of the model of the same vendor that Pi does list and whose ID is closest, and Exo's diagnostics name both. Only capabilities are borrowed: the request always carries the chosen model's own ID, and the attempt rules below hold unchanged.</p>
 <p data-anchor="authority">BB may describe only the resolved choice. Neither client selections, saved preferences, resumed state nor legacy JSON select a route. Leave saved preferences untouched.</p>
 <p data-anchor="example">Example personal settings: the names identify providers, not positions. Reordering the list changes priority without renaming anything.</p>
 <pre data-anchor="toml"><code>[models.main]
-model = "gpt-6.3-astra"
+model = "openai/gpt-6.3-astra"
 thinking = "medium"
 
 [models.routes]
-"gpt-6.3-astra" = ["Studio", "Travel account"]
-"gpt-6.2-sol" = ["Travel account", "Studio"]
+openai = ["Studio", "Travel account"]
+"openai/gpt-6.2-sol" = ["Travel account", "Studio"]
 
 [providers.Studio]
 api = "openai-responses"
@@ -90,20 +95,20 @@ pi_provider = "openai"</code></pre>
 </section>
 <section data-anchor="compaction">
 <h2>Where each model compacts</h2>
-<p data-anchor="compact-key">A compaction point belongs to a model, named by its own vendor and Pi model ID, such as <code>anthropic/claude-opus-5-5</code>, never by the provider name, endpoint or proxy that serves it. Points are settings, never product code: the tracked <code>config/defaults.toml</code> ships them beside the models, and an agent reads only its model's resolved point.</p>
+<p data-anchor="compact-key">A compaction point belongs to a vendor, such as <code>anthropic</code>, and applies to every model of that vendor, new releases included. A point for one model, such as <code>anthropic/claude-opus-5-5</code>, overrides its vendor's. Neither is ever named by the provider name, endpoint or proxy that serves the model. Points are settings, never product code: the tracked <code>config/defaults.toml</code> ships them beside the models, and an agent reads only its model's resolved point.</p>
 <div class="table-scroll"><table data-anchor="compact-shipped">
-<thead><tr><th>Model</th><th>Shipped compaction point</th></tr></thead>
+<thead><tr><th>Vendor</th><th>Shipped compaction point</th></tr></thead>
 <tbody>
-<tr><td><code>openai/gpt-6.3-astra</code></td><td>Under 272K tokens, with room for one turn's tool results: 272K is a pricing line, not a target</td></tr>
-<tr><td><code>anthropic/claude-opus-5-5</code></td><td>367K tokens</td></tr>
-<tr><td><code>google/gemini-4-neon</code></td><td>512K tokens</td></tr>
+<tr><td><code>openai</code></td><td>Under 272K tokens, with room for one turn's tool results: 272K is a pricing line, not a target</td></tr>
+<tr><td><code>anthropic</code></td><td>367K tokens</td></tr>
+<tr><td><code>google</code></td><td>512K tokens</td></tr>
 </tbody></table></div>
 <p data-anchor="compact-agents">Every Pi agent Exo starts that keeps a conversation across turns compacts at its model's point; Pi still does the compaction itself. A one-shot helper with no session, such as naming, has nothing to compact.</p>
-<p data-anchor="compact-personal">Personal settings in <code>~/.config/exo/exosurface.toml</code> set or replace a model's point after restarting Exo, layered as for the main choice. As in <a href="#validation">validation</a>, malformed entries and unknown references are configuration errors, and so is a point that is not a positive whole number of tokens.</p>
+<p data-anchor="compact-personal">Personal settings in <code>~/.config/exo/exosurface.toml</code> set or replace a vendor's or a model's point after restarting Exo, layered as for the main choice. Any vendor may be named. As in <a href="#validation">validation</a>, a malformed entry is a configuration error, and so is a point that is not a positive whole number of tokens.</p>
 <pre data-anchor="compact-toml"><code>[compaction]
-"anthropic/claude-opus-5-5" = 300000
+anthropic = 300000
 "openai/gpt-6.2-sol" = 200000</code></pre>
-<p data-anchor="compact-none">A model with no point compacts where Pi would without Exo, and Exo's diagnostics say so for that model.</p>
+<p data-anchor="compact-none">A model with neither its own point nor its vendor's compacts where Pi would without Exo, and Exo's diagnostics say so for that model.</p>
 </section>
 <section data-anchor="scope"><h2>Outside this contract</h2>
 <p data-anchor="limits">No model fallback, picker redesign, setup wizard, new shared service or migration of unrelated JSON settings.</p>
