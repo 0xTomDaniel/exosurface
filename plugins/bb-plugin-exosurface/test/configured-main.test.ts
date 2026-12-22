@@ -10,12 +10,12 @@ void test('owner rejects malformed and conflicting personal routes at startup wi
     await f.model.close();
     rmSync(f.root, { recursive: true, force: true });
   });
-  const route = 'providers.One.pi_provider="one"\nmodels.routes.claude-opus-5-5=';
+  const route = 'providers.One.pi_provider="one"\nmodels.routes.anthropic=';
   for (const bad of ['key=SECRET', 'providers.A.api_key="SECRET"',
     'providers.A={pi_provider="one",api="openai-responses"}', route+'[]', route+'["One","One"]', route+'["Unknown"]']) {
     writeFileSync(join(f.root, '.config/exo/exosurface.toml'), bad);
     await assert.rejects(owner(f), (error: Error) => {
-      assert.match(error.message, /Malformed TOML|Invalid providers.A|models.routes.claude-opus-5-5/);
+      assert.match(error.message, /Malformed TOML|Invalid providers.A|models.routes.anthropic/);
       assert.doesNotMatch(error.message, /SECRET/);
       return true;
     });

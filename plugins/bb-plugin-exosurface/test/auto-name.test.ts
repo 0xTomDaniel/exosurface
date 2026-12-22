@@ -11,6 +11,7 @@ import { join } from 'node:path';
 import { liveFixture, owner, bridge } from './mock-bb.ts';
 import { inOrder, renderedApp } from './app-render.ts';
 import { waiter, settled } from './wait.ts';
+import { SHIPPED } from './shipped.ts';
 
 const f = await liveFixture();
 const ownerProcess = await owner(f);
@@ -254,15 +255,15 @@ void test('acceptance-auto-name: 150 agent messages on a new surface, then the p
   } finally { view.unmount(); f.realtime.deliver = undefined; }
 });
 
-void test('the namer is the Exosurface local config\'s "namer" (provider, model, thinking), kept through OptChat\'s own profile rewrites; absent, openai/gpt-6-luna with thinking off', async () => {
+void test('the namer is the Exosurface local config\'s "namer" (provider, model, thinking), kept through OptChat\'s own profile rewrites; absent, the shipped one with thinking off', async () => {
   // Absent: the default, as the model receives it.
   setNamer(undefined);
   f.model.state.reply = 'Cabin trip';
   const plain = await newSurface(), seen = f.model.requests.length;
   await turn(plain, 'Book the cabin for June');
   await until('named', async () => (await listedName(plain)) === 'Cabin trip');
-  const luna = f.model.requests[seen];
-  assert.deepEqual([luna.path, luna.body.model, luna.body.reasoning?.effort], ['/v1/responses', 'gpt-6-luna', 'none']);
+  const request = f.model.requests[seen];
+  assert.deepEqual([request.path, request.body.model, request.body.reasoning?.effort], ['/v1/responses', SHIPPED.namer.id, 'none']);
 
   // Set in the local config: claude-haiku-5-5 is accepted, and OptChat rewriting the primary's and the new surface's profile
   // configs through its own writer (a settings change) does not lose it.
@@ -286,7 +287,7 @@ void test('a failing namer leaves "New surface" and logs why; an invalid namer i
   const failing = await newSurface();
   await turn(failing, 'Sort out the garage');
   await until('the failure logged', () => logged('warn', failing, 'keeps "New surface"'));
-  assert.ok(logged('warn', failing, 'openai/gpt-6-luna'), f.logs.join('\n'));
+  assert.ok(logged('warn', failing, SHIPPED.namer.model), f.logs.join('\n'));
   assert.equal(await listedName(failing), 'New surface');
   // Named once: a later turn does not ask again, even after a failure.
   f.model.state.fail = undefined;
@@ -298,7 +299,7 @@ void test('a failing namer leaves "New surface" and logs why; an invalid namer i
 
   // An invalid namer in the local config: naming fails loudly and no model is called at all.
   const invalid = await newSurface();
-  setNamer({ provider: 'openai', model: 'gpt-6-luna', thinking: 'none' });
+  setNamer({ provider: SHIPPED.namer.vendor, model: SHIPPED.namer.id, thinking: 'none' });
   const before = f.model.requests.length;
   await turn(invalid, 'Plan the week');
   await until('the failure logged', () => logged('warn', invalid, /keeps "New surface".*Invalid "namer"/));

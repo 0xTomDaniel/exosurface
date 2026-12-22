@@ -1,7 +1,7 @@
 // Surface auto-name (#82; spec pages-and-activity N7, N5): a new surface is "New surface" until the person's first message is sent; then, beside
 // Exo's turn, a small, fast model names it once from the person's first message and Exo's reply when it has arrived. The naming model is
 // "namer" in the Exosurface local config (EXO_CONFIG exosurface.json, local-config.ts), with compactor's {provider, model,
-// thinking} shape and validation; absent, it is openai/gpt-6-luna with thinking off. One namer, set once in Exosurface's
+// thinking} shape and validation; absent, it is models.namer in config/defaults.toml. One namer, set once in Exosurface's
 // own config and shared by every profile (spec N7), never in an OptChat profile config. The file is read at each naming, so a change applies to the next surface named. It is called through Pi (the
 // same CLI and JSONL RPC client the runtime uses, pi-rpc.ts) with no tools, extensions, context files or session, and must
 // run on exactly that model and thinking: anything else is a failure, never a substitute.
@@ -12,10 +12,11 @@ import { createInterface } from 'node:readline';
 import { modelChoice, type ModelChoice } from '../../../src/config.ts';
 import { childEnv } from '../../../src/env.ts';
 import { isRecord } from '../../../src/store.ts';
+import { shippedNamer } from './main-settings.ts';
 import { PiRpc } from './pi-rpc.ts';
+import { SOURCE } from './state.ts';
 
 export const NEW_SURFACE = 'New surface';
-const DEFAULT_NAMER: ModelChoice = { provider: 'openai', model: 'gpt-6-luna', thinking: 'off' };
 /** The durable record on the BB thread (plugin metadata key): one per surface. Any record, Exo's or the person's rename
  * (#83), means Exo never names that surface again. */
 export const NAME_RECORD = 'surfaceName';
@@ -33,10 +34,10 @@ export function personName(name: string) {
   return clean;
 }
 
-/** The naming model from the Exosurface local config file: its "namer", or the default when absent. An invalid one throws. */
+/** The naming model from the Exosurface local config file: its "namer", or the shipped one (config/defaults.toml) when absent. An invalid one throws. */
 export function namerChoice(configFile: string): { choice: ModelChoice; from: 'config' | 'default' } {
   const config = existsSync(configFile) ? z.object({ namer: z.unknown().optional() }).parse(JSON.parse(readFileSync(configFile, 'utf8')) as unknown) : { namer: undefined };
-  if (config.namer === undefined) return { choice: DEFAULT_NAMER, from: 'default' };
+  if (config.namer === undefined) return { choice: shippedNamer(SOURCE), from: 'default' };
   if (!modelChoice(config.namer)) throw new Error(`Invalid "namer" in ${configFile}: needs {"provider","model","thinking"} like "compactor"`);
   const { provider, model, thinking } = config.namer;
   return { choice: { provider, model, thinking }, from: 'config' };

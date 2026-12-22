@@ -33,7 +33,7 @@ Edit ~/.config/exo/exosurface.toml, restart owner and plugin, open Home or New s
 
 ## Driving it with verify-app
 
-After launch and doctor, run `verify-app drive model-routing` then cleanup. The scenario runs the native bridge and owner against real Pi and loopback HTTP fixtures. Expect exit 0, Studio then Desk on the limited turn, Studio alone on recovery, and no second provider on interruption.
+After launch and doctor, run `verify-app drive model-routing` then cleanup. The scenario runs the native bridge and owner against real Pi and loopback HTTP fixtures. Expect exit 0, the line `shipped: config/defaults.toml models.main <model> thinking <level> answered: Studio answer` with the model and level that file holds, Studio then Desk on the limited turn, Studio alone on recovery, and no second provider on interruption.
 
 The helper's drive runs `model-routing` only. Run `<run state>/bin/surfaces model-release` by hand (SKILL.md, Drive). Expect exit 0 and, per release, the changed line, the serving provider, the line `Pi does not list <model> for <providers>; using the capabilities of <listed model>` (feedback status `exo-model`), and the model and thinking the stand-in server received.
 

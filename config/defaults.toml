@@ -2,6 +2,11 @@
 model = "anthropic/claude-opus-5-5"
 thinking = "high"
 
+# Names new surfaces; "namer" in exosurface.json replaces it on one machine.
+[models.namer]
+model = "openai/gpt-6-luna"
+thinking = "off"
+
 # Compaction points in tokens: docs/specs/model-routing.spec.html#compaction. Astra's is 272,000 less a 32,000-token
 # margin for one turn's tool results.
 [compaction]

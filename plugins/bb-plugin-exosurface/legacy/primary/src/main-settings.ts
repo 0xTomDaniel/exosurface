@@ -6,6 +6,7 @@ import { z } from 'zod';
 import { readFileSync, existsSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
+import type { ModelChoice } from '../../../src/config.ts';
 
 const name = z.string().min(1).refine(v => v === v.trim() && !/\p{Cc}/u.test(v));
 const id = name.refine(v => !v.startsWith('-'));
@@ -28,6 +29,7 @@ const provider = z.union([
 const settings = z.strictObject({
   models: z.strictObject({
     main: choice.partial().optional(),
+    namer: choice.optional(),
     routes: z.record(id, z.array(name).min(1).refine(v => new Set(v).size === v.length)).optional(),
   }).optional(),
   providers: z.record(name, provider).optional(),
@@ -76,6 +78,7 @@ function entryFor<T>(table: Readonly<Record<string, T>>, { vendor, model }: Name
 }
 function resolveMain(defaults: string, personal: string) {
   const base = decode(defaults, 'defaults.toml', shipped), own = decode(personal, 'exosurface.toml', shipped);
+  if (own.models?.namer) throw Error('Invalid models.namer in exosurface.toml: "namer" in exosurface.json sets the naming model');
   resolveCompaction(defaults, personal);
   const main = choice.parse({ ...base.models?.main, ...own.models?.main });
   const routes = { ...base.models?.routes, ...own.models?.routes };
@@ -102,6 +105,13 @@ function read(root: string) {
 export function readMain(root: string) {
   const { defaults, personal } = read(root);
   return resolveMain(defaults, personal);
+}
+/** The model that names new surfaces, as defaults.toml ships it (spec #source). */
+export function shippedNamer(root: string): ModelChoice {
+  const namer = decode(read(root).defaults, 'defaults.toml', shipped).models?.namer;
+  const named = namer && nameModel(namer.model, []);
+  if (!namer || !named?.vendor) throw Error('Invalid models.namer in defaults.toml');
+  return { provider: named.vendor, model: named.model, thinking: namer.thinking };
 }
 /** The point a Pi model compacts at, in tokens, or undefined when it has none. Throws the configuration error, as readMain. */
 export function compactionPoint(root: string, model: string) {
