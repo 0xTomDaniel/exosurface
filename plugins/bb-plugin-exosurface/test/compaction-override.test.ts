@@ -3,20 +3,29 @@
 // test/compaction-unlisted.test.ts and test/compaction-personal.test.ts.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { PERSONAL, personalLines, pointOf, run } from './compaction-point.ts';
+import { PERSONAL, run, type Personal, type SurfaceRun } from './compaction-point.ts';
 
-void test('model-routing#acceptance-compact-override: after a restart, a personal point wins over the shipped one', async () => {
-  // A personal point for the stand-in Opus 5.5 under its shipped one: the second message's usage passes only the personal point.
-  const { stand, point } = PERSONAL, shippedPoint = pointOf(stand) ?? 0;
-  assert.ok(stand.usage.under < point && point < stand.usage.over && stand.usage.over < shippedPoint, 'usage passes only the personal point');
-  const runs = (await run({ stands: [stand], personal: personalLines() }))[0]?.runs ?? [];
-  assert.deepEqual(runs.map(r => [r.surface === 'primary' ? 'primary' : 'new', r.personal]), [['primary', false], ['primary', true], ['new', true]]);
-  const [shipped, ...personal] = runs;
-  assert.deepEqual(shipped?.compactionsAfter, [0, 0, 0], 'before the restart the shipped point holds: 250,000 does not compact');
-  for (const r of personal) {
+let observed: Promise<SurfaceRun[]> | undefined;
+/** One run for both cases: shipped, then a restart with the vendor's personal point, then one with the model's beside it. */
+const once = () => (observed ??= run({ stands: [PERSONAL.stand], personal: [PERSONAL.vendor, PERSONAL.model] }).then(r => r[0]?.runs ?? []));
+const compacts = (runs: SurfaceRun[], own: Personal, surfaces: string[]) => {
+  const after = runs.filter(r => r.personal === own);
+  assert.deepEqual(after.map(r => r.surface === 'primary' ? 'primary' : 'new'), surfaces);
+  for (const r of after) {
     assert.deepEqual(r.compactionsAfter, [0, 1, 1], r.surface);
     assert.deepEqual(r.replied, [true, true, true], r.surface);
     assert.ok(r.continued, r.surface + ': the next message follows Pi\'s summary in the same history');
+    assert.equal(r.diagnostic, undefined, 'a model with a point gets no diagnostics line');
   }
-  assert.deepEqual(runs.map(r => r.diagnostic), [undefined, undefined, undefined], 'a model with a point gets no diagnostics line');
+};
+
+void test('model-routing#acceptance-compact-override: after a restart, a personal vendor point wins over the shipped one', async () => {
+  const runs = await once(), shipped = runs.find(r => r.personal === undefined);
+  assert.deepEqual(shipped?.compactionsAfter, [0, 0, 0], 'before the restart the shipped point holds: 250,000 does not compact');
+  compacts(runs, PERSONAL.vendor, ['primary']);
+});
+
+void test('model-routing#acceptance-compact-override: after a restart, a personal model point wins over its vendor\'s, personal and shipped', async () => {
+  // 250,000 passes the personal vendor point and does not compact; 300,000 passes the model's, under the shipped one.
+  compacts(await once(), PERSONAL.model, ['primary', 'new']);
 });

@@ -57,7 +57,7 @@ export async function startOwner(config: Config) {
     '-e', fileURLToPath(new URL(import.meta.url.endsWith('.ts') ? './compaction-point.ts' : './compaction-point.js', import.meta.url)), '--optchat-profile', config.profile,
     '--provider', config.models.main.provider, '--model', config.models.main.model, '--thinking', config.models.main.thinking,
     '--session', sessionFile], config.vault,
-    childEnv({ OPTCHAT_HOME: l.optchatHome, PI_CODING_AGENT_DIR: config.agentDir, PI_TELEMETRY: '0', EXO_PAGE_STATE: config.stateDir, ...compactionEnv(config.models.main.model) }),
+    childEnv({ OPTCHAT_HOME: l.optchatHome, PI_CODING_AGENT_DIR: config.agentDir, PI_TELEMETRY: '0', EXO_PAGE_STATE: config.stateDir, ...compactionEnv(config.models.main) }),
     e => {
       const text = assistantText(e);
       if (text !== undefined) {

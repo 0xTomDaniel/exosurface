@@ -9,7 +9,7 @@ let observed: ReturnType<typeof run> | undefined;
 const once = () => (observed ??= run());
 
 for (const stand of STAND_INS) {
-  void test(`model-routing#acceptance-compact-point: ${stand.key} behind a named ${stand.api} provider compacts once its usage passes the shipped point, not at the window, and continues`, async () => {
+  void test(`model-routing#acceptance-compact-point: ${stand.key} behind a named ${stand.api} provider compacts once its usage passes its vendor's shipped point, not at the window, and continues`, async () => {
     const runs = (await once()).find(r => r.stand === stand)?.runs ?? [];
     assert.equal(runs.length, 2, 'the primary surface and a new one');
     for (const r of runs) {
