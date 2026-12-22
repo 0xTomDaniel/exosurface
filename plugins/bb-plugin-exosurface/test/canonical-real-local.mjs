@@ -20,7 +20,7 @@ let sequence = 0;
 const host = (method, params) => new Promise((resolve, reject) => { const id = ++sequence, timer = setTimeout(() => reject(Error('host control timeout')), 2000); waiters.set(id, value => { clearTimeout(timer); resolve(value); }); bridge.handleLine(JSON.stringify({ jsonrpc: '2.0', id, method, params })); });
 const threads = {
   async spawn(args) {
-    spawns++; assert.equal(args.providerId, 'exo-spike'); assert.equal(args.model, 'exo-opus-5-5'); assert.equal(args.reasoningLevel, 'high'); assert.equal(args.permissionMode, 'full'); assert.equal(args.environment.workspace.path, input.vault);
+    spawns++; assert.equal(args.providerId, 'exo-spike'); assert.equal(args.model, 'exo-configured'); assert.equal(args.reasoningLevel, 'high'); assert.equal(args.permissionMode, 'full'); assert.equal(args.environment.workspace.path, input.vault);
     nativeThread = { id: 'journal-mock-native-thread', providerId: args.providerId, projectId: args.projectId };
     assert.deepEqual(await real.capture.dispatch({ attempt: 'start-turn', thread: { ...nativeThread, parentThreadId: null }, input: { text: args.prompt } }), { action: 'proceed' });
     const derived = real.capture.provider.deriveProviderOptions({ threadId: nativeThread.id, projectId: nativeThread.projectId, model: args.model, permissionMode: 'full', settings: {} });

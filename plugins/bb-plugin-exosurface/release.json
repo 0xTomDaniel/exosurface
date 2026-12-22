@@ -20,6 +20,7 @@
     "legacy/primary/src/canonical-initialization.ts",
     "legacy/primary/src/canonical-setup.ts",
     "legacy/primary/src/canonical-system.ts",
+    "legacy/primary/src/closest-model.ts",
     "legacy/primary/src/exo-turn.ts",
     "legacy/primary/src/first-step.ts",
     "legacy/primary/src/journal-lines.ts",
@@ -147,7 +148,7 @@
   "resources": [
     {
       "path": "resources/config/defaults.toml",
-      "sha256": "2a47c128ac75c135e6391059937bee6c935bf5f520d99d72f393054c3979e0b6"
+      "sha256": "ecc9efaf3dff41259e250ecf1644eafecffeee4007e2be100fd89670f1f245f2"
     },
     {
       "path": "resources/licenses/@a2ui_markdown-it-0.2.6/LICENSE",

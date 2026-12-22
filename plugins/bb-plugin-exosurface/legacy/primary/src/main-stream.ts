@@ -1,9 +1,9 @@
 import { createHash } from 'node:crypto';
 import { isDeepStrictEqual } from 'node:util';
 import { z } from 'zod';
-import { ANTHROPIC_MODELS } from '@earendil-works/pi-ai/providers/anthropic.models';
-import { createAssistantMessageEventStream, getSupportedThinkingLevels, type AssistantMessage } from '@earendil-works/pi-ai';
+import { createAssistantMessageEventStream, getSupportedThinkingLevels, type Api, type AssistantMessage, type Model } from '@earendil-works/pi-ai';
 import type { ExtensionAPI, ExtensionContext } from '@earendil-works/pi-coding-agent';
+import { closest } from './closest-model.ts';
 import type { Main } from './main-settings.ts';
 
 // Pi can discard usage when translating HTTP errors. Only accept a machine-only
@@ -73,12 +73,21 @@ const messages = z.strictObject({
       block_binding: z.strictObject({ prefix_mismatch_behavior: z.literal('drop_block') }).optional() }),
   ]).optional(),
 });
+const configurationUpdate = z.strictObject({ type: z.literal('configuration_update'), reasoning: effort });
+const isUpdate = (item: unknown) => !!item && typeof item === 'object' && 'type' in item && item.type === 'configuration_update';
 function confirmsChoice(payload: unknown, api: string, reasoning: boolean, compat: unknown, main: Main) {
   const enabled = main.thinking !== 'off';
   const expected = enabled ? main.thinking : 'none';
   if (api === 'openai-responses' || api === 'openai-codex-responses') {
     const p = responses.safeParse(payload).data;
-    return p?.model === main.model && (p.reasoning?.effort ?? (!reasoning ? 'none' : undefined)) === expected;
+    if (p?.model !== main.model) return false;
+    // Pi's managed Responses encoding (GPT-6) fixes the request-level effort; the last configuration_update sets this request.
+    const update = p.input.filter(isUpdate).at(-1);
+    if (update !== undefined) {
+      return !!compat && typeof compat === 'object' && 'supportsMidConvoEffort' in compat && compat.supportsMidConvoEffort === true &&
+        configurationUpdate.safeParse(update).data?.reasoning.effort === expected;
+    }
+    return (p.reasoning?.effort ?? (!reasoning ? 'none' : undefined)) === expected;
   }
   if (api === 'openai-completions') {
     const p = chat.safeParse(payload).data;
@@ -111,25 +120,33 @@ function confirmsChoice(payload: unknown, api: string, reasoning: boolean, compa
   return p.thinking.budget_tokens === tokens && p.max_tokens >= tokens + 1024;
 }
 
+/** A listed model's capabilities under the chosen ID, as Pi's own custom-ID fallback copies them (model-resolver.js). */
+function borrow(from: Model<Api>, id: string): Model<Api> {
+  const copy = { ...structuredClone(from), id, name: id };
+  // Server-side fallback names other models: a substitution, never a capability.
+  if (copy.compat && 'allowedFallbackModels' in copy.compat) delete copy.compat.allowedFallbackModels;
+  return copy;
+}
+
 // Pi owns both the agent loop and the physical requests. Never resubmit a prompt,
 // create a second user message or retry a tool continuation on a different route.
 export function registerMain(pi: ExtensionAPI, main: Main) {
   const model = { id: main.model, name: main.model, reasoning: true, input: ['text','image'] as ('text'|'image')[],
     thinkingLevelMap: { xhigh: 'xhigh', max: 'max' }, contextWindow: 128000, maxTokens: 8192,
     cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 } };
-  // Providers whose model carries a Pi catalog's window: a Pi provider's own, or a named API's borrowed below.
-  const catalogued = new Set<string>();
-  const providers = main.route.map(entry => {
-    if ('pi_provider' in entry) { catalogued.add(entry.pi_provider); return entry.pi_provider; }
-    const provider = 'exo-main-api-' + createHash('sha256').update(entry.name).digest('hex').slice(0, 24);
-    // Borrow only the installed Pi catalog's capabilities, never its endpoint or auth.
-    const known = entry.api === 'anthropic-messages' ? Object.values(ANTHROPIC_MODELS).find(m => m.id === main.model) : undefined;
-    const physical = known ? { ...model, maxTokens: known.maxTokens, contextWindow: known.contextWindow,
-      thinkingLevelMap: known.thinkingLevelMap, reasoning: known.reasoning, compat: known.compat } : model;
-    pi.registerProvider(provider, { api: entry.api, baseUrl: entry.base_url, apiKey: '$' + entry.api_key_env, models: [physical] });
-    if (known) catalogued.add(provider);
-    return provider;
-  });
+  const providers = main.route.map(entry => 'pi_provider' in entry ? entry.pi_provider :
+    'exo-main-api-' + createHash('sha256').update(entry.name).digest('hex').slice(0, 24));
+  /** The vendor's models: the closest in Pi's own catalog, then any the installation registered with Pi under that
+   *  vendor beside it. A registered copy of a catalog model may lack its capabilities, so the catalog's stands. */
+  const vendorModels = (registry: ExtensionContext['modelRegistry']) => [...(main.listed ? [main.listed] : []),
+    ...registry.getAll().filter(m => m.provider === main.vendor && !m.provider.startsWith('exo-main') && !main.vendorIds.includes(m.id))];
+  /** The listed model a Pi provider's request is built from: its own exact one, else its closest of the chosen vendor. */
+  const listedBy = (provider: string, registry: ExtensionContext['modelRegistry']) => {
+    const exact = registry.find(provider, main.model);
+    if (exact || !main.vendor) return exact;
+    const vendor = new Set([...main.vendorIds, ...vendorModels(registry).map(m => m.id)]);
+    return closest(main.model, registry.getAll().filter(m => m.provider === provider && (provider === main.vendor || vendor.has(m.id))));
+  };
   let ctx: ExtensionContext | undefined;
   let locked: number | undefined;
   let stopped = false;
@@ -137,10 +154,29 @@ export function registerMain(pi: ExtensionAPI, main: Main) {
   pi.on('session_start', (_event, context) => {
     ctx = context;
     // Report the served model's window, so Pi compacts where it would on that model: the smallest the route's Pi models know.
-    // A named API with no borrowed model takes the Pi catalog's windows for the model ID, whatever API it speaks.
+    // A named API whose vendor Pi does not know takes the Pi catalog's windows for the model ID, whatever API it speaks.
     const registry = context.modelRegistry;
     const catalog = registry.getAll().filter(m => m.id === main.model && !m.provider.startsWith('exo-main'));
-    const windows = providers.flatMap(provider => (catalogued.has(provider) ? [registry.find(provider, main.model)] : catalog).flatMap(m => m?.contextWindow ?? []));
+    const borrowed = new Map<string, string[]>();
+    const windows = main.route.flatMap((entry, index) => {
+      const provider = providers[index];
+      if (!provider) return [];
+      const known = 'api' in entry ? closest(main.model, vendorModels(registry)) : listedBy(provider, registry);
+      if (known && known.id !== main.model) borrowed.set(known.id, [...borrowed.get(known.id) ?? [], entry.name]);
+      if ('api' in entry) {
+        // Borrow only the listed model's capabilities, never its endpoint or auth. Its thinking encoding belongs to its own
+        // API; an OpenAI-compatible endpoint need not take OpenAI's own request extras (compat).
+        const from = known && borrow(known, main.model);
+        const physical = { ...model, ...(from && { maxTokens: from.maxTokens, contextWindow: from.contextWindow }),
+          ...(from?.api === entry.api && { reasoning: from.reasoning, thinkingLevelMap: from.thinkingLevelMap }),
+          ...(from?.api === entry.api && entry.api === 'anthropic-messages' && { compat: from.compat }) };
+        pi.registerProvider(provider, { api: entry.api, baseUrl: entry.base_url, apiKey: '$' + entry.api_key_env, models: [physical] });
+        if (!known) return catalog.map(m => m.contextWindow);
+      }
+      return known ? [known.contextWindow] : [];
+    });
+    context.ui.setStatus('exo-model', [...borrowed].map(([from, names]) =>
+      'Pi does not list ' + main.model + ' for ' + names.join(', ') + '; using the capabilities of ' + from).join('; ') || undefined);
     if (windows.length) pi.registerProvider('exo-main', { ...dispatch, models: [{ ...model, contextWindow: Math.min(...windows) }] });
   });
   pi.on('agent_settled', () => { locked = undefined; stopped = false; attempts = []; });
@@ -170,7 +206,8 @@ export function registerMain(pi: ExtensionAPI, main: Main) {
           if (locked !== undefined && locked !== index) continue;
           const provider = providers[index];
           if (!provider) { stop('Missing provider'); return; }
-          const physical = registry.find(provider, main.model);
+          const listed = 'api' in entry ? registry.find(provider, main.model) : listedBy(provider, registry);
+          const physical = listed && listed.id !== main.model ? borrow(listed, main.model) : listed;
           const label = entry.name + ': ';
           active = label;
           // Pi merges both sampling layers last. When either supplies effort,
