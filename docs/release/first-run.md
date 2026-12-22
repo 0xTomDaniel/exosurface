@@ -144,17 +144,17 @@ Registration creates the **Exo** plugin (id `exosurface`) and `exo-spike` provid
 
 ### Choose the main model before the first turn
 
-Edit `~/.config/exo/exosurface.toml` in the owner and plugin user's home. Keep the existing JSON for paths and other roles. The tracked config/defaults.toml supplies claude-opus-5-5 with high thinking, but no provider. Give every model you use a nonempty ordered list. For example:
+Edit `~/.config/exo/exosurface.toml` in the owner and plugin user's home. Keep the existing JSON for paths and other roles. The tracked [config/defaults.toml](../../config/defaults.toml) ships the main model and its thinking level (`models.main`), but no provider. Name a model `vendor/id`: the vendor before the first slash, then the exact ID sent to the provider. Give each vendor you use a nonempty ordered provider list; a list for one model overrides its vendor's. For example:
 
 ```toml
 [models.main]
-model = "gpt-6.3-astra"
+model = "openai/gpt-6.3-astra"
 thinking = "medium"
 
 [models.routes]
-"claude-opus-5-5" = ["Home"]
-"gpt-6.3-astra" = ["Studio", "Travel account"]
-"gpt-6.2-sol" = ["Travel account", "Studio"]
+anthropic = ["Home"]
+openai = ["Studio", "Travel account"]
+"openai/gpt-6.2-sol" = ["Travel account", "Studio"]
 
 [providers.Home]
 pi_provider = "anthropic"
@@ -170,7 +170,11 @@ pi_provider = "openai"
 
 Replace examples with endpoints and model IDs your providers support. Use one definition per name. For a Pi provider use its exact registered ID and existing login in the primary agent directory (Pi 1.1 uses openai for ChatGPT). For an API use an HTTPS base URL and a private environment variable name, never its value. Exo registers the API with Pi for the session. Supply the variable to the owner, including through the clean environment below if applicable. Do not put credentials in TOML or BB.
 
-Restart both owner and plugin after edits. Removing just thinking restores high; removing just model restores the shipped model. BB selections and JSON model fields are ignored, saved choices untouched. A missing route or unconfirmed model or thinking blocks the turn. Check the exo-provider runtime status for the serving name. The next turn starts at the first name again. A pre-execution rejection such as HTTP 429 may advance; a refusal, partial response or uncertain disconnect stops. Never resubmit interrupted work without checking history. This does not select the namer, compactor or subagent.
+**Move to a new model.** On your own machine, change the one `model` line under `[models.main]` and restart; no build. Its vendor's list already applies, and Pi need not list the model yet: the `exo-model` runtime status then names the listed model whose capabilities Exo uses. To change the model Exo ships, change that line in `config/defaults.toml`, run `./scripts/build`, and commit the `plugins/bb-plugin-exosurface/release.json` it rewrites with the line.
+
+**An ID with its own slash** is written vendor first. An OpenRouter model is `openrouter/anthropic/claude-x`, with an `openrouter` provider list. An older setting without the vendor, `anthropic/claude-x`, now means Anthropic's own `claude-x`, and OpenRouter's turn stops with `Pi cannot confirm claude-x`: add `openrouter/` in front.
+
+Restart both owner and plugin after edits. Removing just thinking restores the shipped level; removing just model restores the shipped model. BB selections and JSON model fields are ignored, saved choices untouched. A missing route or unconfirmed model or thinking blocks the turn. Check the exo-provider runtime status for the serving name. The next turn starts at the first name again. A pre-execution rejection such as HTTP 429 may advance; a refusal, partial response or uncertain disconnect stops. Never resubmit interrupted work without checking history. This does not select the namer, compactor or subagent. The namer ships as `models.namer` in `config/defaults.toml`; `namer` in the JSON config replaces it.
 
 5. Start the retained owner in a **separate terminal**, using the same Node, plugin and config paths:
 

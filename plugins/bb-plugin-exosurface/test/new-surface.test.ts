@@ -8,6 +8,7 @@ import { randomUUID } from 'node:crypto';
 import { liveFixture, owner, bridge, INSTRUCTIONS } from './mock-bb.ts';
 import { settled } from './wait.ts';
 import { required } from './required.ts';
+import { SHIPPED } from './shipped.ts';
 
 const f = await liveFixture();
 const ownerProcess = await owner(f);
@@ -48,7 +49,7 @@ void test('New surface starts a top-level Exo thread like Home, listed after Hom
   const runs = f.piRuns();
   assert.equal(runs.length, 2);
   assert.notEqual(required(runs[1], 'a second Pi run').profile, f.setup.profile);
-  for (const r of runs) assert.deepEqual([r.instructions, r.model, realpathSync(r.cwd), r.pageExtensions], [INSTRUCTIONS, 'exo-main/claude-opus-5-5/high', f.vault, true]);
+  for (const r of runs) assert.deepEqual([r.instructions, r.model, realpathSync(r.cwd), r.pageExtensions], [INSTRUCTIONS, `exo-main/${SHIPPED.main.id}/${SHIPPED.main.thinking}`, f.vault, true]);
 });
 
 void test('a send on a surface is a turn in that surface only; a press on its page reaches only its own thread and page state', async () => {

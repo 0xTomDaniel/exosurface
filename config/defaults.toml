@@ -1,6 +1,11 @@
 [models.main]
-model = "anthropic/claude-opus-5-5"
+model = "anthropic/claude-opus-5-6"
 thinking = "high"
+
+# Names new surfaces; "namer" in exosurface.json replaces it on one machine.
+[models.namer]
+model = "openai/gpt-6-luna"
+thinking = "off"
 
 # Compaction points in tokens, by vendor; "vendor/model" overrides one model's: docs/specs/model-routing.spec.html#compaction.
 # openai's is 272,000 less a 32,000-token margin for one turn's tool results.

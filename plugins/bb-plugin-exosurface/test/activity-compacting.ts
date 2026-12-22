@@ -35,7 +35,7 @@ export async function run(log: (line: string) => void = () => { /* quiet */ }): 
   // Pi keeps only the last message when it compacts (the fixture's messages are tiny); its trigger stays Pi's default.
   const agent = join(f.home, 'pi-config'); mkdirSync(agent, { recursive: true });
   writeFileSync(join(agent, 'settings.json'), JSON.stringify({ compaction: { enabled: true, keepRecentTokens: 1 } }));
-  writeFileSync(join(f.root, '.config/exo/exosurface.toml'), `[models.routes]\n"${MODEL}" = ["Studio"]\n` +
+  writeFileSync(join(f.root, '.config/exo/exosurface.toml'), `[models.main]\nmodel = "${MODEL}"\n[models.routes]\n"${MODEL}" = ["Studio"]\n` +
     `[providers.Studio]\napi = "anthropic-messages"\napi_key_env = "STUDIO"\nbase_url = "${studio.url}"\n`);
   writeFileSync(join(f.vault, 'garden.md'), '# The garden\n');
   const service: ChildProcess = await owner(f, { STUDIO: 'fixture-key' }), host = bridge(f);
