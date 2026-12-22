@@ -148,7 +148,7 @@
   "resources": [
     {
       "path": "resources/config/defaults.toml",
-      "sha256": "2295dca95f6532050f383fa729c4d82657b768ae7209bbff4b9b9438645eb5db"
+      "sha256": "a1c8eddb4bf5992c3d7fea3665e6bf45282d0e8e09a4c4a15b6e061b7195a9a7"
     },
     {
       "path": "resources/licenses/@a2ui_markdown-it-0.2.6/LICENSE",

@@ -34,11 +34,10 @@ const settings = z.strictObject({
   }).optional(),
   providers: z.record(name, provider).optional(),
 });
-// A model's compaction point, keyed vendor/model (spec model-routing #compaction): shipped in defaults.toml, set or
-// replaced per machine in exosurface.toml (#compact-personal).
+// Compaction points, keyed by vendor, or by vendor/model as an override (spec model-routing #compaction): shipped in
+// defaults.toml, set or replaced per machine in exosurface.toml (#compact-personal). Any vendor may be named.
 const shipped = settings.extend({
-  // The vendor is one Pi knows (an unknown reference otherwise); the model ID is not restricted.
-  compaction: z.record(name.refine(v => /^[^/]+\/[^/].*$/.test(v) && (getBuiltinProviders() as string[]).includes(v.slice(0, v.indexOf('/')))), z.int().positive()).optional(),
+  compaction: z.record(name.refine(v => /^[^/]+(\/[^/].*)?$/.test(v)), z.int().positive()).optional(),
 });
 function decode<S extends z.ZodType>(source: string, file: string, schema: S): z.output<S> {
   let data: unknown;
@@ -46,17 +45,6 @@ function decode<S extends z.ZodType>(source: string, file: string, schema: S): z
   const result = schema.safeParse(data);
   if (!result.success) throw Error('Invalid ' + (result.error.issues[0]?.path.join('.') ?? 'settings') + ' in ' + file);
   return result.data;
-}
-/** Each model's point by its Pi model ID, whatever provider serves it; also by its whole key, for IDs that carry the vendor. */
-function resolveCompaction(defaults: string, personal: string) {
-  const points = new Map<string, number>(), own = decode(personal, 'exosurface.toml', shipped).compaction ?? {};
-  // A personal point replaces the shipped one under the same key, as resolveMain layers the main choice.
-  for (const [key, point] of Object.entries({ ...decode(defaults, 'defaults.toml', shipped).compaction, ...own })) {
-    const model = key.slice(key.indexOf('/') + 1);
-    if (points.has(model)) throw Error('Conflicting compaction points for ' + model + (Object.hasOwn(own, key) ? ': compaction.' + key + ' in exosurface.toml' : ' in defaults.toml'));
-    points.set(model, point).set(key, point);
-  }
-  return points;
 }
 interface Named { vendor?: string; model: string }
 /** The vendor and Pi ID a model name means. A bare ID's vendor is the one whose settings key names that ID, else one whose
@@ -76,17 +64,19 @@ function entryFor<T>(table: Readonly<Record<string, T>>, { vendor, model }: Name
   const key = [vendor && vendor + '/' + model, model, vendor].find(k => k && Object.hasOwn(table, k));
   return key ? table[key] : undefined;
 }
+type Settings = z.output<typeof shipped>;
+/** The settings keys that place a bare ID's vendor, in the order nameModel prefers them. */
+const vendorKeys = (base: Settings, own: Settings) => Object.keys({ ...base.models?.routes, ...own.models?.routes, ...own.compaction, ...base.compaction });
 function resolveMain(defaults: string, personal: string) {
   const base = decode(defaults, 'defaults.toml', shipped), own = decode(personal, 'exosurface.toml', shipped);
   if (own.models?.namer) throw Error('Invalid models.namer in exosurface.toml: "namer" in exosurface.json sets the naming model');
-  resolveCompaction(defaults, personal);
   const main = choice.parse({ ...base.models?.main, ...own.models?.main });
   const routes = { ...base.models?.routes, ...own.models?.routes };
   const providers = { ...base.providers, ...own.providers };
   for (const [model, names] of Object.entries(routes)) {
     for (const key of names) if (!Object.hasOwn(providers, key)) throw Error('Unknown provider ' + key + ' in models.routes.' + model);
   }
-  const named = nameModel(main.model, Object.keys({ ...routes, ...own.compaction, ...base.compaction }));
+  const named = nameModel(main.model, vendorKeys(base, own));
   const names = entryFor(routes, named);
   const route = (names ?? []).map(key => ({ name: key, ...provider.parse(providers[key]) }));
   // Confirm the running dispatcher has the same ordered definitions, not just the same model ID.
@@ -113,8 +103,14 @@ export function shippedNamer(root: string): ModelChoice {
   if (!namer || !named?.vendor) throw Error('Invalid models.namer in defaults.toml');
   return { provider: named.vendor, model: named.model, thinking: namer.thinking };
 }
-/** The point a Pi model compacts at, in tokens, or undefined when it has none. Throws the configuration error, as readMain. */
-export function compactionPoint(root: string, model: string) {
+/** What a launcher starts: the resolved main choice, its vendor named, or a Pi provider and model ID. */
+export type Launched = Named | { provider: string; model: string };
+/** The point a launched model compacts at, in tokens: its own, else its vendor's, a personal one replacing the shipped one
+ *  under the same key; undefined when it has neither. A Pi choice's provider is its vendor only when neither a settings key
+ *  nor Pi's catalog places the ID. Throws the configuration error, as readMain. */
+export function compactionPoint(root: string, launched: Launched) {
   const { defaults, personal } = read(root);
-  return resolveCompaction(defaults, personal).get(model);
+  const base = decode(defaults, 'defaults.toml', shipped), own = decode(personal, 'exosurface.toml', shipped);
+  const named = 'provider' in launched ? { vendor: launched.provider, ...nameModel(launched.model, vendorKeys(base, own)) } : launched;
+  return entryFor({ ...base.compaction, ...own.compaction }, named);
 }

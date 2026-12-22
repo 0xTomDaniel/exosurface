@@ -7,9 +7,9 @@ thinking = "high"
 model = "openai/gpt-6-luna"
 thinking = "off"
 
-# Compaction points in tokens: docs/specs/model-routing.spec.html#compaction. Astra's is 272,000 less a 32,000-token
-# margin for one turn's tool results.
+# Compaction points in tokens, by vendor; "vendor/model" overrides one model's: docs/specs/model-routing.spec.html#compaction.
+# openai's is 272,000 less a 32,000-token margin for one turn's tool results.
 [compaction]
-"openai/gpt-6.3-astra" = 240000
-"anthropic/claude-opus-5-5" = 367000
-"google/gemini-4-neon" = 512000
+openai = 240000
+anthropic = 367000
+google = 512000
