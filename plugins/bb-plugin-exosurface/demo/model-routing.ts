@@ -4,13 +4,16 @@ import { join } from 'node:path';
 import { z } from 'zod';
 import { mainModelHttp } from '../test/fake-model-http.ts';
 import { bridge, liveFixture, owner } from '../test/mock-bb.ts';
+import { SHIPPED } from '../test/shipped.ts';
 import { settled } from '../test/wait.ts';
+
+const managed = z.strictObject({ role: z.literal('system'), content: z.tuple([]), output_config: z.strictObject({ effort: z.string() }) });
 
 // One installation, including its Pi history, across owner and bridge restarts.
 export async function modelRouting() {
   const f = await liveFixture(), studio = await mainModelHttp(), desk = await mainModelHttp();
   const file = join(f.root, '.config/exo/exosurface.toml'), saved = join(f.home, 'main-model.json');
-  const opus = 'claude-opus-5-5', sol = 'gpt-6.2-sol';
+  const { model: shipped, id: main, thinking } = SHIPPED.main, sol = 'gpt-6.2-sol';
   const definitions =
     '[providers.Missing]\napi="openai-responses"\napi_key_env="ABSENT"\nbase_url="' + desk.url + '"\n' +
     '[providers.Studio]\napi="openai-responses"\napi_key_env="STUDIO"\nbase_url="' + studio.url + '"\n' +
@@ -80,7 +83,8 @@ export async function modelRouting() {
         if ('thinking' in body) {
           assert.equal(body.thinking.type, 'adaptive');
           assert.equal(body.max_tokens, 128000);
-          assert.deepEqual(body.messages.at(-1), { role: 'system', content: [], output_config: { effort } });
+          // A managed-effort model's level is the closing system entry (its request field stays low), any other's the request field.
+          assert.equal((managed.safeParse(body.messages.at(-1)).data ?? body).output_config?.effort, effort);
         } else if ('messages' in body) {
           assert.equal(body.enable_thinking ?? body.chat_template_args?.enable_thinking, true);
           assert.equal(body.reasoning_effort, effort);
@@ -103,11 +107,14 @@ export async function modelRouting() {
     } else assert.ok(diagnostic.includes(result), diagnostic);
     console.log('routing:', prompt, model, effort, 'Studio,Desk', expected.join(','), diagnostic);
   }
-  const standard = 'models.routes.claude-opus-5-5=["Studio"]';
+  const standard = 'models.routes."' + main + '"=["Studio"]';
   const choice = 'models.main.model="gpt-6.2-sol"\nmodels.main.thinking="medium"\nmodels.routes."gpt-6.2-sol"=';
   try {
-    await session(standard, host => turn(host, 'original history', opus, 'high', [3,0], 'Studio answer'));
-    await session('models.main.thinking="low"\n' + standard, host => turn(host, 'override', opus, 'low', [3,0], 'Studio answer'));
+    await session(standard, async host => {
+      await turn(host, 'original history', main, thinking, [3,0], 'Studio answer');
+      console.log('shipped: config/defaults.toml models.main', shipped, 'thinking', thinking, 'answered:', host.turn('primary').replies.at(-1));
+    });
+    await session('models.main.thinking="low"\n' + standard, host => turn(host, 'override', main, 'low', [3,0], 'Studio answer'));
     await session(choice + '["Desk","Studio"]', async host => {
       await turn(host, 'resume', sol, 'medium', [0,3], 'Desk answer');
       assert.match(JSON.stringify(desk.requests.at(-1)?.body), /original history/);
@@ -186,10 +193,10 @@ export async function modelRouting() {
       console.log('routing: cancelled during request Studio,Desk 1,0');
     });
     await session('models.main.model="gpt-6.3-astra"\nmodels.routes."gpt-6.3-astra"=["Missing","Studio"]', async host => {
-      await turn(host, 'model only', 'gpt-6.3-astra', 'high', [3,0], 'Studio answer');
+      await turn(host, 'model only', 'gpt-6.3-astra', thinking, [3,0], 'Studio answer');
       assert.equal(await status('primary'), 'Missing: credentials unavailable; Studio');
     });
-    await session(standard, host => turn(host, 'removed', opus, 'high', [3,0], 'Studio answer'));
+    await session(standard, host => turn(host, 'removed', main, thinking, [3,0], 'Studio answer'));
     await session('', async host => {
       const listing = await host.models();
       const models = z.strictObject({
@@ -198,10 +205,10 @@ export async function modelRouting() {
           defaultReasoningEffort: z.string(), supportedReasoningEfforts: z.array(z.strictObject({ reasoningEffort: z.string(), description: z.string() })),
         })), selectedOnlyModels: z.array(z.unknown()),
       }).parse(listing.result);
-      assert.deepEqual(models.models.map(m => [m.displayName, m.defaultReasoningEffort]), [['Exo: claude-opus-5-5', 'high']]);
-      await turn(host, 'missing', opus, 'high', [0,0], 'Configure models.routes for ' + opus);
+      assert.deepEqual(models.models.map(m => [m.displayName, m.defaultReasoningEffort]), [['Exo: ' + main, thinking]]);
+      await turn(host, 'missing', main, thinking, [0,0], 'Configure models.routes for ' + main);
     });
-    await session('models.routes.claude-opus-5-5=["Desk","Studio"]', host => turn(host, 'mismatch', opus, 'high', [0,0], 'Desk: Pi cannot confirm ' + opus));
+    await session('models.routes."' + main + '"=["Desk","Studio"]', host => turn(host, 'mismatch', main, thinking, [0,0], 'Desk: Pi cannot confirm ' + main));
     studio.state.fail = 429; studio.state.failureType = 'rate_limit_error'; studio.state.failureCode = 'rate_limit_exceeded';
     writeFileSync(join(agent, 'extensions/change-effort.js'),
       'export default pi => { pi.on("before_provider_request", e => ({ ...e.payload, reasoning: {effort:"low"} })); }');
@@ -229,8 +236,8 @@ export async function modelRouting() {
     await session(choice + '["Desk","Studio"]', host => turn(host, 'messages clipped', sol, 'medium', [0,0], 'Desk: Pi cannot confirm'));
     delete studio.state.fail;
     const messages = definitions.replace('[providers.Studio]\napi="openai-responses"', '[providers.Studio]\napi="anthropic-messages"');
-    await session(standard, host => turn(host, 'messages default', opus, 'high', [3,0], 'Studio answer'), messages);
-    await session('models.main.thinking="medium"\n' + standard, host => turn(host, 'messages override', opus, 'medium', [3,0], 'Studio answer'), messages);
+    await session(standard, host => turn(host, 'messages default', main, thinking, [3,0], 'Studio answer'), messages);
+    await session('models.main.thinking="medium"\n' + standard, host => turn(host, 'messages override', main, 'medium', [3,0], 'Studio answer'), messages);
     const before = counts();
     writeFileSync(file, 'models.main.thinking="invalid"\n' + standard + '\n' + definitions);
     await assert.rejects(owner(f), /models.main.thinking/);

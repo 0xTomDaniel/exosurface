@@ -4,6 +4,8 @@
 // (legacy/primary) on the real Pi CLI; fake BB, OptChat and model at the boundary. Needs build:owner and build:runtime.
 // Usage: demo/surfaces <scenario>   Scenarios are dispatched by name; later tickets add theirs to SCENARIOS.
 import { modelRouting } from './model-routing.ts';
+import { modelRelease } from './model-release.ts';
+import { modelReleaseCompact } from './model-release-compact.ts';
 import { accessiblePage } from './accessible-page.ts';
 import { versionRead } from './version-read.ts';
 import { snapshotRoundtrip } from './snapshot-roundtrip.ts';
@@ -32,6 +34,7 @@ import { exoReply, inBox, inOrder, renderedApp, rightAligned, divided, pinnedToB
 import { waiter, settled } from '../test/wait.ts';
 import { reapOnExit } from '../test/reap.ts';
 import { required } from '../test/required.ts';
+import { SHIPPED } from '../test/shipped.ts';
 import { ANSWERS, ASK, BAR_WORDS, CELL_WORDS, FORMATTED, PAGE, SUMMARIES, SVG_WORDS } from '../test/markdown-page.ts';
 import { ANSWERS as FLOW_ANSWERS, ASK as FLOW_ASK, BAR, MONTHS, NODES as FLOW_NODES, PAGE as FLOW_PAGE } from '../test/flow-page.ts';
 import { ANSWERS as WORDS_ANSWERS, ASK as WORDS_ASK, EXPECTED as WORDS_EXPECTED, PAGE as WORDS_PAGE, marked as wordsMarked, read as readWords } from '../test/exo-block-markdown.ts';
@@ -767,7 +770,7 @@ async function autoName() {
     const profile = required(f.piRuns().at(-1), 'a Pi run').profile;
     await until('the new surface ready', () => !!input() && !control(input()).disabled && boundaries(made) > 0 && title() === 'New surface');
     const config = z.object({ namer: z.unknown().optional() }).parse(JSON.parse(readFileSync(f.config, 'utf8')));
-    console.log(`namer from the Exosurface local config ${f.config}: ${config.namer ? JSON.stringify(config.namer) : '"namer" absent (default openai/gpt-6-luna, thinking off)'}`);
+    console.log(`namer from the Exosurface local config ${f.config}: ${config.namer ? JSON.stringify(config.namer) : `"namer" absent (shipped ${SHIPPED.namer.model}, thinking ${SHIPPED.namer.thinking})`}`);
     const before = entries()[1], titleBefore = title();
     console.log(`before its first message: sidebar ${entries().join(', ')}; title at the top ${JSON.stringify(titleBefore)}`);
     // Only the person's messages name a surface: another thread's message (agent) and a system notice come first.
@@ -800,7 +803,7 @@ async function autoName() {
     const after = entries()[1], asked = f.model.requests.length;
     console.log(`after a later send:     sidebar ${entries().join(', ')}; title at the top ${JSON.stringify(title())} (${!changed ? 'unchanged' : 'CHANGED'}; namer asked ${String(asked)} time${asked === 1 ? '' : 's'} in all)`);
     const ok = before === 'New surface' && titleBefore === 'New surface' && untouched && running && named === 'Spring vegetable garden' && titled === named && !changedAtEnd && !changed && after === named && asked === 1 && entries()[0] === 'Home'
-      && !config.namer && request?.path === '/v1/responses' && request.body.model === 'gpt-6-luna' && request.body.reasoning?.effort === 'none'; // the default: openai, gpt-6-luna, thinking off
+      && !config.namer && request?.path === '/v1/responses' && request.body.model === SHIPPED.namer.id && request.body.reasoning?.effort === 'none'; // the shipped namer (config/defaults.toml), thinking off
     if (!ok) throw new Error('auto-name failed');
   } finally {
     view.unmount(); close();
@@ -1802,7 +1805,7 @@ async function literalInput() {
   }
 }
 
-const SCENARIOS: Record<string, () => Promise<void>> = { 'model-routing': modelRouting, 'sidebar-layout': sidebarLayout, 'first-run': firstRun, settings, 'one-tab': oneTab, 'press-notes': pressNotes, 'press-bubble': pressBubble, 'press-to-top': pressToTop, 'bad-arguments': badArguments, 'parallel-threads': parallelThreads, 'new-surface': newSurface, 'exo-block': exoBlock, parallel, opening, 'one-page': onePage, 'exo-block-own-page': exoBlockOwnPage, 'exo-block-sent-page': exoBlockSentPage, 'second-bundle': secondBundle, 'input-floats': inputFloats, 'auto-name': autoName, rename, 'activity-line': activityLine, 'activity-block': activityBlock, 'activity-compacting': activityCompacting, 'reply-through-page': replyThroughPage, 'page-markdown': pageMarkdown, 'page-text-whole': pageTextWhole, 'page-quirks': pageQuirks, 'exo-block-markdown': exoBlockMarkdown, 'literal-input': literalInput, 'current-page': currentPage, 'earlier-pages': earlierPages, 'earlier-actions': earlierActions, 'version-read': versionRead, 'protected-binding': protectedBinding, 'memory-focus': memoryFocus, 'memory-native': memoryNative, 'memory-navigation': memoryNavigation, 'memory-resume': memoryResume, 'compaction-point': compactionPoint, 'compaction-override': compactionOverride, 'compaction-unlisted': compactionUnlisted, 'activity-original': activityOriginal,
+const SCENARIOS: Record<string, () => Promise<void>> = { 'model-routing': modelRouting, 'model-release': modelRelease, 'model-release-compact': modelReleaseCompact, 'sidebar-layout': sidebarLayout, 'first-run': firstRun, settings, 'one-tab': oneTab, 'press-notes': pressNotes, 'press-bubble': pressBubble, 'press-to-top': pressToTop, 'bad-arguments': badArguments, 'parallel-threads': parallelThreads, 'new-surface': newSurface, 'exo-block': exoBlock, parallel, opening, 'one-page': onePage, 'exo-block-own-page': exoBlockOwnPage, 'exo-block-sent-page': exoBlockSentPage, 'second-bundle': secondBundle, 'input-floats': inputFloats, 'auto-name': autoName, rename, 'activity-line': activityLine, 'activity-block': activityBlock, 'activity-compacting': activityCompacting, 'reply-through-page': replyThroughPage, 'page-markdown': pageMarkdown, 'page-text-whole': pageTextWhole, 'page-quirks': pageQuirks, 'exo-block-markdown': exoBlockMarkdown, 'literal-input': literalInput, 'current-page': currentPage, 'earlier-pages': earlierPages, 'earlier-actions': earlierActions, 'version-read': versionRead, 'protected-binding': protectedBinding, 'memory-focus': memoryFocus, 'memory-native': memoryNative, 'memory-navigation': memoryNavigation, 'memory-resume': memoryResume, 'compaction-point': compactionPoint, 'compaction-override': compactionOverride, 'compaction-unlisted': compactionUnlisted, 'activity-original': activityOriginal,
   'accessible-page': () => accessiblePage(headlessChrome(), async (shell, inspect, capture) => paintedPage.parse(await painted(shell, paintedFlows, capture, inspect))), 'snapshot-roundtrip': snapshotRoundtrip };
 const scenario = SCENARIOS[process.argv[2] ?? ''];
 if (!scenario) { console.error(`usage: demo/surfaces <${Object.keys(SCENARIOS).join('|')}>`); process.exit(2); }

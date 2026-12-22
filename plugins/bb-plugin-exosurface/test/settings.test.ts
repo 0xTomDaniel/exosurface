@@ -13,6 +13,7 @@ import { bridge, liveFixture, owner } from './mock-bb.ts';
 import { reapOnExit } from './reap.ts';
 import { settled, waiter } from './wait.ts';
 import { renderedApp } from './app-render.ts';
+import { SHIPPED } from './shipped.ts';
 
 const f = await liveFixture();
 const ownerProcess = await owner(f);
@@ -67,7 +68,7 @@ void test('with Exo set up, pressing Settings shows set up, the model, running a
     assert.equal(!!(lastRow.compareDocumentPosition(buttons[0]) & Node.DOCUMENT_POSITION_FOLLOWING), true, 'Settings follows the tree');
     s.press('Settings', s.sidebar);
     await until('settings with the owner\'s status', () => s.facts().length === 4 && s.facts().every(([, v]) => v !== 'Loading…'));
-    assert.deepEqual(s.facts(), [['Set-up', 'Exo is set up'], ['Model', 'exo-main/claude-opus-5-5'], ['Running', 'Exo is running'], ['Owner profile', 'exo-optchat']]);
+    assert.deepEqual(s.facts(), [['Set-up', 'Exo is set up'], ['Model', 'exo-main/' + SHIPPED.main.id], ['Running', 'Exo is running'], ['Owner profile', 'exo-optchat']]);
     // In place of the surface in view, beside the sidebar.
     assert.equal(s.surfaceShown(), 0);
     assert.equal(!!s.sidebar() && shown(required(s.sidebar(), "Expected s.sidebar() to be non-null")), true);
@@ -137,6 +138,6 @@ void test('Settings ignore a repeated stale Sol selection', async () => {
     await until('the sidebar', () => s.listed().length > 0);
     s.press('Settings', s.sidebar);
     await until('settings with the owner\'s status', () => s.facts().length === 4 && s.facts().every(([, v]) => v !== 'Loading…'));
-    assert.deepEqual(s.facts().find(([term]) => term === 'Model'), ['Model', 'exo-main/claude-opus-5-5']);
+    assert.deepEqual(s.facts().find(([term]) => term === 'Model'), ['Model', 'exo-main/' + SHIPPED.main.id]);
   } finally { view.unmount(); }
 });

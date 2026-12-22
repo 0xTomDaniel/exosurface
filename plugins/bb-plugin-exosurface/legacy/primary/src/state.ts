@@ -73,7 +73,8 @@ export function runs(profile: string, limit?: number): any[] {
 }
 export const main = readMain(SOURCE);
 const effort = main.thinking === 'off' ? 'none' : main.thinking === 'minimal' ? 'low' : main.thinking;
-const alias = main.model === 'claude-opus-5-5' ? 'exo-opus-5-5' : 'exo-configured';
+// One BB-facing name for every model; a thread that remembers another name still gets the configured one (host.ts).
+const alias = 'exo-configured';
 export const CANONICAL_MODEL = {
   id: alias, model: alias, displayName: 'Exo: ' + main.model,
   description: main.model + ' (' + main.thinking + ')', isDefault: true,

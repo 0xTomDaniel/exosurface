@@ -11,6 +11,7 @@ import { liveFixture, owner, bridge } from './mock-bb.ts';
 import { inOrder, renderedApp } from './app-render.ts';
 import { waiter, settled } from './wait.ts';
 import { reapOnExit } from './reap.ts';
+import { SHIPPED } from './shipped.ts';
 
 const f = await liveFixture();
 const ownerProcess = await owner(f);
@@ -313,7 +314,7 @@ void test('a primary models.json with a literal key for the namer\'s provider, l
   const primaryModels = '\uFEFF// a Pi models.json may carry comments\n' + JSON.stringify({ providers: { ...JSON.parse(before.models).providers, openai: { ...openai, apiKey: 'literal-provider-key',
     headers: { 'x-literal': 'literal-provider-header' },
     models: [{ id: 'fixture-extra', name: 'Fixture extra', api: 'openai-responses', baseUrl: openai.baseUrl, headers: { 'x-literal': 'literal-model-header' } }],
-    modelOverrides: { 'gpt-6-luna': { headers: { 'x-literal': 'literal-override-header' } } } } } }, null, 1).replace(/\n}$/, ',\n}');
+    modelOverrides: { [SHIPPED.namer.id]: { headers: { 'x-literal': 'literal-override-header' } } } } } }, null, 1).replace(/\n}$/, ',\n}');
   writeFileSync(models, primaryModels); writeFileSync(auth, '{}', { mode: 0o600 });
   try {
     f.model.state.reply = 'Attic insulation';

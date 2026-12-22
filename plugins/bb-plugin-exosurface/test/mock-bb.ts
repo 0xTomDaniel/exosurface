@@ -3,8 +3,9 @@
 // (host.ts) as a child process on JSON-RPC stdio, the release owner (legacy/primary/release-owner.ts) as its own process,
 // the packaged runtime (dist/, so build:owner and build:runtime first), and the real Pi 1.10 CLI.
 // Fake only at the boundaries: BB (sdk + JSON-RPC peer; spawn runs the registered dispatch hook as BB does), OptChat (a
-// Pi extension holding the profile lock and binding entry, plus its profile API module) and the model (Pi's `anthropic`
-// provider replaced by an offline stream; a Pi that loads no extension, as the surface namer, reaches the fake model over
+// Pi extension holding the profile lock and binding entry, plus its profile API module) and the model (a Pi
+// provider of its own, STAND_IN, answered by an offline stream; a Pi that loads no extension, as the surface namer, reaches
+// the fake model over
 // HTTP, test/fake-model-http.ts, through the agent folder's models.json).
 import { required } from './required.ts';
 import { fakeModelHttp } from './fake-model-http.ts';
@@ -15,6 +16,7 @@ import { pathToFileURL } from 'node:url';
 import { spawn, type ChildProcess } from 'node:child_process';
 import { reaped, PARENT_WATCH } from './reap.ts';
 import { settled } from './wait.ts';
+import { SHIPPED } from './shipped.ts';
 import { z } from 'zod';
 import type { PluginRpcMethodContract, StandardSchemaV1InferOutput } from '@get-bb/plugin-sdk';
 import { threadDeltaNotificationParamsSchema, type ThreadDeltaNotificationParams } from '@get-bb/plugin-sdk/provider-bridge';
@@ -29,6 +31,9 @@ const PI_CLI = realpathSync(join(PLUGIN, 'node_modules/@earendil-works/pi-coding
 const PI_AI = pathToFileURL(join(PLUGIN, 'node_modules/@earendil-works/pi-ai/dist/index.js')).href;
 // The fake model validates what it reads from the test's files with the plugin's own Zod.
 const ZOD = import.meta.resolve('zod');
+/** The Pi provider that serves the shipped main model offline: its own name, never the vendor's, so Exo still reads the
+ *  vendor's capabilities from Pi's catalog and not from this bare entry. */
+const STAND_IN = 'fixture-model';
 export const INSTRUCTIONS = '# Exo\n\nThe one Exo instructions source.\n';
 
 // OptChat 0.15.3 profile API surface used by src/optchat-init.ts (profilePath, createProfile, loadConfig, saveConfig, readInstructions).
@@ -73,15 +78,15 @@ export default function optchat(pi,stock=false){
  if(!stock)pi.on('context_with_system',e=>{const seen=[...announced],told=m=>{const i=seen.indexOf(key(m));if(i<0)return false;seen.splice(i,1);return true;};
   const messages=e.messages.filter(m=>m.role!=='custom'||told(m));
   return {messages:[...messages.filter(m=>m.role==='system'),...messages.filter(m=>m.role!=='system')]};});
- // Opus and Sol (state.ts EXO_MODELS, the models picked in BB), each answered by this offline stream.
- for(const[provider,id]of[['anthropic','claude-opus-5-5'],['openai-codex','gpt-6.1-sol']])pi.registerProvider(provider,{baseUrl:'http://fixture.invalid',apiKey:'fixture-not-a-secret',api:provider==='anthropic'?'anthropic-messages':'openai-codex-responses',
+ // The shipped main model (test/shipped.ts) and Sol, each answered by this offline stream.
+ for(const[provider,id]of[${JSON.stringify([STAND_IN, SHIPPED.main.id])},['openai-codex','gpt-6.1-sol']])pi.registerProvider(provider,{baseUrl:'http://fixture.invalid',apiKey:'fixture-not-a-secret',api:provider==='${STAND_IN}'?'anthropic-messages':'openai-codex-responses',
   models:[{id,name:'fixture',reasoning:true,input:['text'],cost:{input:0,output:0,cacheRead:0,cacheWrite:0},contextWindow:200000,maxTokens:8192}],
   streamSimple:(model,context,options)=>{const stream=createAssistantMessageEventStream();
    const message={role:'assistant',api:model.api,provider:model.provider,model:model.id,content:[],timestamp:Date.now(),stopReason:'stop',usage:{input:0,output:0,cacheRead:0,cacheWrite:0,totalTokens:0,cost:{input:0,output:0,cacheRead:0,cacheWrite:0,total:0}}};
    void(async()=>{
    const effort=options?.reasoning;
-   const controls=provider==='anthropic'?(effort?{thinking:{type:'adaptive'},output_config:{effort}}:{thinking:{type:'disabled'}}):{reasoning:{effort:effort??'none'}};
-   const input=provider==='anthropic'?{messages:context.messages,max_tokens:model.maxTokens}:{input:context.messages};
+   const controls=provider==='${STAND_IN}'?(effort?{thinking:{type:'adaptive'},output_config:{effort}}:{thinking:{type:'disabled'}}):{reasoning:{effort:effort??'none'}};
+   const input=provider==='${STAND_IN}'?{messages:context.messages,max_tokens:model.maxTokens}:{input:context.messages};
    try{await options?.onPayload?.({model:model.id,stream:true,...input,...controls},model);}
    catch{message.stopReason='error';stream.push({type:'error',reason:'error',error:message});stream.end();return;}
    // OptChat's archival compactor (its own session id): logged apart and answered with one marked summary line.
@@ -387,7 +392,7 @@ export async function installedFixture(options: FixtureOptions = {}) {
   } else { writeFileSync(join(optchat, 'src', 'profiles.ts'), FAKE_PROFILES); writeFileSync(join(optchat, 'src', 'index.js'), FAKE_OPTCHAT); }
   // The installer's local config names the state homes and profile; setup confirms the rest and refuses any conflict.
   mkdirSync(join(root, '.config/exo'), { recursive: true });
-  writeFileSync(join(root, '.config/exo/exosurface.toml'), '[models.routes]\n"claude-opus-5-5" = ["Fixture"]\n[providers.Fixture]\npi_provider = "anthropic"\n');
+  writeFileSync(join(root, '.config/exo/exosurface.toml'), `[models.routes]\n${SHIPPED.main.vendor} = ["Fixture"]\n[providers.Fixture]\npi_provider = "${STAND_IN}"\n`);
   const config = join(root, 'exosurface.json');
   writeFileSync(config, JSON.stringify({ ownerLabel: 'fixture.owner', primaryStateDir: home, primaryOptchatHome: optchatHome, primaryProfile: 'exo-optchat', primaryAgentDir: join(home, 'pi-config'), vault, optchat, piCli: PI_CLI }));
   process.env["EXO_CONFIG"] = config; // legacy/primary reads its local config once, at import: one fixture per process.
