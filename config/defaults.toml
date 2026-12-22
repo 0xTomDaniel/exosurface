@@ -1,5 +1,5 @@
 [models.main]
-model = "anthropic/claude-opus-5-5"
+model = "anthropic/claude-opus-5-6"
 thinking = "high"
 
 # Names new surfaces; "namer" in exosurface.json replaces it on one machine.
