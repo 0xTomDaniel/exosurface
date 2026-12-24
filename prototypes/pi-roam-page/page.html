@@ -247,13 +247,13 @@ function seen(){if(auto||!known()||!openT||document.hidden||!card||!card.isConne
 const seenSoon=()=>{clearTimeout(readT);readT=setTimeout(seen,500);};
 addEventListener("scroll",seenSoon,{passive:true});addEventListener("resize",seenSoon);document.addEventListener("visibilitychange",seenSoon);
 // Pi's newest comment opens by itself, unread until the person clicks or types in it ("auto": the block opened so).
-// It waits while they are writing, never replaces comments they opened, and what they look at stays where it is.
+// It waits while they are writing, never replaces comments already open, and what they look at stays where it is.
 let auto=null,heard=null,heardT=0;
 const touched=()=>{if(auto){auto=null;seen();}};
 function hear(prev,next){if(!Object.keys(prev).some(k=>k.startsWith("b:")))return;const k=Object.keys(next).filter(k=>k.startsWith("m:")&&next[k]&&next[k].who==="pi"&&!prev[k]&&next["b:"+next[k].block]).sort((a,b)=>next[a].at-next[b].at).at(-1);if(k)heard={block:next[k].block,id:k.slice(2)};}
 function autoOpen(){clearTimeout(heardT);if(!heard)return;if(!known()||drag||menu||binOpen||composing||pend.size||Date.now()-last<3000){heardT=setTimeout(autoOpen,700);return;}
  const {block,id}=heard;heard=null;const t=threadsOf(block).find(t=>t.msgs.some(m=>m.id===id));if(!S["b:"+block]||!t||t.resolved||!unreadIn(t)||(openT===block&&focusTh===t.id))return;
- if(openT&&openT!==auto&&(openT!==block||card.in.value.trim()||document.activeElement===card.in))return;
+ if(openT&&(openT!==block||(openT!==auto&&(card.in.value.trim()||document.activeElement===card.in))))return;
  steady(document.activeElement?.closest?.(".b"),()=>{openT=focusOf=auto=block;focusTh=t.id;render();});}
 function steady(a,f){const vis=(e)=>{const q=e.getBoundingClientRect();return q.bottom>60&&q.top<innerHeight;},k=a&&a.isConnected&&vis(a)?a:[...document.querySelectorAll(".b")].find(vis),y=k&&k.getBoundingClientRect().top,root=document.documentElement;
  root.style.overflowAnchor="none";f();if(k&&k.isConnected){const d=k.getBoundingClientRect().top-y;if(Math.abs(d)>1)scrollBy(0,d);}requestAnimationFrame(()=>requestAnimationFrame(()=>{root.style.overflowAnchor="";}));}
