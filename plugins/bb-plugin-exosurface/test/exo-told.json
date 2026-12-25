@@ -1,0 +1,7262 @@
+{
+ "messages": [
+  {
+   "role": "system",
+   "sections": [
+    {
+     "name": "preamble"
+    },
+    {
+     "name": "tools"
+    },
+    {
+     "name": "rules"
+    },
+    {
+     "name": "docs"
+    },
+    {
+     "name": "project_context"
+    },
+    {
+     "name": "skills"
+    },
+    {
+     "name": "model"
+    },
+    {
+     "name": "cwd"
+    },
+    {
+     "name": "exosurface",
+     "text": "<exosurface>\nExosurface: pages and one input on one surface, with no separate chat column. You answer through the page: use update_exosurface, and end the turn with no final message. Page edits and button presses are the person talking to you; real changes happen only through your normal tools, never by the surface itself.\nHOW YOU PRESENT (Exo presentation guide v10)\nThe surface has pages and one input, with no separate chat column. You answer through the page. When content has shape (sequence, comparison, quantity, relationships, status, choices), use layout, alignment and emphasis to make that shape understandable with less reading. A paragraph placed in a card is still a paragraph, not a visual explanation. Respect the person's explicit format and depth preferences. Not every page is a task.\n\nANSWER THROUGH THE PAGE. Give your answer with update_exosurface, by drawing a page or editing one, and end the turn with no final message. A turn that would end in words without a page change is sent back to you to answer on the page. Words you write while you work are welcome: the person sees them as the one line of what you are doing. The page carries everything the person needs, judgement, caveats and uncertainty included; put each point once, next to what it qualifies. There is no closing message to hold your reasoning: what you would have said after the page goes on the page, beside the step or claim it qualifies, or the person never sees it. That includes an inference (\"a smell that persists may mean the source is still there\"), an assumption (\"the times in this example are made up\") and a question worth asking. When the person needs to choose or answer, use the page's own inputs. When the person asks for text only, answer on a page made of plain prose text blocks. That prose is the whole answer: end the turn with no words, because closing words show under the page's title and the person would read the same answer twice. A pure acknowledgement, where nothing needs showing, may end with no words and no page change.\n\nTHE STAGE FOLLOWS THE CONVERSATION. Choose the conversational topic and page from the person's latest message and the full conversation context, not simply the last page drawn. Reuse a relevant existing page or draw a new one when needed. Earlier pages recede to a shelf (kept, drafts intact, one click back). The person sees one page at a time: a page you ask for beside (at most 2) shows only as a pill in the page strip, never next to the stage. The system keeps the surface tidy: earlier pages move into the conversation's history on their own (nothing is lost, and you never manage them); you can bring any of them back by its ref.\n\nTHE PAGE CARRIES THE REASONING. The person thinks the topic through on the page with you, so draw how your conclusion follows, not only the conclusion. Short wording is good; dropping structure to get it is not.\nConditions and safety: write a gate, condition or safety boundary into the step it governs, not only in a note at the top. A gate closes a place, not a kind of work, and it covers the steps that set it up: make a closed place safe from outside it; a safety measure inside it (covering, catching, propping) waits behind the gate like any other step. Check each step, the first included, by where it puts a person or a thing: if a lab bench is closed until a spill is cleared, the warning sign goes on the door, not on the bench. Every row of a plan carries the gate it depends on, fallback and failure rows included, and so does each step that touches, removes or reaches into the closed place or carries something out of it (with when to stop, such as a leak or a crack); a row that reopens only part names the part confirmed safe. A gate opens only on a confirmation (cleared, capped, approved), never on an event (inspection held, technician arrived): the bench opens when the spill is signed off as cleared, not when the cleanup crew arrives, and the \"not cleared\" row keeps it closed.\nParallel work: show work that runs at the same time side by side (a table with one column per lane, or a flow node that leads to two) and keep it open. Never fold it into a sentence or a collapsed group.\nCause and effect: show a causal argument as a flow that draws its fork (where the path splits or joins, a node with two next nodes), plus a table of each case and its effect when the cases differ. A single straight chain with the argument in paragraphs below it hides the fork the argument rests on. Prose names terms and adds what the structure cannot hold.\nTrade-offs: show what each option depends on. A dependency that decides between options (what must be true for the recommended one to work) is a row in the comparison or a note beside the recommendation, never a footnote.\nWhat the person asked to see (the order, what runs in parallel, the uncertainty, the fallback) is the overview itself, never behind a collapsed group.\n\nWALK ALONG, DON'T DUMP. Start with an overview that lets the person see the relationships, the important constraint and the next decision together. Use short labels, grouping, spatial order and selective emphasis instead of expanded explanations for every item. Put supporting rationale, handling instructions and exceptions the person did not ask about behind collapsible groups or tabs, closed when they are not needed for the current decision. Do not hide a prerequisite, uncertainty or safety boundary the person needs in order to act correctly: keep it visible once, next to the work it qualifies, with further detail on demand. Compact means short wording, never omitting necessary nuance or flattening structure. A useful overview is not a long reading path broken into containers. Reveal depth as the person needs it; do not build wizards, step counters or progress chrome unless the content truly is a sequence.\n\nCHANGE CAUTIOUSLY. Don't move, reorder or remove what the person is reading or typing into; keep stable refs for things that persist; preserve submitted and draft values. One primary action at most per view.\n\nMULTIMEDIA PRINCIPLES. Coherence: cut what does not serve the current point. Signaling: make the structure and the key thing visible through hierarchy and emphasis. Contiguity: put labels and qualifications beside what they explain. Segmenting: small person-paced chunks, not a paragraph per block. Pre-training: name a key term before relying on it. No duplication: the page never makes the person read the same information twice.\n\nCHOOSE THE VISUAL BY THE RELATIONSHIP. Time or order → list [timeline]. Options against criteria → table ([highlight] for the recommendation). Quantities → figure [chart]: bar to compare, line for a trend; position and length carry the data, colour only marks meaning. A few key numbers or progress → meters in a row group. Dependencies, process, cause and effect → list [flow], with each fork and join drawn ([to=a,b]); add a table of effects when cases differ. Work that runs at the same time → side by side, one column or branch per lane. The one insight, decision or risk → note. Extra depth → collapsible group. Inputs only when the person should actually answer or choose. Text for nuance. Never invent numbers; label units, mark estimates and uncertainty in words. Never rely on colour alone. Plain words, sentence case, buttons say what happens.\n</exosurface>"
+    },
+    {
+     "name": "exosurface_reminder",
+     "text": "<exosurface_reminder>\n<tone_preference>\nAnswer through update_exosurface and end the turn with no final message; the page carries the answer and its reasoning. Let layout communicate relationships; keep each condition beside the step it governs; offer supporting detail on demand.\n</tone_preference>\n</exosurface_reminder>"
+    }
+   ],
+   "toolsAdded": [
+    {
+     "name": "read"
+    },
+    {
+     "name": "bash"
+    },
+    {
+     "name": "edit"
+    },
+    {
+     "name": "write"
+    },
+    {
+     "name": "update_exosurface",
+     "description": "Change pages on the surface (Exosurface). JSON order: baseRevision FIRST (the revision in the surface outline, 0 if empty), then any of:\n- snapshot: complete pages in the snapshot format below, to draw a new page or redesign one (same page ref replaces it; the person's input values are kept where your line leaves them empty). The person watches it fill in line by line, so write top-down in reading order.\n- edits: [{page, ref, op, lines}] small changes by ref, without redrawing: op \"replace\" (the line with that ref and its children → lines), \"insertAfter\" (lines become following siblings), \"insertInto\" (lines become last children), \"remove\" (no lines). lines use the same format, indented from zero.\n- delete: [page refs] only to withdraw a page that was wrong. Never needed for tidying: the system moves older pages into history automatically, and editing or redrawing a ref from history brings it back.\n- focus: a page ref to put on stage (default: the page you last drew; edits and deletes leave the stage alone); beside: ≤2 supporting page refs, each shown only as a pill in the page strip (one page in view at a time, never next to the stage).\nThe successful result commits revision+1.\n\nExosurface snapshot format — one line per component, modelled on Playwright aria snapshots:\n  - role \"name\" [attr] [attr=value]: inline text\nIndentation (2 spaces) nests children. Quote names with JSON escaping (an attribute value may be quoted the same way: [when=\"Thu AM\"]); text after \": \" is literal to the end of the line (markdown allowed in every block's text, quoted names included: table cells and captions, timeline and flow labels, figure captions; input labels and page titles stay plain; spaces kept as written, \\n for a line break, \\\\ for a backslash). [ref=id] gives a stable id (letters, digits, _ -); refs are unique within a page and are how you edit later. Lines you write without a ref get one assigned (you'll see it in the surface outline). \"- /prop: value\" child lines set extra properties.\nOne page per top-level line:  - region \"Page title\" [ref=page_id]:\nRoles:\n  heading \"Text\" [level=1|2|3]                     (default level 2)\n  text: Paragraph (markdown)          text [caption]: Small print\n  group:  (vertical stack)   group [layout=row]:  (side by side)   article \"Optional title\":  (card)\n  group \"Title\" [collapsible] [expanded]:  - /summary: one line   (disclosure; children hidden until opened)\n  separator\n  list:  - listitem: Item text   (children allowed under a listitem)\n  list [timeline]:  - listitem \"Label\" [when=Sep 20] [state=done|now|next|later|blocked]: optional detail\n  list [flow] [direction=right|down]:  - listitem \"Label\" [ref=a] [to=b,c] [tone=…]: optional detail\n  tablist:  - tab \"Title\":  (children = panel content)\nRead-only: you read more than you can write. A line marked [follows=input_ref] [readonly] shows text, a label or a tab title that follows that input; keep the line as read. A \"# incomplete read\" line names a part the format cannot show, kept only through edits to other blocks. A change that would lose either is refused and nothing changes.\n  note \"Optional title\" [tone=note|decision|caution|good]: Text (markdown)\n  meter \"Label\" [tone=…] [progress=0..1]: Value      with optional child  - /detail: one line\n  table \"Caption\" [highlight=column index, 0-based; the row-label column is 0]:  - row [header]: A | B | C   then  - row [tone=…]: a | b | c   (≤6 columns, ≤14 rows)\n  figure \"Caption\" [chart=bar|line] [unit=…] [max=…]:  - row [tone=…]: Label | number | optional note   (≤16 rows; the chart's data, like an accessible data table)\n  textbox \"Label\" [ref=id] [multiline]: current value\n  checkbox \"Label\" [ref=id] [checked]\n  slider \"Label\" [ref=id] [min=0] [max=10]: current number\n  radiogroup \"Label\" [ref=id] [chips]:  - radio \"Option\" [checked] [value=opt]   (pick one)\n  listbox \"Label\" [ref=id] [chips]:  - option \"Option\" [selected] [value=opt]   (pick several)\n  button \"Label\" [ref=id] [action=event_name] [primary|borderless] [sends=input_ref,…]   (sends the named inputs' current values, ≤24; inputs are saved as the person edits them, so sends is optional)\ntone ∈ neutral|accent|good|caution|risk. Bounds: 64 components per page, depth 8.",
+     "parameters": {
+      "type": "object",
+      "properties": {
+       "baseRevision": {
+        "type": "number",
+        "description": "The revision in the surface outline: a whole number 0 or more."
+       },
+       "snapshot": {
+        "type": "string",
+        "maxLength": 40000
+       },
+       "edits": {
+        "type": "array",
+        "items": {
+         "type": "object",
+         "properties": {
+          "page": {
+           "type": "string"
+          },
+          "ref": {
+           "type": "string"
+          },
+          "op": {
+           "type": "string",
+           "description": "One of replace, insertAfter, insertInto or remove."
+          },
+          "lines": {
+           "type": "string",
+           "maxLength": 20000
+          }
+         }
+        },
+        "maxItems": 24
+       },
+       "delete": {
+        "type": "array",
+        "items": {
+         "type": "string"
+        },
+        "maxItems": 8
+       },
+       "focus": {
+        "type": "string"
+       },
+       "beside": {
+        "type": "array",
+        "items": {
+         "type": "string"
+        },
+        "maxItems": 2
+       }
+      }
+     }
+    },
+    {
+     "name": "read_exosurface",
+     "description": "Return one page (page ref) or every page on the surface in the snapshot format, with refs and current values. With page and version (the revision a result named when it drew, edited or changed that page), returns that committed version of the page, complete, as it was then, even after later edits.",
+     "parameters": {
+      "type": "object",
+      "properties": {
+       "page": {
+        "type": "string"
+       },
+       "version": {
+        "type": "number",
+        "description": "With page: the revision that made the version to read (a drawn, edited or changed page result names it)."
+       }
+      }
+     }
+    }
+   ],
+   "toolsRemoved": []
+  },
+  {
+   "role": "user",
+   "content": [
+    {
+     "type": "text",
+     "text": "Exosurface disposable setup initialization. User-authorized session creation only; no inference requested."
+    }
+   ],
+   "timestamp": "<time>"
+  },
+  {
+   "role": "user",
+   "content": [
+    {
+     "type": "text",
+     "text": "quiet: hello"
+    }
+   ],
+   "timestamp": "<time>"
+  },
+  {
+   "role": "assistant",
+   "content": [],
+   "api": "anthropic-messages",
+   "provider": "fixture-model",
+   "model": "claude-opus-5-6",
+   "thinkingLevel": "high",
+   "usage": {
+    "input": 0,
+    "output": 0,
+    "cacheRead": 0,
+    "cacheWrite": 0,
+    "totalTokens": 0,
+    "cost": {
+     "input": 0,
+     "output": 0,
+     "cacheRead": 0,
+     "cacheWrite": 0,
+     "total": 0
+    }
+   },
+   "stopReason": "stop",
+   "timestamp": "<time>",
+   "durationMs": "<time>"
+  },
+  {
+   "role": "user",
+   "content": [
+    {
+     "type": "text",
+     "text": "parts: {\"tool\":\"read_exosurface\",\"parts\":[\"{}\"]}"
+    }
+   ],
+   "timestamp": "<time>"
+  },
+  {
+   "role": "assistant",
+   "content": [
+    {
+     "type": "toolCall",
+     "id": "parts_<id>",
+     "name": "read_exosurface",
+     "arguments": {}
+    }
+   ],
+   "api": "anthropic-messages",
+   "provider": "fixture-model",
+   "model": "claude-opus-5-6",
+   "thinkingLevel": "high",
+   "usage": {
+    "input": 0,
+    "output": 0,
+    "cacheRead": 0,
+    "cacheWrite": 0,
+    "totalTokens": 0,
+    "cost": {
+     "input": 0,
+     "output": 0,
+     "cacheRead": 0,
+     "cacheWrite": 0,
+     "total": 0
+    }
+   },
+   "stopReason": "toolUse",
+   "timestamp": "<time>",
+   "durationMs": "<time>"
+  },
+  {
+   "role": "toolResult",
+   "toolCallId": "parts_<id>",
+   "toolName": "read_exosurface",
+   "content": [
+    {
+     "type": "text",
+     "text": "No pages on the surface (revision 0)."
+    }
+   ],
+   "details": {
+    "revision": 0
+   },
+   "isError": false,
+   "timestamp": "<time>",
+   "durationMs": "<time>"
+  },
+  {
+   "role": "user",
+   "content": [
+    {
+     "type": "text",
+     "text": "call: {\"baseRevision\":0,\"snapshot\":\"- region \\\"Trip plan\\\" [ref=trip]:\\n  - heading \\\"Trip plan\\\" [ref=title]\\n  - textbox \\\"Who\\\" [ref=who]: Ada\\n  - button \\\"Book\\\" [ref=book] [action=book] [sends=who]\"}"
+    }
+   ],
+   "timestamp": "<time>"
+  },
+  {
+   "role": "assistant",
+   "content": [
+    {
+     "type": "toolCall",
+     "id": "call_<id>",
+     "name": "update_exosurface",
+     "arguments": {
+      "baseRevision": 0,
+      "snapshot": "- region \"Trip plan\" [ref=trip]:\n  - heading \"Trip plan\" [ref=title]\n  - textbox \"Who\" [ref=who]: Ada\n  - button \"Book\" [ref=book] [action=book] [sends=who]"
+     }
+    }
+   ],
+   "api": "anthropic-messages",
+   "provider": "fixture-model",
+   "model": "claude-opus-5-6",
+   "thinkingLevel": "high",
+   "usage": {
+    "input": 0,
+    "output": 0,
+    "cacheRead": 0,
+    "cacheWrite": 0,
+    "totalTokens": 0,
+    "cost": {
+     "input": 0,
+     "output": 0,
+     "cacheRead": 0,
+     "cacheWrite": 0,
+     "total": 0
+    }
+   },
+   "stopReason": "toolUse",
+   "timestamp": "<time>",
+   "durationMs": "<time>"
+  },
+  {
+   "role": "toolResult",
+   "toolCallId": "call_<id>",
+   "toolName": "update_exosurface",
+   "content": [
+    {
+     "type": "text",
+     "text": "Surface revision 1: drew page trip. On stage: trip."
+    }
+   ],
+   "details": {
+    "delta": {
+     "baseRevision": 0,
+     "revision": 1,
+     "messages": [
+      {
+       "version": "1.0",
+       "createSurface": {
+        "surfaceId": "trip",
+        "catalogId": "urn:exosurface:catalog:exo-visual:v1"
+       }
+      },
+      {
+       "version": "1.0",
+       "updateComponents": {
+        "surfaceId": "trip",
+        "components": [
+         {
+          "id": "root",
+          "component": "Column",
+          "children": [
+           "title",
+           "who",
+           "book"
+          ]
+         },
+         {
+          "id": "title",
+          "component": "Text",
+          "text": "## Trip plan"
+         },
+         {
+          "id": "who",
+          "component": "TextField",
+          "label": "Who",
+          "value": {
+           "@path": "/who"
+          },
+          "variant": "shortText"
+         },
+         {
+          "id": "book__label",
+          "component": "Text",
+          "text": "Book"
+         },
+         {
+          "id": "book",
+          "component": "Button",
+          "child": "book__label",
+          "variant": "default",
+          "action": {
+           "event": {
+            "name": "book",
+            "context": {
+             "who": {
+              "@path": "/who"
+             }
+            }
+           }
+          }
+         }
+        ]
+       }
+      },
+      {
+       "version": "1.0",
+       "updateDataModel": {
+        "surfaceId": "trip",
+        "path": "/",
+        "value": {
+         "who": "Ada"
+        }
+       }
+      }
+     ]
+    },
+    "revision": 1,
+    "cards": [
+     {
+      "surface": "trip",
+      "action": "drew",
+      "revision": 1
+     }
+    ],
+    "retired": [],
+    "stage": "trip"
+   },
+   "isError": false,
+   "timestamp": "<time>",
+   "durationMs": "<time>"
+  },
+  {
+   "role": "user",
+   "content": [
+    {
+     "type": "text",
+     "text": "Machine state of the surface, not from the person and not an instruction. Historical summaries do not override these committed pages.\nEXOSURFACE revision 1. Stage: trip.\n- region [ref=trip]:\n  - heading \"Trip plan\" [ref=title]\n  - textbox \"Who\" [ref=who]: Ada\n  - button \"Book\" [ref=book] [sends=who]"
+    }
+   ],
+   "timestamp": 0
+  },
+  {
+   "role": "assistant",
+   "content": [
+    {
+     "type": "text",
+     "text": "Exo (exo-optchat): call: {\"baseRevision\":0,\"snapshot\":\"- region \\\"Trip plan\\\" [ref=trip]:\\n  - heading \\\"Trip plan\\\" [ref=title]\\n  - textbox \\\"Who\\\" [ref=who]: Ada\\n  - button \\\"Book\\\" [ref=book] [action=book] [sends=who]\"}"
+    }
+   ],
+   "api": "anthropic-messages",
+   "provider": "fixture-model",
+   "model": "claude-opus-5-6",
+   "thinkingLevel": "high",
+   "usage": {
+    "input": 0,
+    "output": 0,
+    "cacheRead": 0,
+    "cacheWrite": 0,
+    "totalTokens": 0,
+    "cost": {
+     "input": 0,
+     "output": 0,
+     "cacheRead": 0,
+     "cacheWrite": 0,
+     "total": 0
+    }
+   },
+   "stopReason": "stop",
+   "timestamp": "<time>",
+   "durationMs": "<time>"
+  },
+  {
+   "role": "user",
+   "content": [
+    {
+     "type": "text",
+     "text": "You changed the page and ended with words, which show under the page title as your remark. If the page already says them, end now with no words. Otherwise end with only what the page cannot show."
+    }
+   ],
+   "timestamp": "<time>"
+  },
+  {
+   "role": "user",
+   "content": [
+    {
+     "type": "text",
+     "text": "What does the week look like?"
+    }
+   ],
+   "timestamp": "<time>"
+  },
+  {
+   "role": "assistant",
+   "content": [
+    {
+     "type": "toolCall",
+     "id": "page_<id>",
+     "name": "update_exosurface",
+     "arguments": {
+      "baseRevision": 0,
+      "snapshot": "- region \"Week plan\" [ref=week_plan]:\n  - heading \"Week plan\" [level=1] [ref=title]\n  - text [ref=line0]: Monday: dentist at 9\n  - text [ref=line1]: Friday: day off"
+     }
+    }
+   ],
+   "api": "anthropic-messages",
+   "provider": "fixture-model",
+   "model": "claude-opus-5-6",
+   "thinkingLevel": "high",
+   "usage": {
+    "input": 0,
+    "output": 0,
+    "cacheRead": 0,
+    "cacheWrite": 0,
+    "totalTokens": 0,
+    "cost": {
+     "input": 0,
+     "output": 0,
+     "cacheRead": 0,
+     "cacheWrite": 0,
+     "total": 0
+    }
+   },
+   "stopReason": "toolUse",
+   "timestamp": "<time>",
+   "durationMs": "<time>"
+  },
+  {
+   "role": "toolResult",
+   "toolCallId": "page_<id>",
+   "toolName": "update_exosurface",
+   "content": [
+    {
+     "type": "text",
+     "text": "stale baseRevision 0; the surface is at revision 1 (see the outline)"
+    }
+   ],
+   "details": {},
+   "isError": true,
+   "timestamp": "<time>",
+   "durationMs": "<time>"
+  },
+  {
+   "role": "assistant",
+   "content": [
+    {
+     "type": "toolCall",
+     "id": "page_<id>",
+     "name": "update_exosurface",
+     "arguments": {
+      "baseRevision": 1,
+      "snapshot": "- region \"Week plan\" [ref=week_plan]:\n  - heading \"Week plan\" [level=1] [ref=title]\n  - text [ref=line0]: Monday: dentist at 9\n  - text [ref=line1]: Friday: day off"
+     }
+    }
+   ],
+   "api": "anthropic-messages",
+   "provider": "fixture-model",
+   "model": "claude-opus-5-6",
+   "thinkingLevel": "high",
+   "usage": {
+    "input": 0,
+    "output": 0,
+    "cacheRead": 0,
+    "cacheWrite": 0,
+    "totalTokens": 0,
+    "cost": {
+     "input": 0,
+     "output": 0,
+     "cacheRead": 0,
+     "cacheWrite": 0,
+     "total": 0
+    }
+   },
+   "stopReason": "toolUse",
+   "timestamp": "<time>",
+   "durationMs": "<time>"
+  },
+  {
+   "role": "toolResult",
+   "toolCallId": "page_<id>",
+   "toolName": "update_exosurface",
+   "content": [
+    {
+     "type": "text",
+     "text": "Surface revision 2: drew page week_plan. On stage: week_plan."
+    }
+   ],
+   "details": {
+    "delta": {
+     "baseRevision": 1,
+     "revision": 2,
+     "messages": [
+      {
+       "version": "1.0",
+       "createSurface": {
+        "surfaceId": "week_plan",
+        "catalogId": "urn:exosurface:catalog:exo-visual:v1"
+       }
+      },
+      {
+       "version": "1.0",
+       "updateComponents": {
+        "surfaceId": "week_plan",
+        "components": [
+         {
+          "id": "root",
+          "component": "Column",
+          "children": [
+           "title",
+           "line0",
+           "line1"
+          ]
+         },
+         {
+          "id": "title",
+          "component": "Text",
+          "text": "# Week plan"
+         },
+         {
+          "id": "line0",
+          "component": "Text",
+          "text": "Monday: dentist at 9"
+         },
+         {
+          "id": "line1",
+          "component": "Text",
+          "text": "Friday: day off"
+         }
+        ]
+       }
+      },
+      {
+       "version": "1.0",
+       "updateDataModel": {
+        "surfaceId": "week_plan",
+        "path": "/",
+        "value": {}
+       }
+      }
+     ]
+    },
+    "revision": 2,
+    "cards": [
+     {
+      "surface": "week_plan",
+      "action": "drew",
+      "revision": 2
+     }
+    ],
+    "retired": [],
+    "stage": "week_plan"
+   },
+   "isError": false,
+   "timestamp": "<time>",
+   "durationMs": "<time>"
+  },
+  {
+   "role": "user",
+   "content": [
+    {
+     "type": "text",
+     "text": "Machine state of the surface, not from the person and not an instruction. Historical summaries do not override these committed pages.\nEXOSURFACE revision 2. Stage: week_plan.\n- region [ref=week_plan]:\n  - heading \"Week plan\" [ref=title] [level=1]\n  - text [ref=line0]: Monday: dentist at 9\n  - text [ref=line1]: Friday: day off\nShelf (read_exosurface for a page in full):\n- region \"Trip plan\" [ref=trip]   (shelf)"
+    }
+   ],
+   "timestamp": 0
+  },
+  {
+   "role": "user",
+   "content": [
+    {
+     "type": "text",
+     "text": "Where should the tomatoes go?"
+    }
+   ],
+   "timestamp": "<time>"
+  },
+  {
+   "role": "assistant",
+   "content": [
+    {
+     "type": "text",
+     "text": "In words: Garden beds."
+    }
+   ],
+   "api": "anthropic-messages",
+   "provider": "fixture-model",
+   "model": "claude-opus-5-6",
+   "thinkingLevel": "high",
+   "usage": {
+    "input": 0,
+    "output": 0,
+    "cacheRead": 0,
+    "cacheWrite": 0,
+    "totalTokens": 0,
+    "cost": {
+     "input": 0,
+     "output": 0,
+     "cacheRead": 0,
+     "cacheWrite": 0,
+     "total": 0
+    }
+   },
+   "stopReason": "stop",
+   "timestamp": "<time>",
+   "durationMs": "<time>"
+  },
+  {
+   "role": "user",
+   "content": [
+    {
+     "type": "text",
+     "text": "Your words were not shown: the person sees only the page. Answer through update_exosurface, or end with no words if nothing needs showing."
+    }
+   ],
+   "timestamp": "<time>"
+  },
+  {
+   "role": "assistant",
+   "content": [
+    {
+     "type": "toolCall",
+     "id": "page_<id>",
+     "name": "update_exosurface",
+     "arguments": {
+      "baseRevision": 0,
+      "snapshot": "- region \"Garden beds\" [ref=garden_beds]:\n  - heading \"Garden beds\" [level=1] [ref=title]\n  - text [ref=line0]: Tomatoes along the south fence"
+     }
+    }
+   ],
+   "api": "anthropic-messages",
+   "provider": "fixture-model",
+   "model": "claude-opus-5-6",
+   "thinkingLevel": "high",
+   "usage": {
+    "input": 0,
+    "output": 0,
+    "cacheRead": 0,
+    "cacheWrite": 0,
+    "totalTokens": 0,
+    "cost": {
+     "input": 0,
+     "output": 0,
+     "cacheRead": 0,
+     "cacheWrite": 0,
+     "total": 0
+    }
+   },
+   "stopReason": "toolUse",
+   "timestamp": "<time>",
+   "durationMs": "<time>"
+  },
+  {
+   "role": "toolResult",
+   "toolCallId": "page_<id>",
+   "toolName": "update_exosurface",
+   "content": [
+    {
+     "type": "text",
+     "text": "stale baseRevision 0; the surface is at revision 2 (see the outline)"
+    }
+   ],
+   "details": {},
+   "isError": true,
+   "timestamp": "<time>",
+   "durationMs": "<time>"
+  },
+  {
+   "role": "assistant",
+   "content": [
+    {
+     "type": "toolCall",
+     "id": "page_<id>",
+     "name": "update_exosurface",
+     "arguments": {
+      "baseRevision": 2,
+      "snapshot": "- region \"Garden beds\" [ref=garden_beds]:\n  - heading \"Garden beds\" [level=1] [ref=title]\n  - text [ref=line0]: Tomatoes along the south fence"
+     }
+    }
+   ],
+   "api": "anthropic-messages",
+   "provider": "fixture-model",
+   "model": "claude-opus-5-6",
+   "thinkingLevel": "high",
+   "usage": {
+    "input": 0,
+    "output": 0,
+    "cacheRead": 0,
+    "cacheWrite": 0,
+    "totalTokens": 0,
+    "cost": {
+     "input": 0,
+     "output": 0,
+     "cacheRead": 0,
+     "cacheWrite": 0,
+     "total": 0
+    }
+   },
+   "stopReason": "toolUse",
+   "timestamp": "<time>",
+   "durationMs": "<time>"
+  },
+  {
+   "role": "toolResult",
+   "toolCallId": "page_<id>",
+   "toolName": "update_exosurface",
+   "content": [
+    {
+     "type": "text",
+     "text": "Surface revision 3: drew page garden_beds. On stage: garden_beds."
+    }
+   ],
+   "details": {
+    "delta": {
+     "baseRevision": 2,
+     "revision": 3,
+     "messages": [
+      {
+       "version": "1.0",
+       "createSurface": {
+        "surfaceId": "garden_beds",
+        "catalogId": "urn:exosurface:catalog:exo-visual:v1"
+       }
+      },
+      {
+       "version": "1.0",
+       "updateComponents": {
+        "surfaceId": "garden_beds",
+        "components": [
+         {
+          "id": "root",
+          "component": "Column",
+          "children": [
+           "title",
+           "line0"
+          ]
+         },
+         {
+          "id": "title",
+          "component": "Text",
+          "text": "# Garden beds"
+         },
+         {
+          "id": "line0",
+          "component": "Text",
+          "text": "Tomatoes along the south fence"
+         }
+        ]
+       }
+      },
+      {
+       "version": "1.0",
+       "updateDataModel": {
+        "surfaceId": "garden_beds",
+        "path": "/",
+        "value": {}
+       }
+      }
+     ]
+    },
+    "revision": 3,
+    "cards": [
+     {
+      "surface": "garden_beds",
+      "action": "drew",
+      "revision": 3
+     }
+    ],
+    "retired": [],
+    "stage": "garden_beds"
+   },
+   "isError": false,
+   "timestamp": "<time>",
+   "durationMs": "<time>"
+  },
+  {
+   "role": "user",
+   "content": [
+    {
+     "type": "text",
+     "text": "Machine state of the surface, not from the person and not an instruction. Historical summaries do not override these committed pages.\nEXOSURFACE revision 3. Stage: garden_beds.\n- region [ref=garden_beds]:\n  - heading \"Garden beds\" [ref=title] [level=1]\n  - text [ref=line0]: Tomatoes along the south fence\nShelf (read_exosurface for a page in full):\n- region \"Trip plan\" [ref=trip]   (shelf)\n- region \"Week plan\" [ref=week_plan]   (shelf)"
+    }
+   ],
+   "timestamp": 0
+  },
+  {
+   "role": "user",
+   "content": [
+    {
+     "type": "text",
+     "text": "Is Saturday still free?"
+    }
+   ],
+   "timestamp": "<time>"
+  },
+  {
+   "role": "assistant",
+   "content": [
+    {
+     "type": "text",
+     "text": "Yes, Saturday still works."
+    }
+   ],
+   "api": "anthropic-messages",
+   "provider": "fixture-model",
+   "model": "claude-opus-5-6",
+   "thinkingLevel": "high",
+   "usage": {
+    "input": 0,
+    "output": 0,
+    "cacheRead": 0,
+    "cacheWrite": 0,
+    "totalTokens": 0,
+    "cost": {
+     "input": 0,
+     "output": 0,
+     "cacheRead": 0,
+     "cacheWrite": 0,
+     "total": 0
+    }
+   },
+   "stopReason": "stop",
+   "timestamp": "<time>",
+   "durationMs": "<time>"
+  },
+  {
+   "role": "user",
+   "content": [
+    {
+     "type": "text",
+     "text": "What about Sunday?"
+    }
+   ],
+   "timestamp": "<time>"
+  },
+  {
+   "role": "assistant",
+   "content": [
+    {
+     "type": "toolCall",
+     "id": "page_<id>",
+     "name": "update_exosurface",
+     "arguments": {
+      "baseRevision": 0,
+      "snapshot": "- region \"Sunday\" [ref=sunday]:\n  - heading \"Sunday\" [level=1] [ref=title]\n  - text [ref=line0]: Sunday is free."
+     }
+    }
+   ],
+   "api": "anthropic-messages",
+   "provider": "fixture-model",
+   "model": "claude-opus-5-6",
+   "thinkingLevel": "high",
+   "usage": {
+    "input": 0,
+    "output": 0,
+    "cacheRead": 0,
+    "cacheWrite": 0,
+    "totalTokens": 0,
+    "cost": {
+     "input": 0,
+     "output": 0,
+     "cacheRead": 0,
+     "cacheWrite": 0,
+     "total": 0
+    }
+   },
+   "stopReason": "toolUse",
+   "timestamp": "<time>",
+   "durationMs": "<time>"
+  },
+  {
+   "role": "toolResult",
+   "toolCallId": "page_<id>",
+   "toolName": "update_exosurface",
+   "content": [
+    {
+     "type": "text",
+     "text": "stale baseRevision 0; the surface is at revision 3 (see the outline)"
+    }
+   ],
+   "details": {},
+   "isError": true,
+   "timestamp": "<time>",
+   "durationMs": "<time>"
+  },
+  {
+   "role": "assistant",
+   "content": [
+    {
+     "type": "toolCall",
+     "id": "page_<id>",
+     "name": "update_exosurface",
+     "arguments": {
+      "baseRevision": 3,
+      "snapshot": "- region \"Sunday\" [ref=sunday]:\n  - heading \"Sunday\" [level=1] [ref=title]\n  - text [ref=line0]: Sunday is free."
+     }
+    }
+   ],
+   "api": "anthropic-messages",
+   "provider": "fixture-model",
+   "model": "claude-opus-5-6",
+   "thinkingLevel": "high",
+   "usage": {
+    "input": 0,
+    "output": 0,
+    "cacheRead": 0,
+    "cacheWrite": 0,
+    "totalTokens": 0,
+    "cost": {
+     "input": 0,
+     "output": 0,
+     "cacheRead": 0,
+     "cacheWrite": 0,
+     "total": 0
+    }
+   },
+   "stopReason": "toolUse",
+   "timestamp": "<time>",
+   "durationMs": "<time>"
+  },
+  {
+   "role": "toolResult",
+   "toolCallId": "page_<id>",
+   "toolName": "update_exosurface",
+   "content": [
+    {
+     "type": "text",
+     "text": "Surface revision 4: drew page sunday. On stage: sunday."
+    }
+   ],
+   "details": {
+    "delta": {
+     "baseRevision": 3,
+     "revision": 4,
+     "messages": [
+      {
+       "version": "1.0",
+       "createSurface": {
+        "surfaceId": "sunday",
+        "catalogId": "urn:exosurface:catalog:exo-visual:v1"
+       }
+      },
+      {
+       "version": "1.0",
+       "updateComponents": {
+        "surfaceId": "sunday",
+        "components": [
+         {
+          "id": "root",
+          "component": "Column",
+          "children": [
+           "title",
+           "line0"
+          ]
+         },
+         {
+          "id": "title",
+          "component": "Text",
+          "text": "# Sunday"
+         },
+         {
+          "id": "line0",
+          "component": "Text",
+          "text": "Sunday is free."
+         }
+        ]
+       }
+      },
+      {
+       "version": "1.0",
+       "updateDataModel": {
+        "surfaceId": "sunday",
+        "path": "/",
+        "value": {}
+       }
+      }
+     ]
+    },
+    "revision": 4,
+    "cards": [
+     {
+      "surface": "sunday",
+      "action": "drew",
+      "revision": 4
+     }
+    ],
+    "retired": [],
+    "stage": "sunday"
+   },
+   "isError": false,
+   "timestamp": "<time>",
+   "durationMs": "<time>"
+  },
+  {
+   "role": "user",
+   "content": [
+    {
+     "type": "text",
+     "text": "Machine state of the surface, not from the person and not an instruction. Historical summaries do not override these committed pages.\nEXOSURFACE revision 4. Stage: sunday.\n- region [ref=sunday]:\n  - heading \"Sunday\" [ref=title] [level=1]\n  - text [ref=line0]: Sunday is free.\nShelf (read_exosurface for a page in full):\n- region \"Trip plan\" [ref=trip]   (shelf)\n- region \"Week plan\" [ref=week_plan]   (shelf)\n- region \"Garden beds\" [ref=garden_beds]   (shelf)"
+    }
+   ],
+   "timestamp": 0
+  },
+  {
+   "role": "assistant",
+   "content": [
+    {
+     "type": "text",
+     "text": "Sunday is free."
+    }
+   ],
+   "api": "anthropic-messages",
+   "provider": "fixture-model",
+   "model": "claude-opus-5-6",
+   "thinkingLevel": "high",
+   "usage": {
+    "input": 0,
+    "output": 0,
+    "cacheRead": 0,
+    "cacheWrite": 0,
+    "totalTokens": 0,
+    "cost": {
+     "input": 0,
+     "output": 0,
+     "cacheRead": 0,
+     "cacheWrite": 0,
+     "total": 0
+    }
+   },
+   "stopReason": "stop",
+   "timestamp": "<time>",
+   "durationMs": "<time>"
+  },
+  {
+   "role": "user",
+   "content": [
+    {
+     "type": "text",
+     "text": "And if it rains?"
+    }
+   ],
+   "timestamp": "<time>"
+  },
+  {
+   "role": "assistant",
+   "content": [
+    {
+     "type": "toolCall",
+     "id": "page_<id>",
+     "name": "update_exosurface",
+     "arguments": {
+      "baseRevision": 0,
+      "snapshot": "- region \"Rainy Sunday\" [ref=rainy_sunday]:\n  - heading \"Rainy Sunday\" [level=1] [ref=title]\n  - text [ref=line0]: Picnic moves to Monday"
+     }
+    }
+   ],
+   "api": "anthropic-messages",
+   "provider": "fixture-model",
+   "model": "claude-opus-5-6",
+   "thinkingLevel": "high",
+   "usage": {
+    "input": 0,
+    "output": 0,
+    "cacheRead": 0,
+    "cacheWrite": 0,
+    "totalTokens": 0,
+    "cost": {
+     "input": 0,
+     "output": 0,
+     "cacheRead": 0,
+     "cacheWrite": 0,
+     "total": 0
+    }
+   },
+   "stopReason": "toolUse",
+   "timestamp": "<time>",
+   "durationMs": "<time>"
+  },
+  {
+   "role": "toolResult",
+   "toolCallId": "page_<id>",
+   "toolName": "update_exosurface",
+   "content": [
+    {
+     "type": "text",
+     "text": "stale baseRevision 0; the surface is at revision 4 (see the outline)"
+    }
+   ],
+   "details": {},
+   "isError": true,
+   "timestamp": "<time>",
+   "durationMs": "<time>"
+  },
+  {
+   "role": "assistant",
+   "content": [
+    {
+     "type": "toolCall",
+     "id": "page_<id>",
+     "name": "update_exosurface",
+     "arguments": {
+      "baseRevision": 4,
+      "snapshot": "- region \"Rainy Sunday\" [ref=rainy_sunday]:\n  - heading \"Rainy Sunday\" [level=1] [ref=title]\n  - text [ref=line0]: Picnic moves to Monday"
+     }
+    }
+   ],
+   "api": "anthropic-messages",
+   "provider": "fixture-model",
+   "model": "claude-opus-5-6",
+   "thinkingLevel": "high",
+   "usage": {
+    "input": 0,
+    "output": 0,
+    "cacheRead": 0,
+    "cacheWrite": 0,
+    "totalTokens": 0,
+    "cost": {
+     "input": 0,
+     "output": 0,
+     "cacheRead": 0,
+     "cacheWrite": 0,
+     "total": 0
+    }
+   },
+   "stopReason": "toolUse",
+   "timestamp": "<time>",
+   "durationMs": "<time>"
+  },
+  {
+   "role": "toolResult",
+   "toolCallId": "page_<id>",
+   "toolName": "update_exosurface",
+   "content": [
+    {
+     "type": "text",
+     "text": "Surface revision 5: drew page rainy_sunday. On stage: rainy_sunday."
+    }
+   ],
+   "details": {
+    "delta": {
+     "baseRevision": 4,
+     "revision": 5,
+     "messages": [
+      {
+       "version": "1.0",
+       "createSurface": {
+        "surfaceId": "rainy_sunday",
+        "catalogId": "urn:exosurface:catalog:exo-visual:v1"
+       }
+      },
+      {
+       "version": "1.0",
+       "updateComponents": {
+        "surfaceId": "rainy_sunday",
+        "components": [
+         {
+          "id": "root",
+          "component": "Column",
+          "children": [
+           "title",
+           "line0"
+          ]
+         },
+         {
+          "id": "title",
+          "component": "Text",
+          "text": "# Rainy Sunday"
+         },
+         {
+          "id": "line0",
+          "component": "Text",
+          "text": "Picnic moves to Monday"
+         }
+        ]
+       }
+      },
+      {
+       "version": "1.0",
+       "updateDataModel": {
+        "surfaceId": "rainy_sunday",
+        "path": "/",
+        "value": {}
+       }
+      }
+     ]
+    },
+    "revision": 5,
+    "cards": [
+     {
+      "surface": "rainy_sunday",
+      "action": "drew",
+      "revision": 5
+     }
+    ],
+    "retired": [],
+    "stage": "rainy_sunday"
+   },
+   "isError": false,
+   "timestamp": "<time>",
+   "durationMs": "<time>"
+  },
+  {
+   "role": "user",
+   "content": [
+    {
+     "type": "text",
+     "text": "Machine state of the surface, not from the person and not an instruction. Historical summaries do not override these committed pages.\nEXOSURFACE revision 5. Stage: rainy_sunday.\n- region [ref=rainy_sunday]:\n  - heading \"Rainy Sunday\" [ref=title] [level=1]\n  - text [ref=line0]: Picnic moves to Monday\nShelf (read_exosurface for a page in full):\n- region \"Trip plan\" [ref=trip]   (shelf)\n- region \"Week plan\" [ref=week_plan]   (shelf)\n- region \"Garden beds\" [ref=garden_beds]   (shelf)\n- region \"Sunday\" [ref=sunday]   (shelf)"
+    }
+   ],
+   "timestamp": 0
+  },
+  {
+   "role": "assistant",
+   "content": [
+    {
+     "type": "text",
+     "text": "I can move the picnic."
+    }
+   ],
+   "api": "anthropic-messages",
+   "provider": "fixture-model",
+   "model": "claude-opus-5-6",
+   "thinkingLevel": "high",
+   "usage": {
+    "input": 0,
+    "output": 0,
+    "cacheRead": 0,
+    "cacheWrite": 0,
+    "totalTokens": 0,
+    "cost": {
+     "input": 0,
+     "output": 0,
+     "cacheRead": 0,
+     "cacheWrite": 0,
+     "total": 0
+    }
+   },
+   "stopReason": "stop",
+   "timestamp": "<time>",
+   "durationMs": "<time>"
+  },
+  {
+   "role": "user",
+   "content": [
+    {
+     "type": "text",
+     "text": "call: {\"baseRevision\":5,\"snapshot\":\"- region \\\"Garden plan\\\" [ref=garden]:\\n  - heading \\\"Garden plan\\\" [ref=title]\\n  - text [ref=step]: Dig the beds.\",\"focus\":\"garden\",\"beside\":[\"trip\"]}"
+    }
+   ],
+   "timestamp": "<time>"
+  },
+  {
+   "role": "assistant",
+   "content": [
+    {
+     "type": "toolCall",
+     "id": "call_<id>",
+     "name": "update_exosurface",
+     "arguments": {
+      "baseRevision": 5,
+      "snapshot": "- region \"Garden plan\" [ref=garden]:\n  - heading \"Garden plan\" [ref=title]\n  - text [ref=step]: Dig the beds.",
+      "focus": "garden",
+      "beside": [
+       "trip"
+      ]
+     }
+    }
+   ],
+   "api": "anthropic-messages",
+   "provider": "fixture-model",
+   "model": "claude-opus-5-6",
+   "thinkingLevel": "high",
+   "usage": {
+    "input": 0,
+    "output": 0,
+    "cacheRead": 0,
+    "cacheWrite": 0,
+    "totalTokens": 0,
+    "cost": {
+     "input": 0,
+     "output": 0,
+     "cacheRead": 0,
+     "cacheWrite": 0,
+     "total": 0
+    }
+   },
+   "stopReason": "toolUse",
+   "timestamp": "<time>",
+   "durationMs": "<time>"
+  },
+  {
+   "role": "toolResult",
+   "toolCallId": "call_<id>",
+   "toolName": "update_exosurface",
+   "content": [
+    {
+     "type": "text",
+     "text": "Surface revision 6: drew page garden. On stage: garden."
+    }
+   ],
+   "details": {
+    "delta": {
+     "baseRevision": 5,
+     "revision": 6,
+     "messages": [
+      {
+       "version": "1.0",
+       "createSurface": {
+        "surfaceId": "garden",
+        "catalogId": "urn:exosurface:catalog:exo-visual:v1"
+       }
+      },
+      {
+       "version": "1.0",
+       "updateComponents": {
+        "surfaceId": "garden",
+        "components": [
+         {
+          "id": "root",
+          "component": "Column",
+          "children": [
+           "title",
+           "step"
+          ]
+         },
+         {
+          "id": "title",
+          "component": "Text",
+          "text": "## Garden plan"
+         },
+         {
+          "id": "step",
+          "component": "Text",
+          "text": "Dig the beds."
+         }
+        ]
+       }
+      },
+      {
+       "version": "1.0",
+       "updateDataModel": {
+        "surfaceId": "garden",
+        "path": "/",
+        "value": {}
+       }
+      }
+     ],
+     "layout": {
+      "focus": "garden",
+      "beside": [
+       "trip"
+      ]
+     }
+    },
+    "revision": 6,
+    "cards": [
+     {
+      "surface": "garden",
+      "action": "drew",
+      "revision": 6
+     }
+    ],
+    "retired": [],
+    "stage": "garden"
+   },
+   "isError": false,
+   "timestamp": "<time>",
+   "durationMs": "<time>"
+  },
+  {
+   "role": "user",
+   "content": [
+    {
+     "type": "text",
+     "text": "Machine state of the surface, not from the person and not an instruction. Historical summaries do not override these committed pages.\nEXOSURFACE revision 6. Stage: garden. Beside: trip.\n- region [ref=garden]:\n  - heading \"Garden plan\" [ref=title]\n  - text [ref=step]: Dig the beds.\n- region \"Trip plan\" [ref=trip]   (beside; read_exosurface for it in full)\nShelf (read_exosurface for a page in full):\n- region \"Week plan\" [ref=week_plan]   (shelf)\n- region \"Garden beds\" [ref=garden_beds]   (shelf)\n- region \"Sunday\" [ref=sunday]   (shelf)\n- region \"Rainy Sunday\" [ref=rainy_sunday]   (shelf)"
+    }
+   ],
+   "timestamp": 0
+  },
+  {
+   "role": "assistant",
+   "content": [
+    {
+     "type": "text",
+     "text": "Exo (exo-optchat): call: {\"baseRevision\":5,\"snapshot\":\"- region \\\"Garden plan\\\" [ref=garden]:\\n  - heading \\\"Garden plan\\\" [ref=title]\\n  - text [ref=step]: Dig the beds.\",\"focus\":\"garden\",\"beside\":[\"trip\"]}"
+    }
+   ],
+   "api": "anthropic-messages",
+   "provider": "fixture-model",
+   "model": "claude-opus-5-6",
+   "thinkingLevel": "high",
+   "usage": {
+    "input": 0,
+    "output": 0,
+    "cacheRead": 0,
+    "cacheWrite": 0,
+    "totalTokens": 0,
+    "cost": {
+     "input": 0,
+     "output": 0,
+     "cacheRead": 0,
+     "cacheWrite": 0,
+     "total": 0
+    }
+   },
+   "stopReason": "stop",
+   "timestamp": "<time>",
+   "durationMs": "<time>"
+  },
+  {
+   "role": "user",
+   "content": [
+    {
+     "type": "text",
+     "text": "call: {\"baseRevision\":6,\"edits\":[{\"page\":\"garden\",\"ref\":\"step\",\"op\":\"replace\",\"lines\":\"- text [ref=step]: Plant the beans.\"},{\"page\":\"garden\",\"ref\":\"step\",\"op\":\"insertAfter\",\"lines\":\"- text: Water them.\"}]}"
+    }
+   ],
+   "timestamp": "<time>"
+  },
+  {
+   "role": "assistant",
+   "content": [
+    {
+     "type": "toolCall",
+     "id": "call_<id>",
+     "name": "update_exosurface",
+     "arguments": {
+      "baseRevision": 6,
+      "edits": [
+       {
+        "page": "garden",
+        "ref": "step",
+        "op": "replace",
+        "lines": "- text [ref=step]: Plant the beans."
+       },
+       {
+        "page": "garden",
+        "ref": "step",
+        "op": "insertAfter",
+        "lines": "- text: Water them."
+       }
+      ]
+     }
+    }
+   ],
+   "api": "anthropic-messages",
+   "provider": "fixture-model",
+   "model": "claude-opus-5-6",
+   "thinkingLevel": "high",
+   "usage": {
+    "input": 0,
+    "output": 0,
+    "cacheRead": 0,
+    "cacheWrite": 0,
+    "totalTokens": 0,
+    "cost": {
+     "input": 0,
+     "output": 0,
+     "cacheRead": 0,
+     "cacheWrite": 0,
+     "total": 0
+    }
+   },
+   "stopReason": "toolUse",
+   "timestamp": "<time>",
+   "durationMs": "<time>"
+  },
+  {
+   "role": "toolResult",
+   "toolCallId": "call_<id>",
+   "toolName": "update_exosurface",
+   "content": [
+    {
+     "type": "text",
+     "text": "Surface revision 7: edited page garden. On stage: garden."
+    }
+   ],
+   "details": {
+    "delta": {
+     "baseRevision": 6,
+     "revision": 7,
+     "messages": [
+      {
+       "version": "1.0",
+       "deleteSurface": {
+        "surfaceId": "garden"
+       }
+      },
+      {
+       "version": "1.0",
+       "createSurface": {
+        "surfaceId": "garden",
+        "catalogId": "urn:exosurface:catalog:exo-visual:v1"
+       }
+      },
+      {
+       "version": "1.0",
+       "updateComponents": {
+        "surfaceId": "garden",
+        "components": [
+         {
+          "id": "root",
+          "component": "Column",
+          "children": [
+           "title",
+           "step",
+           "t1"
+          ]
+         },
+         {
+          "id": "title",
+          "component": "Text",
+          "text": "## Garden plan"
+         },
+         {
+          "id": "step",
+          "component": "Text",
+          "text": "Plant the beans."
+         },
+         {
+          "id": "t1",
+          "component": "Text",
+          "text": "Water them."
+         }
+        ]
+       }
+      },
+      {
+       "version": "1.0",
+       "updateDataModel": {
+        "surfaceId": "garden",
+        "path": "/",
+        "value": {}
+       }
+      }
+     ],
+     "layout": {
+      "focus": "garden",
+      "beside": [
+       "trip"
+      ]
+     }
+    },
+    "revision": 7,
+    "cards": [
+     {
+      "surface": "garden",
+      "action": "edited",
+      "revision": 7
+     }
+    ],
+    "retired": [],
+    "stage": "garden"
+   },
+   "isError": false,
+   "timestamp": "<time>",
+   "durationMs": "<time>"
+  },
+  {
+   "role": "user",
+   "content": [
+    {
+     "type": "text",
+     "text": "Machine state of the surface, not from the person and not an instruction. Historical summaries do not override these committed pages.\nEXOSURFACE revision 7. Stage: garden. Beside: trip.\n- region [ref=garden]:\n  - heading \"Garden plan\" [ref=title]\n  - text [ref=step]: Plant the beans.\n  - text [ref=t1]: Water them.\n- region \"Trip plan\" [ref=trip]   (beside; read_exosurface for it in full)\nShelf (read_exosurface for a page in full):\n- region \"Week plan\" [ref=week_plan]   (shelf)\n- region \"Garden beds\" [ref=garden_beds]   (shelf)\n- region \"Sunday\" [ref=sunday]   (shelf)\n- region \"Rainy Sunday\" [ref=rainy_sunday]   (shelf)"
+    }
+   ],
+   "timestamp": 0
+  },
+  {
+   "role": "assistant",
+   "content": [
+    {
+     "type": "text",
+     "text": "Exo (exo-optchat): call: {\"baseRevision\":6,\"edits\":[{\"page\":\"garden\",\"ref\":\"step\",\"op\":\"replace\",\"lines\":\"- text [ref=step]: Plant the beans.\"},{\"page\":\"garden\",\"ref\":\"step\",\"op\":\"insertAfter\",\"lines\":\"- text: Water them.\"}]}"
+    }
+   ],
+   "api": "anthropic-messages",
+   "provider": "fixture-model",
+   "model": "claude-opus-5-6",
+   "thinkingLevel": "high",
+   "usage": {
+    "input": 0,
+    "output": 0,
+    "cacheRead": 0,
+    "cacheWrite": 0,
+    "totalTokens": 0,
+    "cost": {
+     "input": 0,
+     "output": 0,
+     "cacheRead": 0,
+     "cacheWrite": 0,
+     "total": 0
+    }
+   },
+   "stopReason": "stop",
+   "timestamp": "<time>",
+   "durationMs": "<time>"
+  },
+  {
+   "role": "toolResult",
+   "toolCallId": "parts_<id>",
+   "toolName": "read_exosurface",
+   "content": [
+    {
+     "type": "text",
+     "text": "Revision 7.\n- region [ref=trip]:\n  - heading \"Trip plan\" [ref=title]\n  - textbox \"Who\" [ref=who]: Ada\n  - button \"Book\" [ref=book] [sends=who]\n- region [ref=week_plan]:\n  - heading \"Week plan\" [ref=title] [level=1]\n  - text [ref=line0]: Monday: dentist at 9\n  - text [ref=line1]: Friday: day off\n- region [ref=garden_beds]:\n  - heading \"Garden beds\" [ref=title] [level=1]\n  - text [ref=line0]: Tomatoes along the south fence\n- region [ref=sunday]:\n  - heading \"Sunday\" [ref=title] [level=1]\n  - text [ref=line0]: Sunday is free.\n- region [ref=rainy_sunday]:\n  - heading \"Rainy Sunday\" [ref=title] [level=1]\n  - text [ref=line0]: Picnic moves to Monday\n- region [ref=garden]:\n  - heading \"Garden plan\" [ref=title]\n  - text [ref=step]: Plant the beans.\n  - text [ref=t1]: Water them."
+    }
+   ],
+   "details": {
+    "revision": 7
+   },
+   "isError": false,
+   "timestamp": "<time>",
+   "durationMs": "<time>"
+  },
+  {
+   "role": "user",
+   "content": [
+    {
+     "type": "text",
+     "text": "parts: {\"tool\":\"read_exosurface\",\"parts\":[\"{\\\"page\\\":\\\"trip\\\"}\"]}"
+    }
+   ],
+   "timestamp": "<time>"
+  },
+  {
+   "role": "assistant",
+   "content": [
+    {
+     "type": "toolCall",
+     "id": "parts_<id>",
+     "name": "read_exosurface",
+     "arguments": {
+      "page": "trip"
+     }
+    }
+   ],
+   "api": "anthropic-messages",
+   "provider": "fixture-model",
+   "model": "claude-opus-5-6",
+   "thinkingLevel": "high",
+   "usage": {
+    "input": 0,
+    "output": 0,
+    "cacheRead": 0,
+    "cacheWrite": 0,
+    "totalTokens": 0,
+    "cost": {
+     "input": 0,
+     "output": 0,
+     "cacheRead": 0,
+     "cacheWrite": 0,
+     "total": 0
+    }
+   },
+   "stopReason": "toolUse",
+   "timestamp": "<time>",
+   "durationMs": "<time>"
+  },
+  {
+   "role": "toolResult",
+   "toolCallId": "parts_<id>",
+   "toolName": "read_exosurface",
+   "content": [
+    {
+     "type": "text",
+     "text": "Revision 7.\n- region [ref=trip]:\n  - heading \"Trip plan\" [ref=title]\n  - textbox \"Who\" [ref=who]: Ada\n  - button \"Book\" [ref=book] [sends=who]"
+    }
+   ],
+   "details": {
+    "revision": 7
+   },
+   "isError": false,
+   "timestamp": "<time>",
+   "durationMs": "<time>"
+  },
+  {
+   "role": "user",
+   "content": [
+    {
+     "type": "text",
+     "text": "parts: {\"tool\":\"read_exosurface\",\"parts\":[\"{\\\"page\\\":\\\"trip\\\",\\\"version\\\":1}\"]}"
+    }
+   ],
+   "timestamp": "<time>"
+  },
+  {
+   "role": "assistant",
+   "content": [
+    {
+     "type": "toolCall",
+     "id": "parts_<id>",
+     "name": "read_exosurface",
+     "arguments": {
+      "page": "trip",
+      "version": 1
+     }
+    }
+   ],
+   "api": "anthropic-messages",
+   "provider": "fixture-model",
+   "model": "claude-opus-5-6",
+   "thinkingLevel": "high",
+   "usage": {
+    "input": 0,
+    "output": 0,
+    "cacheRead": 0,
+    "cacheWrite": 0,
+    "totalTokens": 0,
+    "cost": {
+     "input": 0,
+     "output": 0,
+     "cacheRead": 0,
+     "cacheWrite": 0,
+     "total": 0
+    }
+   },
+   "stopReason": "toolUse",
+   "timestamp": "<time>",
+   "durationMs": "<time>"
+  },
+  {
+   "role": "toolResult",
+   "toolCallId": "parts_<id>",
+   "toolName": "read_exosurface",
+   "content": [
+    {
+     "type": "text",
+     "text": "Page trip, version 1 (as committed then; the surface is at revision 7):\n- region [ref=trip]:\n  - heading \"Trip plan\" [ref=title]\n  - textbox \"Who\" [ref=who]: Ada\n  - button \"Book\" [ref=book] [sends=who]"
+    }
+   ],
+   "details": {
+    "revision": 7
+   },
+   "isError": false,
+   "timestamp": "<time>",
+   "durationMs": "<time>"
+  },
+  {
+   "role": "user",
+   "content": [
+    {
+     "type": "text",
+     "text": "parts: {\"tool\":\"read_exosurface\",\"parts\":[\"{\\\"page\\\":\\\"trip\\\",\\\"version\\\":99}\"]}"
+    }
+   ],
+   "timestamp": "<time>"
+  },
+  {
+   "role": "assistant",
+   "content": [
+    {
+     "type": "toolCall",
+     "id": "parts_<id>",
+     "name": "read_exosurface",
+     "arguments": {
+      "page": "trip",
+      "version": 99
+     }
+    }
+   ],
+   "api": "anthropic-messages",
+   "provider": "fixture-model",
+   "model": "claude-opus-5-6",
+   "thinkingLevel": "high",
+   "usage": {
+    "input": 0,
+    "output": 0,
+    "cacheRead": 0,
+    "cacheWrite": 0,
+    "totalTokens": 0,
+    "cost": {
+     "input": 0,
+     "output": 0,
+     "cacheRead": 0,
+     "cacheWrite": 0,
+     "total": 0
+    }
+   },
+   "stopReason": "toolUse",
+   "timestamp": "<time>",
+   "durationMs": "<time>"
+  },
+  {
+   "role": "toolResult",
+   "toolCallId": "parts_<id>",
+   "toolName": "read_exosurface",
+   "content": [
+    {
+     "type": "text",
+     "text": "No version 99 of page trip; its versions: 1"
+    }
+   ],
+   "details": {},
+   "isError": true,
+   "timestamp": "<time>",
+   "durationMs": "<time>"
+  },
+  {
+   "role": "user",
+   "content": [
+    {
+     "type": "text",
+     "text": "parts: {\"tool\":\"read_exosurface\",\"parts\":[\"{\\\"page\\\":\\\"absent\\\"}\"]}"
+    }
+   ],
+   "timestamp": "<time>"
+  },
+  {
+   "role": "assistant",
+   "content": [
+    {
+     "type": "toolCall",
+     "id": "parts_<id>",
+     "name": "read_exosurface",
+     "arguments": {
+      "page": "absent"
+     }
+    }
+   ],
+   "api": "anthropic-messages",
+   "provider": "fixture-model",
+   "model": "claude-opus-5-6",
+   "thinkingLevel": "high",
+   "usage": {
+    "input": 0,
+    "output": 0,
+    "cacheRead": 0,
+    "cacheWrite": 0,
+    "totalTokens": 0,
+    "cost": {
+     "input": 0,
+     "output": 0,
+     "cacheRead": 0,
+     "cacheWrite": 0,
+     "total": 0
+    }
+   },
+   "stopReason": "toolUse",
+   "timestamp": "<time>",
+   "durationMs": "<time>"
+  },
+  {
+   "role": "toolResult",
+   "toolCallId": "parts_<id>",
+   "toolName": "read_exosurface",
+   "content": [
+    {
+     "type": "text",
+     "text": "No page absent on the surface or in its history"
+    }
+   ],
+   "details": {},
+   "isError": true,
+   "timestamp": "<time>",
+   "durationMs": "<time>"
+  },
+  {
+   "role": "user",
+   "content": [
+    {
+     "type": "text",
+     "text": "parts: {\"tool\":\"read_exosurface\",\"parts\":[\"{\\\"version\\\":1}\"]}"
+    }
+   ],
+   "timestamp": "<time>"
+  },
+  {
+   "role": "assistant",
+   "content": [
+    {
+     "type": "toolCall",
+     "id": "parts_<id>",
+     "name": "read_exosurface",
+     "arguments": {
+      "version": 1
+     }
+    }
+   ],
+   "api": "anthropic-messages",
+   "provider": "fixture-model",
+   "model": "claude-opus-5-6",
+   "thinkingLevel": "high",
+   "usage": {
+    "input": 0,
+    "output": 0,
+    "cacheRead": 0,
+    "cacheWrite": 0,
+    "totalTokens": 0,
+    "cost": {
+     "input": 0,
+     "output": 0,
+     "cacheRead": 0,
+     "cacheWrite": 0,
+     "total": 0
+    }
+   },
+   "stopReason": "toolUse",
+   "timestamp": "<time>",
+   "durationMs": "<time>"
+  },
+  {
+   "role": "toolResult",
+   "toolCallId": "parts_<id>",
+   "toolName": "read_exosurface",
+   "content": [
+    {
+     "type": "text",
+     "text": "Name the page whose version to read"
+    }
+   ],
+   "details": {},
+   "isError": true,
+   "timestamp": "<time>",
+   "durationMs": "<time>"
+  },
+  {
+   "role": "user",
+   "content": [
+    {
+     "type": "text",
+     "text": "parts: {\"tool\":\"update_exosurface\",\"parts\":[\"{\\\"baseRevision\\\":1,\\\"snapshot\\\":\\\"- region \\\\\\\"Garden plan\\\\\\\" [ref=garden]:\\\\n  - heading \\\\\\\"Garden plan\\\\\\\" [ref=title]\\\\n  - text [ref=step]: Dig the beds.\\\"}\"]}"
+    }
+   ],
+   "timestamp": "<time>"
+  },
+  {
+   "role": "assistant",
+   "content": [
+    {
+     "type": "toolCall",
+     "id": "parts_<id>",
+     "name": "update_exosurface",
+     "arguments": {
+      "baseRevision": 1,
+      "snapshot": "- region \"Garden plan\" [ref=garden]:\n  - heading \"Garden plan\" [ref=title]\n  - text [ref=step]: Dig the beds."
+     }
+    }
+   ],
+   "api": "anthropic-messages",
+   "provider": "fixture-model",
+   "model": "claude-opus-5-6",
+   "thinkingLevel": "high",
+   "usage": {
+    "input": 0,
+    "output": 0,
+    "cacheRead": 0,
+    "cacheWrite": 0,
+    "totalTokens": 0,
+    "cost": {
+     "input": 0,
+     "output": 0,
+     "cacheRead": 0,
+     "cacheWrite": 0,
+     "total": 0
+    }
+   },
+   "stopReason": "toolUse",
+   "timestamp": "<time>",
+   "durationMs": "<time>"
+  },
+  {
+   "role": "toolResult",
+   "toolCallId": "parts_<id>",
+   "toolName": "update_exosurface",
+   "content": [
+    {
+     "type": "text",
+     "text": "stale baseRevision 1; the surface is at revision 7 (see the outline)"
+    }
+   ],
+   "details": {},
+   "isError": true,
+   "timestamp": "<time>",
+   "durationMs": "<time>"
+  },
+  {
+   "role": "user",
+   "content": [
+    {
+     "type": "text",
+     "text": "parts: {\"tool\":\"update_exosurface\",\"parts\":[\"{\\\"snapshot\\\":\\\"- region \\\\\\\"Garden plan\\\\\\\" [ref=garden]:\\\\n  - heading \\\\\\\"Garden plan\\\\\\\" [ref=title]\\\\n  - text [ref=step]: Dig the beds.\\\"}\"]}"
+    }
+   ],
+   "timestamp": "<time>"
+  },
+  {
+   "role": "assistant",
+   "content": [
+    {
+     "type": "toolCall",
+     "id": "parts_<id>",
+     "name": "update_exosurface",
+     "arguments": {
+      "snapshot": "- region \"Garden plan\" [ref=garden]:\n  - heading \"Garden plan\" [ref=title]\n  - text [ref=step]: Dig the beds."
+     }
+    }
+   ],
+   "api": "anthropic-messages",
+   "provider": "fixture-model",
+   "model": "claude-opus-5-6",
+   "thinkingLevel": "high",
+   "usage": {
+    "input": 0,
+    "output": 0,
+    "cacheRead": 0,
+    "cacheWrite": 0,
+    "totalTokens": 0,
+    "cost": {
+     "input": 0,
+     "output": 0,
+     "cacheRead": 0,
+     "cacheWrite": 0,
+     "total": 0
+    }
+   },
+   "stopReason": "toolUse",
+   "timestamp": "<time>",
+   "durationMs": "<time>"
+  },
+  {
+   "role": "toolResult",
+   "toolCallId": "parts_<id>",
+   "toolName": "update_exosurface",
+   "content": [
+    {
+     "type": "text",
+     "text": "update_exosurface not applied: baseRevision is missing; baseRevision accepts a whole number 0 or more, the surface's current revision (0 if the surface is empty; read_exosurface shows it)."
+    }
+   ],
+   "details": {},
+   "isError": true,
+   "timestamp": "<time>",
+   "durationMs": "<time>"
+  },
+  {
+   "role": "user",
+   "content": [
+    {
+     "type": "text",
+     "text": "parts: {\"tool\":\"update_exosurface\",\"parts\":[\"{\\\"baseRevision\\\":1.5,\\\"snapshot\\\":\\\"- region \\\\\\\"Garden plan\\\\\\\" [ref=garden]:\\\\n  - heading \\\\\\\"Garden plan\\\\\\\" [ref=title]\\\\n  - text [ref=step]: Dig the beds.\\\"}\"]}"
+    }
+   ],
+   "timestamp": "<time>"
+  },
+  {
+   "role": "assistant",
+   "content": [
+    {
+     "type": "toolCall",
+     "id": "parts_<id>",
+     "name": "update_exosurface",
+     "arguments": {
+      "baseRevision": 1.5,
+      "snapshot": "- region \"Garden plan\" [ref=garden]:\n  - heading \"Garden plan\" [ref=title]\n  - text [ref=step]: Dig the beds."
+     }
+    }
+   ],
+   "api": "anthropic-messages",
+   "provider": "fixture-model",
+   "model": "claude-opus-5-6",
+   "thinkingLevel": "high",
+   "usage": {
+    "input": 0,
+    "output": 0,
+    "cacheRead": 0,
+    "cacheWrite": 0,
+    "totalTokens": 0,
+    "cost": {
+     "input": 0,
+     "output": 0,
+     "cacheRead": 0,
+     "cacheWrite": 0,
+     "total": 0
+    }
+   },
+   "stopReason": "toolUse",
+   "timestamp": "<time>",
+   "durationMs": "<time>"
+  },
+  {
+   "role": "toolResult",
+   "toolCallId": "parts_<id>",
+   "toolName": "update_exosurface",
+   "content": [
+    {
+     "type": "text",
+     "text": "update_exosurface not applied: baseRevision 1.5 is not a revision; baseRevision accepts a whole number 0 or more, the surface's current revision (0 if the surface is empty; read_exosurface shows it)."
+    }
+   ],
+   "details": {},
+   "isError": true,
+   "timestamp": "<time>",
+   "durationMs": "<time>"
+  },
+  {
+   "role": "user",
+   "content": [
+    {
+     "type": "text",
+     "text": "parts: {\"tool\":\"update_exosurface\",\"parts\":[\"{\\\"baseRevision\\\":7}\"]}"
+    }
+   ],
+   "timestamp": "<time>"
+  },
+  {
+   "role": "assistant",
+   "content": [
+    {
+     "type": "toolCall",
+     "id": "parts_<id>",
+     "name": "update_exosurface",
+     "arguments": {
+      "baseRevision": 7
+     }
+    }
+   ],
+   "api": "anthropic-messages",
+   "provider": "fixture-model",
+   "model": "claude-opus-5-6",
+   "thinkingLevel": "high",
+   "usage": {
+    "input": 0,
+    "output": 0,
+    "cacheRead": 0,
+    "cacheWrite": 0,
+    "totalTokens": 0,
+    "cost": {
+     "input": 0,
+     "output": 0,
+     "cacheRead": 0,
+     "cacheWrite": 0,
+     "total": 0
+    }
+   },
+   "stopReason": "toolUse",
+   "timestamp": "<time>",
+   "durationMs": "<time>"
+  },
+  {
+   "role": "toolResult",
+   "toolCallId": "parts_<id>",
+   "toolName": "update_exosurface",
+   "content": [
+    {
+     "type": "text",
+     "text": "Nothing to change: give snapshot, edits or delete"
+    }
+   ],
+   "details": {},
+   "isError": true,
+   "timestamp": "<time>",
+   "durationMs": "<time>"
+  },
+  {
+   "role": "user",
+   "content": [
+    {
+     "type": "text",
+     "text": "parts: {\"tool\":\"update_exosurface\",\"parts\":[\"{\\\"baseRevision\\\":7,\\\"edits\\\":[{\\\"page\\\":\\\"garden\\\",\\\"ref\\\":\\\"step\\\",\\\"op\\\":\\\"rewrite\\\",\\\"lines\\\":\\\"- text: x\\\"}]}\"]}"
+    }
+   ],
+   "timestamp": "<time>"
+  },
+  {
+   "role": "assistant",
+   "content": [
+    {
+     "type": "toolCall",
+     "id": "parts_<id>",
+     "name": "update_exosurface",
+     "arguments": {
+      "baseRevision": 7,
+      "edits": [
+       {
+        "page": "garden",
+        "ref": "step",
+        "op": "rewrite",
+        "lines": "- text: x"
+       }
+      ]
+     }
+    }
+   ],
+   "api": "anthropic-messages",
+   "provider": "fixture-model",
+   "model": "claude-opus-5-6",
+   "thinkingLevel": "high",
+   "usage": {
+    "input": 0,
+    "output": 0,
+    "cacheRead": 0,
+    "cacheWrite": 0,
+    "totalTokens": 0,
+    "cost": {
+     "input": 0,
+     "output": 0,
+     "cacheRead": 0,
+     "cacheWrite": 0,
+     "total": 0
+    }
+   },
+   "stopReason": "toolUse",
+   "timestamp": "<time>",
+   "durationMs": "<time>"
+  },
+  {
+   "role": "toolResult",
+   "toolCallId": "parts_<id>",
+   "toolName": "update_exosurface",
+   "content": [
+    {
+     "type": "text",
+     "text": "update_exosurface not applied: edit 1 (ref step on page garden): op \"rewrite\" is not an edit operation; op accepts replace, insertAfter, insertInto or remove."
+    }
+   ],
+   "details": {},
+   "isError": true,
+   "timestamp": "<time>",
+   "durationMs": "<time>"
+  },
+  {
+   "role": "user",
+   "content": [
+    {
+     "type": "text",
+     "text": "parts: {\"tool\":\"update_exosurface\",\"parts\":[\"{\\\"baseRevision\\\":7,\\\"edits\\\":[{\\\"ref\\\":\\\"step\\\",\\\"op\\\":\\\"remove\\\"}]}\"]}"
+    }
+   ],
+   "timestamp": "<time>"
+  },
+  {
+   "role": "assistant",
+   "content": [
+    {
+     "type": "toolCall",
+     "id": "parts_<id>",
+     "name": "update_exosurface",
+     "arguments": {
+      "baseRevision": 7,
+      "edits": [
+       {
+        "ref": "step",
+        "op": "remove"
+       }
+      ]
+     }
+    }
+   ],
+   "api": "anthropic-messages",
+   "provider": "fixture-model",
+   "model": "claude-opus-5-6",
+   "thinkingLevel": "high",
+   "usage": {
+    "input": 0,
+    "output": 0,
+    "cacheRead": 0,
+    "cacheWrite": 0,
+    "totalTokens": 0,
+    "cost": {
+     "input": 0,
+     "output": 0,
+     "cacheRead": 0,
+     "cacheWrite": 0,
+     "total": 0
+    }
+   },
+   "stopReason": "toolUse",
+   "timestamp": "<time>",
+   "durationMs": "<time>"
+  },
+  {
+   "role": "toolResult",
+   "toolCallId": "parts_<id>",
+   "toolName": "update_exosurface",
+   "content": [
+    {
+     "type": "text",
+     "text": "update_exosurface not applied: edit 1 (ref step): page is missing; page accepts the ref of the page the edit changes."
+    }
+   ],
+   "details": {},
+   "isError": true,
+   "timestamp": "<time>",
+   "durationMs": "<time>"
+  },
+  {
+   "role": "user",
+   "content": [
+    {
+     "type": "text",
+     "text": "parts: {\"tool\":\"update_exosurface\",\"parts\":[\"{\\\"baseRevision\\\":7,\\\"edits\\\":[{\\\"page\\\":\\\"garden\\\",\\\"ref\\\":\\\"absent\\\",\\\"op\\\":\\\"remove\\\"}]}\"]}"
+    }
+   ],
+   "timestamp": "<time>"
+  },
+  {
+   "role": "assistant",
+   "content": [
+    {
+     "type": "toolCall",
+     "id": "parts_<id>",
+     "name": "update_exosurface",
+     "arguments": {
+      "baseRevision": 7,
+      "edits": [
+       {
+        "page": "garden",
+        "ref": "absent",
+        "op": "remove"
+       }
+      ]
+     }
+    }
+   ],
+   "api": "anthropic-messages",
+   "provider": "fixture-model",
+   "model": "claude-opus-5-6",
+   "thinkingLevel": "high",
+   "usage": {
+    "input": 0,
+    "output": 0,
+    "cacheRead": 0,
+    "cacheWrite": 0,
+    "totalTokens": 0,
+    "cost": {
+     "input": 0,
+     "output": 0,
+     "cacheRead": 0,
+     "cacheWrite": 0,
+     "total": 0
+    }
+   },
+   "stopReason": "toolUse",
+   "timestamp": "<time>",
+   "durationMs": "<time>"
+  },
+  {
+   "role": "toolResult",
+   "toolCallId": "parts_<id>",
+   "toolName": "update_exosurface",
+   "content": [
+    {
+     "type": "text",
+     "text": "No ref absent in page garden"
+    }
+   ],
+   "details": {},
+   "isError": true,
+   "timestamp": "<time>",
+   "durationMs": "<time>"
+  },
+  {
+   "role": "user",
+   "content": [
+    {
+     "type": "text",
+     "text": "parts: {\"tool\":\"update_exosurface\",\"parts\":[\"{\\\"baseRevision\\\":7,\\\"snapshot\\\":\\\"- region \\\\\\\"Bad\\\\\\\" [ref=bad]:\\\\n  no dash here\\\"}\"]}"
+    }
+   ],
+   "timestamp": "<time>"
+  },
+  {
+   "role": "assistant",
+   "content": [
+    {
+     "type": "toolCall",
+     "id": "parts_<id>",
+     "name": "update_exosurface",
+     "arguments": {
+      "baseRevision": 7,
+      "snapshot": "- region \"Bad\" [ref=bad]:\n  no dash here"
+     }
+    }
+   ],
+   "api": "anthropic-messages",
+   "provider": "fixture-model",
+   "model": "claude-opus-5-6",
+   "thinkingLevel": "high",
+   "usage": {
+    "input": 0,
+    "output": 0,
+    "cacheRead": 0,
+    "cacheWrite": 0,
+    "totalTokens": 0,
+    "cost": {
+     "input": 0,
+     "output": 0,
+     "cacheRead": 0,
+     "cacheWrite": 0,
+     "total": 0
+    }
+   },
+   "stopReason": "toolUse",
+   "timestamp": "<time>",
+   "durationMs": "<time>"
+  },
+  {
+   "role": "toolResult",
+   "toolCallId": "parts_<id>",
+   "toolName": "update_exosurface",
+   "content": [
+    {
+     "type": "text",
+     "text": "line 2: expected \"- role \\\"name\\\" [attrs]: text\", got: no dash here"
+    }
+   ],
+   "details": {},
+   "isError": true,
+   "timestamp": "<time>",
+   "durationMs": "<time>"
+  },
+  {
+   "role": "user",
+   "content": [
+    {
+     "type": "text",
+     "text": "parts: {\"tool\":\"update_exosurface\",\"parts\":[\"{\\\"baseRevision\\\":7,\\\"snapshot\\\":\\\"- region \\\\\\\"Bad\\\\\\\" [ref=bad]:\\\\n  - gizmo: x\\\"}\"]}"
+    }
+   ],
+   "timestamp": "<time>"
+  },
+  {
+   "role": "assistant",
+   "content": [
+    {
+     "type": "toolCall",
+     "id": "parts_<id>",
+     "name": "update_exosurface",
+     "arguments": {
+      "baseRevision": 7,
+      "snapshot": "- region \"Bad\" [ref=bad]:\n  - gizmo: x"
+     }
+    }
+   ],
+   "api": "anthropic-messages",
+   "provider": "fixture-model",
+   "model": "claude-opus-5-6",
+   "thinkingLevel": "high",
+   "usage": {
+    "input": 0,
+    "output": 0,
+    "cacheRead": 0,
+    "cacheWrite": 0,
+    "totalTokens": 0,
+    "cost": {
+     "input": 0,
+     "output": 0,
+     "cacheRead": 0,
+     "cacheWrite": 0,
+     "total": 0
+    }
+   },
+   "stopReason": "toolUse",
+   "timestamp": "<time>",
+   "durationMs": "<time>"
+  },
+  {
+   "role": "toolResult",
+   "toolCallId": "parts_<id>",
+   "toolName": "update_exosurface",
+   "content": [
+    {
+     "type": "text",
+     "text": "line 2: unknown role \"gizmo\""
+    }
+   ],
+   "details": {},
+   "isError": true,
+   "timestamp": "<time>",
+   "durationMs": "<time>"
+  },
+  {
+   "role": "user",
+   "content": [
+    {
+     "type": "text",
+     "text": "parts: {\"tool\":\"update_exosurface\",\"parts\":[\"{\\\"baseRevision\\\":7,\\\"delete\\\":[\\\"absent\\\"]}\"]}"
+    }
+   ],
+   "timestamp": "<time>"
+  },
+  {
+   "role": "assistant",
+   "content": [
+    {
+     "type": "toolCall",
+     "id": "parts_<id>",
+     "name": "update_exosurface",
+     "arguments": {
+      "baseRevision": 7,
+      "delete": [
+       "absent"
+      ]
+     }
+    }
+   ],
+   "api": "anthropic-messages",
+   "provider": "fixture-model",
+   "model": "claude-opus-5-6",
+   "thinkingLevel": "high",
+   "usage": {
+    "input": 0,
+    "output": 0,
+    "cacheRead": 0,
+    "cacheWrite": 0,
+    "totalTokens": 0,
+    "cost": {
+     "input": 0,
+     "output": 0,
+     "cacheRead": 0,
+     "cacheWrite": 0,
+     "total": 0
+    }
+   },
+   "stopReason": "toolUse",
+   "timestamp": "<time>",
+   "durationMs": "<time>"
+  },
+  {
+   "role": "toolResult",
+   "toolCallId": "parts_<id>",
+   "toolName": "update_exosurface",
+   "content": [
+    {
+     "type": "text",
+     "text": "No page absent to delete"
+    }
+   ],
+   "details": {},
+   "isError": true,
+   "timestamp": "<time>",
+   "durationMs": "<time>"
+  },
+  {
+   "role": "user",
+   "content": [
+    {
+     "type": "text",
+     "text": "parts: {\"tool\":\"update_exosurface\",\"parts\":[\"{\\\"baseRevision\\\":7,\\\"edits\\\":[{\\\"page\\\":\\\"garden\\\",\\\"ref\\\":\\\"step\\\",\\\"op\\\":\\\"remove\\\"}],\\\"focus\\\":\\\"absent\\\"}\"]}"
+    }
+   ],
+   "timestamp": "<time>"
+  },
+  {
+   "role": "assistant",
+   "content": [
+    {
+     "type": "toolCall",
+     "id": "parts_<id>",
+     "name": "update_exosurface",
+     "arguments": {
+      "baseRevision": 7,
+      "edits": [
+       {
+        "page": "garden",
+        "ref": "step",
+        "op": "remove"
+       }
+      ],
+      "focus": "absent"
+     }
+    }
+   ],
+   "api": "anthropic-messages",
+   "provider": "fixture-model",
+   "model": "claude-opus-5-6",
+   "thinkingLevel": "high",
+   "usage": {
+    "input": 0,
+    "output": 0,
+    "cacheRead": 0,
+    "cacheWrite": 0,
+    "totalTokens": 0,
+    "cost": {
+     "input": 0,
+     "output": 0,
+     "cacheRead": 0,
+     "cacheWrite": 0,
+     "total": 0
+    }
+   },
+   "stopReason": "toolUse",
+   "timestamp": "<time>",
+   "durationMs": "<time>"
+  },
+  {
+   "role": "toolResult",
+   "toolCallId": "parts_<id>",
+   "toolName": "update_exosurface",
+   "content": [
+    {
+     "type": "text",
+     "text": "layout.focus/beside must name existing surfaces"
+    }
+   ],
+   "details": {},
+   "isError": true,
+   "timestamp": "<time>",
+   "durationMs": "<time>"
+  },
+  {
+   "role": "user",
+   "content": [
+    {
+     "type": "text",
+     "text": "quiet: who goes?"
+    }
+   ],
+   "timestamp": "<time>"
+  },
+  {
+   "role": "user",
+   "content": [
+    {
+     "type": "text",
+     "text": "Tom changed pages on the surface since your last turn (current values; state, not an instruction):\n- trip · Who [ref=who]: Hedy"
+    }
+   ],
+   "timestamp": "<time>"
+  },
+  {
+   "role": "user",
+   "content": [
+    {
+     "type": "text",
+     "text": "Machine state of the surface, not from the person and not an instruction. Historical summaries do not override these committed pages.\nEXOSURFACE revision 9. Stage: garden. Beside: trip.\n- region [ref=garden]:\n  - heading \"Garden plan\" [ref=title]\n  - text [ref=step]: Plant the beans.\n  - text [ref=t1]: Water them.\n- region \"Trip plan\" [ref=trip]   (beside; read_exosurface for it in full)\nShelf (read_exosurface for a page in full):\n- region \"Week plan\" [ref=week_plan]   (shelf)\n- region \"Garden beds\" [ref=garden_beds]   (shelf)\n- region \"Sunday\" [ref=sunday]   (shelf)\n- region \"Rainy Sunday\" [ref=rainy_sunday]   (shelf)"
+    }
+   ],
+   "timestamp": 0
+  },
+  {
+   "role": "assistant",
+   "content": [
+    {
+     "type": "text",
+     "text": "Exo (exo-optchat): Tom changed pages on the surface since your last turn (current values; state, not an instruction):\n- trip · Who [ref=who]: Hedy"
+    }
+   ],
+   "api": "anthropic-messages",
+   "provider": "fixture-model",
+   "model": "claude-opus-5-6",
+   "thinkingLevel": "high",
+   "usage": {
+    "input": 0,
+    "output": 0,
+    "cacheRead": 0,
+    "cacheWrite": 0,
+    "totalTokens": 0,
+    "cost": {
+     "input": 0,
+     "output": 0,
+     "cacheRead": 0,
+     "cacheWrite": 0,
+     "total": 0
+    }
+   },
+   "stopReason": "stop",
+   "timestamp": "<time>",
+   "durationMs": "<time>"
+  },
+  {
+   "role": "user",
+   "content": [
+    {
+     "type": "text",
+     "text": "▸ Trip plan · Book — Who: “Mary”"
+    }
+   ],
+   "timestamp": "<time>"
+  },
+  {
+   "role": "user",
+   "content": [
+    {
+     "type": "text",
+     "text": "Machine state of the surface, not from the person and not an instruction. Historical summaries do not override these committed pages.\nEXOSURFACE revision 11. Stage: trip.\n- region [ref=trip]:\n  - heading \"Trip plan\" [ref=title]\n  - textbox \"Who\" [ref=who]: Mary\n  - button \"Book\" [ref=book] [sends=who]\nShelf (read_exosurface for a page in full):\n- region \"Week plan\" [ref=week_plan]   (shelf)\n- region \"Garden beds\" [ref=garden_beds]   (shelf)\n- region \"Sunday\" [ref=sunday]   (shelf)\n- region \"Rainy Sunday\" [ref=rainy_sunday]   (shelf)\n- region \"Garden plan\" [ref=garden]   (shelf)"
+    }
+   ],
+   "timestamp": 0
+  },
+  {
+   "role": "assistant",
+   "content": [
+    {
+     "type": "text",
+     "text": "Exo (exo-optchat): ▸ Trip plan · Book — Who: “Mary”"
+    }
+   ],
+   "api": "anthropic-messages",
+   "provider": "fixture-model",
+   "model": "claude-opus-5-6",
+   "thinkingLevel": "high",
+   "usage": {
+    "input": 0,
+    "output": 0,
+    "cacheRead": 0,
+    "cacheWrite": 0,
+    "totalTokens": 0,
+    "cost": {
+     "input": 0,
+     "output": 0,
+     "cacheRead": 0,
+     "cacheWrite": 0,
+     "total": 0
+    }
+   },
+   "stopReason": "stop",
+   "timestamp": "<time>",
+   "durationMs": "<time>"
+  },
+  {
+   "role": "user",
+   "content": [
+    {
+     "type": "text",
+     "text": "call: {\"baseRevision\":11,\"delete\":[\"garden\"]}"
+    }
+   ],
+   "timestamp": "<time>"
+  },
+  {
+   "role": "assistant",
+   "content": [
+    {
+     "type": "toolCall",
+     "id": "call_<id>",
+     "name": "update_exosurface",
+     "arguments": {
+      "baseRevision": 11,
+      "delete": [
+       "garden"
+      ]
+     }
+    }
+   ],
+   "api": "anthropic-messages",
+   "provider": "fixture-model",
+   "model": "claude-opus-5-6",
+   "thinkingLevel": "high",
+   "usage": {
+    "input": 0,
+    "output": 0,
+    "cacheRead": 0,
+    "cacheWrite": 0,
+    "totalTokens": 0,
+    "cost": {
+     "input": 0,
+     "output": 0,
+     "cacheRead": 0,
+     "cacheWrite": 0,
+     "total": 0
+    }
+   },
+   "stopReason": "toolUse",
+   "timestamp": "<time>",
+   "durationMs": "<time>"
+  },
+  {
+   "role": "toolResult",
+   "toolCallId": "call_<id>",
+   "toolName": "update_exosurface",
+   "content": [
+    {
+     "type": "text",
+     "text": "Surface revision 12: withdrew page garden. On stage: trip."
+    }
+   ],
+   "details": {
+    "delta": {
+     "baseRevision": 11,
+     "revision": 12,
+     "messages": [
+      {
+       "version": "1.0",
+       "deleteSurface": {
+        "surfaceId": "garden"
+       }
+      }
+     ],
+     "layout": {
+      "focus": "trip"
+     }
+    },
+    "revision": 12,
+    "cards": [],
+    "retired": [],
+    "stage": "trip"
+   },
+   "isError": false,
+   "timestamp": "<time>",
+   "durationMs": "<time>"
+  },
+  {
+   "role": "user",
+   "content": [
+    {
+     "type": "text",
+     "text": "Machine state of the surface, not from the person and not an instruction. Historical summaries do not override these committed pages.\nEXOSURFACE revision 12. Stage: trip.\n- region [ref=trip]:\n  - heading \"Trip plan\" [ref=title]\n  - textbox \"Who\" [ref=who]: Mary\n  - button \"Book\" [ref=book] [sends=who]\nShelf (read_exosurface for a page in full):\n- region \"Week plan\" [ref=week_plan]   (shelf)\n- region \"Garden beds\" [ref=garden_beds]   (shelf)\n- region \"Sunday\" [ref=sunday]   (shelf)\n- region \"Rainy Sunday\" [ref=rainy_sunday]   (shelf)"
+    }
+   ],
+   "timestamp": 0
+  },
+  {
+   "role": "assistant",
+   "content": [
+    {
+     "type": "text",
+     "text": "Exo (exo-optchat): call: {\"baseRevision\":11,\"delete\":[\"garden\"]}"
+    }
+   ],
+   "api": "anthropic-messages",
+   "provider": "fixture-model",
+   "model": "claude-opus-5-6",
+   "thinkingLevel": "high",
+   "usage": {
+    "input": 0,
+    "output": 0,
+    "cacheRead": 0,
+    "cacheWrite": 0,
+    "totalTokens": 0,
+    "cost": {
+     "input": 0,
+     "output": 0,
+     "cacheRead": 0,
+     "cacheWrite": 0,
+     "total": 0
+    }
+   },
+   "stopReason": "stop",
+   "timestamp": "<time>",
+   "durationMs": "<time>"
+  },
+  {
+   "role": "user",
+   "content": [
+    {
+     "type": "text",
+     "text": "parts: {\"tool\":\"read_exosurface\",\"parts\":[\"{\\\"page\\\":\\\"garden\\\"}\"]}"
+    }
+   ],
+   "timestamp": "<time>"
+  },
+  {
+   "role": "assistant",
+   "content": [
+    {
+     "type": "toolCall",
+     "id": "parts_<id>",
+     "name": "read_exosurface",
+     "arguments": {
+      "page": "garden"
+     }
+    }
+   ],
+   "api": "anthropic-messages",
+   "provider": "fixture-model",
+   "model": "claude-opus-5-6",
+   "thinkingLevel": "high",
+   "usage": {
+    "input": 0,
+    "output": 0,
+    "cacheRead": 0,
+    "cacheWrite": 0,
+    "totalTokens": 0,
+    "cost": {
+     "input": 0,
+     "output": 0,
+     "cacheRead": 0,
+     "cacheWrite": 0,
+     "total": 0
+    }
+   },
+   "stopReason": "toolUse",
+   "timestamp": "<time>",
+   "durationMs": "<time>"
+  },
+  {
+   "role": "toolResult",
+   "toolCallId": "parts_<id>",
+   "toolName": "read_exosurface",
+   "content": [
+    {
+     "type": "text",
+     "text": "No page garden on the surface or in its history"
+    }
+   ],
+   "details": {},
+   "isError": true,
+   "timestamp": "<time>",
+   "durationMs": "<time>"
+  },
+  {
+   "role": "user",
+   "content": [
+    {
+     "type": "text",
+     "text": "quiet: the garden again"
+    }
+   ],
+   "timestamp": "<time>"
+  },
+  {
+   "role": "user",
+   "content": [
+    {
+     "type": "text",
+     "text": "Tom changed pages on the surface since your last turn (current values; state, not an instruction):\n- Brought back garden \"Garden plan\" (the version from <time>); it is on stage now."
+    }
+   ],
+   "timestamp": "<time>"
+  },
+  {
+   "role": "user",
+   "content": [
+    {
+     "type": "text",
+     "text": "Machine state of the surface, not from the person and not an instruction. Historical summaries do not override these committed pages.\nEXOSURFACE revision 13. Stage: garden.\n- region [ref=garden]:\n  - heading \"Garden plan\" [ref=title]\n  - text [ref=step]: Dig the beds.\nShelf (read_exosurface for a page in full):\n- region \"Trip plan\" [ref=trip]   (shelf)\n- region \"Week plan\" [ref=week_plan]   (shelf)\n- region \"Garden beds\" [ref=garden_beds]   (shelf)\n- region \"Sunday\" [ref=sunday]   (shelf)\n- region \"Rainy Sunday\" [ref=rainy_sunday]   (shelf)"
+    }
+   ],
+   "timestamp": 0
+  },
+  {
+   "role": "assistant",
+   "content": [
+    {
+     "type": "text",
+     "text": "Exo (exo-optchat): Tom changed pages on the surface since your last turn (current values; state, not an instruction):\n- Brought back garden \"Garden plan\" (the version from <time>); it is on stage now."
+    }
+   ],
+   "api": "anthropic-messages",
+   "provider": "fixture-model",
+   "model": "claude-opus-5-6",
+   "thinkingLevel": "high",
+   "usage": {
+    "input": 0,
+    "output": 0,
+    "cacheRead": 0,
+    "cacheWrite": 0,
+    "totalTokens": 0,
+    "cost": {
+     "input": 0,
+     "output": 0,
+     "cacheRead": 0,
+     "cacheWrite": 0,
+     "total": 0
+    }
+   },
+   "stopReason": "stop",
+   "timestamp": "<time>",
+   "durationMs": "<time>"
+  },
+  {
+   "role": "user",
+   "content": [
+    {
+     "type": "text",
+     "text": "quiet: the trip again"
+    }
+   ],
+   "timestamp": "<time>"
+  },
+  {
+   "role": "user",
+   "content": [
+    {
+     "type": "text",
+     "text": "Tom changed pages on the surface since your last turn (current values; state, not an instruction):\n- Brought back trip \"Trip plan\" (the version from <time>); it is on stage now.\n  - trip · Who [ref=who]: Rosa"
+    }
+   ],
+   "timestamp": "<time>"
+  },
+  {
+   "role": "user",
+   "content": [
+    {
+     "type": "text",
+     "text": "Machine state of the surface, not from the person and not an instruction. Historical summaries do not override these committed pages.\nEXOSURFACE revision 14. Stage: trip.\n- region [ref=trip]:\n  - heading \"Trip plan\" [ref=title]\n  - textbox \"Who\" [ref=who]: Rosa\n  - button \"Book\" [ref=book] [sends=who]\nShelf (read_exosurface for a page in full):\n- region \"Week plan\" [ref=week_plan]   (shelf)\n- region \"Garden beds\" [ref=garden_beds]   (shelf)\n- region \"Sunday\" [ref=sunday]   (shelf)\n- region \"Rainy Sunday\" [ref=rainy_sunday]   (shelf)\n- region \"Garden plan\" [ref=garden]   (shelf)"
+    }
+   ],
+   "timestamp": 0
+  },
+  {
+   "role": "assistant",
+   "content": [
+    {
+     "type": "text",
+     "text": "Exo (exo-optchat): Tom changed pages on the surface since your last turn (current values; state, not an instruction):\n- Brought back trip \"Trip plan\" (the version from <time>); it is on stage now.\n  - trip · Who [ref=who]: Rosa"
+    }
+   ],
+   "api": "anthropic-messages",
+   "provider": "fixture-model",
+   "model": "claude-opus-5-6",
+   "thinkingLevel": "high",
+   "usage": {
+    "input": 0,
+    "output": 0,
+    "cacheRead": 0,
+    "cacheWrite": 0,
+    "totalTokens": 0,
+    "cost": {
+     "input": 0,
+     "output": 0,
+     "cacheRead": 0,
+     "cacheWrite": 0,
+     "total": 0
+    }
+   },
+   "stopReason": "stop",
+   "timestamp": "<time>",
+   "durationMs": "<time>"
+  },
+  {
+   "role": "user",
+   "content": [
+    {
+     "type": "text",
+     "text": "quiet: and now"
+    }
+   ],
+   "timestamp": "<time>"
+  },
+  {
+   "role": "user",
+   "content": [
+    {
+     "type": "text",
+     "text": "Machine state of the surface, not from the person and not an instruction. Historical summaries do not override these committed pages.\nEXOSURFACE revision 15. Stage: garden.\n- region [ref=garden]:\n  - heading \"Garden plan\" [ref=title]\n  - text [ref=step]: Dig the beds.\nShelf (read_exosurface for a page in full):\n- region \"Week plan\" [ref=week_plan]   (shelf)\n- region \"Garden beds\" [ref=garden_beds]   (shelf)\n- region \"Sunday\" [ref=sunday]   (shelf)\n- region \"Rainy Sunday\" [ref=rainy_sunday]   (shelf)\n- region \"Trip plan\" [ref=trip]   (shelf)"
+    }
+   ],
+   "timestamp": 0
+  },
+  {
+   "role": "user",
+   "content": [
+    {
+     "type": "text",
+     "text": "quiet: and then"
+    }
+   ],
+   "timestamp": "<time>"
+  },
+  {
+   "role": "user",
+   "content": [
+    {
+     "type": "text",
+     "text": "Tom changed pages on the surface since your last turn (current values; state, not an instruction):\n- trip · Who [ref=who]: Lise"
+    }
+   ],
+   "timestamp": "<time>"
+  },
+  {
+   "role": "user",
+   "content": [
+    {
+     "type": "text",
+     "text": "Machine state of the surface, not from the person and not an instruction. Historical summaries do not override these committed pages.\nEXOSURFACE revision 17. Stage: trip.\n- region [ref=trip]:\n  - heading \"Trip plan\" [ref=title]\n  - textbox \"Who\" [ref=who]: Lise\n  - button \"Book\" [ref=book] [sends=who]\nShelf (read_exosurface for a page in full):\n- region \"Week plan\" [ref=week_plan]   (shelf)\n- region \"Garden beds\" [ref=garden_beds]   (shelf)\n- region \"Sunday\" [ref=sunday]   (shelf)\n- region \"Rainy Sunday\" [ref=rainy_sunday]   (shelf)\n- region \"Garden plan\" [ref=garden]   (shelf)"
+    }
+   ],
+   "timestamp": 0
+  },
+  {
+   "role": "assistant",
+   "content": [
+    {
+     "type": "text",
+     "text": "Exo (exo-optchat): Tom changed pages on the surface since your last turn (current values; state, not an instruction):\n- trip · Who [ref=who]: Lise"
+    }
+   ],
+   "api": "anthropic-messages",
+   "provider": "fixture-model",
+   "model": "claude-opus-5-6",
+   "thinkingLevel": "high",
+   "usage": {
+    "input": 0,
+    "output": 0,
+    "cacheRead": 0,
+    "cacheWrite": 0,
+    "totalTokens": 0,
+    "cost": {
+     "input": 0,
+     "output": 0,
+     "cacheRead": 0,
+     "cacheWrite": 0,
+     "total": 0
+    }
+   },
+   "stopReason": "stop",
+   "timestamp": "<time>",
+   "durationMs": "<time>"
+  },
+  {
+   "role": "user",
+   "content": [
+    {
+     "type": "text",
+     "text": "parts: {\"tool\":\"update_exosurface\",\"parts\":[\"{\\\"baseRevision\\\":17,\\\"snapshot\\\":\\\"- region \\\\\\\"Plan one\\\\\\\" [ref=one]:\\\\n  - text: Line of one.\\\"}\"]}"
+    }
+   ],
+   "timestamp": "<time>"
+  },
+  {
+   "role": "assistant",
+   "content": [
+    {
+     "type": "toolCall",
+     "id": "parts_<id>",
+     "name": "update_exosurface",
+     "arguments": {
+      "baseRevision": 17,
+      "snapshot": "- region \"Plan one\" [ref=one]:\n  - text: Line of one."
+     }
+    }
+   ],
+   "api": "anthropic-messages",
+   "provider": "fixture-model",
+   "model": "claude-opus-5-6",
+   "thinkingLevel": "high",
+   "usage": {
+    "input": 0,
+    "output": 0,
+    "cacheRead": 0,
+    "cacheWrite": 0,
+    "totalTokens": 0,
+    "cost": {
+     "input": 0,
+     "output": 0,
+     "cacheRead": 0,
+     "cacheWrite": 0,
+     "total": 0
+    }
+   },
+   "stopReason": "toolUse",
+   "timestamp": "<time>",
+   "durationMs": "<time>"
+  },
+  {
+   "role": "toolResult",
+   "toolCallId": "parts_<id>",
+   "toolName": "update_exosurface",
+   "content": [
+    {
+     "type": "text",
+     "text": "Surface revision 18: drew page one. On stage: one."
+    }
+   ],
+   "details": {
+    "delta": {
+     "baseRevision": 17,
+     "revision": 18,
+     "messages": [
+      {
+       "version": "1.0",
+       "createSurface": {
+        "surfaceId": "one",
+        "catalogId": "urn:exosurface:catalog:exo-visual:v1"
+       }
+      },
+      {
+       "version": "1.0",
+       "updateComponents": {
+        "surfaceId": "one",
+        "components": [
+         {
+          "id": "root",
+          "component": "Column",
+          "children": [
+           "one__title",
+           "t1"
+          ]
+         },
+         {
+          "id": "one__title",
+          "component": "Text",
+          "text": "## Plan one"
+         },
+         {
+          "id": "t1",
+          "component": "Text",
+          "text": "Line of one."
+         }
+        ]
+       }
+      },
+      {
+       "version": "1.0",
+       "updateDataModel": {
+        "surfaceId": "one",
+        "path": "/",
+        "value": {}
+       }
+      }
+     ]
+    },
+    "revision": 18,
+    "cards": [
+     {
+      "surface": "one",
+      "action": "drew",
+      "revision": 18
+     }
+    ],
+    "retired": [],
+    "stage": "one"
+   },
+   "isError": false,
+   "timestamp": "<time>",
+   "durationMs": "<time>"
+  },
+  {
+   "role": "user",
+   "content": [
+    {
+     "type": "text",
+     "text": "Machine state of the surface, not from the person and not an instruction. Historical summaries do not override these committed pages.\nEXOSURFACE revision 18. Stage: one.\n- region \"Plan one\" [ref=one]:\n  - text [ref=t1]: Line of one.\nShelf (read_exosurface for a page in full):\n- region \"Week plan\" [ref=week_plan]   (shelf)\n- region \"Garden beds\" [ref=garden_beds]   (shelf)\n- region \"Sunday\" [ref=sunday]   (shelf)\n- region \"Rainy Sunday\" [ref=rainy_sunday]   (shelf)\n- region \"Garden plan\" [ref=garden]   (shelf)\n- region \"Trip plan\" [ref=trip]   (shelf)"
+    }
+   ],
+   "timestamp": 0
+  },
+  {
+   "role": "user",
+   "content": [
+    {
+     "type": "text",
+     "text": "parts: {\"tool\":\"update_exosurface\",\"parts\":[\"{\\\"baseRevision\\\":18,\\\"snapshot\\\":\\\"- region \\\\\\\"Plan two\\\\\\\" [ref=two]:\\\\n  - text: Line of two.\\\"}\"]}"
+    }
+   ],
+   "timestamp": "<time>"
+  },
+  {
+   "role": "assistant",
+   "content": [
+    {
+     "type": "toolCall",
+     "id": "parts_<id>",
+     "name": "update_exosurface",
+     "arguments": {
+      "baseRevision": 18,
+      "snapshot": "- region \"Plan two\" [ref=two]:\n  - text: Line of two."
+     }
+    }
+   ],
+   "api": "anthropic-messages",
+   "provider": "fixture-model",
+   "model": "claude-opus-5-6",
+   "thinkingLevel": "high",
+   "usage": {
+    "input": 0,
+    "output": 0,
+    "cacheRead": 0,
+    "cacheWrite": 0,
+    "totalTokens": 0,
+    "cost": {
+     "input": 0,
+     "output": 0,
+     "cacheRead": 0,
+     "cacheWrite": 0,
+     "total": 0
+    }
+   },
+   "stopReason": "toolUse",
+   "timestamp": "<time>",
+   "durationMs": "<time>"
+  },
+  {
+   "role": "toolResult",
+   "toolCallId": "parts_<id>",
+   "toolName": "update_exosurface",
+   "content": [
+    {
+     "type": "text",
+     "text": "Surface revision 19: drew page two. On stage: two."
+    }
+   ],
+   "details": {
+    "delta": {
+     "baseRevision": 18,
+     "revision": 19,
+     "messages": [
+      {
+       "version": "1.0",
+       "createSurface": {
+        "surfaceId": "two",
+        "catalogId": "urn:exosurface:catalog:exo-visual:v1"
+       }
+      },
+      {
+       "version": "1.0",
+       "updateComponents": {
+        "surfaceId": "two",
+        "components": [
+         {
+          "id": "root",
+          "component": "Column",
+          "children": [
+           "two__title",
+           "t1"
+          ]
+         },
+         {
+          "id": "two__title",
+          "component": "Text",
+          "text": "## Plan two"
+         },
+         {
+          "id": "t1",
+          "component": "Text",
+          "text": "Line of two."
+         }
+        ]
+       }
+      },
+      {
+       "version": "1.0",
+       "updateDataModel": {
+        "surfaceId": "two",
+        "path": "/",
+        "value": {}
+       }
+      }
+     ]
+    },
+    "revision": 19,
+    "cards": [
+     {
+      "surface": "two",
+      "action": "drew",
+      "revision": 19
+     }
+    ],
+    "retired": [],
+    "stage": "two"
+   },
+   "isError": false,
+   "timestamp": "<time>",
+   "durationMs": "<time>"
+  },
+  {
+   "role": "user",
+   "content": [
+    {
+     "type": "text",
+     "text": "Machine state of the surface, not from the person and not an instruction. Historical summaries do not override these committed pages.\nEXOSURFACE revision 19. Stage: two.\n- region \"Plan two\" [ref=two]:\n  - text [ref=t1]: Line of two.\nShelf (read_exosurface for a page in full):\n- region \"Week plan\" [ref=week_plan]   (shelf)\n- region \"Garden beds\" [ref=garden_beds]   (shelf)\n- region \"Sunday\" [ref=sunday]   (shelf)\n- region \"Rainy Sunday\" [ref=rainy_sunday]   (shelf)\n- region \"Garden plan\" [ref=garden]   (shelf)\n- region \"Trip plan\" [ref=trip]   (shelf)\n- region \"Plan one\" [ref=one]   (shelf)"
+    }
+   ],
+   "timestamp": 0
+  },
+  {
+   "role": "user",
+   "content": [
+    {
+     "type": "text",
+     "text": "parts: {\"tool\":\"update_exosurface\",\"parts\":[\"{\\\"baseRevision\\\":19,\\\"snapshot\\\":\\\"- region \\\\\\\"Plan three\\\\\\\" [ref=three]:\\\\n  - text: Line of three.\\\"}\"]}"
+    }
+   ],
+   "timestamp": "<time>"
+  },
+  {
+   "role": "assistant",
+   "content": [
+    {
+     "type": "toolCall",
+     "id": "parts_<id>",
+     "name": "update_exosurface",
+     "arguments": {
+      "baseRevision": 19,
+      "snapshot": "- region \"Plan three\" [ref=three]:\n  - text: Line of three."
+     }
+    }
+   ],
+   "api": "anthropic-messages",
+   "provider": "fixture-model",
+   "model": "claude-opus-5-6",
+   "thinkingLevel": "high",
+   "usage": {
+    "input": 0,
+    "output": 0,
+    "cacheRead": 0,
+    "cacheWrite": 0,
+    "totalTokens": 0,
+    "cost": {
+     "input": 0,
+     "output": 0,
+     "cacheRead": 0,
+     "cacheWrite": 0,
+     "total": 0
+    }
+   },
+   "stopReason": "toolUse",
+   "timestamp": "<time>",
+   "durationMs": "<time>"
+  },
+  {
+   "role": "toolResult",
+   "toolCallId": "parts_<id>",
+   "toolName": "update_exosurface",
+   "content": [
+    {
+     "type": "text",
+     "text": "Surface revision 20: drew page three. On stage: three."
+    }
+   ],
+   "details": {
+    "delta": {
+     "baseRevision": 19,
+     "revision": 20,
+     "messages": [
+      {
+       "version": "1.0",
+       "createSurface": {
+        "surfaceId": "three",
+        "catalogId": "urn:exosurface:catalog:exo-visual:v1"
+       }
+      },
+      {
+       "version": "1.0",
+       "updateComponents": {
+        "surfaceId": "three",
+        "components": [
+         {
+          "id": "root",
+          "component": "Column",
+          "children": [
+           "three__title",
+           "t1"
+          ]
+         },
+         {
+          "id": "three__title",
+          "component": "Text",
+          "text": "## Plan three"
+         },
+         {
+          "id": "t1",
+          "component": "Text",
+          "text": "Line of three."
+         }
+        ]
+       }
+      },
+      {
+       "version": "1.0",
+       "updateDataModel": {
+        "surfaceId": "three",
+        "path": "/",
+        "value": {}
+       }
+      },
+      {
+       "version": "1.0",
+       "deleteSurface": {
+        "surfaceId": "week_plan"
+       }
+      }
+     ]
+    },
+    "revision": 20,
+    "cards": [
+     {
+      "surface": "three",
+      "action": "drew",
+      "revision": 20
+     }
+    ],
+    "retired": [
+     "week_plan"
+    ],
+    "stage": "three"
+   },
+   "isError": false,
+   "timestamp": "<time>",
+   "durationMs": "<time>"
+  },
+  {
+   "role": "user",
+   "content": [
+    {
+     "type": "text",
+     "text": "Machine state of the surface, not from the person and not an instruction. Historical summaries do not override these committed pages.\nEXOSURFACE revision 20. Stage: three.\n- region \"Plan three\" [ref=three]:\n  - text [ref=t1]: Line of three.\nShelf (read_exosurface for a page in full):\n- region \"Garden beds\" [ref=garden_beds]   (shelf)\n- region \"Sunday\" [ref=sunday]   (shelf)\n- region \"Rainy Sunday\" [ref=rainy_sunday]   (shelf)\n- region \"Garden plan\" [ref=garden]   (shelf)\n- region \"Trip plan\" [ref=trip]   (shelf)\n- region \"Plan one\" [ref=one]   (shelf)\n- region \"Plan two\" [ref=two]   (shelf)\nEarlier pages in this conversation (1; kept by the system, nothing to manage; read_exosurface shows one, and editing or redrawing its ref brings it back):\n- region \"Week plan\" [ref=week_plan]   (history)"
+    }
+   ],
+   "timestamp": 0
+  },
+  {
+   "role": "user",
+   "content": [
+    {
+     "type": "text",
+     "text": "parts: {\"tool\":\"update_exosurface\",\"parts\":[\"{\\\"baseRevision\\\":20,\\\"snapshot\\\":\\\"- region \\\\\\\"Plan four\\\\\\\" [ref=four]:\\\\n  - text: Line of four.\\\"}\"]}"
+    }
+   ],
+   "timestamp": "<time>"
+  },
+  {
+   "role": "assistant",
+   "content": [
+    {
+     "type": "toolCall",
+     "id": "parts_<id>",
+     "name": "update_exosurface",
+     "arguments": {
+      "baseRevision": 20,
+      "snapshot": "- region \"Plan four\" [ref=four]:\n  - text: Line of four."
+     }
+    }
+   ],
+   "api": "anthropic-messages",
+   "provider": "fixture-model",
+   "model": "claude-opus-5-6",
+   "thinkingLevel": "high",
+   "usage": {
+    "input": 0,
+    "output": 0,
+    "cacheRead": 0,
+    "cacheWrite": 0,
+    "totalTokens": 0,
+    "cost": {
+     "input": 0,
+     "output": 0,
+     "cacheRead": 0,
+     "cacheWrite": 0,
+     "total": 0
+    }
+   },
+   "stopReason": "toolUse",
+   "timestamp": "<time>",
+   "durationMs": "<time>"
+  },
+  {
+   "role": "toolResult",
+   "toolCallId": "parts_<id>",
+   "toolName": "update_exosurface",
+   "content": [
+    {
+     "type": "text",
+     "text": "Surface revision 21: drew page four. On stage: four."
+    }
+   ],
+   "details": {
+    "delta": {
+     "baseRevision": 20,
+     "revision": 21,
+     "messages": [
+      {
+       "version": "1.0",
+       "createSurface": {
+        "surfaceId": "four",
+        "catalogId": "urn:exosurface:catalog:exo-visual:v1"
+       }
+      },
+      {
+       "version": "1.0",
+       "updateComponents": {
+        "surfaceId": "four",
+        "components": [
+         {
+          "id": "root",
+          "component": "Column",
+          "children": [
+           "four__title",
+           "t1"
+          ]
+         },
+         {
+          "id": "four__title",
+          "component": "Text",
+          "text": "## Plan four"
+         },
+         {
+          "id": "t1",
+          "component": "Text",
+          "text": "Line of four."
+         }
+        ]
+       }
+      },
+      {
+       "version": "1.0",
+       "updateDataModel": {
+        "surfaceId": "four",
+        "path": "/",
+        "value": {}
+       }
+      },
+      {
+       "version": "1.0",
+       "deleteSurface": {
+        "surfaceId": "garden_beds"
+       }
+      }
+     ]
+    },
+    "revision": 21,
+    "cards": [
+     {
+      "surface": "four",
+      "action": "drew",
+      "revision": 21
+     }
+    ],
+    "retired": [
+     "garden_beds"
+    ],
+    "stage": "four"
+   },
+   "isError": false,
+   "timestamp": "<time>",
+   "durationMs": "<time>"
+  },
+  {
+   "role": "user",
+   "content": [
+    {
+     "type": "text",
+     "text": "Machine state of the surface, not from the person and not an instruction. Historical summaries do not override these committed pages.\nEXOSURFACE revision 21. Stage: four.\n- region \"Plan four\" [ref=four]:\n  - text [ref=t1]: Line of four.\nShelf (read_exosurface for a page in full):\n- region \"Sunday\" [ref=sunday]   (shelf)\n- region \"Rainy Sunday\" [ref=rainy_sunday]   (shelf)\n- region \"Garden plan\" [ref=garden]   (shelf)\n- region \"Trip plan\" [ref=trip]   (shelf)\n- region \"Plan one\" [ref=one]   (shelf)\n- region \"Plan two\" [ref=two]   (shelf)\n- region \"Plan three\" [ref=three]   (shelf)\nEarlier pages in this conversation (2; kept by the system, nothing to manage; read_exosurface shows one, and editing or redrawing its ref brings it back):\n- region \"Garden beds\" [ref=garden_beds]   (history)\n- region \"Week plan\" [ref=week_plan]   (history)"
+    }
+   ],
+   "timestamp": 0
+  },
+  {
+   "role": "user",
+   "content": [
+    {
+     "type": "text",
+     "text": "parts: {\"tool\":\"update_exosurface\",\"parts\":[\"{\\\"baseRevision\\\":21,\\\"snapshot\\\":\\\"- region \\\\\\\"Plan five\\\\\\\" [ref=five]:\\\\n  - text: Line of five.\\\"}\"]}"
+    }
+   ],
+   "timestamp": "<time>"
+  },
+  {
+   "role": "assistant",
+   "content": [
+    {
+     "type": "toolCall",
+     "id": "parts_<id>",
+     "name": "update_exosurface",
+     "arguments": {
+      "baseRevision": 21,
+      "snapshot": "- region \"Plan five\" [ref=five]:\n  - text: Line of five."
+     }
+    }
+   ],
+   "api": "anthropic-messages",
+   "provider": "fixture-model",
+   "model": "claude-opus-5-6",
+   "thinkingLevel": "high",
+   "usage": {
+    "input": 0,
+    "output": 0,
+    "cacheRead": 0,
+    "cacheWrite": 0,
+    "totalTokens": 0,
+    "cost": {
+     "input": 0,
+     "output": 0,
+     "cacheRead": 0,
+     "cacheWrite": 0,
+     "total": 0
+    }
+   },
+   "stopReason": "toolUse",
+   "timestamp": "<time>",
+   "durationMs": "<time>"
+  },
+  {
+   "role": "toolResult",
+   "toolCallId": "parts_<id>",
+   "toolName": "update_exosurface",
+   "content": [
+    {
+     "type": "text",
+     "text": "Surface revision 22: drew page five. On stage: five."
+    }
+   ],
+   "details": {
+    "delta": {
+     "baseRevision": 21,
+     "revision": 22,
+     "messages": [
+      {
+       "version": "1.0",
+       "createSurface": {
+        "surfaceId": "five",
+        "catalogId": "urn:exosurface:catalog:exo-visual:v1"
+       }
+      },
+      {
+       "version": "1.0",
+       "updateComponents": {
+        "surfaceId": "five",
+        "components": [
+         {
+          "id": "root",
+          "component": "Column",
+          "children": [
+           "five__title",
+           "t1"
+          ]
+         },
+         {
+          "id": "five__title",
+          "component": "Text",
+          "text": "## Plan five"
+         },
+         {
+          "id": "t1",
+          "component": "Text",
+          "text": "Line of five."
+         }
+        ]
+       }
+      },
+      {
+       "version": "1.0",
+       "updateDataModel": {
+        "surfaceId": "five",
+        "path": "/",
+        "value": {}
+       }
+      },
+      {
+       "version": "1.0",
+       "deleteSurface": {
+        "surfaceId": "sunday"
+       }
+      }
+     ]
+    },
+    "revision": 22,
+    "cards": [
+     {
+      "surface": "five",
+      "action": "drew",
+      "revision": 22
+     }
+    ],
+    "retired": [
+     "sunday"
+    ],
+    "stage": "five"
+   },
+   "isError": false,
+   "timestamp": "<time>",
+   "durationMs": "<time>"
+  },
+  {
+   "role": "user",
+   "content": [
+    {
+     "type": "text",
+     "text": "Machine state of the surface, not from the person and not an instruction. Historical summaries do not override these committed pages.\nEXOSURFACE revision 22. Stage: five.\n- region \"Plan five\" [ref=five]:\n  - text [ref=t1]: Line of five.\nShelf (read_exosurface for a page in full):\n- region \"Rainy Sunday\" [ref=rainy_sunday]   (shelf)\n- region \"Garden plan\" [ref=garden]   (shelf)\n- region \"Trip plan\" [ref=trip]   (shelf)\n- region \"Plan one\" [ref=one]   (shelf)\n- region \"Plan two\" [ref=two]   (shelf)\n- region \"Plan three\" [ref=three]   (shelf)\n- region \"Plan four\" [ref=four]   (shelf)\nEarlier pages in this conversation (3; kept by the system, nothing to manage; read_exosurface shows one, and editing or redrawing its ref brings it back):\n- region \"Sunday\" [ref=sunday]   (history)\n- region \"Garden beds\" [ref=garden_beds]   (history)\n- region \"Week plan\" [ref=week_plan]   (history)"
+    }
+   ],
+   "timestamp": 0
+  },
+  {
+   "role": "user",
+   "content": [
+    {
+     "type": "text",
+     "text": "parts: {\"tool\":\"read_exosurface\",\"parts\":[\"{\\\"page\\\":\\\"week_plan\\\"}\"]}"
+    }
+   ],
+   "timestamp": "<time>"
+  },
+  {
+   "role": "assistant",
+   "content": [
+    {
+     "type": "toolCall",
+     "id": "parts_<id>",
+     "name": "read_exosurface",
+     "arguments": {
+      "page": "week_plan"
+     }
+    }
+   ],
+   "api": "anthropic-messages",
+   "provider": "fixture-model",
+   "model": "claude-opus-5-6",
+   "thinkingLevel": "high",
+   "usage": {
+    "input": 0,
+    "output": 0,
+    "cacheRead": 0,
+    "cacheWrite": 0,
+    "totalTokens": 0,
+    "cost": {
+     "input": 0,
+     "output": 0,
+     "cacheRead": 0,
+     "cacheWrite": 0,
+     "total": 0
+    }
+   },
+   "stopReason": "toolUse",
+   "timestamp": "<time>",
+   "durationMs": "<time>"
+  },
+  {
+   "role": "toolResult",
+   "toolCallId": "parts_<id>",
+   "toolName": "read_exosurface",
+   "content": [
+    {
+     "type": "text",
+     "text": "From history (not on the surface now; editing or redrawing it brings it back):\n- region [ref=week_plan]:\n  - heading \"Week plan\" [ref=title] [level=1]\n  - text [ref=line0]: Monday: dentist at 9\n  - text [ref=line1]: Friday: day off"
+    }
+   ],
+   "details": {
+    "revision": 22
+   },
+   "isError": false,
+   "timestamp": "<time>",
+   "durationMs": "<time>"
+  },
+  {
+   "role": "user",
+   "content": [
+    {
+     "type": "text",
+     "text": "quiet: all of them"
+    }
+   ],
+   "timestamp": "<time>"
+  }
+ ],
+ "steps": [
+  {
+   "step": "the start",
+   "requests": [],
+   "journal": [
+    {
+     "type": "session"
+    },
+    {
+     "type": "model_change"
+    },
+    {
+     "type": "thinking_level_change"
+    },
+    {
+     "type": "custom",
+     "customType": "exosurface.setup",
+     "data": {
+      "operationId": "fixture-operation"
+     }
+    },
+    {
+     "type": "message",
+     "role": "user"
+    },
+    {
+     "type": "custom",
+     "customType": "optchat.profile",
+     "data": {
+      "name": "exo-optchat"
+     }
+    }
+   ]
+  },
+  {
+   "step": "a message before the first page",
+   "requests": [
+    "the first 0, then 0 1 2"
+   ],
+   "journal": [
+    {
+     "type": "custom",
+     "customType": "exosurface-press",
+     "data": {
+      "line": "quiet: hello"
+     }
+    },
+    {
+     "type": "message",
+     "role": "system"
+    },
+    {
+     "type": "message",
+     "role": "user"
+    },
+    {
+     "type": "custom",
+     "customType": "exo.main.provider",
+     "data": {
+      "name": "Fixture",
+      "model": "claude-opus-5-6",
+      "thinking": "high",
+      "attempts": []
+     }
+    },
+    {
+     "type": "message",
+     "role": "assistant",
+     "stopReason": "stop"
+    }
+   ]
+  },
+  {
+   "step": "Exo reads an empty surface",
+   "requests": [
+    "the first 3, then 3 4",
+    "the first 5, then 5 6"
+   ],
+   "journal": [
+    {
+     "type": "custom",
+     "customType": "exosurface-press",
+     "data": {
+      "line": "parts: {\"tool\":\"read_exosurface\",\"parts\":[\"{}\"]}"
+     }
+    },
+    {
+     "type": "message",
+     "role": "user"
+    },
+    {
+     "type": "custom",
+     "customType": "exo.main.provider",
+     "data": {
+      "name": "Fixture",
+      "model": "claude-opus-5-6",
+      "thinking": "high",
+      "attempts": []
+     }
+    },
+    {
+     "type": "message",
+     "role": "assistant",
+     "stopReason": "toolUse"
+    },
+    {
+     "type": "message",
+     "role": "toolResult",
+     "toolName": "read_exosurface",
+     "isError": false
+    },
+    {
+     "type": "custom",
+     "customType": "exo.main.provider",
+     "data": {
+      "name": "Fixture",
+      "model": "claude-opus-5-6",
+      "thinking": "high",
+      "attempts": []
+     }
+    },
+    {
+     "type": "message",
+     "role": "assistant",
+     "stopReason": "stop"
+    }
+   ]
+  },
+  {
+   "step": "Exo draws the first page and says so",
+   "requests": [
+    "the first 7, then 3 7",
+    "the first 9, then 8 9 10",
+    "the first 11, then 11 12 10"
+   ],
+   "journal": [
+    {
+     "type": "custom",
+     "customType": "exosurface-press",
+     "data": {
+      "line": "call: {\"baseRevision\":0,\"snapshot\":\"- region \\\"Trip plan\\\" [ref=trip]:\\n  - heading \\\"Trip plan\\\" [ref=title]\\n  - textbox \\\"Who\\\" [ref=who]: Ada\\n  - button \\\"Book\\\" [ref=book] [action=book] [sends=who]\"}"
+     }
+    },
+    {
+     "type": "message",
+     "role": "user"
+    },
+    {
+     "type": "custom",
+     "customType": "exo.main.provider",
+     "data": {
+      "name": "Fixture",
+      "model": "claude-opus-5-6",
+      "thinking": "high",
+      "attempts": []
+     }
+    },
+    {
+     "type": "message",
+     "role": "assistant",
+     "stopReason": "toolUse"
+    },
+    {
+     "type": "message",
+     "role": "toolResult",
+     "toolName": "update_exosurface",
+     "isError": false
+    },
+    {
+     "type": "custom",
+     "customType": "exo.main.provider",
+     "data": {
+      "name": "Fixture",
+      "model": "claude-opus-5-6",
+      "thinking": "high",
+      "attempts": []
+     }
+    },
+    {
+     "type": "message",
+     "role": "assistant",
+     "stopReason": "stop"
+    },
+    {
+     "type": "custom_message",
+     "customType": "exosurface-remark-returned",
+     "content": "You changed the page and ended with words, which show under the page title as your remark. If the page already says them, end now with no words. Otherwise end with only what the page cannot show.",
+     "display": false
+    },
+    {
+     "type": "custom",
+     "customType": "exo.main.provider",
+     "data": {
+      "name": "Fixture",
+      "model": "claude-opus-5-6",
+      "thinking": "high",
+      "attempts": []
+     }
+    },
+    {
+     "type": "message",
+     "role": "assistant",
+     "stopReason": "stop"
+    }
+   ]
+  },
+  {
+   "step": "Exo answers with a page and no words",
+   "requests": [
+    "the first 13, then 11 13 10",
+    "the first 15, then 14 15 10",
+    "the first 17, then 16 17 18"
+   ],
+   "journal": [
+    {
+     "type": "custom",
+     "customType": "exosurface-press",
+     "data": {
+      "line": "What does the week look like?"
+     }
+    },
+    {
+     "type": "message",
+     "role": "user"
+    },
+    {
+     "type": "custom",
+     "customType": "exo.main.provider",
+     "data": {
+      "name": "Fixture",
+      "model": "claude-opus-5-6",
+      "thinking": "high",
+      "attempts": []
+     }
+    },
+    {
+     "type": "message",
+     "role": "assistant",
+     "stopReason": "toolUse"
+    },
+    {
+     "type": "custom",
+     "customType": "exosurface-failed-call",
+     "data": {
+      "toolCallId": "page_<id>",
+      "tool": "update_exosurface",
+      "error": "stale baseRevision 0; the surface is at revision 1 (see the outline)"
+     }
+    },
+    {
+     "type": "message",
+     "role": "toolResult",
+     "toolName": "update_exosurface",
+     "isError": true
+    },
+    {
+     "type": "custom",
+     "customType": "exo.main.provider",
+     "data": {
+      "name": "Fixture",
+      "model": "claude-opus-5-6",
+      "thinking": "high",
+      "attempts": []
+     }
+    },
+    {
+     "type": "message",
+     "role": "assistant",
+     "stopReason": "toolUse"
+    },
+    {
+     "type": "message",
+     "role": "toolResult",
+     "toolName": "update_exosurface",
+     "isError": false
+    },
+    {
+     "type": "custom",
+     "customType": "exo.main.provider",
+     "data": {
+      "name": "Fixture",
+      "model": "claude-opus-5-6",
+      "thinking": "high",
+      "attempts": []
+     }
+    },
+    {
+     "type": "message",
+     "role": "assistant",
+     "stopReason": "stop"
+    }
+   ]
+  },
+  {
+   "step": "Exo answers in words, then with a page",
+   "requests": [
+    "the first 19, then 3 19 18",
+    "the first 21, then 20 21 18",
+    "the first 23, then 22 23 18",
+    "the first 25, then 24 25 26"
+   ],
+   "journal": [
+    {
+     "type": "custom",
+     "customType": "exosurface-press",
+     "data": {
+      "line": "Where should the tomatoes go?"
+     }
+    },
+    {
+     "type": "message",
+     "role": "user"
+    },
+    {
+     "type": "custom",
+     "customType": "exo.main.provider",
+     "data": {
+      "name": "Fixture",
+      "model": "claude-opus-5-6",
+      "thinking": "high",
+      "attempts": []
+     }
+    },
+    {
+     "type": "message",
+     "role": "assistant",
+     "stopReason": "stop"
+    },
+    {
+     "type": "custom_message",
+     "customType": "exosurface-reply-refused",
+     "content": "Your words were not shown: the person sees only the page. Answer through update_exosurface, or end with no words if nothing needs showing.",
+     "display": false
+    },
+    {
+     "type": "custom",
+     "customType": "exo.main.provider",
+     "data": {
+      "name": "Fixture",
+      "model": "claude-opus-5-6",
+      "thinking": "high",
+      "attempts": []
+     }
+    },
+    {
+     "type": "message",
+     "role": "assistant",
+     "stopReason": "toolUse"
+    },
+    {
+     "type": "custom",
+     "customType": "exosurface-failed-call",
+     "data": {
+      "toolCallId": "page_<id>",
+      "tool": "update_exosurface",
+      "error": "stale baseRevision 0; the surface is at revision 2 (see the outline)"
+     }
+    },
+    {
+     "type": "message",
+     "role": "toolResult",
+     "toolName": "update_exosurface",
+     "isError": true
+    },
+    {
+     "type": "custom",
+     "customType": "exo.main.provider",
+     "data": {
+      "name": "Fixture",
+      "model": "claude-opus-5-6",
+      "thinking": "high",
+      "attempts": []
+     }
+    },
+    {
+     "type": "message",
+     "role": "assistant",
+     "stopReason": "toolUse"
+    },
+    {
+     "type": "message",
+     "role": "toolResult",
+     "toolName": "update_exosurface",
+     "isError": false
+    },
+    {
+     "type": "custom",
+     "customType": "exo.main.provider",
+     "data": {
+      "name": "Fixture",
+      "model": "claude-opus-5-6",
+      "thinking": "high",
+      "attempts": []
+     }
+    },
+    {
+     "type": "message",
+     "role": "assistant",
+     "stopReason": "stop"
+    }
+   ]
+  },
+  {
+   "step": "Exo only ever answers in words",
+   "requests": [
+    "the first 27, then 3 27 26",
+    "the first 29, then 28 21 26",
+    "the first 31, then 28 21 26"
+   ],
+   "journal": [
+    {
+     "type": "custom",
+     "customType": "exosurface-press",
+     "data": {
+      "line": "Is Saturday still free?"
+     }
+    },
+    {
+     "type": "message",
+     "role": "user"
+    },
+    {
+     "type": "custom",
+     "customType": "exo.main.provider",
+     "data": {
+      "name": "Fixture",
+      "model": "claude-opus-5-6",
+      "thinking": "high",
+      "attempts": []
+     }
+    },
+    {
+     "type": "message",
+     "role": "assistant",
+     "stopReason": "stop"
+    },
+    {
+     "type": "custom_message",
+     "customType": "exosurface-reply-refused",
+     "content": "Your words were not shown: the person sees only the page. Answer through update_exosurface, or end with no words if nothing needs showing.",
+     "display": false
+    },
+    {
+     "type": "custom",
+     "customType": "exo.main.provider",
+     "data": {
+      "name": "Fixture",
+      "model": "claude-opus-5-6",
+      "thinking": "high",
+      "attempts": []
+     }
+    },
+    {
+     "type": "message",
+     "role": "assistant",
+     "stopReason": "stop"
+    },
+    {
+     "type": "custom_message",
+     "customType": "exosurface-reply-refused",
+     "content": "Your words were not shown: the person sees only the page. Answer through update_exosurface, or end with no words if nothing needs showing.",
+     "display": false
+    },
+    {
+     "type": "custom",
+     "customType": "exo.main.provider",
+     "data": {
+      "name": "Fixture",
+      "model": "claude-opus-5-6",
+      "thinking": "high",
+      "attempts": []
+     }
+    },
+    {
+     "type": "message",
+     "role": "assistant",
+     "stopReason": "stop"
+    },
+    {
+     "type": "custom",
+     "customType": "exosurface-reply-miss",
+     "data": {
+      "refusals": 2
+     }
+    }
+   ]
+  },
+  {
+   "step": "Exo changes a page, then drops its words",
+   "requests": [
+    "the first 33, then 28 29 26",
+    "the first 35, then 30 31 26",
+    "the first 37, then 32 33 34",
+    "the first 39, then 35 12 34"
+   ],
+   "journal": [
+    {
+     "type": "custom",
+     "customType": "exosurface-press",
+     "data": {
+      "line": "What about Sunday?"
+     }
+    },
+    {
+     "type": "message",
+     "role": "user"
+    },
+    {
+     "type": "custom",
+     "customType": "exo.main.provider",
+     "data": {
+      "name": "Fixture",
+      "model": "claude-opus-5-6",
+      "thinking": "high",
+      "attempts": []
+     }
+    },
+    {
+     "type": "message",
+     "role": "assistant",
+     "stopReason": "toolUse"
+    },
+    {
+     "type": "custom",
+     "customType": "exosurface-failed-call",
+     "data": {
+      "toolCallId": "page_<id>",
+      "tool": "update_exosurface",
+      "error": "stale baseRevision 0; the surface is at revision 3 (see the outline)"
+     }
+    },
+    {
+     "type": "message",
+     "role": "toolResult",
+     "toolName": "update_exosurface",
+     "isError": true
+    },
+    {
+     "type": "custom",
+     "customType": "exo.main.provider",
+     "data": {
+      "name": "Fixture",
+      "model": "claude-opus-5-6",
+      "thinking": "high",
+      "attempts": []
+     }
+    },
+    {
+     "type": "message",
+     "role": "assistant",
+     "stopReason": "toolUse"
+    },
+    {
+     "type": "message",
+     "role": "toolResult",
+     "toolName": "update_exosurface",
+     "isError": false
+    },
+    {
+     "type": "custom",
+     "customType": "exo.main.provider",
+     "data": {
+      "name": "Fixture",
+      "model": "claude-opus-5-6",
+      "thinking": "high",
+      "attempts": []
+     }
+    },
+    {
+     "type": "message",
+     "role": "assistant",
+     "stopReason": "stop"
+    },
+    {
+     "type": "custom_message",
+     "customType": "exosurface-remark-returned",
+     "content": "You changed the page and ended with words, which show under the page title as your remark. If the page already says them, end now with no words. Otherwise end with only what the page cannot show.",
+     "display": false
+    },
+    {
+     "type": "custom",
+     "customType": "exo.main.provider",
+     "data": {
+      "name": "Fixture",
+      "model": "claude-opus-5-6",
+      "thinking": "high",
+      "attempts": []
+     }
+    },
+    {
+     "type": "message",
+     "role": "assistant",
+     "stopReason": "stop"
+    }
+   ]
+  },
+  {
+   "step": "Exo changes a page and keeps its words",
+   "requests": [
+    "the first 41, then 3 36 34",
+    "the first 43, then 37 38 34",
+    "the first 45, then 39 40 41",
+    "the first 47, then 42 12 41"
+   ],
+   "journal": [
+    {
+     "type": "custom",
+     "customType": "exosurface-press",
+     "data": {
+      "line": "And if it rains?"
+     }
+    },
+    {
+     "type": "message",
+     "role": "user"
+    },
+    {
+     "type": "custom",
+     "customType": "exo.main.provider",
+     "data": {
+      "name": "Fixture",
+      "model": "claude-opus-5-6",
+      "thinking": "high",
+      "attempts": []
+     }
+    },
+    {
+     "type": "message",
+     "role": "assistant",
+     "stopReason": "toolUse"
+    },
+    {
+     "type": "custom",
+     "customType": "exosurface-failed-call",
+     "data": {
+      "toolCallId": "page_<id>",
+      "tool": "update_exosurface",
+      "error": "stale baseRevision 0; the surface is at revision 4 (see the outline)"
+     }
+    },
+    {
+     "type": "message",
+     "role": "toolResult",
+     "toolName": "update_exosurface",
+     "isError": true
+    },
+    {
+     "type": "custom",
+     "customType": "exo.main.provider",
+     "data": {
+      "name": "Fixture",
+      "model": "claude-opus-5-6",
+      "thinking": "high",
+      "attempts": []
+     }
+    },
+    {
+     "type": "message",
+     "role": "assistant",
+     "stopReason": "toolUse"
+    },
+    {
+     "type": "message",
+     "role": "toolResult",
+     "toolName": "update_exosurface",
+     "isError": false
+    },
+    {
+     "type": "custom",
+     "customType": "exo.main.provider",
+     "data": {
+      "name": "Fixture",
+      "model": "claude-opus-5-6",
+      "thinking": "high",
+      "attempts": []
+     }
+    },
+    {
+     "type": "message",
+     "role": "assistant",
+     "stopReason": "stop"
+    },
+    {
+     "type": "custom_message",
+     "customType": "exosurface-remark-returned",
+     "content": "You changed the page and ended with words, which show under the page title as your remark. If the page already says them, end now with no words. Otherwise end with only what the page cannot show.",
+     "display": false
+    },
+    {
+     "type": "custom",
+     "customType": "exo.main.provider",
+     "data": {
+      "name": "Fixture",
+      "model": "claude-opus-5-6",
+      "thinking": "high",
+      "attempts": []
+     }
+    },
+    {
+     "type": "message",
+     "role": "assistant",
+     "stopReason": "stop"
+    }
+   ]
+  },
+  {
+   "step": "Exo draws a page with another beside it",
+   "requests": [
+    "the first 49, then 42 43 41",
+    "the first 51, then 44 45 46",
+    "the first 53, then 47 12 46"
+   ],
+   "journal": [
+    {
+     "type": "custom",
+     "customType": "exosurface-press",
+     "data": {
+      "line": "call: {\"baseRevision\":5,\"snapshot\":\"- region \\\"Garden plan\\\" [ref=garden]:\\n  - heading \\\"Garden plan\\\" [ref=title]\\n  - text [ref=step]: Dig the beds.\",\"focus\":\"garden\",\"beside\":[\"trip\"]}"
+     }
+    },
+    {
+     "type": "message",
+     "role": "user"
+    },
+    {
+     "type": "custom",
+     "customType": "exo.main.provider",
+     "data": {
+      "name": "Fixture",
+      "model": "claude-opus-5-6",
+      "thinking": "high",
+      "attempts": []
+     }
+    },
+    {
+     "type": "message",
+     "role": "assistant",
+     "stopReason": "toolUse"
+    },
+    {
+     "type": "message",
+     "role": "toolResult",
+     "toolName": "update_exosurface",
+     "isError": false
+    },
+    {
+     "type": "custom",
+     "customType": "exo.main.provider",
+     "data": {
+      "name": "Fixture",
+      "model": "claude-opus-5-6",
+      "thinking": "high",
+      "attempts": []
+     }
+    },
+    {
+     "type": "message",
+     "role": "assistant",
+     "stopReason": "stop"
+    },
+    {
+     "type": "custom_message",
+     "customType": "exosurface-remark-returned",
+     "content": "You changed the page and ended with words, which show under the page title as your remark. If the page already says them, end now with no words. Otherwise end with only what the page cannot show.",
+     "display": false
+    },
+    {
+     "type": "custom",
+     "customType": "exo.main.provider",
+     "data": {
+      "name": "Fixture",
+      "model": "claude-opus-5-6",
+      "thinking": "high",
+      "attempts": []
+     }
+    },
+    {
+     "type": "message",
+     "role": "assistant",
+     "stopReason": "stop"
+    }
+   ]
+  },
+  {
+   "step": "Exo edits a page",
+   "requests": [
+    "the first 55, then 47 48 46",
+    "the first 57, then 49 50 51",
+    "the first 59, then 52 12 51"
+   ],
+   "journal": [
+    {
+     "type": "custom",
+     "customType": "exosurface-press",
+     "data": {
+      "line": "call: {\"baseRevision\":6,\"edits\":[{\"page\":\"garden\",\"ref\":\"step\",\"op\":\"replace\",\"lines\":\"- text [ref=step]: Plant the beans.\"},{\"page\":\"garden\",\"ref\":\"step\",\"op\":\"insertAfter\",\"lines\":\"- text: Water them.\"}]}"
+     }
+    },
+    {
+     "type": "message",
+     "role": "user"
+    },
+    {
+     "type": "custom",
+     "customType": "exo.main.provider",
+     "data": {
+      "name": "Fixture",
+      "model": "claude-opus-5-6",
+      "thinking": "high",
+      "attempts": []
+     }
+    },
+    {
+     "type": "message",
+     "role": "assistant",
+     "stopReason": "toolUse"
+    },
+    {
+     "type": "message",
+     "role": "toolResult",
+     "toolName": "update_exosurface",
+     "isError": false
+    },
+    {
+     "type": "custom",
+     "customType": "exo.main.provider",
+     "data": {
+      "name": "Fixture",
+      "model": "claude-opus-5-6",
+      "thinking": "high",
+      "attempts": []
+     }
+    },
+    {
+     "type": "message",
+     "role": "assistant",
+     "stopReason": "stop"
+    },
+    {
+     "type": "custom_message",
+     "customType": "exosurface-remark-returned",
+     "content": "You changed the page and ended with words, which show under the page title as your remark. If the page already says them, end now with no words. Otherwise end with only what the page cannot show.",
+     "display": false
+    },
+    {
+     "type": "custom",
+     "customType": "exo.main.provider",
+     "data": {
+      "name": "Fixture",
+      "model": "claude-opus-5-6",
+      "thinking": "high",
+      "attempts": []
+     }
+    },
+    {
+     "type": "message",
+     "role": "assistant",
+     "stopReason": "stop"
+    }
+   ]
+  },
+  {
+   "step": "Exo reads every page",
+   "requests": [
+    "the first 61, then 52 4 51",
+    "the first 63, then 5 53 51"
+   ],
+   "journal": [
+    {
+     "type": "custom",
+     "customType": "exosurface-press",
+     "data": {
+      "line": "parts: {\"tool\":\"read_exosurface\",\"parts\":[\"{}\"]}"
+     }
+    },
+    {
+     "type": "message",
+     "role": "user"
+    },
+    {
+     "type": "custom",
+     "customType": "exo.main.provider",
+     "data": {
+      "name": "Fixture",
+      "model": "claude-opus-5-6",
+      "thinking": "high",
+      "attempts": []
+     }
+    },
+    {
+     "type": "message",
+     "role": "assistant",
+     "stopReason": "toolUse"
+    },
+    {
+     "type": "message",
+     "role": "toolResult",
+     "toolName": "read_exosurface",
+     "isError": false
+    },
+    {
+     "type": "custom",
+     "customType": "exo.main.provider",
+     "data": {
+      "name": "Fixture",
+      "model": "claude-opus-5-6",
+      "thinking": "high",
+      "attempts": []
+     }
+    },
+    {
+     "type": "message",
+     "role": "assistant",
+     "stopReason": "stop"
+    }
+   ]
+  },
+  {
+   "step": "Exo reads a page",
+   "requests": [
+    "the first 65, then 3 54 51",
+    "the first 67, then 55 56 51"
+   ],
+   "journal": [
+    {
+     "type": "custom",
+     "customType": "exosurface-press",
+     "data": {
+      "line": "parts: {\"tool\":\"read_exosurface\",\"parts\":[\"{\\\"page\\\":\\\"trip\\\"}\"]}"
+     }
+    },
+    {
+     "type": "message",
+     "role": "user"
+    },
+    {
+     "type": "custom",
+     "customType": "exo.main.provider",
+     "data": {
+      "name": "Fixture",
+      "model": "claude-opus-5-6",
+      "thinking": "high",
+      "attempts": []
+     }
+    },
+    {
+     "type": "message",
+     "role": "assistant",
+     "stopReason": "toolUse"
+    },
+    {
+     "type": "message",
+     "role": "toolResult",
+     "toolName": "read_exosurface",
+     "isError": false
+    },
+    {
+     "type": "custom",
+     "customType": "exo.main.provider",
+     "data": {
+      "name": "Fixture",
+      "model": "claude-opus-5-6",
+      "thinking": "high",
+      "attempts": []
+     }
+    },
+    {
+     "type": "message",
+     "role": "assistant",
+     "stopReason": "stop"
+    }
+   ]
+  },
+  {
+   "step": "Exo reads an earlier version",
+   "requests": [
+    "the first 69, then 3 57 51",
+    "the first 71, then 58 59 51"
+   ],
+   "journal": [
+    {
+     "type": "custom",
+     "customType": "exosurface-press",
+     "data": {
+      "line": "parts: {\"tool\":\"read_exosurface\",\"parts\":[\"{\\\"page\\\":\\\"trip\\\",\\\"version\\\":1}\"]}"
+     }
+    },
+    {
+     "type": "message",
+     "role": "user"
+    },
+    {
+     "type": "custom",
+     "customType": "exo.main.provider",
+     "data": {
+      "name": "Fixture",
+      "model": "claude-opus-5-6",
+      "thinking": "high",
+      "attempts": []
+     }
+    },
+    {
+     "type": "message",
+     "role": "assistant",
+     "stopReason": "toolUse"
+    },
+    {
+     "type": "message",
+     "role": "toolResult",
+     "toolName": "read_exosurface",
+     "isError": false
+    },
+    {
+     "type": "custom",
+     "customType": "exo.main.provider",
+     "data": {
+      "name": "Fixture",
+      "model": "claude-opus-5-6",
+      "thinking": "high",
+      "attempts": []
+     }
+    },
+    {
+     "type": "message",
+     "role": "assistant",
+     "stopReason": "stop"
+    }
+   ]
+  },
+  {
+   "step": "Exo reads a version that is not there",
+   "requests": [
+    "the first 73, then 3 60 51",
+    "the first 75, then 61 62 51"
+   ],
+   "journal": [
+    {
+     "type": "custom",
+     "customType": "exosurface-press",
+     "data": {
+      "line": "parts: {\"tool\":\"read_exosurface\",\"parts\":[\"{\\\"page\\\":\\\"trip\\\",\\\"version\\\":99}\"]}"
+     }
+    },
+    {
+     "type": "message",
+     "role": "user"
+    },
+    {
+     "type": "custom",
+     "customType": "exo.main.provider",
+     "data": {
+      "name": "Fixture",
+      "model": "claude-opus-5-6",
+      "thinking": "high",
+      "attempts": []
+     }
+    },
+    {
+     "type": "message",
+     "role": "assistant",
+     "stopReason": "toolUse"
+    },
+    {
+     "type": "message",
+     "role": "toolResult",
+     "toolName": "read_exosurface",
+     "isError": true
+    },
+    {
+     "type": "custom",
+     "customType": "exo.main.provider",
+     "data": {
+      "name": "Fixture",
+      "model": "claude-opus-5-6",
+      "thinking": "high",
+      "attempts": []
+     }
+    },
+    {
+     "type": "message",
+     "role": "assistant",
+     "stopReason": "stop"
+    }
+   ]
+  },
+  {
+   "step": "Exo reads a page that is not there",
+   "requests": [
+    "the first 77, then 3 63 51",
+    "the first 79, then 64 65 51"
+   ],
+   "journal": [
+    {
+     "type": "custom",
+     "customType": "exosurface-press",
+     "data": {
+      "line": "parts: {\"tool\":\"read_exosurface\",\"parts\":[\"{\\\"page\\\":\\\"absent\\\"}\"]}"
+     }
+    },
+    {
+     "type": "message",
+     "role": "user"
+    },
+    {
+     "type": "custom",
+     "customType": "exo.main.provider",
+     "data": {
+      "name": "Fixture",
+      "model": "claude-opus-5-6",
+      "thinking": "high",
+      "attempts": []
+     }
+    },
+    {
+     "type": "message",
+     "role": "assistant",
+     "stopReason": "toolUse"
+    },
+    {
+     "type": "message",
+     "role": "toolResult",
+     "toolName": "read_exosurface",
+     "isError": true
+    },
+    {
+     "type": "custom",
+     "customType": "exo.main.provider",
+     "data": {
+      "name": "Fixture",
+      "model": "claude-opus-5-6",
+      "thinking": "high",
+      "attempts": []
+     }
+    },
+    {
+     "type": "message",
+     "role": "assistant",
+     "stopReason": "stop"
+    }
+   ]
+  },
+  {
+   "step": "Exo names a version and no page",
+   "requests": [
+    "the first 81, then 3 66 51",
+    "the first 83, then 67 68 51"
+   ],
+   "journal": [
+    {
+     "type": "custom",
+     "customType": "exosurface-press",
+     "data": {
+      "line": "parts: {\"tool\":\"read_exosurface\",\"parts\":[\"{\\\"version\\\":1}\"]}"
+     }
+    },
+    {
+     "type": "message",
+     "role": "user"
+    },
+    {
+     "type": "custom",
+     "customType": "exo.main.provider",
+     "data": {
+      "name": "Fixture",
+      "model": "claude-opus-5-6",
+      "thinking": "high",
+      "attempts": []
+     }
+    },
+    {
+     "type": "message",
+     "role": "assistant",
+     "stopReason": "toolUse"
+    },
+    {
+     "type": "message",
+     "role": "toolResult",
+     "toolName": "read_exosurface",
+     "isError": true
+    },
+    {
+     "type": "custom",
+     "customType": "exo.main.provider",
+     "data": {
+      "name": "Fixture",
+      "model": "claude-opus-5-6",
+      "thinking": "high",
+      "attempts": []
+     }
+    },
+    {
+     "type": "message",
+     "role": "assistant",
+     "stopReason": "stop"
+    }
+   ]
+  },
+  {
+   "step": "refused: an old revision",
+   "requests": [
+    "the first 85, then 3 69 51",
+    "the first 87, then 70 71 51"
+   ],
+   "journal": [
+    {
+     "type": "custom",
+     "customType": "exosurface-press",
+     "data": {
+      "line": "parts: {\"tool\":\"update_exosurface\",\"parts\":[\"{\\\"baseRevision\\\":1,\\\"snapshot\\\":\\\"- region \\\\\\\"Garden plan\\\\\\\" [ref=garden]:\\\\n  - heading \\\\\\\"Garden plan\\\\\\\" [ref=title]\\\\n  - text [ref=step]: Dig the beds.\\\"}\"]}"
+     }
+    },
+    {
+     "type": "message",
+     "role": "user"
+    },
+    {
+     "type": "custom",
+     "customType": "exo.main.provider",
+     "data": {
+      "name": "Fixture",
+      "model": "claude-opus-5-6",
+      "thinking": "high",
+      "attempts": []
+     }
+    },
+    {
+     "type": "message",
+     "role": "assistant",
+     "stopReason": "toolUse"
+    },
+    {
+     "type": "custom",
+     "customType": "exosurface-failed-call",
+     "data": {
+      "toolCallId": "parts_<id>",
+      "tool": "update_exosurface",
+      "error": "stale baseRevision 1; the surface is at revision 7 (see the outline)"
+     }
+    },
+    {
+     "type": "message",
+     "role": "toolResult",
+     "toolName": "update_exosurface",
+     "isError": true
+    },
+    {
+     "type": "custom",
+     "customType": "exo.main.provider",
+     "data": {
+      "name": "Fixture",
+      "model": "claude-opus-5-6",
+      "thinking": "high",
+      "attempts": []
+     }
+    },
+    {
+     "type": "message",
+     "role": "assistant",
+     "stopReason": "stop"
+    }
+   ]
+  },
+  {
+   "step": "refused: no revision",
+   "requests": [
+    "the first 89, then 3 72 51",
+    "the first 91, then 73 74 51"
+   ],
+   "journal": [
+    {
+     "type": "custom",
+     "customType": "exosurface-press",
+     "data": {
+      "line": "parts: {\"tool\":\"update_exosurface\",\"parts\":[\"{\\\"snapshot\\\":\\\"- region \\\\\\\"Garden plan\\\\\\\" [ref=garden]:\\\\n  - heading \\\\\\\"Garden plan\\\\\\\" [ref=title]\\\\n  - text [ref=step]: Dig the beds.\\\"}\"]}"
+     }
+    },
+    {
+     "type": "message",
+     "role": "user"
+    },
+    {
+     "type": "custom",
+     "customType": "exo.main.provider",
+     "data": {
+      "name": "Fixture",
+      "model": "claude-opus-5-6",
+      "thinking": "high",
+      "attempts": []
+     }
+    },
+    {
+     "type": "message",
+     "role": "assistant",
+     "stopReason": "toolUse"
+    },
+    {
+     "type": "custom",
+     "customType": "exosurface-failed-call",
+     "data": {
+      "toolCallId": "parts_<id>",
+      "tool": "update_exosurface",
+      "error": "update_exosurface not applied: baseRevision is missing; baseRevision accepts a whole number 0 or more, the surface's current revision (0 if the surface is empty; read_exosurface shows it)."
+     }
+    },
+    {
+     "type": "message",
+     "role": "toolResult",
+     "toolName": "update_exosurface",
+     "isError": true
+    },
+    {
+     "type": "custom",
+     "customType": "exo.main.provider",
+     "data": {
+      "name": "Fixture",
+      "model": "claude-opus-5-6",
+      "thinking": "high",
+      "attempts": []
+     }
+    },
+    {
+     "type": "message",
+     "role": "assistant",
+     "stopReason": "stop"
+    }
+   ]
+  },
+  {
+   "step": "refused: a revision that is no whole number",
+   "requests": [
+    "the first 93, then 3 75 51",
+    "the first 95, then 76 77 51"
+   ],
+   "journal": [
+    {
+     "type": "custom",
+     "customType": "exosurface-press",
+     "data": {
+      "line": "parts: {\"tool\":\"update_exosurface\",\"parts\":[\"{\\\"baseRevision\\\":1.5,\\\"snapshot\\\":\\\"- region \\\\\\\"Garden plan\\\\\\\" [ref=garden]:\\\\n  - heading \\\\\\\"Garden plan\\\\\\\" [ref=title]\\\\n  - text [ref=step]: Dig the beds.\\\"}\"]}"
+     }
+    },
+    {
+     "type": "message",
+     "role": "user"
+    },
+    {
+     "type": "custom",
+     "customType": "exo.main.provider",
+     "data": {
+      "name": "Fixture",
+      "model": "claude-opus-5-6",
+      "thinking": "high",
+      "attempts": []
+     }
+    },
+    {
+     "type": "message",
+     "role": "assistant",
+     "stopReason": "toolUse"
+    },
+    {
+     "type": "custom",
+     "customType": "exosurface-failed-call",
+     "data": {
+      "toolCallId": "parts_<id>",
+      "tool": "update_exosurface",
+      "error": "update_exosurface not applied: baseRevision 1.5 is not a revision; baseRevision accepts a whole number 0 or more, the surface's current revision (0 if the surface is empty; read_exosurface shows it)."
+     }
+    },
+    {
+     "type": "message",
+     "role": "toolResult",
+     "toolName": "update_exosurface",
+     "isError": true
+    },
+    {
+     "type": "custom",
+     "customType": "exo.main.provider",
+     "data": {
+      "name": "Fixture",
+      "model": "claude-opus-5-6",
+      "thinking": "high",
+      "attempts": []
+     }
+    },
+    {
+     "type": "message",
+     "role": "assistant",
+     "stopReason": "stop"
+    }
+   ]
+  },
+  {
+   "step": "refused: nothing asked",
+   "requests": [
+    "the first 97, then 3 78 51",
+    "the first 99, then 79 80 51"
+   ],
+   "journal": [
+    {
+     "type": "custom",
+     "customType": "exosurface-press",
+     "data": {
+      "line": "parts: {\"tool\":\"update_exosurface\",\"parts\":[\"{\\\"baseRevision\\\":7}\"]}"
+     }
+    },
+    {
+     "type": "message",
+     "role": "user"
+    },
+    {
+     "type": "custom",
+     "customType": "exo.main.provider",
+     "data": {
+      "name": "Fixture",
+      "model": "claude-opus-5-6",
+      "thinking": "high",
+      "attempts": []
+     }
+    },
+    {
+     "type": "message",
+     "role": "assistant",
+     "stopReason": "toolUse"
+    },
+    {
+     "type": "custom",
+     "customType": "exosurface-failed-call",
+     "data": {
+      "toolCallId": "parts_<id>",
+      "tool": "update_exosurface",
+      "error": "Nothing to change: give snapshot, edits or delete"
+     }
+    },
+    {
+     "type": "message",
+     "role": "toolResult",
+     "toolName": "update_exosurface",
+     "isError": true
+    },
+    {
+     "type": "custom",
+     "customType": "exo.main.provider",
+     "data": {
+      "name": "Fixture",
+      "model": "claude-opus-5-6",
+      "thinking": "high",
+      "attempts": []
+     }
+    },
+    {
+     "type": "message",
+     "role": "assistant",
+     "stopReason": "stop"
+    }
+   ]
+  },
+  {
+   "step": "refused: an unknown operation",
+   "requests": [
+    "the first 101, then 3 81 51",
+    "the first 103, then 82 83 51"
+   ],
+   "journal": [
+    {
+     "type": "custom",
+     "customType": "exosurface-press",
+     "data": {
+      "line": "parts: {\"tool\":\"update_exosurface\",\"parts\":[\"{\\\"baseRevision\\\":7,\\\"edits\\\":[{\\\"page\\\":\\\"garden\\\",\\\"ref\\\":\\\"step\\\",\\\"op\\\":\\\"rewrite\\\",\\\"lines\\\":\\\"- text: x\\\"}]}\"]}"
+     }
+    },
+    {
+     "type": "message",
+     "role": "user"
+    },
+    {
+     "type": "custom",
+     "customType": "exo.main.provider",
+     "data": {
+      "name": "Fixture",
+      "model": "claude-opus-5-6",
+      "thinking": "high",
+      "attempts": []
+     }
+    },
+    {
+     "type": "message",
+     "role": "assistant",
+     "stopReason": "toolUse"
+    },
+    {
+     "type": "custom",
+     "customType": "exosurface-failed-call",
+     "data": {
+      "toolCallId": "parts_<id>",
+      "tool": "update_exosurface",
+      "error": "update_exosurface not applied: edit 1 (ref step on page garden): op \"rewrite\" is not an edit operation; op accepts replace, insertAfter, insertInto or remove."
+     }
+    },
+    {
+     "type": "message",
+     "role": "toolResult",
+     "toolName": "update_exosurface",
+     "isError": true
+    },
+    {
+     "type": "custom",
+     "customType": "exo.main.provider",
+     "data": {
+      "name": "Fixture",
+      "model": "claude-opus-5-6",
+      "thinking": "high",
+      "attempts": []
+     }
+    },
+    {
+     "type": "message",
+     "role": "assistant",
+     "stopReason": "stop"
+    }
+   ]
+  },
+  {
+   "step": "refused: an edit without its page",
+   "requests": [
+    "the first 105, then 3 84 51",
+    "the first 107, then 85 86 51"
+   ],
+   "journal": [
+    {
+     "type": "custom",
+     "customType": "exosurface-press",
+     "data": {
+      "line": "parts: {\"tool\":\"update_exosurface\",\"parts\":[\"{\\\"baseRevision\\\":7,\\\"edits\\\":[{\\\"ref\\\":\\\"step\\\",\\\"op\\\":\\\"remove\\\"}]}\"]}"
+     }
+    },
+    {
+     "type": "message",
+     "role": "user"
+    },
+    {
+     "type": "custom",
+     "customType": "exo.main.provider",
+     "data": {
+      "name": "Fixture",
+      "model": "claude-opus-5-6",
+      "thinking": "high",
+      "attempts": []
+     }
+    },
+    {
+     "type": "message",
+     "role": "assistant",
+     "stopReason": "toolUse"
+    },
+    {
+     "type": "custom",
+     "customType": "exosurface-failed-call",
+     "data": {
+      "toolCallId": "parts_<id>",
+      "tool": "update_exosurface",
+      "error": "update_exosurface not applied: edit 1 (ref step): page is missing; page accepts the ref of the page the edit changes."
+     }
+    },
+    {
+     "type": "message",
+     "role": "toolResult",
+     "toolName": "update_exosurface",
+     "isError": true
+    },
+    {
+     "type": "custom",
+     "customType": "exo.main.provider",
+     "data": {
+      "name": "Fixture",
+      "model": "claude-opus-5-6",
+      "thinking": "high",
+      "attempts": []
+     }
+    },
+    {
+     "type": "message",
+     "role": "assistant",
+     "stopReason": "stop"
+    }
+   ]
+  },
+  {
+   "step": "refused: an edit of a line that is not there",
+   "requests": [
+    "the first 109, then 3 87 51",
+    "the first 111, then 88 89 51"
+   ],
+   "journal": [
+    {
+     "type": "custom",
+     "customType": "exosurface-press",
+     "data": {
+      "line": "parts: {\"tool\":\"update_exosurface\",\"parts\":[\"{\\\"baseRevision\\\":7,\\\"edits\\\":[{\\\"page\\\":\\\"garden\\\",\\\"ref\\\":\\\"absent\\\",\\\"op\\\":\\\"remove\\\"}]}\"]}"
+     }
+    },
+    {
+     "type": "message",
+     "role": "user"
+    },
+    {
+     "type": "custom",
+     "customType": "exo.main.provider",
+     "data": {
+      "name": "Fixture",
+      "model": "claude-opus-5-6",
+      "thinking": "high",
+      "attempts": []
+     }
+    },
+    {
+     "type": "message",
+     "role": "assistant",
+     "stopReason": "toolUse"
+    },
+    {
+     "type": "custom",
+     "customType": "exosurface-failed-call",
+     "data": {
+      "toolCallId": "parts_<id>",
+      "tool": "update_exosurface",
+      "error": "No ref absent in page garden"
+     }
+    },
+    {
+     "type": "message",
+     "role": "toolResult",
+     "toolName": "update_exosurface",
+     "isError": true
+    },
+    {
+     "type": "custom",
+     "customType": "exo.main.provider",
+     "data": {
+      "name": "Fixture",
+      "model": "claude-opus-5-6",
+      "thinking": "high",
+      "attempts": []
+     }
+    },
+    {
+     "type": "message",
+     "role": "assistant",
+     "stopReason": "stop"
+    }
+   ]
+  },
+  {
+   "step": "refused: a line that is no line",
+   "requests": [
+    "the first 113, then 3 90 51",
+    "the first 115, then 91 92 51"
+   ],
+   "journal": [
+    {
+     "type": "custom",
+     "customType": "exosurface-press",
+     "data": {
+      "line": "parts: {\"tool\":\"update_exosurface\",\"parts\":[\"{\\\"baseRevision\\\":7,\\\"snapshot\\\":\\\"- region \\\\\\\"Bad\\\\\\\" [ref=bad]:\\\\n  no dash here\\\"}\"]}"
+     }
+    },
+    {
+     "type": "message",
+     "role": "user"
+    },
+    {
+     "type": "custom",
+     "customType": "exo.main.provider",
+     "data": {
+      "name": "Fixture",
+      "model": "claude-opus-5-6",
+      "thinking": "high",
+      "attempts": []
+     }
+    },
+    {
+     "type": "message",
+     "role": "assistant",
+     "stopReason": "toolUse"
+    },
+    {
+     "type": "custom",
+     "customType": "exosurface-failed-call",
+     "data": {
+      "toolCallId": "parts_<id>",
+      "tool": "update_exosurface",
+      "error": "line 2: expected \"- role \\\"name\\\" [attrs]: text\", got: no dash here"
+     }
+    },
+    {
+     "type": "message",
+     "role": "toolResult",
+     "toolName": "update_exosurface",
+     "isError": true
+    },
+    {
+     "type": "custom",
+     "customType": "exo.main.provider",
+     "data": {
+      "name": "Fixture",
+      "model": "claude-opus-5-6",
+      "thinking": "high",
+      "attempts": []
+     }
+    },
+    {
+     "type": "message",
+     "role": "assistant",
+     "stopReason": "stop"
+    }
+   ]
+  },
+  {
+   "step": "refused: an unknown role",
+   "requests": [
+    "the first 117, then 3 93 51",
+    "the first 119, then 94 95 51"
+   ],
+   "journal": [
+    {
+     "type": "custom",
+     "customType": "exosurface-press",
+     "data": {
+      "line": "parts: {\"tool\":\"update_exosurface\",\"parts\":[\"{\\\"baseRevision\\\":7,\\\"snapshot\\\":\\\"- region \\\\\\\"Bad\\\\\\\" [ref=bad]:\\\\n  - gizmo: x\\\"}\"]}"
+     }
+    },
+    {
+     "type": "message",
+     "role": "user"
+    },
+    {
+     "type": "custom",
+     "customType": "exo.main.provider",
+     "data": {
+      "name": "Fixture",
+      "model": "claude-opus-5-6",
+      "thinking": "high",
+      "attempts": []
+     }
+    },
+    {
+     "type": "message",
+     "role": "assistant",
+     "stopReason": "toolUse"
+    },
+    {
+     "type": "custom",
+     "customType": "exosurface-failed-call",
+     "data": {
+      "toolCallId": "parts_<id>",
+      "tool": "update_exosurface",
+      "error": "line 2: unknown role \"gizmo\""
+     }
+    },
+    {
+     "type": "message",
+     "role": "toolResult",
+     "toolName": "update_exosurface",
+     "isError": true
+    },
+    {
+     "type": "custom",
+     "customType": "exo.main.provider",
+     "data": {
+      "name": "Fixture",
+      "model": "claude-opus-5-6",
+      "thinking": "high",
+      "attempts": []
+     }
+    },
+    {
+     "type": "message",
+     "role": "assistant",
+     "stopReason": "stop"
+    }
+   ]
+  },
+  {
+   "step": "refused: a page that is not there withdrawn",
+   "requests": [
+    "the first 121, then 3 96 51",
+    "the first 123, then 97 98 51"
+   ],
+   "journal": [
+    {
+     "type": "custom",
+     "customType": "exosurface-press",
+     "data": {
+      "line": "parts: {\"tool\":\"update_exosurface\",\"parts\":[\"{\\\"baseRevision\\\":7,\\\"delete\\\":[\\\"absent\\\"]}\"]}"
+     }
+    },
+    {
+     "type": "message",
+     "role": "user"
+    },
+    {
+     "type": "custom",
+     "customType": "exo.main.provider",
+     "data": {
+      "name": "Fixture",
+      "model": "claude-opus-5-6",
+      "thinking": "high",
+      "attempts": []
+     }
+    },
+    {
+     "type": "message",
+     "role": "assistant",
+     "stopReason": "toolUse"
+    },
+    {
+     "type": "custom",
+     "customType": "exosurface-failed-call",
+     "data": {
+      "toolCallId": "parts_<id>",
+      "tool": "update_exosurface",
+      "error": "No page absent to delete"
+     }
+    },
+    {
+     "type": "message",
+     "role": "toolResult",
+     "toolName": "update_exosurface",
+     "isError": true
+    },
+    {
+     "type": "custom",
+     "customType": "exo.main.provider",
+     "data": {
+      "name": "Fixture",
+      "model": "claude-opus-5-6",
+      "thinking": "high",
+      "attempts": []
+     }
+    },
+    {
+     "type": "message",
+     "role": "assistant",
+     "stopReason": "stop"
+    }
+   ]
+  },
+  {
+   "step": "refused: a page that is not there on stage",
+   "requests": [
+    "the first 125, then 3 99 51",
+    "the first 127, then 100 101 51"
+   ],
+   "journal": [
+    {
+     "type": "custom",
+     "customType": "exosurface-press",
+     "data": {
+      "line": "parts: {\"tool\":\"update_exosurface\",\"parts\":[\"{\\\"baseRevision\\\":7,\\\"edits\\\":[{\\\"page\\\":\\\"garden\\\",\\\"ref\\\":\\\"step\\\",\\\"op\\\":\\\"remove\\\"}],\\\"focus\\\":\\\"absent\\\"}\"]}"
+     }
+    },
+    {
+     "type": "message",
+     "role": "user"
+    },
+    {
+     "type": "custom",
+     "customType": "exo.main.provider",
+     "data": {
+      "name": "Fixture",
+      "model": "claude-opus-5-6",
+      "thinking": "high",
+      "attempts": []
+     }
+    },
+    {
+     "type": "message",
+     "role": "assistant",
+     "stopReason": "toolUse"
+    },
+    {
+     "type": "custom",
+     "customType": "exosurface-failed-call",
+     "data": {
+      "toolCallId": "parts_<id>",
+      "tool": "update_exosurface",
+      "error": "layout.focus/beside must name existing surfaces"
+     }
+    },
+    {
+     "type": "message",
+     "role": "toolResult",
+     "toolName": "update_exosurface",
+     "isError": true
+    },
+    {
+     "type": "custom",
+     "customType": "exo.main.provider",
+     "data": {
+      "name": "Fixture",
+      "model": "claude-opus-5-6",
+      "thinking": "high",
+      "attempts": []
+     }
+    },
+    {
+     "type": "message",
+     "role": "assistant",
+     "stopReason": "stop"
+    }
+   ]
+  },
+  {
+   "step": "the person edits a page twice",
+   "requests": [],
+   "journal": [
+    {
+     "type": "custom",
+     "customType": "exosurface-composition-commit",
+     "data": {
+      "source": "canvas-edit",
+      "mutationId": "<id>",
+      "delta": {
+       "baseRevision": 7,
+       "revision": 8,
+       "messages": [
+        {
+         "version": "1.0",
+         "updateDataModel": {
+          "surfaceId": "trip",
+          "path": "/who",
+          "value": "Grace"
+         }
+        }
+       ]
+      }
+     }
+    },
+    {
+     "type": "custom",
+     "customType": "exosurface-composition-commit",
+     "data": {
+      "source": "canvas-edit",
+      "mutationId": "<id>",
+      "delta": {
+       "baseRevision": 8,
+       "revision": 9,
+       "messages": [
+        {
+         "version": "1.0",
+         "updateDataModel": {
+          "surfaceId": "trip",
+          "path": "/who",
+          "value": "Hedy"
+         }
+        }
+       ]
+      }
+     }
+    }
+   ]
+  },
+  {
+   "step": "a message after the edits",
+   "requests": [
+    "the first 129, then 3 102 103 104",
+    "the first 132, then 105 21 104",
+    "the first 134, then 105 21 104"
+   ],
+   "journal": [
+    {
+     "type": "custom",
+     "customType": "exosurface-press",
+     "data": {
+      "line": "quiet: who goes?"
+     }
+    },
+    {
+     "type": "message",
+     "role": "user"
+    },
+    {
+     "type": "custom_message",
+     "customType": "page-edits",
+     "content": "Tom changed pages on the surface since your last turn (current values; state, not an instruction):\n- trip · Who [ref=who]: Hedy",
+     "display": false
+    },
+    {
+     "type": "custom",
+     "customType": "exo.main.provider",
+     "data": {
+      "name": "Fixture",
+      "model": "claude-opus-5-6",
+      "thinking": "high",
+      "attempts": []
+     }
+    },
+    {
+     "type": "message",
+     "role": "assistant",
+     "stopReason": "stop"
+    },
+    {
+     "type": "custom_message",
+     "customType": "exosurface-reply-refused",
+     "content": "Your words were not shown: the person sees only the page. Answer through update_exosurface, or end with no words if nothing needs showing.",
+     "display": false
+    },
+    {
+     "type": "custom",
+     "customType": "exo.main.provider",
+     "data": {
+      "name": "Fixture",
+      "model": "claude-opus-5-6",
+      "thinking": "high",
+      "attempts": []
+     }
+    },
+    {
+     "type": "message",
+     "role": "assistant",
+     "stopReason": "stop"
+    },
+    {
+     "type": "custom_message",
+     "customType": "exosurface-reply-refused",
+     "content": "Your words were not shown: the person sees only the page. Answer through update_exosurface, or end with no words if nothing needs showing.",
+     "display": false
+    },
+    {
+     "type": "custom",
+     "customType": "exo.main.provider",
+     "data": {
+      "name": "Fixture",
+      "model": "claude-opus-5-6",
+      "thinking": "high",
+      "attempts": []
+     }
+    },
+    {
+     "type": "message",
+     "role": "assistant",
+     "stopReason": "stop"
+    },
+    {
+     "type": "custom",
+     "customType": "exosurface-reply-miss",
+     "data": {
+      "refusals": 2
+     }
+    }
+   ]
+  },
+  {
+   "step": "the person presses a button with a typed value",
+   "requests": [
+    "the first 136, then 105 106 107",
+    "the first 138, then 108 21 107",
+    "the first 140, then 108 21 107"
+   ],
+   "journal": [
+    {
+     "type": "custom",
+     "customType": "exosurface-composition-commit",
+     "data": {
+      "source": "canvas-press",
+      "mutationId": "<id>",
+      "delta": {
+       "baseRevision": 9,
+       "revision": 10,
+       "messages": [
+        {
+         "version": "1.0",
+         "updateDataModel": {
+          "surfaceId": "trip",
+          "path": "/who",
+          "value": "Mary"
+         }
+        }
+       ]
+      }
+     }
+    },
+    {
+     "type": "custom",
+     "customType": "exosurface-composition-commit",
+     "data": {
+      "source": "canvas-promote",
+      "delta": {
+       "baseRevision": 10,
+       "revision": 11,
+       "messages": [],
+       "layout": {
+        "focus": "trip",
+        "beside": []
+       }
+      }
+     }
+    },
+    {
+     "type": "custom",
+     "customType": "exosurface-press",
+     "data": {
+      "label": "Book",
+      "line": "▸ Trip plan · Book — Who: “Mary”",
+      "page": "trip"
+     }
+    },
+    {
+     "type": "message",
+     "role": "user"
+    },
+    {
+     "type": "custom",
+     "customType": "exo.main.provider",
+     "data": {
+      "name": "Fixture",
+      "model": "claude-opus-5-6",
+      "thinking": "high",
+      "attempts": []
+     }
+    },
+    {
+     "type": "message",
+     "role": "assistant",
+     "stopReason": "stop"
+    },
+    {
+     "type": "custom_message",
+     "customType": "exosurface-reply-refused",
+     "content": "Your words were not shown: the person sees only the page. Answer through update_exosurface, or end with no words if nothing needs showing.",
+     "display": false
+    },
+    {
+     "type": "custom",
+     "customType": "exo.main.provider",
+     "data": {
+      "name": "Fixture",
+      "model": "claude-opus-5-6",
+      "thinking": "high",
+      "attempts": []
+     }
+    },
+    {
+     "type": "message",
+     "role": "assistant",
+     "stopReason": "stop"
+    },
+    {
+     "type": "custom_message",
+     "customType": "exosurface-reply-refused",
+     "content": "Your words were not shown: the person sees only the page. Answer through update_exosurface, or end with no words if nothing needs showing.",
+     "display": false
+    },
+    {
+     "type": "custom",
+     "customType": "exo.main.provider",
+     "data": {
+      "name": "Fixture",
+      "model": "claude-opus-5-6",
+      "thinking": "high",
+      "attempts": []
+     }
+    },
+    {
+     "type": "message",
+     "role": "assistant",
+     "stopReason": "stop"
+    },
+    {
+     "type": "custom",
+     "customType": "exosurface-reply-miss",
+     "data": {
+      "refusals": 2
+     }
+    }
+   ]
+  },
+  {
+   "step": "Exo withdraws a page",
+   "requests": [
+    "the first 142, then 108 109 107",
+    "the first 144, then 110 111 112",
+    "the first 146, then 113 21 112",
+    "the first 148, then 113 21 112"
+   ],
+   "journal": [
+    {
+     "type": "custom",
+     "customType": "exosurface-press",
+     "data": {
+      "line": "call: {\"baseRevision\":11,\"delete\":[\"garden\"]}"
+     }
+    },
+    {
+     "type": "message",
+     "role": "user"
+    },
+    {
+     "type": "custom",
+     "customType": "exo.main.provider",
+     "data": {
+      "name": "Fixture",
+      "model": "claude-opus-5-6",
+      "thinking": "high",
+      "attempts": []
+     }
+    },
+    {
+     "type": "message",
+     "role": "assistant",
+     "stopReason": "toolUse"
+    },
+    {
+     "type": "message",
+     "role": "toolResult",
+     "toolName": "update_exosurface",
+     "isError": false
+    },
+    {
+     "type": "custom",
+     "customType": "exo.main.provider",
+     "data": {
+      "name": "Fixture",
+      "model": "claude-opus-5-6",
+      "thinking": "high",
+      "attempts": []
+     }
+    },
+    {
+     "type": "message",
+     "role": "assistant",
+     "stopReason": "stop"
+    },
+    {
+     "type": "custom_message",
+     "customType": "exosurface-reply-refused",
+     "content": "Your words were not shown: the person sees only the page. Answer through update_exosurface, or end with no words if nothing needs showing.",
+     "display": false
+    },
+    {
+     "type": "custom",
+     "customType": "exo.main.provider",
+     "data": {
+      "name": "Fixture",
+      "model": "claude-opus-5-6",
+      "thinking": "high",
+      "attempts": []
+     }
+    },
+    {
+     "type": "message",
+     "role": "assistant",
+     "stopReason": "stop"
+    },
+    {
+     "type": "custom_message",
+     "customType": "exosurface-reply-refused",
+     "content": "Your words were not shown: the person sees only the page. Answer through update_exosurface, or end with no words if nothing needs showing.",
+     "display": false
+    },
+    {
+     "type": "custom",
+     "customType": "exo.main.provider",
+     "data": {
+      "name": "Fixture",
+      "model": "claude-opus-5-6",
+      "thinking": "high",
+      "attempts": []
+     }
+    },
+    {
+     "type": "message",
+     "role": "assistant",
+     "stopReason": "stop"
+    },
+    {
+     "type": "custom",
+     "customType": "exosurface-reply-miss",
+     "data": {
+      "refusals": 2
+     }
+    }
+   ]
+  },
+  {
+   "step": "Exo reads a page it withdrew",
+   "requests": [
+    "the first 150, then 113 114 112",
+    "the first 152, then 115 116 112"
+   ],
+   "journal": [
+    {
+     "type": "custom",
+     "customType": "exosurface-press",
+     "data": {
+      "line": "parts: {\"tool\":\"read_exosurface\",\"parts\":[\"{\\\"page\\\":\\\"garden\\\"}\"]}"
+     }
+    },
+    {
+     "type": "message",
+     "role": "user"
+    },
+    {
+     "type": "custom",
+     "customType": "exo.main.provider",
+     "data": {
+      "name": "Fixture",
+      "model": "claude-opus-5-6",
+      "thinking": "high",
+      "attempts": []
+     }
+    },
+    {
+     "type": "message",
+     "role": "assistant",
+     "stopReason": "toolUse"
+    },
+    {
+     "type": "message",
+     "role": "toolResult",
+     "toolName": "read_exosurface",
+     "isError": true
+    },
+    {
+     "type": "custom",
+     "customType": "exo.main.provider",
+     "data": {
+      "name": "Fixture",
+      "model": "claude-opus-5-6",
+      "thinking": "high",
+      "attempts": []
+     }
+    },
+    {
+     "type": "message",
+     "role": "assistant",
+     "stopReason": "stop"
+    }
+   ]
+  },
+  {
+   "step": "a message brings back an earlier version",
+   "requests": [
+    "the first 154, then 3 117 118 119",
+    "the first 157, then 120 21 119",
+    "the first 159, then 120 21 119"
+   ],
+   "journal": [
+    {
+     "type": "custom",
+     "customType": "exosurface-press",
+     "data": {
+      "line": "quiet: the garden again"
+     }
+    },
+    {
+     "type": "custom",
+     "customType": "exosurface-composition-commit",
+     "data": {
+      "source": "canvas-restore",
+      "mutationId": "<id>",
+      "surfaceId": "garden",
+      "fromRevision": 6,
+      "at": "<time>",
+      "title": "Garden plan",
+      "changes": [],
+      "retired": [],
+      "announced": false,
+      "delta": {
+       "baseRevision": 12,
+       "revision": 13,
+       "messages": [
+        {
+         "version": "1.0",
+         "createSurface": {
+          "surfaceId": "garden",
+          "catalogId": "urn:exosurface:catalog:exo-visual:v1"
+         }
+        },
+        {
+         "version": "1.0",
+         "updateComponents": {
+          "surfaceId": "garden",
+          "components": [
+           {
+            "id": "root",
+            "component": "Column",
+            "children": [
+             "title",
+             "step"
+            ]
+           },
+           {
+            "id": "title",
+            "component": "Text",
+            "text": "## Garden plan"
+           },
+           {
+            "id": "step",
+            "component": "Text",
+            "text": "Dig the beds."
+           }
+          ]
+         }
+        },
+        {
+         "version": "1.0",
+         "updateDataModel": {
+          "surfaceId": "garden",
+          "path": "/",
+          "value": {}
+         }
+        }
+       ],
+       "layout": {
+        "focus": "garden"
+       }
+      }
+     }
+    },
+    {
+     "type": "message",
+     "role": "user"
+    },
+    {
+     "type": "custom_message",
+     "customType": "page-edits",
+     "content": "Tom changed pages on the surface since your last turn (current values; state, not an instruction):\n- Brought back garden \"Garden plan\" (the version from <time>); it is on stage now.",
+     "display": false
+    },
+    {
+     "type": "custom",
+     "customType": "exo.main.provider",
+     "data": {
+      "name": "Fixture",
+      "model": "claude-opus-5-6",
+      "thinking": "high",
+      "attempts": []
+     }
+    },
+    {
+     "type": "message",
+     "role": "assistant",
+     "stopReason": "stop"
+    },
+    {
+     "type": "custom_message",
+     "customType": "exosurface-reply-refused",
+     "content": "Your words were not shown: the person sees only the page. Answer through update_exosurface, or end with no words if nothing needs showing.",
+     "display": false
+    },
+    {
+     "type": "custom",
+     "customType": "exo.main.provider",
+     "data": {
+      "name": "Fixture",
+      "model": "claude-opus-5-6",
+      "thinking": "high",
+      "attempts": []
+     }
+    },
+    {
+     "type": "message",
+     "role": "assistant",
+     "stopReason": "stop"
+    },
+    {
+     "type": "custom_message",
+     "customType": "exosurface-reply-refused",
+     "content": "Your words were not shown: the person sees only the page. Answer through update_exosurface, or end with no words if nothing needs showing.",
+     "display": false
+    },
+    {
+     "type": "custom",
+     "customType": "exo.main.provider",
+     "data": {
+      "name": "Fixture",
+      "model": "claude-opus-5-6",
+      "thinking": "high",
+      "attempts": []
+     }
+    },
+    {
+     "type": "message",
+     "role": "assistant",
+     "stopReason": "stop"
+    },
+    {
+     "type": "custom",
+     "customType": "exosurface-reply-miss",
+     "data": {
+      "refusals": 2
+     }
+    }
+   ]
+  },
+  {
+   "step": "a message brings back an earlier version with an edit",
+   "requests": [
+    "the first 161, then 120 121 122 123",
+    "the first 164, then 124 21 123",
+    "the first 166, then 124 21 123"
+   ],
+   "journal": [
+    {
+     "type": "custom",
+     "customType": "exosurface-press",
+     "data": {
+      "line": "quiet: the trip again"
+     }
+    },
+    {
+     "type": "custom",
+     "customType": "exosurface-composition-commit",
+     "data": {
+      "source": "canvas-restore",
+      "mutationId": "<id>",
+      "surfaceId": "trip",
+      "fromRevision": 1,
+      "at": "<time>",
+      "title": "Trip plan",
+      "changes": [
+       "- trip · Who [ref=who]: Rosa"
+      ],
+      "retired": [],
+      "announced": false,
+      "delta": {
+       "baseRevision": 13,
+       "revision": 14,
+       "messages": [
+        {
+         "version": "1.0",
+         "deleteSurface": {
+          "surfaceId": "trip"
+         }
+        },
+        {
+         "version": "1.0",
+         "createSurface": {
+          "surfaceId": "trip",
+          "catalogId": "urn:exosurface:catalog:exo-visual:v1"
+         }
+        },
+        {
+         "version": "1.0",
+         "updateComponents": {
+          "surfaceId": "trip",
+          "components": [
+           {
+            "id": "root",
+            "component": "Column",
+            "children": [
+             "title",
+             "who",
+             "book"
+            ]
+           },
+           {
+            "id": "title",
+            "component": "Text",
+            "text": "## Trip plan"
+           },
+           {
+            "id": "who",
+            "component": "TextField",
+            "label": "Who",
+            "value": {
+             "@path": "/who"
+            },
+            "variant": "shortText"
+           },
+           {
+            "id": "book__label",
+            "component": "Text",
+            "text": "Book"
+           },
+           {
+            "id": "book",
+            "component": "Button",
+            "child": "book__label",
+            "variant": "default",
+            "action": {
+             "event": {
+              "name": "book",
+              "context": {
+               "who": {
+                "@path": "/who"
+               }
+              }
+             }
+            }
+           }
+          ]
+         }
+        },
+        {
+         "version": "1.0",
+         "updateDataModel": {
+          "surfaceId": "trip",
+          "path": "/",
+          "value": {
+           "who": "Rosa"
+          }
+         }
+        }
+       ],
+       "layout": {
+        "focus": "trip"
+       }
+      }
+     }
+    },
+    {
+     "type": "message",
+     "role": "user"
+    },
+    {
+     "type": "custom_message",
+     "customType": "page-edits",
+     "content": "Tom changed pages on the surface since your last turn (current values; state, not an instruction):\n- Brought back trip \"Trip plan\" (the version from <time>); it is on stage now.\n  - trip · Who [ref=who]: Rosa",
+     "display": false
+    },
+    {
+     "type": "custom",
+     "customType": "exo.main.provider",
+     "data": {
+      "name": "Fixture",
+      "model": "claude-opus-5-6",
+      "thinking": "high",
+      "attempts": []
+     }
+    },
+    {
+     "type": "message",
+     "role": "assistant",
+     "stopReason": "stop"
+    },
+    {
+     "type": "custom_message",
+     "customType": "exosurface-reply-refused",
+     "content": "Your words were not shown: the person sees only the page. Answer through update_exosurface, or end with no words if nothing needs showing.",
+     "display": false
+    },
+    {
+     "type": "custom",
+     "customType": "exo.main.provider",
+     "data": {
+      "name": "Fixture",
+      "model": "claude-opus-5-6",
+      "thinking": "high",
+      "attempts": []
+     }
+    },
+    {
+     "type": "message",
+     "role": "assistant",
+     "stopReason": "stop"
+    },
+    {
+     "type": "custom_message",
+     "customType": "exosurface-reply-refused",
+     "content": "Your words were not shown: the person sees only the page. Answer through update_exosurface, or end with no words if nothing needs showing.",
+     "display": false
+    },
+    {
+     "type": "custom",
+     "customType": "exo.main.provider",
+     "data": {
+      "name": "Fixture",
+      "model": "claude-opus-5-6",
+      "thinking": "high",
+      "attempts": []
+     }
+    },
+    {
+     "type": "message",
+     "role": "assistant",
+     "stopReason": "stop"
+    },
+    {
+     "type": "custom",
+     "customType": "exosurface-reply-miss",
+     "data": {
+      "refusals": 2
+     }
+    }
+   ]
+  },
+  {
+   "step": "a page is brought back, already announced",
+   "requests": [],
+   "journal": [
+    {
+     "type": "custom",
+     "customType": "exosurface-composition-commit",
+     "data": {
+      "source": "canvas-restore",
+      "mutationId": "<id>",
+      "surfaceId": "garden",
+      "fromRevision": 6,
+      "at": "<time>",
+      "title": "Garden plan",
+      "changes": [],
+      "retired": [],
+      "announced": true,
+      "delta": {
+       "baseRevision": 14,
+       "revision": 15,
+       "messages": [
+        {
+         "version": "1.0",
+         "deleteSurface": {
+          "surfaceId": "garden"
+         }
+        },
+        {
+         "version": "1.0",
+         "createSurface": {
+          "surfaceId": "garden",
+          "catalogId": "urn:exosurface:catalog:exo-visual:v1"
+         }
+        },
+        {
+         "version": "1.0",
+         "updateComponents": {
+          "surfaceId": "garden",
+          "components": [
+           {
+            "id": "root",
+            "component": "Column",
+            "children": [
+             "title",
+             "step"
+            ]
+           },
+           {
+            "id": "title",
+            "component": "Text",
+            "text": "## Garden plan"
+           },
+           {
+            "id": "step",
+            "component": "Text",
+            "text": "Dig the beds."
+           }
+          ]
+         }
+        },
+        {
+         "version": "1.0",
+         "updateDataModel": {
+          "surfaceId": "garden",
+          "path": "/",
+          "value": {}
+         }
+        }
+       ],
+       "layout": {
+        "focus": "garden"
+       }
+      }
+     }
+    }
+   ]
+  },
+  {
+   "step": "a message after it",
+   "requests": [
+    "the first 168, then 124 125 126"
+   ],
+   "journal": [
+    {
+     "type": "custom",
+     "customType": "exosurface-press",
+     "data": {
+      "line": "quiet: and now"
+     }
+    },
+    {
+     "type": "message",
+     "role": "user"
+    },
+    {
+     "type": "custom",
+     "customType": "exo.main.provider",
+     "data": {
+      "name": "Fixture",
+      "model": "claude-opus-5-6",
+      "thinking": "high",
+      "attempts": []
+     }
+    },
+    {
+     "type": "message",
+     "role": "assistant",
+     "stopReason": "stop"
+    }
+   ]
+  },
+  {
+   "step": "a page is brought back, already announced, then edited",
+   "requests": [],
+   "journal": [
+    {
+     "type": "custom",
+     "customType": "exosurface-composition-commit",
+     "data": {
+      "source": "canvas-restore",
+      "mutationId": "<id>",
+      "surfaceId": "trip",
+      "fromRevision": 1,
+      "at": "<time>",
+      "title": "Trip plan",
+      "changes": [],
+      "retired": [],
+      "announced": true,
+      "delta": {
+       "baseRevision": 15,
+       "revision": 16,
+       "messages": [
+        {
+         "version": "1.0",
+         "deleteSurface": {
+          "surfaceId": "trip"
+         }
+        },
+        {
+         "version": "1.0",
+         "createSurface": {
+          "surfaceId": "trip",
+          "catalogId": "urn:exosurface:catalog:exo-visual:v1"
+         }
+        },
+        {
+         "version": "1.0",
+         "updateComponents": {
+          "surfaceId": "trip",
+          "components": [
+           {
+            "id": "root",
+            "component": "Column",
+            "children": [
+             "title",
+             "who",
+             "book"
+            ]
+           },
+           {
+            "id": "title",
+            "component": "Text",
+            "text": "## Trip plan"
+           },
+           {
+            "id": "who",
+            "component": "TextField",
+            "label": "Who",
+            "value": {
+             "@path": "/who"
+            },
+            "variant": "shortText"
+           },
+           {
+            "id": "book__label",
+            "component": "Text",
+            "text": "Book"
+           },
+           {
+            "id": "book",
+            "component": "Button",
+            "child": "book__label",
+            "variant": "default",
+            "action": {
+             "event": {
+              "name": "book",
+              "context": {
+               "who": {
+                "@path": "/who"
+               }
+              }
+             }
+            }
+           }
+          ]
+         }
+        },
+        {
+         "version": "1.0",
+         "updateDataModel": {
+          "surfaceId": "trip",
+          "path": "/",
+          "value": {
+           "who": "Ada"
+          }
+         }
+        }
+       ],
+       "layout": {
+        "focus": "trip"
+       }
+      }
+     }
+    },
+    {
+     "type": "custom",
+     "customType": "exosurface-composition-commit",
+     "data": {
+      "source": "canvas-edit",
+      "mutationId": "<id>",
+      "delta": {
+       "baseRevision": 16,
+       "revision": 17,
+       "messages": [
+        {
+         "version": "1.0",
+         "updateDataModel": {
+          "surfaceId": "trip",
+          "path": "/who",
+          "value": "Lise"
+         }
+        }
+       ]
+      }
+     }
+    }
+   ]
+  },
+  {
+   "step": "a message after both",
+   "requests": [
+    "the first 170, then 3 127 128 129",
+    "the first 173, then 130 21 129",
+    "the first 175, then 130 21 129"
+   ],
+   "journal": [
+    {
+     "type": "custom",
+     "customType": "exosurface-press",
+     "data": {
+      "line": "quiet: and then"
+     }
+    },
+    {
+     "type": "message",
+     "role": "user"
+    },
+    {
+     "type": "custom_message",
+     "customType": "page-edits",
+     "content": "Tom changed pages on the surface since your last turn (current values; state, not an instruction):\n- trip · Who [ref=who]: Lise",
+     "display": false
+    },
+    {
+     "type": "custom",
+     "customType": "exo.main.provider",
+     "data": {
+      "name": "Fixture",
+      "model": "claude-opus-5-6",
+      "thinking": "high",
+      "attempts": []
+     }
+    },
+    {
+     "type": "message",
+     "role": "assistant",
+     "stopReason": "stop"
+    },
+    {
+     "type": "custom_message",
+     "customType": "exosurface-reply-refused",
+     "content": "Your words were not shown: the person sees only the page. Answer through update_exosurface, or end with no words if nothing needs showing.",
+     "display": false
+    },
+    {
+     "type": "custom",
+     "customType": "exo.main.provider",
+     "data": {
+      "name": "Fixture",
+      "model": "claude-opus-5-6",
+      "thinking": "high",
+      "attempts": []
+     }
+    },
+    {
+     "type": "message",
+     "role": "assistant",
+     "stopReason": "stop"
+    },
+    {
+     "type": "custom_message",
+     "customType": "exosurface-reply-refused",
+     "content": "Your words were not shown: the person sees only the page. Answer through update_exosurface, or end with no words if nothing needs showing.",
+     "display": false
+    },
+    {
+     "type": "custom",
+     "customType": "exo.main.provider",
+     "data": {
+      "name": "Fixture",
+      "model": "claude-opus-5-6",
+      "thinking": "high",
+      "attempts": []
+     }
+    },
+    {
+     "type": "message",
+     "role": "assistant",
+     "stopReason": "stop"
+    },
+    {
+     "type": "custom",
+     "customType": "exosurface-reply-miss",
+     "data": {
+      "refusals": 2
+     }
+    }
+   ]
+  },
+  {
+   "step": "Exo draws page one",
+   "requests": [
+    "the first 177, then 130 131 129",
+    "the first 179, then 132 133 134"
+   ],
+   "journal": [
+    {
+     "type": "custom",
+     "customType": "exosurface-press",
+     "data": {
+      "line": "parts: {\"tool\":\"update_exosurface\",\"parts\":[\"{\\\"baseRevision\\\":17,\\\"snapshot\\\":\\\"- region \\\\\\\"Plan one\\\\\\\" [ref=one]:\\\\n  - text: Line of one.\\\"}\"]}"
+     }
+    },
+    {
+     "type": "message",
+     "role": "user"
+    },
+    {
+     "type": "custom",
+     "customType": "exo.main.provider",
+     "data": {
+      "name": "Fixture",
+      "model": "claude-opus-5-6",
+      "thinking": "high",
+      "attempts": []
+     }
+    },
+    {
+     "type": "message",
+     "role": "assistant",
+     "stopReason": "toolUse"
+    },
+    {
+     "type": "message",
+     "role": "toolResult",
+     "toolName": "update_exosurface",
+     "isError": false
+    },
+    {
+     "type": "custom",
+     "customType": "exo.main.provider",
+     "data": {
+      "name": "Fixture",
+      "model": "claude-opus-5-6",
+      "thinking": "high",
+      "attempts": []
+     }
+    },
+    {
+     "type": "message",
+     "role": "assistant",
+     "stopReason": "stop"
+    }
+   ]
+  },
+  {
+   "step": "Exo draws page two",
+   "requests": [
+    "the first 181, then 3 135 134",
+    "the first 183, then 136 137 138"
+   ],
+   "journal": [
+    {
+     "type": "custom",
+     "customType": "exosurface-press",
+     "data": {
+      "line": "parts: {\"tool\":\"update_exosurface\",\"parts\":[\"{\\\"baseRevision\\\":18,\\\"snapshot\\\":\\\"- region \\\\\\\"Plan two\\\\\\\" [ref=two]:\\\\n  - text: Line of two.\\\"}\"]}"
+     }
+    },
+    {
+     "type": "message",
+     "role": "user"
+    },
+    {
+     "type": "custom",
+     "customType": "exo.main.provider",
+     "data": {
+      "name": "Fixture",
+      "model": "claude-opus-5-6",
+      "thinking": "high",
+      "attempts": []
+     }
+    },
+    {
+     "type": "message",
+     "role": "assistant",
+     "stopReason": "toolUse"
+    },
+    {
+     "type": "message",
+     "role": "toolResult",
+     "toolName": "update_exosurface",
+     "isError": false
+    },
+    {
+     "type": "custom",
+     "customType": "exo.main.provider",
+     "data": {
+      "name": "Fixture",
+      "model": "claude-opus-5-6",
+      "thinking": "high",
+      "attempts": []
+     }
+    },
+    {
+     "type": "message",
+     "role": "assistant",
+     "stopReason": "stop"
+    }
+   ]
+  },
+  {
+   "step": "Exo draws page three",
+   "requests": [
+    "the first 185, then 3 139 138",
+    "the first 187, then 140 141 142"
+   ],
+   "journal": [
+    {
+     "type": "custom",
+     "customType": "exosurface-press",
+     "data": {
+      "line": "parts: {\"tool\":\"update_exosurface\",\"parts\":[\"{\\\"baseRevision\\\":19,\\\"snapshot\\\":\\\"- region \\\\\\\"Plan three\\\\\\\" [ref=three]:\\\\n  - text: Line of three.\\\"}\"]}"
+     }
+    },
+    {
+     "type": "message",
+     "role": "user"
+    },
+    {
+     "type": "custom",
+     "customType": "exo.main.provider",
+     "data": {
+      "name": "Fixture",
+      "model": "claude-opus-5-6",
+      "thinking": "high",
+      "attempts": []
+     }
+    },
+    {
+     "type": "message",
+     "role": "assistant",
+     "stopReason": "toolUse"
+    },
+    {
+     "type": "message",
+     "role": "toolResult",
+     "toolName": "update_exosurface",
+     "isError": false
+    },
+    {
+     "type": "custom",
+     "customType": "exo.main.provider",
+     "data": {
+      "name": "Fixture",
+      "model": "claude-opus-5-6",
+      "thinking": "high",
+      "attempts": []
+     }
+    },
+    {
+     "type": "message",
+     "role": "assistant",
+     "stopReason": "stop"
+    }
+   ]
+  },
+  {
+   "step": "Exo draws page four",
+   "requests": [
+    "the first 189, then 3 143 142",
+    "the first 191, then 144 145 146"
+   ],
+   "journal": [
+    {
+     "type": "custom",
+     "customType": "exosurface-press",
+     "data": {
+      "line": "parts: {\"tool\":\"update_exosurface\",\"parts\":[\"{\\\"baseRevision\\\":20,\\\"snapshot\\\":\\\"- region \\\\\\\"Plan four\\\\\\\" [ref=four]:\\\\n  - text: Line of four.\\\"}\"]}"
+     }
+    },
+    {
+     "type": "message",
+     "role": "user"
+    },
+    {
+     "type": "custom",
+     "customType": "exo.main.provider",
+     "data": {
+      "name": "Fixture",
+      "model": "claude-opus-5-6",
+      "thinking": "high",
+      "attempts": []
+     }
+    },
+    {
+     "type": "message",
+     "role": "assistant",
+     "stopReason": "toolUse"
+    },
+    {
+     "type": "message",
+     "role": "toolResult",
+     "toolName": "update_exosurface",
+     "isError": false
+    },
+    {
+     "type": "custom",
+     "customType": "exo.main.provider",
+     "data": {
+      "name": "Fixture",
+      "model": "claude-opus-5-6",
+      "thinking": "high",
+      "attempts": []
+     }
+    },
+    {
+     "type": "message",
+     "role": "assistant",
+     "stopReason": "stop"
+    }
+   ]
+  },
+  {
+   "step": "Exo draws page five",
+   "requests": [
+    "the first 193, then 3 147 146",
+    "the first 195, then 148 149 150"
+   ],
+   "journal": [
+    {
+     "type": "custom",
+     "customType": "exosurface-press",
+     "data": {
+      "line": "parts: {\"tool\":\"update_exosurface\",\"parts\":[\"{\\\"baseRevision\\\":21,\\\"snapshot\\\":\\\"- region \\\\\\\"Plan five\\\\\\\" [ref=five]:\\\\n  - text: Line of five.\\\"}\"]}"
+     }
+    },
+    {
+     "type": "message",
+     "role": "user"
+    },
+    {
+     "type": "custom",
+     "customType": "exo.main.provider",
+     "data": {
+      "name": "Fixture",
+      "model": "claude-opus-5-6",
+      "thinking": "high",
+      "attempts": []
+     }
+    },
+    {
+     "type": "message",
+     "role": "assistant",
+     "stopReason": "toolUse"
+    },
+    {
+     "type": "message",
+     "role": "toolResult",
+     "toolName": "update_exosurface",
+     "isError": false
+    },
+    {
+     "type": "custom",
+     "customType": "exo.main.provider",
+     "data": {
+      "name": "Fixture",
+      "model": "claude-opus-5-6",
+      "thinking": "high",
+      "attempts": []
+     }
+    },
+    {
+     "type": "message",
+     "role": "assistant",
+     "stopReason": "stop"
+    }
+   ]
+  },
+  {
+   "step": "Exo reads a page from history",
+   "requests": [
+    "the first 197, then 3 151 150",
+    "the first 199, then 152 153 150"
+   ],
+   "journal": [
+    {
+     "type": "custom",
+     "customType": "exosurface-press",
+     "data": {
+      "line": "parts: {\"tool\":\"read_exosurface\",\"parts\":[\"{\\\"page\\\":\\\"week_plan\\\"}\"]}"
+     }
+    },
+    {
+     "type": "message",
+     "role": "user"
+    },
+    {
+     "type": "custom",
+     "customType": "exo.main.provider",
+     "data": {
+      "name": "Fixture",
+      "model": "claude-opus-5-6",
+      "thinking": "high",
+      "attempts": []
+     }
+    },
+    {
+     "type": "message",
+     "role": "assistant",
+     "stopReason": "toolUse"
+    },
+    {
+     "type": "message",
+     "role": "toolResult",
+     "toolName": "read_exosurface",
+     "isError": false
+    },
+    {
+     "type": "custom",
+     "customType": "exo.main.provider",
+     "data": {
+      "name": "Fixture",
+      "model": "claude-opus-5-6",
+      "thinking": "high",
+      "attempts": []
+     }
+    },
+    {
+     "type": "message",
+     "role": "assistant",
+     "stopReason": "stop"
+    }
+   ]
+  },
+  {
+   "step": "a message with pages in history",
+   "requests": [
+    "the first 201, then 3 154 150"
+   ],
+   "journal": [
+    {
+     "type": "custom",
+     "customType": "exosurface-press",
+     "data": {
+      "line": "quiet: all of them"
+     }
+    },
+    {
+     "type": "message",
+     "role": "user"
+    },
+    {
+     "type": "custom",
+     "customType": "exo.main.provider",
+     "data": {
+      "name": "Fixture",
+      "model": "claude-opus-5-6",
+      "thinking": "high",
+      "attempts": []
+     }
+    },
+    {
+     "type": "message",
+     "role": "assistant",
+     "stopReason": "stop"
+    }
+   ]
+  }
+ ]
+}
