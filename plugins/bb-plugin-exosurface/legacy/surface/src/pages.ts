@@ -1,9 +1,12 @@
 // Pages (#381): the only holder of page state in the page extension. A change is decided on the current state, kept in the
 // commit store, and only then becomes the state. One function, follow, turns a commit into state, live and read back.
 import {randomUUID} from 'node:crypto';
-import {applyDelta,moduleIds,type Delta,type Snapshot} from './workspace.ts';
-import {archived,versionsOf,type Card,type Source,type Version} from './canvas-history.ts';
-import {planData,type DataRequest} from './canvas-input.ts';
+import {applyDelta,moduleIds,validateSnapshot,type Delta,type Snapshot} from './workspace.ts';
+import {archived,versionAt,versionsOf,type Card,type Source,type Version} from './canvas-history.ts';
+import {admit} from './page-admission.ts';
+import {planData,planRestore,type DataRequest} from './canvas-input.ts';
+import {describeEdits} from './canvas-memory.ts';
+import type {CanvasRestore} from './canvas-client.ts';
 
 /** One page change as a store keeps it: made from `baseRevision`, at `at` (ISO time). `journal`: facts a store keeps beside
  *  it that make no state. A `clear`, or a legacy `checkpoint`, starts over from its snapshot: no version before it reads again. */
@@ -24,8 +27,11 @@ export interface PagesState {
  /** What a view needs to catch up: the last changes of this epoch, bounded. An older view, or one of another epoch, starts from the snapshot. */
  epoch:string;updates:readonly Delta[];
 }
-/** The person's edit, press values or Keep; or a change whose commit its caller has already decided. */
-export type Change=DataRequest|{commit:Commit};
+/** What the person asks for: an edit, press values or Keep; an earlier version brought back, with edits; the page
+ *  a send or press came from (its id) put on stage; the surface cleared. */
+type Asked=DataRequest|{restore:CanvasRestore}|{stage:string}|{clear:true};
+/** `commit`: a change its caller has already decided; transitional (#381). */
+export type Change=Asked|{commit:Commit};
 export type Decision={ok:true;commit:Commit;state:PagesState}|{ok:false;reason:string};
 export interface Pages {
  readonly state:PagesState;
@@ -51,6 +57,27 @@ function follow(held:Held,commit:Commit):Held{
  return {snapshot,versions:[...held.versions,...versionsOf(held.snapshot,snapshot,delta,source,at,cards,retired)],epoch:held.epoch,updates};
 }
 
+/** Decides a change on these pages, keeping nothing: the commit and the surface it makes. Throws the refusal, in the words shown. */
+export function decide({snapshot,versions}:Pick<PagesState,'snapshot'|'versions'>,change:Asked):{commit:Commit;next:Snapshot}{
+ const at=new Date().toISOString();
+ if('restore' in change){
+  const r=change.restore,v=versionAt(versions,r.surfaceId,r.revision);if(!v)throw Error(`No version of ${r.surfaceId} at revision ${String(r.revision)}`);
+  const {delta,next,retired}=planRestore(snapshot,v,r);
+  // What Exo is told on its next turn.
+  const changes=describeEdits(next,r.updates.length?[{messages:r.updates.map(u=>({updateDataModel:{surfaceId:r.surfaceId,path:u.path,value:u.value}}))}]:[]);
+  return {next,commit:{source:'restore',delta,baseRevision:delta.baseRevision,at,retired,journal:{mutationId:r.mutationId,surfaceId:r.surfaceId,fromRevision:v.revision,at:v.at,title:v.title,changes,retired,announced:r.announced===true}}};
+ }
+ if('stage' in change){
+  const focus=change.stage;if(!snapshot||!moduleIds(snapshot).includes(focus))throw Error('The initiating page must be brought back before sending');
+  const {delta,next}=admit(snapshot,{baseRevision:snapshot.revision,revision:snapshot.revision+1,messages:[],layout:{...snapshot.layout,focus,beside:(snapshot.layout?.beside??[]).filter(id=>id!==focus)}});
+  return {next,commit:{source:'stage',delta,baseRevision:delta.baseRevision,at}};
+ }
+ if('clear' in change){const baseRevision=snapshot?.revision??0,next=validateSnapshot({revision:baseRevision+1,messages:[]});return {next,commit:{source:'clear',baseRevision,at,snapshot:next}};}
+ if(!snapshot)throw Error('No pages to change');
+ const {delta,next}=planData(snapshot,change);
+ return {next,commit:{source:change.source,delta,baseRevision:delta.baseRevision,at,journal:{mutationId:change.mutationId}}};
+}
+
 export function openPages(store:CommitStore):Pages{
  const read=(epoch:string=randomUUID())=>stateOf({...store.read().reduce<Held>((held,commit)=>({...follow(held,commit),updates:[]}),{snapshot:null,versions:[],epoch,updates:[]}),epoch});
  let state=read();
@@ -58,13 +85,8 @@ export function openPages(store:CommitStore):Pages{
   if(commit.baseRevision!==state.revision)throw Error(`A page change made from revision ${String(commit.baseRevision)} does not follow revision ${String(state.revision)}`);
   return stateOf(follow(state,commit));
  };
- const decide=(request:DataRequest):Commit=>{
-  if(!state.snapshot)throw Error('No pages to change');
-  const {delta}=planData(state.snapshot,request);
-  return {source:request.source,delta,baseRevision:delta.baseRevision,at:new Date().toISOString(),journal:{mutationId:request.mutationId}};
- };
  const propose=(change:Change):Decision=>{
-  try{const commit='commit' in change?change.commit:decide(change);return {ok:true,commit,state:next(commit)};}
+  try{const commit='commit' in change?change.commit:decide(state,change).commit;return {ok:true,commit,state:next(commit)};}
   catch(e){return {ok:false,reason:e instanceof Error?e.message:String(e)};}
  };
  return {

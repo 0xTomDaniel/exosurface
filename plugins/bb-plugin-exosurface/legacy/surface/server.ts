@@ -1,4 +1,4 @@
-import {planData,planRestore} from './src/canvas-input.ts';
+import {decide} from './src/pages.ts';
 import {validatePrompt} from '../../src/input.ts';
 import { defineRpcContract, type BbPluginApi } from '@get-bb/plugin-sdk';
 import { z } from 'zod';
@@ -160,7 +160,8 @@ export default function plugin(bb:BbPluginApi, registerRpc = bb.rpc.register.bin
     },
     edit:async({threadId,...request})=>{
       const d=deploymentFor(threadId),s=status(d);if(!s.ready||s.streaming||s.preview||!s.workspace)throw Error('busy');
-      planData(s.workspace,{...request,source:'edit'});
+      // Pages' own decision, before the owner is asked; an edit reads no earlier version.
+      decide({snapshot:s.workspace,versions:[]},{...request,source:'edit'});
       await canvasDataViaOwner(threadId,{...request,source:'edit'},ownerHome(d));return {revision:status(d).revision};
     },
     action:async({threadId,revision:asked,rewind,event,actionId,metadata})=>{let revision=asked;
@@ -173,15 +174,15 @@ export default function plugin(bb:BbPluginApi, registerRpc = bb.rpc.register.bin
         // Preflight the ENTIRE restore + input commit + verbatim submission before the first mutation.
         let prospective=s.workspace,restoreRequest:{surfaceId:string;revision:number;updates:{path:string;value?:unknown}[];mutationId:string}|undefined;
         if(rewind){const p=readPending(d),same=p&&p.surface===rewind.surface&&p.revision===rewind.revision;
-          const v=versionAt(history(d),rewind.surface,rewind.revision);if(!v)throw Error('Unknown bring-back version');
+          const versions=history(d);if(!versionAt(versions,rewind.surface,rewind.revision))throw Error('Unknown bring-back version');
           restoreRequest={surfaceId:rewind.surface,revision:rewind.revision,updates:same?p.updates:[],mutationId:randomUUID()};
-          prospective=planRestore(s.workspace,v,restoreRequest).next;
+          prospective=decide({snapshot:s.workspace,versions},{restore:restoreRequest}).next;
         }
         if(!metadata.a2uiClientCapabilities['1.0'].supportedCatalogIds.includes(CATALOG))throw Error('Catalog capability mismatch');
         const a=validateAction(prospective,rewind?prospective.revision:revision,event.action);
         const text=describePress(prospective,a);validatePrompt(text);
         const updates=boundUpdates(prospective,a),mutationId=randomUUID();
-        if(updates.length)planData(prospective,{revision:prospective.revision,surfaceId:a.surfaceId,updates,mutationId,source:'press'});
+        if(updates.length)decide({snapshot:prospective,versions:[]},{revision:prospective.revision,surfaceId:a.surfaceId,updates,mutationId,source:'press'});
         if(restoreRequest){await restoreViaOwner(threadId,restoreRequest,ownerHome(d));rmSync(pendingFile(d),{force:true});bb.realtime.publish('pending-restore',null);s=status(d);revision=s.revision;if(revision!==prospective.revision)throw Error('Bring-back revision changed');}
         const fresh=status(d);if(fresh.revision!==revision||fresh.streaming||claimed.get(d.threadId??d.name)===revision)throw new Error('Page action already pending or stale');
         claimed.set(d.threadId??d.name,revision);
