@@ -1,5 +1,5 @@
-// Runs in its own Node process with OPTCHAT_HOME set by the caller (src/system.ts), because OptChat resolves its data
-// home from the environment at call time. Uses only OptChat's own exported profile API (src/profiles.ts, v0.15.3):
+// Runs in its own Node process with OPTCHAT_HOME set by the caller (legacy/primary/src/canonical-system.ts and
+// thread-profiles.ts), because OptChat resolves its data home from the environment at call time. Uses only OptChat's own exported profile API (src/profiles.ts, v0.15.3):
 // createProfile, profilePath, loadConfig, saveConfig. No file formats are written by hand here, and nothing creates
 // active-memory.json: OptChat writes that pointer itself (only for imports); a fresh profile has none.
 //

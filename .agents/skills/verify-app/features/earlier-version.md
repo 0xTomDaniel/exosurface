@@ -13,7 +13,7 @@ Drive criterion: `page-messages#acceptance-earlier-version-opens`
 
 ## Sub-features
 
-- `earlier-pages` One scenario for three criteria (feature files `earlier-pages`, `earlier-version`, `stored-untouched`, one evidence record each): opens "Lisbon trip" from the page history, reads its heading elements, bold runs, paragraph, note, table cells and text field value; renders the "Packing plan" card at revision 3 (changed at 3 and 4), opens it, reads the status marker and the page text; then checks every stored `update_exosurface` result line of the recording is still in the journal byte for byte, and opens the owner page store's file at each of its four recorded v0.9.1 versions (`readPages`).
+- `earlier-pages` One scenario for three criteria (feature files `earlier-pages`, `earlier-version`, `stored-untouched`, one evidence record each): opens "Lisbon trip" from the page history, reads its heading elements, bold runs, paragraph, note, table cells and text field value; renders the "Packing plan" card at revision 3 (changed at 3 and 4), opens it, reads the status marker and the page text; then checks every stored `update_exosurface` result line of the recording is still in the journal byte for byte, opens each of the five stored v0.9.1 versions through the server's `surfaceAt` (A2UI 1.0, the page text written out by hand in `test/earlier-pages.ts` `VERSIONS`), and checks the journal lines again.
 
 ## Driving it with verify-app
 

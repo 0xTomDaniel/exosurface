@@ -5,7 +5,7 @@ import { fileURLToPath } from 'node:url';
 mkdirSync(new URL('dist/', import.meta.url), { recursive: true });
 for (const name of readdirSync(new URL('src/', import.meta.url)).filter(n => n.endsWith('.ts'))) {
   const source = readFileSync(new URL(`src/${name}`, import.meta.url), 'utf8');
-  writeFileSync(new URL(`dist/${name === 'owner-service.ts' ? 'first-run-shell-owner-service.js' : name.replace(/\.ts$/, '.js')}`, import.meta.url), stripTypeScriptTypes(source, { mode: 'transform' }).replace(/(['"])(\.\/[^'"\n]+)\.ts\1/g, '$1$2.js$1'));
+  writeFileSync(new URL(`dist/${name.replace(/\.ts$/, '.js')}`, import.meta.url), stripTypeScriptTypes(source, { mode: 'transform' }).replace(/(['"])(\.\/[^'"\n]+)\.ts\1/g, '$1$2.js$1'));
 }
 // The one pre-storage check of page messages (src/page-schema.ts) carries its validator, Exo's catalog and the published
 // A2UI 1.0 schema files: bundled whole, so the relocatable owner modules still import nothing outside dist. The compaction

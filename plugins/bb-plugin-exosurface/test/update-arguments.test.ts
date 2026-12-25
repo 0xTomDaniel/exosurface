@@ -1,5 +1,5 @@
-// #108: update_exosurface argument-format errors reach Exo in plain words, on both registrations (the release owner's
-// legacy surface extension and the fresh-owner page tools). The boundary is the one Pi runs a call through: its own
+// #108: update_exosurface argument-format errors reach Exo in plain words, on the release owner's
+// surface extension. The boundary is the one Pi runs a call through: its own
 // validateToolArguments (pinned pi-coding-agent's pi-ai), then execute; a throw from either is the text Exo receives.
 import { required } from './required.ts';
 import { test } from 'node:test';
@@ -38,17 +38,6 @@ function assertPlain(text: string, args: object, argument: RegExp, accepts: RegE
   assert.ok(!text.includes(JSON.stringify(args)) && !text.includes(JSON.stringify(args, null, 2)), `echoed arguments: ${text}`);
   assert.match(text, argument); assert.match(text, accepts);
 }
-
-void test('fresh-owner page tools: each format error reaches Exo in plain words; well-formed draw and edit save', async t => {
-  const state = mkdtempSync(join(tmpdir(), 'exo-args-')); fixtureCleanup(t, state);
-  process.env["EXO_PAGE_STATE"] = state;
-  const tools = new Map<string, Tool>();
-  (await import('../src/page-tools.ts')).default({ registerTool: (tool: Tool) => tools.set(tool.name, tool) });
-  const tool = required(tools.get('update_exosurface'), "Expected tools.get('update_exosurface') to be non-null");
-  for (const [name, args, argument, accepts] of cases('surface', { mutationId: 'bad' })) await t.test(name, async () => assertPlain(await call(tool, args), args, argument, accepts));
-  assert.equal(await call(tool, { baseRevision: '0', mutationId: 'draw', snapshot }), 'Pages saved at revision 1.');
-  assert.equal(await call(tool, { baseRevision: 1, mutationId: 'edit', edits: [{ surface: 'week', ref: 'title', op: 'replace', lines: '- heading "Plan" [ref=title]' }] }), 'Pages saved at revision 2.');
-});
 
 void test('release owner surface extension: each format error reaches Exo in plain words; a well-formed draw saves', async t => {
   const root = mkdtempSync(join(tmpdir(), 'exo-args-')); fixtureCleanup(t, root);
