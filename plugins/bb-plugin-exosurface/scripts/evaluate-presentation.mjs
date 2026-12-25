@@ -1,10 +1,10 @@
-#!/usr/bin/env -S node --experimental-transform-types
+#!/usr/bin/env node
 // One installed retained-owner case per invocation. Not a canonical gate or a
 // quality judge. Reuses the existing CDP/public-RPC proof and test wait/reap tools.
 // Provision the disposable BB/owner/Chrome and fixture-only presentation-capture
 // extension first. No servers, auth, profile creation or model fallback here.
 // Example (from plugin):
-// node --experimental-transform-types scripts/evaluate-presentation.mjs \
+// node scripts/evaluate-presentation.mjs \
 //   --root /tmp/PRIVATE --origin http://127.0.0.1:PORT --cdp http://127.0.0.1:CDP \
 //   --bb-cli /absolute/bb.js --thread THREAD --case status --phase before \
 //   --out /absolute/artifacts --provider openai --model gpt-6.2-sol --thinking medium \

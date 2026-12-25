@@ -385,7 +385,7 @@ export async function installedFixture(options: FixtureOptions = {}) {
   mkdirSync(join(optchat, 'src'), { recursive: true });
   writeFileSync(join(optchat, 'package.json'), JSON.stringify({ name: 'pi-optchat', version: '0.15.3', type: 'module', pi: { extensions: ['./src/index.js'] } }));
   if (options.optchat === 'pinned') {
-    // Copied out of node_modules: src/optchat-init.ts imports profiles.ts with Node's type stripping, which skips node_modules.
+    // Copied, not linked: the fixture adds its model and entry beside OptChat's own source.
     cpSync(join(PINNED_OPTCHAT, 'src'), join(optchat, 'src'), { recursive: true });
     writeFileSync(join(optchat, 'src', 'model.js'), FAKE_OPTCHAT);
     writeFileSync(join(optchat, 'src', 'fixture.ts'), "import model from './model.js';import optchat from './index.ts';\nexport default async function fixture(pi: never){model(pi,true);await optchat(pi);}\n");
@@ -457,7 +457,7 @@ const childEnv = (f: Fixture) => ({ EXO_CONFIG: f.config, HOME: f.root, TMPDIR: 
 
 /** The release owner as launchd runs it, from source. Resolves once it reports ready. */
 export async function owner(f: Fixture, keys: Record<string,string> = {}) {
-  const child = reaped(spawn(process.execPath, [...PARENT_WATCH, '--experimental-transform-types', '--no-warnings', join(PLUGIN, 'legacy/primary/release-owner.ts')], { cwd: f.vault, env: { ...childEnv(f), ...keys }, stdio: ['ignore', 'pipe', 'pipe'] }));
+  const child = reaped(spawn(process.execPath, [...PARENT_WATCH, '--no-warnings', join(PLUGIN, 'legacy/primary/release-owner.ts')], { cwd: f.vault, env: { ...childEnv(f), ...keys }, stdio: ['ignore', 'pipe', 'pipe'] }));
   let errors = ''; required(child.stderr, "Expected child.stderr to be non-null").on('data', (b: Buffer) => { errors += b.toString(); });
   const state = join(f.home, 'owner', 'state.json'), ready = () => existsSync(state) && ownerState.parse(JSON.parse(readFileSync(state, 'utf8'))).ready === true;
   await settled(() => child.exitCode !== null || ready(), 15000, 25);
@@ -474,7 +474,7 @@ export interface BridgeLine { at: number; value: z.infer<typeof bridgeMessage>; 
 /** host.ts (package.json bb.host) as BB runs it: a child process speaking JSON-RPC lines on stdio. */
 export function bridge(f: Fixture) {
   const shim = `import{createInterface}from'node:readline';const{handleLine}=await import(${JSON.stringify(pathToFileURL(join(PLUGIN, 'host.ts')).href)});for await(const line of createInterface({input:process.stdin}))handleLine(line);`;
-  const child: ChildProcess = reaped(spawn(process.execPath, [...PARENT_WATCH, '--experimental-transform-types', '--no-warnings', '--input-type=module', '-e', shim], { cwd: f.vault, env: childEnv(f), stdio: ['pipe', 'pipe', 'pipe'] }));
+  const child: ChildProcess = reaped(spawn(process.execPath, [...PARENT_WATCH, '--no-warnings', '--input-type=module', '-e', shim], { cwd: f.vault, env: childEnv(f), stdio: ['pipe', 'pipe', 'pipe'] }));
   const t0 = Date.now(), lines: BridgeLine[] = [], providers = new Map<string, string>(); let buffer = '', errors = '', id = 0;
   required(child.stdout, "Expected child.stdout to be non-null").setEncoding('utf8'); required(child.stderr, "Expected child.stderr to be non-null").on('data', (b: Buffer) => { errors += b.toString(); });
   // As BB does when a turn ends (the bridge's turn.boundary), the thread goes idle: thread.idle to the plugin's listeners.

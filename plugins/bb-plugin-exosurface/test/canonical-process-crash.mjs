@@ -34,9 +34,10 @@ if (process.argv[3] === '--worker') {
   for (let i = 0; i < cases.length; i++) {
     const scenario = cases[i], base = join(directory, 'c' + i); mkdirSync(base, { recursive: true });
     const run = mode => {
+      /** @type {Record<string, string | undefined> & { HOME: string }} */
       const env = { HOME: join(base, 'h'), TMPDIR: root + '/tmp', PATH: process.env["PATH"], NODE_OPTIONS: process.env["NODE_OPTIONS"], PROOF_ROOT: root, PROOF_PI_CLI: process.env["PROOF_PI_CLI"], PROOF_CASE_ROOT: base, PROOF_ALLOW_PI: '1', PROOF_PROFILE_DIR: join(base, 'o/profiles/exo-optchat'), ...(mode === 'crash' && scenario === 'profile-api-no-receipt' ? { PROOF_CRASH_PROFILE_API: '1', PROOF_PHASE_FILE: join(base, 'phase.json') } : {}) };
       mkdirSync(env.HOME, { recursive: true });
-      const child = spawn(process.execPath, ['--experimental-transform-types', join(plugin, 'test/canonical-process-crash.mjs'), plugin, '--worker', scenario, mode], { cwd: base, env, stdio: ['ignore', 'pipe', 'pipe'] });
+      const child = spawn(process.execPath, [join(plugin, 'test/canonical-process-crash.mjs'), plugin, '--worker', scenario, mode], { cwd: base, env, stdio: ['ignore', 'pipe', 'pipe'] });
       const done = new Promise(resolve => child.once('exit', (code, signal) => resolve({ code, signal }))); let stdout = '', stderr = '';
       child.stdout.on('data', chunk => { stdout += chunk; }); child.stderr.on('data', chunk => { stderr += chunk; });
       return { child, done, capture: () => ({ stdout, stderr }) };
