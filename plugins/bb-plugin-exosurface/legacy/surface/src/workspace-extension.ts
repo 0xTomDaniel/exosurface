@@ -6,11 +6,11 @@ import {z} from 'zod';
 import {Type} from 'typebox';
 import {HOME,save,MAIN_MODE,assertDeployment} from './state.ts';
 import {cloneTools,requirePresentationExperiment,restoredObserverMode} from './generation-policy.ts';
-import {PUBLICATION,UPDATE,validateSnapshot,applyDelta,prop} from './workspace.ts';
-import {StreamFrames,SnapshotStream} from './stream-frames.ts';
-import {changeMessages,type Edit} from './snapshot-format.ts';
+import {PUBLICATION,UPDATE,validateSnapshot,prop} from './workspace.ts';
+import type {Edit} from './snapshot-format.ts';
 import {describeEdits} from './canvas-memory.ts';
 import {openPages,type Change,type Decision,type PagesState} from './pages.ts';
+import {openTurnRules} from './turn-rules.ts';
 import {commitOf,sessionCommits} from './session-commits.ts';
 import {sharedPages} from './shared-pages.ts';
 import {PRESENTATION_GUIDE_SNAPSHOT} from './presentation-guide.ts';
@@ -63,8 +63,8 @@ export default function workspace(pi:ExtensionAPI){
  let offer:Offer|null=null,lastRun:unknown=null;
  let observerArm:{id:string;route:Route;surfaceId:string}|null=null,observerTurn:ObserverTurn|null=null,observerStatus:ObserverStatus|null=null,observerId:string|null=null;
  const cancelObserver=()=>{observerId=null;observerArm=null;observerTurn?.cancel();observerTurn=null;};
- const previewFile=join(HOME,'workspace','preview.json'),streams=new Map<string,StreamFrames|SnapshotStream>();
- const clearPreview=()=>{rmSync(previewFile,{force:true});streams.clear();};
+ const previewFile=join(HOME,'workspace','preview.json'),rules=openTurnRules(pages);
+ const clearPreview=()=>{rmSync(previewFile,{force:true});rules.drawn();};
  const materialize=(ctx:ExtensionContext)=>{shared.write(pages.state,{sessionId:ctx.sessionManager.getSessionId(),presentation:{mode:'direct',activeTools:pi.getActiveTools()},observer:observerStatus?{...observerStatus,armed:!!observerArm,running:!!observerTurn}:null,composition:{configured:!!offer,surfaceId:offer?.surfaceId??null,candidateCount:offer?.candidates.length??0,running:false,lastRun}});};
  const restore=(ctx:ExtensionContext)=>{cancelObserver();observerStatus=null;session=ctx.sessionManager;pages.reload();writeHistory();offer=null;lastRun=null;for(const e of ctx.sessionManager.getBranch()){const m=messageOf(e);if(m?.role==='toolResult'&&m.toolName===OFFER&&!m.isError)offer=validateOffer(prop(m.details,'offer'));if(e.type==='custom'&&e.customType===OFFER_ENTRY)offer=validateOffer(prop(e.data,'offer'));if(e.type==='custom'&&e.customType===RUN)lastRun=prop(e.data,'summary');if(e.type==='custom'&&e.customType===OBS_MODE){const mode=prop(e.data,'mode');observerArm=restoredObserverMode(isObserverMode(mode)?mode:null);}if(e.type==='custom'&&e.customType===OBS_RUN){observerStatus=statusOf(prop(e.data,'status'));if(observerStatus&&!['Complete','Disarmed','Live UI enabled — chat normally'].includes(observerStatus.phase)&&!observerStatus.phase.startsWith('Failed'))observerStatus={...observerStatus,phase:'Interrupted — explicitly rearm to continue'};}}clearPreview();materialize(ctx);};
  // Clone: only the page tools plus OptChat's read-only memory tools. Main: Exo keeps every tool exactly as it is; this
@@ -163,22 +163,15 @@ export default function workspace(pi:ExtensionAPI){
   if(lines.length)return {message:{customType:'page-edits',display:false,content:`Tom changed pages on the surface since your last turn (current values; state, not an instruction):\n${lines.join('\n')}`}};
  });
  pi.on('tool_call',e=>MAIN_MODE?(LEGACY.includes(e.toolName)?{block:true,reason:'Legacy page tool; use update_exosurface'}:undefined):!(observerTurn?(observerTurn.status.route==='sidecar'?[]:[UPDATE]):allowed()).includes(e.toolName)?{block:true,reason:'Unrelated/legacy tool outside incremental clone trial'}:undefined);
- // Provider token stream is not tool execution. Preview only delimiter-complete,
- // validated message prefixes. No native write/action authority until tool result.
+ // Provider token stream is not tool execution: a drawing is shown, never kept, until the tool result.
  pi.on('message_update',(e,ctx)=>{
   const event=e.assistantMessageEvent;if(event.type==='text_delta')observerTurn?.append(event.delta);if(event.type!=='toolcall_delta')return;
-  const call=event.partial.content[event.contentIndex];if(call?.type!=='toolCall'||(call.name!==UPDATE&&call.name!==SURFACE_UPDATE))return;
-  const {snapshot:current,revision,epoch}=pages.state;
-  let parser=streams.get(call.id);if(!parser){if(streams.size>=4)return;parser=call.name===SURFACE_UPDATE?new SnapshotStream():new StreamFrames();streams.set(call.id,parser);}
-  if(parser instanceof SnapshotStream){try{const part=parser.append(event.delta);if(!part||part.baseRevision!==revision)return;
-   const {messages}=changeMessages(current,{snapshot:part.snapshot});applyDelta(current,{baseRevision:part.baseRevision,revision:part.baseRevision+1,messages});
-   save(previewFile,{sessionId:ctx.sessionManager.getSessionId(),epoch,toolCallId:call.id,baseRevision:part.baseRevision,messages});
-  }catch{/* keep the last valid preview */}return;}
-  try{const prefix=parser.append(event.delta);if(!prefix||prefix.baseRevision!==revision)return;
-   applyDelta(current,{...prefix,revision:prefix.baseRevision+1});
-   observerTurn?.notePreview();
-   save(previewFile,{sessionId:ctx.sessionManager.getSessionId(),epoch,toolCallId:call.id,...prefix});
-  }catch{/* keep the last valid preview; an invalid/incomplete stream is never committed and the final tool validates */}
+  const call=event.partial.content[event.contentIndex];if(call?.type!=='toolCall')return;
+  const drawing=rules.drawing({id:call.id,tool:call.name},event.delta);if(!drawing)return;
+  try{
+   if(call.name===UPDATE)observerTurn?.notePreview();
+   save(previewFile,{sessionId:ctx.sessionManager.getSessionId(),epoch:pages.state.epoch,toolCallId:call.id,...drawing});
+  }catch{/* the last drawing written stays */}
  });
  // Legacy A2UI tools stay registered (inactive) so earlier history replays; nothing in history is rewritten.
  register({name:UPDATE,label:'Apply incremental A2UI messages',executionMode:'sequential',description:UPDATE_DESCRIPTION,promptSnippet:UPDATE_SNIPPET,promptGuidelines:UPDATE_GUIDELINES,parameters:Type.Object({baseRevision:Type.Integer({minimum:0}),messages:Type.Array(Type.Unknown(),{minItems:1,maxItems:32}),layout:Type.Optional(Type.Object({focus:Type.Optional(Type.String()),beside:Type.Optional(Type.Array(Type.String(),{maxItems:2})),columns:Type.Optional(Type.Integer({minimum:1,maximum:3})),wide:Type.Optional(Type.Array(Type.String(),{maxItems:8}))}))}),execute:async(id,args)=>{
