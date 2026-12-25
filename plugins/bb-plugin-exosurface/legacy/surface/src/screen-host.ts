@@ -20,6 +20,17 @@ export interface ScreenHost{
  send(threadId:string,text:string,page?:string):Promise<void>;
  /** One page's edited inputs, or the page kept, on the revision the screen holds; no message to Exo. */
  edit(threadId:string,revision:number,change:PageEdit):Promise<void>;
+ /** The person's surfaces, as the sidebar and the title show them. */
+ surfaces:{
+  /** Home first, then every other, most recently active first. */
+  list():Promise<SurfaceRow[]>;
+  /** Hears, until the returned call, each time the list may read differently; `named` when the host says which surface got which name. */
+  onChange(heard:(named?:Named)=>void):()=>void;
+  /** A new surface; its thread. */
+  create():Promise<string>;
+  /** The name as the host stored it. */
+  rename(threadId:string,name:string):Promise<Named>;
+ };
 }
 /** `refresh`: ask now, not at the next turn of the clock. After `stop` nothing more is heard. */
 export interface Following{refresh():void;stop():void}
@@ -27,6 +38,8 @@ export interface PageNow{threadId:string|null;ready:boolean;streaming:boolean;de
 /** The person's latest message, and Exo's answer to it: while it works one line of what it does, then the words it ended with. */
 export interface Turn{working:boolean;said:string;words:string;activity?:string|undefined}
 export interface PageEdit{surfaceId:string;updates:{path:string;value:unknown}[];keep?:true}
+export interface Named{threadId:string;title:string}
+export interface SurfaceRow extends Named{home:boolean}
 type Cursor=z.infer<typeof cursorSchema>;
 /** The host the app entry picked. */
 export const ScreenHostContext=createContext<ScreenHost|null>(null);

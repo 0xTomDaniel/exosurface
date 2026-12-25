@@ -5,7 +5,7 @@ import {useRpc,useRealtime,type PluginRpcResult} from '@get-bb/plugin-sdk/app';
 import type {rpcContract} from '../../../server';
 import {deliverySchema} from './delivery';
 import {CATALOGS,type PressAction} from './workspace';
-import {ScreenHostContext,type ScreenHost} from './screen-host';
+import {ScreenHostContext,type Named,type ScreenHost} from './screen-host';
 type Rpc=ReturnType<typeof useRpc<typeof rpcContract>>;
 type Channel='surface-main'|'surface-thread';
 // A realtime signal: a page state or an error; on surface-thread it names its thread.
@@ -15,6 +15,7 @@ export const pressCall=(action:PressAction)=>({event:{version:'1.0' as const,act
 function bbHost(rpc:()=>Rpc){
  const follows=new Set<{channel:Channel;surface:string|undefined;pushed:(payload:unknown)=>void;failed:(message:string)=>void}>();
  const following=(channel:Channel,payload:unknown)=>[...follows].filter(f=>f.channel===channel&&(!f.surface||(payload as Signal)?.threadId===f.surface));
+ const listening=new Set<(named?:Named)=>void>();
  const host:ScreenHost={
   followPage(surface,have,on){
    let stopped=false,timer:ReturnType<typeof setTimeout>|undefined,inFlight=false,again=false,pushes=0;
@@ -43,8 +44,18 @@ function bbHost(rpc:()=>Rpc){
   async press(threadId,revision,action){return (await rpc().call('action',{threadId,revision,...pressCall(action)})).accepted;},
   async send(threadId,text,page){await rpc().call('exo_send',{threadId,text,...(page?{page}:{})});},
   async edit(threadId,revision,change){await rpc().call('edit',{threadId,revision,...change,mutationId:crypto.randomUUID()});},
+  surfaces:{
+   async list(){return (await rpc().call('thread_list',null)).threads;},
+   onChange(heard){listening.add(heard);return()=>{listening.delete(heard);};},
+   async create(){return (await rpc().call('thread_new',null)).threadId;},
+   rename(threadId,name){return rpc().call('thread_rename',{threadId,name});},
+  },
  };
  return {host,
+  /** A surface named (from its first message, #82, or by the person): the signal carries the name. A malformed one still counts as a change. */
+  named(payload:unknown){const v=payload as {threadId?:unknown;title?:unknown}|null|undefined,named=typeof v?.threadId==='string'&&typeof v.title==='string'?{threadId:v.threadId,title:v.title}:undefined;for(const heard of listening)heard(named);},
+  /** A send, a press, or a turn Exo finished moves its surface up (N9). */
+  moved(){for(const heard of listening)heard();},
   pushed(channel:Channel,payload:unknown){for(const f of following(channel,payload))f.pushed(payload);},
   failed(channel:Channel,payload:unknown){const message:unknown=(payload as Signal)?.message??'Workspace stream failed';for(const f of following(channel,payload))f.failed(String(message));}};
 }
@@ -57,5 +68,7 @@ export function BbScreenHost({children}:{children:ReactNode}){
  useRealtime('surface-main-error',v=>{bb.failed('surface-main',v);});
  useRealtime('surface-thread',v=>{bb.pushed('surface-thread',v);});
  useRealtime('surface-thread-error',v=>{bb.failed('surface-thread',v);});
+ useRealtime('surface-names',v=>{bb.named(v);});
+ useRealtime('surface-activity',()=>{bb.moved();});
  return <ScreenHostContext.Provider value={bb.host}>{children}</ScreenHostContext.Provider>;
 }

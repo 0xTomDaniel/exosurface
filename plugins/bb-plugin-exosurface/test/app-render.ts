@@ -48,8 +48,11 @@ export async function renderedApp(options: { window?: JSDOM } = {}): Promise<{
   kit: typeof import('@get-bb/plugin-sdk/testing/app') & {
     testing: typeof import('@testing-library/react');
     app: typeof import('../app.tsx').default;
+    /** Parts of the screen on their own, for a test that gives them a host itself (test/memory-host.ts). */
+    createElement: typeof import('react').createElement;
+    ScreenHostContext: typeof import('../legacy/surface/src/screen-host.ts').ScreenHostContext;
+    ThreadSidebar: typeof import('../legacy/surface/src/thread-sidebar.tsx').ThreadSidebar;
     exoTurn: typeof import('../legacy/surface/src/exo-turn.tsx');
-    screenHost: typeof import('../legacy/surface/src/screen-host.ts');
   };
   app: Awaited<ReturnType<typeof import('@get-bb/plugin-sdk/testing/app').loadPluginApp>>;
   window: JSDOM;
@@ -68,7 +71,7 @@ export async function renderedApp(options: { window?: JSDOM } = {}): Promise<{
   if (!g.CSS) g.CSS = { supports: () => false, escape: (s: string) => s };
   const out = mkdtempSync(join(tmpdir(), 'exo-app-'));
   try {
-    const entry = `export * from ${JSON.stringify(join(modules, '@get-bb/plugin-sdk/dist/testing/app.js'))};export * as testing from ${JSON.stringify(join(modules, '@testing-library/react/dist/index.js'))};export {default as app} from ${JSON.stringify(join(PLUGIN, 'app.tsx'))};export * as exoTurn from ${JSON.stringify(join(PLUGIN, 'legacy/surface/src/exo-turn.tsx'))};export * as screenHost from ${JSON.stringify(join(PLUGIN, 'legacy/surface/src/screen-host.ts'))};`;
+    const entry = `export * from ${JSON.stringify(join(modules, '@get-bb/plugin-sdk/dist/testing/app.js'))};export * as testing from ${JSON.stringify(join(modules, '@testing-library/react/dist/index.js'))};export {default as app} from ${JSON.stringify(join(PLUGIN, 'app.tsx'))};export {createElement} from 'react';export {ScreenHostContext} from ${JSON.stringify(join(PLUGIN, 'legacy/surface/src/screen-host.ts'))};export {ThreadSidebar} from ${JSON.stringify(join(PLUGIN, 'legacy/surface/src/thread-sidebar.tsx'))};export * as exoTurn from ${JSON.stringify(join(PLUGIN, 'legacy/surface/src/exo-turn.tsx'))};`;
     await build({ stdin: { contents: entry, resolveDir: PLUGIN, loader: 'js' }, bundle: true, format: 'esm', platform: 'node', outfile: join(out, 'app.mjs'), jsx: 'automatic', logLevel: 'silent',
       loader: { '.css': 'text' }, external: ['jsdom'],
       // React's act queues its tasks on a new MessageChannel in this bundle (its Node setImmediate lookup fails here) and never

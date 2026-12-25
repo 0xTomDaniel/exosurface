@@ -15,7 +15,7 @@ import { ASK, EXPECTED, WORDS, marked, read } from './exo-block-markdown.ts';
 const memory = memoryHost('primary', validateSnapshot({ revision: 1, messages: [] }));
 const { kit, close } = await renderedApp(), { act, fireEvent, render } = kit.testing;
 const { ExoBlock, SurfaceInput } = kit.exoTurn;
-const view = render(createElement(kit.screenHost.ScreenHostContext.Provider, { value: memory.host },
+const view = render(createElement(kit.ScreenHostContext.Provider, { value: memory.host },
   createElement(ExoBlock, { threadId: 'primary' }), createElement(SurfaceInput, { threadId: 'primary' })));
 after(() => { view.unmount(); close(); });
 

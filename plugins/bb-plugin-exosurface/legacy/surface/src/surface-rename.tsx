@@ -1,20 +1,19 @@
 // The person's rename of a surface (#83, spec N5, N7, S12; story "I can rename it any time"), one for every place it starts:
 // the sidebar's rows and the title at the top. Any surface but Home; a double-click or the pencil turns the name into a text
-// field; Enter saves through thread_rename, Escape or leaving the field cancels, a refusal shows and keeps the field open.
+// field; Enter saves, Escape or leaving the field cancels, a refusal shows and keeps the field open.
 // The pencil shows faintly at rest and fully on hover or keyboard focus, from this file's own stylesheet (renameStyle): no
 // hover media query, as BB's host Tailwind wraps group-hover: in @media (hover:hover), which never matches on a Chromium that
 // finds no pointer it calls a mouse (an xrdp session's "Mouse" device, owner walkthrough of PR #91).
 import {useRef,useState} from 'react';
-import {useRpc} from '@get-bb/plugin-sdk/app';
-import type {rpcContract} from '../../primary/server';
+import {useScreenHost} from './screen-host';
 
-/** Rename state for one place renaming starts. `onSaved` gets the name the server stored. */
+/** Rename state for one place renaming starts. `onSaved` gets the name the host stored. */
 export function useRename(onSaved:(threadId:string,title:string)=>void|Promise<unknown>){
- const rpc=useRpc<typeof rpcContract>();
+ const{surfaces}=useScreenHost();
  const[editing,setEditing]=useState<string|null>(null),[draft,setDraft]=useState(''),[error,setError]=useState(''),saving=useRef(false);
  const start=(threadId:string,title:string)=>{setEditing(threadId);setDraft(title);setError('');};
  const cancel=()=>{setEditing(null);setError('');},leave=()=>{if(!saving.current)setEditing(null);};
- const save=async()=>{if(editing===null||saving.current)return;saving.current=true;setError('');try{const saved=await rpc.call('thread_rename',{threadId:editing,name:draft});setEditing(null);await onSaved(saved.threadId,saved.title);}catch(e){setError(String(e));}finally{saving.current=false;}};
+ const save=async()=>{if(editing===null||saving.current)return;saving.current=true;setError('');try{const saved=await surfaces.rename(editing,draft);setEditing(null);await onSaved(saved.threadId,saved.title);}catch(e){setError(String(e));}finally{saving.current=false;}};
  return {editing,draft,setDraft,error,start,cancel,leave,save};
 }
 export type Rename=ReturnType<typeof useRename>;
