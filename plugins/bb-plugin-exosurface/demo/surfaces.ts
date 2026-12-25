@@ -923,8 +923,8 @@ async function badArguments() {
   try {
     let raw = 0;
     for (const [i, [name, args]] of calls.entries()) {
-      host.send('primary', `call: ${JSON.stringify(args)}`);
-      await until(`the result of ${name}`, () => results().length === i + 1 && host.deltas('primary').filter(d => d.kind === 'turn.boundary').length === i + 1);
+      const asked = host.send('primary', `call: ${JSON.stringify(args)}`);
+      await until(`the result of ${name}`, () => results().length === i + 1 && host.ended(asked));
       const r = results()[i], text = required(r, "Expected demo element or value").content.map(c => c.text).join('');
       const isRaw = /Validation failed|Received arguments/.test(text); raw += isRaw ? 1 : 0;
       console.log(`${required(name, "Expected demo element or value").padEnd(20)} ${required(r, "Expected demo element or value").isError ? 'error ' : 'saved '} ${isRaw ? 'RAW SCHEMA TEXT ' : ''}${JSON.stringify(text)}`);
@@ -977,8 +977,8 @@ async function activityLine() {
 async function activityBlock() {
   const f = await liveFixture();
   // #297: after its steps Exo answers on a page (the scripted model, test/mock-bb.ts) and ends with no words.
-  const answer = 'Beds along the south fence';
-  writeFileSync(join(f.optchatHome, 'answers.json'), JSON.stringify({ 'steps: garden': `page: Garden note |  | ${answer}` }));
+  const answer = 'Beds along the south fence', asked = 'when do I water them?', dusk = 'Water at dusk';
+  writeFileSync(join(f.optchatHome, 'answers.json'), JSON.stringify({ 'steps: garden': `page: Garden note |  | ${answer}`, [asked]: `note garden_note: ${dusk} | ` }));
   const ownerProcess = await owner(f), host = bridge(f);
   f.provider.deliver = (threadId, text) => { host.send(threadId, text); };
   const t0 = Date.now(), at = () => `${String(Date.now() - t0).padStart(6)}ms`;
@@ -1006,6 +1006,21 @@ async function activityBlock() {
     console.log(`${at()}  turn ended: activity line: ${survived ? 'STILL SHOWN' : 'none'}; page in view carries the answer (${JSON.stringify(answer)}): ${carried ? 'yes' : 'NO'}; closing words: ${after ? JSON.stringify(after) : 'none'}`);
     if (new Set(lines).size < 2) throw new Error(`activity-block failed: the line never changed (${String(lines.length)} line(s))`);
     if (survived || !carried || after !== '') throw new Error('activity-block failed: the line survived the turn, or the page does not carry the answer');
+    // #418: a message whose turn cannot start. BB hands it over while another turn runs, and Exo refuses it.
+    const say = async (message: string) => {
+      await until('the input', () => !!input() && !control(input()).disabled);
+      fireEvent.change(required(input(), 'the input'), { target: { value: message } }); fireEvent.click(view.getByRole('button', { name: 'Send' }));
+      await until(`${message} taken`, () => f.sends.at(-1)?.input[0]?.text === message);
+      console.log(`${at()}  sent: ${JSON.stringify(message)}`);
+    };
+    await say('hold: quiet: count the beds'); await until('Exo at work', async () => (await f.rpc.workspace({ deployment: 'main', cursor: null })).streaming);
+    await say('quiet: and the hedge?');
+    await until('the refusal', () => host.deltas('primary').some(d => d.kind === 'item.textClose' && d.text?.startsWith('[Rejected]') === true));
+    line(); f.release(f.setup.profile);
+    await until('the block to stop saying Exo works', () => !status()); line();
+    console.log(`${at()}  the second message's turn could not start; the Exo block says Exo works: no`);
+    await say(asked); await until('the answer to the next message', () => !status() && page().includes(dusk));
+    console.log(`${at()}  next message answered on the page: ${JSON.stringify(dusk)}`);
   } finally {
     view.unmount(); close();
     const pis = f.piRuns().map(r => r.pid); for (const pid of pis) reapOnExit(pid);
@@ -1225,6 +1240,14 @@ async function pressBubble() {
     console.log(`reply  ${JSON.stringify(required(reply(), "Expected demo element or value").textContent)}  (${below ? 'below the bubble' : 'NOT below the bubble'}, ${plain ? 'plain text, no box' : 'IN A BOX'})`);
     console.log(`bubble equals the button's label ${JSON.stringify(label)}: ${bubble === label ? 'yes' : 'NO'}`);
     if (!(bubble === label && right && below && plain)) throw new Error('press-bubble failed');
+    // #414: Exo answered without changing the page; the same button, with the same value, goes in and is answered again.
+    const drawn = (await f.rpc.workspace({ deployment: 'main', cursor: null })).revision, asked = modelRequests(f).length, sent = f.sends.length;
+    await until('Exo idle', async () => !(await f.rpc.workspace({ deployment: 'main', cursor: null })).streaming && !required(book(), 'the button').closest('[inert]'));
+    fireEvent.click(required(book(), 'the button'));
+    await until('Exo\'s answer to the second press', async () => { const now = await f.rpc.exo_block({ threadId: 'primary' }); return f.sends.length === sent + 1 && modelRequests(f).length > asked && !now.working && now.said === label && now.words.includes('Ada') && !(await f.rpc.workspace({ deployment: 'main', cursor: null })).streaming; });
+    const refusal = main()?.querySelector('[role="alert"]')?.textContent, kept = (await f.rpc.workspace({ deployment: 'main', cursor: null })).revision;
+    console.log(`pressed again, the page unchanged since (revision ${String(drawn)}, then ${String(kept)}): ${refusal ? `REFUSED ${JSON.stringify(refusal)}` : 'answered again'}`);
+    if (refusal || kept !== drawn) throw new Error('press-bubble failed: the second press');
   } finally {
     view.unmount(); close();
     // The bridge, the owner and the Pi the owner started, each seen gone by a wall-clock deadline before the fixture is
