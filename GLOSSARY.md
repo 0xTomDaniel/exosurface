@@ -94,6 +94,40 @@ _Avoid_: folders, projects
 The person marking a surface done for now: it leaves Needs you and keeps its place in the tree.
 _Avoid_: archive, close, delete
 
+## Shared pages, in Pi Roam
+
+**Shared page**:
+A page in Pi Roam: one page of blocks that people and Exo both make, edit and talk on, with no chat beside it. It stays when the topic moves. Specified in [shared page](docs/specs/shared-page.spec.html).
+_Avoid_: canvas, whiteboard, document, board
+
+**Exo circle**:
+The round button on a shared page that opens an input to Exo. What is sent there lands on the page.
+_Avoid_: orb, chat button, composer
+
+**Round**:
+One go of Exo at a shared page, from picking up a finished change to its last change in response.
+_Avoid_: turn (a surface's activity records those), run
+
+**Response**:
+Everything Exo does on a shared page for one cause, such as a comment, a line or an edit, wherever on the page it does it.
+_Avoid_: answer (there is no block that only holds an answer), reply (a comment in a thread), batch
+
+**Mark**:
+What shows on a block that Exo added, changed or moved in its latest round.
+_Avoid_: highlight, badge
+
+**Keep** (a block):
+Protecting a block from Exo: its words and place on the first press, its value too on the second. The kept blocks of a page are its template.
+_Avoid_: lock, pin, template block
+
+**Kept group**:
+Several blocks kept with one press, as one shape: their words, order and columns.
+_Avoid_: cluster, template
+
+**Thread** (on a block):
+One comment on a block and its replies, open until someone resolves it.
+_Avoid_: chat
+
 ## Pages over time
 
 **Activity**:

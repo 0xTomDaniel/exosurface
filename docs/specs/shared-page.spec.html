@@ -1,0 +1,275 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Shared page: one page of blocks the person and Exo both edit - Exosurface spec</title>
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="./.style/spec.css">
+<script defer src="./.viz/runtime.js"></script>
+</head>
+<body>
+<article class="spec" data-spec-version="1" data-spec-contract="shaped-sections-v1">
+
+<header data-anchor="header">
+<h1 data-anchor="title">Shared page: one page of blocks the person and Exo both edit</h1>
+<p class="lede" data-anchor="context">In Pi Roam, a surface's pages are shared pages: pages of blocks that people and Exo edit together, with no chat beside them.
+Whatever a person can do on the page Exo can do too, except where a block is kept.
+Exo's changes apply at once, marked and reversible, and everything passing hangs on the block it is about (<a href="../adr/0007-talk-on-one-shared-page.md">ADR 0007</a>).</p>
+<p data-anchor="vocabulary">Vocabulary follows the glossary: shared page, block, ref, round, response, mark, keep, kept group, thread, Exo circle, surface, version, snapshot format.
+Exosurface in BB is <a href="./pages-and-activity.spec.html">pages and activity</a>.</p>
+</header>
+
+<section data-spec-section="user-stories" data-anchor="user-stories" id="user-stories">
+<h2>User stories</h2>
+<p data-user-story data-anchor="story-one-place" data-user-facing="true" data-guided-journey="no">As a person, everything Exo and I say or do about my work happens on the page itself, so there is one place to look and no chat beside it.</p>
+<p data-user-story data-anchor="story-edit" data-user-facing="true" data-guided-journey="no">As a person, I type, move and arrange the blocks of a page as freely as in a notes app, so the page is mine to shape.</p>
+<p data-user-story data-anchor="story-exo-changes" data-user-facing="true" data-guided-journey="no">As a person, Exo changes the page without asking first, and I see each change and can reverse it in one press, so Exo is quick and I stay in control.</p>
+<p data-user-story data-anchor="story-response" data-user-facing="true" data-guided-journey="no">As a person, I can tell what each of Exo's changes responds to, so changes scattered over a page still make sense together.</p>
+<p data-user-story data-anchor="story-keep" data-user-facing="true" data-guided-journey="no">As a person, I keep the parts of a page that should still be there tomorrow, so Exo and I refill the page without losing its shape.</p>
+<p data-user-story data-anchor="story-comments" data-user-facing="true" data-guided-journey="no">As a person, I talk with Exo about one block right under it, so passing talk never becomes part of the page.</p>
+<p data-user-story data-anchor="story-presence" data-user-facing="true" data-guided-journey="no">As a person, I see where Exo is on the page and what it is doing, and it never moves me while I type, so working beside it feels calm.</p>
+<p data-user-story data-anchor="story-pages" data-user-facing="true" data-guided-journey="no">As a person, I make a page whenever I want one, and a surface holds several, so work lasts as long as I need it.</p>
+<p data-user-story data-anchor="story-people" data-user-facing="true" data-guided-journey="no">As a person sharing a page with other people, we all edit at once and nobody's words are lost, so we can work on it together.</p>
+<p data-user-story data-anchor="story-exo" data-user-facing="false">As Exo, I receive each finished change once, with the page around it, and I read and write the page in the snapshot format, so I respond to what the person meant.</p>
+</section>
+
+<section data-spec-section="acceptance" data-acceptance-scope="traceability" data-anchor="acceptance" id="acceptance">
+<h2>Acceptance criteria</h2>
+<p data-acceptance-criterion data-anchor="acceptance-no-chat" data-story="story-one-place"><span data-acceptance-scenario>Given a person with a shared page, When the person opens the page,</span> <span data-acceptance-observable>Then the page shows its blocks and the Exo circle, and shows no chat column, no transcript and no message box.</span></p>
+<p data-acceptance-criterion data-anchor="acceptance-ask-opens" data-story="story-one-place"><span data-acceptance-scenario>Given a person on a shared page with nothing selected, When the person presses the Exo circle,</span> <span data-acceptance-observable>Then an input opens at the circle and says what the words will be about.</span></p>
+<p data-acceptance-criterion data-anchor="acceptance-ask-on-block" data-story="story-one-place story-comments"><span data-acceptance-scenario>Given a person on a shared page, When the person places the cursor in a block, then presses the Exo circle, then types a question and sends it,</span> <span data-acceptance-observable>Then the question shows as a comment under that block.</span></p>
+<p data-acceptance-criterion data-anchor="acceptance-ask-on-page" data-story="story-one-place"><span data-acceptance-scenario>Given a person on a shared page with the cursor in no block, When the person presses the Exo circle, then types a request and sends it,</span> <span data-acceptance-observable>Then the request shows as a line on the page, in the part of the page in view.</span></p>
+<p data-acceptance-criterion data-anchor="acceptance-mention" data-story="story-one-place story-comments"><span data-acceptance-scenario>Given a person on a shared page, When the person types @Exo and a request at the end of a line that already has words, then presses Enter,</span> <span data-acceptance-observable>Then the line shows its own words only, and the request shows as a comment on it.</span></p>
+<p data-acceptance-criterion data-anchor="acceptance-look-starts" data-story="story-one-place story-exo"><span data-acceptance-scenario>Given a person on a shared page, When the person changes a line, then places the cursor in another line,</span> <span data-acceptance-observable>Then within five seconds the page says Exo is looking at the change.</span></p>
+<p data-acceptance-criterion data-anchor="acceptance-look-waits" data-story="story-one-place"><span data-acceptance-scenario>Given a person on a shared page, When the person types a line that stops in the middle of a sentence, then types nothing for five seconds,</span> <span data-acceptance-observable>Then the page says it is waiting for the person to finish.</span></p>
+<p data-acceptance-criterion data-anchor="acceptance-look-nothing" data-story="story-one-place story-presence"><span data-acceptance-scenario>Given a person on a shared page, When the person makes a change Exo has nothing to add to, then waits until Exo has looked,</span> <span data-acceptance-observable>Then the page says Exo had nothing to add, and no block carries a new mark.</span></p>
+<p data-acceptance-criterion data-anchor="acceptance-pause" data-story="story-one-place story-presence"><span data-acceptance-scenario>Given a person on a shared page, When the person presses Pause Exo, then changes a line and places the cursor in another,</span> <span data-acceptance-observable>Then the page says Exo is paused, and no block carries a new mark.</span></p>
+<p data-acceptance-criterion data-anchor="acceptance-insert" data-story="story-edit"><span data-acceptance-scenario>Given a person on a shared page with an empty line, When the person types a slash in it, then picks a heading from the list,</span> <span data-acceptance-observable>Then the line is a heading with the cursor in it.</span></p>
+<p data-acceptance-criterion data-anchor="acceptance-drag" data-story="story-edit"><span data-acceptance-scenario>Given a person on a shared page with several lines, When the person drags a line between two others,</span> <span data-acceptance-observable>Then the line shows between those two.</span></p>
+<p data-acceptance-criterion data-anchor="acceptance-columns" data-story="story-edit"><span data-acceptance-scenario>Given a person on a shared page with two lines, When the person drags one line to the right edge of the other,</span> <span data-acceptance-observable>Then the two lines show side by side in columns.</span></p>
+<p data-acceptance-criterion data-anchor="acceptance-columns-close" data-story="story-edit"><span data-acceptance-scenario>Given a person on a shared page with two columns, one of them holding a single line, When the person drags that line out below the columns,</span> <span data-acceptance-observable>Then the other column's lines show at the page's full width.</span></p>
+<p data-acceptance-criterion data-anchor="acceptance-section" data-story="story-edit"><span data-acceptance-scenario>Given a person on a shared page with a heading and three lines under it, When the person drags the heading below another section,</span> <span data-acceptance-observable>Then the heading shows there with the same three lines under it, in the same order.</span></p>
+<p data-acceptance-criterion data-anchor="acceptance-item" data-story="story-edit story-comments"><span data-acceptance-scenario>Given a person on a shared page with a timeline of four steps, When the person drags its second step below its third, then comments on the step dragged,</span> <span data-acceptance-observable>Then the timeline shows the steps in the new order, and the comment shows on the step dragged.</span></p>
+<p data-acceptance-criterion data-anchor="acceptance-added" data-story="story-exo-changes"><span data-acceptance-scenario>Given a person on a shared page, When the person asks Exo to add a line, then waits until Exo finishes,</span> <span data-acceptance-observable>Then the new line shows with Exo's mark and Remove, and nothing on the page asks the person to accept it.</span></p>
+<p data-acceptance-criterion data-anchor="acceptance-changed" data-story="story-exo-changes"><span data-acceptance-scenario>Given a person on a shared page with a line that is not kept, When the person asks Exo to change its words, then waits until Exo finishes,</span> <span data-acceptance-observable>Then the line shows its new words with Exo's mark, what it said before, and Change back.</span></p>
+<p data-acceptance-criterion data-anchor="acceptance-change-back" data-story="story-exo-changes"><span data-acceptance-scenario>Given a person on a shared page with a line Exo changed in its latest round, When the person presses Change back on it,</span> <span data-acceptance-observable>Then the line shows what it said before, with no mark.</span></p>
+<p data-acceptance-criterion data-anchor="acceptance-removed" data-story="story-exo-changes"><span data-acceptance-scenario>Given a person on a shared page with a line that is not kept, When the person asks Exo to remove it, then waits until Exo finishes,</span> <span data-acceptance-observable>Then a faint line shows where it was, saying Exo removed it, with Put back.</span></p>
+<p data-acceptance-criterion data-anchor="acceptance-put-back" data-story="story-exo-changes"><span data-acceptance-scenario>Given a person on a shared page with a line that Exo removed, and that had two comments, When the person presses Put back, then opens the line's comments,</span> <span data-acceptance-observable>Then the line shows where it was, with both comments.</span></p>
+<p data-acceptance-criterion data-anchor="acceptance-moved" data-story="story-exo-changes"><span data-acceptance-scenario>Given a person on a shared page with a line that is not kept, When the person asks Exo to move it to another section, then waits until Exo finishes,</span> <span data-acceptance-observable>Then the line shows in the other section with Exo's mark, saying it was moved, with Move back.</span></p>
+<p data-acceptance-criterion data-anchor="acceptance-request-goes" data-story="story-exo-changes story-one-place"><span data-acceptance-scenario>Given a person on a shared page, When the person writes a request as a line, then waits until Exo has done it,</span> <span data-acceptance-observable>Then the request shows as removed by Exo, with Put back, and the page shows what Exo did.</span></p>
+<p data-acceptance-criterion data-anchor="acceptance-marks-clear" data-story="story-exo-changes"><span data-acceptance-scenario>Given a person on a shared page with marks from Exo's latest round, When the person asks Exo for another change, then waits until Exo finishes,</span> <span data-acceptance-observable>Then only the blocks of the new round carry Exo's mark.</span></p>
+<p data-acceptance-criterion data-anchor="acceptance-two-responses" data-story="story-response"><span data-acceptance-scenario>Given a person on a shared page, When the person comments on two lines, then waits until Exo has responded to both in one round,</span> <span data-acceptance-observable>Then the page shows two responses, each naming the comment it responds to, and each can be taken back by itself.</span></p>
+<p data-acceptance-criterion data-anchor="acceptance-response-again" data-story="story-response"><span data-acceptance-scenario>Given a person on a shared page with a comment Exo responded to in an earlier round, by changing two blocks elsewhere on the page, When the person opens that comment, then presses its response,</span> <span data-acceptance-observable>Then both changed blocks show as part of that response, wherever they are on the page.</span></p>
+<p data-acceptance-criterion data-anchor="acceptance-removed-list" data-story="story-exo-changes story-comments"><span data-acceptance-scenario>Given a person on a shared page with a block with comments that Exo removed in an earlier round, When the person opens Removed, then opens that block's comments,</span> <span data-acceptance-observable>Then the block's words and every comment on it can be read, and Put back is offered.</span></p>
+<p data-acceptance-criterion data-anchor="acceptance-keep" data-story="story-keep"><span data-acceptance-scenario>Given a person on a shared page with a line that is not kept, When the person presses Keep in the line's menu,</span> <span data-acceptance-observable>Then the line shows as kept.</span></p>
+<p data-acceptance-criterion data-anchor="acceptance-keep-refused" data-story="story-keep story-exo"><span data-acceptance-scenario>Given Exo on a shared page with a kept line, When Exo tries to change its words, then to move it, then to remove it,</span> <span data-acceptance-observable>Then the page stays as it was, and each time Exo is told the line is kept and what it may still do; no screen shows it.</span></p>
+<p data-acceptance-criterion data-anchor="acceptance-keep-value" data-story="story-keep"><span data-acceptance-scenario>Given a person on a shared page with a kept time, When the person asks Exo to move that time by an hour, then waits until Exo finishes,</span> <span data-acceptance-observable>Then the new time shows with Exo's mark, beside the same words, and the line is still kept.</span></p>
+<p data-acceptance-criterion data-anchor="acceptance-keep-locked" data-story="story-keep story-exo"><span data-acceptance-scenario>Given Exo on a shared page with an amount kept with its value, When Exo tries to change the amount,</span> <span data-acceptance-observable>Then the amount stays as it was, and Exo is told its value is kept too; no screen shows it.</span></p>
+<p data-acceptance-criterion data-anchor="acceptance-keep-heading" data-story="story-keep"><span data-acceptance-scenario>Given a person on a shared page with a kept heading over a line that is not kept, When the person asks Exo to change that line, then waits until Exo finishes,</span> <span data-acceptance-observable>Then the changed line shows under the same heading, still kept.</span></p>
+<p data-acceptance-criterion data-anchor="acceptance-keep-person" data-story="story-keep"><span data-acceptance-scenario>Given a person on a shared page with a kept line, When the person edits its words,</span> <span data-acceptance-observable>Then the line shows the new words and is still kept.</span></p>
+<p data-acceptance-criterion data-anchor="acceptance-keep-no-delete" data-story="story-keep"><span data-acceptance-scenario>Given a person on a shared page with a kept line, When the person places the cursor at its start, then presses Backspace,</span> <span data-acceptance-observable>Then the line is still there, and the page says a kept block cannot be removed.</span></p>
+<p data-acceptance-criterion data-anchor="acceptance-keep-exo" data-story="story-keep"><span data-acceptance-scenario>Given a person on a shared page with a line Exo kept, When the person presses Stop keeping in the line's menu,</span> <span data-acceptance-observable>Then the line shows as not kept.</span></p>
+<p data-acceptance-criterion data-anchor="acceptance-keep-exo-lift" data-story="story-keep story-exo"><span data-acceptance-scenario>Given Exo on a shared page with a line a person kept, When Exo tries to lift the keep,</span> <span data-acceptance-observable>Then the line is still kept, and Exo is told a person kept it; no screen shows it.</span></p>
+<p data-acceptance-criterion data-anchor="acceptance-keep-several" data-story="story-keep"><span data-acceptance-scenario>Given a person on a shared page with a heading and three lines under it, When the person selects all four blocks, then presses Keep once,</span> <span data-acceptance-observable>Then the four blocks show as one kept group.</span></p>
+<p data-acceptance-criterion data-anchor="acceptance-keep-fill" data-story="story-keep"><span data-acceptance-scenario>Given a person on a shared page with a kept group that holds an empty line, When the person asks Exo to fill it in, then waits until Exo finishes,</span> <span data-acceptance-observable>Then Exo's words show in that line with Exo's mark, and the group is still kept.</span></p>
+<p data-acceptance-criterion data-anchor="acceptance-keep-copy" data-story="story-keep"><span data-acceptance-scenario>Given a person on a shared page with a kept group whose open lines are filled in, When the person presses Make a blank copy,</span> <span data-acceptance-observable>Then a copy shows below it, with the same kept words, order and columns and with its open lines empty, and the first group is as it was.</span></p>
+<p data-acceptance-criterion data-anchor="acceptance-clear" data-story="story-keep"><span data-acceptance-scenario>Given a person on a shared page with kept headings and lines that are not kept, When the person presses Clear all but kept,</span> <span data-acceptance-observable>Then the page shows only the kept blocks, and offers to put the others back.</span></p>
+<p data-acceptance-criterion data-anchor="acceptance-comments-open" data-story="story-comments"><span data-acceptance-scenario>Given a person on a shared page with a commented line in one of two columns, When the person opens the line's comments,</span> <span data-acceptance-observable>Then they show under the whole row, set in from the page's edge, and the line they are about is outlined.</span></p>
+<p data-acceptance-criterion data-anchor="acceptance-resolve-one" data-story="story-comments"><span data-acceptance-scenario>Given a person on a shared page with a block that has two open threads, When the person opens its comments, then resolves one thread,</span> <span data-acceptance-observable>Then that thread shows as one resolved line in its place, and the other stays open.</span></p>
+<p data-acceptance-criterion data-anchor="acceptance-resolve-last" data-story="story-comments"><span data-acceptance-scenario>Given a person on a shared page with a block that has one open thread, When the person opens its comments, then resolves the thread,</span> <span data-acceptance-observable>Then the comments close, and the block is unchanged.</span></p>
+<p data-acceptance-criterion data-anchor="acceptance-reopen" data-story="story-comments"><span data-acceptance-scenario>Given a person on a shared page with a block that has a resolved thread, When the person opens its comments, then presses the resolved line,</span> <span data-acceptance-observable>Then the whole thread shows, with Reopen.</span></p>
+<p data-acceptance-criterion data-anchor="acceptance-comment-opens" data-story="story-comments"><span data-acceptance-scenario>Given a person on a shared page with no comments open, When Exo comments on a block in view,</span> <span data-acceptance-observable>Then the comment opens by itself and shows as unread.</span></p>
+<p data-acceptance-criterion data-anchor="acceptance-comment-waits" data-story="story-comments story-presence"><span data-acceptance-scenario>Given a person on a shared page reading a comment on one block, When Exo comments on another block,</span> <span data-acceptance-observable>Then the first comment is still open, and the other block shows an unread comment.</span></p>
+<p data-acceptance-criterion data-anchor="acceptance-draft" data-story="story-comments"><span data-acceptance-scenario>Given a person on a shared page, When the person types a comment without sending it, then presses elsewhere on the page,</span> <span data-acceptance-observable>Then the comments close, and the block shows that it holds a draft.</span></p>
+<p data-acceptance-criterion data-anchor="acceptance-cursor-rests" data-story="story-presence"><span data-acceptance-scenario>Given a person with a shared page Exo last worked on an hour ago, When the person opens the page,</span> <span data-acceptance-observable>Then Exo's cursor shows, faded, at the block it last worked on.</span></p>
+<p data-acceptance-criterion data-anchor="acceptance-cursor-reads" data-story="story-presence"><span data-acceptance-scenario>Given a person on a shared page, When the person comments on a line, then waits until Exo starts on it,</span> <span data-acceptance-observable>Then Exo's cursor shows at that line and says it is reading.</span></p>
+<p data-acceptance-criterion data-anchor="acceptance-typing-still" data-story="story-presence"><span data-acceptance-scenario>Given a person typing in a line of a shared page, When Exo adds two lines above it,</span> <span data-acceptance-observable>Then the person's cursor is at the same place in the same line, and that line has not moved on the screen.</span></p>
+<p data-acceptance-criterion data-anchor="acceptance-words-play" data-story="story-presence"><span data-acceptance-scenario>Given a person on a shared page, When the person asks Exo for a paragraph, then waits until its first words show,</span> <span data-acceptance-observable>Then the whole paragraph shows within two seconds.</span></p>
+<p data-acceptance-criterion data-anchor="acceptance-find-exo" data-story="story-presence"><span data-acceptance-scenario>Given a person on a long shared page with Exo's cursor out of view, When the person presses Find Exo,</span> <span data-acceptance-observable>Then the block Exo is on is in view.</span></p>
+<p data-acceptance-criterion data-anchor="acceptance-new-page-session" data-story="story-pages"><span data-acceptance-scenario>Given a person in Pi Roam, When the person presses New page in the sidebar,</span> <span data-acceptance-observable>Then a new surface opens with one blank page, ready to type in.</span></p>
+<p data-acceptance-criterion data-anchor="acceptance-new-page-here" data-story="story-pages"><span data-acceptance-scenario>Given a person on a surface with one shared page, When the person adds a page to the surface,</span> <span data-acceptance-observable>Then the new blank page is in view, and the surface lists both pages.</span></p>
+<p data-acceptance-criterion data-anchor="acceptance-page-lasts" data-story="story-pages"><span data-acceptance-scenario>Given a person on a surface with a shared page about one topic, When the person asks Exo about another topic on a new page, then opens the surface's list of pages,</span> <span data-acceptance-observable>Then the list holds both pages.</span></p>
+<p data-acceptance-criterion data-anchor="acceptance-two-type" data-story="story-people"><span data-acceptance-scenario>Given two people with the cursor in the same line of a shared page, When one types a word at its start while the other types a word at its end,</span> <span data-acceptance-observable>Then both people see the line with both words.</span></p>
+<p data-acceptance-criterion data-anchor="acceptance-person-wins" data-story="story-people story-exo-changes"><span data-acceptance-scenario>Given a person changing a time on a shared page, When Exo changes the same time before the person has finished,</span> <span data-acceptance-observable>Then the line shows the person's time, and Exo's shows beside it as a suggestion.</span></p>
+<p data-acceptance-criterion data-anchor="acceptance-unread-each" data-story="story-people story-comments"><span data-acceptance-scenario>Given two people on a shared page with a new comment, When one of them opens the comment,</span> <span data-acceptance-observable>Then the block still shows an unread comment to the other.</span></p>
+<p data-acceptance-criterion data-anchor="acceptance-large-page" data-story="story-edit story-presence"><span data-acceptance-scenario>Given a person on a shared page of two hundred blocks (a fixture must be added to provide it), When the person types a sentence in the middle of it,</span> <span data-acceptance-observable>Then each letter shows as it is typed, and the cursor stays in the line.</span></p>
+<p data-acceptance-criterion data-anchor="acceptance-told-once" data-story="story-exo"><span data-acceptance-scenario>Given Exo on a shared page, When a person finishes a change to a line,</span> <span data-acceptance-observable>Then Exo receives that change once, with the line before and after and the page's outline; no screen shows it.</span></p>
+<p data-acceptance-criterion data-anchor="acceptance-told-reversed" data-story="story-exo story-exo-changes"><span data-acceptance-scenario>Given Exo on a shared page, When a person reverses one of Exo's changes, then finishes another change,</span> <span data-acceptance-observable>Then Exo receives the reversal with that change; no screen shows it.</span></p>
+<p data-acceptance-criterion data-anchor="acceptance-round-trip" data-story="story-exo"><span data-acceptance-scenario>Given Exo on a shared page with columns, a timeline, a kept group and comments, When Exo reads the page and writes the same snapshot back,</span> <span data-acceptance-observable>Then every block shows the same content in the same place, with its ref, its keep and its comments; no screen shows it.</span></p>
+<p data-acceptance-criterion data-anchor="acceptance-stored" data-story="story-exo"><span data-acceptance-scenario>Given a person on a shared page, When the person moves a block, then types in another,</span> <span data-acceptance-observable>Then the version stored is A2UI 1.0, valid against Exo's catalog, and holds nothing about keeps, comments or responses; no screen shows it.</span></p>
+</section>
+
+<section data-spec-section="modular-boundaries" data-anchor="modular-boundaries" id="modular-boundaries">
+<h2>Modular boundaries</h2>
+<p data-modular-boundary data-anchor="boundary-pages"><span data-boundary-responsibility>Pages own a shared page's blocks: their refs, words, values, order, columns, keeps and versions, and how edits made at the same time come together.</span> <span data-boundary-seam>Caller-facing seam: the edits a person or Exo makes to blocks by ref, each accepted or refused with a reason, and the page as it now is.</span> <span data-boundary-dependency>Dependency direction: self-contained; pages depend on page messages for the form a version is stored in, and on no host.</span> <span data-boundary-scope>Observable scope: what a page shows, what a keep protects, and the page's versions.</span></p>
+<p data-modular-boundary data-anchor="boundary-changes"><span data-boundary-responsibility>Changes own what Exo did in each round: the blocks added, changed, moved and removed, the response each belongs to, and how each is reversed.</span> <span data-boundary-seam>Caller-facing seam: a round's changes in, marks and responses out, and one call to reverse a change, a response or a round.</span> <span data-boundary-dependency>Dependency direction: self-contained; changes depend on pages, and pages do not depend on changes.</span> <span data-boundary-scope>Observable scope: Exo's marks, responses, and the list of removed blocks.</span></p>
+<p data-modular-boundary data-anchor="boundary-threads"><span data-boundary-responsibility>Threads own the comments on each block, which are resolved, who has read what, and each person's unsent drafts.</span> <span data-boundary-seam>Caller-facing seam: add, resolve and reopen on a block's ref, and what is unread for one person.</span> <span data-boundary-dependency>Dependency direction: self-contained; threads depend on pages for refs only, and pages do not depend on threads.</span> <span data-boundary-scope>Observable scope: the comments under a block and its unread count.</span></p>
+<p data-modular-boundary data-anchor="boundary-loop"><span data-boundary-responsibility>The loop owns when a change is finished, what Exo is told about it, and that Exo looks at one thing at a time.</span> <span data-boundary-seam>Caller-facing seam: finished changes, comments and presses in, one request for Exo out.</span> <span data-boundary-dependency>Dependency direction: self-contained; the loop depends on changes and threads, and asks the host interface to run Exo's turn.</span> <span data-boundary-scope>Observable scope: when Exo looks, and what the page says about it.</span></p>
+<p data-modular-boundary data-anchor="boundary-presence"><span data-boundary-responsibility>Presence owns where Exo is on a page, what it is doing there, and playing its words back.</span> <span data-boundary-seam>Caller-facing seam: the block Exo is on and whether it is reading, writing or resting.</span> <span data-boundary-dependency>Dependency direction: self-contained; presence depends on pages for refs only.</span> <span data-boundary-scope>Observable scope: Exo's cursor, Find Exo, and how new words appear.</span></p>
+<p data-modular-boundary data-anchor="boundary-host"><span data-boundary-responsibility>The host interface owns what these modules need from the product they run in: running Exo's turn, storing, who each person is, and updates between open pages.</span> <span data-boundary-seam>Caller-facing seam: one interface with an adapter for Pi Roam and an adapter for BB; it holds only what both need.</span> <span data-boundary-dependency>Dependency direction: external provider, Pi Roam or BB; the modules above depend on the interface and on neither product.</span> <span data-boundary-scope>Observable scope: none of its own: a page behaves the same however its host does these things.</span></p>
+<p data-anchor="boundaries-page-messages">How a page is stored, read and drawn belongs to <a href="./page-messages.spec.html#modular-boundaries">page messages</a>, the same on both hosts.</p>
+</section>
+
+<section data-anchor="talking" id="talking">
+<h2>Talking on the page</h2>
+<figure data-anchor="round-path">
+<h3 data-anchor="round-path-heading">One round, from a person's change to a page they can still reverse</h3>
+<div class="rail-wrap"><div class="rail" data-anchor="round-rail">
+<div data-anchor="rail-change"><span class="n">1 CHANGE</span>A person edits, comments, or asks at the Exo circle.</div>
+<div data-anchor="rail-finished"><span class="n">2 FINISHED</span>The page waits until the thought is finished, then Exo looks once.</div>
+<div data-anchor="rail-respond"><span class="n">3 RESPOND</span>Exo changes and comments on blocks wherever they belong, or has nothing to add.</div>
+<div data-anchor="rail-stand"><span class="n">4 STAND</span>Each change stands, marked, unless the person reverses it.</div>
+</div></div>
+<figcaption data-anchor="round-path-caption">Nothing in a round waits for the person to accept it.</figcaption>
+</figure>
+<div class="clauses" data-anchor="talking-clauses">
+<p class="clause" data-anchor="talk-one-place"><span class="clause-id">T1</span> A shared page is the only place to talk with Exo about it: it has no chat column, no transcript and no message box that is always open.</p>
+<p class="clause" data-anchor="talk-circle"><span class="clause-id">T2</span> The Exo circle opens an input, and so does its keyboard shortcut. What is sent there lands on the page, and the circle keeps no history.</p>
+<p class="clause" data-anchor="talk-lands"><span class="clause-id">T3</span> Words sent from the circle become a comment on the block the person was in, else a line on the page in the part in view. The input says which before sending, and the person can switch to the whole page.</p>
+<p class="clause" data-anchor="talk-mention"><span class="clause-id">T4</span> @Exo with a request at the end of a line sends the request as a comment on that line, and leaves the line's own words.</p>
+<p class="clause" data-anchor="talk-finished"><span class="clause-id">T5</span> Exo looks when a change is finished: the person has left the line, or paused after a whole thought. A line that breaks off mid-sentence is not finished, and an empty line that only moved is no change.</p>
+<p class="clause" data-anchor="talk-nothing"><span class="clause-id">T6</span> Exo may have nothing to add. The page says so, and nothing else on it changes.</p>
+<p class="clause" data-anchor="talk-pause"><span class="clause-id">T7</span> While Exo is paused, the page says so, and Exo responds only when asked.</p>
+<p class="clause" data-anchor="talk-idle"><span class="clause-id">T8</span> The circle shows when Exo is working, and does nothing when Exo is idle.</p>
+<p class="clause" data-anchor="talk-no-answer-type"><span class="clause-id">T9</span> Exo responds with ordinary blocks and comments, whichever show it best; there is no block that exists only to hold an answer. What Exo needs from the person it asks for with a page's own inputs and buttons.</p>
+<p class="clause" data-anchor="talk-closed"><span class="clause-id">T10</span> Exo finishes a round it has started when nobody has the page open.</p>
+</div>
+</section>
+
+<section data-anchor="blocks" id="blocks">
+<h2>Blocks</h2>
+<div class="clauses" data-anchor="blocks-clauses">
+<p class="clause" data-anchor="block-everything"><span class="clause-id">K1</span> Everything on a shared page is a block: it can be dragged, commented on, kept and removed, and it can sit in a column.</p>
+<p class="clause" data-anchor="block-ref"><span class="clause-id">K2</span> A block has one ref from the moment it is made: moving it, editing it, removing it and putting it back never change its ref, and another block's edits never do.</p>
+<p class="clause" data-anchor="block-items"><span class="clause-id">K3</span> A bullet, a step of a timeline and a row of a table are blocks of their own, each with its own ref.</p>
+<p class="clause" data-anchor="block-section"><span class="clause-id">K4</span> Dragging a heading moves its section: the heading and the blocks under it, down to the next heading of the same level or higher.</p>
+<p class="clause" data-anchor="block-columns"><span class="clause-id">K5</span> Dragging a block to the side of another makes columns. When one column is left, its blocks go back to the page's full width.</p>
+<p class="clause" data-anchor="block-priority"><span class="clause-id">K6</span> A block can be tagged High, Medium or Low. Sorting a list by priority puts high first, then medium, untagged and low; changing a tag later moves nothing.</p>
+<p class="clause" data-anchor="block-catalog"><span class="clause-id">K7</span> Which blocks a page can hold is <a href="./page-messages.spec.html#catalog">Exo's catalog</a>, and how many is a <a href="./page-bounds.spec.html">page bound</a>, set so that a page used for weeks fits.</p>
+</div>
+</section>
+
+<section data-anchor="changes" id="changes">
+<h2>Exo's changes</h2>
+<div class="table-scroll" data-anchor="change-kinds-wrap">
+<table data-anchor="change-kinds"><caption>How each of Exo's changes shows and is reversed</caption>
+<thead><tr><th>Exo</th><th>The page shows</th><th>Reversed by</th></tr></thead>
+<tbody>
+<tr data-anchor="change-added"><td>Adds a block</td><td>The block, with Exo's mark</td><td>Remove</td></tr>
+<tr data-anchor="change-changed"><td>Changes a block</td><td>The new version with Exo's mark, and what it said before</td><td>Change back</td></tr>
+<tr data-anchor="change-moved"><td>Moves a block</td><td>The block in its new place with Exo's mark, saying it was moved</td><td>Move back</td></tr>
+<tr data-anchor="change-removed"><td>Removes a block</td><td>A faint line where it was, saying what Exo removed</td><td>Put back</td></tr>
+</tbody>
+</table>
+</div>
+<div class="clauses" data-anchor="changes-clauses">
+<p class="clause" data-anchor="change-at-once"><span class="clause-id">X1</span> Exo's changes apply at once. The page never asks the person to accept one.</p>
+<p class="clause" data-anchor="change-marked"><span class="clause-id">X2</span> Exo's mark shows what Exo did in its latest round, and clears when its next round changes the page. The faint line of a removed block goes with it.</p>
+<p class="clause" data-anchor="change-why"><span class="clause-id">X3</span> Exo can say in a few words why it made a change; they show beside the mark.</p>
+<p class="clause" data-anchor="change-response"><span class="clause-id">X4</span> All that Exo does for one cause is one response: blocks added, changed, moved, removed and commented on, wherever they are. The cause is a comment, a line or an edit, and a round can hold several responses.</p>
+<p class="clause" data-anchor="change-response-lasts"><span class="clause-id">X5</span> A response stays linked to its cause after its marks clear, and can be shown again from there.</p>
+<p class="clause" data-anchor="change-take-back"><span class="clause-id">X6</span> A person can reverse one change, a whole response, or the whole round.</p>
+<p class="clause" data-anchor="change-removed-list"><span class="clause-id">X7</span> Every removed block stays under Removed with its comments, whoever removed it, and can be put back from there.</p>
+<p class="clause" data-anchor="change-request"><span class="clause-id">X8</span> A line a person wrote as a request is removed once Exo has done it, like any other removal.</p>
+<p class="clause" data-anchor="change-undo"><span class="clause-id">X9</span> Undo reverses the person's own last act, never one of Exo's changes.</p>
+<p class="clause" data-anchor="change-told"><span class="clause-id">X10</span> When a person reverses a change, Exo is told with the next change it receives.</p>
+</div>
+<p data-anchor="change-back-later" data-spec-tbd>Once Exo's marks have cleared, where can a person still change a block back?
+<button type="button" data-spec-choice="From the response and from the page's versions">From the response and from the page's versions (recommended)</button>
+<button type="button" data-spec-choice="Only from the page's versions">Only from the page's versions</button></p>
+</section>
+
+<section data-anchor="keep" id="keep">
+<h2>Keep</h2>
+<p data-anchor="keep-test">What to keep is what should still be there tomorrow: the heading over tonight's dinner, not the dinner. The kept blocks of a page are its template.</p>
+<div class="table-scroll" data-anchor="keep-strengths-wrap">
+<table data-anchor="keep-strengths"><caption>What a keep holds against Exo</caption>
+<thead><tr><th>The block is</th><th>Exo can</th><th>Exo cannot</th></tr></thead>
+<tbody>
+<tr data-anchor="keep-none"><td>Not kept</td><td>Change, move or remove it</td><td></td></tr>
+<tr data-anchor="keep-words"><td>Kept, by the first press</td><td>Change its value, such as a time, an amount or a tick, and the blocks under a kept heading</td><td>Change its words, move it or remove it</td></tr>
+<tr data-anchor="keep-all"><td>Kept with its value, by a second press</td><td>Comment on it</td><td>Change anything in it</td></tr>
+</tbody>
+</table>
+</div>
+<div class="clauses" data-anchor="keep-clauses">
+<p class="clause" data-anchor="keep-only"><span class="clause-id">P1</span> Keep is the only thing that protects a block from Exo.</p>
+<p class="clause" data-anchor="keep-enforced"><span class="clause-id">P2</span> The page itself refuses a change a keep forbids, and tells Exo the block is kept and what it may still do. Telling Exo about keeps in its instructions is not enough.</p>
+<p class="clause" data-anchor="keep-people"><span class="clause-id">P3</span> A person can edit the words and values of any kept block, and it stays kept; to remove it, a person first stops keeping it.</p>
+<p class="clause" data-anchor="keep-who"><span class="clause-id">P4</span> Exo can keep blocks too, and the block shows that Exo kept it. A person can lift any keep; Exo can lift only its own.</p>
+<p class="clause" data-anchor="keep-group"><span class="clause-id">P5</span> Keep pressed on several selected blocks makes one kept group: Exo cannot change its words, order or columns, and it is moved and unkept as one.</p>
+<p class="clause" data-anchor="keep-open-lines"><span class="clause-id">P6</span> A line that was empty when its group was kept is open: Exo can fill it, and the group stays kept.</p>
+<p class="clause" data-anchor="keep-blank-copy"><span class="clause-id">P7</span> A person or Exo can make a blank copy of a kept group: the same kept words, order and columns, with its open lines empty.</p>
+<p class="clause" data-anchor="keep-clear"><span class="clause-id">P8</span> Clear all but kept removes every block that is not kept, and can be reversed like any removal.</p>
+</div>
+<p data-anchor="keep-pages" data-spec-tbd>In BB, a person keeps a whole page so it does not slide away. A shared page never slides away. Does a shared page still have a page-level Keep?
+<button type="button" data-spec-choice="No, only blocks are kept on a shared page">No, only blocks are kept on a shared page (recommended)</button>
+<button type="button" data-spec-choice="Yes, whole pages can be kept too">Yes, whole pages can be kept too</button></p>
+<p data-anchor="keep-fill-notes" data-spec-tbd="later">A kept block could carry a note telling Exo how to fill it, such as "each morning: my meetings, earliest first", and so start Exo at a given time.</p>
+</section>
+
+<section data-anchor="comments" id="comments">
+<h2>Comments</h2>
+<div class="clauses" data-anchor="comments-clauses">
+<p class="clause" data-anchor="comment-threads"><span class="clause-id">C1</span> Each new comment starts its own thread on its block; replies stay in it.</p>
+<p class="clause" data-anchor="comment-where"><span class="clause-id">C2</span> A block's comments open under its whole row, set in from the page's edge, never inside a column.</p>
+<p class="clause" data-anchor="comment-resolve"><span class="clause-id">C3</span> Resolving a thread folds it to one line in its place, and changes nothing on the block. Resolving the last open thread closes the comments. A resolved thread can be read and reopened.</p>
+<p class="clause" data-anchor="comment-close"><span class="clause-id">C4</span> Pressing elsewhere closes the comments. Words not sent stay as that person's draft, and the block shows it.</p>
+<p class="clause" data-anchor="comment-newest"><span class="clause-id">C5</span> Exo's newest comment opens by itself when the person has no comments open, and stays unread until the person touches it. While one is open, a new one waits as unread.</p>
+<p class="clause" data-anchor="comment-unread"><span class="clause-id">C6</span> What is unread is counted for each person.</p>
+</div>
+</section>
+
+<section data-anchor="presence" id="presence">
+<h2>Seeing Exo work</h2>
+<div class="clauses" data-anchor="presence-clauses">
+<p class="clause" data-anchor="presence-cursor"><span class="clause-id">E1</span> Exo has a cursor on the page. It shows the block Exo is reading or writing, and rests, faded, at the last one.</p>
+<p class="clause" data-anchor="presence-find"><span class="clause-id">E2</span> Find Exo is offered while Exo's cursor is out of view, and brings it into view.</p>
+<p class="clause" data-anchor="presence-play"><span class="clause-id">E3</span> New words appear as if being typed. They are stored whole at once, so showing them never slows Exo down.</p>
+<p class="clause" data-anchor="presence-still"><span class="clause-id">E4</span> Nothing Exo does moves the person's cursor, or the line it is in, on the person's screen.</p>
+</div>
+</section>
+
+<section data-anchor="pages" id="pages">
+<h2>Pages of a surface</h2>
+<div class="clauses" data-anchor="pages-clauses">
+<p class="clause" data-anchor="pages-session"><span class="clause-id">G1</span> A surface is one session in Pi Roam, and holds one or more shared pages.</p>
+<p class="clause" data-anchor="pages-who"><span class="clause-id">G2</span> People and Exo both make pages, in a new surface or in the one they are on.</p>
+<p class="clause" data-anchor="pages-last"><span class="clause-id">G3</span> A shared page stays on its surface when the topic moves; nothing slides it away.</p>
+<p class="clause" data-anchor="pages-version"><span class="clause-id">G4</span> A version of a shared page is made when Exo ends a round that changed it, and when a person's change is finished; what a person types in between is one change, and so one version (<a href="./page-messages.spec.html#messages-version-identity">page messages</a>).</p>
+<p class="clause" data-anchor="pages-beside"><span class="clause-id">G5</span> A page's version holds its blocks. Keeps, comments, responses, priorities and who made a block are kept beside it, by ref, and Exo reads and sets them in the snapshot format.</p>
+</div>
+</section>
+
+<section data-anchor="together" id="together">
+<h2>Editing at the same time</h2>
+<div class="table-scroll" data-anchor="together-table-wrap">
+<table data-anchor="together-table"><caption>When two change the same block at the same time</caption>
+<thead><tr><th>Who and what</th><th>What the block shows</th></tr></thead>
+<tbody>
+<tr data-anchor="together-type"><td>Two of them type in the same line, Exo included</td><td>Both: their words come together</td></tr>
+<tr data-anchor="together-people"><td>Two people change the same time, amount or tag</td><td>The later change</td></tr>
+<tr data-anchor="together-exo"><td>A person and Exo change the same time, amount or tag</td><td>The person's, with Exo's beside it as a suggestion the person can take</td></tr>
+</tbody>
+</table>
+</div>
+<div class="clauses" data-anchor="together-clauses">
+<p class="clause" data-anchor="together-who"><span class="clause-id">W1</span> A comment or a change shows which person made it.</p>
+<p class="clause" data-anchor="together-permissions"><span class="clause-id">W2</span> Exo does on a page only what its permissions there allow, as a person does.</p>
+</div>
+</section>
+
+<section data-anchor="non-goals" id="non-goals">
+<h2>Non-goals</h2>
+<p data-anchor="non-goal-storage">How a page is stored and drawn, and the language Exo writes it in: <a href="./page-messages.spec.html">page messages</a>.</p>
+<p data-anchor="non-goal-catalog">New kinds of blocks, and new ways to show the ones there are.</p>
+<p data-anchor="non-goal-surfaces">The sidebar, the tree of surfaces, activity and settings in Pi Roam.</p>
+<p data-anchor="non-goal-import">Bringing pages kept in BB into Pi Roam.</p>
+<p data-anchor="non-goal-bb">Shared pages in BB.</p>
+<p data-anchor="non-goal-inbox">Sending what Exo asks the person to an inbox outside the page.</p>
+</section>
+
+</article>
+</body>
+</html>

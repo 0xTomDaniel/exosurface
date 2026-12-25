@@ -1,0 +1,26 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="mockup-prototype" content="/shared-page">
+<title>Shared page - mockup</title>
+<script defer src="../../.viz/runtime.js"></script>
+</head>
+<body>
+<ul data-mockup-regions>
+  <li data-anchor="page-bar" data-select="#bar" data-illustrates="acceptance-pause acceptance-clear talk-nothing">What Exo is doing, Removed, Clear all but kept and Pause Exo</li>
+  <li data-anchor="kept-heading" data-select="[data-id=day]" data-illustrates="acceptance-keep keep-words">A kept heading</li>
+  <li data-anchor="changed-line" data-select="[data-id=lunch]" data-illustrates="acceptance-changed change-why">A line Exo changed</li>
+  <li data-anchor="removed-line" data-select=".went" data-illustrates="acceptance-removed">Where Exo removed a line</li>
+  <li data-anchor="added-line" data-select="[data-id=book]" data-illustrates="acceptance-added acceptance-cursor-rests">A line Exo added, with its cursor at rest</li>
+  <li data-anchor="commented-line" data-select="[data-id=anna]" data-illustrates="comment-threads">A line with comments</li>
+  <li data-anchor="exo-circle" data-select="#orbgo" data-illustrates="acceptance-no-chat talk-circle">The Exo circle</li>
+</ul>
+<ol data-mockup-steps>
+  <li data-step="after-a-round" data-illustrates="acceptance-no-chat change-marked">Exo's latest round, each change marked</li>
+  <li data-step="comments" data-illustrates="comment-where">The comments on Anna is vegetarian open under it<ul><li data-press="[data-id=anna] .bub"></li></ul></li>
+  <li data-step="put-back" data-illustrates="acceptance-put-back">Market is back where it was<ul><li data-press=".went button"></li></ul></li>
+  <li data-step="ask" data-illustrates="acceptance-ask-opens talk-lands">The Exo circle opens an input<ul><li data-press="#orbgo"></li></ul></li>
+</ol>
+</body>
+</html>
