@@ -15,8 +15,8 @@
     "acceptance-earlier-version-opens": {
       "status": "built",
       "pr": 338,
-      "record": "20261225T112058Z-291ddb15",
-      "commit": "6104fda18c8d5b2ae820ede9320bbb9d603d1fa9",
+      "record": "20261225T122359Z-4338b45d",
+      "commit": "23379ae67f5f51254c8e7f4186cf5e97382a3428",
       "tests": [
         "plugins/bb-plugin-exosurface/test/earlier-pages.test.ts",
         "plugins/bb-plugin-exosurface/test/persons-turn.test.ts",
@@ -27,8 +27,8 @@
     "acceptance-earlier-page-press": {
       "status": "built",
       "pr": 338,
-      "record": "20261225T112058Z-6d9b20be",
-      "commit": "6104fda18c8d5b2ae820ede9320bbb9d603d1fa9",
+      "record": "20261225T122359Z-8b63ea59",
+      "commit": "23379ae67f5f51254c8e7f4186cf5e97382a3428",
       "tests": [
         "plugins/bb-plugin-exosurface/test/earlier-actions.test.ts",
         "plugins/bb-plugin-exosurface/test/persons-turn.test.ts",
