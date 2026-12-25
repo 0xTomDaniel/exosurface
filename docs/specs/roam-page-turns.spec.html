@@ -12,13 +12,13 @@
 <article class="spec" data-spec-version="1" data-spec-contract="shaped-sections-v1">
 <header data-anchor="header">
 <h1 data-anchor="title">Page turns in Pi Roam</h1>
-<p class="lede" data-anchor="context">Ask Exo for a page in Pi Roam, fill in a field and press a button.
-Exo updates the same page, even if you close it while Exo works.</p>
+<p class="lede" data-anchor="context">Every surface opens with a page. Say what you need and Exo answers on the page.
+There is no separate chat and no need to ask for a page.</p>
 <figure data-anchor="turn-path">
 <h2 data-anchor="turn-heading">One surface in one Roam session</h2>
 <div class="rail-wrap"><div class="rail" data-anchor="turn-rail">
-<div data-anchor="turn-ask"><span class="n">1 ASK</span>Send a request from the surface's input.</div>
-<div data-anchor="turn-draw"><span class="n">2 DRAW</span>Exo draws a page with fields and a button.</div>
+<div data-anchor="turn-ask"><span class="n">1 ASK</span>Ask for a cost estimate in the surface's input.</div>
+<div data-anchor="turn-draw"><span class="n">2 DRAW</span>Exo puts the estimate, a quantity field and a button on the page.</div>
 <div data-anchor="turn-press"><span class="n">3 PRESS</span>One press sends the button's action and the values it names.</div>
 <div data-anchor="turn-answer"><span class="n">4 ANSWER</span>Exo edits the page by ref. Roam keeps the result.</div>
 </div></div>
@@ -28,15 +28,15 @@ Exo updates the same page, even if you close it while Exo works.</p>
 
 <section data-spec-section="user-stories" data-anchor="user-stories" id="user-stories">
 <h2>User stories</h2>
-<p data-user-story data-user-facing="true" data-guided-journey="no" data-anchor="story-ask">As a person in a Roam session, I ask Exo for a page and see it appear where I asked, so I can work there without opening BB.</p>
-<p data-user-story data-user-facing="true" data-guided-journey="no" data-anchor="story-press">As a person working in Pi Roam, I send the values I entered with one press and get Exo's answer on the page, so I can act on it without repeating myself in chat.</p>
+<p data-user-story data-user-facing="true" data-guided-journey="no" data-anchor="story-ask">As a person on a surface, I say what I need and Exo answers on the page, so my request and the work stay together.</p>
+<p data-user-story data-user-facing="true" data-guided-journey="no" data-anchor="story-press">As a person on a page, I send the values I entered with one press and get Exo's answer there, without typing those values again.</p>
 <p data-user-story data-user-facing="true" data-guided-journey="no" data-anchor="story-return">As a person returning to my work, I find the answer and the values I sent even if I closed the page while Exo worked.</p>
 <p data-user-story data-user-facing="false" data-anchor="story-runtime">As a maintainer, I can run Exosurface and Pi Roam on one Node.js version without changing Roam's security policy.</p>
 </section>
 
 <section data-spec-section="acceptance" data-anchor="acceptance" id="acceptance">
 <h2>Acceptance criteria</h2>
-<p data-acceptance-criterion data-anchor="acceptance-ask" data-story="story-ask"><span data-acceptance-scenario>Given a person with an empty Exo surface in a Roam session (a fixture must be added to provide it), When the person opens the surface, then asks Exo in its input for a page to estimate a cost from a quantity, then waits for Exo to finish,</span> <span data-acceptance-observable>Then the surface shows the request and a usable estimate page with a quantity field and a button, without a chat column or transcript.</span></p>
+<p data-acceptance-criterion data-anchor="acceptance-ask" data-story="story-ask"><span data-acceptance-scenario>Given a person with an empty Exo surface in a Roam session (a fixture must be added to provide it), When the person opens the surface, then sends a request for a cost estimate from the surface's input, then waits for Exo to finish,</span> <span data-acceptance-observable>Then the page shows the request, the estimate, a quantity field and a button to update the estimate, without a chat column or transcript.</span></p>
 <p data-acceptance-criterion data-anchor="acceptance-working" data-story="story-ask"><span data-acceptance-scenario>Given a person with an Exo surface in Roam and a request that takes several steps (a fixture must be added to provide it), When the person sends the request, then waits for Exo to start work,</span> <span data-acceptance-observable>Then the Exo block shows the request and what Exo is doing on that surface.</span></p>
 <p data-acceptance-criterion data-anchor="acceptance-queued-pages" data-story="story-ask"><span data-acceptance-scenario>Given a person with two pages in one Roam session (a fixture must be added to provide it), When the person sends a request on one page, then switches to the other page and sends a different request while Exo still works on the first, then waits for both answers,</span> <span data-acceptance-observable>Then Exo answers in send order and the session keeps each message with its matching answer as the latest turn shown in that page's Exo block; no screen shows the session record.</span></p>
 <p data-acceptance-criterion data-anchor="acceptance-press" data-story="story-press"><span data-acceptance-scenario>Given a person in Pi Roam with a page whose button sends two of its three fields (a fixture must be added to provide it), When the person fills in the fields, then presses the button,</span> <span data-acceptance-observable>Then Exo receives one turn in that page's session, attributed to that person, with the button's action and just the two offered values as the press; no screen shows it.</span></p>
