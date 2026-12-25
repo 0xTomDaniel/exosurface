@@ -51,6 +51,7 @@
     "legacy/surface/src/drafts.ts",
     "legacy/surface/src/exo-catalog.ts",
     "legacy/surface/src/exo-components.tsx",
+    "legacy/surface/src/exo-pages.ts",
     "legacy/surface/src/exo-turn.tsx",
     "legacy/surface/src/local-config.ts",
     "legacy/surface/src/markdown.ts",
