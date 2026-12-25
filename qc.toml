@@ -265,7 +265,7 @@ tests = ["plugins/bb-plugin-exosurface/test/version-read.test.ts"]
 
 [demo."page-messages#acceptance-version-identity"]
 command = 'pnpm install --frozen-lockfile >&2 && ./scripts/build >&2 && env GOMAXPROCS=2 NODE_OPTIONS=--max-old-space-size=1536 "$QC_REPO/plugins/bb-plugin-exosurface/demo/surfaces" version-read'
-covers = ["plugins/bb-plugin-exosurface/legacy/surface/src/snapshot-format.ts", "plugins/bb-plugin-exosurface/legacy/surface/src/canvas-history.ts", "plugins/bb-plugin-exosurface/legacy/surface/src/workspace-extension.ts", "plugins/bb-plugin-exosurface/legacy/surface/src/tool-contract.ts"]
+covers = ["plugins/bb-plugin-exosurface/legacy/surface/src/snapshot-format.ts", "plugins/bb-plugin-exosurface/legacy/surface/src/canvas-history.ts", "plugins/bb-plugin-exosurface/legacy/surface/src/workspace-extension.ts", "plugins/bb-plugin-exosurface/legacy/surface/src/tool-contract.ts", "plugins/bb-plugin-exosurface/legacy/surface/src/page-admission.ts", "plugins/bb-plugin-exosurface/legacy/surface/src/workspace.ts"]
 tests = ["plugins/bb-plugin-exosurface/test/version-read.test.ts"]
 
 [demo."page-messages#acceptance-read-only"]

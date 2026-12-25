@@ -74,6 +74,8 @@ export interface SurfaceRun {
   diagnostic: string | undefined;
   /** What Exo borrowed for a model Pi does not list (the exo-model feedback status), if anything. */
   borrowed: string | undefined;
+  /** Every compaction point extension path the surface's Pi was launched with (-e). */
+  extensions: string[];
   /** The Options.personal entry the owner had last restarted with before this surface's messages, if any. */
   personal: Personal | undefined;
 }
@@ -126,7 +128,7 @@ export async function run(options: Options = {}): Promise<{ stand: StandIn; runs
               continued = last.includes(COMPACTED) && last.includes(`Message after on ${thread} to ${model}`) && !last.includes(`Message under on ${thread} to ${model}`);
             }
           }
-          runs.push({ surface: thread, compactionsAfter, continued, replied, diagnostic, borrowed: await status('exo-model'), personal });
+          runs.push({ surface: thread, compactionsAfter, continued, replied, diagnostic, borrowed: await status('exo-model'), extensions: required(f.piRuns().at(-1), 'the surface\'s Pi').compactionPoints, personal });
         };
         const started = await host.start('primary'); if (started.error) throw new Error(started.error.message);
         await surface('primary');

@@ -64,7 +64,7 @@ export default function optchat(pi,stock=false){
   const name=pi.getFlag('optchat-profile');if(typeof name!=='string')return;const dir=join(process.env.OPTCHAT_HOME,'profiles',name);
   if(!stock&&!lock){lock=createServer(s=>s.end(name+' · PID '+process.pid+' · fixture'));await new Promise((ok,no)=>{lock.once('error',no);lock.listen(join(dir,'lock.sock'),ok);});}
   if(!stock&&!ctx.sessionManager.getEntries().some(e=>e.type==='custom'&&e.customType==='optchat.profile'))pi.appendEntry('optchat.profile',{name});
-  if(process.env.EXO_BB_INFO_FILE&&!recorded){recorded=true;appendFileSync(join(process.env.OPTCHAT_HOME,'pi-runs.jsonl'),JSON.stringify({pid:process.pid,profile:name,cwd:process.cwd(),model:arg('--provider')+'/'+arg('--model')+'/'+arg('--thinking'),instructions:readFileSync(join(dir,'AGENTS.md'),'utf8'),pageExtensions:process.argv.some(a=>a.endsWith('workspace-extension.js')),sessionFile:ctx.sessionManager.getSessionFile()})+'\\n');}
+  if(process.env.EXO_BB_INFO_FILE&&!recorded){recorded=true;appendFileSync(join(process.env.OPTCHAT_HOME,'pi-runs.jsonl'),JSON.stringify({pid:process.pid,profile:name,cwd:process.cwd(),model:arg('--provider')+'/'+arg('--model')+'/'+arg('--thinking'),instructions:readFileSync(join(dir,'AGENTS.md'),'utf8'),pageExtensions:process.argv.some(a=>a.endsWith('workspace-extension.js')),compactionPoints:process.argv.filter((a,i)=>process.argv[i-1]==='-e'&&a.endsWith('/compaction-point.js')),sessionFile:ctx.sessionManager.getSessionFile()})+'\\n');}
  });
  pi.on('session_shutdown',()=>{lock?.close();});
  // A changing OptChat system prompt is journaled by Pi between the origin entry and the user's message.
@@ -230,7 +230,7 @@ export default function optchat(pi,stock=false){
  *  text after the last newline is left for the next read (an exo-block run once read a torn model request, #292). */
 const records = (file: string) => existsSync(file) ? readFileSync(file, 'utf8').split('\n').slice(0, -1) : [];
 // A Pi run record as FAKE_OPTCHAT writes it (pi-runs.jsonl).
-const piRun = z.strictObject({ pid: z.number(), profile: z.string(), cwd: z.string(), model: z.string(), instructions: z.string(), pageExtensions: z.boolean(), sessionFile: z.string() });
+const piRun = z.strictObject({ pid: z.number(), profile: z.string(), cwd: z.string(), model: z.string(), instructions: z.string(), pageExtensions: z.boolean(), compactionPoints: z.array(z.string()), sessionFile: z.string() });
 // The owner's state file, read only for its readiness.
 const ownerState = z.object({ ready: z.boolean().optional() });
 

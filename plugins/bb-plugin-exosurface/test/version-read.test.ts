@@ -1,4 +1,4 @@
-// #343 at the snapshot format reader (seam `Snapshot format read and change`): a version's identity (page ref, revision) in,
+// #343 at the snapshot format reader (seams `Snapshot format read and change`, `Page admission`): a version's identity (page ref, revision) in,
 // that complete committed version as snapshot text out, from the surface's page history replayed from session entries that
 // mix A2UI 1.0 and v0.9.1 (test/version-history.ts). A restart is a fresh replay of the entries as stored. Expected texts:
 // the pages as drawn, stored and edited, written out by hand.
@@ -6,14 +6,15 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { changeMessages, readVersion, snapshotToA2ui } from '../legacy/surface/src/snapshot-format.ts';
 import { replayHistory } from '../legacy/surface/src/canvas-history.ts';
+import { admit } from '../legacy/surface/src/page-admission.ts';
 import { RESET } from '../legacy/surface/src/workspace.ts';
 import { GARDEN, GARDEN_AFTER_FIRST_EDIT, GARDEN_EDITS, STORED_V091, TRIP, TRIP_AT_3 } from './version-history.ts';
 
 const tool = (delta: object, cards: object[]) => ({ type: 'message', timestamp: '2026-03-01T09:00:00.000Z', message: { role: 'toolResult', toolName: 'update_exosurface', isError: false, details: { delta, cards } } });
-/** Exo's change through update_exosurface, as its result is journaled, appended to the branch. */
+/** Exo's change through update_exosurface, admitted, as its result is journaled, appended to the branch. */
 const change = (branch: unknown[], args: Parameters<typeof changeMessages>[1], action: 'drew' | 'edited', page: string) => {
   const { current } = replayHistory(branch), revision = current?.revision ?? 0;
-  branch.push(tool({ baseRevision: revision, revision: revision + 1, messages: changeMessages(current, args).messages }, [{ surface: page, action }]));
+  branch.push(tool(admit(current, { baseRevision: revision, revision: revision + 1, messages: changeMessages(current, args).messages }).delta, [{ surface: page, action }]));
 };
 const history = () => {
   const branch: unknown[] = [tool({ baseRevision: 0, revision: 1, messages: snapshotToA2ui(TRIP) }, [{ surface: 'trip', action: 'drew' }]), ...structuredClone(STORED_V091)];
@@ -68,4 +69,24 @@ void test('page-messages#acceptance-version-identity: an equal-looking committed
   assert.equal(versionsOf(() => readVersion(restarted, 'trip', 1)), 'No version 1 of page trip; its versions: 5');
   assert.equal(versionsOf(() => readVersion(restarted, 'garden', 2)), 'No page garden on the surface or in its history');
   assert.equal(readVersion(restarted, 'trip', 5), TRIP_AT_1);
+});
+
+// M11: the surface holds 40 KB. A drawing over it, and an edit that grows a page over it, are each refused whole.
+void test('page-messages#acceptance-version-identity: a change the size limits cannot hold is refused whole; pages and history stay, also after a restart', () => {
+  const branch: unknown[] = [], line = (ref: string) => `- text [ref=${ref}]: ${'x'.repeat(8000)}`, lines = (refs: string[]) => refs.map(r => `  ${line(r)}`).join('\n');
+  change(branch, { snapshot: TRIP }, 'drew', 'trip');
+  change(branch, { snapshot: `- region "Log" [ref=log]:\n${lines(['a', 'b', 'c', 'd'])}` }, 'drew', 'log');
+  const stored = JSON.stringify(branch), before = replayHistory(branch);
+  assert.throws(() => { change(branch, { snapshot: `- region "Big" [ref=big]:\n${lines(['a', 'b', 'c', 'd', 'e', 'f'])}` }, 'drew', 'big'); }, /exceeds/);
+  assert.throws(() => { change(branch, { edits: [{ surface: 'log', ref: 'd', op: 'insertAfter', lines: `${line('e')}\n${line('f')}` }] }, 'edited', 'log'); }, /exceeds/);
+  assert.equal(JSON.stringify(branch), stored);
+  const restarted = replayHistory(JSON.parse(stored) as unknown[]);
+  assert.deepEqual(restarted, before);
+  assert.equal(restarted.current?.revision, 2);
+  assert.equal(readVersion(restarted.versions, 'trip', 1), TRIP_AT_1);
+  assert.equal(readVersion(restarted.versions, 'log', 2), `- region "Log" [ref=log]:\n${lines(['a', 'b', 'c', 'd'])}`);
+  assert.equal(versionsOf(() => readVersion(restarted.versions, 'big', 3)), 'No page big on the surface or in its history');
+  // The surface still takes the next change at the same revision.
+  change(branch, { edits: [SAME] }, 'edited', 'trip');
+  assert.equal(readVersion(replayHistory(branch).versions, 'trip', 3), TRIP_AT_1);
 });
