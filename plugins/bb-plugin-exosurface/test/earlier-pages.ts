@@ -7,7 +7,6 @@
 //   Then, on the clone deployment where the raw A2UI page tool apply_workspace was active, the "Guest" page: a v0.9.1
 //   heading (Text variant h2) whose text is bound to its "Guest name" field (recorded by running that code's
 //   apply_workspace on the replayed conversation).
-// - earlier-pages/current-pages.v<n>.json: the owner page store's file after each of the same four changes.
 // Shared by test/earlier-pages.test.ts, test/page-messages.test.ts and demo/earlier-pages.ts.
 import { appendFileSync, readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -15,12 +14,17 @@ import { z } from 'zod';
 
 const DIR = join(import.meta.dirname, 'earlier-pages');
 export const JOURNAL = readFileSync(join(DIR, 'session.jsonl'), 'utf8');
-/** The owner page store's stored file at each of its four versions, as the v0.9.1 code wrote them. */
-export const STORED_PAGES = [1, 2, 3, 4].map(n => ({ revision: n, text: readFileSync(join(DIR, `current-pages.v${String(n)}.json`), 'utf8') }));
 
 /** The earlier page, as stored. */
 export const TRIP = { surface: 'trip', title: 'Lisbon trip', heading: 'Lisbon trip', paragraph: 'We fly out on Friday morning.', bold: ['Friday'], note: 'Bring the plug adapter.',
   cells: ['Item', 'Cost', 'Hotel', '420 EUR', 'Food', '180 EUR'], field: { label: 'Traveller', value: 'Ada Lovelace' } };
+/** Every version the journal stores, oldest first, and the page as Exo reads it: written out by hand from what is stored. */
+export const VERSIONS = [
+  { surface: 'trip', revision: 1, page: '- region [ref=trip]:\n  - heading "Lisbon trip" [ref=title]\n  - text [ref=intro]: We fly out on **Friday** morning.\n  - note "Packing" [ref=n1] [tone=caution]: Bring the plug adapter.\n' +
+    '  - table "Budget" [ref=tb2]:\n    - row [header]: Item | Cost\n    - row: Hotel | 420 EUR\n    - row: Food | 180 EUR\n  - textbox "Traveller" [ref=traveller]: Ada Lovelace' },
+  ...['Tuesday', 'Wednesday', 'Thursday'].map((day, i) => ({ surface: 'packing', revision: i + 2, page: `- region [ref=packing]:\n  - heading "Packing plan" [ref=ptitle]\n  - text [ref=day]: Pack on **${day}**.` })),
+  { surface: 'guest', revision: 5, page: '- region [ref=guest]:\n  - heading "Grace Hopper" [ref=name] [follows=who] [readonly]\n  - textbox "Guest name" [ref=who]: Grace Hopper' },
+];
 /** The page whose heading follows its field, as stored: heading text bound to /who, the field filled. */
 export const GUEST = { surface: 'guest', field: 'Guest name', value: 'Grace Hopper', level: 'h2' };
 /** The page Exo changed twice: drawn at revision 2 (Tuesday), changed at 3 (Wednesday) and 4 (Thursday). */

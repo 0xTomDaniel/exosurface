@@ -3,7 +3,7 @@
 // launcher passes it (src/compaction-launch.ts); the extension reads no settings.
 // A model with none gets a diagnostics line in its surface's feedback statuses, as model-routing's configuration
 // diagnostics (#371; rule: docs/specs/model-routing.spec.html#compact-none).
-// Loaded by legacy/primary/src/runtime.ts and src/owner-runtime.ts; kept apart so the kit's own extension can replace it.
+// Loaded by legacy/primary/src/runtime.ts; kept apart so the kit's own extension can replace it.
 // Built bundled to dist/compaction-point.js (build.mjs): the owner graph loads it by path, never imports it.
 import type { ExtensionAPI, ExtensionContext } from '@earendil-works/pi-coding-agent';
 import { z } from 'zod';

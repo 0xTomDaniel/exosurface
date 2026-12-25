@@ -3,9 +3,8 @@ import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
-import { PiRpc as LegacyPiRpc } from '../legacy/primary/src/pi-rpc.ts';
+import { PiRpc } from '../legacy/primary/src/pi-rpc.ts';
 import { viewEvent } from '../legacy/primary/src/view-event.ts';
-import { PiRpc } from '../src/pi-rpc.ts';
 
 // No model, credentials, or real images. Pi's turn_end wraps all tool results
 // in one JSONL record, so small individual images can exceed the old 8 MB cap.
@@ -21,22 +20,20 @@ for await (const line of createInterface({ input: process.stdin })) {
 }
 `;
 
-for (const [name, Client] of [['canonical owner', LegacyPiRpc], ['first-run owner', PiRpc]] as const) {
-  void test(`${name} receives an image-heavy frame and the response after it`, async () => {
-    const root = await mkdtemp(join(tmpdir(), 'exo-image-rpc-'));
-    const cli = join(root, 'pi.mjs');
-    const seen: unknown[] = [];
+void test('canonical owner receives an image-heavy frame and the response after it', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'exo-image-rpc-'));
+  const cli = join(root, 'pi.mjs');
+  const seen: unknown[] = [];
+  try {
+    const fixtureSource = fixture.replace('./parent-watch.mjs', new URL('./parent-watch.mjs', import.meta.url).href);
+    await writeFile(cli, fixtureSource);
+    const pi = new PiRpc(cli, [], root, process.env, (event: Readonly<Record<string, unknown>>) => { seen.push(event['type']); }, () => undefined /* close() below ends Pi on purpose; its loss is expected */);
     try {
-      const fixtureSource = fixture.replace('./parent-watch.mjs', new URL('./parent-watch.mjs', import.meta.url).href);
-      await writeFile(cli, fixtureSource);
-      const pi = new Client(cli, [], root, process.env, (event: Readonly<Record<string, unknown>>) => { seen.push(event['type']); }, () => undefined /* close() below ends Pi on purpose; its loss is expected */);
-      try {
-        assert.equal(await pi.send('prompt', {}, 10_000), 'ready');
-        assert.deepEqual(seen, ['turn_end']);
-      } finally { await pi.close(); }
-    } finally { await rm(root, { recursive: true, force: true }); }
-  });
-}
+      assert.equal(await pi.send('prompt', {}, 10_000), 'ready');
+      assert.deepEqual(seen, ['turn_end']);
+    } finally { await pi.close(); }
+  } finally { await rm(root, { recursive: true, force: true }); }
+});
 
 void test('BB view keeps text and canvas cards, without forwarding native images', () => {
   const image = { type: 'image', data: 'native-only' };

@@ -313,8 +313,8 @@
     "acceptance-live-activity-compacting": {
       "status": "built",
       "pr": 373,
-      "record": "20261221T223616Z-54cbf266",
-      "commit": "2dbe6f00651abfd536d97d0b91f3b0e1c47252dc",
+      "record": "20261225T024109Z-cc80ac81",
+      "commit": "35ba5e241a7bd1d1e9a10f0c763e515460dfd7f7",
       "tests": [
         "plugins/bb-plugin-exosurface/test/live-activity-compacting.test.ts"
       ]

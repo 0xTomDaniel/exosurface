@@ -13,7 +13,7 @@ Drive criterion: `page-messages#acceptance-read-round-trip`
 ## How to get to it (user POV)
 
 - In BB: ask Exo to rewrite a page as it reads it; the page looks and behaves as before, its buttons send the same values to the same action, and Exo's later edits by the refs it read land on the same blocks.
-- On this box (no BB): `plugins/bb-plugin-exosurface/demo/surfaces snapshot-roundtrip` runs the real release owner and Pi; reads and writes go through `legacy/surface/src/workspace-extension.ts` and `legacy/surface/src/snapshot-format.ts` (`surfaceSnapshot`, `changeMessages`); a press reaches `legacy/surface/server.ts` `action` (the demo records what the renderer sends there). The owner page store (`src/snapshot-format.ts` via `src/pages.ts`) is not reached here; `test/snapshot-roundtrip.test.ts` covers it.
+- On this box (no BB): `plugins/bb-plugin-exosurface/demo/surfaces snapshot-roundtrip` runs the real release owner and Pi; reads and writes go through `legacy/surface/src/workspace-extension.ts` and `legacy/surface/src/snapshot-format.ts` (`surfaceSnapshot`, `changeMessages`); a press reaches `legacy/surface/server.ts` `action` (the demo records what the renderer sends there).
 
 ## Driving it with verify-app
 

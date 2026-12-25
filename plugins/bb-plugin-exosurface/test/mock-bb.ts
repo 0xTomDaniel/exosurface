@@ -64,7 +64,7 @@ export default function optchat(pi,stock=false){
   const name=pi.getFlag('optchat-profile');if(typeof name!=='string')return;const dir=join(process.env.OPTCHAT_HOME,'profiles',name);
   if(!stock&&!lock){lock=createServer(s=>s.end(name+' · PID '+process.pid+' · fixture'));await new Promise((ok,no)=>{lock.once('error',no);lock.listen(join(dir,'lock.sock'),ok);});}
   if(!stock&&!ctx.sessionManager.getEntries().some(e=>e.type==='custom'&&e.customType==='optchat.profile'))pi.appendEntry('optchat.profile',{name});
-  if(process.env.EXO_BB_INFO_FILE&&!recorded){recorded=true;appendFileSync(join(process.env.OPTCHAT_HOME,'pi-runs.jsonl'),JSON.stringify({pid:process.pid,profile:name,cwd:process.cwd(),model:arg('--provider')+'/'+arg('--model')+'/'+arg('--thinking'),instructions:readFileSync(join(dir,'AGENTS.md'),'utf8'),pageExtensions:process.argv.some(a=>a.endsWith('workspace-extension.js')),sessionFile:ctx.sessionManager.getSessionFile()})+'\\n');}
+  if(process.env.EXO_BB_INFO_FILE&&!recorded){recorded=true;appendFileSync(join(process.env.OPTCHAT_HOME,'pi-runs.jsonl'),JSON.stringify({pid:process.pid,profile:name,cwd:process.cwd(),model:arg('--provider')+'/'+arg('--model')+'/'+arg('--thinking'),instructions:readFileSync(join(dir,'AGENTS.md'),'utf8'),pageExtensions:process.argv.some(a=>a.endsWith('workspace-extension.js')),compactionPoints:process.argv.filter((a,i)=>process.argv[i-1]==='-e'&&a.endsWith('/compaction-point.js')),sessionFile:ctx.sessionManager.getSessionFile()})+'\\n');}
  });
  pi.on('session_shutdown',()=>{lock?.close();});
  // A changing OptChat system prompt is journaled by Pi between the origin entry and the user's message.
@@ -196,7 +196,8 @@ export default function optchat(pi,stock=false){
      message.content.push(toolCall);message.stopReason='toolUse';stream.push({type:'toolcall_start',contentIndex:0,partial:message});stream.push({type:'toolcall_end',contentIndex:0,toolCall,partial:message});
      stream.push({type:'done',reason:'toolUse',message});stream.end();return;}
     // "rewrite <ref>" (said, or scripted in answers.json) reads page <ref> with read_exosurface, writes it back unchanged:
-    // update_exosurface with exactly the snapshot text read, at the revision read, then ends with "Rewritten as read.". The
+    // update_exosurface with exactly the snapshot text read, at the revision read, then ends with "Rewritten as read.", the
+    // same words when those are sent back for a second look (its own words are then the last message). The
     // person's message is the one before the pages extension's note of their page edits, when there is one.
     const asked=messages.filter(m=>m.role==='user').map(textOf).filter(t=>!/ changed pages on the surface since your last turn/.test(t)).at(-1)??'';
     const rewrite=[said,script,asked,existsSync(answers)?z.record(z.string(),z.string()).parse(JSON.parse(readFileSync(answers,'utf8')))[asked]:undefined].map(s=>typeof s==='string'?/^rewrite ([a-z_]+)$/.exec(s):null).find(Boolean),before=messages.at(-1);
@@ -205,7 +206,7 @@ export default function optchat(pi,stock=false){
      const toolCall=read?{type:'toolCall',id:'rewrite_'+Date.now(),name:'update_exosurface',arguments:{baseRevision:Number(revision?.[1]),snapshot:read.slice(read.indexOf('\\n')+1)}}:{type:'toolCall',id:'read_'+Date.now(),name:'read_exosurface',arguments:{page:rewrite[1]}};
      message.content.push(toolCall);message.stopReason='toolUse';stream.push({type:'toolcall_start',contentIndex:0,partial:message});stream.push({type:'toolcall_end',contentIndex:0,toolCall,partial:message});
      stream.push({type:'done',reason:'toolUse',message});stream.end();return;}
-    if(rewrite&&before?.role==='toolResult'){const text='Rewritten as read.',at=message.content.push({type:'text',text})-1;stream.push({type:'text_start',contentIndex:at,partial:message});stream.push({type:'text_delta',contentIndex:at,delta:text,partial:message});
+    if(rewrite&&(before?.role==='toolResult'||before?.role==='assistant')){const text='Rewritten as read.',at=message.content.push({type:'text',text})-1;stream.push({type:'text_start',contentIndex:at,partial:message});stream.push({type:'text_delta',contentIndex:at,delta:text,partial:message});
      stream.push({type:'text_end',contentIndex:at,content:text,partial:message});stream.push({type:'done',reason:'stop',message});stream.end();return;}
     // "read <ref>@<revision>" (said, or scripted in answers.json; the person's message before the
     // pages extension's note of their page edits, when there is one) reads that version of page <ref> with read_exosurface, then
@@ -230,7 +231,7 @@ export default function optchat(pi,stock=false){
  *  text after the last newline is left for the next read (an exo-block run once read a torn model request, #292). */
 const records = (file: string) => existsSync(file) ? readFileSync(file, 'utf8').split('\n').slice(0, -1) : [];
 // A Pi run record as FAKE_OPTCHAT writes it (pi-runs.jsonl).
-const piRun = z.strictObject({ pid: z.number(), profile: z.string(), cwd: z.string(), model: z.string(), instructions: z.string(), pageExtensions: z.boolean(), sessionFile: z.string() });
+const piRun = z.strictObject({ pid: z.number(), profile: z.string(), cwd: z.string(), model: z.string(), instructions: z.string(), pageExtensions: z.boolean(), compactionPoints: z.array(z.string()), sessionFile: z.string() });
 // The owner's state file, read only for its readiness.
 const ownerState = z.object({ ready: z.boolean().optional() });
 

@@ -41,18 +41,3 @@ export const GARDEN_EDITS = [
   { page: 'garden', ref: 'step', op: 'insertAfter', lines: '- note "Water" [ref=water] [tone=caution]: Every morning.' },
 ] as const;
 export const GARDEN_AFTER_FIRST_EDIT = '- region [ref=garden]:\n  - heading "Garden" [ref=title]\n  - text [ref=step]: Plant **tomatoes**.';
-/** The owner page store's current pages as written in A2UI v0.9.1 (current-pages.json at revision 3): page trip as at its
- *  version 3 above, and an unrelated page notes. */
-export const OWNER_V091 = JSON.stringify({ schema: 'exosurface-pages/0', revision: 3, receipts: [], snapshot: { revision: 3, messages: [
-  { version: 'v0.9.1', createSurface: { surfaceId: 'trip', catalogId: EXO_CATALOG } },
-  { version: 'v0.9.1', updateComponents: { surfaceId: 'trip', components: [
-    { id: 'root', component: 'Column', children: ['title', 'intro', 'budget', 'stops', 'who'] },
-    { id: 'title', component: 'Text', text: 'Trip plan', variant: 'h2' },
-    { id: 'intro', component: 'Text', text: 'Three days in **Lisbon**.' },
-    { id: 'budget', component: 'Metric', label: 'Budget', value: '€900', tone: 'good' },
-    { id: 'stops', component: 'Table', caption: 'Stops', columns: ['Day', 'Place'], rows: [{ cells: ['1', 'Alfama'] }, { cells: ['2', 'Belém'] }] },
-    { id: 'who', component: 'TextField', label: 'Traveller', value: { path: '/who' }, variant: 'shortText' }] } },
-  { version: 'v0.9.1', updateDataModel: { surfaceId: 'trip', path: '/', value: { who: TYPED } } },
-  { version: 'v0.9.1', createSurface: { surfaceId: 'notes', catalogId: EXO_CATALOG } },
-  { version: 'v0.9.1', updateComponents: { surfaceId: 'notes', components: [{ id: 'root', component: 'Column', children: ['n'] }, { id: 'n', component: 'Text', text: 'Pack light.' }] } },
-  { version: 'v0.9.1', updateDataModel: { surfaceId: 'notes', path: '/', value: {} } }] } }, null, 2) + '\n';
