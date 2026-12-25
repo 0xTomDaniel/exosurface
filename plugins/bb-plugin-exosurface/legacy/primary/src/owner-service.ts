@@ -17,14 +17,8 @@ import { OWNER_DIR, OWNER_SOCKET } from './owner-client.ts';
 import { COMPACTING, headline, step } from './activity.ts';
 import { FIRST_STEP } from './first-step.ts';
 import { z } from 'zod';
-import { snapshotSchema } from '../../surface/src/workspace.ts';
+import { sharedPages } from '../../surface/src/shared-pages.ts';
 
-// workspace/latest.json as the page extension's materialize() writes it (legacy/surface/src/workspace-extension.ts); its
-// workspace is the surface's own snapshot schema (that module's zod).
-const projectionSchema = z.strictObject({ sessionId: z.string(), epoch: z.string(), workspace: z.unknown(), earlier: z.unknown(), updates: z.array(z.unknown()), presentation: z.unknown(), observer: z.unknown(), composition: z.unknown() });
-const committedFocus = (file: string) => { const { workspace } = projectionSchema.parse(load(file)); return workspace === null ? undefined : snapshotSchema.parse(workspace).layout?.focus; };
-// The same file's revision, as a page command checks it (none before the first page).
-const revisionSchema = z.object({ workspace: z.object({ revision: z.number().optional() }).nullish() });
 // Pi 1.1 RPC responses the owner reads (get_state, get_commands, prompt) and runtime-info.json as the runtime's extension
 // writes it (live.ts); the lane's projection cursor file as cursor() saves it.
 const piStateSchema = z.object({ sessionFile: z.string(), isStreaming: z.boolean() });
@@ -64,6 +58,8 @@ interface Lane {
 /** The lane's line as the Exo block shows it (spec E9): Exo is compacting while Pi compacts, else what Exo is doing. */
 const shown = (lane: Lane) => lane.compacting ? COMPACTING : lane.activity;
 const lanes = new Map<string, Lane>();
+/** The lane's pages, as its Pi's page extension left them: each bound thread's in its own pages folder (#68). */
+const pagesOf = (lane: Lane) => sharedPages(lane.threadId === primary ? HOME : threadPagesHome(lane.threadId)).read();
 const size = (file: string) => existsSync(file) ? statSync(file).size : 0;
 /** The lane's projection cursor: where its BB view has acknowledged the native journal up to. */
 function cursor(lane: Pick<Lane, 'cursorFile' | 'sessionFile'>) {
@@ -220,8 +216,7 @@ const server = createServer(socket => {
             // A thread's page command reaches only that thread's Pi and pages folder (#68).
             const page = m.threadId === primary ? p : await laneFor(m.threadId);
             if (page.streaming || JSON.stringify(m.request).length > 20000) throw new Error('Idle Exo page command required'); // 20000: MAX_OWNER_COMMAND_UNITS (legacy/surface/src/canvas-input.ts)
-            const file = join(page === p ? HOME : threadPagesHome(page.threadId), 'workspace', 'latest.json'), rev = () => existsSync(file) ? revisionSchema.parse(load(file)).workspace?.revision ?? 0 : 0;
-            const before = rev();
+            const before = pagesOf(page).revision;
             if (m.type === 'canvas-data' && before !== pageRequest(m).revision) { write(socket, { kind: 'response', id: m.id, ok: false, error: `stale_revision ${String(before)}` }); return; }
             if (m.type === 'canvas-data') {
               const { commands } = piCommandsSchema.parse(await page.pi.send('get_commands'));
@@ -230,7 +225,7 @@ const server = createServer(socket => {
             const message = (m.type === 'canvas-data' ? '/workspace-data ' : '/workspace-restore ') + JSON.stringify(m.request);
             const sent = piPromptSchema.parse(await promptWithPrimaryModel(page.pi, undefined, () => page.pi.send('prompt', { message })));
             if (m.type === 'canvas-data' && sent?.disposition !== 'handled') { write(socket, { kind: 'response', id: m.id, ok: false, error: 'not_applied' }); return; }
-            const after = rev();
+            const after = pagesOf(page).revision;
             write(socket, after === before + 1 ? { kind: 'response', id: m.id, ok: true, data: { revision: after } } : { kind: 'response', id: m.id, ok: false, error: `not_applied ${String(after)}` }); return;
           }
           if (m.type === 'canvas-press') {
@@ -245,8 +240,7 @@ const server = createServer(socket => {
             const request = pageRequest(m), initiating = request.page;
             const sent = piPromptSchema.parse(await promptWithPrimaryModel(page.pi, undefined, () => page.pi.send('prompt', { message: '/workspace-press ' + JSON.stringify({ label: request.label, line: request.line, page: initiating }) })));
             // Pi reports a registered command as handled even when its handler throws. Verify committed promotion.
-            const file = join(page === p ? HOME : threadPagesHome(page.threadId), 'workspace', 'latest.json');
-            if (initiating !== undefined && (!existsSync(file) || committedFocus(file) !== initiating)) throw new Error('Initiating page promotion was not committed');
+            if (initiating !== undefined && pagesOf(page).snapshot?.layout?.focus !== initiating) throw new Error('Initiating page promotion was not committed');
             write(socket, sent?.disposition === 'handled' ? { kind: 'response', id: m.id, ok: true, data: {} } : { kind: 'response', id: m.id, ok: false, error: 'not_applied' }); return;
           }
           if (m.type === 'hello') {

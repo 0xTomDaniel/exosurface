@@ -61,6 +61,7 @@
     "legacy/surface/src/published-schema.ts",
     "legacy/surface/src/rewind-store.ts",
     "legacy/surface/src/settings.tsx",
+    "legacy/surface/src/shared-pages.ts",
     "legacy/surface/src/snapshot-format.ts",
     "legacy/surface/src/stage.ts",
     "legacy/surface/src/state.ts",

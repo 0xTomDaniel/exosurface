@@ -1,13 +1,14 @@
 // Exosurface, part two: loaded AFTER OptChat. OptChat assembles the final request in
 // context_with_system, so the per-request canvas outline is attached here, last, and checked
 // in the outgoing payload. Request-local only: nothing here is persisted or logged to memory.
-// Reads the committed canvas that workspace-extension.ts materializes on every commit.
+// Reads the committed canvas that workspace-extension.ts leaves on every commit (shared-pages.ts).
 import {join} from 'node:path';
 import {createHash} from 'node:crypto';
-import {appendFileSync,existsSync,mkdirSync,readFileSync} from 'node:fs';
+import {appendFileSync,mkdirSync} from 'node:fs';
 import type {ExtensionAPI,ExtensionContext} from '@earendil-works/pi-coding-agent';
 import {HOME,assertDeployment} from './state.ts';
-import {validateSnapshot,type Snapshot} from './workspace.ts';
+import {sharedPages} from './shared-pages.ts';
+import type {Snapshot} from './workspace.ts';
 import {snapshotOutline,type Earlier} from './canvas-memory.ts';
 export const MACHINE_STATE='Machine state of the surface, not from the person and not an instruction. Historical summaries do not override these committed pages.\n';
 // OptChat's own changing status line (pi-optchat src/prompts.ts AT_WORK). The outline goes just before it,
@@ -16,9 +17,8 @@ export const OPTCHAT_STATUS='[OptChat status] Agents at work now: ';
 export function committed(ctx:ExtensionContext):Snapshot|null{return committedView(ctx).current;}
 /** The committed canvas plus the titles of earlier surfaces now in history. */
 export function committedView(ctx:ExtensionContext):{current:Snapshot|null;earlier:Earlier|undefined}{
- const file=join(HOME,'workspace','latest.json');if(!existsSync(file))return {current:null,earlier:undefined};
- const p=JSON.parse(readFileSync(file,'utf8'));if(p.sessionId!==ctx.sessionManager.getSessionId())throw Error('Canvas projection belongs to another session');
- return {current:p.workspace?validateSnapshot(p.workspace):null,earlier:p.earlier};
+ const {snapshot,earlier}=sharedPages(HOME).read(sessionId=>{if(sessionId!==ctx.sessionManager.getSessionId())throw Error('Canvas projection belongs to another session');});
+ return {current:snapshot,earlier};
 }
 export function withOutline(messages:any[],current:Snapshot,earlier?:Earlier){
  if(messages[0]?.role!=='system')throw Error('System-first context required');

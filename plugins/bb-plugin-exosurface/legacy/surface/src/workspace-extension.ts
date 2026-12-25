@@ -1,6 +1,6 @@
 import {join} from 'node:path';
 import {createHash} from 'node:crypto';
-import {appendFileSync,mkdirSync,rmSync} from 'node:fs';
+import {rmSync} from 'node:fs';
 import type {CustomEntry,ExtensionAPI,ExtensionContext,SessionEntry} from '@earendil-works/pi-coding-agent';
 import {z} from 'zod';
 import {Type} from 'typebox';
@@ -12,7 +12,7 @@ import {changeMessages,type Edit} from './snapshot-format.ts';
 import {describeEdits} from './canvas-memory.ts';
 import {openPages,type Change,type Decision,type PagesState} from './pages.ts';
 import {commitOf,sessionCommits} from './session-commits.ts';
-import {writeFileSync,renameSync} from 'node:fs';
+import {sharedPages} from './shared-pages.ts';
 import {PRESENTATION_GUIDE_SNAPSHOT} from './presentation-guide.ts';
 import {PROMPT_SECTION,REMINDER_SECTION,REMINDER,PRESENTATION_HEADER,UPDATE_DESCRIPTION,UPDATE_SNIPPET,UPDATE_GUIDELINES,READ_DESCRIPTION,SURFACE_UPDATE,SURFACE_READ,SURFACE_SNIPPET,SURFACE_DESCRIPTION,SURFACE_GUIDELINES,SURFACE_READ_DESCRIPTION} from './tool-contract.ts';
 import {OFFER,OFFER_ENTRY,COMMIT,RUN,validateOffer,recoverOffer,type Offer} from '../composition/contract.ts';
@@ -54,9 +54,9 @@ export default function workspace(pi:ExtensionAPI){
  let session:ExtensionContext['sessionManager']|undefined;
  const pages=openPages(sessionCommits(pi,()=>session?.getBranch()??[]));
  // Every surface version, derived from the native session; read by the BB server for chat cards and rewinds.
- const historyFile=join(HOME,'workspace','history.jsonl');
- const writeHistory=()=>{mkdirSync(join(HOME,'workspace'),{recursive:true,mode:0o700});writeFileSync(historyFile+'.tmp',pages.state.versions.map(v=>JSON.stringify(v)).join('\n')+(pages.state.versions.length?'\n':''),{mode:0o600});renameSync(historyFile+'.tmp',historyFile);};
- const addHistory=(before:PagesState)=>{const added=pages.state.versions.slice(before.versions.length);if(added.length)appendFileSync(historyFile,added.map(v=>JSON.stringify(v)).join('\n')+'\n',{mode:0o600});};
+ const shared=sharedPages(HOME);
+ const writeHistory=()=>{shared.writeVersions(pages.state.versions);};
+ const addHistory=(before:PagesState)=>{shared.addVersions(pages.state.versions.slice(before.versions.length));};
  const accepted=(decision:Decision)=>{if(!decision.ok)throw Error(decision.reason);return decision;};
  /** Commits a page change and adds its versions to the history; a refusal is thrown in its own words, nothing changed. */
  const commit=(change:Change)=>{const before=pages.state,made=accepted(pages.change(change));addHistory(before);return made.commit;};
@@ -65,7 +65,7 @@ export default function workspace(pi:ExtensionAPI){
  const cancelObserver=()=>{observerId=null;observerArm=null;observerTurn?.cancel();observerTurn=null;};
  const previewFile=join(HOME,'workspace','preview.json'),streams=new Map<string,StreamFrames|SnapshotStream>();
  const clearPreview=()=>{rmSync(previewFile,{force:true});streams.clear();};
- const materialize=(ctx:ExtensionContext)=>{save(join(HOME,'workspace','latest.json'),{sessionId:ctx.sessionManager.getSessionId(),epoch:pages.state.epoch,workspace:pages.state.snapshot,earlier:{count:pages.state.earlier.length,recent:pages.state.earlier.slice(0,8).map(v=>({surface:v.surface,title:v.title}))},updates:pages.state.updates,presentation:{mode:'direct',activeTools:pi.getActiveTools()},observer:observerStatus?{...observerStatus,armed:!!observerArm,running:!!observerTurn}:null,composition:{configured:!!offer,surfaceId:offer?.surfaceId??null,candidateCount:offer?.candidates.length??0,running:false,lastRun}});};
+ const materialize=(ctx:ExtensionContext)=>{shared.write(pages.state,{sessionId:ctx.sessionManager.getSessionId(),presentation:{mode:'direct',activeTools:pi.getActiveTools()},observer:observerStatus?{...observerStatus,armed:!!observerArm,running:!!observerTurn}:null,composition:{configured:!!offer,surfaceId:offer?.surfaceId??null,candidateCount:offer?.candidates.length??0,running:false,lastRun}});};
  const restore=(ctx:ExtensionContext)=>{cancelObserver();observerStatus=null;session=ctx.sessionManager;pages.reload();writeHistory();offer=null;lastRun=null;for(const e of ctx.sessionManager.getBranch()){const m=messageOf(e);if(m?.role==='toolResult'&&m.toolName===OFFER&&!m.isError)offer=validateOffer(prop(m.details,'offer'));if(e.type==='custom'&&e.customType===OFFER_ENTRY)offer=validateOffer(prop(e.data,'offer'));if(e.type==='custom'&&e.customType===RUN)lastRun=prop(e.data,'summary');if(e.type==='custom'&&e.customType===OBS_MODE){const mode=prop(e.data,'mode');observerArm=restoredObserverMode(isObserverMode(mode)?mode:null);}if(e.type==='custom'&&e.customType===OBS_RUN){observerStatus=statusOf(prop(e.data,'status'));if(observerStatus&&!['Complete','Disarmed','Live UI enabled — chat normally'].includes(observerStatus.phase)&&!observerStatus.phase.startsWith('Failed'))observerStatus={...observerStatus,phase:'Interrupted — explicitly rearm to continue'};}}clearPreview();materialize(ctx);};
  // Clone: only the page tools plus OptChat's read-only memory tools. Main: Exo keeps every tool exactly as it is; this
  // extension only adds the page tools (registering a tool activates it) and never registers the legacy A2UI-era tools,

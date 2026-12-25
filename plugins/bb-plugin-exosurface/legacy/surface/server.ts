@@ -7,10 +7,11 @@ import { join } from 'node:path';
 import { homedir } from 'node:os';
 import { mkdirSync } from 'node:fs';
 import { load, CLONE_HOME } from './src/state.ts';
-import { CATALOG, actionSchema, validateAction, validateSnapshot, deltaSchema } from './src/workspace.ts';
+import { CATALOG, actionSchema, validateAction } from './src/workspace.ts';
 import { describePress, pressedLabel, boundUpdates } from './src/canvas-memory.ts';
 import { canvasDataViaOwner, restoreViaOwner, pressViaOwner } from './src/canvas-client.ts';
-import { versionAt, versionSnapshot, type Version } from './src/canvas-history.ts';
+import { versionAt, versionNow, versionSnapshot, type Version } from './src/canvas-history.ts';
+import { sharedPages } from './src/shared-pages.ts';
 import {local} from './src/local-config.ts';
 import { randomUUID } from 'node:crypto';
 import {cursorSchema,previewSchema,deliverySchema,delivery} from './src/delivery.ts';
@@ -40,7 +41,7 @@ const ownerHome=(d:Deployment)=>d.threadId?byName('main').home:d.home;
 const threadOf=(d:Deployment):string|null=>{if(d.threadId)return d.threadId;const f=join(d.home,'canonical-thread.json');return existsSync(f)?z.object({threadId:z.string()}).parse(load(f)).threadId:null;};
 const deploymentFor=(threadId:string)=>{const d=DEPLOYMENTS.find(x=>threadOf(x)===threadId)??boundDeployment(threadId);if(!d)throw Error('Not an Exosurface thread');return d;};
 // Page versions, written by the extension from the native session (derived, rebuildable).
-const history=(d:Deployment):Version[]=>{const f=join(d.home,'workspace/history.jsonl');return existsSync(f)?readFileSync(f,'utf8').split('\n').filter(Boolean).map(l=>JSON.parse(l)):[];};
+const history=(d:Deployment):Version[]=>sharedPages(d.home).versions();
 // A pending bring-back: the person opened an earlier version (and maybe edited it); committed with their next message or press.
 const pendingFile=(d:Deployment)=>join(d.home,'workspace/pending-restore.json');
 const readPending=(d:Deployment):z.infer<typeof pendingSchema>|null=>{try{return existsSync(pendingFile(d))?pendingSchema.parse(JSON.parse(readFileSync(pendingFile(d),'utf8'))):null;}catch{return null;}};
@@ -55,19 +56,17 @@ export const rpcContract=defineRpcContract({
 });
 export default function plugin(bb:BbPluginApi, registerRpc = bb.rpc.register.bind(bb.rpc)){
   const status=(d:Deployment)=>{
-    const ownerFile=join(d.home,'owner/state.json'),wsFile=join(d.home,'workspace/latest.json');
+    const ownerFile=join(d.home,'owner/state.json');
     const id=threadOf(d),owner=existsSync(ownerFile)?z.object({sessionFile:z.string().nullish(),ready:z.boolean().optional(),streaming:z.boolean().optional(),composing:z.boolean().optional()}).parse(load(ownerFile)):null;
-    const projection=existsSync(wsFile)?z.object({sessionId:z.unknown(),workspace:z.unknown(),epoch:z.string().nullish(),updates:z.array(z.unknown()).nullish(),observer:z.unknown(),composition:z.unknown()}).parse(load(wsFile)):null;
     // The projection must belong to the session this deployment's owner runs.
     const ofSession=(sessionId:unknown)=>typeof sessionId==='string'&&!!owner?.sessionFile&&owner.sessionFile.includes(sessionId);
-    if(projection && !ofSession(projection.sessionId))throw new Error('Surface projection belongs to another session');
-    const workspace=projection?.workspace?validateSnapshot(projection.workspace):null;
-    const epoch=projection?.epoch??'legacy',updates=(projection?.updates??[]).map((x:unknown)=>deltaSchema.parse(x));
+    const pages=sharedPages(d.home).read(sessionId=>{if(!ofSession(sessionId))throw new Error('Surface projection belongs to another session');});
+    const {snapshot:workspace,revision,stage,epoch,updates}=pages;
     const previewFile=join(d.home,'workspace','preview.json'),rawPreview=existsSync(previewFile)?z.object({sessionId:z.unknown(),epoch:z.unknown(),baseRevision:z.unknown(),toolCallId:z.unknown(),messages:z.unknown()}).parse(load(previewFile)):null;
-    const preview=rawPreview&&ofSession(rawPreview.sessionId)&&rawPreview.epoch===epoch&&rawPreview.baseRevision===(workspace?.revision??0)?previewSchema.parse({toolCallId:rawPreview.toolCallId,baseRevision:rawPreview.baseRevision,messages:rawPreview.messages}):null;
-    const observer=observerSchema.nullable().parse(projection?.observer??null);
-    const composition=compositionSchema.parse(projection?.composition??{configured:false,surfaceId:null,candidateCount:0,running:false,lastRun:null});
-    return {threadId:id,ready:owner?.ready??false,streaming:(owner?.streaming??false)||composition.running||!!owner?.composing||!!observer?.running,revision:workspace?.revision??0,workspace,projection:{epoch,workspace,updates},preview,composition,observer};
+    const preview=rawPreview&&ofSession(rawPreview.sessionId)&&rawPreview.epoch===epoch&&rawPreview.baseRevision===revision?previewSchema.parse({toolCallId:rawPreview.toolCallId,baseRevision:rawPreview.baseRevision,messages:rawPreview.messages}):null;
+    const observer=observerSchema.nullable().parse(pages.observer);
+    const composition=compositionSchema.parse(pages.composition??{configured:false,surfaceId:null,candidateCount:0,running:false,lastRun:null});
+    return {threadId:id,ready:owner?.ready??false,streaming:(owner?.streaming??false)||composition.running||!!owner?.composing||!!observer?.running,revision,workspace,stage,projection:{epoch,workspace,updates:[...updates]},preview,composition,observer};
   };
   const envelope=(s:ReturnType<typeof status>,cursor:z.infer<typeof cursorSchema>|null)=>({threadId:s.threadId,ready:s.ready,streaming:s.streaming,revision:s.revision,composition:s.composition,observer:s.observer,delivery:delivery(s.projection,cursor,s.preview)});
   // Public ephemeral WS signals; RPC cursor catch-up repairs missed delivery.
@@ -111,11 +110,10 @@ export default function plugin(bb:BbPluginApi, registerRpc = bb.rpc.register.bin
       const q=query.toLowerCase();return [...latest.values()].filter(v=>!q||v.title.toLowerCase().includes(q)||v.surface.includes(q)).sort((a,b)=>b.revision-a.revision).slice(0,12)
         .map(v=>{const last=[...all].reverse().find(x=>x.surface===v.surface&&x.action!=='retired'&&x.action!=='withdrawn')!;return {id:`${d.name}|${v.surface}@${String(last.revision)}`,title:last.title,subtitle:new Date(last.at).toLocaleString('en-US',{timeZone:'America/Denver',month:'short',day:'numeric',hour:'numeric',minute:'2-digit'}),icon:'PanelsTopLeft'};});},
     resolve:async itemId=>{
-      const m=SURFACE_ITEM.exec(itemId);if(!m?.[2])return {context:''};const d=byName(m[1]??'clone'),surface=m[2],revision=Number(m[3]),st=status(d),all=history(d),v=versionAt(all,surface,revision);if(!v||!st.threadId)return {context:''};
-      const later=all.some(x=>x.surface===surface&&x.revision>v.revision&&x.action!=='retired'&&x.action!=='withdrawn'),live=!!st.workspace?.messages.some(x=>x.createSurface?.surfaceId===surface),p=readPending(d),same=!!p&&p.surface===surface&&p.revision===v.revision;
+      const m=SURFACE_ITEM.exec(itemId);if(!m?.[2])return {context:''};const d=byName(m[1]??'clone'),surface=m[2],revision=Number(m[3]),st=status(d),now=versionNow({snapshot:st.workspace,stage:st.stage},history(d),surface,revision);if(!now||!st.threadId)return {context:''};
+      const v=now.version,p=readPending(d),same=!!p&&p.surface===surface&&p.revision===v.revision;
       const stamp=new Date(v.at).toLocaleString('en-US',{timeZone:'America/Denver',month:'short',day:'numeric',hour:'numeric',minute:'2-digit'});
-      const ids=(st.workspace?.messages??[]).flatMap(x=>x.createSurface?[x.createSurface.surfaceId]:[]),stage=st.workspace?.layout?.focus&&ids.includes(st.workspace.layout.focus)?st.workspace.layout.focus:ids.at(-1);
-      if(live&&!later&&stage===surface&&!same)return {context:`[surface] Tom is pointing at the page ${surface} ${JSON.stringify(v.title)} (on stage, current version).`};
+      if(now.onStage&&!same)return {context:`[surface] Tom is pointing at the page ${surface} ${JSON.stringify(v.title)} (on stage, current version).`};
       try{await restoreViaOwner(st.threadId,{surfaceId:surface,revision:v.revision,updates:same?p.updates:[],mutationId:randomUUID(),announced:true},ownerHome(d));rmSync(pendingFile(d),{force:true});bb.realtime.publish('pending-restore',null);}
       catch(e){bb.log?.warn?.(`bring-back at send failed, retrying at turn start: ${String(e)}`);if(!same){writeFileSync(pendingFile(d),JSON.stringify({deployment:d.name,threadId:st.threadId,surface,revision:v.revision,title:v.title,at:v.at,updates:[]}),{mode:0o600});}
         return {context:`[surface] Tom is bringing back the page ${surface} ${JSON.stringify(v.title)} (the version from ${stamp}); it will be on stage as the current version when your turn starts.`};}
@@ -137,12 +135,10 @@ export default function plugin(bb:BbPluginApi, registerRpc = bb.rpc.register.bin
   registerRpc(rpcContract,{
     workspace:async({deployment,threadId,cursor})=>envelope(status(threadId?deploymentFor(threadId):byName(deployment)),cursor),
     surfaceAt:async({threadId,surface,revision})=>{
-      const d=deploymentFor(threadId),st=status(d);const all=history(d),v=versionAt(all,surface,revision);if(!v)throw Error(`No version of ${surface} at revision ${String(revision)}`);
-      // Current = this is the surface's latest version and it is on the live canvas (no rewind needed, just focus it).
-      const later=all.some(x=>x.surface===surface&&x.revision>v.revision&&x.action!=='retired'&&x.action!=='withdrawn'),live=!!st.workspace?.messages.some(m=>m.createSurface?.surfaceId===surface);
-      // On stage = the surface the conversation is on now (layout focus, else the last drawn): only its latest card just loads it.
-      const ids=(st.workspace?.messages??[]).flatMap(m=>m.createSurface?[m.createSurface.surfaceId]:[]),stage=st.workspace?.layout?.focus&&ids.includes(st.workspace.layout.focus)?st.workspace.layout.focus:ids.at(-1);
-      return {surface,revision:v.revision,title:v.title,at:v.at,action:v.action,current:live&&!later,onStage:live&&!later&&stage===surface,panel:d.panel,snapshot:versionSnapshot(v)};
+      const d=deploymentFor(threadId),{workspace:snapshot,stage}=status(d),now=versionNow({snapshot,stage},history(d),surface,revision);if(!now)throw Error(`No version of ${surface} at revision ${String(revision)}`);
+      // Current: no rewind needed, just focus it. On stage: its card just loads it.
+      const {version:v,current,onStage}=now;
+      return {surface,revision:v.revision,title:v.title,at:v.at,action:v.action,current,onStage,panel:d.panel,snapshot:versionSnapshot(v)};
     },
     pending:async({threadId,op,version,updates})=>{
       // The composer add-on asks in every thread; threads without a surface simply have nothing pending.
