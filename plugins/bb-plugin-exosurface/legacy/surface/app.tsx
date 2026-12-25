@@ -155,11 +155,11 @@ function BringBackCancel(){
   className="inline-flex h-8 items-center gap-1 rounded-full border border-border px-2 text-xs text-muted-foreground hover:bg-accent hover:text-foreground">↺ <span aria-hidden="true">✕</span></button>;
 }
 // threadId: a bound thread in view (a surface other than Home, #68); its own page state, envelopes naming it only.
-function SurfacePage({deployment,threadId,local,setLocal}:{deployment:'clone'|'main';threadId?:string;local:Local;setLocal:(value:Local)=>void}){
- const channel=threadId?'surface-thread':deployment==='clone'?'workspace':'surface-main',clone=deployment==='clone',other=(payload:unknown)=>!!threadId&&(payload as Signal)?.threadId!==threadId;
+function SurfacePage({threadId,local,setLocal}:{threadId?:string;local:Local;setLocal:(value:Local)=>void}){
+ const channel=threadId?'surface-thread':'surface-main',other=(payload:unknown)=>!!threadId&&(payload as Signal)?.threadId!==threadId;
  const rpc=useRpc<typeof rpcContract>();type Status=Awaited<ReturnType<typeof getState>>;
  const[state,setState]=useState<Status|null>(null),[error,setError]=useState(''),[pending,setPending]=useState(false),[ticks,tick]=useState(0);
- const saving=useRef(false),anyRewind=useRewind(),rewind=anyRewind&&(anyRewind.deployment??'clone')===deployment?anyRewind:null;
+ const saving=useRef(false),anyRewind=useRewind(),rewind=anyRewind?.deployment==='main'?anyRewind:null;
  useRealtime('pending-restore',v=>{if(!v)setRewind(null);});
  const view=useRef<WorkspaceView|null>(null),send=useRef<(a:PressAction)=>void>(()=>{}),stateRef=useRef(state);stateRef.current=state;
  const serial=useRef(0),recover=useRef<()=>void>(()=>{});
@@ -170,7 +170,7 @@ function SurfacePage({deployment,threadId,local,setLocal}:{deployment:'clone'|'m
  const scroller=useRef<HTMLElement>(null);
  const toTop=()=>scroller.current?.scrollTo({top:0,behavior:matchMedia('(prefers-reduced-motion: reduce)').matches?'auto':'smooth'});
  useEffect(()=>onSend(id=>{if(id===stateRef.current?.threadId){toTop();recover.current();}}),[]);
- async function getState(){return rpc.call('workspace',{deployment,...(threadId?{threadId}:{}),cursor:view.current?.epoch?view.current.cursor():null});}
+ async function getState(){return rpc.call('workspace',{deployment:'main',...(threadId?{threadId}:{}),cursor:view.current?.epoch?view.current.cursor():null});}
  useEffect(()=>{const v=new WorkspaceView(a=>send.current(a),()=>tick(n=>n+1),CATALOGS);view.current=v;tick(n=>n+1);return()=>{view.current=null;v.dispose();};},[]);
  const accept=(raw:Status)=>{const v=view.current;if(!v)return;v.accept(deliverySchema.parse(raw.delivery));setState(raw);setError('');};
  useRealtime(channel,payload=>{if(other(payload))return;serial.current++;try{accept(payload as Status);}catch(e){setError(String(e));recover.current();}});
@@ -196,12 +196,12 @@ function SurfacePage({deployment,threadId,local,setLocal}:{deployment:'clone'|'m
   <style>{documentStyle+exoTheme+renameStyle}</style>
   <main ref={scroller} aria-label="Exo" className="exo-canvas min-h-[45%] min-w-0 flex-1 overflow-auto px-8 pt-6" style={{containerType:'inline-size',containerName:'exo-canvas'}}><div className="exo-frame">
    <div className="exo-top">
-    <div className="exo-topline"><SurfaceTitle threadId={threadId}/><p aria-label="Surface revision">{clone?'Isolated clone, revision ':'Revision '}{v?.committed?.revision??0}</p></div>
+    <div className="exo-topline"><SurfaceTitle threadId={threadId}/><p aria-label="Surface revision">Revision {v?.committed?.revision??0}</p></div>
     {/* Inert while Exo is busy, as the page is (unchanged from when the strip sat above the page). */}
     {!(rewind&&state?.threadId)&&v&&v.processor.getSurfaces().size>0&&<div inert={!!busy}><PageStrip view={v} local={local} setLocal={setLocal} onKeep={async id=>{if(!state?.threadId||!v.committed||busy)return;setPending(true);setError('');try{await rpc.call('edit',{threadId:state.threadId,revision:v.committed.revision,surfaceId:id,updates:[],keep:true,mutationId:crypto.randomUUID()});recover.current();}catch(e){setError(String(e));}finally{setPending(false);}}}/></div>}
    </div>
    <ExoBlock threadId={state?.threadId??null} page={inView}/>
-   <p role="status" aria-live="polite" className="exo-status" data-busy={busy?'true':'false'}>{v?.preview?'Exo is drawing a page — controls wake up when it finishes.':busy?'Exo is updating a page…':state?.ready?null:(clone?'Clone owner is detached or starting.':'Exo is detached or starting.')}</p>
+   <p role="status" aria-live="polite" className="exo-status" data-busy={busy?'true':'false'}>{v?.preview?'Exo is drawing a page — controls wake up when it finishes.':busy?'Exo is updating a page…':state?.ready?null:'Exo is detached or starting.'}</p>
    <div inert={!!busy}>{rewind&&state?.threadId?<RewindView threadId={state.threadId} at={rewind} onPressed={toTop} revision={v?.committed?.revision??0} onCurrent={id=>{setRewind(null);setLocal({id,nativeFocus:v?.displayed?nativeFocus(moduleIds(v.displayed),v.displayed.layout):undefined});}}/>:v&&v.processor.getSurfaces().size>0?<Canvas view={v} local={local}/>:<p className="max-w-prose text-sm" style={{color:'var(--exo-quiet)'}}>Talk with Exo below. When a picture helps, a page appears here.</p>}</div>
    {error&&<p role="alert" className="mt-6 text-sm text-destructive">{error}</p>}
    <SurfaceInput threadId={state?.threadId??null} page={inView}/>
@@ -219,7 +219,7 @@ function SurfacesPanel(){
  const selectedKey=inView??'home',local=selections[selectedKey]??null;
  const setLocal=(value:Local)=>setSelections(previous=>({...previous,[selectedKey]:value}));
  const open=(threadId:string|null)=>{setInView(threadId);setSettings(false);};
- return <div className="flex h-full min-h-0"><ThreadSidebar inView={inView} onView={open} settings={settings} onSettings={()=>setSettings(true)}/><div hidden={settings} className="min-h-0 min-w-0 flex-1"><SurfacePage key={inView??'home'} deployment="main" threadId={inView??undefined} local={local} setLocal={setLocal}/></div>{settings&&<Settings onClose={()=>setSettings(false)}/>}</div>;
+ return <div className="flex h-full min-h-0"><ThreadSidebar inView={inView} onView={open} settings={settings} onSettings={()=>setSettings(true)}/><div hidden={settings} className="min-h-0 min-w-0 flex-1"><SurfacePage key={inView??'home'} threadId={inView??undefined} local={local} setLocal={setLocal}/></div>{settings&&<Settings onClose={()=>setSettings(false)}/>}</div>;
 }
 export default definePluginApp(app=>{
  app.slots.navPanel({id:'surface',path:'surface',title:'Exo',icon:'PanelsTopLeft',component:ExoTab});
