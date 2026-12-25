@@ -6,6 +6,7 @@ import assert from 'node:assert/strict';
 import { memoryHost } from './memory-host.ts';
 import { required } from './required.ts';
 import { LivePage } from '../legacy/surface/src/live-page.ts';
+import { exoWork } from '../legacy/surface/src/exo-work.ts';
 import { validateSnapshot } from '../legacy/surface/src/workspace.ts';
 
 const CATALOG = 'https://a2ui.org/specification/v1_0/catalogs/basic/catalog.json';
@@ -126,6 +127,20 @@ void test('pages-and-activity#acceptance-live-activity-ends: when what Exo did j
   await t.live.press(PRESS); t.memory.ends('Booked.'); await settle();
   assert.equal(t.live.now.busy, true, 'whose turn has ended is not known yet');
   release(); await settle();
+  assert.equal(t.live.now.busy, false);
+});
+
+void test('pages-and-activity#acceptance-live-activity-ends: a message with the words of the page\'s earlier turn, sent before the press before it started, keeps the page busy past the press\'s end, until its own', async () => {
+  const t = await opened(); t.memory.waits = true;
+  t.memory.starts('hello'); t.memory.ends('Hello Ada.');
+  await t.live.press(PRESS); await settle();
+  // As the input sends it (exo-turn.tsx).
+  await exoWork(t.memory.host, 'primary').take('hello', async () => { await t.memory.host.send('primary', 'hello'); return true; }, true); await settle();
+  // The press's turn changes another page only: this page's latest turn is still the old "hello".
+  t.memory.does({ working: true, words: '', messageId: 'press' }); await settle();
+  t.memory.does({ working: false, words: 'Hello Ada.' }); await settle();
+  assert.equal(t.live.now.busy, true, 'the press has ended, the message has not started');
+  t.memory.starts('hello'); t.memory.ends('Hello again.'); await settle();
   assert.equal(t.live.now.busy, false);
 });
 

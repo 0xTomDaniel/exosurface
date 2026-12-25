@@ -7,10 +7,10 @@
 import type {Following,ScreenHost,Turn} from './screen-host.ts';
 import {FIRST_STEP} from '../../primary/src/first-step.ts';
 const UNSTARTED_MS=30_000;
-/** `before`: the thread's latest message just before the act, null when it had none, undefined until the host has told. `ahead`: what
+/** `before`: what the host told just before the act, undefined until it has. `ahead`: what
  *  the acts before it said whose turns had not started; `passed`: the messages since that are theirs. `waits`: the host said the act
  *  waits for its turn. `over`: its turn has ended, the pages not told since. */
-interface Act{said:string;typed:boolean;before:string|null|undefined;ahead:string[];passed:(string|null)[];waits:boolean;over:boolean;idleMs:number}
+interface Act{said:string;typed:boolean;before:Turn|undefined;ahead:string[];passed:(string|null)[];waits:boolean;over:boolean;idleMs:number}
 /** `words`: none while working. `error`: why the turn cannot be told, or that Exo has not started. */
 export interface Work{working:boolean;said:string;words:string;activity?:string;error:string}
 /** `changed`: `now` reads differently. `behind`: the turn is over, and the pages last told are from before that: ask for them. */
@@ -36,7 +36,7 @@ export class ExoWork{
   *  act, which shows already. */
  pages(streaming:boolean){
   if(streaming!==this.streaming){
-   this.streaming=streaming;if(this.act){this.act.over=false;this.turn=null;}
+   this.streaming=streaming;if(this.act)this.turn=null;
    if(!this.act||!streaming)this.following?.refresh();
   }else if(!this.act?.over)return;
   this.settle(true);
@@ -51,7 +51,7 @@ export class ExoWork{
   const older=this.act;this.count(false);this.lost=null;this.turn=null;this.step=undefined;this.act=act;
   if(this.following)this.following.refresh();else if(this.listeners.size>0)this.follow();
   this.tell();
-  void before.then(turn=>{if(!turn)return;if(older&&!this.begun(older,turn))act.ahead=[...older.ahead.slice(older.passed.length),older.said];act.before=turn.messageId;if(this.act===act)this.settle();});
+  void before.then(turn=>{if(!turn)return;if(older&&!this.begun(older,turn))act.ahead=[...older.ahead.slice(older.passed.length),older.said];act.before=turn;if(this.act===act)this.settle();});
   return true;
  }
  private follow(){
@@ -62,8 +62,9 @@ export class ExoWork{
  private unfollow(){this.following?.stop();this.following=null;this.turn=null;this.failed='';this.count(false);}
  /** Whether `turn` is the act's own, or one after it. */
  private begun(act:Act,turn:Turn){
-  const{said,messageId}=turn;if(act.before===undefined||messageId===act.before)return false;
-  if(!turn.working&&said===act.said&&!act.ahead.includes(said))return true;
+  const{said,messageId}=turn;if(act.before===undefined||messageId===act.before.messageId)return false;
+  // Its own words tell it, unless the page's turn before it or an act before it has the same.
+  if(!turn.working&&said===act.said&&said!==act.before.said&&!act.ahead.includes(said))return true;
   // Each act before it has a turn first. `said` cannot tell whose this is: it may be the page's, or the message that waits.
   if(!act.passed.includes(messageId)&&act.passed.length<act.ahead.length){act.passed.push(messageId);act.waits=false;}
   return !act.passed.includes(messageId);
@@ -73,11 +74,11 @@ export class ExoWork{
   if(turn&&lost&&(atWork||this.begun(lost,turn)))this.lost=null;
   if(turn&&act){
    if(this.begun(act,turn)){
-    // The page is live again only with the turn's result on it.
+    // The page is live again only with the turn's result on it; a block shown without a page waits for none.
     act.over=!atWork;if(act.over&&(pagesTold||![...this.listeners].some(l=>l.behind)))this.act=null;
    }
    // A message's words with the old message's id: it waits for its turn. A press may have the label of the one before.
-   else if(atWork)act.waits||=act.typed&&turn.working&&turn.said===act.said&&turn.messageId===act.before;
+   else if(atWork)act.waits||=act.typed&&turn.working&&turn.said===act.said&&turn.messageId===act.before?.messageId;
    else if(act.waits)this.giveUp();
    else{idle=true;this.step=undefined;}
   }
