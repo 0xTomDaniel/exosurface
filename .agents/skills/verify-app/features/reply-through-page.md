@@ -15,7 +15,7 @@ Drive criterion: `pages-and-activity#acceptance-reply-through-page`
 ## How to get to it (user POV)
 
 - In BB: on a page, send a message; when Exo first answers only in words, it is sent back to answer on the page before the turn ends; the person sees the page answer, not the words.
-- On this box (no BB): `plugins/bb-plugin-exosurface/demo/surfaces reply-through-page` renders the panel (`legacy/surface/app.tsx`, `legacy/surface/src/exo-turn.tsx`) on the real `exo_send`/`exo_block` RPCs (`legacy/primary/server.ts`, `legacy/primary/src/exo-turn.ts`) and the page extension's refusal rule on `agent_before_settle` (`legacy/surface/src/workspace-extension.ts`), run by the real Pi CLI.
+- On this box (no BB): `plugins/bb-plugin-exosurface/demo/surfaces reply-through-page` renders the panel (`legacy/surface/app.tsx`, `legacy/surface/src/exo-turn.tsx`) on the real `exo_send`/`exo_block` RPCs (`legacy/primary/server.ts`, `legacy/primary/src/exo-turn.ts`) and the refusal rule (`legacy/surface/src/turn-rules.ts`), carried out by the page extension's `agent_before_settle` (`legacy/surface/src/workspace-extension.ts`), run by the real Pi CLI.
 
 ## Driving it with verify-app
 
