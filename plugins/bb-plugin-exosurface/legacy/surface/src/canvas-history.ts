@@ -2,15 +2,17 @@
 // native session (never a second source of truth), plus the system's rule for keeping
 // the live canvas small. The agent never manages the past; nothing is ever deleted.
 import {z} from 'zod';
-import {applyDelta,deltaSchema,moduleIds,moduleNodes,validateSnapshot,prop,list,MAX_BYTES,MAX_SURFACES,RESET,PUBLICATION,UPDATE,SURFACE_UPDATE_TOOL,type Snapshot,type Delta,type PageMessage} from './workspace.ts';
+import {applyDelta,moduleIds,moduleNodes,validateSnapshot,prop,MAX_BYTES,MAX_SURFACES,type Snapshot,type Delta,type PageMessage} from './workspace.ts';
 import {surfaceTitle} from './stage.ts';
 
 const action=z.enum(['drew','edited','changed','brought back','retired','withdrawn']);
-export type Action=z.infer<typeof action>;
+type Action=z.infer<typeof action>;
 export interface Version {revision:number;at:string;surface:string;title:string;action:Action;messages:PageMessage[]}
 // A tool result's cards as the update tool writes them; a card of another shape names no action.
-const card=z.object({surface:z.string(),action});
-const strings=(v:unknown)=>list(v).filter((x):x is string=>typeof x==='string');
+export const card=z.object({surface:z.string(),action});
+export type Card=z.infer<typeof card>;
+/** Who changed the pages: Exo; the person's edit, press values, bring-back or stage; the clone's observer, for Exo. */
+export type Source='agent'|'edit'|'press'|'restore'|'stage'|'observer';
 /** A delta's messages, each still to be read (applyDelta parses them). */
 const messagesOf=(delta:Delta):readonly unknown[]=>delta.messages;
 
@@ -20,35 +22,15 @@ const touched=(delta:Delta)=>{const t=new Set<string>(),created=new Set<string>(
  return {t,created,deleted};};
 
 /** Versions produced by one committed change. `cards` (from the tool result) names the agent's actions. */
-export function versionsOf(prev:Snapshot|null,next:Snapshot,delta:Delta,source:'agent'|'edit'|'press'|'restore'|'system',at:string,cards?:{surface:string;action:Action}[],retired:string[]=[]):Version[]{
+export function versionsOf(prev:Snapshot|null,next:Snapshot,delta:Delta,source:Source,at:string,cards?:Card[],retired:string[]=[]):Version[]{
  const {t,created,deleted}=touched(delta),out:Version[]=[],live=new Set(moduleIds(next));
  for(const id of t)if(live.has(id)){
-  const action:Action=cards?.find(c=>c.surface===id)?.action??(source==='agent'?(created.has(id)?'drew':'edited'):source==='restore'?'brought back':'changed');
+  const action:Action=cards?.find(c=>c.surface===id)?.action??(source==='agent'||source==='observer'?(created.has(id)?'drew':'edited'):source==='restore'?'brought back':'changed');
   out.push({revision:next.revision,at,surface:id,title:surfaceTitle(moduleNodes(next,id),id),action,messages:surfaceMessages(next,id)});
  }
  for(const id of deleted)if(!live.has(id)&&prev&&moduleIds(prev).includes(id))
   out.push({revision:next.revision,at,surface:id,title:surfaceTitle(moduleNodes(prev,id),id),action:retired.includes(id)?'retired':'withdrawn',messages:surfaceMessages(prev,id)});
  return out;
-}
-
-/** Replay the active branch from its last reset, visiting every committed canvas change in order. */
-export function replayHistory(branch:readonly unknown[]):{current:Snapshot|null;versions:Version[]}{
- let current:Snapshot|null=null,start=0;const versions:Version[]=[];
- for(let i=branch.length-1;i>=0;i--){const e=branch[i],m=prop(e,'message'),workspace=prop(prop(m,'details'),'workspace');
-  if(prop(e,'type')==='custom'&&prop(e,'customType')===RESET){current=validateSnapshot(prop(prop(e,'data'),'workspace'));start=i+1;break;}
-  if(prop(m,'role')==='toolResult'&&prop(m,'toolName')===PUBLICATION&&!prop(m,'isError')&&workspace){current=validateSnapshot(workspace);start=i+1;break;}
- }
- for(const e of branch.slice(start)){const m=prop(e,'message'),details=prop(m,'details'),data=prop(e,'data'),tool=prop(m,'toolName'),timestamp=prop(e,'timestamp'),at=typeof timestamp==='string'?timestamp:new Date(0).toISOString();
-  let delta:Delta|undefined,source:'agent'|'edit'|'press'|'restore'='agent',cards:{surface:string;action:Action}[]|undefined,retired:string[]=[];
-  if(prop(m,'role')==='toolResult'&&(tool===UPDATE||tool===SURFACE_UPDATE_TOOL)&&!prop(m,'isError')&&prop(details,'delta')){delta=deltaSchema.parse(prop(details,'delta'));source='agent';cards=list(prop(details,'cards')).flatMap(c=>{const parsed=card.safeParse(c);return parsed.success?[parsed.data]:[];});
-   // Before surfaces became history (no cards in the result), the agent deleted surfaces to keep the canvas tidy:
-   // those were housekeeping, so they count as retired (reachable), not withdrawn.
-   retired=prop(details,'cards')?strings(prop(details,'retired')):strings(messagesOf(delta).map(x=>prop(prop(x,'deleteSurface'),'surfaceId')));}
-  else if(prop(e,'type')==='custom'&&prop(e,'customType')==='exosurface-composition-commit'&&prop(data,'delta')){const from=prop(data,'source');delta=deltaSchema.parse(prop(data,'delta'));source=from==='canvas-restore'?'restore':from==='canvas-press'?'press':from==='canvas-edit'?'edit':'agent';retired=strings(prop(data,'retired'));}
-  if(!delta)continue;
-  const next=applyDelta(current,delta);versions.push(...versionsOf(current,next,delta,source,at,cards,retired));current=next;
- }
- return {current,versions};
 }
 
 /** The surface as it was at `revision` (latest version at or before it). */
