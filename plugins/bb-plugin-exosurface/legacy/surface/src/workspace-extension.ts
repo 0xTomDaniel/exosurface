@@ -7,13 +7,13 @@ import {z} from 'zod';
 import {Type} from 'typebox';
 import {HOME,save,MAIN_MODE,assertDeployment} from './state.ts';
 import {cloneTools,requirePresentationExperiment,restoredObserverMode} from './generation-policy.ts';
-import {PUBLICATION,UPDATE,moduleIds,validateSnapshot,applyDelta,prop,type Snapshot,type Delta} from './workspace.ts';
+import {PUBLICATION,UPDATE,moduleIds,validateSnapshot,applyDelta,prop} from './workspace.ts';
 import {StreamFrames,SnapshotStream} from './stream-frames.ts';
 import {admit} from './page-admission.ts';
-import {changeMessages,surfaceSnapshot,readVersion,type Edit} from './snapshot-format.ts';
+import {changeMessages,type Edit} from './snapshot-format.ts';
 import {describeEdits} from './canvas-memory.ts';
-import {versionAt,versionSnapshot,retirement} from './canvas-history.ts';
-import {openPages,type Change,type PagesState} from './pages.ts';
+import {versionAt} from './canvas-history.ts';
+import {openPages,type Change,type Decision,type PagesState} from './pages.ts';
 import {commitOf,sessionCommits} from './session-commits.ts';
 import {writeFileSync,renameSync} from 'node:fs';
 import {PRESENTATION_GUIDE_SNAPSHOT} from './presentation-guide.ts';
@@ -42,8 +42,6 @@ const armArgs=z.object({runId:z.string(),route:z.enum(['sidecar','direct','off']
 // COMMIT entries' data as the person's edits and bring-backs write it.
 const editDelta=z.object({messages:z.array(z.unknown())});
 const restoreCommit=z.object({surfaceId:z.string(),title:z.unknown().optional(),at:z.string(),changes:z.array(z.string()).optional()});
-// A validator's error: its issues, as the page tool reports them.
-const validationFailure=z.object({issues:z.array(z.object({path:z.array(z.unknown()),message:z.string()}))});
 /** One A2UI message's operation body, read as `(m.createSurface??m.updateComponents??m.updateDataModel??m.deleteSurface)`. */
 const operation=(m:unknown)=>prop(m,'createSurface')??prop(m,'updateComponents')??prop(m,'updateDataModel')??prop(m,'deleteSurface');
 const REPLY_REFUSED='exosurface-reply-refused',REPLY_MISS='exosurface-reply-miss',REFUSALS=2;
@@ -62,9 +60,9 @@ export default function workspace(pi:ExtensionAPI){
  const historyFile=join(HOME,'workspace','history.jsonl');
  const writeHistory=()=>{mkdirSync(join(HOME,'workspace'),{recursive:true,mode:0o700});writeFileSync(historyFile+'.tmp',pages.state.versions.map(v=>JSON.stringify(v)).join('\n')+(pages.state.versions.length?'\n':''),{mode:0o600});renameSync(historyFile+'.tmp',historyFile);};
  const addHistory=(before:PagesState)=>{const added=pages.state.versions.slice(before.versions.length);if(added.length)appendFileSync(historyFile,added.map(v=>JSON.stringify(v)).join('\n')+'\n',{mode:0o600});};
+ const accepted=(decision:Decision)=>{if(!decision.ok)throw Error(decision.reason);return decision;};
  /** Commits a page change and adds its versions to the history; a refusal is thrown in its own words, nothing changed. */
- const commit=(change:Change)=>{const before=pages.state,decision=pages.change(change);if(!decision.ok)throw Error(decision.reason);addHistory(before);};
- const fromHistory=(sid:string)=>{const v=pages.state.earlier.find(x=>x.surface===sid);return v?versionSnapshot(v):null;};
+ const commit=(change:Change)=>{const before=pages.state,made=accepted(pages.change(change));addHistory(before);return made.commit;};
  let offer:Offer|null=null,lastRun:unknown=null;
  let observerArm:{id:string;route:Route;surfaceId:string}|null=null,observerTurn:ObserverTurn|null=null,observerStatus:ObserverStatus|null=null,observerId:string|null=null;
  const cancelObserver=()=>{observerId=null;observerArm=null;observerTurn?.cancel();observerTurn=null;};
@@ -88,7 +86,7 @@ export default function workspace(pi:ExtensionAPI){
   const source=message.content.flatMap(c=>c.type==='text'?[c.text]:[]).join('');if(createHash('sha256').update(source).digest('hex')!==r.sourceSha256)throw Error('Exact native source hash mismatch');
   const base=pages.state.snapshot,generation=pages.state.epoch,surfaceId=observerSurface(base,observerArm?.surfaceId??offer?.surfaceId??'sightline_lab');observerId=r.runId;
   const turn=new ObserverTurn({id:r.runId,route:'sidecar',surfaceId,base,signal:AbortSignal.timeout(45000),fresh:()=>observerId===r.runId&&pages.state.epoch===generation&&pages.state.snapshot===base,preview:messages=>{save(previewFile,{sessionId:ctx.sessionManager.getSessionId(),epoch:generation,toolCallId:r.runId,baseRevision:r.baseRevision,messages});},update:s=>{observerStatus=s;materialize(ctx);}});observerTurn=turn;pi.appendEntry(OBS_RUN,{status:turn.status,sourceEntryId:r.sourceEntryId,sourceReplay:true});materialize(ctx);
-  try{turn.append(source,true);turn.sourceComplete();const result=await turn.finish('completed');if(result.delta){if(!turn.input.fresh())throw Error('Stale replay admission');const {delta}=admit(pages.state.snapshot,result.delta);result.delta=delta;commit({commit:{source:'observer',delta,baseRevision:delta.baseRevision,at:new Date().toISOString(),journal:{runId:r.runId,sourceEntryId:r.sourceEntryId,sourceSha256:r.sourceSha256}}});}observerStatus=result.status;pi.appendEntry(OBS_RUN,{...result,sourceEntryId:r.sourceEntryId,sourceReplay:true});}
+  try{turn.append(source,true);turn.sourceComplete();const result=await turn.finish('completed');if(result.delta){if(!turn.input.fresh())throw Error('Stale replay admission');result.delta=commit({source:'observer',delta:result.delta,journal:{runId:r.runId,sourceEntryId:r.sourceEntryId,sourceSha256:r.sourceSha256}}).delta;}observerStatus=result.status;pi.appendEntry(OBS_RUN,{...result,sourceEntryId:r.sourceEntryId,sourceReplay:true});}
   finally{observerTurn=null;observerId=null;clearPreview();materialize(ctx);}
  }});
  pi.registerCommand('workspace-observer-cancel',{description:'Cancel only the exact observer run; no queue clearing',handler:async(args)=>{const id:unknown=JSON.parse(args),turn=observerTurn;if(!turn||turn.status.id!==id)throw Error('Observer run changed');turn.cancel();}});
@@ -103,7 +101,7 @@ export default function workspace(pi:ExtensionAPI){
  }});
  pi.on('agent_before_settle',async(e)=>{
   if(!observerTurn||e.continue)return;const turn=observerTurn,result=await turn.finish(e.outcome);if(observerTurn!==turn)return;if(result.delta&&!turn.input.fresh()){result.delta=undefined;result.status.phase='Failed — prior UI retained';result.status.error='Stale final observer admission';}const entries=[...e.entries];
-  if(result.delta){result.delta=admit(pages.state.snapshot,result.delta).delta;entries.push({type:'custom',customType:COMMIT,data:{runId:turn.status.id,source:'generic-observer',delta:result.delta}});}
+  if(result.delta){result.delta=accepted(pages.propose({source:'observer',delta:result.delta})).commit.delta;entries.push({type:'custom',customType:COMMIT,data:{runId:turn.status.id,source:'generic-observer',delta:result.delta}});}
   entries.push({type:'custom',customType:OBS_RUN,data:result});return{entries};
  });
  // Exo answers through the page (spec pages-and-activity E11): an activity that would end with words and no page drawn or
@@ -189,9 +187,10 @@ export default function workspace(pi:ExtensionAPI){
  register({name:UPDATE,label:'Apply incremental A2UI messages',executionMode:'sequential',description:UPDATE_DESCRIPTION,promptSnippet:UPDATE_SNIPPET,promptGuidelines:UPDATE_GUIDELINES,parameters:Type.Object({baseRevision:Type.Integer({minimum:0}),messages:Type.Array(Type.Unknown(),{minItems:1,maxItems:32}),layout:Type.Optional(Type.Object({focus:Type.Optional(Type.String()),beside:Type.Optional(Type.Array(Type.String(),{maxItems:2})),columns:Type.Optional(Type.Integer({minimum:1,maximum:3})),wide:Type.Optional(Type.Array(Type.String(),{maxItems:8}))}))}),execute:async(id,args)=>{
   if(prop(args.messages[0],'omitted'))throw Error('This call only repeats a history summary. Send the complete A2UI messages (createSurface/updateComponents/updateDataModel/deleteSurface).');
   const turn=observerTurn;if(turn?.status.route==='direct'&&(args.layout||args.messages.some(m=>prop(operation(m),'surfaceId')!==turn.status.surfaceId)))throw Error('Direct observer baseline may alter only its reserved synthetic surface; preserve outer layout');
-  let delta:Delta={baseRevision:args.baseRevision,revision:args.baseRevision+1,messages:args.messages,...(args.layout?{layout:args.layout}:{})};
-  let next:Snapshot;try{({delta,next}=admit(pages.state.snapshot,delta));}catch(error){pi.appendEntry('exosurface-failed-call',{toolCallId:id,args,error:String(error)});throw error;}
-  return {content:[{type:'text',text:`Surface updated: revision ${String(next.revision)}${next.incomplete?', awaiting further definitions/data':''}.`}],details:{delta}};
+  const decision=pages.propose({source:'agent',delta:{baseRevision:args.baseRevision,revision:args.baseRevision+1,messages:args.messages,...(args.layout?{layout:args.layout}:{})}});
+  if(!decision.ok){const error=Error(decision.reason);pi.appendEntry('exosurface-failed-call',{toolCallId:id,args,error:String(error)});throw error;}
+  const {commit:{delta},state}=decision;
+  return {content:[{type:'text',text:`Surface updated: revision ${String(state.revision)}${state.snapshot?.incomplete?', awaiting further definitions/data':''}.`}],details:{delta}};
  }});
  // Registered for branch history/reversal compatibility, never active in this trial.
  register({name:PUBLICATION,label:'Legacy workspace checkpoint',description:'Legacy full snapshot; not active in incremental trial.',parameters:Type.Object({baseRevision:Type.Integer(),messages:Type.Array(Type.Unknown())}),execute:async(_id,args)=>({content:[{type:'text',text:'Legacy checkpoint'}],details:{workspace:validateSnapshot({revision:args.baseRevision+1,messages:args.messages})}})});
@@ -201,41 +200,19 @@ export default function workspace(pi:ExtensionAPI){
    edits:Type.Optional(Type.Array(Type.Object({page:Type.Optional(Type.String()),ref:Type.Optional(Type.String()),op:Type.Optional(Type.String({description:`One of ${OP_WORDS}.`})),lines:Type.Optional(Type.String({maxLength:20000}))}),{maxItems:24})),
    delete:Type.Optional(Type.Array(Type.String(),{maxItems:8})),focus:Type.Optional(Type.String()),beside:Type.Optional(Type.Array(Type.String(),{maxItems:2}))}),
   execute:async(id,args)=>{
-   const {snapshot:current,revision}=pages.state;
    try{
     // The check narrows only its own view: narrowing args itself would drop its other typed fields.
-    const checked:{baseRevision?:unknown;edits?:unknown}=args;checkUpdateArguments(checked,'page');const baseRevision=checked.baseRevision;
-    if(baseRevision!==revision)throw Error(`stale baseRevision ${String(baseRevision)}; the surface is at revision ${String(revision)} (see the outline)`);
-    const change=changeMessages(current,{snapshot:args.snapshot,edits:args.edits?.map(e=>({surface:e.page,ref:e.ref,op:e.op,lines:e.lines})) as Edit[]|undefined,delete:args.delete},fromHistory);
-    const keep=(xs:string[]|undefined)=>xs?.filter(x=>!change.deleted.includes(x));
-    // Drawing moves the stage by default; edits and deletes leave it where it is.
-    const layout=args.focus||args.beside?{...(args.focus?{focus:args.focus}:{}),...(args.beside?{beside:args.beside}:{})}:!change.drawn.length&&current?.layout?{...(keep(current.layout.focus?[current.layout.focus]:undefined)?.length?{focus:current.layout.focus}:{}),...(current.layout.beside?{beside:keep(current.layout.beside)}:{})}:undefined;
-    // The system keeps the live canvas small: older surfaces retire into history (never deleted, never the agent's job).
-    const {messages,retired}=retirement(current,change.messages,layout,[...change.drawn,...change.edited,...(args.focus?[args.focus]:[]),...(args.beside??[])]);
-    const {delta,next}=admit(current,{baseRevision,revision:baseRevision+1,messages,...(layout?{layout}:{})}),focus=next.layout?.focus??moduleIds(next).at(-1);
-    const cards=[...change.drawn.map(surface=>({surface,action:'drew',revision:next.revision})),...change.edited.map(surface=>({surface,action:'edited',revision:next.revision}))];
-    const said=[change.drawn.length&&`drew page ${change.drawn.join(', ')}`,change.edited.length&&`edited page ${change.edited.join(', ')}`,change.deleted.length&&`withdrew page ${change.deleted.join(', ')}`].filter(Boolean).join('; ');
-    // stage: the page on stage after this change as applyDelta settled it (withdrawal fallback included), null when none;
+    const checked:{baseRevision?:unknown;edits?:unknown}=args;checkUpdateArguments(checked,'page');
+    const {commit:{delta,cards,retired},state:{revision,stage},said}=accepted(pages.propose({source:'agent',baseRevision:checked.baseRevision,snapshot:args.snapshot,edits:args.edits?.map(e=>({surface:e.page,ref:e.ref,op:e.op,lines:e.lines})) as Edit[]|undefined,delete:args.delete,focus:args.focus,beside:args.beside}));
+    // stage: the page on stage after this change (withdrawal fallback included), null when none;
     // the Exo block reads it to place a later turn that changed no page and has no page it came from journaled (#134, #187).
-    return {content:[{type:'text',text:`Surface revision ${String(next.revision)}: ${said}.${focus?` On stage: ${focus}.`:''}`}],details:{delta,revision:next.revision,cards,retired,stage:focus??null}};
+    return {content:[{type:'text',text:said}],details:{delta,revision,cards:cards?.map(c=>({...c,revision})),retired,stage}};
    }catch(error){
-    // Validator errors come back as plain words, never raw schema JSON (which misled the model into cutting content).
-    const failed=validationFailure.safeParse(error),issues=failed.success?failed.data.issues:undefined;
-    const said=issues?`Page rejected: ${issues.slice(0,3).map(i=>`${i.path.join('.')||'canvas'}: ${i.message}`).join('; ')}`:String(prop(error,'message')??error);
+    const said=error instanceof Error?error.message:String(error);
     pi.appendEntry('exosurface-failed-call',{toolCallId:id,tool:SURFACE_UPDATE,error:said});throw Error(said);
    }
  }});
- register({name:SURFACE_READ,label:'Read pages on the surface',description:SURFACE_READ_DESCRIPTION,promptSnippet:'Read a page in full (snapshot format).',parameters:Type.Object({page:Type.Optional(Type.String()),version:Type.Optional(Type.Number({description:'With page: the revision that made the version to read (a drawn, edited or changed page result names it).'}))}),execute:async(_id,args)=>{
-  const page=args.page,{snapshot:current,revision,versions}=pages.state;
-  // A version by its identity (page ref, revision): read only, nothing on the surface changes.
-  if(args.version!==undefined){if(!page)throw Error('Name the page whose version to read');
-   return {content:[{type:'text',text:`Page ${page}, version ${String(args.version)} (as committed then; the surface is at revision ${String(revision)}):\n`+readVersion(versions,page,args.version)}],details:{revision}};}
-  if(!current||!moduleIds(current).length)return {content:[{type:'text',text:`No pages on the surface (revision ${String(revision)}).`}],details:{revision}};
-  if(page&&!moduleIds(current).includes(page)){const old=fromHistory(page);if(!old)throw Error(`No page ${page} on the surface or in its history`);
-   return {content:[{type:'text',text:`From history (not on the surface now; editing or redrawing it brings it back):\n`+surfaceSnapshot(old,page)}],details:{revision}};}
-  const ids=page?[page]:moduleIds(current);
-  const now=current;return {content:[{type:'text',text:`Revision ${String(now.revision)}.\n`+ids.map(i=>surfaceSnapshot(now,i)).join('\n')}],details:{revision:now.revision}};
- }});
+ register({name:SURFACE_READ,label:'Read pages on the surface',description:SURFACE_READ_DESCRIPTION,promptSnippet:'Read a page in full (snapshot format).',parameters:Type.Object({page:Type.Optional(Type.String()),version:Type.Optional(Type.Number({description:'With page: the revision that made the version to read (a drawn, edited or changed page result names it).'}))}),execute:async(_id,args)=>({content:[{type:'text',text:pages.read(args.page,args.version)}],details:{revision:pages.state.revision}})});
  register({name:'read_workspace',label:'Read committed A2UI workspace',description:READ_DESCRIPTION,promptSnippet:'Legacy: read committed page JSON.',parameters:Type.Object({surfaceId:Type.Optional(Type.String())}),execute:async(_id,args)=>{
   const current=pages.state.snapshot;if(!current)return {content:[{type:'text',text:'No pages yet (revision 0).'}],details:{revision:0}};
   const pick=args.surfaceId?{revision:current.revision,layout:current.layout,messages:current.messages.filter(m=>(m.createSurface??m.updateComponents??m.updateDataModel)?.surfaceId===args.surfaceId)}:current;
