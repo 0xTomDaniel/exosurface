@@ -14,7 +14,7 @@ Drive criterion: `pages-and-activity#acceptance-exo-block-sent-page`
 ## How to get to it (user POV)
 
 - In BB: on a surface with two pages, open the earlier one from the page strip, type in the input and press Send, or press a button on that page.
-- On this box (no BB): `plugins/bb-plugin-exosurface/demo/surfaces exo-block-sent-page` renders the panel (`legacy/surface/app.tsx`) on the real server RPCs (`exo_send`, `action`, `exo_block`, `workspace`), the release owner's `canvas-press` (`legacy/primary/src/owner-service.ts`) and the page extension's `workspace-press` (`legacy/surface/src/workspace-extension.ts`), which makes the sent-from page current before the message.
+- On this box (no BB): `plugins/bb-plugin-exosurface/demo/surfaces exo-block-sent-page` renders the panel (`legacy/surface/app.tsx`) on the real server RPCs (`exo_send`, `action`, `exo_block`, `workspace`), the release owner (`legacy/primary/src/owner-service.ts`) and the page extension (`legacy/surface/src/workspace-extension.ts`), which makes the page current before the message. A send and a press go through the person's turn (`legacy/surface/src/persons-turn.ts`) and BB's host for it (`legacy/primary/src/turn-host.ts`) as the owner's `canvas-turn` and the extension's `workspace-turn`.
 
 ## Driving it with verify-app
 
@@ -32,5 +32,5 @@ What is real and what is faked on this path: [README.md](./README.md#what-the-of
 ## Gotchas
 
 - The model is an offline stream: the stage it reads is the page-state context the pages extension attaches, not a real model's choice.
-- A send while Exo works is not journaled with its page (as on main); this drive sends only while Exo is idle.
+- This drive sends only while Exo is idle; a send while Exo works: `legacy/surface/src/persons-turn.ts`.
 - stderr carries jsdom's React `act(...)` notices; assert on stdout only.

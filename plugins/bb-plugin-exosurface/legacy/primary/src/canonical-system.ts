@@ -57,7 +57,7 @@ export function canonicalSystemPorts(options: {
   const hash = (file: string) => createHash('sha256').update(readFileSync(file)).digest('hex');
   const profileOp = (r: SetupRequest, op: 'create' | 'validate') => {
     const helper = join(options.runtimeRoot, 'dist', 'optchat-init.js');
-    const answer = spawnSync(options.node, ['--experimental-transform-types', helper, r.optchat, op, r.profile], { cwd: r.vault, env: environment(r), encoding: 'utf8', timeout: 15000, maxBuffer: 1024 * 1024 });
+    const answer = spawnSync(options.node, [helper, r.optchat, op, r.profile], { cwd: r.vault, env: environment(r), encoding: 'utf8', timeout: 15000, maxBuffer: 1024 * 1024 });
     if (answer.status !== 0 || answer.error) throw Error(`OptChat supported profile API ${op} failed: ${(answer.error?.message ?? (answer.stdout || answer.stderr || `exit ${answer.status}`)).replace(/\s+/g, ' ').trim().slice(0, 400)}`);
     let result; try { result = document(answer.stdout); } catch { throw Error(`OptChat supported profile API ${op} returned no result: ${String(answer.stderr).replace(/\s+/g, ' ').trim().slice(0, 400)}`); }
     if (!result['ok'] || result['dir'] !== join(r.optchatHome, 'profiles', r.profile)) throw Error('OptChat profile identity mismatch');

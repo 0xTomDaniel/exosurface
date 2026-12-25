@@ -14,7 +14,7 @@ import { HOME, SOURCE, CANONICAL_HOME, CANONICAL_PROFILE, OPTCHAT, VAULT, load, 
 function optchat(op: 'create' | 'validate' | 'configure', profile: string, choices?: unknown) {
   const built = join(SOURCE, 'dist', 'optchat-init.js'), helper = existsSync(built) ? built : join(SOURCE, 'src', 'optchat-init.ts');
   const agentDir = requireLocal(local('primaryAgentDir'), 'primaryAgentDir');
-  const answer = spawnSync(process.execPath, ['--experimental-transform-types', helper, requireLocal(OPTCHAT, 'optchat'), op, profile, ...(choices ? [JSON.stringify(choices)] : [])],
+  const answer = spawnSync(process.execPath, [helper, requireLocal(OPTCHAT, 'optchat'), op, profile, ...(choices ? [JSON.stringify(choices)] : [])],
     { cwd: requireLocal(VAULT, 'vault'), env: childEnv({ OPTCHAT_HOME: CANONICAL_HOME, PI_CODING_AGENT_DIR: agentDir }), encoding: 'utf8', timeout: 15000, maxBuffer: 1024 * 1024 });
   let result: { ok?: boolean | undefined; error?: string | undefined } | undefined;
   try { result = z.object({ ok: z.boolean().optional(), error: z.string().optional() }).parse(JSON.parse(answer.stdout) as unknown); } catch { result = undefined; }

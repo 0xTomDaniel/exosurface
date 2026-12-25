@@ -69,8 +69,7 @@ export async function run(): Promise<Observed> {
   writeFileSync(join(f.optchatHome, 'answers.json'), JSON.stringify(answers));
   const ownerProcess = await owner(f), host = bridge(f);
   f.provider.deliver = (t, x) => { host.send(t, x); };
-  const turns = (thread: string) => host.deltas(thread).filter(d => d.kind === 'turn.boundary').length;
-  const turn = async (thread: string, text: string) => { const before = turns(thread); host.send(thread, text); if (!(await settled(() => turns(thread) > before, 60000))) throw new Error(`Exo's turn on ${JSON.stringify(text.slice(0, 60))} did not end`); };
+  const turn = async (thread: string, text: string) => { const asked = host.send(thread, text); if (!(await settled(() => host.ended(asked), 60000))) throw new Error(`Exo's turn on ${JSON.stringify(text.slice(0, 60))} did not end`); };
   const requestsOf = (profile: string) => piRequests(f).filter(r => r.profile === profile);
   const checkpoint = async (threadId: string) => required((await f.rpc.workspace({ deployment: 'main', threadId, cursor: null })).delivery.checkpoint, 'the pages');
   try {

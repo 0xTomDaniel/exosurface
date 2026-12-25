@@ -20,7 +20,7 @@ const REPO = path.resolve(SCRIPT_DIR, "../../../..");
 const CONTRACT = path.join(REPO, "qc.toml");
 const PLUGIN = path.join(REPO, "plugins", "bb-plugin-exosurface");
 /** Each mapped feature with a drive, and the demo/surfaces scenario it runs (features/<feature>.md). */
-const FEATURES: Record<string, string> = { "model-routing": "model-routing", "new-surface": "new-surface", "exo-block-sent-page": "exo-block-sent-page", "exo-block-own-page": "exo-block-own-page", "reply-through-page": "reply-through-page", "closing-remark": "reply-through-page", "page-markdown": "page-markdown", "page-text-whole": "page-text-whole", "exo-block-markdown": "exo-block-markdown", "literal-input": "literal-input", "current-page": "current-page", "earlier-pages": "earlier-pages", "earlier-version": "earlier-pages", "stored-untouched": "earlier-pages", "earlier-page-press": "earlier-actions", "earlier-kept-refresh": "earlier-actions", "version-read": "version-read", "snapshot-roundtrip": "snapshot-roundtrip", "protected-binding": "protected-binding", "memory-focus": "memory-focus", "memory-native": "memory-native", "memory-navigation": "memory-navigation", "memory-resume": "memory-resume", "activity-original": "activity-original",
+const FEATURES: Record<string, string> = { "model-routing": "model-routing", "new-surface": "new-surface", "exo-block-sent-page": "exo-block-sent-page", "exo-block-own-page": "exo-block-own-page", "reply-through-page": "reply-through-page", "closing-remark": "reply-through-page", "page-markdown": "page-markdown", "page-text-whole": "page-text-whole", "exo-block-markdown": "exo-block-markdown", "literal-input": "literal-input", "current-page": "current-page", "earlier-pages": "earlier-pages", "earlier-version": "earlier-pages", "stored-untouched": "earlier-pages", "earlier-page-press": "earlier-actions", "earlier-kept-refresh": "earlier-actions", "version-read": "version-read", "snapshot-roundtrip": "snapshot-roundtrip", "protected-binding": "protected-binding", "memory-focus": "memory-focus", "memory-native": "memory-native", "memory-navigation": "memory-navigation", "memory-resume": "memory-resume", "activity-original": "activity-original", "turn-at-once": "turn-at-once",
   "table-formatting": "accessible-page", "flow-whole-text": "accessible-page", "field-name": "accessible-page", "button-name": "accessible-page" };
 /** One scenario's wall-clock bound, then the wait for its process group to be gone once it exited. */
 const CASE_SECONDS = 300;
@@ -263,10 +263,10 @@ function pluginPackage(): { version: string; engines: string } {
 function buildGaps(): { owner: [string[], string[]]; runtime: string[] } {
   const dist = path.join(PLUGIN, "dist");
   const mtime = (f: string): number | undefined => fs.statSync(f, { throwIfNoEntry: false })?.mtimeMs;
-  // build:owner (build.mjs): each src module launched by path, and what it imports, as dist/*.js.
+  // build:owner (build.mjs): each src module launched by path, bundled as dist/*.js.
   const missing: string[] = [];
   const stale: string[] = [];
-  for (const name of ["optchat-init.ts", "store.ts", "compaction-point.ts"]) {
+  for (const name of ["optchat-init.ts", "compaction-point.ts"]) {
     const out = path.join(dist, name.replace(/\.ts$/, ".js"));
     const built = mtime(out);
     if (built === undefined) missing.push(path.relative(PLUGIN, out));
@@ -474,7 +474,7 @@ async function driveNewSurface(s: State): Promise<boolean> {
 
 /**
  * The stdout lines a page-association scenario must print, besides exit 0 (features/exo-block-sent-page.md,
- * features/exo-block-own-page.md, features/reply-through-page.md, features/closing-remark.md, features/page-markdown.md, features/page-text-whole.md, features/exo-block-markdown.md, features/literal-input.md, features/current-page.md, features/earlier-pages.md, features/earlier-version.md, features/stored-untouched.md, features/earlier-page-press.md, features/earlier-kept-refresh.md, features/version-read.md, features/snapshot-roundtrip.md, features/table-formatting.md, features/flow-whole-text.md, features/field-name.md, features/button-name.md, features/memory-focus.md, features/memory-native.md, features/memory-navigation.md, features/memory-resume.md, features/activity-original.md). Each scenario checks its own facts and exits non-zero when one fails.
+ * features/exo-block-own-page.md, features/reply-through-page.md, features/closing-remark.md, features/page-markdown.md, features/page-text-whole.md, features/exo-block-markdown.md, features/literal-input.md, features/current-page.md, features/earlier-pages.md, features/earlier-version.md, features/stored-untouched.md, features/earlier-page-press.md, features/earlier-kept-refresh.md, features/version-read.md, features/snapshot-roundtrip.md, features/table-formatting.md, features/flow-whole-text.md, features/field-name.md, features/button-name.md, features/memory-focus.md, features/memory-native.md, features/memory-navigation.md, features/memory-resume.md, features/activity-original.md, features/turn-at-once.md). Each scenario checks its own facts and exits non-zero when one fails.
  */
 const SCENARIO_LINES: Record<string, string[]> = {
   "model-routing": [
@@ -531,6 +531,10 @@ const SCENARIO_LINES: Record<string, string[]> = {
   "activity-original": [
     "the reply opens as the complete original, with the text the edits changed: yes",
     "activity-original: ok",
+  ],
+  "turn-at-once": [
+    "shown as working from its acceptance until its turn ended, no earlier turn and no live page in between: yes",
+    "turn-at-once: ok",
   ],
   "memory-navigation": [
     "one match, exact original text, page version and original time (2026-11-03T09:15:00.000Z) before and after restart: yes",

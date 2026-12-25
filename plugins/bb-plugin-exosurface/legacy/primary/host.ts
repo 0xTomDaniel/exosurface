@@ -60,6 +60,8 @@ function message(s: Session, value: string) {
 function settle(s: Session, status: 'completed' | 'interrupted' | 'failed' = 'completed') {
   emit(s, [{ kind: 'turn.boundary', status, ...(!s.open ? { claimIfIdle: true } : {}) }]); s.open = false; s.messageKey = undefined;
 }
+/** The message BB gave starts no turn: BB's turn ends, and the owner, whose state BB's server reads, is told. */
+function unstarted(s: Session, status: 'completed' | 'failed') { settle(s, status); s.rpc?.notify('refused', {}); }
 function event(s: Session, raw: unknown) {
   if (s.closing) return;
   const { type } = z.object({ type: z.string() }).parse(raw);
@@ -172,7 +174,7 @@ function rejectTurn(s: Session, error: unknown) {
   if (error instanceof MainSelectionError)
     updateFeedback(s.threadId, { method: 'setStatus', statusKey: 'exo-provider', statusText: error.message });
   message(s, `[Rejected] ${error instanceof Error ? error.message : String(error)}`);
-  settle(s, 'failed');
+  unstarted(s, 'failed');
 }
 async function selectedPrompt(s: Session, picked: unknown, input: Input, requestId?: string) {
   const send = () => prompt(s, input, requestId);
@@ -191,7 +193,7 @@ async function prompt(s: Session, input: Input, requestId?: string) {
   if (requestId) emit(s, [{ kind: 'input.accepted', clientRequestId: requestId }]);
   if (response?.disposition === 'handled') {
     const state = rpcState.parse(await s.rpc!.send('get_state'));
-    if (!state.isStreaming && !state.isCompacting && !state.pendingMessageCount) settle(s);
+    if (!state.isStreaming && !state.isCompacting && !state.pendingMessageCount) unstarted(s, 'completed');
   }
 }
 // Each BB request's params as BB's own schemas validate them; thread/start may also carry the identity BB saved.
