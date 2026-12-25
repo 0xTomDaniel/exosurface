@@ -5,7 +5,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { changeMessages, readVersion, surfaceSnapshot } from '../legacy/surface/src/snapshot-format.ts';
-import { replayHistory } from '../legacy/surface/src/canvas-history.ts';
+import { replayHistory } from './commit-stores.ts';
 import { EXO_CATALOG } from '../legacy/surface/src/exo-catalog.ts';
 import { checked as isCurrent } from './current-page.ts';
 import { admit } from '../legacy/surface/src/page-admission.ts';

@@ -39,8 +39,8 @@
     "acceptance-activity-commit": {
       "status": "built",
       "pr": 357,
-      "record": "20261219T224029Z-90cf4dd0",
-      "commit": "c690be6512f43c13cfa19147462c309616d3fe33",
+      "record": "20261225T075056Z-56eae712",
+      "commit": "786b9fa9f4b412ba0f74991b1cd9c38c976e93a0",
       "tests": [
         "plugins/bb-plugin-exosurface/test/activity-original.test.ts"
       ]
@@ -210,8 +210,8 @@
     "acceptance-exo-block-sent-page": {
       "status": "built",
       "pr": 268,
-      "record": "20261225T065505Z-9fcad047",
-      "commit": "649649f263d4516c114e9ffab8368719b616d0f2",
+      "record": "20261225T075056Z-97ca712c",
+      "commit": "786b9fa9f4b412ba0f74991b1cd9c38c976e93a0",
       "tests": [
         "plugins/bb-plugin-exosurface/test/exo-block.test.ts"
       ]
@@ -219,8 +219,8 @@
     "acceptance-reply-through-page": {
       "status": "built",
       "pr": 304,
-      "record": "20261225T065505Z-f3fc9f44",
-      "commit": "649649f263d4516c114e9ffab8368719b616d0f2",
+      "record": "20261225T075056Z-d8dc6d66",
+      "commit": "786b9fa9f4b412ba0f74991b1cd9c38c976e93a0",
       "tests": [
         "plugins/bb-plugin-exosurface/test/exo-block.test.ts"
       ]
@@ -228,8 +228,8 @@
     "acceptance-closing-remark": {
       "status": "built",
       "pr": 323,
-      "record": "20261225T065506Z-588fe7f6",
-      "commit": "649649f263d4516c114e9ffab8368719b616d0f2",
+      "record": "20261225T075057Z-2600193b",
+      "commit": "786b9fa9f4b412ba0f74991b1cd9c38c976e93a0",
       "tests": [
         "plugins/bb-plugin-exosurface/test/closing-remark.test.ts"
       ]
@@ -313,8 +313,8 @@
     "acceptance-live-activity-compacting": {
       "status": "built",
       "pr": 373,
-      "record": "20261225T065507Z-0745648a",
-      "commit": "649649f263d4516c114e9ffab8368719b616d0f2",
+      "record": "20261225T075057Z-67ca9800",
+      "commit": "786b9fa9f4b412ba0f74991b1cd9c38c976e93a0",
       "tests": [
         "plugins/bb-plugin-exosurface/test/live-activity-compacting.test.ts"
       ]
