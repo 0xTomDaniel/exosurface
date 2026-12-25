@@ -1,7 +1,6 @@
 // The one pre-storage check of page messages (spec page-messages M1): every message a store is about to keep is A2UI 1.0,
-// valid against the published A2UI 1.0 message schema and Exo's catalog. Shared by both page stores: the surface's page
-// admission (legacy/surface/src/page-admission.ts) and the owner's page store (src/pages.ts). The owner build bundles this
-// module, its validator and the schema files into dist/page-schema.js, so relocated owner modules need no node_modules.
+// valid against the published A2UI 1.0 message schema and Exo's catalog. Called by the surface's
+// page admission (legacy/surface/src/page-admission.ts).
 import {Ajv2020,type ErrorObject,type ValidateFunction} from 'ajv/dist/2020.js';
 import {messageSchema,commonTypes} from '../legacy/surface/src/published-schema.ts';
 import {exoApiCatalog} from '../legacy/surface/src/exo-catalog.ts';

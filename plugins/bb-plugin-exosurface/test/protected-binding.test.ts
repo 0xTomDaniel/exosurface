@@ -1,16 +1,9 @@
-// #346 at the snapshot format reader and change (seam `Snapshot format read and change`), in both page stores: the surface's
-// pages (legacy/surface/src/snapshot-format.ts, admitted by validateSnapshot/applyDelta) and the owner page store (src/pages.ts,
-// whose current pages are stored in A2UI v0.9.1). Fixture and expected texts: test/protected-binding.ts, written by hand.
+// #346 at the snapshot format reader and change (seam `Snapshot format read and change`): the surface's
+// pages (legacy/surface/src/snapshot-format.ts, admitted by validateSnapshot/applyDelta). Fixture and expected texts: test/protected-binding.ts, written by hand.
 import { test } from 'node:test';
-import { mkdtempSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
 import assert from 'node:assert/strict';
 import { changeMessages, surfaceSnapshot } from '../legacy/surface/src/snapshot-format.ts';
 import { applyDelta, validateSnapshot } from '../legacy/surface/src/workspace.ts';
-import { drawPages, editPages, readPages } from '../src/pages.ts';
-import { surfaceSnapshot as readStored } from '../src/snapshot-format.ts';
-import { fixtureCleanup } from './fixture-cleanup.ts';
 import { BOUND_V091, LABELS_V091, LOSSY_TABS, NOTE_EDIT, PARAGRAPH_EDIT, REFUSED, UNREADABLE_V091, boundRead, labelsRead, unreadableRead } from './protected-binding.ts';
 
 const surface = (messages: readonly object[] = BOUND_V091) => validateSnapshot({ revision: 1, messages: structuredClone(messages) });
@@ -53,28 +46,4 @@ void test('page-messages#acceptance-loss-refused: a rewrite replacing a followed
   assert.equal(JSON.stringify(card), was);
   const odd = surface(UNREADABLE_V091);
   assert.throws(() => changeMessages(odd, { snapshot: unreadableRead('Plain.') }), /Page odd: block t has text the snapshot format cannot show \(\{"path":"\/a","note":1\}\), which Exo can read but not write\. This change would lose it, so nothing was changed\./);
-});
-
-const ownerStore = (t: Parameters<typeof fixtureCleanup>[0]) => {
-  const state = mkdtempSync(join(tmpdir(), 'exo-protected-binding-')); fixtureCleanup(t, state);
-  writeFileSync(join(state, 'current-pages.json'), JSON.stringify({ schema: 'exosurface-pages/0', revision: 1, receipts: [], snapshot: { revision: 1, messages: BOUND_V091 } }, null, 2) + '\n');
-  return state;
-};
-const ownerRead = (state: string) => readStored(readPages(state)?.snapshot ?? { revision: 0, messages: [] }, 'trip');
-
-void test('page-messages#acceptance-read-only: in the owner page store, Exo reads the followed title read-only; after a paragraph edit, the input still changes it', t => {
-  const state = ownerStore(t);
-  assert.equal(ownerRead(state), boundRead('Ada', 'Three days in Lisbon.'));
-  drawPages(state, { baseRevision: 1, mutationId: 'intro', edits: [PARAGRAPH_EDIT] });
-  assert.equal(ownerRead(state), boundRead('Ada', 'Four days in Lisbon.'));
-  editPages(state, { baseRevision: 2, mutationId: 'typed', surfaceId: 'trip', ref: 'who', value: 'Grace' });
-  assert.equal(ownerRead(state), boundRead('Grace', 'Four days in Lisbon.'));
-});
-
-void test('page-messages#acceptance-loss-refused: in the owner page store, the lossy rewrite is refused naming block and relationship; page and version unchanged', t => {
-  const state = ownerStore(t), before = readFileSync(join(state, 'current-pages.json'), 'utf8');
-  assert.throws(() => drawPages(state, { baseRevision: 1, mutationId: 'lossy', edits: [LOSSY_TABS] }), REFUSED);
-  assert.equal(readFileSync(join(state, 'current-pages.json'), 'utf8'), before);
-  assert.equal(readPages(state)?.revision, 1);
-  assert.deepEqual(readdirSync(state).filter(f => f !== 'current-pages.json'), []);
 });

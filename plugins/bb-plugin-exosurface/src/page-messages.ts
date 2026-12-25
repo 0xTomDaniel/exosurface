@@ -2,7 +2,7 @@
 // v0.9.1 stays as stored and is turned into A2UI 1.0 each time it is read (ADR 0002); the turn is pure and frozen, as v0.9.1
 // never changes again. Builtins only: the owner ships this as relocatable JS, and the surface runtime reads through it too.
 export const A2UI_VERSION='1.0';
-export const BASIC_CATALOG='https://a2ui.org/specification/v1_0/catalogs/basic/catalog.json';
+const BASIC_CATALOG='https://a2ui.org/specification/v1_0/catalogs/basic/catalog.json';
 const EARLIER_BASIC_CATALOG='https://a2ui.org/specification/v0_9/catalogs/basic/catalog.json';
 const EARLIER=['v0.9','v0.9.1'];
 const isRecord=(v:unknown):v is Record<string,unknown>=>typeof v==='object'&&v!==null&&!Array.isArray(v);

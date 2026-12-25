@@ -263,11 +263,11 @@ function pluginPackage(): { version: string; engines: string } {
 function buildGaps(): { owner: [string[], string[]]; runtime: string[] } {
   const dist = path.join(PLUGIN, "dist");
   const mtime = (f: string): number | undefined => fs.statSync(f, { throwIfNoEntry: false })?.mtimeMs;
-  // build:owner (build.mjs): each src/*.ts as dist/*.js, owner-service.ts as first-run-shell-owner-service.js.
+  // build:owner (build.mjs): each src module launched by path, and what it imports, as dist/*.js.
   const missing: string[] = [];
   const stale: string[] = [];
-  for (const name of fs.readdirSync(path.join(PLUGIN, "src")).filter((n) => n.endsWith(".ts"))) {
-    const out = path.join(dist, name === "owner-service.ts" ? "first-run-shell-owner-service.js" : name.replace(/\.ts$/, ".js"));
+  for (const name of ["optchat-init.ts", "store.ts", "compaction-point.ts"]) {
+    const out = path.join(dist, name.replace(/\.ts$/, ".js"));
     const built = mtime(out);
     if (built === undefined) missing.push(path.relative(PLUGIN, out));
     else if (built < (mtime(path.join(PLUGIN, "src", name)) ?? 0)) stale.push(path.relative(PLUGIN, out));
@@ -631,7 +631,8 @@ const SCENARIO_LINES: Record<string, string[]> = {
   "stored-untouched": [
     "stored page versions in the journal: 5, each in A2UI v0.9.1: yes",
     "every stored version still in the journal exactly as stored: yes",
-    "page store version 4: opens as [\"1.0\"]; file exactly as stored: yes",
+    "stored version 5 (page guest): opens as [\"1.0\"]; the page as it was: yes",
+    "every stored version exactly as stored after opening each: yes",
     "earlier-pages: ok",
   ],
   "literal-input": [

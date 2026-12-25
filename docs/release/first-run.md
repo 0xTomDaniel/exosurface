@@ -1,6 +1,6 @@
 # Install and test the Exosurface BB plugin
 
-**Current route: normal BB desktop + one source-built plugin.** Start with the [root README](../../README.md#install-the-current-spike-on-macos). This is a private spike (`releaseReady: false`), not a packaged Exocortex installer. The two older spike plugins and `first-run-shell-*` owner are not the fresh-install target.
+**Current route: normal BB desktop + one source-built plugin.** Start with the [root README](../../README.md#install-the-current-spike-on-macos). This is a private spike (`releaseReady: false`), not a packaged Exocortex installer. The two older spike plugins are not the fresh-install target.
 
 ## Scope and demonstrated checks
 
@@ -189,7 +189,7 @@ Restart both owner and plugin after edits. Removing just thinking restores the s
      "$NODE" "$PLUGIN/dist/owner-service.js"
    ```
 
-   Keep this process running while testing. **Do not use `dist/first-run-shell-owner-service.js`**: that is the separate historical shell. No launchd/reboot supervision is provisioned by this spike. With the owner absent, the bridge may request its configured supervisor label; do not point the fresh config at another live owner's label.
+   Keep this process running while testing. No launchd/reboot supervision is provisioned by this spike. With the owner absent, the bridge may request its configured supervisor label; do not point the fresh config at another live owner's label.
 
 6. Check the configured model, send a short message, ask for a page with a textbox/button, perform an action, then reopen the same conversation and verify the same thread/session and page. This passed once in the isolated test (see above). Note: clicking an earlier page card and then sending a message **brings that earlier version back** as a new revision; to check persistence, open the page from the latest card.
 

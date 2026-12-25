@@ -1,7 +1,7 @@
-// update_exosurface argument format (#108), checked at the top of execute on both registrations. Pi validates a call
+// update_exosurface argument format (#108), checked at the top of execute. Pi validates a call
 // against the tool's schema before execute and answers a failure with its raw schema text and every argument echoed back;
 // an error thrown in execute reaches Exo as its message only. So the schema keeps the types and these checks live here.
-import type { Edit } from './snapshot-format.ts';
+import type { Edit } from '../legacy/surface/src/snapshot-format.ts';
 const EDIT_OPS: readonly Edit['op'][] = ['replace', 'insertAfter', 'insertInto', 'remove'];
 export const OP_WORDS = 'replace, insertAfter, insertInto or remove';
 const REVISION_WORDS = "a whole number 0 or more, the surface's current revision (0 if the surface is empty; read_exosurface shows it)";

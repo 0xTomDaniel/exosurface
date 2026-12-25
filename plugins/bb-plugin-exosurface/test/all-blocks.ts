@@ -2,7 +2,7 @@
 // flow steps, a flow whose steps and a note Exo left without refs, labels and values holding "]" and outer spaces (written
 // quoted, the snapshot format's quoted attribute rule) and a button sending two inputs to its action. Page "every" is drawn by
 // Exo today (A2UI 1.0): its note's assigned ref skips the flow steps' (n3). Page "older" is the same page as the code before
-// A2UI 1.0 (gh234 0f42db4, src/snapshot-format.ts snapshotToA2ui) stored it in A2UI v0.9.1, recorded once in
+// A2UI 1.0 (gh234 0f42db4, snapshotToA2ui) stored it in A2UI v0.9.1, recorded once in
 // all-blocks/stored-v091.json, where its note's ref is n1, the same as a flow step's; that code could not write the quoted
 // values, so the recording's two timeline times, first option label and second option value were set by hand to them. What Exo reads, its edits by the original refs and what the button sends: written out by hand.
 // Shared by test/snapshot-roundtrip.test.ts and demo/snapshot-roundtrip.ts.

@@ -13,7 +13,7 @@ Drive criterion: `page-messages#acceptance-stored-untouched`
 
 ## Sub-features
 
-- `earlier-pages` One scenario for three criteria (feature files `earlier-pages`, `earlier-version`, `stored-untouched`, one evidence record each): opens "Lisbon trip" from the page history, reads its heading elements, bold runs, paragraph, note, table cells and text field value; renders the "Packing plan" card at revision 3 (changed at 3 and 4), opens it, reads the status marker and the page text; then checks every stored `update_exosurface` result line of the recording is still in the journal byte for byte, and opens the owner page store's file at each of its four recorded v0.9.1 versions (`readPages`).
+- `earlier-pages` One scenario for three criteria (feature files `earlier-pages`, `earlier-version`, `stored-untouched`, one evidence record each): opens "Lisbon trip" from the page history, reads its heading elements, bold runs, paragraph, note, table cells and text field value; renders the "Packing plan" card at revision 3 (changed at 3 and 4), opens it, reads the status marker and the page text; then checks every stored `update_exosurface` result line of the recording is still in the journal byte for byte, opens each of the five stored v0.9.1 versions through the server's `surfaceAt` (A2UI 1.0, the page text written out by hand in `test/earlier-pages.ts` `VERSIONS`), and checks the journal lines again.
 
 ## Driving it with verify-app
 
@@ -21,7 +21,7 @@ Preconditions: `verify-app launch` printed `ready`; `verify-app doctor` exits 0.
 
 Run: `.agents/skills/verify-app/scripts/verify-app drive stored-untouched`. Evidence: `$VERIFY_APP_EVIDENCE_DIR/stored-untouched/earlier-pages.{cmd,stdout,stderr,exit,files,procs}` and `summary.txt`.
 
-- **Stored as stored.** `stored page versions in the journal: 5, each in A2UI v0.9.1: yes` before opening, `every stored version still in the journal exactly as stored: yes` after both openings, and `page store version <n>: opens as ["1.0"]; file exactly as stored: yes` for n = 1..4.
+- **Stored as stored.** `stored page versions in the journal: 5, each in A2UI v0.9.1: yes` before opening, `every stored version still in the journal exactly as stored: yes` after both openings, `stored version <n> (page <ref>): opens as ["1.0"]; the page as it was: yes` for n = 1..5, then `every stored version exactly as stored after opening each: yes`.
 - **Side effects.** `.files` and `.procs` are empty; observe exit 0 and `earlier-pages: ok`.
 
 What is real and what is faked on this path: [README.md](./README.md#what-the-offline-surface-is).
