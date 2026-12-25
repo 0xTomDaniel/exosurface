@@ -34,7 +34,7 @@ const commit = (pages: Pages, store: CommitStore, more: object) => {
 /** Leaves the pages for other processes, as the page extension does after a change. */
 const leave = (home: string, pages: Pages) => { const shared = sharedPages(home); shared.writeVersions(pages.state.versions); shared.write(pages.state, facts); };
 /** What a process of its own reads of the pages in `home`. */
-const elsewhere = (home: string): unknown => JSON.parse(execFileSync(process.execPath, ['--experimental-transform-types', '--no-warnings', '--input-type=module', '-e',
+const elsewhere = (home: string): unknown => JSON.parse(execFileSync(process.execPath, ['--no-warnings', '--input-type=module', '-e',
   `const {sharedPages}=await import(${JSON.stringify(pathToFileURL(join(import.meta.dirname, '../legacy/surface/src/shared-pages.ts')).href)});const s=sharedPages(${JSON.stringify(home)});console.log(JSON.stringify({...s.read(),versions:s.versions()}));`], { encoding: 'utf8' }));
 
 void test('conversation-memory#acceptance-context-focus: another process reads the pages as Pages holds them, after each kind of change', () => {

@@ -590,6 +590,14 @@
       "sha256": "fe50f9850cea613b5fbbde5ecb96ad94dd01616bf1ba4dfcf4aa104a97e7c184"
     },
     {
+      "path": "resources/licenses/jiti-2.7.0/LICENSE",
+      "sha256": "46231df5a7733c3f52f11b71f3df61813007745b62b09031acfb45fb42d75082"
+    },
+    {
+      "path": "resources/licenses/jiti-2.7.0/package.json",
+      "sha256": "569f659eb6684ed02e1c8868c0c0dac430ba92af70c84d34ae759b3ccfe6e712"
+    },
+    {
       "path": "resources/licenses/js-tokens-4.0.0/LICENSE",
       "sha256": "2213d91c606205c71eb051a199478cdc2adde945893404d7f1421436dd6d5cc1"
     },
@@ -951,15 +959,15 @@
     },
     {
       "path": "resources/provenance/workspace/mise.lock",
-      "sha256": "771e091c5c7cc599790772f27da201b0841d8793167f3ba8e5bc3ee1044911c9"
+      "sha256": "36ff6178cccd1290ebefeeec64554acaafc93bb6262402ab2075d098e8f06c43"
     },
     {
       "path": "resources/provenance/workspace/mise.toml",
-      "sha256": "97264710545430dbf965b49bd3e3d6b6948558b096b21ef1ca2e5aaddd074284"
+      "sha256": "5b49188dad49b5acb71547bf6440f92bce2ebb3834e6eff56e50057daa1e1f39"
     },
     {
       "path": "resources/provenance/workspace/package.json",
-      "sha256": "beb0f45cb2d7f5aa11a5c82c2b7bc603cb44b499f0dfe7f5b65967a530c5134b"
+      "sha256": "54c09d3b3900547b6b936172e91d204b377247c02ba4ad84fae3d87c67990018"
     },
     {
       "path": "resources/provenance/workspace/patches/@get-bb__plugin-sdk@0.6.15.patch",
@@ -979,11 +987,11 @@
     },
     {
       "path": "resources/provenance/workspace/plugins/bb-plugin-exosurface/package.json",
-      "sha256": "dfee7ec17e5badcac11e161c721e5dad6a4d49db78546c1651a66f139fbcc67e"
+      "sha256": "4c91f4864e5a9b8f9d9af7f9781b445e624b019a2e357ed320bb66ad874c75d2"
     },
     {
       "path": "resources/provenance/workspace/pnpm-lock.yaml",
-      "sha256": "761647abdd80308d94ab3bc021fd7dbade9c15e806eeb3c14eb58b5fd9511970"
+      "sha256": "99f2a439d7b3147bc90429534a626d6abf666f1553df354bb36f1543745994da"
     },
     {
       "path": "resources/provenance/workspace/pnpm-workspace.yaml",
