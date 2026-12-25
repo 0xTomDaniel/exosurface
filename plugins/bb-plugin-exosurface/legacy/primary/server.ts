@@ -10,7 +10,7 @@ import { consumeCanonicalInitialization } from './src/canonical-control.ts';
 import { loadIf } from '../../src/store.ts';
 import { bindThread } from './src/thread-profiles.ts';
 import { join } from 'node:path';
-import { latestTurn, ownerWorking, ownerActivity, sessionOf } from './src/exo-turn.ts';
+import { latestTurn, ownerTurn, sessionOf } from './src/exo-turn.ts';
 import { lastActivity } from './src/last-activity.ts';
 import { FIRST_STEP } from './src/first-step.ts';
 import { validatePrompt } from '../../src/input.ts';
@@ -156,14 +156,17 @@ export default function plugin(bb: BbPluginApi, registerRpc = bb.rpc.register.bi
     // Exo is working from a send until the thread's journal holds a newer message from the person and Exo's reply to it,
     // and the owner's turn has ended (Pi journals before the owner reports the turn running); while it works, the block shows that and none of the previous turn's words.
     exo_block: async ({ threadId, page }) => {
+      // The owner's state before the journal: Pi journals a turn's end before the owner settles it, so a turn ending between
+      // the two reads never shows as sent and not yet started (the first step again).
+      const owner = ownerTurn(threadId);
       const latest = latestTurn(sessionOf(threadId)), turn = page === undefined ? latest : latestTurn(sessionOf(threadId), page), sent = awaiting.get(threadId);
       if (sent !== undefined && sent.entry !== latest.userEntry && latest.ended) awaiting.delete(threadId);
-      const working = awaiting.has(threadId) || ownerWorking(threadId);
+      const working = awaiting.has(threadId) || owner.working;
       // While it works, the one line of what Exo is doing right now (E9): the words it last wrote while working in the turn
       // the journal holds as running, else the owner's line, else (sent, the owner's turn not yet started) the turn's first
       // step; never after the turn ends.
       const running = !latest.ended && sent?.entry !== latest.userEntry ? latest.interim : undefined;
-      const activity = working ? running ?? ownerActivity(threadId) ?? FIRST_STEP : undefined;
+      const activity = working ? running ?? owner.activity ?? FIRST_STEP : undefined;
       // Until the journal holds the message just sent, the person's latest message is the one the input sent.
       return { working, said: awaiting.get(threadId)?.text ?? turn.said, words: working ? '' : turn.words, ...(activity ? { activity } : {}) };
     },
@@ -174,7 +177,7 @@ export default function plugin(bb: BbPluginApi, registerRpc = bb.rpc.register.bi
       // A failed promotion must not silently send against another page's context. A send with no page, or one while Exo
       // works (the owner takes no page command then), still goes as before: its turn is read by the page on stage.
       await pressViaOwner(threadId, { line: text, ...(page !== undefined ? { page } : {}), mutationId: randomUUID() }, HOME).catch((e: unknown) => {
-        if (page !== undefined && !ownerWorking(threadId) && !awaiting.has(threadId)) throw e;
+        if (page !== undefined && !ownerTurn(threadId).working && !awaiting.has(threadId)) throw e;
         bb.log.warn(`Surface ${threadId}: the page of a send was not journaled: ${e instanceof Error ? e.message : String(e)}`);
       });
       awaiting.set(threadId, { entry: latestTurn(sessionOf(threadId)).userEntry, text });

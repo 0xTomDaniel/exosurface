@@ -2,6 +2,8 @@
 set -euo pipefail
 root=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
 cd "$root"
+PATH="$(just pinned-path)" # the Node mise.toml pins (justfile)
+echo "build: node $(node --version)" >&2
 export GOMAXPROCS=2 NODE_OPTIONS=--max-old-space-size=1536
 pnpm --dir plugins/bb-plugin-exosurface run build:owner
 pnpm --dir plugins/bb-plugin-exosurface run build:runtime
