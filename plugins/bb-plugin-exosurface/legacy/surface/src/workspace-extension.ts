@@ -23,6 +23,7 @@ import {DocumentObserverTurn as ObserverTurn} from '../observer/document-turn.ts
 import {checkUpdateArguments,OP_WORDS} from '../../../src/update-arguments.ts';
 import {PRESS_ENTRY,type PressEntry} from './press-line.ts';
 import type {CanvasData,CanvasRestore} from './canvas-client.ts';
+import {turnCommits,turnSchema} from './persons-turn.ts';
 // The Pi session branch and command arguments, read through typed shapes. A message entry's message, or none.
 const messageOf=(e:SessionEntry|undefined)=>e&&'message' in e?e.message:undefined;
 const route=z.enum(['sidecar','direct']),ms=z.number().nullable();
@@ -230,6 +231,16 @@ export default function workspace(pi:ExtensionAPI){
   // Kept as the stage even when it is in view only for being the newest page, so it stays in view when a newer one is drawn.
   if(typeof from==='string'&&pages.state.snapshot?.layout?.focus!==from){commit({stage:from});materialize(ctx);}
   pi.appendEntry<PressEntry>(PRESS_ENTRY,{...(label!==undefined?{label}:{}),line,...(typeof from==='string'?{page:from}:{})});
+ }});
+ // A person's whole turn (persons-turn.ts), just before its message: its page changes, all decided before the first is kept,
+ // then the page its input came from (press-line.ts); no model call.
+ pi.registerCommand('workspace-turn',{description:'Keep the page changes of a person\'s turn and journal the page its message came from; no model call',handler:(args,ctx)=>{
+  const turn=turnSchema.parse(JSON.parse(args)),{text,page}=turn.input;if(!ctx.isIdle())throw Error('Idle Exo required');
+  const before=pages.state,store=sessionCommits(pi,()=>ctx.sessionManager.getBranch()),commits=turnCommits(before,turn);
+  for(const made of commits){store.append(made);pages.recorded(made);}
+  if(commits.length){addHistory(before);materialize(ctx);}
+  pi.appendEntry<PressEntry>(PRESS_ENTRY,{line:text,...(page!==undefined?{page}:{})});
+  return Promise.resolve();
  }});
  // Bring back an earlier surface version (the person edited it or pressed one of its buttons): code commits
  // it as the current version on stage, with their edits; Exo hears about it with the next turn.

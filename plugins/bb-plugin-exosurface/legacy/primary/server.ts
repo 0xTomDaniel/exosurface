@@ -16,7 +16,8 @@ import { FIRST_STEP } from './src/first-step.ts';
 import { validatePrompt } from '../../src/input.ts';
 import { existsSync } from 'node:fs';
 import { randomUUID } from 'node:crypto';
-import { pressViaOwner } from '../surface/src/canvas-client.ts';
+import { personsTurn } from '../surface/src/persons-turn.ts';
+import { turnHost } from './src/turn-host.ts';
 // Logged once per process: the namer runs in the primary Pi agent folder (callNamer, an OAuth credential there).
 let namerInPrimaryLogged = false;
 // The home thread pointer (canonical-fresh.ts) and the admitted initialization candidate (canonical-control.ts).
@@ -131,7 +132,7 @@ export default function plugin(bb: BbPluginApi, registerRpc = bb.rpc.register.bi
   bb.events.on('thread.idle', ({ thread }) => { void nameSurface(thread.id); });
   // A turn Exo finished is activity (spec N9): the sidebar reads the list again, its order by last activity.
   bb.events.on('thread.idle', ({ thread }) => { if (thread.providerId === 'exo-spike') bb.realtime.publish('surface-activity', { threadId: thread.id }); });
-  const awaiting = new Map<string, { entry: string | null; text: string }>(); // thread -> its latest person's entry when the input sent, and what it sent
+  const { host, awaiting } = turnHost(bb), turns = personsTurn(host);
   registerRpc(rpcContract, {
     canonical_setup_status: async () => { const journal = setupStatus(HOME); return { stage: journal?.stage ?? 'unconfigured', operationId: journal?.request.operationId ?? null, projectId: journal?.request.projectId ?? null, threadId: journal?.threadId ?? null, nativeDispatchAllowed: setup.nativeDispatchAllowed, initializationAvailable: setupPorts?.nativeDispatchAllowed ?? true, releaseReady: false as const, defaults: { vault: journal?.request.vault ?? local('vault'), piCli: journal?.request.piCli ?? local('piCli'), optchat: journal?.request.optchat ?? local('optchat') } }; },
     canonical_setup_projects: async () => (await bb.sdk.projects.list({ includePersonal: true })).map(project => ({ id: project.id, name: project.name })),
@@ -173,16 +174,7 @@ export default function plugin(bb: BbPluginApi, registerRpc = bb.rpc.register.bi
     exo_send: async ({ threadId, text, page }) => {
       validatePrompt(text);
       if ((await bb.sdk.threads.get({ threadId })).providerId !== 'exo-spike' || bindingSchema.optional().parse(binding(threadId))?.runtimeKind !== 'canonical') throw new Error('Only an Exo surface thread takes a send from its input');
-      // Commit the captured initiating page before dispatch, so the native outline and the immutable origin agree.
-      // A failed promotion must not silently send against another page's context. A send with no page, or one while Exo
-      // works (the owner takes no page command then), still goes as before: its turn is read by the page on stage.
-      await pressViaOwner(threadId, { line: text, ...(page !== undefined ? { page } : {}), mutationId: randomUUID() }, HOME).catch((e: unknown) => {
-        if (page !== undefined && !ownerTurn(threadId).working && !awaiting.has(threadId)) throw e;
-        bb.log.warn(`Surface ${threadId}: the page of a send was not journaled: ${e instanceof Error ? e.message : String(e)}`);
-      });
-      awaiting.set(threadId, { entry: latestTurn(sessionOf(threadId)).userEntry, text });
-      try { await bb.sdk.threads.send({ threadId, input: [{ type: 'text', text, mentions: [] }], mode: 'auto' }); }
-      catch (e) { awaiting.delete(threadId); throw e; }
+      await turns.send(threadId, { id: randomUUID(), text, page });
       // A send alone moves its surface up in the sidebar (N9), before Exo's turn ends.
       bb.realtime.publish('surface-activity', { threadId });
       return { sent: true as const };
