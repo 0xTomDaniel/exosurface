@@ -1,7 +1,7 @@
 // An in-memory host for Exo's screen (legacy/surface/src/screen-host.ts): one surface whose pages live in this object, no BB,
 // no React, no owner. It takes acts as an owner does (an edit makes the next revision) and tells the screen what it lacks.
-// `calls` holds each act; `refuse` makes the next one reject; `hold` keeps acts waiting until released.
-import type { Following, PageEdit, PageNow, ScreenHost } from '../legacy/surface/src/screen-host.ts';
+// Its surfaces are `rows`, Home first; a surface made or named is told to who listens. `calls` holds each act on the page; `refuse` makes the next one reject; `hold` keeps acts waiting until released.
+import type { Following, PageEdit, PageNow, ScreenHost, SurfaceRow } from '../legacy/surface/src/screen-host.ts';
 import { delivery, type Delivery } from '../legacy/surface/src/delivery.ts';
 import { applyDelta, type PressAction, type Snapshot } from '../legacy/surface/src/workspace.ts';
 
@@ -12,6 +12,7 @@ export function memoryHost(threadId: string, first: Snapshot) {
   const state: { streaming: boolean; workspace: Snapshot; preview: Delivery['preview'] } = { streaming: false, workspace: first, preview: null };
   const calls: Call[] = [], reasons: string[] = [], follows = new Set<Follow>();
   let gate = Promise.resolve(), refreshes = 0;
+  const rows: SurfaceRow[] = [{ threadId, title: 'Home', home: true }], listening = new Set<Parameters<ScreenHost['surfaces']['onChange']>[0]>();
   const tell = ([, have, on]: Follow) => {
     const now: PageNow = { threadId, ready: true, streaming: state.streaming, delivery: delivery({ epoch: 'memory', workspace: state.workspace, updates: [] }, have(), state.preview) };
     try { on.page(now); } catch (e) { on.failed(String(e)); }
@@ -34,9 +35,21 @@ export function memoryHost(threadId: string, first: Snapshot) {
       const { surfaceId, updates, keep } = change, was = state.workspace;
       state.workspace = applyDelta(was, { baseRevision: was.revision, revision: was.revision + 1, messages: updates.map(u => ({ version: '1.0', updateDataModel: { surfaceId, ...u } })), ...(keep ? { kept: [...(was.kept ?? []), surfaceId] } : {}) });
     },
+    surfaces: {
+      list: () => Promise.resolve(rows.map(row => ({ ...row }))),
+      onChange(heard) { listening.add(heard); return () => { listening.delete(heard); }; },
+      create() { const made = `surface-${String(rows.length)}`; rows.splice(1, 0, { threadId: made, title: 'New surface', home: false }); return Promise.resolve(made); },
+      rename(id, name) {
+        const row = rows.find(r => r.threadId === id && !r.home);
+        if (!row) return Promise.reject(new Error('Only a surface other than Home can be renamed'));
+        row.title = name.trim(); const named = { threadId: id, title: row.title };
+        listening.forEach(heard => { heard(named); });
+        return Promise.resolve(named);
+      },
+    },
   };
   return {
-    host, state, calls,
+    host, state, calls, rows,
     get refreshes() { return refreshes; },
     get followed() { return follows.size; },
     /** Tells every follower the state as it is now. */
