@@ -37,7 +37,7 @@ const assistantEvent = (e: PiEvent): AssistantMessageEvent | undefined => e.type
  * command keeps its other fields. */
 interface OwnerLine { readonly id?: unknown; readonly type?: unknown; readonly threadId?: unknown; readonly checkpoint?: unknown; readonly request?: unknown; readonly [field: string]: unknown }
 /** A page command's request (canvas-client.ts); none when it is not an object. */
-interface PageRequest { readonly revision?: unknown; readonly label?: unknown; readonly line?: unknown; readonly page?: unknown }
+interface PageRequest { readonly revision?: unknown }
 const pageRequest = (line: OwnerLine): PageRequest => isRecord(line.request) ? line.request : {};
 /** A view event the lane keeps for a reattaching view (attach replays the incomplete message's tail). */
 interface TailRecord { readonly kind: 'event'; readonly event: PiEvent; readonly checkpoint?: number }
@@ -215,51 +215,36 @@ const server = createServer(socket => {
           const p = lanePrimary()!;
           // Exosurface page commands (same as the clone's owner): idle-only, revision-checked commits by code; no model
           // call and no view attachment. Same-user accident guards, not a sandbox.
-          if (m.type === 'canvas-data' || m.type === 'canvas-restore') {
+          if (m.type === 'canvas-data') {
             // A thread's page command reaches only that thread's Pi and pages folder (#68).
             const page = m.threadId === primary ? p : await laneFor(m.threadId);
             if (page.streaming || JSON.stringify(m.request).length > 20000) throw new Error('Idle Exo page command required'); // 20000: MAX_OWNER_COMMAND_UNITS (legacy/surface/src/canvas-input.ts)
             const before = pagesOf(page).revision;
-            if (m.type === 'canvas-data' && before !== pageRequest(m).revision) { write(socket, { kind: 'response', id: m.id, ok: false, error: `stale_revision ${String(before)}` }); return; }
-            if (m.type === 'canvas-data') {
-              const { commands } = piCommandsSchema.parse(await page.pi.send('get_commands'));
-              if (!commands.some(c => c.name === 'workspace-data' && c.source === 'extension')) throw new Error('No workspace-data command in this Pi; edit refused');
-            }
-            const message = (m.type === 'canvas-data' ? '/workspace-data ' : '/workspace-restore ') + JSON.stringify(m.request);
+            if (before !== pageRequest(m).revision) { write(socket, { kind: 'response', id: m.id, ok: false, error: `stale_revision ${String(before)}` }); return; }
+            const { commands } = piCommandsSchema.parse(await page.pi.send('get_commands'));
+            if (!commands.some(c => c.name === 'workspace-data' && c.source === 'extension')) throw new Error('No workspace-data command in this Pi; edit refused');
+            const message = '/workspace-data ' + JSON.stringify(m.request);
             const sent = piPromptSchema.parse(await promptWithPrimaryModel(page.pi, undefined, () => page.pi.send('prompt', { message })));
-            if (m.type === 'canvas-data' && sent?.disposition !== 'handled') { write(socket, { kind: 'response', id: m.id, ok: false, error: 'not_applied' }); return; }
+            if (sent?.disposition !== 'handled') { write(socket, { kind: 'response', id: m.id, ok: false, error: 'not_applied' }); return; }
             const after = pagesOf(page).revision;
             write(socket, after === before + 1 ? { kind: 'response', id: m.id, ok: true, data: { revision: after } } : { kind: 'response', id: m.id, ok: false, error: `not_applied ${String(after)}` }); return;
           }
-          if (m.type === 'canvas-press') {
-            // A press's button label and the page a send or press came from (legacy/surface/src/press-line.ts), journaled in
-            // that thread's Pi just before the message is sent.
-            const page = m.threadId === primary ? p : await laneFor(m.threadId);
-            if (page.streaming || JSON.stringify(m.request).length > 20000) throw new Error('Idle Exo page command required');
-            // Pi takes a "/name" prompt as the person's message unless an extension registered that name: a record is sent only
-            // to a Pi whose page extension takes it, else it is skipped (never a message the model or the person sees).
-            const { commands } = piCommandsSchema.parse(await page.pi.send('get_commands'));
-            if (!commands.some(c => c.name === 'workspace-press' && c.source === 'extension')) throw new Error('No workspace-press command in this Pi; record skipped');
-            const request = pageRequest(m), initiating = request.page;
-            const sent = piPromptSchema.parse(await promptWithPrimaryModel(page.pi, undefined, () => page.pi.send('prompt', { message: '/workspace-press ' + JSON.stringify({ label: request.label, line: request.line, page: initiating }) })));
-            // Pi reports a registered command as handled even when its handler throws. Verify committed promotion.
-            if (initiating !== undefined && pagesOf(page).snapshot?.layout?.focus !== initiating) throw new Error('Initiating page promotion was not committed');
-            write(socket, sent?.disposition === 'handled' ? { kind: 'response', id: m.id, ok: true, data: {} } : { kind: 'response', id: m.id, ok: false, error: 'not_applied' }); return;
-          }
           if (m.type === 'canvas-turn') {
             // A person's whole turn (legacy/surface/src/persons-turn.ts), kept in that thread's Pi just before its message is
-            // sent: idle-only and only to a Pi whose page extension takes it, as a press's record above.
+            // sent: idle-only.
             const page = m.threadId === primary ? p : await laneFor(m.threadId), turn = turnSchema.parse(m.request); assertTurnCommand(turn);
             if (page.streaming) throw new Error('Idle Exo page command required');
+            // Pi takes a "/name" prompt as the person's message unless an extension registered that name: a turn is sent only to a
+            // Pi whose page extension takes it (never a message the model or the person sees).
             const { commands } = piCommandsSchema.parse(await page.pi.send('get_commands'));
             if (!commands.some(c => c.name === 'workspace-turn' && c.source === 'extension')) throw new Error('No workspace-turn command in this Pi; turn not kept');
-            const { snapshot, revision } = pagesOf(page); let kept: number;
+            const { snapshot, revision } = pagesOf(page), initiating = turn.input?.page; let kept: number;
             try { kept = revision + turnCommits({ snapshot, get versions() { return sharedOf(page).versions(); } }, turn).length; }
             catch (e) { write(socket, { kind: 'response', id: m.id, ok: false, error: e instanceof Error ? e.message : String(e) }); return; }
             const sent = piPromptSchema.parse(await promptWithPrimaryModel(page.pi, undefined, () => page.pi.send('prompt', { message: '/workspace-turn ' + JSON.stringify(turn) })));
             // Handled, even when its handler threw: the revision and the page on stage say whether every page change was kept.
             const after = pagesOf(page);
-            if (after.revision !== kept || (turn.input.page !== undefined && after.snapshot?.layout?.focus !== turn.input.page)) throw new Error('Page changes of the turn were not kept');
+            if (after.revision !== kept || (initiating !== undefined && after.snapshot?.layout?.focus !== initiating)) throw new Error('Page changes of the turn were not kept');
             write(socket, sent?.disposition === 'handled' ? { kind: 'response', id: m.id, ok: true, data: {} } : { kind: 'response', id: m.id, ok: false, error: 'not_applied' }); return;
           }
           if (m.type === 'hello') {

@@ -1,5 +1,5 @@
 // #390, seam `surface server RPCs`: a press on an earlier version (its rule: legacy/surface/src/persons-turn.ts) through BB,
-// refused and taken; the owner's page commands refuse as before; bringing a page back onto a full surface slides the oldest page out.
+// refused and taken; the owner's command refuses in the same words; bringing a page back onto a full surface slides the oldest page out.
 // Recorded from the code before Pages decided the bring-back (272de83). Live entry points: test/mock-bb.ts.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -46,12 +46,11 @@ void test('page-messages#acceptance-earlier-version-opens: a press on a page in 
   // Refused, the person's edits still wait; every other refusal: test/persons-turn.test.ts.
   const waiting = await typed({ path: '/other', value: 'x' }); await refused(() => press('Mary'), 'Only offered inputs can be edited');
   assert.deepEqual(await f.rpc.pending({ threadId: 'primary', op: 'get' }), waiting);
-  // The owner's commands, which decide again on their own.
-  const command = (type: string, request: object) => { const mutationId = randomUUID(); return ownerRequest(f, { id: mutationId, type, threadId: 'primary', request: { mutationId, ...request } }); };
-  const answered = async (type: string, request: object, error: string) => { await refused(async () => { const a = z.object({ ok: z.boolean(), error: z.string().nullish() }).parse(await command(type, request)); if (!a.ok) throw new Error(a.error ?? ''); }, error); };
-  await answered('canvas-restore', { surfaceId: 'trip', revision: 0, updates: [] }, 'not_applied 9');
-  await answered('canvas-restore', { surfaceId: 'trip', revision: 1, updates: [{ path: '/other', value: 'x' }] }, 'not_applied 9');
-  await answered('canvas-press', { line: 'from nowhere', page: 'trip' }, 'Owner request failed; native owner/state and session evidence must be checked');
+  // The owner's command, which decides again on its own.
+  const answered = async (turn: object, error: string) => { await refused(async () => { const id = randomUUID(), a = z.object({ ok: z.boolean(), error: z.string().nullish() }).parse(await ownerRequest(f, { id, type: 'canvas-turn', threadId: 'primary', request: { id, ...turn } })); if (!a.ok) throw new Error(a.error ?? ''); }, error); };
+  await answered({ bringBack: { surfaceId: 'trip', revision: 0, updates: [], mutationId: randomUUID() } }, 'No version of trip at revision 0');
+  await answered({ bringBack: { surfaceId: 'trip', revision: 1, updates: [{ path: '/other', value: 'x' }], mutationId: randomUUID() } }, 'Only offered inputs can be edited');
+  await answered({ input: { text: 'from nowhere', page: 'trip' } }, 'The initiating page must be brought back before sending');
 
   await typed({ path: '/who', value: 'Mary' });
   await turn(() => press('Mary'));

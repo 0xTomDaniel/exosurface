@@ -100,6 +100,8 @@ export default function plugin(bb:BbPluginApi, registerRpc = bb.rpc.register.bin
     try{await new Promise<void>((resolve,reject)=>{abort=resolve;fail=reject;w.on('error',reject);signal.addEventListener('abort',abort,{once:true});if(signal.aborted)abort();});}
     finally{for(const t of timers.values())clearTimeout(t);signal.removeEventListener('abort',abort);w.close();for(const ws of followed.values())for(const x of ws)x.close();}
   }});
+  // The person, in the words Exo and the mention menu read.
+  const PERSON={name:'Tom',timeZone:'America/Denver'};
   // A surface pill in the composer (inserted when the person opens an earlier version, or typed with @). At send time
   // an earlier version is brought back as the current one, with the person's edits, before Exo's turn; Exo gets one
   // agent-only line. A current surface is just referenced.
@@ -108,29 +110,30 @@ export default function plugin(bb:BbPluginApi, registerRpc = bb.rpc.register.bin
     // Bring-back by mention names its deployment only; a bound thread's pages are not offered until it names the thread.
     search:({query,threadId})=>{let d:Deployment;try{d=deploymentFor(threadId??'');}catch{return [];}if(d.threadId)return [];const all=history(d),latest=new Map<string,Version>();for(const v of all)if(v.action!=='withdrawn')latest.set(v.surface,v);
       const q=query.toLowerCase();return [...latest.values()].filter(v=>!q||v.title.toLowerCase().includes(q)||v.surface.includes(q)).sort((a,b)=>b.revision-a.revision).slice(0,12)
-        .map(v=>{const last=[...all].reverse().find(x=>x.surface===v.surface&&x.action!=='retired'&&x.action!=='withdrawn')!;return {id:`${d.name}|${v.surface}@${String(last.revision)}`,title:last.title,subtitle:new Date(last.at).toLocaleString('en-US',{timeZone:'America/Denver',month:'short',day:'numeric',hour:'numeric',minute:'2-digit'}),icon:'PanelsTopLeft'};});},
+        .map(v=>{const last=[...all].reverse().find(x=>x.surface===v.surface&&x.action!=='retired'&&x.action!=='withdrawn')!;return {id:`${d.name}|${v.surface}@${String(last.revision)}`,title:last.title,subtitle:new Date(last.at).toLocaleString('en-US',{timeZone:PERSON.timeZone,month:'short',day:'numeric',hour:'numeric',minute:'2-digit'}),icon:'PanelsTopLeft'};});},
     resolve:async itemId=>{
       const m=SURFACE_ITEM.exec(itemId);if(!m?.[2])return {context:''};const d=byName(m[1]??'clone'),surface=m[2],revision=Number(m[3]),st=status(d),now=versionNow({snapshot:st.workspace,stage:st.stage},history(d),surface,revision);if(!now||!st.threadId)return {context:''};
       const v=now.version,p=readPending(d),same=!!p&&p.surface===surface&&p.revision===v.revision;
-      const stamp=new Date(v.at).toLocaleString('en-US',{timeZone:'America/Denver',month:'short',day:'numeric',hour:'numeric',minute:'2-digit'});
-      if(now.onStage&&!same)return {context:`[surface] Tom is pointing at the page ${surface} ${JSON.stringify(v.title)} (on stage, current version).`};
-      try{await restoreViaOwner(st.threadId,{surfaceId:surface,revision:v.revision,updates:same?p.updates:[],mutationId:randomUUID(),announced:true},ownerHome(d));rmSync(pendingFile(d),{force:true});bb.realtime.publish('pending-restore',null);}
+      const stamp=new Date(v.at).toLocaleString('en-US',{timeZone:PERSON.timeZone,month:'short',day:'numeric',hour:'numeric',minute:'2-digit'});
+      if(now.onStage&&!same)return {context:`[surface] ${PERSON.name} is pointing at the page ${surface} ${JSON.stringify(v.title)} (on stage, current version).`};
+      try{await turns.bringBack(st.threadId,{surfaceId:surface,revision:v.revision,updates:same?p.updates:[],mutationId:randomUUID(),announced:true});}
       catch(e){bb.log?.warn?.(`bring-back at send failed, retrying at turn start: ${String(e)}`);if(!same){writeFileSync(pendingFile(d),JSON.stringify({deployment:d.name,threadId:st.threadId,surface,revision:v.revision,title:v.title,at:v.at,updates:[]}),{mode:0o600});}
-        return {context:`[surface] Tom is bringing back the page ${surface} ${JSON.stringify(v.title)} (the version from ${stamp}); it will be on stage as the current version when your turn starts.`};}
+        return {context:`[surface] ${PERSON.name} is bringing back the page ${surface} ${JSON.stringify(v.title)} (the version from ${stamp}); it will be on stage as the current version when your turn starts.`};}
       const changes=same&&p.updates.length?` He changed: ${p.updates.map(u=>`${u.path.slice(1)} → ${JSON.stringify(u.value)}`).join('; ')}.`:'';
-      return {context:`[surface] Tom brought back the page ${surface} ${JSON.stringify(v.title)} (the version from ${stamp}). It is now the current version, on stage; your edits apply to it.${changes}`};
+      return {context:`[surface] ${PERSON.name} brought back the page ${surface} ${JSON.stringify(v.title)} (the version from ${stamp}). It is now the current version, on stage; your edits apply to it.${changes}`};
     },
   });
   // Fallback: a pending bring-back without a pill (or one that couldn't commit at send time) is committed as the turn starts.
   bb.experimental_hooks.on('message.dispatch',async ctx=>{
     const d=DEPLOYMENTS.find(x=>threadOf(x)===ctx.thread.id)??boundDeployment(ctx.thread.id);if(!d)return {action:'proceed'};
     const p=readPending(d);if(!p||ctx.thread.id!==p.threadId||ctx.attempt!=='start-turn')return {action:'proceed'};
-    try{await restoreViaOwner(p.threadId,{surfaceId:p.surface,revision:p.revision,updates:p.updates,mutationId:randomUUID()},ownerHome(d));rmSync(pendingFile(d),{force:true});bb.realtime.publish('pending-restore',null);}
+    try{await turns.bringBack(p.threadId,{surfaceId:p.surface,revision:p.revision,updates:p.updates,mutationId:randomUUID()});}
     catch(e){bb.log?.warn?.(`bring-back before dispatch failed: ${String(e)}`);}
     return {action:'proceed'};
   });
-  // A press, through the person's turn (src/persons-turn.ts). The main deployment's owner takes the turn whole; the clone's knows
-  // only the older page commands, so there the turn goes in as those, in the same order, and no press record is kept.
+  // A press or a bring-back, through the person's turn (src/persons-turn.ts). The main deployment's owner takes the turn whole;
+  // the clone's knows only the older page commands, so there the turn goes in as those, in the same order, and no press record
+  // is kept.
   const broughtBack=(d:Deployment)=>{rmSync(pendingFile(d),{force:true});bb.realtime.publish('pending-restore',null);};
   const main=turnHost(bb,threadId=>{broughtBack(deploymentFor(threadId));}).host;
   const turns=personsTurn({
@@ -140,12 +143,12 @@ export default function plugin(bb:BbPluginApi, registerRpc = bb.rpc.register.bin
       if(d.name==='main'){
         const answer=await main.start(threadId,turn);
         // A press alone moves its surface up in the sidebar (N9), before Exo's turn ends: its entry is journaled by then.
-        if(answer==='started')bb.realtime.publish('surface-activity',{threadId});
+        if(answer==='started'&&turn.input)bb.realtime.publish('surface-activity',{threadId});
         return answer;
       }
       if(turn.bringBack){await restoreViaOwner(threadId,turn.bringBack,d.home);broughtBack(d);}
       if(turn.values)await canvasDataViaOwner(threadId,turn.values,d.home);
-      await bb.sdk.threads.send({threadId,input:[{type:'text',text:turn.input.text,mentions:[]}],mode:'auto'});
+      if(turn.input)await bb.sdk.threads.send({threadId,input:[{type:'text',text:turn.input.text,mentions:[]}],mode:'auto'});
       return 'started';
     },
   });

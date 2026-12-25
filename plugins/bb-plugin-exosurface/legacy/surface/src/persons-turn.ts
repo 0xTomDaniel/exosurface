@@ -1,4 +1,5 @@
-// The person's turn (#382): a message the person sends, or a button they press, goes in as one step with its page changes.
+// The person's turn (#382): a message the person sends, a button they press, or an earlier version they bring back, goes in as
+// one step with its page changes.
 // This module decides what goes in, in which order, and what is refused; a host takes the whole turn as one. It knows no
 // host: BB's is legacy/primary/src/turn-host.ts.
 import {randomUUID} from 'node:crypto';
@@ -13,20 +14,21 @@ const updates=z.array(z.strictObject({path:z.string(),value:z.unknown().optional
 /** What a person's act keeps and starts, plain data: it crosses to the process that keeps the pages. `id`: the same act
  *  delivered again carries the same id. `bringBack`: an earlier version, with the person's edits. `values`: the inputs a press
  *  changed, on the revision the pages have once the version is back. `input`: what Exo reads and the page it came from; for a
- *  press also the button, its action and every value it offers, changed or not, for a host that takes data with its input. */
+ *  press also the button, its action and every value it offers, changed or not, for a host that takes data with its input. None:
+ *  a version comes back alone, and Exo is not started; `announced`: Exo is told of it another way. */
 export const turnSchema=z.strictObject({
  id:z.string(),
- bringBack:z.strictObject({surfaceId:z.string(),revision:z.number().int(),updates,mutationId:z.string()}).optional(),
+ bringBack:z.strictObject({surfaceId:z.string(),revision:z.number().int(),updates,mutationId:z.string(),announced:z.boolean().optional()}).optional(),
  values:z.strictObject({revision:z.number().int(),surfaceId:z.string(),updates,mutationId:z.string(),source:z.literal('press')}).optional(),
- input:z.strictObject({text:z.string(),page:z.string().optional(),press:z.strictObject({label:z.string(),action:z.string(),button:z.string(),context:z.record(z.string(),z.unknown())}).optional()}),
+ input:z.strictObject({text:z.string(),page:z.string().optional(),press:z.strictObject({label:z.string(),action:z.string(),button:z.string(),context:z.record(z.string(),z.unknown())}).optional()}).optional(),
 });
 export type Turn=z.infer<typeof turnSchema>;
 type TurnPages=Pick<PagesState,'snapshot'|'versions'>;
 
 /** The page changes a turn makes, in their one order (version back, values, its page on stage), decided together: any refusal
  *  is thrown, in the words shown, and refuses all. */
-export function turnCommits(pages:TurnPages,{bringBack,values,input:{page}}:Turn):Commit[]{
- const commits:Commit[]=[];let now=pages;
+export function turnCommits(pages:TurnPages,{bringBack,values,input}:Turn):Commit[]{
+ const page=input?.page,commits:Commit[]=[];let now=pages;
  // Only the bring-back reads versions.
  const change=(what:Parameters<typeof decide>[1])=>{const {commit,next}=decide(now,what);commits.push(commit);now={snapshot:next,versions:[]};};
  if(bringBack)change({restore:bringBack});
@@ -40,8 +42,8 @@ export function turnCommits(pages:TurnPages,{bringBack,values,input:{page}}:Turn
 export interface TurnHost {
  /** `drawing`: a page Exo has not finished is shown. */
  now(surface:string):{pages:TurnPages;exo:'ready'|'working'|'drawing'};
- /** Keeps all of the turn's page changes (turnCommits) or none, then starts Exo. `busy`: Exo is at work, nothing was kept and
-  *  nothing started; never for a turn that names no page. A rejection carries the reason the person is told. */
+ /** Keeps all of the turn's page changes (turnCommits) or none, then starts Exo on its input, if any. `busy`: Exo is at work,
+  *  nothing was kept and nothing started; never for an input that names no page. A rejection carries the reason the person is told. */
  start(surface:string,turn:Turn):Promise<'started'|'busy'>;
 }
 /** A press: `action`, as the page's renderer sends it, from the pages at `revision`, or `from` an earlier version with the
@@ -52,6 +54,8 @@ interface Press {id:string;revision:number;action:unknown;from?:Pick<CanvasResto
 export interface PersonsTurn {
  send(surface:string,act:{id:string;text:string;page?:string|undefined}):Promise<void>;
  press(surface:string,act:Press):Promise<void>;
+ /** With no message: Exo is not started. The host alone says whether Exo is at work. */
+ bringBack(surface:string,act:CanvasRestore):Promise<void>;
 }
 
 const BUSY='Idle Exo with pages required',ANSWERS=100;
@@ -91,5 +95,6 @@ export function personsTurn(host:TurnHost):PersonsTurn{
    for(const id of answers.keys()){if(answers.size<=ANSWERS)break;answers.delete(id);}
    try{await answer;}catch(e){answers.delete(act.id);throw e;}
   },
+  async bringBack(surface,act){if(await host.start(surface,{id:act.mutationId,bringBack:act})==='busy')throw Error(BUSY);},
  };
 }
