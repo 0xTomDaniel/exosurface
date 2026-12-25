@@ -69,8 +69,8 @@
     "acceptance-read-earlier-version": {
       "status": "built",
       "pr": 338,
-      "record": "20261225T075054Z-7209e1fc",
-      "commit": "786b9fa9f4b412ba0f74991b1cd9c38c976e93a0",
+      "record": "20261225T085153Z-2f814a0c",
+      "commit": "bbb4750ab2cb51363e85ab49aabf53b8f25fb918",
       "tests": [
         "plugins/bb-plugin-exosurface/test/version-read.test.ts"
       ]
@@ -78,8 +78,8 @@
     "acceptance-read-edited-version": {
       "status": "built",
       "pr": 338,
-      "record": "20261225T075054Z-b643d488",
-      "commit": "786b9fa9f4b412ba0f74991b1cd9c38c976e93a0",
+      "record": "20261225T085153Z-79e7dd22",
+      "commit": "bbb4750ab2cb51363e85ab49aabf53b8f25fb918",
       "tests": [
         "plugins/bb-plugin-exosurface/test/version-read.test.ts"
       ]
@@ -87,8 +87,8 @@
     "acceptance-read-round-trip": {
       "status": "built",
       "pr": 338,
-      "record": "20261225T075055Z-041d040b",
-      "commit": "786b9fa9f4b412ba0f74991b1cd9c38c976e93a0",
+      "record": "20261225T085153Z-c22df2ec",
+      "commit": "bbb4750ab2cb51363e85ab49aabf53b8f25fb918",
       "tests": [
         "plugins/bb-plugin-exosurface/test/snapshot-roundtrip.test.ts"
       ]
@@ -105,8 +105,8 @@
     "acceptance-read-only": {
       "status": "built",
       "pr": 338,
-      "record": "20261225T075055Z-8609f852",
-      "commit": "786b9fa9f4b412ba0f74991b1cd9c38c976e93a0",
+      "record": "20261225T085154Z-1335197f",
+      "commit": "bbb4750ab2cb51363e85ab49aabf53b8f25fb918",
       "tests": [
         "plugins/bb-plugin-exosurface/test/protected-binding.test.ts"
       ]
@@ -114,8 +114,8 @@
     "acceptance-loss-refused": {
       "status": "built",
       "pr": 338,
-      "record": "20261225T075055Z-c6e0563b",
-      "commit": "786b9fa9f4b412ba0f74991b1cd9c38c976e93a0",
+      "record": "20261225T085154Z-585978ff",
+      "commit": "bbb4750ab2cb51363e85ab49aabf53b8f25fb918",
       "tests": [
         "plugins/bb-plugin-exosurface/test/protected-binding.test.ts"
       ]
@@ -123,8 +123,8 @@
     "acceptance-version-identity": {
       "status": "built",
       "pr": 338,
-      "record": "20261225T075056Z-13f89f7b",
-      "commit": "786b9fa9f4b412ba0f74991b1cd9c38c976e93a0",
+      "record": "20261225T085154Z-9e6c5b2c",
+      "commit": "bbb4750ab2cb51363e85ab49aabf53b8f25fb918",
       "tests": [
         "plugins/bb-plugin-exosurface/test/version-read.test.ts"
       ]

@@ -51,8 +51,8 @@
     "acceptance-new": {
       "status": "built",
       "pr": 334,
-      "record": "20261225T065503Z-d2372af5",
-      "commit": "649649f263d4516c114e9ffab8368719b616d0f2",
+      "record": "20261225T085152Z-d2fc3172",
+      "commit": "bbb4750ab2cb51363e85ab49aabf53b8f25fb918",
       "tests": [
         "plugins/bb-plugin-exosurface/test/native-routing.test.ts"
       ]
