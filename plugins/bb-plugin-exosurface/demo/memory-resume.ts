@@ -3,7 +3,7 @@
 // the follow-up sent after restart, the long read recovered from the archive and the toast's first wording with its source
 // page and version, as the tools returned them, and the answer pages rendered from them.
 import { run, textOf, ASK, CLOSING, MIDDLE, PASSAGE, ROUTE } from '../test/memory-resume.ts';
-import { MACHINE_STATE } from '../legacy/surface/src/workspace-frame.ts';
+import { MACHINE_STATE } from '../legacy/surface/src/tool-contract.ts';
 
 export async function memoryResume() {
   const o = await run();
