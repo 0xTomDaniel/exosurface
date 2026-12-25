@@ -72,10 +72,7 @@ export async function run(): Promise<Observed> {
   writeFileSync(join(f.optchatHome, 'answers.json'), JSON.stringify(ANSWERS));
   let ownerProcess = await owner(f), host = bridge(f);
   f.provider.deliver = (t, x) => { host.send(t, x); };
-  /** The turn of the message sent as that request has ended: a turn's end after the bridge answered it, not the one a
-   *  restarted bridge replays from the journal before it answers (test/page-changes.ts). */
-  const ended = (asked: number) => { const answered = host.lines.findIndex(l => l.value.id === asked); return answered >= 0 && host.lines.slice(answered).some(l => l.delta?.deltas.some(d => d.kind === 'turn.boundary')); };
-  const turn = async (text: string) => { const asked = host.send('primary', text); if (!(await settled(() => ended(asked), 60000))) throw new Error(`Exo's turn on ${JSON.stringify(text)} did not end`); };
+  const turn = async (text: string) => { const asked = host.send('primary', text); if (!(await settled(() => host.ended(asked), 60000))) throw new Error(`Exo's turn on ${JSON.stringify(text)} did not end`); };
   const stop = async () => { for (const c of [host.child, ownerProcess]) { c.kill('SIGTERM'); if (c.exitCode === null && c.signalCode === null) await new Promise(r => c.once('close', r)); } };
   const lines = async (ref: string) => ((await f.rpc.workspace({ deployment: 'main', threadId: 'primary', cursor: null })).delivery.checkpoint?.messages ?? [])
     .filter(m => m.updateComponents?.surfaceId === ref).flatMap(m => m.updateComponents?.components ?? []).map(c => component.parse(c)).flatMap(c => c.component === 'Text' && typeof c.text === 'string' ? [c.text] : []);
