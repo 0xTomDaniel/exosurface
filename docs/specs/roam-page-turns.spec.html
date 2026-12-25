@@ -12,13 +12,23 @@
 <article class="spec" data-spec-version="1" data-spec-contract="shaped-sections-v1">
 <header data-anchor="header">
 <h1 data-anchor="title">Page turns in Pi Roam</h1>
-<p class="lede" data-anchor="context">A button on a page starts a turn for Exo in that page's Roam session.
-Exo gets the values the person sent and answers by changing the page.
-The answer belongs to the session, not to the window that started the turn.</p>
+<p class="lede" data-anchor="context">Ask Exo for a page in Pi Roam, fill in a field and press a button.
+Exo updates the same page, even if you close it while Exo works.</p>
+<figure data-anchor="turn-path">
+<h2 data-anchor="turn-heading">One surface in one Roam session</h2>
+<div class="rail-wrap"><div class="rail" data-anchor="turn-rail">
+<div data-anchor="turn-ask"><span class="n">1 ASK</span>Send a request from the surface's input.</div>
+<div data-anchor="turn-draw"><span class="n">2 DRAW</span>Exo draws a page with fields and a button.</div>
+<div data-anchor="turn-press"><span class="n">3 PRESS</span>One press sends the button's action and the values it names.</div>
+<div data-anchor="turn-answer"><span class="n">4 ANSWER</span>Exo edits the page by ref. Roam keeps the result.</div>
+</div></div>
+<figcaption data-anchor="turn-caption">Roam uses the <a href="./pages-and-activity.spec.html#surface">surface view</a>: the page, the input and the <a href="./pages-and-activity.spec.html#exo-block">Exo block</a>, without a separate chat or transcript.</figcaption>
+</figure>
 </header>
 
 <section data-spec-section="user-stories" data-anchor="user-stories" id="user-stories">
 <h2>User stories</h2>
+<p data-user-story data-user-facing="true" data-guided-journey="no" data-anchor="story-ask">As a person in a Roam session, I ask Exo for a page and see it appear where I asked, so I can work there without opening BB.</p>
 <p data-user-story data-user-facing="true" data-guided-journey="no" data-anchor="story-press">As a person working in Pi Roam, I send the values I entered with one press and get Exo's answer on the page, so I can act on it without repeating myself in chat.</p>
 <p data-user-story data-user-facing="true" data-guided-journey="no" data-anchor="story-return">As a person returning to my work, I find the answer and the values I sent even if I closed the page while Exo worked.</p>
 <p data-user-story data-user-facing="false" data-anchor="story-runtime">As a maintainer, I can run Exosurface and Pi Roam on one Node.js version without changing Roam's security policy.</p>
@@ -26,21 +36,35 @@ The answer belongs to the session, not to the window that started the turn.</p>
 
 <section data-spec-section="acceptance" data-anchor="acceptance" id="acceptance">
 <h2>Acceptance criteria</h2>
+<p data-acceptance-criterion data-anchor="acceptance-ask" data-story="story-ask"><span data-acceptance-scenario>Given a person with an empty Exo surface in a Roam session (a fixture must be added to provide it), When the person opens the surface, then asks Exo in its input for a page to estimate a cost from a quantity, then waits for Exo to finish,</span> <span data-acceptance-observable>Then the surface shows the request and a usable estimate page with a quantity field and a button, without a chat column or transcript.</span></p>
+<p data-acceptance-criterion data-anchor="acceptance-working" data-story="story-ask"><span data-acceptance-scenario>Given a person with an Exo surface in Roam and a request that takes several steps (a fixture must be added to provide it), When the person sends the request, then waits for Exo to start work,</span> <span data-acceptance-observable>Then the Exo block shows the request and what Exo is doing on that surface.</span></p>
 <p data-acceptance-criterion data-anchor="acceptance-press" data-story="story-press"><span data-acceptance-scenario>Given a person in Pi Roam with a page whose button sends two of its three fields (a fixture must be added to provide it), When the person fills in the fields, then presses the button,</span> <span data-acceptance-observable>Then Exo receives one turn in that page's session, attributed to that person, with the button's action and just the two offered values as the press; no screen shows it.</span></p>
-<p data-acceptance-criterion data-anchor="acceptance-answer" data-story="story-press"><span data-acceptance-scenario>Given a person in Pi Roam with a page where Exo updates an estimate from a quantity (a fixture must be added to provide it), When the person changes the quantity, then presses the button for an estimate, then waits for Exo to finish,</span> <span data-acceptance-observable>Then the open page shows the updated estimate for the entered quantity in place of the previous estimate, without a reload.</span></p>
+<p data-acceptance-criterion data-anchor="acceptance-answer" data-story="story-ask story-press"><span data-acceptance-scenario>Given a person with an empty Exo surface in Roam (a fixture must be added to provide it), When the person opens the surface, then sends a request for an estimate with an editable quantity, then waits for Exo to draw it, then changes the quantity, then presses the button for an estimate, then waits for Exo to finish,</span> <span data-acceptance-observable>Then the open page shows the updated estimate for the entered quantity in place of the previous estimate without a reload, and the Exo block shows the button's label with no working line.</span></p>
 <p data-acceptance-criterion data-anchor="acceptance-return" data-story="story-return"><span data-acceptance-scenario>Given a person in Pi Roam with a page where Exo updates an estimate from a quantity (a fixture must be added to provide it), When the person enters a quantity, then presses the button for an estimate, then closes the only open view while Exo works, then waits for the turn to finish, then reopens the page,</span> <span data-acceptance-observable>Then the page shows the quantity sent and the estimate Exo made for it.</span></p>
+<p data-acceptance-criterion data-anchor="acceptance-restart" data-story="story-return"><span data-acceptance-scenario>Given a person whose estimate page was updated by Exo before Roam restarted (a fixture must be added to provide it), When the person opens the session's surface in a new browser,</span> <span data-acceptance-observable>Then the page shows the saved quantity, the updated estimate and the button that requested it.</span></p>
+<p data-acceptance-criterion data-anchor="acceptance-stale" data-story="story-press"><span data-acceptance-scenario>Given Exo with an outline from before the person saved a new quantity in Roam (a fixture must be added to provide it), When Exo submits an estimate against that obsolete revision,</span> <span data-acceptance-observable>Then Exo receives a refusal naming the stale revision and the need to refresh, and the saved page keeps the person's quantity and its version; no screen shows it.</span></p>
+<p data-acceptance-criterion data-anchor="acceptance-retry" data-story="story-press"><span data-acceptance-scenario>Given a person in Roam with a button that requests an estimate (a fixture must be added to provide it; needs an induced failure: the receipt for a press is lost), When the person presses the button once, then reconnects,</span> <span data-acceptance-observable>Then Roam has taken the press as a single turn even if the submission was delivered twice; no screen shows it.</span></p>
+<p data-acceptance-criterion data-anchor="acceptance-denied" data-story="story-press"><span data-acceptance-scenario>Given a person whose permission to edit a page in Roam has been withdrawn while it is open (a fixture must be added to provide it), When the person tries to send a press from that page,</span> <span data-acceptance-observable>Then Roam refuses the press, keeps the saved page unchanged and starts no turn; no screen shows it.</span></p>
 <p data-acceptance-criterion data-anchor="acceptance-runtime" data-story="story-runtime"><span data-acceptance-scenario>Given a maintainer with only the project's chosen Node.js version and Pi Roam's standard security policy (a fixture must be added to provide it), When the maintainer starts Exosurface in Pi Roam, then opens a page with a field and a button,</span> <span data-acceptance-observable>Then Roam displays the page with its labelled field and working button in Exosurface's theme.</span></p>
 </section>
 
 <section data-spec-section="modular-boundaries" data-anchor="modular-boundaries" id="modular-boundaries">
 <h2>Modular boundaries</h2>
-<p data-modular-boundary data-anchor="boundary-commits"><span data-boundary-responsibility>The Roam storage adapter keeps page commits for one surface.</span> <span data-boundary-seam>Pages gives it a commit and can ask for the saved version by page ref and version.</span> <span data-boundary-dependency>Dependency direction: external provider, Pi Roam; the adapter implements the commit interface Pages owns.</span> <span data-boundary-scope>Observable scope: which page and values return when the session reopens.</span></p>
-<p data-modular-boundary data-anchor="boundary-start"><span data-boundary-responsibility>The Roam turn adapter starts Exo in the session that owns the page.</span> <span data-boundary-seam>It takes the person's turn and reports whether Roam took it.</span> <span data-boundary-dependency>Dependency direction: external provider, Pi Roam; the adapter implements the start interface used by a person's turn.</span> <span data-boundary-scope>Observable scope: who sent the press, what it sent and which session receives it.</span></p>
+<p data-modular-boundary data-anchor="boundary-commits"><span data-boundary-responsibility>The Roam storage adapter keeps page commits for one surface.</span> <span data-boundary-seam>Pages reads the surface's commits and appends a commit only against the current revision.</span> <span data-boundary-dependency>Dependency direction: external provider, Pi Roam; the adapter implements the commit interface Pages owns.</span> <span data-boundary-scope>Observable scope: which page and values return when the session reopens.</span></p>
+<p data-modular-boundary data-anchor="boundary-start"><span data-boundary-responsibility>The Roam turn adapter starts Exo in the session that owns the page.</span> <span data-boundary-seam>It takes a send or press and reports whether Roam took it, using the signed-in person and the page's session.</span> <span data-boundary-dependency>Dependency direction: external provider, Pi Roam; the adapter implements the start interface used by a person's turn.</span> <span data-boundary-scope>Observable scope: who sent the press, what it sent and which session receives it.</span></p>
 <p data-modular-boundary data-anchor="boundary-agent"><span data-boundary-responsibility>The Roam agent adapter gives the session's agent Exo's page tools and instructions.</span> <span data-boundary-seam>It supplies the page outline and passes snapshot reads and edits to Exo's tools.</span> <span data-boundary-dependency>Dependency direction: external provider, Roam's agent runtime; Exo's turn rules do not depend on Roam.</span> <span data-boundary-scope>Observable scope: what Exo reads and the changes saved in response.</span></p>
+<p data-modular-boundary data-anchor="boundary-view"><span data-boundary-responsibility>The Roam view adapter connects the surface view to its session.</span> <span data-boundary-seam>It supplies the current page and its latest turn, follows saved changes and passes on input edits, sends and presses.</span> <span data-boundary-dependency>Dependency direction: external provider, Pi Roam; the surface view uses its own interface for live state and actions.</span> <span data-boundary-scope>Observable scope: the page in view, the request on it, Exo's progress and the finished answer.</span></p>
 </section>
 
 <section data-anchor="runtime" id="runtime">
 <h2>Running a page</h2>
+<p data-anchor="runtime-session">A surface belongs to one Roam session.
+Roam checks the person's permission for each action and Exo's permission for each tool call.
+A turn reads the current page in its own session, never a page from another session with the same ref.</p>
+<p data-anchor="runtime-taken">An accepted send or press starts one turn, even if Roam receives the same submission again after a lost reply.
+Closing the view neither stops the turn nor starts another when the person returns.</p>
+<p data-anchor="runtime-scope">Page turns start in an existing Roam session with Exo available.
+Session setup, the sidebar, model selection, compaction settings, archive search and shared block editing are outside this contract.</p>
 <p data-anchor="runtime-node">Exosurface and Pi Roam use one project runtime, Node.js 26.15.1.</p>
 <p data-anchor="runtime-format">The <a href="page-messages.spec.html#messages">page messages</a> contract applies inside Roam: the official A2UI renderer draws Exo's catalog, and Exo reads and writes only the snapshot format.
 Roam's security policy stays in force in both light and dark appearance.</p>
