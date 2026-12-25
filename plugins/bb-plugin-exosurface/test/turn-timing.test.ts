@@ -20,8 +20,8 @@ const page = (surfaceId: string, title: string) => [
 ];
 /** Pages "List" and "Trip", Trip in view. */
 const DRAWN = validateSnapshot({ revision: 1, messages: [...page('list', 'List'), ...page('trip', 'Trip')], layout: { focus: 'trip' } });
-const said = (text: string) => ({ working: false, said: text, words: '' });
-const works = (text: string, activity: string) => ({ working: true, said: text, words: '', activity });
+const said = (text: string) => ({ working: false, said: text, words: '', messageId: text });
+const works = (text: string, activity: string) => ({ working: true, said: text, words: '', activity, messageId: text });
 
 type Answer = () => unknown;
 /** The Exo tab, just opened on Home, with the clock at 0. `next`: BB's next answers, used up in order; then `usual`. */

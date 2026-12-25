@@ -26,7 +26,7 @@ async function opened() {
     canonical_setup_status: () => Promise.resolve({ stage: 'bound' }),
     thread_list: () => { reads++; return next.shift()?.() ?? Promise.resolve({ threads: [...bb.rows] }); },
     thread_new: () => { bb.rows.push(row('made', 'New surface')); return Promise.resolve({ threadId: 'made' }); },
-    exo_block: () => Promise.resolve({ working: false, said: '', words: '' }),
+    exo_block: () => Promise.resolve({ working: false, said: '', words: '', messageId: null }),
     workspace: (input: unknown) => { pages.push(input); return Promise.resolve({ threadId: 'primary', ready: true, streaming: false, revision: 0, composition: { configured: false, surfaceId: null, candidateCount: 0, running: false, lastRun: null }, observer: null, delivery: { epoch: 'e', checkpoint: null, updates: [], preview: null } }); },
   } }), emit = inOrder(view);
   const settle = () => act(async () => { for (let i = 0; i < 6; i++) await new Promise(r => setImmediate(r)); });

@@ -3,7 +3,6 @@
 import {useRef,useState,type ReactNode} from 'react';
 import {useRpc,useRealtime,type PluginRpcResult} from '@get-bb/plugin-sdk/app';
 import type {rpcContract} from '../../../server';
-import {z} from 'zod';
 import {deliverySchema} from './delivery';
 import {CATALOGS,type PressAction} from './workspace';
 import {ScreenHostContext,type Named,type ScreenHost,type Turn} from './screen-host';
@@ -13,10 +12,8 @@ type Channel='surface-main'|'surface-thread';
 type Signal={threadId?:unknown;message?:unknown}|null|undefined;
 /** What the page server's `action` call takes besides the thread and revision. */
 export const pressCall=(action:PressAction)=>({event:{version:'1.0' as const,action},actionId:crypto.randomUUID(),metadata:{a2uiClientCapabilities:{'1.0':{supportedCatalogIds:CATALOGS}}}});
-// `exo_block` as the page server answers it; its contract names `messageId` once #418 is in (#417).
-const answered=z.object({messageId:z.string().nullable().optional()});
 function bbHost(rpc:()=>Rpc){
- const turn=async(threadId:string,page?:string):Promise<Turn>=>{const now=await rpc().call('exo_block',{threadId,...(page?{page}:{})});return {...now,...answered.parse(now)};};
+ const turn=(threadId:string,page?:string):Promise<Turn>=>rpc().call('exo_block',{threadId,...(page?{page}:{})});
  const follows=new Set<{channel:Channel;surface:string|undefined;pushed:(payload:unknown)=>void;failed:(message:string)=>void}>();
  const following=(channel:Channel,payload:unknown)=>[...follows].filter(f=>f.channel===channel&&(!f.surface||(payload as Signal)?.threadId===f.surface));
  const listening=new Set<(named?:Named)=>void>();
