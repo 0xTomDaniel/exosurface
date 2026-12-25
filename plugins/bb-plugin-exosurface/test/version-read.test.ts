@@ -6,7 +6,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { z } from 'zod';
 import { changeMessages, readVersion, snapshotToA2ui } from '../legacy/surface/src/snapshot-format.ts';
-import { replayHistory } from '../legacy/surface/src/canvas-history.ts';
+import { replayHistory } from './commit-stores.ts';
 import { admit } from '../legacy/surface/src/page-admission.ts';
 import { RESET } from '../legacy/surface/src/workspace.ts';
 import { GARDEN, GARDEN_AFTER_FIRST_EDIT, GARDEN_EDITS, STORED_V091, TRIP, TRIP_AT_3 } from './version-history.ts';

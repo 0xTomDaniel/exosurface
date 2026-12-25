@@ -1,5 +1,6 @@
-// The commit store for tests at Pages (#388): in memory.
-import type { Commit, CommitStore } from '../legacy/surface/src/pages.ts';
+// Commit stores for tests at Pages (#388): the in-memory one, and session entries read back as a restart reads them.
+import { openPages, type Commit, type CommitStore } from '../legacy/surface/src/pages.ts';
+import { sessionCommits } from '../legacy/surface/src/session-commits.ts';
 
 /** Commits kept in memory. As any store that can be written by others, it refuses one not made from its latest revision. */
 export function memoryStore(held: readonly Commit[] = []): CommitStore {
@@ -12,4 +13,9 @@ export function memoryStore(held: readonly Commit[] = []): CommitStore {
       commits.push(commit); return { ok: true };
     },
   };
+}
+/** The pages and their versions as a restart reads them from the session entries. */
+export function replayHistory(branch: readonly unknown[]) {
+  const { snapshot, versions } = openPages(sessionCommits({ appendEntry() { throw new Error('a replay writes nothing'); } }, () => branch)).state;
+  return { current: snapshot, versions };
 }

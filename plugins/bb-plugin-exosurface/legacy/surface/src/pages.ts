@@ -13,7 +13,7 @@ export type Commit={baseRevision:number;at:string}&(
 /** Where commits are kept, oldest first. `append` keeps a commit or refuses it with a reason, at once. */
 export interface CommitStore {read():readonly Commit[];append(commit:Commit):{ok:true}|{ok:false;reason:string}}
 
-interface PagesState {
+export interface PagesState {
  snapshot:Snapshot|null;
  /** The snapshot's revision, 0 before the first page. */
  revision:number;
@@ -25,7 +25,7 @@ interface PagesState {
  epoch:string;updates:readonly Delta[];
 }
 /** The person's edit, press values or Keep; or a change whose commit its caller has already decided. */
-type Change=DataRequest|{commit:Commit};
+export type Change=DataRequest|{commit:Commit};
 export type Decision={ok:true;commit:Commit;state:PagesState}|{ok:false;reason:string};
 export interface Pages {
  readonly state:PagesState;
