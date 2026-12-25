@@ -4,7 +4,7 @@
 export const ASK = 'Sum up the hall repair';
 export const PAGE = 'Hall repair';
 // Table rows without spaces around their pipes, so no row reads as the scripted form's separator (test/mock-bb.ts).
-const WORDS = [
+export const WORDS = [
   '## What is left',
   '',
   '- Sand the door',

@@ -50,3 +50,27 @@ void test('a second app bundle in the same window renders the page the first one
   assert.ok(collisions.length === 0, `collisions: ${JSON.stringify(collisions.slice(0, 2))}`);
   assert.ok(two.title === 'Week plan' && two.text.includes('Week plan') && two.upgraded && !!two.root?.startsWith('a2ui-basic-column'), `bundle 2: ${JSON.stringify(two)}`);
 });
+
+/** What Exo's own look gives this bundle's page, as computed there: the input held at the bottom, the title line, the shown page's block. */
+const look = (container: HTMLElement) => ({
+  input: getComputedStyle(required(container.querySelector('form[aria-label="Message Exo"]')?.parentElement, 'the input')).position,
+  heading: getComputedStyle(required(container.querySelector('main h1'), 'the title')).fontWeight,
+});
+const LOOK = { input: 'sticky', heading: '650' };
+
+void test('each bundle brings its own look with no style element, keeps it when the other closes, and takes it away when its tab closes; A2UI\'s styles come after it', async () => {
+  const before = document.adoptedStyleSheets.length;
+  const open = async (bundle: Awaited<ReturnType<typeof renderedApp>>) => {
+    const view = bundle.kit.renderSlot(required(bundle.app.navPanels.find(p => p.path === 'surface'), 'the surface panel'), { subPath: '' }, { rpc: f.rpc });
+    for (let waited = 0; !view.container.querySelector('section[data-surface]')?.textContent.includes('Week plan') && waited < 20000; waited += 50) await new Promise(r => setTimeout(r, 50));
+    return view;
+  };
+  const one = await open(first), others = document.adoptedStyleSheets.slice(1), two = await open(second);
+  assert.equal(one.container.querySelectorAll('style').length + two.container.querySelectorAll('style').length, 0);
+  assert.deepEqual([look(one.container), look(two.container)], [LOOK, LOOK]);
+  assert.ok(document.adoptedStyleSheets.slice(2).every((sheet, i) => sheet === others[i]), 'both looks come before the sheets A2UI adopted');
+  one.unmount();
+  assert.deepEqual(look(two.container), LOOK);
+  two.unmount();
+  assert.equal(document.adoptedStyleSheets.length, before, 'no look left behind');
+});
