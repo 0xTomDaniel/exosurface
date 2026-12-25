@@ -15,7 +15,7 @@ Drive criterion: `pages-and-activity#acceptance-closing-remark`
 ## How to get to it (user POV)
 
 - In BB: on a page, send a message Exo answers by changing a page and ending with words; the send-back (journal `exosurface-remark-returned`) is E11's, the remark's place E8's.
-- On this box (no BB): the tail of `plugins/bb-plugin-exosurface/demo/surfaces reply-through-page` (after the words-only steps of [reply-through-page](./reply-through-page.md)): the same panel, RPCs and real Pi CLI; the rule is in the page extension's `agent_before_settle` (`legacy/surface/src/workspace-extension.ts`).
+- On this box (no BB): the tail of `plugins/bb-plugin-exosurface/demo/surfaces reply-through-page` (after the words-only steps of [reply-through-page](./reply-through-page.md)): the same panel, RPCs and real Pi CLI; the rule is in `legacy/surface/src/turn-rules.ts`, carried out by the page extension's `agent_before_settle` (`legacy/surface/src/workspace-extension.ts`).
 
 ## Driving it with verify-app
 
