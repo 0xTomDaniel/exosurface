@@ -37,7 +37,7 @@ So put Exocortex identity and policy in the vault's `AGENTS.md` and its skills i
 ## Dependencies
 
 - macOS with normal BB desktop installed and running (tested BB 0.45.0).
-- Git and the repository's mise-pinned Node22.23.3/pnpm10.7.0/just1.21.0 toolchain. Current pnpm evidence is Linux-native build/fixture evidence, not a new desktop acceptance claim.
+- Git and the repository's mise-pinned Node26.15.1/pnpm10.7.0/just1.21.0 toolchain. Current pnpm evidence is Linux-native build/fixture evidence, not a new desktop acceptance claim.
 - Writable source checkout of this private repository, access to its locked dependencies and BB's compiler toolchain.
 - OptChat **0.15.3** from [upstream](https://github.com/jonaslsaa/pi-optchat), pinned to `2f9ba097543f86e28c3feea854694a38f233872a`, with its dependencies installed. For a new source checkout:
 

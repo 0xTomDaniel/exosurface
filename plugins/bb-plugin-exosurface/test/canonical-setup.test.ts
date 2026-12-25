@@ -2,7 +2,7 @@
 import { required } from './required.ts';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, existsSync, rmSync, realpathSync, appendFileSync, symlinkSync, lstatSync, readdirSync, renameSync } from 'node:fs';
+import { cpSync, mkdtempSync, mkdirSync, writeFileSync, readFileSync, existsSync, rmSync, realpathSync, appendFileSync, symlinkSync, lstatSync, readdirSync, renameSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { canonicalSetup, setupStatus, recoverSetupLock, type SetupRequest, type CanonicalSetupPorts } from '../legacy/primary/src/canonical-setup.ts';
@@ -10,6 +10,7 @@ import { INITIALIZATION, freshCanonicalReceipt } from '../legacy/primary/src/can
 import { canonicalNativeAdapter, canonicalBBNativeAdapter, canonicalSystemPorts, vaultHost } from '../legacy/primary/src/canonical-system.ts';
 import { consumeCanonicalInitialization, initializationControl } from '../legacy/primary/src/canonical-control.ts';
 import { save } from '../src/store.ts';
+const PLUGIN = join(import.meta.dirname, '..');
 function fixture() {
   const root = realpathSync(mkdtempSync(join(tmpdir(), 'cu-'))), vault = join(root, 'vault'); mkdirSync(vault);
   const request: SetupRequest = { operationId: 'unit-operation-01', authorizeInitialization: true, home: join(root, 'state'), optchatHome: join(root, 'optchat-home'), profile: 'unit', vault, piCli: join(root, 'cli.js'), optchat: join(root, 'optchat-code'), projectId: 'unit-project' };
@@ -61,6 +62,24 @@ function systemFixture() {
   });
   return { ...f, localConfig, system, environments: () => environments };
 }
+void test('the packaged helper creates and opens a profile on the pinned OptChat source, writing nothing beside it', async () => {
+  const f = systemFixture(); try {
+    // The package as shipped: its built files alone, outside the checkout, with no node_modules above them.
+    cpSync(join(PLUGIN, 'package.json'), join(f.root, 'package.json'));
+    cpSync(join(PLUGIN, 'dist'), join(f.root, 'dist'), { recursive: true });
+    f.request.optchat = realpathSync(join(PLUGIN, 'node_modules', 'pi-optchat'));
+    const files = (dir: string) => readdirSync(dir, { recursive: true }).map(String).sort();
+    const watched = [join(f.root, 'dist'), f.request.optchat], before = watched.map(files);
+    await f.system.configureLocal(f.request);
+    await f.system.createProfile(f.request);
+    await f.system.validateProfile(f.request);
+    const profile = join(f.request.optchatHome, 'profiles', 'unit');
+    assert.deepEqual(files(profile), ['AGENTS.md', 'config.json']);
+    assert.match(readFileSync(join(profile, 'AGENTS.md'), 'utf8'), /unit/);
+    assert.deepEqual(watched.map(files), before);
+    for (const dir of ['setup-home', 'setup-tmp']) assert.deepEqual(files(join(f.request.home, dir)), []);
+  } finally { f.close(); }
+});
 void test('runtime leaf links, including dangling links, refuse fresh setup and matching-config retry before effects', async () => {
   for (const name of ['pi-config', 'setup-home', 'setup-tmp']) for (const resume of [false, true]) for (const dangling of [false, true]) {
     const f = systemFixture(); try {

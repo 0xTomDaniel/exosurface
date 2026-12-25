@@ -1,3 +1,4 @@
 #!/usr/bin/env bash
 # The commit hook's tier: AGENTS.md Commands. The rule: scripts/pre-commit.ts.
+PATH="$(just pinned-path)" || exit 1 # the Node mise.toml pins (justfile)
 exec node scripts/pre-commit.ts

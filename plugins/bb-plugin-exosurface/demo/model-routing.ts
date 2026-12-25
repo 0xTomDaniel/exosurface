@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { z } from 'zod';
 import { mainModelHttp } from '../test/fake-model-http.ts';
@@ -8,6 +8,8 @@ import { SHIPPED } from '../test/shipped.ts';
 import { settled } from '../test/wait.ts';
 
 const managed = z.strictObject({ role: z.literal('system'), content: z.tuple([]), output_config: z.strictObject({ effort: z.string() }) });
+// A thread's cursor as the owner saves it: how far into its session file the turns are recorded as seen.
+const cursor = z.strictObject({ sessionFile: z.string(), offset: z.number() });
 
 // One installation, including its Pi history, across owner and bridge restarts.
 export async function modelRouting() {
@@ -37,6 +39,13 @@ export async function modelRouting() {
   const old = '{"id":"exo-gpt-6-1-sol"}';
   writeFileSync(saved, old);
   const counts = () => [studio.requests.length, desk.requests.length];
+  // Cursors short of their session's end: a turn the owner has not recorded as seen, which the next attach would replay.
+  function unseen() {
+    const primary = join(f.home, 'owner/projection.json'), others = join(f.home, 'owner/projection');
+    const files = [primary, ...(existsSync(others) ? readdirSync(others).filter(name => name.endsWith('.json')).map(name => join(others, name)) : [])];
+    return files.map(path => ({ path, ...cursor.parse(JSON.parse(readFileSync(path, 'utf8'))) }))
+      .map(c => ({ ...c, end: statSync(c.sessionFile).size })).filter(c => c.offset !== c.end);
+  }
   async function session(settings: string, run: (host: ReturnType<typeof bridge>) => Promise<void>, providers = definitions) {
     writeFileSync(file, settings + '\n' + providers);
     const service = await owner(f, { STUDIO: 'fixture-key' }), host = bridge(f);
@@ -44,6 +53,8 @@ export async function modelRouting() {
       const started = await host.start('primary');
       assert.equal(started.error, undefined);
       await run(host);
+      // The host shows a turn's end before it tells the owner the turn was seen: stop it only once the owner has recorded that.
+      if (!(await settled(() => unseen().length === 0, 15000))) assert.fail('Owner did not record the last turn as seen: ' + JSON.stringify(unseen()));
       assert.equal(readFileSync(saved, 'utf8'), old);
       assert.doesNotMatch(readFileSync(file, 'utf8'), /fixture-key|fixture-access|fixture-refresh|secret-marker/);
     } finally {
