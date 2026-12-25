@@ -25,25 +25,21 @@ export class ExoWork{
  private clock:{since:number;timer:ReturnType<typeof setTimeout>}|null=null;
  now:Work={working:false,said:'',words:'',error:''};
  constructor(host:ScreenHost,threadId:string){this.host=host;this.threadId=threadId;}
- /** The turn is followed while anyone listens; the person's act is kept when nobody does. Returns the stop. */
+ /** Told of each change until the stop it returns. The turn is followed from the first `show` or act on, while anyone listens; the
+  *  person's act is kept when nobody does. */
  listen(listener:Listener){
-  this.listeners.add(listener);if(!this.following)this.follow();
+  this.listeners.add(listener);
   return()=>{if(!this.listeners.delete(listener)||this.listeners.size>0)return;this.unfollow();this.page=undefined;this.streaming=false;this.tell();};
  }
  /** The page in view, whose own latest turn shows when Exo does not work on an act (#134); none, the thread's. */
- show(page:string|undefined){if(page===this.page)return;this.page=page;if(!this.following)return;this.unfollow();this.follow();this.tell();}
- /** The pages say whether Exo is at work. A change makes the turn last told old, so it is asked for again;
-  *  so is an idle tell while an act waits for its turn. */
+ show(page:string|undefined){if(this.following&&page===this.page)return;this.unfollow();this.page=page;if(this.listeners.size>0)this.follow();this.tell();}
+ /** The pages say whether Exo is at work. A change makes the turn last told old, so it is asked for again; not as Exo starts on an
+  *  act, which shows already. */
  pages(streaming:boolean){
   if(streaming!==this.streaming){
    this.streaming=streaming;if(this.act){this.act.seen||=streaming;this.act.over=false;this.turn=null;}
-   this.following?.refresh();
-  }else if(!this.act?.over){
-   // A turn can begin and end between two tells of the pages. Not while they say Exo works: an idle turn then asks for the pages
-   // (`behind`), and the two would ask each other without end.
-   if(!streaming&&this.act&&this.turn&&!this.turn.working)this.following?.refresh();
-   return;
-  }
+   if(!this.act||!streaming)this.following?.refresh();
+  }else if(!this.act?.over)return;
   this.settle(true);
  }
  /** The person's act: shown as working once `send` says the host accepted it; refused (or rejected), all stays as it was. `typed`: a
@@ -54,7 +50,8 @@ export class ExoWork{
   const before=this.host.turn(this.threadId,act.page).catch(()=>null);
   if(!await send())return false;
   const older=this.act;this.count(false);this.lost=null;this.turn=null;this.step=undefined;this.act=act;
-  this.following?.refresh();this.tell();
+  if(this.following)this.following.refresh();else if(this.listeners.size>0)this.follow();
+  this.tell();
   void before.then(turn=>{if(older&&turn&&!this.begun(older,turn))act.ahead=[...older.ahead,older.said];act.before=turn;if(this.act===act)this.settle();});
   return true;
  }

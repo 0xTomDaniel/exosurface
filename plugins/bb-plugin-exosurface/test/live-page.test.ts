@@ -127,7 +127,7 @@ void test('pages-and-activity#acceptance-press-to-top: each host update tells th
   assert.deepEqual(told.splice(0), [[true, '']], 'the pages say Exo works');
   t.memory.state.streaming = false; t.memory.push();
   assert.deepEqual(told.splice(0), [[false, '']]);
-  await settle(); told.length = 0;
+  await screen.press(PRESS); t.memory.starts('book'); t.memory.ends('Booked.'); await settle(); told.length = 0;
   t.memory.starts('hello');
   assert.deepEqual(told.splice(0), [[true, 'hello']], 'the turn told');
   t.memory.ends('Hello Ada.');

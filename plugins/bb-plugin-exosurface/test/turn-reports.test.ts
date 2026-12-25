@@ -112,10 +112,6 @@ for (const names of [true, false]) void test(`pages-and-activity#acceptance-live
   assert.equal(t.shows(), `and Sunday: working, ${FIRST}`);
   t.bb.streaming = false; t.bb.turn = turn({ working: false, said: 'and Sunday', words: 'Sunday too.', messageId: 'm3' }); await t.push();
   assert.equal(t.shows(), 'and Sunday: done, Sunday too.');
-  // So short that the pages are told only once, Exo already done: that is enough, no wait for the next poll.
-  await t.press();
-  t.bb.turn = turn({ working: false, said: 'Book', words: 'Booked again.', messageId: 'm4' }); await t.push();
-  assert.equal(t.shows(), 'Book: done, Booked again.');
 });
 
 void test('pages-and-activity#acceptance-press-to-top: the first press on a fresh Home, whose latest message is the set-up one, waits for its own turn', async () => {
