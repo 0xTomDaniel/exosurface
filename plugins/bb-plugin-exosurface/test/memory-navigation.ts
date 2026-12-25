@@ -14,7 +14,7 @@ import { z } from 'zod';
 import { liveFixture, owner, bridge, piRequests, type PiMessage } from './mock-bb.ts';
 import { settled } from './wait.ts';
 import { required } from './required.ts';
-import { MACHINE_STATE } from '../legacy/surface/src/workspace-frame.ts';
+import { MACHINE_STATE } from '../legacy/surface/src/turn-rules.ts';
 import { readSession } from '../legacy/primary/src/archive-reconcile.ts';
 
 /** The phrases only the session-only page-only answer holds: its first draw, its second. */

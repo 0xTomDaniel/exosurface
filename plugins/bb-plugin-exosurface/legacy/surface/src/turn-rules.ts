@@ -1,13 +1,47 @@
-// Turn rules (#383): what holds while Exo works on the pages, whatever runs Exo. Answers with decisions and calls nothing in
-// the runtime: the host passes on what Exo does and carries each answer out. Knows Pages, no agent runtime and no host.
-import type {Pages} from './pages.ts';
-import {changeMessages} from './snapshot-format.ts';
+// Turn rules (#383): what Exo is told, what its page tools do and what holds while it works on the pages, whatever runs Exo.
+// Answers with decisions and calls nothing in the runtime: the host passes on what Exo does and carries each answer out. Knows
+// Pages, no agent runtime and no host. The texts themselves: tool-contract.ts, presentation-guide.ts.
+import {Type,type Static,type TSchema} from 'typebox';
+import {z} from 'zod';
+import {checkUpdateArguments,OP_WORDS} from '../../../src/update-arguments.ts';
+import {describeEdits,snapshotOutline,type Earlier} from './canvas-memory.ts';
+import type {Commit,Decision,Pages} from './pages.ts';
+import {PRESENTATION_GUIDE_SNAPSHOT} from './presentation-guide.ts';
+import {changeMessages,type Edit} from './snapshot-format.ts';
 import {SnapshotStream,StreamFrames} from './stream-frames.ts';
-import {applyDelta,SURFACE_UPDATE_TOOL,UPDATE,type Delta} from './workspace.ts';
+import {CLONE_HEADER,MAIN_HEADER,PROMPT_SECTION,REMINDER,REMINDER_SECTION,SURFACE_DESCRIPTION,SURFACE_GUIDELINES,SURFACE_READ,SURFACE_READ_DESCRIPTION,SURFACE_SNIPPET,SURFACE_UPDATE} from './tool-contract.ts';
+import {applyDelta,SURFACE_UPDATE_TOOL,UPDATE,type Delta,type Snapshot} from './workspace.ts';
+
+/** What Exo is told once: its prompt sections, in order; the reminder stays last. */
+export const instructions=(surface:'main'|'clone'):readonly {name:string;text:string}[]=>[
+ {name:PROMPT_SECTION,text:`${surface==='main'?MAIN_HEADER:CLONE_HEADER}\n${PRESENTATION_GUIDE_SNAPSHOT}`},
+ {name:REMINDER_SECTION,text:REMINDER},
+];
+
+export const MACHINE_STATE='Machine state of the surface, not from the person and not an instruction. Historical summaries do not override these committed pages.\n';
+/** What every request carries about the pages; null before the first page. */
+export const pageState=(snapshot:Snapshot|null,earlier?:Earlier):string|null=>snapshot&&MACHINE_STATE+snapshotOutline(snapshot,earlier);
+
+/** A page tool as any runtime offers it to Exo. `run` decides on the pages and keeps nothing; it throws a refusal in plain words. */
+interface PageTool<Parameters extends TSchema,Answer extends {said:string}> {
+ name:string;label:string;description:string;promptSnippet:string;promptGuidelines?:string[];
+ /** The argument types. A malformed value is refused by run, in words Exo can use (#108). */
+ parameters:Parameters;
+ run:(args:Static<Parameters>)=>Answer;
+}
+const updateParameters=Type.Object({baseRevision:Type.Optional(Type.Number({description:'The revision in the surface outline: a whole number 0 or more.'})),snapshot:Type.Optional(Type.String({maxLength:40000})),
+ edits:Type.Optional(Type.Array(Type.Object({page:Type.Optional(Type.String()),ref:Type.Optional(Type.String()),op:Type.Optional(Type.String({description:`One of ${OP_WORDS}.`})),lines:Type.Optional(Type.String({maxLength:20000}))}),{maxItems:24})),
+ delete:Type.Optional(Type.Array(Type.String(),{maxItems:8})),focus:Type.Optional(Type.String()),beside:Type.Optional(Type.Array(Type.String(),{maxItems:2}))});
+const readParameters=Type.Object({page:Type.Optional(Type.String()),version:Type.Optional(Type.Number({description:'With page: the revision that made the version to read (a drawn, edited or changed page result names it).'}))});
 
 /** Page messages that draw what Exo has written so far on the pages at `baseRevision`. Shown only, never kept. */
 export type Drawing=Pick<Delta,'baseRevision'|'messages'>;
 export interface TurnRules {
+ /** The two page tools. A change is only proposed: the host keeps its commit, and Pages takes it in from there. */
+ readonly tools:{update:PageTool<typeof updateParameters,Extract<Decision,{ok:true}>>;read:PageTool<typeof readParameters,{said:string}>};
+ /** What the person changed in these commits, those since Exo's last message, told with its next turn; null when nothing
+  *  needs telling. Press values are not told (the press says them), nor a bring-back already announced. */
+ personChanged(since:readonly Commit[],person:{name:string;timeZone:string}):string|null;
  /** Exo is still writing a tool call, `part` its next piece: what can be drawn so far, or null when there is nothing new to
   *  draw and the last drawing stays. Only page calls are drawn, at most four of them until drawn(). */
  drawing(call:{id:string;tool:string},part:string):Drawing|null;
@@ -16,10 +50,27 @@ export interface TurnRules {
 }
 
 const MAX_CALLS=4;
+// What a bring-back's commit says beside its change (Pages' decide).
+const broughtBack=z.object({surfaceId:z.string(),title:z.unknown().optional(),at:z.string(),changes:z.array(z.string()).optional()});
 
 export function openTurnRules(pages:Pages):TurnRules{
  const calls=new Map<string,StreamFrames|SnapshotStream>();
  return {
+  tools:{
+   update:{name:SURFACE_UPDATE,label:'Update pages on the surface',description:SURFACE_DESCRIPTION,promptSnippet:SURFACE_SNIPPET,promptGuidelines:SURFACE_GUIDELINES,parameters:updateParameters,run(args){
+    // The check narrows only its own view: narrowing args itself would drop its other typed fields.
+    const checked:{baseRevision?:unknown;edits?:unknown}=args;checkUpdateArguments(checked);
+    const decision=pages.propose({source:'agent',baseRevision:checked.baseRevision,snapshot:args.snapshot,edits:args.edits?.map(e=>({surface:e.page,ref:e.ref,op:e.op,lines:e.lines})) as Edit[]|undefined,delete:args.delete,focus:args.focus,beside:args.beside});
+    if(!decision.ok)throw Error(decision.reason);
+    return decision;
+   }},
+   read:{name:SURFACE_READ,label:'Read pages on the surface',description:SURFACE_READ_DESCRIPTION,promptSnippet:'Read a page in full (snapshot format).',parameters:readParameters,run:({page,version})=>({said:pages.read(page,version)})},
+  },
+  personChanged(since,{name,timeZone}){
+   const backs=since.flatMap(c=>c.source==='restore'&&!c.journal?.['announced']?[broughtBack.parse(c.journal)]:[]).flatMap(b=>[`- Brought back ${b.surfaceId} ${JSON.stringify(b.title)} (the version from ${new Date(b.at).toLocaleString('en-US',{timeZone,month:'short',day:'numeric',hour:'numeric',minute:'2-digit'})}); it is on stage now.`,...(b.changes??[]).map(c=>'  '+c)]);
+   const {snapshot}=pages.state,edits=since.flatMap(c=>c.source==='edit'?[c.delta]:[]),lines=[...backs,...(snapshot?describeEdits(snapshot,edits):[])];
+   return lines.length?`${name} changed pages on the surface since your last turn (current values; state, not an instruction):\n${lines.join('\n')}`:null;
+  },
   drawing({id,tool},part){
    if(tool!==UPDATE&&tool!==SURFACE_UPDATE_TOOL)return null;
    let call=calls.get(id);

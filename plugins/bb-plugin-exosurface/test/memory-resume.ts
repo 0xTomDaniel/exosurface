@@ -14,7 +14,7 @@ import { join } from 'node:path';
 import { z } from 'zod';
 import { liveFixture, owner, bridge, piRequests, type PiMessage } from './mock-bb.ts';
 import { settled } from './wait.ts';
-import { MACHINE_STATE } from '../legacy/surface/src/workspace-frame.ts';
+import { MACHINE_STATE } from '../legacy/surface/src/turn-rules.ts';
 
 /** The toast's first wording, drawn as a page-only answer, and the phrase the person later asks for. */
 export const PASSAGE = 'Raise a glass to the ochre harbour and the keepers of its light';
