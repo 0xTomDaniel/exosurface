@@ -91,7 +91,12 @@ export async function earlierSurface() {
   const f = await liveFixture();
   writeFileSync(join(f.optchatHome, 'answers.json'), JSON.stringify(ANSWERS));
   let ownerProcess = await owner(f), host = bridge(f);
-  f.provider.deliver = (threadId, text) => { host.send(threadId, text); };
+  // The request that carried the last message to Exo, none (0) until this turn's is sent.
+  let asked = 0;
+  f.provider.deliver = (threadId, text) => { asked = host.send(threadId, text); };
+  /** The turn of that message has ended: a turn's end after the bridge answered the message (test/page-changes.ts). The tab
+   *  alone cannot say so: it also reads idle before the turn starts, for as long as the bridge takes to attach. */
+  const ended = () => { const answered = host.lines.findIndex(l => l.value.id === asked); return answered >= 0 && host.lines.slice(answered).some(l => l.delta?.deltas.some(d => d.kind === 'turn.boundary')); };
   const started = await host.start('primary'); if (started.error) throw new Error(started.error.message);
   const { kit, app, close } = await renderedApp(), { fireEvent } = kit.testing;
   const panel = required(app.navPanels.find(p => p.path === 'surface'), 'the surface panel');
@@ -101,9 +106,10 @@ export async function earlierSurface() {
   const until = waiter(() => `Exo ${JSON.stringify(view.container.querySelector('section[aria-label="Exo"]')?.textContent ?? null)}; strip ${JSON.stringify(view.container.querySelector('nav[aria-label="Earlier in this conversation"]')?.textContent ?? null)}; page ${JSON.stringify(view.container.querySelector('.exo-stage [data-surface]')?.textContent ?? null)}; alerts ${JSON.stringify([...view.container.querySelectorAll('[role="alert"]')].map(a => a.textContent))}`);
   const send = async (text: string) => {
     await until('the input, idle', idle);
+    asked = 0;
     fireEvent.change(required(input(), 'the input'), { target: { value: text } }); fireEvent.click(view.getByRole('button', { name: 'Send' }));
     await until(`the bubble ${JSON.stringify(text)}`, () => view.container.querySelector('section[aria-label="Exo"] [data-exo-said]')?.textContent === text);
-    await until(`Exo's finished turn on ${JSON.stringify(text)}`, idle);
+    await until(`Exo's finished turn on ${JSON.stringify(text)}`, () => ended() && idle());
   };
   const stop = async () => { for (const child of [host.child, ownerProcess]) { child.kill('SIGTERM'); if (child.exitCode === null && child.signalCode === null) await new Promise(r => child.once('close', r)); } };
   const workspace = () => f.rpc.workspace({ deployment: 'main', cursor: null });
