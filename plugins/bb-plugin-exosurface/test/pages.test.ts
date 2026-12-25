@@ -262,6 +262,12 @@ void test('page-messages#acceptance-earlier-version-opens: a version of a page s
   assert.deepEqual(facts, [
     { mutationId: MUTATION, surfaceId: 'trip', fromRevision: 1, at: DRAWN, title: 'Trip plan', changes: [], retired: [], announced: false },
     { mutationId: MUTATION, surfaceId: 'trip', fromRevision: 2, at: from, title: 'Trip plan', changes: ['- trip · Who [ref=who]: Mary'], retired: [], announced: true }]);
+  // A version a press made comes back whole, every character, and the surface it is brought back onto is not altered.
+  const value = 'Line α 🧪 e\u0301\n'.repeat(90);
+  accepted(pages.change({ ...typed(value, 4), source: 'press' })); accepted(pages.change(back('trip', 1)));
+  const held = pages.state.snapshot, before = JSON.stringify(held);
+  accepted(pages.change(back('trip', 5)));
+  assert.equal(who(pages), value); assert.equal(JSON.stringify(held), before);
   reloads(pages);
 });
 
