@@ -50,6 +50,8 @@ The toolchain (mise.toml, mise.lock, `@types/node`, `@tsconfig/node26`) is Node 
 
 Node 26 removed `--experimental-transform-types` and the `transform` mode of `module.stripTypeScriptTypes`. No maintained, unpinned file uses either: this repo's own TypeScript is erasable, and the OptChat setup helper loads OptChat's source, which is not, through jiti 2.7.0, bundled into `dist/optchat-init.js` with its disk cache off.
 
+Which Node a caller gets (#398): the `justfile`, `PATH`, `pinned-node` and `pinned-path`. Each prints its version (`fast:`, `check:`, `build:` or `surfaces: node v26.15.1`), but the hook and `verify-app`, whose fast tier, builds and scenarios do. A checkout of an older pin is not affected: only the running process's PATH changes.
+
 These replays still pass the removed flag, so run them on Node 22 (22.19 or later) or 24. Their files are unchanged: each is integrity-pinned, owner-deferred, or the immutable manifest or run record of such a tree:
 
 - `plugins/bb-plugin-exo-a2ui-spike`: `package.json` script `test`; the replay commands in `test/drawing-eval.mts`, `test/tool-contract.test.ts` and `test/workspace.test.ts`. Its sources use parameter properties, so dropping the flag is not enough.
