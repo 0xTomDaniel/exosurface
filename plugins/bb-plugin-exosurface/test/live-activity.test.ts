@@ -29,14 +29,16 @@ after(async () => {
 for (const topic of ['garden', 'cabin']) writeFileSync(join(f.vault, `${topic}.md`), `# The ${topic}\n`);
 
 const ownerStreaming = z.object({ streaming: z.boolean() }); // of the owner's state.json
-const lines = (seen: any[]) => seen.map(b => b.activity).filter(Boolean);
+// The block also changes when it names the new message (test/unstarted-send.test.ts): the same line again.
+const lines = (seen: any[]) => seen.map(b => b.activity).filter((line, i, all) => line && line !== all[i - 1]);
+const ended = (block: Awaited<ReturnType<typeof f.rpc.exo_block>> | undefined) => ({ working: block?.working, said: block?.said, words: block?.words, activity: block?.activity });
 
 void test('a send Exo answers in several steps: exo_block names each step in turn while Exo works, then reports the reply and no line', async () => {
   assert.equal((await host.start('primary')).error, undefined);
   const seen = await stepsTurn(f, 'primary', 'garden');
   assert.deepEqual(lines(seen), ['Reading your message', 'Planning the garden', 'Reading the garden note', 'Now I can answer about the garden.']);
   assert.ok(seen.filter(b => b.activity).every(b => b.working && b.words === ''), JSON.stringify(seen));
-  assert.deepEqual(seen.at(-1), { working: false, said: 'steps: garden', words: 'Exo (exo-optchat): steps: garden' });
+  assert.deepEqual(ended(seen.at(-1)), { working: false, said: 'steps: garden', words: 'Exo (exo-optchat): steps: garden', activity: undefined });
 });
 
 void test('a turn that ends while exo_block is reading: the line is the last step or gone, never the first step again', async t => {
@@ -71,7 +73,7 @@ void test('a turn that ends while exo_block is reading: the line is the last ste
 
 void test('exo_block as BB serves it: its output passes the contract, an input the contract refuses never reaches it', async () => {
   await assert.rejects(f.rpc.exo_block({ threadId: 'primary', limit: 500 } as any), /exo_block input invalid/);
-  assert.deepEqual(await f.rpc.exo_block({ threadId: 'primary' }), { working: false, said: 'steps: garden', words: 'Exo (exo-optchat): steps: garden' });
+  assert.deepEqual(ended(await f.rpc.exo_block({ threadId: 'primary' })), { working: false, said: 'steps: garden', words: 'Exo (exo-optchat): steps: garden', activity: undefined });
 });
 
 void test('two surfaces working at once: each exo_block reports its own line, never the other\'s', async () => {
@@ -81,7 +83,7 @@ void test('two surfaces working at once: each exo_block reports its own line, ne
   const [home, second] = await Promise.all([stepsTurn(f, 'primary', 'garden'), stepsTurn(f, 'second', 'cabin')]);
   assert.deepEqual(lines(home), ['Reading your message', 'Planning the garden', 'Reading the garden note', 'Now I can answer about the garden.']);
   assert.deepEqual(lines(second), ['Reading your message', 'Planning the cabin', 'Reading the cabin note', 'Now I can answer about the cabin.']);
-  assert.deepEqual([home.at(-1), second.at(-1)], [{ working: false, said: 'steps: garden', words: 'Exo (exo-optchat): steps: garden' }, { working: false, said: 'steps: cabin', words: `Exo (${profile}): steps: cabin` }]);
+  assert.deepEqual([ended(home.at(-1)), ended(second.at(-1))], [{ working: false, said: 'steps: garden', words: 'Exo (exo-optchat): steps: garden', activity: undefined }, { working: false, said: 'steps: cabin', words: `Exo (${profile}): steps: cabin`, activity: undefined }]);
 });
 
 void test('a note whose name already ends in "note" or "notes" is named once, not with the noun doubled', async () => {

@@ -217,8 +217,12 @@ export default function optchat(pi,stock=false){
      const toolCall={type:'toolCall',id:'version_'+Date.now(),name:'read_exosurface',arguments:{page:version[1],version:Number(version[2])}};
      message.content.push(toolCall);message.stopReason='toolUse';stream.push({type:'toolcall_start',contentIndex:0,partial:message});stream.push({type:'toolcall_end',contentIndex:0,toolCall,partial:message});
      stream.push({type:'done',reason:'toolUse',message});stream.end();return;}
-    if(said.startsWith('hold:'))for(const end=Date.now()+60000;!existsSync(join(process.env.OPTCHAT_HOME,'release',name))&&Date.now()<end;)await sleep(25);
-    if(said.replace(/^hold: /,'').startsWith('fail:')){message.stopReason='error';message.errorMessage='This model does not support that setting.';stream.push({type:'error',reason:'error',error:message});stream.end();return;}
+    // A message scripted (answers.json) as "hold: ..." or "fail: ..." is held or fails the same: a press's line cannot say so. A
+    // turn stopped while held ends as a provider ends an aborted request.
+    const doing=typeof script==='string'?script:said;
+    if(doing.startsWith('hold:'))for(const end=Date.now()+60000;!existsSync(join(process.env.OPTCHAT_HOME,'release',name))&&!options?.signal?.aborted&&Date.now()<end;)await sleep(25);
+    if(options?.signal?.aborted){message.stopReason='aborted';message.errorMessage='Request was aborted';stream.push({type:'error',reason:'aborted',error:message});stream.end();return;}
+    if(doing.replace(/^hold: /,'').startsWith('fail:')){message.stopReason='error';message.errorMessage='This model does not support that setting.';stream.push({type:'error',reason:'error',error:message});stream.end();return;}
     if(said.includes('together')){mkdirSync(turns,{recursive:true});writeFileSync(join(turns,name),'');for(const end=Date.now()+5000;readdirSync(turns).length<2&&Date.now()<end;)await sleep(50);}
     const text=(said.includes('together')&&readdirSync(turns).length<2?'ALONE: ':'Exo ('+name+'): ')+said;
     if(!said.replace(/^hold: /,'').startsWith('quiet:')){const at=message.content.push({type:'text',text})-1;stream.push({type:'text_start',contentIndex:at,partial:message});stream.push({type:'text_delta',contentIndex:at,delta:text,partial:message});
@@ -350,7 +354,10 @@ async function serverRpc(vault: string) {
       },
       projects: { async list() { return [{ id: 'project', name: 'Exo' }]; }, async get() { return { id: 'project', sources: [{ hostId: 'host', path: vault }] }; } },
     } };
-  (await import(pathToFileURL(join(PLUGIN, 'server.ts')).href)).default(bb);
+  const load = async () => { (await import(pathToFileURL(join(PLUGIN, 'server.ts')).href)).default(bb); };
+  await load();
+  /** BB restarted: the plugin registers anew, and what it held in memory is gone. */
+  const restart = async () => { hooks.length = mentions.length = services.length = 0; for (const name of Object.keys(listeners)) listeners[name] = []; await load(); };
   /** Starts the plugin's background services as BB does, except the isolated clone's (its home is outside the fixture). */
   const streams = () => {
     const stop = new AbortController();
@@ -372,7 +379,7 @@ async function serverRpc(vault: string) {
   const compose = (threadId: string, text: string) => dispatch(threadId, text, 'user', null);
   // The native registration supplies these methods; checkedRpc validates every returned value with that method's public schema.
   // Inputs intentionally remain unknown: negative tests send malformed public wire payloads through the same validator.
-  return { handlers, spawns, sends, provider, realtime, streams, retitle, idle, logs, tell, sendNow, pill, compose, faults, metadata };
+  return { handlers, spawns, sends, provider, realtime, streams, retitle, idle, logs, tell, sendNow, pill, compose, restart, faults, metadata };
 }
 
 /** Which OptChat the fixture installs: the fake above (default), or the pinned stock OptChat source (pi-optchat, a dev
@@ -406,12 +413,12 @@ export async function installedFixture(options: FixtureOptions = {}) {
   const model = await fakeModelHttp(JSON.parse); model.agentDir(join(home, 'pi-config'));
   const previous = process.env['HOME'];
   process.env['HOME'] = root;
-  const { handlers: rpc, spawns, sends, provider, realtime, streams, retitle, idle, logs, tell, sendNow, pill, compose, faults, metadata } = await serverRpc(vault).finally(() => {
+  const { handlers: rpc, spawns, sends, provider, realtime, streams, retitle, idle, logs, tell, sendNow, pill, compose, restart, faults, metadata } = await serverRpc(vault).finally(() => {
     if (previous === undefined) delete process.env['HOME']; else process.env['HOME'] = previous;
   });
   /** Lets the profile's "hold:" turn be answered. */
   const release = (profile: string) => { mkdirSync(join(optchatHome, 'release'), { recursive: true }); writeFileSync(join(optchatHome, 'release', profile), ''); };
-  return { root, home, optchatHome, vault, optchat, piCli: PI_CLI, config, rpc, spawns, sends, provider, realtime, streams, retitle, idle, logs, tell, sendNow, pill, compose, faults, metadata, model, release, piRuns: () => records(join(optchatHome, 'pi-runs.jsonl')).map(l => piRun.parse(JSON.parse(l))) };
+  return { root, home, optchatHome, vault, optchat, piCli: PI_CLI, config, rpc, spawns, sends, provider, realtime, streams, retitle, idle, logs, tell, sendNow, pill, compose, restart, faults, metadata, model, release, piRuns: () => records(join(optchatHome, 'pi-runs.jsonl')).map(l => piRun.parse(JSON.parse(l))) };
 }
 type Fixture = Awaited<ReturnType<typeof installedFixture>>;
 
