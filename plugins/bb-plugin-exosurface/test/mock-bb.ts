@@ -9,7 +9,7 @@
 // HTTP, test/fake-model-http.ts, through the agent folder's models.json).
 import { required } from './required.ts';
 import { fakeModelHttp } from './fake-model-http.ts';
-import { cpSync, mkdtempSync, mkdirSync, writeFileSync, existsSync, realpathSync, readFileSync } from 'node:fs';
+import { cpSync, mkdtempSync, mkdirSync, writeFileSync, existsSync, readdirSync, realpathSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -52,6 +52,9 @@ export const readInstructions=d=>readFileSync(join(d,'AGENTS.md'),'utf8');`;
 // fails before any streamed reasoning, tool call or words ("hold: fail: ..." fails once released); a "steps: <topic>" prompt is
 // answered in several steps, once the turn's first step ("Reading your message") has been seen: a reasoning summary headed "**Planning the <topic>**", a read of <topic>.md, then reasoning
 // with no bold headline (as Claude's summaries may come), then the reply. It holds each step until stepsTurn has seen its line.
+// A "parts: <JSON>" prompt ({tool?, parts, fails?}) is answered by one tool call written part by part, its parts together the
+// call's arguments, each held until partsTurn releases it, as are the end of the call and, once it is answered, the end of the turn, which has no words. With
+// fails, the provider fails instead of ending the call.
 const FAKE_OPTCHAT = `import{createServer}from'node:net';import{appendFileSync,existsSync,mkdirSync,readdirSync,readFileSync,rmSync,writeFileSync}from'node:fs';import{join}from'node:path';
 import{createAssistantMessageEventStream}from${JSON.stringify(PI_AI)};import{z}from${JSON.stringify(ZOD)};
 const sleep=ms=>new Promise(r=>setTimeout(r,ms)),arg=f=>process.argv.includes(f)?process.argv[process.argv.indexOf(f)+1]:undefined;
@@ -75,6 +78,8 @@ export default function optchat(pi,stock=false){
  // announced with message_end (OptChat's run record) does not reach the model.
  const announced=[],key=m=>m.customType+' '+JSON.stringify(m.content);
  pi.on('message_end',e=>{if(e.message.role==='custom')announced.push(key(e.message));});
+ // Loaded after the pages extension, whose own reading of the same part is then done: partsTurn waits for this line.
+ pi.on('message_update',e=>{if(e.assistantMessageEvent.type==='toolcall_delta')appendFileSync(join(process.env.OPTCHAT_HOME,'parts.jsonl'),'{}\\n');});
  if(!stock)pi.on('context_with_system',e=>{const seen=[...announced],told=m=>{const i=seen.indexOf(key(m));if(i<0)return false;seen.splice(i,1);return true;};
   const messages=e.messages.filter(m=>m.role!=='custom'||told(m));
   return {messages:[...messages.filter(m=>m.role==='system'),...messages.filter(m=>m.role!=='system')]};});
@@ -114,8 +119,8 @@ export default function optchat(pi,stock=false){
      message.content.push(toolCall);message.stopReason='toolUse';stream.push({type:'toolcall_start',contentIndex:0,partial:message});stream.push({type:'toolcall_end',contentIndex:0,toolCall,partial:message});
      stream.push({type:'done',reason:'toolUse',message});stream.end();return;}
     const sentBack=textOf(context.messages.filter(m=>!(m.role==='user'&&textOf(m).startsWith('Machine state of the surface'))).at(-1)??{content:''}).startsWith('Your words were not shown');
-    if(said.startsWith('steps: ')&&!sentBack){const topic=said.slice(7).trim(),at=messages.at(-1)?.role;
-     const hold=async n=>{const gate=join(process.env.OPTCHAT_HOME,'steps',topic+'-'+n);for(const end=Date.now()+60000;!existsSync(gate)&&Date.now()<end;)await sleep(25);rmSync(gate,{force:true});};
+    const held=async(topic,n)=>{const gate=join(process.env.OPTCHAT_HOME,'steps',topic+'-'+n);for(const end=Date.now()+60000;!existsSync(gate)&&Date.now()<end;)await sleep(25);rmSync(gate,{force:true});};
+    if(said.startsWith('steps: ')&&!sentBack){const topic=said.slice(7).trim(),at=messages.at(-1)?.role,hold=n=>held(topic,n);
      const think=async deltas=>{const block={type:'thinking',thinking:''},i=message.content.push(block)-1;stream.push({type:'thinking_start',contentIndex:i,partial:message});
       for(const delta of deltas){block.thinking+=delta;stream.push({type:'thinking_delta',contentIndex:i,delta,partial:message});await sleep(50);}
       stream.push({type:'thinking_end',contentIndex:i,content:block.thinking,partial:message});};
@@ -194,6 +199,17 @@ export default function optchat(pi,stock=false){
     if(call&&messages.at(-1)?.role==='user'){
      const toolCall={type:'toolCall',id:'call_'+Date.now(),name:'update_exosurface',arguments:z.json().parse(JSON.parse(call.slice(6)))};
      message.content.push(toolCall);message.stopReason='toolUse';stream.push({type:'toolcall_start',contentIndex:0,partial:message});stream.push({type:'toolcall_end',contentIndex:0,toolCall,partial:message});
+     stream.push({type:'done',reason:'toolUse',message});stream.end();return;}
+    // "parts: <JSON>" (said, or scripted in answers.json) writes one tool call part by part, as described above.
+    const written=[said,script].find(s=>typeof s==='string'&&s.startsWith('parts: '));
+    if(written){
+     const{tool,parts,fails}=z.strictObject({tool:z.string().default('update_exosurface'),parts:z.array(z.string()),fails:z.boolean().default(false)}).parse(JSON.parse(written.slice(7)));
+     if(messages.at(-1)?.role!=='user'){await held('part',parts.length+2);stream.push({type:'done',reason:'stop',message});stream.end();return;}
+     const toolCall={type:'toolCall',id:'parts_'+Date.now(),name:tool,arguments:{}};message.content.push(toolCall);stream.push({type:'toolcall_start',contentIndex:0,partial:message});
+     for(const[i,delta]of parts.entries()){await held('part',i+1);stream.push({type:'toolcall_delta',contentIndex:0,delta,partial:message});}
+     await held('part',parts.length+1);
+     if(fails){message.stopReason='error';message.errorMessage='This model does not support that setting.';stream.push({type:'error',reason:'error',error:message});stream.end();return;}
+     toolCall.arguments=z.record(z.string(),z.json()).parse(JSON.parse(parts.join('')));message.stopReason='toolUse';stream.push({type:'toolcall_end',contentIndex:0,toolCall,partial:message});
      stream.push({type:'done',reason:'toolUse',message});stream.end();return;}
     // "rewrite <ref>" (said, or scripted in answers.json) reads page <ref> with read_exosurface, writes it back unchanged:
     // update_exosurface with exactly the snapshot text read, at the revision read, then ends with "Rewritten as read.", the
@@ -542,6 +558,30 @@ export async function stepsTurn(f: Fixture, threadId: string, topic: string, see
     if (!block.working) return blocks;
     await new Promise(r => setTimeout(r, 25));
   }
+}
+
+/** Starts a "parts:" turn (the fake model above) with `send` and lets the model write its call's `count` parts one by one:
+ *  `seen(n)` runs once the pages extension has read part n, the model held there; the model then ends the call, and with
+ *  `answered` is held again once the call's result has reached it, before it ends the turn. */
+export async function partsTurn(f: Pick<Fixture, 'optchatHome'>, send: () => unknown, count: number, seen: (part: number) => Promise<void>, answered?: () => Promise<void>) {
+  const gates = join(f.optchatHome, 'steps'), asked = () => records(join(f.optchatHome, 'model-requests.jsonl')).length, read = () => records(join(f.optchatHome, 'parts.jsonl')).length, before = read();
+  const release = (n: number) => { writeFileSync(join(gates, `part-${String(n)}`), ''); };
+  mkdirSync(gates, { recursive: true });
+  // What a turn that failed left released.
+  for (const name of readdirSync(gates)) if (name.startsWith('part-')) rmSync(join(gates, name));
+  await send();
+  for (let n = 1; n <= count; n++) {
+    release(n);
+    if (!(await settled(() => read() >= before + n, 30000, 20))) throw new Error(`Part ${String(n)} of Exo's call was not read`);
+    await seen(n);
+  }
+  const requests = asked();
+  release(count + 1);
+  if (answered) {
+    if (!(await settled(() => asked() > requests, 30000, 20))) throw new Error('Exo\'s call was not answered');
+    await answered();
+  }
+  release(count + 2);
 }
 
 /** stepsTurn as the person sees it: after a "steps: <topic>" send from the rendered surface view, samples `line` (the activity
