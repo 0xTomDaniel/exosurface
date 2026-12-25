@@ -18,6 +18,8 @@ import { COMPACTING, headline, step } from './activity.ts';
 import { FIRST_STEP } from './first-step.ts';
 import { z } from 'zod';
 import { sharedPages } from '../../surface/src/shared-pages.ts';
+import { assertTurnCommand } from '../../surface/src/canvas-client.ts';
+import { turnSchema } from '../../surface/src/persons-turn.ts';
 
 // Pi 1.1 RPC responses the owner reads (get_state, get_commands, prompt) and runtime-info.json as the runtime's extension
 // writes it (live.ts); the lane's projection cursor file as cursor() saves it.
@@ -241,6 +243,18 @@ const server = createServer(socket => {
             const sent = piPromptSchema.parse(await promptWithPrimaryModel(page.pi, undefined, () => page.pi.send('prompt', { message: '/workspace-press ' + JSON.stringify({ label: request.label, line: request.line, page: initiating }) })));
             // Pi reports a registered command as handled even when its handler throws. Verify committed promotion.
             if (initiating !== undefined && pagesOf(page).snapshot?.layout?.focus !== initiating) throw new Error('Initiating page promotion was not committed');
+            write(socket, sent?.disposition === 'handled' ? { kind: 'response', id: m.id, ok: true, data: {} } : { kind: 'response', id: m.id, ok: false, error: 'not_applied' }); return;
+          }
+          if (m.type === 'canvas-turn') {
+            // A person's whole turn (legacy/surface/src/persons-turn.ts), kept in that thread's Pi just before its message is
+            // sent: idle-only and only to a Pi whose page extension takes it, as a press's record above.
+            const page = m.threadId === primary ? p : await laneFor(m.threadId), turn = turnSchema.parse(m.request); assertTurnCommand(turn);
+            if (page.streaming) throw new Error('Idle Exo page command required');
+            const { commands } = piCommandsSchema.parse(await page.pi.send('get_commands'));
+            if (!commands.some(c => c.name === 'workspace-turn' && c.source === 'extension')) throw new Error('No workspace-turn command in this Pi; turn not kept');
+            const sent = piPromptSchema.parse(await promptWithPrimaryModel(page.pi, undefined, () => page.pi.send('prompt', { message: '/workspace-turn ' + JSON.stringify(turn) })));
+            // Handled, even when its handler threw: the page on stage says whether the turn's page changes were kept.
+            if (turn.input.page !== undefined && pagesOf(page).snapshot?.layout?.focus !== turn.input.page) throw new Error('Page changes of the turn were not kept');
             write(socket, sent?.disposition === 'handled' ? { kind: 'response', id: m.id, ok: true, data: {} } : { kind: 'response', id: m.id, ok: false, error: 'not_applied' }); return;
           }
           if (m.type === 'hello') {
