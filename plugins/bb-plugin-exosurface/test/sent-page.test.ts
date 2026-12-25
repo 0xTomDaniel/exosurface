@@ -67,8 +67,8 @@ void test('pages-and-activity#acceptance-exo-block-sent-page: a send and the pag
   assert.deepEqual(journal().slice(alone.journal.length).map(l => l.startsWith('said ') && l.includes('quiet: from no page')), [true]);
   await restart(config);
 
-  // While Exo works, the send goes to BB without its page, wherever it came from; the bound still holds. Last: this mock BB
-  // drops a message sent while a turn runs, where BB queues it.
+  // Sends while Exo works, by the module's rule (persons-turn.ts), and the bound. Last: this mock BB drops a message sent
+  // while a turn runs, where BB queues it.
   await send('hold: quiet: think', 'pear'); await until('Exo at work', async () => (await pages()).streaming);
   const working = await held();
   await refused(() => send(long(19924), 'plum'), BOUND_REFUSAL);
