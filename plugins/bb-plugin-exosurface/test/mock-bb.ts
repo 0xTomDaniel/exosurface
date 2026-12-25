@@ -496,8 +496,12 @@ export function bridge(f: Fixture) {
     const end = reply < 0 ? undefined : d.slice(reply).find(x => x.kind === 'turn.boundary');
     return { open, end, replies: d.filter(x => x.kind === 'item.textClose').map(x => x.text) };
   };
+  /** The turn of the message sent as request `asked` (send's answer) has ended: a turn's end after the bridge answered the
+   *  message. After a restart the bridge only attaches with the first message, and before answering it ends the turn it
+   *  replays from the journal: not this one's end. */
+  const ended = (asked: number) => { const answered = lines.findIndex(l => l.value.id === asked); return answered >= 0 && lines.slice(answered).some(l => l.delta?.deltas.some(d => d.kind === 'turn.boundary')); };
   return {
-    child, lines, errors: () => errors, deltas, turn,
+    child, lines, errors: () => errors, deltas, turn, ended,
     models: () => response(request('model/list', {})),
     interrupt: (threadId: string) => response(request('thread/stop', { threadId, providerThreadId: providers.get(threadId), activeTurnId: null, intent: 'interrupt' })),
     /** thread/start, with the thread's first message as BB sends it for a spawned thread. */

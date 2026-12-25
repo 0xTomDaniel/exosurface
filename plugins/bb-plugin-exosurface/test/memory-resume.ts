@@ -72,8 +72,7 @@ export async function run(): Promise<Observed> {
   writeFileSync(join(f.optchatHome, 'answers.json'), JSON.stringify(ANSWERS));
   let ownerProcess = await owner(f), host = bridge(f);
   f.provider.deliver = (t, x) => { host.send(t, x); };
-  const turns = () => host.deltas('primary').filter(d => d.kind === 'turn.boundary').length;
-  const turn = async (text: string) => { const before = turns(); host.send('primary', text); if (!(await settled(() => turns() > before, 60000))) throw new Error(`Exo's turn on ${JSON.stringify(text)} did not end`); };
+  const turn = async (text: string) => { const asked = host.send('primary', text); if (!(await settled(() => host.ended(asked), 60000))) throw new Error(`Exo's turn on ${JSON.stringify(text)} did not end`); };
   const stop = async () => { for (const c of [host.child, ownerProcess]) { c.kill('SIGTERM'); if (c.exitCode === null && c.signalCode === null) await new Promise(r => c.once('close', r)); } };
   const lines = async (ref: string) => ((await f.rpc.workspace({ deployment: 'main', threadId: 'primary', cursor: null })).delivery.checkpoint?.messages ?? [])
     .filter(m => m.updateComponents?.surfaceId === ref).flatMap(m => m.updateComponents?.components ?? []).map(c => component.parse(c)).flatMap(c => c.component === 'Text' && typeof c.text === 'string' ? [c.text] : []);
