@@ -33,6 +33,7 @@ import { liveFixture, installedFixture, owner, bridge, stepsTurn, stepsShown, mo
 import { exoTab } from '../test/exo-tab.ts';
 import { exoReply, inBox, inOrder, renderedApp, rightAligned, divided, pinnedToBottom, column, fadeStart, centeredIn } from '../test/app-render.ts';
 import { waiter, settled } from '../test/wait.ts';
+import { drawnSurface, faults, story } from '../test/turn-at-once.ts';
 import { reapOnExit } from '../test/reap.ts';
 import { required } from '../test/required.ts';
 import { SHIPPED } from '../test/shipped.ts';
@@ -1829,7 +1830,31 @@ async function literalInput() {
   }
 }
 
-const SCENARIOS: Record<string, () => Promise<void>> = { 'model-routing': modelRouting, 'model-release': modelRelease, 'model-release-compact': modelReleaseCompact, 'sidebar-layout': sidebarLayout, 'first-run': firstRun, settings, 'one-tab': oneTab, 'press-notes': pressNotes, 'press-bubble': pressBubble, 'press-to-top': pressToTop, 'bad-arguments': badArguments, 'parallel-threads': parallelThreads, 'new-surface': newSurface, 'exo-block': exoBlock, parallel, opening, 'one-page': onePage, 'exo-block-own-page': exoBlockOwnPage, 'exo-block-sent-page': exoBlockSentPage, 'second-bundle': secondBundle, 'input-floats': inputFloats, 'auto-name': autoName, rename, 'activity-line': activityLine, 'activity-block': activityBlock, 'activity-compacting': activityCompacting, 'reply-through-page': replyThroughPage, 'page-markdown': pageMarkdown, 'page-text-whole': pageTextWhole, 'page-quirks': pageQuirks, 'exo-block-markdown': exoBlockMarkdown, 'literal-input': literalInput, 'current-page': currentPage, 'earlier-pages': earlierPages, 'earlier-actions': earlierActions, 'version-read': versionRead, 'protected-binding': protectedBinding, 'memory-focus': memoryFocus, 'memory-native': memoryNative, 'memory-navigation': memoryNavigation, 'memory-resume': memoryResume, 'compaction-point': compactionPoint, 'compaction-override': compactionOverride, 'compaction-unlisted': compactionUnlisted, 'activity-original': activityOriginal,
+// #416 (acceptance-press-to-top, acceptance-exo-block-latest, acceptance-live-activity-ends): on a drawn page after an earlier turn,
+// the person presses Book, then sends a message, the provider's first attach held 1.5 s each time. The screen is looked at every
+// 5 ms from the click; each change is printed. Fails when a look shows the earlier turn, or a live page, before the turn ended.
+async function turnAtOnce() {
+  const s = await drawnSurface();
+  try {
+    let ok = true;
+    for (const [what, press, act, go] of [
+      ['press "Book" (Who: Grace)', true, { said: 'Book', answer: 'Grace' }, s.press],
+      ['send "and Saturday too"', false, { said: 'and Saturday too', answer: 'and Saturday too' }, () => { s.send('and Saturday too'); }],
+    ] as const) {
+      const before = s.held; await s.again(1500); if (press) s.type('Grace');
+      const { seen, accepted } = await s.watch(act, go), wrong = faults(seen, { ...act, press, accepted }), held = s.held - before === 1;
+      console.log(`--- ${what}, first attach held 1.5 s: ${held ? 'yes' : 'NO'}; accepted ${String(accepted)} ms after the click ---`);
+      for (const line of story(seen)) console.log(line);
+      console.log(`shown as working from its acceptance until its turn ended, no earlier turn and no live page in between: ${wrong.length ? 'NO' : 'yes'}`);
+      for (const line of wrong) console.log(`  ${line}`);
+      ok &&= held && !wrong.length;
+    }
+    console.log(ok ? 'turn-at-once: ok' : 'turn-at-once: FAILED');
+    if (!ok) throw new Error('turn-at-once failed');
+  } finally { await s.end(); }
+}
+
+const SCENARIOS: Record<string, () => Promise<void>> = { 'model-routing': modelRouting, 'model-release': modelRelease, 'model-release-compact': modelReleaseCompact, 'sidebar-layout': sidebarLayout, 'first-run': firstRun, settings, 'one-tab': oneTab, 'press-notes': pressNotes, 'press-bubble': pressBubble, 'press-to-top': pressToTop, 'turn-at-once': turnAtOnce, 'bad-arguments': badArguments, 'parallel-threads': parallelThreads, 'new-surface': newSurface, 'exo-block': exoBlock, parallel, opening, 'one-page': onePage, 'exo-block-own-page': exoBlockOwnPage, 'exo-block-sent-page': exoBlockSentPage, 'second-bundle': secondBundle, 'input-floats': inputFloats, 'auto-name': autoName, rename, 'activity-line': activityLine, 'activity-block': activityBlock, 'activity-compacting': activityCompacting, 'reply-through-page': replyThroughPage, 'page-markdown': pageMarkdown, 'page-text-whole': pageTextWhole, 'page-quirks': pageQuirks, 'exo-block-markdown': exoBlockMarkdown, 'literal-input': literalInput, 'current-page': currentPage, 'earlier-pages': earlierPages, 'earlier-actions': earlierActions, 'version-read': versionRead, 'protected-binding': protectedBinding, 'memory-focus': memoryFocus, 'memory-native': memoryNative, 'memory-navigation': memoryNavigation, 'memory-resume': memoryResume, 'compaction-point': compactionPoint, 'compaction-override': compactionOverride, 'compaction-unlisted': compactionUnlisted, 'activity-original': activityOriginal,
   'accessible-page': () => accessiblePage(headlessChrome(), async (shell, inspect, capture) => paintedPage.parse(await painted(shell, paintedFlows, capture, inspect))), 'snapshot-roundtrip': snapshotRoundtrip, drawing };
 const scenario = SCENARIOS[process.argv[2] ?? ''];
 if (!scenario) { console.error(`usage: demo/surfaces <${Object.keys(SCENARIOS).join('|')}>`); process.exit(2); }

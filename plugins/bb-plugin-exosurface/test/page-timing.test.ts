@@ -45,7 +45,7 @@ async function opened(start: Partial<State> = {}) {
   const usual: Record<string, Answer> = {
     canonical_setup_status: () => ({ stage: 'bound' }),
     thread_list: () => ({ threads: [{ threadId: 'primary', title: 'Home', home: true }, { threadId: 'second', title: 'Second', home: false }] }),
-    exo_block: () => ({ working: false, said: '', words: '' }),
+    exo_block: () => ({ working: false, said: '', words: '', messageId: null }),
     exo_send: () => ({ accepted: true }),
     pending: () => null,
     workspace: input => { const { threadId, cursor } = asked.parse(input); return { ...envelope(cursor), ...(threadId ? { threadId } : {}) }; },
@@ -262,7 +262,7 @@ void test('presses are ignored while Exo is busy, drawing or taking a press; an 
   slow.release(); await t.settle();
   assert.deepEqual([t.busy(), t.alerts(), browser.scrolls.length], [false, ['Error: Page action already pending or stale'], 0]);
   await t.press('Book');
-  assert.deepEqual([t.busy(), t.alerts(), browser.scrolls], [false, [], [{ top: 0, behavior: 'smooth' }]]);
+  assert.deepEqual([t.busy(), t.alerts(), browser.scrolls], [true, [], [{ top: 0, behavior: 'smooth' }]], 'busy until the turn it starts ends');
   const sent = z.object({ threadId: z.string(), revision: z.number(), event: z.object({ version: z.string(), action: z.object({ name: z.string(), surfaceId: z.string(), context: z.unknown() }) }), metadata: z.unknown() }).parse(t.calls('action')[1]?.input);
   assert.deepEqual(sent, { threadId: 'primary', revision: 1, event: { version: '1.0', action: { name: 'book', surfaceId: 'trip', context: { who: 'as drawn' } } },
     metadata: { a2uiClientCapabilities: { '1.0': { supportedCatalogIds: [CATALOG, 'urn:exosurface:catalog:exo-visual:v1'] } } } });

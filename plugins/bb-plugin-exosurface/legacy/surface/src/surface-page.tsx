@@ -65,8 +65,9 @@ function useLook(){
 }
 /** What the host shows in place of the live page, if anything: an earlier version of a page (BB: bring-back.tsx). */
 export type EarlierSlot=((at:Earlier)=>ReactNode)|null;
-/** `revision`: the live page's; `onCurrent`: it is the page on stage after all; `onPressed`: a press on it was accepted. */
-export interface Earlier{threadId:string;revision:number;onCurrent:(page:string)=>void;onPressed:()=>void}
+/** `revision`: the live page's; `onCurrent`: it is the page on stage after all; `press`: its pressed button, by its label
+ *  and how to send it; whether the host accepted it (live-page.ts `pressed`). */
+export interface Earlier{threadId:string;revision:number;onCurrent:(page:string)=>void;press:LivePage['pressed']}
 /** `threadId`: a bound thread in view (a surface other than Home, #68), on its own page state. */
 export function SurfacePage({threadId,local,setLocal,earlier}:{threadId?:string|undefined;local:Local;setLocal:(value:Local)=>void;earlier:EarlierSlot}){
  useLook();
@@ -81,7 +82,7 @@ export function SurfacePage({threadId,local,setLocal,earlier}:{threadId?:string|
   const unsend=onSend(id=>{if(id===page.now.threadId){toTop();page.refresh();}});
   return()=>{unsend();page.close();};},[host,threadId]);
  const now=live?.now,v=now?.view,busy=now?.busy??false,thread=now?.threadId??null,revision=v?.committed?.revision??0;
- const instead=thread!==null&&earlier?earlier({threadId:thread,revision,onPressed:toTop,onCurrent:id=>{setLocal({id,nativeFocus:v?.displayed?nativeFocus(moduleIds(v.displayed),v.displayed.layout):undefined});}}):null;
+ const instead=thread!==null&&live&&earlier?earlier({threadId:thread,revision,press:(label,send)=>live.pressed(label,send),onCurrent:id=>{setLocal({id,nativeFocus:v?.displayed?nativeFocus(moduleIds(v.displayed),v.displayed.layout):undefined});}}):null;
  // The page in view: its Exo block shows its own latest turn (#134), and a send from the input is on it (E10).
  const inView=!earlier&&v?.displayed?stagePlan(moduleIds(v.displayed),v.displayed.layout,local)?.focus:undefined;
  return <div className="exo-page">

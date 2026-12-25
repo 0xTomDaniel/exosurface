@@ -5,7 +5,7 @@ import {useRpc,useRealtime,type PluginRpcResult} from '@get-bb/plugin-sdk/app';
 import type {rpcContract} from '../../../server';
 import {deliverySchema} from './delivery';
 import {CATALOGS,type PressAction} from './workspace';
-import {ScreenHostContext,type Named,type ScreenHost} from './screen-host';
+import {ScreenHostContext,type Named,type ScreenHost,type Turn} from './screen-host';
 type Rpc=ReturnType<typeof useRpc<typeof rpcContract>>;
 type Channel='surface-main'|'surface-thread';
 // A realtime signal: a page state or an error; on surface-thread it names its thread.
@@ -13,6 +13,7 @@ type Signal={threadId?:unknown;message?:unknown}|null|undefined;
 /** What the page server's `action` call takes besides the thread and revision. */
 export const pressCall=(action:PressAction)=>({event:{version:'1.0' as const,action},actionId:crypto.randomUUID(),metadata:{a2uiClientCapabilities:{'1.0':{supportedCatalogIds:CATALOGS}}}});
 function bbHost(rpc:()=>Rpc){
+ const turn=(threadId:string,page?:string):Promise<Turn>=>rpc().call('exo_block',{threadId,...(page?{page}:{})});
  const follows=new Set<{channel:Channel;surface:string|undefined;pushed:(payload:unknown)=>void;failed:(message:string)=>void}>();
  const following=(channel:Channel,payload:unknown)=>[...follows].filter(f=>f.channel===channel&&(!f.surface||(payload as Signal)?.threadId===f.surface));
  const listening=new Set<(named?:Named)=>void>();
@@ -33,14 +34,16 @@ function bbHost(rpc:()=>Rpc){
    follows.add(follow);void poll();
    return {refresh,stop(){stopped=true;clearTimeout(timer);follows.delete(follow);}};
   },
-  // BB pushes nothing about a turn: asked again 1 s after an answer that Exo works, else 4 s.
+  // BB pushes nothing about a turn: asked again 1 s after an answer that Exo works, else 4 s. Only the answer to the latest
+  // question counts: an earlier one still on its way is older.
   followTurn(threadId,page,on){
-   let stopped=false,timer:ReturnType<typeof setTimeout>|undefined,working=false;
-   const read=async()=>{clearTimeout(timer);try{const now=await rpc().call('exo_block',{threadId,...(page?{page}:{})});if(stopped)return;working=now.working;on.turn(now);}catch(e){if(!stopped)on.failed(String(e));}
-    finally{if(!stopped)timer=setTimeout(()=>{void read();},working?1000:4000);}};
+   let stopped=false,timer:ReturnType<typeof setTimeout>|undefined,working=false,asked=0;
+   const read=async()=>{clearTimeout(timer);const mine=++asked,old=()=>stopped||mine!==asked;try{const now=await turn(threadId,page);if(old())return;working=now.working;on.turn(now);}catch(e){if(!old())on.failed(String(e));}
+    finally{if(!old())timer=setTimeout(()=>{void read();},working?1000:4000);}};
    void read();
    return {refresh(){working=true;void read();},stop(){stopped=true;clearTimeout(timer);}};
   },
+  turn,
   async press(threadId,revision,action){return (await rpc().call('action',{threadId,revision,...pressCall(action)})).accepted;},
   async send(threadId,text,page){await rpc().call('exo_send',{threadId,text,...(page?{page}:{})});},
   async edit(threadId,revision,change){await rpc().call('edit',{threadId,revision,...change,mutationId:crypto.randomUUID()});},

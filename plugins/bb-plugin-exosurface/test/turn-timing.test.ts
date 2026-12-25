@@ -20,8 +20,8 @@ const page = (surfaceId: string, title: string) => [
 ];
 /** Pages "List" and "Trip", Trip in view. */
 const DRAWN = validateSnapshot({ revision: 1, messages: [...page('list', 'List'), ...page('trip', 'Trip')], layout: { focus: 'trip' } });
-const said = (text: string) => ({ working: false, said: text, words: '' });
-const works = (text: string, activity: string) => ({ working: true, said: text, words: '', activity });
+const said = (text: string) => ({ working: false, said: text, words: '', messageId: text });
+const works = (text: string, activity: string) => ({ working: true, said: text, words: '', activity, messageId: text });
 
 type Answer = () => unknown;
 /** The Exo tab, just opened on Home, with the clock at 0. `next`: BB's next answers, used up in order; then `usual`. */
@@ -62,6 +62,8 @@ async function opened(workspace: Snapshot | null = DRAWN) {
     refusal: () => text(input().form, '[role="alert"]'),
   };
 }
+/** Each send first asks BB once for the turn before it: a turn already over by then is not the send's (#416). */
+const turnBefore: Answer = () => said('before');
 /** An answer BB gives only when released. */
 function held(answer: Answer) {
   let release: () => void = () => undefined;
@@ -92,17 +94,17 @@ void test('BB is asked again 1 s after an answer that Exo works and 4 s after an
 void test('a send, once accepted, empties the input, shows the message with the first step and asks BB at once, then every 1 s even when that answer fails', async () => {
   const t = await opened(), taken = held(() => ({ sent: true })), answer = held(refuse('BB is restarting'));
   await t.wait(2000);
-  t.next.send = [taken.answer]; t.next.block = [answer.answer, () => works('hello', 'Drawing')];
+  t.next.send = [taken.answer]; t.next.block = [turnBefore, answer.answer, () => works('hello', 'Drawing')];
   await t.send('hello');
-  assert.deepEqual([t.typed(), t.block(), t.asks()], ['hello', ['before', null, null], [0]], 'nothing changes before BB accepts');
+  assert.deepEqual([t.typed(), t.block(), t.asks()], ['hello', ['before', null, null], [0, 2000]], 'nothing changes before BB accepts');
   taken.release(); await t.settle();
-  assert.deepEqual([t.typed(), t.block(), t.asks()], ['', ['hello', 'Reading your message', null], [0, 2000]]);
+  assert.deepEqual([t.typed(), t.block(), t.asks()], ['', ['hello', 'Reading your message', null], [0, 2000, 2000]]);
   answer.release(); await t.settle();
   assert.deepEqual(t.block(), ['hello', 'Reading your message', 'Error: BB is restarting']);
   await t.wait(950);
-  assert.deepEqual(t.asks(), [0, 2000]);
+  assert.deepEqual(t.asks(), [0, 2000, 2000]);
   await t.wait(50);
-  assert.deepEqual([t.asks(), t.block()], [[0, 2000, 3000], ['hello', 'Drawing', null]]);
+  assert.deepEqual([t.asks(), t.block()], [[0, 2000, 2000, 3000], ['hello', 'Drawing', null]]);
 });
 
 void test('a refused send keeps the text, says why, and changes nothing in the block', async () => {
@@ -110,9 +112,9 @@ void test('a refused send keeps the text, says why, and changes nothing in the b
   await t.wait(2000);
   t.next.send = [refuse('Exo is not here')];
   await t.send('hello');
-  assert.deepEqual([t.typed(), t.refusal(), t.block(), t.asks()], ['hello', 'Error: Exo is not here', ['before', null, null], [0]]);
+  assert.deepEqual([t.typed(), t.refusal(), t.block(), t.asks()], ['hello', 'Error: Exo is not here', ['before', null, null], [0, 2000]]);
   await t.wait(2000);
-  assert.deepEqual(t.asks(), [0, 4000], 'the clock was left alone');
+  assert.deepEqual(t.asks(), [0, 2000, 4000], 'the clock was left alone');
   await t.send('hello');
   assert.deepEqual([t.typed(), t.refusal()], ['', null]);
 });
@@ -136,16 +138,16 @@ void test('another page or surface in view empties the block until BB answers fo
   assert.deepEqual(t.inputs('exo_block'), [{ threadId: 'primary', page: 'trip' }, { threadId: 'primary', page: 'trip' }, { threadId: 'primary', page: 'list' }, { threadId: 'second', page: 'trip' }, { threadId: 'second', page: 'trip' }]);
 });
 
-void test('of two answers on their way, the last to arrive shows, whichever was asked first', async () => {
+void test('an answer on its way when the person sends is from before the send: it is dropped when it arrives', async () => {
   const t = await opened(), older = held(() => said('before'));
-  t.next.block = [older.answer, () => works('hello', 'Drawing')];
+  t.next.block = [older.answer, turnBefore, () => works('hello', 'Drawing')];
   await t.wait(4000);
   await t.send('hello');
-  assert.deepEqual([t.asks(), t.block()], [[0, 4000, 4000], ['hello', 'Drawing', null]]);
+  assert.deepEqual([t.asks(), t.block()], [[0, 4000, 4000, 4000], ['hello', 'Drawing', null]]);
   older.release(); await t.settle();
-  assert.deepEqual(t.block(), ['before', null, null]);
+  assert.deepEqual(t.block(), ['hello', 'Drawing', null]);
   await t.wait(5000);
-  assert.deepEqual(t.asks(), [0, 4000, 4000, 5000, 9000], 'the newer answer\'s 1 s still counts, then one question at a time');
+  assert.deepEqual(t.asks(), [0, 4000, 4000, 4000, 5000, 9000], 'the newer answer\'s 1 s still counts, then one question at a time');
 });
 
 void test('the page in view is named to BB with each question and send, and left out when there is none', async () => {
