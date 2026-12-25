@@ -29,12 +29,12 @@ export function ExoBlock({threadId,page}:{threadId:string|null;page?:string}){
   return()=>{turn.stop();sent.delete(onSent);};
  },[threadId,page,host]);
  const[anchor,setAnchor]=useState<HTMLElement|null>(null),slot=useTitleSlot(anchor,page);
- return <section ref={setAnchor} aria-label="Exo" data-exo-block="" className="exo-block mb-6 text-sm">
+ return <section ref={setAnchor} aria-label="Exo" data-exo-block="" className="exo-block">
   {block?.said?<p data-exo-said="" className="exo-bubble">{block.said}</p>:null}
   <div data-exo-reply="" className="exo-reply">{block?.working?<p role="status" aria-live="polite" className="exo-activity"><span className="exo-shimmer">{block.activity??FIRST_STEP}</span></p>
    :block?.words&&!slot?<ClosingWords words={block.words}/>:null}</div>
   {!block?.working&&block?.words&&slot?createPortal(<ClosingWords words={block.words}/>,slot):null}
-  {error&&<p role="alert" className="text-destructive">{error}</p>}
+  {error&&<p role="alert" className="exo-alert">{error}</p>}
  </section>;
 }
 
@@ -77,10 +77,10 @@ export function SurfaceInput({threadId,page}:{threadId:string|null;page?:string}
  },[threadId,page,sending,text,host]);
  const submit=(e:FormEvent)=>{e.preventDefault();void send();};
  const keys=(e:KeyboardEvent<HTMLTextAreaElement>)=>{if(e.key==='Enter'&&!e.shiftKey&&!e.nativeEvent.isComposing){e.preventDefault();void send();}};
- return <div className="exo-dock"><div aria-hidden="true" className="exo-fade"/><form aria-label="Message Exo" onSubmit={submit} className="exo-input flex items-end gap-2">
+ return <div className="exo-dock"><div aria-hidden="true" className="exo-fade"/><form aria-label="Message Exo" onSubmit={submit} className="exo-input">
   <textarea aria-label="Message" value={text} onChange={e=> { setText(e.target.value); }} onKeyDown={keys} rows={2} disabled={!threadId}
-   placeholder={threadId?'Message Exo':'Exo is not attached yet.'} className="min-w-0 flex-1 resize-none rounded-md border border-border bg-transparent px-3 py-2 text-sm"/>
-  <button type="submit" disabled={!threadId||sending||!text.trim()} className="rounded-md border border-border px-3 py-2 text-sm hover:bg-accent">Send</button>
-  {error&&<p role="alert" className="text-sm text-destructive">{error}</p>}
+   placeholder={threadId?'Message Exo':'Exo is not attached yet.'}/>
+  <button type="submit" disabled={!threadId||sending||!text.trim()}>Send</button>
+  {error&&<p role="alert" className="exo-alert">{error}</p>}
  </form></div>;
 }
