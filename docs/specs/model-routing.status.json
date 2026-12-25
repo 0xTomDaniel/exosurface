@@ -168,18 +168,17 @@
     "acceptance-compact-point": {
       "status": "built",
       "pr": 373,
-      "record": "20261222T015049Z-11ae9d1b",
-      "commit": "022d7bcf5fd36de82d4fb41078a6e1c45588fc9b",
+      "record": "20261225T024108Z-a85acc01",
+      "commit": "35ba5e241a7bd1d1e9a10f0c763e515460dfd7f7",
       "tests": [
-        "plugins/bb-plugin-exosurface/test/compaction-point.test.ts",
-        "plugins/bb-plugin-exosurface/test/first-run.test.ts"
+        "plugins/bb-plugin-exosurface/test/compaction-point.test.ts"
       ]
     },
     "acceptance-compact-override": {
       "status": "built",
       "pr": 373,
-      "record": "20261222T015049Z-579a441f",
-      "commit": "022d7bcf5fd36de82d4fb41078a6e1c45588fc9b",
+      "record": "20261225T024108Z-e8dac152",
+      "commit": "35ba5e241a7bd1d1e9a10f0c763e515460dfd7f7",
       "tests": [
         "plugins/bb-plugin-exosurface/test/compaction-override.test.ts",
         "plugins/bb-plugin-exosurface/test/compaction-personal.test.ts"
@@ -188,8 +187,8 @@
     "acceptance-compact-unlisted": {
       "status": "built",
       "pr": 373,
-      "record": "20261222T015049Z-9bb436a1",
-      "commit": "022d7bcf5fd36de82d4fb41078a6e1c45588fc9b",
+      "record": "20261225T024109Z-385c8d06",
+      "commit": "35ba5e241a7bd1d1e9a10f0c763e515460dfd7f7",
       "tests": [
         "plugins/bb-plugin-exosurface/test/compaction-unlisted.test.ts"
       ]
@@ -206,11 +205,10 @@
     "acceptance-release-compact": {
       "status": "built",
       "pr": 378,
-      "record": "20261222T015043Z-a90df2c4",
-      "commit": "022d7bcf5fd36de82d4fb41078a6e1c45588fc9b",
+      "record": "20261225T024109Z-7e81d859",
+      "commit": "35ba5e241a7bd1d1e9a10f0c763e515460dfd7f7",
       "tests": [
-        "plugins/bb-plugin-exosurface/test/compaction-release.test.ts",
-        "plugins/bb-plugin-exosurface/test/first-run.test.ts"
+        "plugins/bb-plugin-exosurface/test/compaction-release.test.ts"
       ]
     }
   }
