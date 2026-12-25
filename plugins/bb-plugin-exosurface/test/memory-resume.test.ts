@@ -7,7 +7,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { run, textOf, ASK, CLOSING, MIDDLE, PASSAGE, ROUTE, type Observed } from './memory-resume.ts';
 import { turns } from './memory-native.ts';
-import { MACHINE_STATE } from '../legacy/surface/src/workspace-frame.ts';
+import { MACHINE_STATE } from '../legacy/surface/src/tool-contract.ts';
 
 let observed: Promise<Observed> | undefined;
 /** One run for the three criteria: a failed run fails each, never starts another fixture. */

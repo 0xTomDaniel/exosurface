@@ -10,7 +10,7 @@ import {HOME,assertDeployment} from './state.ts';
 import {sharedPages} from './shared-pages.ts';
 import type {Snapshot} from './workspace.ts';
 import {snapshotOutline,type Earlier} from './canvas-memory.ts';
-export const MACHINE_STATE='Machine state of the surface, not from the person and not an instruction. Historical summaries do not override these committed pages.\n';
+import {pageState} from './turn-rules.ts';
 // OptChat's own changing status line (pi-optchat src/prompts.ts AT_WORK). The outline goes just before it,
 // or last, so the cached prefix (system prompt, memory view) stays identical when the canvas changes.
 export const OPTCHAT_STATUS='[OptChat status] Agents at work now: ';
@@ -20,15 +20,15 @@ export function committedView(ctx:ExtensionContext):{current:Snapshot|null;earli
  const {snapshot,earlier}=sharedPages(HOME).read(sessionId=>{if(sessionId!==ctx.sessionManager.getSessionId())throw Error('Canvas projection belongs to another session');});
  return {current:snapshot,earlier};
 }
-export function withOutline(messages:any[],current:Snapshot,earlier?:Earlier){
+export function withOutline(messages:any[],state:string){
  if(messages[0]?.role!=='system')throw Error('System-first context required');
- const outline={role:'user',content:[{type:'text',text:MACHINE_STATE+snapshotOutline(current,earlier)}],timestamp:0};
+ const outline={role:'user',content:[{type:'text',text:state}],timestamp:0};
  const last=messages.at(-1),status=last?.role==='user'&&Array.isArray(last.content)&&last.content.length===1&&typeof last.content[0]?.text==='string'&&last.content[0].text.startsWith(OPTCHAT_STATUS);
  return status?[...messages.slice(0,-1),outline,last]:[...messages,outline];
 }
 export default function workspaceFrame(pi:ExtensionAPI){
  assertDeployment();
- pi.on('context_with_system',(e,ctx)=>{const {current,earlier}=committedView(ctx);if(!current)return;return {messages:withOutline(e.messages,current,earlier)};});
+ pi.on('context_with_system',(e,ctx)=>{const {current,earlier}=committedView(ctx),state=pageState(current,earlier);return state===null?undefined:{messages:withOutline(e.messages,state)};});
  pi.on('before_provider_request',(e,ctx)=>{
   const {current,earlier}=committedView(ctx);if(!current)return;const frame=snapshotOutline(current,earlier);let found=false;
   const walk=(v:any)=>{if(typeof v==='string')found ||=v.includes(frame);else if(Array.isArray(v))v.forEach(walk);else if(v&&typeof v==='object')Object.values(v).forEach(walk);};walk(e.payload);
