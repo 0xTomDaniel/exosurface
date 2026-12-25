@@ -1,11 +1,18 @@
+// Exo's own look: every rule its screen needs, on any host. What the host gives (its neutrals, light or dark, its small text
+// size and its corners) is read once, in the first rule below; nothing else here or in document-style.ts names a host value.
 // Exo canvas design tokens. Host neutrals (BB light/dark) + one accent and three
 // meaning tones; colour encodes meaning only. Rounded display face for a calm,
 // companionable voice; system text face for reading; tabular numerals for data.
 // Orbit blue / trail teal nod to the Exomachina orbital reference (not adopted brand).
 import {bundleTag} from '../src/bundle-tags';
 export const exoTheme=`
-.exo-canvas{
+/* The pencil is here too: it also shows in the host's list of surfaces, outside the canvas. */
+.exo-canvas,.exo-rename{
  --exo-ink:var(--foreground,#1d2128);--exo-paper:var(--background,#fff);--exo-quiet:var(--muted-foreground,#646b78);--exo-line:var(--border,#dde1e7);
+ --exo-alert:var(--destructive,#c2414f);--exo-over:var(--accent,#eceef1);--exo-over-quiet:var(--muted,#eceef1);
+ --exo-small:var(--text-sm,.8125rem);--exo-small-leading:var(--text-sm--line-height,1.43);--exo-corner:calc(var(--radius,.5rem) - 2px);
+}
+.exo-canvas{
  --exo-accent:#3e5fd8;--exo-good:#1c8c80;--exo-caution:#b9770e;--exo-risk:#c2414f;
  --exo-accent-ink:color-mix(in oklab,var(--exo-accent) 72%,var(--exo-ink));
  --exo-wash:color-mix(in oklab,var(--exo-ink) 3.5%,var(--exo-paper));
@@ -20,10 +27,26 @@ export const exoTheme=`
  --a2ui-textfield-border-radius:8px;--a2ui-textfield-padding:.55rem .7rem;--a2ui-label-font-weight:550;--a2ui-label-font-size:.85rem;
  color:var(--exo-ink);font-family:var(--exo-text);font-size:15px;line-height:1.6;
 }
-/* Shell */
+/* Shell. Each rule says what it needs of a host's reset too (margins, box sizing, borders, a control's font and colour). */
+.exo-page{display:flex;flex-direction:column;height:100%;min-height:0}
+.exo-small,.exo-alert{margin:0;font-size:var(--exo-small);line-height:var(--exo-small-leading)}
+.exo-alert{color:var(--exo-alert)}
+.exo-before-page{margin-bottom:1rem}
+.exo-after-page{margin-top:1.25rem}
+.exo-failed{margin-top:1.5rem}
+.exo-hint{max-width:65ch}
+.exo-unsent pre{margin:0;font-size:1em;overflow:auto;white-space:pre-wrap}
 .exo-topline{display:flex;align-items:baseline;justify-content:space-between;gap:1rem;margin-bottom:.9rem}
 .exo-topline h1{font-family:var(--exo-display);font-size:1rem;font-weight:650;letter-spacing:-.005em;margin:0}
 .exo-topline p{margin:0;font-size:.8rem;color:var(--exo-quiet)}
+.exo-title{display:flex;align-items:center;gap:.25rem;min-width:0}
+.exo-title-field{box-sizing:border-box;min-width:0;margin:0;padding:.125rem .5rem;border:1px solid var(--exo-line);border-radius:var(--exo-corner);background-color:var(--exo-paper);color:inherit;font:inherit;letter-spacing:inherit}
+/* The rename pencil: faint at rest, full on hover or keyboard focus. */
+.exo-rename{box-sizing:border-box;flex-shrink:0;margin:0;padding:.375rem;border:0 solid var(--exo-line);border-radius:var(--exo-corner);background-color:transparent;color:var(--exo-quiet);font:inherit;opacity:.45;transition:opacity .15s}
+.exo-rename svg{display:block}
+.exo-renamable:hover .exo-rename,.exo-rename:hover,.exo-rename:focus,.exo-rename:focus-visible{opacity:1}
+@media (hover:hover){.exo-rename:hover{background-color:var(--exo-over-quiet)}}
+.exo-block{margin:0 0 1.5rem;font-size:var(--exo-small);line-height:var(--exo-small-leading)}
 .exo-bubble{margin:0 0 .9rem;margin-left:auto;width:fit-content;max-width:80%;padding:.5rem .85rem;border-radius:1.1rem;background:color-mix(in oklab,var(--exo-ink) 7%,var(--exo-paper));white-space:pre-wrap;overflow-wrap:anywhere}
 /* Words Exo ended a turn with are drawn as part of the page (E8): the page's own body text size and leading, not the block's small print. */
 .exo-closing{font-size:var(--a2ui-font-size);line-height:var(--a2ui-line-height-body)}
@@ -51,6 +74,7 @@ export const exoTheme=`
 .exo-top .exo-shelf{margin:.6rem 0 0}
 .exo-more{font:inherit;font-size:.8rem;border:0;background:none;color:var(--exo-quiet);cursor:pointer;padding:.3rem .3rem}
 .exo-more:hover{color:var(--exo-ink)}
+.exo-keep{margin:0;padding:0;border:0 solid var(--exo-line);background-color:transparent;color:inherit;font:inherit;letter-spacing:inherit}
 .exo-shelf>span{font-size:.8rem;color:var(--exo-quiet);margin-right:.2rem}
 .exo-pill{font:inherit;font-size:.8rem;line-height:1.2;padding:.28rem .65rem;border-radius:999px;border:1px solid var(--exo-line);background:transparent;color:var(--exo-ink);cursor:pointer;display:inline-flex;align-items:center;gap:.4rem;max-width:16rem}
 .exo-pill:hover{background:var(--exo-wash)}
@@ -61,11 +85,15 @@ export const exoTheme=`
 .exo-frame{width:100%;max-width:46rem;margin-inline:auto}
 /* The input floats over the bottom of the scrolling surface in the page's column (S11); it sits last in the column, so
    the page's last lines scroll clear above it, and the content beneath it fades out from its middle down. */
-.exo-canvas{overflow:auto}
+.exo-canvas{box-sizing:border-box;flex:1;min-width:0;min-height:45%;overflow:auto;padding:1.5rem 2rem 0}
 .exo-frame{display:flex;flex-direction:column;min-height:100%}
 .exo-dock{position:sticky;bottom:0;z-index:2;margin-top:auto;padding-top:.9rem;padding-bottom:.9rem}
 .exo-fade{position:absolute;top:0;right:0;bottom:0;left:0;z-index:-1;background-color:var(--exo-paper);mask-image:linear-gradient(to bottom,transparent 50%,#000)}
-.exo-input{position:relative;margin:0;padding:.35rem;border-radius:.9rem;background-color:var(--exo-paper);box-shadow:0 1px 6px color-mix(in oklab,var(--exo-ink) 10%,transparent)}
+.exo-input{box-sizing:border-box;display:flex;align-items:flex-end;gap:.5rem;position:relative;margin:0;padding:.35rem;border-radius:.9rem;background-color:var(--exo-paper);box-shadow:0 1px 6px color-mix(in oklab,var(--exo-ink) 10%,transparent)}
+.exo-input :is(textarea,button){box-sizing:border-box;margin:0;padding:.5rem .75rem;border:1px solid var(--exo-line);border-radius:var(--exo-corner);background-color:transparent;color:inherit;font:inherit;font-size:var(--exo-small);line-height:var(--exo-small-leading);letter-spacing:inherit}
+.exo-input textarea{flex:1;min-width:0;resize:none}
+.exo-input textarea::placeholder{color:color-mix(in oklab,currentcolor 50%,transparent);opacity:1}
+@media (hover:hover){.exo-input button:hover{background-color:var(--exo-over)}}
 .exo-stage-grid{display:grid;gap:2.5rem;grid-template-columns:minmax(0,1fr);align-items:start}
 .exo-stage{min-width:0}
 .exo-stage.exo-enter{animation:exo-enter .32s cubic-bezier(.2,.7,.2,1)}
