@@ -18,7 +18,7 @@ import { reaped, PARENT_WATCH } from './reap.ts';
 import { settled } from './wait.ts';
 import { SHIPPED } from './shipped.ts';
 import { z } from 'zod';
-import type { PluginRpcMethodContract, StandardSchemaV1InferOutput } from '@get-bb/plugin-sdk';
+import type { BbPluginApi, PluginRpcMethodContract, StandardSchemaV1InferOutput } from '@get-bb/plugin-sdk';
 import { threadDeltaNotificationParamsSchema, type ThreadDeltaNotificationParams } from '@get-bb/plugin-sdk/provider-bridge';
 
 type NativeRpcContract = typeof import('../server.ts').rpcContract;
@@ -236,6 +236,7 @@ const piRun = z.strictObject({ pid: z.number(), profile: z.string(), cwd: z.stri
 const ownerState = z.object({ ready: z.boolean().optional() });
 
 type Hook = (context: unknown) => Promise<{ action: string; message?: string }>;
+type MentionProvider = Parameters<BbPluginApi['ui']['registerMentionProvider']>[0];
 // BB 0.48's rpc host, as PluginRpc.register documents it (@get-bb/plugin-sdk bundled-types/bb-plugin-sdk.d.ts); its refusal
 // is thrown here.
 function checkedRpc(method: string, schema: PluginRpcMethodContract | undefined, handler: (input: unknown) => unknown) {
@@ -255,7 +256,7 @@ interface Send { threadId: string; input: { type: string; text: string }[] }
 interface RequestRow { id: string; threadId: string; seq: number; createdAt: number; scope: { kind: 'thread' }; type: string; data: { direction: 'outbound'; initiator: string; senderThreadId: string | null; source: 'spawn' | 'tell'; input: { type: 'text'; text: string; mentions: never[] }[] } }
 /** server.ts (package.json bb.server) registered against a mock BB; its RPC handlers and its message.dispatch hook. */
 async function serverRpc(vault: string) {
-  const handlers = {} as Record<string, (input: unknown) => Promise<unknown>> & FixtureRpc, hooks: Hook[] = [];
+  const handlers = {} as Record<string, (input: unknown) => Promise<unknown>> & FixtureRpc, hooks: Hook[] = [], mentions: MentionProvider[] = [];
   // BB's threads: the ones spawned here (setup's is 'primary'), and any other id read as an existing Exo thread.
   const threads = new Map<string, Thread>(), spawns: Spawn[] = [], sends: Send[] = [];
   // The thread's provider as BB reaches it on a send (a test sets deliver to its host.ts bridge); unset, sends are only recorded.
@@ -291,7 +292,7 @@ async function serverRpc(vault: string) {
   // BB's realtime: what the plugin publishes goes to a test's app view (deliver); unset, it is dropped. Background services
   // are registered here and run only once a test starts them (streams()).
   const realtime: { deliver?: (channel: string, payload: unknown) => void } = {}, services: { name: string; start: (signal: AbortSignal) => Promise<void> }[] = [];
-  const bb = { providers: { register() { /* the provider is host.ts, run by bridge() */ } }, background: { service(name: string, s: { start: (signal: AbortSignal) => Promise<void> }) { services.push({ name, start: s.start }); } }, realtime: { publish(channel: string, payload: unknown) { realtime.deliver?.(channel, payload); } }, ui: { registerMentionProvider() { /* no mention UI in the fixture */ } },
+  const bb = { providers: { register() { /* the provider is host.ts, run by bridge() */ } }, background: { service(name: string, s: { start: (signal: AbortSignal) => Promise<void> }) { services.push({ name, start: s.start }); } }, realtime: { publish(channel: string, payload: unknown) { realtime.deliver?.(channel, payload); } }, ui: { registerMentionProvider(provider: MentionProvider) { mentions.push(provider); } },
     events: { on(name: string, handler: Listener) { (listeners[name] ??= []).push(handler); } },
     log: Object.fromEntries(['debug', 'info', 'warn', 'error'].map(level => [level, (m: string) => { logs.push(`${level}: ${m}`); }])),
     experimental_hooks: { on(_name: string, hook: Hook) { hooks.push(hook); } }, rpc: { register(contract: Record<string, PluginRpcMethodContract>, h: typeof handlers) { for (const [method, handler] of Object.entries(h)) handlers[method] = checkedRpc(method, contract[method], handler); } },
@@ -365,9 +366,13 @@ async function serverRpc(vault: string) {
   /** The person's queued message sent with BB's explicit Send-now: BB skips the dispatch pass for it by design (BB 0.48
    *  dispatch: `if (!sendNow && hasMessageDispatchHooks())`), then logs the request (author "user") and starts the turn. */
   const sendNow = (threadId: string, text: string) => { logRequest(threadId, text, 'user', null, 'tell'); required(provider.deliver, 'mock BB: no provider to deliver to')(threadId, text); };
+  /** What Exo alone reads beside a message sent with this pill: BB resolves each pill of the composer once, as the person sends. */
+  const pill = async (itemId: string) => (await required(mentions[0], 'mock BB: no mention provider').resolve(itemId)).context;
+  /** The person's message from BB's composer, dispatched as its turn starts. */
+  const compose = (threadId: string, text: string) => dispatch(threadId, text, 'user', null);
   // The native registration supplies these methods; checkedRpc validates every returned value with that method's public schema.
   // Inputs intentionally remain unknown: negative tests send malformed public wire payloads through the same validator.
-  return { handlers, spawns, sends, provider, realtime, streams, retitle, idle, logs, tell, sendNow, faults, metadata };
+  return { handlers, spawns, sends, provider, realtime, streams, retitle, idle, logs, tell, sendNow, pill, compose, faults, metadata };
 }
 
 /** Which OptChat the fixture installs: the fake above (default), or the pinned stock OptChat source (pi-optchat, a dev
@@ -401,12 +406,12 @@ export async function installedFixture(options: FixtureOptions = {}) {
   const model = await fakeModelHttp(JSON.parse); model.agentDir(join(home, 'pi-config'));
   const previous = process.env['HOME'];
   process.env['HOME'] = root;
-  const { handlers: rpc, spawns, sends, provider, realtime, streams, retitle, idle, logs, tell, sendNow, faults, metadata } = await serverRpc(vault).finally(() => {
+  const { handlers: rpc, spawns, sends, provider, realtime, streams, retitle, idle, logs, tell, sendNow, pill, compose, faults, metadata } = await serverRpc(vault).finally(() => {
     if (previous === undefined) delete process.env['HOME']; else process.env['HOME'] = previous;
   });
   /** Lets the profile's "hold:" turn be answered. */
   const release = (profile: string) => { mkdirSync(join(optchatHome, 'release'), { recursive: true }); writeFileSync(join(optchatHome, 'release', profile), ''); };
-  return { root, home, optchatHome, vault, optchat, piCli: PI_CLI, config, rpc, spawns, sends, provider, realtime, streams, retitle, idle, logs, tell, sendNow, faults, metadata, model, release, piRuns: () => records(join(optchatHome, 'pi-runs.jsonl')).map(l => piRun.parse(JSON.parse(l))) };
+  return { root, home, optchatHome, vault, optchat, piCli: PI_CLI, config, rpc, spawns, sends, provider, realtime, streams, retitle, idle, logs, tell, sendNow, pill, compose, faults, metadata, model, release, piRuns: () => records(join(optchatHome, 'pi-runs.jsonl')).map(l => piRun.parse(JSON.parse(l))) };
 }
 type Fixture = Awaited<ReturnType<typeof installedFixture>>;
 

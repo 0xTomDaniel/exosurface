@@ -12,8 +12,8 @@ let registrations=0,dispatch;const providers=[],services=[],signals=[];
 // Test transport only, not a substituted dependency/module or host behavior proof.
 const bb={providers:{register:p=>providers.push(p)},rpc:{register(){}},sdk:{threads:{}},
  background:{service:(name,value)=>services.push({name,value})},realtime:{publish:(...value)=>signals.push(value)},
- ui:{registerMentionProvider(){}},log:{warn(){}},experimental_hooks:{on(name,handler){assert.equal(name,'message.dispatch');assert.equal(dispatch,undefined,'BB permits one hook per plugin');registrations++;dispatch=handler;}}};
-register(bb);assert.equal(registrations,1);assert.deepEqual(providers.map(p=>p.id),['exo-spike']);assert.equal(services.length,2);
+ ui:{registerMentionProvider(){}},log:{warn(){}},events:{on:()=>undefined},experimental_hooks:{on(name,handler){assert.equal(name,'message.dispatch');assert.equal(dispatch,undefined,'BB permits one hook per plugin');registrations++;dispatch=handler;}}};
+register(bb);assert.equal(registrations,1);assert.deepEqual(providers.map(p=>p.id),['exo-spike']);assert.equal(services.length,3);
 assert.equal(typeof dispatch,'function');
 const state=join(home,'.exo-bb-spike'),write=(file,data)=>{mkdirSync(join(file,'..'),{recursive:true});writeFileSync(file,JSON.stringify(data));};
 const context=(overrides={})=>({...overrides,attempt:overrides.attempt??'start-turn',thread:{id:'fixture-child',providerId:'exo-spike',parentThreadId:null,...overrides.thread},input:{text:'hello',...overrides.input}});
