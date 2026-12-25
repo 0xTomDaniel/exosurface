@@ -1,4 +1,4 @@
-#!/usr/bin/env -S node --experimental-transform-types --no-warnings
+#!/usr/bin/env -S node --no-warnings
 // Exosurface surfaces demo (ADR 0002 fallback: BB is not on this box). Drives the live entry points through the mock-BB
 // harness (test/mock-bb.ts): server.ts RPC (canonical_setup, thread_bind), host.ts provider bridge and the release owner
 // (legacy/primary) on the real Pi CLI; fake BB, OptChat and model at the boundary. Needs build:owner and build:runtime.
