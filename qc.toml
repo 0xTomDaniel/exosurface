@@ -52,7 +52,7 @@ tests = ["plugins/bb-plugin-exosurface/test/exo-block.test.ts"]
 [demo."pages-and-activity#acceptance-exo-block-latest"]
 command = 'pnpm install --frozen-lockfile >&2 && ./scripts/build >&2 && env GOMAXPROCS=2 NODE_OPTIONS=--max-old-space-size=1536 "$QC_REPO/plugins/bb-plugin-exosurface/demo/surfaces" exo-block'
 covers = ["plugins/bb-plugin-exosurface/legacy/primary/src/exo-turn.ts", "plugins/bb-plugin-exosurface/legacy/surface/src/exo-turn.tsx", "plugins/bb-plugin-exosurface/legacy/surface/src/bb-screen-host.tsx", "plugins/bb-plugin-exosurface/legacy/surface/src/persons-turn.ts", "plugins/bb-plugin-exosurface/legacy/primary/src/turn-host.ts", "plugins/bb-plugin-exosurface/legacy/primary/server.ts"]
-tests = ["plugins/bb-plugin-exosurface/test/exo-block.test.ts", "plugins/bb-plugin-exosurface/test/persons-turn.test.ts", "plugins/bb-plugin-exosurface/test/sent-page.test.ts"]
+tests = ["plugins/bb-plugin-exosurface/test/exo-block.test.ts", "plugins/bb-plugin-exosurface/test/persons-turn.test.ts", "plugins/bb-plugin-exosurface/test/sent-page.test.ts", "plugins/bb-plugin-exosurface/test/unstarted-send.test.ts"]
 
 [demo."pages-and-activity#acceptance-press-to-top"]
 command = 'pnpm install --frozen-lockfile >&2 && ./scripts/build >&2 && env GOMAXPROCS=2 NODE_OPTIONS=--max-old-space-size=1536 "$QC_REPO/plugins/bb-plugin-exosurface/demo/surfaces" press-to-top'
@@ -76,8 +76,8 @@ tests = ["plugins/bb-plugin-exosurface/test/exo-block.test.ts", "plugins/bb-plug
 
 [demo."pages-and-activity#acceptance-live-activity-ends"]
 command = 'pnpm install --frozen-lockfile >&2 && ./scripts/build >&2 && env GOMAXPROCS=2 NODE_OPTIONS=--max-old-space-size=1536 "$QC_REPO/plugins/bb-plugin-exosurface/demo/surfaces" activity-block'
-covers = ["plugins/bb-plugin-exosurface/legacy/primary/server.ts", "plugins/bb-plugin-exosurface/legacy/primary/src/exo-turn.ts", "plugins/bb-plugin-exosurface/legacy/surface/src/exo-turn.tsx", "plugins/bb-plugin-exosurface/legacy/surface/src/surface-page.tsx", "plugins/bb-plugin-exosurface/legacy/surface/src/live-page.ts", "plugins/bb-plugin-exosurface/legacy/surface/src/bb-screen-host.tsx"]
-tests = ["plugins/bb-plugin-exosurface/test/activity-block.test.ts", "plugins/bb-plugin-exosurface/test/live-activity.test.ts"]
+covers = ["plugins/bb-plugin-exosurface/legacy/primary/server.ts", "plugins/bb-plugin-exosurface/legacy/primary/src/exo-turn.ts", "plugins/bb-plugin-exosurface/legacy/surface/src/exo-turn.tsx", "plugins/bb-plugin-exosurface/legacy/surface/src/surface-page.tsx", "plugins/bb-plugin-exosurface/legacy/surface/src/live-page.ts", "plugins/bb-plugin-exosurface/legacy/surface/src/bb-screen-host.tsx", "plugins/bb-plugin-exosurface/legacy/primary/src/turn-host.ts", "plugins/bb-plugin-exosurface/legacy/primary/src/owner-service.ts", "plugins/bb-plugin-exosurface/legacy/primary/host.ts"]
+tests = ["plugins/bb-plugin-exosurface/test/activity-block.test.ts", "plugins/bb-plugin-exosurface/test/live-activity.test.ts", "plugins/bb-plugin-exosurface/test/unstarted-send.test.ts"]
 
 [demo."pages-and-activity#acceptance-live-activity-compacting"]
 command = 'pnpm install --frozen-lockfile >&2 && ./scripts/build >&2 && env GOMAXPROCS=2 NODE_OPTIONS=--max-old-space-size=1536 "$QC_REPO/plugins/bb-plugin-exosurface/demo/surfaces" activity-compacting'

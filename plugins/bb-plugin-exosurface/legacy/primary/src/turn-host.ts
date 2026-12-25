@@ -5,13 +5,33 @@ import { sharedPages } from '../../surface/src/shared-pages.ts';
 import { turnViaOwner } from '../../surface/src/canvas-client.ts';
 import type { TurnHost } from '../../surface/src/persons-turn.ts';
 import { HOME, isBoundThread, threadPagesHome } from './state.ts';
-import { latestTurn, ownerTurn, sessionOf } from './exo-turn.ts';
+import { latestTurn, ownerTurn, sessionOf, type LatestTurn, type OwnerTurn } from './exo-turn.ts';
 
-/** `broughtBack`: told once a turn's earlier version was kept, before its message, if any, is sent. `awaiting`: thread -> its
- *  latest person's entry when the input sent, and what it sent; until its journal holds that turn. A press never waits there. */
+/** What says how a thread's turn stands: the owner's state, read before the journal (Pi journals a turn's end first). */
+type Standing = readonly [owner: OwnerTurn, latest: LatestTurn];
+const LAST_RESORT_MS = 30_000;
+/** A turn BB is about to take. `entry`: the person's latest message before it. `over`: it ended (answered, failed or stopped),
+ *  or it will not start: the owner says its message was refused, or the Pi it was for is gone; as the last resort, 30 s
+ *  passed without it, counted from when Exo last came to rest, so never while Exo is at work on something else or compacts. */
+function takenTurn(read: () => Standing) {
+  const at = Date.now(), [{ pi }, { userEntry: entry }] = read();
+  return { entry, over([owner, latest]: Standing = read()) {
+    return (latest.userEntry !== entry && latest.ended) || (owner.refusedAt ?? 0) >= at || (pi !== undefined && owner.pi !== pi)
+      || (!owner.working && Date.now() - Math.max(at, owner.idleSince ?? 0) >= LAST_RESORT_MS);
+  } };
+}
+const standing = (threadId: string): Standing => [ownerTurn(threadId), latestTurn(sessionOf(threadId))];
+
+/** `broughtBack`: told once a turn's earlier version was kept, before its message, if any, is sent. `waiting`: what the input
+ *  sent on the thread, until its turn is over (takenTurn); `now`: as already read. A press never waits there. */
 export function turnHost(bb: Pick<BbPluginApi, 'sdk' | 'log'>, broughtBack: (threadId: string) => void = () => { /* a send brings nothing back */ }) {
-  const awaiting = new Map<string, { entry: string | null; text: string }>();
-  const working = (threadId: string) => ownerTurn(threadId).working || awaiting.has(threadId);
+  const awaiting = new Map<string, { text: string; turn: ReturnType<typeof takenTurn> }>();
+  const waiting = (threadId: string, now?: Standing) => {
+    const sent = awaiting.get(threadId);
+    if (!sent?.turn.over(now)) return sent;
+    awaiting.delete(threadId); return undefined;
+  };
+  const working = (threadId: string) => ownerTurn(threadId).working || waiting(threadId) !== undefined;
   const host: TurnHost = {
     now(threadId) {
       // The owner's state before the pages: a turn that ended by then has left its pages.
@@ -30,11 +50,11 @@ export function turnHost(bb: Pick<BbPluginApi, 'sdk' | 'log'>, broughtBack: (thr
       if (turn.bringBack) broughtBack(threadId);
       if (!input) return 'started';
       const { text, press } = input;
-      if (!press) awaiting.set(threadId, { entry: latestTurn(sessionOf(threadId)).userEntry, text });
+      if (!press) awaiting.set(threadId, { text, turn: takenTurn(() => standing(threadId)) });
       try { await bb.sdk.threads.send({ threadId, input: [{ type: 'text', text, mentions: [] }], mode: 'auto' }); }
       catch (e) { awaiting.delete(threadId); throw e; }
       return 'started';
     },
   };
-  return { host, awaiting };
+  return { host, waiting };
 }

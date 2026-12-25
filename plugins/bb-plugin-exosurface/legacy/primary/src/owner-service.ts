@@ -56,9 +56,12 @@ interface Lane {
   activity?: string | undefined; thinking?: string | undefined;
   /** Whether Pi is compacting the lane's working context (its compaction_start until compaction_end), whatever triggered it. */
   compacting?: boolean | undefined;
+  /** For whoever waits for a turn (exo-turn.ts OwnerTurn): when a message could not start one, and when Exo last came to rest. */
+  refusedAt?: number; idleSince?: number;
 }
 /** The lane's line as the Exo block shows it (spec E9): Exo is compacting while Pi compacts, else what Exo is doing. */
 const shown = (lane: Lane) => lane.compacting ? COMPACTING : lane.activity;
+const rest = (lane: Lane | undefined) => ({ refusedAt: lane?.refusedAt, idleSince: lane?.idleSince });
 const lanes = new Map<string, Lane>();
 /** The lane's pages, as its Pi's page extension left them: each bound thread's in its own pages folder (#68). */
 const sharedOf = (lane: Lane) => sharedPages(lane.threadId === primary ? HOME : threadPagesHome(lane.threadId));
@@ -73,12 +76,12 @@ let shuttingDown = false;
 const lanePrimary = () => lanes.get(primary);
 const state = (error?: string) => {
   const p = lanePrimary();
-  save(join(OWNER_DIR, 'state.json'), { version: 2, ready: p?.ready ?? false, streaming: p?.streaming ?? false, compacting: p?.compacting ?? false, activity: p ? shown(p) : undefined, ownerPid: process.pid, piPid: p?.pi?.pid,
+  save(join(OWNER_DIR, 'state.json'), { version: 2, ready: p?.ready ?? false, streaming: p?.streaming ?? false, compacting: p?.compacting ?? false, activity: p ? shown(p) : undefined, ...rest(p), ownerPid: process.pid, piPid: p?.pi?.pid,
     threadId: primary, profile: CANONICAL_PROFILE, sessionFile: original.sessionFile, clients: p?.attached ? 1 : 0,
-    threads: Object.fromEntries([...lanes.values()].filter(l => l.threadId !== primary).map(l => [l.threadId, { profile: l.profile, ready: l.ready, streaming: l.streaming, compacting: l.compacting ?? false, activity: shown(l), piPid: l.pi?.pid, clients: l.attached ? 1 : 0 }])),
+    threads: Object.fromEntries([...lanes.values()].filter(l => l.threadId !== primary).map(l => [l.threadId, { profile: l.profile, ready: l.ready, streaming: l.streaming, compacting: l.compacting ?? false, activity: shown(l), ...rest(l), piPid: l.pi?.pid, clients: l.attached ? 1 : 0 }])),
     updatedAt: new Date().toISOString(), ...(error ? { error } : {}) });
   // Each bound thread's own pages folder carries its lane's state, as the primary's HOME carries the primary's (#68).
-  for (const l of lanes.values()) if (l.threadId !== primary) save(join(threadPagesHome(l.threadId), 'owner', 'state.json'), { version: 2, ready: l.ready, streaming: l.streaming, compacting: l.compacting ?? false, activity: shown(l), ownerPid: process.pid, piPid: l.pi?.pid,
+  for (const l of lanes.values()) if (l.threadId !== primary) save(join(threadPagesHome(l.threadId), 'owner', 'state.json'), { version: 2, ready: l.ready, streaming: l.streaming, compacting: l.compacting ?? false, activity: shown(l), ...rest(l), ownerPid: process.pid, piPid: l.pi?.pid,
     threadId: l.threadId, profile: l.profile, sessionFile: l.sessionFile, clients: l.attached ? 1 : 0, updatedAt: new Date().toISOString(), ...(error ? { error } : {}) });
 };
 const write = (socket: Socket, value: unknown) => {
@@ -102,7 +105,7 @@ function noteActivity(lane: Lane, e: PiEvent) {
   if (e.type === 'agent_start') lane.activity ??= FIRST_STEP;
   else if (e.type === 'agent_settled') lane.activity = undefined;
   else if (e.type === 'compaction_start') lane.compacting = true;
-  else if (e.type === 'compaction_end') lane.compacting = false;
+  else if (e.type === 'compaction_end') { lane.compacting = false; lane.idleSince = Date.now(); }
   else if (e.type === 'tool_execution_start') {
     const toolName: unknown = e.toolName ?? ''; // Pi's name as it came, whatever JSON value it is
     lane.activity = step(String(toolName), e.args);
@@ -136,7 +139,7 @@ function onEvent(lane: Lane, event: unknown) {
   if (e.type === 'agent_start') { lane.streaming = true; lane.tail = []; lane.tailBytes = 0; state(); }
   let checkpoint: number | undefined;
   if (e.type === 'agent_settled') {
-    lane.streaming = false; checkpoint = ++lane.sequence;
+    lane.streaming = false; lane.idleSince = Date.now(); checkpoint = ++lane.sequence;
     lane.checkpoints.set(checkpoint, size(lane.sessionFile)); state();
   }
   outgoing(lane, viewEvent(e), checkpoint);
@@ -278,6 +281,8 @@ const server = createServer(socket => {
             if (offset !== undefined && offset >= own.acknowledged) { own.acknowledged = offset; save(own.cursorFile, { sessionFile: own.sessionFile, offset }); for (const [k,v] of own.checkpoints) if (v <= offset) own.checkpoints.delete(k); }
             return;
           }
+          // The view could not start a turn with a message BB gave it (host.ts).
+          if (m.type === 'refused') { own.refusedAt = Date.now(); state(); return; }
           const allowed = ['prompt','get_state','get_commands','get_session_stats','abort','clear_queue','set_model','set_thinking_level'];
           const { id, type, ...fields } = m;
           if (typeof type !== 'string' || !allowed.includes(type)) throw new Error('Command outside owner view contract');

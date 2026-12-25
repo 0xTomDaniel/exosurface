@@ -976,8 +976,8 @@ async function activityLine() {
 async function activityBlock() {
   const f = await liveFixture();
   // #297: after its steps Exo answers on a page (the scripted model, test/mock-bb.ts) and ends with no words.
-  const answer = 'Beds along the south fence';
-  writeFileSync(join(f.optchatHome, 'answers.json'), JSON.stringify({ 'steps: garden': `page: Garden note |  | ${answer}` }));
+  const answer = 'Beds along the south fence', asked = 'when do I water them?', dusk = 'Water at dusk';
+  writeFileSync(join(f.optchatHome, 'answers.json'), JSON.stringify({ 'steps: garden': `page: Garden note |  | ${answer}`, [asked]: `note garden_note: ${dusk} | ` }));
   const ownerProcess = await owner(f), host = bridge(f);
   f.provider.deliver = (threadId, text) => { host.send(threadId, text); };
   const t0 = Date.now(), at = () => `${String(Date.now() - t0).padStart(6)}ms`;
@@ -1005,6 +1005,21 @@ async function activityBlock() {
     console.log(`${at()}  turn ended: activity line: ${survived ? 'STILL SHOWN' : 'none'}; page in view carries the answer (${JSON.stringify(answer)}): ${carried ? 'yes' : 'NO'}; closing words: ${after ? JSON.stringify(after) : 'none'}`);
     if (new Set(lines).size < 2) throw new Error(`activity-block failed: the line never changed (${String(lines.length)} line(s))`);
     if (survived || !carried || after !== '') throw new Error('activity-block failed: the line survived the turn, or the page does not carry the answer');
+    // #418: a message whose turn cannot start. BB hands it over while another turn runs, and Exo refuses it.
+    const say = async (message: string) => {
+      await until('the input', () => !!input() && !control(input()).disabled);
+      fireEvent.change(required(input(), 'the input'), { target: { value: message } }); fireEvent.click(view.getByRole('button', { name: 'Send' }));
+      await until(`${message} taken`, () => f.sends.at(-1)?.input[0]?.text === message);
+      console.log(`${at()}  sent: ${JSON.stringify(message)}`);
+    };
+    await say('hold: quiet: count the beds'); await until('Exo at work', async () => (await f.rpc.workspace({ deployment: 'main', cursor: null })).streaming);
+    await say('quiet: and the hedge?');
+    await until('the refusal', () => host.deltas('primary').some(d => d.kind === 'item.textClose' && d.text?.startsWith('[Rejected]') === true));
+    line(); f.release(f.setup.profile);
+    await until('the block to stop saying Exo works', () => !status()); line();
+    console.log(`${at()}  the second message's turn could not start; the Exo block says Exo works: no`);
+    await say(asked); await until('the answer to the next message', () => !status() && page().includes(dusk));
+    console.log(`${at()}  next message answered on the page: ${JSON.stringify(dusk)}`);
   } finally {
     view.unmount(); close();
     const pis = f.piRuns().map(r => r.pid); for (const pid of pis) reapOnExit(pid);
