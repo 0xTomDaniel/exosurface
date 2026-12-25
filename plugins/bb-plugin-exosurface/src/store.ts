@@ -11,7 +11,7 @@ export function save(file: string, value: unknown) {
   const dir = openSync(dirname(file), 'r');
   try { fsyncSync(dir); } finally { closeSync(dir); }
 }
-function load(file: string): any { return JSON.parse(readFileSync(file, 'utf8')); }
+function load(file: string): unknown { return JSON.parse(readFileSync(file, 'utf8')); }
 export function loadIf(file: string): any { return existsSync(file) ? load(file) : undefined; }
 /** A parsed JSON object (not null, not an array): the first narrowing step for untyped JSON state and wire records. */
 export function isRecord(value: unknown): value is Readonly<Record<string, unknown>> {

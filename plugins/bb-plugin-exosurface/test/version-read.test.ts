@@ -4,6 +4,7 @@
 // the pages as drawn, stored and edited, written out by hand.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { z } from 'zod';
 import { changeMessages, readVersion, snapshotToA2ui } from '../legacy/surface/src/snapshot-format.ts';
 import { replayHistory } from '../legacy/surface/src/canvas-history.ts';
 import { admit } from '../legacy/surface/src/page-admission.ts';
@@ -80,7 +81,7 @@ void test('page-messages#acceptance-version-identity: a change the size limits c
   assert.throws(() => { change(branch, { snapshot: `- region "Big" [ref=big]:\n${lines(['a', 'b', 'c', 'd', 'e', 'f'])}` }, 'drew', 'big'); }, /exceeds/);
   assert.throws(() => { change(branch, { edits: [{ surface: 'log', ref: 'd', op: 'insertAfter', lines: `${line('e')}\n${line('f')}` }] }, 'edited', 'log'); }, /exceeds/);
   assert.equal(JSON.stringify(branch), stored);
-  const restarted = replayHistory(JSON.parse(stored) as unknown[]);
+  const restarted = replayHistory(z.array(z.unknown()).parse(JSON.parse(stored)));
   assert.deepEqual(restarted, before);
   assert.equal(restarted.current?.revision, 2);
   assert.equal(readVersion(restarted.versions, 'trip', 1), TRIP_AT_1);

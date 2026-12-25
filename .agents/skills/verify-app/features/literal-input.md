@@ -30,6 +30,7 @@ What is real and what is faked on this path: [README.md](./README.md#what-the-of
 
 ## Gotchas
 
+- Exo ends with words after changing the page, so the pages extension sends them back once (`REMARK`, `legacy/surface/src/workspace-extension.ts`); the scripted model ends with the same words, `Rewritten as read.`, which the scenario waits for on the page.
 - The input is read from the panel opened afresh after the rewrite: a field the person last typed into keeps its typed text on screen while the page changes under it, so only a fresh view shows the committed value.
 - The person's edit reaches Exo first as the pages extension's note of page edits (`describeEdits`); that note is not the snapshot format and is not what this drive checks.
 - stderr carries jsdom's React `act(...)` notices; assert on stdout only.
