@@ -2,7 +2,7 @@
 // answers, so a state it missed is caught up by polling: every 5 s with the window in view, every 10 s hidden.
 import {useRef,useState,type ReactNode} from 'react';
 import {useRpc,useRealtime,type PluginRpcResult} from '@get-bb/plugin-sdk/app';
-import type {rpcContract} from '../server';
+import type {rpcContract} from '../../../server';
 import {deliverySchema} from './delivery';
 import {CATALOGS,type PressAction} from './workspace';
 import {ScreenHostContext,type ScreenHost} from './screen-host';
@@ -32,7 +32,16 @@ function bbHost(rpc:()=>Rpc){
    follows.add(follow);void poll();
    return {refresh,stop(){stopped=true;clearTimeout(timer);follows.delete(follow);}};
   },
+  // BB pushes nothing about a turn: asked again 1 s after an answer that Exo works, else 4 s.
+  followTurn(threadId,page,on){
+   let stopped=false,timer:ReturnType<typeof setTimeout>|undefined,working=false;
+   const read=async()=>{clearTimeout(timer);try{const now=await rpc().call('exo_block',{threadId,...(page?{page}:{})});if(stopped)return;working=now.working;on.turn(now);}catch(e){if(!stopped)on.failed(String(e));}
+    finally{if(!stopped)timer=setTimeout(()=>{void read();},working?1000:4000);}};
+   void read();
+   return {refresh(){working=true;void read();},stop(){stopped=true;clearTimeout(timer);}};
+  },
   async press(threadId,revision,action){return (await rpc().call('action',{threadId,revision,...pressCall(action)})).accepted;},
+  async send(threadId,text,page){await rpc().call('exo_send',{threadId,text,...(page?{page}:{})});},
   async edit(threadId,revision,change){await rpc().call('edit',{threadId,revision,...change,mutationId:crypto.randomUUID()});},
  };
  return {host,
