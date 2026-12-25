@@ -349,7 +349,7 @@ const heldPaths=(v:unknown):string[]=>Array.isArray(v)?v.flatMap(heldPaths):v!==
 const isDefault=(v:unknown)=>v===''||v===false||(Array.isArray(v)&&!v.length)||v===undefined;
 /** Messages that (re)draw surfaces, apply edits and delete surfaces against the committed canvas.
  *  A redrawn surface keeps the person's input values by component id when the new line leaves them at default. */
-export function changeMessages(current:Snapshot|null,args:{snapshot?:string;edits?:Edit[];delete?:string[]},history?:(surface:string)=>Snapshot|null){
+export function changeMessages(current:Snapshot|null,args:{snapshot?:string|undefined;edits?:Edit[]|undefined;delete?:string[]|undefined},history?:(surface:string)=>Snapshot|null){
  const existing=new Set(current?moduleIds(current):[]),messages:BuiltMessage[]=[],drawn:string[]=[],edited:string[]=[];
  const replace=(b:Built,source:Snapshot|null)=>{
   let data=b.data;

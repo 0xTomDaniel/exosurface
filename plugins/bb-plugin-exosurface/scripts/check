@@ -10,6 +10,8 @@
 set -o pipefail
 plugin=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd) || exit 2
 root=$(env -u GIT_DIR -u GIT_WORK_TREE -u GIT_INDEX_FILE git -C "$plugin" rev-parse --show-toplevel 2>/dev/null) || root=$(cd "$plugin/../.." && pwd)
+PATH="$(cd "$root" && just pinned-path)" || exit 1 # the Node mise.toml pins (justfile)
+echo "check: node $(node --version)"
 lock=${EXOSURFACE_CHECK_LOCK:-$(git -C "$root" rev-parse --path-format=absolute --git-path exosurface-check.lock 2>/dev/null || echo "$root/.exosurface-check.lock")}
 exec 9>"$lock" || exit 2
 if ! flock -n 9; then echo "check: waiting on lock $lock"; flock 9; fi
@@ -56,5 +58,5 @@ for recipe in "${standards_steps[@]}"; do
 done
 
 step "typecheck" 300 pnpm run typecheck
-step "test" 900 node --experimental-transform-types --test --test-concurrency=2 --test-timeout=120000 "${files[@]}"
+step "test" 900 node --test --test-concurrency=2 --test-timeout=120000 "${files[@]}"
 echo "check: ok"

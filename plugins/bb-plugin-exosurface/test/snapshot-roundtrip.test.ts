@@ -4,7 +4,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { changeMessages, surfaceSnapshot } from '../legacy/surface/src/snapshot-format.ts';
-import { replayHistory } from '../legacy/surface/src/canvas-history.ts';
+import { replayHistory } from './commit-stores.ts';
 import { atPath, boundPath, moduleData, moduleNodes, offeredContext, prop, validateAction, type Snapshot } from '../legacy/surface/src/workspace.ts';
 import { required } from './required.ts';
 import { PAGES, edits, PRESS, STORED_V091, edited, page, read } from './all-blocks.ts';

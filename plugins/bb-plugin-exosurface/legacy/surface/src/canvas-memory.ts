@@ -3,7 +3,7 @@
 // current canvas for each request (outline + ids + values) and (3) a button press
 // ("what the person did"). The A2UI JSON stays in native canvas entries only.
 import {moduleIds,moduleNodes,moduleData,inputBindings,atPath,prop,list,boundPath,offeredContext,type Snapshot} from './workspace.ts';
-import {surfaceTitle} from './stage.ts';
+import {nativeFocus,surfaceTitle} from './stage.ts';
 import {surfaceSnapshot} from './snapshot-format.ts';
 const plain=(s:unknown)=>String(s??'').replace(/[*_`#>]/g,'').replace(/\[([^\]]*)\]\([^)]*\)/g,'$1').replace(/\s+/g,' ').trim();
 const cut=(s:string,n:number)=>s.length>n?s.slice(0,n-1)+'…':s;
@@ -35,7 +35,7 @@ export function boundUpdates(s:Snapshot,action:{surfaceId:string;sourceComponent
  *  The limit bounds only what follows the page in view (spec conversation-memory #turn-context). */
 export interface Earlier {count:number;recent:{surface:string;title:string}[]}
 export function snapshotOutline(s:Snapshot,earlier:Earlier={count:0,recent:[]},limit=12000):string{
- const ids=moduleIds(s),focus=s.layout?.focus&&ids.includes(s.layout.focus)?s.layout.focus:ids.at(-1),beside=(s.layout?.beside??[]).filter(id=>ids.includes(id)&&id!==focus);
+ const ids=moduleIds(s),focus=nativeFocus(ids,s.layout),beside=(s.layout?.beside??[]).filter(id=>ids.includes(id)&&id!==focus);
  const head=`EXOSURFACE revision ${String(s.revision)}.${focus?` Stage: ${focus}.`:' No pages yet.'}${beside.length?` Beside: ${beside.join(', ')}.`:''}`;
  const full=focus?surfaceSnapshot(s,focus):'';
  const aside=beside.map(id=>`- region ${JSON.stringify(surfaceTitle(moduleNodes(s,id),id))} [ref=${id}]   (beside; read_exosurface for it in full)`);

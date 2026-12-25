@@ -32,7 +32,7 @@ void test('opening the Exo tab shows the sidebar and Home, with the input shown'
   const view = kit.renderSlot(panel, { subPath: '' }, { rpc: {
     thread_list: async () => ({ threads: [{ threadId: 'primary', title: 'Home', home: true }] }),
     workspace: async () => home,
-    exo_block: async () => ({ working: false, words: '' }),
+    exo_block: async () => ({ working: false, words: '', messageId: null }),
     // Exo is set up (#130: until then the tab shows only settings).
     canonical_setup_status: async () => ({ stage: 'bound' }),
   } });

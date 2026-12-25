@@ -65,7 +65,8 @@ void test('send on Home, open another surface before Exo finishes, Home\'s turn 
   await until('Home\'s turn to end', () => ended('primary', 'Exo (exo-optchat): hold: plan the week'));
   // Home's block has caught up with its finished turn (its owner state and journal), then one more full poll of the page.
   await settled(async () => !(await f.rpc.exo_block({ threadId: 'primary' })).working, 10000);
-  assert.deepEqual(await f.rpc.exo_block({ threadId: 'primary' }), { working: false, said: 'hold: plan the week', words: 'Exo (exo-optchat): hold: plan the week' });
+  const caughtUp = await f.rpc.exo_block({ threadId: 'primary' });
+  assert.deepEqual([caughtUp.working, caughtUp.said, caughtUp.words, caughtUp.activity], [false, 'hold: plan the week', 'Exo (exo-optchat): hold: plan the week', undefined]);
   await new Promise(r => setTimeout(r, 5500));
   assert.deepEqual([...new Set(inView.slice(opened))], ['New surface']);
   // Home's turn reached the app over realtime while the other surface was in view.

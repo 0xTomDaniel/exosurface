@@ -1,10 +1,12 @@
 // #68 (spec pages-and-activity S7, N1; acceptance-new-surface), the rendered app: the Exosurface panel shows a sidebar of
 // surfaces (Home, then every other, flat) and the surface in view; New surface puts the new one in view with an empty page.
-// Rendered from package.json bb.app in BB's SDK app test runtime; the rpc handlers stand in for the server.
+// Rendered from package.json bb.app in BB's SDK app test runtime; the rpc handlers stand in for the server. What needs the
+// sidebar alone (#395) is the sidebar over the screen's host seam, with the in-memory host (test/memory-host.ts).
 import { required } from './required.ts';
 import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { renderedApp } from './app-render.ts';
+import { memoryHost } from './memory-host.ts';
 import { waiter } from './wait.ts';
 
 const { kit, app, close } = await renderedApp();
@@ -28,7 +30,7 @@ void test('New surface puts a new surface in view with one empty page; the sideb
     thread_list: async () => ({ threads }),
     thread_new: async () => { threads.push({ threadId: 'thread-2', title: 'New surface', home: false }); return { threadId: 'thread-2' }; },
     workspace: async (input: any) => input.threadId ? empty(input.threadId) : homePage(),
-    exo_block: async () => ({ working: false, words: '' }),
+    exo_block: async () => ({ working: false, words: '', messageId: null }),
     // Exo is set up (#130: until then the tab shows only settings).
     canonical_setup_status: async () => ({ stage: 'bound' }),
   } });
@@ -71,14 +73,10 @@ void test('New surface puts a new surface in view with one empty page; the sideb
 // one region of the sidebar that scrolls holds every surface and neither New surface nor Settings, which sit above and below
 // it; nothing around them scrolls, so they stay in view wherever that region is scrolled.
 void test('acceptance-sidebar-pinned: with more surfaces than fit, scrolled to the tree\'s end, New surface stays at the top and the Settings gear at the bottom', async () => {
-  const threads = [{ threadId: 'primary', title: 'Home', home: true }, ...Array.from({ length: 40 }, (_, i) => ({ threadId: `thread-${String(i + 2)}`, title: `Surface ${String(i + 1)}`, home: false }))];
-  const panel = required(app.navPanels.find(p => p.path === 'surface'), 'the surface panel');
-  const view = kit.renderSlot(panel, { subPath: '' }, { rpc: {
-    thread_list: async () => ({ threads }),
-    workspace: async (input: any) => input.threadId ? empty(input.threadId) : homePage(),
-    exo_block: async () => ({ working: false, words: '' }),
-    canonical_setup_status: async () => ({ stage: 'bound' }),
-  } });
+  const memory = memoryHost('primary', { revision: 0, messages: [] });
+  memory.rows.push(...Array.from({ length: 40 }, (_, i) => ({ threadId: `thread-${String(i + 2)}`, title: `Surface ${String(i + 1)}`, home: false })));
+  const sidebar = kit.createElement(kit.ThreadSidebar, { inView: null, onView: () => undefined, settings: false, onSettings: () => undefined });
+  const view = kit.testing.render(kit.createElement(kit.ScreenHostContext.Provider, { value: memory.host }, sidebar));
   try {
     const nav = () => document.querySelector('nav[aria-label="Surfaces"]') as HTMLElement;
     const rows = () => [...(nav()?.querySelectorAll('li') ?? [])];

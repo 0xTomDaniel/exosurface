@@ -22,7 +22,7 @@ The complete experience needs **BB + this plugin + an Exocortex workspace + mode
 ### 1. Prepare BB, Node and your workspace
 
 - Install and open the normal **BB desktop app** (tested: 0.45.0); complete whatever first-launch setup BB itself requests. No BB account login or manual machine enrollment is needed for this plugin: BB's own launcher enrolls the local Mac automatically (verified in an isolated instance).
-- Install Git and mise at `mise-version`, then use the repository's locked Node22.23.3/pnpm10.7.0/just1.21.0 tools. Keep Node available when running the owner. The migration's local native-build evidence does not establish a fresh Mac or desktop acceptance result.
+- Install Git and mise at `mise-version`, then use the repository's locked Node26.15.1/pnpm10.7.0/just1.21.0 tools. Keep Node available when running the owner. The migration's local native-build evidence does not establish a fresh Mac or desktop acceptance result.
 - Provision your own Exocortex workspace/vault separately, including its `AGENTS.md` and `.agents/skills/`. The plugin does not install these or your private memory. Add it to BB as a normal project whose folder is **exactly** the workspace path (initialization refuses any other project before changing anything).
 - Obtain **OptChat 0.15.3** from its [upstream repository](https://github.com/jonaslsaa/pi-optchat), pinned to `2f9ba097543f86e28c3feea854694a38f233872a`, and install its locked dependencies. The plugin uses its public extension/profile API, not the incompatible Pi SDK-root import.
 
