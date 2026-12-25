@@ -3,11 +3,11 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { openPages, type Commit, type CommitStore, type Decision, type Pages } from '../legacy/surface/src/pages.ts';
-import { changeMessages, readVersion } from '../legacy/surface/src/snapshot-format.ts';
-import { admit } from '../legacy/surface/src/page-admission.ts';
-import { moduleData } from '../legacy/surface/src/workspace.ts';
+import type { PageCall } from '../legacy/surface/src/exo-pages.ts';
+import { moduleData, moduleIds } from '../legacy/surface/src/workspace.ts';
 import { required } from './required.ts';
 import { memoryStore } from './commit-stores.ts';
+import { LOSSY_TABS, BOUND_V091, boundRead, REFUSED } from './protected-binding.ts';
 
 const MUTATION = '00000000-0000-4000-8000-000000000001', DRAWN = '2026-03-01T09:00:00.000Z';
 const CATALOG = 'urn:exosurface:catalog:exo-visual:v1';
@@ -26,14 +26,20 @@ const keep = (surfaceId: string, revision: number) => ({ source: 'edit' as const
 const accepted = (decision: Decision) => { assert.ok(decision.ok, decision.ok ? '' : decision.reason); return decision; };
 const reason = (decision: Decision) => decision.ok ? 'accepted' : decision.reason;
 const who = (pages: Pages) => moduleData(required(pages.state.snapshot, 'the pages'), 'trip')?.['who'];
-/** Exo's change as Pi keeps it: written to the store first, then recorded. */
-const exo = (pages: Pages, store: CommitStore, args: Parameters<typeof changeMessages>[1], surface: string, action: 'drew' | 'edited') => {
-  const { snapshot, revision } = pages.state, { messages } = changeMessages(snapshot, args);
-  const commit: Commit = { source: 'agent', baseRevision: revision, at: DRAWN, cards: [{ surface, action }], delta: admit(snapshot, { baseRevision: revision, revision: revision + 1, messages }).delta };
+type Asked = Omit<PageCall, 'source' | 'baseRevision'>;
+const asks = (pages: Pages, asked: Asked, baseRevision = pages.state.revision): PageCall => ({ source: 'agent', baseRevision, ...asked });
+/** Exo's call as Pi keeps it: proposed, its result written to the store, then recorded. Answers what the result says. */
+const exo = (pages: Pages, store: CommitStore, asked: Asked) => {
+  const { commit, state, said } = accepted(pages.propose(asks(pages, asked)));
   assert.deepEqual(store.append(commit), { ok: true }); pages.recorded(commit);
+  assert.deepEqual(read(pages.state), read(state));
+  return said;
 };
+const draw = (ref: string) => `- region "${ref}" [ref=${ref}]:\n  - heading "${ref}" [ref=title]`;
+const line = (text: string) => `- text [ref=line]: ${text}`;
+const live = (pages: Pages) => moduleIds(required(pages.state.snapshot, 'the pages'));
 /** Everything but the catch-up window, which a reload starts anew. */
-const read = ({ snapshot, revision, versions, earlier }: Pages['state']) => ({ snapshot, revision, versions, earlier });
+const read = ({ snapshot, revision, stage, versions, earlier }: Pages['state']) => ({ snapshot, revision, stage, versions, earlier });
 /** Refuses `change` with `why`, the state and the store as they were. */
 const refuses = (pages: Pages, store: CommitStore, change: Parameters<Pages['change']>[0], why: string | RegExp) => {
   const state = pages.state, kept = store.read(), said = reason(pages.change(change));
@@ -68,7 +74,7 @@ void test('page-messages#acceptance-earlier-page-press: a stale, unoffered, empt
   accepted(pages.change(many(16)));
   assert.equal(pages.state.revision, 3);
   // The surface as a whole holds 40 KB: an edit within its own bounds that runs past it is refused too.
-  exo(pages, store, { snapshot: `- region "Log" [ref=log]:\n${['a', 'b', 'c', 'd'].map(r => `  - text [ref=${r}]: ${'x'.repeat(8000)}`).join('\n')}` }, 'log', 'drew');
+  exo(pages, store, { snapshot: `- region "Log" [ref=log]:\n${['a', 'b', 'c', 'd'].map(r => `  - text [ref=${r}]: ${'x'.repeat(8000)}`).join('\n')}` });
   refuses(pages, store, typed('中'.repeat(4000), 4), /exceeds 40KB/);
   accepted(pages.change(typed('remembered', 4)));
   assert.equal(who(pages), 'remembered');
@@ -83,7 +89,7 @@ void test('pages-and-activity#acceptance-keep: Keep marks the page once, holds t
   refuses(pages, store, keep('absent', 2), 'Invalid Keep');
   accepted(pages.change(keep('plum', 2)));
   assert.deepEqual(kept(), ['plum']);
-  exo(pages, store, { snapshot: '- region "Garden" [ref=garden]:\n  - heading "Garden" [ref=title]' }, 'garden', 'drew');
+  exo(pages, store, { snapshot: '- region "Garden" [ref=garden]:\n  - heading "Garden" [ref=title]' });
   assert.deepEqual(kept(), ['plum']);
   pages.reload();
   assert.deepEqual(kept(), ['plum']);
@@ -92,13 +98,98 @@ void test('pages-and-activity#acceptance-keep: Keep marks the page once, holds t
 void test('page-messages#acceptance-earlier-kept-refresh: a kept page stored in v0.9.1 takes Exo\'s update in place, still kept; its earlier version stays readable', () => {
   const { store, pages } = opened();
   accepted(pages.change(keep('plum', 1)));
-  exo(pages, store, { edits: [{ surface: 'plum', ref: 'title', op: 'insertAfter', lines: '- text [ref=stones]: Buy plum stones' }] }, 'plum', 'edited');
+  exo(pages, store, { edits: [{ surface: 'plum', ref: 'title', op: 'insertAfter', lines: '- text [ref=stones]: Buy plum stones' }] });
   for (const when of ['live', 'reloaded']) {
     assert.deepEqual(pages.state.snapshot?.kept, ['plum'], when);
-    assert.equal(readVersion(pages.state.versions, 'plum', 3), '- region [ref=plum]:\n  - heading "Plum plan" [ref=title]\n  - text [ref=stones]: Buy plum stones', when);
-    assert.equal(readVersion(pages.state.versions, 'plum', 1), '- region [ref=plum]:\n  - heading "Plum plan" [ref=title]', when);
+    assert.equal(pages.read('plum', 3), 'Page plum, version 3 (as committed then; the surface is at revision 3):\n- region [ref=plum]:\n  - heading "Plum plan" [ref=title]\n  - text [ref=stones]: Buy plum stones', when);
+    assert.equal(pages.read('plum', 1), 'Page plum, version 1 (as committed then; the surface is at revision 3):\n- region [ref=plum]:\n  - heading "Plum plan" [ref=title]', when);
     pages.reload();
   }
+});
+
+void test('page-messages#acceptance-version-identity: Exo draws, edits by ref and withdraws: each is a version read by page and revision, the stage follows, and a reload reads the same', () => {
+  const { store, pages } = opened();
+  assert.equal(pages.state.stage, 'trip');
+  assert.equal(exo(pages, store, { snapshot: `${draw('garden')}\n  ${line('Dig.')}` }), 'Surface revision 2: drew page garden. On stage: garden.');
+  // An edit leaves the stage where it is, unless the call names another; a named one beside goes along.
+  assert.equal(exo(pages, store, { edits: [{ surface: 'plum', ref: 'title', op: 'insertAfter', lines: line('Stones.') }] }), 'Surface revision 3: edited page plum. On stage: garden.');
+  assert.equal(exo(pages, store, { edits: [{ surface: 'garden', ref: 'line', op: 'replace', lines: line('Plant.') }], focus: 'trip', beside: ['garden'] }), 'Surface revision 4: edited page garden. On stage: trip.');
+  assert.deepEqual(pages.state.snapshot?.layout, { focus: 'trip', beside: ['garden'] });
+  // The page on stage withdrawn: the one beside it comes on stage.
+  assert.equal(exo(pages, store, { delete: ['trip'] }), 'Surface revision 5: withdrew page trip. On stage: garden.');
+  assert.equal(exo(pages, store, { snapshot: draw('lime'), edits: [{ surface: 'plum', ref: 'line', op: 'remove' }], delete: ['garden'] }), 'Surface revision 6: drew page lime; edited page plum; withdrew page garden. On stage: plum.');
+  assert.equal(pages.state.stage, 'plum');
+  assert.deepEqual(pages.state.versions.slice(2).map(v => [v.surface, v.revision, v.action]), [['garden', 2, 'drew'], ['plum', 3, 'edited'], ['garden', 4, 'edited'], ['trip', 5, 'withdrawn'], ['lime', 6, 'drew'], ['plum', 6, 'edited'], ['garden', 6, 'withdrawn']]);
+  assert.deepEqual(pages.state.earlier, [], 'a withdrawn page is not offered again');
+  const held = read(pages.state);
+  for (const when of ['live', 'reloaded']) {
+    assert.deepEqual(read(pages.state), held, when);
+    assert.equal(pages.read('garden', 2), 'Page garden, version 2 (as committed then; the surface is at revision 6):\n- region [ref=garden]:\n  - heading "garden" [ref=title]\n  - text [ref=line]: Dig.', when);
+    assert.equal(pages.read(), 'Revision 6.\n- region [ref=lime]:\n  - heading "lime" [ref=title]\n- region [ref=plum]:\n  - heading "Plum plan" [ref=title]', when);
+    pages.reload();
+  }
+  assert.equal(exo(pages, store, { delete: ['plum', 'lime'] }), 'Surface revision 7: withdrew page plum, lime.');
+  assert.equal(pages.state.stage, null);
+  assert.equal(pages.read('lime'), 'No pages on the surface (revision 7).');
+});
+
+void test('page-messages#acceptance-version-identity: a ninth page slides the least recently changed one into history, never a kept page, the one on stage or one beside; editing it brings it back', () => {
+  const { store, pages } = opened();
+  for (const ref of ['a', 'b', 'c', 'd', 'e', 'f']) exo(pages, store, { snapshot: draw(ref) });
+  accepted(pages.change(keep('plum', 7)));
+  assert.deepEqual(live(pages), ['plum', 'trip', 'a', 'b', 'c', 'd', 'e', 'f']);
+  // plum is kept, trip goes beside, a is what the call puts on stage: b is the oldest left.
+  assert.equal(exo(pages, store, { snapshot: draw('g'), focus: 'a', beside: ['trip'] }), 'Surface revision 9: drew page g. On stage: a.');
+  assert.deepEqual(live(pages), ['plum', 'trip', 'a', 'c', 'd', 'e', 'f', 'g']);
+  assert.deepEqual(pages.state.earlier.map(v => [v.surface, v.revision]), [['b', 3]]);
+  assert.deepEqual(pages.state.versions.slice(-2).map(v => [v.surface, v.revision, v.action]), [['g', 9, 'drew'], ['b', 9, 'retired']]);
+  assert.equal(pages.read('b'), 'From history (not on the surface now; editing or redrawing it brings it back):\n- region [ref=b]:\n  - heading "b" [ref=title]');
+  const held = read(pages.state); pages.reload(); assert.deepEqual(read(pages.state), held);
+  // Back by an edit that puts it on stage alone: trip, no longer beside, is the oldest left.
+  assert.equal(exo(pages, store, { edits: [{ surface: 'b', ref: 'title', op: 'insertAfter', lines: line('Back.') }], focus: 'b', beside: [] }), 'Surface revision 10: edited page b. On stage: b.');
+  assert.deepEqual(live(pages), ['plum', 'a', 'c', 'd', 'e', 'f', 'g', 'b']);
+  assert.deepEqual(pages.state.earlier.map(v => v.surface), ['trip']);
+});
+
+void test('page-messages#acceptance-version-identity: a refused call of Exo\'s says why in plain words, and one proposed but never recorded changes nothing either', () => {
+  const { store, pages } = opened();
+  exo(pages, store, { snapshot: draw('garden') });
+  const no = (asked: Asked, why: string, from?: number) => { refuses(pages, store, asks(pages, asked, from), why); };
+  no({ snapshot: draw('late') }, 'stale baseRevision 1; the surface is at revision 2 (see the outline)', 1);
+  no({}, 'Nothing to change: give snapshot, edits or delete');
+  no({ edits: [{ surface: 'garden', ref: 'absent', op: 'remove' }] }, 'No ref absent in page garden');
+  no({ edits: [{ surface: 'absent', ref: 'title', op: 'remove' }] }, 'No page absent on the surface or in its history');
+  no({ snapshot: draw('garden'), edits: [{ surface: 'garden', ref: 'title', op: 'remove' }] }, 'Page garden is both redrawn and edited; do one');
+  no({ delete: ['absent'] }, 'No page absent to delete');
+  no({ snapshot: draw('late'), focus: 'absent' }, 'layout.focus/beside must name existing surfaces');
+  no({ snapshot: draw('late'), focus: 'not a ref' }, 'Page rejected: layout.focus: Invalid');
+  no({ snapshot: ['a', 'b', 'c', 'd', 'e', 'f', 'g', 'h', 'i'].map(draw).join('\n') }, 'Canvas bound exceeded by the surfaces in this call alone; split it into smaller surfaces');
+  const state = pages.state, kept = store.read();
+  accepted(pages.propose(asks(pages, { snapshot: draw('lost') })));
+  assert.equal(pages.state, state); assert.deepEqual(store.read(), kept);
+  assert.throws(() => pages.read('lost'), /^Error: No page lost on the surface or in its history$/);
+  assert.throws(() => pages.read('garden', 3), /^Error: No version 3 of page garden; its versions: 2$/);
+  assert.throws(() => pages.read(undefined, 2), /^Error: Name the page whose version to read$/);
+  // The next call is made from the same revision.
+  assert.equal(exo(pages, store, { snapshot: draw('next') }), 'Surface revision 3: drew page next. On stage: next.');
+});
+
+void test('page-messages#acceptance-loss-refused: a change that would lose a title that follows an input is refused whole, naming both; the page still reads as it was', () => {
+  const store = memoryStore([{ source: 'agent', baseRevision: 0, at: DRAWN, delta: { baseRevision: 0, revision: 1, messages: [...BOUND_V091] } }]), pages = openPages(store);
+  const was = `Revision 1.\n${boundRead('Ada', 'Three days in Lisbon.')}`;
+  assert.equal(pages.read('trip'), was);
+  refuses(pages, store, asks(pages, { snapshot: draw('other'), edits: [LOSSY_TABS] }), REFUSED);
+  assert.equal(pages.read('trip'), was);
+  pages.reload(); assert.equal(pages.read('trip'), was);
+});
+
+void test('page-messages#acceptance-version-identity: page messages already made (the older page tool, the clone\'s observer) are admitted as A2UI 1.0, or refused whole', () => {
+  const { store, pages } = opened(), set = (value: unknown, baseRevision = 1) => ({ source: 'agent' as const, delta: { baseRevision, revision: baseRevision + 1, messages: [{ version: 'v0.9.1', updateDataModel: { surfaceId: 'trip', path: '/who', value } }] } });
+  refuses(pages, store, set('Late', 0), 'Stale/nonsequential delta');
+  refuses(pages, store, set(7), 'Submitted value outside offered input contract');
+  const made = accepted(pages.change({ ...set('Grace'), source: 'observer', journal: { runId: MUTATION } }));
+  assert.deepEqual({ ...made.commit, at: '' }, { source: 'observer', baseRevision: 1, at: '', journal: { runId: MUTATION }, delta: { baseRevision: 1, revision: 2, messages: [{ version: '1.0', updateDataModel: { surfaceId: 'trip', path: '/who', value: 'Grace' } }] } });
+  assert.equal(who(pages), 'Grace');
 });
 
 void test('pages-and-activity#acceptance-keep: a reload reads back the state every kind of commit made live, with nothing to catch up on; a clear drops what came before', () => {
@@ -112,7 +203,7 @@ void test('pages-and-activity#acceptance-keep: a reload reads back the state eve
   same();
   accepted(pages.change({ commit: { source: 'clear', baseRevision: 5, at: DRAWN, snapshot: { revision: 6, messages: [] } } }));
   assert.notEqual(pages.state.epoch, epoch);
-  assert.deepEqual(read(pages.state), { snapshot: { revision: 6, messages: [] }, revision: 6, versions: [], earlier: [] });
+  assert.deepEqual(read(pages.state), { snapshot: { revision: 6, messages: [] }, revision: 6, stage: null, versions: [], earlier: [] });
   same();
   pages.reload(); assert.notEqual(pages.state.epoch, epoch);
 });
