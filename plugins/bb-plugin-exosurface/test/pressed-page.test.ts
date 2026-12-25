@@ -21,7 +21,7 @@ const IDLE = 'Idle Exo with pages required', PENDING = 'Page action already pend
 
 void test('page-messages#acceptance-earlier-page-press: a press commits its typed value and reaches Exo once, or is refused with nothing changed', async t => {
   const f = await liveFixture(), ownerProcess = await owner(f), host = bridge(f), until = waiter(() => host.errors());
-  const deliver = (threadId: string, text: string) => { host.send(threadId, text); };
+  let asked = 0; const deliver = (threadId: string, text: string) => { asked = host.send(threadId, text); };
   f.provider.deliver = deliver;
   t.after(async () => {
     for (const child of [host.child, ownerProcess]) child.kill('SIGTERM');
@@ -29,8 +29,7 @@ void test('page-messages#acceptance-earlier-page-press: a press commits its type
   });
   assert.equal((await host.start('primary')).error, undefined);
   const pages = () => f.rpc.workspace({ deployment: 'main', cursor: null }), block = () => f.rpc.exo_block({ threadId: 'primary' });
-  const turns = () => host.deltas('primary').filter(d => d.kind === 'turn.boundary').length;
-  const turn = async <T>(start: () => T | Promise<T>) => { const before = turns(), out = await start(); await until('the end of the turn', async () => { const s = await pages(); return turns() > before && s.ready && !s.streaming; }); return out; };
+  const turn = async <T>(start: () => T | Promise<T>) => { asked = 0; const out = await start(); await until('the end of the turn', async () => { const s = await pages(); return host.ended(asked) && s.ready && !s.streaming; }); return out; };
   /** Every message of the person's (`said`), page change (its source) and press record (its data), oldest first. */
   const journal = () => readFileSync(required(f.piRuns()[0], 'the Pi run').sessionFile, 'utf8').split('\n').filter(Boolean).map(l => entry.parse(JSON.parse(l)))
     .flatMap(e => e.message?.role === 'user' ? ['said'] : e.customType === 'exosurface-composition-commit' ? [source.parse(e.data).source] : e.customType === 'exosurface-press' ? [JSON.stringify(e.data)] : []);
@@ -41,7 +40,7 @@ void test('page-messages#acceptance-earlier-page-press: a press commits its type
     event: { version: '1.0', action: { name: 'book', surfaceId: 'trip', sourceComponentId: 'book', timestamp: new Date().toISOString(), context: { who } } } });
   const record = (who: string) => `{"label":"Book","line":"▸ Trip plan · Book — Who: “${who}”","page":"trip"}`;
 
-  for (const [baseRevision, snapshot] of [TRIP, PEAR].entries()) await turn(() => host.send('primary', `call: ${JSON.stringify({ baseRevision, snapshot, focus: baseRevision ? 'pear' : 'trip' })}`));
+  for (const [baseRevision, snapshot] of [TRIP, PEAR].entries()) await turn(() => { deliver('primary', `call: ${JSON.stringify({ baseRevision, snapshot, focus: baseRevision ? 'pear' : 'trip' })}`); });
 
   // The pages moved on since the person's view, and a page being drawn, as one left half drawn is.
   await refused(() => press('Grace', 1), STALE);
@@ -94,7 +93,7 @@ void test('page-messages#acceptance-earlier-page-press: a press commits its type
   f.provider.deliver = deliver;
 
   // While Exo works, its turn held open; the turn before it hears of the version brought back.
-  await turn(() => host.send('primary', 'what changed?'));
+  await turn(() => { deliver('primary', 'what changed?'); });
   host.send('primary', 'hold: quiet: think'); await until('Exo at work', async () => (await pages()).streaming);
   await refused(() => press('Rosa', 7), IDLE);
   await refused(() => press('Rosa', 7, { rewind: 1 }), IDLE);

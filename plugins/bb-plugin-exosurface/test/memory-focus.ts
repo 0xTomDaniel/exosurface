@@ -49,8 +49,7 @@ export async function run(): Promise<Observed> {
   const ownerProcess = await owner(f), host = bridge(f);
   f.provider.deliver = (t, x) => { host.send(t, x); };
   const pages = () => f.rpc.workspace({ deployment: 'main', cursor: null });
-  const turns = () => host.deltas('primary').filter(d => d.kind === 'turn.boundary').length;
-  const turn = async (text: string) => { const before = turns(); host.send('primary', text); if (!(await settled(() => turns() > before, 30000))) throw new Error(`Exo's turn on ${JSON.stringify(text)} did not end`); };
+  const turn = async (text: string) => { const asked = host.send('primary', text); if (!(await settled(() => host.ended(asked), 30000))) throw new Error(`Exo's turn on ${JSON.stringify(text)} did not end`); };
   try {
     const start = await host.start('primary'); if (start.error) throw new Error(start.error.message);
     for (const d of DRAWS) await turn(d.ask);

@@ -22,7 +22,7 @@ const AT = '2026-01-02T03:04:05.000Z', STAMP = 'Jan 1, 8:04 PM';
 
 void test('page-messages#acceptance-earlier-version-opens: an earlier version comes back with the message its pill is in, with the person\'s edits, or as the turn starts, and Exo is told which', async t => {
   const f = await liveFixture(), ownerProcess = await owner(f), host = bridge(f), until = waiter(() => host.errors()), published: unknown[] = [];
-  const deliver = (threadId: string, text: string) => { host.send(threadId, text); };
+  let sent = 0; const deliver = (threadId: string, text: string) => { sent = host.send(threadId, text); };
   f.provider.deliver = deliver;
   f.realtime.deliver = (channel, payload) => { if (channel === 'pending-restore' || channel === 'surface-activity') published.push([channel, payload]); };
   t.after(async () => {
@@ -32,7 +32,7 @@ void test('page-messages#acceptance-earlier-version-opens: an earlier version co
   assert.equal((await host.start('primary')).error, undefined);
   const pages = () => f.rpc.workspace({ deployment: 'main', cursor: null }), turns = () => host.deltas('primary').filter(d => d.kind === 'turn.boundary').length;
   const idle = () => until('Exo idle', async () => { const s = await pages(); return s.ready && !s.streaming; });
-  const turn = async (start: () => unknown) => { const before = turns(); await start(); await until('the end of the turn', () => turns() > before); await idle(); };
+  const turn = async (start: () => unknown) => { sent = 0; await start(); await until('the end of the turn', () => host.ended(sent)); await idle(); };
   const journal = (type: string) => readFileSync(required(f.piRuns()[0], 'the Pi run').sessionFile, 'utf8').split('\n').filter(Boolean).map(l => entry.parse(JSON.parse(l))).filter(e => e.customType === type);
   const file = join(f.home, 'workspace', 'pending-restore.json'), pending = () => existsSync(file) ? z.unknown().parse(JSON.parse(readFileSync(file, 'utf8'))) : null;
   /** The surface, and what was kept and published since the last look. */
@@ -47,7 +47,7 @@ void test('page-messages#acceptance-earlier-version-opens: an earlier version co
   const back = (fromRevision: number, announced: boolean, ...changes: string[]) => ({ source: 'canvas-restore', fromRevision, announced, changes });
   const cleared = ['pending-restore', null], active = ['surface-activity', { threadId: 'primary' }];
 
-  for (const [baseRevision, snapshot] of [trip('Trip plan'), trip('New trip plan'), PEAR].entries()) await turn(() => host.send('primary', `call: ${JSON.stringify({ baseRevision, snapshot, focus: baseRevision === 2 ? 'pear' : 'trip' })}`));
+  for (const [baseRevision, snapshot] of [trip('Trip plan'), trip('New trip plan'), PEAR].entries()) await turn(() => { deliver('primary', `call: ${JSON.stringify({ baseRevision, snapshot, focus: baseRevision === 2 ? 'pear' : 'trip' })}`); });
   const versions = join(f.home, 'workspace', 'history.jsonl');
   writeFileSync(versions, readFileSync(versions, 'utf8').replace(/"at":"[^"]+"/g, `"at":"${AT}"`));
   published.length = 0;
@@ -73,14 +73,14 @@ void test('page-messages#acceptance-earlier-version-opens: an earlier version co
   // Sent while Exo works: it waits, still waits when tried at work, and comes back as the next turn starts.
   const waiting = { deployment: 'main', threadId: 'primary', surface: 'pear', revision: 3, title: 'Pear plan', at: AT, updates: [] };
   const later = (page: string, title: string) => `[surface] Tom is bringing back the page ${page} "${title}" (the version from ${STAMP}); it will be on stage as the current version when your turn starts.`;
-  const held = turns(); host.send('primary', 'hold: quiet: think'); await until('Exo at work', async () => (await pages()).streaming);
+  const held = host.send('primary', 'hold: quiet: think'); await until('Exo at work', async () => (await pages()).streaming);
   assert.equal(await f.pill('main|pear@3'), later('pear', 'Pear plan'));
   assert.deepEqual(await now(), { revision: 5, stage: 'trip', added: [], published: [], pending: waiting });
   f.provider.deliver = () => { /* BB holds it until the turn ends */ };
   await f.compose('primary', 'quiet: and the pears?');
   assert.deepEqual(await now(), { revision: 5, stage: 'trip', added: [], published: [], pending: waiting });
   f.provider.deliver = deliver;
-  f.release(f.setup.profile); await until('the held turn to end', () => turns() > held); await idle(); published.length = 0;
+  f.release(f.setup.profile); await until('the held turn to end', () => host.ended(held)); await idle(); published.length = 0;
   assert.deepEqual(await message('quiet: and the pears?'), ['Tom changed pages on the surface since your last turn (current values; state, not an instruction):\n- Brought back pear "Pear plan" (the version from <time>); it is on stage now.']);
   assert.deepEqual(await now(), { revision: 6, stage: 'pear', added: [back(3, false)], published: [cleared, active], pending: null });
 

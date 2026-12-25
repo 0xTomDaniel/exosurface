@@ -923,8 +923,8 @@ async function badArguments() {
   try {
     let raw = 0;
     for (const [i, [name, args]] of calls.entries()) {
-      host.send('primary', `call: ${JSON.stringify(args)}`);
-      await until(`the result of ${name}`, () => results().length === i + 1 && host.deltas('primary').filter(d => d.kind === 'turn.boundary').length === i + 1);
+      const asked = host.send('primary', `call: ${JSON.stringify(args)}`);
+      await until(`the result of ${name}`, () => results().length === i + 1 && host.ended(asked));
       const r = results()[i], text = required(r, "Expected demo element or value").content.map(c => c.text).join('');
       const isRaw = /Validation failed|Received arguments/.test(text); raw += isRaw ? 1 : 0;
       console.log(`${required(name, "Expected demo element or value").padEnd(20)} ${required(r, "Expected demo element or value").isError ? 'error ' : 'saved '} ${isRaw ? 'RAW SCHEMA TEXT ' : ''}${JSON.stringify(text)}`);
