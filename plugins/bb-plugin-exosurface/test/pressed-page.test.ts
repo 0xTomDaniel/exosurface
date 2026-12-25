@@ -58,14 +58,15 @@ void test('page-messages#acceptance-earlier-page-press: a press commits its type
   assert.deepEqual(await press('Grace', 2, { id }), { accepted: true });
   assert.deepEqual(await held(), once);
 
-  // Two presses at once on one revision; then again once Exo answered without a page change, with another value too: whether
-  // those should go in is reported on #409, not decided here.
+  // Two presses at once on one revision; then again once Exo answered without a page change, with another value too (#414).
   const both = await turn(() => Promise.allSettled([press('Grace', 4), press('Grace', 4)]));
   assert.deepEqual(both.map(r => r.status === 'fulfilled' ? r.value : String(r.reason)), [{ accepted: true }, `Error: ${PENDING}`]);
   assert.equal(f.sends.length, once.sends + 1);
-  await refused(() => press('Grace', 4), PENDING);
-  await refused(() => press('Hedy', 4), PENDING);
-  await f.rpc.edit({ threadId: 'primary', revision: 4, surfaceId: 'trip', updates: [{ path: '/who', value: 'Ida' }], mutationId: randomUUID() });
+  const answered = await held();
+  await turn(() => press('Grace', 4));
+  await turn(() => press('Ida', 4));
+  const anew = await held();
+  assert.deepEqual({ revision: anew.revision, sends: anew.sends, added: anew.journal.slice(answered.journal.length) }, { revision: 5, sends: answered.sends + 2, added: [record('Grace'), 'said', 'canvas-press', record('Ida'), 'said'] });
 
   // The thread send fails after the pages were kept, then the press is made again.
   const kept = await held(), again = randomUUID();

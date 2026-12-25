@@ -38,19 +38,21 @@ export function turnCommits(pages:TurnPages,{bringBack,values,input}:Turn):Commi
  return commits;
 }
 
+/** A turn the host took. `over`: it ended (answered, failed or stopped), or it will not start. */
+interface Taken { over():boolean }
 /** The host of one or more surfaces. */
 export interface TurnHost {
  /** `drawing`: a page Exo has not finished is shown. */
  now(surface:string):{pages:TurnPages;exo:'ready'|'working'|'drawing'};
  /** Keeps all of the turn's page changes (turnCommits) or none, then starts Exo on its input, if any. `busy`: Exo is at work,
   *  nothing was kept and nothing started; never for an input that names no page. A rejection carries the reason the person is told. */
- start(surface:string,turn:Turn):Promise<'started'|'busy'>;
+ start(surface:string,turn:Turn):Promise<Taken|'busy'>;
 }
 /** A press: `action`, as the page's renderer sends it, from the pages at `revision`, or `from` an earlier version with the
  *  person's edits (`revision` is then not read). */
 interface Press {id:string;revision:number;action:unknown;from?:Pick<CanvasRestore,'surfaceId'|'revision'|'updates'>|undefined}
 /** Each act is accepted, or refused with its reason. The same press delivered again gets its first answer, unless that was a
- *  refusal: then it may be made again. */
+ *  refusal: then it may be made again. Another press on the surface is refused until the turn of the one before is over. */
 export interface PersonsTurn {
  send(surface:string,act:{id:string;text:string;page?:string|undefined}):Promise<void>;
  press(surface:string,act:Press):Promise<void>;
@@ -61,8 +63,8 @@ export interface PersonsTurn {
 const BUSY='Idle Exo with pages required',ANSWERS=100;
 
 export function personsTurn(host:TurnHost):PersonsTurn{
- // This process's memory only: presses taken, by id, and the revision each surface's last one was made on.
- const answers=new Map<string,Promise<void>>(),pressedOn=new Map<string,number>();
+ // This process's memory only: presses taken, by id, and each surface's last one.
+ const answers=new Map<string,Promise<void>>(),pressed=new Map<string,Taken>();
  const takePress=async(surface:string,{id,revision,action,from}:Press)=>{
   const {pages,exo}=host.now(surface);
   if(exo==='working'||!pages.snapshot)throw Error(BUSY);
@@ -74,17 +76,17 @@ export function personsTurn(host:TurnHost):PersonsTurn{
   const turn:Turn={id,...(bringBack?{bringBack}:{}),...(changed.length?{values:{revision:seen.revision,surfaceId:a.surfaceId,updates:changed,mutationId:randomUUID(),source:'press'}}:{}),
    input:{text:describePress(seen,a),page:a.surfaceId,press:{label:pressedLabel(seen,a),action:a.name,button:a.sourceComponentId,context:a.context}}};
   turnCommits(pages,turn);
-  if(pressedOn.get(surface)===seen.revision)throw Error('Page action already pending or stale');
-  pressedOn.set(surface,seen.revision);
-  try{if(await host.start(surface,turn)==='busy')throw Error(BUSY);}
-  catch(e){pressedOn.delete(surface);throw e;}
+  if(pressed.get(surface)?.over()===false)throw Error('Page action already pending or stale');
+  pressed.set(surface,{over:()=>false});
+  try{const taken=await host.start(surface,turn);if(taken==='busy')throw Error(BUSY);pressed.set(surface,taken);}
+  catch(e){pressed.delete(surface);throw e;}
  };
  return {
   async send(surface,{id,text,page}){
    if(page!==undefined){
     const turn={id,input:{text,page}},{pages,exo}=host.now(surface);
     if(exo==='ready')turnCommits(pages,turn);
-    if(await host.start(surface,turn)==='started')return;
+    if(await host.start(surface,turn)!=='busy')return;
    }
    // No page, or Exo is at work: the message goes alone, and its turn is read by the page on stage.
    await host.start(surface,{id,input:{text}});

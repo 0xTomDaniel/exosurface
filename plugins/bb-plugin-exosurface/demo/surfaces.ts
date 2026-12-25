@@ -1239,6 +1239,14 @@ async function pressBubble() {
     console.log(`reply  ${JSON.stringify(required(reply(), "Expected demo element or value").textContent)}  (${below ? 'below the bubble' : 'NOT below the bubble'}, ${plain ? 'plain text, no box' : 'IN A BOX'})`);
     console.log(`bubble equals the button's label ${JSON.stringify(label)}: ${bubble === label ? 'yes' : 'NO'}`);
     if (!(bubble === label && right && below && plain)) throw new Error('press-bubble failed');
+    // #414: Exo answered without changing the page; the same button, with the same value, goes in and is answered again.
+    const drawn = (await f.rpc.workspace({ deployment: 'main', cursor: null })).revision, asked = modelRequests(f).length, sent = f.sends.length;
+    await until('Exo idle', async () => !(await f.rpc.workspace({ deployment: 'main', cursor: null })).streaming && !required(book(), 'the button').closest('[inert]'));
+    fireEvent.click(required(book(), 'the button'));
+    await until('Exo\'s answer to the second press', async () => { const now = await f.rpc.exo_block({ threadId: 'primary' }); return f.sends.length === sent + 1 && modelRequests(f).length > asked && !now.working && now.said === label && now.words.includes('Ada') && !(await f.rpc.workspace({ deployment: 'main', cursor: null })).streaming; });
+    const refusal = main()?.querySelector('[role="alert"]')?.textContent, kept = (await f.rpc.workspace({ deployment: 'main', cursor: null })).revision;
+    console.log(`pressed again, the page unchanged since (revision ${String(drawn)}, then ${String(kept)}): ${refusal ? `REFUSED ${JSON.stringify(refusal)}` : 'answered again'}`);
+    if (refusal || kept !== drawn) throw new Error('press-bubble failed: the second press');
   } finally {
     view.unmount(); close();
     // The bridge, the owner and the Pi the owner started, each seen gone by a wall-clock deadline before the fixture is

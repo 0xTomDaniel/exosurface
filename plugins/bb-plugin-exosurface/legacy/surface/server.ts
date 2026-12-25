@@ -17,12 +17,12 @@ import {cursorSchema,previewSchema,deliverySchema,delivery} from './src/delivery
 import {composeViaOwner} from './composition/client.ts';
 import {armViaOwner} from './observer/client.ts';
 import {isBoundThread,threadPagesHome} from '../primary/src/state.ts';
-import {turnHost} from '../primary/src/turn-host.ts';
+import {takenTurn,turnHost} from '../primary/src/turn-host.ts';
 const observerSchema=z.object({id:z.string(),route:z.enum(['sidecar','direct']),surfaceId:z.string(),phase:z.string(),sourceChars:z.number(),firstTextMs:z.number().nullable(),sourceEndMs:z.number().nullable(),firstPreviewMs:z.number().nullable(),firstPreviewSourceChars:z.number().nullable(),elapsedMs:z.number(),error:z.string().optional(),armed:z.boolean(),running:z.boolean()});
 const compositionSchema=z.object({configured:z.boolean(),surfaceId:z.string().nullable(),candidateCount:z.number(),running:z.boolean(),lastRun:z.object({id:z.string(),mode:z.string(),status:z.string(),elapsedMs:z.number().optional(),calls:z.number().optional(),costUsd:z.number().nullable().optional()}).nullable()});
 const statusSchema=z.object({threadId:z.string().nullable(),ready:z.boolean(),streaming:z.boolean(),revision:z.number(),delivery:deliverySchema,composition:compositionSchema,observer:observerSchema.nullable()});
 const eventSchema=z.object({version:z.literal('1.0'),action:actionSchema}).strict();
-const canonicalBinding=z.object({runtimeKind:z.literal('canonical')});
+const canonicalBinding=z.object({runtimeKind:z.literal('canonical'),sessionFile:z.string().optional()});
 const versionRef=z.object({surface:z.string().max(80),revision:z.number().int().nonnegative()}).strict();
 const pendingSchema=z.object({deployment:z.enum(['clone','main']).default('clone'),threadId:z.string(),surface:z.string(),revision:z.number().int(),title:z.string(),at:z.string(),updates:z.array(z.object({path:z.string().max(160),value:z.any()}).strict()).max(16)}).strict();
 // Two deployments of the same surface: the isolated clone and the primary Exo session. Each has its own state folder
@@ -143,13 +143,15 @@ export default function plugin(bb:BbPluginApi, registerRpc = bb.rpc.register.bin
       if(d.name==='main'){
         const answer=await main.start(threadId,turn);
         // A press alone moves its surface up in the sidebar (N9), before Exo's turn ends: its entry is journaled by then.
-        if(answer==='started'&&turn.input)bb.realtime.publish('surface-activity',{threadId});
+        if(answer!=='busy'&&turn.input)bb.realtime.publish('surface-activity',{threadId});
         return answer;
       }
       if(turn.bringBack){await restoreViaOwner(threadId,turn.bringBack,d.home);broughtBack(d);}
       if(turn.values)await canvasDataViaOwner(threadId,turn.values,d.home);
-      if(turn.input)await bb.sdk.threads.send({threadId,input:[{type:'text',text:turn.input.text,mentions:[]}],mode:'auto'});
-      return 'started';
+      if(!turn.input)return {over:()=>true};
+      const taken=takenTurn(threadId,d.home,()=>canonicalBinding.parse(load(join(d.home,'bindings',`${threadId}.json`))).sessionFile);
+      await bb.sdk.threads.send({threadId,input:[{type:'text',text:turn.input.text,mentions:[]}],mode:'auto'});
+      return taken;
     },
   });
   registerRpc(rpcContract,{

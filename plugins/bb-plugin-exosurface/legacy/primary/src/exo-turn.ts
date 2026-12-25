@@ -93,8 +93,8 @@ const alive = (pid: number | undefined) => { if (pid === undefined) return false
 export interface OwnerTurn { working: boolean; activity?: string; pi?: number; refusedAt?: number; idleSince?: number }
 /** What the owner reports on this thread (the primary's lane, or a bound thread's own), from one read of its state: whether
  *  a turn is running, or Pi compacting, and the one line of what Exo is doing right now (spec pages-and-activity E9), if any. */
-export function ownerTurn(threadId: string): OwnerTurn {
-  const file = join(HOME, 'owner', 'state.json');
+export function ownerTurn(threadId: string, home = HOME): OwnerTurn {
+  const file = join(home, 'owner', 'state.json');
   if (!existsSync(file)) return { working: false };
   const state = load(file);
   const lane: unknown = state.threadId === threadId ? state : state.threads?.[threadId];

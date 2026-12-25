@@ -9,11 +9,11 @@ import { memoryStore } from './commit-stores.ts';
 import { openPages } from '../legacy/surface/src/pages.ts';
 import { personsTurn, turnCommits, type Turn, type TurnHost } from '../legacy/surface/src/persons-turn.ts';
 
-/** One surface with the pages plum, then pear, drawn by Exo: pear is on stage. `fail`: Exo's start fails after the pages were kept. `meanwhile`: runs once,
+/** One surface with the pages plum, then pear, drawn by Exo: pear is on stage. `slow`: the next turn Exo takes stays `starting`, not seen at work, until the test ends that. `fail`: Exo's start fails after the pages were kept. `meanwhile`: runs once,
  *  between a turn being decided and the host taking it. */
 function surface() {
   const store = memoryStore(), pages = openPages(store), given: NonNullable<Turn['input']>[] = [];
-  const exo: { doing: 'ready' | 'working' | 'drawing'; fail?: string; meanwhile?: () => void } = { doing: 'ready' };
+  const exo: { doing: 'ready' | 'working' | 'drawing'; slow?: boolean; starting?: boolean; fail?: string; meanwhile?: () => void } = { doing: 'ready' };
   const host: TurnHost = {
     now: () => ({ pages: pages.state, exo: exo.doing }),
     async start(_surface, turn) {
@@ -22,11 +22,11 @@ function surface() {
       if (exo.doing === 'working' && (!turn.input || turn.input.page !== undefined)) return 'busy';
       for (const commit of turnCommits(pages.state, turn)) { store.append(commit); pages.recorded(commit); }
       if (exo.fail !== undefined) throw new Error(exo.fail);
-      if (turn.input) { given.push(turn.input); exo.doing = 'working'; }
-      return 'started';
+      if (turn.input) { given.push(turn.input); if (exo.slow) exo.starting = true; else exo.doing = 'working'; delete exo.slow; }
+      return { over: () => exo.doing === 'ready' && !exo.starting };
     },
   };
-  const turns = personsTurn(host); let sent = 0;
+  let turns = personsTurn(host), sent = 0;
   /** Exo draws a page, on stage. */
   const draw = (snapshot: string, focus: string) => { const drawn = pages.propose({ source: 'agent', baseRevision: pages.state.revision, snapshot, focus }); assert.ok(drawn.ok, drawn.ok ? '' : drawn.reason); store.append(drawn.commit); pages.recorded(drawn.commit); };
   /** The person presses a button of the trip page, Exo idle: on the pages now, or on the version `from` with edits. */
@@ -37,7 +37,9 @@ function surface() {
   for (const ref of ['plum', 'pear']) draw(`- region "The ${ref} plan" [ref=${ref}]:\n  - heading "The ${ref} plan" [ref=title]`, ref);
   /** The trip page as revision `revision` made it, back with edits and no message. */
   const bringBack = async (revision: number, ...updates: { path: string; value: unknown }[]) => turns.bringBack('home', { surfaceId: 'trip', revision, updates, mutationId: randomUUID() });
-  return { draw, press, bringBack, exo, given, state: () => ({ revision: pages.state.revision, stage: pages.state.stage }), read: () => pages.read('trip'), send: (text: string, page?: string) => turns.send('home', { id: `act-${String(++sent)}`, text, ...(page === undefined ? {} : { page }) }) };
+  /** The process that holds the presses starts anew over the same host. */
+  const restart = () => { turns = personsTurn(host); };
+  return { draw, press, bringBack, restart, exo, given, state: () => ({ revision: pages.state.revision, stage: pages.state.stage }), read: () => pages.read('trip'), send: (text: string, page?: string) => turns.send('home', { id: `act-${String(++sent)}`, text, ...(page === undefined ? {} : { page }) }) };
 }
 
 void test('pages-and-activity#acceptance-exo-block-sent-page: a send puts the page it came from on stage and Exo is given both; from the page on stage nothing changes', async () => {
@@ -118,6 +120,26 @@ void test('page-messages#acceptance-earlier-page-press: a press is taken once, b
   delete s.exo.fail;
   await s.press('book', { ...grace, who: 'Hedy' }, { id: 'three' });
   assert.deepEqual([s.state(), s.given.length], [{ revision: 5, stage: 'trip' }, 2]);
+});
+
+void test('page-messages#acceptance-earlier-page-press: once the turn of a press is over the next one goes in, with the same values or new ones and no page change; until then it is refused, on the revision the press made too', async () => {
+  const s = surface(), ada = { who: 'Ada', where: 'Rome' }, grace = { who: 'Grace', where: 'Rome' }; s.draw(TRIP, 'trip');
+  const refused = async (message: string) => { for (const values of [ada, grace]) { const before = [s.state(), s.given.length]; await assert.rejects(s.press('book', values), { message }); assert.deepEqual([s.state(), s.given.length], before); } };
+  await s.press('book', ada, { id: 'one' });
+  await refused('Idle Exo with pages required');
+  s.exo.doing = 'ready';
+  await s.press('book', ada); s.exo.doing = 'ready';
+  s.exo.slow = true; await s.press('book', grace);
+  assert.deepEqual([s.state().revision, s.given.length], [4, 3]);
+  await refused('Page action already pending or stale');
+  delete s.exo.starting;
+  await s.press('book', ada, { id: 'one' });
+  assert.equal(s.given.length, 3);
+  await s.press('book', grace);
+  assert.deepEqual([s.state().revision, s.given.length], [4, 4]);
+  s.exo.doing = 'ready'; s.exo.slow = true; await s.press('book', grace); await refused('Page action already pending or stale');
+  s.restart(); await s.press('book', grace);
+  assert.equal(s.given.length, 6);
 });
 
 void test('page-messages#acceptance-earlier-version-opens: a press on an earlier version brings it back with the person\'s edits and the pressed values in one step, or changes nothing', async () => {
