@@ -4,7 +4,7 @@
 // (a local test provider that records marker offsets; no network, no inference).
 // Usage (from the plugin dir, after build.mjs + build-runtime.mjs):
 //   env -i HOME=$ROOT/h EXO_CONFIG=$ROOT/c.json PATH=$(dirname $(command -v node)):/usr/bin:/bin \
-//     node --experimental-transform-types test/context-loading-real.mjs <root> <real pi cli.js> <real optchat dir> [shadow|ancestor|integrated]
+//     node test/context-loading-real.mjs <root> <real pi cli.js> <real optchat dir> [shadow|ancestor|integrated]
 import assert from 'node:assert/strict';
 import { spawn, spawnSync } from 'node:child_process';
 import { mkdirSync, writeFileSync, readFileSync, existsSync, realpathSync } from 'node:fs';

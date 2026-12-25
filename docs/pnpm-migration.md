@@ -14,7 +14,7 @@ The a2ui-runtime harness source directories `fixtures/` (1 file) and `test/` (4 
 
 Proposed active workspace: root tooling (BB CLI 0.48.0), `plugins/bb-plugin-exosurface`, `legacy/surface`, `legacy/surface/composition` beneath that plugin. Existing host/server/app metadata and engine requirements remain unchanged. Source imports, not directory names, determine activity:
 
-- Owner build strips `src/*.ts`; runtime build bundles primary release-owner/live/canonical-initialization and surface workspace-extension/frame.
+- Owner build bundles the `src/` modules launched by path (`optchat-init.ts`, `compaction-point.ts`); runtime build bundles primary release-owner/live/canonical-initialization and surface workspace-extension/frame.
 - Surface server imports composition/client; workspace-extension imports composition/contract and tool-schema. Composition therefore is not wholly historical. Its engine imports @json-render/core; keep its independent dependency graph installed pending type/build closure verification. Existing runtime builder rejects engine/core inclusion in shipped runtime.
 - Existing archived compatibility/repro/spike manifests and all historical locks/evidence remain unchanged. They are not recursively discovered workspace members. No import/build closure proof has yet been run at this head, so this is an installation selection, not proof those trees are dead.
 
@@ -43,6 +43,20 @@ Runtime license traversal follows declared production dependency edges through N
 ## Current standards gate (#216)
 
 The pilot table below and the "Enforcement handoff" section are #217 history. Current policy: strict TS (root `tsconfig.json`, owner tsconfigs extend it), typed ESLint, knip, dependency-cruiser, ShellCheck, language coverage and spec/status validation run in `just check` (`GATE_RECIPES`). Which tier runs where (commit hook, integration, CI): [AGENTS.md](../AGENTS.md) Commands; what `just fast` runs and leaves to `just check`: the `justfile` recipe `fast`. The TS/JS tool gates are a counted no-raise ratchet against `scripts/standards-baseline.json` ([owner decision](https://github.com/0xTomDaniel/exosurface/issues/216#issuecomment-6829935664)). DEFERRED BY OWNER, not compliant, waived or exempt: Python lint/type ([6828772822](https://github.com/0xTomDaniel/exosurface/issues/216#issuecomment-6828772822)) and the trees `plugins/bb-plugin-exo-spike/`, `spikes/a2a-pi/`, `spikes/ag-ui-pi/` ([6830616474](https://github.com/0xTomDaniel/exosurface/issues/216#issuecomment-6830616474)); `scripts/owner-deferrals.ts` holds both.
+
+## Node 26.15.1 (#392)
+
+The toolchain (mise.toml, mise.lock, `@types/node`, `@tsconfig/node26`) is Node 26.15.1. The shipped plugin is not raised: `engines.node` stays >=22.19.0 and the build target node22.19, because BB runs plugins on its own Node (desktop BB 0.48.0: Electron's 24.22.0; npm bb-app 0.48.0: 22.19 and later, 24 or 26). So shipped code uses no API newer than 22.19; the types are 26's, so the compiler does not catch one.
+
+Node 26 removed `--experimental-transform-types` and the `transform` mode of `module.stripTypeScriptTypes`. No maintained, unpinned file uses either: this repo's own TypeScript is erasable, and the OptChat setup helper loads OptChat's source, which is not, through jiti 2.7.0, bundled into `dist/optchat-init.js` with its disk cache off.
+
+These replays still pass the removed flag, so run them on Node 22 (22.19 or later) or 24. Their files are unchanged: each is integrity-pinned, owner-deferred, or the immutable manifest or run record of such a tree:
+
+- `plugins/bb-plugin-exo-a2ui-spike`: `package.json` script `test`; the replay commands in `test/drawing-eval.mts`, `test/tool-contract.test.ts` and `test/workspace.test.ts`. Its sources use parameter properties, so dropping the flag is not enough.
+- `plugins/bb-plugin-exo-spike` (deferred): `package.json` script `test`; same parameter properties.
+- Under `plugins/bb-plugin-exosurface/compat`: `README.md` and `a2ui-runtime` (deferred harness: script `test`, `test/candidate.test.mjs`); `browser-roundtrip/README.md` and `TEST-TEARDOWN.md`; `consolidation/README.md` and `REPAIR.md`; `consolidation/fresh-owner-install-spike` (`README.md`, and `guard.cjs`, which admits the profile helper only when it is spawned with the flag, so it also needs the source of its own commit); `consolidation/native-hook-evidence/commands.md`; `pnpm-migration/original/package.json` script `test`.
+
+`spikes/a2a-pi` and `spikes/ag-ui-pi` (deferred) run through tsx and Vitest, not the flag; not tried on Node 26.
 
 ## Template inventory (#217 pilot, historical)
 
