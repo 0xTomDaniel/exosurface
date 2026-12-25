@@ -41,11 +41,8 @@ const editDelta=z.object({messages:z.array(z.unknown())});
 const restoreCommit=z.object({surfaceId:z.string(),title:z.unknown().optional(),at:z.string(),changes:z.array(z.string()).optional()});
 /** One A2UI message's operation body, read as `(m.createSurface??m.updateComponents??m.updateDataModel??m.deleteSurface)`. */
 const operation=(m:unknown)=>prop(m,'createSurface')??prop(m,'updateComponents')??prop(m,'updateDataModel')??prop(m,'deleteSurface');
-const REPLY_REFUSED='exosurface-reply-refused',REPLY_MISS='exosurface-reply-miss',REFUSALS=2;
-const REFUSAL='Your words were not shown: the person sees only the page. Answer through update_exosurface, or end with no words if nothing needs showing.';
-// The second look at a changed page's closing words (E11, #315 option A): sent once, on facts alone (no judge of the words).
-const REMARK_RETURNED='exosurface-remark-returned';
-const REMARK='You changed the page and ended with words, which show under the page title as your remark. If the page already says them, end now with no words. Otherwise end with only what the page cannot show.';
+// Session entries for Exo's endings: sent back, by why (turn-rules.ts), and words shown as a last resort.
+const RETURNED={'words-only':'exosurface-reply-refused','page-changed':'exosurface-remark-returned'} as const,REPLY_MISS='exosurface-reply-miss';
 export const OMITTED='Legacy: layout JSON kept out of conversation history; this call was applied.';
 export default function workspace(pi:ExtensionAPI){
  assertDeployment();
@@ -101,24 +98,18 @@ export default function workspace(pi:ExtensionAPI){
   if(result.delta){result.delta=accepted(pages.propose({source:'observer',delta:result.delta})).commit.delta;entries.push({type:'custom',customType:COMMIT,data:{runId:turn.status.id,source:'generic-observer',delta:result.delta}});}
   entries.push({type:'custom',customType:OBS_RUN,data:result});return{entries};
  });
- // Exo answers through the page (spec pages-and-activity E11): an activity that would end with words and no page drawn or
- // edited goes back to Exo, at most REFUSALS times; the next such ending shows as a last resort, recorded as a miss. Code
- // only: a successful update_exosurface with cards counts as a page change, nothing else does. An activity that changed a
- // page and would end with words goes back once (remarked); whatever it then ends with shows as Exo's remark (E8).
- let refusals=0,pageChanged=false,remarked=false;
- // Reset once the activity has settled: a continuation starts another agent run (agent_start) inside the same activity.
- pi.on('agent_settled',()=>{refusals=0;pageChanged=false;remarked=false;});
- pi.on('message_end',e=>{const m=e.message;if(m.role==='toolResult'&&m.toolName===SURFACE_UPDATE&&!m.isError&&((m.details as {cards?:unknown[]}|undefined)?.cards?.length??0)>0)pageChanged=true;});
+ // Settled only once the whole activity is: a continuation starts another agent run (agent_start) inside the same activity.
+ pi.on('agent_settled',()=>{rules.settled();});
+ // turn-rules.ts decides whether an ending goes back; only a completed one that no other extension continues is asked about.
  pi.on('agent_before_settle',e=>{
+  if(e.outcome!=='completed'||e.continue)return;
   const last=e.context.contextMessages.at(-1);
-  const words=last?.role==='assistant'?last.content.filter(c=>c.type==='text').map(c=>c.text).join('').trim():'';
-  if(e.outcome!=='completed'||e.continue||!words)return;
-  if(pageChanged){if(remarked)return;remarked=true;pi.sendMessage({customType:REMARK_RETURNED,content:REMARK,display:false},{deliverAs:'followUp'});return{continue:true};}
+  const ending=rules.ending(last?.role==='assistant'?last.content.filter(c=>c.type==='text').map(c=>c.text).join(''):'');
+  if(ending.stands)return ending.missed===undefined?undefined:{entries:[...e.entries,{type:'custom',customType:REPLY_MISS,data:{refusals:ending.missed}}]};
   // The send-back goes as a message Pi announces (message_start/message_end), not as a boundary custom_message draft: a
   // draft is journaled and projected but never announced, so a context builder that records the run from message events
   // (OptChat) leaves it out and the continuation ends with Exo's own words, which Anthropic refuses as prefill (#305).
-  if(refusals<REFUSALS){refusals++;pi.sendMessage({customType:REPLY_REFUSED,content:REFUSAL,display:false},{deliverAs:'followUp'});return{continue:true};}
-  return{entries:[...e.entries,{type:'custom',customType:REPLY_MISS,data:{refusals}}]};
+  pi.sendMessage({customType:RETURNED[ending.because],content:ending.say,display:false},{deliverAs:'followUp'});return{continue:true};
  });
  pi.on('agent_settled',(_e,ctx)=>{
   if(!observerTurn)return;session=ctx.sessionManager;pages.reload(pages.state.epoch);writeHistory();const last=ctx.sessionManager.getBranch().filter(e=>e.type==='custom'&&e.customType===OBS_RUN).at(-1);observerStatus=statusOf(prop(prop(last,'data'),'status'))??observerStatus;if(observerStatus&&observerStatus.phase!=='Complete'&&!observerStatus.phase.startsWith('Failed'))observerStatus={...observerStatus,phase:'Failed — interrupted before final admission',error:'Opus stopped before the final observer boundary; no observer commit.'};observerTurn=null;observerId=null;clearPreview();materialize(ctx);
@@ -236,7 +227,7 @@ export default function workspace(pi:ExtensionAPI){
   // Exo's page change: Pi keeps it as this tool result, unless it failed.
   const change=commitOf({message:m,timestamp:new Date().toISOString()});
   if(m.toolName===OFFER&&!m.isError){offer=validateOffer(prop(m.details,'offer'));materialize(ctx);}
-  else if(change){const before=pages.state;pages.recorded(change);if(change.source==='checkpoint')writeHistory();else addHistory(before);materialize(ctx);clearPreview();}
+  else if(change){const before=pages.state;rules.saved(change);if(change.source==='checkpoint')writeHistory();else addHistory(before);materialize(ctx);clearPreview();}
   else if(m.toolName===UPDATE||m.toolName===SURFACE_UPDATE)clearPreview();
  });
  // Per-request canvas outline and its receipt live in workspace-frame.ts, loaded AFTER OptChat,
