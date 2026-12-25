@@ -19,7 +19,7 @@ try {
   const env = { HOME: home, PATH: process.env['PATH'], GOMAXPROCS: '2' };
   await run('pnpm', ['install', '--offline', '--frozen-lockfile', '--ignore-scripts'], { timeout: 60000 });
   for (const file of ['build.mjs','build-runtime.mjs']) await run(process.execPath, [file], { cwd, env, timeout: 30000 });
-  const result = await run(process.execPath, ['--experimental-transform-types','--test','--test-concurrency=2','--test-timeout=120000',
+  const result = await run(process.execPath, ['--test','--test-reporter=tap','--test-concurrency=2','--test-timeout=120000',
     'test/native-routing.test.ts','test/configured-main.test.ts','test/settings.test.ts','test/new-surface.test.ts'], { cwd, env, timeout: 240000 });
   report = result.stdout.split('\n').filter(line => /^(ok |# (routing|pass|fail)[: ])/.test(line)).join('\n');
 } catch (error) {

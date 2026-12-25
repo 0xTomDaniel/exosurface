@@ -56,5 +56,5 @@ for recipe in "${standards_steps[@]}"; do
 done
 
 step "typecheck" 300 pnpm run typecheck
-step "test" 900 node --experimental-transform-types --test --test-concurrency=2 --test-timeout=120000 "${files[@]}"
+step "test" 900 node --test --test-concurrency=2 --test-timeout=120000 "${files[@]}"
 echo "check: ok"
