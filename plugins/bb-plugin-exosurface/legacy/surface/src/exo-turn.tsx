@@ -9,29 +9,24 @@
 import {useCallback,useEffect,useState,type FormEvent,type KeyboardEvent} from 'react';
 import {createPortal} from 'react-dom';
 import {renderBlock} from './markdown';
-import {useScreenHost,type Turn} from './screen-host';
-import {FIRST_STEP} from '../../primary/src/first-step';
+import {useScreenHost} from './screen-host';
+import {exoWork} from './exo-work';
 
-// A send from the input refreshes the block of that thread at once (both are mounted in the same surface view).
+// A send from the input is told to the surface view it is mounted in.
 const sent=new Set<(threadId:string,text:string)=>void>();
 /** Calls `listener` on each send the host accepted from the input (not on a page press, a poll or a turn ending); returns the unsubscribe. */
 export function onSend(listener:(threadId:string,text:string)=>void){sent.add(listener);return()=>{sent.delete(listener);};}
 
-/** `page`: the page in view, whose own latest turn the block shows (#134); none, the thread's latest turn. */
+/** `page`: the page in view, whose own latest turn the block shows (#134); none, the thread's latest turn. What it shows, and an
+ *  accepted send or press until its turn ends: exo-work.ts. */
 export function ExoBlock({threadId,page}:{threadId:string|null;page?:string}){
- const host=useScreenHost();
- const[block,setBlock]=useState<Turn|null>(null),[error,setError]=useState('');
- useEffect(()=>{
-  setBlock(null);setError('');if(!threadId)return;
-  const turn=host.followTurn(threadId,page,{turn:now=>{setBlock(now);setError('');},failed:setError});
-  const onSent=(id:string,text:string)=>{if(id===threadId){setBlock({working:true,said:text,words:'',activity:FIRST_STEP});turn.refresh();}};
-  sent.add(onSent);
-  return()=>{turn.stop();sent.delete(onSent);};
- },[threadId,page,host]);
+ const host=useScreenHost(),work=threadId?exoWork(host,threadId):null,block=work?.now,error=block?.error,[,tick]=useState(0);
+ useEffect(()=>work?.listen({changed:()=>{tick(n=>n+1);}}),[work]);
+ useEffect(()=>{work?.show(page);},[work,page]);
  const[anchor,setAnchor]=useState<HTMLElement|null>(null),slot=useTitleSlot(anchor,page);
  return <section ref={setAnchor} aria-label="Exo" data-exo-block="" className="exo-block">
   {block?.said?<p data-exo-said="" className="exo-bubble">{block.said}</p>:null}
-  <div data-exo-reply="" className="exo-reply">{block?.working?<p role="status" aria-live="polite" className="exo-activity"><span className="exo-shimmer">{block.activity??FIRST_STEP}</span></p>
+  <div data-exo-reply="" className="exo-reply">{block?.working?<p role="status" aria-live="polite" className="exo-activity"><span className="exo-shimmer">{block.activity}</span></p>
    :block?.words&&!slot?<ClosingWords words={block.words}/>:null}</div>
   {!block?.working&&block?.words&&slot?createPortal(<ClosingWords words={block.words}/>,slot):null}
   {error&&<p role="alert" className="exo-alert">{error}</p>}
@@ -72,7 +67,7 @@ export function SurfaceInput({threadId,page}:{threadId:string|null;page?:string}
  const[text,setText]=useState(''),[sending,setSending]=useState(false),[error,setError]=useState('');
  const send=useCallback(async()=>{
   if(!threadId||sending||!text.trim())return;setSending(true);setError('');
-  try{await host.send(threadId,text,page);setText('');for(const listener of sent)listener(threadId,text);}
+  try{await exoWork(host,threadId).take(text,async()=>{await host.send(threadId,text,page);return true;},true);setText('');for(const listener of sent)listener(threadId,text);}
   catch(e){setError(String(e));}finally{setSending(false);}
  },[threadId,page,sending,text,host]);
  const submit=(e:FormEvent)=>{e.preventDefault();void send();};

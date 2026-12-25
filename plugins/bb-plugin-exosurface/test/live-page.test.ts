@@ -22,11 +22,11 @@ const wait = async (ms: number) => { mock.timers.tick(ms); await settle(); };
 /** A live page open on a surface with the pages "trip" (f1 to f18) and "list" (f1). */
 async function opened() {
   const memory = memoryHost('primary', validateSnapshot({ revision: 1, messages: [...page('trip', NAMES), ...page('list', ['f1'])] }));
-  let accepted = 0;
-  const live = new LivePage(memory.host, undefined, { changed: () => undefined, accepted: () => { accepted++; } });
+  let accepted = 0; const told: unknown[] = [];
+  const live = new LivePage(memory.host, undefined, { changed: () => { told.push([live.now.busy, live.now.turn?.said]); }, accepted: () => { accepted++; } });
   await settle();
   const data = (id: string) => required(live.now.view.processor.getSurfaces().get(id), `page ${id}`).dataModel;
-  return { memory, live, accepted: () => accepted, type: (id: string, name: string, value: string) => { data(id).set(`/${name}`, value); }, shown: (id: string, name: string): unknown => data(id).get(`/${name}`),
+  return { memory, live, told, accepted: () => accepted, type: (id: string, name: string, value: string) => { data(id).set(`/${name}`, value); }, shown: (id: string, name: string): unknown => data(id).get(`/${name}`),
     /** Each save the host got: its revision, page and fields. */
     saves: () => memory.calls.flatMap(c => c.act === 'edit' ? [[c.revision, c.surfaceId, c.updates.map(u => u.path.slice(1))]] : []) };
 }
@@ -86,8 +86,9 @@ void test('one press at a time on the revision shown; a refusal is told in the h
   assert.deepEqual([t.memory.calls.length, t.live.now.error, t.live.now.busy, t.accepted()], [1, 'Error: Exo is not here', false, 0]);
   await t.live.press(PRESS);
   assert.deepEqual([t.memory.calls[1], t.live.now.error, t.accepted()], [{ act: 'press', revision: 1, action: PRESS }, '', 1]);
+  t.memory.ends(''); await settle();
   await t.live.keep('list'); await settle();
-  assert.deepEqual([t.memory.refreshes, t.live.now.view.committed?.kept], [1, ['list']]);
+  assert.deepEqual([t.memory.refreshes, t.live.now.view.committed?.kept], [2, ['list']], 'the page asked for as the press\'s turn ended, and after Keep');
 });
 
 void test('a failure to follow is told until the next state; once closed nothing is saved or heard', async () => {
@@ -102,4 +103,40 @@ void test('a failure to follow is told until the next state; once closed nothing
   release(); await pressed;
   await wait(5000);
   assert.deepEqual([t.memory.calls.map(c => c.act), t.memory.followed], [['press'], 0]);
+});
+
+// #416 (pages-and-activity#acceptance-press-to-top): an accepted press carries the working state itself, until its turn ends.
+const working = (t: Awaited<ReturnType<typeof opened>>) => { const { busy, turn } = t.live.now; return [busy, turn?.working, turn?.said, turn?.words]; };
+
+void test('pages-and-activity#acceptance-press-to-top: an accepted press shows its label as working, the page busy, until the turn it started ends', async () => {
+  const t = await opened(); t.memory.waits = true;
+  t.memory.starts('hello'); t.memory.ends('Hello Ada.');
+  await t.live.press(PRESS); await settle();
+  assert.deepEqual(working(t), [true, true, 'book', ''], 'before the turn starts');
+  t.memory.push(); t.memory.does({});
+  assert.deepEqual(working(t), [true, true, 'book', ''], 'the host still shows the earlier turn');
+  t.memory.starts('book');
+  assert.deepEqual(working(t), [true, true, 'book', '']);
+  t.memory.ends('Booked.'); await settle();
+  assert.deepEqual(working(t), [false, false, 'book', 'Booked.']);
+});
+
+void test('pages-and-activity#acceptance-press-to-top: each host update tells the screen once, with the new state; a turn told idle for 30 s without the press\'s own ends it, a newer turn still shows', async () => {
+  const t = await opened(), { live: screen, told } = t; t.memory.waits = true; told.length = 0;
+  t.memory.state.streaming = true; t.memory.push();
+  assert.deepEqual(told.splice(0), [[true, '']], 'the pages say Exo works');
+  t.memory.state.streaming = false; t.memory.push();
+  assert.deepEqual(told.splice(0), [[false, '']]);
+  await screen.press(PRESS); t.memory.starts('book'); t.memory.ends('Booked.'); await settle(); told.length = 0;
+  t.memory.starts('hello');
+  assert.deepEqual(told.splice(0), [[true, 'hello']], 'the turn told');
+  t.memory.ends('Hello Ada.');
+  assert.deepEqual(told.splice(0), [[false, 'hello']]);
+  await screen.press(PRESS); await settle();
+  await wait(29999);
+  assert.deepEqual([screen.now.busy, screen.now.turn?.said], [true, 'book']);
+  await wait(1);
+  assert.deepEqual([screen.now.busy, screen.now.turn?.said, screen.now.turn?.words, screen.now.turn?.error], [false, 'hello', 'Hello Ada.', 'Exo has not started.']);
+  t.memory.starts('book');
+  assert.deepEqual([screen.now.busy, screen.now.turn?.said, screen.now.turn?.error], [true, 'book', '']);
 });
