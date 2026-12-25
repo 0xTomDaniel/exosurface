@@ -22,7 +22,7 @@ import {OBS_RUN,type Route,type ObserverStatus} from '../observer/stream.ts';
 import {DocumentObserverTurn as ObserverTurn} from '../observer/document-turn.ts';
 import {checkUpdateArguments,OP_WORDS} from '../../../src/update-arguments.ts';
 import {PRESS_ENTRY,type PressEntry} from './press-line.ts';
-import type {CanvasData,CanvasRestore} from './canvas-client.ts';
+import type {CanvasData} from './canvas-client.ts';
 import {turnCommits,turnSchema} from './persons-turn.ts';
 // The Pi session branch and command arguments, read through typed shapes. A message entry's message, or none.
 const messageOf=(e:SessionEntry|undefined)=>e&&'message' in e?e.message:undefined;
@@ -34,7 +34,6 @@ const statusOf=(v:unknown)=>{if(v===undefined||v===null)return null;if(!isStatus
 const observerModeShape=z.object({id:z.string(),route,surfaceId:z.string()});const isObserverMode=(v:unknown):v is ObserverMode=>observerModeShape.safeParse(v).success;
 const update=z.object({path:z.string(),value:z.unknown().optional()});
 const canvasDataShape=z.object({revision:z.number(),surfaceId:z.string(),updates:z.array(update),mutationId:z.string(),source:z.enum(['edit','press']),keep:z.literal(true).optional()});const isCanvasData=(v:unknown):v is CanvasData=>canvasDataShape.safeParse(v).success;
-const canvasRestoreShape=z.object({surfaceId:z.string(),revision:z.number().int(),updates:z.array(update).max(16),mutationId:z.string().regex(/^[0-9a-f-]{36}$/),announced:z.boolean().optional()});const isCanvasRestore=(v:unknown):v is CanvasRestore=>canvasRestoreShape.safeParse(v).success;
 const replayArgs=z.object({runId:z.string(),baseRevision:z.number(),sourceEntryId:z.string(),sourceSha256:z.string()});
 const armArgs=z.object({runId:z.string(),route:z.enum(['sidecar','direct','off']),baseRevision:z.number()});
 // COMMIT entries' data as the person's edits and bring-backs write it.
@@ -222,32 +221,14 @@ export default function workspace(pi:ExtensionAPI){
   if(!ctx.isIdle()||!pages.state.snapshot)throw Error('Idle clone with pages required');const r:unknown=JSON.parse(args);if(!isCanvasData(r))throw Error('Invalid page edit. Nothing was changed or sent.');
   commit(r);materialize(ctx);
  }});
- // A press's button label beside its press line, and the page a send or press came from (press-line.ts), journaled just
- // before its message; no model call.
- pi.registerCommand('workspace-press',{description:'Journal the pressed button\'s label and the page a send or press came from beside its message; no model call',handler:async(args,ctx)=>{
-  const r:unknown=JSON.parse(args),line=prop(r,'line'),label=prop(r,'label'),optional=(v:unknown):v is string|undefined=>v===undefined||typeof v==='string';if(typeof line!=='string'||!optional(label)||!optional(prop(r,'page')))throw Error('Invalid press');
-  if(!ctx.isIdle())throw Error('Idle Exo required');
-  const from=prop(r,'page');
-  // Kept as the stage even when it is in view only for being the newest page, so it stays in view when a newer one is drawn.
-  if(typeof from==='string'&&pages.state.snapshot?.layout?.focus!==from){commit({stage:from});materialize(ctx);}
-  pi.appendEntry<PressEntry>(PRESS_ENTRY,{...(label!==undefined?{label}:{}),line,...(typeof from==='string'?{page:from}:{})});
- }});
- // A person's whole turn (persons-turn.ts), just before its message: its page changes, all decided before the first is kept,
- // then the page its input came from and a press's button label (press-line.ts); no model call.
+ // A person's whole turn, just before its message, if any (persons-turn.ts); its message's entry: press-line.ts. No model call.
  pi.registerCommand('workspace-turn',{description:'Keep the page changes of a person\'s turn and journal the page its message came from; no model call',handler:(args,ctx)=>{
-  const turn=turnSchema.parse(JSON.parse(args)),{text,page,press}=turn.input;if(!ctx.isIdle())throw Error('Idle Exo required');
+  const turn=turnSchema.parse(JSON.parse(args)),{input}=turn;if(!ctx.isIdle())throw Error('Idle Exo required');
   const before=pages.state,store=sessionCommits(pi,()=>ctx.sessionManager.getBranch()),commits=turnCommits(before,turn);
   for(const made of commits){store.append(made);pages.recorded(made);}
   if(commits.length){addHistory(before);materialize(ctx);}
-  pi.appendEntry<PressEntry>(PRESS_ENTRY,{...(press?{label:press.label}:{}),line:text,...(page!==undefined?{page}:{})});
+  if(input){const {text,page,press}=input;pi.appendEntry<PressEntry>(PRESS_ENTRY,{...(press?{label:press.label}:{}),line:text,...(page!==undefined?{page}:{})});}
   return Promise.resolve();
- }});
- // Bring back an earlier surface version (the person edited it or pressed one of its buttons): code commits
- // it as the current version on stage, with their edits; Exo hears about it with the next turn.
- pi.registerCommand('workspace-restore',{description:'Bring back an earlier surface version as current (shared state); no model call',handler:async(args,ctx)=>{
-  if(!ctx.isIdle())throw Error('Idle clone required');const r:unknown=JSON.parse(args);
-  if(!isCanvasRestore(r))throw Error('Invalid bring-back');
-  commit({restore:r});materialize(ctx);
  }});
  pi.on('message_end',(e,ctx)=>{
   const m=e.message;if(m.role==='assistant'&&m.stopReason==='stop')observerTurn?.sourceComplete();if(m.role!=='toolResult')return;

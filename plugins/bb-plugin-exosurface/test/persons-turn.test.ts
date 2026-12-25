@@ -1,9 +1,10 @@
-// #408, #409, seam `PersonsTurn (over an in-memory TurnHost)`: a message the person sends and a button they press. What goes in and
-// what is refused: legacy/surface/src/persons-turn.ts. The host here keeps its pages in memory
-// (test/commit-stores.ts) and starts Exo by noting what Exo was given; BB's own host is driven in test/sent-page.test.ts and
-// test/pressed-page.test.ts.
+// #408, #409, #410, seam `PersonsTurn (over an in-memory TurnHost)`: a message the person sends, a button they press and an
+// earlier version they bring back. What goes in and what is refused: legacy/surface/src/persons-turn.ts. The host here
+// keeps its pages in memory (test/commit-stores.ts) and starts Exo by noting what Exo was given; BB's own host is driven in
+// test/sent-page.test.ts, test/pressed-page.test.ts and test/sent-pill.test.ts.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { randomUUID } from 'node:crypto';
 import { memoryStore } from './commit-stores.ts';
 import { openPages } from '../legacy/surface/src/pages.ts';
 import { personsTurn, turnCommits, type Turn, type TurnHost } from '../legacy/surface/src/persons-turn.ts';
@@ -11,17 +12,17 @@ import { personsTurn, turnCommits, type Turn, type TurnHost } from '../legacy/su
 /** One surface with the pages plum, then pear, drawn by Exo: pear is on stage. `fail`: Exo's start fails after the pages were kept. `meanwhile`: runs once,
  *  between a turn being decided and the host taking it. */
 function surface() {
-  const store = memoryStore(), pages = openPages(store), given: Turn['input'][] = [];
+  const store = memoryStore(), pages = openPages(store), given: NonNullable<Turn['input']>[] = [];
   const exo: { doing: 'ready' | 'working' | 'drawing'; fail?: string; meanwhile?: () => void } = { doing: 'ready' };
   const host: TurnHost = {
     now: () => ({ pages: pages.state, exo: exo.doing }),
     async start(_surface, turn) {
       await Promise.resolve();
       exo.meanwhile?.(); delete exo.meanwhile;
-      if (exo.doing === 'working' && turn.input.page !== undefined) return 'busy';
+      if (exo.doing === 'working' && (!turn.input || turn.input.page !== undefined)) return 'busy';
       for (const commit of turnCommits(pages.state, turn)) { store.append(commit); pages.recorded(commit); }
       if (exo.fail !== undefined) throw new Error(exo.fail);
-      given.push(turn.input); exo.doing = 'working';
+      if (turn.input) { given.push(turn.input); exo.doing = 'working'; }
       return 'started';
     },
   };
@@ -34,7 +35,9 @@ function surface() {
     return turns.press('home', { id, revision, action: { name: button, surfaceId: 'trip', sourceComponentId: button, timestamp: '2026-12-25T00:00:00.000Z', context }, ...(from ? { from: { surfaceId: 'trip', ...from } } : {}) });
   };
   for (const ref of ['plum', 'pear']) draw(`- region "The ${ref} plan" [ref=${ref}]:\n  - heading "The ${ref} plan" [ref=title]`, ref);
-  return { draw, press, exo, given, state: () => ({ revision: pages.state.revision, stage: pages.state.stage }), read: () => pages.read('trip'), send: (text: string, page?: string) => turns.send('home', { id: `act-${String(++sent)}`, text, ...(page === undefined ? {} : { page }) }) };
+  /** The trip page as revision `revision` made it, back with edits and no message. */
+  const bringBack = async (revision: number, ...updates: { path: string; value: unknown }[]) => turns.bringBack('home', { surfaceId: 'trip', revision, updates, mutationId: randomUUID() });
+  return { draw, press, bringBack, exo, given, state: () => ({ revision: pages.state.revision, stage: pages.state.stage }), read: () => pages.read('trip'), send: (text: string, page?: string) => turns.send('home', { id: `act-${String(++sent)}`, text, ...(page === undefined ? {} : { page }) }) };
 }
 
 void test('pages-and-activity#acceptance-exo-block-sent-page: a send puts the page it came from on stage and Exo is given both; from the page on stage nothing changes', async () => {
@@ -140,4 +143,17 @@ void test('page-messages#acceptance-earlier-version-opens: a press on an earlier
   s.exo.doing = 'ready'; s.exo.meanwhile = () => { s.draw('- region "The yew plan" [ref=yew]:\n  - heading "The yew plan" [ref=title]', 'yew'); };
   await assert.rejects(s.press('book', { who: 'Nell', where: 'Rome' }, from()), { message: 'stale_revision 9' });
   assert.deepEqual([s.state(), s.given.length], [{ revision: 8, stage: 'yew' }, 1]);
+});
+
+void test('page-messages#acceptance-earlier-version-opens: an earlier version comes back alone with the person\'s edits and Exo is given nothing, or it is refused with nothing changed', async () => {
+  const s = surface(); s.draw(TRIP, 'trip'); s.draw(TRIP.replace('Trip plan" [ref=title]', 'New trip plan" [ref=title]'), 'trip'); s.draw('- region "The fig plan" [ref=fig]:\n  - heading "The fig plan" [ref=title]', 'fig');
+  const before = s.read(), mary = { path: '/who', value: 'Mary' };
+  const refused = async (work: () => Promise<void>, message: string) => { await assert.rejects(work, { message }); assert.deepEqual([s.state(), s.given, s.read()], [{ revision: 5, stage: 'fig' }, [], before]); };
+  await refused(() => s.bringBack(0, mary), 'No version of trip at revision 0');
+  await refused(() => s.bringBack(3, mary, { path: '/other', value: 'x' }), 'Only offered inputs can be edited');
+  s.exo.doing = 'working'; await refused(() => s.bringBack(3, mary), 'Idle Exo with pages required');
+  s.exo.doing = 'ready';
+  await s.bringBack(3, mary);
+  assert.deepEqual([s.state(), s.given, s.exo.doing], [{ revision: 6, stage: 'trip' }, [], 'ready']);
+  assert.match(s.read(), /heading "Trip plan"[^]*Mary[^]*Rome/);
 });
