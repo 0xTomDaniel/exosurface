@@ -40,10 +40,11 @@ void test('conversation-memory#acceptance-context-focus: another process reads t
   const home = join(f.root, 'elsewhere'), pages = openPages(memoryStore([CHECKPOINT]));
   const same = (earlier: object) => {
     leave(home, pages);
-    const { snapshot, revision, epoch, updates, versions } = pages.state;
-    assert.deepEqual(elsewhere(home), JSON.parse(JSON.stringify({ snapshot, revision, epoch, updates, versions, earlier, observer: facts.observer, composition: facts.composition })));
+    const { snapshot, revision, stage, epoch, updates, versions } = pages.state;
+    assert.deepEqual(elsewhere(home), JSON.parse(JSON.stringify({ snapshot, revision, stage, epoch, updates, versions, earlier, observer: facts.observer, composition: facts.composition })));
   };
-  assert.deepEqual(elsewhere(home), { snapshot: null, revision: 0, epoch: 'legacy', updates: [], versions: [], observer: null }, 'no page written yet');
+  assert.equal(pages.state.stage, 'trip', 'no page named on stage: the newest');
+  assert.deepEqual(elsewhere(home), { snapshot: null, revision: 0, stage: null, epoch: 'legacy', updates: [], versions: [], observer: null }, 'no page written yet');
   same({ count: 0, recent: [] });
   commit(pages, { delta: { messages: draw('fig', 'Fig plan') }, cards: [{ surface: 'fig', action: 'drew' }] });
   same({ count: 0, recent: [] });
