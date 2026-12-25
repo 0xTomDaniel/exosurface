@@ -12,8 +12,8 @@ let registrations=0,dispatch;const providers=[],services=[],signals=[];
 // Test transport only, not a substituted dependency/module or host behavior proof.
 const bb={providers:{register:p=>providers.push(p)},rpc:{register(){}},sdk:{threads:{}},
  background:{service:(name,value)=>services.push({name,value})},realtime:{publish:(...value)=>signals.push(value)},
- ui:{registerMentionProvider(){}},log:{warn(){}},experimental_hooks:{on(name,handler){assert.equal(name,'message.dispatch');assert.equal(dispatch,undefined,'BB permits one hook per plugin');registrations++;dispatch=handler;}}};
-register(bb);assert.equal(registrations,1);assert.deepEqual(providers.map(p=>p.id),['exo-spike']);assert.equal(services.length,2);
+ ui:{registerMentionProvider(){}},log:{warn(){}},events:{on:()=>undefined},experimental_hooks:{on(name,handler){assert.equal(name,'message.dispatch');assert.equal(dispatch,undefined,'BB permits one hook per plugin');registrations++;dispatch=handler;}}};
+register(bb);assert.equal(registrations,1);assert.deepEqual(providers.map(p=>p.id),['exo-spike']);assert.equal(services.length,3);
 assert.equal(typeof dispatch,'function');
 const state=join(home,'.exo-bb-spike'),write=(file,data)=>{mkdirSync(join(file,'..'),{recursive:true});writeFileSync(file,JSON.stringify(data));};
 const context=(overrides={})=>({...overrides,attempt:overrides.attempt??'start-turn',thread:{id:'fixture-child',providerId:'exo-spike',parentThreadId:null,...overrides.thread},input:{text:'hello',...overrides.input}});
@@ -31,7 +31,7 @@ try{
  await new Promise(r=>socket.listen(join(state,'owner/rpc.sock'),r));
  // Primary reject must short-circuit before surface's pending restore.
  assert.equal((await dispatch(context({thread:{id:'fixture-child',providerId:'exo-spike',parentThreadId:'fixture-parent'},input:{text:'/exosurface-new-surface'}}))).action,'reject');assert.ok(existsSync(pending));assert.equal(requests.length,0);cases++;
- assert.deepEqual(await dispatch(context({attempt:'start-turn'})),{action:'proceed'});assert.ok(!existsSync(pending));assert.equal(requests.length,1);assert.equal(requests[0].type,'canvas-restore');assert.equal(requests[0].threadId,'fixture-child');assert.deepEqual(requests[0].request.updates,[]);cases++;
+ assert.deepEqual(await dispatch(context({attempt:'start-turn'})),{action:'proceed'});assert.ok(!existsSync(pending));assert.equal(requests.length,1);assert.equal(requests[0].type,'canvas-turn');assert.equal(requests[0].threadId,'fixture-child');assert.deepEqual(requests[0].request.bringBack.updates,[]);cases++;
  // Surface's existing owner-error handling remains local to that handler, not composition.
  await new Promise(r=>socket.close(r));socket=null;write(pending,value);
  assert.deepEqual(await dispatch(context({attempt:'start-turn'})),{action:'proceed'});assert.ok(existsSync(pending));cases++;

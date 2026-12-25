@@ -16,7 +16,8 @@ import { FIRST_STEP } from './src/first-step.ts';
 import { validatePrompt } from '../../src/input.ts';
 import { existsSync } from 'node:fs';
 import { randomUUID } from 'node:crypto';
-import { pressViaOwner } from '../surface/src/canvas-client.ts';
+import { personsTurn } from '../surface/src/persons-turn.ts';
+import { turnHost } from './src/turn-host.ts';
 // Logged once per process: the namer runs in the primary Pi agent folder (callNamer, an OAuth credential there).
 let namerInPrimaryLogged = false;
 // The home thread pointer (canonical-fresh.ts) and the admitted initialization candidate (canonical-control.ts).
@@ -30,8 +31,9 @@ export const rpcContract = defineRpcContract({
   overview: { input: z.null(), output: z.object({ threads: z.array(z.object({ id: z.string(), title: z.string().nullable(), status: z.string(), parentThreadId: z.string().nullable(), profile: z.string().nullable(), ready: z.boolean(), model: z.string().nullable(), commands: z.array(z.string()), feedback: z.object({ statuses: z.record(z.string(), z.string()), notifications: z.array(z.object({ id: z.string(), text: z.string(), type: z.string() })) }), children: z.array(z.object({ id: z.string(), state: z.string(), report: z.string().nullable() })) })) }) },
   thread_bind: { input: z.object({ threadId: z.string().regex(/^[a-zA-Z0-9_-]{1,80}$/) }).strict(), output: z.object({ threadId: z.string(), profile: z.string() }) },
   // The surface view's Exo block and input (#69, #79): the person's latest message (said) and Exo's words from that turn,
-  // and a send from the input. With `page`, the page in view: that page's own latest turn (#134).
-  exo_block: { input: z.object({ threadId: z.string(), page: z.string().optional() }).strict(), output: z.object({ working: z.boolean(), said: z.string(), words: z.string(), activity: z.string().optional() }) },
+  // and a send from the input. With `page`, the page in view: that page's own latest turn (#134). `messageId`: the person's
+  // latest message in the thread's journal, whatever the page (#418); null, none yet.
+  exo_block: { input: z.object({ threadId: z.string(), page: z.string().optional() }).strict(), output: z.object({ working: z.boolean(), said: z.string(), words: z.string(), activity: z.string().optional(), messageId: z.string().nullable() }) },
   // `page`: the page in view the send came from, journaled beside the message (spec E10).
   exo_send: { input: z.object({ threadId: z.string(), text: z.string(), page: z.string().optional() }).strict(), output: z.object({ sent: z.literal(true) }) },
   // The sidebar's surfaces (spec N1, #68: Home and a flat list only): Home (the primary thread) first, then every other,
@@ -131,7 +133,7 @@ export default function plugin(bb: BbPluginApi, registerRpc = bb.rpc.register.bi
   bb.events.on('thread.idle', ({ thread }) => { void nameSurface(thread.id); });
   // A turn Exo finished is activity (spec N9): the sidebar reads the list again, its order by last activity.
   bb.events.on('thread.idle', ({ thread }) => { if (thread.providerId === 'exo-spike') bb.realtime.publish('surface-activity', { threadId: thread.id }); });
-  const awaiting = new Map<string, { entry: string | null; text: string }>(); // thread -> its latest person's entry when the input sent, and what it sent
+  const { host, waiting } = turnHost(bb), turns = personsTurn(host);
   registerRpc(rpcContract, {
     canonical_setup_status: async () => { const journal = setupStatus(HOME); return { stage: journal?.stage ?? 'unconfigured', operationId: journal?.request.operationId ?? null, projectId: journal?.request.projectId ?? null, threadId: journal?.threadId ?? null, nativeDispatchAllowed: setup.nativeDispatchAllowed, initializationAvailable: setupPorts?.nativeDispatchAllowed ?? true, releaseReady: false as const, defaults: { vault: journal?.request.vault ?? local('vault'), piCli: journal?.request.piCli ?? local('piCli'), optchat: journal?.request.optchat ?? local('optchat') } }; },
     canonical_setup_projects: async () => (await bb.sdk.projects.list({ includePersonal: true })).map(project => ({ id: project.id, name: project.name })),
@@ -153,36 +155,26 @@ export default function plugin(bb: BbPluginApi, registerRpc = bb.rpc.register.bi
       if ((await bb.sdk.threads.get({ threadId })).providerId !== 'exo-spike') throw new Error('Only an Exo thread can be bound');
       return bindThread(threadId);
     },
-    // Exo is working from a send until the thread's journal holds a newer message from the person and Exo's reply to it,
-    // and the owner's turn has ended (Pi journals before the owner reports the turn running); while it works, the block shows that and none of the previous turn's words.
+    // Exo is working from a send until its turn is over (turn-host.ts), and while the owner's turn runs; while it works, the
+    // block shows that and none of the previous turn's words.
     exo_block: async ({ threadId, page }) => {
       // The owner's state before the journal: Pi journals a turn's end before the owner settles it, so a turn ending between
       // the two reads never shows as sent and not yet started (the first step again).
       const owner = ownerTurn(threadId);
-      const latest = latestTurn(sessionOf(threadId)), turn = page === undefined ? latest : latestTurn(sessionOf(threadId), page), sent = awaiting.get(threadId);
-      if (sent !== undefined && sent.entry !== latest.userEntry && latest.ended) awaiting.delete(threadId);
-      const working = awaiting.has(threadId) || owner.working;
+      const latest = latestTurn(sessionOf(threadId)), turn = page === undefined ? latest : latestTurn(sessionOf(threadId), page), sent = waiting(threadId, [owner, latest]);
+      const working = sent !== undefined || owner.working;
       // While it works, the one line of what Exo is doing right now (E9): the words it last wrote while working in the turn
       // the journal holds as running, else the owner's line, else (sent, the owner's turn not yet started) the turn's first
       // step; never after the turn ends.
-      const running = !latest.ended && sent?.entry !== latest.userEntry ? latest.interim : undefined;
+      const running = !latest.ended && sent?.turn.entry !== latest.userEntry ? latest.interim : undefined;
       const activity = working ? running ?? owner.activity ?? FIRST_STEP : undefined;
       // Until the journal holds the message just sent, the person's latest message is the one the input sent.
-      return { working, said: awaiting.get(threadId)?.text ?? turn.said, words: working ? '' : turn.words, ...(activity ? { activity } : {}) };
+      return { working, said: sent?.text ?? turn.said, words: working ? '' : turn.words, ...(activity ? { activity } : {}), messageId: latest.userEntry };
     },
     exo_send: async ({ threadId, text, page }) => {
       validatePrompt(text);
       if ((await bb.sdk.threads.get({ threadId })).providerId !== 'exo-spike' || bindingSchema.optional().parse(binding(threadId))?.runtimeKind !== 'canonical') throw new Error('Only an Exo surface thread takes a send from its input');
-      // Commit the captured initiating page before dispatch, so the native outline and the immutable origin agree.
-      // A failed promotion must not silently send against another page's context. A send with no page, or one while Exo
-      // works (the owner takes no page command then), still goes as before: its turn is read by the page on stage.
-      await pressViaOwner(threadId, { line: text, ...(page !== undefined ? { page } : {}), mutationId: randomUUID() }, HOME).catch((e: unknown) => {
-        if (page !== undefined && !ownerTurn(threadId).working && !awaiting.has(threadId)) throw e;
-        bb.log.warn(`Surface ${threadId}: the page of a send was not journaled: ${e instanceof Error ? e.message : String(e)}`);
-      });
-      awaiting.set(threadId, { entry: latestTurn(sessionOf(threadId)).userEntry, text });
-      try { await bb.sdk.threads.send({ threadId, input: [{ type: 'text', text, mentions: [] }], mode: 'auto' }); }
-      catch (e) { awaiting.delete(threadId); throw e; }
+      await turns.send(threadId, { id: randomUUID(), text, page });
       // A send alone moves its surface up in the sidebar (N9), before Exo's turn ends.
       bb.realtime.publish('surface-activity', { threadId });
       return { sent: true as const };

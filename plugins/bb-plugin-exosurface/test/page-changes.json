@@ -1317,7 +1317,7 @@
     "value": "Submitted value outside offered input contract",
     "empty": "Invalid page edit. Nothing was changed or sent.",
     "keep": "Invalid Keep",
-    "send": "Owner request failed; native owner/state and session evidence must be checked"
+    "send": "The initiating page must be brought back before sending"
    },
    "answer": {
     "threadId": "primary",

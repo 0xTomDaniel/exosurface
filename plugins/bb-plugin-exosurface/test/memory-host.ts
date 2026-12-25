@@ -27,7 +27,7 @@ export function memoryHost(threadId: string, first: Snapshot) {
     if (reason !== undefined) throw new Error(reason);
   };
   // The surface's latest turn, whichever page is in view.
-  let turn: Turn = { working: false, said: '', words: '', messageId: null }, waits = false, messages = 0;
+  let turn: Turn = { working: false, said: '', words: '', messageId: null }, waits = false, messages = 0, asked = Promise.resolve();
   const does = (next: Partial<Turn>) => { turn = { ...turn, ...next }; };
   const starts = (said: string) => { does({ working: true, said, words: '', messageId: `message-${String(++messages)}` }); };
   const turnFollows = new Set<TurnFollow>();
@@ -44,7 +44,7 @@ export function memoryHost(threadId: string, first: Snapshot) {
       ask();
       return { refresh: ask, stop() { turnFollows.delete(follow); } };
     },
-    turn: () => Promise.resolve(turn),
+    turn: () => { const now = turn; return asked.then(() => now); },
     async send(_thread, text, page) { await taken({ act: 'send', text, ...(page ? { page } : {}) }); if (!waits) starts(text); },
     async press(_thread, revision, action) { await taken({ act: 'press', revision, action }); if (!waits) starts(pressedLabel(state.workspace, action)); return true; },
     async edit(_thread, revision, change) {
@@ -81,6 +81,8 @@ export function memoryHost(threadId: string, first: Snapshot) {
     does(next: Partial<Turn>) { does(next); turnFollows.forEach(([, , on]) => { on.turn(turn); }); },
     fail(message: string) { follows.forEach(([, , on]) => { on.failed(message); }); },
     refuse(reason: string) { reasons.push(reason); },
+    /** What Exo does now, asked once, is still told as it was then, but only when released. */
+    late() { let release: () => void = () => undefined; asked = new Promise(r => { release = r; }); return () => { release(); }; },
     hold() { let release: () => void = () => undefined; gate = new Promise(r => { release = r; }); return () => { release(); }; },
   };
 }

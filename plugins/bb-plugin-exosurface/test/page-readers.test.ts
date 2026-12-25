@@ -2,7 +2,8 @@
 // other processes, byte for byte after each kind of change (ids and times normalised, nothing else), and what each reader
 // answers from them: the BB server (workspace, surfaceAt), the outline in Exo's request and the owner's page commands; also
 // with the file missing, of another session, or with no epoch. Driven through the live entry points (test/mock-bb.ts).
-// test/page-readers.json was recorded from the code before #391 (272de83), never from the code under test:
+// test/page-readers.json was recorded from the code before #391 (272de83), never from the code under test,
+// but for the owner's refusals of a page not on the surface: #410 removed the command that gave them, a turn's words stand there.
 // PAGE_READERS_OUT=<file> writes this run's recording beside, to compare two commits.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -86,9 +87,9 @@ async function record() {
       await ended(() => { host.send('primary', 'quiet: what now'); });
       const { outline } = await answers();
       const typed = await command('canvas-data', { source: 'edit', revision: at + 1, surfaceId: 'old', updates: [], keep: true, mutationId: randomUUID() });
-      const absent = await command('canvas-press', { line: 'nowhere', page: 'absent' });
+      const absent = await command('canvas-turn', { id: randomUUID(), input: { text: 'nowhere', page: 'absent' } });
       // The page already on stage: nothing to commit, so the owner's check after the press reads the file as it was put.
-      const here = put === noEpoch ? undefined : await command('canvas-press', { line: 'here', page: 'old' });
+      const here = put === noEpoch ? undefined : await command('canvas-turn', { id: randomUUID(), input: { text: 'here', page: 'old' } });
       steps.push({ step, ...first, outline, owner: { typed, absent, ...(here === undefined ? {} : { here }) } }); writeFileSync(latest, text);
     };
     await odd('the file is missing', () => { rmSync(latest); });

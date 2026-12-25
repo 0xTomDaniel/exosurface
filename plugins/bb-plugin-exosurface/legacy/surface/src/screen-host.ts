@@ -38,10 +38,10 @@ export interface ScreenHost{
 export interface Following{refresh():void;stop():void}
 export interface PageNow{threadId:string|null;ready:boolean;streaming:boolean;delivery:Delivery}
 /** The person's latest message, and Exo's answer to it: while it works one line of what it does, then the words it ended with.
- *  `messageId`: the thread's latest message from the person, whichever page is asked about; null, none yet; absent, the host does
- *  not say. While an accepted act waits for its turn it is still the message before; a host that knows it waits says `working`, with
- *  the act's own `said`, and stops saying so when no turn will start. */
-export interface Turn{working:boolean;said:string;words:string;activity?:string|undefined;messageId?:string|null|undefined}
+ *  `messageId`: the thread's latest message from the person, whichever page is asked about; null, none yet. While an accepted act
+ *  waits for its turn it is still the message before; a host that knows a sent message waits says `working`, with its text as
+ *  `said`, and stops saying so when no turn will start. */
+export interface Turn{working:boolean;said:string;words:string;activity?:string|undefined;messageId:string|null}
 export interface PageEdit{surfaceId:string;updates:{path:string;value:unknown}[];keep?:true}
 export interface Named{threadId:string;title:string}
 export interface SurfaceRow extends Named{home:boolean}

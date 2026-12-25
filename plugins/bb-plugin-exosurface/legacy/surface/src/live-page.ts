@@ -26,7 +26,7 @@ export class LivePage{
     this.changed();},
    failed:message=>{this.error=message;this.on.changed();}});
  }
- get now(){return {view:this.view,threadId:this.state?.threadId??null,ready:this.state?.ready??false,busy:this.busy,error:this.error,turn:this.work?.now};}
+ get now(){return {view:this.view,threadId:this.state?.threadId??null,ready:this.state?.ready??false,busy:this.busy,error:this.error};}
  private get busy(){return this.acting||!!this.work?.now.working||!!this.view.preview||!!this.view.committed?.incomplete;}
  refresh(){this.following.refresh();}
  close(){this.closed=true;clearTimeout(this.quiet);this.unlisten?.();this.following.stop();this.view.dispose();}
@@ -53,9 +53,9 @@ export class LivePage{
  /** Follows Exo's work on the surface the pages are of. */
  private join(threadId:string|null){
   if(threadId===(this.work?.threadId??null))return;
-  this.unlisten?.();this.work=threadId===null?null:exoWork(this.host,threadId);
+  this.unlisten?.();this.work=threadId===null?null:exoWork(this.host,threadId);this.worked=!!this.work?.now.working;
   this.unlisten=this.work?.listen({behind:()=>{this.refresh();},changed:()=>{
-   const working=!!this.work?.now.working;if(working!==this.worked){this.worked=working;this.changed();}else if(!this.taking)this.on.changed();}});
+   const working=!!this.work?.now.working;if(working!==this.worked){this.worked=working;this.changed();}}});
  }
  /** Something changed: the quiet before a save starts over. */
  private changed(){

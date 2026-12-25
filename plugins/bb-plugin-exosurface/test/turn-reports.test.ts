@@ -1,7 +1,6 @@
 // #416 (spec pages-and-activity E4, E8, E9, F6): what the Exo tab shows of an accepted send or press for what BB may answer meanwhile:
 // late, of the turn before, of a turn too short to be seen, refused, of a turn that never starts or starts late. At the rendered Exo
-// tab: app.tsx in the SDK's app test runtime (test/app-render.ts) on a mocked clock. Stand-in: BB's rpc and realtime, whose exo_block
-// answers as #418 has it (`messageId`), or as before it. The same on the real path: test/turn-at-once.test.ts.
+// tab: app.tsx in the SDK's app test runtime (test/app-render.ts) on a mocked clock. Stand-in: BB's rpc and realtime. The same on the real path: test/turn-at-once.test.ts.
 import { test, after, afterEach, mock } from 'node:test';
 import assert from 'node:assert/strict';
 import { z } from 'zod';
@@ -23,7 +22,7 @@ const trip = (label = 'Book', revision = 1) => validateSnapshot({ revision, mess
   { version: '1.0', createSurface: { surfaceId: 'trip', catalogId: CATALOG } },
   { version: '1.0', updateComponents: { surfaceId: 'trip', components: [{ id: 'root', component: 'Column', children: ['book'] }, { id: 'label', component: 'Text', text: label }, { id: 'book', component: 'Button', child: 'label', action: { event: { name: 'book', context: {} } } }] } },
   { version: '1.0', updateDataModel: { surfaceId: 'trip', path: '/', value: {} } }] });
-interface Turn { working: boolean; said: string; words: string; activity?: string; messageId?: string | null | undefined }
+interface Turn { working: boolean; said: string; words: string; activity?: string; messageId: string | null }
 const HELLO: Turn = { working: false, said: 'hello', words: 'Hello Ada.', messageId: 'm1' };
 type Answer = () => unknown;
 /** An answer BB makes when asked, but gives only when released. */
@@ -99,19 +98,37 @@ void test('pages-and-activity#acceptance-press-to-top: an answer BB made before 
   assert.equal(t.shows(), 'Book: done, Booked.');
 });
 
-for (const names of [true, false]) void test(`pages-and-activity#acceptance-live-activity-ends: a turn too short for BB's answers to show it working ends the state with its result${names ? '' : ', BB naming no message'}`, async () => {
-  const turn = (value: Turn): Turn => { const { messageId, ...rest } = value; return names ? { ...rest, messageId } : rest; };
-  const t = await opened(turn(HELLO));
+void test('pages-and-activity#acceptance-live-activity-ends: a turn too short for BB\'s answers to show it working ends the state with its result, also when it reads the same as the turn before', async () => {
+  const t = await opened();
   await t.press(); await t.wait(1000);
   assert.equal(t.shows(), `Book: working, ${FIRST}`);
-  t.bb.turn = turn({ working: false, said: 'Book', words: 'Booked.', messageId: 'm2' }); await t.wait(4000);
+  t.bb.turn = { working: false, said: 'Book', words: 'Booked.', messageId: 'm2' }; await t.wait(4000);
+  assert.equal(t.shows(), 'Book: done, Booked.');
+  // The same button with the same answer, and nothing pushed: only the message's id tells the turns apart.
+  await t.press(); await t.wait(4000);
+  assert.equal(t.shows(), `Book: working, ${FIRST}`);
+  t.bb.turn = { ...t.bb.turn, messageId: 'm3' }; await t.wait(4000);
   assert.equal(t.shows(), 'Book: done, Booked.');
   // The pages told of it: Exo at work and done again between two answers on the turn. Never a look back at the turn before.
-  t.bb.turn = turn({ working: false, said: 'Book', words: 'Booked.', messageId: 'm2' });
   await t.send('and Sunday'); t.bb.streaming = true; await t.push();
   assert.equal(t.shows(), `and Sunday: working, ${FIRST}`);
-  t.bb.streaming = false; t.bb.turn = turn({ working: false, said: 'and Sunday', words: 'Sunday too.', messageId: 'm3' }); await t.push();
+  t.bb.streaming = false; t.bb.turn = { working: false, said: 'and Sunday', words: 'Sunday too.', messageId: 'm4' }; await t.push();
   assert.equal(t.shows(), 'and Sunday: done, Sunday too.');
+});
+
+void test('pages-and-activity#acceptance-live-activity-ends: the question asked just before an act, answered only after the act\'s turn ended or not at all, neither gives the act up nor keeps it', async () => {
+  const t = await opened(), late = held(() => HELLO);
+  t.next['exo_block'] = [late.answer]; t.next['exo_send'] = [() => { t.bb.turn = { ...HELLO, working: true, said: 'and Sunday', words: '' }; return { sent: true }; }];
+  await t.send('and Sunday');
+  t.bb.turn = { working: false, said: 'and Sunday', words: 'Sunday too.', messageId: 'm2' }; await t.wait(1000);
+  assert.deepEqual([t.shows(), t.alerts()], [`and Sunday: working, ${FIRST}`, []]);
+  late.release(); await t.settle();
+  assert.equal(t.shows(), 'and Sunday: done, Sunday too.');
+  t.next['exo_block'] = [refuse('BB is restarting')];
+  await t.press(); await t.wait(1000);
+  assert.equal(t.shows(), `Book: working, ${FIRST}`);
+  t.bb.turn = { working: false, said: 'Book', words: 'Booked.', messageId: 'm3' }; await t.wait(4000);
+  assert.deepEqual([t.shows(), t.alerts()], ['Book: done, Booked.', []]);
 });
 
 void test('pages-and-activity#acceptance-press-to-top: the first press on a fresh Home, whose latest message is the set-up one, waits for its own turn', async () => {
@@ -167,13 +184,40 @@ void test('pages-and-activity#acceptance-exo-block-latest: another surface never
   assert.equal(t.shows(), 'other: done, Other words.');
   await t.wait(60000); await t.open('Home');
   assert.equal(t.shows(), `Book: working, ${FIRST}`);
+  // BB says the message waits, also while it works on the press, and no longer once that turn has ended.
+  const waits: Turn = { working: true, said: 'and Sunday', words: '', messageId: 'm1' };
+  t.next['exo_send'] = [() => { t.bb.turn = waits; return { sent: true }; }];
   await t.send('and Sunday');
   assert.equal(t.shows(), `and Sunday: working, ${FIRST}`);
-  t.bb.turn = { working: true, said: 'Book', words: '', messageId: 'm2' }; await t.wait(4000);
+  t.bb.turn = { ...waits, messageId: 'm2' }; await t.wait(4000);
   t.bb.turn = { working: false, said: 'Book', words: 'Booked.', messageId: 'm2' }; await t.wait(4000);
   assert.equal(t.shows(), `and Sunday: working, ${FIRST}`, 'the press has ended, the message has not started');
   t.bb.turn = { working: false, said: 'and Sunday', words: 'Sunday too.', messageId: 'm3' }; await t.wait(4000);
   assert.equal(t.shows(), 'and Sunday: done, Sunday too.');
+});
+
+// What the page server said of these on the real path: the press's end with the words of the page's turn before it.
+for (const pressStarts of [true, false]) void test(`pages-and-activity#acceptance-exo-block-latest: a message sent before the press before it started is working until its own turn ends, the press ${pressStarts ? 'told with older words' : 'never started'}`, async () => {
+  const t = await opened(), waits: Turn = { working: true, said: 'and Sunday', words: '', messageId: 'm1' };
+  await t.press(); t.next['exo_send'] = [() => { t.bb.turn = waits; return { sent: true }; }]; await t.send('and Sunday'); await t.wait(1000);
+  if (pressStarts) for (const turn of [{ ...waits, messageId: 'm2' }, { ...HELLO, messageId: 'm2' }]) {
+    t.bb.turn = turn; await t.wait(5000);
+    assert.deepEqual([t.shows(), t.alerts()], [`and Sunday: working, ${FIRST}`, []]);
+  }
+  t.bb.turn = { ...waits, messageId: 'm3' }; await t.wait(4000);
+  assert.equal(t.shows(), `and Sunday: working, ${FIRST}`);
+  t.bb.turn = { working: false, said: 'and Sunday', words: 'Sunday too.', messageId: 'm3' }; await t.wait(1000);
+  assert.deepEqual([t.shows(), t.alerts()], ['and Sunday: done, Sunday too.', []]);
+});
+
+void test('pages-and-activity#acceptance-press-to-top: a press given up after coming back to its surface frees the page as the block says so', async () => {
+  const t = await opened();
+  await t.press(); await t.open('Second');
+  // Compacting as the person comes back, so that the 30 s end between two answers on the pages.
+  t.bb.turn = { ...HELLO, working: true }; await t.open('Home'); t.bb.turn = HELLO;
+  assert.equal(t.shows(), `Book: working, ${FIRST}`);
+  for (let ms = 0; ms < 40000 && !t.alerts().length; ms += 500) await t.wait(500);
+  assert.deepEqual([t.shows(), t.alerts()], [BEFORE, LOST]);
 });
 
 void test('pages-and-activity#acceptance-press-to-top: a press on an earlier version of the page shows as working in the same way; refused, the version stays with the reason', async () => {

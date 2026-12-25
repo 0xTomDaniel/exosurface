@@ -45,7 +45,7 @@ async function opened(start: Partial<State> = {}) {
   const usual: Record<string, Answer> = {
     canonical_setup_status: () => ({ stage: 'bound' }),
     thread_list: () => ({ threads: [{ threadId: 'primary', title: 'Home', home: true }, { threadId: 'second', title: 'Second', home: false }] }),
-    exo_block: () => ({ working: false, said: '', words: '' }),
+    exo_block: () => ({ working: false, said: '', words: '', messageId: null }),
     exo_send: () => ({ accepted: true }),
     pending: () => null,
     workspace: input => { const { threadId, cursor } = asked.parse(input); return { ...envelope(cursor), ...(threadId ? { threadId } : {}) }; },

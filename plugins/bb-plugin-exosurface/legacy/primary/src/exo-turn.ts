@@ -83,16 +83,25 @@ export function latestTurn(sessionFile: string | undefined, page?: string): Late
 }
 
 // A lane in the owner's state.json (owner-service.ts state()): the flags that say Exo is working on it, and its line.
-const laneFlags = z.object({ streaming: z.boolean().optional(), compacting: z.boolean().optional(), activity: z.string().optional() }).nullish();
+const laneFlags = z.object({ streaming: z.boolean().optional(), compacting: z.boolean().optional(), activity: z.string().optional(),
+  ready: z.boolean().optional(), piPid: z.number().optional(), refusedAt: z.number().optional(), idleSince: z.number().optional() }).nullish();
+const ownerProcess = z.object({ ownerPid: z.number().optional() });
+/** A crashed owner leaves its last state behind. */
+const alive = (pid: number | undefined) => { if (pid === undefined) return false; try { process.kill(pid, 0); return true; } catch { return false; } };
+/** `pi`: the thread's Pi while the owner has it ready, none when the owner or that Pi is gone. `refusedAt`: when a message last
+ *  could not start a turn. `idleSince`: when Exo last came to rest there, after a turn or a compaction. */
+export interface OwnerTurn { working: boolean; activity?: string; pi?: number; refusedAt?: number; idleSince?: number }
 /** What the owner reports on this thread (the primary's lane, or a bound thread's own), from one read of its state: whether
  *  a turn is running, or Pi compacting, and the one line of what Exo is doing right now (spec pages-and-activity E9), if any. */
-export function ownerTurn(threadId: string): { working: boolean; activity?: string } {
-  const file = join(HOME, 'owner', 'state.json');
+export function ownerTurn(threadId: string, home = HOME): OwnerTurn {
+  const file = join(home, 'owner', 'state.json');
   if (!existsSync(file)) return { working: false };
   const state = load(file);
   const lane: unknown = state.threadId === threadId ? state : state.threads?.[threadId];
   const flags = laneFlags.parse(lane);
-  return { working: !!flags?.streaming || !!flags?.compacting, ...(flags?.activity ? { activity: flags.activity } : {}) };
+  return { working: !!flags?.streaming || !!flags?.compacting, ...(flags?.activity ? { activity: flags.activity } : {}),
+    ...(flags?.ready && flags.piPid !== undefined && alive(ownerProcess.parse(state).ownerPid) ? { pi: flags.piPid } : {}),
+    ...(flags?.refusedAt !== undefined ? { refusedAt: flags.refusedAt } : {}), ...(flags?.idleSince !== undefined ? { idleSince: flags.idleSince } : {}) };
 }
 
 /** The thread's own Pi session journal, as its binding names it (the host records it once the thread's Pi starts). */

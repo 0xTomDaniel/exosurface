@@ -30,7 +30,7 @@ void test('New surface puts a new surface in view with one empty page; the sideb
     thread_list: async () => ({ threads }),
     thread_new: async () => { threads.push({ threadId: 'thread-2', title: 'New surface', home: false }); return { threadId: 'thread-2' }; },
     workspace: async (input: any) => input.threadId ? empty(input.threadId) : homePage(),
-    exo_block: async () => ({ working: false, words: '' }),
+    exo_block: async () => ({ working: false, words: '', messageId: null }),
     // Exo is set up (#130: until then the tab shows only settings).
     canonical_setup_status: async () => ({ stage: 'bound' }),
   } });

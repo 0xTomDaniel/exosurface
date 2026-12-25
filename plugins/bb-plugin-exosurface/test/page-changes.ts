@@ -38,9 +38,6 @@ export async function record() {
   const send = (threadId: string, text: string) => { asked = host.send(threadId, text); };
   f.provider.deliver = send;
   const until = waiter(() => host.errors());
-  /** The turn of that message has ended: a turn's end after the bridge answered the message. After a restart the bridge only
-   *  attaches with the first message, and before answering it ends the turn it replays from the journal: not this one's end. */
-  const ended = () => { const answered = host.lines.findIndex(l => l.value.id === asked); return answered >= 0 && host.lines.slice(answered).some(l => l.delta?.deltas.some(d => d.kind === 'turn.boundary')); };
   const pages = (from: typeof cursor = null) => f.rpc.workspace({ deployment: 'main', cursor: from });
   const revision = async () => (await pages()).revision;
   const file = () => required(f.piRuns()[0], 'the Pi run').sessionFile;
@@ -72,7 +69,7 @@ export async function record() {
     seen = now; requests = sent.length;
   };
   const idle = () => until('Exo idle', async () => { const s = await pages(); return s.ready && !s.streaming; });
-  const turn = async (start: () => unknown) => { asked = 0; const out = await start(); await until('the end of the turn', ended); await idle(); return out; };
+  const turn = async (start: () => unknown) => { asked = 0; const out = await start(); await until('the end of the turn', () => host.ended(asked)); await idle(); return out; };
   const call = async (args: object) => turn(async () => { send('primary', `call: ${JSON.stringify({ baseRevision: await revision(), ...args })}`); });
   const refused = async (work: Promise<unknown>) => work.then(() => 'accepted', (e: unknown) => e instanceof Error ? e.message : String(e));
   const edit = async (surfaceId: string, updates: { path: string; value: unknown }[], more: { keep?: true; revision?: number } = {}) => f.rpc.edit({ threadId: 'primary', revision: more.revision ?? await revision(), surfaceId, updates, ...(more.keep ? { keep: true } : {}), mutationId: randomUUID() });
