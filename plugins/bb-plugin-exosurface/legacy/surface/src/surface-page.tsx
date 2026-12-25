@@ -1,6 +1,6 @@
 // The page in view and its page strip, on whichever host shows them (screen-host.ts): what the person sees of the live page
 // (live-page.ts) and where the view scrolls.
-import {useEffect,useRef,useState,type ReactNode} from 'react';
+import {useEffect,useInsertionEffect,useRef,useState,type ReactNode} from 'react';
 import {A2uiSurface,MarkdownContext} from '@a2ui/react';
 import {renderBlock} from './markdown';
 import type {WorkspaceView} from './workspace-view';
@@ -14,7 +14,6 @@ import {documentStyle} from '../lib/document-style';
 import {exoTheme} from '../lib/exo-theme';
 import {ExoBlock,SurfaceInput,onSend} from './exo-turn';
 import {SurfaceTitle} from './surface-title';
-import {renameStyle} from './surface-rename';
 export type Local={id:string;nativeFocus:string|undefined}|null;
 // The catalogs pages render with: their elements under this bundle's own tag names (bundle-tags.ts).
 export const PAGE_CATALOGS=bundleCatalogs([basicReactCatalog,exoReactCatalog]);
@@ -23,17 +22,17 @@ export const PAGE_CATALOGS=bundleCatalogs([basicReactCatalog,exoReactCatalog]);
 function Canvas({view,local}:{view:WorkspaceView;local:Local}){
  const snapshot=view.displayed,ids=snapshot?moduleIds(snapshot):[],plan=stagePlan(ids,snapshot?.layout,local);
  const surfaces=view.processor.getSurfaces(),edits=[...view.drafts.edits.values()];
- const render=(id:string)=>{const s=surfaces.get(id);if(!s)return null;return <section key={id} aria-label={snapshot?surfaceTitle(moduleNodes(snapshot,id),id):id} data-surface={id} className={`exo-generated min-w-0${snapshot&&moduleNodes(snapshot,id).some(n=>typeof n.id==='string'&&n.id.startsWith('doc_'))?' exo-document':''}`}><MarkdownContext.Provider value={renderBlock}><A2uiSurface surface={s}/></MarkdownContext.Provider></section>;};
+ const render=(id:string)=>{const s=surfaces.get(id);if(!s)return null;return <section key={id} aria-label={snapshot?surfaceTitle(moduleNodes(snapshot,id),id):id} data-surface={id} className={`exo-generated${snapshot&&moduleNodes(snapshot,id).some(n=>typeof n.id==='string'&&n.id.startsWith('doc_'))?' exo-document':''}`}><MarkdownContext.Provider value={renderBlock}><A2uiSurface surface={s}/></MarkdownContext.Provider></section>;};
  return <>
-  {view.error&&<p role="alert" className="mb-4 text-sm text-destructive">{view.error}</p>}
-  {view.orphan.length>0&&<details className="mb-4 text-sm"><summary>Unsent edits no longer fit the new controls; copy them before leaving.</summary><pre className="overflow-auto whitespace-pre-wrap">{JSON.stringify(view.orphan.map(({surfaceId,path,value})=>({surfaceId,path,value})),null,2)}</pre></details>}
+  {view.error&&<p role="alert" className="exo-alert exo-before-page">{view.error}</p>}
+  {view.orphan.length>0&&<details className="exo-small exo-before-page exo-unsent"><summary>Unsent edits no longer fit the new controls; copy them before leaving.</summary><pre>{JSON.stringify(view.orphan.map(({surfaceId,path,value})=>({surfaceId,path,value})),null,2)}</pre></details>}
   {plan&&<>
    <div className="exo-stage-grid">
     <div key={plan.focus} className="exo-stage exo-enter">{render(plan.focus)}</div>
    </div>
    <div className="exo-hidden" aria-hidden="true">{plan.receded.map(render)}</div>
   </>}
-  {edits.length>0&&<p role="status" className="mt-5 text-sm" style={{color:'var(--exo-quiet)'}}>Saving your changes…</p>}
+  {edits.length>0&&<p role="status" className="exo-small exo-after-page" style={{color:'var(--exo-quiet)'}}>Saving your changes…</p>}
  </>;
 }
 // The page strip: the surface's other pages as pills, under the title (owner walkthrough on PR #89). Same plan as the
@@ -48,11 +47,21 @@ function PageStrip({view,local,setLocal,onKeep}:{view:WorkspaceView;local:Local;
  return <nav className="exo-shelf" aria-label="Earlier in this conversation">
     {kept.map(id=><button key={id} type="button" className="exo-pill" aria-label={`${title(id)} (kept)`} aria-pressed={plan.focus===id} onClick={()=> { setLocal({id,nativeFocus:plan.native}); }}><span>{title(id)}</span><span aria-hidden="true"> ★</span></button>)}
     {kept.length>0&&!kept.includes(plan.native)&&<button type="button" className="exo-pill" aria-pressed={plan.focus===plan.native} onClick={()=> { setLocal(null); }}>{title(plan.native)}</button>}
-    {!kept.includes(plan.focus)&&<button type="button" onClick={()=> { onKeep(plan.focus); }}>Keep</button>}
+    {!kept.includes(plan.focus)&&<button type="button" className="exo-keep" onClick={()=> { onKeep(plan.focus); }}>Keep</button>}
     <span>Earlier</span>
     {(()=>{const recent=[...plan.receded].filter(id=>!kept.includes(id)&&(kept.length===0||id!==plan.native)).reverse(),shown=allEarlier?recent:recent.filter((id,i)=>i<3||dirty.has(id));return <>{shown.map(id=><button key={id} type="button" className="exo-pill" aria-pressed={false} title={dirty.has(id)?'Has unsent edits':undefined} onClick={()=> { setLocal({id,nativeFocus:plan.native}); }}><span>{title(id)}</span>{dirty.has(id)&&<span className="exo-dot" aria-label="unsent edits"/>}</button>)}{recent.length>shown.length&&<button type="button" className="exo-more" onClick={()=> { setAllEarlier(true); }}>{recent.length-shown.length} more</button>}{allEarlier&&recent.length>3&&<button type="button" className="exo-more" onClick={()=> { setAllEarlier(false); }}>Fewer</button>}</>;})()}
     {local&&<button type="button" className="exo-follow" onClick={()=> { setLocal(null); }}>Back to the current topic</button>}
    </nav>;
+}
+/** Exo's look, on the document while the page is shown: a stylesheet of its own, since a host may refuse a <style> element.
+ *  First among the adopted sheets, so A2UI's element styles, adopted as pages draw, win over it at equal weight; adopted
+ *  sheets come after the host's own. In place before anything is laid out. */
+function useLook(){
+ useInsertionEffect(()=>{
+  const look=new CSSStyleSheet();look.replaceSync(documentStyle+exoTheme);
+  document.adoptedStyleSheets=[look,...document.adoptedStyleSheets];
+  return()=>{document.adoptedStyleSheets=document.adoptedStyleSheets.filter(sheet=>sheet!==look);};
+ },[]);
 }
 /** What the host shows in place of the live page, if anything: an earlier version of a page (BB: bring-back.tsx). */
 export type EarlierSlot=((at:Earlier)=>ReactNode)|null;
@@ -60,6 +69,7 @@ export type EarlierSlot=((at:Earlier)=>ReactNode)|null;
 export interface Earlier{threadId:string;revision:number;onCurrent:(page:string)=>void;onPressed:()=>void}
 /** `threadId`: a bound thread in view (a surface other than Home, #68), on its own page state. */
 export function SurfacePage({threadId,local,setLocal,earlier}:{threadId?:string|undefined;local:Local;setLocal:(value:Local)=>void;earlier:EarlierSlot}){
+ useLook();
  const host=useScreenHost(),[live,setLive]=useState<LivePage|null>(null),[,tick]=useState(0);
  // A send brings the top of the surface into view (title, page strip, the new bubble), wherever the person had scrolled
  // (owner walkthrough on PR #89; spec E8, F1/F4: each send starts following). The browser's eased scroll, or an instant
@@ -74,9 +84,8 @@ export function SurfacePage({threadId,local,setLocal,earlier}:{threadId?:string|
  const instead=thread!==null&&earlier?earlier({threadId:thread,revision,onPressed:toTop,onCurrent:id=>{setLocal({id,nativeFocus:v?.displayed?nativeFocus(moduleIds(v.displayed),v.displayed.layout):undefined});}}):null;
  // The page in view: its Exo block shows its own latest turn (#134), and a send from the input is on it (E10).
  const inView=!earlier&&v?.displayed?stagePlan(moduleIds(v.displayed),v.displayed.layout,local)?.focus:undefined;
- return <div className="flex h-full min-h-0 flex-col">
-  <style>{documentStyle+exoTheme+renameStyle}</style>
-  <main ref={scroller} aria-label="Exo" className="exo-canvas min-h-[45%] min-w-0 flex-1 overflow-auto px-8 pt-6" style={{containerType:'inline-size',containerName:'exo-canvas'}}><div className="exo-frame">
+ return <div className="exo-page">
+  <main ref={scroller} aria-label="Exo" className="exo-canvas" style={{containerType:'inline-size',containerName:'exo-canvas'}}><div className="exo-frame">
    <div className="exo-top">
     <div className="exo-topline"><SurfaceTitle {...(threadId?{threadId}:{})}/><p aria-label="Surface revision">Revision {revision}</p></div>
     {/* Inert while Exo is busy, as the page is (unchanged from when the strip sat above the page). */}
@@ -84,8 +93,8 @@ export function SurfacePage({threadId,local,setLocal,earlier}:{threadId?:string|
    </div>
    <ExoBlock threadId={thread} {...(inView?{page:inView}:{})}/>
    <p role="status" aria-live="polite" className="exo-status" data-busy={busy?'true':'false'}>{v?.preview?'Exo is drawing a page — controls wake up when it finishes.':busy?'Exo is updating a page…':now?.ready?null:'Exo is detached or starting.'}</p>
-   <div inert={busy}>{instead??(v&&v.processor.getSurfaces().size>0?<Canvas view={v} local={local}/>:<p className="max-w-prose text-sm" style={{color:'var(--exo-quiet)'}}>Talk with Exo below. When a picture helps, a page appears here.</p>)}</div>
-   {now?.error&&<p role="alert" className="mt-6 text-sm text-destructive">{now.error}</p>}
+   <div inert={busy}>{instead??(v&&v.processor.getSurfaces().size>0?<Canvas view={v} local={local}/>:<p className="exo-small exo-hint" style={{color:'var(--exo-quiet)'}}>Talk with Exo below. When a picture helps, a page appears here.</p>)}</div>
+   {now?.error&&<p role="alert" className="exo-alert exo-failed">{now.error}</p>}
    <SurfaceInput threadId={thread} {...(inView?{page:inView}:{})}/>
   </div></main>
  </div>;

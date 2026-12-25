@@ -29,13 +29,25 @@ function scrolling(dom: JSDOM): Browser {
   w.Element.prototype.scrollTo = function (this: Element, options: ScrollToOptions) { made.scrolls.push({ top: options.top ?? 0, behavior: options.behavior ?? 'auto' }); this.scrollTop = options.top ?? 0; };
   w.matchMedia = (media: string) => ({ media, matches: /prefers-reduced-motion:\s*reduce/.test(media) && made.reducedMotion, onchange: null, addEventListener() {}, removeEventListener() {}, addListener() {}, removeListener() {}, dispatchEvent: () => false });
   (globalThis as any).matchMedia = w.matchMedia;
-  // jsdom builds constructable stylesheets but has no adoptedStyleSheets, where the A2UI 1.0 basic catalog puts its
-  // components' styles: a plain list on each document and shadow root, as the browser keeps it (applied only in a browser,
-  // where demo/surfaces painted() carries it).
-  for (const proto of [dom.window.Document.prototype, dom.window.ShadowRoot.prototype]) {
-    const sheets = new WeakMap<object, CSSStyleSheet[]>();
-    Object.defineProperty(proto, 'adoptedStyleSheets', { configurable: true, get(this: object) { return sheets.get(this) ?? []; }, set(this: object, v: CSSStyleSheet[]) { sheets.set(this, [...v]); } });
-  }
+  // jsdom builds constructable stylesheets but has no adoptedStyleSheets, where Exo's own look and the A2UI 1.0 basic
+  // catalog's component styles go: a plain list on each document and shadow root, as the browser keeps it. So that a
+  // document's adopted rules count in computed style as in a browser, after the document's own, the stand-in repeats each
+  // sheet's text as a <style data-adopted> at the end of <head>, in the list's order.
+  const sheets = new WeakMap<object, CSSStyleSheet[]>(), texts = new WeakMap<CSSStyleSheet, string>(), repeats = new WeakMap<CSSStyleSheet, HTMLStyleElement>();
+  const Sheet = dom.window.CSSStyleSheet.prototype as { replaceSync: (this: CSSStyleSheet, text: string) => void }, { replaceSync } = Sheet;
+  Sheet.replaceSync = function (this: CSSStyleSheet, text: string) { replaceSync.call(this, text); texts.set(this, text); };
+  const repeat = (doc: Document, sheet: CSSStyleSheet) => {
+    const style = doc.createElement('style'); style.setAttribute('data-adopted', ''); style.textContent = required(texts.get(sheet), 'an adopted sheet filled by replaceSync');
+    repeats.set(sheet, style); return style;
+  };
+  for (const proto of [dom.window.Document.prototype, dom.window.ShadowRoot.prototype])
+    Object.defineProperty(proto, 'adoptedStyleSheets', { configurable: true, get(this: object) { return sheets.get(this) ?? []; }, set(this: Document | ShadowRoot, v: CSSStyleSheet[]) {
+      for (const gone of (sheets.get(this) ?? []).filter(s => !v.includes(s))) repeats.get(gone)?.remove();
+      sheets.set(this, [...v]);
+      if (!('head' in this)) return;
+      let next: Element | null = null;
+      for (const sheet of [...v].reverse()) { const style = repeats.get(sheet) ?? repeat(this, sheet); if (style.parentNode !== this.head || style.nextSibling !== next) this.head.insertBefore(style, next); next = style; }
+    } });
   return made;
 }
 
@@ -181,8 +193,8 @@ export function centeredIn(el: Element, container: Element): boolean {
   const s = css(container); return parseFloat(s.paddingTop) === parseFloat(s.paddingBottom) && parseFloat(s.borderTopWidth || '0') === parseFloat(s.borderBottomWidth || '0');
 }
 // jsdom's CSSOM drops a declaration whose value holds var() (a gradient in theme colours) and its cascade applies no @media
-// rule, so what the app's stylesheets say about an element is also read from their source text: the <style> elements the app
-// put in the document, parsed by css-tree, each rule matched to the element by the browser's own selector matching.
+// rule, so what the app's stylesheets say about an element is also read from their source text: the <style> elements in the
+// document (an adopted sheet's text among them, see scrolling), parsed by css-tree, each rule matched to the element by the browser's own selector matching.
 /** Every declaration the document's <style> text gives an element, in source order, with the @media condition it sits under
  *  ('' when none). A selector list matches when any one selector in it does. */
 export function declared(el: Element): { media: string; property: string; value: string }[] {
