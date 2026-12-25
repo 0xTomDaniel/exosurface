@@ -4,7 +4,7 @@ import {rmSync} from 'node:fs';
 import type {ExtensionAPI,ExtensionContext,SessionEntry} from '@earendil-works/pi-coding-agent';
 import {z} from 'zod';
 import {Type} from 'typebox';
-import {HOME,save,MAIN_MODE,assertDeployment} from './state.ts';
+import {HOME,save,MAIN_MODE,PERSON,assertDeployment} from './state.ts';
 import {cloneTools,requirePresentationExperiment,restoredObserverMode} from './generation-policy.ts';
 import {PUBLICATION,UPDATE,validateSnapshot,prop} from './workspace.ts';
 import {openPages,type Change,type Decision,type PagesState} from './pages.ts';
@@ -140,7 +140,7 @@ export default function workspace(pi:ExtensionAPI){
   // Page edits by the person since the last agent turn travel with this turn as one labelled message,
   // persisted like anything else said in the conversation (OptChat shows it as "[canvas-edits] …").
   const branch=ctx.sessionManager.getBranch();let since=branch.length-1;while(since>=0&&messageOf(branch[since])?.role!=='assistant')since--;
-  const content=rules.personChanged(branch.slice(since+1).flatMap(x=>commitOf(x)??[]),{name:'Tom',timeZone:'America/Denver'});
+  const content=rules.personChanged(branch.slice(since+1).flatMap(x=>commitOf(x)??[]),PERSON);
   if(content!==null)return {message:{customType:'page-edits',display:false,content}};
  });
  pi.on('tool_call',e=>MAIN_MODE?(LEGACY.includes(e.toolName)?{block:true,reason:'Legacy page tool; use update_exosurface'}:undefined):!(observerTurn?(observerTurn.status.route==='sidecar'?[]:[UPDATE]):allowed()).includes(e.toolName)?{block:true,reason:'Unrelated/legacy tool outside incremental clone trial'}:undefined);

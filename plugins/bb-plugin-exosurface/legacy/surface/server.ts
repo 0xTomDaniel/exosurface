@@ -5,7 +5,7 @@ import { existsSync, watch, readFileSync, writeFileSync, rmSync, readdirSync } f
 import { join } from 'node:path';
 import { homedir } from 'node:os';
 import { mkdirSync } from 'node:fs';
-import { load, CLONE_HOME } from './src/state.ts';
+import { load, CLONE_HOME, PERSON } from './src/state.ts';
 import { CATALOG, actionSchema } from './src/workspace.ts';
 import { canvasDataViaOwner, restoreViaOwner } from './src/canvas-client.ts';
 import { versionAt, versionNow, versionSnapshot, type Version } from './src/canvas-history.ts';
@@ -100,8 +100,6 @@ export default function plugin(bb:BbPluginApi, registerRpc = bb.rpc.register.bin
     try{await new Promise<void>((resolve,reject)=>{abort=resolve;fail=reject;w.on('error',reject);signal.addEventListener('abort',abort,{once:true});if(signal.aborted)abort();});}
     finally{for(const t of timers.values())clearTimeout(t);signal.removeEventListener('abort',abort);w.close();for(const ws of followed.values())for(const x of ws)x.close();}
   }});
-  // The person, in the words Exo and the mention menu read.
-  const PERSON={name:'Tom',timeZone:'America/Denver'};
   // A surface pill in the composer (inserted when the person opens an earlier version, or typed with @). At send time
   // an earlier version is brought back as the current one, with the person's edits, before Exo's turn; Exo gets one
   // agent-only line. A current surface is just referenced.
