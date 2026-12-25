@@ -17,6 +17,7 @@ In the prototype the agent is called Pi. In Exosurface it is Exo.
 ## Run it
 
 - Try it: install `plugin/` as a Pi Roam plugin (made against 1.10.0), then press **New page**.
+- See it without Pi Roam, on example content: `node prototypes/pi-roam-page/serve.mjs`. The mockup of the shared page spec shows this.
 - Test the page: `CHROMIUM_BIN=<a Chromium-based browser> node test/run.mjs`
 - Test the plugin, with Pi Roam 1.10.0 installed next to it:
   `CHROMIUM_BIN=<browser> node --import @earendil-works/pi-roam/v1/testing/register --test plugin/test/pages.test.ts`
