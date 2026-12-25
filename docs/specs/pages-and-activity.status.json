@@ -210,8 +210,8 @@
     "acceptance-exo-block-sent-page": {
       "status": "built",
       "pr": 268,
-      "record": "20261225T075056Z-97ca712c",
-      "commit": "786b9fa9f4b412ba0f74991b1cd9c38c976e93a0",
+      "record": "20261225T091409Z-c9bed4ba",
+      "commit": "607fbe7a24fbb6bd0efed31967948c443f172bc2",
       "tests": [
         "plugins/bb-plugin-exosurface/test/exo-block.test.ts"
       ]
@@ -219,8 +219,8 @@
     "acceptance-reply-through-page": {
       "status": "built",
       "pr": 304,
-      "record": "20261225T082108Z-1a5426ad",
-      "commit": "a446c857cd8f25373d1fca2d5bfc935485f50724",
+      "record": "20261225T091410Z-2d6f63bb",
+      "commit": "607fbe7a24fbb6bd0efed31967948c443f172bc2",
       "tests": [
         "plugins/bb-plugin-exosurface/test/exo-block.test.ts"
       ]
@@ -228,8 +228,8 @@
     "acceptance-closing-remark": {
       "status": "built",
       "pr": 323,
-      "record": "20261225T082108Z-8a93630d",
-      "commit": "a446c857cd8f25373d1fca2d5bfc935485f50724",
+      "record": "20261225T091410Z-8132a430",
+      "commit": "607fbe7a24fbb6bd0efed31967948c443f172bc2",
       "tests": [
         "plugins/bb-plugin-exosurface/test/closing-remark.test.ts"
       ]
