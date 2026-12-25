@@ -1,6 +1,7 @@
 // conversation-memory#acceptance-context-focus at the seam "BB plugin follow-up through Pi to the model request": with
 // several kept pages and a repeatedly edited page in view, each request of the follow-up carries one automatic page state
-// holding the page in view complete and current, and no other page in full; Exo's own page operations stay in the
+// holding the page in view complete and current, and no other page in full, just before OptChat's status line when there is
+// one, else last; Exo's own page operations stay in the
 // conversation as Pi recorded them. The conversation: test/memory-focus.ts.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -8,7 +9,7 @@ import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { piRequests } from './mock-bb.ts';
-import { run, automatic, fullPages, pageCalls, CURRENT, EXO_EDITS, KEPT, STAGE, TYPED } from './memory-focus.ts';
+import { run, automatic, fullPages, pageCalls, textOf, AT_WORK, CURRENT, EXO_EDITS, KEPT, STAGE, TYPED } from './memory-focus.ts';
 
 void test('conversation-memory#acceptance-context-focus: a follow-up sees one complete current snapshot of the page in view and no other full page', async () => {
   const { requests, followUp } = await run();
@@ -19,6 +20,7 @@ void test('conversation-memory#acceptance-context-focus: a follow-up sees one co
     const state = automatic(r.messages);
     assert.equal(state.length, 1, 'one automatic page state per request');
     const [only = ''] = state;
+    assert.deepEqual(r.messages.slice(-2).map(textOf), [only, AT_WORK], 'the page state just before OptChat\'s status line, which stays last');
     assert.deepEqual(fullPages(only), [STAGE], 'only the page in view in full');
     assert.ok(only.includes(CURRENT), 'the page in view, complete and current');
     for (const earlier of TYPED.slice(0, -1)) assert.ok(!only.includes(`: ${earlier}\n`), `no stale value ${earlier}`);
@@ -29,6 +31,8 @@ void test('conversation-memory#acceptance-context-focus: a follow-up sees one co
   }
   // Across the whole conversation: never more than one automatic page state, never another page in full.
   for (const r of requests) { const state = automatic(r.messages); assert.ok(state.length <= 1); for (const s of state) assert.equal(fullPages(s).length, 1); }
+  // No agent at work before the follow-up: the page state, once there is one, is the last message.
+  for (const r of requests.slice(0, followUp)) { const state = automatic(r.messages); if (state.length) assert.deepEqual(r.messages.slice(-1).map(textOf), state); }
 });
 
 // The reader the observations above rest on (piRequests): a logged request whose messages leave Pi 1.1's message shapes is

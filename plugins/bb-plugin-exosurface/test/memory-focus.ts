@@ -1,7 +1,7 @@
 // #353 (spec conversation-memory, acceptance-context-focus): several kept pages and a repeatedly edited page in view,
 // then a follow-up. Exo draws three pages the person keeps, then a notes page on stage with one page asked beside it,
 // edits the notes page twice, the person edits its note three times (the last note longer than the 12,000 characters the
-// rest of the page state holds), then sends a follow-up. Driven through the mock BB (test/mock-bb.ts, its scripted model
+// rest of the page state holds), then, with an OptChat agent at work, sends a follow-up. Driven through the mock BB (test/mock-bb.ts, its scripted model
 // answering each message as answers.json says) to the real Pi CLI; every request the model received is read back.
 // Shared by test/memory-focus.test.ts and demo/surfaces memory-focus.
 import type { ChildProcess } from 'node:child_process';
@@ -25,12 +25,14 @@ export const EXO_EDITS = [{ ask: 'Add the venue', answer: 'note notes: Venue: th
 /** What the person types in the note, in order: the last is longer than 12,000 characters. */
 export const TYPED = ['Guests: twelve', 'Guests: fifteen', `Guests: twenty. ${Array.from({ length: 600 }, (_, i) => `Seat ${String(i + 1)} by the window.`).join(' ')}`];
 const FOLLOW_UP = 'What is left to decide?';
+/** OptChat's status line while the follow-up runs. */
+export const AT_WORK = '[OptChat status] Agents at work now: a1 "Look up the venue".';
 /** The page in view after every edit, complete, as the snapshot format writes it (worked by hand from the edits above). */
 export const CURRENT = ['- region [ref=notes]:', '  - heading "Event notes" [ref=title]', `  - textbox "Notes" [ref=note] [multiline]: ${TYPED.at(-1) ?? ''}`,
   ...EXO_EDITS.map((e, i) => `  - text [ref=t${String(i + 1)}]: ${e.line}`)].join('\n');
 
 // The requests come parsed once against Pi's message shapes (piRequests): readers below take them typed.
-const textOf = (m: PiMessage) => typeof m.content === 'string' ? m.content : m.content.map(p => p.type === 'text' ? p.text : '').join('');
+export const textOf = (m: PiMessage) => typeof m.content === 'string' ? m.content : m.content.map(p => p.type === 'text' ? p.text : '').join('');
 /** The automatic page context of one request: each message the pages extension added, not the person's or Exo's. */
 export const automatic = (messages: readonly PiMessage[]) => messages.filter(m => m.role === 'user' && textOf(m).startsWith(MACHINE_STATE)).map(textOf);
 /** The refs of every page a text holds in full (a region line opening its children), in order. */
@@ -61,6 +63,7 @@ export async function run(): Promise<Observed> {
     const path = required(boundPath(drawn.find(n => n.component === 'TextField')?.value), 'the note binding');
     for (const value of TYPED) await f.rpc.edit({ threadId: 'primary', revision: (await pages()).revision, surfaceId: STAGE, updates: [{ path, value }], mutationId: randomUUID() });
     const followUp = modelRequests(f).length;
+    writeFileSync(join(f.optchatHome, 'at-work'), AT_WORK);
     await turn(FOLLOW_UP);
     return { requests: piRequests(f), followUp };
   } finally {
