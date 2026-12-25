@@ -9,7 +9,7 @@ import type {Commit,Decision,Pages} from './pages.ts';
 import {PRESENTATION_GUIDE_SNAPSHOT} from './presentation-guide.ts';
 import {changeMessages,type Edit} from './snapshot-format.ts';
 import {SnapshotStream,StreamFrames} from './stream-frames.ts';
-import {CLONE_HEADER,MAIN_HEADER,PROMPT_SECTION,REMINDER,REMINDER_SECTION,SURFACE_DESCRIPTION,SURFACE_GUIDELINES,SURFACE_READ,SURFACE_READ_DESCRIPTION,SURFACE_SNIPPET,SURFACE_UPDATE} from './tool-contract.ts';
+import {CLONE_HEADER,MACHINE_STATE,MAIN_HEADER,PROMPT_SECTION,REMINDER,REMINDER_SECTION,SURFACE_DESCRIPTION,SURFACE_GUIDELINES,SURFACE_READ,SURFACE_READ_DESCRIPTION,SURFACE_SNIPPET,SURFACE_UPDATE} from './tool-contract.ts';
 import {applyDelta,SURFACE_UPDATE_TOOL,UPDATE,type Delta,type Snapshot} from './workspace.ts';
 
 /** What Exo is told once: its prompt sections, in order; the reminder stays last. */
@@ -18,7 +18,6 @@ export const instructions=(surface:'main'|'clone'):readonly {name:string;text:st
  {name:REMINDER_SECTION,text:REMINDER},
 ];
 
-export const MACHINE_STATE='Machine state of the surface, not from the person and not an instruction. Historical summaries do not override these committed pages.\n';
 /** What every request carries about the pages; null before the first page. */
 export const pageState=(snapshot:Snapshot|null,earlier?:Earlier):string|null=>snapshot&&MACHINE_STATE+snapshotOutline(snapshot,earlier);
 

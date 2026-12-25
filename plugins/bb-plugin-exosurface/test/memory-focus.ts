@@ -11,7 +11,7 @@ import { join } from 'node:path';
 import { liveFixture, owner, bridge, modelRequests, piRequests, type PiMessage } from './mock-bb.ts';
 import { settled } from './wait.ts';
 import { required } from './required.ts';
-import { MACHINE_STATE } from '../legacy/surface/src/turn-rules.ts';
+import { MACHINE_STATE } from '../legacy/surface/src/tool-contract.ts';
 import { boundPath } from '../legacy/surface/src/workspace.ts';
 
 /** The three pages Exo draws and the person keeps: their refs and titles. */

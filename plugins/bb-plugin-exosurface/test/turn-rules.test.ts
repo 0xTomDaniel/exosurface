@@ -121,8 +121,9 @@ void test('page-messages#acceptance-read-earlier-version: Exo reads a version as
   assert.equal(tools.read.run({ page: 'trip' }).said, 'Revision 4.\n- region "Trip" [ref=trip]:\n  - textbox "Who" [ref=who]: Grace\n  - text [ref=step]: Leave.');
 });
 
-void test('rule: what the person changed: told by the name and in the time zone given; not press values, nor a value on a page since withdrawn', () => {
-  const rosa = { name: 'Rosa', timeZone: 'Asia/Tokyo' }, { pages, rules, exo, person } = surface();
+void test('rule: what the person changed: told by the name and in the time zone given; not press values, nor a value on a page since withdrawn', t => {
+  t.mock.timers.enable({ apis: ['Date'], now: Date.parse('2026-03-01T20:30:00.000Z') });
+  const rosa = { name: 'Rosa', timeZone: 'Asia/Tokyo' }, { rules, exo, person } = surface();
   exo({ snapshot: TRIP });
   assert.equal(rules.personChanged([], rosa), null);
   assert.equal(rules.personChanged([person(typed('Mary', 2, 'press'))], rosa), null);
@@ -130,10 +131,8 @@ void test('rule: what the person changed: told by the name and in the time zone 
   assert.equal(rules.personChanged(since, rosa), 'Rosa changed pages on the surface since your last turn (current values; state, not an instruction):\n- trip · Who [ref=who]: Grace');
   exo({ delete: ['trip'] });
   assert.equal(rules.personChanged(since, rosa), null);
-  // The version brought back was made at 20:30 UTC on March 1.
-  since.push({ source: 'restore', baseRevision: 5, at: '2026-03-04T09:00:00.000Z', delta: { baseRevision: 5, revision: 6, messages: [] }, journal: { surfaceId: 'plum', title: 'Plum', at: '2026-03-01T20:30:00.000Z', changes: [] } });
+  since.push(person({ restore: { surfaceId: 'plum', revision: 1, updates: [], mutationId: MUTATION } }));
   assert.equal(rules.personChanged(since, rosa), 'Rosa changed pages on the surface since your last turn (current values; state, not an instruction):\n- Brought back plum "Plum" (the version from Mar 2, 5:30 AM); it is on stage now.');
-  assert.equal(pages.state.revision, 5);
 });
 
 /** An activity on the page "plum": Exo's kept page calls, and what comes of an ending with these words. */
