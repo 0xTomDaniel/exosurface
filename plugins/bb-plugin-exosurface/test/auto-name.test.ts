@@ -102,9 +102,8 @@ void test('a new surface is named from its first message by the namer\'s answer,
     assert.equal(f.model.requests.length, 1, 'the namer is not asked again');
 
     // Home: its turns end too, and it is never named.
-    const homeTurns = boundaries('primary');
-    host.send('primary', 'plan the garden on Home');
-    await until('Home\'s turn', () => boundaries('primary') > homeTurns);
+    const home = host.send('primary', 'plan the garden on Home');
+    await until('Home\'s turn', () => host.ended(home));
     assert.ok(await unchanged(() => f.model.requests.length > 1 || entries()[0] !== 'Home'), 'Home is never named');
     assert.equal(entries()[0], 'Home');
     assert.equal((await listed())[0], 'Home');

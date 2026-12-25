@@ -65,7 +65,7 @@ void test('pages-and-activity#acceptance-live-activity-ends: a send whose turn n
   await gone(host.child); ownerProcess = await owner(f); host = bridge(f); await start();
   await next('quiet: after the restart');
 
-  // Nothing says why: 30 s without a start. Then it starts after all.
+  // Nothing says why: the last resort (LAST_RESORT_MS, legacy/primary/src/turn-host.ts) ends the wait. Then it starts after all.
   heldByBb(); await send('hold: quiet: late');
   assert.deepEqual(await at(29, shown), { working: true, said: 'hold: quiet: late' });
   assert.deepEqual(await at(31, shown), { working: false, said: 'quiet: after the restart' });

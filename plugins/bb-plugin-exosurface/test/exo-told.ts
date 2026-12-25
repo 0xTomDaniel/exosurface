@@ -47,9 +47,8 @@ export async function record() {
   const f = await liveFixture();
   writeFileSync(join(f.optchatHome, 'answers.json'), JSON.stringify(ANSWERS));
   const ownerProcess = await owner(f), host = bridge(f), until = waiter(() => host.errors());
-  f.provider.deliver = (threadId, text) => { host.send(threadId, text); };
+  let asked = 0; f.provider.deliver = (threadId, text) => { asked = host.send(threadId, text); };
   const pages = () => f.rpc.workspace({ deployment: 'main', cursor: null }), revision = async () => (await pages()).revision;
-  const turns = () => host.deltas('primary').filter(d => d.kind === 'turn.boundary').length;
   const journal = () => readFileSync(required(f.piRuns()[0], 'the Pi run').sessionFile, 'utf8').split('\n').filter(Boolean).map(l => entry.parse(JSON.parse(l)));
   // Every distinct message once, in the order the model first received it. A request is the messages it held, by their place
   // here: how many it shares with the start of the request before it, then the others.
@@ -63,8 +62,8 @@ export async function record() {
     requests = sent.length; entries = kept.length;
   };
   const turn = async (step: string, start: () => unknown) => {
-    const before = turns(); await start();
-    await until(`the end of the turn: ${step}`, async () => { const s = await pages(); return turns() > before && s.ready && !s.streaming; });
+    asked = 0; await start();
+    await until(`the end of the turn: ${step}`, async () => { const s = await pages(); return host.ended(asked) && s.ready && !s.streaming; });
     note(step);
   };
   const say = (step: string, text: string) => turn(step, () => f.rpc.exo_send({ threadId: 'primary', text }));
