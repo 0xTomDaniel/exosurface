@@ -33,8 +33,14 @@ const UUID = /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/g;
 export async function record() {
   const f = await liveFixture(), epochs: string[] = [], steps: object[] = [];
   let ownerProcess = await owner(f), host = bridge(f), started = Date.now(), restarted = false, cursor: { epoch: string; revision: number } | null = null, requests = 0;
-  f.provider.deliver = (threadId, text) => { host.send(threadId, text); };
-  const until = waiter(() => host.errors()), turns = () => host.deltas('primary').filter(d => d.kind === 'turn.boundary').length;
+  // The request that carried the last message to Exo, none (0) until this turn's is sent.
+  let asked = 0;
+  const send = (threadId: string, text: string) => { asked = host.send(threadId, text); };
+  f.provider.deliver = send;
+  const until = waiter(() => host.errors());
+  /** The turn of that message has ended: a turn's end after the bridge answered the message. After a restart the bridge only
+   *  attaches with the first message, and before answering it ends the turn it replays from the journal: not this one's end. */
+  const ended = () => { const answered = host.lines.findIndex(l => l.value.id === asked); return answered >= 0 && host.lines.slice(answered).some(l => l.delta?.deltas.some(d => d.kind === 'turn.boundary')); };
   const pages = (from: typeof cursor = null) => f.rpc.workspace({ deployment: 'main', cursor: from });
   const revision = async () => (await pages()).revision;
   const file = () => required(f.piRuns()[0], 'the Pi run').sessionFile;
@@ -66,8 +72,8 @@ export async function record() {
     seen = now; requests = sent.length;
   };
   const idle = () => until('Exo idle', async () => { const s = await pages(); return s.ready && !s.streaming; });
-  const turn = async (start: () => unknown) => { const before = turns(); const out = await start(); await until('the end of the turn', () => turns() > before); await idle(); return out; };
-  const call = async (args: object) => turn(async () => host.send('primary', `call: ${JSON.stringify({ baseRevision: await revision(), ...args })}`));
+  const turn = async (start: () => unknown) => { asked = 0; const out = await start(); await until('the end of the turn', ended); await idle(); return out; };
+  const call = async (args: object) => turn(async () => { send('primary', `call: ${JSON.stringify({ baseRevision: await revision(), ...args })}`); });
   const refused = async (work: Promise<unknown>) => work.then(() => 'accepted', (e: unknown) => e instanceof Error ? e.message : String(e));
   const edit = async (surfaceId: string, updates: { path: string; value: unknown }[], more: { keep?: true; revision?: number } = {}) => f.rpc.edit({ threadId: 'primary', revision: more.revision ?? await revision(), surfaceId, updates, ...(more.keep ? { keep: true } : {}), mutationId: randomUUID() });
   const press = async (who: string, rewind?: { surface: string; revision: number }) => turn(async () => f.rpc.action({ threadId: 'primary', revision: await revision(), ...(rewind ? { rewind } : {}), actionId: randomUUID(), metadata: { a2uiClientCapabilities: { '1.0': { supportedCatalogIds: [CATALOG] } } },
