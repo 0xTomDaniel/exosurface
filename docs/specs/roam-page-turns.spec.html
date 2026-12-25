@@ -1,0 +1,50 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Page turns in Pi Roam - Exosurface spec</title>
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="./.style/spec.css">
+<script defer src="./.viz/runtime.js"></script>
+</head>
+<body>
+<article class="spec" data-spec-version="1" data-spec-contract="shaped-sections-v1">
+<header data-anchor="header">
+<h1 data-anchor="title">Page turns in Pi Roam</h1>
+<p class="lede" data-anchor="context">A button on a page starts a turn for Exo in that page's Roam session.
+Exo gets the values the person sent and answers by changing the page.
+The answer belongs to the session, not to the window that started the turn.</p>
+</header>
+
+<section data-spec-section="user-stories" data-anchor="user-stories" id="user-stories">
+<h2>User stories</h2>
+<p data-user-story data-user-facing="true" data-guided-journey="no" data-anchor="story-press">As a person working in Pi Roam, I send the values I entered with one press and get Exo's answer on the page, so I can act on it without repeating myself in chat.</p>
+<p data-user-story data-user-facing="true" data-guided-journey="no" data-anchor="story-return">As a person returning to my work, I find the answer and the values I sent even if I closed the page while Exo worked.</p>
+<p data-user-story data-user-facing="false" data-anchor="story-runtime">As a maintainer, I can run Exosurface and Pi Roam on one Node.js version without changing Roam's security policy.</p>
+</section>
+
+<section data-spec-section="acceptance" data-anchor="acceptance" id="acceptance">
+<h2>Acceptance criteria</h2>
+<p data-acceptance-criterion data-anchor="acceptance-press" data-story="story-press"><span data-acceptance-scenario>Given a person in Pi Roam with a page whose button sends two of its three fields (a fixture must be added to provide it), When the person fills in the fields, then presses the button,</span> <span data-acceptance-observable>Then Exo receives one turn in that page's session, attributed to that person, with the button's action and just the two offered values as the press; no screen shows it.</span></p>
+<p data-acceptance-criterion data-anchor="acceptance-answer" data-story="story-press"><span data-acceptance-scenario>Given a person in Pi Roam with a page where Exo updates an estimate from a quantity (a fixture must be added to provide it), When the person changes the quantity, then presses the button for an estimate, then waits for Exo to finish,</span> <span data-acceptance-observable>Then the open page shows the updated estimate for the entered quantity in place of the previous estimate, without a reload.</span></p>
+<p data-acceptance-criterion data-anchor="acceptance-return" data-story="story-return"><span data-acceptance-scenario>Given a person in Pi Roam with a page where Exo updates an estimate from a quantity (a fixture must be added to provide it), When the person enters a quantity, then presses the button for an estimate, then closes the only open view while Exo works, then waits for the turn to finish, then reopens the page,</span> <span data-acceptance-observable>Then the page shows the quantity sent and the estimate Exo made for it.</span></p>
+<p data-acceptance-criterion data-anchor="acceptance-runtime" data-story="story-runtime"><span data-acceptance-scenario>Given a maintainer with only the project's chosen Node.js version and Pi Roam's standard security policy (a fixture must be added to provide it), When the maintainer starts Exosurface in Pi Roam, then opens a page with a field and a button,</span> <span data-acceptance-observable>Then Roam displays the page with its labelled field and working button in Exosurface's theme.</span></p>
+</section>
+
+<section data-spec-section="modular-boundaries" data-anchor="modular-boundaries" id="modular-boundaries">
+<h2>Modular boundaries</h2>
+<p data-modular-boundary data-anchor="boundary-commits"><span data-boundary-responsibility>The Roam storage adapter keeps page commits for one surface.</span> <span data-boundary-seam>Pages gives it a commit and can ask for the saved version by page ref and version.</span> <span data-boundary-dependency>Dependency direction: external provider, Pi Roam; the adapter implements the commit interface Pages owns.</span> <span data-boundary-scope>Observable scope: which page and values return when the session reopens.</span></p>
+<p data-modular-boundary data-anchor="boundary-start"><span data-boundary-responsibility>The Roam turn adapter starts Exo in the session that owns the page.</span> <span data-boundary-seam>It takes the person's turn and reports whether Roam took it.</span> <span data-boundary-dependency>Dependency direction: external provider, Pi Roam; the adapter implements the start interface used by a person's turn.</span> <span data-boundary-scope>Observable scope: who sent the press, what it sent and which session receives it.</span></p>
+<p data-modular-boundary data-anchor="boundary-agent"><span data-boundary-responsibility>The Roam agent adapter gives the session's agent Exo's page tools and instructions.</span> <span data-boundary-seam>It supplies the page outline and passes snapshot reads and edits to Exo's tools.</span> <span data-boundary-dependency>Dependency direction: external provider, Roam's agent runtime; Exo's turn rules do not depend on Roam.</span> <span data-boundary-scope>Observable scope: what Exo reads and the changes saved in response.</span></p>
+</section>
+
+<section data-anchor="runtime" id="runtime">
+<h2>Running a page</h2>
+<p data-anchor="runtime-node">Exosurface and Pi Roam use one project runtime, Node.js 26.15.1.</p>
+<p data-anchor="runtime-format">The <a href="page-messages.spec.html#messages">page messages</a> contract applies inside Roam: the official A2UI renderer draws Exo's catalog, and Exo reads and writes only the snapshot format.
+Roam's security policy stays in force in both light and dark appearance.</p>
+</section>
+</article>
+</body>
+</html>
