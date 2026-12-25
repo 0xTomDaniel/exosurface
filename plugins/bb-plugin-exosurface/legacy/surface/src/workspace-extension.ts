@@ -1,21 +1,18 @@
-import {planRestore} from './canvas-input.ts';
 import {join} from 'node:path';
 import {createHash} from 'node:crypto';
-import {appendFileSync,mkdirSync,rmSync} from 'node:fs';
+import {rmSync} from 'node:fs';
 import type {CustomEntry,ExtensionAPI,ExtensionContext,SessionEntry} from '@earendil-works/pi-coding-agent';
 import {z} from 'zod';
 import {Type} from 'typebox';
 import {HOME,save,MAIN_MODE,assertDeployment} from './state.ts';
 import {cloneTools,requirePresentationExperiment,restoredObserverMode} from './generation-policy.ts';
-import {PUBLICATION,UPDATE,moduleIds,validateSnapshot,applyDelta,prop} from './workspace.ts';
+import {PUBLICATION,UPDATE,validateSnapshot,applyDelta,prop} from './workspace.ts';
 import {StreamFrames,SnapshotStream} from './stream-frames.ts';
-import {admit} from './page-admission.ts';
 import {changeMessages,type Edit} from './snapshot-format.ts';
 import {describeEdits} from './canvas-memory.ts';
-import {versionAt} from './canvas-history.ts';
 import {openPages,type Change,type Decision,type PagesState} from './pages.ts';
 import {commitOf,sessionCommits} from './session-commits.ts';
-import {writeFileSync,renameSync} from 'node:fs';
+import {sharedPages} from './shared-pages.ts';
 import {PRESENTATION_GUIDE_SNAPSHOT} from './presentation-guide.ts';
 import {PROMPT_SECTION,REMINDER_SECTION,REMINDER,PRESENTATION_HEADER,UPDATE_DESCRIPTION,UPDATE_SNIPPET,UPDATE_GUIDELINES,READ_DESCRIPTION,SURFACE_UPDATE,SURFACE_READ,SURFACE_SNIPPET,SURFACE_DESCRIPTION,SURFACE_GUIDELINES,SURFACE_READ_DESCRIPTION} from './tool-contract.ts';
 import {OFFER,OFFER_ENTRY,COMMIT,RUN,validateOffer,recoverOffer,type Offer} from '../composition/contract.ts';
@@ -57,9 +54,9 @@ export default function workspace(pi:ExtensionAPI){
  let session:ExtensionContext['sessionManager']|undefined;
  const pages=openPages(sessionCommits(pi,()=>session?.getBranch()??[]));
  // Every surface version, derived from the native session; read by the BB server for chat cards and rewinds.
- const historyFile=join(HOME,'workspace','history.jsonl');
- const writeHistory=()=>{mkdirSync(join(HOME,'workspace'),{recursive:true,mode:0o700});writeFileSync(historyFile+'.tmp',pages.state.versions.map(v=>JSON.stringify(v)).join('\n')+(pages.state.versions.length?'\n':''),{mode:0o600});renameSync(historyFile+'.tmp',historyFile);};
- const addHistory=(before:PagesState)=>{const added=pages.state.versions.slice(before.versions.length);if(added.length)appendFileSync(historyFile,added.map(v=>JSON.stringify(v)).join('\n')+'\n',{mode:0o600});};
+ const shared=sharedPages(HOME);
+ const writeHistory=()=>{shared.writeVersions(pages.state.versions);};
+ const addHistory=(before:PagesState)=>{shared.addVersions(pages.state.versions.slice(before.versions.length));};
  const accepted=(decision:Decision)=>{if(!decision.ok)throw Error(decision.reason);return decision;};
  /** Commits a page change and adds its versions to the history; a refusal is thrown in its own words, nothing changed. */
  const commit=(change:Change)=>{const before=pages.state,made=accepted(pages.change(change));addHistory(before);return made.commit;};
@@ -68,7 +65,7 @@ export default function workspace(pi:ExtensionAPI){
  const cancelObserver=()=>{observerId=null;observerArm=null;observerTurn?.cancel();observerTurn=null;};
  const previewFile=join(HOME,'workspace','preview.json'),streams=new Map<string,StreamFrames|SnapshotStream>();
  const clearPreview=()=>{rmSync(previewFile,{force:true});streams.clear();};
- const materialize=(ctx:ExtensionContext)=>{save(join(HOME,'workspace','latest.json'),{sessionId:ctx.sessionManager.getSessionId(),epoch:pages.state.epoch,workspace:pages.state.snapshot,earlier:{count:pages.state.earlier.length,recent:pages.state.earlier.slice(0,8).map(v=>({surface:v.surface,title:v.title}))},updates:pages.state.updates,presentation:{mode:'direct',activeTools:pi.getActiveTools()},observer:observerStatus?{...observerStatus,armed:!!observerArm,running:!!observerTurn}:null,composition:{configured:!!offer,surfaceId:offer?.surfaceId??null,candidateCount:offer?.candidates.length??0,running:false,lastRun}});};
+ const materialize=(ctx:ExtensionContext)=>{shared.write(pages.state,{sessionId:ctx.sessionManager.getSessionId(),presentation:{mode:'direct',activeTools:pi.getActiveTools()},observer:observerStatus?{...observerStatus,armed:!!observerArm,running:!!observerTurn}:null,composition:{configured:!!offer,surfaceId:offer?.surfaceId??null,candidateCount:offer?.candidates.length??0,running:false,lastRun}});};
  const restore=(ctx:ExtensionContext)=>{cancelObserver();observerStatus=null;session=ctx.sessionManager;pages.reload();writeHistory();offer=null;lastRun=null;for(const e of ctx.sessionManager.getBranch()){const m=messageOf(e);if(m?.role==='toolResult'&&m.toolName===OFFER&&!m.isError)offer=validateOffer(prop(m.details,'offer'));if(e.type==='custom'&&e.customType===OFFER_ENTRY)offer=validateOffer(prop(e.data,'offer'));if(e.type==='custom'&&e.customType===RUN)lastRun=prop(e.data,'summary');if(e.type==='custom'&&e.customType===OBS_MODE){const mode=prop(e.data,'mode');observerArm=restoredObserverMode(isObserverMode(mode)?mode:null);}if(e.type==='custom'&&e.customType===OBS_RUN){observerStatus=statusOf(prop(e.data,'status'));if(observerStatus&&!['Complete','Disarmed','Live UI enabled — chat normally'].includes(observerStatus.phase)&&!observerStatus.phase.startsWith('Failed'))observerStatus={...observerStatus,phase:'Interrupted — explicitly rearm to continue'};}}clearPreview();materialize(ctx);};
  // Clone: only the page tools plus OptChat's read-only memory tools. Main: Exo keeps every tool exactly as it is; this
  // extension only adds the page tools (registering a tool activates it) and never registers the legacy A2UI-era tools,
@@ -137,7 +134,7 @@ export default function workspace(pi:ExtensionAPI){
  pi.on('agent_settled',()=>{clearPreview();});
  pi.registerCommand('workspace-clear',{description:'Retire current synthetic workspace; preserve all native history',handler:async(_args,ctx)=>{
   if(!ctx.isIdle())throw Error('Idle cloned session required');
-  const {revision}=pages.state;commit({commit:{source:'clear',baseRevision:revision,at:new Date().toISOString(),snapshot:validateSnapshot({revision:revision+1,messages:[]})}});
+  commit({clear:true});
   // An explicit clear wins: no version before it reads again, now or after a restart (a clear starts the pages over).
   writeHistory();clearPreview();materialize(ctx);ctx.ui.notify('Surface cleared; native history preserved.','info');
  }});
@@ -230,13 +227,8 @@ export default function workspace(pi:ExtensionAPI){
   const r:unknown=JSON.parse(args),line=prop(r,'line'),label=prop(r,'label'),optional=(v:unknown):v is string|undefined=>v===undefined||typeof v==='string';if(typeof line!=='string'||!optional(label)||!optional(prop(r,'page')))throw Error('Invalid press');
   if(!ctx.isIdle())throw Error('Idle Exo required');
   const from=prop(r,'page');
-  if(typeof from==='string'){
-   const current=pages.state.snapshot;if(!current||!moduleIds(current).includes(from))throw Error('The initiating page must be brought back before sending');
-   if(current.layout?.focus!==from){
-    const {delta}=admit(current,{baseRevision:current.revision,revision:current.revision+1,messages:[],layout:{...current.layout,focus:from,beside:(current.layout?.beside??[]).filter(id=>id!==from)}});
-    commit({commit:{source:'stage',delta,baseRevision:delta.baseRevision,at:new Date().toISOString()}});materialize(ctx);
-   }
-  }
+  // Kept as the stage even when it is in view only for being the newest page, so it stays in view when a newer one is drawn.
+  if(typeof from==='string'&&pages.state.snapshot?.layout?.focus!==from){commit({stage:from});materialize(ctx);}
   pi.appendEntry<PressEntry>(PRESS_ENTRY,{...(label!==undefined?{label}:{}),line,...(typeof from==='string'?{page:from}:{})});
  }});
  // Bring back an earlier surface version (the person edited it or pressed one of its buttons): code commits
@@ -244,10 +236,7 @@ export default function workspace(pi:ExtensionAPI){
  pi.registerCommand('workspace-restore',{description:'Bring back an earlier surface version as current (shared state); no model call',handler:async(args,ctx)=>{
   if(!ctx.isIdle())throw Error('Idle clone required');const r:unknown=JSON.parse(args);
   if(!isCanvasRestore(r))throw Error('Invalid bring-back');
-  const v=versionAt(pages.state.versions,r.surfaceId,r.revision);if(!v)throw Error(`No version of ${r.surfaceId} at revision ${String(r.revision)}`);
-  const {delta,next,retired}=planRestore(pages.state.snapshot,v,r);
-  const changes=describeEdits(next,r.updates.length?[{messages:r.updates.map(u=>({updateDataModel:{surfaceId:r.surfaceId,path:u.path,value:u.value}}))}]:[]);
-  commit({commit:{source:'restore',delta,baseRevision:delta.baseRevision,at:new Date().toISOString(),retired,journal:{mutationId:r.mutationId,surfaceId:r.surfaceId,fromRevision:v.revision,at:v.at,title:v.title,changes,retired,announced:r.announced===true}}});materialize(ctx);
+  commit({restore:r});materialize(ctx);
  }});
  pi.on('message_end',(e,ctx)=>{
   const m=e.message;if(m.role==='assistant'&&m.stopReason==='stop')observerTurn?.sourceComplete();if(m.role!=='toolResult')return;

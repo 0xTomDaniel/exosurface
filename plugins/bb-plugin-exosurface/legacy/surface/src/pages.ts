@@ -1,9 +1,11 @@
 // Pages (#381): the only holder of page state in the page extension. A change is decided on the current state, kept in the
 // commit store, and only then becomes the state. One function, follow, turns a commit into state, live and read back.
 import {randomUUID} from 'node:crypto';
-import {applyDelta,moduleIds,type Delta,type Snapshot} from './workspace.ts';
-import {archived,versionsOf,type Card,type Source,type Version} from './canvas-history.ts';
-import {planData,type DataRequest} from './canvas-input.ts';
+import {applyDelta,moduleIds,validateSnapshot,type Delta,type Snapshot} from './workspace.ts';
+import {archived,versionAt,versionsOf,type Card,type Source,type Version} from './canvas-history.ts';
+import {planData,planRestore,type DataRequest} from './canvas-input.ts';
+import type {CanvasRestore} from './canvas-client.ts';
+import {describeEdits} from './canvas-memory.ts';
 import {admit} from './page-admission.ts';
 import {planCall,readPages,type PageCall} from './exo-pages.ts';
 import {nativeFocus} from './stage.ts';
@@ -31,8 +33,11 @@ export interface PagesState {
 }
 /** Page messages made by the older page tool or, for Exo, by the clone's observer. */
 interface PageMessages {source:'agent'|'observer';delta:Delta;journal?:Readonly<Record<string,unknown>>}
-/** The person's edit, press values or Keep; Exo's page call or ready messages; or a change whose commit its caller has already decided. */
-export type Change=DataRequest|PageCall|PageMessages|{commit:Commit};
+/** What the person asks for: an edit, press values or Keep; an earlier version brought back, with edits; the page a send or
+ *  press came from (its id) put on stage; the surface cleared. */
+type PersonChange=DataRequest|{restore:CanvasRestore}|{stage:string}|{clear:true};
+/** The person's change; Exo's page call or ready messages. */
+export type Change=PersonChange|PageCall|PageMessages;
 /** `said`: what a page call of Exo's did, as its result tells Exo; empty for any other change. */
 export type Decision={ok:true;commit:Commit;state:PagesState;said:string}|{ok:false;reason:string};
 export interface Pages {
@@ -64,6 +69,28 @@ function follow(held:Held,commit:Commit):Held{
  return {snapshot,versions:[...held.versions,...versionsOf(held.snapshot,snapshot,delta,source,at,cards,retired)],epoch:held.epoch,updates};
 }
 
+/** Decides the person's change on these pages, keeping nothing: the commit and the surface it makes. Throws the refusal, in the
+ *  words shown. The BB server asks it before a press or an edit; Pages asks it for the change itself. */
+export function decide({snapshot,versions}:Pick<PagesState,'snapshot'|'versions'>,change:PersonChange):{commit:Commit;next:Snapshot}{
+ const at=new Date().toISOString();
+ if('restore' in change){
+  const r=change.restore,v=versionAt(versions,r.surfaceId,r.revision);if(!v)throw Error(`No version of ${r.surfaceId} at revision ${String(r.revision)}`);
+  const {delta,next,retired}=planRestore(snapshot,v,r);
+  // What Exo is told on its next turn.
+  const changes=describeEdits(next,r.updates.length?[{messages:r.updates.map(u=>({updateDataModel:{surfaceId:r.surfaceId,path:u.path,value:u.value}}))}]:[]);
+  return {next,commit:{source:'restore',delta,baseRevision:delta.baseRevision,at,retired,journal:{mutationId:r.mutationId,surfaceId:r.surfaceId,fromRevision:v.revision,at:v.at,title:v.title,changes,retired,announced:r.announced===true}}};
+ }
+ if('stage' in change){
+  const focus=change.stage;if(!snapshot||!moduleIds(snapshot).includes(focus))throw Error('The initiating page must be brought back before sending');
+  const {delta,next}=admit(snapshot,{baseRevision:snapshot.revision,revision:snapshot.revision+1,messages:[],layout:{...snapshot.layout,focus,beside:(snapshot.layout?.beside??[]).filter(id=>id!==focus)}});
+  return {next,commit:{source:'stage',delta,baseRevision:delta.baseRevision,at}};
+ }
+ if('clear' in change){const baseRevision=snapshot?.revision??0,next=validateSnapshot({revision:baseRevision+1,messages:[]});return {next,commit:{source:'clear',baseRevision,at,snapshot:next}};}
+ if(!snapshot)throw Error('No pages to change');
+ const {delta,next}=planData(snapshot,change);
+ return {next,commit:{source:change.source,delta,baseRevision:delta.baseRevision,at,journal:{mutationId:change.mutationId}}};
+}
+
 export function openPages(store:CommitStore):Pages{
  const read=(epoch:string=randomUUID())=>stateOf({...store.read().reduce<Held>((held,commit)=>({...follow(held,commit),updates:[]}),{snapshot:null,versions:[],epoch,updates:[]}),epoch});
  let state=read();
@@ -71,17 +98,14 @@ export function openPages(store:CommitStore):Pages{
   if(commit.baseRevision!==state.revision)throw Error(`A page change made from revision ${String(commit.baseRevision)} does not follow revision ${String(state.revision)}`);
   return stateOf(follow(state,commit));
  };
- const decide=(change:Change):{commit:Commit;said?:string}=>{
-  if('commit' in change)return change;
+ const decided=(change:Change):{commit:Commit;said?:string}=>{
   const at=new Date().toISOString();
   if('delta' in change){const {delta}=admit(state.snapshot,change.delta);return {commit:{...change,delta,baseRevision:delta.baseRevision,at}};}
-  if(change.source==='agent'){const {said,...made}=planCall(state,change);return {commit:{source:'agent',...made,baseRevision:made.delta.baseRevision,at},said};}
-  if(!state.snapshot)throw Error('No pages to change');
-  const {delta}=planData(state.snapshot,change);
-  return {commit:{source:change.source,delta,baseRevision:delta.baseRevision,at,journal:{mutationId:change.mutationId}}};
+  if('source' in change&&change.source==='agent'){const {said,...made}=planCall(state,change);return {commit:{source:'agent',...made,baseRevision:made.delta.baseRevision,at},said};}
+  return {commit:decide(state,change).commit};
  };
  const propose=(change:Change):Decision=>{
-  try{const {commit,said=''}=decide(change);return {ok:true,commit,state:next(commit),said};}
+  try{const {commit,said=''}=decided(change);return {ok:true,commit,state:next(commit),said};}
   catch(e){return {ok:false,reason:e instanceof Error?e.message:String(e)};}
  };
  return {

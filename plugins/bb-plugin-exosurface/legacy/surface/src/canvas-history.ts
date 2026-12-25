@@ -37,6 +37,12 @@ export function versionsOf(prev:Snapshot|null,next:Snapshot,delta:Delta,source:S
 export function versionAt(versions:readonly Version[],surface:string,revision:number):Version|null{
  let hit:Version|null=null;for(const v of versions)if(v.surface===surface&&v.revision<=revision&&v.action!=='retired'&&v.action!=='withdrawn')hit=v;return hit;
 }
+/** That version, whether it is current (its page's latest, and live) and whether its page is then on stage, as the pages now are. */
+export function versionNow({snapshot,stage}:{snapshot:Snapshot|null;stage:string|null},versions:readonly Version[],surface:string,revision:number):{version:Version;current:boolean;onStage:boolean}|null{
+ const version=versionAt(versions,surface,revision);if(!version)return null;
+ const current=!!snapshot&&moduleIds(snapshot).includes(surface)&&versionAt(versions,surface,Infinity)===version;
+ return {version,current,onStage:current&&stage===surface};
+}
 /** Latest known version of every surface not on the live canvas (most recent first). */
 export function archived(versions:readonly Version[],live:readonly string[]):Version[]{
  const last=new Map<string,Version>();for(const v of versions)if(v.action!=='retired'&&v.action!=='withdrawn')last.set(v.surface,v);
