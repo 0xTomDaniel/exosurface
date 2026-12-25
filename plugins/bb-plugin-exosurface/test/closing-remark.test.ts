@@ -1,7 +1,8 @@
 // #350 (spec pages-and-activity E11, E8; #315 option A): a turn that changed a page and would end with words goes back to
 // Exo once to end with no words or keep only what the page cannot show; any words left show once as Exo's remark under the
 // page title. The panel (app.tsx) through the SDK's app test runtime, sends through the mock BB to host.ts, the release
-// owner and the real Pi CLI, whose pages extension decides on agent_before_settle. Fake: BB's host, OptChat, the model.
+// owner and the real Pi CLI, whose pages extension carries out on agent_before_settle what turn-rules.ts decides (its rules:
+// test/turn-rules.test.ts). Fake: BB's host, OptChat, the model.
 import { required } from './required.ts';
 import { test, after } from 'node:test';
 import assert from 'node:assert/strict';

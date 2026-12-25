@@ -18,6 +18,8 @@ import { COMPACTING, headline, step } from './activity.ts';
 import { FIRST_STEP } from './first-step.ts';
 import { z } from 'zod';
 import { sharedPages } from '../../surface/src/shared-pages.ts';
+import { assertTurnCommand } from '../../surface/src/canvas-client.ts';
+import { turnCommits, turnSchema } from '../../surface/src/persons-turn.ts';
 
 // Pi 1.1 RPC responses the owner reads (get_state, get_commands, prompt) and runtime-info.json as the runtime's extension
 // writes it (live.ts); the lane's projection cursor file as cursor() saves it.
@@ -35,7 +37,7 @@ const assistantEvent = (e: PiEvent): AssistantMessageEvent | undefined => e.type
  * command keeps its other fields. */
 interface OwnerLine { readonly id?: unknown; readonly type?: unknown; readonly threadId?: unknown; readonly checkpoint?: unknown; readonly request?: unknown; readonly [field: string]: unknown }
 /** A page command's request (canvas-client.ts); none when it is not an object. */
-interface PageRequest { readonly revision?: unknown; readonly label?: unknown; readonly line?: unknown; readonly page?: unknown }
+interface PageRequest { readonly revision?: unknown }
 const pageRequest = (line: OwnerLine): PageRequest => isRecord(line.request) ? line.request : {};
 /** A view event the lane keeps for a reattaching view (attach replays the incomplete message's tail). */
 interface TailRecord { readonly kind: 'event'; readonly event: PiEvent; readonly checkpoint?: number }
@@ -54,12 +56,16 @@ interface Lane {
   activity?: string | undefined; thinking?: string | undefined;
   /** Whether Pi is compacting the lane's working context (its compaction_start until compaction_end), whatever triggered it. */
   compacting?: boolean | undefined;
+  /** For whoever waits for a turn (exo-turn.ts OwnerTurn): when a message could not start one, and when Exo last came to rest. */
+  refusedAt?: number; idleSince?: number;
 }
 /** The lane's line as the Exo block shows it (spec E9): Exo is compacting while Pi compacts, else what Exo is doing. */
 const shown = (lane: Lane) => lane.compacting ? COMPACTING : lane.activity;
+const rest = (lane: Lane | undefined) => ({ refusedAt: lane?.refusedAt, idleSince: lane?.idleSince });
 const lanes = new Map<string, Lane>();
 /** The lane's pages, as its Pi's page extension left them: each bound thread's in its own pages folder (#68). */
-const pagesOf = (lane: Lane) => sharedPages(lane.threadId === primary ? HOME : threadPagesHome(lane.threadId)).read();
+const sharedOf = (lane: Lane) => sharedPages(lane.threadId === primary ? HOME : threadPagesHome(lane.threadId));
+const pagesOf = (lane: Lane) => sharedOf(lane).read();
 const size = (file: string) => existsSync(file) ? statSync(file).size : 0;
 /** The lane's projection cursor: where its BB view has acknowledged the native journal up to. */
 function cursor(lane: Pick<Lane, 'cursorFile' | 'sessionFile'>) {
@@ -70,12 +76,12 @@ let shuttingDown = false;
 const lanePrimary = () => lanes.get(primary);
 const state = (error?: string) => {
   const p = lanePrimary();
-  save(join(OWNER_DIR, 'state.json'), { version: 2, ready: p?.ready ?? false, streaming: p?.streaming ?? false, compacting: p?.compacting ?? false, activity: p ? shown(p) : undefined, ownerPid: process.pid, piPid: p?.pi?.pid,
+  save(join(OWNER_DIR, 'state.json'), { version: 2, ready: p?.ready ?? false, streaming: p?.streaming ?? false, compacting: p?.compacting ?? false, activity: p ? shown(p) : undefined, ...rest(p), ownerPid: process.pid, piPid: p?.pi?.pid,
     threadId: primary, profile: CANONICAL_PROFILE, sessionFile: original.sessionFile, clients: p?.attached ? 1 : 0,
-    threads: Object.fromEntries([...lanes.values()].filter(l => l.threadId !== primary).map(l => [l.threadId, { profile: l.profile, ready: l.ready, streaming: l.streaming, compacting: l.compacting ?? false, activity: shown(l), piPid: l.pi?.pid, clients: l.attached ? 1 : 0 }])),
+    threads: Object.fromEntries([...lanes.values()].filter(l => l.threadId !== primary).map(l => [l.threadId, { profile: l.profile, ready: l.ready, streaming: l.streaming, compacting: l.compacting ?? false, activity: shown(l), ...rest(l), piPid: l.pi?.pid, clients: l.attached ? 1 : 0 }])),
     updatedAt: new Date().toISOString(), ...(error ? { error } : {}) });
   // Each bound thread's own pages folder carries its lane's state, as the primary's HOME carries the primary's (#68).
-  for (const l of lanes.values()) if (l.threadId !== primary) save(join(threadPagesHome(l.threadId), 'owner', 'state.json'), { version: 2, ready: l.ready, streaming: l.streaming, compacting: l.compacting ?? false, activity: shown(l), ownerPid: process.pid, piPid: l.pi?.pid,
+  for (const l of lanes.values()) if (l.threadId !== primary) save(join(threadPagesHome(l.threadId), 'owner', 'state.json'), { version: 2, ready: l.ready, streaming: l.streaming, compacting: l.compacting ?? false, activity: shown(l), ...rest(l), ownerPid: process.pid, piPid: l.pi?.pid,
     threadId: l.threadId, profile: l.profile, sessionFile: l.sessionFile, clients: l.attached ? 1 : 0, updatedAt: new Date().toISOString(), ...(error ? { error } : {}) });
 };
 const write = (socket: Socket, value: unknown) => {
@@ -99,7 +105,7 @@ function noteActivity(lane: Lane, e: PiEvent) {
   if (e.type === 'agent_start') lane.activity ??= FIRST_STEP;
   else if (e.type === 'agent_settled') lane.activity = undefined;
   else if (e.type === 'compaction_start') lane.compacting = true;
-  else if (e.type === 'compaction_end') lane.compacting = false;
+  else if (e.type === 'compaction_end') { lane.compacting = false; lane.idleSince = Date.now(); }
   else if (e.type === 'tool_execution_start') {
     const toolName: unknown = e.toolName ?? ''; // Pi's name as it came, whatever JSON value it is
     lane.activity = step(String(toolName), e.args);
@@ -133,7 +139,7 @@ function onEvent(lane: Lane, event: unknown) {
   if (e.type === 'agent_start') { lane.streaming = true; lane.tail = []; lane.tailBytes = 0; state(); }
   let checkpoint: number | undefined;
   if (e.type === 'agent_settled') {
-    lane.streaming = false; checkpoint = ++lane.sequence;
+    lane.streaming = false; lane.idleSince = Date.now(); checkpoint = ++lane.sequence;
     lane.checkpoints.set(checkpoint, size(lane.sessionFile)); state();
   }
   outgoing(lane, viewEvent(e), checkpoint);
@@ -212,35 +218,36 @@ const server = createServer(socket => {
           const p = lanePrimary()!;
           // Exosurface page commands (same as the clone's owner): idle-only, revision-checked commits by code; no model
           // call and no view attachment. Same-user accident guards, not a sandbox.
-          if (m.type === 'canvas-data' || m.type === 'canvas-restore') {
+          if (m.type === 'canvas-data') {
             // A thread's page command reaches only that thread's Pi and pages folder (#68).
             const page = m.threadId === primary ? p : await laneFor(m.threadId);
             if (page.streaming || JSON.stringify(m.request).length > 20000) throw new Error('Idle Exo page command required'); // 20000: MAX_OWNER_COMMAND_UNITS (legacy/surface/src/canvas-input.ts)
             const before = pagesOf(page).revision;
-            if (m.type === 'canvas-data' && before !== pageRequest(m).revision) { write(socket, { kind: 'response', id: m.id, ok: false, error: `stale_revision ${String(before)}` }); return; }
-            if (m.type === 'canvas-data') {
-              const { commands } = piCommandsSchema.parse(await page.pi.send('get_commands'));
-              if (!commands.some(c => c.name === 'workspace-data' && c.source === 'extension')) throw new Error('No workspace-data command in this Pi; edit refused');
-            }
-            const message = (m.type === 'canvas-data' ? '/workspace-data ' : '/workspace-restore ') + JSON.stringify(m.request);
+            if (before !== pageRequest(m).revision) { write(socket, { kind: 'response', id: m.id, ok: false, error: `stale_revision ${String(before)}` }); return; }
+            const { commands } = piCommandsSchema.parse(await page.pi.send('get_commands'));
+            if (!commands.some(c => c.name === 'workspace-data' && c.source === 'extension')) throw new Error('No workspace-data command in this Pi; edit refused');
+            const message = '/workspace-data ' + JSON.stringify(m.request);
             const sent = piPromptSchema.parse(await promptWithPrimaryModel(page.pi, undefined, () => page.pi.send('prompt', { message })));
-            if (m.type === 'canvas-data' && sent?.disposition !== 'handled') { write(socket, { kind: 'response', id: m.id, ok: false, error: 'not_applied' }); return; }
+            if (sent?.disposition !== 'handled') { write(socket, { kind: 'response', id: m.id, ok: false, error: 'not_applied' }); return; }
             const after = pagesOf(page).revision;
             write(socket, after === before + 1 ? { kind: 'response', id: m.id, ok: true, data: { revision: after } } : { kind: 'response', id: m.id, ok: false, error: `not_applied ${String(after)}` }); return;
           }
-          if (m.type === 'canvas-press') {
-            // A press's button label and the page a send or press came from (legacy/surface/src/press-line.ts), journaled in
-            // that thread's Pi just before the message is sent.
-            const page = m.threadId === primary ? p : await laneFor(m.threadId);
-            if (page.streaming || JSON.stringify(m.request).length > 20000) throw new Error('Idle Exo page command required');
-            // Pi takes a "/name" prompt as the person's message unless an extension registered that name: a record is sent only
-            // to a Pi whose page extension takes it, else it is skipped (never a message the model or the person sees).
+          if (m.type === 'canvas-turn') {
+            // A person's whole turn (legacy/surface/src/persons-turn.ts), kept in that thread's Pi just before its message is
+            // sent: idle-only.
+            const page = m.threadId === primary ? p : await laneFor(m.threadId), turn = turnSchema.parse(m.request); assertTurnCommand(turn);
+            if (page.streaming) throw new Error('Idle Exo page command required');
+            // Pi takes a "/name" prompt as the person's message unless an extension registered that name: a turn is sent only to a
+            // Pi whose page extension takes it (never a message the model or the person sees).
             const { commands } = piCommandsSchema.parse(await page.pi.send('get_commands'));
-            if (!commands.some(c => c.name === 'workspace-press' && c.source === 'extension')) throw new Error('No workspace-press command in this Pi; record skipped');
-            const request = pageRequest(m), initiating = request.page;
-            const sent = piPromptSchema.parse(await promptWithPrimaryModel(page.pi, undefined, () => page.pi.send('prompt', { message: '/workspace-press ' + JSON.stringify({ label: request.label, line: request.line, page: initiating }) })));
-            // Pi reports a registered command as handled even when its handler throws. Verify committed promotion.
-            if (initiating !== undefined && pagesOf(page).snapshot?.layout?.focus !== initiating) throw new Error('Initiating page promotion was not committed');
+            if (!commands.some(c => c.name === 'workspace-turn' && c.source === 'extension')) throw new Error('No workspace-turn command in this Pi; turn not kept');
+            const { snapshot, revision } = pagesOf(page), initiating = turn.input?.page; let kept: number;
+            try { kept = revision + turnCommits({ snapshot, get versions() { return sharedOf(page).versions(); } }, turn).length; }
+            catch (e) { write(socket, { kind: 'response', id: m.id, ok: false, error: e instanceof Error ? e.message : String(e) }); return; }
+            const sent = piPromptSchema.parse(await promptWithPrimaryModel(page.pi, undefined, () => page.pi.send('prompt', { message: '/workspace-turn ' + JSON.stringify(turn) })));
+            // Handled, even when its handler threw: the revision and the page on stage say whether every page change was kept.
+            const after = pagesOf(page);
+            if (after.revision !== kept || (initiating !== undefined && after.snapshot?.layout?.focus !== initiating)) throw new Error('Page changes of the turn were not kept');
             write(socket, sent?.disposition === 'handled' ? { kind: 'response', id: m.id, ok: true, data: {} } : { kind: 'response', id: m.id, ok: false, error: 'not_applied' }); return;
           }
           if (m.type === 'hello') {
@@ -274,6 +281,8 @@ const server = createServer(socket => {
             if (offset !== undefined && offset >= own.acknowledged) { own.acknowledged = offset; save(own.cursorFile, { sessionFile: own.sessionFile, offset }); for (const [k,v] of own.checkpoints) if (v <= offset) own.checkpoints.delete(k); }
             return;
           }
+          // The view could not start a turn with a message BB gave it (host.ts).
+          if (m.type === 'refused') { own.refusedAt = Date.now(); state(); return; }
           const allowed = ['prompt','get_state','get_commands','get_session_stats','abort','clear_queue','set_model','set_thinking_level'];
           const { id, type, ...fields } = m;
           if (typeof type !== 'string' || !allowed.includes(type)) throw new Error('Command outside owner view contract');

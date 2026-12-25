@@ -9,7 +9,7 @@
 // HTTP, test/fake-model-http.ts, through the agent folder's models.json).
 import { required } from './required.ts';
 import { fakeModelHttp } from './fake-model-http.ts';
-import { cpSync, mkdtempSync, mkdirSync, writeFileSync, existsSync, realpathSync, readFileSync } from 'node:fs';
+import { cpSync, mkdtempSync, mkdirSync, writeFileSync, existsSync, readdirSync, realpathSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -18,7 +18,7 @@ import { reaped, PARENT_WATCH } from './reap.ts';
 import { settled } from './wait.ts';
 import { SHIPPED } from './shipped.ts';
 import { z } from 'zod';
-import type { PluginRpcMethodContract, StandardSchemaV1InferOutput } from '@get-bb/plugin-sdk';
+import type { BbPluginApi, PluginRpcMethodContract, StandardSchemaV1InferOutput } from '@get-bb/plugin-sdk';
 import { threadDeltaNotificationParamsSchema, type ThreadDeltaNotificationParams } from '@get-bb/plugin-sdk/provider-bridge';
 
 type NativeRpcContract = typeof import('../server.ts').rpcContract;
@@ -52,6 +52,9 @@ export const readInstructions=d=>readFileSync(join(d,'AGENTS.md'),'utf8');`;
 // fails before any streamed reasoning, tool call or words ("hold: fail: ..." fails once released); a "steps: <topic>" prompt is
 // answered in several steps, once the turn's first step ("Reading your message") has been seen: a reasoning summary headed "**Planning the <topic>**", a read of <topic>.md, then reasoning
 // with no bold headline (as Claude's summaries may come), then the reply. It holds each step until stepsTurn has seen its line.
+// A "parts: <JSON>" prompt ({tool?, parts, fails?}) is answered by one tool call written part by part, its parts together the
+// call's arguments, each held until partsTurn releases it, as are the end of the call and, once it is answered, the end of the turn, which has no words. With
+// fails, the provider fails instead of ending the call.
 const FAKE_OPTCHAT = `import{createServer}from'node:net';import{appendFileSync,existsSync,mkdirSync,readdirSync,readFileSync,rmSync,writeFileSync}from'node:fs';import{join}from'node:path';
 import{createAssistantMessageEventStream}from${JSON.stringify(PI_AI)};import{z}from${JSON.stringify(ZOD)};
 const sleep=ms=>new Promise(r=>setTimeout(r,ms)),arg=f=>process.argv.includes(f)?process.argv[process.argv.indexOf(f)+1]:undefined;
@@ -75,9 +78,16 @@ export default function optchat(pi,stock=false){
  // announced with message_end (OptChat's run record) does not reach the model.
  const announced=[],key=m=>m.customType+' '+JSON.stringify(m.content);
  pi.on('message_end',e=>{if(e.message.role==='custom')announced.push(key(e.message));});
+ // Loaded after the pages extension, whose own reading of the same part is then done: partsTurn waits for this line.
+ pi.on('message_update',e=>{if(e.assistantMessageEvent.type==='toolcall_delta')appendFileSync(join(process.env.OPTCHAT_HOME,'parts.jsonl'),'{}\\n');});
  if(!stock)pi.on('context_with_system',e=>{const seen=[...announced],told=m=>{const i=seen.indexOf(key(m));if(i<0)return false;seen.splice(i,1);return true;};
   const messages=e.messages.filter(m=>m.role!=='custom'||told(m));
   return {messages:[...messages.filter(m=>m.role==='system'),...messages.filter(m=>m.role!=='system')]};});
+ // OptChat's status line of agents at work: the text a test writes to OPTCHAT_HOME/at-work, none without it. Last, and only
+ // with new input, never after a tool result, as OptChat's buildContext places it. OptChat sends it from context_with_system,
+ // which native-optchat.ts keeps off Pi's context today; this fake sends it from Pi's context event, which reaches the request.
+ if(!stock)pi.on('context',e=>{const atWork=join(process.env.OPTCHAT_HOME,'at-work');if(!existsSync(atWork)||e.messages.at(-1)?.role==='toolResult')return;
+  return {messages:[...e.messages,{role:'user',content:[{type:'text',text:readFileSync(atWork,'utf8')}],timestamp:0}]};});
  // The shipped main model (test/shipped.ts) and Sol, each answered by this offline stream.
  for(const[provider,id]of[${JSON.stringify([STAND_IN, SHIPPED.main.id])},['openai-codex','gpt-6.1-sol']])pi.registerProvider(provider,{baseUrl:'http://fixture.invalid',apiKey:'fixture-not-a-secret',api:provider==='${STAND_IN}'?'anthropic-messages':'openai-codex-responses',
   models:[{id,name:'fixture',reasoning:true,input:['text'],cost:{input:0,output:0,cacheRead:0,cacheWrite:0},contextWindow:200000,maxTokens:8192}],
@@ -100,12 +110,14 @@ export default function optchat(pi,stock=false){
    appendFileSync(join(process.env.OPTCHAT_HOME,'model-requests.jsonl'),JSON.stringify({profile:pi.getFlag('optchat-profile'),messages:context.messages,started:started.splice(0)})+'\\n');
    // Anthropic refuses a request that ends with Exo's own message (assistant prefill): so does this model.
    if(context.messages.at(-1)?.role==='assistant'){message.stopReason='error';message.errorMessage='400 This model does not support assistant message prefill. The conversation must end with a user message.';stream.push({type:'start',partial:message});stream.push({type:'error',reason:'error',error:message});stream.end();return stream;}
-   // The person's messages, without the per-request page-state context the pages extension adds as a user message.
+   // The person's messages, without what each request carries as a user message: the pages extension's page state and
+   // OptChat's status line.
     const textOf=m=>typeof m.content==='string'?m.content:(m.content??[]).filter(p=>p.type==='text').map(p=>p.text).join('');
+    const carried=m=>m.role==='user'&&(textOf(m).startsWith('Machine state of the surface')||textOf(m).startsWith('[OptChat status] '));
     // Nor the pages extension's send-backs (spec E11): its refusal of a words-only ending and its second look at a changed
     // page's closing words. The person's latest message stays the one answered; a default answer repeats its words.
     const returned=m=>m?.role==='user'&&textOf(m).startsWith('You changed the page and ended with words');
-    const messages=context.messages.filter(m=>!(m.role==='user'&&(textOf(m).startsWith('Machine state of the surface')||textOf(m).startsWith('Your words were not shown')||returned(m))));
+    const messages=context.messages.filter(m=>!carried(m)&&!(m.role==='user'&&(textOf(m).startsWith('Your words were not shown')||returned(m))));
     const last=messages.findLast(m=>m.role==='user'),said=typeof last?.content==='string'?last.content:(last?.content??[]).filter(p=>p.type==='text').map(p=>p.text).join('');
     const name=pi.getFlag('optchat-profile'),turns=join(process.env.OPTCHAT_HOME,'turns');stream.push({type:'start',partial:message});
     // "draw: <title>" draws a page with one input and one button on the thread's own pages, then answers once drawn.
@@ -113,9 +125,9 @@ export default function optchat(pi,stock=false){
      const toolCall={type:'toolCall',id:'draw_'+Date.now(),name:'update_exosurface',arguments:{baseRevision:0,snapshot:'- region '+JSON.stringify(title)+' [ref=trip]:\\n  - textbox "Who" [ref=who]: Ada\\n  - button "Book" [ref=book] [action=book] [sends=who]'}};
      message.content.push(toolCall);message.stopReason='toolUse';stream.push({type:'toolcall_start',contentIndex:0,partial:message});stream.push({type:'toolcall_end',contentIndex:0,toolCall,partial:message});
      stream.push({type:'done',reason:'toolUse',message});stream.end();return;}
-    const sentBack=textOf(context.messages.filter(m=>!(m.role==='user'&&textOf(m).startsWith('Machine state of the surface'))).at(-1)??{content:''}).startsWith('Your words were not shown');
-    if(said.startsWith('steps: ')&&!sentBack){const topic=said.slice(7).trim(),at=messages.at(-1)?.role;
-     const hold=async n=>{const gate=join(process.env.OPTCHAT_HOME,'steps',topic+'-'+n);for(const end=Date.now()+60000;!existsSync(gate)&&Date.now()<end;)await sleep(25);rmSync(gate,{force:true});};
+    const sentBack=textOf(context.messages.filter(m=>!carried(m)).at(-1)??{content:''}).startsWith('Your words were not shown');
+    const held=async(topic,n)=>{const gate=join(process.env.OPTCHAT_HOME,'steps',topic+'-'+n);for(const end=Date.now()+60000;!existsSync(gate)&&Date.now()<end;)await sleep(25);rmSync(gate,{force:true});};
+    if(said.startsWith('steps: ')&&!sentBack){const topic=said.slice(7).trim(),at=messages.at(-1)?.role,hold=n=>held(topic,n);
      const think=async deltas=>{const block={type:'thinking',thinking:''},i=message.content.push(block)-1;stream.push({type:'thinking_start',contentIndex:i,partial:message});
       for(const delta of deltas){block.thinking+=delta;stream.push({type:'thinking_delta',contentIndex:i,delta,partial:message});await sleep(50);}
       stream.push({type:'thinking_end',contentIndex:i,content:block.thinking,partial:message});};
@@ -179,7 +191,7 @@ export default function optchat(pi,stock=false){
      // A scripted "together" message is answered only once another profile's turn runs too, as below.
      if(said.includes('together')&&!drawn){mkdirSync(turns,{recursive:true});writeFileSync(join(turns,name),'');for(const end=Date.now()+5000;readdirSync(turns).length<2&&Date.now()<end;)await sleep(50);}
      if(kind==='words')return end(title);
-     if(returned(context.messages.filter(m=>!(m.role==='user'&&textOf(m).startsWith('Machine state of the surface'))).at(-1)))return end(second??closing);
+     if(returned(context.messages.filter(m=>!carried(m)).at(-1)))return end(second??closing);
      if(drawn&&!stale2&&!after.isError)return end(kind==='ask'?'':closing);
      if(kind==='ask'&&!refused&&!drawn)return end('In words: '+title+'.');
      const ref=title.toLowerCase().replace(/[^a-z0-9]+/g,'_').replace(/^_|_$/g,'').slice(0,40)||'page';
@@ -194,6 +206,17 @@ export default function optchat(pi,stock=false){
     if(call&&messages.at(-1)?.role==='user'){
      const toolCall={type:'toolCall',id:'call_'+Date.now(),name:'update_exosurface',arguments:z.json().parse(JSON.parse(call.slice(6)))};
      message.content.push(toolCall);message.stopReason='toolUse';stream.push({type:'toolcall_start',contentIndex:0,partial:message});stream.push({type:'toolcall_end',contentIndex:0,toolCall,partial:message});
+     stream.push({type:'done',reason:'toolUse',message});stream.end();return;}
+    // "parts: <JSON>" (said, or scripted in answers.json) writes one tool call part by part, as described above.
+    const written=[said,script].find(s=>typeof s==='string'&&s.startsWith('parts: '));
+    if(written){
+     const{tool,parts,fails}=z.strictObject({tool:z.string().default('update_exosurface'),parts:z.array(z.string()),fails:z.boolean().default(false)}).parse(JSON.parse(written.slice(7)));
+     if(messages.at(-1)?.role!=='user'){await held('part',parts.length+2);stream.push({type:'done',reason:'stop',message});stream.end();return;}
+     const toolCall={type:'toolCall',id:'parts_'+Date.now(),name:tool,arguments:{}};message.content.push(toolCall);stream.push({type:'toolcall_start',contentIndex:0,partial:message});
+     for(const[i,delta]of parts.entries()){await held('part',i+1);stream.push({type:'toolcall_delta',contentIndex:0,delta,partial:message});}
+     await held('part',parts.length+1);
+     if(fails){message.stopReason='error';message.errorMessage='This model does not support that setting.';stream.push({type:'error',reason:'error',error:message});stream.end();return;}
+     toolCall.arguments=z.record(z.string(),z.json()).parse(JSON.parse(parts.join('')));message.stopReason='toolUse';stream.push({type:'toolcall_end',contentIndex:0,toolCall,partial:message});
      stream.push({type:'done',reason:'toolUse',message});stream.end();return;}
     // "rewrite <ref>" (said, or scripted in answers.json) reads page <ref> with read_exosurface, writes it back unchanged:
     // update_exosurface with exactly the snapshot text read, at the revision read, then ends with "Rewritten as read.", the
@@ -217,8 +240,12 @@ export default function optchat(pi,stock=false){
      const toolCall={type:'toolCall',id:'version_'+Date.now(),name:'read_exosurface',arguments:{page:version[1],version:Number(version[2])}};
      message.content.push(toolCall);message.stopReason='toolUse';stream.push({type:'toolcall_start',contentIndex:0,partial:message});stream.push({type:'toolcall_end',contentIndex:0,toolCall,partial:message});
      stream.push({type:'done',reason:'toolUse',message});stream.end();return;}
-    if(said.startsWith('hold:'))for(const end=Date.now()+60000;!existsSync(join(process.env.OPTCHAT_HOME,'release',name))&&Date.now()<end;)await sleep(25);
-    if(said.replace(/^hold: /,'').startsWith('fail:')){message.stopReason='error';message.errorMessage='This model does not support that setting.';stream.push({type:'error',reason:'error',error:message});stream.end();return;}
+    // A message scripted (answers.json) as "hold: ..." or "fail: ..." is held or fails the same: a press's line cannot say so. A
+    // turn stopped while held ends as a provider ends an aborted request.
+    const doing=typeof script==='string'?script:said;
+    if(doing.startsWith('hold:'))for(const end=Date.now()+60000;!existsSync(join(process.env.OPTCHAT_HOME,'release',name))&&!options?.signal?.aborted&&Date.now()<end;)await sleep(25);
+    if(options?.signal?.aborted){message.stopReason='aborted';message.errorMessage='Request was aborted';stream.push({type:'error',reason:'aborted',error:message});stream.end();return;}
+    if(doing.replace(/^hold: /,'').startsWith('fail:')){message.stopReason='error';message.errorMessage='This model does not support that setting.';stream.push({type:'error',reason:'error',error:message});stream.end();return;}
     if(said.includes('together')){mkdirSync(turns,{recursive:true});writeFileSync(join(turns,name),'');for(const end=Date.now()+5000;readdirSync(turns).length<2&&Date.now()<end;)await sleep(50);}
     const text=(said.includes('together')&&readdirSync(turns).length<2?'ALONE: ':'Exo ('+name+'): ')+said;
     if(!said.replace(/^hold: /,'').startsWith('quiet:')){const at=message.content.push({type:'text',text})-1;stream.push({type:'text_start',contentIndex:at,partial:message});stream.push({type:'text_delta',contentIndex:at,delta:text,partial:message});
@@ -236,6 +263,7 @@ const piRun = z.strictObject({ pid: z.number(), profile: z.string(), cwd: z.stri
 const ownerState = z.object({ ready: z.boolean().optional() });
 
 type Hook = (context: unknown) => Promise<{ action: string; message?: string }>;
+type MentionProvider = Parameters<BbPluginApi['ui']['registerMentionProvider']>[0];
 // BB 0.48's rpc host, as PluginRpc.register documents it (@get-bb/plugin-sdk bundled-types/bb-plugin-sdk.d.ts); its refusal
 // is thrown here.
 function checkedRpc(method: string, schema: PluginRpcMethodContract | undefined, handler: (input: unknown) => unknown) {
@@ -255,7 +283,7 @@ interface Send { threadId: string; input: { type: string; text: string }[] }
 interface RequestRow { id: string; threadId: string; seq: number; createdAt: number; scope: { kind: 'thread' }; type: string; data: { direction: 'outbound'; initiator: string; senderThreadId: string | null; source: 'spawn' | 'tell'; input: { type: 'text'; text: string; mentions: never[] }[] } }
 /** server.ts (package.json bb.server) registered against a mock BB; its RPC handlers and its message.dispatch hook. */
 async function serverRpc(vault: string) {
-  const handlers = {} as Record<string, (input: unknown) => Promise<unknown>> & FixtureRpc, hooks: Hook[] = [];
+  const handlers = {} as Record<string, (input: unknown) => Promise<unknown>> & FixtureRpc, hooks: Hook[] = [], mentions: MentionProvider[] = [];
   // BB's threads: the ones spawned here (setup's is 'primary'), and any other id read as an existing Exo thread.
   const threads = new Map<string, Thread>(), spawns: Spawn[] = [], sends: Send[] = [];
   // The thread's provider as BB reaches it on a send (a test sets deliver to its host.ts bridge); unset, sends are only recorded.
@@ -291,7 +319,7 @@ async function serverRpc(vault: string) {
   // BB's realtime: what the plugin publishes goes to a test's app view (deliver); unset, it is dropped. Background services
   // are registered here and run only once a test starts them (streams()).
   const realtime: { deliver?: (channel: string, payload: unknown) => void } = {}, services: { name: string; start: (signal: AbortSignal) => Promise<void> }[] = [];
-  const bb = { providers: { register() { /* the provider is host.ts, run by bridge() */ } }, background: { service(name: string, s: { start: (signal: AbortSignal) => Promise<void> }) { services.push({ name, start: s.start }); } }, realtime: { publish(channel: string, payload: unknown) { realtime.deliver?.(channel, payload); } }, ui: { registerMentionProvider() { /* no mention UI in the fixture */ } },
+  const bb = { providers: { register() { /* the provider is host.ts, run by bridge() */ } }, background: { service(name: string, s: { start: (signal: AbortSignal) => Promise<void> }) { services.push({ name, start: s.start }); } }, realtime: { publish(channel: string, payload: unknown) { realtime.deliver?.(channel, payload); } }, ui: { registerMentionProvider(provider: MentionProvider) { mentions.push(provider); } },
     events: { on(name: string, handler: Listener) { (listeners[name] ??= []).push(handler); } },
     log: Object.fromEntries(['debug', 'info', 'warn', 'error'].map(level => [level, (m: string) => { logs.push(`${level}: ${m}`); }])),
     experimental_hooks: { on(_name: string, hook: Hook) { hooks.push(hook); } }, rpc: { register(contract: Record<string, PluginRpcMethodContract>, h: typeof handlers) { for (const [method, handler] of Object.entries(h)) handlers[method] = checkedRpc(method, contract[method], handler); } },
@@ -349,7 +377,10 @@ async function serverRpc(vault: string) {
       },
       projects: { async list() { return [{ id: 'project', name: 'Exo' }]; }, async get() { return { id: 'project', sources: [{ hostId: 'host', path: vault }] }; } },
     } };
-  (await import(pathToFileURL(join(PLUGIN, 'server.ts')).href)).default(bb);
+  const load = async () => { (await import(pathToFileURL(join(PLUGIN, 'server.ts')).href)).default(bb); };
+  await load();
+  /** BB restarted: the plugin registers anew, and what it held in memory is gone. */
+  const restart = async () => { hooks.length = mentions.length = services.length = 0; for (const name of Object.keys(listeners)) listeners[name] = []; await load(); };
   /** Starts the plugin's background services as BB does, except the isolated clone's (its home is outside the fixture). */
   const streams = () => {
     const stop = new AbortController();
@@ -365,9 +396,13 @@ async function serverRpc(vault: string) {
   /** The person's queued message sent with BB's explicit Send-now: BB skips the dispatch pass for it by design (BB 0.48
    *  dispatch: `if (!sendNow && hasMessageDispatchHooks())`), then logs the request (author "user") and starts the turn. */
   const sendNow = (threadId: string, text: string) => { logRequest(threadId, text, 'user', null, 'tell'); required(provider.deliver, 'mock BB: no provider to deliver to')(threadId, text); };
+  /** What Exo alone reads beside a message sent with this pill: BB resolves each pill of the composer once, as the person sends. */
+  const pill = async (itemId: string) => (await required(mentions[0], 'mock BB: no mention provider').resolve(itemId)).context;
+  /** The person's message from BB's composer, dispatched as its turn starts. */
+  const compose = (threadId: string, text: string) => dispatch(threadId, text, 'user', null);
   // The native registration supplies these methods; checkedRpc validates every returned value with that method's public schema.
   // Inputs intentionally remain unknown: negative tests send malformed public wire payloads through the same validator.
-  return { handlers, spawns, sends, provider, realtime, streams, retitle, idle, logs, tell, sendNow, faults, metadata };
+  return { handlers, spawns, sends, provider, realtime, streams, retitle, idle, logs, tell, sendNow, pill, compose, restart, faults, metadata };
 }
 
 /** Which OptChat the fixture installs: the fake above (default), or the pinned stock OptChat source (pi-optchat, a dev
@@ -401,12 +436,12 @@ export async function installedFixture(options: FixtureOptions = {}) {
   const model = await fakeModelHttp(JSON.parse); model.agentDir(join(home, 'pi-config'));
   const previous = process.env['HOME'];
   process.env['HOME'] = root;
-  const { handlers: rpc, spawns, sends, provider, realtime, streams, retitle, idle, logs, tell, sendNow, faults, metadata } = await serverRpc(vault).finally(() => {
+  const { handlers: rpc, spawns, sends, provider, realtime, streams, retitle, idle, logs, tell, sendNow, pill, compose, restart, faults, metadata } = await serverRpc(vault).finally(() => {
     if (previous === undefined) delete process.env['HOME']; else process.env['HOME'] = previous;
   });
   /** Lets the profile's "hold:" turn be answered. */
   const release = (profile: string) => { mkdirSync(join(optchatHome, 'release'), { recursive: true }); writeFileSync(join(optchatHome, 'release', profile), ''); };
-  return { root, home, optchatHome, vault, optchat, piCli: PI_CLI, config, rpc, spawns, sends, provider, realtime, streams, retitle, idle, logs, tell, sendNow, faults, metadata, model, release, piRuns: () => records(join(optchatHome, 'pi-runs.jsonl')).map(l => piRun.parse(JSON.parse(l))) };
+  return { root, home, optchatHome, vault, optchat, piCli: PI_CLI, config, rpc, spawns, sends, provider, realtime, streams, retitle, idle, logs, tell, sendNow, pill, compose, restart, faults, metadata, model, release, piRuns: () => records(join(optchatHome, 'pi-runs.jsonl')).map(l => piRun.parse(JSON.parse(l))) };
 }
 type Fixture = Awaited<ReturnType<typeof installedFixture>>;
 
@@ -496,8 +531,12 @@ export function bridge(f: Fixture) {
     const end = reply < 0 ? undefined : d.slice(reply).find(x => x.kind === 'turn.boundary');
     return { open, end, replies: d.filter(x => x.kind === 'item.textClose').map(x => x.text) };
   };
+  /** The turn of the message sent as request `asked` (send's answer) has ended: a turn's end after the bridge answered the
+   *  message. After a restart the bridge only attaches with the first message, and before answering it ends the turn it
+   *  replays from the journal: not this one's end. */
+  const ended = (asked: number) => { const answered = lines.findIndex(l => l.value.id === asked); return answered >= 0 && lines.slice(answered).some(l => l.delta?.deltas.some(d => d.kind === 'turn.boundary')); };
   return {
-    child, lines, errors: () => errors, deltas, turn,
+    child, lines, errors: () => errors, deltas, turn, ended,
     models: () => response(request('model/list', {})),
     interrupt: (threadId: string) => response(request('thread/stop', { threadId, providerThreadId: providers.get(threadId), activeTurnId: null, intent: 'interrupt' })),
     /** thread/start, with the thread's first message as BB sends it for a spawned thread. */
@@ -542,6 +581,30 @@ export async function stepsTurn(f: Fixture, threadId: string, topic: string, see
     if (!block.working) return blocks;
     await new Promise(r => setTimeout(r, 25));
   }
+}
+
+/** Starts a "parts:" turn (the fake model above) with `send` and lets the model write its call's `count` parts one by one:
+ *  `seen(n)` runs once the pages extension has read part n, the model held there; the model then ends the call, and with
+ *  `answered` is held again once the call's result has reached it, before it ends the turn. */
+export async function partsTurn(f: Pick<Fixture, 'optchatHome'>, send: () => unknown, count: number, seen: (part: number) => Promise<void>, answered?: () => Promise<void>) {
+  const gates = join(f.optchatHome, 'steps'), asked = () => records(join(f.optchatHome, 'model-requests.jsonl')).length, read = () => records(join(f.optchatHome, 'parts.jsonl')).length, before = read();
+  const release = (n: number) => { writeFileSync(join(gates, `part-${String(n)}`), ''); };
+  mkdirSync(gates, { recursive: true });
+  // What a turn that failed left released.
+  for (const name of readdirSync(gates)) if (name.startsWith('part-')) rmSync(join(gates, name));
+  await send();
+  for (let n = 1; n <= count; n++) {
+    release(n);
+    if (!(await settled(() => read() >= before + n, 30000, 20))) throw new Error(`Part ${String(n)} of Exo's call was not read`);
+    await seen(n);
+  }
+  const requests = asked();
+  release(count + 1);
+  if (answered) {
+    if (!(await settled(() => asked() > requests, 30000, 20))) throw new Error('Exo\'s call was not answered');
+    await answered();
+  }
+  release(count + 2);
 }
 
 /** stepsTurn as the person sees it: after a "steps: <topic>" send from the rendered surface view, samples `line` (the activity

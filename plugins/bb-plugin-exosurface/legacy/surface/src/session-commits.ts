@@ -1,6 +1,6 @@
 // Page commits as the Pi session keeps them: reads every entry shape ever written, writes today's. Nothing stored is rewritten.
 import type {ExtensionAPI} from '@earendil-works/pi-coding-agent';
-import {deltaSchema,validateSnapshot,prop,list,PUBLICATION,RESET,SURFACE_UPDATE_TOOL,UPDATE} from './workspace.ts';
+import {deltaSchema,isRecord,validateSnapshot,prop,list,PUBLICATION,RESET,SURFACE_UPDATE_TOOL,UPDATE} from './workspace.ts';
 import {card,type Source} from './canvas-history.ts';
 import {COMMIT} from '../composition/contract.ts';
 import type {Commit,CommitStore} from './pages.ts';
@@ -9,6 +9,8 @@ import type {Commit,CommitStore} from './pages.ts';
 const STORED:Record<Exclude<Source,'agent'>,string>={edit:'canvas-edit',press:'canvas-press',restore:'canvas-restore',stage:'canvas-promote',observer:'lossless-document-replay'};
 const sourceOf=(stored:unknown):Source=>(['edit','press','restore','stage'] as const).find(s=>STORED[s]===stored)??'agent';
 const strings=(v:unknown)=>list(v).filter((x):x is string=>typeof x==='string');
+/** What a commit entry holds beside its source and its change, as append wrote it. */
+const journalOf=(data:unknown)=>Object.fromEntries(Object.entries(isRecord(data)?data:{}).filter(([key])=>key!=='source'&&key!=='delta'));
 const revisionBefore=(snapshot:{revision:number})=>snapshot.revision-1;
 
 /** A tool result that did not fail, by its tool's name. */
@@ -23,7 +25,7 @@ export function commitOf(entry:unknown):Commit|undefined{
  if(reset!==undefined||checkpoint){const snapshot=validateSnapshot(checkpoint??prop(reset,'workspace'));return {source:checkpoint?'checkpoint':'clear',snapshot,baseRevision:revisionBefore(snapshot),at};}
  const result=resultOf(entry,UPDATE,SURFACE_UPDATE_TOOL),data=customOf(entry,COMMIT),raw=prop(result??data,'delta');if(!raw)return undefined;
  const delta=deltaSchema.parse(raw),made={delta,baseRevision:delta.baseRevision,at};
- if(result===undefined)return {...made,source:sourceOf(prop(data,'source')),retired:strings(prop(data,'retired'))};
+ if(result===undefined)return {...made,source:sourceOf(prop(data,'source')),retired:strings(prop(data,'retired')),journal:journalOf(data)};
  const cards=list(prop(result,'cards')).flatMap(c=>{const parsed=card.safeParse(c);return parsed.success?[parsed.data]:[];});
  // Before surfaces became history (no cards in the result), the agent deleted surfaces to keep the canvas tidy:
  // those were housekeeping, so they count as retired (reachable), not withdrawn.

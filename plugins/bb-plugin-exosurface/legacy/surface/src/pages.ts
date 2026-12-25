@@ -70,7 +70,8 @@ function follow(held:Held,commit:Commit):Held{
 }
 
 /** Decides the person's change on these pages, keeping nothing: the commit and the surface it makes. Throws the refusal, in the
- *  words shown. The BB server asks it before a press or an edit; Pages asks it for the change itself. */
+ *  words shown. The person's turn (persons-turn.ts) asks it for a press, a send's page and a bring-back, the BB server before
+ *  an edit; Pages asks it for the change itself. */
 export function decide({snapshot,versions}:Pick<PagesState,'snapshot'|'versions'>,change:PersonChange):{commit:Commit;next:Snapshot}{
  const at=new Date().toISOString();
  if('restore' in change){

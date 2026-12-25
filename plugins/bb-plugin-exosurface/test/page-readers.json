@@ -4850,13 +4850,13 @@
     "kind": "response",
     "id": "probe",
     "ok": false,
-    "error": "Owner request failed; native owner/state and session evidence must be checked"
+    "error": "The initiating page must be brought back before sending"
    },
    "here": {
     "kind": "response",
     "id": "probe",
     "ok": false,
-    "error": "Owner request failed; native owner/state and session evidence must be checked"
+    "error": "The initiating page must be brought back before sending"
    }
   }
  },
@@ -4878,7 +4878,7 @@
     "kind": "response",
     "id": "probe",
     "ok": false,
-    "error": "Owner request failed; native owner/state and session evidence must be checked"
+    "error": "The initiating page must be brought back before sending"
    },
    "here": {
     "kind": "response",
@@ -5016,7 +5016,7 @@
     "kind": "response",
     "id": "probe",
     "ok": false,
-    "error": "Owner request failed; native owner/state and session evidence must be checked"
+    "error": "The initiating page must be brought back before sending"
    }
   }
  }

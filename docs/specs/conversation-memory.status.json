@@ -46,8 +46,8 @@
     "acceptance-context-focus": {
       "status": "built",
       "pr": 357,
-      "record": "20261225T075057Z-aa60e76e",
-      "commit": "786b9fa9f4b412ba0f74991b1cd9c38c976e93a0",
+      "record": "20261225T112104Z-5d632807",
+      "commit": "6104fda18c8d5b2ae820ede9320bbb9d603d1fa9",
       "tests": [
         "plugins/bb-plugin-exosurface/test/memory-focus.test.ts"
       ]
