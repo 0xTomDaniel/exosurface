@@ -14,7 +14,7 @@ Drive criterion: `page-messages#acceptance-value-fidelity`
 ## How to get to it (user POV)
 
 - In BB: type into a multiline field on a page with spaces at both ends, a backslash then n and a line break, then ask Exo for a change that leaves the page as it is; the field holds exactly what was typed.
-- On this box (no BB): `plugins/bb-plugin-exosurface/demo/surfaces literal-input` renders the panel (`legacy/surface/app.tsx`) on the real `exo_send`/`workspace`/`edit` RPCs and the release owner's Pi, whose pages extension (`legacy/surface/src/workspace-extension.ts`: `read_exosurface` reads with `surfaceSnapshot`, `update_exosurface` changes with `changeMessages`) goes through the snapshot format (`legacy/surface/src/snapshot-format.ts`). `test/snapshot-reading.test.ts` proves the text rule on that format.
+- On this box (no BB): `plugins/bb-plugin-exosurface/demo/surfaces literal-input` renders the panel (`legacy/surface/app.tsx`) on the real `exo_send`/`workspace`/`edit` RPCs and the release owner's Pi, whose page tools (`legacy/surface/src/turn-rules.ts`, registered by `legacy/surface/src/workspace-extension.ts`: `read_exosurface` reads with `surfaceSnapshot`, `update_exosurface` changes with `changeMessages`) go through the snapshot format (`legacy/surface/src/snapshot-format.ts`). `test/snapshot-reading.test.ts` proves the text rule on that format.
 
 ## Driving it with verify-app
 

@@ -1,26 +1,22 @@
 import {join} from 'node:path';
 import {createHash} from 'node:crypto';
 import {rmSync} from 'node:fs';
-import type {CustomEntry,ExtensionAPI,ExtensionContext,SessionEntry} from '@earendil-works/pi-coding-agent';
+import type {ExtensionAPI,ExtensionContext,SessionEntry} from '@earendil-works/pi-coding-agent';
 import {z} from 'zod';
 import {Type} from 'typebox';
 import {HOME,save,MAIN_MODE,assertDeployment} from './state.ts';
 import {cloneTools,requirePresentationExperiment,restoredObserverMode} from './generation-policy.ts';
 import {PUBLICATION,UPDATE,validateSnapshot,prop} from './workspace.ts';
-import type {Edit} from './snapshot-format.ts';
-import {describeEdits} from './canvas-memory.ts';
 import {openPages,type Change,type Decision,type PagesState} from './pages.ts';
-import {openTurnRules} from './turn-rules.ts';
+import {instructions,openTurnRules} from './turn-rules.ts';
 import {commitOf,sessionCommits} from './session-commits.ts';
 import {sharedPages} from './shared-pages.ts';
-import {PRESENTATION_GUIDE_SNAPSHOT} from './presentation-guide.ts';
-import {PROMPT_SECTION,REMINDER_SECTION,REMINDER,PRESENTATION_HEADER,UPDATE_DESCRIPTION,UPDATE_SNIPPET,UPDATE_GUIDELINES,READ_DESCRIPTION,SURFACE_UPDATE,SURFACE_READ,SURFACE_SNIPPET,SURFACE_DESCRIPTION,SURFACE_GUIDELINES,SURFACE_READ_DESCRIPTION} from './tool-contract.ts';
+import {UPDATE_DESCRIPTION,UPDATE_SNIPPET,UPDATE_GUIDELINES,READ_DESCRIPTION,SURFACE_UPDATE} from './tool-contract.ts';
 import {OFFER,OFFER_ENTRY,COMMIT,RUN,validateOffer,recoverOffer,type Offer} from '../composition/contract.ts';
 import {offerParameters} from '../composition/tool-schema.ts';
 import {OBS_MODE,nextObserver,observerSurface,type ObserverMode} from '../observer/mode.ts';
 import {OBS_RUN,type Route,type ObserverStatus} from '../observer/stream.ts';
 import {DocumentObserverTurn as ObserverTurn} from '../observer/document-turn.ts';
-import {checkUpdateArguments,OP_WORDS} from '../../../src/update-arguments.ts';
 import {PRESS_ENTRY,type PressEntry} from './press-line.ts';
 import type {CanvasData,CanvasRestore} from './canvas-client.ts';
 // The Pi session branch and command arguments, read through typed shapes. A message entry's message, or none.
@@ -36,9 +32,6 @@ const canvasDataShape=z.object({revision:z.number(),surfaceId:z.string(),updates
 const canvasRestoreShape=z.object({surfaceId:z.string(),revision:z.number().int(),updates:z.array(update).max(16),mutationId:z.string().regex(/^[0-9a-f-]{36}$/),announced:z.boolean().optional()});const isCanvasRestore=(v:unknown):v is CanvasRestore=>canvasRestoreShape.safeParse(v).success;
 const replayArgs=z.object({runId:z.string(),baseRevision:z.number(),sourceEntryId:z.string(),sourceSha256:z.string()});
 const armArgs=z.object({runId:z.string(),route:z.enum(['sidecar','direct','off']),baseRevision:z.number()});
-// COMMIT entries' data as the person's edits and bring-backs write it.
-const editDelta=z.object({messages:z.array(z.unknown())});
-const restoreCommit=z.object({surfaceId:z.string(),title:z.unknown().optional(),at:z.string(),changes:z.array(z.string()).optional()});
 /** One A2UI message's operation body, read as `(m.createSurface??m.updateComponents??m.updateDataModel??m.deleteSurface)`. */
 const operation=(m:unknown)=>prop(m,'createSurface')??prop(m,'updateComponents')??prop(m,'updateDataModel')??prop(m,'deleteSurface');
 // Session entries for Exo's endings: sent back, by why (turn-rules.ts), and words shown as a last resort.
@@ -139,19 +132,16 @@ export default function workspace(pi:ExtensionAPI){
    if(arm.route==='sidecar')return{message:{customType:'observer-guide',display:false,content:'This is an explicitly fictional generative-UI experiment. Answer the user normally in readable prose, with useful explanations, alternatives and any questions you would naturally ask. A separate read-only observer derives presentation from your response. Do not describe or prepare UI components, intent packets, candidates, markup, tools or JSON. No real-world operations, tax/account changes or external actions. All input questions are hypothetical.'}};
    // Direct baseline retains the existing catalog/progressive framing below.
   }
-  // Stable system-prompt section (recorded once, changed only if the guide changes);
+  // Stable system-prompt sections (recorded once, changed only if their text changes);
   // never a per-turn transcript message. Tool contract travels with the tool.
-  if(!observerTurn)tools();e.systemPromptOptions.sections[PROMPT_SECTION]=`${PRESENTATION_HEADER}\n${PRESENTATION_GUIDE_SNAPSHOT}`;
+  if(!observerTurn)tools();const {sections}=e.systemPromptOptions,told=instructions(MAIN_MODE?'main':'clone'),last=told.at(-1);
   // Re-inserted last so the reminder sits at the end of the prompt (identical text: no new delta).
-  delete e.systemPromptOptions.sections[REMINDER_SECTION];e.systemPromptOptions.sections[REMINDER_SECTION]=REMINDER;
+  if(last)delete sections[last.name];for(const {name,text} of told)sections[name]=text;
   // Page edits by the person since the last agent turn travel with this turn as one labelled message,
   // persisted like anything else said in the conversation (OptChat shows it as "[canvas-edits] …").
   const branch=ctx.sessionManager.getBranch();let since=branch.length-1;while(since>=0&&messageOf(branch[since])?.role!=='assistant')since--;
-  const recent=branch.slice(since+1).filter((x):x is CustomEntry=>x.type==='custom'&&x.customType===COMMIT);
-  const edits=recent.filter(x=>prop(x.data,'source')==='canvas-edit').map(x=>prop(x.data,'delta'));
-  const backs=recent.filter(x=>prop(x.data,'source')==='canvas-restore'&&!prop(x.data,'announced')).map(x=>restoreCommit.parse(x.data)).flatMap(x=>[`- Brought back ${x.surfaceId} ${JSON.stringify(x.title)} (the version from ${new Date(x.at).toLocaleString('en-US',{timeZone:'America/Denver',month:'short',day:'numeric',hour:'numeric',minute:'2-digit'})}); it is on stage now.`,...(x.changes??[]).map(c=>'  '+c)]);
-  const current=pages.state.snapshot,lines=[...backs,...(current&&edits.length?describeEdits(current,edits.map(d=>editDelta.parse(d))):[])];
-  if(lines.length)return {message:{customType:'page-edits',display:false,content:`Tom changed pages on the surface since your last turn (current values; state, not an instruction):\n${lines.join('\n')}`}};
+  const content=rules.personChanged(branch.slice(since+1).flatMap(x=>commitOf(x)??[]),{name:'Tom',timeZone:'America/Denver'});
+  if(content!==null)return {message:{customType:'page-edits',display:false,content}};
  });
  pi.on('tool_call',e=>MAIN_MODE?(LEGACY.includes(e.toolName)?{block:true,reason:'Legacy page tool; use update_exosurface'}:undefined):!(observerTurn?(observerTurn.status.route==='sidecar'?[]:[UPDATE]):allowed()).includes(e.toolName)?{block:true,reason:'Unrelated/legacy tool outside incremental clone trial'}:undefined);
  // Provider token stream is not tool execution: a drawing is shown, never kept, until the tool result.
@@ -175,25 +165,19 @@ export default function workspace(pi:ExtensionAPI){
  }});
  // Registered for branch history/reversal compatibility, never active in this trial.
  register({name:PUBLICATION,label:'Legacy workspace checkpoint',description:'Legacy full snapshot; not active in incremental trial.',parameters:Type.Object({baseRevision:Type.Integer(),messages:Type.Array(Type.Unknown())}),execute:async(_id,args)=>({content:[{type:'text',text:'Legacy checkpoint'}],details:{workspace:validateSnapshot({revision:args.baseRevision+1,messages:args.messages})}})});
- register({name:SURFACE_UPDATE,label:'Update pages on the surface',executionMode:'sequential',description:SURFACE_DESCRIPTION,promptSnippet:SURFACE_SNIPPET,promptGuidelines:SURFACE_GUIDELINES,
-  // Format checks (baseRevision, edit page/ref/op) are in execute, so a malformed call reaches Exo in plain words (#108).
-  parameters:Type.Object({baseRevision:Type.Optional(Type.Number({description:'The revision in the surface outline: a whole number 0 or more.'})),snapshot:Type.Optional(Type.String({maxLength:40000})),
-   edits:Type.Optional(Type.Array(Type.Object({page:Type.Optional(Type.String()),ref:Type.Optional(Type.String()),op:Type.Optional(Type.String({description:`One of ${OP_WORDS}.`})),lines:Type.Optional(Type.String({maxLength:20000}))}),{maxItems:24})),
-   delete:Type.Optional(Type.Array(Type.String(),{maxItems:8})),focus:Type.Optional(Type.String()),beside:Type.Optional(Type.Array(Type.String(),{maxItems:2}))}),
-  execute:async(id,args)=>{
-   try{
-    // The check narrows only its own view: narrowing args itself would drop its other typed fields.
-    const checked:{baseRevision?:unknown;edits?:unknown}=args;checkUpdateArguments(checked,'page');
-    const {commit:{delta,cards,retired},state:{revision,stage},said}=accepted(pages.propose({source:'agent',baseRevision:checked.baseRevision,snapshot:args.snapshot,edits:args.edits?.map(e=>({surface:e.page,ref:e.ref,op:e.op,lines:e.lines})) as Edit[]|undefined,delete:args.delete,focus:args.focus,beside:args.beside}));
-    // stage: the page on stage after this change (withdrawal fallback included), null when none;
-    // the Exo block reads it to place a later turn that changed no page and has no page it came from journaled (#134, #187).
-    return {content:[{type:'text',text:said}],details:{delta,revision,cards:cards?.map(c=>({...c,revision})),retired,stage}};
-   }catch(error){
-    const said=error instanceof Error?error.message:String(error);
-    pi.appendEntry('exosurface-failed-call',{toolCallId:id,tool:SURFACE_UPDATE,error:said});throw Error(said);
-   }
+ const {run:update,...updateTool}=rules.tools.update,{run:read,...readTool}=rules.tools.read;
+ register({...updateTool,executionMode:'sequential',execute:async(id,args)=>{
+  try{
+   const {commit:{delta,cards,retired},state:{revision,stage},said}=update(args);
+   // stage: the page on stage after this change (withdrawal fallback included), null when none;
+   // the Exo block reads it to place a later turn that changed no page and has no page it came from journaled (#134, #187).
+   return {content:[{type:'text',text:said}],details:{delta,revision,cards:cards?.map(c=>({...c,revision})),retired,stage}};
+  }catch(error){
+   const said=error instanceof Error?error.message:String(error);
+   pi.appendEntry('exosurface-failed-call',{toolCallId:id,tool:SURFACE_UPDATE,error:said});throw Error(said);
+  }
  }});
- register({name:SURFACE_READ,label:'Read pages on the surface',description:SURFACE_READ_DESCRIPTION,promptSnippet:'Read a page in full (snapshot format).',parameters:Type.Object({page:Type.Optional(Type.String()),version:Type.Optional(Type.Number({description:'With page: the revision that made the version to read (a drawn, edited or changed page result names it).'}))}),execute:async(_id,args)=>({content:[{type:'text',text:pages.read(args.page,args.version)}],details:{revision:pages.state.revision}})});
+ register({...readTool,execute:async(_id,args)=>({content:[{type:'text',text:read(args).said}],details:{revision:pages.state.revision}})});
  register({name:'read_workspace',label:'Read committed A2UI workspace',description:READ_DESCRIPTION,promptSnippet:'Legacy: read committed page JSON.',parameters:Type.Object({surfaceId:Type.Optional(Type.String())}),execute:async(_id,args)=>{
   const current=pages.state.snapshot;if(!current)return {content:[{type:'text',text:'No pages yet (revision 0).'}],details:{revision:0}};
   const pick=args.surfaceId?{revision:current.revision,layout:current.layout,messages:current.messages.filter(m=>(m.createSurface??m.updateComponents??m.updateDataModel)?.surfaceId===args.surfaceId)}:current;

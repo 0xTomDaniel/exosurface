@@ -83,6 +83,11 @@ export default function optchat(pi,stock=false){
  if(!stock)pi.on('context_with_system',e=>{const seen=[...announced],told=m=>{const i=seen.indexOf(key(m));if(i<0)return false;seen.splice(i,1);return true;};
   const messages=e.messages.filter(m=>m.role!=='custom'||told(m));
   return {messages:[...messages.filter(m=>m.role==='system'),...messages.filter(m=>m.role!=='system')]};});
+ // OptChat's status line of agents at work: the text a test writes to OPTCHAT_HOME/at-work, none without it. Last, and only
+ // with new input, never after a tool result, as OptChat's buildContext places it. OptChat sends it from context_with_system,
+ // which native-optchat.ts keeps off Pi's context today; this fake sends it from Pi's context event, which reaches the request.
+ if(!stock)pi.on('context',e=>{const atWork=join(process.env.OPTCHAT_HOME,'at-work');if(!existsSync(atWork)||e.messages.at(-1)?.role==='toolResult')return;
+  return {messages:[...e.messages,{role:'user',content:[{type:'text',text:readFileSync(atWork,'utf8')}],timestamp:0}]};});
  // The shipped main model (test/shipped.ts) and Sol, each answered by this offline stream.
  for(const[provider,id]of[${JSON.stringify([STAND_IN, SHIPPED.main.id])},['openai-codex','gpt-6.1-sol']])pi.registerProvider(provider,{baseUrl:'http://fixture.invalid',apiKey:'fixture-not-a-secret',api:provider==='${STAND_IN}'?'anthropic-messages':'openai-codex-responses',
   models:[{id,name:'fixture',reasoning:true,input:['text'],cost:{input:0,output:0,cacheRead:0,cacheWrite:0},contextWindow:200000,maxTokens:8192}],
@@ -105,12 +110,14 @@ export default function optchat(pi,stock=false){
    appendFileSync(join(process.env.OPTCHAT_HOME,'model-requests.jsonl'),JSON.stringify({profile:pi.getFlag('optchat-profile'),messages:context.messages,started:started.splice(0)})+'\\n');
    // Anthropic refuses a request that ends with Exo's own message (assistant prefill): so does this model.
    if(context.messages.at(-1)?.role==='assistant'){message.stopReason='error';message.errorMessage='400 This model does not support assistant message prefill. The conversation must end with a user message.';stream.push({type:'start',partial:message});stream.push({type:'error',reason:'error',error:message});stream.end();return stream;}
-   // The person's messages, without the per-request page-state context the pages extension adds as a user message.
+   // The person's messages, without what each request carries as a user message: the pages extension's page state and
+   // OptChat's status line.
     const textOf=m=>typeof m.content==='string'?m.content:(m.content??[]).filter(p=>p.type==='text').map(p=>p.text).join('');
+    const carried=m=>m.role==='user'&&(textOf(m).startsWith('Machine state of the surface')||textOf(m).startsWith('[OptChat status] '));
     // Nor the pages extension's send-backs (spec E11): its refusal of a words-only ending and its second look at a changed
     // page's closing words. The person's latest message stays the one answered; a default answer repeats its words.
     const returned=m=>m?.role==='user'&&textOf(m).startsWith('You changed the page and ended with words');
-    const messages=context.messages.filter(m=>!(m.role==='user'&&(textOf(m).startsWith('Machine state of the surface')||textOf(m).startsWith('Your words were not shown')||returned(m))));
+    const messages=context.messages.filter(m=>!carried(m)&&!(m.role==='user'&&(textOf(m).startsWith('Your words were not shown')||returned(m))));
     const last=messages.findLast(m=>m.role==='user'),said=typeof last?.content==='string'?last.content:(last?.content??[]).filter(p=>p.type==='text').map(p=>p.text).join('');
     const name=pi.getFlag('optchat-profile'),turns=join(process.env.OPTCHAT_HOME,'turns');stream.push({type:'start',partial:message});
     // "draw: <title>" draws a page with one input and one button on the thread's own pages, then answers once drawn.
@@ -118,7 +125,7 @@ export default function optchat(pi,stock=false){
      const toolCall={type:'toolCall',id:'draw_'+Date.now(),name:'update_exosurface',arguments:{baseRevision:0,snapshot:'- region '+JSON.stringify(title)+' [ref=trip]:\\n  - textbox "Who" [ref=who]: Ada\\n  - button "Book" [ref=book] [action=book] [sends=who]'}};
      message.content.push(toolCall);message.stopReason='toolUse';stream.push({type:'toolcall_start',contentIndex:0,partial:message});stream.push({type:'toolcall_end',contentIndex:0,toolCall,partial:message});
      stream.push({type:'done',reason:'toolUse',message});stream.end();return;}
-    const sentBack=textOf(context.messages.filter(m=>!(m.role==='user'&&textOf(m).startsWith('Machine state of the surface'))).at(-1)??{content:''}).startsWith('Your words were not shown');
+    const sentBack=textOf(context.messages.filter(m=>!carried(m)).at(-1)??{content:''}).startsWith('Your words were not shown');
     const held=async(topic,n)=>{const gate=join(process.env.OPTCHAT_HOME,'steps',topic+'-'+n);for(const end=Date.now()+60000;!existsSync(gate)&&Date.now()<end;)await sleep(25);rmSync(gate,{force:true});};
     if(said.startsWith('steps: ')&&!sentBack){const topic=said.slice(7).trim(),at=messages.at(-1)?.role,hold=n=>held(topic,n);
      const think=async deltas=>{const block={type:'thinking',thinking:''},i=message.content.push(block)-1;stream.push({type:'thinking_start',contentIndex:i,partial:message});
@@ -184,7 +191,7 @@ export default function optchat(pi,stock=false){
      // A scripted "together" message is answered only once another profile's turn runs too, as below.
      if(said.includes('together')&&!drawn){mkdirSync(turns,{recursive:true});writeFileSync(join(turns,name),'');for(const end=Date.now()+5000;readdirSync(turns).length<2&&Date.now()<end;)await sleep(50);}
      if(kind==='words')return end(title);
-     if(returned(context.messages.filter(m=>!(m.role==='user'&&textOf(m).startsWith('Machine state of the surface'))).at(-1)))return end(second??closing);
+     if(returned(context.messages.filter(m=>!carried(m)).at(-1)))return end(second??closing);
      if(drawn&&!stale2&&!after.isError)return end(kind==='ask'?'':closing);
      if(kind==='ask'&&!refused&&!drawn)return end('In words: '+title+'.');
      const ref=title.toLowerCase().replace(/[^a-z0-9]+/g,'_').replace(/^_|_$/g,'').slice(0,40)||'page';
