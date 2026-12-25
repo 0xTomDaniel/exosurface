@@ -233,13 +233,13 @@ export default function workspace(pi:ExtensionAPI){
   pi.appendEntry<PressEntry>(PRESS_ENTRY,{...(label!==undefined?{label}:{}),line,...(typeof from==='string'?{page:from}:{})});
  }});
  // A person's whole turn (persons-turn.ts), just before its message: its page changes, all decided before the first is kept,
- // then the page its input came from (press-line.ts); no model call.
+ // then the page its input came from and a press's button label (press-line.ts); no model call.
  pi.registerCommand('workspace-turn',{description:'Keep the page changes of a person\'s turn and journal the page its message came from; no model call',handler:(args,ctx)=>{
-  const turn=turnSchema.parse(JSON.parse(args)),{text,page}=turn.input;if(!ctx.isIdle())throw Error('Idle Exo required');
+  const turn=turnSchema.parse(JSON.parse(args)),{text,page,press}=turn.input;if(!ctx.isIdle())throw Error('Idle Exo required');
   const before=pages.state,store=sessionCommits(pi,()=>ctx.sessionManager.getBranch()),commits=turnCommits(before,turn);
   for(const made of commits){store.append(made);pages.recorded(made);}
   if(commits.length){addHistory(before);materialize(ctx);}
-  pi.appendEntry<PressEntry>(PRESS_ENTRY,{line:text,...(page!==undefined?{page}:{})});
+  pi.appendEntry<PressEntry>(PRESS_ENTRY,{...(press?{label:press.label}:{}),line:text,...(page!==undefined?{page}:{})});
   return Promise.resolve();
  }});
  // Bring back an earlier surface version (the person edited it or pressed one of its buttons): code commits

@@ -19,7 +19,7 @@ import { FIRST_STEP } from './first-step.ts';
 import { z } from 'zod';
 import { sharedPages } from '../../surface/src/shared-pages.ts';
 import { assertTurnCommand } from '../../surface/src/canvas-client.ts';
-import { turnSchema } from '../../surface/src/persons-turn.ts';
+import { turnCommits, turnSchema } from '../../surface/src/persons-turn.ts';
 
 // Pi 1.1 RPC responses the owner reads (get_state, get_commands, prompt) and runtime-info.json as the runtime's extension
 // writes it (live.ts); the lane's projection cursor file as cursor() saves it.
@@ -61,7 +61,8 @@ interface Lane {
 const shown = (lane: Lane) => lane.compacting ? COMPACTING : lane.activity;
 const lanes = new Map<string, Lane>();
 /** The lane's pages, as its Pi's page extension left them: each bound thread's in its own pages folder (#68). */
-const pagesOf = (lane: Lane) => sharedPages(lane.threadId === primary ? HOME : threadPagesHome(lane.threadId)).read();
+const sharedOf = (lane: Lane) => sharedPages(lane.threadId === primary ? HOME : threadPagesHome(lane.threadId));
+const pagesOf = (lane: Lane) => sharedOf(lane).read();
 const size = (file: string) => existsSync(file) ? statSync(file).size : 0;
 /** The lane's projection cursor: where its BB view has acknowledged the native journal up to. */
 function cursor(lane: Pick<Lane, 'cursorFile' | 'sessionFile'>) {
@@ -252,9 +253,13 @@ const server = createServer(socket => {
             if (page.streaming) throw new Error('Idle Exo page command required');
             const { commands } = piCommandsSchema.parse(await page.pi.send('get_commands'));
             if (!commands.some(c => c.name === 'workspace-turn' && c.source === 'extension')) throw new Error('No workspace-turn command in this Pi; turn not kept');
+            const { snapshot, revision } = pagesOf(page); let kept: number;
+            try { kept = revision + turnCommits({ snapshot, get versions() { return sharedOf(page).versions(); } }, turn).length; }
+            catch (e) { write(socket, { kind: 'response', id: m.id, ok: false, error: e instanceof Error ? e.message : String(e) }); return; }
             const sent = piPromptSchema.parse(await promptWithPrimaryModel(page.pi, undefined, () => page.pi.send('prompt', { message: '/workspace-turn ' + JSON.stringify(turn) })));
-            // Handled, even when its handler threw: the page on stage says whether the turn's page changes were kept.
-            if (turn.input.page !== undefined && pagesOf(page).snapshot?.layout?.focus !== turn.input.page) throw new Error('Page changes of the turn were not kept');
+            // Handled, even when its handler threw: the revision and the page on stage say whether every page change was kept.
+            const after = pagesOf(page);
+            if (after.revision !== kept || (turn.input.page !== undefined && after.snapshot?.layout?.focus !== turn.input.page)) throw new Error('Page changes of the turn were not kept');
             write(socket, sent?.disposition === 'handled' ? { kind: 'response', id: m.id, ok: true, data: {} } : { kind: 'response', id: m.id, ok: false, error: 'not_applied' }); return;
           }
           if (m.type === 'hello') {

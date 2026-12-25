@@ -1,5 +1,4 @@
 import {decide} from './src/pages.ts';
-import {validatePrompt} from '../../src/input.ts';
 import { defineRpcContract, type BbPluginApi } from '@get-bb/plugin-sdk';
 import { z } from 'zod';
 import { existsSync, watch, readFileSync, writeFileSync, rmSync, readdirSync } from 'node:fs';
@@ -7,17 +6,18 @@ import { join } from 'node:path';
 import { homedir } from 'node:os';
 import { mkdirSync } from 'node:fs';
 import { load, CLONE_HOME } from './src/state.ts';
-import { CATALOG, actionSchema, validateAction } from './src/workspace.ts';
-import { describePress, pressedLabel, boundUpdates } from './src/canvas-memory.ts';
-import { canvasDataViaOwner, restoreViaOwner, pressViaOwner } from './src/canvas-client.ts';
+import { CATALOG, actionSchema } from './src/workspace.ts';
+import { canvasDataViaOwner, restoreViaOwner } from './src/canvas-client.ts';
 import { versionAt, versionNow, versionSnapshot, type Version } from './src/canvas-history.ts';
 import { sharedPages } from './src/shared-pages.ts';
+import { personsTurn } from './src/persons-turn.ts';
 import {local} from './src/local-config.ts';
 import { randomUUID } from 'node:crypto';
 import {cursorSchema,previewSchema,deliverySchema,delivery} from './src/delivery.ts';
 import {composeViaOwner} from './composition/client.ts';
 import {armViaOwner} from './observer/client.ts';
 import {isBoundThread,threadPagesHome} from '../primary/src/state.ts';
+import {turnHost} from '../primary/src/turn-host.ts';
 const observerSchema=z.object({id:z.string(),route:z.enum(['sidecar','direct']),surfaceId:z.string(),phase:z.string(),sourceChars:z.number(),firstTextMs:z.number().nullable(),sourceEndMs:z.number().nullable(),firstPreviewMs:z.number().nullable(),firstPreviewSourceChars:z.number().nullable(),elapsedMs:z.number(),error:z.string().optional(),armed:z.boolean(),running:z.boolean()});
 const compositionSchema=z.object({configured:z.boolean(),surfaceId:z.string().nullable(),candidateCount:z.number(),running:z.boolean(),lastRun:z.object({id:z.string(),mode:z.string(),status:z.string(),elapsedMs:z.number().optional(),calls:z.number().optional(),costUsd:z.number().nullable().optional()}).nullable()});
 const statusSchema=z.object({threadId:z.string().nullable(),ready:z.boolean(),streaming:z.boolean(),revision:z.number(),delivery:deliverySchema,composition:compositionSchema,observer:observerSchema.nullable()});
@@ -129,9 +129,26 @@ export default function plugin(bb:BbPluginApi, registerRpc = bb.rpc.register.bin
     catch(e){bb.log?.warn?.(`bring-back before dispatch failed: ${String(e)}`);}
     return {action:'proceed'};
   });
-  // Process-local admission/deduplication only, not durable exactly-once effects.
-  const admitted=new Map<string,Promise<{accepted:boolean}>>();
-  const claimed=new Map<string,number|null>();
+  // A press, through the person's turn (src/persons-turn.ts). The main deployment's owner takes the turn whole; the clone's knows
+  // only the older page commands, so there the turn goes in as those, in the same order, and no press record is kept.
+  const broughtBack=(d:Deployment)=>{rmSync(pendingFile(d),{force:true});bb.realtime.publish('pending-restore',null);};
+  const main=turnHost(bb,threadId=>{broughtBack(deploymentFor(threadId));}).host;
+  const turns=personsTurn({
+    now(threadId){const d=deploymentFor(threadId),s=status(d);return {exo:!s.ready||s.streaming?'working':s.preview?'drawing':'ready',pages:{snapshot:s.workspace,get versions(){return history(d);}}};},
+    async start(threadId,turn){
+      const d=deploymentFor(threadId);
+      if(d.name==='main'){
+        const answer=await main.start(threadId,turn);
+        // A press alone moves its surface up in the sidebar (N9), before Exo's turn ends: its entry is journaled by then.
+        if(answer==='started')bb.realtime.publish('surface-activity',{threadId});
+        return answer;
+      }
+      if(turn.bringBack){await restoreViaOwner(threadId,turn.bringBack,d.home);broughtBack(d);}
+      if(turn.values)await canvasDataViaOwner(threadId,turn.values,d.home);
+      await bb.sdk.threads.send({threadId,input:[{type:'text',text:turn.input.text,mentions:[]}],mode:'auto'});
+      return 'started';
+    },
+  });
   registerRpc(rpcContract,{
     workspace:async({deployment,threadId,cursor})=>envelope(status(threadId?deploymentFor(threadId):byName(deployment)),cursor),
     surfaceAt:async({threadId,surface,revision})=>{
@@ -160,41 +177,14 @@ export default function plugin(bb:BbPluginApi, registerRpc = bb.rpc.register.bin
       decide({snapshot:s.workspace,versions:[]},{...request,source:'edit'});
       await canvasDataViaOwner(threadId,{...request,source:'edit'},ownerHome(d));return {revision:status(d).revision};
     },
-    action:async({threadId,revision:asked,rewind,event,actionId,metadata})=>{let revision=asked;
-      const pending=admitted.get(actionId);if(pending)return pending;
-      const work=(async()=>{
-        const d=deploymentFor(threadId);let s=status(d);if(!s.ready || s.streaming || !s.workspace)throw new Error('Idle Exo with pages required');
-        const bindingFile=join(ownerHome(d),'bindings',`${threadId}.json`),thread=await bb.sdk.threads.get({threadId});
-        if(thread.providerId!==d.providerId||!existsSync(bindingFile)||!canonicalBinding.safeParse(load(bindingFile)).success)throw new Error('Wrong Exosurface thread');
-        if(s.preview)throw Error('Provisional UI cannot submit actions');
-        // Preflight the ENTIRE restore + input commit + verbatim submission before the first mutation.
-        let prospective=s.workspace,restoreRequest:{surfaceId:string;revision:number;updates:{path:string;value?:unknown}[];mutationId:string}|undefined;
-        if(rewind){const p=readPending(d),same=p&&p.surface===rewind.surface&&p.revision===rewind.revision;
-          const versions=history(d);if(!versionAt(versions,rewind.surface,rewind.revision))throw Error('Unknown bring-back version');
-          restoreRequest={surfaceId:rewind.surface,revision:rewind.revision,updates:same?p.updates:[],mutationId:randomUUID()};
-          prospective=decide({snapshot:s.workspace,versions},{restore:restoreRequest}).next;
-        }
-        if(!metadata.a2uiClientCapabilities['1.0'].supportedCatalogIds.includes(CATALOG))throw Error('Catalog capability mismatch');
-        const a=validateAction(prospective,rewind?prospective.revision:revision,event.action);
-        const text=describePress(prospective,a);validatePrompt(text);
-        const updates=boundUpdates(prospective,a),mutationId=randomUUID();
-        if(updates.length)decide({snapshot:prospective,versions:[]},{revision:prospective.revision,surfaceId:a.surfaceId,updates,mutationId,source:'press'});
-        if(restoreRequest){await restoreViaOwner(threadId,restoreRequest,ownerHome(d));rmSync(pendingFile(d),{force:true});bb.realtime.publish('pending-restore',null);s=status(d);revision=s.revision;if(revision!==prospective.revision)throw Error('Bring-back revision changed');}
-        const fresh=status(d);if(fresh.revision!==revision||fresh.streaming||claimed.get(d.threadId??d.name)===revision)throw new Error('Page action already pending or stale');
-        claimed.set(d.threadId??d.name,revision);
-        try{
-          // Code first: the submitted values become committed canvas state; then the person's press, in words, starts Exo's turn.
-          if(updates.length)await canvasDataViaOwner(threadId,{revision,surfaceId:a.surfaceId,updates,mutationId,source:'press'},ownerHome(d));
-          // The button's label goes with the press as data, for the person's bubble (F6), and the page its button sits on, the
-          // page the press is on (S3, E10); the Exo block reads main's journals.
-          if(d.name==='main')await pressViaOwner(threadId,{label:pressedLabel(prospective,a),line:text,page:a.surfaceId,mutationId:randomUUID()},ownerHome(d));
-          await bb.sdk.threads.send({threadId,input:[{type:'text',text,mentions:[]}],mode:'auto'});
-        }catch(e){claimed.set(d.threadId??d.name,null);throw e;}
-        // A press alone moves its surface up in the sidebar (N9), before Exo's turn ends: its entry is journaled above.
-        if(d.name==='main')bb.realtime.publish('surface-activity',{threadId});
-        return {accepted:true};
-      })();
-      admitted.set(actionId,work);try{return await work;}catch(e){admitted.delete(actionId);throw e;}finally{while(admitted.size>100)admitted.delete(admitted.keys().next().value!);}
+    action:async({threadId,revision,rewind,event,actionId,metadata})=>{
+      const d=deploymentFor(threadId),bindingFile=join(ownerHome(d),'bindings',`${threadId}.json`),thread=await bb.sdk.threads.get({threadId});
+      if(thread.providerId!==d.providerId||!existsSync(bindingFile)||!canonicalBinding.safeParse(load(bindingFile)).success)throw new Error('Wrong Exosurface thread');
+      if(!metadata.a2uiClientCapabilities['1.0'].supportedCatalogIds.includes(CATALOG))throw Error('Catalog capability mismatch');
+      // The person's edits to that earlier version wait in the pending bring-back.
+      const p=rewind?readPending(d):null,edits=p&&p.surface===rewind?.surface&&p.revision===rewind.revision?p.updates:[];
+      await turns.press(threadId,{id:actionId,revision,action:event.action,...(rewind?{from:{surfaceId:rewind.surface,revision:rewind.revision,updates:edits}}:{})});
+      return {accepted:true};
     },
   });
 }

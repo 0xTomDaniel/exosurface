@@ -1,7 +1,7 @@
 // #409, seam `surface server RPCs`: what a press does where the recordings (page-changes, page-readers) do not look: from pages
 // that moved on, while Exo works or a page is being drawn, delivered twice, a second one at the same revision, and when the
-// thread send fails after the pages were kept. Made on the code before the press went through the person's turn module. Live
-// entry points: test/mock-bb.ts.
+// thread send fails after the pages were kept. Made on the code before the press went through the person's turn module, which
+// now holds the rule (legacy/surface/src/persons-turn.ts). Live entry points: test/mock-bb.ts.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
@@ -50,7 +50,7 @@ void test('page-messages#acceptance-earlier-page-press: a press commits its type
   await refused(() => press('Grace', 2), 'Provisional UI cannot submit actions');
   rmSync(preview);
 
-  // The same press delivered again, beside the first and after it: one answer, one turn.
+  // The same press delivered again, beside the first and after it.
   const id = randomUUID(), before = await held();
   assert.deepEqual(await turn(() => Promise.all([press('Grace', 2, { id }), press('Grace', 2, { id })])), [{ accepted: true }, { accepted: true }]);
   const once = await held();
@@ -58,8 +58,8 @@ void test('page-messages#acceptance-earlier-page-press: a press commits its type
   assert.deepEqual(await press('Grace', 2, { id }), { accepted: true });
   assert.deepEqual(await held(), once);
 
-  // Two presses at once on one revision: one goes in. Pressed again once Exo answered without a page change, it is still
-  // refused as pending, with another value too, until the pages change (reported on #409, not decided here).
+  // Two presses at once on one revision; then again once Exo answered without a page change, with another value too: whether
+  // those should go in is reported on #409, not decided here.
   const both = await turn(() => Promise.allSettled([press('Grace', 4), press('Grace', 4)]));
   assert.deepEqual(both.map(r => r.status === 'fulfilled' ? r.value : String(r.reason)), [{ accepted: true }, `Error: ${PENDING}`]);
   assert.equal(f.sends.length, once.sends + 1);
@@ -67,7 +67,7 @@ void test('page-messages#acceptance-earlier-page-press: a press commits its type
   await refused(() => press('Hedy', 4), PENDING);
   await f.rpc.edit({ threadId: 'primary', revision: 4, surfaceId: 'trip', updates: [{ path: '/who', value: 'Ida' }], mutationId: randomUUID() });
 
-  // The thread send fails after the pages were kept: the values stay, and the press goes in when made again.
+  // The thread send fails after the pages were kept, then the press is made again.
   const kept = await held(), again = randomUUID();
   f.provider.deliver = () => { throw new Error('BB took no message'); };
   await assert.rejects(press('Hedy', 5, { id: again }), { message: 'BB took no message' });
@@ -79,14 +79,14 @@ void test('page-messages#acceptance-earlier-page-press: a press commits its type
   const made = await held();
   assert.deepEqual({ revision: made.revision, added: made.journal.slice(failed.journal.length) }, { revision: 6, added: [record('Hedy'), 'said'] });
 
-  // On an earlier version, with the person's edits: refused, they still wait; its send failing, the version is back and none wait.
+  // On an earlier version, with the person's edits: refused, then its send failing.
   await f.rpc.pending({ threadId: 'primary', op: 'set', version: { surface: 'trip', revision: 1 }, updates: [{ path: '/who', value: 'Mary' }] });
   await refused(() => press('x'.repeat(16300), 6, { rewind: 1 }), /^This press carries \d+ characters with its typed text; a press carries at most 16384\. Nothing was sent; shorten the text and press again\.$/);
   f.provider.deliver = () => { throw new Error('BB took no message'); };
   await assert.rejects(press('Mary', 6, { rewind: 1 }), { message: 'BB took no message' });
   const back = await held();
   assert.deepEqual({ ...back, journal: back.journal.slice(made.journal.length) }, { ...made, revision: 7, sends: made.sends + 1, journal: ['canvas-restore', record('Mary')] });
-  // Taken by BB and not started yet, the press leaves the Exo block as it was.
+  // Taken by BB and not started yet: what the Exo block shows.
   f.provider.deliver = () => { /* BB starts it later */ };
   assert.deepEqual(await press('Mary', 7), { accepted: true });
   assert.deepEqual(await block(), back.block);

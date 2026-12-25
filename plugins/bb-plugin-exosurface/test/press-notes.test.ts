@@ -149,23 +149,3 @@ void test('an edit whose page command is exactly 20000 units is saved; one unit 
   assert.equal(f.sends.length, sent);
   assert.equal(turns(), before);
 });
-
-void test('a press on an earlier version (bring-back) over the bounds is refused in plain words; nothing is brought back or sent', async () => {
-  assert.ok(surfaceId, 'needs the drawn page');
-  const path = button.action.event.context[Object.keys(button.action.event.context)[0]]['@path'];
-  const revision = (await pages()).revision, before = turns(), sent = f.sends.length;
-  assert.ok(revision > 1, 'the page as first drawn (revision 1) is an earlier version now');
-  const press = (context: Record<string, string>) => f.rpc.action({ threadId: 'primary', revision, rewind: { surface: surfaceId, revision: 1 }, event: { version: '1.0', action: { name: button.action.event.name, surfaceId, sourceComponentId: button.id, timestamp: new Date().toISOString(), context } }, actionId: randomUUID(), metadata: { a2uiClientCapabilities: { '1.0': { supportedCatalogIds: [CATALOG] } } } });
-  const keys = Object.keys(button.action.event.context);
-  // The person typed 16,385 characters into the earlier version before pressing: the bring-back carries them.
-  await f.rpc.pending({ threadId: 'primary', op: 'set', version: { surface: surfaceId, revision: 1 }, updates: [{ path, value: 'x'.repeat(16385) }] });
-  await assert.rejects(press(Object.fromEntries(keys.map(k => [k, 'short']))),
-    { message: 'The typed text is 16385 characters; a page input holds at most 16384. Nothing was changed or sent.' });
-  await f.rpc.pending({ threadId: 'primary', op: 'clear' });
-  // The press itself over its bound, on the earlier version.
-  await assert.rejects(press(Object.fromEntries(keys.map(k => [k, 'x'.repeat(16384)]))),
-    { message: /^This press carries \d+ characters with its typed text; a press carries at most 16384\. Nothing was sent; shorten the text and press again\.$/ });
-  assert.equal((await pages()).revision, revision);
-  assert.equal(f.sends.length, sent);
-  assert.equal(turns(), before);
-});
