@@ -263,10 +263,10 @@ function pluginPackage(): { version: string; engines: string } {
 function buildGaps(): { owner: [string[], string[]]; runtime: string[] } {
   const dist = path.join(PLUGIN, "dist");
   const mtime = (f: string): number | undefined => fs.statSync(f, { throwIfNoEntry: false })?.mtimeMs;
-  // build:owner (build.mjs): each src/*.ts as dist/*.js.
+  // build:owner (build.mjs): each src module launched by path, and what it imports, as dist/*.js.
   const missing: string[] = [];
   const stale: string[] = [];
-  for (const name of fs.readdirSync(path.join(PLUGIN, "src")).filter((n) => n.endsWith(".ts"))) {
+  for (const name of ["optchat-init.ts", "store.ts", "compaction-point.ts"]) {
     const out = path.join(dist, name.replace(/\.ts$/, ".js"));
     const built = mtime(out);
     if (built === undefined) missing.push(path.relative(PLUGIN, out));
