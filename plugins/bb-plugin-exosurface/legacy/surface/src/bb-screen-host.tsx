@@ -3,10 +3,11 @@
 import {useRef,useState,type ReactNode} from 'react';
 import {useRpc,useRealtime,type PluginRpcResult} from '@get-bb/plugin-sdk/app';
 import type {rpcContract} from '../server';
+import type {rpcContract as primaryContract} from '../../primary/server';
 import {deliverySchema} from './delivery';
 import {CATALOGS,type PressAction} from './workspace';
-import {ScreenHostContext,type ScreenHost} from './screen-host';
-type Rpc=ReturnType<typeof useRpc<typeof rpcContract>>;
+import {ScreenHostContext,type Named,type ScreenHost} from './screen-host';
+type Rpc=ReturnType<typeof useRpc<typeof rpcContract&typeof primaryContract>>;
 type Channel='surface-main'|'surface-thread';
 // A realtime signal: a page state or an error; on surface-thread it names its thread.
 type Signal={threadId?:unknown;message?:unknown}|null|undefined;
@@ -15,6 +16,7 @@ export const pressCall=(action:PressAction)=>({event:{version:'1.0' as const,act
 function bbHost(rpc:()=>Rpc){
  const follows=new Set<{channel:Channel;surface:string|undefined;pushed:(payload:unknown)=>void;failed:(message:string)=>void}>();
  const following=(channel:Channel,payload:unknown)=>[...follows].filter(f=>f.channel===channel&&(!f.surface||(payload as Signal)?.threadId===f.surface));
+ const listening=new Set<(named?:Named)=>void>();
  const host:ScreenHost={
   followPage(surface,have,on){
    let stopped=false,timer:ReturnType<typeof setTimeout>|undefined,inFlight=false,again=false,pushes=0;
@@ -34,19 +36,31 @@ function bbHost(rpc:()=>Rpc){
   },
   async press(threadId,revision,action){return (await rpc().call('action',{threadId,revision,...pressCall(action)})).accepted;},
   async edit(threadId,revision,change){await rpc().call('edit',{threadId,revision,...change,mutationId:crypto.randomUUID()});},
+  surfaces:{
+   async list(){return (await rpc().call('thread_list',null)).threads;},
+   onChange(heard){listening.add(heard);return()=>{listening.delete(heard);};},
+   async create(){return (await rpc().call('thread_new',null)).threadId;},
+   rename(threadId,name){return rpc().call('thread_rename',{threadId,name});},
+  },
  };
  return {host,
+  /** A surface named (from its first message, #82, or by the person): the signal carries the name. A malformed one still counts as a change. */
+  named(payload:unknown){const v=payload as {threadId?:unknown;title?:unknown}|null|undefined,named=typeof v?.threadId==='string'&&typeof v.title==='string'?{threadId:v.threadId,title:v.title}:undefined;for(const heard of listening)heard(named);},
+  /** A send, a press, or a turn Exo finished moves its surface up (N9). */
+  moved(){for(const heard of listening)heard();},
   pushed(channel:Channel,payload:unknown){for(const f of following(channel,payload))f.pushed(payload);},
   failed(channel:Channel,payload:unknown){const message:unknown=(payload as Signal)?.message??'Workspace stream failed';for(const f of following(channel,payload))f.failed(String(message));}};
 }
 /** Gives the screen below it BB as its host. BB offers its calls and channels as hooks only; the host object is one for the
  *  life of the tab, so a new rpc client never closes a page being edited. */
 export function BbScreenHost({children}:{children:ReactNode}){
- const rpc=useRpc<typeof rpcContract>(),latest=useRef(rpc);latest.current=rpc;
+ const rpc=useRpc<typeof rpcContract&typeof primaryContract>(),latest=useRef(rpc);latest.current=rpc;
  const[bb]=useState(()=>bbHost(()=>latest.current));
  useRealtime('surface-main',v=>{bb.pushed('surface-main',v);});
  useRealtime('surface-main-error',v=>{bb.failed('surface-main',v);});
  useRealtime('surface-thread',v=>{bb.pushed('surface-thread',v);});
  useRealtime('surface-thread-error',v=>{bb.failed('surface-thread',v);});
+ useRealtime('surface-names',v=>{bb.named(v);});
+ useRealtime('surface-activity',()=>{bb.moved();});
  return <ScreenHostContext.Provider value={bb.host}>{children}</ScreenHostContext.Provider>;
 }
