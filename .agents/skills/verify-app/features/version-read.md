@@ -15,7 +15,7 @@ Drive criterion: `page-messages#acceptance-version-identity`
 ## How to get to it (user POV)
 
 - In BB: nothing on screen. Exo reads an earlier version of a page by its page ref and the revision a result named for it; what it receives is the complete page as it was then.
-- On this box (no BB): `plugins/bb-plugin-exosurface/demo/surfaces version-read` runs the real release owner and Pi, whose pages extension (`legacy/surface/src/workspace-extension.ts`, `read_exosurface` with `version`) reads the page history replayed from the session journal (`legacy/surface/src/canvas-history.ts`, `replayHistory`) through the snapshot format (`legacy/surface/src/snapshot-format.ts`, `readVersion`). `test/version-read.test.ts` proves the same identity rule, the refusal of a change over the surface's 40 KB and the explicit clear on that history.
+- On this box (no BB): `plugins/bb-plugin-exosurface/demo/surfaces version-read` runs the real release owner and Pi, whose read tool (`legacy/surface/src/turn-rules.ts`, `read_exosurface` with `version`, registered by `legacy/surface/src/workspace-extension.ts`) reads the page history replayed from the session journal (`legacy/surface/src/canvas-history.ts`, `replayHistory`) through the snapshot format (`legacy/surface/src/snapshot-format.ts`, `readVersion`). `test/version-read.test.ts` proves the same identity rule, the refusal of a change over the surface's 40 KB and the explicit clear on that history.
 
 ## Driving it with verify-app
 
