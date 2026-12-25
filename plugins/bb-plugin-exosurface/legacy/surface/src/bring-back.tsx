@@ -11,6 +11,7 @@ import {useRewind,setRewind,when,panelOf,type VersionRef} from './rewind-store';
 import {PAGE_CATALOGS,type Earlier,type EarlierSlot} from './surface-page';
 import {WorkspaceView} from './workspace-view';
 import type {PressAction} from './workspace';
+import {pressedLabel} from './canvas-memory';
 // What the server answers and publishes (server.ts): a surface version, the pending bring-back ('pending-restore' too).
 type SurfaceAt=PluginRpcResult<typeof rpcContract.surfaceAt>;type Pending=PluginRpcResult<typeof rpcContract.pending>;
 // A surface card in the chat, where Exo drew or edited it. Clicking shows that version on the canvas.
@@ -37,7 +38,7 @@ export function ExoSurfaceCard({attributes,message}:PluginMessageDirectiveProps)
 }
 // An earlier version of a surface, shown in place of the live canvas. Editing it prepares a bring-back
 // (carried with the next message); pressing one of its buttons brings it back right away. ✕ returns to now.
-function RewindView({threadId,at:ref,revision,onCurrent,onPressed}:Earlier&{at:VersionRef}){
+function RewindView({threadId,at:ref,revision,onCurrent,press:send}:Earlier&{at:VersionRef}){
  const rpc=useRpc<typeof rpcContract>();
  const[meta,setMeta]=useState<SurfaceAt|null>(null),[error,setError]=useState(''),[ticks,tick]=useState(0),[pending,setPending]=useState(false);
  const view=useRef<WorkspaceView|null>(null),press=useRef<(a:PressAction)=>Promise<void>>(()=>Promise.resolve());
@@ -50,7 +51,8 @@ function RewindView({threadId,at:ref,revision,onCurrent,onPressed}:Earlier&{at:V
  // Edits to the earlier version become the pending bring-back (the composer shows it).
  useEffect(()=>{const v=view.current;if(!v||!meta)return;const edits=[...v.drafts.edits.values()].filter(e=>e.surfaceId===meta.surface);if(!edits.length)return;
   const t=setTimeout(()=>{rpc.call('pending',{threadId,op:'set',version:{surface:meta.surface,revision:meta.revision},updates:edits.slice(0,16).map(({path,value})=>({path,value}))}).catch((e:unknown)=>{setError(String(e));});},500);return()=> { clearTimeout(t); };},[ticks,meta]);
- press.current=async(a:PressAction)=>{if(pending||!meta)return;setPending(true);setError('');try{if((await rpc.call('action',{threadId,revision,rewind:{surface:meta.surface,revision:meta.revision},...pressCall(a)})).accepted)onPressed();setRewind(null);}catch(e){setError(String(e));}finally{setPending(false);}};
+ press.current=async(a:PressAction)=>{const page=view.current?.committed;if(pending||!meta||!page)return;setPending(true);setError('');
+  if(await send(pressedLabel(page,a),async()=>(await rpc.call('action',{threadId,revision,rewind:{surface:meta.surface,revision:meta.revision},...pressCall(a)})).accepted))setRewind(null);setPending(false);};
  const cancel=async()=>{setRewind(null);await rpc.call('pending',{threadId,op:'clear'}).catch(()=>undefined);};
  const surface=meta?view.current?.processor.getSurfaces().get(meta.surface):null;
  return <div>

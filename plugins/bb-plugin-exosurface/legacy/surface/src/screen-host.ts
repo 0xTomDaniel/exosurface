@@ -10,9 +10,11 @@ export interface ScreenHost{
   *  receives an older state after a newer one; when it throws, the host reports that through `failed`, and for a state it
   *  pushed it also asks again at once. Following goes on after a failure: that is reconnecting. */
  followPage(surface:string|undefined,have:()=>Cursor|null,on:{page:(now:PageNow)=>void;failed:(message:string)=>void}):Following;
- /** Follows what Exo does on a surface, or on its `page` when one is in view, until stopped. The last state to arrive counts,
-  *  even an older one. `refresh` is asked right after a send: Exo works from then on. Following goes on after a failure. */
+ /** Follows what Exo does on a surface, or on its `page` when one is in view, until stopped. The last state to arrive counts.
+  *  `refresh` is asked right after an accepted act: no state from before it is told after it. Following goes on after a failure. */
  followTurn(threadId:string,page:string|undefined,on:{turn:(now:Turn)=>void;failed:(message:string)=>void}):Following;
+ /** What Exo does there now, asked once. */
+ turn(threadId:string,page?:string):Promise<Turn>;
  // Acts reject with the reason in the host's words; the new state may arrive before or after an act resolves.
  /** A pressed button, on the revision the screen holds; whether the host accepted it. */
  press(threadId:string,revision:number,action:PressAction):Promise<boolean>;
@@ -35,8 +37,11 @@ export interface ScreenHost{
 /** `refresh`: ask now, not at the next turn of the clock. After `stop` nothing more is heard. */
 export interface Following{refresh():void;stop():void}
 export interface PageNow{threadId:string|null;ready:boolean;streaming:boolean;delivery:Delivery}
-/** The person's latest message, and Exo's answer to it: while it works one line of what it does, then the words it ended with. */
-export interface Turn{working:boolean;said:string;words:string;activity?:string|undefined}
+/** The person's latest message, and Exo's answer to it: while it works one line of what it does, then the words it ended with.
+ *  `messageId`: the thread's latest message from the person, whichever page is asked about; null, none yet; absent, the host does
+ *  not say. While an accepted act waits for its turn it is still the message before; a host that knows it waits says `working`, with
+ *  the act's own `said`, and stops saying so when no turn will start. */
+export interface Turn{working:boolean;said:string;words:string;activity?:string|undefined;messageId?:string|null|undefined}
 export interface PageEdit{surfaceId:string;updates:{path:string;value:unknown}[];keep?:true}
 export interface Named{threadId:string;title:string}
 export interface SurfaceRow extends Named{home:boolean}
