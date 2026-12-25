@@ -31,7 +31,7 @@ The place the person and Exo work on one thing together: one or more pages, the 
 _Avoid_: canvas, workspace, board, panel area, thread (the internal word for a surface's activity), chat, new chat, new agent
 
 **Home**:
-The one surface that is always at the top of the sidebar, for anything general. It has no scope, so topics change freely there; like every surface, it gives a new topic a new page.
+The general surface Exo opens on, always first in the sidebar. It has no scope, so topics change freely there; like every surface, it gives a new topic a new page.
 _Avoid_: main chat, inbox
 
 **Child surface**:
@@ -79,7 +79,7 @@ Up to two small pages of supporting context shown next to the stage.
 _Avoid_: context panel
 
 **Sidebar**:
-The list of surfaces, never pages, in three parts: Home at the top, Needs you, and the tree; the New surface button stays in view above it and the Settings gear below it.
+The list of Exo surfaces, never pages, with Home first. In [Exo on Pi Roam](docs/specs/roam-home.spec.html) it is a flat list; in the BB design it includes Needs you and the tree.
 _Avoid_: chat list, history
 
 **Needs you**:
