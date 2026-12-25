@@ -15,7 +15,6 @@ import {describeEdits} from './canvas-memory.ts';
 import {versionsOf,replayHistory,archived,versionAt,versionSnapshot,retirement,type Version} from './canvas-history.ts';
 import {writeFileSync,renameSync} from 'node:fs';
 import {PRESENTATION_GUIDE_SNAPSHOT} from './presentation-guide.ts';
-import {reduceCanvas,foldCanvas} from './canvas-doc.ts';
 import {PROMPT_SECTION,REMINDER_SECTION,REMINDER,PRESENTATION_HEADER,UPDATE_DESCRIPTION,UPDATE_SNIPPET,UPDATE_GUIDELINES,READ_DESCRIPTION,SURFACE_UPDATE,SURFACE_READ,SURFACE_SNIPPET,SURFACE_DESCRIPTION,SURFACE_GUIDELINES,SURFACE_READ_DESCRIPTION} from './tool-contract.ts';
 import {OFFER,OFFER_ENTRY,COMMIT,RUN,validateOffer,recoverOffer,type Offer} from '../composition/contract.ts';
 import {offerParameters} from '../composition/tool-schema.ts';
@@ -125,7 +124,7 @@ export default function workspace(pi:ExtensionAPI){
   return{entries:[...e.entries,{type:'custom',customType:REPLY_MISS,data:{refusals}}]};
  });
  pi.on('agent_settled',(_e,ctx)=>{
-  if(!observerTurn)return;current=foldCanvas(ctx.sessionManager.getBranch());const last=ctx.sessionManager.getBranch().filter(e=>e.type==='custom'&&e.customType===OBS_RUN).at(-1);observerStatus=statusOf(prop(prop(last,'data'),'status'))??observerStatus;if(observerStatus&&observerStatus.phase!=='Complete'&&!observerStatus.phase.startsWith('Failed'))observerStatus={...observerStatus,phase:'Failed — interrupted before final admission',error:'Opus stopped before the final observer boundary; no observer commit.'};observerTurn=null;observerId=null;updates=[];clearPreview();materialize(ctx);
+  if(!observerTurn)return;current=replayHistory(ctx.sessionManager.getBranch()).current;const last=ctx.sessionManager.getBranch().filter(e=>e.type==='custom'&&e.customType===OBS_RUN).at(-1);observerStatus=statusOf(prop(prop(last,'data'),'status'))??observerStatus;if(observerStatus&&observerStatus.phase!=='Complete'&&!observerStatus.phase.startsWith('Failed'))observerStatus={...observerStatus,phase:'Failed — interrupted before final admission',error:'Opus stopped before the final observer boundary; no observer commit.'};observerTurn=null;observerId=null;updates=[];clearPreview();materialize(ctx);
  });
  pi.registerCommand('workspace-recover-offer',{description:'Archived experiment: recover exact paid candidate serialization',handler:async(args,ctx)=>{requirePresentationExperiment();
   if(!ctx.isIdle())throw Error('Idle clone required');const toolCallId=z.string().parse(JSON.parse(args)),recovered=recoverOffer(ctx.sessionManager.getBranch(),toolCallId);
@@ -138,7 +137,7 @@ export default function workspace(pi:ExtensionAPI){
  pi.on('agent_settled',()=>{clearPreview();});
  pi.registerCommand('workspace-clear',{description:'Retire current synthetic workspace; preserve all native history',handler:async(_args,ctx)=>{
   if(!ctx.isIdle())throw Error('Idle cloned session required');
-  current=reduceCanvas(current,{source:'reset',value:validateSnapshot({revision:(current?.revision??0)+1,messages:[]})});pi.appendEntry(RESET,{workspace:current});
+  current=validateSnapshot({revision:(current?.revision??0)+1,messages:[]});pi.appendEntry(RESET,{workspace:current});
   // An explicit clear wins: no version before it reads again, now or after a restart (replayHistory starts after it).
   versions=[];writeHistory();epoch=randomUUID();updates=[];clearPreview();materialize(ctx);ctx.ui.notify('Surface cleared; native history preserved.','info');
  }});
@@ -274,7 +273,7 @@ export default function workspace(pi:ExtensionAPI){
  pi.on('message_end',(e,ctx)=>{
   const m=e.message;if(m.role==='assistant'&&m.stopReason==='stop')observerTurn?.sourceComplete();if(m.role!=='toolResult')return;
   if(m.toolName===OFFER&&!m.isError){offer=validateOffer(prop(m.details,'offer'));materialize(ctx);}
-  else if((m.toolName===UPDATE||m.toolName===SURFACE_UPDATE)&&!m.isError){const d=(m.details as {delta:Delta}).delta,prev=current,{cards,retired}=agentDetails.parse(m.details);current=reduceCanvas(current,{source:'agent',delta:d,toolCallId:m.toolCallId});remember(versionsOf(prev,current,d,'agent',new Date().toISOString(),cards,retired??[]));updates.push(d);while(updates.length>128||JSON.stringify(updates).length>512*1024)updates.shift();materialize(ctx);clearPreview();}
+  else if((m.toolName===UPDATE||m.toolName===SURFACE_UPDATE)&&!m.isError){const d=(m.details as {delta:Delta}).delta,prev=current,{cards,retired}=agentDetails.parse(m.details);current=applyDelta(current,d);remember(versionsOf(prev,current,d,'agent',new Date().toISOString(),cards,retired??[]));updates.push(d);while(updates.length>128||JSON.stringify(updates).length>512*1024)updates.shift();materialize(ctx);clearPreview();}
   else if(m.toolName===PUBLICATION&&!m.isError){current=validateSnapshot((m.details as {workspace:Snapshot}).workspace);epoch=randomUUID();updates=[];clearPreview();materialize(ctx);}
   else if(m.toolName===UPDATE||m.toolName===SURFACE_UPDATE)clearPreview();
  });

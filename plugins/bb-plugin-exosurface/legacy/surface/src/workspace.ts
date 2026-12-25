@@ -168,15 +168,6 @@ export function applyDelta(current:Snapshot|null,raw:unknown):Snapshot{
  const kept=(d.kept??current?.kept)?.filter(id=>surfaces.has(id));
  return validateSnapshot({revision:d.revision,messages,incremental:true,...(layout?{layout}:{}),...(kept?{kept}:{})});
 }
-export function latestSnapshot(branch:readonly unknown[]):Snapshot|null{
- let current:Snapshot|null=null,start=0;
- for(let i=branch.length-1;i>=0;i--){const e=branch[i],m=prop(e,'message'),workspace=prop(prop(m,'details'),'workspace');
-  if(prop(e,'type')==='custom'&&prop(e,'customType')===RESET){current=validateSnapshot(prop(prop(e,'data'),'workspace'));start=i+1;break;}
-  if(prop(m,'role')==='toolResult'&&prop(m,'toolName')===PUBLICATION&&!prop(m,'isError')&&workspace){current=validateSnapshot(workspace);start=i+1;break;}
- }
- for(const e of branch.slice(start)){const m=prop(e,'message'),tool=prop(m,'toolName');if(prop(m,'role')==='toolResult'&&(tool===UPDATE||tool===SURFACE_UPDATE_TOOL)&&!prop(m,'isError'))current=applyDelta(current,prop(prop(m,'details'),'delta'));else if(prop(e,'type')==='custom'&&prop(e,'customType')==='exosurface-composition-commit')current=applyDelta(current,prop(prop(e,'data'),'delta'));}
- return current;
-}
 export function validateAction(snapshot:Snapshot,revision:number,raw:unknown){
  if(snapshot.incomplete)throw Error('Workspace is still being composed');
  if(snapshot.revision!==revision)throw Error('Stale workspace action; refresh before trying again');
