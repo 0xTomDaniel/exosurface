@@ -97,7 +97,9 @@ void test('a failure to follow is told until the next state; once closed nothing
   t.memory.push();
   assert.equal(t.live.now.error, '');
   t.type('trip', 'f1', 'Grace');
+  const release = t.memory.hold(), pressed = t.live.press(PRESS);
   t.live.close();
+  release(); await pressed;
   await wait(5000);
-  assert.deepEqual([t.memory.calls, t.memory.followed], [[], 0]);
+  assert.deepEqual([t.memory.calls.map(c => c.act), t.memory.followed], [['press'], 0]);
 });
