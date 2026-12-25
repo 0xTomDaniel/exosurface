@@ -6,10 +6,13 @@ import {applyDelta,deltaSchema,moduleIds,moduleNodes,validateSnapshot,prop,list,
 import {surfaceTitle} from './stage.ts';
 
 const action=z.enum(['drew','edited','changed','brought back','retired','withdrawn']);
-export type Action=z.infer<typeof action>;
+type Action=z.infer<typeof action>;
 export interface Version {revision:number;at:string;surface:string;title:string;action:Action;messages:PageMessage[]}
 // A tool result's cards as the update tool writes them; a card of another shape names no action.
 const card=z.object({surface:z.string(),action});
+export type Card=z.infer<typeof card>;
+/** Who changed the pages: Exo; the person's edit, press values, bring-back or stage; the clone's observer, for Exo. */
+export type Source='agent'|'edit'|'press'|'restore'|'stage'|'observer';
 const strings=(v:unknown)=>list(v).filter((x):x is string=>typeof x==='string');
 /** A delta's messages, each still to be read (applyDelta parses them). */
 const messagesOf=(delta:Delta):readonly unknown[]=>delta.messages;
@@ -20,10 +23,10 @@ const touched=(delta:Delta)=>{const t=new Set<string>(),created=new Set<string>(
  return {t,created,deleted};};
 
 /** Versions produced by one committed change. `cards` (from the tool result) names the agent's actions. */
-export function versionsOf(prev:Snapshot|null,next:Snapshot,delta:Delta,source:'agent'|'edit'|'press'|'restore'|'system',at:string,cards?:{surface:string;action:Action}[],retired:string[]=[]):Version[]{
+export function versionsOf(prev:Snapshot|null,next:Snapshot,delta:Delta,source:Source,at:string,cards?:Card[],retired:string[]=[]):Version[]{
  const {t,created,deleted}=touched(delta),out:Version[]=[],live=new Set(moduleIds(next));
  for(const id of t)if(live.has(id)){
-  const action:Action=cards?.find(c=>c.surface===id)?.action??(source==='agent'?(created.has(id)?'drew':'edited'):source==='restore'?'brought back':'changed');
+  const action:Action=cards?.find(c=>c.surface===id)?.action??(source==='agent'||source==='observer'?(created.has(id)?'drew':'edited'):source==='restore'?'brought back':'changed');
   out.push({revision:next.revision,at,surface:id,title:surfaceTitle(moduleNodes(next,id),id),action,messages:surfaceMessages(next,id)});
  }
  for(const id of deleted)if(!live.has(id)&&prev&&moduleIds(prev).includes(id))
