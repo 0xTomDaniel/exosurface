@@ -3,8 +3,10 @@
 // OptChat, the model ("steps: <topic>", stepsTurn in test/mock-bb.ts).
 import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
-import { rmSync, writeFileSync } from 'node:fs';
+import fs, { rmSync, writeFileSync } from 'node:fs';
+import { syncBuiltinESMExports } from 'node:module';
 import { join } from 'node:path';
+import { z } from 'zod';
 import { liveFixture, owner, bridge, stepsTurn } from './mock-bb.ts';
 import { settled } from './wait.ts';
 import { reapOnExit } from './reap.ts';
@@ -26,6 +28,7 @@ after(async () => {
 });
 for (const topic of ['garden', 'cabin']) writeFileSync(join(f.vault, `${topic}.md`), `# The ${topic}\n`);
 
+const ownerStreaming = z.object({ streaming: z.boolean() }); // of the owner's state.json
 const lines = (seen: any[]) => seen.map(b => b.activity).filter(Boolean);
 
 void test('a send Exo answers in several steps: exo_block names each step in turn while Exo works, then reports the reply and no line', async () => {
@@ -34,6 +37,36 @@ void test('a send Exo answers in several steps: exo_block names each step in tur
   assert.deepEqual(lines(seen), ['Reading your message', 'Planning the garden', 'Reading the garden note', 'Now I can answer about the garden.']);
   assert.ok(seen.filter(b => b.activity).every(b => b.working && b.words === ''), JSON.stringify(seen));
   assert.deepEqual(seen.at(-1), { working: false, said: 'steps: garden', words: 'Exo (exo-optchat): steps: garden' });
+});
+
+void test('a turn that ends while exo_block is reading: the line is the last step or gone, never the first step again', async t => {
+  const steps = ['Reading your message', 'Planning the garden', 'Reading the garden note', 'Now I can answer about the garden.'];
+  const gate = (n: number) => { writeFileSync(join(f.optchatHome, 'steps', `garden-${String(n)}`), ''); };
+  const { readFileSync, openSync } = fs, ownerState = join(f.home, 'owner', 'state.json');
+  // The real turn, held at its last step, ends just before exo_block reads its nth file, for every n it reads.
+  for (let n = 1, reads = n; reads >= n; n++) {
+    await f.rpc.exo_send({ threadId: 'primary', text: 'steps: garden' });
+    for (const [i, line] of steps.entries()) {
+      assert.ok(await settled(async () => (await f.rpc.exo_block({ threadId: 'primary' })).activity === line, 15000, 25), line);
+      if (i < steps.length - 1) gate(i + 1);
+    }
+    reads = 0;
+    const read = <A extends unknown[], R>(real: (...args: A) => R) => (...args: A) => {
+      if (++reads === n) {
+        gate(steps.length);
+        for (const end = Date.now() + 15000; ownerStreaming.parse(JSON.parse(readFileSync(ownerState, 'utf8'))).streaming;) {
+          assert.ok(Date.now() < end, 'the turn did not end'); Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 10);
+        }
+      }
+      return real(...args);
+    };
+    const mocks = [t.mock.method(fs, 'readFileSync', read(readFileSync)), t.mock.method(fs, 'openSync', read(openSync))]; syncBuiltinESMExports();
+    const block = await f.rpc.exo_block({ threadId: 'primary' }).finally(() => { for (const m of mocks) m.mock.restore(); syncBuiltinESMExports(); });
+    assert.ok([steps.at(-1), undefined].includes(block.activity), `turn ended before read ${String(n)}: ${JSON.stringify(block)}`);
+    gate(steps.length); // Past the last read the turn is still held.
+    assert.ok(await settled(async () => !(await f.rpc.exo_block({ threadId: 'primary' })).working, 15000, 25), 'the turn did not end');
+    rmSync(join(f.optchatHome, 'steps', `garden-${String(steps.length)}`), { force: true });
+  }
 });
 
 void test('exo_block as BB serves it: its output passes the contract, an input the contract refuses never reaches it', async () => {
