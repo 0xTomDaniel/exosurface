@@ -7,8 +7,9 @@ import type { TurnHost } from '../../surface/src/persons-turn.ts';
 import { HOME, isBoundThread, threadPagesHome } from './state.ts';
 import { latestTurn, ownerTurn, sessionOf } from './exo-turn.ts';
 
-/** `awaiting`: thread -> its latest person's entry when the input sent, and what it sent; until its journal holds that turn. */
-export function turnHost(bb: Pick<BbPluginApi, 'sdk' | 'log'>) {
+/** `broughtBack`: told once a turn's earlier version was kept, before its message is sent. `awaiting`: thread -> its latest
+ *  person's entry when the input sent, and what it sent; until its journal holds that turn. A press never waits there. */
+export function turnHost(bb: Pick<BbPluginApi, 'sdk' | 'log'>, broughtBack: (threadId: string) => void = () => { /* a send brings nothing back */ }) {
   const awaiting = new Map<string, { entry: string | null; text: string }>();
   const working = (threadId: string) => ownerTurn(threadId).working || awaiting.has(threadId);
   const host: TurnHost = {
@@ -18,7 +19,7 @@ export function turnHost(bb: Pick<BbPluginApi, 'sdk' | 'log'>) {
       return { exo, pages: { snapshot: shared.read().snapshot, get versions() { return shared.versions(); } } };
     },
     async start(threadId, turn) {
-      const { text, page } = turn.input;
+      const { text, page, press } = turn.input;
       const kept = turnViaOwner(threadId, turn, HOME); // Over the command's bound it throws here: nothing is sent, busy or not.
       try { await kept; }
       catch (e) {
@@ -26,7 +27,8 @@ export function turnHost(bb: Pick<BbPluginApi, 'sdk' | 'log'>) {
         if (page !== undefined) { if (working(threadId)) return 'busy'; throw e; }
         bb.log.warn(`Surface ${threadId}: the page of a send was not journaled: ${e instanceof Error ? e.message : String(e)}`);
       }
-      awaiting.set(threadId, { entry: latestTurn(sessionOf(threadId)).userEntry, text });
+      if (turn.bringBack) broughtBack(threadId);
+      if (!press) awaiting.set(threadId, { entry: latestTurn(sessionOf(threadId)).userEntry, text });
       try { await bb.sdk.threads.send({ threadId, input: [{ type: 'text', text, mentions: [] }], mode: 'auto' }); }
       catch (e) { awaiting.delete(threadId); throw e; }
       return 'started';
