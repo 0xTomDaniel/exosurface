@@ -6,19 +6,15 @@ function ownerResponse(value:unknown):{id:string;ok?:boolean;error?:string|null}
 }
 import {assertOwnerCommand,MAX_OWNER_COMMAND_UNITS} from './canvas-input.ts';
 import type {Turn} from './persons-turn.ts';
-import type {PressEntry} from './press-line.ts';
 import{createConnection}from'node:net';import{join}from'node:path';import{HOME}from'./state.ts';
 export interface CanvasData {revision:number;surfaceId:string;updates:{path:string;value?:unknown}[];mutationId:string;source:'edit'|'press';keep?:true|undefined}
 export function canvasDataViaOwner(threadId:string,request:CanvasData,home=HOME):Promise<void>{return ownerCommand(threadId,'canvas-data',request,home);}
 export interface CanvasRestore {surfaceId:string;revision:number;updates:{path:string;value?:unknown}[];mutationId:string;announced?:boolean}
 export function restoreViaOwner(threadId:string,request:CanvasRestore,home=HOME):Promise<void>{return ownerCommand(threadId,'canvas-restore',request,home);}
-/** The pressed button's label beside the press line, and the page the press came from (press-line.ts), journaled
- *  just before its message is sent. */
-export function pressViaOwner(threadId:string,request:PressEntry&{mutationId:string},home=HOME):Promise<void>{return ownerCommand(threadId,'canvas-press',request,home);}
-// A turn's command: up to three parts, each under the page command's own bound with the turn's id, and the whole under this one.
-const MAX_TURN_UNITS=3*MAX_OWNER_COMMAND_UNITS+1000;
+// A turn's command: up to four parts, each under the page command's own bound with the turn's id, and the whole under this one.
+const MAX_TURN_UNITS=4*MAX_OWNER_COMMAND_UNITS+1000;
 export function assertTurnCommand(turn:Turn){
- const {id,...parts}=turn;for(const part of Object.values(parts))assertOwnerCommand({...part,mutationId:id});
+ const {id,bringBack,values,input:{press,...said}}=turn;for(const part of [bringBack,values,said,press])if(part)assertOwnerCommand({...part,mutationId:id});
  if(JSON.stringify(turn).length>MAX_TURN_UNITS)throw Error(`Turn exceeds ${String(MAX_TURN_UNITS)} serialized UTF-16 units. Nothing was changed or sent.`);
 }
 /** A person's whole turn (persons-turn.ts), kept in the thread's Pi just before its message is sent. */
