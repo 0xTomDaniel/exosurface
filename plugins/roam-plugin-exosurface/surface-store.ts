@@ -349,7 +349,7 @@ export function serveStore<Rows>(host: ServerHost, rowsOf: (self: RowsSelf) => R
         self.tx(async (tx) => {
           const { session, ref } = place;
           try {
-            const revision = headOf(await headIn(tx, session));
+            const head = whole(readHead(await headIn(tx, session)));
             const row = await tx.get(blocks, { session, ref });
             const block = row === undefined ? undefined : whole(readBlock(parsed(row.body))).block;
             const { result, isNew, wrote } = await runIn(tx)({ place, run });
@@ -357,7 +357,7 @@ export function serveStore<Rows>(host: ServerHost, rowsOf: (self: RowsSelf) => R
             if (!wrote && !(isNew && block === undefined)) return result;
             if (block === undefined) throw refusedTyping("gone", `the block ${ref} is not on this surface`);
             if (typist?.author === undefined || !isYes(typist.mayWrite.value)) throw refusedTyping("mayNotWrite", "the caller may not write here");
-            const outcome = typed(revision, block, typist.author, place);
+            const outcome = typed(head, block, typist.author, place);
             if (!outcome.ok) throw refusedTyping("gone", outcome.say);
             tx.put(heads, { session, body: JSON.stringify(outcome.head) });
             tx.put(blocks, { session, ref, body: JSON.stringify(outcome.block) });
