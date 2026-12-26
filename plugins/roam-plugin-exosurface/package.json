@@ -12,6 +12,7 @@
   },
   "devDependencies": {
     "@earendil-works/pi-roam": "1.11.0",
-    "@types/node": "26.6.12"
+    "@types/node": "26.6.12",
+    "@types/react": "19.2.14"
   }
 }
