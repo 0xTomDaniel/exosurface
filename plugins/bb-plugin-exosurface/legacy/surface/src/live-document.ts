@@ -305,13 +305,13 @@ const isBlock = (row: unknown): row is Block => isRecord(row) && typeof row['ref
 type Read<T> = T | {ok: false; reason: string};
 const unreadable = (reason: string) => ({ok: false as const, reason: `This surface's saved work cannot be read: ${reason}.`});
 /** The working revision in a saved head row; undefined is no row, a surface nothing was written on. */
-function readHead(head: unknown): Read<{ok: true; revision: number}> {
+export function readHead(head: unknown): Read<{ok: true; revision: number}> {
   if (head === undefined) return {ok: true, revision: 0};
   if (!isRecord(head) || head['format'] !== 1) return unreadable('its format is not one this version reads');
   const {revision} = head;
   return typeof revision === 'number' && Number.isSafeInteger(revision) && revision > 0 ? {ok: true, revision} : unreadable('its revision is no whole number');
 }
-function readBlock(row: unknown): Read<{ok: true; block: Block}> {
+export function readBlock(row: unknown): Read<{ok: true; block: Block}> {
   return isBlock(row) ? {ok: true, block: row} : unreadable(`the block ${isRecord(row) ? String(row['ref']) : 'in one row'} is not whole`);
 }
 /** The saved rows read back. Nothing saved yet is an empty surface at revision 0; anything else that is not whole is an error. */
