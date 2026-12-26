@@ -83,14 +83,18 @@
       ]
     },
     "plugins/roam-plugin-exosurface": {
-      // Until the first .tsx here.
+      // The A2UI renderer, by its place in Exosurface's own surface package (surface/view.tsx).
       "ignoreDependencies": [
-        "@types/react"
+        "@a2ui/react"
       ],
-      // The facets Pi Roam finds by file name, the type every helper of theirs shares, and the editor's types that other lanes build on.
+      // The facets Pi Roam finds by file name, what build.ts bundles, the demo, and the editor's types that other lanes build on.
       "entry": [
         "server.ts",
-        "server-host.ts",
+        "web.tsx",
+        "worker.ts",
+        "surface/*.{ts,tsx}",
+        "built/*.ts",
+        "demo/surface-turns.ts",
         "editor/blocks.ts",
         "editor/exo-on-surface.ts",
         "editor/surface-editor.ts",
