@@ -2,6 +2,7 @@
 // kept. One row per page change, with the pages it made. Every change is decided by the page rules inside the store's own
 // transaction, on what is stored then, so it is made from the revision it names or refused.
 import {
+  bool,
   eq,
   int,
   invalid,
@@ -9,6 +10,7 @@ import {
   type JsonValue,
   method,
   obj,
+  opt,
   PersonId,
   queries,
   query,
@@ -20,10 +22,11 @@ import {
   type Watchable,
 } from "@earendil-works/pi-roam/v1";
 import { openSurface, type SurfacePages } from "./built/pages.js";
-import { PageRead, PageUpdate, Press, Shown, Told } from "./contract.ts";
+import { Ended, PageRead, PageUpdate, Press, Shown, Told } from "./contract.ts";
 import { Dispatch, dispatchesOf, pressText } from "./dispatch.ts";
 import { surfacesPlugin } from "./plugin.ts";
 import type { ServerHost } from "./server-host.ts";
+import { turnsOf } from "./turns.ts";
 
 const Changes = surfacesPlugin.table("page-changes", {
   version: 1,
@@ -43,11 +46,15 @@ export const SurfaceStore = surfacesPlugin.local("store", {
     /** Newest first; read through shownPages. */
     shown: queries(Shown, { ofSession: obj({ session: SessionId }) }),
     read: method(obj({ session: SessionId, args: PageRead }), Told),
-    update: method(obj({ session: SessionId, args: PageUpdate }), Told),
+    update: method(obj({ session: SessionId, turn: opt(int()), args: PageUpdate }), Told),
     /** Keeps a person's press: its page changes and its dispatch together, or neither. The same press again changes nothing. */
     press: method(obj({ session: SessionId, person: PersonId, name: str(), press: Press }), Dispatch),
     /** Pi Roam accepted the act `cause` for the session. */
     accepted: method(obj({ session: SessionId, cause: str() })),
+    /** Exo ended a turn with words outside the surface (turns.ts). */
+    ended: method(obj({ session: SessionId, ended: Ended }), obj({ onSurface: bool() })),
+    /** The turns whose words are not on the surface, oldest first, for the visible fallback; one still under way is here too. */
+    undelivered: queries(Ended, { ofSession: obj({ session: SessionId }) }),
   },
 });
 
@@ -65,6 +72,7 @@ export function serveStore(host: ServerHost): void {
   host.serve(SurfaceStore, (_params, self) => {
     const changes = self.table(Changes);
     const dispatches = dispatchesOf(self);
+    const turns = turnsOf(self);
     const ofSession = (session: SessionId) => query(Changes).where((row) => eq(row.session, session));
 
     const pagesIn = async (tx: Tx, session: SessionId): Promise<SurfacePages> => {
@@ -85,11 +93,12 @@ export function serveStore(host: ServerHost): void {
           const pages = await pagesIn(tx, session);
           return { said: await ruled(() => pages.read(args)), revision: pages.revision };
         }, ctx),
-      update: ({ session, args }, ctx) =>
+      update: ({ session, turn, args }, ctx) =>
         self.tx(async (tx) => {
           const pages = await pagesIn(tx, session);
           const { said, change } = await ruled(() => pages.update(args));
           tx.put(changes, { session, ...change });
+          if (turn !== undefined) turns.drew(tx, session, turn);
           return { said, revision: change.revision };
         }, ctx),
       press: ({ session, person, name, press }, ctx) =>
@@ -108,6 +117,9 @@ export function serveStore(host: ServerHost): void {
           dispatches.accepted(tx, act);
           return Promise.resolve(null);
         }, ctx),
+      ended: ({ session, ended }, ctx) =>
+        self.tx(async (tx) => ({ onSurface: await turns.ended(tx, session, ended) }), ctx),
+      undelivered: turns.undelivered,
     };
   });
 }

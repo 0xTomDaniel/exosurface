@@ -37,10 +37,15 @@ export default defineFacet((host) => {
           await assertMay(mayRead, ctx);
           return store.read({ session, args }, ctx);
         },
-        update: async (args, ctx) => {
+        update: async ({ turn, args }, ctx) => {
           if (caller.kind !== "worker") throw forbidden("exosurface: only the session's Exo draws pages this way");
           await assertMay(mayEdit, ctx);
-          return store.update({ session, args }, ctx);
+          return store.update({ session, args, ...(turn !== undefined && { turn }) }, ctx);
+        },
+        ended: async (ended, ctx) => {
+          if (caller.kind !== "worker") throw forbidden("exosurface: only the session's Exo ends its turns");
+          await assertMay(mayEdit, ctx);
+          return store.ended({ session, ended }, ctx);
         },
       };
     },

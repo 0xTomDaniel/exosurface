@@ -13,6 +13,8 @@ export interface ModelRequest {
 }
 /** What the script answers: closing words, or a script for Roam's code mode to run. */
 export type Answer = { readonly say: string } | { readonly run: string };
+/** What the model answers to a request; a promise keeps the request open until it settles. */
+export type Script = (request: ModelRequest) => Answer | Promise<Answer>;
 export interface ScriptedModel {
   readonly baseUrl: string;
   /** Every request that offered tools, a session's turn, oldest first. */
@@ -27,17 +29,17 @@ export function wordsOf({ content }: ModelMessage): string {
   return content.map((part: { text?: unknown }) => (typeof part.text === "string" ? part.text : "")).join("");
 }
 
-export async function scriptedModel(answer: (request: ModelRequest) => Answer): Promise<ScriptedModel> {
+export async function scriptedModel(answer: Script): Promise<ScriptedModel> {
   const requests: ModelRequest[] = [];
   let calls = 0;
   const server = createServer((incoming, response) => {
     const chunks: Buffer[] = [];
     incoming.on("data", (chunk: Buffer) => chunks.push(chunk));
-    incoming.on("end", () => {
+    const reply = async () => {
       const request = JSON.parse(Buffer.concat(chunks).toString("utf8")) as ModelRequest;
       const turn = (request.tools?.length ?? 0) > 0;
       if (turn) requests.push(request);
-      const given: Answer = turn ? answer(request) : { say: "Estimate" };
+      const given: Answer = turn ? await answer(request) : { say: "Estimate" };
       calls += 1;
       const delta =
         "say" in given
@@ -61,7 +63,8 @@ export async function scriptedModel(answer: (request: ModelRequest) => Answer): 
           chunk({ delta: {}, finish_reason: "say" in given ? "stop" : "tool_calls" }) +
           "data: [DONE]\n\n",
       );
-    });
+    };
+    incoming.on("end", () => void reply());
   });
   await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
   return {

@@ -22,7 +22,7 @@ import type { ConversationView } from "@earendil-works/pi-roam/v1/web";
 import { DESKTOP, type OpenedPage, openPage, owner, targetPath, within } from "@earendil-works/pi-roam/v1/testing";
 import { surfacesPlugin } from "../plugin.ts";
 import { PLUGIN_FOLDER } from "./plugin-folder.ts";
-import { type Answer, type ModelRequest, type ScriptedModel, scriptedModel, wordsOf } from "./scripted-model.ts";
+import { type Answer, type ModelRequest, type Script, type ScriptedModel, scriptedModel, wordsOf } from "./scripted-model.ts";
 
 /** What code called at Pi Roam's server or from a client gets. */
 type RoamCtx = Parameters<Parameters<OpenedPage["server"]["host"]["root"]>[0]>[0];
@@ -44,7 +44,7 @@ interface PressRead {
 export const PRESS = /<surface-press>(.*?)<\/surface-press>/s;
 
 /** Exo's script: draw the page when asked, answer a press with a new total, and end without words. */
-function exo({ messages }: ModelRequest): Answer {
+export function exo({ messages }: ModelRequest): Answer {
   const last = messages.at(-1);
   if (last?.role !== "user") return { say: "" };
   const words = wordsOf(last);
@@ -114,6 +114,8 @@ export interface Estimate {
   total(shown: string): Promise<void>;
   /** Waits for Exo to have ended `count` turns. */
   ended(count: number): Promise<void>;
+  /** Waits for Exo to have nothing under way. */
+  rested(): Promise<void>;
   close(): Promise<void>;
 }
 
@@ -121,9 +123,9 @@ export interface Estimate {
 const startRoam = (colorScheme: "light" | "dark"): Promise<OpenedPage> =>
   openPage({ plugins: [PLUGIN_FOLDER], as: owner, viewport: DESKTOP, colorScheme }, context);
 
-/** Starts it all, has Exo draw the page, and opens the session's surface in the browser. */
-export async function openEstimate(colorScheme: "light" | "dark" = "light"): Promise<Estimate> {
-  const model = await scriptedModel(exo);
+/** Starts it all, has Exo draw the page, and opens the session's surface in the browser. `script`: another Exo than `exo`. */
+export async function openEstimate(colorScheme: "light" | "dark" = "light", script: Script = exo): Promise<Estimate> {
+  const model = await scriptedModel(script);
   let page: OpenedPage | undefined;
   try {
     page = await startRoam(colorScheme);
@@ -170,6 +172,13 @@ export async function openEstimate(colorScheme: "light" | "dark" = "light"): Pro
         within(`the end of turn ${String(count)}`, ctx),
       );
     });
+    const rested = () => conversation(async (main, ctx) => {
+      await until(
+        there(withTicks(main, "read")).view,
+        (view) => view !== null && (view as ConversationView).docs["pi.live"]?.["run"] === undefined,
+        within("Exo at rest", ctx),
+      );
+    });
     await conversation(async (main, ctx) => {
       await there(withTicks(main, "send")).submit({ parts: ["Draw an estimate."], whenBusy: "steer", requestId: uuidv7() }, ctx);
     });
@@ -209,7 +218,7 @@ export async function openEstimate(colorScheme: "light" | "dark" = "light"): Pro
       refusals: () => browser.evaluate("window.refusals"),
       press: () => browser.click('[data-surface="estimate"] button'),
       total: (shown) => browser.wait(`document.querySelector(".exo-metric-value")?.textContent === ${JSON.stringify(shown)}`),
-      page: opened, model, session, turns, ended,
+      page: opened, model, session, turns, ended, rested,
       close: async () => {
         try { await opened.close(context); } finally { await model.close(); }
       },

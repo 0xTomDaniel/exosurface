@@ -1,7 +1,9 @@
 // The demo behind demo/surface-turns: one person, one estimate surface and one press (`press`), or how the page runs and looks
-// in Pi Roam in light and in dark (`runtime`). Each prints what it saw and checks it: any failed check exits non-zero.
+// in Pi Roam in light and in dark (`runtime`), or an answer outside the surface and its one correction (`final-retry`). Each prints what it saw and checks it: any failed check exits non-zero.
 import assert from "node:assert/strict";
 import { openEstimate, PRESS } from "./estimate.ts";
+import { onSurface, outside, told, watchWords } from "./outside.ts";
+import { wordsOf } from "./scripted-model.ts";
 
 async function press(): Promise<void> {
   const estimate = await openEstimate();
@@ -74,9 +76,46 @@ async function runtime(): Promise<void> {
   console.log("ok: a labelled field and a working button in Exosurface's theme, light and dark, and nothing refused");
 }
 
-const scenario = { press, runtime }[process.argv[2] ?? ""];
+async function finalRetry(): Promise<void> {
+  const answer = "Six of them come to 42 in all.";
+  const estimate = await openEstimate("light", outside(answer, onSurface));
+  try {
+    const words = await watchWords(estimate);
+    await estimate.fill("Quantity", "6");
+    await estimate.fill("Unit price", "7");
+    await estimate.press();
+    console.log("presses once: Work it out");
+    await estimate.total("42");
+    await estimate.ended(3); // The drawing, the answer outside and the end after the one on the surface.
+    await estimate.rested();
+    const last = estimate.model.requests.at(-1);
+    const said = (last?.messages ?? []).filter(({ role }) => role === "assistant").map(wordsOf).filter((text) => text !== "");
+    console.log(`Exo wrote outside the surface: ${said.join(" | ")}`);
+    assert.deepEqual(said, [answer], "Exo wrote its answer outside the surface once");
+    const corrections = told(last);
+    console.log(`corrections Exo received in that turn: ${String(corrections.length)}`);
+    for (const text of corrections) console.log(text);
+    assert.equal(corrections.length, 1, "exactly one correction");
+    assert.match(corrections[0] ?? "", /only on this surface/);
+    assert.equal(estimate.turns().filter((text) => PRESS.test(text)).length, 1, "the press reached Exo once");
+    const totals = await estimate.page.browser.evaluate<string[]>(
+      "[...document.querySelectorAll('.exo-metric-value')].map((one) => one.textContent)",
+    );
+    console.log(`the open surface shows: Total ${totals.join(", ")}`);
+    assert.deepEqual(totals, ["42"], "the answer once");
+    const shown = await words();
+    for (const hidden of [answer, ...corrections]) assert.ok(!shown.includes(hidden), `never shown: ${hidden}`);
+    assert.doesNotMatch(shown, /error/i);
+    console.log("the open surface never showed the words outside it, the correction or an error");
+  } finally {
+    await estimate.close();
+  }
+  console.log("ok: one private correction in the same turn, and only the answer on the surface counts");
+}
+
+const scenario = { press, runtime, "final-retry": finalRetry }[process.argv[2] ?? ""];
 if (!scenario) {
-  console.error("usage: demo/surface-turns <press|runtime>");
+  console.error("usage: demo/surface-turns <press|runtime|final-retry>");
   process.exitCode = 2;
 } else if (!process.env["CHROMIUM_BIN"]) {
   console.error("surface-turns: no headless Chromium shell in PLAYWRIGHT_BROWSERS_PATH");

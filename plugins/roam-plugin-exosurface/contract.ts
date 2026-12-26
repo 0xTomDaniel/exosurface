@@ -1,6 +1,7 @@
 // The Exo surface of a session, as every host sees it. The session's id is the surface's id. Data only.
 import {
   arr,
+  bool,
   int,
   method,
   num,
@@ -14,6 +15,7 @@ import {
   unknown,
 } from "@earendil-works/pi-roam/v1";
 import { toolSwitches } from "@earendil-works/pi-roam/v1/harness";
+import type { CauseId } from "./editor/exo-on-surface.ts";
 import { surfacesPlugin } from "./plugin.ts";
 
 /** The view that shows a session's surface. */
@@ -39,6 +41,13 @@ export type Told = Static<typeof Told>;
 export const Press = obj({ cause: str({ min: 1, max: 200 }), revision: int({ min: 1 }), action: unknown() });
 export type Press = Static<typeof Press>;
 
+/** A person's act as the session's transcript keeps it: `cause` is its dispatch row's. */
+export const ActEntry = surfacesPlugin.entry<{ cause: CauseId }>("act");
+
+/** A turn Exo ended with words outside the surface. `turn`: the first entry of its run; `causes`: the acts it answers. */
+export const Ended = obj({ turn: int(), causes: arr(str<CauseId>()), text: str() });
+export type Ended = Static<typeof Ended>;
+
 /** The pages at a revision, as the A2UI renderer takes them. */
 export const Shown = obj({ revision: int({ min: 1 }), snapshot: unknown() });
 
@@ -52,7 +61,10 @@ export const Surface = surfacesPlugin.remote("surface", {
     press: method(Press),
     /** Exo's two page tools, for the session's own worker. */
     read: method(PageRead, Told),
-    update: method(PageUpdate, Told),
+    /** `turn`: the turn it is made in, as `Ended` names it. */
+    update: method(obj({ turn: opt(int()), args: PageUpdate }), Told),
+    /** For the session's own worker: keeps the words, unless Exo changed the surface in that turn, and says whether it did. */
+    ended: method(Ended, obj({ onSurface: bool() })),
   },
 });
 

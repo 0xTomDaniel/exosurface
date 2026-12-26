@@ -1,8 +1,9 @@
 // The plugin on a session's worker: Exo's two page tools. Each asks the session's surface on the server, which decides.
 import { agentTool, contribute, defineFacet } from "@earendil-works/pi-roam/v1";
-import { chord, WorkerRuntime } from "@earendil-works/pi-roam/v1/worker";
-import { answered, defineTool, switchedTools, switchesTools } from "@earendil-works/pi-roam/v1/worker/harness";
+import { chord, LiveDoc, WorkerRuntime } from "@earendil-works/pi-roam/v1/worker";
+import { answered, defineTool, HarnessPlugins, switchedTools, switchesTools } from "@earendil-works/pi-roam/v1/worker/harness";
 import { SURFACE_DESCRIPTION, SURFACE_READ_DESCRIPTION } from "./built/tools.js";
+import { endingExtension } from "./ending.ts";
 import { surfacesPlugin } from "./plugin.ts";
 import { PageRead, PageUpdate, SURFACE_TOOLS, Surface, SurfaceToolsKind, Told } from "./contract.ts";
 
@@ -10,6 +11,7 @@ export default defineFacet((host) => {
   // A registry is read from an object, so the tools come from one of their own.
   contribute(host, surfacesPlugin.id("tools"), (self) => {
     const runtime = self.registry(WorkerRuntime);
+    self.contribute(HarnessPlugins, [endingExtension(() => runtime.value.session)]);
     switchedTools(self, SurfaceToolsKind, [
       defineTool({
         name: agentTool(SurfaceToolsKind.name, "read"),
@@ -27,10 +29,13 @@ export default defineFacet((host) => {
         description: SURFACE_DESCRIPTION,
         parameters: PageUpdate,
         structuredOutputSchema: Told,
-        execute: async (args, _api, context) =>
-          answered(
-            await chord(async (ctx) => (await ctx.get(Surface, { session: runtime.value.session })).update(args, ctx), context),
-          ),
+        execute: async (args, api, context) => {
+          const turn = (await api.snapshot(LiveDoc, api.conversationId, context))?.run?.first;
+          const change = { args, ...(turn !== undefined && { turn }) };
+          return answered(
+            await chord(async (ctx) => (await ctx.get(Surface, { session: runtime.value.session })).update(change, ctx), context),
+          );
+        },
       }),
     ]);
     switchesTools(self, SurfaceToolsKind, {

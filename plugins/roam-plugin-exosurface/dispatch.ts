@@ -21,6 +21,7 @@ import {
 import type { ServerRuntime } from "@earendil-works/pi-roam/v1/server";
 import { SessionControl } from "@earendil-works/pi-roam/v1/sessions";
 import type { Pressed } from "./built/pages.js";
+import { ActEntry } from "./contract.ts";
 import type { CauseId, CauseState } from "./editor/exo-on-surface.ts";
 import { surfacesPlugin } from "./plugin.ts";
 
@@ -96,6 +97,7 @@ export async function start(
 ): Promise<void> {
   await host.root(async (root) => {
     const control = await root.get(SessionControl, { session });
-    await control.send({ text, author: { kind: "person", person, name }, requestId: cause, whenBusy: "followUp" }, root);
+    const entry = { kind: ActEntry.kind, data: { cause } };
+    await control.send({ text, author: { kind: "person", person, name }, entry, requestId: cause, whenBusy: "followUp" }, root);
   }, context);
 }
