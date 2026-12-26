@@ -18,7 +18,8 @@
       "@a2ui/react>zod": "file:plugins/bb-plugin-exosurface/legacy/surface/vendor/zod3/zod-3.25.76-exosurface.1.tgz",
       "@a2ui/web_core>zod": "file:plugins/bb-plugin-exosurface/legacy/surface/vendor/zod3/zod-3.25.76-exosurface.1.tgz",
       "zod-to-json-schema>zod": "file:plugins/bb-plugin-exosurface/legacy/surface/vendor/zod3/zod-3.25.76-exosurface.1.tgz",
-      "@a2ui/markdown-it>dompurify": "3.4.17"
+      "@a2ui/markdown-it>dompurify": "3.4.17",
+      "openai@7.59.0>ws": "8.22.2"
     },
     "onlyBuiltDependencies": ["esbuild"],
     "patchedDependencies": {

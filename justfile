@@ -74,7 +74,7 @@ check-languages: pinned-node
     node scripts/check-languages.ts
 
 # Both compiler commands use the same real projects, native diagnostics and verified applicability.
-ts_projects := "tsconfig.json plugins/bb-plugin-exosurface/tsconfig.json plugins/bb-plugin-exo-a2ui-spike/tsconfig.json plugins/bb-plugin-exo-a2ui-spike/tsconfig.composition.json docs/specs/.viz/tsconfig.json"
+ts_projects := "tsconfig.json plugins/bb-plugin-exosurface/tsconfig.json plugins/roam-plugin-exosurface/tsconfig.json plugins/bb-plugin-exo-a2ui-spike/tsconfig.json plugins/bb-plugin-exo-a2ui-spike/tsconfig.composition.json docs/specs/.viz/tsconfig.json"
 
 ts-files: pinned-node
     @args=(); for project in {{ts_projects}}; do args+=("--project=$project"); done; node scripts/lint.ts --compiler-files "${args[@]}"
