@@ -1,14 +1,16 @@
-// Moving and undo in the live surface document: edits by ref in; accepted, or refused with a reason; where every block
-// then stands out. Each surface below is drawn as an outline, two spaces for each level: `ref` or `ref kind`.
+// Moving and undo in the live surface document, at its own interface: operations by ref in; accepted, or refused with a
+// reason; where every block then stands out. Each surface below is drawn as an outline, two spaces for each level: `ref`
+// or `ref kind`.
 import assert from 'node:assert/strict';
+import {readFileSync} from 'node:fs';
 import {test} from 'node:test';
-import type {Author} from '../legacy/surface/src/live-document.ts';
-import {rearrange, type Act, type Arrangement, type PlaceEdit, type Standing} from '../legacy/surface/src/live-moves.ts';
+import type {Author} from '../../roam-plugin-exosurface/editor/exo-on-surface.ts';
+import {apply, authorId, readSurface, typed, type Block, type Edit, type OperationRow, type RemovedRow} from '../legacy/surface/src/live-document.ts';
 
-const ann: Author = {kind: 'person', id: 'ann'};
-const bob: Author = {kind: 'person', id: 'bob'};
-const exo: Author = {kind: 'exo', id: 's1'};
-const KINDS: Record<string, Pick<Standing, 'type' | 'value'>> = {
+const ann: Author = {kind: 'person', person: 'p1', name: 'Ann'};
+const bob: Author = {kind: 'person', person: 'p2', name: 'Bob'};
+const exo: Author = {kind: 'exo', session: 's1'};
+const KINDS: Record<string, Pick<Block, 'type' | 'value'>> = {
   line: {type: 'text', value: {as: 'plain'}},
   h1: {type: 'text', value: {as: 'heading', level: 1}},
   h2: {type: 'text', value: {as: 'heading', level: 2}},
@@ -19,66 +21,82 @@ const KINDS: Record<string, Pick<Standing, 'type' | 'value'>> = {
   items: {type: 'items', value: {show: 'timeline', fields: []}},
   item: {type: 'item', value: {fields: {}}},
 };
-const block = (ref: string, kind = 'line'): Omit<Standing, 'parent'> => {
+const block = (ref: string, kind = 'line') => {
   const body = KINDS[kind];
   assert.ok(body, kind);
-  return {ref, ...structuredClone(body), keep: null, at: 0, moves: []};
+  return {ref, ...structuredClone(body), slots: kind === 'columns' ? [] : ['']};
 };
+const saved = <T>(row: T): T => JSON.parse(JSON.stringify(row)) as T;
 
-/** A surface as its people see it: what stands where, its revision, and the acts taken, each kept as saved JSON. */
+/** A surface as a host keeps it: rows as saved JSON, and the words. */
 class Page {
-  at: Arrangement = {order: [], blocks: {}, removed: {}};
-  revision = 0;
+  at: {order: string[]; blocks: Record<string, Block>; removed: Record<string, RemovedRow>} = {order: [], blocks: {}, removed: {}};
+  revision = 1;
+  readonly acts: OperationRow[] = [];
   /** The words in each block's main text; for a column, its title. */
   readonly words = new Map<string, string>();
-  readonly acts: Act[] = [];
+  /** The blocks whose words the last act asked for. */
+  asked: string[] = [];
   constructor(outline: string) {
     const above: string[] = [];
     for (const line of outline.split('\n').filter(row => row.trim() !== '')) {
       const depth = line.search(/\S/) / 2, [ref = '', kind] = line.trim().split(' ');
       above.length = depth;
       this.at.order.push(ref);
-      this.at.blocks[ref] = {...block(ref, kind), parent: above.at(-1) ?? null};
+      this.at.blocks[ref] = {...block(ref, kind), parent: above.at(-1) ?? null, keep: null, priority: null, author: ann, changedBy: ann, at: 0, changedBefore: null, moves: []};
       above.push(ref);
     }
   }
-  try(author: Author, edits: PlaceEdit[], seen = this.revision) {
-    const before = structuredClone(this.at);
-    const outcome = rearrange(this.at, {by: author, seen, revision: this.revision + 1, words: (ref, slot) => slot === '' ? this.words.get(ref) ?? '' : ''}, edits);
-    assert.deepEqual(this.at, before, 'what it is given is never changed');
+  get surface() {
+    const read = readSurface({head: {format: 1, revision: this.revision}, order: this.at.order, blocks: Object.values(this.at.blocks)});
+    assert.ok(read.ok, read.ok ? '' : read.reason);
+    return read.surface;
+  }
+  try(author: Author, edits: Edit[], seen = this.revision) {
+    const [first] = edits, asked = first?.do === 'undo' ? first.operation : null;
+    const called = (who: string) => this.acts.find(row => row.id === asked && `${row.author.kind} ${authorId(row.author)}` === who);
+    const act = called(`${author.kind} ${authorId(author)}`) ?? (author.kind === 'person' ? called('exo s1') : undefined) ?? null;
+    this.asked = [];
+    const {surface} = this, before = structuredClone(surface);
+    const outcome = apply(surface, {id: `op${String(this.revision + 1)}`, author, time: '2026-12-26T18:00:00.000Z', seen, edits},
+      {before: null, used: ref => Object.hasOwn(this.at.removed, ref), act, later: act === null ? [] : this.acts.filter(({revision}) => revision > act.revision)}, (ref, slot) => { this.asked.push(ref); return slot === '' ? this.words.get(ref) ?? '' : ''; });
+    assert.deepEqual(surface, before, 'the surface it is given is never changed');
     if (!outcome.ok) return outcome;
-    this.revision++;
-    const [first] = edits, undoes = first?.do === 'undo' ? first.act.revision : null;
-    this.at = JSON.parse(JSON.stringify(outcome.at)) as Arrangement;
-this.acts.push(JSON.parse(JSON.stringify({author, revision: this.revision, undoes, changed: outcome.changed})) as Act);
-    return outcome;
+    const {save} = outcome;
+    assert.ok(save);
+    this.revision = save.head.revision;
+    if (save.order !== null) this.at.order = save.order;
+    for (const row of save.removed) { this.at.removed[row.ref] = saved(row); Reflect.deleteProperty(this.at.blocks, row.ref); }
+    for (const ref of save.back) Reflect.deleteProperty(this.at.removed, ref);
+    for (const row of save.blocks) this.at.blocks[row.ref] = saved(row);
+    this.acts.push(saved(save.operation));
+    return {...outcome, save};
   }
   /** Takes the edits as one act and answers its revision, which names it for an undo. */
-  act(author: Author, ...edits: PlaceEdit[]): number {
+  act(author: Author, ...edits: Edit[]): number {
     const outcome = this.try(author, edits);
     assert.ok(outcome.ok, outcome.ok ? '' : outcome.say);
     return this.revision;
   }
-  type(ref: string, words: string): void {
-    const typed = this.at.blocks[ref];
-    assert.ok(typed);
-    typed.at = ++this.revision;
+  type(author: Author, ref: string, words: string): void {
+    const outcome = typed(this.revision, this.at.blocks[ref], author, {ref, slot: ''});
+    assert.ok(outcome.ok);
+    this.revision = outcome.head.revision;
+    this.at.blocks[ref] = saved(outcome.block);
     this.words.set(ref, words);
   }
   /** Asserts a refusal with `code` that left the surface as it was, and answers what the author is told. */
-  refused(code: string, author: Author, edits: PlaceEdit[], seen?: number): string {
+  refused(code: string, author: Author, edits: Edit[], seen?: number): string {
     const {shown, revision} = this, outcome = this.try(author, edits, seen);
     assert.ok(!outcome.ok, `refused, not ${this.shown}`);
     assert.equal(outcome.code, code, outcome.say);
-    assert.deepEqual([this.shown, this.revision], [shown, revision]);
+    assert.deepEqual([this.shown, this.revision, outcome.revision], [shown, revision, revision]);
     return outcome.say;
   }
-  undoing(act: number): PlaceEdit {
-    const taken = this.acts.find(({revision}) => revision === act);
-    assert.ok(taken);
-    return {do: 'undo', act: taken, later: this.acts.filter(({revision}) => revision > act)};
-  }
+  undoing(act: number): Edit { return {do: 'undo', operation: `op${String(act)}`}; }
   undo(author: Author, act: number) { return this.act(author, this.undoing(act)); }
+  /** The removed rows, `ref how`. */
+  get went(): string[] { return Object.values(this.at.removed).map(({ref, how}) => `${ref} ${how}`).sort(); }
   /** The outline, on one line: `a(b c) d`. */
   get shown(): string {
     const under = (parent: string | null): string => this.at.order.filter(ref => this.at.blocks[ref]?.parent === parent)
@@ -86,17 +104,16 @@ this.acts.push(JSON.parse(JSON.stringify({author, revision: this.revision, undoe
     return under(null);
   }
 }
-const remove = (ref: string): PlaceEdit => ({do: 'remove', ref});
-const insert = (ref: string, kind: string, before: string | null, parent: string | null = null): PlaceEdit => {
-  const {type, value} = block(ref, kind);
-  return {do: 'insert', block: {ref, type, value}, parent, before};
+const remove = (ref: string): Edit => ({do: 'remove', ref});
+const insert = (ref: string, kind: string, before: string | null, parent: string | null = null): Edit => {
+  return {do: 'insert', block: block(ref, kind), parent, before};
 };
 /** What the screen sends to put `ref` beside `target`, at its right edge. */
-const beside = (ref: string, target: string, name: string): PlaceEdit[] => [
+const beside = (ref: string, target: string, name: string): Edit[] => [
   insert(name, 'columns', target), insert(`${name}1`, 'stack', null, name), insert(`${name}2`, 'stack', null, name),
   move(target, null, `${name}1`), move(ref, null, `${name}2`),
 ];
-const move = (ref: string, before: string | null, parent: string | null = null): PlaceEdit => ({do: 'move', ref, parent, before});
+const move = (ref: string, before: string | null, parent: string | null = null): Edit => ({do: 'move', ref, parent, before});
 
 void test('acceptance-drag: a line moved between two others, then undone and redone, keeps its ref', () => {
   const page = new Page('a\nb\nc\nd');
@@ -181,9 +198,9 @@ void test('rule: a person takes back their acts one by one, newest first, and ev
 void test("rule: a person takes back their own act or Exo's move, Exo only its own; someone else's move since stops it", () => {
   const page = new Page('a\nb\nc');
   const byExo = page.act(exo, move('c', 'a')), byAnn = page.act(ann, move('b', 'a'));
-  page.refused('denied', bob, [page.undoing(byAnn)]);
+  page.refused('gone', bob, [page.undoing(byAnn)]);
   page.refused('invalid', ann, [move('a', null), page.undoing(byAnn)]);
-  page.refused('denied', exo, [page.undoing(byAnn)]);
+  page.refused('gone', exo, [page.undoing(byAnn)]);
   page.undo(ann, byAnn);
   page.undo(bob, byExo);
   assert.equal(page.shown, 'a b c');
@@ -290,7 +307,7 @@ void test("acceptance-columns-close: the last block leaving a column returns the
   const page = new Page('a\nk columns\n  k1 stack\n    b bullet\n      b1\n    c\n  k2 stack\n    d\ne');
   const out = page.act(ann, move('d', null));
   assert.equal(page.shown, 'a b(b1) c e d');
-  assert.deepEqual(page.acts.at(-1)?.changed.map(({ref, place}) => `${ref} ${place}`), ['k removed', 'k1 removed', 'b moved', 'c moved', 'k2 removed', 'd moved']);
+  assert.deepEqual(page.acts.at(-1)?.changed.map(({ref, place}) => `${ref} ${String(place)}`), ['k removed', 'k1 removed', 'b moved', 'c moved', 'k2 removed', 'd moved']);
   const undone = page.undo(ann, out);
   assert.equal(page.shown, 'a k(k1(b(b1) c) k2(d)) e');
   page.undo(ann, undone);
@@ -357,24 +374,61 @@ void test('acceptance-columns: undo removes a titled column the act made, but no
   page.undo(ann, made);
   assert.equal(page.shown, 'a b c');
   const again = page.act(ann, ...beside('b', 'a', 'j'));
-  page.type('j2', 'After');
+  page.type(ann, 'j2', 'After');
   page.undo(ann, again);
   assert.equal(page.shown, 'j2 a b c');
 });
 
-void test('rule: an act names the columns and stacks that closed apart from what was removed, and their refs stay used', () => {
+void test('rule: a removed row says how a block went: removed, closed with its columns, or undone; its ref stays used', () => {
   const page = new Page('k columns\n  k1 stack\n    a\n  k2 stack\n    b\nc');
-  const removed = page.try(ann, [remove('b')]);
-  assert.ok(removed.ok);
-  assert.deepEqual([removed.closed.sort(), Object.keys(page.at.removed).sort()], [['k', 'k1', 'k2'], ['b', 'k', 'k1', 'k2']]);
+  const removal = page.act(ann, remove('b'));
+  assert.deepEqual(page.went, ['b removed', 'k closed', 'k1 closed', 'k2 closed']);
   page.refused('invalid', ann, [insert('k', 'line', null)]);
-  const empty = page.try(ann, [insert('z', 'columns', null), insert('z1', 'stack', null, 'z')]);
-  assert.ok(empty.ok);
-  assert.deepEqual(empty.closed.sort(), ['z', 'z1']);
+  const back = page.undo(ann, removal);
+  assert.equal(page.went.length, 0);
+  page.undo(ann, back);
+  assert.deepEqual(page.went, ['b removed', 'k closed', 'k1 closed', 'k2 closed'], 'redo of a removal is a removal');
+  page.act(ann, insert('z', 'columns', null), insert('z1', 'stack', null, 'z'));
+  assert.deepEqual(page.went.slice(-2), ['z closed', 'z1 closed']);
+  const made = page.act(ann, insert('n', 'line', null)), undone = page.undo(ann, made);
+  assert.ok(page.went.includes('n undone'));
+  page.undo(ann, page.undo(ann, undone));
+  assert.ok(page.went.includes('n undone'));
   page.act(ann, ...beside('c', 'a', 'j'));
-  const whole = page.try(ann, [remove('j')]);
-  assert.ok(whole.ok);
-  assert.deepEqual(whole.closed, [], 'columns someone removed did not close');
+  page.act(ann, remove('j'));
+  assert.ok(['j removed', 'j1 removed', 'c removed'].every(row => page.went.includes(row)), 'columns someone removed did not close');
+});
+
+void test('rule: undo of a new block is refused once someone else changed it, also when its author typed after them', () => {
+  const page = new Page('a');
+  const mine = page.act(ann, insert('m', 'line', null));
+  page.type(ann, 'm', 'Mine');
+  const undone = page.undo(ann, mine);
+  assert.deepEqual([page.shown, page.at.removed['m']?.was.words], ['a', {'': 'Mine'}]);
+  page.undo(ann, undone);
+  const other = page.act(ann, insert('n', 'line', null));
+  page.type(bob, 'n', 'His');
+  assert.match(page.refused('changed', ann, [page.undoing(other)]), /n was changed by someone else/);
+  page.type(ann, 'n', 'His and mine');
+  page.refused('changed', ann, [page.undoing(other)]);
+});
+
+void test('rule: a block an undo brings back is as it was, its moves too, so a move made before is still refused', () => {
+  const page = new Page('a\nb\nc');
+  const seen = page.revision;
+  page.act(bob, move('c', 'a'));
+  page.act(ann, {do: 'keep', ref: 'c', keep: 'words'}, {do: 'keep', ref: 'c', keep: null}, {do: 'value', ref: 'c', field: 'tone', value: 'calm'});
+  const was = structuredClone(page.at.blocks['c']);
+  page.undo(ann, page.act(ann, remove('c')));
+  assert.deepEqual(page.at.blocks['c'], was);
+  page.refused('moved', ann, [move('c', null)], seen);
+});
+
+void test('rule: until values, words and Keep can go back too, undo of an act that also changed them is refused whole', () => {
+  const page = new Page('a\nb');
+  const act = page.act(ann, move('b', 'a'), {do: 'value', ref: 'b', field: 'tone', value: 'calm'});
+  assert.match(page.refused('invalid', ann, [page.undoing(act)]), /cannot be undone yet/);
+  page.refused('gone', ann, [{do: 'undo', operation: 'never'}]);
 });
 
 void test('rule: a block whose column is gone from columns that still stand goes back beside those columns; a row whose Items are gone does not go back', () => {
@@ -391,6 +445,41 @@ void test('rule: a block whose column is gone from columns that still stand goes
   page.undo(ann, again);
   page.act(bob, remove('t'));
   assert.match(page.refused('place', ann, [page.undoing(row)]), /t1/);
+});
+
+void test('rule: moving a section and undoing it asks for the words of none of its blocks; a column that may close is asked for its title alone', () => {
+  const page = new Page(['h h1', ...Array.from({length: 199}, (_, n) => `l${String(n)}`), 'k columns', '  k1 stack', '    a', '  k2 stack', '    b', 'next h1'].join('\n'));
+  const moved = page.act(ann, move('h', null));
+  assert.equal(page.acts.at(-1)?.changed.length, 201);
+  assert.deepEqual(page.asked, []);
+  assert.ok(page.acts.at(-1)?.changed.every(({was}) => was !== null && Object.keys(was.words).length === 0));
+  page.undo(ann, moved);
+  assert.deepEqual(page.asked, []);
+  page.act(ann, move('b', null));
+  assert.deepEqual([...new Set(page.asked)].sort(), ['k1', 'k2']);
+});
+
+void test('rule: the saved form only gains fields: the rows of an earlier day are still written whole, still read, and still undone', () => {
+  const page = new Page('x\na\nk columns\n  k1 stack\n    b\n  k2 stack\n    c\nd');
+  page.words.set('c', 'Socks');
+  page.act(ann, {do: 'keep', ref: 'd', keep: 'words'}, {do: 'value', ref: 'a', field: 'tone', value: 'calm'}, {do: 'text', ref: 'a', old: 'x', new: 'y'});
+  page.act(exo, move('x', null));
+  page.type(bob, 'b', 'Shoes');
+  page.act(ann, remove('c'));
+  page.undo(ann, page.act(ann, insert('n', 'line', null)));
+  const rows = JSON.parse(readFileSync(new URL('fixtures/live-document-rows.json', import.meta.url), 'utf8')) as Pick<Page, 'revision' | 'at' | 'acts'>;
+  assert.partialDeepStrictEqual({revision: page.revision, at: page.at, acts: page.acts}, rows);
+  const old = new Page('');
+  old.revision = rows.revision;
+  old.at = rows.at;
+  old.acts.push(...rows.acts);
+  const removal = rows.acts.find(({changed}) => changed.some(({ref, place}) => ref === 'c' && place === 'removed'));
+  assert.ok(removal);
+  assert.equal(old.shown, 'a b d x');
+  old.undo(ann, removal.revision);
+  assert.equal(old.shown, 'a k(k1(b) k2(c)) d x');
+  old.undo(ann, rows.acts.find(({author}) => author.kind === 'exo')?.revision ?? 0);
+  assert.equal(old.shown, 'x a k(k1(b) k2(c)) d');
 });
 
 const keeping = (page: Page, ...refs: string[]) => {
@@ -432,7 +521,7 @@ void test('rule: any run of moves, inserts, removals and undos leaves one whole 
       const ref = pick(order), parent = pick([null, null, ...order]), before = pick([null, ...order.filter(one => blocks[one]?.parent === parent)]);
       const name = `n${String(turn)}`;
       page.words.set(`${name}1`, pick(['', '', 'Title']));
-      const edits = pick<() => PlaceEdit[]>([
+      const edits = pick<() => Edit[]>([
         () => [move(ref, before, parent)], () => [move(ref, before, parent)], () => [remove(ref)],
         () => [insert(name, pick(['line', 'h2', 'bullet']), before, parent)],
         () => [insert(name, 'columns', before, parent), insert(`${name}1`, 'stack', null, name), insert(`${name}2`, 'stack', null, name), move(ref, null, `${name}1`), move(pick(order), null, `${name}2`)],
@@ -462,7 +551,7 @@ void test('rule: any run of moves, inserts, removals and undos leaves one whole 
       const parent = pick([null, null, ...order]), before = pick([null, ...order.filter(one => blocks[one]?.parent === parent)]);
       const name = `n${String(turn)}`;
       alone.words.set(`${name}1`, pick(['', '', 'Title']));
-      alone.try(ann, pick<() => PlaceEdit[]>([() => [move(pick(order), before, parent)], () => [remove(pick(order))], () => [insert(name, 'bullet', before, parent)], () => beside(pick(order), pick(order), name)])());
+      alone.try(ann, pick<() => Edit[]>([() => [move(pick(order), before, parent)], () => [remove(pick(order))], () => [insert(name, 'bullet', before, parent)], () => beside(pick(order), pick(order), name)])());
     }
     for (const {revision} of [...alone.acts].reverse()) alone.undo(ann, revision);
     assert.equal(alone.shown, began, `seed ${String(seed)}`);

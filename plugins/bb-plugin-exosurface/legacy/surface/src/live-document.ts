@@ -6,35 +6,43 @@
 // the same few rows however large the surface and its past are. It may gain fields; none may change or go.
 //
 // A block's words are not in it. The host keeps each as a shared text, named by ref and slot ('' is the block's main
-// words). A block's type and value are opaque: refs, order, Keep, the revision and operations never read them. Two places
-// know types: `exoMayChange` (what Keep leaves open) and `componentOf` (how a block is written into a version).
+// words). A block's type and value are opaque: refs, Keep, the revision and operations never read them. Three places
+// know types: `exoMayChange` (what Keep leaves open), `componentOf` (how a block is written into a version) and
+// live-moves.ts (where a block may stand, what a move takes with it, when columns close, and undo).
 import {checkPageMessages} from '../../../src/page-schema.ts';
 import {A2UI_VERSION} from '../../../src/page-messages.ts';
 import {EXO_CATALOG} from './exo-catalog.ts';
+import {authorId, closeColumns, endOf, move, Places, Refused, remove, same, undo} from './live-moves.ts';
 import type {Ref} from '../../../../roam-plugin-exosurface/editor/blocks.ts';
 import type {Author, CauseId} from '../../../../roam-plugin-exosurface/editor/exo-on-surface.ts';
 
 type Json = null | boolean | number | string | Json[] | {[key: string]: Json};
 interface Content {type: string; value: Record<string, Json>; /** The texts it has: '' its main words, `cell:<field>` and the like its others. */ slots: string[]}
 interface Beside {keep: {what: 'words' | 'value'; by: Author} | null; priority: 'high' | 'medium' | 'low' | null; /** The block it sits under; null at the top. */ parent: Ref | null}
+interface Changes {author: Author; changedBy: Author; /** The revision of its last change. */ at: number; /** The newest change by someone other than `changedBy`. */ changedBefore: {at: number; by: Author} | null; /** Its newest move and the newest by a different author: at most two, newest first. */ moves: {at: number; by: Author}[]}
 
 /** Row, one a surface: its working revision, +1 for each accepted operation and typed batch. */
 export interface Head {format: 1; revision: number}
 /** Row, one a live block. The order is a row of its own: every ref in reading order, a block before what is beneath it. */
-export interface Block extends Content, Beside {ref: Ref; author: Author; changedBy: Author; /** The revision of its last change. */ at: number; /** Its newest move and the newest by a different author: at most two, newest first. */ moves: {at: number; by: Author}[]}
-/** A block as it stood before a change: enough to put it back. `before` is the sibling that came after it. */
-interface Was extends Content, Beside {words: Record<string, string>; before: Ref | null; changedBy: Author; at: number}
+export interface Block extends Content, Beside, Changes {ref: Ref}
+/**
+ * A block as it stood before a change: enough to put it back. `before` is the sibling that came after it. `words` holds,
+ * whole, each text the act changed, and every text of a block it removed. A slot that is missing was not touched, so a
+ * block that only moved, or only changed a value, Keep or priority, holds no words here.
+ */
+interface Was extends Content, Beside, Changes {words: Record<string, string>; before: Ref | null}
 /**
  * Row, one a block that is gone; its ref is never used again. `how` says why: someone removed it, its line was joined to
- * another, or its group closed by itself. Only a 'removed' one is for a list of removed blocks. `root` is the block whose
- * removal took it, `operation` the act, `by` and `time` who and when.
+ * another, its group closed by itself, or the act that made it was undone. Only a 'removed' one is for a list of removed
+ * blocks. `root` is the block whose removal took it, `operation` the act, `by` and `time` who and when.
  */
-interface RemovedRow {ref: Ref; how: 'removed' | 'joined' | 'closed'; was: Was; author: Author; by: Author; time: string; revision: number; cause: CauseId | null; operation: string; root: Ref}
+export interface RemovedRow {ref: Ref; how: 'removed' | 'joined' | 'closed' | 'undone'; was: Was; author: Author; by: Author; time: string; revision: number; cause: CauseId | null; operation: string; root: Ref}
 /**
  * One block an operation changed: as it was before, null for one it made, and what of it changed, so that taking the act
  * back leaves alone what someone else changed since. `slots` and `fields` name the texts and fields it changed.
+ * `how` is how a removed one went, and for one that an undo brought back (place 'made') how it had gone; else null.
  */
-interface ChangedBlock {ref: Ref; was: Was | null; place: 'made' | 'moved' | 'removed' | null; slots: string[]; fields: string[]; keep: boolean; priority: boolean}
+export interface ChangedBlock {ref: Ref; was: Was | null; place: 'made' | 'moved' | 'removed' | null; how: RemovedRow['how'] | null; slots: string[]; fields: string[]; keep: boolean; priority: boolean}
 /**
  * Row, one an operation taken, by its author's kind and `authorId`, and its id. `seen` is the revision its author saw.
  * `changed` has each block once, in the reading order before the act, then those it made in the order after it.
@@ -51,33 +59,34 @@ export type Edit =
   | {do: 'value'; ref: Ref; field: string; value: Json}
   /** Puts the block under `parent`, before its child `before`; null is the last place there. */
   | {do: 'insert'; block: {ref: Ref} & Content; parent: Ref | null; before: Ref | null}
+  /** Moves the block with all it holds, and a heading with its section, to a place named as for an insert. */
+  | {do: 'move'; ref: Ref; parent: Ref | null; before: Ref | null}
   /** Removes the block and everything beneath it. */
   | {do: 'remove'; ref: Ref}
+  /** Takes back the operation of that id, `known.act`. The only edit of its operation. Undoing an undo is redo. */
+  | {do: 'undo'; operation: string}
   | {do: 'keep'; ref: Ref; keep: 'words' | 'value' | null};
 /** All of `edits` or none. The author's side makes `id` and sends the same one on every retry; the host gives `time`. */
-export interface Operation {id: string; author: Author; time: string; seen: number; undoes?: number; round?: string; cause?: CauseId; edits: readonly Edit[]}
-export interface Refusal {ok: false; code: 'kept' | 'gone' | 'place' | 'invalid'; say: string; revision: number}
-/** What an accepted operation saves: all of it in one commit, or none. `order` is null when it stays as it is. */
-interface Save {head: Head; order: Ref[] | null; blocks: Block[]; removed: RemovedRow[]; operation: OperationRow}
+export interface Operation {id: string; author: Author; time: string; seen: number; round?: string; cause?: CauseId; edits: readonly Edit[]}
+export interface Refusal {ok: false; code: Refused['code']; say: string; revision: number}
+/**
+ * What an accepted operation saves: all of it in one commit, or none. `order` is null when it stays as it is;
+ * `back` names the blocks an undo brought back, whose removed rows go.
+ */
+interface Save {head: Head; order: Ref[] | null; blocks: Block[]; removed: RemovedRow[]; back: Ref[]; operation: OperationRow}
 /** `save` is null when the operation was taken before. */
 export type Outcome = {ok: true; revision: number; repeated: boolean; save: Save | null} | Refusal;
 /** `version` is null when the surface holds something whose final form cannot be written yet. */
 export type Finished = {ok: true; revision: number; repeated: boolean; version: string | null; save: {operation: OperationRow; version: VersionRow | null} | null} | Refusal;
 type Words = (ref: Ref, slot: string) => string;
 
-class Refused extends Error {
-  readonly code: Refusal['code'];
-  constructor(code: Refusal['code'], say: string) { super(say); this.code = code; }
-}
 /** Names safe as an object key and as an A2UI component id ('root' is the page's own); a slot may have a prefix. */
 const NAME = /^[a-zA-Z0-9_-]{1,80}$/, SLOT = /^(?:[a-zA-Z0-9_-]{1,80}(?::[a-zA-Z0-9_-]{1,80})?)?$/;
 const RESERVED = new Set(['root', '__proto__', 'constructor', 'prototype']);
 const isName = (name: string) => NAME.test(name) && !RESERVED.has(name);
 const isSlot = (slot: string) => SLOT.test(slot) && !RESERVED.has(slot);
 const own = <T>(record: Record<string, T>, key: string): T | undefined => Object.hasOwn(record, key) ? record[key] : undefined;
-/** Who an author is, whatever they are called now: a person who changes their name is the same author. */
-export const authorId = (author: Author): string => author.kind === 'person' ? author.person : author.session;
-const same = (a: Author, b: Author) => a.kind === b.kind && authorId(a) === authorId(b);
+export {authorId};
 
 /** The fields of a type that Exo may still change once its words are kept. Text has none. */
 const OPEN_UNDER_KEEP: Record<string, readonly string[]> = {};
@@ -88,10 +97,10 @@ export function exoMayChange(block: Pick<Block, 'type' | 'keep'> | undefined, fi
   return block.keep.what === 'words' && (own(OPEN_UNDER_KEEP, block.type) ?? []).includes(field);
 }
 
-const gone = (ref: Ref) => new Refused('gone', `The block ${ref} is not on this surface. Nothing was changed.`);
-const kept = (ref: Ref, may: string) => new Refused('kept', `The block ${ref} is kept: ${may} Nothing was changed.`);
+const gone = (ref: Ref) => new Refused('gone', `The block ${ref} is not on this surface.`);
+const kept = (ref: Ref, may: string) => new Refused('kept', `The block ${ref} is kept: ${may}`);
 function needText(block: Block, slot: string) {
-  if (!block.slots.includes(slot)) throw new Refused('invalid', `The block ${block.ref} has no text ${JSON.stringify(slot)}. Nothing was changed.`);
+  if (!block.slots.includes(slot)) throw new Refused('invalid', `The block ${block.ref} has no text ${JSON.stringify(slot)}.`);
 }
 function decided<T>(revision: number, decide: () => T): T | Refusal {
   try { return decide(); } catch (error) {
@@ -104,7 +113,7 @@ function decided<T>(revision: number, decide: () => T): T | Refusal {
 class Working {
   readonly order: Ref[];
   readonly blocks: Map<Ref, Block>;
-  readonly removed: RemovedRow[] = [];
+  readonly #places: Places;
   readonly #surface: Surface;
   readonly #operation: Operation;
   readonly #used: (ref: Ref) => boolean;
@@ -114,9 +123,25 @@ class Working {
     this.#surface = surface; this.#operation = operation; this.#used = used; this.#words = words;
     this.order = [...surface.order];
     this.blocks = new Map(surface.blocks);
+    this.#places = new Places(this.order, this.blocks, {by: operation.author, seen: operation.seen, revision: surface.revision + 1, words});
   }
-  get changed(): ChangedBlock[] {
-    return [...this.#surface.order, ...this.order.filter(ref => !this.#surface.blocks.has(ref))].flatMap(ref => this.#changed.get(ref) ?? []);
+  /** Ends the operation: closes columns, and answers what is saved of it besides the order and the blocks. */
+  end(): {changed: ChangedBlock[]; removed: RemovedRow[]; back: Ref[]} {
+    closeColumns(this.#places);
+    const {moved, gone, back} = this.#places, {author, id, time, cause} = this.#operation, {revision, order, blocks} = this.#surface;
+    for (const ref of moved) if (blocks.has(ref)) this.#note(ref).place = 'moved';
+    for (const [ref, how] of back) this.#note(ref).how = how;
+    const removed = [...gone].map(([ref, {block, how, root}]): RemovedRow => {
+      const noted = this.#note(ref);
+      noted.place = 'removed';
+      noted.how = how;
+      // Columns this operation made may have closed in it too: they were as it made them.
+      const was = noted.was ?? wasOf(block, null);
+      was.words = Object.fromEntries(was.slots.map(slot => [slot, this.#words(ref, slot)]));
+      return {ref, how, was, author: block.author, by: author, time, revision: revision + 1, cause: cause ?? null, operation: id, root};
+    });
+    const changed = [...order, ...this.order.filter(ref => !blocks.has(ref))].flatMap(ref => this.#changed.get(ref) ?? []);
+    return {changed, removed, back: [...back.keys()]};
   }
 
   at(ref: Ref): Block {
@@ -129,9 +154,12 @@ class Working {
     const noted = this.#note(block.ref);
     noted.keep ||= what.keep ?? false;
     noted.priority ||= what.priority ?? false;
-    if (what.slot !== undefined && !noted.slots.includes(what.slot)) noted.slots.push(what.slot);
+    if (what.slot !== undefined && !noted.slots.includes(what.slot)) {
+      noted.slots.push(what.slot);
+      if (noted.was !== null) noted.was.words[what.slot] = this.#words(block.ref, what.slot);
+    }
     if (what.field !== undefined && !noted.fields.includes(what.field)) noted.fields.push(what.field);
-    this.blocks.set(block.ref, {...block, ...next, changedBy: this.#operation.author, at: this.#surface.revision + 1});
+    this.blocks.set(block.ref, {...block, ...next, ...changedNow(block, this.#operation.author, this.#surface.revision + 1)});
   }
   #note(ref: Ref): ChangedBlock {
     const noted = this.#changed.get(ref);
@@ -139,18 +167,23 @@ class Working {
     const block = this.#surface.blocks.get(ref);
     let was: Was | null = null;
     if (block !== undefined) {
-      const {type, value, slots, keep, priority, parent, changedBy, at} = block, {order, blocks} = this.#surface;
-      const next = order[endOf(order, blocks, order.indexOf(ref))];
-      was = {type, value, slots, words: Object.fromEntries(slots.map(slot => [slot, this.#words(ref, slot)])), keep, priority, parent, before: next !== undefined && blocks.get(next)?.parent === parent ? next : null, changedBy, at};
+      const {order, blocks} = this.#surface, next = order[endOf(order, blocks, order.indexOf(ref))];
+      was = wasOf(block, next !== undefined && blocks.get(next)?.parent === block.parent ? next : null);
     }
-    const entry: ChangedBlock = {ref, was, place: was === null ? 'made' : null, slots: [], fields: [], keep: false, priority: false};
+    const entry: ChangedBlock = {ref, was, place: was === null ? 'made' : null, how: null, slots: [], fields: [], keep: false, priority: false};
     this.#changed.set(ref, entry);
     return entry;
   }
 
-  run(edit: Edit): void {
+  run(edit: Edit, {act, later}: Pick<Known, 'act' | 'later'>): void {
     const {author} = this.#operation, byExo = author.kind === 'exo';
     if (edit.do === 'insert') { this.#insert(edit); return; }
+    if (edit.do === 'undo') {
+      if (this.#operation.edits.length > 1) throw new Refused('invalid', 'An undo is an operation of its own.');
+      if (act === null) throw new Refused('gone', `There is no act ${edit.operation} to undo.`);
+      undo(this.#places, act, later);
+      return;
+    }
     const block = this.at(edit.ref);
     switch (edit.do) {
       case 'text':
@@ -159,7 +192,7 @@ class Working {
         this.#put(block, {}, {slot: edit.slot ?? ''});
         break;
       case 'value':
-        if (!isName(edit.field)) throw new Refused('invalid', `${JSON.stringify(edit.field)} is no field name. Nothing was changed.`);
+        if (!isName(edit.field)) throw new Refused('invalid', `${JSON.stringify(edit.field)} is no field name.`);
         if (byExo && !exoMayChange(block, edit.field)) throw kept(edit.ref, `only a person may change its ${edit.field}; you may comment on it.`);
         this.#put(block, {value: {...block.value, [edit.field]: edit.value}}, {field: edit.field});
         break;
@@ -167,62 +200,62 @@ class Working {
         if (byExo && block.keep !== null && !same(block.keep.by, author)) throw kept(edit.ref, 'a person kept it, so only a person may change that.');
         this.#put(block, {keep: edit.keep === null ? null : {what: edit.keep, by: author}}, {keep: true});
         break;
-      case 'remove': this.#remove(edit.ref);
+      case 'move': move(this.#places, edit.ref, edit); break;
+      case 'remove': {
+        const made = this.#places.whole(edit.ref).find(ref => !this.#surface.blocks.has(ref));
+        if (made !== undefined) throw new Refused('invalid', `The block ${made} is new in this operation, which cannot remove it too.`);
+        remove(this.#places, edit.ref);
+      }
     }
   }
   #insert({block: {ref, type, value, slots}, parent, before}: Extract<Edit, {do: 'insert'}>) {
     if (!isName(ref) || !Object.keys(value).every(isName) || new Set(slots).size !== slots.length || !slots.every(isSlot))
-      throw new Refused('invalid', `A new block's ref, fields and texts need plain names. Nothing was changed.`);
+      throw new Refused('invalid', `A new block's ref, fields and texts need plain names.`);
     if (this.blocks.has(ref) || this.#surface.blocks.has(ref) || this.#used(ref))
-      throw new Refused('invalid', `The ref ${ref} was used already on this surface; a new block needs a new one. Nothing was changed.`);
+      throw new Refused('invalid', `The ref ${ref} was used already on this surface; a new block needs a new one.`);
     if (parent !== null) this.at(parent);
-    if (before !== null && this.blocks.get(before)?.parent !== parent)
-      throw new Refused('place', `The block ${before} is not in that place, so nothing can go before it there. Nothing was changed.`);
-    const at = before !== null ? this.order.indexOf(before) : parent !== null ? endOf(this.order, this.blocks, this.order.indexOf(parent)) : this.order.length;
     const {author} = this.#operation;
-    this.order.splice(at, 0, ref);
-    this.blocks.set(ref, {ref, type, value, slots, parent, priority: null, keep: null, author, changedBy: author, at: this.#surface.revision + 1, moves: []});
+    this.blocks.set(ref, {ref, type, value, slots, parent, priority: null, keep: null, author, changedBy: author, at: this.#surface.revision + 1, changedBefore: null, moves: []});
+    this.#places.putDown([ref], {parent, before});
     this.#note(ref);
   }
-  #remove(root: Ref) {
-    const {author, id, time, cause} = this.#operation, at = this.order.indexOf(root), refs = this.order.slice(at, endOf(this.order, this.blocks, at));
-    const held = refs.find(ref => this.at(ref).keep !== null);
-    if (held !== undefined) throw kept(held, author.kind === 'exo' ? 'you may not remove it; you may comment on it.' : 'stop keeping it before you remove it.');
-    for (const ref of refs) {
-      const noted = this.#note(ref), {was} = noted;
-      noted.place = 'removed';
-      if (was === null) throw new Refused('invalid', `The block ${ref} is new in this operation, which cannot remove it too. Nothing was changed.`);
-      this.removed.push({ref, how: 'removed', was, author: this.at(ref).author, by: author, time, revision: this.#surface.revision + 1, cause: cause ?? null, operation: id, root});
-      this.blocks.delete(ref);
-    }
-    this.order.splice(at, refs.length);
-  }
 }
-/** Where what is beneath the block at `at` ends in the reading order. */
-function endOf(order: readonly Ref[], blocks: ReadonlyMap<Ref, Block>, at: number): number {
-  const within = new Set<Ref | null | undefined>([order[at]]);
-  let end = at + 1;
-  for (let ref = order[end]; ref !== undefined && within.has(blocks.get(ref)?.parent); ref = order[++end]) within.add(ref);
-  return end;
-}
+const wasOf = ({type, value, slots, keep, priority, parent, author, changedBy, at, changedBefore, moves}: Block, before: Ref | null): Was =>
+  ({type, value, slots, words: {}, keep, priority, parent, before, author, changedBy, at, changedBefore, moves});
+/** What a block notes when `by` changes it. */
+const changedNow = (block: Block, by: Author, at: number): Pick<Block, 'changedBy' | 'at' | 'changedBefore'> =>
+  ({changedBy: by, at, changedBefore: same(block.changedBy, by) ? block.changedBefore : {at: block.at, by: block.changedBy}});
 
+/** What the host has saved already that bears on an operation. */
+interface Known {
+  /** The row of the same author and id. */
+  before: OperationRow | null;
+  /** Whether a removed block had this ref. */
+  used: (ref: Ref) => boolean;
+  /** For an undo, the act it takes back: the author's own of that id, else for a person Exo's. Null when there is none. */
+  act: OperationRow | null;
+  /** For an undo, every operation row after `act`, oldest first. */
+  later: readonly OperationRow[];
+}
 /**
- * Takes `operation` whole, once, or refuses it. `known.before` is the row of the same author and id, `known.used` whether
- * a removed block had a ref. `words` is asked for each text of every block it changes, as the text is in this same save.
+ * Takes `operation` whole, once, or refuses it. `words` is asked for each text it changes, each text of a block
+ * it removes, and the title of a column that may close, as the text is in this same save.
  */
-export function apply(surface: Surface, operation: Operation, known: {before: OperationRow | null; used: (ref: Ref) => boolean}, words: Words): Outcome {
+export function apply(surface: Surface, operation: Operation, known: Known, words: Words): Outcome {
   if (known.before !== null) return {ok: true, revision: known.before.revision, repeated: true, save: null};
   return decided(surface.revision, () => {
-    if (operation.edits.length === 0) throw new Refused('invalid', 'An operation needs an edit. Nothing was changed.');
-    const working = new Working(surface, operation, known.used, words), {id, author, time, seen, undoes, round, cause} = operation;
-    for (const edit of operation.edits) working.run(edit);
-    const revision = surface.revision + 1, {order, blocks, removed, changed} = working;
+    if (operation.edits.length === 0) throw new Refused('invalid', 'An operation needs an edit.');
+    const working = new Working(surface, operation, known.used, words), {id, author, time, seen, round, cause} = operation;
+    for (const edit of operation.edits) working.run(edit, known);
+    const {changed, removed, back} = working.end(), revision = surface.revision + 1, {order, blocks} = working;
+    const undoes = operation.edits.some(edit => edit.do === 'undo') ? known.act?.revision ?? null : null;
     return {ok: true, revision, repeated: false, save: {
       head: {format: 1, revision},
       order: order.length === surface.order.length && order.every((ref, n) => ref === surface.order[n]) ? null : order,
       blocks: [...blocks.values()].filter(block => surface.blocks.get(block.ref) !== block),
       removed,
-      operation: {author, id, time, seen, revision, undoes: undoes ?? null, version: null, round: round ?? null, cause: cause ?? null, changed},
+      back,
+      operation: {author, id, time, seen, revision, undoes, version: null, round: round ?? null, cause: cause ?? null, changed},
     }};
   });
 }
@@ -233,7 +266,7 @@ export function typed(revision: number, block: Block | undefined, author: Author
     if (block === undefined) throw gone(ref);
     needText(block, slot);
     if (author.kind === 'exo' && block.keep !== null) throw kept(ref, 'only a person may change its words; you may comment on it.');
-    return {ok: true, head: {format: 1, revision: revision + 1}, block: {...block, changedBy: author, at: revision + 1}};
+    return {ok: true, head: {format: 1, revision: revision + 1}, block: {...block, ...changedNow(block, author, revision + 1)}};
   });
 }
 

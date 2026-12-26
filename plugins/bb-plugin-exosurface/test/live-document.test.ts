@@ -10,7 +10,7 @@ const exo = {kind: 'exo', session: 's1'} as const;
 const keyOf = (author: Author, id: string) => JSON.stringify([author.kind, authorId(author), id]);
 const TIME = '2026-12-26T18:00:00.000Z';
 const block = (ref: string, type = 'text', value: Record<string, unknown> = {as: 'plain'}, slots = ['']) => ({ref, type, value, slots}) as Extract<Edit, {do: 'insert'}>['block'];
-const line = (ref: string, before: string | null = null, parent: string | null = null): Edit => ({do: 'insert', block: block(ref), parent, before});
+const line = (ref: string, before: string | null = null, parent: string | null = null, as = 'plain'): Edit => ({do: 'insert', block: block(ref, 'text', {as}), parent, before});
 type Accepted = Extract<ReturnType<typeof apply>, {ok: true}>;
 type Operations = NonNullable<Accepted['save']>['operation'];
 type Refused = Extract<ReturnType<typeof apply>, {ok: false}>;
@@ -34,7 +34,7 @@ class Host {
   before(author: Author, id: string) { const row = this.operations.get(keyOf(author, id)); return row === undefined ? null : JSON.parse(row) as Operations; }
   put(operation: Operations) { this.operations.set(keyOf(operation.author, operation.id), JSON.stringify(operation)); }
   take(operation: Pick<Operation, 'id' | 'author' | 'edits'> & Partial<Operation>) {
-    const outcome = apply(this.read(), {time: TIME, seen: this.read().revision, ...operation}, {before: this.before(operation.author, operation.id), used: ref => this.removed.has(ref)}, this.wordsOf);
+    const outcome = apply(this.read(), {time: TIME, seen: this.read().revision, ...operation}, {before: this.before(operation.author, operation.id), used: ref => this.removed.has(ref), act: null, later: []}, this.wordsOf);
     if (!outcome.ok || outcome.save === null) return outcome;
     const {save} = outcome;
     this.head = JSON.stringify(save.head);
@@ -61,9 +61,9 @@ class Host {
   }
   all() { return structuredClone([this.head, this.order, this.blocks, this.removed, this.operations, this.versions]); }
 }
-const surface = () => {
+const surface = (as = 'plain') => {
   const host = new Host();
-  assert.ok(host.act(ann, line('a'), line('b')).ok);
+  assert.ok(host.act(ann, line('a', null, null, as), line('b')).ok);
   host.words.set('a ', 'Pack bags').set('b ', 'Book taxi');
   return host;
 };
@@ -138,8 +138,8 @@ void test('rule: type and value stay opaque; a value edit changes the one field 
 });
 
 void test('rule: blocks are a tree in reading order; a removal takes what is beneath, unless some of it is kept', () => {
-  const host = surface();
-  assert.ok(host.act(ann, line('a1', null, 'a'), line('a2', null, 'a'), line('a11', null, 'a1'), line('a0', 'a1', 'a')).ok);
+  const host = surface('bullet');
+  assert.ok(host.act(ann, line('a1', null, 'a', 'bullet'), line('a2', null, 'a'), line('a11', null, 'a1'), line('a0', 'a1', 'a')).ok);
   assert.deepEqual(host.read().order, ['a', 'a0', 'a1', 'a11', 'a2', 'b']);
   assert.deepEqual(['a', 'a11'].map(ref => host.read().blocks.get(ref)?.parent), [null, 'a1']);
   refused(host, 'place', () => host.act(ann, line('c', 'a1', 'b')));
@@ -151,27 +151,28 @@ void test('rule: blocks are a tree in reading order; a removal takes what is ben
 });
 
 void test('rule: an operation is kept with what every block it changed was before, and a removed block with its words and place', () => {
-  const host = surface();
-  assert.ok(host.act(ann, line('a1', null, 'a'), {do: 'value', ref: 'b', field: 'tone', value: 'calm'}).ok);
+  const host = surface('bullet');
+  assert.ok(host.act(ann, line('a1', null, 'a'), {do: 'value', ref: 'b', field: 'tone', value: 'calm'}, line('d')).ok);
   host.words.set('a1 ', 'Socks');
   const taken = host.take({id: 'act', author: exo, seen: 1, round: 'r1', cause: 'c1', edits: [
     {do: 'text', ref: 'b', old: 'taxi', new: 'train'}, {do: 'text', ref: 'b', old: 'train', new: 'bus'}, {do: 'value', ref: 'b', field: 'tone', value: 'loud'}, {do: 'keep', ref: 'b', keep: 'words'},
-    line('c', 'b'), {do: 'remove', ref: 'a'},
+    line('c', 'b'), {do: 'remove', ref: 'a'}, {do: 'value', ref: 'd', field: 'tone', value: 'loud'},
   ]});
   assert.ok(taken.ok);
-  const was = (words: string, value: object, parent: string | null, before: string | null, at: number) => ({type: 'text', value, slots: [''], words: {'': words}, keep: null, priority: null, parent, before, changedBy: ann, at});
-  const untouched = {slots: [], fields: [], keep: false, priority: false};
+  const was = (words: string | null, value: object, parent: string | null, before: string | null, at: number) => ({type: 'text', value, slots: [''], words: words === null ? {} : {'': words}, keep: null, priority: null, parent, before, author: ann, changedBy: ann, at, changedBefore: null, moves: []});
+  const untouched = {how: null, slots: [], fields: [], keep: false, priority: false};
   assert.deepEqual(host.read().blocks.get('c')?.moves, []);
   assert.deepEqual(host.before(exo, 'act'), {author: exo, id: 'act', time: TIME, seen: 1, revision: 3, undoes: null, version: null, round: 'r1', cause: 'c1', changed: [
-    {ref: 'a', was: was('Pack bags', {as: 'plain'}, null, 'b', 1), place: 'removed', ...untouched},
-    {ref: 'a1', was: was('Socks', {as: 'plain'}, 'a', null, 2), place: 'removed', ...untouched},
-    {ref: 'b', was: was('Book taxi', {as: 'plain', tone: 'calm'}, null, null, 2), place: null, slots: [''], fields: ['tone'], keep: true, priority: false},
+    {ref: 'a', was: was('Pack bags', {as: 'bullet'}, null, 'b', 1), place: 'removed', ...untouched, how: 'removed'},
+    {ref: 'a1', was: was('Socks', {as: 'plain'}, 'a', null, 2), place: 'removed', ...untouched, how: 'removed'},
+    {ref: 'b', was: was('Book taxi', {as: 'plain', tone: 'calm'}, null, 'd', 2), place: null, how: null, slots: [''], fields: ['tone'], keep: true, priority: false},
+    {ref: 'd', was: was(null, {as: 'plain'}, null, null, 2), place: null, ...untouched, fields: ['tone']},
     {ref: 'c', was: null, place: 'made', ...untouched},
   ]});
   assert.deepEqual(JSON.parse(host.removed.get('a1') ?? ''), {
     ref: 'a1', how: 'removed', was: was('Socks', {as: 'plain'}, 'a', null, 2), author: ann, by: exo, time: TIME, revision: 3, cause: 'c1', operation: 'act', root: 'a',
   });
-  refused(host, 'invalid', () => host.act(ann, line('d'), {do: 'remove', ref: 'd'}));
+  refused(host, 'invalid', () => host.act(ann, line('e'), {do: 'remove', ref: 'e'}));
 });
 
 void test('rule: a finished change records one complete A2UI 1.0 version, which later edits never touch', () => {
@@ -204,11 +205,11 @@ void test('rule: a finished change records one complete A2UI 1.0 version, which 
 });
 
 void test('rule: a surface whose final form cannot be written yet still finishes, with no version and none in part', () => {
-  for (const edit of [
-    {do: 'insert', parent: null, before: null, block: block('x', 'items')}, {do: 'value', ref: 'a', field: 'as', value: 'heading'}, line('x', null, 'a'),
-  ] satisfies Edit[]) {
+  for (const edits of [
+    [{do: 'insert', parent: null, before: null, block: block('x', 'items')}], [{do: 'value', ref: 'a', field: 'as', value: 'heading'}], [{do: 'value', ref: 'a', field: 'as', value: 'bullet'}, line('x', null, 'a')],
+  ] satisfies Edit[][]) {
     const host = surface();
-    assert.ok(host.act(ann, edit).ok);
+    assert.ok(host.act(ann, ...edits).ok);
     const outcome = host.finish(ann, 'done');
     assert.deepEqual([outcome.ok, outcome.ok && outcome.version, host.versions.size], [true, null, 0]);
     assert.deepEqual(host.finish(ann, 'done'), {ok: true, revision: 2, repeated: true, version: null, save: null});
