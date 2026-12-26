@@ -16,7 +16,7 @@ import { useEffect, useInsertionEffect, useRef, useState } from "react";
 import { openView, type SurfaceView as DrawnSurface, THEME } from "../roam-page-code/built/view.js";
 import { type Press, Surface, SurfaceView } from "./contract.ts";
 import { SurfaceTextsKind } from "./document-contract.ts";
-import { messages } from "./messages.ts";
+import { messages, pageTexts } from "./messages.ts";
 
 const HOST_COLOURS = `.exo-canvas{
 --foreground:var(--semantic-color-text-primary);--muted-foreground:var(--semantic-color-text-secondary);
@@ -33,7 +33,7 @@ export default defineFacet((_host, self) => {
   });
   // Its name alone, for a list that ever shows it: nobody opens or makes one.
   thingPage(self, SurfaceTextsKind, { title: messages.message("surfaceTexts"), icon: () => null, views: [], configuration: true, face: { share: false, manage: [] } });
-  self.contribute(Translations, messages.translations);
+  self.contribute(Translations, pageTexts);
 });
 
 function SurfaceScreen({ workspace }: WorkspaceViewProps) {
