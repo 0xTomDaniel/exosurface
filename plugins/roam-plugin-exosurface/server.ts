@@ -1,5 +1,5 @@
 // The plugin's server facet: a session's surface for one caller, and Exo's page tools' switches.
-import { allow, defineFacet, deny, forbidden, type JsonValue } from "@earendil-works/pi-roam/v1";
+import { allow, defineFacet, deny, forbidden } from "@earendil-works/pi-roam/v1";
 import { switchesValue } from "@earendil-works/pi-roam/v1/harness";
 import { serveToolSwitches } from "@earendil-works/pi-roam/v1/server/harness";
 import { ServerRuntime } from "@earendil-works/pi-roam/v1/server";
@@ -7,7 +7,7 @@ import { assertMay, may } from "./access.ts";
 import { SURFACE_TOOLS, Surface, SurfaceToolsKind } from "./contract.ts";
 import { start } from "./dispatch.ts";
 import { surfacesPlugin } from "./plugin.ts";
-import { serveStore, SurfaceStore } from "./store.ts";
+import { serveStore, shownPages, SurfaceStore } from "./store.ts";
 
 const ToolSwitches = surfacesPlugin.thingValue(SurfaceToolsKind, "switches", switchesValue(SURFACE_TOOLS));
 
@@ -21,10 +21,8 @@ export default defineFacet((host) => {
       const runtime = self.registry(ServerRuntime);
       const mayRead = may(self, session, caller, "read");
       const mayEdit = may(self, session, caller, "edit");
-      const newest = self.liveQuery(store.shown.ofSession, { session }, { first: 1 });
       return {
-        // As JSON, which the store wrote it as.
-        shown: self.derive([newest], ([{ rows }]) => (rows[0] as { revision: number; snapshot: JsonValue } | undefined) ?? null),
+        shown: shownPages(self, session),
         press: async (press, ctx) => {
           // Who pressed is the signed-in caller, never anything the page says.
           if (caller.kind !== "person") throw forbidden("exosurface: only a person presses");
@@ -32,7 +30,7 @@ export default defineFacet((host) => {
           const { person, name } = caller;
           const saved = await store.press({ session, person, name, press }, ctx);
           await start(runtime.value, saved, ctx);
-          await store.taken({ session, cause: saved.cause }, ctx);
+          await store.accepted({ session, cause: saved.cause }, ctx);
           return null;
         },
         read: async (args, ctx) => {

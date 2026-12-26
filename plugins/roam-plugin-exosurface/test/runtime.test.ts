@@ -11,6 +11,9 @@ for (const scheme of ["light", "dark"] as const) {
     const estimate = await openEstimate(scheme);
     try {
       const { browser, server, origin } = estimate.page;
+      const controls = await estimate.controls();
+      for (const drawn of ['textbox "Quantity"', 'textbox "Unit price"', 'button "Work it out"'])
+        assert.ok(controls.includes(drawn), `${drawn} among ${controls.join(", ")}`);
       const look = await estimate.look();
       assert.ok(look.seen, "the label, its field and the button");
       // Exosurface's own accent and corners, on the host's light or dark.

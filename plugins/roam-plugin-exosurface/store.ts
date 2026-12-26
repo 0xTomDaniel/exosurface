@@ -2,26 +2,26 @@
 // kept. One row per page change, with the pages it made. Every change is decided by the page rules inside the store's own
 // transaction, on what is stored then, so it is made from the revision it names or refused.
 import {
-  epochNow,
   eq,
-  forbidden,
   int,
   invalid,
   json,
+  type JsonValue,
   method,
   obj,
   PersonId,
   queries,
   query,
+  type Self,
   SessionId,
   str,
   type Tx,
   unknown,
-  uuidv7,
+  type Watchable,
 } from "@earendil-works/pi-roam/v1";
 import { openSurface, type SurfacePages } from "./built/pages.js";
 import { PageRead, PageUpdate, Press, Shown, Told } from "./contract.ts";
-import { Dispatch, Dispatches } from "./dispatch.ts";
+import { Dispatch, dispatchesOf, pressText } from "./dispatch.ts";
 import { surfacesPlugin } from "./plugin.ts";
 import type { ServerHost } from "./server-host.ts";
 
@@ -40,21 +40,31 @@ export const SurfaceStore = surfacesPlugin.local("store", {
   version: 1,
   params: {},
   members: {
-    /** The pages now: the newest row. */
+    /** Newest first; read through shownPages. */
     shown: queries(Shown, { ofSession: obj({ session: SessionId }) }),
     read: method(obj({ session: SessionId, args: PageRead }), Told),
     update: method(obj({ session: SessionId, args: PageUpdate }), Told),
     /** Keeps a person's press: its page changes and its dispatch together, or neither. The same press again changes nothing. */
     press: method(obj({ session: SessionId, person: PersonId, name: str(), press: Press }), Dispatch),
-    /** The session took the press `cause`. */
-    taken: method(obj({ session: SessionId, cause: str() })),
+    /** Pi Roam accepted the act `cause` for the session. */
+    accepted: method(obj({ session: SessionId, cause: str() })),
   },
 });
+
+/** The session's pages now, live; null before the first. */
+export function shownPages(
+  self: Pick<Self, "get" | "liveQuery" | "derive">,
+  session: SessionId,
+): Watchable<{ revision: number; snapshot: JsonValue } | null> {
+  const newest = self.liveQuery(self.get(SurfaceStore, {}).shown.ofSession, { session }, { first: 1 });
+  // As JSON, which this file wrote it as.
+  return self.derive([newest], ([{ rows }]) => (rows[0] as { revision: number; snapshot: JsonValue } | undefined) ?? null);
+}
 
 export function serveStore(host: ServerHost): void {
   host.serve(SurfaceStore, (_params, self) => {
     const changes = self.table(Changes);
-    const dispatches = self.table(Dispatches);
+    const dispatches = dispatchesOf(self);
     const ofSession = (session: SessionId) => query(Changes).where((row) => eq(row.session, session));
 
     const pagesIn = async (tx: Tx, session: SessionId): Promise<SurfacePages> => {
@@ -83,27 +93,19 @@ export function serveStore(host: ServerHost): void {
           return { said, revision: change.revision };
         }, ctx),
       press: ({ session, person, name, press }, ctx) =>
-        self.tx(async (tx) => {
-          const known = await tx.get(dispatches, { session, cause: press.cause });
-          if (known) {
-            if (known.person !== person) throw forbidden("exosurface: this press is another person's");
-            return known;
-          }
-          const pages = await pagesIn(tx, session);
-          const { changes: made, text, ...pressed } = await ruled(() => pages.press(press));
-          for (const change of made) tx.put(changes, { session, ...change });
-          const row: Dispatch = {
-            session, cause: press.cause, operation: uuidv7(), person, name,
-            page: pressed.page, block: pressed.button,
-            text: `${text}\n<surface-press>${JSON.stringify(pressed).replaceAll("<", "\\u003c")}</surface-press>`,
-            savedAt: epochNow(),
-          };
-          tx.put(dispatches, row);
-          return row;
-        }, ctx),
-      taken: ({ session, cause }, ctx) =>
+        self.tx(
+          (tx) =>
+            dispatches.keep(tx, { session, cause: press.cause, kind: "press", person, name }, async () => {
+              const pages = await pagesIn(tx, session);
+              const pressed = await ruled(() => pages.press(press));
+              for (const change of pressed.changes) tx.put(changes, { session, ...change });
+              return { ref: pressed.button, page: pressed.page, text: pressText(pressed) };
+            }),
+          ctx,
+        ),
+      accepted: (act, ctx) =>
         self.tx((tx) => {
-          tx.update(dispatches, { session, cause }, { takenAt: epochNow() });
+          dispatches.accepted(tx, act);
           return Promise.resolve(null);
         }, ctx),
     };

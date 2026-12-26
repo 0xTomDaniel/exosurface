@@ -2,7 +2,9 @@
 // button's action and only the values it offers. Read from the requests the model received, and Exo's answer from the open page.
 import assert from "node:assert/strict";
 import { it } from "node:test";
+import { BACKGROUND_CONTEXT as context } from "@earendil-works/pi-roam/v1";
 import { type Estimate, openEstimate, PRESS } from "../demo/estimate.ts";
+import { SurfaceStore } from "../store.ts";
 
 const skip = process.env["CHROMIUM_BIN"] ? false : "no headless Chromium here (CHROMIUM_BIN)";
 
@@ -30,6 +32,24 @@ void it("starts one turn of Exo's from one press, and the open page shows the ne
 
     await estimate.total("42");
     assert.equal(await browser.evaluate("window.sameDocument"), true, "without a reload");
+
+    // The row a press is kept in, as the store answers it.
+    const { session } = estimate;
+    const kept = await server.host.root(async (ctx) => {
+      const store = await ctx.get(SurfaceStore, {});
+      const { revision } = await store.read({ session, args: {} }, ctx);
+      const action = {
+        name: "work_out", surfaceId: "estimate", sourceComponentId: "go", timestamp: new Date().toISOString(),
+        context: { quantity: "6", price: "7" },
+      };
+      return store.press({ session, person: as.person, name: as.name, press: { cause: "press-again", revision, action } }, ctx);
+    }, context);
+    assert.deepEqual(
+      { cause: kept.cause, kind: kept.kind, ref: kept.ref, page: kept.page, person: kept.person },
+      { cause: "press-again", kind: "press", ref: "go", page: "estimate", person: as.person },
+    );
+    assert.equal(kept.acceptedAt, undefined, "kept, and not sent");
+
     assert.deepEqual(browser.errors, []);
     assert.deepEqual(server.errors, []);
   } finally {

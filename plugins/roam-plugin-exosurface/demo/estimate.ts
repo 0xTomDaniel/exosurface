@@ -104,6 +104,8 @@ export interface Estimate {
   /** Presses the page's button once, by mouse. */
   press(): Promise<void>;
   look(): Promise<Look>;
+  /** The fields and buttons as a screen reader names them: `textbox "Quantity"`. */
+  controls(): Promise<readonly string[]>;
   /** The total the open page shows. */
   shown(): Promise<string>;
   /** What Pi Roam's security policy refused on the open page. */
@@ -195,6 +197,14 @@ export async function openEstimate(colorScheme: "light" | "dark" = "light"): Pro
         await browser.type(`#${id}`, text);
       },
       look: () => browser.evaluate<Look>(LOOK),
+      controls: async () => {
+        const { nodes } = (await browser.call("Accessibility.getFullAXTree")) as {
+          nodes: readonly { role?: { value: string }; name?: { value: string } }[];
+        };
+        return nodes.flatMap(({ role, name }) =>
+          role?.value === "textbox" || role?.value === "button" ? [`${role.value} "${name?.value ?? ""}"`] : [],
+        );
+      },
       shown: () => browser.text(".exo-metric-value"),
       refusals: () => browser.evaluate("window.refusals"),
       press: () => browser.click('[data-surface="estimate"] button'),

@@ -45,6 +45,9 @@ async function runtime(): Promise<void> {
     const estimate = await openEstimate(scheme);
     try {
       const { browser, origin } = estimate.page;
+      const controls = await estimate.controls();
+      console.log(`${scheme}: a screen reader reads: ${controls.join(", ")}`);
+      for (const drawn of ['textbox "Quantity"', 'button "Work it out"']) assert.ok(controls.includes(drawn), drawn);
       const look = await estimate.look();
       console.log(`${scheme}: ${JSON.stringify(look)}`);
       assert.ok(look.seen, "the label, its field and the button are seen");
