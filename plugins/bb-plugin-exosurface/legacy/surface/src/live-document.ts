@@ -41,7 +41,8 @@ interface Was extends Content, Beside, Changes {words: Record<string, string>; b
 export interface RemovedRow {ref: Ref; how: 'removed' | 'joined' | 'closed' | 'undone'; was: Was; author: Author; by: Author; time: string; revision: number; cause: CauseId | null; operation: string; root: Ref}
 /**
  * One block an operation changed: as it was before, null for one it made, and what of it changed, so that taking the act
- * back leaves alone what someone else changed since. `slots` and `fields` name the texts and fields it changed.
+ * back leaves alone what someone else changed since. `slots` and `fields` name the texts and fields it changed, a cell
+ * of an item as `cell:<field>`.
  * `how` is how a removed one went, and for one that an undo brought back (place 'made') how it had gone; else null.
  */
 export interface ChangedBlock {ref: Ref; was: Was | null; place: 'made' | 'moved' | 'removed' | null; how: RemovedRow['how'] | null; slots: string[]; fields: string[]; keep: boolean; priority: boolean}
@@ -59,7 +60,8 @@ export type Edit =
   /** Exact words, once in the text now. The host changes them; this module rules whether the author may. */
   | {do: 'text'; ref: Ref; slot?: string; old: string; new: string}
   /**
-   * Sets one field of a block's value, or takes it away when there is no `value`. The value need only fit its kind when
+   * Sets one field of a block's value, or takes it away when there is no `value`. An item's cells are fields of their own,
+   * `cell:<field>`, so that two people may change two of them at once. The value need only fit its kind when
    * the operation ends. `words` are for the texts this gives the block, or for an items block its rows (`ref`), that they
    * did not have; one that is not named starts empty.
    */
@@ -168,26 +170,26 @@ class Working {
       if (this.at(ref).type === 'items' && fields.includes('fields')) for (const row of this.#places.children(ref)) touched.add(row);
     }
     const here = [...touched].filter(ref => this.blocks.has(ref));
+    for (const ref of here) this.#refresh(ref, this.#made.has(ref) ? 'made' : 'changed');
     // A row that an undo brings back may have been away while the fields of its items changed.
-    const back = [...this.#places.back.keys()].filter(ref => this.blocks.get(ref)?.type === 'item');
-    for (const ref of [...here, ...back]) this.#refresh(ref);
+    for (const ref of this.#places.back.keys()) if (this.blocks.get(ref)?.type === 'item') this.#refresh(ref, 'back');
     const [unused] = this.#given;
     if (unused !== undefined) throw new Refused('invalid', `The block ${unused.ref} gets no new text ${JSON.stringify(unused.slot)} by that change of ${unused.of}.`);
     for (const ref of here) checkBlock(this.#places, ref, {made: this.#made.has(ref), fields: this.#changed.get(ref)?.fields ?? []});
   }
   /** Takes from a block what its value or its fields no longer have, and gives it the texts they now have. */
-  #refresh(ref: Ref): void {
+  #refresh(ref: Ref, how: 'made' | 'changed' | 'back'): void {
     const block = this.at(ref), parent = block.parent === null ? null : this.at(block.parent);
-    const value = withoutStale(block, {was: this.#made.get(ref) ?? this.#surface.blocks.get(ref)?.value ?? block.value, made: this.#made.has(ref)}, parent);
+    const {value, fields} = withoutStale(block, {was: this.#made.get(ref) ?? this.#surface.blocks.get(ref)?.value ?? block.value, how}, parent);
     const slots = slotsOf({...block, value}, parent), dropped = block.slots.filter(slot => !slots.includes(slot));
     const added = slots.filter(slot => !block.slots.includes(slot)).map(slot => {
       const at = this.#given.findIndex(given => given.ref === ref && given.slot === slot);
       return {slot, text: at < 0 ? '' : this.#given.splice(at, 1)[0]?.text ?? ''};
     });
-    const loses = block.type === 'item' && value !== block.value && !exoMayChange(block, 'fields');
+    const loses = block.type === 'item' && fields.some(field => !exoMayChange(block, field));
     if (this.#operation.author.kind === 'exo' && (loses || (block.keep !== null && (dropped.length > 0 || added.some(({text}) => text !== '')))))
       throw kept(ref, 'only a person may change its words or values; you may comment on it.');
-    if (value !== block.value) this.#put(block, {value}, {field: block.type === 'item' ? 'fields' : 'as'});
+    for (const field of fields) this.#put(this.at(ref), {value}, {field});
     for (const slot of dropped) {
       this.#put(this.at(ref), {}, {slot});
       this.#texts.get(ref)?.delete(slot);
@@ -248,11 +250,12 @@ class Working {
         this.#put(block, {}, {slot: edit.slot ?? ''});
         break;
       case 'value':
-        if (!isName(edit.field)) throw new Refused('invalid', `${JSON.stringify(edit.field)} is no field name.`);
+        if (block.type === 'item' ? edit.field !== 'tone' && !isName(cellOf(edit.field)) : !isName(edit.field))
+          throw new Refused('invalid', `The block ${edit.ref} has no field ${JSON.stringify(edit.field)} to change${block.type === 'item' ? '; its cells change one at a time, as "cell:<field>"' : ''}.`);
         if (byExo && !exoMayChange(block, edit.field)) throw kept(edit.ref, `only a person may change its ${edit.field}; you may comment on it.`);
-        if (edit.value === undefined) {
-          this.#put(block, {value: Object.fromEntries(Object.entries(block.value).filter(([field]) => field !== edit.field))}, {field: edit.field});
-        } else this.#put(block, {value: {...block.value, [edit.field]: edit.value}}, {field: edit.field});
+        this.#put(block, {value: block.type === 'item' && edit.field !== 'tone'
+          ? {...block.value, fields: withField(block.value['fields'] as Block['value'], cellOf(edit.field), edit.value)}
+          : withField(block.value, edit.field, edit.value)}, {field: edit.field});
         for (const {ref = edit.ref, slot, text} of edit.words ?? []) this.#given.push({of: edit.ref, ref, slot, text});
         break;
       case 'keep':
@@ -285,6 +288,10 @@ class Working {
     this.#note(ref);
   }
 }
+/** The field a cell's name is about, or '' for a name that is no cell's. */
+const cellOf = (field: string) => field.startsWith('cell:') ? field.slice('cell:'.length) : '';
+const withField = (value: Block['value'], field: string, to: Json | undefined): Block['value'] =>
+  to === undefined ? Object.fromEntries(Object.entries(value).filter(([name]) => name !== field)) : {...value, [field]: to};
 const wasOf = ({type, value, slots, keep, priority, parent, author, changedBy, at, changedBefore, moves}: Block, before: Ref | null): Was =>
   ({type, value, slots, words: {}, keep, priority, parent, before, author, changedBy, at, changedBefore, moves});
 /** What a block notes when `by` changes it. */

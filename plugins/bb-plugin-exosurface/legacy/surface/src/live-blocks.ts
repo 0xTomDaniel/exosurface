@@ -92,28 +92,28 @@ export const slotsOf = (block: Block, parent: Block | null): string[] => placesO
 
 /** Which values a cell takes in a field that holds each. Words in a words field are a text of the item, never a value. */
 const CELLS: Record<Field['holds'], readonly string[]> = {words: [], time: ['time'], state: ['state'], number: ['number', 'words'], goal: ['number', 'words']};
+const fits = (cell: object, held: Field['holds'] | undefined) => held !== undefined && CELLS[held].some(key => Object.hasOwn(cell, key));
 
 /**
- * `block`'s value without what a change left behind. `was` is its value before the operation, or the one it was `made`
- * with. A number's own spelling goes when the number changes and its spelling does not, and an item's cell goes with its field.
+ * `block`'s value without what a change left behind, and the names of the fields that differ. `was` is its value before the
+ * operation, or the one it was `made` with. A number's own spelling goes when the number or its unit changes and its spelling does not. A cell the item
+ * had goes with its field; one of an item that an undo brought 'back' goes too when its field holds something else now.
  */
-export function withoutStale(block: Block, {was, made}: {was: Block['value']; made: boolean}, parent: Block | null): Block['value'] {
-  const {as, ...value} = block.value;
-  if (block.type === 'input' && as !== undefined && as === was['as'] && value['value'] !== was['value']) return value;
-  const now = bodyOf(block);
-  if (now.type !== 'item') return block.value;
-  const before = bodyOf({...block, value: was}), cells = before.type === 'item' ? before.value.fields : {}, fields = new Set(fieldsOf(parent).map(({id}) => id));
-  const held = block.value['fields'] as Block['value'], left: Block['value'] = {};
-  let stale = false;
+export function withoutStale(block: Block, {was, how}: {was: Block['value']; how: 'made' | 'changed' | 'back'}, parent: Block | null): {value: Block['value']; fields: string[]} {
+  const {as, ...value} = block.value, asIs = {value: block.value, fields: []};
+  if (block.type === 'input') return as !== undefined && as === was['as'] && (value['value'] !== was['value'] || value['unit'] !== was['unit']) ? {value, fields: ['as']} : asIs;
+  const now = bodyOf(block), before = bodyOf({...block, value: was});
+  if (now.type !== 'item' || before.type !== 'item') return asIs;
+  const cells = {...block.value['fields'] as Block['value']}, holds = new Map(fieldsOf(parent).map(field => [field.id, field.holds])), changed: string[] = [];
   for (const [id, cell] of Object.entries(now.value.fields)) {
-    const old = cells[id];
-    if (old !== undefined && !made && !fields.has(id)) stale = true;
-    else if (old !== undefined && 'number' in cell && 'number' in old && cell.as !== undefined && cell.as === old.as && cell.number !== old.number) {
-      stale = true;
-      left[id] = {number: cell.number, unit: cell.unit};
-    } else left[id] = held[id] ?? null;
+    const old = before.value.fields[id], held = holds.get(id);
+    if (old === undefined) continue;
+    if (how === 'back' ? !fits(cell, held) : how === 'changed' && held === undefined) Reflect.deleteProperty(cells, id);
+    else if ('number' in cell && 'number' in old && cell.as !== undefined && cell.as === old.as && (cell.number !== old.number || cell.unit !== old.unit)) cells[id] = {number: cell.number, unit: cell.unit};
+    else continue;
+    changed.push(`cell:${id}`);
   }
-  return stale ? {...block.value, fields: left} : block.value;
+  return changed.length > 0 ? {value: {...block.value, fields: cells}, fields: changed} : asIs;
 }
 
 /**
@@ -132,7 +132,7 @@ export function checkBlock(on: Places, ref: Ref, {made, fields}: {made: boolean;
     for (const id of Object.keys(block.value['fields'] ?? {})) {
       const holds = fields.get(id), cell = body.value.fields[id] ?? {};
       if (holds === undefined) throw new Refused('invalid', `The block ${ref} has a value for ${JSON.stringify(id)}, which is no field of its items.`);
-      if (!CELLS[holds].some(key => Object.hasOwn(cell, key))) throw new Refused('invalid', `The block ${ref} has a value that does not fit its field ${id}, which holds ${holds}.`);
+      if (!fits(cell, holds)) throw new Refused('invalid', `The block ${ref} has a value that does not fit its field ${id}, which holds ${holds}.`);
     }
   }
   // One that was there and is gone since does not stop a change of something else.

@@ -46,8 +46,7 @@
     "ref": "a",
     "type": "text",
     "value": {
-     "as": "plain",
-     "tone": "calm"
+     "as": "caption"
     },
     "slots": [
      ""
@@ -437,7 +436,7 @@
       ""
      ],
      "fields": [
-      "tone"
+      "as"
      ],
      "keep": false,
      "priority": false

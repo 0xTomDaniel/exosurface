@@ -25,11 +25,13 @@ class Sheet {
   changed = new Map<Ref, OperationRow['changed'][number]>();
   /** The rows of the operations, oldest first, for an undo. */
   readonly acts: OperationRow[] = [];
+  /** The revision each author last saw; the newest when it is not given. */
+  seen: number | undefined;
   try(author: Author, ...edits: Edit[]) {
     const act = this.acts.find(({id}) => edits.some(edit => edit.do === 'undo' && edit.operation === id)) ?? null;
     const read = readSurface({head: this.revision === 0 ? undefined : {format: 1, revision: this.revision}, order: JSON.parse(this.order), blocks: [...this.rows.values()].map(row => JSON.parse(row) as unknown)});
     assert.ok(read.ok, read.ok ? '' : read.reason);
-    const outcome = apply(read.surface, {id: `op${String(this.revision)}`, author, time: '2026-12-26T18:00:00.000Z', seen: this.revision, edits},
+    const outcome = apply(read.surface, {id: `op${String(this.revision)}`, author, time: '2026-12-26T18:00:00.000Z', seen: this.seen ?? this.revision, edits},
       {before: null, used: () => false, act, later: act === null ? [] : this.acts.filter(({revision}) => revision > act.revision)}, (ref, slot) => this.words.get(ref)?.[slot] ?? '');
     if (!outcome.ok) return outcome;
     assert.ok(outcome.save);
@@ -190,7 +192,7 @@ void test('rule: a later change of a value fits as a whole at the end of the ope
   sheet.act(ann, value('c', 'picked', []));
 });
 
-void test("rule: a number's own spelling goes when the number changes and no new one is given, in an input and in a row", () => {
+void test("rule: a number's own spelling goes when the number or its unit changes and no new one is given, in an input and in a row", () => {
   const sheet = new Sheet(), L = {'': ''}, one = {type: 'items', text: true, value: {show: 'table', fields: [{id: 'n', holds: 'number'}, {id: 'm', holds: 'number'}]}} as const;
   const held = (number: number, as: string) => ({number, unit: '$', as});
   sheet.act(ann, insert('p', input({holds: 'number', value: 1200, unit: '$', as: '$1,200'}), L), insert('i', one, {'': '', names: '', 'field:n': '', 'field:m': ''}), insert('r', item({n: held(1200, '$1,200'), m: held(5, '5.00')}), L, 'i'));
@@ -200,8 +202,13 @@ void test("rule: a number's own spelling goes when the number changes and no new
   assert.equal((sheet.block('p').value as {as?: string}).as, '$1,500');
   sheet.act(ann, value('p', 'value', null));
   assert.deepEqual(sheet.block('p').value, {holds: 'number', value: null, unit: '$', slider: {min: 0, max: 2000}});
-  sheet.act(exo, value('r', 'fields', {n: held(30, '$1,200'), m: held(6, '6.0')}));
+  sheet.act(exo, value('p', 'value', 1500), value('p', 'as', '$1,500'));
+  sheet.act(ann, value('p', 'unit', 'kg'));
+  assert.deepEqual(sheet.block('p').value, {holds: 'number', value: 1500, unit: 'kg', slider: {min: 0, max: 2000}});
+  sheet.act(exo, value('r', 'cell:n', held(30, '$1,200')), value('r', 'cell:m', held(6, '6.0')));
   assert.deepEqual(sheet.block('r').value, {fields: {n: {number: 30, unit: '$'}, m: held(6, '6.0')}});
+  sheet.act(exo, value('r', 'cell:m', {number: 6, unit: 'kg', as: '6.0'}));
+  assert.deepEqual(sheet.block('r').value, {fields: {n: {number: 30, unit: '$'}, m: {number: 6, unit: 'kg'}}});
 });
 
 void test('rule: a value change that adds a text takes its words along, one that drops a text records them; a table does so in its rows', () => {
@@ -234,13 +241,31 @@ void test('rule: a value change that adds a text takes its words along, one that
   assert.deepEqual([was?.words, was?.value, sheet.changed.get('i')?.was?.words], [{'cell:w': 's note', 'cell:z': 'attic', 'cell:y': ''}, {fields: {n: {number: 1, unit: 'kg'}}}, {'field:w': 'Note', 'field:n': 'Kilos', 'field:z': 'Where', 'field:y': ''}]);
 });
 
-void test("rule: a removed row that is put back has the fields its table has now", () => {
-  const sheet = new Sheet(), one = [{id: 'w', holds: 'words'}, {id: 'n', holds: 'number'}] as const;
-  sheet.act(ann, insert('i', {type: 'items', text: true, value: {show: 'table', fields: one}}, {'': '', names: '', 'field:w': '', 'field:n': ''}), insert('r', item({n: {number: 1, unit: ''}}), {'': 'r', 'cell:w': 'old'}, 'i'));
+void test('rule: a row changes one cell at a time, so two people in different cells of it both keep their change', () => {
+  const sheet = new Sheet(), bob: Author = {kind: 'person', person: 'p2', name: 'Bob'}, row = {'': 'Bag', 'cell:w': ''};
+  sheet.act(ann, insert('i', TABLE, HEADS), insert('r', item({t: {time: '9:00'}, s: {state: 'next'}}, 'risk'), row, 'i'), insert('q', item({}), row, 'i'));
+  sheet.seen = sheet.revision;
+  sheet.act(ann, value('r', 'cell:t', {time: '14:00'}));
+  sheet.act(bob, value('r', 'cell:n', {number: 20, unit: 'kg'}));
+  assert.deepEqual([sheet.block('r').value, sheet.changed.get('r')?.fields], [{fields: {t: {time: '14:00'}, s: {state: 'next'}, n: {number: 20, unit: 'kg'}}, tone: 'risk'}, ['cell:n']]);
+  sheet.act(exo, drop('r', 'cell:s'));
+  assert.deepEqual([sheet.block('r').value, sheet.changed.get('r')?.fields], [{fields: {t: {time: '14:00'}, n: {number: 20, unit: 'kg'}}, tone: 'risk'}, ['cell:s']]);
+  for (const edit of [value('r', 'fields', {}), drop('r', 'fields'), value('r', 'cell:t', {state: 'now'}), value('r', 'cell:w', {words: 'x'}), value('r', 'cell:other', {time: '9:00'}), value('r', 'cell:__proto__', {time: '9:00'}), value('r', 'cell:', {time: '9:00'})])
+    sheet.refused('invalid', 'r', ann, edit);
+  sheet.refused('invalid', 'i', ann, value('i', 'cell:t', {time: '9:00'}));
+  sheet.act(ann, value('i', 'fields', [{id: 'w', holds: 'words'}, {id: 't', holds: 'time'}]), drop('i', 'highlight'));
+  assert.deepEqual([sheet.changed.get('r')?.fields, sheet.changed.get('q')], [['cell:n'], undefined], 'a row that loses nothing is not changed');
+});
+
+void test("rule: a removed row that is put back has the fields its table has now, and only cells that fit them", () => {
+  const sheet = new Sheet(), one = [{id: 'w', holds: 'words'}, {id: 'n', holds: 'number'}, {id: 't', holds: 'time'}, {id: 's', holds: 'state'}] as const;
+  sheet.act(ann, insert('i', {type: 'items', text: true, value: {show: 'table', fields: one}}, {'': '', names: '', 'field:w': '', 'field:n': '', 'field:t': '', 'field:s': ''}), insert('r', item({n: {number: 1, unit: ''}, t: {time: '9:00'}, s: {state: 'now'}}), {'': 'r', 'cell:w': 'old'}, 'i'));
   sheet.act(ann, {do: 'remove', ref: 'r'});
-  sheet.act(ann, value('i', 'fields', [{id: 'z', holds: 'words'}]));
+  sheet.act(ann, value('i', 'fields', [{id: 'z', holds: 'words'}, {id: 't', holds: 'state'}, {id: 's', holds: 'state'}]));
   sheet.act(ann, {do: 'undo', operation: 'op1'});
-  assert.deepEqual([sheet.block('r').value, sheet.block('r').slots, sheet.block('r').words?.['cell:z']], [{fields: {}}, ['', 'cell:z'], '']);
+  assert.deepEqual([sheet.block('r').value, sheet.block('r').slots, sheet.block('r').words?.['cell:z']], [{fields: {s: {state: 'now'}}}, ['', 'cell:z'], '']);
+  assert.deepEqual(sheet.acts[1]?.changed.find(({ref}) => ref === 'r')?.was?.value, {fields: {n: {number: 1, unit: ''}, t: {time: '9:00'}, s: {state: 'now'}}}, 'the removal keeps what the row had');
+  sheet.act(ann, value('r', 'cell:t', {state: 'next'}));
 });
 
 void test('rule: the texts a block takes are those blocks.ts lists for its kind, each of them and no other', () => {

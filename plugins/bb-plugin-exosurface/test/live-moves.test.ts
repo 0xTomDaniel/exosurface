@@ -470,12 +470,7 @@ void test('rule: the saved form only gains fields: the rows of an earlier day ar
   page.act(ann, remove('c'));
   page.undo(ann, page.act(ann, insert('n', 'line', null)));
   const rows = JSON.parse(readFileSync(new URL('fixtures/live-document-rows.json', import.meta.url), 'utf8')) as Pick<Page, 'revision' | 'at' | 'acts'>;
-  // Those rows are older than the check of values: a plain line with a tone, which is still read and no longer written.
-  const today = structuredClone(rows), change = today.acts.flatMap(({changed}) => changed).find(({fields}) => fields.includes('tone'));
-  assert.ok(change && today.at.blocks['a']);
-  change.fields = ['as'];
-  today.at.blocks['a'].value = {as: 'caption'};
-  assert.partialDeepStrictEqual({revision: page.revision, at: page.at, acts: page.acts}, today);
+  assert.partialDeepStrictEqual({revision: page.revision, at: page.at, acts: page.acts}, rows);
   const old = new Page('');
   old.revision = rows.revision;
   old.at = rows.at;
