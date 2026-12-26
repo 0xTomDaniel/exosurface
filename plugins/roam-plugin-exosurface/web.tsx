@@ -6,6 +6,7 @@ import {
   ErrorLine,
   type Held,
   NotAvailable,
+  thingPage,
   useAction,
   useHeld,
   type WorkspaceViewProps,
@@ -14,6 +15,7 @@ import {
 import { useEffect, useInsertionEffect, useRef, useState } from "react";
 import { openView, type SurfaceView as DrawnSurface, THEME } from "../roam-page-code/built/view.js";
 import { type Press, Surface, SurfaceView } from "./contract.ts";
+import { SurfaceTextsKind } from "./document-contract.ts";
 import { messages } from "./messages.ts";
 
 const HOST_COLOURS = `.exo-canvas{
@@ -29,6 +31,8 @@ export default defineFacet((_host, self) => {
     component: SurfaceScreen,
     kinds: [SessionWorkspace],
   });
+  // Its name alone, for a list that ever shows it: nobody opens or makes one.
+  thingPage(self, SurfaceTextsKind, { title: messages.message("surfaceTexts"), icon: () => null, views: [], configuration: true, face: { share: false, manage: [] } });
   self.contribute(Translations, messages.translations);
 });
 
