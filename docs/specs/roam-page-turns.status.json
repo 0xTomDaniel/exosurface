@@ -1,0 +1,95 @@
+{
+  "spec": "roam-page-turns.spec.html",
+  "accepted_commit": "7f1f0cddd626a85cb0cf9a15f51e3de61fc63b09",
+  "prior_at": "38133193f054800f8933268739c8011e690af2a5",
+  "criteria": {
+    "acceptance-edit-alone": {
+      "status": "planned",
+      "pr": null
+    },
+    "acceptance-work-alongside": {
+      "status": "planned",
+      "pr": null
+    },
+    "acceptance-return-together": {
+      "status": "planned",
+      "pr": null
+    },
+    "acceptance-ask": {
+      "status": "planned",
+      "pr": null
+    },
+    "acceptance-working": {
+      "status": "planned",
+      "pr": null
+    },
+    "acceptance-queued-pages": {
+      "status": "planned",
+      "pr": null
+    },
+    "acceptance-answer-here": {
+      "status": "planned",
+      "pr": null
+    },
+    "acceptance-finished-change": {
+      "status": "planned",
+      "pr": null
+    },
+    "acceptance-turn-context": {
+      "status": "planned",
+      "pr": null
+    },
+    "acceptance-isolation": {
+      "status": "planned",
+      "pr": null
+    },
+    "acceptance-final-retry": {
+      "status": "planned",
+      "pr": null
+    },
+    "acceptance-final-text": {
+      "status": "planned",
+      "pr": null
+    },
+    "acceptance-final-page": {
+      "status": "planned",
+      "pr": null
+    },
+    "acceptance-final-notice": {
+      "status": "planned",
+      "pr": null
+    },
+    "acceptance-press": {
+      "status": "planned",
+      "pr": null
+    },
+    "acceptance-answer": {
+      "status": "planned",
+      "pr": null
+    },
+    "acceptance-return": {
+      "status": "planned",
+      "pr": null
+    },
+    "acceptance-restart": {
+      "status": "planned",
+      "pr": null
+    },
+    "acceptance-stale": {
+      "status": "planned",
+      "pr": null
+    },
+    "acceptance-retry": {
+      "status": "planned",
+      "pr": null
+    },
+    "acceptance-denied": {
+      "status": "planned",
+      "pr": null
+    },
+    "acceptance-runtime": {
+      "status": "planned",
+      "pr": null
+    }
+  }
+}

@@ -1,0 +1,403 @@
+{
+  "spec": "shared-page.spec.html",
+  "accepted_commit": "1663ed64ed1934967427eec1e08bbf9a20c02557",
+  "prior_at": "2f1d85a3791c6f866de08e0c85e9c9dec7d476e9",
+  "criteria": {
+    "acceptance-no-chat": {
+      "status": "planned",
+      "pr": null
+    },
+    "acceptance-first-circle": {
+      "status": "planned",
+      "pr": null
+    },
+    "acceptance-first-typing": {
+      "status": "planned",
+      "pr": null
+    },
+    "acceptance-circle-draft": {
+      "status": "planned",
+      "pr": null
+    },
+    "acceptance-ask-opens": {
+      "status": "planned",
+      "pr": null
+    },
+    "acceptance-ask-on-block": {
+      "status": "planned",
+      "pr": null
+    },
+    "acceptance-ask-on-page": {
+      "status": "planned",
+      "pr": null
+    },
+    "acceptance-mention": {
+      "status": "planned",
+      "pr": null
+    },
+    "acceptance-look-starts": {
+      "status": "planned",
+      "pr": null
+    },
+    "acceptance-look-waits": {
+      "status": "planned",
+      "pr": null
+    },
+    "acceptance-look-nothing": {
+      "status": "planned",
+      "pr": null
+    },
+    "acceptance-pause": {
+      "status": "planned",
+      "pr": null
+    },
+    "acceptance-insert": {
+      "status": "planned",
+      "pr": null
+    },
+    "acceptance-line-edit": {
+      "status": "planned",
+      "pr": null
+    },
+    "acceptance-priority": {
+      "status": "planned",
+      "pr": null
+    },
+    "acceptance-units": {
+      "status": "planned",
+      "pr": null
+    },
+    "acceptance-choice": {
+      "status": "planned",
+      "pr": null
+    },
+    "acceptance-drawing-caption": {
+      "status": "planned",
+      "pr": null
+    },
+    "acceptance-drag": {
+      "status": "planned",
+      "pr": null
+    },
+    "acceptance-columns": {
+      "status": "planned",
+      "pr": null
+    },
+    "acceptance-columns-close": {
+      "status": "planned",
+      "pr": null
+    },
+    "acceptance-section": {
+      "status": "planned",
+      "pr": null
+    },
+    "acceptance-item": {
+      "status": "planned",
+      "pr": null
+    },
+    "acceptance-added": {
+      "status": "planned",
+      "pr": null
+    },
+    "acceptance-changed": {
+      "status": "planned",
+      "pr": null
+    },
+    "acceptance-change-back": {
+      "status": "planned",
+      "pr": null
+    },
+    "acceptance-removed": {
+      "status": "planned",
+      "pr": null
+    },
+    "acceptance-put-back": {
+      "status": "planned",
+      "pr": null
+    },
+    "acceptance-moved": {
+      "status": "planned",
+      "pr": null
+    },
+    "acceptance-request-goes": {
+      "status": "planned",
+      "pr": null
+    },
+    "acceptance-marks-clear": {
+      "status": "planned",
+      "pr": null
+    },
+    "acceptance-two-responses": {
+      "status": "planned",
+      "pr": null
+    },
+    "acceptance-response-again": {
+      "status": "planned",
+      "pr": null
+    },
+    "acceptance-removed-list": {
+      "status": "planned",
+      "pr": null
+    },
+    "acceptance-keep": {
+      "status": "planned",
+      "pr": null
+    },
+    "acceptance-reverse-after-marks": {
+      "status": "planned",
+      "pr": null
+    },
+    "acceptance-keep-after-read": {
+      "status": "planned",
+      "pr": null
+    },
+    "acceptance-keep-refused": {
+      "status": "planned",
+      "pr": null
+    },
+    "acceptance-keep-value": {
+      "status": "planned",
+      "pr": null
+    },
+    "acceptance-keep-locked": {
+      "status": "planned",
+      "pr": null
+    },
+    "acceptance-keep-heading": {
+      "status": "planned",
+      "pr": null
+    },
+    "acceptance-keep-person": {
+      "status": "planned",
+      "pr": null
+    },
+    "acceptance-keep-no-delete": {
+      "status": "planned",
+      "pr": null
+    },
+    "acceptance-keep-exo": {
+      "status": "planned",
+      "pr": null
+    },
+    "acceptance-keep-exo-lift": {
+      "status": "planned",
+      "pr": null
+    },
+    "acceptance-keep-several": {
+      "status": "planned",
+      "pr": null
+    },
+    "acceptance-keep-fill": {
+      "status": "planned",
+      "pr": null
+    },
+    "acceptance-keep-copy": {
+      "status": "planned",
+      "pr": null
+    },
+    "acceptance-clear": {
+      "status": "planned",
+      "pr": null
+    },
+    "acceptance-comment-button": {
+      "status": "planned",
+      "pr": null
+    },
+    "acceptance-comment-send": {
+      "status": "planned",
+      "pr": null
+    },
+    "acceptance-comment-topic": {
+      "status": "planned",
+      "pr": null
+    },
+    "acceptance-comment-receipt": {
+      "status": "planned",
+      "pr": null
+    },
+    "acceptance-comment-restore": {
+      "status": "planned",
+      "pr": null
+    },
+    "acceptance-comment-draft-resolve": {
+      "status": "planned",
+      "pr": null
+    },
+    "acceptance-comment-reply-reopens": {
+      "status": "planned",
+      "pr": null
+    },
+    "acceptance-comment-unread": {
+      "status": "planned",
+      "pr": null
+    },
+    "acceptance-comment-end-typing": {
+      "status": "planned",
+      "pr": null
+    },
+    "acceptance-comments-open": {
+      "status": "planned",
+      "pr": null
+    },
+    "acceptance-resolve-one": {
+      "status": "planned",
+      "pr": null
+    },
+    "acceptance-resolve-last": {
+      "status": "planned",
+      "pr": null
+    },
+    "acceptance-reopen": {
+      "status": "planned",
+      "pr": null
+    },
+    "acceptance-comment-opens": {
+      "status": "planned",
+      "pr": null
+    },
+    "acceptance-comment-waits": {
+      "status": "planned",
+      "pr": null
+    },
+    "acceptance-draft": {
+      "status": "planned",
+      "pr": null
+    },
+    "acceptance-motion": {
+      "status": "planned",
+      "pr": null
+    },
+    "acceptance-cursor-rests": {
+      "status": "planned",
+      "pr": null
+    },
+    "acceptance-cursor-reads": {
+      "status": "planned",
+      "pr": null
+    },
+    "acceptance-typing-still": {
+      "status": "planned",
+      "pr": null
+    },
+    "acceptance-words-play": {
+      "status": "planned",
+      "pr": null
+    },
+    "acceptance-find-exo": {
+      "status": "planned",
+      "pr": null
+    },
+    "acceptance-new-page-session": {
+      "status": "planned",
+      "pr": null
+    },
+    "acceptance-empty-again": {
+      "status": "planned",
+      "pr": null
+    },
+    "acceptance-new-page-here": {
+      "status": "planned",
+      "pr": null
+    },
+    "acceptance-page-lasts": {
+      "status": "planned",
+      "pr": null
+    },
+    "acceptance-two-type": {
+      "status": "planned",
+      "pr": null
+    },
+    "acceptance-person-wins": {
+      "status": "planned",
+      "pr": null
+    },
+    "acceptance-unread-each": {
+      "status": "planned",
+      "pr": null
+    },
+    "acceptance-topic-heading": {
+      "status": "planned",
+      "pr": null
+    },
+    "acceptance-outline-jump": {
+      "status": "planned",
+      "pr": null
+    },
+    "acceptance-outline-order": {
+      "status": "planned",
+      "pr": null
+    },
+    "acceptance-fold-section": {
+      "status": "planned",
+      "pr": null
+    },
+    "acceptance-fold-local": {
+      "status": "planned",
+      "pr": null
+    },
+    "acceptance-large-page": {
+      "status": "planned",
+      "pr": null
+    },
+    "acceptance-growth": {
+      "status": "planned",
+      "pr": null
+    },
+    "acceptance-weeks": {
+      "status": "planned",
+      "pr": null
+    },
+    "acceptance-item-refs": {
+      "status": "planned",
+      "pr": null
+    },
+    "acceptance-move-race": {
+      "status": "planned",
+      "pr": null
+    },
+    "acceptance-conflicting-move": {
+      "status": "planned",
+      "pr": null
+    },
+    "acceptance-versions": {
+      "status": "planned",
+      "pr": null
+    },
+    "acceptance-retained": {
+      "status": "planned",
+      "pr": null
+    },
+    "acceptance-too-large": {
+      "status": "planned",
+      "pr": null
+    },
+    "acceptance-section-context": {
+      "status": "planned",
+      "pr": null
+    },
+    "acceptance-section-search": {
+      "status": "planned",
+      "pr": null
+    },
+    "acceptance-section-denied": {
+      "status": "planned",
+      "pr": null
+    },
+    "acceptance-told-once": {
+      "status": "planned",
+      "pr": null
+    },
+    "acceptance-told-reversed": {
+      "status": "planned",
+      "pr": null
+    },
+    "acceptance-round-trip": {
+      "status": "planned",
+      "pr": null
+    },
+    "acceptance-stored": {
+      "status": "planned",
+      "pr": null
+    }
+  }
+}
