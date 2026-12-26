@@ -7,14 +7,14 @@ import {
   type SessionId,
 } from "@earendil-works/pi-roam/v1";
 import { callerOfPrincipal } from "@earendil-works/pi-roam/v1/server";
-import type { Edit, Operation, Refusal } from "../roam-page-code/built/live-document.js";
+import type { Edit, Operation, Refusal, Surface } from "../roam-page-code/built/live-document.js";
 import { SurfaceDocument, SurfaceWords } from "./document-contract.ts";
 import type { Author } from "./editor/exo-on-surface.ts";
 import { ActEnded } from "./joint-act.ts";
 import { type Access, isUnanswered, letIn, mayLive } from "./may-live.ts";
 import type { ServerCtx, ServerHost, ServerSelf } from "./server-host.ts";
-import { type Alongside, Answered, NoAccess, revisionIn, type RowsSelf, serveStore, StoreObject, Unreadable } from "./surface-store.ts";
-import { isTextRefusal, logLoaded, nameOf, serveTexts, textFor, type TextPlace, type TextWrite, together, untilTaken } from "./surface-text.ts";
+import { type Alongside, Answered, type CallersSave, type Live, type LiveOf, NoAccess, revisionIn, type RowsSelf, serveStore, storeObject, type StoreObject, Unreadable } from "./surface-store.ts";
+import { isTextRefusal, logLoaded, nameOf, serveTexts, StepMissed, textFor, type TextPlace, type TextWrite, together, untilTaken } from "./surface-text.ts";
 
 /** `changed` is also said when the exact words are not there now. `busy`: it could not be saved in time; the same id may be sent again. */
 type SurfaceRefusal = Omit<Refusal, "code"> & { code: Refusal["code"] | "busy" | "unreadable" };
@@ -26,14 +26,25 @@ interface Taken {
 interface Asked extends Omit<Operation, "author" | "time"> {
   readonly session: SessionId;
 }
-/** Whether the caller may edit the session at this moment, from an object that holds the answer: the save itself asks. */
+/** Whether the caller has the right to it at this moment, to edit the session or for a `save` maybe only to read it, from an object that holds the answer: the save itself asks. */
 type MayNow = () => Access;
+/** `reads` names, from a first look at the surface, texts a save will ask for, and so spares it starting over for them. */
+interface Saved {
+  readonly session: SessionId;
+  readonly reads?: (surface: Surface) => readonly { readonly ref: string; readonly slot: string }[];
+}
 /** The caller of `ctx` is the author. Each answer that is not `ok` changed nothing, `alongside` included. */
 export interface Surfaces<Rows> {
   /** Takes every edit with `alongside`, in one save, or none of it. The same author and id are taken once. */
   operate(asked: Asked, mayEdit: MayNow, ctx: ServerCtx, alongside?: Alongside<Rows>): Promise<Taken | SurfaceRefusal>;
   /** Records one version of the surface now, or names the one it has. */
   finish(asked: Pick<Asked, "session" | "id">, mayEdit: MayNow, ctx: ServerCtx): Promise<(Taken & { version: string | null }) | SurfaceRefusal>;
+  /**
+   * Saves rows of the caller's own for someone who `may` when the save begins and when it ends: no operation, no revision.
+   * `write` may run more than once and only its last run is saved. What it or `reads` throws reaches the caller as it is,
+   * and nothing is saved.
+   */
+  save<T>(asked: Saved, may: MayNow, ctx: ServerCtx, write: CallersSave<Rows, T>): Promise<{ ok: true; value: T } | SurfaceRefusal>;
 }
 
 /** Who writes: a person, or Exo as the worker of this very session. */
@@ -67,16 +78,37 @@ function planned(session: SessionId, edits: readonly Edit[]): TextWrite[] | stri
 /** How often an act starts over because its texts moved underneath. */
 const TRIES = 5;
 
-/** `rowsOf` makes the caller's row helpers, which each `alongside` is given. */
-export function serveSurfaces<Rows>(host: ServerHost, rowsOf: (self: RowsSelf) => Rows): Surfaces<Rows> {
-  const store = serveStore(host, rowsOf);
+/** What a caller's own function threw, so that it is told from an error of the save's. */
+class Thrown extends Error {
+  readonly error: unknown;
+  constructor(error: unknown) {
+    super("a caller's function threw");
+    this.error = error;
+  }
+}
+/** Runs a caller's function. An error of the save's that came through it stays what it is. */
+async function callers<T>(use: () => T | Promise<T>): Promise<T> {
+  try {
+    return await use();
+  } catch (error) {
+    throw error instanceof StepMissed || error instanceof Unreadable ? error : new Thrown(error);
+  }
+}
+
+/** `rowsOf` makes the caller's row helpers, which each `alongside` and `save` is given. With `live`, they hold its queries under that name. */
+export function serveSurfaces<Rows>(host: ServerHost, rowsOf: (self: RowsSelf) => Rows): Surfaces<Rows>;
+export function serveSurfaces<const L extends Live, Rows extends { readonly live: LiveOf<L> }>(host: ServerHost, rowsOf: (self: RowsSelf) => Rows, live: L): Surfaces<Rows>;
+export function serveSurfaces<Rows>(host: ServerHost, rowsOf: (self: RowsSelf) => Rows, live?: Live): Surfaces<Rows> {
+  // Its own members are the same whatever callers add.
+  const Store = storeObject(live ?? {}) as typeof StoreObject;
+  const store = serveStore(host, rowsOf, Store, (rows) => (live === undefined ? {} : (rows as { readonly live: object }).live));
   serveTexts(host, store);
 
   /** Runs `use` for the caller; whatever ends it without a save becomes the answer they are told. */
   const answering = async <T>(session: SessionId, ctx: ServerCtx, use: (author: Author) => Promise<T>): Promise<T | SurfaceRefusal> => {
-    const held = await ctx.get(StoreObject, {});
+    const held = await ctx.get(Store, {});
     const refusal = async (code: SurfaceRefusal["code"], say: string): Promise<SurfaceRefusal> => {
-      const revision = code === "unreadable" ? 0 : (await store.read(session, ctx)).revision;
+      const revision = code === "unreadable" ? 0 : await store.revision(session, ctx);
       return { ok: false, code, say, revision };
     };
     try {
@@ -85,8 +117,8 @@ export function serveSurfaces<Rows>(host: ServerHost, rowsOf: (self: RowsSelf) =
       return await use(author);
     } catch (error) {
       if (error instanceof Answered) return error.outcome as T;
-      if (error instanceof NoAccess) return await refusal("denied", "You may not write on this surface. Nothing was changed.");
-      if (isUnanswered(error)) return await refusal("busy", "Pi Roam does not say now who may write here. Nothing was changed; send it again.");
+      if (error instanceof NoAccess) return await refusal("denied", "You do not have the right to do this on this surface. Nothing was changed.");
+      if (isUnanswered(error)) return await refusal("busy", "Pi Roam does not say now who may do this here. Nothing was changed; send it again.");
       if (error instanceof Unreadable) return await refusal("unreadable", `${error.message} Nothing was changed.`);
       if (error instanceof ActEnded) return await refusal("busy", `This could not be saved: ${error.message}. Nothing was changed; send it again.`);
       if (isTextRefusal(error)) return await refusal("changed", `${error.message}. Nothing was changed; read the block again.`);
@@ -123,6 +155,21 @@ export function serveSurfaces<Rows>(host: ServerHost, rowsOf: (self: RowsSelf) =
       );
       return outcome.ok ? { ok: true, revision: outcome.revision, repeated: outcome.repeated, version: outcome.version } : outcome;
     },
+    save: async ({ session, reads }, may, ctx, write) => {
+      try {
+        return await answering(session, ctx, async () => {
+          const looked = reads === undefined ? [] : await store.read(session, ctx).then((surface) => callers(() => reads(surface)));
+          const named = looked.map(({ ref, slot }) => ({ session, ref, slot }));
+          return untilTaken(TRIES, async (alsoRead) => ({
+            ok: true as const,
+            value: await together([...named, ...alsoRead], [], ctx, (texts) =>
+              store.save(session, may, texts, (tx, rows, seen) => callers(() => write(tx, rows, seen)), ctx)),
+          }));
+        });
+      } catch (error) {
+        throw error instanceof Thrown ? error.error : error;
+      }
+    },
   };
 
   type Admitting = Pick<ServerSelf, "get" | "derive">;
@@ -131,7 +178,7 @@ export function serveSurfaces<Rows>(host: ServerHost, rowsOf: (self: RowsSelf) =
   host.serve(
     SurfaceDocument,
     ({ session }, principal, _admitted, self) => {
-      const { heads } = self.get(StoreObject, {});
+      const { heads } = self.get(Store, {});
       const mayEdit = mayLive(self, session, principal, "edit");
       return {
         live: self.derive([self.liveQuery(heads.of, { session }, { first: 1 })], ([{ rows }]) => revisionIn(rows[0]?.body)),

@@ -108,7 +108,7 @@ type Asked = Pick<Dispatch, "ref" | "page" | "thread" | "text">;
 /** What a run gets of its call: all it uses. */
 type RunCtx = Context & Pick<Ctx, "get">;
 /** The store's `self`, written out for `job` as server-host.ts says why. */
-export type RowStore = Pick<StoreSelf, "table" | "tx" | "registry"> & {
+type RowStore = Pick<StoreSelf, "table" | "tx" | "registry"> & {
   job<A, R, S>(
     definition: JobDefinition<A, R, S>,
     implementation: Pick<JobImplementation<A, R, S>, "finish"> & { readonly run: (args: A, ctx: RunCtx) => Promise<R> },

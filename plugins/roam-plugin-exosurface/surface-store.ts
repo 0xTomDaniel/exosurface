@@ -7,15 +7,24 @@
 import { isDeepStrictEqual } from "node:util";
 import {
   and,
+  type Context,
+  type Ctx,
   eq,
   gt,
   int,
   invalid,
+  type JobDefinition,
+  type JobHandle,
+  type JobImplementation,
   keyed,
   method,
+  type NamedQuery,
   obj,
   queries,
+  type QueriesMember,
   query,
+  type Static,
+  type StoreSelf,
   str,
   SessionId,
 } from "@earendil-works/pi-roam/v1";
@@ -33,7 +42,6 @@ import {
   type Surface,
   typed,
 } from "../roam-page-code/built/live-document.js";
-import type { RowStore } from "./dispatch.ts";
 import type { Author } from "./editor/exo-on-surface.ts";
 import { type Access, isYes } from "./may-live.ts";
 import { messages } from "./messages.ts";
@@ -46,8 +54,37 @@ import { LogSchema, nameOf, type Ran, StepMissed, type TextPlace, type TextsInHa
  * store's object holds for it. The caller checks them; this store never reads them.
  */
 export type Alongside<Rows> = (tx: ServerTx, rows: Rows) => void | Promise<void>;
-/** What a caller's row helpers are made from. */
-export type RowsSelf = RowStore;
+/** What a caller's save sees of the surface, in that very save. */
+interface SaveNow {
+  /** The whole surface, read when asked for. */
+  surface(): Promise<Surface>;
+  /**
+   * The words of one text, "" for one never stored. Those of a removed block are still there: whether a block is, the
+   * surface says. A text that is not in hand ends this run, and the save starts over with it.
+   */
+  words(ref: string, slot: string): string;
+}
+/**
+ * A caller's own writes with no operation, through `rows`, on its own tables only: `tx` would take others, and must not be
+ * given them. It may run more than once, and only the last run's rows are saved, so it does nothing else that lasts.
+ */
+export type CallersSave<Rows, T> = (tx: ServerTx, rows: Rows, now: SaveNow) => T | Promise<T>;
+/**
+ * What a caller's row helpers are made from: the store's `self`, with `job` written out for the reason server-host.ts gives.
+ * `tx` is for the caller's own work outside a save; within one, the save's is the only one.
+ */
+export type RowsSelf = Pick<StoreSelf, "table" | "queries" | "tx" | "registry"> & {
+  job<A, R, S>(
+    definition: JobDefinition<A, R, S>,
+    implementation: Pick<JobImplementation<A, R, S>, "finish"> & { readonly run: (args: A, ctx: Context & Pick<Ctx, "get">) => Promise<R> },
+  ): JobHandle<A, R, S>;
+};
+/** The queries of callers' tables that the plugin's other objects read live, by a name of the caller's, as `queries` declares them. */
+export type Live = Readonly<Record<string, QueriesMember>>;
+/** What `self.queries` makes for each: the callers' rows hold them as `live`. */
+export type LiveOf<L extends Live> = {
+  readonly [K in keyof L]: L[K] extends QueriesMember<infer Item, infer Args> ? { readonly [N in keyof Args]: NamedQuery<Static<Item>, Static<Args[N]>> } : never;
+};
 
 const Logs = surfacesPlugin.document("words-log", {
   schema: LogSchema,
@@ -89,16 +126,19 @@ const StoredTexts = surfacesPlugin.table("texts", {
   key: ["session", "ref", "slot"],
 });
 
-/** The object that owns them. Hold it before calling a `SurfaceStore`. */
-export const StoreObject = surfacesPlugin.local("surface-store", {
-  version: 1,
-  params: {},
-  members: {
-    logs: keyed(LogSchema), heads: queries(obj({ body: str() }), { of: obj({ session: SessionId }) }),
-    /** Takes away everything stored for a session's surface. Safe to repeat. #439 calls it when a session is removed. */
-    forget: method(obj({ session: SessionId })),
-  },
-});
+const members = {
+  logs: keyed(LogSchema),
+  heads: queries(obj({ body: str() }), { of: obj({ session: SessionId }) }),
+  /** Takes away everything stored for a session's surface. Safe to repeat. #439 calls it when a session is removed. */
+  forget: method(obj({ session: SessionId })),
+};
+/** The object that owns them, with what callers let others read `live`. Pi Roam knows it by its form: `serveSurfaces` gets the same `live`. */
+export const storeObject = <const L extends Live>(live: L) => surfacesPlugin.local("surface-store", { version: 1, params: {}, members: { ...members, ...live } });
+/**
+ * The plugin's own. Hold it before calling a `SurfaceStore`. A caller's live queries are a line here, and `serveSurfaces` is
+ * given the same; `self.liveQuery(self.get(StoreObject, {}).<name>.<query>, ...)` then reads them.
+ */
+export const StoreObject = storeObject({});
 
 const wordsIn = (session: SessionId, read: (place: TextPlace) => string) => (ref: string, slot: string) => read({ session, ref, slot });
 /** The document said no, or had taken this before: nothing is written, `outcome` is the answer. */
@@ -110,7 +150,7 @@ export class Answered<T> extends Error {
   }
 }
 export class Unreadable extends Error {}
-/** The caller may not write when the save is made. */
+/** The caller lacks the right a save needs when it is made. */
 export class NoAccess extends Error {}
 
 const refusedTyping = (key: "gone" | "mayNotWrite" | "unreadable", say: string) =>
@@ -120,6 +160,10 @@ type Done = Pick<Operation, "id" | "author" | "time">;
 export interface SurfaceStore<Rows> extends TextStore {
   /** A surface as saved. Throws `Unreadable`. */
   read(session: SessionId, ctx: ServerCtx): Promise<Surface>;
+  /** The surface's revision alone, however many blocks it has. Throws `Unreadable`. */
+  revision(session: SessionId, ctx: ServerCtx): Promise<number>;
+  /** Saves what `write` does, the texts it reads in hand, for someone who `may`. Throws `StepMissed`, `Unreadable` and what `write` throws. */
+  save<T>(session: SessionId, may: () => Access, texts: TextsInHand, write: CallersSave<Rows, T>, ctx: ServerCtx): Promise<T>;
   /** What `take` would answer now, before any text is touched, the texts it asks for and the whole texts it sets; the save rules on it again. */
   foresee(session: SessionId, operation: Operation, ctx: ServerCtx): Promise<{ readonly outcome: Outcome; readonly asks: readonly TextPlace[]; readonly sets: readonly TextWrite[] }>;
   /**
@@ -159,13 +203,13 @@ export function revisionIn(body: string | undefined): { readonly revision: numbe
   }
 }
 
-export function serveStore<Rows>(host: ServerHost, rowsOf: (self: RowsSelf) => Rows): SurfaceStore<Rows> {
+export function serveStore<Rows>(host: ServerHost, rowsOf: (self: RowsSelf) => Rows, Store: typeof StoreObject, liveOf: (rows: Rows) => object): SurfaceStore<Rows> {
   let current: Omit<SurfaceStore<Rows>, "logOf"> | undefined;
   const running = () => {
     if (current === undefined) throw new Error("exosurface.surfaces: the surface store is not running");
     return current;
   };
-  host.serve(StoreObject, (_params, self) => {
+  host.serve(Store, (_params, self) => {
     const logs = self.document(Logs);
     const snapshots = self.document(Snapshots);
     const heads = self.table(Heads);
@@ -262,11 +306,11 @@ export function serveStore<Rows>(host: ServerHost, rowsOf: (self: RowsSelf) => R
       return { outcome, asks };
     };
 
-    /** One save of someone who may write when it begins and still may when all of it is written. */
-    const saving = <T>(mayEdit: () => Access, ctx: ServerCtx, save: (tx: ServerTx) => Promise<T>) =>
+    /** One save of someone who has the right to it when it begins and still has it when all of it is written. */
+    const saving = <T>(may: () => Access, ctx: ServerCtx, save: (tx: ServerTx) => Promise<T>) =>
       self.tx(async (tx) => {
         const check = () => {
-          if (!isYes(mayEdit())) throw new NoAccess("the caller may not write here");
+          if (!isYes(may())) throw new NoAccess("the caller may not do this here");
         };
         check();
         const saved = await save(tx);
@@ -276,6 +320,25 @@ export function serveStore<Rows>(host: ServerHost, rowsOf: (self: RowsSelf) => R
 
     current = {
       read: (session, ctx) => self.tx((tx) => surfaceIn(tx, session), ctx),
+      revision: (session, ctx) => self.tx(async (tx) => headOf(await headIn(tx, session)), ctx),
+      save: (session, may, inHand, write, ctx) =>
+        saving(may, ctx, async (tx) => {
+          const read = wordsIn(session, await inHand.read(runIn(tx)));
+          const missed: StepMissed[] = [];
+          const words = (ref: string, slot: string) => {
+            try {
+              return read(ref, slot);
+            } catch (error) {
+              if (error instanceof StepMissed) missed.push(error);
+              throw error;
+            }
+          };
+          const value = await write(tx, callersRows, { surface: () => surfaceIn(tx, session), words });
+          // Also when `write` went on without the words.
+          const [miss] = missed;
+          if (miss !== undefined) throw miss;
+          return value;
+        }),
       foresee: (session, operation, ctx) =>
         self.tx(async (tx) => {
           const { outcome, asks } = await asking(session, (words) => rule(tx, session, operation, words));
@@ -349,6 +412,7 @@ export function serveStore<Rows>(host: ServerHost, rowsOf: (self: RowsSelf) => R
         return null;
       }, ctx);
     return {
+      ...liveOf(callersRows),
       logs,
       forget: ({ session }, ctx) => forget(session, ctx),
       heads: self.queries(
@@ -359,8 +423,10 @@ export function serveStore<Rows>(host: ServerHost, rowsOf: (self: RowsSelf) => R
     };
   });
   return {
-    logOf: (self, name) => self.get(StoreObject, {}).logs.at(name),
+    logOf: (self, name) => self.get(Store, {}).logs.at(name),
     read: async (...args) => running().read(...args),
+    revision: async (...args) => running().revision(...args),
+    save: async (...args) => running().save(...args),
     foresee: async (...args) => running().foresee(...args),
     foreseeFinish: async (...args) => running().foreseeFinish(...args),
     saveStep: async (...args) => running().saveStep(...args),

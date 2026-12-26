@@ -293,7 +293,7 @@ export async function together<R>(
 }
 type Writer = Parameters<Parameters<typeof Texts.writing>[4]>[0];
 
-/** Runs `use` again from its start while a step was missed, `tries` times at most, told which texts nobody had read. */
+/** Runs `use` again from its start while a step was missed, `tries` times at most, told which texts nobody had read. A text it is told of now is no lost try. */
 export async function untilTaken<R>(tries: number, use: (alsoRead: readonly TextPlace[]) => Promise<R>): Promise<R> {
   const missed: TextPlace[] = [];
   for (let left = tries; ; left--) {
@@ -301,8 +301,10 @@ export async function untilTaken<R>(tries: number, use: (alsoRead: readonly Text
       return await use(missed);
     } catch (error) {
       if (!(error instanceof StepMissed)) throw error;
-      if (error.place !== undefined) missed.push(error.place);
-      if (left <= 1) throw new ActEnded(`${error.message}, ${String(tries)} times`);
+      if (error.place !== undefined) {
+        missed.push(error.place);
+        left++;
+      } else if (left <= 1) throw new ActEnded(`${error.message}, ${String(tries)} times`);
     }
   }
 }
