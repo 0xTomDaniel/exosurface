@@ -13,7 +13,7 @@ import type { Author } from "./editor/exo-on-surface.ts";
 import { ActEnded } from "./joint-act.ts";
 import { type Access, isUnanswered, letIn, mayLive } from "./may-live.ts";
 import type { ServerCtx, ServerHost, ServerSelf } from "./server-host.ts";
-import { type Alongside, Answered, type CallersSave, type Live, type LiveOf, NoAccess, revisionIn, type RowsSelf, serveStore, storeObject, type StoreObject, Unreadable } from "./surface-store.ts";
+import { type Alongside, Answered, type CallersSave, type Holding, LIVE, type Live, NoAccess, revisionIn, type RowsSelf, type OwnStore, serveStore, storeObject, Unreadable } from "./surface-store.ts";
 import { isTextRefusal, logLoaded, nameOf, serveTexts, StepMissed, textFor, type TextPlace, type TextWrite, together, untilTaken } from "./surface-text.ts";
 
 /** `changed` is also said when the exact words are not there now. `busy`: it could not be saved in time; the same id may be sent again. */
@@ -95,13 +95,15 @@ async function callers<T>(use: () => T | Promise<T>): Promise<T> {
   }
 }
 
-/** `rowsOf` makes the caller's row helpers, which each `alongside` and `save` is given. With `live`, they hold its queries under that name. */
-export function serveSurfaces<Rows>(host: ServerHost, rowsOf: (self: RowsSelf) => Rows): Surfaces<Rows>;
-export function serveSurfaces<const L extends Live, Rows extends { readonly live: LiveOf<L> }>(host: ServerHost, rowsOf: (self: RowsSelf) => Rows, live: L): Surfaces<Rows>;
-export function serveSurfaces<Rows>(host: ServerHost, rowsOf: (self: RowsSelf) => Rows, live?: Live): Surfaces<Rows> {
-  // Its own members are the same whatever callers add.
-  const Store = storeObject(live ?? {}) as typeof StoreObject;
-  const store = serveStore(host, rowsOf, Store, (rows) => (live === undefined ? {} : (rows as { readonly live: object }).live));
+/**
+ * `rowsOf` makes the caller's row helpers, which each `alongside` and `save` is given. They hold the queries of `live` under that name: the plugin's own
+ * unless a test has a store of its own.
+ */
+export function serveSurfaces<Rows extends Holding<typeof LIVE>>(host: ServerHost, rowsOf: (self: RowsSelf) => Rows): Surfaces<Rows>;
+export function serveSurfaces<const L extends Live, Rows extends Holding<L>>(host: ServerHost, rowsOf: (self: RowsSelf) => Rows, live: L): Surfaces<Rows>;
+export function serveSurfaces<Rows>(host: ServerHost, rowsOf: (self: RowsSelf) => Rows, live: Live = LIVE): Surfaces<Rows> {
+  const Store = storeObject(live) as OwnStore;
+  const store = serveStore(host, rowsOf, Store, (rows) => (Object.keys(live).length === 0 ? {} : (rows as { readonly live: object }).live));
   serveTexts(host, store);
 
   /** Runs `use` for the caller; whatever ends it without a save becomes the answer they are told. */

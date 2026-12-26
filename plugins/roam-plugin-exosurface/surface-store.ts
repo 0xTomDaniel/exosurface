@@ -82,9 +82,11 @@ export type RowsSelf = Pick<StoreSelf, "table" | "queries" | "tx" | "registry"> 
 /** The queries of callers' tables that the plugin's other objects read live, by a name of the caller's, as `queries` declares them. */
 export type Live = Readonly<Record<string, QueriesMember>>;
 /** What `self.queries` makes for each: the callers' rows hold them as `live`. */
-export type LiveOf<L extends Live> = {
+type LiveOf<L extends Live> = {
   readonly [K in keyof L]: L[K] extends QueriesMember<infer Item, infer Args> ? { readonly [N in keyof Args]: NamedQuery<Static<Item>, Static<Args[N]>> } : never;
 };
+/** What a caller's rows must hold for `L`: nothing while it names no query. */
+export type Holding<L extends Live> = keyof L extends never ? unknown : { readonly live: LiveOf<L> };
 
 const Logs = surfacesPlugin.document("words-log", {
   schema: LogSchema,
@@ -126,19 +128,24 @@ const StoredTexts = surfacesPlugin.table("texts", {
   key: ["session", "ref", "slot"],
 });
 
+const params = {};
 const members = {
   logs: keyed(LogSchema),
   heads: queries(obj({ body: str() }), { of: obj({ session: SessionId }) }),
   /** Takes away everything stored for a session's surface. Safe to repeat. #439 calls it when a session is removed. */
   forget: method(obj({ session: SessionId })),
 };
-/** The object that owns them, with what callers let others read `live`. Pi Roam knows it by its form: `serveSurfaces` gets the same `live`. */
-export const storeObject = <const L extends Live>(live: L) => surfacesPlugin.local("surface-store", { version: 1, params: {}, members: { ...members, ...live } });
+/** The object that owns them, with what callers let others read `live`. Pi Roam knows it by its form, so who serves it and who reads it name the same `live`. */
+export const storeObject = <const L extends Live>(live: L) => surfacesPlugin.local("surface-store", { version: 1, params, members: { ...members, ...live } });
+/** Its own members, the same whatever callers add: all this file and surfaces.ts know of it. */
+export type OwnStore = ReturnType<typeof surfacesPlugin.local<"surface-store", typeof params, 1, typeof members>>;
 /**
- * The plugin's own. Hold it before calling a `SurfaceStore`. A caller's live queries are a line here, and `serveSurfaces` is
- * given the same; `self.liveQuery(self.get(StoreObject, {}).<name>.<query>, ...)` then reads them.
+ * The live queries of the plugin's own callers, a line each: `self.liveQuery(self.get(StoreObject, {}).<name>.<query>, ...)`
+ * reads one. The rows given to `serveSurfaces` must then hold it, or that call does not compile.
  */
-export const StoreObject = storeObject({});
+export const LIVE = {};
+/** The plugin's own. Hold it before calling a `SurfaceStore`. */
+export const StoreObject = storeObject(LIVE);
 
 const wordsIn = (session: SessionId, read: (place: TextPlace) => string) => (ref: string, slot: string) => read({ session, ref, slot });
 /** The document said no, or had taken this before: nothing is written, `outcome` is the answer. */
@@ -203,7 +210,7 @@ export function revisionIn(body: string | undefined): { readonly revision: numbe
   }
 }
 
-export function serveStore<Rows>(host: ServerHost, rowsOf: (self: RowsSelf) => Rows, Store: typeof StoreObject, liveOf: (rows: Rows) => object): SurfaceStore<Rows> {
+export function serveStore<Rows>(host: ServerHost, rowsOf: (self: RowsSelf) => Rows, Store: OwnStore, liveOf: (rows: Rows) => object): SurfaceStore<Rows> {
   let current: Omit<SurfaceStore<Rows>, "logOf"> | undefined;
   const running = () => {
     if (current === undefined) throw new Error("exosurface.surfaces: the surface store is not running");

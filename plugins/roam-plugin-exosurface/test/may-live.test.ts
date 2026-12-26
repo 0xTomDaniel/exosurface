@@ -40,7 +40,7 @@ const ended = new Promise<void>((done) => { end = done; });
 const roots: Promise<unknown>[] = [];
 before(async () => {
   kind = await kindServer(
-    { name: surfacesPlugin.name, root: fileURLToPath(new URL("./", import.meta.url)), server: defineFacet((host) => { surfaces = serveSurfaces(host, () => null); }) },
+    { name: surfacesPlugin.name, root: fileURLToPath(new URL("./", import.meta.url)), server: defineFacet((host) => { surfaces = serveSurfaces(host, () => null, {}); }) },
     SurfaceTextsKind,
     context,
     [{ name: "sessions", facet: answering }],
