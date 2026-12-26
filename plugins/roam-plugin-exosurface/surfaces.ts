@@ -2,20 +2,19 @@
 // `operate` with writes of their own, saved with the edit or not at all.
 import {
   allow,
-  constant,
   deny,
   type PiRoamPrincipal,
-  type ThingId,
-  type WorkspaceId,
+  type SessionId,
 } from "@earendil-works/pi-roam/v1";
-import { callerKey, callerOfPrincipal, Gives, thingServer } from "@earendil-works/pi-roam/v1/server";
+import { callerOfPrincipal } from "@earendil-works/pi-roam/v1/server";
 import type { Edit, Operation, Refusal } from "../bb-plugin-exosurface/legacy/surface/src/live-document.ts";
-import { SurfaceKind, SurfaceWords } from "./document-contract.ts";
+import { SurfaceDocument, SurfaceWords } from "./document-contract.ts";
 import type { Author } from "./editor/exo-on-surface.ts";
 import { ActEnded } from "./joint-act.ts";
+import { mayLive } from "./may-live.ts";
 import type { ServerCtx, ServerHost, ServerSelf } from "./server-host.ts";
-import { type Alongside, Answered, revisionIn, serveStore, StoreObject, Unreadable } from "./surface-store.ts";
-import { isTextRefusal, nameOf, serveTexts, textFor, Texts, type TextPlace, type TextWrite, together, untilTaken } from "./surface-text.ts";
+import { type Alongside, Answered, NoAccess, revisionIn, serveStore, StoreObject, Unreadable } from "./surface-store.ts";
+import { isTextRefusal, logLoaded, nameOf, serveTexts, textFor, type TextPlace, type TextWrite, together, untilTaken } from "./surface-text.ts";
 
 /** An edit as it is asked for: a new block names its texts with their first words. */
 type SurfaceEdit =
@@ -30,24 +29,27 @@ interface Taken {
   repeated: boolean;
 }
 interface Asked extends Pick<Operation, "id" | "seen" | "round" | "cause"> {
-  readonly surface: ThingId;
+  readonly session: SessionId;
   readonly edits: readonly SurfaceEdit[];
 }
+/** Whether the caller may edit the session at this moment, from an object that holds the answer: the save itself asks. */
+type MayNow = () => boolean;
 /** The caller of `ctx` is the author. Each answer that is not `ok` changed nothing, `alongside` included. */
 export interface Surfaces {
   /** Takes every edit with `alongside`, in one save, or none of it. The same author and id are taken once. */
-  operate(asked: Asked, ctx: ServerCtx, alongside?: Alongside): Promise<Taken | SurfaceRefusal>;
+  operate(asked: Asked, mayEdit: MayNow, ctx: ServerCtx, alongside?: Alongside): Promise<Taken | SurfaceRefusal>;
   /** Records one version of the surface now, or names the one it has. */
-  finish(asked: Pick<Asked, "surface" | "id">, ctx: ServerCtx): Promise<(Taken & { version: string | null }) | SurfaceRefusal>;
+  finish(asked: Pick<Asked, "session" | "id">, mayEdit: MayNow, ctx: ServerCtx): Promise<(Taken & { version: string | null }) | SurfaceRefusal>;
 }
 
-function authorOf(principal: PiRoamPrincipal | undefined): Author | undefined {
+/** Who writes: a person, or Exo as the worker of this very session. */
+function authorOf(principal: PiRoamPrincipal | undefined, session: SessionId): Author | undefined {
   if (principal?.kind === "person") return { kind: "person", person: principal.person, name: principal.name };
-  return principal?.kind === "worker" ? { kind: "exo", session: principal.session } : undefined;
+  return principal?.kind === "worker" && principal.session === session ? { kind: "exo", session: principal.session } : undefined;
 }
 
 /** The edits as the document takes them, and what each text gets: one entry a text, its edits in the order given. */
-function planned(surface: ThingId, asked: readonly SurfaceEdit[]): { edits: Edit[]; writes: TextWrite[] } | string {
+function planned(session: SessionId, asked: readonly SurfaceEdit[]): { edits: Edit[]; writes: TextWrite[] } | string {
   const replaced = new Map<string, { place: TextPlace; replace: { old: string; new: string }[] }>();
   const started: TextWrite[] = [];
   const edits: Edit[] = [];
@@ -55,14 +57,14 @@ function planned(surface: ThingId, asked: readonly SurfaceEdit[]): { edits: Edit
   for (const edit of asked) {
     if (edit.do === "insert") {
       const { ref, type, value, words, parent, before } = edit;
-      for (const [slot, start] of Object.entries(words)) if (start !== "") started.push({ place: { surface, ref, slot }, start });
+      for (const [slot, start] of Object.entries(words)) if (start !== "") started.push({ place: { session, ref, slot }, start });
       edits.push({ do: "insert", block: { ref, type, value, slots: Object.keys(words) }, parent, before });
       continue;
     }
     edits.push(edit);
     if (edit.do !== "text") continue;
     if (made.has(edit.ref)) return `The block ${edit.ref} is new in this operation: give it its words there. Nothing was changed.`;
-    const place = { surface, ref: edit.ref, slot: edit.slot ?? "" };
+    const place = { session, ref: edit.ref, slot: edit.slot ?? "" };
     const text = replaced.get(nameOf(place)) ?? { place, replace: [] };
     text.replace.push({ old: edit.old, new: edit.new });
     replaced.set(nameOf(place), text);
@@ -78,18 +80,19 @@ export function serveSurfaces(host: ServerHost): Surfaces {
   serveTexts(host, store);
 
   /** Runs `use` for the caller; whatever ends it without a save becomes the answer they are told. */
-  const answering = async <T>(surface: ThingId, ctx: ServerCtx, use: (author: Author) => Promise<T>): Promise<T | SurfaceRefusal> => {
+  const answering = async <T>(session: SessionId, ctx: ServerCtx, use: (author: Author) => Promise<T>): Promise<T | SurfaceRefusal> => {
     const held = await ctx.get(StoreObject, {});
     const refusal = async (code: SurfaceRefusal["code"], say: string): Promise<SurfaceRefusal> => {
-      const revision = code === "unreadable" ? 0 : (await store.read(surface, ctx)).revision;
+      const revision = code === "unreadable" ? 0 : (await store.read(session, ctx)).revision;
       return { ok: false, code, say, revision };
     };
     try {
-      const author = authorOf(ctx.principal);
+      const author = authorOf(ctx.principal, session);
       if (author === undefined) return await refusal("denied", "Only a person or Exo writes on a surface. Nothing was changed.");
       return await use(author);
     } catch (error) {
       if (error instanceof Answered) return error.outcome as T;
+      if (error instanceof NoAccess) return await refusal("denied", "You may not write on this surface. Nothing was changed.");
       if (error instanceof Unreadable) return await refusal("unreadable", `${error.message} Nothing was changed.`);
       if (error instanceof ActEnded) return await refusal("busy", `This could not be saved: ${error.message}. Nothing was changed; send it again.`);
       if (isTextRefusal(error)) return await refusal("changed", `${error.message}. Nothing was changed; read the block again.`);
@@ -101,44 +104,49 @@ export function serveSurfaces(host: ServerHost): Surfaces {
   const now = () => new Date().toISOString();
 
   const surfaces: Surfaces = {
-    operate: async ({ surface, edits: asked, ...rest }, ctx, alongside) => {
-      const outcome = await answering(surface, ctx, async (author) => {
-        const plan = planned(surface, asked);
-        if (typeof plan === "string") return { ok: false as const, code: "invalid" as const, say: plan, revision: (await store.read(surface, ctx)).revision };
+    operate: async ({ session, edits: asked, ...rest }, mayEdit, ctx, alongside) => {
+      const outcome = await answering(session, ctx, async (author) => {
+        const plan = planned(session, asked);
+        if (typeof plan === "string") return { ok: false as const, code: "invalid" as const, say: plan, revision: (await store.read(session, ctx)).revision };
         const operation = { ...rest, author, time: now(), edits: plan.edits };
         return untilTaken(TRIES, async (alsoRead) => {
-          const { outcome: foreseen, asks } = await store.foresee(surface, operation, ctx);
+          const { outcome: foreseen, asks } = await store.foresee(session, operation, ctx);
           if (!foreseen.ok || foreseen.save === null) return foreseen;
           // The words an act changes or judges by are read in the same save as it.
-          return together([...asks, ...alsoRead], plan.writes, ctx, (texts) => store.take(surface, operation, texts, alongside, ctx));
+          return together([...asks, ...alsoRead], plan.writes, ctx, (texts) => store.take(session, operation, texts, { mayEdit, alongside }, ctx));
         });
       });
       return outcome.ok ? { ok: true, revision: outcome.revision, repeated: outcome.repeated } : outcome;
     },
-    finish: async ({ surface, id }, ctx) => {
-      const outcome = await answering(surface, ctx, (author) =>
-        untilTaken(TRIES, async () => {
-          const { blocks } = await store.read(surface, ctx);
-          const reads = [...blocks.values()].flatMap(({ ref, slots }) => slots.map((slot) => ({ surface, ref, slot })));
-          return together(reads, [], ctx, (texts) => store.finish(surface, { id, author, time: now() }, texts, ctx));
+    finish: async ({ session, id }, mayEdit, ctx) => {
+      const outcome = await answering(session, ctx, (author) =>
+        untilTaken(TRIES, async (alsoRead) => {
+          const done = { id, author, time: now() };
+          const { outcome: foreseen, asks } = await store.foreseeFinish(session, done, ctx);
+          if (!foreseen.ok || foreseen.save === null) return foreseen;
+          return together([...asks, ...alsoRead], [], ctx, (texts) => store.finish(session, done, texts, { mayEdit }, ctx));
         }),
       );
       return outcome.ok ? { ok: true, revision: outcome.revision, repeated: outcome.repeated, version: outcome.version } : outcome;
     },
   };
 
-  thingServer(host, SurfaceKind, {
-    texts: [Texts],
-    implement: ({ thing, self }) => {
+  type Admitting = Pick<ServerSelf, "get" | "derive">;
+  const admit = ({ session }: { readonly session: SessionId }, principal: PiRoamPrincipal, self: Admitting) =>
+    self.derive([mayLive(self, session, principal, "read")], ([yes]) => (yes ? allow({}) : deny("exosurface: no access to this surface")));
+  host.serve(
+    SurfaceDocument,
+    ({ session }, principal, _admitted, self) => {
       const { heads } = self.get(StoreObject, {});
+      const mayEdit = mayLive(self, session, principal, "edit");
       return {
-        live: () => self.derive([self.liveQuery(heads.of, { surface: thing }, { first: 1 })], ([{ rows }]) => revisionIn(rows[0]?.body)),
-        operate: ({ id, seen, edits }, ctx) => surfaces.operate({ surface: thing, id, seen, edits: edits as SurfaceEdit[] }, ctx),
-        finish: ({ id }, ctx) => surfaces.finish({ surface: thing, id }, ctx),
-        version: async ({ id }, ctx) => (await store.version(thing, id, ctx)) as never,
+        live: self.derive([self.liveQuery(heads.of, { session }, { first: 1 })], ([{ rows }]) => revisionIn(rows[0]?.body)),
+        operate: ({ edits, ...rest }, ctx) => surfaces.operate({ ...rest, session, edits: edits as SurfaceEdit[] }, () => mayEdit.value, ctx),
+        finish: ({ id }, ctx) => surfaces.finish({ session, id }, () => mayEdit.value, ctx),
+        version: async ({ id }, ctx) => (await store.version(session, id, ctx)) as never,
         read: async (ctx) => {
           try {
-            const { revision, order, blocks } = await store.read(thing, ctx);
+            const { revision, order, blocks } = await store.read(session, ctx);
             return { ok: true, revision, blocks: order.flatMap((ref) => blocks.get(ref) ?? []) };
           } catch (error) {
             if (error instanceof Unreadable) return { ok: false, reason: error.message };
@@ -147,46 +155,20 @@ export function serveSurfaces(host: ServerHost): Surfaces {
         },
       };
     },
-    // Pi Roam does not know these texts are the surface's (surface-text.ts, bend A), so they go here.
-    deleted: async (thing, ctx) => {
-      const held = await ctx.get(StoreObject, {});
-      try {
-        await store.forget(thing, ctx);
-      } finally {
-        held.release();
-      }
-    },
-  });
-  serveWords(host);
-  return surfaces;
-}
-
-interface Place {
-  readonly workspace: WorkspaceId;
-  readonly surface: ThingId;
-}
-/** Serves each block's text to those who may read its surface; typing asks again, in the save itself, who may write. */
-function serveWords(host: ServerHost): void {
-  const mayRead = ({ workspace, surface }: Place, principal: PiRoamPrincipal, self: Pick<ServerSelf, "get" | "derive">) => {
-    const nobody = deny("exosurface.surfaces: no access to this surface");
-    if (principal.kind === "server") return constant(nobody);
-    return self.derive([answersFor(self, workspace, principal)], ([answers]) => (ticksOn(answers, surface).includes("look") ? allow({}) : nobody));
-  };
+    { admit },
+  );
   host.serve(
     SurfaceWords,
-    ({ workspace, surface, ref, slot }, principal, _admitted, self) => {
-      const answers = answersFor(self, workspace, principal);
-      return textFor(self, { surface, ref, slot }, callerOfPrincipal(principal), {
-        author: authorOf(principal),
-        mayWrite: () => ticksOn(answers.value, surface).includes("write"),
-      });
+    ({ session, ref, slot }, principal, _admitted, self) => {
+      const mayEdit = mayLive(self, session, principal, "edit");
+      return textFor(self, { session, ref, slot }, callerOfPrincipal(principal), { author: authorOf(principal, session), mayWrite: () => mayEdit.value });
     },
-    { admit: mayRead },
+    {
+      // Pi Roam's text reads its log as it starts, so nobody is let in before the log has loaded.
+      admit: (place, principal, self: Admitting) =>
+        self.derive([mayLive(self, place.session, principal, "read"), logLoaded(self, place)], ([yes]) =>
+          yes ? allow({}) : deny("exosurface: no access to this surface")),
+    },
   );
-}
-const answersFor = (self: Pick<ServerSelf, "get">, workspace: WorkspaceId, principal: PiRoamPrincipal) =>
-  self.get(Gives, { workspace, callerKey: callerKey(principal) }).answers;
-function ticksOn(answers: Readonly<Record<string, { readonly kind: string; readonly ticks: readonly string[] }>>, surface: ThingId): readonly string[] {
-  const answer = Object.hasOwn(answers, surface) ? answers[surface] : undefined;
-  return answer?.kind === SurfaceKind.name ? answer.ticks : [];
+  return surfaces;
 }

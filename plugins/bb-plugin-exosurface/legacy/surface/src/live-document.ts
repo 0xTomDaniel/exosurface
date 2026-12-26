@@ -47,7 +47,7 @@ export interface ChangedBlock {ref: Ref; was: Was | null; place: 'made' | 'moved
  * Row, one an operation taken, by its author's kind and `authorId`, and its id. `seen` is the revision its author saw.
  * `changed` has each block once, in the reading order before the act, then those it made in the order after it.
  */
-export interface OperationRow {author: Author; id: string; time: string; seen: number; revision: number; /** The revision of the act this one took back. */ undoes: number | null; version: string | null; round: string | null; cause: CauseId | null; changed: ChangedBlock[]}
+export interface OperationRow {author: Author; id: string; time: string; seen: number; revision: number; /** The revision of the act this one took back. */ undoes: number | null; version: string | null; /** Exo's run it was part of; null for a person's. */ round: number | null; cause: CauseId | null; changed: ChangedBlock[]}
 /** Row, one a version: written once. The complete surface as an A2UI 1.0 snapshot in Exo's catalog; keeps are not in it. */
 interface VersionRow {id: string; revision: number; author: Author; time: string; messages: object[]}
 
@@ -67,7 +67,7 @@ export type Edit =
   | {do: 'undo'; operation: string}
   | {do: 'keep'; ref: Ref; keep: 'words' | 'value' | null};
 /** All of `edits` or none. The author's side makes `id` and sends the same one on every retry; the host gives `time`. */
-export interface Operation {id: string; author: Author; time: string; seen: number; round?: string; cause?: CauseId; edits: readonly Edit[]}
+export interface Operation {id: string; author: Author; time: string; seen: number; /** Exo's always, a person's never: the id of the first transcript entry of Exo's run, which names it within the session. */ round?: number; cause?: CauseId; edits: readonly Edit[]}
 export interface Refusal {ok: false; code: Refused['code']; say: string; revision: number}
 /**
  * What an accepted operation saves: all of it in one commit, or none. `order` is null when it stays as it is;
@@ -271,9 +271,9 @@ export function typed(revision: number, block: Block | undefined, author: Author
 }
 
 /** How a block is written into a version; undefined while its kind has no final form yet. Plain text at the top has one. */
-function componentOf({ref, type, value, slots, parent}: Block, words: Words): object | undefined {
+function componentOf({ref, type, value, slots, parent}: Block): ((words: Words) => object) | undefined {
   const plain = type === 'text' && value['as'] === 'plain' && Object.keys(value).length === 1 && slots.join() === '' && parent === null;
-  return plain ? {id: ref, component: 'Text', text: words(ref, '')} : undefined;
+  return plain ? words => ({id: ref, component: 'Text', text: words(ref, '')}) : undefined;
 }
 
 /** Records the finished change `done.id`: one version of the surface now, or none when it has one or cannot have one yet. */
@@ -286,11 +286,11 @@ export function finish(surface: Surface, done: {id: string; author: Author; time
     const answer = (version: string | null, row: VersionRow | null): Finished =>
       ({ok: true, revision, repeated: false, version, save: {operation: {author, id, time, seen: revision, revision, undoes: null, version, round: null, cause: null, changed: []}, version: row}});
     if (known.recorded(name)) return answer(name, null);
-    const components = order.map(ref => { const block = blocks.get(ref); return block && componentOf(block, words); });
+    const components = order.map(ref => { const block = blocks.get(ref); return block && componentOf(block); });
     if (components.includes(undefined)) return answer(null, null);
     const messages = [
       {version: A2UI_VERSION, createSurface: {surfaceId: done.surface, catalogId: EXO_CATALOG}},
-      {version: A2UI_VERSION, updateComponents: {surfaceId: done.surface, components: [{id: 'root', component: 'Column', children: [...order]}, ...components.flatMap(component => component ?? [])]}},
+      {version: A2UI_VERSION, updateComponents: {surfaceId: done.surface, components: [{id: 'root', component: 'Column', children: [...order]}, ...components.flatMap(component => component?.(words) ?? [])]}},
       {version: A2UI_VERSION, updateDataModel: {surfaceId: done.surface, path: '/', value: {}}},
     ];
     try { checkPageMessages(messages); } catch (error) { throw new Refused('invalid', error instanceof Error ? error.message : String(error)); }

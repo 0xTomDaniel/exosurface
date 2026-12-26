@@ -154,7 +154,7 @@ void test('rule: an operation is kept with what every block it changed was befor
   const host = surface('bullet');
   assert.ok(host.act(ann, line('a1', null, 'a'), {do: 'value', ref: 'b', field: 'tone', value: 'calm'}, line('d')).ok);
   host.words.set('a1 ', 'Socks');
-  const taken = host.take({id: 'act', author: exo, seen: 1, round: 'r1', cause: 'c1', edits: [
+  const taken = host.take({id: 'act', author: exo, seen: 1, round: 4, cause: 'c1', edits: [
     {do: 'text', ref: 'b', old: 'taxi', new: 'train'}, {do: 'text', ref: 'b', old: 'train', new: 'bus'}, {do: 'value', ref: 'b', field: 'tone', value: 'loud'}, {do: 'keep', ref: 'b', keep: 'words'},
     line('c', 'b'), {do: 'remove', ref: 'a'}, {do: 'value', ref: 'd', field: 'tone', value: 'loud'},
   ]});
@@ -162,7 +162,7 @@ void test('rule: an operation is kept with what every block it changed was befor
   const was = (words: string | null, value: object, parent: string | null, before: string | null, at: number) => ({type: 'text', value, slots: [''], words: words === null ? {} : {'': words}, keep: null, priority: null, parent, before, author: ann, changedBy: ann, at, changedBefore: null, moves: []});
   const untouched = {how: null, slots: [], fields: [], keep: false, priority: false};
   assert.deepEqual(host.read().blocks.get('c')?.moves, []);
-  assert.deepEqual(host.before(exo, 'act'), {author: exo, id: 'act', time: TIME, seen: 1, revision: 3, undoes: null, version: null, round: 'r1', cause: 'c1', changed: [
+  assert.deepEqual(host.before(exo, 'act'), {author: exo, id: 'act', time: TIME, seen: 1, revision: 3, undoes: null, version: null, round: 4, cause: 'c1', changed: [
     {ref: 'a', was: was('Pack bags', {as: 'bullet'}, null, 'b', 1), place: 'removed', ...untouched, how: 'removed'},
     {ref: 'a1', was: was('Socks', {as: 'plain'}, 'a', null, 2), place: 'removed', ...untouched, how: 'removed'},
     {ref: 'b', was: was('Book taxi', {as: 'plain', tone: 'calm'}, null, 'd', 2), place: null, how: null, slots: [''], fields: ['tone'], keep: true, priority: false},
@@ -210,6 +210,8 @@ void test('rule: a surface whose final form cannot be written yet still finishes
   ] satisfies Edit[][]) {
     const host = surface();
     assert.ok(host.act(ann, ...edits).ok);
+    const unread = finish(host.read(), {id: 'done', author: ann, time: TIME, surface: 's1'}, {before: null, recorded: () => false}, () => assert.fail('no text is read for a version that cannot be written'));
+    assert.deepEqual([unread.ok, unread.ok && unread.version], [true, null]);
     const outcome = host.finish(ann, 'done');
     assert.deepEqual([outcome.ok, outcome.ok && outcome.version, host.versions.size], [true, null, 0]);
     assert.deepEqual(host.finish(ann, 'done'), {ok: true, revision: 2, repeated: true, version: null, save: null});

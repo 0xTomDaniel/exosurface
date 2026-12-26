@@ -3,7 +3,6 @@
 import {
   arr,
   bool,
-  editor,
   int,
   lit,
   map,
@@ -12,16 +11,12 @@ import {
   obj,
   oneOf,
   opt,
-  participant,
   Server,
+  SessionId,
   str,
-  ThingId,
   union,
   unknown,
-  viewer,
-  WorkspaceId,
 } from "@earendil-works/pi-roam/v1";
-import { messages } from "./messages.ts";
 import { surfacesPlugin } from "./plugin.ts";
 
 const Author = union([obj({ kind: lit("person"), person: str(), name: str() }), obj({ kind: lit("exo"), session: str() })]);
@@ -67,17 +62,24 @@ const Refusal = obj({
 });
 const Taken = { ok: lit(true), revision: int({ min: 0 }), repeated: bool() };
 
-export const SurfaceKind = surfacesPlugin.thing("surface", {
+/** The live document of a session's surface, which has no other id than the session's. Reading it, and writing it, asks who may. */
+export const SurfaceDocument = surfacesPlugin.remote("surface-document", {
   version: 1,
-  make: { atLeast: editor },
+  params: { session: SessionId },
+  hostAddress: () => Server(),
+  /** Who may read the session may hold it (surfaces.ts). */
+  admission: obj({}),
   state: {
     /** The working revision, and why the saved work cannot be read (null when it can). */
     live: obj({ revision: int({ min: 0 }), problem: nullable(str()) }),
   },
   methods: {
-    /** Takes every edit or none, once for each `id`: a retry sends the same one. */
+    /**
+     * Takes every edit or none, once for each `id`: a retry sends the same one. `round` names Exo's run within the session,
+     * for operations of Exo's only; `cause` is what the operation answers.
+     */
     operate: method(
-      obj({ id: str({ min: 1 }), seen: int({ min: 0 }), edits: arr(Edit, { min: 1 }) }),
+      obj({ id: str({ min: 1 }), seen: int({ min: 0 }), round: opt(int({ min: 0 })), cause: opt(str()), edits: arr(Edit, { min: 1 }) }),
       union([obj(Taken), Refusal]),
     ),
     /** Records the finished change as one immutable version; null while it holds a block with no final form yet. */
@@ -90,10 +92,6 @@ export const SurfaceKind = surfacesPlugin.thing("surface", {
     /** The surface now. */
     read: method(undefined, Surface),
   },
-  ticks: {
-    look: { label: messages.message("look"), gives: ["live", "read", "version"], atLeast: viewer },
-    write: { label: messages.message("write"), gives: ["look", "operate", "finish"], atLeast: participant },
-  },
 });
 
 /** The members of a block's shared text. */
@@ -102,11 +100,14 @@ export const Words = surfacesPlugin.text("words");
 /** One text of one block, as an editor holds it: Roam's own collaborative text, saved by our store. */
 export const SurfaceWords = surfacesPlugin.remote("block-words", {
   version: 1,
-  params: { workspace: WorkspaceId, surface: ThingId, ref: str(), slot: str() },
+  params: { session: SessionId, ref: str(), slot: str() },
   hostAddress: () => Server(),
-  /** Who may read the surface may hold its texts (surfaces.ts). */
+  /** Who may read the session may hold its texts (surfaces.ts). */
   admission: obj({}),
   state: { ...Words.state },
   methods: { ...Words.methods },
   events: { ...Words.events },
 });
+
+/** Serves the texts and nothing else (surface-text.ts, use 4): no one makes, sees, opens or is granted a thing of it. */
+export const SurfaceTextsKind = surfacesPlugin.thing("surface-texts", { version: 1, ticks: {} });

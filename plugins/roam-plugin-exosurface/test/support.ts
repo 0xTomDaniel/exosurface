@@ -1,9 +1,11 @@
 // A surface on Pi Roam's own offline test server, for this package's tests and its demo: real store, real texts, real
 // restarts, no network. #436's screen tests can stand on it.
 import { randomUUID } from "node:crypto";
-import { BACKGROUND_CONTEXT as context, type PiRoamPrincipal, type SessionId, type ThingId } from "@earendil-works/pi-roam/v1";
-import { ids, person, type TestServer, thingsStore } from "@earendil-works/pi-roam/v1/testing";
-import { SurfaceKind, SurfaceWords } from "../document-contract.ts";
+import { BACKGROUND_CONTEXT as context, type PiRoamPrincipal, type SessionId, sessionOf } from "@earendil-works/pi-roam/v1";
+import { person, type TestServer, thingsStore } from "@earendil-works/pi-roam/v1/testing";
+import { makeWorkspace, Things } from "@earendil-works/pi-roam/v1/server";
+import { SessionWorkspace } from "@earendil-works/pi-roam/v1/sessions";
+import { SurfaceDocument, SurfaceWords } from "../document-contract.ts";
 
 export { startServer } from "./start-server.ts";
 
@@ -15,31 +17,32 @@ export async function personAt(server: Server, name: string) {
   return person(server, { name, in: [(await thingsStore(server.host, context)).pi] }, context);
 }
 
-/** A new surface in Pi's workspace that `by` made and session `s1`'s Exo may write on. */
-export async function newSurface(server: Server, by: Awaited<ReturnType<typeof personAt>>) {
-  const things = await thingsStore(server.host, context);
-  const made: unknown = await things.make(
-    { workspace: things.pi, kind: SurfaceKind.name, name: "Trip", input: {}, by: { kind: "person", person: by.person } },
+/** The surface of a new session that `by` made in Pi's workspace, shared with those who are there unless told otherwise. */
+export async function newSurface(server: Server, by: Awaited<ReturnType<typeof personAt>>, input: { readonly shared: boolean } = { shared: true }): Promise<SessionId> {
+  const { pi } = await thingsStore(server.host, context);
+  const { workspace } = await server.host.root(
+    async (ctx) =>
+      makeWorkspace(
+        await ctx.get(Things, {}),
+        SessionWorkspace,
+        { workspace: pi, name: "Trip", input, by: { kind: "person", person: by.person } },
+        ctx,
+      ),
     context,
   );
-  const surface = (typeof made === "string" ? made : (made as { thing: string }).thing) as ThingId;
-  await things.setRole(
-    { workspace: things.pi, thing: surface, party: { kind: "agent", session: EXO.session }, role: "editor", source: { kind: "person", person: by.person }, by: { kind: "person", person: by.person } },
-    context,
-  );
-  return surface;
+  return sessionOf(workspace);
 }
-export const EXO = { kind: "worker", session: ids.session("s1") } as const satisfies { kind: "worker"; session: SessionId };
+/** Exo, as the worker of `session`. */
+export const exoOf = (session: SessionId) => ({ kind: "worker", session }) as const;
 
 /** One caller's client: the surface, and the texts of its blocks. */
-export async function clientOf(server: Server, who: PiRoamPrincipal, surface: ThingId) {
-  const workspace = (await thingsStore(server.host, context)).pi;
+export async function clientOf(server: Server, who: PiRoamPrincipal, session: SessionId) {
   const host = await server.client(who, context);
-  const held = await host.get(SurfaceKind.contract, { workspace, thing: surface }, context);
+  const held = await host.get(SurfaceDocument, { session }, context);
   const { operate, finish, version, live, read } = held;
-  if (operate === undefined || finish === undefined || version === undefined || live === undefined || read === undefined)
-    throw new Error("this caller was not given the whole surface");
   type Edits = Parameters<typeof operate>[0]["edits"];
+  // Exo names its run with every operation.
+  const by = who.kind === "worker" ? { round: 7, cause: "asked" } : {};
   return {
     live,
     /** The surface as saved now. */
@@ -50,11 +53,11 @@ export async function clientOf(server: Server, who: PiRoamPrincipal, surface: Th
     },
     release: () => { held.release(); },
     /** Takes `edits` under a new id. */
-    act: (...edits: Edits) => operate({ id: randomUUID(), seen: live.value.revision, edits }, context),
-    operate: (id: string, ...edits: Edits) => operate({ id, seen: live.value.revision, edits }, context),
+    act: (...edits: Edits) => operate({ id: randomUUID(), seen: live.value.revision, ...by, edits }, context),
+    operate: (id: string, ...edits: Edits) => operate({ id, seen: live.value.revision, ...by, edits }, context),
     finish: (id: string) => finish({ id }, context),
     version: (id: string) => version({ id }, context),
-    text: async (ref: string, slot = "") => textOf(await host.get(SurfaceWords, { workspace, surface, ref, slot }, context)),
+    text: async (ref: string, slot = "") => textOf(await host.get(SurfaceWords, { session, ref, slot }, context)),
   };
 }
 

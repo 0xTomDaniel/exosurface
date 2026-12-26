@@ -5,8 +5,9 @@ import { after, before, it } from "node:test";
 import { BACKGROUND_CONTEXT as context, until } from "@earendil-works/pi-roam/v1";
 import { person, refused, type TestServer, thingsStore, within } from "@earendil-works/pi-roam/v1/testing";
 import { SurfaceWords } from "../document-contract.ts";
+import { StoreObject } from "../surface-store.ts";
 import { storedRows } from "./stored.ts";
-import { clientOf, EXO, newSurface, personAt, startServer } from "./support.ts";
+import { clientOf, exoOf, newSurface, personAt, startServer } from "./support.ts";
 
 let server: TestServer;
 let ann: Awaited<ReturnType<typeof personAt>>;
@@ -22,7 +23,7 @@ async function lines(...words: string[]) {
   const surface = await newSurface(server, ann);
   const mine = await clientOf(server, ann, surface);
   assert.deepEqual(await mine.act(...words.map((text, n) => line(`b${String(n + 1)}`, text))), { ok: true, revision: 1, repeated: false });
-  return { surface, mine, exo: await clientOf(server, EXO, surface) };
+  return { surface, mine, exo: await clientOf(server, exoOf(surface), surface) };
 }
 /** The revision and the order as saved. */
 const state = async (client: Client) => {
@@ -93,12 +94,21 @@ void it("rule: the same operation or batch sent again changes nothing, also afte
 
   server = await server.restart(context);
   const again = await clientOf(server, ann, surface);
-  assert.deepEqual(await (await clientOf(server, EXO, surface)).operate("once", edit), { ok: true, revision: 2, repeated: true });
+  assert.deepEqual(await (await clientOf(server, exoOf(surface), surface)).operate("once", edit), { ok: true, revision: 2, repeated: true });
   assert.deepEqual(await again.finish("done"), { ok: true, revision: 3, repeated: true, version: id });
   assert.deepEqual(await again.read(), live);
   assert.deepEqual([live.revision, live.blocks.map(({ ref }) => ref)], [4, ["b1", "b2"]]);
   assert.deepEqual(await read(again, "b1", "b2"), ["Pack the bags", "> really Book taxi"]);
   assert.deepEqual(await again.version(id), version);
+});
+
+void it("rule: a text opened first thing after a restart, before its saved log has loaded, opens with its words", async () => {
+  const { surface } = await lines("one", "two", "three");
+  server = await server.restart(context);
+  const again = await clientOf(server, ann, surface);
+  assert.deepEqual(await read(again, "b1", "b2", "b3"), ["one", "two", "three"]);
+  await (await (await again.text("b2")).typist()).type("> ");
+  assert.deepEqual(await read(again, "b2"), ["> two"]);
 });
 
 void it("rule: an operation over several texts is one save: both or neither, and one text may be changed twice", async () => {
@@ -169,7 +179,7 @@ void it("rule: only those who may read a surface read its words, and only those 
   const things = await thingsStore(server.host, context);
   const viewer = await person(server, { name: "Vic", in: [things.pi], role: "viewer" }, context);
   const stranger = await person(server, { name: "Sam" }, context);
-  const client = async (who: typeof viewer) => (await server.client(who, context)).get(SurfaceWords, { workspace: things.pi, surface, ref: "b1", slot: "" }, context);
+  const client = async (who: typeof viewer) => (await server.client(who, context)).get(SurfaceWords, { session: surface, ref: "b1", slot: "" }, context);
   await assert.rejects(client(stranger), /access/);
   const held = await client(viewer);
   const { client: number, snapshot } = await held.wordsOpen({}, context);
@@ -178,14 +188,11 @@ void it("rule: only those who may read a surface read its words, and only those 
   assert.equal((await state(mine)).revision, 1);
 });
 
-void it("rule: a removed surface leaves none of its texts, versions or work behind", async () => {
+void it("rule: a forgotten surface leaves none of its texts, versions or work behind", async () => {
   const { surface, mine } = await lines("private words");
   assert.ok((await mine.finish("done")).ok);
-  const things = await thingsStore(server.host, context);
   assert.ok(storedRows(server.dataDir, surface).size >= 7);
-  await things.remove({ workspace: things.pi, thing: surface }, context);
-  const by = Date.now() + 20_000;
-  while (storedRows(server.dataDir, surface).size > 0 && Date.now() < by) await new Promise((done) => setTimeout(done, 50));
+  await server.host.root(async (ctx) => (await ctx.get(StoreObject, {})).forget({ session: surface }, ctx), context);
   assert.deepEqual([...storedRows(server.dataDir, surface).keys()], []);
 });
 
@@ -203,8 +210,8 @@ void it("rule: a round of Exo's is read back whole after a restart: each block i
   const was = (words: object, value: object, before: string | null, at: number) =>
     ({ type: "text", value, slots: [""], words, keep: null, priority: null, parent: null, before, author: by, changedBy: by, at, changedBefore: null, moves: [] });
   const only = { place: null, how: null, slots: [], fields: [], keep: false, priority: false };
-  const { changed, author, revision, seen } = saved("operations", " round");
-  assert.deepEqual([author, revision, seen], [{ kind: "exo", session: EXO.session }, 3, 2]);
+  const { changed, author, revision, seen, round, cause } = saved("operations", " round");
+  assert.deepEqual([author, revision, seen, round, cause], [{ kind: "exo", session: surface }, 3, 2, 7, "asked"]);
   assert.deepEqual(changed, [
     { ref: "b1", was: was({ "": "Pack bags" }, { as: "plain" }, "b2", 1), ...only, slots: [""] },
     { ref: "b2", was: was({}, { as: "plain", tone: "calm" }, "b3", 2), ...only, fields: ["tone"] },
@@ -212,5 +219,5 @@ void it("rule: a round of Exo's is read back whole after a restart: each block i
     { ref: "b4", was: null, ...only, place: "made" },
   ]);
   const gone = saved("removed", " b3");
-  assert.deepEqual([gone["how"], gone["was"], gone["by"], gone["operation"], gone["root"]], ["removed", was({ "": "Old line" }, { as: "plain" }, null, 1), { kind: "exo", session: EXO.session }, "round", "b3"]);
+  assert.deepEqual([gone["how"], gone["was"], gone["by"], gone["operation"], gone["root"]], ["removed", was({ "": "Old line" }, { as: "plain" }, null, 1), { kind: "exo", session: surface }, "round", "b3"]);
 });

@@ -1,11 +1,17 @@
-// THE ONE FILE that leans on what Pi Roam 1.11.0 does and its documentation does not promise. Both uses were accepted for
-// #425 with Pi Roam pinned at exactly 1.11.0; `test/roam-contract.test.ts` fails when an update changes either.
-//
-// A. A text's source is told the thing it belongs to, never the text's key. So a block's text gets a name of our own in
-//    the thing's place (`nameOf`) and no key. Pi Roam therefore cannot retire these texts with their surface: our store does.
-// B. A source must hand over the text's live log as something only an object can make, and a source is no object. So a
-//    small object of ours (`Pin`) holds the log and is always started before the text that needs it. Without one the text
-//    refuses to start. It never falls back to Pi Roam's own store, which would save words without asking Keep.
+// THE ONE FILE that leans on what Pi Roam 1.11.0 does and its documentation does not promise, accepted for #425 with Pi Roam
+// pinned at exactly 1.11.0. Every such use, with where Pi Roam does it (dist/src/) and the test that fails when an update
+// changes it. After an update all of them are checked again; none is worked around here.
+// 1. A text's own name in the thing's place. A source is told its thing, never the text's key, so a block's text goes by a
+//    name of ours (`nameOf`) and no key; our store takes the texts away, Pi Roam cannot.
+//    things/thing-text.js (makeOwner); test/roam-contract.test.ts, "a source is told ..."
+// 2. The text's log held by an object of ours. A source must hand over a live log, which only an object can make. `Pin` holds
+//    it, started before the text; without one the text refuses to start. It never falls back to Pi Roam's own store, which
+//    would save words without asking Keep. things/text-source.js (documentSource); the same test.
+// 3. An edit of nothing first, then the words as the text's next single step, under one hold of the text: the first makes the
+//    author a client, so the second is one step, run once, in our save. things/thing-text.js (serverEdit); the same test.
+// 4. A kind nobody can make (`SurfaceTextsKind`). Only `thingServer` serves a text's owner, for a kind of the plugin's.
+//    things/thing-server.js:36; no test guards it yet.
+// 5. SessionRemoved, to take a deleted session's texts away: comes with #439.
 //
 // Words are Pi Roam's work: its merge, its ids, its folds. This file only decides which save each of its steps joins.
 import {
@@ -14,14 +20,15 @@ import {
   int,
   invalid,
   isChordError,
+  lit,
   obj,
   str,
-  ThingId,
+  SessionId,
   tuple,
   type Watchable,
 } from "@earendil-works/pi-roam/v1";
-import { callerOfPrincipal, documentSource, type TextStoreHandle } from "@earendil-works/pi-roam/v1/server";
-import { SurfaceKind, Words } from "./document-contract.ts";
+import { callerOfPrincipal, documentSource, type TextStoreHandle, thingServer } from "@earendil-works/pi-roam/v1/server";
+import { SurfaceTextsKind, Words } from "./document-contract.ts";
 import type { Author } from "./editor/exo-on-surface.ts";
 import { ActEnded, JointAct } from "./joint-act.ts";
 import { messages } from "./messages.ts";
@@ -30,7 +37,7 @@ import type { ServerCtx, ServerHost, ServerSelf } from "./server-host.ts";
 
 /** One text: a block's main words (`slot` ""), or another of its texts. */
 export interface TextPlace {
-  readonly surface: ThingId;
+  readonly session: SessionId;
   readonly ref: string;
   readonly slot: string;
 }
@@ -72,15 +79,15 @@ export const WordsSchema = obj({
   members: arr(tuple([int(), str(), int(), int()])),
 });
 
-/** Bend A: the name a text goes by inside Pi Roam. Every part is escaped, so two texts never share one. */
-export const nameOf = ({ surface, ref, slot }: TextPlace): string => [surface, ref, slot].map(encodeURIComponent).join("/");
-const asThing = (place: TextPlace) => nameOf(place) as ThingId;
+/** Use 1: the name a text goes by inside Pi Roam. Every part is escaped, so two texts never share one. */
+export const nameOf = ({ session, ref, slot }: TextPlace): string => [session, ref, slot].map(encodeURIComponent).join("/");
+const asThing = (place: TextPlace) => nameOf(place) as Parameters<typeof Texts.start>[0];
 
-/** Bend B: holds one text's log for as long as someone needs the text. */
+/** Use 2: holds one text's log for as long as someone needs the text. */
 const Pin = surfacesPlugin.local("text-pin", {
   version: 1,
-  params: { surface: ThingId, ref: str(), slot: str() },
-  members: { log: LogSchema },
+  params: { session: SessionId, ref: str(), slot: str() },
+  members: { log: LogSchema, loaded: lit(true) },
 });
 interface Pinned {
   readonly place: TextPlace;
@@ -115,7 +122,7 @@ const partOf = (as: "read" | "write", name: string) => `${as} ${name}`;
 const notSaved = (why: string) => invalid("args", `exosurface.surfaces: ${why}`, { message: messages.message("notSaved") });
 
 /** Every block's text: Pi Roam's collaborative text on our store. */
-export const Texts = surfacesPlugin.textServer(SurfaceKind as never, Words, {
+const Texts = surfacesPlugin.textServer(SurfaceTextsKind, Words, {
   source: ({ thing: name }: { readonly thing: string }) => {
     const pin = pinned.get(name);
     if (pin === undefined) throw notSaved(`the text ${name} has no log of ours, so it cannot be saved under Keep`);
@@ -131,9 +138,10 @@ export const Texts = surfacesPlugin.textServer(SurfaceKind as never, Words, {
   },
 });
 
-/** Puts the texts on `under`, for as long as this plugin runs. */
+/** Serves the texts on `under`, for as long as this plugin runs. */
 export function serveTexts(host: ServerHost, under: TextStore): void {
   store = under;
+  thingServer(host, SurfaceTextsKind, { texts: [Texts], implement: () => ({}) });
   host.serve(Pin, (place, self) => {
     const name = nameOf(place);
     const pin = { place, log: under.logOf(self, name) };
@@ -144,9 +152,12 @@ export function serveTexts(host: ServerHost, under: TextStore): void {
         if (pinned.get(name) === pin) pinned.delete(name);
       },
     );
-    return { log: pin.log };
+    return { log: pin.log, loaded: self.derive([pin.log], () => true as const) };
   });
 }
+
+/** Has a value once a text's log is loaded and held: what the text must wait for. */
+export const logLoaded = (self: Pick<ServerSelf, "get">, place: TextPlace) => self.get(Pin, place).loaded;
 
 /** One text for one caller's page: Pi Roam's own members, each batch saved with who typed it. */
 export function textFor(self: ServerSelf, place: TextPlace, caller: Caller, typist: Typist) {

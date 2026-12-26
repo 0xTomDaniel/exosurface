@@ -5,8 +5,7 @@ export const messages = surfacesPlugin.messages({
   en: {
     surface: "Surface",
     noAccess: "You do not have access to this surface.",
-    look: "Read",
-    write: "Write",
+    surfaceTexts: "Exosurface: text of surfaces (internal)",
     gone: "This block was removed.",
     mayNotWrite: "You may not write on this surface.",
     unreadable: "This surface's saved work cannot be read.",
