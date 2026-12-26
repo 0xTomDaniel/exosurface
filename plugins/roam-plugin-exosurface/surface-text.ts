@@ -1,0 +1,295 @@
+// THE ONE FILE that leans on what Pi Roam 1.11.0 does and its documentation does not promise, accepted for #425 with Pi Roam
+// pinned at exactly 1.11.0. Every such use, with where Pi Roam does it (dist/src/) and the test that fails when an update
+// changes it. After an update all of them are checked again; none is worked around here.
+// 1. A text's own name in the thing's place. A source is told its thing, never the text's key, so a block's text goes by a
+//    name of ours (`nameOf`) and no key; our store takes the texts away, Pi Roam cannot.
+//    things/thing-text.js (makeOwner); test/roam-contract.test.ts, "a source is told ..."
+// 2. The text's log held by an object of ours. A source must hand over a live log, which only an object can make. `Pin` holds
+//    it, started before the text; without one the text refuses to start. It never falls back to Pi Roam's own store, which
+//    would save words without asking Keep. things/text-source.js (documentSource); the same test.
+// 3. An edit of nothing first, then the words as the text's next single step, under one hold of the text: the first makes the
+//    author a client, so the second is one step, run once, in our save. things/thing-text.js (serverEdit); the same test.
+// 4. A kind nobody can make (`SurfaceTextsKind`). Only `thingServer` serves a text's owner, for a kind of the plugin's.
+//    things/thing-server.js:36; no test guards it yet.
+// 5. SessionRemoved, to take a deleted session's texts away: comes with #439.
+//
+// Words are Pi Roam's work: its merge, its ids, its folds. This file only decides which save each of its steps joins.
+import {
+  arr,
+  type Caller,
+  int,
+  invalid,
+  isChordError,
+  lit,
+  obj,
+  str,
+  SessionId,
+  tuple,
+  type Watchable,
+} from "@earendil-works/pi-roam/v1";
+import { callerOfPrincipal, documentSource, type TextStoreHandle, thingServer } from "@earendil-works/pi-roam/v1/server";
+import { SurfaceTextsKind, Words } from "./document-contract.ts";
+import type { Author } from "./editor/exo-on-surface.ts";
+import { ActEnded, JointAct } from "./joint-act.ts";
+import { messages } from "./messages.ts";
+import { surfacesPlugin } from "./plugin.ts";
+import type { ServerCtx, ServerHost, ServerSelf } from "./server-host.ts";
+
+/** One text: a block's main words (`slot` ""), or another of its texts. */
+export interface TextPlace {
+  readonly session: SessionId;
+  readonly ref: string;
+  readonly slot: string;
+}
+type Change = TextStoreHandle["change"];
+type StepFn = Parameters<Change>[0];
+type StoredLog = Parameters<StepFn>[0];
+
+/** One step Pi Roam wants saved on a text. It is run exactly once, inside the save. */
+export interface TextStep {
+  readonly place: TextPlace;
+  readonly run: StepFn;
+}
+/** Who types, as our own page object authenticated them, and whether they still may when the save is made. */
+export interface Typist {
+  readonly author: Author | undefined;
+  readonly mayWrite: () => boolean;
+}
+/** The store under the texts. */
+export interface TextStore {
+  /** The live log of a text, held by `self` for as long as it lives. */
+  logOf(self: ServerSelf, name: string): Watchable<StoredLog>;
+  /** Saves one step of typing, opening, leaving or folding. */
+  saveStep(step: TextStep, typist: Typist | undefined, ctx: ServerCtx): Promise<unknown>;
+}
+
+/** What Pi Roam keeps of a text (`StoredSnapshot`): its form is Pi Roam's. */
+export const LogSchema = Words.state.words;
+export const WordsSchema = obj({
+  lineage: str(),
+  counter: int(),
+  clients: int(),
+  text: str(),
+  ids: obj({
+    bunchIds: arr(str()),
+    signedCounts: arr(int()),
+    startCounterDeltas: arr(int()),
+    startCounterValues: arr(int()),
+  }),
+  members: arr(tuple([int(), str(), int(), int()])),
+});
+
+/** Use 1: the name a text goes by inside Pi Roam. Every part is escaped, so two texts never share one. */
+export const nameOf = ({ session, ref, slot }: TextPlace): string => [session, ref, slot].map(encodeURIComponent).join("/");
+const asThing = (place: TextPlace) => nameOf(place) as Parameters<typeof Texts.start>[0];
+
+/** Use 2: holds one text's log for as long as someone needs the text. */
+const Pin = surfacesPlugin.local("text-pin", {
+  version: 1,
+  params: { session: SessionId, ref: str(), slot: str() },
+  members: { log: LogSchema, loaded: lit(true) },
+});
+interface Pinned {
+  readonly place: TextPlace;
+  readonly log: Watchable<StoredLog>;
+}
+const pinned = new Map<string, Pinned>();
+let store: TextStore | undefined;
+
+/** What a call carries down to our store through Pi Roam: the joint act it is part of, or who types. */
+interface Carried {
+  readonly act?: { readonly joint: JointAct<TextStep>; readonly as: "read" | "write" };
+  readonly typist?: Typist;
+}
+const CARRIED = { token: Symbol("exosurface.surfaces.carried") } as unknown as Parameters<ServerCtx["value"]>[0];
+const carried = (ctx: ServerCtx) => ctx.value(CARRIED) as Carried | undefined;
+function carrying(ctx: ServerCtx, what: Carried): ServerCtx {
+  return {
+    principal: ctx.principal,
+    incarnation: ctx.incarnation,
+    admittedOrigin: ctx.admittedOrigin,
+    abortSignal: ctx.abortSignal,
+    telemetry: ctx.telemetry,
+    get: (Type, params, options) => ctx.get(Type, params, options),
+    trace: (name, attributes, fn) => ctx.trace(name, attributes, fn),
+    value: (key) => (key.token === CARRIED.token ? what : ctx.value(key)) as never,
+  };
+}
+
+/** Names a text's part in an act: it may be read and written in the same one. */
+const partOf = (as: "read" | "write", name: string) => `${as} ${name}`;
+
+const notSaved = (why: string) => invalid("args", `exosurface.surfaces: ${why}`, { message: messages.message("notSaved") });
+
+/** Every block's text: Pi Roam's collaborative text on our store. */
+const Texts = surfacesPlugin.textServer(SurfaceTextsKind, Words, {
+  source: ({ thing: name }: { readonly thing: string }) => {
+    const pin = pinned.get(name);
+    if (pin === undefined) throw notSaved(`the text ${name} has no log of ours, so it cannot be saved under Keep`);
+    const { place, log } = pin;
+    const change = (run: StepFn, ctx: ServerCtx) => {
+      if (store === undefined) throw notSaved("the surface store is not running");
+      const { act, typist } = carried(ctx) ?? {};
+      const step = { place, run };
+      const part = act === undefined ? "" : partOf(act.as, name);
+      return act?.joint.takes(part) === true ? act.joint.hold(part, step) : store.saveStep(step, typist, ctx);
+    };
+    return documentSource({ log, change: change as Change });
+  },
+});
+
+/** Serves the texts on `under`, for as long as this plugin runs. */
+export function serveTexts(host: ServerHost, under: TextStore): void {
+  store = under;
+  thingServer(host, SurfaceTextsKind, { texts: [Texts], implement: () => ({}) });
+  host.serve(Pin, (place, self) => {
+    const name = nameOf(place);
+    const pin = { place, log: under.logOf(self, name) };
+    pinned.set(name, pin);
+    self.open(
+      () => Promise.resolve(pin),
+      () => {
+        if (pinned.get(name) === pin) pinned.delete(name);
+      },
+    );
+    return { log: pin.log, loaded: self.derive([pin.log], () => true as const) };
+  });
+}
+
+/** Has a value once a text's log is loaded and held: what the text must wait for. */
+export const logLoaded = (self: Pick<ServerSelf, "get">, place: TextPlace) => self.get(Pin, place).loaded;
+
+/** One text for one caller's page: Pi Roam's own members, each batch saved with who typed it. */
+export function textFor(self: ServerSelf, place: TextPlace, caller: Caller, typist: Typist) {
+  self.get(Pin, place);
+  const { members } = Texts.at(self, asThing(place), caller);
+  return {
+    // A served object's state and events are themselves; a thing's are functions.
+    words: members.words(),
+    wordsCursors: members.wordsCursors(),
+    wordsOpen: members.wordsOpen,
+    wordsSelect: members.wordsSelect,
+    wordsEdit: (args: Parameters<typeof members.wordsEdit>[0], ctx: ServerCtx) => members.wordsEdit(args, carrying(ctx, { typist })),
+  };
+}
+
+/** What one operation writes in one text: a new text's first words, or exact replacements in the order given. */
+export type TextWrite = { readonly place: TextPlace } & (
+  | { readonly start: string }
+  | { readonly replace: readonly { readonly old: string; readonly new: string }[] }
+);
+/** The act needs another try: a held step wrote no words after all (Pi Roam folded the text in between), or words were asked for that nobody read, those at `place`. */
+class StepMissed extends Error {
+  readonly place: TextPlace | undefined;
+  constructor(why: string, place?: TextPlace) {
+    super(why);
+    this.place = place;
+  }
+}
+/** How long an act waits for its texts. */
+const READY_WITHIN_MS = 10_000;
+
+/** What a step did to its text: Pi Roam's result, and whether it wrote words. */
+export interface Ran {
+  readonly result: unknown;
+  readonly wrote: boolean;
+}
+type Run = (step: TextStep) => Promise<Ran>;
+/** The texts of one act, every step in hand and none run yet. Both run their steps in the save that calls them. */
+export interface TextsInHand {
+  /** The words of every text to be read, as this save finds them. Throws `StepMissed` for a text not asked for. */
+  read(run: Run): Promise<(place: TextPlace) => string>;
+  /** Writes every text, each once. Throws `StepMissed` when one wrote no words. */
+  write(run: Run): Promise<void>;
+}
+
+/**
+ * Reads and writes several texts in one save, which `save` makes with every text's steps in hand.
+ *
+ * A server edit first makes its author a client of the text, then writes the words. The first is done ahead, by an edit of
+ * nothing, so the next step of each text is the one with the words; it is held before it runs and runs once, in the save.
+ */
+export async function together<R>(
+  asked: readonly TextPlace[],
+  writes: readonly TextWrite[],
+  ctx: ServerCtx,
+  save: (texts: TextsInHand) => Promise<R>,
+): Promise<R> {
+  if (ctx.principal === undefined) throw notSaved("nobody is asking");
+  const caller = callerOfPrincipal(ctx.principal);
+  const reads = [...new Map(asked.map((place) => [nameOf(place), place])).values()];
+  const writing = <T>(place: TextPlace, by: ServerCtx, use: (text: Writer) => Promise<T>) => Texts.writing(asThing(place), "", caller, by, use);
+  const parts = [...reads.map((place) => partOf("read", nameOf(place))), ...writes.map(({ place }) => partOf("write", nameOf(place)))];
+  const joint = new JointAct<TextStep>(parts, READY_WITHIN_MS, ctx.abortSignal);
+  const as = (what: "read" | "write") => carrying(ctx, { act: { joint, as: what } });
+  const ending = (call: Promise<unknown>) => {
+    call.catch((error: unknown) => {
+      joint.end(error);
+    });
+  };
+  const pins = await Promise.all([...reads, ...writes.map(({ place }) => place)].map((place) => ctx.get(Pin, place)));
+  try {
+    const reading = reads.map(async (place) => {
+      const { text } = await writing(place, as("read"), (words) => words.read(as("read")));
+      return [nameOf(place), text] as const;
+    });
+    reading.forEach(ending);
+    for (const write of writes)
+      ending(
+        "start" in write
+          ? Texts.start(asThing(write.place), write.start, as("write"))
+          : writing(write.place, ctx, async (text) => {
+              // Under one hold of the text: whoever lets it go is no longer its client.
+              await text.replace([], ctx);
+              return text.replace([...write.replace], as("write"));
+            }),
+      );
+    const steps = await joint.steps;
+    const read = steps.slice(0, reads.length);
+    const written: { readonly text: string; readonly result: unknown }[] = [];
+    const answer = await save({
+      read: async (run) => {
+        // A read is answered at once: Pi Roam then says what the words are, while this save holds everything still.
+        for (const { text, step } of read) joint.answer(text, (await run(step)).result);
+        const words = new Map(await Promise.all(reading));
+        return (place) => {
+          const found = words.get(nameOf(place));
+          if (found === undefined) throw new StepMissed(`the words of ${place.ref} were not read`, place);
+          return found;
+        };
+      },
+      write: async (run) => {
+        for (const { text, step } of steps.slice(reads.length)) {
+          const { result, wrote } = await run(step);
+          if (!wrote) throw new StepMissed(`the step of ${step.place.ref} wrote no words`);
+          written.push({ text, result });
+        }
+      },
+    });
+    for (const { text, result } of written) joint.answer(text, result);
+    return answer;
+  } catch (error) {
+    joint.end(error);
+    throw error;
+  } finally {
+    for (const pin of pins) pin.release();
+  }
+}
+type Writer = Parameters<Parameters<typeof Texts.writing>[4]>[0];
+
+/** Runs `use` again from its start while a step was missed, `tries` times at most, told which texts nobody had read. */
+export async function untilTaken<R>(tries: number, use: (alsoRead: readonly TextPlace[]) => Promise<R>): Promise<R> {
+  const missed: TextPlace[] = [];
+  for (let left = tries; ; left--) {
+    try {
+      return await use(missed);
+    } catch (error) {
+      if (!(error instanceof StepMissed)) throw error;
+      if (error.place !== undefined) missed.push(error.place);
+      if (left <= 1) throw new ActEnded(`${error.message}, ${String(tries)} times`);
+    }
+  }
+}
+
+/** Whether `error` is Pi Roam's word that an exact replacement does not fit the text now. */
+export const isTextRefusal = (error: unknown): error is Error => error instanceof Error && isChordError(error, "invalid");

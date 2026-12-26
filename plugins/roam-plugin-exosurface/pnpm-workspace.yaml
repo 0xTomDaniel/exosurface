@@ -1,0 +1,25 @@
+# A pnpm project of its own, with its own lock: the root's package.json, pnpm-workspace.yaml and pnpm-lock.yaml ship inside
+# BB's runtime as provenance (build-runtime.mjs), so nothing of Pi Roam's goes in them.
+packages:
+  - .
+  - ../roam-page-code
+
+# Beside the plugin, not in it: Pi Roam loads no plugin whose folder holds another's, and its own package holds many.
+virtualStoreDir: ../node_modules/.pnpm
+
+# An install clears what the lock no longer names, at once: pnpm else keeps it for 7 days, as it did the Pi Roam that was here
+# before tools/pi-roam, with half its own links gone.
+modulesCacheMaxAge: 0
+
+onlyBuiltDependencies:
+  - esbuild
+
+overrides:
+  # The one Pi Roam here, installed outside plugins/ (tools/pi-roam): inside, it refuses its own modules. An override, not a
+  # link: in package.json, which npm refuses when someone installs the plugin.
+  "@earendil-works/pi-roam": link:../../tools/pi-roam/node_modules/@earendil-works/pi-roam
+  # The BB plugin's, from the root's package.json; ../package.json has them for npm.
+  "@a2ui/react>zod": file:../bb-plugin-exosurface/legacy/surface/vendor/zod3/zod-3.25.76-exosurface.1.tgz
+  "@a2ui/web_core>zod": file:../bb-plugin-exosurface/legacy/surface/vendor/zod3/zod-3.25.76-exosurface.1.tgz
+  "zod-to-json-schema>zod": file:../bb-plugin-exosurface/legacy/surface/vendor/zod3/zod-3.25.76-exosurface.1.tgz
+  "@a2ui/markdown-it>dompurify": 3.4.17

@@ -1,0 +1,13 @@
+{
+  "extends": "../../tsconfig.json",
+  "compilerOptions": {
+    "target": "ES2024",
+    "lib": ["ES2024", "DOM", "DOM.Iterable"],
+    "jsx": "react-jsx",
+    // Pi Roam's icon package uses React's types without declaring them, so from its own folder they are not found.
+    "paths": { "react": ["./node_modules/@types/react/index.d.ts"] }
+  },
+  // Pi Roam's own types of a facet's stylesheet and asset imports, as its config/tsconfig.plugin.json lists them.
+  "files": ["node_modules/@earendil-works/pi-roam/src/api/v1/web/css.d.ts"],
+  "include": ["*.ts", "*.tsx", "editor/**/*", "home/**/*", "test/**/*", "demo/**/*"]
+}

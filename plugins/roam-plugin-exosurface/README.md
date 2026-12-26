@@ -1,0 +1,50 @@
+# Exosurface for Pi Roam
+
+The plugin `exosurface.surfaces` for Pi Roam 1.11.0. Private, not published.
+
+## Setting it up
+
+Once the plugin is on a Pi, an owner picks Exo as its Start app, once: Preferences, This Pi, Start app, Exo. From then on everyone who opens the Pi lands on their own Home in Exo. Until then the sidebar tells owners, and only them.
+
+## Where things are kept
+
+Each person has one private place, a workspace of the kind `exosurface.surfaces.place`, named Exo. A surface is a session directly inside a place, whatever its name; Home is the one the plugin's own records name. Only the plugin makes places.
+
+An owner of the whole Pi can open every place, as Pi Roam lets owners do everywhere. Someone given one surface can open that one, and nothing else in its place.
+
+If a Home is archived or removed, Exo says so and makes no other. An archived one comes back once it is restored in Pi Roam.
+
+## The surface of a session
+
+A session's surface is its view `Surface`. Exo draws pages on it with its two page tools; a press on a page starts one turn of Exo's in that session, as the person who pressed. Exo's app still shows a placeholder where the surface will be.
+
+- `demo/surface-turns press` prints the turn Exo received and the new estimate; `demo/surface-turns runtime` checks the page in light and dark. Both need a headless Chromium shell in `PLAYWRIGHT_BROWSERS_PATH`; only the model is scripted.
+
+## How Pi Roam gets it
+
+Pi Roam is handed `plugins/`, not this folder, and loads only the plugins that `plugins/package.json` lists. A file added to or removed from the BB plugin does not rebuild or restart anything, and open pages stay as they are. A change in this package waits until someone presses Apply. The running Roam must not be installed inside `plugins/`, so `pnpm exec pi-roam` from this package cannot install it: use a Roam of the same version installed elsewhere. This repository's own is in `tools/pi-roam/`.
+
+`../roam-page-code/` holds what the package takes of the BB plugin's code, bundled by its `build.ts` into `built/`, which git ignores. Build it before you install the plugin, and again before an Apply after a change there or in the BB plugin's page code:
+
+```sh
+just setup-dependencies
+pnpm --dir plugins/roam-plugin-exosurface run build
+pi-roam plugin install /path/to/this/repository/plugins
+```
+
+The tests and the demos build it themselves. An install from a git address does not work, as it lacks `built/`: clone the repository, run the three commands above in the clone, and give `plugin install` the path of the clone's `plugins/`.
+
+An Apply puts the new build into an open page without a reload, and the surface is drawn anew from what is saved. Words typed and not saved yet are lost. #436 is to make that loss smaller.
+
+One A2UI and one zod serve the whole page, at the BB plugin's versions: `built/view.js` imports them, as a screen here does. Give every catalog a screen draws from to `bundleCatalogs` of `built/view.js`, or the next Apply fails on A2UI's element names.
+
+## Trying it
+
+From the repository root, after `just setup`:
+
+- `plugins/roam-plugin-exosurface/demo/home` shows opening Home in a real headless Chromium, step by step.
+- `pnpm --dir plugins/roam-plugin-exosurface test` runs the tests on Pi Roam's offline test server.
+
+Both take the Chromium that `CHROMIUM_BIN` names, else Playwright's headless shell (`PLAYWRIGHT_BROWSERS_PATH`, or its usual folder).
+
+A new demo's launcher starts its command through `demo/in-own-root`, which lets Pi Roam's server start in the QC sandbox too.
