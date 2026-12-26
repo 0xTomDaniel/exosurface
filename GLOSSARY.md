@@ -1,6 +1,6 @@
 # Exosurface
 
-What the person and Exo share: surfaces of pages and one input, where each surface's activity is its thread. Words, visuals and presses are senses of one exchange, and every one of them is kept as faithfully as the others. The behaviour is specified in [pages and activity](docs/specs/pages-and-activity.spec.html) and [conversation memory](docs/specs/conversation-memory.spec.html).
+In Pi Roam each surface is one continuous shared page. In BB the person and Exo share surfaces of pages and one input, where each surface's activity is its thread. Words, visuals and presses are senses of one exchange, and every one of them is kept as faithfully as the others. The behaviour is specified in [pages and activity](docs/specs/pages-and-activity.spec.html) and [conversation memory](docs/specs/conversation-memory.spec.html).
 
 ## The Exo tab
 
@@ -27,11 +27,11 @@ _Avoid_: model fallback
 ## The surface
 
 **Surface** (Exosurface in full):
-The place the person and Exo work on one thing together: one or more pages, the page in view and one input, with no separate chat column. A surface and its thread are the same thing, and surface is the person-facing word: its activity is the conversation, across all of its pages. Parallel work is another surface; New surface is the only button for starting new work.
+The place the person and Exo work together, with its own conversation and no separate chat. In Pi Roam one surface is one session and one continuous shared page. BB can hold several topic pages on one surface. Parallel work belongs on another surface.
 _Avoid_: canvas, workspace, board, panel area, thread (the internal word for a surface's activity), chat, new chat, new agent
 
 **Home**:
-The one surface that is always at the top of the sidebar, for anything general. It has no scope, so topics change freely there; like every surface, it gives a new topic a new page.
+The general surface Exo opens on, always first in the sidebar. In Roam, Home has a Home icon and keeps new topics on the same continuous page.
 _Avoid_: main chat, inbox
 
 **Child surface**:
@@ -39,19 +39,19 @@ A surface nested under another, its parent, in the tree. Its conversation stays 
 _Avoid_: subthread, errand, child page, new chat
 
 **Page**:
-A general, first-class object made of blocks, on one surface. Exo makes pages as the topic moves; the person never makes one. A page can become anything; none is specific to plans or weeks. Each page keeps its own versions, so it can be rewound; its conversation belongs to its surface's activity.
-_Avoid_: surface (a surface holds pages; in the code also A2UI's protocol word), panel, card, document, module, view, chat, thread (a thread is a surface's activity)
+A general, first-class object made of blocks, on one surface. In Roam the page comes with its surface and new topics use headings. In BB Exo makes pages as the topic moves. A page can become anything; none is specific to plans or weeks. Each page keeps its own versions, so it can be rewound; its conversation belongs to its surface's activity.
+_Avoid_: surface for the content alone (also A2UI’s protocol word), panel, card, document, module, view, chat, thread (a thread is a surface's activity)
 
 **Block**:
 One general element of a page, from the visual catalog: text, a note, a table, a chart and the like.
 _Avoid_: widget, component (the renderer's word)
 
 **Exo block**:
-The one block on every page that shows Exo's words from its latest turn there. Each turn replaces it; earlier words stay in the surface's activity.
+In BB, the one block on every page that shows Exo's words from its latest turn there. Each turn replaces it; earlier words stay in the surface's activity.
 _Avoid_: chat reply, message bubble
 
 **Input**:
-The one place, always shown, where the person types to Exo. What they send is a turn in the activity of the surface in view.
+The place where the person types to Exo. Roam opens it from the Exo circle; BB always shows it. What they send is a turn in the activity of the surface in view.
 _Avoid_: composer, chat box
 
 **Message page**:
@@ -96,8 +96,12 @@ _Avoid_: archive, close, delete
 
 ## Shared pages, in Pi Roam
 
+**Working revision**:
+An accepted state of the live page, including words still being typed. A saved revision is not necessarily a finished version.
+_Avoid_: version (the complete page at a finished change), snapshot (the format for Exo)
+
 **Shared page**:
-A page in Pi Roam: one page of blocks that people and Exo both make, edit and talk on, with no chat beside it. It stays when the topic moves. Specified in [shared page](docs/specs/shared-page.spec.html).
+The one continuous page of blocks on a Roam surface. People and Exo edit it and talk on it. Headings separate topics. Specified in [shared page](docs/specs/shared-page.spec.html).
 _Avoid_: canvas, whiteboard, document, board
 
 **Exo circle**:
