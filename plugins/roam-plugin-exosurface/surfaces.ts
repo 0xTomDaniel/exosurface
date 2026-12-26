@@ -11,9 +11,9 @@ import type { Edit, Operation, Refusal } from "../roam-page-code/built/live-docu
 import { SurfaceDocument, SurfaceWords } from "./document-contract.ts";
 import type { Author } from "./editor/exo-on-surface.ts";
 import { ActEnded } from "./joint-act.ts";
-import { mayLive } from "./may-live.ts";
+import { type Access, isUnanswered, letIn, mayLive } from "./may-live.ts";
 import type { ServerCtx, ServerHost, ServerSelf } from "./server-host.ts";
-import { type Alongside, Answered, NoAccess, revisionIn, serveStore, StoreObject, Unreadable } from "./surface-store.ts";
+import { type Alongside, Answered, NoAccess, revisionIn, type RowsSelf, serveStore, StoreObject, Unreadable } from "./surface-store.ts";
 import { isTextRefusal, logLoaded, nameOf, serveTexts, textFor, type TextPlace, type TextWrite, together, untilTaken } from "./surface-text.ts";
 
 /** `changed` is also said when the exact words are not there now. `busy`: it could not be saved in time; the same id may be sent again. */
@@ -27,11 +27,11 @@ interface Asked extends Omit<Operation, "author" | "time"> {
   readonly session: SessionId;
 }
 /** Whether the caller may edit the session at this moment, from an object that holds the answer: the save itself asks. */
-type MayNow = () => boolean;
+type MayNow = () => Access;
 /** The caller of `ctx` is the author. Each answer that is not `ok` changed nothing, `alongside` included. */
-export interface Surfaces {
+export interface Surfaces<Rows> {
   /** Takes every edit with `alongside`, in one save, or none of it. The same author and id are taken once. */
-  operate(asked: Asked, mayEdit: MayNow, ctx: ServerCtx, alongside?: Alongside): Promise<Taken | SurfaceRefusal>;
+  operate(asked: Asked, mayEdit: MayNow, ctx: ServerCtx, alongside?: Alongside<Rows>): Promise<Taken | SurfaceRefusal>;
   /** Records one version of the surface now, or names the one it has. */
   finish(asked: Pick<Asked, "session" | "id">, mayEdit: MayNow, ctx: ServerCtx): Promise<(Taken & { version: string | null }) | SurfaceRefusal>;
 }
@@ -67,8 +67,9 @@ function planned(session: SessionId, edits: readonly Edit[]): TextWrite[] | stri
 /** How often an act starts over because its texts moved underneath. */
 const TRIES = 5;
 
-export function serveSurfaces(host: ServerHost): Surfaces {
-  const store = serveStore(host);
+/** `rowsOf` makes the caller's row helpers, which each `alongside` is given. */
+export function serveSurfaces<Rows>(host: ServerHost, rowsOf: (self: RowsSelf) => Rows): Surfaces<Rows> {
+  const store = serveStore(host, rowsOf);
   serveTexts(host, store);
 
   /** Runs `use` for the caller; whatever ends it without a save becomes the answer they are told. */
@@ -85,6 +86,7 @@ export function serveSurfaces(host: ServerHost): Surfaces {
     } catch (error) {
       if (error instanceof Answered) return error.outcome as T;
       if (error instanceof NoAccess) return await refusal("denied", "You may not write on this surface. Nothing was changed.");
+      if (isUnanswered(error)) return await refusal("busy", "Pi Roam does not say now who may write here. Nothing was changed; send it again.");
       if (error instanceof Unreadable) return await refusal("unreadable", `${error.message} Nothing was changed.`);
       if (error instanceof ActEnded) return await refusal("busy", `This could not be saved: ${error.message}. Nothing was changed; send it again.`);
       if (isTextRefusal(error)) return await refusal("changed", `${error.message}. Nothing was changed; read the block again.`);
@@ -95,7 +97,7 @@ export function serveSurfaces(host: ServerHost): Surfaces {
   };
   const now = () => new Date().toISOString();
 
-  const surfaces: Surfaces = {
+  const surfaces: Surfaces<Rows> = {
     operate: async ({ session, ...asked }, mayEdit, ctx, alongside) => {
       const outcome = await answering(session, ctx, async (author) => {
         const writes = planned(session, asked.edits);
@@ -125,7 +127,7 @@ export function serveSurfaces(host: ServerHost): Surfaces {
 
   type Admitting = Pick<ServerSelf, "get" | "derive">;
   const admit = ({ session }: { readonly session: SessionId }, principal: PiRoamPrincipal, self: Admitting) =>
-    self.derive([mayLive(self, session, principal, "read")], ([yes]) => (yes ? allow({}) : deny("exosurface: no access to this surface")));
+    self.derive([letIn(self, session, principal)], ([yes]) => (yes ? allow({}) : deny("exosurface: no access to this surface")));
   host.serve(
     SurfaceDocument,
     ({ session }, principal, _admitted, self) => {
@@ -153,12 +155,12 @@ export function serveSurfaces(host: ServerHost): Surfaces {
     SurfaceWords,
     ({ session, ref, slot }, principal, _admitted, self) => {
       const mayEdit = mayLive(self, session, principal, "edit");
-      return textFor(self, { session, ref, slot }, callerOfPrincipal(principal), { author: authorOf(principal, session), mayWrite: () => mayEdit.value });
+      return textFor(self, { session, ref, slot }, callerOfPrincipal(principal), { author: authorOf(principal, session), mayWrite: mayEdit });
     },
     {
       // Pi Roam's text reads its log as it starts, so nobody is let in before the log has loaded.
       admit: (place, principal, self: Admitting) =>
-        self.derive([mayLive(self, place.session, principal, "read"), logLoaded(self, place)], ([yes]) =>
+        self.derive([letIn(self, place.session, principal), logLoaded(self, place)], ([yes]) =>
           yes ? allow({}) : deny("exosurface: no access to this surface")),
     },
   );

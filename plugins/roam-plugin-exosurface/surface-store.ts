@@ -16,6 +16,7 @@ import {
   obj,
   queries,
   query,
+  type StoreSelf,
   str,
   SessionId,
 } from "@earendil-works/pi-roam/v1";
@@ -34,13 +35,19 @@ import {
   typed,
 } from "../roam-page-code/built/live-document.js";
 import type { Author } from "./editor/exo-on-surface.ts";
+import { type Access, isYes } from "./may-live.ts";
 import { messages } from "./messages.ts";
 import { surfacesPlugin } from "./plugin.ts";
 import type { ServerCtx, ServerHost, ServerTx } from "./server-host.ts";
 import { LogSchema, nameOf, type Ran, StepMissed, type TextPlace, type TextsInHand, type TextStep, type TextStore, type TextWrite, WordsSchema } from "./surface-text.ts";
 
-/** Writes that are saved with an accepted operation or not at all. The caller checks them; this store never reads them. */
-export type Alongside = (tx: ServerTx) => void | Promise<void>;
+/**
+ * Writes that are saved with an accepted operation or not at all, through `rows`: the caller's own helpers, on tables this
+ * store's object holds for it. The caller checks them; this store never reads them.
+ */
+export type Alongside<Rows> = (tx: ServerTx, rows: Rows) => void | Promise<void>;
+/** What a caller's row helpers are made from. */
+export type RowsSelf = Pick<StoreSelf, "table">;
 
 const Logs = surfacesPlugin.document("words-log", {
   schema: LogSchema,
@@ -110,7 +117,7 @@ const refusedTyping = (key: "gone" | "mayNotWrite" | "unreadable", say: string) 
   invalid("args", `exosurface.surfaces: ${say}`, { message: messages.message(key) });
 
 type Done = Pick<Operation, "id" | "author" | "time">;
-export interface SurfaceStore extends TextStore {
+export interface SurfaceStore<Rows> extends TextStore {
   /** A surface as saved. Throws `Unreadable`. */
   read(session: SessionId, ctx: ServerCtx): Promise<Surface>;
   /** What `take` would answer now, before any text is touched, the texts it asks for and the whole texts it sets; the save rules on it again. */
@@ -119,11 +126,11 @@ export interface SurfaceStore extends TextStore {
    * Takes `operation` with its texts and `alongside`, in one save. `sets` are those foreseen, among the texts in hand: when
    * the save rules that it sets others, it throws `StepMissed`. Throws `Answered` and `Unreadable` too.
    */
-  take(session: SessionId, operation: Operation, texts: TextsInHand, by: { readonly sets: readonly TextWrite[]; readonly mayEdit: () => boolean; readonly alongside?: Alongside | undefined }, ctx: ServerCtx): Promise<Outcome>;
+  take(session: SessionId, operation: Operation, texts: TextsInHand, by: { readonly sets: readonly TextWrite[]; readonly mayEdit: () => Access; readonly alongside?: Alongside<Rows> | undefined }, ctx: ServerCtx): Promise<Outcome>;
   /** What `finish` would answer now, and the texts it asks for: none where no version can be made. */
   foreseeFinish(session: SessionId, done: Done, ctx: ServerCtx): Promise<{ readonly outcome: Finished; readonly asks: readonly TextPlace[] }>;
   /** Records a finished change, the texts of its version in hand. Throws as `take` does. */
-  finish(session: SessionId, done: Done, texts: TextsInHand, by: { readonly mayEdit: () => boolean }, ctx: ServerCtx): Promise<Finished>;
+  finish(session: SessionId, done: Done, texts: TextsInHand, by: { readonly mayEdit: () => Access }, ctx: ServerCtx): Promise<Finished>;
   /** A version's row as it was recorded, or null. */
   version(session: SessionId, id: string, ctx: ServerCtx): Promise<unknown>;
 }
@@ -152,8 +159,8 @@ export function revisionIn(body: string | undefined): { readonly revision: numbe
   }
 }
 
-export function serveStore(host: ServerHost): SurfaceStore {
-  let current: Omit<SurfaceStore, "logOf"> | undefined;
+export function serveStore<Rows>(host: ServerHost, rowsOf: (self: RowsSelf) => Rows): SurfaceStore<Rows> {
+  let current: Omit<SurfaceStore<Rows>, "logOf"> | undefined;
   const running = () => {
     if (current === undefined) throw new Error("exosurface.surfaces: the surface store is not running");
     return current;
@@ -168,6 +175,7 @@ export function serveStore(host: ServerHost): SurfaceStore {
     const operations = self.table(Operations);
     const versions = self.table(Versions);
     const texts = self.table(StoredTexts);
+    const callersRows = rowsOf(self);
 
     /** Runs one step on its text's drafts. */
     const runIn =
@@ -254,6 +262,18 @@ export function serveStore(host: ServerHost): SurfaceStore {
       return { outcome, asks };
     };
 
+    /** One save of someone who may write when it begins and still may when all of it is written. */
+    const saving = <T>(mayEdit: () => Access, ctx: ServerCtx, save: (tx: ServerTx) => Promise<T>) =>
+      self.tx(async (tx) => {
+        const check = () => {
+          if (!isYes(mayEdit())) throw new NoAccess("the caller may not write here");
+        };
+        check();
+        const saved = await save(tx);
+        check();
+        return saved;
+      }, ctx);
+
     current = {
       read: (session, ctx) => self.tx((tx) => surfaceIn(tx, session), ctx),
       foresee: (session, operation, ctx) =>
@@ -273,7 +293,7 @@ export function serveStore(host: ServerHost): SurfaceStore {
             // Opening, leaving and folding change no words. They still start no text for a block that is not there.
             if (!wrote && !(isNew && block === undefined)) return result;
             if (block === undefined) throw refusedTyping("gone", `the block ${ref} is not on this surface`);
-            if (typist?.author === undefined || !typist.mayWrite()) throw refusedTyping("mayNotWrite", "the caller may not write here");
+            if (typist?.author === undefined || !isYes(typist.mayWrite.value)) throw refusedTyping("mayNotWrite", "the caller may not write here");
             const outcome = typed(revision, block, typist.author, place);
             if (!outcome.ok) throw refusedTyping("gone", outcome.say);
             tx.put(heads, { session, body: JSON.stringify(outcome.head) });
@@ -284,8 +304,7 @@ export function serveStore(host: ServerHost): SurfaceStore {
           }
         }, ctx),
       take: (session, operation, inHand, { sets, mayEdit, alongside }, ctx) =>
-        self.tx(async (tx) => {
-          if (!mayEdit()) throw new NoAccess("the caller may not write here");
+        saving(mayEdit, ctx, async (tx) => {
           const outcome = await rule(tx, session, operation, wordsIn(session, await inHand.read(runIn(tx))));
           if (!outcome.ok || outcome.save === null) throw new Answered(outcome);
           if (!isDeepStrictEqual(await setsIn(tx, session, outcome), sets)) throw new StepMissed("the texts to set changed");
@@ -300,19 +319,18 @@ export function serveStore(host: ServerHost): SurfaceStore {
           for (const ref of save.back) tx.delete(removed, { session, ref });
           for (const block of save.blocks) tx.put(blocks, { session, ref: block.ref, body: JSON.stringify(block) });
           putOperation(tx, session, save.operation);
-          await alongside?.(tx);
+          await alongside?.(tx, callersRows);
           return outcome;
-        }, ctx),
+        }),
       finish: (session, done, inHand, { mayEdit }, ctx) =>
-        self.tx(async (tx) => {
-          if (!mayEdit()) throw new NoAccess("the caller may not write here");
+        saving(mayEdit, ctx, async (tx) => {
           const finished = await finishIn(tx, session, done, wordsIn(session, await inHand.read(runIn(tx))));
           if (!finished.ok || finished.save === null) throw new Answered(finished);
           const { operation, version } = finished.save;
           putOperation(tx, session, operation);
           if (version !== null) tx.put(versions, { session, id: version.id, revision: version.revision, body: JSON.stringify(version) });
           return finished;
-        }, ctx),
+        }),
       version: (session, id, ctx) =>
         self.tx(async (tx) => {
           const row = await tx.get(versions, { session, id });
