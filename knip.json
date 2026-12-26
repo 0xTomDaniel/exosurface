@@ -96,6 +96,7 @@
         "web.tsx",
         "worker.ts",
         "demo/surface-turns.ts",
+        "demo/long-table.ts",
         "editor/blocks.ts",
         "editor/exo-on-surface.ts",
         "editor/surface-editor.ts",
@@ -116,6 +117,7 @@
       // build.ts names the others in its list.
       "entry": [
         "build.ts",
+        "limits.ts",
         "pages.ts",
         "tools.ts",
         "view.tsx",
