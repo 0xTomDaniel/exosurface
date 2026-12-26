@@ -2,10 +2,9 @@
 import { allow, defineFacet, deny, forbidden } from "@earendil-works/pi-roam/v1";
 import { switchesValue } from "@earendil-works/pi-roam/v1/harness";
 import { serveToolSwitches } from "@earendil-works/pi-roam/v1/server/harness";
-import { ServerRuntime } from "@earendil-works/pi-roam/v1/server";
 import { assertMay, may } from "./access.ts";
 import { SURFACE_TOOLS, Surface, SurfaceToolsKind } from "./contract.ts";
-import { start } from "./dispatch.ts";
+import { serveDispatch } from "./dispatch.ts";
 import { surfacesPlugin } from "./plugin.ts";
 import { serveStore, shownPages, SurfaceStore } from "./store.ts";
 
@@ -14,11 +13,11 @@ const ToolSwitches = surfacesPlugin.thingValue(SurfaceToolsKind, "switches", swi
 export default defineFacet((host) => {
   serveToolSwitches(host, SurfaceToolsKind, SURFACE_TOOLS, ToolSwitches);
   serveStore(host);
+  serveDispatch(host);
   host.serve(
     Surface,
     ({ session }, caller, _admitted, self) => {
       const store = self.get(SurfaceStore, {});
-      const runtime = self.registry(ServerRuntime);
       const mayRead = may(self, session, caller, "read");
       const mayEdit = may(self, session, caller, "edit");
       return {
@@ -28,9 +27,7 @@ export default defineFacet((host) => {
           if (caller.kind !== "person") throw forbidden("exosurface: only a person presses");
           await assertMay(mayEdit, ctx);
           const { person, name } = caller;
-          const saved = await store.press({ session, person, name, press }, ctx);
-          await start(runtime.value, saved, ctx);
-          await store.accepted({ session, cause: saved.cause }, ctx);
+          await store.press({ session, person, name, press }, ctx); // Kept is sent (dispatch.ts).
           return null;
         },
         read: async (args, ctx) => {

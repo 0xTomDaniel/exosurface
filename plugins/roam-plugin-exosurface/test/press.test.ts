@@ -48,7 +48,7 @@ void it("starts one turn of Exo's from one press, and the open page shows the ne
       { cause: kept.cause, kind: kept.kind, ref: kept.ref, page: kept.page, person: kept.person },
       { cause: "press-again", kind: "press", ref: "go", page: "estimate", person: as.person },
     );
-    assert.equal(kept.acceptedAt, undefined, "kept, and not sent");
+    assert.equal(kept.acceptedAt, undefined, "kept before it is sent");
 
     assert.deepEqual(browser.errors, []);
     assert.deepEqual(server.errors, []);
