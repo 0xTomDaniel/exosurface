@@ -1,11 +1,11 @@
-// Runs in its own Node process with OPTCHAT_HOME set by the caller (src/system.ts), because OptChat resolves its data
-// home from the environment at call time. Uses only OptChat's own exported profile API (src/profiles.ts, v0.15.3):
+// Runs in its own Node process with OPTCHAT_HOME set by the caller (legacy/primary/src/canonical-system.ts and
+// thread-profiles.ts), because OptChat resolves its data home from the environment at call time. Uses only OptChat's own exported profile API (src/profiles.ts, v0.15.3):
 // createProfile, profilePath, loadConfig, saveConfig. No file formats are written by hand here, and nothing creates
 // active-memory.json: OptChat writes that pointer itself (only for imports); a fresh profile has none.
 //
-// Usage: node --experimental-transform-types optchat-init.ts <optchatSourceDir> create|configure <profile> [choicesJson]
+// Usage: node optchat-init.ts <optchatSourceDir> create|configure <profile> [choicesJson]
 import { join } from 'node:path';
-import { pathToFileURL } from 'node:url';
+import { createJiti } from 'jiti/static';
 import { isRecord } from './store.ts';
 
 /** The OptChat profile API this helper calls; its config records stay untyped JSON objects. */
@@ -25,7 +25,9 @@ const out = (value: unknown) => process.stdout.write(JSON.stringify(value) + '\n
 try {
   if (!process.env["OPTCHAT_HOME"]) throw new Error('OPTCHAT_HOME must be set explicitly');
   if (source === undefined || op === undefined || name === undefined) throw new Error('Usage: optchat-init <optchatSourceDir> <operation> <profile> [choicesJson]');
-  const api: unknown = await import(pathToFileURL(join(source, 'src', 'profiles.ts')).href);
+  // OptChat's source is TypeScript that Node's type stripping refuses (parameter properties), so jiti compiles it: in
+  // memory, its disk cache off. The static entry carries jiti's compiler into the bundled dist/optchat-init.js.
+  const api: unknown = await createJiti(import.meta.url, { fsCache: false }).import(join(source, 'src', 'profiles.ts'));
   if (!isProfileApi(api)) throw new Error('OptChat profile API not found');
   const dir = api.profilePath(name);
   if (op === 'create') { api.createProfile(name); out({ ok: true, dir }); }

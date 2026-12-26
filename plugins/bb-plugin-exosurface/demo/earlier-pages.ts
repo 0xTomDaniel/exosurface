@@ -1,19 +1,19 @@
 // #341 (spec page-messages, acceptance-earlier-page-opens, acceptance-earlier-version-opens, acceptance-stored-untouched):
 // a surface whose page versions were stored in A2UI v0.9.1 by the code before A2UI 1.0 (test/earlier-pages.ts, recorded
 // from gh234 0f42db4; the disposable fixture's Pi session continues with them). The person opens the earlier page from the
-// page strip's page history, then the changed page's earlier version from its card in the activity. What each shows, and
-// whether every stored version is still in the journal exactly as stored.
+// page strip's page history, then the changed page's earlier version from its card in the activity; then every stored
+// version is opened as the panel opens one (surfaceAt). What each shows, and whether every stored version is still in the
+// journal exactly as stored.
 import type { ChildProcess } from 'node:child_process';
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
-import { readPages } from '../src/pages.ts';
+import { readFileSync, rmSync } from 'node:fs';
+import { surfaceSnapshot } from '../legacy/surface/src/snapshot-format.ts';
+import { validateSnapshot } from '../legacy/surface/src/workspace.ts';
 import { liveFixture, owner, bridge } from '../test/mock-bb.ts';
 import { renderedApp } from '../test/app-render.ts';
 import { waiter, settled } from '../test/wait.ts';
 import { reapOnExit } from '../test/reap.ts';
 import { required } from '../test/required.ts';
-import { GUEST, JOURNAL, PACKING, STORED_PAGES, TRIP, seed, storedLines } from '../test/earlier-pages.ts';
+import { GUEST, JOURNAL, PACKING, TRIP, VERSIONS, seed, storedLines } from '../test/earlier-pages.ts';
 
 export async function earlierPages() {
   const f = await liveFixture(), journal = seed(f.optchatHome), stored = storedLines(JOURNAL);
@@ -67,16 +67,15 @@ export async function earlierPages() {
     console.log(`earlier version shows as it was at revision ${revision}, marked as an earlier version: ${versionOk ? 'yes' : 'NO'}`);
     let kept = untouched();
     console.log(`every stored version still in the journal exactly as stored: ${kept ? 'yes' : 'NO'}`);
-    // The owner page store's file at each stored v0.9.1 version, opened (readPages): read as A2UI 1.0, the file as stored.
-    for (const { revision: n, text } of STORED_PAGES) {
-      const state = mkdtempSync(join(tmpdir(), 'exo-earlier-pages-'));
-      try {
-        writeFileSync(join(state, 'current-pages.json'), text);
-        const versions = [...new Set(required(readPages(state), 'Expected the stored pages').snapshot.messages.map(m => m.version))], same = readFileSync(join(state, 'current-pages.json'), 'utf8') === text;
-        console.log(`page store version ${String(n)}: opens as ${JSON.stringify(versions)}; file exactly as stored: ${same ? 'yes' : 'NO'}`);
-        kept &&= same && versions.join() === '1.0';
-      } finally { rmSync(state, { recursive: true, force: true }); }
+    // Every stored version, opened through the server's read of the page history: A2UI 1.0, the page as it was.
+    for (const { surface, revision: n, page: asStored } of VERSIONS) {
+      const opened = validateSnapshot((await f.rpc.surfaceAt({ threadId: 'primary', surface, revision: n })).snapshot);
+      const versions = [...new Set(opened.messages.map(m => m.version))], same = surfaceSnapshot(opened, surface) === asStored;
+      console.log(`stored version ${String(n)} (page ${surface}): opens as ${JSON.stringify(versions)}; the page as it was: ${same ? 'yes' : 'NO'}`);
+      kept &&= same && versions.join() === '1.0';
     }
+    const after = untouched(); kept &&= after;
+    console.log(`every stored version exactly as stored after opening each: ${after ? 'yes' : 'NO'}`);
     const ok = followsOk && pageOk && versionOk && kept;
     console.log(ok ? 'earlier-pages: ok' : 'earlier-pages: FAILED');
     if (!ok) throw new Error('earlier-pages failed');

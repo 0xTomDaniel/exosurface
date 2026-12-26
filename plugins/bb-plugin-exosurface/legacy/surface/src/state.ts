@@ -7,6 +7,8 @@ export const CLONE_HOME = join(homedir(), '.exo-a2ui-spike');
 const CLONE_OPTCHAT_HOME = join(homedir(), '.optchat-exo-a2ui');
 export const MAIN_MODE = process.env["EXOSURFACE_MODE"] === 'main';
 export const HOME = MAIN_MODE ? (process.env["EXOSURFACE_HOME"] ?? '') : CLONE_HOME;
+/** The person, in the words Exo and the mention menu read. */
+export const PERSON = { name: 'Tom', timeZone: 'America/Denver' };
 export function save(file: string, value: unknown) {
   mkdirSync(join(file, '..'), { recursive: true, mode: 0o700 });
   const temporary = `${file}.${String(process.pid)}.tmp`;

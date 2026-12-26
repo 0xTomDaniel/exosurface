@@ -8,7 +8,7 @@ Drive criterion: `conversation-memory#acceptance-context-focus`
 
 ## Sub-features
 
-- `memory-focus` Exo draws three pages the person keeps, then a notes page on stage with one page asked beside it; Exo edits the notes page twice and the person edits its note three times, the last note over 12,000 characters; then the person sends a follow-up (`test/memory-focus.ts`). Every request the model received is read back: the automatic page state each carried (the pages extension's per-request "Machine state of the surface" message), which pages it holds in full, and Exo's own `update_exosurface` calls in the conversation.
+- `memory-focus` Exo draws three pages the person keeps, then a notes page on stage with one page asked beside it; Exo edits the notes page twice and the person edits its note three times, the last note over 12,000 characters; then, with an OptChat agent at work, the person sends a follow-up (`test/memory-focus.ts`). Every request the model received is read back: the automatic page state each carried (the per-request "Machine state of the surface" message: `pageState` in `legacy/surface/src/turn-rules.ts`, placed by `legacy/surface/src/workspace-frame.ts`), which pages it holds in full, and Exo's own `update_exosurface` calls in the conversation.
 
 ## How to get to it (user POV)
 
@@ -30,4 +30,5 @@ What is real and what is faked on this path: [README.md](./README.md#what-the-of
 ## Gotchas
 
 - The scripted model answers the follow-up in words, so the pages extension sends it back twice (spec pages-and-activity E11): the follow-up makes three requests, each checked.
+- Each follow-up request ends with OptChat's status line, the page state just before it; `test/memory-focus.test.ts` checks the place, the demo does not print it. The fake OptChat sends that line; the shipped runtime (`legacy/primary/src/native-optchat.ts`) keeps OptChat's own off the request.
 - Exo's page calls appear more than once when the scripted model first tries a stale revision and retries; both stay in the conversation as Pi recorded them.

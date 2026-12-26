@@ -28,7 +28,7 @@ void test('acceptance-keep #199: retained page Keep and edits refuse before a tu
     }
   }
   async function start() {
-    child = reaped(spawn('setsid', ['sh', '-c', 'echo $$ > "$1"; shift; exec "$@"', 'sh', pidfile, process.execPath, ...PARENT_WATCH, '--experimental-transform-types', '--no-warnings', join(PLUGIN, 'legacy/primary/release-owner.ts')], { cwd: f.vault, env: { EXO_CONFIG: f.config, HOME: f.root, TMPDIR: f.root, PATH: process.env["PATH"] }, stdio: ['ignore', 'pipe', 'pipe'] }));
+    child = reaped(spawn('setsid', ['sh', '-c', 'echo $$ > "$1"; shift; exec "$@"', 'sh', pidfile, process.execPath, ...PARENT_WATCH, '--no-warnings', join(PLUGIN, 'legacy/primary/release-owner.ts')], { cwd: f.vault, env: { EXO_CONFIG: f.config, HOME: f.root, TMPDIR: f.root, PATH: process.env["PATH"] }, stdio: ['ignore', 'pipe', 'pipe'] }));
     let errors = '';
     required(child.stderr, "Expected child.stderr to be non-null").on('data', b => { errors += b; }); required(child.stdout, "Expected child.stdout to be non-null").resume();
     const state = join(f.home, 'owner/state.json');

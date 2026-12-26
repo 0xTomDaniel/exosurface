@@ -28,7 +28,10 @@
         "host.ts",
         "server.ts",
         "app.tsx",
-        "src/*.ts",
+        // Launched by path: the OptChat profile helper (canonical-system.ts, thread-profiles.ts) and the Pi extension of
+        // runtime.ts. No other src file is an entry, so one nothing imports is reported.
+        "src/optchat-init.ts",
+        "src/compaction-point.ts",
         "legacy/primary/release-owner.ts",
         "legacy/primary/src/live.ts",
         "legacy/primary/src/native-optchat.ts",

@@ -1,4 +1,4 @@
-#!/usr/bin/env -S node --experimental-transform-types --no-warnings
+#!/usr/bin/env -S node --no-warnings
 // Exosurface surfaces demo (ADR 0002 fallback: BB is not on this box). Drives the live entry points through the mock-BB
 // harness (test/mock-bb.ts): server.ts RPC (canonical_setup, thread_bind), host.ts provider bridge and the release owner
 // (legacy/primary) on the real Pi CLI; fake BB, OptChat and model at the boundary. Needs build:owner and build:runtime.
@@ -21,6 +21,7 @@ import { compactionOverride } from './compaction-override.ts';
 import { compactionUnlisted } from './compaction-unlisted.ts';
 import { activityOriginal } from './activity-original.ts';
 import { activityCompacting } from './activity-compacting.ts';
+import { drawing } from './drawing.ts';
 import { spawn, type ChildProcess } from 'node:child_process';
 import { z } from 'zod';
 import CDP from 'chrome-remote-interface';
@@ -32,6 +33,7 @@ import { liveFixture, installedFixture, owner, bridge, stepsTurn, stepsShown, mo
 import { exoTab } from '../test/exo-tab.ts';
 import { exoReply, inBox, inOrder, renderedApp, rightAligned, divided, pinnedToBottom, column, fadeStart, centeredIn } from '../test/app-render.ts';
 import { waiter, settled } from '../test/wait.ts';
+import { drawnSurface, faults, story } from '../test/turn-at-once.ts';
 import { reapOnExit } from '../test/reap.ts';
 import { required } from '../test/required.ts';
 import { SHIPPED } from '../test/shipped.ts';
@@ -922,8 +924,8 @@ async function badArguments() {
   try {
     let raw = 0;
     for (const [i, [name, args]] of calls.entries()) {
-      host.send('primary', `call: ${JSON.stringify(args)}`);
-      await until(`the result of ${name}`, () => results().length === i + 1 && host.deltas('primary').filter(d => d.kind === 'turn.boundary').length === i + 1);
+      const asked = host.send('primary', `call: ${JSON.stringify(args)}`);
+      await until(`the result of ${name}`, () => results().length === i + 1 && host.ended(asked));
       const r = results()[i], text = required(r, "Expected demo element or value").content.map(c => c.text).join('');
       const isRaw = /Validation failed|Received arguments/.test(text); raw += isRaw ? 1 : 0;
       console.log(`${required(name, "Expected demo element or value").padEnd(20)} ${required(r, "Expected demo element or value").isError ? 'error ' : 'saved '} ${isRaw ? 'RAW SCHEMA TEXT ' : ''}${JSON.stringify(text)}`);
@@ -976,8 +978,8 @@ async function activityLine() {
 async function activityBlock() {
   const f = await liveFixture();
   // #297: after its steps Exo answers on a page (the scripted model, test/mock-bb.ts) and ends with no words.
-  const answer = 'Beds along the south fence';
-  writeFileSync(join(f.optchatHome, 'answers.json'), JSON.stringify({ 'steps: garden': `page: Garden note |  | ${answer}` }));
+  const answer = 'Beds along the south fence', asked = 'when do I water them?', dusk = 'Water at dusk';
+  writeFileSync(join(f.optchatHome, 'answers.json'), JSON.stringify({ 'steps: garden': `page: Garden note |  | ${answer}`, [asked]: `note garden_note: ${dusk} | ` }));
   const ownerProcess = await owner(f), host = bridge(f);
   f.provider.deliver = (threadId, text) => { host.send(threadId, text); };
   const t0 = Date.now(), at = () => `${String(Date.now() - t0).padStart(6)}ms`;
@@ -1005,6 +1007,21 @@ async function activityBlock() {
     console.log(`${at()}  turn ended: activity line: ${survived ? 'STILL SHOWN' : 'none'}; page in view carries the answer (${JSON.stringify(answer)}): ${carried ? 'yes' : 'NO'}; closing words: ${after ? JSON.stringify(after) : 'none'}`);
     if (new Set(lines).size < 2) throw new Error(`activity-block failed: the line never changed (${String(lines.length)} line(s))`);
     if (survived || !carried || after !== '') throw new Error('activity-block failed: the line survived the turn, or the page does not carry the answer');
+    // #418: a message whose turn cannot start. BB hands it over while another turn runs, and Exo refuses it.
+    const say = async (message: string) => {
+      await until('the input', () => !!input() && !control(input()).disabled);
+      fireEvent.change(required(input(), 'the input'), { target: { value: message } }); fireEvent.click(view.getByRole('button', { name: 'Send' }));
+      await until(`${message} taken`, () => f.sends.at(-1)?.input[0]?.text === message);
+      console.log(`${at()}  sent: ${JSON.stringify(message)}`);
+    };
+    await say('hold: quiet: count the beds'); await until('Exo at work', async () => (await f.rpc.workspace({ deployment: 'main', cursor: null })).streaming);
+    await say('quiet: and the hedge?');
+    await until('the refusal', () => host.deltas('primary').some(d => d.kind === 'item.textClose' && d.text?.startsWith('[Rejected]') === true));
+    line(); f.release(f.setup.profile);
+    await until('the block to stop saying Exo works', () => !status()); line();
+    console.log(`${at()}  the second message's turn could not start; the Exo block says Exo works: no`);
+    await say(asked); await until('the answer to the next message', () => !status() && page().includes(dusk));
+    console.log(`${at()}  next message answered on the page: ${JSON.stringify(dusk)}`);
   } finally {
     view.unmount(); close();
     const pis = f.piRuns().map(r => r.pid); for (const pid of pis) reapOnExit(pid);
@@ -1224,6 +1241,14 @@ async function pressBubble() {
     console.log(`reply  ${JSON.stringify(required(reply(), "Expected demo element or value").textContent)}  (${below ? 'below the bubble' : 'NOT below the bubble'}, ${plain ? 'plain text, no box' : 'IN A BOX'})`);
     console.log(`bubble equals the button's label ${JSON.stringify(label)}: ${bubble === label ? 'yes' : 'NO'}`);
     if (!(bubble === label && right && below && plain)) throw new Error('press-bubble failed');
+    // #414: Exo answered without changing the page; the same button, with the same value, goes in and is answered again.
+    const drawn = (await f.rpc.workspace({ deployment: 'main', cursor: null })).revision, asked = modelRequests(f).length, sent = f.sends.length;
+    await until('Exo idle', async () => !(await f.rpc.workspace({ deployment: 'main', cursor: null })).streaming && !required(book(), 'the button').closest('[inert]'));
+    fireEvent.click(required(book(), 'the button'));
+    await until('Exo\'s answer to the second press', async () => { const now = await f.rpc.exo_block({ threadId: 'primary' }); return f.sends.length === sent + 1 && modelRequests(f).length > asked && !now.working && now.said === label && now.words.includes('Ada') && !(await f.rpc.workspace({ deployment: 'main', cursor: null })).streaming; });
+    const refusal = main()?.querySelector('[role="alert"]')?.textContent, kept = (await f.rpc.workspace({ deployment: 'main', cursor: null })).revision;
+    console.log(`pressed again, the page unchanged since (revision ${String(drawn)}, then ${String(kept)}): ${refusal ? `REFUSED ${JSON.stringify(refusal)}` : 'answered again'}`);
+    if (refusal || kept !== drawn) throw new Error('press-bubble failed: the second press');
   } finally {
     view.unmount(); close();
     // The bridge, the owner and the Pi the owner started, each seen gone by a wall-clock deadline before the fixture is
@@ -1520,10 +1545,10 @@ async function painted<T>(chromeShell: string, measure: () => Promise<T>, captur
   const sheet = readdirSync(assets).find(n => /^index-.*\.css$/.test(n));
   if (!sheet) throw new Error(`no BB stylesheet in ${assets} (just setup)`);
   const dir = mkdtempSync(join(tmpdir(), 'exo-paint-')), page = join(dir, 'page.html');
-  // The styles the page's components adopted (the A2UI basic catalog's), which outerHTML does not carry: last, as a browser
-  // orders adopted sheets after the document's own.
-  const adopted = [...document.adoptedStyleSheets].flatMap(s => [...s.cssRules].map(r => r.cssText)).join('\n').replaceAll('</', '<\\/');
-  writeFileSync(page, '<!doctype html>' + document.documentElement.outerHTML.replace('<head>', `<head><meta charset="utf-8"><link rel="stylesheet" href="${pathToFileURL(join(assets, sheet)).href}"><style>*,*::before,*::after{animation:none!important}</style>`).replace(/<\/body>(?![\s\S]*<\/body>)/, () => `<style>${adopted}</style></body>`));
+  // The sheets the page adopted (Exo's look, the A2UI basic catalog's) are in the document as <style data-adopted>
+  // (test/app-render.ts); the browser adopts them itself, in the same order, with no <style> left in the page.
+  const adopt = `document.adoptedStyleSheets=[...document.querySelectorAll('style[data-adopted]')].map(style=>{const sheet=new CSSStyleSheet();sheet.replaceSync(style.textContent);style.remove();return sheet;})`;
+  writeFileSync(page, '<!doctype html>' + document.documentElement.outerHTML.replace('<head>', `<head><meta charset="utf-8"><link rel="stylesheet" href="${pathToFileURL(join(assets, sheet)).href}"><style>*,*::before,*::after{animation:none!important}</style>`).replace(/<\/body>(?![\s\S]*<\/body>)/, () => `<script>${adopt}</script></body>`));
   const chrome = spawn(chromeShell, ['--no-sandbox', '--hide-scrollbars', '--allow-file-access-from-files', '--remote-debugging-port=0', `--user-data-dir=${join(dir, 'profile')}`, '--window-size=1000,1400', 'about:blank'], { stdio: 'ignore' });
   const exited = new Promise(r => chrome.once('exit', r));
   try {
@@ -1805,8 +1830,32 @@ async function literalInput() {
   }
 }
 
-const SCENARIOS: Record<string, () => Promise<void>> = { 'model-routing': modelRouting, 'model-release': modelRelease, 'model-release-compact': modelReleaseCompact, 'sidebar-layout': sidebarLayout, 'first-run': firstRun, settings, 'one-tab': oneTab, 'press-notes': pressNotes, 'press-bubble': pressBubble, 'press-to-top': pressToTop, 'bad-arguments': badArguments, 'parallel-threads': parallelThreads, 'new-surface': newSurface, 'exo-block': exoBlock, parallel, opening, 'one-page': onePage, 'exo-block-own-page': exoBlockOwnPage, 'exo-block-sent-page': exoBlockSentPage, 'second-bundle': secondBundle, 'input-floats': inputFloats, 'auto-name': autoName, rename, 'activity-line': activityLine, 'activity-block': activityBlock, 'activity-compacting': activityCompacting, 'reply-through-page': replyThroughPage, 'page-markdown': pageMarkdown, 'page-text-whole': pageTextWhole, 'page-quirks': pageQuirks, 'exo-block-markdown': exoBlockMarkdown, 'literal-input': literalInput, 'current-page': currentPage, 'earlier-pages': earlierPages, 'earlier-actions': earlierActions, 'version-read': versionRead, 'protected-binding': protectedBinding, 'memory-focus': memoryFocus, 'memory-native': memoryNative, 'memory-navigation': memoryNavigation, 'memory-resume': memoryResume, 'compaction-point': compactionPoint, 'compaction-override': compactionOverride, 'compaction-unlisted': compactionUnlisted, 'activity-original': activityOriginal,
-  'accessible-page': () => accessiblePage(headlessChrome(), async (shell, inspect, capture) => paintedPage.parse(await painted(shell, paintedFlows, capture, inspect))), 'snapshot-roundtrip': snapshotRoundtrip };
+// #416 (acceptance-press-to-top, acceptance-exo-block-latest, acceptance-live-activity-ends): on a drawn page after an earlier turn,
+// the person presses Book, then sends a message, the provider's first attach held 1.5 s each time. The screen is looked at every
+// 5 ms from the click; each change is printed. Fails when a look shows the earlier turn, or a live page, before the turn ended.
+async function turnAtOnce() {
+  const s = await drawnSurface();
+  try {
+    let ok = true;
+    for (const [what, press, act, go] of [
+      ['press "Book" (Who: Grace)', true, { said: 'Book', answer: 'Grace' }, s.press],
+      ['send "and Saturday too"', false, { said: 'and Saturday too', answer: 'and Saturday too' }, () => { s.send('and Saturday too'); }],
+    ] as const) {
+      const before = s.held; await s.again(1500); if (press) s.type('Grace');
+      const { seen, accepted } = await s.watch(act, go), wrong = faults(seen, { ...act, press, accepted }), held = s.held - before === 1;
+      console.log(`--- ${what}, first attach held 1.5 s: ${held ? 'yes' : 'NO'}; accepted ${String(accepted)} ms after the click ---`);
+      for (const line of story(seen)) console.log(line);
+      console.log(`shown as working from its acceptance until its turn ended, no earlier turn and no live page in between: ${wrong.length ? 'NO' : 'yes'}`);
+      for (const line of wrong) console.log(`  ${line}`);
+      ok &&= held && !wrong.length;
+    }
+    console.log(ok ? 'turn-at-once: ok' : 'turn-at-once: FAILED');
+    if (!ok) throw new Error('turn-at-once failed');
+  } finally { await s.end(); }
+}
+
+const SCENARIOS: Record<string, () => Promise<void>> = { 'model-routing': modelRouting, 'model-release': modelRelease, 'model-release-compact': modelReleaseCompact, 'sidebar-layout': sidebarLayout, 'first-run': firstRun, settings, 'one-tab': oneTab, 'press-notes': pressNotes, 'press-bubble': pressBubble, 'press-to-top': pressToTop, 'turn-at-once': turnAtOnce, 'bad-arguments': badArguments, 'parallel-threads': parallelThreads, 'new-surface': newSurface, 'exo-block': exoBlock, parallel, opening, 'one-page': onePage, 'exo-block-own-page': exoBlockOwnPage, 'exo-block-sent-page': exoBlockSentPage, 'second-bundle': secondBundle, 'input-floats': inputFloats, 'auto-name': autoName, rename, 'activity-line': activityLine, 'activity-block': activityBlock, 'activity-compacting': activityCompacting, 'reply-through-page': replyThroughPage, 'page-markdown': pageMarkdown, 'page-text-whole': pageTextWhole, 'page-quirks': pageQuirks, 'exo-block-markdown': exoBlockMarkdown, 'literal-input': literalInput, 'current-page': currentPage, 'earlier-pages': earlierPages, 'earlier-actions': earlierActions, 'version-read': versionRead, 'protected-binding': protectedBinding, 'memory-focus': memoryFocus, 'memory-native': memoryNative, 'memory-navigation': memoryNavigation, 'memory-resume': memoryResume, 'compaction-point': compactionPoint, 'compaction-override': compactionOverride, 'compaction-unlisted': compactionUnlisted, 'activity-original': activityOriginal,
+  'accessible-page': () => accessiblePage(headlessChrome(), async (shell, inspect, capture) => paintedPage.parse(await painted(shell, paintedFlows, capture, inspect))), 'snapshot-roundtrip': snapshotRoundtrip, drawing };
 const scenario = SCENARIOS[process.argv[2] ?? ''];
 if (!scenario) { console.error(`usage: demo/surfaces <${Object.keys(SCENARIOS).join('|')}>`); process.exit(2); }
 try { await scenario(); } catch (e) { console.error(e instanceof Error ? e.message : String(e)); process.exitCode = 1; }

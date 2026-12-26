@@ -4,7 +4,7 @@ import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {changeMessages,snapshotToA2ui,surfaceSnapshot} from '../legacy/surface/src/snapshot-format.ts';
 import {applyDelta,validateSnapshot} from '../legacy/surface/src/workspace.ts';
-import {replayHistory} from '../legacy/surface/src/canvas-history.ts';
+import {replayHistory} from './commit-stores.ts';
 import {EXO_CATALOG} from '../legacy/surface/src/exo-catalog.ts';
 
 const drawn=`- region "Plan" [ref=plan]:

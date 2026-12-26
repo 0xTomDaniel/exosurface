@@ -93,7 +93,7 @@ void test('on a surface other than Home, Settings then Close shows that surface 
   const view = kit.renderSlot(panel, { subPath: '' }, { rpc: {
     thread_list: async () => ({ threads: [{ threadId: 'primary', title: 'Home', home: true }, { threadId: 'garden', title: 'Garden trip', home: false }] }),
     workspace: async (input: any) => input.threadId === 'garden' ? PAGES : HOME,
-    exo_block: async () => ({ working: false, said: '', words: '' }),
+    exo_block: async () => ({ working: false, said: '', words: '', messageId: null }),
     // The settings reads, as on the set-up fixture above.
     canonical_setup_status: f.rpc.canonical_setup_status,
     overview: f.rpc.overview,

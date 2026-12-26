@@ -82,8 +82,7 @@ export async function run(): Promise<Observed> {
   // Every message the bridge closed, each read once as it arrives (read above); later calls read only the new ones.
   const records: Said[] = [];
   const said = () => { const all = host.deltas('primary').filter(d => d.kind === 'item.textClose'); for (const d of all.slice(records.length)) records.push(read(d.text ?? '')); return records; };
-  const turns = () => host.deltas('primary').filter(d => d.kind === 'turn.boundary').length;
-  const turn = async (text: string) => { const before = turns(); host.send('primary', text); if (!(await settled(() => turns() > before, 30000))) throw new Error(`Exo's turn on ${JSON.stringify(text)} did not end`); };
+  const turn = async (text: string) => { const asked = host.send('primary', text); if (!(await settled(() => host.ended(asked), 30000))) throw new Error(`Exo's turn on ${JSON.stringify(text)} did not end`); };
   try {
     const start = await host.start('primary'); if (start.error) throw new Error(start.error.message);
     const before = said().length;

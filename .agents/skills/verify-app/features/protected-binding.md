@@ -14,7 +14,7 @@ Drive criterion: `page-messages#acceptance-read-only`
 ## How to get to it (user POV)
 
 - In BB: a tab title, text or label that follows an input keeps following it after Exo edits other blocks; Exo reads it with `[follows=<input ref>] [readonly]` (`- tab "<title>" [follows=who] [readonly]:`, `- text [ref=greet] [follows=who] [readonly]: Ada`), a part it cannot show under a `# incomplete read` line, and a change that would replace it with its current value comes back to Exo as an error, nothing saved.
-- On this box (no BB): `plugins/bb-plugin-exosurface/demo/surfaces protected-binding` runs the real release owner and Pi, whose pages extension reads and changes pages through the snapshot format (`legacy/surface/src/snapshot-format.ts`: the tab read, `keepReadOnly` in `changeMessages`). The owner page store does the same (`src/snapshot-format.ts`, `src/pages.ts`); this drive does not reach it (no page-store tools in the BB path), `test/protected-binding.test.ts` does.
+- On this box (no BB): `plugins/bb-plugin-exosurface/demo/surfaces protected-binding` runs the real release owner and Pi, whose page tools (`legacy/surface/src/turn-rules.ts`) read and change pages through the snapshot format (`legacy/surface/src/snapshot-format.ts`: the tab read, `keepReadOnly` in `changeMessages`).
 
 ## Driving it with verify-app
 

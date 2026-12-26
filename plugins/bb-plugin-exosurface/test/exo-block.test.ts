@@ -419,9 +419,9 @@ void test('a retired page brought back from its conversation card takes edited v
   } finally { chat.unmount(); }
 });
 
-// #215 busy behaviour, no worse than main: a message sent while Exo works goes to BB and brings no new error. Its page is
-// recorded only while Exo is idle, as on main. This mock BB starts a second turn for it instead of queueing as BB does,
-// so its answer is not asserted here.
+// #215 busy behaviour, no worse than main: a message sent while Exo works goes to BB and brings no new error (what becomes of
+// its page: persons-turn.ts). This mock BB starts a second turn for it instead of queueing as BB does, so its answer is not
+// asserted here.
 void test('a message sent while Exo works goes to BB with no new error, not left in the input', async () => {
   const profile = lastRun().profile, threadId = await surfaceThread();
   const first = 'hold: compare the morning observations', second = 'include the evening observations too';
