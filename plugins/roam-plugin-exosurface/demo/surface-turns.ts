@@ -2,12 +2,13 @@
 // in Pi Roam in light and in dark (`runtime`). Each prints what it saw and checks it: any failed check exits non-zero.
 import assert from "node:assert/strict";
 import { openEstimate, PRESS } from "./estimate.ts";
+import { limited, runDemo } from "./limits.ts";
 
 async function press(): Promise<void> {
   const estimate = await openEstimate();
   try {
     const { as, browser } = estimate.page;
-    await browser.evaluate("void (window.sameDocument = true)");
+    await limited("a mark on the open page", () => browser.evaluate("void (window.sameDocument = true)"), estimate.page);
     console.log(`signed in: ${as.name} (${as.person})`);
     console.log(`surface: session ${estimate.session}`);
     console.log(`the open page shows: Total ${await estimate.shown()}`);
@@ -30,7 +31,8 @@ async function press(): Promise<void> {
     });
     assert.ok(!JSON.stringify(estimate.model.requests).includes("keep this to myself"), "the third field is not sent");
     await estimate.total("42");
-    assert.equal(await browser.evaluate("window.sameDocument"), true, "the page was not reloaded");
+    const same = await limited("the mark on the open page", () => browser.evaluate("window.sameDocument"), estimate.page);
+    assert.equal(same, true, "the page was not reloaded");
     console.log(`the same open page shows, without a reload: Total ${await estimate.shown()}`);
   } finally {
     await estimate.close();
@@ -59,7 +61,7 @@ async function runtime(): Promise<void> {
       await estimate.press();
       await estimate.total("15");
       await estimate.ended(2);
-      const policy = (await fetch(origin)).headers.get("content-security-policy") ?? "";
+      const policy = (await limited("Pi Roam's answer", () => fetch(origin), estimate.page)).headers.get("content-security-policy") ?? "";
       const refusals = await estimate.refusals();
       console.log(`${scheme}: pressed; Total ${await estimate.shown()}`);
       console.log(`${scheme}: security policy: ${policy}`);
@@ -81,4 +83,4 @@ if (!scenario) {
 } else if (!process.env["CHROMIUM_BIN"]) {
   console.error("surface-turns: no headless Chromium shell in PLAYWRIGHT_BROWSERS_PATH");
   process.exitCode = 77;
-} else await scenario();
+} else runDemo(scenario);

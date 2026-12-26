@@ -5,6 +5,7 @@ import {
   type Context,
   EpochMs,
   epochNow,
+  eq,
   forbidden,
   json,
   nullable,
@@ -80,6 +81,10 @@ export function dispatchesOf(self: Pick<StoreSelf, "table">) {
     },
     accepted: (tx: Tx, key: Pick<Dispatch, "session" | "cause">): void => {
       tx.update(rows, key, { acceptedAt: epochNow() });
+    },
+    /** Deletes every row of a session that is removed for good. Again, or with nothing there, it changes nothing. */
+    forget: (tx: Tx, session: SessionId): void => {
+      tx.deleteWhere(rows, (row) => eq(row.session, session));
     },
   };
 }
