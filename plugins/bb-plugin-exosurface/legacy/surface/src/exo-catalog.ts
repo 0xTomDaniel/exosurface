@@ -1,24 +1,29 @@
 // Exo visual catalog: the standard A2UI basic components PLUS a small, generic
 // visual vocabulary (no scenario/page templates). Schema-only here so the native
 // validator, renderer and model contract share one definition; React views live
-// in exo-components.tsx (frontend only).
+// in exo-components.tsx (frontend only). How large each part may be is an input: LIMITS.
 import {z} from 'zod';
 import {Catalog,ComponentIdSchema,DynamicStringSchema} from '@a2ui/web_core/v1_0';
 import {basicCatalog} from '@a2ui/web_core/catalogs/basic/v1';
+import {LIMITS} from './catalog-limits.ts';
 export const EXO_CATALOG='urn:exosurface:catalog:exo-visual:v1';
 // A2UI 1.0: accessibility is the component envelope's (@accessibility), not a block prop.
 const common={weight:z.number().optional()};
-const short=z.string().min(1).max(120),line=z.string().max(400);
+const atMost=<S extends {max(most:number):S}>(schema:S,most:number|undefined):S=>most===undefined?schema:schema.max(most);
+const textOf=(most:number|undefined)=>atMost(z.string(),most),nameOf=(most:number|undefined)=>atMost(z.string().min(1),most);
+/** A step's or a bar's name. */
+const itemName=LIMITS.named?nameOf:textOf;
+const short=nameOf(LIMITS.title),line=textOf(LIMITS.detail);
 export const TONES=['neutral','accent','good','caution','risk'] as const;
 const tone=z.enum(TONES).optional();
 export const CalloutApi={name:'Callout',schema:z.object({...common,tone:z.enum(['note','decision','caution','good']).optional(),title:short.optional(),text:DynamicStringSchema}).strict()};
-export const MetricApi={name:'Metric',schema:z.object({...common,label:short,value:z.string().min(1).max(40),detail:line.optional(),tone,progress:z.number().min(0).max(1).optional()}).strict()};
-export const TimelineApi={name:'Timeline',schema:z.object({...common,items:z.array(z.object({label:short,when:z.string().max(40).optional(),detail:line.optional(),state:z.enum(['done','now','next','later','blocked']).optional()}).strict()).min(1).max(12)}).strict()};
-export const TableApi={name:'Table',schema:z.object({...common,caption:short.optional(),columns:z.array(z.string().max(60)).min(1).max(6),rows:z.array(z.object({cells:z.array(z.string().max(200)).min(1).max(6),tone}).strict()).min(1).max(14),highlightColumn:z.number().int().min(0).max(5).optional()}).strict()};
-export const ChartApi={name:'Chart',schema:z.object({...common,kind:z.enum(['bar','line']),caption:short.optional(),unit:z.string().max(16).optional(),max:z.number().finite().optional(),points:z.array(z.object({label:z.string().min(1).max(40),value:z.number().finite(),note:z.string().max(80).optional(),tone}).strict()).min(1).max(16)}).strict()};
+export const MetricApi={name:'Metric',schema:z.object({...common,label:short,value:nameOf(LIMITS.metricValue),detail:line.optional(),tone,progress:z.number().min(0).max(1).optional()}).strict()};
+export const TimelineApi={name:'Timeline',schema:z.object({...common,items:atMost(z.array(z.object({label:itemName(LIMITS.title),when:textOf(LIMITS.time).optional(),detail:line.optional(),state:z.enum(['done','now','next','later','blocked']).optional()}).strict()).min(1),LIMITS.steps)}).strict()};
+export const TableApi={name:'Table',schema:z.object({...common,caption:short.optional(),columns:atMost(z.array(textOf(LIMITS.columnName)).min(1),LIMITS.columns),rows:atMost(z.array(z.object({cells:atMost(z.array(textOf(LIMITS.cell)).min(1),LIMITS.columns),tone}).strict()).min(1),LIMITS.rows),highlightColumn:atMost(z.number().int().min(0),LIMITS.columns===undefined?undefined:LIMITS.columns-1).optional()}).strict()};
+export const ChartApi={name:'Chart',schema:z.object({...common,kind:z.enum(['bar','line']),caption:short.optional(),unit:textOf(LIMITS.unit).optional(),max:z.number().finite().optional(),points:atMost(z.array(z.object({label:itemName(LIMITS.pointName),value:z.number().finite(),note:textOf(LIMITS.pointNote).optional(),tone}).strict()).min(1),LIMITS.points)}).strict()};
 const nodeId=z.string().regex(/^[a-zA-Z0-9_-]{1,40}$/);
-export const FlowApi={name:'Flow',schema:z.object({...common,caption:short.optional(),direction:z.enum(['right','down']).optional(),nodes:z.array(z.object({id:nodeId,label:z.string().min(1).max(48),detail:z.string().max(90).optional(),tone}).strict()).min(1).max(12),edges:z.array(z.object({from:nodeId,to:nodeId,label:z.string().max(32).optional()}).strict()).max(20)}).strict()};
-export const DisclosureApi={name:'Disclosure',schema:z.object({...common,title:short,summary:z.string().max(120).optional(),open:z.boolean().optional(),child:ComponentIdSchema}).strict()};
+export const FlowApi={name:'Flow',schema:z.object({...common,caption:short.optional(),direction:z.enum(['right','down']).optional(),nodes:atMost(z.array(z.object({id:nodeId,label:nameOf(LIMITS.nodeName),detail:textOf(LIMITS.nodeDetail).optional(),tone}).strict()).min(1),LIMITS.nodes),edges:atMost(z.array(z.object({from:nodeId,to:nodeId,label:textOf(LIMITS.edgeName).optional()}).strict()),LIMITS.edges)}).strict()};
+export const DisclosureApi={name:'Disclosure',schema:z.object({...common,title:short,summary:textOf(LIMITS.summary).optional(),open:z.boolean().optional(),child:ComponentIdSchema}).strict()};
 export const EXO_APIS=[CalloutApi,MetricApi,TimelineApi,TableApi,ChartApi,FlowApi,DisclosureApi];
 export const EXO_COMPONENTS=EXO_APIS.map(a=>a.name);
 const basicFunctions=[...basicCatalog.functions.values()];
