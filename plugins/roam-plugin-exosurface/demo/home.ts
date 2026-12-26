@@ -7,6 +7,7 @@ import { join } from "node:path";
 import { BACKGROUND_CONTEXT as context } from "@earendil-works/pi-roam/v1";
 import { SessionWorkspace } from "@earendil-works/pi-roam/v1/sessions";
 import { owner, person, type TestServer, thingsStore } from "@earendil-works/pi-roam/v1/testing";
+import { requireChromium } from "./chromium.ts";
 import { placeAndSession, RoamWindow, setStartApp, type Shown, startRoam } from "../test/support/roam-window.ts";
 
 const SECONDS = 150;
@@ -75,6 +76,7 @@ async function play(server: TestServer): Promise<void> {
   assert.deepEqual(server.errors, []);
 }
 
+requireChromium();
 const work = await mkdtemp(join(tmpdir(), "exo-home-demo-"));
 let server: TestServer | undefined;
 const stop = Promise.withResolvers<never>();
@@ -82,8 +84,8 @@ const timer = setTimeout(() => { stop.reject(new Error(`not done after ${String(
 for (const signal of ["SIGINT", "SIGTERM"] as const) process.once(signal, () => { stop.reject(new Error(`stopped by ${signal}`)); });
 let failed = false;
 try {
-  server = await startRoam({ dataDir: join(work, "data") });
-  await Promise.race([play(server), stop.promise]);
+  const starting = startRoam({ dataDir: join(work, "data") }).then((started) => (server = started));
+  await Promise.race([starting.then(play), stop.promise]);
   console.log("home: ok");
 } catch (error) {
   failed = true;

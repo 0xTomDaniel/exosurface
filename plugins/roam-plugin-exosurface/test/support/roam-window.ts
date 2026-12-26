@@ -1,20 +1,22 @@
 // Exo on Pi Roam's own offline test server, seen through real Chromium windows. Shared by the browser tests and demo/home.
 // Nothing here stands in for Exo or Roam: a window signs in through Roam's sign-in plugin, as Roam's own openPage does,
 // but several windows can share one server and a server can start again on the same data.
-import { cp, mkdtemp, readFile, realpath, rm, symlink, writeFile } from "node:fs/promises";
+import { cp, mkdtemp, readFile, realpath, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { basename, join, relative } from "node:path";
 import { fileURLToPath } from "node:url";
 import { BACKGROUND_CONTEXT as context, DefaultApp, type SessionId, sessionOf, SIGN_IN_STORAGE, type ViewId, withTicks, type WorkspaceId } from "@earendil-works/pi-roam/v1";
 import { SignIns } from "@earendil-works/pi-roam/v1/server/sign-in";
 import { Browser, DESKTOP, ids, type PagePerson, type TestServer, testServer } from "@earendil-works/pi-roam/v1/testing";
+import { PLUGIN_FOLDER } from "../../demo/plugin-folder.ts";
 import { ExoApp } from "../../home/contract.ts";
 
-export const PLUGIN = fileURLToPath(new URL("../../", import.meta.url));
+/** This package, wherever the folder handed to Pi Roam is. */
+const PACKAGE = fileURLToPath(new URL("../../", import.meta.url));
 
 /** A server with Exo; `dataDir`: the data an earlier, stopped server left. */
 export function startRoam(options: { readonly plugin?: string; readonly dataDir?: string } = {}): Promise<TestServer> {
-  const { plugin = PLUGIN, dataDir } = options;
+  const { plugin = PLUGIN_FOLDER, dataDir } = options;
   return testServer({ plugins: [plugin], ...(dataDir === undefined ? {} : { dataDir }) }, context);
 }
 
@@ -79,9 +81,11 @@ export class RoamWindow {
   static readonly #open = new Set<RoamWindow>();
   readonly browser: Browser;
   readonly #origin: string;
+  readonly #server: TestServer;
 
-  private constructor(browser: Browser, origin: string) {
+  private constructor(browser: Browser, server: TestServer, origin: string) {
     this.browser = browser;
+    this.#server = server;
     this.#origin = origin;
   }
 
@@ -97,7 +101,7 @@ export class RoamWindow {
     await browser.open(`${origin}/_pi-roam/signed-in`);
     await browser.evaluate(`localStorage.setItem(${JSON.stringify(SIGN_IN_STORAGE)}, ${JSON.stringify(token)})`);
     await browser.call("Page.addScriptToEvaluateOnNewDocument", { source: WATCH });
-    const window = new RoamWindow(browser, origin);
+    const window = new RoamWindow(browser, server, origin);
     RoamWindow.#open.add(window);
     return window;
   }
@@ -112,26 +116,33 @@ export class RoamWindow {
 
   /** What the window shows once a surface is in view at its own address, its row in the sidebar. */
   async surface(): Promise<Shown> {
-    await this.browser.wait(`document.querySelector("[data-exo-surface]")?.checkVisibility() === true && location.pathname.startsWith("/w/") && document.querySelector("[data-exo-row]") !== null`);
+    await this.#shows(`document.querySelector("[data-exo-surface]")?.checkVisibility() === true && location.pathname.startsWith("/w/") && document.querySelector("[data-exo-row]") !== null`);
     return this.read();
   }
 
   /** What the window shows once Exo leaves what the address names to other apps. */
   async cannotShow(): Promise<Shown> {
-    await this.browser.wait(`document.querySelector("[data-things-app-cannot-show]")?.checkVisibility() === true`);
+    await this.#shows(`document.querySelector("[data-things-app-cannot-show]")?.checkVisibility() === true`);
     return this.read();
   }
 
   /** What the window shows once Roam has nothing for this person at the address. */
   async notAvailable(): Promise<Shown> {
-    await this.browser.wait(`document.body?.innerText.includes("Not available") === true`);
+    await this.#shows(`document.body?.innerText.includes("Not available") === true`);
     return this.read();
   }
 
   /** What the window shows once Exo says something is wrong. */
   async problem(): Promise<Shown> {
-    await this.browser.wait(`document.querySelector("[data-exo-problem]")?.checkVisibility() === true`);
+    await this.#shows(`document.querySelector("[data-exo-problem]")?.checkVisibility() === true`);
     return this.read();
+  }
+
+  /** Waits for `expression`; ends at once, with Pi Roam's reason, when the page did not load the plugin. */
+  async #shows(expression: string): Promise<void> {
+    const failed = `document.body?.innerText.includes("plugin failed") === true`;
+    await this.browser.wait(`(${expression}) || ${failed}`);
+    if (await this.browser.evaluate<boolean>(failed)) throw new Error(`Pi Roam did not load the plugin in the page: ${JSON.stringify(this.#server.errors)}`);
   }
 
   close(): Promise<void> {
@@ -154,19 +165,25 @@ export interface StoppingCopy {
 }
 
 /**
- * A copy of the plugin that stops for good just before `statement` of `file`: what a server that dies there leaves in
+ * A copy of the plugin that stops for good just before `statement` of this package's `file`: what a server that dies there leaves in
  * its data. The product has no such switch, so the test edits a copy; a statement no longer there once is an error.
  */
 export async function copyStoppingBefore(file: string, statement: string): Promise<StoppingCopy> {
   const root = await realpath(await mkdtemp(join(tmpdir(), "exo-stops-")));
-  const dir = join(root, "roam-plugin-exosurface");
-  await cp(PLUGIN, dir, { recursive: true, filter: (source) => !/\/(node_modules|test|demo)$/u.test(source) });
-  await symlink(join(PLUGIN, "node_modules"), join(dir, "node_modules"), "dir");
-  const text = await readFile(join(dir, file), "utf8");
+  const dir = join(root, basename(PLUGIN_FOLDER));
+  // What Pi Roam loads, its packages with it: Pi Roam builds in no package that lies outside the folder it is handed.
+  const { workspaces } = JSON.parse(await readFile(join(PLUGIN_FOLDER, "package.json"), "utf8")) as { readonly workspaces: readonly string[] };
+  await Promise.all(
+    ["package.json", "node_modules", ...workspaces].map((path) =>
+      cp(join(PLUGIN_FOLDER, path), join(dir, path), { recursive: true, verbatimSymlinks: true }),
+    ),
+  );
+  const target = join(dir, relative(PLUGIN_FOLDER, PACKAGE), file);
+  const text = await readFile(target, "utf8");
   if (text.split(statement).length !== 2) throw new Error(`${file} holds ${JSON.stringify(statement)} ${String(text.split(statement).length - 1)} times, not once`);
   // The server runs in this process, so the copy says it has stopped through a process event.
   const event = `exo-stopped:${root}`;
   const stopped = new Promise<void>((resolve) => process.once(event, resolve));
-  await writeFile(join(dir, file), text.replace(statement, () => `process.emit(${JSON.stringify(event)}); await new Promise(() => undefined);\n${statement}`));
+  await writeFile(target, text.replace(statement, () => `process.emit(${JSON.stringify(event)}); await new Promise(() => undefined);\n${statement}`));
   return { dir, stopped: () => stopped, remove: () => rm(root, { recursive: true, force: true }) };
 }

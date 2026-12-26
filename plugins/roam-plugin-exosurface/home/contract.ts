@@ -33,7 +33,7 @@ export const MyHome = surfacesPlugin.remote("my-home", {
  * Whether `session` is an Exo surface, as the server's records say: a session directly inside a place. For whoever is
  * present in the session; `parent` is where the reader's path has it, checked against the session itself.
  */
-export const Surface = surfacesPlugin.remote("surface", {
+export const IsSurface = surfacesPlugin.remote("is-surface", {
   version: 1,
   params: { session: SessionId, parent: WorkspaceId },
   hostAddress: () => Server(),

@@ -4,6 +4,7 @@
 scripts/build shell
 plugins/bb-plugin-exosurface/scripts/check shell
 plugins/bb-plugin-exosurface/demo/surfaces shell
+plugins/roam-plugin-exosurface/demo/surface-turns shell
 plugins/roam-plugin-exosurface/demo/in-own-root shell
 plugins/roam-plugin-exosurface/demo/home shell
 .agents/skills/verify-app/scripts/verify-app shell

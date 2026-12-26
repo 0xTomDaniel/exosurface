@@ -13,4 +13,4 @@ export const messages = surfacesPlugin.messages({
     tryAgain: "Try again",
     startApp: "Exo is not the Start app yet. Choose it in Preferences, under This Pi.",
   },
-});
+}, "home");

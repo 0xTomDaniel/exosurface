@@ -3,7 +3,7 @@ import { type Admission, allow, constant, deny, type PersonId, type SessionId, W
 import { callerOfPrincipal, givesTo, ServerRuntime, workspaceServer } from "@earendil-works/pi-roam/v1/server";
 import { SessionWorkspace } from "@earendil-works/pi-roam/v1/sessions";
 import type { ServerHost } from "../server-host.ts";
-import { MyHome, Place, Surface } from "./contract.ts";
+import { IsSurface, MyHome, Place } from "./contract.ts";
 import { canRead, openHome, placeHooks } from "./open-home.ts";
 import { PlaceStore, servePlaceStore } from "./store.ts";
 
@@ -15,7 +15,7 @@ export function serveHome(host: ServerHost): void {
   servePlaceStore(host);
   workspaceServer(host, Place, placeHooks);
   serveMyHome(host);
-  serveSurface(host);
+  serveIsSurface(host);
 }
 
 function serveMyHome(host: ServerHost): void {
@@ -45,9 +45,9 @@ function serveMyHome(host: ServerHost): void {
   );
 }
 
-function serveSurface(host: ServerHost): void {
+function serveIsSurface(host: ServerHost): void {
   host.serve(
-    Surface,
+    IsSurface,
     ({ session, parent }, _principal, _admitted, self) => {
       const { info } = self.get(Workspace, { workspace: session });
       const places = self.liveQuery(self.get(PlaceStore, {}).places.at, { place: parent }, { first: 1 });

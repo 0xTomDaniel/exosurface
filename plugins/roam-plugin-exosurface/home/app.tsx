@@ -3,7 +3,7 @@ import { DefaultApp, type SessionId, sessionOf, type WorkspaceId } from "@earend
 import { AppCannotShow, type AppProps, ErrorLine, type Held, HomeIcon, homePath, useAction, useHeld, useLinks, useMe, useMessages, useWorkspace } from "@earendil-works/pi-roam/v1/web";
 import { type ReactNode, useEffect, useEffectEvent, useState } from "react";
 import styles from "./app.module.css";
-import { ExoApp, MyHome, Surface } from "./contract.ts";
+import { ExoApp, IsSurface, MyHome } from "./contract.ts";
 import { messages } from "./messages.ts";
 import { SurfacePlaceholder } from "./surface-placeholder.tsx";
 
@@ -119,7 +119,7 @@ function Problem({ text, again }: { readonly text: string; readonly again?: () =
 
 /** The surface's own screen, once the server says the session is a surface. */
 function SurfaceInView({ session, parent, focus }: { readonly session: SessionId; readonly parent: WorkspaceId; readonly focus: Focus }): ReactNode {
-  const surface = useHeld(Surface, { session, parent }, IS);
+  const surface = useHeld(IsSurface, { session, parent }, IS);
   const workspace = useWorkspace(session, INFO);
   if (surface.kind === "loading" || workspace.kind === "loading") return null;
   if (surface.kind === "failed") return <Problem text={surface.error} />;
