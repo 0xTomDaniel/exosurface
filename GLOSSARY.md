@@ -31,7 +31,7 @@ The place the person and Exo work on one thing together: one or more pages, the 
 _Avoid_: canvas, workspace, board, panel area, thread (the internal word for a surface's activity), chat, new chat, new agent
 
 **Home**:
-The general surface Exo opens on, always first in the sidebar. It has no scope, so topics change freely there; like every surface, it gives a new topic a new page.
+The general surface Exo opens on, always first in the sidebar. In Roam, Home has a Home icon and keeps new topics on the same continuous page.
 _Avoid_: main chat, inbox
 
 **Child surface**:
