@@ -1,0 +1,54 @@
+// The one build of Exosurface's host-free code for Pi Roam. Pi Roam builds a plugin's facets itself, but refuses packages that
+// lie outside plugins/, as those of the BB plugin's files do. So each entry here is bundled, packages and all, to built/, and a
+// facet imports the .js from there; the .ts beside it is its type. On the page React, A2UI and zod stay imports, so the page
+// has one of each: React from Pi Roam, the others from this folder's dependencies, at the BB plugin's versions.
+//   node build.ts          builds built/
+//   node build.ts --check  fails when a file of built/ is missing or older than its source
+import { mkdir, readFile, writeFile } from "node:fs/promises";
+import { basename, join } from "node:path";
+import { build, type BuildOptions } from "esbuild";
+
+/** What is bundled, and why. `on`: where it runs. A new need is a line here, never a second build. */
+const ENTRIES: readonly { readonly source: string; readonly on: "server" | "page"; readonly why: string }[] = [
+  { source: "pages.ts", on: "server", why: "the page rules, which check with zod, ajv and A2UI's schemas" },
+  { source: "tools.ts", on: "server", why: "Exo's words for its page tools, in a file that checks with typebox" },
+  { source: "view.tsx", on: "page", why: "the page drawn by the BB plugin's own A2UI renderer, blocks and theme" },
+];
+
+const HERE = import.meta.dirname;
+const COMMAND = "pnpm --dir plugins/roam-plugin-exosurface run build";
+
+const OPTIONS: Record<"server" | "page", BuildOptions> = {
+  server: { platform: "node" },
+  page: { platform: "browser", jsx: "automatic", external: ["react", "react-dom", "@a2ui/*", "zod"] },
+};
+
+/** Each entry bundled: its file in built/ and its text. Refuses a second copy of what the page has. */
+async function bundles(): Promise<{ readonly path: string; readonly text: string }[]> {
+  const made = await Promise.all(
+    ENTRIES.map(async ({ source, on }) => {
+      const outfile = join(HERE, "built", basename(source).replace(/\.tsx?$/, ".js"));
+      const { metafile, outputFiles } = await build({
+        ...OPTIONS[on], absWorkingDir: HERE, entryPoints: [source], outfile, bundle: true, format: "esm", target: "es2022",
+        logLevel: "warning", metafile: true, write: false,
+      });
+      const once = on === "page" ? /node_modules\/(react|react-dom|@a2ui\/[^/]+|zod)\// : /node_modules\/react(-dom)?\//;
+      const second = Object.keys(metafile.inputs).find((file) => once.test(file));
+      if (second !== undefined) throw new Error(`${source} would bundle ${second}: the page has its one copy already`);
+      return outputFiles.map(({ path, text }) => ({ path, text }));
+    }),
+  );
+  return made.flat();
+}
+
+if (process.argv.includes("--check")) {
+  for (const { path, text } of await bundles()) {
+    const now = await readFile(path, "utf8").catch(() => undefined);
+    if (now === text) continue;
+    console.error(`${path} is ${now === undefined ? "missing" : "older than its source"}. Make it: ${COMMAND}`);
+    process.exitCode = 1;
+  }
+} else {
+  await mkdir(join(HERE, "built"), { recursive: true });
+  for (const { path, text } of await bundles()) await writeFile(path, text);
+}

@@ -1,0 +1,11 @@
+{
+  "private": true,
+  "workspaces": ["roam-plugin-exosurface", "roam-page-code"],
+  "chord": { "plugins": ["roam-plugin-exosurface"] },
+  "overrides": {
+    "@a2ui/react": { "zod": "file:bb-plugin-exosurface/legacy/surface/vendor/zod3/zod-3.25.76-exosurface.1.tgz" },
+    "@a2ui/web_core": { "zod": "file:bb-plugin-exosurface/legacy/surface/vendor/zod3/zod-3.25.76-exosurface.1.tgz" },
+    "zod-to-json-schema": { "zod": "file:bb-plugin-exosurface/legacy/surface/vendor/zod3/zod-3.25.76-exosurface.1.tgz" },
+    "@a2ui/markdown-it": { "dompurify": "3.4.17" }
+  }
+}
