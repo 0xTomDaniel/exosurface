@@ -26,6 +26,30 @@ void it("Pi Roam is exactly 1.11.0", () => {
   assert.equal(manifest.devDependencies["@earendil-works/pi-roam"], "1.11.0");
 });
 
+void it("a text is served only with a kind its plugin serves: for another, every call waits", async () => {
+  const Other = probe.text("other");
+  const Unserved = probe.thing("unserved", { version: 1, ticks: {} });
+  const Text = probe.textServer(Unserved, Other);
+  const OfKind = probe.textServer(Kind, Line);
+  const server = defineFacet((host) => { thingServer(host, Kind, { texts: [OfKind], implement: ({ thing, caller, self }) => OfKind.at(self, thing, caller).members }); });
+  const kind = await kindServer({ name: probe.name, root: fileURLToPath(new URL("./", import.meta.url)), server }, Kind, context);
+  try {
+    const ann = await kind.person("Ann");
+    const by = { kind: "person", person: ann.person } as const;
+    await kind.host.root(async (ctx) => {
+      const answered = (call: Promise<unknown>) =>
+        Promise.race([call.then(() => "answered", (error: unknown) => String(error)), new Promise((done) => setTimeout(done, 500, "waits"))]);
+      const calls = (Served: typeof Text | typeof OfKind) => Promise.all([
+        answered(Served.start("one" as never, "words", ctx)),
+        answered(Served.writing("one" as never, "", by, ctx, (text) => text.read(ctx))),
+      ]);
+      assert.deepEqual([await calls(OfKind), await calls(Text)], [["answered", "answered"], ["waits", "waits"]]);
+    }, context, { principal: ann });
+  } finally {
+    await kind.close();
+  }
+});
+
 void it("a source is told its thing and store alone; any name passes for a thing; each server edit after an empty one is one step of words", async () => {
   const told: string[][] = [];
   const things: string[] = [];
