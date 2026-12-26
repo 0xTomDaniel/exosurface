@@ -1,11 +1,12 @@
 // The plugin on the page: the view of a session's surface. The official A2UI renderer draws the page in view and Exosurface's
 // own theme dresses it, both as they are; the theme's host colours are Pi Roam's.
-import { defineFacet, sessionOf, Translations, uuidv7 } from "@earendil-works/pi-roam/v1";
+import { type Context, defineFacet, isChordError, sessionOf, sleep, Translations, uuidv7 } from "@earendil-works/pi-roam/v1";
 import { SessionWorkspace } from "@earendil-works/pi-roam/v1/sessions";
 import {
   ErrorLine,
   type Held,
   NotAvailable,
+  thingPage,
   useAction,
   useHeld,
   type WorkspaceViewProps,
@@ -13,7 +14,8 @@ import {
 } from "@earendil-works/pi-roam/v1/web";
 import { useEffect, useInsertionEffect, useRef, useState } from "react";
 import { openView, type SurfaceView as DrawnSurface, THEME } from "../roam-page-code/built/view.js";
-import { Surface, SurfaceView } from "./contract.ts";
+import { type Press, Surface, SurfaceView } from "./contract.ts";
+import { SurfaceTextsKind } from "./document-contract.ts";
 import { messages, pageTexts } from "./messages.ts";
 
 const HOST_COLOURS = `.exo-canvas{
@@ -29,6 +31,8 @@ export default defineFacet((_host, self) => {
     component: SurfaceScreen,
     kinds: [SessionWorkspace],
   });
+  // Its name alone, for a list that ever shows it: nobody opens or makes one.
+  thingPage(self, SurfaceTextsKind, { title: messages.message("surfaceTexts"), icon: () => null, views: [], configuration: true, face: { share: false, manage: [] } });
   self.contribute(Translations, pageTexts);
 });
 
@@ -74,7 +78,7 @@ function Page({ held }: { readonly held: Held<typeof Surface, ["shown"]> }) {
     press.current = (pressed) => {
       const revision = view?.revision;
       if (revision !== undefined)
-        void action.run((ctx) => held.plain.press({ cause: uuidv7(), revision, action: pressed }, ctx));
+        void action.run((ctx) => delivered(held, { cause: uuidv7(), revision, action: pressed }, ctx));
     };
   }, [view, action, held]);
   return (
@@ -83,6 +87,18 @@ function Page({ held }: { readonly held: Held<typeof Surface, ["shown"]> }) {
       {view?.page()}
     </div>
   );
+}
+
+/** Delivers one press until the server answers it: a lost receipt or connection sends the same act again, never a new one. */
+async function delivered(held: Held<typeof Surface, ["shown"]>, press: Press, ctx: Context): Promise<null> {
+  for (;;) {
+    try {
+      return await held.plain.press(press, ctx);
+    } catch (error) {
+      if (!isChordError(error, "unavailable")) throw error;
+    }
+    await sleep(500, ctx); // Then the call itself waits for the connection.
+  }
 }
 
 /** Exosurface's theme on the document while a surface shows: a constructed sheet, which Pi Roam's security policy takes. */
