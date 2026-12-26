@@ -14,7 +14,7 @@ import {
 import { useEffect, useInsertionEffect, useRef, useState } from "react";
 import { openView, type SurfaceView as DrawnSurface, THEME } from "../roam-page-code/built/view.js";
 import { Surface, SurfaceView } from "./contract.ts";
-import { messages } from "./messages.ts";
+import { messages, pageTexts } from "./messages.ts";
 
 const HOST_COLOURS = `.exo-canvas{
 --foreground:var(--semantic-color-text-primary);--muted-foreground:var(--semantic-color-text-secondary);
@@ -29,7 +29,7 @@ export default defineFacet((_host, self) => {
     component: SurfaceScreen,
     kinds: [SessionWorkspace],
   });
-  self.contribute(Translations, messages.translations);
+  self.contribute(Translations, pageTexts);
 });
 
 function SurfaceScreen({ workspace }: WorkspaceViewProps) {
