@@ -83,11 +83,13 @@
       ]
     },
     "plugins/roam-plugin-exosurface": {
-      // What the built page code imports (plugins/roam-page-code), for Pi Roam's build.
+      // What the built page code imports (plugins/roam-page-code), for Pi Roam's build; React DOM until the editor's own screen
+      // mounts it in demo/.
       "ignoreDependencies": [
         "@a2ui/markdown-it",
         "@a2ui/react",
         "@a2ui/web_core",
+        "react-dom",
         "zod"
       ],
       // The facets Pi Roam finds by file name, the demo, and the editor's types that other lanes build on.
@@ -99,7 +101,8 @@
         "editor/blocks.ts",
         "editor/exo-on-surface.ts",
         "editor/surface-editor.ts",
-        "test/**/*.test.ts"
+        "test/**/*.test.ts",
+        "test/react-screen/{server.ts,web.tsx}"
       ],
       "project": [
         "**/*.ts",

@@ -21,6 +21,8 @@
     "@earendil-works/pi-roam": "1.11.0",
     "@types/node": "26.6.12",
     "@types/react": "19.2.14",
-    "react": "19.3.0"
+    "esbuild": "0.28.2",
+    "react": "19.3.0",
+    "react-dom": "19.3.0"
   }
 }
