@@ -21,6 +21,7 @@ import { AgentConversation, AgentKind, SessionWorkspace } from "@earendil-works/
 import type { ConversationView } from "@earendil-works/pi-roam/v1/web";
 import { DESKTOP, type OpenedPage, openPage, owner, targetPath, within } from "@earendil-works/pi-roam/v1/testing";
 import { surfacesPlugin } from "../plugin.ts";
+import { closing, limited } from "./limits.ts";
 import { PLUGIN_FOLDER } from "./plugin-folder.ts";
 import { type Answer, type ModelRequest, type Script, type ScriptedModel, scriptedModel, wordsOf } from "./scripted-model.ts";
 
@@ -126,20 +127,26 @@ const startRoam = (colorScheme: "light" | "dark"): Promise<OpenedPage> =>
 /** Starts it all, has Exo draw the page, and opens the session's surface in the browser. `script`: another Exo than `exo`. */
 export async function openEstimate(colorScheme: "light" | "dark" = "light", script: Script = exo): Promise<Estimate> {
   const model = await scriptedModel(script);
-  let page: OpenedPage | undefined;
+  let starting: Promise<OpenedPage> | undefined;
+  const close = closing("Pi Roam, its browser and the scripted model", async () => {
+    // A start that failed has closed its own.
+    try { await starting?.then((page) => page.close(context), () => undefined); } finally { await model.close(); }
+  });
   try {
-    page = await startRoam(colorScheme);
+    const started = (starting = startRoam(colorScheme));
+    const page = await limited("Pi Roam and its browser to start", () => started);
     const { server, as, browser } = page;
+    const wait = <T>(what: string, work: () => Promise<T>) => limited(what, work, page);
     // Every refusal of Pi Roam's security policy, from the page's first script on.
-    await browser.call("Page.addScriptToEvaluateOnNewDocument", {
+    await wait("the page to take a script", () => browser.call("Page.addScriptToEvaluateOnNewDocument", {
       source: `window.refusals = []; addEventListener("securitypolicyviolation", (event) => window.refusals.push(event.violatedDirective + " " + event.blockedURI));`,
-    });
+    }));
     await writeFile(join(server.dataDir, "models.json"), JSON.stringify({ providers: { scripted: {
       api: "openai-completions", baseUrl: model.baseUrl, apiKey: "offline",
       models: [{ id: "scripted", contextWindow: 200_000, maxTokens: 8_000 }],
     } } }));
-    const client = await server.client(as, context);
-    const session = await client.root(async (ctx) => {
+    const client = await wait("a client of Pi Roam", () => server.client(as, context));
+    const session = await wait("the scripted model's provider and a session", () => client.root(async (ctx) => {
       const pi = await server.host.root(async (root) => (await root.get(Things, {})).pi({}, root), context);
       const { rows } = await until(
         (await ctx.get(ThingsList, { workspace: pi, kind: CompatibleKind.name, from: "" })).list,
@@ -155,14 +162,14 @@ export async function openEstimate(colorScheme: "light" | "dark" = "light", scri
         );
         return sessionOf(made.workspace);
       }, context);
-    }, context);
+    }, context));
     const conversation = <T>(use: (main: Awaited<ReturnType<typeof mainOf>>, ctx: RoamCtx) => Promise<T>) =>
       client.root(async (ctx) => use(await mainOf(session, ctx), ctx), context);
     const turns = () => model.requests.flatMap(({ messages }) => {
       const last = messages.at(-1);
       return last?.role === "user" ? [wordsOf(last)] : [];
     });
-    const ended = (count: number) => conversation(async (main, ctx) => {
+    const ended = (count: number) => wait(`the end of turn ${String(count)}`, () => conversation(async (main, ctx) => {
       await until(
         there(withTicks(main, "read")).view,
         (view) => ((view as ConversationView | null)?.entries ?? []).filter(({ model: said }) => {
@@ -171,22 +178,22 @@ export async function openEstimate(colorScheme: "light" | "dark" = "light", scri
         }).length >= count,
         within(`the end of turn ${String(count)}`, ctx),
       );
-    });
-    const rested = () => conversation(async (main, ctx) => {
+    }));
+    const rested = () => wait("Exo at rest", () => conversation(async (main, ctx) => {
       await until(
         there(withTicks(main, "read")).view,
         (view) => view !== null && (view as ConversationView).docs["pi.live"]?.["run"] === undefined,
         within("Exo at rest", ctx),
       );
-    });
-    await conversation(async (main, ctx) => {
+    }));
+    await wait("Exo to take the first message", () => conversation(async (main, ctx) => {
       await there(withTicks(main, "send")).submit({ parts: ["Draw an estimate."], whenBusy: "steer", requestId: uuidv7() }, ctx);
-    });
+    }));
     await ended(1);
     const drawn = wordsOf(model.requests.at(-1)?.messages.at(-1) ?? { role: "none" });
     if (!drawn.includes('"revision":1')) throw new Error(`Exo could not draw the page: ${drawn}`);
     // Roam says where the session is, and makes the address.
-    const path = await client.root(async (ctx) => {
+    const path = await wait("where the session is", () => client.root(async (ctx) => {
       const place = await until(
         (await ctx.get(Locate, { ...NOT_ASKED, workspace: session })).located,
         ({ kind }) => kind === "ready",
@@ -194,38 +201,35 @@ export async function openEstimate(colorScheme: "light" | "dark" = "light", scri
       );
       if (place.kind !== "ready") throw new Error("The session is nowhere");
       return place.path.map(({ workspace }) => workspace);
-    }, context);
-    await page.open(targetPath(path, { kind: "workspace", workspace: session }, { kind: "view", view: surfacesPlugin.view("surface") }));
-    const opened = page;
-    await browser.wait(`document.querySelector('[data-surface="estimate"] button')`);
+    }, context));
+    const address = targetPath(path, { kind: "workspace", workspace: session }, { kind: "view", view: surfacesPlugin.view("surface") });
+    await wait("the surface's page to open", () => page.open(address));
+    await wait("the drawn page's button", () => browser.wait(`document.querySelector('[data-surface="estimate"] button')`));
     return {
-      fill: async (label, text) => {
+      fill: (label, text) => wait(`the field "${label}"`, async () => {
         const id = await browser.evaluate<string>(
           `[...document.querySelectorAll("[data-surface] label")].find((one) => one.textContent.trim() === ${JSON.stringify(label)}).htmlFor`,
         );
         await browser.type(`#${id}`, text);
-      },
-      look: () => browser.evaluate<Look>(LOOK),
-      controls: async () => {
+      }),
+      look: () => wait("the page's look", () => browser.evaluate<Look>(LOOK)),
+      controls: () => wait("the page's fields and buttons", async () => {
         const { nodes } = (await browser.call("Accessibility.getFullAXTree")) as {
           nodes: readonly { role?: { value: string }; name?: { value: string } }[];
         };
         return nodes.flatMap(({ role, name }) =>
           role?.value === "textbox" || role?.value === "button" ? [`${role.value} "${name?.value ?? ""}"`] : [],
         );
-      },
-      shown: () => browser.text(".exo-metric-value"),
-      refusals: () => browser.evaluate("window.refusals"),
-      press: () => browser.click('[data-surface="estimate"] button'),
-      total: (shown) => browser.wait(`document.querySelector(".exo-metric-value")?.textContent === ${JSON.stringify(shown)}`),
-      page: opened, model, session, turns, ended, rested,
-      close: async () => {
-        try { await opened.close(context); } finally { await model.close(); }
-      },
+      }),
+      shown: () => wait("the total's words", () => browser.text(".exo-metric-value")),
+      refusals: () => wait("the page's refusals", () => browser.evaluate("window.refusals")),
+      press: () => wait("the button to press", () => browser.click('[data-surface="estimate"] button')),
+      total: (shown) => wait(`the total ${shown}`, () =>
+        browser.wait(`document.querySelector(".exo-metric-value")?.textContent === ${JSON.stringify(shown)}`)),
+      page, model, session, turns, ended, rested, close,
     };
   } catch (error) {
-    await page?.close(context);
-    await model.close();
+    await close().catch((failed: unknown) => { console.error(failed); });
     throw error;
   }
 }

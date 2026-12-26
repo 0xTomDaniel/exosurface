@@ -1,5 +1,6 @@
 // An Exo that answers a press in words outside the surface, for the test and the demo of the one correction.
 import { exo, type Estimate, PRESS } from "./estimate.ts";
+import { limited } from "./limits.ts";
 import { type Answer, type ModelMessage, type ModelRequest, type Script, wordsOf } from "./scripted-model.ts";
 
 const isPress = (message: ModelMessage) => message.role === "user" && PRESS.test(wordsOf(message));
@@ -25,11 +26,11 @@ export const outside = (answer: string, then: Script): Script => (request) => {
 export const onSurface = (request: ModelRequest): Answer => exo({ messages: sincePress(request).slice(0, 1) });
 
 /** Keeps every text the open page shows from now on, so words that showed only for a moment are found too. */
-export async function watchWords({ page: { browser } }: Estimate): Promise<() => Promise<string>> {
-  await browser.evaluate(`void (() => {
+export async function watchWords({ page }: Estimate): Promise<() => Promise<string>> {
+  await limited("a watch on the page's words", () => page.browser.evaluate(`void (() => {
     window.shownWords = [document.body.innerText];
     new MutationObserver(() => window.shownWords.push(document.body.innerText))
       .observe(document.body, { subtree: true, childList: true, characterData: true });
-  })()`);
-  return () => browser.evaluate<string>("window.shownWords.join('\\n')");
+  })()`), page);
+  return () => limited("the words the page showed", () => page.browser.evaluate<string>("window.shownWords.join('\\n')"), page);
 }
