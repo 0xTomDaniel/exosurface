@@ -5,7 +5,7 @@ import { cp, mkdtemp, readFile, realpath, rm, writeFile } from "node:fs/promises
 import { tmpdir } from "node:os";
 import { basename, join, relative } from "node:path";
 import { fileURLToPath } from "node:url";
-import { BACKGROUND_CONTEXT as context, DefaultApp, type SessionId, sessionOf, SIGN_IN_STORAGE, type ViewId, withTicks, type WorkspaceId } from "@earendil-works/pi-roam/v1";
+import { BACKGROUND_CONTEXT as context, DefaultApp, type SessionId, sessionOf, SIGN_IN_STORAGE, until, type ViewId, withTicks, Workspace, type WorkspaceId } from "@earendil-works/pi-roam/v1";
 import { SignIns } from "@earendil-works/pi-roam/v1/server/sign-in";
 import { Browser, DESKTOP, ids, type PagePerson, type TestServer, testServer } from "@earendil-works/pi-roam/v1/testing";
 import { PLUGIN_FOLDER } from "../../demo/plugin-folder.ts";
@@ -97,12 +97,12 @@ export class RoamWindow {
     );
     const browser = await Browser.start();
     const origin = `http://127.0.0.1:${String(server.port)}`;
+    const window = new RoamWindow(browser, server, origin);
+    RoamWindow.#open.add(window);
     await browser.size(DESKTOP);
     await browser.open(`${origin}/_pi-roam/signed-in`);
     await browser.evaluate(`localStorage.setItem(${JSON.stringify(SIGN_IN_STORAGE)}, ${JSON.stringify(token)})`);
     await browser.call("Page.addScriptToEvaluateOnNewDocument", { source: WATCH });
-    const window = new RoamWindow(browser, server, origin);
-    RoamWindow.#open.add(window);
     return window;
   }
 
@@ -132,6 +132,12 @@ export class RoamWindow {
     return this.read();
   }
 
+  /** What the window shows once opening Home has ended: a surface, or what Exo says is wrong. */
+  async opened(): Promise<Shown> {
+    await this.#shows(`document.querySelector("[data-exo-surface], [data-exo-problem]")?.checkVisibility() === true`);
+    return this.read();
+  }
+
   /** What the window shows once Exo says something is wrong. */
   async problem(): Promise<Shown> {
     await this.#shows(`document.querySelector("[data-exo-problem]")?.checkVisibility() === true`);
@@ -150,10 +156,26 @@ export class RoamWindow {
     return this.browser.close();
   }
 
-  /** Closes every window still open: what a run that failed halfway leaves. */
+  /** Closes every window still open: what a run that failed halfway leaves. One that fails is told once all were tried. */
   static async closeAll(): Promise<void> {
-    await Promise.all([...RoamWindow.#open].map((window) => window.close()));
+    const closed = await Promise.allSettled([...RoamWindow.#open].map((window) => window.close()));
+    const failed = closed.flatMap((one) => (one.status === "rejected" ? [one.reason as unknown] : []));
+    if (failed.length > 0) throw new AggregateError(failed, `${String(failed.length)} windows did not close: ${failed.map(String).join("; ")}`);
   }
+}
+
+/** What is directly inside `workspace`: of `kind` alone when named, as `reader` may list it, or as the server itself. */
+export async function childrenOf(server: TestServer, workspace: WorkspaceId, only: { readonly kind?: string; readonly reader?: PagePerson } = {}): Promise<readonly WorkspaceId[]> {
+  const { kind, reader } = only;
+  const host = reader === undefined ? server.host : await server.client(reader, context);
+  return host.root(async (ctx) => {
+    const held = await ctx.get(Workspace, { workspace });
+    try {
+      return (await until(held.children, () => true, ctx)).rows.filter((row) => kind === undefined || row.kind === kind).map((row) => row.workspace);
+    } finally {
+      held.release();
+    }
+  }, context);
 }
 
 /** A copy of the plugin that stops halfway. */
@@ -161,11 +183,13 @@ export interface StoppingCopy {
   readonly dir: string;
   /** Resolves once a server running the copy has come to its stop. */
   stopped(): Promise<void>;
+  /** Lets the copy go on from its stop, and stop there no more. */
+  goOn(): void;
   remove(): Promise<void>;
 }
 
 /**
- * A copy of the plugin that stops for good just before `statement` of this package's `file`: what a server that dies there leaves in
+ * A copy of the plugin that stops, until `goOn`, just before `statement` of this package's `file`: what a server that dies there leaves in
  * its data. The product has no such switch, so the test edits a copy; a statement no longer there once is an error.
  */
 export async function copyStoppingBefore(file: string, statement: string): Promise<StoppingCopy> {
@@ -181,9 +205,23 @@ export async function copyStoppingBefore(file: string, statement: string): Promi
   const target = join(dir, relative(PLUGIN_FOLDER, PACKAGE), file);
   const text = await readFile(target, "utf8");
   if (text.split(statement).length !== 2) throw new Error(`${file} holds ${JSON.stringify(statement)} ${String(text.split(statement).length - 1)} times, not once`);
-  // The server runs in this process, so the copy says it has stopped through a process event.
+  // The server runs in this process, so the copy says it has stopped through a process event, with what lets it go on.
   const event = `exo-stopped:${root}`;
-  const stopped = new Promise<void>((resolve) => process.once(event, resolve));
-  await writeFile(target, text.replace(statement, () => `process.emit(${JSON.stringify(event)}); await new Promise(() => undefined);\n${statement}`));
-  return { dir, stopped: () => stopped, remove: () => rm(root, { recursive: true, force: true }) };
+  const stopped = Promise.withResolvers<undefined>();
+  const going = Promise.withResolvers<undefined>();
+  const onStop = (goOn: () => void) => {
+    stopped.resolve(undefined);
+    void going.promise.then(goOn);
+  };
+  process.on(event, onStop);
+  await writeFile(target, text.replace(statement, () => `await new Promise((goOn) => process.emit(${JSON.stringify(event)}, goOn));\n${statement}`));
+  return {
+    dir,
+    stopped: () => stopped.promise,
+    goOn: () => { going.resolve(undefined); },
+    remove: async () => {
+      process.off(event, onStop);
+      await rm(root, { recursive: true, force: true });
+    },
+  };
 }

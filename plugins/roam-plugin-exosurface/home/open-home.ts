@@ -10,13 +10,11 @@
 import { isChordError, type PersonId, type Reference, type SessionId, sessionOf, until, Workspace, type WorkspaceId } from "@earendil-works/pi-roam/v1";
 import { makeWorkspace, Things, type WorkspaceHooks } from "@earendil-works/pi-roam/v1/server";
 import { SessionWorkspace } from "@earendil-works/pi-roam/v1/sessions";
+import type { ServerCtx } from "../server-host.ts";
 import { ExoApp, Place } from "./contract.ts";
 import { type PlaceRow, PlaceStore } from "./store.ts";
 
 type PlaceHooks = WorkspaceHooks<Record<string, never>>;
-
-/** Pi Roam's own server context, taken from a hook it calls: `Ctx<PiRoamPrincipal>` fails with `exactOptionalPropertyTypes`. */
-type ServerCtx = Parameters<NonNullable<PlaceHooks["making"]>>[1];
 
 /** As other Roam apps show the place. */
 const PLACE_NAME = "Exo";

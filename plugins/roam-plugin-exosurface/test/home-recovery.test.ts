@@ -1,16 +1,18 @@
-// roam-home#acceptance-first when the server dies halfway through making Home: whatever step it stopped at, the next open
-// on the same data ends at one Home in one place.
+// roam-home#acceptance-first when the server dies, or a window closes, halfway through making Home: whatever step it stopped
+// at, the next open on the same data, or the other window, ends at one Home in one place.
 import assert from "node:assert/strict";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { it } from "node:test";
-import { BACKGROUND_CONTEXT as context, until, Workspace, type WorkspaceId } from "@earendil-works/pi-roam/v1";
+import { setTimeout as sleep } from "node:timers/promises";
+import { BACKGROUND_CONTEXT as context, type WorkspaceId } from "@earendil-works/pi-roam/v1";
 import { owner, type TestServer, thingsStore } from "@earendil-works/pi-roam/v1/testing";
 import { Place } from "../home/contract.ts";
-import { copyStoppingBefore, placeAndSession, RoamWindow, setStartApp, startRoam } from "./support/roam-window.ts";
+import { childrenOf, copyStoppingBefore, placeAndSession, RoamWindow, setStartApp, startRoam } from "./support/roam-window.ts";
 
 const FILE = "home/open-home.ts";
+const SETTLE_MS = 2_000;
 
 for (const { stopped, before, places, sessions } of [
   { stopped: "its place's id is saved and the place is not made", before: "    return { private: true, opensWith", places: 0, sessions: 0 },
@@ -58,18 +60,40 @@ for (const { stopped, before, places, sessions } of [
   });
 }
 
+void it("roam-home#acceptance-first: opens Home in a second window when the first one closes while it is made", async () => {
+  const copy = await copyStoppingBefore(FILE, "  const begun = await firstSession");
+  try {
+    const server = await startRoam({ plugin: copy.dir });
+    try {
+      const tom = await owner(server, context);
+      await setStartApp(server, tom);
+      const [first, second] = await Promise.all([RoamWindow.signedIn(server, tom), RoamWindow.signedIn(server, tom)]);
+      await first.open();
+      await copy.stopped();
+      await second.open();
+      await second.browser.wait(`document.body?.innerText.includes("Opening Home") === true`);
+      // No screen tells that the second window's call has reached the server, nor that the first one's has ended.
+      await sleep(SETTLE_MS);
+      await first.close();
+      await sleep(SETTLE_MS);
+      copy.goOn();
+      const shown = await second.opened();
+      assert.equal(shown.problem, null);
+      const { place, session } = placeAndSession(shown);
+      assert.deepEqual(await placesOf(server), [place], "one place");
+      assert.deepEqual(await childrenOf(server, place), [session], "one session in it");
+      await second.close();
+      assert.deepEqual(server.errors, []);
+    } finally {
+      await RoamWindow.closeAll();
+      await server.close(context);
+    }
+  } finally {
+    await copy.remove();
+  }
+});
+
 async function placesOf(server: TestServer): Promise<readonly WorkspaceId[]> {
   const { pi } = await thingsStore(server.host, context);
-  return childrenOf(server, pi, Place.name);
-}
-
-function childrenOf(server: TestServer, workspace: WorkspaceId, kind?: string): Promise<readonly WorkspaceId[]> {
-  return server.host.root(async (ctx) => {
-    const held = await ctx.get(Workspace, { workspace });
-    try {
-      return (await until(held.children, () => true, ctx)).rows.filter((row) => kind === undefined || row.kind === kind).map((row) => row.workspace);
-    } finally {
-      held.release();
-    }
-  }, context);
+  return childrenOf(server, pi, { kind: Place.name });
 }

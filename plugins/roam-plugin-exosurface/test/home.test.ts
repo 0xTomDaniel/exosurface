@@ -2,11 +2,11 @@
 // the landing are real; the surface's own view is a placeholder, so nothing here says anything about it.
 import assert from "node:assert/strict";
 import { after, before, it } from "node:test";
-import { BACKGROUND_CONTEXT as context, sessionOf, until, Workspace, type WorkspaceId } from "@earendil-works/pi-roam/v1";
+import { BACKGROUND_CONTEXT as context, sessionOf } from "@earendil-works/pi-roam/v1";
 import { SessionWorkspace } from "@earendil-works/pi-roam/v1/sessions";
 import { owner, type PagePerson, person, type TestServer, thingsStore } from "@earendil-works/pi-roam/v1/testing";
 import { ExoApp } from "../home/contract.ts";
-import { placeAndSession, RoamWindow, setStartApp, startRoam } from "./support/roam-window.ts";
+import { childrenOf, placeAndSession, RoamWindow, setStartApp, startRoam } from "./support/roam-window.ts";
 
 const HOME_ROW = { name: "Home", icon: "home", current: true };
 
@@ -69,7 +69,7 @@ void it("roam-home#acceptance-first: reports a Home it can't read, and makes no 
   await things.removeWorkspace({ workspace: session, parent: place }, context);
   await window.open();
   assert.match((await window.problem()).problem ?? "", /can't read your Home/u);
-  assert.deepEqual(await childrenOf(place), [], "nothing made in its stead");
+  assert.deepEqual(await childrenOf(server, place), [], "nothing made in its stead");
   assert.deepEqual(window.browser.errors, []);
   await window.close();
 });
@@ -108,7 +108,7 @@ void it("Pi Roam lets an owner of the whole Pi list and open another person's Ho
   await window.open();
   const eves = await window.surface();
   const { place, session } = placeAndSession(eves);
-  assert.deepEqual(await childrenOf(place, tom), [session]);
+  assert.deepEqual(await childrenOf(server, place, { reader: tom }), [session]);
   const toms = await RoamWindow.signedIn(server, tom);
   await toms.open(eves.address);
   assert.equal((await toms.surface()).session, session);
@@ -132,20 +132,7 @@ void it("Pi Roam opens one shared surface to a person and refuses them its maker
   assert.equal((await guests.surface()).session, sessionOf(shared));
   await guests.open(home.address);
   assert.equal((await guests.notAvailable()).session, null);
-  assert.deepEqual(await childrenOf(place, guest), [shared], "of the maker's place, only the shared surface");
+  assert.deepEqual(await childrenOf(server, place, { reader: guest }), [shared], "of the maker's place, only the shared surface");
   assert.notEqual(session, shared);
   await Promise.all([window.close(), guests.close()]);
 });
-
-/** What is directly inside `workspace`, as `reader` may list it; as the server itself without one. */
-async function childrenOf(workspace: WorkspaceId, reader?: PagePerson): Promise<readonly WorkspaceId[]> {
-  const host = reader === undefined ? server.host : await server.client(reader, context);
-  return host.root(async (ctx) => {
-    const held = await ctx.get(Workspace, { workspace });
-    try {
-      return (await until(held.children, () => true, ctx)).rows.map((row) => row.workspace);
-    } finally {
-      held.release();
-    }
-  }, context);
-}
