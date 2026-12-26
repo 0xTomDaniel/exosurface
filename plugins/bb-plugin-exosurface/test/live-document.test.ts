@@ -10,7 +10,7 @@ const ann: Author = {kind: 'person', id: 'ann'};
 const exo: Author = {kind: 'exo', id: 's1'};
 const words = new Map([['a', 'Pack bags'], ['b', 'Book taxi']]);
 const read = (ref: string, slot: string) => words.get(slot === '' ? ref : `${ref}/${slot}`) ?? '';
-const text = (ref: string, before: string | null = null): Edit => ({do: 'insert', block: {ref, type: 'text', value: {}, slots: ['']}, before});
+const text = (ref: string, before: string | null = null, parent: string | null = null): Edit => ({do: 'insert', block: {ref, type: 'text', value: {}, slots: ['']}, parent, before});
 let made = 0;
 const act = (document: LiveDocument, author: Author, ...edits: Edit[]) => apply(document, {id: `op${String(++made)}`, author, edits});
 const surface = () => {
@@ -66,7 +66,7 @@ void test('rule: typing needs a block that is still there and a text it has', ()
 
 void test('rule: type and value stay opaque; a value edit changes the one field it names, and one function rules Keep', () => {
   const document = surface();
-  assert.ok(act(document, ann, {do: 'insert', before: null, block: {ref: 'x', type: 'not-known-here', value: {f: {deep: [1]}, g: 'was'}, slots: ['', 'r1']}}).ok);
+  assert.ok(act(document, ann, {do: 'insert', parent: null, before: null, block: {ref: 'x', type: 'not-known-here', value: {f: {deep: [1]}, g: 'was'}, slots: ['', 'r1']}}).ok);
   assert.ok(act(document, exo, {do: 'value', ref: 'x', field: 'g', value: 2}).ok);
   assert.ok(act(document, ann, {do: 'value', ref: 'x', field: 'h', value: null}).ok);
   assert.deepEqual(document.blocks['x']?.value, {f: {deep: [1]}, g: 2, h: null});
@@ -76,6 +76,37 @@ void test('rule: type and value stay opaque; a value edit changes the one field 
   refused(document, 'kept', () => act(document, exo, {do: 'value', ref: 'x', field: 'g', value: 3}));
   assert.match(refused(document, 'invalid', () => finish(document, {id: 'v', author: ann, surface: 's1'}, read)), /not-known-here/);
   refused(document, 'invalid', () => act(document, ann, {do: 'value', ref: 'x', field: '__proto__', value: 1}));
+});
+
+void test('rule: blocks are a tree in reading order; a removal takes what is beneath, unless some of it is kept', () => {
+  const document = surface();
+  assert.ok(act(document, ann, text('a1', null, 'a'), text('a2', null, 'a'), text('a11', null, 'a1'), text('a0', 'a1', 'a')).ok);
+  assert.deepEqual(document.order, ['a', 'a0', 'a1', 'a11', 'a2', 'b']);
+  assert.deepEqual(['a', 'a11'].map(ref => document.blocks[ref]?.parent), [null, 'a1']);
+  refused(document, 'place', () => act(document, ann, text('c', 'a1', 'b')));
+  refused(document, 'gone', () => act(document, ann, text('c', null, 'nowhere')));
+  assert.ok(act(document, ann, {do: 'keep', ref: 'a11', keep: 'words'}).ok);
+  refused(document, 'kept', () => act(document, ann, {do: 'remove', ref: 'a'}));
+  assert.ok(act(document, ann, {do: 'keep', ref: 'a11', keep: null}, {do: 'remove', ref: 'a'}).ok);
+  assert.deepEqual([document.order, Object.keys(document.removed).sort()], [['b'], ['a', 'a0', 'a1', 'a11', 'a2']]);
+});
+
+void test('rule: an accepted act is kept with what it changed, and from what, so that act alone can be reversed', () => {
+  const document = surface();
+  assert.ok(act(document, ann, text('a1', null, 'a'), {do: 'value', ref: 'b', field: 'tone', value: 'calm'}).ok);
+  const operation = {id: 'act', author: exo, edits: [
+    {do: 'text', ref: 'b', old: 'taxi', new: 'train'}, {do: 'value', ref: 'b', field: 'tone', value: 'loud'},
+    {do: 'value', ref: 'b', field: 'size', value: 1}, {do: 'keep', ref: 'b', keep: 'words'}, {do: 'remove', ref: 'a'}, text('c', 'b'),
+  ] satisfies Edit[]};
+  assert.ok(apply(document, operation).ok);
+  assert.deepEqual(Object.values(document.taken).at(-1), {revision: 3, version: null, changed: [
+    {did: 'text', ref: 'b', slot: '', old: 'taxi', new: 'train'},
+    {did: 'value', ref: 'b', field: 'tone', was: {value: 'calm'}},
+    {did: 'value', ref: 'b', field: 'size', was: null},
+    {did: 'keep', ref: 'b', was: null},
+    {did: 'remove', refs: ['a', 'a1'], parent: null, before: 'b'},
+    {did: 'insert', ref: 'c'},
+  ]});
 });
 
 void test('rule: a finished change records one complete A2UI 1.0 version, which later edits never touch', () => {
