@@ -16,6 +16,8 @@ export function storedRows(dataDir: string, surface: string): Map<string, string
     const tables = database.prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name LIKE ?").all(`${PREFIX}%`);
     for (const { name } of tables) {
       const table = String(name);
+      // Home's: whose place is whose. It is kept by person, and stays when a surface is forgotten.
+      if (short(table) === "places") continue;
       for (const row of database.prepare(`SELECT * FROM "${table}" WHERE session = ?`).all(surface)) {
         // A block's row goes by its ref, an operation's by its author and id.
         const key = [row["kind"], row["author"], row["ref"] ?? row["id"], row["slot"]].filter((part) => part !== undefined);
