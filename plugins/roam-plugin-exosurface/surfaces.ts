@@ -7,7 +7,7 @@ import {
   type SessionId,
 } from "@earendil-works/pi-roam/v1";
 import { callerOfPrincipal } from "@earendil-works/pi-roam/v1/server";
-import type { Edit, Operation, Refusal } from "../bb-plugin-exosurface/legacy/surface/src/live-document.ts";
+import type { Edit, Operation, Refusal } from "../roam-page-code/built/live-document.js";
 import { SurfaceDocument, SurfaceWords } from "./document-contract.ts";
 import type { Author } from "./editor/exo-on-surface.ts";
 import { ActEnded } from "./joint-act.ts";

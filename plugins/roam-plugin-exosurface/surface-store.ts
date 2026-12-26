@@ -31,7 +31,7 @@ import {
   readSurface,
   type Surface,
   typed,
-} from "../bb-plugin-exosurface/legacy/surface/src/live-document.ts";
+} from "../roam-page-code/built/live-document.js";
 import type { Author } from "./editor/exo-on-surface.ts";
 import { messages } from "./messages.ts";
 import { surfacesPlugin } from "./plugin.ts";
