@@ -5,6 +5,6 @@ set -euo pipefail
 cd "$(dirname "${BASH_SOURCE[0]}")/.."
 PATH="$(just pinned-path)" # the Node mise.toml pins (justfile)
 echo "surface-turns: node $(node --version)" >&2 # stdout is the demo's result
-node build.ts
+node ../roam-page-code/build.ts
 exec node --disable-warning=ExperimentalWarning --import ./demo/chromium.ts --import @earendil-works/pi-roam/v1/testing/register \
   demo/surface-turns.ts "$@"

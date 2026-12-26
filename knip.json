@@ -83,22 +83,41 @@
       ]
     },
     "plugins/roam-plugin-exosurface": {
-      // The A2UI renderer, by its place in Exosurface's own surface package (surface/view.tsx).
+      // What the built page code imports (plugins/roam-page-code), for Pi Roam's build.
       "ignoreDependencies": [
-        "@a2ui/react"
+        "@a2ui/markdown-it",
+        "@a2ui/react",
+        "@a2ui/web_core",
+        "zod"
       ],
-      // The facets Pi Roam finds by file name, what build.ts bundles, the demo, and the editor's types that other lanes build on.
+      // The facets Pi Roam finds by file name, the demo, and the editor's types that other lanes build on.
       "entry": [
         "server.ts",
         "web.tsx",
         "worker.ts",
-        "surface/*.{ts,tsx}",
-        "built/*.ts",
         "demo/surface-turns.ts",
         "editor/blocks.ts",
         "editor/exo-on-surface.ts",
         "editor/surface-editor.ts",
         "test/**/*.test.ts"
+      ],
+      "project": [
+        "**/*.ts",
+        "**/*.tsx"
+      ]
+    },
+    "plugins/roam-page-code": {
+      // The BB plugin's markdown.ts, bundled here, imports it.
+      "ignoreDependencies": [
+        "@a2ui/markdown-it"
+      ],
+      // build.ts names the others in its list.
+      "entry": [
+        "build.ts",
+        "pages.ts",
+        "tools.ts",
+        "view.tsx",
+        "built/*.ts"
       ],
       "project": [
         "**/*.ts",
