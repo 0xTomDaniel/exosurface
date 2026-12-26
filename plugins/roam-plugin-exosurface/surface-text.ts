@@ -173,13 +173,14 @@ export function textFor(self: ServerSelf, place: TextPlace, caller: Caller, typi
   };
 }
 
-/** What one operation writes in one text: a new text's first words, or exact replacements in the order given. */
+/** What one operation writes in one text: the first words of one never stored, the whole of one that is, or exact replacements in the order given. */
 export type TextWrite = { readonly place: TextPlace } & (
   | { readonly start: string }
+  | { readonly set: string }
   | { readonly replace: readonly { readonly old: string; readonly new: string }[] }
 );
-/** The act needs another try: a held step wrote no words after all (Pi Roam folded the text in between), or words were asked for that nobody read, those at `place`. */
-class StepMissed extends Error {
+/** The act needs another try: a held step was not the edit after all (Pi Roam folded the text in between), the save asks for other words than those in hand, or words were asked for that nobody read, those at `place`. */
+export class StepMissed extends Error {
   readonly place: TextPlace | undefined;
   constructor(why: string, place?: TextPlace) {
     super(why);
@@ -189,9 +190,10 @@ class StepMissed extends Error {
 /** How long an act waits for its texts. */
 const READY_WITHIN_MS = 10_000;
 
-/** What a step did to its text: Pi Roam's result, and whether it wrote words. */
+/** What a step did to its text: Pi Roam's result, whether it was an edit or a first start, and whether that wrote words. */
 export interface Ran {
   readonly result: unknown;
+  readonly edited: boolean;
   readonly wrote: boolean;
 }
 type Run = (step: TextStep) => Promise<Ran>;
@@ -199,7 +201,7 @@ type Run = (step: TextStep) => Promise<Ran>;
 export interface TextsInHand {
   /** The words of every text to be read, as this save finds them. Throws `StepMissed` for a text not asked for. */
   read(run: Run): Promise<(place: TextPlace) => string>;
-  /** Writes every text, each once. Throws `StepMissed` when one wrote no words. */
+  /** Writes every text, each once. Throws `StepMissed` when a step was no edit. One that finds its words there already is. */
   write(run: Run): Promise<void>;
 }
 
@@ -241,7 +243,7 @@ export async function together<R>(
           : writing(write.place, ctx, async (text) => {
               // Under one hold of the text: whoever lets it go is no longer its client.
               await text.replace([], ctx);
-              return text.replace([...write.replace], as("write"));
+              return "set" in write ? text.setText(write.set, as("write")) : text.replace([...write.replace], as("write"));
             }),
       );
     const steps = await joint.steps;
@@ -260,8 +262,8 @@ export async function together<R>(
       },
       write: async (run) => {
         for (const { text, step } of steps.slice(reads.length)) {
-          const { result, wrote } = await run(step);
-          if (!wrote) throw new StepMissed(`the step of ${step.place.ref} wrote no words`);
+          const { result, edited } = await run(step);
+          if (!edited) throw new StepMissed(`the step of ${step.place.ref} was not its edit`);
           written.push({ text, result });
         }
       },

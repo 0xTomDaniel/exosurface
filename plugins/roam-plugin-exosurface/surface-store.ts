@@ -4,6 +4,7 @@
 //
 // Every row is a key and the document module's plain JSON, so that later fields need no new table. Each changes only where
 // a save touches it: a typed batch writes the head and one block, however large the surface and its past are.
+import { isDeepStrictEqual } from "node:util";
 import {
   and,
   eq,
@@ -36,7 +37,7 @@ import type { Author } from "./editor/exo-on-surface.ts";
 import { messages } from "./messages.ts";
 import { surfacesPlugin } from "./plugin.ts";
 import type { ServerCtx, ServerHost, ServerTx } from "./server-host.ts";
-import { LogSchema, nameOf, type Ran, type TextPlace, type TextsInHand, type TextStep, type TextStore, WordsSchema } from "./surface-text.ts";
+import { LogSchema, nameOf, type Ran, StepMissed, type TextPlace, type TextsInHand, type TextStep, type TextStore, type TextWrite, WordsSchema } from "./surface-text.ts";
 
 /** Writes that are saved with an accepted operation or not at all. The caller checks them; this store never reads them. */
 export type Alongside = (tx: ServerTx) => void | Promise<void>;
@@ -112,10 +113,13 @@ type Done = Pick<Operation, "id" | "author" | "time">;
 export interface SurfaceStore extends TextStore {
   /** A surface as saved. Throws `Unreadable`. */
   read(session: SessionId, ctx: ServerCtx): Promise<Surface>;
-  /** What `take` would answer now, before any text is touched, and the texts it asks for; the save rules on it again. */
-  foresee(session: SessionId, operation: Operation, ctx: ServerCtx): Promise<{ readonly outcome: Outcome; readonly asks: readonly TextPlace[] }>;
-  /** Takes `operation` with its texts and `alongside`, in one save. Throws `Answered`, `Unreadable` and `StepMissed`. */
-  take(session: SessionId, operation: Operation, texts: TextsInHand, by: { readonly mayEdit: () => boolean; readonly alongside?: Alongside | undefined }, ctx: ServerCtx): Promise<Outcome>;
+  /** What `take` would answer now, before any text is touched, the texts it asks for and the whole texts it sets; the save rules on it again. */
+  foresee(session: SessionId, operation: Operation, ctx: ServerCtx): Promise<{ readonly outcome: Outcome; readonly asks: readonly TextPlace[]; readonly sets: readonly TextWrite[] }>;
+  /**
+   * Takes `operation` with its texts and `alongside`, in one save. `sets` are those foreseen, among the texts in hand: when
+   * the save rules that it sets others, it throws `StepMissed`. Throws `Answered` and `Unreadable` too.
+   */
+  take(session: SessionId, operation: Operation, texts: TextsInHand, by: { readonly sets: readonly TextWrite[]; readonly mayEdit: () => boolean; readonly alongside?: Alongside | undefined }, ctx: ServerCtx): Promise<Outcome>;
   /** What `finish` would answer now, and the texts it asks for: none where no version can be made. */
   foreseeFinish(session: SessionId, done: Done, ctx: ServerCtx): Promise<{ readonly outcome: Finished; readonly asks: readonly TextPlace[] }>;
   /** Records a finished change, the texts of its version in hand. Throws as `take` does. */
@@ -177,8 +181,19 @@ export function serveStore(host: ServerHost): SurfaceStore {
         const isNew = absent && log.lineage !== "";
         if (isNew) tx.put(texts, { ...place });
         const row = log.first + log.rows.length > rows ? log.rows.at(-1) : undefined;
-        return { result, isNew, wrote: row === undefined ? isNew : row[0] === 0 && row[4].length > 0 };
+        return { result, isNew, edited: row === undefined ? isNew : row[0] === 0, wrote: row === undefined ? isNew : row[0] === 0 && row[4].length > 0 };
       };
+    /** How the whole texts of `outcome` are written, as this transaction finds them. One never stored reads as empty. */
+    const setsIn = async (tx: ServerTx, session: SessionId, outcome: Outcome): Promise<TextWrite[]> => {
+      const sets: TextWrite[] = [];
+      if (!outcome.ok) return sets;
+      for (const { ref, slot, text } of outcome.save?.words ?? []) {
+        const place = { session, ref, slot };
+        if ((await tx.get(texts, place)) !== undefined) sets.push({ place, set: text });
+        else if (text !== "") sets.push({ place, start: text });
+      }
+      return sets;
+    };
     const headIn = async (tx: ServerTx, session: SessionId) => {
       const row = await tx.get(heads, { session });
       return row === undefined ? undefined : parsed(row.body);
@@ -242,7 +257,10 @@ export function serveStore(host: ServerHost): SurfaceStore {
     current = {
       read: (session, ctx) => self.tx((tx) => surfaceIn(tx, session), ctx),
       foresee: (session, operation, ctx) =>
-        self.tx((tx) => asking(session, (words) => rule(tx, session, operation, words)), ctx),
+        self.tx(async (tx) => {
+          const { outcome, asks } = await asking(session, (words) => rule(tx, session, operation, words));
+          return { outcome, asks, sets: await setsIn(tx, session, outcome) };
+        }, ctx),
       foreseeFinish: (session, done, ctx) => self.tx((tx) => asking(session, (words) => finishIn(tx, session, done, words)), ctx),
       saveStep: ({ place, run }, typist, ctx) =>
         self.tx(async (tx) => {
@@ -265,11 +283,12 @@ export function serveStore(host: ServerHost): SurfaceStore {
             throw error instanceof Unreadable ? refusedTyping("unreadable", error.message) : error;
           }
         }, ctx),
-      take: (session, operation, inHand, { mayEdit, alongside }, ctx) =>
+      take: (session, operation, inHand, { sets, mayEdit, alongside }, ctx) =>
         self.tx(async (tx) => {
           if (!mayEdit()) throw new NoAccess("the caller may not write here");
           const outcome = await rule(tx, session, operation, wordsIn(session, await inHand.read(runIn(tx))));
           if (!outcome.ok || outcome.save === null) throw new Answered(outcome);
+          if (!isDeepStrictEqual(await setsIn(tx, session, outcome), sets)) throw new StepMissed("the texts to set changed");
           await inHand.write(runIn(tx));
           const { save } = outcome;
           tx.put(heads, { session, body: JSON.stringify(save.head) });

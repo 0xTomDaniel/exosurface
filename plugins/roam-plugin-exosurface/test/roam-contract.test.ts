@@ -82,6 +82,14 @@ void it("a source is told its thing and store alone; any name passes for a thing
       fail = false;
       assert.deepEqual(await during(write({ old: "2", new: "two" })), [...JOINED, "words"], "a step whose save failed is not taken for one that was saved");
       assert.equal((await read()).text, "one two");
+      const set = (whole: string) => () =>
+        Text.writing(name, "", caller, ctx, async (text) => {
+          await text.replace([], ctx);
+          return text.setText(whole, ctx);
+        });
+      // By now the ids are due a fold: this write takes it.
+      await during(set("two"));
+      assert.deepEqual([await during(set("three")), await during(set("three")), (await read()).text], [[...JOINED, "words"], [...JOINED, "empty"], "three"], "a whole text is one step, also when it is there already");
     }, context, { principal: ann });
     assert.deepEqual([[...new Set(told.map(String))], [...new Set(things)]], [["store,thing"], [name]]);
   } finally {
