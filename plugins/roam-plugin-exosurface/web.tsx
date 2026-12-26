@@ -12,7 +12,7 @@ import {
   workspaceView,
 } from "@earendil-works/pi-roam/v1/web";
 import { useEffect, useInsertionEffect, useRef, useState } from "react";
-import { openView, type SurfaceView as DrawnSurface, THEME } from "./built/view.js";
+import { openView, type SurfaceView as DrawnSurface, THEME } from "../roam-page-code/built/view.js";
 import { Surface, SurfaceView } from "./contract.ts";
 import { messages } from "./messages.ts";
 
