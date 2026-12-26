@@ -218,6 +218,8 @@ void test('rule: a surface whose final form cannot be written yet still finishes
   ] satisfies Edit[][]) {
     const host = surface();
     assert.ok(host.act(ann, ...edits).ok);
+    const unread = finish(host.read(), {id: 'done', author: ann, time: TIME, surface: 's1'}, {before: null, recorded: () => false}, () => assert.fail('no text is read for a version that cannot be written'));
+    assert.deepEqual([unread.ok, unread.ok && unread.version], [true, null]);
     const outcome = host.finish(ann, 'done');
     assert.deepEqual([outcome.ok, outcome.ok && outcome.version, host.versions.size], [true, null, 0]);
     assert.deepEqual(host.finish(ann, 'done'), {ok: true, revision: 2, repeated: true, version: null, save: null});

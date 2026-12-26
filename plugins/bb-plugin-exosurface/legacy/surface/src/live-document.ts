@@ -346,9 +346,9 @@ export function typed(revision: number, block: Block | undefined, author: Author
 }
 
 /** How a block is written into a version; undefined while its kind has no final form yet. Plain text at the top has one. */
-function componentOf({ref, type, value, slots, parent}: Block, words: Words): object | undefined {
+function componentOf({ref, type, value, slots, parent}: Block): ((words: Words) => object) | undefined {
   const plain = type === 'text' && value['as'] === 'plain' && Object.keys(value).length === 1 && slots.join() === '' && parent === null;
-  return plain ? {id: ref, component: 'Text', text: words(ref, '')} : undefined;
+  return plain ? words => ({id: ref, component: 'Text', text: words(ref, '')}) : undefined;
 }
 
 /** Records the finished change `done.id`: one version of the surface now, or none when it has one or cannot have one yet. */
@@ -361,11 +361,11 @@ export function finish(surface: Surface, done: {id: string; author: Author; time
     const answer = (version: string | null, row: VersionRow | null): Finished =>
       ({ok: true, revision, repeated: false, version, save: {operation: {author, id, time, seen: revision, revision, undoes: null, version, round: null, cause: null, changed: []}, version: row}});
     if (known.recorded(name)) return answer(name, null);
-    const components = order.map(ref => { const block = blocks.get(ref); return block && componentOf(block, words); });
+    const components = order.map(ref => { const block = blocks.get(ref); return block && componentOf(block); });
     if (components.includes(undefined)) return answer(null, null);
     const messages = [
       {version: A2UI_VERSION, createSurface: {surfaceId: done.surface, catalogId: EXO_CATALOG}},
-      {version: A2UI_VERSION, updateComponents: {surfaceId: done.surface, components: [{id: 'root', component: 'Column', children: [...order]}, ...components.flatMap(component => component ?? [])]}},
+      {version: A2UI_VERSION, updateComponents: {surfaceId: done.surface, components: [{id: 'root', component: 'Column', children: [...order]}, ...components.flatMap(component => component?.(words) ?? [])]}},
       {version: A2UI_VERSION, updateDataModel: {surfaceId: done.surface, path: '/', value: {}}},
     ];
     try { checkPageMessages(messages); } catch (error) { throw new Refused('invalid', error instanceof Error ? error.message : String(error)); }
@@ -380,13 +380,13 @@ const isBlock = (row: unknown): row is Block => isRecord(row) && typeof row['ref
 type Read<T> = T | {ok: false; reason: string};
 const unreadable = (reason: string) => ({ok: false as const, reason: `This surface's saved work cannot be read: ${reason}.`});
 /** The working revision in a saved head row; undefined is no row, a surface nothing was written on. */
-function readHead(head: unknown): Read<{ok: true; revision: number}> {
+export function readHead(head: unknown): Read<{ok: true; revision: number}> {
   if (head === undefined) return {ok: true, revision: 0};
   if (!isRecord(head) || head['format'] !== 1) return unreadable('its format is not one this version reads');
   const {revision} = head;
   return typeof revision === 'number' && Number.isSafeInteger(revision) && revision > 0 ? {ok: true, revision} : unreadable('its revision is no whole number');
 }
-function readBlock(row: unknown): Read<{ok: true; block: Block}> {
+export function readBlock(row: unknown): Read<{ok: true; block: Block}> {
   return isBlock(row) ? {ok: true, block: row} : unreadable(`the block ${isRecord(row) ? String(row['ref']) : 'in one row'} is not whole`);
 }
 /** The saved rows read back. Nothing saved yet is an empty surface at revision 0; anything else that is not whole is an error. */
