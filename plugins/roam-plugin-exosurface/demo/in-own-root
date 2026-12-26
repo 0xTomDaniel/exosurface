@@ -1,0 +1,36 @@
+#!/usr/bin/env bash
+# demo/in-own-root COMMAND...   starts a Pi Roam demo's command where Pi Roam's server can start.
+#
+# Pi Roam reads its configuration only when every folder above it belongs to the user or to root. A sandbox that maps
+# the user's id alone (the kit's QC sandbox) shows root's folders, / included, as nobody's, and the server refuses. There,
+# and only there, the command runs in a sandbox inside it whose / and temp folder are the user's own; everything else is
+# the same files at the same paths, read-only but for the folder QC keeps proof from ($QC_SCREENSHOTS, when it is one),
+# with no network but its own loopback. Pi Roam's check stays as it is.
+# When that sandbox can't start: one line and exit 1, never the command without it.
+set -euo pipefail
+(($#)) || { echo "usage: in-own-root COMMAND..." >&2; exit 2; }
+
+owner=$(stat -c %u /)
+if [[ $owner == 0 || $owner == "$(id -u)" ]]; then exec "$@"; fi
+
+fail() { echo "in-own-root: / belongs to neither this user nor root, and the sandbox that mends it can't start: $1" >&2; exit 1; }
+command -v bwrap >/dev/null || fail "no bwrap on PATH"
+
+tmp=/own-tmp
+sandbox=(bwrap --die-with-parent --unshare-net --unshare-pid)
+for entry in /*; do
+  case "$entry" in /proc | /dev | "$tmp") continue ;; esac
+  if [[ -L $entry ]]; then
+    sandbox+=(--symlink "$(readlink "$entry")" "$entry")
+  elif [[ -d $entry ]]; then
+    sandbox+=(--ro-bind "$entry" "$entry")
+  fi
+done
+if [[ -n ${QC_SCREENSHOTS:-} && -d $QC_SCREENSHOTS ]]; then
+  proof=$(cd "$QC_SCREENSHOTS" && pwd)
+  sandbox+=(--bind "$proof" "$proof")
+fi
+sandbox+=(--proc /proc --dev /dev --tmpfs "$tmp" --setenv TMPDIR "$tmp" --chdir "$PWD")
+
+why=$("${sandbox[@]}" true 2>&1) || fail "${why//$'\n'/; }"
+exec "${sandbox[@]}" "$@"
