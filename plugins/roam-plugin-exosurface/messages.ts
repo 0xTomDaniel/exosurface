@@ -12,3 +12,11 @@ export const messages = surfacesPlugin.messages({
     notSaved: "This could not be saved.",
   },
 });
+
+/**
+ * Every text of the plugin, which web.tsx gives Pi Roam in one go: a facet gives them once, and a second time stops the whole
+ * plugin. A part that keeps its texts in a file of its own adds them here, in one line: `...itsMessages.translations,`.
+ */
+export const pageTexts = [
+  ...messages.translations,
+];
