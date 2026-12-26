@@ -20,6 +20,8 @@ pnpm --dir plugins/roam-plugin-exosurface run build
 pi-roam plugin install /path/to/this/repository/plugins
 ```
 
-The tests and the demos build it themselves. An install from a git address does not work: it would lack `built/`. Words not saved yet are lost on an Apply.
+The tests and the demos build it themselves. An install from a git address does not work, as it lacks `built/`: clone the repository, run the three commands above in the clone, and give `plugin install` the path of the clone's `plugins/`.
+
+An Apply puts the new build into an open page without a reload, and the surface is drawn anew from what is saved. Words typed and not saved yet are lost. #436 is to make that loss smaller.
 
 One A2UI and one zod serve the whole page, at the BB plugin's versions: `built/view.js` imports them, as a screen here does. Give every catalog a screen draws from to `bundleCatalogs` of `built/view.js`, or the next Apply fails on A2UI's element names.

@@ -87,8 +87,6 @@
       // mounts it in demo/.
       "ignoreDependencies": [
         "@a2ui/markdown-it",
-        "@a2ui/react",
-        "@a2ui/web_core",
         "react-dom",
         "zod"
       ],
@@ -102,7 +100,8 @@
         "editor/exo-on-surface.ts",
         "editor/surface-editor.ts",
         "test/**/*.test.ts",
-        "test/react-screen/{server.ts,web.tsx}"
+        "test/react-screen/{server.ts,web.tsx}",
+        "test/a2ui-screen/web.tsx"
       ],
       "project": [
         "**/*.ts",
