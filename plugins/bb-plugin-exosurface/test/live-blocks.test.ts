@@ -31,7 +31,7 @@ class Sheet {
     const act = this.acts.find(({id}) => edits.some(edit => edit.do === 'undo' && edit.operation === id)) ?? null;
     const read = readSurface({head: this.revision === 0 ? undefined : {format: 1, revision: this.revision}, order: JSON.parse(this.order), blocks: [...this.rows.values()].map(row => JSON.parse(row) as unknown)});
     assert.ok(read.ok, read.ok ? '' : read.reason);
-    const outcome = apply(read.surface, {id: `op${String(this.revision)}`, author, time: '2026-12-26T18:00:00.000Z', seen: this.seen ?? this.revision, edits},
+    const outcome = apply(read.surface, {id: `op${String(this.revision)}`, author, time: '2026-12-26T18:00:00.000Z', seen: this.seen ?? this.revision, edits, ...author.kind === 'exo' ? {round: 12} : {}},
       {before: null, used: () => false, act, later: act === null ? [] : this.acts.filter(({revision}) => revision > act.revision)}, (ref, slot) => this.words.get(ref)?.[slot] ?? '');
     if (!outcome.ok) return outcome;
     assert.ok(outcome.save);

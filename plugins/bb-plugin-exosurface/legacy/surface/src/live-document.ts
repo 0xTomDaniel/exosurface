@@ -50,7 +50,7 @@ export interface ChangedBlock {ref: Ref; was: Was | null; place: 'made' | 'moved
  * Row, one an operation taken, by its author's kind and `authorId`, and its id. `seen` is the revision its author saw.
  * `changed` has each block once, in the reading order before the act, then those it made in the order after it.
  */
-export interface OperationRow {author: Author; id: string; time: string; seen: number; revision: number; /** The revision of the act this one took back. */ undoes: number | null; version: string | null; round: string | null; cause: CauseId | null; changed: ChangedBlock[]}
+export interface OperationRow {author: Author; id: string; time: string; seen: number; revision: number; /** The revision of the act this one took back. */ undoes: number | null; version: string | null; /** Exo's run it was part of; null for a person's. */ round: number | null; cause: CauseId | null; changed: ChangedBlock[]}
 /** Row, one a version: written once. The complete surface as an A2UI 1.0 snapshot in Exo's catalog; keeps are not in it. */
 interface VersionRow {id: string; revision: number; author: Author; time: string; messages: object[]}
 
@@ -79,7 +79,7 @@ export type Edit =
   | {do: 'undo'; operation: string}
   | {do: 'keep'; ref: Ref; keep: 'words' | 'value' | null};
 /** All of `edits` or none. The author's side makes `id` and sends the same one on every retry; the host gives `time`. */
-export interface Operation {id: string; author: Author; time: string; seen: number; round?: string; cause?: CauseId; edits: readonly Edit[]}
+export interface Operation {id: string; author: Author; time: string; seen: number; /** Exo's always, a person's never: the id of the first transcript entry of Exo's run, which names it within the session. */ round?: number; cause?: CauseId; edits: readonly Edit[]}
 export interface Refusal {ok: false; code: Refused['code']; say: string; revision: number}
 /**
  * What an accepted operation saves: all of it in one commit, or none. `order` is null when it stays as it is;
@@ -316,6 +316,8 @@ interface Known {
 export function apply(surface: Surface, operation: Operation, known: Known, words: Words): Outcome {
   if (known.before !== null) return {ok: true, revision: known.before.revision, repeated: true, save: null};
   return decided(surface.revision, () => {
+    if (operation.author.kind === 'person' && operation.round !== undefined) throw new Refused('invalid', "A person's operation has no round.");
+    if (operation.author.kind === 'exo' && !(Number.isSafeInteger(operation.round) && Number(operation.round) >= 0)) throw new Refused('invalid', "An operation of Exo's needs its round, a whole number of 0 or more.");
     if (operation.edits.length === 0) throw new Refused('invalid', 'An operation needs an edit.');
     const working = new Working(surface, operation, known.used, words), {id, author, time, seen, round, cause} = operation;
     for (const edit of operation.edits) working.run(edit, known);

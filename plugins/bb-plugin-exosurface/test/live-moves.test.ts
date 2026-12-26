@@ -58,7 +58,7 @@ class Page {
     const act = called(`${author.kind} ${authorId(author)}`) ?? (author.kind === 'person' ? called('exo s1') : undefined) ?? null;
     this.asked = [];
     const {surface} = this, before = structuredClone(surface);
-    const outcome = apply(surface, {id: `op${String(this.revision + 1)}`, author, time: '2026-12-26T18:00:00.000Z', seen, edits},
+    const outcome = apply(surface, {id: `op${String(this.revision + 1)}`, author, time: '2026-12-26T18:00:00.000Z', seen, edits, ...author.kind === 'exo' ? {round: 12} : {}},
       {before: null, used: ref => Object.hasOwn(this.at.removed, ref), act, later: act === null ? [] : this.acts.filter(({revision}) => revision > act.revision)}, (ref, slot) => { this.asked.push(ref); return slot === '' ? this.words.get(ref) ?? '' : ''; });
     assert.deepEqual(surface, before, 'the surface it is given is never changed');
     if (!outcome.ok) return outcome;
