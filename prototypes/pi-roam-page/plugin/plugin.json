@@ -1,0 +1,13 @@
+{
+	"$schema": "https://pi.dev/schemas/pi-roam-plugin.schema.json",
+	"name": "exosurface.pages",
+	"version": "0.1.0",
+	"title": "Exosurface pages",
+	"description": "Adds New page to the sidebar: a blank page of blocks with a chat session of its own.",
+	"requires": [
+		"pi.coding",
+		"pi.html-widgets",
+		"pi.prompt",
+		"pi.sessions"
+	]
+}
