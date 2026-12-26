@@ -2,7 +2,7 @@
 import { agentTool, contribute, defineFacet } from "@earendil-works/pi-roam/v1";
 import { chord, LiveDoc, WorkerRuntime } from "@earendil-works/pi-roam/v1/worker";
 import { answered, defineTool, HarnessPlugins, switchedTools, switchesTools } from "@earendil-works/pi-roam/v1/worker/harness";
-import { SURFACE_DESCRIPTION, SURFACE_READ_DESCRIPTION } from "./built/tools.js";
+import { SURFACE_DESCRIPTION, SURFACE_READ_DESCRIPTION } from "../roam-page-code/built/tools.js";
 import { endingExtension } from "./ending.ts";
 import { surfacesPlugin } from "./plugin.ts";
 import { PageRead, PageUpdate, SURFACE_TOOLS, Surface, SurfaceToolsKind, Told } from "./contract.ts";

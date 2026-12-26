@@ -6,5 +6,22 @@ From the repository root, after `just setup`: `pnpm --dir plugins/roam-plugin-ex
 
 A session's surface is its view `Surface`. Exo draws pages on it with its two page tools; a press on a page starts one turn of Exo's in that session, as the person who pressed. When Exo ends such a turn with words outside the surface, it is told once, in the same turn, to answer there; words that never reach the surface are kept with the act they answer.
 
-- `surface/`: what it takes of Exosurface's page code, bundled by `build.ts` into `built/`. Run `pnpm --dir plugins/roam-plugin-exosurface build` before you load the plugin; the tests and the demo do it themselves.
 - `demo/surface-turns press` prints the turn Exo received and the new estimate; `demo/surface-turns runtime` checks the page in light and dark; `demo/surface-turns final-retry` prints an answer outside the surface, its one correction and what the surface shows. All need a headless Chromium shell in `PLAYWRIGHT_BROWSERS_PATH`; only the model is scripted.
+
+## How Pi Roam gets it
+
+Pi Roam is handed `plugins/`, not this folder, and loads only the plugins that `plugins/package.json` lists. A file added to or removed from the BB plugin does not rebuild or restart anything, and open pages stay as they are. A change in this package waits until someone presses Apply. The running Roam must not be installed inside `plugins/`, so `pnpm exec pi-roam` from this package cannot install it: use a Roam of the same version installed elsewhere. This repository's own is in `tools/pi-roam/`.
+
+`../roam-page-code/` holds what the package takes of the BB plugin's code, bundled by its `build.ts` into `built/`, which git ignores. Build it before you install the plugin, and again before an Apply after a change there or in the BB plugin's page code:
+
+```sh
+just setup-dependencies
+pnpm --dir plugins/roam-plugin-exosurface run build
+pi-roam plugin install /path/to/this/repository/plugins
+```
+
+The tests and the demos build it themselves. An install from a git address does not work, as it lacks `built/`: clone the repository, run the three commands above in the clone, and give `plugin install` the path of the clone's `plugins/`.
+
+An Apply puts the new build into an open page without a reload, and the surface is drawn anew from what is saved. Words typed and not saved yet are lost. #436 is to make that loss smaller.
+
+One A2UI and one zod serve the whole page, at the BB plugin's versions: `built/view.js` imports them, as a screen here does. Give every catalog a screen draws from to `bundleCatalogs` of `built/view.js`, or the next Apply fails on A2UI's element names.

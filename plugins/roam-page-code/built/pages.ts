@@ -1,4 +1,4 @@
-// The types of Exosurface's page rules, as this package's facets take them. surface/pages.ts makes them, checked against these types;
+// The types of Exosurface's page rules, as this package's facets take them. pages.ts makes them, checked against these types;
 // build.ts puts the .js here.
 
 /** One page change to keep, as JSON: the surface has `revision` and `snapshot` once it is made. */

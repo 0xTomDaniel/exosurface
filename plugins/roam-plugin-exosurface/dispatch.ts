@@ -20,7 +20,7 @@ import {
 } from "@earendil-works/pi-roam/v1";
 import type { ServerRuntime } from "@earendil-works/pi-roam/v1/server";
 import { SessionControl } from "@earendil-works/pi-roam/v1/sessions";
-import type { Pressed } from "./built/pages.js";
+import type { Pressed } from "../roam-page-code/built/pages.js";
 import { ActEntry } from "./contract.ts";
 import type { CauseId, CauseState } from "./editor/exo-on-surface.ts";
 import { surfacesPlugin } from "./plugin.ts";
