@@ -26,10 +26,16 @@ for entry in /*; do
     sandbox+=(--ro-bind "$entry" "$entry")
   fi
 done
+proof=$tmp
 if [[ -n ${QC_SCREENSHOTS:-} && -d $QC_SCREENSHOTS ]]; then
   proof=$(cd "$QC_SCREENSHOTS" && pwd)
   sandbox+=(--bind "$proof" "$proof")
 fi
+# Where Pi Roam's browser driver leaves the picture of a failed wait: by default in /tmp, read-only here.
+case "${PI_ROAM_SHOTS:-}" in
+  "$proof" | "$proof"/* | "$tmp" | "$tmp"/*) ;;
+  *) sandbox+=(--setenv PI_ROAM_SHOTS "$proof") ;;
+esac
 sandbox+=(--proc /proc --dev /dev --tmpfs "$tmp" --setenv TMPDIR "$tmp" --chdir "$PWD")
 
 why=$("${sandbox[@]}" true 2>&1) || fail "${why//$'\n'/; }"
