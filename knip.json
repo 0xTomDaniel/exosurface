@@ -81,6 +81,17 @@
       "project": [
         "*.ts"
       ]
+    },
+    "plugins/roam-plugin-exosurface": {
+      // The facets Pi Roam finds by file name.
+      "entry": [
+        "server.ts",
+        "test/**/*.test.ts"
+      ],
+      "project": [
+        "**/*.ts",
+        "**/*.tsx"
+      ]
     }
   }
 }
