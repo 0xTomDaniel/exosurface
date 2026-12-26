@@ -24,7 +24,7 @@ async function pluginsWithScreen() {
   await writeFile(own(`${PACKAGE}/server.ts`), 'export { default } from "./test/react-screen/server.ts";\n');
   await writeFile(own(`${PACKAGE}/web.tsx`), 'export { default } from "./test/a2ui-screen/web.tsx";\n');
   const edition = async (name: string) => {
-    const snapshot = `- region "Page" [ref=page]:\n  - paragraph [ref=words]: Bundled, ${name}`;
+    const snapshot = `- region "Page" [ref=page]:\n  - paragraph [ref=words]: Bundled, ${name}, [guide ${name}](https://example.com/${name})`;
     const { change } = openSurface([]).update({ baseRevision: 0, snapshot });
     await writeFile(
       own(`${PACKAGE}/test/a2ui-screen/edition.ts`),
@@ -64,6 +64,13 @@ const words = (selector: string) => `(() => {
   return found === null ? "" : read(found).replace(/\\s+/g, " ").trim();
 })()`;
 
+/** The links under `selector`, those in A2UI's own elements too: their words and where they lead. */
+const links = (selector: string) => `(() => {
+  const read = (node) => [...(node.shadowRoot?.childNodes ?? []), ...node.childNodes].flatMap((child) =>
+    child.nodeName === "A" ? [child.textContent + " " + child.href] : read(child));
+  return read(document.querySelector(${JSON.stringify(selector)}));
+})()`;
+
 void it("draws again after an Apply, in the open page", { skip }, async () => {
   const { folder, edition, remove } = await pluginsWithScreen();
   try {
@@ -77,6 +84,10 @@ void it("draws again after an Apply, in the open page", { skip }, async () => {
       const drawn = async (name: string) => {
         await browser.wait(`${words("[data-plain]")}.includes(${JSON.stringify(`Plain, ${name}`)})`);
         await browser.wait(`${words("[data-bundled]")}.includes(${JSON.stringify(`Bundled, ${name}`)})`);
+        // Markdown drawn by this build: the link's words and address, and no element that A2UI keeps from an older build.
+        const link = JSON.stringify([`guide ${name} https://example.com/${name}`]);
+        await browser.wait(`JSON.stringify(${links("[data-bundled]")}) === ${JSON.stringify(link)}`);
+        assert.equal(await browser.evaluate('customElements.get("a2ui-react-markdown") === undefined'), true);
       };
       await page.open(`/w/${pi}/t/${id}?view=${ScreenView}`);
       await drawn("first");
