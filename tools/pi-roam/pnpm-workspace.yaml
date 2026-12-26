@@ -1,0 +1,7 @@
+# Pi Roam for the plugin's tests and demos: a pnpm project of its own, outside plugins/. Handed plugins/, a Pi Roam installed
+# inside it refuses its own modules.
+packages:
+  - .
+
+onlyBuiltDependencies:
+  - esbuild
