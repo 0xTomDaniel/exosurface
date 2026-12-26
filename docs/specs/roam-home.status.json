@@ -1,0 +1,55 @@
+{
+  "spec": "roam-home.spec.html",
+  "accepted_commit": "477f98b09b26f731866e71532a06126579e53e13",
+  "prior_at": "11235c44e9273a79e5e9578cc6432467295bbab3",
+  "criteria": {
+    "acceptance-first": {
+      "status": "planned",
+      "pr": null
+    },
+    "acceptance-home": {
+      "status": "planned",
+      "pr": null
+    },
+    "acceptance-list": {
+      "status": "planned",
+      "pr": null
+    },
+    "acceptance-switch": {
+      "status": "planned",
+      "pr": null
+    },
+    "acceptance-link": {
+      "status": "planned",
+      "pr": null
+    },
+    "acceptance-working": {
+      "status": "planned",
+      "pr": null
+    },
+    "acceptance-finished": {
+      "status": "planned",
+      "pr": null
+    },
+    "acceptance-new": {
+      "status": "planned",
+      "pr": null
+    },
+    "acceptance-refused": {
+      "status": "planned",
+      "pr": null
+    },
+    "acceptance-name": {
+      "status": "planned",
+      "pr": null
+    },
+    "acceptance-rename-race": {
+      "status": "planned",
+      "pr": null
+    },
+    "acceptance-rename": {
+      "status": "planned",
+      "pr": null
+    }
+  }
+}

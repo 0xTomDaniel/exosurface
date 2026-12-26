@@ -1,0 +1,76 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Home and navigation in Pi Roam - Exosurface spec</title>
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="./.style/spec.css">
+<script defer src="./.viz/runtime.js"></script>
+</head>
+<body>
+<article class="spec" data-spec-version="1" data-spec-contract="shaped-sections-v1">
+<header data-anchor="header">
+<h1 data-anchor="title">Home and navigation in Pi Roam</h1>
+<p class="lede" data-anchor="context">Open Exo and pick up where you left off on Home, even if you worked on another surface last.
+The sidebar lists only Exo surfaces and shows where Exo is working.</p>
+<div class="table-scroll" data-anchor="navigation-wrap">
+<table data-anchor="navigation"><caption>What opens in the same window</caption>
+<thead><tr><th>From</th><th>Roam provides</th><th>Exo decides</th></tr></thead>
+<tbody>
+<tr data-anchor="entry"><td>Opening the app</td><td>Start app and direct session links</td><td>Exo is the start app. A fresh start goes straight to the person's Home. A link to an Exo surface opens that surface.</td></tr>
+<tr data-anchor="resume"><td>Returning to a surface</td><td>The saved session and its ongoing work</td><td>Restore the surface with its saved sections, not a transcript.</td></tr>
+<tr data-anchor="list"><td>Sidebar</td><td>Sessions the person can see, ordered by recent activity, with live working status</td><td>Home with a Home icon first, then all other accessible Exo surfaces in one flat list. A working surface is marked on its own row, including Home.</td></tr>
+<tr data-anchor="create"><td>New surface</td><td>Session creation with the person's permissions and session defaults</td><td>Open a separate surface ready for direct editing. The surface editor owns the Exo circle and its input.</td></tr>
+<tr data-anchor="name"><td>Naming</td><td>Session name and rename</td><td>Home keeps its name. Other surfaces start as New surface. The same name appears at the top of the open surface and in the sidebar.</td></tr>
+</tbody>
+</table>
+</div>
+</header>
+
+<section data-spec-section="user-stories" data-anchor="user-stories" id="user-stories">
+<h2>User stories</h2>
+<p data-user-story data-user-facing="true" data-guided-journey="no" data-anchor="story-home">As a person opening Exo, I land on my Home surface with my work intact, without picking an app or a session.</p>
+<p data-user-story data-user-facing="true" data-guided-journey="no" data-anchor="story-switch">As a person with several surfaces, I can find my work, see where Exo is busy and switch surfaces without being pulled back.</p>
+<p data-user-story data-user-facing="true" data-guided-journey="no" data-anchor="story-new">As a person starting separate work, I can write immediately on a new surface and change its name whenever I want.</p>
+</section>
+
+<section data-spec-section="acceptance" data-anchor="acceptance" id="acceptance">
+<h2>Acceptance criteria</h2>
+<p data-acceptance-criterion data-anchor="acceptance-first" data-story="story-home"><span data-acceptance-scenario>Given a signed-in person with Exo set up in Roam and no Home yet (a fixture must be added to provide it), When the person opens Exo, then closes it, then opens it again,</span> <span data-acceptance-observable>Then the same Home surface is in view, ready for work, and the sidebar lists Home once with a Home icon.</span></p>
+<p data-acceptance-criterion data-anchor="acceptance-home" data-story="story-home"><span data-acceptance-scenario>Given a person with saved work on Home who last used another Exo surface in Roam (a fixture must be added to provide it), When the person opens the start address,</span> <span data-acceptance-observable>Then Home opens directly with its saved blocks and values, without an app chooser, coding view or chat transcript.</span></p>
+<p data-acceptance-criterion data-anchor="acceptance-list" data-story="story-switch"><span data-acceptance-scenario>Given a person with several Exo surfaces, an ordinary coding session and an Exo surface they can no longer access in Roam (a fixture must be added to provide it), When the person opens Exo,</span> <span data-acceptance-observable>Then the sidebar lists Home first with a Home icon and all their other accessible Exo surfaces below it, most recently active first.</span></p>
+<p data-acceptance-criterion data-anchor="acceptance-switch" data-story="story-switch"><span data-acceptance-scenario>Given a person with two Exo surfaces in Roam holding different work (a fixture must be added to provide it), When the person switches from Home to the other surface, then returns to Home,</span> <span data-acceptance-observable>Then Home is selected and shows its own saved work in the same window.</span></p>
+<p data-acceptance-criterion data-anchor="acceptance-link" data-story="story-switch"><span data-acceptance-scenario>Given a person with a link to a saved Exo surface other than Home in Roam (a fixture must be added to provide it), When the person opens the link, then reloads,</span> <span data-acceptance-observable>Then that surface is still selected with its own title and saved work.</span></p>
+<p data-acceptance-criterion data-anchor="acceptance-working" data-story="story-switch"><span data-acceptance-scenario>Given a person on an Exo surface other than Home in Roam (a fixture must be added to provide it), When the person sends a request, then switches to Home while Exo is still working,</span> <span data-acceptance-observable>Then Home remains selected and the surface they left shows as working in the sidebar.</span></p>
+<p data-acceptance-criterion data-anchor="acceptance-finished" data-story="story-switch"><span data-acceptance-scenario>Given a person on Home with Exo working on another surface in Roam (a fixture must be added to provide it), When the person waits for Exo to finish there,</span> <span data-acceptance-observable>Then Home is still in view and the other surface's row no longer shows Exo working.</span></p>
+<p data-acceptance-criterion data-anchor="acceptance-new" data-story="story-new"><span data-acceptance-scenario>Given a person with permission to create sessions and several Exo surfaces in Roam (a fixture must be added to provide it), When the person presses New surface,</span> <span data-acceptance-observable>Then the new surface is selected just below Home with a blank writing area, without a naming prompt, title placeholder or session setup step.</span></p>
+<p data-acceptance-criterion data-anchor="acceptance-refused" data-story="story-new"><span data-acceptance-scenario>Given a person on Home in Roam (a fixture must be added to provide it; needs an induced failure: Roam refuses session creation), When the person presses New surface,</span> <span data-acceptance-observable>Then Home stays in view with its work intact and the reason the new surface could not be created.</span></p>
+<p data-acceptance-criterion data-anchor="acceptance-name" data-story="story-new" data-one-screen="The surface and its sidebar share the Exo window."><span data-acceptance-scenario>Given a person on Home in Roam (a fixture must be added to provide it), When the person presses New surface, then sends a short request for a plan, then waits for Exo to finish,</span> <span data-acceptance-observable>Then the new surface shows the plan and its surface title and sidebar row show the same short name summarizing the first message.</span></p>
+<p data-acceptance-criterion data-anchor="acceptance-rename-race" data-story="story-new"><span data-acceptance-scenario>Given a person who sent a first message on a new surface and is waiting for its automatic name (a fixture must be added to provide it), When the person renames the surface before the model returns, then reloads after the model answers,</span> <span data-acceptance-observable>Then the surface still has the name the person chose.</span></p>
+<p data-acceptance-criterion data-anchor="acceptance-rename" data-story="story-new" data-one-screen="The surface and its sidebar share the Exo window."><span data-acceptance-scenario>Given a person with a new Exo surface in Roam that has no messages yet (a fixture must be added to provide it), When the person renames the surface, then sends a request, then reloads after Exo finishes,</span> <span data-acceptance-observable>Then the title at the top of the surface and the sidebar show the name the person chose.</span></p>
+</section>
+
+<section data-spec-section="modular-boundaries" data-anchor="modular-boundaries" id="modular-boundaries">
+<h2>Modular boundaries</h2>
+<p data-modular-boundary data-anchor="boundary-entry"><span data-boundary-responsibility>Exo navigation owns which surface opens.</span> <span data-boundary-seam>It takes an app start, a surface link or a sidebar choice and opens the matching Exo surface.</span> <span data-boundary-dependency>Dependency direction: external provider, Roam's app and session navigation; the surface view does not choose the start session.</span> <span data-boundary-scope>Observable scope: one Home, the selected surface and the work that resumes there.</span></p>
+<p data-modular-boundary data-anchor="boundary-list"><span data-boundary-responsibility>The Roam surface adapter connects the sidebar to Exo sessions.</span> <span data-boundary-seam>It lists surfaces with their names and working status, signals changes to either, and handles create and rename.</span> <span data-boundary-dependency>Dependency direction: external provider, Roam's session list, names, permissions and activity; the sidebar uses the surface interface.</span> <span data-boundary-scope>Observable scope: the surfaces available, their order, titles and working status.</span></p>
+</section>
+
+<section data-anchor="rules" id="rules">
+<h2>Which session belongs to a surface</h2>
+<p data-anchor="identity">Home is a working surface, not a dashboard. Its row stays first with a Home icon on every surface.
+A name never identifies a surface. Opening a saved surface restores its existing sections. A first creation that stopped halfway resumes the same session when retried.
+Opening Home for the first time makes its session once, even if two windows open together.
+Another session named Home never takes its place.</p>
+<p data-anchor="naming">A small, fast, low-cost model generates a short surface name once from the person’s first sent message, not from a heading or an automatic look at an edit. Naming never delays editing. If it fails, keep New surface. Never overwrite a manual rename, even if the proposed name arrives later. The surface name stays visible at the top as the title, separate from the editable blocks. A topic heading never renames the surface.</p>
+<p data-anchor="order">Below Home, Roam orders sessions by the latest input or final answer, starting with creation until a message arrives.
+Opening, renaming and intermediate work do not move a surface up the list.</p>
+<p data-anchor="failure">If Roam refuses creation, the person sees the reason and stays on the surface they were using.
+If Home cannot be read, Exo reports that instead of silently starting over.</p>
+<p data-anchor="scope">Navigation chooses the surface and uses Roam’s live session status. The surface editor owns its contents, and The turn adapter restores saved work and runs Exo.
+It does not introduce a surface tree, separate groups for work and attention, a settings screen or a surface editor.</p>
+</section>
+</article>
+</body>
+</html>

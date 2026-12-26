@@ -79,7 +79,7 @@ Up to two small pages of supporting context shown next to the stage.
 _Avoid_: context panel
 
 **Sidebar**:
-The list of surfaces, never pages, in three parts: Home at the top, Needs you, and the tree; the New surface button stays in view above it and the Settings gear below it.
+The list of Exo surfaces, never pages, with Home first. In [Exo on Pi Roam](docs/specs/roam-home.spec.html) it is a flat list; in the BB design it includes Needs you and the tree.
 _Avoid_: chat list, history
 
 **Needs you**:
