@@ -43,7 +43,7 @@ jobs:
           version: ${{ steps.pins.outputs.mise }}
           cache: false
 
-      # Frozen pnpm installs of the root workspace and the nested a2ui spike workspace (justfile setup-dependencies).
+      # Frozen pnpm installs of the root workspace and the nested a2ui spike and Pi Roam plugin projects (justfile setup-dependencies).
       - name: frozen shipping and nonshipping source preparation
         run: timeout -k 10 600 just setup-dependencies
 
