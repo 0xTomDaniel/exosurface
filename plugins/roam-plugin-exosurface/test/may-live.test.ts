@@ -10,6 +10,7 @@ import { type KindServer, kindServer, refused, within } from "@earendil-works/pi
 import { SurfaceDocument, SurfaceTextsKind, SurfaceWords } from "../document-contract.ts";
 import { surfacesPlugin } from "../plugin.ts";
 import { serveSurfaces, type Surfaces } from "../surfaces.ts";
+import { insert, plain } from "./every-kind.ts";
 import { clientOf } from "./support.ts";
 
 /** What the sessions let each caller do when they answer. */
@@ -84,7 +85,7 @@ beforeEach(async () => {
   [ann, bob] = [await kind.person("Ann"), await kind.person("Bob")];
   for (const who of [ann, bob]) ticks.set(callerKey(who), FULL);
   mine = await onSurface(ann, session);
-  assert.ok((await mine.act({ do: "insert", ref: "b1", type: "text", value: { as: "plain" }, words: { "": "." }, parent: null, before: null })).ok);
+  assert.ok((await mine.act(insert("b1", plain, { "": "." }))).ok);
 });
 const STILL = Symbol("still waiting");
 const soon = (call: Promise<unknown>) => Promise.race([call, new Promise((done) => setTimeout(done, 300, STILL))]);
@@ -144,7 +145,7 @@ void it("rule: an operation or a finish sent while Pi Roam's sessions reload is 
 });
 
 void it("rule: while one person's words wait for an answer, the other's typing, operations and other texts go on", async () => {
-  assert.ok((await mine.act({ do: "insert", ref: "b2", type: "text", value: { as: "plain" }, words: { "": "." }, parent: null, before: null })).ok);
+  assert.ok((await mine.act(insert("b2", plain, { "": "." }))).ok);
   const theirs = await onSurface(bob, session);
   const typist = await (await mine.text("b1")).typist();
   const [same, other] = [await (await theirs.text("b1")).typist(), await (await theirs.text("b2")).typist()];
@@ -243,9 +244,9 @@ void it("rule: silence that begins after the first check and before the last, in
   const held = new Promise<void>((done) => { free = done; });
   let holds = (): void => undefined;
   const holding = new Promise<void>((done) => { holds = done; });
-  const insert = { do: "insert", ref: "b1", type: "text", value: { as: "plain" }, words: { "": "." }, parent: null, before: null } as const;
+  const edit = insert("b1", plain, { "": "." });
   const typist = await (await mine.text("b1")).typist();
-  const blocking = surfaces.operate({ session: other, id: "long", seen: 0, edits: [insert] }, () => "yes", bobs, async () => { holds(); await held; });
+  const blocking = surfaces.operate({ session: other, id: "long", seen: 0, edits: [edit] }, () => "yes", bobs, async () => { holds(); await held; });
   await holding;
   const sent = typist.type("in time ");
   assert.equal(await soon(sent), STILL);
