@@ -68,6 +68,7 @@ class Page {
     if (save.order !== null) this.at.order = save.order;
     for (const row of save.removed) { this.at.removed[row.ref] = saved(row); Reflect.deleteProperty(this.at.blocks, row.ref); }
     for (const ref of save.back) Reflect.deleteProperty(this.at.removed, ref);
+    for (const {ref, slot, text} of save.words) if (slot === '') this.words.set(ref, text);
     for (const row of save.blocks) this.at.blocks[row.ref] = saved(row);
     this.acts.push(saved(save.operation));
     return {...outcome, save};
@@ -105,12 +106,13 @@ class Page {
   }
 }
 const remove = (ref: string): Edit => ({do: 'remove', ref});
-const insert = (ref: string, kind: string, before: string | null, parent: string | null = null): Edit => {
-  return {do: 'insert', block: block(ref, kind), parent, before};
+const insert = (ref: string, kind: string, before: string | null, parent: string | null = null, title = ''): Edit => {
+  const {slots, ...body} = block(ref, kind);
+  return {do: 'insert', block: {...body, text: slots.length > 0}, words: slots.length > 0 ? {'': title} : {}, parent, before} as Edit;
 };
 /** What the screen sends to put `ref` beside `target`, at its right edge. */
-const beside = (ref: string, target: string, name: string): Edit[] => [
-  insert(name, 'columns', target), insert(`${name}1`, 'stack', null, name), insert(`${name}2`, 'stack', null, name),
+const beside = (ref: string, target: string, name: string, title = ''): Edit[] => [
+  insert(name, 'columns', target), insert(`${name}1`, 'stack', null, name, title), insert(`${name}2`, 'stack', null, name),
   move(target, null, `${name}1`), move(ref, null, `${name}2`),
 ];
 const move = (ref: string, before: string | null, parent: string | null = null): Edit => ({do: 'move', ref, parent, before});
@@ -417,7 +419,7 @@ void test('rule: a block an undo brings back is as it was, its moves too, so a m
   const page = new Page('a\nb\nc');
   const seen = page.revision;
   page.act(bob, move('c', 'a'));
-  page.act(ann, {do: 'keep', ref: 'c', keep: 'words'}, {do: 'keep', ref: 'c', keep: null}, {do: 'value', ref: 'c', field: 'tone', value: 'calm'});
+  page.act(ann, {do: 'keep', ref: 'c', keep: 'words'}, {do: 'keep', ref: 'c', keep: null}, {do: 'value', ref: 'c', field: 'as', value: 'caption'});
   const was = structuredClone(page.at.blocks['c']);
   page.undo(ann, page.act(ann, remove('c')));
   assert.deepEqual(page.at.blocks['c'], was);
@@ -426,7 +428,7 @@ void test('rule: a block an undo brings back is as it was, its moves too, so a m
 
 void test('rule: until values, words and Keep can go back too, undo of an act that also changed them is refused whole', () => {
   const page = new Page('a\nb');
-  const act = page.act(ann, move('b', 'a'), {do: 'value', ref: 'b', field: 'tone', value: 'calm'});
+  const act = page.act(ann, move('b', 'a'), {do: 'value', ref: 'b', field: 'as', value: 'caption'});
   assert.match(page.refused('invalid', ann, [page.undoing(act)]), /cannot be undone yet/);
   page.refused('gone', ann, [{do: 'undo', operation: 'never'}]);
 });
@@ -462,13 +464,18 @@ void test('rule: moving a section and undoing it asks for the words of none of i
 void test('rule: the saved form only gains fields: the rows of an earlier day are still written whole, still read, and still undone', () => {
   const page = new Page('x\na\nk columns\n  k1 stack\n    b\n  k2 stack\n    c\nd');
   page.words.set('c', 'Socks');
-  page.act(ann, {do: 'keep', ref: 'd', keep: 'words'}, {do: 'value', ref: 'a', field: 'tone', value: 'calm'}, {do: 'text', ref: 'a', old: 'x', new: 'y'});
+  page.act(ann, {do: 'keep', ref: 'd', keep: 'words'}, {do: 'value', ref: 'a', field: 'as', value: 'caption'}, {do: 'text', ref: 'a', old: 'x', new: 'y'});
   page.act(exo, move('x', null));
   page.type(bob, 'b', 'Shoes');
   page.act(ann, remove('c'));
   page.undo(ann, page.act(ann, insert('n', 'line', null)));
   const rows = JSON.parse(readFileSync(new URL('fixtures/live-document-rows.json', import.meta.url), 'utf8')) as Pick<Page, 'revision' | 'at' | 'acts'>;
-  assert.partialDeepStrictEqual({revision: page.revision, at: page.at, acts: page.acts}, rows);
+  // Those rows are older than the check of values: a plain line with a tone, which is still read and no longer written.
+  const today = structuredClone(rows), change = today.acts.flatMap(({changed}) => changed).find(({fields}) => fields.includes('tone'));
+  assert.ok(change && today.at.blocks['a']);
+  change.fields = ['as'];
+  today.at.blocks['a'].value = {as: 'caption'};
+  assert.partialDeepStrictEqual({revision: page.revision, at: page.at, acts: page.acts}, today);
   const old = new Page('');
   old.revision = rows.revision;
   old.at = rows.at;
@@ -520,11 +527,11 @@ void test('rule: any run of moves, inserts, removals and undos leaves one whole 
       if (order.length === 0) break;
       const ref = pick(order), parent = pick([null, null, ...order]), before = pick([null, ...order.filter(one => blocks[one]?.parent === parent)]);
       const name = `n${String(turn)}`;
-      page.words.set(`${name}1`, pick(['', '', 'Title']));
+      const title = pick(['', '', 'Title']);
       const edits = pick<() => Edit[]>([
         () => [move(ref, before, parent)], () => [move(ref, before, parent)], () => [remove(ref)],
         () => [insert(name, pick(['line', 'h2', 'bullet']), before, parent)],
-        () => [insert(name, 'columns', before, parent), insert(`${name}1`, 'stack', null, name), insert(`${name}2`, 'stack', null, name), move(ref, null, `${name}1`), move(pick(order), null, `${name}2`)],
+        () => [insert(name, 'columns', before, parent), insert(`${name}1`, 'stack', null, name, title), insert(`${name}2`, 'stack', null, name), move(ref, null, `${name}1`), move(pick(order), null, `${name}2`)],
         () => page.acts.length === 0 ? [] : [page.undoing(pick(page.acts).revision)],
       ])();
       page.try(who, edits, pick([0, page.revision]));
@@ -550,8 +557,8 @@ void test('rule: any run of moves, inserts, removals and undos leaves one whole 
       if (order.length === 0) break;
       const parent = pick([null, null, ...order]), before = pick([null, ...order.filter(one => blocks[one]?.parent === parent)]);
       const name = `n${String(turn)}`;
-      alone.words.set(`${name}1`, pick(['', '', 'Title']));
-      alone.try(ann, pick<() => Edit[]>([() => [move(pick(order), before, parent)], () => [remove(pick(order))], () => [insert(name, 'bullet', before, parent)], () => beside(pick(order), pick(order), name)])());
+      const title = pick(['', '', 'Title']);
+      alone.try(ann, pick<() => Edit[]>([() => [move(pick(order), before, parent)], () => [remove(pick(order))], () => [insert(name, 'bullet', before, parent)], () => beside(pick(order), pick(order), name, title)])());
     }
     for (const {revision} of [...alone.acts].reverse()) alone.undo(ann, revision);
     assert.equal(alone.shown, began, `seed ${String(seed)}`);
