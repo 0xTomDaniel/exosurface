@@ -21,6 +21,7 @@
     "server.ts",
     "host.ts",
     "app.tsx",
+    "../roam-plugin-exosurface/surface",
     "build.mjs",
     "build-runtime.mjs",
     "scripts/**/*.mjs",

@@ -1,0 +1,43 @@
+// The plugin on a session's worker: Exo's two page tools. Each asks the session's surface on the server, which decides.
+import { agentTool, contribute, defineFacet } from "@earendil-works/pi-roam/v1";
+import { chord, WorkerRuntime } from "@earendil-works/pi-roam/v1/worker";
+import { answered, defineTool, switchedTools, switchesTools } from "@earendil-works/pi-roam/v1/worker/harness";
+import { SURFACE_DESCRIPTION, SURFACE_READ_DESCRIPTION } from "./built/tools.js";
+import { surfacesPlugin } from "./plugin.ts";
+import { PageRead, PageUpdate, SURFACE_TOOLS, Surface, SurfaceToolsKind, Told } from "./contract.ts";
+
+export default defineFacet((host) => {
+  // A registry is read from an object, so the tools come from one of their own.
+  contribute(host, surfacesPlugin.id("tools"), (self) => {
+    const runtime = self.registry(WorkerRuntime);
+    switchedTools(self, SurfaceToolsKind, [
+      defineTool({
+        name: agentTool(SurfaceToolsKind.name, "read"),
+        description: SURFACE_READ_DESCRIPTION,
+        parameters: PageRead,
+        structuredOutputSchema: Told,
+        replay: "safe",
+        execute: async (args, _api, context) =>
+          answered(
+            await chord(async (ctx) => (await ctx.get(Surface, { session: runtime.value.session })).read(args, ctx), context),
+          ),
+      }),
+      defineTool({
+        name: agentTool(SurfaceToolsKind.name, "update"),
+        description: SURFACE_DESCRIPTION,
+        parameters: PageUpdate,
+        structuredOutputSchema: Told,
+        execute: async (args, _api, context) =>
+          answered(
+            await chord(async (ctx) => (await ctx.get(Surface, { session: runtime.value.session })).update(args, ctx), context),
+          ),
+      }),
+    ]);
+    switchesTools(self, SurfaceToolsKind, {
+      description: "The surface this session shares with the person: read its pages, draw and edit them.",
+      instructions: "A page is written in the snapshot format that update's description gives. Read first for the revision.",
+      names: SURFACE_TOOLS,
+      seed: "Exosurface",
+    });
+  });
+});
