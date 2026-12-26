@@ -20,6 +20,8 @@ const FLAGS = [
   "--force-color-profile=srgb",
   "--font-render-hinting=none",
   "--disable-lcd-text",
+  // Without it only what changed is painted again, and rounded edges come out differently from run to run (crbug.com/40039960).
+  "--disable-partial-raster",
 ];
 
 type Fields = Readonly<Record<string, unknown>>;
