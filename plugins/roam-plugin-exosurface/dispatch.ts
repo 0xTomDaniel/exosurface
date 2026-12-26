@@ -35,7 +35,7 @@ import {
 import { ServerRuntime } from "@earendil-works/pi-roam/v1/server";
 import { SessionControl } from "@earendil-works/pi-roam/v1/sessions";
 import { may } from "./access.ts";
-import type { Pressed } from "./built/pages.js";
+import type { Pressed } from "../roam-page-code/built/pages.js";
 import type { CauseId, CauseState } from "./editor/exo-on-surface.ts";
 import { surfacesPlugin } from "./plugin.ts";
 import type { ServerHost } from "./server-host.ts";

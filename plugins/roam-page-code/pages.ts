@@ -1,8 +1,8 @@
-// Exosurface's own page rules for the server facet: it knows no host and no store. Built by build.ts.
-import { type Commit, openPages } from "../../bb-plugin-exosurface/legacy/surface/src/pages.ts";
-import { personsTurn, type Turn, turnCommits } from "../../bb-plugin-exosurface/legacy/surface/src/persons-turn.ts";
-import { openTurnRules } from "../../bb-plugin-exosurface/legacy/surface/src/turn-rules.ts";
-import type { Change, openSurface as Made } from "../built/pages.js";
+// Exosurface's own page rules for the server facet: it knows no host and no store.
+import { type Commit, openPages } from "../bb-plugin-exosurface/legacy/surface/src/pages.ts";
+import { personsTurn, type Turn, turnCommits } from "../bb-plugin-exosurface/legacy/surface/src/persons-turn.ts";
+import { openTurnRules } from "../bb-plugin-exosurface/legacy/surface/src/turn-rules.ts";
+import type { Change, openSurface as Made } from "./built/pages.js";
 
 /** As JSON has it: a property left undefined is absent. */
 const plain = (value: unknown): unknown => JSON.parse(JSON.stringify(value));

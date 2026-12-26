@@ -24,6 +24,7 @@ import { AgentConversation, AgentKind, SessionWorkspace } from "@earendil-works/
 import type { ConversationView } from "@earendil-works/pi-roam/v1/web";
 import { Browser, DESKTOP, type OpenedPage, type PagePerson, type TestServer, openPage, owner, targetPath, within } from "@earendil-works/pi-roam/v1/testing";
 import { surfacesPlugin } from "../plugin.ts";
+import { closing, limited } from "./limits.ts";
 import { PLUGIN_FOLDER } from "./plugin-folder.ts";
 import { type Answer, type ModelRequest, type ScriptedModel, scriptedModel, wordsOf } from "./scripted-model.ts";
 
@@ -198,19 +199,34 @@ export const turnsOf = ({ requests }: ScriptedModel): readonly string[] => {
 /** Starts it all, has Exo draw the page, and opens the session's surface in the browser. */
 export async function openEstimate(colorScheme: "light" | "dark" = "light"): Promise<Estimate> {
   const model = await scriptedModel(exo);
-  let page: OpenedPage | undefined;
+  /** Pi Roam and its browser as they run now. */
+  let running: Promise<OpenedPage> | undefined;
+  let viewed = true;
+  const close = closing("Pi Roam, its browser and the scripted model", async () => {
+    // A start that failed has closed its own.
+    const last = await running?.catch(() => undefined);
+    try { if (viewed) await last?.browser.close(); } finally {
+      try { await last?.server.close(context); } finally { await model.close(); }
+    }
+  });
   try {
-    page = await startRoam(colorScheme);
+    const started = (running = startRoam(colorScheme));
+    const page = await limited("Pi Roam and its browser to start", () => started);
     const { server, as } = page;
-    await watched(page.browser);
-    const session = await startSession(server, as, model);
     let opened = page;
+    const nowOn = (server: TestServer, browser: Browser) => {
+      opened = pageOn(server, browser, as);
+      running = Promise.resolve(opened);
+    };
+    const wait = <T>(what: string, work: () => Promise<T>) => limited(what, work, opened);
+    await wait("the page to take a script", () => watched(page.browser));
+    const session = await wait("the scripted model's provider and a session", () => startSession(server, as, model));
     const asPerson = async <T>(use: (ctx: RoamCtx) => Promise<T>) =>
       (await opened.server.client(as, context)).root(use, context);
     const conversation = <T>(use: (main: Awaited<ReturnType<typeof mainOf>>, ctx: RoamCtx) => Promise<T>) =>
       asPerson(async (ctx) => use(await mainOf(session, ctx), ctx));
     const turns = () => turnsOf(model);
-    const ended = (count: number) => conversation(async (main, ctx) => {
+    const ended = (count: number) => wait(`the end of turn ${String(count)}`, () => conversation(async (main, ctx) => {
       await until(
         there(withTicks(main, "read")).view,
         (view) => ((view as ConversationView | null)?.entries ?? []).filter(({ model: said }) => {
@@ -219,15 +235,15 @@ export async function openEstimate(colorScheme: "light" | "dark" = "light"): Pro
         }).length >= count,
         within(`the end of turn ${String(count)}`, ctx),
       );
-    });
-    await conversation(async (main, ctx) => {
+    }));
+    await wait("Exo to take the first message", () => conversation(async (main, ctx) => {
       await there(withTicks(main, "send")).submit({ parts: ["Draw an estimate."], whenBusy: "steer", requestId: uuidv7() }, ctx);
-    });
+    }));
     await ended(1);
     const drawn = wordsOf(model.requests.at(-1)?.messages.at(-1) ?? { role: "none" });
     if (!drawn.includes('"revision":1')) throw new Error(`Exo could not draw the page: ${drawn}`);
     // Roam says where the session is, and makes the address.
-    const path = await asPerson(async (ctx) => {
+    const path = await wait("where the session is", () => asPerson(async (ctx) => {
       const place = await until(
         (await ctx.get(Locate, { ...NOT_ASKED, workspace: session })).located,
         ({ kind }) => kind === "ready",
@@ -235,49 +251,51 @@ export async function openEstimate(colorScheme: "light" | "dark" = "light"): Pro
       );
       if (place.kind !== "ready") throw new Error("The session is nowhere");
       return place.path.map(({ workspace }) => workspace);
-    });
+    }));
+    const address = targetPath(path, { kind: "workspace", workspace: session }, { kind: "view", view: surfacesPlugin.view("surface") });
     const show = async () => {
-      await opened.open(targetPath(path, { kind: "workspace", workspace: session }, { kind: "view", view: surfacesPlugin.view("surface") }));
-      await opened.browser.wait(`document.querySelector('[data-surface="estimate"] button')`);
+      await wait("the surface's page to open", () => opened.open(address));
+      await wait("the drawn page's button", () => opened.browser.wait(`document.querySelector('[data-surface="estimate"] button')`));
     };
     await show();
     const labelled = (label: string) =>
       `[...document.querySelectorAll("[data-surface] label")].find((one) => one.textContent.trim() === ${JSON.stringify(label)}).htmlFor`;
-    let viewed = true;
     const leave = async () => {
-      if (viewed) await opened.browser.close();
+      if (viewed) await wait("the view to close", () => opened.browser.close());
       viewed = false;
     };
     return {
-      fill: async (label, text) => {
+      fill: (label, text) => wait(`the field "${label}"`, async () => {
         const id = await opened.browser.evaluate<string>(labelled(label));
         await opened.browser.type(`#${id}`, text);
-      },
-      look: () => opened.browser.evaluate<Look>(LOOK),
-      controls: async () => {
+      }),
+      look: () => wait("the page's look", () => opened.browser.evaluate<Look>(LOOK)),
+      controls: () => wait("the page's fields and buttons", async () => {
         const { nodes } = (await opened.browser.call("Accessibility.getFullAXTree")) as {
           nodes: readonly { role?: { value: string }; name?: { value: string } }[];
         };
         return nodes.flatMap(({ role, name }) =>
           role?.value === "textbox" || role?.value === "button" ? [`${role.value} "${name?.value ?? ""}"`] : [],
         );
-      },
-      shown: () => opened.browser.text(".exo-metric-value"),
-      refusals: () => opened.browser.evaluate("window.refusals"),
-      press: () => opened.browser.click('[data-surface="estimate"] button'),
-      total: (shown) => opened.browser.wait(`document.querySelector(".exo-metric-value")?.textContent === ${JSON.stringify(shown)}`),
+      }),
+      shown: () => wait("the total's words", () => opened.browser.text(".exo-metric-value")),
+      refusals: () => wait("the page's refusals", () => opened.browser.evaluate("window.refusals")),
+      press: () => wait("the button to press", () => opened.browser.click('[data-surface="estimate"] button')),
+      total: (shown) => wait(`the total ${shown}`, () =>
+        opened.browser.wait(`document.querySelector(".exo-metric-value")?.textContent === ${JSON.stringify(shown)}`)),
       get page() {
         return opened;
       },
       model, session, turns, ended,
-      received: async (count) => {
+      received: (count) => wait(`Exo to receive turn ${String(count)}`, async () => {
         while (turns().length < count) await sleep(20);
-      },
-      field: (label) => opened.browser.evaluate<string>(`document.getElementById(${labelled(label)}).value`),
-      loseReceipts: () => opened.browser.evaluate("window.loseReceipts()"),
-      reconnect: () => opened.browser.evaluate("window.reconnect()"),
+      }),
+      field: (label) => wait(`the field "${label}"`, () =>
+        opened.browser.evaluate<string>(`document.getElementById(${labelled(label)}).value`)),
+      loseReceipts: () => wait("the page to lose receipts", () => opened.browser.evaluate("window.loseReceipts()")),
+      reconnect: () => wait("the page's connection to break", () => opened.browser.evaluate("window.reconnect()")),
       delivered: async () =>
-        (await opened.browser.evaluate<readonly string[]>("window.sent")).flatMap((frame) => {
+        (await wait("what the page sent", () => opened.browser.evaluate<readonly string[]>("window.sent"))).flatMap((frame) => {
           const cause = frame.includes('"work_out"') ? /"cause":"([^"]+)"/.exec(frame)?.[1] : undefined;
           return cause === undefined ? [] : [cause];
         }),
@@ -285,32 +303,29 @@ export async function openEstimate(colorScheme: "light" | "dark" = "light"): Pro
       comeBack: async () => {
         await leave();
         const { port } = opened.server;
-        const browser = await Browser.start();
-        opened = pageOn(opened.server, browser, opened.as);
+        const browser = await wait("a new browser to start", () => Browser.start());
+        nowOn(opened.server, browser);
         viewed = true;
-        await watched(browser);
-        await browser.size(DESKTOP);
-        await browser.colorScheme(colorScheme);
-        const { token } = await opened.server.host.root(async (root) => (await root.get(SignIns, {})).issue(
-          { person: as.person, name: as.name, provider: "test", subject: as.person, label: "a new browser", kind: "browser" }, root,
-        ), context);
-        await browser.open(`http://127.0.0.1:${String(port)}/_pi-roam/signed-in`);
-        await browser.evaluate(`localStorage.setItem(${JSON.stringify(SIGN_IN_STORAGE)}, ${JSON.stringify(token)})`);
+        await wait("the new browser to sign in", async () => {
+          await watched(browser);
+          await browser.size(DESKTOP);
+          await browser.colorScheme(colorScheme);
+          const { token } = await opened.server.host.root(async (root) => (await root.get(SignIns, {})).issue(
+            { person: as.person, name: as.name, provider: "test", subject: as.person, label: "a new browser", kind: "browser" }, root,
+          ), context);
+          await browser.open(`http://127.0.0.1:${String(port)}/_pi-roam/signed-in`);
+          await browser.evaluate(`localStorage.setItem(${JSON.stringify(SIGN_IN_STORAGE)}, ${JSON.stringify(token)})`);
+        });
         await show();
       },
       restart: async () => {
         await leave();
-        opened = pageOn(await opened.server.restart(context), opened.browser, opened.as);
+        nowOn(await wait("Pi Roam to restart", () => opened.server.restart(context)), opened.browser);
       },
-      close: async () => {
-        try { await leave(); } finally {
-          try { await opened.server.close(context); } finally { await model.close(); }
-        }
-      },
+      close,
     };
   } catch (error) {
-    await page?.close(context);
-    await model.close();
+    await close().catch((failed: unknown) => { console.error(failed); });
     throw error;
   }
 }

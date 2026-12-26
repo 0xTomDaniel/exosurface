@@ -19,7 +19,7 @@ import {
   unknown,
   type Watchable,
 } from "@earendil-works/pi-roam/v1";
-import { openSurface, type SurfacePages } from "./built/pages.js";
+import { openSurface, type SurfacePages } from "../roam-page-code/built/pages.js";
 import { PageRead, PageUpdate, Press, Shown, Told } from "./contract.ts";
 import { Dispatch, dispatchesOf, pressText } from "./dispatch.ts";
 import { surfacesPlugin } from "./plugin.ts";

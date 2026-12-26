@@ -6,6 +6,7 @@ import { assertMay, may } from "./access.ts";
 import { SURFACE_TOOLS, Surface, SurfaceToolsKind } from "./contract.ts";
 import { serveDispatch } from "./dispatch.ts";
 import { surfacesPlugin } from "./plugin.ts";
+import { serveSurfaces } from "./surfaces.ts";
 import { serveStore, shownPages, SurfaceStore } from "./store.ts";
 
 const ToolSwitches = surfacesPlugin.thingValue(SurfaceToolsKind, "switches", switchesValue(SURFACE_TOOLS));
@@ -14,6 +15,7 @@ export default defineFacet((host) => {
   serveToolSwitches(host, SurfaceToolsKind, SURFACE_TOOLS, ToolSwitches);
   serveStore(host);
   serveDispatch(host);
+  serveSurfaces(host);
   host.serve(
     Surface,
     ({ session }, caller, _admitted, self) => {

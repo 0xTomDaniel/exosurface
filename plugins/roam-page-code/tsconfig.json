@@ -1,6 +1,6 @@
 {
   // Exosurface's page code compiles in its own project, plugins/bb-plugin-exosurface, which includes these files too; this
   // one is the file ESLint's project service looks for beside them.
-  "extends": "../../bb-plugin-exosurface/tsconfig.json",
-  "include": ["*"]
+  "extends": "../bb-plugin-exosurface/tsconfig.json",
+  "include": ["*", "built/*.ts"]
 }
