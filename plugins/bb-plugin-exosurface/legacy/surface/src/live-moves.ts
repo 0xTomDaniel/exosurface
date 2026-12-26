@@ -22,7 +22,7 @@ export const same = (a: Author, b: Author) => a.kind === b.kind && authorId(a) =
 const isPart = ({type}: Pick<Block, 'type'>) => type === 'item' || type === 'option';
 const isColumns = ({type, value}: Block) => type === 'group' && value['as'] === 'columns';
 /** Whether a block may stand under `parent`, null being the surface itself. */
-function holds(parent: Block | null, child: Block): boolean {
+export function holds(parent: Block | null, child: Block): boolean {
   if (parent?.type === 'items') return child.type === 'item';
   if (parent?.type === 'input') return parent.value['holds'] === 'choice' && child.type === 'option';
   const as = child.type === 'group' ? child.value['as'] : null, within = parent?.value['as'];
@@ -58,6 +58,11 @@ export class Places {
   unkept(refs: Ref[], may: string): void {
     const kept = refs.find(ref => this.block(ref).keep !== null);
     if (kept !== undefined) throw new Refused('kept', `The block ${kept} is kept: ${may}`);
+  }
+  /** Refuses Exo a place inside a kept block. What follows a kept heading is not in it. */
+  mayPutIn(parent: Ref | null): void {
+    if (this.acting.by.kind !== 'exo') return;
+    for (let at = parent; at !== null; at = this.block(at).parent) this.unkept([at], 'only a person may put a block in it; you may comment on it.');
   }
   children(parent: Ref | null): Ref[] { return this.order.filter(ref => this.block(ref).parent === parent); }
   /** The block and everything beneath it, in reading order. */
@@ -121,6 +126,7 @@ function moving(on: Places, ref: Ref): Ref[] {
 export function move(on: Places, ref: Ref, {parent, before}: Place): void {
   if (on.block(ref).moves.some(({at, by}) => at > on.acting.seen && !same(by, on.acting.by))) throw movedSince(ref);
   if (parent !== null) on.block(parent);
+  on.mayPutIn(parent);
   if (isPart(on.block(ref)) && on.block(ref).parent !== parent) throw new Refused('place', `The block ${ref} is part of ${String(on.block(ref).parent)} and cannot leave it.`);
   const taken = moving(on, ref).map(root => on.takeUp(root));
   if ([parent, before].some(place => place !== null && taken.flat().includes(place))) throw new Refused('place', `The block ${ref} cannot go inside or before itself.`);
