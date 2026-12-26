@@ -16,7 +16,6 @@ import {
   obj,
   queries,
   query,
-  type StoreSelf,
   str,
   SessionId,
 } from "@earendil-works/pi-roam/v1";
@@ -34,6 +33,7 @@ import {
   type Surface,
   typed,
 } from "../roam-page-code/built/live-document.js";
+import type { RowStore } from "./dispatch.ts";
 import type { Author } from "./editor/exo-on-surface.ts";
 import { type Access, isYes } from "./may-live.ts";
 import { messages } from "./messages.ts";
@@ -47,7 +47,7 @@ import { LogSchema, nameOf, type Ran, StepMissed, type TextPlace, type TextsInHa
  */
 export type Alongside<Rows> = (tx: ServerTx, rows: Rows) => void | Promise<void>;
 /** What a caller's row helpers are made from. */
-export type RowsSelf = Pick<StoreSelf, "table">;
+export type RowsSelf = RowStore;
 
 const Logs = surfacesPlugin.document("words-log", {
   schema: LogSchema,
