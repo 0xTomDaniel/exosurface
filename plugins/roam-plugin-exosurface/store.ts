@@ -44,10 +44,8 @@ export const SurfaceStore = surfacesPlugin.local("store", {
     shown: queries(Shown, { ofSession: obj({ session: SessionId }) }),
     read: method(obj({ session: SessionId, args: PageRead }), Told),
     update: method(obj({ session: SessionId, args: PageUpdate }), Told),
-    /** Keeps a person's press: its page changes and its dispatch together, or neither. The same press again changes nothing. */
+    /** Keeps a person's press: its page changes and its dispatch together, or neither; kept, it goes to Exo. The same press again changes nothing. */
     press: method(obj({ session: SessionId, person: PersonId, name: str(), press: Press }), Dispatch),
-    /** Pi Roam accepted the act `cause` for the session. */
-    accepted: method(obj({ session: SessionId, cause: str() })),
   },
 });
 
@@ -103,11 +101,6 @@ export function serveStore(host: ServerHost): void {
             }),
           ctx,
         ),
-      accepted: (act, ctx) =>
-        self.tx((tx) => {
-          dispatches.accepted(tx, act);
-          return Promise.resolve(null);
-        }, ctx),
     };
   });
 }
