@@ -16,11 +16,6 @@ import type { ServerCtx, ServerHost, ServerSelf } from "./server-host.ts";
 import { type Alongside, Answered, NoAccess, revisionIn, type RowsSelf, serveStore, StoreObject, Unreadable } from "./surface-store.ts";
 import { isTextRefusal, logLoaded, nameOf, serveTexts, textFor, type TextPlace, type TextWrite, together, untilTaken } from "./surface-text.ts";
 
-/** An edit as it is asked for: a new block names its texts with their first words. */
-type SurfaceEdit =
-  | Exclude<Edit, { do: "insert" }>
-  | { do: "insert"; ref: string; type: string; value: Inserted["block"]["value"]; words: Record<string, string>; parent: string | null; before: string | null };
-type Inserted = Extract<Edit, { do: "insert" }>;
 /** `changed` is also said when the exact words are not there now. `busy`: it could not be saved in time; the same id may be sent again. */
 type SurfaceRefusal = Omit<Refusal, "code"> & { code: Refusal["code"] | "busy" | "unreadable" };
 interface Taken {
@@ -28,9 +23,8 @@ interface Taken {
   revision: number;
   repeated: boolean;
 }
-interface Asked extends Pick<Operation, "id" | "seen" | "round" | "cause"> {
+interface Asked extends Omit<Operation, "author" | "time"> {
   readonly session: SessionId;
-  readonly edits: readonly SurfaceEdit[];
 }
 /** Whether the caller may edit the session at this moment, from an object that holds the answer: the save itself asks. */
 type MayNow = () => Access;
@@ -48,20 +42,18 @@ function authorOf(principal: PiRoamPrincipal | undefined, session: SessionId): A
   return principal?.kind === "worker" && principal.session === session ? { kind: "exo", session: principal.session } : undefined;
 }
 
-/** The edits as the document takes them, and what each text gets: one entry a text, its edits in the order given. */
-function planned(session: SessionId, asked: readonly SurfaceEdit[]): { edits: Edit[]; writes: TextWrite[] } | string {
+/** The first words an edit gives, each with its block. */
+function given(edit: Edit): readonly { readonly ref: string; readonly text: string }[] {
+  if (edit.do === "insert") return Object.values(edit.words).map((text) => ({ ref: edit.block.ref, text }));
+  return edit.do === "value" ? (edit.words ?? []).map(({ ref = edit.ref, text }) => ({ ref, text })) : [];
+}
+/** What the exact edits write: one entry a text, its edits in the order given. Or why no text can take what is asked. */
+function planned(session: SessionId, edits: readonly Edit[]): TextWrite[] | string {
   const replaced = new Map<string, { place: TextPlace; replace: { old: string; new: string }[] }>();
-  const started: TextWrite[] = [];
-  const edits: Edit[] = [];
-  const made = new Set(asked.flatMap((edit) => (edit.do === "insert" ? [edit.ref] : [])));
-  for (const edit of asked) {
-    if (edit.do === "insert") {
-      const { ref, type, value, words, parent, before } = edit;
-      for (const [slot, start] of Object.entries(words)) if (start !== "") started.push({ place: { session, ref, slot }, start });
-      edits.push({ do: "insert", block: { ref, type, value, slots: Object.keys(words) }, parent, before });
-      continue;
-    }
-    edits.push(edit);
+  const made = new Set(edits.flatMap((edit) => (edit.do === "insert" ? [edit.block.ref] : [])));
+  for (const edit of edits) {
+    const split = given(edit).find(({ text }) => !text.isWellFormed());
+    if (split !== undefined) return `The words given for the block ${split.ref} hold half a character. Nothing was changed.`;
     if (edit.do !== "text") continue;
     if (made.has(edit.ref)) return `The block ${edit.ref} is new in this operation: give it its words there. Nothing was changed.`;
     const place = { session, ref: edit.ref, slot: edit.slot ?? "" };
@@ -69,7 +61,7 @@ function planned(session: SessionId, asked: readonly SurfaceEdit[]): { edits: Ed
     text.replace.push({ old: edit.old, new: edit.new });
     replaced.set(nameOf(place), text);
   }
-  return { edits, writes: [...replaced.values(), ...started] };
+  return [...replaced.values()];
 }
 
 /** How often an act starts over because its texts moved underneath. */
@@ -106,16 +98,16 @@ export function serveSurfaces<Rows>(host: ServerHost, rowsOf: (self: RowsSelf) =
   const now = () => new Date().toISOString();
 
   const surfaces: Surfaces<Rows> = {
-    operate: async ({ session, edits: asked, ...rest }, mayEdit, ctx, alongside) => {
+    operate: async ({ session, ...asked }, mayEdit, ctx, alongside) => {
       const outcome = await answering(session, ctx, async (author) => {
-        const plan = planned(session, asked);
-        if (typeof plan === "string") return { ok: false as const, code: "invalid" as const, say: plan, revision: (await store.read(session, ctx)).revision };
-        const operation = { ...rest, author, time: now(), edits: plan.edits };
+        const writes = planned(session, asked.edits);
+        if (typeof writes === "string") return { ok: false as const, code: "invalid" as const, say: writes, revision: (await store.read(session, ctx)).revision };
+        const operation = { ...asked, author, time: now() };
         return untilTaken(TRIES, async (alsoRead) => {
-          const { outcome: foreseen, asks } = await store.foresee(session, operation, ctx);
+          const { outcome: foreseen, asks, sets } = await store.foresee(session, operation, ctx);
           if (!foreseen.ok || foreseen.save === null) return foreseen;
           // The words an act changes or judges by are read in the same save as it.
-          return together([...asks, ...alsoRead], plan.writes, ctx, (texts) => store.take(session, operation, texts, { mayEdit, alongside }, ctx));
+          return together([...asks, ...alsoRead], [...writes, ...sets], ctx, (texts) => store.take(session, operation, texts, { sets, mayEdit, alongside }, ctx));
         });
       });
       return outcome.ok ? { ok: true, revision: outcome.revision, repeated: outcome.repeated } : outcome;
@@ -143,7 +135,7 @@ export function serveSurfaces<Rows>(host: ServerHost, rowsOf: (self: RowsSelf) =
       const mayEdit = mayLive(self, session, principal, "edit");
       return {
         live: self.derive([self.liveQuery(heads.of, { session }, { first: 1 })], ([{ rows }]) => revisionIn(rows[0]?.body)),
-        operate: ({ edits, ...rest }, ctx) => surfaces.operate({ ...rest, session, edits: edits as SurfaceEdit[] }, () => mayEdit.value, ctx),
+        operate: ({ edits, ...rest }, ctx) => surfaces.operate({ ...rest, session, edits: edits as Edit[] }, () => mayEdit.value, ctx),
         finish: ({ id }, ctx) => surfaces.finish({ session, id }, () => mayEdit.value, ctx),
         version: async ({ id }, ctx) => (await store.version(session, id, ctx)) as never,
         read: async (ctx) => {

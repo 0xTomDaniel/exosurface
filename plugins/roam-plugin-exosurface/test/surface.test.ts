@@ -5,7 +5,9 @@ import { after, before, it } from "node:test";
 import { BACKGROUND_CONTEXT as context, until } from "@earendil-works/pi-roam/v1";
 import { person, refused, type TestServer, thingsStore, within } from "@earendil-works/pi-roam/v1/testing";
 import { SurfaceWords } from "../document-contract.ts";
+import type { BlockBody } from "../editor/blocks.ts";
 import { StoreObject } from "../surface-store.ts";
+import { insert, plain } from "./every-kind.ts";
 import { storedRows } from "./stored.ts";
 import { clientOf, exoOf, newSurface, personAt, startServer } from "./support.ts";
 
@@ -17,7 +19,7 @@ before(async () => {
 });
 after(() => server.close(context));
 
-const line = (ref: string, words: string, before: string | null = null) => ({ do: "insert", ref, type: "text", value: { as: "plain" }, words: { "": words }, parent: null, before }) as const;
+const line = (ref: string, words: string, before: string | null = null) => insert(ref, plain, { "": words }, null, before);
 const change = (ref: string, old: string, next: string) => ({ do: "text", ref, old, new: next }) as const;
 async function lines(...words: string[]) {
   const surface = await newSurface(server, ann);
@@ -163,9 +165,9 @@ void it("rule: a person undoes Exo's act by its id: its removed line is back wit
 
 void it("rule: an emptied column with a title stays and one without goes: the title is read in the save itself", async () => {
   const { mine, exo } = await lines("top");
-  const block = (ref: string, type: string, as: string, parent: string | null, words: string) => ({ do: "insert", ref, type, value: { as }, words: { "": words }, parent, before: null }) as const;
-  assert.deepEqual(await mine.act(block("cols", "group", "columns", null, ""), block("c1", "group", "stack", "cols", "Costs"), block("c2", "group", "stack", "cols", ""),
-    block("x", "text", "plain", "c1", "x"), block("y", "text", "plain", "c2", "y")), { ok: true, revision: 2, repeated: false });
+  const stack: BlockBody = { type: "group", text: true, value: { as: "stack" } };
+  assert.deepEqual(await mine.act(insert("cols", { type: "group", text: false, value: { as: "columns" } }, {}), insert("c1", stack, { "": "Costs" }, "cols"), insert("c2", stack, { "": "" }, "cols"),
+    insert("x", plain, { "": "x" }, "c1"), insert("y", plain, { "": "y" }, "c2")), { ok: true, revision: 2, repeated: false });
   assert.ok((await exo.act({ do: "move", ref: "x", parent: null, before: null })).ok);
   assert.deepEqual((await state(mine)).order, ["b1", "cols", "c1", "c2", "y", "x"]);
   assert.ok((await exo.act({ do: "move", ref: "y", parent: null, before: null })).ok);
@@ -198,9 +200,9 @@ void it("rule: a forgotten surface leaves none of its texts, versions or work be
 
 void it("rule: a round of Exo's is read back whole after a restart: each block it changed as it was, words included", async () => {
   const { surface, mine, exo } = await lines("Pack bags", "Book taxi", "Old line");
-  assert.ok((await mine.act({ do: "value", ref: "b2", field: "tone", value: "calm" })).ok);
+  assert.ok((await mine.act({ do: "value", ref: "b2", field: "as", value: "bullet" })).ok);
   await until(exo.live, ({ revision }) => revision === 2, within("the revision Exo has seen", context));
-  assert.ok((await exo.operate("round", change("b1", "Pack", "Fill"), change("b1", "Fill", "Find"), { do: "value", ref: "b2", field: "tone", value: "loud" },
+  assert.ok((await exo.operate("round", change("b1", "Pack", "Fill"), change("b1", "Fill", "Find"), { do: "value", ref: "b2", field: "as", value: "caption" },
     { do: "remove", ref: "b3" }, line("b4", "New", "b2"))).ok);
   assert.deepEqual(await read(mine, "b1", "b4"), ["Find bags", "New"]);
   server = await server.restart(context);
@@ -214,7 +216,7 @@ void it("rule: a round of Exo's is read back whole after a restart: each block i
   assert.deepEqual([author, revision, seen, round, cause], [{ kind: "exo", session: surface }, 3, 2, 7, "asked"]);
   assert.deepEqual(changed, [
     { ref: "b1", was: was({ "": "Pack bags" }, { as: "plain" }, "b2", 1), ...only, slots: [""] },
-    { ref: "b2", was: was({}, { as: "plain", tone: "calm" }, "b3", 2), ...only, fields: ["tone"] },
+    { ref: "b2", was: was({}, { as: "bullet" }, "b3", 2), ...only, fields: ["as"] },
     { ref: "b3", was: was({ "": "Old line" }, { as: "plain" }, null, 1), ...only, place: "removed", how: "removed" },
     { ref: "b4", was: null, ...only, place: "made" },
   ]);
