@@ -19,6 +19,7 @@ Repo skills: typescript, pnpm, nodejs, verify-app
 ## Layout and pins
 
 - `plugins/bb-plugin-exosurface/{host.ts,server.ts,app.tsx}`: native SDK bridge and real BB entrypoints, declared in that plugin's package.json; keep BB and SDK engine requirements.
+- `plugins/roam-plugin-exosurface/`: the Pi Roam plugin (`exosurface.surfaces`, Pi Roam exactly 1.11.0). Its own pnpm project and lock, not in the root workspace, whose manifests ship in BB's runtime; `just setup` installs it. It uses only Pi Roam's public `/v1` exports; its tests run on Pi Roam's offline test server: `pnpm --dir plugins/roam-plugin-exosurface test`.
 - `src/`, `legacy/primary/`, `legacy/surface/`: owner, runtime and surface code. `legacy/surface/composition/` includes imported modules; its engine dependency graph remains tracked and explicitly installed during the pilot.
 - Root `pnpm-workspace.yaml` enumerates active installation projects; root package.json owns pnpm selector overrides and the local pinned BB packaging CLI. `pnpm-lock.yaml` is the active graph once generated. Do not rewrite compatibility or historical lock/evidence snapshots.
 - `mise.toml` and `mise.lock`: Node 26.15.1, pnpm 10.7.0, just 1.21.0. `mise-version` pins mise. No duplicate packageManager pin. Which Node the gate, the commit hook, `scripts/build`, `demo/surfaces` and `verify-app` run on, and when they refuse: the `justfile`, `PATH` and `pinned-node`. Node inside BB, and evidence replays that need an older Node: [docs/pnpm-migration.md](docs/pnpm-migration.md#node-26151-392).

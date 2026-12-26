@@ -1,0 +1,11 @@
+{
+  "extends": "../../tsconfig.json",
+  "compilerOptions": {
+    "target": "ES2024",
+    "lib": ["ES2024", "DOM", "DOM.Iterable"],
+    "jsx": "react-jsx"
+  },
+  // Pi Roam's own types of a facet's stylesheet and asset imports, as its config/tsconfig.plugin.json lists them.
+  "files": ["node_modules/@earendil-works/pi-roam/src/api/v1/web/css.d.ts"],
+  "include": ["*.ts", "*.tsx", "editor/**/*", "test/**/*", "demo/**/*"]
+}
