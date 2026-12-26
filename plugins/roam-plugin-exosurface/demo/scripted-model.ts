@@ -11,8 +11,8 @@ export interface ModelRequest {
   readonly messages: readonly ModelMessage[];
   readonly tools?: readonly unknown[];
 }
-/** What the script answers: closing words, or a script for Roam's code mode to run. */
-export type Answer = { readonly say: string } | { readonly run: string };
+/** What the script answers: closing words, a script for Roam's code mode to run, or a refusal of the request. */
+export type Answer = { readonly say: string } | { readonly run: string } | { readonly refuse: string };
 /** What the model answers to a request; a promise keeps the request open until it settles. */
 export type Script = (request: ModelRequest) => Answer | Promise<Answer>;
 export interface ScriptedModel {
@@ -40,6 +40,11 @@ export async function scriptedModel(answer: Script): Promise<ScriptedModel> {
       const turn = (request.tools?.length ?? 0) > 0;
       if (turn) requests.push(request);
       const given: Answer = turn ? await answer(request) : { say: "Estimate" };
+      if ("refuse" in given) {
+        response.writeHead(400, { "content-type": "application/json" });
+        response.end(JSON.stringify({ error: { message: given.refuse } }));
+        return;
+      }
       calls += 1;
       const delta =
         "say" in given

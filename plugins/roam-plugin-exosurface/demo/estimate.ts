@@ -44,6 +44,14 @@ interface PressRead {
 }
 export const PRESS = /<surface-press>(.*?)<\/surface-press>/s;
 
+/** Exo writes `total` on the page. */
+export function drawTotal(total: string): Answer {
+  const edits = [{ page: "estimate", ref: "total", op: "replace", lines: `- meter "Total" [ref=total]: ${total}` }];
+  return {
+    run: `const { revision } = await tools.${TOOLS}__read({}); return await tools.${TOOLS}__update({ baseRevision: revision, edits: ${JSON.stringify(edits)} });`,
+  };
+}
+
 /** Exo's script: draw the page when asked, answer a press with a new total, and end without words. */
 export function exo({ messages }: ModelRequest): Answer {
   const last = messages.at(-1);
@@ -53,10 +61,7 @@ export function exo({ messages }: ModelRequest): Answer {
   if (press !== undefined) {
     const { values } = JSON.parse(press) as PressRead;
     const total = String(Number(values["quantity"]) * Number(values["price"]));
-    const edits = [{ page: "estimate", ref: "total", op: "replace", lines: `- meter "Total" [ref=total]: ${total}` }];
-    return {
-      run: `const { revision } = await tools.${TOOLS}__read({}); return await tools.${TOOLS}__update({ baseRevision: revision, edits: ${JSON.stringify(edits)} });`,
-    };
+    return drawTotal(total);
   }
   return { run: `return await tools.${TOOLS}__update({ baseRevision: 0, snapshot: ${JSON.stringify(PAGE)} });` };
 }

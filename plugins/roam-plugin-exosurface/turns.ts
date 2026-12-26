@@ -1,5 +1,6 @@
-// Whether each turn of Exo's answered on the surface, and the text of a turn that did not, for the visible fallback. This file
-// alone makes the rows, whatever store the pages are in. A turn is named by the first entry of its run in the transcript.
+// The words of Exo's rounds that are not on the surface, for the visible fallback: kept from the first ending in words until
+// Exo answers on the surface. This file alone makes the rows, whatever store the pages are in. A round is one turn of Exo's,
+// named by the first entry of its run in the transcript.
 import {
   and,
   arr,
@@ -17,41 +18,42 @@ import type { Ended } from "./contract.ts";
 import type { CauseId } from "./editor/exo-on-surface.ts";
 import { surfacesPlugin } from "./plugin.ts";
 
+/** One row per round that ended in words. */
 const Turns = surfacesPlugin.table("turns", {
   version: 1,
   columns: {
     session: SessionId,
-    turn: int(),
-    /** Exo changed the surface in this turn: that is its answer, and `text` is empty. */
-    onSurface: bool(),
-    /** The acts the turn answers, in the order Exo got them. */
+    round: int(),
+    /** Exo changed the surface after it ended in words: that is its answer, and `text` is empty. */
+    answered: bool(),
+    /** The acts the round answers, in the order Exo got them. */
     causes: json(arr(str<CauseId>()), { version: 1 }),
-    /** The newest answer Exo wrote outside the surface, whole. */
+    /** The newest words Exo ended with outside the surface, whole. */
     text: str(),
   },
-  key: ["session", "turn"],
+  key: ["session", "round"],
 });
 
 /** The rows, for the store that keeps the pages: it calls these in its own transactions. */
 export function turnsOf(self: Pick<StoreSelf, "table" | "queries">) {
   const rows = self.table(Turns);
   return {
-    /** Exo changed the surface in `turn`, in the transaction that keeps the change: nothing of the turn is undelivered now. */
-    drew: (tx: Tx, session: SessionId, turn: number): void => {
-      tx.put(rows, { session, turn, onSurface: true, causes: [], text: "" });
+    /** Exo changed the surface in `round`, in the transaction that keeps the change. An answer only if its words came before. */
+    drew: async (tx: Tx, session: SessionId, round: number): Promise<void> => {
+      const known = await tx.get(rows, { session, round });
+      if (known) tx.put(rows, { ...known, answered: true, text: "" });
     },
-    /** Exo ended `turn` with words outside the surface. They are kept unless it answered on the surface; says whether it did. */
-    ended: async (tx: Tx, session: SessionId, { turn, causes, text }: Ended): Promise<boolean> => {
-      if ((await tx.get(rows, { session, turn }))?.onSurface) return true;
-      tx.put(rows, { session, turn, onSurface: false, causes, text });
-      return false;
+    /** Exo ended `round` with words outside the surface. They are kept unless it has answered since it ended so before. */
+    ended: async (tx: Tx, session: SessionId, { round, causes, text }: Ended): Promise<void> => {
+      if ((await tx.get(rows, { session, round }))?.answered) return;
+      tx.put(rows, { session, round, answered: false, causes, text });
     },
     undelivered: self.queries(
       rows,
-      { map: ({ turn, causes, text }) => ({ turn, causes, text }), reads: ["turn", "causes", "text"] },
+      { map: ({ round, causes, text }) => ({ round, causes, text }), reads: ["round", "causes", "text"] },
       {
         ofSession: ({ session }: { session: SessionId }) =>
-          query(Turns).where((row) => and(eq(row.session, session), eq(row.onSurface, false))).orderBy((row) => row.turn, "asc"),
+          query(Turns).where((row) => and(eq(row.session, session), eq(row.answered, false))).orderBy((row) => row.round, "asc"),
       },
     ),
   };

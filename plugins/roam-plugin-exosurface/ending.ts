@@ -1,12 +1,12 @@
 // How a turn of Exo's ends, on the session's worker. The person sees only the surface, so words Exo ends with outside it go
-// back to Exo once, in the same turn, unless it changed the surface in that turn: then its answer is there. That it was told is
-// read from the transcript, which Pi Roam saves in one step with telling it, so a worker that starts again tells it no second
-// time. The words go to the server first, which keeps them until Exo answers on the surface. Pi Roam takes no correction while
-// another input waits: that turn ends, and its words stay kept for the visible fallback.
+// back to Exo once, in the same turn, whatever it drew before them. That it was told is read from the transcript, which Pi Roam
+// saves in one step with telling it, so a worker that starts again tells it no second time. The words go to the server first,
+// which keeps them until Exo answers on the surface. Pi Roam takes no correction while another input waits: that turn ends, and
+// its words stay kept for the visible fallback.
 //
 // Only a turn that a person's act on the surface started (dispatch.ts) is judged: a session's own chat, its coding work and
 // its subagents end in words as they should.
-import type { Context, SessionId } from "@earendil-works/pi-roam/v1";
+import { type Context, isChordError, type SessionId } from "@earendil-works/pi-roam/v1";
 import { drawnInput } from "@earendil-works/pi-roam/v1/harness";
 import {
   type AssistantMessage,
@@ -40,16 +40,22 @@ export function endingExtension(session: () => SessionId): Extension {
         onYield: async (answer, api, context) => {
           const text = wordsOf(answer);
           if (text.trim() === "") return undefined;
-          const { turn, causes, told } = await turnOf(api, context);
-          if (turn === undefined || causes.length === 0) return undefined;
-          return { kind: "tasks", tasks: [hookTask(Settle, { ended: { turn, causes, text }, told })] };
+          const { round, causes, told } = await roundOf(api, context);
+          if (round === undefined || causes.length === 0) return undefined;
+          return { kind: "tasks", tasks: [hookTask(Settle, { ended: { round, causes, text }, told })] };
         },
       }),
     ],
   });
 }
 
-/** Has the server keep the words, then lets the ending stand or sends Exo back. A task, so a worker's end does not lose it. */
+/** How long the words wait to be sent again to a server that is away. */
+const AGAIN_MS = 1_000;
+
+/**
+ * Has the server keep the words, then lets the ending stand or sends Exo back. A task that sleeps while the server is away, so
+ * neither the worker's end nor the server's loses them.
+ */
 function settleTask(session: () => SessionId) {
   return defineTask<{ ended: Ended; told: boolean }, { phase: "settle" }, YieldDecision>({
     name: surfacesPlugin.id("ending"),
@@ -57,11 +63,14 @@ function settleTask(session: () => SessionId) {
     initial: () => ({ phase: "settle" }),
     phases: {
       settle: async ({ input: { ended, told } }, runtime, context) => {
-        const { onSurface } = await chord(
-          async (ctx) => (await ctx.get(Surface, { session: session() })).ended(ended, ctx),
-          context,
-        );
-        const result: YieldDecision = onSurface || told ? {} : { continue: CORRECTION };
+        try {
+          await chord(async (ctx) => (await ctx.get(Surface, { session: session() })).ended(ended, ctx), context);
+        } catch (error) {
+          if (context.abortSignal?.aborted === true || !isAway(error)) throw error;
+          await runtime.sleepUntil(runtime.now() + AGAIN_MS, { phase: "settle" }, context);
+          return;
+        }
+        const result: YieldDecision = told ? {} : { continue: CORRECTION };
         await runtime.commit(() => ({ status: "terminal", outcome: { status: "completed", result } }), context);
       },
     },
@@ -70,13 +79,17 @@ function settleTask(session: () => SessionId) {
   });
 }
 
-/** The turn under way: its name, the acts it answers, and whether Exo was sent back in it already. */
-async function turnOf(api: HookApi, context: Context): Promise<{ turn?: number; causes: CauseId[]; told: boolean }> {
-  const turn = (await api.snapshot(LiveDoc, api.conversationId, context))?.run?.first;
+/** Whether a call failed because the server, or this worker's link to it, is going or gone: not a refusal, which stays one. */
+const isAway = (error: unknown): boolean =>
+  isChordError(error, "unavailable") || isChordError(error, "released") || isChordError(error, "aborted") || isChordError(error, "not_ready");
+
+/** The round under way: its name, the acts it answers, and whether Exo was sent back in it already. */
+async function roundOf(api: HookApi, context: Context): Promise<{ round?: number; causes: CauseId[]; told: boolean }> {
+  const round = (await api.snapshot(LiveDoc, api.conversationId, context))?.run?.first;
   const causes: CauseId[] = [];
   let told = false;
-  if (turn === undefined) return { causes, told };
-  const range = { minEntryId: turn, order: "ascending" } as const;
+  if (round === undefined) return { causes, told };
+  const range = { minEntryId: round, order: "ascending" } as const;
   let page = await api.entries(range, 100, undefined, context);
   for (;;) {
     for (const entry of page.items) {
@@ -84,7 +97,7 @@ async function turnOf(api: HookApi, context: Context): Promise<{ turn?: number; 
       if (entry.kind === ActEntry.kind) causes.push((drawnInput(entry)?.data as { cause: CauseId }).cause);
       told ||= isCorrection(entry);
     }
-    if (page.next === undefined) return { turn, causes, told };
+    if (page.next === undefined) return { round, causes, told };
     page = await api.entries(range, 100, page.next, context);
   }
 }
