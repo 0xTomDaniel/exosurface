@@ -1,0 +1,112 @@
+// What the plugin offers a page and Exo: a surface, and the words of each of its blocks. Data only, so every facet can
+// import it.
+import {
+  arr,
+  bool,
+  editor,
+  int,
+  lit,
+  map,
+  method,
+  nullable,
+  obj,
+  oneOf,
+  opt,
+  participant,
+  Server,
+  str,
+  ThingId,
+  union,
+  unknown,
+  viewer,
+  WorkspaceId,
+} from "@earendil-works/pi-roam/v1";
+import { messages } from "./messages.ts";
+import { surfacesPlugin } from "./plugin.ts";
+
+const Author = union([obj({ kind: lit("person"), person: str(), name: str() }), obj({ kind: lit("exo"), session: str() })]);
+const Block = obj({
+  ref: str(),
+  type: str(),
+  value: map(unknown()),
+  /** The texts it has: "" its main words. */
+  slots: arr(str()),
+  parent: nullable(str()),
+  priority: nullable(oneOf("high", "medium", "low")),
+  keep: nullable(obj({ what: oneOf("words", "value"), by: Author })),
+  author: Author,
+  changedBy: Author,
+  at: int({ min: 0 }),
+  changedBefore: nullable(obj({ at: int({ min: 0 }), by: Author })),
+  moves: arr(obj({ at: int({ min: 0 }), by: Author })),
+});
+/** A surface as it stands, in reading order. Its words are not here: each text is a `SurfaceWords`. */
+const Surface = union([
+  obj({ ok: lit(true), revision: int({ min: 0 }), blocks: arr(Block) }),
+  obj({ ok: lit(false), reason: str() }),
+]);
+
+/** One edit of an operation. Which blocks may stand where and what may change is the document module's to say. */
+const Edit = union([
+  obj({ do: lit("text"), ref: str(), slot: opt(str()), old: str({ min: 1 }), new: str() }),
+  obj({ do: lit("value"), ref: str(), field: str(), value: unknown() }),
+  /** `words` names each text the new block has, with its first words: "" is its main one. */
+  obj({ do: lit("insert"), ref: str(), type: str(), value: map(unknown()), words: map(str()), parent: nullable(str()), before: nullable(str()) }),
+  /** Moves the block with all it holds, and a heading with its section. */
+  obj({ do: lit("move"), ref: str(), parent: nullable(str()), before: nullable(str()) }),
+  /** Takes back the operation of that id: the caller's own, or for a person else Exo's. The only edit of its operation. */
+  obj({ do: lit("undo"), operation: str({ min: 1 }) }),
+  obj({ do: lit("remove"), ref: str() }),
+  obj({ do: lit("keep"), ref: str(), keep: nullable(oneOf("words", "value")) }),
+]);
+const Refusal = obj({
+  ok: lit(false),
+  code: oneOf("kept", "gone", "place", "moved", "invalid", "changed", "busy", "unreadable", "denied"),
+  say: str(),
+  revision: int({ min: 0 }),
+});
+const Taken = { ok: lit(true), revision: int({ min: 0 }), repeated: bool() };
+
+export const SurfaceKind = surfacesPlugin.thing("surface", {
+  version: 1,
+  make: { atLeast: editor },
+  state: {
+    /** The working revision, and why the saved work cannot be read (null when it can). */
+    live: obj({ revision: int({ min: 0 }), problem: nullable(str()) }),
+  },
+  methods: {
+    /** Takes every edit or none, once for each `id`: a retry sends the same one. */
+    operate: method(
+      obj({ id: str({ min: 1 }), seen: int({ min: 0 }), edits: arr(Edit, { min: 1 }) }),
+      union([obj(Taken), Refusal]),
+    ),
+    /** Records the finished change as one immutable version; null while it holds a block with no final form yet. */
+    finish: method(obj({ id: str({ min: 1 }) }), union([obj({ ...Taken, version: nullable(str()) }), Refusal])),
+    /** A recorded version, exactly as it was recorded; null when there is none of that id. */
+    version: method(
+      obj({ id: str() }),
+      nullable(obj({ id: str(), revision: int({ min: 0 }), author: Author, time: str(), messages: arr(unknown()) })),
+    ),
+    /** The surface now. */
+    read: method(undefined, Surface),
+  },
+  ticks: {
+    look: { label: messages.message("look"), gives: ["live", "read", "version"], atLeast: viewer },
+    write: { label: messages.message("write"), gives: ["look", "operate", "finish"], atLeast: participant },
+  },
+});
+
+/** The members of a block's shared text. */
+export const Words = surfacesPlugin.text("words");
+
+/** One text of one block, as an editor holds it: Roam's own collaborative text, saved by our store. */
+export const SurfaceWords = surfacesPlugin.remote("block-words", {
+  version: 1,
+  params: { workspace: WorkspaceId, surface: ThingId, ref: str(), slot: str() },
+  hostAddress: () => Server(),
+  /** Who may read the surface may hold its texts (surfaces.ts). */
+  admission: obj({}),
+  state: { ...Words.state },
+  methods: { ...Words.methods },
+  events: { ...Words.events },
+});

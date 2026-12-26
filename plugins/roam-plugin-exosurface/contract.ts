@@ -1,122 +1,61 @@
-// What the plugin offers a page and Exo: a surface, and the words of each of its blocks. Data only, so every facet can
-// import it.
+// The Exo surface of a session, as every host sees it. The session's id is the surface's id. Data only.
 import {
   arr,
-  bool,
-  editor,
   int,
-  lit,
-  map,
   method,
+  num,
   nullable,
   obj,
-  oneOf,
   opt,
-  participant,
   Server,
+  SessionId,
+  type Static,
   str,
-  ThingId,
-  union,
   unknown,
-  viewer,
-  WorkspaceId,
 } from "@earendil-works/pi-roam/v1";
+import { toolSwitches } from "@earendil-works/pi-roam/v1/harness";
 import { surfacesPlugin } from "./plugin.ts";
 
-export const messages = surfacesPlugin.messages({
-  en: {
-    look: "Read",
-    write: "Write",
-    gone: "This block was removed.",
-    mayNotWrite: "You may not write on this surface.",
-    unreadable: "This surface's saved work cannot be read.",
-    notSaved: "This could not be saved.",
-  },
-});
+/** The view that shows a session's surface. */
+export const SurfaceView = surfacesPlugin.view("surface");
 
-const Author = union([obj({ kind: lit("person"), person: str(), name: str() }), obj({ kind: lit("exo"), session: str() })]);
-const Block = obj({
-  ref: str(),
-  type: str(),
-  value: map(unknown()),
-  /** The texts it has: "" its main words. */
-  slots: arr(str()),
-  parent: nullable(str()),
-  priority: nullable(oneOf("high", "medium", "low")),
-  keep: nullable(obj({ what: oneOf("words", "value"), by: Author })),
-  author: Author,
-  changedBy: Author,
-  at: int({ min: 0 }),
-  changedBefore: nullable(obj({ at: int({ min: 0 }), by: Author })),
-  moves: arr(obj({ at: int({ min: 0 }), by: Author })),
+/** Exo's page change, as its tool takes it: the page rules (turn-rules.ts) judge it and say what is wrong in it. */
+export const PageUpdate = obj({
+  baseRevision: opt(num()),
+  snapshot: opt(str({ max: 40_000 })),
+  edits: opt(
+    arr(obj({ page: opt(str()), ref: opt(str()), op: opt(str()), lines: opt(str({ max: 20_000 })) }), { max: 24 }),
+  ),
+  delete: opt(arr(str(), { max: 8 })),
+  focus: opt(str()),
+  beside: opt(arr(str(), { max: 2 })),
 });
-/** A surface as it stands, in reading order. Its words are not here: each text is a `SurfaceWords`. */
-const Surface = union([
-  obj({ ok: lit(true), revision: int({ min: 0 }), blocks: arr(Block) }),
-  obj({ ok: lit(false), reason: str() }),
-]);
+export const PageRead = obj({ page: opt(str()), version: opt(num()) });
+/** What Exo is told, and the revision the pages have now. */
+export const Told = obj({ said: str(), revision: int({ min: 0 }) });
+export type Told = Static<typeof Told>;
 
-/** One edit of an operation. Which blocks may stand where and what may change is the document module's to say. */
-const Edit = union([
-  obj({ do: lit("text"), ref: str(), slot: opt(str()), old: str({ min: 1 }), new: str() }),
-  obj({ do: lit("value"), ref: str(), field: str(), value: unknown() }),
-  /** `words` names each text the new block has, with its first words: "" is its main one. */
-  obj({ do: lit("insert"), ref: str(), type: str(), value: map(unknown()), words: map(str()), parent: nullable(str()), before: nullable(str()) }),
-  /** Moves the block with all it holds, and a heading with its section. */
-  obj({ do: lit("move"), ref: str(), parent: nullable(str()), before: nullable(str()) }),
-  /** Takes back the operation of that id: the caller's own, or for a person else Exo's. The only edit of its operation. */
-  obj({ do: lit("undo"), operation: str({ min: 1 }) }),
-  obj({ do: lit("remove"), ref: str() }),
-  obj({ do: lit("keep"), ref: str(), keep: nullable(oneOf("words", "value")) }),
-]);
-const Refusal = obj({
-  ok: lit(false),
-  code: oneOf("kept", "gone", "place", "moved", "invalid", "changed", "busy", "unreadable", "denied"),
-  say: str(),
-  revision: int({ min: 0 }),
-});
-const Taken = { ok: lit(true), revision: int({ min: 0 }), repeated: bool() };
+/** A press as the page sends it. `cause`: the act's own id, the same when it is delivered again. */
+export const Press = obj({ cause: str({ min: 1, max: 200 }), revision: int({ min: 1 }), action: unknown() });
+export type Press = Static<typeof Press>;
 
-export const SurfaceKind = surfacesPlugin.thing("surface", {
+/** The pages at a revision, as the A2UI renderer takes them. */
+export const Shown = obj({ revision: int({ min: 1 }), snapshot: unknown() });
+
+export const Surface = surfacesPlugin.remote("surface", {
   version: 1,
-  make: { atLeast: editor },
-  state: {
-    /** The working revision, and why the saved work cannot be read (null when it can). */
-    live: obj({ revision: int({ min: 0 }), problem: nullable(str()) }),
-  },
-  methods: {
-    /** Takes every edit or none, once for each `id`: a retry sends the same one. */
-    operate: method(
-      obj({ id: str({ min: 1 }), seen: int({ min: 0 }), edits: arr(Edit, { min: 1 }) }),
-      union([obj(Taken), Refusal]),
-    ),
-    /** Records the finished change as one immutable version; null while it holds a block with no final form yet. */
-    finish: method(obj({ id: str({ min: 1 }) }), union([obj({ ...Taken, version: nullable(str()) }), Refusal])),
-    /** A recorded version, exactly as it was recorded; null when there is none of that id. */
-    version: method(
-      obj({ id: str() }),
-      nullable(obj({ id: str(), revision: int({ min: 0 }), author: Author, time: str(), messages: arr(unknown()) })),
-    ),
-    /** The surface now. */
-    read: method(undefined, Surface),
-  },
-  ticks: {
-    look: { label: messages.message("look"), gives: ["live", "read", "version"], atLeast: viewer },
-    write: { label: messages.message("write"), gives: ["look", "operate", "finish"], atLeast: participant },
-  },
-});
-
-/** The members of a block's shared text. */
-export const Words = surfacesPlugin.text("words");
-
-/** One text of one block, as an editor holds it: Roam's own collaborative text, saved by our store. */
-export const SurfaceWords = surfacesPlugin.remote("block-words", {
-  version: 1,
-  params: { workspace: WorkspaceId, surface: ThingId, ref: str(), slot: str() },
+  params: { session: SessionId },
   hostAddress: () => Server(),
-  /** Who may read the surface may hold its texts (surfaces.ts). */
   admission: obj({}),
-  state: { ...Words.state },
-  methods: { ...Words.methods },
-  events: { ...Words.events },
+  state: { shown: nullable(Shown) },
+  methods: {
+    press: method(Press),
+    /** Exo's two page tools, for the session's own worker. */
+    read: method(PageRead, Told),
+    update: method(PageUpdate, Told),
+  },
 });
+
+/** Exo's page tools, each switchable in a place's settings. */
+export const SURFACE_TOOLS = ["read", "update"] as const;
+export const SurfaceToolsKind = surfacesPlugin.thing("tools", toolSwitches(SURFACE_TOOLS, "Exosurface"));

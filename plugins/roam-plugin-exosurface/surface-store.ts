@@ -31,8 +31,8 @@ import {
   type Surface,
   typed,
 } from "../bb-plugin-exosurface/legacy/surface/src/live-document.ts";
-import { messages } from "./contract.ts";
 import type { Author } from "./editor/exo-on-surface.ts";
+import { messages } from "./messages.ts";
 import { surfacesPlugin } from "./plugin.ts";
 import type { ServerCtx, ServerHost, ServerTx } from "./server-host.ts";
 import { LogSchema, nameOf, type Ran, type TextPlace, type TextsInHand, type TextStep, type TextStore, WordsSchema } from "./surface-text.ts";

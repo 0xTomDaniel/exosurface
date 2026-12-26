@@ -3,7 +3,7 @@
 import { randomUUID } from "node:crypto";
 import { BACKGROUND_CONTEXT as context, type PiRoamPrincipal, type SessionId, type ThingId } from "@earendil-works/pi-roam/v1";
 import { ids, person, type TestServer, thingsStore } from "@earendil-works/pi-roam/v1/testing";
-import { SurfaceKind, SurfaceWords } from "../contract.ts";
+import { SurfaceKind, SurfaceWords } from "../document-contract.ts";
 
 export { startServer } from "./start-server.ts";
 

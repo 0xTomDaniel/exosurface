@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import { after, before, it } from "node:test";
 import { BACKGROUND_CONTEXT as context, until } from "@earendil-works/pi-roam/v1";
 import { person, refused, type TestServer, thingsStore, within } from "@earendil-works/pi-roam/v1/testing";
-import { SurfaceWords } from "../contract.ts";
+import { SurfaceWords } from "../document-contract.ts";
 import { storedRows } from "./stored.ts";
 import { clientOf, EXO, newSurface, personAt, startServer } from "./support.ts";
 

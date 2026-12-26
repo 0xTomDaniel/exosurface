@@ -21,9 +21,10 @@ import {
   type Watchable,
 } from "@earendil-works/pi-roam/v1";
 import { callerOfPrincipal, documentSource, type TextStoreHandle } from "@earendil-works/pi-roam/v1/server";
-import { messages, SurfaceKind, Words } from "./contract.ts";
+import { SurfaceKind, Words } from "./document-contract.ts";
 import type { Author } from "./editor/exo-on-surface.ts";
 import { ActEnded, JointAct } from "./joint-act.ts";
+import { messages } from "./messages.ts";
 import { surfacesPlugin } from "./plugin.ts";
 import type { ServerCtx, ServerHost, ServerSelf } from "./server-host.ts";
 

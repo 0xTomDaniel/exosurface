@@ -10,7 +10,7 @@ import {
 } from "@earendil-works/pi-roam/v1";
 import { callerKey, callerOfPrincipal, Gives, thingServer } from "@earendil-works/pi-roam/v1/server";
 import type { Edit, Operation, Refusal } from "../bb-plugin-exosurface/legacy/surface/src/live-document.ts";
-import { SurfaceKind, SurfaceWords } from "./contract.ts";
+import { SurfaceKind, SurfaceWords } from "./document-contract.ts";
 import type { Author } from "./editor/exo-on-surface.ts";
 import { ActEnded } from "./joint-act.ts";
 import type { ServerCtx, ServerHost, ServerSelf } from "./server-host.ts";
