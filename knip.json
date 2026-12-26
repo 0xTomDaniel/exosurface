@@ -96,6 +96,7 @@
         "web.tsx",
         "worker.ts",
         "demo/surface-turns.ts",
+        "demo/editor.ts",
         "editor/blocks.ts",
         "editor/exo-on-surface.ts",
         "editor/surface-editor.ts",

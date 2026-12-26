@@ -379,3 +379,16 @@ command = 'pnpm install --frozen-lockfile >&2 && env -u NPM_CONFIG_WORKSPACE_DIR
 browser = true
 covers = ["plugins/roam-plugin-exosurface/web.tsx", "plugins/roam-page-code/view.tsx", "plugins/roam-page-code/build.ts", "plugins/package.json", "plugins/bb-plugin-exosurface/legacy/surface/lib/exo-theme.ts", "plugins/bb-plugin-exosurface/legacy/surface/src/exo-components.tsx", "plugins/bb-plugin-exosurface/legacy/surface/src/workspace-view.ts"]
 tests = ["plugins/roam-plugin-exosurface/test/runtime.test.ts", "plugins/roam-plugin-exosurface/test/layout.test.ts", "plugins/roam-plugin-exosurface/test/a2ui.test.ts"]
+
+# Not claims yet: these two run on a stand-in for saving, and become claims when the same drive runs on the real document.
+[demo."shared-page#acceptance-comment-topic"]
+command = 'env -u NPM_CONFIG_WORKSPACE_DIR -u npm_config_workspace_dir pnpm --dir "$QC_REPO/plugins/roam-plugin-exosurface" --config.ignore-pnpmfile=true install --frozen-lockfile >&2 && "$QC_REPO/plugins/roam-plugin-exosurface/demo/editor" drive-08'
+browser = true
+covers = ["prototypes/pi-roam-page/page.html"]
+tests = ["plugins/roam-plugin-exosurface/demo/drives/drive-08.ts"]
+
+[demo."shared-page#acceptance-comment-reply-reopens"]
+command = 'env -u NPM_CONFIG_WORKSPACE_DIR -u npm_config_workspace_dir pnpm --dir "$QC_REPO/plugins/roam-plugin-exosurface" --config.ignore-pnpmfile=true install --frozen-lockfile >&2 && "$QC_REPO/plugins/roam-plugin-exosurface/demo/editor" drive-08'
+browser = true
+covers = ["prototypes/pi-roam-page/page.html"]
+tests = ["plugins/roam-plugin-exosurface/demo/drives/drive-08.ts"]

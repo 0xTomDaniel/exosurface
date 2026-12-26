@@ -9,24 +9,21 @@ criteria and the order of work are in the migration issue. It is not product cod
 | Path | What it is |
 | --- | --- |
 | `page.html` | The whole page, one file, running as a Pi Roam HTML widget. Its state is the page. |
-| `plugin/` | A Pi Roam plugin: **New page** in the sidebar makes a session with a blank page. `guide.ts` tells that session's agent how to work on the page, and documents the state. |
-| `test/` | 21 browser tests of the page, against a stub of the widget API. |
+
+Its browser tests, its server and the parts of the page that have moved: [the surface editor's parts](../../plugins/roam-plugin-exosurface/PARTS.md).
+The Pi Roam plugin it was tried in is in the history, at `487f5512bd6d`.
 
 In the prototype the agent is called Pi. In Exosurface it is Exo.
 
 ## Run it
 
-- Try it: install `plugin/` as a Pi Roam plugin (made against 1.10.0), then press **New page**.
-- See it without Pi Roam, on example content: `node prototypes/pi-roam-page/serve.mjs`. The mockup of the shared page spec shows this.
-- Test the page: `CHROMIUM_BIN=<a Chromium-based browser> node test/run.mjs`
-- Test the plugin, with Pi Roam 1.10.0 installed next to it:
-  `CHROMIUM_BIN=<browser> node --import @earendil-works/pi-roam/v1/testing/register --test plugin/test/pages.test.ts`
-- After changing `page.html`: `node plugin/make-page.mjs`
+- See it on example content: `plugins/roam-plugin-exosurface/demo/editor serve`. The mockup of the shared page spec shows this.
+- Test it: `plugins/roam-plugin-exosurface/demo/editor`
 
 ## What it does not do yet
 
 - **Storage:** the page is one saved object and the last save of a block wins. Typing by two people does not merge.
-- **Keep is not enforced against the agent.** The page stops a person from removing a kept block; for the agent it is only a rule in `guide.ts`.
+- **Keep is not enforced against the agent.** The page stops a person from removing a kept block; for the agent it was only a rule in the plugin's guide.
 - **Groups:** a round of changes is known, but not which comment or edit each change responds to.
 - **One page per session**, and dragging a heading leaves its section behind.
 - **Every look is a full agent turn.**
