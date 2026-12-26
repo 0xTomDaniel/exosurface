@@ -2,6 +2,7 @@
 // turn, and only its answer on the surface counts. Read from the requests the model received and from the open page.
 import assert from "node:assert/strict";
 import { it } from "node:test";
+import { setTimeout as sleep } from "node:timers/promises";
 import { BACKGROUND_CONTEXT as context } from "@earendil-works/pi-roam/v1";
 import { SessionControl } from "@earendil-works/pi-roam/v1/sessions";
 import { drawTotal, type Estimate, exo, openEstimate, PRESS } from "../demo/estimate.ts";
@@ -15,6 +16,22 @@ const skip = process.env["CHROMIUM_BIN"] ? false : "no headless Chromium here (C
 /** The answers kept for the visible fallback. */
 const undelivered = ({ page, session }: Estimate, server = page.server) =>
   server.host.root(async (ctx) => (await (await ctx.get(SurfaceStore, {})).undelivered.ofSession.page({ session }, 10, ctx)).items, context);
+
+/** Presses while Exo works, until Pi Roam has accepted the act to follow. Gives its cause. */
+async function pressBehind(estimate: Estimate): Promise<string> {
+  const before = (await estimate.delivered()).length;
+  await estimate.press();
+  await estimate.page.browser.wait("!document.querySelector('.exo-canvas').inert");
+  const cause = (await estimate.delivered())[before] ?? "";
+  const { page: { server, as }, session } = estimate;
+  for (const end = Date.now() + 20_000; ; await sleep(20)) {
+    // The same press again answers its row.
+    const { acceptedAt } = await server.host.root(async (ctx) => (await ctx.get(SurfaceStore, {}))
+      .press({ session, person: as.person, name: as.name, press: { cause, revision: 1, action: null } }, ctx), context);
+    if (acceptedAt !== undefined) return cause;
+    assert.ok(Date.now() < end, "the press was not accepted within 20 s");
+  }
+}
 
 void it("corrects an answer outside the surface once, and the open page shows only the answer on it", { skip }, async () => {
   const wrong = outside("Six of them come to 42 in all.", onSurface);
@@ -136,8 +153,7 @@ void it("keeps the words of a turn that gets no answer after them, each under it
     await estimate.fill("Unit price", "7");
     await estimate.press();
     await asked.promise;
-    await estimate.press(); // Waits behind the first, so Pi Roam goes on to it and takes no correction for the first.
-    await estimate.page.browser.wait("!document.querySelector('.exo-canvas').inert");
+    await pressBehind(estimate); // So Pi Roam goes on to it and takes no correction for the first.
     queued.resolve(undefined);
     await estimate.total("42");
     await estimate.rested();
@@ -158,6 +174,38 @@ void it("keeps the words of a turn that gets no answer after them, each under it
     const kept = await undelivered(estimate);
     assert.deepEqual(kept.map(({ text }) => text), ["Answer 1", "Answer 3", "Answer 4"], "stopped after its correction");
     assert.equal(new Set(kept.flatMap(({ causes }) => causes)).size, 3, "each under its own press");
+  } finally {
+    await estimate.close();
+  }
+});
+
+void it("corrects a turn that answers several presses once, and keeps its words under each of them", { skip }, async () => {
+  const words = "Both come to 42.";
+  let draws = false;
+  const estimate = await openEstimate("light", outside(words, () => (draws ? drawTotal("42") : { say: "" })));
+  try {
+    const kept = async () => (await undelivered(estimate)).map(({ causes, text }) => ({ causes, text }));
+    /** One press Exo works on and two behind it, which Pi Roam gives Exo as one turn. */
+    const threePresses = async () => {
+      const [asked, sent] = [estimate.turns().length, (await estimate.delivered()).length];
+      const answer = estimate.model.hold();
+      await estimate.press();
+      await estimate.received(asked + 1);
+      const behind = [await pressBehind(estimate), await pressBehind(estimate)];
+      answer();
+      await estimate.received(asked + 4); // The three presses and the one correction.
+      await estimate.rested();
+      assert.equal(estimate.turns().length, asked + 4, "one correction for the two presses");
+      assert.equal(told(estimate.model.requests.at(-1)).length, 1);
+      return { first: { causes: [(await estimate.delivered())[sent]], text: words }, both: { causes: behind, text: words } };
+    };
+    const { first, both } = await threePresses();
+    assert.deepEqual(await kept(), [first, both], "the turn's words name both presses");
+
+    draws = true;
+    const answered = await threePresses();
+    assert.equal(await estimate.shown(), "42");
+    assert.deepEqual(await kept(), [first, both, answered.first], "one answer on the surface answers both");
   } finally {
     await estimate.close();
   }

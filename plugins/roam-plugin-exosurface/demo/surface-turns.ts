@@ -1,7 +1,9 @@
-// The demo behind demo/surface-turns: one person, one estimate surface and one press (`press`), or how the page runs and looks
-// in Pi Roam in light and in dark (`runtime`), or an answer outside the surface and its one correction (`final-retry`). Each prints what it saw and checks it: any failed check exits non-zero.
+// The demo behind demo/surface-turns: one person, one estimate surface and one press (`press`); that press with its
+// receipt lost (`once`), with the only view closed while Exo works (`return`) or with Pi Roam restarted after it (`restart`);
+// or an answer outside the surface and its one correction (`final-retry`);
+// or how the page runs and looks in Pi Roam in light and in dark (`runtime`). Each prints what it saw and checks it: any failed check exits non-zero.
 import assert from "node:assert/strict";
-import { openEstimate, PRESS } from "./estimate.ts";
+import { type Estimate, openEstimate, PRESS } from "./estimate.ts";
 import { limited, runDemo } from "./limits.ts";
 import { onSurface, outside, told, watchWords } from "./outside.ts";
 import { wordsOf } from "./scripted-model.ts";
@@ -40,6 +42,99 @@ async function press(): Promise<void> {
     await estimate.close();
   }
   console.log("ok: one press, one turn by the signed-in person, with the action and only the two offered values");
+}
+
+/** Fills in 6 at 7 each, on an estimate just opened. */
+async function fillIn(estimate: Estimate): Promise<void> {
+  console.log(`the open page shows: Total ${await estimate.shown()}`);
+  await estimate.fill("Quantity", "6");
+  await estimate.fill("Unit price", "7");
+  console.log("fills Quantity: 6, Unit price: 7");
+}
+
+/** The presses Exo was asked to answer. */
+const presses = (estimate: Estimate) => estimate.turns().filter((words) => PRESS.test(words));
+
+/** Prints and checks what a surface opened again shows: what was sent, what Exo made of it, and the button that asked. */
+async function reopened(estimate: Estimate): Promise<void> {
+  const [quantity, total, controls] = [await estimate.field("Quantity"), await estimate.shown(), await estimate.controls()];
+  console.log(`the reopened surface shows: Quantity ${quantity}, Total ${total}, ${controls.join(", ")}`);
+  assert.equal(quantity, "6", "the quantity sent");
+  assert.equal(total, "42", "Exo's estimate for it");
+  assert.ok(controls.includes('button "Work it out"'), "the button that requested it");
+  console.log(`turns Exo received for the press: ${String(presses(estimate).length)}`);
+  assert.equal(presses(estimate).length, 1);
+}
+
+async function once(): Promise<void> {
+  const estimate = await openEstimate();
+  try {
+    await fillIn(estimate);
+    await estimate.loseReceipts();
+    await estimate.press();
+    console.log("presses once: Work it out; nothing the server answers reaches the page");
+    await estimate.ended(2);
+    console.log(`Exo has answered; the page, without its receipt, shows: Total ${await estimate.shown()}`);
+    assert.equal(await estimate.shown(), "none yet");
+    await estimate.reconnect();
+    await estimate.total("42");
+    await limited("the press to be taken", () => estimate.page.browser.wait(`!document.querySelector(".exo-canvas").inert`), estimate.page);
+    const delivered = await estimate.delivered();
+    console.log(`the page reconnects; deliveries of the press: ${String(delivered.length)}, acts: ${String(new Set(delivered).size)}`);
+    assert.equal(delivered.length, 2);
+    assert.equal(new Set(delivered).size, 1);
+    // A second press goes behind anything the second delivery could have started.
+    await estimate.press();
+    await estimate.ended(3);
+    const turns = presses(estimate).length - 1;
+    console.log(`turns Exo received for the press: ${String(turns)} (counted once a later press was answered)`);
+    assert.equal(turns, 1);
+  } finally {
+    await estimate.close();
+  }
+  console.log("ok: one press, delivered twice, is one turn");
+}
+
+async function comeBack(): Promise<void> {
+  const estimate = await openEstimate();
+  try {
+    await fillIn(estimate);
+    const answer = estimate.model.hold();
+    await estimate.press();
+    await estimate.received(2);
+    console.log("presses once: Work it out; Exo is at work");
+    await estimate.leave();
+    console.log("closes the only view");
+    answer();
+    await estimate.ended(2);
+    console.log("Exo's turn has ended with no view open");
+    await estimate.comeBack();
+    await reopened(estimate);
+  } finally {
+    await estimate.close();
+  }
+  console.log("ok: the turn went on without a view, and its work is there on return");
+}
+
+async function restart(): Promise<void> {
+  const estimate = await openEstimate();
+  try {
+    await fillIn(estimate);
+    await estimate.press();
+    await estimate.total("42");
+    await estimate.ended(2);
+    console.log("presses once: Work it out; Exo has answered");
+    const before = estimate.page.origin;
+    await estimate.restart();
+    await assert.rejects(limited("the first server's answer", () => fetch(before)), /fetch failed/, "the first server is gone");
+    console.log(`Pi Roam stopped (${before}) and started again on the same data (${estimate.page.origin})`);
+    await estimate.comeBack();
+    console.log("opens the surface in a new browser");
+    await reopened(estimate);
+  } finally {
+    await estimate.close();
+  }
+  console.log("ok: the work outlives the server and the browser");
 }
 
 async function runtime(): Promise<void> {
@@ -115,9 +210,9 @@ async function finalRetry(): Promise<void> {
   console.log("ok: one private correction in the same turn, and only the answer on the surface counts");
 }
 
-const scenario = { press, runtime, "final-retry": finalRetry }[process.argv[2] ?? ""];
+const scenario = { press, once, return: comeBack, restart, "final-retry": finalRetry, runtime }[process.argv[2] ?? ""];
 if (!scenario) {
-  console.error("usage: demo/surface-turns <press|runtime|final-retry>");
+  console.error("usage: demo/surface-turns <press|once|return|restart|final-retry|runtime>");
   process.exitCode = 2;
 } else if (!process.env["CHROMIUM_BIN"]) {
   console.error("surface-turns: no headless Chromium shell in PLAYWRIGHT_BROWSERS_PATH");

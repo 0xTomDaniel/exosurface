@@ -1,7 +1,7 @@
 // A surface on Pi Roam's own offline test server, for this package's tests and its demo: real store, real texts, real
 // restarts, no network. #436's screen tests can stand on it.
 import { randomUUID } from "node:crypto";
-import { BACKGROUND_CONTEXT as context, type PiRoamPrincipal, type SessionId, sessionOf } from "@earendil-works/pi-roam/v1";
+import { BACKGROUND_CONTEXT, BACKGROUND_CONTEXT as context, type PiRoamPrincipal, type SessionId, sessionOf } from "@earendil-works/pi-roam/v1";
 import { person, type TestServer, thingsStore } from "@earendil-works/pi-roam/v1/testing";
 import { makeWorkspace, Things } from "@earendil-works/pi-roam/v1/server";
 import { SessionWorkspace } from "@earendil-works/pi-roam/v1/sessions";
@@ -36,7 +36,7 @@ export async function newSurface(server: Server, by: Awaited<ReturnType<typeof p
 export const exoOf = (session: SessionId) => ({ kind: "worker", session }) as const;
 
 /** One caller's client: the surface, and the texts of its blocks. */
-export async function clientOf(server: Server, who: PiRoamPrincipal, session: SessionId) {
+export async function clientOf(server: Pick<Server, "client">, who: PiRoamPrincipal, session: SessionId, context: typeof BACKGROUND_CONTEXT = BACKGROUND_CONTEXT) {
   const host = await server.client(who, context);
   const held = await host.get(SurfaceDocument, { session }, context);
   const { operate, finish, version, live, read } = held;
@@ -57,7 +57,7 @@ export async function clientOf(server: Server, who: PiRoamPrincipal, session: Se
     operate: (id: string, ...edits: Edits) => operate({ id, seen: live.value.revision, ...by, edits }, context),
     finish: (id: string) => finish({ id }, context),
     version: (id: string) => version({ id }, context),
-    text: async (ref: string, slot = "") => textOf(await host.get(SurfaceWords, { session, ref, slot }, context)),
+    text: async (ref: string, slot = "") => textOf(await host.get(SurfaceWords, { session, ref, slot }, context), context),
   };
 }
 
@@ -68,7 +68,7 @@ interface HeldWords {
   release(): void;
 }
 /** One text as a page's editor holds it, typing the way the editor sends it. */
-function textOf(held: HeldWords) {
+function textOf(held: HeldWords, context: typeof BACKGROUND_CONTEXT = BACKGROUND_CONTEXT) {
   const words = async () => (await held.wordsOpen({}, context)).snapshot.text;
   return {
     held,

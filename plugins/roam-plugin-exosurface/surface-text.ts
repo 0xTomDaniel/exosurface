@@ -10,7 +10,7 @@
 // 3. An edit of nothing first, then the words as the text's next single step, under one hold of the text: the first makes the
 //    author a client, so the second is one step, run once, in our save. things/thing-text.js (serverEdit); the same test.
 // 4. A kind nobody can make (`SurfaceTextsKind`). Only `thingServer` serves a text's owner, for a kind of the plugin's.
-//    things/thing-server.js:36; no test guards it yet.
+//    things/thing-server.js:36; test/roam-contract.test.ts, "a text is served only ...", and test/texts-kind.test.ts
 // 5. SessionRemoved, to take a deleted session's texts away: comes with #439.
 //
 // Words are Pi Roam's work: its merge, its ids, its folds. This file only decides which save each of its steps joins.
@@ -25,12 +25,14 @@ import {
   str,
   SessionId,
   tuple,
+  until,
   type Watchable,
 } from "@earendil-works/pi-roam/v1";
 import { callerOfPrincipal, documentSource, type TextStoreHandle, thingServer } from "@earendil-works/pi-roam/v1/server";
 import { SurfaceTextsKind, Words } from "./document-contract.ts";
 import type { Author } from "./editor/exo-on-surface.ts";
 import { ActEnded, JointAct } from "./joint-act.ts";
+import { type Access, isUnanswered } from "./may-live.ts";
 import { messages } from "./messages.ts";
 import { surfacesPlugin } from "./plugin.ts";
 import type { ServerCtx, ServerHost, ServerSelf } from "./server-host.ts";
@@ -50,10 +52,10 @@ export interface TextStep {
   readonly place: TextPlace;
   readonly run: StepFn;
 }
-/** Who types, as our own page object authenticated them, and whether they still may when the save is made. */
+/** Who types, as our own page object authenticated them, and whether they may: the save asks what it says then. */
 export interface Typist {
   readonly author: Author | undefined;
-  readonly mayWrite: () => boolean;
+  readonly mayWrite: Watchable<Access>;
 }
 /** The store under the texts. */
 export interface TextStore {
@@ -169,7 +171,19 @@ export function textFor(self: ServerSelf, place: TextPlace, caller: Caller, typi
     wordsCursors: members.wordsCursors(),
     wordsOpen: members.wordsOpen,
     wordsSelect: members.wordsSelect,
-    wordsEdit: (args: Parameters<typeof members.wordsEdit>[0], ctx: ServerCtx) => members.wordsEdit(args, carrying(ctx, { typist })),
+    // While Pi Roam does not say whether they may write, the batch waits here, for as long as the page holds the call. An
+    // error would keep the words too, but a page sends them again only on the text's next row or a new link, and there may
+    // be neither (things/text-session.js, #send). A batch sent twice is taken once.
+    wordsEdit: async (args: Parameters<typeof members.wordsEdit>[0], ctx: ServerCtx) => {
+      for (;;) {
+        await until(typist.mayWrite, (may) => may !== "no answer", ctx);
+        try {
+          return await members.wordsEdit(args, carrying(ctx, { typist }));
+        } catch (error) {
+          if (!isUnanswered(error)) throw error;
+        }
+      }
+    },
   };
 }
 

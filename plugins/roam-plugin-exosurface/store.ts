@@ -45,10 +45,8 @@ export const SurfaceStore = surfacesPlugin.local("store", {
     shown: queries(Shown, { ofSession: obj({ session: SessionId }) }),
     read: method(obj({ session: SessionId, args: PageRead }), Told),
     update: method(obj({ session: SessionId, round: int(), args: PageUpdate }), Told),
-    /** Keeps a person's press: its page changes and its dispatch together, or neither. The same press again changes nothing. */
+    /** Keeps a person's press: its page changes and its dispatch together, or neither; kept, it goes to Exo. The same press again changes nothing. */
     press: method(obj({ session: SessionId, person: PersonId, name: str(), press: Press }), Dispatch),
-    /** Pi Roam accepted the act `cause` for the session. */
-    accepted: method(obj({ session: SessionId, cause: str() })),
     /** Exo ended a round with words outside the surface (turns.ts). */
     ended: method(obj({ session: SessionId, ended: Ended })),
     /** The rounds whose words are not on the surface, oldest first, for the visible fallback; one still under way is here too. */
@@ -110,11 +108,6 @@ export function serveStore(host: ServerHost): void {
             }),
           ctx,
         ),
-      accepted: (act, ctx) =>
-        self.tx((tx) => {
-          dispatches.accepted(tx, act);
-          return Promise.resolve(null);
-        }, ctx),
       ended: ({ session, ended }, ctx) =>
         self.tx(async (tx) => {
           await turns.ended(tx, session, ended);
