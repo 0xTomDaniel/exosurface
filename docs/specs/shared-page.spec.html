@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<title>Shared page: one page of blocks the person and Exo both edit - Exosurface spec</title>
+<title>Shared surfaces: working together in sections - Exosurface spec</title>
 <link rel="icon" href="data:,">
 <link rel="stylesheet" href="./.style/spec.css">
 <script defer src="./.viz/runtime.js"></script>
@@ -12,25 +12,25 @@
 <article class="spec" data-spec-version="1" data-spec-contract="shaped-sections-v1">
 
 <header data-anchor="header">
-<h1 data-anchor="title">Shared page: one page of blocks the person and Exo both edit</h1>
-<p class="lede" data-anchor="context">In Pi Roam each surface is one continuous page of blocks that people and Exo edit together, with no chat beside it.
-Whatever a person can do on the page Exo can do too, except where a block is kept.
+<h1 data-anchor="title">Shared surfaces: working together in sections</h1>
+<p class="lede" data-anchor="context">In Pi Roam you and Exo edit one continuous surface together. Headings organize the work into sections.
+Whatever a person can do on the surface Exo can do too, except where a block is kept.
 Exo's changes apply at once, marked and reversible, and everything passing hangs on the block it is about (<a href="../adr/0007-talk-on-one-shared-page.md">ADR 0007</a>).</p>
-<p data-anchor="vocabulary">Vocabulary follows the glossary: shared page, block, ref, round, response, mark, keep, kept group, thread, Exo circle, surface, version, snapshot format.
+<p data-anchor="vocabulary">Roam calls the workspace a surface. In technical descriptions, “page” means its editable content, not another workspace inside it. Glossary terms: shared page, block, ref, round, response, mark, keep, kept group, thread, Exo circle, surface, version, snapshot format.
 Exosurface in BB is <a href="./pages-and-activity.spec.html">pages and activity</a>.</p>
 <div data-anchor="choices" id="choices">
 <h2>Working in Roam</h2>
 <p data-anchor="choice-rule">The shared page defines editing, comments, Keep and what counts as a finished change. Page turns connects that work to the Roam session. Home and navigation opens and names surfaces.</p>
 <h3 data-anchor="delivery-heading">Working together</h3>
-<p data-anchor="first-delivery"><strong>Work directly on the page.</strong> Use a block’s Comment button to discuss it or the Exo circle to ask about a block or the whole page.</p>
+<p data-anchor="first-delivery"><strong>Work directly on the surface.</strong> Use a block’s Comment button to discuss it or the Exo circle to ask about a block or the whole surface.</p>
 <p data-anchor="first-prototype">Exo replies in comments or edits ordinary blocks where the work belongs. You can keep typing while Exo works. If Exo still sends its answer as plain text after one reminder, you see that answer here too, in the original discussion or in an ordinary text block.</p>
-<p data-anchor="first-bb">There is no fixed message box, separate Exo block or display of your last message at the top of the page.</p>
+<p data-anchor="first-bb">There is no fixed message box, separate Exo block or display of your last message at the top of the surface.</p>
 <h3 data-anchor="home-heading">Starting a surface</h3>
 <p data-anchor="sidebar-options">Home is itself a working surface.</p>
 <p data-anchor="sidebar-choice">The sidebar switches surfaces, not topics within one surface.</p>
-<p data-anchor="name-choice">The surface name is the page title at the top. Headings in the page separate topics without changing that title.</p>
+<p data-anchor="name-choice">The surface name stays at the top as its title. Headings separate topics without changing that title.</p>
 <p data-anchor="name-options">The writing area starts blank, with no second title, prompt or placeholder.</p>
-<p data-anchor="create-choice">New surface opens straight onto its blank page.</p>
+<p data-anchor="create-choice">New surface opens a blank writing area.</p>
 <p data-anchor="create-options">There is no Add page step.</p>
 <h3 data-anchor="work-heading">What happens to your work</h3>
 <p data-anchor="shared-rules"><strong>Keep limits Exo’s permissions.</strong> Even if Exo misses an instruction, the page refuses changes to protected words. Keep can protect a whole layout, with blanks to fill and a blank copy to reuse.</p>
@@ -39,8 +39,8 @@ Exosurface in BB is <a href="./pages-and-activity.spec.html">pages and activity<
 <h3 data-anchor="focus-heading">One thing in the center</h3>
 <p data-anchor="lasting-options">One sidebar entry opens one continuous document. It grows down the screen, with blocks and columns, not printed sheets or a board you pan around.</p>
 <p data-anchor="focus-example"><strong>Imagine planning a trip.</strong> You’re working on the itinerary and start talking about costs. Exo can add a Budget heading and a table right there. You can scroll back to the itinerary. Nothing opens, disappears or takes you away from where you were typing.</p>
-<p data-anchor="focus-now">A topic is a heading and the work under it. It has no separate session or page history.</p>
-<p data-anchor="focus-topics">Exo can start a new section on its own by adding a heading and the work beneath it. It appears in the outline without switching surfaces or moving you away from what you’re editing. Keep protects blocks. Use New surface for a separate conversation.</p>
+<p data-anchor="focus-now">A section is a heading and everything under it. Sections share the surface’s conversation and history.</p>
+<p data-anchor="focus-topics">Exo can start a section for a new topic on its own. It keeps follow-ups in the matching section. Each new heading appears in the outline without switching surfaces or moving you away from what you’re editing. Keep protects blocks. Use New surface for a separate conversation.</p>
 <p data-anchor="focus-capacity"><strong>Weeks of work stay together.</strong> The <a href="./page-bounds.spec.html#bounds">page limits</a> apply to the whole page, including the components inside each block. Reaching a limit must never split the page or lose work.</p>
 <p data-anchor="focus-later">A kept page imported from BB belongs on a separate surface. Import and splitting a topic into a separate surface are outside this contract.</p>
 <p data-anchor="keep-pages"><strong>Each section has its own place in the outline.</strong> Open the outline to jump from Itinerary to Budget, or collapse Itinerary to focus on Budget. Keep one continuous view, without page breaks or a mode switch.</p>
@@ -65,7 +65,7 @@ Exosurface in BB is <a href="./pages-and-activity.spec.html">pages and activity<
 <section data-spec-section="acceptance" data-acceptance-scope="traceability" data-anchor="acceptance" id="acceptance">
 <h2>Acceptance criteria</h2>
 <p data-acceptance-criterion data-anchor="acceptance-no-chat" data-story="story-one-place"><span data-acceptance-scenario>Given a person returning to a shared page with content, When the person reopens it,</span> <span data-acceptance-observable>Then the page shows its blocks and the Exo circle, with no separate Exo block, last-message banner, chat column, transcript or open message box.</span></p>
-<p data-acceptance-criterion data-anchor="acceptance-first-circle" data-story="story-one-place"><span data-acceptance-scenario>Given a person opening a brand new page, When the person waits a moment without touching the page,</span> <span data-acceptance-observable>Then the Exo circle appears first and opens its input above it, ready to type about the whole page, without a click or a separate chat.</span></p>
+<p data-acceptance-criterion data-anchor="acceptance-first-circle" data-story="story-one-place"><span data-acceptance-scenario>Given a person opening a new surface, When the person waits a moment without touching the page,</span> <span data-acceptance-observable>Then the Exo circle appears first and opens its input above it, ready to type about the whole surface, without a click or a separate chat.</span></p>
 <p data-acceptance-criterion data-anchor="acceptance-first-typing" data-story="story-edit"><span data-acceptance-scenario>Given a person opening a new page, When the person starts typing a note as soon as the circle appears,</span> <span data-acceptance-observable>Then the note keeps every letter and the cursor stays in it.</span></p>
 <p data-acceptance-criterion data-anchor="acceptance-circle-draft" data-story="story-one-place"><span data-acceptance-scenario>Given a person writing to Exo about a block, When the person presses Escape, then opens the circle again on that block,</span> <span data-acceptance-observable>Then the unsent words are still in the input and nothing has been posted.</span></p>
 <p data-acceptance-criterion data-anchor="acceptance-ask-opens" data-story="story-one-place"><span data-acceptance-scenario>Given a person on an existing page with content and nothing selected, When the person presses the Exo circle,</span> <span data-acceptance-observable>Then an input opens at the circle and says what the words will be about.</span></p>
@@ -186,7 +186,7 @@ Exosurface in BB is <a href="./pages-and-activity.spec.html">pages and activity<
 </figure>
 <div class="clauses" data-anchor="talking-clauses">
 <p class="clause" data-anchor="talk-one-place"><span class="clause-id">T1</span> A shared page is the only place to talk with Exo about it: it has no chat column, no transcript and no message box that is always open.</p>
-<p class="clause" data-anchor="talk-circle"><span class="clause-id">T2</span> On a new page the Exo circle appears briefly, then opens its input just as a press would, ready to ask about the whole page. It never interrupts someone already typing. This introduction does not repeat on return. Pressing the circle or Ctrl+J or Cmd+J opens or closes the input. Escape closes it without losing unsent words. Clicking away closes an empty input. A failed send restores the words without posting a stray request. The circle keeps no history.</p>
+<p class="clause" data-anchor="talk-circle"><span class="clause-id">T2</span> On a new surface the Exo circle appears briefly, then opens its input just as a press would, ready to ask about the whole surface. It never interrupts someone already typing. This introduction does not repeat on return. Pressing the circle or Ctrl+J or Cmd+J opens or closes the input. Escape closes it without losing unsent words. Clicking away closes an empty input. A failed send restores the words without posting a stray request. The circle keeps no history.</p>
 <p class="clause" data-anchor="talk-lands"><span class="clause-id">T3</span> Words sent from the circle become a comment on the block the person was in, else a line on the page in the part in view. The input says which before sending, and the person can switch to the whole page.</p>
 <p class="clause" data-anchor="talk-mention"><span class="clause-id">T4</span> @Exo with a request at the end of a line sends the request as a comment on that line, and leaves the line's own words. Starting a line with @Exo makes the line itself a request. Enter or leaving the line submits it once.</p>
 <p class="clause" data-anchor="talk-finished"><span class="clause-id">T5</span> Exo looks at one finished change at a time, with the page outline. Leaving a changed line starts a short wait. Pausing on a whole thought takes about six seconds. An unfinished sentence waits longer. Moving a nonempty line counts; moving a blank line or sorting alone does not. A direct question does not also trigger a look.</p>
