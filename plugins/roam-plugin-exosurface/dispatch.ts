@@ -108,7 +108,7 @@ type Asked = Pick<Dispatch, "ref" | "page" | "thread" | "text">;
 /** What a run gets of its call: all it uses. */
 type RunCtx = Context & Pick<Ctx, "get">;
 /** The store's `self`, written out for `job` as server-host.ts says why. */
-export type RowStore = Pick<StoreSelf, "table" | "tx" | "registry"> & {
+type RowStore = Pick<StoreSelf, "table" | "tx" | "registry"> & {
   job<A, R, S>(
     definition: JobDefinition<A, R, S>,
     implementation: Pick<JobImplementation<A, R, S>, "finish"> & { readonly run: (args: A, ctx: RunCtx) => Promise<R> },
@@ -159,6 +159,10 @@ export function dispatchesOf(self: RowStore) {
       tx.put(rows, row);
       tx.start(sending, { session }, { key: session });
       return row;
+    },
+    /** Deletes every row of a session that is removed for good. Again, or with nothing there, it changes nothing. */
+    forget: (tx: Tx, session: SessionId): void => {
+      tx.deleteWhere(rows, (row) => eq(row.session, session));
     },
   };
 }
