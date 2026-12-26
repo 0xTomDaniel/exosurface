@@ -42,12 +42,13 @@ export async function openHome(person: PersonId, ctx: ServerCtx): Promise<Sessio
     if (saved?.made === true) return undefined;
     ({ workspace: place } = await makeWorkspace(things, Place, { workspace: await things.pi({}, ctx), name: PLACE_NAME, input: {}, by }, ctx));
   }
-  await store.save({ person, place, made: true }, ctx);
+  const placed = await store.save({ person, place, made: true }, ctx);
+  if (placed.home !== undefined) return placed.home;
+  ({ place } = placed);
 
   const begun = await firstSession(place, ctx);
   const home = begun ?? sessionOf((await makeWorkspace(things, SessionWorkspace, { workspace: place, name: HOME_NAME, input: {}, by }, ctx)).workspace);
-  await store.save({ person, place, made: true, home }, ctx);
-  return home;
+  return (await store.save({ person, place, made: true, home }, ctx)).home;
 }
 
 /** Whether the caller of `ctx` can read `session` now: not removed, archived or closed to them. */

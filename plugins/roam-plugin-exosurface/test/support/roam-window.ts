@@ -1,11 +1,12 @@
 // Exo on Pi Roam's own offline test server, seen through real Chromium windows. Shared by the browser tests and demo/home.
 // Nothing here stands in for Exo or Roam: a window signs in through Roam's sign-in plugin, as Roam's own openPage does,
 // but several windows can share one server and a server can start again on the same data.
+import { EventEmitter, once } from "node:events";
 import { cp, mkdtemp, readFile, realpath, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { basename, join, relative } from "node:path";
 import { fileURLToPath } from "node:url";
-import { BACKGROUND_CONTEXT as context, DefaultApp, type SessionId, sessionOf, SIGN_IN_STORAGE, until, type ViewId, withTicks, Workspace, type WorkspaceId } from "@earendil-works/pi-roam/v1";
+import { BACKGROUND_CONTEXT as context, DefaultApp, type PersonId, type SessionId, sessionOf, SIGN_IN_STORAGE, until, type ViewId, withTicks, Workspace, type WorkspaceId } from "@earendil-works/pi-roam/v1";
 import { SignIns } from "@earendil-works/pi-roam/v1/server/sign-in";
 import { Browser, DESKTOP, ids, type PagePerson, type TestServer, testServer } from "@earendil-works/pi-roam/v1/testing";
 import { PLUGIN_FOLDER } from "../../demo/plugin-folder.ts";
@@ -183,8 +184,14 @@ export interface StoppingCopy {
   readonly dir: string;
   /** Resolves once a server running the copy has come to its stop. */
   stopped(): Promise<void>;
+  /** Resolves once `person`'s making has come to the stop; for a stop in `openHome` itself. */
+  stoppedFor(person: PersonId): Promise<void>;
+  /** Whose makings have come to the stop so far, one entry each time. */
+  readonly arrivals: readonly (PersonId | undefined)[];
   /** Lets the copy go on from its stop, and stop there no more. */
   goOn(): void;
+  /** Ends whatever stands at the stop there: nothing after the stop runs, as when its server dies. */
+  dieThere(): void;
   remove(): Promise<void>;
 }
 
@@ -207,18 +214,28 @@ export async function copyStoppingBefore(file: string, statement: string): Promi
   if (text.split(statement).length !== 2) throw new Error(`${file} holds ${JSON.stringify(statement)} ${String(text.split(statement).length - 1)} times, not once`);
   // The server runs in this process, so the copy says it has stopped through a process event, with what lets it go on.
   const event = `exo-stopped:${root}`;
-  const stopped = Promise.withResolvers<undefined>();
   const going = Promise.withResolvers<undefined>();
-  const onStop = (goOn: () => void) => {
-    stopped.resolve(undefined);
-    void going.promise.then(goOn);
+  going.promise.catch(() => undefined); // nothing stands at the stop: nobody to tell
+  const arrivals: (PersonId | undefined)[] = [];
+  const arrived = new EventEmitter();
+  const until = async (come: () => boolean) => {
+    while (!come()) await once(arrived, "stop");
+  };
+  const onStop = (goOn: () => void, die: (error: unknown) => void, person?: PersonId) => {
+    arrivals.push(person);
+    arrived.emit("stop");
+    going.promise.then(goOn, die);
   };
   process.on(event, onStop);
-  await writeFile(target, text.replace(statement, () => `await new Promise((goOn) => process.emit(${JSON.stringify(event)}, goOn));\n${statement}`));
+  const stop = `await new Promise((goOn, die) => process.emit(${JSON.stringify(event)}, goOn, die, typeof person === "undefined" ? undefined : person));`;
+  await writeFile(target, text.replace(statement, () => `${stop}\n${statement}`));
   return {
     dir,
-    stopped: () => stopped.promise,
+    stopped: () => until(() => arrivals.length > 0),
+    stoppedFor: (person) => until(() => arrivals.includes(person)),
+    arrivals,
     goOn: () => { going.resolve(undefined); },
+    dieThere: () => { going.reject(new Error("the test ended this making at its stop")); },
     remove: async () => {
       process.off(event, onStop);
       await rm(root, { recursive: true, force: true });

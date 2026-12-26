@@ -14,6 +14,8 @@ An owner of the whole Pi can open every place, as Pi Roam lets owners do everywh
 
 If a Home is archived or removed, Exo says so and makes no other. An archived one comes back once it is restored in Pi Roam.
 
+A person's Home is made once: a new opening waits for the one before it, and a recorded Home is never replaced. Should two openings overlap all the same (Pi Roam waits at most 30 seconds for the one before), both end at one Home, but an ordinary surface named Home, or an empty place, can be left over. Exo never removes it.
+
 ## The surface of a session
 
 A session's surface is its view `Surface`. Exo draws pages on it with its two page tools; a press on a page starts one turn of Exo's in that session, as the person who pressed. Exo's app still shows a placeholder where the surface will be.

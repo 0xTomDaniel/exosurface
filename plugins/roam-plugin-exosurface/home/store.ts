@@ -1,5 +1,5 @@
 // Which place is whose, and which session in it is Home. Server code of this plugin only: it checks no caller.
-import { bool, eq, method, nul, obj, opt, PersonId, queries, query, SessionId, type Static, WorkspaceId } from "@earendil-works/pi-roam/v1";
+import { bool, eq, method, obj, opt, PersonId, queries, query, SessionId, type Static, WorkspaceId } from "@earendil-works/pi-roam/v1";
 import { surfacesPlugin } from "../plugin.ts";
 import type { ServerHost } from "../server-host.ts";
 
@@ -24,7 +24,11 @@ export const PlaceStore = surfacesPlugin.local("place-store", {
   params: {},
   members: {
     places: queries(PlaceRow, { ofPerson: obj({ person: PersonId }), at: obj({ place: WorkspaceId }) }),
-    save: method(PlaceRow, nul()),
+    /**
+     * Saves how far a person's place has come and gives what is then recorded: a Home once recorded, and a place once
+     * seen to exist, are never replaced, so a making that comes second goes on with the first one's.
+     */
+    save: method(PlaceRow, PlaceRow),
   },
 });
 
@@ -41,9 +45,11 @@ export function servePlaceStore(host: ServerHost): void {
         },
       ),
       save: (row, ctx) =>
-        self.tx((tx) => {
+        self.tx(async (tx) => {
+          const recorded = await tx.get(rows, { person: row.person });
+          if (recorded?.home !== undefined || (recorded?.made === true && recorded.place !== row.place)) return recorded;
           tx.put(rows, row);
-          return Promise.resolve(null);
+          return row;
         }, ctx),
     };
   });
