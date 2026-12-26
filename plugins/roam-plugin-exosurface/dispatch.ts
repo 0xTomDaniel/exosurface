@@ -172,7 +172,7 @@ const withData = (text: string, tag: string, data: object): string =>
   `${text}\n<${tag}>${JSON.stringify(data).replaceAll("<", "\\u003c")}</${tag}>`;
 
 /** What Exo reads of a press: the person's words for it, then the button, its action and the values it offers as data. */
-export const pressText = ({ text, page, button, label, action, values }: Pressed): string =>
+export const pressText = ({ text, page, button, label, action, values }: Omit<Pressed, "changes" | "page"> & { readonly page?: string }): string =>
   withData(text, "surface-press", { page, button, label, action, values });
 
 const LONGEST_WAIT = 60_000;

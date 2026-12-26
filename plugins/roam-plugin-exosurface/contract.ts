@@ -1,7 +1,9 @@
 // The Exo surface of a session, as every host sees it. The session's id is the surface's id. Data only.
 import {
   arr,
+  bool,
   int,
+  lit,
   method,
   num,
   nullable,
@@ -11,9 +13,11 @@ import {
   SessionId,
   type Static,
   str,
+  union,
   unknown,
 } from "@earendil-works/pi-roam/v1";
 import { toolSwitches } from "@earendil-works/pi-roam/v1/harness";
+import { Change, Insert, Reading, Revised } from "./exo-form.ts";
 import { surfacesPlugin } from "./plugin.ts";
 
 /** The view that shows a session's surface. */
@@ -56,6 +60,26 @@ export const Surface = surfacesPlugin.remote("surface", {
   },
 });
 
-/** Exo's page tools, each switchable in a place's settings. */
-export const SURFACE_TOOLS = ["read", "update"] as const;
+/** What a change of Exo's comes with: its own id, the same when it is sent again, and the round it was made in. */
+const byExo = { id: str({ min: 1 }), round: int({ min: 0 }) };
+/** What is done on a session's live document beside editing it in place: a person's press, and Exo's reading and changes. */
+export const SurfaceActs = surfacesPlugin.remote("surface-acts", {
+  version: 1,
+  params: { session: SessionId },
+  hostAddress: () => Server(),
+  admission: obj({}),
+  methods: {
+    /**
+     * Keeps the press of button `ref`, with the values it offers as saved. `cause`: the act's own id, the same when it is
+     * delivered again. `again`: it could not be saved now, and the same act may be sent again.
+     */
+    press: method(obj({ cause: str({ min: 1, max: 200 }), ref: str() }), union([obj({ ok: lit(true) }), obj({ ok: lit(false), again: bool(), say: str() })])),
+    read: method(undefined, Reading),
+    insert: method(obj({ ...byExo, asked: Insert }), Revised),
+    change: method(obj({ ...byExo, asked: Change }), Revised),
+  },
+});
+
+/** Exo's surface tools, each switchable in a place's settings. */
+export const SURFACE_TOOLS = ["read", "insert", "change"] as const;
 export const SurfaceToolsKind = surfacesPlugin.thing("tools", toolSwitches(SURFACE_TOOLS, "Exosurface"));

@@ -23,6 +23,7 @@ import { SignIns } from "@earendil-works/pi-roam/v1/server/sign-in";
 import { AgentConversation, AgentKind, SessionWorkspace } from "@earendil-works/pi-roam/v1/sessions";
 import type { ConversationView } from "@earendil-works/pi-roam/v1/web";
 import { Browser, DESKTOP, type OpenedPage, type PagePerson, type TestServer, openPage, owner, targetPath, within } from "@earendil-works/pi-roam/v1/testing";
+import { SurfaceActs } from "../contract.ts";
 import { surfacesPlugin } from "../plugin.ts";
 import { closing, limited } from "./limits.ts";
 import { PLUGIN_FOLDER } from "./plugin-folder.ts";
@@ -33,12 +34,16 @@ type RoamCtx = Parameters<Parameters<OpenedPage["server"]["host"]["root"]>[0]>[0
 
 const TOOLS = "exosurface__surfaces__tools";
 
-const PAGE = `- region "Estimate" [ref=estimate]:
-  - textbox "Quantity" [ref=quantity]
-  - textbox "Unit price" [ref=price]
-  - textbox "Private note" [ref=note]
-  - button "Work it out" [ref=go] [action=work_out] [primary] [sends=quantity,price]
-  - meter "Total" [ref=total]: none yet`;
+const input = (ref: string, label: string) => ({ ref, type: "input", value: { holds: "words" }, words: { "": label, value: "" } });
+/** The estimate as Exo draws it: three fields, a button that sends two of them, and the total. */
+const BLOCKS = [
+  { ref: "title", type: "text", value: { as: "heading", level: 1 }, words: { "": "Estimate" } },
+  input("quantity", "Quantity"),
+  input("price", "Unit price"),
+  input("note", "Private note"),
+  { ref: "go", type: "button", value: { action: "work_out", sends: ["quantity", "price"], look: "primary" }, words: { "": "Work it out" } },
+  { ref: "total", type: "text", value: { as: "plain" }, words: { "": "Total: none yet" } },
+];
 
 /** What a press's turn carries as data, read from the words the model received. */
 interface PressRead {
@@ -56,12 +61,13 @@ function exo({ messages }: ModelRequest): Answer {
   if (press !== undefined) {
     const { values } = JSON.parse(press) as PressRead;
     const total = String(Number(values["quantity"]) * Number(values["price"]));
-    const edits = [{ page: "estimate", ref: "total", op: "replace", lines: `- meter "Total" [ref=total]: ${total}` }];
     return {
-      run: `const { revision } = await tools.${TOOLS}__read({}); return await tools.${TOOLS}__update({ baseRevision: revision, edits: ${JSON.stringify(edits)} });`,
+      run: `const { revision, blocks } = await tools.${TOOLS}__read({});
+const old = blocks.find(({ ref }) => ref === "total").words[""];
+return await tools.${TOOLS}__change({ revision, edits: [{ ref: "total", old, new: "Total: ${total}" }] });`,
     };
   }
-  return { run: `return await tools.${TOOLS}__update({ baseRevision: 0, snapshot: ${JSON.stringify(PAGE)} });` };
+  return { run: `return await tools.${TOOLS}__insert({ revision: 0, blocks: ${JSON.stringify(BLOCKS)} });` };
 }
 
 /** How the page's parts look: a colour as its lightness, 0 to 1, but the button's own. */
@@ -82,7 +88,7 @@ const LOOK = `(() => {
     const [red, green, blue] = paint.getImageData(0, 0, 1, 1).data;
     return (red + green + blue) / 765;
   };
-  const page = document.querySelector('[data-surface="estimate"]');
+  const page = document.querySelector("[data-surface]");
   const label = [...page.querySelectorAll("label")].find((one) => one.textContent.trim() === "Quantity");
   const field = document.getElementById(label.htmlFor);
   const button = page.querySelector("button");
@@ -96,6 +102,19 @@ const LOOK = `(() => {
     label: light(getComputedStyle(label).color),
   };
 })()`;
+
+/** The total's words on the open page, those in A2UI's own elements too. */
+const TOTAL = `((read) => /Total: ([^\\n]*)/.exec(read(document.querySelector("[data-surface]") ?? document.body))?.[1]?.trim() ?? "")(
+  function read(node) {
+    if (node.nodeType === 3) return node.data;
+    if (["STYLE", "SCRIPT"].includes(node.nodeName)) return "";
+    const inside = [...(node.shadowRoot?.childNodes ?? []), ...node.childNodes].map(read).join("");
+    return node.nodeName === "P" ? inside + "\\n" : inside;
+  })`;
+/** The editor of the field labelled `label`: Pi Roam's own, in a shadow root. */
+const editor = (label: string) =>
+  `[...document.querySelectorAll("[data-surface] [data-words]")].flatMap((one) => [...one.querySelectorAll("*")])
+    .map((one) => one.shadowRoot?.querySelector(".cm-content")).find((one) => one?.getAttribute("aria-label") === ${JSON.stringify(label)})`;
 
 /** In the page, before its first script: what it sends on its connection, and a way to lose what comes back. */
 const CONNECTION = `{
@@ -130,6 +149,8 @@ export interface Estimate {
   look(): Promise<Look>;
   /** The fields and buttons as a screen reader names them: `textbox "Quantity"`. */
   controls(): Promise<readonly string[]>;
+  /** The surface's blocks as saved now, with their words. */
+  saved(): Promise<readonly { readonly ref: string; readonly words: Readonly<Record<string, string>> }[]>;
   /** The total the open page shows. */
   shown(): Promise<string>;
   /** What Pi Roam's security policy refused on the open page. */
@@ -255,19 +276,19 @@ export async function openEstimate(colorScheme: "light" | "dark" = "light"): Pro
     const address = targetPath(path, { kind: "workspace", workspace: session }, { kind: "view", view: surfacesPlugin.view("surface") });
     const show = async () => {
       await wait("the surface's page to open", () => opened.open(address));
-      await wait("the drawn page's button", () => opened.browser.wait(`document.querySelector('[data-surface="estimate"] button')`));
+      await wait("the drawn page's button", () => opened.browser.wait(`document.querySelector("[data-surface] button")`));
+      await wait("the total's first words", () => opened.browser.wait(`${TOTAL} !== ""`));
     };
     await show();
-    const labelled = (label: string) =>
-      `[...document.querySelectorAll("[data-surface] label")].find((one) => one.textContent.trim() === ${JSON.stringify(label)}).htmlFor`;
     const leave = async () => {
       if (viewed) await wait("the view to close", () => opened.browser.close());
       viewed = false;
     };
     return {
       fill: (label, text) => wait(`the field "${label}"`, async () => {
-        const id = await opened.browser.evaluate<string>(labelled(label));
-        await opened.browser.type(`#${id}`, text);
+        await opened.browser.wait(editor(label));
+        await opened.browser.evaluate(`${editor(label)}.focus()`);
+        await opened.browser.call("Input.insertText", { text });
       }),
       look: () => wait("the page's look", () => opened.browser.evaluate<Look>(LOOK)),
       controls: () => wait("the page's fields and buttons", async () => {
@@ -278,11 +299,12 @@ export async function openEstimate(colorScheme: "light" | "dark" = "light"): Pro
           role?.value === "textbox" || role?.value === "button" ? [`${role.value} "${name?.value ?? ""}"`] : [],
         );
       }),
-      shown: () => wait("the total's words", () => opened.browser.text(".exo-metric-value")),
+      shown: () => wait("the total's words", () => opened.browser.evaluate<string>(TOTAL)),
+      saved: () => wait("the saved blocks", () => asPerson(async (ctx) => (await (await ctx.get(SurfaceActs, { session })).read(ctx)).blocks)),
       refusals: () => wait("the page's refusals", () => opened.browser.evaluate("window.refusals")),
-      press: () => wait("the button to press", () => opened.browser.click('[data-surface="estimate"] button')),
+      press: () => wait("the button to press", () => opened.browser.click("[data-surface] button")),
       total: (shown) => wait(`the total ${shown}`, () =>
-        opened.browser.wait(`document.querySelector(".exo-metric-value")?.textContent === ${JSON.stringify(shown)}`)),
+        opened.browser.wait(`${TOTAL} === ${JSON.stringify(shown)}`)),
       get page() {
         return opened;
       },
@@ -291,12 +313,12 @@ export async function openEstimate(colorScheme: "light" | "dark" = "light"): Pro
         while (turns().length < count) await sleep(20);
       }),
       field: (label) => wait(`the field "${label}"`, () =>
-        opened.browser.evaluate<string>(`document.getElementById(${labelled(label)}).value`)),
+        opened.browser.evaluate<string>(`${editor(label)}.innerText`)),
       loseReceipts: () => wait("the page to lose receipts", () => opened.browser.evaluate("window.loseReceipts()")),
       reconnect: () => wait("the page's connection to break", () => opened.browser.evaluate("window.reconnect()")),
       delivered: async () =>
         (await wait("what the page sent", () => opened.browser.evaluate<readonly string[]>("window.sent"))).flatMap((frame) => {
-          const cause = frame.includes('"work_out"') ? /"cause":"([^"]+)"/.exec(frame)?.[1] : undefined;
+          const cause = frame.includes('"go"') ? /"cause":"([^"]+)"/.exec(frame)?.[1] : undefined;
           return cause === undefined ? [] : [cause];
         }),
       leave,
