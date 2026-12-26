@@ -1,4 +1,5 @@
 // The texts people read of this plugin on Pi Roam's own screens.
+import { messages as homeMessages } from "./home/messages.ts";
 import { surfacesPlugin } from "./plugin.ts";
 
 export const messages = surfacesPlugin.messages({
@@ -12,3 +13,12 @@ export const messages = surfacesPlugin.messages({
     notSaved: "This could not be saved.",
   },
 });
+
+/**
+ * Every text of the plugin, which web.tsx gives Pi Roam in one go: a facet gives them once, and a second time stops the whole
+ * plugin. A part that keeps its texts in a file of its own adds them here, in one line: `...itsMessages.translations,`.
+ */
+export const pageTexts = [
+  ...messages.translations,
+  ...homeMessages.translations,
+];
