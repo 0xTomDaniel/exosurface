@@ -1,0 +1,172 @@
+// Exo on Pi Roam's own offline test server, seen through real Chromium windows. Shared by the browser tests and demo/home.
+// Nothing here stands in for Exo or Roam: a window signs in through Roam's sign-in plugin, as Roam's own openPage does,
+// but several windows can share one server and a server can start again on the same data.
+import { cp, mkdtemp, readFile, realpath, rm, symlink, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { fileURLToPath } from "node:url";
+import { BACKGROUND_CONTEXT as context, DefaultApp, type SessionId, sessionOf, SIGN_IN_STORAGE, type ViewId, withTicks, type WorkspaceId } from "@earendil-works/pi-roam/v1";
+import { SignIns } from "@earendil-works/pi-roam/v1/server/sign-in";
+import { Browser, DESKTOP, ids, type PagePerson, type TestServer, testServer } from "@earendil-works/pi-roam/v1/testing";
+import { ExoApp } from "../../home/contract.ts";
+
+export const PLUGIN = fileURLToPath(new URL("../../", import.meta.url));
+
+/** A server with Exo; `dataDir`: the data an earlier, stopped server left. */
+export function startRoam(options: { readonly plugin?: string; readonly dataDir?: string } = {}): Promise<TestServer> {
+  const { plugin = PLUGIN, dataDir } = options;
+  return testServer({ plugins: [plugin], ...(dataDir === undefined ? {} : { dataDir }) }, context);
+}
+
+/** Sets Pi's Start app as an owner's Preferences does: through the setting's own owner-only tick. */
+export async function setStartApp(server: TestServer, owner: PagePerson, app: ViewId = ExoApp): Promise<void> {
+  const client = await server.client(owner, context);
+  await client.root(async (ctx) => {
+    const set = withTicks(await ctx.get(DefaultApp, {}), "set");
+    if (set === undefined) throw new Error(`${owner.name} may not set the Start app`);
+    await set.setApp({ app }, ctx);
+  }, context);
+}
+
+/** What one window shows. */
+export interface Shown {
+  readonly address: string;
+  /** The session of the surface in view. */
+  readonly session: string | null;
+  /** The sidebar's rows, in order. */
+  readonly sidebar: readonly { readonly name: string; readonly icon: string | null; readonly current: boolean }[];
+  /** What Exo says is wrong. */
+  readonly problem: string | null;
+  /** The line telling an owner Exo is not the Start app. */
+  readonly startAppNote: string | null;
+  /** Roam screens drawn at any moment since the window opened. */
+  readonly roamScreens: readonly string[];
+}
+
+/** The place and the session in the address of the surface a window shows (`/w/<pi>/<place>/<session>`). */
+export function placeAndSession({ address }: Shown): { readonly place: WorkspaceId; readonly session: SessionId } {
+  const [, , , place, session] = new URL(address, "http://pi").pathname.split("/");
+  if (place === undefined || session === undefined) throw new Error(`${address} is no surface's address`);
+  return { place: ids.workspace(place), session: sessionOf(ids.workspace(session)) };
+}
+
+const READ = `({
+  address: location.pathname + location.search,
+  session: document.querySelector("[data-exo-surface]")?.dataset.exoSurface ?? null,
+  sidebar: [...document.querySelectorAll("[data-exo-sidebar] [data-exo-row]")].filter((row) => row.checkVisibility()).map((row) => ({
+    name: row.innerText.trim(), icon: row.querySelector("[data-exo-icon] svg") === null ? null : row.querySelector("[data-exo-icon]").dataset.exoIcon,
+    current: row.getAttribute("aria-current") === "page" })),
+  problem: document.querySelector("[data-exo-problem]")?.innerText ?? null,
+  startAppNote: document.querySelector("[data-exo-start-app-note]")?.innerText ?? null,
+  roamScreens: window.exoRoamScreens ?? [],
+})`;
+
+/** Records, from the page's first moment, Roam's app chooser, coding view and transcript if one is ever drawn. */
+const WATCH = `(() => {
+  const screens = { "app chooser": "[data-app-tiles]", "coding view": "[data-coding-rail], [data-rail]", transcript: "[data-transcript], [data-composer]" };
+  const words = { "app chooser": "Craft an app", "not available": "Not available" };
+  const seen = window.exoRoamScreens = [];
+  const add = (name) => { if (!seen.includes(name)) seen.push(name); };
+  new MutationObserver(() => {
+    for (const [name, selector] of Object.entries(screens)) if (document.querySelector(selector) !== null) add(name);
+    const text = document.body?.innerText ?? "";
+    for (const [name, word] of Object.entries(words)) if (text.includes(word)) add(name);
+  }).observe(document, { subtree: true, childList: true, characterData: true });
+})()`;
+
+/** One browser window signed in as one person. */
+export class RoamWindow {
+  static readonly #open = new Set<RoamWindow>();
+  readonly browser: Browser;
+  readonly #origin: string;
+
+  private constructor(browser: Browser, origin: string) {
+    this.browser = browser;
+    this.#origin = origin;
+  }
+
+  static async signedIn(server: TestServer, as: PagePerson): Promise<RoamWindow> {
+    const { person, name } = as;
+    const { token } = await server.host.root(
+      async (ctx) => (await ctx.get(SignIns, {})).issue({ person, name, provider: "test", subject: person, label: "browser", kind: "browser" }, ctx),
+      context,
+    );
+    const browser = await Browser.start();
+    const origin = `http://127.0.0.1:${String(server.port)}`;
+    await browser.size(DESKTOP);
+    await browser.open(`${origin}/_pi-roam/signed-in`);
+    await browser.evaluate(`localStorage.setItem(${JSON.stringify(SIGN_IN_STORAGE)}, ${JSON.stringify(token)})`);
+    await browser.call("Page.addScriptToEvaluateOnNewDocument", { source: WATCH });
+    const window = new RoamWindow(browser, origin);
+    RoamWindow.#open.add(window);
+    return window;
+  }
+
+  open(path = "/"): Promise<void> {
+    return this.browser.open(`${this.#origin}${path}`);
+  }
+
+  read(): Promise<Shown> {
+    return this.browser.evaluate(READ);
+  }
+
+  /** What the window shows once a surface is in view at its own address, its row in the sidebar. */
+  async surface(): Promise<Shown> {
+    await this.browser.wait(`document.querySelector("[data-exo-surface]")?.checkVisibility() === true && location.pathname.startsWith("/w/") && document.querySelector("[data-exo-row]") !== null`);
+    return this.read();
+  }
+
+  /** What the window shows once Exo leaves what the address names to other apps. */
+  async cannotShow(): Promise<Shown> {
+    await this.browser.wait(`document.querySelector("[data-things-app-cannot-show]")?.checkVisibility() === true`);
+    return this.read();
+  }
+
+  /** What the window shows once Roam has nothing for this person at the address. */
+  async notAvailable(): Promise<Shown> {
+    await this.browser.wait(`document.body?.innerText.includes("Not available") === true`);
+    return this.read();
+  }
+
+  /** What the window shows once Exo says something is wrong. */
+  async problem(): Promise<Shown> {
+    await this.browser.wait(`document.querySelector("[data-exo-problem]")?.checkVisibility() === true`);
+    return this.read();
+  }
+
+  close(): Promise<void> {
+    RoamWindow.#open.delete(this);
+    return this.browser.close();
+  }
+
+  /** Closes every window still open: what a run that failed halfway leaves. */
+  static async closeAll(): Promise<void> {
+    await Promise.all([...RoamWindow.#open].map((window) => window.close()));
+  }
+}
+
+/** A copy of the plugin that stops halfway. */
+export interface StoppingCopy {
+  readonly dir: string;
+  /** Resolves once a server running the copy has come to its stop. */
+  stopped(): Promise<void>;
+  remove(): Promise<void>;
+}
+
+/**
+ * A copy of the plugin that stops for good just before `statement` of `file`: what a server that dies there leaves in
+ * its data. The product has no such switch, so the test edits a copy; a statement no longer there once is an error.
+ */
+export async function copyStoppingBefore(file: string, statement: string): Promise<StoppingCopy> {
+  const root = await realpath(await mkdtemp(join(tmpdir(), "exo-stops-")));
+  const dir = join(root, "roam-plugin-exosurface");
+  await cp(PLUGIN, dir, { recursive: true, filter: (source) => !/\/(node_modules|test|demo)$/u.test(source) });
+  await symlink(join(PLUGIN, "node_modules"), join(dir, "node_modules"), "dir");
+  const text = await readFile(join(dir, file), "utf8");
+  if (text.split(statement).length !== 2) throw new Error(`${file} holds ${JSON.stringify(statement)} ${String(text.split(statement).length - 1)} times, not once`);
+  // The server runs in this process, so the copy says it has stopped through a process event.
+  const event = `exo-stopped:${root}`;
+  const stopped = new Promise<void>((resolve) => process.once(event, resolve));
+  await writeFile(join(dir, file), text.replace(statement, () => `process.emit(${JSON.stringify(event)}); await new Promise(() => undefined);\n${statement}`));
+  return { dir, stopped: () => stopped, remove: () => rm(root, { recursive: true, force: true }) };
+}

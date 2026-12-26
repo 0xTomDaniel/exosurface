@@ -83,14 +83,12 @@
       ]
     },
     "plugins/roam-plugin-exosurface": {
-      // Until the first .tsx here.
-      "ignoreDependencies": [
-        "@types/react"
-      ],
-      // The facets Pi Roam finds by file name, the type every helper of theirs shares, and the editor's types that other lanes build on.
+      // The facets Pi Roam finds by file name, the type every helper of theirs shares, the editor's types that other lanes build on, and what demo/home starts.
       "entry": [
         "server.ts",
+        "web.tsx",
         "server-host.ts",
+        "demo/home.ts",
         "editor/blocks.ts",
         "editor/exo-on-surface.ts",
         "editor/surface-editor.ts",
