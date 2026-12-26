@@ -1,73 +1,83 @@
 // The live surface document (docs/adr/0008-one-live-page.md): the only authority for live work on a surface in Pi Roam.
-// It holds the blocks by stable ref, their order, Keep, the working revision, the operations taken and which versions
-// were recorded. It decides; its host saves. No host, store or screen is imported here.
+// It rules on every change of the blocks, their order, Keep, the working revision and the versions, and says which rows to
+// save. Its host reads and saves them, in one commit with the words. No host, store or screen is imported here.
 //
-// A block's words are not here. The host keeps each as a shared text, named by ref and slot ('' is the block's main
-// words), and saves a change of words in one commit with the change this module makes. So every function works on the
-// document it is given, in place: a refusal leaves it exactly as it was.
+// THE SAVED FORM is the types marked "Row" below, each in a row of its own as plain JSON, so that one typed batch writes
+// the same few rows however large the surface and its past are. It may gain fields; none may change or go.
 //
-// A block's type and value are opaque: refs, order, Keep, the revision and versions never read them. Two places know
-// types: `exoMayChange` (what Keep leaves open) and `COMPONENTS` (how a type is written into a version).
+// A block's words are not in it. The host keeps each as a shared text, named by ref and slot ('' is the block's main
+// words). A block's type and value are opaque: refs, order, Keep, the revision and operations never read them. Two places
+// know types: `exoMayChange` (what Keep leaves open) and `componentOf` (how a block is written into a version).
 import {checkPageMessages} from '../../../src/page-schema.ts';
 import {A2UI_VERSION} from '../../../src/page-messages.ts';
 import {EXO_CATALOG} from './exo-catalog.ts';
+import type {Ref} from '../../../../roam-plugin-exosurface/editor/blocks.ts';
+import type {Author, CauseId} from '../../../../roam-plugin-exosurface/editor/exo-on-surface.ts';
 
-export type Ref = string;
-/** Who acts, as the host authenticated them; never taken from what they send. */
-export interface Author {kind: 'person' | 'exo'; id: string}
 type Json = null | boolean | number | string | Json[] | {[key: string]: Json};
-/** What a new block starts as. `slots` names the texts it has: '' its main words, any other a cell or an input's words. */
-interface NewBlock {ref: Ref; type: string; value: Record<string, Json>; slots: string[]}
-export interface Block extends NewBlock {
-  keep: {what: 'words' | 'value'; by: Author} | null;
-  author: Author;
-  changedBy: Author;
-  /** The working revision of its last change. */
-  at: number;
-}
-/** One saved document: plain JSON, so a host can store it as it is. */
-export interface LiveDocument {
-  format: 1;
-  /** Advances once per accepted operation, live typing included; 0 is a surface nothing was written on. */
-  revision: number;
-  order: Ref[];
-  blocks: Record<Ref, Block>;
-  /** Removed blocks. Their refs are never used again. */
-  removed: Record<Ref, Block>;
-  /** Every operation taken, by author and id, so a repeat is known however late it comes. */
-  taken: Record<string, {revision: number; version: string | null}>;
-  versions: {id: string; revision: number}[];
-}
+interface Content {type: string; value: Record<string, Json>; /** The texts it has: '' its main words, `cell:<field>` and the like its others. */ slots: string[]}
+interface Beside {keep: {what: 'words' | 'value'; by: Author} | null; priority: 'high' | 'medium' | 'low' | null; /** The block it sits under; null at the top. */ parent: Ref | null}
+
+/** Row, one a surface: its working revision, +1 for each accepted operation and typed batch. */
+export interface Head {format: 1; revision: number}
+/** Row, one a live block. The order is a row of its own: every ref in reading order, a block before what is beneath it. */
+export interface Block extends Content, Beside {ref: Ref; author: Author; changedBy: Author; /** The revision of its last change. */ at: number; /** Its newest move and the newest by a different author: at most two, newest first. */ moves: {at: number; by: Author}[]}
+/** A block as it stood before a change: enough to put it back. `before` is the sibling that came after it. */
+interface Was extends Content, Beside {words: Record<string, string>; before: Ref | null; changedBy: Author; at: number}
+/**
+ * Row, one a block that is gone; its ref is never used again. `how` says why: someone removed it, its line was joined to
+ * another, or its group closed by itself. Only a 'removed' one is for a list of removed blocks. `root` is the block whose
+ * removal took it, `operation` the act, `by` and `time` who and when.
+ */
+interface RemovedRow {ref: Ref; how: 'removed' | 'joined' | 'closed'; was: Was; author: Author; by: Author; time: string; revision: number; cause: CauseId | null; operation: string; root: Ref}
+/**
+ * One block an operation changed: as it was before, null for one it made, and what of it changed, so that taking the act
+ * back leaves alone what someone else changed since. `slots` and `fields` name the texts and fields it changed.
+ */
+interface ChangedBlock {ref: Ref; was: Was | null; place: 'made' | 'moved' | 'removed' | null; slots: string[]; fields: string[]; keep: boolean; priority: boolean}
+/**
+ * Row, one an operation taken, by its author's kind and `authorId`, and its id. `seen` is the revision its author saw.
+ * `changed` has each block once, in the reading order before the act, then those it made in the order after it.
+ */
+export interface OperationRow {author: Author; id: string; time: string; seen: number; revision: number; /** The revision of the act this one took back. */ undoes: number | null; version: string | null; round: string | null; cause: CauseId | null; changed: ChangedBlock[]}
+/** Row, one a version: written once. The complete surface as an A2UI 1.0 snapshot in Exo's catalog; keeps are not in it. */
+interface VersionRow {id: string; revision: number; author: Author; time: string; messages: object[]}
+
+/** A surface in memory, as `readSurface` answers it. */
+export interface Surface {revision: number; order: Ref[]; blocks: ReadonlyMap<Ref, Block>}
 export type Edit =
   /** Exact words, once in the text now. The host changes them; this module rules whether the author may. */
   | {do: 'text'; ref: Ref; slot?: string; old: string; new: string}
   | {do: 'value'; ref: Ref; field: string; value: Json}
-  /** `before` null puts the block last. */
-  | {do: 'insert'; block: NewBlock; before: Ref | null}
+  /** Puts the block under `parent`, before its child `before`; null is the last place there. */
+  | {do: 'insert'; block: {ref: Ref} & Content; parent: Ref | null; before: Ref | null}
+  /** Removes the block and everything beneath it. */
   | {do: 'remove'; ref: Ref}
   | {do: 'keep'; ref: Ref; keep: 'words' | 'value' | null};
-/** All of `edits` or none. The author's side makes `id` and sends the same one on every retry. */
-export interface Operation {id: string; author: Author; edits: readonly Edit[]}
-interface Refusal {ok: false; code: 'kept' | 'gone' | 'place' | 'invalid'; say: string; revision: number}
-interface Taken {ok: true; revision: number; repeated: boolean}
-export type Outcome = Taken | Refusal;
-/** One immutable complete version: an A2UI 1.0 snapshot in Exo's catalog. Keeps are beside the document, never in it. */
-interface Version {id: string; revision: number; messages: object[]}
-/** `version` is null when this call recorded none: a repeat, or nothing changed since the version `id`. */
-export type Finished = (Taken & {id: string; version: Version | null}) | Refusal;
-
-export const emptyDocument = (): LiveDocument => ({format: 1, revision: 0, order: [], blocks: {}, removed: {}, taken: {}, versions: []});
+/** All of `edits` or none. The author's side makes `id` and sends the same one on every retry; the host gives `time`. */
+export interface Operation {id: string; author: Author; time: string; seen: number; undoes?: number; round?: string; cause?: CauseId; edits: readonly Edit[]}
+export interface Refusal {ok: false; code: 'kept' | 'gone' | 'place' | 'invalid'; say: string; revision: number}
+/** What an accepted operation saves: all of it in one commit, or none. `order` is null when it stays as it is. */
+interface Save {head: Head; order: Ref[] | null; blocks: Block[]; removed: RemovedRow[]; operation: OperationRow}
+/** `save` is null when the operation was taken before. */
+export type Outcome = {ok: true; revision: number; repeated: boolean; save: Save | null} | Refusal;
+/** `version` is null when the surface holds something whose final form cannot be written yet. */
+export type Finished = {ok: true; revision: number; repeated: boolean; version: string | null; save: {operation: OperationRow; version: VersionRow | null} | null} | Refusal;
+type Words = (ref: Ref, slot: string) => string;
 
 class Refused extends Error {
   readonly code: Refusal['code'];
   constructor(code: Refusal['code'], say: string) { super(say); this.code = code; }
 }
-/** A name safe as an object key and as an A2UI component id ('root' is the page's own). */
-const NAME = /^[a-zA-Z0-9_-]{1,80}$/;
+/** Names safe as an object key and as an A2UI component id ('root' is the page's own); a slot may have a prefix. */
+const NAME = /^[a-zA-Z0-9_-]{1,80}$/, SLOT = /^(?:[a-zA-Z0-9_-]{1,80}(?::[a-zA-Z0-9_-]{1,80})?)?$/;
 const RESERVED = new Set(['root', '__proto__', 'constructor', 'prototype']);
 const isName = (name: string) => NAME.test(name) && !RESERVED.has(name);
+const isSlot = (slot: string) => SLOT.test(slot) && !RESERVED.has(slot);
 const own = <T>(record: Record<string, T>, key: string): T | undefined => Object.hasOwn(record, key) ? record[key] : undefined;
-const same = (a: Author, b: Author) => a.kind === b.kind && a.id === b.id;
+/** Who an author is, whatever they are called now: a person who changes their name is the same author. */
+export const authorId = (author: Author): string => author.kind === 'person' ? author.person : author.session;
+const same = (a: Author, b: Author) => a.kind === b.kind && authorId(a) === authorId(b);
 
 /** The fields of a type that Exo may still change once its words are kept. Text has none. */
 const OPEN_UNDER_KEEP: Record<string, readonly string[]> = {};
@@ -78,141 +88,219 @@ export function exoMayChange(block: Pick<Block, 'type' | 'keep'> | undefined, fi
   return block.keep.what === 'words' && (own(OPEN_UNDER_KEEP, block.type) ?? []).includes(field);
 }
 
-function blockAt(document: LiveDocument, ref: Ref): Block {
-  const block = own(document.blocks, ref);
-  if (block === undefined) throw new Refused('gone', `The block ${ref} is not on this surface. Nothing was changed.`);
-  return block;
-}
+const gone = (ref: Ref) => new Refused('gone', `The block ${ref} is not on this surface. Nothing was changed.`);
 const kept = (ref: Ref, may: string) => new Refused('kept', `The block ${ref} is kept: ${may} Nothing was changed.`);
-function textAt(block: Block, slot: string) {
+function needText(block: Block, slot: string) {
   if (!block.slots.includes(slot)) throw new Refused('invalid', `The block ${block.ref} has no text ${JSON.stringify(slot)}. Nothing was changed.`);
 }
-
-function change(document: LiveDocument, author: Author, edit: Edit, revision: number): void {
-  const changed = (block: Block) => { block.changedBy = {...author}; block.at = revision; };
-  if (edit.do === 'insert') {
-    const {ref, type, value, slots} = edit.block;
-    if (!isName(ref) || !Object.keys(value).every(isName) || new Set(slots).size !== slots.length || !slots.every(slot => slot === '' || isName(slot)))
-      throw new Refused('invalid', `A new block's ref, fields and texts need plain names. Nothing was changed.`);
-    if (own(document.blocks, ref) !== undefined || own(document.removed, ref) !== undefined)
-      throw new Refused('invalid', `The ref ${ref} was used already on this surface; a new block needs a new one. Nothing was changed.`);
-    const at = edit.before === null ? document.order.length : document.order.indexOf(edit.before);
-    if (at < 0) throw new Refused('place', `The block ${String(edit.before)} is not on this surface, so nothing can go before it. Nothing was changed.`);
-    document.order.splice(at, 0, ref);
-    document.blocks[ref] = {ref, type, value, slots, keep: null, author: {...author}, changedBy: {...author}, at: revision};
-    return;
-  }
-  const block = blockAt(document, edit.ref), byExo = author.kind === 'exo';
-  switch (edit.do) {
-    case 'text':
-      textAt(block, edit.slot ?? '');
-      if (byExo && block.keep !== null) throw kept(edit.ref, 'only a person may change its words; you may comment on it.');
-      break;
-    case 'value':
-      if (!isName(edit.field)) throw new Refused('invalid', `${JSON.stringify(edit.field)} is no field name. Nothing was changed.`);
-      if (byExo && !exoMayChange(block, edit.field)) throw kept(edit.ref, `only a person may change its ${edit.field}; you may comment on it.`);
-      block.value[edit.field] = edit.value;
-      break;
-    case 'remove':
-      if (block.keep !== null) throw kept(edit.ref, byExo ? 'you may not remove it; you may comment on it.' : 'stop keeping it before you remove it.');
-      document.removed[edit.ref] = JSON.parse(JSON.stringify({...block, changedBy: author, at: revision})) as Block;
-      document.order.splice(document.order.indexOf(edit.ref), 1);
-      Reflect.deleteProperty(document.blocks, edit.ref);
-      return;
-    case 'keep':
-      if (byExo && block.keep !== null && !same(block.keep.by, author)) throw kept(edit.ref, 'a person kept it, so only a person may change that.');
-      block.keep = edit.keep === null ? null : {what: edit.keep, by: {...author}};
-  }
-  changed(block);
-}
-
-const receiptOf = (author: Author, id: string) => JSON.stringify([author.kind, author.id, id]);
-function decided<T>(document: LiveDocument, decide: () => T): T | Refusal {
+function decided<T>(revision: number, decide: () => T): T | Refusal {
   try { return decide(); } catch (error) {
     if (!(error instanceof Refused)) throw error;
-    return {ok: false, code: error.code, say: error.message, revision: document.revision};
+    return {ok: false, code: error.code, say: error.message, revision};
   }
 }
 
-/** Takes `operation` whole, once, or refuses it. */
-export function apply(document: LiveDocument, operation: Operation): Outcome {
-  const receipt = receiptOf(operation.author, operation.id), before = own(document.taken, receipt);
-  if (before !== undefined) return {ok: true, revision: before.revision, repeated: true};
-  return decided(document, () => {
-    if (operation.edits.length === 0) throw new Refused('invalid', 'An operation needs an edit. Nothing was changed.');
-    const revision = document.revision + 1;
-    const run = (on: LiveDocument) => { for (const edit of operation.edits) change(on, operation.author, edit, revision); };
-    // On a copy first: a refusal of the last edit must not leave the first one behind.
-    run(JSON.parse(JSON.stringify(document)) as LiveDocument);
-    run(document);
-    document.revision = revision;
-    document.taken[receipt] = {revision, version: null};
-    return {ok: true, revision, repeated: false};
-  });
-}
+/** One operation being worked out: the surface as its edits leave it so far. The surface it began on stays as it was. */
+class Working {
+  readonly order: Ref[];
+  readonly blocks: Map<Ref, Block>;
+  readonly removed: RemovedRow[] = [];
+  readonly #surface: Surface;
+  readonly #operation: Operation;
+  readonly #used: (ref: Ref) => boolean;
+  readonly #words: Words;
+  readonly #changed = new Map<Ref, ChangedBlock>();
+  constructor(surface: Surface, operation: Operation, used: (ref: Ref) => boolean, words: Words) {
+    this.#surface = surface; this.#operation = operation; this.#used = used; this.#words = words;
+    this.order = [...surface.order];
+    this.blocks = new Map(surface.blocks);
+  }
+  get changed(): ChangedBlock[] {
+    return [...this.#surface.order, ...this.order.filter(ref => !this.#surface.blocks.has(ref))].flatMap(ref => this.#changed.get(ref) ?? []);
+  }
 
-/** Takes one accepted batch of a person's typing. The host's text knows a repeated batch, so it calls this once for each. */
-export function typed(document: LiveDocument, author: Author, ref: Ref, slot: string): Outcome {
-  return decided(document, () => {
-    change(document, author, {do: 'text', ref, slot, old: '', new: ''}, document.revision + 1);
-    return {ok: true, revision: ++document.revision, repeated: false};
-  });
-}
-
-/** How each type is written into a version, from its block and its words by slot. */
-const COMPONENTS: Record<string, (block: Block, words: (slot: string) => string) => object> = {
-  text: (block, words) => ({id: block.ref, component: 'Text', text: words('')}),
-};
-
-/** Records the finished change `done.id`: one version of the surface now, or none when nothing changed since the last. */
-export function finish(document: LiveDocument, done: {id: string; author: Author; surface: string}, words: (ref: Ref, slot: string) => string): Finished {
-  const receipt = receiptOf(done.author, done.id), before = own(document.taken, receipt), {revision} = document;
-  if (before !== undefined && before.version !== null) return {ok: true, revision: before.revision, repeated: true, id: before.version, version: null};
-  return decided(document, () => {
-    if (before !== undefined) throw new Refused('invalid', `The id ${done.id} was used for another act. Nothing was recorded.`);
-    const last = document.versions.at(-1);
-    if (last?.revision === revision) {
-      document.taken[receipt] = {revision, version: last.id};
-      return {ok: true, revision, repeated: false, id: last.id, version: null};
+  at(ref: Ref): Block {
+    const block = this.blocks.get(ref);
+    if (block === undefined) throw gone(ref);
+    return block;
+  }
+  /** `block` changed as `next` says, its state before the operation noted. */
+  #put(block: Block, next: Partial<Block>, what: Partial<Pick<ChangedBlock, 'keep' | 'priority'>> & {slot?: string; field?: string}) {
+    const noted = this.#note(block.ref);
+    noted.keep ||= what.keep ?? false;
+    noted.priority ||= what.priority ?? false;
+    if (what.slot !== undefined && !noted.slots.includes(what.slot)) noted.slots.push(what.slot);
+    if (what.field !== undefined && !noted.fields.includes(what.field)) noted.fields.push(what.field);
+    this.blocks.set(block.ref, {...block, ...next, changedBy: this.#operation.author, at: this.#surface.revision + 1});
+  }
+  #note(ref: Ref): ChangedBlock {
+    const noted = this.#changed.get(ref);
+    if (noted !== undefined) return noted;
+    const block = this.#surface.blocks.get(ref);
+    let was: Was | null = null;
+    if (block !== undefined) {
+      const {type, value, slots, keep, priority, parent, changedBy, at} = block, {order, blocks} = this.#surface;
+      const next = order[endOf(order, blocks, order.indexOf(ref))];
+      was = {type, value, slots, words: Object.fromEntries(slots.map(slot => [slot, this.#words(ref, slot)])), keep, priority, parent, before: next !== undefined && blocks.get(next)?.parent === parent ? next : null, changedBy, at};
     }
-    const components = document.order.map(ref => {
-      const block = blockAt(document, ref), component = own(COMPONENTS, block.type);
-      if (component === undefined) throw new Refused('invalid', `A version cannot hold a block of type ${block.type} yet (${ref}). Nothing was recorded.`);
-      return component(block, slot => words(ref, slot));
-    });
+    const entry: ChangedBlock = {ref, was, place: was === null ? 'made' : null, slots: [], fields: [], keep: false, priority: false};
+    this.#changed.set(ref, entry);
+    return entry;
+  }
+
+  run(edit: Edit): void {
+    const {author} = this.#operation, byExo = author.kind === 'exo';
+    if (edit.do === 'insert') { this.#insert(edit); return; }
+    const block = this.at(edit.ref);
+    switch (edit.do) {
+      case 'text':
+        needText(block, edit.slot ?? '');
+        if (byExo && block.keep !== null) throw kept(edit.ref, 'only a person may change its words; you may comment on it.');
+        this.#put(block, {}, {slot: edit.slot ?? ''});
+        break;
+      case 'value':
+        if (!isName(edit.field)) throw new Refused('invalid', `${JSON.stringify(edit.field)} is no field name. Nothing was changed.`);
+        if (byExo && !exoMayChange(block, edit.field)) throw kept(edit.ref, `only a person may change its ${edit.field}; you may comment on it.`);
+        this.#put(block, {value: {...block.value, [edit.field]: edit.value}}, {field: edit.field});
+        break;
+      case 'keep':
+        if (byExo && block.keep !== null && !same(block.keep.by, author)) throw kept(edit.ref, 'a person kept it, so only a person may change that.');
+        this.#put(block, {keep: edit.keep === null ? null : {what: edit.keep, by: author}}, {keep: true});
+        break;
+      case 'remove': this.#remove(edit.ref);
+    }
+  }
+  #insert({block: {ref, type, value, slots}, parent, before}: Extract<Edit, {do: 'insert'}>) {
+    if (!isName(ref) || !Object.keys(value).every(isName) || new Set(slots).size !== slots.length || !slots.every(isSlot))
+      throw new Refused('invalid', `A new block's ref, fields and texts need plain names. Nothing was changed.`);
+    if (this.blocks.has(ref) || this.#surface.blocks.has(ref) || this.#used(ref))
+      throw new Refused('invalid', `The ref ${ref} was used already on this surface; a new block needs a new one. Nothing was changed.`);
+    if (parent !== null) this.at(parent);
+    if (before !== null && this.blocks.get(before)?.parent !== parent)
+      throw new Refused('place', `The block ${before} is not in that place, so nothing can go before it there. Nothing was changed.`);
+    const at = before !== null ? this.order.indexOf(before) : parent !== null ? endOf(this.order, this.blocks, this.order.indexOf(parent)) : this.order.length;
+    const {author} = this.#operation;
+    this.order.splice(at, 0, ref);
+    this.blocks.set(ref, {ref, type, value, slots, parent, priority: null, keep: null, author, changedBy: author, at: this.#surface.revision + 1, moves: []});
+    this.#note(ref);
+  }
+  #remove(root: Ref) {
+    const {author, id, time, cause} = this.#operation, at = this.order.indexOf(root), refs = this.order.slice(at, endOf(this.order, this.blocks, at));
+    const held = refs.find(ref => this.at(ref).keep !== null);
+    if (held !== undefined) throw kept(held, author.kind === 'exo' ? 'you may not remove it; you may comment on it.' : 'stop keeping it before you remove it.');
+    for (const ref of refs) {
+      const noted = this.#note(ref), {was} = noted;
+      noted.place = 'removed';
+      if (was === null) throw new Refused('invalid', `The block ${ref} is new in this operation, which cannot remove it too. Nothing was changed.`);
+      this.removed.push({ref, how: 'removed', was, author: this.at(ref).author, by: author, time, revision: this.#surface.revision + 1, cause: cause ?? null, operation: id, root});
+      this.blocks.delete(ref);
+    }
+    this.order.splice(at, refs.length);
+  }
+}
+/** Where what is beneath the block at `at` ends in the reading order. */
+function endOf(order: readonly Ref[], blocks: ReadonlyMap<Ref, Block>, at: number): number {
+  const within = new Set<Ref | null | undefined>([order[at]]);
+  let end = at + 1;
+  for (let ref = order[end]; ref !== undefined && within.has(blocks.get(ref)?.parent); ref = order[++end]) within.add(ref);
+  return end;
+}
+
+/**
+ * Takes `operation` whole, once, or refuses it. `known.before` is the row of the same author and id, `known.used` whether
+ * a removed block had a ref. `words` is asked for each text of every block it changes, as the text is in this same save.
+ */
+export function apply(surface: Surface, operation: Operation, known: {before: OperationRow | null; used: (ref: Ref) => boolean}, words: Words): Outcome {
+  if (known.before !== null) return {ok: true, revision: known.before.revision, repeated: true, save: null};
+  return decided(surface.revision, () => {
+    if (operation.edits.length === 0) throw new Refused('invalid', 'An operation needs an edit. Nothing was changed.');
+    const working = new Working(surface, operation, known.used, words), {id, author, time, seen, undoes, round, cause} = operation;
+    for (const edit of operation.edits) working.run(edit);
+    const revision = surface.revision + 1, {order, blocks, removed, changed} = working;
+    return {ok: true, revision, repeated: false, save: {
+      head: {format: 1, revision},
+      order: order.length === surface.order.length && order.every((ref, n) => ref === surface.order[n]) ? null : order,
+      blocks: [...blocks.values()].filter(block => surface.blocks.get(block.ref) !== block),
+      removed,
+      operation: {author, id, time, seen, revision, undoes: undoes ?? null, version: null, round: round ?? null, cause: cause ?? null, changed},
+    }};
+  });
+}
+
+/** Takes one accepted batch of typing in `block`'s text `slot`, and saves two rows. The host's text knows a repeated batch, so it asks once for each. */
+export function typed(revision: number, block: Block | undefined, author: Author, {ref, slot}: {ref: Ref; slot: string}): {ok: true; head: Head; block: Block} | Refusal {
+  return decided(revision, () => {
+    if (block === undefined) throw gone(ref);
+    needText(block, slot);
+    if (author.kind === 'exo' && block.keep !== null) throw kept(ref, 'only a person may change its words; you may comment on it.');
+    return {ok: true, head: {format: 1, revision: revision + 1}, block: {...block, changedBy: author, at: revision + 1}};
+  });
+}
+
+/** How a block is written into a version; undefined while its kind has no final form yet. Plain text at the top has one. */
+function componentOf({ref, type, value, slots, parent}: Block, words: Words): object | undefined {
+  const plain = type === 'text' && value['as'] === 'plain' && Object.keys(value).length === 1 && slots.join() === '' && parent === null;
+  return plain ? {id: ref, component: 'Text', text: words(ref, '')} : undefined;
+}
+
+/** Records the finished change `done.id`: one version of the surface now, or none when it has one or cannot have one yet. */
+export function finish(surface: Surface, done: {id: string; author: Author; time: string; surface: string}, known: {before: OperationRow | null; recorded: (version: string) => boolean}, words: Words): Finished {
+  const {revision, order, blocks} = surface, {id, author, time} = done;
+  if (known.before !== null) return {ok: true, revision: known.before.revision, repeated: true, version: known.before.version, save: null};
+  return decided(revision, () => {
+    // A revision has one version at most, so its number names it. To everyone else the id is opaque.
+    const name = `v${String(revision)}`;
+    const answer = (version: string | null, row: VersionRow | null): Finished =>
+      ({ok: true, revision, repeated: false, version, save: {operation: {author, id, time, seen: revision, revision, undoes: null, version, round: null, cause: null, changed: []}, version: row}});
+    if (known.recorded(name)) return answer(name, null);
+    const components = order.map(ref => { const block = blocks.get(ref); return block && componentOf(block, words); });
+    if (components.includes(undefined)) return answer(null, null);
     const messages = [
       {version: A2UI_VERSION, createSurface: {surfaceId: done.surface, catalogId: EXO_CATALOG}},
-      {version: A2UI_VERSION, updateComponents: {surfaceId: done.surface, components: [{id: 'root', component: 'Column', children: [...document.order]}, ...components]}},
+      {version: A2UI_VERSION, updateComponents: {surfaceId: done.surface, components: [{id: 'root', component: 'Column', children: [...order]}, ...components.flatMap(component => component ?? [])]}},
       {version: A2UI_VERSION, updateDataModel: {surfaceId: done.surface, path: '/', value: {}}},
     ];
     try { checkPageMessages(messages); } catch (error) { throw new Refused('invalid', error instanceof Error ? error.message : String(error)); }
-    const id = `v${String(document.versions.length + 1)}`;
-    document.versions.push({id, revision});
-    document.taken[receipt] = {revision, version: id};
-    return {ok: true, revision, repeated: false, id, version: {id, revision, messages}};
+    return answer(name, {id: name, revision, author, time, messages});
   });
 }
 
 const isRecord = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null && !Array.isArray(value);
-const isCount = (value: unknown): value is number => Number.isSafeInteger(value) && Number(value) >= 0;
-/** What is wrong with a stored document, or null. */
-function wrong(raw: unknown): string | null {
-  if (!isRecord(raw) || raw['format'] !== 1) return 'its format is not one this version reads';
-  const {revision, order, blocks, removed, taken, versions} = raw;
-  if (!isCount(revision)) return 'its revision is no whole number';
-  if (!isRecord(blocks) || !isRecord(removed) || !isRecord(taken) || !Array.isArray(versions)) return 'a part of it is missing';
-  if (!Array.isArray(order) || new Set(order).size !== order.length) return 'its order names a block twice or is missing';
-  for (const ref of order) if (typeof ref !== 'string' || !Object.hasOwn(blocks, ref)) return `its order names ${String(ref)}, which it does not hold`;
-  for (const [ref, block] of [...Object.entries(blocks), ...Object.entries(removed)])
-    if (!isRecord(block) || block['ref'] !== ref || typeof block['type'] !== 'string' || !isRecord(block['value']) || !Array.isArray(block['slots']) || !(block['keep'] === null || isRecord(block['keep']))) return `the block ${ref} is not whole`;
-  const lost = Object.keys(blocks).find(ref => !order.includes(ref));
-  if (lost !== undefined) return `the block ${lost} has no place in its order`;
-  for (const version of versions) if (!isRecord(version) || typeof version['id'] !== 'string' || !isCount(version['revision'])) return 'its list of versions is not whole';
-  return null;
+const isBlock = (row: unknown): row is Block => isRecord(row) && typeof row['ref'] === 'string' && typeof row['type'] === 'string' && isRecord(row['value'])
+  && Array.isArray(row['slots']) && row['slots'].every(slot => typeof slot === 'string') && (row['parent'] === null || typeof row['parent'] === 'string')
+  && (row['keep'] === null || isRecord(row['keep'])) && isRecord(row['author']) && isRecord(row['changedBy']) && Array.isArray(row['moves']);
+type Read<T> = T | {ok: false; reason: string};
+const unreadable = (reason: string) => ({ok: false as const, reason: `This surface's saved work cannot be read: ${reason}.`});
+/** The working revision in a saved head row; undefined is no row, a surface nothing was written on. */
+function readHead(head: unknown): Read<{ok: true; revision: number}> {
+  if (head === undefined) return {ok: true, revision: 0};
+  if (!isRecord(head) || head['format'] !== 1) return unreadable('its format is not one this version reads');
+  const {revision} = head;
+  return typeof revision === 'number' && Number.isSafeInteger(revision) && revision > 0 ? {ok: true, revision} : unreadable('its revision is no whole number');
 }
-/** A saved document read back. `undefined` is nothing saved yet: an empty surface. Anything else that is not whole is an error. */
-export function readDocument(raw: unknown): {ok: true; document: LiveDocument} | {ok: false; reason: string} {
-  if (raw === undefined) return {ok: true, document: emptyDocument()};
-  const reason = wrong(raw);
-  return reason === null ? {ok: true, document: raw as LiveDocument} : {ok: false, reason: `This surface's saved work cannot be read: ${reason}.`};
+function readBlock(row: unknown): Read<{ok: true; block: Block}> {
+  return isBlock(row) ? {ok: true, block: row} : unreadable(`the block ${isRecord(row) ? String(row['ref']) : 'in one row'} is not whole`);
+}
+/** The saved rows read back. Nothing saved yet is an empty surface at revision 0; anything else that is not whole is an error. */
+export function readSurface(rows: {head: unknown; order: unknown; blocks: readonly unknown[]}): Read<{ok: true; surface: Surface}> {
+  const head = readHead(rows.head), {order} = rows, blocks = new Map<Ref, Block>();
+  if (!head.ok) return head;
+  if (rows.head === undefined && rows.blocks.length > 0) return unreadable('it has blocks but no format');
+  for (const row of rows.blocks) {
+    const read = readBlock(row);
+    if (!read.ok) return read;
+    blocks.set(read.block.ref, read.block);
+  }
+  if (!Array.isArray(order) || new Set(order).size !== order.length) return unreadable('its order names a block twice or is missing');
+  const seen = new Set<unknown>([null]), refs: Ref[] = [];
+  for (const ref of order as unknown[]) {
+    const block = typeof ref === 'string' ? blocks.get(ref) : undefined;
+    if (block === undefined) return unreadable(`its order names ${String(ref)}, which it does not hold`);
+    // A block follows the one it is under, so walking up from any block ends.
+    if (!seen.has(block.parent)) return unreadable(`its order puts ${block.ref} before the block it is under`);
+    seen.add(ref); refs.push(block.ref);
+  }
+  const lost = [...blocks.keys()].find(ref => !seen.has(ref));
+  if (lost !== undefined) return unreadable(`the block ${lost} has no place in its order`);
+  return {ok: true, surface: {revision: head.revision, order: refs, blocks}};
 }
