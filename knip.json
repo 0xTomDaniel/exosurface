@@ -83,9 +83,9 @@
       ]
     },
     "plugins/roam-plugin-exosurface": {
-      // Until the first .tsx here.
+      // Until the editor's own screen mounts it in demo/.
       "ignoreDependencies": [
-        "@types/react"
+        "react-dom"
       ],
       // The facets Pi Roam finds by file name, the type every helper of theirs shares, and the editor's types that other lanes build on.
       "entry": [
@@ -94,7 +94,8 @@
         "editor/blocks.ts",
         "editor/exo-on-surface.ts",
         "editor/surface-editor.ts",
-        "test/**/*.test.ts"
+        "test/**/*.test.ts",
+        "test/react-screen/{server.ts,web.tsx}"
       ],
       "project": [
         "**/*.ts",
