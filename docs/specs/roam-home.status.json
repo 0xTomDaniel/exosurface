@@ -6,8 +6,8 @@
     "acceptance-first": {
       "status": "built",
       "pr": 458,
-      "record": "20261227T130730Z-0b4601f9",
-      "commit": "3de90f346bc65faea5fe3ee79bad8a5b600f71c8",
+      "record": "20261227T165856Z-c97b62ac",
+      "commit": "fb16c16b0a42a3ffbde3fa85c12637fe7e12c1e3",
       "tests": [
         "plugins/roam-plugin-exosurface/test/home.test.ts",
         "plugins/roam-plugin-exosurface/test/home-recovery.test.ts"
@@ -20,8 +20,8 @@
     "acceptance-list": {
       "status": "built",
       "pr": 458,
-      "record": "20261227T130730Z-512f97e3",
-      "commit": "3de90f346bc65faea5fe3ee79bad8a5b600f71c8",
+      "record": "20261227T165857Z-1aeaee64",
+      "commit": "fb16c16b0a42a3ffbde3fa85c12637fe7e12c1e3",
       "tests": [
         "plugins/roam-plugin-exosurface/test/navigation.test.ts"
       ]
@@ -37,8 +37,8 @@
     "acceptance-working": {
       "status": "built",
       "pr": 458,
-      "record": "20261227T130730Z-a01752fd",
-      "commit": "3de90f346bc65faea5fe3ee79bad8a5b600f71c8",
+      "record": "20261227T165857Z-6077e221",
+      "commit": "fb16c16b0a42a3ffbde3fa85c12637fe7e12c1e3",
       "tests": [
         "plugins/roam-plugin-exosurface/test/working.test.ts"
       ]
@@ -46,8 +46,8 @@
     "acceptance-finished": {
       "status": "built",
       "pr": 458,
-      "record": "20261227T130730Z-e41a0010",
-      "commit": "3de90f346bc65faea5fe3ee79bad8a5b600f71c8",
+      "record": "20261227T165857Z-a7b9f2ac",
+      "commit": "fb16c16b0a42a3ffbde3fa85c12637fe7e12c1e3",
       "tests": [
         "plugins/roam-plugin-exosurface/test/working.test.ts"
       ]
@@ -57,8 +57,13 @@
       "pr": null
     },
     "acceptance-refused": {
-      "status": "planned",
-      "pr": null
+      "status": "built",
+      "pr": 493,
+      "record": "20261227T165856Z-5922af59",
+      "commit": "fb16c16b0a42a3ffbde3fa85c12637fe7e12c1e3",
+      "tests": [
+        "plugins/roam-plugin-exosurface/test/new-surface.test.ts"
+      ]
     },
     "acceptance-name": {
       "status": "planned",
