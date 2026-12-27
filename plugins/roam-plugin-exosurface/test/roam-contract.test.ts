@@ -9,7 +9,7 @@ import { BACKGROUND_CONTEXT as context, defineFacet, editor, plugin, viewer } fr
 import { documentSource, type TextStoreHandle, thingServer } from "@earendil-works/pi-roam/v1/server";
 import { AgentKind, SessionWorkspace } from "@earendil-works/pi-roam/v1/sessions";
 import { builtInPlugin, kindServer, pluginFacet } from "@earendil-works/pi-roam/v1/testing";
-import { isForgottenMark, runStep, tellingWords, whenRemoved, wordsAfter } from "../surface-text.ts";
+import { isForgottenMark, lending, runStep, tellingWords, whenRemoved, wordsAfter } from "../surface-text.ts";
 import { openSurface } from "../demo/surface-page.ts";
 import { insert } from "./every-kind.ts";
 
@@ -56,12 +56,15 @@ void it("a text is served only with a kind its plugin serves: for another, every
 
 void it("a source is told its thing and store alone; any name passes for a thing; each server edit after an empty one is one step of words", async () => {
   const told: string[][] = [];
+  const making: Parameters<typeof lending>[1] = {};
+  const lent: boolean[] = [];
   const things: string[] = [];
   const steps: string[] = [];
   let fail = false;
   const Text = probe.textServer(Kind, Line, {
     source: (args) => {
       told.push(Object.keys(args).sort());
+      lent.push(making.self !== undefined);
       things.push(args.thing);
       const change: TextStoreHandle["change"] = (fn, ctx) =>
         args.store.change((log, snapshot) => {
@@ -77,7 +80,9 @@ void it("a source is told its thing and store alone; any name passes for a thing
     },
   });
   const server = defineFacet((host) => {
-    thingServer(host, Kind, {
+    // `lending` copies the host's own members: one that moved to its prototype would be missing.
+    assert.equal(Object.getPrototypeOf(host), Object.prototype);
+    thingServer(lending(host, making), Kind, {
       texts: [Text],
       implement: ({ thing, caller, self }) => Text.at(self, thing, caller).members,
     });
@@ -120,6 +125,7 @@ void it("a source is told its thing and store alone; any name passes for a thing
       assert.deepEqual([await during(set("three")), await during(set("three")), (await read()).text], [[...JOINED, "words"], [...JOINED, "empty"], "three"], "a whole text is one step, also when it is there already");
     }, context, { principal: ann });
     assert.deepEqual([[...new Set(told.map(String))], [...new Set(things)]], [["store,thing"], [name]]);
+    assert.deepEqual([[...new Set(lent)], making.self], [[true], undefined], "a source is asked while its text's own object is made");
   } finally {
     await kind.close();
   }

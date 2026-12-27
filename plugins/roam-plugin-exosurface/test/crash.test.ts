@@ -10,7 +10,7 @@ import { fileURLToPath } from "node:url";
 import { BACKGROUND_CONTEXT as context, type SessionId } from "@earendil-works/pi-roam/v1";
 import { looksOf, there } from "./looks.ts";
 import { gone } from "./removal.ts";
-import { notesOf, ownPlacesOf } from "./stored.ts";
+import { holdTexts, notesOf, ownPlacesOf } from "./stored.ts";
 import { clientOf, personAt, startServer, WITH_CALLER } from "./support.ts";
 
 const CHILD = fileURLToPath(new URL("./crash-child.ts", import.meta.url));
@@ -91,6 +91,20 @@ void it("rule: a server killed half way through a deleted session's removal has 
   await killed("stop-forgetting", async (dataDir, surface) => {
     const left = ownPlacesOf(dataDir, surface);
     assert.deepEqual(["blocks", "heads", "open-pages", "test-notes", "texts", "words-log"].filter((name) => !left.includes(name)), []);
+    const server = await startServer({ dataDir, facets: WITH_CALLER });
+    try {
+      await gone(server, surface);
+    } finally {
+      await server.close(context);
+    }
+  });
+});
+
+void it("rule: a server killed when a deleted session's rows are gone and its texts are not: the next one takes the texts away too", async () => {
+  await killed("stop-rows-gone", async (dataDir, surface) => {
+    const left = ownPlacesOf(dataDir, surface);
+    assert.deepEqual(["blocks", "heads", "texts", "words-log"].filter((name) => left.includes(name)), ["words-log"]);
+    holdTexts(dataDir, surface, false);
     const server = await startServer({ dataDir, facets: WITH_CALLER });
     try {
       await gone(server, surface);

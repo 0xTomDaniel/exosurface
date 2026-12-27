@@ -1,0 +1,105 @@
+// Which place is whose, which session in it is Home, and how far the person's last New surface has come. Server code of this plugin only: it checks no caller.
+import { bool, eq, method, nul, obj, opt, PersonId, queries, query, SessionId, type Static, str, WorkspaceId } from "@earendil-works/pi-roam/v1";
+import { surfacesPlugin } from "../plugin.ts";
+import type { ServerHost } from "../server-host.ts";
+
+const Rows = surfacesPlugin.table("places", {
+  version: 1,
+  columns: {
+    person: PersonId,
+    place: WorkspaceId,
+    /** The place was seen to exist: from then on one that is gone is lost, not one still to make. */
+    made: bool(),
+    home: opt(SessionId),
+  },
+  key: ["person"],
+  indexes: { by_place: ["place", "person"] },
+});
+
+const PlaceRow = obj({ person: PersonId, place: WorkspaceId, made: bool(), home: opt(SessionId) });
+export type PlaceRow = Static<typeof PlaceRow>;
+
+const Acts = surfacesPlugin.table("acts", {
+  version: 1,
+  columns: {
+    person: PersonId,
+    /** One press's id. */
+    act: str(),
+    /** An id minted just before the making, no session's: what it makes is newer. */
+    after: str(),
+    /** What it made, once known, until that is deleted for good. */
+    session: opt(SessionId),
+    /** The act is over: a window of the person's has shown what it made, or that was deleted. The next press is a new act. */
+    opened: bool(),
+  },
+  key: ["person"],
+});
+
+const ActRow = obj({ person: PersonId, act: str(), after: str(), session: opt(SessionId), opened: bool() });
+export type ActRow = Static<typeof ActRow>;
+
+export const PlaceStore = surfacesPlugin.local("place-store", {
+  version: 1,
+  params: {},
+  members: {
+    places: queries(PlaceRow, { ofPerson: obj({ person: PersonId }), at: obj({ place: WorkspaceId }) }),
+    /**
+     * Saves how far a person's place has come and gives what is then recorded: a Home once recorded, and a place once
+     * seen to exist, are never replaced, so a making that comes second goes on with the first one's.
+     */
+    save: method(PlaceRow, PlaceRow),
+    /** Each person's last New surface. */
+    acts: queries(ActRow, { ofPerson: obj({ person: PersonId }) }),
+    saveAct: method(ActRow, nul()),
+    forgetAct: method(obj({ person: PersonId }), nul()),
+    /** Marks the person's last act opened, if `session` is what it made. */
+    openedAct: method(obj({ person: PersonId, session: SessionId }), nul()),
+    /** Ends the act that made `session`, deleted for good, and keeps nothing of the session. Again, it changes nothing. */
+    forget: method(obj({ session: SessionId }), nul()),
+  },
+});
+
+export function servePlaceStore(host: ServerHost): void {
+  host.serve(PlaceStore, (_params, self) => {
+    const rows = self.table(Rows);
+    const acts = self.table(Acts);
+    return {
+      places: self.queries(
+        rows,
+        { map: (row) => row },
+        {
+          ofPerson: ({ person }: { person: PersonId }) => query(Rows).where((row) => eq(row.person, person)),
+          at: ({ place }: { place: WorkspaceId }) => query(Rows).where((row) => eq(row.place, place)),
+        },
+      ),
+      save: (row, ctx) =>
+        self.tx(async (tx) => {
+          const recorded = await tx.get(rows, { person: row.person });
+          if (recorded?.home !== undefined || (recorded?.made === true && recorded.place !== row.place)) return recorded;
+          tx.put(rows, row);
+          return row;
+        }, ctx),
+      acts: self.queries(acts, { map: (row) => row }, { ofPerson: ({ person }: { person: PersonId }) => query(Acts).where((row) => eq(row.person, person)) }),
+      saveAct: (row, ctx) =>
+        self.tx((tx) => {
+          tx.put(acts, row);
+          return Promise.resolve(null);
+        }, ctx),
+      forgetAct: (key, ctx) =>
+        self.tx((tx) => {
+          tx.delete(acts, key);
+          return Promise.resolve(null);
+        }, ctx),
+      openedAct: ({ person, session }, ctx) =>
+        self.tx(async (tx) => {
+          if ((await tx.get(acts, { person }))?.session === session) tx.update(acts, { person }, { opened: true });
+          return null;
+        }, ctx),
+      forget: ({ session }, ctx) =>
+        self.tx(async (tx) => {
+          for await (const { person, act, after } of tx.rows(acts, query(Acts).where((row) => eq(row.session, session)))) tx.put(acts, { person, act, after, opened: true });
+          return null;
+        }, ctx),
+    };
+  });
+}

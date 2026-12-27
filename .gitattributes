@@ -11,12 +11,19 @@ plugins/roam-plugin-exosurface/demo/comments shell
 plugins/roam-plugin-exosurface/demo/surface shell
 plugins/roam-plugin-exosurface/demo/section shell
 plugins/roam-plugin-exosurface/demo/changed shell
+plugins/roam-plugin-exosurface/demo/follow shell
 plugins/roam-plugin-exosurface/demo/cleanup shell
+plugins/roam-plugin-exosurface/demo/insert shell
 plugins/roam-plugin-exosurface/demo/keep shell
+plugins/roam-plugin-exosurface/demo/moves shell
 plugins/roam-plugin-exosurface/demo/turn shell
 plugins/roam-plugin-exosurface/demo/in-own-root shell
 plugins/roam-plugin-exosurface/demo/editor shell
 plugins/roam-plugin-exosurface/demo/steady-chromium shell
+plugins/roam-plugin-exosurface/demo/home shell
+plugins/roam-plugin-exosurface/demo/navigation shell
+plugins/roam-plugin-exosurface/demo/new-surface shell
+plugins/roam-plugin-exosurface/demo/working shell
 .agents/skills/verify-app/scripts/verify-app shell
 
 # Generator-owned lock data; scc otherwise reports the .lock extension as Unknown.

@@ -29,6 +29,8 @@ void it("rule: after a refused save every surface is read on, the open page is t
   assert.deepEqual([await words(mine), await words(others)], [["museum"], ["museum"]]);
   await assert.rejects(typist.send(batch), /words refused/);
   await assert.rejects(mine.act({ do: "text", ref: "a", old: "museum", new: "castle" }), /words refused/);
+  assert.equal(await mine.version("none"), null, "a version is looked for as before");
+  await assert.rejects(typist.send(batch), /words refused/);
   refuseWords(server.dataDir, false);
   assert.deepEqual(await typist.send(batch), { kind: "applied" });
   assert.deepEqual(await typist.type("sharp "), { kind: "applied" });

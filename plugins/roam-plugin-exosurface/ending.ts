@@ -13,6 +13,7 @@ import { drawnInput } from "@earendil-works/pi-roam/v1/harness";
 import {
   type AssistantMessage,
   chord,
+  type ConversationId,
   defineExtension,
   defineTask,
   type EntryId,
@@ -23,7 +24,9 @@ import {
   type HookApi,
   hookTask,
   LiveDoc,
+  type TaskId,
   type ToolExecutionApi,
+  type Tx,
   UserEntry,
   type YieldDecision,
 } from "@earendil-works/pi-roam/v1/worker";
@@ -36,16 +39,66 @@ const CORRECTION = "Error: the person did not get that answer. Answer only on th
 
 /** What Exo's turns end with, for every conversation of `session`. */
 export function endingExtension(session: () => SessionId): Extension {
-  const Settle = tellingTask("ending", session, (acts, { ended }: { ended: Ended; told: boolean }, ctx) => acts.ended(ended, ctx),
-    ({ told }, { open }) => (told || open === null ? {} : { continue: CORRECTION + JSON.stringify(open) }));
-  const Close = tellingTask("over", session, (acts, over: Over, ctx) => acts.over(over, ctx), () => ({}));
   /** The newest round whose begin the server has kept. */
   let begun: number | undefined;
   /** What is told outside a task, one after the other. */
   let telling: Promise<unknown> = Promise.resolve();
+
+  /** Tells the words or the end of a turn until kept, each after the one before. Pi Roam saves it, stays up for it and holds no turn for it. */
+  const Tell = defineTask<{ told: Told; after: TaskId | null }, { phase: "queue" | "tell" }, null>({
+    name: TELL,
+    version: 1,
+    initial: ({ after }) => ({ phase: after === null ? "tell" : "queue" }),
+    phases: {
+      queue: ({ input: { after } }, runtime, context) =>
+        runtime.commit(() => ({ status: "waiting", checkpoint: { phase: "tell" }, on: after === null ? [] : [after], policy: "allSettled" }), context),
+      tell: async ({ input: { told } }, runtime, context) => {
+        await telling;
+        const answer = await tell(session(), (acts, ctx) => ("text" in told ? acts.ended(told, ctx) : acts.over(told, ctx)), context);
+        if (answer?.kept !== true) await runtime.sleepUntil(runtime.now() + AGAIN_MS, { phase: "tell" }, context);
+        else await runtime.commit(() => ({ status: "terminal", outcome: { status: "completed", result: null } }), context);
+      },
+    },
+    abort,
+  });
+  const tellLater = async (tx: Tx, conversationId: ConversationId, told: Told): Promise<void> => {
+    const [before] = (await tx.scanTasks({ conversationId, kind: TELL, order: "descending" }, 1)).items;
+    await tx.createTask(Tell, { told, after: before?.id ?? null }, { conversationId, ownership: { kind: "conversation" }, background: true });
+  };
+
+  /** A task a turn that answered ends with; `settle` gives nothing while the server is away, and is asked again. */
+  const lastOf = <Input extends JsonValue>(name: string, settle: (input: Input, context: Context) => Promise<{ later?: Told; result: YieldDecision } | undefined>) =>
+    defineTask<Input, { phase: "settle" }, YieldDecision>({
+      name: surfacesPlugin.id(name),
+      version: 1,
+      initial: () => ({ phase: "settle" }),
+      phases: {
+        settle: async ({ input }, runtime, context) => {
+          const settled = await settle(input, context);
+          if (settled === undefined) await runtime.sleepUntil(runtime.now() + AGAIN_MS, { phase: "settle" }, context);
+          else await runtime.commit(async (tx) => {
+            if (settled.later) await tellLater(tx, runtime.conversationId, settled.later);
+            return { status: "terminal", outcome: { status: "completed", result: settled.result } };
+          }, context);
+        },
+      },
+      abort,
+    });
+  /** Tells the words a turn ends with and sends Exo back once. */
+  const Settle = lastOf("ending", async ({ ended, told }: { ended: Ended; told: boolean }, context) => {
+    const late = sleep(HOLDS_MS, context).then(() => ({ kept: false, open: null }) as const);
+    const answer = await Promise.race([tell(session(), (acts, ctx) => acts.ended(ended, ctx), context), late]);
+    return answer && { ...(!answer.kept && { later: ended }), result: told || answer.open === null ? {} : { continue: CORRECTION + JSON.stringify(answer.open) } };
+  });
+  /** Hands the end over. The next turn needs the server for its model and breaks when it is just closing, so it waits a moment. */
+  const Close = lastOf("over", async (over: Over, context) => {
+    const late = sleep(HOLDS_MS, context).then(() => ({ kept: false }));
+    if ((await Promise.race([tell(session(), () => Promise.resolve({ kept: true }), context), late])) === undefined) await late;
+    return { later: over, result: {} };
+  });
   return defineExtension({
     name: surfacesPlugin.id("ending"),
-    tasks: [Settle, Close],
+    tasks: [Settle, Close, Tell],
     hooks: [
       hook(GenerationTask, {
         // Told at each request until it is kept. Exo waits for none of it, and the end counts without it.
@@ -53,11 +106,11 @@ export function endingExtension(session: () => SessionId): Extension {
           const { round, causes } = await roundOf(api, context);
           if (round === undefined || causes.length === 0 || begun === round) return undefined;
           telling = telling.then(async () => {
-            if (begun !== round && (await tell(session(), (acts, ctx) => acts.began({ causes }, ctx), context)) !== undefined) begun = round;
-          }).catch((error: unknown) => { reportError("exosurface: the begin of a turn was not told", error); });
+            if (begun !== round && (await tell(session(), (acts, ctx) => acts.began({ causes }, ctx), context))?.kept === true) begun = round;
+          }).catch(untold("begin", context));
           return undefined;
         },
-        // A task tells the end of a turn that answered, so a stop of the server or the worker does not lose it.
+        // A task sees to the end of a turn that answered, so a stop of the server or the worker does not lose it.
         afterRun: async ({ first: round, last }, api, context) => {
           const causes = await causesIn(api, round, last, context);
           return causes.length === 0 ? undefined : { tasks: [hookTask(Close, { round, causes, how: "ended" })] };
@@ -71,8 +124,8 @@ export function endingExtension(session: () => SessionId): Extension {
           if (causes.length === 0) return;
           const how = reason === "aborted" || reason === "reset" ? "stopped" : "broke";
           telling = telling.then(async () => {
-            while ((await tell(session(), (acts, ctx) => acts.over({ round, causes, how }, ctx), context)) === undefined) await sleep(AGAIN_MS, context);
-          }).catch((error: unknown) => { reportError("exosurface: the end of a turn was not told", error); });
+            while ((await tell(session(), (acts, ctx) => acts.over({ round, causes, how }, ctx), context))?.kept !== true) await sleep(AGAIN_MS, context);
+          }).catch(untold("end", context));
         },
         onYield: async (answer, api, context) => {
           const text = wordsOf(answer);
@@ -88,48 +141,32 @@ export function endingExtension(session: () => SessionId): Extension {
 
 /** How long it waits to tell again a server that is away or could not save it. */
 const AGAIN_MS = 1_000;
+/** The longest the next turn waits for a server that is there: past it the words and the end are told later, without a correction. */
+const HOLDS_MS = 2_000;
+const TELL = surfacesPlugin.id("tell");
+/** What is told of a turn that is over. */
+type Told = Ended | Over;
+/** A task here that is stopped has nothing to clear away. */
+const abort = async (_task: unknown, runtime: { commit(decide: () => { status: "terminal"; outcome: { status: "aborted" } }, context: Context): Promise<unknown> }, context: Context): Promise<void> => {
+  await runtime.commit(() => ({ status: "terminal", outcome: { status: "aborted" } }), context);
+};
+
+/** Reports what could not be told, unless the request was over before the server answered or the worker is closing. */
+const untold = (what: "begin" | "end", context: Context) => (error: unknown): void => {
+  if (context.abortSignal?.aborted !== true) reportError(`exosurface: the ${what} of a turn was not told`, error);
+};
 
 type ActsCtx = Parameters<Parameters<typeof chord>[0]>[0];
 type Acts = Awaited<ReturnType<typeof actsOf>>;
 const actsOf = (session: SessionId, ctx: ActsCtx) => ctx.get(SurfaceActs, { session });
-/** The server's answer once it kept it; none when it is away or busy, and then it is to be told again. A refusal throws. */
+/** The server's answer, not `kept` when it was busy; none when it is away. In both it is to be told again. A refusal throws. */
 async function tell<Told extends { kept: boolean }>(session: SessionId, send: (acts: Acts, ctx: ActsCtx) => Promise<Told>, context: Context): Promise<Told | undefined> {
   try {
-    const told = await chord(async (ctx) => send(await actsOf(session, ctx), ctx), context);
-    return told.kept ? told : undefined;
+    return await chord(async (ctx) => send(await actsOf(session, ctx), ctx), context);
   } catch (error) {
     if (context.abortSignal?.aborted === true || !isAway(error)) throw error;
     return undefined;
   }
-}
-
-/**
- * A task that tells the server something of a turn until it is kept, then ends with what `then` gives. It sleeps while the
- * server is away, so neither the worker's end nor the server's loses it.
- */
-function tellingTask<Input extends JsonValue, Told extends { kept: boolean }>(
-  name: string,
-  session: () => SessionId,
-  send: (acts: Acts, input: Input, ctx: ActsCtx) => Promise<Told>,
-  then: (input: Input, told: Told) => YieldDecision,
-) {
-  return defineTask<Input, { phase: "settle" }, YieldDecision>({
-    name: surfacesPlugin.id(name),
-    version: 1,
-    initial: () => ({ phase: "settle" }),
-    phases: {
-      settle: async ({ input }, runtime, context) => {
-        const told = await tell(session(), (acts, ctx) => send(acts, input, ctx), context);
-        if (told === undefined) {
-          await runtime.sleepUntil(runtime.now() + AGAIN_MS, { phase: "settle" }, context);
-          return;
-        }
-        await runtime.commit(() => ({ status: "terminal", outcome: { status: "completed", result: then(input, told) } }), context);
-      },
-    },
-    abort: (_task, runtime, context) =>
-      runtime.commit(() => ({ status: "terminal", outcome: { status: "aborted" } }), context),
-  });
 }
 
 /** Whether a call failed because the server, or this worker's link to it, is going or gone: not a refusal, which stays one. */
