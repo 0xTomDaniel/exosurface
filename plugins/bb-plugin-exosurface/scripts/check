@@ -11,7 +11,7 @@
 #        scripts/check --part NAME   one of them: the builds, then the steps of its group (--in, at each step below;
 #                                    a step that names none is static). NAME is GROUP, or GROUP-i/n for a shard of it.
 set -o pipefail
-parts=(static bb-tests-1/2 bb-tests-2/2 roam-tests-1/3 roam-tests-2/3 roam-tests-3/3)
+parts=(static bb-tests-1/2 bb-tests-2/2 roam-tests-1/5 roam-tests-2/5 roam-tests-3/5 roam-tests-4/5 roam-tests-5/5)
 part='' shard=''
 case ${1-} in
   --parts) printf -v json '"%s",' "${parts[@]}"; echo "[${json%,}]"; exit ;;

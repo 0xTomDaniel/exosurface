@@ -1,6 +1,6 @@
 // The surface itself in Exo's app, written on and read as a person does, at the Exo app in a browser on Pi Roam's offline test
 // server: roam-home#acceptance-new, -home and -switch, shared-page#acceptance-new-page-session, -new-page-here, -page-lasts and
-// -no-chat.
+// -no-chat, and the name a surface gets from the first message sent on it (roam-home#naming).
 import assert from "node:assert/strict";
 import { after, before, describe, it } from "node:test";
 import { BACKGROUND_CONTEXT as context, type SessionId, type WorkspaceId } from "@earendil-works/pi-roam/v1";
@@ -8,11 +8,13 @@ import { owner, type PagePerson, person, targetPath, type TestServer, type TestT
 import { SurfaceView } from "../contract.ts";
 import type { BlockBody } from "../editor/blocks.ts";
 import { type Insert, insert, plain } from "./every-kind.ts";
-import { makeSession, placeAndSession, RoamWindow, savedAs, selected, setStartApp, startRoam } from "./support/roam-window.ts";
+import { chooseNamer, namingModel } from "./support/naming.ts";
+import { makeSession, placeAndSession, RoamWindow, savedAs, selected, setModel, setStartApp, startRoam } from "./support/roam-window.ts";
 import { clientOf, exoOf } from "./support.ts";
 
 let server: TestServer;
 let things: TestThings;
+let model: Awaited<ReturnType<typeof namingModel>>;
 
 interface Opened {
   readonly who: PagePerson;
@@ -50,9 +52,12 @@ const ITS_VALUES = { Museum: "10:00", Tickets: true };
 // A suite, so that the time the server and the first page take is not counted as the first test's.
 void describe("the surface in Exo's app", () => {
   before(async () => {
+    model = await namingModel();
     server = await startRoam();
     things = await thingsStore(server.host, context);
-    await setStartApp(server, await owner(server, context));
+    const tom = await owner(server, context);
+    await setStartApp(server, tom);
+    await chooseNamer(server, tom, await setModel(server, tom, model.baseUrl), "scripted");
     await (await newcomer("Zed")).window.close(); // the first window of a server also builds the plugin's page
   });
   after(async () => {
@@ -60,7 +65,7 @@ void describe("the surface in Exo's app", () => {
       await RoamWindow.closeAll();
       assert.deepEqual(server.errors, []);
     } finally {
-      await server.close(context);
+      try { await server.close(context); } finally { await model.close(); }
     }
   });
 
@@ -161,6 +166,21 @@ void describe("the surface in Exo's app", () => {
     assert.ok(await window.browser.evaluate<boolean>(`document.querySelector(".exo-circle")?.checkVisibility() === true`), "no Exo circle");
     assert.deepEqual(await window.asks(), []);
     assert.deepEqual(shown.roamScreens, []);
+    assert.deepEqual(window.browser.errors, []);
+  });
+
+  void it("roam-home#naming: the first comment a person sends on a new surface names it in the sidebar", async () => {
+    const { window, home } = await newcomer("Lea");
+    await window.newSurface();
+    await window.inViewBut(home);
+    await window.blank();
+    model.answers({ say: "Three days in Rome" });
+    await window.type("Rome in May");
+    await window.comment("Rome in May", "Plan three days with my parents");
+    await window.listing("Home", "Three days in Rome");
+    await window.says("Rome in May");
+    assert.equal(model.asked.length, 1);
+    assert.match(model.asked[0]?.prompt ?? "", /Plan three days with my parents/);
     assert.deepEqual(window.browser.errors, []);
   });
 

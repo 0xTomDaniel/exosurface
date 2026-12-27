@@ -6,7 +6,7 @@ import { BACKGROUND_CONTEXT as context, type SessionId, until } from "@earendil-
 import { refused, type TestServer, within } from "@earendil-works/pi-roam/v1/testing";
 import { SurfaceDocument } from "../document-contract.ts";
 import type { BlockBody } from "../editor/blocks.ts";
-import { insert, plain } from "./every-kind.ts";
+import { insert, plain, table } from "./every-kind.ts";
 import { storedRows } from "./stored.ts";
 import { clientOf, exoOf, newSurface, personAt, startServer } from "./support.ts";
 
@@ -198,6 +198,43 @@ void it("rule: undo of a value, a Keep and a priority leaves words typed since; 
   const again = await all(surface);
   await taken(again.mine, "changed back", undo("words"));
   assert.deepEqual(await shown(again.mine), ["sum Night Taxi", "b1 Pack bags"]);
+});
+
+void it("rule: a priority set while someone types in that line is there after a restart, and so are all the typed words", async () => {
+  const { surface, mine, his } = await surfaceWith(line("b1", "bags"));
+  const typed = await (await his.text("b1")).typist();
+  let [sent, isSet] = [0, false];
+  const going = (async () => {
+    for (let after = 0; after < 3; sent++) {
+      assert.deepEqual(await typed.type("x"), { kind: "applied" });
+      if (isSet) after++;
+    }
+  })();
+  while (sent < 3) await Promise.race([going, new Promise((done) => setImmediate(done))]);
+  const outcome = await mine.act(priority("b1", "high"));
+  isSet = true;
+  await going;
+  assert.ok(outcome.ok);
+  server = await server.restart(context);
+  const again = await all(surface);
+  assert.deepEqual(await shown(again.mine), [`b1 ${"x".repeat(sent)}bags`]);
+  assert.equal((await again.mine.read()).blocks[0]?.priority, "high");
+});
+
+void it("rule: a person adds a column of words to a table of three rows, someone fills a cell, the column is dropped and that is undone after a restart: the cell's words are back", async () => {
+  const { surface, mine, his } = await surfaceWith(...table("t"));
+  const { value: before } = (await mine.read()).blocks[0] ?? {};
+  const fields = before?.["fields"] as readonly unknown[];
+  await taken(mine, "added", { do: "value", ref: "t", field: "fields", value: [...fields, { id: "when", holds: "words" }], words: [{ slot: "field:when", text: "When" }] });
+  assert.deepEqual(await (await (await his.text("t-2", "cell:when")).typist()).type("Monday"), { kind: "applied" });
+  await taken(mine, "dropped", value("t", "fields", fields));
+  const column = async (client: Client) => (await client.read()).blocks.map(({ words }) => words["field:when"] ?? words["cell:when"]);
+  assert.deepEqual(await column(mine), [undefined, undefined, undefined, undefined]);
+  server = await server.restart(context);
+  const again = await all(surface);
+  await taken(again.mine, "back", undo("dropped"));
+  assert.deepEqual(await column(again.his), ["When", "", "Monday", ""]);
+  assert.equal(await (await again.his.text("t-2", "cell:when")).words(), "Monday");
 });
 
 void it("rule: a line someone typed in after Exo read it is not removed by Exo, nor its value changed; Exo types nothing, and is told so", async () => {
