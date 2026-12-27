@@ -245,6 +245,7 @@ function newest({ messages }: Pick<Thread, "messages">): Message {
   return messages.at(-1) ?? messages[0];
 }
 
-function actKey(author: Author, id: string): string {
+/** Names an act among those already done. */
+export function actKey(author: Author, id: string): string {
   return JSON.stringify([author.kind, author.kind === "person" ? author.person : author.session, id]);
 }

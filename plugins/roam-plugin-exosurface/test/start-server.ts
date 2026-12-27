@@ -17,6 +17,8 @@ interface Start {
 }
 /** The plugin's server code with a caller beside it (`beside/contract.ts`), in the plugin's place. */
 export const WITH_CALLER = { "server.ts": "./test/beside/server.ts" };
+/** The plugin's comments, posted by a caller of the tests' own (`comments/contract.ts`), in the plugin's place. */
+export const WITH_COMMENTS = { "server.ts": "./test/comments/server.ts" };
 /** The plugin with a bare page on its surfaces, for a browser. */
 export const WITH_PAGE = { "web.tsx": "./test/page/web.tsx" };
 

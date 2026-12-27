@@ -94,14 +94,18 @@
         "worker.ts",
         "demo/surface-turns.ts",
         "demo/editor.ts",
+        "demo/live-document.ts",
+        "demo/comments.ts",
         // Bundled by path for the demo's page (demo/editor-server.ts).
         "demo/drawn-page.ts",
+        "demo/page-changes.ts",
         "demo/steady-chromium.ts",
-        "demo/long-table.ts",
         "demo/letters-shown.ts",
         "demo/letters-page/web.tsx",
-        "demo/live-document.ts",
         "demo/surface.ts",
+        "demo/section.ts",
+        "demo/changed.ts",
+        "demo/keep.ts",
         "editor/blocks.ts",
         "editor/exo-on-surface.ts",
         "editor/kept-text.tsx",
@@ -110,6 +114,7 @@
         "test/react-screen/{server.ts,web.tsx}",
         "test/a2ui-screen/web.tsx",
         "test/beside/server.ts",
+        "test/comments/server.ts",
         "test/page/web.tsx",
         "test/crash-child.ts"
       ],
@@ -127,8 +132,6 @@
       "entry": [
         "build.ts",
         "limits.ts",
-        "pages.ts",
-        "tools.ts",
         "view.tsx",
         "built/*.ts"
       ],

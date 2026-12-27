@@ -7,8 +7,9 @@ import { fileURLToPath } from "node:url";
 import { build } from "esbuild";
 
 const PAGE = new URL("../../../prototypes/pi-roam-page/page.html", import.meta.url);
-/** The parts that have left the page, which its own script calls as `surfaceDrawing` and `comments`, and the comments' styles. */
+/** The parts that have left the page, which its own script calls as `surfaceDrawing`, `finishedChanges` and `comments`, and the comments' styles. */
 const DRAWING = fileURLToPath(new URL("drawn-page.ts", import.meta.url));
+const CHANGES = fileURLToPath(new URL("page-changes.ts", import.meta.url));
 const COMMENTS = fileURLToPath(new URL("page-comments.tsx", import.meta.url));
 const STYLES = ["page.css", "comments.css"].map((file) => new URL(`../editor/${file}`, import.meta.url));
 
@@ -32,7 +33,7 @@ export interface EditorServer {
 /** Port 0 takes a free one. */
 export async function serveEditor(showing: Showing, port = 0): Promise<EditorServer> {
   const path = showing.show === "example" ? "/shared-page" : "/";
-  const scripts = await (bundled ??= Promise.all([DRAWING, COMMENTS].map(bundle)));
+  const scripts = await (bundled ??= Promise.all([DRAWING, CHANGES, COMMENTS].map(bundle)));
   const server = createServer((request, response) => {
     if (new URL(request.url ?? "/", "http://localhost").pathname !== path) {
       response.writeHead(404).end();
