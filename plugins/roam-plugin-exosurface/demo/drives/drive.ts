@@ -265,7 +265,7 @@ export class Page {
   /** The agent has nothing left to look at. */
   async calm(): Promise<void> {
     await this.ev(
-      "clearTimeout(loopT);base={};moved.clear();await pi.state.change(d=>{d.looking=null})",
+      "changes.pause(!!S.paused);await pi.state.change(d=>{d.looking=null})",
     );
   }
 
