@@ -4,8 +4,10 @@
 // or an answer outside the surface and its one correction (`final-retry`);
 // or a time changed and finished, which Exo answers unasked (`finished-change`);
 // or a quantity changed and left, and a note typed while Exo works on the same page (`together`);
+// or two comments and a request, with the threads and the surface after them (`comment`);
 // or how the page runs and looks in Pi Roam in light and in dark (`runtime`). Each prints what it saw and checks it: any failed check exits non-zero.
 import assert from "node:assert/strict";
+import { comment } from "./comment.ts";
 import { actIn, type Estimate, notTheOwner, openEstimate, PRESS } from "./estimate.ts";
 import { changesIn, openItinerary } from "./itinerary.ts";
 import { limited, runDemo } from "./limits.ts";
@@ -336,9 +338,9 @@ async function together(): Promise<void> {
   console.log("ok: a quantity saved by itself, and a whole note with its caret beside Exo's breakdown on the same open page");
 }
 
-const scenario = { press, once, return: comeBack, restart, denied, "final-retry": finalRetry, "finished-change": finishedChange, together, runtime }[process.argv[2] ?? ""];
+const scenario = { press, once, return: comeBack, restart, denied, "final-retry": finalRetry, "finished-change": finishedChange, together, comment, runtime }[process.argv[2] ?? ""];
 if (!scenario) {
-  console.error("usage: demo/surface-turns <press|once|return|restart|denied|final-retry|finished-change|together|runtime>");
+  console.error("usage: demo/surface-turns <press|once|return|restart|denied|final-retry|finished-change|together|comment|runtime>");
   process.exitCode = 2;
 } else if (!process.env["CHROMIUM_BIN"]) {
   console.error("surface-turns: no headless Chromium shell in PLAYWRIGHT_BROWSERS_PATH");

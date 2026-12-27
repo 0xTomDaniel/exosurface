@@ -10,6 +10,7 @@ import type { ServerTx } from "../server-host.ts";
 import { servePlace } from "../surface-place.ts";
 import type { RowsSelf } from "../surface-store.ts";
 import { serveSurfaces } from "../surfaces.ts";
+import { threadsOf } from "../threads-store.ts";
 import { turnStart } from "../turn-start.ts";
 import { turnsOf } from "../turns.ts";
 
@@ -26,10 +27,10 @@ export const Asking = surfacesPlugin.remote("test-asking", {
 });
 
 const rowsOf = (self: RowsSelf) => {
-  const own = { dispatches: dispatchesOf(self), pages: openPagesOf(self), pauses: pausesOf(self), turns: turnsOf(self) };
+  const own = { dispatches: dispatchesOf(self), pages: openPagesOf(self), pauses: pausesOf(self), turns: turnsOf(self), threads: threadsOf(self) };
   return {
     ...own,
-    live: { ...own.pages.live, ...own.pauses.live, undelivered: own.turns.undelivered },
+    live: { ...own.pages.live, ...own.pauses.live, undelivered: own.turns.undelivered, ...own.threads.live },
     forget: (tx: ServerTx, session: SessionId) => { for (const rows of Object.values(own)) rows.forget(tx, session); },
   };
 };

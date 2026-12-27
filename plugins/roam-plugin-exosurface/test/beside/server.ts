@@ -10,6 +10,7 @@ import { servePlace } from "../../surface-place.ts";
 import { type RowsSelf, StoreObject } from "../../surface-store.ts";
 import { whenRemoved } from "../../surface-text.ts";
 import { serveSurfaces, type SurfaceEdit } from "../../surfaces.ts";
+import { threadsOf } from "../../threads-store.ts";
 import { turnsOf } from "../../turns.ts";
 import { Beside, FORGETTING } from "./contract.ts";
 
@@ -19,12 +20,13 @@ const rowsOf = (self: RowsSelf) => {
   const pages = openPagesOf(self);
   const pauses = pausesOf(self);
   const turns = turnsOf(self);
+  const threads = threadsOf(self);
   return {
     pages,
-    live: { ...pages.live, ...pauses.live, undelivered: turns.undelivered },
+    live: { ...pages.live, ...pauses.live, undelivered: turns.undelivered, ...threads.live },
     put: (tx: ServerTx, session: SessionId, id: string) => { tx.put(notes, { session, id }); },
     forget: async (tx: ServerTx, session: SessionId) => {
-      for (const rows of [pages, pauses, turns]) rows.forget(tx, session);
+      for (const rows of [pages, pauses, turns, threads]) rows.forget(tx, session);
       // Half way, as the test's process says: the document's rows and these are gone in this save, the notes are not.
       if (process.env[FORGETTING] === "stops") await stop("stop-forgetting");
       if (["throws", "threw"].includes(process.env[FORGETTING] ?? "")) {
