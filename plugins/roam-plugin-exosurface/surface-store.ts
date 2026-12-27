@@ -51,7 +51,7 @@ import {
   type Surface,
   typed,
 } from "../roam-page-code/built/live-document.js";
-import { type ChangedState, changedSince, earlierWords, type EarlierWords, type Rewording } from "../roam-page-code/built/live-before.js";
+import { type ChangedState, changedSince, earlierWords, type EarlierWords, type RemovedBlock, removedBlocks, type Rewording } from "../roam-page-code/built/live-before.js";
 import type { Author } from "./editor/exo-on-surface.ts";
 import { type Access, isYes } from "./access.ts";
 import { messages } from "./messages.ts";
@@ -224,6 +224,8 @@ export interface SurfaceStore<Rows> extends TextStore {
   changes(session: SessionId, since: number, ctx: ServerCtx): Promise<Changed>;
   /** Each block asked for as it was at its own revision `since` and as it is now, in that order, from one save. It starts no text. Throws `Unreadable`. */
   changed(session: SessionId, asked: readonly Since[], ctx: ServerCtx): Promise<{ readonly revision: number; readonly blocks: ChangedState[] }>;
+  /** The blocks someone removed that are not back, newest first, from one save. It starts no text. Throws `Unreadable`. */
+  removed(session: SessionId, ctx: ServerCtx): Promise<{ readonly revision: number; readonly blocks: RemovedBlock[] }>;
   /** A surface as saved. Throws `Unreadable`. */
   read(session: SessionId, ctx: ServerCtx): Promise<Surface>;
   /** The surface's revision alone, however many blocks it has. Throws `Unreadable`. */
@@ -385,6 +387,18 @@ export function serveStore<Rows extends Forgetting>(host: ServerHost, rowsOf: (s
       const row = await tx.get(operations, keyOf(session, author, id));
       return row === undefined ? null : (parsed(row.body) as OperationRow);
     };
+    const removedIn = async (tx: ServerTx, session: SessionId) => {
+      const rows: RemovedRow[] = [];
+      for await (const { body } of tx.rows(removed, query(Removed).where((row) => eq(row.session, session)))) rows.push(parsed(body) as RemovedRow);
+      // Its operation has what went inside a block in reading order. One may have removed several.
+      const acts = new Map<string, OperationRow>();
+      for (const { ref, root, by, operation } of rows) {
+        const key = `${by.kind} ${authorId(by)} ${operation}`;
+        const act = root === ref || acts.has(key) ? null : await operationIn(tx, session, by, operation);
+        if (act !== null) acts.set(key, act);
+      }
+      return { revision: headOf(await headIn(tx, session)), blocks: removedBlocks(rows, [...acts.values()]) };
+    };
     /** The operation an author means by `id`: their own, or for a person else Exo's, which works on a surface as one session. */
     const actIn = async (tx: ServerTx, session: SessionId, author: Author, id: string) => {
       const own = await operationIn(tx, session, author, id);
@@ -459,6 +473,7 @@ export function serveStore<Rows extends Forgetting>(host: ServerHost, rowsOf: (s
       shown: (session, ctx) => self.tx((tx) => shownIn(tx, session), ctx),
       changes: (session, since, ctx) => self.tx((tx) => changesIn(tx, session, since), ctx),
       changed: (session, asked, ctx) => self.tx((tx) => changedIn(tx, session, asked), ctx),
+      removed: (session, ctx) => self.tx((tx) => removedIn(tx, session), ctx),
       revision: (session, ctx) => self.tx(async (tx) => headOf(await headIn(tx, session)), ctx),
       save: (session, may, inHand, write, ctx) =>
         saving(may, ctx, async (tx) => {
@@ -586,6 +601,7 @@ export function serveStore<Rows extends Forgetting>(host: ServerHost, rowsOf: (s
     shown: async (...args) => running().shown(...args),
     changes: async (...args) => running().changes(...args),
     changed: async (...args) => running().changed(...args),
+    removed: async (...args) => running().removed(...args),
     read: async (...args) => running().read(...args),
     revision: async (...args) => running().revision(...args),
     save: async (...args) => running().save(...args),

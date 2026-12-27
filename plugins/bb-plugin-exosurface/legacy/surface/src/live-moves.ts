@@ -270,7 +270,7 @@ export function undo(on: Places, act: OperationRow, later: readonly OperationRow
     // Undo is no way around Keep: one that is kept since is not removed by it.
     if (since.some(({keep}) => keep)) on.unkept([ref]);
     // Its words are the caller's to compare, whoever changed them.
-    if (since.some(({by, fields, keep, priority}) => !same(by, act.author) && (fields.length > 0 || keep || priority))) throw changedMeanwhile(ref);
+    if (since.some(({by, fields, keep, priority, turned}) => !same(by, act.author) && (fields.length > 0 || keep || priority || turned))) throw changedMeanwhile(ref);
     // What an undo had brought back goes the way it had gone.
     on.drop(ref, how ?? (isColumn ? 'closed' : 'undone'));
   }

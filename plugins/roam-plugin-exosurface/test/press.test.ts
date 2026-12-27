@@ -2,7 +2,7 @@
 // button's action and only the values it offers. Read from the requests the model received, and Exo's answer from the open page.
 import assert from "node:assert/strict";
 import { it } from "node:test";
-import { actIn, type Estimate, openEstimate, PRESS } from "../demo/estimate.ts";
+import { actIn, type Estimate, openEstimate, PRESS, pressLater } from "../demo/estimate.ts";
 
 const skip = process.env["CHROMIUM_BIN"] ? false : "no headless Chromium here (CHROMIUM_BIN)";
 
@@ -18,8 +18,6 @@ void it("starts one turn of Exo's from one press, and the open page shows the ne
     await estimate.ended(2);
 
     const pressed = estimate.turns().filter((words) => PRESS.test(words));
-    assert.equal(pressed.length, 1, "one turn");
-    assert.equal(estimate.turns().length, 2, "the drawing's turn and the press's, no other");
     const [words = ""] = pressed;
     assert.match(words, new RegExp(`<sender kind="person" person="${as.person}"`));
     assert.deepEqual(JSON.parse(PRESS.exec(words)?.[1] ?? "null"), {
@@ -32,6 +30,9 @@ void it("starts one turn of Exo's from one press, and the open page shows the ne
 
     const saved = Object.fromEntries((await estimate.saved()).map(({ ref, words: kept }) => [ref, kept]));
     assert.deepEqual([saved["quantity"]?.["value"], saved["price"]?.["value"], saved["total"]?.[""]], ["6", "7", "Total: 42"], "as saved");
+
+    await pressLater(estimate, "8", "476"); // 68 at 7 each.
+    assert.equal(estimate.turns().length, 3, "the drawing's turn, the press's and the later press's, no other");
 
     assert.deepEqual(browser.errors, []);
     assert.deepEqual(server.errors, []);
