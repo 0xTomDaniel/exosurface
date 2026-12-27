@@ -81,7 +81,7 @@ class Host {
     return outcome;
   }
   finish(author: Author, id: string) {
-    const surface = this.read(), outcome = finish(surface, {id, author, time: TIME, surface: 's1'}, {before: this.before(author, id), recorded: version => this.versions.has(version)}, this.wordsOf);
+    const surface = this.read(), outcome = finish(surface, {id, author, time: TIME, surface: 's1'}, {before: this.before(author, id), at: [...this.operations.values()].map(row => JSON.parse(row) as Operations).filter(({revision}) => revision === surface.revision)}, this.wordsOf);
     if (outcome.ok && outcome.save !== null) {
       this.put(outcome.save.operation);
       if (outcome.save.version !== null) this.versions.set(outcome.save.version.id, JSON.stringify(outcome.save.version));
@@ -225,11 +225,11 @@ void test('rule: a finished change records one complete A2UI 1.0 version, which 
     messages: [
       {version: '1.0', createSurface: {surfaceId: 's1', catalogId: 'urn:exosurface:catalog:exo-visual:v1'}},
       {version: '1.0', updateComponents: {surfaceId: 's1', components: [
-        {id: 'root', component: 'Column', children: ['a', 'b']},
-        {id: 'a', component: 'Text', text: 'Pack bags'},
-        {id: 'b', component: 'Text', text: 'Book taxi'},
+        {id: 'block_a', component: 'Text', text: {'@path': '/a/text'}},
+        {id: 'block_b', component: 'Text', text: {'@path': '/b/text'}},
+        {id: 'root', component: 'Column', children: ['block_a', 'block_b']},
       ]}},
-      {version: '1.0', updateDataModel: {surfaceId: 's1', path: '/', value: {}}},
+      {version: '1.0', updateDataModel: {surfaceId: 's1', path: '/', value: {a: {text: 'Pack bags'}, b: {text: 'Book taxi'}}}},
     ],
   });
   assert.equal(host.before(ann, 'done')?.version, first.version);
@@ -243,18 +243,24 @@ void test('rule: a finished change records one complete A2UI 1.0 version, which 
   assert.deepEqual([host.versions.size, host.versions.get(first.version)], [2, recorded]);
 });
 
-void test('rule: a surface whose final form cannot be written yet still finishes, with no version and none in part', () => {
-  for (const edits of [
-    [{do: 'insert', parent: null, before: null, block: {ref: 'x', type: 'diagram', text: true, value: {}}, words: {'': '', source: ''}}], [{do: 'value', ref: 'a', field: 'as', value: 'caption'}], [{do: 'value', ref: 'a', field: 'as', value: 'bullet'}, line('x', null, 'a')],
-  ] satisfies Edit[][]) {
-    const host = surface();
-    assert.ok(host.act(ann, ...edits).ok);
-    const unread = finish(host.read(), {id: 'done', author: ann, time: TIME, surface: 's1'}, {before: null, recorded: () => false}, () => assert.fail('no text is read for a version that cannot be written'));
-    assert.deepEqual([unread.ok, unread.ok && unread.version], [true, null]);
-    const outcome = host.finish(ann, 'done');
-    assert.deepEqual([outcome.ok, outcome.ok && outcome.version, host.versions.size], [true, null, 0]);
-    assert.deepEqual(host.finish(ann, 'done'), {ok: true, revision: 2, repeated: true, version: null, save: null});
-  }
+void test('rule: another author who finishes at a revision that has a version gets one of their own; the same author again does not', () => {
+  const host = surface(), named = (outcome: ReturnType<Host['finish']>) => outcome.ok ? outcome.version : outcome.say;
+  const [anns, exos] = [named(host.finish(ann, 'done')), named(host.finish(exo, 'done'))];
+  assert.notEqual(exos, anns);
+  assert.deepEqual([named(host.finish(ann, 'again')), named(host.finish(exo, 'again')), host.versions.size], [anns, exos, 2]);
+  const [one, other] = [...host.versions.values()].map(row => JSON.parse(row) as {messages: unknown; author: Author});
+  assert.deepEqual([other?.messages, one?.author, other?.author], [one?.messages, ann, exo]);
+});
+
+void test('rule: a change finished before its surface could have a version is answered without one, as it was', () => {
+  const host = surface();
+  assert.ok(host.finish(ann, 'done').ok);
+  const old = host.before(ann, 'done');
+  assert.ok(old);
+  host.put({...old, version: null});
+  assert.deepEqual(host.finish(ann, 'done'), {ok: true, revision: 1, repeated: true, version: null, save: null});
+  const next = host.finish(ann, 'next');
+  assert.ok(next.ok && next.version !== null);
 });
 
 void test("rule: a version holds a surface past BB's bounds: 200 lines and 100 KB", () => {
