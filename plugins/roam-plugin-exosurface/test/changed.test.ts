@@ -46,6 +46,26 @@ void it("rule: words typed in many batches, a pause and an operation are told as
   assert.deepEqual(await told(), first);
 });
 
+void it("rule: over a split, a join and a put back each line is told as it stood before and as it stands now", async () => {
+  const ann = await personAt(server, "Ann");
+  const surface = await newSurface(server, ann);
+  const mine = await clientOf(server, ann, surface);
+  assert.ok((await mine.act(insert("a", plain, { "": "Pack bags" }), insert("b", plain, { "": "Book taxi" }), insert("c", plain, { "": "Lock up" }))).ok);
+  const act = async (...edits: Parameters<typeof mine.act>) => {
+    const outcome = await mine.act(...edits);
+    assert.ok(outcome.ok, outcome.ok ? "" : outcome.say);
+  };
+  const told = async (since: number, ...refs: string[]) =>
+    there(await (await looksOf(server, exoOf(surface), surface)).changed(...refs.map((ref) => ({ ref, since })))).blocks.map(({ ref, before: was, now, moved }) => [ref, was?.words[""] ?? null, now?.words[""] ?? null, moved]);
+  await act({ do: "split", ref: "a", at: null, made: "n" });
+  await act({ do: "text", ref: "a", old: " bags", new: "" }, { do: "remove", ref: "c" });
+  assert.deepEqual(await told(1, "a", "n", "c"), [["a", "Pack bags", "Pack", false], ["n", null, "", false], ["c", "Lock up", null, false]]);
+  await act({ do: "join", ref: "b", into: "a" });
+  await act({ do: "putBack", ref: "c" });
+  assert.deepEqual(await told(1, "a", "b", "c"), [["a", "Pack bags", "PackBook taxi", false], ["b", "Book taxi", null, false], ["c", "Lock up", "Lock up", false]]);
+  assert.deepEqual(await told(3, "a", "b", "c"), [["a", "Pack", "PackBook taxi", false], ["b", "Book taxi", null, false], ["c", null, "Lock up", false]], "c was gone then");
+});
+
 void it("rule: a batch that starts a run of typing keeps the words before it in one row more; within the run none is written", async () => {
   const ann = await personAt(server, "Ann");
   const surface = await newSurface(server, ann);

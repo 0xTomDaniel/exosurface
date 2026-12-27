@@ -124,6 +124,14 @@ void it("rule: a split at the letter someone marked holds while others type befo
   assert.deepEqual(await shown(again.mine), ["b1 Now: Pack ", "n1 bags", "b2 next", "n2 "]);
 });
 
+void it("rule: a split at a mark Pi Roam refuses for another reason than that it is gone fails with that reason, not as changed, and saves nothing", async () => {
+  const { surface, mine } = await surfaceWith(line("b1", ""));
+  const typed = await typing(mine, "b1", "\u{1F600}");
+  const rows = storedRows(server.dataDir, surface);
+  await refused(mine.act({ do: "split", ref: "b1", at: typed.at("\uDE00"), made: "n1" }), "invalid", "textSplitsCharacter");
+  assert.deepEqual(storedRows(server.dataDir, surface), rows);
+});
+
 void it("rule: while someone types in a line, it is split and joined again and again, and no letter is lost or doubled", async () => {
   const { mine, his } = await surfaceWith(line("b1", ""));
   const typed = await typing(mine, "b1", "Pack|bags");

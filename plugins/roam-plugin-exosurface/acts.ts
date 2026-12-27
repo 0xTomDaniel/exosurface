@@ -1,7 +1,7 @@
 // What is done on a session's live document, on the server: a person's acts for Exo, and Exo's reading and changes. Each is one save
 // of the document's store; the rows beside it are made here, by `rowsOf`.
 import { isDeepStrictEqual } from "node:util";
-import { allow, deny, forbidden, invalid } from "@earendil-works/pi-roam/v1";
+import { allow, deny, forbidden, invalid, type SessionId } from "@earendil-works/pi-roam/v1";
 import type { Block, Surface } from "../roam-page-code/built/live-document.js";
 import { contextOf, sectionOf } from "../roam-page-code/built/live-sections.js";
 import { SurfaceActs } from "./contract.ts";
@@ -30,7 +30,12 @@ const rowsOf = (self: RowsSelf) => {
   const known = knownOf(self);
   const turns = turnsOf(self);
   const threads = threadsOf(self);
-  return { dispatches: dispatchesOf(self), known, pages, pauses, turns, threads, live: { ...pages.live, ...pauses.live, undelivered: turns.undelivered, ...threads.live } };
+  const dispatches = dispatchesOf(self);
+  return {
+    dispatches, known, pages, pauses, turns, threads,
+    live: { ...pages.live, ...pauses.live, undelivered: turns.undelivered, ...threads.live },
+    forget: (tx: ServerTx, session: SessionId) => { for (const rows of [dispatches, known, pages, pauses, turns, threads]) rows.forget(tx, session); },
+  };
 };
 
 /** Which page of a person has the surface, by the claims (open-page.ts). */

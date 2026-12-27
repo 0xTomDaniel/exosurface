@@ -27,7 +27,7 @@ export const Asking = surfacesPlugin.remote("test-asking", {
 
 const rowsOf = (self: RowsSelf) => {
   const pages = openPagesOf(self);
-  return { dispatches: dispatchesOf(self), pages, live: { ...pages.live, ...pausesOf(self).live, undelivered: turnsOf(self).undelivered, ...threadsOf(self).live } };
+  return { dispatches: dispatchesOf(self), pages, live: { ...pages.live, ...pausesOf(self).live, undelivered: turnsOf(self).undelivered, ...threadsOf(self).live }, forget: () => undefined };
 };
 
 export default defineFacet((host) => {

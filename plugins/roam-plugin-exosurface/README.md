@@ -14,6 +14,7 @@ A session's surface is its view `Surface`. People type in its lines, several in 
 - `demo/comments` has two people comment, read, resolve and reopen through the server's calls, restarts Pi Roam, and prints what each sees. It needs no browser; the page's boxes, `surface-comments.tsx`, are proved by `test/comments-screen.test.ts`.
 - `demo/surface open` opens a surface with one block of every kind on its live document, at 1100 and 390 pixels, and shows a change of Exo's on the open page. Same needs.
 - `demo/letters` types in a field on a real Roam server, leaves in the turn of the last letter in each way (reload, close, Roam silent, its answers lost), comes back, and prints how many letters were lost, there twice or out of order, with and without `editor/kept-text.tsx`, the module a field types through (`KeptLetters` stands inside `OwnPage`, own-page.tsx). Same needs.
+- A session deleted for good takes everything of its surface with it; an archived one keeps it all. Pi Roam tells only plugins that are there: a session deleted while this one is not installed leaves its surface's words on the server's disk, where nobody can open them through Pi Roam. `demo/cleanup` shows both ends.
 
 ## How Pi Roam gets it
 

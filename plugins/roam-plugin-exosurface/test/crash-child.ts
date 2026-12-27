@@ -1,10 +1,11 @@
 // The server a crash test kills. Its caller stops for good where it is told to, inside the save or right after it.
 import { BACKGROUND_CONTEXT as context } from "@earendil-works/pi-roam/v1";
-import { Beside } from "./beside/contract.ts";
+import { Beside, FORGETTING } from "./beside/contract.ts";
+import { removeSession } from "./removal.ts";
 import { clientOf, newSurface, personAt, startServer, WITH_CALLER } from "./support.ts";
 
 const [dataDir = "", then = ""] = process.argv.slice(2);
-if (then !== "stop-unsaved" && then !== "stop-saved" && then !== "stop-typing" && then !== "stop-between") throw new Error(`no such stop: ${then}`);
+if (then !== "stop-unsaved" && then !== "stop-saved" && then !== "stop-typing" && then !== "stop-between" && then !== "stop-forgetting") throw new Error(`no such stop: ${then}`);
 // It ends with the test that started it, however that one ends.
 process.stdin.resume().once("close", () => { process.exit(1); });
 const server = await startServer({ dataDir, facets: WITH_CALLER });
@@ -19,8 +20,13 @@ if (then === "stop-typing" || then === "stop-between") {
   await (await (await (await clientOf(server, ann, surface, context, page)).text("b1")).typist()).type("typed ");
   process.stderr.write(`STOPPED ${then}\n`);
   await new Promise(() => undefined);
+} else if (then === "stop-forgetting") {
+  await (await (await server.client(ann, context)).get(Beside, { session: surface }, context)).act({ id: "note", note: "beside", then: "save", edits: [line("b3")] }, context);
+  process.env[FORGETTING] = "stops";
+  await removeSession(server, surface);
+  await new Promise(() => undefined);
 } else {
   const change = (ref: string) => ({ do: "text", ref, old: "before", new: "after" }) as const;
   const caller = await (await server.client(ann, context)).get(Beside, { session: surface }, context);
-  await caller.act({ id: "last", note: "beside", then, edits: [change("b1"), change("b2"), line("b3")] }, context);
+  await caller.act({ id: "last", note: "beside", then, edits: [change("b1"), { do: "turn", ref: "b1", block: { type: "input", text: true, value: { holds: "time", value: "14:00" } } }, change("b2"), line("b3")] }, context);
 }

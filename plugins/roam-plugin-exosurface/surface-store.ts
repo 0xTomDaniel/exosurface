@@ -108,8 +108,12 @@ export type Live = Readonly<Record<string, QueriesMember>>;
 type LiveOf<L extends Live> = {
   readonly [K in keyof L]: L[K] extends QueriesMember<infer Item, infer Args> ? { readonly [N in keyof Args]: NamedQuery<Static<Item>, Static<Args[N]>> } : never;
 };
-/** What a caller's rows must hold for `L`: nothing while it names no query. */
-export type Holding<L extends Live> = keyof L extends never ? unknown : { readonly live: LiveOf<L> };
+/** The callers' part of a session's removal: every row they keep of `session`, in the save that takes the surface away. Safe to repeat. */
+export interface Forgetting {
+  forget(tx: ServerTx, session: SessionId): void | Promise<void>;
+}
+/** What a caller's rows must hold: their removal, and the queries `L` names. */
+export type Holding<L extends Live> = Forgetting & (keyof L extends never ? unknown : { readonly live: LiveOf<L> });
 
 const Logs = surfacesPlugin.document("words-log", {
   schema: LogSchema,
@@ -167,7 +171,7 @@ const members = {
   heads: queries(obj({ body: str() }), { of: obj({ session: SessionId }) }),
   /** The blocks changed last, newest first. */
   newest: queries(obj({ ref: str(), typed: int(), other: int() }), { of: obj({ session: SessionId }) }),
-  /** Takes away everything stored for a session's surface. Safe to repeat. #439 calls it when a session is removed. */
+  /** Takes away everything stored for a session's surface, its callers' rows too, in one save. Safe to repeat. */
   forget: method(obj({ session: SessionId })),
 };
 /** The object that owns them, with what callers let others read `live`. Pi Roam knows it by its form, so who serves it and who reads it name the same `live`. */
@@ -274,7 +278,7 @@ export function followed(body: string | undefined, newest: Parameters<typeof rec
   }
 }
 
-export function serveStore<Rows>(host: ServerHost, rowsOf: (self: RowsSelf) => Rows, stillOpen: StillOpen<Rows>, Store: OwnStore, liveOf: (rows: Rows) => object): SurfaceStore<Rows> {
+export function serveStore<Rows extends Forgetting>(host: ServerHost, rowsOf: (self: RowsSelf) => Rows, stillOpen: StillOpen<Rows>, Store: OwnStore, liveOf: (rows: Rows) => object): SurfaceStore<Rows> {
   let current: Omit<SurfaceStore<Rows>, "logOf"> | undefined;
   const running = () => {
     if (current === undefined) throw new Error("exosurface.surfaces: the surface store is not running");
@@ -557,6 +561,7 @@ export function serveStore<Rows>(host: ServerHost, rowsOf: (self: RowsSelf) => R
         for (const table of [texts, earlier, blocks, removed, operations, versions]) tx.deleteWhere(table as typeof texts, (row) => eq(row.session, session));
         tx.delete(orders, { session });
         tx.delete(heads, { session });
+        await callersRows.forget(tx, session);
         return null;
       }, ctx);
     return {

@@ -18,7 +18,7 @@ const rowsOf = (self: RowsSelf) => {
   const notes = self.table(Notes);
   const pages = openPagesOf(self);
   const threads = threadsOf(self);
-  return { notes, pages, threads, live: { ...pages.live, ...pausesOf(self).live, undelivered: turnsOf(self).undelivered, ...threads.live } };
+  return { notes, pages, threads, live: { ...pages.live, ...pausesOf(self).live, undelivered: turnsOf(self).undelivered, ...threads.live }, forget: () => undefined };
 };
 const stillOpen: StillOpen<ReturnType<typeof rowsOf>> = (tx, { pages }, page) => pages.stillOpen(tx, page);
 
