@@ -1,0 +1,10 @@
+#!/usr/bin/env bash
+# What Exo reads of a surface with a Budget and an Itinerary, by section, on Pi Roam's offline test server: demo/section.ts.
+# Needs `just setup-dependencies`; no browser. Writes under TMPDIR alone, loopback only.
+set -euo pipefail
+cd "$(dirname "${BASH_SOURCE[0]}")/.."
+PATH="$(just pinned-path)" # the Node mise.toml pins (justfile)
+echo "section: node $(node --version)" >&2 # stdout is the demo's result
+node ../roam-page-code/build.ts
+exec demo/in-own-root timeout --kill-after=10 120 node --disable-warning=ExperimentalWarning \
+  --import @earendil-works/pi-roam/v1/testing/register demo/section.ts

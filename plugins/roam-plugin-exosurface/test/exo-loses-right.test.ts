@@ -16,7 +16,7 @@ const Drawing = surfacesPlugin.remote("drawing", {
   version: 1, params: { session: SessionId }, hostAddress: () => Server(), admission: obj({}), methods: { draw: method(obj({ ref: str() }), str()) },
 });
 const facet = defineFacet((host) => {
-  const surfaces = serveSurfaces(host, () => null, () => Promise.resolve(true), {});
+  const surfaces = serveSurfaces(host, () => ({ forget: () => undefined }), () => Promise.resolve(true), {});
   host.serve(Drawing, ({ session }, caller, _admitted, self) => {
     const mayEdit = mayLive(self, session, caller, "edit");
     return {

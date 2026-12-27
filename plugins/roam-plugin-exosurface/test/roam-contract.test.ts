@@ -7,8 +7,9 @@ import { fileURLToPath } from "node:url";
 import { it } from "node:test";
 import { BACKGROUND_CONTEXT as context, defineFacet, editor, plugin, viewer } from "@earendil-works/pi-roam/v1";
 import { documentSource, type TextStoreHandle, thingServer } from "@earendil-works/pi-roam/v1/server";
-import { kindServer } from "@earendil-works/pi-roam/v1/testing";
-import { runStep } from "../surface-text.ts";
+import { AgentKind, SessionWorkspace } from "@earendil-works/pi-roam/v1/sessions";
+import { builtInPlugin, kindServer, pluginFacet } from "@earendil-works/pi-roam/v1/testing";
+import { isForgottenMark, lending, runStep, tellingWords, whenRemoved, wordsAfter } from "../surface-text.ts";
 
 const probe = plugin("exosurface.contract-probe");
 const Line = probe.text("line");
@@ -53,12 +54,15 @@ void it("a text is served only with a kind its plugin serves: for another, every
 
 void it("a source is told its thing and store alone; any name passes for a thing; each server edit after an empty one is one step of words", async () => {
   const told: string[][] = [];
+  const making: Parameters<typeof lending>[1] = {};
+  const lent: boolean[] = [];
   const things: string[] = [];
   const steps: string[] = [];
   let fail = false;
   const Text = probe.textServer(Kind, Line, {
     source: (args) => {
       told.push(Object.keys(args).sort());
+      lent.push(making.self !== undefined);
       things.push(args.thing);
       const change: TextStoreHandle["change"] = (fn, ctx) =>
         args.store.change((log, snapshot) => {
@@ -74,7 +78,9 @@ void it("a source is told its thing and store alone; any name passes for a thing
     },
   });
   const server = defineFacet((host) => {
-    thingServer(host, Kind, {
+    // `lending` copies the host's own members: one that moved to its prototype would be missing.
+    assert.equal(Object.getPrototypeOf(host), Object.prototype);
+    thingServer(lending(host, making), Kind, {
       texts: [Text],
       implement: ({ thing, caller, self }) => Text.at(self, thing, caller).members,
     });
@@ -117,13 +123,15 @@ void it("a source is told its thing and store alone; any name passes for a thing
       assert.deepEqual([await during(set("three")), await during(set("three")), (await read()).text], [[...JOINED, "words"], [...JOINED, "empty"], "three"], "a whole text is one step, also when it is there already");
     }, context, { principal: ann });
     assert.deepEqual([[...new Set(told.map(String))], [...new Set(things)]], [["store,thing"], [name]]);
+    assert.deepEqual([[...new Set(lent)], making.self], [[true], undefined], "a source is asked while its text's own object is made");
   } finally {
     await kind.close();
   }
 });
 
-void it("what a step did is read from what it left in the log: it wrote words exactly when the text changed, also when a checkpoint took its row", async () => {
+void it("what a step did is read from what it left in the log: it wrote words exactly when the text changed, also when a checkpoint took its row, and answers the words it leaves", async () => {
   const steps: string[] = [];
+  let left = "";
   const Text = probe.textServer(Kind, Line, {
     source: ({ store }) => {
       const change: TextStoreHandle["change"] = (fn, ctx) =>
@@ -131,9 +139,10 @@ void it("what a step did is read from what it left in the log: it wrote words ex
           const { result, isNew, edited, wrote } = runStep(fn, log, snapshot);
           steps.push(isNew ? "start" : wrote ? "words" : edited ? "edit" : "other");
           if (wrote && !isNew && log.rows.length === 0) steps.push("(its row is gone)");
+          if (wrote && !isNew) left = wordsAfter(result);
           return result as ReturnType<typeof fn>;
         }, ctx);
-      return documentSource({ log: store.log, change });
+      return tellingWords(documentSource({ log: store.log, change }));
     },
   });
   const server = defineFacet((host) => { thingServer(host, Kind, { texts: [Text], implement: ({ thing, caller, self }) => Text.at(self, thing, caller).members }); });
@@ -149,7 +158,9 @@ void it("what a step did is read from what it left in the log: it wrote words ex
         const [before, from] = [await read(), steps.length];
         await use();
         const did = steps.slice(from);
-        assert.equal(did.includes("words") || did.includes("start"), (await read()) !== before, did.join());
+        const now = await read();
+        assert.equal(did.includes("words") || did.includes("start"), now !== before, did.join());
+        if (did.includes("words")) assert.ok(left === now, "the words its step left");
         return did;
       };
       assert.deepEqual(await during(() => Text.start(thing, "one two", ctx)), ["start"]);
@@ -173,6 +184,91 @@ void it("what a step did is read from what it left in the log: it wrote words ex
       assert.deepEqual(await during(() => lineSelect({ lineage: again.snapshot.lineage, client: again.client, selection: null }, ctx)), ["other"], "leaving");
       assert.equal(await read(), `a ${LONG}one two`);
     });
+  } finally {
+    await kind.close();
+  }
+});
+
+void it("an anchor is looked up in one step: a letter that is there, one that is gone, and for ids or a lineage the text does not have a refusal of its own, thrown by the step itself", async () => {
+  const steps: string[] = [];
+  const Text = probe.textServer(Kind, Line, {
+    source: ({ store }) => {
+      const change: TextStoreHandle["change"] = (fn, ctx) =>
+        store.change((log, snapshot) => {
+          try {
+            const result = fn(log, snapshot);
+            steps.push("answers");
+            return result;
+          } catch (error) {
+            steps.push(isForgottenMark(error) ? "forgotten" : "refuses");
+            throw error;
+          }
+        }, ctx);
+      return documentSource({ log: store.log, change });
+    },
+  });
+  const server = defineFacet((host) => { thingServer(host, Kind, { texts: [Text], implement: ({ thing, caller, self }) => Text.at(self, thing, caller).members }); });
+  const kind = await kindServer({ name: probe.name, root: fileURLToPath(new URL("./page/", import.meta.url)), server }, Kind, context);
+  try {
+    const ann = await kind.person("Ann");
+    const thing = await kind.thingIn(kind.pi);
+    await kind.holding(ann, kind.pi, thing, async ({ lineOpen, lineEdit }, ctx) => {
+      assert.ok(lineOpen !== undefined && lineEdit !== undefined);
+      await Text.start(thing, "one", ctx);
+      const { client, snapshot: { lineage } } = await lineOpen({}, ctx);
+      const bunch = `${client.toString(36)}.0`;
+      await lineEdit({ lineage, client, seq: 1, mutations: [[2, null, 0, bunch, 0, "abc "]] }, ctx);
+      await lineEdit({ lineage, client, seq: 2, mutations: [[4, bunch, 1, bunch, 1, 1]] }, ctx);
+      const look = async (letter: readonly [string, number], of = lineage) => {
+        const from = steps.length;
+        const at = { lineage: of, start: [...letter] as [string, number], end: [...letter] as [string, number] };
+        const answer = await Text.writing(thing, "", { kind: "person", person: ann.person }, ctx, (text) => text.quote([at], ctx)).then(([quote]) => quote, () => "refused");
+        return [answer, ...steps.slice(from)];
+      };
+      assert.deepEqual(await look([bunch, 2]), [{ kind: "text", from: 1, to: 2, text: "c" }, "answers"]);
+      assert.deepEqual(await look([bunch, 1]), [{ kind: "deleted" }, "answers"]);
+      assert.deepEqual(await look(["never", 0]), ["refused", "forgotten"]);
+      assert.deepEqual(await look([bunch, 2], "another"), ["refused", "forgotten"]);
+      await lineEdit({ lineage, client, seq: 3, mutations: [[2, null, 0, `${client.toString(36)}.1`, 0, "\u{1F600}"]] }, ctx);
+      assert.deepEqual(await look([`${client.toString(36)}.1`, 1]), ["refused", "refuses"], "half a character is refused, and not as forgotten");
+    });
+  } finally {
+    await kind.close();
+  }
+});
+
+void it("a session deleted for good is told, and told again after a step that failed, until it succeeds; an archived one is not", async () => {
+  const told: string[] = [];
+  let fails = 2;
+  const server = defineFacet((_host, self) => {
+    whenRemoved(self, (session) => {
+      told.push(session);
+      return fails-- > 0 ? Promise.reject(new Error("a step failed")) : Promise.resolve();
+    });
+  });
+  const beside = await Promise.all(["commands", "files", "harness", "providers", "sessions"].map((name) => pluginFacet(builtInPlugin(name), "server", context)));
+  const kind = await kindServer({ name: probe.name, root: fileURLToPath(new URL("./", import.meta.url)), server }, AgentKind, context, beside);
+  const { things, pi } = kind;
+  try {
+    const make = (name: string) => things.makeWorkspace({ kind: SessionWorkspace.name, workspace: pi, name, input: {}, by: { kind: "plugin", plugin: probe.name } }, context);
+    const [deleted, archived] = [await make("Deleted"), await make("Archived")];
+    // Refused while Pi Roam is still making it.
+    for (let left = 200; ; left--) {
+      try {
+        await things.setArchived({ workspace: archived, parent: pi, archived: true }, context);
+        break;
+      } catch (error) {
+        if (left === 0) throw error;
+        await new Promise((done) => setTimeout(done, 50));
+      }
+    }
+    await things.removeWorkspace({ workspace: deleted }, context);
+    for (let left = 200; told.length < 3; left--) {
+      assert.ok(left > 0, `told ${String(told.length)} times`);
+      await new Promise((done) => setTimeout(done, 50));
+    }
+    await new Promise((done) => setTimeout(done, 1_000));
+    assert.deepEqual(told, [deleted, deleted, deleted]);
   } finally {
     await kind.close();
   }

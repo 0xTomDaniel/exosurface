@@ -2,7 +2,8 @@
 // own rows; here they are a table of the test's, asked through `stillOpen` inside each save.
 import assert from "node:assert/strict";
 import { after, before, beforeEach, it } from "node:test";
-import { BACKGROUND_CONTEXT as context, bool, defineFacet, isChordError, type PersonId, PersonId as Person, SessionId, str, uuidv7 } from "@earendil-works/pi-roam/v1";
+import { BACKGROUND_CONTEXT as context, bool, defineFacet, eq, isChordError, type PersonId, PersonId as Person, SessionId, str, uuidv7 } from "@earendil-works/pi-roam/v1";
+import { refused } from "@earendil-works/pi-roam/v1/testing";
 import { SurfaceDocument } from "../document-contract.ts";
 import { surfacesPlugin } from "../plugin.ts";
 import type { ServerTx } from "../server-host.ts";
@@ -18,6 +19,7 @@ const pagesOf = (self: RowsSelf) => {
   const pages = self.table(Pages);
   return {
     has: async (tx: ServerTx, page: PageOf) => (await tx.get(pages, { ...page }))?.open === true,
+    forget: (tx: ServerTx, of: SessionId) => { tx.deleteWhere(pages, (row) => eq(row.session, of)); },
     set: (tx: ServerTx, page: PageOf, open: boolean) => { tx.put(pages, { ...page, open }); },
   };
 };
@@ -72,8 +74,10 @@ void it("rule: a page that lost the surface saves nothing: its batch, its operat
     assert.deepEqual([codeOf(outcome), outcome.revision], ["elsewhere", 1]);
     assert.match(outcome.ok ? "" : outcome.say, /another tab/);
   }
+  const alongside = (tx: ServerTx, rows: ReturnType<typeof pagesOf>) => { rows.set(tx, { session, person: ann.person, page: "beside" }, true); };
+  assert.equal(codeOf(await surfaces.finish({ session, id: "g", page: "older" }, () => "yes", older.ctx, alongside)), "elsewhere");
   assert.deepEqual(await stored(), before);
-  assert.deepEqual(asked, Array(3).fill({ session, person: ann.person, page: "older" }));
+  assert.deepEqual(asked, Array(4).fill({ session, person: ann.person, page: "older" }));
   assert.deepEqual(await (await (await newer.text("b1")).typist()).type("new "), { kind: "applied" });
   assert.deepEqual([codeOf(await newer.act(change("b2", "two", "2"))), codeOf(await newer.finish("f"))], ["saved", "saved"]);
 });
@@ -133,7 +137,8 @@ void it("rule: Exo has no page and goes on whoever has the surface; a person wit
   await has("older", false);
   asked = [];
   assert.equal(codeOf(await exo.act(change("b1", "one", "1"))), "saved");
-  assert.deepEqual(await (await (await exo.text("b2")).typist()).type("his "), { kind: "applied" });
+  // Exo changes words by operations: typing is refused for that, not for a page.
+  await refused((await (await exo.text("b2")).typist()).type("his "), "invalid", "mayNotWrite");
   assert.equal(codeOf(await exo.finish("f")), "saved");
   assert.deepEqual(asked, []);
   const before = await stored();

@@ -7,12 +7,13 @@ import { SURFACE_TOOLS, SurfaceToolsKind } from "./contract.ts";
 import { serveDispatch } from "./dispatch.ts";
 import { serveHome } from "./home/server.ts";
 import { surfacesPlugin } from "./plugin.ts";
+import { whenRemoved } from "./surface-text.ts";
 
 const ToolSwitches = surfacesPlugin.thingValue(SurfaceToolsKind, "switches", switchesValue(SURFACE_TOOLS));
 
-export default defineFacet((host) => {
+export default defineFacet((host, self) => {
   serveHome(host);
   serveToolSwitches(host, SurfaceToolsKind, SURFACE_TOOLS, ToolSwitches);
   serveDispatch(host);
-  serveActs(host);
+  whenRemoved(self, serveActs(host).forget);
 });
