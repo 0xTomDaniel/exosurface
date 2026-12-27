@@ -7,7 +7,7 @@ What has moved here from the working prototype, `prototypes/pi-roam-page` at `48
 | `serve.mjs`, and the stand-in for saving in every drive | `demo/editor-server.ts` | the mockup steps of `demo/editor` | none |
 | `test/drive-01.mjs` to `test/drive-21.mjs` | `demo/drives/drive-01.ts` to `drive-21.ts`, on `demo/drives/drive.ts` and Pi Roam's testing `Browser` | the checks in `demo/baseline/checks.json`, equal by name to the originals' | none |
 | `test/run.mjs` | `demo/editor`, `demo/editor.ts` | itself: it fails on a check or picture that is not the baseline's | none |
-| `page.html`: `put`, and `render`'s own order of the blocks | `editor/surface-drawing.tsx`: the frames stand in the order of A2UI's surface, around the one with the focus | all drives and pictures, drive 22 for the comments' box | none |
+| `page.html`: `put`, and `render`'s own order of the blocks | `editor/surface-drawing.tsx`: the frames stand in the order of A2UI's surface, around the one with the focus | all drives and pictures; drive 22 for the comments' box, 26 for the typed line | none |
 | `page.html`: `make` and `paint`, their part for words, headings, bullets, callouts, dividers and columns | `editor/surface-drawing.tsx`, `editor/surface-page.ts` | drives 01 to 05, 11, 14, 17, 20 | none |
 | `page.html`: `DRAW`, `drawing` | `editor/drawings.tsx`, on Exo's Table and Chart; steps in lanes are a diagram's Mermaid source | drive 19 | none |
 | `page.html`: `keys`, `paste`, `slash` and its list, `turn`: their part for Enter at a line's end or start, Backspace in an empty line, a pick, and a paste of several lines | `editor/writing.ts`, joined to the page by `demo/drawn-page.ts` | `test/writing.test.ts`, drives 01, 04, 12, 14 and 23 | none |
@@ -20,6 +20,8 @@ What has moved here from the working prototype, `prototypes/pi-roam-page` at `48
 New here, with no original: `threads-store.ts`, `surface-threads.ts` and `editor/live-threads.ts` save the comments beside a live surface and tell them live. Proved by `test/comments.test.ts` and `demo/comments`. The page above still saves its own way.
 
 Left on the page, `prototypes/pi-roam-page/page.html`: everything else in its script and its styles. Of the keys: Enter inside a line, Backspace at the start of a line with words, a marker typed at the start of a line, the arrows. Mermaid other than steps in lanes shows its source: the package has no renderer for it. Of the comments: which block's are open, opening by itself, closing on leaving, marking as read by what is in view.
+
+Drives 26 and 27 were recorded on the page as it was before A2UI drew it, at `ae69a20`; drive 28, whose checks that page fails, on this one.
 
 Known limit: sending a new comment and composing the next word before the first is saved keeps the word only where the browser has `moveBefore` (Chrome and Edge from 133, Firefox from 144; not Safari, webkit.org/b/281223). Everywhere else the box does not move.
 
@@ -39,6 +41,7 @@ The rule, proved by drives 23 and 25: every finished change of a line that has w
 - Enter with a whole line's words from its start selected replaces them, as it does anywhere else in a line. Before, it kept them and made a line above.
 - Amounts made by a paste have the unit of the amount pasted in, as after Enter. Before, they were in dollars.
 - Lines pasted at a drawing without a caption, or at an empty kept line, come below it. Before, the first went into it.
+- Another author's words in the line being typed in leave the caret at its letter. Before, it kept its number and the next letters landed elsewhere. Proved by drive 28.
 - The order under Removed no longer depends on chance: lines removed together keep their order. Before, those removed after a tick of the clock jumped to the top. Proved by drive 24.
 
 Left: a look that could not be sent shows its error and is not sent again; the next look carries the whole page.
