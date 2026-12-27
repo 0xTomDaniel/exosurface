@@ -49,8 +49,9 @@ import {
   typed,
 } from "../roam-page-code/built/live-document.js";
 import type { Author } from "./editor/exo-on-surface.ts";
-import { type Access, isYes } from "./may-live.ts";
+import { type Access, isYes } from "./access.ts";
 import { messages } from "./messages.ts";
+import { OPEN_PAGES } from "./open-page.ts";
 import { surfacesPlugin } from "./plugin.ts";
 import type { ServerCtx, ServerHost, ServerTx } from "./server-host.ts";
 import { LogSchema, nameOf, type Ran, StepMissed, type TextPlace, type TextsInHand, type TextStep, type TextStore, type TextWords, type TextWrite, wordsAfter, WordsSchema } from "./surface-text.ts";
@@ -162,7 +163,7 @@ export type OwnStore = ReturnType<typeof surfacesPlugin.local<"surface-store", t
  * The live queries of the plugin's own callers, a line each: `self.liveQuery(self.get(StoreObject, {}).<name>.<query>, ...)`
  * reads one. The rows given to `serveSurfaces` must then hold it, or that call does not compile.
  */
-export const LIVE = {};
+export const LIVE = { ...OPEN_PAGES };
 /** The plugin's own. Hold it before calling a `SurfaceStore`. */
 export const StoreObject = storeObject(LIVE);
 

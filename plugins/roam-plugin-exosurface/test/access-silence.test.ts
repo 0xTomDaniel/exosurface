@@ -71,7 +71,7 @@ async function callsOf(who: PiRoamPrincipal) {
 async function onSurface(who: PiRoamPrincipal, session: SessionId) {
   const ctx = await callsOf(who);
   const here = { client: () => Promise.resolve({ get: (Type: never, params: never) => ctx.get(Type, params) }) } as unknown as Parameters<typeof clientOf>[0];
-  return { ctx, ...(await clientOf(here, who, session, ctx)) };
+  return { ctx, ...(await clientOf(here, who, session, ctx, undefined, false)) };
 }
 
 let session: SessionId;

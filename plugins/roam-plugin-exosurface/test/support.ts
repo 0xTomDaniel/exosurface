@@ -1,10 +1,11 @@
 // A surface on Pi Roam's own offline test server, for this package's tests and its demo: real store, real texts, real
 // restarts, no network. #436's screen tests can stand on it.
 import { randomUUID } from "node:crypto";
-import { BACKGROUND_CONTEXT, BACKGROUND_CONTEXT as context, type PiRoamPrincipal, type SessionId, sessionOf } from "@earendil-works/pi-roam/v1";
-import { person, type TestServer, thingsStore } from "@earendil-works/pi-roam/v1/testing";
+import { BACKGROUND_CONTEXT, BACKGROUND_CONTEXT as context, type PiRoamPrincipal, type SessionId, sessionOf, until } from "@earendil-works/pi-roam/v1";
+import { person, type TestServer, thingsStore, within } from "@earendil-works/pi-roam/v1/testing";
 import { makeWorkspace, Things } from "@earendil-works/pi-roam/v1/server";
 import { SessionWorkspace } from "@earendil-works/pi-roam/v1/sessions";
+import { SurfacePlace } from "../contract.ts";
 import { SurfaceDocument, SurfaceWords } from "../document-contract.ts";
 
 export { startServer, WITH_CALLER, WITH_PAGE } from "./start-server.ts";
@@ -35,9 +36,17 @@ export async function newSurface(server: Server, by: Awaited<ReturnType<typeof p
 /** Exo, as the worker of `session`. */
 export const exoOf = (session: SessionId) => ({ kind: "worker", session }) as const;
 
-/** One caller's client: the surface, and the texts of its blocks. */
-export async function clientOf(server: Pick<Server, "client">, who: PiRoamPrincipal, session: SessionId, context: typeof BACKGROUND_CONTEXT = BACKGROUND_CONTEXT, page = "a page") {
+/** Opens the surface on `page` of a person's browser, as a page does before anything else: from now on it has the surface. */
+export async function opened(host: Awaited<ReturnType<Server["client"]>>, session: SessionId, page: string, browser = "a browser"): Promise<void> {
+  const place = await host.get(SurfacePlace, { session, browser, page }, context);
+  await until(place.open, (open) => open !== null, within(`${page} to be answered`, context));
+  place.release();
+}
+
+/** One caller's client: the surface, and the texts of its blocks. A person's `opens` it on `page` first, where the plugin's own claims are served. */
+export async function clientOf(server: Pick<Server, "client">, who: PiRoamPrincipal, session: SessionId, context: typeof BACKGROUND_CONTEXT = BACKGROUND_CONTEXT, page = "a page", opens = true) {
   const host = await server.client(who, context);
+  if (opens && who.kind === "person") await opened(host, session, page);
   const held = await host.get(SurfaceDocument, { session }, context);
   const { operate, finish, version, live, read, changes } = held;
   type Edits = Parameters<typeof operate>[0]["edits"];

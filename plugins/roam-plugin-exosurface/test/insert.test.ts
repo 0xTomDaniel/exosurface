@@ -45,10 +45,11 @@ void it("rule: Exo and a person insert one of every kind with its words by the s
 
 void it("rule: a table with three rows is one operation at one revision, taken once; a bad last row leaves nothing of it", async () => {
   const { surface, mine, exo } = await surfaceFor();
+  const before = storedRows(server.dataDir, surface);
   const bad = await exo.act(...table("costs", { cost: { time: "9:00" } }));
   assert.deepEqual([bad.ok ? "taken" : bad.code, bad.revision], ["invalid", 0]);
   assert.match(bad.ok ? "" : bad.say, /costs-3/);
-  assert.deepEqual([...storedRows(server.dataDir, surface).keys()], []);
+  assert.deepEqual(storedRows(server.dataDir, surface), before);
   assert.deepEqual(await exo.operate("costs", ...table("costs")), { ok: true, revision: 1, repeated: false });
   const saved = storedRows(server.dataDir, surface);
   assert.deepEqual(await exo.operate("costs", ...table("costs")), { ok: true, revision: 1, repeated: true });

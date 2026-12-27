@@ -1,7 +1,7 @@
 // TEST ONLY: the plugin's own server code, and a caller beside it (contract.ts). It takes server.ts's place on a test
 // server, so the product needs no switch for what only server code can do.
 import { allow, constant, defineFacet, SessionId, str } from "@earendil-works/pi-roam/v1";
-import { mayLive } from "../../may-live.ts";
+import { mayLive } from "../../access.ts";
 import { surfacesPlugin } from "../../plugin.ts";
 import type { ServerTx } from "../../server-host.ts";
 import type { RowsSelf } from "../../surface-store.ts";
