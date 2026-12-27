@@ -510,7 +510,14 @@ const LATE = `(() => {
     if (window.late === "all" || window.late && (typeof data === "string" ? data : new TextDecoder().decode(data)).includes('"slot"')) kept.push([this, data]);
     else send.call(this, data);
   };
-  window.arrive = () => { window.late = false; for (const [socket, data] of kept.splice(0)) send.call(socket, data); };
+  // What asks for the text of the line refused arrives as nothing the server can take: "slut" for "slot", the other bytes as they are.
+  const spoilt = (data, ref) => {
+    const bytes = new Uint8Array(ArrayBuffer.isView(data) ? data.slice() : data.slice(0));
+    const at = new TextDecoder("latin1").decode(bytes).indexOf('"ref":"' + ref + '","slot"');
+    if (at >= 0) bytes[at + ref.length + 12] = "u".charCodeAt(0);
+    return bytes;
+  };
+  window.arrive = (refused) => { window.late = false; for (const [socket, data] of kept.splice(0)) send.call(socket, refused === undefined ? data : spoilt(data, refused)); };
 })()`;
 for (const [how, viewport] of [["a click", WIDE], ["a tap", NARROW]] as const)
   void it(`${how} on words whose text is not open yet puts the cursor there, and what is typed then is in them once`, { skip }, async () => {
@@ -582,6 +589,62 @@ for (const [how, viewport] of [["a click", WIDE], ["a tap", NARROW]] as const)
       await surface.close();
     }
   });
+
+/** Types in lines whose texts are not open yet: what they cannot take is offered, and an act behind it goes on. */
+async function withEarly(does: (surface: Surface, early: { readonly typeIn: (ref: string, words: string) => Promise<void>; readonly offered: () => Promise<readonly string[]>; readonly goesOn: (words: string) => Promise<void> }) => Promise<void>) {
+  const surface = await openSurface([line("aa", "Pack bags"), line("bb", "Call Anna"), line("cc", "Lock up")]);
+  try {
+    const { browser } = surface;
+    await browser.call("Page.addScriptToEvaluateOnNewDocument", { source: LATE });
+    const typeIn = async (ref: string, words: string) => {
+      const one = surface.part(ref, ".txt");
+      await browser.wait(`${one}?.textContent`);
+      assert.equal(await browser.evaluate(`${one}.isContentEditable`), false, "its text is not open");
+      const { x, y } = await browser.evaluate<{ readonly x: number; readonly y: number }>(`(({ left, top, height }) => ({ x: left + 2, y: top + height / 2 }))(${one}.getBoundingClientRect())`);
+      for (const type of ["mousePressed", "mouseReleased"]) await browser.call("Input.dispatchMouseEvent", { type, x, y, button: "left", clickCount: 1 });
+      await surface.typeEach(words);
+    };
+    const offered = () => browser.evaluate<readonly string[]>(`[...document.querySelectorAll(".refused .said")].map((one) => one.textContent)`);
+    /** An act waits for all that was typed before it. */
+    const goesOn = async (words: string) => {
+      await surface.putCaret("bb");
+      await surface.press("Enter");
+      await surface.typeEach(words);
+      await until(`the act behind them is saved: ${words}`, async () => (await saved(surface)).includes(words));
+    };
+    await browser.reload();
+    await does(surface, { typeIn, offered, goesOn });
+  } finally {
+    await surface.close();
+  }
+}
+
+void it("words typed in a line that is taken away before its text is open are offered once, also when it comes back, and what waits behind them goes on", { skip }, () =>
+  withEarly(async (surface, { typeIn, offered, goesOn }) => {
+    await typeIn("aa", "mine ");
+    assert.ok((await surface.exo.act({ do: "remove", ref: "aa" })).ok);
+    await until("its words are offered", async () => same(await offered(), ["mine "]));
+    await until("the line is gone", async () => same(await drawn(surface), ["Call Anna", "Lock up"]));
+    assert.ok((await surface.exo.act({ do: "putBack", ref: "aa" })).ok);
+    await until("the line is back", async () => same(await drawn(surface), ["Pack bags", "Call Anna", "Lock up"]));
+    await surface.browser.evaluate("window.arrive()");
+    await goesOn("one more");
+    assert.deepEqual(await saved(surface), ["Pack bags", "Call Anna", "one more", "Lock up"]);
+    assert.deepEqual(await offered(), ["mine "]);
+    assert.deepEqual(surface.errors(), []);
+  }));
+
+void it("words typed in a line whose text the server refuses to open are offered once, and what waits behind them goes on", { skip }, () =>
+  withEarly(async (surface, { typeIn, offered, goesOn }) => {
+    await typeIn("cc", "too ");
+    await surface.browser.evaluate("window.arrive('cc')");
+    await until("they are offered", async () => same(await offered(), ["too "]));
+    await surface.says("cc", "Lock up");
+    assert.equal(await surface.browser.evaluate(`${surface.part("cc", ".txt")}.isContentEditable`), false);
+    await goesOn("and more");
+    assert.deepEqual(await saved(surface), ["Pack bags", "Call Anna", "and more", "Lock up"]);
+    assert.deepEqual(await offered(), ["too "]);
+  }));
 
 /** Where a press or a tap can be: from the first line's middle to the last one's at each pixel, at the start of a row, at its words, behind them and at the row's end. Not on a control. */
 const POINTS = `(() => {

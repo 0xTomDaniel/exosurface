@@ -124,6 +124,10 @@ function useLatest<T>(now: T) {
 function OpenText({ on, block, slot }: { readonly on: LivePage; readonly block: Ref; readonly slot: string }) {
   const text = useKeptText(block, slot);
   const open = text.kind === "open" ? text.session : undefined;
+  const refused = text.kind === "failed" || text.kind === "none";
+  useEffect(() => {
+    if (refused) queueMicrotask(() => { on.refused(block, slot); });
+  }, [on, refused, block, slot]);
   const typed = useLatest(text);
   useLayoutEffect(() => {
     if (open === undefined) return;
@@ -247,6 +251,7 @@ function Page({ session, place, document, acts, exo }: { readonly session: Sessi
         notRead: (what) => { notRead.current(what); },
         typedEarly: (ref, until, steps) => { letters.current?.typedEarly(ref, until, steps); },
         movedIn: (ref, use) => { if (letters.current) letters.current.movedIn(ref, use); else use(); },
+        neverIn: (ref, why) => { letters.current?.neverIn(ref, why); },
         diagram: (id, to) => {
           setDiagrams((was) => new Map(to === null ? [...was].filter(([one]) => one !== id) : [...was, [id, to]]));
         },
