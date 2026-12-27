@@ -77,7 +77,7 @@ void it("only a change of Exo's that was saved, in the round that ended in words
       (await (await ctx.get(StoreObject, {})).undelivered.ofSession.page({ session }, 10, ctx)).items.map(({ round }) => round), context);
     const change = (old: string, revision: number) =>
       exo.change({ id: `${old} ${String(revision)}`, round: 7, cause: "one", asked: { revision, edits: [{ ref: "b1", old, new: "Fill" }] } }, context);
-    for (const round of [3, 7]) assert.deepEqual(await exo.ended({ round, causes: ["one"], text: "Fill bags." }, context), { kept: true });
+    for (const round of [3, 7]) assert.deepEqual(await exo.ended({ round, causes: ["one"], text: "Fill bags." }, context), { kept: true, answered: false });
 
     assert.ok((await mine.act({ do: "text", ref: "b1", old: "bags", new: "two bags" })).ok);
     await assert.rejects(change("not there", 2));
