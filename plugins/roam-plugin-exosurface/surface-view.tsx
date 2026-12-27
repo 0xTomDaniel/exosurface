@@ -138,9 +138,10 @@ function GiveLetters({ into, idle }: { readonly into: RefObject<Letters | null>;
 function Page({ session, place, document, acts }: { readonly session: SessionId; readonly place: OwnPlace; readonly document: Doc; readonly acts: Acts }) {
   const { t } = useMessages(messages);
   const { live } = document.data;
-  const reading = useAction(document);
   const pressing = useAction(acts);
   const [said, setSaid] = useState<string>();
+  /** Why the surface cannot be read. */
+  const [unread, setUnread] = useState<string>();
   const letters = useRef<Letters>(null);
   const { delivery, waiting } = useDelivery(session, place, document, acts, letters);
   const [box, setBox] = useState<HTMLDivElement | null>(null);
@@ -161,9 +162,15 @@ function Page({ session, place, document, acts }: { readonly session: SessionId;
   });
   const notRead = useLatest((what: NotRead) => { setSaid(t(what)); });
   const ask = useLatest(async (since: number) => {
-    const told = await reading.overlap(async (ctx) => (since === 0 ? document.plain.read(ctx) : document.plain.changes({ since }, ctx)));
-    if (told.kind !== "done" || !told.value.ok) return undefined;
-    return { order: null, ...told.value };
+    try {
+      const told = await (since === 0 ? document.plain.read(BACKGROUND_CONTEXT) : document.plain.changes({ since }, BACKGROUND_CONTEXT));
+      setUnread(told.ok ? undefined : told.reason);
+      return told.ok ? { order: null, ...told } : null;
+    } catch (error) {
+      if (!isChordError(error) || !["forbidden", "gone", "invalid"].includes(error.code)) return undefined;
+      setUnread(t("unreadable"));
+      return null;
+    }
   });
   useEffect(() => {
     if (box === null) return;
@@ -200,7 +207,7 @@ function Page({ session, place, document, acts }: { readonly session: SessionId;
     if (delivery === undefined || delivery.waiting().length === 0) return;
     void telling.current.overlap(async () => { setSaid([...(await delivery.allSettled()).values()].map(whyNot).find((why) => why !== undefined)); });
   }, [delivery, telling]);
-  const wrong = live.problem ?? reading.error ?? pressing.error ?? said ?? (waiting.some(({ kept }) => !kept) ? t("notKept") : undefined);
+  const wrong = live.problem ?? unread ?? pressing.error ?? said ?? (waiting.some(({ kept }) => !kept) ? t("notKept") : undefined);
   return (
     <div className="exo-editor">
       {wrong !== undefined && <ErrorLine text={wrong} />}

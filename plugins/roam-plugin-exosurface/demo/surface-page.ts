@@ -60,6 +60,13 @@ const handsOn = (browser: Browser) => {
     await browser.call("Input.dispatchKeyEvent", { type: "keyDown", key, ...code, ...(text !== undefined && { text }) });
     await browser.call("Input.dispatchKeyEvent", { type: "keyUp", key, ...code });
   };
+  /** Presses with the mouse in the middle of an element, once nothing lies over it there. */
+  const click = async (one: string) => {
+    const at = `((one) => { one.scrollIntoView({ block: "center" }); const { left, top, width, height } = one.getBoundingClientRect(), x = left + width / 2, y = top + height / 2; return document.elementFromPoint(x, y) === one ? { x, y } : null; })(${one})`;
+    await browser.wait(at);
+    const place = await browser.evaluate<{ readonly x: number; readonly y: number }>(at);
+    for (const type of ["mousePressed", "mouseReleased"]) await browser.call("Input.dispatchMouseEvent", { type, ...place, button: "left", clickCount: 1 });
+  };
   return {
     browser, part,
     shows: (said: string) => browser.wait(`${WORDS}.includes(${JSON.stringify(said)})`),
@@ -67,12 +74,12 @@ const handsOn = (browser: Browser) => {
     values: async (all: Readonly<Record<string, unknown>>) => { await browser.wait(`((now) => ${JSON.stringify(Object.entries(all))}.every(([ref, value]) => now[ref] === value))(${VALUES})`); },
     tick: async (ref: string) => {
       await browser.wait(`${part(ref, ".ck")}?.disabled === false`);
-      await browser.evaluate(`${part(ref, ".ck")}.click()`);
+      await click(part(ref, ".ck"));
     },
     pick: async (option: string) => {
       const button = `document.querySelector('.pick[aria-label="Pick: ${option}"]')`;
       await browser.wait(`${button}?.disabled === false`);
-      await browser.evaluate(`${button}.click()`);
+      await click(button);
     },
     /** Types over a time or an amount; `end`: the key after it. */
     fill: async (ref: string, words: string, end?: "Enter") => {

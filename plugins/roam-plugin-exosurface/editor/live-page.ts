@@ -20,8 +20,11 @@ export interface LivePageOptions {
   readonly pressed: (button: Ref) => void;
   /** The blocks near the screen, and the one the person is in. */
   readonly wanted: (blocks: readonly Wanted[]) => void;
-  /** What changed after `since`; from 0 the whole surface. Undefined: not to be had now. */
-  readonly ask: (since: number) => Promise<News | undefined>;
+  /**
+   * What changed after `since`; from 0 the whole surface. Undefined: not to be had now, and the page asks again. Null: refused,
+   * which the host tells the person, and the page asks no more until the server tells it something. It never fails.
+   */
+  readonly ask: (since: number) => Promise<News | null | undefined>;
   /**
    * Sends the edits of one act, made on revision `seen`, once the letters before it are saved. Answers the revision it is saved
    * in, null when it is refused, which the host tells the person, and undefined when this page will not hear. Undefined at
@@ -50,6 +53,9 @@ export interface LivePage {
 }
 
 const PLAIN: BlockBody = { type: "text", text: true, value: { as: "plain" } };
+/** Between a question that failed and the next, twice as long each time. */
+const FIRST_WAIT_MS = 500;
+const LONGEST_WAIT_MS = 30_000;
 const keyOf = (ref: Ref, slot: string) => `${ref} ${slot}`;
 
 export function openLivePage({ box, pressed, wanted, ask, act, notRead, typedEarly, movedIn, newRef }: LivePageOptions): LivePage {
@@ -70,6 +76,9 @@ export function openLivePage({ box, pressed, wanted, ask, act, notRead, typedEar
   let live: Live | undefined;
   let mayType = false;
   let asking = false;
+  /** The questions that failed since the last answer, and the wait before the next one. */
+  let failed = 0;
+  let again: ReturnType<typeof setTimeout> | undefined;
   const life = new AbortController();
   const closed = () => life.signal.aborted;
   let told = "";
@@ -280,10 +289,12 @@ export function openLivePage({ box, pressed, wanted, ask, act, notRead, typedEar
   };
   const catchUp = async () => {
     if (asking) return;
+    clearTimeout(again);
     asking = true;
     try {
       while (!closed() && live !== undefined) {
-        const since = copy.missing(live);
+        const asked = live;
+        const since = copy.missing(asked);
         box.dataset["revision"] = String(copy.revision);
         if (since === undefined) {
           if (!known) {
@@ -293,7 +304,13 @@ export function openLivePage({ box, pressed, wanted, ask, act, notRead, typedEar
           return;
         }
         const news = await ask(since);
-        if (news === undefined || closed()) return;
+        if (closed()) return;
+        if (!news) {
+          if (live !== asked) continue; // It was told something meanwhile.
+          if (news === undefined) again = setTimeout(() => { void catchUp(); }, Math.min(LONGEST_WAIT_MS, FIRST_WAIT_MS * 2 ** failed++));
+          return;
+        }
+        failed = 0;
         copy.take(news, since === 0 ? undefined : since);
         known = true;
         show();
@@ -346,6 +363,7 @@ export function openLivePage({ box, pressed, wanted, ask, act, notRead, typedEar
     },
     close() {
       life.abort();
+      clearTimeout(again);
       sight.disconnect();
       for (const key of [...typings.keys()]) part(key);
       drawing.close();
