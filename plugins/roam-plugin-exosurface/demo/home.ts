@@ -1,5 +1,5 @@
 // What a person sees when they open Exo in Pi Roam (roam-home#acceptance-first), printed step by step and checked. Real:
-// Pi Roam's server, sign-in and page, the plugin, Chromium. Not shown here: the surface itself, which is a placeholder.
+// Pi Roam's server, sign-in and page, the plugin, Chromium. What is written on a surface: demo/new-surface.
 import assert from "node:assert/strict";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";

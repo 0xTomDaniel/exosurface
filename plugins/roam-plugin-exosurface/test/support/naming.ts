@@ -1,5 +1,6 @@
 // Naming on Pi Roam's offline test server, for its tests and demo/naming. Real: the server, its worker, the page, the plugin and
-// what it saves. Stands in: the model, the title, and for the surface's screen the calls it sends an act with.
+// what it saves. Stands in: the model, and for the surface's screen an empty one
+// and the calls it sends an act with. The real one names a surface in surface-in-app.test.ts and demo/naming.
 import { randomUUID } from "node:crypto";
 import { subscribe } from "node:diagnostics_channel";
 import { readFile, writeFile } from "node:fs/promises";
@@ -13,7 +14,7 @@ import { type PagePerson, type TestServer, thingsStore, within } from "@earendil
 import { z } from "zod";
 import { SurfaceActs } from "../../contract.ts";
 import { type Answer, scriptedModel, wordsOf } from "../../demo/scripted-model.ts";
-import { ModelsKind } from "../../naming/contract.ts";
+import { ModelsKind, SurfaceName } from "../../naming/contract.ts";
 import { PACKAGE, pluginsWith } from "../start-server.ts";
 import { insert, plain } from "../every-kind.ts";
 import { clientOf } from "../support.ts";
@@ -27,10 +28,10 @@ export const namingOver = new Set<unknown>();
 const OVER = "exosurface-test:naming-over";
 subscribe(OVER, (session) => { namingOver.add(session); });
 
-/** The plugin, with a title that can be renamed, with the two saves above, and telling when a naming is over. */
+/** The plugin without the surface's drawing, whose packages the copy lacks, with the two saves above, and telling when a naming is over. */
 export async function namingPlugins(): Promise<string> {
   const folder = await pluginsWith({ "web.tsx": "./test/naming/web.tsx" });
-  await writeFile(join(folder, PACKAGE, "home/surface-placeholder.tsx"), `export { SurfacePlaceholder } from "../test/naming/title.tsx";\n`);
+  await writeFile(join(folder, PACKAGE, "surface-screen.tsx"), 'export const SurfaceScreen = () => <div className="exo-editor" />;\n');
   const store = join(folder, PACKAGE, "naming/server.ts");
   const names = await readFile(store, "utf8");
   const saves = "first: async ({ session, words }, ctx) => {";
@@ -181,6 +182,26 @@ export async function chooseNamer(server: TestServer, who: PagePerson, provider:
 /** The name of `session` as the server has it. */
 export function nameOf(server: TestServer, session: SessionId): Promise<string> {
   return server.host.root(async (ctx) => (await until((await ctx.get(Workspace, { workspace: session })).info, () => true, ctx)).name, context);
+}
+
+/** Whether `who` may rename `session` in Exo. */
+export async function mayRename(server: TestServer, who: PagePerson, session: SessionId): Promise<boolean> {
+  const held = await (await server.client(who, context)).get(SurfaceName, { session }, context);
+  try {
+    return await until(held.may, () => true, within("whether they may rename it", context));
+  } finally {
+    held.release();
+  }
+}
+
+/** Gives `session` the name `name` as `who`'s own choice, by the call the surface's title is to make; answers what it says. */
+export async function rename(server: TestServer, who: PagePerson, session: SessionId, name: string) {
+  const held = await (await server.client(who, context)).get(SurfaceName, { session }, context);
+  try {
+    return await held.rename({ name }, context);
+  } finally {
+    held.release();
+  }
 }
 
 /** Renames `session` as Pi Roam's own screens do, past Exo. */
