@@ -13,6 +13,15 @@ const LINE = `(() => { const walk = (n) => { for (const e of n.querySelectorAll(
 /** Its words as shown, without the others' carets and the hint of an empty line. */
 const SHOWN = `(() => { const e = ${LINE}; if (!e) return undefined; const c = e.cloneNode(true); c.querySelectorAll(".pi-roam-text-caret, .cm-placeholder").forEach((n) => n.remove()); return [...c.querySelectorAll(".cm-line")].map((l) => l.textContent.replace(/[\\u200b\\u2060]/g, "")).join("\\n"); })()`;
 
+/** What the bare page says of its place on the surface. */
+interface PlaceShown {
+  readonly page: string;
+  readonly open: boolean | null;
+  readonly lost?: readonly string[];
+}
+type Tab = "first" | "second";
+const placeIn = (tab: Tab) => `${tab === "first" ? "window" : "window.second"}?.document?.querySelector("[data-place]")`;
+
 export async function openLine(server: TestServer, who: Awaited<ReturnType<typeof personAt>>, surface: SessionId) {
   const { person, name } = who;
   const { token } = await server.host.root(
@@ -41,6 +50,15 @@ export async function openLine(server: TestServer, who: Awaited<ReturnType<typeo
       await browser.evaluate(`(() => { const e = ${LINE}; e.focus(); const s = getSelection(); s.selectAllChildren(e); s.${where === "start" ? "collapseToStart" : "collapseToEnd"}(); })()`);
     },
     type: async (words: string) => { await browser.call("Input.insertText", { text: words }); },
+    /** The place of the page once it has the surface, or has it no more: in the tab opened first, or in `secondTab`. */
+    place: async (open: boolean, tab: Tab = "first"): Promise<PlaceShown> => {
+      const shown = `JSON.parse(${placeIn(tab)}?.dataset.place ?? "{}")`;
+      await browser.wait(`${shown}.open === ${String(open)}`);
+      return browser.evaluate<PlaceShown>(shown);
+    },
+    /** The same address in another tab of the same browser. */
+    secondTab: async () => { await browser.call("Runtime.evaluate", { expression: "window.second = open(location.href); undefined", userGesture: true }); },
+    claimAnew: async () => { await browser.evaluate(`${placeIn("first")}.querySelector("button").click()`); },
     errors: () => browser.errors,
     close: async () => { await browser.close(); },
   };

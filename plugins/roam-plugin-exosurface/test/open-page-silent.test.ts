@@ -13,6 +13,7 @@ import { openPagesOf } from "../open-page.ts";
 import { surfacesPlugin } from "../plugin.ts";
 import { servePlace } from "../surface-place.ts";
 import { serveSurfaces } from "../surfaces.ts";
+import { threadsOf } from "../threads-store.ts";
 import { turnsOf } from "../turns.ts";
 
 let answer: Promise<void> | undefined;
@@ -26,7 +27,7 @@ const sessions = defineFacet((host) => {
 const plugin = defineFacet((host) => {
   servePlace(host, serveSurfaces(host, (self) => {
     const pages = openPagesOf(self);
-    return { pages, live: { ...pages.live, undelivered: turnsOf(self).undelivered } };
+    return { pages, live: { ...pages.live, undelivered: turnsOf(self).undelivered, ...threadsOf(self).live } };
   }, (tx, { pages }, page) => pages.stillOpen(tx, page)));
 });
 
