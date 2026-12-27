@@ -3,6 +3,7 @@
 import assert from "node:assert/strict";
 import { after, before, beforeEach, it } from "node:test";
 import { BACKGROUND_CONTEXT as context, bool, defineFacet, eq, isChordError, type PersonId, PersonId as Person, SessionId, str, uuidv7 } from "@earendil-works/pi-roam/v1";
+import { refused } from "@earendil-works/pi-roam/v1/testing";
 import { SurfaceDocument } from "../document-contract.ts";
 import { surfacesPlugin } from "../plugin.ts";
 import type { ServerTx } from "../server-host.ts";
@@ -136,7 +137,8 @@ void it("rule: Exo has no page and goes on whoever has the surface; a person wit
   await has("older", false);
   asked = [];
   assert.equal(codeOf(await exo.act(change("b1", "one", "1"))), "saved");
-  assert.deepEqual(await (await (await exo.text("b2")).typist()).type("his "), { kind: "applied" });
+  // Exo changes words by operations: typing is refused for that, not for a page.
+  await refused((await (await exo.text("b2")).typist()).type("his "), "invalid", "mayNotWrite");
   assert.equal(codeOf(await exo.finish("f")), "saved");
   assert.deepEqual(asked, []);
   const before = await stored();

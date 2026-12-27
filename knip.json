@@ -102,6 +102,7 @@
         "demo/cleanup.ts",
         "demo/insert.ts",
         "demo/keep.ts",
+        "demo/turn.ts",
         "editor/blocks.ts",
         "editor/exo-on-surface.ts",
         "editor/surface-editor.ts",
