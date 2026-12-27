@@ -1,5 +1,7 @@
 // A surface open in Pi Roam, for demo/surface and its tests: a real Pi Roam server with this plugin, blocks that Exo put in its
 // live document, and a browser on the page.
+import { once } from "node:events";
+import { connect, createServer, type Server } from "node:net";
 import { BACKGROUND_CONTEXT as context } from "@earendil-works/pi-roam/v1";
 import { type Browser, DESKTOP, openPage, owner, type PagePerson, targetPath, thingsStore, type Viewport } from "@earendil-works/pi-roam/v1/testing";
 import { SurfaceView } from "../contract.ts";
@@ -139,13 +141,16 @@ export async function openSurface(blocks: readonly Insert[], viewport: Viewport 
   try {
     const { browser, server } = page;
     const session = await newSurface(server, page.as);
-    const exo = await clientOf(server, exoOf(session), session);
+    let exo = await clientOf(server, exoOf(session), session);
     const put = blocks.length === 0 ? undefined : await exo.act(...blocks);
     if (put?.ok === false) throw new Error(put.say);
     const { pi } = await thingsStore(server.host, context);
     const address = targetPath([pi, session], { kind: "workspace", workspace: session }, { kind: "view", view: SurfaceView });
     await page.open(address);
     const others: Browser[] = [];
+    /** Pi Roam as it runs now: a restart is a new one on the same data. */
+    let running = server;
+    let door: Server | undefined;
     /** Waits for the page to show the surface as it is saved now. */
     const upToDate = async () => {
       const { revision } = await exo.read();
@@ -153,7 +158,8 @@ export async function openSurface(blocks: readonly Insert[], viewport: Viewport 
     };
     await upToDate();
     return {
-      page, session, exo, upToDate,
+      page, session, upToDate,
+      get exo() { return exo; },
       ...handsOn(browser),
       /** The blocks as saved, once `holds` finds them as it wants them. */
       saved: async (holds: (blocks: ReadonlyMap<string, Awaited<ReturnType<typeof exo.read>>["blocks"][number]>) => void) => {
@@ -181,11 +187,30 @@ export async function openSurface(blocks: readonly Insert[], viewport: Viewport 
         await other.wait(`document.querySelector(".sheet")?.dataset.revision !== undefined && (${String(blocks.length === 0)} || document.querySelector(".sheet .b"))`);
         return { ...handsOn(other), person: who.person };
       },
+      /**
+       * Pi Roam stops and starts again under the open page; `meanwhile` happens before the page finds it.
+       * A test server comes back at another port, so the old one leads there.
+       */
+      restarted: async (meanwhile?: () => Promise<void>) => {
+        running = await running.restart(context);
+        exo = await clientOf(running, exoOf(session), session);
+        await meanwhile?.();
+        const [was, now] = [new URL(page.origin).host, `127.0.0.1:${String(running.port)}`];
+        door = createServer((from) => {
+          const to = connect(running.port, "127.0.0.1");
+          // Pi Roam answers only what is addressed to its own port.
+          from.on("data", (part) => { to.write(part.toString("latin1").replaceAll(was, now), "latin1"); }).on("close", () => { to.destroy(); }).on("error", () => { to.destroy(); });
+          to.on("error", () => { from.destroy(); }).pipe(from);
+        });
+        await once(door.listen(Number(new URL(page.origin).port), "127.0.0.1"), "listening");
+      },
       words: () => browser.evaluate<string>(WORDS),
       errors: () => [...browser.errors, ...others.flatMap(({ errors }) => errors), ...server.errors],
       close: async () => {
         await Promise.allSettled(others.map((other) => other.close()));
         await page.close(context);
+        door?.close();
+        if (running !== server) await running.close(context);
       },
     };
   } catch (error) {
