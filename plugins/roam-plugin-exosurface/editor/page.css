@@ -18,6 +18,8 @@ button.main{background:var(--pi);border-color:var(--pi);color:var(--on);font-wei
 .txt:empty::before{content:attr(data-ph);color:var(--dim);opacity:.75;pointer-events:none}
 .b[data-type=text] .txt:empty:not(:focus)::before,.b[data-type=bullet] .txt:empty:not(:focus)::before{content:""}
 .b.blank .txt:empty::before{content:none}
+/* Not without height: the browser would leave the cursor before the letter it puts there. */
+.b.unseen{position:absolute;opacity:0;pointer-events:none}
 .b[data-type=h1]{font-size:30px;font-weight:700;line-height:1.25;margin-bottom:6px}
 .b[data-type=h2]{font-size:20px;font-weight:650;line-height:1.35;margin-top:14px}
 .b[data-type=callout] .ln{background:var(--soft);border-radius:8px;padding:10px 12px}
@@ -53,6 +55,11 @@ button.main{background:var(--pi);border-color:var(--pi);color:var(--on);font-wei
 .viz .pane{border:1px solid var(--line);border-radius:12px;padding:12px;display:flex;flex-direction:column;gap:9px;min-width:0;background:var(--bg)}
 .viz h4{margin:0;font-size:14px;font-weight:650}
 .viz .note{color:var(--dim);font-size:13px}
+.viz .read{display:flex;gap:8px;align-items:baseline;white-space:pre-wrap;overflow-wrap:anywhere}
+/* A slider is set nowhere yet: on a line of its own it stands inert, inside a drawing only its words and value do. */
+.viz .a2ui-slider-container:not([inert] *){margin:0}
+.viz .a2ui-slider-header:not([inert] *){font-weight:400}
+.viz .a2ui-slider:not([inert] *){display:none}
 .viz .sk{display:grid;gap:8px;background:var(--soft);border-radius:9px;padding:12px}
 .viz .ln1{height:9px;border-radius:5px;background:color-mix(in srgb,var(--dim) 45%,transparent);position:relative}
 .viz .ln1.head{height:14px;background:color-mix(in srgb,var(--fg) 60%,transparent)}

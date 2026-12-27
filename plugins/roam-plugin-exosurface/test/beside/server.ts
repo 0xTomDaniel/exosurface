@@ -18,13 +18,15 @@ const Notes = surfacesPlugin.table("test-notes", { version: 1, columns: { sessio
 const rowsOf = (self: RowsSelf) => {
   const notes = self.table(Notes);
   const pages = openPagesOf(self);
+  const pauses = pausesOf(self);
   const turns = turnsOf(self);
+  const threads = threadsOf(self);
   return {
     pages,
-    live: { ...pages.live, ...pausesOf(self).live, undelivered: turns.undelivered, ...threadsOf(self).live },
+    live: { ...pages.live, ...pauses.live, undelivered: turns.undelivered, ...threads.live },
     put: (tx: ServerTx, session: SessionId, id: string) => { tx.put(notes, { session, id }); },
     forget: async (tx: ServerTx, session: SessionId) => {
-      for (const rows of [pages, turns]) rows.forget(tx, session);
+      for (const rows of [pages, pauses, turns, threads]) rows.forget(tx, session);
       // Half way, as the test's process says: the document's rows and these are gone in this save, the notes are not.
       if (process.env[FORGETTING] === "stops") await stop("stop-forgetting");
       if (["throws", "threw"].includes(process.env[FORGETTING] ?? "")) {
@@ -61,6 +63,7 @@ export default defineFacet((host, self) => {
       const mayRead = mayLive(self, session, principal, "read");
       return {
         look: async ({ how, ref = null, words = "" }, ctx) => {
+          if (how === "removed") return surfaces.removed(session, () => mayRead.value, ctx);
           if (how === "context") return surfaces.context({ session, ...(ref === null ? {} : { ref }) }, () => mayRead.value, ctx);
           return how === "section" ? surfaces.section({ session, ref }, () => mayRead.value, ctx) : surfaces.search({ session, words }, () => mayRead.value, ctx);
         },

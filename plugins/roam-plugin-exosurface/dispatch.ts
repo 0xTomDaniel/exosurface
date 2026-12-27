@@ -36,7 +36,7 @@ import {
 import { ServerRuntime } from "@earendil-works/pi-roam/v1/server";
 import { SessionControl } from "@earendil-works/pi-roam/v1/sessions";
 import { mayLive } from "./access.ts";
-import { ActEntry } from "./contract.ts";
+import { ActEntry, type OpenAct } from "./contract.ts";
 import type { CauseId, CauseState } from "./editor/exo-on-surface.ts";
 import { surfacesPlugin } from "./plugin.ts";
 import type { ServerHost } from "./server-host.ts";
@@ -146,6 +146,11 @@ export function dispatchesOf(self: RowStore) {
   };
   return {
     kept,
+    /** An act as Exo is told it, for a cause that was kept. */
+    actOf: async (tx: Tx, session: SessionId, cause: CauseId): Promise<OpenAct | undefined> => {
+      const row = await tx.get(rows, { session, cause });
+      return row && { kind: row.kind, ref: row.ref, ...(row.thread !== undefined && { thread: row.thread }) };
+    },
     /**
      * Keeps the act's row, once. `ask` reads the surface in the same transaction and says what Exo is asked; an
      * act already kept answers its row and `ask` is not called. Another person's act under the same cause is refused.

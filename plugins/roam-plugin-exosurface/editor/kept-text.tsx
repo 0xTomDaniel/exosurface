@@ -83,8 +83,8 @@ export function useLetters(): LettersState & LettersCalls {
   return useMemo(
     (): LettersState & LettersCalls => ({
       unsaved, kept, offered, elsewhere, allSaved: () => letters.allSaved(), dismiss: (id) => { letters.dismiss(id); },
-      typedEarly: (ref, words) => { letters.typedEarly(ref, words); }, movedIn: (ref, use) => { letters.movedIn(ref, use); },
-      landed: (refs) => { letters.landed(refs); }, notTaken: (refs) => { letters.notTaken(refs); },
+      typedEarly: (ref, until, steps) => { letters.typedEarly(ref, until, steps); }, movedIn: (ref, use) => { letters.movedIn(ref, use); },
+      landed: (act) => { letters.landed(act); }, notTaken: (act, words) => { letters.notTaken(act, words); },
     }),
     [letters, unsaved, kept, offered, elsewhere],
   );

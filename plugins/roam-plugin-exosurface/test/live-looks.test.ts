@@ -112,6 +112,32 @@ void it("rule: a tick, a time and a new line are finished changes, told once and
   }
 });
 
+void it("rule: Enter inside a line tells both of its parts, once; Backspace that joins them again before the look tells nothing", { skip }, async () => {
+  const surface = await openSurface([line("b1", "pack bags"), line("b2", "book")]);
+  try {
+    await surface.putCaret("b1", 4);
+    await surface.press("Enter");
+    await surface.says("b1", "pack");
+    await surface.press("Backspace");
+    await surface.says("b1", "pack bags");
+    await surface.putCaret("b2");
+    await sleep(LEFT);
+    assert.deepEqual(asked(surface), []);
+    await surface.putCaret("b1", 4);
+    await surface.press("Enter");
+    await surface.says("b1", "pack");
+    await surface.putCaret("b2");
+    await untilAsked(surface, 1);
+    await sleep(LEFT);
+    const [[first, made = "", ...others] = [], ...more] = asked(surface);
+    assert.deepEqual([first, others, more], ["b1", [], []]);
+    await surface.says(made, " bags");
+    assert.deepEqual(surface.errors(), []);
+  } finally {
+    await surface.close();
+  }
+});
+
 void it("shared-page#acceptance-typing-still: two lines Exo adds above leave the caret and the line where they are on the screen", { skip }, async () => {
   const surface = await openSurface([line("one", "first"), line("b1", "pack"), line("two", "last")]);
   try {

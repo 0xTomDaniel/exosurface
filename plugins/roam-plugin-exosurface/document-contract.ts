@@ -21,13 +21,11 @@ import {
 import { surfacesPlugin } from "./plugin.ts";
 
 const Author = union([obj({ kind: lit("person"), person: str(), name: str() }), obj({ kind: lit("exo"), session: str() })]);
-const block = {
-  ref: str(),
+const about = {
   type: str(),
   value: map(unknown()),
   /** The texts it has: "" its main words. */
   slots: arr(str()),
-  parent: nullable(str()),
   priority: nullable(oneOf("high", "medium", "low")),
   keep: nullable(obj({ what: oneOf("words", "value"), by: Author })),
   author: Author,
@@ -35,6 +33,11 @@ const block = {
   at: int({ min: 0 }),
   changedBefore: nullable(obj({ at: int({ min: 0 }), by: Author })),
   moves: arr(obj({ at: int({ min: 0 }), by: Author })),
+};
+const block = {
+  ref: str(),
+  parent: nullable(str()),
+  ...about,
   /** The revision its words last changed in, and the one an operation last changed it in, words included. 0 is never. */
   typed: int({ min: 0 }),
   other: int({ min: 0 }),
@@ -50,6 +53,15 @@ const Surface = union([
 /** What changed after a revision: the order when it did, else null, the blocks, and the refs of those that went. */
 const Changes = union([
   obj({ ok: lit(true), revision: int({ min: 0 }), order: nullable(arr(str())), blocks: arr(Shown), gone: arr(str()) }),
+  Unread,
+]);
+/** The blocks someone removed that are not back, newest first: each as it was when it went, with its words then, where it stood and all that went inside it, in reading order. */
+const Removed = union([
+  obj({
+    ok: lit(true),
+    revision: int({ min: 0 }),
+    blocks: arr(obj({ ref: str(), block: obj(about), words: map(str()), held: arr(obj({ ref: str(), type: str(), parent: nullable(str()), words: map(str()) })), place: obj({ parent: nullable(str()), before: nullable(str()) }), by: Author, when: str(), cause: nullable(str()) })),
+  }),
   Unread,
 ]);
 
@@ -143,6 +155,8 @@ export const SurfaceDocument = surfacesPlugin.remote("surface-document", {
     read: method(undefined, Surface),
     /** Everything that changed after `since`, however long ago that was. */
     changes: method(obj({ since: int({ min: 0 }) }), Changes),
+    /** What someone removed: one entry for a block with what it held. No joined line, closed column or what an undo took away. */
+    removed: method(undefined, Removed),
   },
 });
 

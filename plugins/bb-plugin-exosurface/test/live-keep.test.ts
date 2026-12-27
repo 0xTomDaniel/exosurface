@@ -589,6 +589,19 @@ void test('rule: a line does not turn into what it cannot be, nor over Keep, nor
   desk.refused('changed', ann, [undoing(own)]);
 });
 
+void test('rule: a line that was inserted, split off or put back stays when someone else turned it into another kind since; with that turn taken back, undo works', () => {
+  for (const [ref, edits] of [['n', [insert('n', line(), 'New')]], ['n', [split('l', 'bags', 'n')]], ['u', [putBack('u')]]] as const) {
+    const desk = every();
+    if (ref === 'u') desk.act(ann, remove('u'));
+    const before = shown(desk), made = desk.act(ann, ...edits), turned = desk.act(bob, turnTo(ref, input({holds: 'time', value: '14:00'})));
+    assert.match(desk.refused('changed', ann, [undoing(made)]), new RegExp(`The block ${ref} was changed`));
+    assert.deepEqual(desk.held(ref).value, {holds: 'time', value: '14:00'});
+    desk.undo(bob, turned);
+    desk.undo(ann, made);
+    assert.equal(shown(desk), before);
+  }
+});
+
 void test('rule: any run of these edits taken back newest first leaves the surface, its words, values, Keep and priorities as they were', () => {
   for (let seed = 1; seed <= 150; seed++) {
     let state = seed;

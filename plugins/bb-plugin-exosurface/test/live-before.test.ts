@@ -3,8 +3,8 @@
 import assert from 'node:assert/strict';
 import {test} from 'node:test';
 import type {Author} from '../../roam-plugin-exosurface/editor/exo-on-surface.ts';
-import {changedSince, earlierWords, type EarlierWords, type Rewording} from '../legacy/surface/src/live-before.ts';
-import {apply, readSurface, typed, type Block, type Edit, type OperationRow} from '../legacy/surface/src/live-document.ts';
+import {changedSince, earlierWords, removedBlocks, type EarlierWords, type Rewording} from '../legacy/surface/src/live-before.ts';
+import {apply, readSurface, typed, type Block, type Edit, type OperationRow, type RemovedRow} from '../legacy/surface/src/live-document.ts';
 
 const ann: Author = {kind: 'person', person: 'p1', name: 'Ann'};
 const bob: Author = {kind: 'person', person: 'p2', name: 'Bob'};
@@ -16,7 +16,7 @@ class Host {
   head = {format: 1 as const, revision: 0, other: 0, ordered: 0};
   order: string[] = [];
   blocks: Record<string, Block> = {};
-  readonly gone = new Set<string>();
+  readonly gone = new Map<string, RemovedRow>();
   readonly acts: OperationRow[] = [];
   readonly texts = new Map<string, Rewording & {words: string}>();
   readonly earlier = new Map<string, EarlierWords[]>();
@@ -38,15 +38,15 @@ class Host {
   try(author: Author, edits: Edit[]): string | null {
     const read = readSurface({head: this.head.revision === 0 ? undefined : this.head, order: this.order, blocks: Object.values(this.blocks)});
     assert.ok(read.ok);
-    const [first] = edits, act = first?.do === 'undo' ? this.acts.find(({id}) => id === first.operation) ?? null : null;
+    const [first] = edits, by = first?.do === 'undo' ? first.operation : first?.do === 'putBack' ? this.gone.get(first.ref)?.operation : undefined, act = this.acts.find(({id}) => id === by) ?? null;
     const outcome = apply(read.surface, {id: `op${String(this.head.revision + 1)}`, author, time: 'now', seen: this.head.revision, edits},
-      {before: null, used: ref => this.gone.has(ref), removed: () => null, cut: null, act, later: this.acts.filter(({revision}) => revision > (act?.revision ?? 0))}, (ref, slot) => this.words(ref, slot));
+      {before: null, used: ref => this.gone.has(ref), removed: ref => this.gone.get(ref) ?? null, cut: null, act, later: this.acts.filter(({revision}) => revision > (act?.revision ?? 0))}, (ref, slot) => this.words(ref, slot));
     if (!outcome.ok) return outcome.say;
     const {save} = outcome;
     assert.ok(save);
     this.head = save.head;
     if (save.order !== null) this.order = save.order;
-    for (const {ref} of save.removed) { this.gone.add(ref); Reflect.deleteProperty(this.blocks, ref); }
+    for (const row of save.removed) { this.gone.set(row.ref, structuredClone(row)); Reflect.deleteProperty(this.blocks, row.ref); }
     for (const ref of save.back) this.gone.delete(ref);
     for (const block of save.blocks) this.blocks[block.ref] = structuredClone(block);
     const texts = new Map(save.words.map(({ref, slot, text}) => [`${ref} ${slot}`, {ref, slot, text}]));
@@ -76,6 +76,11 @@ class Host {
   changed(ref: string, since: number) {
     return changedSince(ref, since, this.blocks[ref], this.acts.filter(({revision}) => revision > since),
       slot => ({last: this.texts.get(`${ref} ${slot}`), earlier: this.earlier.get(`${ref} ${slot}`) ?? []}));
+  }
+  /** The removed list, its rows in no order. */
+  removed() {
+    return removedBlocks([...this.gone.values()].sort((one, two) => one.ref < two.ref ? -1 : 1), this.acts)
+      .map(({ref, held}) => [ref, held.map(({ref: inside, type, parent, words}) => [inside, type, parent, ...Object.values(words)])]);
   }
   /** The main words of `ref` before and now, as told for `since`. */
   told(ref: string, since: number) { const {before, now} = this.changed(ref, since); return [before?.words[''], now?.words['']]; }
@@ -193,4 +198,33 @@ void test('rule: any run of operations and typing is told as it was: exactly whe
     }
   }
   assert.ok(looked > 1_000 && inside > 20, `${String(looked)} looks, ${String(inside)} inside typing`);
+});
+
+void test('rule: a removed block is one entry with all that went inside it, in reading order with its words; what was removed before on its own is an entry of its own, also after an undo and a redo', () => {
+  const host = new Host();
+  const put = (ref: string, type: 'group' | 'items' | 'item' | 'text', value: object, words: Record<string, string>, parent: string | null = null) =>
+    ({do: 'insert', block: {ref, type, text: '' in words, value}, words, parent, before: null}) as Edit;
+  host.act(ann,
+    put('costs', 'items', {show: 'table', fields: [{id: 'price', holds: 'words'}]}, {'': '', names: '', 'field:price': 'Price'}),
+    put('z-row', 'item', {fields: {}}, {'': 'Flight', 'cell:price': '400'}, 'costs'), put('a-row', 'item', {fields: {}}, {'': 'Hotel', 'cell:price': '900'}, 'costs'),
+    put('days', 'group', {as: 'tabs'}, {}), put('mon', 'group', {as: 'tab'}, {'': 'Monday'}, 'days'), line('tram', 'Tram 28', 'mon'), line('fado', 'Fado', 'mon'),
+    put('h', 'text', {as: 'heading', level: 1}, {'': 'Later'}), line('under', 'its section'));
+  host.act(ann, {do: 'remove', ref: 'costs'});
+  const costs = ['costs', [['z-row', 'item', 'costs', 'Flight', '400'], ['a-row', 'item', 'costs', 'Hotel', '900']]];
+  assert.deepEqual(host.removed(), [costs]);
+  host.act(ann, {do: 'keep', ref: 'fado', keep: 'words'});
+  assert.match(host.try(ann, [{do: 'remove', ref: 'days'}]) ?? '', /fado is kept/);
+  host.act(ann, {do: 'keep', ref: 'fado', keep: null});
+  host.act(ann, {do: 'remove', ref: 'tram'});
+  const act = host.act(ann, {do: 'remove', ref: 'days'});
+  const days = ['days', [['mon', 'group', 'days', 'Monday'], ['fado', 'text', 'mon', 'Fado']]];
+  assert.deepEqual(host.removed(), [days, ['tram', []], costs]);
+  const back = host.act(ann, {do: 'undo', operation: act});
+  assert.deepEqual(host.removed(), [['tram', []], costs]);
+  host.act(ann, {do: 'undo', operation: back});
+  assert.deepEqual(host.removed(), [days, ['tram', []], costs], 'the redo is one entry again');
+  host.act(ann, {do: 'remove', ref: 'h'});
+  assert.deepEqual([host.removed()[0], host.order], [['h', []], ['under']], 'a heading goes alone, its section stays');
+  host.act(ann, {do: 'putBack', ref: 'costs'});
+  assert.deepEqual(host.removed().map(([ref]) => ref), ['h', 'days', 'tram']);
 });

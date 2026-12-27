@@ -12,11 +12,10 @@ import type { Ref } from "./editor/blocks.ts";
 import { CommentPlaces } from "./editor/comment-places.ts";
 import { ExoBar, ExoCircle, isLooking } from "./editor/exo-status.tsx";
 import { KeptLetters, useKeptText, useLetters } from "./editor/kept-text.tsx";
-import { type LivePage, openLivePage, type Wanted } from "./editor/live-page.ts";
+import { type LivePage, openLivePage, type SentEdit, type Wanted } from "./editor/live-page.ts";
 import { type Looking, openLooking } from "./editor/looking.ts";
-import type { NotRead, ValueEdit } from "./editor/values.ts";
+import type { NotRead } from "./editor/values.ts";
 import type { DiagramPlace } from "./editor/surface-drawing.tsx";
-import type { Edit } from "./editor/writing.ts";
 import { messages } from "./messages.ts";
 import { OwnPage, type OwnPlace } from "./own-page.tsx";
 import { SurfaceComments } from "./surface-comments.tsx";
@@ -39,15 +38,15 @@ const NOTHING: readonly Waits[] = [];
 
 /** Sends an act on the lines, and says what became of the lines it makes to the letters typed in them, before the next act goes. */
 async function operate(send: Operate, act: Operation, page: string, letters: Letters | null, ctx: Parameters<Operate>[1]) {
-  const edits = act.edits as unknown as readonly Edit[];
-  const made = edits.flatMap((edit) => (edit.do === "insert" ? [edit.block.ref] : []));
+  const edits = act.edits as unknown as readonly SentEdit[];
+  const words = edits.flatMap((edit) => (edit.do === "insert" && edit.words[""] ? [edit.words[""]] : [])).join("\n");
   try {
     const answer = await send({ ...act, page, edits: act.edits as unknown as Parameters<Operate>[0]["edits"] }, ctx);
-    if (answer.ok) letters?.landed(made);
-    else if (answer.code !== "busy" && answer.code !== "elsewhere") letters?.notTaken(made);
+    if (answer.ok) letters?.landed(act.id);
+    else if (answer.code !== "busy" && answer.code !== "elsewhere") letters?.notTaken(act.id, words);
     return answer;
   } catch (error) {
-    if (isChordError(error) && ["invalid", "forbidden", "too_large"].includes(error.code)) letters?.notTaken(made);
+    if (isChordError(error) && ["invalid", "forbidden", "too_large"].includes(error.code)) letters?.notTaken(act.id, words);
     throw error;
   }
 }
@@ -130,6 +129,7 @@ function OpenText({ on, block, slot }: { readonly on: LivePage; readonly block: 
       const held = on.opened(block, slot, {
         now: () => open.text.toString(),
         edit: (from, to, words) => { if (typed.current.kind === "open") typed.current.edit(from, to, words); },
+        mark: (at) => open.anchor(at, at + 1),
       });
       const stop = open.follow(() => { held.changed(); });
       leave = () => {
@@ -141,24 +141,29 @@ function OpenText({ on, block, slot }: { readonly on: LivePage; readonly block: 
   }, [on, open, block, slot, typed]);
   return null;
 }
-/** Gives the page's delivery the letters of the page's own claim. `idle`: no act waits, so no line is still to come. */
-function GiveLetters({ into, idle }: { readonly into: RefObject<Letters | null>; readonly idle: boolean }) {
+/** Gives the page's delivery the letters of the page's own claim. `acts`: the delivery's, and once none waits no line is still to come. */
+function GiveLetters({ into, acts }: { readonly into: RefObject<Letters | null>; readonly acts: Delivery<PageCalls> | undefined }) {
   const letters = useLetters();
   useLayoutEffect(() => {
     into.current = letters;
   }, [into, letters]);
   useEffect(() => {
-    if (idle) letters.landed();
-  }, [idle, letters]);
+    if (acts === undefined) return;
+    // Asked as it is now: one may have come since.
+    const look = () => { if (acts.waiting().length === 0) letters.landed(); };
+    look();
+    return acts.subscribe(look);
+  }, [acts, letters]);
   return null;
 }
 
 function Page({ session, place, document, acts }: { readonly session: SessionId; readonly place: OwnPlace; readonly document: Doc; readonly acts: Acts }) {
   const { t } = useMessages(messages);
   const { live } = document.data;
-  const reading = useAction(document);
   const pressing = useAction(acts);
   const [said, setSaid] = useState<string>();
+  /** Why the surface cannot be read. */
+  const [unread, setUnread] = useState<string>();
   const letters = useRef<Letters>(null);
   const { delivery, waiting } = useDelivery(session, place, document, acts, letters, useLatest(live.revision));
   const [comments] = useState(() => new CommentPlaces());
@@ -176,9 +181,8 @@ function Page({ session, place, document, acts }: { readonly session: SessionId;
     const cause = uuidv7();
     if (delivery !== undefined) void pressing.overlap(async () => { setSaid(whyNot(await delivery.deliver("look", cause, { cause, finished }))); });
   });
-  const act = useLatest((edits: readonly (Edit | ValueEdit)[], seen: number) => {
+  const act = useLatest((id: string, edits: readonly SentEdit[], seen: number) => {
     if (delivery === undefined) return undefined;
-    const id = uuidv7();
     return delivery.deliver("operate", id, { id, seen, edits: edits as unknown as Operation["edits"] }).then((end) => {
       if (end.how === "unknown") return undefined;
       setSaid(end.how === "answered" ? undefined : "error" in end ? t("notSaved") : whyNot(end));
@@ -187,9 +191,15 @@ function Page({ session, place, document, acts }: { readonly session: SessionId;
   });
   const notRead = useLatest((what: NotRead) => { setSaid(t(what)); });
   const ask = useLatest(async (since: number) => {
-    const told = await reading.overlap(async (ctx) => (since === 0 ? document.plain.read(ctx) : document.plain.changes({ since }, ctx)));
-    if (told.kind !== "done" || !told.value.ok) return undefined;
-    return { order: null, ...told.value };
+    try {
+      const told = await (since === 0 ? document.plain.read(BACKGROUND_CONTEXT) : document.plain.changes({ since }, BACKGROUND_CONTEXT));
+      setUnread(told.ok ? undefined : told.reason);
+      return told.ok ? { order: null, ...told } : null;
+    } catch (error) {
+      if (!isChordError(error) || !["forbidden", "gone", "invalid"].includes(error.code)) return undefined;
+      setUnread(t("unreadable"));
+      return null;
+    }
   });
   useEffect(() => {
     if (box === null) return;
@@ -198,9 +208,9 @@ function Page({ session, place, document, acts }: { readonly session: SessionId;
     // The drawing has a React root of its own, which draws at once: not while this one is at work.
     queueMicrotask(() => {
       if (left) return;
-      opened = openLivePage({ box, pressed: (ref) => { press.current(ref); }, wanted: setWanted, changed: (change) => { looking.current?.changed(change); }, ask: (since) => ask.current(since), act: (edits, seen) => act.current(edits, seen), newRef: uuidv7, comments,
+      opened = openLivePage({ box, pressed: (ref) => { press.current(ref); }, wanted: setWanted, changed: (change) => { looking.current?.changed(change); }, ask: (since) => ask.current(since), act: (id, edits, seen) => act.current(id, edits, seen), newRef: uuidv7, comments,
         notRead: (what) => { notRead.current(what); },
-        typedEarly: (ref, words) => { letters.current?.typedEarly(ref, words); },
+        typedEarly: (ref, until, steps) => { letters.current?.typedEarly(ref, until, steps); },
         movedIn: (ref, use) => { if (letters.current) letters.current.movedIn(ref, use); else use(); },
         diagram: (id, to) => {
           setDiagrams((was) => new Map(to === null ? [...was].filter(([one]) => one !== id) : [...was, [id, to]]));
@@ -247,7 +257,7 @@ function Page({ session, place, document, acts }: { readonly session: SessionId;
     if (delivery === undefined || delivery.waiting().length === 0) return;
     void telling.current.overlap(async () => { setSaid([...(await delivery.allSettled()).values()].map(whyNot).find((why) => why !== undefined)); });
   }, [delivery, telling]);
-  const wrong = live.problem ?? reading.error ?? pressing.error ?? said ?? (waiting.some(({ kept }) => !kept) ? t("notKept") : undefined);
+  const wrong = live.problem ?? unread ?? pressing.error ?? said ?? (waiting.some(({ kept }) => !kept) ? t("notKept") : undefined);
   return (
     <div className="exo-editor">
       <ExoBar {...exo} waiting={waits} t={t} onPause={mayType ? pause : undefined} />
@@ -261,8 +271,8 @@ function Page({ session, place, document, acts }: { readonly session: SessionId;
       {/* Drawn from here: Pi Roam's diagram engine comes through its own React tree, which the drawing's root is not in. */}
       {[...diagrams].map(([id, { place: into, source }]) => createPortal(<Markdown text={fenced(source)} />, into, id))}
       <KeptLetters session={session} page={place.page} older={place.lost}>
-        <GiveLetters into={letters} idle={delivery !== undefined && waiting.length === 0} />
-        {page && wanted.flatMap(({ ref, slots }) => slots.map((slot) => <OpenText key={`${ref} ${slot}`} on={page} block={ref} slot={slot} />))}
+        <GiveLetters into={letters} acts={delivery} />
+        {page && wanted.flatMap(({ ref, slots, again }) => slots.map((slot) => <OpenText key={`${ref} ${slot} ${String(again)}`} on={page} block={ref} slot={slot} />))}
       </KeptLetters>
       <ExoCircle {...exo} t={t} />
     </div>
