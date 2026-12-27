@@ -31,7 +31,7 @@ export const Found = obj({ revision, matches: arr(obj({ ref: str(), slot: opt(st
 export const Insert = obj({ revision, blocks: arr(Written, { min: 1 }) });
 export const Change = obj({
   revision,
-  edits: arr(obj({ ref: str(), slot: opt(str()), old: str({ min: 1 }), new: str() }), { min: 1 }),
+  edits: arr(obj({ ref: str(), slot: opt(str()), old: str(), new: str() }), { min: 1 }),
 });
 export const Revised = obj({ revision });
 export const Reply = obj({ thread: str(), text: str() });
@@ -81,7 +81,7 @@ export const SAYS = {
     'input, its label the main words, value {holds: "words"} with what is typed in the slot "value", {holds: "number", value, unit}, {holds: "time", value}, {holds: "check", value} or {holds: "choice", many, picked} holding option blocks, value {sends}. ' +
     'button, its label the main words, value {action, sends: the refs of the inputs whose values it offers, look: "default" | "primary" | "borderless"}. ' +
     'items, value {show, fields} with the slots "names" and "field:<id>", holding item blocks, value {fields}. diagram, value {}, its Mermaid source in the slot "source".',
-  change: `Replaces exact words in blocks that are there, all or none: \`old\` must occur once in the text \`slot\` ("" when left out) of \`ref\`. ${REVISION}`,
+  change: `Replaces exact words in blocks that are there, all or none: \`old\` must occur once in the text \`slot\` ("" when left out) of \`ref\`. For a text without words \`old\` is "", and \`new\` its first words. ${REVISION}`,
   reply: "Puts your answer in a comment thread, where the person asked. `thread` is the one named in the comment's `surface-act`: with several comments, reply in each one's own.",
 } as const;
 

@@ -829,5 +829,1059 @@
     }
    ]
   }
- ]
+ ],
+ "whole": {
+  "head": {
+   "format": 1,
+   "revision": 6,
+   "other": 6,
+   "ordered": 2
+  },
+  "order": [
+   "a",
+   "b"
+  ],
+  "blocks": [
+   {
+    "ref": "a",
+    "type": "text",
+    "value": {
+     "as": "bullet"
+    },
+    "slots": [
+     ""
+    ],
+    "parent": null,
+    "keep": {
+     "what": "words",
+     "by": {
+      "kind": "person",
+      "person": "p1",
+      "name": "Ann"
+     }
+    },
+    "priority": "high",
+    "author": {
+     "kind": "person",
+     "person": "p1",
+     "name": "Ann"
+    },
+    "changedBy": {
+     "kind": "person",
+     "person": "p1",
+     "name": "Ann"
+    },
+    "at": 6,
+    "changedBefore": {
+     "at": 5,
+     "by": {
+      "kind": "person",
+      "person": "p2",
+      "name": "Bob"
+     }
+    },
+    "moves": [],
+    "typed": 5,
+    "other": 6
+   },
+   {
+    "ref": "b",
+    "type": "text",
+    "value": {
+     "as": "plain"
+    },
+    "slots": [
+     ""
+    ],
+    "parent": null,
+    "keep": null,
+    "priority": null,
+    "author": {
+     "kind": "person",
+     "person": "p1",
+     "name": "Ann"
+    },
+    "changedBy": {
+     "kind": "person",
+     "person": "p1",
+     "name": "Ann"
+    },
+    "at": 2,
+    "changedBefore": null,
+    "moves": [],
+    "typed": 2,
+    "other": 2
+   }
+  ],
+  "removed": [
+   {
+    "ref": "c",
+    "how": "joined",
+    "was": {
+     "type": "text",
+     "value": {
+      "as": "plain"
+     },
+     "slots": [
+      ""
+     ],
+     "words": {
+      "": "three"
+     },
+     "keep": null,
+     "priority": null,
+     "parent": null,
+     "before": null,
+     "author": {
+      "kind": "person",
+      "person": "p1",
+      "name": "Ann"
+     },
+     "changedBy": {
+      "kind": "person",
+      "person": "p1",
+      "name": "Ann"
+     },
+     "at": 0,
+     "changedBefore": null,
+     "moves": []
+    },
+    "author": {
+     "kind": "person",
+     "person": "p1",
+     "name": "Ann"
+    },
+    "by": {
+     "kind": "person",
+     "person": "p1",
+     "name": "Ann"
+    },
+    "time": "2026-12-26T18:00:00.000Z",
+    "revision": 2,
+    "cause": null,
+    "operation": "op2",
+    "root": "c",
+    "into": "b"
+   }
+  ],
+  "operations": [
+   {
+    "author": {
+     "kind": "person",
+     "person": "p1",
+     "name": "Ann"
+    },
+    "id": "op2",
+    "time": "2026-12-26T18:00:00.000Z",
+    "seen": 1,
+    "revision": 2,
+    "undoes": null,
+    "version": null,
+    "round": null,
+    "cause": null,
+    "changed": [
+     {
+      "ref": "b",
+      "was": {
+       "type": "text",
+       "value": {
+        "as": "plain"
+       },
+       "slots": [
+        ""
+       ],
+       "words": {
+        "": "two "
+       },
+       "keep": null,
+       "priority": null,
+       "parent": null,
+       "before": "c",
+       "author": {
+        "kind": "person",
+        "person": "p1",
+        "name": "Ann"
+       },
+       "changedBy": {
+        "kind": "person",
+        "person": "p1",
+        "name": "Ann"
+       },
+       "at": 0,
+       "changedBefore": null,
+       "moves": []
+      },
+      "place": null,
+      "how": null,
+      "slots": [
+       ""
+      ],
+      "fields": [],
+      "keep": false,
+      "priority": false,
+      "left": {
+       "": "two three"
+      }
+     },
+     {
+      "ref": "c",
+      "was": {
+       "type": "text",
+       "value": {
+        "as": "plain"
+       },
+       "slots": [
+        ""
+       ],
+       "words": {
+        "": "three"
+       },
+       "keep": null,
+       "priority": null,
+       "parent": null,
+       "before": null,
+       "author": {
+        "kind": "person",
+        "person": "p1",
+        "name": "Ann"
+       },
+       "changedBy": {
+        "kind": "person",
+        "person": "p1",
+        "name": "Ann"
+       },
+       "at": 0,
+       "changedBefore": null,
+       "moves": []
+      },
+      "place": "removed",
+      "how": "joined",
+      "slots": [],
+      "fields": [],
+      "keep": false,
+      "priority": false
+     }
+    ]
+   },
+   {
+    "author": {
+     "kind": "exo",
+     "session": "s1"
+    },
+    "id": "op3",
+    "time": "2026-12-26T18:00:00.000Z",
+    "seen": 2,
+    "revision": 3,
+    "undoes": null,
+    "version": null,
+    "round": 12,
+    "cause": null,
+    "changed": [
+     {
+      "ref": "a",
+      "was": {
+       "type": "text",
+       "value": {
+        "as": "plain"
+       },
+       "slots": [
+        ""
+       ],
+       "words": {},
+       "keep": null,
+       "priority": null,
+       "parent": null,
+       "before": "b",
+       "author": {
+        "kind": "person",
+        "person": "p1",
+        "name": "Ann"
+       },
+       "changedBy": {
+        "kind": "person",
+        "person": "p1",
+        "name": "Ann"
+       },
+       "at": 0,
+       "changedBefore": null,
+       "moves": []
+      },
+      "place": null,
+      "how": null,
+      "slots": [],
+      "fields": [],
+      "keep": false,
+      "priority": true
+     }
+    ]
+   },
+   {
+    "author": {
+     "kind": "person",
+     "person": "p1",
+     "name": "Ann"
+    },
+    "id": "done",
+    "time": "2026-12-26T18:00:00.000Z",
+    "seen": 3,
+    "revision": 3,
+    "undoes": null,
+    "version": "v3",
+    "round": null,
+    "cause": null,
+    "changed": []
+   },
+   {
+    "author": {
+     "kind": "person",
+     "person": "p1",
+     "name": "Ann"
+    },
+    "id": "op4",
+    "time": "2026-12-26T18:00:00.000Z",
+    "seen": 3,
+    "revision": 4,
+    "undoes": null,
+    "version": null,
+    "round": null,
+    "cause": null,
+    "changed": [
+     {
+      "ref": "a",
+      "was": {
+       "type": "text",
+       "value": {
+        "as": "plain"
+       },
+       "slots": [
+        ""
+       ],
+       "words": {},
+       "keep": null,
+       "priority": "high",
+       "parent": null,
+       "before": "b",
+       "author": {
+        "kind": "person",
+        "person": "p1",
+        "name": "Ann"
+       },
+       "changedBy": {
+        "kind": "exo",
+        "session": "s1"
+       },
+       "at": 3,
+       "changedBefore": {
+        "at": 0,
+        "by": {
+         "kind": "person",
+         "person": "p1",
+         "name": "Ann"
+        }
+       },
+       "moves": []
+      },
+      "place": null,
+      "how": null,
+      "slots": [],
+      "fields": [],
+      "keep": true,
+      "priority": false
+     }
+    ]
+   },
+   {
+    "author": {
+     "kind": "person",
+     "person": "p1",
+     "name": "Ann"
+    },
+    "id": "op6",
+    "time": "2026-12-26T18:00:00.000Z",
+    "seen": 5,
+    "revision": 6,
+    "undoes": null,
+    "version": null,
+    "round": null,
+    "cause": null,
+    "changed": [
+     {
+      "ref": "a",
+      "was": {
+       "type": "text",
+       "value": {
+        "as": "plain"
+       },
+       "slots": [
+        ""
+       ],
+       "words": {},
+       "keep": {
+        "what": "words",
+        "by": {
+         "kind": "person",
+         "person": "p1",
+         "name": "Ann"
+        }
+       },
+       "priority": "high",
+       "parent": null,
+       "before": "b",
+       "author": {
+        "kind": "person",
+        "person": "p1",
+        "name": "Ann"
+       },
+       "changedBy": {
+        "kind": "person",
+        "person": "p2",
+        "name": "Bob"
+       },
+       "at": 5,
+       "changedBefore": {
+        "at": 4,
+        "by": {
+         "kind": "person",
+         "person": "p1",
+         "name": "Ann"
+        }
+       },
+       "moves": []
+      },
+      "place": null,
+      "how": null,
+      "slots": [],
+      "fields": [],
+      "keep": false,
+      "priority": false,
+      "turned": true
+     }
+    ]
+   }
+  ],
+  "versions": [
+   {
+    "id": "v3",
+    "revision": 3,
+    "author": {
+     "kind": "person",
+     "person": "p1",
+     "name": "Ann"
+    },
+    "time": "2026-12-26T18:00:00.000Z",
+    "messages": [
+     {
+      "version": "1.0",
+      "createSurface": {
+       "surfaceId": "s1",
+       "catalogId": "urn:exosurface:catalog:exo-visual:v1"
+      }
+     },
+     {
+      "version": "1.0",
+      "updateComponents": {
+       "surfaceId": "s1",
+       "components": [
+        {
+         "id": "root",
+         "component": "Column",
+         "children": [
+          "a",
+          "b"
+         ]
+        },
+        {
+         "id": "a",
+         "component": "Text",
+         "text": "one"
+        },
+        {
+         "id": "b",
+         "component": "Text",
+         "text": "two three"
+        }
+       ]
+      }
+     },
+     {
+      "version": "1.0",
+      "updateDataModel": {
+       "surfaceId": "s1",
+       "path": "/",
+       "value": {}
+      }
+     }
+    ]
+   }
+  ],
+  "later": {
+   "head": {
+    "format": 1,
+    "revision": 8,
+    "other": 8,
+    "ordered": 2
+   },
+   "order": [
+    "a",
+    "b"
+   ],
+   "blocks": [
+    {
+     "ref": "a",
+     "type": "text",
+     "value": {
+      "as": "bullet"
+     },
+     "slots": [
+      ""
+     ],
+     "parent": null,
+     "keep": {
+      "what": "words",
+      "by": {
+       "kind": "person",
+       "person": "p1",
+       "name": "Ann"
+      }
+     },
+     "priority": "high",
+     "author": {
+      "kind": "person",
+      "person": "p1",
+      "name": "Ann"
+     },
+     "changedBy": {
+      "kind": "person",
+      "person": "p1",
+      "name": "Ann"
+     },
+     "at": 6,
+     "changedBefore": {
+      "at": 5,
+      "by": {
+       "kind": "person",
+       "person": "p2",
+       "name": "Bob"
+      }
+     },
+     "moves": [],
+     "typed": 5,
+     "other": 6
+    },
+    {
+     "ref": "b",
+     "type": "text",
+     "value": {
+      "as": "plain"
+     },
+     "slots": [
+      ""
+     ],
+     "parent": null,
+     "keep": null,
+     "priority": null,
+     "author": {
+      "kind": "person",
+      "person": "p1",
+      "name": "Ann"
+     },
+     "changedBy": {
+      "kind": "person",
+      "person": "p1",
+      "name": "Ann"
+     },
+     "at": 8,
+     "changedBefore": {
+      "at": 7,
+      "by": {
+       "kind": "exo",
+       "session": "s1"
+      }
+     },
+     "moves": [],
+     "typed": 8,
+     "other": 8
+    }
+   ],
+   "removed": [
+    {
+     "ref": "c",
+     "how": "joined",
+     "was": {
+      "type": "text",
+      "value": {
+       "as": "plain"
+      },
+      "slots": [
+       ""
+      ],
+      "words": {
+       "": "three"
+      },
+      "keep": null,
+      "priority": null,
+      "parent": null,
+      "before": null,
+      "author": {
+       "kind": "person",
+       "person": "p1",
+       "name": "Ann"
+      },
+      "changedBy": {
+       "kind": "person",
+       "person": "p1",
+       "name": "Ann"
+      },
+      "at": 0,
+      "changedBefore": null,
+      "moves": []
+     },
+     "author": {
+      "kind": "person",
+      "person": "p1",
+      "name": "Ann"
+     },
+     "by": {
+      "kind": "person",
+      "person": "p1",
+      "name": "Ann"
+     },
+     "time": "2026-12-26T18:00:00.000Z",
+     "revision": 2,
+     "cause": null,
+     "operation": "op2",
+     "root": "c",
+     "into": "b"
+    }
+   ],
+   "operations": [
+    {
+     "author": {
+      "kind": "person",
+      "person": "p1",
+      "name": "Ann"
+     },
+     "id": "op2",
+     "time": "2026-12-26T18:00:00.000Z",
+     "seen": 1,
+     "revision": 2,
+     "undoes": null,
+     "version": null,
+     "round": null,
+     "cause": null,
+     "changed": [
+      {
+       "ref": "b",
+       "was": {
+        "type": "text",
+        "value": {
+         "as": "plain"
+        },
+        "slots": [
+         ""
+        ],
+        "words": {
+         "": "two "
+        },
+        "keep": null,
+        "priority": null,
+        "parent": null,
+        "before": "c",
+        "author": {
+         "kind": "person",
+         "person": "p1",
+         "name": "Ann"
+        },
+        "changedBy": {
+         "kind": "person",
+         "person": "p1",
+         "name": "Ann"
+        },
+        "at": 0,
+        "changedBefore": null,
+        "moves": []
+       },
+       "place": null,
+       "how": null,
+       "slots": [
+        ""
+       ],
+       "fields": [],
+       "keep": false,
+       "priority": false,
+       "left": {
+        "": "two three"
+       }
+      },
+      {
+       "ref": "c",
+       "was": {
+        "type": "text",
+        "value": {
+         "as": "plain"
+        },
+        "slots": [
+         ""
+        ],
+        "words": {
+         "": "three"
+        },
+        "keep": null,
+        "priority": null,
+        "parent": null,
+        "before": null,
+        "author": {
+         "kind": "person",
+         "person": "p1",
+         "name": "Ann"
+        },
+        "changedBy": {
+         "kind": "person",
+         "person": "p1",
+         "name": "Ann"
+        },
+        "at": 0,
+        "changedBefore": null,
+        "moves": []
+       },
+       "place": "removed",
+       "how": "joined",
+       "slots": [],
+       "fields": [],
+       "keep": false,
+       "priority": false
+      }
+     ]
+    },
+    {
+     "author": {
+      "kind": "exo",
+      "session": "s1"
+     },
+     "id": "op3",
+     "time": "2026-12-26T18:00:00.000Z",
+     "seen": 2,
+     "revision": 3,
+     "undoes": null,
+     "version": null,
+     "round": 12,
+     "cause": null,
+     "changed": [
+      {
+       "ref": "a",
+       "was": {
+        "type": "text",
+        "value": {
+         "as": "plain"
+        },
+        "slots": [
+         ""
+        ],
+        "words": {},
+        "keep": null,
+        "priority": null,
+        "parent": null,
+        "before": "b",
+        "author": {
+         "kind": "person",
+         "person": "p1",
+         "name": "Ann"
+        },
+        "changedBy": {
+         "kind": "person",
+         "person": "p1",
+         "name": "Ann"
+        },
+        "at": 0,
+        "changedBefore": null,
+        "moves": []
+       },
+       "place": null,
+       "how": null,
+       "slots": [],
+       "fields": [],
+       "keep": false,
+       "priority": true
+      }
+     ]
+    },
+    {
+     "author": {
+      "kind": "person",
+      "person": "p1",
+      "name": "Ann"
+     },
+     "id": "done",
+     "time": "2026-12-26T18:00:00.000Z",
+     "seen": 3,
+     "revision": 3,
+     "undoes": null,
+     "version": "v3",
+     "round": null,
+     "cause": null,
+     "changed": []
+    },
+    {
+     "author": {
+      "kind": "person",
+      "person": "p1",
+      "name": "Ann"
+     },
+     "id": "op4",
+     "time": "2026-12-26T18:00:00.000Z",
+     "seen": 3,
+     "revision": 4,
+     "undoes": null,
+     "version": null,
+     "round": null,
+     "cause": null,
+     "changed": [
+      {
+       "ref": "a",
+       "was": {
+        "type": "text",
+        "value": {
+         "as": "plain"
+        },
+        "slots": [
+         ""
+        ],
+        "words": {},
+        "keep": null,
+        "priority": "high",
+        "parent": null,
+        "before": "b",
+        "author": {
+         "kind": "person",
+         "person": "p1",
+         "name": "Ann"
+        },
+        "changedBy": {
+         "kind": "exo",
+         "session": "s1"
+        },
+        "at": 3,
+        "changedBefore": {
+         "at": 0,
+         "by": {
+          "kind": "person",
+          "person": "p1",
+          "name": "Ann"
+         }
+        },
+        "moves": []
+       },
+       "place": null,
+       "how": null,
+       "slots": [],
+       "fields": [],
+       "keep": true,
+       "priority": false
+      }
+     ]
+    },
+    {
+     "author": {
+      "kind": "person",
+      "person": "p1",
+      "name": "Ann"
+     },
+     "id": "op6",
+     "time": "2026-12-26T18:00:00.000Z",
+     "seen": 5,
+     "revision": 6,
+     "undoes": null,
+     "version": null,
+     "round": null,
+     "cause": null,
+     "changed": [
+      {
+       "ref": "a",
+       "was": {
+        "type": "text",
+        "value": {
+         "as": "plain"
+        },
+        "slots": [
+         ""
+        ],
+        "words": {},
+        "keep": {
+         "what": "words",
+         "by": {
+          "kind": "person",
+          "person": "p1",
+          "name": "Ann"
+         }
+        },
+        "priority": "high",
+        "parent": null,
+        "before": "b",
+        "author": {
+         "kind": "person",
+         "person": "p1",
+         "name": "Ann"
+        },
+        "changedBy": {
+         "kind": "person",
+         "person": "p2",
+         "name": "Bob"
+        },
+        "at": 5,
+        "changedBefore": {
+         "at": 4,
+         "by": {
+          "kind": "person",
+          "person": "p1",
+          "name": "Ann"
+         }
+        },
+        "moves": []
+       },
+       "place": null,
+       "how": null,
+       "slots": [],
+       "fields": [],
+       "keep": false,
+       "priority": false,
+       "turned": true
+      }
+     ]
+    },
+    {
+     "author": {
+      "kind": "exo",
+      "session": "s1"
+     },
+     "id": "op7",
+     "time": "2026-12-26T18:00:00.000Z",
+     "seen": 6,
+     "revision": 7,
+     "undoes": null,
+     "version": null,
+     "round": 13,
+     "cause": "c1",
+     "changed": [
+      {
+       "ref": "b",
+       "was": {
+        "type": "text",
+        "value": {
+         "as": "plain"
+        },
+        "slots": [
+         ""
+        ],
+        "words": {
+         "": "two three"
+        },
+        "keep": null,
+        "priority": null,
+        "parent": null,
+        "before": null,
+        "author": {
+         "kind": "person",
+         "person": "p1",
+         "name": "Ann"
+        },
+        "changedBy": {
+         "kind": "person",
+         "person": "p1",
+         "name": "Ann"
+        },
+        "at": 2,
+        "changedBefore": null,
+        "moves": []
+       },
+       "place": null,
+       "how": null,
+       "slots": [
+        ""
+       ],
+       "fields": [],
+       "keep": false,
+       "priority": false,
+       "left": {
+        "": "two 3"
+       }
+      }
+     ]
+    },
+    {
+     "author": {
+      "kind": "person",
+      "person": "p1",
+      "name": "Ann"
+     },
+     "id": "op8",
+     "time": "2026-12-26T18:00:00.000Z",
+     "seen": 7,
+     "revision": 8,
+     "undoes": null,
+     "undid": {
+      "acts": [
+       7
+      ],
+      "refs": [
+       "b"
+      ]
+     },
+     "version": null,
+     "round": null,
+     "cause": null,
+     "changed": [
+      {
+       "ref": "b",
+       "was": {
+        "type": "text",
+        "value": {
+         "as": "plain"
+        },
+        "slots": [
+         ""
+        ],
+        "words": {
+         "": "two 3"
+        },
+        "keep": null,
+        "priority": null,
+        "parent": null,
+        "before": null,
+        "author": {
+         "kind": "person",
+         "person": "p1",
+         "name": "Ann"
+        },
+        "changedBy": {
+         "kind": "exo",
+         "session": "s1"
+        },
+        "at": 7,
+        "changedBefore": {
+         "at": 2,
+         "by": {
+          "kind": "person",
+          "person": "p1",
+          "name": "Ann"
+         }
+        },
+        "moves": []
+       },
+       "place": null,
+       "how": null,
+       "slots": [
+        ""
+       ],
+       "fields": [],
+       "keep": false,
+       "priority": false,
+       "left": {
+        "": "two three"
+       }
+      }
+     ]
+    }
+   ]
+  }
+ }
 }

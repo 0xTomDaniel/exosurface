@@ -47,7 +47,7 @@ class Desk {
     for (const {ref} of save.removed) { Reflect.deleteProperty(this.blocks, ref); Reflect.deleteProperty(this.words, ref); }
     for (const row of save.blocks) this.blocks[row.ref] = json(row);
     for (const {ref, slot, text} of save.words) (this.words[ref] ??= {})[slot] = text;
-    for (const edit of edits) if (edit.do === 'text') (this.words[edit.ref] ??= {})[edit.slot ?? ''] = (this.words[edit.ref]?.[edit.slot ?? ''] ?? '').replace(edit.old, () => edit.new);
+    for (const edit of edits) if (edit.do === 'text' && edit.old !== '') (this.words[edit.ref] ??= {})[edit.slot ?? ''] = (this.words[edit.ref]?.[edit.slot ?? ''] ?? '').replace(edit.old, () => edit.new);
     this.acts.push(json(save.operation));
     return outcome;
   }
@@ -398,6 +398,14 @@ void test('rule: a split is one operation: the first part keeps its ref, Keep an
   assert.deepEqual([desk.held('h1').value, desk.held('tick1').value, desk.held('time1').value, desk.held('time').value['value']], [{as: 'plain'}, {holds: 'check', value: false}, {as: 'plain'}, '14:00']);
 });
 
+void test('rule: a line split off a ticked to-do is not ticked, and one split off a callout is a plain line; the first part stays what it was', () => {
+  const desk = every();
+  desk.act(ann, value('tick', 'value', true), value('c', 'titled', true));
+  desk.act(ann, split('tick', 'lk', 'tick1'));
+  desk.act(ann, split('c', 'nd', 'c1'));
+  assert.deepEqual(['tick', 'tick1', 'c', 'c1'].map(ref => desk.held(ref).value), [{holds: 'check', value: true}, {holds: 'check', value: false}, {as: 'callout', tone: 'note', titled: true}, {as: 'plain'}]);
+});
+
 void test('rule: a join is one operation: the words go to the end of the other line, what the line held stays where it was, and it is not a removed block', () => {
   const desk = every();
   desk.act(ann, insert('m', line('bullet'), 'bags', null, 'u'), insert('m1', line(), 'Two', 'm'), insert('m2', line(), 'Three', 'm'));
@@ -600,6 +608,28 @@ void test('rule: a line that was inserted, split off or put back stays when some
     desk.undo(ann, made);
     assert.equal(shown(desk), before);
   }
+});
+
+void test('rule: an empty line takes its first words, also from Exo in a kept group, which stays kept; one with words, or kept itself, does not', () => {
+  const desk = every();
+  desk.act(ann, insert('k', card), insert('open', line(), '', 'k'), insert('full', line(), 'in', 'k'), insert('shut', line(), '', 'k'), keep('k'), keep('shut'));
+  const before = structuredClone(desk.words), filled = desk.act(exo, text('open', '', 'Bus at nine'));
+  assert.deepEqual([desk.words['open'], desk.held('k').keep?.what, desk.held('open').changedBy], [{'': 'Bus at nine'}, 'words', exo]);
+  assert.match(desk.refused('changed', exo, [text('open', '', 'Again')]), /The block open was changed/);
+  desk.refused('changed', ann, [text('full', '', 'Mine')]);
+  assert.match(desk.refused('kept', exo, [text('shut', '', 'Mine')]), /The block shut is kept/);
+  for (const edits of [[text('open', 'Bus at nine', ''), text('open', '', 'Mine')], [text('shut', '', 'one'), text('shut', 'one', 'two')], [text('shut', '', '')], [text('full', '', '')]])
+    desk.refused('invalid', ann, edits);
+  desk.undo(exo, filled);
+  assert.deepEqual(desk.words, before);
+  desk.type(ann, 'open', 'Tram');
+  desk.refused('changed', exo, [text('open', '', 'Bus')]);
+  desk.type(ann, 'open', '');
+  desk.act(exo, text('open', '', 'Bus'));
+  assert.deepEqual([desk.words['open'], desk.held('open').changedBy], [{'': 'Bus'}, exo]);
+  desk.type(ann, 'open', '');
+  desk.act(ann, keep('k', 'value'));
+  assert.match(desk.refused('kept', exo, [text('open', '', 'Bus')]), /The block k is kept with its value/);
 });
 
 void test('rule: any run of these edits taken back newest first leaves the surface, its words, values, Keep and priorities as they were', () => {

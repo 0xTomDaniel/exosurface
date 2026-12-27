@@ -31,7 +31,10 @@
 // 9. A text's own `self`, for its log. A source is not told it, and an object of ours cannot stand in: when the plugin is
 //    applied again, Chord makes each object in an order that only what they ask of their own `self` decides. `thingServer`
 //    serves the text on the host it is given, and the text asks its source while it is made: `lending` lends the `self`
-//    of what is being made. things/thing-text.js (serveThingText, serveOwner); the same test, and test/applied-again.test.ts
+//    of what is being made. things/thing-text.js (serveThingText, serveOwner); the same test, test/roam-contract.test.ts,
+//    "what lends a self ...", and test/applied-again.test.ts
+//    Tried without it (#496): with the logs in a map written as `Pin` opens, Pi Roam refused every update while a line was
+//    open, because its check of the new code makes the text before any `Pin` has opened and the map is still empty.
 //
 // Words are Pi Roam's work: its merge, its ids, its folds. This file only decides which save each of its steps joins.
 import {
@@ -201,14 +204,14 @@ const Texts = surfacesPlugin.textServer(SurfaceTextsKind, Words, {
 
 /** Use 9: `host`, which lends the `self` of each object it serves for as long as that object is being made. */
 export function lending(host: ServerHost, making: { self?: ServerSelf | undefined }): ServerHost {
-  type Make = (params: unknown, self: ServerSelf) => unknown;
-  // Local objects alone are served this way here: what `thingServer` serves of a kind goes by its contributions.
+  type Make = (...given: readonly unknown[]) => unknown;
   const serve = (Type: unknown, make: Make, ...options: unknown[]) => {
-    const lent: Make = (params, self) => {
+    // Pi Roam gives a local object's maker two arguments and a remote one's up to four; `self` is the last of them.
+    const lent: Make = (...given) => {
       const outer = making.self;
-      making.self = self;
+      making.self = given.at(-1) as ServerSelf;
       try {
-        return make(params, self);
+        return make(...given);
       } finally {
         making.self = outer;
       }
