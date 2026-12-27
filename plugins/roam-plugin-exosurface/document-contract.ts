@@ -65,10 +65,12 @@ const Edit = union([
 ]);
 const Refusal = obj({
   ok: lit(false),
-  code: oneOf("kept", "gone", "place", "moved", "invalid", "changed", "busy", "unreadable", "denied"),
+  code: oneOf("kept", "gone", "place", "moved", "invalid", "changed", "busy", "unreadable", "denied", "elsewhere"),
   say: str(),
   revision: int({ min: 0 }),
 });
+/** One page of a person's, by an id of the page's own. */
+const Page = str({ min: 1, max: 200 });
 const Taken = { ok: lit(true), revision: int({ min: 0 }), repeated: bool() };
 
 /** The live document of a session's surface, which has no other id than the session's. Reading it, and writing it, asks who may. */
@@ -85,14 +87,15 @@ export const SurfaceDocument = surfacesPlugin.remote("surface-document", {
   methods: {
     /**
      * Takes every edit or none, once for each `id`: a retry sends the same one. `round` names Exo's run within the session:
-     * every operation of Exo's has one and no person's does; `cause` is what the operation answers.
+     * every operation of Exo's has one and no person's does; `cause` is what the operation answers. `page` is the page a person sends it from: theirs
+     * always, never Exo's. One that is not open any more is told `elsewhere`.
      */
     operate: method(
-      obj({ id: str({ min: 1 }), seen: int({ min: 0 }), round: opt(int({ min: 0 })), cause: opt(str()), edits: arr(Edit, { min: 1 }) }),
+      obj({ id: str({ min: 1 }), seen: int({ min: 0 }), round: opt(int({ min: 0 })), cause: opt(str()), page: opt(Page), edits: arr(Edit, { min: 1 }) }),
       union([obj(Taken), Refusal]),
     ),
-    /** Records the finished change as one immutable version; null while it holds a block with no final form yet. */
-    finish: method(obj({ id: str({ min: 1 }) }), union([obj({ ...Taken, version: nullable(str()) }), Refusal])),
+    /** Records the finished change as one immutable version; null while it holds a block with no final form yet. `page` as in `operate`. */
+    finish: method(obj({ id: str({ min: 1 }), page: opt(Page) }), union([obj({ ...Taken, version: nullable(str()) }), Refusal])),
     /** A recorded version, exactly as it was recorded; null when there is none of that id. */
     version: method(
       obj({ id: str() }),
@@ -106,10 +109,10 @@ export const SurfaceDocument = surfacesPlugin.remote("surface-document", {
 /** The members of a block's shared text. */
 export const Words = surfacesPlugin.text("words");
 
-/** One text of one block, as an editor holds it: Roam's own collaborative text, saved by our store. */
+/** One text of one block, as an editor on `page` holds it: Roam's own collaborative text, one for all pages, saved by our store. */
 export const SurfaceWords = surfacesPlugin.remote("block-words", {
   version: 1,
-  params: { session: SessionId, ref: str(), slot: str() },
+  params: { session: SessionId, ref: str(), slot: str(), page: Page },
   hostAddress: () => Server(),
   /** Who may read the session may hold its texts (surfaces.ts). */
   admission: obj({}),

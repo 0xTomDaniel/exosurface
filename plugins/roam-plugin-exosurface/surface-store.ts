@@ -19,6 +19,8 @@ import {
   keyed,
   method,
   type NamedQuery,
+  type PersonId,
+  PluginError,
   obj,
   queries,
   type QueriesMember,
@@ -55,6 +57,14 @@ import { LogSchema, nameOf, type Ran, StepMissed, type TextPlace, type TextsInHa
  * store's object holds for it. The caller checks them; this store never reads them.
  */
 export type Alongside<Rows> = (tx: ServerTx, rows: Rows) => void | Promise<void>;
+/** A page of a person's on a surface. The person is the signed-in one: a page's id alone names no page. */
+export interface PageOf {
+  readonly session: SessionId;
+  readonly person: PersonId;
+  readonly page: string;
+}
+/** Whether that page still has the surface. Asked inside the save that depends on it, and again when the save starts over. */
+export type StillOpen<Rows> = (tx: ServerTx, rows: Rows, page: PageOf) => Promise<boolean>;
 /** What a caller's save sees of the surface, in that very save. */
 interface SaveNow {
   /** The whole surface, read when asked for. */
@@ -160,6 +170,12 @@ export class Answered<T> extends Error {
 export class Unreadable extends Error {}
 /** The caller lacks the right a save needs when it is made. */
 export class NoAccess extends Error {}
+/** The page lost the surface to another. Typing gets this very error: on `invalid` or `forbidden` Pi Roam's text gives the words up. */
+export class Elsewhere extends PluginError {
+  constructor() {
+    super("elsewhere", "This surface is open in another tab.", { message: messages.message("elsewhere") });
+  }
+}
 
 const refusedTyping = (key: "gone" | "mayNotWrite" | "unreadable", say: string) =>
   invalid("args", `exosurface.surfaces: ${say}`, { message: messages.message(key) });
@@ -176,13 +192,13 @@ export interface SurfaceStore<Rows> extends TextStore {
   foresee(session: SessionId, operation: Operation, ctx: ServerCtx): Promise<{ readonly outcome: Outcome; readonly asks: readonly TextPlace[]; readonly sets: readonly TextWrite[] }>;
   /**
    * Takes `operation` with its texts and `alongside`, in one save. `sets` are those foreseen, among the texts in hand: when
-   * the save rules that it sets others, it throws `StepMissed`. Throws `Answered` and `Unreadable` too.
+   * the save rules that it sets others, it throws `StepMissed`. Throws `Answered`, `Unreadable` and `Elsewhere` too.
    */
-  take(session: SessionId, operation: Operation, texts: TextsInHand, by: { readonly sets: readonly TextWrite[]; readonly mayEdit: () => Access; readonly alongside?: Alongside<Rows> | undefined }, ctx: ServerCtx): Promise<Outcome>;
+  take(session: SessionId, operation: Operation, texts: TextsInHand, by: { readonly sets: readonly TextWrite[]; readonly mayEdit: () => Access; readonly page: PageOf | null; readonly alongside?: Alongside<Rows> | undefined }, ctx: ServerCtx): Promise<Outcome>;
   /** What `finish` would answer now, and the texts it asks for: none where no version can be made. */
   foreseeFinish(session: SessionId, done: Done, ctx: ServerCtx): Promise<{ readonly outcome: Finished; readonly asks: readonly TextPlace[] }>;
   /** Records a finished change, the texts of its version in hand. Throws as `take` does. */
-  finish(session: SessionId, done: Done, texts: TextsInHand, by: { readonly mayEdit: () => Access }, ctx: ServerCtx): Promise<Finished>;
+  finish(session: SessionId, done: Done, texts: TextsInHand, by: { readonly mayEdit: () => Access; readonly page: PageOf | null }, ctx: ServerCtx): Promise<Finished>;
   /** A version's row as it was recorded, or null. */
   version(session: SessionId, id: string, ctx: ServerCtx): Promise<unknown>;
 }
@@ -211,7 +227,7 @@ export function revisionIn(body: string | undefined): { readonly revision: numbe
   }
 }
 
-export function serveStore<Rows>(host: ServerHost, rowsOf: (self: RowsSelf) => Rows, Store: OwnStore, liveOf: (rows: Rows) => object): SurfaceStore<Rows> {
+export function serveStore<Rows>(host: ServerHost, rowsOf: (self: RowsSelf) => Rows, stillOpen: StillOpen<Rows>, Store: OwnStore, liveOf: (rows: Rows) => object): SurfaceStore<Rows> {
   let current: Omit<SurfaceStore<Rows>, "logOf"> | undefined;
   const running = () => {
     if (current === undefined) throw new Error("exosurface.surfaces: the surface store is not running");
@@ -328,6 +344,11 @@ export function serveStore<Rows>(host: ServerHost, rowsOf: (self: RowsSelf) => R
         return saved;
       }, ctx);
 
+    /** Throws unless `page` still has the surface. Asked for what is new alone: what was taken before is answered as it was. */
+    const onOpenPage = async (tx: ServerTx, page: PageOf | null) => {
+      if (page !== null && !(await stillOpen(tx, callersRows, page))) throw new Elsewhere();
+    };
+
     current = {
       read: (session, ctx) => self.tx((tx) => surfaceIn(tx, session), ctx),
       revision: (session, ctx) => self.tx(async (tx) => headOf(await headIn(tx, session)), ctx),
@@ -367,6 +388,7 @@ export function serveStore<Rows>(host: ServerHost, rowsOf: (self: RowsSelf) => R
             if (!wrote && !(isNew && block === undefined)) return result;
             if (block === undefined) throw refusedTyping("gone", `the block ${ref} is not on this surface`);
             if (typist?.author === undefined || !isYes(typist.mayWrite.value)) throw refusedTyping("mayNotWrite", "the caller may not write here");
+            await onOpenPage(tx, typist.page);
             const outcome = typed(head, block, typist.author, place);
             if (!outcome.ok) throw refusedTyping("gone", outcome.say);
             tx.put(heads, { session, body: JSON.stringify(outcome.head) });
@@ -376,10 +398,11 @@ export function serveStore<Rows>(host: ServerHost, rowsOf: (self: RowsSelf) => R
             throw error instanceof Unreadable ? refusedTyping("unreadable", error.message) : error;
           }
         }, ctx),
-      take: (session, operation, inHand, { sets, mayEdit, alongside }, ctx) =>
+      take: (session, operation, inHand, { sets, mayEdit, page, alongside }, ctx) =>
         saving(mayEdit, ctx, async (tx) => {
           const outcome = await rule(tx, session, operation, wordsIn(session, await inHand.read(runIn(tx))));
           if (!outcome.ok || outcome.save === null) throw new Answered(outcome);
+          await onOpenPage(tx, page);
           if (!isDeepStrictEqual(await setsIn(tx, session, outcome), sets)) throw new StepMissed("the texts to set changed");
           await inHand.write(runIn(tx));
           const { save } = outcome;
@@ -395,10 +418,11 @@ export function serveStore<Rows>(host: ServerHost, rowsOf: (self: RowsSelf) => R
           await alongside?.(tx, callersRows);
           return outcome;
         }),
-      finish: (session, done, inHand, { mayEdit }, ctx) =>
+      finish: (session, done, inHand, { mayEdit, page }, ctx) =>
         saving(mayEdit, ctx, async (tx) => {
           const finished = await finishIn(tx, session, done, wordsIn(session, await inHand.read(runIn(tx))));
           if (!finished.ok || finished.save === null) throw new Answered(finished);
+          await onOpenPage(tx, page);
           const { operation, version } = finished.save;
           putOperation(tx, session, operation);
           if (version !== null) tx.put(versions, { session, id: version.id, revision: version.revision, body: JSON.stringify(version) });

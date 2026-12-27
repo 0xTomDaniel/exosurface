@@ -8,6 +8,7 @@ export const messages = surfacesPlugin.messages({
     surfaceTexts: "Exosurface: text of surfaces (internal)",
     gone: "This block was removed.",
     mayNotWrite: "You may not write on this surface.",
+    elsewhere: "This surface is open in another tab.",
     unreadable: "This surface's saved work cannot be read.",
     notSaved: "This could not be saved.",
   },

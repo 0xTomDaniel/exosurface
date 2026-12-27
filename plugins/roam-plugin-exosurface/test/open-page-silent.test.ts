@@ -26,7 +26,7 @@ const plugin = defineFacet((host) => {
   servePlace(host, serveSurfaces(host, (self) => {
     const pages = openPagesOf(self);
     return { pages, live: pages.live };
-  }));
+  }, (tx, { pages }, page) => pages.stillOpen(tx, page)));
 });
 
 let kind: KindServer<typeof SurfaceTextsKind>;

@@ -9,8 +9,8 @@ import { letIn, mayLive } from "./access.ts";
 import { openPagesOf } from "./open-page.ts";
 import type { ServerHost } from "./server-host.ts";
 import { servePlace } from "./surface-place.ts";
-import type { RowsSelf } from "./surface-store.ts";
-import { serveSurfaces } from "./surfaces.ts";
+import { Elsewhere, type RowsSelf } from "./surface-store.ts";
+import { serveSurfaces, type StillOpen } from "./surfaces.ts";
 
 type Words = (ref: string, slot: string) => string;
 
@@ -20,11 +20,14 @@ const rowsOf = (self: RowsSelf) => {
   return { dispatches: dispatchesOf(self), pages, live: pages.live };
 };
 
+/** Which page of a person has the surface, by the claims (open-page.ts). */
+const stillOpen: StillOpen<ReturnType<typeof rowsOf>> = (tx, { pages }, page) => pages.stillOpen(tx, page);
+
 /** Why a press starts nothing, for the person. */
 class NoPress extends Error {}
 
 export function serveActs(host: ServerHost): void {
-  const surfaces = serveSurfaces(host, rowsOf);
+  const surfaces = serveSurfaces(host, rowsOf, stillOpen);
   servePlace(host, surfaces);
   host.serve(
     SurfaceActs,
@@ -39,13 +42,16 @@ export function serveActs(host: ServerHost): void {
         return { revision: told.revision };
       };
       return {
-        press: async ({ cause, ref }, ctx) => {
+        press: async ({ cause, ref, page }, ctx) => {
           // Who pressed is the signed-in caller, never anything the page says.
           if (caller.kind !== "person") throw forbidden("exosurface: only a person presses");
           const { person, name } = caller;
           try {
-            const told = await surfaces.save({ session, reads: (surface) => offered(surface, ref).reads }, () => mayEdit.value, ctx, (tx, { dispatches }, now) =>
-              dispatches.keep(tx, { session, cause, kind: "press", person, name }, async () => ({ ref, text: pressed(await now.surface(), ref, (of, slot) => now.words(of, slot)) })));
+            const told = await surfaces.save({ session, reads: (surface) => offered(surface, ref).reads }, () => mayEdit.value, ctx, (tx, rows, now) =>
+              rows.dispatches.keep(tx, { session, cause, kind: "press", person, name }, async () => {
+                if (!(await stillOpen(tx, rows, { session, person, page }))) throw new Elsewhere();
+                return { ref, text: pressed(await now.surface(), ref, (of, slot) => now.words(of, slot)) };
+              }));
             return told.ok ? { ok: true } : { ok: false, again: told.code === "busy", say: told.say };
           } catch (error) {
             if (error instanceof NoPress) return { ok: false, again: false, say: error.message };

@@ -1,23 +1,20 @@
 // A save that another part of the plugin makes in the surface's store, of its own rows and nothing of the surface. The
-// caller here is a small object with one table, as such a part would have; Pi Roam's sessions are a stand-in that says who
-// may read and who may write. An operation is here too where the caller's own context must hold it up on its way.
+// caller here is a small object with one table, as such a part would have (own-part.ts). An operation is here too,
+// where its caller's context must hold it up on its way.
 import assert from "node:assert/strict";
 import { after, before, beforeEach, it } from "node:test";
 import { DatabaseSync } from "node:sqlite";
-import { fileURLToPath } from "node:url";
 import {
-  allow, arr, BACKGROUND_CONTEXT as context, constant, defineFacet, eq, invalid, method, obj, oneOf, type PiRoamPrincipal, queries, query, Server, SessionId, str, until, uuidv7,
+  allow, arr, BACKGROUND_CONTEXT as context, constant, defineFacet, eq, invalid, method, obj, oneOf, queries, query, Server, SessionId, str, until, uuidv7,
 } from "@earendil-works/pi-roam/v1";
-import { callerKey, SessionAccess } from "@earendil-works/pi-roam/v1/server";
-import { type KindServer, kindServer, within } from "@earendil-works/pi-roam/v1/testing";
-import { SurfaceTextsKind } from "../document-contract.ts";
+import { within } from "@earendil-works/pi-roam/v1/testing";
 import { type Access, mayLive } from "../access.ts";
 import { surfacesPlugin } from "../plugin.ts";
-import type { ServerCtx, ServerTx } from "../server-host.ts";
+import type { ServerTx } from "../server-host.ts";
 import { type RowsSelf, storeObject } from "../surface-store.ts";
 import { serveSurfaces, type Surfaces } from "../surfaces.ts";
 import { callout, insert, plain } from "./every-kind.ts";
-import { clientOf } from "./support.ts";
+import { heldUpAt, serverOf } from "./own-part.ts";
 
 const Notes = surfacesPlugin.table("test-notes", { version: 1, columns: { session: SessionId, id: str(), note: str() }, key: ["session", "id"] });
 /** What others may read of them, live. */
@@ -49,7 +46,7 @@ const Noting = surfacesPlugin.remote("test-noting", {
   methods: { keep: method(obj({ needs: oneOf("read", "edit"), note: str() }), str()) },
 });
 const part = defineFacet((host) => {
-  surfaces = serveSurfaces(host, notesOf, LIVE);
+  surfaces = serveSurfaces(host, notesOf, () => Promise.resolve(true), LIVE);
   host.serve(Noting, ({ session }, principal, _admitted, self) => {
     const may = { read: mayLive(self, session, principal, "read"), edit: mayLive(self, session, principal, "edit") };
     const kept = self.liveQuery(self.get(NotesStore, {}).notes.of, { session }, { first: 10 });
@@ -63,37 +60,10 @@ const part = defineFacet((host) => {
   }, { admit: () => constant(allow({})) });
 });
 
-const ticks = new Map<string, string[]>();
-const sessions = defineFacet((host) => {
-  host.serve(SessionAccess, ({ callerKey: key }, _principal, self) => ({
-    answer: self.derive([constant(key)], ([who]) => {
-      const given = ticks.get(who);
-      return given === undefined ? null : { agentThing: "agent" as never, ticks: given };
-    }),
-  }));
-});
-
-let kind: KindServer<typeof SurfaceTextsKind>;
-let end = (): void => undefined;
-const ended = new Promise<void>((done) => { end = done; });
-const roots: Promise<unknown>[] = [];
-before(async () => {
-  kind = await kindServer({ name: surfacesPlugin.name, root: fileURLToPath(new URL("./", import.meta.url)), server: part }, SurfaceTextsKind, context, [{ name: "sessions", facet: sessions }]);
-});
-after(async () => {
-  end();
-  await Promise.all(roots);
-  await kind.close();
-});
-async function pageOf(name: string, session: SessionId, given: string[]) {
-  const who: PiRoamPrincipal = await kind.person(name);
-  ticks.set(callerKey(who), given);
-  const ctx = await new Promise<ServerCtx>((took) => {
-    roots.push(kind.host.root(async (its) => { took(its); await ended; }, context, { principal: who }));
-  });
-  const here = { client: () => Promise.resolve({ get: (Type: never, params: never) => ctx.get(Type, params) }) } as unknown as Parameters<typeof clientOf>[0];
-  return { ctx, ...(await clientOf(here, who, session, ctx)) };
-}
+let its: Awaited<ReturnType<typeof serverOf>>;
+before(async () => { its = await serverOf(part); });
+after(() => its.close());
+const pageOf = async (name: string, session: SessionId, given: readonly string[]) => its.client(await its.person(name), session, { given });
 
 const YES = (): Access => "yes";
 let session: SessionId;
@@ -130,7 +100,7 @@ void it("rule: a row one caller saves is there live for another, who calls nothi
 
 void it("rule: a caller whose rows lack a live query that is named does not compile: its readers would wait for ever", () => {
   // @ts-expect-error the rows hold no `live`
-  const forgetful = (host: Parameters<typeof serveSurfaces>[0]) => serveSurfaces(host, () => null, LIVE);
+  const forgetful = (host: Parameters<typeof serveSurfaces>[0]) => serveSurfaces(host, () => null, () => Promise.resolve(true), LIVE);
   assert.equal(typeof forgetful, "function"); // The type check is the test.
 });
 
@@ -198,7 +168,7 @@ void it("rule: a save that asks for no surface reads none of its blocks, and one
   assert.ok((await ann.act(...many)).ok);
   console.log(`ms a save: 2 blocks ${small}, 5002 blocks ${await time()}`);
   // A block's row is damaged on disk: whoever reads the blocks finds out.
-  const disk = new DatabaseSync(kind.world.path);
+  const disk = new DatabaseSync(its.kind.world.path);
   const table = disk.prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name LIKE '%surfaces%blocks'").get();
   assert.equal(disk.prepare(`UPDATE "${String(table?.["name"])}" SET body = '{' WHERE session = ? AND ref = 'd7'`).run(session).changes, 1);
   disk.close();
@@ -211,20 +181,10 @@ void it("rule: a save that asks for no surface reads none of its blocks, and one
 void it("rule: when a text goes between an operation's first ruling and its save, and the operation gives it back, it starts as that says, never with old words", async () => {
   const untitled = { do: "value", ref: "c", field: "titled" } as const;
   assert.ok((await ann.act(insert("c", callout, { "": "Bring cash", title: "old" }))).ok);
-  // The operation is ruled on before it holds its texts: the title goes right then.
-  let gone: Promise<unknown> | undefined;
-  const slowly = new Proxy(ann.ctx, {
-    get: (ctx, name) => {
-      const value: unknown = Reflect.get(ctx, name, ctx);
-      if (name !== "get") return typeof value === "function" && !Object.hasOwn(value, "prototype") ? (value.bind(ctx) as unknown) : value;
-      return async (...args: unknown[]) => {
-        if (JSON.stringify(args[1]).includes('"b1"')) await (gone ??= ann.act(untitled));
-        return (value as (...given: unknown[]) => unknown).apply(ctx, args);
-      };
-    },
-  });
-  const told = await surfaces.operate({ session, id: "back", seen: 2, edits: [{ ...untitled, value: true }, { do: "text", ref: "b1", old: "one", new: "1" }] }, YES, slowly);
-  assert.deepEqual([told, (await gone) as object], [{ ok: true, revision: 4, repeated: false }, { ok: true, revision: 3, repeated: false }]);
+  let gone: unknown;
+  const slowly = heldUpAt(ann.ctx, "b1", async () => { gone = await ann.act(untitled); });
+  const told = await surfaces.operate({ session, id: "back", page: "a page", seen: 2, edits: [{ ...untitled, value: true }, { do: "text", ref: "b1", old: "one", new: "1" }] }, YES, slowly);
+  assert.deepEqual([told, gone], [{ ok: true, revision: 4, repeated: false }, { ok: true, revision: 3, repeated: false }]);
   const { blocks } = await ann.read();
   assert.deepEqual(blocks.find(({ ref }) => ref === "c")?.slots, ["", "title"]);
   assert.deepEqual([await (await ann.text("c", "title")).words(), await (await ann.text("b1")).words()], ["", "1"]);
