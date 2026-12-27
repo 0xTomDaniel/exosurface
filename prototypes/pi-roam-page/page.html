@@ -109,9 +109,9 @@ function act(f,{mark=false,focus,typing=false,move,merged=false}={}){clearTimeou
  const top=undoS.at(-1);if(typing&&top&&top.typing&&same(Object.keys(top.now),Object.keys(now))&&Date.now()-top.at<4000){top.now=now;top.at=Date.now();}else undoS.push({was,now,typing,at:Date.now()});if(undoS.length>100)undoS.shift();redoS=[];
  if(!mark&&!S.paused){for(const id in now)if(!same(content(was[id]),content(now[id]))&&!(id in base))base[id]=was[id];if(move)moved.add(move);}
  write(now,merged);if(!mark)touch(typing);}
-function write(now,merged=false){const g={},B=doc();for(const id in now){const b=S["b:"+id];if(now[id]){if(S["g:"+id])g[id]=null;continue;}
+function write(now,merged=false){const g={},B=doc(),at=Date.now();for(const id in now){const b=S["b:"+id];if(now[id]){if(S["g:"+id])g[id]=null;continue;}
   // Removed blocks stay under Removed with their comments ("g:" + block): any with words of its own or comments.
-  if(b&&!LAY.has(b.type)&&(threadsOf(id).length||(!merged&&b.type!=="ask"&&(b.text||"").trim())))g[id]={block:clone(b),at:Date.now(),root:B[topOf(B,id)]?.pos??b.pos};}
+  if(b&&!LAY.has(b.type)&&(threadsOf(id).length||(!merged&&b.type!=="ask"&&(b.text||"").trim())))g[id]={block:clone(b),at,root:B[topOf(B,id)]?.pos??b.pos};}
  if(!note&&Object.values(g).some(Boolean))note="Removed. You can get it back under Removed.";
  const plain=[...goneList().map(([id,x])=>[id,x.at]).filter(([id])=>!(id in g)),...Object.entries(g).filter(([,x])=>x).map(([id,x])=>[id,x.at])].filter(([id])=>!threadsOf(id).length).sort((a,b)=>b[1]-a[1]);for(const [id] of plain.slice(50))g[id]=null;
  const put_=(d,copy)=>{for(const id in now){if(now[id])d["b:"+id]=copy(now[id]);else delete d["b:"+id];}for(const id in g){if(g[id])d["g:"+id]=copy(g[id]);else delete d["g:"+id];}};

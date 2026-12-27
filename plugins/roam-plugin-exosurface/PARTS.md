@@ -9,3 +9,7 @@ What has moved here from the working prototype, `prototypes/pi-roam-page` at `48
 | `test/run.mjs` | `demo/editor`, `demo/editor.ts` | itself: it fails on a check or picture that is not the baseline's | none |
 
 Left: the page itself, `prototypes/pi-roam-page/page.html`, its script and its styles.
+
+## Changed on the page
+
+- The order under Removed no longer depends on chance: lines removed together keep their order. Before, those removed after a tick of the clock jumped to the top. Proved by drive 24.
