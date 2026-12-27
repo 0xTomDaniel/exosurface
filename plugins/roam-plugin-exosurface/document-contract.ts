@@ -27,7 +27,8 @@ const about = {
   /** The texts it has: "" its main words. */
   slots: arr(str()),
   priority: nullable(oneOf("high", "medium", "low")),
-  keep: nullable(obj({ what: oneOf("words", "value"), by: Author })),
+  /** `group`: kept as one with the other blocks of that name. `open`: a line of it that Exo may write in: always, or until a person does. */
+  keep: nullable(obj({ what: oneOf("words", "value"), by: Author, group: opt(str()), open: opt(oneOf("always", "untyped")) })),
   author: Author,
   changedBy: Author,
   at: int({ min: 0 }),
@@ -117,7 +118,8 @@ const Edit = union([
   /** Puts the words of `ref` at the end of `into`; `ref` goes. */
   obj({ do: lit("join"), ref: str(), into: str() }),
   obj({ do: lit("priority"), ref: str(), priority: nullable(oneOf("high", "medium", "low")) }),
-  obj({ do: lit("keep"), ref: str(), keep: nullable(oneOf("words", "value")) }),
+  /** `with`: the blocks beside it that are kept as one group with it. Null on any block of a group ends all of it. */
+  obj({ do: lit("keep"), ref: str(), keep: nullable(oneOf("words", "value")), with: opt(arr(str(), { min: 1 })) }),
 ]);
 const Refusal = obj({
   ok: lit(false),

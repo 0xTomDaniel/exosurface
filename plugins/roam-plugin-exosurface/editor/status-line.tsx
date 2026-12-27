@@ -1,7 +1,7 @@
 // What a person has to know of their work on the surface, at the foot of the page, where it moves no line they read or type in:
 // that it is not saved yet, why something was not taken, and words that could not go in, to copy.
 import { useMessages } from "@earendil-works/pi-roam/v1/web";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { type ReactNode, useCallback, useEffect, useRef, useState } from "react";
 import { messages } from "../messages.ts";
 import { type Offered, useLetters, type Why } from "./kept-text.tsx";
 import { scrollerOf } from "./live-page.ts";
@@ -62,17 +62,18 @@ function useClearLine(bar: HTMLElement | null) {
 
 const REASONS = { mayNotWrite: "mayNotWrite", gone: "gone", place: "noPlace", refused: "notSaved", unknown: "maybeSaved" } as const satisfies Record<Why, string>;
 
-/** Stands inside `KeptLetters`. `waits`: an act of this page is not decided yet. `behind`: the page cannot get what others changed. `wrong`: why something was not taken or came to nothing, or the surface cannot be saved; the same words are said once. */
-export function StatusLine({ waits, behind, wrong }: { readonly waits: boolean; readonly behind: boolean; readonly wrong: readonly string[] }) {
+/** Stands inside `KeptLetters`. `waits`: an act of this page is not decided yet. `behind`: the page cannot get what others changed. `wrong`: why something was not taken or came to nothing, or the surface cannot be saved; the same words are said once. `children`: what else is offered there. */
+export function StatusLine({ waits, behind, wrong, children }: { readonly children?: ReactNode; readonly waits: boolean; readonly behind: boolean; readonly wrong: readonly string[] }) {
   const { t } = useMessages(messages);
   const { unsaved, kept, offered, dismiss } = useLetters();
   const [bar, setBar] = useState<HTMLElement | null>(null);
   useClearLine(bar);
   const late = useLate(unsaved || waits);
   const old = useLate(behind);
-  if (!late && !old && kept && wrong.length === 0 && offered.length === 0) return null;
+  if (!children && !late && !old && kept && wrong.length === 0 && offered.length === 0) return null;
   return (
     <div className="status" ref={setBar}>
+      {children}
       {[...new Set(wrong)].map((why) => <div role="alert" key={why}>{why}</div>)}
       {late && <div role="status">{t("notSavedYet")}</div>}
       {old && <div role="status">{t("behind")}</div>}

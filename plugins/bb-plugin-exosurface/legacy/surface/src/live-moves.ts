@@ -1,5 +1,6 @@
 // Where the blocks of a live surface stand, and how that changes: moving, removing, closing columns, and undo from the
 // record each act leaves. The rules of live-document.ts for places; it calls them while it works an operation out.
+import {groupOf, topsOf} from './live-group.ts';
 import {keptFromExo} from './live-keep.ts';
 import type {Block, ChangedBlock, OperationRow, RemovedRow, Surface} from './live-document.ts';
 import type {Ref} from '../../../../roam-plugin-exosurface/editor/blocks.ts';
@@ -129,10 +130,12 @@ export function sectionEnd(siblings: readonly Pick<Block, 'type' | 'value'>[], a
   for (let next = siblings[end]; level !== null && next !== undefined && (headingLevel(next) ?? Infinity) > level; next = siblings[++end]);
   return end;
 }
-/** What moves with a block: a heading takes its section, as it stands now. */
-function moving(on: Places, ref: Ref): Ref[] {
+/** What moves with a block: its kept group, else a heading's section, as it stands now, with the whole of a group it ends in. */
+export function moving(on: Places, ref: Ref): Ref[] {
   const siblings = on.children(on.block(ref).parent), at = siblings.indexOf(ref);
-  return siblings.slice(at, sectionEnd(siblings.map(sibling => on.block(sibling)), at));
+  const groupAt = (one: Ref) => { const id = groupOf(on.block(one)), tops = id === undefined ? [] : topsOf(on, id); return tops.includes(one) ? tops : []; };
+  const group = groupAt(ref), section = siblings.slice(at, sectionEnd(siblings.map(sibling => on.block(sibling)), at));
+  return group.length > 0 ? group : [...new Set([...section, ...groupAt(section.at(-1) ?? ref)])];
 }
 
 /** Moves a block, or a heading's section, as one. */

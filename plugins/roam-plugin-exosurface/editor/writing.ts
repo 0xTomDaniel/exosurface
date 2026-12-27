@@ -2,6 +2,7 @@
 // document, and where the cursor is after it. Pure: it knows no page and no host, and changes nothing itself.
 import type { Edit as DocumentEdit } from "../../roam-page-code/built/live-document.js";
 import type { BlockBody, Ref } from "./blocks.ts";
+import { inGroup } from "./keeping.ts";
 import type { SurfaceBlock, Words } from "./surface-page.ts";
 import { timeOf } from "./values.ts";
 
@@ -40,7 +41,7 @@ interface Split {
   readonly at: number;
   readonly made: Ref;
 }
-export type Edit = Extract<DocumentEdit, { do: "insert" | "remove" | "text" | "join" | "turn" | "move" }> | Split;
+export type Edit = Extract<DocumentEdit, { do: "insert" | "remove" | "text" | "join" | "turn" | "move" | "keep" | "undo" }> | Split;
 interface Written {
   /** All of one operation, in order. None: the act is taken and changes nothing. */
   readonly edits: readonly Edit[];
@@ -82,17 +83,19 @@ export function picksFor(lines: Lines, ref: Ref): readonly Pick[] {
 export function write(lines: Lines, selection: Selection, act: Act, newRef: () => Ref): Written | null {
   const line = lines.blocks.find(({ ref }) => ref === selection.ref);
   if (line === undefined || !takesLinesBeside(lines, line)) return null;
+  /** New lines beside one of a kept group are in it. */
+  const beside = (written: Written | null) => written && { ...written, edits: inGroup(line, written.edits) };
   switch (act.do) {
     case "enter":
-      return enter(lines, line, selection, newRef);
+      return beside(enter(lines, line, selection, newRef));
     case "backspace":
       return backspace(lines, line, selection, newRef);
     case "pick":
-      return picksFor(lines, line.ref).length > 0 ? turned(lines, line, act.pick.block, lines.words(line.ref, "").length, newRef) : null;
+      return picksFor(lines, line.ref).length > 0 ? beside(turned(lines, line, act.pick.block, lines.words(line.ref, "").length, newRef)) : null;
     case "typed":
-      return marked(lines, line, selection, newRef);
+      return beside(marked(lines, line, selection, newRef));
     case "paste":
-      return paste(lines, line, selection, act.text, newRef);
+      return beside(paste(lines, line, selection, act.text, newRef));
   }
 }
 

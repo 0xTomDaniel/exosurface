@@ -17,6 +17,8 @@
 //   answers   Exo answers comments in their threads: the receipt, and what opens by itself, waits and stays unread. It prints each check.
 //   rounds Exo's latest round, its acts written in the step, is marked on two open pages; each part goes back by one press,
 //          and a removed line also from Removed. Pictures at both widths, in light and dark.
+//   keep   demo/surface-keeping.ts: Ann keeps blocks, Exo and Bob change what they may, all but the kept is cleared and put back,
+//          and four blocks are kept as one, filled by Exo and copied blank.
 // Pictures go to $QC_SCREENSHOTS where it is set, else to a temporary folder it names.
 import assert from "node:assert/strict";
 import { mkdtempSync } from "node:fs";
@@ -32,6 +34,7 @@ import { clientOf, exoOf, personAt } from "../test/support.ts";
 import { openItinerary } from "./itinerary.ts";
 import { answers } from "./surface-answers.ts";
 import { dragging } from "./surface-dragging.ts";
+import { keeping } from "./surface-keeping.ts";
 import { NARROW, openSurface, WIDE } from "./surface-page.ts";
 import { rounds } from "./surface-rounds.ts";
 import { typing } from "./surface-typing.ts";
@@ -243,7 +246,7 @@ async function exo(): Promise<void> {
   }
 }
 
-const STEPS: Readonly<Record<string, () => Promise<void>>> = { open, comments, exo, values, typing, writing: () => writing(pictures), dragging: () => dragging(pictures), title: () => title(pictures), answers: () => answers(pictures), rounds: async () => rounds(pictures) };
+const STEPS: Readonly<Record<string, () => Promise<void>>> = { open, comments, exo, values, typing, writing: () => writing(pictures), dragging: () => dragging(pictures), title: () => title(pictures), answers: () => answers(pictures), keep: () => keeping(pictures), rounds: async () => rounds(pictures) };
 const step = STEPS[process.argv[2] ?? ""];
 if (step === undefined) {
   console.error(`surface: one of ${Object.keys(STEPS).join(", ")}`);

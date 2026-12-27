@@ -3,6 +3,7 @@
 // would refuse.
 import { headingLevel } from "../../roam-page-code/built/live-moves.js";
 import type { Block } from "../../roam-page-code/built/live-document.js";
+import type { MenuBlock } from "./block-menu.ts";
 import type { BlockBody, Ref } from "./blocks.ts";
 import { isColumns, movingWith, sectionEndAt } from "./moving-ahead.ts";
 import type { SurfaceBlock } from "./surface-page.ts";
@@ -119,17 +120,23 @@ function holdsColumns(blocks: readonly SurfaceBlock[], refs: ReadonlySet<Ref>): 
 export type Way = "up" | "down";
 /**
  * One step up or down among the blocks beside it; null: there is none. A line goes past one block. A heading takes its section past
- * a whole section, so that it lands in none of the lines of another.
+ * a whole section, so that it lands in none of the lines of another. One of a kept group takes the group along, and nothing steps into
+ * another group: it would be kept in it.
  */
 export function step(blocks: readonly SurfaceBlock[], ref: Ref, way: Way): Edit | null {
   const block = blocks.find((one) => one.ref === ref);
   if (block === undefined) return null;
   const { parent } = block;
   const siblings = blocks.filter((one) => one.parent === parent);
-  const at = siblings.indexOf(block);
-  const to = way === "up" ? above(siblings, at) : below(siblings, at);
-  return to === undefined ? null : { do: "move", ref, parent, before: siblings[to]?.ref ?? null };
+  const taken = movingWith(blocks, ref);
+  const from = siblings.findIndex((one) => one.ref === taken[0]?.ref);
+  let to = way === "up" ? above(siblings, from) : below(siblings, from, from + taken.length);
+  if (to === undefined) return null;
+  const isInside = (n: number) => groupAt(siblings[n]) !== undefined && groupAt(siblings[n]) === groupAt(siblings[n - 1]);
+  while (isInside(to)) to += way === "up" ? -1 : 1;
+  return { do: "move", ref, parent, before: siblings[to]?.ref ?? null };
 }
+const groupAt = (block: (SurfaceBlock & Pick<MenuBlock, "keep">) | undefined) => block?.keep?.group;
 /** The place of the one that a step up goes before. */
 function above(siblings: readonly SurfaceBlock[], at: number): number | undefined {
   if (at === 0) return undefined;
@@ -140,9 +147,8 @@ function above(siblings: readonly SurfaceBlock[], at: number): number | undefine
   const any = same >= 0 ? same : before.findLastIndex((one) => one !== null);
   return any >= 0 ? any : at - 1;
 }
-/** The place of the one that a step down goes before; past the last one: the end. */
-function below(siblings: readonly SurfaceBlock[], at: number): number | undefined {
-  const next = sectionEndAt(siblings, at);
+/** The place of the one that a step down goes before, `next` being behind all that moves; past the last one: the end. */
+function below(siblings: readonly SurfaceBlock[], at: number, next: number): number | undefined {
   if (next === siblings.length) return undefined;
   return levelOf(siblings[at]) === null ? next + 1 : sectionEndAt(siblings, next);
 }

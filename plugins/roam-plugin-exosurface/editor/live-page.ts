@@ -10,6 +10,9 @@ import { saidOf } from "./looking.ts";
 import { steady } from "./steady.ts";
 import { type Live, type News, SurfaceCopy } from "./surface-copy.ts";
 import { type DrawingOptions, openDrawing, type SurfaceDrawing } from "./surface-drawing.tsx";
+import type { MenuPage } from "./block-menu.ts";
+import { allButKept, inGroup, isKept, keepSeveral, openKeptLook } from "./keeping.ts";
+import { openSeveral } from "./keeping-several.ts";
 import { openHandles } from "./moving-handles.ts";
 import { toldOf } from "./moving-items.ts";
 import type { SurfaceBlock } from "./surface-page.ts";
@@ -80,6 +83,18 @@ export interface CursorPlace {
   readonly slot: string;
   readonly at: number;
 }
+/** An act that is on its way. `saved`: the revision that has it, null when it is refused, undefined when this page will not hear. */
+interface Acted {
+  readonly id: string;
+  readonly saved: Promise<number | null | undefined>;
+}
+/** What `clear` took away. */
+export interface Cleared {
+  /** Whether it is saved; the person was told why not. */
+  readonly saved: Promise<boolean>;
+  /** Puts all of it back where it was, as one act, once it was `saved`. Whether that is. */
+  back(): Promise<boolean>;
+}
 export interface LivePage {
   /** The surface as the page holds it now. */
   readonly lines: Lines;
@@ -91,6 +106,8 @@ export interface LivePage {
   opened(ref: Ref, slot: string, text: OpenText): { changed(): void; closed(): void };
   /** One of them cannot be opened. */
   refused(ref: Ref, slot: string): void;
+  /** Removes all that is not kept, as one act of the person's. Null: there is nothing to remove, or nothing can be sent now. */
+  clear(): Cleared | null;
   /** The page has the surface under a new id: what it did under the last is that one's, and comes back as saved. */
   renewed(): void;
   /** Where the person's cursor is; undefined when it is in no text of the document. */
@@ -166,14 +183,14 @@ export function openLivePage({ box, pressed, diagram, wanted, changed, ask, behi
     order: () => shown.map(({ ref }) => ref),
   };
   /** Does what the person did to these blocks, and tells it as a change of theirs. */
-  const byPerson = <T>(refs: readonly Ref[], does: () => T, typing = false, moved?: Ref): T => {
+  const byPerson = <T>(refs: readonly Ref[], does: () => T, how: Pick<Change, "typing" | "moved" | "cleared"> = {}): T => {
     const [before, order] = [new Map(refs.map((ref) => [ref, lines.said(ref)])), lines.order()];
     const result = does();
-    changed({ refs, before: { said: (ref) => before.get(ref) ?? null, order: () => order }, after: lines, typing, moved });
+    changed({ refs, before: { said: (ref) => before.get(ref) ?? null, order: () => order }, after: lines, ...how });
     return result;
   };
   const refsOf = (edits: readonly (Edit | ValueEdit)[]) =>
-    edits.flatMap((edit) => (edit.do === "insert" ? [edit.block.ref] : edit.do === "split" ? [edit.ref, edit.made] : edit.do === "join" ? [edit.ref, edit.into] : [edit.ref]));
+    edits.flatMap((edit) => (edit.do === "undo" ? [] : edit.do === "insert" ? [edit.block.ref] : edit.do === "split" ? [edit.ref, edit.made] : edit.do === "join" ? [edit.ref, edit.into] : [edit.ref]));
   const drawField = (ref: Ref) => {
     const field = fields.get(ref);
     if (!field) return;
@@ -211,7 +228,7 @@ export function openLivePage({ box, pressed, diagram, wanted, changed, ask, behi
     else drawField(ref);
     const own: SharedText = {
       now: () => text.now(),
-      edit: (from, to, typed) => { byPerson([ref], () => { text.edit(from, to, typed); }, true); },
+      edit: (from, to, typed) => { byPerson([ref], () => { text.edit(from, to, typed); }, { typing: true }); },
     };
     typings.set(key, typeIn(place, own, () => { redraw(ref, slot); }, copy.block(ref)?.value["long"] === true));
   };
@@ -233,6 +250,7 @@ export function openLivePage({ box, pressed, diagram, wanted, changed, ask, behi
     });
     marks.reworded(ref);
   };
+  const keptLook = openKeptLook(() => shown);
   const drawing: SurfaceDrawing = openDrawing({
     box,
     words,
@@ -242,6 +260,7 @@ export function openLivePage({ box, pressed, diagram, wanted, changed, ask, behi
     moved: (slider, to) => { set(slider, to); },
     framed: (ref, frame) => {
       sight.observe(frame);
+      keptLook.framed(ref, frame);
       comments.framed(ref, frame);
       if (drawing.frames.get(ref) === frame) handles.framed(ref, frame);
       marks.framed(ref, frame);
@@ -349,7 +368,7 @@ export function openLivePage({ box, pressed, diagram, wanted, changed, ask, behi
     return lines;
   };
   /** Shows the edits of one act at once and sends them; undefined: they cannot be sent now. `made`: the line that they insert. */
-  const did = (edits: readonly (Edit | ValueEdit)[], made?: EarlyLine): true | undefined => {
+  const did = (edits: readonly (Edit | ValueEdit)[], made?: EarlyLine): Acted | undefined => {
     const sent: SentEdit[] = [];
     for (const edit of edits) {
       const text = edit.do === "split" ? texts.get(keyOf(edit.ref, "")) : undefined;
@@ -389,7 +408,7 @@ export function openLivePage({ box, pressed, diagram, wanted, changed, ask, behi
       }
       show();
     });
-    return true;
+    return { id, saved: answer };
   };
   /** Gives a block the value the person set, one act; what cannot be done shows the block's value again. */
   const set = (ref: Ref, said: boolean | string | number) => {
@@ -413,22 +432,29 @@ export function openLivePage({ box, pressed, diagram, wanted, changed, ask, behi
     getSelection()?.collapse(line.firstChild ?? line, Math.min(at, line.textContent.length));
     line.scrollIntoView({ block: "nearest" });
   };
-  const handles = openHandles({
-    box, scroller, frames: drawing.frames, words, newRef, blocks: () => shown, mayChange: () => mayType, signal: life.signal,
+  const menuPage: MenuPage = {
+    selectMore: (ref) => { several.start(ref); },
+    words, newRef, blocks: () => shown,
     act: (edits, caret) => {
       const { refs, moved } = toldOf(shown, edits);
       const isDone = byPerson(refs, () => {
         const sent = did(edits);
         show();
         return sent;
-      }, false, moved);
-      if (!isDone) return;
-      if (caret !== undefined) putCaret(caret, 0);
+      }, { moved });
+      if (isDone && caret !== undefined) putCaret(caret, 0);
     },
-  });
+  };
+  const several = openSeveral({ box, frames: drawing.frames, blocks: () => shown, mayChange: () => mayType, offered: (chosen) => keepSeveral(chosen, menuPage), signal: life.signal });
+  const handles = openHandles({ box, scroller, frames: drawing.frames, mayChange: () => mayType, signal: life.signal, ...menuPage });
   /** Does what the rules (writing.ts) say of a key, a pick or a paste; false: nothing. */
   const press = (what: Act, selection: Selection): boolean => {
     const blocks = draft === undefined ? shown : [...shown, draftBlock(draft)];
+    // Here, not by the document: were it kept no more by then, the words would go.
+    if (what.do === "backspace" && isKept(blocks, selection.ref)) {
+      notRead("keptStays");
+      return true;
+    }
     const done = write({ blocks, words }, selection, what, newRef);
     if (done === null) return false;
     const isDone = byPerson(refsOf(done.edits), () => {
@@ -443,7 +469,7 @@ export function openLivePage({ box, pressed, diagram, wanted, changed, ask, behi
         const siblings = blocks.filter(({ parent }) => parent === block.parent);
         const before = siblings[siblings.indexOf(block) + 1]?.ref ?? null;
         const all = line.now();
-        if (!did([{ do: "insert", block: { ...secondPart(block), ref: first.made }, words: { "": all.slice(first.at) }, parent: block.parent, before }])) return false;
+        if (!did(inGroup(block, [{ do: "insert", block: { ...secondPart(block), ref: first.made }, words: { "": all.slice(first.at) }, parent: block.parent, before }]))) return false;
         line.edit(first.at, all.length, "");
         redraw(first.ref, "");
       } else if (first?.do === "text" && early.has(first.ref)) {
@@ -622,6 +648,8 @@ export function openLivePage({ box, pressed, diagram, wanted, changed, ask, behi
     // Removed before its text was open. When it comes back it is a line like any other.
     for (const [ref, { saved }] of early) if (saved !== undefined && saved <= copy.revision && !copy.block(ref)) giveUp(ref, "gone");
     draws(() => { drawing.show(now, [...marks.beside(now, words), ...comments.beside(now), ...handles.beside()]); });
+    keptLook.drawn();
+    several.drawn();
     for (const ref of early.keys()) {
       join(ref, "");
       const frame = drawing.frames.get(ref);
@@ -728,6 +756,25 @@ export function openLivePage({ box, pressed, diagram, wanted, changed, ask, behi
       giveUp(ref, "refused");
       redraw(ref, slot);
       allow();
+    },
+    clear() {
+      const { refs, edits } = allButKept(shown);
+      if (!mayType || edits.length === 0) return null;
+      const said = new Map(refs.map((ref) => [ref, lines.said(ref)]));
+      const done = byPerson(refs, () => {
+        const sent = did(edits);
+        show();
+        return sent;
+      }, { cleared: true });
+      return done === undefined ? null : {
+        saved: done.saved.then((revision) => typeof revision === "number"),
+        back: async () => {
+          if (typeof (await did([{ do: "undo", operation: done.id }])?.saved) !== "number") return false;
+          // The page may not hold them yet: they are what they were.
+          changed({ refs, before: { said: () => null, order: lines.order }, after: { said: (ref) => said.get(ref) ?? null }, cleared: true });
+          return true;
+        },
+      };
     },
     renewed() {
       shut.clear();

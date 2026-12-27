@@ -406,6 +406,30 @@ void test('rule: the first words Exo gives an empty line go with its round and t
   }
 });
 
+void test('rule: what a round wrote in the open line of a kept group is taken back alone, and the group stays, also when it was moved since; a round that kept blocks as one gives that back too', () => {
+  const host = new Host(), keeps = () => host.order.map(ref => host.blocks[ref]?.keep?.group !== undefined).join();
+  host.act(ann, ...['a', 'b', 'c', 'd', 'e'].map(ref => line(ref, ref === 'b' ? '' : ref)));
+  host.act(ann, {do: 'keep', ref: 'a', keep: 'words', with: ['b', 'c']});
+  host.exo(1, 'ask', {do: 'text', ref: 'b', old: '', new: 'dinner'});
+  host.act(bob, place('a', null));
+  assert.deepEqual([host.order.join(' '), host.did()], ['d e a b c', {b: ['', 'dinner']}]);
+  assert.equal(host.back(ann), null);
+  assert.deepEqual([host.words('b', ''), host.blocks['b']?.keep?.open, keeps()], ['', 'always', 'false,false,true,true,true']);
+  host.exo(2, 'more', {do: 'keep', ref: 'd', keep: 'words', with: ['e']}, {do: 'priority', ref: 'd', priority: 'high'}, line('new', 'new'));
+  assert.deepEqual(host.did(), {new: [null, 'new']}, 'what is only kept says the same as before');
+  assert.equal(host.back(ann, 'd', 'e', 'new'), null);
+  assert.equal(keeps(), 'false,false,true,true,true');
+});
+
+void test('rule: a block of a group that Exo ended and removed in one round comes back without that group when it alone is taken back', () => {
+  const host = new Host();
+  host.act(ann, line('a', 'one'), line('b', 'two'), line('c', 'three'));
+  host.exo(1, 'ask', {do: 'keep', ref: 'a', keep: 'words', with: ['b']});
+  host.exo(2, 'more', {do: 'keep', ref: 'a', keep: null}, take('b'), text('c', 'three', 'drei'));
+  assert.equal(host.back(ann, 'b'), null);
+  assert.deepEqual([host.order.join(' '), host.blocks['b']?.keep], ['a b c', null]);
+});
+
 void test('rule: refs are taken back all or none, and only as an operation of its own on a round that did something to them', () => {
   const host = day();
   host.exo(1, 'ask', text('a', 'one', 'uno'), text('b', 'two', 'due'));

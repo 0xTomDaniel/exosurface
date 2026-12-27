@@ -1,6 +1,6 @@
 // A move and closing columns as the page shows them before the document has answered: worked out by the document's own rules
 // (live-moves.ts), so that both come to the same places.
-import { closeColumns, move, Places, Refused, sectionEnd } from "../../roam-page-code/built/live-moves.js";
+import { closeColumns, move, moving, Places, Refused, sectionEnd } from "../../roam-page-code/built/live-moves.js";
 import type { Block } from "../../roam-page-code/built/live-document.js";
 import type { Ref } from "./blocks.ts";
 import type { SurfaceBlock } from "./surface-page.ts";
@@ -23,25 +23,27 @@ export function onPage(blocks: readonly SurfaceBlock[]): ReadonlySet<Ref> {
   return new Set(blocks.filter(({ parent }) => places.has(parent)).map(({ ref }) => ref));
 }
 
-/** The blocks beside each other that move with `ref`, itself first: a heading takes its section. */
+/** The blocks beside each other that move with `ref`, in order: a heading takes its section, and one of a kept group all of it. */
 export function movingWith(blocks: readonly SurfaceBlock[], ref: Ref): readonly SurfaceBlock[] {
-  const block = blocks.find((one) => one.ref === ref);
-  if (block === undefined) return [];
-  const siblings = blocks.filter(({ parent }) => parent === block.parent);
-  const at = siblings.indexOf(block);
-  return siblings.slice(at, sectionEndAt(siblings, at));
+  if (!blocks.some((one) => one.ref === ref)) return [];
+  const refs = new Set(moving(placesOf(blocks), ref));
+  return blocks.filter((one) => refs.has(one.ref));
 }
 /** Where among `siblings` the section of the one at `at` ends; right behind it when it is no heading. */
 export const sectionEndAt = (siblings: readonly SurfaceBlock[], at: number): number => sectionEnd(siblings as unknown as readonly Block[], at);
 
 /** A person's act on what they see now, so nobody has moved a block since. */
 const ACTING = { by: { kind: "person", person: "", name: "" }, seen: Infinity, revision: 0 } as const;
-function work(all: SurfaceBlock[], act: (places: Places) => void): void {
+function placesOf(all: readonly SurfaceBlock[]): Places {
   const were = new Map(all.map((block) => [block.ref, block]));
   // Cast: a block that is only here yet has no more than this, and the rules of places read no more.
   const blocks = new Map(all.map((block) => [block.ref, { keep: null, moves: [], ...block } as unknown as Block]));
   const words = (ref: Ref, slot: string) => (were.get(ref) as { readonly words?: Readonly<Record<string, string>> } | undefined)?.words?.[slot] ?? "";
-  const places = new Places([...were.keys()], blocks, { ...ACTING, words });
+  return new Places([...were.keys()], blocks, { ...ACTING, words });
+}
+function work(all: SurfaceBlock[], act: (places: Places) => void): void {
+  const were = new Map(all.map((block) => [block.ref, block]));
+  const places = placesOf(all);
   try {
     act(places);
   } catch (error) {

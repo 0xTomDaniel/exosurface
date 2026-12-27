@@ -1,6 +1,7 @@
 // The menu of a block's handle: its frame, the form of what stands in it, and the list of those who put something in it.
 // It opens under the button it belongs to; arrows, Enter, Escape or a press. What an item does is its owner's.
 import type { Ref } from "./blocks.ts";
+import { keepItems, selectItems } from "./keeping.ts";
 import { deleteItems, moveItems } from "./moving-items.ts";
 import type { Shown } from "./surface-copy.ts";
 import type { SurfaceBlock, Words } from "./surface-page.ts";
@@ -8,14 +9,14 @@ import type { ValueEdit } from "./values.ts";
 import type { Edit } from "./writing.ts";
 
 /** One thing the menu offers: what it does once the menu is closed, or the menu that opens in its place. */
-type MenuItem = { readonly name: string } & ({ readonly run: () => void } | { readonly menu: () => Menu });
+export type MenuItem = { readonly name: string } & ({ readonly run: () => void } | { readonly menu: () => Menu });
 export interface Menu {
   /** In quiet letters above the items. */
   readonly title?: string;
   readonly items: readonly MenuItem[];
 }
 /** A block as the menu is asked for it. One that is only here yet has no `keep` and no `priority`. */
-export type MenuBlock = SurfaceBlock & Partial<Pick<Shown, "keep" | "priority">>;
+export type MenuBlock = SurfaceBlock & Partial<Pick<Shown, "keep" | "priority" | "slots">>;
 /** The page, for what an item does. An item reads it when it runs: the surface may have changed since the menu opened. */
 export interface MenuPage {
   /** The surface as shown now, in reading order. */
@@ -25,12 +26,14 @@ export interface MenuPage {
   readonly newRef: () => Ref;
   /** Does `edits` as one act of the person's: shown at once, and taken back with the reason when it is refused. The cursor is then at the start of `caret`. */
   readonly act: (edits: readonly (Edit | ValueEdit)[], caret?: Ref) => void;
+  /** Chooses the block; the handles tapped then choose more. */
+  readonly selectMore: (ref: Ref) => void;
 }
 /** What one part of the page offers for a block now; nothing where it would be refused. */
 export type MenuPart = (block: MenuBlock, page: MenuPage) => readonly MenuItem[];
 
 /** What the menu holds, from the top. A new part is a line here. */
-const PARTS: readonly MenuPart[] = [moveItems, deleteItems];
+const PARTS: readonly MenuPart[] = [keepItems, selectItems, moveItems, deleteItems];
 export const menuOf = (block: MenuBlock, page: MenuPage): Menu => ({ items: PARTS.flatMap((part) => part(block, page)) });
 
 export interface BlockMenu {

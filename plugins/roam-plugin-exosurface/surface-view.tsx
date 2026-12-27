@@ -14,6 +14,7 @@ import { SurfaceRemoved, useExoMarks, useRound } from "./editor/exo-marks-live.t
 import { ExoBar, ExoCircle, isLooking } from "./editor/exo-status.tsx";
 import { KeptLetters, useKeptText, useLetters } from "./editor/kept-text.tsx";
 import { useCursorBack } from "./editor/cursor-back.ts";
+import { useClearing } from "./editor/keeping-bar.tsx";
 import { type LivePage, openLivePage, type SentEdit, type Wanted } from "./editor/live-page.ts";
 import { type Looking, openLooking } from "./editor/looking.ts";
 import type { NotRead } from "./editor/values.ts";
@@ -299,6 +300,7 @@ function Page({ session, place, title, document, acts, exo }: { readonly session
   }, [page, live]);
   const mayType = place.open === true && live.mayEdit === true;
   useRound(marks, document.plain.round, live.other, mayType);
+  const clearing = useClearing(mayType ? page : undefined);
   useEffect(() => {
     queueMicrotask(() => { page?.allow(mayType); });
   }, [page, mayType]);
@@ -318,6 +320,7 @@ function Page({ session, place, title, document, acts, exo }: { readonly session
     <div className="exo-editor">
       <ExoBar {...status} waiting={waits} t={t} onPause={mayType ? pause : undefined}>
         <SurfaceRemoved marks={marks} session={session} newest={live.other} mayEdit={mayType} removed={document.plain.removed} />
+        {clearing.button}
       </ExoBar>
       <SurfaceTitle {...title} field={name} said={setSaid} toLines={(at) => page?.toFirst(at) ?? false} />
       <div ref={setBox} className="sheet" />
@@ -334,7 +337,7 @@ function Page({ session, place, title, document, acts, exo }: { readonly session
         {page && wanted.flatMap(({ ref, slots, again }) => slots.map((slot) => <OpenText key={`${ref} ${slot} ${String(again)}`} on={page} block={ref} slot={slot} />))}
         <div className="foot">
           <ExoCircle exo={exo} t={t} />
-          <StatusLine waits={waiting.some(({ kind }) => kind !== "look")} behind={behind} wrong={wrong} />
+          <StatusLine waits={waiting.some(({ kind }) => kind !== "look")} behind={behind} wrong={wrong}>{clearing.offer}</StatusLine>
         </div>
       </KeptLetters>
     </div>

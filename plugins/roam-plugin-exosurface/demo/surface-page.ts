@@ -3,7 +3,7 @@
 import { once } from "node:events";
 import { connect, createServer, type Server } from "node:net";
 import { BACKGROUND_CONTEXT as context } from "@earendil-works/pi-roam/v1";
-import { type Browser, DESKTOP, openPage, owner, type PagePerson, targetPath, thingsStore, type Viewport } from "@earendil-works/pi-roam/v1/testing";
+import { type Browser, DESKTOP, type OpenedPage, openPage, owner, type PagePerson, targetPath, thingsStore, type Viewport } from "@earendil-works/pi-roam/v1/testing";
 import { SurfaceView } from "../contract.ts";
 import type { BlockBody } from "../editor/blocks.ts";
 import { insert, type Insert } from "../test/every-kind.ts";
@@ -146,9 +146,18 @@ export const handsOn = (browser: Browser) => {
   };
 };
 
-/** Starts it all, with `blocks` on the surface. */
-export async function openSurface(blocks: readonly Insert[], viewport: Viewport = DESKTOP, plugins = PLUGIN_FOLDER) {
-  const page = await openPage({ plugins: [plugins], as: owner, viewport }, context);
+/** A page as `openPage` gives it, of a person and a browser of its own, on a server that others use too and that stays when it closes. */
+async function pageOn(server: OpenedPage["server"], viewport: Viewport): Promise<Pick<OpenedPage, "as" | "browser" | "close" | "open" | "origin" | "server">> {
+  const as = await personAt(server, "Ann");
+  const browser = await signedIn(server, as);
+  await browser.size(viewport);
+  const origin = `http://127.0.0.1:${String(server.port)}`;
+  return { as, browser, server, origin, open: (path) => browser.open(origin + path), close: () => browser.close() };
+}
+
+/** Starts it all, with `blocks` on the surface; with a `shared` server, on that one. */
+export async function openSurface(blocks: readonly Insert[], viewport: Viewport = DESKTOP, plugins = PLUGIN_FOLDER, shared?: OpenedPage["server"]) {
+  const page = shared ? await pageOn(shared, viewport) : await openPage({ plugins: [plugins], as: owner, viewport }, context);
   try {
     const { browser, server } = page;
     const session = await newSurface(server, page.as);

@@ -129,3 +129,12 @@ void it("one step up or down: a line past one block, a heading with its section 
   assert.equal(go("two", "up"), "intro two 2a 2b one 1a");
   assert.deepEqual([go("intro", "up"), go("2b", "down"), go("two", "down")], [null, null, null]);
 });
+
+void it("rule: one of a kept group takes the group along, and nothing steps into a group; let go between two of it, a line goes there", () => {
+  const { blocks, drop } = page("a\nb\nh h2\nc\nd\ne");
+  const by = { kind: "person", person: "ann", name: "Ann" } as const;
+  const kept = blocks.map((block) => ({ ...block, keep: ["b", "h"].includes(block.ref) ? { what: "words", by, group: "g" } as const : ["d", "e"].includes(block.ref) ? { what: "words", by, group: "i" } as const : null }));
+  const before = (ref: Ref, way: "up" | "down") => { const edit = step(kept, ref, way); return edit?.do === "move" ? edit.before : edit; };
+  assert.deepEqual([before("h", "up"), before("h", "down"), before("a", "down"), before("c", "up"), before("c", "down"), before("e", "up"), before("d", "down")], ["a", "d", "c", "b", null, "c", null]);
+  assert.equal(drop("a", 300, 45).then, "b a h c d e");
+});

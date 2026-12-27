@@ -11,6 +11,7 @@ import { messages, pageTexts } from "./messages.ts";
 import "./editor/page.css";
 import "./editor/exo-status.css";
 import "./editor/block-menu.css";
+import "./editor/keeping.css";
 import { SurfaceOf } from "./surface-view.tsx";
 
 const HOST_COLOURS = `.exo-canvas{
