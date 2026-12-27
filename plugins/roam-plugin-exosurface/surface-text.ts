@@ -24,6 +24,8 @@
 //    keep the two apart. If it changes, the line someone typed is safe, but every page that opens, the search and Exo get
 //    older or other words of it. things/text-source.js (commit), things/thing-text.js; test/roam-contract.test.ts, "what a
 //    step did ...", and test/plain-words.test.ts
+// 8. An anchor is looked up in a step of its own, which throws `invalid` for ids the text does not have. In our save that
+//    is no failure but "no place". things/thing-text.js (quoted); test/keep.test.ts, "a split ..."
 //
 // Words are Pi Roam's work: its merge, its ids, its folds. This file only decides which save each of its steps joins.
 import {
@@ -36,6 +38,8 @@ import {
   obj,
   str,
   SessionId,
+  type TextAnchor,
+  type TextQuote,
   tuple,
   until,
   type Watchable,
@@ -116,7 +120,7 @@ let store: TextStore | undefined;
 
 /** What a call carries down to our store through Pi Roam: the joint act it is part of, or who types. */
 interface Carried {
-  readonly act?: { readonly joint: JointAct<TextStep>; readonly as: "read" | "write" };
+  readonly act?: { readonly joint: JointAct<TextStep>; readonly as: Part };
   readonly typist?: Typist;
 }
 const CARRIED = { token: Symbol("exosurface.surfaces.carried") } as unknown as Parameters<ServerCtx["value"]>[0];
@@ -134,8 +138,9 @@ function carrying(ctx: ServerCtx, what: Carried): ServerCtx {
   };
 }
 
-/** Names a text's part in an act: it may be read and written in the same one. */
-const partOf = (as: "read" | "write", name: string) => `${as} ${name}`;
+type Part = "read" | "find" | "write";
+/** Names a text's part in an act: it may have each of them in the same one. */
+const partOf = (as: Part, name: string) => `${as} ${name}`;
 
 /** Use 7: what a step answers, on its way through our save, with the words its text then has. */
 class Left {
@@ -243,12 +248,22 @@ export type TextWrite = { readonly place: TextPlace } & (
   | { readonly set: string }
   | { readonly replace: readonly { readonly old: string; readonly new: string }[] }
 );
-/** The act needs another try: a held step was not the edit after all (Pi Roam folded the text in between), the save asks for other words than those in hand, or words were asked for that nobody read, those at `place`. */
+/** A character of a text, by Pi Roam's own anchor. */
+interface TextMark {
+  readonly place: TextPlace;
+  readonly at: TextAnchor;
+}
+/**
+ * The act needs another try: a held step was not the edit after all (Pi Roam folded the text in between), the save sets
+ * other texts than those in hand, `sets`, or words were asked for that nobody read, those at `place`.
+ */
 export class StepMissed extends Error {
   readonly place: TextPlace | undefined;
-  constructor(why: string, place?: TextPlace) {
+  readonly sets: readonly TextWrite[] | undefined;
+  constructor(why: string, needs: { readonly place?: TextPlace; readonly sets?: readonly TextWrite[] } = {}) {
     super(why);
-    this.place = place;
+    this.place = needs.place;
+    this.sets = needs.sets;
   }
 }
 /** How long an act waits for its texts. */
@@ -281,23 +296,28 @@ export interface TextWords {
   readonly place: TextPlace;
   readonly words: string;
 }
+interface TextsRead {
+  /** Throws `StepMissed` for a text not asked for. */
+  readonly words: (place: TextPlace) => string;
+  /** Where the character marked in that text is; null when it has no place there any more. */
+  readonly marked: (place: TextPlace) => number | null;
+}
 /** The texts of one act, every step in hand and none run yet. Both run their steps in the save that calls them. */
 export interface TextsInHand {
-  /** The words of every text to be read, as this save finds them. Throws `StepMissed` for a text not asked for. */
-  read(run: Run): Promise<(place: TextPlace) => string>;
+  /** Every text to be read, as this save finds it. */
+  read(run: Run): Promise<TextsRead>;
   /** Writes every text, each once, and answers the words each then has. Throws `StepMissed` when a step was no edit. One that finds its words there already is. */
   write(run: Run): Promise<readonly TextWords[]>;
 }
 
 /**
- * Reads and writes several texts in one save, which `save` makes with every text's steps in hand.
+ * Reads and writes several texts and finds `marks`, one a text, in one save, which `save` makes with every text's steps in hand.
  *
  * A server edit first makes its author a client of the text, then writes the words. The first is done ahead, by an edit of
  * nothing, so the next step of each text is the one with the words; it is held before it runs and runs once, in the save.
  */
 export async function together<R>(
-  asked: readonly TextPlace[],
-  writes: readonly TextWrite[],
+  { asked, marks = [], writes = [] }: { readonly asked: readonly TextPlace[]; readonly marks?: readonly TextMark[]; readonly writes?: readonly TextWrite[] },
   ctx: ServerCtx,
   save: (texts: TextsInHand) => Promise<R>,
 ): Promise<R> {
@@ -305,21 +325,26 @@ export async function together<R>(
   const caller = callerOfPrincipal(ctx.principal);
   const reads = [...new Map(asked.map((place) => [nameOf(place), place])).values()];
   const writing = <T>(place: TextPlace, by: ServerCtx, use: (text: Writer) => Promise<T>) => Texts.writing(asThing(place), "", caller, by, use);
-  const parts = [...reads.map((place) => partOf("read", nameOf(place))), ...writes.map(({ place }) => partOf("write", nameOf(place)))];
+  const parts = [...reads.map((place) => partOf("read", nameOf(place))), ...marks.map(({ place }) => partOf("find", nameOf(place))), ...writes.map(({ place }) => partOf("write", nameOf(place)))];
   const joint = new JointAct<TextStep>(parts, READY_WITHIN_MS, ctx.abortSignal);
-  const as = (what: "read" | "write") => carrying(ctx, { act: { joint, as: what } });
+  const as = (what: Part) => carrying(ctx, { act: { joint, as: what } });
   const ending = (call: Promise<unknown>) => {
     call.catch((error: unknown) => {
       joint.end(error);
     });
   };
-  const pins = await Promise.all([...reads, ...writes.map(({ place }) => place)].map((place) => ctx.get(Pin, place)));
+  const pins = await Promise.all([...reads, ...[...marks, ...writes].map(({ place }) => place)].map((place) => ctx.get(Pin, place)));
   try {
     const reading = reads.map(async (place) => {
       const { text } = await writing(place, as("read"), (words) => words.read(as("read")));
       return [nameOf(place), text] as const;
     });
     reading.forEach(ending);
+    const finding = marks.map(async ({ place, at }) => {
+      const [quote] = await writing(place, as("find"), (words) => words.quote([at], as("find")));
+      return [nameOf(place), quote?.kind === "text" ? quote.from : null] as const;
+    });
+    finding.forEach(ending);
     for (const write of writes)
       ending(
         "start" in write
@@ -334,21 +359,26 @@ export async function together<R>(
       );
     const steps = await joint.steps;
     const read = steps.slice(0, reads.length);
+    const find = steps.slice(reads.length, reads.length + marks.length);
     const written: { readonly text: string; readonly result: unknown }[] = [];
     const answer = await save({
       read: async (run) => {
         // A read is answered at once: Pi Roam then says what the words are, while this save holds everything still.
         for (const { text, step } of read) joint.answer(text, (await run(step)).result);
-        const words = new Map(await Promise.all(reading));
-        return (place) => {
-          const found = words.get(nameOf(place));
-          if (found === undefined) throw new StepMissed(`the words of ${place.ref} were not read`, place);
-          return found;
+        for (const { text, step } of find) joint.answer(text, await run(step).then(({ result }) => result, nowhere));
+        const [words, marked] = [new Map(await Promise.all(reading)), new Map(await Promise.all(finding))];
+        return {
+          words: (place) => {
+            const found = words.get(nameOf(place));
+            if (found === undefined) throw new StepMissed(`the words of ${place.ref} were not read`, { place });
+            return found;
+          },
+          marked: (place) => marked.get(nameOf(place)) ?? null,
         };
       },
       write: async (run) => {
         const words: TextWords[] = [];
-        for (const [n, { text, step }] of steps.slice(reads.length).entries()) {
+        for (const [n, { text, step }] of steps.slice(reads.length + marks.length).entries()) {
           const { result, edited } = await run(step);
           if (!edited) throw new StepMissed(`the step of ${step.place.ref} was not its edit`);
           written.push({ text, result });
@@ -367,18 +397,25 @@ export async function together<R>(
     for (const pin of pins) pin.release();
   }
 }
+/** Use 8: what a mark is answered whose ids the text does not know, or not since its last fold: that its character is gone. */
+function nowhere(error: unknown): Left {
+  if (!isTextRefusal(error)) throw error;
+  return new Left([{ kind: "deleted" }] satisfies TextQuote[], () => "");
+}
 type Writer = Parameters<Parameters<typeof Texts.writing>[4]>[0];
 
-/** Runs `use` again from its start while a step was missed, `tries` times at most, told which texts nobody had read. A text it is told of now is no lost try. */
-export async function untilTaken<R>(tries: number, use: (alsoRead: readonly TextPlace[]) => Promise<R>): Promise<R> {
-  const missed: TextPlace[] = [];
+/** Runs `use` again from its start while a step was missed, `tries` times at most, told what the tries before missed: the texts nobody had read, and the texts the save sets. A text it is told of now is no lost try. */
+export async function untilTaken<R>(tries: number, use: (missed: { readonly places: readonly TextPlace[]; readonly sets?: readonly TextWrite[] | undefined }) => Promise<R>): Promise<R> {
+  const places: TextPlace[] = [];
+  let sets: readonly TextWrite[] | undefined;
   for (let left = tries; ; left--) {
     try {
-      return await use(missed);
+      return await use({ places, sets });
     } catch (error) {
       if (!(error instanceof StepMissed)) throw error;
+      sets = error.sets ?? sets;
       if (error.place !== undefined) {
-        missed.push(error.place);
+        places.push(error.place);
         left++;
       } else if (left <= 1) throw new ActEnded(`${error.message}, ${String(tries)} times`);
     }

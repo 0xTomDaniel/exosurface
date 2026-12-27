@@ -7,6 +7,7 @@ import {
   obj,
   type PiRoamPrincipal,
   type SessionId,
+  type TextAnchor,
 } from "@earendil-works/pi-roam/v1";
 import { callerOfPrincipal } from "@earendil-works/pi-roam/v1/server";
 import type { Edit, Operation, Refusal, Shown, Surface } from "../roam-page-code/built/live-document.js";
@@ -218,12 +219,15 @@ export function serveSurfaces<Rows extends Forgetting>(host: ServerHost, rowsOf:
       const outcome = await answering(session, ctx, async (author) => {
         const from = pageOf(ctx.principal, session, page);
         const writes = planned(session, asked.edits);
+        const marks = asked.edits.flatMap((edit) => (edit.do === "split" && edit.at !== null ? [{ place: { session, ref: edit.ref, slot: "" }, at: edit.at as TextAnchor }] : []));
         const operation = { ...asked, author, time: now() };
-        return untilTaken(TRIES, async (alsoRead) => {
-          const { outcome: foreseen, asks, sets } = await store.foresee(session, operation, ctx);
-          if (!foreseen.ok || foreseen.save === null) return foreseen;
-          // The words an act changes or judges by are read in the same save as it.
-          return together([...asks, ...alsoRead], [...writes, ...sets], ctx, (texts) => store.take(session, operation, texts, { sets, mayEdit, page: from, alongside: wrapped(alongside) }, ctx));
+        return untilTaken(TRIES, async ({ places, sets: ruled }) => {
+          const { outcome: foreseen, asks, sets: guessed } = await store.foresee(session, operation, ctx);
+          if (foreseen.ok ? foreseen.save === null : asks.length === 0) return foreseen;
+          // The words an act changes or judges by are read in the same save as it. A refusal without them may be wrong: then a
+          // save only looks, and what it would set comes with the next try.
+          const sets = ruled ?? (foreseen.ok ? guessed : null);
+          return together({ asked: [...asks, ...places], marks, writes: sets === null ? [] : [...writes, ...sets] }, ctx, (texts) => store.take(session, operation, texts, { sets, mayEdit, page: from, alongside: wrapped(alongside) }, ctx));
         });
       });
       return outcome.ok ? { ok: true, revision: outcome.revision, repeated: outcome.repeated } : outcome;
@@ -249,11 +253,11 @@ export function serveSurfaces<Rows extends Forgetting>(host: ServerHost, rowsOf:
     finish: async ({ session, id, page }, mayEdit, ctx, alongside) => {
       const outcome = await answering(session, ctx, async (author) => {
         const from = pageOf(ctx.principal, session, page);
-        return untilTaken(TRIES, async (alsoRead) => {
+        return untilTaken(TRIES, async ({ places }) => {
           const done = { id, author, time: now() };
           const { outcome: foreseen, asks } = await store.foreseeFinish(session, done, ctx);
           if (!foreseen.ok || foreseen.save === null) return foreseen;
-          return together([...asks, ...alsoRead], [], ctx, (texts) => store.finish(session, done, texts, { mayEdit, page: from, alongside: wrapped(alongside) }, ctx));
+          return together({ asked: [...asks, ...places] }, ctx, (texts) => store.finish(session, done, texts, { mayEdit, page: from, alongside: wrapped(alongside) }, ctx));
         });
       });
       return outcome.ok ? { ok: true, revision: outcome.revision, repeated: outcome.repeated, version: outcome.version } : outcome;
@@ -262,9 +266,9 @@ export function serveSurfaces<Rows extends Forgetting>(host: ServerHost, rowsOf:
       answering(session, ctx, async () => {
         const looked = reads === undefined ? [] : await store.read(session, ctx).then((surface) => callers(() => reads(surface)));
         const named = looked.map(({ ref, slot }) => ({ session, ref, slot }));
-        return untilTaken(TRIES, async (alsoRead) => ({
+        return untilTaken(TRIES, async ({ places }) => ({
           ok: true as const,
-          value: await together([...named, ...alsoRead], [], ctx, (texts) =>
+          value: await together({ asked: [...named, ...places] }, ctx, (texts) =>
             store.save(session, may, texts, (tx, rows, seen) => callers(() => write(tx, rows, seen)), ctx)),
         }));
       }),

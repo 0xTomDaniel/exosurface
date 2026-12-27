@@ -123,7 +123,7 @@ l h3: L`);
   assert.deepEqual(headings, ['a', 'c', 'd', 'f', 'h', 'i', 'l']);
   for (const ref of headings) {
     const moved = apply(read.surface, {id: 'm', author: ann, time: '2026-12-26T18:00:00.000Z', seen: 1, edits: [{do: 'move', ref, parent: null, before: null}]},
-      {before: null, used: () => false, act: null, later: []}, () => '');
+      {before: null, used: () => false, removed: () => null, cut: null, act: null, later: []}, () => '');
     assert.ok(moved.ok);
     const order = moved.save?.order ?? page.map(one => one.ref);
     assert.equal(refs(sectionOf(page, ref)?.blocks), order.slice(order.indexOf(ref)).join(' '), ref);
