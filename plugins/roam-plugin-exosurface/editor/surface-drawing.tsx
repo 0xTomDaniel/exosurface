@@ -149,7 +149,7 @@ function Block({ id, children }: { readonly id: string; readonly children: React
     <Filled.Provider value={frame}>
       <Bullet.Provider value={holds === "bullets"}>
         <Holds.Provider value={null}>
-          {frame.p && createPortal(OWN_LINE.has(type) || type === "Column" ? children : <Other>{children}</Other>, frame.p.viz)}
+          {frame.p && createPortal(OWN_LINE.has(type) || type === "Column" ? children : <Other kind={type}>{children}</Other>, frame.p.viz)}
         </Holds.Provider>
       </Bullet.Provider>
     </Filled.Provider>
@@ -194,10 +194,10 @@ const isLineOfText = ({ id, props: { variant } }: TextHeld, bullet: boolean) => 
   return id === idOf(ref) ? variant !== "caption" : bullet && id === idOf(ref, "title");
 };
 /** A kind today's page has no look for: Exo's or A2UI's own view, in Exo's theme, which shows its words too. */
-function Other({ children }: { readonly children: ReactNode }) {
+function Other({ kind, children }: { readonly kind: string; readonly children: ReactNode }) {
   useLine({ type: "own" });
   return (
-    <div className="exo-canvas">
+    <div className="exo-canvas" data-kind={kind}>
       <Filled.Provider value={null}><InExos.Provider value={true}>{children}</InExos.Provider></Filled.Provider>
     </div>
   );
@@ -246,13 +246,17 @@ function PlainColumn(held: Held) {
   const filled = useContext(Filled);
   const chosen = useContext(Chosen);
   const inExos = useContext(InExos);
+  const example = useContext(InExample);
+  const bullet = useContext(Bullet);
   const ids = useChildren(held);
   const { id } = held;
+  const ref = refOf(id);
   if (holds !== null) return <Blocks {...held} />;
   if (filled) return <Drawn {...held} />;
-  if (chosen?.choice.options.some(({ value }) => value === refOf(id))) return <Option {...held} />;
+  if (chosen?.choice.options.some(({ value }) => value === ref)) return <Option {...held} />;
   // A choice looks the same wherever it stands.
-  if (ids[0] === idOf(refOf(id) ?? "", "pick")) return <InExos.Provider value={false}><Drawn {...held} /></InExos.Provider>;
+  if (ref !== undefined && ids[0] === idOf(ref, "pick")) return <InExos.Provider value={false}>{inExos && !example ? <InnerLine id={id}><Drawn {...held} /></InnerLine> : <Drawn {...held} />}</InExos.Provider>;
+  if (ref !== undefined && ids[0] === idOf(ref, "title") && inExos && !example && !bullet) return <InnerLine id={id}><Drawn {...held} /></InnerLine>;
   if (inExos) {
     const [first, ...rest] = ids;
     return <div className="stack">{first !== undefined && held.buildChild(first)}<Bullet.Provider value={false}>{rest.map((one) => held.buildChild(one))}</Bullet.Provider></div>;
@@ -413,7 +417,7 @@ function SliderView(held: SliderHeld) {
   const byKey = useRef(false);
   const { unit, as, value: unset } = numberOf(held) ?? { unit: "" };
   const said = hand !== undefined ? money({ value: hand, unit }) : unset === null ? "" : money({ value, unit, ...(as !== undefined && { as }) });
-  useLine({ type: "own" });
+  useLine({ type: "slider" });
   const leave = () => {
     byKey.current = false;
     if (hand === undefined) return;
@@ -565,6 +569,8 @@ function money({ value, unit, as }: NonNullable<Line["amount"]>): string {
   return unit === "$" ? `$${rounded(value)}` : unit === "%" ? `${rounded(value)}%` : `${rounded(value)}${unit && ` ${unit}`}`;
 }
 
+/** Drawn by one view whole, its words too. */
+const WHOLE = new Set(["own", "slider"]);
 /** Makes a frame show its line. */
 function fill(frame: Frame, hint = HINTS["text"]): void {
   const { p, line } = frame;
@@ -578,9 +584,8 @@ function fill(frame: Frame, hint = HINTS["text"]): void {
     p.when.hidden = type !== "time";
     p.track.hidden = p.val.hidden = type !== "amount";
     p.rule.hidden = type !== "divider";
-    p.t.hidden = type === "divider";
-    p.ln.hidden = type === "own";
-    p.viz.hidden = type !== "view" && type !== "own";
+    p.t.hidden = type === "divider" || WHOLE.has(type); // Such a view shows its words itself; here they name the comment button.
+    p.viz.hidden = type !== "view" && !WHOLE.has(type);
     p.t.contentEditable = "plaintext-only";
     frame.locked = false;
     p.t.dataset["ph"] = (type === "text" ? hint : HINTS[type]) ?? "";
@@ -662,6 +667,7 @@ export function openDrawing({ box, words, framed, picked, moved = () => undefine
   /** Those of the lines inside drawings: React holds their places. */
   const inner = new Set<Frame>();
   const settle = (frame: Frame) => {
+    if (frame.line && WHOLE.has(frame.line.type)) frame.line = { ...frame.line, words: words(frame.dataset["id"] ?? "", "") };
     fill(frame, hint);
     if (!frame.p) return;
     const { t, ck, when, val } = frame.p;
