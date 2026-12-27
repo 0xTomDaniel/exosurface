@@ -12,10 +12,17 @@ import { filled, gone, removeSession, SENDING, setArchived } from "./removal.ts"
 import { ownPlacesOf, refuseWords, storedRows } from "./stored.ts";
 import { clientOf, newSurface, personAt, startServer, WITH_CALLER } from "./support.ts";
 
-/** Every table and document the plugin declares. One that keeps a person's own things and not a session's would be left out here, by name and with its reason; there is none. */
-const DECLARED = readdirSync(new URL("../", import.meta.url))
+/** Folders with none of the plugin's own source. */
+const NOT_SOURCE = ["test", "demo", "node_modules", "built"];
+/** Tables that keep a person's own things and not a session's, so a deleted session leaves them alone: `places` says which place and Home a person has. */
+const A_PERSONS_OWN = ["places"];
+/** Every other table and document the plugin declares, in whatever folder. */
+const DECLARED = readdirSync(new URL("../", import.meta.url), { withFileTypes: true })
+  .filter((entry) => !NOT_SOURCE.includes(entry.name))
+  .flatMap((entry) => entry.isDirectory() ? readdirSync(new URL(`../${entry.name}/`, import.meta.url), { recursive: true, encoding: "utf8" }).map((file) => `${entry.name}/${file}`) : [entry.name])
   .filter((file) => file.endsWith(".ts"))
   .flatMap((file) => [...readFileSync(new URL(`../${file}`, import.meta.url), "utf8").matchAll(/\.(?:table|document)\(\s*"([^"]+)"/g)].map(([, name = ""]) => name))
+  .filter((name) => !A_PERSONS_OWN.includes(name))
   .sort();
 
 void it("rule: a session with a row in every table is deleted while a person types in it: nothing of it is left, also after a restart, and an archived one keeps everything", async () => {
