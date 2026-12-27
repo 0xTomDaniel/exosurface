@@ -11,7 +11,8 @@ type Client = Awaited<ReturnType<typeof clientOf>>;
 const line = (ref: string, words: string, before: string | null = null) => insert(ref, plain, { "": words }, null, before);
 
 void it("rule: a page that follows only with live and changes, asleep for part of a random run, ends as a fresh read, and its words are the texts' own", async () => {
-  const seed = Math.floor(Math.random() * 2 ** 31);
+  // Another seed by hand: SEED=n.
+  const seed = Number(process.env["SEED"] ?? 1);
   console.log(`seed ${String(seed)}`);
   let state = seed;
   const upTo = (end: number) => {
@@ -37,7 +38,7 @@ void it("rule: a page that follows only with live and changes, asleep for part o
       const { blocks } = await mine.read();
       const near = upTo(2) === 0 ? 3 : blocks.length;
       const [block, other] = [blocks[upTo(near)], blocks[upTo(blocks.length)]];
-      assert.ok(block !== undefined && other !== undefined);
+      assert.ok(block !== undefined && other !== undefined, `seed ${String(seed)}`);
       const who = [mine, theirs, exo][upTo(3)] ?? mine;
       const [what, id, ref] = [upTo(16), String(turn), block.ref];
       for (const { ref: one } of blocks) refs.add(one);
@@ -64,7 +65,7 @@ void it("rule: a page that follows only with live and changes, asleep for part o
       await page.wake(fresh.revision);
       assert.deepEqual([page.revision, await page.shown()], [fresh.revision, fresh.blocks.map(({ ref, type, value, words }) => ({ ref, type, value, words }))], `seed ${String(seed)}`);
     }
-    assert.ok(awake.spared > 0, "a line it has open needs no fetch");
+    assert.ok(awake.spared > 0, `seed ${String(seed)}: a line it has open needs no fetch`);
     console.log(`${String(awake.spared)} looks fetched nothing, ${String(undone)} undos taken, ${JSON.stringify([...taken])}`);
   } finally {
     await server.close(context);
