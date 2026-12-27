@@ -28,7 +28,9 @@ const same = (one: readonly unknown[], other: readonly unknown[]) => JSON.string
 void it("two people start on a blank surface at once; both keep their words", { skip }, async () => {
   const surface = await openSurface([]);
   try {
+    await surface.press("Escape"); // At work: the circle does not open by itself (#476).
     const bob = await surface.another("Bob");
+    await bob.press("Escape");
     for (const one of [surface, bob]) await until("the cursor is on the blank surface", async () => /^(?!nowhere).*: \|$/.test(await one.caret()));
     assert.deepEqual(await saved(surface), [], "nothing is saved before a letter is typed");
     await Promise.all([surface.typeEach("Pack bags"), bob.typeEach("Book the train")]);
@@ -256,7 +258,7 @@ void it("on a narrow screen a tap anywhere on a blank surface puts the cursor in
   try {
     const there = `document.activeElement.matches(".sheet .txt[contenteditable=plaintext-only]") && document.activeElement.offsetHeight > 0`;
     await until("the cursor is there on opening", () => surface.browser.evaluate<boolean>(there));
-    for (const y of [150, 420, 700, 800]) {
+    for (const y of [150, 420, 700, 760]) { // Exo's circle is below that.
       await surface.browser.evaluate("document.activeElement.blur()");
       await surface.browser.call("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [{ x: 200, y }] });
       await surface.browser.call("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
@@ -273,7 +275,11 @@ void it("on a narrow screen a tap anywhere on a blank surface puts the cursor in
 void it("a blank surface has the cursor and nothing else, and shows no empty line once another has written", { skip }, async () => {
   const surface = await openSurface([]);
   try {
-    const [bob, cleo] = [await surface.another("Bob"), await surface.another("Cleo")];
+    await surface.press("Escape"); // At work: the circle does not open by itself (#476).
+    const bob = await surface.another("Bob");
+    await bob.press("Escape");
+    const cleo = await surface.another("Cleo");
+    await cleo.press("Escape");
     const page = <T,>(one: Pick<Surface, "browser">, what: string) => one.browser.evaluate<T>(what);
     const inLine = `document.activeElement.matches(".sheet .txt[contenteditable=plaintext-only]") && document.activeElement.offsetHeight > 0`;
     const click = async (y: number) => {
@@ -453,6 +459,7 @@ void it("a slash offers blocks, and the one picked takes the line's place", { sk
 void it("a paste of many lines arrives whole, on a blank surface and inside a line, and typing goes on behind it", { skip }, async () => {
   const surface = await openSurface([]);
   try {
+    await surface.press("Escape"); // At work: the circle does not open by itself (#476).
     const bob = await surface.another("Bob");
     await until("the cursor is there", async () => /^(?!nowhere).*: \|$/.test(await surface.caret()));
     await surface.paste("Pack bags\r\n\r\nBook the train\n");

@@ -19,7 +19,9 @@ New here, with no original: `threads-store.ts`, `surface-threads.ts` and `editor
 
 Also new here: `editor/title.tsx` and `editor/title.css` are the surface's name as its title, and a rename there. Proved by `test/title.test.ts` and `demo/surface title`.
 
-Not kept yet: while Exo is paused the status line says, as the original does, "It still answers when you write @Exo." Writing @Exo in a line of the live surface asks nothing until #476. The original's other buttons in that bar are not here either.
+`editor/asking.tsx`, `editor/asking-line.ts` and `editor/asking-live.tsx` are the circle's input and "@Exo" in a line. Changed there: each block has its own unsent words, and a request from a line that is refused comes back into the circle's input about that line, not into the line: the reason may be that the person may no longer write there, or that the line is gone. Proved by `test/asking.test.ts`.
+
+Not kept yet: the original's other buttons in that bar.
 
 The marks of what Exo did last, on the live surface, with the original still on the page above: `editor/exo-marks.ts` says which block carries which mark, from the document's `round()` and what stands now, `editor/exo-marks-drawing.ts` and `editor/exo-marks.css` draw them, and `editor/exo-marks-live.tsx` joins them to the surface. `editor/removed-list.ts`, `editor/removed-list-view.tsx` and `editor/removed-list.css` are the Removed list. Proved by `test/exo-marks.test.ts`, `test/removed-list.test.ts`, `test/exo-marks-live.test.ts`, `test/exo-marks-together.test.ts` and `demo/surface rounds`.
 

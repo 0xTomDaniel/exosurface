@@ -9,6 +9,7 @@ import { type PagePerson, person, type TestServer, thingsStore } from "@earendil
 import { dataIn, startSession, turnsOf } from "../demo/estimate.ts";
 import { type ScriptedModel, scriptedModel, wordsOf } from "../demo/scripted-model.ts";
 import { SurfaceActs } from "../contract.ts";
+import { insert, plain } from "./every-kind.ts";
 import { storedRows } from "./stored.ts";
 import { clientOf, opened, personAt, startServer } from "./support.ts";
 
@@ -99,4 +100,50 @@ void it("saves nothing and starts no turn for a request it refuses, and says why
   const turns = await answered(page, "answer1");
   assert.equal(turns.length, 1);
   assert.match(turns[0] ?? "", /The good one/);
+});
+
+void it("shared-page#acceptance-ask-on-page: a request about the whole surface stands there as a line, once, and its one turn names that line and what was finished before", async () => {
+  const page = await clientOf(server, ann, session);
+  assert.ok((await page.act(insert("lunch", plain, { "": "Lunch at one" }), insert("tea", plain, { "": "Tea at five" }))).ok);
+  const { request, look } = await actsOf(ann);
+  const ask = { cause: "one", page: "a page", text: "Plan <a trip> to Rome", ref: null, line: { ref: "asked", parent: null, before: "tea" }, finished: ["lunch"], at: 1 };
+  assert.deepEqual(await request(ask, context), { ok: true });
+  assert.deepEqual(await request(ask, context), { ok: true }, "its receipt was lost");
+  await answered(page, "lunch", "asked", "tea", "answer1");
+  assert.deepEqual(await request(ask, context), { ok: true }, "delivered again after the answer");
+  assert.deepEqual((await page.read()).blocks.map(({ ref, type, value, words }) => [ref, type, value, words[""]])[1], ["asked", "text", { as: "plain" }, "Plan <a trip> to Rome"]);
+
+  // The line is no news to Exo, nor is what went along.
+  assert.deepEqual(await look({ cause: "look", page: "a page", finished: ["asked", "lunch"], at: 2 }, context), { ok: true });
+  assert.deepEqual(await request({ cause: "two", page: "a page", text: "Say more", ref: "asked" }, context), { ok: true });
+  const [first = "", second = "", ...more] = await answered(page, "lunch", "asked", "tea", "answer1", "answer2");
+  assert.deepEqual(more, []);
+  assert.deepEqual([first, second].map(actIn), [{ kind: "request", ref: null }, { kind: "request", ref: "asked" }]);
+  assert.deepEqual(dataIn(first, "surface-line"), { ref: "asked" });
+  assert.ok(first.includes("Plan <a trip> to Rome"), first);
+  assert.deepEqual((dataIn(first, "surface-changes") as { changes: { ref: string }[] }).changes.map(({ ref }) => ref), ["lunch"]);
+  assert.equal(dataIn(second, "surface-changes"), null);
+});
+
+void it("rule: a request whose line cannot stand saves neither the line nor the act, and says why; sent again to a place that is there it stands once", async () => {
+  const page = await clientOf(server, ann, session);
+  assert.ok((await page.act(insert("lunch", plain, { "": "Lunch at one" }), insert("tea", plain, { "": "Tea at five" }))).ok);
+  assert.ok((await page.act({ do: "remove", ref: "tea" })).ok);
+  const { request } = await actsOf(ann);
+  const saved = () => [...storedRows(server.dataDir, session).keys()];
+  const before = saved();
+  const ask = { page: "a page", text: "Plan a trip", ref: null };
+  const refused = [
+    [await request({ ...ask, cause: "gone", line: { ref: "asked", parent: null, before: "tea" } }, context), /place .* no longer/],
+    [await request({ ...ask, cause: "under", line: { ref: "asked", parent: "tea", before: null } }, context), /place .* no longer/],
+    [await request({ ...ask, cause: "blank", text: " \n ", line: { ref: "asked", parent: null, before: null } }, context), /empty/],
+  ] as const;
+  for (const [answer, why] of refused) {
+    assert.ok(!answer.ok);
+    assert.equal(answer.again, false);
+    assert.match(answer.say, why);
+  }
+  assert.deepEqual(saved(), before);
+  assert.deepEqual(await request({ ...ask, cause: "gone", line: { ref: "asked", parent: null, before: null } }, context), { ok: true });
+  assert.equal((await answered(page, "lunch", "asked", "answer1")).length, 1);
 });

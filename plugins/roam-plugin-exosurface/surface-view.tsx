@@ -3,11 +3,12 @@
 import { BACKGROUND_CONTEXT, isChordError, type SessionId, uuidv7, withCancel } from "@earendil-works/pi-roam/v1";
 import { ErrorLine, type Held, NotAvailable, slotOf, type StoredSlotValue, useAction, useHeld, useHost, useMe, useMessages } from "@earendil-works/pi-roam/v1/web";
 import { Markdown } from "@earendil-works/elanor-markdown/react";
-import { type RefObject, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
+import { type RefObject, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { createPortal } from "react-dom";
 import { type Report, SurfaceActs, SurfaceReport } from "./contract.ts";
 import { type Call, type Delivery, openDelivery, type Settled, WaitingActsSlot, type Waits } from "./deliver.ts";
 import { SurfaceDocument } from "./document-contract.ts";
+import { AskExo, type SentAsk } from "./editor/asking-live.tsx";
 import type { Ref } from "./editor/blocks.ts";
 import { CommentPlaces } from "./editor/comment-places.ts";
 import { SurfaceRemoved, useExoMarks, useRound } from "./editor/exo-marks-live.tsx";
@@ -37,6 +38,8 @@ type Operation = Readonly<{ id: string; seen: number; edits: readonly StoredSlot
 type Finished = Readonly<{ finished: readonly Ref[]; at?: number }>;
 type PageCalls = Readonly<{
   press: Call<Readonly<{ cause: string; ref: string }> & Partial<Finished>, Awaited<ReturnType<Acts["plain"]["press"]>>>;
+  comment: Call<Readonly<{ cause: string; message: string; text: string; on: Readonly<{ block: string; thread: string }> }> & Finished, Awaited<ReturnType<Acts["plain"]["comment"]>>>;
+  request: Call<Readonly<{ cause: string; text: string; ref: string | null; line?: NonNullable<SentAsk["line"]> }> & Finished, Awaited<ReturnType<Acts["plain"]["request"]>>>;
   look: Call<Readonly<{ cause: string }> & Finished, Awaited<ReturnType<Acts["plain"]["look"]>>>;
   operate: Call<Operation, Awaited<ReturnType<Operate>>>;
 }>;
@@ -83,11 +86,19 @@ function useDelivery(session: SessionId, { page, lost }: OwnPlace, document: Doc
       ready: asOf,
       send: ({ finished, ...act }, ctx) => plain.press({ ...act, ...(finished !== undefined && { finished: [...finished] }), page }, ctx),
     };
+    const comment: PageCalls["comment"] = {
+      ready: asOf,
+      send: ({ finished, ...act }, ctx) => plain.comment({ ...act, finished: [...finished], page }, ctx),
+    };
+    const request: PageCalls["request"] = {
+      ready: asOf,
+      send: ({ finished, ...act }, ctx) => plain.request({ ...act, finished: [...finished], page }, ctx),
+    };
     const look: PageCalls["look"] = {
       ready: asOf,
       send: ({ cause, finished, at = 0 }, ctx) => plain.look({ cause, finished: [...finished], at, page }, ctx),
     };
-    const calls = { press, look, operate: { ready, send: (act: Operation, ctx: Parameters<Operate>[1]) => operate(send, act, page, letters.current, ctx) } };
+    const calls = { press, comment, request, look, operate: { ready, send: (act: Operation, ctx: Parameters<Operate>[1]) => operate(send, act, page, letters.current, ctx) } };
     setDelivery(openDelivery<PageCalls>({ page, older: JSON.parse(older) as string[], recordOf: (one) => slotOf(host, WaitingActsSlot, `${session}:${one}`), calls }, context));
     return () => {
       setDelivery(undefined);
@@ -189,6 +200,7 @@ function Page({ session, place, title, document, acts, exo }: { readonly session
   const revision = useLatest(live.revision);
   const { delivery, waiting } = useDelivery(session, place, document, acts, letters, revision);
   const [comments] = useState(() => new CommentPlaces());
+  const opener = useRef<((block: Ref, thread: string) => void) | null>(null);
   const looking = useRef<Looking>(null);
   const [waits, setWaits] = useState(false);
   const [box, setBox] = useState<HTMLDivElement | null>(null);
@@ -215,6 +227,10 @@ function Page({ session, place, title, document, acts, exo }: { readonly session
       setSaid(whyNot(end));
     });
   });
+  const sendAsk = useMemo(() => delivery && (({ cause, comment, block, line, text, finished }: SentAsk): Promise<Settled> =>
+    comment === null || block === null
+      ? delivery.deliver("request", cause, { cause, text, ref: block, ...(line && { line }), finished })
+      : delivery.deliver("comment", cause, { cause, message: comment.message, text, on: { block, thread: comment.thread }, finished })), [delivery]);
   const lookSaid = useRef<string>(undefined);
   const saidNow = useLatest(said);
   const look = useLatest((finished: readonly Ref[]) => {
@@ -313,7 +329,7 @@ function Page({ session, place, title, document, acts, exo }: { readonly session
   // A refused act is in its own answer alone, a failed one in the report alone, for as long as that lists it.
   const wrong = [
     live.problem ?? unread, pressing.error ?? (unsent ? t("notSent") : said),
-    ...(me?.kind === "person" ? failuresOf(exo, me.person) : []),
+    ...(me?.kind === "person" ? failuresOf(exo, me.person, (ref) => page?.lines.said(ref) !== null) : []),
     waiting.some(({ kept }) => !kept) ? t("notKept") : undefined,
   ].filter((why) => why !== undefined);
   return (
@@ -324,7 +340,7 @@ function Page({ session, place, title, document, acts, exo }: { readonly session
       </ExoBar>
       <SurfaceTitle {...title} field={name} said={setSaid} toLines={(at) => page?.toFirst(at) ?? false} />
       <div ref={setBox} className="sheet" />
-      <SurfaceComments session={session} place={place} places={comments} causes={exo.causes} post={acts.plain.comment} takeAlong={() => looking.current?.takeAlong() ?? []} notTold={notTold}
+      <SurfaceComments opener={opener} session={session} place={place} places={comments} causes={exo.causes} post={acts.plain.comment} takeAlong={() => looking.current?.takeAlong() ?? []} notTold={notTold}
         saved={async () => {
           await delivery?.allSettled();
           await letters.current?.allSaved();
@@ -336,7 +352,12 @@ function Page({ session, place, title, document, acts, exo }: { readonly session
         <GiveLetters into={letters} acts={delivery} />
         {page && wanted.flatMap(({ ref, slots, again }) => slots.map((slot) => <OpenText key={`${ref} ${slot} ${String(again)}`} on={page} block={ref} slot={slot} />))}
         <div className="foot">
-          <ExoCircle exo={exo} t={t} />
+          <AskExo session={session} send={sendAsk} newId={uuidv7} takeAlong={() => looking.current?.takeAlong() ?? []} notTold={notTold}
+            box={box} isNew={page !== undefined && mayType && live.revision === 0} asked={(ref) => { looking.current?.asked(ref); }} wordsOf={(ref) => page?.lines.said(ref)?.words ?? ""}
+            posted={(block, thread) => { opener.current?.(block, thread); }}
+            ended={(end) => { void pressing.overlap(() => { setSaid(whyNot(end)); return Promise.resolve(); }); }}>
+            <ExoCircle exo={exo} t={t} />
+          </AskExo>
           <StatusLine waits={waiting.some(({ kind }) => kind !== "look")} behind={behind} wrong={wrong}>{clearing.offer}</StatusLine>
         </div>
       </KeptLetters>
@@ -357,6 +378,6 @@ function whyNot(end: Settled): string | undefined {
   return (end.answer as { readonly say?: string }).say;
 }
 
-/** Why the failed acts of `person` came to nothing, the newest first. A look that failed is the status line's to say. */
-const failuresOf = ({ causes }: Report, person: string): readonly string[] =>
-  causes.flatMap(({ author, kind, state }) => (kind !== "edit" && author.kind === "person" && author.person === person && typeof state !== "string" ? [state.say] : [])).reverse();
+/** Why the failed acts of `person` came to nothing, the newest first. A look that failed is the status line's to say, and one with a thread its receipt's, while the block it is on `isThere`. */
+const failuresOf = ({ causes }: Report, person: string, isThere: (ref: Ref) => boolean): readonly string[] =>
+  causes.flatMap(({ author, kind, ref, thread, state }) => (kind !== "edit" && !(thread !== undefined && ref !== null && isThere(ref)) && author.kind === "person" && author.person === person && typeof state !== "string" ? [state.say] : [])).reverse();

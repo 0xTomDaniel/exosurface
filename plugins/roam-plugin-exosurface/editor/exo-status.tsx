@@ -45,8 +45,8 @@ export function ExoBar({ onPause, children, ...shown }: Shown & { readonly onPau
 export function ExoCircle({ exo: { working, paused, causes }, t }: Pick<Shown, "exo" | "t">) {
   const busy = working || causes.some(({ kind, state }) => kind !== "edit" && state === "saved");
   return (
-    <div className="exo-circle">
+    <span className="exo-circle">
       <span role="img" aria-label={t(busy ? "exoWorks" : paused ? "exoRestsPaused" : "exoRests")} className={busy ? "busy" : paused ? "off" : ""}>Exo</span>
-    </div>
+    </span>
   );
 }

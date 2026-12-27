@@ -126,11 +126,24 @@ export function serveActs(host: ServerHost): Pick<Surfaces<unknown>, "forget"> {
         readonly at?: number | undefined;
         readonly finished?: readonly string[] | undefined;
       }
+      /** The person's words for the whole surface, and where they are to stand on it as a line. */
+      type OnLine = Readonly<{ text: string; line: Readonly<{ ref: string; parent: string | null; before: string | null }> }>;
+      /** Saves `alongside` with the request's line, a new one, or neither. */
+      const putLine = async ({ text, line: { ref, parent, before } }: OnLine, { cause, page, at }: Pick<Act, "cause" | "page"> & { readonly at: number }, ctx: SaveCtx, alongside: (tx: ServerTx, rows: ReturnType<typeof rowsOf>) => Promise<void>) => {
+        const put: SurfaceEdit = { do: "insert", block: { ref, type: "text", text: true, value: { as: "plain" } }, words: { "": text }, parent, before };
+        const told = await surfaces.operate({ session, id: `line of ${cause}`, page, seen: at, edits: [put] }, () => mayEdit.value, ctx, async (tx, rows, { revision }) => {
+          await alongside(tx, rows);
+          rows.known.know(tx, session, [ref], revision);
+        });
+        const isPlaceGone = !told.ok && (told.code === "place" || told.code === "gone");
+        return isPlaceGone ? { ...told, say: "The place for your line is no longer on the surface. Nothing was sent." } : told;
+      };
       /**
        * Keeps an act with what its person finished before it: one version, one row, one turn, saved together or not at all.
-       * Answers null, with nothing kept, when none of it is to be told.
+       * Answers null, with nothing kept, when none of it is to be told. With `onLine` the request's line and its act are always
+       * kept, together; a version of what was finished is recorded just before, as the surface was without the line.
        */
-      const keepFinished = async ({ page, ...by }: Act, { at = 0, finished = [] }: Finished, { refs: about, reads, ask }: Asks, ctx: SaveCtx): Promise<Answer | null> => {
+      const keepFinished = async ({ page, ...by }: Act, { at = 0, finished = [] }: Finished, { refs: about, reads, ask }: Asks, ctx: SaveCtx, onLine?: OnLine): Promise<Answer | null> => {
         const act = { session, ...by };
         const isLook = act.kind === "edit";
         const refs = [...new Set(finished)];
@@ -150,22 +163,30 @@ export function serveActs(host: ServerHost): Pick<Surfaces<unknown>, "forget"> {
           if (!now.ok) return { ok: false, again: false, say: `${now.reason} Exo was not asked.` };
           if (now.revision < at) return { ok: false, again: false, say: "The surface does not have this change. Exo was not asked." };
           const told = changesOf(now.blocks);
-          if (told.refs.length === 0) return null;
+          if (told.refs.length === 0 && onLine === undefined) return null;
           // An edit is about the first block it names, or the whole surface when that one is gone.
           const [first = null] = now.blocks.flatMap(({ ref, now }) => (ref === finished[0] && now !== null ? [ref] : []));
           const start = await turnStart(surfaces, { session, refs: [...about, ...told.refs] }, () => mayRead.value, ctx);
           if (!start.ok) return start;
           try {
-            // A finish's id is one of its own among all of the person's: no operation of a page's is called so.
-            const done = await surfaces.finish({ session, id: `finished before ${act.cause}`, page, ...(reads && { reads }) }, () => mayEdit.value, ctx, async (tx, rows, _made, inSave) => {
+            const beside = async (tx: ServerTx, rows: ReturnType<typeof rowsOf>, asks: () => ReturnType<Asks["ask"]>) => {
               const isOutrun = !isDeepStrictEqual(await rows.known.since(tx, session, refs), since) || (isLook && (await rows.pauses.standing(tx, session)));
               if (isOutrun) throw new Outrun();
               await rows.dispatches.keep(tx, act, async () => {
-                const { text, ...asked } = await ask(inSave, tx, rows);
-                return { ...asked, ...(isLook && { ref: first }), text: start.told(withChanges(text, told.changes)) };
+                const { text, ...asked } = await asks();
+                return { ...asked, ...(isLook && { ref: first }), text: start.told(told.refs.length === 0 ? text : withChanges(text, told.changes)) };
               });
               rows.known.know(tx, session, told.refs, now.revision);
-            });
+            };
+            // A finish's id is one of its own among all of the person's: no operation of a page's is called so.
+            const finish = (alongside?: Parameters<typeof surfaces.finish>[3]) => surfaces.finish({ session, id: `finished before ${act.cause}`, page, ...(reads && { reads }) }, () => mayEdit.value, ctx, alongside);
+            if (onLine !== undefined && told.refs.length > 0) {
+              const version = await finish();
+              if (!version.ok) return refused(version);
+            }
+            const done = onLine === undefined
+              ? await finish((tx, rows, _made, inSave) => beside(tx, rows, () => ask(inSave, tx, rows)))
+              : await putLine(onLine, { cause: act.cause, page, at }, ctx, (tx, rows) => beside(tx, rows, () => Promise.resolve({ ref: null, text: withData(onLine.text, "surface-line", { ref: onLine.line.ref }) })));
             if (done.ok) return { ok: true };
             if (done.code === "elsewhere") throw new Elsewhere();
             return refused(done);
@@ -199,15 +220,22 @@ export function serveActs(host: ServerHost): Pick<Surfaces<unknown>, "forget"> {
             reads: (surface) => offered(surface, ref).reads,
             ask: async (now) => ({ ref, text: pressed(await now.surface(), ref, (of, slot) => now.words(of, slot)) }),
           }, ctx)),
-        request: ({ cause, page, text, ref, ...before }, ctx) =>
-          byCaller((by) => keepWith({ kind: "request", cause, ...by, page }, before, {
-            refs: ref === null ? [] : [ref],
-            ask: async (now) => {
-              if (text.trim() === "") throw new NoAct("The request is empty. Nothing was sent.");
-              if (ref !== null && !(await now.surface()).blocks.has(ref)) throw new NoAct("This block is no longer on the surface. Nothing was sent.");
-              return { ref, text };
-            },
-          }, ctx)),
+        request: ({ cause, page, text, ref, line, ...before }, ctx) =>
+          byCaller(async (by) => {
+            const act: Act = { kind: "request", cause, ...by, page };
+            const asks: Asks = {
+              refs: ref === null ? [] : [ref],
+              ask: async (now) => {
+                if (text.trim() === "") throw new NoAct("The request is empty. Nothing was sent.");
+                if (ref !== null && !(await now.surface()).blocks.has(ref)) throw new NoAct("This block is no longer on the surface. Nothing was sent.");
+                return { ref, text };
+              },
+            };
+            if (line === undefined) return keepWith(act, before, asks, ctx);
+            if (ref !== null) throw invalid("args", "a request with a line is about the whole surface");
+            if (text.trim() === "") throw new NoAct("The request is empty. Nothing was sent.");
+            return (await keepFinished(act, before, asks, ctx, { text, line })) ?? { ok: true };
+          }),
         comment: ({ cause, page, message, text, on, ...before }, ctx) =>
           byCaller(async (by) => {
             let ref: string | null;
