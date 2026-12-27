@@ -1,8 +1,9 @@
 // What a person did to the lines and the document has not told back yet: shown at once over what the page holds of the surface,
-// and taken back when the document refuses it. And the words of a line made here, until its shared text is open.
-import type { Ref } from "./blocks.ts";
+// and taken back when the document refuses it. And the words of a line that such an act makes or changes, until its shared text
+// has them.
+import type { BlockBody, Ref } from "./blocks.ts";
 import type { SurfaceBlock } from "./surface-page.ts";
-import type { SharedText } from "./typed.ts";
+import { placed, type SharedText } from "./typed.ts";
 import type { ValueEdit } from "./values.ts";
 import type { Edit } from "./writing.ts";
 
@@ -56,6 +57,15 @@ function change(all: SurfaceBlock[], edit: Edit | ValueEdit): void {
   } else if (edit.do === "remove") {
     const from = at(edit.ref);
     if (from >= 0) all.splice(from, behind(from) - from);
+  } else if (edit.do === "split") {
+    const from = at(edit.ref);
+    const line = all[from];
+    if (line && at(edit.made) < 0) all.splice(behind(from), 0, { ...secondPart(line), ref: edit.made, parent: line.parent });
+  } else if (edit.do === "join") {
+    const line = all[at(edit.ref)];
+    if (line === undefined || at(edit.into) < 0) return;
+    all.forEach((block, n) => { if (block.parent === line.ref) all[n] = { ...block, parent: line.parent }; });
+    all.splice(all.indexOf(line), 1);
   } else if (edit.do === "value") {
     const block = all[at(edit.ref)];
     if (block?.type !== "input") return;
@@ -66,13 +76,32 @@ function change(all: SurfaceBlock[], edit: Edit | ValueEdit): void {
     all[at(edit.ref)] = { ...block, value } as unknown as SurfaceBlock;
   }
 }
+/** What the second part of a line is when it is split, as the document makes it (`secondPart` of its live-blocks.ts). */
+export function secondPart(line: SurfaceBlock): BlockBody {
+  if (line.type === "input" && line.value.holds === "check") return { type: "input", text: true, value: { holds: "check", value: false } };
+  const as = line.type === "text" && line.value.as !== "heading" && line.value.as !== "callout" ? line.value.as : "plain";
+  return { type: "text", text: true, value: { as } } as BlockBody;
+}
 
-/** The words of a line made here: its own until its shared text is open, then that text's. `typed` hears them while they are its own. */
+/** One thing typed: `words` in place of `cut`, which begins at letter `from`, right behind `near`. */
+export interface Step {
+  readonly from: number;
+  readonly cut: string;
+  readonly words: string;
+  readonly near: string;
+}
+/**
+ * A line that an act makes or changes: the words the act leaves in it, and what is typed in it before its shared text has them,
+ * which goes in there then. `typed` hears of it meanwhile.
+ */
 export class EarlyLine implements SharedText {
-  #words = "";
+  readonly #base: string;
+  readonly #typed: (steps: readonly Step[]) => void;
+  #words: string;
+  #steps: readonly Step[] = [];
   #text: SharedText | undefined;
-  readonly #typed: (words: string) => void;
-  constructor(typed: (words: string) => void) {
+  constructor(base: string, typed: (steps: readonly Step[]) => void) {
+    this.#base = this.#words = base;
     this.#typed = typed;
   }
   now(): string {
@@ -83,12 +112,40 @@ export class EarlyLine implements SharedText {
       this.#text.edit(from, to, words);
       return;
     }
-    this.#words = this.#words.slice(0, from) + words + this.#words.slice(to);
-    this.#typed(this.#words);
+    this.#take(from, to, words);
+    this.#typed(this.#steps);
   }
-  /** Its text is open: what was typed so far goes in at its start, before what others may have typed there. */
+  /** Its text is open and has what the act left: what was typed since goes in beside what others typed there. */
   goesOnIn(text: SharedText): void {
-    if (this.#words !== "") text.edit(0, 0, this.#words);
+    let shown = this.#base;
+    for (const { from, cut, words } of this.#steps) {
+      const at = placed({ from, to: from + cut.length, words }, shown, text.now());
+      text.edit(at.from, at.to, at.words);
+      shown = shown.slice(0, from) + words + shown.slice(from + cut.length);
+    }
     this.#text = text;
+  }
+  /** This line with the words of `other` behind it, what was typed in both too. */
+  with(other: EarlyLine, typed: (steps: readonly Step[]) => void): EarlyLine {
+    const both = new EarlyLine(this.#left + other.#left, typed);
+    for (const { from, cut, words } of this.#text ? [] : this.#steps) both.#take(from, from + cut.length, words);
+    const start = this.now().length;
+    for (const { from, cut, words } of other.#text ? [] : other.#steps) both.#take(start + from, start + from + cut.length, words);
+    if (both.#steps.length > 0) typed(both.#steps);
+    return both;
+  }
+  /** What the document has or gets of it without the steps. */
+  get #left(): string {
+    return this.#text?.now() ?? this.#base;
+  }
+  #take(from: number, to: number, words: string): void {
+    const [cut, near] = [this.#words.slice(from, to), this.#words.slice(Math.max(0, from - 24), from)];
+    this.#words = this.#words.slice(0, from) + words + this.#words.slice(to);
+    const last = this.#steps.at(-1);
+    // Inside what was typed last: still one step.
+    if (last && from >= last.from && to <= last.from + last.words.length) {
+      const now = { ...last, words: last.words.slice(0, from - last.from) + words + last.words.slice(to - last.from) };
+      this.#steps = [...this.#steps.slice(0, -1), ...(now.words === "" && now.cut === "" ? [] : [now])];
+    } else this.#steps = [...this.#steps, { from, cut, words, near }];
   }
 }
