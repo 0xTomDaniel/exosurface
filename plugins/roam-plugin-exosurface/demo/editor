@@ -3,4 +3,5 @@
 set -euo pipefail
 demo=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 PATH="$(cd "$demo/../../.." && just pinned-path)"
+node "$demo/../../roam-page-code/build.ts"
 exec node "$demo/editor.ts" "$@"
