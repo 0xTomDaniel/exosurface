@@ -12,6 +12,9 @@
 // 4. A kind nobody can make (`SurfaceTextsKind`). Only `thingServer` serves a text's owner, for a kind of the plugin's.
 //    things/thing-server.js:36; test/roam-contract.test.ts, "a text is served only ...", and test/texts-kind.test.ts
 // 5. SessionRemoved, to take a deleted session's texts away: comes with #439.
+// 6. What a step did is read from the row it added to the log. A checkpoint in the same step takes that row out again when it
+//    weighs more than what the log keeps, 16 KiB, and every other row with it; a join, a leave and a fold weigh a few bytes
+//    and stay. things/text-source.js (checkpointed); test/surface.test.ts, "however long".
 //
 // Words are Pi Roam's work: its merge, its ids, its folds. This file only decides which save each of its steps joins.
 import {
@@ -32,7 +35,7 @@ import { callerOfPrincipal, documentSource, type TextStoreHandle, thingServer } 
 import { SurfaceTextsKind, Words } from "./document-contract.ts";
 import type { Author } from "./editor/exo-on-surface.ts";
 import { ActEnded, JointAct } from "./joint-act.ts";
-import { type Access, isUnanswered } from "./may-live.ts";
+import { type Access, isUnanswered } from "./access.ts";
 import { messages } from "./messages.ts";
 import { surfacesPlugin } from "./plugin.ts";
 import type { ServerCtx, ServerHost, ServerSelf } from "./server-host.ts";
