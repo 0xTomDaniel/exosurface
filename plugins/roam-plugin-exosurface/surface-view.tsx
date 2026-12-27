@@ -22,7 +22,7 @@ type Typing = Extract<ReturnType<typeof useCollabText>, { kind: "open" }>["sessi
 const Fields = createContext<{ readonly session: SessionId; readonly typing: Set<Typing> } | null>(null);
 
 function Field({ session, typing, block, label }: { session: SessionId; typing: Set<Typing>; block: string; label: string }) {
-  const hold = useHeld(SurfaceWords, { session, ref: block, slot: "value", page: PAGE }, ["words"]);
+  const hold = useHeld(SurfaceWords, { session, ref: block, slot: "value", page: PAGE }, []);
   const held = hold.kind === "ready" ? hold.held.plain : undefined;
   const text = useCollabText(Words, held, held);
   const open = text.kind === "open" ? text.session : undefined;
@@ -85,7 +85,7 @@ function components(blocks: readonly Block[]): object[] {
 
 /** Follows one block's main words and says each new state of them. */
 function Follow({ session, block, onWords }: { session: SessionId; block: Block; onWords: (block: Block, words: string) => void }) {
-  const hold = useHeld(SurfaceWords, { session, ref: block.ref, slot: "", page: PAGE }, ["words"]);
+  const hold = useHeld(SurfaceWords, { session, ref: block.ref, slot: "", page: PAGE }, []);
   const held = hold.kind === "ready" ? hold.held.plain : undefined;
   const text = useCollabText(Words, held, undefined);
   const open = text.kind === "open" ? text.session : undefined;
