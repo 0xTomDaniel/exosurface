@@ -391,3 +391,4 @@ void test('a primary auth.json or models.json that is not valid JSON fails the n
     if (before.auth === undefined) rmSync(auth, { force: true }); else writeFileSync(auth, before.auth);
   }
 });
+
