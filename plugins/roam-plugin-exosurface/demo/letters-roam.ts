@@ -1,11 +1,12 @@
 // A field in a browser on a real Pi Roam server, for demo/letters and its test: tabs that share one device's storage, a
 // second person, and a connection between page and server that can lose what goes either way.
 import { randomUUID } from "node:crypto";
-import { cp, mkdir, mkdtemp, realpath, rm, writeFile } from "node:fs/promises";
+import { cp, mkdtemp, realpath, rm, writeFile } from "node:fs/promises";
 import { type AddressInfo, connect, createServer, type Socket } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { build } from "esbuild";
 import { BACKGROUND_CONTEXT as context, SIGN_IN_STORAGE } from "@earendil-works/pi-roam/v1";
 import { SignIns } from "@earendil-works/pi-roam/v1/server/sign-in";
 import { Browser, DESKTOP, targetPath, testServer, thingsStore } from "@earendil-works/pi-roam/v1/testing";
@@ -23,9 +24,10 @@ async function pagePlugin() {
   const at = join(folder, "letters");
   // Under a folder of its own: at the top, plugin.ts must name the page's plugin.
   const copied = join(at, "copied");
-  await mkdir(join(copied, "demo"), { recursive: true });
-  for (const part of ["editor", "demo/letters-page", "plugin.ts", "messages.ts", "contract.ts", "exo-form.ts", "document-contract.ts", "own-page.tsx"])
-    await cp(join(PACKAGE, part), join(copied, part), { recursive: true });
+  const { metafile } = await build({
+    absWorkingDir: PACKAGE, entryPoints: [join(PACKAGE, "demo/letters-page/web.tsx")], bundle: true, packages: "external", format: "esm", jsx: "automatic", metafile: true, write: false, outdir: folder, logLevel: "error",
+  });
+  for (const part of Object.keys(metafile.inputs)) await cp(join(PACKAGE, part), join(copied, part));
   // Pi Roam's builder takes no package from outside the plugin.
   const state = await realpath(join(PACKAGE, "node_modules/@codemirror/state"));
   await cp(state, join(at, "node_modules/@codemirror/state"), { recursive: true });
@@ -46,6 +48,8 @@ const renamed = (bytes: Buffer, from: number, to: number) =>
 /** Passes bytes between a browser and the server on `port`, and loses them when told to. */
 async function connection(port: number) {
   const open = new Set<{ loses?: Loses; readonly live: () => boolean; readonly end: () => void }>();
+  /** Told of each answer that is lost. */
+  let lostOne: (() => void) | undefined;
   const ours = () => (between.address() as AddressInfo).port;
   const between = createServer((page: Socket) => {
     const roam = connect(port, "127.0.0.1");
@@ -66,7 +70,8 @@ async function connection(port: number) {
       roam.write(renamed(bytes, ours(), port));
     });
     roam.on("data", (bytes: Buffer) => {
-      if (one.loses !== "what Pi Roam answers") page.write(live ? bytes : renamed(bytes, port, ours()));
+      if (one.loses === "what Pi Roam answers") lostOne?.();
+      else page.write(live ? bytes : renamed(bytes, port, ours()));
     });
     // What is still on its way goes out before the other side closes.
     for (const [side, other] of [[page, roam], [roam, page]] as const)
@@ -81,6 +86,8 @@ async function connection(port: number) {
     lose: (loses: Loses) => {
       for (const one of open) if (one.live()) one.loses = loses;
     },
+    /** An answer is lost from now on. */
+    lostAnswer: () => new Promise<void>((done) => { lostOne = done; }),
     /** The open connections break; a page makes a new one by itself. */
     breakOff: () => {
       for (const one of open) if (one.live()) one.end();
@@ -92,8 +99,16 @@ async function connection(port: number) {
   };
 }
 
+/** Whether a tab's document has nothing left to save. */
+const SAVED = `((one) => [...one.querySelectorAll("[data-line]")].every(({ dataset }) => dataset.pending === "false") && !one.querySelector("[data-said]")?.textContent.includes('"unsaved":true'))`;
 /** Runs in the tab that opens the others. */
 const DRIVER = `window.tabs = {};
+let life = new AbortController();
+window.leave = () => {
+  life.abort();
+  life = new AbortController();
+  for (const one of Object.values(tabs)) one.close();
+};
 window.line = (tab, ref) => tabs[tab].document.querySelector('[data-line="' + ref + '"]');
 window.typeIn = async (tab, ref, words, { gap = 8, at, then } = {}) => {
   const one = line(tab, ref), { document } = tabs[tab];
@@ -127,7 +142,7 @@ window.atNewWrite = (count, tab) => new Promise((done) => {
     removeEventListener("storage", wrote);
     if (tab !== undefined) tabs[tab].close();
     done(null);
-  });
+  }, { signal: life.signal });
 });`;
 
 export type Roam = Awaited<ReturnType<typeof openRoam>>;
@@ -167,6 +182,8 @@ export async function openRoam() {
 
   return {
     server, browser, link, close,
+    /** Closes every tab and waits for no write any more, for the next surface. */
+    leave: () => browser.evaluate("leave()"),
     /** A new surface of Ben's with `lines` lines, each holding `words`. */
     surface: async (words: string, lines = 1) => {
       const session = await newSurface(server, ben);
@@ -176,7 +193,13 @@ export async function openRoam() {
       if (!made.ok) throw new Error(made.say);
       const path = targetPath([pi, session], { kind: "workspace", workspace: session }, { kind: "view", view: LettersView });
       const drawn = (tab: string) =>
-        wait("the fields", () => browser.wait(`${JSON.stringify(refs)}.every((ref) => tabs[${JSON.stringify(tab)}].document.readyState === "complete" && line(${JSON.stringify(tab)}, ref))`));
+        wait("the fields", async () => {
+          const at = `tabs[${JSON.stringify(tab)}]`;
+          // Pi Roam goes to the real page of a surface when it has no such view.
+          const isOther = `${at}.location.href.startsWith("http") && !${at}.location.href.includes(${JSON.stringify(LettersView)})`;
+          await browser.wait(`${at}.document.readyState === "complete" && (${isOther} || ${JSON.stringify(refs)}.every((ref) => line(${JSON.stringify(tab)}, ref)))`);
+          if (await browser.evaluate<boolean>(isOther)) throw new Error("Pi Roam has no page of the demo's fields: its plugin (pagePlugin) was not built or not taken");
+        });
       /** The place of the tab's page, once it is answered and not `before`'s any more. */
       const placed = (tab: string, open: boolean, before = "") => {
         const place = `JSON.parse(tabs[${JSON.stringify(tab)}].document.querySelector("[data-place]")?.dataset.place ?? "{}")`;
@@ -237,9 +260,9 @@ export async function openRoam() {
         /** The tab's storage takes nothing any more. */
         breakStorage: (tab: string) =>
           browser.evaluate(`void (tabs[${JSON.stringify(tab)}].Storage.prototype.setItem = () => { throw new Error("no storage"); })`),
-        /** Ann may only read from now on. */
+        /** Ann may only read this surface from now on. */
         takeRightAway: async () => {
-          await things.setRole({ workspace: pi, party: { kind: "person", person: ann.person }, role: "viewer", source: { kind: "manual" }, by: { kind: "person", person: ben.person } }, context);
+          await things.setRole({ workspace: session, party: { kind: "person", person: ann.person }, role: "viewer", source: { kind: "manual" }, by: { kind: "person", person: ben.person } }, context);
         },
         /** Ben types and takes out so much that Pi Roam gives every letter a new name. */
         makeIdsAnew: async () => {
@@ -261,7 +284,10 @@ export async function openRoam() {
         shown: (tab: string, ref = "line-0") => browser.evaluate<string>(`line(${JSON.stringify(tab)}, ${JSON.stringify(ref)}).value`),
         /** Waits until everything typed in the tab is saved, and what a page before it left is settled. */
         saved: (tab: string) =>
-          wait("the letters to be saved", () => browser.wait(`((one) => [...one.querySelectorAll("[data-line]")].every(({ dataset }) => dataset.pending === "false") && !one.querySelector("[data-said]")?.textContent.includes('"unsaved":true'))(tabs[${JSON.stringify(tab)}].document)`)),
+          wait("the letters to be saved", () => browser.wait(`${SAVED}(tabs[${JSON.stringify(tab)}].document)`)),
+        /** Waits until the tab is closed, or shows the lines with nothing left to save. */
+        closedOrSaved: (tab: string) =>
+          wait("the tab to close or to be done", () => browser.wait(`((one) => one.closed || (${JSON.stringify(refs)}.every((ref) => line(${JSON.stringify(tab)}, ref)) && ${SAVED}(one.document)))(tabs[${JSON.stringify(tab)}])`)),
         /** What the module tells in the tab. */
         said: async (tab: string) =>
           JSON.parse(await browser.evaluate<string>(`tabs[${JSON.stringify(tab)}].document.querySelector("[data-said]")?.textContent ?? "{}"`)) as Partial<LettersState>,

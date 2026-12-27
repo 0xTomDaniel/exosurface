@@ -159,7 +159,7 @@ async function pictured(pictures: string, viewport: typeof WIDE): Promise<void> 
     await hers.answer(1, "it throws");
     await hers.shows(name);
     await surface.shows("could not be saved. Write it again.");
-    assert.equal(await browser.evaluate(`${surface.part("plan", ".txt")}.getBoundingClientRect().top - document.querySelector(".exo-editor > h1").getBoundingClientRect().bottom`), 26, "24 pixels of room, and the line's own two");
+    assert.equal(await browser.evaluate(`document.querySelector(".sheet").firstElementChild.getBoundingClientRect().top - document.querySelector(".exo-editor > h1").getBoundingClientRect().bottom`), 24, "the room under the title, whatever stands there first");
     console.log(`${String(viewport.width)} pixels wide: a refused rename and one that fails bring "${name}" back, each with its reason`);
   } finally {
     await close();
