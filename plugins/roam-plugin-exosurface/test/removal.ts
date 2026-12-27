@@ -88,9 +88,9 @@ export async function removeSession(server: Pick<Server, "host">, session: Sessi
   const things = await thingsStore(server.host, context);
   await things.removeWorkspace({ workspace: placeOf(session) }, context);
 }
-export async function setArchived(server: Pick<Server, "host">, session: SessionId, parent: WorkspaceId): Promise<void> {
+export async function setArchived(server: Pick<Server, "host">, session: SessionId, parent: WorkspaceId, archived = true): Promise<void> {
   const things = await thingsStore(server.host, context);
-  await things.setArchived({ workspace: placeOf(session), parent, archived: true }, context);
+  await things.setArchived({ workspace: placeOf(session), parent, archived }, context);
 }
 /**
  * The run that sends a session's acts (dispatch.ts). Its record names the session and holds nothing of it. A run whose act was on

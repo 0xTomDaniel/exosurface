@@ -79,6 +79,7 @@ export function serveActs(host: ServerHost): Pick<Surfaces<unknown>, "forget"> {
         const operation = { id, round, seen: asked.revision, edits: editsOf(asked) };
         const told = await surfaces.operate({ session, ...operation, ...(cause !== undefined && { cause }) }, () => mayEdit.value, ctx,
           async (tx, { dispatches, known, turns }, { revision }) => {
+            if (cause !== undefined) await dispatches.stillOn(tx, session, cause);
             known.know(tx, session, editedBy(operation.edits), revision);
             if (cause !== undefined) dispatches.drew(tx, session, cause);
             await turns.drew(tx, session, operation.round);
@@ -255,9 +256,10 @@ export function serveActs(host: ServerHost): Pick<Surfaces<unknown>, "forget"> {
         remove: (change, ctx) => draw(change, removeEdits, ctx),
         move: (change, ctx) => draw(change, moveEdits, ctx),
         value: (change, ctx) => draw(change, valueEdits, ctx),
-        reply: async ({ id, round, asked: { thread, text } }, ctx) => {
+        reply: async ({ id, round, cause, asked: { thread, text } }, ctx) => {
           if (caller.kind !== "worker") throw forbidden("exosurface: only the session's Exo replies this way");
           const told = await surfaces.save({ session }, () => mayEdit.value, ctx, async (tx, { dispatches, threads, turns }, now) => {
+            if (cause !== undefined) await dispatches.stillOn(tx, session, cause);
             const taken = await threads.take(tx, session, { do: "reply", id, at: Date.now(), author: { kind: "exo", session }, thread, message: id, text }, now);
             if (!taken.ok) throw invalid("args", taken.say);
             await turns.replied(tx, session, round, thread, (cause) => dispatches.actOf(tx, session, cause));
