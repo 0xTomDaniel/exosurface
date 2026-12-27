@@ -32,15 +32,17 @@ export async function pressedSurface(server: Server, who: Awaited<ReturnType<typ
   return { session, place };
 }
 
-/** Blocks with words, one of them changed and removed, a version, a press, a look, a pause, a comment with its marks and Exo's reply, words of Exo's beside the surface, and a name. `typist` goes on in the line. */
+/** Blocks with words, one of them changed and removed, one of Exo's, a version, a press, a look, a pause, a comment with its marks and Exo's reply, words of Exo's beside the surface, and a name. `typist` goes on in the line. */
 export async function filled(server: Pick<TestServer, "client" | "dataDir" | "host">, who: Awaited<ReturnType<typeof personAt>>, session: SessionId) {
   const mine = await clientOf(server, who, session);
   assert.ok((await mine.act(insert("line", plain, { "": "private words" }), insert("old", plain, { "": "old words" }))).ok);
   assert.ok((await mine.act({ do: "text", ref: "old", old: "old", new: "older" })).ok);
   assert.ok((await mine.act({ do: "remove", ref: "old" })).ok);
   assert.ok((await mine.finish("look")).ok);
-  // After the look: a button has no form in a version yet.
   assert.ok((await mine.act(insert("go", { type: "button", text: true, value: { action: "go", sends: [], look: "primary" } }, { "": "Go" }))).ok);
+  const writer = await clientOf(server, exoOf(session), session);
+  assert.ok((await writer.actIn(1, insert("exos", plain, { "": "private words of Exo's" }))).ok);
+  writer.release();
   const acts = async (as: Parameters<Server["client"]>[0]) => (await server.client(as, context)).get(SurfaceActs, { session }, context);
   // Named by them before the comments: no model is asked for a name.
   const name = await (await server.client(who, context)).get(SurfaceName, { session }, context);

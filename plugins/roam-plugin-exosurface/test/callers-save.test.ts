@@ -257,12 +257,13 @@ void it("rule: a finish saves the caller's rows with it, told the version it nam
   assert.ok(first.ok && first.version !== null);
   const version = await ann.version(first.version);
   assert.deepEqual(await done("f1"), { ...first, repeated: true });
-  // Another finish of the same revision names the version there is.
+  // Another finish of hers at the same revision names the version there is.
   assert.deepEqual(await done("f2"), first);
-  assert.ok((await ann.act({ do: "text", ref: "b1", old: "one", new: "moved on" }, insert("c", callout, { "": "no final form yet", title: "" }))).ok);
-  assert.deepEqual(await done("f3"), { ok: true, revision: 2, repeated: false, version: null });
-  assert.deepEqual(told, [{ version: first.version, revision: 1 }, { version: first.version, revision: 1 }, { version: null, revision: 2 }]);
-  assert.deepEqual(await notes(), [`f1: ${first.version}`, `f2: ${first.version}`, "f3: null"]);
+  assert.ok((await ann.act({ do: "text", ref: "b1", old: "one", new: "moved on" }, insert("c", callout, { "": "Bring cash", title: "" }))).ok);
+  const third = await done("f3");
+  assert.ok(third.ok && third.version !== null && third.version !== first.version);
+  assert.deepEqual(told, [{ version: first.version, revision: 1 }, { version: first.version, revision: 1 }, { version: third.version, revision: 2 }]);
+  assert.deepEqual(await notes(), [`f1: ${first.version}`, `f2: ${first.version}`, `f3: ${third.version}`]);
   assert.deepEqual(await ann.version(first.version), version);
   assert.match(JSON.stringify(version), /"text":"one"/);
 });
