@@ -104,7 +104,7 @@ void it("rule: Exo may not insert inside a kept block, however deep, and may und
 
 void it("rule: Exo names its round with every operation and a person never does", async () => {
   const { surface } = await surfaceFor();
-  for (const [who, by] of [[exoOf(surface), {}], [ann, { round: 1 }]] as const) {
+  for (const [who, by] of [[exoOf(surface), {}], [ann, { round: 1, page: "a page" }]] as const) {
     const { operate } = await (await server.client(who, context)).get(SurfaceDocument, { session: surface }, context);
     const outcome = await operate({ id: "one", seen: 0, ...by, edits: [insert("a", plain, { "": "x" })] }, context);
     assert.equal(outcome.ok ? "taken" : outcome.code, "invalid");
