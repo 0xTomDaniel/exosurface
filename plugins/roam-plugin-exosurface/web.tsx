@@ -6,6 +6,7 @@ import { useInsertionEffect } from "react";
 import { THEME } from "../roam-page-code/built/view.js";
 import { SurfaceView } from "./contract.ts";
 import { SurfaceTextsKind } from "./document-contract.ts";
+import { contributeHomesStay } from "./home/stays/web.tsx";
 import { contributeHome } from "./home/web.tsx";
 import { messages, pageTexts } from "./messages.ts";
 import { SurfaceOf } from "./surface-view.tsx";
@@ -20,6 +21,7 @@ const HOST_COLOURS = `.exo-canvas{
 
 export default defineFacet((_host, self) => {
   contributeHome(self);
+  contributeHomesStay(self);
   workspaceView(self, {
     id: SurfaceView,
     title: messages.message("surface"),

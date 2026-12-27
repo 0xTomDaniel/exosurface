@@ -1,5 +1,6 @@
 // The texts people read of this plugin on Pi Roam's own screens.
 import { messages as homeMessages } from "./home/messages.ts";
+import { messages as homesStayMessages } from "./home/stays/messages.ts";
 import { surfacesPlugin } from "./plugin.ts";
 
 export const messages = surfacesPlugin.messages({
@@ -22,4 +23,5 @@ export const messages = surfacesPlugin.messages({
 export const pageTexts = [
   ...messages.translations,
   ...homeMessages.translations,
+  ...homesStayMessages.translations,
 ];

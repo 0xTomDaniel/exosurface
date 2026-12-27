@@ -4,14 +4,16 @@
 // 1. the place's id is saved, before the commit that makes the place (`placeHooks`);
 // 2. the place is made;
 // 3. Home is made inside it;
-// 4. Home's id is saved.
+// 4. Home's id is saved;
+// 5. Home is kept from being deleted: its number is saved, then its thing is made (`stays/`).
 // Stopped before 2: the saved id names nothing, and a new place takes its row. Between 3 and 4: Home is the place's
-// first session.
+// first session. After 4: the server's next start keeps it.
 import { isChordError, type PersonId, type Reference, type SessionId, sessionOf, until, Workspace, type WorkspaceId } from "@earendil-works/pi-roam/v1";
 import { makeWorkspace, Things, type WorkspaceHooks } from "@earendil-works/pi-roam/v1/server";
 import { SessionWorkspace } from "@earendil-works/pi-roam/v1/sessions";
 import type { ServerCtx } from "../server-host.ts";
 import { ExoApp, Place } from "./contract.ts";
+import { keepHome } from "./stays/keep.ts";
 import { type PlaceRow, PlaceStore } from "./store.ts";
 
 type PlaceHooks = WorkspaceHooks<Record<string, never>>;
@@ -48,7 +50,9 @@ export async function openHome(person: PersonId, ctx: ServerCtx): Promise<Sessio
 
   const begun = await firstSession(place, ctx);
   const home = begun ?? sessionOf((await makeWorkspace(things, SessionWorkspace, { workspace: place, name: HOME_NAME, input: {}, by }, ctx)).workspace);
-  return (await store.save({ person, place, made: true, home }, ctx)).home;
+  const { home: recorded = home } = await store.save({ person, place, made: true, home }, ctx);
+  await keepHome(person, recorded, ctx);
+  return recorded;
 }
 
 /** Whether the caller of `ctx` can read `session` now: not removed, archived or closed to them. */

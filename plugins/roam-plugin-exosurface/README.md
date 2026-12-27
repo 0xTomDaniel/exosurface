@@ -18,7 +18,11 @@ Whoever loses access to a surface loses its row at once, and the surface if it i
 
 A row, Home's too, has Pi Roam's own mark while Exo is working there, by Pi Roam's live status of the session. It goes when the turn ends, fails or is stopped. A session's worker killed mid-turn leaves its mark until the next press on that surface or a start of the server: the press was tried, the start is only read in Pi Roam's code.
 
-If a Home is archived or removed, Exo says so and makes no other. An archived one comes back once it is restored in Pi Roam.
+Nobody deletes or archives a person's Home, or the place it is in: not the person, not an owner of the Pi, not an agent. A thing of the plugin's lives in each Home, and Pi Roam refuses to remove or archive what holds it while a switch of the plugin's, Exo Homes stay, is locked in the Pi's configuration. The plugin's server puts that lock into the Pi's own `pi.json`: one entry under `kinds`, everything else in the file byte for byte as it was, and again when it is taken out. A file that is broken, read-only or another user's is left alone; Homes are then not kept, and the server's log and the switch's own settings say why. Homes made before this are kept from the server's next start. A Home can still be renamed and moved. `home/stays/` has all of it.
+
+What it does not stop: server code of an installed plugin; a removal while the lock is not in the configuration, which whoever may write `pi.json` can bring about for a moment; and one made right after the thing in Home was moved out, before the server has put it back, some milliseconds later. 1000 Homes are kept on one Pi, the first ones made; the log and the switch say when there are more.
+
+If a Home is archived or removed all the same, Exo says so and makes no other. An archived one comes back once it is restored in Pi Roam.
 
 A person's Home is made once: a new opening waits for the one before it, and a recorded Home is never replaced. Should two openings overlap all the same (Pi Roam waits at most 30 seconds for the one before), both end at one Home, but an ordinary surface named Home, or an empty place, can be left over. Exo never removes it.
 
@@ -60,6 +64,7 @@ One A2UI and one zod serve the whole page, at the BB plugin's versions: `built/v
 From the repository root, after `just setup`:
 
 - `plugins/roam-plugin-exosurface/demo/home` shows opening Home in a real headless Chromium, step by step.
+- `plugins/roam-plugin-exosurface/demo/home-stays` shows a person, an owner of the Pi and an agent with Admin each trying to delete and archive a Home and its place.
 - `plugins/roam-plugin-exosurface/demo/navigation list` shows what the sidebar lists, and `demo/navigation saved-work` moving between surfaces, which does not show saved work yet.
 - `plugins/roam-plugin-exosurface/demo/new-surface refused` shows Pi Roam refusing a new surface and a half-made one gone on with, and `demo/new-surface new` a new one opened, without its writing area yet.
 - `plugins/roam-plugin-exosurface/demo/working` shows the mark on a surface left while Exo works there, and gone once Exo is done.

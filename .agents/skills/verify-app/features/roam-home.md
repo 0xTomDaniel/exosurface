@@ -7,6 +7,7 @@ Criteria:
 - [roam-home#acceptance-working](../../../../docs/specs/roam-home.spec.html#acceptance-working)
 - [roam-home#acceptance-finished](../../../../docs/specs/roam-home.spec.html#acceptance-finished)
 - [roam-home#acceptance-refused](../../../../docs/specs/roam-home.spec.html#acceptance-refused)
+- [roam-home#acceptance-home-stays](../../../../docs/specs/roam-home.spec.html#acceptance-home-stays)
 
 Drive criterion: `roam-home#acceptance-first`
 
@@ -17,6 +18,7 @@ Drive criterion: `roam-home#acceptance-first`
 - `at-once` two windows opened together the first time: one Home. Another person has another Home.
 - `decoy` a session that is only named Home is never taken for it.
 - `unreadable` a Home that is archived or removed is reported, and no other is made.
+- `stays` nobody deletes or archives a Home or the place it is in, through Pi Roam's own screens or an agent's tools; the same Home opens afterwards ([home-stays](../../../../docs/specs/roam-home.spec.html#home-stays)).
 - `list` the sidebar: what it lists ([listed](../../../../docs/specs/roam-home.spec.html#listed)), in what order ([order](../../../../docs/specs/roam-home.spec.html#order)), and what happens when access ends.
 - `switch` a row, a link, Back and a reload open the surface in the one tab; the start address opens Home.
 - `working` a surface where Exo works has a mark on its own row, Home included; it stays when the person switches away or reloads, and goes when the turn ends, fails or is stopped.
@@ -25,7 +27,7 @@ Drive criterion: `roam-home#acceptance-first`
 ## How to get to it (user POV)
 
 - In Pi Roam: an owner picks Exo once as Start app (Preferences, This Pi). From then on, open the Pi's address.
-- On this box: `plugins/roam-plugin-exosurface/demo/home` plays the first five in a real headless Chromium on Pi Roam's offline test server, with the plugin loaded as a Pi loads it. `demo/navigation list` plays `list`, `demo/navigation saved-work` plays `switch`, `demo/working` plays `working`, `demo/new-surface refused` and `demo/new-surface new` play `new surface`.
+- On this box: `plugins/roam-plugin-exosurface/demo/home` plays the first five in a real headless Chromium on Pi Roam's offline test server, with the plugin loaded as a Pi loads it. `demo/home-stays` plays `stays`, `demo/navigation list` plays `list`, `demo/navigation saved-work` plays `switch`, `demo/working` plays `working`, `demo/new-surface refused` and `demo/new-surface new` play `new surface`.
 
 ## Driving it with verify-app
 
@@ -40,12 +42,15 @@ Run: `.agents/skills/verify-app/scripts/verify-app drive roam-home`. It runs the
 
 `list` is not in this drive: run `plugins/roam-plugin-exosurface/demo/navigation list`, the demo qc.toml declares for `roam-home#acceptance-list`. Observe exit 0, one `ok:` line per check with the sidebar, the title and the address below it, and `navigation list: ok` at the end.
 
+`stays` is not in this drive: run `plugins/roam-plugin-exosurface/demo/home-stays`. Observe exit 0, what the person, an owner and an agent with Admin were each told, `ok:` with the same Home after them, and `home-stays: ok` at the end. It does not show that the work saved on Home is whole, so it does not prove `roam-home#acceptance-home-stays` alone.
+
 `working` is not in this drive either: run `plugins/roam-plugin-exosurface/demo/working`, the demo qc.toml declares for `roam-home#acceptance-working` and `roam-home#acceptance-finished`. Observe exit 0, the selected surface and each row's mark before, during and after, one `ok:` line per criterion, and `working: ok` at the end.
 
 `new surface` is not in this drive: run `plugins/roam-plugin-exosurface/demo/new-surface refused`, the demo qc.toml declares for `roam-home#acceptance-refused`. Observe exit 0, the selection, sidebar, page and reason below each `ok:` line, and `new-surface refused: ok` at the end. `demo/new-surface new` shows a new surface opened; it says the writing area is not shown yet, so it proves no criterion.
 
 ## Gotchas
 
+- With her Home in view, a person who deletes it in Pi Roam's coding app reads no refusal: Pi Roam goes on to the place, which opens Exo at the same Home.
 - The surface itself is a placeholder here: the drive says nothing about its content, title or editing.
 - The demo sets the Start app through the setting's own owner-only call, not by pressing it in Preferences.
 - No browser found: one line on stderr and exit 1, never a skip.
