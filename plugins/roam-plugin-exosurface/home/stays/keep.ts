@@ -1,5 +1,5 @@
 // The thing in each Home that keeps it: made there, and put back when somebody moves it out.
-import { awaitWithContext, contribute, forbidden, int, type PersonId, reportError, SessionId, sleep, type ThingId, ThingPlace, type Watchable, withTicks, Workspace, type WorkspaceId } from "@earendil-works/pi-roam/v1";
+import { awaitWithContext, contribute, forbidden, int, isChordError, type PersonId, type Reference, reportError, SessionId, sleep, type ThingId, ThingPlace, until, type Watchable, withTicks, Workspace } from "@earendil-works/pi-roam/v1";
 import { LockedKeeps, makeThing, Things, thingServer } from "@earendil-works/pi-roam/v1/server";
 import { surfacesPlugin } from "../../plugin.ts";
 import type { ServerCtx, ServerHost } from "../../server-host.ts";
@@ -7,10 +7,11 @@ import { PlaceStore } from "../store.ts";
 import { HOMES_KEPT, HomeKeeperKind, HomesStayKind } from "./contract.ts";
 
 const keyOf = (number: number) => `home-${String(number)}`;
-/** How long until a Home that is archived is looked at again. */
-const AWAY_MS = 2000;
+/** The longest until a Home that was archived before the server's start is looked at again. */
+const AWAY_MS = 60_000;
 /** How often in a row keeping a Home may fail before it is reported. */
 const TRIES = 3;
+type HeldHome = Reference<typeof Workspace>;
 const BY_US = { kind: "plugin", plugin: surfacesPlugin.name } as const;
 
 /** Has `home`, the recorded Home of `person`, kept from now on: its number saved, then its thing made. Again, it changes nothing. */
@@ -91,19 +92,15 @@ async function holdEach(numbered: Watchable<{ readonly rows: readonly { readonly
 
 /** Keeps the thing of Home `number` in `home` whenever that is there and not archived. Until `ctx` ends. */
 async function staysIn(home: SessionId, number: number, ctx: ServerCtx): Promise<never> {
-  const things = await ctx.get(Things, {});
+  const there = await whenThere(home, ctx);
   for (let failed = 0; ; ) {
-    const [there] = await things.archivedOf({ workspaces: [home] }, ctx);
-    if (there?.archived !== false) {
-      // Only server code brings that about, and Pi Roam tells server code of no restoring.
-      await sleep(AWAY_MS, ctx);
-      continue;
-    }
+    // Held since it was there, it tells when the Home is archived and when it is restored.
+    await until(there.state, ({ kind }) => kind === "live", ctx);
     try {
-      await holdThing(home, number, ctx);
+      await holdThing(there, home, number, ctx);
       failed = 0;
     } catch (error) {
-      // Removed or archived meanwhile, which the next look tells. What goes on failing is reported, and begun again by Chord.
+      // Removed or archived meanwhile, which `there` tells. What goes on failing is reported, and begun again by Chord.
       failed++;
       if (failed === TRIES) throw error;
       await sleep(100 * failed, ctx);
@@ -111,31 +108,42 @@ async function staysIn(home: SessionId, number: number, ctx: ServerCtx): Promise
   }
 }
 
+/** `home`, held once it is there and not archived. */
+async function whenThere(home: SessionId, ctx: ServerCtx): Promise<HeldHome> {
+  const things = await ctx.get(Things, {});
+  for (let wait = 1000; ; wait = Math.min(2 * wait, AWAY_MS)) {
+    const [found] = await things.archivedOf({ workspaces: [home] }, ctx);
+    if (found?.archived === false) {
+      try {
+        return await ctx.get(Workspace, { workspace: home });
+      } catch (error) {
+        if (!isChordError(error, "forbidden")) throw error;
+        // Archived or removed since it was asked.
+      }
+    }
+    // Archived before this began: Pi Roam refuses server code a hold of it, and tells it of no restoring otherwise.
+    await sleep(wait, ctx);
+  }
+}
+
 /** Has the thing of Home `number` in `home`: made when it is missing, moved back when it lives elsewhere. Until it is gone or archived. */
-async function holdThing(home: SessionId, number: number, ctx: ServerCtx): Promise<void> {
+async function holdThing(there: HeldHome, home: SessionId, number: number, ctx: ServerCtx): Promise<void> {
   const thing = await keeperOf(home, number, ctx);
   const place = await ctx.get(ThingPlace, { thing });
   try {
     const moves = await wakes(ctx, place.workspace, place.state);
     while (place.state.value.kind === "live") {
       const move = moves.next();
-      const at = place.workspace.value;
-      if (at !== home && at !== "") await moveBack(thing, at, home, ctx);
+      const from = place.workspace.value;
+      if (from !== home && from !== "") {
+        const back = withTicks(there, "move");
+        if (back === undefined) throw forbidden("exosurface: Pi Roam gives its server no Move in a Home");
+        await back.moveThing({ thing, from }, ctx);
+      }
       await move;
     }
   } finally {
     place.release();
-  }
-}
-
-async function moveBack(thing: ThingId, from: WorkspaceId, home: SessionId, ctx: ServerCtx): Promise<void> {
-  const held = await ctx.get(Workspace, { workspace: home });
-  try {
-    const move = withTicks(held, "move");
-    if (move === undefined) throw forbidden("exosurface: Pi Roam gives its server no Move in a Home");
-    await move.moveThing({ thing, from }, ctx);
-  } finally {
-    held.release();
   }
 }
 
