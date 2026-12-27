@@ -14,9 +14,9 @@ async function press(): Promise<void> {
     console.log(`surface: session ${estimate.session}`);
     console.log(`the open page shows: Total ${await estimate.shown()}`);
     const before = estimate.turns().length;
-    for (const [label, text] of [["Quantity", "6"], ["Unit price", "7"], ["Private note", "keep this to myself"]] as const) {
+    for (const [label, text] of [["Quantity", "6"], ["Unit price", "7"], ["Other note", "not for this button"]] as const) {
       await estimate.fill(label, text);
-      console.log(`fills ${label}: ${text}`);
+      console.log(`fills ${label}: ${text}${label === "Other note" ? " (not offered by the button)" : ""}`);
     }
     await estimate.press();
     console.log("presses once: Work it out");
@@ -28,13 +28,18 @@ async function press(): Promise<void> {
     const [words = ""] = turns;
     assert.ok(words.includes(`<sender kind="person" person="${as.person}"`), "the turn is the signed-in person's");
     assert.deepEqual(JSON.parse(PRESS.exec(words)?.[1] ?? "null"), {
-      page: "estimate", button: "go", label: "Work it out", action: "work_out", values: { quantity: "6", price: "7" },
+      button: "go", label: "Work it out", action: "work_out", values: { quantity: "6", price: "7" },
     });
-    assert.ok(!JSON.stringify(estimate.model.requests).includes("keep this to myself"), "the third field is not sent");
+    assert.ok(!JSON.stringify(estimate.model.requests).includes("not for this button"), "the third field is not sent");
     await estimate.total("42");
     const same = await limited("the mark on the open page", () => browser.evaluate("window.sameDocument"), estimate.page);
     assert.equal(same, true, "the page was not reloaded");
     console.log(`the same open page shows, without a reload: Total ${await estimate.shown()}`);
+    console.log("the saved blocks it was read from:");
+    const saved = await estimate.saved();
+    for (const { ref, words } of saved) console.log(`  ${ref}: ${JSON.stringify(words)}`);
+    const kept = Object.fromEntries(saved.map(({ ref, words }) => [ref, words]));
+    assert.deepEqual([kept["quantity"]?.["value"], kept["price"]?.["value"], kept["total"]?.[""]], ["6", "7", "Total: 42"]);
   } finally {
     await estimate.close();
   }
@@ -75,7 +80,7 @@ async function once(): Promise<void> {
     assert.equal(await estimate.shown(), "none yet");
     await estimate.reconnect();
     await estimate.total("42");
-    await limited("the press to be taken", () => estimate.page.browser.wait(`!document.querySelector(".exo-canvas").inert`), estimate.page);
+    await estimate.deliveredAll(2);
     const delivered = await estimate.delivered();
     console.log(`the page reconnects; deliveries of the press: ${String(delivered.length)}, acts: ${String(new Set(delivered).size)}`);
     assert.equal(delivered.length, 2);

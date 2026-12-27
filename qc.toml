@@ -402,13 +402,13 @@ tests = ["plugins/roam-plugin-exosurface/test/runtime.test.ts", "plugins/roam-pl
 [demo."shared-page#acceptance-comment-topic"]
 command = 'env -u NPM_CONFIG_WORKSPACE_DIR -u npm_config_workspace_dir pnpm --dir "$QC_REPO/plugins/roam-plugin-exosurface" --config.ignore-pnpmfile=true install --frozen-lockfile >&2 && "$QC_REPO/plugins/roam-plugin-exosurface/demo/editor" drive-08'
 browser = true
-covers = ["prototypes/pi-roam-page/page.html"]
+covers = ["prototypes/pi-roam-page/page.html", "plugins/roam-plugin-exosurface/editor/comments.tsx", "plugins/roam-plugin-exosurface/editor/comments.css", "plugins/roam-plugin-exosurface/editor/threads.ts", "plugins/roam-plugin-exosurface/editor/surface-drawing.tsx", "plugins/roam-plugin-exosurface/demo/page-comments.tsx"]
 tests = ["plugins/roam-plugin-exosurface/demo/drives/drive-08.ts"]
 
 [demo."shared-page#acceptance-comment-reply-reopens"]
 command = 'env -u NPM_CONFIG_WORKSPACE_DIR -u npm_config_workspace_dir pnpm --dir "$QC_REPO/plugins/roam-plugin-exosurface" --config.ignore-pnpmfile=true install --frozen-lockfile >&2 && "$QC_REPO/plugins/roam-plugin-exosurface/demo/editor" drive-08'
 browser = true
-covers = ["prototypes/pi-roam-page/page.html"]
+covers = ["prototypes/pi-roam-page/page.html", "plugins/roam-plugin-exosurface/editor/comments.tsx", "plugins/roam-plugin-exosurface/editor/comments.css", "plugins/roam-plugin-exosurface/editor/threads.ts", "plugins/roam-plugin-exosurface/editor/surface-drawing.tsx", "plugins/roam-plugin-exosurface/demo/page-comments.tsx"]
 tests = ["plugins/roam-plugin-exosurface/demo/drives/drive-08.ts"]
 
 [demo."shared-page#acceptance-too-large"]

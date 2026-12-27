@@ -3,10 +3,14 @@
 // not use Pi Roam's test server.
 import { readFileSync } from "node:fs";
 import { createServer } from "node:http";
-import { join } from "node:path";
+import { fileURLToPath } from "node:url";
 import { build } from "esbuild";
 
 const PAGE = new URL("../../../prototypes/pi-roam-page/page.html", import.meta.url);
+/** The parts that have left the page, which its own script calls as `surfaceDrawing` and `comments`, and the comments' styles. */
+const DRAWING = fileURLToPath(new URL("drawn-page.ts", import.meta.url));
+const COMMENTS = fileURLToPath(new URL("page-comments.tsx", import.meta.url));
+const COMMENTS_STYLES = new URL("../editor/comments.css", import.meta.url);
 
 type State = Readonly<Record<string, unknown>>;
 
@@ -25,20 +29,10 @@ export interface EditorServer {
   readonly close: () => Promise<void>;
 }
 
-/** The editor's drawing module for the page, bundled once for all servers of a run. */
-let bundled: Promise<string> | undefined;
-async function drawnPage(): Promise<string> {
-  const { outputFiles } = await build({
-    entryPoints: [join(import.meta.dirname, "drawn-page.ts")], bundle: true, write: false, minify: true, format: "iife", jsx: "automatic",
-    define: { "process.env.NODE_ENV": '"production"' }, logLevel: "warning",
-  });
-  return (outputFiles[0]?.text ?? "").replaceAll("</script", "<\\/script");
-}
-
 /** Port 0 takes a free one. */
 export async function serveEditor(showing: Showing, port = 0): Promise<EditorServer> {
-  const drawing = await (bundled ??= drawnPage());
   const path = showing.show === "example" ? "/shared-page" : "/";
+  const scripts = await (bundled ??= Promise.all([DRAWING, COMMENTS].map(bundle)));
   const server = createServer((request, response) => {
     if (new URL(request.url ?? "/", "http://localhost").pathname !== path) {
       response.writeHead(404).end();
@@ -52,7 +46,12 @@ export async function serveEditor(showing: Showing, port = 0): Promise<EditorSer
           ? { "content-security-policy": "sandbox allow-scripts allow-modals" }
           : {}),
       })
-      .end(showing.show === "example" ? examplePage(drawing, showing.now ?? Date.now()) : drivePage(drawing, showing.people));
+      .end(
+        withParts(
+          showing.show === "example" ? examplePage(showing.now ?? Date.now()) : drivePage(showing.people),
+          scripts,
+        ),
+      );
   });
   await new Promise<void>((resolve, reject) => {
     server.once("error", reject);
@@ -73,25 +72,54 @@ export async function serveEditor(showing: Showing, port = 0): Promise<EditorSer
   };
 }
 
-function examplePage(drawing: string, now: number): string {
+/** Built in memory, once for all servers of a run: the demo writes nothing but its pictures. */
+let bundled: Promise<string[]> | undefined;
+async function bundle(entry: string): Promise<string> {
+  const { outputFiles } = await build({
+    entryPoints: [entry],
+    bundle: true,
+    write: false,
+    format: "iife",
+    ...(entry === COMMENTS && { globalName: "comments" }),
+    jsx: "automatic",
+    minify: true,
+    define: { "process.env.NODE_ENV": '"production"' },
+  });
+  const script = outputFiles[0]?.text;
+  if (script === undefined) throw new Error(`nothing built from ${entry}`);
+  return script.replaceAll("</script", "<\\/script");
+}
+
+/** After the agent's name was put in the page, so no word of the scripts is taken for it. */
+function withParts(page: string, scripts: readonly string[]): string {
+  const styles = readFileSync(COMMENTS_STYLES, "utf8");
+  return [
+    ["</style>", `${styles}</style>`],
+    ['<div id="bar">', `${scripts.map((script) => `<script>${script}</script>`).join("")}<div id="bar">`],
+  ].reduce((made, [at = "", put = ""]) => {
+    if (!made.includes(at)) throw new Error(`no ${at} in the page to put its parts at`);
+    return made.replace(at, () => put);
+  }, page);
+}
+
+function examplePage(now: number): string {
   const host = `(()=>{let s=${inScript(example(now))},w;window.pi={state:{get value(){return s},watch(f){w=f;f(s,{})},async get(){return s},async change(f){const n=structuredClone(s);f(n);s=n;w(s,{})}},async send(){},presence:{watch(f){f([{frame:"f",person:"me",name:"Ada",me:true,visible:true}])},set(){}}};})()`;
-  return withHost(drawing, host).replace(/\bPi\b/g, "Exo");
+  return withHost(host).replace(/\bPi\b/g, "Exo");
 }
 
 /** `sent` holds what the page sent the agent, and `who_` says who is looking: the drives read and call both. */
-function drivePage(drawing: string, people: boolean): string {
+function drivePage(people: boolean): string {
   const presence = `let _p;const who_=(id,name)=>_p([{frame:'f',person:id,name,me:true,visible:true}]);pi.presence={watch(f){_p=f},set(){}};pi.state.get=async()=>_s;`;
   return withHost(
-    drawing,
     `window.sent=[];let _s=${inScript(DRIVEN)},_w;window.pi={state:{get value(){return _s},watch(f){_w=f;f(_s,{})},async change(f){const n=structuredClone(_s);f(n);_s=n;_w(_s,{})}},async send(v){sent.push(v)}};${people ? presence : ""}`,
   );
 }
 
-function withHost(drawing: string, script: string): string {
+function withHost(script: string): string {
   const page = readFileSync(PAGE, "utf8");
   const bar = '<div id="bar">';
   if (!page.includes(bar)) throw new Error(`no ${bar} in the page to put the stand-in before`);
-  return page.replace(bar, () => `<script>${script}</script><script>${drawing}</script>${bar}`);
+  return page.replace(bar, () => `<script>${script}</script>${bar}`);
 }
 
 function inScript(state: State): string {

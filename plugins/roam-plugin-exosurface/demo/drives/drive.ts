@@ -24,7 +24,7 @@ export const DESKTOP = { width: 1100, height: 900 };
 export const PHONE = { width: 390, height: 800 };
 
 /** What the page sent the agent. */
-interface Sent {
+export interface Sent {
   readonly action?: string;
   readonly text?: string;
   readonly block?: string;
@@ -37,14 +37,19 @@ interface Sent {
     readonly was?: string | null;
     readonly now?: string | null;
     readonly moved?: string;
+    readonly turned?: string;
+    readonly did?: string;
+    readonly lines?: number;
   }[];
   readonly feedback?: readonly { readonly change: string; readonly accepted: boolean }[];
 }
 
 /** One saved thing in the page's stand-in for saving: a block, a comment, a removed block. */
-interface Saved {
+export interface Saved {
   readonly type?: string;
   readonly text?: string;
+  readonly when?: string;
+  readonly value?: number;
   readonly keep?: boolean | string;
   readonly keptBy?: string;
   readonly pi?: unknown;
@@ -193,6 +198,16 @@ export class Page {
 
   async type(words: string): Promise<void> {
     for (const text of words) await this.#browser.send("Input.insertText", { text });
+    await sleep(20);
+  }
+
+  /** Letters of a word an input method is still composing. `type` ends the word. */
+  async compose(text: string): Promise<void> {
+    await this.#browser.send("Input.imeSetComposition", {
+      text,
+      selectionStart: text.length,
+      selectionEnd: text.length,
+    });
     await sleep(20);
   }
 

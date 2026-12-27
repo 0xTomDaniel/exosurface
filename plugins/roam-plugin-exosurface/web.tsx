@@ -1,28 +1,21 @@
-// The plugin on the page: the view of a session's surface. The official A2UI renderer draws the page in view and Exosurface's
-// own theme dresses it, both as they are; the theme's host colours are Pi Roam's.
-import { type Context, defineFacet, isChordError, sessionOf, sleep, Translations, uuidv7 } from "@earendil-works/pi-roam/v1";
+// The plugin on the page: the view of a session's surface, and Exosurface's own theme with Pi Roam's colours.
+import { defineFacet, sessionOf, Translations } from "@earendil-works/pi-roam/v1";
 import { SessionWorkspace } from "@earendil-works/pi-roam/v1/sessions";
-import {
-  ErrorLine,
-  type Held,
-  NotAvailable,
-  thingPage,
-  useAction,
-  useHeld,
-  type WorkspaceViewProps,
-  workspaceView,
-} from "@earendil-works/pi-roam/v1/web";
-import { useEffect, useInsertionEffect, useRef, useState } from "react";
-import { openView, type SurfaceView as DrawnSurface, THEME } from "../roam-page-code/built/view.js";
-import { type Press, Surface, SurfaceView } from "./contract.ts";
+import { thingPage, type WorkspaceViewProps, workspaceView } from "@earendil-works/pi-roam/v1/web";
+import { useInsertionEffect } from "react";
+import { THEME } from "../roam-page-code/built/view.js";
+import { SurfaceView } from "./contract.ts";
 import { SurfaceTextsKind } from "./document-contract.ts";
 import { messages, pageTexts } from "./messages.ts";
+import { SurfaceOf } from "./surface-view.tsx";
 
 const HOST_COLOURS = `.exo-canvas{
 --foreground:var(--semantic-color-text-primary);--muted-foreground:var(--semantic-color-text-secondary);
 --background:var(--semantic-color-background-canvas);--border:var(--semantic-color-border-secondary);
 --destructive:var(--semantic-color-text-negative);--accent:var(--semantic-color-background-fill-ghost-neutral-hover);
---muted:var(--semantic-color-background-fill-ghost-neutral-hover)}`;
+--muted:var(--semantic-color-background-fill-ghost-neutral-hover)}
+.exo-words{display:grid;gap:4px;color:var(--foreground)}
+.exo-words>div{height:40px;border:1px solid var(--border);border-radius:8px;background:var(--background)}`;
 
 export default defineFacet((_host, self) => {
   workspaceView(self, {
@@ -37,68 +30,8 @@ export default defineFacet((_host, self) => {
 });
 
 function SurfaceScreen({ workspace }: WorkspaceViewProps) {
-  const hold = useHeld(Surface, { session: sessionOf(workspace) }, ["shown"]);
-  switch (hold.kind) {
-    case "loading":
-      return null;
-    case "unavailable":
-      return <NotAvailable />;
-    case "failed":
-      return <ErrorLine text={hold.error} />;
-    case "ready":
-      return <Page key={workspace} held={hold.held} />;
-  }
-}
-
-function Page({ held }: { readonly held: Held<typeof Surface, ["shown"]> }) {
-  const { shown } = held.data;
-  const action = useAction(held);
-  const press = useRef<(pressed: unknown) => void>(() => undefined);
-  const [view, setView] = useState<DrawnSurface | null>(null);
-  const [, drawAgain] = useState(0);
   useTheme();
-  useEffect(() => {
-    const made = openView(
-      (pressed) => {
-        press.current(pressed);
-      },
-      () => {
-        drawAgain((n) => n + 1);
-      },
-    );
-    setView(made);
-    return () => {
-      made.dispose();
-    };
-  }, []);
-  useEffect(() => {
-    if (view && shown) view.show(shown.snapshot);
-  }, [view, shown]);
-  useEffect(() => {
-    press.current = (pressed) => {
-      const revision = view?.revision;
-      if (revision !== undefined)
-        void action.run((ctx) => delivered(held, { cause: uuidv7(), revision, action: pressed }, ctx));
-    };
-  }, [view, action, held]);
-  return (
-    <div className="exo-canvas" inert={action.pending}>
-      {action.error !== undefined && <ErrorLine text={action.error} />}
-      {view?.page()}
-    </div>
-  );
-}
-
-/** Delivers one press until the server answers it: a lost receipt or connection sends the same act again, never a new one. */
-async function delivered(held: Held<typeof Surface, ["shown"]>, press: Press, ctx: Context): Promise<null> {
-  for (;;) {
-    try {
-      return await held.plain.press(press, ctx);
-    } catch (error) {
-      if (!isChordError(error, "unavailable")) throw error;
-    }
-    await sleep(500, ctx); // Then the call itself waits for the connection.
-  }
+  return <SurfaceOf session={sessionOf(workspace)} />;
 }
 
 /** Exosurface's theme on the document while a surface shows: a constructed sheet, which Pi Roam's security policy takes. */

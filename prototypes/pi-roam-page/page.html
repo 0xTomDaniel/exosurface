@@ -10,17 +10,9 @@ button.main{background:var(--pi);border-color:var(--pi);color:var(--on);font-wei
 :focus-visible{outline:2px solid var(--you);outline-offset:1px}
 #bar{position:sticky;top:0;z-index:5;background:var(--bg);border-bottom:1px solid var(--line);padding:8px 20px;display:flex;gap:8px 12px;align-items:center;flex-wrap:wrap;font-size:13px;color:var(--dim);min-height:46px}
 .tail .dr{color:var(--pi);border-color:var(--pi);background:none;border-radius:11px}.tail .bub{position:relative}.tail .bub.new{border-style:solid}.cnt{position:absolute;top:-9px;right:-9px;min-width:17px;height:17px;padding:0 4px;border-radius:9px;background:var(--pi);color:var(--on);font-size:11px;font-weight:700;line-height:17px;text-align:center;box-shadow:0 0 0 2px var(--bg)}
-.thread .top{display:flex;gap:8px;align-items:center}.thread .top .dim{flex:1;min-width:0}.thread .shut{border:0;background:none;color:var(--dim);padding:0 7px;font-size:17px;line-height:22px}
 .vh{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
-.talks{display:flex;flex-direction:column;gap:6px;align-items:flex-start}.talks[hidden]{display:none}.talks p.msg{max-width:min(82%,560px);padding:7px 12px;border-radius:15px;background:var(--soft);border-bottom-left-radius:4px}.talks p.msg b{display:block;font-size:12px;line-height:1.4}
-.talks p.me{align-self:flex-end;background:var(--you);color:var(--on);border-radius:15px;border-bottom-right-radius:4px}.talks p.me b{position:absolute}.talks .rec{align-self:flex-end;font-size:12px;margin-top:-3px;padding-right:4px}
 .b.about{outline:2px solid var(--pi);outline-offset:2px}
-.thread,.list,.th{grid-template-columns:minmax(0,1fr)}.list{display:grid;gap:12px}.list:empty{display:none}.th{display:grid;gap:8px;min-width:0}.list.some .th:not(.on){opacity:.72}.list.some .th:not(.on):hover,.th:focus-within{opacity:1!important}
-.th p.go{cursor:pointer}.th .fold{flex:0 1 auto;min-width:0;border:0;background:none;color:var(--dim);padding:1px 4px;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;text-align:left}.th .fold:hover{color:var(--fg);text-decoration:underline}.th .fold b{color:var(--fg);font-weight:600}
-.th .res{display:block;width:100%}.th .res b{color:var(--pi)}.th .side{display:flex;gap:6px;align-items:center;max-width:100%;min-width:0}.th .side.r{align-self:flex-end}.th .side>button:not(.fold),.th .side .nw{flex:none}.th .side .rec{margin:0;align-self:center;flex:none}
-@media (max-width:480px){.th .side{flex-wrap:wrap;justify-content:flex-end}}.thread .in{align-items:flex-end}.thread .more{justify-self:start}
 .cm.had{opacity:.65}
-.thread .nw{background:var(--pi);color:var(--on);font-size:11px;font-weight:650;border-radius:8px;padding:1px 7px;margin-left:8px;white-space:nowrap}
 #dot{width:9px;height:9px;border-radius:50%;background:var(--line);flex:none}#dot.on{background:var(--pi)}#dot.busy{background:var(--pi);animation:p 1s infinite alternate}@keyframes p{to{opacity:.25}}
 #say{flex:1 1 220px}#mine{display:flex;gap:6px;align-items:center}
 #page{max-width:900px;margin:auto;padding:28px 24px 30vh 40px;min-height:calc(100vh - 46px);cursor:text}
@@ -55,9 +47,7 @@ button.main{background:var(--pi);border-color:var(--pi);color:var(--on);font-wei
 .foot{display:flex;gap:6px;align-items:center;flex-wrap:wrap;font-size:13px;font-weight:400;line-height:1.4;color:var(--dim);padding:2px 0 4px}.foot b{color:var(--pi)}
 .cols{display:flex;gap:44px;align-items:stretch;padding-left:0}.col{flex:1 1 0;min-width:0;padding-bottom:12px;cursor:text}
 @media (max-width:640px){.cols{display:block}#page{padding-left:32px;padding-right:12px}}
-.thread{border:1.5px dashed var(--pi);background:var(--pass);border-radius:9px;padding:10px 12px;margin:6px 0;display:grid;gap:8px;cursor:auto;font-size:15px}
-.thread{margin-left:32px;position:relative}.thread::before{content:"";position:absolute;left:-18px;top:-8px;width:16px;height:28px;border-left:1.5px solid var(--pi);border-bottom:1.5px solid var(--pi);border-bottom-left-radius:8px;opacity:.6}@media (max-width:640px){.thread{margin-left:20px}.thread::before{left:-13px;width:11px}}
-.thread p{margin:0;overflow-wrap:anywhere;white-space:pre-wrap}.thread .y{color:var(--you)}.thread .p{color:var(--pi)}.thread .in{display:flex;gap:6px}.thread textarea{flex:1;min-width:0;resize:none;field-sizing:content;max-height:180px;line-height:1.4;font:inherit;color:inherit;background:var(--bg);border:1px solid var(--line);border-radius:7px;padding:5px 9px}.dim{color:var(--dim);font-size:13px}
+.dim{color:var(--dim);font-size:13px}
 #gone{position:fixed;right:12px;z-index:18;width:min(460px,calc(100vw - 24px));max-height:70vh;overflow:auto;background:var(--bg);border:1px solid var(--line);border-radius:10px;box-shadow:0 8px 28px #0004;padding:10px;display:grid;grid-template-columns:minmax(0,1fr);gap:4px;font-size:14px}
 #gone .it{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:2px 8px;align-items:start;padding:6px;border-radius:8px}#gone .it:hover{background:var(--soft)}#gone .open{border:0;background:none;text-align:left;padding:2px 4px;font-size:14px;min-width:0}#gone .open span{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;overflow-wrap:anywhere}#gone .open[aria-expanded=true] span{display:block;white-space:pre-wrap}
 #gone .full{grid-column:1/-1;display:grid;grid-template-columns:minmax(0,1fr);gap:12px;padding:6px 4px}#gone p{margin:0;overflow-wrap:anywhere;white-space:pre-wrap}#gone .talks p.msg:not(.me) .p{color:var(--pi)}#gone .talks p.msg:not(.me) .y{color:var(--you)}#gone .talks p.msg:not(.me){border:1px solid var(--line)}
@@ -86,7 +76,7 @@ const clone=(x)=>JSON.parse(JSON.stringify(x)),newId=()=>Date.now().toString(36)
 const content=(b)=>b&&[b.type,b.text||"",b.when||"",b.value??null,b.unit??"$",!!b.done,b.pri||""];
 const PRI={high:"High",medium:"Medium",low:"Low"},TAG=/(^|\s)!(high|medium|low)(?=\s|$)/i,rank=(b)=>({high:0,medium:1,low:3})[b.pri]??2;
 let S={},pend=new Map(),want=null,rendering=false,drag=null,stale=false,saveT=0,openT=null,undoS=[],redoS=[],menu=null,composing=false;
-let base={},moved=new Set(),fb=[],loopT=0,last=0,mid=false,note="";
+let base={},moved=new Set(),swept=new Set(),fb=[],loopT=0,last=0,mid=false,note="";
 const warn=(e)=>{note="That didn't work: "+(e&&e.message||e);status();};
 // The page is one tree of blocks: { type, text, parent, pos }, a "cols" block holding "col" blocks.
 function doc(){const B={};for(const k in S)if(k.startsWith("b:")&&S[k])B[k.slice(2)]=clone(S[k]);for(const [id,p] of pend)if(B[id])Object.assign(B[id],p);return B;}
@@ -99,23 +89,23 @@ function tidy(B){for(const id of Object.keys(B))if(B[id].type==="col"&&!kids(B,i
  for(const id of Object.keys(B)){if(!B[id]||B[id].type!=="cols")continue;const c=kids(B,id);if(c.length>1)continue;
   if(c.length){const p=B[id].parent||null,sib=kids(B,p),n=sib[sib.indexOf(id)+1],lo=B[id].pos,hi=n?B[n].pos:lo+2048,in_=kids(B,c[0]);in_.forEach((x,i)=>{B[x].parent=p;B[x].pos=lo+(hi-lo)*i/(in_.length+1);});delete B[c[0]];}delete B[id];}}
 // Every change to the page goes through here: one step to undo, and what the loop tells Pi about.
-function act(f,{mark=false,focus,typing=false,move,merged=false}={}){clearTimeout(saveT);const B=doc();f(B);
+function act(f,{mark=false,focus,typing=false,move,merged=false,sweep=false}={}){clearTimeout(saveT);const B=doc();f(B);
  for(const k in S)if(k.startsWith("b:")&&S[k]&&S[k].keep&&!B[k.slice(2)]){B[k.slice(2)]=clone(S[k]);note="Kept blocks can't be removed. Choose “Stop keeping” first.";}
  tidy(B);pend.clear();const was={},now={};
  for(const id of new Set([...Object.keys(B),...Object.keys(S).filter(k=>k.startsWith("b:")&&S[k]).map(k=>k.slice(2))])){const a=S["b:"+id]||null,b=B[id]||null;
   if(!mark&&a&&b&&!same(content(a),content(b))){if(b.by==="pi"||b.pi?.kind==="added")b.touched=true;if(b.pi)settled(b);}if(!same(a,b)){was[id]=a?clone(a):null;now[id]=b;}}
  if(focus)want=focus;if(!Object.keys(now).length){render();return;}
- const top=undoS.at(-1);if(typing&&top&&top.typing&&same(Object.keys(top.now),Object.keys(now))&&Date.now()-top.at<4000){top.now=now;top.at=Date.now();}else undoS.push({was,now,typing,at:Date.now()});if(undoS.length>100)undoS.shift();redoS=[];
- if(!mark&&!S.paused){for(const id in now)if(!same(content(was[id]),content(now[id]))&&!(id in base))base[id]=was[id];if(move)moved.add(move);}
+ const top=undoS.at(-1);if(typing&&top&&top.typing&&same(Object.keys(top.now),Object.keys(now))&&Date.now()-top.at<4000){top.now=now;top.at=Date.now();}else undoS.push({was,now,typing,move,sweep,at:Date.now()});if(undoS.length>100)undoS.shift();redoS=[];
+ if(!mark&&!S.paused){for(const id in now)if(!same(content(was[id]),content(now[id]))&&!(id in base))base[id]=was[id];if(move)moved.add(move);if(sweep)for(const id in now)if(!now[id])swept.add(id);}
  write(now,merged);if(!mark)touch(typing);}
-function write(now,merged=false){const g={},B=doc();for(const id in now){const b=S["b:"+id];if(now[id]){if(S["g:"+id])g[id]=null;continue;}
+function write(now,merged=false){const g={},B=doc(),at=Date.now();for(const id in now){const b=S["b:"+id];if(now[id]){if(S["g:"+id])g[id]=null;continue;}
   // Removed blocks stay under Removed with their comments ("g:" + block): any with words of its own or comments.
-  if(b&&!LAY.has(b.type)&&(threadsOf(id).length||(!merged&&b.type!=="ask"&&(b.text||"").trim())))g[id]={block:clone(b),at:Date.now(),root:B[topOf(B,id)]?.pos??b.pos};}
+  if(b&&!LAY.has(b.type)&&(threadsOf(id).length||(!merged&&b.type!=="ask"&&(b.text||"").trim())))g[id]={block:clone(b),at,root:B[topOf(B,id)]?.pos??b.pos};}
  if(!note&&Object.values(g).some(Boolean))note="Removed. You can get it back under Removed.";
  const plain=[...goneList().map(([id,x])=>[id,x.at]).filter(([id])=>!(id in g)),...Object.entries(g).filter(([,x])=>x).map(([id,x])=>[id,x.at])].filter(([id])=>!threadsOf(id).length).sort((a,b)=>b[1]-a[1]);for(const [id] of plain.slice(50))g[id]=null;
  const put_=(d,copy)=>{for(const id in now){if(now[id])d["b:"+id]=copy(now[id]);else delete d["b:"+id];}for(const id in g){if(g[id])d["g:"+id]=copy(g[id]);else delete d["g:"+id];}};
  S={...S};put_(S,x=>x);pi.state.change(d=>put_(d,clone)).catch(warn);render();}
-function back(from,to,a,b){flush();const s=from.pop();if(!s)return;const now={};for(const id in s[a]){const cur=S["b:"+id]||null;if(same(content(cur),content(s[b][id])))now[id]=s[a][id];if(!S.paused&&!(id in base))base[id]=cur?clone(cur):null;}to.push(s);const f=Object.keys(now).find(i=>now[i]&&!LAY.has(now[i].type));if(f)want={id:f,at:1e9};write(now);touch(false);}
+function back(from,to,a,b){flush();const s=from.pop();if(!s)return;const now={};for(const id in s[a]){const cur=S["b:"+id]||null;if(same(content(cur),content(s[b][id])))now[id]=s[a][id];if(!S.paused&&!(id in base))base[id]=cur?clone(cur):null;}if(!S.paused){if(s.move)moved.add(s.move);if(s.sweep)for(const id in now)swept.add(id);}to.push(s);const f=Object.keys(now).find(i=>now[i]&&!LAY.has(now[i].type));if(f)want={id:f,at:1e9};write(now);touch(false);}
 const undo=()=>back(undoS,redoS,"was","now"),redo=()=>back(redoS,undoS,"now","was");
 function flush(typing=false){clearTimeout(saveT);if(pend.size)act(()=>{},{typing});}
 function type_(id,p){pend.set(id,{...pend.get(id),...p});clearTimeout(saveT);saveT=setTimeout(()=>flush(true),500);touch(true);}
@@ -124,12 +114,20 @@ function touch(m){last=Date.now();mid=m;clearTimeout(loopT);if(!S.paused)loopT=s
 const looking=()=>S.looking&&Date.now()-S.looking.at<180000;
 const line=(b)=>b&&!LAY.has(b.type)&&((b.text||"").trim()||b.when||b.value)?[b.when,b.text,b.value!==undefined&&b.unit?money(b):b.value,b.type==="todo"?(b.done?"(done)":"(to do)"):"",b.pri?"("+b.pri+" priority)":""].filter(x=>x!==undefined&&x!==""&&x!==null).join(" "):"";
 function outline(){const B=doc(),out=[];const go=(p,where)=>{for(const id of kids(B,p)){const b=B[id];if(b.type==="cols")kids(B,id).forEach((c,i)=>go(c,"column "+(i+1)));else out.push({id,type:b.type,line:line(b),...(where?{where}:{}),...(b.keep?{keep:b.keep}:{}),...(light(b)?{pi:b.pi.kind}:{}),...(own(b)?{by:"pi"}:{})});}};go(null,"");return out;}
-function settle(){clearTimeout(loopT);if(S.paused)return;if(composing||menu||drag){loopT=setTimeout(settle,1500);return;}
+// What a block says to Exo. Empty: a blank line, never told. A drawing is never blank.
+const words=(b)=>line(b)||(b?.type==="view"?"(drawing)":"");
+function settle(){clearTimeout(loopT);if(S.paused)return;if(composing||(menu&&!menu.slash)||drag){loopT=setTimeout(settle,1500);return;}
  const on=document.activeElement;if(mid&&on&&on.classList.contains("txt")&&on.textContent.trim()&&OPEN.test(on.textContent)){const left=CUT-(Date.now()-last);if(left>20){loopT=setTimeout(settle,left);return;}}flush(true);clearTimeout(loopT);
  if(looking()){loopT=setTimeout(settle,4000);return status();}
- const ch=[];for(const id in base){const b=S["b:"+id],a=line(base[id]),n=line(b);if(b&&(b.type==="ask"||ASK.test(b.text||"")||(b.text||"").startsWith("/")))continue;if(a!==n)ch.push({block:id,was:a||null,now:n||null});}
- for(const id of moved)if(S["b:"+id]&&(S["b:"+id].text||"").trim()&&!ch.some(c=>c.block===id))ch.push({block:id,moved:line(S["b:"+id])});
- base={};moved.clear();if(!ch.length)return status();const id=newId(),feedback=fb;fb=[];
+ const ch=[],later={},laterMoved=new Set();let cleared=0,restored=0;
+ for(const id in base){if(unfinished(id)&&!swept.has(id)){later[id]=base[id];continue;}const o=base[id],b=S["b:"+id],a=words(o),n=words(b);
+  // A request went out as one already.
+  if(b&&b.type==="ask")continue;const turned=!!o&&!!b&&!!n&&o.type!==b.type;if(a===n&&!turned)continue;
+  // Clear all but kept, or its undo: one entry for all its lines.
+  if(swept.has(id)&&(!a||!n)){if(a)cleared++;else restored++;continue;}ch.push({block:id,was:a||null,now:n||null,...(turned?{turned:b.type}:{})});}
+ for(const id of moved){if(unfinished(id)){laterMoved.add(id);continue;}const l=words(S["b:"+id]);if(l&&!ch.some(c=>c.block===id))ch.push({block:id,moved:l});}
+ if(cleared)ch.push({did:"cleared all but kept",lines:cleared});if(restored)ch.push({did:"put back what was cleared",lines:restored});
+ base=later;moved=laterMoved;swept=new Set();if(!ch.length)return status();const id=newId(),feedback=fb;fb=[];
  S={...S,looking:{id,at:Date.now()}};status();pi.state.change(d=>{d.looking={id,at:Date.now()};d.looked="";readAt(d,(ch.find(c=>S["b:"+c.block])||{}).block);}).then(()=>pi.send({action:"changed",look:id,changes:ch,...(feedback.length?{feedback}:{}),page:outline()})).catch(e=>{pi.state.change(d=>{d.looking=null;}).catch(()=>{});warn(e);});}
 function status(){let t,c="on";if(note)t=note;else if(S.paused){t="Pi is paused. It still answers when you write @Pi.";}
  else if(looking())t="Pi is looking at your change…";else if(Object.keys(base).length||moved.size||pend.size)t="Waiting for you to finish…";else t=S.looked||"Pi can edit this page. A purple edge shows what it changed last.";
@@ -161,7 +159,7 @@ function cursor(){const p=$("pc"),on=ink&&ink.list[ink.i],c=on?{block:on.id}:S.c
  const edge=n.p.tail.getBoundingClientRect().left;p.className=d+(on?" ink":"")+(l+f.offsetWidth+8>edge?" up":"");$("find").hidden=y+h>46&&y<innerHeight;
  clearTimeout(curT);if(d!=="idle")curT=setTimeout(()=>{orb();cursor();},5000);}
 const fresh=()=>order(doc()).filter(unread);
-$("news").onclick=()=>{const l=fresh(),id=l[(l.indexOf(openT)+1)%l.length];if(!id)return;auto=null;openT=focusOf=id;focusTh=pick(id);render();(rows.get(focusTh)?.querySelector(".msg:last-of-type")||card).scrollIntoView({block:"center"});seenSoon();};
+$("news").onclick=()=>{const l=fresh(),id=l[(l.indexOf(openT)+1)%l.length];if(!id)return;auto=null;openT=focusOf=id;focusTh=pick(id);render();card.newest(focusTh).scrollIntoView({block:"center"});seenSoon();};
 $("find").onclick=()=>{nodes.get(S.cur?.block)?.scrollIntoView({block:"center"});cursor();};
 addEventListener("scroll",cursor,{passive:true});new ResizeObserver(cursor).observe($("page"));
 const readAt=(d,id)=>{if(id&&d["b:"+id])d.cur={block:id,doing:"reading",at:Date.now()};};
@@ -175,7 +173,7 @@ function bin(){const l=goneList(),b=$("bin"),p=$("gone");b.hidden=!l.length;b.te
  p.style.top=$("bar").getBoundingClientRect().bottom+4+"px";const sig=JSON.stringify([binItem,l.map(([id,g])=>[id,g.at,threadsOf(id).length])]);if(sig===p.sig)return;p.sig=sig;
  p.replaceChildren(...l.map(([id,g])=>{const e=el("div","it"),ts=threadsOf(id),n=ts.reduce((t,x)=>t+x.msgs.length,0),words=g.block.text||"Empty block",on=binItem===id,o=button("open","",(on?"Hide ":"Show ")+words,()=>{binItem=on?null:id;bin();});
   o.setAttribute("aria-expanded",String(on));o.append(el("span","",words),el("div","dim",(n?n+(n===1?" comment":" comments")+" · ":"")+new Date(g.at).toLocaleString([],{month:"short",day:"numeric",hour:"numeric",minute:"2-digit"})));e.append(o,button("","Put back","Put back: "+words,()=>{closeBin();putBack(id);}));
-  if(on&&n){const f=el("div","full");for(const t of ts){const d=el("div","talks");d.append(...t.msgs.map(x=>bubble(x,t,false)));f.append(d);}e.append(f);}return e;}));}
+  if(on&&n){const f=el("div","full");for(const t of ts)f.append(comments.talk(S,me,"Pi",id,t.id));e.append(f);}return e;}));}
 $("bin").onclick=()=>{binOpen=!binOpen;bin();if(binOpen)$("gone").querySelector("button")?.focus();};
 addEventListener("pointerdown",(e)=>{if(binOpen&&!$("gone").contains(e.target)&&e.target!==$("bin"))closeBin();},true);
 $("gone").onkeydown=(e)=>{if(e.key==="Escape"){e.stopPropagation();closeBin();$("bin").focus();}};
@@ -219,30 +217,29 @@ function tag(id,at){const b=doc()[id],m=b&&b.type!=="ask"&&TAG.exec(b.text||"");
 function runOf(B,id){const l=kids(B,B[id].parent&&B[B[id].parent]?B[id].parent:null);let i=l.indexOf(id),j=i;while(i>0&&B[l[i-1]].type===B[id].type)i--;while(j<l.length-1&&B[l[j+1]].type===B[id].type)j++;return l.slice(i,j+1);}
 const sortRun=(id)=>act(B=>{const l=runOf(B,id),pos=l.map(x=>B[x].pos);l.map((x,i)=>[x,i]).sort((a,b)=>rank(B[a[0]])-rank(B[b[0]])||a[1]-b[1]).forEach(([x],i)=>{B[x].pos=pos[i];});});
 // Asking: a line that starts with @Pi is a question; @Pi inside a line is a comment on it.
-function ask(id){const b=doc()[id];if(!b||b.type==="ask"||!ASK.test(b.text||""))return false;const q=b.text.replace(ASK," ").replace(/\s+/g," ").trim();if(!q)return false;
+const asked=(text)=>text.slice(text.search(ASK)).replace(ASK,"").trim();
+// What the person is in, with a request or a pick from the block menu perhaps still to come.
+const unfinished=(id)=>{const t=doc()[id]?.text||"";return document.activeElement===nodes.get(id)?.p?.t&&(ASK.test(t)||/(^|\s)@(p|e|ex)?$/i.test(t)||!!menu?.slash);};
+function ask(id){const b=doc()[id];if(!b||b.type==="ask"||!ASK.test(b.text||""))return false;if(!asked(b.text))return false;const q=b.text.replace(ASK," ").replace(/\s+/g," ").trim();
  if(/^\s*@/.test(b.text)){act(B=>{B[id]={...B[id],type:"ask",text:q};},{mark:true});delete base[id];document.activeElement?.blur();pi.state.change(d=>readAt(d,id)).catch(warn);pi.send({action:"ask",block:id,text:q,page:outline()}).catch(e=>{act(B=>{if(B[id])B[id]={...B[id],type:"text",text:"@Pi "+q};},{mark:true});warn(e);});return true;}
- const i=b.text.search(ASK),keep=b.text.slice(0,i).trim(),said=b.text.slice(i).replace(ASK,"").trim();act(B=>{B[id].text=keep;},{mark:true});if(same(content(base[id]),content(S["b:"+id])))delete base[id];say(id,said);return true;}
+ const i=b.text.search(ASK),keep=b.text.slice(0,i).trim(),said=asked(b.text);act(B=>{B[id].text=keep;},{mark:true});delete base[id];say(id,said).then(ok=>{if(!ok)act(B=>{if(B[id]&&B[id].text===keep)B[id].text=b.text;},{mark:true});});return true;}
 // Comments: each is a thread of its own on its block. A message's "t" is its thread's first message; "tr:" + thread is when it was resolved, and any later message opens it again.
-function threadsOf(id){const by=new Map();let old=null;for(const m of Object.keys(S).filter(k=>k.startsWith("m:")&&S[k]&&S[k].block===id).map(k=>({...S[k],id:k.slice(2)})).sort((a,b)=>a.at-b.at)){const t=m.t||(old=old||m.id);if(!by.has(t))by.set(t,{id:t,msgs:[]});by.get(t).msgs.push(m);}
- return [...by.values()].map(t=>({...t,resolved:(S["tr:"+t.id]||0)>=t.msgs.at(-1).at}));}
+const threadsOf=(id)=>comments.threadsOf(S,me,id);
 const openOf=(id)=>threadsOf(id).filter(t=>!t.resolved),thread=(id)=>openOf(id).flatMap(t=>t.msgs);
 // Resolving the last open thread closes the block's comments, unless something typed there isn't sent.
-const resolve=(t)=>{const id=openT,end=!!id&&!openOf(id).some(x=>x.id!==t)&&!(card&&card.in.value.trim())&&!(drafts.get("new:"+id)||"").trim(),had=!!card&&card.contains(document.activeElement);if(focusTh===t)focusTh=null;
- if(end){openT=null;note="Resolved. Click the chat icon on that block to see it again.";}pi.state.change(d=>{d["tr:"+t]=Date.now();}).catch(warn);render();if(end&&had)nodes.get(id)?.p.cm.focus({preventScroll:true});},reopen=(t)=>{focusTh=t;pi.state.change(d=>{d["tr:"+t]=0;}).catch(warn);};
+const resolve=(t)=>{const id=openT,end=!!id&&!openOf(id).some(x=>x.id!==t)&&!(card&&card.in.value.trim())&&!(drafts.get(comments.wordsKey(id,null))||"").trim(),had=!!card&&card.contains(document.activeElement);if(focusTh===t)focusTh=null;
+ if(end){openT=null;note="Resolved. Click the chat icon on that block to see it again.";}pi.state.change(d=>{comments.act(d,me,myName,{do:"resolve",thread:t});}).catch(warn);render();if(end&&had)nodes.get(id)?.p.cm.focus({preventScroll:true});},reopen=(t)=>{focusTh=t;pi.state.change(d=>{comments.act(d,me,myName,{do:"reopen",thread:t});}).catch(warn);};
 // Which thread is open for reply in the open block's comments; none: the box writes a new comment.
 let focusTh=null,focusOf=null;const drafts=new Map();
-const pick=(id)=>{const l=openOf(id);return (l.find(unreadIn)||l.at(-1))?.id||null;};
-const openTh=(t)=>{focusTh=t;render();card.in.focus({preventScroll:true});card.row.scrollIntoView({block:"nearest"});seenSoon();};
+const pick=(id)=>known()?comments.toOpen(S,me,id):openOf(id).at(-1)?.id||null;
+const openTh=(t)=>{focusTh=t;render();card.in.focus({preventScroll:true});card.in.parentElement.scrollIntoView({block:"nearest"});seenSoon();};
 // Unread, for each person: others' messages in a thread later than the last one that was on their screen ("rd:" + person + thread), counted from when they first opened the page ("in:" + person).
-let me=null,myName="";const known=()=>!pi.presence||!!me,rk=(t)=>"rd:"+(me?me+":":"")+t,readTo=(t)=>Math.max(S[rk(t)]||0,me&&S["in:"+me]||0);
+let me=null,myName="";const known=()=>!pi.presence||!!me,readTo=(t)=>comments.readTo(S,me,t);
 const mine=(x)=>x.who!=="pi"&&(!x.person||!me||x.person===me),nameOf=(x)=>x.who==="pi"?"Pi":mine(x)?"You":x.name||"Someone";
-const unreadIn=(t)=>known()?t.msgs.filter(x=>!mine(x)&&x.at>readTo(t.id)).length:0,unread=(id)=>openOf(id).reduce((n,t)=>n+unreadIn(t),0);
-function who(x){const b=el("b",(x.who==="pi"?"p":"y")+(mine(x)?" vh":""),nameOf(x));b.append(el("span","vh",": "));return b;}
-// The receipt under your newest message: "sn:" + thread is when Pi last picked it up; a reply with done says the change is made.
-function receipt(t,x){const next=t.msgs.filter(y=>y.who==="pi"&&y.at>x.at),d=next.find(y=>y.done);if(d){const m=Math.round((d.at-x.at)/60000);return "Done in "+(m<1?"under a minute":m<60?m+" min":Math.floor(m/60)+" h "+m%60+" min");}return next.length||(S["sn:"+t.id]||0)>=x.at?"Seen":"Sent";}
+const unreadIn=(t)=>known()?comments.unread(S,me,t.msgs[0].block,t.id):0,unread=(id)=>openOf(id).reduce((n,t)=>n+unreadIn(t),0);
 let since=0,sinceOf=null,readT=0;
-function seen(){if(auto||!known()||!openT||document.hidden||!card||!card.isConnected)return;const now={};for(const t of threadsOf(openT)){const m=t.msgs.filter(x=>!mine(x)).at(-1);if(!m||m.at<=readTo(t.id))continue;const p=card.list.querySelector('[data-m="'+CSS.escape(m.id)+'"]');if(!p)continue;
-  const q=p.getBoundingClientRect();if(q.height&&q.top<=innerHeight-12&&q.bottom>=50)now[rk(t.id)]=m.at;}if(Object.keys(now).length)pi.state.change(d=>{Object.assign(d,now);}).catch(warn);}
+function seen(){if(auto||!known()||!openT||document.hidden||!card||!card.isConnected)return;const now=[];for(const t of threadsOf(openT)){const m=t.msgs.filter(x=>!mine(x)).at(-1);if(!m||m.at<=readTo(t.id))continue;const p=card.message(m.id);if(!p)continue;
+  const q=p.getBoundingClientRect();if(q.height&&q.top<=innerHeight-12&&q.bottom>=50)now.push({do:"read",thread:t.id,message:m.id});}if(now.length)pi.state.change(d=>{for(const x of now)comments.act(d,me,myName,x);}).catch(warn);}
 const seenSoon=()=>{clearTimeout(readT);readT=setTimeout(seen,500);};
 addEventListener("scroll",seenSoon,{passive:true});addEventListener("resize",seenSoon);document.addEventListener("visibilitychange",seenSoon);
 // Pi's newest comment opens by itself, unread until the person clicks or types in it ("auto": the block opened so).
@@ -263,9 +260,9 @@ const collapse=(id,a)=>{if(openT===id&&!drag)steady(a,()=>{openT=null;render();}
 addEventListener("pointerdown",(e)=>{pressing=true;outT=openT&&card&&!card.contains(e.target)&&!e.target.closest?.("#menu,#news,.cm,.bub,.dr")?openT:null;},true);
 for(const n of ["pointerup","pointercancel"])addEventListener(n,(e)=>{const id=outT,a=e.target.closest?.(".b");outT=null;setTimeout(()=>{pressing=false;if(id)collapse(id,a);},30);},true);
 addEventListener("focusout",(e)=>{const to=e.relatedTarget,id=openT;if(!id||!card||pressing||rendering||!to||!card.contains(e.target)||card.contains(to))return;setTimeout(()=>{if(!card.contains(document.activeElement))collapse(id,document.activeElement?.closest?.(".b"));},0);});
-const unsent=(k)=>!!((card&&card.key===k?card.in.value:drafts.get(k))||"").trim(),draftIn=(id)=>unsent("new:"+id)?"new:"+id:threadsOf(id).find(t=>unsent(t.id))?.id||null;
+const draftIn=(id)=>{const d=new Map(drafts);if(card&&card.key)d.set(card.key,card.in.value);return comments.wordsOn(S,me,d,id);};
 const told=(t)=>t.msgs.map(x=>(x.who==="pi"?"pi":mine(x)?"you":nameOf(x))+": "+x.text);
-async function say(id,text,to){const m=newId(),t=to||m,was=S["tr:"+t]||0;openT=focusOf=id;focusTh=t;since=Date.now();sinceOf=t;try{await pi.state.change(d=>{d["m:"+m]={block:id,t,who:"you",...(me?{person:me,name:myName}:{}),text,at:Date.now()};if(was)d["tr:"+t]=0;const z=to&&threadsOf(id).find(x=>x.id===t)?.msgs.filter(x=>!mine(x)).at(-1);if(z)d[rk(t)]=z.at;readAt(d,id);});
+async function say(id,text,to){const m=newId(),t=to||m,was=S["tr:"+t]||0;openT=focusOf=id;focusTh=t;since=Date.now();sinceOf=t;try{await pi.state.change(d=>{comments.act(d,me,myName,to?{do:"reply",thread:t,message:m,text}:{do:"add",block:id,thread:t,message:m,text});readAt(d,id);});
  try{const l=threadsOf(id),cur=l.find(x=>x.id===t),rest=l.filter(x=>x!==cur);await pi.send({action:"comment",block:id,t,line:line(S["b:"+id]),text,thread:told(cur),...(rest.length?{otherThreads:rest.map(x=>({t:x.id,resolved:x.resolved,first:x.msgs[0].text.slice(0,120),messages:x.msgs.length}))}:{}),page:outline()});}catch(e){await pi.state.change(d=>{delete d["m:"+m];if(was)d["tr:"+t]=was;});if(!to)focusTh=null;throw e;}return true;}catch(e){warn(e);return false;}}
 // Caret.
 const caret=(t)=>{const s=getSelection();if(!s.rangeCount||!t.contains(s.anchorNode))return null;const r=s.getRangeAt(0),q=r.cloneRange();q.selectNodeContents(t);q.setEnd(r.startContainer,r.startOffset);return {at:q.toString().length,len:r.toString().length};};
@@ -280,7 +277,7 @@ function dress(id,e){const p=e.p,{ln,t,when,val,ck}=p,h=button("hd","⠿","Move 
  const tail=el("div","tail"),foot=el("div","foot");
  const cm=button("cm","","Comment",()=>{if(openT===id&&!thread(id).length){openT=null;render();return;}openT=id;render();card.in.focus();});cm.title="Comment";cm.innerHTML='<svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round" aria-hidden="true"><path d="M2.5 3h11v7.5H7.6L4.6 13v-2.5H2.5z"/></svg>';
  const rm=button("rm","×","Remove",()=>{flush();act(B=>takeBack(B,id),{mark:true});});ln.append(tail,rm,cm);e.prepend(h);e.append(foot);Object.assign(p,{h,tail,foot,cm,rm,sig:"",fsig:""});
- t.onpointerdown=t.onfocus=()=>finish(id);t.oninput=()=>input(id,t);t.onkeydown=(v)=>keys(v,id,t);t.onpaste=(v)=>paste(v,id,t);t.onblur=()=>{if(rendering||drag)return;setTimeout(()=>{if(document.activeElement===t||menu)return;tag(id);if(!ask(id))flush();if(mid)touch(false);},0);};
+ t.onpointerdown=t.onfocus=()=>finish(id);t.oninput=()=>input(id,t);t.onkeydown=(v)=>keys(v,id,t);t.onpaste=(v)=>paste(v,id,t);t.onblur=()=>{if(rendering||drag)return;setTimeout(()=>{if(document.activeElement===t||menu)return;tag(id);if(!ask(id))flush();if(mid||id in base)touch(false);},0);};
  ck.onchange=()=>act(B=>{B[id].done=ck.checked;});
  for(const [i,f] of [[when,(B,v)=>{const w=timeOf(v);if(v&&!w){note="Use a time like 14:00 or 2pm.";return;}B[id].when=w||"";}],[val,(B,v)=>{const n=readNum(v,B[id].unit);if(!n){note="Use a number, like 50 or 30 pages.";return;}B[id].value=n.value;if(n.unit===undefined||n.unit==="$")delete B[id].unit;else B[id].unit=n.unit;}]]){i.oninput=()=>{i.dirty=true;touch(true);};i.onblur=()=>{if(rendering||!i.dirty)return;i.dirty=false;const v=i.value.trim();setTimeout(()=>act(B=>{if(B[id])f(B,v);}),0);};i.onkeydown=(v)=>{if(v.key==="Enter"&&!v.isComposing){v.preventDefault();setCaret(t,1e9);}else if(v.key==="Escape"){i.dirty=false;render();}};}}
 function timeOf(v){const m=/^(\d{1,2})(?::?(\d{2}))?\s*(am|pm)?$/i.exec(v);if(!m)return null;let h=+m[1];const n=+(m[2]||0),a=(m[3]||"").toLowerCase();if(a==="pm"&&h<12)h+=12;if(a==="am"&&h===12)h=0;return h>23||n>59?null:String(h).padStart(2,"0")+":"+String(n).padStart(2,"0");}
@@ -293,7 +290,7 @@ function paint(e,id,b,B){const p=e.p,ty=b.type,name=b.text||"empty block";e.clas
  p.ck.checked=!!b.done;p.ck.setAttribute("aria-label","Done: "+name);if(!p.when.dirty)p.when.value=b.when||"";p.when.setAttribute("aria-label","Time for "+name);if(!p.val.dirty)p.val.value=money(b);p.val.setAttribute("aria-label","Amount for "+name);
  if(ty==="amount"){const l=kids(B,b.parent&&B[b.parent]?b.parent:null);let i=l.indexOf(id),j=i;while(i>0&&B[l[i-1]].type==="amount")i--;while(j<l.length-1&&B[l[j+1]].type==="amount")j++;const u=b.unit??"$",like=l.slice(i,j+1).filter(x=>(B[x].unit??"$")===u);p.track.style.visibility=u==="%"||like.length>1?"":"hidden";p.track.firstChild.style.width=Math.min(100,100*(b.value||0)/(u==="%"?100:Math.max(1,...like.map(x=>B[x].value||0))))+"%";}
  const pn=threadsOf(id).filter(t=>t.resolved).length;p.cm.setAttribute("aria-label","Comment on "+name+(pn?", "+pn+" resolved":""));p.cm.classList.toggle("had",pn>0);p.cm.title=pn?pn+" resolved":"Comment";p.cm.hidden=ty==="divider"||!b.text||thread(id).length>0;
- const n=thread(id).length,nu=unread(id),dr=openT!==id&&!!draftIn(id),sig=[n,nu,dr,b.pri||"",b.keep||"",b.keptBy||"",openT===id,ty==="ask"].join();if(sig!==p.sig){p.sig=sig;p.tail.replaceChildren();if(b.pri){const k=button("pri "+b.pri,PRI[b.pri],"",()=>{flush();openMenu(priItems(id),k.getBoundingClientRect(),{from:k,title:"Priority"});});k.setAttribute("aria-haspopup","menu");p.tail.append(k);}if(b.keep){const k=el("span","pin",(b.keep==="all"?"locked":"kept")+(b.keptBy==="pi"?" by Pi":""));k.title=b.keep==="all"?"Pi can't change, move or remove it":"Pi can change its value, not its words, and can't move or remove it";p.tail.append(k);}
+ const n=thread(id).length,nu=unread(id),dr=openT!==id&&draftIn(id)!==undefined,sig=[n,nu,dr,b.pri||"",b.keep||"",b.keptBy||"",openT===id,ty==="ask"].join();if(sig!==p.sig){p.sig=sig;p.tail.replaceChildren();if(b.pri){const k=button("pri "+b.pri,PRI[b.pri],"",()=>{flush();openMenu(priItems(id),k.getBoundingClientRect(),{from:k,title:"Priority"});});k.setAttribute("aria-haspopup","menu");p.tail.append(k);}if(b.keep){const k=el("span","pin",(b.keep==="all"?"locked":"kept")+(b.keptBy==="pi"?" by Pi":""));k.title=b.keep==="all"?"Pi can't change, move or remove it":"Pi can change its value, not its words, and can't move or remove it";p.tail.append(k);}
   if(dr)p.tail.append(button("dr","Draft","Unsent comment on "+name,()=>{openT=id;focusOf=null;render();card.in.focus({preventScroll:true});}));
   if(n){const u=button("bub"+(nu?" new":""),String(n),"Comments on "+name+(nu?", "+nu+" new":""),()=>{if(auto===id&&openT===id){touched();return;}openT=openT===id?null:id;render();});u.setAttribute("aria-expanded",String(openT===id));if(nu)u.append(el("span","cnt",nu>99?"99+":String(nu)));p.tail.append(u);}
   if(ty==="ask")p.tail.append(button("","Clear","Clear this question",()=>act(B=>{delete B[id];},{mark:true})));}
@@ -301,28 +298,11 @@ function paint(e,id,b,B){const p=e.p,ty=b.type,name=b.text||"empty block";e.clas
  const lt=light(b),ch=lt&&b.pi.kind==="changed";p.rm.hidden=!lt||ch;if(lt&&!ch)p.rm.setAttribute("aria-label","Remove: "+name);
  const ans=ty!=="ask"?"":threadsOf(id).some(t=>t.msgs.some(m=>m.who==="pi"))?"Pi answered in the comments.":!b.answered?"Pi is thinking…":Object.keys(S).some(k=>k.startsWith("b:"+id+"_a")&&S[k])?"Pi answered below.":"Answered.",fsig=JSON.stringify([b.pi||0,lt,ans]);if(fsig!==p.fsig){p.fsig=fsig;p.foot.replaceChildren();if(ch){p.foot.append(el("b","","Pi changed this"));if(b.pi.why)p.foot.append(el("span","",b.pi.why));p.foot.append(el("span","","Was: "+line(b.pi.was)),button("","Change back","Change back: "+name,()=>{flush();act(B=>takeBack(B,id),{mark:true});}));}
   else if(ty==="ask")p.foot.append(el("span","",ans));}p.foot.hidden=!p.foot.childNodes.length;}
-function put(box,list){const keep=new Set(list);for(const c of [...box.childNodes])if(!keep.has(c))c.remove();let r=box.firstChild;for(const e of list){if(r===e)r=r.nextSibling;else box.insertBefore(e,r);}}
 let card=null;
-const short=(x)=>x.replace(/\s+/g," ").trim().slice(0,140);
-function bubble(x,t,fresh){const p=el("p",mine(x)?"msg me":"msg");p.dataset.m=x.id;p.append(who(x),x.text);if(fresh)p.append(el("span","nw","New"));return p;}
-const rows=new Map();
-function threadRow(t){let e=rows.get(t.id);if(!e){e=el("div","th");e.dataset.t=t.id;e.body=el("div","talks");e.append(e.body);rows.set(t.id,e);}
- const on=focusTh===t.id,nu=t.resolved?0:unreadIn(t),first=t.msgs[0],my=t.msgs.filter(mine).at(-1),rec=my?receipt(t,my):"",sig=JSON.stringify([t,on,nu,rec,on?since:0,me]);e.classList.toggle("on",on);if(sig===e.sig)return e;e.sig=sig;const out=[];
- if(on){for(const x of t.msgs){out.push(bubble(x,t,!mine(x)&&x.at>since));if(x===my&&!t.resolved)out.push(el("p","dim rec",rec));}if(t.resolved){const s=el("div","side");s.append(el("span","dim","Resolved"),button("","Reopen","Reopen this thread",()=>reopen(t.id)));out.push(s);}}
- else if(t.resolved){const b=button("fold res","","Resolved: "+short(first.text),()=>openTh(t.id)),n=t.msgs.length-1;b.append(el("b","","Resolved")," · "+short(first.text));b.title=n?n+(n===1?" reply":" replies"):"";out.push(b);}
- else{const p=bubble(first,t,!mine(first)&&first.at>readTo(t.id)&&known());p.classList.add("go");p.onclick=()=>{if(!String(getSelection()))openTh(t.id);};out.push(p);const n=t.msgs.length-1,z=t.msgs.at(-1),s=el("div","side"+(mine(first)?" r":"")),b=button("fold","",n?"Open thread, "+n+(n===1?" reply: ":" replies: ")+short(first.text):"Reply: "+short(first.text),()=>openTh(t.id));
-  if(n)b.append(n+(n===1?" reply":" replies")+" · ",el("b","",nameOf(z)+": "),short(z.text));else b.append("Reply");if(nu&&n)s.append(el("span","nw",nu===1?"New":nu+" new"));s.append(b);if(rec)s.append(el("span","dim rec",rec));if(rec.startsWith("Done")&&z.who==="pi")s.append(button("","Resolve","Resolve: "+short(first.text),()=>resolve(t.id)));out.push(s);}
- e.body.replaceChildren(...out);return e;}
-function threadCard(B){if(!card){card=el("section","thread");card.addEventListener("click",touched,true);card.addEventListener("keydown",touched,true);card.head=el("p","dim");card.list=el("div","list");card.in=el("textarea");card.in.rows=1;card.in.maxLength=4000;
-  const go=async()=>{const v=card.in.value.trim(),k=card.key;if(!v)return;card.in.value="";drafts.delete(k);if(!await say(openT,v,focusTh)){if(card.key===k)card.in.value=v;else drafts.set(k,v);}};
-  card.in.onkeydown=(e)=>{if(e.isComposing)return;if(e.key==="Enter"&&!e.shiftKey){e.preventDefault();go();}else if(e.key==="Escape"){openT=null;render();}};
-  card.row=el("div","in");card.go=button("","Send","Send comment",go);card.done=button("","Resolve","Resolve this thread",()=>{resolve(focusTh);if(openT)card.in.focus({preventScroll:true});});card.row.append(card.in,card.go,card.done);
-  card.more=button("more","New comment","",()=>{focusTh=null;render();card.in.focus();});const top=el("div","top");top.append(card.head,button("shut","×","Close comments",()=>{openT=null;render();}));card.append(top,card.list,card.more);}
- const ts=threadsOf(openT);if(focusOf!==openT){focusOf=openT;const dk=draftIn(openT);focusTh=dk?dk.startsWith("new:")?null:dk:pick(openT);}if(focusTh&&!ts.some(t=>t.id===focusTh))focusTh=null;const cur=ts.find(t=>t.id===focusTh),key=focusTh||"new:"+openT;if(sinceOf!==key){sinceOf=key;since=focusTh?readTo(focusTh):0;}
- card.head.textContent="About: "+(B[openT].text||"this block");put(card.list,ts.map(threadRow));card.list.classList.toggle("some",!!cur);for(const k of [...rows.keys()])if(!ts.some(t=>t.id===k))rows.delete(k);
- const box=cur?rows.get(cur.id):card;if(card.row.parentNode!==box){const had=document.activeElement===card.in;box.append(card.row);if(had)card.in.focus({preventScroll:true});}
- if(card.key!==key){if(card.key)drafts.set(card.key,card.in.value);card.in.value=drafts.get(key)||"";drafts.delete(key);card.key=key;}
- const hint=!cur?"New comment":cur.resolved?"Reply and reopen":"Reply";card.in.placeholder=hint;card.in.setAttribute("aria-label",hint);card.go.textContent=cur&&cur.resolved?"Reply and reopen":"Send";card.done.hidden=!cur||cur.resolved;card.more.hidden=!cur;return card;}
+async function go(){const v=card.in.value.trim(),k=card.key;if(!v)return;card.in.value="";drafts.delete(k);if(!await say(openT,v,focusTh)){if(card.key===k)card.in.value=v;else drafts.set(k,v);}}
+function threadCard(B){if(!card)card=new comments.Card({open:openTh,fresh:()=>{focusTh=null;render();card.in.focus();},send:go,resolve:(t)=>{const here=t===focusTh;resolve(t);if(here&&openT)card.in.focus({preventScroll:true});},reopen,close:()=>{openT=null;render();},touched});
+ if(focusOf!==openT){focusOf=openT;const at=draftIn(openT);focusTh=at===undefined?pick(openT):at;}if(focusTh&&!threadsOf(openT).some(t=>t.id===focusTh))focusTh=null;const key=focusTh||"new:"+openT;if(sinceOf!==key){sinceOf=key;since=focusTh?readTo(focusTh):0;}
+ card.show({saved:S,me,known:known(),agent:"Pi",block:openT,about:B[openT].text||"",open:focusTh,since},drafts);return card.el;}
 function render(){if(drag){stale=true;return;}rendering=true;const B=doc();if(openT&&!B[openT])openT=null;if(!openT)sinceOf=focusOf=null;if(auto!==openT)auto=null;
  // What this page puts between the blocks: the open comments, a line where Pi removed one, and a round's summary.
  const beside=[];if(openT)beside.push({element:threadCard(B),after:topOf(B,openT)});
@@ -358,7 +338,7 @@ function step(id,d){act(B=>{const p=B[id].parent&&B[B[id].parent]?B[id].parent:n
 function openMenu(items,rect,opt={}){menu={items,at:0,...opt};const m=$("menu");m.replaceChildren();if(opt.title)m.append(el("div","dim",opt.title));menu.els=items.map(([t,run],i)=>{const b=button("",t,"",()=>{closeMenu();run();});b.setAttribute("role","menuitem");b.tabIndex=-1;b.onpointerdown=(e)=>e.preventDefault();b.onpointermove=()=>{menu&&at(i);};m.append(b);return b;});m.hidden=false;
  m.style.left=Math.max(6,Math.min(rect.left,innerWidth-240))+scrollX+"px";const h=m.offsetHeight;m.style.top=(rect.bottom+h+8>innerHeight&&rect.top>h?rect.top-h-4:rect.bottom+4)+scrollY+"px";at(0);if(!opt.slash)menu.els[0]?.focus();}
 function at(i){menu.at=(i+menu.els.length)%menu.els.length;menu.els.forEach((b,j)=>b.classList.toggle("at",j===menu.at));if(!menu.slash)menu.els[menu.at].focus({preventScroll:true});menu.els[menu.at].scrollIntoView({block:"nearest"});}
-function closeMenu(){if(!menu)return;const f=menu.from;menu=null;$("menu").hidden=true;if(f){f.setAttribute("aria-expanded","false");if($("menu").contains(document.activeElement))f.focus({preventScroll:true});}}
+function closeMenu(){if(!menu)return;const f=menu.from;if(menu.slash)touch(true);menu=null;$("menu").hidden=true;if(f){f.setAttribute("aria-expanded","false");if($("menu").contains(document.activeElement))f.focus({preventScroll:true});}}
 function menuKeys(e){if(!menu)return false;if(e.key==="ArrowDown")at(menu.at+1);else if(e.key==="ArrowUp")at(menu.at-1);else if(e.key==="Enter")menu.els[menu.at].click();else if(e.key==="Escape")closeMenu();else return false;e.preventDefault();e.stopPropagation();return true;}
 $("menu").onkeydown=(e)=>{if(!menuKeys(e)&&e.key==="Tab")closeMenu();};
 function slash(id,t,q){const l=TYPES.filter(([k,n])=>(n+" "+k).toLowerCase().includes(q.toLowerCase()));if(!l.length)return closeMenu();openMenu(l.map(([k,n])=>[n,()=>{if(k==="divider"){const x=newId();act(B=>{B[id].text="";turn(B,id,k);B[x]={type:"text",text:"",...after(B,id)};},{focus:{id:x}});}else act(B=>{B[id].text="";turn(B,id,k);},{focus:k==="time"?{id,part:"when"}:{id}});}]),t.getBoundingClientRect(),{slash:true});}
@@ -382,10 +362,10 @@ function place(id,to){act(B=>{if(to.beside){const o=to.beside,g=newId(),a=g+"a",
 $("page").onclick=(e)=>{const c=e.target;if(c!==$("page")&&!c.classList.contains("col"))return;const p=c===$("page")?null:c.dataset.id,B=doc(),l=kids(B,p),z=l.at(-1);if(z&&e.clientY<nodes.get(z).getBoundingClientRect().bottom)return;if(z&&B[z].type==="text"&&!B[z].text){setCaret(nodes.get(z).p.t,0);return;}const n=newId();act(B=>{B[n]={type:"text",text:"",parent:p,pos:posAt(B,p,l.length)};},{focus:{id:n}});};
 addEventListener("compositionstart",()=>{composing=true;});addEventListener("compositionend",()=>{composing=false;});
 addEventListener("keydown",(e)=>{if((e.metaKey||e.ctrlKey)&&e.key.toLowerCase()==="z"&&!e.defaultPrevented&&!/INPUT/.test(document.activeElement?.tagName||"")){e.preventDefault();e.shiftKey?redo():undo();}});
-$("fresh").onclick=()=>{flush();act(B=>{for(const id of Object.keys(B))if(!B[id].keep&&!LAY.has(B[id].type))delete B[id];},{mark:true});note="Cleared everything that isn't kept. Press Cmd+Z or Ctrl+Z to bring it back.";status();};
-$("pause").onclick=()=>{const v=!S.paused;base={};moved.clear();pi.state.change(d=>{d.paused=v;}).catch(warn);};
+$("fresh").onclick=()=>{flush();act(B=>{for(const id of Object.keys(B))if(!B[id].keep&&!LAY.has(B[id].type))delete B[id];},{sweep:true});note="Cleared everything that isn't kept. Press Cmd+Z or Ctrl+Z to bring it back.";status();};
+$("pause").onclick=()=>{const v=!S.paused;base={};moved.clear();swept.clear();pi.state.change(d=>{d.paused=v;}).catch(warn);};
 if(pi.presence)pi.presence.watch((people)=>{const p=people.find(x=>x.me);if(!p||!p.person||p.person===me)return;me=p.person;myName=p.name||"";pi.state.get().then(s=>{if(s["in:"+me]===undefined)return pi.state.change(d=>{d["in:"+me]=Date.now();});}).catch(warn);sinceOf=null;render();});
 // A page nobody has used yet starts with a title and one line, the cursor in the title. Fixed ids: two people opening it at once make one start.
 function begin(s){if(s.begun||Object.keys(s).some(k=>/^[bg]:/.test(k)&&s[k]))return;want={id:"title"};pi.state.change(d=>{if(d.begun||Object.keys(d).some(k=>/^[bg]:/.test(k)&&d[k]))return;d.begun=true;d["b:title"]={type:"h1",text:"",parent:null,pos:0};d["b:first"]={type:"text",text:"",parent:null,pos:1024};}).catch(warn);}
-pi.state.watch((s)=>{const prev=S;S=s;arrive(prev,s);hear(prev,s);render();autoOpen();begin(s);});
+pi.state.watch((s)=>{const prev=S;S=s;if(!prev.paused!==!s.paused){base={};moved.clear();swept.clear();}arrive(prev,s);hear(prev,s);render();autoOpen();begin(s);});
 </script></body></html>

@@ -97,12 +97,16 @@
         // Bundled by path for the demo's page (demo/editor-server.ts).
         "demo/drawn-page.ts",
         "demo/long-table.ts",
+        "demo/live-document.ts",
         "editor/blocks.ts",
         "editor/exo-on-surface.ts",
         "editor/surface-editor.ts",
         "test/**/*.test.ts",
         "test/react-screen/{server.ts,web.tsx}",
-        "test/a2ui-screen/web.tsx"
+        "test/a2ui-screen/web.tsx",
+        "test/beside/server.ts",
+        "test/page/web.tsx",
+        "test/crash-child.ts"
       ],
       "project": [
         "**/*.ts",

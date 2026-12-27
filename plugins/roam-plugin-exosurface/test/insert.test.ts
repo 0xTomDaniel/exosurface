@@ -45,10 +45,11 @@ void it("rule: Exo and a person insert one of every kind with its words by the s
 
 void it("rule: a table with three rows is one operation at one revision, taken once; a bad last row leaves nothing of it", async () => {
   const { surface, mine, exo } = await surfaceFor();
+  const before = storedRows(server.dataDir, surface);
   const bad = await exo.act(...table("costs", { cost: { time: "9:00" } }));
   assert.deepEqual([bad.ok ? "taken" : bad.code, bad.revision], ["invalid", 0]);
   assert.match(bad.ok ? "" : bad.say, /costs-3/);
-  assert.deepEqual([...storedRows(server.dataDir, surface).keys()], []);
+  assert.deepEqual(storedRows(server.dataDir, surface), before);
   assert.deepEqual(await exo.operate("costs", ...table("costs")), { ok: true, revision: 1, repeated: false });
   const saved = storedRows(server.dataDir, surface);
   assert.deepEqual(await exo.operate("costs", ...table("costs")), { ok: true, revision: 1, repeated: true });
@@ -104,7 +105,7 @@ void it("rule: Exo may not insert inside a kept block, however deep, and may und
 
 void it("rule: Exo names its round with every operation and a person never does", async () => {
   const { surface } = await surfaceFor();
-  for (const [who, by] of [[exoOf(surface), {}], [ann, { round: 1 }]] as const) {
+  for (const [who, by] of [[exoOf(surface), {}], [ann, { round: 1, page: "a page" }]] as const) {
     const { operate } = await (await server.client(who, context)).get(SurfaceDocument, { session: surface }, context);
     const outcome = await operate({ id: "one", seen: 0, ...by, edits: [insert("a", plain, { "": "x" })] }, context);
     assert.equal(outcome.ok ? "taken" : outcome.code, "invalid");
@@ -150,11 +151,32 @@ void it("rule: a person watching the surface never sees a new block without its 
   await inserting;
 });
 
-void it("rule: a large table and a long text go in as one operation", async () => {
-  const { mine, exo } = await surfaceFor();
-  const long = "word ".repeat(40_000);
-  const rows = Array.from({ length: 400 }, (_, n) => insert(`r${String(n)}`, { type: "item", text: true, value: { fields: {} } }, { "": `row ${String(n)}`, "cell:who": "Ann" }, "t"));
-  assert.deepEqual(await exo.act(...table("t"), ...rows, insert("long", plain, { "": long })), { ok: true, revision: 1, repeated: false });
-  assert.equal((await mine.read()).blocks.length, 405);
-  assert.deepEqual([await (await mine.text("r399")).words(), await (await mine.text("long")).words()], ["row 399", long]);
+const PARAGRAPH = "word ".repeat(100);
+
+void it("rule: a surface far past the older page's limits is inserted, changed, finished and read back whole, one call of Exo's", async () => {
+  const { surface, exo } = await surfaceFor();
+  const bullet: BlockBody = { type: "text", text: true, value: { as: "bullet" } };
+  const rows = Array.from({ length: 400 }, (_, n) => insert(`r${String(n)}`, { type: "item", text: true, value: { fields: {} } }, { "": `row ${String(n)}`, "cell:who": PARAGRAPH }, "t"));
+  const nested = Array.from({ length: 30 }, (_, n) => insert(`n${String(n)}`, bullet, { "": `level ${String(n)}` }, n === 0 ? null : `n${String(n - 1)}`));
+  const long = insert("long", plain, { "": "word ".repeat(40_000) });
+  const edits = [...table("t"), ...rows, ...nested, long];
+  assert.deepEqual(await exo.act(...edits), { ok: true, revision: 1, repeated: false });
+  assert.deepEqual(await exo.act({ do: "text", ref: "n29", old: "level 29", new: "the deepest" }, { do: "move", ref: "long", parent: "n29", before: null }), { ok: true, revision: 2, repeated: false });
+  // A table has no final form in a version yet (#424), so the change is finished without one.
+  assert.deepEqual(await exo.finish("done"), { ok: true, revision: 2, repeated: false, version: null });
+  server = await server.restart(context);
+  const want = edits.map((edit) => (edit.block.ref === "n29" ? { ...edit, words: { "": "the deepest" } } : edit === long ? { ...edit, parent: "n29" } : edit));
+  assert.deepEqual(await whole(await clientOf(server, ann, surface)), asked({ kind: "exo", session: surface }, want));
+});
+
+void it("rule: plain lines past the older page's size, count and letters in one call also get their version, whole", async () => {
+  const { surface, exo } = await surfaceFor();
+  const lines = Array.from({ length: 300 }, (_, n) => insert(`l${String(n)}`, plain, { "": `${String(n)} ${PARAGRAPH}` }));
+  assert.ok((await exo.act(...lines)).ok);
+  const finished = await exo.finish("done");
+  assert.ok(finished.ok && finished.version !== null);
+  server = await server.restart(context);
+  const { messages } = (await (await clientOf(server, ann, surface)).version(finished.version)) as { messages: { updateComponents?: { components: { id: string; text?: string }[] } }[] };
+  const kept = messages.flatMap(({ updateComponents }) => updateComponents?.components ?? []).filter(({ id }) => id !== "root");
+  assert.deepEqual(kept.map(({ id, text }) => [id, text]), lines.map(({ block, words }) => [block.ref, words[""]]));
 });
