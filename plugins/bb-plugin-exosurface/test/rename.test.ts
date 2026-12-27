@@ -3,7 +3,7 @@
 // lands while Exo's naming call is in flight wins. Rendered sidebar (package.json bb.app) on the live entry points (server.ts
 // RPCs and events, host.ts bridge, the release owner, real Pi); fake at the boundaries: BB, OptChat and the models.
 import { required } from './required.ts';
-import { test, after } from 'node:test';
+import { test, after, type TestContext } from 'node:test';
 import assert from 'node:assert/strict';
 import { rmSync, readFileSync, readdirSync, existsSync, mkdirSync, writeFileSync, lstatSync, readlinkSync, realpathSync } from 'node:fs';
 import { join, dirname } from 'node:path';
@@ -125,10 +125,11 @@ void test('acceptance-rename: a surface renamed before its first turn keeps the 
   assert.equal(f.model.requests.length, asked);
 });
 
-void test('acceptance-rename: a rename landing while the naming call is in flight wins', async () => {
+void test('acceptance-rename: a rename landing while the naming call is in flight wins', async t => {
   f.model.state.reply = 'Exo name';
   const made = await newSurface();
   const asked = f.model.requests.length;
+  letGoAfter(t);
   f.model.state.hold = true;
   await turn(made, 'Sort out the garage');
   await until('the naming call in flight', () => f.model.requests.length > asked);
@@ -230,12 +231,16 @@ function namerFolder() {
   return undefined;
 }
 
+/** For a test that holds the model: however it ends, the next one finds a model that answers and no Pi of this namer. */
+function letGoAfter(t: TestContext) {
+  t.after(async () => { f.model.release(); await until('the namer\'s Pi gone', () => namerFolder() === undefined); });
+}
+
 void test('a namer Pi that exits leaving a lock in its agent folder does not hold up the next surface\'s start; that folder holds no copied credentials and is gone after the naming', async t => {
   f.model.state.reply = 'Garden shed';
   const made = await newSurface();
   const asked = f.model.requests.length;
-  // However this test ends, the next one finds a model that answers and no Pi of this namer.
-  t.after(async () => { f.model.release(); await until('the namer\'s Pi gone', () => namerFolder() === undefined); });
+  letGoAfter(t);
   f.model.state.hold = true;
   await turn(made, 'Clear out the garden shed');
   await until('the naming call in flight', () => f.model.requests.length > asked);
@@ -289,6 +294,7 @@ void test('an OAuth auth.json entry for the namer\'s provider (one Pi refreshes)
   writeFileSync(auth, oauth, { mode: 0o600 });
   writeFileSync(f.config, JSON.stringify({ ...JSON.parse(before.config), namer: { provider: 'anthropic', model: 'claude-haiku-5-5', thinking: 'low' } }));
   const folders = () => existsSync(namers) ? readdirSync(namers).length : 0, already = folders();
+  letGoAfter(t);
   try {
     for (const [reply, text] of [['Tool shed', 'Sort the tool shed'], ['Pantry', 'Stock the pantry']]) {
       f.model.state.reply = reply;
@@ -320,7 +326,7 @@ void test('an OAuth auth.json entry for the namer\'s provider (one Pi refreshes)
   }
 });
 
-void test('a primary models.json with a literal key for the namer\'s provider, literal headers at every level Pi reads them, comments and a BOM, and no auth.json entry: the surface is named; the running namer\'s models.json and auth.json are links, its models-store.json its own, no credential copied; nothing left behind and the primary files unchanged', async () => {
+void test('a primary models.json with a literal key for the namer\'s provider, literal headers at every level Pi reads them, comments and a BOM, and no auth.json entry: the surface is named; the running namer\'s models.json and auth.json are links, its models-store.json its own, no credential copied; nothing left behind and the primary files unchanged', async t => {
   const agent = join(f.home, 'pi-config'), models = join(agent, 'models.json'), auth = join(agent, 'auth.json');
   const before = { models: readFileSync(models, 'utf8'), auth: existsSync(auth) ? readFileSync(auth, 'utf8') : undefined };
   const openai = JSON.parse(before.models).providers.openai;
@@ -330,6 +336,7 @@ void test('a primary models.json with a literal key for the namer\'s provider, l
     models: [{ id: 'fixture-extra', name: 'Fixture extra', api: 'openai-responses', baseUrl: openai.baseUrl, headers: { 'x-literal': 'literal-model-header' } }],
     modelOverrides: { [SHIPPED.namer.id]: { headers: { 'x-literal': 'literal-override-header' } } } } } }, null, 1).replace(/\n}$/, ',\n}');
   writeFileSync(models, primaryModels); writeFileSync(auth, '{}', { mode: 0o600 });
+  letGoAfter(t);
   try {
     f.model.state.reply = 'Attic insulation';
     const made = await newSurface();

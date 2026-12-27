@@ -95,8 +95,9 @@ void test('after a second send on the same topic, the Exo block shows only the n
   assert.equal(count(pageText(), fridayWords), 1);
 });
 
-void test('a turn in which Exo says nothing leaves the Exo block empty', async () => {
+void test('a turn in which Exo says nothing leaves the Exo block empty', async t => {
   // Held until the block has been seen saying Exo is working, so the turn cannot end before the block shows it.
+  t.after(() => { f.release(f.setup.profile); }); // however this test ends, Exo's held turn does too
   await send('hold: quiet: only redraw the page');
   await until('the block to say Exo is working', () => reply()?.textContent === 'Reading your message');
   f.release(f.setup.profile);
