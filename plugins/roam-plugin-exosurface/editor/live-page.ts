@@ -25,6 +25,8 @@ export interface LivePageOptions {
    * which the host tells the person, and the page asks no more until the server tells it something. It never fails.
    */
   readonly ask: (since: number) => Promise<News | null | undefined>;
+  /** Whether the last question failed: the page may not show all there is. */
+  readonly behind: (is: boolean) => void;
   /**
    * Sends the edits of one act, made on revision `seen`, once the letters before it are saved. Answers the revision it is saved
    * in, null when it is refused, which the host tells the person, and undefined when this page will not hear. Undefined at
@@ -58,7 +60,7 @@ const FIRST_WAIT_MS = 500;
 const LONGEST_WAIT_MS = 30_000;
 const keyOf = (ref: Ref, slot: string) => `${ref} ${slot}`;
 
-export function openLivePage({ box, pressed, wanted, ask, act, notRead, typedEarly, movedIn, newRef }: LivePageOptions): LivePage {
+export function openLivePage({ box, pressed, wanted, ask, behind, act, notRead, typedEarly, movedIn, newRef }: LivePageOptions): LivePage {
   const copy = new SurfaceCopy();
   const texts = new Map<string, SharedText>();
   const typings = new Map<string, Typing>();
@@ -307,10 +309,12 @@ export function openLivePage({ box, pressed, wanted, ask, act, notRead, typedEar
         if (closed()) return;
         if (!news) {
           if (live !== asked) continue; // It was told something meanwhile.
+          behind(news === undefined);
           if (news === undefined) again = setTimeout(() => { void catchUp(); }, Math.min(LONGEST_WAIT_MS, FIRST_WAIT_MS * 2 ** failed++));
           return;
         }
         failed = 0;
+        behind(false);
         copy.take(news, since === 0 ? undefined : since);
         known = true;
         show();

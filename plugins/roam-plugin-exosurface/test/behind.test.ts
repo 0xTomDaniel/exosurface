@@ -22,10 +22,10 @@ after(async () => { if (skip === false) await browser.close(); });
 /** Opens a page that is told of revision 1 and never of anything else. `answers`: what its questions get, one by one, the last one for all later ones. */
 const opened = async (answers: readonly ("lost" | "refused" | "words")[]) => {
   await browser.open("about:blank");
-  await browser.evaluate(`document.head.append(Object.assign(document.createElement("script"), { textContent: ${JSON.stringify(script)} })); window.box = document.body.appendChild(document.createElement("div")); window.asked = []; window.out = 0; window.most = 0;
+  await browser.evaluate(`document.head.append(Object.assign(document.createElement("script"), { textContent: ${JSON.stringify(script)} })); window.box = document.body.appendChild(document.createElement("div")); window.asked = []; window.out = 0; window.most = 0; window.late = [];
     const answers = ${JSON.stringify(answers)}, by = { kind: "exo", session: "s" };
     const words = { revision: 1, order: ["b1"], gone: [], blocks: [{ ref: "b1", type: "text", value: { as: "plain" }, slots: [""], parent: null, priority: null, keep: null, author: by, changedBy: by, at: 1, changedBefore: null, moves: [], typed: 1, other: 1, words: { "": "pack bags" } }] };
-    window.page = live.openLivePage({ box, pressed() {}, wanted() {}, act() {}, notRead() {}, typedEarly() {}, movedIn(ref, use) { use(); }, newRef: () => crypto.randomUUID(),
+    window.page = live.openLivePage({ box, pressed() {}, wanted() {}, behind: (is) => { late.push(is); }, act() {}, notRead() {}, typedEarly() {}, movedIn(ref, use) { use(); }, newRef: () => crypto.randomUUID(),
       ask: async () => {
         const now = answers[Math.min(asked.length, answers.length - 1)];
         asked.push(performance.now());
@@ -44,6 +44,7 @@ void it("shows the words after a question that failed, though nothing more is wr
   await opened(["lost", "words"]);
   await browser.wait(`document.querySelector('.b[data-id="b1"] .txt')?.textContent === "pack bags"`);
   assert.equal((await asked()).length, 2);
+  assert.deepEqual(await browser.evaluate("late"), [true, false], "it says when it is behind");
 });
 
 void it("asks again after growing waits, one question at a time, at once when it is told something, and no more once closed", { skip }, async () => {

@@ -11,6 +11,7 @@ import { KeptLetters, useKeptText, useLetters } from "./editor/kept-text.tsx";
 import { type LivePage, openLivePage, type Wanted } from "./editor/live-page.ts";
 import type { NotRead, ValueEdit } from "./editor/values.ts";
 import type { Edit } from "./editor/writing.ts";
+import { Elsewhere, StatusLine } from "./editor/status-line.tsx";
 import { messages } from "./messages.ts";
 import { OwnPage, type OwnPlace } from "./own-page.tsx";
 
@@ -75,7 +76,7 @@ function useDelivery(session: SessionId, { page, lost }: OwnPlace, document: Doc
 }
 
 export function SurfaceOf({ session }: { readonly session: SessionId }) {
-  return <OwnPage session={session}>{(place) => (place.open === false ? <NotAvailable /> : <Opened session={session} place={place} />)}</OwnPage>;
+  return <OwnPage session={session}>{(place) => (place.open === false ? <Elsewhere claim={place.claim} /> : <Opened session={session} place={place} />)}</OwnPage>;
 }
 
 function Opened({ session, place }: { readonly session: SessionId; readonly place: OwnPlace }) {
@@ -142,6 +143,7 @@ function Page({ session, place, document, acts }: { readonly session: SessionId;
   const [said, setSaid] = useState<string>();
   /** Why the surface cannot be read. */
   const [unread, setUnread] = useState<string>();
+  const [behind, setBehind] = useState(false);
   const letters = useRef<Letters>(null);
   const { delivery, waiting } = useDelivery(session, place, document, acts, letters);
   const [box, setBox] = useState<HTMLDivElement | null>(null);
@@ -180,6 +182,7 @@ function Page({ session, place, document, acts }: { readonly session: SessionId;
     queueMicrotask(() => {
       if (left) return;
       opened = openLivePage({ box, pressed: (ref) => { press.current(ref); }, wanted: setWanted, ask: (since) => ask.current(since), act: (edits, seen) => act.current(edits, seen), newRef: uuidv7,
+        behind: setBehind,
         notRead: (what) => { notRead.current(what); },
         typedEarly: (ref, words) => { letters.current?.typedEarly(ref, words); },
         movedIn: (ref, use) => { if (letters.current) letters.current.movedIn(ref, use); else use(); },
@@ -210,11 +213,11 @@ function Page({ session, place, document, acts }: { readonly session: SessionId;
   const wrong = live.problem ?? unread ?? pressing.error ?? said ?? (waiting.some(({ kept }) => !kept) ? t("notKept") : undefined);
   return (
     <div className="exo-editor">
-      {wrong !== undefined && <ErrorLine text={wrong} />}
       <div ref={setBox} className="sheet" />
       <KeptLetters session={session} page={place.page} older={place.lost}>
         <GiveLetters into={letters} idle={delivery !== undefined && waiting.length === 0} />
         {page && wanted.flatMap(({ ref, slots }) => slots.map((slot) => <OpenText key={`${ref} ${slot}`} on={page} block={ref} slot={slot} />))}
+        <StatusLine waits={waiting.length > 0} behind={behind} wrong={wrong} />
       </KeptLetters>
     </div>
   );

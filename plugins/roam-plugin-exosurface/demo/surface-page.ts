@@ -51,6 +51,32 @@ const VALUES = `Object.fromEntries([...document.querySelectorAll(".sheet .b")].m
   const shown = (part) => { const it = one.querySelector(part); return it?.hidden === false ? it : undefined; };
   return [one.dataset.id, shown(".ck")?.checked ?? shown(".when")?.value ?? shown(".val")?.value ?? one.querySelector(".pane.sel h4")?.textContent];
 }))`;
+/** Gives the page: `lose` takes what it sends from now on; `cut` breaks its links, and no new one holds until `back`. */
+const LINK = `(() => {
+  const Real = WebSocket, { send } = Real.prototype, open = new Set();
+  window.lost = 0;
+  Real.prototype.send = function (...sent) { open.add(this); if (window.losing) window.lost++; else send.apply(this, sent); };
+  window.lose = () => { window.losing = true; };
+  window.cut = () => {
+    window.WebSocket = class extends EventTarget {
+      static CONNECTING = 0; static OPEN = 1; static CLOSING = 2; static CLOSED = 3;
+      readyState = 3;
+      constructor() { super(); setTimeout(() => { const closed = new CloseEvent("close", { code: 1006 }); this.onclose?.(closed); this.dispatchEvent(closed); }); }
+      send() {}
+      close() {}
+    };
+    for (const one of open) one.close();
+  };
+  window.back = () => { window.losing = false; window.WebSocket = Real; };
+})()`;
+
+export const breakable = (browser: Browser) => browser.evaluate(LINK);
+
+/** From now on what this page sends stays on its way, until `letGo`. */
+export const holdBack = (browser: Browser) =>
+  browser.evaluate(`(() => { const { send } = WebSocket.prototype; const late = []; WebSocket.prototype.send = function (...sent) { late.push([this, sent]); }; window.letGo = () => { WebSocket.prototype.send = send; for (const [one, sent] of late) send.apply(one, sent); }; })()`);
+export const letGo = (browser: Browser) => browser.evaluate("window.letGo()");
+
 /** The hands of the person at `browser`. */
 const handsOn = (browser: Browser) => {
   const part = (ref: string, which: string) => `document.querySelector('.b[data-id="${ref}"] ${which}')`;
@@ -106,8 +132,8 @@ const handsOn = (browser: Browser) => {
 };
 
 /** Starts it all, with `blocks` on the surface. */
-export async function openSurface(blocks: readonly Insert[], viewport: Viewport = DESKTOP) {
-  const page = await openPage({ plugins: [PLUGIN_FOLDER], as: owner, viewport }, context);
+export async function openSurface(blocks: readonly Insert[], viewport: Viewport = DESKTOP, plugins = PLUGIN_FOLDER) {
+  const page = await openPage({ plugins: [plugins], as: owner, viewport }, context);
   try {
     const { browser, server } = page;
     const session = await newSurface(server, page.as);
