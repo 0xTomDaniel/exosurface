@@ -82,6 +82,10 @@ export function exo({ messages }: ModelRequest): Answer {
   return { run: `return await tools.${TOOLS}__insert({ revision: 0, blocks: ${JSON.stringify(BLOCKS)} });` };
 }
 
+/** In the page: whether the field labelled `label` takes letters, which it does once its own text is open. */
+export const takesLetters = (label: string): string =>
+  `((one) => one !== undefined && one.disabled !== true && one.readOnly !== true && one.getAttribute('aria-readonly') !== 'true' && one.contentEditable !== 'false')(person.field(${JSON.stringify(label)}))`;
+
 /** How the page's parts look: a colour as its lightness, 0 to 1, but the button's own. */
 interface Look {
   readonly seen: boolean;
@@ -386,8 +390,7 @@ export async function openEstimate(colorScheme: "light" | "dark" = "light", scri
     return {
       fill: (label, text) => wait(`the field "${label}"`, async () => {
         const field = `person.field(${JSON.stringify(label)})`;
-        // It takes letters once its text is open.
-        await opened.browser.wait(`((one) => one !== undefined && one.disabled !== true && one.readOnly !== true && one.getAttribute('aria-readonly') !== 'true' && one.contentEditable !== 'false')(${field})`);
+        await opened.browser.wait(takesLetters(label));
         await opened.browser.evaluate(`${field}.focus()`);
         for (const type of ["rawKeyDown", "keyUp"])
           await opened.browser.call("Input.dispatchKeyEvent", { type, key: "End", code: "End", windowsVirtualKeyCode: 35 });

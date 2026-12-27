@@ -48,7 +48,7 @@ export async function clientOf(server: Pick<Server, "client">, who: PiRoamPrinci
   const host = await server.client(who, context);
   if (opens && who.kind === "person") await opened(host, session, page);
   const held = await host.get(SurfaceDocument, { session }, context);
-  const { operate, finish, version, live, read, changes, removed, round } = held;
+  const { operate, finish, endRound, version, live, read, changes, removed, round } = held;
   type Edits = Parameters<typeof operate>[0]["edits"];
   // Exo names its run with every operation, a person the page it comes from.
   const from = who.kind === "worker" ? {} : { page };
@@ -84,6 +84,9 @@ export async function clientOf(server: Pick<Server, "client">, who: PiRoamPrinci
     act: (...edits: Edits) => operate({ id: randomUUID(), seen: live.value.revision, ...by, edits }, context),
     operate: (id: string, ...edits: Edits) => operate({ id, seen: live.value.revision, ...by, edits }, context),
     finish: (id: string) => finish({ id, ...from }, context),
+    endRound: (round: number) => endRound({ round }, context),
+    /** Takes `edits` in a round of Exo's other than the one it names by itself. */
+    actIn: (round: number, ...edits: Edits) => operate({ id: randomUUID(), seen: live.value.revision, round, edits }, context),
     version: (id: string) => version({ id }, context),
     text: async (ref: string, slot = "") => textOf(await host.get(SurfaceWords, { session, ref, slot, page }, context), context),
   };

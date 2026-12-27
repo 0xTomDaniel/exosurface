@@ -8,6 +8,7 @@ import { SurfaceWords } from "../document-contract.ts";
 import type { BlockBody } from "../editor/blocks.ts";
 import { StoreObject } from "../surface-store.ts";
 import { callout, insert, plain } from "./every-kind.ts";
+import { readBack } from "./read-back.ts";
 import { storedRows } from "./stored.ts";
 import { clientOf, exoOf, newSurface, personAt, startServer } from "./support.ts";
 
@@ -90,7 +91,7 @@ void it("rule: the same operation or batch sent again changes nothing, also afte
   const id = finished.version;
   assert.deepEqual([finished.revision, finished.repeated], [3, false]);
   const version = await mine.version(id);
-  assert.match(JSON.stringify(version), /"id":"b1","component":"Text","text":"Pack the bags".*"id":"b2","component":"Text","text":"> Book taxi"/);
+  assert.deepEqual(readBack(version as { messages: unknown[] }).words, { "b1 ": "Pack the bags", "b2 ": "> Book taxi" });
   await typist.type("really ");
   const live = await mine.read();
 
