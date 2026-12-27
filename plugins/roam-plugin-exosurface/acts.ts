@@ -130,7 +130,7 @@ export function serveActs(host: ServerHost): Pick<Surfaces<unknown>, "forget"> {
        * Keeps an act with what its person finished before it: one version, one row, one turn, saved together or not at all.
        * Answers null, with nothing kept, when none of it is to be told.
        */
-      const keepFinished = async ({ page, ...by }: Act, { at = 0, finished = [] }: Finished, { refs: about, ask }: Asks, ctx: SaveCtx): Promise<Answer | null> => {
+      const keepFinished = async ({ page, ...by }: Act, { at = 0, finished = [] }: Finished, { refs: about, reads, ask }: Asks, ctx: SaveCtx): Promise<Answer | null> => {
         const act = { session, ...by };
         const isLook = act.kind === "edit";
         const refs = [...new Set(finished)];
@@ -157,7 +157,7 @@ export function serveActs(host: ServerHost): Pick<Surfaces<unknown>, "forget"> {
           if (!start.ok) return start;
           try {
             // A finish's id is one of its own among all of the person's: no operation of a page's is called so.
-            const done = await surfaces.finish({ session, id: `finished before ${act.cause}`, page }, () => mayEdit.value, ctx, async (tx, rows, _made, inSave) => {
+            const done = await surfaces.finish({ session, id: `finished before ${act.cause}`, page, ...(reads && { reads }) }, () => mayEdit.value, ctx, async (tx, rows, _made, inSave) => {
               const isOutrun = !isDeepStrictEqual(await rows.known.since(tx, session, refs), since) || (isLook && (await rows.pauses.standing(tx, session)));
               if (isOutrun) throw new Outrun();
               await rows.dispatches.keep(tx, act, async () => {
