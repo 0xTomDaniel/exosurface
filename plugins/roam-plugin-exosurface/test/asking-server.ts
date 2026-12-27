@@ -1,5 +1,6 @@
 // TEST ONLY: a caller that sends an act about blocks the way a finished change, a comment and a request will: what the turn
 // starts with, then the act's row in a save of the surface. It takes server.ts's place on a test server.
+// It serves no `SurfaceActs`: nobody hears how Exo's turns begin and end here, and they follow one another all the same.
 import { allow, constant, defineFacet, forbidden, method, nullable, obj, arr, Server, SessionId, str } from "@earendil-works/pi-roam/v1";
 import { mayLive } from "../access.ts";
 import { type Dispatch, dispatchesOf, serveDispatch } from "../dispatch.ts";
