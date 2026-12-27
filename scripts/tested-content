@@ -1,0 +1,78 @@
+#!/usr/bin/env bash
+# The content a CI run is known by, and the earlier green run of the same content (#512). The content is a commit's
+# git tree without the files docs/specs/*.status.json: every other path, mode and blob, no name, author or message.
+# Usage: scripts/tested-content REV      prints the content of a commit
+# For .github/workflows/ci.yml, on the commit checked out; needs git, jq and gh, no installed tool:
+#        scripts/tested-content --taken  prints the link of an earlier run that tested this content whole and green;
+#                                        any doubt or error: exit 1, nothing printed, the reason on stderr
+#        scripts/tested-content --record prints the name of the artifact by which a green run records this content;
+#                                        exit 1 in a run that is not ci.yml's own (branch.yml calls it, for one part)
+#        scripts/tested-content --strip  removes from the checkout what the content leaves out, so that a gate step
+#                                        that opens such a file fails, and a green run is proof of the content alone
+set -euo pipefail
+workflow=.github/workflows/ci.yml
+left_out='^100644 blob [0-9a-f]+'$'\t''docs/specs/[^/]+\.status\.json$'
+
+no() { echo "tested-content: $*" >&2; return 1; }
+listing() { git -c core.quotePath=true ls-tree -r --full-tree "$1"; }
+content() { # COMMIT
+  local all
+  all=$(listing "$1") || return 1
+  { grep -vE "$left_out" || [[ $? == 1 ]]; } <<<"$all" | git hash-object --stdin
+}
+own_run() { [[ ${GITHUB_WORKFLOW_REF-} == "${GITHUB_REPOSITORY:?}/$workflow@"* ]] || no "not a run of $workflow of its own"; }
+api() { timeout 15 gh api "repos/$GITHUB_REPOSITORY/actions/$1" </dev/null || no "no answer: $1"; }
+
+# Whether run ID counts for COMMIT, which its record names. A record's name proves nothing, anyone can choose it: the
+# run must be this workflow's, here, ended green with every part, and COMMIT the one it checked out. Its content is
+# then this very workflow file and gate script too.
+counts() { # ID COMMIT CONTENT PARTS
+  local run jobs event head tested
+  run=$(api "runs/$1") || return 1
+  jq -e --argjson id "$1" --arg repo "$GITHUB_REPOSITORY" --arg path "$workflow" '.id == $id and .path == $path
+    and .repository.full_name == $repo and .head_repository.full_name == $repo
+    and .status == "completed" and .conclusion == "success"' <<<"$run" >/dev/null || no "run $1: not a green run of $workflow here" || return 1
+  jobs=$(api "runs/$1/jobs?per_page=100") || return 1
+  jq -e --argjson parts "$4" '[.jobs[].name] as $names | .total_count == ($names | length)
+    and all(.jobs[]; .conclusion == "success") and all($parts[]; "gate (\(.))" | IN($names[]))' <<<"$jobs" >/dev/null || no "run $1: not every part ran" || return 1
+  git fetch -q --no-tags --no-recurse-submodules origin "$2" </dev/null || no "run $1: no commit $2" || return 1
+  event=$(jq -r .event <<<"$run") head=$(jq -r .head_sha <<<"$run")
+  case $event in
+    push) tested=$2 ;;
+    # GitHub's merge of base and head; read raw, a shallow clone hides parents.
+    pull_request) tested=$(git cat-file commit "$2" | sed -n '/^$/q; s/^parent //p' | sed -n 2p) ;;
+    *) tested='' ;;
+  esac
+  [[ -n $tested && $tested == "$head" ]] || no "run $1: did not test $2" || return 1
+  [[ $(content "$2") == "$3" ]] || no "run $1: tested other content"
+}
+
+taken() {
+  local here parts found record id commit
+  own_run
+  here=$(content HEAD)
+  parts=$(plugins/bb-plugin-exosurface/scripts/check --parts)
+  found=$(api 'artifacts?per_page=100')
+  found=$(jq -r --arg name "tested-content-$here-" '.artifacts[]
+    | select((.name | startswith($name)) and .expired == false and .workflow_run.head_repository_id == .workflow_run.repository_id)
+    | "\(.workflow_run.id) \(.name | ltrimstr($name))"' <<<"$found") || no 'unreadable records'
+  mapfile -t found <<<"$found"
+  for record in "${found[@]}"; do
+    [[ $record =~ ^([0-9]+)\ ([0-9a-f]{40})$ ]] || continue
+    id=${BASH_REMATCH[1]} commit=${BASH_REMATCH[2]}
+    if counts "$id" "$commit" "$here" "$parts"; then
+      echo "${GITHUB_SERVER_URL:?}/$GITHUB_REPOSITORY/actions/runs/$id"
+      return
+    fi
+  done
+  no "no earlier green run of content $here"
+}
+
+cd "$(git rev-parse --show-toplevel)"
+case ${1-} in
+  --taken) taken ;;
+  --record) own_run; id=$(content HEAD); echo "tested-content-$id-$(git rev-parse HEAD)" ;;
+  --strip) listing HEAD | { grep -E "$left_out" || [[ $? == 1 ]]; } | cut -f2 | xargs -r -d '\n' rm -- ;;
+  '' | -*) sed -n '2,/^set /{/^#/s/^# \{0,1\}//p}' "$0" >&2; exit 2 ;;
+  *) commit=$(git rev-parse --verify --quiet "$1^{commit}") || no "no commit $1"; content "$commit" ;;
+esac
