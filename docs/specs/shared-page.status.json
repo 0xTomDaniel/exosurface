@@ -504,6 +504,30 @@
         "plugins/roam-plugin-exosurface/test/versions.test.ts",
         "plugins/roam-plugin-exosurface/test/live-version.test.ts"
       ]
+    },
+    "acceptance-safe-update": {
+      "status": "planned",
+      "pr": null
+    },
+    "acceptance-safe-device": {
+      "status": "planned",
+      "pr": null
+    },
+    "acceptance-safe-refused": {
+      "status": "planned",
+      "pr": null
+    },
+    "acceptance-safe-damage": {
+      "status": "planned",
+      "pr": null
+    },
+    "acceptance-safe-damage-told": {
+      "status": "planned",
+      "pr": null
+    },
+    "acceptance-safe-backup": {
+      "status": "planned",
+      "pr": null
     }
   }
 }
