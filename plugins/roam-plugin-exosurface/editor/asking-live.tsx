@@ -89,7 +89,8 @@ export function AskExo({ session, box, wordsOf, isNew, send, newId, asked, takeA
     const how = await end;
     // The next page that has the surface sends it.
     if (how.how === "unknown") return;
-    setAsks(({ words, sent }) => ({
+    setAsks(({ words, sent, ...was }) => ({
+      ...was,
       words: how.how === "refused" ? broughtTo(words, ask.block, ask.text) : words,
       sent: sent.filter(({ cause }) => cause !== ask.cause),
     }));

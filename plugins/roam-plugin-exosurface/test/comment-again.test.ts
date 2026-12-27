@@ -29,8 +29,9 @@ const turnsIn = (thread: string) => turnsOf(trip.model).filter((words) => (dataI
 /** What the model was given with its newest request, a text for each message. */
 const newest = (): readonly string[] => (trip.model.requests.at(-1)?.messages ?? []).filter(({ role }) => role !== "system").map((message) => JSON.stringify(message));
 const heldIn = (messages: readonly string[], words: string): number => messages.join("\n").split(words).length - 1;
-const endOf = async (cause: string) => {
-  for (const end = Date.now() + 30_000; Date.now() < end;) {
+/** How an act ended that the report still has. */
+const endOf = async (cause: string, within = 30_000) => {
+  for (const end = Date.now() + within; Date.now() < end;) {
     const act = await trip.server.host.root(async (ctx) => (await (await ctx.get(StoreObject, {})).acts.listed.page({ session }, 50, ctx)).items.find((one) => one.cause === cause), context);
     if (act?.end !== undefined) return act.end;
     await sleep(20);
@@ -74,6 +75,20 @@ void it("rule: a comment that failed twice is held once, and what came with it a
   assert.deepEqual([heldIn(last, "Please change it"), heldIn(last, "Fetch bags") > 0], [1, true]);
   assert.ok(last.some((words) => words.includes("exosurface__surfaces__tools__change")), "Exo's own change");
   assert.equal(last.filter((words) => words.includes("surface-changes")).length, 1);
+});
+
+void it("rule: a failed comment whose line was joined into another meanwhile is held once too when it is asked again, and its failure is cleared", async () => {
+  const [{ comment }, page] = [await actsOf(trip.ann), await clientOf(trip.server, trip.ann, session)];
+  const act = { page: "a page", message: "m-joined", text: "Ask on a joined line" };
+  trip.does.breaks = true;
+  assert.deepEqual(await comment({ ...act, cause: "before", on: { block: "line-1", thread: "joined" } }, context), { ok: true });
+  assert.equal(await endOf("before"), "broke");
+  trip.does.breaks = false;
+  assert.ok((await page.act({ do: "join", ref: "line-1", into: "line-0" })).ok);
+  assert.deepEqual(await comment({ ...act, cause: "joined", on: { thread: "joined" } }, context), { ok: true });
+  assert.equal(await endOf("joined"), "answered");
+  assert.equal(heldIn(newest(), "Ask on a joined line"), 1);
+  await assert.rejects(endOf("before", 100), /did not end/);
 });
 
 void it("rule: a try again wakes a worker that died in another person's turn: one answer, and the words held once", async () => {

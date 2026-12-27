@@ -2,7 +2,8 @@
 import assert from "node:assert/strict";
 import { after, before, it } from "node:test";
 import { setTimeout as sleep } from "node:timers/promises";
-import type { TestServer } from "@earendil-works/pi-roam/v1/testing";
+import { BACKGROUND_CONTEXT as context } from "@earendil-works/pi-roam/v1";
+import { type TestServer, thingsStore } from "@earendil-works/pi-roam/v1/testing";
 import { startSession } from "../demo/estimate.ts";
 import { changesIn } from "../demo/itinerary.ts";
 import { scriptedModel } from "../demo/scripted-model.ts";
@@ -38,6 +39,11 @@ async function open(alsoBob = false, isNew = false) {
   const his = alsoBob ? await screenOf(server, bob, session) : hers;
   return {
     exo, hers, his,
+    /** Gives Bob this role here. */
+    role: async (role: "editor" | "viewer") => {
+      const by = { kind: "person", person: ann.person } as const;
+      await (await thingsStore(server.host, context)).setRole({ workspace: session, party: { kind: "person", person: bob.person }, role, source: by, by }, context);
+    },
     /** Waits for the input to be so. */
     input: (wanted: Input) => hers.wait(`JSON.stringify(${INPUT}) === ${JSON.stringify(JSON.stringify(wanted))}`),
     /** What Exo was sent. */
@@ -343,6 +349,28 @@ void it("shared-page#acceptance-first-circle: on a new surface the circle is the
     await sleep(MET);
     await input(null);
     assert.deepEqual((await exo.read()).blocks, []);
+  } finally {
+    await close();
+  }
+});
+
+void it("shared-page#acceptance-first-circle: a refused first request leaves the surface new, and once it is closed the circle does not open again by itself", { skip }, async () => {
+  const { his, role, close } = await open(true, true);
+  try {
+    await his.click("Ask Exo");
+    await his.type("Plan");
+    await his.hold();
+    await his.enter();
+    await role("viewer");
+    await his.release();
+    await his.wait(`${INPUT}?.words === "Plan"`);
+    await his.wait(`document.querySelector(".foot [role=alert]") !== null`);
+    await his.escape();
+    await his.wait(`${INPUT} === null`);
+    await role("editor");
+    await his.wait(`document.querySelector(".sheet .txt[contenteditable=plaintext-only]") !== null`);
+    await sleep(MET);
+    assert.equal(await his.browser.evaluate(INPUT), null);
   } finally {
     await close();
   }
