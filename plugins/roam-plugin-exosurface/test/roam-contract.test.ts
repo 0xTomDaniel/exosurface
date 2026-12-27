@@ -8,7 +8,7 @@ import { it } from "node:test";
 import { BACKGROUND_CONTEXT as context, defineFacet, editor, plugin, viewer } from "@earendil-works/pi-roam/v1";
 import { documentSource, type TextStoreHandle, thingServer } from "@earendil-works/pi-roam/v1/server";
 import { kindServer } from "@earendil-works/pi-roam/v1/testing";
-import { runStep } from "../surface-text.ts";
+import { runStep, tellingWords, wordsAfter } from "../surface-text.ts";
 
 const probe = plugin("exosurface.contract-probe");
 const Line = probe.text("line");
@@ -122,8 +122,9 @@ void it("a source is told its thing and store alone; any name passes for a thing
   }
 });
 
-void it("what a step did is read from what it left in the log: it wrote words exactly when the text changed, also when a checkpoint took its row", async () => {
+void it("what a step did is read from what it left in the log: it wrote words exactly when the text changed, also when a checkpoint took its row, and answers the words it leaves", async () => {
   const steps: string[] = [];
+  let left = "";
   const Text = probe.textServer(Kind, Line, {
     source: ({ store }) => {
       const change: TextStoreHandle["change"] = (fn, ctx) =>
@@ -131,9 +132,10 @@ void it("what a step did is read from what it left in the log: it wrote words ex
           const { result, isNew, edited, wrote } = runStep(fn, log, snapshot);
           steps.push(isNew ? "start" : wrote ? "words" : edited ? "edit" : "other");
           if (wrote && !isNew && log.rows.length === 0) steps.push("(its row is gone)");
+          if (wrote && !isNew) left = wordsAfter(result);
           return result as ReturnType<typeof fn>;
         }, ctx);
-      return documentSource({ log: store.log, change });
+      return tellingWords(documentSource({ log: store.log, change }));
     },
   });
   const server = defineFacet((host) => { thingServer(host, Kind, { texts: [Text], implement: ({ thing, caller, self }) => Text.at(self, thing, caller).members }); });
@@ -149,7 +151,9 @@ void it("what a step did is read from what it left in the log: it wrote words ex
         const [before, from] = [await read(), steps.length];
         await use();
         const did = steps.slice(from);
-        assert.equal(did.includes("words") || did.includes("start"), (await read()) !== before, did.join());
+        const now = await read();
+        assert.equal(did.includes("words") || did.includes("start"), now !== before, did.join());
+        if (did.includes("words")) assert.ok(left === now, "the words its step left");
         return did;
       };
       assert.deepEqual(await during(() => Text.start(thing, "one two", ctx)), ["start"]);

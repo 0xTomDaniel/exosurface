@@ -1,9 +1,10 @@
 // A page that opens a surface and follows it, on Pi Roam's offline test server: what it holds is what a fresh read gives.
 import assert from "node:assert/strict";
 import { it } from "node:test";
-import { BACKGROUND_CONTEXT as context, until } from "@earendil-works/pi-roam/v1";
+import { BACKGROUND_CONTEXT as context, until, withAbortSignal } from "@earendil-works/pi-roam/v1";
 import { within } from "@earendil-works/pi-roam/v1/testing";
 import { insert, plain } from "./every-kind.ts";
+import { damage } from "./stored.ts";
 import { clientOf, exoOf, newSurface, personAt, startServer } from "./support.ts";
 
 type Client = Awaited<ReturnType<typeof clientOf>>;
@@ -94,6 +95,38 @@ void it("rule: a page that follows only with live and changes, asleep for part o
     }
     assert.ok(awake.spared > 0, "a line it has open needs no fetch");
     console.log(`${String(awake.spared)} looks fetched nothing, ${String(undone)} undos taken`);
+  } finally {
+    await server.close(context);
+  }
+});
+
+void it("rule: a read starts no text, and what changed is read without the blocks and the order that did not", async () => {
+  let server = await startServer();
+  try {
+    const ann = await personAt(server, "Ann");
+    const surface = await newSurface(server, ann);
+    const first = await clientOf(server, ann, surface);
+    assert.ok((await first.act(line("a", "one"), line("b", "two"), line("c", "three"))).ok);
+    assert.ok((await first.act({ do: "remove", ref: "c" })).ok);
+    await (await (await first.text("b")).typist()).type("> ");
+    const [whole, last] = [await first.read(), await first.changes(2)];
+    assert.deepEqual(whole.blocks.map(({ ref, words }) => [ref, words]), [["a", { "": "one" }], ["b", { "": "> two" }]]);
+    assert.deepEqual([last.revision, last.order, last.blocks, last.gone], [3, null, whole.blocks.slice(1), []]);
+
+    damage(server.dataDir, surface, "texts");
+    server = await server.restart(context);
+    const second = await clientOf(server, ann, surface);
+    assert.deepEqual([await second.read(), await second.changes(2)], [whole, last]);
+    const all = await second.changes(0);
+    assert.deepEqual([all.order, all.gone, all.blocks.length], [["a", "b"], ["c"], 2]);
+    const hurried = await clientOf(server, ann, surface, withAbortSignal(AbortSignal.timeout(500), context));
+    await assert.rejects(hurried.text("b"), "its text cannot start now");
+
+    damage(server.dataDir, surface, { left: "b" });
+    server = await server.restart(context);
+    const third = await clientOf(server, ann, surface);
+    assert.deepEqual(await third.changes(2), last);
+    await assert.rejects(third.read(), /cannot be read/, "a read of the whole does need them");
   } finally {
     await server.close(context);
   }
