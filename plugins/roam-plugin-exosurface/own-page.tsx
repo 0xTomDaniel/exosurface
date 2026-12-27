@@ -4,9 +4,6 @@ import { ErrorLine, NotAvailable, plugin, slotOf, useHeld, useHost, useMe } from
 import { type ReactNode, useState } from "react";
 import { SurfacePlace } from "./contract.ts";
 
-/** New each time the page is loaded, and in memory only: a duplicated tab copies what a tab stores. */
-export const PAGE = uuidv7();
-
 /** The browser's own id for its person. */
 const BrowserSlot = plugin("exosurface.surfaces").pageSlot<string>("browser", {
   initial: "",
@@ -15,10 +12,22 @@ const BrowserSlot = plugin("exosurface.surfaces").pageSlot<string>("browser", {
 /** Of every browser that can keep nothing: such pages of one person take turns. */
 const KEEPS_NOTHING = "keeps nothing";
 
-/** Shows `children` while this page has the surface, given the pages of this browser that lost it, oldest first. */
-export function OwnPage(props: { readonly session: SessionId; readonly children: (lost: readonly string[]) => ReactNode }) {
+/** This page's place on the surface, as what stands inside it is told. */
+export interface OwnPlace {
+  /** The page's id in every call: new for each claim, and in memory only, as a duplicated tab copies what a tab stores. */
+  readonly page: string;
+  /** Whether this page has the surface; null while its claim is not answered, and then nobody types yet. */
+  readonly open: boolean | null;
+  /** The pages of this browser that lost the surface, oldest first; undefined while the claim is not answered. */
+  readonly lost: readonly string[] | undefined;
+  /** Takes the surface back from the tab that has it, under a new page id: a page that lost its place never gets it again. */
+  readonly claim: () => void;
+}
+
+/** The one claim of what is shown inside it, and the one source of the page's id. */
+export function OwnPage(props: { readonly session: SessionId; readonly children: (place: OwnPlace) => ReactNode }) {
   // What a browser keeps, it keeps for a person: before that is known there is nothing to read.
-  return useMe() === undefined ? null : <Claiming {...props} />;
+  return useMe() === undefined ? null : <Claiming key={props.session} {...props} />;
 }
 
 function Claiming({ session, children }: Parameters<typeof OwnPage>[0]) {
@@ -27,10 +36,11 @@ function Claiming({ session, children }: Parameters<typeof OwnPage>[0]) {
     const slot = slotOf(host, BrowserSlot);
     return slot.set((known) => known || uuidv7()) ? slot.read() : KEEPS_NOTHING;
   });
-  const place = useHeld(SurfacePlace, { session, browser, page: PAGE }, ["open", "lost"]);
-  if (place.kind === "loading") return null;
+  const [page, setPage] = useState(uuidv7);
+  const place = useHeld(SurfacePlace, { session, browser, page }, ["open", "lost"]);
   if (place.kind === "failed") return <ErrorLine text={place.error} />;
-  if (place.kind === "unavailable" || place.held.data.open === false) return <NotAvailable />;
-  const { open, lost } = place.held.data;
-  return open === null || lost === null ? null : children(lost);
+  if (place.kind === "unavailable") return <NotAvailable />;
+  const { open, lost } = place.kind === "ready" ? place.held.data : { open: null, lost: null };
+  const answered = open !== null && lost !== null;
+  return children({ page, open: answered ? open : null, lost: answered ? lost : undefined, claim: () => { setPage(uuidv7()); } });
 }

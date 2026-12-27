@@ -14,17 +14,17 @@ import { SurfaceActs } from "./contract.ts";
 import { type Call, type Delivery, openDelivery, type Settled, WaitingActsSlot, type Waits } from "./deliver.ts";
 import { SurfaceDocument, SurfaceWords, Words } from "./document-contract.ts";
 import { messages } from "./messages.ts";
-import { OwnPage, PAGE } from "./own-page.tsx";
+import { OwnPage } from "./own-page.tsx";
 
 type Doc = Held<typeof SurfaceDocument, ["live"]>;
 type Block = Extract<Awaited<ReturnType<Doc["plain"]["read"]>>, { ok: true }>["blocks"][number];
 type Typing = Extract<ReturnType<typeof useCollabText>, { kind: "open" }>["session"];
 
 /** What a field's editor needs of the page it is on: whose words, and to be known while its typing is not yet saved. */
-const Fields = createContext<{ readonly session: SessionId; readonly typing: Set<Typing> } | null>(null);
+const Fields = createContext<{ readonly session: SessionId; readonly page: string; readonly typing: Set<Typing> } | null>(null);
 
-function Field({ session, typing, block, label }: { session: SessionId; typing: Set<Typing>; block: string; label: string }) {
-  const hold = useHeld(SurfaceWords, { session, ref: block, slot: "value", page: PAGE }, ["words"]);
+function Field({ session, page, typing, block, label }: { session: SessionId; page: string; typing: Set<Typing>; block: string; label: string }) {
+  const hold = useHeld(SurfaceWords, { session, ref: block, slot: "value", page }, ["words"]);
   const held = hold.kind === "ready" ? hold.held.plain : undefined;
   const text = useCollabText(Words, held, held);
   const open = text.kind === "open" ? text.session : undefined;
@@ -86,8 +86,8 @@ function components(blocks: readonly Block[]): object[] {
 }
 
 /** Follows one block's main words and says each new state of them. */
-function Follow({ session, block, onWords }: { session: SessionId; block: Block; onWords: (block: Block, words: string) => void }) {
-  const hold = useHeld(SurfaceWords, { session, ref: block.ref, slot: "", page: PAGE }, ["words"]);
+function Follow({ session, page, block, onWords }: { session: SessionId; page: string; block: Block; onWords: (block: Block, words: string) => void }) {
+  const hold = useHeld(SurfaceWords, { session, ref: block.ref, slot: "", page }, ["words"]);
   const held = hold.kind === "ready" ? hold.held.plain : undefined;
   const text = useCollabText(Words, held, undefined);
   const open = text.kind === "open" ? text.session : undefined;
@@ -107,7 +107,7 @@ type PressCalls = Readonly<{ press: Call<Readonly<{ cause: string; ref: string }
 const NOTHING: readonly Waits[] = [];
 
 /** Sends the page's presses, and first what `older` pages left, while the page shows the surface. */
-function useDelivery(session: SessionId, older: readonly string[], acts: Acts, typing: ReadonlySet<Typing>) {
+function useDelivery(session: SessionId, page: string, older: readonly string[], acts: Acts, typing: ReadonlySet<Typing>) {
   const host = useHost();
   const { plain } = acts;
   const [first] = useState(older);
@@ -121,30 +121,38 @@ function useDelivery(session: SessionId, older: readonly string[], acts: Acts, t
         return act;
       },
       // An older page's act too goes as this page's.
-      send: (act, ctx) => plain.press({ ...act, page: PAGE }, ctx),
+      send: (act, ctx) => plain.press({ ...act, page }, ctx),
     };
-    setDelivery(openDelivery<PressCalls>({ page: PAGE, older: first, recordOf: (page) => slotOf(host, WaitingActsSlot, `${session}:${page}`), calls: { press } }, context));
+    setDelivery(openDelivery<PressCalls>({ page, older: first, recordOf: (one) => slotOf(host, WaitingActsSlot, `${session}:${one}`), calls: { press } }, context));
     return () => { cancel(new Error("the surface is no longer shown")); };
-  }, [host, session, first, plain, typing]);
+  }, [host, session, page, first, plain, typing]);
   const waiting = useSyncExternalStore(delivery?.subscribe ?? (() => () => undefined), delivery?.waiting ?? (() => NOTHING));
   return { delivery, waiting };
 }
 
 export function SurfaceOf({ session }: { readonly session: SessionId }) {
-  return <OwnPage session={session}>{(lost) => <Opened session={session} older={lost} />}</OwnPage>;
+  return (
+    <OwnPage session={session}>
+      {({ page, open, lost }) => {
+        if (open === false) return <NotAvailable />;
+        // Of its own for each claim: the delivery of the page before ends before this one's takes over what it left.
+        return lost && <Opened key={page} session={session} page={page} older={lost} />;
+      }}
+    </OwnPage>
+  );
 }
 
-function Opened({ session, older }: { readonly session: SessionId; readonly older: readonly string[] }) {
+function Opened({ session, page, older }: { readonly session: SessionId; readonly page: string; readonly older: readonly string[] }) {
   const document = useHeld(SurfaceDocument, { session }, ["live"]);
   const acts = useHeld(SurfaceActs, { session }, []);
   for (const hold of [document, acts]) {
     if (hold.kind === "unavailable") return <NotAvailable />;
     if (hold.kind === "failed") return <ErrorLine text={hold.error} />;
   }
-  return document.kind === "ready" && acts.kind === "ready" ? <Page key={session} session={session} older={older} document={document.held} acts={acts.held} /> : null;
+  return document.kind === "ready" && acts.kind === "ready" ? <Page session={session} page={page} older={older} document={document.held} acts={acts.held} /> : null;
 }
 
-function Page({ session, older, document, acts }: { readonly session: SessionId; readonly older: readonly string[]; readonly document: Doc; readonly acts: Acts }) {
+function Page({ session, page, older, document, acts }: { readonly session: SessionId; readonly page: string; readonly older: readonly string[]; readonly document: Doc; readonly acts: Acts }) {
   const { t } = useMessages(messages);
   const { revision, problem } = document.data.live;
   const reading = useAction(document);
@@ -152,7 +160,7 @@ function Page({ session, older, document, acts }: { readonly session: SessionId;
   const [blocks, setBlocks] = useState<{ readonly revision: number; readonly all: readonly Block[] }>({ revision: 0, all: [] });
   const [said, setSaid] = useState<string>();
   const [typing] = useState(() => new Set<Typing>());
-  const { delivery, waiting } = useDelivery(session, older, acts, typing);
+  const { delivery, waiting } = useDelivery(session, page, older, acts, typing);
   const press = useRef<(ref: string) => void>(() => undefined);
   const [pages] = useState(() => {
     const made = new MessageProcessor(CATALOGS, ({ context }) => {
@@ -199,11 +207,11 @@ function Page({ session, older, document, acts }: { readonly session: SessionId;
     <div className="exo-canvas" inert={waiting.length > 0}>
       {wrong !== undefined && <ErrorLine text={wrong} />}
       {blocks.all.filter(({ slots }) => slots.includes("")).map((block) => (
-        <Follow key={block.ref} session={session} block={block} onWords={onWords} />
+        <Follow key={block.ref} session={session} page={page} block={block} onWords={onWords} />
       ))}
       {surface && blocks.revision > 0 && (
         <section data-surface={session} className="exo-generated">
-          <Fields.Provider value={{ session, typing }}>
+          <Fields.Provider value={{ session, page, typing }}>
             <MarkdownContext.Provider value={renderMarkdown}>
               <A2uiSurface surface={surface} />
             </MarkdownContext.Provider>
