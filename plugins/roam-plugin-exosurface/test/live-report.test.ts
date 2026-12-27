@@ -49,7 +49,7 @@ void it("rule: a look that failed says why, until a later one is over", { skip }
   });
   try {
     await changes(estimate, "6");
-    await says(estimate, "Exo stopped before it was done with this, because something went wrong. What it had changed is still on the surface. Try again.");
+    await says(estimate, "Exo stopped before it finished. What it already changed is still here. Try again.");
     await circle(estimate, "Exo is at rest");
     breaks = false;
     await changes(estimate, "0");
@@ -60,7 +60,7 @@ void it("rule: a look that failed says why, until a later one is over", { skip }
 });
 
 void it("rule: a refused act and one that failed are both told, the failed one still after a reload and until that button is pressed again", { skip }, async () => {
-  const [refused, failed] = ["You do not have the right to do this on this surface. Nothing was changed.", "Exo stopped before it was done with this, because something went wrong. What it had changed is still on the surface. Try again."];
+  const [refused, failed] = ["You do not have the right to do this on this surface. Nothing was changed.", "Exo stopped before it finished. What it already changed is still here. Try again."];
   let breaks = true;
   const estimate = await openEstimate("light", (request): Answer => (breaks && isPress(request) ? { refuse: "the model is out of order" } : exo(request)), notTheOwner);
   try {

@@ -5,7 +5,7 @@ import { allow, deny, forbidden, invalid, type SessionId } from "@earendil-works
 import type { Block, Surface } from "../roam-page-code/built/live-document.js";
 import { contextOf, sectionOf } from "../roam-page-code/built/live-sections.js";
 import { SurfaceActs } from "./contract.ts";
-import { type Dispatch, dispatchesOf, pressText, withData } from "./dispatch.ts";
+import { type Asked, type Dispatch, dispatchesOf, pressText, withData } from "./dispatch.ts";
 import type { CauseId } from "./editor/exo-on-surface.ts";
 import { changeEdits, found, insertEdits, reading, threadWritten } from "./exo-form.ts";
 import { changesOf, knownOf, withChanges } from "./finished.ts";
@@ -108,7 +108,7 @@ export function serveActs(host: ServerHost): Pick<Surfaces<unknown>, "forget"> {
         readonly refs: readonly string[];
         readonly reads?: (surface: Surface) => ReturnType<typeof offered>["reads"];
         /** What Exo is asked, in the save that keeps the act; throws why it is not. */
-        readonly ask: (now: SaveNow, tx: ServerTx, rows: ReturnType<typeof rowsOf>) => Promise<Pick<Dispatch, "ref" | "thread" | "text">>;
+        readonly ask: (now: SaveNow, tx: ServerTx, rows: ReturnType<typeof rowsOf>) => Promise<Asked>;
       }
       /** Keeps an act for Exo, once, with what every turn starts with. */
       const keep = async ({ page, ...act }: Act, { refs, reads, ask }: Asks, ctx: SaveCtx): Promise<Answer> => {
@@ -237,7 +237,7 @@ export function serveActs(host: ServerHost): Pick<Surfaces<unknown>, "forget"> {
                   // Thrown out of the save, so that the act for Exo is not kept either.
                   if (!taken.ok) throw new NoAct(taken.say);
                 }
-                return { ref, thread: on.thread, text: withData(text, "surface-thread", threadWritten(about?.thread.messages.filter((one) => one !== there) ?? [], others)) };
+                return { ref, thread: on.thread, ...(isAgain && { again: text }), text: withData(text, "surface-thread", threadWritten(about?.thread.messages.filter((one) => one !== there) ?? [], others)) };
               },
             }, ctx);
           }),

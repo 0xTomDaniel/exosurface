@@ -4,6 +4,7 @@
 // were kept, each once Pi Roam has accepted the one before.
 import {
   and,
+  arr,
   bool,
   type Context,
   type Ctx,
@@ -38,7 +39,7 @@ import {
 import { ServerRuntime } from "@earendil-works/pi-roam/v1/server";
 import { SessionControl } from "@earendil-works/pi-roam/v1/sessions";
 import { mayLive } from "./access.ts";
-import { ActEntry, type OpenAct, type Over } from "./contract.ts";
+import { ActEntry, ExoConversation, type OpenAct, type Over, Repeated } from "./contract.ts";
 import type { CauseId, CauseState } from "./editor/exo-on-surface.ts";
 import { surfacesPlugin } from "./plugin.ts";
 import type { ServerHost } from "./server-host.ts";
@@ -96,7 +97,11 @@ export type Reported = Static<typeof Reported>;
 /** What the plugin's other objects read live: the acts the report has, in the order they were kept. */
 export const ACTS = { acts: queries(Reported, { listed: obj({ session: SessionId }) }) };
 
-export const Dispatch = obj({ ...members, ...became });
+export const Dispatch = obj({
+  ...members, ...became,
+  /** The failed acts this one asks again, the oldest first. */
+  repeats: opt(arr(Repeated)),
+});
 export type Dispatch = Static<typeof Dispatch>;
 
 export const DispatchesV1 = surfacesPlugin.table("dispatches", {
@@ -105,8 +110,7 @@ export const DispatchesV1 = surfacesPlugin.table("dispatches", {
   key: ["session", "cause"],
   indexes: { by_place: ["session", "place"], by_waiting: ["session", "waiting", "place"] },
 });
-/** One row per act of a session. An act kept before version 2 is in the report from its next step on. */
-const Dispatches = evolveTable(DispatchesV1, (table) =>
+const DispatchesV2 = evolveTable(DispatchesV1, (table) =>
   table
     .add("begun", bool({ default: false }))
     .add("changed", bool({ default: false }))
@@ -114,6 +118,8 @@ const Dispatches = evolveTable(DispatchesV1, (table) =>
     .add("end", became.end)
     .add("listed", bool({ default: false }))
     .index("by_listed", ["session", "listed", "place", "cause"]));
+/** One row per act of a session. An act kept before version 2 is in the report from its next step on. */
+const Dispatches = evolveTable(DispatchesV2, (table) => table.add("repeats", opt(json(arr(Repeated), { version: 1 }))));
 
 const FAILED: ReadonlySet<End> = new Set<Failed>(["broke", "undelivered", "noAccess", "notStarted"]);
 export const isFailed = (end: End | undefined): end is Failed => end !== undefined && FAILED.has(end);
@@ -145,7 +151,11 @@ export function serveDispatch(host: ServerHost): void {
 }
 
 type Act = Pick<Dispatch, "session" | "cause" | "kind" | "person" | "name">;
-type Asked = Pick<Dispatch, "ref" | "thread" | "text">;
+/** `again`: the words `text` begins with, when the person asks once more what they asked before. */
+export type Asked = Pick<Dispatch, "ref" | "thread" | "text"> & { readonly again?: string };
+/** A failed act as one that asks its words again repeats it. Data holds no "<" (`withData`), so no value in it looks like a tag. */
+const repeated = ({ cause, text }: Dispatch, words: string): Repeated =>
+  ({ cause, changes: /\n<surface-changes>.*?<\/surface-changes>/s.exec(text.slice(words.length))?.[0] ?? "" });
 
 /** What a run gets of its call: all it uses. */
 type RunCtx = Context & Pick<Ctx, "get">;
@@ -223,13 +233,16 @@ export function dispatchesOf(self: RowStore) {
       if (known) return known;
       const acts = query(Dispatches).where((row) => eq(row.session, session)).orderBy((row) => row.place, "desc");
       const place = ((await tx.page(rows, acts, 1)).items[0]?.place ?? 0) + 1;
+      const { again, ...asked } = await ask();
+      const before = (await listed(tx, session)).filter((last) => last.kind !== "edit" && last.person === person && last.ref === asked.ref && last.thread === asked.thread);
+      const failed = again === undefined ? [] : before.filter(({ end, text }) => isFailed(end) && text.startsWith(`${again}\n<`));
+      const repeats = failed.flatMap((last) => [...(last.repeats ?? []), repeated(last, again ?? "")]);
       const row: Dispatch = {
-        session, cause, kind, operation: uuidv7(), person, name, ...(await ask()), savedAt: epochNow(), place, waiting: true,
+        session, cause, kind, operation: uuidv7(), person, name, ...asked, ...(repeats.length > 0 && { repeats }), savedAt: epochNow(), place, waiting: true,
         begun: false, changed: false, listed: true,
       };
       // Trying again is a new act: it clears what failed of the same person's, on the same block and thread.
-      for (const last of await listed(tx, session))
-        if (isCleared(last) && last.kind !== "edit" && last.person === person && last.ref === row.ref && last.thread === row.thread) unlist(tx, last);
+      for (const last of before) if (isCleared(last)) unlist(tx, last);
       tx.put(rows, row);
       tx.start(sending, { session }, { key: session });
       return row;
@@ -323,6 +336,8 @@ async function passOn(
         right.release();
       });
       if (given === "no") return { dropped: "noAccess" };
+      // Wakes the session's worker, so nothing that asks whether one runs may come after it.
+      if (row.repeats !== undefined) await takeBack(runtime, row.session, { cause: row.cause, acts: [...row.repeats] }, ctx);
       await start(runtime, row, ctx);
       return { acceptedAt: epochNow() };
     } catch (error) {
@@ -334,6 +349,11 @@ async function passOn(
     }
     await sleep(wait, ctx);
   }
+}
+
+/** Takes the words this act asks again out of Exo's conversation, before they come with it. Again, it changes nothing. */
+async function takeBack({ host }: Pick<ServerRuntime, "host">, session: SessionId, again: { cause: CauseId; acts: Repeated[] }, context: Context): Promise<void> {
+  await host.root(async (root) => { await (await root.get(ExoConversation, { session })).askedAgain(again, root); }, context);
 }
 
 /** Asks the session for the act's one turn, as the person who made it; a finished change is no message of theirs, so the plugin sends it. Asked again with the same row, it starts no other. */
