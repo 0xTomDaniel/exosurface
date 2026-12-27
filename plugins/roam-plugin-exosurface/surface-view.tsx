@@ -2,7 +2,9 @@
 // joins that to Pi Roam, and sends what a person presses. What a press sends is decided on the server: the page names the button alone.
 import { BACKGROUND_CONTEXT, isChordError, type SessionId, uuidv7, withCancel } from "@earendil-works/pi-roam/v1";
 import { ErrorLine, type Held, NotAvailable, slotOf, type StoredSlotValue, useAction, useHeld, useHost, useMessages } from "@earendil-works/pi-roam/v1/web";
+import { Markdown } from "@earendil-works/elanor-markdown/react";
 import { type RefObject, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
+import { createPortal } from "react-dom";
 import { SurfaceActs } from "./contract.ts";
 import { type Call, type Delivery, openDelivery, type Settled, WaitingActsSlot, type Waits } from "./deliver.ts";
 import { SurfaceDocument } from "./document-contract.ts";
@@ -11,6 +13,7 @@ import { CommentPlaces } from "./editor/comment-places.ts";
 import { KeptLetters, useKeptText, useLetters } from "./editor/kept-text.tsx";
 import { type LivePage, openLivePage, type Wanted } from "./editor/live-page.ts";
 import type { NotRead, ValueEdit } from "./editor/values.ts";
+import type { DiagramPlace } from "./editor/surface-drawing.tsx";
 import type { Edit } from "./editor/writing.ts";
 import { messages } from "./messages.ts";
 import { OwnPage, type OwnPlace } from "./own-page.tsx";
@@ -149,6 +152,7 @@ function Page({ session, place, document, acts }: { readonly session: SessionId;
   const [box, setBox] = useState<HTMLDivElement | null>(null);
   const [page, setPage] = useState<LivePage>();
   const [wanted, setWanted] = useState<readonly Wanted[]>([]);
+  const [diagrams, setDiagrams] = useState<ReadonlyMap<string, DiagramPlace>>(new Map());
   const press = useLatest((ref: Ref) => {
     const cause = uuidv7();
     if (delivery !== undefined) void pressing.run(async () => { setSaid(whyNot(await delivery.deliver("press", cause, { cause, ref }))); });
@@ -179,6 +183,9 @@ function Page({ session, place, document, acts }: { readonly session: SessionId;
         notRead: (what) => { notRead.current(what); },
         typedEarly: (ref, words) => { letters.current?.typedEarly(ref, words); },
         movedIn: (ref, use) => { if (letters.current) letters.current.movedIn(ref, use); else use(); },
+        diagram: (id, to) => {
+          setDiagrams((was) => new Map(to === null ? [...was].filter(([one]) => one !== id) : [...was, [id, to]]));
+        },
       });
       setPage(opened);
     });
@@ -213,12 +220,20 @@ function Page({ session, place, document, acts }: { readonly session: SessionId;
           await delivery?.allSettled();
           await letters.current?.allSaved();
         }} />
+      {/* Drawn from here: Pi Roam's diagram engine comes through its own React tree, which the drawing's root is not in. */}
+      {[...diagrams].map(([id, { place: into, source }]) => createPortal(<Markdown text={fenced(source)} />, into, id))}
       <KeptLetters session={session} page={place.page} older={place.lost}>
         <GiveLetters into={letters} idle={delivery !== undefined && waiting.length === 0} />
         {page && wanted.flatMap(({ ref, slots }) => slots.map((slot) => <OpenText key={`${ref} ${slot}`} on={page} block={ref} slot={slot} />))}
       </KeptLetters>
     </div>
   );
+}
+
+/** A Mermaid source as a block of Markdown, whatever backticks it holds. */
+function fenced(source: string): string {
+  const fence = "`".repeat(Math.max(3, ...[...source.matchAll(/`+/g)].map(([run]) => run.length + 1)));
+  return `${fence}mermaid\n${source}\n${fence}`;
 }
 
 /** Why the server did not take an act, for the person; undefined when it did. Throws the error it ended with. */

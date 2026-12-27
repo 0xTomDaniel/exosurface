@@ -18,6 +18,9 @@ import { changesOf, extended, idOf, messagesOf, pageOf, pathOf, refOf, type Surf
 interface Line {
   readonly type: string;
   readonly words: string;
+  /** A callout's, above its words. */
+  readonly title?: string;
+  readonly tone?: string;
   readonly done?: boolean;
   readonly when?: string;
   readonly amount?: { readonly value: number; readonly unit: string; readonly as?: string };
@@ -25,6 +28,7 @@ interface Line {
 /** The parts of a block's line. A field with `dirty` set holds typing that is not taken yet, and is left alone. */
 interface Parts {
   readonly ln: HTMLElement;
+  readonly title: HTMLElement;
   /** The words, which a person edits. */
   readonly t: HTMLElement;
   readonly dot: HTMLElement;
@@ -54,6 +58,13 @@ export interface DrawingOptions {
   readonly pressed?: (button: Ref) => void;
   /** Where the page itself puts the editor of a field of typed words; null: that place is gone. Without it Exo's own field stands there. */
   readonly field?: (ref: Ref, place: HTMLElement | null) => void;
+  /** Where the page itself draws a diagram that is not steps in lanes, one `id` a place; null: that place is gone. Without it its source stands there. */
+  readonly diagram?: (id: string, to: DiagramPlace | null) => void;
+}
+export interface DiagramPlace {
+  readonly place: HTMLElement;
+  /** In Mermaid. */
+  readonly source: string;
 }
 export interface SurfaceDrawing {
   /** The frames that stand on the page. */
@@ -74,6 +85,7 @@ interface Inside {
   readonly frameOf: (ref: Ref, layout?: "cols" | "col") => Frame;
   readonly picked: DrawingOptions["picked"];
   readonly field: DrawingOptions["field"];
+  readonly diagram: DrawingOptions["diagram"];
   readonly mayChange: boolean;
 }
 const Drawing = createContext<Inside | null>(null);
@@ -271,12 +283,22 @@ function TextView({ props: { text = "", variant }, id, metadata }: ViewProps<{ r
   const sketched = extended(metadata, "exosurface_sketched") as { readonly line: string; readonly width: number } | undefined;
   if (sketched) return <SketchedLine {...sketched} words={text} />;
   if (id.startsWith("title_")) return text === "" ? null : <h4>{text}</h4>;
-  if (id.startsWith("source_")) return <Diagram source={text} />;
+  if (id.startsWith("source_")) return <Diagram source={text} other={<OtherDiagram id={id} source={text} />} />;
   return variant === "caption" ? <div className="note">{text}</div> : <div>{text}</div>;
 }
-function CalloutView({ props: { text = "" } }: ViewProps<{ readonly text?: string }>) {
-  useLine({ type: "callout", words: text });
-  return useContext(Filled) ? null : <div className="put">{text}</div>;
+/** A diagram the page draws, where it does. */
+function OtherDiagram({ id, source }: { readonly id: string; readonly source: string }) {
+  const place = useRef<HTMLDivElement>(null);
+  const { diagram } = useDrawing();
+  useLayoutEffect(() => {
+    if (place.current) diagram?.(id, { place: place.current, source });
+  }, [id, source, diagram]);
+  useLayoutEffect(() => () => { diagram?.(id, null); }, [id, diagram]);
+  return diagram ? <div ref={place} /> : <pre>{source}</pre>;
+}
+function CalloutView({ props: { text = "", title = "", tone = "note" } }: ViewProps<{ readonly text?: string; readonly title?: string; readonly tone?: string }>) {
+  useLine({ type: "callout", words: text, title, tone });
+  return useContext(Filled) ? null : <div className="put">{title && <h4>{title}</h4>}{text}</div>;
 }
 function DividerView() {
   useLine({ type: "divider", words: "" });
@@ -346,10 +368,10 @@ function newFrame(ref: Ref, layout?: string): Frame {
   frame.dataset["id"] = ref;
   if (layout !== undefined) return frame;
   const parts: Parts = {
-    ln: element("div", "ln"), dot: element("span", "dotb"), ck: element("input", "ck"), when: element("input", "when"), t: element("div", "txt"),
+    ln: element("div", "ln"), title: element("div", ""), dot: element("span", "dotb"), ck: element("input", "ck"), when: element("input", "when"), t: element("div", "txt"),
     track: element("div", "track"), val: element("input", "val"), rule: element("div", "rule"), viz: element("div", "viz"),
   };
-  const { ln, dot, ck, when, t, track, val, rule, viz } = parts;
+  const { ln, title, dot, ck, when, t, track, val, rule, viz } = parts;
   dot.textContent = "•";
   ck.type = "checkbox";
   when.placeholder = "00:00";
@@ -359,7 +381,7 @@ function newFrame(ref: Ref, layout?: string): Frame {
   t.spellcheck = true;
   t.setAttribute("role", "textbox");
   track.append(element("i", ""));
-  ln.append(dot, ck, when, t, track, val, rule);
+  ln.append(title, dot, ck, when, t, track, val, rule);
   frame.append(ln, viz);
   frame.p = parts;
   frame.locked = false;
@@ -441,7 +463,7 @@ function money({ value, unit, as }: NonNullable<Line["amount"]>): string {
 function fill(frame: Frame): void {
   const { p, line } = frame;
   if (!p || !line) return;
-  const { type, words, done = false, when = "", amount } = line;
+  const { type, words, title = "", tone = "", done = false, when = "", amount } = line;
   if (frame.drawnAs !== type) {
     frame.drawnAs = type;
     frame.dataset["type"] = type;
@@ -459,6 +481,12 @@ function fill(frame: Frame): void {
     p.t.setAttribute("aria-label", NAMES[type] ?? "Text");
   }
   write(p.t, words);
+  p.title.hidden = type !== "callout" || title === "";
+  if (!p.title.hidden) {
+    p.title.textContent = title;
+    // The catalog's own look of a title, in its colour for the tone.
+    p.title.className = `exo-canvas exo-callout-title exo-callout-${tone}`;
+  }
   const name = words || "empty block";
   frame.classList.toggle("done", type === "todo" && done);
   if (type === "todo") {
@@ -500,7 +528,7 @@ const amountOf = (frame: Frame) => frame.line?.amount ?? { value: 0, unit: "" };
 
 const SURFACE = "surface";
 
-export function openDrawing({ box, words, framed, picked, pressed, field }: DrawingOptions): SurfaceDrawing {
+export function openDrawing({ box, words, framed, picked, pressed, field, diagram }: DrawingOptions): SurfaceDrawing {
   const frames = new Map<Ref, Frame>();
   const processor = new MessageProcessor([CATALOG], ({ sourceComponentId }) => {
     const button = refOf(sourceComponentId);
@@ -528,7 +556,7 @@ export function openDrawing({ box, words, framed, picked, pressed, field }: Draw
   const render = () => {
     flushSync(() => {
       root.render(
-        <Drawing.Provider value={{ frameOf, picked, field, mayChange }}>
+        <Drawing.Provider value={{ frameOf, picked, field, diagram, mayChange }}>
           <MarkdownContext.Provider value={renderMarkdown}>
             <A2uiSurface surface={surface} />
           </MarkdownContext.Provider>

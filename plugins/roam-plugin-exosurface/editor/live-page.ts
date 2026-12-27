@@ -4,7 +4,7 @@ import { Ahead, EarlyLine } from "./ahead.ts";
 import type { BlockBody, Ref } from "./blocks.ts";
 import type { CommentPlaces } from "./comment-places.ts";
 import { type Live, type News, SurfaceCopy } from "./surface-copy.ts";
-import { openDrawing, type SurfaceDrawing } from "./surface-drawing.tsx";
+import { type DrawingOptions, openDrawing, type SurfaceDrawing } from "./surface-drawing.tsx";
 import type { SurfaceBlock } from "./surface-page.ts";
 import { fieldAt, lineAt, type SharedText, typeIn, type Typing, writeField } from "./typed.ts";
 import { followControls, type NotRead, type ValueEdit, valueEdits } from "./values.ts";
@@ -19,6 +19,7 @@ export interface LivePageOptions {
   readonly box: HTMLElement;
   /** The person pressed the button. */
   readonly pressed: (button: Ref) => void;
+  readonly diagram: NonNullable<DrawingOptions["diagram"]>;
   /** The blocks near the screen, and the one the person is in. */
   readonly wanted: (blocks: readonly Wanted[]) => void;
   /** What changed after `since`; from 0 the whole surface. Undefined: not to be had now. */
@@ -54,7 +55,7 @@ export interface LivePage {
 const PLAIN: BlockBody = { type: "text", text: true, value: { as: "plain" } };
 const keyOf = (ref: Ref, slot: string) => `${ref} ${slot}`;
 
-export function openLivePage({ box, pressed, wanted, ask, act, notRead, typedEarly, movedIn, newRef, comments }: LivePageOptions): LivePage {
+export function openLivePage({ box, pressed, diagram, wanted, ask, act, notRead, typedEarly, movedIn, newRef, comments }: LivePageOptions): LivePage {
   const copy = new SurfaceCopy();
   const texts = new Map<string, SharedText>();
   const typings = new Map<string, Typing>();
@@ -117,6 +118,7 @@ export function openLivePage({ box, pressed, wanted, ask, act, notRead, typedEar
     box,
     words,
     pressed,
+    diagram,
     picked: (choice, option) => { set(choice, option); },
     framed: (ref, frame) => {
       sight.observe(frame);

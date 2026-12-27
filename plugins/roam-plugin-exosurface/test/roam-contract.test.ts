@@ -10,6 +10,8 @@ import { documentSource, type TextStoreHandle, thingServer } from "@earendil-wor
 import { AgentKind, SessionWorkspace } from "@earendil-works/pi-roam/v1/sessions";
 import { builtInPlugin, kindServer, pluginFacet } from "@earendil-works/pi-roam/v1/testing";
 import { isForgottenMark, runStep, tellingWords, whenRemoved, wordsAfter } from "../surface-text.ts";
+import { openSurface } from "../demo/surface-page.ts";
+import { insert } from "./every-kind.ts";
 
 const probe = plugin("exosurface.contract-probe");
 const Line = probe.text("line");
@@ -265,5 +267,45 @@ void it("a session deleted for good is told, and told again after a step that fa
     assert.deepEqual(told, [deleted, deleted, deleted]);
   } finally {
     await kind.close();
+  }
+});
+
+// Documented, not under /v1: `surface-view.tsx` draws diagrams with the Markdown Pi Roam shares with its plugins
+// (`@earendil-works/elanor-markdown/react`, its docs/target-api.md, "Host packages"). Ours is there for its types alone.
+void it("the Markdown we take the types of is the one Pi Roam runs", () => {
+  const read = createRequire(import.meta.url);
+  const ours = read("../package.json") as { devDependencies: Record<string, string> };
+  const roams = read("../node_modules/@earendil-works/pi-roam/package.json") as { dependencies: Record<string, string> };
+  assert.equal(ours.devDependencies["@earendil-works/elanor-markdown"], roams.dependencies["@earendil-works/elanor-markdown"]);
+});
+
+const skip = process.env["CHROMIUM_BIN"] ? false : "no headless Chromium here (CHROMIUM_BIN)";
+void it("Pi Roam's Markdown draws a flow, a sequence and a state diagram, and shows a source it cannot draw as text", { skip }, async () => {
+  const DRAWN = {
+    flow: ["flowchart TD\n  home[Leave home] --> gate{Early?}\n  gate -->|yes| coffee[Coffee]", ["Leave home", "Early?", "Coffee"]],
+    sequence: ["sequenceDiagram\n  Ann->>Exo: Which train?\n  Exo-->>Ann: The 9:40", ["Ann", "Which train?", "The 9:40"]],
+    state: ["stateDiagram-v2\n  [*] --> Open\n  Open --> Booked: pay", ["Open", "Booked", "pay"]],
+  } as const;
+  const BROKEN = "no diagram at all, with ```` in it\n```\nand a second line";
+  const diagram = (ref: string, source: string) => insert(ref, { type: "diagram", text: true, value: {} }, { "": `The ${ref}`, source });
+  const surface = await openSurface([...Object.entries(DRAWN).map(([ref, [source]]) => diagram(ref, source)), diagram("broken", BROKEN)]);
+  try {
+    const { browser } = surface.page;
+    const at = (ref: string, inside: string) => `document.querySelector('[data-id="${ref}"] .viz ${inside}')`;
+    for (const [ref, [, words]] of Object.entries(DRAWN)) {
+      await browser.wait(`${at(ref, '[role="img"][data-state="drawn"] svg')}?.getBoundingClientRect().height > 20`);
+      const drawn = await browser.evaluate<string>(`${at(ref, "svg")}.textContent`);
+      for (const word of words) assert.ok(drawn.includes(word), `${word} in the ${ref}: ${drawn}`);
+    }
+    await browser.wait(at("broken", '[data-state="source"]'));
+    const text = await browser.evaluate<string>(`${at("broken", '[data-state="source"]')}.textContent`);
+    assert.ok(text.includes(BROKEN), `its whole text: ${text}`);
+    assert.ok((await surface.exo.act({ do: "text", ref: "flow", slot: "source", old: "Coffee", new: "Tea" })).ok);
+    await browser.wait(`${at("flow", "svg")}?.textContent.includes("Tea")`);
+    assert.ok((await surface.exo.act({ do: "remove", ref: "state" })).ok);
+    await browser.wait(`!document.querySelector('[data-id="state"]')`);
+    assert.deepEqual(surface.errors(), []);
+  } finally {
+    await surface.close();
   }
 });
