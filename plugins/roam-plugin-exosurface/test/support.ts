@@ -1,7 +1,7 @@
 // A surface on Pi Roam's own offline test server, for this package's tests and its demo: real store, real texts, real
 // restarts, no network. #436's screen tests can stand on it.
 import { randomUUID } from "node:crypto";
-import { BACKGROUND_CONTEXT, BACKGROUND_CONTEXT as context, type PiRoamPrincipal, type SessionId, sessionOf, until } from "@earendil-works/pi-roam/v1";
+import { BACKGROUND_CONTEXT, BACKGROUND_CONTEXT as context, type PiRoamPrincipal, type SessionId, sessionOf, until, type Watchable } from "@earendil-works/pi-roam/v1";
 import { person, type TestServer, thingsStore, within } from "@earendil-works/pi-roam/v1/testing";
 import { makeWorkspace, Things } from "@earendil-works/pi-roam/v1/server";
 import { SessionWorkspace } from "@earendil-works/pi-roam/v1/sessions";
@@ -48,7 +48,7 @@ export async function clientOf(server: Pick<Server, "client">, who: PiRoamPrinci
   const host = await server.client(who, context);
   if (opens && who.kind === "person") await opened(host, session, page);
   const held = await host.get(SurfaceDocument, { session }, context);
-  const { operate, finish, version, live, read, changes } = held;
+  const { operate, finish, version, live, read, changes, removed } = held;
   type Edits = Parameters<typeof operate>[0]["edits"];
   // Exo names its run with every operation, a person the page it comes from.
   const from = who.kind === "worker" ? {} : { page };
@@ -60,6 +60,12 @@ export async function clientOf(server: Pick<Server, "client">, who: PiRoamPrinci
       const now = await read(context);
       if (!now.ok) throw new Error(now.reason);
       return now;
+    },
+    /** What was removed and is not back, newest first. */
+    removed: async () => {
+      const list = await removed(context);
+      if (!list.ok) throw new Error(list.reason);
+      return list.blocks;
     },
     /** What changed after `since`. */
     changes: async (since: number) => {
@@ -79,9 +85,10 @@ export async function clientOf(server: Pick<Server, "client">, who: PiRoamPrinci
 
 /** What a page's editor calls on a text. */
 interface HeldWords {
-  wordsOpen(args: { client?: number }, ctx: typeof context): Promise<{ client: number; snapshot: { text: string; lineage: string; counter: number } }>;
+  wordsOpen(args: { client?: number }, ctx: typeof context): Promise<{ client: number; taken: number; snapshot: { text: string; lineage: string; counter: number } }>;
   wordsEdit(args: { lineage: string; client: number; seq: number; mutations: never[] }, ctx: typeof context): Promise<{ kind: string }>;
   release(): void;
+  readonly words: Pick<Watchable<unknown>, "watch">;
 }
 /** One text as a page's editor holds it, typing the way the editor sends it. */
 function textOf(held: HeldWords, context: typeof BACKGROUND_CONTEXT = BACKGROUND_CONTEXT) {

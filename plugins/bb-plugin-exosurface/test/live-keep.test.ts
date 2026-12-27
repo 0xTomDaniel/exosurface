@@ -496,6 +496,112 @@ void test('rule: Exo moved a line out of a block and removed another from it; on
   assert.equal(shown(desk), before);
 });
 
+type Body = Extract<Edit, {do: 'turn'}>['block'];
+const turnTo = (ref: Ref, block: Body, words?: Words): Edit => ({do: 'turn', ref, block, ...words === undefined ? {} : {words}});
+const callout: BlockBody = {type: 'text', text: true, value: {as: 'callout', tone: 'note', titled: true}}, divider: BlockBody = {type: 'group', text: false, value: {as: 'divider'}};
+const check: BlockBody = input({holds: 'check', value: false});
+/** Every kind a line can be, with the words of the texts it has beside its main ones. */
+const KINDS: [BlockBody, Words][] = [[line(), {}], [line('caption'), {}], [line('bullet'), {}], [heading, {}], [{type: 'text', text: true, value: {as: 'callout'}}, {}], [callout, {title: 'Mind'}],
+  [check, {}], [input({holds: 'words'}), {value: 'typed in'}], [input({holds: 'time', value: '14:00'}), {}], [input({holds: 'number', value: 1200, unit: '$', as: '$1,200'}), {}], [input({holds: 'choice', many: false, picked: []}), {}]];
+
+void test('rule: a line turns into every kind of text and input from every other, and back by undo; its ref, place, maker, Keep, priority and main words stay', () => {
+  for (const [from, had] of KINDS) for (const [to, gets] of KINDS) {
+    const desk = new Desk(), {order, ...what} = {order: ['a', 'l', 'z'], ...to};
+    desk.act(bob, insert('a', line()), insert('l', from, {'': 'Lunch', ...had}), insert('z', line()));
+    desk.act(ann, keep('l'), priority('l', 'high'));
+    const before = desk.held('l'), words = structuredClone(desk.words['l']);
+    // A text that both kinds have goes on, words and all.
+    const added = Object.fromEntries(Object.entries(gets).filter(([slot]) => !Object.hasOwn(had, slot)));
+    const outcome = desk.try(ann, [turnTo('l', to, added)]);
+    assert.ok(outcome.ok && outcome.save, outcome.ok ? '' : outcome.say);
+    assert.ok(outcome.save.words.every(({slot}) => slot !== ''), 'its main text is not touched');
+    const {type, value: held, author, keep: kept, priority: high, parent, slots} = desk.held('l');
+    assert.deepEqual([{type, text: true, value: held}, author, kept, high, parent, desk.order], [what, bob, before.keep, 'high', null, order]);
+    assert.deepEqual(Object.fromEntries(slots.map(slot => [slot, desk.words['l']?.[slot]])), {'': 'Lunch', ...gets});
+    const turned = structuredClone(desk.held('l')), act = desk.revision;
+    desk.type(bob, 'l', 'Late lunch');
+    const undone = desk.undo(ann, act), back = desk.held('l');
+    assert.deepEqual([back.type, back.value, back.slots], [before.type, before.value, before.slots]);
+    assert.deepEqual(Object.fromEntries(back.slots.map(slot => [slot, desk.words['l']?.[slot]])), {...words, '': 'Late lunch'});
+    desk.undo(ann, undone);
+    assert.deepEqual([desk.held('l').type, desk.held('l').value, desk.held('l').slots, desk.words['l']?.['']], [turned.type, turned.value, turned.slots, 'Late lunch']);
+  }
+});
+
+void test('rule: a line turns together with a change of its words, and undo brings back both, while the words are as the act left them', () => {
+  const desk = new Desk();
+  desk.act(ann, insert('l', line(), '14:00 Lunch'), insert('b', line(), '- '));
+  const timed = desk.act(ann, text('l', '14:00 ', ''), turnTo('l', input({holds: 'time', value: '14:00'})));
+  assert.deepEqual([desk.held('l').value, desk.words['l']], [{holds: 'time', value: '14:00'}, {'': 'Lunch'}]);
+  desk.undo(ann, timed);
+  assert.deepEqual([desk.held('l').value, desk.words['l']], [{as: 'plain'}, {'': '14:00 Lunch'}]);
+  const bullet = desk.act(ann, turnTo('b', line('bullet')), text('b', '- ', ''));
+  for (const [who, words] of [[ann, 'milk'], [bob, 'bread']] as const) {
+    desk.type(who, 'b', words);
+    assert.match(desk.refused('changed', ann, [undoing(bullet)]), /The block b was changed/);
+    desk.type(who, 'b', '');
+  }
+  desk.undo(ann, bullet);
+  assert.deepEqual([desk.held('b').value, desk.words['b']], [{as: 'plain'}, {'': '- '}]);
+});
+
+void test('rule: a plain line with no words, judged after the changes of its words, becomes a divider; with a word someone typed it does not', () => {
+  const desk = new Desk();
+  desk.act(ann, insert('l', line(), '---'), insert('b', line('bullet'), ''));
+  desk.type(bob, 'l', '--- wait');
+  assert.match(desk.refused('changed', ann, [text('l', '---', ''), turnTo('l', divider)]), /The block l /);
+  desk.type(bob, 'l', '---');
+  const ruled = desk.act(ann, text('l', '---', ''), turnTo('l', divider));
+  assert.deepEqual([desk.held('l').type, desk.held('l').value, desk.held('l').slots], ['group', {as: 'divider'}, []]);
+  const back = desk.undo(ann, ruled);
+  assert.deepEqual([desk.held('l').value, desk.words['l']], [{as: 'plain'}, {'': '---'}]);
+  desk.type(bob, 'l', '--- wait');
+  desk.refused('changed', ann, [undoing(back)]);
+  desk.refused('invalid', ann, [turnTo('b', divider)]);
+});
+
+void test('rule: a line does not turn into what it cannot be, nor over Keep, nor over what someone changed since; each refusal names it', () => {
+  const desk = every(), seen = desk.revision;
+  desk.act(ann, insert('m', line('bullet'), 'Pack'), insert('m1', line(), 'Socks', 'm'));
+  const refusedAs = (code: string, who: Author, edit: Edit, at?: number) => { assert.ok('ref' in edit); assert.match(desk.refused(code, who, [edit], at), new RegExp(`The block (${edit.ref}|m1|o1) `)); };
+  for (const ref of ['r', 'i', 'g', 'o1', 'b']) refusedAs('invalid', ann, turnTo(ref, line()));
+  for (const to of [card, option, table, stack, divider, {...line(), text: false}, {...heading, value: {as: 'heading'}}, input({holds: 'time', value: 'noon'}), input({holds: 'choice', many: false, picked: ['o1']})] as Body[]) refusedAs('invalid', ann, turnTo(to === divider ? 'h' : 'l', to));
+  refusedAs('invalid', ann, turnTo('l', callout, {summary: 'x'}));
+  refusedAs('invalid', ann, turnTo('l', line('bullet'), {'': 'x'}));
+  refusedAs('place', ann, turnTo('m', heading));
+  refusedAs('place', ann, turnTo('pick', line()));
+  refusedAs('gone', ann, turnTo('never', line()));
+  desk.act(ann, keep('l'), keep('g', 'value'));
+  refusedAs('kept', exo, turnTo('l', heading));
+  assert.match(desk.refused('kept', exo, [turnTo('g1', heading)]), /The block g is kept/);
+  desk.type(ann, 'u', 'Soup, hot');
+  refusedAs('changed', exo, turnTo('u', heading), seen);
+  const byExo = desk.act(exo, turnTo('u', check));
+  desk.act(ann, keep('u'));
+  desk.refused('kept', exo, [undoing(byExo)]);
+  desk.act(bob, value('u', 'value', true));
+  assert.match(desk.refused('changed', ann, [undoing(byExo)]), /The block u was changed/);
+  const amount = desk.act(ann, value('sum', 'value', 25));
+  desk.act(bob, turnTo('sum', line()));
+  assert.match(desk.refused('changed', ann, [undoing(amount)]), /The block sum was changed/);
+  const own = desk.act(ann, value('time', 'value', '15:00'));
+  desk.act(ann, turnTo('time', line()));
+  desk.refused('changed', ann, [undoing(own)]);
+});
+
+void test('rule: a line that was inserted, split off or put back stays when someone else turned it into another kind since; with that turn taken back, undo works', () => {
+  for (const [ref, edits] of [['n', [insert('n', line(), 'New')]], ['n', [split('l', 'bags', 'n')]], ['u', [putBack('u')]]] as const) {
+    const desk = every();
+    if (ref === 'u') desk.act(ann, remove('u'));
+    const before = shown(desk), made = desk.act(ann, ...edits), turned = desk.act(bob, turnTo(ref, input({holds: 'time', value: '14:00'})));
+    assert.match(desk.refused('changed', ann, [undoing(made)]), new RegExp(`The block ${ref} was changed`));
+    assert.deepEqual(desk.held(ref).value, {holds: 'time', value: '14:00'});
+    desk.undo(bob, turned);
+    desk.undo(ann, made);
+    assert.equal(shown(desk), before);
+  }
+});
+
 void test('rule: any run of these edits taken back newest first leaves the surface, its words, values, Keep and priorities as they were', () => {
   for (let seed = 1; seed <= 150; seed++) {
     let state = seed;
@@ -518,7 +624,8 @@ void test('rule: any run of these edits taken back newest first leaves the surfa
         () => [remove(ref)], () => [move(ref, other, parent)], () => [keep(ref, pick(['words', 'value', null])), priority(ref, pick(['high', 'low', null]))],
         () => gone.length === 0 ? [] : [putBack(pick(gone))], () => main === '' ? [] : [text(ref, main, `${main}!`), move(ref, null)],
         () => [value('i', 'fields', pick([fields.slice(1), fields.slice(0, 2), [...fields, {id: `f${String(turn)}`, holds: 'words'}]]))],
-        () => [value('r', 'cell:n', {number: turn, unit: '$'}), value('sum', 'value', turn)], () => [value('c', 'titled', true), text('c', main, main)], () => [drop('c', 'titled')],
+        () => [value('r', 'cell:n', {number: turn, unit: '$'}), value('sum', 'value', turn)], () => [value('c', 'titled', true), text('c', main, main)],
+        () => { const [to, gets] = pick(KINDS); return [turnTo(ref, to, desk.held(ref).slots.some(slot => slot !== '') ? {} : gets)]; }, () => main === '' ? [turnTo(ref, divider)] : [text(ref, main, ''), turnTo(ref, divider)], () => [drop('c', 'titled')],
       ])());
       if (outcome.ok) taken++;
     }

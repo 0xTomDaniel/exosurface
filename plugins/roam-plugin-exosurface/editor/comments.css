@@ -1,4 +1,6 @@
-/* A block's comments: the discussion under it, its threads and the box to write in. Colors and .dim, .vh, .main come from the surface. */
+/* A block's comments: the discussion under it, its threads and the box to write in. Colors and .dim, .vh, .main come from the surface. Only inside `.exo-editor`, as in
+   page.css: a host has lists and threads of its own. */
+@scope (.exo-editor){
 .thread .top{display:flex;gap:8px;align-items:center}
 .thread .top .dim{flex:1;min-width:0}
 .thread .shut{border:0;background:none;color:var(--dim);padding:0 7px;font-size:17px;line-height:22px}
@@ -38,3 +40,4 @@
 .thread .p{color:var(--pi)}
 .thread .in{display:flex;gap:6px}
 .thread textarea{flex:1;min-width:0;resize:none;field-sizing:content;max-height:180px;line-height:1.4;font:inherit;color:inherit;background:var(--bg);border:1px solid var(--line);border-radius:7px;padding:5px 9px}
+}

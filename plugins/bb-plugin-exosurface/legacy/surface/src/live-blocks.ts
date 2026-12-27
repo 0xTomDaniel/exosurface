@@ -129,12 +129,12 @@ export function withoutStale(block: Block, {was, how}: {was: Block['value']; how
 }
 
 /**
- * Refuses the block `ref`, which an operation made or changed `fields` of, unless it still fits where it stands, what it
+ * Refuses the block `ref`, which an operation made or changed `fields` of or `turned` into another kind, unless it still fits where it stands, what it
  * holds still fits in it, and all it names is there.
  */
-export function checkBlock(on: Places, ref: Ref, {made, fields}: {made: boolean; fields: readonly string[]}): void {
+export function checkBlock(on: Places, ref: Ref, {made, fields, turned}: {made: boolean; fields: readonly string[]; turned: boolean}): void {
   const block = on.block(ref), body = bodyOf(block), changed = (field: string) => fields.includes(field);
-  if (changed('as') || changed('holds')) {
+  if (turned || changed('as') || changed('holds')) {
     const wrong = holds(block.parent === null ? null : on.block(block.parent), block) ? on.children(ref).find(child => !holds(block, on.block(child))) : ref;
     if (wrong !== undefined) throw new Refused('place', `The block ${wrong} cannot stand where it is once ${ref} is changed so.`);
   }
@@ -148,7 +148,7 @@ export function checkBlock(on: Places, ref: Ref, {made, fields}: {made: boolean;
     }
   }
   // One that was there and is gone since does not stop a change of something else.
-  if (!made && !changed('sends') && !changed('picked')) return;
+  if (!made && !turned && !changed('sends') && !changed('picked')) return;
   const named = body.type === 'button' ? body.value.sends : body.type === 'input' && body.value.holds === 'choice' ? body.value.picked : [];
   for (const other of named) {
     const there = on.blocks.get(other);

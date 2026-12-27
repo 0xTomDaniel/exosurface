@@ -19,10 +19,15 @@ void it("draws every kind of block of the live document, in today's look, and fo
     assert.deepEqual(["a-heading", "a-line", "a-table"].map((ref) => lines.get(ref)?.size), ["30px", "16px", "18px"], "the sizes of today's page");
     await surface.shows("window seat"); // Its editor opens after the page is drawn.
     const words = await surface.words();
-    for (const said of ["Flights", "Who pays", "$1,200", "about 40", "Day 1", "More", "Note", "Fish", "Rice", "Book it", "The way", "graph LR"]) assert.ok(words.includes(said), `${said} in: ${words}`);
+    for (const said of ["Flights", "Who pays", "$1,200", "about 40", "Day 1", "More", "Note", "Fish", "Rice", "Book it", "The way", "airport"]) assert.ok(words.includes(said), `${said} in: ${words}`);
     assert.ok((await browser.evaluate<number>(`document.documentElement.scrollWidth - innerWidth`)) <= 0, "nothing wider than the page");
 
     const { exo } = surface;
+    const title = () => browser.evaluate<string>(`(({ offsetHeight, innerText }) => offsetHeight > 0 ? innerText : "not to be seen")(document.querySelector('[data-id="a-callout"] .exo-callout-title') ?? {})`);
+    assert.equal(await title(), "Mind", "a callout's title");
+    assert.ok((await exo.act({ do: "text", ref: "a-callout", slot: "title", old: "Mind", new: "Mind this" })).ok);
+    await surface.upToDate();
+    assert.equal(await title(), "Mind this");
     assert.ok((await exo.act({ do: "text", ref: "a-line", old: "bags", new: "lunch" }, { do: "remove", ref: "a-callout" })).ok);
     await surface.upToDate();
     assert.deepEqual((await surface.lines()).filter(({ ref }) => ["a-line", "a-callout"].includes(ref)).map(({ ref, words }) => [ref, words]), [["a-line", "Pack lunch"]]);

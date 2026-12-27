@@ -19,6 +19,7 @@
     "zod": "file:../bb-plugin-exosurface/legacy/surface/vendor/zod3/zod-3.25.76-exosurface.1.tgz"
   },
   "devDependencies": {
+    "@earendil-works/elanor-markdown": "0.3.0",
     "@earendil-works/pi-roam": "1.11.0",
     "@types/node": "26.6.12",
     "@types/react": "19.2.14",

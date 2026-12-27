@@ -36,7 +36,7 @@ import {
 import { ServerRuntime } from "@earendil-works/pi-roam/v1/server";
 import { SessionControl } from "@earendil-works/pi-roam/v1/sessions";
 import { mayLive } from "./access.ts";
-import { ActEntry } from "./contract.ts";
+import { ActEntry, type OpenAct } from "./contract.ts";
 import type { CauseId, CauseState } from "./editor/exo-on-surface.ts";
 import { surfacesPlugin } from "./plugin.ts";
 import type { ServerHost } from "./server-host.ts";
@@ -138,18 +138,27 @@ export function dispatchesOf(self: RowStore) {
       if (await firstWaiting(tx, args.session)) tx.start(sending, args, { key: args.session });
     },
   });
+  /** The act's row, when it was kept before. Another person's act under the same cause is refused. */
+  const kept = async (tx: Tx, { session, cause, person }: Pick<Act, "session" | "cause" | "person">): Promise<Dispatch | undefined> => {
+    const known = await tx.get(rows, { session, cause });
+    if (known && known.person !== person) throw forbidden("exosurface: this act is another person's");
+    return known;
+  };
   return {
+    kept,
+    /** An act as Exo is told it, for a cause that was kept. */
+    actOf: async (tx: Tx, session: SessionId, cause: CauseId): Promise<OpenAct | undefined> => {
+      const row = await tx.get(rows, { session, cause });
+      return row && { kind: row.kind, ref: row.ref, ...(row.thread !== undefined && { thread: row.thread }) };
+    },
     /**
      * Keeps the act's row, once. `ask` reads the surface in the same transaction and says what Exo is asked; an
      * act already kept answers its row and `ask` is not called. Another person's act under the same cause is refused.
      * Kept is sent: the row goes to Pi Roam once the transaction stands. One act a transaction.
      */
     keep: async (tx: Tx, { session, cause, kind, person, name }: Act, ask: () => Promise<Asked>): Promise<Dispatch> => {
-      const known = await tx.get(rows, { session, cause });
-      if (known) {
-        if (known.person !== person) throw forbidden("exosurface: this act is another person's");
-        return known;
-      }
+      const known = await kept(tx, { session, cause, person });
+      if (known) return known;
       const acts = query(Dispatches).where((row) => eq(row.session, session)).orderBy((row) => row.place, "desc");
       const place = ((await tx.page(rows, acts, 1)).items[0]?.place ?? 0) + 1;
       const row: Dispatch = {
@@ -167,7 +176,7 @@ export function dispatchesOf(self: RowStore) {
 }
 
 /** The person's words, then what goes with them as data. */
-const withData = (text: string, tag: string, data: object): string =>
+export const withData = (text: string, tag: string, data: object): string =>
   `${text}\n<${tag}>${JSON.stringify(data).replaceAll("<", "\\u003c")}</${tag}>`;
 
 /** A press the surface took: its line as the person's words, and as data the button and only the values it offers. */
@@ -216,17 +225,18 @@ async function passOn(
   }
 }
 
-/** Asks the session for the act's one turn, as the person who made it. Asked again with the same row, it starts no other. */
+/** Asks the session for the act's one turn, as the person who made it; a finished change is no message of theirs, so the plugin sends it. Asked again with the same row, it starts no other. */
 async function start(
   { host }: Pick<ServerRuntime, "host">,
   { session, cause, kind, person, name, ref, thread, text: words }: Dispatch,
   context: Context,
 ): Promise<void> {
-  // A press's words name its button already.
-  const text = kind === "press" ? words : withData(words, "surface-act", { kind, ref, thread });
+  // A press's words name its button already, and a finished change's its blocks.
+  const text = kind === "press" || kind === "edit" ? words : withData(words, "surface-act", { kind, ref, thread });
   await host.root(async (root) => {
     const control = await root.get(SessionControl, { session });
     const entry = { kind: ActEntry.kind, data: { cause } };
-    await control.send({ text, author: { kind: "person", person, name }, entry, requestId: cause, whenBusy: "followUp" }, root);
+    const author = kind === "edit" ? ({ kind: "plugin", plugin: surfacesPlugin.name, name: "Exosurface" } as const) : ({ kind: "person", person, name } as const);
+    await control.send({ text, author, entry, requestId: cause, whenBusy: "followUp" }, root);
   }, context);
 }

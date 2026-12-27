@@ -23,7 +23,7 @@ import { SignIns } from "@earendil-works/pi-roam/v1/server/sign-in";
 import { AgentConversation, AgentKind, SessionWorkspace } from "@earendil-works/pi-roam/v1/sessions";
 import type { ConversationView } from "@earendil-works/pi-roam/v1/web";
 import { Browser, DESKTOP, type OpenedPage, type PagePerson, type TestServer, openPage, owner, person, targetPath, thingsStore, within } from "@earendil-works/pi-roam/v1/testing";
-import { SurfaceActs } from "../contract.ts";
+import { SurfaceDocument } from "../document-contract.ts";
 import { surfacesPlugin } from "../plugin.ts";
 import { closing, limited } from "./limits.ts";
 import { PLUGIN_FOLDER } from "./plugin-folder.ts";
@@ -32,12 +32,12 @@ import { type Answer, type ModelRequest, type Script, type ScriptedModel, script
 /** What code called at Pi Roam's server or from a client gets. */
 type RoamCtx = Parameters<Parameters<OpenedPage["server"]["host"]["root"]>[0]>[0];
 
-const TOOLS = "exosurface__surfaces__tools";
+export const TOOLS = "exosurface__surfaces__tools";
 
 const input = (ref: string, label: string) => ({ ref, type: "input", value: { holds: "words" }, words: { "": label, value: "" } });
 const BUTTON = "Work it out";
 /** The estimate as Exo draws it: three fields, a button that sends two of them, and the total. */
-const BLOCKS = [
+export const BLOCKS = [
   { ref: "title", type: "text", value: { as: "heading", level: 1 }, words: { "": "Estimate" } },
   input("quantity", "Quantity"),
   input("price", "Unit price"),
@@ -52,12 +52,16 @@ interface PressRead {
   readonly values: Readonly<Record<string, unknown>>;
 }
 export const PRESS = /<surface-press>(.*?)<\/surface-press>/s;
+/** The data `tag` in the words Exo got for an act, or null. */
+export const dataIn = (words: string, tag: string): unknown => JSON.parse(new RegExp(`<${tag}>(.*?)</${tag}>`, "s").exec(words)?.[1] ?? "null");
+/** The act itself in the words Exo got for it, without the section and the index that go with it. */
+export const actIn = (words: string): string => words.replace(/<(surface-start|surface-changes)>.*?<\/\1>/gs, "");
 
 /** Exo writes `total` on the surface. */
 export function drawTotal(total: string): Answer {
   return {
-    run: `const { revision, blocks } = await tools.${TOOLS}__read({});
-const old = blocks.find(({ ref }) => ref === "total").words[""];
+    run: `const { revision, section } = await tools.${TOOLS}__read({ ref: "total" });
+const old = section.blocks.find(({ ref }) => ref === "total").words[""];
 return await tools.${TOOLS}__change({ revision, edits: [{ ref: "total", old, new: "Total: ${total}" }] });`,
   };
 }
@@ -93,7 +97,7 @@ const PERSON = `window.person = (() => {
   const inside = (node) => [...(node.shadowRoot?.childNodes ?? []), ...node.childNodes];
   const all = (node = document.body) => inside(node).flatMap((one) => one.nodeType === 1 ? [one, ...all(one)] : []);
   const above = (one) => one.assignedSlot ?? one.parentElement ?? one.getRootNode().host ?? null;
-  const read = (node) => node.nodeType === 3 ? node.data : ["STYLE", "SCRIPT"].includes(node.nodeName) ? ""
+  const read = (node) => node.nodeType === 3 ? node.data : node.hidden || ["STYLE", "SCRIPT"].includes(node.nodeName) ? ""
     : inside(node).map(read).join("") + (["P", "DIV", "H1", "LI"].includes(node.nodeName) ? "\\n" : "");
   const named = (one, name) => one.getAttribute("aria-label") === name || [...(one.labels ?? [])].some((label) => read(label).trim() === name);
   const field = (label) => all().find((one) => one.matches("input, textarea, [role=textbox], [contenteditable=true]") && named(one, label));
@@ -144,13 +148,31 @@ const CONNECTION = `{
   let lost = false;
   const open = new Set();
   window.loseReceipts = () => { armed = true; };
-  window.reconnect = () => { armed = lost = false; for (const one of open) one.close(); };
+  window.loseAgain = () => { lost = false; for (const one of open) one.close(); };
+  window.reconnect = () => { armed = false; window.loseAgain(); };
+  window.answered = [];
+  // A frame of Pi Roam's connection: a byte that names its kind, then for a call and for its result the call's number.
+  const CALL = 3, RESULT = 8;
+  const numbered = (frame, kind) => {
+    const bytes = new Uint8Array(frame.buffer ?? frame, frame.byteOffset ?? 0, frame.byteLength);
+    if (bytes[0] !== kind) return undefined;
+    let number = 0;
+    for (let at = 1, scale = 1; ; at++, scale *= 128) {
+      number += (bytes[at] & 127) * scale;
+      if (bytes[at] < 128) return number;
+    }
+  };
   window.WebSocket = class extends WebSocket {
     constructor(...from) {
       super(...from);
       open.add(this);
       let mine = false;
-      // The first listener of all: a receipt lost on the way reaches no other.
+      this.presses = new Map();
+      this.addEventListener("message", ({ data }) => {
+        const cause = this.presses.get(numbered(data, RESULT));
+        if (cause !== undefined) window.answered.push(cause);
+      });
+      // Before every listener of the page's: a receipt lost on the way reaches none of them.
       this.addEventListener("message", (event) => { mine ||= lost; if (mine) event.stopImmediatePropagation(); });
       this.addEventListener("close", () => open.delete(this));
     }
@@ -158,7 +180,9 @@ const CONNECTION = `{
       const words = typeof frame === "string" ? frame : new TextDecoder().decode(frame);
       window.sent.push(words);
       if (away && words.includes('"cause"')) return;
-      lost ||= armed && words.includes('"cause"');
+      const cause = /"cause":"([^"]+)"/.exec(words)?.[1];
+      if (cause !== undefined) this.presses.set(numbered(frame, CALL), cause);
+      lost ||= armed && cause !== undefined;
       super.send(frame);
     }
   };
@@ -193,6 +217,8 @@ export interface Estimate {
   ended(count: number): Promise<void>;
   /** Waits for Exo to have nothing under way. */
   rested(): Promise<void>;
+  /** How many messages of a person's the session's transcript holds. */
+  byPerson(): Promise<number>;
   /** Waits for Exo to have received `count` turns, ended or not. */
   received(count: number): Promise<void>;
   /** What the field labelled `label` holds on the open page. */
@@ -201,12 +227,16 @@ export interface Estimate {
   loseReceipts(): Promise<void>;
   /** From now on no press reaches the server from the open page, until it is loaded anew. */
   losePresses(): Promise<void>;
+  /** The open page's connection breaks and it connects again by itself, to lose the receipt of its next delivery too. */
+  loseAgain(): Promise<void>;
   /** The open page's connection breaks, and it connects again by itself. */
   reconnect(): Promise<void>;
   /** Waits for the open page to have put `count` presses on its connection. */
   deliveredAll(count: number): Promise<void>;
   /** The presses the open page has put on its connection, by their cause, oldest first. */
   delivered(): Promise<readonly string[]>;
+  /** Waits for the server to have answered more than `count` deliveries of the press `cause`, and gives how many: a lost receipt is an answer too. */
+  answeredPast(cause: string, count: number): Promise<number>;
   /** Closes the only open view, with its browser. */
   leave(): Promise<void>;
   /** Opens the surface in a new browser, signed in as the same person. */
@@ -261,8 +291,8 @@ export const turnsOf = ({ requests }: ScriptedModel): readonly string[] => {
   return asked.flatMap((words, at) => words.slice(asked[at - 1]?.length ?? 0));
 };
 
-/** Starts it all, has Exo draw the page, and opens the session's surface in the browser. `script`: another Exo than `exo`; `signIn`: who the person is. */
-export async function openEstimate(colorScheme: "light" | "dark" = "light", script: Script = exo, signIn: typeof owner = owner): Promise<Estimate> {
+/** Starts it all, has Exo draw the page, and opens the session's surface in the browser. `script`: another Exo than `exo`; `signIn`: who the person is; `drawn`: true in the page once it shows what Exo drew. */
+export async function openEstimate(colorScheme: "light" | "dark" = "light", script: Script = exo, signIn: typeof owner = owner, drawn = `person.button("${BUTTON}") && person.total() !== ""`): Promise<Estimate> {
   const model = await scriptedModel(script);
   /** Pi Roam and its browser as they run now. */
   let running: Promise<OpenedPage> | undefined;
@@ -308,12 +338,16 @@ export async function openEstimate(colorScheme: "light" | "dark" = "light", scri
         within("Exo at rest", ctx),
       );
     }));
+    const byPerson = () => wait("the transcript", () => conversation(async (main, ctx) => {
+      const view = await until(there(withTicks(main, "read")).view, (view) => view !== null, within("the transcript", ctx));
+      return ((view as ConversationView).entries).filter((entry) => JSON.stringify(entry).includes('"kind":"person"')).length;
+    }));
     await wait("Exo to take the first message", () => conversation(async (main, ctx) => {
       await there(withTicks(main, "send")).submit({ parts: ["Draw an estimate."], whenBusy: "steer", requestId: uuidv7() }, ctx);
     }));
     await ended(1);
-    const drawn = wordsOf(model.requests.at(-1)?.messages.at(-1) ?? { role: "none" });
-    if (!drawn.includes('"revision":1')) throw new Error(`Exo could not draw the page: ${drawn}`);
+    const answered = wordsOf(model.requests.at(-1)?.messages.at(-1) ?? { role: "none" });
+    if (!answered.includes('"revision":1')) throw new Error(`Exo could not draw the page: ${answered}`);
     // Roam says where the session is, and makes the address.
     const path = await wait("where the session is", () => asPerson(async (ctx) => {
       const place = await until(
@@ -327,8 +361,7 @@ export async function openEstimate(colorScheme: "light" | "dark" = "light", scri
     const address = targetPath(path, { kind: "workspace", workspace: session }, { kind: "view", view: surfacesPlugin.view("surface") });
     const show = async () => {
       await wait("the surface's page to open", () => opened.open(address));
-      await wait("the drawn page's button", () => opened.browser.wait(`person.button("${BUTTON}")`));
-      await wait("the total's first words", () => opened.browser.wait(`person.total() !== ""`));
+      await wait("what Exo drew", () => opened.browser.wait(drawn));
     };
     await show();
     const delivered = async () =>
@@ -336,7 +369,11 @@ export async function openEstimate(colorScheme: "light" | "dark" = "light", scri
         const cause = frame.includes('"go"') ? /"cause":"([^"]+)"/.exec(frame)?.[1] : undefined;
         return cause === undefined ? [] : [cause];
       });
-    const saved = () => asPerson(async (ctx) => (await (await ctx.get(SurfaceActs, { session })).read(ctx)).blocks);
+    const saved = () => asPerson(async (ctx) => {
+      const now = await (await ctx.get(SurfaceDocument, { session })).read(ctx);
+      if (!now.ok) throw new Error(now.reason);
+      return now.blocks;
+    });
     const leave = async () => {
       if (viewed) await wait("the view to close", () => opened.browser.close());
       viewed = false;
@@ -345,7 +382,7 @@ export async function openEstimate(colorScheme: "light" | "dark" = "light", scri
       fill: (label, text) => wait(`the field "${label}"`, async () => {
         const field = `person.field(${JSON.stringify(label)})`;
         // It takes letters once its text is open.
-        await opened.browser.wait(`${field}?.disabled === false && !${field}.readOnly`);
+        await opened.browser.wait(`((one) => one !== undefined && one.disabled !== true && one.readOnly !== true && one.getAttribute('aria-readonly') !== 'true' && one.contentEditable !== 'false')(${field})`);
         await opened.browser.evaluate(`${field}.focus()`);
         for (const type of ["rawKeyDown", "keyUp"])
           await opened.browser.call("Input.dispatchKeyEvent", { type, key: "End", code: "End", windowsVirtualKeyCode: 35 });
@@ -377,7 +414,7 @@ export async function openEstimate(colorScheme: "light" | "dark" = "light", scri
       get page() {
         return opened;
       },
-      model, session, turns, ended, rested,
+      model, session, turns, ended, rested, byPerson,
       received: (count) => wait(`Exo to receive turn ${String(count)}`, async () => {
         while (turns().length < count) await sleep(20);
       }),
@@ -387,10 +424,16 @@ export async function openEstimate(colorScheme: "light" | "dark" = "light", scri
       }),
       loseReceipts: () => wait("the page to lose receipts", () => opened.browser.evaluate("window.loseReceipts()")),
       losePresses: () => wait("the page to lose its presses", () => opened.browser.evaluate("window.losePresses()")),
+      loseAgain: () => wait("the page's connection to break", () => opened.browser.evaluate("window.loseAgain()")),
       reconnect: () => wait("the page's connection to break", () => opened.browser.evaluate("window.reconnect()")),
       delivered,
       deliveredAll: (count) => wait(`${String(count)} deliveries`, async () => {
         while ((await delivered()).length < count) await sleep(20);
+      }),
+      answeredPast: (cause, count) => wait(`an answer past ${String(count)}`, async () => {
+        const answers = `window.answered.filter((one) => one === ${JSON.stringify(cause)}).length`;
+        await opened.browser.wait(`${answers} > ${String(count)}`);
+        return opened.browser.evaluate<number>(answers);
       }),
       leave,
       comeBack: async () => {
@@ -426,6 +469,22 @@ export async function openEstimate(colorScheme: "light" | "dark" = "light", scri
     await close().catch((failed: unknown) => { console.error(failed); });
     throw error;
   }
+}
+
+/** Waits for the open page to have the receipt of every press made on it: only then it lets the person go on. */
+export const receipts = ({ page }: Estimate): Promise<void> =>
+  limited("the receipts of the presses", async () => { await page.browser.wait("!document.querySelector('.exo-canvas').inert"); }, page);
+
+/**
+ * A later press, once the page has the receipt of the one before: types `more` behind the quantity, presses, and waits for the
+ * `total` only this press gives. Acts reach Exo in order, so whatever an earlier press started, Exo has received by then; a
+ * count of ended turns would not say so, as a turn too many ends too.
+ */
+export async function pressLater(estimate: Estimate, more: string, total: string): Promise<void> {
+  await receipts(estimate);
+  await estimate.fill("Quantity", more);
+  await estimate.press();
+  await estimate.total(total);
 }
 
 /** Presses the button by mouse, once a press there reaches it. */

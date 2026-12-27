@@ -252,9 +252,9 @@ function nearest(on: Places, {parent, before}: Place, revision: number, later: r
 
 /**
  * Takes the places of `act` back. `later` is every operation taken after it, oldest first. Answers all it takes back, for
- * what else changed in those blocks, and the later acts of others that still count.
+ * what else changed in those blocks, and the later acts that still count.
  */
-export function undo(on: Places, act: OperationRow, later: readonly OperationRow[]): {changed: Entry[]; others: OperationRow[]} {
+export function undo(on: Places, act: OperationRow, later: readonly OperationRow[]): {changed: Entry[]; counting: OperationRow[]} {
   const counting = standing(later), changed = takingBack(on, act, counting);
   const back = changed.flatMap(({ref, place, was, how}) => place === 'moved' || place === 'removed' ? [{ref, place, was, how}] : []);
   const taken = new Map<Ref, Ref[]>(), returning = new Set(back.map(({ref}) => ref));
@@ -270,7 +270,7 @@ export function undo(on: Places, act: OperationRow, later: readonly OperationRow
     // Undo is no way around Keep: one that is kept since is not removed by it.
     if (since.some(({keep}) => keep)) on.unkept([ref]);
     // Its words are the caller's to compare, whoever changed them.
-    if (since.some(({by, fields, keep, priority}) => !same(by, act.author) && (fields.length > 0 || keep || priority))) throw changedMeanwhile(ref);
+    if (since.some(({by, fields, keep, priority, turned}) => !same(by, act.author) && (fields.length > 0 || keep || priority || turned))) throw changedMeanwhile(ref);
     // What an undo had brought back goes the way it had gone.
     on.drop(ref, how ?? (isColumn ? 'closed' : 'undone'));
   }
@@ -281,7 +281,7 @@ export function undo(on: Places, act: OperationRow, later: readonly OperationRow
     if (went.how === 'removed' && above?.how === 'removed') on.gone.set(ref, {...went, root: above.root});
   }
   settleBack(on, back, taken, {revision: act.revision + 1, later: counting});
-  return {changed, others: counting.filter(one => !same(one.author, act.author))};
+  return {changed, counting};
 }
 
 /** Puts back what an act removed, and returns what it moved, `taken` up already: each as near as it can to where it stood. */

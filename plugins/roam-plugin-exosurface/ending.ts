@@ -1,7 +1,8 @@
 // How a turn of Exo's ends, on the session's worker. The person sees only the surface, so words Exo ends with outside it go
-// back to Exo once, in the same turn, whatever it drew before them. That it was told is read from the transcript, which Pi Roam
-// saves in one step with telling it, so a worker that starts again tells it no second time. The words go to the server first,
-// which keeps them until Exo answers on the surface. Pi Roam takes no correction while another input waits: that turn ends, and
+// back to Exo once, in the same turn, whatever it drew before them, with the acts that have no answer yet; when it replied to
+// every comment it was asked and nothing else, they are nothing more to tell. That it was told is read from the transcript,
+// which Pi Roam saves in one step with telling it, so a worker that starts again tells it no second time. The words go to the
+// server first, which keeps them until Exo answers on the surface. Pi Roam takes no correction while another input waits: that turn ends, and
 // its words stay kept for the visible fallback.
 //
 // Only a turn that a person's act on the surface started (dispatch.ts) is judged: a session's own chat, its coding work and
@@ -24,11 +25,12 @@ import {
   UserEntry,
   type YieldDecision,
 } from "@earendil-works/pi-roam/v1/worker";
-import { ActEntry, type Ended, SurfaceActs } from "./contract.ts";
+import { ActEntry, type Ended, type OpenAct, SurfaceActs } from "./contract.ts";
 import type { CauseId } from "./editor/exo-on-surface.ts";
 import { surfacesPlugin } from "./plugin.ts";
 
-const CORRECTION = "Error: the person did not get that answer. Answer only on this surface.";
+/** Every correction begins so, and what follows names the acts that are open. */
+const CORRECTION = "Error: the person did not get that answer. Answer only on this surface. Not answered yet: ";
 
 /** What Exo's turns end with, for every conversation of `session`. */
 export function endingExtension(session: () => SessionId): Extension {
@@ -65,8 +67,9 @@ function settleTask(session: () => SessionId) {
     phases: {
       settle: async ({ input: { ended, told } }, runtime, context) => {
         let kept = false;
+        let open: readonly OpenAct[] | null = null;
         try {
-          ({ kept } = await chord(async (ctx) => (await ctx.get(SurfaceActs, { session: session() })).ended(ended, ctx), context));
+          ({ kept, open } = await chord(async (ctx) => (await ctx.get(SurfaceActs, { session: session() })).ended(ended, ctx), context));
         } catch (error) {
           if (context.abortSignal?.aborted === true || !isAway(error)) throw error;
         }
@@ -74,7 +77,7 @@ function settleTask(session: () => SessionId) {
           await runtime.sleepUntil(runtime.now() + AGAIN_MS, { phase: "settle" }, context);
           return;
         }
-        const result: YieldDecision = told ? {} : { continue: CORRECTION };
+        const result: YieldDecision = told || open === null ? {} : { continue: CORRECTION + JSON.stringify(open) };
         await runtime.commit(() => ({ status: "terminal", outcome: { status: "completed", result } }), context);
       },
     },
@@ -133,7 +136,7 @@ export async function roundIn(api: ToolExecutionApi, context: Context): Promise<
 
 /** Pi Roam places a hook's words, and nobody else's, as a `UserEntry`. */
 const isCorrection = (entry: EntryRecord): boolean =>
-  entry.kind === UserEntry.kind && entry.model?.[0]?.role === "user" && entry.model[0].content === CORRECTION;
+  entry.kind === UserEntry.kind && entry.model?.[0]?.role === "user" && typeof entry.model[0].content === "string" && entry.model[0].content.startsWith(CORRECTION);
 
 const wordsOf = ({ content }: AssistantMessage): string =>
   content.flatMap((part) => (part.type === "text" ? [part.text] : [])).join("");

@@ -82,6 +82,10 @@ export function writeField(field: HTMLTextAreaElement, words: string): void {
 export interface Typing {
   /** What the place is to show now: the text, but while a word is composed what stands there. */
   words(): string;
+  /** Takes in a letter that the browser has put in the place and has not told of yet. Before anything is drawn there: it would be written over. */
+  hear(): void;
+  /** Something was drawn, here perhaps: what stands in the place now is no typing. */
+  drawn(): void;
   stop(): void;
 }
 /** Makes what the person types in `place` edits of `text`. `draw` puts `words()` in the place. `lines`: it may have more than one. */
@@ -89,6 +93,8 @@ export function typeIn({ element, words, caret, put }: Place, text: SharedText, 
   let composing = false;
   /** What stood in the place before the letters that come now: others' may have been drawn there since the last. */
   let shown = words();
+  /** The browser is about to change the place, or has and does not say so yet: others may be at work in between. */
+  let coming = false;
   const listeners = new AbortController();
   const on = <K extends keyof HTMLElementEventMap>(what: K, does: (event: HTMLElementEventMap[K]) => void) => {
     element.addEventListener(what, does, { signal: listeners.signal });
@@ -100,6 +106,7 @@ export function typeIn({ element, words, caret, put }: Place, text: SharedText, 
   });
   on("beforeinput", (event) => {
     shown = words();
+    coming = true;
     if (!lines && ["insertParagraph", "insertLineBreak"].includes(event.inputType)) event.preventDefault();
   });
   on("paste", (event) => {
@@ -111,6 +118,7 @@ export function typeIn({ element, words, caret, put }: Place, text: SharedText, 
     typed();
   });
   const typed = () => {
+    coming = false;
     const now = words();
     const was = shown;
     if (now === was) return;
@@ -119,11 +127,11 @@ export function typeIn({ element, words, caret, put }: Place, text: SharedText, 
     text.edit(from, to, letters);
     if (!composing) draw(); // Pi Roam did not take all of it.
   };
-  // Heard before anyone else hears the letter: the host's React ends its waiting work first when it does, and a redraw in it
-  // would put the old words over the letter.
-  addEventListener("input", ({ target }) => { if (target === element) typed(); }, { capture: true, signal: listeners.signal });
+  on("input", typed);
   return {
     words: () => (composing ? shown : text.now()),
+    hear: () => { if (coming && words() !== shown) typed(); },
+    drawn: () => { shown = words(); },
     stop: () => { listeners.abort(); },
   };
 }

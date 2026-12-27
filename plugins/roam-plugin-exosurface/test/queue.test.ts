@@ -132,6 +132,24 @@ void it("starts no turn for a person whose right went before their act's place c
   assert.deepEqual({ dropped, acceptedAt }, { dropped: "noAccess", acceptedAt: undefined });
 });
 
+void it("holds nobody up for a session that is deleted while its act is on the way, and lets the server stop and start", async () => {
+  await asleep();
+  const [gone, things] = [session, await thingsStore(server.host, context)];
+  await comment("one", "budget", "t-budget");
+  await things.removeWorkspace({ workspace: gone }, context);
+  assert.equal((await comment("one", "budget", "t-budget")).acceptedAt, undefined, "it was still on the way");
+
+  session = await startSession(server, tom, model);
+  await comment("two", "itinerary", "t-itinerary");
+  await eventually("the other session's turn", () => received().some(([ref]) => ref === "itinerary"));
+  const errors = [...server.errors];
+  server = await server.restart(context);
+  await comment("three", "end", "t-end");
+  await eventually("its turn after the restart", () => received().some(([ref]) => ref === "end"));
+  assert.deepEqual([errors, server.errors], [[], []]);
+  assert.ok(!received().some(([ref]) => ref === "budget"), "the deleted session's act starts nothing");
+});
+
 void it("goes on behind an act Roam refuses for good", async () => {
   const tooLong = "x".repeat(2_000_000);
   await comment("one", "budget", "t-budget", tom, tooLong);

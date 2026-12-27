@@ -16,7 +16,7 @@ import {
   str,
   type Tx,
 } from "@earendil-works/pi-roam/v1";
-import { Ended } from "./contract.ts";
+import { Ended, type OpenAct } from "./contract.ts";
 import type { CauseId } from "./editor/exo-on-surface.ts";
 import { surfacesPlugin } from "./plugin.ts";
 
@@ -26,7 +26,7 @@ const Turns = surfacesPlugin.table("turns", {
   columns: {
     session: SessionId,
     round: int(),
-    /** Exo changed the surface after it ended in words: that is its answer, and `text` is empty. */
+    /** After it ended in words Exo changed the surface, or had replied to each of the comments it was asked: that is its answer, and `text` is empty. */
     answered: bool(),
     /** The acts the round answers, in the order Exo got them. */
     causes: json(arr(str<CauseId>()), { version: 1 }),
@@ -36,26 +36,62 @@ const Turns = surfacesPlugin.table("turns", {
   key: ["session", "round"],
 });
 
+/** The threads Exo replied in, by round. */
+const Replies = surfacesPlugin.table("turn-replies", { version: 1, columns: { session: SessionId, round: int(), thread: str() }, key: ["session", "round", "thread"] });
+
+/** The act of a cause as its dispatch row has it. */
+type ActOf = (cause: CauseId) => Promise<OpenAct | undefined>;
+
 /** What the plugin's other objects read live: the rounds whose words are not on the surface, oldest first, for the visible fallback; one still under way is here too. */
 export const UNDELIVERED = { undelivered: queries(Ended, { ofSession: obj({ session: SessionId }) }) };
 
 /** The rows, for the store that keeps the surface: it calls these in its own transactions. */
 export function turnsOf(self: Pick<StoreSelf, "table" | "queries">) {
   const rows = self.table(Turns);
+  const replies = self.table(Replies);
+  /**
+   * The acts of a round that have no answer yet, null when all have one: a reply in its thread answers a comment, and nothing else. All of a round's
+   * acts came before Exo began on it, so one reply answers every comment in that thread. One without a row is open, unnamed.
+   */
+  const openOf = async (tx: Tx, session: SessionId, round: number, causes: readonly CauseId[], actOf: ActOf): Promise<OpenAct[] | null> => {
+    const open: OpenAct[] = [];
+    let isAnswered = true;
+    for (const cause of causes) {
+      const act = await actOf(cause);
+      const isReplied = act?.kind === "comment" && act.thread !== undefined && (await tx.get(replies, { session, round, thread: act.thread })) !== undefined;
+      if (isReplied) continue;
+      isAnswered = false;
+      if (act !== undefined) open.push(act);
+    }
+    return isAnswered ? null : open;
+  };
   return {
     /** Exo changed the surface in `round`, in the transaction that keeps the change. An answer only if its words came before. */
     drew: async (tx: Tx, session: SessionId, round: number): Promise<void> => {
       const known = await tx.get(rows, { session, round });
       if (known) tx.put(rows, { ...known, answered: true, text: "" });
     },
-    /** Exo ended `round` with words outside the surface. They are kept unless it has answered since it ended so before. */
-    ended: async (tx: Tx, session: SessionId, { round, causes, text }: Ended): Promise<void> => {
-      if ((await tx.get(rows, { session, round }))?.answered) return;
+    /** Exo replied in `thread` in `round`, in the transaction that keeps the reply. The words kept of the round go once no act of it is open. */
+    replied: async (tx: Tx, session: SessionId, round: number, thread: string, actOf: ActOf): Promise<void> => {
+      tx.put(replies, { session, round, thread });
+      const known = await tx.get(rows, { session, round });
+      if (known && (await openOf(tx, session, round, known.causes, actOf)) === null) tx.put(rows, { ...known, answered: true, text: "" });
+    },
+    /**
+     * Exo ended `round` with words outside the surface. They are kept unless it changed the surface since it ended so before,
+     * or no act of the round is open. Gives the open ones when they are kept, else null: Exo has answered.
+     */
+    ended: async (tx: Tx, session: SessionId, { round, causes, text }: Ended, actOf: ActOf): Promise<OpenAct[] | null> => {
+      if ((await tx.get(rows, { session, round }))?.answered) return null;
+      const open = await openOf(tx, session, round, causes, actOf);
+      if (open === null) return null;
       tx.put(rows, { session, round, answered: false, causes, text });
+      return open;
     },
     /** Deletes every row of a session that is removed for good. Again, or with nothing there, it changes nothing. */
     forget: (tx: Tx, session: SessionId): void => {
       tx.deleteWhere(rows, (row) => eq(row.session, session));
+      tx.deleteWhere(replies, (row) => eq(row.session, session));
     },
     undelivered: self.queries(
       rows,

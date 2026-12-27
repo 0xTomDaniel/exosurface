@@ -1,15 +1,22 @@
 // The demo behind demo/surface. Each step prints what it saw and checks it; any failed check exits non-zero.
 //   open   the surface opens on its live document with one of every kind, at 1100 and at 390 pixels wide, and shows Exo's next
-//          change by itself. Pictures go to $QC_SCREENSHOTS where it is set, else to a temporary folder it names.
+//          change by itself.
+//   comments  Ann and Bob comment on the lines of one surface, each in a browser, and Exo answers; Pi Roam is restarted. The open
+//          comments are pictured at both widths, in light and dark.
+// Pictures go to $QC_SCREENSHOTS where it is set, else to a temporary folder it names.
 import assert from "node:assert/strict";
 import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { BACKGROUND_CONTEXT as context } from "@earendil-works/pi-roam/v1";
+import { commentedServer, screenOf } from "../test/comments/screen.ts";
 import { everyKind } from "../test/every-kind.ts";
+import { clientOf, exoOf, personAt } from "../test/support.ts";
 import { NARROW, openSurface, WIDE } from "./surface-page.ts";
 
+const pictures = process.env["QC_SCREENSHOTS"] ?? mkdtempSync(join(tmpdir(), "exosurface-surface-"));
+
 async function open(): Promise<void> {
-  const pictures = process.env["QC_SCREENSHOTS"] ?? mkdtempSync(join(tmpdir(), "exosurface-surface-"));
   for (const viewport of [WIDE, NARROW]) {
     const surface = await openSurface(everyKind("a"), viewport);
     try {
@@ -37,7 +44,68 @@ async function open(): Promise<void> {
   console.log("ok: every kind of the live document, in today's look, at both widths");
 }
 
-const STEPS: Readonly<Record<string, () => Promise<void>>> = { open };
+async function comments(): Promise<void> {
+  const running = await commentedServer();
+  let { server } = running;
+  try {
+    const [ann, bob] = [await personAt(server, "Ann"), await personAt(server, "Bob")];
+    const session = await running.session(ann);
+    assert.ok((await (await clientOf(server, exoOf(session), session)).act(...everyKind("a"))).ok);
+    let [hers, his] = [await screenOf(server, ann, session, WIDE), await screenOf(server, bob, session, NARROW)];
+    try {
+      await hers.click("Comment on Pack bags");
+      await hers.type("Which bags?");
+      await hers.shiftEnter();
+      await hers.type("The small ones?");
+      await hers.enter();
+      await his.marked("a-line", "1 new 1");
+      await his.click("Comments on Pack bags, 1 new");
+      console.log(`Ann comments on a line in a column: ${JSON.stringify(await his.under())}; Bob sees ${JSON.stringify(await his.texts())}`);
+      await his.clickBox();
+      await his.type("Exo, what fits under a seat?");
+      await his.enter();
+      const all = ["Bob: Exo, what fits under a seat?", "Exo: Two is better."];
+      await hers.shows("You: Which bags?\nThe small ones?", ...all.map((said) => `${said}New`));
+      console.log(`Bob replies and Exo answers; Ann sees ${JSON.stringify(await hers.texts())}`);
+      await hers.click("New comment");
+      await hers.type("And who carries them?");
+      await hers.enter();
+      await his.marked("a-line", "4"); // Seen at once: his comments are open there.
+      await hers.type("Not sent yet");
+      for (const [one, viewport] of [[hers, WIDE], [his, NARROW]] as const)
+        for (const colors of ["light", "dark"] as const) {
+          await one.browser.colorScheme(colors);
+          await one.browser.screenshot(join(pictures, `comments-${String(viewport.width)}-${colors}.png`));
+        }
+      await his.click("Resolve this thread");
+      await hers.waitFor("Resolved: Which bags? The small ones?");
+      console.log(`Bob resolves the first thread; Ann sees ${JSON.stringify(await hers.texts())}, and her box holds ${JSON.stringify((await hers.box())?.words)}`);
+      await hers.clickLine("a-heading");
+      await hers.marked("a-line", "Draft, 1");
+      console.log(`Ann clicks elsewhere; the line shows: ${await hers.marks("a-line")}. Bob's shows: ${await his.marks("a-line")}`);
+      assert.deepEqual([hers.errors(), his.errors(), server.errors], [[], [], []]);
+      // One after the other: the last page's close ends Chromium, which would cut off a close still under way.
+      await hers.close();
+      await his.close();
+      server = await server.restart(context);
+      hers = await screenOf(server, ann, session, WIDE);
+      his = await screenOf(server, bob, session, NARROW);
+      await hers.click("Comments on Pack bags");
+      await hers.click("Resolved: Which bags? The small ones?");
+      assert.ok(await hers.has("Reopen this thread"));
+      console.log(`after a restart Ann opens the resolved thread: ${JSON.stringify(await hers.texts())}`);
+    } finally {
+      await hers.close();
+      await his.close();
+    }
+  } finally {
+    await running.close(server);
+  }
+  console.log(`pictures: ${pictures}`);
+  console.log("ok: two people comment, answer, resolve and find it all after a restart");
+}
+
+const STEPS: Readonly<Record<string, () => Promise<void>>> = { open, comments };
 const step = STEPS[process.argv[2] ?? ""];
 if (step === undefined) {
   console.error(`surface: one of ${Object.keys(STEPS).join(", ")}`);

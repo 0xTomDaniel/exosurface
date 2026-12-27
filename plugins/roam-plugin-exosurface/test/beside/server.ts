@@ -1,22 +1,41 @@
 // TEST ONLY: the plugin's own server code, and a caller beside it (contract.ts). It takes server.ts's place on a test
 // server, so the product needs no switch for what only server code can do.
-import { allow, constant, defineFacet, SessionId, str } from "@earendil-works/pi-roam/v1";
+import { allow, constant, defineFacet, eq, SessionId, str } from "@earendil-works/pi-roam/v1";
 import { mayLive } from "../../access.ts";
 import { openPagesOf } from "../../open-page.ts";
+import { pausesOf } from "../../pause.ts";
 import { surfacesPlugin } from "../../plugin.ts";
 import type { ServerTx } from "../../server-host.ts";
 import { servePlace } from "../../surface-place.ts";
-import type { RowsSelf } from "../../surface-store.ts";
+import { type RowsSelf, StoreObject } from "../../surface-store.ts";
+import { whenRemoved } from "../../surface-text.ts";
 import { serveSurfaces, type SurfaceEdit } from "../../surfaces.ts";
 import { threadsOf } from "../../threads-store.ts";
 import { turnsOf } from "../../turns.ts";
-import { Beside } from "./contract.ts";
+import { Beside, FORGETTING } from "./contract.ts";
 
 const Notes = surfacesPlugin.table("test-notes", { version: 1, columns: { session: SessionId, id: str() }, key: ["session", "id"] });
 const rowsOf = (self: RowsSelf) => {
   const notes = self.table(Notes);
   const pages = openPagesOf(self);
-  return { pages, live: { ...pages.live, undelivered: turnsOf(self).undelivered, ...threadsOf(self).live }, put: (tx: ServerTx, session: SessionId, id: string) => { tx.put(notes, { session, id }); } };
+  const pauses = pausesOf(self);
+  const turns = turnsOf(self);
+  const threads = threadsOf(self);
+  return {
+    pages,
+    live: { ...pages.live, ...pauses.live, undelivered: turns.undelivered, ...threads.live },
+    put: (tx: ServerTx, session: SessionId, id: string) => { tx.put(notes, { session, id }); },
+    forget: async (tx: ServerTx, session: SessionId) => {
+      for (const rows of [pages, pauses, turns, threads]) rows.forget(tx, session);
+      // Half way, as the test's process says: the document's rows and these are gone in this save, the notes are not.
+      if (process.env[FORGETTING] === "stops") await stop("stop-forgetting");
+      if (["throws", "threw"].includes(process.env[FORGETTING] ?? "")) {
+        process.env[FORGETTING] = "threw";
+        throw new Error("the caller's own removal failed");
+      }
+      tx.deleteWhere(notes, (row) => eq(row.session, session));
+    },
+  };
 };
 /** Says where it is, then never goes on: the test kills the server there. */
 const stop = (where: string) => {
@@ -31,7 +50,10 @@ const saveOf = (note: string) => {
   return save;
 };
 
-export default defineFacet((host) => {
+export default defineFacet((host, self) => {
+  whenRemoved(self, async (session, ctx) => {
+    await (await ctx.get(StoreObject, {})).forget({ session }, ctx);
+  });
   const surfaces = serveSurfaces(host, rowsOf, (tx, { pages }, page) => (page.page === "stops" ? stop("stop-typing") : pages.stillOpen(tx, page)));
   servePlace(host, surfaces);
   host.serve(
@@ -41,6 +63,7 @@ export default defineFacet((host) => {
       const mayRead = mayLive(self, session, principal, "read");
       return {
         look: async ({ how, ref = null, words = "" }, ctx) => {
+          if (how === "removed") return surfaces.removed(session, () => mayRead.value, ctx);
           if (how === "context") return surfaces.context({ session, ...(ref === null ? {} : { ref }) }, () => mayRead.value, ctx);
           return how === "section" ? surfaces.section({ session, ref }, () => mayRead.value, ctx) : surfaces.search({ session, words }, () => mayRead.value, ctx);
         },

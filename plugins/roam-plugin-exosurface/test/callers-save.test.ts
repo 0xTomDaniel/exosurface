@@ -27,6 +27,7 @@ const notesOf = (self: RowsSelf) => {
     live: {
       notes: self.queries(notes, { map: ({ note }) => ({ note }), reads: ["note"] }, { of: ({ session }: { session: SessionId }) => query(Notes).where((row) => eq(row.session, session)) }),
     },
+    forget: (tx: ServerTx, session: SessionId) => { tx.deleteWhere(notes, (row) => eq(row.session, session)); },
     put: (tx: ServerTx, session: SessionId, id: string, note: string) => { tx.put(notes, { session, id, note }); },
     all: async (tx: ServerTx, session: SessionId) => {
       const found: string[] = [];
@@ -101,8 +102,14 @@ void it("rule: a row one caller saves is there live for another, who calls nothi
 
 void it("rule: a caller whose rows lack a live query that is named does not compile: its readers would wait for ever", () => {
   // @ts-expect-error the rows hold no `live`
-  const forgetful = (host: Parameters<typeof serveSurfaces>[0]) => serveSurfaces(host, () => null, () => Promise.resolve(true), LIVE);
+  const forgetful = (host: Parameters<typeof serveSurfaces>[0]) => serveSurfaces(host, () => ({ forget: () => undefined }), () => Promise.resolve(true), LIVE);
   assert.equal(typeof forgetful, "function"); // The type check is the test.
+});
+
+void it("rule: a caller whose rows offer no removal does not compile: a deleted session would leave them behind", () => {
+  // @ts-expect-error the rows hold no `forget`
+  const keeping = (host: Parameters<typeof serveSurfaces>[0]) => serveSurfaces(host, () => ({ put: () => undefined }), () => Promise.resolve(true), {});
+  assert.equal(typeof keeping, "function"); // The type check is the test.
 });
 
 void it("rule: a right that goes, or an answer that stops, between the first check and the last keeps nothing", async () => {

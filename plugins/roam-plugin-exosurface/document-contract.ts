@@ -21,13 +21,11 @@ import {
 import { surfacesPlugin } from "./plugin.ts";
 
 const Author = union([obj({ kind: lit("person"), person: str(), name: str() }), obj({ kind: lit("exo"), session: str() })]);
-const block = {
-  ref: str(),
+const about = {
   type: str(),
   value: map(unknown()),
   /** The texts it has: "" its main words. */
   slots: arr(str()),
-  parent: nullable(str()),
   priority: nullable(oneOf("high", "medium", "low")),
   keep: nullable(obj({ what: oneOf("words", "value"), by: Author })),
   author: Author,
@@ -35,6 +33,11 @@ const block = {
   at: int({ min: 0 }),
   changedBefore: nullable(obj({ at: int({ min: 0 }), by: Author })),
   moves: arr(obj({ at: int({ min: 0 }), by: Author })),
+};
+const block = {
+  ref: str(),
+  parent: nullable(str()),
+  ...about,
   /** The revision its words last changed in, and the one an operation last changed it in, words included. 0 is never. */
   typed: int({ min: 0 }),
   other: int({ min: 0 }),
@@ -52,12 +55,26 @@ const Changes = union([
   obj({ ok: lit(true), revision: int({ min: 0 }), order: nullable(arr(str())), blocks: arr(Shown), gone: arr(str()) }),
   Unread,
 ]);
+/** The blocks someone removed that are not back, newest first: each as it was when it went, with its words then, where it stood and all that went inside it, in reading order. */
+const Removed = union([
+  obj({
+    ok: lit(true),
+    revision: int({ min: 0 }),
+    blocks: arr(obj({ ref: str(), block: obj(about), words: map(str()), held: arr(obj({ ref: str(), type: str(), parent: nullable(str()), words: map(str()) })), place: obj({ parent: nullable(str()), before: nullable(str()) }), by: Author, when: str(), cause: nullable(str()) })),
+  }),
+  Unread,
+]);
 
 /** One edit of an operation. Which blocks may stand where and what may change is the document module's to say. */
 const Edit = union([
   obj({ do: lit("text"), ref: str(), slot: opt(str()), old: str({ min: 1 }), new: str() }),
   /** No `value` takes the field away. `words` are the first ones of texts this adds to the block, or to a row (`ref`) of its items. */
   obj({ do: lit("value"), ref: str(), field: str(), value: opt(unknown()), words: opt(arr(obj({ ref: opt(str()), slot: str(), text: str() }))) }),
+  /**
+   * Turns a line, any text or input, into another, or a plain one without words into a divider; its ref, place, Keep,
+   * priority and main words stay. `words` are the first ones of the texts the new kind adds.
+   */
+  obj({ do: lit("turn"), ref: str(), block: obj({ type: str(), text: bool(), value: map(unknown()) }), words: opt(map(str())) }),
   /** `block` is a `BlockBody` (editor/blocks.ts) with its ref. `words` names each text it has, with its first words: "" is its main one. */
   obj({
     do: lit("insert"),
@@ -138,6 +155,8 @@ export const SurfaceDocument = surfacesPlugin.remote("surface-document", {
     read: method(undefined, Surface),
     /** Everything that changed after `since`, however long ago that was. */
     changes: method(obj({ since: int({ min: 0 }) }), Changes),
+    /** What someone removed: one entry for a block with what it held. No joined line, closed column or what an undo took away. */
+    removed: method(undefined, Removed),
   },
 });
 

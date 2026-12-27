@@ -22,6 +22,7 @@ import {
   type NamedQuery,
   type PersonId,
   PluginError,
+  nullable,
   obj,
   queries,
   type QueriesMember,
@@ -51,11 +52,12 @@ import {
   type Surface,
   typed,
 } from "../roam-page-code/built/live-document.js";
-import { type ChangedState, changedSince, earlierWords, type EarlierWords, type Rewording } from "../roam-page-code/built/live-before.js";
+import { type ChangedState, changedSince, earlierWords, type EarlierWords, type RemovedBlock, removedBlocks, type Rewording } from "../roam-page-code/built/live-before.js";
 import type { Author } from "./editor/exo-on-surface.ts";
 import { type Access, isYes } from "./access.ts";
 import { messages } from "./messages.ts";
 import { OPEN_PAGES } from "./open-page.ts";
+import { PAUSES } from "./pause.ts";
 import { surfacesPlugin } from "./plugin.ts";
 import type { ServerCtx, ServerHost, ServerTx } from "./server-host.ts";
 import { LogSchema, nameOf, type Ran, runStep, StepMissed, type TextPlace, type TextsInHand, type TextStep, type TextStore, type TextWords, type TextWrite, wordsAfter, WordsSchema } from "./surface-text.ts";
@@ -107,8 +109,12 @@ export type Live = Readonly<Record<string, QueriesMember>>;
 type LiveOf<L extends Live> = {
   readonly [K in keyof L]: L[K] extends QueriesMember<infer Item, infer Args> ? { readonly [N in keyof Args]: NamedQuery<Static<Item>, Static<Args[N]>> } : never;
 };
-/** What a caller's rows must hold for `L`: nothing while it names no query. */
-export type Holding<L extends Live> = keyof L extends never ? unknown : { readonly live: LiveOf<L> };
+/** The callers' part of a session's removal: every row they keep of `session`, in the save that takes the surface away. Safe to repeat. */
+export interface Forgetting {
+  forget(tx: ServerTx, session: SessionId): void | Promise<void>;
+}
+/** What a caller's rows must hold: their removal, and the queries `L` names. */
+export type Holding<L extends Live> = Forgetting & (keyof L extends never ? unknown : { readonly live: LiveOf<L> });
 
 const Logs = surfacesPlugin.document("words-log", {
   schema: LogSchema,
@@ -166,7 +172,9 @@ const members = {
   heads: queries(obj({ body: str() }), { of: obj({ session: SessionId }) }),
   /** The blocks changed last, newest first. */
   newest: queries(obj({ ref: str(), typed: int(), other: int() }), { of: obj({ session: SessionId }) }),
-  /** Takes away everything stored for a session's surface. Safe to repeat. #439 calls it when a session is removed. */
+  /** The blocks that are gone, never their words: `into` is the line that a joined one's words went to. An undo or a putting back ends it. */
+  gone: queries(obj({ ref: str(), into: nullable(str()) }), { of: obj({ session: SessionId }) }),
+  /** Takes away everything stored for a session's surface, its callers' rows too, in one save. Safe to repeat. */
   forget: method(obj({ session: SessionId })),
 };
 /** The object that owns them, with what callers let others read `live`. Pi Roam knows it by its form, so who serves it and who reads it name the same `live`. */
@@ -177,7 +185,7 @@ export type OwnStore = ReturnType<typeof surfacesPlugin.local<"surface-store", t
  * The live queries of the plugin's own callers, a line each: `self.liveQuery(self.get(StoreObject, {}).<name>.<query>, ...)`
  * reads one. The rows given to `serveSurfaces` must then hold it, or that call does not compile.
  */
-export const LIVE = { ...OPEN_PAGES, ...UNDELIVERED, ...THREADS };
+export const LIVE = { ...OPEN_PAGES, ...PAUSES, ...UNDELIVERED, ...THREADS };
 /** The plugin's own. Hold it before calling a `SurfaceStore`. */
 export const StoreObject = storeObject(LIVE);
 
@@ -219,6 +227,8 @@ export interface SurfaceStore<Rows> extends TextStore {
   changes(session: SessionId, since: number, ctx: ServerCtx): Promise<Changed>;
   /** Each block asked for as it was at its own revision `since` and as it is now, in that order, from one save. It starts no text. Throws `Unreadable`. */
   changed(session: SessionId, asked: readonly Since[], ctx: ServerCtx): Promise<{ readonly revision: number; readonly blocks: ChangedState[] }>;
+  /** The blocks someone removed that are not back, newest first, from one save. It starts no text. Throws `Unreadable`. */
+  removed(session: SessionId, ctx: ServerCtx): Promise<{ readonly revision: number; readonly blocks: RemovedBlock[] }>;
   /** A surface as saved. Throws `Unreadable`. */
   read(session: SessionId, ctx: ServerCtx): Promise<Surface>;
   /** The surface's revision alone, however many blocks it has. Throws `Unreadable`. */
@@ -273,7 +283,7 @@ export function followed(body: string | undefined, newest: Parameters<typeof rec
   }
 }
 
-export function serveStore<Rows>(host: ServerHost, rowsOf: (self: RowsSelf) => Rows, stillOpen: StillOpen<Rows>, Store: OwnStore, liveOf: (rows: Rows) => object): SurfaceStore<Rows> {
+export function serveStore<Rows extends Forgetting>(host: ServerHost, rowsOf: (self: RowsSelf) => Rows, stillOpen: StillOpen<Rows>, Store: OwnStore, liveOf: (rows: Rows) => object): SurfaceStore<Rows> {
   let current: Omit<SurfaceStore<Rows>, "logOf"> | undefined;
   const running = () => {
     if (current === undefined) throw new Error("exosurface.surfaces: the surface store is not running");
@@ -380,6 +390,18 @@ export function serveStore<Rows>(host: ServerHost, rowsOf: (self: RowsSelf) => R
       const row = await tx.get(operations, keyOf(session, author, id));
       return row === undefined ? null : (parsed(row.body) as OperationRow);
     };
+    const removedIn = async (tx: ServerTx, session: SessionId) => {
+      const rows: RemovedRow[] = [];
+      for await (const { body } of tx.rows(removed, query(Removed).where((row) => eq(row.session, session)))) rows.push(parsed(body) as RemovedRow);
+      // Its operation has what went inside a block in reading order. One may have removed several.
+      const acts = new Map<string, OperationRow>();
+      for (const { ref, root, by, operation } of rows) {
+        const key = `${by.kind} ${authorId(by)} ${operation}`;
+        const act = root === ref || acts.has(key) ? null : await operationIn(tx, session, by, operation);
+        if (act !== null) acts.set(key, act);
+      }
+      return { revision: headOf(await headIn(tx, session)), blocks: removedBlocks(rows, [...acts.values()]) };
+    };
     /** The operation an author means by `id`: their own, or for a person else Exo's, which works on a surface as one session. */
     const actIn = async (tx: ServerTx, session: SessionId, author: Author, id: string) => {
       const own = await operationIn(tx, session, author, id);
@@ -454,6 +476,7 @@ export function serveStore<Rows>(host: ServerHost, rowsOf: (self: RowsSelf) => R
       shown: (session, ctx) => self.tx((tx) => shownIn(tx, session), ctx),
       changes: (session, since, ctx) => self.tx((tx) => changesIn(tx, session, since), ctx),
       changed: (session, asked, ctx) => self.tx((tx) => changedIn(tx, session, asked), ctx),
+      removed: (session, ctx) => self.tx((tx) => removedIn(tx, session), ctx),
       revision: (session, ctx) => self.tx(async (tx) => headOf(await headIn(tx, session)), ctx),
       save: (session, may, inHand, write, ctx) =>
         saving(may, ctx, async (tx) => {
@@ -556,6 +579,7 @@ export function serveStore<Rows>(host: ServerHost, rowsOf: (self: RowsSelf) => R
         for (const table of [texts, earlier, blocks, removed, operations, versions]) tx.deleteWhere(table as typeof texts, (row) => eq(row.session, session));
         tx.delete(orders, { session });
         tx.delete(heads, { session });
+        await callersRows.forget(tx, session);
         return null;
       }, ctx);
     return {
@@ -573,6 +597,11 @@ export function serveStore<Rows>(host: ServerHost, rowsOf: (self: RowsSelf) => R
         // By by_changed.
         { of: ({ session }: { session: SessionId }) => query(Blocks).where((row) => eq(row.session, session)).orderBy((row) => row.changed, "desc") },
       ),
+      gone: self.queries(
+        removed,
+        { map: ({ ref, body }) => ({ ref, into: (parsed(body) as RemovedRow).into ?? null }), reads: ["ref", "body"] },
+        { of: ({ session }: { session: SessionId }) => query(Removed).where((row) => eq(row.session, session)) },
+      ),
     };
   });
   return {
@@ -580,6 +609,7 @@ export function serveStore<Rows>(host: ServerHost, rowsOf: (self: RowsSelf) => R
     shown: async (...args) => running().shown(...args),
     changes: async (...args) => running().changes(...args),
     changed: async (...args) => running().changed(...args),
+    removed: async (...args) => running().removed(...args),
     read: async (...args) => running().read(...args),
     revision: async (...args) => running().revision(...args),
     save: async (...args) => running().save(...args),
