@@ -1,0 +1,319 @@
+// What a page has typed on one surface and Pi Roam has not saved yet, as the device keeps it: one record per page, written
+// in the turn of each letter. Every letter has a number, counted by its page. A page writes its own record only; it takes
+// over what a gone page left by copying it into its own, with "taken up to n" in the same write.
+import { arr, int, lit, map, nul, nullable, num, obj, oneOf, opt, type Static, str, tuple, union } from "@earendil-works/pi-roam/v1";
+import type { SlotHandle } from "@earendil-works/pi-roam/v1/web";
+
+const Counted = int({ min: 0 });
+/** A letter's id in a text: the text's lineage, and Pi Roam's own name of the letter in it. */
+const Id = tuple([str(), str(), Counted]);
+export type Id = Static<typeof Id>;
+/** Letters typed in one go. `after`: the letter they stand after, null at the start; `near`: the words before them. */
+const Put = obj({ n: Counted, after: nullable(Id), near: str(), id: Id, text: str() });
+type Put = Static<typeof Put>;
+/** Letters taken out: the first, the last, and what they were. */
+const Cut = obj({ n: Counted, from: Id, to: Id, near: str(), cut: str() });
+type Cut = Static<typeof Cut>;
+const Act = union([Put, Cut]);
+export type Act = Static<typeof Act>;
+/** What Pi Roam's typing call was sent, exactly (`Sent`). */
+const SENT = { lineage: str(), client: Counted, seq: Counted, mutations: arr(arr(union([str(), num(), nul()]))) };
+/** `uncertain`: a call with it failed, so it may be saved already. */
+const Batch = obj({ ...SENT, acts: arr(Act), uncertain: opt(lit(true)) });
+type Batch = Static<typeof Batch>;
+export type Sent = Omit<Batch, "acts" | "uncertain">;
+/**
+ * One opening of one text. `acts` are in no batch yet. `left`: its page or its text session is gone, and someone else must
+ * bring the rest home.
+ */
+const Sitting = obj({ key: Counted, ref: str(), slot: str(), left: opt(lit(true)), batches: arr(Batch), acts: arr(Act) });
+type Sitting = Static<typeof Sitting>;
+/**
+ * Why words did not go in: the person may not write here, the line is gone, their place cannot be found, Pi Roam refused
+ * them for another reason, or nobody can tell whether they are saved already (`unknown`).
+ */
+const Why = oneOf("mayNotWrite", "gone", "place", "refused", "unknown");
+export type Why = Static<typeof Why>;
+/** Words for the person to copy. `id` is this page's name for them. */
+const Offered = obj({ id: Counted, ref: str(), slot: str(), words: str(), why: Why });
+export type Offered = Static<typeof Offered>;
+/**
+ * The stored form, version 1: fields are only added, each `opt`. `last`: the number last given. `taken`: per older page, up to
+ * which of its numbers this page took over.
+ */
+export const Kept = obj({ last: Counted, taken: map(Counted), sittings: arr(Sitting), offered: arr(Offered) });
+export type Kept = Static<typeof Kept>;
+export const NOTHING: Kept = { last: 0, taken: {}, sittings: [], offered: [] };
+
+const NEAR = 24;
+export const nearOf = (before: string) => before.slice(-NEAR);
+const sizeOf = (act: Act) => ("text" in act ? act.text.length : 1);
+/** The most letters Pi Roam puts in one batch (BATCH_TEXT_MAX in its text-client.ts). */
+const BATCH_LETTERS = 256 * 1024;
+
+/** What of `act` has a number above `n`. */
+function above(act: Act, n: number): Act[] {
+  if (act.n > n) return [act];
+  if (!("text" in act) || act.n + act.text.length - 1 <= n) return [];
+  const [taken, [lineage, bunch, counter]] = [n + 1 - act.n, act.id];
+  const text = act.text.slice(taken);
+  return [{ n: n + 1, after: [lineage, bunch, counter + taken - 1], near: nearOf(act.near + act.text.slice(0, taken)), id: [lineage, bunch, counter + taken], text }];
+}
+
+/** `acts` cut in two before letter `count`: Pi Roam starts a new batch only at an insert. */
+function parted(acts: readonly Act[], count: number): [Act[], Act[]] {
+  const [first, rest]: [Act[], Act[]] = [[], []];
+  let room = count;
+  for (const act of acts) {
+    if (rest.length > 0) rest.push(act);
+    else if (!("text" in act) || act.text.length <= room) {
+      first.push(act);
+      if ("text" in act) room -= act.text.length;
+    } else {
+      const later = above(act, act.n + room - 1);
+      if (room > 0) first.push({ ...act, text: act.text.slice(0, room) });
+      rest.push(...later);
+    }
+  }
+  return [first, rest];
+}
+const lettersIn = (acts: readonly Act[]) => acts.reduce((sum, act) => sum + ("text" in act ? act.text.length : 0), 0);
+
+/** The words `acts` leave, as far as they typed them. */
+function wordsOf(acts: readonly Act[]): string {
+  const letters: { readonly name: string; readonly letter: string }[] = [];
+  const nameOf = ([lineage, bunch, counter]: Id, on = 0) => `${lineage} ${bunch} ${String(counter + on)}`;
+  const find = (id: Id) => letters.findIndex(({ name }) => name === nameOf(id));
+  for (const act of acts) {
+    if ("text" in act) {
+      const after = act.after === null ? -1 : find(act.after);
+      // One by one: a paste can hold more letters than a call takes arguments.
+      const made = act.text.split("").map((letter, on) => ({ name: nameOf(act.id, on), letter }));
+      const tail = letters.splice(after < 0 && act.after !== null ? letters.length : after + 1);
+      for (const one of [...made, ...tail]) letters.push(one);
+      continue;
+    }
+    const [from, to] = [find(act.from), find(act.to)];
+    if (from >= 0 && to >= from) letters.splice(from, to - from + 1);
+  }
+  return letters.map(({ letter }) => letter).join("");
+}
+
+/** What the module tells its caller. */
+export interface LettersState {
+  /** Something typed is not saved yet. */
+  readonly unsaved: boolean;
+  /** The device keeps what is typed. False: typing goes on, but a letter not saved is lost with the page. */
+  readonly kept: boolean;
+  /** Words that could not go in, for the person to copy. */
+  readonly offered: readonly Offered[];
+}
+interface Inside extends LettersState {
+  readonly left: readonly Sitting[];
+}
+
+/** One page's letters on one surface. */
+export class Letters {
+  readonly #slotOf: (page: string) => SlotHandle<Kept>;
+  readonly #page: string;
+  #now: Kept = NOTHING;
+  #state: Inside = { unsaved: false, kept: true, offered: [], left: [] };
+  /** Set while several changes are to be one write. */
+  #holding = false;
+  readonly #followers = new Set<() => void>();
+
+  constructor(slotOf: (page: string) => SlotHandle<Kept>, page: string) {
+    this.#slotOf = slotOf;
+    this.#page = page;
+  }
+  get state(): Inside {
+    return this.#state;
+  }
+  readonly follow = (changed: () => void): (() => void) => {
+    this.#followers.add(changed);
+    return () => void this.#followers.delete(changed);
+  };
+  /** Resolves when all that is typed is saved, or offered. */
+  allSaved(): Promise<void> {
+    return new Promise((done) => {
+      const look = () => {
+        if (this.#state.unsaved) return;
+        stop();
+        done();
+      };
+      const stop = this.follow(look);
+      look();
+    });
+  }
+  dismiss(id: number): void {
+    this.#write({ ...this.#now, offered: this.#now.offered.filter((one) => one.id !== id) });
+  }
+
+  /**
+   * Copies what the pages `older` left into this page's record, in one write; theirs stay as they are, since one may be
+   * alive and write once more. Pi Roam's page slot reads a record once: a letter written after this goes to the next page
+   * that opens, which finds its number above the noted one.
+   */
+  takeOver(older: readonly string[]): void {
+    const seen = new Map<string, number>();
+    const taken: Record<string, number> = {};
+    const found: Kept[] = [];
+    // Newest first: a newer page's note says what of an older one's went into the newer one's record.
+    for (const page of [...older].reverse()) {
+      const kept = this.#slotOf(page).read();
+      const from = seen.get(page) ?? 0;
+      if (kept.last > from && kept.sittings.length + kept.offered.length > 0) {
+        found.unshift(rest(kept, from));
+        taken[page] = kept.last;
+      }
+      for (const [one, n] of Object.entries(kept.taken)) seen.set(one, Math.max(n, seen.get(one) ?? 0));
+    }
+    let { last } = this.#now;
+    const numbered = <T extends Act>(act: T): T => {
+      const n = last + 1;
+      last += sizeOf(act);
+      return { ...act, n };
+    };
+    const sittings = found.flatMap(({ sittings: theirs }) =>
+      theirs.map((one): Sitting => ({
+        ...one,
+        key: ++last,
+        left: true,
+        batches: one.batches.map((batch) => ({ ...batch, acts: batch.acts.map(numbered) })),
+        acts: one.acts.map(numbered),
+      })),
+    );
+    const offered = found.flatMap((kept) => kept.offered.map((one) => ({ ...one, id: ++last })));
+    this.#write({ last, taken, sittings: [...sittings, ...this.#now.sittings], offered: [...offered, ...this.#now.offered] });
+  }
+
+  /** Makes every change of `use` one write. */
+  together(use: () => void): void {
+    this.#holding = true;
+    try {
+      use();
+    } finally {
+      this.#holding = false;
+      this.#write(this.#now);
+    }
+  }
+  /** A new sitting at a text; it is stored with its first letter. */
+  sit(ref: string, slot: string): number {
+    const key = this.#now.last + 1;
+    this.#now = { ...this.#now, last: key, sittings: [...this.#now.sittings, { key, ref, slot, batches: [], acts: [] }] };
+    return key;
+  }
+  sitting(key: number): Sitting | undefined {
+    return this.#now.sittings.find((one) => one.key === key);
+  }
+  /** One act of typing. `n`: its number when it had one before. */
+  typed(key: number, act: Omit<Put, "n"> | Omit<Cut, "n">, n?: number): void {
+    const number = n ?? this.#now.last + 1;
+    const one = { ...act, n: number } as Act;
+    if (n === undefined) this.#now = { ...this.#now, last: this.#now.last + sizeOf(one) };
+    this.#change(key, (sitting) => {
+      const before = sitting.acts.at(-1);
+      const joined = before !== undefined && "text" in before && "text" in one && follows(before, one);
+      return { ...sitting, acts: joined ? [...sitting.acts.slice(0, -1), { ...before, text: before.text + one.text }] : [...sitting.acts, one] };
+    });
+  }
+  /** `sent` goes out. A batch sent again is stored already; a new one holds what is in none, and on a new lineage every unanswered one. */
+  sending(key: number, sent: Sent): void {
+    const { lineage, client, seq, mutations } = sent;
+    this.#change(key, (sitting) => {
+      const same = (batch: Batch) => batch.lineage === lineage && batch.client === client;
+      if (sitting.batches.some((batch) => same(batch) && batch.seq === seq)) return sitting;
+      // Pi Roam gives up a batch that may be saved when it no longer knows its client; the others it makes anew.
+      const givenUp = sitting.batches.filter((batch) => batch.client !== client && batch.uncertain);
+      this.#offer(sitting, givenUp.flatMap(({ acts }) => acts), "unknown");
+      const again = sitting.batches.filter((batch) => !same(batch) && !givenUp.includes(batch)).flatMap(({ acts }) => acts);
+      const all = [...again, ...sitting.acts];
+      const inBatch = mutations.reduce((sum, mutation) => sum + (typeof mutation.at(-1) === "string" ? (mutation.at(-1) as string).length : 0), 0);
+      const [acts, later] = lettersIn(all) > BATCH_LETTERS ? parted(all, inBatch) : [all, []];
+      return { ...sitting, batches: [...sitting.batches.filter(same), { lineage, client, seq, mutations, acts }], acts: later };
+    });
+  }
+  /** The batch is saved. */
+  answered(key: number, sent: Sent): void {
+    this.#change(key, (sitting) => ({ ...sitting, batches: sitting.batches.filter((batch) => !isSent(batch, sent)) }));
+  }
+  /** Its call failed: it may be saved. */
+  failed(key: number, sent: Sent): void {
+    this.#change(key, (sitting) => ({
+      ...sitting,
+      batches: sitting.batches.map((batch) => (isSent(batch, sent) ? { ...batch, uncertain: true } : batch)),
+    }));
+  }
+  /** `acts` of the sitting can't go in: their words are offered. */
+  offer(key: number, acts: readonly Act[], why: Why): void {
+    this.#change(key, (sitting) => {
+      this.#offer(sitting, acts, why);
+      const stay = (one: Act) => !acts.includes(one);
+      return {
+        ...sitting,
+        batches: sitting.batches.flatMap((batch) => (batch.acts.length > 0 && !batch.acts.some(stay) ? [] : [{ ...batch, acts: batch.acts.filter(stay) }])),
+        acts: sitting.acts.filter(stay),
+      };
+    });
+  }
+  /** What is left of the sitting is now only these letters, in no batch. */
+  loosen(key: number, acts: readonly Act[]): void {
+    this.#change(key, (sitting) => ({ ...sitting, batches: [], acts: [...acts] }));
+  }
+  /** Its text session ended before all was saved. */
+  leave(key: number): void {
+    this.#change(key, (sitting) => ({ ...sitting, left: true }));
+  }
+  /** All of it is saved, offered or typed anew. */
+  end(key: number): void {
+    if (this.sitting(key) !== undefined) this.#write({ ...this.#now, sittings: this.#now.sittings.filter((one) => one.key !== key) });
+  }
+
+  #offer({ ref, slot }: Sitting, acts: readonly Act[], why: Why): void {
+    const words = wordsOf(acts);
+    if (words === "") return;
+    const id = this.#now.last + 1;
+    this.#now = { ...this.#now, last: id, offered: [...this.#now.offered, { id, ref, slot, words, why }] };
+  }
+  #change(key: number, change: (sitting: Sitting) => Sitting): void {
+    const before = this.sitting(key);
+    if (before === undefined) return;
+    const after = change(before);
+    if (after !== before) this.#write({ ...this.#now, sittings: this.#now.sittings.map((one) => (one.key === key ? after : one)) });
+  }
+  #write(next: Kept): void {
+    this.#now = next;
+    if (this.#holding) return;
+    const sittings = next.sittings.filter((one) => one.batches.length + one.acts.length > 0);
+    const mine = this.#slotOf(this.#page);
+    // Stored first: what is told below is on the device.
+    const kept = mine.set({ ...next, sittings });
+    if (sittings.length + next.offered.length + Object.keys(next.taken).length === 0) mine.remove();
+    const left = next.sittings.filter((one) => one.left);
+    const same = left.length === this.#state.left.length && left.every((one, at) => one.key === this.#state.left[at]?.key);
+    const unsaved = sittings.length > 0;
+    if (same && unsaved === this.#state.unsaved && kept === this.#state.kept && next.offered === this.#state.offered) return;
+    this.#state = { unsaved, kept, offered: next.offered, left: same ? this.#state.left : left };
+    for (const changed of this.#followers) changed();
+  }
+}
+
+const isSent = (batch: Batch, sent: Sent) => batch.seq === sent.seq && batch.client === sent.client && batch.lineage === sent.lineage;
+/** Whether `next` types on right at the end of `before`, in Pi Roam's names and in our numbers. */
+const follows = (before: Put, next: Put) =>
+  before.n + before.text.length === next.n &&
+  before.id[0] === next.id[0] && before.id[1] === next.id[1] && before.id[2] + before.text.length === next.id[2] &&
+  next.after?.[1] === next.id[1] && next.after[2] + 1 === next.id[2];
+
+/** What of an older page's record has a number above `n`. */
+function rest(kept: Kept, n: number): Kept {
+  if (n === 0) return kept;
+  const aboveAll = (acts: readonly Act[]) => acts.flatMap((act) => above(act, n));
+  const sittings = kept.sittings.flatMap((sitting) => {
+    // A batch that holds a letter taken before can't go as it is: its later letters go alone.
+    const whole = sitting.batches.filter(({ acts }) => acts.length > 0 && acts.every((act) => act.n > n));
+    const loose = sitting.batches.filter((batch) => !whole.includes(batch)).flatMap(({ acts }) => aboveAll(acts));
+    return [{ ...sitting, batches: whole, acts: [...loose, ...aboveAll(sitting.acts)] }];
+  });
+  return { ...kept, sittings: sittings.filter((one) => one.batches.length + one.acts.length > 0), offered: kept.offered.filter(({ id }) => id > n) };
+}
