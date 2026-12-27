@@ -4,6 +4,7 @@
 // Default mode checks against scripts/standards-baseline.json; --record-baseline lowers existing gates;
 // --record-initial adds gates absent from the baseline and never touches existing ones.
 import { spawnSync, execFileSync } from "node:child_process";
+import { existsSync } from "node:fs";
 import path from "node:path";
 import type ts from "typescript";
 import { z } from "zod";
@@ -104,17 +105,24 @@ function lintResults(value: unknown): LintResult[] {
   return parsed.data;
 }
 
-// Typed ESLint over the maintained TS/JS universe in bounded batches (gate `eslint`). --files prints each linted file
-// on stdout (ESLint's own covered list for check-languages) and the messages on stderr.
+/** The directory of the tsconfig.json ESLint's project service opens for a file: the nearest one above it. */
+function projectDirectory(file: string): string {
+  let directory = path.dirname(file);
+  while (directory !== "." && !existsSync(path.join(directory, "tsconfig.json"))) directory = path.dirname(directory);
+  return directory;
+}
+
+// Typed ESLint over the maintained TS/JS universe (gate `eslint`), one process after the other, one per project, so
+// each loads its project once and frees it; the report keeps the order of the universe. --files prints each linted
+// file on stdout (ESLint's own covered list for check-languages) and the messages on stderr.
 function eslint(): void {
-  const batchSize = 32;
+  const reports = new Map<string, LintResult>();
   const findings: Finding[] = [];
   let errors = 0;
   let warnings = 0;
   const listing = process.argv.includes("--files");
   const out = (line: string) => { if (listing) console.error(line); else console.log(line); };
-  for (let offset = 0; offset < unique.length; offset += batchSize) {
-    const batch = unique.slice(offset, offset + batchSize);
+  for (const batch of Map.groupBy(unique, projectDirectory).values()) {
     const result = spawnSync("pnpm", ["exec", "eslint", "--no-warn-ignored", "--format", "json", ...batch], {
       encoding: "utf8", maxBuffer: 32 * 1024 * 1024, timeout: 120000,
     });
@@ -127,21 +135,23 @@ function eslint(): void {
     if (JSON.stringify(expectedBatch) !== JSON.stringify(actualBatch)) {
       throw new Error(`ESLint input/report union differs: ${JSON.stringify({ expectedBatch, actualBatch })}`);
     }
-    for (const entry of report) {
-      // A fatal result (parse/project failure, no rule ran) is not a finding: the file was never linted. It is
-      // unanswered, before counting, coverage or recording, so it can never be baselined.
-      const file = relative(entry.filePath);
-      const unanswered = (message: string) => new Error(`ESLint unanswered: ${file}: ${portable(message)}`);
-      if (entry.fatalErrorCount > 0) throw unanswered(entry.messages.find((message) => message.fatal === true)?.message ?? "fatal error");
-      for (const message of entry.messages) {
-        if (message.fatal === true || message.ruleId === null) throw unanswered(message.message);
-        findings.push({ file, code: message.ruleId, message: portable(message.message) });
-        out(`${entry.filePath}:${String(message.line)}:${String(message.column)} ${message.ruleId}: ${message.message}`);
-      }
-      errors += entry.errorCount;
-      warnings += entry.warningCount;
-      if (listing) console.log(entry.filePath);
+    for (const entry of report) reports.set(entry.filePath, entry);
+  }
+  for (const file of unique) {
+    const entry = reports.get(path.resolve(file));
+    if (entry === undefined) throw new Error(`ESLint unanswered: ${file}: no report`);
+    // A fatal result (parse/project failure, no rule ran) is not a finding: the file was never linted. It is
+    // unanswered, before counting, coverage or recording, so it can never be baselined.
+    const unanswered = (message: string) => new Error(`ESLint unanswered: ${file}: ${portable(message)}`);
+    if (entry.fatalErrorCount > 0) throw unanswered(entry.messages.find((message) => message.fatal === true)?.message ?? "fatal error");
+    for (const message of entry.messages) {
+      if (message.fatal === true || message.ruleId === null) throw unanswered(message.message);
+      findings.push({ file, code: message.ruleId, message: portable(message.message) });
+      out(`${entry.filePath}:${String(message.line)}:${String(message.column)} ${message.ruleId}: ${message.message}`);
     }
+    errors += entry.errorCount;
+    warnings += entry.warningCount;
+    if (listing) console.log(entry.filePath);
   }
   console.error(`ESLint: ${String(errors)} errors, ${String(warnings)} warnings`);
   process.exitCode = ratchet({ eslint: findings }, false) ? 0 : 1;
