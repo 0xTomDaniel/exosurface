@@ -17,20 +17,27 @@ type Want = "read" | "edit";
 export type Access = "yes" | "no" | "no answer";
 type Asking = Pick<AdmitSelf, "get" | "derive">;
 
-/** Pi Roam's own word for it: who may read the session's transcript, and who may send to its agent. */
-const TICK = { read: "read", edit: "send" } as const;
+/**
+ * Pi Roam's own word for it. A person: who may read the session's transcript, and who may send to its agent. Exo: its session's
+ * agents are a party with a role there, Editor unless someone changes it. "send" is for people only, so what Exo may change goes
+ * by "configure", which an agent has from Editor up.
+ */
+const TICK = { person: { read: "read", edit: "send" }, worker: { read: "read", edit: "configure" } } as const;
 
-const ofItsWorker = (session: SessionId, caller: PiRoamPrincipal) => caller.kind === "worker" && caller.session === session;
+/** Whose right Pi Roam is asked for: a person's, or Exo's as the worker of this very session. Nobody else has one. */
+const mayHave = (session: SessionId, caller: PiRoamPrincipal) =>
+  caller.kind === "person" || (caller.kind === "worker" && caller.session === session) ? caller : undefined;
 
 /**
  * What Pi Roam says now, for a call or a save: a yes from before it went silent does not count. Declare it in the factory of the caller's
  * object, whose methods run only once Pi Roam has answered a first time, and read `.value` inside the save.
  */
 export function mayLive(self: Asking, session: SessionId, caller: PiRoamPrincipal, want: Want): Watchable<Access> {
-  if (caller.kind !== "person") return constant(ofItsWorker(session, caller) ? "yes" : "no");
-  const held = self.get(SessionAccess, { session, callerKey: callerKey(caller) });
+  const who = mayHave(session, caller);
+  if (who === undefined) return constant("no");
+  const held = self.get(SessionAccess, { session, callerKey: callerKey(who) });
   return self.derive([held.answer, held.state], ([answer, state]): Access =>
-    state.kind !== "live" ? "no answer" : answer?.ticks.includes(TICK[want]) === true ? "yes" : "no",
+    state.kind !== "live" ? "no answer" : answer?.ticks.includes(TICK[who.kind][want]) === true ? "yes" : "no",
   );
 }
 
@@ -41,9 +48,10 @@ export function mayLive(self: Asking, session: SessionId, caller: PiRoamPrincipa
  * open page and lose the words not yet saved.
  */
 export function letIn(self: Asking, session: SessionId, caller: PiRoamPrincipal): Watchable<boolean> {
-  if (caller.kind !== "person") return constant(ofItsWorker(session, caller));
-  const { answer } = self.get(SessionAccess, { session, callerKey: callerKey(caller) });
-  return self.derive([answer], ([given]) => given?.ticks.includes(TICK.read) === true);
+  const who = mayHave(session, caller);
+  if (who === undefined) return constant(false);
+  const { answer } = self.get(SessionAccess, { session, callerKey: callerKey(who) });
+  return self.derive([answer], ([given]) => given?.ticks.includes(TICK[who.kind].read) === true);
 }
 
 const WHY = "exosurface: Pi Roam does not say now who may do this here";

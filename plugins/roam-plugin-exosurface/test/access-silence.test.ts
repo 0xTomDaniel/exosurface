@@ -144,6 +144,18 @@ void it("rule: an operation or a finish sent while Pi Roam's sessions reload is 
   assert.equal(await (await mine.text("b1")).words(), "!");
 });
 
+void it("rule: a change of Exo's sent while Pi Roam's sessions reload is told to send it again, never that it may not, and goes through then", async () => {
+  const worker = { kind: "worker", session } as const;
+  ticks.set(callerKey(worker), ["read", "configure"]);
+  const exo = await onSurface(worker, session);
+  const edit = { do: "text", ref: "b1", old: ".", new: "!" } as const;
+  const sessions = await reloading();
+  const told = await exo.operate("same", edit);
+  assert.deepEqual(told.ok ? "taken" : [told.code, told.say], ["busy", "Pi Roam does not say now who may do this here. Nothing was changed; send it again."]);
+  await sessions.back();
+  assert.deepEqual(await exo.operate("same", edit), { ok: true, revision: 2, repeated: false });
+});
+
 void it("rule: while one person's words wait for an answer, the other's typing, operations and other texts go on", async () => {
   assert.ok((await mine.act(insert("b2", plain, { "": "." }))).ok);
   const theirs = await onSurface(bob, session);
