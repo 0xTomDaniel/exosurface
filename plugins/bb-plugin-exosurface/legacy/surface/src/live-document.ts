@@ -613,16 +613,22 @@ export function changes(rows: {head: unknown; order?: unknown; blocks: readonly 
 }
 
 /**
- * Records the finished change `done.id`: one version of the surface now, or the one its author has at this revision, since
- * they changed nothing after it. Another author's is not theirs, however alike. `at` is every operation row of this revision.
+ * The id under which the end of Exo's round is recorded, `changed` being the revision the round last changed the surface in.
+ * So one call sent again finds its version, and a round that went on after its end gets another for what it did since.
  */
-export function finish(surface: Surface, done: {id: string; author: Author; time: string; surface: string}, known: {before: OperationRow | null; at: readonly OperationRow[]}, words: Words): Finished {
+export const endOfRound = (round: number, changed: number) => `end of round ${String(round)} at ${String(changed)}`;
+/**
+ * Records the finished change `done.id`: one version of the surface now, or the one its author has at this revision, since
+ * they changed nothing after it. Another author's is not theirs, however alike, nor is another round's when this `endsRound`.
+ * `at` is every operation row of this revision.
+ */
+export function finish(surface: Surface, done: {id: string; author: Author; time: string; surface: string; endsRound?: boolean}, known: {before: OperationRow | null; at: readonly OperationRow[]}, words: Words): Finished {
   const {revision} = surface, {id, author, time} = done;
   if (known.before !== null) return {ok: true, revision: known.before.revision, repeated: true, version: known.before.version, save: null};
   return decided(revision, () => {
     const answer = (version: string, row: VersionRow | null): Finished =>
       ({ok: true, revision, repeated: false, version, save: {operation: {author, id, time, seen: revision, revision, undoes: null, version, round: null, cause: null, changed: []}, version: row}});
-    const recorded = known.at.flatMap(row => row.version === null ? [] : [{version: row.version, by: row.author}]), own = recorded.find(({by}) => same(by, author));
+    const recorded = known.at.flatMap(row => row.version === null ? [] : [{version: row.version, by: row.author}]), own = done.endsRound ? undefined : recorded.find(({by}) => same(by, author));
     if (own !== undefined) return answer(own.version, null);
     const others = new Set(recorded.map(({version}) => version)).size;
     // To everyone else the id is opaque.

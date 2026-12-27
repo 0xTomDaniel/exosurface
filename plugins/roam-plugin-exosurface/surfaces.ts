@@ -76,6 +76,11 @@ export interface Surfaces<Rows> {
   /** Records one version of the surface now, or names the one this author has at its revision, with `alongside` in the same save. The same author and id are taken once. It waits for no text. */
   finish(asked: Pick<Asked, "session" | "id" | "page">, mayEdit: MayNow, ctx: ServerCtx, alongside?: AlongsideFinish<Rows>): Promise<(Taken & { version: string | null }) | SurfaceRefusal>;
   /**
+   * Ends Exo's `round`, however its run ended: records one version of the surface when the round changed it since its last
+   * one, else none, `version` null. Safe to call again. A round that goes on is ended again. A subagent's round is its own.
+   */
+  endRound(asked: { readonly session: SessionId; readonly round: number }, mayEdit: MayNow, ctx: ServerCtx): Promise<(Taken & { version: string | null }) | SurfaceRefusal>;
+  /**
    * Saves rows of the caller's own for someone who `may` when the save begins and when it ends: no operation, no revision.
    * `write` may run more than once and only its last run is saved. What it or `reads` throws reaches the caller as it is,
    * and nothing is saved.
@@ -273,6 +278,13 @@ export function serveSurfaces<Rows extends Forgetting>(host: ServerHost, rowsOf:
         store.finish(session, { id, author, time: now() }, { mayEdit, page: pageOf(ctx.principal, session, page), alongside: alongside && ((...args) => callers(() => alongside(...args))) }, ctx));
       return outcome.ok ? { ok: true, revision: outcome.revision, repeated: outcome.repeated, version: outcome.version } : outcome;
     },
+    endRound: async ({ session, round }, mayEdit, ctx) => {
+      const outcome = await answering(session, ctx, async (author) => {
+        if (author.kind !== "exo") throw new Misasked("Only Exo ends a round of its own.");
+        return store.endRound(session, { round, author, time: now() }, mayEdit, ctx);
+      });
+      return outcome.ok ? { ok: true, revision: outcome.revision, repeated: outcome.repeated, version: outcome.version } : outcome;
+    },
     save: async ({ session, ...asked }, may, ctx, write) =>
       answering(session, ctx, async () => {
         const named = await namedBy({ session, ...asked }, ctx);
@@ -303,6 +315,7 @@ export function serveSurfaces<Rows extends Forgetting>(host: ServerHost, rowsOf:
         ),
         operate: ({ edits, ...rest }, ctx) => surfaces.operate({ ...rest, session, edits: edits as Edit[] }, () => mayEdit.value, ctx),
         finish: (asked, ctx) => surfaces.finish({ ...asked, session }, () => mayEdit.value, ctx),
+        endRound: ({ round }, ctx) => surfaces.endRound({ session, round }, () => mayEdit.value, ctx),
         version: async ({ id }, ctx) => {
           const held = await holding(ctx);
           return (await store.version(session, id, ctx).finally(() => { held.release(); })) as never;

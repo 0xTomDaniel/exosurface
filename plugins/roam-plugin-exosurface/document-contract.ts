@@ -165,6 +165,11 @@ export const SurfaceDocument = surfacesPlugin.remote("surface-document", {
     ),
     /** Records the finished change as one immutable version, or names the one its author has at this revision; null only for one sent again from before every block had its form in a version. `page` as in `operate`. */
     finish: method(obj({ id: str({ min: 1 }), page: opt(Page) }), union([obj({ ...Taken, version: nullable(str()) }), Refusal])),
+    /**
+     * Ends Exo's `round`: records one version when the round changed the surface since its last one, else none, `version`
+     * null. Safe to send again; a round that goes on is ended again.
+     */
+    endRound: method(obj({ round: int({ min: 0 }) }), union([obj({ ...Taken, version: nullable(str()) }), Refusal])),
     /** A recorded version, exactly as it was recorded; null when there is none of that id. */
     version: method(
       obj({ id: str() }),
