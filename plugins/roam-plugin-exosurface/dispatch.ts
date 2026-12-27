@@ -40,6 +40,7 @@ import { SessionControl } from "@earendil-works/pi-roam/v1/sessions";
 import { mayLive } from "./access.ts";
 import { ActEntry, type OpenAct, type Over } from "./contract.ts";
 import type { CauseId, CauseState } from "./editor/exo-on-surface.ts";
+import { firstWords } from "./naming/first-words.ts";
 import { surfacesPlugin } from "./plugin.ts";
 import type { ServerHost } from "./server-host.ts";
 
@@ -96,7 +97,10 @@ export type Reported = Static<typeof Reported>;
 /** What the plugin's other objects read live: the acts the report has, in the order they were kept. */
 export const ACTS = { acts: queries(Reported, { listed: obj({ session: SessionId }) }) };
 
-export const Dispatch = obj({ ...members, ...became });
+/** The person's bare words, of a request or a comment. */
+const said = opt(str());
+
+export const Dispatch = obj({ ...members, ...became, said });
 export type Dispatch = Static<typeof Dispatch>;
 
 export const DispatchesV1 = surfacesPlugin.table("dispatches", {
@@ -105,8 +109,8 @@ export const DispatchesV1 = surfacesPlugin.table("dispatches", {
   key: ["session", "cause"],
   indexes: { by_place: ["session", "place"], by_waiting: ["session", "waiting", "place"] },
 });
-/** One row per act of a session. An act kept before version 2 is in the report from its next step on. */
-const Dispatches = evolveTable(DispatchesV1, (table) =>
+/** An act kept before this version is in the report from its next step on. */
+export const DispatchesV2 = evolveTable(DispatchesV1, (table) =>
   table
     .add("begun", bool({ default: false }))
     .add("changed", bool({ default: false }))
@@ -114,6 +118,8 @@ const Dispatches = evolveTable(DispatchesV1, (table) =>
     .add("end", became.end)
     .add("listed", bool({ default: false }))
     .index("by_listed", ["session", "listed", "place", "cause"]));
+/** One row per act of a session. */
+const Dispatches = evolveTable(DispatchesV2, (table) => table.add("said", said));
 
 const FAILED: ReadonlySet<End> = new Set<Failed>(["broke", "undelivered", "noAccess", "notStarted"]);
 export const isFailed = (end: End | undefined): end is Failed => end !== undefined && FAILED.has(end);
@@ -145,7 +151,7 @@ export function serveDispatch(host: ServerHost): void {
 }
 
 type Act = Pick<Dispatch, "session" | "cause" | "kind" | "person" | "name">;
-type Asked = Pick<Dispatch, "ref" | "thread" | "text">;
+type Asked = Pick<Dispatch, "ref" | "thread" | "text" | "said">;
 
 /** What a run gets of its call: all it uses. */
 type RunCtx = Context & Pick<Ctx, "get">;
@@ -188,6 +194,7 @@ export function dispatchesOf(self: RowStore) {
         const row = await self.tx((tx) => firstWaiting(tx, session), ctx);
         if (!row) return {};
         const passed = await passOn(runtime.value, row, ctx);
+        if (passed.dropped === undefined) await firstWords(row, ctx);
         await self.tx(async (tx) => {
           tx.update(rows, { session, cause: row.cause }, { waiting: false, ...passed });
           const { dropped } = passed;

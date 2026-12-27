@@ -4,6 +4,7 @@ import assert from "node:assert/strict";
 import { after, before, it } from "node:test";
 import { BACKGROUND_CONTEXT as context } from "@earendil-works/pi-roam/v1";
 import type { TestServer } from "@earendil-works/pi-roam/v1/testing";
+import { SurfaceActs } from "../contract.ts";
 import { insert, plain } from "./every-kind.ts";
 import { refuseWords } from "./stored.ts";
 import { clientOf, exoOf, newSurface, personAt, startServer } from "./support.ts";
@@ -76,3 +77,30 @@ for (const how of ["typed", "by an operation"] as const)
     assert.deepEqual(await (await (await again.text("b1")).typist()).type("number "), { kind: "applied" });
     assert.equal(await wordsOf(again, surface), "number one");
   });
+
+void it("rule: after a split, a join and the undo of a change of words, what a page, Exo and the search read is the text itself", async () => {
+  const { surface, mine, exo } = await oneLine("");
+  const typist = await (await mine.text("b1")).typist();
+  const batch = typist.batch("Pack bags");
+  assert.deepEqual(await typist.send(batch), { kind: "applied" });
+  const { read, search } = await (await server.client(exoOf(surface), context)).get(SurfaceActs, { session: surface }, context);
+  /** Every line as its text has it, once each reader says the same. */
+  const lines = async () => {
+    const { blocks } = await mine.read();
+    const inTexts = await Promise.all(blocks.map(async ({ ref }) => [ref, await (await mine.text(ref)).words()] as const));
+    assert.deepEqual(blocks.map(({ ref, words }) => [ref, words[""]]), inTexts, "a page");
+    assert.deepEqual((await read({}, context)).section.blocks.map(({ ref, words }) => [ref, words[""]]), inTexts, "Exo");
+    for (const word of ["Pack", "bags", "boots"])
+      assert.deepEqual((await search({ words: word }, context)).matches.map(({ ref }) => ref), inTexts.filter(([, text]) => text.includes(word)).map(([ref]) => ref), `the search for ${word}`);
+    return inTexts.map(([, text]) => text);
+  };
+  const b: [string, number] = [`${batch.client.toString(36)}.0`, "Pack ".length];
+  assert.ok((await mine.act({ do: "split", ref: "b1", at: { lineage: batch.lineage, start: b, end: b }, made: "b2" })).ok);
+  assert.deepEqual(await lines(), ["Pack ", "bags"]);
+  assert.ok((await mine.act({ do: "join", ref: "b2", into: "b1" })).ok);
+  assert.deepEqual(await lines(), ["Pack bags"]);
+  assert.ok((await exo.operate("words", change("bags", "boots"))).ok);
+  assert.deepEqual(await lines(), ["Pack boots"]);
+  assert.ok((await mine.act({ do: "undo", operation: "words" })).ok);
+  assert.deepEqual(await lines(), ["Pack bags"]);
+});

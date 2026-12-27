@@ -99,6 +99,7 @@
         "demo/navigation.ts",
         "demo/new-surface.ts",
         "demo/working.ts",
+        "demo/naming.ts",
         "demo/live-document.ts",
         "demo/comments.ts",
         "demo/letters-shown.ts",
@@ -112,6 +113,7 @@
         "demo/keep.ts",
         "demo/moves.ts",
         "demo/turn.ts",
+        "demo/update.ts",
         "editor/blocks.ts",
         "editor/exo-on-surface.ts",
         "editor/kept-text.tsx",
@@ -122,6 +124,7 @@
         "test/beside/server.ts",
         "test/comments/server.ts",
         "test/page/web.tsx",
+        "test/naming/{title,web}.tsx",
         "test/crash-child.ts"
       ],
       "project": [
@@ -138,6 +141,7 @@
       "entry": [
         "build.ts",
         "limits.ts",
+        "shipped-models.ts",
         "view.tsx",
         "built/*.ts"
       ],

@@ -6,12 +6,14 @@
 // or a press in one section, from which Exo looks up another (`sections`, sections.ts);
 // or a quantity changed and left, and a note typed while Exo works on the same page (`together`);
 // or two comments and a request, with the threads and the surface after them (`comment`);
+// or an empty line of a kept card that Exo fills when asked (`fill`, fill-line.ts);
 // or what the open page hears of a press that Exo answers and of one that fails (`follow`);
 // or how the page runs and looks in Pi Roam in light and in dark (`runtime`). Each prints what it saw and checks it: any failed check exits non-zero.
 import assert from "node:assert/strict";
 import type { ExoOnSurface } from "../editor/exo-on-surface.ts";
 import { comment } from "./comment.ts";
 import { actIn, type Estimate, exo, notTheOwner, openEstimate, PRESS, pressLater, receipts } from "./estimate.ts";
+import { fill } from "./fill-line.ts";
 import { follow, inWord } from "./report-follower.ts";
 import { changesIn, openItinerary } from "./itinerary.ts";
 import { limited, runDemo } from "./limits.ts";
@@ -390,9 +392,9 @@ async function together(): Promise<void> {
   console.log("ok: a quantity saved by itself, and a whole note with its caret beside Exo's breakdown on the same open page");
 }
 
-const scenario = { press, once, return: comeBack, restart, denied, "final-retry": finalRetry, "finished-change": finishedChange, sections, together, comment, follow: followed, runtime }[process.argv[2] ?? ""];
+const scenario = { press, once, return: comeBack, restart, denied, "final-retry": finalRetry, "finished-change": finishedChange, sections, together, comment, fill, follow: followed, runtime }[process.argv[2] ?? ""];
 if (!scenario) {
-  console.error("usage: demo/surface-turns <press|once|return|restart|denied|final-retry|finished-change|sections|together|comment|follow|runtime>");
+  console.error("usage: demo/surface-turns <press|once|return|restart|denied|final-retry|finished-change|sections|together|comment|fill|follow|runtime>");
   process.exitCode = 2;
 } else if (!process.env["CHROMIUM_BIN"]) {
   console.error("surface-turns: no headless Chromium shell in PLAYWRIGHT_BROWSERS_PATH");

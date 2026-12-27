@@ -1,0 +1,12 @@
+#!/usr/bin/env bash
+# A surface's name, in a real headless Chromium on Pi Roam's offline test server, with a real session worker and a scripted model:
+#   demo/naming name     named once from the first request, and what is left when the naming call fails
+#   demo/naming rename   a name the person gives while Exo's is on its way, and one given before the first request
+# The demo itself is demo/naming.ts (in the TypeScript gate); it says what stands in. Exit 0 only when every check held.
+set -euo pipefail
+demo=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
+PATH="$(cd "$demo/../../.." && just pinned-path)" # the Node mise.toml pins (justfile)
+cd "$demo/.."
+node ../roam-page-code/build.ts # before the sandbox, where the checkout is read-only
+# Every wait of the demo has its own limit; were it to hang all the same, this ends it and all it started.
+exec timeout -k 40 240 "$demo/in-own-root" node --disable-warning=ExperimentalWarning --import ./demo/chromium.ts --import @earendil-works/pi-roam/v1/testing/register demo/naming.ts "$@"
