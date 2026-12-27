@@ -12,6 +12,7 @@ import type { ServerHost } from "./server-host.ts";
 import { servePlace } from "./surface-place.ts";
 import { Elsewhere, type RowsSelf, type SaveNow } from "./surface-store.ts";
 import { serveSurfaces, type StillOpen } from "./surfaces.ts";
+import { serveThreads } from "./surface-threads.ts";
 import { threadsOf } from "./threads-store.ts";
 import { turnsOf } from "./turns.ts";
 
@@ -34,6 +35,7 @@ class NoPress extends Error {}
 export function serveActs(host: ServerHost): void {
   const surfaces = serveSurfaces(host, rowsOf, stillOpen);
   servePlace(host, surfaces);
+  serveThreads(host, surfaces, stillOpen);
   host.serve(
     SurfaceActs,
     ({ session }, caller, _admitted, self) => {

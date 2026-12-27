@@ -5,6 +5,7 @@ import { mayLive } from "../../access.ts";
 import { openPagesOf } from "../../open-page.ts";
 import { surfacesPlugin } from "../../plugin.ts";
 import { servePlace } from "../../surface-place.ts";
+import { serveThreads } from "../../surface-threads.ts";
 import { Elsewhere, type RowsSelf, StoreObject } from "../../surface-store.ts";
 import { serveSurfaces, type StillOpen } from "../../surfaces.ts";
 import { threadsOf } from "../../threads-store.ts";
@@ -32,6 +33,7 @@ class Refused extends Error {
 export default defineFacet((host) => {
   const surfaces = serveSurfaces(host, rowsOf, stillOpen);
   servePlace(host, surfaces);
+  serveThreads(host, surfaces, stillOpen);
   host.serve(
     Commenting,
     ({ session }, caller, _admitted, self) => {

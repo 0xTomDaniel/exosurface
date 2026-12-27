@@ -12,6 +12,8 @@ What has moved here from the working prototype, `prototypes/pi-roam-page` at `48
 | the comments' 39 style rules | `editor/comments.css` | the pictures in `demo/baseline` | none |
 | `put`, which orders the blocks of a box | `editor/order-around.ts` | drives 01 to 21, drive 22 | none |
 
+New here, with no original: `threads-store.ts`, `surface-threads.ts` and `editor/live-threads.ts` save the comments beside a live surface and tell them live. Proved by `test/comments.test.ts` and `demo/comments`. The page above still saves its own way.
+
 Left on the page, `prototypes/pi-roam-page/page.html`: everything else in its script and its styles. Of the comments: which block's are open, opening by itself, closing on leaving, marking as read by what is in view.
 
 Known limit: sending a new comment and composing the next word before the first is saved keeps the word only where the browser has `moveBefore` (Chrome and Edge from 133, Firefox from 144; not Safari, webkit.org/b/281223). Everywhere else the box does not move.
