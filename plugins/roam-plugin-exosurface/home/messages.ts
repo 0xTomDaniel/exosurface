@@ -13,6 +13,7 @@ export const messages = surfacesPlugin.messages({
     newSurface: "New surface",
     notMade: (reason: string) => `Exo could not make a new surface. ${reason}`,
     mayNotMake: "Pi Roam does not let you make surfaces in your place.",
+    listFailed: "Exo could not list your surfaces. It is trying again.",
     gone: "This surface is no longer available. It may be archived, removed or closed to you.",
     tryAgain: "Try again",
     startApp: "Exo is not the Start app yet. Choose it in Preferences, under This Pi.",

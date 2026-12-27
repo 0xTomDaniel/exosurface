@@ -14,7 +14,7 @@ An owner of the whole Pi can open every place, as Pi Roam lets owners do everywh
 
 The sidebar lists less than a person can open. A surface is listed for whoever has a role on that surface itself, alone or through a group: its maker, and those it was shared with. A role on a whole place, or owning the Pi, opens every surface in it, the maker's Home included, and lists none of them. So another person's Home is listed only when that Home itself was shared. This hides, it does not lock. Below the person's own Home the latest activity comes first, by Pi Roam's own time for a session: its newest input or final answer, never an opening or a renaming.
 
-Whoever loses access to a surface loses its row at once, and the surface if it is in view. A share given to or taken from someone who can open the surface anyway, an owner of the Pi or someone with a role on the whole place, shows in their list at its next change or when they open Exo again.
+Whoever loses access to a surface loses its row at once, and the surface if it is in view. A share given to or taken from someone who can open the surface anyway, an owner of the Pi or someone with a role on the whole place, shows in their list at that surface's next change or when they open Exo again.
 
 A row, Home's too, has Pi Roam's own mark while Exo is working there, by Pi Roam's live status of the session. It goes when the turn ends, fails or is stopped. A session's worker killed mid-turn leaves its mark until the next press on that surface or a start of the server: the press was tried, the start is only read in Pi Roam's code.
 
@@ -26,9 +26,12 @@ New surface makes a session named New surface in the person's own place, as that
 
 ## The surface of a session
 
-A session's surface is its view `Surface`. Exo draws pages on it with its two page tools; a press on a page starts one turn of Exo's in that session, as the person who pressed. Exo's app still shows a placeholder where the surface will be.
+A session's surface is its view `Surface`. Exo reads it, puts blocks on it and changes their words with its three surface tools; a press of a button on it starts one turn of Exo's in that session, as the person who pressed. When Exo ends such a turn with words outside the surface, it is told once, in the same turn, to answer there; words that never reach the surface are kept with the act they answer. Subagents can read the surface, and only Exo itself changes it. Exo's app still shows a placeholder where the surface will be.
 
-- `demo/surface-turns press` prints the turn Exo received and the new estimate; `demo/surface-turns runtime` checks the page in light and dark. Both need a headless Chromium shell in `PLAYWRIGHT_BROWSERS_PATH`; only the model is scripted.
+- `dispatch.ts`: an act is sent by keeping its row, in the transaction that keeps its changes. A session's acts go to Exo in that order, each once, also after a stop.
+- `access.ts`: Pi Roam decides at each act. A person presses with Send on the session's agent; Exo changes the surface with the role its session's agents have there, Editor unless someone changes it, and as Viewer it still reads.
+- `deliver.ts`: a person's act waits on the device until the server has decided it, and goes again under the same id. The next page that has the surface sends what a closed one left.
+- `demo/surface-turns press` prints the turn Exo received and the new estimate; `once` loses the receipt of a press, `return` closes the only view while Exo works, `restart` stops and starts Pi Roam, and each prints what is left; `final-retry` prints an answer outside the surface, its one correction and what the surface shows; `denied` takes the right to change the surface from the person, then from Exo, and prints both refusals; `runtime` checks the page in light and dark. All need a headless Chromium shell in `PLAYWRIGHT_BROWSERS_PATH`; only the model is scripted.
 
 ## How Pi Roam gets it
 

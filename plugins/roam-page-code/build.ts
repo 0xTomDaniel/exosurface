@@ -6,18 +6,24 @@
 //   node build.ts --check  fails when a file of built/ is missing or older than its source
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { basename, join } from "node:path";
-import { build, type BuildOptions } from "esbuild";
+import { build, type BuildOptions, type Plugin } from "esbuild";
 
 /** What is bundled, and why. `on`: where it runs. A new need is a line here, never a second build. */
 const ENTRIES: readonly { readonly source: string; readonly on: "server" | "page"; readonly why: string }[] = [
-  { source: "pages.ts", on: "server", why: "the page rules, which check with zod, ajv and A2UI's schemas" },
-  { source: "tools.ts", on: "server", why: "Exo's words for its page tools, in a file that checks with typebox" },
   { source: "../bb-plugin-exosurface/legacy/surface/src/live-document.ts", on: "server", why: "the live document's rules, which check with ajv, zod and A2UI's schemas" },
   { source: "view.tsx", on: "page", why: "the page drawn by the BB plugin's own A2UI renderer, blocks and theme" },
 ];
 
 const HERE = import.meta.dirname;
 const COMMAND = "pnpm --dir plugins/roam-plugin-exosurface run build";
+
+/** A Roam surface has no limits: limits.ts stands in the place of BB's numbers in everything bundled here. */
+const LIMITS: Plugin = {
+  name: "limits",
+  setup: (bundling) => {
+    bundling.onResolve({ filter: /\/catalog-limits\.ts$/ }, () => ({ path: join(HERE, "limits.ts") }));
+  },
+};
 
 const OPTIONS: Record<"server" | "page", BuildOptions> = {
   server: { platform: "node" },
@@ -31,7 +37,7 @@ async function bundles(): Promise<{ readonly path: string; readonly text: string
       const outfile = join(HERE, "built", basename(source).replace(/\.tsx?$/, ".js"));
       const { metafile, outputFiles } = await build({
         ...OPTIONS[on], absWorkingDir: HERE, entryPoints: [source], outfile, bundle: true, format: "esm", target: "es2022",
-        logLevel: "warning", metafile: true, write: false,
+        logLevel: "warning", metafile: true, write: false, plugins: [LIMITS],
       });
       const once = on === "page" ? /node_modules\/(react|react-dom|@a2ui\/[^/]+|zod)\// : /node_modules\/react(-dom)?\//;
       const second = Object.keys(metafile.inputs).find((file) => once.test(file));

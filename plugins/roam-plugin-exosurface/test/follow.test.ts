@@ -1,0 +1,100 @@
+// A page that opens a surface and follows it, on Pi Roam's offline test server: what it holds is what a fresh read gives.
+import assert from "node:assert/strict";
+import { it } from "node:test";
+import { BACKGROUND_CONTEXT as context, until } from "@earendil-works/pi-roam/v1";
+import { within } from "@earendil-works/pi-roam/v1/testing";
+import { insert, plain } from "./every-kind.ts";
+import { clientOf, exoOf, newSurface, personAt, startServer } from "./support.ts";
+
+type Client = Awaited<ReturnType<typeof clientOf>>;
+type Shown = Awaited<ReturnType<Client["read"]>>["blocks"][number];
+const line = (ref: string, words: string, before: string | null = null) => insert(ref, plain, { "": words }, null, before);
+
+/** A page that holds only what `live` and `changes` gave it. */
+class Page {
+  revision = 0;
+  order: string[] = [];
+  blocks = new Map<string, Shown>();
+  spared = 0;
+  readonly client: Client;
+  /** The lines whose text it has open: that text gives their words. */
+  readonly open: ReadonlySet<string>;
+  constructor(client: Client, ...open: string[]) {
+    this.client = client;
+    this.open = new Set(open);
+  }
+  /** Looks once, at `revision` or later. */
+  async wake(revision: number): Promise<void> {
+    await until(this.client.live, (live) => live.revision >= revision, within("the revision on the page", context));
+    const live = this.client.live.value;
+    if (live.other <= this.revision && live.since <= this.revision && live.recent.every(({ ref, typed, other }) => Math.max(typed, other) <= this.revision || this.open.has(ref))) {
+      this.spared += 1;
+      this.revision = live.revision;
+      return;
+    }
+    const news = await this.client.changes(this.revision);
+    for (const ref of news.gone) this.blocks.delete(ref);
+    for (const block of news.blocks) this.blocks.set(block.ref, block);
+    this.order = news.order ?? this.order;
+    this.revision = news.revision;
+  }
+  async shown() {
+    return Promise.all(this.order.map(async (ref) => {
+      const { type, value, words } = this.blocks.get(ref) ?? assert.fail(`${ref} is in the order and not held`);
+      return { ref, type, value, words: this.open.has(ref) ? { "": await (await this.client.text(ref)).words() } : words };
+    }));
+  }
+}
+
+void it("rule: a page that follows only with live and changes, asleep for part of a random run, ends as a fresh read, and its words are the texts' own", async () => {
+  const seed = Math.floor(Math.random() * 2 ** 31);
+  console.log(`seed ${String(seed)}`);
+  let state = seed;
+  const upTo = (end: number) => {
+    state = Math.imul(state ^ (state >>> 15), 0x2c1b3c6d) + 0x9e3779b9 | 0;
+    return (state >>> 8) % end;
+  };
+  let server = await startServer();
+  try {
+    const [ann, bob] = [await personAt(server, "Ann"), await personAt(server, "Bob")];
+    const surface = await newSurface(server, ann);
+    const clients = async () => [await clientOf(server, ann, surface), await clientOf(server, bob, surface), await clientOf(server, exoOf(surface), surface)] as const;
+    let [mine, theirs, exo] = await clients();
+    assert.ok((await mine.act(...Array.from({ length: 40 }, (_, n) => line(`l${String(n)}`, `line ${String(n)}`)))).ok);
+    let [awake, dozing, asleep] = [new Page(theirs, "l0", "l1"), new Page(theirs, "l0"), new Page(theirs)];
+    let undone = 0;
+    for (let turn = 0; turn < 120; turn++) {
+      if (turn === 60) {
+        server = await server.restart(context);
+        [mine, theirs, exo] = await clients();
+        [awake, dozing, asleep] = [awake, dozing, asleep].map((page) => Object.assign(new Page(theirs, ...page.open), { revision: page.revision, order: page.order, blocks: page.blocks, spared: page.spared })) as [Page, Page, Page];
+      }
+      const { blocks } = await mine.read();
+      const near = upTo(2) === 0 ? 3 : blocks.length;
+      const [block, other] = [blocks[upTo(near)], blocks[upTo(blocks.length)]];
+      assert.ok(block !== undefined && other !== undefined);
+      const who = [mine, theirs, exo][upTo(3)] ?? mine;
+      const [what, id, ref] = [upTo(10), String(turn), block.ref];
+      if (what < 5) await (await (await [mine, theirs][upTo(2)]?.text(ref))?.typist())?.type(`t${id} `);
+      else if (what === 5) await who.operate(id, line(`n${id}`, "", ref));
+      else if (what === 6) await who.operate(id, { do: "move", ref, parent: null, before: other.ref });
+      else if (what === 7) await who.operate(id, { do: "remove", ref });
+      else if (what === 8) undone += (await mine.operate(id, { do: "undo", operation: String(turn - 1 - upTo(3)) })).ok ? 1 : 0;
+      else if (block.words[""] !== "") await who.operate(id, { do: "text", ref, old: block.words[""] ?? "", new: `e${id}` });
+      const { revision } = await mine.read();
+      await awake.wake(revision);
+      if (upTo(8) === 0) await dozing.wake(revision);
+    }
+    const fresh = await mine.read();
+    const texts = await Promise.all(fresh.blocks.map(async ({ ref }) => (await mine.text(ref)).words()));
+    assert.deepEqual(fresh.blocks.map(({ words }) => words[""]), texts, `seed ${String(seed)}`);
+    for (const page of [awake, dozing, asleep]) {
+      await page.wake(fresh.revision);
+      assert.deepEqual([page.revision, await page.shown()], [fresh.revision, fresh.blocks.map(({ ref, type, value, words }) => ({ ref, type, value, words }))], `seed ${String(seed)}`);
+    }
+    assert.ok(awake.spared > 0, "a line it has open needs no fetch");
+    console.log(`${String(awake.spared)} looks fetched nothing, ${String(undone)} undos taken`);
+  } finally {
+    await server.close(context);
+  }
+});

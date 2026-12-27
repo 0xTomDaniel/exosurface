@@ -213,9 +213,24 @@ For BB, see <a href="./pages-and-activity.spec.html">the workspace and activity 
 <p class="clause" data-anchor="block-priority"><span class="clause-id">K6</span> A block can be tagged High, Medium or Low. Sorting a list by priority puts high first, then medium, untagged and low; changing a tag later moves nothing.</p>
 <p class="clause" data-anchor="block-input"><span class="clause-id">Writing</span> Type directly or use slash for text, two heading levels, bullets, to-dos, times, amounts, callouts and dividers. A heading marker, bullet, checkbox, time or divider typed at the start of a line makes that block. Enter splits a line and continues its list. Backspace joins ordinary lines. Pasting several lines makes separate blocks.</p>
 <p class="clause" data-anchor="block-actions"><span class="clause-id">Organizing</span> The handle opens Comment, Keep, Priority, Turn into, Duplicate, Move up, Move down and Delete where allowed. A duplicate has its own identity. Ctrl or Cmd with Shift and an up or down arrow moves the block. Undo and Redo apply to the person’s own edits, moves and sorts. Type !high, !medium or !low or use Priority. Sort applies to the adjacent run of the same kind, not the whole surface.</p>
-<p class="clause" data-anchor="block-values"><span class="clause-id">Values</span> A time or amount can change without changing the plan beside it. A number keeps its unit unless a new unit is typed. The next amount inherits it. Invalid words do not replace a number. Bars compare like units; a percentage is out of 100.</p>
-<p class="clause" data-anchor="block-drawings"><span class="clause-id">Drawings</span> Exo can answer with sketches, steps, bars, tables or illustrated choices. Editing a caption preserves the drawing. A pick marks the choice and tells Exo which option on which block. A different pick replaces it. A failed send restores the previous choice. The drawing can be commented on, removed and put back whole.</p>
-<p class="clause" data-anchor="block-catalog"><span class="clause-id">K7</span> <a href="./page-messages.spec.html#catalog">Exo’s catalog</a> defines the available blocks. A <a href="#pages-capacity">large surface</a> need not fit in one snapshot message.</p>
+<p class="clause" data-anchor="block-values"><span class="clause-id">Values</span> A time is an Input that holds a time. An amount is an Input that holds a number and its unit. A time or amount can change without changing the plan beside it. A number keeps its unit unless a new unit is typed. The next amount inherits it. Invalid words do not replace a number. Bars compare like units; a percentage is out of 100.</p>
+<p class="clause" data-anchor="block-drawings"><span class="clause-id">Drawings</span> Exo can answer with sketches, steps, bars, tables or illustrated choices. A sketch is a Group of real blocks marked as an example, so nothing in it is taken for real. Illustrated choices are an Input whose options can hold blocks. Tables, timelines, bars, lines and line fills are ways to show the same Items. Steps joined by arrows are a Diagram. Editing a caption preserves the drawing. A pick marks the choice and tells Exo which option on which block. A different pick replaces it. A failed send restores the previous choice. The drawing can be commented on, removed and put back whole.</p>
+<p class="clause" data-anchor="block-catalog"><span class="clause-id">K7</span> Every block is one of <a href="#block-kinds">eight kinds</a>. Something becomes a new kind only when it is a new kind of content a person would edit. What blocks can be combined to make is combined. What only changes how a block looks or which values it takes is a setting. <a href="./page-messages.spec.html#catalog">Exo’s catalog</a> defines the available blocks of each kind. A <a href="#pages-capacity">large surface</a> need not fit in one snapshot message.</p>
+</div>
+<div class="table-scroll" data-anchor="block-kinds-wrap">
+<table data-anchor="block-kinds" id="block-kinds"><caption>The eight kinds of blocks</caption>
+<thead><tr><th>Kind</th><th>Holds</th><th>Covers</th></tr></thead>
+<tbody>
+<tr data-anchor="kind-text"><td>Text</td><td>Words</td><td>Headings, bullets, quotes, callouts, code</td></tr>
+<tr data-anchor="kind-group"><td>Group</td><td>Other blocks</td><td>Columns, cards, toggles, tabs, dividers, sketches</td></tr>
+<tr data-anchor="kind-items"><td>Items</td><td>Rows with fields, such as a name, a time, a state, a number and a goal; each row is a block of its own</td><td>Timelines, tables, bar and line charts, line fills</td></tr>
+<tr data-anchor="kind-input"><td>Input</td><td>One value a person can change</td><td>To-dos, times, amounts, sliders, choices</td></tr>
+<tr data-anchor="kind-button"><td>Button</td><td>An action</td><td>Send, confirm</td></tr>
+<tr data-anchor="kind-diagram"><td>Diagram</td><td>Its source</td><td>Flows, sequences, states</td></tr>
+<tr data-anchor="kind-media"><td>Media</td><td>A file</td><td>Images</td></tr>
+<tr data-anchor="kind-link"><td>Link</td><td>A surface, a block or a website</td><td>Bookmarks</td></tr>
+</tbody>
+</table>
 </div>
 </section>
 
@@ -343,7 +358,7 @@ For BB, see <a href="./pages-and-activity.spec.html">the workspace and activity 
 <section data-anchor="non-goals" id="non-goals">
 <h2>Non-goals</h2>
 <p data-anchor="non-goal-storage">The version format, renderer and snapshot language: <a href="./page-messages.spec.html">snapshot contract</a>.</p>
-<p data-anchor="non-goal-catalog">New kinds of blocks, and new ways to show the ones there are.</p>
+<p data-anchor="non-goal-catalog">Making or drawing Media and Link blocks, kinds of blocks beyond the <a href="#block-kinds">eight</a>, and new ways to show the ones there are.</p>
 <p data-anchor="non-goal-surfaces">Navigation, session naming, activity and settings in Pi Roam.</p>
 <p data-anchor="non-goal-import">Importing BB surfaces and their pages into Pi Roam.</p>
 <p data-anchor="non-goal-bb">Collaboration in BB.</p>

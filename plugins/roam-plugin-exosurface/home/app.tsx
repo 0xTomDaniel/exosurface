@@ -1,5 +1,5 @@
 // Exo's app: the sidebar, and beside it Home on its way or the surface the address names.
-import { DefaultApp, type SessionId, sessionOf, uuidv7, type WorkspaceId } from "@earendil-works/pi-roam/v1";
+import { BACKGROUND_CONTEXT, DefaultApp, reportError, type SessionId, sessionOf, uuidv7, type WorkspaceId } from "@earendil-works/pi-roam/v1";
 import { AppCannotShow, type AppProps, ErrorLine, type Held, HomeIcon, homePath, useAction, useHeld, useLinks, useMe, useMessages, useWorkspace } from "@earendil-works/pi-roam/v1/web";
 import type { ModelChoice } from "@earendil-works/pi-roam/v1/harness";
 import { firstOffered, useSessionModels } from "@earendil-works/pi-roam/v1/web/providers";
@@ -14,9 +14,7 @@ type Focus = NonNullable<AppProps["focus"]>;
 
 const HOME = ["session"] as const;
 const MAKING = ["place", "unopened"] as const;
-const SURFACES = ["surfaces", "homeWorking"] as const;
-/** This load of the page. */
-const OPENING = { opening: String(performance.timeOrigin) };
+const SURFACES = ["surfaces", "homeWorking", "failed"] as const;
 const TICKS_ONLY = [] as const;
 const IS = ["is"] as const;
 const INFO = ["info"] as const;
@@ -46,7 +44,11 @@ function Sidebar({ inView }: { readonly inView: string | undefined }): ReactNode
   const links = useLinks();
   const hold = useHeld(MyHome, {}, HOME);
   const home = hold.kind === "ready" ? hold.held.data.session : null;
-  const surfaces = useHeld(MySurfaces, OPENING, SURFACES);
+  const surfaces = useHeld(MySurfaces, {}, SURFACES);
+  const refresh = surfaces.kind === "ready" ? surfaces.held.plain.refresh : undefined;
+  useEffect(() => {
+    refresh?.({}, BACKGROUND_CONTEXT).catch((error: unknown) => { reportError("exosurface: reading the surfaces anew", error); });
+  }, [refresh]);
   return (
     <nav aria-label={t("surfaces")} className={styles["sidebar"]} data-exo-sidebar="">
       <NewSurface inView={inView} />
@@ -60,7 +62,7 @@ function Sidebar({ inView }: { readonly inView: string | undefined }): ReactNode
           <HomeIcon />
         </span>
         {t("home")}
-        {surfaces.kind === "ready" && surfaces.held.data.homeWorking && <Working />}
+        <SessionMark status={surfaces.kind === "ready" && surfaces.held.data.homeWorking ? "working" : "idle"} />
       </a>
       {surfaces.kind === "ready" &&
         surfaces.held.data.surfaces?.map(({ session, name, working }) => (
@@ -72,10 +74,11 @@ function Sidebar({ inView }: { readonly inView: string | undefined }): ReactNode
             key={session}
           >
             {name}
-            {working && <Working />}
+            <SessionMark status={working ? "working" : "idle"} />
           </a>
         ))}
       {surfaces.kind === "failed" && <Problem text={surfaces.error} />}
+      {surfaces.kind === "ready" && surfaces.held.data.failed && <Problem text={t("listFailed")} />}
       <StartAppNote />
     </nav>
   );
@@ -141,15 +144,6 @@ function NewButton({ disabled, press }: { readonly disabled: boolean; readonly p
     <button className={styles["new"]} data-exo-new-surface="" disabled={disabled} onClick={press} type="button">
       {t("newSurface")}
     </button>
-  );
-}
-
-/** Pi Roam's own mark of a working session, which says so to a screen reader too. */
-function Working(): ReactNode {
-  return (
-    <span className={styles["mark"]}>
-      <SessionMark status="working" />
-    </span>
   );
 }
 

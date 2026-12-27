@@ -8,9 +8,11 @@ import { BACKGROUND_CONTEXT as context } from "@earendil-works/pi-roam/v1";
 import { SessionWorkspace } from "@earendil-works/pi-roam/v1/sessions";
 import { owner, person, type TestServer, thingsStore } from "@earendil-works/pi-roam/v1/testing";
 import { requireChromium } from "./chromium.ts";
+import { closing, limited, runDemo } from "./limits.ts";
 import { placeAndSession, RoamWindow, setStartApp, type Shown, startRoam } from "../test/support/roam-window.ts";
 
-const SECONDS = 150;
+/** The longest all the steps take together. */
+const STEPS_MS = 150_000;
 
 function show(step: string, shown: Shown): Shown {
   console.log(`${step}\n  address: ${shown.address}\n  session: ${shown.session ?? "none in view"}`);
@@ -77,29 +79,19 @@ async function play(server: TestServer): Promise<void> {
 }
 
 requireChromium();
-const work = await mkdtemp(join(tmpdir(), "exo-home-demo-"));
-let server: TestServer | undefined;
-const stop = Promise.withResolvers<never>();
-const timer = setTimeout(() => { stop.reject(new Error(`not done after ${String(SECONDS)} s`)); }, SECONDS * 1000);
-for (const signal of ["SIGINT", "SIGTERM"] as const) process.once(signal, () => { stop.reject(new Error(`stopped by ${signal}`)); });
-let failed = false;
-try {
-  const starting = startRoam({ dataDir: join(work, "data") }).then((started) => (server = started));
-  await Promise.race([starting.then(play), stop.promise]);
-  console.log("home: ok");
-} catch (error) {
-  failed = true;
-  console.error(`home: FAILED: ${error instanceof Error ? error.message : String(error)}`);
-} finally {
-  clearTimeout(timer);
-  // Each is tried, also when one before it failed.
-  for (const end of [() => RoamWindow.closeAll(), () => server?.close(context), () => rm(work, { recursive: true, force: true })]) {
-    try {
-      await end();
-    } catch (error) {
-      failed = true;
-      console.error(`home: FAILED to clean up: ${error instanceof Error ? error.message : String(error)}`);
+runDemo(async () => {
+  const work = await mkdtemp(join(tmpdir(), "exo-home-demo-"));
+  let starting: Promise<TestServer> | undefined;
+  closing("the windows, the server and its data", async () => {
+    // Each is tried, also when one before it failed.
+    const ended = [];
+    for (const end of [() => RoamWindow.closeAll(), async () => (await starting)?.close(context), () => rm(work, { recursive: true, force: true })]) {
+      ended.push(...(await Promise.allSettled([end()])));
     }
-  }
-}
-process.exit(failed ? 1 : 0);
+    const failed = ended.flatMap((one) => (one.status === "rejected" ? [one.reason as unknown] : []));
+    if (failed.length > 0) throw new AggregateError(failed, "the demo did not clean up");
+  });
+  const server = await limited("Pi Roam's start", () => (starting = startRoam({ dataDir: join(work, "data") })));
+  await limited("the demo's steps", () => play(server), undefined, STEPS_MS);
+  console.log("home: ok");
+});
