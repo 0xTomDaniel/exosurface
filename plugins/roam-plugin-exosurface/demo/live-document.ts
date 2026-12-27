@@ -2,16 +2,18 @@
 // should be ends it with an error.
 import assert from "node:assert/strict";
 import { BACKGROUND_CONTEXT as context } from "@earendil-works/pi-roam/v1";
+import { checkPageMessages } from "../../bb-plugin-exosurface/src/page-schema.ts";
 import { openLine } from "../test/browsers.ts";
+import { answerOf, poster } from "../test/comments/people.ts";
 import { everyKind } from "../test/every-kind.ts";
 import { inOrder, readBack } from "../test/read-back.ts";
 import { storedRows } from "../test/stored.ts";
-import { clientOf, exoOf, newSurface, personAt, startServer, WITH_PAGE } from "../test/support.ts";
+import { clientOf, exoOf, newSurface, personAt, startServer, WITH_COMMENTS, WITH_PAGE } from "../test/support.ts";
 
 const say = (step: string, what: unknown) => { process.stdout.write(`${step}: ${typeof what === "string" ? what : JSON.stringify(what)}\n`); };
 const change = (ref: string, old: string, next: string) => ({ do: "text", ref, old, new: next }) as const;
 
-let server = await startServer({ facets: WITH_PAGE });
+let server = await startServer({ facets: { ...WITH_PAGE, ...WITH_COMMENTS } });
 const pages: Awaited<ReturnType<typeof openLine>>[] = [];
 try {
   const [ann, bob] = [await personAt(server, "Ann"), await personAt(server, "Bob")];
@@ -35,11 +37,6 @@ try {
   const refused = await exo.act(change("b1", "pack bags", "relax"));
   assert.ok(!refused.ok && refused.code === "kept");
   say("Ann kept the line; Exo's edit was refused", refused.say);
-  await one.putCursor("end");
-  await one.type("!");
-  await two.shows("First pack bags tonight!");
-  say("Ann still types in it; Bob sees", await two.shown());
-
   const versions = () => [...storedRows(server.dataDir, surface).keys()].filter((key) => key.startsWith("versions ")).length;
   /** The version `told` names, which must hold the surface as it is now. */
   const recorded = async (told: { readonly ok: boolean; readonly version?: string | null }) => {
@@ -50,6 +47,30 @@ try {
     assert.deepEqual([version.revision, readBack(version)], [now.revision, inOrder(now.blocks)]);
     return { version, held: `${String(now.blocks.length)} blocks, read back as they are` };
   };
+
+  // shared-page#acceptance-stored, in Ann's browser and through her calls: the test page shows one line alone.
+  const comments = await poster(server, surface, ann);
+  assert.ok((await client.act({ do: "priority", ref: "b1", priority: "high" })).ok);
+  assert.equal(answerOf(await comments.add("c1", "b1", "Which bags?")), "saved");
+  assert.equal(answerOf(await (await poster(server, surface, exoOf(surface))).reply("c2", "t-c1", "The small ones.")), "saved");
+  await comments.has(2);
+  assert.ok((await client.act({ do: "move", ref: "k-bullet", parent: null, before: "b1" })).ok);
+  await one.putCursor("end");
+  await one.type("!");
+  await two.shows("First pack bags tonight!");
+  say("Ann still types in it; Bob sees", await two.shown());
+  const { version: stored, held: whole } = await recorded(await client.finish("moved and typed"));
+  const { blocks } = await client.read();
+  const kept = blocks.find(({ ref }) => ref === "b1");
+  assert.deepEqual([blocks[0]?.ref, kept?.keep?.what, kept?.priority], ["k-bullet", "words", "high"]);
+  checkPageMessages(stored.messages);
+  const page = JSON.stringify(stored.messages);
+  for (const [what, sign] of Object.entries({ keep: /keep/i, priority: /priority|"high"/i, comment: /Which bags|t-c1|m-c1/, response: /small ones|m-c2/, author: new RegExp(`author|changedBy|"exo"|${ann.person}`, "i") }))
+    assert.doesNotMatch(page, sign, `the version holds the ${what}`);
+  say("a block moved, then another typed in and finished", { version: stored.id, held: whole });
+  say("on the surface beside them", { keep: kept?.keep?.what, priority: kept?.priority, comments: comments.texts() });
+  say("that version", "valid A2UI 1.0 in Exo's catalog; no keep, priority, comment, response or author in it");
+
   const typedFrom = (await client.read()).revision;
   let said = "First pack bags tonight!";
   for (const words of [" We", " leave", " early."]) {
@@ -59,17 +80,17 @@ try {
   }
   const finished = await client.finish("demo");
   const { version, held } = await recorded(finished);
-  assert.equal(versions(), 1);
-  say("a sentence typed and finished", { saves: version.revision - typedFrom, versions: versions(), held });
+  assert.equal(versions(), 2);
+  say("a sentence typed and finished", { saves: version.revision - typedFrom, versions: versions() - 1, held });
 
   const [seats, line] = [await exo.act({ do: "value", ref: "k-seats", field: "value", value: 3 }), await exo.act(change("k-line", "bags", "light"))];
   assert.ok(seats.ok && line.ok);
   const round = await recorded(await exo.endRound(7));
-  assert.equal(versions(), 2);
-  say("a round of Exo's over two blocks", { saves: line.revision - version.revision, versions: versions() - 1, held: round.held });
+  assert.equal(versions(), 3);
+  say("a round of Exo's over two blocks", { saves: line.revision - version.revision, versions: versions() - 2, held: round.held });
   assert.ok((await exo.endRound(7)).ok);
   assert.ok((await exo.endRound(8)).ok);
-  assert.equal(versions(), 2);
+  assert.equal(versions(), 3);
   say("its end told again, and the end of a round that changed nothing", { versions: 0 });
   const live = await client.read();
   assert.deepEqual([one.errors(), two.errors(), server.errors, server.pageErrors], [[], [], [], []]);

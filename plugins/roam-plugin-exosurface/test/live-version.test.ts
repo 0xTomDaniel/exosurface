@@ -1,5 +1,5 @@
 // What a version of the surface holds, at the live document's own interface as the server runs it: the bundle, without the
-// older page's limits. What the server saves of it: save-version.test.ts.
+// older page's limits. What the server saves of it: versions.test.ts.
 import assert from "node:assert/strict";
 import { it } from "node:test";
 import { apply, type Edit, finish, readSurface, type Surface } from "../../roam-page-code/built/live-document.js";
