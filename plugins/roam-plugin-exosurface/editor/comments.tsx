@@ -285,7 +285,7 @@ interface Reader {
 }
 
 /** One message. Also in the list of removed blocks. */
-export function Bubble({
+function Bubble({
   message,
   person,
   agent,

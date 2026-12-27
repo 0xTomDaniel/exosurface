@@ -60,7 +60,7 @@ const escaped = (words: string) => words.replace(/[#"<\n]/g, (one) => `#${String
 const unescaped = (words: string) => words.replace(/#(\d+);/g, (_, code) => String.fromCharCode(Number(code)));
 
 /** Steps in lanes as a diagram's Mermaid source: one subgraph a lane, a step's tone as its class. */
-export function lanesSource(lanes: readonly Lane[]): string {
+function lanesSource(lanes: readonly Lane[]): string {
   const step = (lane: number, at: number) => `s${String(lane)}_${String(at)}`;
   return [
     "flowchart LR",

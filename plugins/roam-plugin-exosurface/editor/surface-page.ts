@@ -12,7 +12,7 @@ interface SketchLine {
   readonly text: true;
   readonly value: { readonly as: "sketched"; readonly line: string; readonly width: number };
 }
-export type Body = BlockBody | SketchLine;
+type Body = BlockBody | SketchLine;
 /** A block and the one it stands under. Listed in reading order, each after the one it is under. */
 export type SurfaceBlock = Body & { readonly ref: Ref; readonly parent: Ref | null };
 /** The words of a block's slot as they are now; "" for a slot nothing is written in. */
