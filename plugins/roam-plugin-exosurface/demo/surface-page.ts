@@ -36,6 +36,12 @@ const LINES = `[...document.querySelectorAll(".sheet .b")].map((one) => {
   return { ref: one.dataset.id, type: one.dataset.type, words: words.textContent, size: getComputedStyle(words).fontSize, editable: words.contentEditable };
 })`;
 
+/** The blocks as they stand on the page, each with the words of its line; `blank`: there is only the line to start on. */
+const BLOCKS = `(() => {
+  const all = [...document.querySelectorAll(".sheet :is(.b, .cols, .col)[data-id]")];
+  return { blank: all.some((one) => one.matches(".blank")), blocks: all.filter((one) => !one.matches(".blank, .unseen")).map((one) => [one.dataset.id, one.querySelector(":scope > .ln > .txt")?.textContent]) };
+})()`;
+
 /** The words of the page as they are read, those of fields' editors in shadow roots too. */
 const WORDS = `(() => {
   const read = (node) => node.nodeType === 3 ? node.data : node.nodeType === 1 && getComputedStyle(node).display === "none" ? ""
@@ -156,14 +162,24 @@ export async function openSurface(blocks: readonly Insert[], viewport: Viewport 
     /** Pi Roam as it runs now: a restart is a new one on the same data. */
     let running = server;
     let door: Server | undefined;
-    /** Waits for the page to show the surface as it is saved now. */
-    const upToDate = async () => {
-      const { revision } = await exo.read();
-      await browser.wait(`Number(document.querySelector(".sheet")?.dataset.revision) >= ${String(revision)}${blocks.length > 0 ? ' && document.querySelector(".sheet .b")' : ""}`);
+    /** Waits for a page to show the surface as it is saved at that moment: its blocks in their order, with the words of the lines. */
+    const upToDate = async (on = browser) => {
+      for (const end = Date.now() + 15_000; ; await new Promise((done) => setTimeout(done, 20))) {
+        const { blocks: saved } = await exo.read();
+        const shown = await on.evaluate<{ readonly blank: boolean; readonly blocks: readonly (readonly [ref: string, words?: string])[] }>(BLOCKS);
+        const byRef = new Map(saved.map((block) => [block.ref, block]));
+        const isRight = shown.blocks.every(([ref, words]) => {
+          const block = byRef.get(ref);
+          return block !== undefined && (block.type !== "text" || block.words[""] === words);
+        });
+        const order = shown.blocks.flatMap(([ref]) => (byRef.get(ref)?.parent === null ? [ref] : []));
+        if (isRight && order.join() === saved.flatMap(({ ref, parent }) => (parent === null ? [ref] : [])).join() && (saved.length > 0 || shown.blank)) return;
+        if (Date.now() > end) throw new Error(`the page does not show the surface as saved, but ${JSON.stringify(shown).slice(0, 2000)}`);
+      }
     };
     await upToDate();
     return {
-      page, session, upToDate,
+      page, session, upToDate: () => upToDate(),
       get exo() { return exo; },
       ...handsOn(browser),
       /** The blocks as saved, once `holds` finds them as it wants them. */
@@ -189,7 +205,7 @@ export async function openSurface(blocks: readonly Insert[], viewport: Viewport 
         const other = await signedIn(server, who);
         others.push(other);
         await other.open(page.origin + address);
-        await other.wait(`document.querySelector(".sheet")?.dataset.revision !== undefined && (${String(blocks.length === 0)} || document.querySelector(".sheet .b"))`);
+        await upToDate(other);
         return { ...handsOn(other), person: who.person };
       },
       /**

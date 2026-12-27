@@ -26,7 +26,7 @@ void it("draws every kind of block of the live document, in today's look, and fo
     const title = () => browser.evaluate<string>(`(({ offsetHeight, innerText }) => offsetHeight > 0 ? innerText : "not to be seen")(document.querySelector('[data-id="a-callout"] .exo-callout-title') ?? {})`);
     assert.equal(await title(), "Mind", "a callout's title");
     assert.ok((await exo.act({ do: "text", ref: "a-callout", slot: "title", old: "Mind", new: "Mind this" })).ok);
-    await surface.upToDate();
+    await surface.shows("Mind this");
     assert.equal(await title(), "Mind this");
     assert.ok((await exo.act({ do: "text", ref: "a-line", old: "bags", new: "lunch" }, { do: "remove", ref: "a-callout" })).ok);
     await surface.upToDate();
