@@ -46,6 +46,8 @@
         "test/presentation-capture.ts",
         "demo/surfaces.ts",
         "scripts/check-arch.mjs",
+        // Started by scripts/check, which also names it to node --test as a reporter.
+        "scripts/test-parts.ts",
         // Manual verification commands run by compat/consolidation/README.md, REPAIR.md and
         // native-hook-evidence/commands.md.
         "test/consolidation-dispatch.mjs",

@@ -9,9 +9,11 @@
 # default recursive test/**/*.test.ts and test/**/*.test.mjs). Exit code is the failed step's (124/137 on timeout).
 #        scripts/check --parts       the parts CI runs side by side, a JSON array; needs no installed tool
 #        scripts/check --part NAME   one of them: the builds, then the steps of its group (--in, at each step below;
-#                                    a step that names none is static). NAME is GROUP, or GROUP-i/n for a shard of it.
+#                                    a step that names none is static). NAME is GROUP, or GROUP-i/n for one of n parts
+#                                    of its test files, dealt out by their measured times (scripts/test-parts.ts).
+#        scripts/check --split       the test files and the expected time of each of those parts
 set -o pipefail
-parts=(static bb-tests-1/2 bb-tests-2/2 roam-tests-1/5 roam-tests-2/5 roam-tests-3/5 roam-tests-4/5 roam-tests-5/5)
+parts=(static bb-tests-1/2 bb-tests-2/2 roam-tests-1/6 roam-tests-2/6 roam-tests-3/6 roam-tests-4/6 roam-tests-5/6 roam-tests-6/6)
 part='' shard=''
 case ${1-} in
   --parts) printf -v json '"%s",' "${parts[@]}"; echo "[${json%,}]"; exit ;;
@@ -24,6 +26,25 @@ plugin=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd) || exit 2
 root=$(env -u GIT_DIR -u GIT_WORK_TREE -u GIT_INDEX_FILE git -C "$plugin" rev-parse --show-toplevel 2>/dev/null) || root=$(cd "$plugin/../.." && pwd)
 PATH="$(cd "$root" && just pinned-path)" || exit 1 # the Node mise.toml pins (justfile)
 echo "check: node $(node --version)"
+roam=$root/plugins/roam-plugin-exosurface
+tests_of() { # GROUP   its test files, relative to its package
+  case $1 in
+    bb-tests) cd "$plugin" && find test -type d \( -name node_modules -o -name .git \) -prune -o -type f \( -name '*.test.ts' -o -name '*.test.mjs' \) -print ;;
+    roam-tests) cd "$roam" && find test -maxdepth 1 -name '*.test.ts' ;; # what its package's script `test` names
+    *) false ;;
+  esac
+}
+split() { # GROUP ARGS...   scripts/test-parts.ts on the group's test files
+  local dir=$plugin
+  [[ $1 != roam-tests ]] || dir=$roam
+  (tests_of "$1") | (cd "$dir" && node "$plugin/scripts/test-parts.ts" "${@:2}")
+}
+if [[ ${1-} == --split ]]; then
+  for one in "${parts[@]}"; do
+    [[ $one != *-1/* ]] || split "${one%-*/*}" --show "${one%-*/*}" "${one##*/}" || exit 1
+  done
+  exit
+fi
 lock=${EXOSURFACE_CHECK_LOCK:-$(git -C "$root" rev-parse --path-format=absolute --git-path exosurface-check.lock 2>/dev/null || echo "$root/.exosurface-check.lock")}
 exec 9>"$lock" || exit 2
 if ! flock -n 9; then echo "check: waiting on lock $lock"; flock 9; fi
@@ -34,8 +55,13 @@ for f in "$@"; do
   if [[ -e $f ]]; then files+=("$(cd "$(dirname "$f")" && pwd)/$(basename "$f")"); else files+=("$f"); fi
 done
 cd "$plugin" || exit 2
-if ((${#files[@]} == 0)); then
-  mapfile -d '' -t files < <(find test -type d \( -name node_modules -o -name .git \) -prune -o -type f \( -name '*.test.ts' -o -name '*.test.mjs' \) -print0 | LC_ALL=C sort -z)
+timed=() # a part prints each file's time, for test-parts.ts --record
+if [[ -n $shard ]]; then
+  if ! dealt=$(split "${part%-*/*}" --files "$shard") || [[ -z $dealt ]]; then echo "check: part $part has no list of its test files" >&2; exit 1; fi
+  mapfile -t files <<<"$dealt"
+  timed=(--test-reporter=spec --test-reporter-destination=stdout "--test-reporter=$plugin/scripts/test-parts.ts" --test-reporter-destination=stdout)
+elif ((${#files[@]} == 0)); then
+  mapfile -t files < <((tests_of bb-tests) | LC_ALL=C sort)
   ((${#files[@]})) || { echo 'check: no maintained test files found' >&2; exit 2; }
 fi
 
@@ -74,9 +100,9 @@ for recipe in "${standards_steps[@]}"; do
 done
 
 step "typecheck" 300 pnpm run typecheck
-# --test-shard goes before the files: after them node ignores it without a word, and every shard runs every file.
-step --in bb-tests "test" 900 node --test ${shard:+"--test-shard=$shard"} --test-concurrency=2 --test-timeout=120000 "${files[@]}"
+step --in bb-tests "test" 900 node --test "${timed[@]}" --test-concurrency=2 --test-timeout=120000 "${files[@]}"
 # The Pi Roam plugin's own tests, on Pi Roam's offline test server; a run narrowed to named BB tests skips them.
-# Its shard goes in NODE_OPTIONS: pnpm puts further arguments after the files its script names.
-(($#)) || step --in roam-tests "roam test" 1200 env NODE_OPTIONS="$NODE_OPTIONS${shard:+ --test-shard=$shard}" pnpm --dir "$root/plugins/roam-plugin-exosurface" test
+# A part hands its package's script the files; without them the script runs them all.
+[[ -z $shard ]] || roam_args="${timed[*]} ${files[*]}"
+(($#)) || step --in roam-tests "roam test" 1200 env ROAM_TEST_ARGS="${roam_args-}" pnpm --dir "$roam" test
 echo "check: ok${part:+ (part $part)}"

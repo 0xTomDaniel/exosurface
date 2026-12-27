@@ -31,7 +31,9 @@ function stubbedGate(t: TestContext) {
   const bin = join(home, 'bin');
   mkdirSync(bin);
   for (const tool of ['just', 'node', 'pnpm']) {
-    writeFileSync(join(bin, tool), `#!/bin/sh\nexec '${process.execPath}' '${stub}' ${tool} "$@"\n`);
+    // The deal of the test files is the gate's own work: it runs for real.
+    const real = tool === 'node' ? `case $1 in */test-parts.ts) exec '${process.execPath}' "$@" ;; esac\n` : '';
+    writeFileSync(join(bin, tool), `#!/bin/sh\n${real}exec '${process.execPath}' '${stub}' ${tool} "$@"\n`);
     chmodSync(join(bin, tool), 0o755);
   }
   const log = join(home, 'log');
