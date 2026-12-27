@@ -10,6 +10,8 @@ export const messages = surfacesPlugin.messages({
     elsewhere: "This surface is open in another tab.",
     unreadable: "This surface's saved work cannot be read.",
     notSaved: "This could not be saved.",
+    notTime: "Use a time like 14:00 or 2pm.",
+    notNumber: "Use a number, like 50 or 30 pages.",
     notKept: "This browser cannot keep what you sent. Leave this page open until it has arrived.",
   },
 });

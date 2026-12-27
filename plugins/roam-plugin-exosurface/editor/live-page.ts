@@ -6,6 +6,7 @@ import { type Live, type News, SurfaceCopy } from "./surface-copy.ts";
 import { openDrawing, type SurfaceDrawing } from "./surface-drawing.tsx";
 import type { SurfaceBlock } from "./surface-page.ts";
 import { fieldAt, lineAt, type SharedText, typeIn, type Typing, writeField } from "./typed.ts";
+import { followControls, type NotRead, type ValueEdit, valueEdits } from "./values.ts";
 import { type Act, type Edit, type Selection, write } from "./writing.ts";
 
 /** A block whose texts are to be open, all of them. */
@@ -26,7 +27,9 @@ export interface LivePageOptions {
    * in, null when it is refused, which the host tells the person, and undefined when this page will not hear. Undefined at
    * once: it cannot be sent now.
    */
-  readonly act: (edits: readonly Edit[], seen: number) => Promise<number | null | undefined> | undefined;
+  readonly act: (edits: readonly (Edit | ValueEdit)[], seen: number) => Promise<number | null | undefined> | undefined;
+  /** What the person wrote is no time, or no number: their line shows its value again. */
+  readonly notRead: (what: NotRead) => void;
   /** Keeps on the device the words of a line made here, all of them each time, until its text is open. */
   readonly typedEarly: (ref: Ref, words: string) => void;
   /** That text is open: `use` types the words there. */
@@ -49,7 +52,7 @@ export interface LivePage {
 const PLAIN: BlockBody = { type: "text", text: true, value: { as: "plain" } };
 const keyOf = (ref: Ref, slot: string) => `${ref} ${slot}`;
 
-export function openLivePage({ box, pressed, wanted, ask, act, typedEarly, movedIn, newRef }: LivePageOptions): LivePage {
+export function openLivePage({ box, pressed, wanted, ask, act, notRead, typedEarly, movedIn, newRef }: LivePageOptions): LivePage {
   const copy = new SurfaceCopy();
   const texts = new Map<string, SharedText>();
   const typings = new Map<string, Typing>();
@@ -80,7 +83,7 @@ export function openLivePage({ box, pressed, wanted, ask, act, typedEarly, moved
   };
   /** Lines and fields take letters once their text is open. */
   const allow = () => {
-    drawing.allow({ line: (ref) => mayType && typings.has(keyOf(ref, "")), values: false });
+    drawing.allow({ line: (ref) => mayType && typings.has(keyOf(ref, "")), values: mayType });
     for (const [ref, field] of fields) {
       // No caret before its text is open: letters typed then would go nowhere.
       field.disabled = !typings.has(keyOf(ref, "value"));
@@ -112,8 +115,11 @@ export function openLivePage({ box, pressed, wanted, ask, act, typedEarly, moved
     box,
     words,
     pressed,
-    picked: () => undefined,
-    framed: (_ref, frame) => { sight.observe(frame); },
+    picked: (choice, option) => { set(choice, option); },
+    framed: (ref, frame) => {
+      sight.observe(frame);
+      if (frame.p) followControls(frame.p, { set: (said) => { set(ref, said); }, redraw: () => { show(); }, done: () => { putCaret(ref, Infinity); } });
+    },
     field: (ref, place) => {
       if (place === null) {
         part(keyOf(ref, "value"));
@@ -183,7 +189,7 @@ export function openLivePage({ box, pressed, wanted, ask, act, typedEarly, moved
       typedEarly(ref, words);
     });
   /** Shows the edits of one act at once and sends them. False: they cannot be sent now. */
-  const did = (edits: readonly Edit[]): boolean => {
+  const did = (edits: readonly (Edit | ValueEdit)[]): boolean => {
     const answer = act(edits, copy.revision);
     if (answer === undefined) return false;
     const done = ahead.add(edits);
@@ -199,6 +205,15 @@ export function openLivePage({ box, pressed, wanted, ask, act, typedEarly, moved
       show();
     });
     return true;
+  };
+  /** Gives a block the value the person set, one act; what cannot be done shows the block's value again. */
+  const set = (ref: Ref, said: boolean | string) => {
+    const block = shown.find((one) => one.ref === ref);
+    if (block === undefined || closed()) return;
+    const edits = valueEdits(block, said);
+    if (typeof edits === "string") notRead(edits);
+    else if (edits.length > 0) did(edits);
+    show();
   };
   const putCaret = (ref: Ref, at: number) => {
     const line = drawing.frames.get(ref)?.p?.t;

@@ -9,6 +9,7 @@ import { SurfaceDocument } from "./document-contract.ts";
 import type { Ref } from "./editor/blocks.ts";
 import { KeptLetters, useKeptText, useLetters } from "./editor/kept-text.tsx";
 import { type LivePage, openLivePage, type Wanted } from "./editor/live-page.ts";
+import type { NotRead, ValueEdit } from "./editor/values.ts";
 import type { Edit } from "./editor/writing.ts";
 import { messages } from "./messages.ts";
 import { OwnPage, type OwnPlace } from "./own-page.tsx";
@@ -142,7 +143,7 @@ function Page({ session, place, document, acts }: { readonly session: SessionId;
     const cause = uuidv7();
     if (delivery !== undefined) void pressing.run(async () => { setSaid(whyNot(await delivery.deliver("press", cause, { cause, ref }))); });
   });
-  const act = useLatest((edits: readonly Edit[], seen: number) => {
+  const act = useLatest((edits: readonly (Edit | ValueEdit)[], seen: number) => {
     if (delivery === undefined) return undefined;
     const id = uuidv7();
     return delivery.deliver("operate", id, { id, seen, edits: edits as unknown as Operation["edits"] }).then((end) => {
@@ -151,6 +152,7 @@ function Page({ session, place, document, acts }: { readonly session: SessionId;
       return end.how === "answered" && end.answer.ok ? end.answer.revision : null;
     });
   });
+  const notRead = useLatest((what: NotRead) => { setSaid(t(what)); });
   const ask = useLatest(async (since: number) => {
     const told = await reading.overlap(async (ctx) => (since === 0 ? document.plain.read(ctx) : document.plain.changes({ since }, ctx)));
     if (told.kind !== "done" || !told.value.ok) return undefined;
@@ -164,6 +166,7 @@ function Page({ session, place, document, acts }: { readonly session: SessionId;
     queueMicrotask(() => {
       if (left) return;
       opened = openLivePage({ box, pressed: (ref) => { press.current(ref); }, wanted: setWanted, ask: (since) => ask.current(since), act: (edits, seen) => act.current(edits, seen), newRef: uuidv7,
+        notRead: (what) => { notRead.current(what); },
         typedEarly: (ref, words) => { letters.current?.typedEarly(ref, words); },
         movedIn: (ref, use) => { if (letters.current) letters.current.movedIn(ref, use); else use(); },
       });
@@ -173,7 +176,7 @@ function Page({ session, place, document, acts }: { readonly session: SessionId;
       left = true;
       opened?.close();
     };
-  }, [box, press, ask, act]);
+  }, [box, press, ask, act, notRead]);
   useEffect(() => {
     queueMicrotask(() => { page?.renewed(); });
   }, [page, place.page]);

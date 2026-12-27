@@ -3,10 +3,11 @@
 import type { Ref } from "./blocks.ts";
 import type { SurfaceBlock } from "./surface-page.ts";
 import type { SharedText } from "./typed.ts";
+import type { ValueEdit } from "./values.ts";
 import type { Edit } from "./writing.ts";
 
 interface Done {
-  readonly edits: readonly Edit[];
+  readonly edits: readonly (Edit | ValueEdit)[];
   /** The revision it is saved in. */
   saved?: number;
 }
@@ -15,7 +16,7 @@ export class Ahead {
   readonly #acts = new Set<Done>();
 
   /** Shows `edits` until the page holds them, which `saved` says the revision of, or until they are `refused`. */
-  add(edits: readonly Edit[]): { saved(revision: number): void; refused(): void } {
+  add(edits: Done["edits"]): { saved(revision: number): void; refused(): void } {
     const act: Done = { edits };
     this.#acts.add(act);
     return {
@@ -37,7 +38,7 @@ export class Ahead {
   }
 }
 
-function change(all: SurfaceBlock[], edit: Edit): void {
+function change(all: SurfaceBlock[], edit: Edit | ValueEdit): void {
   const at = (ref: Ref | null) => all.findIndex((block) => block.ref === ref);
   /** Behind the block and all it holds. */
   const behind = (from: number) => {
@@ -55,6 +56,14 @@ function change(all: SurfaceBlock[], edit: Edit): void {
   } else if (edit.do === "remove") {
     const from = at(edit.ref);
     if (from >= 0) all.splice(from, behind(from) - from);
+  } else if (edit.do === "value") {
+    const block = all[at(edit.ref)];
+    if (block?.type !== "input") return;
+    const value: Record<string, unknown> = { ...block.value, [edit.field]: edit.value };
+    // A number's own spelling is not that of the new one.
+    delete value["as"];
+    // Cast: a field the block's kind has, with a value of that field's (values.ts).
+    all[at(edit.ref)] = { ...block, value } as unknown as SurfaceBlock;
   }
 }
 

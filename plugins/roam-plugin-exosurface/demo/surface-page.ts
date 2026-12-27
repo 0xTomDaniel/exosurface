@@ -1,7 +1,7 @@
 // A surface open in Pi Roam, for demo/surface and its tests: a real Pi Roam server with this plugin, blocks that Exo put in its
 // live document, and a browser on the page.
 import { BACKGROUND_CONTEXT as context } from "@earendil-works/pi-roam/v1";
-import { type Browser, DESKTOP, openPage, owner, targetPath, thingsStore, type Viewport } from "@earendil-works/pi-roam/v1/testing";
+import { type Browser, DESKTOP, openPage, owner, type PagePerson, targetPath, thingsStore, type Viewport } from "@earendil-works/pi-roam/v1/testing";
 import { SurfaceView } from "../contract.ts";
 import type { BlockBody } from "../editor/blocks.ts";
 import { insert, type Insert } from "../test/every-kind.ts";
@@ -44,12 +44,44 @@ const WORDS = `(() => {
 const KEYS = {
   Enter: { code: "Enter", windowsVirtualKeyCode: 13, text: "\r" },
   Backspace: { code: "Backspace", windowsVirtualKeyCode: 8, text: undefined },
+  Escape: { code: "Escape", windowsVirtualKeyCode: 27, text: undefined },
 } as const;
+/** What a tick, a time, an amount or a choice shows, by its block. */
+const VALUES = `Object.fromEntries([...document.querySelectorAll(".sheet .b")].map((one) => {
+  const shown = (part) => { const it = one.querySelector(part); return it?.hidden === false ? it : undefined; };
+  return [one.dataset.id, shown(".ck")?.checked ?? shown(".when")?.value ?? shown(".val")?.value ?? one.querySelector(".pane.sel h4")?.textContent];
+}))`;
 /** The hands of the person at `browser`. */
 const handsOn = (browser: Browser) => {
-  const line = (ref: string) => `document.querySelector('.b[data-id="${ref}"] .txt')`;
+  const part = (ref: string, which: string) => `document.querySelector('.b[data-id="${ref}"] ${which}')`;
+  const line = (ref: string) => part(ref, ".txt");
+  const press = async (key: keyof typeof KEYS) => {
+    const { text, ...code } = KEYS[key];
+    await browser.call("Input.dispatchKeyEvent", { type: "keyDown", key, ...code, ...(text !== undefined && { text }) });
+    await browser.call("Input.dispatchKeyEvent", { type: "keyUp", key, ...code });
+  };
   return {
-    browser,
+    browser, part,
+    shows: (said: string) => browser.wait(`${WORDS}.includes(${JSON.stringify(said)})`),
+    /** Waits until these blocks show these values. */
+    values: async (all: Readonly<Record<string, unknown>>) => { await browser.wait(`((now) => ${JSON.stringify(Object.entries(all))}.every(([ref, value]) => now[ref] === value))(${VALUES})`); },
+    tick: async (ref: string) => {
+      await browser.wait(`${part(ref, ".ck")}?.disabled === false`);
+      await browser.evaluate(`${part(ref, ".ck")}.click()`);
+    },
+    pick: async (option: string) => {
+      const button = `document.querySelector('.pick[aria-label="Pick: ${option}"]')`;
+      await browser.wait(`${button}?.disabled === false`);
+      await browser.evaluate(`${button}.click()`);
+    },
+    /** Types over a time or an amount; `end`: the key after it. */
+    fill: async (ref: string, words: string, end?: "Enter") => {
+      const field = `(${part(ref, ".when:not([hidden])")} ?? ${part(ref, ".val:not([hidden])")})`;
+      await browser.wait(`${field}?.readOnly === false`);
+      await browser.evaluate(`${field}.focus(); ${field}.select()`);
+      await browser.call("Input.insertText", { text: words });
+      if (end) await press(end);
+    },
     lines: () => browser.evaluate<readonly Line[]>(LINES),
     /** Puts the caret in a line that can be typed in, before letter `at`; at its end without it. */
     putCaret: async (ref: string, at?: number) => {
@@ -57,11 +89,7 @@ const handsOn = (browser: Browser) => {
       await browser.evaluate(`(() => { const one = ${line(ref)}; one.focus(); getSelection().collapse(one.firstChild ?? one, ${at === undefined ? "one.textContent.length" : String(at)}); })()`);
     },
     type: async (words: string) => { await browser.call("Input.insertText", { text: words }); },
-    press: async (key: keyof typeof KEYS) => {
-      const { text, ...code } = KEYS[key];
-      await browser.call("Input.dispatchKeyEvent", { type: "keyDown", key, ...code, ...(text !== undefined && { text }) });
-      await browser.call("Input.dispatchKeyEvent", { type: "keyUp", key, ...code });
-    },
+    press,
     /** Types one letter after the other, as a person does. */
     typeEach: async (words: string) => { for (const text of words) await browser.call("Input.insertText", { text }); },
     /** The line with the focus, and its words with the caret as "|". */
@@ -92,16 +120,33 @@ export async function openSurface(blocks: readonly Insert[], viewport: Viewport 
     return {
       page, session, exo, upToDate,
       ...handsOn(browser),
+      /** The blocks as saved, once `holds` finds them as it wants them. */
+      saved: async (holds: (blocks: ReadonlyMap<string, Awaited<ReturnType<typeof exo.read>>["blocks"][number]>) => void) => {
+        for (const end = Date.now() + 10_000; ; await new Promise((done) => setTimeout(done, 20))) {
+          const { blocks } = await exo.read();
+          try {
+            holds(new Map(blocks.map((block) => [block.ref, block])));
+            return;
+          } catch (error) {
+            if (Date.now() > end) throw error;
+          }
+        }
+      },
+      /** Gives another person this role in the session, through Pi Roam. */
+      role: async ({ person }: { readonly person: PagePerson["person"] }, role: "editor" | "viewer") => {
+        const by = { kind: "person", person: page.as.person } as const;
+        await (await thingsStore(server.host, context)).setRole({ workspace: session, party: { kind: "person", person }, role, source: by, by }, context);
+      },
       /** The same surface open in the browser of another person. */
       another: async (name: string) => {
-        const other = await signedIn(server, await personAt(server, name));
+        const who = await personAt(server, name);
+        const other = await signedIn(server, who);
         others.push(other);
         await other.open(page.origin + address);
         await other.wait(`document.querySelector(".sheet")?.dataset.revision !== undefined && (${String(blocks.length === 0)} || document.querySelector(".sheet .b"))`);
-        return handsOn(other);
+        return { ...handsOn(other), person: who.person };
       },
       words: () => browser.evaluate<string>(WORDS),
-      shows: (said: string) => browser.wait(`${WORDS}.includes(${JSON.stringify(said)})`),
       errors: () => [...browser.errors, ...others.flatMap(({ errors }) => errors), ...server.errors],
       close: async () => {
         await Promise.allSettled(others.map((other) => other.close()));
