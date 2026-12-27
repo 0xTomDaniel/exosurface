@@ -7,14 +7,21 @@ on:
   pull_request:
   push:
     branches: [main]
+  # branch.yml calls it, for a branch without a pull request (#503).
+  workflow_call:
+    inputs:
+      part:
+        description: The one part to run, a name scripts/check --parts prints; empty runs all
+        type: string
 
 permissions:
   contents: read
 
 # The repo is public, so minutes cost nothing; a newer run on the same ref still cancels the superseded one, whose
-# verdict nobody waits for.
+# verdict nobody waits for. Called, the workflow and the ref are the caller's, and one part never cancels another; no
+# ref holds a colon.
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
+  group: ${{ github.workflow }}-${{ github.ref }}:${{ inputs.part }}
   cancel-in-progress: true
 
 # Same Go-thread and heap bounds the local gate uses.
@@ -31,10 +38,14 @@ jobs:
     steps:
       # Exact pin: sha of release tag v7.0.1 (lightweight tag), runs.using node24.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      # Two commands: inside the echo a failing script would go unseen.
+      # Two commands: inside the echo a failing script would go unseen. A part asked for goes on unread: the gate
+      # script refuses an unknown one.
       - id: parts
+        env:
+          PART: ${{ inputs.part }}
         run: |
           parts=$(plugins/bb-plugin-exosurface/scripts/check --parts)
+          [[ -z $PART ]] || parts=$(jq -cn --arg part "$PART" '[$part]')
           echo "parts=$parts" | tee -a "$GITHUB_OUTPUT"
 
   gate:
@@ -51,7 +62,9 @@ jobs:
           fetch-depth: 0
       - uses: ./.github/actions/setup
       - name: canonical offline gate, one part
-        run: plugins/bb-plugin-exosurface/scripts/check --part '${{ matrix.part }}'
+        env:
+          PART: ${{ matrix.part }}
+        run: plugins/bb-plugin-exosurface/scripts/check --part "$PART"
 
   packaging:
     runs-on: ubuntu-latest
@@ -71,7 +84,8 @@ jobs:
           BB_DATA_DIR: ${{ runner.temp }}/bb-data
         run: timeout -k 10 300 pnpm exec bb plugin build
 
-  # The one verdict: needs every other job (test/gate-parts.test.ts), and anything but success, a skip too, is red.
+  # The one verdict: needs every other job (test/gate-parts.test.ts), and anything but success, a skip or no
+  # result too, is red.
   check:
     if: always()
     needs: [parts, gate, packaging]
@@ -83,4 +97,4 @@ jobs:
           RESULTS: ${{ join(needs.*.result, ' ') }}
         run: |
           echo "$NEEDS"
-          for result in $RESULTS; do [[ $result == success ]] || exit 1; done
+          [[ $RESULTS =~ ^success(\ success)*$ ]]
