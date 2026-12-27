@@ -56,7 +56,7 @@ function Sidebar({ inView }: { readonly inView: string | undefined }): ReactNode
           <HomeIcon />
         </span>
         {t("home")}
-        {surfaces.kind === "ready" && surfaces.held.data.homeWorking && <Working />}
+        <SessionMark status={surfaces.kind === "ready" && surfaces.held.data.homeWorking ? "working" : "idle"} />
       </a>
       {surfaces.kind === "ready" &&
         surfaces.held.data.surfaces?.map(({ session, name, working }) => (
@@ -68,21 +68,12 @@ function Sidebar({ inView }: { readonly inView: string | undefined }): ReactNode
             key={session}
           >
             {name}
-            {working && <Working />}
+            <SessionMark status={working ? "working" : "idle"} />
           </a>
         ))}
       {surfaces.kind === "failed" && <Problem text={surfaces.error} />}
       <StartAppNote />
     </nav>
-  );
-}
-
-/** Pi Roam's own mark of a working session, which says so to a screen reader too. */
-function Working(): ReactNode {
-  return (
-    <span className={styles["mark"]}>
-      <SessionMark status="working" />
-    </span>
   );
 }
 

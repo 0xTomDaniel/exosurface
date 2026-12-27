@@ -38,8 +38,8 @@
   display: inline-flex;
 }
 
-.mark {
-  display: inline-flex;
+/* Pi Roam's mark of the session: as wide while Exo is idle there. */
+.row > :last-child {
   margin-inline-start: auto;
 }
 

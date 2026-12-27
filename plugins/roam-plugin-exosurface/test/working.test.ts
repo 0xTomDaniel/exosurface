@@ -24,8 +24,11 @@ after(async () => {
   try {
     assert.deepEqual(server.errors, []);
   } finally {
-    await server.close(context);
-    await model.close();
+    try {
+      await server.close(context);
+    } finally {
+      await model.close(); // also when Pi Roam never started
+    }
   }
 });
 
