@@ -70,6 +70,21 @@ void it("roam-home#acceptance-home-stays: what keeps a Home comes back by itself
   assert.deepEqual(server.errors, []);
 });
 
+void it("roam-home#acceptance-home-stays: a Home that server code removes or archives as it is made fails nothing, and is kept again once restored", async () => {
+  const things = await thingsStore(server.host, context);
+  const made = await Promise.all(Array.from({ length: 20 }, (_, n) => adminIn(server, `Ida ${String(n)}`)));
+  await Promise.all(made.map(async (who, n) => {
+    const { place, home } = await homeOf(server, who);
+    if (n % 2 === 0) return things.removeWorkspace({ workspace: place, parent: pi }, context);
+    for (const archived of [true, false]) await things.setArchived({ workspace: home, parent: place, archived }, context);
+    const keeper = await thingOf(server, who, HomeKeeperKind, home);
+    await moving(server, who, place, (move, ctx) => move.moveThing({ thing: keeper, from: home }, ctx));
+    await livesIn(server, keeper, home);
+    return assert.rejects(remove(server, who, place, home), KEPT);
+  }));
+  assert.deepEqual(server.errors, []);
+});
+
 void it("roam-home#acceptance-home-stays: a Home from before is kept from the server's start, with nobody opening it", async () => {
   const dataDir = await mkdtemp(join(tmpdir(), "exo-data-"));
   // Recorded and not kept: how the version before left every Home.

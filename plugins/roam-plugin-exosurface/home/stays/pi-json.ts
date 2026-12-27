@@ -1,8 +1,8 @@
 // Our entry in the Pi's own `pi.json`, which locks the switch that keeps Homes. Pi Roam never writes this file; we add one
 // entry, in one step, and leave alone a file that is broken, closed to us or another user's.
 import { randomUUID } from "node:crypto";
-import { constants } from "node:fs";
-import { access, link, lstat, open, readFile, realpath, rename, rm, stat } from "node:fs/promises";
+import { constants, linkSync, readFileSync, renameSync } from "node:fs";
+import { access, lstat, open, readFile, realpath, rm, stat } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 import type { NotKept } from "./contract.ts";
@@ -54,11 +54,10 @@ async function replaced(path: string, before: Buffer | undefined, after: string)
     } finally {
       await file.close();
     }
-    const now = await bytesOf(path);
-    if (before === undefined ? now !== undefined : now?.equals(before) !== true) return { kind: "changing" };
-    // A link is never made over a file that came meanwhile.
-    if (own === undefined) await link(written, target);
-    else await rename(written, target);
+    // Looked at once more and replaced with nothing between, so that a save of the owner's meanwhile is not written over.
+    if (before === undefined) linkSync(written, target); // refused when a file came
+    else if (!readFileSync(path).equals(before)) return { kind: "changing" };
+    else renameSync(written, target);
     return { kind: "written" };
   } catch (error) {
     if (isCode(error, "EEXIST")) return { kind: "changing" };

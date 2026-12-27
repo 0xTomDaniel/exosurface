@@ -1,12 +1,16 @@
 // The thing in each Home that keeps it: made there, and put back when somebody moves it out.
-import { awaitWithContext, bool, contribute, forbidden, int, type PersonId, reportError, SessionId, type ThingId, ThingPlace, type Watchable, withTicks, Workspace, type WorkspaceId } from "@earendil-works/pi-roam/v1";
-import { LockedKeeps, makeThing, Things, thingServer, WorkspaceKindOf } from "@earendil-works/pi-roam/v1/server";
+import { awaitWithContext, contribute, forbidden, int, type PersonId, reportError, SessionId, sleep, type ThingId, ThingPlace, type Watchable, withTicks, Workspace, type WorkspaceId } from "@earendil-works/pi-roam/v1";
+import { LockedKeeps, makeThing, Things, thingServer } from "@earendil-works/pi-roam/v1/server";
 import { surfacesPlugin } from "../../plugin.ts";
 import type { ServerCtx, ServerHost } from "../../server-host.ts";
 import { PlaceStore } from "../store.ts";
 import { HOMES_KEPT, HomeKeeperKind, HomesStayKind } from "./contract.ts";
 
 const keyOf = (number: number) => `home-${String(number)}`;
+/** How long until a Home that is archived is looked at again. */
+const AWAY_MS = 2000;
+/** How often in a row keeping a Home may fail before it is reported. */
+const TRIES = 3;
 const BY_US = { kind: "plugin", plugin: surfacesPlugin.name } as const;
 
 /** Has `home`, the recorded Home of `person`, kept from now on: its number saved, then its thing made. Again, it changes nothing. */
@@ -22,8 +26,8 @@ async function keeperOf(home: SessionId, number: number, ctx: ServerCtx): Promis
   return thing;
 }
 
-/** One Home that is kept, for as long as its number is its own. `open`: it is there and not archived. */
-const KeptHome = surfacesPlugin.local("kept-home", { version: 1, params: { home: SessionId, number: int() }, members: { open: bool() } });
+/** One Home that is kept, for as long as its number is its own. */
+const KeptHome = surfacesPlugin.local("kept-home", { version: 1, params: { home: SessionId, number: int() }, members: {} });
 
 export function serveKeeping(host: ServerHost): void {
   thingServer(host, HomeKeeperKind, { implement: ({ self }) => ({ here: () => self.derive([], () => true) }) });
@@ -35,10 +39,8 @@ export function serveKeeping(host: ServerHost): void {
     });
   }
   host.serve(KeptHome, ({ home, number }, self) => {
-    const { kind } = self.get(WorkspaceKindOf, { workspace: home });
-    const open = self.derive([kind], ([now]) => now !== null);
-    self.onLive((ctx) => staysIn(home, number, open, ctx));
-    return { open };
+    self.onLive((ctx) => staysIn(home, number, ctx));
+    return {};
   });
   contribute(host, surfacesPlugin.id("homes-kept"), (self) => {
     const { homes } = self.get(PlaceStore, {});
@@ -87,35 +89,42 @@ async function holdEach(numbered: Watchable<{ readonly rows: readonly { readonly
   }
 }
 
-/** Keeps the thing of Home `number` in `home`: made when it is missing, moved back when it lives elsewhere. Until `ctx` ends. */
-async function staysIn(home: SessionId, number: number, open: Watchable<boolean>, ctx: ServerCtx): Promise<never> {
-  const news = await wakes(ctx, open);
-  const isOpen = () => open.value;
-  for (;;) {
-    const next = news.next();
-    if (isOpen()) {
-      try {
-        const thing = await keeperOf(home, number, ctx);
-        const place = await ctx.get(ThingPlace, { thing });
-        try {
-          const moves = await wakes(ctx, place.workspace, place.state);
-          // Over once the thing is gone: deleted while no lock was in force, or archived with its Home.
-          while (place.state.value.kind === "live") {
-            const move = moves.next();
-            const at = place.workspace.value;
-            if (at !== home && at !== "") await moveBack(thing, at, home, ctx);
-            await move;
-          }
-        } finally {
-          place.release();
-        }
-        continue;
-      } catch (error) {
-        // Archived or removed meanwhile. Anything else is tried again by Chord, a little later each time.
-        if (isOpen()) throw error;
-      }
+/** Keeps the thing of Home `number` in `home` whenever that is there and not archived. Until `ctx` ends. */
+async function staysIn(home: SessionId, number: number, ctx: ServerCtx): Promise<never> {
+  const things = await ctx.get(Things, {});
+  for (let failed = 0; ; ) {
+    const [there] = await things.archivedOf({ workspaces: [home] }, ctx);
+    if (there?.archived !== false) {
+      // Only server code brings that about, and Pi Roam tells server code of no restoring.
+      await sleep(AWAY_MS, ctx);
+      continue;
     }
-    await next;
+    try {
+      await holdThing(home, number, ctx);
+      failed = 0;
+    } catch (error) {
+      // Removed or archived meanwhile, which the next look tells. What goes on failing is reported, and begun again by Chord.
+      failed++;
+      if (failed === TRIES) throw error;
+      await sleep(100 * failed, ctx);
+    }
+  }
+}
+
+/** Has the thing of Home `number` in `home`: made when it is missing, moved back when it lives elsewhere. Until it is gone or archived. */
+async function holdThing(home: SessionId, number: number, ctx: ServerCtx): Promise<void> {
+  const thing = await keeperOf(home, number, ctx);
+  const place = await ctx.get(ThingPlace, { thing });
+  try {
+    const moves = await wakes(ctx, place.workspace, place.state);
+    while (place.state.value.kind === "live") {
+      const move = moves.next();
+      const at = place.workspace.value;
+      if (at !== home && at !== "") await moveBack(thing, at, home, ctx);
+      await move;
+    }
+  } finally {
+    place.release();
   }
 }
 

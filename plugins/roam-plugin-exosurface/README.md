@@ -22,6 +22,8 @@ Nobody deletes or archives a person's Home, or the place it is in: not the perso
 
 What it does not stop: server code of an installed plugin; a removal while the lock is not in the configuration, which whoever may write `pi.json` can bring about for a moment; and one made right after the thing in Home was moved out, before the server has put it back, some milliseconds later. 1000 Homes are kept on one Pi, the first ones made; the log and the switch say when there are more.
 
+What people read is Pi Roam's own, and not all of it helps. Where it refuses it says "Something in it is kept by pi.json: move it out first.", though what is moved out comes right back. Someone who deletes or archives the Home they have in view reads nothing at all: they are taken to Exo, at that same Home.
+
 If a Home is archived or removed all the same, Exo says so and makes no other. An archived one comes back once it is restored in Pi Roam.
 
 A person's Home is made once: a new opening waits for the one before it, and a recorded Home is never replaced. Should two openings overlap all the same (Pi Roam waits at most 30 seconds for the one before), both end at one Home, but an ordinary surface named Home, or an empty place, can be left over. Exo never removes it.
