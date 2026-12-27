@@ -1,7 +1,7 @@
 // The form in which Exo reads and writes blocks. This file alone knows it, so a later snapshot format replaces this file and
 // leaves how a change is saved and how an act is kept. It judges nothing: the live document says what fits, in its own words.
-import { arr, int, type JsonValue, map, nullable, obj, opt, type Schema, type Static, str, unknown } from "@earendil-works/pi-roam/v1";
-import type { Surface } from "../roam-page-code/built/live-document.js";
+import { arr, int, type JsonValue, map, nullable, obj, oneOf, opt, type Schema, type Static, str, unknown } from "@earendil-works/pi-roam/v1";
+import type { IndexRow, Match, Section } from "../roam-page-code/built/live-sections.js";
 import type { SurfaceEdit } from "./surfaces.ts";
 
 /** Any JSON. Cast: Pi Roam has no schema of that name, and carries nothing else. */
@@ -16,8 +16,17 @@ const Written = obj({
   before: opt(nullable(str())),
 });
 const revision = int({ min: 0 });
-/** The surface as Exo reads it, in reading order. */
-export const Reading = obj({ revision, blocks: arr(Written) });
+const path = arr(str());
+/** Which section Exo reads: the one the block `ref` is in, a heading's own; none for what stands before the first heading. */
+export const Look = obj({ ref: opt(str()) });
+/** One section as Exo reads it, in reading order, and without a `ref` asked for the index of all sections. */
+export const Reading = obj({
+  revision,
+  section: obj({ ref: nullable(str()), path, keep: arr(obj({ ref: str(), keep: oneOf("words", "value"), by: oneOf("person", "exo") })), blocks: arr(Written) }),
+  index: opt(arr(obj({ ref: nullable(str()), path, level: int() }))),
+});
+export const Search = obj({ words: str() });
+export const Found = obj({ revision, matches: arr(obj({ ref: str(), slot: opt(str()), section: nullable(str()), path, excerpt: str() })) });
 export const Insert = obj({ revision, blocks: arr(Written, { min: 1 }) });
 export const Change = obj({
   revision,
@@ -31,20 +40,26 @@ export const insertEdits = ({ blocks }: Static<typeof Insert>): SurfaceEdit[] =>
     ({ do: "insert", block: { ref, type, text: "" in words, value }, words, parent, before }) as SurfaceEdit);
 export const changeEdits = ({ edits }: Static<typeof Change>): SurfaceEdit[] => edits.map((edit) => ({ do: "text", ...edit }));
 
-export const reading = ({ revision, order, blocks }: Surface, words: (ref: string, slot: string) => string): Static<typeof Reading> => ({
-  revision,
-  blocks: order.flatMap((ref) => {
-    const block = blocks.get(ref);
-    if (block === undefined) return [];
-    const { type, value, slots, parent } = block;
-    return [{ ref, type, value, parent, words: Object.fromEntries(slots.map((slot) => [slot, words(ref, slot)])) }];
-  }),
+/** A section as Exo reads it: its blocks in their one written form, and what is kept in it and around it. */
+const sectionWritten = ({ ref, path, blocks, keep }: Section): Static<typeof Reading>["section"] => ({
+  ref, path, keep,
+  blocks: blocks.map(({ ref, type, value, parent, words }) => ({ ref, type, value, parent, words })),
 });
+/** What a turn starts with, as Exo reads it. */
+export const starting = (revision: number, sections: readonly Section[], index: readonly IndexRow[]) =>
+  ({ revision, sections: sections.map(sectionWritten), index });
+export const reading = (revision: number, section: Section, index?: IndexRow[]): Static<typeof Reading> =>
+  ({ revision, section: sectionWritten(section), ...(index !== undefined && { index }) });
+export const found = (revision: number, matches: Match[]): Static<typeof Found> => ({ revision, matches });
 
-const REVISION = "`revision` is the one your last read or change answered, 0 on an empty surface.";
+const REVISION = "`revision` is the one your turn started with or your last read, search or change answered, 0 on an empty surface.";
 /** What Exo is told of each tool. */
 export const SAYS = {
-  read: "Reads the surface as it is saved now: its revision and every block in reading order, each with its ref, type, value, parent and words.",
+  read:
+    "Reads one section as it is saved now: a heading and everything under it. `ref` is the heading's or any block's in it. Without it: what stands before the first heading, and `index`, every section's ref, heading path and level. " +
+    "It answers the surface's revision, the section's blocks in reading order, each with its ref, type, value, parent and words, and in `keep` what is kept in the section or around it.",
+  search:
+    "Finds words anywhere on the surface as it is saved now, in headings and content, folded ones too, upper and lower case alike. Each match has the block's `ref`, the `section` to read for more, its heading path and an excerpt.",
   insert:
     `Puts new blocks on the surface, all or none, each in the last place under \`parent\` (none: the surface itself) or before its child \`before\`. ${REVISION} ` +
     "A block has a new ref (1 to 80 letters, digits, - or _), a type, a value, and in `words` each text it has by slot, \"\" for its main words; an empty text is \"\". " +
@@ -55,3 +70,12 @@ export const SAYS = {
     'items, value {show, fields} with the slots "names" and "field:<id>", holding item blocks, value {fields}. diagram, value {}, its Mermaid source in the slot "source".',
   change: `Replaces exact words in blocks that are there, all or none: \`old\` must occur once in the text \`slot\` ("" when left out) of \`ref\`. ${REVISION}`,
 } as const;
+
+/**
+ * How Exo is told to work here, beside its tools. At most 400 letters: Pi Roam leaves longer instructions out of what `api()`
+ * shows and only names the call that gives them.
+ */
+export const GUIDE =
+  "Answer on the surface, beside what the turn is about: the person sees no words outside it. Make the smallest change that helps. " +
+  "When a finished change needs nothing, change nothing and end without words. Show rather than tell: a table, a timeline, few words. " +
+  "Keep the person's words unless asked. read({ref}) gives one section, read({}) the index too, search({words}) finds. After a refusal, read.";
