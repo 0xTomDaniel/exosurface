@@ -210,21 +210,24 @@ export function serveActs(host: ServerHost): Pick<Surfaces<unknown>, "forget"> {
           }, ctx)),
         comment: ({ cause, page, message, text, on, ...before }, ctx) =>
           byCaller(async (by) => {
-            let ref = "block" in on ? on.block : undefined;
-            if (ref === undefined) {
-              // A thread stays on its block, so this holds for the save below.
-              const there = await surfaces.save({ session }, () => mayEdit.value, ctx, (tx, { threads }) => threads.about(tx, session, on.thread));
+            let ref: string | null;
+            if ("block" in on) ref = on.block;
+            else {
+              // A thread stays on its block; Exo is told the line that block's words are in now, none when it is gone.
+              const there = await surfaces.save({ session }, () => mayEdit.value, ctx, async (tx, { threads }, now) => {
+                const about = await threads.about(tx, session, on.thread);
+                return about && { ref: await now.standsAt(about.thread.block) };
+              });
               if (!there.ok) return refused(there);
               if (there.value === null) throw new NoAct("That thread is no longer there. Nothing was sent.");
-              ref = there.value.thread.block;
+              ({ ref } = there.value);
             }
-            const block = ref;
             return keepWith({ kind: "comment", cause, ...by, page }, before, {
-              refs: [block],
+              refs: ref === null ? [] : [ref],
               ask: async (now, tx, { threads }) => {
                 // Read before the message is put there: a save does not see what it writes itself.
                 const about = "block" in on ? null : await threads.about(tx, session, on.thread);
-                const others = about?.others ?? (await threads.openOn(tx, session, block));
+                const others = "block" in on ? await threads.openOn(tx, session, on.block) : (about?.others ?? []);
                 const act = { id: cause, at: Date.now(), author: { kind: "person", ...by }, message, text } as const;
                 const there = about?.thread.messages.find(({ id }) => id === message);
                 // Asked again, it stays where it is, and only the act is new.
@@ -234,7 +237,7 @@ export function serveActs(host: ServerHost): Pick<Surfaces<unknown>, "forget"> {
                   // Thrown out of the save, so that the act for Exo is not kept either.
                   if (!taken.ok) throw new NoAct(taken.say);
                 }
-                return { ref: block, thread: on.thread, text: withData(text, "surface-thread", threadWritten(about?.thread.messages.filter((one) => one !== there) ?? [], others)) };
+                return { ref, thread: on.thread, text: withData(text, "surface-thread", threadWritten(about?.thread.messages.filter((one) => one !== there) ?? [], others)) };
               },
             }, ctx);
           }),

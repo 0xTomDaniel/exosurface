@@ -124,6 +124,29 @@ void it("gives Exo the thread so far and one line for each other open topic on t
   assert.equal((await kept()).messages.at(-1), "t-one on budget, Exo: About t-one");
 });
 
+void it("tells a reply on a joined line with the line its words went to at last, and with the whole surface once that is gone too; the thread goes on", async () => {
+  const { comment } = await actsOf(ann);
+  const say = (cause: string, on: Parameters<typeof comment>[0]["on"]) => comment({ cause, page: "a page", message: `m-${cause}`, text: "Hm", on }, context);
+  assert.deepEqual(await say("one", { block: "itinerary", thread: "t-days" }), { ok: true });
+  await answers(1);
+  for (const [ref, into] of [["itinerary", "days"], ["days", "budget"]] as const) {
+    const joined = await page.act({ do: "join", ref, into });
+    assert.ok(joined.ok, JSON.stringify(joined));
+  }
+  assert.deepEqual(await say("two", { thread: "t-days" }), { ok: true });
+  await answers(2);
+  assert.ok((await page.act({ do: "remove", ref: "budget" })).ok);
+  assert.deepEqual(await say("three", { thread: "t-days" }), { ok: true });
+  await answers(3);
+  const [, joined = "", gone = ""] = turnsOf(model);
+  assert.deepEqual(dataIn(joined, "surface-act"), { kind: "comment", ref: "budget", thread: "t-days" });
+  assert.deepEqual(sectionsIn(joined), [["costs", "costs", "budget", "go"]]);
+  assert.deepEqual(dataIn(gone, "surface-act"), { kind: "comment", ref: null, thread: "t-days" });
+  assert.deepEqual(sectionsIn(gone), []);
+  assert.deepEqual((await kept()).messages.filter((line) => line.includes("Exo")), Array(3).fill("t-days on itinerary, Exo: About t-days"));
+  assert.deepEqual(server.errors, []);
+});
+
 void it("saves neither the message nor the act when it refuses, says why, and starts no turn", async () => {
   const viewer = await person(server, { name: "Vic", in: [(await thingsStore(server.host, context)).pi], role: "viewer" }, context);
   await opened(await server.client(viewer, context), session, "a page");
