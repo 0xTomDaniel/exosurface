@@ -225,6 +225,7 @@ export function openLivePage({ box, pressed, diagram, wanted, changed, ask, behi
     pressed,
     diagram,
     picked: (choice, option) => { set(choice, option); },
+    moved: (slider, to) => { set(slider, to); },
     framed: (ref, frame) => {
       sight.observe(frame);
       comments.framed(ref, frame);
@@ -375,7 +376,7 @@ export function openLivePage({ box, pressed, diagram, wanted, changed, ask, behi
     return true;
   };
   /** Gives a block the value the person set, one act; what cannot be done shows the block's value again. */
-  const set = (ref: Ref, said: boolean | string) => {
+  const set = (ref: Ref, said: boolean | string | number) => {
     const block = shown.find((one) => one.ref === ref);
     if (block === undefined || closed()) return;
     const edits = valueEdits(block, said);

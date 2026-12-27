@@ -49,9 +49,9 @@ export const pathOf = (page: SurfacePage, ref: Ref, slot: string): string | unde
   page.data[ref]?.[nameOf(slot)] === undefined ? undefined : `/${ref}/${nameOf(slot)}`;
 
 const extension = (of: Data): Data => ({ "@metadata": { extensions: of } });
-/** Exo's catalog wants a name in some places. A space stands for one not written yet. */
-const named = (words: string): string => (words === "" ? " " : words);
-const unnamed = (words: unknown): string => (words === " " ? "" : text(words));
+/** Exo's catalog wants a name in some places. A space stands for one not written yet, so a name of spaces alone has one more. */
+const named = (words: string): string => (/^ *$/.test(words) ? `${words} ` : words);
+const unnamed = (words: unknown): string => text(words).replace(/^( *) $/, "$1");
 
 /** A field's value as a table shows it. */
 function shown(value: FieldValue | undefined): string {
@@ -145,7 +145,8 @@ export function pageOf(blocks: readonly SurfaceBlock[], words: Words): SurfacePa
           case "number": {
             const { slider, unit, as } = value;
             const beside = extension({ exosurface_number: { unit, ...(as !== undefined && { as }) } });
-            if (slider) return add({ id, component: "Slider", label, ...slider, value: bound(ref, "value", value.value ?? slider.min), ...beside });
+            // A slider always stands somewhere: that nobody has set it is said beside it.
+            if (slider) return add({ id, component: "Slider", label, ...slider, value: bound(ref, "value", value.value ?? slider.min), ...(value.value === null ? extension({ exosurface_number: { unit, ...(as !== undefined && { as }), value: null } }) : beside) });
             return add({ id, component: "TextField", label, value: bound(ref, "value", value.value === null ? "" : String(value.value)), variant: "number", ...beside });
           }
           default: {
@@ -169,7 +170,8 @@ export function pageOf(blocks: readonly SurfaceBlock[], words: Words): SurfacePa
         const { action, sends, look } = block.value;
         const context = Object.fromEntries(sends.map((input) => [input, { "@path": `/${input}/value` }]));
         const child = add({ id: idOf(ref, "label"), component: "Text", text: said(ref) });
-        return add({ id, component: "Button", child, variant: look, action: { event: { name: action, context } } });
+        // Their order: an object has names of digits first.
+        return add({ id, component: "Button", child, variant: look, action: { event: { name: action, context } }, ...extension({ exosurface_sends: sends }) });
       }
       case "diagram": {
         const source = add({ id: idOf(ref, "source"), component: "Text", text: said(ref, "source") });
@@ -404,8 +406,8 @@ export function blocksOf(page: SurfacePage): { readonly blocks: readonly Surface
         return;
       }
       case "Button": {
-        const { name, context } = record(record(component["action"])["event"]);
-        put(ref, parent, { type: "button", text: true, value: { action: name, sends: Object.keys(record(context)), look: component["variant"] } }, at(get(component["child"])["text"]));
+        const { name } = record(record(component["action"])["event"]);
+        put(ref, parent, { type: "button", text: true, value: { action: name, sends: beside("exosurface_sends"), look: component["variant"] } }, at(get(component["child"])["text"]));
         return;
       }
       default: {

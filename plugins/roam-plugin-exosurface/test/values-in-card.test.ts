@@ -82,7 +82,7 @@ void it("a time, a number and a choice in a card are set as outside; what cannot
       `[...document.querySelectorAll('[data-id="trip"] :is(input, textarea, select, button, [role="slider"]), [data-id="sample"] :is(input, textarea, select, button)')]
         .filter((one) => one.offsetParent !== null && !one.closest(".marks")).map((one) => (one.closest(".pane") ? "option" : one.closest(".b").dataset.id) + " " + one.className.split(" ")[0])`,
     );
-    assert.deepEqual(controls, ["paid ck", "leave when", "rice val", "option pick", "option pick"]);
+    assert.deepEqual(controls, ["paid ck", "leave when", "rice val", "option pick", "option pick", "nights ", "note "]);
     assert.deepEqual(surface.errors(), []);
   } finally {
     await surface.close();

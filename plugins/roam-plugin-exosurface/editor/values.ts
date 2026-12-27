@@ -23,8 +23,8 @@ function readNumber<Unit>(said: string, unit: Unit): { readonly value: number; r
   return Number.isFinite(value) ? { value, unit: dollars ?? (after.trim() || unit) } : null;
 }
 
-/** The edits that give a block what the person set: a box's tick, a choice's option, or the words of a time or a number. None: it has that already. */
-export function valueEdits(block: SurfaceBlock, said: boolean | string): readonly ValueEdit[] | NotRead {
+/** The edits that give a block what the person set: a box's tick, a choice's option, the words of a time or a number, or the number of a slider. None: it has that already. */
+export function valueEdits(block: SurfaceBlock, said: boolean | string | number): readonly ValueEdit[] | NotRead {
   if (block.type !== "input") return [];
   const { ref, value: has } = block;
   const set = (field: string, value: NonNullable<ValueEdit["value"]>, was: unknown): ValueEdit[] => (value === was ? [] : [{ do: "value", ref, field, value }]);
@@ -36,7 +36,7 @@ export function valueEdits(block: SurfaceBlock, said: boolean | string): readonl
       return time === null ? "notTime" : set("value", time, has.value);
     }
     case "number": {
-      const now = readNumber(String(said), has.unit);
+      const now = typeof said === "number" ? { value: said, unit: has.unit } : readNumber(String(said), has.unit);
       return now === null ? "notNumber" : [...set("value", now.value, has.value), ...set("unit", now.unit, has.unit)];
     }
     case "choice": {

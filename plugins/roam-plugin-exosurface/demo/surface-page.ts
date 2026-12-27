@@ -89,7 +89,7 @@ export const holdBack = (browser: Browser) =>
 export const letGo = (browser: Browser) => browser.evaluate("window.letGo()");
 
 /** The hands of the person at `browser`. */
-const handsOn = (browser: Browser) => {
+export const handsOn = (browser: Browser) => {
   const part = (ref: string, which: string) => `document.querySelector('.b[data-id="${ref}"] ${which}')`;
   const line = (ref: string) => part(ref, ".txt");
   const press = async (key: keyof typeof KEYS) => {

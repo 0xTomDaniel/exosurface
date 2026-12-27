@@ -9,6 +9,8 @@
 //          a sentence it waits. Only the model is scripted.
 //   typing two people type in one line, Pi Roam restarts, and the time a letter takes at 200 and 800 blocks is printed
 //          (surface-typing.ts).
+//   values  Ann and Bob set each kind of value on one surface, each in a browser, outside a card and in one; then a journal of 28, 56
+//          and 112 days is written in by both, with a restart: every entry is there, and how long a letter, its save and a reload take.
 // Pictures go to $QC_SCREENSHOTS where it is set, else to a temporary folder it names.
 import assert from "node:assert/strict";
 import { mkdtempSync } from "node:fs";
@@ -25,6 +27,7 @@ import { openItinerary } from "./itinerary.ts";
 import { NARROW, openSurface, WIDE } from "./surface-page.ts";
 import { typing } from "./surface-typing.ts";
 import { writing } from "./surface-writing.ts";
+import { values } from "./surface-values.ts";
 
 const pictures = process.env["QC_SCREENSHOTS"] ?? mkdtempSync(join(tmpdir(), "exosurface-surface-"));
 
@@ -230,7 +233,7 @@ async function exo(): Promise<void> {
   }
 }
 
-const STEPS: Readonly<Record<string, () => Promise<void>>> = { open, comments, exo, typing, writing: () => writing(pictures) };
+const STEPS: Readonly<Record<string, () => Promise<void>>> = { open, comments, exo, values, typing, writing: () => writing(pictures) };
 const step = STEPS[process.argv[2] ?? ""];
 if (step === undefined) {
   console.error(`surface: one of ${Object.keys(STEPS).join(", ")}`);

@@ -248,7 +248,8 @@ function lineAbove(lines: Lines, line: Line): Line | undefined {
   const before = beforeOf(lines, line);
   if (before === undefined) {
     const holder = holderOf(lines, line);
-    return holder && isLayout(lines, holder) ? lineAbove(lines, holder) : holder;
+    if (holder && isLayout(lines, holder)) return lineAbove(lines, holder);
+    return holder?.type === "group" && ["card", "toggle", "tab"].includes(holder.value.as) ? undefined : holder; // Their titles take no cursor.
   }
   let above = before;
   while (isLayout(lines, above)) {
