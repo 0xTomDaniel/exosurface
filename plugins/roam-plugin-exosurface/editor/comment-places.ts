@@ -25,6 +25,7 @@ export class CommentPlaces {
   #open: Ref | null = null;
   #blocks: readonly Commented[] = [];
   #redraw: (() => void) | undefined;
+  #telling = false;
   readonly #readers = new Set<() => void>();
 
   /** A block has a new frame. */
@@ -35,17 +36,26 @@ export class CommentPlaces {
     frame.p.ln.append(marks);
     frame.classList.toggle("about", ref === this.#open);
     this.#frames.set(ref, { frame, marks, line: frame.p.t });
+    // The lines inside a card or a toggle come when they are drawn there, without a draw of the surface.
+    this.#tell();
+  }
+
+  /** Tells the readers of the blocks, once they are drawn. */
+  #tell(): void {
+    if (this.#telling) return;
+    this.#telling = true;
+    queueMicrotask(() => {
+      this.#telling = false;
+      for (const ref of this.#frames.keys()) if (!this.#parents.has(ref)) this.#frames.delete(ref);
+      this.#blocks = [...this.#frames].map(([ref, { marks, line }]) => ({ ref, marks, line }));
+      for (const reader of this.#readers) reader();
+    });
   }
 
   /** What to draw beside `blocks`, which are drawn right after this. */
   beside(blocks: readonly Drawn[]): readonly Beside[] {
     this.#parents = new Map(blocks.map(({ ref, parent }) => [ref, parent]));
-    // Once they are drawn.
-    queueMicrotask(() => {
-      for (const ref of this.#frames.keys()) if (!this.#parents.has(ref)) this.#frames.delete(ref);
-      this.#blocks = [...this.#frames].map(([ref, { marks, line }]) => ({ ref, marks, line }));
-      for (const reader of this.#readers) reader();
-    });
+    this.#tell();
     if (this.#open === null || !this.#parents.has(this.#open)) return [];
     let row = this.#open;
     for (let up = this.#parents.get(row); up != null && this.#parents.has(up); up = this.#parents.get(up)) row = up;

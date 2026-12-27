@@ -108,3 +108,31 @@ void it("a refused tick in a card shows the surface's value again, and why; with
     await surface.close();
   }
 });
+
+void it("a line in a card has its comment button when the page opens, and one in a toggle each time that is opened", { skip }, async () => {
+  const surface = await openSurface(BLOCKS);
+  try {
+    const { browser } = surface;
+    const button = (ref: string) => surface.part(ref, ".marks button");
+    /** Soon, and with nothing else changed on the page. */
+    const has = async (ref: string) => {
+      const label = await browser.evaluate<string | null>(`new Promise((done) => { const end = Date.now() + 3000; (function look() { const one = ${button(ref)}; if (one || Date.now() > end) done(one?.getAttribute("aria-label") ?? null); else setTimeout(look, 20); })(); })`);
+      assert.equal(label?.startsWith("Comment on "), true, `${ref}: ${String(label)}`);
+    };
+    const press = () => browser.evaluate(`document.querySelector('[data-id="later"] summary').click()`);
+    await browser.reload();
+    await browser.wait(surface.part("paid", ".ck"));
+    for (const ref of ["paid", "leave", "rice", "packed"]) await has(ref);
+    await press();
+    await has("keys");
+    await press();
+    await browser.wait(`!${surface.part("keys", ".ck")}?.checkVisibility()`);
+    await press();
+    await has("keys");
+    await browser.evaluate(`${button("keys")}.click()`);
+    await browser.wait(`document.activeElement === document.querySelector(".thread textarea")`);
+    assert.deepEqual(surface.errors(), []);
+  } finally {
+    await surface.close();
+  }
+});
