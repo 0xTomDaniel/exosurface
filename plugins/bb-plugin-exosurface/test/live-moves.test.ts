@@ -55,14 +55,16 @@ class Page {
     assert.ok(read.ok, read.ok ? '' : read.reason);
     return read.surface;
   }
-  try(author: Author, edits: Edit[], seen = this.revision) {
-    const [first] = edits, asked = first?.do === 'undo' ? first.operation : null;
+  /** An operation of Exo's is of the round and cause in `as`. */
+  try(author: Author, edits: Edit[], seen = this.revision, as: {round: number; cause?: string} = {round: 12}) {
+    const [first] = edits, asked = first?.do === 'undo' ? first.operation : null, rounds = first?.do === 'undo' && 'rounds' in first ? first.rounds : [];
+    const began = this.acts.find(({round}) => round !== null && rounds.includes(round))?.revision ?? Infinity;
     const called = (who: string) => this.acts.find(row => row.id === asked && `${row.author.kind} ${authorId(row.author)}` === who);
     const act = called(`${author.kind} ${authorId(author)}`) ?? (author.kind === 'person' ? called('exo s1') : undefined) ?? null;
     this.asked = [];
     const {surface} = this, before = structuredClone(surface);
-    const outcome = apply(surface, {id: `op${String(this.revision + 1)}`, author, time: '2026-12-26T18:00:00.000Z', seen, edits, ...author.kind === 'exo' ? {round: 12} : {}},
-      {before: null, used: ref => Object.hasOwn(this.at.removed, ref), removed: ref => this.at.removed[ref] ?? null, cut: null, act, later: act === null ? [] : this.acts.filter(({revision}) => revision > act.revision)}, (ref, slot) => { this.asked.push(ref); return slot === '' ? this.words.get(ref) ?? '' : ''; });
+    const outcome = apply(surface, {id: `op${String(this.revision + 1)}`, author, time: '2026-12-26T18:00:00.000Z', seen, edits, ...author.kind === 'exo' ? as : {}},
+      {before: null, used: ref => Object.hasOwn(this.at.removed, ref), removed: ref => this.at.removed[ref] ?? null, cut: null, act, later: this.acts.filter(({revision}) => act === null ? revision >= began : revision > act.revision)}, (ref, slot) => { this.asked.push(ref); return slot === '' ? this.words.get(ref) ?? '' : ''; });
     assert.deepEqual(surface, before, 'the surface it is given is never changed');
     if (!outcome.ok) return outcome;
     const {save} = outcome;
@@ -492,7 +494,12 @@ void test('rule: moving a section and undoing it asks for the words of none of i
   assert.deepEqual([...new Set(page.asked)].sort(), ['k1', 'k2']);
 });
 
-/** The rows of a surface with a joined line, a priority, a Keep, a version and a line that turned, as a host has them. */
+/** Takes back what Exo did to `b` in its round 13. */
+const takeRound: Edit = {do: 'undo', rounds: [13], refs: ['b']};
+/**
+ * The rows of a surface with a joined line, a priority, a Keep, a version and a line that turned, as a host has them, and
+ * `later`: those of the same surface once Exo changed words for a cause and a person took that round back.
+ */
 const everyRow = () => {
   const page = new Page('a\nb\nc');
   for (const [ref, text] of [['a', 'one'], ['b', 'two '], ['c', 'three']] as const) page.words.set(ref, text);
@@ -503,9 +510,15 @@ const everyRow = () => {
   page.acts.push(saved(done.save.operation));
   page.act(ann, {do: 'keep', ref: 'a', keep: 'words'});
   page.type(bob, 'a', 'one more');
-  const last = page.try(ann, [{do: 'turn', ref: 'a', block: {type: 'text', text: true, value: {as: 'bullet'}}}]);
-  assert.ok(last.ok);
-  return saved({head: last.save.head, order: page.at.order, blocks: Object.values(page.at.blocks), removed: Object.values(page.at.removed), operations: page.acts, versions: [done.save.version]});
+  const rowsAfter = (last: ReturnType<Page['try']>) => {
+    assert.ok(last.ok, last.ok ? '' : last.say);
+    return saved({head: last.save.head, order: page.at.order, blocks: Object.values(page.at.blocks), removed: Object.values(page.at.removed), operations: page.acts});
+  };
+  const now = rowsAfter(page.try(ann, [{do: 'turn', ref: 'a', block: {type: 'text', text: true, value: {as: 'bullet'}}}]));
+  const byExo = page.try(exo, [{do: 'text', ref: 'b', old: 'three', new: '3'}], page.revision, {round: 13, cause: 'c1'});
+  assert.ok(byExo.ok, byExo.ok ? '' : byExo.say);
+  page.words.set('b', 'two 3');
+  return {...now, versions: saved([done.save.version]), later: rowsAfter(page.try(ann, [takeRound]))};
 };
 
 void test('rule: the saved form only gains fields: the rows of an earlier day, the head and a version among them, are still written whole, still read, and still undone', () => {
@@ -540,13 +553,26 @@ void test('rule: the saved form only gains fields: the rows of an earlier day, t
   assert.ok(read.ok, read.ok ? '' : read.reason);
   const {revision, ordered, order, blocks} = read.surface;
   assert.deepEqual({revision, ordered, order, blocks: [...blocks.values()]}, {revision: 6, ordered: 2, order: ['a', 'b'], blocks: whole.blocks});
-  const joined = new Page('');
-  joined.revision = revision;
-  joined.at = {order, blocks: Object.fromEntries(blocks), removed: Object.fromEntries(whole.removed.map(row => [row.ref, row]))};
-  joined.acts.push(...whole.operations);
+  const asSaved = ({head, order, blocks, removed, operations}: typeof whole.later) => {
+    const page = new Page('');
+    page.revision = head.revision;
+    page.ordered = head.ordered;
+    page.at = {order, blocks: Object.fromEntries(blocks.map(row => [row.ref, row])), removed: Object.fromEntries(removed.map(row => [row.ref, row]))};
+    page.acts.push(...operations);
+    return page;
+  };
+  const joined = asSaved(whole);
   joined.words.set('b', 'two three');
   joined.undo(ann, 2);
   assert.deepEqual([joined.shown, joined.words.get('b'), joined.words.get('c')], ['a b c', 'two ', 'three']);
+
+  const taken = asSaved(whole.later);
+  taken.words.set('b', 'two three');
+  assert.match(taken.refused('gone', ann, [takeRound]), /nothing to the block b/, 'that round is taken back already');
+  taken.undo(ann, 8);
+  assert.equal(taken.words.get('b'), 'two 3', "Exo's words are back");
+  taken.act(ann, takeRound);
+  assert.equal(taken.words.get('b'), 'two three');
 });
 
 const keeping = (page: Page, ...refs: string[]) => {

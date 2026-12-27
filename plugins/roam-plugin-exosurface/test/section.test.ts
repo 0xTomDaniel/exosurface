@@ -2,6 +2,7 @@
 // surface's own (beside/). The shapes of a section are the document module's (live-sections.test.ts).
 import assert from "node:assert/strict";
 import { after, before, it } from "node:test";
+import { setTimeout as sleep } from "node:timers/promises";
 import { BACKGROUND_CONTEXT as context, until, withAbortSignal } from "@earendil-works/pi-roam/v1";
 import { type TestServer, within } from "@earendil-works/pi-roam/v1/testing";
 import { SurfaceDocument } from "../document-contract.ts";
@@ -67,6 +68,8 @@ void it("rule: once access is taken away each of these reads is refused, with no
   await until(page.state, ({ kind }) => kind === "failed", withAbortSignal(AbortSignal.timeout(10_000), context));
   assert.ok((await mine.act(insert("secret", plain, { "": "Not for Bob" }))).ok);
   await until(mine.live, ({ revision }) => revision === 2, within("the line on Ann's page", context));
-  await assert.rejects(page.changes({ since: 1 }, context), /no access/);
+  // Whoever were let in again would hear of it a moment after Ann does: nothing says that it will not come.
+  await sleep(500);
   assert.equal(page.live.value.revision, 1);
+  await assert.rejects(page.changes({ since: 1 }, context), /no access/);
 });
