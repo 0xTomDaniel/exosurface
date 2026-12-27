@@ -14,7 +14,7 @@ import type { Author } from "./editor/exo-on-surface.ts";
 import { ActEnded } from "./joint-act.ts";
 import { type Access, isUnanswered, isYes, letIn, mayLive } from "./access.ts";
 import type { ServerCtx, ServerHost, ServerSelf } from "./server-host.ts";
-import { type Alongside, Answered, type CallersSave, Elsewhere, followed, type Holding, LIVE, type Live, NEWEST, NoAccess, type RowsSelf, type OwnStore, type PageOf, serveStore, type StillOpen, storeObject, Unreadable } from "./surface-store.ts";
+import { type Alongside, Answered, type CallersSave, Elsewhere, followed, type Forgetting, type Holding, LIVE, type Live, NEWEST, NoAccess, type RowsSelf, type OwnStore, type PageOf, serveStore, type StillOpen, storeObject, Unreadable } from "./surface-store.ts";
 import { isTextRefusal, logLoaded, nameOf, serveTexts, StepMissed, textFor, type TextPlace, type TextWrite, together, untilTaken } from "./surface-text.ts";
 
 export type { PageOf, StillOpen } from "./surface-store.ts";
@@ -134,9 +134,9 @@ async function callers<T>(use: () => T | Promise<T>): Promise<T> {
  */
 export function serveSurfaces<Rows extends Holding<typeof LIVE>>(host: ServerHost, rowsOf: (self: RowsSelf) => Rows, stillOpen: StillOpen<Rows>): Surfaces<Rows>;
 export function serveSurfaces<const L extends Live, Rows extends Holding<L>>(host: ServerHost, rowsOf: (self: RowsSelf) => Rows, stillOpen: StillOpen<Rows>, live: L): Surfaces<Rows>;
-export function serveSurfaces<Rows>(host: ServerHost, rowsOf: (self: RowsSelf) => Rows, stillOpen: StillOpen<Rows>, live: Live = LIVE): Surfaces<Rows> {
+export function serveSurfaces<Rows extends Forgetting>(host: ServerHost, rowsOf: (self: RowsSelf) => Rows, stillOpen: StillOpen<Rows>, live: Live = LIVE): Surfaces<Rows> {
   const Store = storeObject(live) as OwnStore;
-  const store = serveStore(host, rowsOf, stillOpen, Store, (rows) => (Object.keys(live).length === 0 ? {} : (rows as { readonly live: object }).live));
+  const store = serveStore(host, rowsOf, stillOpen, Store, (rows) => (Object.keys(live).length === 0 ? {} : (rows as unknown as { readonly live: object }).live));
   serveTexts(host, store);
 
   /** Runs `use` for the caller; whatever ends it without a save becomes the answer they are told. */

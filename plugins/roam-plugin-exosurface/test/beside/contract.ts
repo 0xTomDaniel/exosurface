@@ -2,6 +2,9 @@
 import { arr, method, nullable, obj, oneOf, opt, Server, SessionId, str, unknown } from "@earendil-works/pi-roam/v1";
 import { surfacesPlugin } from "../../plugin.ts";
 
+/** The environment variable that ends a removal half way: `throws`, which says `threw` once it did and goes on failing, or `stops` for good. */
+export const FORGETTING = "EXOSURFACE_TEST_FORGETTING";
+
 export const Beside = surfacesPlugin.remote("test-beside", {
   version: 1,
   params: { session: SessionId },

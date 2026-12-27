@@ -13,7 +13,9 @@
 //    fail as if they had, and we try again. test/save.test.ts, "of one author's two edits ..."
 // 4. A kind nobody can make (`SurfaceTextsKind`). Only `thingServer` serves a text's owner, for a kind of the plugin's.
 //    things/thing-server.js:36; test/roam-contract.test.ts, "a text is served only ...", and test/texts-kind.test.ts
-// 5. SessionRemoved, to take a deleted session's texts away: comes with #439.
+// 5. SessionRemoved, by which Pi Roam's sessions plugin says that a session was deleted for good; its name and status are not
+//    settled. A step that fails, or that the server's end cut off, is run again, and archiving calls none (`whenRemoved`).
+//    plugins/sessions/contract.server.js, store.js; test/roam-contract.test.ts, "a session deleted for good ..."
 // 6. What a step did is read from the row it added to the log. A checkpoint in the same step takes that row out again when it
 //    weighs more than what the log keeps, 16 KiB, and every other row with it; a join, a leave and a fold weigh a few bytes
 //    and stay (`runStep`). things/text-source.js (checkpointed); test/roam-contract.test.ts, "what a step did ...".
@@ -36,13 +38,14 @@ import {
   type Watchable,
 } from "@earendil-works/pi-roam/v1";
 import { callerOfPrincipal, documentSource, type TextStoreHandle, thingServer } from "@earendil-works/pi-roam/v1/server";
+import { SessionRemoved } from "@earendil-works/pi-roam/v1/server/sessions";
 import { SurfaceTextsKind, Words } from "./document-contract.ts";
 import type { Author } from "./editor/exo-on-surface.ts";
 import { ActEnded, JointAct } from "./joint-act.ts";
 import { type Access, isUnanswered } from "./access.ts";
 import { messages } from "./messages.ts";
 import { surfacesPlugin } from "./plugin.ts";
-import type { ServerCtx, ServerHost, ServerSelf } from "./server-host.ts";
+import type { ServerCtx, ServerFacet, ServerHost, ServerSelf } from "./server-host.ts";
 import type { PageOf } from "./surface-store.ts";
 
 /** One text: a block's main words (`slot` ""), or another of its texts. */
@@ -192,6 +195,11 @@ export function serveTexts(host: ServerHost, under: TextStore): void {
     );
     return { log: pin.log, loaded: self.derive([pin.log], () => true as const) };
   });
+}
+
+/** Use 5: has `forget` run for each session deleted for good, until it succeeds. It may run more than once for one. */
+export function whenRemoved(facet: ServerFacet, forget: (session: SessionId, ctx: ServerCtx) => Promise<void>): void {
+  facet.contribute(SessionRemoved, (session, ctx) => forget(session, ctx));
 }
 
 /** Has a value once a text's log is loaded and held: what the text must wait for. */

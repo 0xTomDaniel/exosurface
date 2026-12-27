@@ -7,8 +7,9 @@ import { fileURLToPath } from "node:url";
 import { it } from "node:test";
 import { BACKGROUND_CONTEXT as context, defineFacet, editor, plugin, viewer } from "@earendil-works/pi-roam/v1";
 import { documentSource, type TextStoreHandle, thingServer } from "@earendil-works/pi-roam/v1/server";
-import { kindServer } from "@earendil-works/pi-roam/v1/testing";
-import { runStep } from "../surface-text.ts";
+import { AgentKind, SessionWorkspace } from "@earendil-works/pi-roam/v1/sessions";
+import { builtInPlugin, kindServer, pluginFacet } from "@earendil-works/pi-roam/v1/testing";
+import { runStep, whenRemoved } from "../surface-text.ts";
 
 const probe = plugin("exosurface.contract-probe");
 const Line = probe.text("line");
@@ -173,6 +174,43 @@ void it("what a step did is read from what it left in the log: it wrote words ex
       assert.deepEqual(await during(() => lineSelect({ lineage: again.snapshot.lineage, client: again.client, selection: null }, ctx)), ["other"], "leaving");
       assert.equal(await read(), `a ${LONG}one two`);
     });
+  } finally {
+    await kind.close();
+  }
+});
+
+void it("a session deleted for good is told, and told again after a step that failed, until it succeeds; an archived one is not", async () => {
+  const told: string[] = [];
+  let fails = 2;
+  const server = defineFacet((_host, self) => {
+    whenRemoved(self, (session) => {
+      told.push(session);
+      return fails-- > 0 ? Promise.reject(new Error("a step failed")) : Promise.resolve();
+    });
+  });
+  const beside = await Promise.all(["commands", "files", "harness", "providers", "sessions"].map((name) => pluginFacet(builtInPlugin(name), "server", context)));
+  const kind = await kindServer({ name: probe.name, root: fileURLToPath(new URL("./", import.meta.url)), server }, AgentKind, context, beside);
+  const { things, pi } = kind;
+  try {
+    const make = (name: string) => things.makeWorkspace({ kind: SessionWorkspace.name, workspace: pi, name, input: {}, by: { kind: "plugin", plugin: probe.name } }, context);
+    const [deleted, archived] = [await make("Deleted"), await make("Archived")];
+    // Refused while Pi Roam is still making it.
+    for (let left = 200; ; left--) {
+      try {
+        await things.setArchived({ workspace: archived, parent: pi, archived: true }, context);
+        break;
+      } catch (error) {
+        if (left === 0) throw error;
+        await new Promise((done) => setTimeout(done, 50));
+      }
+    }
+    await things.removeWorkspace({ workspace: deleted }, context);
+    for (let left = 200; told.length < 3; left--) {
+      assert.ok(left > 0, `told ${String(told.length)} times`);
+      await new Promise((done) => setTimeout(done, 50));
+    }
+    await new Promise((done) => setTimeout(done, 1_000));
+    assert.deepEqual(told, [deleted, deleted, deleted]);
   } finally {
     await kind.close();
   }

@@ -36,6 +36,30 @@ export function rowsIn(file: string, surface: string): Map<string, string> {
   }
 }
 
+/** Where the store file holds anything with the id of `surface` in it, whoever's: a table of rows, or a kind of stored document. */
+export function placesOf(dataDir: string, surface: string): string[] {
+  const database = new DatabaseSync(storeOf(dataDir), { readOnly: true });
+  try {
+    const places = new Set<string>();
+    for (const { name } of database.prepare("SELECT name FROM sqlite_master WHERE type = 'table'").all()) {
+      const table = String(name);
+      if (table === "chord_documents" || table === "chord_revisions") continue;
+      for (const row of database.prepare(`SELECT * FROM "${table}"`).iterate())
+        if (JSON.stringify(row).includes(surface)) places.add(table);
+    }
+    // A document that was taken away and not yet dropped counts too.
+    const documents = database.prepare("SELECT d.owner, d.kind, d.key, r.content FROM chord_documents d LEFT JOIN chord_revisions r ON r.document_id = d.id");
+    for (const { owner, kind, key, content } of documents.iterate())
+      if (`${String(key)} ${String(content)}`.includes(surface)) places.add(`${String(owner)}: ${String(kind)}`);
+    return [...places].sort();
+  } finally {
+    database.close();
+  }
+}
+/** Those of them that are this plugin's, by the name it declared each under. */
+export const ownPlacesOf = (dataDir: string, surface: string): string[] =>
+  placesOf(dataDir, surface).filter((place) => place.startsWith(PREFIX)).map(short);
+
 /** The act `cause` of `surface` as its row keeps it. */
 export function storedAct(dataDir: string, surface: string, cause: string): Readonly<Record<string, unknown>> | undefined {
   const database = new DatabaseSync(storeOf(dataDir), { readOnly: true });

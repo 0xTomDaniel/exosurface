@@ -1,0 +1,48 @@
+// A session's surface with something of it in every table of the plugin, and the session's end, as Pi Roam makes it: for
+// this package's tests and demo/cleanup.
+import assert from "node:assert/strict";
+import { BACKGROUND_CONTEXT as context, type SessionId, type WorkspaceId } from "@earendil-works/pi-roam/v1";
+import { type TestServer, thingsStore } from "@earendil-works/pi-roam/v1/testing";
+import { SurfaceActs } from "../contract.ts";
+import { insert, plain } from "./every-kind.ts";
+import { ownPlacesOf } from "./stored.ts";
+import { clientOf, exoOf, type personAt, type Server } from "./support.ts";
+
+const placeOf = (session: SessionId) => session as string as WorkspaceId;
+
+/** Blocks with words, one of them removed, a version, a press, and words of Exo's beside the surface. `typist` goes on in the line. */
+export async function filled(server: Server, who: Awaited<ReturnType<typeof personAt>>, session: SessionId) {
+  const mine = await clientOf(server, who, session);
+  assert.ok((await mine.act(insert("line", plain, { "": "private words" }), insert("old", plain, { "": "old words" }))).ok);
+  assert.ok((await mine.act({ do: "remove", ref: "old" })).ok);
+  assert.ok((await mine.finish("look")).ok);
+  // After the look: a button has no form in a version yet.
+  assert.ok((await mine.act(insert("go", { type: "button", text: true, value: { action: "go", sends: [], look: "primary" } }, { "": "Go" }))).ok);
+  const acts = async (as: Parameters<Server["client"]>[0]) => (await server.client(as, context)).get(SurfaceActs, { session }, context);
+  assert.deepEqual(await (await acts(who)).press({ cause: "press", ref: "go", page: "a page" }, context), { ok: true });
+  assert.deepEqual(await (await acts(exoOf(session))).ended({ round: 1, causes: ["press"], text: "said beside it" }, context), { kept: true });
+  return { mine, typist: await (await mine.text("line")).typist() };
+}
+
+/** Deletes the session for good. Pi Roam clears what is left of it afterwards, by itself. */
+export async function removeSession(server: Pick<Server, "host">, session: SessionId): Promise<void> {
+  const things = await thingsStore(server.host, context);
+  await things.removeWorkspace({ workspace: placeOf(session) }, context);
+}
+export async function setArchived(server: Pick<Server, "host">, session: SessionId): Promise<void> {
+  const things = await thingsStore(server.host, context);
+  await things.setArchived({ workspace: placeOf(session), parent: things.pi, archived: true }, context);
+}
+/**
+ * The run that sends a session's acts (dispatch.ts). Its record names the session and holds nothing of it. A run whose act was on
+ * its way to a session deleted meanwhile waits for an answer that never comes, and ends at the next start.
+ */
+export const SENDING = "sending";
+/** Waits until nothing of the session's surface is stored, `but` for what is named. */
+export async function gone({ dataDir }: Pick<TestServer, "dataDir">, session: SessionId, but = ""): Promise<void> {
+  const stored = () => ownPlacesOf(dataDir, session).filter((name) => name !== but);
+  for (let left = 400; stored().length > 0; left--) {
+    assert.ok(left > 0, `still stored: ${stored().join(", ")}`);
+    await new Promise((done) => setTimeout(done, 50));
+  }
+}
