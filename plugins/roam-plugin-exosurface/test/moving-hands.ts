@@ -15,7 +15,7 @@ export function handleOn(browser: Browser) {
   const handle = (ref: string) => `document.querySelector('[data-id="${ref}"] > .hd, .over:has(+ [data-id="${ref}"]) > .hd')`;
   const box = (ref: string) => browser.evaluate<Readonly<Record<"left" | "top" | "right" | "bottom" | "width", number>>>(`document.querySelector('[data-id="${ref}"]').getBoundingClientRect().toJSON()`);
   const mouse = (type: "mousePressed" | "mouseMoved" | "mouseReleased", { x, y }: Point, buttons = type === "mouseReleased" ? 0 : 1) =>
-    browser.call("Input.dispatchMouseEvent", { type, x, y, button: type === "mouseMoved" ? "none" : "left", buttons, clickCount: 1 });
+    browser.call("Input.dispatchMouseEvent", { type, x, y, button: type === "mouseMoved" && buttons === 0 ? "none" : "left", buttons, clickCount: 1 });
   const there = (ref: string, is: boolean) => browser.wait(`(${handle(ref)}?.checkVisibility() ?? false) === ${String(is)}`);
   const middle = async (one: string): Promise<Point> =>
     browser.evaluate<Point>(`(({ left, top, width, height }) => ({ x: left + width / 2, y: top + height / 2 }))(${one}.getBoundingClientRect())`);

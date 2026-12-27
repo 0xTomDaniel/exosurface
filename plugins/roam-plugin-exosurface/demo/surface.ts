@@ -11,6 +11,7 @@
 //          (surface-typing.ts).
 //   values  Ann and Bob set each kind of value on one surface, each in a browser, outside a card and in one; then a journal of 28, 56
 //          and 112 days is written in by both, with a restart: every entry is there, and how long a letter, its save and a reload take.
+//   dragging  demo/surface-dragging.ts: Ann drags lines, a section and columns, and Bob sees it; each kind of drag is pictured.
 // Pictures go to $QC_SCREENSHOTS where it is set, else to a temporary folder it names.
 import assert from "node:assert/strict";
 import { mkdtempSync } from "node:fs";
@@ -24,6 +25,7 @@ import { commentedServer, commenter, screenOf } from "../test/comments/screen.ts
 import { everyKind, insert, plain } from "../test/every-kind.ts";
 import { clientOf, exoOf, personAt } from "../test/support.ts";
 import { openItinerary } from "./itinerary.ts";
+import { dragging } from "./surface-dragging.ts";
 import { NARROW, openSurface, WIDE } from "./surface-page.ts";
 import { typing } from "./surface-typing.ts";
 import { writing } from "./surface-writing.ts";
@@ -233,7 +235,7 @@ async function exo(): Promise<void> {
   }
 }
 
-const STEPS: Readonly<Record<string, () => Promise<void>>> = { open, comments, exo, values, typing, writing: () => writing(pictures) };
+const STEPS: Readonly<Record<string, () => Promise<void>>> = { open, comments, exo, values, typing, writing: () => writing(pictures), dragging: () => dragging(pictures) };
 const step = STEPS[process.argv[2] ?? ""];
 if (step === undefined) {
   console.error(`surface: one of ${Object.keys(STEPS).join(", ")}`);

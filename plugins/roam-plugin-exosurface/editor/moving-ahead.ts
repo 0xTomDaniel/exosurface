@@ -14,8 +14,16 @@ export function moved(all: SurfaceBlock[], edit: Extract<Edit, { do: "move" }>):
 export function columnsClosed(all: SurfaceBlock[]): void {
   if (all.some(isColumns)) work(all, closeColumns);
 }
-const isColumns = ({ type, value }: SurfaceBlock) => type === "group" && value.as === "columns";
+export const isColumns = ({ type, value }: SurfaceBlock) => type === "group" && value.as === "columns";
 
+/** The blocks beside each other that move with `ref`, itself first: a heading takes its section. */
+export function movingWith(blocks: readonly SurfaceBlock[], ref: Ref): readonly SurfaceBlock[] {
+  const block = blocks.find((one) => one.ref === ref);
+  if (block === undefined) return [];
+  const siblings = blocks.filter(({ parent }) => parent === block.parent);
+  const at = siblings.indexOf(block);
+  return siblings.slice(at, sectionEndAt(siblings, at));
+}
 /** Where among `siblings` the section of the one at `at` ends; right behind it when it is no heading. */
 export const sectionEndAt = (siblings: readonly SurfaceBlock[], at: number): number => sectionEnd(siblings as unknown as readonly Block[], at);
 

@@ -402,7 +402,7 @@ export function openLivePage({ box, pressed, diagram, wanted, changed, ask, behi
     line.scrollIntoView({ block: "nearest" });
   };
   const handles = openHandles({
-    box, frames: drawing.frames, words, newRef, blocks: () => shown, mayChange: () => mayType, signal: life.signal,
+    box, scroller, frames: drawing.frames, words, newRef, blocks: () => shown, mayChange: () => mayType, signal: life.signal,
     act: (edits, caret) => {
       const { refs, moved } = toldOf(shown, edits);
       const isDone = byPerson(refs, () => {
@@ -605,8 +605,7 @@ export function openLivePage({ box, pressed, diagram, wanted, changed, ask, behi
     for (const key of typings.keys()) if (!there.has(key.slice(0, key.indexOf(" ")))) part(key);
     // Removed before its text was open. When it comes back it is a line like any other.
     for (const [ref, { saved }] of early) if (saved !== undefined && saved <= copy.revision && !copy.block(ref)) giveUp(ref, "gone");
-    handles.drawing();
-    draws(() => { drawing.show(now, comments.beside(now)); });
+    draws(() => { drawing.show(now, [...comments.beside(now), ...handles.beside()]); });
     for (const ref of early.keys()) {
       join(ref, "");
       const frame = drawing.frames.get(ref);

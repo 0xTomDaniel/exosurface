@@ -1,14 +1,31 @@
-/* A block's handle, beside its line, and the menu it opens. */
+/* A block's handle, beside its line, the menu it opens, and what shows while it is dragged. */
 @scope (.exo-editor){
 .hd{position:absolute;left:-26px;top:3px;width:22px;height:24px;padding:0;border:0;background:none;color:var(--dim);opacity:0;cursor:grab;touch-action:none;display:grid;place-items:center;font-size:15px;line-height:1}
+/* No text of the page: whoever reads or copies a line has its words alone. */
+.hd::before{content:"⠿"}
 .b:hover>.hd,.b:focus-within>.hd,.hd:focus-visible,.hd[aria-expanded=true]{opacity:1}
 .hd:hover{background:var(--soft)}
 .b[data-type=h1]>.hd{top:9px}
 .b[data-type=h2]>.hd{top:5px}
 @media (hover:none){.hd{opacity:.6}}
+/* Above a set of columns, which has no line for a handle of its own. Where every handle shows, it needs room of its own; on a narrow page the columns are single lines, each with its handle. */
+.over{position:relative;height:0;z-index:1}
+.over>.hd{top:-17px;height:20px;pointer-events:none}
+/* The way there leads through the space beside the columns: a hand in it is still at them. */
+.over+.cols{position:relative}
+.over+.cols::before{content:"";position:absolute;left:-30px;top:0;width:30px;height:100%}
+.over:hover>.hd,.over:has(+.cols:hover)>.hd,.over>.hd:focus-visible,.over>.hd[aria-expanded=true]{opacity:1;pointer-events:auto}
+@media (hover:none){.over{height:22px}.over>.hd{top:1px;pointer-events:auto}}
+@media (max-width:640px){.over{display:none}}
 .menu{position:fixed;inset:auto;margin:0;width:230px;max-height:330px;overflow:auto;padding:5px;color:var(--fg);background:var(--bg);border:1px solid var(--line);border-radius:9px;box-shadow:0 8px 28px #0004}
 .menu:popover-open{display:grid}
 .menu button{text-align:left;border:0;background:none;padding:6px 9px;font-size:14px}
 .menu button.at,.menu button:hover{background:var(--soft)}
 .menu .dim{padding:5px 9px 2px}
+.dropmark,.ghost{position:fixed;inset:auto;margin:0;border:0;padding:0;overflow:hidden;pointer-events:none}
+.dropmark{background:var(--you);border-radius:2px}
+.ghost{color:var(--fg);background:var(--bg);border:1px solid var(--line);border-radius:7px;padding:4px 10px;max-width:280px;text-overflow:ellipsis;white-space:nowrap;opacity:.92;box-shadow:0 4px 16px #0004}
+.lift{opacity:.35}
+.lift:not(.lift~.lift)>.hd,.lift:not(.lift~.lift)>.ln .cm{opacity:1}
+.dragging,.dragging *{cursor:grabbing!important}
 }
