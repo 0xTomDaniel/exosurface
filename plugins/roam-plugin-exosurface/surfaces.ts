@@ -77,6 +77,8 @@ export interface Surfaces<Rows> {
    * and nothing is saved.
    */
   save<T>(asked: Saved, may: MayNow, ctx: ServerCtx, write: CallersSave<Rows, T>): Promise<{ ok: true; value: T } | SurfaceRefusal>;
+  /** Takes away all that is kept of a session deleted for good. It may run more than once. */
+  forget(session: SessionId, ctx: ServerCtx): Promise<void>;
 }
 
 /** Who writes: a person, or Exo as the worker of this very session. */
@@ -265,6 +267,10 @@ export function serveSurfaces<Rows extends Forgetting>(host: ServerHost, rowsOf:
             store.save(session, may, texts, (tx, rows, seen) => callers(() => write(tx, rows, seen)), ctx)),
         }));
       }),
+    forget: async (session, ctx) => {
+      const held = await holding(ctx);
+      await held.forget({ session }, ctx).finally(() => { held.release(); });
+    },
   };
 
   type Admitting = Pick<ServerSelf, "get" | "derive">;

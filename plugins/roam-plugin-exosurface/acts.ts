@@ -11,7 +11,7 @@ import { openPagesOf } from "./open-page.ts";
 import type { ServerHost, ServerTx } from "./server-host.ts";
 import { servePlace } from "./surface-place.ts";
 import { Elsewhere, type RowsSelf, type SaveNow } from "./surface-store.ts";
-import { serveSurfaces, type StillOpen } from "./surfaces.ts";
+import { serveSurfaces, type StillOpen, type Surfaces } from "./surfaces.ts";
 import { turnsOf } from "./turns.ts";
 
 type Words = SaveNow["words"];
@@ -36,7 +36,8 @@ const stillOpen: StillOpen<ReturnType<typeof rowsOf>> = (tx, { pages }, page) =>
 /** Why a press starts nothing, for the person. */
 class NoPress extends Error {}
 
-export function serveActs(host: ServerHost): void {
+/** Answers how a deleted session's surface is taken away. */
+export function serveActs(host: ServerHost): Pick<Surfaces<unknown>, "forget"> {
   const surfaces = serveSurfaces(host, rowsOf, stillOpen);
   servePlace(host, surfaces);
   host.serve(
@@ -89,6 +90,7 @@ export function serveActs(host: ServerHost): void {
         self.derive([letIn(self, session, caller)], ([yes]) => (yes ? allow({}) : deny("exosurface: no access to this surface"))),
     },
   );
+  return surfaces;
 }
 
 const everyText = ({ blocks }: Surface) => [...blocks.values()].flatMap(({ ref, slots }) => slots.map((slot) => ({ ref, slot })));
