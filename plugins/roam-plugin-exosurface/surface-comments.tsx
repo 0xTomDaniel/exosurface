@@ -1,0 +1,411 @@
+// The comments on the open surface's blocks: which block's are open, what a person writes and sends, and what they have read.
+// The screen is editor/comments.tsx, the places on the page are editor/comment-places.ts, and the rules are editor/threads.ts.
+import { BACKGROUND_CONTEXT, type Context, type SessionId, uuidv7, withCancel } from "@earendil-works/pi-roam/v1";
+import { ErrorLine, type Held, slotOf, useAction, useHeld, useHost, useMe, usePageSlot } from "@earendil-works/pi-roam/v1/web";
+import { Component, createContext, memo, type ReactNode, type RefObject, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import { createPortal } from "react-dom";
+import { type Call, type Delivery, openDelivery, type Settled, WaitingActsSlot } from "./deliver.ts";
+import type { Ref } from "./editor/blocks.ts";
+import type { CommentPlaces } from "./editor/comment-places.ts";
+import { Comments, type Receipt } from "./editor/comments.tsx";
+import "./editor/comments.css";
+import "./editor/comment-marks.css";
+import { threadsFrom } from "./editor/live-threads.ts";
+import { draftKey, draftOn, isBy, type PersonId, type Thread, type ThreadId, type Threads, threadsOn, threadToOpen, type Time, unreadIn } from "./editor/threads.ts";
+import type { OwnPlace } from "./own-page.tsx";
+import { SurfaceThreads } from "./surface-threads-contract.ts";
+import { arrived, type SentComment, sending, takenBack, UnsentSlot, withSent, written } from "./unsent-comments.ts";
+
+/** A new thread on a block, its id made by the page, or a reply. */
+type Comment = Readonly<{ cause: string; message: string; text: string; on: Readonly<{ block: string; thread: string }> | Readonly<{ thread: string }> }>;
+/** Sends one comment, as an act of `page`. Refused as every act: `ok: false` and why, or an error. */
+export type Post = (comment: Comment & { readonly page: string }, context: Context) => Promise<unknown>;
+/** The one way a comment is posted. Without it a surface has no comments. */
+export const Posting = createContext<Post | undefined>(undefined);
+
+type Live = Held<typeof SurfaceThreads, ["messages", "resolved", "mine"]>;
+type OnThread = Readonly<{ act: string; thread: string }>;
+type Calls = Readonly<{ comment: Call<Comment, unknown>; resolve: Call<OnThread, unknown>; reopen: Call<OnThread, unknown> }>;
+
+interface Props {
+  readonly session: SessionId;
+  readonly place: OwnPlace;
+  readonly places: CommentPlaces;
+  /** Resolves once the words typed so far are saved: whoever answers a comment reads what is saved. */
+  readonly saved: () => Promise<unknown>;
+}
+
+export function SurfaceComments(props: Props) {
+  const me = useMe();
+  const post = useContext(Posting);
+  const hold = useHeld(SurfaceThreads, { session: props.session }, ["messages", "resolved", "mine"]);
+  if (hold.kind === "failed") return <ErrorLine text={hold.error} />;
+  return hold.kind === "ready" && post !== undefined && me?.kind === "person" ? <OnBlocks {...props} post={post} live={hold.held} me={{ person: me.person, name: me.name }} /> : null;
+}
+
+/** The latest value, for what is called later. */
+function useLatest<T>(now: T): RefObject<T> {
+  const latest = useRef(now);
+  useLayoutEffect(() => {
+    latest.current = now;
+  }, [now]);
+  return latest;
+}
+
+function useSending({ session, place: { page, lost }, saved }: Props, live: Live, post: Post) {
+  const host = useHost();
+  const { plain } = live;
+  const now = useLatest({ post, saved });
+  const [delivery, setDelivery] = useState<Delivery<Calls>>();
+  const older = lost && JSON.stringify(lost);
+  useEffect(() => {
+    if (older === undefined) return;
+    const { context, cancel } = withCancel(BACKGROUND_CONTEXT);
+    const calls: Calls = {
+      comment: {
+        ready: async (act) => {
+          await now.current.saved();
+          return act;
+        },
+        send: (act, ctx) => now.current.post({ ...act, page }, ctx),
+      },
+      resolve: { send: (act, ctx) => plain.resolve({ ...act, page }, ctx) },
+      reopen: { send: (act, ctx) => plain.reopen({ ...act, page }, ctx) },
+    };
+    // A record of its own: a comment waits for no press.
+    setDelivery(openDelivery<Calls>({ page, older: JSON.parse(older) as string[], recordOf: (one) => slotOf(host, WaitingActsSlot, `${session}:${one}:comments`), calls }, context));
+    return () => {
+      setDelivery(undefined);
+      cancel(new Error("the surface is no longer this page's"));
+    };
+  }, [host, session, page, older, plain, now]);
+  return delivery;
+}
+
+interface Open {
+  readonly block: Ref;
+  /** null: a new comment. */
+  readonly thread: ThreadId | null;
+  /** In that thread, others' messages later than this are marked New for as long as it is open. */
+  readonly newAfter: Time;
+}
+
+function OnBlocks(props: Props & { readonly live: Live; readonly post: Post; readonly me: { readonly person: PersonId; readonly name: string } }) {
+  const { session, places, live, post, me } = props;
+  const { messages, resolved, mine } = live.data;
+  const { person, name } = me;
+  const [unsent, setUnsent] = usePageSlot(UnsentSlot, session);
+  const threads = useMemo(() => withSent(threadsFrom({ messages, resolved, mine }, person), unsent.sent, { person, name }), [messages, resolved, mine, unsent.sent, person, name]);
+  const words = useMemo(() => new Map(Object.entries(unsent.words)), [unsent.words]);
+  const blocks = useSyncExternalStore(places.subscribe, places.blocks);
+  const [wanted, setOpen] = useState<Open | null>(null);
+  const [why, setWhy] = useState<{ readonly block: Ref; readonly say: string }>();
+  const acting = useAction();
+  const delivery = useSending(props, live, post);
+  const box = useRef<HTMLTextAreaElement>(null);
+
+  const about = wanted && blocks.find(({ ref }) => ref === wanted.block);
+  const onBlock = about ? threadsOn(threads, about.ref) : [];
+  // A thread that never got there is a new comment again.
+  const open = about ? { ...wanted, thread: onBlock.some(({ id }) => id === wanted.thread) ? wanted.thread : null } : null;
+  const key = open && draftKey(open.thread === null ? { newOn: open.block } : { replyTo: open.thread });
+
+  /** What takes the focus once it is drawn: the box, or a block's mark. */
+  const focus = useRef<{ readonly mark: Ref } | "box" | null>(null);
+  const show = (block: Ref, thread: ThreadId | null, focused: boolean) => {
+    if (focused) focus.current = "box";
+    setOpen({ block, thread, newAfter: thread === null ? 0 : readTo(threads, thread, person) });
+  };
+  const showBlock = (block: Ref, focused: boolean) => {
+    const draft = draftOn(threads, words, block);
+    show(block, draft === null ? threadToOpen(threads, block, person) : "replyTo" in draft ? draft.replyTo : null, focused);
+  };
+  /** The button pressed goes away, and the focus would go with it. */
+  const stay = () => {
+    focus.current = "box";
+    setOpen((was) => was && { ...was });
+  };
+  const close = (back: boolean) => {
+    if (back && open) focus.current = { mark: open.block };
+    setOpen(null);
+    if (open?.block === why?.block) setWhy(undefined);
+  };
+  useLayoutEffect(() => {
+    places.open(open?.block ?? null);
+  }, [places, open?.block]);
+  useEffect(() => () => { places.open(null); }, [places]);
+  // After the page stands still again.
+  useEffect(() => {
+    const to = focus.current;
+    focus.current = null;
+    if (to === "box") {
+      box.current?.focus({ preventScroll: true });
+      box.current?.parentElement?.scrollIntoView({ block: "nearest" });
+    } else if (to !== null) blocks.find(({ ref }) => ref === to.mark)?.marks.querySelector("button")?.focus({ preventScroll: true });
+  });
+
+  /** Why an act of comments was not taken; undefined when it was, or when it is not decided here. */
+  const refusal = async (end: Promise<Settled>): Promise<string | undefined> => {
+    const told = await acting.overlap(async () => {
+      const how = await end;
+      if (how.how !== "refused") return undefined;
+      if ("error" in how) throw how.error;
+      return (how.answer as { readonly say?: string }).say ?? "";
+    });
+    return told.kind === "failed" ? told.error : told.value;
+  };
+  const isThere = useLatest((thread: string) => messages.some((one) => one.thread === thread));
+  const follow = async (comment: SentComment, end: Promise<Settled>) => {
+    const say = await refusal(end);
+    if (say === undefined) return;
+    setUnsent((was) => takenBack(was, comment, isThere.current));
+    setWhy({ block: comment.block, say });
+  };
+  useEffect(() => { setUnsent((was) => arrived(was, messages)); }, [messages, setUnsent]);
+  // What the pages before this one sent, once: its answer is still to come, or it never got on its way.
+  const before = useLatest(() => {
+    if (delivery === undefined) return;
+    const waiting = new Set(delivery.waiting().map(({ id }) => id));
+    for (const comment of unsent.sent)
+      if (waiting.has(comment.cause)) void follow(comment, delivery.settled(comment.cause));
+      else if (!messages.some(({ id }) => id === comment.message)) setUnsent((was) => takenBack(was, comment, isThere.current));
+  });
+  useEffect(() => { before.current(); }, [delivery, before]);
+
+  const send = () => {
+    const text = box.current?.value.trim() ?? "";
+    if (text === "" || open === null || key === null || delivery === undefined) return;
+    const [cause, message] = [uuidv7(), uuidv7()];
+    const { block } = open;
+    const thread = open.thread ?? uuidv7();
+    const comment = { cause, message, thread, block, first: open.thread === null, text };
+    setWhy(undefined);
+    setUnsent((was) => sending(was, key, comment));
+    setOpen({ block, thread, newAfter: newest(threads, thread) });
+    void follow(comment, delivery.deliver("comment", cause, { cause, message, text, on: comment.first ? { block, thread } : { thread } }));
+  };
+  const act = async (does: "resolve" | "reopen", block: Ref, thread: ThreadId) => {
+    const id = uuidv7();
+    if (delivery === undefined) return;
+    setWhy(undefined);
+    const say = await refusal(delivery.deliver(does, id, { act: id, thread }));
+    if (say !== undefined) setWhy({ block, say });
+  };
+  const resolve = (thread: ThreadId) => {
+    if (open === null) return;
+    const others = onBlock.some((one) => one.id !== thread && !one.resolved);
+    if (!others && draftOn(threads, words, open.block) === null) close(true);
+    else if (open.thread === thread && (words.get(draftKey({ replyTo: thread })) ?? "").trim() === "") show(open.block, null, true);
+    else stay();
+    void act("resolve", open.block, thread);
+  };
+
+  // A press or the focus elsewhere closes the comments, once the press has landed.
+  const closing = useLatest(close);
+  const isOpen = open !== null;
+  const pressing = useRef(false);
+  useEffect(() => {
+    if (!isOpen) return;
+    const life = new AbortController();
+    const { signal } = life;
+    const ours = (event: Event) => event.composedPath().some((one) => one === places.host || (one instanceof HTMLElement && one.classList.contains("marks")));
+    document.addEventListener("pointerdown", () => { pressing.current = true; }, { capture: true, signal });
+    for (const end of ["pointerup", "pointercancel"]) document.addEventListener(end, () => { pressing.current = false; }, { capture: true, signal });
+    document.addEventListener("click", (event) => { if (!ours(event)) closing.current(false); }, { signal });
+    places.host.addEventListener("focusout", ({ relatedTarget }) => {
+      if (!pressing.current && relatedTarget instanceof Node && !places.host.contains(relatedTarget)) closing.current(false);
+    }, { signal });
+    return () => { life.abort(); };
+  }, [isOpen, places, closing]);
+
+  const reads = useReading(live, threads, person, open?.block ?? null, places.host);
+
+  const views = onBlock.map((thread) => ({
+    thread,
+    newAfter: thread.id === open?.thread ? open.newAfter : readTo(threads, thread.id, person),
+    unread: unreadIn(threads, thread, person),
+    receipt: receiptOf(thread, person, unsent.sent),
+  }));
+  const commented = useMemo(() => new Set(threads.messages.map(({ block }) => block)), [threads]);
+  const pressed = useLatest((ref: Ref, does: MarkPress) => {
+    const isIt = open?.block === ref;
+    if (isIt && (does === "count" || (does === "comment" && onBlock.every((one) => one.resolved)))) close(false);
+    else showBlock(ref, does !== "count");
+  });
+  return (
+    <Steady places={places}>
+      {why !== undefined && why.block !== open?.block && <ErrorLine text={why.say} />}
+      {blocks.map(({ ref, line, marks }) => {
+        const all = commented.has(ref) ? threadsOn(threads, ref) : [];
+        const those = all.filter((one) => !one.resolved);
+        return createPortal(
+          <Marks
+            block={ref}
+            name={line.textContent || "empty block"}
+            count={those.reduce((sum, one) => sum + one.messages.length, 0)}
+            unread={those.reduce((sum, one) => sum + unreadIn(threads, one, person), 0)}
+            resolved={all.length - those.length}
+            draft={open?.block !== ref && words.size > 0 && draftOn(threads, words, ref) !== null}
+            open={open?.block === ref}
+            pressed={pressed}
+          />,
+          marks,
+          ref,
+        );
+      })}
+      {open && key !== null && createPortal(
+        <div onInput={() => { setUnsent((was) => written(was, key, box.current?.value ?? "")); }}>
+          <Comments
+            about={about?.line.textContent ?? ""}
+            threads={views}
+            open={open.thread}
+            person={person}
+            agent="Exo"
+            place={key}
+            draft={unsent.words[key] ?? ""}
+            box={box}
+            onOpen={(thread) => { show(open.block, thread, true); }}
+            onNew={() => { show(open.block, null, true); }}
+            onSend={send}
+            onResolve={resolve}
+            onReopen={(thread) => {
+              stay();
+              void act("reopen", open.block, thread);
+            }}
+            onClose={() => { close(true); }}
+            onTouched={() => { reads.current(); }}
+          />
+          {why?.block === open.block && <p role="alert" className="refused">{why.say}</p>}
+        </div>,
+        places.host,
+      )}
+    </Steady>
+  );
+}
+
+function readTo({ readers }: Threads, thread: ThreadId, person: PersonId): Time {
+  const reader = readers.get(person);
+  return Math.max(reader?.since ?? 0, reader?.upTo.get(thread) ?? 0);
+}
+function newest({ messages }: Threads, thread: ThreadId): Time {
+  return messages.reduce((latest, one) => (one.thread === thread ? Math.max(latest, one.at) : latest), 0);
+}
+/** How far Exo is with the person's newest message; none while it is on its way. */
+function receiptOf({ messages }: Thread, person: PersonId, sent: readonly SentComment[]): Receipt | null {
+  const mine = messages.findLast((one) => isBy(one, person));
+  if (!mine || sent.some(({ message }) => message === mine.id)) return null;
+  return messages.some(({ author, at }) => author.kind === "exo" && at > mine.at) ? "seen" : "sent";
+}
+
+/** Saves what the person has read: a thread up to others' last message, once that has been on the screen for a moment. What it gives saves it at once. */
+function useReading({ plain }: Live, threads: Threads, person: PersonId, block: Ref | null, host: HTMLElement): RefObject<() => void> {
+  const now = useRef<() => void>(() => undefined);
+  const told = useRef(new Map<ThreadId, string>());
+  useEffect(() => {
+    if (block === null) return;
+    const look = () => {
+      if (document.hidden) return;
+      const screen = scrollerOf(host)?.getBoundingClientRect() ?? { top: 0, bottom: innerHeight };
+      for (const { id, messages } of threadsOn(threads, block)) {
+        const last = messages.findLast((one) => !isBy(one, person));
+        if (!last || last.at <= readTo(threads, id, person) || told.current.get(id) === last.id) continue;
+        const shown = host.querySelector(`[data-m="${CSS.escape(last.id)}"]`)?.getBoundingClientRect();
+        if (!shown || shown.height === 0 || shown.top > Math.min(innerHeight, screen.bottom) - 12 || shown.bottom < Math.max(0, screen.top) + 4) continue;
+        told.current.set(id, last.id);
+        // Not saved: it still counts as new, and goes again the next time it is looked at.
+        const again = () => { told.current.delete(id); };
+        plain.read({ thread: id, message: last.id }, BACKGROUND_CONTEXT).then(({ ok }) => { if (!ok) again(); }, again);
+      }
+    };
+    now.current = look;
+    let timer = 0;
+    const soon = () => {
+      clearTimeout(timer);
+      timer = window.setTimeout(look, 500);
+    };
+    soon();
+    const life = new AbortController();
+    for (const [on, what] of [[document, "scroll"], [document, "visibilitychange"], [window, "resize"]] as const) on.addEventListener(what, soon, { capture: true, passive: true, signal: life.signal });
+    return () => {
+      clearTimeout(timer);
+      life.abort();
+    };
+  }, [plain, threads, person, block, host]);
+  return now;
+}
+
+type MarkPress = "comment" | "count" | "draft";
+interface MarksProps {
+  readonly block: Ref;
+  readonly name: string;
+  /** Messages in its open threads. */
+  readonly count: number;
+  readonly unread: number;
+  readonly resolved: number;
+  /** It holds unsent words. */
+  readonly draft: boolean;
+  readonly open: boolean;
+  readonly pressed: RefObject<(block: Ref, does: MarkPress) => void>;
+}
+const Marks = memo(function Marks({ block, name, count, unread, resolved, draft, open, pressed }: MarksProps) {
+  const press = (does: MarkPress) => () => { pressed.current(block, does); };
+  return (
+    <>
+      <span className="tail">
+        {draft && <button type="button" className="dr" aria-label={`Unsent comment on ${name}`} onClick={press("draft")}>Draft</button>}
+        {count > 0 && (
+          <button type="button" className={unread > 0 ? "bub new" : "bub"} aria-label={`Comments on ${name}${unread > 0 ? `, ${String(unread)} new` : ""}`} aria-expanded={open} onClick={press("count")}>
+            {String(count)}
+            {unread > 0 && <span className="cnt">{unread > 99 ? "99+" : String(unread)}</span>}
+          </button>
+        )}
+      </span>
+      {count === 0 && (
+        <button type="button" className={resolved > 0 ? "cm had" : "cm"} aria-label={`Comment on ${name}${resolved > 0 ? `, ${String(resolved)} resolved` : ""}`} title={resolved > 0 ? `${String(resolved)} resolved` : "Comment"} onClick={press("comment")}>
+          <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinejoin="round" aria-hidden="true"><path d="M2.5 3h11v7.5H7.6L4.6 13v-2.5H2.5z" /></svg>
+        </button>
+      )}
+    </>
+  );
+});
+
+/** What scrolls around the page; null: the window. */
+function scrollerOf(element: HTMLElement): HTMLElement | null {
+  for (let one = element.parentElement; one !== null; one = one.parentElement) if (["auto", "scroll"].includes(getComputedStyle(one).overflowY)) return one;
+  return null;
+}
+interface Anchor {
+  readonly element: Element;
+  readonly top: number;
+}
+/** Whatever changes inside it, the line or box the person is in keeps the focus and its place on the screen: the page scrolls by what came in above. */
+class Steady extends Component<{ readonly places: CommentPlaces; readonly children: ReactNode }> {
+  override getSnapshotBeforeUpdate(): readonly Anchor[] {
+    const { host, blocks } = this.props.places;
+    const frames = blocks().flatMap(({ marks }) => marks.closest(".b") ?? []);
+    const seen = (one: Element) => {
+      const { top, bottom } = one.getBoundingClientRect();
+      return bottom > 60 && top < innerHeight;
+    };
+    const active = document.activeElement;
+    const line = active instanceof HTMLTextAreaElement && host.contains(active) ? active : active?.closest(".b");
+    return [line, frames.find(seen)].flatMap((element) => (element && seen(element) ? [{ element, top: element.getBoundingClientRect().top }] : []));
+  }
+  override componentDidUpdate(_props: unknown, _state: unknown, anchors: readonly Anchor[]): void {
+    // A thread that goes, as a refused comment's does, has the box in it for a moment.
+    const [first] = anchors;
+    if (first?.element instanceof HTMLTextAreaElement && first.element.isConnected && document.activeElement !== first.element) first.element.focus({ preventScroll: true });
+    const anchor = anchors.find(({ element }) => element.isConnected);
+    if (!anchor) return;
+    const moved = anchor.element.getBoundingClientRect().top - anchor.top;
+    if (Math.abs(moved) <= 1) return;
+    const scroller = scrollerOf(anchor.element as HTMLElement) ?? document.documentElement;
+    // The browser would correct it a second time.
+    scroller.style.overflowAnchor = "none";
+    scroller.scrollBy(0, moved);
+    requestAnimationFrame(() => requestAnimationFrame(() => { scroller.style.overflowAnchor = ""; }));
+  }
+  override render(): ReactNode {
+    return this.props.children;
+  }
+}

@@ -7,10 +7,12 @@ import { SurfaceActs } from "./contract.ts";
 import { type Call, type Delivery, openDelivery, type Settled, WaitingActsSlot, type Waits } from "./deliver.ts";
 import { SurfaceDocument } from "./document-contract.ts";
 import type { Ref } from "./editor/blocks.ts";
+import { CommentPlaces } from "./editor/comment-places.ts";
 import { KeptLetters, useKeptText, useLetters } from "./editor/kept-text.tsx";
 import { type LivePage, openLivePage, type Wanted } from "./editor/live-page.ts";
 import { messages } from "./messages.ts";
 import { OwnPage, type OwnPlace } from "./own-page.tsx";
+import { SurfaceComments } from "./surface-comments.tsx";
 
 type Doc = Held<typeof SurfaceDocument, ["live"]>;
 type Acts = Held<typeof SurfaceActs>;
@@ -106,6 +108,7 @@ function Page({ session, place, document, acts }: { readonly session: SessionId;
   const [said, setSaid] = useState<string>();
   const letters = useRef<ReturnType<typeof useLetters>>(null);
   const { delivery, waiting } = useDelivery(session, place, acts, letters);
+  const [comments] = useState(() => new CommentPlaces());
   const [box, setBox] = useState<HTMLDivElement | null>(null);
   const [page, setPage] = useState<LivePage>();
   const [wanted, setWanted] = useState<readonly Wanted[]>([]);
@@ -125,14 +128,14 @@ function Page({ session, place, document, acts }: { readonly session: SessionId;
     // The drawing has a React root of its own, which draws at once: not while this one is at work.
     queueMicrotask(() => {
       if (left) return;
-      opened = openLivePage({ box, pressed: (ref) => { press.current(ref); }, wanted: setWanted, ask: (since) => ask.current(since) });
+      opened = openLivePage({ box, pressed: (ref) => { press.current(ref); }, wanted: setWanted, ask: (since) => ask.current(since), comments });
       setPage(opened);
     });
     return () => {
       left = true;
       opened?.close();
     };
-  }, [box, press, ask]);
+  }, [box, press, ask, comments]);
   useEffect(() => {
     queueMicrotask(() => { page?.follow(live); });
   }, [page, live]);
@@ -151,6 +154,7 @@ function Page({ session, place, document, acts }: { readonly session: SessionId;
     <div className="exo-editor">
       {wrong !== undefined && <ErrorLine text={wrong} />}
       <div ref={setBox} className="sheet" />
+      <SurfaceComments session={session} place={place} places={comments} saved={async () => letters.current?.allSaved()} />
       <KeptLetters session={session} page={place.page} older={place.lost}>
         <Letters into={letters} />
         {page && wanted.flatMap(({ ref, slots }) => slots.map((slot) => <OpenText key={`${ref} ${slot}`} on={page} block={ref} slot={slot} />))}

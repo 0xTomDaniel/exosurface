@@ -2,6 +2,7 @@
 // takes server.ts's place on a test server.
 import { allow, constant, defineFacet, SessionId, str } from "@earendil-works/pi-roam/v1";
 import { mayLive } from "../../access.ts";
+import { SurfaceActs } from "../../contract.ts";
 import { openPagesOf } from "../../open-page.ts";
 import { surfacesPlugin } from "../../plugin.ts";
 import { servePlace } from "../../surface-place.ts";
@@ -34,6 +35,9 @@ export default defineFacet((host) => {
   const surfaces = serveSurfaces(host, rowsOf, stillOpen);
   servePlace(host, surfaces);
   serveThreads(host, surfaces, stillOpen);
+  // The product's page opens with these there. Nobody here presses a button or is Exo at work.
+  const nobody = () => Promise.reject(new Error("not in this test"));
+  host.serve(SurfaceActs, () => ({ press: nobody, read: nobody, insert: nobody, change: nobody, ended: nobody }), { admit: () => constant(allow({})) });
   host.serve(
     Commenting,
     ({ session }, caller, _admitted, self) => {

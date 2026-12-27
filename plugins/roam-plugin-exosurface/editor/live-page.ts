@@ -1,6 +1,7 @@
 // One surface on the page: what the page holds of it, its drawing, and the texts a person types in. It knows no React and no
 // connection: its host asks the server for it, and opens the texts it names in `wanted`.
 import type { Ref } from "./blocks.ts";
+import type { CommentPlaces } from "./comment-places.ts";
 import { type Live, type News, SurfaceCopy } from "./surface-copy.ts";
 import { openDrawing, type SurfaceDrawing } from "./surface-drawing.tsx";
 import { fieldAt, lineAt, type SharedText, typeIn, type Typing, writeField } from "./typed.ts";
@@ -18,6 +19,7 @@ export interface LivePageOptions {
   readonly wanted: (blocks: readonly Wanted[]) => void;
   /** What changed after `since`; from 0 the whole surface. Undefined: not to be had now. */
   readonly ask: (since: number) => Promise<News | undefined>;
+  readonly comments: CommentPlaces;
 }
 export interface LivePage {
   /** What the server tells now. */
@@ -31,7 +33,7 @@ export interface LivePage {
 
 const keyOf = (ref: Ref, slot: string) => `${ref} ${slot}`;
 
-export function openLivePage({ box, pressed, wanted, ask }: LivePageOptions): LivePage {
+export function openLivePage({ box, pressed, wanted, ask, comments }: LivePageOptions): LivePage {
   const copy = new SurfaceCopy();
   const texts = new Map<string, SharedText>();
   const typings = new Map<string, Typing>();
@@ -82,7 +84,10 @@ export function openLivePage({ box, pressed, wanted, ask }: LivePageOptions): Li
     words,
     pressed,
     picked: () => undefined,
-    framed: (_ref, frame) => { sight.observe(frame); },
+    framed: (ref, frame) => {
+      sight.observe(frame);
+      comments.framed(ref, frame);
+    },
     field: (ref, place) => {
       if (place === null) {
         part(keyOf(ref, "value"));
@@ -126,7 +131,7 @@ export function openLivePage({ box, pressed, wanted, ask }: LivePageOptions): Li
   };
   const show = () => {
     for (const key of typings.keys()) if (copy.block(key.slice(0, key.indexOf(" "))) === undefined) part(key);
-    drawing.show(copy.blocks);
+    drawing.show(copy.blocks, comments.beside(copy.blocks));
     for (const ref of near) if (!drawing.frames.has(ref)) near.delete(ref);
     for (const ref of fields.keys()) drawField(ref);
     for (const key of texts.keys()) {
@@ -138,6 +143,7 @@ export function openLivePage({ box, pressed, wanted, ask }: LivePageOptions): Li
     tellWanted();
     box.dataset["revision"] = String(copy.revision);
   };
+  comments.drawnBy(() => { drawing.show(copy.blocks, comments.beside(copy.blocks)); });
   const catchUp = async () => {
     if (asking) return;
     asking = true;
