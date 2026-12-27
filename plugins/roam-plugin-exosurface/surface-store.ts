@@ -311,7 +311,8 @@ export function serveStore<Rows extends Forgetting>(host: ServerHost, rowsOf: (s
       for (const { ref, slot, text } of outcome.save?.words ?? []) {
         const place = { session, ref, slot };
         if ((await tx.get(texts, place)) !== undefined) sets.push({ place, set: text });
-        else if (text !== "") sets.push({ place, start: text });
+        // An empty one that someone opened is stored by Pi Roam and has no row of ours yet: it cannot start again.
+        else if (text !== "") sets.push((await tx.draft(logs, nameOf(place))).lineage === "" ? { place, start: text } : { place, set: text });
       }
       return sets;
     };

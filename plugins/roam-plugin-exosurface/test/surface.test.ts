@@ -153,6 +153,20 @@ void it("rule: joint saves in opposite orders while a person types: nothing lost
   assert.deepEqual([await read(mine, "b1", "b2"), (await state(mine)).revision], [[`${"x".repeat(60)}q<15>p`, "q<15>p"], 1 + 60 + 15 + 2]);
 });
 
+void it("rule: the first words of an empty line that someone has open, or had, are taken from an operation, once, and show in the open text", async () => {
+  for (const stays of [true, false])
+    for (const by of ["exo", "mine"] as const) {
+      const clients = await lines("", "Pack bags");
+      const bob = await clientOf(server, await personAt(server, "Bob"), clients.surface);
+      const open = await bob.text("b1");
+      assert.equal(await open.words(), "");
+      if (!stays) open.release();
+      assert.deepEqual(await clients[by].operate("first", { do: "join", ref: "b2", into: "b1" }), { ok: true, revision: 2, repeated: false }, `${by}, ${stays ? "open" : "left"}`);
+      if (stays) assert.equal(await open.words(), "Pack bags");
+      assert.deepEqual([await read(clients.mine, "b1"), (await clients.mine.read()).blocks.map(({ words }) => words[""])], [["Pack bags"], ["Pack bags"]]);
+    }
+});
+
 void it("rule: a removed block takes no typing and starts no text again", async () => {
   const { mine, exo } = await lines("one");
   const typist = await (await mine.text("b1")).typist();
