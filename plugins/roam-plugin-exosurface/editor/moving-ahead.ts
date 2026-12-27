@@ -1,0 +1,42 @@
+// A move and closing columns as the page shows them before the document has answered: worked out by the document's own rules
+// (live-moves.ts), so that both come to the same places.
+import { closeColumns, move, Places, Refused, sectionEnd } from "../../roam-page-code/built/live-moves.js";
+import type { Block } from "../../roam-page-code/built/live-document.js";
+import type { Ref } from "./blocks.ts";
+import type { SurfaceBlock } from "./surface-page.ts";
+import type { Edit } from "./writing.ts";
+
+/** Moves the block in `all` as the document will. Where it would refuse, nothing moves: its answer says why. */
+export function moved(all: SurfaceBlock[], edit: Extract<Edit, { do: "move" }>): void {
+  work(all, (places) => { move(places, edit.ref, edit); });
+}
+/** Closes the columns in `all` that the document closes at the end of every act. */
+export function columnsClosed(all: SurfaceBlock[]): void {
+  if (all.some(isColumns)) work(all, closeColumns);
+}
+const isColumns = ({ type, value }: SurfaceBlock) => type === "group" && value.as === "columns";
+
+/** Where among `siblings` the section of the one at `at` ends; right behind it when it is no heading. */
+export const sectionEndAt = (siblings: readonly SurfaceBlock[], at: number): number => sectionEnd(siblings as unknown as readonly Block[], at);
+
+/** A person's act on what they see now, so nobody has moved a block since. */
+const ACTING = { by: { kind: "person", person: "", name: "" }, seen: Infinity, revision: 0 } as const;
+function work(all: SurfaceBlock[], act: (places: Places) => void): void {
+  const were = new Map(all.map((block) => [block.ref, block]));
+  // Cast: a block that is only here yet has no more than this, and the rules of places read no more.
+  const blocks = new Map(all.map((block) => [block.ref, { keep: null, moves: [], ...block } as unknown as Block]));
+  const words = (ref: Ref, slot: string) => (were.get(ref) as { readonly words?: Readonly<Record<string, string>> } | undefined)?.words?.[slot] ?? "";
+  const places = new Places([...were.keys()], blocks, { ...ACTING, words });
+  try {
+    act(places);
+  } catch (error) {
+    if (error instanceof Refused) return;
+    throw error;
+  }
+  const now = places.order.flatMap((ref) => {
+    const was = were.get(ref);
+    const { parent } = places.block(ref);
+    return was === undefined ? [] : [was.parent === parent ? was : { ...was, parent }];
+  });
+  all.splice(0, all.length, ...now);
+}

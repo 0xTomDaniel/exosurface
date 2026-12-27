@@ -1,7 +1,7 @@
 // The menu of a block's handle: its frame, the form of what stands in it, and the list of those who put something in it.
 // It opens under the button it belongs to; arrows, Enter, Escape or a press. What an item does is its owner's.
 import type { Ref } from "./blocks.ts";
-import { deleteItems } from "./moving-items.ts";
+import { deleteItems, moveItems } from "./moving-items.ts";
 import type { Shown } from "./surface-copy.ts";
 import type { SurfaceBlock, Words } from "./surface-page.ts";
 import type { ValueEdit } from "./values.ts";
@@ -30,7 +30,7 @@ export interface MenuPage {
 export type MenuPart = (block: MenuBlock, page: MenuPage) => readonly MenuItem[];
 
 /** What the menu holds, from the top. A new part is a line here. */
-const PARTS: readonly MenuPart[] = [deleteItems];
+const PARTS: readonly MenuPart[] = [moveItems, deleteItems];
 export const menuOf = (block: MenuBlock, page: MenuPage): Menu => ({ items: PARTS.flatMap((part) => part(block, page)) });
 
 export interface BlockMenu {

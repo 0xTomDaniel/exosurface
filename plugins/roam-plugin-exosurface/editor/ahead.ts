@@ -2,6 +2,7 @@
 // and taken back when the document refuses it. And the words of a line that such an act makes or changes, until its shared text
 // has them.
 import type { BlockBody, Ref } from "./blocks.ts";
+import { columnsClosed, moved } from "./moving-ahead.ts";
 import type { SurfaceBlock } from "./surface-page.ts";
 import { placed, type SharedText } from "./typed.ts";
 import type { ValueEdit } from "./values.ts";
@@ -33,7 +34,10 @@ export class Ahead {
     const all = [...blocks];
     for (const act of this.#acts) {
       if (act.saved !== undefined && act.saved <= revision) this.#acts.delete(act);
-      else for (const edit of act.edits) change(all, edit);
+      else {
+        for (const edit of act.edits) change(all, edit);
+        columnsClosed(all);
+      }
     }
     return all;
   }
@@ -70,7 +74,8 @@ function change(all: SurfaceBlock[], edit: Edit | ValueEdit): void {
     const from = at(edit.ref);
     const line = all[from];
     if (line) all[from] = { ...edit.block, ref: line.ref, parent: line.parent };
-  } else if (edit.do === "value") {
+  } else if (edit.do === "move") moved(all, edit);
+  else if (edit.do === "value") {
     const block = all[at(edit.ref)];
     if (block?.type !== "input") return;
     const value: Record<string, unknown> = { ...block.value, [edit.field]: edit.value };

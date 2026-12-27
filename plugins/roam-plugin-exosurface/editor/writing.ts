@@ -40,7 +40,7 @@ interface Split {
   readonly at: number;
   readonly made: Ref;
 }
-export type Edit = Extract<DocumentEdit, { do: "insert" | "remove" | "text" | "join" | "turn" }> | Split;
+export type Edit = Extract<DocumentEdit, { do: "insert" | "remove" | "text" | "join" | "turn" | "move" }> | Split;
 interface Written {
   /** All of one operation, in order. None: the act is taken and changes nothing. */
   readonly edits: readonly Edit[];

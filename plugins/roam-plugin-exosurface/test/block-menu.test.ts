@@ -54,3 +54,26 @@ void it("a kept line stays when its removal is refused, the menu then offers non
     await surface.close();
   }
 });
+
+void it("Move up, Move down and their keys move a line for both; the keys leave the cursor where it is", { skip }, async () => {
+  const surface = await openSurface(LINES);
+  try {
+    const bob = await surface.another("Bob");
+    const [hers, his] = [handleOn(surface.browser), handleOn(bob.browser)];
+    await hers.press("one");
+    assert.deepEqual((await hers.items()).filter((name) => name.startsWith("Move")), ["Move down"]);
+    await hers.choose("Move down");
+    for (const one of [hers, his]) await one.shows(["Book the train", "Pack bags", "Lock the door"]);
+    await surface.putCaret("one", 4);
+    await hers.arrow("ArrowDown");
+    await surface.typeEach("ed");
+    for (const one of [hers, his]) await one.shows(["Book the train", "Lock the door", "Packed bags"]);
+    await hers.arrow("ArrowUp");
+    await hers.arrow("ArrowUp");
+    for (const one of [hers, his]) await one.shows(["Packed bags", "Book the train", "Lock the door"]);
+    assert.equal(await surface.caret(), "one: Packed| bags");
+    assert.deepEqual(surface.errors(), []);
+  } finally {
+    await surface.close();
+  }
+});

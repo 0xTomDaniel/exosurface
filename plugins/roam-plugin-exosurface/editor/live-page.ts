@@ -155,10 +155,10 @@ export function openLivePage({ box, pressed, diagram, wanted, changed, ask, behi
     order: () => shown.map(({ ref }) => ref),
   };
   /** Does what the person did to these blocks, and tells it as a change of theirs. */
-  const byPerson = <T>(refs: readonly Ref[], does: () => T, typing = false): T => {
+  const byPerson = <T>(refs: readonly Ref[], does: () => T, typing = false, moved?: Ref): T => {
     const [before, order] = [new Map(refs.map((ref) => [ref, lines.said(ref)])), lines.order()];
     const result = does();
-    changed({ refs, before: { said: (ref) => before.get(ref) ?? null, order: () => order }, after: lines, typing });
+    changed({ refs, before: { said: (ref) => before.get(ref) ?? null, order: () => order }, after: lines, typing, moved });
     return result;
   };
   const refsOf = (edits: readonly (Edit | ValueEdit)[]) =>
@@ -402,13 +402,14 @@ export function openLivePage({ box, pressed, diagram, wanted, changed, ask, behi
     line.scrollIntoView({ block: "nearest" });
   };
   const handles = openHandles({
-    box, words, newRef, blocks: () => shown, mayChange: () => mayType, signal: life.signal,
+    box, frames: drawing.frames, words, newRef, blocks: () => shown, mayChange: () => mayType, signal: life.signal,
     act: (edits, caret) => {
-      const isDone = byPerson(toldOf(shown, edits), () => {
+      const { refs, moved } = toldOf(shown, edits);
+      const isDone = byPerson(refs, () => {
         const sent = did(edits);
         show();
         return sent;
-      });
+      }, false, moved);
       if (!isDone) return;
       if (caret !== undefined) putCaret(caret, 0);
     },

@@ -13,6 +13,7 @@ const ENTRIES: readonly { readonly source: string; readonly on: "server" | "page
   { source: "../bb-plugin-exosurface/legacy/surface/src/live-document.ts", on: "server", why: "the live document's rules, which check with ajv, zod and A2UI's schemas" },
   { source: "../bb-plugin-exosurface/legacy/surface/src/live-sections.ts", on: "server", why: "the live document read by section, in a file that imports as the BB plugin's do" },
   { source: "../bb-plugin-exosurface/legacy/surface/src/live-before.ts", on: "server", why: "what stood in a block before a change, in a file that imports as the BB plugin's do" },
+  { source: "../bb-plugin-exosurface/legacy/surface/src/live-moves.ts", on: "page", why: "the live document's rules of places, so that a move shows at once where the document will put it" },
   { source: "view.tsx", on: "page", why: "the page drawn by the BB plugin's own A2UI renderer, blocks and theme" },
 ];
 
