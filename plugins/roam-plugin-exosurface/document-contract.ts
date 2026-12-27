@@ -34,6 +34,8 @@ const Block = obj({
   at: int({ min: 0 }),
   changedBefore: nullable(obj({ at: int({ min: 0 }), by: Author })),
   moves: arr(obj({ at: int({ min: 0 }), by: Author })),
+  typed: int({ min: 0 }),
+  other: int({ min: 0 }),
 });
 /** A surface as it stands, in reading order. Its words are not here: each text is a `SurfaceWords`. */
 const Surface = union([
