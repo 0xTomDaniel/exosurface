@@ -58,19 +58,27 @@ export const SurfacePlace = surfacesPlugin.remote("surface-place", {
  * answers: the round's first, none when no person's act on the surface began the round.
  */
 const byExo = { id: str({ min: 1 }), round: int({ min: 0 }), cause: opt(str<CauseId>({ min: 1 })) };
+/** What a person's act is answered. `again`: it could not be saved now, and the same act may be sent again. `say`: why not, for the person. */
+const Acted = union([obj({ ok: lit(true) }), obj({ ok: lit(false), again: bool(), say: str() })]);
 /** What is done on a session's live document beside editing it in place: a person's press, and Exo's reading and changes. */
 export const SurfaceActs = surfacesPlugin.remote("surface-acts", {
   version: 1,
   params: { session: SessionId },
   hostAddress: () => Server(),
   admission: obj({}),
+  state: {
+    /** Whether Exo is paused here, for everybody on the surface: no finished change starts a turn of Exo's. */
+    paused: bool(),
+  },
   methods: {
+    /** Pauses Exo on the surface, or resumes it, for whoever may edit. What was changed meanwhile is not sent on resuming. */
+    pause: method(obj({ paused: bool() }), Acted),
     /**
      * Keeps the press of button `ref`, with the values it offers as saved. `cause`: the act's own id, the same when it is
-     * delivered again. `again`: it could not be saved now, and the same act may be sent again. `page`: the page it is made on
-     * (`SurfacePlace`); one that lost the surface fails with `elsewhere`, as its typing does.
+     * delivered again. `page`: the page it is made on (`SurfacePlace`); one that lost the surface fails with `elsewhere`, as
+     * its typing does.
      */
-    press: method(obj({ cause: str({ min: 1, max: 200 }), ref: str(), page: str({ min: 1, max: 200 }) }), union([obj({ ok: lit(true) }), obj({ ok: lit(false), again: bool(), say: str() })])),
+    press: method(obj({ cause: str({ min: 1, max: 200 }), ref: str(), page: str({ min: 1, max: 200 }) }), Acted),
     read: method(undefined, Reading),
     insert: method(obj({ ...byExo, asked: Insert }), Revised),
     change: method(obj({ ...byExo, asked: Change }), Revised),

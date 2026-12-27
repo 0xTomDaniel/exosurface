@@ -85,6 +85,19 @@ void it("refuses a press once the right is taken away, and puts out who may no l
   await assert.rejects(onSurface(vic), /no access/);
 });
 
+void it("lets someone who may only read see that Exo is paused, and not pause or resume", async () => {
+  const [ed, vera] = [await onSurface(await kind.person("Ed", session)), await kind.person("Vera", session)];
+  await withRole(vera, "viewer");
+  const viewer = await onSurface(vera);
+  for (const paused of [true, false]) {
+    assert.deepEqual(await ed.surface.pause({ paused }, ed.ctx), { ok: true });
+    await until(viewer.surface.paused, (now) => now === paused, within("the reader to see it", viewer.ctx));
+    const told = await viewer.surface.pause({ paused: !paused }, viewer.ctx);
+    assert.deepEqual([told.ok, !told.ok && told.again], [false, false]);
+    assert.equal(ed.surface.paused.value, paused);
+  }
+});
+
 void it("never says no while there is no answer, so that the page sends the same press again", async () => {
   const cat = await kind.person("Cat", session);
   const held = await onSurface(cat);

@@ -8,9 +8,10 @@ import type { CauseId } from "./editor/exo-on-surface.ts";
 import { changeEdits, insertEdits, reading } from "./exo-form.ts";
 import { letIn, mayLive } from "./access.ts";
 import { openPagesOf } from "./open-page.ts";
+import { pausesOf } from "./pause.ts";
 import type { ServerHost } from "./server-host.ts";
 import { servePlace } from "./surface-place.ts";
-import { Elsewhere, type RowsSelf, type SaveNow } from "./surface-store.ts";
+import { Elsewhere, type RowsSelf, type SaveNow, StoreObject } from "./surface-store.ts";
 import { serveSurfaces, type StillOpen } from "./surfaces.ts";
 import { turnsOf } from "./turns.ts";
 
@@ -19,8 +20,9 @@ type Words = SaveNow["words"];
 /** The rows that are saved with a change of the surface, or in a save of their own beside it. */
 const rowsOf = (self: RowsSelf) => {
   const pages = openPagesOf(self);
+  const pauses = pausesOf(self);
   const turns = turnsOf(self);
-  return { dispatches: dispatchesOf(self), pages, turns, live: { ...pages.live, undelivered: turns.undelivered } };
+  return { dispatches: dispatchesOf(self), pages, pauses, turns, live: { ...pages.live, ...pauses.live, undelivered: turns.undelivered } };
 };
 
 /** Which page of a person has the surface, by the claims (open-page.ts). */
@@ -45,7 +47,16 @@ export function serveActs(host: ServerHost): void {
         if (!told.ok) throw invalid("args", told.say);
         return { revision: told.revision };
       };
+      const paused = self.liveQuery(self.get(StoreObject, {}).pauses.of, { session }, { first: 1 });
       return {
+        paused: self.derive([paused], ([{ rows }]) => rows[0]?.paused === true),
+        pause: async ({ paused }, ctx) => {
+          if (caller.kind !== "person") throw forbidden("exosurface: only a person pauses Exo");
+          const told = await surfaces.save({ session }, () => mayEdit.value, ctx, (tx, { pauses }) => {
+            pauses.set(tx, session, paused);
+          });
+          return told.ok ? { ok: true } : { ok: false, again: told.code === "busy", say: told.say };
+        },
         press: async ({ cause, ref, page }, ctx) => {
           // Who pressed is the signed-in caller, never anything the page says.
           if (caller.kind !== "person") throw forbidden("exosurface: only a person presses");
