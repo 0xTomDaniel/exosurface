@@ -99,6 +99,7 @@
         "demo/live-document.ts",
         "demo/section.ts",
         "demo/changed.ts",
+        "demo/cleanup.ts",
         "editor/blocks.ts",
         "editor/exo-on-surface.ts",
         "editor/surface-editor.ts",
