@@ -1,6 +1,8 @@
 // A page that follows while others add, move and remove blocks: shared-page#live-order on our own page, in real browsers.
 import assert from "node:assert/strict";
 import { it } from "node:test";
+import { BACKGROUND_CONTEXT as context, until } from "@earendil-works/pi-roam/v1";
+import { within } from "@earendil-works/pi-roam/v1/testing";
 import { openSurface } from "../demo/surface-page.ts";
 import { insert, plain } from "./every-kind.ts";
 
@@ -65,6 +67,10 @@ void it("a line removed by another while someone types in it goes, and the page 
   try {
     await surface.putCaret("b1");
     await surface.typeEach(" bags");
+    // Exo may not take away letters it has not seen.
+    await surface.saved((blocks) => { assert.equal(blocks.get("b1")?.words[""], "pack bags"); });
+    const { revision } = await surface.exo.read();
+    await until(surface.exo.live, (now) => now.revision >= revision, within("Exo to have seen them", context));
     assert.ok((await surface.exo.act({ do: "remove", ref: "b1" })).ok);
     await surface.browser.wait(`document.querySelector('.b[data-id="b1"]') === null`);
     await surface.putCaret("two");

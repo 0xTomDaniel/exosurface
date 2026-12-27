@@ -2,7 +2,7 @@
 // person, then from Exo as the session's agent. Read from the open page, the saved surface and the requests the model received.
 import assert from "node:assert/strict";
 import { it } from "node:test";
-import { notTheOwner, openEstimate, PRESS } from "../demo/estimate.ts";
+import { notTheOwner, openEstimate, PRESS, pressLater } from "../demo/estimate.ts";
 import { wordsOf } from "../demo/scripted-model.ts";
 
 const skip = process.env["CHROMIUM_BIN"] ? false : "no headless Chromium here (CHROMIUM_BIN)";
@@ -21,16 +21,18 @@ void it("refuses a press of someone whose right went while the page was open, an
     assert.equal(await estimate.told(), "You do not have the right to do this on this surface. Nothing was changed.");
     assert.deepEqual(await estimate.saved(), before, "a viewer still reads the surface, unchanged");
 
-    // A later press goes behind any turn the refused one could have started.
     await estimate.role("person", "editor");
     await estimate.role("exo", "viewer");
     await estimate.press();
     await estimate.ended(2);
-    assert.equal(presses(), 1, "the refused press started no turn");
     const answer = wordsOf(estimate.model.requests.at(-1)?.messages.at(-1) ?? { role: "none" });
     assert.match(answer, /You do not have the right to do this on this surface\. Nothing was changed\./, "Exo reads why");
     assert.deepEqual(await estimate.saved(), before, "Exo changed nothing");
     assert.equal(await estimate.shown(), "none yet");
+
+    await estimate.role("exo", "editor");
+    await pressLater(estimate, "8", "476"); // 68 at 7 each: behind any turn the refused press could have started.
+    assert.equal(presses(), 2, "the refused press started no turn");
     assert.deepEqual(estimate.page.browser.errors, []);
     assert.deepEqual(estimate.page.server.errors, []);
   } finally {
