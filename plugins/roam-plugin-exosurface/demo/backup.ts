@@ -3,7 +3,7 @@
 import assert from "node:assert/strict";
 import { glob, mkdir, mkdtemp, readFile, rename, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { BACKGROUND_CONTEXT as context, idOf, PI_WORKSPACE, ThingsList, until } from "@earendil-works/pi-roam/v1";
 import { CompatibleKind, type ModelId } from "@earendil-works/pi-roam/v1/providers";
 import { within } from "@earendil-works/pi-roam/v1/testing";
@@ -20,9 +20,10 @@ const TOOLS = "tools.exosurface__surfaces__tools__";
 /** The words of a line of numbers, short: the first and the last. */
 const short = (count: number) => `${String(count)} words, "1 2 3 ... ${String(count)}"`;
 
-/** The key of the vault on the machine whose home is `home`, which Pi Roam keeps beside its data. */
-async function vaultKey(home: string): Promise<string> {
-  for await (const file of glob("data/pi/pis/.*secrets-key-*/key", { cwd: home })) return (await readFile(join(home, file))).toString("hex");
+/** The key of a machine's vault, which Pi Roam keeps beside its data. */
+async function vaultKey({ dataDir }: { readonly dataDir: string }): Promise<string> {
+  const beside = dirname(dataDir);
+  for await (const file of glob(".*secrets-key-*/key", { cwd: beside })) return (await readFile(join(beside, file))).toString("hex");
   throw new Error("this machine's vault has no key file");
 }
 
@@ -53,7 +54,7 @@ runDemo(async () => {
 
   const first = await machineAt(home, { "models.json": models });
   machines.push(first);
-  const roam = await first.signIn(await first.roam("start", "--port", "0"));
+  const roam = await first.start();
   const host = await roam.client(roam.owner, context);
   const { list } = await host.get(ThingsList, { workspace: PI_WORKSPACE, kind: CompatibleKind.name, from: "" }, context);
   const [row] = (await until(list, ({ rows }) => rows.length > 0, within("the scripted model", context))).rows;
@@ -98,7 +99,7 @@ runDemo(async () => {
   const before = await shownTo(roam, roam.owner, surface, "a look before");
   assert.equal(before.typed, wordsUpTo(typing.saved()));
   assert.deepEqual(before.whole, WHOLE);
-  const key = await vaultKey(home);
+  const key = await vaultKey(first);
   await first.stop();
   machines.pop();
   await rm(home, { recursive: true });
@@ -107,8 +108,7 @@ runDemo(async () => {
   // The two files a person brings along: which plugins, and which models.
   const second = await machineAt(newHome, { "models.json": models });
   machines.push(second);
-  const printed = await second.roam("restore", "--from", taken, "--port", "0");
-  const again = await second.signIn(printed);
+  const again = await second.start("restore", "--from", taken);
   say("3. brought back", "`pi-roam restore --from <the drive>` in an empty home, then the link it printed");
 
   const { open, report, typed, whole } = await shownTo(again, again.owner, surface, "a look after");
@@ -136,7 +136,7 @@ runDemo(async () => {
   const { whole: { lines } } = await shownTo(again, again.owner, surface, "one more look");
   assert.ok(lines.includes("seat: My Window seat") && lines.includes("stamps: Buy stamps"));
   say("worked on", `a person's new word is saved, "My Window seat", and the line Exo removed can be put back, "Buy stamps"`);
-  assert.notEqual(await vaultKey(newHome), key);
+  assert.notEqual(await vaultKey(second), key);
   say("not in the backup", "the vault's key: the new machine has another one, so saved logins need the old recovery key");
   say("ok", "the surface came back whole");
 });

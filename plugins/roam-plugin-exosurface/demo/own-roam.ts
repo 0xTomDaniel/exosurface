@@ -41,22 +41,29 @@ export async function machineAt(home: string, files: Files = {}) {
       throw new Error(`pi-roam ${args.join(" ")} failed: ${stdout ?? ""}${stderr ?? String(error)}`, { cause: error });
     }
   };
-  // The supervisor outlives this process unless it is stopped, however this process ends.
-  const atExit = () => { spawnSync(process.execPath, [command, "stop"], { env, cwd: home, timeout: 15_000 }); };
-  process.once("exit", atExit);
+  // The supervisor outlives this process unless it is stopped. This stays after `stop`: the machine may be started again.
+  process.once("exit", () => { spawnSync(process.execPath, [command, "stop"], { env, cwd: home, timeout: 15_000 }); });
   const open = new Set<() => void>();
   return {
-    roam,
+    /** Where its Pi Roam keeps its data, as a test server's `dataDir`; not there before the first start. */
+    dataDir: join(home, "data", "pi", "pis", "default"),
     write,
-    /** Signs the owner in with the link that `printed` has, and gives what a signed-in page has: who it is, and connections. */
-    signIn: async (printed: string): Promise<Pick<Server, "client"> & { readonly owner: PiRoamPrincipal }> => {
+    /**
+     * Starts Pi Roam by `pi-roam ...how`, a plain start or a restore, on a free port, never a person's own; again after a `stop` too.
+     * Signs the owner in with the link it prints, and gives what a signed-in page has: who it is, and connections of theirs alone.
+     */
+    start: async (...how: readonly string[]): Promise<Pick<Server, "client"> & { readonly owner: PiRoamPrincipal }> => {
+      const printed = await roam(...(how.length === 0 ? ["start"] : how), "--port", "0");
       const link = /http:\/\/127\.0\.0\.1:\d+\/_pi-roam\/sign-in\/owner\/#\S+/.exec(printed)?.[0];
       if (link === undefined) throw new Error(`no owner link in: ${printed}`);
       const { origin, pathname, hash } = new URL(link);
       const answer = await fetch(`${origin}${pathname}`, { method: "POST", headers: { "content-type": "application/json", origin }, body: JSON.stringify({ token: hash.slice(1) }) });
       if (!answer.ok) throw new Error(`not signed in: ${String(answer.status)}`);
       const { token } = z.object({ token: z.string() }).parse(await answer.json());
-      const client = async (): Promise<Client> => {
+      // The server takes who it is from the token; the name here is never sent.
+      const owner = { kind: "person", person: "owner", name: "" } as unknown as PiRoamPrincipal;
+      const client = async (who: PiRoamPrincipal): Promise<Client> => {
+        if (who !== owner) throw new Error("only its owner is signed in on this machine");
         const socket = new WebSocket(`${origin.replace("http", "ws")}/chord`, ["chord", `pi.token.${token}`]);
         await new Promise<void>((resolve, reject) => {
           socket.onopen = () => { resolve(); };
@@ -69,15 +76,13 @@ export async function machineAt(home: string, files: Files = {}) {
         // Cast: PiRoamPrincipal is no Principal under this package's compiler rules (server-host.ts).
         return host as unknown as Client;
       };
-      // The server takes who it is from the token; the name here is never sent.
-      return { owner: { kind: "person", person: "owner", name: "" } as unknown as PiRoamPrincipal, client };
+      return { owner, client };
     },
     /** Closes its pages and stops its Pi Roam and the supervisor, by their own command. */
     stop: async () => {
       for (const close of open) close();
       open.clear();
       await roam("stop");
-      process.off("exit", atExit);
     },
   };
 }
