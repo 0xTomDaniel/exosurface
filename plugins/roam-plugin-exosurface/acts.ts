@@ -100,7 +100,7 @@ export function serveActs(host: ServerHost): Pick<Surfaces<unknown>, "forget"> {
           const now = answered(await surfaces.sinceRead({ session, since: back.seen }, () => mayRead.value, ctx));
           // Sent again after it was taken: the same id is answered as it was, whatever it would come to now.
           if (now.later.some(({ id }) => id === change.id)) return draw({ ...change, asked }, () => [], ctx);
-          const told = writeEdits(now, back.sections, { kind: "exo", session }, back.marks);
+          const told = writeEdits(now, back.sections, { kind: "exo", session }, back.parts);
           if (!told.ok) throw invalid("args", told.reason);
           if (told.edits.length === 0) return { revision: back.seen };
           try {

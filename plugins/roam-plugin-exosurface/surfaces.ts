@@ -57,10 +57,12 @@ type Marked<Part> = Part extends { readonly ok: true } ? Part & { readonly asRea
 /** As many texts as `asRead` names at most; one more that is being typed in then counts as changed since, once it is written back. */
 const TYPED = 40;
 /** The part that `read` makes in the letters the longest `asRead` it can have leaves of an answer, and with it that. */
-function marked<Read extends { readonly ok: true; readonly section: SectionPart }>(typing: readonly MidTyping[], read: (letters: number) => Read | { ok: false; reason: string }) {
-  const [typed, longest] = [typing.slice(0, TYPED), { ref: "x".repeat(80) }];
-  const part = read(LETTERS - JSON.stringify({ asRead: partMark([longest, ...typed, longest], typed) }).length);
-  return part.ok ? { ...part, asRead: partMark(part.section.blocks, typed) } : part;
+function marked<Read extends { readonly ok: true; readonly revision: number; readonly section: SectionPart }>(typing: readonly MidTyping[], read: (letters: number) => Read | { ok: false; reason: string }) {
+  const [typed, ref] = [typing.slice(0, TYPED), "x".repeat(80)];
+  // A revision so long stands for the few letters more that a count and a sum can have.
+  const longest = partMark({ revision: Number.MAX_SAFE_INTEGER, section: { ref, blocks: [{ ref }, ...typed] } }, typed);
+  const part = read(LETTERS - JSON.stringify({ asRead: longest }).length);
+  return part.ok ? { ...part, asRead: partMark(part, typed) } : part;
 }
 export interface Surfaces<Rows> {
   /** Takes every edit with `alongside`, in one save, or none of it. The same author and id are taken once. */

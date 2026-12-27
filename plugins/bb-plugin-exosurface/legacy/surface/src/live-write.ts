@@ -3,6 +3,7 @@
 // was read is left alone, whatever became of it since. It rules on nothing that Keep protects or that someone changed: such an
 // edit goes to the document, which refuses it, and with it the whole operation. It says no itself only to what cannot be read
 // as a surface.
+import {z} from 'zod/v4';
 import {isSame, type ChangedState} from './live-before.ts';
 import {slotsOf} from './live-blocks.ts';
 import {headingLevel, Refused, same, sectionEnd} from './live-moves.ts';
@@ -25,24 +26,33 @@ export interface SinceRead {since: number; revision: number; blocks: readonly Sh
  * nowhere (live-before.ts), so of what is written only this says whether it is as it was read.
  */
 export interface MidTyping {ref: Ref; slot: string; sum: string}
-/** What a part of a read says of itself, for when it is written back: the first and the last block it gave, and what was being typed in. */
-interface PartRead {first: Ref; last: Ref; typing: readonly MidTyping[]}
-/** That as one string, given out with the part and handed back with it. `blocks` are those the part gives, in reading order; `typing` is of the whole surface. */
-export function partMark(blocks: readonly {ref: Ref}[], typing: readonly MidTyping[]): string {
-  const [first] = blocks, last = blocks.at(-1), refs = new Set(blocks.map(({ref}) => ref));
-  return first === undefined || last === undefined ? '' : JSON.stringify([first.ref, last.ref, ...typing.flatMap(({ref, slot, sum}) => refs.has(ref) ? [[ref, slot, sum]] : [])]);
+/** One part of a section as a read gave it. `cut`: only a piece of that block is in it. */
+interface PartGiven {revision: number; section: {ref: Ref | null; blocks: readonly {ref: Ref; cut?: unknown}[]}}
+/** A part as it is written back: of which read it says it is, and its mark. */
+export interface PartBack {revision: number; section: Ref | null; mark: string}
+/**
+ * What a part says of itself, for when it is written back: the revision, the section, the first block it gave, how many and
+ * the sum of their refs in order, whether one of them was cut, and what was being typed in.
+ */
+const MARK = z.tuple([z.int().min(0), z.string().nullable(), z.string().nullable(), z.int().min(0), z.string(), z.boolean(), z.array(z.tuple([z.string(), z.string(), z.string()]))]);
+const sumOfRefs = (refs: readonly Ref[]) => sumOf(refs.join('\n'));
+/** That as one string, given out with the part and handed back with it. The part's blocks are in reading order; `typing` is of the whole surface. */
+export function partMark({revision, section: {ref: section, blocks}}: PartGiven, typing: readonly MidTyping[]): string {
+  const refs = blocks.map(({ref}) => ref), its = new Set(refs);
+  const mark: z.infer<typeof MARK> = [revision, section, refs[0] ?? null, refs.length, sumOfRefs(refs), blocks.some(({cut}) => cut !== undefined), typing.flatMap(({ref, slot, sum}) => its.has(ref) ? [[ref, slot, sum]] : [])];
+  return JSON.stringify(mark);
 }
-/** Null for one that is none of ours: such a part says nothing of itself. */
-function partRead(mark: string): PartRead | null {
-  let read: unknown;
-  try { read = JSON.parse(mark); } catch { return null; }
-  const [first, last, ...typing] = Array.isArray(read) ? read as unknown[] : [];
-  if (typeof first !== 'string' || typeof last !== 'string') return null;
-  return {first, last, typing: typing.flatMap(one => {
-    const [ref, slot, sum] = Array.isArray(one) ? one as unknown[] : [];
-    return typeof ref === 'string' && typeof slot === 'string' && typeof sum === 'string' ? [{ref, slot, sum}] : [];
-  })};
+/** What `part` says of itself. Throws for one that does not say it as `partMark` does, or says it of another read. */
+function partRead(part: PartBack): {first: Ref | null; count: number; sum: string; isCut: boolean; typing: MidTyping[]} {
+  let mark: unknown = null;
+  try { mark = JSON.parse(part.mark); } catch { /* Refused below. */ }
+  const read = MARK.safeParse(mark);
+  if (!read.success) throw new Unclear(`The \`asRead\` given for ${sectionSaid(part.section)} is none that a read gave: give each answer back as it came.`);
+  const [revision, section, first, count, sum, isCut, typing] = read.data;
+  if (revision !== part.revision || section !== part.section) throw new Unclear(`The \`asRead\` given for ${sectionSaid(part.section)} is of another read. Give each answer back as it came, or read it again.`);
+  return {first, count, sum, isCut, typing: typing.map(([ref, slot, its]) => ({ref, slot, sum: its}))};
 }
+const sectionSaid = (ref: Ref | null) => ref === null ? 'what stands before the first heading' : `the section ${ref}`;
 /** A short sum of a text's words (cyrb53): the same words have the same one. */
 export function sumOf(words: string): string {
   let [one, two] = [0xdeadbeef, 0x41c6ce57];
@@ -119,7 +129,7 @@ interface Compared {
   gone: ReadonlySet<Ref>; since: number;
 }
 
-function compared(on: SinceRead, sections: readonly WrittenSection[], parts: readonly PartRead[]): Compared {
+function compared(on: SinceRead, sections: readonly WrittenSection[], parts: readonly PartBack[]): Compared {
   const readTree = placesRead(on), now = new Map(on.blocks.map(block => [block.ref, block])), before = new Map(on.changed.map(state => [state.ref, state.before]));
   const read = new Map<Ref, State>();
   for (const ref of readTree.under(null).flatMap(top => readTree.whole(top))) {
@@ -127,7 +137,7 @@ function compared(on: SinceRead, sections: readonly WrittenSection[], parts: rea
     if (state !== undefined) read.set(ref, state);
   }
   const level = (ref: Ref) => { const state = read.get(ref); return state === undefined ? null : headingLevel(state); };
-  const written = new Map<Ref, State>(), scope = new Set<Ref>(), tops: {parent: Ref | null; first: Ref | undefined; refs: Ref[]}[] = [], elsewhere: {ref: Ref; parent: Ref | null}[] = [];
+  const written = new Map<Ref, State>(), scope = new Set<Ref>(), given = new Set<Ref>(), typing: MidTyping[] = [], tops: {parent: Ref | null; first: Ref | undefined; refs: Ref[]}[] = [], elsewhere: {ref: Ref; parent: Ref | null}[] = [];
   for (const {ref: section, blocks} of sections) {
     const parent = section === null ? null : readTree.parent(section);
     if (parent === undefined || (section !== null && level(section) === null)) throw new Unclear(`The section ${String(section)} was not on the surface when it was read.`);
@@ -135,9 +145,18 @@ function compared(on: SinceRead, sections: readonly WrittenSection[], parts: rea
     const end = section !== null ? sectionEnd(siblings.map(ref => read.get(ref) ?? {type: '', value: {}}), at) : headed < 0 ? siblings.length : headed;
     const its = siblings.slice(at, end), refs: Ref[] = [];
     if (its.some(ref => scope.has(ref)) || readTree.isIn(scope, section ?? '')) throw new Unclear(`The section ${String(section)} is part of another one that is written too. Give each once.`);
-    for (const ref of its.flatMap(top => readTree.whole(top))) {
+    const order = its.flatMap(top => readTree.whole(top));
+    for (const ref of order) {
       if (scope.has(ref)) throw new Unclear(`The block ${ref} is in two of the sections. Give each once.`);
       scope.add(ref);
+    }
+    for (const part of parts) if (part.section === section) {
+      const {first, count, sum, isCut, typing: typed} = partRead(part), from = first === null ? 0 : order.indexOf(first), refs = order.slice(from, from + count);
+      if (isCut) throw new Unclear(`You read only a piece of a block in ${sectionSaid(section)}, so it cannot be written back as a whole. Use change, value, move or remove for what is different there.`);
+      // Read while others changed the surface, a part may have what was not there at its revision, or lack what was.
+      if (from < 0 || sumOfRefs(refs) !== sum) throw new Unclear(`What you read of ${sectionSaid(section)} is not as it was at revision ${String(on.since)}: read it again.`);
+      for (const ref of refs) given.add(ref);
+      typing.push(...typed);
     }
     for (const {ref, type, value, words, ...block} of blocks) {
       const stated: Ref | null = block.parent === undefined ? parent : block.parent;
@@ -148,7 +167,9 @@ function compared(on: SinceRead, sections: readonly WrittenSection[], parts: rea
     }
     tops.push({parent, first: siblings[at], refs});
   }
-  for (const {ref, slot, sum} of parts.flatMap(({typing}) => typing)) {
+  for (const ref of written.keys()) if (read.has(ref) && !given.has(ref))
+    throw new Unclear(scope.has(ref) ? `The block ${ref} is written, but nothing shows that you read it. Read its section to the end and give back every part whole.` : `The block ${ref} stands in another section: move it, or write both sections.`);
+  for (const {ref, slot, sum} of typing) {
     const state = read.get(ref), said = written.get(ref)?.words[slot], is = now.get(ref)?.words[slot];
     if (state === undefined || said === undefined || said === is) continue;
     const words = [is, said].find(text => text !== undefined && sumOf(text) === sum);
@@ -156,7 +177,6 @@ function compared(on: SinceRead, sections: readonly WrittenSection[], parts: rea
     read.set(ref, {...state, words: {...state.words, [slot]: words}});
   }
   const writtenTree = readTree.copy(), gone = new Set([...scope].filter(ref => !written.has(ref)));
-  const order = [...read.keys()], given = new Set(parts.flatMap(({first, last}) => read.has(first) ? order.slice(order.indexOf(first), order.indexOf(last) + 1) : []));
   const unread = [...gone].find(ref => !given.has(ref));
   if (unread !== undefined) throw new Unclear(`The block ${unread} of that section is not written, and nothing shows that you read it, so it is not taken as removed. Read the section to its end and give back every part whole.`);
   // Each section's place among its siblings, before anything is taken off.
@@ -167,7 +187,7 @@ function compared(on: SinceRead, sections: readonly WrittenSection[], parts: rea
   writtenTree.take(new Set([...scope, ...written.keys()]));
   for (const [parent, refs] of lists) writtenTree.set(parent, refs);
   for (const {ref, parent} of elsewhere) {
-    if (parent !== null && !written.has(parent) && (gone.has(parent) || !read.has(parent))) throw new Unclear(`The block ${ref} is written under ${parent}, which is not there.`);
+    if (parent === null || !written.has(parent)) throw new Unclear(`The block ${ref} is written under ${parent ?? 'nothing'}, which is not ${parent === null || (read.has(parent) && !gone.has(parent)) ? 'where its section is, nor in what you write' : 'there'}.`);
     writtenTree.put([ref], parent, null);
   }
   const reached = new Set(writtenTree.under(null).flatMap(top => writtenTree.whole(top))), lost = [...written.keys()].find(ref => !reached.has(ref));
@@ -330,7 +350,7 @@ const WEIGHTS: readonly ((isHeading: boolean, isHeaded: boolean) => number)[] = 
 ];
 
 /** The edits that bring every block where it is written, by one way to weigh them, and what they cost. */
-function placeEdits(all: Compared, held: ReadonlySet<Ref>, weigh: (typeof WEIGHTS)[number]): {edits: Edit[]; cost: number} {
+function placeEdits(all: Compared, held: ReadonlySet<Ref>, weigh: (typeof WEIGHTS)[number]): {edits: Edit[]; cost: number; tree: Tree} {
   const {read, now, written, readTree, nowTree, writtenTree, gone, since} = all, tree = nowTree.copy(), edits: Edit[] = [];
   let cost = 0;
   /** What a block is once the values are changed. */
@@ -394,23 +414,53 @@ function placeEdits(all: Compared, held: ReadonlySet<Ref>, weigh: (typeof WEIGHT
     edits.push({do: 'remove', ref});
     cost++;
   }
-  return {edits, cost};
+  return {edits, cost, tree};
 }
 
-/** The edits that make the surface as it was read into the one with `sections` as they are written by `by`, on the surface as it is now. `marks`: the `partMark` of each part that was read. */
-export function writeEdits(on: SinceRead, sections: readonly WrittenSection[], by: Author, marks: readonly string[]): Written {
+/** Under which heading each block of `parent` stands, null for none: the nearest one before it, and of a higher level when it is one itself. */
+function headingsOf(tree: Tree, parent: Ref | null, level: (ref: Ref) => number | null): Map<Ref, Ref | null> {
+  const homes = new Map<Ref, Ref | null>(), above: {ref: Ref; level: number}[] = [];
+  for (const ref of tree.under(parent)) {
+    const its = level(ref);
+    if (its !== null) while ((above.at(-1)?.level ?? 0) >= its) above.pop();
+    homes.set(ref, above.at(-1)?.ref ?? null);
+    if (its !== null) above.push({ref, level: its});
+  }
+  return homes;
+}
+/** A block that `edits` put into another section than it is written in, because someone moved what stands around it since; undefined for none. */
+function astray({read, now, written, writtenTree}: Compared, {edits, tree}: {edits: readonly Edit[]; tree: Tree}): Ref | undefined {
+  const levelNow = (ref: Ref) => { const state = written.get(ref), was = read.get(ref), is = now.get(ref) ?? state; return is === undefined ? null : headingLevel(state !== undefined && (was === undefined || !isSame(state.value, was.value)) ? state : is); };
+  const levelWritten = (ref: Ref) => { const state = written.get(ref) ?? read.get(ref); return state === undefined ? null : headingLevel(state); };
+  const homes = new Map<Ref | null, {is: Map<Ref, Ref | null>; wanted: Map<Ref, Ref | null>}>();
+  for (const edit of edits) {
+    const ref = edit.do === 'insert' ? edit.block.ref : edit.do === 'move' ? edit.ref : null, parent = ref === null ? undefined : writtenTree.parent(ref);
+    // One that is gone is refused by the document.
+    if (ref === null || parent === undefined || !tree.has(ref)) continue;
+    if (tree.parent(ref) !== parent) return ref;
+    const its = homes.get(parent) ?? {is: headingsOf(tree, parent, levelNow), wanted: headingsOf(writtenTree, parent, levelWritten)};
+    homes.set(parent, its);
+    if (its.is.get(ref) !== its.wanted.get(ref)) return ref;
+  }
+  return undefined;
+}
+
+/** The edits that make the surface as it was read into the one with `sections` as they are written by `by`, on the surface as it is now. `parts`: every part that was read of them, with its `partMark`. */
+export function writeEdits(on: SinceRead, sections: readonly WrittenSection[], by: Author, parts: readonly PartBack[]): Written {
   const again = (why: string): Written => ({ok: false, reason: `${why} Nothing was changed.`});
   if (on.revision < on.since) return again(`There is no revision ${String(on.since)} of this surface yet.`);
   if (on.later.some(({author, changed}) => changed.length > 0 && same(author, by))) return again('You changed the surface yourself since you read it: read it again before you write it.');
   try {
-    const all = compared(on, sections, marks.flatMap(mark => partRead(mark) ?? [])), {values, texts} = contentEdits(all), held = new Set<Ref>();
+    const all = compared(on, sections, parts), {values, texts} = contentEdits(all), held = new Set<Ref>();
     for (const {ref, keep} of on.blocks) if (keep !== null) for (let above: Ref | null | undefined = ref; above !== undefined && above !== null; above = all.nowTree.parent(above)) held.add(above);
-    let places = {edits: [] as Edit[], cost: Infinity};
+    let places = {edits: [] as Edit[], cost: Infinity, tree: all.nowTree};
     for (const weigh of WEIGHTS) {
       const found = placeEdits(all, held, weigh);
       if (found.cost < places.cost) places = found;
       if (places.cost <= 1) break;
     }
+    const stray = astray(all, places);
+    if (stray !== undefined) throw new Unclear(`Someone moved what stands around the block ${stray} since you read it, so its place is not clear: read it again.`);
     return {ok: true, edits: [...values, ...places.edits, ...texts]};
   } catch (error) {
     if (error instanceof Unclear) return again(error.message);

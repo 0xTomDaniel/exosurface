@@ -3,7 +3,7 @@
 import { arr, int, type JsonValue, lit, map, nullable, obj, oneOf, opt, type Schema, type Static, str, unknown } from "@earendil-works/pi-roam/v1";
 // Types alone: the page has this file too (contract.ts), and that one runs on the server only.
 import type { Start } from "../roam-page-code/built/live-sections.js";
-import type { WrittenSection } from "../roam-page-code/built/live-write.js";
+import type { PartBack as MarkedPart, WrittenSection } from "../roam-page-code/built/live-write.js";
 import type { Message } from "./editor/threads.ts";
 import type { SurfaceEdit } from "./surfaces.ts";
 
@@ -63,7 +63,7 @@ export const Value = obj({
 /** One answer of `read`, handed back: `Reading` as it came, with the section's blocks as they are to be. Its `path`, `keep` and `index` say nothing here. */
 const PartBack = obj({
   revision,
-  asRead: opt(str()),
+  asRead: str(),
   section: obj({
     ref: nullable(str()), path: opt(path), keep: opt(arr(anyJson)),
     blocks: arr(obj({ ref: str(), type: str(), value: opt(map(anyJson)), valueText: opt(str()), words: map(str()), parent: opt(nullable(str())), cut: opt(anyJson) })),
@@ -90,7 +90,7 @@ export const valueEdits = ({ edits }: Static<typeof Value>): SurfaceEdit[] => ed
  * The sections in `parts`, each put together from its own, with the oldest revision among them; or why they are none: a part
  * of a block or of a section is not the whole, and what is missing from it was not taken away.
  */
-export function writtenBack(parts: Static<typeof Write>["parts"]): { readonly ok: true; readonly seen: number; readonly sections: readonly WrittenSection[]; readonly marks: readonly string[] } | { readonly ok: false; readonly reason: string } {
+export function writtenBack(parts: Static<typeof Write>["parts"]): { readonly ok: true; readonly seen: number; readonly sections: readonly WrittenSection[]; readonly parts: readonly MarkedPart[] } | { readonly ok: false; readonly reason: string } {
   const sections = new Map<string | null, { blocks: WrittenSection["blocks"][number][]; next: string | null }>();
   for (const { section: { ref, blocks }, next = null } of parts) {
     const section = sections.get(ref) ?? { blocks: [], next };
@@ -104,7 +104,7 @@ export function writtenBack(parts: Static<typeof Write>["parts"]): { readonly ok
   }
   for (const [ref, { next }] of sections)
     if (next !== null) return { ok: false, reason: `${ref === null ? "What stands before the first heading" : `The section ${ref}`} was read only in part: read on with its \`next\`, and give back every part. Nothing was changed.` };
-  return { ok: true, seen: Math.min(...parts.map(({ revision }) => revision)), sections: [...sections].map(([ref, { blocks }]) => ({ ref, blocks })), marks: parts.flatMap(({ asRead }) => asRead ?? []) };
+  return { ok: true, seen: Math.min(...parts.map(({ revision }) => revision)), sections: [...sections].map(([ref, { blocks }]) => ({ ref, blocks })), parts: parts.map(({ revision, section, asRead }) => ({ revision, section: section.ref, mark: asRead })) };
 }
 
 /** Where an answer goes and how a turn ends: told at the start of every turn an act on the surface began, and in the guide. */
@@ -150,7 +150,7 @@ export const SAYS = {
   write:
     "Writes whole sections back, for many changes at once; for one line change is better. `parts`: what `read` answered, each answer whole and as it came, but with `section.blocks` as you want them, in reading order. Only what is different changes, all or none: " +
     "a block at another place is moved, one with a new ref is new, one that is missing is removed. Give both sections when a block goes from one to the other. What you give back as you read it is left alone, also when someone typed in it since. " +
-    `${REFUSED} After any change of your own, read again first. ${ANSWERS}`,
+    `What is kept, gone or changed by someone since is refused, and then nothing is changed. After that, and after any change of your own, read each section again whole, with its \`ref\` and not with \`from\`, before you write it. ${ANSWERS}`,
   reply: "Puts your answer in a comment thread, where the person asked. `thread` is the one named in the comment's `surface-act`: with several comments, reply in each one's own.",
 } as const;
 
