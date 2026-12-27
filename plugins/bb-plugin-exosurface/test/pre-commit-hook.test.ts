@@ -4,13 +4,14 @@
 // The same repository runs `just fast` for the pinned Node rule (#398).
 import { test, type TestContext } from 'node:test';
 import assert from 'node:assert/strict';
-import { chmodSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
-import { spawnSync } from 'node:child_process';
+import { chmodSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { spawn, spawnSync } from 'node:child_process';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { cleanEnv, git } from './gate-fixture.ts';
 
 const repoRoot = resolve(import.meta.dirname, '../../..');
+delete process.env['EXO_FAST_RUNNER']; // the caller's own runner is not these tests'
 const stubbed = ['check', 'check-source-integrity', 'check-languages', 'check-scripts', 'check-ts', 'check-arch', 'check-dead-code', 'check-specs'];
 // Each stub logs from a subdirectory: a hook's GIT_DIR left in place would make git take that subdirectory as the root.
 const stub = (name: string) => `${name}:\n    @cd scripts && echo "${name} $(git rev-parse --show-toplevel) $(git diff --cached --name-only | paste -sd, -)" >> "$FAST_LOG"; [[ "\${FAIL_STEP:-}" != ${name} ]]\n`;
@@ -65,6 +66,107 @@ void test('hook: a machine commit prints one skip line and runs no recipe', t =>
   assert.equal(result.stderr, "pre-commit: fast tier skipped: OCTO_FEATHER_ROLE=supervisor: a machine commit, not a writer's\n");
   assert.equal(logged(), '');
   assert.equal(git(root, 'log', '-1', '--format=%s'), 'change\n');
+});
+
+// EXO_FAST_RUNNER (#502): a commit whose fast tier is handed to a stand-in runner, a sh script that logs the command it
+// got and the checkout it was given, then does BODY. TMPDIR is the fixture's own: what a run leaves there is seen.
+const staged = ['check-source-integrity', 'check-languages', 'check-scripts', 'check-dead-code', 'check-specs'];
+function runnerRepo(t: TestContext, body: string) {
+  const repo = hookRepo(t);
+  const runner = join(repo.home, 'runner'); const got = join(repo.home, 'got'); const tmp = join(repo.home, 'tmp'); mkdirSync(tmp);
+  writeFileSync(runner, `#!/bin/sh
+opt=$1; dir=$2; shift 2
+{ echo "$opt $*"; env | grep -E '^GIT_(DIR|INDEX_FILE|PREFIX)='; git -C "$dir" diff --name-status HEAD^ HEAD; git -C "$dir" status --porcelain; ls "$dir"; cat "$dir/a.ts"; } > '${got}'
+${body}
+`); chmodSync(runner, 0o755);
+  writeFileSync(join(repo.root, 'a.ts'), 'export const a = 1;\n'); git(repo.root, 'add', 'a.ts');
+  const env = { OCTO_FEATHER_ROLE: 'implementer', EXO_FAST_RUNNER: `${runner} --opt`, TMPDIR: tmp };
+  return { ...repo, tmp, env, got: () => readFileSync(got, 'utf8'), change: (extra: NodeJS.ProcessEnv = {}, ...args: string[]) => repo.commit(repo.root, { ...env, ...extra }, ...args),
+    subject: () => git(repo.root, 'log', '-1', '--format=%s').trim(),
+    nothingLeft: () => { assert.deepEqual(readdirSync(tmp), []); assert.equal(git(repo.root, 'worktree', 'list').trim().split('\n').length, 1); } };
+}
+const green = 'echo "fast: ok"';
+
+void test('runner: green there makes the commit, no step runs here, and it got the committed tree alone', t => {
+  const { root, change, got, logged, subject, nothingLeft } = runnerRepo(t, green);
+  writeFileSync(join(root, 'b.ts'), 'export const b = 1;\n'); git(root, 'add', 'b.ts'); writeFileSync(join(root, 'c.ts'), 'export const c = 1;\n');
+  const result = change({}, '--', 'a.ts');
+  assert.equal(result.status, 0, result.stderr);
+  assert.match(result.stderr, /^fast: ok$/mu);
+  assert.match(result.stderr, /^pre-commit: fast tier ran through EXO_FAST_RUNNER: green$/mu);
+  assert.equal(got(), '--opt just fast\nA\ta.ts\na.ts\njustfile\nmise.toml\nscripts\nexport const a = 1;\n');
+  assert.equal(git(root, 'show', '--format=%s', '--name-only').trim(), 'change\n\na.ts');
+  assert.equal(logged(), ''); assert.equal(subject(), 'change'); nothingLeft();
+});
+
+void test('runner: it gets the staged content, not the edit made since', t => {
+  const { root, change, got } = runnerRepo(t, green);
+  writeFileSync(join(root, 'a.ts'), 'export const a = 2;\n');
+  assert.equal(change().status, 0);
+  assert.match(got(), /^export const a = 1;$/mu);
+});
+
+for (const [name, body, why] of [
+  ['red', 'echo "fast: ok"; exit 3', 'it ended with 3'],
+  ['killed by a signal', 'echo "fast: ok"; kill -KILL $$', 'it ended with SIGKILL'],
+  ['exit 0 without the line fast: ok', 'echo "not fast: ok"', 'exit 0 without the line fast: ok, so no run is shown'],
+] as const) void test(`runner: ${name} refuses the commit`, t => {
+  const { change, logged, subject, nothingLeft } = runnerRepo(t, body);
+  const result = change();
+  assert.equal(result.status, 1);
+  assert.ok(result.stderr.includes(`pre-commit: refused: EXO_FAST_RUNNER: ${why}\n`), result.stderr);
+  assert.equal(logged(), ''); assert.equal(subject(), 'fixture'); nothingLeft();
+});
+
+void test('runner: one that is not found refuses the commit', t => {
+  const { home, change, logged, subject, nothingLeft } = runnerRepo(t, green);
+  const result = change({ EXO_FAST_RUNNER: join(home, 'missing') });
+  assert.equal(result.status, 1);
+  assert.match(result.stderr, /^pre-commit: refused: EXO_FAST_RUNNER: it ended with 127$/mu);
+  assert.equal(logged(), ''); assert.equal(subject(), 'fixture'); nothingLeft();
+});
+
+void test('runner: 75 runs just fast here on the staged view, and that result counts, green and red', t => {
+  const { root, change, logged, subject, nothingLeft } = runnerRepo(t, 'exit 75');
+  const red = change({ FAIL_STEP: 'check-source-integrity' });
+  assert.equal(red.status, 1); assert.equal(subject(), 'fixture'); nothingLeft();
+  const result = change();
+  assert.equal(result.status, 0, result.stderr);
+  assert.match(result.stderr, /^pre-commit: no result through EXO_FAST_RUNNER \(exit 75\): just fast runs here$/mu);
+  assert.equal(logged(), ['check-source-integrity', ...staged].map(name => `${name} ${root} a.ts\n`).join(''));
+  assert.equal(subject(), 'change'); nothingLeft();
+});
+
+void test('runner: an index changed during the run refuses the commit', t => {
+  const { change, logged, subject, nothingLeft } = runnerRepo(t, `echo 1 > b.ts; git add b.ts; ${green}`);
+  const result = change();
+  assert.equal(result.status, 1);
+  assert.match(result.stderr, /^pre-commit: refused: the index changed during the run: its tree is no longer the one checked$/mu);
+  assert.equal(logged(), ''); assert.equal(subject(), 'fixture'); nothingLeft();
+});
+
+void test('runner: its output streams, and a signal to the hook refuses the commit, ends the runner and removes the checkout', async t => {
+  // The hook is the runner's parent: its pid reaches the test only if the line streams while the runner still runs.
+  const { root, env, subject, nothingLeft } = runnerRepo(t, 'echo "pids $PPID $$"; exec sleep 30');
+  const commit = spawn('git', ['commit', '-q', '-m', 'change'], { cwd: root, env: cleanEnv(env), stdio: ['ignore', 'ignore', 'pipe'], timeout: 20_000 });
+  const pids: number[] = []; let said = '';
+  commit.stderr.setEncoding('utf8').on('data', (chunk: string) => {
+    said += chunk;
+    const found = /^pids (\d+) (\d+)$/mu.exec(said);
+    if (found && pids.length === 0) { pids.push(Number(found[1]), Number(found[2])); process.kill(Number(found[1]), 'SIGTERM'); }
+  });
+  const status = await new Promise(done => commit.once('close', done));
+  assert.equal(status, 1, said); assert.equal(pids.length, 2, said);
+  assert.throws(() => process.kill(Number(pids[1]), 0), { code: 'ESRCH' });
+  assert.equal(subject(), 'fixture'); nothingLeft();
+});
+
+void test('runner: an empty EXO_FAST_RUNNER is none: just fast runs here, with no line on it', t => {
+  const { root, change, logged } = runnerRepo(t, green);
+  const result = change({ EXO_FAST_RUNNER: '' });
+  assert.equal(result.status, 0, result.stderr);
+  assert.doesNotMatch(result.stderr, /^pre-commit:/mu);
+  assert.equal(logged(), staged.map(name => `${name} ${root} a.ts\n`).join(''));
 });
 
 // A caller's PATH whose first dir holds another Node and a stand-in pnpm; check-specs logs which of each it gets.
