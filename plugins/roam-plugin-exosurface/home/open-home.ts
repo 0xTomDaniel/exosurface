@@ -10,13 +10,11 @@
 import { isChordError, type PersonId, type Reference, type SessionId, sessionOf, until, Workspace, type WorkspaceId } from "@earendil-works/pi-roam/v1";
 import { makeWorkspace, Things, type WorkspaceHooks } from "@earendil-works/pi-roam/v1/server";
 import { SessionWorkspace } from "@earendil-works/pi-roam/v1/sessions";
+import type { ServerCtx } from "../server-host.ts";
 import { ExoApp, Place } from "./contract.ts";
 import { type PlaceRow, PlaceStore } from "./store.ts";
 
 type PlaceHooks = WorkspaceHooks<Record<string, never>>;
-
-/** Pi Roam's own server context, taken from a hook it calls: `Ctx<PiRoamPrincipal>` fails with `exactOptionalPropertyTypes`. */
-type ServerCtx = Parameters<NonNullable<PlaceHooks["making"]>>[1];
 
 /** As other Roam apps show the place. */
 const PLACE_NAME = "Exo";
@@ -44,12 +42,13 @@ export async function openHome(person: PersonId, ctx: ServerCtx): Promise<Sessio
     if (saved?.made === true) return undefined;
     ({ workspace: place } = await makeWorkspace(things, Place, { workspace: await things.pi({}, ctx), name: PLACE_NAME, input: {}, by }, ctx));
   }
-  await store.save({ person, place, made: true }, ctx);
+  const placed = await store.save({ person, place, made: true }, ctx);
+  if (placed.home !== undefined) return placed.home;
+  ({ place } = placed);
 
   const begun = await firstSession(place, ctx);
   const home = begun ?? sessionOf((await makeWorkspace(things, SessionWorkspace, { workspace: place, name: HOME_NAME, input: {}, by }, ctx)).workspace);
-  await store.save({ person, place, made: true, home }, ctx);
-  return home;
+  return (await store.save({ person, place, made: true, home }, ctx)).home;
 }
 
 /** Whether the caller of `ctx` can read `session` now: not removed, archived or closed to them. */

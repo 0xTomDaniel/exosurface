@@ -1,15 +1,17 @@
 // Exo's app: the sidebar, and beside it Home on its way or the surface the address names.
-import { DefaultApp, type SessionId, sessionOf, type WorkspaceId } from "@earendil-works/pi-roam/v1";
+import { BACKGROUND_CONTEXT, DefaultApp, reportError, type SessionId, sessionOf, type WorkspaceId } from "@earendil-works/pi-roam/v1";
 import { AppCannotShow, type AppProps, ErrorLine, type Held, HomeIcon, homePath, useAction, useHeld, useLinks, useMe, useMessages, useWorkspace } from "@earendil-works/pi-roam/v1/web";
+import { SessionMark } from "@earendil-works/pi-roam/v1/web/sessions";
 import { type ReactNode, useEffect, useEffectEvent, useState } from "react";
 import styles from "./app.module.css";
-import { ExoApp, IsSurface, MyHome } from "./contract.ts";
+import { ExoApp, IsSurface, MyHome, MySurfaces } from "./contract.ts";
 import { messages } from "./messages.ts";
 import { SurfacePlaceholder } from "./surface-placeholder.tsx";
 
 type Focus = NonNullable<AppProps["focus"]>;
 
 const HOME = ["session"] as const;
+const SURFACES = ["surfaces", "homeWorking", "failed"] as const;
 const TICKS_ONLY = [] as const;
 const IS = ["is"] as const;
 const INFO = ["info"] as const;
@@ -39,6 +41,11 @@ function Sidebar({ inView }: { readonly inView: string | undefined }): ReactNode
   const links = useLinks();
   const hold = useHeld(MyHome, {}, HOME);
   const home = hold.kind === "ready" ? hold.held.data.session : null;
+  const surfaces = useHeld(MySurfaces, {}, SURFACES);
+  const refresh = surfaces.kind === "ready" ? surfaces.held.plain.refresh : undefined;
+  useEffect(() => {
+    refresh?.({}, BACKGROUND_CONTEXT).catch((error: unknown) => { reportError("exosurface: reading the surfaces anew", error); });
+  }, [refresh]);
   return (
     <nav aria-label={t("surfaces")} className={styles["sidebar"]} data-exo-sidebar="">
       <a
@@ -51,7 +58,23 @@ function Sidebar({ inView }: { readonly inView: string | undefined }): ReactNode
           <HomeIcon />
         </span>
         {t("home")}
+        <SessionMark status={surfaces.kind === "ready" && surfaces.held.data.homeWorking ? "working" : "idle"} />
       </a>
+      {surfaces.kind === "ready" &&
+        surfaces.held.data.surfaces?.map(({ session, name, working }) => (
+          <a
+            aria-current={session === inView ? "page" : undefined}
+            className={styles["row"]}
+            data-exo-row={session}
+            href={links.href({ kind: "workspace", workspace: session })}
+            key={session}
+          >
+            {name}
+            <SessionMark status={working ? "working" : "idle"} />
+          </a>
+        ))}
+      {surfaces.kind === "failed" && <Problem text={surfaces.error} />}
+      {surfaces.kind === "ready" && surfaces.held.data.failed && <Problem text={t("listFailed")} />}
       <StartAppNote />
     </nav>
   );
@@ -119,12 +142,15 @@ function Problem({ text, again }: { readonly text: string; readonly again?: () =
 
 /** The surface's own screen, once the server says the session is a surface. */
 function SurfaceInView({ session, parent, focus }: { readonly session: SessionId; readonly parent: WorkspaceId; readonly focus: Focus }): ReactNode {
+  const { t } = useMessages(messages);
   const surface = useHeld(IsSurface, { session, parent }, IS);
   const workspace = useWorkspace(session, INFO);
+  // Access ended, or the surface was archived or removed, while it was in view: Roam has no word for that here.
+  if (surface.kind === "unavailable" || workspace.kind === "unavailable") return <Problem text={t("gone")} />;
   if (surface.kind === "loading" || workspace.kind === "loading") return null;
   if (surface.kind === "failed") return <Problem text={surface.error} />;
   if (workspace.kind === "failed") return <Problem text={workspace.error} />;
-  if (surface.kind !== "ready" || workspace.kind !== "ready" || surface.held.data.is === "other") return <AppCannotShow app={ExoApp} target={focus} />;
+  if (surface.held.data.is === "other") return <AppCannotShow app={ExoApp} target={focus} />;
   // No rename is passed yet for any surface: Home keeps its name, and the others' rename is not built.
   return <SurfacePlaceholder name={workspace.held.data.info.name} session={session} />;
 }

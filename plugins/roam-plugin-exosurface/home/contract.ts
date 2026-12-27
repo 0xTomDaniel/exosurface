@@ -1,5 +1,5 @@
 // Home and navigation: the names and objects every facet shares.
-import { lit, method, nul, obj, Server, SessionId, union, WorkspaceId } from "@earendil-works/pi-roam/v1";
+import { arr, bool, lit, method, nul, obj, Server, SessionId, str, union, WorkspaceId } from "@earendil-works/pi-roam/v1";
 import { surfacesPlugin } from "../plugin.ts";
 
 /** Exo's own app: it draws `/` once an owner picks it as Pi's Start app, and every surface by its place's Opens with. */
@@ -26,6 +26,29 @@ export const MyHome = surfacesPlugin.remote("my-home", {
   methods: {
     /** Opens Home, made at the first call; a call that stopped halfway goes on where it stopped. */
     open: method(obj({}), HomeOpened),
+  },
+});
+
+/**
+ * The sidebar's surfaces besides the signed-in person's own Home, latest activity first. One for all their
+ * windows, so opening Exo again asks it to `refresh`.
+ */
+export const MySurfaces = surfacesPlugin.remote("my-surfaces", {
+  version: 1,
+  params: {},
+  hostAddress: () => Server(),
+  admission: obj({}),
+  state: {
+    /** Null until they are first known. `working`: Exo is working there now. */
+    surfaces: union([arr(obj({ session: SessionId, name: str(), working: bool() })), nul()]),
+    /** Exo is working on the person's own Home now. */
+    homeWorking: bool(),
+    /** Following them failed: `surfaces` are the last ones known. It is started again by itself. */
+    failed: bool(),
+  },
+  methods: {
+    /** Reads who has a role on each of them anew. */
+    refresh: method(obj({}), nul()),
   },
 });
 

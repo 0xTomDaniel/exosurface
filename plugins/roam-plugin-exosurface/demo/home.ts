@@ -92,8 +92,14 @@ try {
   console.error(`home: FAILED: ${error instanceof Error ? error.message : String(error)}`);
 } finally {
   clearTimeout(timer);
-  await RoamWindow.closeAll();
-  await server?.close(context);
-  await rm(work, { recursive: true, force: true });
+  // Each is tried, also when one before it failed.
+  for (const end of [() => RoamWindow.closeAll(), () => server?.close(context), () => rm(work, { recursive: true, force: true })]) {
+    try {
+      await end();
+    } catch (error) {
+      failed = true;
+      console.error(`home: FAILED to clean up: ${error instanceof Error ? error.message : String(error)}`);
+    }
+  }
 }
 process.exit(failed ? 1 : 0);

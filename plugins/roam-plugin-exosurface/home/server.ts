@@ -1,9 +1,10 @@
 // Home and navigation on the server: whose Home is whose, and what an Exo surface is, both from this plugin's records.
-import { type Admission, allow, constant, deny, type PersonId, type SessionId, Workspace } from "@earendil-works/pi-roam/v1";
+import { type Admission, allow, awaitWithContext, BACKGROUND_CONTEXT, constant, deny, type SessionId, withAbortSignal, Workspace } from "@earendil-works/pi-roam/v1";
 import { callerOfPrincipal, givesTo, ServerRuntime, workspaceServer } from "@earendil-works/pi-roam/v1/server";
 import { SessionWorkspace } from "@earendil-works/pi-roam/v1/sessions";
 import type { ServerHost } from "../server-host.ts";
-import { IsSurface, MyHome, Place } from "./contract.ts";
+import { IsSurface, MyHome, MySurfaces, Place } from "./contract.ts";
+import { followListed, type Listed, type ReadAsPerson } from "./my-surfaces.ts";
 import { canRead, openHome, placeHooks } from "./open-home.ts";
 import { PlaceStore, servePlaceStore } from "./store.ts";
 
@@ -15,12 +16,15 @@ export function serveHome(host: ServerHost): void {
   servePlaceStore(host);
   workspaceServer(host, Place, placeHooks);
   serveMyHome(host);
+  serveMySurfaces(host);
   serveIsSurface(host);
 }
 
+/**
+ * Pi Roam keeps one of these per person, for all their windows: it lives while any of them is open, so a window that
+ * closes ends its own wait and not the making. The last one's close, a reload and the server's stop end the making.
+ */
 function serveMyHome(host: ServerHost): void {
-  // One open per person at a time: a second window waits for the first one's Home instead of making another.
-  const opening = new Map<PersonId, Promise<SessionId | undefined>>();
   host.serve(
     MyHome,
     (_params, principal, _admitted, self) => {
@@ -28,17 +32,71 @@ function serveMyHome(host: ServerHost): void {
       const { person } = principal;
       const saved = self.liveQuery(self.get(PlaceStore, {}).places.ofPerson, { person }, { first: 1 });
       const runtime = self.registry(ServerRuntime);
+      const making = self.open(
+        () => Promise.resolve({ ending: new AbortController(), ended: Promise.resolve() }),
+        // `host.root` gives up at once, what runs in it only at its next step: the person's next Home object waits for that.
+        async ({ ending, ended }) => {
+          ending.abort();
+          await ended;
+        },
+      );
+      const make = () =>
+        runtime.value.host.root((asServer) => {
+          const made = openHome(person, asServer);
+          making.value.ended = made.then(() => undefined, () => undefined);
+          return made;
+        }, withAbortSignal(making.value.ending.signal, BACKGROUND_CONTEXT));
+      // One making at a time: a second window waits for the first one's Home instead of making another.
+      let home: Promise<SessionId | undefined> | undefined;
       return {
         session: self.derive([saved], ([{ rows }]) => rows[0]?.home ?? null),
         open: async (_args, ctx) => {
-          let home = opening.get(person);
-          if (home === undefined) {
-            home = runtime.value.host.root((asServer) => openHome(person, asServer), ctx).finally(() => opening.delete(person));
-            opening.set(person, home);
-          }
-          const session = await home;
+          home ??= make().finally(() => { home = undefined; });
+          const session = await awaitWithContext(home, ctx);
           return session !== undefined && (await canRead(session, ctx)) ? { kind: "open", session } : { kind: "unreadable" };
         },
+      };
+    },
+    { admit: (_params, principal) => constant(principal.kind === "person" ? LET_IN : NOT_A_PERSON) },
+  );
+}
+
+function serveMySurfaces(host: ServerHost): void {
+  host.serve(
+    MySurfaces,
+    (_params, principal, _admitted, self) => {
+      if (principal.kind !== "person") throw new Error("exosurface: only a person is admitted to their surfaces");
+      const { person } = principal;
+      const runtime = self.registry(ServerRuntime);
+      const saved = self.liveQuery(self.get(PlaceStore, {}).places.ofPerson, { person }, { first: 1 });
+      const listed = self.writable<readonly Listed[] | undefined>(undefined);
+      const failed = self.writable(false);
+      const refreshes = self.writable(0);
+      self.onLive(async (ctx) => {
+        const asPerson: ReadAsPerson = (read) => runtime.value.host.root(read, ctx, { principal });
+        try {
+          await asPerson((theirs) =>
+            followListed(person, refreshes, asPerson, theirs, (now) => {
+              listed.set(now);
+              failed.set(false);
+            }),
+          );
+        } catch (error) {
+          failed.set(true);
+          throw error; // Chord reports it and starts this again
+        }
+      });
+      return {
+        failed: self.derive([failed], ([now]) => now),
+        refresh: () => {
+          refreshes.set(refreshes.value + 1);
+          return Promise.resolve(null);
+        },
+        surfaces: self.derive([listed, saved], ([now, { rows: [own] }]) =>
+          // Nothing of the person's own place until its Home is recorded: what stands there may be that Home.
+          now?.filter(({ session, place }) => place !== own?.place || (own.home !== undefined && session !== own.home)).map(({ session, name, working }) => ({ session, name, working })) ?? null,
+        ),
+        homeWorking: self.derive([listed, saved], ([now, { rows: [own] }]) => now?.some(({ session, working }) => working && session === own?.home) ?? false),
       };
     },
     { admit: (_params, principal) => constant(principal.kind === "person" ? LET_IN : NOT_A_PERSON) },
