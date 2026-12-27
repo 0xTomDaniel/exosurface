@@ -575,3 +575,82 @@ for (const [how, viewport] of [["a click", WIDE], ["a tap", NARROW]] as const)
       await surface.close();
     }
   });
+
+/** Where a press or a tap can be: from the first line's middle to the last one's at each pixel, at the start of a row, at its words, behind them and at the row's end. Not on a control. */
+const POINTS = `(() => {
+  const lines = [...document.querySelectorAll(".sheet .txt")].filter((one) => one.isContentEditable && one.offsetHeight > 0);
+  const middle = (one) => { const { top, bottom } = one.getBoundingClientRect(); return Math.round((top + bottom) / 2); };
+  const controls = [...document.querySelectorAll(".sheet :is(button, input)")].filter((one) => one.offsetHeight > 0).map((one) => one.getBoundingClientRect());
+  const points = [];
+  for (const [at, one] of lines.slice(0, -1).entries()) {
+    const row = one.closest(".b").getBoundingClientRect();
+    const box = one.getBoundingClientRect();
+    const words = document.createRange();
+    words.selectNodeContents(one);
+    const end = Math.max(box.left, words.getBoundingClientRect().right);
+    for (let y = middle(one); y <= middle(lines[at + 1]); y++)
+      for (const x of new Set([row.left + 1, box.left - 4, box.left + 1, (box.left + end) / 2, end + 12, row.right - 1].map(Math.round))) {
+        const hit = document.elementFromPoint(x, y);
+        if (hit?.closest(".sheet") && !hit.closest("button, input")) points.push({ x, y, hit: hit.className + " of " + (hit.closest(".b")?.dataset.id ?? "the sheet"), control: controls.some(({ left, right, top, bottom }) => x > left - 24 && x < right + 24 && y > top - 24 && y < bottom + 24) });
+      }
+  }
+  return points;
+})()`;
+for (const [how, viewport] of [["a click", WIDE], ["a tap", NARROW]] as const)
+  void it(`${how} anywhere between and beside the lines puts the cursor in one, and a letter typed then is in it`, { skip }, async () => {
+    const as = (type: "text" | "input", value: object) => ({ type, text: true, value }) as Parameters<typeof insert>[1];
+    const surface = await openSurface([
+      line("one", "Pack bags"), insert("heading", as("text", { as: "heading", level: 2 }), { "": "The day" }), insert("bullet", as("text", { as: "bullet" }), { "": "Milk" }),
+      insert("todo", as("input", { holds: "check", value: false }), { "": "Book it" }), insert("time", as("input", { holds: "time", value: "09:30" }), { "": "Leave" }), line("empty", ""),
+      insert("columns", { type: "group", text: false, value: { as: "columns" } }, {}), insert("left", { type: "group", text: true, value: { as: "stack" } }, { "": "" }, "columns"), insert("in", plain, { "": "In a column" }, "left"), insert("in2", plain, { "": "and below" }, "left"),
+      insert("right", { type: "group", text: true, value: { as: "stack" } }, { "": "" }, "columns"), insert("beside", plain, { "": "Beside" }, "right"), line("last", "last"),
+    ], viewport);
+    try {
+      const { browser } = surface;
+      await surface.putCaret("last");
+      const all = await browser.evaluate<readonly { readonly x: number; readonly y: number; readonly hit: string; readonly control: boolean }[]>(POINTS);
+      assert.ok(all.length > 500);
+      // A tap takes longer: some of those beside the words, each far enough in time from the last to be no double tap. One near a control is the control's: so the browser takes it.
+      const points = viewport.phone ? all.filter(({ hit, control }) => !hit.startsWith("txt") && !control).filter((_, n) => n % 9 === 0) : all;
+      assert.ok(points.length > 10);
+      const press = async (x: number, y: number) => {
+        if (viewport.phone) await new Promise((done) => setTimeout(done, 400));
+        if (viewport.phone) for (const [type, touchPoints] of [["touchStart", [{ x, y }]], ["touchEnd", []]] as const) await browser.call("Input.dispatchTouchEvent", { type, touchPoints });
+        else for (const type of ["mousePressed", "mouseReleased"]) await browser.call("Input.dispatchMouseEvent", { type, x, y, button: "left", clickCount: 1 });
+      };
+      const cursorIn = () => browser.evaluate<boolean>(`(async () => { for (let times = 0; times < ${viewport.phone ? "50" : "1"}; times++) { if (document.activeElement.matches(".sheet .txt") && document.activeElement.contains(getSelection().focusNode)) return true; await new Promise((done) => setTimeout(done, 10)); } return false; })()`);
+      const missed = new Map<string, number[]>();
+      for (const { x, y, hit } of points) {
+        await browser.evaluate("document.activeElement.blur(); getSelection().removeAllRanges()");
+        await press(x, y);
+        const inLine = await cursorIn();
+        if (!inLine) missed.set(`${hit} at x ${String(x)}`, [...(missed.get(`${hit} at x ${String(x)}`) ?? []), y]);
+      }
+      assert.deepEqual([...missed.keys()], [], "every press puts the cursor in a line");
+      const count = async () => (await drawn(surface)).join("").length;
+      const strips = points.filter(({ hit }) => !hit.startsWith("txt"));
+      const before = await count();
+      const lost: string[] = [];
+      for (const { x, y, hit } of strips.filter((_, n) => n % 9 === 0)) {
+        await browser.evaluate("document.activeElement.blur()");
+        await press(x, y);
+        await cursorIn();
+        await surface.type("x");
+        if ((await count()) !== before + 1) lost.push(`${hit} at ${String(x)}, ${String(y)}`);
+        // The lines stay where they are.
+        else await surface.press("Backspace");
+      }
+      assert.deepEqual(lost, [], "every letter typed then is in a line");
+      // The dot of a bullet is at the start of its words; what is marked stays marked, and a tick is a tick.
+      if (!viewport.phone) {
+        const dot = await browser.evaluate<{ readonly x: number; readonly y: number }>(`(() => { const { left, right, top, bottom } = ${surface.part("bullet", ".dotb")}.getBoundingClientRect(); return { x: (left + right) / 2, y: (top + bottom) / 2 }; })()`);
+        await press(dot.x, dot.y);
+        assert.match(await surface.caret(), /^bullet: \|/);
+        await surface.tick("todo");
+        await surface.values({ todo: true });
+      }
+      assert.deepEqual(surface.errors(), []);
+    } finally {
+      await surface.close();
+    }
+  });
