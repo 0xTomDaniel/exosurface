@@ -95,6 +95,7 @@ function pageOf(principal: PiRoamPrincipal | undefined, session: SessionId, page
 /** The first words an edit gives, each with its block. */
 function given(edit: Edit): readonly { readonly ref: string; readonly text: string }[] {
   if (edit.do === "insert") return Object.values(edit.words).map((text) => ({ ref: edit.block.ref, text }));
+  if (edit.do === "turn") return Object.values(edit.words ?? {}).map((text) => ({ ref: edit.ref, text }));
   return edit.do === "value" ? (edit.words ?? []).map(({ ref = edit.ref, text }) => ({ ref, text })) : [];
 }
 /** What the exact edits write: one entry a text, its edits in the order given. Throws `Misasked` where no text can take what is asked. */

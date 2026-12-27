@@ -58,6 +58,11 @@ const Edit = union([
   obj({ do: lit("text"), ref: str(), slot: opt(str()), old: str({ min: 1 }), new: str() }),
   /** No `value` takes the field away. `words` are the first ones of texts this adds to the block, or to a row (`ref`) of its items. */
   obj({ do: lit("value"), ref: str(), field: str(), value: opt(unknown()), words: opt(arr(obj({ ref: opt(str()), slot: str(), text: str() }))) }),
+  /**
+   * Turns a line, any text or input, into another, or a plain one without words into a divider; its ref, place, Keep,
+   * priority and main words stay. `words` are the first ones of the texts the new kind adds.
+   */
+  obj({ do: lit("turn"), ref: str(), block: obj({ type: str(), text: bool(), value: map(unknown()) }), words: opt(map(str())) }),
   /** `block` is a `BlockBody` (editor/blocks.ts) with its ref. `words` names each text it has, with its first words: "" is its main one. */
   obj({
     do: lit("insert"),

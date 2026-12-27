@@ -8,7 +8,7 @@ import { it } from "node:test";
 import { BACKGROUND_CONTEXT as context, defineFacet, editor, plugin, viewer } from "@earendil-works/pi-roam/v1";
 import { documentSource, type TextStoreHandle, thingServer } from "@earendil-works/pi-roam/v1/server";
 import { kindServer } from "@earendil-works/pi-roam/v1/testing";
-import { runStep } from "../surface-text.ts";
+import { isTextRefusal, runStep } from "../surface-text.ts";
 
 const probe = plugin("exosurface.contract-probe");
 const Line = probe.text("line");
@@ -172,6 +172,52 @@ void it("what a step did is read from what it left in the log: it wrote words ex
       const again = await lineOpen({}, ctx);
       assert.deepEqual(await during(() => lineSelect({ lineage: again.snapshot.lineage, client: again.client, selection: null }, ctx)), ["other"], "leaving");
       assert.equal(await read(), `a ${LONG}one two`);
+    });
+  } finally {
+    await kind.close();
+  }
+});
+
+void it("an anchor is looked up in one step: a letter that is there, one that is gone, and for ids or a lineage the text does not have a refusal thrown by the step itself", async () => {
+  const steps: string[] = [];
+  const Text = probe.textServer(Kind, Line, {
+    source: ({ store }) => {
+      const change: TextStoreHandle["change"] = (fn, ctx) =>
+        store.change((log, snapshot) => {
+          try {
+            const result = fn(log, snapshot);
+            steps.push("answers");
+            return result;
+          } catch (error) {
+            steps.push(isTextRefusal(error) ? "refuses" : String(error));
+            throw error;
+          }
+        }, ctx);
+      return documentSource({ log: store.log, change });
+    },
+  });
+  const server = defineFacet((host) => { thingServer(host, Kind, { texts: [Text], implement: ({ thing, caller, self }) => Text.at(self, thing, caller).members }); });
+  const kind = await kindServer({ name: probe.name, root: fileURLToPath(new URL("./page/", import.meta.url)), server }, Kind, context);
+  try {
+    const ann = await kind.person("Ann");
+    const thing = await kind.thingIn(kind.pi);
+    await kind.holding(ann, kind.pi, thing, async ({ lineOpen, lineEdit }, ctx) => {
+      assert.ok(lineOpen !== undefined && lineEdit !== undefined);
+      await Text.start(thing, "one", ctx);
+      const { client, snapshot: { lineage } } = await lineOpen({}, ctx);
+      const bunch = `${client.toString(36)}.0`;
+      await lineEdit({ lineage, client, seq: 1, mutations: [[2, null, 0, bunch, 0, "abc "]] }, ctx);
+      await lineEdit({ lineage, client, seq: 2, mutations: [[4, bunch, 1, bunch, 1, 1]] }, ctx);
+      const look = async (letter: readonly [string, number], of = lineage) => {
+        const from = steps.length;
+        const at = { lineage: of, start: [...letter] as [string, number], end: [...letter] as [string, number] };
+        const answer = await Text.writing(thing, "", { kind: "person", person: ann.person }, ctx, (text) => text.quote([at], ctx)).then(([quote]) => quote, () => "refused");
+        return [answer, ...steps.slice(from)];
+      };
+      assert.deepEqual(await look([bunch, 2]), [{ kind: "text", from: 1, to: 2, text: "c" }, "answers"]);
+      assert.deepEqual(await look([bunch, 1]), [{ kind: "deleted" }, "answers"]);
+      assert.deepEqual(await look(["never", 0]), ["refused", "refuses"]);
+      assert.deepEqual(await look([bunch, 2], "another"), ["refused", "refuses"]);
     });
   } finally {
     await kind.close();

@@ -22,5 +22,5 @@ if (then === "stop-typing" || then === "stop-between") {
 } else {
   const change = (ref: string) => ({ do: "text", ref, old: "before", new: "after" }) as const;
   const caller = await (await server.client(ann, context)).get(Beside, { session: surface }, context);
-  await caller.act({ id: "last", note: "beside", then, edits: [change("b1"), change("b2"), line("b3")] }, context);
+  await caller.act({ id: "last", note: "beside", then, edits: [change("b1"), { do: "turn", ref: "b1", block: { type: "input", text: true, value: { holds: "time", value: "14:00" } } }, change("b2"), line("b3")] }, context);
 }

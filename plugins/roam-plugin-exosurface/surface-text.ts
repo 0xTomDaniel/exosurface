@@ -20,7 +20,8 @@
 // 7. The words a step leaves are read from the state it answers, before Pi Roam writes its row: so they are saved in the same
 //    save. things/text-source.js (commit), things/thing-text.js; test/follow.test.ts
 // 8. An anchor is looked up in a step of its own, which throws `invalid` for ids the text does not have. In our save that
-//    is no failure but "no place". things/thing-text.js (quoted); test/keep.test.ts, "a split ..."
+//    is no failure but "no place". things/thing-text.js (quoted); test/roam-contract.test.ts, "an anchor ...".
+//    Were it another error, a person who splits at a letter that is gone would see a failure in place of "changed since".
 //
 // Words are Pi Roam's work: its merge, its ids, its folds. This file only decides which save each of its steps joins.
 import {
