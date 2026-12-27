@@ -21,7 +21,7 @@ export function rowsIn(file: string, surface: string): Map<string, string> {
       for (const row of database.prepare(`SELECT * FROM "${table}" WHERE session = ?`).all(surface)) {
         // A block's row goes by its ref, an operation's by its author and id.
         const key = [row["kind"], row["author"], row["ref"] ?? row["id"], row["slot"]].filter((part) => part !== undefined);
-        found.set([short(table), ...key].join(" "), String(row["body"] ?? ""));
+        found.set([short(table), ...key].join(" "), String(row["body"] ?? row["words"] ?? ""));
       }
     }
     const texts = database.prepare(
@@ -35,3 +35,27 @@ export function rowsIn(file: string, surface: string): Map<string, string> {
     database.close();
   }
 }
+
+/** Copies the operation `id` of `surface` `count` times under other ids, straight into the file. */
+export function addPastOperations(dataDir: string, surface: string, id: string, count: number): void {
+  const database = new DatabaseSync(storeOf(dataDir), { timeout: 10_000 });
+  try {
+    const table = database.prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name LIKE ?").all(`${PREFIX}%`).map(({ name }) => String(name)).find((name) => short(name) === "operations");
+    // Every column as it stands, Pi Roam's own among them; only the id is new.
+    const columns = database.prepare("SELECT name FROM pragma_table_info(?)").all(String(table)).map(({ name }) => `"${String(name)}"`);
+    const made = database
+      .prepare(
+        `WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < ?)
+         INSERT INTO "${String(table)}" (${columns.join(", ")})
+         SELECT ${columns.map((name) => (name === '"id"' ? "'past-' || i" : name)).join(", ")} FROM "${String(table)}", n WHERE session = ? AND id = ?`,
+      )
+      .run(count, surface, id);
+    if (Number(made.changes) !== count) throw new Error(`added ${String(made.changes)} operations, not ${String(count)}`);
+  } finally {
+    database.close();
+  }
+}
+
+/** What a caller beside the plugin saved on `surface` (`beside/`). */
+export const notesOf = (dataDir: string, surface: string) =>
+  [...storedRows(dataDir, surface).keys()].filter((key) => key.startsWith("test-notes ")).map((key) => key.slice("test-notes ".length));

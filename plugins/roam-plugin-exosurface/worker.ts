@@ -1,41 +1,58 @@
-// The plugin on a session's worker: Exo's two page tools. Each asks the session's surface on the server, which decides.
-import { agentTool, contribute, defineFacet } from "@earendil-works/pi-roam/v1";
-import { chord, WorkerRuntime } from "@earendil-works/pi-roam/v1/worker";
+// The plugin on a session's worker: Exo's surface tools. Each asks the session's live document on the server, which decides.
+import { agentTool, contribute, defineFacet, invalid, obj, type SessionId, type Static, uuidv7 } from "@earendil-works/pi-roam/v1";
+import { chord, LiveDoc, WorkerRuntime } from "@earendil-works/pi-roam/v1/worker";
 import { answered, defineTool, switchedTools, switchesTools } from "@earendil-works/pi-roam/v1/worker/harness";
-import { SURFACE_DESCRIPTION, SURFACE_READ_DESCRIPTION } from "../roam-page-code/built/tools.js";
+import { SURFACE_TOOLS, SurfaceActs, SurfaceToolsKind } from "./contract.ts";
+import { Change, Insert, Reading, Revised, SAYS } from "./exo-form.ts";
 import { surfacesPlugin } from "./plugin.ts";
-import { PageRead, PageUpdate, SURFACE_TOOLS, Surface, SurfaceToolsKind, Told } from "./contract.ts";
+
+type ActsCtx = Parameters<Parameters<typeof chord>[0]>[0];
+const actsOf = (session: SessionId, ctx: ActsCtx) => ctx.get(SurfaceActs, { session });
+type Acts = Awaited<ReturnType<typeof actsOf>>;
+const Nothing = obj({});
 
 export default defineFacet((host) => {
   // A registry is read from an object, so the tools come from one of their own.
   contribute(host, surfacesPlugin.id("tools"), (self) => {
     const runtime = self.registry(WorkerRuntime);
+    /** A tool that changes the surface. Not for subagents: Exo's turn, which a change names, is not known in theirs. */
+    const changing = <Asked extends typeof Insert | typeof Change>(
+      tool: "insert" | "change",
+      parameters: Asked,
+      send: (acts: Acts, change: { id: string; round: number; asked: Static<Asked> }, ctx: ActsCtx) => Promise<Static<typeof Revised>>,
+    ) =>
+      defineTool({
+        name: agentTool(SurfaceToolsKind.name, tool),
+        description: SAYS[tool],
+        parameters,
+        structuredOutputSchema: Revised,
+        scope: "main",
+        execute: async (asked: Static<Asked>, api, context) => {
+          const round = (await api.snapshot(LiveDoc, api.conversationId, context))?.run?.first;
+          if (round === undefined)
+            throw invalid("args", "Nothing was changed: Pi Roam does not say which turn this change belongs to.");
+          const change = { id: uuidv7(), round, asked };
+          return answered(
+            await chord(async (ctx) => send(await actsOf(runtime.value.session, ctx), change, ctx), context),
+          );
+        },
+      });
     switchedTools(self, SurfaceToolsKind, [
       defineTool({
         name: agentTool(SurfaceToolsKind.name, "read"),
-        description: SURFACE_READ_DESCRIPTION,
-        parameters: PageRead,
-        structuredOutputSchema: Told,
+        description: SAYS.read,
+        parameters: Nothing,
+        structuredOutputSchema: Reading,
         replay: "safe",
-        execute: async (args, _api, context) =>
-          answered(
-            await chord(async (ctx) => (await ctx.get(Surface, { session: runtime.value.session })).read(args, ctx), context),
-          ),
+        execute: async (_args, _api, context) =>
+          answered(await chord(async (ctx) => (await actsOf(runtime.value.session, ctx)).read(ctx), context)),
       }),
-      defineTool({
-        name: agentTool(SurfaceToolsKind.name, "update"),
-        description: SURFACE_DESCRIPTION,
-        parameters: PageUpdate,
-        structuredOutputSchema: Told,
-        execute: async (args, _api, context) =>
-          answered(
-            await chord(async (ctx) => (await ctx.get(Surface, { session: runtime.value.session })).update(args, ctx), context),
-          ),
-      }),
+      changing("insert", Insert, (acts, change, ctx) => acts.insert(change, ctx)),
+      changing("change", Change, (acts, change, ctx) => acts.change(change, ctx)),
     ]);
     switchesTools(self, SurfaceToolsKind, {
-      description: "The surface this session shares with the person: read its pages, draw and edit them.",
-      instructions: "A page is written in the snapshot format that update's description gives. Read first for the revision.",
+      description: "The surface this session shares with the person: read it, put blocks on it and change their words.",
+      instructions: "A surface is blocks with refs. Read first for the revision, the refs and the words as they are now.",
       names: SURFACE_TOOLS,
       seed: "Exosurface",
     });

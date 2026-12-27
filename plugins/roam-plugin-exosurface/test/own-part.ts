@@ -32,7 +32,7 @@ export async function serverOf(part: ReturnType<typeof defineFacet>) {
         roots.push(kind.host.root(async (its) => { took(its); await ended.promise; }, context, { principal: who }));
       });
       const here = { client: () => Promise.resolve({ get: (Type: never, params: never) => ctx.get(Type, params) }) } as unknown as Parameters<typeof clientOf>[0];
-      return { ctx, ...(await clientOf(here, who, session, ctx, page)) };
+      return { ctx, ...(await clientOf(here, who, session, ctx, page, false)) };
     },
     close: async () => {
       ended.resolve(undefined);

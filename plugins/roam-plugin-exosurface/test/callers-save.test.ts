@@ -8,7 +8,7 @@ import {
   allow, arr, BACKGROUND_CONTEXT as context, constant, defineFacet, eq, invalid, method, obj, oneOf, queries, query, Server, SessionId, str, until, uuidv7,
 } from "@earendil-works/pi-roam/v1";
 import { within } from "@earendil-works/pi-roam/v1/testing";
-import { type Access, mayLive } from "../may-live.ts";
+import { type Access, mayLive } from "../access.ts";
 import { surfacesPlugin } from "../plugin.ts";
 import type { ServerTx } from "../server-host.ts";
 import { type RowsSelf, storeObject } from "../surface-store.ts";
