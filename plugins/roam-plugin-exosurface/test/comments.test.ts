@@ -2,11 +2,12 @@
 // a caller of the test's own (comments/server.ts), as the page turns will post it (#468).
 import assert from "node:assert/strict";
 import { after, before, it } from "node:test";
-import { BACKGROUND_CONTEXT as context, type SessionId, until } from "@earendil-works/pi-roam/v1";
-import { type TestServer, within } from "@earendil-works/pi-roam/v1/testing";
-import { Commenting } from "./comments/contract.ts";
+import { BACKGROUND_CONTEXT as context, type SessionId } from "@earendil-works/pi-roam/v1";
+import { person, type TestServer, thingsStore } from "@earendil-works/pi-roam/v1/testing";
+import { SurfaceThreads } from "../surface-threads-contract.ts";
+import { answerOf, type Caller, poster, reader } from "./comments/people.ts";
 import { insert, plain } from "./every-kind.ts";
-import { notesOf, storedRows } from "./stored.ts";
+import { storedRows } from "./stored.ts";
 import { clientOf, exoOf, newSurface, opened, personAt, startServer, WITH_COMMENTS } from "./support.ts";
 
 let server: TestServer;
@@ -18,29 +19,8 @@ before(async () => {
 });
 after(() => server.close(context));
 
-/** One caller on the comments of `session`. */
-async function on(session: SessionId, who: typeof ann | ReturnType<typeof exoOf>) {
-  const client = await server.client(who, context);
-  if (who.kind === "person") await opened(client, session, "a page");
-  const held = await client.get(Commenting, { session }, context);
-  const page = who.kind === "person" ? { page: "a page" } : {};
-  type Asked = Parameters<typeof held.comment>[0];
-  const texts = () => held.messages.value.map(({ thread, author, text }) => `${thread} ${author.kind === "person" ? author.name : "Exo"}: ${text}`);
-  return {
-    send: (asked: Asked) => held.comment({ ...page, ...asked }, context),
-    add: (id: string, block: string, text: string) => held.comment({ ...page, cause: id, on: { block, thread: `t-${id}` }, message: `m-${id}`, text }, context),
-    reply: (id: string, thread: string, text: string) => held.comment({ ...page, cause: id, on: { thread }, message: `m-${id}`, text }, context),
-    about: (thread: string) => held.about({ thread }, context),
-    forget: () => held.forget({}, context),
-    messages: () => held.messages.value,
-    notes: () => notesOf(server.dataDir, session),
-    texts,
-    has: async (count: number) => { await until(held.messages, (now) => now.length === count, within(`${String(count)} comments`, context)); },
-    sees: async (...wanted: string[]) => {
-      await until(held.messages, () => texts().join("\n") === wanted.join("\n"), within(`${wanted.join(", ")}, not ${texts().join(", ")}`, context));
-    },
-  };
-}
+const on = (session: SessionId, who: Caller) => poster(server, session, who);
+const threadsAt = (session: SessionId, who: typeof ann) => reader(server, session, who);
 /** A surface with two lines, and its document for Ann. */
 async function lines() {
   const session = await newSurface(server, ann);
@@ -49,10 +29,6 @@ async function lines() {
   assert.ok((await document.act(insert("b1", plain, { "": "Lunch" }), insert("b2", plain, { "": "Dinner" }))).ok);
   return { session, hers, his, document };
 }
-const answerOf = (told: unknown) => {
-  const { ok, code, repeated, value } = told as { ok: boolean; code?: string; repeated?: boolean; value?: { repeated: boolean } };
-  return ok ? ((value?.repeated ?? repeated) === true ? "repeated" : "saved") : code;
-};
 
 void it("rule: a comment and a reply are at the other person's at once, by whom the server knows, and after a restart", async () => {
   const { session, hers, his } = await lines();
@@ -127,15 +103,88 @@ void it("rule: whoever answers reads one thread whole, and how each other thread
 
 void it("rule: a forgotten session leaves no row of its comments, and another keeps its own", async () => {
   const [gone, kept] = [await lines(), await lines()];
-  for (const { hers, his } of [gone, kept]) {
+  for (const { session, hers, his } of [gone, kept]) {
     await hers.add("1", "b1", "Private");
     await his.reply("2", "t-1", "Too");
+    await (await threadsAt(session, ann)).resolve("r", "t-1");
   }
   const threadRows = ({ session }: typeof gone) => [...storedRows(server.dataDir, session).keys()].filter((key) => key.startsWith("thread-"));
   const before = threadRows(kept);
-  assert.ok(before.length > 0);
+  assert.deepEqual([...new Set(before.map((key) => key.split(" ")[0]))].sort(), ["thread-acts", "thread-messages", "thread-readers", "thread-reads", "thread-resolved"]);
   assert.deepEqual(threadRows(gone).length, before.length);
   await gone.hers.forget();
   await gone.hers.forget();
   assert.deepEqual([threadRows(gone), threadRows(kept)], [[], before]);
+});
+
+void it("shared-page#acceptance-unread-each: a comment one person has read is still new to the other, also after a restart", async () => {
+  const { session, hers, his } = await lines();
+  await his.add("0", "b1", "From before Ann came");
+  const mine = await threadsAt(session, ann);
+  await mine.sees("b1", "t-0 1, new 0");
+  const cat = await personAt(server, "Cat");
+  const cats = await threadsAt(session, cat);
+  await his.add("1", "b1", "New to both");
+  await his.reply("2", "t-1", "And this");
+  await Promise.all([mine, cats].map((one) => one.sees("b1", "t-0 1, new 0", "t-1 2, new 2")));
+  assert.deepEqual(await mine.read("t-1", "m-1"), { ok: true });
+  await mine.sees("b1", "t-0 1, new 0", "t-1 2, new 1");
+  assert.deepEqual(await mine.read("t-1", "m-2"), { ok: true });
+  assert.deepEqual(await mine.read("t-1", "m-1"), { ok: true }); // Late, and nothing goes back.
+  await mine.sees("b1", "t-0 1, new 0", "t-1 2, new 0");
+  assert.deepEqual(cats.shown("b1"), ["t-0 1, new 0", "t-1 2, new 2"]);
+  // Whoever answers has read what they answer, and their own words are not new to them.
+  await hers.reply("3", "t-1", "Fine");
+  await cats.sees("b1", "t-0 1, new 0", "t-1 3, new 3");
+  await mine.sees("b1", "t-0 1, new 0", "t-1 3, new 0");
+  server = await server.restart(context);
+  await (await threadsAt(session, ann)).sees("b1", "t-0 1, new 0", "t-1 3, new 0");
+  await (await threadsAt(session, cat)).sees("b1", "t-0 1, new 0", "t-1 3, new 3");
+});
+
+void it("rule: a thread one person resolves or reopens is so for the other at once, once for each act, and after a restart; a reply opens it again", async () => {
+  const { session, hers, his } = await lines();
+  const [mine, bobs] = [await threadsAt(session, ann), await threadsAt(session, bob)];
+  await hers.add("1", "b1", "One");
+  await hers.add("2", "b1", "Two");
+  assert.deepEqual(await bobs.resolve("r1", "t-1"), { ok: true });
+  await mine.sees("b1", "t-1 1, new 0, resolved", "t-2 1, new 0");
+  assert.deepEqual(await mine.reopen("r2", "t-1"), { ok: true });
+  await bobs.sees("b1", "t-1 1, new 1", "t-2 1, new 1");
+  // Its answer was lost, so Bob's page sends it again: what Ann did since stays.
+  assert.deepEqual(await bobs.resolve("r1", "t-1"), { ok: true });
+  assert.deepEqual(await bobs.resolve("r3", "t-2"), { ok: true });
+  await mine.sees("b1", "t-1 1, new 0", "t-2 1, new 0, resolved");
+  assert.deepEqual(((await his.about("t-1")) as { others: unknown[] }).others, []);
+  server = await server.restart(context);
+  const again = await threadsAt(session, ann);
+  await again.sees("b1", "t-1 1, new 0", "t-2 1, new 0, resolved");
+  await (await on(session, bob)).reply("4", "t-2", "Not yet");
+  await again.sees("b1", "t-1 1, new 0", "t-2 2, new 1");
+});
+
+void it("rule: resolving and reopening need the right to write and the page that has the surface; reading needs neither; a stranger gets nothing", async () => {
+  const { session, hers } = await lines();
+  const { pi } = await thingsStore(server.host, context);
+  const vic = await person(server, { name: "Vic", in: [pi], role: "viewer" }, context);
+  const [mine, vics] = [await threadsAt(session, ann), await threadsAt(session, vic)];
+  await hers.add("1", "b1", "One");
+  await vics.sees("b1", "t-1 1, new 1");
+  const rows = () => [...storedRows(server.dataDir, session).keys()].filter((key) => key.startsWith("thread-")).sort();
+  const before = rows();
+  const codeOf = async (told: ReturnType<typeof mine.resolve>) => { const answer = await told; return answer.ok ? "saved" : answer.code; };
+  await opened(await server.client(vic, context), session, "a page");
+  await opened(await server.client(ann, context), session, "newer");
+  for (const does of ["resolve", "reopen"] as const) {
+    assert.equal(await codeOf(vics[does]("v", "t-1")), "denied");
+    assert.equal(await codeOf(mine[does]("a", "t-1", "a page")), "elsewhere");
+    assert.equal(await codeOf(mine[does]("a", "t-1", "never opened")), "elsewhere");
+    assert.equal(await codeOf(mine[does]("a", "nowhere", "newer")), "gone");
+  }
+  assert.deepEqual([rows(), mine.shown("b1")], [before, ["t-1 1, new 0"]]);
+  assert.deepEqual(await vics.read("t-1", "m-1"), { ok: true });
+  await vics.sees("b1", "t-1 1, new 0");
+  assert.equal(await codeOf(mine.resolve("a", "t-1", "newer")), "saved");
+  const sam = await person(server, { name: "Sam" }, context);
+  await assert.rejects((await server.client(sam, context)).get(SurfaceThreads, { session }, context), /access/);
 });
