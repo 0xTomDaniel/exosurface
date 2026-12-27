@@ -37,12 +37,12 @@ interface Saved {
   readonly session: SessionId;
   readonly reads?: (surface: Surface) => readonly { readonly ref: string; readonly slot: string }[];
 }
-/** The caller of `ctx` is the author. Each answer that is not `ok` changed nothing, `alongside` included. */
+/** The caller of `ctx` is the author. Each answer that is not `ok` changed nothing, `alongside` included; what that throws reaches the caller as it is. */
 export interface Surfaces<Rows> {
   /** Takes every edit with `alongside`, in one save, or none of it. The same author and id are taken once. */
   operate(asked: Asked, mayEdit: MayNow, ctx: ServerCtx, alongside?: Alongside<Rows>): Promise<Taken | SurfaceRefusal>;
-  /** Records one version of the surface now, or names the one it has. */
-  finish(asked: Pick<Asked, "session" | "id" | "page">, mayEdit: MayNow, ctx: ServerCtx): Promise<(Taken & { version: string | null }) | SurfaceRefusal>;
+  /** Records one version of the surface now, or names the one it has, with `alongside` in the same save. The same author and id are taken once. */
+  finish(asked: Pick<Asked, "session" | "id" | "page">, mayEdit: MayNow, ctx: ServerCtx, alongside?: Alongside<Rows>): Promise<(Taken & { version: string | null }) | SurfaceRefusal>;
   /**
    * Saves rows of the caller's own for someone who `may` when the save begins and when it ends: no operation, no revision.
    * `write` may run more than once and only its last run is saved. What it or `reads` throws reaches the caller as it is,
@@ -133,6 +133,7 @@ export function serveSurfaces<Rows>(host: ServerHost, rowsOf: (self: RowsSelf) =
       if (author === undefined) return await refusal("denied", "Only a person or Exo writes on a surface. Nothing was changed.");
       return await use(author);
     } catch (error) {
+      if (error instanceof Thrown) throw error.error;
       if (error instanceof Answered) return error.outcome as T;
       if (error instanceof Misasked) return await refusal("invalid", `${error.message} Nothing was changed.`);
       if (error instanceof Elsewhere) return await refusal("elsewhere", `${error.message} Nothing was changed.`);
@@ -147,6 +148,8 @@ export function serveSurfaces<Rows>(host: ServerHost, rowsOf: (self: RowsSelf) =
     }
   };
   const now = () => new Date().toISOString();
+  const wrapped = (alongside: Alongside<Rows> | undefined): Alongside<Rows> | undefined =>
+    alongside && ((tx, rows, made) => callers(() => alongside(tx, rows, made)));
 
   const surfaces: Surfaces<Rows> = {
     operate: async ({ session, page, ...asked }, mayEdit, ctx, alongside) => {
@@ -158,38 +161,33 @@ export function serveSurfaces<Rows>(host: ServerHost, rowsOf: (self: RowsSelf) =
           const { outcome: foreseen, asks, sets } = await store.foresee(session, operation, ctx);
           if (!foreseen.ok || foreseen.save === null) return foreseen;
           // The words an act changes or judges by are read in the same save as it.
-          return together([...asks, ...alsoRead], [...writes, ...sets], ctx, (texts) => store.take(session, operation, texts, { sets, mayEdit, page: from, alongside }, ctx));
+          return together([...asks, ...alsoRead], [...writes, ...sets], ctx, (texts) => store.take(session, operation, texts, { sets, mayEdit, page: from, alongside: wrapped(alongside) }, ctx));
         });
       });
       return outcome.ok ? { ok: true, revision: outcome.revision, repeated: outcome.repeated } : outcome;
     },
-    finish: async ({ session, id, page }, mayEdit, ctx) => {
+    finish: async ({ session, id, page }, mayEdit, ctx, alongside) => {
       const outcome = await answering(session, ctx, async (author) => {
         const from = pageOf(ctx.principal, session, page);
         return untilTaken(TRIES, async (alsoRead) => {
           const done = { id, author, time: now() };
           const { outcome: foreseen, asks } = await store.foreseeFinish(session, done, ctx);
           if (!foreseen.ok || foreseen.save === null) return foreseen;
-          return together([...asks, ...alsoRead], [], ctx, (texts) => store.finish(session, done, texts, { mayEdit, page: from }, ctx));
+          return together([...asks, ...alsoRead], [], ctx, (texts) => store.finish(session, done, texts, { mayEdit, page: from, alongside: wrapped(alongside) }, ctx));
         });
       });
       return outcome.ok ? { ok: true, revision: outcome.revision, repeated: outcome.repeated, version: outcome.version } : outcome;
     },
-    save: async ({ session, reads }, may, ctx, write) => {
-      try {
-        return await answering(session, ctx, async () => {
-          const looked = reads === undefined ? [] : await store.read(session, ctx).then((surface) => callers(() => reads(surface)));
-          const named = looked.map(({ ref, slot }) => ({ session, ref, slot }));
-          return untilTaken(TRIES, async (alsoRead) => ({
-            ok: true as const,
-            value: await together([...named, ...alsoRead], [], ctx, (texts) =>
-              store.save(session, may, texts, (tx, rows, seen) => callers(() => write(tx, rows, seen)), ctx)),
-          }));
-        });
-      } catch (error) {
-        throw error instanceof Thrown ? error.error : error;
-      }
-    },
+    save: async ({ session, reads }, may, ctx, write) =>
+      answering(session, ctx, async () => {
+        const looked = reads === undefined ? [] : await store.read(session, ctx).then((surface) => callers(() => reads(surface)));
+        const named = looked.map(({ ref, slot }) => ({ session, ref, slot }));
+        return untilTaken(TRIES, async (alsoRead) => ({
+          ok: true as const,
+          value: await together([...named, ...alsoRead], [], ctx, (texts) =>
+            store.save(session, may, texts, (tx, rows, seen) => callers(() => write(tx, rows, seen)), ctx)),
+        }));
+      }),
   };
 
   type Admitting = Pick<ServerSelf, "get" | "derive">;

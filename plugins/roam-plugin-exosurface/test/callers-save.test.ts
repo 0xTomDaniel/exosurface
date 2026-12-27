@@ -15,6 +15,7 @@ import { type RowsSelf, storeObject } from "../surface-store.ts";
 import { serveSurfaces, type Surfaces } from "../surfaces.ts";
 import { callout, insert, plain } from "./every-kind.ts";
 import { heldUpAt, serverOf } from "./own-part.ts";
+import { rowsIn } from "./stored.ts";
 
 const Notes = surfacesPlugin.table("test-notes", { version: 1, columns: { session: SessionId, id: str(), note: str() }, key: ["session", "id"] });
 /** What others may read of them, live. */
@@ -188,4 +189,40 @@ void it("rule: when a text goes between an operation's first ruling and its save
   const { blocks } = await ann.read();
   assert.deepEqual(blocks.find(({ ref }) => ref === "c")?.slots, ["", "title"]);
   assert.deepEqual([await (await ann.text("c", "title")).words(), await (await ann.text("b1")).words()], ["", "1"]);
+});
+
+void it("rule: a finish saves the caller's rows with it, told the version it names, and only once; that version reads back as recorded after the surface moved on", async () => {
+  const told: object[] = [];
+  const done = (id: string) => surfaces.finish({ session, id, page: "a page" }, YES, ann.ctx, (tx, rows, made) => { told.push(made); rows.put(tx, session, id, `${id}: ${String(made.version)}`); });
+  const first = await done("f1");
+  assert.ok(first.ok && first.version !== null);
+  const version = await ann.version(first.version);
+  assert.deepEqual(await done("f1"), { ...first, repeated: true });
+  // Another finish of the same revision names the version there is.
+  assert.deepEqual(await done("f2"), first);
+  assert.ok((await ann.act({ do: "text", ref: "b1", old: "one", new: "moved on" }, insert("c", callout, { "": "no final form yet", title: "" }))).ok);
+  assert.deepEqual(await done("f3"), { ok: true, revision: 2, repeated: false, version: null });
+  assert.deepEqual(told, [{ version: first.version, revision: 1 }, { version: first.version, revision: 1 }, { version: null, revision: 2 }]);
+  assert.deepEqual(await notes(), [`f1: ${first.version}`, `f2: ${first.version}`, "f3: null"]);
+  assert.deepEqual(await ann.version(first.version), version);
+  assert.match(JSON.stringify(version), /"text":"one"/);
+});
+
+void it("rule: when the caller's rows of an operation or a finish throw, their error is told as it is, nothing of either is kept, and the same id goes through when sent again", async () => {
+  const edits = [{ do: "text", ref: "b1", old: "one", new: "1" }] as const;
+  const acts = [
+    (alongside: Parameters<typeof surfaces.finish>[3]) => surfaces.finish({ session, id: "f", page: "a page" }, YES, ann.ctx, alongside),
+    (alongside: Parameters<typeof surfaces.finish>[3]) => surfaces.operate({ session, id: "o", page: "a page", seen: 1, edits }, YES, ann.ctx, alongside),
+  ];
+  for (const [n, act] of acts.entries()) {
+    const before = rowsIn(its.kind.world.path, session);
+    for (const error of [new Error("no such act"), invalid("args", "not a row")])
+      await assert.rejects(act((tx, rows) => { rows.put(tx, session, "n", "lost"); throw error; }), (got) => got === error);
+    assert.deepEqual([...rowsIn(its.kind.world.path, session)].filter(([key]) => !key.startsWith("words-")), [...before].filter(([key]) => !key.startsWith("words-")));
+    assert.equal(await (await ann.text("b1")).words(), "one");
+    const told: object[] = [];
+    const again = await act((tx, rows, made) => { told.push(made); rows.put(tx, session, String(n), String(n)); });
+    assert.deepEqual([again.ok && !again.repeated, told], [true, [n === 0 ? { version: "v1", revision: 1 } : { version: null, revision: 2 }]]);
+  }
+  assert.deepEqual(await notes(), ["0", "1"]);
 });
