@@ -86,7 +86,7 @@ void it("takes two comments sent before the first answer to Exo in order, once e
   const turns = turnsOf(model);
   // Four would be one sent twice, or a correction for the words after a reply.
   assert.deepEqual(turns.map((words) => dataIn(words, "surface-act")), [
-    { kind: "comment", ref: "budget", thread: "t-budget" }, { kind: "comment", ref: "itinerary", thread: "t-days" }, { kind: "comment", ref: "budget", thread: "t-budget" },
+    { act: "one", kind: "comment", ref: "budget", thread: "t-budget" }, { act: "two", kind: "comment", ref: "itinerary", thread: "t-days" }, { act: "three", kind: "comment", ref: "budget", thread: "t-budget" },
   ]);
   for (const words of turns) {
     assert.match((dataIn(words, "surface-start") as { answer: string }).answer, /sees only the surface.*end the turn without any words/);
@@ -139,9 +139,9 @@ void it("tells a reply on a joined line with the line its words went to at last,
   assert.deepEqual(await say("three", { thread: "t-days" }), { ok: true });
   await answers(3);
   const [, joined = "", gone = ""] = turnsOf(model);
-  assert.deepEqual(dataIn(joined, "surface-act"), { kind: "comment", ref: "budget", thread: "t-days" });
+  assert.deepEqual(dataIn(joined, "surface-act"), { act: "two", kind: "comment", ref: "budget", thread: "t-days" });
   assert.deepEqual(sectionsIn(joined), [["costs", "costs", "budget", "go"]]);
-  assert.deepEqual(dataIn(gone, "surface-act"), { kind: "comment", ref: null, thread: "t-days" });
+  assert.deepEqual(dataIn(gone, "surface-act"), { act: "three", kind: "comment", ref: null, thread: "t-days" });
   assert.deepEqual(sectionsIn(gone), []);
   assert.deepEqual((await kept()).messages.filter((line) => line.includes("Exo")), Array(3).fill("t-days on itinerary, Exo: About t-days"));
   assert.deepEqual(server.errors, []);

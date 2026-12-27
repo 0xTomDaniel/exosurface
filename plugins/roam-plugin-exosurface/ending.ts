@@ -211,21 +211,22 @@ async function roundOf(api: HookApi, context: Context): Promise<{ round?: number
 }
 
 /**
- * The round a tool is called in, and the act its changes name. An operation names one act, and a round can answer several:
- * the first, since it stays the same however the round goes on, so every change of a round names the same one. The others are
- * found by the round, which each operation names too.
+ * The round a tool is called in, and the acts it answers so far. A change names one of them: `cause`, the first, unless Exo
+ * says which; the first stays the same however the round goes on.
  */
-export async function roundIn(api: ToolExecutionApi, context: Context): Promise<{ readonly round: number; readonly cause?: CauseId } | undefined> {
+export async function roundIn(api: ToolExecutionApi, context: Context): Promise<{ readonly round: number; readonly cause?: CauseId; readonly causes: CauseId[] } | undefined> {
   const { conversationId } = api;
   const round = (await api.snapshot(LiveDoc, conversationId, context))?.run?.first;
   if (round === undefined) return undefined;
   const pageAt = (next: Entries["next"]) =>
     api.commit((tx) => tx.scanEntries({ conversationId, minEntryId: round, order: "ascending" }, 100, next), context);
+  const causes: CauseId[] = [];
   for await (const entry of entriesOf(pageAt)) {
     const cause = causeOf(entry);
-    if (cause !== undefined) return { round, cause };
+    if (cause !== undefined) causes.push(cause);
   }
-  return { round };
+  const [cause] = causes;
+  return { round, ...(cause !== undefined && { cause }), causes };
 }
 
 /** Pi Roam places a hook's words, and nobody else's, as a `UserEntry`. */

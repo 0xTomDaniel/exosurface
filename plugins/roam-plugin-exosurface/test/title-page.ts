@@ -49,7 +49,7 @@ export const titleOn = ({ browser }: Pick<ReturnType<typeof handsOn>, "browser">
 export async function openTitled(blocks: readonly Insert[], viewport: Viewport) {
   const plugins = await editable();
   try {
-    const web = join(plugins.folder, "roam-plugin-exosurface/web.tsx"), code = await readFile(web, "utf8");
+    const web = join(plugins.folder, "roam-plugin-exosurface/surface-screen.tsx"), code = await readFile(web, "utf8");
     assert.ok(code.includes(`"./surface-view.tsx"`));
     await writeFile(web, code.replace(`"./surface-view.tsx"`, `"./test/title-host.tsx"`));
     const surface = await openSurface(blocks, viewport, plugins.folder);

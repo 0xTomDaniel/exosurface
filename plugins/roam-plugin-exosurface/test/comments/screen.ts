@@ -117,7 +117,7 @@ export async function screenOf(server: TestServer, who: Person, session: Session
       await wait(`document.activeElement === ${line}`);
     },
     /** Presses the button that the block `ref` is; its drawing may be in shadow roots. */
-    pressBlock: (ref: string) => mouse(`(() => { const all = (node) => [...(node?.shadowRoot?.children ?? []), ...(node?.children ?? [])].flatMap((one) => [one, ...all(one)]); return all(document.querySelector('.b[data-id="${ref}"] .viz')).find((one) => one.matches("button")); })()`),
+    pressBlock: (ref: string) => mouse(`(() => { const all = (node) => [...(node?.shadowRoot?.children ?? []), ...(node?.children ?? [])].flatMap((one) => [one, ...all(one)]); return all(document.querySelector('.b[data-id="${ref}"]')).find((one) => one.matches("button") && !one.closest(".marks")); })()`),
     /** Comments on the line the cursor is in: while its words are on their way the button may still have the name of before. */
     commentHere: () => mouse(`document.activeElement?.closest(".b")?.querySelector(".marks .cm")`),
     /** Keeps back all that the page sends, as a connection that hangs does, until `release` or a reload. */

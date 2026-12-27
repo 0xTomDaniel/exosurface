@@ -7,6 +7,7 @@ import { type TestServer, within } from "@earendil-works/pi-roam/v1/testing";
 import { SurfaceDocument } from "../document-contract.ts";
 import type { BlockBody } from "../editor/blocks.ts";
 import { callout, everyKind, insert, type Insert, plain, table } from "./every-kind.ts";
+import { inOrder, readBack } from "./read-back.ts";
 import { storedRows } from "./stored.ts";
 import { clientOf, exoOf, newSurface, personAt, startServer } from "./support.ts";
 
@@ -166,11 +167,13 @@ void it("rule: a surface far past the older page's limits is inserted, changed, 
   const edits = [...table("t"), ...rows, ...nested, long];
   assert.deepEqual(await exo.act(...edits), { ok: true, revision: 1, repeated: false });
   assert.deepEqual(await exo.act({ do: "text", ref: "n29", old: "level 29", new: "the deepest" }, { do: "move", ref: "long", parent: "n29", before: null }), { ok: true, revision: 2, repeated: false });
-  // A table has no final form in a version yet (#424), so the change is finished without one.
-  assert.deepEqual(await exo.finish("done"), { ok: true, revision: 2, repeated: false, version: null });
+  const finished = await exo.finish("done");
+  assert.ok(finished.ok && finished.version !== null);
   server = await server.restart(context);
   const want = edits.map((edit) => (edit.block.ref === "n29" ? { ...edit, words: { "": "the deepest" } } : edit === long ? { ...edit, parent: "n29" } : edit));
-  assert.deepEqual(await whole(await clientOf(server, ann, surface)), asked({ kind: "exo", session: surface }, want));
+  const mine = await clientOf(server, ann, surface);
+  assert.deepEqual(await whole(mine), asked({ kind: "exo", session: surface }, want));
+  assert.deepEqual(readBack((await mine.version(finished.version)) as { messages: unknown[] }), inOrder((await mine.read()).blocks));
 });
 
 void it("rule: plain lines past the older page's size, count and letters in one call also get their version, whole", async () => {
@@ -180,7 +183,7 @@ void it("rule: plain lines past the older page's size, count and letters in one 
   const finished = await exo.finish("done");
   assert.ok(finished.ok && finished.version !== null);
   server = await server.restart(context);
-  const { messages } = (await (await clientOf(server, ann, surface)).version(finished.version)) as { messages: { updateComponents?: { components: { id: string; text?: string }[] } }[] };
-  const kept = messages.flatMap(({ updateComponents }) => updateComponents?.components ?? []).filter(({ id }) => id !== "root");
-  assert.deepEqual(kept.map(({ id, text }) => [id, text]), lines.map(({ block, words }) => [block.ref, words[""]]));
+  const mine = await clientOf(server, ann, surface);
+  assert.deepEqual(readBack((await mine.version(finished.version)) as { messages: unknown[] }), inOrder((await mine.read()).blocks));
+  assert.deepEqual((await mine.read()).blocks.map(({ ref, words }) => [ref, words[""]]), lines.map(({ block, words }) => [block.ref, words[""]]));
 });

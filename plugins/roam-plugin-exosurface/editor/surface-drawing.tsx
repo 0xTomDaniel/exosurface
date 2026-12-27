@@ -383,13 +383,13 @@ function TypedField({ of, field }: { readonly of: Ref; readonly field: NonNullab
   return <div className="exo-canvas exo-words"><div data-words={of} ref={place} /></div>;
 }
 type FieldHeld = ViewProps<{ readonly label?: string; readonly value?: string | number }>;
-const numberOf = ({ metadata }: FieldHeld) => extended(metadata, "exosurface_number") as { readonly unit: string; readonly as?: string; readonly value?: null } | undefined;
+const numberOf = ({ metadata }: FieldHeld) => extended(metadata, "exosurface_number") as { readonly unit: string; readonly as?: string; readonly unset?: true } | undefined;
 const isTime = ({ metadata }: FieldHeld) => extended(metadata, "exosurface_time") === true;
 /** A value that is only to be read. */
 function ReadValue(held: FieldHeld) {
   const { props: { label = "", value = "" } } = held;
   const number = numberOf(held);
-  const shown = number?.value === null ? "" : number && value !== "" ? money({ ...number, value: Number(value) }) : String(value);
+  const shown = number?.unset ? "" : number && value !== "" ? money({ ...number, value: Number(value) }) : String(value);
   return <div className="read"><span className="note">{label}</span> <span>{shown}</span></div>;
 }
 function ValueView(held: FieldHeld) {
@@ -415,7 +415,7 @@ function SliderView(held: SliderHeld) {
   const [hand, setHand] = useState<number>();
   const input = useRef<HTMLInputElement>(null);
   const byKey = useRef(false);
-  const { unit, as, value: unset } = numberOf(held) ?? { unit: "" };
+  const { unit, as, unset } = numberOf(held) ?? { unit: "" };
   const said = hand !== undefined ? money({ value: hand, unit }) : unset === null ? "" : money({ value, unit, ...(as !== undefined && { as }) });
   useLine({ type: "slider" });
   const leave = () => {

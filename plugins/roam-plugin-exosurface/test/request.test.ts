@@ -69,7 +69,7 @@ void it("starts one turn for a request with no block, however often it is delive
   assert.deepEqual(more, []);
   assert.ok(first.includes(`<sender kind="person" person="${ann.person}"`), first);
   assert.ok(first.includes("Plan <a trip> to Rome"), first);
-  assert.deepEqual([first, second].map(actIn), [{ kind: "request", ref: null }, { kind: "request", ref: "answer1" }]);
+  assert.deepEqual([first, second].map(actIn), [{ act: "one", kind: "request", ref: null }, { act: "two", kind: "request", ref: "answer1" }]);
   assert.deepEqual(server.errors, []);
 });
 
@@ -118,7 +118,7 @@ void it("shared-page#acceptance-ask-on-page: a request about the whole surface s
   assert.deepEqual(await request({ cause: "two", page: "a page", text: "Say more", ref: "asked" }, context), { ok: true });
   const [first = "", second = "", ...more] = await answered(page, "lunch", "asked", "tea", "answer1", "answer2");
   assert.deepEqual(more, []);
-  assert.deepEqual([first, second].map(actIn), [{ kind: "request", ref: null }, { kind: "request", ref: "asked" }]);
+  assert.deepEqual([first, second].map(actIn), [{ act: "one", kind: "request", ref: null }, { act: "two", kind: "request", ref: "asked" }]);
   assert.deepEqual(dataIn(first, "surface-line"), { ref: "asked" });
   assert.ok(first.includes("Plan <a trip> to Rome"), first);
   assert.deepEqual((dataIn(first, "surface-changes") as { changes: { ref: string }[] }).changes.map(({ ref }) => ref), ["lunch"]);

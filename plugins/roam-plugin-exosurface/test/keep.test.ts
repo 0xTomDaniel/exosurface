@@ -200,6 +200,27 @@ void it("rule: undo of a value, a Keep and a priority leaves words typed since; 
   assert.deepEqual(await shown(again.mine), ["sum Night Taxi", "b1 Pack bags"]);
 });
 
+void it("rule: a priority set while someone types in that line is there after a restart, and so are all the typed words", async () => {
+  const { surface, mine, his } = await surfaceWith(line("b1", "bags"));
+  const typed = await (await his.text("b1")).typist();
+  let [sent, isSet] = [0, false];
+  const going = (async () => {
+    for (let after = 0; after < 3; sent++) {
+      assert.deepEqual(await typed.type("x"), { kind: "applied" });
+      if (isSet) after++;
+    }
+  })();
+  while (sent < 3) await Promise.race([going, new Promise((done) => setImmediate(done))]);
+  const outcome = await mine.act(priority("b1", "high"));
+  isSet = true;
+  await going;
+  assert.ok(outcome.ok);
+  server = await server.restart(context);
+  const again = await all(surface);
+  assert.deepEqual(await shown(again.mine), [`b1 ${"x".repeat(sent)}bags`]);
+  assert.equal((await again.mine.read()).blocks[0]?.priority, "high");
+});
+
 void it("rule: a person adds a column of words to a table of three rows, someone fills a cell, the column is dropped and that is undone after a restart: the cell's words are back", async () => {
   const { surface, mine, his } = await surfaceWith(...table("t"));
   const { value: before } = (await mine.read()).blocks[0] ?? {};

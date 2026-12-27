@@ -7,7 +7,7 @@ import { contextOf, sectionOf } from "../roam-page-code/built/live-sections.js";
 import { SurfaceActs } from "./contract.ts";
 import { type Asked, type Dispatch, dispatchesOf, pressText, withData } from "./dispatch.ts";
 import type { CauseId } from "./editor/exo-on-surface.ts";
-import { changeEdits, found, insertEdits, reading, threadWritten } from "./exo-form.ts";
+import { changeEdits, found, insertEdits, moveEdits, reading, removeEdits, threadWritten, valueEdits } from "./exo-form.ts";
 import { changesOf, knownOf, withChanges } from "./finished.ts";
 import { isUnanswered, letIn, mayLive } from "./access.ts";
 import { openPagesOf } from "./open-page.ts";
@@ -70,17 +70,23 @@ export function serveActs(host: ServerHost): Pick<Surfaces<unknown>, "forget"> {
     ({ session }, caller, _admitted, self) => {
       const mayRead = mayLive(self, session, caller, "read");
       const mayEdit = mayLive(self, session, caller, "edit");
-      type Draw = Pick<Parameters<typeof surfaces.operate>[0], "id" | "seen" | "edits"> & { readonly round: number; readonly cause: CauseId | undefined };
-      const draw = async ({ cause, ...operation }: Draw, ctx: Parameters<typeof surfaces.operate>[2]) => {
+      interface Draw<Asked> { readonly id: string; readonly round: number; readonly cause?: CauseId | undefined; readonly causes?: readonly CauseId[] | undefined; readonly asked: Asked }
+      const draw = async <Asked extends { readonly revision: number; readonly answers?: string | undefined }>(
+        { id, round, cause: first, causes, asked }: Draw<Asked>, editsOf: (asked: Asked) => SurfaceEdit[], ctx: Parameters<typeof surfaces.operate>[2],
+      ) => {
         if (caller.kind !== "worker") throw forbidden("exosurface: only the session's Exo draws this way");
+        const cause = actNamed(asked.answers, first, causes);
+        const operation = { id, round, seen: asked.revision, edits: editsOf(asked) };
         const told = await surfaces.operate({ session, ...operation, ...(cause !== undefined && { cause }) }, () => mayEdit.value, ctx,
           async (tx, { dispatches, known, turns }, { revision }) => {
+            if (cause !== undefined) await dispatches.stillOn(tx, session, cause);
             known.know(tx, session, editedBy(operation.edits), revision);
             if (cause !== undefined) dispatches.drew(tx, session, cause);
             await turns.drew(tx, session, operation.round);
           });
         if (!told.ok) throw invalid("args", told.say);
-        return { revision: told.revision };
+        // What someone else changed in between Exo has not read: it goes on from what it saw, and its own changes never count against it.
+        return { revision: told.revision === asked.revision + 1 ? told.revision : asked.revision };
       };
       type SaveCtx = Parameters<typeof surfaces.save>[2];
       /** Keeps what Exo's worker tells of its turn. It changes nothing on the surface: an Exo that may only read it loses no words. */
@@ -186,7 +192,7 @@ export function serveActs(host: ServerHost): Pick<Surfaces<unknown>, "forget"> {
             }
             const done = onLine === undefined
               ? await finish((tx, rows, _made, inSave) => beside(tx, rows, () => ask(inSave, tx, rows)))
-              : await putLine(onLine, { cause: act.cause, page, at }, ctx, (tx, rows) => beside(tx, rows, () => Promise.resolve({ ref: null, text: withData(onLine.text, "surface-line", { ref: onLine.line.ref }) })));
+              : await putLine(onLine, { cause: act.cause, page, at }, ctx, (tx, rows) => beside(tx, rows, () => Promise.resolve({ ref: null, said: onLine.text, text: withData(onLine.text, "surface-line", { ref: onLine.line.ref }) })));
             if (done.ok) return { ok: true };
             if (done.code === "elsewhere") throw new Elsewhere();
             return refused(done);
@@ -228,7 +234,7 @@ export function serveActs(host: ServerHost): Pick<Surfaces<unknown>, "forget"> {
               ask: async (now) => {
                 if (text.trim() === "") throw new NoAct("The request is empty. Nothing was sent.");
                 if (ref !== null && !(await now.surface()).blocks.has(ref)) throw new NoAct("This block is no longer on the surface. Nothing was sent.");
-                return { ref, text };
+                return { ref, text, said: text };
               },
             };
             if (line === undefined) return keepWith(act, before, asks, ctx);
@@ -265,7 +271,7 @@ export function serveActs(host: ServerHost): Pick<Surfaces<unknown>, "forget"> {
                   // Thrown out of the save, so that the act for Exo is not kept either.
                   if (!taken.ok) throw new NoAct(taken.say);
                 }
-                return { ref, thread: on.thread, ...(isAgain && { again: text }), text: withData(text, "surface-thread", threadWritten(about?.thread.messages.filter((one) => one !== there) ?? [], others)) };
+                return { ref, thread: on.thread, said: text, ...(isAgain && { again: text }), text: withData(text, "surface-thread", threadWritten(about?.thread.messages.filter((one) => one !== there) ?? [], others)) };
               },
             }, ctx);
           }),
@@ -281,11 +287,15 @@ export function serveActs(host: ServerHost): Pick<Surfaces<unknown>, "forget"> {
           const { revision, matches } = answered(await surfaces.search({ session, words }, () => mayRead.value, ctx));
           return found(revision, matches);
         },
-        insert: ({ id, round, cause, asked }, ctx) => draw({ id, round, cause, seen: asked.revision, edits: insertEdits(asked) }, ctx),
-        change: ({ id, round, cause, asked }, ctx) => draw({ id, round, cause, seen: asked.revision, edits: changeEdits(asked) }, ctx),
-        reply: async ({ id, round, asked: { thread, text } }, ctx) => {
+        insert: (change, ctx) => draw(change, insertEdits, ctx),
+        change: (change, ctx) => draw(change, changeEdits, ctx),
+        remove: (change, ctx) => draw(change, removeEdits, ctx),
+        move: (change, ctx) => draw(change, moveEdits, ctx),
+        value: (change, ctx) => draw(change, valueEdits, ctx),
+        reply: async ({ id, round, cause, asked: { thread, text } }, ctx) => {
           if (caller.kind !== "worker") throw forbidden("exosurface: only the session's Exo replies this way");
           const told = await surfaces.save({ session }, () => mayEdit.value, ctx, async (tx, { dispatches, threads, turns }, now) => {
+            if (cause !== undefined) await dispatches.stillOn(tx, session, cause);
             const taken = await threads.take(tx, session, { do: "reply", id, at: Date.now(), author: { kind: "exo", session }, thread, message: id, text }, now);
             if (!taken.ok) throw invalid("args", taken.say);
             await turns.replied(tx, session, round, thread, (cause) => dispatches.actOf(tx, session, cause));
@@ -308,6 +318,12 @@ export function serveActs(host: ServerHost): Pick<Surfaces<unknown>, "forget"> {
     },
   );
   return surfaces;
+}
+
+/** The act a change is for: the one Exo names, which must be of its round, else the round's first. */
+function actNamed(named: string | undefined, first: CauseId | undefined, causes: readonly CauseId[] = []): CauseId | undefined {
+  if (named === undefined || causes.includes(named)) return named ?? first;
+  throw invalid("args", `Nothing was changed: ${JSON.stringify(named)} is no act of this turn. \`answers\` is the \`act\` in a \`surface-act\` of this turn${causes.length === 0 ? ", which has none: leave it out" : `: ${causes.join(", ")}`}.`);
 }
 
 /** Nothing stands before the first heading. */

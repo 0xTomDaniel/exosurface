@@ -1,6 +1,9 @@
 # Exosurface CI: runs the same one deterministic gate the lanes run (owner ruling 2026-11-05, #105, #107).
 # No secrets, no model calls, no second test list: the gate steps are only scripts/check, which also names the parts
 # it runs in here, side by side (#499).
+# Once per content (#512): scripts/tested-content owns what a run's content is and which earlier green run of it
+# counts. Then gate and packaging run without their work and name that run, in the job's name, log and summary; without
+# one, or in any doubt, everything runs. No job is ever skipped: a skipped check looks the same whatever its reason.
 name: ci
 
 on:
@@ -34,7 +37,9 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     outputs:
-      parts: ${{ steps.parts.outputs.parts }}
+      parts: ${{ steps.content.outputs.parts || steps.parts.outputs.parts }}
+      taken: ${{ steps.content.outputs.taken }}
+      record: ${{ steps.content.outputs.record }}
     steps:
       # Exact pin: sha of release tag v7.0.1 (lightweight tag), runs.using node24.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -47,9 +52,43 @@ jobs:
           parts=$(plugins/bb-plugin-exosurface/scripts/check --parts)
           [[ -z $PART ]] || parts=$(jq -cn --arg part "$PART" '[$part]')
           echo "parts=$parts" | tee -a "$GITHUB_OUTPUT"
+      # Before any setup. No answer in time or an error leaves its outputs empty: everything runs. The token reads
+      # runs and artifacts because the repository is public; asking for actions: read would refuse branch.yml's call.
+      - id: content
+        continue-on-error: true
+        timeout-minutes: 1
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if taken=$(scripts/tested-content --taken); then
+            echo "Not run again: this content was tested green in $taken" | tee -a "$GITHUB_STEP_SUMMARY"
+            printf 'parts=["taken from %s"]\ntaken=%s\n' "${taken##*/}" "$taken" >> "$GITHUB_OUTPUT"
+          elif record=$(scripts/tested-content --record); then
+            echo "record=$record" | tee -a "$GITHUB_OUTPUT"
+          fi
+
+  # What the content leaves out, checked in every run, the short one too: the status files. The gate's own step, on the
+  # two tools it needs; full history: it reads each spec at its accepted commit.
+  specs:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+      - id: pins
+        run: echo "mise=$(tr -d '[:space:]' < mise-version)" >> "$GITHUB_OUTPUT"
+      - uses: jdx/mise-action@6be3c7ed4c21d4f76b208d351d95aac273ebb76d # v5.2.4
+        with:
+          version: ${{ steps.pins.outputs.mise }}
+          install_args: just python
+          cache: false
+      - run: just check-specs
 
   gate:
     needs: parts
+    outputs:
+      taken: ${{ steps.work.outputs.taken }}
     strategy:
       fail-fast: false
       matrix:
@@ -60,41 +99,84 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
+      # The job sees the content alone: a step that begins to read a status file finds none.
+      - run: scripts/tested-content --strip
       - uses: ./.github/actions/setup
+        if: needs.parts.outputs.taken == ''
+      # No `if` on a step that does the work: left out by mistake it would be green without a word.
       - name: canonical offline gate, one part
+        id: work
         env:
           PART: ${{ matrix.part }}
-        run: plugins/bb-plugin-exosurface/scripts/check --part "$PART"
+          TAKEN: ${{ needs.parts.outputs.taken }}
+        run: |
+          if [[ -z $TAKEN ]]; then
+            plugins/bb-plugin-exosurface/scripts/check --part "$PART"
+          else
+            echo "gate: not run again, taken from $TAKEN" | tee -a "$GITHUB_STEP_SUMMARY"
+            echo "taken=$TAKEN" >> "$GITHUB_OUTPUT"
+          fi
 
   packaging:
+    needs: parts
+    name: ${{ needs.parts.outputs.taken == '' && 'packaging' || format('packaging ({0})', fromJSON(needs.parts.outputs.parts)[0]) }}
+    outputs:
+      taken: ${{ steps.work.outputs.taken }}
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
+      # The job sees the content alone: a step that begins to read a status file finds none.
+      - run: scripts/tested-content --strip
       - uses: ./.github/actions/setup
+        if: needs.parts.outputs.taken == ''
       - name: owner and runtime build
-        run: timeout -k 10 600 ./scripts/build
+        env:
+          TAKEN: ${{ needs.parts.outputs.taken }}
+        run: '[[ -n $TAKEN ]] || timeout -k 10 600 ./scripts/build'
       # Native packaging with the pinned local bb-app 0.48.0 from the root lock; no login, no secret.
       # BB_DATA_DIR in runner temp so no state lands in the checkout.
       - name: native BB packaging
+        id: work
         working-directory: plugins/bb-plugin-exosurface
         env:
           BB_DATA_DIR: ${{ runner.temp }}/bb-data
-        run: timeout -k 10 300 pnpm exec bb plugin build
+          TAKEN: ${{ needs.parts.outputs.taken }}
+        run: |
+          if [[ -z $TAKEN ]]; then
+            timeout -k 10 300 pnpm exec bb plugin build
+          else
+            echo "packaging: not run again, taken from $TAKEN" | tee -a "$GITHUB_STEP_SUMMARY"
+            echo "taken=$TAKEN" >> "$GITHUB_OUTPUT"
+          fi
 
   # The one verdict: needs every other job (test/gate-parts.test.ts), and anything but success, a skip or no
-  # result too, is red.
+  # result too, is red. So is a gate or packaging job that says it took a run `parts` did not take, or the reverse,
+  # and a run that is not the one in the jobs' names. Its last act records the content of a green full run.
   check:
     if: always()
-    needs: [parts, gate, packaging]
+    needs: [parts, specs, gate, packaging]
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
-      - env:
+      - id: verdict
+        env:
           NEEDS: ${{ toJSON(needs) }}
-          RESULTS: ${{ join(needs.*.result, ' ') }}
         run: |
           echo "$NEEDS"
-          [[ $RESULTS =~ ^success(\ success)*$ ]]
+          jq -e '.parts.outputs as $of | ($of.taken // "") as $taken | ($of.parts | fromjson) as $parts
+            | all(.[]; .result == "success") and all(.gate, .packaging; (.outputs.taken // "") == $taken)
+            and if $taken == "" then $parts != [] and all($parts[]; startswith("taken") | not)
+              else $parts == ["taken from \($taken | split("/") | last)"] and ($of.record // "") == "" end' <<<"$NEEDS"
+          jq -r '.parts.outputs | select((.taken // "") == "") | "record=\(.record // "")"' <<<"$NEEDS" | tee -a "$GITHUB_OUTPUT" > "$RUNNER_TEMP/tested-content"
+      # The name is the record. A failed upload costs a later full run, not this verdict.
+      - if: steps.verdict.outputs.record != ''
+        continue-on-error: true
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ${{ steps.verdict.outputs.record }}
+          path: ${{ runner.temp }}/tested-content
+          retention-days: 30
+          overwrite: true

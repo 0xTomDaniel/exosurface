@@ -111,7 +111,7 @@ void test('a new surface is named from its first message by the namer\'s answer,
   } finally { view.unmount(); f.realtime.deliver = undefined; }
 });
 
-void test('acceptance-auto-name: the name shows in the title and the sidebar while Exo\'s first turn is still running, from the first message alone; it stays after the turn and a later send; the namer is asked once', async () => {
+void test('acceptance-auto-name: the name shows in the title and the sidebar while Exo\'s first turn is still running, from the first message alone; it stays after the turn and a later send; the namer is asked once', async t => {
   f.model.state.reply = 'Garden beds while working';
   const view = kit.renderSlot(required(app.navPanels.find(p => p.path === 'surface'), 'the surface panel'), { subPath: '' }, { rpc: f.rpc });
   const emit = inOrder(view); f.realtime.deliver = (channel, payload) => { void emit(channel, payload); };
@@ -132,6 +132,7 @@ void test('acceptance-auto-name: the name shows in the title and the sidebar whi
     const asked = f.model.requests.length, sent = boundaries(made);
 
     // Exo's turn is held (the fake Exo model answers a "hold:" message only on release): the name must come meanwhile.
+    t.after(() => { f.release(profile); }); // however this test ends, Exo's held turn does too
     fireEvent.change(required(input(), "Expected input() to be non-null"), { target: { value: 'hold: Help me plan raised garden beds' } });
     fireEvent.click(view.getByRole('button', { name: 'Send' }));
     await until('the title and the sidebar show the name while Exo\'s turn runs', () => title() === 'Garden beds while working' && entries()[1] === 'Garden beds while working');
@@ -157,7 +158,7 @@ void test('acceptance-auto-name: the name shows in the title and the sidebar whi
   } finally { view.unmount(); f.realtime.deliver = undefined; }
 });
 
-void test('acceptance-auto-name: an agent\'s or the system\'s message on a new surface before the person\'s first message names nothing and uses up nothing; the person\'s first message then names it while Exo\'s turn runs, once', async () => {
+void test('acceptance-auto-name: an agent\'s or the system\'s message on a new surface before the person\'s first message names nothing and uses up nothing; the person\'s first message then names it while Exo\'s turn runs, once', async t => {
   f.model.state.reply = 'Rose garden';
   const view = kit.renderSlot(required(app.navPanels.find(p => p.path === 'surface'), 'the surface panel'), { subPath: '' }, { rpc: f.rpc });
   const emit = inOrder(view); f.realtime.deliver = (channel, payload) => { void emit(channel, payload); };
@@ -190,6 +191,7 @@ void test('acceptance-auto-name: an agent\'s or the system\'s message on a new s
 
     // The person's first message names it, from that message, while Exo's turn is still running.
     const sent = boundaries(made);
+    t.after(() => { f.release(profile); }); // however this test ends, Exo's held turn does too
     fireEvent.change(required(input(), "Expected input() to be non-null"), { target: { value: 'hold: Plan a rose garden by the porch' } });
     fireEvent.click(view.getByRole('button', { name: 'Send' }));
     await until('the name while Exo\'s turn runs', () => title() === 'Rose garden' && entries()[1] === 'Rose garden');

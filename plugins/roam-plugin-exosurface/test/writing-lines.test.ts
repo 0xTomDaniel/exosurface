@@ -1,0 +1,332 @@
+// Lines made, split, joined, turned and reached by a press on a surface in Pi Roam, in real browsers: shared-page#acceptance-insert and #acceptance-new-page-here on our own page.
+import assert from "node:assert/strict";
+import { it } from "node:test";
+import { NARROW, openSurface, WIDE } from "../demo/surface-page.ts";
+import { insert, plain } from "./every-kind.ts";
+import { drawn, hold, line, same, saved, seen, skip, type Surface, until } from "./writing-live.ts";
+
+void it("Enter makes a line below or above, and the letters typed right after it stay in it", { skip }, async () => {
+  const surface = await openSurface([line("one", "first"), line("two", "last")]);
+  try {
+    const bob = await surface.another("Bob");
+    await surface.putCaret("one");
+    await surface.typeEach(" line");
+    await surface.press("Enter");
+    await surface.typeEach("second");
+    await surface.press("Enter");
+    await surface.typeEach("third");
+    const all = ["first line", "second", "third", "last"];
+    assert.deepEqual(await drawn(surface), all, "shown at once");
+    assert.match(await surface.caret(), /: third\|$/);
+    await until("the other person sees them", async () => same(await drawn(bob), all));
+    await until("they are saved", async () => same(await saved(surface), all));
+
+    // At the start of a line the new one is above, and the cursor stays with the words.
+    await surface.putCaret("two", 0);
+    await surface.press("Enter");
+    await surface.typeEach("the ");
+    await until("the empty line is above", async () => same(await saved(surface), ["first line", "second", "third", "", "the last"]));
+    assert.equal(await surface.caret(), "two: the |last");
+
+    // A press on the empty page below makes a last line, saved with its first letter.
+    for (const type of ["mousePressed", "mouseReleased"]) await surface.browser.call("Input.dispatchMouseEvent", { type, x: 600, y: 700, button: "left", clickCount: 1 });
+    assert.match(await surface.caret(), /^(?!nowhere|two).*: \|$/);
+    assert.equal((await saved(surface)).length, 5);
+    await surface.typeEach("bottom");
+    await until("the last line is saved", async () => same(await saved(surface), ["first line", "second", "third", "", "the last", "bottom"]));
+    assert.deepEqual(surface.errors(), []);
+  } finally {
+    await surface.close();
+  }
+});
+
+void it("Enter inside a line splits it and Backspace at a line's start joins it, with the letters typed right after", { skip }, async () => {
+  const surface = await openSurface([line("one", "Pack bags and shoes"), line("two", "last")]);
+  try {
+    const bob = await surface.another("Bob");
+    await surface.putCaret("one", 9);
+    await surface.typeEach("!");
+    await surface.press("Enter");
+    await surface.typeEach("Clean");
+    assert.deepEqual(await drawn(surface), ["Pack bags!", "Clean and shoes", "last"], "shown at once");
+    // Again in the line just made, back together, and typed on.
+    await surface.press("Enter");
+    await surface.typeEach("dogs");
+    assert.deepEqual(await drawn(surface), ["Pack bags!", "Clean", "dogs and shoes", "last"]);
+    for (let times = 0; times < 5; times++) await surface.press("Backspace");
+    await surface.typeEach(" hats");
+    const all = ["Pack bags!", "Clean hats and shoes", "last"];
+    assert.deepEqual(await drawn(surface), all);
+    await until("it is saved", async () => same(await saved(surface), all));
+    await until("the other person sees it", async () => same(await drawn(bob), all));
+    assert.match(await surface.caret(), /: Clean hats\| and shoes$/);
+
+    // Two lines whose words are long saved; then each goes on as any line.
+    await surface.putCaret("two", 0);
+    await surface.press("Backspace");
+    await surface.typeEach(" at ");
+    const joined = ["Pack bags!", "Clean hats and shoes at last"];
+    assert.deepEqual(await drawn(surface), joined);
+    await until("the joined line is saved", async () => same(await saved(surface), joined));
+    await bob.putCaret("one", 0);
+    await bob.typeEach("Now ");
+    await surface.says("one", "Now Pack bags!");
+    assert.deepEqual(surface.errors(), []);
+  } finally {
+    await surface.close();
+  }
+});
+
+void it("Backspace takes an empty line away, and a divider above a line; the last line's words can be taken away whole", { skip }, async () => {
+  const surface = await openSurface([line("one", "first"), insert("rule", { type: "group", text: false, value: { as: "divider" } }, {}), line("two", "last")]);
+  try {
+    await surface.putCaret("one");
+    await surface.press("Enter");
+    await surface.press("Enter");
+    await surface.press("Backspace");
+    await surface.press("Backspace");
+    await surface.typeEach("!");
+    await until("the empty lines are gone", async () => same(await saved(surface), ["first!", undefined, "last"]));
+    await surface.putCaret("two", 0);
+    await surface.press("Backspace");
+    await until("the divider is gone", async () => same(await saved(surface), ["first!", "last"]));
+    assert.equal(await surface.caret(), "two: |last");
+
+    // Nothing is left, and it is written on like a new one.
+    assert.ok((await surface.exo.act({ do: "remove", ref: "one" }, { do: "remove", ref: "two" })).ok);
+    await until("the cursor is on a blank surface", async () => same(await drawn(surface), [""]) && /^(?!two|nowhere).*: \|$/.test(await surface.caret()));
+    await surface.typeEach("Again");
+    await until("its first line is saved", async () => same(await saved(surface), ["Again"]));
+    assert.deepEqual(surface.errors(), []);
+  } finally {
+    await surface.close();
+  }
+});
+
+void it("a letter stays before the cursor when the page redraws in the moment it is typed", { skip }, async () => {
+  const surface = await openSurface([line("one", "Pack  and shoes")]);
+  try {
+    // The end of a composition redraws its line: here as the first to hear of the letter, which the browser has put in by then.
+    await surface.browser.call("Page.addScriptToEvaluateOnNewDocument", { source: `addEventListener("input", ({ target }) => { target.dispatchEvent(new CompositionEvent("compositionend", { bubbles: true })); }, { capture: true })` });
+    await surface.browser.reload();
+    await surface.putCaret("one", 5);
+    await surface.typeEach("bags");
+    assert.equal(await surface.caret(), "one: Pack bags| and shoes");
+    await until("it is saved", async () => same(await saved(surface), ["Pack bags and shoes"]));
+    assert.deepEqual(surface.errors(), []);
+  } finally {
+    await surface.close();
+  }
+});
+
+void it("on a narrow screen a tap anywhere on a blank surface puts the cursor in its line", { skip }, async () => {
+  const surface = await openSurface([], NARROW);
+  try {
+    const there = `document.activeElement.matches(".sheet .txt[contenteditable=plaintext-only]") && document.activeElement.offsetHeight > 0`;
+    await until("the cursor is there on opening", () => surface.browser.evaluate<boolean>(there));
+    for (const y of [150, 420, 700, 760]) { // Exo's circle is below that.
+      await surface.browser.evaluate("document.activeElement.blur()");
+      await surface.browser.call("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [{ x: 200, y }] });
+      await surface.browser.call("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+      await until(`a tap at ${String(y)} puts the cursor there`, () => surface.browser.evaluate<boolean>(there));
+    }
+    await surface.typeEach("Pack bags");
+    await until("the line is saved", async () => same(await saved(surface), ["Pack bags"]));
+    assert.deepEqual(surface.errors(), []);
+  } finally {
+    await surface.close();
+  }
+});
+
+void it("a blank surface has the cursor and nothing else, and shows no empty line once another has written", { skip }, async () => {
+  const surface = await openSurface([]);
+  try {
+    await surface.press("Escape"); // At work: the circle does not open by itself (#476).
+    const bob = await surface.another("Bob");
+    await bob.press("Escape");
+    const cleo = await surface.another("Cleo");
+    await cleo.press("Escape");
+    const page = <T,>(one: Pick<Surface, "browser">, what: string) => one.browser.evaluate<T>(what);
+    const inLine = `document.activeElement.matches(".sheet .txt[contenteditable=plaintext-only]") && document.activeElement.offsetHeight > 0`;
+    const click = async (y: number) => {
+      for (const type of ["mousePressed", "mouseReleased"]) await surface.browser.call("Input.dispatchMouseEvent", { type, x: 600, y, button: "left", clickCount: 1 });
+    };
+    for (const one of [surface, bob, cleo]) await until("the cursor is there on opening", () => page<boolean>(one, inLine));
+    assert.equal(await page(surface, `getComputedStyle(document.activeElement, "::before").content`), "none", "no words where nobody wrote");
+    // Above the line and under Exo's status line, below it, and under the sheet itself.
+    for (const y of [140, 400, 700, 850]) {
+      await page(surface, "document.activeElement.blur()");
+      await click(y);
+      assert.ok(await page<boolean>(surface, inLine), `a press at ${String(y)} puts the cursor there`);
+    }
+    await surface.typeEach("Pack bags");
+    for (const one of [bob, cleo]) await until("the others see that line alone", async () => same(await seen(one), ["Pack bags"]));
+    // Their cursor was there all the time: what one types now is a line of his own, and Tab leaves the place for good.
+    assert.equal(await page(bob, `document.activeElement.ariaLabel`), "Write a new line");
+    await bob.typeEach("Book the train");
+    assert.equal(await page(bob, `document.activeElement.ariaLabel`), "Text");
+    await cleo.press("Tab");
+    await until("nothing is left of it", () => page<boolean>(cleo, `document.querySelector(".unseen") === null`));
+    const both = ["Pack bags", "Book the train"];
+    await until("both lines are saved", async () => same(await saved(surface), both));
+    for (const one of [surface, bob, cleo]) await until("and shown", async () => same(await seen(one), both));
+    assert.deepEqual(surface.errors(), []);
+  } finally {
+    await surface.close();
+  }
+});
+
+const offered = ({ browser }: Surface) => browser.evaluate<readonly string[]>(`[...document.querySelectorAll('[role="option"]')].map((one) => one.textContent)`);
+
+void it("a slash offers blocks, and the one picked takes the line's place", { skip }, async () => {
+  const surface = await openSurface([line("one", "first")]);
+  try {
+    const kinds = async () => (await surface.exo.read()).blocks.map(({ type, value }) => [type, value]);
+    await surface.putCaret("one");
+    await surface.press("Enter");
+    await surface.typeEach("/");
+    assert.equal((await offered(surface)).length, 9);
+    await surface.typeEach("head");
+    assert.deepEqual(await offered(surface), ["Big heading", "Heading"]);
+    await surface.press("ArrowDown");
+    await surface.press("Enter");
+    await surface.typeEach("Plan");
+    assert.deepEqual(await drawn(surface), ["first", "Plan"]);
+    await until("the heading is saved", async () => same(await kinds(), [["text", { as: "plain" }], ["text", { as: "heading", level: 2 }]]) && same(await saved(surface), ["first", "Plan"]));
+    // Escape leaves the words, and a slash inside a line asks for nothing.
+    await surface.press("Enter");
+    await surface.typeEach("/to");
+    await surface.press("Escape");
+    assert.deepEqual(await offered(surface), []);
+    await until("the words stay", async () => same(await saved(surface), ["first", "Plan", "/to"]));
+    // A time is asked for first.
+    await surface.press("Enter");
+    await surface.typeEach("/time");
+    await surface.press("Enter");
+    await surface.typeEach("9:30");
+    await surface.press("Enter");
+    await surface.typeEach("Leave");
+    await until("the time and its words are saved", async () => same((await kinds()).at(-1) ?? [], ["input", { holds: "time", value: "09:30" }]) && (await saved(surface)).at(-1) === "Leave");
+    assert.deepEqual(surface.errors(), []);
+  } finally {
+    await surface.close();
+  }
+});
+
+/** Where a press or a tap can be: from the first line's middle to the last one's at each pixel, at the start of a row, at its words, behind them and at the row's end. Not on a control. */
+const POINTS = `(() => {
+  const lines = [...document.querySelectorAll(".sheet .txt")].filter((one) => one.isContentEditable && one.offsetHeight > 0);
+  const middle = (one) => { const { top, bottom } = one.getBoundingClientRect(); return Math.round((top + bottom) / 2); };
+  const controls = [...document.querySelectorAll(".sheet :is(button, input)")].filter((one) => one.offsetHeight > 0).map((one) => one.getBoundingClientRect());
+  const points = [];
+  for (const [at, one] of lines.slice(0, -1).entries()) {
+    const row = one.closest(".b").getBoundingClientRect();
+    const box = one.getBoundingClientRect();
+    const words = document.createRange();
+    words.selectNodeContents(one);
+    const end = Math.max(box.left, words.getBoundingClientRect().right);
+    for (let y = middle(one); y <= middle(lines[at + 1]); y++)
+      for (const x of new Set([row.left + 1, box.left - 4, box.left + 1, (box.left + end) / 2, end + 12, row.right - 1].map(Math.round))) {
+        const hit = document.elementFromPoint(x, y);
+        if (hit?.closest(".sheet") && !hit.closest("button, input")) points.push({ x, y, hit: hit.className + " of " + (hit.closest(".b")?.dataset.id ?? "the sheet"), control: controls.some(({ left, right, top, bottom }) => x > left - 24 && x < right + 24 && y > top - 24 && y < bottom + 24) });
+      }
+  }
+  return points;
+})()`;
+for (const [how, viewport] of [["a click", WIDE], ["a tap", NARROW]] as const)
+  void it(`${how} anywhere between and beside the lines puts the cursor in one, and a letter typed then is in it`, { skip }, async () => {
+    const as = (type: "text" | "input", value: object) => ({ type, text: true, value }) as Parameters<typeof insert>[1];
+    const surface = await openSurface([
+      line("one", "Pack bags"), insert("heading", as("text", { as: "heading", level: 2 }), { "": "The day" }), insert("bullet", as("text", { as: "bullet" }), { "": "Milk" }),
+      insert("todo", as("input", { holds: "check", value: false }), { "": "Book it" }), insert("time", as("input", { holds: "time", value: "09:30" }), { "": "Leave" }), line("empty", ""),
+      insert("columns", { type: "group", text: false, value: { as: "columns" } }, {}), insert("left", { type: "group", text: true, value: { as: "stack" } }, { "": "" }, "columns"), insert("in", plain, { "": "In a column" }, "left"), insert("in2", plain, { "": "and below" }, "left"),
+      insert("right", { type: "group", text: true, value: { as: "stack" } }, { "": "" }, "columns"), insert("beside", plain, { "": "Beside" }, "right"), line("last", "last"),
+    ], viewport);
+    try {
+      const { browser } = surface;
+      await surface.putCaret("last");
+      const all = await browser.evaluate<readonly { readonly x: number; readonly y: number; readonly hit: string; readonly control: boolean }[]>(POINTS);
+      assert.ok(all.length > 500);
+      // A tap takes longer: some of those beside the words, each far enough in time from the last to be no double tap. One near a control is the control's: so the browser takes it.
+      const points = viewport.phone ? all.filter(({ hit, control }) => !hit.startsWith("txt") && !control).filter((_, n) => n % 9 === 0) : all;
+      assert.ok(points.length > 10);
+      const press = async (x: number, y: number) => {
+        if (viewport.phone) await new Promise((done) => setTimeout(done, 400));
+        if (viewport.phone) for (const [type, touchPoints] of [["touchStart", [{ x, y }]], ["touchEnd", []]] as const) await browser.call("Input.dispatchTouchEvent", { type, touchPoints });
+        else for (const type of ["mousePressed", "mouseReleased"]) await browser.call("Input.dispatchMouseEvent", { type, x, y, button: "left", clickCount: 1 });
+      };
+      const cursorIn = () => browser.evaluate<boolean>(`(async () => { for (let times = 0; times < ${viewport.phone ? "50" : "1"}; times++) { if (document.activeElement.matches(".sheet .txt") && document.activeElement.contains(getSelection().focusNode)) return true; await new Promise((done) => setTimeout(done, 10)); } return false; })()`);
+      const missed = new Map<string, number[]>();
+      for (const { x, y, hit } of points) {
+        await browser.evaluate("document.activeElement.blur(); getSelection().removeAllRanges()");
+        await press(x, y);
+        const inLine = await cursorIn();
+        if (!inLine) missed.set(`${hit} at x ${String(x)}`, [...(missed.get(`${hit} at x ${String(x)}`) ?? []), y]);
+      }
+      assert.deepEqual([...missed.keys()], [], "every press puts the cursor in a line");
+      const count = async () => (await drawn(surface)).join("").length;
+      const strips = points.filter(({ hit }) => !hit.startsWith("txt"));
+      const before = await count();
+      const lost: string[] = [];
+      for (const { x, y, hit } of strips.filter((_, n) => n % 9 === 0)) {
+        await browser.evaluate("document.activeElement.blur()");
+        await press(x, y);
+        await cursorIn();
+        await surface.type("x");
+        if ((await count()) !== before + 1) lost.push(`${hit} at ${String(x)}, ${String(y)}`);
+        // The lines stay where they are.
+        else await surface.press("Backspace");
+      }
+      assert.deepEqual(lost, [], "every letter typed then is in a line");
+      // The dot of a bullet is at the start of its words; what is marked stays marked, and a tick is a tick.
+      if (!viewport.phone) {
+        const dot = await browser.evaluate<{ readonly x: number; readonly y: number }>(`(() => { const { left, right, top, bottom } = ${surface.part("bullet", ".dotb")}.getBoundingClientRect(); return { x: (left + right) / 2, y: (top + bottom) / 2 }; })()`);
+        await press(dot.x, dot.y);
+        assert.match(await surface.caret(), /^bullet: \|/);
+        await surface.tick("todo");
+        await surface.values({ todo: true });
+      }
+      assert.deepEqual(surface.errors(), []);
+    } finally {
+      await surface.close();
+    }
+  });
+
+void it("a marker typed at a line's start turns that line, with its words and what another types in it, and Backspace turns it back", { skip }, async () => {
+  const surface = await openSurface([line("one", "Book the train"), line("two", "last")]);
+  try {
+    const kinds = async () => (await surface.exo.read()).blocks.map(({ ref, value }) => [ref, (value as { as?: string }).as ?? (value as { holds?: string }).holds]);
+    const bob = await surface.another("Bob");
+    await bob.putCaret("one");
+    await surface.putCaret("one", 0);
+    const { release } = await hold(surface);
+    await surface.typeEach("[] Now ");
+    await bob.typeEach(" today");
+    assert.equal((await drawn(surface))[0], "Now Book the train", "shown at once");
+    await release();
+    const all = ["Now Book the train today", "last"];
+    await until("it is a to-do with the words of both", async () => same(await saved(surface), all) && same(await kinds(), [["one", "check"], ["two", "plain"]]));
+    for (const one of [surface, bob]) await until("and shown", async () => same(await drawn(one), all));
+    await bob.typeEach("!");
+    await surface.putCaret("one", 0);
+    await surface.press("Backspace");
+    await surface.typeEach("So: ");
+    await until("it is text again, the same line", async () => same(await saved(surface), ["So: Now Book the train today!", "last"]) && same(await kinds(), [["one", "plain"], ["two", "plain"]]));
+
+    // In a line that is not saved yet, and in one without words.
+    await surface.putCaret("two");
+    await surface.press("Enter");
+    await surface.typeEach("- milk");
+    await surface.press("Enter");
+    await surface.typeEach("jam");
+    await surface.press("Enter");
+    await surface.press("Enter");
+    await surface.typeEach("---end");
+    const list = ["So: Now Book the train today!", "last", "milk", "jam", undefined, "end"];
+    await until("a list, a divider and a line under it", async () => same(await saved(surface), list));
+    assert.deepEqual((await kinds()).slice(2).map(([, kind]) => kind), ["bullet", "bullet", "divider", "plain"]);
+    assert.deepEqual(surface.errors(), []);
+  } finally {
+    await surface.close();
+  }
+});

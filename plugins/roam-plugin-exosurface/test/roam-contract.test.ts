@@ -5,14 +5,18 @@ import assert from "node:assert/strict";
 import { createRequire } from "node:module";
 import { fileURLToPath } from "node:url";
 import { it } from "node:test";
-import { BACKGROUND_CONTEXT as context, defineFacet, editor, plugin, viewer } from "@earendil-works/pi-roam/v1";
-import { documentSource, type TextStoreHandle, thingServer } from "@earendil-works/pi-roam/v1/server";
-import { AgentKind, SessionWorkspace } from "@earendil-works/pi-roam/v1/sessions";
+import { allow, BACKGROUND_CONTEXT as context, defineFacet, editor, lit, obj, plugin, Server, viewer } from "@earendil-works/pi-roam/v1";
+import { documentSource, ServerRuntime, type TextStoreHandle, thingServer } from "@earendil-works/pi-roam/v1/server";
+import { AgentKind, SessionControl, SessionWorkspace } from "@earendil-works/pi-roam/v1/sessions";
 import { builtInPlugin, kindServer, pluginFacet } from "@earendil-works/pi-roam/v1/testing";
 import { z } from "zod";
-import { isForgottenMark, lending, runStep, tellingWords, whenRemoved, wordsAfter } from "../surface-text.ts";
+import { startSession } from "../demo/estimate.ts";
+import { scriptedModel } from "../demo/scripted-model.ts";
 import { openSurface } from "../demo/surface-page.ts";
+import { isForgottenMark, lending, runStep, tellingWords, whenRemoved, wordsAfter } from "../surface-text.ts";
 import { insert } from "./every-kind.ts";
+import { killWorker } from "./kill-worker.ts";
+import { personAt, startServer } from "./support.ts";
 
 const probe = plugin("exosurface.contract-probe");
 const Line = probe.text("line");
@@ -127,6 +131,30 @@ void it("a source is told its thing and store alone; any name passes for a thing
     }, context, { principal: ann });
     assert.deepEqual([[...new Set(told.map(String))], [...new Set(things)]], [["store,thing"], [name]]);
     assert.deepEqual([[...new Set(lent)], making.self], [[true], undefined], "a source is asked while its text's own object is made");
+  } finally {
+    await kind.close();
+  }
+});
+
+void it("what lends a self hands on every argument Pi Roam makes an object with: a remote one gets who asks, how they were let in, and its self", async () => {
+  const Asked = probe.remote("asked", { version: 1, params: {}, hostAddress: () => Server(), admission: obj({ as: lit("guest") }), state: { ready: lit(true) }, methods: {} });
+  const making: Parameters<typeof lending>[1] = {};
+  const given: unknown[] = [];
+  const server = defineFacet((host) => {
+    thingServer(host, Kind, { texts: [probe.textServer(Kind, Line)], implement: () => ({}) as never });
+    lending(host, making).serve(
+      Asked,
+      (params, principal, admitted, self) => {
+        given.push(params, principal.kind, admitted.as, making.self === self);
+        return { ready: self.derive([], () => true as const) };
+      },
+      { admit: (_params, _principal, self) => self.derive([], () => allow({ as: "guest" as const })) },
+    );
+  });
+  const kind = await kindServer({ name: probe.name, root: fileURLToPath(new URL("./", import.meta.url)), server }, Kind, context);
+  try {
+    await kind.host.root(async (ctx) => { await ctx.get(Asked, {}); }, context, { principal: await kind.person("Ann") });
+    assert.deepEqual([given, making.self], [[{}, "person", "guest", true], undefined]);
   } finally {
     await kind.close();
   }
@@ -274,6 +302,37 @@ void it("a session deleted for good is told, and told again after a step that fa
     assert.deepEqual(told, [deleted, deleted, deleted]);
   } finally {
     await kind.close();
+  }
+});
+
+// What dispatch.ts `watch` stands on.
+void it("a held worker that dies is failed for a second at least, then comes back by itself and answers the same hold; one nobody holds stays away", async () => {
+  const model = await scriptedModel(() => ({ say: "" }));
+  const server = await startServer();
+  try {
+    const session = await startSession(server, await personAt(server, "Ann"), model);
+    const status = async () => (await server.workers(context))[session]?.status;
+    /** How long it takes until the worker is `wanted`, in ms. */
+    const until = async (wanted: string | undefined) => {
+      const from = performance.now();
+      for (; (await status()) !== wanted; await new Promise((done) => setTimeout(done, 5))) assert.ok(performance.now() - from < 20_000, `not ${String(wanted)}`);
+      return performance.now() - from;
+    };
+    await server.host.root(async (ctx) => {
+      const held = await ctx.get(SessionControl, { session });
+      await killWorker();
+      await until("failed");
+      assert.ok(await until("starting") > 900, "failed until its next start");
+      for (const from = performance.now(); held.state.value.kind !== "live"; await new Promise((done) => setTimeout(done, 5))) assert.ok(performance.now() - from < 20_000, "not live");
+      assert.deepEqual(await held.answer({}, ctx), { state: "idle", answers: [] });
+      await killWorker();
+      await until("failed");
+    }, context);
+    (await (await server.host.registry(ServerRuntime, context)).value.runner(context))?.retry(session);
+    await new Promise((done) => setTimeout(done, 100));
+    assert.equal(await status(), undefined, "nobody holds it: it does not start");
+  } finally {
+    try { await server.close(context); } finally { await model.close(); }
   }
 });
 

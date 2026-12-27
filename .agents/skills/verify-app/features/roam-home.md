@@ -7,6 +7,13 @@ Criteria:
 - [roam-home#acceptance-working](../../../../docs/specs/roam-home.spec.html#acceptance-working)
 - [roam-home#acceptance-finished](../../../../docs/specs/roam-home.spec.html#acceptance-finished)
 - [roam-home#acceptance-refused](../../../../docs/specs/roam-home.spec.html#acceptance-refused)
+- [roam-home#acceptance-new](../../../../docs/specs/roam-home.spec.html#acceptance-new)
+- [roam-home#acceptance-home](../../../../docs/specs/roam-home.spec.html#acceptance-home)
+- [roam-home#acceptance-switch](../../../../docs/specs/roam-home.spec.html#acceptance-switch)
+- [shared-page#acceptance-new-page-session](../../../../docs/specs/shared-page.spec.html#acceptance-new-page-session)
+- [shared-page#acceptance-new-page-here](../../../../docs/specs/shared-page.spec.html#acceptance-new-page-here)
+- [shared-page#acceptance-page-lasts](../../../../docs/specs/shared-page.spec.html#acceptance-page-lasts)
+- [shared-page#acceptance-no-chat](../../../../docs/specs/shared-page.spec.html#acceptance-no-chat)
 
 Drive criterion: `roam-home#acceptance-first`
 
@@ -18,14 +25,17 @@ Drive criterion: `roam-home#acceptance-first`
 - `decoy` a session that is only named Home is never taken for it.
 - `unreadable` a Home that is archived or removed is reported, and no other is made.
 - `list` the sidebar: what it lists ([listed](../../../../docs/specs/roam-home.spec.html#listed)), in what order ([order](../../../../docs/specs/roam-home.spec.html#order)), and what happens when access ends.
-- `switch` a row, a link, Back and a reload open the surface in the one tab; the start address opens Home.
+- `switch` a row, a link, Back and a reload open the surface in the one tab, each with what was written on it; the start address opens Home.
+- `itinerary` a surface with blocks and values is whole after New surface and back, and reopened it shows them and the Exo circle, with no chat.
 - `working` a surface where Exo works has a mark on its own row, Home included; it stays when the person switches away or reloads, and goes when the turn ends, fails or is stopped.
-- `new surface` New surface opens a session named New surface at once, selected just below Home, in the same tab. Refused by Pi Roam: Home stays as it was, with the reason and Try again. A making that stopped halfway goes on with the same session at the next press.
+- `new surface` New surface opens a session named New surface at once, selected just below Home, in the same tab, blank and with the cursor on it: letters typed at once are its first line. Refused by Pi Roam: Home stays as it was, its words too, with the reason and Try again. A making that stopped halfway goes on with the same session at the next press.
+- `naming` a surface's name ([naming](../../../../docs/specs/roam-home.spec.html#naming)): one named from its first request, one whose naming call fails, and names a person gives, before that request and while Exo's name is on its way.
 
 ## How to get to it (user POV)
 
 - In Pi Roam: an owner picks Exo once as Start app (Preferences, This Pi). From then on, open the Pi's address.
-- On this box: `plugins/roam-plugin-exosurface/demo/home` plays the first five in a real headless Chromium on Pi Roam's offline test server, with the plugin loaded as a Pi loads it. `demo/navigation list` plays `list`, `demo/navigation saved-work` plays `switch`, `demo/working` plays `working`, `demo/new-surface refused` and `demo/new-surface new` play `new surface`.
+- On this box: `plugins/roam-plugin-exosurface/demo/home` plays the first five in a real headless Chromium on Pi Roam's offline test server, with the plugin loaded as a Pi loads it. `demo/navigation list` plays `list`, `demo/navigation saved-work` plays `switch`, `demo/navigation itinerary` plays `itinerary`, `demo/working` plays `working`, `demo/new-surface refused` and `demo/new-surface new` play `new surface`, `demo/naming name` and `demo/naming rename` play `naming`.
+- Which model names surfaces: the Pi's setting Exo's models, on Pi Roam's own settings screen; an Admin changes it.
 
 ## Driving it with verify-app
 
@@ -38,14 +48,20 @@ Run: `.agents/skills/verify-app/scripts/verify-app drive roam-home`. It runs the
 - **Every step** (`roam-home`). Observe exit 0 and, on stdout, per step the address, the session in view and the sidebar; the last line is `home: ok`.
 - **Side effects.** `.files` and `.procs` are empty: the demo removes its data and stops its server and browser.
 
-`list` is not in this drive: run `plugins/roam-plugin-exosurface/demo/navigation list`, the demo qc.toml declares for `roam-home#acceptance-list`. Observe exit 0, one `ok:` line per check with the sidebar, the title and the address below it, and `navigation list: ok` at the end.
+`list` is not in this drive: run `plugins/roam-plugin-exosurface/demo/navigation list`, the demo qc.toml declares for `roam-home#acceptance-list`. Observe exit 0, one `ok:` line per check with the sidebar, the session in view and the address below it, and `navigation list: ok` at the end.
 
 `working` is not in this drive either: run `plugins/roam-plugin-exosurface/demo/working`, the demo qc.toml declares for `roam-home#acceptance-working` and `roam-home#acceptance-finished`. Observe exit 0, the selected surface and each row's mark before, during and after, one `ok:` line per criterion, and `working: ok` at the end.
 
-`new surface` is not in this drive: run `plugins/roam-plugin-exosurface/demo/new-surface refused`, the demo qc.toml declares for `roam-home#acceptance-refused`. Observe exit 0, the selection, sidebar, page and reason below each `ok:` line, and `new-surface refused: ok` at the end. `demo/new-surface new` shows a new surface opened; it says the writing area is not shown yet, so it proves no criterion.
+`new surface` is not in this drive: run `plugins/roam-plugin-exosurface/demo/new-surface refused`, the demo qc.toml declares for `roam-home#acceptance-refused`. Observe exit 0, the selection, sidebar, page and reason below each `ok:` line, and `new-surface refused: ok` at the end. `demo/new-surface new`, declared for `roam-home#acceptance-new`, `shared-page#acceptance-new-page-session` and `shared-page#acceptance-new-page-here`, shows every word on the new page, a note typed on the blank surface at once, Home and back. Observe exit 0, below each check what is written on the surface, and `new-surface new: ok` at the end.
+
+`switch` is not in this drive: run `plugins/roam-plugin-exosurface/demo/navigation saved-work`, the demo qc.toml declares for `roam-home#acceptance-home` and `roam-home#acceptance-switch`. Observe exit 0, below each check the lines and values on the surface in view, `roam-home#acceptance-home, roam-home#acceptance-switch: ok` and `navigation saved-work: ok`; the last lines say what it does not show.
+
+`itinerary` is not in this drive: run `plugins/roam-plugin-exosurface/demo/navigation itinerary`, the demo qc.toml declares for `shared-page#acceptance-page-lasts` and `shared-page#acceptance-no-chat`. Observe exit 0, the itinerary before and after, every word on the reopened page, and `navigation itinerary: ok` at the end.
+
+`naming` is not in this drive: run `plugins/roam-plugin-exosurface/demo/naming name` and `demo/naming rename`. Observe exit 0, the sidebar and the number of naming calls above each `ok:` line, and `naming name: ok` or `naming rename: ok` at the end. The first message is a comment typed on the page. A direct call stands in for the rename at the title: in Exo's app the title only shows the name yet (#533), so they prove no criterion.
 
 ## Gotchas
 
-- The surface itself is a placeholder here: the drive says nothing about its content, title or editing.
+- The title at the top of a surface shows its name and cannot be renamed there in Exo's app yet (#533). Renaming at a title is shown with a stand-in for Home: `plugins/roam-plugin-exosurface/demo/surface title`.
 - The demo sets the Start app through the setting's own owner-only call, not by pressing it in Preferences.
 - No browser found: one line on stderr and exit 1, never a skip.
