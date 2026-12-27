@@ -1,7 +1,7 @@
 // The page of a session's surface in Pi Roam: its live document, drawn and typed in by the editor (editor/live-page.ts). This file
 // joins that to Pi Roam, and sends what a person presses. What a press sends is decided on the server: the page names the button alone.
-import { BACKGROUND_CONTEXT, type SessionId, uuidv7, withCancel } from "@earendil-works/pi-roam/v1";
-import { ErrorLine, type Held, NotAvailable, slotOf, useAction, useHeld, useHost, useMessages } from "@earendil-works/pi-roam/v1/web";
+import { BACKGROUND_CONTEXT, isChordError, type SessionId, uuidv7, withCancel } from "@earendil-works/pi-roam/v1";
+import { ErrorLine, type Held, NotAvailable, slotOf, type StoredSlotValue, useAction, useHeld, useHost, useMessages } from "@earendil-works/pi-roam/v1/web";
 import { type RefObject, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
 import { SurfaceActs } from "./contract.ts";
 import { type Call, type Delivery, openDelivery, type Settled, WaitingActsSlot, type Waits } from "./deliver.ts";
@@ -10,6 +10,7 @@ import type { Ref } from "./editor/blocks.ts";
 import { CommentPlaces } from "./editor/comment-places.ts";
 import { KeptLetters, useKeptText, useLetters } from "./editor/kept-text.tsx";
 import { type LivePage, openLivePage, type Wanted } from "./editor/live-page.ts";
+import type { Edit } from "./editor/writing.ts";
 import { messages } from "./messages.ts";
 import { OwnPage, type OwnPlace } from "./own-page.tsx";
 import { SurfaceComments } from "./surface-comments.tsx";
@@ -17,34 +18,59 @@ import { SurfaceComments } from "./surface-comments.tsx";
 type Doc = Held<typeof SurfaceDocument, ["live"]>;
 type Acts = Held<typeof SurfaceActs>;
 
-type PressCalls = Readonly<{ press: Call<Readonly<{ cause: string; ref: string }>, Awaited<ReturnType<Acts["plain"]["press"]>>> }>;
+type Letters = ReturnType<typeof useLetters>;
+type Operate = Doc["plain"]["operate"];
+/** What `operate` is sent, as the device keeps it. */
+type Operation = Readonly<{ id: string; seen: number; edits: readonly StoredSlotValue[] }>;
+type PageCalls = Readonly<{
+  press: Call<Readonly<{ cause: string; ref: string }>, Awaited<ReturnType<Acts["plain"]["press"]>>>;
+  operate: Call<Operation, Awaited<ReturnType<Operate>>>;
+}>;
 const NOTHING: readonly Waits[] = [];
 
-/** Sends the page's presses, and first what the pages before it left. None before the page's claim is answered. */
-function useDelivery(session: SessionId, { page, lost }: OwnPlace, acts: Acts, letters: RefObject<ReturnType<typeof useLetters> | null>) {
+/** Sends an act on the lines, and says what became of the lines it makes to the letters typed in them, before the next act goes. */
+async function operate(send: Operate, act: Operation, page: string, letters: Letters | null, ctx: Parameters<Operate>[1]) {
+  const edits = act.edits as unknown as readonly Edit[];
+  const made = edits.flatMap((edit) => (edit.do === "insert" ? [edit.block.ref] : []));
+  try {
+    const answer = await send({ ...act, page, edits: act.edits as unknown as Parameters<Operate>[0]["edits"] }, ctx);
+    if (answer.ok) letters?.landed(made);
+    else if (answer.code !== "busy" && answer.code !== "elsewhere") letters?.notTaken(made);
+    return answer;
+  } catch (error) {
+    if (isChordError(error) && ["invalid", "forbidden", "too_large"].includes(error.code)) letters?.notTaken(made);
+    throw error;
+  }
+}
+
+/** Sends the page's presses and acts on the lines, and first what the pages before it left. None before the page's claim is answered. */
+function useDelivery(session: SessionId, { page, lost }: OwnPlace, document: Doc, acts: Acts, letters: RefObject<Letters | null>) {
   const host = useHost();
   const { plain } = acts;
-  const [delivery, setDelivery] = useState<Delivery<PressCalls>>();
+  const { operate: send } = document.plain;
+  const [delivery, setDelivery] = useState<Delivery<PageCalls>>();
   // As one word: the same pages in a new list are no reason to open it again.
   const older = lost && JSON.stringify(lost);
   useEffect(() => {
     if (older === undefined) return;
     const { context, cancel } = withCancel(BACKGROUND_CONTEXT);
-    const press: PressCalls["press"] = {
-      ready: async (act) => {
-        // The words typed so far are saved first: the server offers what is saved.
-        await letters.current?.allSaved();
-        return act;
-      },
+    /** The words typed so far are saved first: the server offers what is saved, and an act on the lines is on those words. */
+    const ready = async <A,>(act: A) => {
+      await letters.current?.allSaved();
+      return act;
+    };
+    const press: PageCalls["press"] = {
+      ready,
       // An older page's act too goes as this page's.
       send: (act, ctx) => plain.press({ ...act, page }, ctx),
     };
-    setDelivery(openDelivery<PressCalls>({ page, older: JSON.parse(older) as string[], recordOf: (one) => slotOf(host, WaitingActsSlot, `${session}:${one}`), calls: { press } }, context));
+    const calls = { press, operate: { ready, send: (act: Operation, ctx: Parameters<Operate>[1]) => operate(send, act, page, letters.current, ctx) } };
+    setDelivery(openDelivery<PageCalls>({ page, older: JSON.parse(older) as string[], recordOf: (one) => slotOf(host, WaitingActsSlot, `${session}:${one}`), calls }, context));
     return () => {
       setDelivery(undefined);
       cancel(new Error("the surface is no longer this page's"));
     };
-  }, [host, session, page, older, plain, letters]);
+  }, [host, session, page, older, plain, send, letters]);
   const waiting = useSyncExternalStore(delivery?.subscribe ?? (() => () => undefined), delivery?.waiting ?? (() => NOTHING));
   return { delivery, waiting };
 }
@@ -91,12 +117,15 @@ function OpenText({ on, block, slot }: { readonly on: LivePage; readonly block: 
   }, [on, open, block, slot, typed]);
   return null;
 }
-/** Gives the page's delivery the letters of the page's own claim. */
-function Letters({ into }: { readonly into: RefObject<ReturnType<typeof useLetters> | null> }) {
+/** Gives the page's delivery the letters of the page's own claim. `idle`: no act waits, so no line is still to come. */
+function GiveLetters({ into, idle }: { readonly into: RefObject<Letters | null>; readonly idle: boolean }) {
   const letters = useLetters();
   useLayoutEffect(() => {
     into.current = letters;
   }, [into, letters]);
+  useEffect(() => {
+    if (idle) letters.landed();
+  }, [idle, letters]);
   return null;
 }
 
@@ -106,8 +135,8 @@ function Page({ session, place, document, acts }: { readonly session: SessionId;
   const reading = useAction(document);
   const pressing = useAction(acts);
   const [said, setSaid] = useState<string>();
-  const letters = useRef<ReturnType<typeof useLetters>>(null);
-  const { delivery, waiting } = useDelivery(session, place, acts, letters);
+  const letters = useRef<Letters>(null);
+  const { delivery, waiting } = useDelivery(session, place, document, acts, letters);
   const [comments] = useState(() => new CommentPlaces());
   const [box, setBox] = useState<HTMLDivElement | null>(null);
   const [page, setPage] = useState<LivePage>();
@@ -115,6 +144,15 @@ function Page({ session, place, document, acts }: { readonly session: SessionId;
   const press = useLatest((ref: Ref) => {
     const cause = uuidv7();
     if (delivery !== undefined) void pressing.run(async () => { setSaid(whyNot(await delivery.deliver("press", cause, { cause, ref }))); });
+  });
+  const act = useLatest((edits: readonly Edit[], seen: number) => {
+    if (delivery === undefined) return undefined;
+    const id = uuidv7();
+    return delivery.deliver("operate", id, { id, seen, edits: edits as unknown as Operation["edits"] }).then((end) => {
+      if (end.how === "unknown") return undefined;
+      setSaid(end.how === "answered" ? undefined : "error" in end ? t("notSaved") : whyNot(end));
+      return end.how === "answered" && end.answer.ok ? end.answer.revision : null;
+    });
   });
   const ask = useLatest(async (since: number) => {
     const told = await reading.overlap(async (ctx) => (since === 0 ? document.plain.read(ctx) : document.plain.changes({ since }, ctx)));
@@ -128,14 +166,20 @@ function Page({ session, place, document, acts }: { readonly session: SessionId;
     // The drawing has a React root of its own, which draws at once: not while this one is at work.
     queueMicrotask(() => {
       if (left) return;
-      opened = openLivePage({ box, pressed: (ref) => { press.current(ref); }, wanted: setWanted, ask: (since) => ask.current(since), comments });
+      opened = openLivePage({ box, pressed: (ref) => { press.current(ref); }, wanted: setWanted, ask: (since) => ask.current(since), act: (edits, seen) => act.current(edits, seen), newRef: uuidv7, comments,
+        typedEarly: (ref, words) => { letters.current?.typedEarly(ref, words); },
+        movedIn: (ref, use) => { if (letters.current) letters.current.movedIn(ref, use); else use(); },
+      });
       setPage(opened);
     });
     return () => {
       left = true;
       opened?.close();
     };
-  }, [box, press, ask, comments]);
+  }, [box, press, ask, act, comments]);
+  useEffect(() => {
+    queueMicrotask(() => { page?.renewed(); });
+  }, [page, place.page]);
   useEffect(() => {
     queueMicrotask(() => { page?.follow(live); });
   }, [page, live]);
@@ -156,7 +200,7 @@ function Page({ session, place, document, acts }: { readonly session: SessionId;
       <div ref={setBox} className="sheet" />
       <SurfaceComments session={session} place={place} places={comments} saved={async () => letters.current?.allSaved()} />
       <KeptLetters session={session} page={place.page} older={place.lost}>
-        <Letters into={letters} />
+        <GiveLetters into={letters} idle={delivery !== undefined && waiting.length === 0} />
         {page && wanted.flatMap(({ ref, slots }) => slots.map((slot) => <OpenText key={`${ref} ${slot}`} on={page} block={ref} slot={slot} />))}
       </KeptLetters>
     </div>

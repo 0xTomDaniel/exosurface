@@ -1,10 +1,11 @@
-// Runs in the demo's page: gives its script `drawing`, the editor's drawing module on the prototype's blocks, and turns those
-// blocks into the surface's. It goes when the page stands on the live document (#448).
+// Runs in the demo's page: gives its script the editor's drawing module and its rules for keys, picks and pastes, on the
+// prototype's blocks: it turns those into the surface's, and what the rules answer back into the page's. It goes when the page stands on the live document (#448).
 import { THEME } from "../../roam-page-code/built/view.js";
 import type { BlockBody, Ref } from "../editor/blocks.ts";
 import { type Lane, lanesSource } from "../editor/drawings.tsx";
 import { type Beside, type DrawingOptions, openDrawing } from "../editor/surface-drawing.tsx";
 import type { Body, SurfaceBlock } from "../editor/surface-page.ts";
+import { type Act, type Pick, PICKS, picksFor, type Selection, write } from "../editor/writing.ts";
 
 interface View {
   readonly kind: string;
@@ -26,6 +27,7 @@ interface PageBlock {
   readonly unit?: string;
   readonly view?: View;
   readonly pick?: string;
+  readonly keep?: boolean | "all";
 }
 type Blocks = Readonly<Record<Ref, PageBlock>>;
 
@@ -158,7 +160,58 @@ function drawing({ shown, picked, ...page }: PageDrawing) {
     },
   };
 }
+
+type Kids = (parent: Ref | null) => readonly Ref[];
+function linesOf(all: Blocks, kids: Kids) {
+  const { blocks, words } = surfaceOf(all, kids, (_, said) => said);
+  return { blocks: blocks.map((block) => ({ ...block, keep: all[block.ref]?.keep ? {} : null })), words: (ref: Ref, slot: string) => words.get(`${ref} ${slot}`) ?? "" };
+}
+/** A new block as the page saves it, without its words and place. */
+function savedAs(block: BlockBody): PageBlock {
+  if (block.type === "group") return { type: "divider" };
+  if (block.type === "text") return { type: block.value.as === "heading" ? `h${String(block.value.level)}` : block.value.as === "plain" ? "text" : block.value.as };
+  if (block.type !== "input") throw new Error(`the page makes no ${block.type}`);
+  if (block.value.holds === "time") return { type: "time", when: block.value.value };
+  if (block.value.holds !== "number") return { type: "todo" };
+  const { value, unit } = block.value;
+  return { type: "amount", value: value ?? 0, ...(unit !== "$" && { unit }) };
+}
+type Changed = Record<Ref, PageBlock & { parent?: Ref | null; pos?: number }>;
+/** What the act does to the page's blocks, and what is in focus then; null: nothing the rules have. */
+function written(all: Blocks, kids: Kids, selection: Selection, act: Act, newRef: () => Ref) {
+  const done = write(linesOf(all, kids), selection, act, newRef);
+  // The page splits and joins in its own way: its times and amounts go on after a split, and a drawing's caption can be split.
+  if (done === null || done.edits.some((edit) => edit.do === "split" || edit.do === "join")) return null;
+  const made = done.edits.find((edit) => edit.do === "insert")?.block.ref;
+  const [first] = done.edits;
+  // On the page a line that another takes the place of is that line: it keeps its id, its comments and what else it has.
+  const stays = first?.do === "remove" ? first.ref : undefined;
+  const on = (ref: Ref) => (stays !== undefined && ref === made ? stays : ref);
+  const { caret } = done;
+  return {
+    changes: done.edits.length > 0,
+    focus: { id: on(caret.ref), ...(caret.part === "value" ? { part: "when" } : { at: caret.at }) },
+    /** `place`: where a block before that one, or the last under its parent, stands. */
+    change: (now: Changed, place: (parent: Ref | null, before: Ref | null) => object) => {
+      for (const edit of done.edits) {
+        if (edit.do === "split" || edit.do === "join") continue;
+        const was = edit.do === "insert" ? now[on(edit.block.ref)] : now[edit.ref];
+        if (edit.do === "text") Object.assign(was ?? {}, { text: edit.new });
+        else if (edit.do === "insert") {
+          const block = savedAs(edit.block);
+          now[on(edit.block.ref)] = { ...block, ...(was ?? place(edit.parent, edit.before)), type: block.type, text: edit.words[""] ?? "" };
+        } else if (made === undefined) Reflect.deleteProperty(now, edit.ref);
+      }
+    },
+  };
+}
+const writing = {
+  picks: PICKS,
+  picksFor: (all: Blocks, kids: Kids, ref: Ref): readonly Pick[] => picksFor(linesOf(all, kids), ref),
+  written,
+};
+
 const theme = document.createElement("style");
 theme.textContent = THEME;
 document.head.append(theme);
-Object.assign(globalThis, { surfaceDrawing: drawing });
+Object.assign(globalThis, { surfaceDrawing: drawing, surfaceWriting: writing });
