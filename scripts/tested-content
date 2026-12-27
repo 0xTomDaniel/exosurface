@@ -48,7 +48,7 @@ counts() { # ID COMMIT CONTENT PARTS
 }
 
 taken() {
-  local here parts found record
+  local here parts found record id commit
   own_run
   here=$(content HEAD)
   parts=$(plugins/bb-plugin-exosurface/scripts/check --parts)
@@ -59,8 +59,9 @@ taken() {
   mapfile -t found <<<"$found"
   for record in "${found[@]}"; do
     [[ $record =~ ^([0-9]+)\ ([0-9a-f]{40})$ ]] || continue
-    if counts "${BASH_REMATCH[1]}" "${BASH_REMATCH[2]}" "$here" "$parts"; then
-      echo "${GITHUB_SERVER_URL:?}/$GITHUB_REPOSITORY/actions/runs/${BASH_REMATCH[1]}"
+    id=${BASH_REMATCH[1]} commit=${BASH_REMATCH[2]}
+    if counts "$id" "$commit" "$here" "$parts"; then
+      echo "${GITHUB_SERVER_URL:?}/$GITHUB_REPOSITORY/actions/runs/$id"
       return
     fi
   done

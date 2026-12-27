@@ -161,15 +161,15 @@ function refuses(r: Recorded, cases: Record<string, (a: Answers) => { [K in keyo
 
 void test('tested-content: --taken names the run that tested this content, of a pull request or of a push', (t) => {
   const r = recorded(t);
-  const link = 'https://github.com/owner/exo/actions/runs/7';
   const ofPull = r.taken(r.answers());
   assert.deepEqual([ofPull.code, ofPull.out], [0, link], ofPull.stderr);
   const push = r.answers();
   Object.assign(push.run, { event: 'push', head_sha: r.merge });
   assert.equal(r.taken(push).out, link);
-  const behindOther = r.answers();
-  behindOther.artifacts.artifacts.unshift({ name: `tested-content-${r.content(r.merge)}-${r.head}`, expired: false, workflow_run: { id: 8, repository_id: 1, head_repository_id: 1 } });
-  assert.equal(r.taken(behindOther).out, link, 'a record that does not count hides none that does');
+  const amongOthers = r.answers();
+  const other = (id: number) => ({ name: `tested-content-${r.content(r.merge)}-${r.head}`, expired: false, workflow_run: { id, repository_id: 1, head_repository_id: 1 } });
+  amongOthers.artifacts.artifacts = [other(8), ...amongOthers.artifacts.artifacts, other(9)];
+  assert.equal(r.taken(amongOthers).out, link, 'a record that does not count hides none that does');
 });
 
 void test('tested-content: --taken refuses a record of a run that is not a green full run of this workflow here', (t) => {
@@ -183,7 +183,12 @@ void test('tested-content: --taken refuses a record of a run that is not a green
     'a fork, by the record': (a) => { for (const x of a.artifacts.artifacts) x.workflow_run.head_repository_id = 2; return undefined; },
     'another event': (a) => { a.run.event = 'workflow_dispatch'; return undefined; },
     partial: (a) => { a.jobs.jobs = a.jobs.jobs.filter(({ name }) => name !== 'gate (static)'); a.jobs.total_count = a.jobs.jobs.length; return undefined; },
-    short: (a) => { for (const job of a.jobs.jobs) if (/^gate|^packaging/u.test(job.name)) job.conclusion = 'skipped'; return undefined; },
+    short: (a) => {
+      a.jobs.jobs = ['parts', 'specs', 'gate (taken from 6)', 'packaging (taken from 6)', 'check'].map((name) => ({ name, conclusion: 'success' }));
+      a.jobs.total_count = a.jobs.jobs.length;
+      return undefined;
+    },
+    'a job skipped': (a) => { for (const job of a.jobs.jobs) if (job.name === 'packaging') job.conclusion = 'skipped'; return undefined; },
     'jobs not all told': (a) => { a.jobs.total_count += 1; return undefined; },
   });
 });
@@ -230,32 +235,77 @@ void test('tested-content: a run that is not ci.yml of its own, as one branch.ym
   assert.ok(existsSync(join(r.work, status)));
 });
 
-void test('tested-content: ci.yml skips gate and packaging only for an earlier run it names, and runs them without the status files', (t) => {
-  const { jobs } = z.object({ jobs: z.record(z.string(), z.object({
-    if: z.string().optional(), steps: z.array(z.object({ id: z.string().optional(), run: z.string().optional() })),
-  })) }).parse(parse(readFileSync(join(repoRoot, ci), 'utf8')));
-  const conditions = Object.entries(jobs).flatMap(([name, job]) => job.if === undefined ? [] : [[name, job.if]]);
-  assert.deepEqual(conditions, [['gate', "needs.parts.outputs.taken == ''"], ['packaging', "needs.parts.outputs.taken == ''"], ['check', 'always()']]);
-  for (const name of ['gate', 'packaging']) assert.equal(jobs[name]?.steps.find(({ run }) => run !== undefined)?.run, `${script} --strip`, name);
-  assert.ok(jobs['specs']?.steps.some(({ run }) => run === 'just check-specs'));
+const workflow = () => z.object({ jobs: z.record(z.string(), z.object({
+  name: z.string().optional(), if: z.string().optional(), outputs: z.record(z.string(), z.string()).optional(),
+  steps: z.array(z.object({ id: z.string().optional(), if: z.string().optional(), uses: z.string().optional(), run: z.string().optional(), env: z.record(z.string(), z.string()).optional() })),
+})) }).parse(parse(readFileSync(join(repoRoot, ci), 'utf8'))).jobs;
+const link = 'https://github.com/owner/exo/actions/runs/7';
 
+/** A workflow step's script as GitHub runs it: whether it passed, its outputs and the job summary. */
+function step(cwd: string, home: string, script: string | undefined, env: NodeJS.ProcessEnv) {
+  assert.ok(script !== undefined);
+  const [output, summary] = [join(home, 'output'), join(home, 'summary')];
+  for (const file of [output, summary]) writeFileSync(file, '');
+  const { status: code, stdout } = spawnSync('bash', ['-e', '-c', script], { cwd, env: cleanEnv({ ...env, GITHUB_OUTPUT: output, GITHUB_STEP_SUMMARY: summary }), encoding: 'utf8', timeout: 30_000 });
+  return { green: code === 0, stdout, output: readFileSync(output, 'utf8').trim(), summary: readFileSync(summary, 'utf8') };
+}
+
+void test('tested-content: ci.yml hands on the run it took as the one part to show, else all parts and the record', (t) => {
+  const jobs = workflow();
+  assert.equal(jobs['parts']?.outputs?.['parts'], '${{ steps.content.outputs.parts || steps.parts.outputs.parts }}');
+  assert.ok(jobs['specs']?.steps.some(({ run }) => run === 'just check-specs'));
   const r = recorded(t);
-  const step = jobs['parts']?.steps.find(({ id }) => id === 'content')?.run;
-  assert.ok(step !== undefined);
-  const outputs = (extra: NodeJS.ProcessEnv = {}) => {
-    const [output, summary] = [join(r.home, 'output'), join(r.home, 'summary')];
-    for (const file of [output, summary]) writeFileSync(file, '');
-    const { status: code, stderr } = spawnSync('bash', ['-e', '-c', step], { cwd: r.work, env: cleanEnv({ ...r.env, ...extra, GITHUB_OUTPUT: output, GITHUB_STEP_SUMMARY: summary }), encoding: 'utf8', timeout: 30_000 });
-    assert.equal(code, 0, stderr);
-    return { output: readFileSync(output, 'utf8').trim(), summary: readFileSync(summary, 'utf8') };
+  const content = (extra: NodeJS.ProcessEnv = {}) => {
+    const ran = step(r.work, r.home, jobs['parts']?.steps.find(({ id }) => id === 'content')?.run, { ...r.env, ...extra });
+    assert.ok(ran.green);
+    return ran;
   };
   assert.equal(r.taken(r.answers()).code, 0);
-  const short = outputs();
-  assert.equal(short.output, 'taken=https://github.com/owner/exo/actions/runs/7');
-  assert.match(short.summary, /https:\/\/github\.com\/owner\/exo\/actions\/runs\/7/u);
+  const short = content();
+  assert.equal(short.output, `parts=["taken from 7"]\ntaken=${link}`);
+  assert.ok(short.summary.includes(link) && short.stdout.includes(link));
   r.taken({ ...r.answers(), run: null });
-  const full = outputs();
+  const full = content();
   assert.match(full.output, /^record=tested-content-[0-9a-f]{40}-[0-9a-f]{40}$/u);
   assert.equal(full.summary, '');
-  assert.equal(outputs({ GITHUB_WORKFLOW_REF: `${repo}/.github/workflows/branch.yml@refs/heads/next` }).output, '', 'called by branch.yml');
+  assert.equal(content({ GITHUB_WORKFLOW_REF: `${repo}/.github/workflows/branch.yml@refs/heads/next` }).output, '', 'called by branch.yml');
+});
+
+void test('tested-content: gate and packaging are never skipped: they do their work, or name and link the run taken', (t) => {
+  const jobs = workflow();
+  assert.deepEqual(Object.entries(jobs).flatMap(([name, job]) => job.if === undefined ? [] : [[name, job.if]]), [['check', 'always()']]);
+  assert.equal(jobs['gate']?.name, undefined, 'GitHub names it gate (PART)');
+  assert.equal(jobs['packaging']?.name, "${{ needs.parts.outputs.taken == '' && 'packaging' || format('packaging ({0})', fromJSON(needs.parts.outputs.parts)[0]) }}");
+  const home = mkdtempSync(join(tmpdir(), 'tested-content-'));
+  t.after(() => { rmSync(home, { recursive: true, force: true }); });
+  const log = join(home, 'log');
+  for (const tool of [gate, 'scripts/build', 'pnpm']) {
+    mkdirSync(dirname(join(home, tool)), { recursive: true });
+    writeFileSync(join(home, tool), `#!/bin/sh\necho "${tool} $*" >> '${log}'\nexit "$WORK_ENDS"\n`);
+    chmodSync(join(home, tool), 0o755);
+  }
+  const work = { gate: [`${gate} --part static`], packaging: ['scripts/build ', 'pnpm exec bb plugin build'] };
+  for (const [name, expected] of Object.entries(work)) {
+    const job = jobs[name];
+    assert.ok(job);
+    assert.deepEqual(job.outputs, { taken: '${{ steps.work.outputs.taken }}' }, name);
+    assert.equal(job.steps.find(({ run }) => run !== undefined)?.run, `${script} --strip`, name);
+    // Only the setup may be left out: a work step left out would be green without a word.
+    for (const one of job.steps) assert.equal(one.if, one.uses === './.github/actions/setup' ? "needs.parts.outputs.taken == ''" : undefined, name);
+    const steps = job.steps.filter(({ env }) => env?.['TAKEN'] !== undefined);
+    for (const one of steps) assert.equal(one.env?.['TAKEN'], '${{ needs.parts.outputs.taken }}');
+    assert.equal(steps.at(-1)?.id, 'work');
+    const run = (taken: string, ends = '0') => {
+      writeFileSync(log, '');
+      const ran = steps.map((one) => step(home, home, one.run, { PATH: `${home}:${process.env['PATH'] ?? ''}`, TAKEN: taken, PART: 'static', WORK_ENDS: ends }));
+      return { ran, last: ran.at(-1), did: readFileSync(log, 'utf8').split('\n').slice(0, -1) };
+    };
+    const full = run('');
+    assert.deepEqual([full.did, full.last?.output, full.last?.summary], [expected, '', ''], name);
+    assert.ok(full.ran.every(({ green }) => green), name);
+    assert.ok(run('', '1').ran.every(({ green }) => !green), `${name}: failing work`);
+    const short = run(link);
+    assert.deepEqual([short.did, short.last?.output], [[], `taken=${link}`], name);
+    assert.ok(short.ran.every(({ green }) => green) && short.last?.summary.includes(link) && short.last.stdout.includes(link), name);
+  }
 });
