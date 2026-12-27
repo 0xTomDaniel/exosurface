@@ -41,6 +41,7 @@ import { type Access, isUnanswered } from "./may-live.ts";
 import { messages } from "./messages.ts";
 import { surfacesPlugin } from "./plugin.ts";
 import type { ServerCtx, ServerHost, ServerSelf } from "./server-host.ts";
+import type { PageOf } from "./surface-store.ts";
 
 /** One text: a block's main words (`slot` ""), or another of its texts. */
 export interface TextPlace {
@@ -60,6 +61,8 @@ export interface TextStep {
 /** Who types, as our own page object authenticated them, and whether they may: the save asks what it says then. */
 export interface Typist {
   readonly author: Author | undefined;
+  /** The page they type on, null for Exo: only one that still has the surface is saved. */
+  readonly page: PageOf | null;
   readonly mayWrite: Watchable<Access>;
 }
 /** The store under the texts. */

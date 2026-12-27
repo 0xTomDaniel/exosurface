@@ -9,8 +9,10 @@ const storeOf = (dataDir: string) => join(dataDir, "server", "store.sqlite");
 const short = (name: unknown) => String(name).split(/[.:]/).at(-1) ?? "";
 
 /** Every row of this plugin about `surface`, by table and key: its content. Texts are the rows Pi Roam keeps of them. */
-export function storedRows(dataDir: string, surface: string): Map<string, string> {
-  const database = new DatabaseSync(storeOf(dataDir), { readOnly: true });
+export const storedRows = (dataDir: string, surface: string): Map<string, string> => rowsIn(storeOf(dataDir), surface);
+/** The same, from the store file itself. */
+export function rowsIn(file: string, surface: string): Map<string, string> {
+  const database = new DatabaseSync(file, { readOnly: true });
   try {
     const found = new Map<string, string>();
     const tables = database.prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name LIKE ?").all(`${PREFIX}%`);

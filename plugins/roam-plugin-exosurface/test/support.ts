@@ -36,13 +36,14 @@ export async function newSurface(server: Server, by: Awaited<ReturnType<typeof p
 export const exoOf = (session: SessionId) => ({ kind: "worker", session }) as const;
 
 /** One caller's client: the surface, and the texts of its blocks. */
-export async function clientOf(server: Pick<Server, "client">, who: PiRoamPrincipal, session: SessionId, context: typeof BACKGROUND_CONTEXT = BACKGROUND_CONTEXT) {
+export async function clientOf(server: Pick<Server, "client">, who: PiRoamPrincipal, session: SessionId, context: typeof BACKGROUND_CONTEXT = BACKGROUND_CONTEXT, page = "a page") {
   const host = await server.client(who, context);
   const held = await host.get(SurfaceDocument, { session }, context);
   const { operate, finish, version, live, read } = held;
   type Edits = Parameters<typeof operate>[0]["edits"];
-  // Exo names its run with every operation.
-  const by = who.kind === "worker" ? { round: 7, cause: "asked" } : {};
+  // Exo names its run with every operation, a person the page it comes from.
+  const from = who.kind === "worker" ? {} : { page };
+  const by = who.kind === "worker" ? { round: 7, cause: "asked" } : from;
   return {
     live,
     /** The surface as saved now. */
@@ -55,9 +56,9 @@ export async function clientOf(server: Pick<Server, "client">, who: PiRoamPrinci
     /** Takes `edits` under a new id. */
     act: (...edits: Edits) => operate({ id: randomUUID(), seen: live.value.revision, ...by, edits }, context),
     operate: (id: string, ...edits: Edits) => operate({ id, seen: live.value.revision, ...by, edits }, context),
-    finish: (id: string) => finish({ id }, context),
+    finish: (id: string) => finish({ id, ...from }, context),
     version: (id: string) => version({ id }, context),
-    text: async (ref: string, slot = "") => textOf(await host.get(SurfaceWords, { session, ref, slot }, context), context),
+    text: async (ref: string, slot = "") => textOf(await host.get(SurfaceWords, { session, ref, slot, page }, context), context),
   };
 }
 

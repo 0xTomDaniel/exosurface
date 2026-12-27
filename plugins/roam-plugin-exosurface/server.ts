@@ -6,16 +6,19 @@ import { assertMay, may } from "./access.ts";
 import { SURFACE_TOOLS, Surface, SurfaceToolsKind } from "./contract.ts";
 import { dispatchesOf, serveDispatch } from "./dispatch.ts";
 import { surfacesPlugin } from "./plugin.ts";
-import { serveSurfaces } from "./surfaces.ts";
+import { serveSurfaces, type StillOpen } from "./surfaces.ts";
 import { serveStore, shownPages, SurfaceStore } from "./store.ts";
 
 const ToolSwitches = surfacesPlugin.thingValue(SurfaceToolsKind, "switches", switchesValue(SURFACE_TOOLS));
+
+/** A STAND-IN, which #444 replaces with its rows: until then a second tab of a person's is not refused. Nothing else may use it. */
+const everyPageIsOpenUntil444: StillOpen<unknown> = () => Promise.resolve(true);
 
 export default defineFacet((host) => {
   serveToolSwitches(host, SurfaceToolsKind, SURFACE_TOOLS, ToolSwitches);
   serveStore(host);
   serveDispatch(host);
-  serveSurfaces(host, dispatchesOf);
+  serveSurfaces(host, dispatchesOf, everyPageIsOpenUntil444);
   host.serve(
     Surface,
     ({ session }, caller, _admitted, self) => {
