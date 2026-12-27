@@ -1,14 +1,10 @@
-/* The page's look: its colors, and its blocks as `surface-drawing.tsx` draws them. Everything holds inside `.exo-editor` alone, so
+/* The page's look (its colors and its buttons: button.css), and its blocks as `surface-drawing.tsx` draws them. Everything holds inside `.exo-editor` alone, so
    the host's own screen keeps its look; `.sheet` is the column the blocks stand in. */
 @scope (.exo-editor){
-:scope{--bg:#fff;--fg:#1c1c1e;--dim:#63636b;--line:#dcdce1;--soft:#f3f3f5;--you:#1f6feb;--pi:#7a45d6;--pass:#f7f2ff;--on:#fff;--sh:#0000004d;--ok:#1a7f42;--no:#c22f2f}
-@media (prefers-color-scheme:dark){:scope{--bg:#161618;--fg:#ececf0;--dim:#a5a5af;--line:#36363c;--soft:#232327;--you:#6ca8ff;--pi:#bd93ff;--pass:#211b2c;--on:#111;--sh:#000000d9;--ok:#5fc983;--no:#ff8f8f}}
 *{box-sizing:border-box}
 [hidden]{display:none!important}
 :scope{background:var(--bg);color:var(--fg);font:16px/1.5 system-ui,sans-serif;user-select:text;-webkit-user-select:text}
-button{font:inherit;font-size:13px;color:var(--fg);background:var(--soft);border:1px solid var(--line);border-radius:7px;padding:3px 9px;cursor:pointer}
 button.main{background:var(--pi);border-color:var(--pi);color:var(--on);font-weight:600}
-:focus-visible{outline:2px solid var(--you);outline-offset:1px}
 .vh{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
 .status{position:sticky;bottom:0;z-index:5;background:var(--bg);border-top:1px solid var(--line);padding:8px 20px;display:flex;flex-direction:column;gap:8px;max-height:40vh;overflow:auto;font-size:13px;color:var(--dim)}
 /* Pi Roam keeps an edge below the page: no line of the surface shows in it under this one. */

@@ -44,6 +44,7 @@ async function atWork(answer: (asked: string) => string) {
   };
   await asks("one");
   await page.hears("that Exo began", ({ working }) => working);
+  await until("its request", () => model.requests.length === 1, 10_000); // The begin is told before it goes out: a later hold would keep its answer back.
   await asks("two");
   return { server, ann, session, page, model, free, asks, asked: () => turnsOf(model).map((words) => /Do (\w+)\./.exec(actIn(words))?.[1]) };
 }
