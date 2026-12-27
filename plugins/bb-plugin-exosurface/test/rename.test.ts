@@ -392,3 +392,4 @@ void test('a primary auth.json or models.json that is not valid JSON fails the n
   }
 });
 
+
