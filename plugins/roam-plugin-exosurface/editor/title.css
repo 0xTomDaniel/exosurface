@@ -1,0 +1,9 @@
+/* The surface's name above its lines (title.tsx), in the column of `.sheet` in page.css: its words begin where theirs do. */
+@scope (.exo-editor){
+.surface-name{max-width:900px;margin:0 auto;padding:28px 28px 0 44px;font-size:36px;font-weight:700;line-height:1.2;cursor:text}
+.surface-name span{display:block;min-height:1.2em;outline:none;white-space:pre-wrap;overflow-wrap:anywhere;scroll-margin-top:100px}
+/* The same room below it whatever the first line is: close above a heading it would look like one more. */
+.surface-name+.sheet{padding-top:24px}
+.surface-name+.sheet>.b:first-child{margin-top:0}
+@media (max-width:640px){.surface-name{padding-left:36px;padding-right:16px;font-size:32px}}
+}

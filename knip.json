@@ -120,6 +120,7 @@
         "test/beside/server.ts",
         "test/comments/server.ts",
         "test/page/web.tsx",
+        "test/title-host.tsx",
         "test/crash-child.ts"
       ],
       "project": [

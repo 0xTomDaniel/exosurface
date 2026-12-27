@@ -17,6 +17,8 @@ import { type LivePage, openLivePage, type SentEdit, type Wanted } from "./edito
 import { type Looking, openLooking } from "./editor/looking.ts";
 import type { NotRead } from "./editor/values.ts";
 import type { DiagramPlace } from "./editor/surface-drawing.tsx";
+import type { SurfaceEditorProps } from "./editor/surface-editor.ts";
+import { putInTitle, SurfaceTitle } from "./editor/title.tsx";
 import { Elsewhere, StatusLine, useReason } from "./editor/status-line.tsx";
 import { messages } from "./messages.ts";
 import { OwnPage, type OwnPlace } from "./own-page.tsx";
@@ -94,11 +96,14 @@ function useDelivery(session: SessionId, { page, lost }: OwnPlace, document: Doc
   return { delivery, waiting };
 }
 
-export function SurfaceOf({ session }: { readonly session: SessionId }) {
-  return <OwnPage session={session}>{(place) => (place.open === false ? <Elsewhere claim={place.claim} /> : <Opened session={session} place={place} />)}</OwnPage>;
+type Title = Pick<SurfaceEditorProps, "name" | "rename">;
+
+export function SurfaceOf({ session: named, ...title }: SurfaceEditorProps) {
+  const session = named as SessionId; // Its host's word for it: a plain string there, Pi Roam's own type here.
+  return <OwnPage session={session}>{(place) => (place.open === false ? <Elsewhere claim={place.claim} /> : <Opened session={session} place={place} title={title} />)}</OwnPage>;
 }
 
-function Opened({ session, place }: { readonly session: SessionId; readonly place: OwnPlace }) {
+function Opened({ session, place, title }: { readonly session: SessionId; readonly place: OwnPlace; readonly title: Title }) {
   const document = useHeld(SurfaceDocument, { session }, ["live"]);
   const acts = useHeld(SurfaceActs, { session }, []);
   const report = useHeld(SurfaceReport, { session }, ["exo"]);
@@ -107,7 +112,7 @@ function Opened({ session, place }: { readonly session: SessionId; readonly plac
     if (hold.kind === "failed") return <ErrorLine text={hold.error} />;
   }
   return document.kind === "ready" && acts.kind === "ready" && report.kind === "ready"
-    ? <Page session={session} place={place} document={document.held} acts={acts.held} exo={report.held.data.exo} />
+    ? <Page session={session} place={place} title={title} document={document.held} acts={acts.held} exo={report.held.data.exo} />
     : null;
 }
 
@@ -167,7 +172,7 @@ function GiveLetters({ into, acts }: { readonly into: RefObject<Letters | null>;
   return null;
 }
 
-function Page({ session, place, document, acts, exo }: { readonly session: SessionId; readonly place: OwnPlace; readonly document: Doc; readonly acts: Acts; readonly exo: Report }) {
+function Page({ session, place, title, document, acts, exo }: { readonly session: SessionId; readonly place: OwnPlace; readonly title: Title; readonly document: Doc; readonly acts: Acts; readonly exo: Report }) {
   const me = useMe();
   const { t } = useMessages(messages);
   const { live } = document.data;
@@ -186,6 +191,7 @@ function Page({ session, place, document, acts, exo }: { readonly session: Sessi
   const [waits, setWaits] = useState(false);
   const [box, setBox] = useState<HTMLDivElement | null>(null);
   const [page, setPage] = useState<LivePage>();
+  const name = useRef<HTMLElement>(null);
   useCursorBack(page, session);
   const [wanted, setWanted] = useState<readonly Wanted[]>([]);
   const [diagrams, setDiagrams] = useState<ReadonlyMap<string, DiagramPlace>>(new Map());
@@ -247,6 +253,7 @@ function Page({ session, place, document, acts, exo }: { readonly session: Sessi
     queueMicrotask(() => {
       if (left) return;
       opened = openLivePage({ box, pressed: (ref) => { press.current(ref); }, wanted: setWanted, changed: (change) => { looking.current?.changed(change); }, ask: (since) => ask.current(since), act: (id, edits, seen) => act.current(id, edits, seen), newRef: uuidv7, comments,
+        above: (at) => putInTitle(name.current, at),
         behind: setBehind,
         notRead: (what) => { notRead.current(what); },
         typedEarly: (ref, until, steps) => { letters.current?.typedEarly(ref, until, steps); },
@@ -307,6 +314,7 @@ function Page({ session, place, document, acts, exo }: { readonly session: Sessi
   return (
     <div className="exo-editor">
       <ExoBar {...status} waiting={waits} t={t} onPause={mayType ? pause : undefined} />
+      <SurfaceTitle {...title} field={name} said={setSaid} toLines={(at) => page?.toFirst(at) ?? false} />
       <div ref={setBox} className="sheet" />
       <SurfaceComments session={session} place={place} places={comments} causes={exo.causes} post={acts.plain.comment} takeAlong={() => looking.current?.takeAlong() ?? []} notTold={notTold}
         saved={async () => {

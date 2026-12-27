@@ -17,6 +17,8 @@ What came from the working prototype of the shared page, as it was at `487f5512b
 
 New here, with no original: `threads-store.ts`, `surface-threads.ts` and `editor/live-threads.ts` save the comments beside a live surface and tell them live. Proved by `test/comments.test.ts` and `demo/comments`.
 
+Also new here: `editor/title.tsx` and `editor/title.css` are the surface's name as its title, and a rename there. Proved by `test/title.test.ts` and `demo/surface title`.
+
 Not kept yet: while Exo is paused the status line says, as the original does, "It still answers when you write @Exo." Writing @Exo in a line of the live surface asks nothing until #476. The original's other buttons in that bar are not here either. What Exo changed shows on the live surface at once and carries no mark yet: the mark, and taking a change back, are #478.
 
 Not here either: whatever of the prototype the table does not name. Mermaid other than steps in lanes shows its source: the package has no renderer for it.

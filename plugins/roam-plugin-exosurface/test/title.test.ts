@@ -1,0 +1,185 @@
+// The surface's name as the title above its lines, and a rename there (#510): the rules of editor/surface-editor.ts, in a real browser.
+import assert from "node:assert/strict";
+import { after, before, beforeEach, describe, it } from "node:test";
+import { NARROW, WIDE } from "../demo/surface-page.ts";
+import { insert, plain } from "./every-kind.ts";
+import { newSurface } from "./support.ts";
+import { openTitled } from "./title-page.ts";
+
+const skip = process.env["CHROMIUM_BIN"] ? false : "no headless Chromium here (CHROMIUM_BIN)";
+
+void describe("the title of a surface", { skip }, () => {
+  let opened: Awaited<ReturnType<typeof openTitled>>;
+  const names = async () => (await opened.title.calls()).map(({ name }) => name);
+  /** What went wrong before this test. */
+  let known = 0;
+  const errors = () => opened.surface.errors().slice(known);
+  before(async () => { opened = await openTitled([insert("one", plain, { "": "Pack bags" }), insert("two", plain, { "": "Leave" })], WIDE); }, { timeout: 60_000 });
+  after(async () => { await opened.close(); });
+  beforeEach(async () => {
+    const { surface, title } = opened;
+    await title.leave();
+    await title.hold({ name: "Trip", may: true, session: surface.session });
+    await title.shows("Trip");
+    await title.forget();
+    known = surface.errors().length;
+  }, { timeout: 10_000 });
+
+  void it("shows the name above the lines, and a new one as it comes; without the right to rename it is no field", { timeout: 20_000 }, async () => {
+    const { surface, title } = opened;
+    assert.equal(await title.isField(), true);
+    await title.hold({ may: false, name: "Trip to Rome" });
+    await title.shows("Trip to Rome");
+    assert.equal(await title.isField(), false);
+    assert.equal(await surface.browser.evaluate(`document.querySelectorAll(".exo-editor > h1 button, .sheet h1").length`), 0, "no handle, no comment button, no block");
+    assert.deepEqual((await surface.exo.read()).blocks.map(({ ref }) => ref), ["one", "two"]);
+    assert.deepEqual(errors(), []);
+  });
+
+  void it("sends a rename once, at Enter and at leaving, and none for unchanged or blank words", { timeout: 20_000 }, async () => {
+    const { surface, title } = opened;
+    await title.enter();
+    await surface.typeEach("s");
+    assert.deepEqual(await names(), [], "not per letter");
+    await surface.press("Enter");
+    assert.equal(await title.isIn(), false);
+    assert.deepEqual(await names(), ["Trips"]);
+    assert.equal(await title.words(), "Trips", "their words stand while the host decides");
+    await title.answer(0, { ok: true });
+    await title.hold({ name: "Trips!" });
+    await title.shows("Trips!");
+    await title.enter(0);
+    await surface.type(" Our\nnew ");
+    await title.leave();
+    assert.deepEqual(await names(), ["Trips", "Our new Trips!"], "one line, without spaces around it");
+    await title.answer(1, { ok: true });
+    await title.hold({ name: "Our new Trips!" });
+
+    await title.enter();
+    await title.leave();
+    await title.enter();
+    await surface.type("x");
+    await surface.press("Backspace");
+    await surface.press("Enter");
+    for (const blank of ["", "  "]) {
+      await title.enter();
+      await title.clear();
+      await surface.type(blank);
+      await title.leave();
+      assert.equal(await title.words(), "Our new Trips!", "the old name comes back");
+    }
+    assert.equal((await names()).length, 2);
+    assert.deepEqual(errors(), []);
+  });
+
+  void it("leaves the words of a person who types when a new name comes; one who typed nothing sees it on leaving", { timeout: 20_000 }, async () => {
+    const { surface, title } = opened;
+    await title.enter();
+    await surface.typeEach(" to Ro");
+    await title.hold({ name: "Named by Exo" });
+    await surface.typeEach("me");
+    assert.equal(await title.words(), "Trip to Rome");
+    await title.leave();
+    assert.deepEqual(await names(), ["Trip to Rome"]);
+    await title.answer(0, { ok: true });
+    await title.hold({ name: "Trip to Rome" });
+    await title.enter();
+    await title.hold({ name: "From elsewhere" });
+    await title.leave();
+    await title.shows("From elsewhere");
+    assert.equal((await names()).length, 1);
+    assert.deepEqual(errors(), []);
+  });
+
+  void it("brings the name back and says why when a rename is refused, and when it throws", { timeout: 20_000 }, async () => {
+    const { surface, title } = opened;
+    const said = () => surface.browser.evaluate<readonly string[]>(`[...document.querySelectorAll(".foot [role=alert]")].map((one) => one.textContent)`);
+    await title.enter();
+    await surface.typeEach("s");
+    await surface.press("Enter");
+    await title.answer(0, { ok: false, say: "You may not rename this surface." });
+    await title.shows("Trip");
+    await surface.shows("You may not rename this surface.");
+    await title.enter();
+    await surface.typeEach(" two");
+    await title.leave();
+    await title.answer(1, "it throws");
+    await title.shows("Trip");
+    await surface.shows("Trip two");
+    assert.deepEqual(await said(), ["The name “Trip two” could not be saved. Write it again."]);
+    assert.equal(errors().length, 1);
+    assert.match(JSON.stringify(errors()), /renaming the surface: Error: no connection/);
+  });
+
+  void it("sends a rename once for the surface it was typed on when the person goes to another, or closes the page", { timeout: 20_000 }, async () => {
+    const { surface, title } = opened;
+    const other = await newSurface(surface.page.server, surface.page.as);
+    await title.enter();
+    await surface.typeEach("s");
+    await title.hold({ session: other, name: "Other" });
+    await title.shows("Other");
+    assert.deepEqual(await title.calls(), [{ session: surface.session, name: "Trips" }]);
+    await title.answer(0, { ok: false, say: "Not for this surface." });
+    await title.enter();
+    await surface.typeEach("s");
+    assert.ok(!(await surface.words()).includes("Not for this surface."));
+    await surface.browser.evaluate(`dispatchEvent(new PageTransitionEvent("pagehide"))`);
+    await title.leave();
+    assert.deepEqual((await title.calls()).slice(1), [{ session: other, name: "Others" }]);
+  });
+
+  void it("stands in full at the top of a phone when the page opens and when a longer name comes", { timeout: 20_000 }, async () => {
+    const { surface, title } = opened;
+    const { browser } = surface;
+    await browser.size(NARROW);
+    try {
+      await browser.reload();
+      await browser.wait(surface.part("two", ".txt"));
+      for (const name of ["Three weeks in the mountains", "Three weeks in the mountains with Bob and all of his dogs"]) {
+        await title.hold({ name });
+        await title.shows(name);
+        // Two pictures later: the browser moves a page only while it draws.
+        await browser.evaluate("new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done)))");
+        assert.deepEqual(await title.inFull(), { isInFull: true, scrolled: 0 }, name);
+      }
+    } finally {
+      await browser.size(WIDE);
+    }
+  });
+
+  void it("Enter and arrow down go to the first line, arrow up in its first row back, and no letter is lost", { timeout: 20_000 }, async () => {
+    const { surface, title } = opened;
+    await surface.browser.wait(`${surface.part("one", ".txt")}?.contentEditable === "plaintext-only"`);
+    await title.enter();
+    await surface.typeEach("s");
+    await surface.press("Enter");
+    await surface.typeEach("1 ");
+    assert.equal(await surface.caret(), "one: 1 |Pack bags");
+    await surface.press("ArrowUp");
+    assert.equal(await title.isIn(), true);
+    assert.equal(await surface.caret(), "nowhere: Tr|ips", "at the same letter");
+    await surface.typeEach("!");
+    await surface.press("ArrowDown");
+    assert.equal(await surface.caret(), "one: 1 P|ack bags");
+    await surface.typeEach("?");
+    assert.deepEqual(await names(), ["Trips", "Tr!ips"]);
+    await surface.saved((blocks) => { assert.equal(blocks.get("one")?.words[""], "1 P?ack bags"); });
+
+    // A long name on a phone: the rows of it first.
+    await surface.browser.size(NARROW);
+    await title.answer(0, { ok: true });
+    await title.answer(1, { ok: true });
+    const long = "Everything we need for three weeks in the mountains";
+    await title.hold({ name: long });
+    await title.shows(long);
+    await title.enter(3);
+    await surface.press("ArrowDown");
+    assert.equal(await title.isIn(), true);
+    for (let presses = 0; presses < 6 && (await title.isIn()); presses++) await surface.press("ArrowDown");
+    assert.match(await surface.caret(), /^one: /);
+    await surface.press("ArrowUp");
+    assert.equal(await title.isIn(), true);
+    await surface.browser.size(WIDE);
+    assert.deepEqual(errors(), []);
+  });
+});

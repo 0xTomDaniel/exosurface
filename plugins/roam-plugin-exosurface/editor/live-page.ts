@@ -69,6 +69,8 @@ export interface LivePageOptions {
   readonly neverIn: (ref: Ref, why: "gone" | "refused") => void;
   /** A ref never used. */
   readonly newRef: () => Ref;
+  /** Arrow up in the first line's first row: puts the cursor before that letter of what stands above the lines; false: it takes none. */
+  readonly above: (at: number) => boolean;
 }
 /** The cursor stands before letter `at` of this text. */
 export interface CursorPlace {
@@ -91,6 +93,8 @@ export interface LivePage {
   renewed(): void;
   /** Where the person's cursor is; undefined when it is in no text of the document. */
   cursor(): CursorPlace | undefined;
+  /** Puts the cursor before letter `at` of the first line that takes it; false: none does. */
+  toFirst(at: number): boolean;
   /** Puts the cursor there once that text can be typed in, unless `until` is over or the person is elsewhere by then. */
   putBack(place: CursorPlace, until: number): void;
   close(): void;
@@ -104,14 +108,19 @@ const LONGEST_WAIT_MS = 30_000;
 const NO_LINE = "button, a, input, textarea, select, label, [role=button], .viz, .marks, .thread";
 const keyOf = (ref: Ref, slot: string) => `${ref} ${slot}`;
 /** Before which letter of the line the selection starts. */
-const startIn = (line: HTMLElement, { startContainer, startOffset }: Range) => {
+export const startIn = (line: HTMLElement, { startContainer, startOffset }: Range) => {
   const before = document.createRange();
   before.setStart(line, 0);
   before.setEnd(startContainer, startOffset);
   return before.toString().length;
 };
+/** Whether the selection is in the first or the last row of the line. */
+export const isInEdgeRow = (line: HTMLElement, range: Range, edge: "first" | "last") => {
+  const [row, all] = [range.getClientRects()[0], line.getBoundingClientRect()];
+  return !row || (edge === "first" ? row.top - all.top : all.bottom - row.bottom) < row.height * 0.8;
+};
 
-export function openLivePage({ box, pressed, diagram, wanted, changed, ask, behind, act, notRead, typedEarly, movedIn, neverIn, newRef, comments }: LivePageOptions): LivePage {
+export function openLivePage({ box, pressed, diagram, wanted, changed, ask, behind, act, notRead, typedEarly, movedIn, neverIn, newRef, above, comments }: LivePageOptions): LivePage {
   const copy = new SurfaceCopy();
   const texts = new Map<string, OpenText>();
   const typings = new Map<string, Typing>();
@@ -469,13 +478,15 @@ export function openLivePage({ box, pressed, diagram, wanted, changed, ask, behi
   const goOn = (event: KeyboardEvent, { line, ref }: { readonly line: HTMLElement; readonly ref: Ref }, range: Range) => {
     if (event.shiftKey || event.ctrlKey || event.metaKey) return;
     const up = event.key === "ArrowUp";
-    const [row, all] = [range.getClientRects()[0], line.getBoundingClientRect()];
-    if (row && (up ? row.top - all.top : all.bottom - row.bottom) >= row.height * 0.8) return;
+    if (!isInEdgeRow(line, range, up ? "first" : "last")) return;
     const order = [...shown.map((block) => block.ref), ...(draft === undefined ? [] : [draft])].filter((one) => one === ref || takesCursor(one));
     const next = order[order.indexOf(ref) + (up ? -1 : 1)];
-    if (next === undefined) return;
-    event.preventDefault();
     const at = startIn(line, range);
+    if (next === undefined) {
+      if (up && above(at)) event.preventDefault();
+      return;
+    }
+    event.preventDefault();
     typeEarly(next);
     putCaret(next, at);
   };
@@ -576,7 +587,9 @@ export function openLivePage({ box, pressed, diagram, wanted, changed, ask, behi
     if (!(event.target instanceof Node) || !mayType || !known) return;
     const last = box.lastElementChild;
     const below = event.target.contains(box) && !(last && event.clientY < last.getBoundingClientRect().bottom);
-    if (!below && !(shown.length === 0 && (event.target.contains(box) || box.contains(event.target)))) {
+    // The title too (title.tsx), but where it is a field itself.
+    const isTitle = event.target instanceof HTMLElement && event.target.closest(".surface-name") !== null && !event.target.isContentEditable;
+    if (!below && !(shown.length === 0 && (event.target.contains(box) || box.contains(event.target) || isTitle))) {
       pressBeside(event);
       return;
     }
@@ -727,6 +740,13 @@ export function openLivePage({ box, pressed, diagram, wanted, changed, ask, behi
       if (on instanceof HTMLTextAreaElement) return on === fields.get(ref) ? { ref, slot: "value", at: on.selectionStart } : undefined;
       const selected = getSelection();
       return on instanceof HTMLElement && on.matches(".txt") && selected?.rangeCount ? { ref, slot: "", at: startIn(on, selected.getRangeAt(0)) } : undefined;
+    },
+    toFirst(at) {
+      const first = [...shown.map(({ ref }) => ref), ...(draft === undefined ? [] : [draft])].find(takesCursor);
+      if (!mayType || first === undefined) return false;
+      typeEarly(first);
+      putCaret(first, at);
+      return true;
     },
     putBack(place, until) {
       back = { ...place, until };

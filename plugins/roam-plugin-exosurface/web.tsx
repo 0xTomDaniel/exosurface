@@ -1,7 +1,7 @@
 // The plugin on the page: Exo's app (home/), the view of a session's surface, and Exosurface's own theme with Pi Roam's colours.
 import { defineFacet, sessionOf, Translations } from "@earendil-works/pi-roam/v1";
 import { SessionWorkspace } from "@earendil-works/pi-roam/v1/sessions";
-import { thingPage, type WorkspaceViewProps, workspaceView } from "@earendil-works/pi-roam/v1/web";
+import { thingPage, useWorkspace, type WorkspaceViewProps, workspaceView } from "@earendil-works/pi-roam/v1/web";
 import { useInsertionEffect } from "react";
 import { THEME } from "../roam-page-code/built/view.js";
 import { SurfaceView } from "./contract.ts";
@@ -35,9 +35,12 @@ export default defineFacet((_host, self) => {
   self.contribute(Translations, pageTexts);
 });
 
+const INFO = ["info"] as const;
+
 function SurfaceScreen({ workspace }: WorkspaceViewProps) {
   useTheme();
-  return <SurfaceOf session={sessionOf(workspace)} />;
+  const held = useWorkspace(workspace, INFO);
+  return <SurfaceOf session={sessionOf(workspace)} name={held.kind === "ready" ? held.held.data.info.name : ""} />;
 }
 
 /** Exosurface's theme on the document while a surface shows: a constructed sheet, which Pi Roam's security policy takes. */
