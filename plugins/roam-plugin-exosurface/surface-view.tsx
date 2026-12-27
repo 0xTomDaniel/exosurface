@@ -14,6 +14,7 @@ import { KeptLetters, useKeptText, useLetters } from "./editor/kept-text.tsx";
 import { type LivePage, openLivePage, type SentEdit, type Wanted } from "./editor/live-page.ts";
 import type { NotRead } from "./editor/values.ts";
 import type { DiagramPlace } from "./editor/surface-drawing.tsx";
+import { Elsewhere, StatusLine } from "./editor/status-line.tsx";
 import { messages } from "./messages.ts";
 import { OwnPage, type OwnPlace } from "./own-page.tsx";
 import { SurfaceComments } from "./surface-comments.tsx";
@@ -79,7 +80,7 @@ function useDelivery(session: SessionId, { page, lost }: OwnPlace, document: Doc
 }
 
 export function SurfaceOf({ session }: { readonly session: SessionId }) {
-  return <OwnPage session={session}>{(place) => (place.open === false ? <NotAvailable /> : <Opened session={session} place={place} />)}</OwnPage>;
+  return <OwnPage session={session}>{(place) => (place.open === false ? <Elsewhere claim={place.claim} /> : <Opened session={session} place={place} />)}</OwnPage>;
 }
 
 function Opened({ session, place }: { readonly session: SessionId; readonly place: OwnPlace }) {
@@ -151,6 +152,7 @@ function Page({ session, place, document, acts }: { readonly session: SessionId;
   const [said, setSaid] = useState<string>();
   /** Why the surface cannot be read. */
   const [unread, setUnread] = useState<string>();
+  const [behind, setBehind] = useState(false);
   const letters = useRef<Letters>(null);
   const { delivery, waiting } = useDelivery(session, place, document, acts, letters);
   const [comments] = useState(() => new CommentPlaces());
@@ -190,6 +192,7 @@ function Page({ session, place, document, acts }: { readonly session: SessionId;
     queueMicrotask(() => {
       if (left) return;
       opened = openLivePage({ box, pressed: (ref) => { press.current(ref); }, wanted: setWanted, ask: (since) => ask.current(since), act: (id, edits, seen) => act.current(id, edits, seen), newRef: uuidv7, comments,
+        behind: setBehind,
         notRead: (what) => { notRead.current(what); },
         typedEarly: (ref, until, steps) => { letters.current?.typedEarly(ref, until, steps); },
         movedIn: (ref, use) => { if (letters.current) letters.current.movedIn(ref, use); else use(); },
@@ -223,7 +226,6 @@ function Page({ session, place, document, acts }: { readonly session: SessionId;
   const wrong = live.problem ?? unread ?? pressing.error ?? said ?? (waiting.some(({ kept }) => !kept) ? t("notKept") : undefined);
   return (
     <div className="exo-editor">
-      {wrong !== undefined && <ErrorLine text={wrong} />}
       <div ref={setBox} className="sheet" />
       <SurfaceComments session={session} place={place} places={comments} post={acts.plain.comment}
         saved={async () => {
@@ -235,6 +237,7 @@ function Page({ session, place, document, acts }: { readonly session: SessionId;
       <KeptLetters session={session} page={place.page} older={place.lost}>
         <GiveLetters into={letters} acts={delivery} />
         {page && wanted.flatMap(({ ref, slots, again }) => slots.map((slot) => <OpenText key={`${ref} ${slot} ${String(again)}`} on={page} block={ref} slot={slot} />))}
+        <StatusLine waits={waiting.length > 0} behind={behind} wrong={wrong} />
       </KeptLetters>
     </div>
   );

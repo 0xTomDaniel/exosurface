@@ -36,6 +36,8 @@ export interface LivePageOptions {
    * which the host tells the person, and the page asks no more until the server tells it something. It never fails.
    */
   readonly ask: (since: number) => Promise<News | null | undefined>;
+  /** Whether the last question failed: the page may not show all there is. */
+  readonly behind: (is: boolean) => void;
   readonly comments: CommentPlaces;
   /**
    * Sends the edits of one act under an id of its own, made on revision `seen`, once the letters before it are saved. Answers the revision it is saved
@@ -77,7 +79,7 @@ const startIn = (line: HTMLElement, { startContainer, startOffset }: Range) => {
   return before.toString().length;
 };
 
-export function openLivePage({ box, pressed, diagram, wanted, ask, act, notRead, typedEarly, movedIn, newRef, comments }: LivePageOptions): LivePage {
+export function openLivePage({ box, pressed, diagram, wanted, ask, behind, act, notRead, typedEarly, movedIn, newRef, comments }: LivePageOptions): LivePage {
   const copy = new SurfaceCopy();
   const texts = new Map<string, OpenText>();
   const typings = new Map<string, Typing>();
@@ -432,10 +434,12 @@ export function openLivePage({ box, pressed, diagram, wanted, ask, act, notRead,
         if (closed()) return;
         if (!news) {
           if (live !== asked) continue; // It was told something meanwhile.
+          behind(news === undefined);
           if (news === undefined) nextQuestion = setTimeout(() => { void catchUp(); }, Math.min(LONGEST_WAIT_MS, FIRST_WAIT_MS * 2 ** failed++));
           return;
         }
         failed = 0;
+        behind(false);
         copy.take(news, since === 0 ? undefined : since);
         known = true;
         show();
