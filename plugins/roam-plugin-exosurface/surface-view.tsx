@@ -6,11 +6,11 @@ import { renderMarkdown } from "@a2ui/markdown-it";
 import { basicCatalog } from "@a2ui/web_core/catalogs/basic/v1";
 import { Catalog, DynamicStringSchema, MessageProcessor } from "@a2ui/web_core/v1_0";
 import { BACKGROUND_CONTEXT, type SessionId, uuidv7, withCancel } from "@earendil-works/pi-roam/v1";
-import { ErrorLine, type Held, NotAvailable, TextEditor, slotOf, useAction, useCollabText, useHeld, useHost, useMessages } from "@earendil-works/pi-roam/v1/web";
+import { ErrorLine, type Held, NotAvailable, TextEditor, slotOf, useAction, useCollabText, useHeld, useHost, useMe, useMessages } from "@earendil-works/pi-roam/v1/web";
 import { createContext, useContext, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { z } from "zod";
 import { bundleCatalogs } from "../roam-page-code/built/view.js";
-import { SurfaceActs } from "./contract.ts";
+import { type Report, SurfaceActs, SurfaceReport } from "./contract.ts";
 import { type Call, type Delivery, openDelivery, type Settled, WaitingActsSlot, type Waits } from "./deliver.ts";
 import { SurfaceDocument, SurfaceWords, Words } from "./document-contract.ts";
 import { messages } from "./messages.ts";
@@ -20,10 +20,15 @@ type Doc = Held<typeof SurfaceDocument, ["live"]>;
 type Block = Extract<Awaited<ReturnType<Doc["plain"]["read"]>>, { ok: true }>["blocks"][number];
 type Typing = Extract<ReturnType<typeof useCollabText>, { kind: "open" }>["session"];
 
-/** What a field's editor needs of the page it is on: whose words, and to be known while its typing is not yet saved. */
-const Fields = createContext<{ readonly session: SessionId; readonly typing: Set<Typing> } | null>(null);
+/** What a field's editor needs of the page it is on: whose words, to be known while its typing is not yet saved, and whom to tell that a change is finished. */
+interface OfPage {
+  readonly session: SessionId;
+  readonly typing: Set<Typing>;
+  readonly onFinished: (ref: string) => void;
+}
+const Fields = createContext<OfPage | null>(null);
 
-function Field({ session, typing, block, label }: { session: SessionId; typing: Set<Typing>; block: string; label: string }) {
+function Field({ session, typing, onFinished, block, label }: OfPage & { readonly block: string; readonly label: string }) {
   const hold = useHeld(SurfaceWords, { session, ref: block, slot: "value", page: PAGE }, []);
   const held = hold.kind === "ready" ? hold.held.plain : undefined;
   const text = useCollabText(Words, held, held);
@@ -35,7 +40,19 @@ function Field({ session, typing, block, label }: { session: SessionId; typing: 
       typing.delete(open);
     };
   }, [open, typing]);
-  return text.kind === "open" ? <TextEditor text={text} language="plain" label={label} /> : null;
+  if (text.kind !== "open") return null;
+  return (
+    <div
+      onKeyDownCapture={(event) => {
+        if (event.key !== "Enter" || event.shiftKey || event.nativeEvent.isComposing) return;
+        event.preventDefault();
+        event.stopPropagation();
+        onFinished(block);
+      }}
+    >
+      <TextEditor text={text} language="plain" label={label} />
+    </div>
+  );
 }
 
 /** A field of typed words, as a component of the A2UI catalog. */
@@ -103,29 +120,42 @@ function Follow({ session, block, onWords }: { session: SessionId; block: Block;
 }
 
 type Acts = Held<typeof SurfaceActs>;
-type PressCalls = Readonly<{ press: Call<Readonly<{ cause: string; ref: string }>, Awaited<ReturnType<Acts["plain"]["press"]>>> }>;
+type PressCalls = Readonly<{
+  press: Call<Readonly<{ cause: string; ref: string }>, Awaited<ReturnType<Acts["plain"]["press"]>>>;
+  look: Call<Readonly<{ cause: string; ref: string; at: number }>, Awaited<ReturnType<Acts["plain"]["look"]>>>;
+}>;
 const NOTHING: readonly Waits[] = [];
 
-/** Sends the page's presses, and first what `older` pages left, while the page shows the surface. */
-function useDelivery(session: SessionId, older: readonly string[], acts: Acts, typing: ReadonlySet<Typing>) {
+/** Sends the page's presses and finished changes, and first what `older` pages left, while the page shows the surface. */
+function useDelivery(session: SessionId, older: readonly string[], document: Doc, acts: Acts, typing: ReadonlySet<Typing>) {
   const host = useHost();
   const { plain } = acts;
+  const { read } = document.plain;
   const [first] = useState(older);
   const [delivery, setDelivery] = useState<Delivery<PressCalls>>();
   useEffect(() => {
     const { context, cancel } = withCancel(BACKGROUND_CONTEXT);
+    // The words typed so far are saved first: the server offers and tells what is saved.
+    const flushed = () => Promise.all([...typing].map((one) => one.flush()));
     const press: PressCalls["press"] = {
       ready: async (act) => {
-        // The words typed so far are saved first: the server offers what is saved.
-        await Promise.all([...typing].map((one) => one.flush()));
+        await flushed();
         return act;
       },
       // An older page's act too goes as this page's.
       send: (act, ctx) => plain.press({ ...act, page: PAGE }, ctx),
     };
-    setDelivery(openDelivery<PressCalls>({ page: PAGE, older: first, recordOf: (page) => slotOf(host, WaitingActsSlot, `${session}:${page}`), calls: { press } }, context));
+    const look: PressCalls["look"] = {
+      ready: async (act, ctx) => {
+        await flushed();
+        const now = await read(ctx);
+        return now.ok ? { ...act, at: now.revision } : act;
+      },
+      send: ({ cause, ref, at }, ctx) => plain.look({ cause, at, finished: [ref], page: PAGE }, ctx),
+    };
+    setDelivery(openDelivery<PressCalls>({ page: PAGE, older: first, recordOf: (page) => slotOf(host, WaitingActsSlot, `${session}:${page}`), calls: { press, look } }, context));
     return () => { cancel(new Error("the surface is no longer shown")); };
-  }, [host, session, first, plain, typing]);
+  }, [host, session, first, plain, read, typing]);
   const waiting = useSyncExternalStore(delivery?.subscribe ?? (() => () => undefined), delivery?.waiting ?? (() => NOTHING));
   return { delivery, waiting };
 }
@@ -137,14 +167,16 @@ export function SurfaceOf({ session }: { readonly session: SessionId }) {
 function Opened({ session, older }: { readonly session: SessionId; readonly older: readonly string[] }) {
   const document = useHeld(SurfaceDocument, { session }, ["live"]);
   const acts = useHeld(SurfaceActs, { session }, []);
-  for (const hold of [document, acts]) {
+  const report = useHeld(SurfaceReport, { session }, ["exo"]);
+  for (const hold of [document, acts, report]) {
     if (hold.kind === "unavailable") return <NotAvailable />;
     if (hold.kind === "failed") return <ErrorLine text={hold.error} />;
   }
-  return document.kind === "ready" && acts.kind === "ready" ? <Page key={session} session={session} older={older} document={document.held} acts={acts.held} /> : null;
+  return document.kind === "ready" && acts.kind === "ready" && report.kind === "ready" ? <Page key={session} session={session} older={older} document={document.held} acts={acts.held} report={report.held.data.exo} /> : null;
 }
 
-function Page({ session, older, document, acts }: { readonly session: SessionId; readonly older: readonly string[]; readonly document: Doc; readonly acts: Acts }) {
+function Page({ session, older, document, acts, report }: { readonly session: SessionId; readonly older: readonly string[]; readonly document: Doc; readonly acts: Acts; readonly report: Report }) {
+  const me = useMe();
   const { t } = useMessages(messages);
   const { revision, problem } = document.data.live;
   const reading = useAction(document);
@@ -152,8 +184,10 @@ function Page({ session, older, document, acts }: { readonly session: SessionId;
   const [blocks, setBlocks] = useState<{ readonly revision: number; readonly all: readonly Block[] }>({ revision: 0, all: [] });
   const [said, setSaid] = useState<string>();
   const [typing] = useState(() => new Set<Typing>());
-  const { delivery, waiting } = useDelivery(session, older, acts, typing);
+  const { delivery, waiting } = useDelivery(session, older, document, acts, typing);
   const press = useRef<(ref: string) => void>(() => undefined);
+  const finish = useRef<(ref: string) => void>(() => undefined);
+  const [onFinished] = useState(() => (ref: string) => { finish.current(ref); });
   const [pages] = useState(() => {
     const made = new MessageProcessor(CATALOGS, ({ context }) => {
       press.current(String(context["block"]));
@@ -187,6 +221,10 @@ function Page({ session, older, document, acts }: { readonly session: SessionId;
       const cause = uuidv7();
       if (delivery !== undefined) void pressing.run(async () => { setSaid(whyNot(await delivery.deliver("press", cause, { cause, ref }))); });
     };
+    finish.current = (ref) => {
+      const cause = uuidv7();
+      if (delivery !== undefined) void pressing.run(async () => { setSaid(whyNot(await delivery.deliver("look", cause, { cause, ref, at: 0 }))); });
+    };
   }, [pressing, delivery]);
   // How the acts of older pages end is told as if they were made here.
   const presses = useRef(pressing);
@@ -194,7 +232,7 @@ function Page({ session, older, document, acts }: { readonly session: SessionId;
     if (delivery === undefined || delivery.waiting().length === 0) return;
     void presses.current.overlap(async () => { setSaid([...(await delivery.allSettled()).values()].map(whyNot).find((why) => why !== undefined)); });
   }, [delivery]);
-  const wrong = problem ?? reading.error ?? pressing.error ?? said ?? (waiting.some(({ kept }) => !kept) ? t("notKept") : undefined);
+  const wrong = problem ?? reading.error ?? pressing.error ?? said ?? (me?.kind === "person" ? failedOf(report, me.person) : undefined) ?? (waiting.some(({ kept }) => !kept) ? t("notKept") : undefined);
   return (
     <div className="exo-canvas" inert={waiting.length > 0}>
       {wrong !== undefined && <ErrorLine text={wrong} />}
@@ -203,7 +241,7 @@ function Page({ session, older, document, acts }: { readonly session: SessionId;
       ))}
       {surface && blocks.revision > 0 && (
         <section data-surface={session} className="exo-generated">
-          <Fields.Provider value={{ session, typing }}>
+          <Fields.Provider value={{ session, typing, onFinished }}>
             <MarkdownContext.Provider value={renderMarkdown}>
               <A2uiSurface surface={surface} />
             </MarkdownContext.Provider>
@@ -220,3 +258,7 @@ function whyNot(end: Settled): string | undefined {
   if ("error" in end) throw end.error;
   return (end.answer as { readonly say?: string }).say;
 }
+
+/** Why the newest failed act of `person` came to nothing. */
+const failedOf = ({ causes }: Report, person: string): string | undefined =>
+  causes.flatMap(({ author, state }) => (author.kind === "person" && author.person === person && typeof state !== "string" ? [state.say] : [])).at(-1);
