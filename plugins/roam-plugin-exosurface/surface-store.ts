@@ -22,6 +22,7 @@ import {
   type NamedQuery,
   type PersonId,
   PluginError,
+  nullable,
   obj,
   queries,
   type QueriesMember,
@@ -174,6 +175,8 @@ const members = {
   heads: queries(obj({ body: str() }), { of: obj({ session: SessionId }) }),
   /** The blocks changed last, newest first. */
   newest: queries(obj({ ref: str(), typed: int(), other: int() }), { of: obj({ session: SessionId }) }),
+  /** The blocks that are gone, never their words: `into` is the line that a joined one's words went to. An undo or a putting back ends it. */
+  gone: queries(obj({ ref: str(), into: nullable(str()) }), { of: obj({ session: SessionId }) }),
   /** Takes away everything stored for a session's surface, its callers' rows too: the rows in one save, then the texts. Safe to repeat. */
   forget: method(obj({ session: SessionId })),
 };
@@ -650,6 +653,11 @@ export function serveStore<Rows extends Forgetting>(host: ServerHost, rowsOf: (s
         { map: ({ ref, typed, other }) => ({ ref, typed, other }), reads: ["ref", "typed", "other"] },
         // By by_changed.
         { of: ({ session }: { session: SessionId }) => query(Blocks).where((row) => eq(row.session, session)).orderBy((row) => row.changed, "desc") },
+      ),
+      gone: self.queries(
+        removed,
+        { map: ({ ref, body }) => ({ ref, into: (parsed(body) as RemovedRow).into ?? null }), reads: ["ref", "body"] },
+        { of: ({ session }: { session: SessionId }) => query(Removed).where((row) => eq(row.session, session)) },
       ),
     };
   });
