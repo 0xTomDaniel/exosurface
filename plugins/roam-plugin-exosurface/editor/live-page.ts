@@ -310,7 +310,8 @@ export function openLivePage({ box, pressed, diagram, wanted, changed, ask, behi
     for (const edit of edits) {
       if (edit.do === "insert" && edit.block.text) lines.set(edit.block.ref, { line: made ?? line(edit.block.ref, edit.words[""] ?? ""), opens: true });
       else if (edit.do === "remove") lines.set(edit.ref, undefined);
-      else if (edit.do === "text") lines.set(edit.ref, { line: line(edit.ref, edit.new), opens: false });
+      else if (edit.do === "text") lines.set(edit.ref, { line: line(edit.ref, words(edit.ref, "").replace(edit.old, () => edit.new)), opens: false });
+      else if (edit.do === "turn" && !edit.block.text) lines.set(edit.ref, undefined);
       else if (edit.do === "split") {
         const all = words(edit.ref, "");
         lines.set(edit.ref, { line: line(edit.ref, all.slice(0, edit.at)), opens: false });
@@ -411,7 +412,7 @@ export function openLivePage({ box, pressed, diagram, wanted, changed, ask, behi
         redraw(first.ref, "");
       } else if (first?.do === "text" && early.has(first.ref)) {
         // The document has not got all its words yet: this line is typed here, and only the others are the act.
-        if (!did(edits.slice(1))) return false;
+        if (edits.length > 1 && !did(edits.slice(1))) return false;
         const { from, to, words: put } = editOf(first.old, first.new);
         early.get(first.ref)?.line.edit(from, to, put);
         redraw(first.ref, "");
@@ -435,6 +436,25 @@ export function openLivePage({ box, pressed, diagram, wanted, changed, ask, behi
     else drawing.frames.get(done.caret.ref)?.p?.when.focus();
     return true;
   };
+  /** Whether a line is there for the cursor, its text open or not. */
+  const takesCursor = (ref: Ref) => {
+    const line = drawing.frames.get(ref)?.p?.t;
+    return line?.checkVisibility() === true && !line.closest(".unseen") && (typings.has(keyOf(ref, "")) || copy.block(ref)?.slots.includes("") === true);
+  };
+  /** Arrow up in the first row of a line and arrow down in its last one go to the line before and after it, to the same letter. */
+  const goOn = (event: KeyboardEvent, { line, ref }: { readonly line: HTMLElement; readonly ref: Ref }, range: Range) => {
+    if (event.shiftKey || event.ctrlKey || event.metaKey) return;
+    const up = event.key === "ArrowUp";
+    const [row, all] = [range.getClientRects()[0], line.getBoundingClientRect()];
+    if (row && (up ? row.top - all.top : all.bottom - row.bottom) >= row.height * 0.8) return;
+    const order = [...shown.map((block) => block.ref), ...(draft === undefined ? [] : [draft])].filter((one) => one === ref || takesCursor(one));
+    const next = order[order.indexOf(ref) + (up ? -1 : 1)];
+    if (next === undefined) return;
+    event.preventDefault();
+    const at = startIn(line, range);
+    typeEarly(next);
+    putCaret(next, at);
+  };
   /** The line that an event is in, when it is typed in. */
   const lineOf = ({ target }: Event) => {
     const line = target instanceof HTMLElement && target.isContentEditable ? target.closest<HTMLElement>(".txt") : null;
@@ -445,7 +465,9 @@ export function openLivePage({ box, pressed, diagram, wanted, changed, ask, behi
     const on = lineOf(event);
     const selected = getSelection();
     if (slash.key(event)) return;
-    if (!on || event.isComposing || !selected?.rangeCount || !["Enter", "Backspace"].includes(event.key)) return;
+    if (!on || event.isComposing || !selected?.rangeCount) return;
+    if (["ArrowUp", "ArrowDown"].includes(event.key)) goOn(event, on, selected.getRangeAt(0));
+    if (!["Enter", "Backspace"].includes(event.key)) return;
     const { line, ref } = on;
     const at = startIn(line, selected.getRangeAt(0));
     if (event.key === "Enter") {
@@ -465,7 +487,14 @@ export function openLivePage({ box, pressed, diagram, wanted, changed, ask, behi
   const slash = openSlashList(box);
   box.addEventListener("input", (event) => {
     const on = lineOf(event);
-    if (on) slash.offer(on.line, picksFor({ blocks: shown, words }, on.ref), (pick) => { press({ do: "pick", pick }, { ref: on.ref, at: 0, to: 0 }); });
+    if (!on) return;
+    const { line, ref } = on;
+    const selected = getSelection();
+    if (event instanceof InputEvent && event.inputType.startsWith("insert") && !event.isComposing && selected?.isCollapsed && selected.rangeCount) {
+      const at = startIn(line, selected.getRangeAt(0));
+      if (press({ do: "typed" }, { ref, at, to: at })) return;
+    }
+    slash.offer(line, picksFor({ blocks: shown, words }, ref), (pick) => { press({ do: "pick", pick }, { ref, at: 0, to: 0 }); });
   }, { signal: life.signal });
   box.addEventListener("focusout", () => { slash.close(); }, { signal: life.signal });
   // Before the line itself hears it, which makes one line of what is pasted.
@@ -497,7 +526,7 @@ export function openLivePage({ box, pressed, diagram, wanted, changed, ask, behi
     if (!(target instanceof Element) || !box.contains(target) || target.closest(NO_LINE) || target.closest(".txt") || getSelection()?.isCollapsed === false) return;
     let best: { readonly ref: Ref; readonly line: HTMLElement; readonly x: number; readonly y: number; readonly far: number } | undefined;
     for (const [ref, { p }] of drawing.frames) {
-      if (!p || p.t.offsetHeight === 0 || p.t.closest(".unseen") || !(typings.has(keyOf(ref, "")) || copy.block(ref)?.slots.includes(""))) continue;
+      if (!p || !takesCursor(ref)) continue;
       const { left, right, top, bottom } = p.t.getBoundingClientRect();
       // Inside its box, where a letter is found.
       const [nearX, nearY] = [Math.max(left + 1, Math.min(x, right - 1)), Math.max(top + 1, Math.min(y, bottom - 1))];

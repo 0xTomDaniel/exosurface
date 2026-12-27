@@ -3,6 +3,7 @@
 import type { Edit as DocumentEdit } from "../../roam-page-code/built/live-document.js";
 import type { BlockBody, Ref } from "./blocks.ts";
 import type { SurfaceBlock, Words } from "./surface-page.ts";
+import { timeOf } from "./values.ts";
 
 /** The blocks in reading order, and their words with everything typed so far. */
 export interface Lines {
@@ -21,6 +22,8 @@ export type Act =
   | { readonly do: "enter" }
   | { readonly do: "backspace" }
   | { readonly do: "pick"; readonly pick: Pick }
+  /** A letter was typed right before the cursor: a marker at the line's start makes that block of it. */
+  | { readonly do: "typed" }
   | { readonly do: "paste"; readonly text: string };
 
 /** A kind of block in the slash list. */
@@ -37,7 +40,7 @@ interface Split {
   readonly at: number;
   readonly made: Ref;
 }
-export type Edit = Extract<DocumentEdit, { do: "insert" | "remove" | "text" | "join" }> | Split;
+export type Edit = Extract<DocumentEdit, { do: "insert" | "remove" | "text" | "join" | "turn" }> | Split;
 interface Written {
   /** All of one operation, in order. None: the act is taken and changes nothing. */
   readonly edits: readonly Edit[];
@@ -47,6 +50,7 @@ interface Written {
 
 const PLAIN: BlockBody = { type: "text", text: true, value: { as: "plain" } };
 const TIME: BlockBody = { type: "input", text: true, value: { holds: "time", value: "" } };
+const DIVIDER: BlockBody = { type: "group", text: false, value: { as: "divider" } };
 /** Every kind the slash list has, in its order. */
 export const PICKS: readonly Pick[] = [
   { kind: "text", name: "Text", block: PLAIN },
@@ -57,8 +61,10 @@ export const PICKS: readonly Pick[] = [
   { kind: "time", name: "Time and plan", block: TIME },
   { kind: "amount", name: "Number or amount", block: { type: "input", text: true, value: { holds: "number", value: 0, unit: "$" } } },
   { kind: "callout", name: "Callout", block: { type: "text", text: true, value: { as: "callout" } } },
-  { kind: "divider", name: "Divider", block: { type: "group", text: false, value: { as: "divider" } } },
+  { kind: "divider", name: "Divider", block: DIVIDER },
 ];
+/** What a marker at a line's start makes; a time is one too, and three hyphens alone a divider. */
+const MARKS: Readonly<Record<string, Pick["kind"]>> = { "#": "h1", "##": "h2", "-": "bullet", "*": "bullet", "[]": "todo", "[ ]": "todo" };
 
 /** What the slash list offers for the words now in a line; nothing when they ask for no block. */
 export function picksFor(lines: Lines, ref: Ref): readonly Pick[] {
@@ -70,8 +76,7 @@ export function picksFor(lines: Lines, ref: Ref): readonly Pick[] {
 }
 
 /**
- * What the act does. null: nothing. A line with words that becomes another kind is not here yet, words pasted without a line
- * break are typing, and with letters selected the page takes those out as typing before Enter or Backspace does more.
+ * What the act does. null: nothing. Words pasted without a line break are typing, and with letters selected the page takes those out as typing before Enter or Backspace does more.
  * `newRef` makes a ref never used on the surface.
  */
 export function write(lines: Lines, selection: Selection, act: Act, newRef: () => Ref): Written | null {
@@ -83,7 +88,9 @@ export function write(lines: Lines, selection: Selection, act: Act, newRef: () =
     case "backspace":
       return backspace(lines, line, selection, newRef);
     case "pick":
-      return picksFor(lines, line.ref).length > 0 ? replaced(lines, line, act.pick.block, newRef) : null;
+      return picksFor(lines, line.ref).length > 0 ? turned(lines, line, act.pick.block, lines.words(line.ref, "").length, newRef) : null;
+    case "typed":
+      return marked(lines, line, selection, newRef);
     case "paste":
       return paste(lines, line, selection, act.text, newRef);
   }
@@ -92,7 +99,7 @@ export function write(lines: Lines, selection: Selection, act: Act, newRef: () =
 function enter(lines: Lines, line: Line, { ref, at, to }: Selection, newRef: () => Ref): Written | null {
   if (to !== at) return null;
   const words = lines.words(ref, "");
-  if (words === "" && !isPlain(line) && mayGo(lines, line)) return replaced(lines, line, PLAIN, newRef);
+  if (words === "" && !isPlain(line) && mayGo(lines, line)) return turned(lines, line, PLAIN, 0, newRef);
   const above = at === 0 && words !== "";
   if (!above && at !== words.length) {
     if (!isWritten(line)) return null;
@@ -108,13 +115,13 @@ function backspace(lines: Lines, line: Line, { ref, at, to }: Selection, newRef:
   const caret = { ref, part: "words", at: 0 } as const;
   const before = beforeOf(lines, line);
   if (lines.words(ref, "") !== "") {
-    if (!isPlain(line)) return null;
+    if (!isPlain(line)) return isKept(line) ? null : turned(lines, line, PLAIN, 0, newRef);
     // One that is kept too: the document refuses it, and says why.
     if (before && isWritten(before)) return { edits: [{ do: "join", ref, into: before.ref }], caret: { ref: before.ref, part: "words", at: lines.words(before.ref, "").length } };
     if (isKept(line)) return null;
   } else {
     if (isKept(line)) return { edits: [{ do: "remove", ref }], caret };
-    if (!isPlain(line)) return replaced(lines, line, PLAIN, newRef);
+    if (!isPlain(line)) return turned(lines, line, PLAIN, 0, newRef);
   }
   if (before && isDivider(before)) return { edits: [{ do: "remove", ref: before.ref }], caret };
   const above = lines.words(ref, "") === "" ? lineAbove(lines, line) : undefined;
@@ -145,12 +152,30 @@ function paste(lines: Lines, line: Line, { ref, at, to }: Selection, text: strin
   return { edits: [...joined, ...edits], caret: { ...last, part: "words", at: rest.at(-1)?.length ?? 0 } };
 }
 
-/** A block of another kind in the line's place, until the document can turn a line into another kind under its own ref. */
-function replaced(lines: Lines, line: Line, block: BlockBody, newRef: () => Ref): Written {
+/** A marker typed at the start of a line of text, the cursor right behind it, makes that block of the line. */
+function marked(lines: Lines, line: Line, { ref, at, to }: Selection, newRef: () => Ref): Written | null {
+  const words = lines.words(ref, "");
+  if (!isPlain(line) || at !== to) return null;
+  if (words === "---" && at === 3) return turned(lines, line, DIVIDER, 3, newRef);
+  const mark = /^(#|##|-|\*|\[ ?\]|\d{1,2}:\d{2}) $/.exec(words.slice(0, at))?.[1];
+  const time = mark?.includes(":") ? timeOf(mark) : null;
+  const block = mark === undefined ? undefined : time !== null ? { ...TIME, value: { holds: "time", value: time } } as BlockBody : PICKS.find(({ kind }) => kind === MARKS[mark])?.block;
+  return block ? turned(lines, line, block, at, newRef) : null;
+}
+
+/** The line as a block of another kind, under its own ref, without its first `cut` letters. */
+function turned(lines: Lines, line: Line, block: BlockBody, cut: number, newRef: () => Ref): Written {
+  const { ref } = line;
+  const words = lines.words(ref, "");
+  // Words that the text has once, and no more of them: another person may be typing further on.
+  let end = cut;
+  while (cut > 0 && words.includes(words.slice(0, end), 1)) end++;
+  const edits: Edit[] = cut > 0 ? [{ do: "text", ref, old: words.slice(0, end), new: words.slice(cut, end) }] : [];
+  if (block !== PLAIN || !isPlain(line)) edits.push({ do: "turn", ref, block });
+  if (block.text) return { edits, caret: block === TIME ? { ref, part: "value" } : { ref, part: "words", at: 0 } };
   // A divider has no words, so the cursor needs a line below it.
-  const made: [BlockBody, string][] = block.text ? [[block, ""]] : [[block, ""], [PLAIN, ""]];
-  const { edits, last } = inserted(line, nextOf(lines, line), made, newRef);
-  return { edits: [{ do: "remove", ref: line.ref }, ...edits], caret: last };
+  const { edits: below, last } = inserted(line, nextOf(lines, line), [[PLAIN, ""]], newRef);
+  return { edits: [...edits, ...below], caret: last };
 }
 
 /** New blocks beside `line`, all before `before`, and the cursor in the last of them: after its words, or in an empty time. */

@@ -66,6 +66,10 @@ function change(all: SurfaceBlock[], edit: Edit | ValueEdit): void {
     if (line === undefined || at(edit.into) < 0) return;
     all.forEach((block, n) => { if (block.parent === line.ref) all[n] = { ...block, parent: line.parent }; });
     all.splice(all.indexOf(line), 1);
+  } else if (edit.do === "turn") {
+    const from = at(edit.ref);
+    const line = all[from];
+    if (line) all[from] = { ...edit.block, ref: line.ref, parent: line.parent };
   } else if (edit.do === "value") {
     const block = all[at(edit.ref)];
     if (block?.type !== "input") return;

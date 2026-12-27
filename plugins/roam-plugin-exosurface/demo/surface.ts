@@ -1,6 +1,8 @@
 // The demo behind demo/surface. Each step prints what it saw and checks it; any failed check exits non-zero.
 //   open   the surface opens on its live document with one of every kind, at 1100 and at 390 pixels wide, and shows Exo's next
 //          change by itself.
+//   writing  Ann and Bob write on one blank surface, she on a wide screen: Enter, Backspace, a slash, a marker and a paste, each
+//          with the letters typed right after it. The slash list is pictured at both widths, in light and dark.
 //   comments  Ann and Bob comment on the lines of one surface, each in a browser, and Exo answers; Pi Roam is restarted. The open
 //          comments are pictured at both widths, in light and dark.
 //   exo    a person changes a line; the page says that Exo looks, shows its answer, and one person's pause holds for both.
@@ -22,6 +24,7 @@ import { clientOf, exoOf, personAt } from "../test/support.ts";
 import { openItinerary } from "./itinerary.ts";
 import { NARROW, openSurface, WIDE } from "./surface-page.ts";
 import { typing } from "./surface-typing.ts";
+import { writing } from "./surface-writing.ts";
 
 const pictures = process.env["QC_SCREENSHOTS"] ?? mkdtempSync(join(tmpdir(), "exosurface-surface-"));
 
@@ -162,7 +165,7 @@ async function exo(): Promise<void> {
   }
 }
 
-const STEPS: Readonly<Record<string, () => Promise<void>>> = { open, comments, exo, typing };
+const STEPS: Readonly<Record<string, () => Promise<void>>> = { open, comments, exo, typing, writing: () => writing(pictures) };
 const step = STEPS[process.argv[2] ?? ""];
 if (step === undefined) {
   console.error(`surface: one of ${Object.keys(STEPS).join(", ")}`);

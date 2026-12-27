@@ -118,9 +118,9 @@ void it("rule: Enter at the start of a line makes an empty one above it, and the
 
 void it("rule: Enter in an empty line of a list ends the list; in an empty line of text it makes another", () => {
   const page = open(insert("a", bullet, said("Milk")), insert("b", bullet, said("")), insert("c", plain, said("end")));
-  assert.equal(page.act(ENTER, "b"), "new1 0");
+  assert.equal(page.act(ENTER, "b"), "b 0");
   assert.deepEqual(page.shows(), ['bullet "Milk"', "plain", 'plain "end"']);
-  assert.equal(page.act(ENTER, "new1"), "new2 0");
+  assert.equal(page.act(ENTER, "b"), "new1 0");
   assert.deepEqual(page.shows(), ['bullet "Milk"', "plain", "plain", 'plain "end"']);
 });
 
@@ -150,10 +150,10 @@ void it("rule: Backspace at the start of a line with words joins no list, no tab
   page.keep("a");
   assert.match(page.act(BACKSPACE, "a", 0) ?? "", /\ba is kept\b/);
   assert.equal(page.act(BACKSPACE, "e", 1), null);
-  assert.equal(page.act(BACKSPACE, "b", 0), null, "it becomes text first, which is not here yet");
+  assert.equal(page.act(BACKSPACE, "b", 0), "b 0", "it becomes text first");
   assert.equal(page.act(BACKSPACE, "f", 0), null);
   assert.equal(page.act(BACKSPACE, "e", 0), "e 0");
-  assert.deepEqual(page.shows().filter((line) => !line.startsWith(" ")), ['heading 1 "Trip"', 'plain "one"', 'bullet "Milk"', 'plain "end"', 'table "Costs"', 'plain "under"']);
+  assert.deepEqual(page.shows().filter((line) => !line.startsWith(" ")), ['heading 1 "Trip"', 'plain "one"', 'plain "Milk"', 'plain "end"', 'table "Costs"', 'plain "under"']);
 });
 
 void it("rule: Backspace takes an empty line away, and the cursor goes to the end of the line above it, in a column too", () => {
@@ -176,11 +176,11 @@ void it("rule: under a group with a title or a table the cursor goes to that tit
 
 void it("rule: Backspace in an empty line of a list makes it text first, and under a divider takes the divider", () => {
   const page = open(insert("a", plain, said("one")), insert("d", divider, {}), insert("b", bullet, said("")));
-  assert.equal(page.act(BACKSPACE, "b"), "new1 0");
+  assert.equal(page.act(BACKSPACE, "b"), "b 0");
   assert.deepEqual(page.shows(), ['plain "one"', "divider", "plain"]);
-  assert.equal(page.act(BACKSPACE, "new1"), "new1 0");
+  assert.equal(page.act(BACKSPACE, "b"), "b 0");
   assert.deepEqual(page.shows(), ['plain "one"', "plain"]);
-  assert.equal(page.act(BACKSPACE, "new1"), "a 3");
+  assert.equal(page.act(BACKSPACE, "b"), "a 3");
   assert.deepEqual(page.shows(), ['plain "one"']);
 });
 
@@ -199,10 +199,10 @@ void it("acceptance-insert: a slash lists the blocks its letters name, and the p
   const [big, heading] = page.picks("s");
   assert.ok(big && heading);
   assert.deepEqual([big.name, heading.name], ["Big heading", "Heading"]);
-  assert.equal(page.act({ do: "pick", pick: heading }, "s"), "new1 0");
+  assert.equal(page.act({ do: "pick", pick: heading }, "s"), "s 0", "the line itself, under its own ref");
   const last = page.picks("all").at(-1);
   assert.ok(last);
-  assert.equal(page.act({ do: "pick", pick: last }, "all"), "new3 0", "a divider has no words: the cursor is in a new line below it");
+  assert.equal(page.act({ do: "pick", pick: last }, "all"), "new1 0", "a divider has no words: the cursor is in a new line below it");
   assert.deepEqual(page.shows(), ['plain "one"', "heading 2", "divider", "plain", 'plain "end"']);
   assert.equal(page.revision(), 3, "each pick is one operation");
 });
@@ -211,7 +211,25 @@ void it("rule: a pick for a time puts the cursor in the time", () => {
   const page = open(insert("s", plain, said("/time")));
   const [time] = page.picks("s");
   assert.ok(time);
-  assert.equal(page.act({ do: "pick", pick: time }, "s"), "value of new1");
+  assert.equal(page.act({ do: "pick", pick: time }, "s"), "value of s");
+});
+
+void it("rule: a marker at the start of a line makes that block of it, with its words; anywhere else, and in any other line, it is words", () => {
+  const TYPED: Act = { do: "typed" };
+  const page = open(
+    ...["# Trip", "## Day", "- Milk", "* - jam", "[] Book it", "[ ] ", "9:30 Leave", "---"].map((words, n) => insert(`m${String(n)}`, plain, said(words))),
+    ...["-Milk", "a - b", "25:00 no", "--- no", "#"].map((words, n) => insert(`w${String(n)}`, plain, said(words))),
+    insert("b", bullet, said("# b")),
+  );
+  const behind = [2, 3, 2, 2, 3, 4, 5, 3];
+  for (const [n, at] of behind.entries()) assert.equal(page.act(TYPED, `m${String(n)}`, at), n === 7 ? "new1 0" : `m${String(n)} 0`);
+  for (const [ref, at] of [["w0", 1], ["w1", 4], ["w2", 6], ["w3", 3], ["w4", 1], ["b", 2]] as const) assert.equal(page.act(TYPED, ref, at), null, ref);
+  assert.equal(page.act(TYPED, "m0", 4), null, "the cursor is not behind a marker");
+  assert.deepEqual(page.shows(), [
+    'heading 1 "Trip"', 'heading 2 "Day"', 'bullet "Milk"', 'bullet "- jam"', 'check "Book it"', "check", 'time "Leave"', "divider", "plain",
+    'plain "-Milk"', 'plain "a - b"', 'plain "25:00 no"', 'plain "--- no"', 'plain "#"', 'bullet "# b"',
+  ]);
+  assert.equal(page.revision(), 9, "each is one operation");
 });
 
 void it("rule: a pick never takes away more than its slash: not a table, a line that holds others, or words typed since", () => {

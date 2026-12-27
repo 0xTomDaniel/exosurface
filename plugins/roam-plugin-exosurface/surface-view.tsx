@@ -41,7 +41,8 @@ const NOTHING: readonly Waits[] = [];
 /** Sends an act on the lines, and says what became of the lines it makes to the letters typed in them, before the next act goes. */
 async function operate(send: Operate, act: Operation, page: string, letters: Letters | null, ctx: Parameters<Operate>[1]) {
   const edits = act.edits as unknown as readonly SentEdit[];
-  const words = edits.flatMap((edit) => (edit.do === "insert" && edit.words[""] ? [edit.words[""]] : edit.do === "text" ? [edit.new] : [])).join("\n");
+  // An act that makes no line leaves the words of the line it is on.
+  const words = !edits.some((edit) => edit.do === "insert") ? "" : edits.flatMap((edit) => (edit.do === "insert" && edit.words[""] ? [edit.words[""]] : edit.do === "text" ? [edit.new] : [])).join("\n");
   try {
     const answer = await send({ ...act, page, edits: act.edits as unknown as Parameters<Operate>[0]["edits"] }, ctx);
     if (answer.ok) letters?.landed(act.id);

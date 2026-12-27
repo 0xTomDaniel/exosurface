@@ -19,7 +19,7 @@ const until = async (what: string, holds: () => Promise<boolean>) => {
   }
 };
 /** Keeps back all that the page sends, until `release`. */
-const hold = async ({ browser }: Surface) => {
+const hold = async ({ browser }: Pick<Surface, "browser">) => {
   await browser.evaluate(`(() => { const { send } = WebSocket.prototype; const kept = []; WebSocket.prototype.send = function (data) { kept.push([this, data]); }; window.release = () => { WebSocket.prototype.send = send; for (const [socket, data] of kept) send.call(socket, data); }; })()`);
   return { release: () => browser.evaluate("window.release()") };
 };
@@ -172,6 +172,12 @@ void it("Backspace takes an empty line away, and a divider above a line; the las
     await surface.press("Backspace");
     await until("the divider is gone", async () => same(await saved(surface), ["first!", "last"]));
     assert.equal(await surface.caret(), "two: |last");
+
+    // Nothing is left, and it is written on like a new one.
+    assert.ok((await surface.exo.act({ do: "remove", ref: "one" }, { do: "remove", ref: "two" })).ok);
+    await until("the cursor is on a blank surface", async () => same(await drawn(surface), [""]) && /^(?!two|nowhere).*: \|$/.test(await surface.caret()));
+    await surface.typeEach("Again");
+    await until("its first line is saved", async () => same(await saved(surface), ["Again"]));
     assert.deepEqual(surface.errors(), []);
   } finally {
     await surface.close();
@@ -406,9 +412,6 @@ void it("a line shows the words its text has when it is opened, though nothing e
   }
 });
 
-/** Pastes `text` where the cursor is, as the browser gives it to the page. */
-const paste = ({ browser }: Pick<Surface, "browser">, text: string) =>
-  browser.evaluate(`(() => { const clipboardData = new DataTransfer(); clipboardData.setData("text/plain", ${JSON.stringify(text)}); document.activeElement.dispatchEvent(new ClipboardEvent("paste", { clipboardData, bubbles: true, cancelable: true })); })()`);
 const offered = ({ browser }: Surface) => browser.evaluate<readonly string[]>(`[...document.querySelectorAll('[role="option"]')].map((one) => one.textContent)`);
 
 void it("a slash offers blocks, and the one picked takes the line's place", { skip }, async () => {
@@ -451,7 +454,7 @@ void it("a paste of many lines arrives whole, on a blank surface and inside a li
   try {
     const bob = await surface.another("Bob");
     await until("the cursor is there", async () => /^(?!nowhere).*: \|$/.test(await surface.caret()));
-    await paste(surface, "Pack bags\r\n\r\nBook the train\n");
+    await surface.paste("Pack bags\r\n\r\nBook the train\n");
     await surface.typeEach(" today");
     const first = ["Pack bags", "Book the train today"];
     assert.deepEqual(await drawn(surface), first);
@@ -459,7 +462,7 @@ void it("a paste of many lines arrives whole, on a blank surface and inside a li
 
     const [{ ref } = { ref: "" }] = await surface.lines();
     await surface.putCaret(ref, 5);
-    await paste(surface, "shoes\nand hats\nand ");
+    await surface.paste("shoes\nand hats\nand ");
     await surface.typeEach("two ");
     const all = ["Pack shoes", "and hats", "and two bags", "Book the train today"];
     assert.deepEqual(await drawn(surface), all);
@@ -478,16 +481,19 @@ void it("70,000 letters pasted as a thousand lines, and as one line, arrive whol
     const lines = Array.from({ length: 1000 }, (_, n) => `${String(n).padStart(4, "0")} ${"word ".repeat(13)}`);
     const long = "letters ".repeat(8750);
     await surface.putCaret("one");
-    await paste(surface, lines.join("\n"));
+    await surface.paste(lines.join("\n"));
     await surface.typeEach("!");
     const all = [...lines.slice(0, -1), `${lines.at(-1) ?? ""}!`, ""];
     await until("the lines are saved", async () => same(await saved(surface), all));
     await until("the writer has them", async () => same(await drawn(surface), all));
     await until("the reader has them", async () => same(await drawn(bob), all));
+    const before = (await surface.exo.read()).revision;
     await surface.putCaret("two");
-    await surface.type(long);
-    await until("the long line is saved", async () => (await saved(surface)).at(-1) === long);
-    await until("the reader has it", async () => (await drawn(bob)).at(-1) === long);
+    // One line of it, as many programs give it: with a break behind it.
+    await surface.paste(`${long.trim()}\n`);
+    await until("the long line is saved", async () => (await saved(surface)).at(-1) === long.trim());
+    assert.ok((await surface.exo.read()).revision > before);
+    await until("the reader has it", async () => (await drawn(bob)).at(-1) === long.trim());
     assert.deepEqual(surface.errors(), []);
   } finally {
     await surface.close();
@@ -654,3 +660,141 @@ for (const [how, viewport] of [["a click", WIDE], ["a tap", NARROW]] as const)
       await surface.close();
     }
   });
+
+void it("a line split while another types in it and joined again is whole, and the joined line is no removed block", { skip }, async () => {
+  const surface = await openSurface([line("one", "Pack bags and shoes")]);
+  try {
+    const bob = await surface.another("Bob");
+    await bob.putCaret("one", 4);
+    await surface.putCaret("one", 9);
+    const { release } = await hold(surface);
+    await surface.press("Enter");
+    await surface.typeEach("Buy");
+    await bob.typeEach(" two");
+    await release();
+    const parts = ["Pack two bags", "Buy and shoes"];
+    await until("it is cut at its letter", async () => same(await saved(surface), parts));
+    for (const one of [surface, bob]) await until("and shown", async () => same(await drawn(one), parts));
+    const made = (await surface.lines())[1]?.ref ?? "";
+    for (let times = 0; times < 4; times++) await surface.press("Backspace");
+    await bob.typeEach(" big");
+    const whole = ["Pack two big bags and shoes"];
+    await until("it is whole again", async () => same(await saved(surface), whole));
+    for (const one of [surface, bob]) await until("and shown", async () => same(await drawn(one), whole));
+    const back = await surface.exo.act({ do: "putBack", ref: made });
+    assert.match(back.ok ? "" : back.say, /joined to another/, "nothing to put back");
+    assert.deepEqual(surface.errors(), []);
+  } finally {
+    await surface.close();
+  }
+});
+
+void it("a paste of someone who may write no more is refused, saves nothing, and this device keeps all its words", { skip }, async () => {
+  const surface = await openSurface([line("one", "first"), line("two", "")]);
+  try {
+    const bob = await surface.another("Bob");
+    const kept = (words: string) => bob.browser.evaluate<boolean>(`Object.values(localStorage).some((kept) => kept.includes(${JSON.stringify(words)}) && kept.includes("offered"))`);
+    await bob.putCaret("two");
+    const { release } = await hold(bob);
+    const many = Array.from({ length: 1000 }, (_, n) => `${String(n)} ${"word ".repeat(13)}end`);
+    await bob.paste(many.join("\n"));
+    await bob.typeEach("typed after");
+    assert.equal((await drawn(bob)).length, 1001);
+    await surface.role(bob, "viewer");
+    await release();
+    await until("it is taken back", async () => same(await drawn(bob), ["first", ""]));
+    await until("the words are kept", async () => (await kept("999 word")) && (await kept("0 word")) && (await kept("typed after")));
+    assert.deepEqual(await saved(surface), ["first", ""]);
+    assert.deepEqual(surface.errors(), []);
+  } finally {
+    await surface.close();
+  }
+});
+
+void it("20,000 letters pasted into a line that was typed in a lot are there once, for both", { skip }, async () => {
+  const surface = await openSurface([line("one", "")]);
+  try {
+    const bob = await surface.another("Bob");
+    await surface.putCaret("one");
+    await surface.typeEach("typed ".repeat(50));
+    // Between letters each of its own, so that the text has many parts.
+    for (let at = 280; at > 0; at -= 20) {
+      await surface.putCaret("one", at);
+      await surface.typeEach("x");
+    }
+    const [now = ""] = await drawn(surface);
+    await surface.putCaret("one", 100);
+    const long = "letters ".repeat(2500).trim();
+    await surface.paste(`${long}\n`);
+    await surface.typeEach("!");
+    const all = `${now.slice(0, 100)}${long}!${now.slice(100)}`;
+    await until("it is saved", async () => same(await saved(surface), [all]));
+    await until("the other person has it", async () => same(await drawn(bob), [all]));
+    assert.deepEqual(surface.errors(), []);
+  } finally {
+    await surface.close();
+  }
+});
+
+void it("a marker typed at a line's start turns that line, with its words and what another types in it, and Backspace turns it back", { skip }, async () => {
+  const surface = await openSurface([line("one", "Book the train"), line("two", "last")]);
+  try {
+    const kinds = async () => (await surface.exo.read()).blocks.map(({ ref, value }) => [ref, (value as { as?: string }).as ?? (value as { holds?: string }).holds]);
+    const bob = await surface.another("Bob");
+    await bob.putCaret("one");
+    await surface.putCaret("one", 0);
+    const { release } = await hold(surface);
+    await surface.typeEach("[] Now ");
+    await bob.typeEach(" today");
+    assert.equal((await drawn(surface))[0], "Now Book the train", "shown at once");
+    await release();
+    const all = ["Now Book the train today", "last"];
+    await until("it is a to-do with the words of both", async () => same(await saved(surface), all) && same(await kinds(), [["one", "check"], ["two", "plain"]]));
+    for (const one of [surface, bob]) await until("and shown", async () => same(await drawn(one), all));
+    await bob.typeEach("!");
+    await surface.putCaret("one", 0);
+    await surface.press("Backspace");
+    await surface.typeEach("So: ");
+    await until("it is text again, the same line", async () => same(await saved(surface), ["So: Now Book the train today!", "last"]) && same(await kinds(), [["one", "plain"], ["two", "plain"]]));
+
+    // In a line that is not saved yet, and in one without words.
+    await surface.putCaret("two");
+    await surface.press("Enter");
+    await surface.typeEach("- milk");
+    await surface.press("Enter");
+    await surface.typeEach("jam");
+    await surface.press("Enter");
+    await surface.press("Enter");
+    await surface.typeEach("---end");
+    const list = ["So: Now Book the train today!", "last", "milk", "jam", undefined, "end"];
+    await until("a list, a divider and a line under it", async () => same(await saved(surface), list));
+    assert.deepEqual((await kinds()).slice(2).map(([, kind]) => kind), ["bullet", "bullet", "divider", "plain"]);
+    assert.deepEqual(surface.errors(), []);
+  } finally {
+    await surface.close();
+  }
+});
+
+void it("shared-page#acceptance-too-large: notes pasted on a surface larger than a model reads at once are there once after reopening, beside all that was there", { skip }, async () => {
+  const words = (letters: number) => "word ".repeat(letters / 5).trim();
+  const surface = await openSurface([insert("trip", { type: "text", text: true, value: { as: "heading", level: 1 } }, { "": "Trip" }), line("notes", "")]);
+  try {
+    // 900,000 letters: more than 200,000 tokens.
+    const days = Array.from({ length: 30 }, (_, day) => [`Day ${String(day)}`, ...Array.from({ length: 10 }, (_, n) => `${String(day)}.${String(n)} ${words(3000)}`)]);
+    for (const [day, [title = "", ...notes]] of days.entries())
+      assert.ok((await surface.exo.act(insert(`d${String(day)}`, { type: "text", text: true, value: { as: "heading", level: 2 } }, { "": title }), ...notes.map((note, n) => line(`d${String(day)}-${String(n)}`, note)))).ok);
+    await surface.upToDate();
+    // More than Pi Roam sends of a text at once, 256 * 1024 letters.
+    const pasted = Array.from({ length: 600 }, (_, n) => `note ${String(n)} ${words(500)}`);
+    await surface.putCaret("notes");
+    await surface.paste(pasted.join("\n"));
+    await surface.typeEach("!");
+    const all = ["Trip", ...pasted.slice(0, -1), `${pasted.at(-1) ?? ""}!`, ...days.flat()];
+    await until("all of it is saved, once", async () => same(await saved(surface), all));
+    await surface.browser.reload();
+    await until("and there after reopening", async () => same(await drawn(surface), all));
+    assert.deepEqual(surface.errors(), []);
+  } finally {
+    await surface.close();
+  }
+});

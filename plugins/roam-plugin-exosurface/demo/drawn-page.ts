@@ -197,7 +197,11 @@ function written(all: Blocks, kids: Kids, selection: Selection, act: Act, newRef
       for (const edit of done.edits) {
         if (edit.do === "split" || edit.do === "join") continue;
         const was = edit.do === "insert" ? now[on(edit.block.ref)] : now[edit.ref];
-        if (edit.do === "text") Object.assign(was ?? {}, { text: edit.new });
+        if (edit.do === "text") Object.assign(was ?? {}, { text: was?.text?.replace(edit.old, () => edit.new) });
+        else if (edit.do === "turn") {
+          const block = savedAs(edit.block);
+          now[edit.ref] = { ...block, ...was, type: block.type };
+        }
         else if (edit.do === "insert") {
           const block = savedAs(edit.block);
           now[on(edit.block.ref)] = { ...block, ...(was ?? place(edit.parent, edit.before)), type: block.type, text: edit.words[""] ?? "" };

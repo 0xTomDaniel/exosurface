@@ -46,6 +46,7 @@ const WORDS = `(() => {
 const KEYS = {
   Enter: { code: "Enter", windowsVirtualKeyCode: 13, text: "\r" },
   Backspace: { code: "Backspace", windowsVirtualKeyCode: 8, text: undefined },
+  ArrowUp: { code: "ArrowUp", windowsVirtualKeyCode: 38, text: undefined },
   ArrowDown: { code: "ArrowDown", windowsVirtualKeyCode: 40, text: undefined },
   Tab: { code: "Tab", windowsVirtualKeyCode: 9, text: undefined },
   Escape: { code: "Escape", windowsVirtualKeyCode: 27, text: undefined },
@@ -129,6 +130,10 @@ const handsOn = (browser: Browser) => {
     press,
     /** Types one letter after the other, as a person does. */
     typeEach: async (words: string) => { for (const text of words) await browser.call("Input.insertText", { text }); },
+    /** Pastes `text` where the cursor is, as the browser gives it to the page. */
+    paste: async (text: string) => {
+      await browser.evaluate(`(() => { const clipboardData = new DataTransfer(); clipboardData.setData("text/plain", ${JSON.stringify(text)}); document.activeElement.dispatchEvent(new ClipboardEvent("paste", { clipboardData, bubbles: true, cancelable: true })); })()`);
+    },
     /** The line with the focus, and its words with the caret as "|". */
     caret: () => browser.evaluate<string>(`(() => { const { focusNode, focusOffset } = getSelection(); const one = document.activeElement; const at = focusNode === one ? 0 : focusOffset; return (one.closest(".b")?.dataset.id ?? "nowhere") + ": " + one.textContent.slice(0, at) + "|" + one.textContent.slice(at); })()`),
     says: async (ref: string, words: string) => { await browser.wait(`${line(ref)}?.textContent === ${JSON.stringify(words)}`); },
