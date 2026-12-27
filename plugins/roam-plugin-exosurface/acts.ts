@@ -12,6 +12,7 @@ import type { ServerHost } from "./server-host.ts";
 import { servePlace } from "./surface-place.ts";
 import { Elsewhere, type RowsSelf, type SaveNow } from "./surface-store.ts";
 import { serveSurfaces, type StillOpen } from "./surfaces.ts";
+import { threadsOf } from "./threads-store.ts";
 import { turnsOf } from "./turns.ts";
 
 type Words = SaveNow["words"];
@@ -20,7 +21,8 @@ type Words = SaveNow["words"];
 const rowsOf = (self: RowsSelf) => {
   const pages = openPagesOf(self);
   const turns = turnsOf(self);
-  return { dispatches: dispatchesOf(self), pages, turns, live: { ...pages.live, undelivered: turns.undelivered } };
+  const threads = threadsOf(self);
+  return { dispatches: dispatchesOf(self), pages, turns, threads, live: { ...pages.live, undelivered: turns.undelivered, ...threads.live } };
 };
 
 /** Which page of a person has the surface, by the claims (open-page.ts). */
