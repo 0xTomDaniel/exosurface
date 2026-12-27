@@ -6,6 +6,7 @@ import { type Dispatch, dispatchesOf, serveDispatch } from "../dispatch.ts";
 import { openPagesOf } from "../open-page.ts";
 import { pausesOf } from "../pause.ts";
 import { surfacesPlugin } from "../plugin.ts";
+import type { ServerTx } from "../server-host.ts";
 import { servePlace } from "../surface-place.ts";
 import type { RowsSelf } from "../surface-store.ts";
 import { serveSurfaces } from "../surfaces.ts";
@@ -26,9 +27,12 @@ export const Asking = surfacesPlugin.remote("test-asking", {
 });
 
 const rowsOf = (self: RowsSelf) => {
-  const pages = openPagesOf(self);
-  const dispatches = dispatchesOf(self);
-  return { dispatches, pages, live: { ...pages.live, ...pausesOf(self).live, ...dispatches.live, undelivered: turnsOf(self).undelivered, ...threadsOf(self).live } };
+  const own = { dispatches: dispatchesOf(self), pages: openPagesOf(self), pauses: pausesOf(self), turns: turnsOf(self), threads: threadsOf(self) };
+  return {
+    ...own,
+    live: { ...own.pages.live, ...own.pauses.live, ...own.dispatches.live, undelivered: own.turns.undelivered, ...own.threads.live },
+    forget: (tx: ServerTx, session: SessionId) => { for (const rows of Object.values(own)) rows.forget(tx, session); },
+  };
 };
 
 export default defineFacet((host) => {

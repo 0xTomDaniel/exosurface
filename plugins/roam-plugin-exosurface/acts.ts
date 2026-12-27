@@ -1,7 +1,7 @@
 // What is done on a session's live document, on the server: a person's acts for Exo, and Exo's reading and changes. Each is one save
 // of the document's store; the rows beside it are made here, by `rowsOf`.
 import { isDeepStrictEqual } from "node:util";
-import { allow, deny, forbidden, invalid } from "@earendil-works/pi-roam/v1";
+import { allow, deny, forbidden, invalid, type SessionId } from "@earendil-works/pi-roam/v1";
 import type { Block, Surface } from "../roam-page-code/built/live-document.js";
 import { contextOf, sectionOf } from "../roam-page-code/built/live-sections.js";
 import { SurfaceActs } from "./contract.ts";
@@ -25,13 +25,20 @@ type Words = SaveNow["words"];
 
 /** The rows that are saved with a change of the surface, or in a save of their own beside it. */
 const rowsOf = (self: RowsSelf) => {
-  const pages = openPagesOf(self);
-  const pauses = pausesOf(self);
-  const known = knownOf(self);
-  const turns = turnsOf(self);
-  const threads = threadsOf(self);
-  const dispatches = dispatchesOf(self);
-  return { dispatches, known, pages, pauses, turns, threads, live: { ...pages.live, ...pauses.live, ...dispatches.live, undelivered: turns.undelivered, ...threads.live } };
+  /** Every helper whose rows are a session's own: what is named here goes when the session is deleted. */
+  const own = {
+    dispatches: dispatchesOf(self),
+    known: knownOf(self),
+    pages: openPagesOf(self),
+    pauses: pausesOf(self),
+    turns: turnsOf(self),
+    threads: threadsOf(self),
+  };
+  return {
+    ...own,
+    live: { ...own.pages.live, ...own.pauses.live, ...own.dispatches.live, undelivered: own.turns.undelivered, ...own.threads.live },
+    forget: (tx: ServerTx, session: SessionId) => { for (const rows of Object.values(own)) rows.forget(tx, session); },
+  };
 };
 
 /** Which page of a person has the surface, by the claims (open-page.ts). */

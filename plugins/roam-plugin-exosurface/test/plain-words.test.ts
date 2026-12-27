@@ -69,7 +69,7 @@ for (const how of ["typed", "by an operation"] as const)
     refuseWords(server.dataDir, true);
     await assert.rejects(how === "typed" ? typist.type("lost ") : exo.act(change("one", "lost")), /words refused/);
     refuseWords(server.dataDir, false);
-    // Pi Roam ends an object whose commit its store refused; only a reload or a restart brings it back.
+    // Going on without a restart: refused-save.test.ts.
     server = await server.restart(context);
     const again = await clientOf(server, ann, surface);
     assert.deepEqual([await again.read(), await both(again)], [saved, ["one", "one"]]);

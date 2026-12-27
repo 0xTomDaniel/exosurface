@@ -29,7 +29,8 @@ const sessions = defineFacet((host) => {
 const plugin = defineFacet((host) => {
   servePlace(host, serveSurfaces(host, (self) => {
     const pages = openPagesOf(self);
-    return { pages, live: { ...pages.live, ...dispatchesOf(self).live, ...pausesOf(self).live, undelivered: turnsOf(self).undelivered, ...threadsOf(self).live } };
+    const turns = turnsOf(self);
+    return { pages, live: { ...pages.live, ...pausesOf(self).live, ...dispatchesOf(self).live, undelivered: turns.undelivered, ...threadsOf(self).live }, forget: () => undefined };
   }, (tx, { pages }, page) => pages.stillOpen(tx, page)));
 });
 
