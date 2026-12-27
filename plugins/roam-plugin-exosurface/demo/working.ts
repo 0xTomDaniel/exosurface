@@ -6,10 +6,9 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { BACKGROUND_CONTEXT as context } from "@earendil-works/pi-roam/v1";
 import { owner, person, type TestServer, thingsStore } from "@earendil-works/pi-roam/v1/testing";
-import { drawButton, makeSession, placeAndSession, RoamWindow, setModel, setStartApp, type Shown, startRoam } from "../test/support/roam-window.ts";
+import { drawButton, heldModel, makeSession, placeAndSession, RoamWindow, setModel, setStartApp, type Shown, startRoam } from "../test/support/roam-window.ts";
 import { requireChromium } from "./chromium.ts";
 import { closing, limited, runDemo } from "./limits.ts";
-import { heldModel, type HeldModel } from "./working-model.ts";
 
 /** The longest one step waits for the page or the model. */
 const STEP_MS = 30_000;
@@ -34,7 +33,7 @@ async function check(window: RoamWindow, criterion: string, what: string, holds:
   }
 }
 
-async function working(server: TestServer, model: HeldModel): Promise<void> {
+async function working(server: TestServer, model: Awaited<ReturnType<typeof heldModel>>): Promise<void> {
   const tom = await owner(server, context);
   await setStartApp(server, tom);
   await setModel(server, tom, model.baseUrl);
@@ -50,10 +49,10 @@ async function working(server: TestServer, model: HeldModel): Promise<void> {
   show("before, Mia on Plan", before);
   assert.deepEqual(before.sidebar.map(({ mark }) => mark), [undefined, undefined], "nothing works yet");
 
-  console.log(`Mia sends her request: she presses "${REQUEST}" on Plan's page, with the mouse.`);
+  console.log(`Mia sends her request: she presses "${REQUEST}" on Plan's surface, with the mouse.`);
   console.log("  Stands in: Exo's app has only a placeholder for the surface, so the press is made on the same surface in Pi Roam's");
-  console.log("  own view of it, and she then goes back to Plan in Exo. The demo drew the page, as Exo's page tool does.");
-  await step(window, "the press", () => window.press(before.address));
+  console.log("  own view of it, and she then goes back to Plan in Exo. The demo put the button there, as Exo's surface tool does.");
+  await step(window, "the press", () => window.press(before.address, REQUEST));
   await step(window, "Exo's turn to reach the model", () => model.asked(REQUEST));
   console.log("The model has the request and is held: Exo is mid-turn.");
   await window.open(before.address);

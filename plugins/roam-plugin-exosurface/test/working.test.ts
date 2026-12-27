@@ -5,13 +5,12 @@ import { after, before, it } from "node:test";
 import { BACKGROUND_CONTEXT as context, type SessionId, type WorkspaceId } from "@earendil-works/pi-roam/v1";
 import { SessionControl } from "@earendil-works/pi-roam/v1/sessions";
 import { owner, type PagePerson, person, type TestServer, type TestThings, thingsStore } from "@earendil-works/pi-roam/v1/testing";
-import { heldModel, type HeldModel } from "../demo/working-model.ts";
-import { drawButton, makeSession, placeAndSession, RoamWindow, setModel, setStartApp, share, type Shown, startRoam } from "./support/roam-window.ts";
+import { drawButton, heldModel, makeSession, placeAndSession, RoamWindow, setModel, setStartApp, share, type Shown, startRoam } from "./support/roam-window.ts";
 
 let server: TestServer;
 let things: TestThings;
 let tom: PagePerson;
-let model: HeldModel;
+let model: Awaited<ReturnType<typeof heldModel>>;
 before(async () => {
   model = await heldModel();
   server = await startRoam();
@@ -53,7 +52,7 @@ async function ask({ window }: Opened, session: SessionId, label: string): Promi
   await window.open(`/at/w/${session}`);
   const { address } = await window.inView(session);
   await drawButton(server, session, label);
-  await window.press(address);
+  await window.press(address, label);
   await model.asked(label);
   await window.open(address);
   await window.inView(session);
@@ -121,7 +120,7 @@ void it("takes the mark away when a turn fails, and shows it again at the next o
   await model.refuse("Try this");
   await eli.window.marked();
   const { address } = await eli.window.read();
-  await eli.window.press(address);
+  await eli.window.press(address, "Try this");
   await model.asked("Try this");
   await eli.window.open();
   await eli.window.marked(plan);

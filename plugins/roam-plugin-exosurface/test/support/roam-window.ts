@@ -1,18 +1,22 @@
 // Exo on Pi Roam's own offline test server, seen through real Chromium windows. Shared by the browser tests and demo/home.
 // Nothing here stands in for Exo or Roam: a window signs in through Roam's sign-in plugin, as Roam's own openPage does,
 // but several windows can share one server and a server can start again on the same data.
+import { randomUUID } from "node:crypto";
 import { EventEmitter, once } from "node:events";
 import { cp, mkdtemp, readFile, realpath, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { basename, join, relative } from "node:path";
+import { setTimeout as sleep } from "node:timers/promises";
 import { fileURLToPath } from "node:url";
 import { BACKGROUND_CONTEXT as context, DefaultApp, type EpochMs, type GroupId, idOf, type Party, type PersonId, type SessionId, sessionOf, SIGN_IN_STORAGE, ThingsList, until, type ViewId, withTicks, Workspace, type WorkspaceId } from "@earendil-works/pi-roam/v1";
 import { CompatibleKind, type ModelId } from "@earendil-works/pi-roam/v1/providers";
 import { SignIns } from "@earendil-works/pi-roam/v1/server/sign-in";
 import { SessionDefaultsKind, SessionWorkspace } from "@earendil-works/pi-roam/v1/sessions";
 import { Browser, DESKTOP, ids, type PagePerson, targetPath, type TestServer, testServer, type TestThings, thingsStore, within } from "@earendil-works/pi-roam/v1/testing";
-import { Surface, SurfaceView } from "../../contract.ts";
+import { SurfaceActs, SurfaceView } from "../../contract.ts";
+import { PERSON, PRESS } from "../../demo/estimate.ts";
 import { PLUGIN_FOLDER } from "../../demo/plugin-folder.ts";
+import { type Answer, scriptedModel, wordsOf } from "../../demo/scripted-model.ts";
 import { ExoApp } from "../../home/contract.ts";
 
 /** This package, wherever the folder handed to Pi Roam is. */
@@ -88,7 +92,7 @@ const WATCH = `(() => {
     const text = document.body?.innerText ?? "";
     for (const [name, word] of Object.entries(words)) if (text.includes(word)) add(name);
   }).observe(document, { subtree: true, childList: true, characterData: true });
-})()`;
+})();`;
 
 /** One browser window signed in as one person. */
 export class RoamWindow {
@@ -116,7 +120,7 @@ export class RoamWindow {
     await browser.size(DESKTOP);
     await browser.open(`${origin}/_pi-roam/signed-in`);
     await browser.evaluate(`localStorage.setItem(${JSON.stringify(SIGN_IN_STORAGE)}, ${JSON.stringify(token)})`);
-    await browser.call("Page.addScriptToEvaluateOnNewDocument", { source: WATCH });
+    await browser.call("Page.addScriptToEvaluateOnNewDocument", { source: WATCH + PERSON });
     return window;
   }
 
@@ -154,16 +158,18 @@ export class RoamWindow {
   }
 
   /**
-   * Presses the button Exo drew on the surface at `address`, with the mouse: in Pi Roam's own view of the surface, as Exo's
-   * app shows a placeholder there. Leaves the window in that view.
+   * Presses the button `label` on the surface at `address`, with the mouse: in Pi Roam's own view of the surface, as Exo's app
+   * shows a placeholder there. Leaves the window in that view.
    */
-  async press(address: string): Promise<void> {
+  async press(address: string, label: string): Promise<void> {
     const path = new URL(address, "http://pi").pathname.split("/").slice(2).map((id) => ids.workspace(id));
     const workspace = path.at(-1);
     if (workspace === undefined) throw new Error(`${address} is no surface's address`);
     await this.open(targetPath(path, { kind: "workspace", workspace }, { kind: "view", view: SurfaceView }));
-    await this.#shows(`document.querySelector("[data-surface] button")?.checkVisibility() === true`);
-    await this.browser.click("[data-surface] button");
+    const place = `person.pressable(${JSON.stringify(label)})`;
+    await this.#shows(place);
+    const at = { ...(await this.browser.evaluate<{ x: number; y: number }>(place)), button: "left", clickCount: 1 };
+    for (const type of ["mousePressed", "mouseReleased"]) await this.browser.call("Input.dispatchMouseEvent", { type, ...at });
   }
 
   /** What the window shows once the surface in view has the title `title`. */
@@ -250,11 +256,43 @@ export async function setModel(server: TestServer, owner: PagePerson, baseUrl: s
   }, context);
 }
 
-/** Draws a page with one button, `label`, on `session`'s surface, as the session's Exo does with its page tool. */
+/** Puts one button, `label`, on `session`'s surface, as the session's Exo does with its surface tool. */
 export async function drawButton(server: TestServer, session: SessionId, label: string): Promise<void> {
   const exo = await server.client({ kind: "worker", session }, context);
-  const snapshot = `- region "Work" [ref=work]:\n  - button ${JSON.stringify(label)} [ref=go] [action=go] [primary]`;
-  await exo.root(async (ctx) => (await ctx.get(Surface, { session })).update({ baseRevision: 0, snapshot }, ctx), context);
+  const blocks = [{ ref: "go", type: "button", value: { action: "go", sends: [], look: "primary" }, words: { "": label } }];
+  await exo.root(async (ctx) => (await ctx.get(SurfaceActs, { session })).insert({ id: randomUUID(), round: 0, asked: { revision: 0, blocks } }, ctx), context);
+}
+
+/** A scripted model that keeps each press's turn open, by the button's label, until it is told how to end it. */
+export async function heldModel() {
+  const waiting = new Map<string, (answer: Answer) => void>();
+  const model = await scriptedModel(({ messages }) => {
+    const press = PRESS.exec(wordsOf(messages.findLast(({ role }) => role === "user") ?? { role: "user" }))?.[1];
+    const { promise, resolve } = Promise.withResolvers<Answer>();
+    waiting.set((JSON.parse(press ?? "{}") as { label?: string }).label ?? "", resolve);
+    return promise;
+  });
+  /** Waits until Exo's turn for `label` is open at the model. */
+  const asked = async (label: string): Promise<(answer: Answer) => void> => {
+    for (;;) {
+      const end = waiting.get(label);
+      if (end !== undefined) return end;
+      await sleep(20);
+    }
+  };
+  const end = async (label: string, answer: Answer) => {
+    (await asked(label))(answer);
+    waiting.delete(label);
+  };
+  return {
+    baseUrl: model.baseUrl,
+    asked,
+    /** Exo ends the turn, with no words outside the surface. */
+    answer: (label: string) => end(label, { say: "" }),
+    /** The model refuses the turn's request. */
+    refuse: (label: string) => end(label, { refuse: "The scripted model refuses this request." }),
+    close: () => model.close(),
+  };
 }
 
 /** Makes a session named `name` directly inside `workspace`, by `maker`: a surface when `workspace` is a person's place. */

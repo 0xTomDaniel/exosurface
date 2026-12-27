@@ -24,9 +24,10 @@ A person's Home is made once: a new opening waits for the one before it, and a r
 
 ## The surface of a session
 
-A session's surface is its view `Surface`. Exo draws pages on it with its two page tools; a press on a page starts one turn of Exo's in that session, as the person who pressed. Exo's app still shows a placeholder where the surface will be.
+A session's surface is its view `Surface`. Exo reads it, puts blocks on it and changes their words with its three surface tools; a press of a button on it starts one turn of Exo's in that session, as the person who pressed. When Exo ends such a turn with words outside the surface, it is told once, in the same turn, to answer there; words that never reach the surface are kept with the act they answer. Subagents can read the surface, and only Exo itself changes it. Exo's app still shows a placeholder where the surface will be.
 
-- `demo/surface-turns press` prints the turn Exo received and the new estimate; `demo/surface-turns runtime` checks the page in light and dark. Both need a headless Chromium shell in `PLAYWRIGHT_BROWSERS_PATH`; only the model is scripted.
+- `dispatch.ts`: an act is sent by keeping its row, in the transaction that keeps its changes. A session's acts go to Exo in that order, each once, also after a stop.
+- `demo/surface-turns press` prints the turn Exo received and the new estimate; `once` loses the receipt of a press, `return` closes the only view while Exo works, `restart` stops and starts Pi Roam, and each prints what is left; `final-retry` prints an answer outside the surface, its one correction and what the surface shows; `runtime` checks the page in light and dark. All need a headless Chromium shell in `PLAYWRIGHT_BROWSERS_PATH`; only the model is scripted.
 
 ## How Pi Roam gets it
 
