@@ -100,6 +100,7 @@
         "demo/section.ts",
         "demo/changed.ts",
         "demo/cleanup.ts",
+        "demo/insert.ts",
         "demo/keep.ts",
         "demo/turn.ts",
         "editor/blocks.ts",

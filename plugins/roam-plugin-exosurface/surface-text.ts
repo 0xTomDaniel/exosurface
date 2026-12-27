@@ -104,6 +104,8 @@ export const WordsSchema = obj({
 
 /** Use 1: the name a text goes by inside Pi Roam. Every part is escaped, so two texts never share one. */
 export const nameOf = ({ session, ref, slot }: TextPlace): string => [session, ref, slot].map(encodeURIComponent).join("/");
+/** Whether a text of that name is one of `session`'s. */
+export const isTextOf = (session: SessionId, name: string): boolean => name.startsWith(`${encodeURIComponent(session)}/`);
 const asThing = (place: TextPlace) => nameOf(place) as Parameters<typeof Texts.start>[0];
 
 /** Use 2: holds one text's log for as long as someone needs the text. */

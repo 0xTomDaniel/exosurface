@@ -228,6 +228,19 @@ void it("rule: a line that goes between an operation's first ruling and its save
   }
 });
 
+void it("rule: an operation that is refused or fails after its first ruling stores nothing of a text that never was", async () => {
+  const about = () => [...rowsIn(its.kind.world.path, session)].filter(([key]) => key.includes("new"));
+  const act = (id: string, may: () => Access, fails = false) =>
+    surfaces.operate({ session, id, page: "a page", seen: 1, edits: [insert("new", plain, { "": "first words" })] }, may, ann.ctx, () => { if (fails) throw new Error("no such act"); });
+  assert.equal(codeOf(await act("n1", () => "no")), "denied");
+  let asked = 0;
+  assert.equal(codeOf(await act("n2", () => (++asked === 1 ? "yes" : "no"))), "denied", "refused at the end of the save");
+  await assert.rejects(act("n3", YES, true), /no such act/);
+  assert.deepEqual(about(), []);
+  assert.equal(codeOf(await act("n4", YES)), "saved");
+  assert.ok(about().some(([key]) => key.startsWith("words-log ")), "a stored text is seen here");
+});
+
 void it("rule: a finish saves the caller's rows with it, told the version it names, and only once; that version reads back as recorded after the surface moved on", async () => {
   const told: object[] = [];
   const done = (id: string) => surfaces.finish({ session, id, page: "a page" }, YES, ann.ctx, (tx, rows, made) => { told.push(made); rows.put(tx, session, id, `${id}: ${String(made.version)}`); });
