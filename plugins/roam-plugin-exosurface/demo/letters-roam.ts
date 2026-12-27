@@ -24,7 +24,7 @@ async function pagePlugin() {
   // Under a folder of its own: at the top, plugin.ts must name the page's plugin.
   const copied = join(at, "copied");
   await mkdir(join(copied, "demo"), { recursive: true });
-  for (const part of ["editor", "demo/letters-page", "plugin.ts", "messages.ts", "contract.ts", "exo-form.ts", "document-contract.ts", "own-page.tsx"])
+  for (const part of ["editor", "demo/letters-page", "plugin.ts", "messages.ts", "home/messages.ts", "contract.ts", "exo-form.ts", "document-contract.ts", "own-page.tsx"])
     await cp(join(PACKAGE, part), join(copied, part), { recursive: true });
   // Pi Roam's builder takes no package from outside the plugin.
   const state = await realpath(join(PACKAGE, "node_modules/@codemirror/state"));
