@@ -1,9 +1,9 @@
-// What is done on a session's live document, on the server: a person's press, and Exo's reading and changes. Each is one save
+// What is done on a session's live document, on the server: a person's acts for Exo, and Exo's reading and changes. Each is one save
 // of the document's store; the rows beside it are made here, by `rowsOf`.
 import { allow, deny, forbidden, invalid } from "@earendil-works/pi-roam/v1";
 import type { Block, Surface } from "../roam-page-code/built/live-document.js";
 import { SurfaceActs } from "./contract.ts";
-import { dispatchesOf, pressText } from "./dispatch.ts";
+import { type Dispatch, dispatchesOf, pressText } from "./dispatch.ts";
 import type { CauseId } from "./editor/exo-on-surface.ts";
 import { changeEdits, insertEdits, reading } from "./exo-form.ts";
 import { letIn, mayLive } from "./access.ts";
@@ -26,8 +26,8 @@ const rowsOf = (self: RowsSelf) => {
 /** Which page of a person has the surface, by the claims (open-page.ts). */
 const stillOpen: StillOpen<ReturnType<typeof rowsOf>> = (tx, { pages }, page) => pages.stillOpen(tx, page);
 
-/** Why a press starts nothing, for the person. */
-class NoPress extends Error {}
+/** Why an act starts nothing, for the person. */
+class NoAct extends Error {}
 
 export function serveActs(host: ServerHost): void {
   const surfaces = serveSurfaces(host, rowsOf, stillOpen);
@@ -37,31 +37,44 @@ export function serveActs(host: ServerHost): void {
     ({ session }, caller, _admitted, self) => {
       const mayRead = mayLive(self, session, caller, "read");
       const mayEdit = mayLive(self, session, caller, "edit");
+      type SaveCtx = Parameters<typeof surfaces.operate>[2];
       type Draw = Pick<Parameters<typeof surfaces.operate>[0], "id" | "seen" | "edits"> & { readonly round: number; readonly cause: CauseId | undefined };
-      const draw = async ({ cause, ...operation }: Draw, ctx: Parameters<typeof surfaces.operate>[2]) => {
+      const draw = async ({ cause, ...operation }: Draw, ctx: SaveCtx) => {
         if (caller.kind !== "worker") throw forbidden("exosurface: only the session's Exo draws this way");
         const told = await surfaces.operate({ session, ...operation, ...(cause !== undefined && { cause }) }, () => mayEdit.value, ctx,
           (tx, { turns }) => turns.drew(tx, session, operation.round));
         if (!told.ok) throw invalid("args", told.say);
         return { revision: told.revision };
       };
+      /** Keeps a person's act for Exo, once; `ask` says in the same save what Exo is asked, or throws why it is not. */
+      const keep = async (
+        kind: Dispatch["kind"], { cause, page }: { readonly cause: string; readonly page: string },
+        reads: (surface: Surface) => ReturnType<typeof offered>["reads"], ask: (now: SaveNow) => Promise<{ ref: string | null; text: string }>, ctx: SaveCtx,
+      ) => {
+        // Who acts is the signed-in caller, never anything the page says.
+        if (caller.kind !== "person") throw forbidden("exosurface: only a person acts this way");
+        const { person, name } = caller;
+        try {
+          const told = await surfaces.save({ session, reads }, () => mayEdit.value, ctx, (tx, rows, now) =>
+            rows.dispatches.keep(tx, { session, cause, kind, person, name }, async () => {
+              if (!(await stillOpen(tx, rows, { session, person, page }))) throw new Elsewhere();
+              return ask(now);
+            }));
+          return told.ok ? { ok: true as const } : { ok: false as const, again: told.code === "busy", say: told.say };
+        } catch (error) {
+          if (error instanceof NoAct) return { ok: false as const, again: false, say: error.message };
+          throw error;
+        }
+      };
       return {
-        press: async ({ cause, ref, page }, ctx) => {
-          // Who pressed is the signed-in caller, never anything the page says.
-          if (caller.kind !== "person") throw forbidden("exosurface: only a person presses");
-          const { person, name } = caller;
-          try {
-            const told = await surfaces.save({ session, reads: (surface) => offered(surface, ref).reads }, () => mayEdit.value, ctx, (tx, rows, now) =>
-              rows.dispatches.keep(tx, { session, cause, kind: "press", person, name }, async () => {
-                if (!(await stillOpen(tx, rows, { session, person, page }))) throw new Elsewhere();
-                return { ref, text: pressed(await now.surface(), ref, (of, slot) => now.words(of, slot)) };
-              }));
-            return told.ok ? { ok: true } : { ok: false, again: told.code === "busy", say: told.say };
-          } catch (error) {
-            if (error instanceof NoPress) return { ok: false, again: false, say: error.message };
-            throw error;
-          }
-        },
+        press: ({ ref, ...act }, ctx) =>
+          keep("press", act, (surface) => offered(surface, ref).reads, async (now) => ({ ref, text: pressed(await now.surface(), ref, (of, slot) => now.words(of, slot)) }), ctx),
+        request: ({ ref, text, ...act }, ctx) =>
+          keep("request", act, () => [], async (now) => {
+            if (text.trim() === "") throw new NoAct("The request is empty. Nothing was sent.");
+            if (ref !== null && !(await now.surface()).blocks.has(ref)) throw new NoAct("This block is no longer on the surface. Nothing was sent.");
+            return { ref, text };
+          }, ctx),
         read: async (ctx) => {
           const told = await surfaces.save({ session, reads: everyText }, () => mayRead.value, ctx, async (_tx, _rows, now) => reading(await now.surface(), (of, slot) => now.words(of, slot)));
           if (!told.ok) throw invalid("args", told.say);
@@ -111,12 +124,12 @@ function offered(surface: Surface, ref: string) {
 /** What Exo reads of the press of `ref`: its action and the values it offers, all as saved. */
 function pressed(surface: Surface, ref: string, words: Words): string {
   const { button, inputs } = offered(surface, ref);
-  if (button?.type !== "button") throw new NoPress("This button is no longer on the surface. Nothing was sent.");
-  if (inExample(surface, button)) throw new NoPress("This button is part of an example. Nothing was sent.");
+  if (button?.type !== "button") throw new NoAct("This button is no longer on the surface. Nothing was sent.");
+  if (inExample(surface, button)) throw new NoAct("This button is part of an example. Nothing was sent.");
   const values = inputs.map((input) => ({ ref: input.ref, label: words(input.ref, ""), value: valueOf(surface, input, words) }));
   const label = words(ref, "");
   const { action } = button.value;
-  if (typeof action !== "string") throw new NoPress("This button names no action. Nothing was sent.");
+  if (typeof action !== "string") throw new NoAct("This button names no action. Nothing was sent.");
   const said = values.map(({ label, value }) => `${label}: ${inWords(value)}`);
   return pressText({
     text: `▸ ${[label, ...said].join(" · ")}`,
