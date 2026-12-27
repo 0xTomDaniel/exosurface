@@ -205,8 +205,8 @@ export class Letters {
       this.#write(this.#now);
     }
   }
-  /** All that was typed in a line that the act `until` makes or changes, before the line's text has what the act does. */
-  typedEarly(ref: string, until: string, steps: readonly { readonly near: string; readonly cut: string; readonly words: string }[]): void {
+  /** All that was typed in a line that the act `until` makes or changes, before the line's text has what the act does; without an act, before the text was open. */
+  typedEarly(ref: string, until: string | undefined, steps: readonly { readonly near: string; readonly cut: string; readonly words: string }[]): void {
     this.together(() => {
       const before = this.#early.get(ref);
       if (before !== undefined) this.end(before);
@@ -214,7 +214,7 @@ export class Letters {
       if (steps.length === 0) return;
       const key = this.sit(ref, "");
       this.#early.set(ref, key);
-      if (!this.#landed.has(until)) this.#change(key, (sitting) => ({ ...sitting, early: true, until }));
+      if (until !== undefined && !this.#landed.has(until)) this.#change(key, (sitting) => ({ ...sitting, early: true, until }));
       // No text gave these letters names yet: whoever brings them home finds their place by the words before it.
       const nowhere: Id = ["", "", 0];
       let count = 0;

@@ -21,7 +21,7 @@ export interface Wanted {
 }
 /** An edit as the document takes it: a split at its mark of the letter. */
 export type SentEdit = Exclude<Edit, { do: "split" }> | ValueEdit | { readonly do: "split"; readonly ref: Ref; readonly at: TextAnchor; readonly made: Ref };
-/** A line that an act here makes or changes. `opens`: the next text opened has it; `saved`: the revision that has it. */
+/** A line that an act here makes or changes, or that was pressed before its text was open. `opens`: the next text opened has it; `saved`: the revision that has it. */
 interface Early {
   readonly line: EarlyLine;
   opens: boolean;
@@ -52,8 +52,8 @@ export interface LivePageOptions {
   readonly act: (id: string, edits: readonly SentEdit[], seen: number) => Promise<number | null | undefined> | undefined;
   /** What the person wrote is no time, or no number: their line shows its value again. */
   readonly notRead: (what: NotRead) => void;
-  /** Keeps on the device all that was typed in a line since the act `until` made or changed it, until its text has the act. */
-  readonly typedEarly: (ref: Ref, until: string, steps: readonly Step[]) => void;
+  /** Keeps on the device all that was typed in a line since the act `until` made or changed it, until its text has the act; without one, until its text is open. */
+  readonly typedEarly: (ref: Ref, until: string | undefined, steps: readonly Step[]) => void;
   /** That text is open: `use` types the words there. */
   readonly movedIn: (ref: Ref, use: () => void) => void;
   /** A ref never used. */
@@ -91,7 +91,7 @@ export function openLivePage({ box, pressed, diagram, wanted, ask, act, notRead,
   const fields = new Map<Ref, HTMLTextAreaElement>();
   const near = new Set<Ref>();
   const ahead = new Ahead();
-  /** The lines that an act here makes or changes, until their text has it. `opens`: the next text opened does. */
+  /** Until their text is open, and has the act. */
   const early = new Map<Ref, Early>();
   /** How often the texts of a block were opened anew. */
   const again = new Map<Ref, number>();
@@ -414,6 +414,18 @@ export function openLivePage({ box, pressed, diagram, wanted, ask, act, notRead,
     if (!press({ do: "paste", text }, selection)) return;
     event.preventDefault();
     event.stopPropagation();
+  }, { capture: true, signal: life.signal });
+  /** A line whose text is not open yet is typed in on the page until it is. Unless something is typed, it is as before once the person is gone. */
+  const typeEarly = (ref: Ref) => {
+    if (!mayType || typings.has(keyOf(ref, "")) || copy.block(ref)?.slots.includes("") !== true) return;
+    early.set(ref, { line: new EarlyLine(words(ref, ""), (steps) => { typedEarly(ref, undefined, steps); }), opens: true, saved: 0 });
+    join(ref, "");
+    allow();
+  };
+  // Before the browser looks for a place for the cursor.
+  box.addEventListener("mousedown", ({ target }) => {
+    const ref = target instanceof Element ? target.closest(".txt")?.closest<HTMLElement>(".b")?.dataset["id"] : undefined;
+    if (ref !== undefined) typeEarly(ref);
   }, { capture: true, signal: life.signal });
   /** A press on the empty part of the page and around it: below the last line it is there to write on, on a blank surface anywhere. */
   (scrollerOf(box) ?? document.body).addEventListener("click", (event) => {

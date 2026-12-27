@@ -1,7 +1,7 @@
 // New lines on a surface in Pi Roam, in real browsers: shared-page#acceptance-insert and #acceptance-new-page-here on our own page.
 import assert from "node:assert/strict";
 import { it } from "node:test";
-import { NARROW, openSurface } from "../demo/surface-page.ts";
+import { NARROW, openSurface, WIDE } from "../demo/surface-page.ts";
 import { insert, plain } from "./every-kind.ts";
 
 const skip = process.env["CHROMIUM_BIN"] ? false : "no headless Chromium here (CHROMIUM_BIN)";
@@ -493,3 +493,85 @@ void it("70,000 letters pasted as a thousand lines, and as one line, arrive whol
     await surface.close();
   }
 });
+
+/** While `window.late`, what the page asks to open a text stays on its way, or "all" it sends, until `window.arrive()`. */
+const LATE = `(() => {
+  window.late = true;
+  const { send } = WebSocket.prototype;
+  const kept = [];
+  WebSocket.prototype.send = function (data) {
+    if (window.late === "all" || window.late && (typeof data === "string" ? data : new TextDecoder().decode(data)).includes('"slot"')) kept.push([this, data]);
+    else send.call(this, data);
+  };
+  window.arrive = () => { window.late = false; for (const [socket, data] of kept.splice(0)) send.call(socket, data); };
+})()`;
+for (const [how, viewport] of [["a click", WIDE], ["a tap", NARROW]] as const)
+  void it(`${how} on words whose text is not open yet puts the cursor there, and what is typed then is in them once`, { skip }, async () => {
+    const surface = await openSurface(Array.from({ length: 120 }, (_, n) => line(`l${String(n)}`, `Line ${String(n)} here`)), viewport);
+    try {
+      const { browser } = surface;
+      const bob = await surface.another("Bob");
+      /** Before letter 5 of a line, as soon as its words are there. */
+      const press = async (ref: string) => {
+        await browser.wait(`${surface.part(ref, ".txt")}?.firstChild?.length > 4`);
+        const { x, y } = await browser.evaluate<{ readonly x: number; readonly y: number }>(`(() => { const range = document.createRange(); const words = ${surface.part(ref, ".txt")}.firstChild; range.setStart(words, 5); range.setEnd(words, 6); const { left, top, bottom } = range.getBoundingClientRect(); return { x: left + 1, y: (top + bottom) / 2 }; })()`);
+        if (viewport.phone) for (const [type, touchPoints] of [["touchStart", [{ x, y }]], ["touchEnd", []]] as const) await browser.call("Input.dispatchTouchEvent", { type, touchPoints });
+        else for (const type of ["mousePressed", "mouseReleased"]) await browser.call("Input.dispatchMouseEvent", { type, x, y, button: "left", clickCount: 1 });
+        await until(`the cursor is in ${ref}`, async () => (await surface.caret()).startsWith(`${ref}: Line |`));
+      };
+      const isIn = async (ref: string, words: string) => {
+        const at = Number(ref.slice(1));
+        await until(`${ref} is saved: ${words}`, async () => (await saved(surface))[at] === words);
+        for (const one of [surface, bob]) await until(`${ref} is shown: ${words}`, async () => (await drawn(one))[at] === words);
+      };
+      const isShut = async (ref: string) => { assert.equal(await browser.evaluate(`${surface.part(ref, ".txt")}.isContentEditable`), false, "its text is not open"); };
+      const kept = (words: string) => browser.evaluate<boolean>(`Object.values(localStorage).some((kept) => kept.includes(${JSON.stringify(words)}))`);
+
+      // As it comes, with nothing held back.
+      for (const ref of ["l2", "l3", "l4"]) {
+        await browser.reload();
+        await press(ref);
+        await surface.typeEach("new ");
+        await isIn(ref, `Line new ${ref.slice(1)} here`);
+      }
+      // The text comes late, and Exo changes the words before the cursor meanwhile.
+      await browser.call("Page.addScriptToEvaluateOnNewDocument", { source: LATE });
+      await browser.reload();
+      await browser.wait(`${surface.part("l5", ".txt")}?.textContent`);
+      await isShut("l5");
+      await press("l5");
+      await surface.typeEach("new ");
+      assert.equal(await surface.caret(), "l5: Line new |5 here");
+      assert.ok((await surface.exo.act({ do: "text", ref: "l5", old: "Line", new: "One long line" })).ok);
+      await until("this device keeps it", () => kept("new "));
+      // One that is pressed and left is as before.
+      await press("l6");
+      await press("l7");
+      await surface.typeEach("too ");
+      assert.ok((await surface.exo.act({ do: "text", ref: "l6", old: "Line", new: "Other" })).ok);
+      await browser.evaluate("window.arrive()");
+      await isIn("l5", "One long line new 5 here");
+      await isIn("l6", "Other 6 here");
+      await isIn("l7", "Line too 7 here");
+      await surface.typeEach("and ");
+      await isIn("l7", "Line too and 7 here");
+      // A jump far down and back, and a reload before the text is there.
+      const jump = (to: string) => browser.evaluate(`${surface.part(to, ".txt")}.scrollIntoView({ block: "center" })`);
+      await jump("l119");
+      await until("the first lines are shut", () => browser.evaluate<boolean>(`!${surface.part("l8", ".txt")}.isContentEditable`));
+      // All of it: Roam may still hold the text for the page, which then asks less.
+      await browser.evaluate(`window.late = "all"`);
+      await jump("l8");
+      await isShut("l8");
+      await press("l8");
+      await surface.typeEach("new ");
+      await until("this device keeps that", () => kept("new "));
+      await browser.reload();
+      await browser.wait("window.late");
+      await browser.evaluate("window.arrive()");
+      await isIn("l8", "Line new 8 here");
+      assert.deepEqual(surface.errors(), []);
+    } finally {
+      await surface.close();
+    }
+  });
