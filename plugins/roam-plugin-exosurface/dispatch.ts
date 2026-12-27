@@ -281,14 +281,14 @@ export function dispatchesOf(self: RowStore) {
       const acts = query(Dispatches).where((row) => eq(row.session, session)).orderBy((row) => row.place, "desc");
       const place = ((await tx.page(rows, acts, 1)).items[0]?.place ?? 0) + 1;
       const { again, ...asked } = await ask();
-      const before = (await listed(tx, session)).filter((last) => last.kind !== "edit" && last.person === person && last.ref === asked.ref && last.thread === asked.thread);
+      const before = (await listed(tx, session)).filter((last) => last.kind !== "edit" && last.person === person && last.thread === asked.thread && (last.thread !== undefined || last.ref === asked.ref));
       const failed = again === undefined ? [] : before.filter(({ end, text }) => isFailed(end) && text.startsWith(`${again}\n<`));
       const repeats = failed.flatMap((last) => [...(last.repeats ?? []), repeated(last, again ?? "")]);
       const row: Dispatch = {
         session, cause, kind, operation: uuidv7(), person, name, ...asked, ...(repeats.length > 0 && { repeats }), savedAt: epochNow(), place, waiting: true,
         begun: false, changed: false, listed: true,
       };
-      // Trying again is a new act: it clears what failed of the same person's, on the same block and thread.
+      // Trying again is a new act: it clears what failed of the same person's, in the same thread, whose line may be another by now, or on the same block outside all threads.
       for (const last of before) if (isCleared(last)) unlist(tx, last);
       tx.put(rows, row);
       tx.start(sending, { session }, { key: session });
