@@ -24,9 +24,9 @@ type Batch = Static<typeof Batch>;
 export type Sent = Omit<Batch, "acts" | "uncertain">;
 /**
  * One opening of one text. `acts` are in no batch yet. `left`: its page or its text session is gone, and someone else must
- * bring the rest home.
+ * bring the rest home. `early`: the document has not got the line yet, so nobody can.
  */
-const Sitting = obj({ key: Counted, ref: str(), slot: str(), left: opt(lit(true)), batches: arr(Batch), acts: arr(Act) });
+const Sitting = obj({ key: Counted, ref: str(), slot: str(), left: opt(lit(true)), early: opt(lit(true)), batches: arr(Batch), acts: arr(Act) });
 type Sitting = Static<typeof Sitting>;
 /**
  * Why words did not go in: the person may not write here, the line is gone, their place cannot be found, Pi Roam refused
@@ -112,6 +112,8 @@ export interface LettersState {
 }
 interface Inside extends LettersState {
   readonly left: readonly Sitting[];
+  /** Something typed in a line that the document has is not saved yet. */
+  readonly unsent: boolean;
 }
 
 /** One page's letters on one surface. */
@@ -119,10 +121,14 @@ export class Letters {
   readonly #slotOf: (page: string) => SlotHandle<Kept>;
   readonly #page: string;
   #now: Kept = NOTHING;
-  #state: Inside = { unsaved: false, kept: true, offered: [], elsewhere: false, left: [] };
+  #state: Inside = { unsaved: false, kept: true, offered: [], elsewhere: false, left: [], unsent: false };
   /** Set while several changes are to be one write. */
   #holding = false;
   readonly #followers = new Set<() => void>();
+  /** The sittings at lines made on this page, until their text is open. */
+  readonly #early = new Map<string, number>();
+  /** Of those lines, the ones the document has. */
+  readonly #landed = new Set<string>();
 
   constructor(slotOf: (page: string) => SlotHandle<Kept>, page: string) {
     this.#slotOf = slotOf;
@@ -135,11 +141,11 @@ export class Letters {
     this.#followers.add(changed);
     return () => void this.#followers.delete(changed);
   };
-  /** Resolves when all that is typed is saved, or offered. */
+  /** Resolves when all that is typed is saved, or offered; what stands in lines the document has not got yet is not waited for. */
   allSaved(): Promise<void> {
     return new Promise((done) => {
       const look = () => {
-        if (this.#state.unsaved) return;
+        if (this.#state.unsent) return;
         stop();
         done();
       };
@@ -198,6 +204,43 @@ export class Letters {
       this.#holding = false;
       this.#write(this.#now);
     }
+  }
+  /** All the words of a line made on this page whose text is not open yet. */
+  typedEarly(ref: string, words: string): void {
+    this.together(() => {
+      const before = this.#early.get(ref);
+      if (before !== undefined) this.end(before);
+      if (words === "") return;
+      const key = this.sit(ref, "");
+      this.#early.set(ref, key);
+      if (!this.#landed.has(ref)) this.#change(key, (sitting) => ({ ...sitting, early: true }));
+      this.typed(key, { after: null, near: "", id: ["", ref, 0], text: words });
+    });
+  }
+  /** The text of the line is open, and `use` types its words there. */
+  movedIn(ref: string, use: () => void): void {
+    use();
+    const key = this.#early.get(ref);
+    this.#early.delete(ref);
+    this.#landed.delete(ref);
+    if (key !== undefined) this.end(key);
+  }
+  /** The document has these lines now; without `refs`: no act that makes a line waits any more. */
+  landed(refs?: readonly string[]): void {
+    for (const ref of refs ?? []) this.#landed.add(ref);
+    if (!this.#now.sittings.some((one) => one.early && (refs === undefined || refs.includes(one.ref)))) return;
+    const { sittings } = this.#now;
+    this.#write({ ...this.#now, sittings: sittings.map(({ early, ...one }) => (early && refs !== undefined && !refs.includes(one.ref) ? { ...one, early } : one)) });
+  }
+  /** The document refused these lines: the words typed in them are offered. */
+  notTaken(refs: readonly string[]): void {
+    this.together(() => {
+      for (const { key, ref, acts } of this.#now.sittings.filter((one) => one.early && refs.includes(one.ref))) {
+        this.offer(key, acts, "refused");
+        this.end(key);
+        this.#early.delete(ref);
+      }
+    });
   }
   /** Pi Roam said that another page has the surface. */
   lostSurface(): void {
@@ -297,11 +340,12 @@ export class Letters {
     // Stored first: what is told below is on the device.
     const kept = mine.set({ ...next, sittings });
     if (sittings.length + next.offered.length + Object.keys(next.taken).length === 0) mine.remove();
-    const left = next.sittings.filter((one) => one.left);
+    const left = next.sittings.filter((one) => one.left && !one.early);
     const same = left.length === this.#state.left.length && left.every((one, at) => one.key === this.#state.left[at]?.key);
     const unsaved = sittings.length > 0;
-    if (same && unsaved === this.#state.unsaved && kept === this.#state.kept && next.offered === this.#state.offered) return;
-    this.#state = { ...this.#state, unsaved, kept, offered: next.offered, left: same ? this.#state.left : left };
+    const unsent = sittings.some((one) => !one.early);
+    if (same && unsaved === this.#state.unsaved && unsent === this.#state.unsent && kept === this.#state.kept && next.offered === this.#state.offered) return;
+    this.#state = { ...this.#state, unsaved, unsent, kept, offered: next.offered, left: same ? this.#state.left : left };
     for (const changed of this.#followers) changed();
   }
 }

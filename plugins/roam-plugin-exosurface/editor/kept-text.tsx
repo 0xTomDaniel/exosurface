@@ -75,12 +75,17 @@ function OnePage({ session, page, older, children }: KeptLettersProps) {
   );
 }
 
-/** What is not saved, what is offered for copying and why, and `allSaved`, for whoever draws it. */
-export function useLetters(): LettersState & Pick<Letters, "allSaved" | "dismiss"> {
+type LettersCalls = Pick<Letters, "allSaved" | "dismiss" | "typedEarly" | "movedIn" | "landed" | "notTaken">;
+/** What is not saved, what is offered for copying and why, and the page's calls (letters.ts), for whoever draws it. */
+export function useLetters(): LettersState & LettersCalls {
   const { letters } = useSurface();
   const { unsaved, kept, offered, elsewhere } = useSyncExternalStore(letters.follow, () => letters.state);
   return useMemo(
-    () => ({ unsaved, kept, offered, elsewhere, allSaved: () => letters.allSaved(), dismiss: (id: number) => { letters.dismiss(id); } }),
+    (): LettersState & LettersCalls => ({
+      unsaved, kept, offered, elsewhere, allSaved: () => letters.allSaved(), dismiss: (id) => { letters.dismiss(id); },
+      typedEarly: (ref, words) => { letters.typedEarly(ref, words); }, movedIn: (ref, use) => { letters.movedIn(ref, use); },
+      landed: (refs) => { letters.landed(refs); }, notTaken: (refs) => { letters.notTaken(refs); },
+    }),
     [letters, unsaved, kept, offered, elsewhere],
   );
 }
