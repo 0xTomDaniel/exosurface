@@ -1,0 +1,114 @@
+// Asks for Exo's look on an open page: gives `FinishedChanges` the time, where the person is and what they changed, and hands
+// on the refs it names. It knows neither the connection nor who draws what it says.
+import type { Ref } from "./blocks.ts";
+import { type Change, FinishedChanges, type Here, type Lines, type Said } from "./finished-changes.ts";
+
+export interface LookingOptions {
+  /** What the blocks stand in, each a `.b` with its ref in `data-id`. */
+  readonly box: HTMLElement;
+  /** The surface as the page shows it now. */
+  readonly lines: Lines;
+  /** The person finished these, in reading order. */
+  readonly look: (finished: readonly Ref[]) => void;
+  /** Whether the surface waits for the person to finish, each time that changes. */
+  readonly waits: (waiting: boolean) => void;
+}
+export interface Looking {
+  /** What is known of Exo: whether it is paused here, and whether a look is on its way. */
+  follow(exo: { readonly paused: boolean; readonly looking: boolean }): void;
+  /** The person changed something. */
+  changed(change: Omit<Change, "at">): void;
+  /** What an act that Exo hears of anyway, such as a press, brings along: no look is asked for it later. */
+  takeAlong(): readonly Ref[];
+  /** That act did not reach Exo: these go with the next look. */
+  notTold(finished: readonly Ref[]): void;
+  close(): void;
+}
+
+export function openLooking({ box, lines, look, waits }: LookingOptions): Looking {
+  const changes = new FinishedChanges();
+  const life = new AbortController();
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  let exo = { paused: false, looking: false };
+  let composing = false;
+  let waiting = false;
+
+  const arm = () => {
+    clearTimeout(timer);
+    if (life.signal.aborted) return;
+    if (changes.due !== null) timer = setTimeout(ask, Math.max(0, changes.due - Date.now()));
+    if (waiting === changes.waiting) return;
+    waiting = changes.waiting;
+    waits(waiting);
+  };
+  const ask = () => {
+    const finished = changes.finished(Date.now(), lines, hereIn(box, composing, exo.looking));
+    arm();
+    if (finished !== null && finished.length > 0) look(finished);
+  };
+
+  const on = <K extends "compositionstart" | "compositionend" | "focusout" | "keydown">(what: K, does: (event: HTMLElementEventMap[K]) => void) => {
+    box.addEventListener(what, does, { signal: life.signal });
+  };
+  on("compositionstart", () => { composing = true; });
+  on("compositionend", () => { composing = false; });
+  on("focusout", ({ target }) => {
+    const ref = refOf(target);
+    // The window losing the focus is no leaving, and a line that is only moved has it back at once.
+    setTimeout(() => {
+      if (ref === undefined || life.signal.aborted || document.activeElement === target) return;
+      changes.left(Date.now(), ref);
+      arm();
+    });
+  });
+  // Enter finishes a line that takes no second one; in a longer field the letter it writes comes after this, and counts.
+  on("keydown", ({ key, shiftKey, isComposing, target }) => {
+    const ref = refOf(target);
+    if (key !== "Enter" || shiftKey || isComposing || ref === undefined) return;
+    changes.left(Date.now(), ref);
+    arm();
+  });
+  return {
+    follow(now) {
+      if (now.paused !== exo.paused) changes.pause(now.paused);
+      exo = now;
+      arm();
+    },
+    changed(change) {
+      changes.changed({ ...change, at: Date.now() });
+      arm();
+    },
+    takeAlong() {
+      const finished = changes.takeAlong(lines, hereIn(box, composing, exo.looking));
+      arm();
+      return finished;
+    },
+    notTold(finished) {
+      changes.notTold(Date.now(), finished, lines);
+      arm();
+    },
+    close() {
+      life.abort();
+      clearTimeout(timer);
+    },
+  };
+}
+
+const refOf = (element: EventTarget | null): Ref | undefined =>
+  element instanceof Element && element.matches(".txt, textarea") ? element.closest<HTMLElement>(".b")?.dataset["id"] : undefined;
+
+function hereIn(box: HTMLElement, composing: boolean, looking: boolean): Here {
+  const element = document.activeElement;
+  const ref = box.contains(element) ? refOf(element) : undefined;
+  const words = element instanceof HTMLTextAreaElement ? element.value : (element?.textContent ?? "");
+  // The list a slash opens names itself on its line while it is open.
+  return { line: ref === undefined ? null : { ref, words }, slash: element?.hasAttribute("aria-controls") === true, busy: composing, looking };
+}
+
+/** A block as `FinishedChanges` reads it. Of a table, a drawing or a button something is always there to say. */
+export function saidOf({ type, value, slots }: { readonly type: string; readonly value: Readonly<Record<string, unknown>>; readonly slots: readonly string[] }, words: (slot: string) => string): Said {
+  const { value: held } = value;
+  const own = typeof held === "number" || typeof held === "string" ? String(held) : "";
+  const said = [...slots.map(words), own].filter((one) => one.trim() !== "").join("\n");
+  return { kind: JSON.stringify([type, value]), words: said === "" && !["text", "group", "input"].includes(type) ? type : said };
+}

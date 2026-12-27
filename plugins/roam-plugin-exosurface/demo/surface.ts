@@ -1,0 +1,242 @@
+// The demo behind demo/surface. Each step prints what it saw and checks it; any failed check exits non-zero.
+//   open   the surface opens on its live document with one of every kind, at 1100 and at 390 pixels wide, and shows Exo's next
+//          change by itself.
+//   writing  Ann and Bob write on one blank surface, she on a wide screen: Enter, Backspace, a slash, a marker and a paste, each
+//          with the letters typed right after it. The slash list is pictured at both widths, in light and dark.
+//   comments  Ann and Bob comment on the lines of one surface, each in a browser, and Exo answers; they reply, leave words unsent,
+//          resolve and reopen; Pi Roam is restarted. The open comments are pictured at both widths, in light and dark.
+//   exo    a person changes a line; the page says that Exo looks, shows its answer, and one person's pause holds for both; at half
+//          a sentence it waits. Only the model is scripted.
+//   typing two people type in one line, Pi Roam restarts, and the time a letter takes at 200 and 800 blocks is printed
+//          (surface-typing.ts).
+// Pictures go to $QC_SCREENSHOTS where it is set, else to a temporary folder it names.
+import assert from "node:assert/strict";
+import { mkdtempSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { setTimeout as sleep } from "node:timers/promises";
+import { BACKGROUND_CONTEXT as context } from "@earendil-works/pi-roam/v1";
+import type { Browser } from "@earendil-works/pi-roam/v1/testing";
+import { signedIn } from "../test/browsers.ts";
+import { commentedServer, commenter, screenOf } from "../test/comments/screen.ts";
+import { everyKind, insert, plain } from "../test/every-kind.ts";
+import { clientOf, exoOf, personAt } from "../test/support.ts";
+import { openItinerary } from "./itinerary.ts";
+import { NARROW, openSurface, WIDE } from "./surface-page.ts";
+import { typing } from "./surface-typing.ts";
+import { writing } from "./surface-writing.ts";
+
+const pictures = process.env["QC_SCREENSHOTS"] ?? mkdtempSync(join(tmpdir(), "exosurface-surface-"));
+
+async function open(): Promise<void> {
+  for (const viewport of [WIDE, NARROW]) {
+    const surface = await openSurface(everyKind("a"), viewport);
+    try {
+      const { browser } = surface.page;
+      const lines = await surface.lines();
+      console.log(`${String(viewport.width)} pixels wide, the page shows: ${lines.map(({ type, words }) => (words ? `${type} "${words}"` : type)).join(", ")}`);
+      assert.ok((await browser.evaluate<number>("document.documentElement.scrollWidth - innerWidth")) <= 0, "nothing wider than the page");
+      // The whole page in one picture.
+      await browser.size({ ...viewport, height: 1500 });
+      for (const colors of ["light", "dark"] as const) {
+        await browser.colorScheme(colors);
+        await browser.screenshot(join(pictures, `surface-${String(viewport.width)}-${colors}.png`));
+      }
+      assert.ok((await surface.exo.act({ do: "text", ref: "a-line", old: "bags", new: "lunch" })).ok);
+      await surface.upToDate();
+      const line = (await surface.lines()).find(({ ref }) => ref === "a-line");
+      console.log(`Exo changes a line; the open page shows: "${line?.words ?? ""}"`);
+      assert.equal(line?.words, "Pack lunch");
+      assert.deepEqual(surface.errors(), []);
+    } finally {
+      await surface.close();
+    }
+  }
+  console.log(`pictures: ${pictures}`);
+  console.log("ok: every kind of the live document, in today's look, at both widths");
+}
+
+const [LINE, HEADING] = ["a-line", "a-heading"].map((ref) => `document.querySelector('.b[data-id="${ref}"] .txt').textContent`) as [string, string];
+
+async function comments(): Promise<void> {
+  const running = await commentedServer();
+  let { server } = running;
+  try {
+    const [ann, bob] = [await personAt(server, "Ann"), await personAt(server, "Bob")];
+    const session = await running.session(ann);
+    assert.ok((await (await clientOf(server, exoOf(session), session)).act(...everyKind("a"))).ok);
+    let [hers, his] = [await screenOf(server, ann, session, WIDE), await screenOf(server, bob, session, NARROW)];
+    try {
+      const first = "Which bags? The small ones?";
+      await hers.click("Comment on Pack bags");
+      await hers.boxIs("New comment");
+      assert.deepEqual([await hers.box(), await hers.under(), await his.marks("a-line")], [{ hint: "New comment", words: "", focused: true }, { after: "a-columns", about: ["a-line"] }, ""]);
+      console.log("Ann presses Comment on a line in a column: an empty box with the cursor under the whole row, the line outlined, nothing sent");
+      await hers.type("Which bags?");
+      await hers.shiftEnter();
+      await hers.type("The small ones?");
+      await hers.enter();
+      await hers.shows("You: Which bags?\nThe small ones?");
+      await hers.marked("a-line", "1");
+      assert.equal(await hers.browser.evaluate(LINE), "Pack bags");
+      console.log("She sends two lines: one comment, a count of 1, the line as it was");
+      await his.marked("a-line", "1 new 1");
+      await his.click("Comments on Pack bags, 1 new");
+      assert.deepEqual(await his.under(), { after: "a-columns", about: ["a-line"] });
+      assert.ok(await his.browser.evaluate(`document.querySelector(".thread").getBoundingClientRect().left > document.querySelector('[data-id="a-columns"]').getBoundingClientRect().left`), "set in from the edge");
+      console.log(`Bob opens them under the whole row, set in, the line outlined: ${JSON.stringify(await his.texts())}`);
+      await his.clickBox();
+      await his.type("Exo, what fits under a seat?");
+      await his.enter();
+      const all = ["Bob: Exo, what fits under a seat?", "Exo: Two is better."];
+      await hers.shows("You: Which bags?\nThe small ones?", ...all.map((said) => `${said}New`));
+      console.log(`Bob replies and Exo answers; Ann sees ${JSON.stringify(await hers.texts())}`);
+      await hers.click("New comment");
+      await hers.type("And who carries them?");
+      await hers.enter();
+      await his.marked("a-line", "4"); // Seen at once: his comments are open there.
+      await hers.shows("You: Which bags?\nThe small ones?", "You: And who carries them?");
+      assert.equal(await hers.browser.evaluate(`[...document.querySelectorAll(".thread .fold")].map((one) => one.textContent).join("|")`), "2 replies · Exo: Two is better.");
+      console.log("Ann asks something else: a thread of its own, and the first one folds to its opening words and the last reply");
+      await hers.type("Not sent yet");
+      await hers.click(`Open thread, 2 replies: ${first}`);
+      await hers.boxIs("Reply");
+      assert.equal((await hers.box())?.words, "");
+      await hers.click("Reply: And who carries them?");
+      assert.equal((await hers.box())?.words, "Not sent yet");
+      console.log("Her unsent words stand in the second thread's box only");
+      for (const [one, viewport] of [[hers, WIDE], [his, NARROW]] as const)
+        for (const colors of ["light", "dark"] as const) {
+          await one.browser.colorScheme(colors);
+          await one.browser.screenshot(join(pictures, `comments-${String(viewport.width)}-${colors}.png`));
+        }
+      await his.click("Resolve this thread");
+      for (const one of [hers, his]) await one.waitFor(`Resolved: ${first}`);
+      assert.deepEqual((await his.texts()).map((one) => one.replace(/New$/, "")), [`Resolved · ${first}`, "Ann: And who carries them?"]);
+      console.log(`Bob resolves the first thread; Ann sees ${JSON.stringify(await hers.texts())}, and her box holds ${JSON.stringify((await hers.box())?.words)}`);
+      await hers.clickLine("a-heading");
+      await hers.boxIs(null);
+      await hers.marked("a-line", "Draft, 1");
+      console.log(`Ann clicks elsewhere; the line shows: ${await hers.marks("a-line")}. Bob's shows: ${await his.marks("a-line")}`);
+      await hers.click("Unsent comment on Pack bags");
+      await hers.click("Resolve this thread");
+      await hers.boxIs("Reply and reopen");
+      assert.equal((await hers.box())?.words, "Not sent yet");
+      console.log("She resolves the only open thread: the comments stay open, her unsent words in the box");
+      await hers.click("Send comment");
+      await hers.shows(`Resolved · ${first}`, "You: And who carries them?", "You: Not sent yet");
+      await hers.boxIs("Reply");
+      console.log("She presses Reply and reopen: the thread is open again, her reply below");
+      await hers.escape();
+      await (await commenter(server, session, await personAt(server, "Cat"))).add("cat", "a-heading", "Which trip?");
+      await Promise.all([hers, his].map((one) => one.marked("a-heading", "1 new 1")));
+      await hers.click("Comments on Our trip, 1 new");
+      await hers.marked("a-heading", "1");
+      assert.equal(await his.marks("a-heading"), "1 new 1");
+      console.log("Cat comments on the heading, Ann opens it: still new to Bob");
+      await hers.click("Resolve this thread");
+      await hers.boxIs(null);
+      await hers.marked("a-heading", "");
+      assert.equal(await hers.browser.evaluate(HEADING), "Our trip");
+      console.log("She resolves that only thread: the comments close, the heading as it was");
+      assert.deepEqual([hers.errors(), his.errors(), server.errors], [[], [], []]);
+      // One after the other: the last page's close ends Chromium, which would cut off a close still under way.
+      await hers.close();
+      await his.close();
+      server = await server.restart(context);
+      hers = await screenOf(server, ann, session, WIDE);
+      his = await screenOf(server, bob, session, NARROW);
+      await hers.click("Comments on Pack bags");
+      await hers.click(`Resolved: ${first}`);
+      await hers.shows("You: Which bags?\nThe small ones?", ...all, "You: And who carries them?");
+      assert.ok(await hers.has("Reopen this thread"));
+      console.log(`after a restart Ann opens the resolved thread: ${JSON.stringify(await hers.texts())}`);
+    } finally {
+      await hers.close();
+      await his.close();
+    }
+  } finally {
+    await running.close(server);
+  }
+  console.log(`pictures: ${pictures}`);
+  console.log("ok: two people comment, answer, resolve and find it all after a restart");
+}
+
+/** What the page says of Exo: the status line, and the circle. */
+const ON_PAGE = `document.querySelector(".exo-bar [role=status]").textContent + " / " + document.querySelector(".exo-circle [role=img]").ariaLabel`;
+
+async function exo(): Promise<void> {
+  const trip = await openItinerary();
+  let bob: Browser | undefined;
+  try {
+    const { browser, server } = trip.page;
+    const shows = async (who: string, on: Browser, line: string, circle: string) => {
+      await on.wait(`(${ON_PAGE}) === ${JSON.stringify(`${line} / ${circle}`)}`);
+      console.log(`${who}'s page: ${line} / ${circle}`);
+    };
+    bob = await signedIn(server, await personAt(server, "Bob"));
+    await bob.open(await browser.evaluate<string>("location.href"));
+    const both = async (line: string, circle: string) => {
+      await shows("Ann", browser, line, circle);
+      if (bob) await shows("Bob", bob, line, circle);
+    };
+    await both("Exo can edit this surface.", "Exo is at rest");
+    const answer = trip.model.hold();
+    /** Changes the museum's time and places the cursor in the line below. */
+    const change = async (time: string) => {
+      await trip.retype("Museum", time);
+      await browser.evaluate(`person.field("Tram to Belem").focus()`);
+    };
+    await change("11:30");
+    const left = Date.now();
+    console.log("Ann changes the museum's time and places the cursor in the next line");
+    await shows("Ann", browser, "Exo is looking at your change…", "Exo is working");
+    assert.ok(Date.now() - left < 5000, "within five seconds");
+    await both("Exo is looking at your change…", "Exo is working");
+    answer();
+    console.log(`Exo's answer on the open page: ${(await trip.noted()).find((line) => line.startsWith("Travel note")) ?? ""}`);
+    await both("Exo looked and changed the surface.", "Exo is at rest");
+    const press = (on: Browser, words: string) => on.evaluate(`[...document.querySelectorAll(".exo-bar button")].find((one) => one.textContent === "${words}").click()`);
+    await press(bob, "Pause Exo");
+    console.log("Bob pauses Exo");
+    await both("Exo is paused. It still answers when you write @Exo.", "Exo is paused");
+    const turns = trip.turns().length;
+    const marks = `[...document.querySelectorAll(".b .marks")].map((one) => one.textContent).join("|")`;
+    const before = await browser.evaluate(marks);
+    await change("12:00");
+    await sleep(3500); // Longer than the pause after a finished change.
+    await both("Exo is paused. It still answers when you write @Exo.", "Exo is paused");
+    assert.equal(await browser.evaluate(marks), before, "no block carries a new mark");
+    assert.equal(trip.turns().length, turns, "no look while Exo is paused");
+    await press(browser, "Resume Exo");
+    console.log("Ann changes the time again, and resumes Exo");
+    await both("Exo looked and changed the surface.", "Exo is at rest");
+    await sleep(3500);
+    assert.equal(trip.turns().length, turns, "nothing of the pause is sent later");
+    const line = await openSurface([insert("pack", plain, { "": "Pack" })], WIDE);
+    try {
+      await line.putCaret("pack");
+      await line.typeEach(" bags and");
+      await shows("Ann", line.browser, "Waiting for you to finish…", "Exo is at rest");
+      console.log("She stops in the middle of a sentence: the page waits for her");
+      assert.deepEqual(line.errors(), []);
+    } finally {
+      await line.close();
+    }
+    console.log("ok: one look, its answer on both open pages, and one pause for both");
+  } finally {
+    await bob?.close();
+    await trip.close();
+  }
+}
+
+const STEPS: Readonly<Record<string, () => Promise<void>>> = { open, comments, exo, typing, writing: () => writing(pictures) };
+const step = STEPS[process.argv[2] ?? ""];
+if (step === undefined) {
+  console.error(`surface: one of ${Object.keys(STEPS).join(", ")}`);
+  process.exitCode = 2;
+} else if (process.env["CHROMIUM_BIN"]) await step();
+else {
+  console.error("surface: no headless Chromium shell in PLAYWRIGHT_BROWSERS_PATH");
+  process.exitCode = 77;
+}

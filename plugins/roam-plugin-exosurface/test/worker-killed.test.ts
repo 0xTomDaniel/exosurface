@@ -1,12 +1,14 @@
 // roam-page-turns#acceptance-return: Exo's turn goes on by itself after its session's worker is killed with SIGKILL, with nobody
 // there; what it saved is there once. A worker that dies at every start is let go, its act is told as failed, and the act behind
-// it goes on. On Pi Roam's offline test server with the plugin's own server.ts and worker processes; only the model is scripted.
+// it goes on. A session that is archived or deleted in Exo's turn is let go. On Pi Roam's offline test server with the plugin's own
+// server.ts and worker processes; only the model is scripted.
 import assert from "node:assert/strict";
 import { after, beforeEach, it } from "node:test";
 import { setTimeout as sleep } from "node:timers/promises";
 import { BACKGROUND_CONTEXT as context, type SessionId } from "@earendil-works/pi-roam/v1";
 import { ServerRuntime } from "@earendil-works/pi-roam/v1/server";
 import { SessionControl } from "@earendil-works/pi-roam/v1/sessions";
+import { thingsStore } from "@earendil-works/pi-roam/v1/testing";
 import { SurfaceActs } from "../contract.ts";
 import { startSession, turnsOf } from "../demo/estimate.ts";
 import { follow, inWord } from "../demo/report-follower.ts";
@@ -14,7 +16,8 @@ import { type Script, scriptedModel, wordsOf } from "../demo/scripted-model.ts";
 import { SAYS } from "../report.ts";
 import { StoreObject } from "../surface-store.ts";
 import { insert, plain } from "./every-kind.ts";
-import { storedAct } from "./stored.ts";
+import { removeSession, setArchived } from "./removal.ts";
+import { ownPlacesOf, storedAct } from "./stored.ts";
 import { clientOf, exoOf, personAt, startServer } from "./support.ts";
 
 const TOOLS = "tools.exosurface__surfaces__tools__";
@@ -263,4 +266,44 @@ void it("holds nothing after a turn that ended, nor after one a person stopped",
   assert.deepEqual(stopped, { stopped: true });
   await letGo();
   assert.equal(requests().length, 3);
+});
+
+/** Exo works on the press "one", and the plugin's job watches it. */
+async function atWork(): Promise<void> {
+  exo = never;
+  await press("one");
+  await eventually("Exo at work", () => requests().length === 1);
+  await eventually("the job", isWatched);
+}
+/** Whether the plugin has a run for the session under way: its record goes with its end. */
+const isWatched = () => ownPlacesOf(server.dataDir, session).includes("watching");
+/** The job is over, and no worker is there or comes back. */
+async function isLeftAlone(): Promise<void> {
+  await eventually("the job's end", () => !isWatched());
+  await letGo();
+  for (const end = Date.now() + 500; Date.now() < end;) {
+    assert.equal(await worker(), undefined, "nothing starts it again");
+    await sleep(5);
+  }
+}
+
+void it("lets go of a session that is archived in Exo's turn, and once it is taken back the next act has both answered", async () => {
+  await atWork();
+  const { pi } = await thingsStore(server.host, context);
+  await setArchived(server, session, pi);
+  await isLeftAlone();
+  await setArchived(server, session, pi, false);
+  exo = ({ messages }) => (messages.at(-1)?.role === "user" ? { run: CHANGE } : { say: "" });
+  await press("two");
+  const ends = () => ["one", "two"].map((cause) => storedAct(server.dataDir, session, cause)?.["end"]);
+  await eventually("both ends", () => ends().every((end) => typeof end === "string"));
+  await letGo();
+  assert.deepEqual(ends(), ["done", "done"]);
+  assert.equal(await budget(), "Budget: 900, 42 left, 42 left", "each made its change once");
+});
+
+void it("lets go of a session that is deleted for good in Exo's turn", async () => {
+  await atWork();
+  await removeSession(server, session);
+  await isLeftAlone();
 });

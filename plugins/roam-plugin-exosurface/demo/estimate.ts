@@ -36,6 +36,8 @@ export const TOOLS = "exosurface__surfaces__tools";
 
 const input = (ref: string, label: string) => ({ ref, type: "input", value: { holds: "words" }, words: { "": label, value: "" } });
 const BUTTON = "Work it out";
+/** The longest `controls` waits: well under the 120 s of a test, so that the test itself says what was there instead. */
+const CONTROLS_MS = 30_000;
 /** The estimate as Exo draws it: three fields, a button that sends two of them, and the total. */
 export const BLOCKS = [
   { ref: "title", type: "text", value: { as: "heading", level: 1 }, words: { "": "Estimate" } },
@@ -79,6 +81,10 @@ export function exo({ messages }: ModelRequest): Answer {
   }
   return { run: `return await tools.${TOOLS}__insert({ revision: 0, blocks: ${JSON.stringify(BLOCKS)} });` };
 }
+
+/** In the page: whether the field labelled `label` takes letters, which it does once its own text is open. */
+export const takesLetters = (label: string): string =>
+  `((one) => one !== undefined && one.disabled !== true && one.readOnly !== true && one.getAttribute('aria-readonly') !== 'true' && one.contentEditable !== 'false')(person.field(${JSON.stringify(label)}))`;
 
 /** How the page's parts look: a colour as its lightness, 0 to 1, but the button's own. */
 interface Look {
@@ -201,8 +207,8 @@ export interface Estimate {
   /** Presses the page's button once, by mouse. */
   press(): Promise<void>;
   look(): Promise<Look>;
-  /** The fields and buttons as a screen reader names them: `textbox "Quantity"`. */
-  controls(): Promise<readonly string[]>;
+  /** The fields and buttons as a screen reader names them: `textbox "Quantity"`. Once all `wanted` are there, as each field comes when its own text is open; after 30 s those that are. */
+  controls(...wanted: readonly string[]): Promise<readonly string[]>;
   /** The surface's blocks as saved now, with their words. */
   saved(): Promise<readonly { readonly ref: string; readonly words: Readonly<Record<string, string>> }[]>;
   /** Waits for these typed values, by field, to be saved. */
@@ -384,21 +390,25 @@ export async function openEstimate(colorScheme: "light" | "dark" = "light", scri
     return {
       fill: (label, text) => wait(`the field "${label}"`, async () => {
         const field = `person.field(${JSON.stringify(label)})`;
-        // It takes letters once its text is open.
-        await opened.browser.wait(`((one) => one !== undefined && one.disabled !== true && one.readOnly !== true && one.getAttribute('aria-readonly') !== 'true' && one.contentEditable !== 'false')(${field})`);
+        await opened.browser.wait(takesLetters(label));
         await opened.browser.evaluate(`${field}.focus()`);
         for (const type of ["rawKeyDown", "keyUp"])
           await opened.browser.call("Input.dispatchKeyEvent", { type, key: "End", code: "End", windowsVirtualKeyCode: 35 });
         await opened.browser.call("Input.insertText", { text });
       }),
       look: () => wait("the page's look", () => opened.browser.evaluate<Look>(`person.look("Quantity", "${BUTTON}")`)),
-      controls: () => wait("the page's fields and buttons", async () => {
-        const { nodes } = (await opened.browser.call("Accessibility.getFullAXTree")) as {
-          nodes: readonly { role?: { value: string }; name?: { value: string } }[];
-        };
-        return nodes.flatMap(({ role, name }) =>
-          role?.value === "textbox" || role?.value === "button" ? [`${role.value} "${name?.value ?? ""}"`] : [],
-        );
+      controls: (...wanted) => wait("the page's fields and buttons", async () => {
+        const end = Date.now() + CONTROLS_MS;
+        for (;;) {
+          const { nodes } = (await opened.browser.call("Accessibility.getFullAXTree")) as {
+            nodes: readonly { role?: { value: string }; name?: { value: string } }[];
+          };
+          const now = nodes.flatMap(({ role, name }) =>
+            role?.value === "textbox" || role?.value === "button" ? [`${role.value} "${name?.value ?? ""}"`] : [],
+          );
+          if (Date.now() >= end || wanted.every((one) => now.includes(one))) return now;
+          await sleep(20);
+        }
       }),
       shown: () => wait("the total's words", () => opened.browser.evaluate<string>("person.total()")),
       saved: () => wait("the saved blocks", saved),
