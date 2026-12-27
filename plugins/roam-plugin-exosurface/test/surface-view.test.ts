@@ -20,7 +20,6 @@ void it("draws every kind of block of the live document, in today's look, and fo
     await surface.shows("window seat"); // Its editor opens after the page is drawn.
     const words = await surface.words();
     for (const said of ["Flights", "Who pays", "$1,200", "about 40", "Day 1", "More", "Note", "Fish", "Rice", "Book it", "The way", "graph LR"]) assert.ok(words.includes(said), `${said} in: ${words}`);
-    assert.ok((await surface.lines()).every(({ editable }) => editable === "false"), "nobody types in a line yet");
     assert.ok((await browser.evaluate<number>(`document.documentElement.scrollWidth - innerWidth`)) <= 0, "nothing wider than the page");
 
     const { exo } = surface;

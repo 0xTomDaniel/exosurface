@@ -62,8 +62,8 @@ export interface SurfaceDrawing {
   show(blocks: readonly SurfaceBlock[], beside?: readonly Beside[]): void;
   /** The words of one slot changed, and nothing else. */
   reworded(ref: Ref, slot: string): void;
-  /** Whether anything on the page can be changed; a button is pressed all the same. It can at first. */
-  allow(changes: boolean): void;
+  /** What of the page can be changed; a button is pressed all the same. At first all of it. */
+  allow(changes: { readonly line: (ref: Ref) => boolean; readonly values: boolean }): void;
   close(): void;
 }
 
@@ -363,6 +363,7 @@ function newFrame(ref: Ref, layout?: string): Frame {
   ln.append(dot, ck, when, t, track, val, rule);
   frame.append(ln, viz);
   frame.p = parts;
+  frame.locked = false;
   return frame;
 }
 
@@ -405,6 +406,7 @@ function fill(frame: Frame): void {
     p.ln.hidden = type === "own";
     p.viz.hidden = type !== "view" && type !== "own";
     p.t.contentEditable = "plaintext-only";
+    frame.locked = false;
     p.t.dataset["ph"] = HINTS[type] ?? "";
     p.t.setAttribute("aria-label", NAMES[type] ?? "Text");
   }
@@ -474,6 +476,7 @@ export function openDrawing({ box, words, framed, picked, pressed, field }: Draw
   };
   const root = createRoot(document.createElement("div"));
   let mayChange = true;
+  let mayType: (ref: Ref) => boolean = () => true;
   const render = () => {
     flushSync(() => {
       root.render(
@@ -488,11 +491,15 @@ export function openDrawing({ box, words, framed, picked, pressed, field }: Draw
   render();
   const settle = (frame: Frame) => {
     fill(frame);
-    if (!frame.p || (mayChange && !frame.locked)) return;
+    if (!frame.p) return;
     const { t, ck, when, val } = frame.p;
-    t.contentEditable = mayChange ? "plaintext-only" : "false";
-    t.ariaReadOnly = String(!mayChange);
-    frame.locked = ck.disabled = when.readOnly = val.readOnly = !mayChange;
+    const typed = mayType(frame.dataset["id"] ?? "");
+    if (typed === frame.locked) {
+      t.contentEditable = typed ? "plaintext-only" : "false";
+      t.ariaReadOnly = String(!typed);
+    }
+    frame.locked = !typed;
+    if (ck.disabled === mayChange) ck.disabled = when.readOnly = val.readOnly = !mayChange;
   };
 
   /** Puts every frame where A2UI's surface says, and takes away those of blocks it no longer has. */
@@ -547,10 +554,12 @@ export function openDrawing({ box, words, framed, picked, pressed, field }: Draw
       const frame = frames.get(ref);
       if (frame) settle(frame);
     },
-    allow(changes) {
-      if (changes === mayChange) return;
-      mayChange = changes;
-      render();
+    allow({ line, values }) {
+      mayType = line;
+      if (values !== mayChange) {
+        mayChange = values;
+        render();
+      }
       for (const frame of frames.values()) settle(frame);
     },
     close() {
