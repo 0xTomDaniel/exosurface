@@ -4,7 +4,8 @@ import assert from "node:assert/strict";
 import { it } from "node:test";
 import { apply, type Edit, finish, readSurface, type Surface } from "../../roam-page-code/built/live-document.js";
 import type { Author } from "../editor/exo-on-surface.ts";
-import { insert, plain, table } from "./every-kind.ts";
+import { anySurface, randomOf } from "./any-surface.ts";
+import { callout, insert, plain, table } from "./every-kind.ts";
 import { inOrder, type Held, readBack } from "./read-back.ts";
 
 const ann: Author = { kind: "person", person: "p1", name: "Ann" };
@@ -44,7 +45,65 @@ function versionOf({ now, wordsOf }: Page) {
   return outcome.save.version;
 }
 
+// Another seed by hand: SEED=n.
+void it("rule: any surface reads back from its version with the same blocks, refs, words and values", (t) => {
+  const byHand = process.env["SEED"];
+  const seeds = byHand === undefined ? Array.from({ length: 200 }, (_, n) => n + 1) : [Number(byHand)];
+  t.diagnostic(`seeds ${String(seeds[0])} to ${String(seeds.at(-1))}`);
+  const kinds = new Set<string>();
+  const wrong: string[] = [];
+  for (const seed of seeds) {
+    const random = randomOf(seed);
+    const drawn = page();
+    drawn.act(...anySurface(random, 25));
+    // What a button sends and a choice picks may go later.
+    for (const { ref, type } of heldBy(drawn).blocks) if ((type === "input" || type === "option") && random(4) === 0 && drawn.now().blocks.has(ref)) drawn.act({ do: "remove", ref });
+    const held = heldBy(drawn);
+    for (const { type, value } of held.blocks) kinds.add([type, (value as Record<string, string | undefined>)[type === "input" ? "holds" : type === "items" ? "show" : "as"]].join(" "));
+    try {
+      assert.deepEqual(readBack(versionOf(drawn)), held);
+    } catch (error) {
+      wrong.push(`seed ${String(seed)}: ${error instanceof Error ? error.message : String(error)}`);
+    }
+  }
+  assert.deepEqual(wrong, []);
+  if (byHand === undefined) assert.equal(kinds.size, 26, [...kinds].sort().join(", "));
+});
+
 const item = (words: Record<string, string>, parent: string, ref: string) => insert(ref, { type: "item", text: true, value: { fields: {} } }, words, parent);
+
+// What the random test found first, each on its own.
+void it("rule: a slider whose number is not set, a title of spaces alone and a block named as something every object has read back as they were", () => {
+  const slider = (ref: string, value: number | null) => insert(ref, { type: "input", text: true, value: { holds: "number", value, unit: "kg", slider: { min: 5, max: 10 } } }, { "": "Weight" });
+  for (const [what, edits] of Object.entries({
+    unset: [slider("a", null), slider("b", 5)],
+    spaces: ["", " ", "  "].flatMap((title, n) => [
+      insert(`c${String(n)}`, callout, { "": "Bring cash", title }),
+      insert(`t${String(n)}`, { type: "group", text: true, value: { as: "toggle", open: true } }, { "": title }),
+      insert(`f${String(n)}`, { type: "items", text: true, value: { show: "fills", fields: [] } }, { "": "", names: "" }),
+      item({ "": title }, `f${String(n)}`, `f${String(n)}-1`),
+    ]),
+    names: ["toString", "valueOf", "hasOwnProperty"].map((ref) => insert(ref, plain, { "": `words of ${ref}` })),
+  })) {
+    const drawn = page();
+    drawn.act(...edits);
+    assert.deepEqual(readBack(versionOf(drawn)), heldBy(drawn), what);
+  }
+});
+
+void it("rule: tabs whose last tab was removed still finish and read back, and with a tab put in again too", () => {
+  const tab = (ref: string) => insert(ref, { type: "group", text: true, value: { as: "tab" } }, { "": "Day 1" }, "tabs");
+  const drawn = page();
+  drawn.act(insert("tabs", { type: "group", text: false, value: { as: "tabs" } }, {}), tab("one"));
+  drawn.act({ do: "remove", ref: "one" });
+  assert.deepEqual(readBack(versionOf(drawn)), heldBy(drawn));
+  assert.deepEqual(heldBy(drawn).blocks.map(({ ref }) => ref), ["tabs"]);
+  assert.doesNotMatch(JSON.stringify(versionOf(drawn)), /"component":"Tabs"/);
+  drawn.act(tab("two"));
+  assert.deepEqual(readBack(versionOf(drawn)), heldBy(drawn));
+  assert.match(JSON.stringify(versionOf(drawn)), /"component":"Tabs"/);
+});
+
 void it("rule: a version has no limit on number or length, and nothing a surface may leave empty stops one", () => {
   const many = <T>(count: number, make: (n: number) => T): T[] => Array.from({ length: count }, (_, n) => make(n));
   const shows = (ref: string, show: "timeline" | "table" | "bars", rows: number, columns: number) => {
