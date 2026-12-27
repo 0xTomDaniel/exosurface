@@ -7,6 +7,10 @@ packages:
 # Beside the plugin, not in it: Pi Roam loads no plugin whose folder holds another's, and its own package holds many.
 virtualStoreDir: ../node_modules/.pnpm
 
+# An install clears what the lock no longer names, at once: pnpm else keeps it for 7 days, as it did the Pi Roam that was here
+# before tools/pi-roam, with half its own links gone.
+modulesCacheMaxAge: 0
+
 onlyBuiltDependencies:
   - esbuild
 
