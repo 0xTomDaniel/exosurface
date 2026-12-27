@@ -17,6 +17,10 @@
       "status": "planned",
       "pr": null
     },
+    "acceptance-home-stays": {
+      "status": "planned",
+      "pr": null
+    },
     "acceptance-list": {
       "status": "built",
       "pr": 458,
