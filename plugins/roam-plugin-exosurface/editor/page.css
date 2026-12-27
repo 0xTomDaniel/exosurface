@@ -11,8 +11,10 @@ button.main{background:var(--pi);border-color:var(--pi);color:var(--on);font-wei
 .foot .status{position:relative;pointer-events:auto;box-shadow:0 20px var(--bg)}
 .refused{display:flex;gap:6px 12px;align-items:center;flex-wrap:wrap}
 .said{flex:1 1 280px;min-width:0;white-space:pre-wrap;overflow-wrap:anywhere;color:var(--fg)}
-/* At least all the room that is left, so that the foot stands at the bottom on an empty surface too, and nothing scrolls there. */
-.sheet{flex:1 0 auto;width:100%;max-width:900px;margin:0 auto;padding:28px 24px 30vh 40px;cursor:text}
+/* As high as the window at least, so that the foot stands at the bottom of a short surface too, and the page has room to scroll by what is drawn above a person's line. */
+.sheet{flex:1 0 auto;width:100%;max-width:900px;min-height:100vh;margin:0 auto;padding:28px 24px 30vh 40px;cursor:text}
+/* With nothing on it the room that is left is enough, and nothing scrolls. */
+.sheet:not(:has(.b:not(.blank))){min-height:0}
 .b{position:relative;border-radius:5px;padding:2px 4px;cursor:auto}
 .b{transition:box-shadow .9s}
 .ln{display:flex;align-items:flex-start;gap:8px;min-width:0}
