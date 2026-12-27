@@ -10,6 +10,7 @@ export const messages = surfacesPlugin.messages({
     opening: "Opening Home…",
     unreadable: "Exo can't read your Home. It may be archived, removed or closed to you. Exo has not made another one.",
     failed: (reason: string) => `Exo could not open your Home. ${reason}`,
+    listFailed: "Exo could not list your surfaces. It is trying again.",
     gone: "This surface is no longer available. It may be archived, removed or closed to you.",
     tryAgain: "Try again",
     startApp: "Exo is not the Start app yet. Choose it in Preferences, under This Pi.",

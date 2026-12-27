@@ -1,10 +1,10 @@
 // Home and navigation on the server: whose Home is whose, and what an Exo surface is, both from this plugin's records.
-import { type Admission, allow, awaitWithContext, BACKGROUND_CONTEXT, constant, deny, type SessionId, until, withAbortSignal, Workspace } from "@earendil-works/pi-roam/v1";
+import { type Admission, allow, awaitWithContext, BACKGROUND_CONTEXT, constant, deny, type SessionId, withAbortSignal, Workspace } from "@earendil-works/pi-roam/v1";
 import { callerOfPrincipal, givesTo, ServerRuntime, workspaceServer } from "@earendil-works/pi-roam/v1/server";
 import { SessionWorkspace } from "@earendil-works/pi-roam/v1/sessions";
 import type { ServerHost } from "../server-host.ts";
 import { IsSurface, MyHome, MySurfaces, Place } from "./contract.ts";
-import { followListed, type Listed } from "./my-surfaces.ts";
+import { followListed, type Listed, type ReadAsPerson } from "./my-surfaces.ts";
 import { canRead, openHome, placeHooks } from "./open-home.ts";
 import { PlaceStore, servePlaceStore } from "./store.ts";
 
@@ -70,11 +70,28 @@ function serveMySurfaces(host: ServerHost): void {
       const runtime = self.registry(ServerRuntime);
       const saved = self.liveQuery(self.get(PlaceStore, {}).places.ofPerson, { person }, { first: 1 });
       const listed = self.writable<readonly Listed[] | undefined>(undefined);
-      self.onLive((ctx) => {
-        const placed = () => until(saved, ({ rows: [own] }) => own?.made === true, ctx);
-        return runtime.value.host.root((asPerson) => followListed(person, placed, asPerson, (now) => { listed.set(now); }), ctx, { principal });
+      const failed = self.writable(false);
+      const refreshes = self.writable(0);
+      self.onLive(async (ctx) => {
+        const asPerson: ReadAsPerson = (read) => runtime.value.host.root(read, ctx, { principal });
+        try {
+          await asPerson((theirs) =>
+            followListed(person, refreshes, asPerson, theirs, (now) => {
+              listed.set(now);
+              failed.set(false);
+            }),
+          );
+        } catch (error) {
+          failed.set(true);
+          throw error; // Chord reports it and starts this again
+        }
       });
       return {
+        failed: self.derive([failed], ([now]) => now),
+        refresh: () => {
+          refreshes.set(refreshes.value + 1);
+          return Promise.resolve(null);
+        },
         surfaces: self.derive([listed, saved], ([now, { rows: [own] }]) =>
           // Nothing of the person's own place until its Home is recorded: what stands there may be that Home.
           now?.filter(({ session, place }) => place !== own?.place || (own.home !== undefined && session !== own.home)).map(({ session, name }) => ({ session, name })) ?? null,

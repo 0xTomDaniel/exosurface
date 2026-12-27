@@ -82,21 +82,20 @@ async function list(stage: Stage): Promise<void> {
   });
   await things.renameWorkspace({ workspace: plan, name: "Trip plan" }, context);
   await check("renaming it moves no row, and its title is its row's name", async () => {
-    const shown = await window.listing("Home", "Notes", "Budget", "Trip plan");
-    assert.equal(shown.title, "Trip plan");
-    return shown;
+    await window.listing("Home", "Notes", "Budget", "Trip plan");
+    return window.titled("Trip plan");
   });
   await touch(things, plan, now + 4000);
   await check("activity in it moves it up", () => window.listing("Home", "Trip plan", "Notes", "Budget"));
 
-  console.log("Tom owns the Pi, and so could open every surface of Mia's. A share changes nothing in that, so his list follows it at the next change.");
+  console.log("Tom owns the Pi, and so could open every surface of Mia's. A share changes nothing in that, so his list follows it at that surface's next change.");
   const toms = await atHome(stage, tom);
   await share(things, budget, party(tom), mia.who);
   await touch(things, budget, now + 4100);
   await check("Tom sees the one surface shared with him, and none of Mia's others", () => toms.window.listing("Home", "Budget"));
   await things.unsetRole({ workspace: budget, party: party(tom) }, context);
-  await touch(things, notes, now + 4200);
-  await check("the share ends while his window is open: the row goes at the next activity, here in Notes", () => toms.window.listing("Home"));
+  await touch(things, budget, now + 4200);
+  await check("the share ends while his window is open: the row goes at Budget's next activity", () => toms.window.listing("Home"));
   await toms.window.open(`/at/w/${budget}`);
   await check("he can still open it by its link: hidden, not locked", async () => {
     await toms.window.inView(budget);
@@ -110,7 +109,7 @@ async function list(stage: Stage): Promise<void> {
   await gil.window.open(`/at/w/${budget}`);
   await check("Crew gets a role on Mia's whole place: Gil can open Budget", () => gil.window.inView(budget));
   await share(things, notes, { kind: "group", group: crew }, mia.who);
-  await touch(things, notes, now + 4300); // he could open it before, so his list follows at the next change too
+  await touch(things, notes, now + 4300); // he could open it before, so his list follows at its next change too
   await check("Notes itself is shared with Crew: it is his only new row, so the place's role added none, Mia's Home included", () => gil.window.listing("Home", "Notes"));
   await gil.window.choose(notes);
   await check("he opens it", () => gil.window.inView(notes));

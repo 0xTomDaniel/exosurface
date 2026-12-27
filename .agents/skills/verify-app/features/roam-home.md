@@ -14,7 +14,7 @@ Drive criterion: `roam-home#acceptance-first`
 - `at-once` two windows opened together the first time: one Home. Another person has another Home.
 - `decoy` a session that is only named Home is never taken for it.
 - `unreadable` a Home that is archived or removed is reported, and no other is made.
-- `list` the sidebar: Home, then the surfaces the person made or that were themselves shared with them or a group of theirs, latest activity first; lost access takes the row, and the surface if in view, away at once; for someone who can open the surface anyway (an owner of the Pi) the row follows at the next change.
+- `list` the sidebar: what it lists ([listed](../../../../docs/specs/roam-home.spec.html#listed)), in what order ([order](../../../../docs/specs/roam-home.spec.html#order)), and what happens when access ends.
 - `switch` a row, a link, Back and a reload open the surface in the one tab; the start address opens Home.
 
 ## How to get to it (user POV)

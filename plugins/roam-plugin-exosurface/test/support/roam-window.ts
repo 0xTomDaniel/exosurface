@@ -137,6 +137,12 @@ export class RoamWindow {
     return this.read();
   }
 
+  /** What the window shows once the surface in view has the title `title`. */
+  async titled(title: string): Promise<Shown> {
+    await this.#shows(`document.querySelector("[data-exo-surface]")?.dataset.exoSurfaceName === ${JSON.stringify(title)}`);
+    return this.read();
+  }
+
   /** Chooses `session`'s row in the sidebar, with the mouse. */
   choose(session: string): Promise<void> {
     return this.browser.click(`[data-exo-row="${session}"]`);
@@ -251,7 +257,7 @@ export interface StoppingCopy {
   readonly arrivals: readonly (PersonId | undefined)[];
   /** Lets the copy go on from its stop, and stop there no more. */
   goOn(): void;
-  /** Ends whatever stands at the stop there: nothing after the stop runs, as when its server dies. */
+  /** Ends whatever stands at the stop there: nothing after the stop runs, as when its server dies. What comes later stands again. */
   dieThere(): void;
   remove(): Promise<void>;
 }
@@ -275,8 +281,12 @@ export async function copyStoppingBefore(file: string, statement: string): Promi
   if (text.split(statement).length !== 2) throw new Error(`${file} holds ${JSON.stringify(statement)} ${String(text.split(statement).length - 1)} times, not once`);
   // The server runs in this process, so the copy says it has stopped through a process event, with what lets it go on.
   const event = `exo-stopped:${root}`;
-  const going = Promise.withResolvers<undefined>();
-  going.promise.catch(() => undefined); // nothing stands at the stop: nobody to tell
+  const standing = () => {
+    const next = Promise.withResolvers<undefined>();
+    next.promise.catch(() => undefined); // nothing stands at the stop: nobody to tell
+    return next;
+  };
+  let going = standing();
   const arrivals: (PersonId | undefined)[] = [];
   const arrived = new EventEmitter();
   const until = async (come: () => boolean) => {
@@ -296,7 +306,10 @@ export async function copyStoppingBefore(file: string, statement: string): Promi
     stoppedFor: (person) => until(() => arrivals.includes(person)),
     arrivals,
     goOn: () => { going.resolve(undefined); },
-    dieThere: () => { going.reject(new Error("the test ended this making at its stop")); },
+    dieThere: () => {
+      going.reject(new Error("the test ended this at its stop"));
+      going = standing();
+    },
     remove: async () => {
       process.off(event, onStop);
       await rm(root, { recursive: true, force: true });
