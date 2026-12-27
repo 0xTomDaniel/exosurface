@@ -2,6 +2,7 @@
 import type { SessionId } from "@earendil-works/pi-roam/v1";
 import { type ReactNode, useInsertionEffect } from "react";
 import { THEME } from "../roam-page-code/built/view.js";
+import "./editor/button.css";
 import "./editor/page.css";
 import "./editor/exo-status.css";
 import { SurfaceOf } from "./surface-view.tsx";

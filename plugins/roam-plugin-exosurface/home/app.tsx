@@ -5,6 +5,7 @@ import type { ModelChoice } from "@earendil-works/pi-roam/v1/harness";
 import { firstOffered, useSessionModels } from "@earendil-works/pi-roam/v1/web/providers";
 import { SessionMark, useNearestDefaults } from "@earendil-works/pi-roam/v1/web/sessions";
 import { type ReactNode, useEffect, useEffectEvent, useRef, useState } from "react";
+import "../editor/button.css";
 import { SurfaceScreen } from "../surface-screen.tsx";
 import styles from "./app.module.css";
 import { ExoApp, IsSurface, MyHome, MySurfaces } from "./contract.ts";
@@ -140,7 +141,7 @@ function NewButtonAt({ place, disabled, press }: { readonly place: WorkspaceId; 
 function NewButton({ disabled, press }: { readonly disabled: boolean; readonly press: () => void }): ReactNode {
   const { t } = useMessages(messages);
   return (
-    <button className={styles["new"]} data-exo-new-surface="" disabled={disabled} onClick={press} type="button">
+    <button className={`exo-button ${styles["new"] ?? ""}`} data-exo-new-surface="" disabled={disabled} onClick={press} type="button">
       {t("newSurface")}
     </button>
   );

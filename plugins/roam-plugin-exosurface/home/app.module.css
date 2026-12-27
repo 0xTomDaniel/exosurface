@@ -17,8 +17,20 @@
   border-inline-end: var(--semantic-dimension-border-width-default) solid var(--semantic-color-border-primary);
 }
 
+/* With the look of the surface's own buttons and their colors (editor/button.css). */
 .new {
   align-self: start;
+  font-size: 0.9rem; /* what Pause Exo has on the surface */
+  margin-block-end: var(--semantic-dimension-space-gap-small);
+}
+
+.new:hover:enabled {
+  border-color: var(--dim);
+}
+
+.new:disabled {
+  color: var(--dim);
+  cursor: default;
 }
 
 .row {
