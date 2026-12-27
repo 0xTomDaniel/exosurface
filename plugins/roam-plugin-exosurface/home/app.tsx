@@ -5,10 +5,10 @@ import type { ModelChoice } from "@earendil-works/pi-roam/v1/harness";
 import { firstOffered, useSessionModels } from "@earendil-works/pi-roam/v1/web/providers";
 import { SessionMark, useNearestDefaults } from "@earendil-works/pi-roam/v1/web/sessions";
 import { type ReactNode, useEffect, useEffectEvent, useRef, useState } from "react";
+import { SurfaceScreen } from "../surface-screen.tsx";
 import styles from "./app.module.css";
 import { ExoApp, IsSurface, MyHome, MySurfaces } from "./contract.ts";
 import { messages } from "./messages.ts";
-import { SurfacePlaceholder } from "./surface-placeholder.tsx";
 
 type Focus = NonNullable<AppProps["focus"]>;
 
@@ -17,7 +17,6 @@ const MAKING = ["place", "unopened"] as const;
 const SURFACES = ["surfaces", "homeWorking", "failed"] as const;
 const TICKS_ONLY = [] as const;
 const IS = ["is"] as const;
-const INFO = ["info"] as const;
 const APP = ["app"] as const;
 
 export function ExoAppView({ path, focus }: AppProps): ReactNode {
@@ -211,13 +210,16 @@ function Problem({ text, again }: { readonly text: string; readonly again?: () =
 function SurfaceInView({ session, parent, focus }: { readonly session: SessionId; readonly parent: WorkspaceId; readonly focus: Focus }): ReactNode {
   const { t } = useMessages(messages);
   const surface = useHeld(IsSurface, { session, parent }, IS);
-  const workspace = useWorkspace(session, INFO);
+  const workspace = useWorkspace(session, TICKS_ONLY);
   // Access ended, or the surface was archived or removed, while it was in view: Roam has no word for that here.
   if (surface.kind === "unavailable" || workspace.kind === "unavailable") return <Problem text={t("gone")} />;
   if (surface.kind === "loading" || workspace.kind === "loading") return null;
   if (surface.kind === "failed") return <Problem text={surface.error} />;
   if (workspace.kind === "failed") return <Problem text={workspace.error} />;
   if (surface.held.data.is === "other") return <AppCannotShow app={ExoApp} target={focus} />;
-  // No rename is passed yet for any surface: Home keeps its name, and the others' rename is not built.
-  return <SurfacePlaceholder name={workspace.held.data.info.name} session={session} />;
+  return (
+    <div className={styles["surface"]} data-exo-surface={session}>
+      <SurfaceScreen session={session} />
+    </div>
+  );
 }

@@ -1,0 +1,33 @@
+// A session's surface with Exosurface's own theme in Pi Roam's colours: the one screen, in Exo's app (home/app.tsx) and in Pi Roam's own view of the session (web.tsx).
+import type { SessionId } from "@earendil-works/pi-roam/v1";
+import { type ReactNode, useInsertionEffect } from "react";
+import { THEME } from "../roam-page-code/built/view.js";
+import "./editor/page.css";
+import "./editor/exo-status.css";
+import { SurfaceOf } from "./surface-view.tsx";
+
+const HOST_COLOURS = `.exo-canvas{
+--foreground:var(--semantic-color-text-primary);--muted-foreground:var(--semantic-color-text-secondary);
+--background:var(--semantic-color-background-canvas);--border:var(--semantic-color-border-secondary);
+--destructive:var(--semantic-color-text-negative);--accent:var(--semantic-color-background-fill-ghost-neutral-hover);
+--muted:var(--semantic-color-background-fill-ghost-neutral-hover)}
+.exo-words{display:grid;gap:4px;color:var(--foreground)}
+.exo-words textarea:disabled{opacity:1;-webkit-text-fill-color:currentcolor}
+.exo-words textarea{display:block;width:100%;resize:none;field-sizing:content;font:inherit;color:inherit;padding:8px 10px;border:1px solid var(--border);border-radius:8px;background:var(--background)}`;
+
+export function SurfaceScreen({ session }: { readonly session: SessionId }): ReactNode {
+  useTheme();
+  return <SurfaceOf session={session} />;
+}
+
+/** Exosurface's theme on the document while a surface shows: a constructed sheet, which Pi Roam's security policy takes. */
+function useTheme(): void {
+  useInsertionEffect(() => {
+    const sheet = new CSSStyleSheet();
+    sheet.replaceSync(HOST_COLOURS + THEME);
+    document.adoptedStyleSheets.push(sheet);
+    return () => {
+      document.adoptedStyleSheets = document.adoptedStyleSheets.filter((one) => one !== sheet);
+    };
+  }, []);
+}

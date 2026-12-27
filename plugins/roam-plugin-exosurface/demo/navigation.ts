@@ -1,13 +1,13 @@
 // Exo's sidebar in Pi Roam and moving between surfaces, printed step by step and checked. Real: Pi Roam's server, sign-in,
 // roles, groups and page, the plugin, Chromium. Set by the demo, not by a person's hand: who shares what, and when a
-// session was last active. Not shown: the surface itself, which is a placeholder.
+// session was last active. What is written on a surface: demo/new-surface.
 import assert from "node:assert/strict";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { BACKGROUND_CONTEXT as context, type SessionId, type WorkspaceId } from "@earendil-works/pi-roam/v1";
 import { owner, type PagePerson, person, type TestServer, type TestThings, thingsStore } from "@earendil-works/pi-roam/v1/testing";
-import { joinGroup, leaveGroup, makeGroup, makeSession, placeAndSession, RoamWindow, setStartApp, share, type Shown, startRoam, touch } from "../test/support/roam-window.ts";
+import { joinGroup, leaveGroup, makeGroup, makeSession, placeAndSession, RoamWindow, selected, setStartApp, share, type Shown, startRoam, touch } from "../test/support/roam-window.ts";
 import { requireChromium } from "./chromium.ts";
 import { closing, limited, runDemo } from "./limits.ts";
 
@@ -30,7 +30,7 @@ interface AtHome {
 
 function show(shown: Shown): void {
   console.log(`    sidebar: ${shown.sidebar.map((row) => `${row.name}${row.icon === null ? "" : ` [${row.icon} icon]`}${row.current ? " (selected)" : ""}`).join(" | ")}`);
-  console.log(`    title: ${shown.title ?? "no surface in view"}   address: ${shown.address}`);
+  console.log(`    in view: ${shown.session === null ? "no surface" : `session ${shown.session}`}   address: ${shown.address}`);
   if (shown.problem !== null) console.log(`    Exo says: ${shown.problem}`);
 }
 
@@ -81,10 +81,7 @@ async function list(stage: Stage): Promise<void> {
     return window.listing("Home", "Notes", "Budget", "Plan");
   });
   await things.renameWorkspace({ workspace: plan, name: "Trip plan" }, context);
-  await check("renaming it moves no row, and its title is its row's name", async () => {
-    await window.listing("Home", "Notes", "Budget", "Trip plan");
-    return window.titled("Trip plan");
-  });
+  await check("renaming it moves no row", () => window.listing("Home", "Notes", "Budget", "Trip plan"));
   await touch(things, plan, now + 4000);
   await check("activity in it moves it up", () => window.listing("Home", "Trip plan", "Notes", "Budget"));
 
@@ -145,16 +142,15 @@ async function savedWork(stage: Stage): Promise<void> {
   const { who, window, home, place, address } = await atHome(stage, await person(server, { name: "Nia" }, context));
   const plan = await makeSession(things, place, "Plan", who);
   await window.listing("Home", "Plan");
-  const inView = async (session: SessionId, title: string, selected: readonly boolean[]) => {
+  const inView = async (session: SessionId, name: string) => {
     await window.inView(session);
     const shown = await window.listing("Home", "Plan");
-    assert.equal(shown.title, title);
-    assert.deepEqual(shown.sidebar.map((row) => row.current), selected);
+    assert.equal(selected(shown), name);
     assert.equal(placeAndSession(shown).session, session);
     return shown;
   };
-  const atPlan = () => inView(plan, "Plan", [false, true]);
-  const atNiasHome = () => inView(home, "Home", [true, false]);
+  const atPlan = () => inView(plan, "Plan");
+  const atNiasHome = () => inView(home, "Home");
 
   console.log("switch: Home, Plan, Home again in one window");
   await window.choose(plan);
@@ -166,7 +162,7 @@ async function savedWork(stage: Stage): Promise<void> {
 
   console.log("link: Plan's address");
   await window.browser.reload();
-  await check("a reload keeps Plan selected, with its title", atPlan);
+  await check("a reload keeps Plan selected", atPlan);
 
   console.log("home: the start address, after Plan was used last");
   await window.open();
@@ -182,7 +178,7 @@ async function savedWork(stage: Stage): Promise<void> {
     assert.equal(await window.tabs(), 1);
     return window.read();
   });
-  console.log("NOT SHOWN: saved blocks and values, the blank writing area and the title's look. The surface is a placeholder, so");
+  console.log("NOT SHOWN: saved blocks and values, and the title at the top, so");
   console.log("roam-home#acceptance-home, -switch and -link are not proven by this run.");
 }
 

@@ -1,5 +1,5 @@
 // roam-home#acceptance-refused, and this ticket's part of -new, at the Exo app in a browser on Pi Roam's offline test
-// server. Pi Roam itself refuses, by the person's role on their place. The writing area is a placeholder: not claimed.
+// server. Pi Roam itself refuses, by the person's role on their place. What is written on the surfaces: surface-in-app.test.ts.
 import assert from "node:assert/strict";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -44,11 +44,9 @@ void it("opens a new surface just below Home in the same tab, one for each press
     await window.listing("Home", "Plan");
 
     await window.newSurface();
-    const first = await window.inViewBut(home);
-    const { session: one } = placeAndSession(first);
+    const { session: one } = placeAndSession(await window.inViewBut(home));
     assert.deepEqual((await window.listing("Home", "New surface", "Plan")).sidebar.map((row) => row.current), [false, true, false]);
-    assert.equal(first.title, "New surface");
-    assert.deepEqual(await madeIn(server, place, home, plan), [one]);
+      assert.deepEqual(await madeIn(server, place, home, plan), [one]);
 
     await window.newSurface();
     const { session: two } = placeAndSession(await window.inViewBut(home, one));

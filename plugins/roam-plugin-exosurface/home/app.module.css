@@ -12,6 +12,7 @@
   gap: var(--semantic-dimension-space-gap-small);
   box-sizing: border-box;
   inline-size: 15rem;
+  overflow: auto;
   padding: var(--semantic-dimension-space-gap-small);
   border-inline-end: var(--semantic-dimension-border-width-default) solid var(--semantic-color-border-primary);
 }
@@ -53,6 +54,13 @@
   overflow: auto;
 }
 
+/* As high as the window leaves room for, so nothing of Roam shows below a short surface. */
+.surface {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  min-block-size: 100%;
+}
+
 .notice {
   padding: var(--semantic-dimension-space-gap-medium);
 }
@@ -64,6 +72,7 @@
 
   .sidebar {
     inline-size: auto;
+    max-block-size: 40%;
     border-inline-end: none;
   }
 }

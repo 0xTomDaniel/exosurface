@@ -18,7 +18,7 @@ const CHECK_MS = 30_000;
 function show(shown: Shown): void {
   console.log(`    selection: ${shown.sidebar.find((row) => row.current)?.name ?? "none"}`);
   console.log(`    sidebar: ${shown.sidebar.map((row) => `${row.name}${row.icon === null ? "" : ` [${row.icon} icon]`}${row.current ? " (selected)" : ""}`).join(" | ")}`);
-  console.log(`    page: ${shown.title ?? "no surface in view"}, session ${shown.session ?? "none"}, at ${shown.address}`);
+  console.log(`    page: ${shown.session === null ? "no surface in view" : `the surface of session ${shown.session}`}, at ${shown.address}`);
   console.log(`    reason shown: ${shown.problem ?? "none"}`);
 }
 
@@ -33,6 +33,27 @@ async function check(what: string, look: () => Promise<Shown>): Promise<Shown> {
     console.log(`  FAILED: ${what}`);
     throw error;
   }
+}
+
+const NOTE = "Pack the blue bag";
+const HOME_NOTE = "Call the bank";
+
+/** Prints and checks what is written on the surface in view. */
+async function says(window: RoamWindow, what: string, ...lines: readonly string[]): Promise<void> {
+  await check(what, async () => {
+    await (lines.length === 0 ? window.blank() : window.says(...lines));
+    return window.read();
+  });
+  console.log(`    written on it: ${lines.length === 0 ? "nothing" : lines.join(" | ")}`);
+}
+
+/** A picture of the window, where QC keeps a demo's proof. */
+async function picture(window: RoamWindow, name: string): Promise<void> {
+  const proof = process.env["QC_SCREENSHOTS"];
+  if (proof === undefined || proof === "") return;
+  const path = join(proof, `${name}.png`);
+  await window.browser.screenshot(path);
+  console.log(`    picture: ${path}`);
 }
 
 interface AtHome {
@@ -103,7 +124,7 @@ async function refused(stage: Stage): Promise<void> {
     return later.listing("Home", "New surface");
   });
   assert.deepEqual(again.errors, [], "Pi Roam reported no error");
-  console.log("NOT SHOWN: words written on Home surviving the refusal. Home is a placeholder here and nobody can write on it yet; what is shown is that Home stays the same mounted page.");
+  console.log("NOT SHOWN: words written on Home surviving the refusal. What is shown is that Home stays the same mounted page.");
   console.log("roam-home#acceptance-refused: ok");
 }
 
@@ -125,20 +146,40 @@ async function opensNew(stage: Stage): Promise<void> {
     assert.equal(placeAndSession(now).session, now.session, "it is at its own address");
     return now;
   });
-  await check("no naming prompt, title placeholder or setup step", async () => {
-    const asks = await window.browser.evaluate<number>(`[...document.querySelectorAll("input, textarea, select, [contenteditable=true], [role=dialog], dialog[open]")].filter((one) => one.checkVisibility()).length`);
+  await check("it is blank and ready to write on, with no naming prompt or setup step", async () => {
+    await window.blank();
+    const asks = await window.browser.evaluate<number>(`[...document.querySelectorAll("input, textarea, select, [role=dialog], dialog[open]")].filter((one) => one.checkVisibility()).length`);
     assert.equal(asks, 0, "something asks for input");
     const now = await window.read();
     assert.deepEqual(now.roamScreens, []);
     return now;
   });
-  await check("the browser has one tab, showing it", async () => {
+  const made = (await window.read()).session;
+  assert.ok(made !== null);
+  await picture(window, "new-surface-blank");
+  console.log("She types a note at once, with nothing clicked, goes Home and comes back.");
+  await window.type(NOTE);
+  await says(window, "the note is on the new surface", NOTE);
+  await window.choose(home);
+  await window.inView(home);
+  await says(window, "Home has nothing on it");
+  await window.browser.click(".exo-editor .sheet"); // the cursor is still on the row she chose
+  await window.type(HOME_NOTE);
+  await says(window, "what she types on Home is on Home", HOME_NOTE);
+  await window.choose(made);
+  await window.inView(made);
+  await says(window, "back on the new surface, the note is still there", NOTE);
+  await window.choose(home);
+  await window.inView(home);
+  await says(window, "and Home has its own", HOME_NOTE);
+  await picture(window, "new-surface-home");
+  await check("the browser has one tab, showing Home", async () => {
     assert.equal(await window.tabs(), 1);
     return window.read();
   });
   assert.deepEqual(window.browser.errors, []);
   assert.deepEqual(server.errors, [], "Pi Roam reported no error");
-  console.log("NOT SHOWN: the blank writing area (#436). The surface is a placeholder, so roam-home#acceptance-new is not proven by this run.");
+  console.log("roam-home#acceptance-new: ok");
 }
 
 const JOURNEYS = { refused, new: opensNew } as const;

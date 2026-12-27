@@ -12,8 +12,8 @@ import { BACKGROUND_CONTEXT as context, DefaultApp, type EpochMs, type GroupId, 
 import { CompatibleKind, type ModelId } from "@earendil-works/pi-roam/v1/providers";
 import { SignIns } from "@earendil-works/pi-roam/v1/server/sign-in";
 import { SessionDefaultsKind, SessionWorkspace } from "@earendil-works/pi-roam/v1/sessions";
-import { Browser, DESKTOP, ids, type PagePerson, targetPath, type TestServer, testServer, type TestThings, thingsStore, within } from "@earendil-works/pi-roam/v1/testing";
-import { SurfaceActs, SurfaceView } from "../../contract.ts";
+import { Browser, DESKTOP, ids, type PagePerson, type TestServer, testServer, type TestThings, thingsStore, within } from "@earendil-works/pi-roam/v1/testing";
+import { SurfaceActs } from "../../contract.ts";
 import { PERSON, PRESS } from "../../demo/estimate.ts";
 import { PLUGIN_FOLDER } from "../../demo/plugin-folder.ts";
 import { type Answer, scriptedModel, wordsOf } from "../../demo/scripted-model.ts";
@@ -43,8 +43,6 @@ export interface Shown {
   readonly address: string;
   /** The session of the surface in view. */
   readonly session: string | null;
-  /** The name that surface is given to show as its title. */
-  readonly title: string | null;
   /** The sidebar's rows, in order. */
   readonly sidebar: readonly {
     readonly name: string;
@@ -68,10 +66,17 @@ export function placeAndSession({ address }: Shown): { readonly place: Workspace
   return { place: ids.workspace(place), session: sessionOf(ids.workspace(session)) };
 }
 
+/** The name of the sidebar's selected row. */
+export const selected = ({ sidebar }: Shown): string | undefined => sidebar.find((row) => row.current)?.name;
+
+/** The surface in view, once its page is there to read and write on. */
+const SURFACE = "[data-exo-surface]:has(.exo-editor)";
+/** What the lines of the surface in view say, in order; not the empty place to write a new one. */
+const LINES = `[...document.querySelectorAll("${SURFACE} .sheet .b:not(.blank, .unseen) > .ln > .txt")].map((line) => line.textContent)`;
+
 const READ = `({
   address: location.pathname + location.search,
-  session: document.querySelector("[data-exo-surface]")?.dataset.exoSurface ?? null,
-  title: document.querySelector("[data-exo-surface]")?.dataset.exoSurfaceName ?? null,
+  session: document.querySelector("${SURFACE}")?.dataset.exoSurface ?? null,
   sidebar: [...document.querySelectorAll("[data-exo-sidebar] [data-exo-row]")].filter((row) => row.checkVisibility()).map((row) => ({
     name: row.innerText.trim(), icon: row.querySelector("[data-exo-icon] svg") === null ? null : row.querySelector("[data-exo-icon]").dataset.exoIcon,
     current: row.getAttribute("aria-current") === "page",
@@ -136,13 +141,13 @@ export class RoamWindow {
 
   /** What the window shows once a surface is in view at its own address, its row in the sidebar. */
   async surface(): Promise<Shown> {
-    await this.#shows(`document.querySelector("[data-exo-surface]")?.checkVisibility() === true && location.pathname.startsWith("/w/") && document.querySelector("[data-exo-row]") !== null`);
+    await this.#shows(`document.querySelector("${SURFACE}")?.checkVisibility() === true && location.pathname.startsWith("/w/") && document.querySelector("[data-exo-row]") !== null`);
     return this.read();
   }
 
   /** What the window shows once `session` is the surface in view. */
   async inView(session: string): Promise<Shown> {
-    await this.#shows(`document.querySelector("[data-exo-surface]")?.dataset.exoSurface === ${JSON.stringify(session)}`);
+    await this.#shows(`document.querySelector("${SURFACE}")?.dataset.exoSurface === ${JSON.stringify(session)}`);
     return this.surface();
   }
 
@@ -159,15 +164,23 @@ export class RoamWindow {
     return this.read();
   }
 
-  /**
-   * Presses the button `label` on the surface at `address`, with the mouse: in Pi Roam's own view of the surface, as Exo's app
-   * shows a placeholder there. Leaves the window in that view.
-   */
-  async press(address: string, label: string): Promise<void> {
-    const path = new URL(address, "http://pi").pathname.split("/").slice(2).map((id) => ids.workspace(id));
-    const workspace = path.at(-1);
-    if (workspace === undefined) throw new Error(`${address} is no surface's address`);
-    await this.open(targetPath(path, { kind: "workspace", workspace }, { kind: "view", view: SurfaceView }));
+  /** Waits until the surface in view has nothing on it and is open to write on. */
+  async blank(): Promise<void> {
+    await this.#shows(`document.querySelector("${SURFACE} .sheet .b.blank .txt")?.contentEditable === "plaintext-only" && ${LINES}.length === 0`);
+  }
+
+  /** Waits until the lines of the surface in view say `lines`, in that order. */
+  async says(...lines: readonly string[]): Promise<void> {
+    await this.#shows(`JSON.stringify(${LINES}) === ${JSON.stringify(JSON.stringify(lines))}`);
+  }
+
+  /** Types `words` letter by letter wherever the cursor is: nothing is clicked first. */
+  async type(words: string): Promise<void> {
+    for (const text of words) await this.browser.call("Input.insertText", { text });
+  }
+
+  /** Presses the button `label` on the surface in view, with the mouse. */
+  async press(label: string): Promise<void> {
     const place = `person.pressable(${JSON.stringify(label)})`;
     // The button is there before the page has the surface: a press made then is not sent, the page says so, and the person presses again.
     do {
@@ -175,12 +188,6 @@ export class RoamWindow {
       const at = { ...(await this.browser.evaluate<{ x: number; y: number }>(place)), button: "left", clickCount: 1 };
       for (const type of ["mousePressed", "mouseReleased"]) await this.browser.call("Input.dispatchMouseEvent", { type, ...at });
     } while (await this.browser.evaluate<boolean>(`document.querySelector("[role=alert]")?.textContent?.includes("This was not sent.") === true`));
-  }
-
-  /** What the window shows once the surface in view has the title `title`. */
-  async titled(title: string): Promise<Shown> {
-    await this.#shows(`document.querySelector("[data-exo-surface]")?.dataset.exoSurfaceName === ${JSON.stringify(title)}`);
-    return this.read();
   }
 
   /** Chooses `session`'s row in the sidebar, with the mouse. */
@@ -200,7 +207,7 @@ export class RoamWindow {
 
   /** What the window shows once a surface other than `sessions` is in view. */
   async inViewBut(...sessions: readonly string[]): Promise<Shown> {
-    await this.#shows(`![undefined, ...${JSON.stringify(sessions)}].includes(document.querySelector("[data-exo-surface]")?.dataset.exoSurface)`);
+    await this.#shows(`![undefined, ...${JSON.stringify(sessions)}].includes(document.querySelector("${SURFACE}")?.dataset.exoSurface)`);
     return this.surface();
   }
 
@@ -224,7 +231,7 @@ export class RoamWindow {
 
   /** What the window shows once opening Home has ended: a surface, or what Exo says is wrong. */
   async opened(): Promise<Shown> {
-    await this.#shows(`document.querySelector("[data-exo-surface], [data-exo-problem]")?.checkVisibility() === true`);
+    await this.#shows(`document.querySelector("${SURFACE}, [data-exo-problem]")?.checkVisibility() === true`);
     return this.read();
   }
 
