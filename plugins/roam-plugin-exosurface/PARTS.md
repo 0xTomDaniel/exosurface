@@ -7,7 +7,7 @@ What came from the working prototype of the shared page, as it was at `487f5512b
 | the order of the blocks on the page | `editor/surface-drawing.tsx`: the frames stand in the order of A2UI's surface, around the one with the focus | `test/surface-view.test.ts` |
 | words, headings, bullets, callouts, dividers and columns | `editor/surface-drawing.tsx`, `editor/surface-page.ts` | `test/surface-view.test.ts`, `demo/surface open` |
 | drawings | `editor/drawings.tsx`, on Exo's Table and Chart; steps in lanes are a diagram's Mermaid source | `test/surface-view.test.ts`, `demo/surface open` |
-| Enter, Backspace, a pick after a slash, a paste of several lines | `editor/writing.ts` | `test/writing.test.ts`, `test/writing-live.test.ts` |
+| Enter, Backspace, a pick after a slash, a paste of several lines | `editor/writing.ts` | `test/writing.test.ts`, `test/writing-lines.test.ts`, `test/writing-together.test.ts`, `test/writing-paste.test.ts`, `test/writing-kept.test.ts` |
 | how a time and an amount are read | `editor/values.ts` | `test/values.test.ts` |
 | comments: unread counts, which thread opens, unsent words, resolve and reopen | `editor/threads.ts` | `test/threads.test.ts` |
 | the comments' box, rows, messages and receipt words, and their styles | `editor/comments.tsx`, `editor/comments.css` | `test/comments-screen.test.ts`, `demo/surface comments` |
