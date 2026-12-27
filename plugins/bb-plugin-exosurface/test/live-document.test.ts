@@ -3,7 +3,7 @@
 import assert from 'node:assert/strict';
 import {test} from 'node:test';
 import type {Author} from '../../roam-plugin-exosurface/editor/exo-on-surface.ts';
-import {apply, authorId, exoMayChange, finish, readSurface, typed, type Edit, type Operation} from '../legacy/surface/src/live-document.ts';
+import {apply, authorId, changes, exoMayChange, finish, readHead, readSurface, recent, typed, type Block, type Edit, type Operation, type Shown} from '../legacy/surface/src/live-document.ts';
 
 const ann: Author = {kind: 'person', person: 'p1', name: 'Ann'};
 const exo = {kind: 'exo', session: 's1'} as const;
@@ -32,21 +32,51 @@ class Host {
   wordsOf = (ref: string, slot: string) => this.words.get(`${ref} ${slot}`) ?? '';
   before(author: Author, id: string) { const row = this.operations.get(keyOf(author, id)); return row === undefined ? null : JSON.parse(row) as Operations; }
   put(operation: Operations) { this.operations.set(keyOf(operation.author, operation.id), JSON.stringify(operation)); }
+  rows() {
+    const parsed = (rows: Map<string, string>) => [...rows.values()].map(row => JSON.parse(row) as unknown);
+    return {head: this.head === undefined ? undefined : JSON.parse(this.head) as unknown, order: JSON.parse(this.order) as unknown, blocks: parsed(this.blocks), removed: parsed(this.removed)};
+  }
+  /** What a page is told as it follows, from the few rows a store finds by its indexes. */
+  live() {
+    const {blocks} = this.read(), head = readHead(this.rows().head), at = ({typed: words, other}: Block) => Math.max(words, other);
+    const byChange = [...blocks.values()].sort((one, two) => at(two) - at(one));
+    assert.ok(head.ok);
+    return {revision: head.revision, other: head.other, ...recent(byChange.slice(0, 33))};
+  }
+  /** Every row is given, so what did not change is left out by the module. */
+  changes(since: number) {
+    const {order, ...rows} = this.rows(), head = readHead(rows.head);
+    assert.ok(head.ok);
+    const answer = changes(head.ordered > since ? {...rows, order} : rows, since, this.wordsOf);
+    assert.ok(answer.ok);
+    return answer;
+  }
+  textsOf({ref, slots}: Pick<Block, 'ref' | 'slots'>) { return Object.fromEntries(slots.map(slot => [slot, this.wordsOf(ref, slot)])); }
   take(operation: Pick<Operation, 'id' | 'author' | 'edits'> & Partial<Operation>) {
-    const outcome = apply(this.read(), {time: TIME, seen: this.read().revision, ...operation.author.kind === 'exo' ? {round: 12} : {}, ...operation}, {before: this.before(operation.author, operation.id), used: ref => this.removed.has(ref), removed: () => null, cut: null, act: null, later: []}, this.wordsOf);
+    const outcome = apply(this.read(), {time: TIME, seen: this.read().revision, ...operation.author.kind === 'exo' ? {round: 12} : {}, ...operation}, {before: this.before(operation.author, operation.id), used: ref => this.removed.has(ref), removed: () => null, cut: null, ...this.undone(operation.edits)}, this.wordsOf);
     if (!outcome.ok || outcome.save === null) return outcome;
     const {save} = outcome;
     this.head = JSON.stringify(save.head);
     if (save.order !== null) this.order = JSON.stringify(save.order);
+    for (const ref of save.back) this.removed.delete(ref);
+    for (const {ref, slot, text} of save.words) this.words.set(`${ref} ${slot}`, text);
+    for (const edit of operation.edits) if (edit.do === 'text') this.words.set(`${edit.ref} ${edit.slot ?? ''}`, this.wordsOf(edit.ref, edit.slot ?? '').replace(edit.old, () => edit.new));
     for (const {ref} of save.removed) this.blocks.delete(ref);
     for (const row of save.removed) this.removed.set(row.ref, JSON.stringify(row));
     for (const row of save.blocks) this.blocks.set(row.ref, JSON.stringify(row));
     this.put(save.operation);
     return outcome;
   }
+  /** The act an undo takes back, and every one after it. */
+  undone(edits: readonly Edit[]) {
+    const rows = [...this.operations.values()].map(row => JSON.parse(row) as Operations), act = rows.find(({id}) => edits.some(edit => edit.do === 'undo' && edit.operation === id)) ?? null;
+    return {act, later: act === null ? [] : rows.filter(({revision}) => revision > act.revision)};
+  }
   act(author: Author, ...edits: Edit[]) { return this.take({id: `op${String(++this.made)}`, author, edits}); }
   type(author: Author, ref: string, slot = '') {
-    const {revision, blocks} = this.read(), outcome = typed(revision, blocks.get(ref), author, {ref, slot});
+    const {blocks} = this.read(), head = readHead(this.rows().head);
+    assert.ok(head.ok);
+    const outcome = typed(head, blocks.get(ref), author, {ref, slot});
     if (outcome.ok) { this.head = JSON.stringify(outcome.head); this.blocks.set(ref, JSON.stringify(outcome.block)); }
     return outcome;
   }
@@ -219,6 +249,8 @@ void test('rule: a surface whose final form cannot be written yet still finishes
   ] satisfies Edit[][]) {
     const host = surface();
     assert.ok(host.act(ann, ...edits).ok);
+    const unread = finish(host.read(), {id: 'done', author: ann, time: TIME, surface: 's1'}, {before: null, recorded: () => false}, () => assert.fail('no text is read for a version that cannot be written'));
+    assert.deepEqual([unread.ok, unread.ok && unread.version], [true, null]);
     const outcome = host.finish(ann, 'done');
     assert.deepEqual([outcome.ok, outcome.ok && outcome.version, host.versions.size], [true, null, 0]);
     assert.deepEqual(host.finish(ann, 'done'), {ok: true, revision: 2, repeated: true, version: null, save: null});
@@ -233,6 +265,120 @@ void test("rule: a version holds a surface past BB's bounds: 200 lines and 100 K
   assert.ok(outcome.ok && outcome.version !== null && (host.versions.get(outcome.version)?.length ?? 0) > 100_000);
 });
 
+/** The lines a page shows, each with its words: what it must share with a fresh read. */
+const drawn = (blocks: Iterable<Pick<Shown, 'ref' | 'type' | 'value' | 'slots' | 'parent' | 'keep' | 'words'>>) =>
+  [...blocks].map(({ref, type, value, slots, parent, keep, words}) => ({ref, type, value, slots, parent, keep, words}));
+/** A page that opened a surface before anything was on it and holds what the calls gave it, asleep in between. */
+class Follower {
+  revision = 0;
+  order: string[] = [];
+  blocks = new Map<string, Shown>();
+  /** The lines whose text it has open: that text gives their words. */
+  readonly open: ReadonlySet<string>;
+  spared = 0;
+  constructor(...open: string[]) { this.open = new Set(open); }
+  wake(host: Host): void {
+    const {revision, other, recent: last, since} = host.live(), mine = this.revision;
+    if (other <= mine && since <= mine && last.every(one => Math.max(one.typed, one.other) <= mine || this.open.has(one.ref))) this.spared += revision > mine ? 1 : 0;
+    else {
+      const news = host.changes(mine);
+      for (const ref of news.gone) this.blocks.delete(ref);
+      for (const block of news.blocks) this.blocks.set(block.ref, block);
+      this.order = news.order ?? this.order;
+    }
+    this.revision = revision;
+  }
+  shown(host: Host) {
+    return drawn(this.order.map(ref => {
+      const block = this.blocks.get(ref);
+      assert.ok(block, `${ref} is in the order it holds`);
+      return this.open.has(ref) ? {...block, words: host.textsOf(block)} : block;
+    }));
+  }
+}
+
+void test('rule: a page that only follows, asleep for part of a random run, holds the blocks, order and words of a fresh read', () => {
+  const bob: Author = {kind: 'person', person: 'p2', name: 'Bob'};
+  let spared = 0, undone = 0;
+  for (let seed = 1; seed <= 40; seed++) {
+    let state = seed;
+    const upTo = (end: number) => {
+      state = Math.imul(state ^ (state >>> 15), 0x2c1b3c6d) + 0x9e3779b9 | 0;
+      return (state >>> 8) % end;
+    };
+    const host = new Host(), pages = [new Follower('l0', 'l1', 'l2'), new Follower('l0'), new Follower()], [awake, dozing] = pages;
+    assert.ok(awake && dozing);
+    assert.ok(host.act(exo, ...Array.from({length: 40}, (_, n) => line(`l${String(n)}`, null, null, n % 5 === 0 ? 'bullet' : 'plain'))).ok);
+    for (let turn = 0; turn < 120; turn++) {
+      const {order} = host.read(), author = [ann, bob, exo][upTo(3)] ?? ann, ref = order[upTo(upTo(2) === 0 ? 3 : order.length)] ?? '', other = order[upTo(order.length)] ?? '';
+      const what = upTo(12), last = `op${String(host.made - upTo(3))}`;
+      if (what < 6) { if (author.kind === 'person' && host.type(author, ref).ok) host.words.set(`${ref} `, `typed ${String(turn)}`); }
+      else if (what === 6) host.act(author, {do: 'text', ref, old: host.wordsOf(ref, ''), new: `changed ${String(turn)}`});
+      else if (what === 7) host.act(author, line(`n${String(turn)}`, null, upTo(2) === 0 ? other : null, 'bullet'));
+      else if (what === 8) host.act(author, {do: 'move', ref, parent: null, before: other});
+      else if (what === 9) host.act(author, {do: 'remove', ref});
+      else if (what === 10) undone += host.act(author, {do: 'undo', operation: last}).ok ? 1 : 0;
+      else host.act(author, {do: 'value', ref, field: 'as', value: 'caption'}, {do: 'keep', ref: other, keep: upTo(2) === 0 ? 'words' : null});
+      if (upTo(6) === 0) dozing.wake(host);
+      const fresh = host.read(), now = drawn(fresh.order.map(at => { const block = fresh.blocks.get(at); assert.ok(block); return {...block, words: host.textsOf(block)}; }));
+      const looking: Follower[] = turn === 119 ? pages : [awake];
+      for (const page of looking) page.wake(host);
+      for (const page of looking) assert.deepEqual([page.revision, page.shown(host)], [fresh.revision, now], `seed ${String(seed)}, turn ${String(turn)}`);
+    }
+    spared += awake.spared;
+  }
+  assert.ok(spared > 100 && undone > 30, `${String(spared)} wakes fetched nothing, ${String(undone)} undos were taken`);
+});
+
+void test('rule: a row says when its words and when the rest of it last changed; what changed since any revision follows from the rows', () => {
+  const host = surface(), said = (ref: string) => { const {typed: words, other} = host.read().blocks.get(ref) ?? {}; return [words, other]; };
+  assert.deepEqual([said('a'), said('b')], [[1, 1], [1, 1]]);
+  assert.ok(host.type(ann, 'a').ok);
+  assert.deepEqual(said('a'), [2, 1]);
+  assert.ok(host.act(exo, {do: 'text', ref: 'b', old: 'taxi', new: 'bus'}).ok);
+  assert.deepEqual(said('b'), [3, 3], "an operation's change of words is both");
+  assert.ok(host.act(ann, {do: 'keep', ref: 'a', keep: 'value'}).ok);
+  assert.equal(host.changes(3).order, null, 'a Keep leaves the order as it was');
+  assert.ok(host.act(ann, {do: 'move', ref: 'b', parent: null, before: 'a'}).ok);
+  assert.deepEqual([said('a'), said('b')], [[2, 4], [3, 5]]);
+  assert.ok(host.act(ann, {do: 'insert', block: {ref: 'c', type: 'group', text: false, value: {as: 'divider'}}, words: {}, parent: null, before: null}).ok);
+  assert.deepEqual(said('c'), [0, 6], 'no words, so they never changed');
+  assert.ok(host.type(ann, 'b').ok);
+  assert.deepEqual(host.live(), {revision: 7, other: 6, since: 0, recent: [{ref: 'b', typed: 7, other: 5}, {ref: 'c', typed: 0, other: 6}, {ref: 'a', typed: 2, other: 4}]});
+  const since = (revision: number) => { const {order, blocks, gone} = host.changes(revision); return [order, blocks.map(({ref, words}) => [ref, words]).sort(), gone]; };
+  assert.deepEqual(since(6), [null, [['b', {'': 'Book bus'}]], []]);
+  assert.deepEqual(since(7), [null, [], []]);
+  assert.ok(host.act(ann, {do: 'remove', ref: 'b'}).ok);
+  assert.deepEqual([since(7), host.live().other], [[['a', 'c'], [], ['b']], 8]);
+  assert.ok(host.act(ann, {do: 'undo', operation: `op${String(host.made)}`}).ok);
+  assert.deepEqual([said('b'), since(8)], [[9, 9], [['b', 'a', 'c'], [['b', {'': 'Book bus'}]], []]], 'a block put back has changed');
+  assert.deepEqual(since(7), since(8), 'also for a page that slept through its removal');
+});
+
+void test('rule: the blocks changed last are at most 32, and it says from which revision on they are all', () => {
+  const host = new Host(), lines = (from: number, to: number) => Array.from({length: to - from}, (_, n) => line(`l${String(from + n)}`));
+  assert.deepEqual(host.live(), {revision: 0, other: 0, recent: [], since: 0});
+  assert.ok(host.act(ann, ...lines(0, 32)).ok);
+  assert.deepEqual([host.live().recent.length, host.live().since], [32, 0]);
+  assert.ok(host.act(ann, ...lines(32, 40)).ok);
+  assert.deepEqual([host.live().recent.length, host.live().since], [32, 1]);
+  assert.ok(host.act(ann, {do: 'keep', ref: 'l0', keep: 'words'}).ok);
+  for (let n = 1; n <= 33; n++) assert.ok(host.type(ann, `l${String(n)}`).ok);
+  const {other, recent: last, since} = host.live();
+  assert.deepEqual([other, since, last.length, last[0], last.at(-1)?.ref], [3, 4, 32, {ref: 'l33', typed: 36, other: 2}, 'l2'], 'the newest operation counts though its block is not among them');
+});
+
+void test('rule: what changed is not guessed from saved rows that cannot be read', () => {
+  const host = surface(), rows = host.rows();
+  for (const [broken, why] of [
+    [{...rows, head: {}}, /format/], [{...rows, order: 'none'}, /order/], [{...rows, blocks: [{ref: 'a'}]}, /block a/], [{...rows, removed: [{ref: 'x'}]}, /removed/],
+  ] as const) {
+    const answer = changes(broken, 0, host.wordsOf);
+    assert.ok(!answer.ok, JSON.stringify(broken));
+    assert.match(answer.reason, why);
+  }
+});
+
 void test('rule: nothing saved yet is an empty surface at revision 0; saved work that cannot be read is an error with a reason', () => {
   const nothing = readSurface({head: undefined, order: [], blocks: []});
   assert.ok(nothing.ok);
@@ -241,9 +387,9 @@ void test('rule: nothing saved yet is an empty surface at revision 0; saved work
   const saved = {head, order: ['a', 'b'], blocks};
   assert.ok(readSurface(saved).ok);
   for (const [broken, why] of [
-    [{...saved, head: {}}, /format/], [{...saved, head: null}, /format/], [{...saved, head: {...head, format: 9}}, /format/], [{...saved, head: {...head, revision: -1}}, /revision/],
+    [{...saved, head: {}}, /format/], [{...saved, head: null}, /format/], [{...saved, head: {...head, format: 9}}, /format/], [{...saved, head: {...head, revision: -1}}, /revision/], [{...saved, head: {...head, ordered: undefined}}, /last changed/],
     [{...saved, head: undefined}, /format/], [{...saved, order: ['a', 'lost']}, /lost/], [{...saved, order: ['a', 'a']}, /order/], [{...saved, order: ['a']}, /b/],
-    [{...saved, blocks: [blocks[0], {...blocks[1], slots: 'none'}]}, /b/], [{...saved, blocks: [blocks[0], {...blocks[1], parent: 'c'}]}, /under/],
+    [{...saved, blocks: [blocks[0], {...blocks[1], slots: 'none'}]}, /b/], [{...saved, blocks: [blocks[0], {...blocks[1], typed: undefined}]}, /b/], [{...saved, blocks: [blocks[0], {...blocks[1], other: undefined}]}, /b/], [{...saved, blocks: [blocks[0], {...blocks[1], parent: 'c'}]}, /under/],
   ] as const) {
     const answer = readSurface(broken);
     assert.ok(!answer.ok, JSON.stringify(broken));

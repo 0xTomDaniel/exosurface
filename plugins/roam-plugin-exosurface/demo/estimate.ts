@@ -1,0 +1,438 @@
+// The estimate surface, for the tests and the demo: a real Pi Roam server with this plugin, a session in its own worker
+// process and a browser; only the model is scripted. Exo draws three fields and a button that sends two of them, and on a
+// press writes the total of the two values it was sent.
+import { writeFile } from "node:fs/promises";
+import { join } from "node:path";
+import { setTimeout as sleep } from "node:timers/promises";
+import {
+  BACKGROUND_CONTEXT as context,
+  idOf,
+  Locate,
+  NOT_ASKED,
+  type SessionId,
+  sessionOf,
+  SIGN_IN_STORAGE,
+  ThingsList,
+  until,
+  uuidv7,
+  withTicks,
+} from "@earendil-works/pi-roam/v1";
+import { CompatibleKind, type ModelId } from "@earendil-works/pi-roam/v1/providers";
+import { makeWorkspace, Things } from "@earendil-works/pi-roam/v1/server";
+import { SignIns } from "@earendil-works/pi-roam/v1/server/sign-in";
+import { AgentConversation, AgentKind, SessionWorkspace } from "@earendil-works/pi-roam/v1/sessions";
+import type { ConversationView } from "@earendil-works/pi-roam/v1/web";
+import { Browser, DESKTOP, type OpenedPage, type PagePerson, type TestServer, openPage, owner, targetPath, within } from "@earendil-works/pi-roam/v1/testing";
+import { SurfaceActs } from "../contract.ts";
+import { surfacesPlugin } from "../plugin.ts";
+import { closing, limited } from "./limits.ts";
+import { PLUGIN_FOLDER } from "./plugin-folder.ts";
+import { type Answer, type ModelRequest, type Script, type ScriptedModel, scriptedModel, wordsOf } from "./scripted-model.ts";
+
+/** What code called at Pi Roam's server or from a client gets. */
+type RoamCtx = Parameters<Parameters<OpenedPage["server"]["host"]["root"]>[0]>[0];
+
+const TOOLS = "exosurface__surfaces__tools";
+
+const input = (ref: string, label: string) => ({ ref, type: "input", value: { holds: "words" }, words: { "": label, value: "" } });
+const BUTTON = "Work it out";
+/** The estimate as Exo draws it: three fields, a button that sends two of them, and the total. */
+const BLOCKS = [
+  { ref: "title", type: "text", value: { as: "heading", level: 1 }, words: { "": "Estimate" } },
+  input("quantity", "Quantity"),
+  input("price", "Unit price"),
+  input("note", "Other note"),
+  { ref: "go", type: "button", value: { action: "work_out", sends: ["quantity", "price"], look: "primary" }, words: { "": BUTTON } },
+  { ref: "total", type: "text", value: { as: "plain" }, words: { "": "Total: none yet" } },
+];
+
+/** What a press's turn carries as data, read from the words the model received. */
+interface PressRead {
+  readonly action: string;
+  readonly values: Readonly<Record<string, unknown>>;
+}
+export const PRESS = /<surface-press>(.*?)<\/surface-press>/s;
+
+/** Exo writes `total` on the surface. */
+export function drawTotal(total: string): Answer {
+  return {
+    run: `const { revision, blocks } = await tools.${TOOLS}__read({});
+const old = blocks.find(({ ref }) => ref === "total").words[""];
+return await tools.${TOOLS}__change({ revision, edits: [{ ref: "total", old, new: "Total: ${total}" }] });`,
+  };
+}
+
+/** Exo's script: draw the page when asked, answer a press with a new total, and end without words. */
+export function exo({ messages }: ModelRequest): Answer {
+  const last = messages.at(-1);
+  if (last?.role !== "user") return { say: "" };
+  const words = wordsOf(last);
+  const press = PRESS.exec(words)?.[1];
+  if (press !== undefined) {
+    const { values } = JSON.parse(press) as PressRead;
+    const total = String(Number(values["quantity"]) * Number(values["price"]));
+    return drawTotal(total);
+  }
+  return { run: `return await tools.${TOOLS}__insert({ revision: 0, blocks: ${JSON.stringify(BLOCKS)} });` };
+}
+
+/** How the page's parts look: a colour as its lightness, 0 to 1, but the button's own. */
+interface Look {
+  readonly seen: boolean;
+  readonly button: string;
+  readonly corner: string;
+  readonly field: number;
+  readonly words: number;
+  readonly label: number;
+}
+/**
+ * In the page, before its first script: what a person finds on it, whatever draws it. A field goes by its label, a button and
+ * a line by their words, in shadow roots too.
+ */
+const PERSON = `window.person = (() => {
+  const inside = (node) => [...(node.shadowRoot?.childNodes ?? []), ...node.childNodes];
+  const all = (node = document.body) => inside(node).flatMap((one) => one.nodeType === 1 ? [one, ...all(one)] : []);
+  const above = (one) => one.assignedSlot ?? one.parentElement ?? one.getRootNode().host ?? null;
+  const read = (node) => node.nodeType === 3 ? node.data : ["STYLE", "SCRIPT"].includes(node.nodeName) ? ""
+    : inside(node).map(read).join("") + (["P", "DIV", "H1", "LI"].includes(node.nodeName) ? "\\n" : "");
+  const named = (one, name) => one.getAttribute("aria-label") === name || [...(one.labels ?? [])].some((label) => read(label).trim() === name);
+  const field = (label) => all().find((one) => one.matches("input, textarea, [role=textbox], [contenteditable=true]") && named(one, label));
+  const button = (words) => all().find((one) => one.matches("button, [role=button]") && read(one).trim() === words);
+  const at = (x, y, root = document) => { const one = root.elementFromPoint(x, y); return one?.shadowRoot && one.shadowRoot !== root ? at(x, y, one.shadowRoot) ?? one : one; };
+  /** The middle of the button, once a press there reaches it. */
+  const pressable = (words) => {
+    const one = button(words);
+    if (!one) return null;
+    one.scrollIntoView({ block: "center" });
+    const { left, top, width, height } = one.getBoundingClientRect(), x = left + width / 2, y = top + height / 2;
+    for (let hit = at(x, y); hit; hit = above(hit)) if (hit === one) return { x, y };
+    return null;
+  };
+  /** Every word the page shows now, and each total among them. */
+  const words = () => read(document.body);
+  const totals = () => [...words().matchAll(/Total: ([^\\n]*)/g)].map(([, said]) => said.trim());
+  const total = () => totals()[0] ?? "";
+  const light = (colour) => {
+    const paint = document.createElement("canvas").getContext("2d");
+    paint.fillStyle = colour;
+    paint.fillRect(0, 0, 1, 1);
+    const [red, green, blue] = paint.getImageData(0, 0, 1, 1).data;
+    return (red + green + blue) / 765;
+  };
+  const look = (label, words) => {
+    const typed = field(label), pressed = button(words);
+    const said = all().find((one) => [...one.childNodes].some((node) => node.nodeType === 3 && node.data.trim() === label));
+    const seen = (one) => one !== undefined && one.checkVisibility({ visibilityProperty: true, opacityProperty: true });
+    const filled = (one) => one === null ? document.body : /^(transparent|rgba\\(.*, 0\\))$/.test(getComputedStyle(one).backgroundColor) ? filled(above(one)) : one;
+    return {
+      seen: seen(said) && seen(typed) && seen(pressed),
+      button: getComputedStyle(pressed).backgroundColor,
+      corner: getComputedStyle(filled(typed)).borderRadius,
+      field: light(getComputedStyle(filled(typed)).backgroundColor),
+      words: light(getComputedStyle(typed).color),
+      label: light(getComputedStyle(said).color),
+    };
+  };
+  return { field, button, pressable, words, totals, total, look };
+})();`;
+/** In the page, before its first script: what it sends on its connection, and a way to lose what comes back. */
+const CONNECTION = `{
+  window.sent = [];
+  let armed = false;
+  let lost = false;
+  const open = new Set();
+  window.loseReceipts = () => { armed = true; };
+  window.reconnect = () => { armed = lost = false; for (const one of open) one.close(); };
+  window.WebSocket = class extends WebSocket {
+    constructor(...from) {
+      super(...from);
+      open.add(this);
+      let mine = false;
+      // The first listener of all: a receipt lost on the way reaches no other.
+      this.addEventListener("message", (event) => { mine ||= lost; if (mine) event.stopImmediatePropagation(); });
+      this.addEventListener("close", () => open.delete(this));
+    }
+    send(frame) {
+      const words = typeof frame === "string" ? frame : new TextDecoder().decode(frame);
+      window.sent.push(words);
+      lost ||= armed && words.includes('"cause"');
+      super.send(frame);
+    }
+  };
+}`;
+
+export interface Estimate {
+  readonly page: OpenedPage;
+  readonly model: ScriptedModel;
+  readonly session: SessionId;
+  /** What Exo was asked, as turnsOf reads it. */
+  turns(): readonly string[];
+  /** Fills the field labelled `label`, by keyboard. */
+  fill(label: string, text: string): Promise<void>;
+  /** Presses the page's button once, by mouse. */
+  press(): Promise<void>;
+  look(): Promise<Look>;
+  /** The fields and buttons as a screen reader names them: `textbox "Quantity"`. */
+  controls(): Promise<readonly string[]>;
+  /** The surface's blocks as saved now, with their words. */
+  saved(): Promise<readonly { readonly ref: string; readonly words: Readonly<Record<string, string>> }[]>;
+  /** The total the open page shows. */
+  shown(): Promise<string>;
+  /** What Pi Roam's security policy refused on the open page. */
+  refusals(): Promise<readonly string[]>;
+  /** Waits for the open page to show this total. */
+  total(shown: string): Promise<void>;
+  /** Waits for Exo to have ended `count` turns. */
+  ended(count: number): Promise<void>;
+  /** Waits for Exo to have nothing under way. */
+  rested(): Promise<void>;
+  /** Waits for Exo to have received `count` turns, ended or not. */
+  received(count: number): Promise<void>;
+  /** What the field labelled `label` holds on the open page. */
+  field(label: string): Promise<string>;
+  /** From the next press on nothing the server answers reaches the open page: its receipt is lost on the way. */
+  loseReceipts(): Promise<void>;
+  /** The open page's connection breaks, and it connects again by itself. */
+  reconnect(): Promise<void>;
+  /** Waits for the open page to have put `count` presses on its connection. */
+  deliveredAll(count: number): Promise<void>;
+  /** The presses the open page has put on its connection, by their cause, oldest first. */
+  delivered(): Promise<readonly string[]>;
+  /** Closes the only open view, with its browser. */
+  leave(): Promise<void>;
+  /** Opens the surface in a new browser, signed in as the same person. */
+  comeBack(): Promise<void>;
+  /** Stops Pi Roam and starts it again on the same data. No view is open after it. */
+  restart(): Promise<void>;
+  close(): Promise<void>;
+}
+
+/** Starts Pi Roam's test server with this plugin and a browser: the one place that does. */
+const startRoam = (colorScheme: "light" | "dark"): Promise<OpenedPage> =>
+  openPage({ plugins: [PLUGIN_FOLDER], as: owner, viewport: DESKTOP, colorScheme }, context);
+
+/** Makes a session on `server` whose agent answers with `model`; nothing is asked of it yet. */
+export async function startSession(server: TestServer, as: PagePerson, model: ScriptedModel): Promise<SessionId> {
+  await writeFile(join(server.dataDir, "models.json"), JSON.stringify({ providers: { scripted: {
+    api: "openai-completions", baseUrl: model.baseUrl, apiKey: "offline",
+    models: [{ id: "scripted", contextWindow: 200_000, maxTokens: 8_000 }],
+  } } }));
+  const client = await server.client(as, context);
+  return client.root(async (ctx) => {
+    const pi = await server.host.root(async (root) => (await root.get(Things, {})).pi({}, root), context);
+    const { rows } = await until(
+      (await ctx.get(ThingsList, { workspace: pi, kind: CompatibleKind.name, from: "" })).list,
+      (list) => list.rows.length > 0,
+      within("the scripted model's provider", ctx),
+    );
+    const provider = there(idOf(CompatibleKind, there(rows[0])));
+    return server.host.root(async (root) => {
+      const input = { model: { provider, model: "scripted" as ModelId, thinking: "off" as const } };
+      const by = { kind: "person", person: as.person } as const;
+      const made = await makeWorkspace(
+        await root.get(Things, {}), SessionWorkspace, { workspace: pi, name: "Estimate", input, by }, root,
+      );
+      return sessionOf(made.workspace);
+    }, context);
+  }, context);
+}
+
+/**
+ * What Exo was asked, from the requests `model` received in its one session: the person's words, oldest first, each when a
+ * request first brought them. Pi Roam opens one turn with all it accepted while Exo worked, each act a message of its own.
+ */
+export const turnsOf = ({ requests }: ScriptedModel): readonly string[] => {
+  const asked = requests.map(({ messages }) => messages.filter(({ role }) => role === "user").map(wordsOf));
+  return asked.flatMap((words, at) => words.slice(asked[at - 1]?.length ?? 0));
+};
+
+/** Starts it all, has Exo draw the page, and opens the session's surface in the browser. `script`: another Exo than `exo`. */
+export async function openEstimate(colorScheme: "light" | "dark" = "light", script: Script = exo): Promise<Estimate> {
+  const model = await scriptedModel(script);
+  /** Pi Roam and its browser as they run now. */
+  let running: Promise<OpenedPage> | undefined;
+  let viewed = true;
+  const close = closing("Pi Roam, its browser and the scripted model", async () => {
+    // A start that failed has closed its own.
+    const last = await running?.catch(() => undefined);
+    try { if (viewed) await last?.browser.close(); } finally {
+      try { await last?.server.close(context); } finally { await model.close(); }
+    }
+  });
+  try {
+    const started = (running = startRoam(colorScheme));
+    const page = await limited("Pi Roam and its browser to start", () => started);
+    const { server, as } = page;
+    let opened = page;
+    const nowOn = (server: TestServer, browser: Browser) => {
+      opened = pageOn(server, browser, as);
+      running = Promise.resolve(opened);
+    };
+    const wait = <T>(what: string, work: () => Promise<T>) => limited(what, work, opened);
+    await wait("the page to take a script", () => watched(page.browser));
+    const session = await wait("the scripted model's provider and a session", () => startSession(server, as, model));
+    const asPerson = async <T>(use: (ctx: RoamCtx) => Promise<T>) =>
+      (await opened.server.client(as, context)).root(use, context);
+    const conversation = <T>(use: (main: Awaited<ReturnType<typeof mainOf>>, ctx: RoamCtx) => Promise<T>) =>
+      asPerson(async (ctx) => use(await mainOf(session, ctx), ctx));
+    const turns = () => turnsOf(model);
+    const ended = (count: number) => wait(`the end of turn ${String(count)}`, () => conversation(async (main, ctx) => {
+      await until(
+        there(withTicks(main, "read")).view,
+        (view) => ((view as ConversationView | null)?.entries ?? []).filter(({ model: said }) => {
+          const message = said?.[0];
+          return message?.role === "assistant" && message.stopReason === "stop";
+        }).length >= count,
+        within(`the end of turn ${String(count)}`, ctx),
+      );
+    }));
+    const rested = () => wait("Exo at rest", () => conversation(async (main, ctx) => {
+      await until(
+        there(withTicks(main, "read")).view,
+        (view) => view !== null && (view as ConversationView).docs["pi.live"]?.["run"] === undefined,
+        within("Exo at rest", ctx),
+      );
+    }));
+    await wait("Exo to take the first message", () => conversation(async (main, ctx) => {
+      await there(withTicks(main, "send")).submit({ parts: ["Draw an estimate."], whenBusy: "steer", requestId: uuidv7() }, ctx);
+    }));
+    await ended(1);
+    const drawn = wordsOf(model.requests.at(-1)?.messages.at(-1) ?? { role: "none" });
+    if (!drawn.includes('"revision":1')) throw new Error(`Exo could not draw the page: ${drawn}`);
+    // Roam says where the session is, and makes the address.
+    const path = await wait("where the session is", () => asPerson(async (ctx) => {
+      const place = await until(
+        (await ctx.get(Locate, { ...NOT_ASKED, workspace: session })).located,
+        ({ kind }) => kind === "ready",
+        within("where the session is", ctx),
+      );
+      if (place.kind !== "ready") throw new Error("The session is nowhere");
+      return place.path.map(({ workspace }) => workspace);
+    }));
+    const address = targetPath(path, { kind: "workspace", workspace: session }, { kind: "view", view: surfacesPlugin.view("surface") });
+    const show = async () => {
+      await wait("the surface's page to open", () => opened.open(address));
+      await wait("the drawn page's button", () => opened.browser.wait(`person.button("${BUTTON}")`));
+      await wait("the total's first words", () => opened.browser.wait(`person.total() !== ""`));
+    };
+    await show();
+    const delivered = async () =>
+      (await wait("what the page sent", () => opened.browser.evaluate<readonly string[]>("window.sent"))).flatMap((frame) => {
+        const cause = frame.includes('"go"') ? /"cause":"([^"]+)"/.exec(frame)?.[1] : undefined;
+        return cause === undefined ? [] : [cause];
+      });
+    const leave = async () => {
+      if (viewed) await wait("the view to close", () => opened.browser.close());
+      viewed = false;
+    };
+    return {
+      fill: (label, text) => wait(`the field "${label}"`, async () => {
+        const field = `person.field(${JSON.stringify(label)})`;
+        await opened.browser.wait(field);
+        await opened.browser.evaluate(`${field}.focus()`);
+        for (const type of ["rawKeyDown", "keyUp"])
+          await opened.browser.call("Input.dispatchKeyEvent", { type, key: "End", code: "End", windowsVirtualKeyCode: 35 });
+        await opened.browser.call("Input.insertText", { text });
+      }),
+      look: () => wait("the page's look", () => opened.browser.evaluate<Look>(`person.look("Quantity", "${BUTTON}")`)),
+      controls: () => wait("the page's fields and buttons", async () => {
+        const { nodes } = (await opened.browser.call("Accessibility.getFullAXTree")) as {
+          nodes: readonly { role?: { value: string }; name?: { value: string } }[];
+        };
+        return nodes.flatMap(({ role, name }) =>
+          role?.value === "textbox" || role?.value === "button" ? [`${role.value} "${name?.value ?? ""}"`] : [],
+        );
+      }),
+      shown: () => wait("the total's words", () => opened.browser.evaluate<string>("person.total()")),
+      saved: () => wait("the saved blocks", () => asPerson(async (ctx) => (await (await ctx.get(SurfaceActs, { session })).read(ctx)).blocks)),
+      refusals: () => wait("the page's refusals", () => opened.browser.evaluate("window.refusals")),
+      press: () => wait("the button to press", () => pressAt(opened.browser)),
+      total: (shown) => wait(`the total ${shown}`, () =>
+        opened.browser.wait(`person.total() === ${JSON.stringify(shown)}`)),
+      get page() {
+        return opened;
+      },
+      model, session, turns, ended, rested,
+      received: (count) => wait(`Exo to receive turn ${String(count)}`, async () => {
+        while (turns().length < count) await sleep(20);
+      }),
+      field: (label) => wait(`the field "${label}"`, () =>
+        opened.browser.evaluate<string>(`((field) => field?.value ?? field?.innerText ?? "")(person.field(${JSON.stringify(label)}))`)),
+      loseReceipts: () => wait("the page to lose receipts", () => opened.browser.evaluate("window.loseReceipts()")),
+      reconnect: () => wait("the page's connection to break", () => opened.browser.evaluate("window.reconnect()")),
+      delivered,
+      deliveredAll: (count) => wait(`${String(count)} deliveries`, async () => {
+        while ((await delivered()).length < count) await sleep(20);
+      }),
+      leave,
+      comeBack: async () => {
+        await leave();
+        const { port } = opened.server;
+        const browser = await wait("a new browser to start", () => Browser.start());
+        nowOn(opened.server, browser);
+        viewed = true;
+        await wait("the new browser to sign in", async () => {
+          await watched(browser);
+          await browser.size(DESKTOP);
+          await browser.colorScheme(colorScheme);
+          const { token } = await opened.server.host.root(async (root) => (await root.get(SignIns, {})).issue(
+            { person: as.person, name: as.name, provider: "test", subject: as.person, label: "a new browser", kind: "browser" }, root,
+          ), context);
+          await browser.open(`http://127.0.0.1:${String(port)}/_pi-roam/signed-in`);
+          await browser.evaluate(`localStorage.setItem(${JSON.stringify(SIGN_IN_STORAGE)}, ${JSON.stringify(token)})`);
+        });
+        await show();
+      },
+      restart: async () => {
+        await leave();
+        nowOn(await wait("Pi Roam to restart", () => opened.server.restart(context)), opened.browser);
+      },
+      close,
+    };
+  } catch (error) {
+    await close().catch((failed: unknown) => { console.error(failed); });
+    throw error;
+  }
+}
+
+/** Presses the button by mouse, once a press there reaches it. */
+async function pressAt(browser: Browser): Promise<void> {
+  const place = `person.pressable("${BUTTON}")`;
+  await browser.wait(place);
+  const at = { ...(await browser.evaluate<{ x: number; y: number }>(place)), button: "left", clickCount: 1 };
+  for (const type of ["mousePressed", "mouseReleased"]) await browser.call("Input.dispatchMouseEvent", { type, ...at });
+}
+
+/** Keeps, from each document's first script on, what the security policy refused and what the page sends. */
+async function watched(browser: Browser): Promise<void> {
+  await browser.call("Page.addScriptToEvaluateOnNewDocument", {
+    source: `${PERSON}window.refusals = []; addEventListener("securitypolicyviolation", (event) => window.refusals.push(event.violatedDirective + " " + event.blockedURI));${CONNECTION}`,
+  });
+}
+
+/** `browser` on `server`, as Pi Roam's openPage hands out the first one. */
+function pageOn(server: OpenedPage["server"], browser: Browser, as: PagePerson): OpenedPage {
+  const origin = `http://127.0.0.1:${String(server.port)}`;
+  return {
+    server, browser, as, origin,
+    open: (path) => browser.open(origin + path),
+    close: async (ctx) => {
+      try { await browser.close(); } finally { await server.close(ctx); }
+    },
+  };
+}
+
+/** `value`, which Pi Roam has given by now. */
+function there<T>(value: T | null | undefined): T {
+  if (value === null || value === undefined) throw new Error("Pi Roam gave nothing here");
+  return value;
+}
+
+/** The session's main conversation, as the caller holds it. */
+async function mainOf(session: SessionId, ctx: RoamCtx) {
+  const { list } = await ctx.get(ThingsList, { workspace: session, kind: AgentKind.name, from: "" });
+  const { rows } = await until(list, (now) => now.rows.length > 0, within("the session's agent", ctx));
+  const agent = await ctx.get(AgentKind.contract, { workspace: session, thing: there(idOf(AgentKind, there(rows[0]))) });
+  const main = await until(agent.main, (key) => key !== null, within("the main conversation", ctx));
+  return ctx.get(AgentConversation, { session, conversation: there(main) });
+}

@@ -50,6 +50,7 @@
     "legacy/surface/src/canvas-history.ts",
     "legacy/surface/src/canvas-input.ts",
     "legacy/surface/src/canvas-memory.ts",
+    "legacy/surface/src/catalog-limits.ts",
     "legacy/surface/src/delivery.ts",
     "legacy/surface/src/drafts.ts",
     "legacy/surface/src/exo-catalog.ts",

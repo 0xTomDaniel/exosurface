@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import {test} from 'node:test';
 import type {BlockBody, Ref} from '../../roam-plugin-exosurface/editor/blocks.ts';
 import type {Author} from '../../roam-plugin-exosurface/editor/exo-on-surface.ts';
-import {apply, authorId, readSurface, typed, type Block, type Edit, type OperationRow, type RemovedRow} from '../legacy/surface/src/live-document.ts';
+import {apply, authorId, readSurface, typed, type Block, type Edit, type Head, type OperationRow, type RemovedRow} from '../legacy/surface/src/live-document.ts';
 
 const ann: Author = {kind: 'person', person: 'p1', name: 'Ann'};
 const bob: Author = {kind: 'person', person: 'p2', name: 'Bob'};
@@ -19,14 +19,15 @@ const startOf = (mark: Mark): string => (mark as {start: [string, number]}).star
 
 /** A host that keeps rows as JSON, so every act follows a restart, and the words of live blocks only. */
 class Desk {
-  revision = 0;
+  head: Head = {format: 1, revision: 0, other: 0, ordered: 0};
+  get revision(): number { return this.head.revision; }
   order: Ref[] = [];
   blocks: Record<Ref, Block> = {};
   words: Record<Ref, Words> = {};
   acts: OperationRow[] = [];
   removed: Record<Ref, RemovedRow> = {};
   try(author: Author, edits: Edit[], seen = this.revision) {
-    const read = readSurface({head: this.revision === 0 ? undefined : {format: 1, revision: this.revision}, order: this.order, blocks: Object.values(this.blocks)});
+    const read = readSurface({head: this.revision === 0 ? undefined : this.head, order: this.order, blocks: Object.values(this.blocks)});
     assert.ok(read.ok, read.ok ? '' : read.reason);
     const [first] = edits, act = first?.do === 'undo' ? this.acts.find(({id, author: by}) => id === first.operation && (authorId(by) === authorId(author) || by.kind === 'exo')) ?? null
       : first?.do === 'putBack' ? this.acts.find(({id}) => id === this.removed[first.ref]?.operation) ?? null : null;
@@ -39,7 +40,7 @@ class Desk {
     if (!outcome.ok) return outcome;
     const {save} = outcome;
     assert.ok(save);
-    this.revision = save.head.revision;
+    this.head = json(save.head);
     this.order = json(save.order ?? this.order);
     for (const row of save.removed) this.removed[row.ref] = json(row);
     for (const ref of save.back) Reflect.deleteProperty(this.removed, ref);
@@ -68,9 +69,9 @@ class Desk {
     return this.revision;
   }
   type(author: Author, ref: Ref, text: string, slot = ''): void {
-    const outcome = typed(this.revision, this.blocks[ref], author, {ref, slot});
+    const outcome = typed(this.head, this.blocks[ref], author, {ref, slot});
     assert.ok(outcome.ok);
-    this.revision = outcome.head.revision;
+    this.head = json(outcome.head);
     this.blocks[ref] = json(outcome.block);
     (this.words[ref] ??= {})[slot] = text;
   }
@@ -336,7 +337,7 @@ void test('rule: put back returns a removed block and what it held, with refs, w
   assert.match(desk.refused('gone', ann, [putBack('m1')]), /The block m1 was removed with m/);
   const back = desk.act(ann, putBack('m'));
   assert.deepEqual([shown(desk), desk.words['m1'], desk.words['u'], Object.keys(desk.removed)], [before.replace('l ', ''), {'': 'Socks'}, {'': 'Stew and bread'}, ['l']]);
-  assert.deepEqual(['m', 'm1', 'm2'].map(ref => desk.held(ref)), rows, 'as they were');
+  assert.deepEqual(['m', 'm1', 'm2'].map(ref => desk.held(ref)), rows.map(row => ({...row, typed: back, other: back})), 'as they were');
   desk.undo(ann, back);
   assert.deepEqual([desk.removed['m1']?.how, desk.removed['m1']?.root], ['removed', 'm']);
   desk.act(bob, putBack('m'));

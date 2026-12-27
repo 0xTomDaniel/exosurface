@@ -83,18 +83,47 @@
       ]
     },
     "plugins/roam-plugin-exosurface": {
-      // Until the first .tsx here.
+      // What the built page code imports (plugins/roam-page-code), for Pi Roam's build; React DOM until the editor's own screen
+      // mounts it in demo/.
       "ignoreDependencies": [
-        "@types/react"
+        "@a2ui/markdown-it",
+        "react-dom",
+        "zod"
       ],
-      // The facets Pi Roam finds by file name, the type every helper of theirs shares, and the editor's types that other lanes build on.
+      // The facets Pi Roam finds by file name, the demo, and the editor's types that other lanes build on.
       "entry": [
         "server.ts",
-        "server-host.ts",
+        "web.tsx",
+        "worker.ts",
+        "demo/surface-turns.ts",
+        "demo/live-document.ts",
+        "demo/section.ts",
         "editor/blocks.ts",
         "editor/exo-on-surface.ts",
         "editor/surface-editor.ts",
-        "test/**/*.test.ts"
+        "test/**/*.test.ts",
+        "test/react-screen/{server.ts,web.tsx}",
+        "test/a2ui-screen/web.tsx",
+        "test/beside/server.ts",
+        "test/page/web.tsx",
+        "test/crash-child.ts"
+      ],
+      "project": [
+        "**/*.ts",
+        "**/*.tsx"
+      ]
+    },
+    "plugins/roam-page-code": {
+      // The BB plugin's markdown.ts, bundled here, imports it.
+      "ignoreDependencies": [
+        "@a2ui/markdown-it"
+      ],
+      // build.ts names the others in its list.
+      "entry": [
+        "build.ts",
+        "limits.ts",
+        "view.tsx",
+        "built/*.ts"
       ],
       "project": [
         "**/*.ts",
