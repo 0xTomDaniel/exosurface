@@ -63,6 +63,7 @@ export default defineFacet((host, self) => {
       const mayRead = mayLive(self, session, principal, "read");
       return {
         look: async ({ how, ref = null, words = "" }, ctx) => {
+          if (how === "removed") return surfaces.removed(session, () => mayRead.value, ctx);
           if (how === "context") return surfaces.context({ session, ...(ref === null ? {} : { ref }) }, () => mayRead.value, ctx);
           return how === "section" ? surfaces.section({ session, ref }, () => mayRead.value, ctx) : surfaces.search({ session, words }, () => mayRead.value, ctx);
         },
