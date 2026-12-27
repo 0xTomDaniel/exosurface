@@ -1,14 +1,19 @@
-// roam-page-turns#acceptance-finished-change: a person changes a time on the open surface and finishes it, asking nothing. Read
-// from the page, the request the scripted model received and the session's transcript.
+// A person finishes changes on one open surface, asking nothing: roam-page-turns#acceptance-finished-change, then
+// shared-page#acceptance-told-once on the same page. Read from the page, the requests the scripted model received and the
+// session's transcript. The page takes most of the time to open, so both tests share it.
 import assert from "node:assert/strict";
-import { it } from "node:test";
+import { after, before, describe, it } from "node:test";
 import { changesIn, openItinerary } from "../demo/itinerary.ts";
+import { checkToldOnce, finishOnce } from "../demo/told-once.ts";
 
 const skip = process.env["CHROMIUM_BIN"] ? false : "no headless Chromium here (CHROMIUM_BIN)";
 
-void it("gives Exo one turn with the changed time, shows its note beside it without a reload, and puts no message of the person's in the session", { skip }, async () => {
-  const page = await openItinerary();
-  try {
+void describe("a finished change on an open surface", { skip }, () => {
+  let page: Awaited<ReturnType<typeof openItinerary>>;
+  before(async () => { page = await openItinerary(); });
+  after(async () => { await page.close(); });
+
+  void it("gives Exo one turn with the changed time, shows its note beside it without a reload, and puts no message of the person's in the session", async () => {
     const { browser, server } = page.page;
     await browser.evaluate("void (window.sameDocument = true)");
     const said = await page.byPerson();
@@ -32,7 +37,13 @@ void it("gives Exo one turn with the changed time, shows its note beside it with
     assert.equal(await browser.evaluate("window.sameDocument"), true, "without a reload");
     assert.equal(await page.byPerson(), said, "no message of the person's more");
     assert.deepEqual([browser.errors, server.errors], [[], []]);
-  } finally {
-    await page.close();
-  }
+  });
+
+  void it("tells Exo the next finished change once, with the line before and after and the outline, and the page shows none of it", async () => {
+    const { browser, server } = page.page;
+    const errors = () => [...browser.errors, ...server.errors];
+    const known = errors().length;
+    checkToldOnce(await finishOnce(page));
+    assert.deepEqual(errors().slice(known), []);
+  });
 });

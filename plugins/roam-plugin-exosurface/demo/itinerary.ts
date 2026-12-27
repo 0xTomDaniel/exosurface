@@ -1,14 +1,25 @@
-// An itinerary for the test and the demo of a finished change: Exo draws two times, and once a person finishes changing one it
-// writes a travel note beside it. The note comes from what the turn itself brought: Exo reads nothing first.
-import { type Estimate, exo, openEstimate, TOOLS } from "./estimate.ts";
+// A trip for the tests and the demos of a finished change: Exo draws two times. Once a person finishes changing the Museum's it
+// writes a travel note beside it, from what the turn itself brought: Exo reads nothing first. To the tram's it has nothing to add.
+import { BLOCKS, type Estimate, exo, openEstimate, PRESS, TOOLS } from "./estimate.ts";
 import { limited } from "./limits.ts";
-import { type ModelRequest, type Script, wordsOf } from "./scripted-model.ts";
+import { type ModelRequest, wordsOf } from "./scripted-model.ts";
 
-export const time = (ref: string, label: string, value: string) => ({ ref, type: "input", value: { holds: "words" }, words: { "": label, value } });
-const BLOCKS = [
-  { ref: "days", type: "text", value: { as: "heading", level: 1 }, words: { "": "Itinerary" } },
+const time = (ref: string, label: string, value: string) => ({ ref, type: "input", value: { holds: "words" }, words: { "": label, value } });
+const heading = (ref: string, level: number, words: string) => ({ ref, type: "text", value: { as: "heading", level }, words: { "": words } });
+/** A Budget, which is the estimate with its button, an Itinerary and a part in it. */
+const TRIP = [
+  heading("budget", 1, "Budget"),
+  ...BLOCKS.slice(1),
+  heading("days", 1, "Itinerary"),
   time("museum", "Museum", "10:00"),
   time("tram", "Tram to Belem", "12:00"),
+  heading("later", 2, "Maybe later"),
+];
+/** The trip's outline, as Exo gets it: every section with its heading path. */
+export const OUTLINE = [
+  { ref: "budget", path: ["Budget"], level: 1 },
+  { ref: "days", path: ["Itinerary"], level: 1 },
+  { ref: "later", path: ["Itinerary", "Maybe later"], level: 2 },
 ];
 const CHANGES = /<surface-changes>(.*?)<\/surface-changes>/s;
 const START = /<surface-start>(.*?)<\/surface-start>/s;
@@ -28,17 +39,19 @@ function planner(request: ModelRequest) {
   const last = request.messages.at(-1);
   if (last?.role !== "user") return exo(request);
   const words = wordsOf(last);
+  if (PRESS.test(words)) return exo(request);
   const [change] = changesIn(words);
   const insert = (revision: number, blocks: readonly object[]) => ({ run: `return await tools.${TOOLS}__insert(${JSON.stringify({ revision, blocks })});` });
-  if (change === undefined) return insert(0, BLOCKS);
+  if (change === undefined) return insert(0, TRIP);
+  if (change.ref !== "museum") return { say: "" };
   const { revision } = JSON.parse(START.exec(words)?.[1] ?? "null") as { revision: number };
   const note = `Travel note: ${change.now.words[""] ?? ""} now starts at ${change.now.words["value"] ?? ""}, not ${change.before?.words["value"] ?? ""}. Leave at 11:10.`;
-  return insert(revision, [{ ref: "note", type: "text", value: { as: "plain" }, words: { "": note }, before: "tram" }]);
+  return insert(revision, [{ ref: "travel", type: "text", value: { as: "plain" }, words: { "": note }, before: "tram" }]);
 }
 
-/** Opens the itinerary in a browser, as openEstimate does the estimate. `script`: another Exo, which draws an Itinerary with a Museum too. */
-export async function openItinerary(script: Script = planner) {
-  const page: Estimate = await openEstimate("light", script, undefined, 'person.field("Museum") && person.words().includes("Itinerary")');
+/** Opens the itinerary in a browser, as openEstimate does the estimate. */
+export async function openItinerary() {
+  const page: Estimate = await openEstimate("light", planner, undefined, 'person.field("Museum") && person.words().includes("Itinerary")');
   const does = <T>(what: string, work: () => Promise<T>) => limited(what, work, page.page);
   const { browser } = page.page;
   const key = async (key: string, code: number, more: object = {}) => {
