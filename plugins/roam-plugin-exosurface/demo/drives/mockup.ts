@@ -1,8 +1,7 @@
 // The steps of the shared page spec's mockup (docs/specs/mockups/shared-page/01-shared-page.mockup.html), pressed one
 // after another on its example content.
 import { serveEditor } from "../editor-server.ts";
-import { CLOCK, openBrowser } from "./browser.ts";
-import { Page, SETTLE, sleep } from "./drive.ts";
+import { CLOCK, Page, SETTLE, sleep, startBrowser } from "./drive.ts";
 
 const STEPS = [
   { name: "after-a-round", press: null },
@@ -19,11 +18,11 @@ export interface Step {
 export async function mockupSteps(size: { readonly width: number; readonly height: number }): Promise<readonly Step[]> {
   const server = await serveEditor({ show: "example", now: CLOCK });
   try {
-    const browser = await openBrowser();
+    const browser = await startBrowser();
     try {
       const page = new Page(browser);
       await page.size(size);
-      await browser.send("Page.navigate", { url: server.url });
+      await browser.open(server.url);
       await sleep(900);
       const steps: Step[] = [];
       for (const { name, press } of STEPS) {

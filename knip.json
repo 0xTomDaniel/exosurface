@@ -96,6 +96,7 @@
         "demo/editor.ts",
         // Bundled by path for the demo's page (demo/editor-server.ts).
         "demo/drawn-page.ts",
+        "demo/steady-chromium.ts",
         "demo/long-table.ts",
         "demo/live-document.ts",
         "editor/blocks.ts",

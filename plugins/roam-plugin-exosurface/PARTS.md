@@ -5,7 +5,7 @@ What has moved here from the working prototype, `prototypes/pi-roam-page` at `48
 | Prototype | Here | Proved by | Replaced interaction |
 | --- | --- | --- | --- |
 | `serve.mjs`, and the stand-in for saving in every drive | `demo/editor-server.ts` | the mockup steps of `demo/editor` | none |
-| `test/drive-01.mjs` to `test/drive-21.mjs` | `demo/drives/drive-01.ts` to `drive-21.ts`, on `demo/drives/drive.ts` and `browser.ts` | the checks in `demo/baseline/checks.json`, equal by name to the originals' | none |
+| `test/drive-01.mjs` to `test/drive-21.mjs` | `demo/drives/drive-01.ts` to `drive-21.ts`, on `demo/drives/drive.ts` and Pi Roam's testing `Browser` | the checks in `demo/baseline/checks.json`, equal by name to the originals' | none |
 | `test/run.mjs` | `demo/editor`, `demo/editor.ts` | itself: it fails on a check or picture that is not the baseline's | none |
 | `page.html`: `put`, and `render`'s own order of the blocks | `editor/surface-drawing.tsx`: the frames stand in the order of A2UI's surface, around the one with the focus | all drives and pictures, drive 22 for the comments' box | none |
 | `page.html`: `make` and `paint`, their part for words, headings, bullets, callouts, dividers and columns | `editor/surface-drawing.tsx`, `editor/surface-page.ts` | drives 01 to 05, 11, 14, 17, 20 | none |
@@ -20,7 +20,7 @@ Known limit: sending a new comment and composing the next word before the first 
 
 ## Changed on the page
 
-The rule, proved by drive 23: every finished change of a line that has words reaches Exo, once. A line waits only while the person is in it and "@" or "/" may still become a request or a pick.
+The rule, proved by drives 23 and 25: every finished change of a line that has words reaches Exo, once. A line waits only while the person is in it and "@" or "/" may still become a request or a pick.
 
 - "@Exo" with no request saves no empty comment. The line stays as typed and goes with the next look.
 - A line that holds "@Exo" or starts with "/", a line turned into another type, and a moved line with only a time or number are told to Exo.

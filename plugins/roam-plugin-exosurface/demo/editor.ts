@@ -9,7 +9,7 @@
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { type Browser, fields, openBrowser } from "./drives/browser.ts";
+import { z } from "zod";
 import { type Check, DESKTOP, type Drive, PHONE, pixelsApart, runDrive } from "./drives/drive.ts";
 import { drive01 } from "./drives/drive-01.ts";
 import { drive02 } from "./drives/drive-02.ts";
@@ -35,6 +35,7 @@ import { drive21 } from "./drives/drive-21.ts";
 import { drive22 } from "./drives/drive-22.ts";
 import { drive23 } from "./drives/drive-23.ts";
 import { drive24 } from "./drives/drive-24.ts";
+import { drive25 } from "./drives/drive-25.ts";
 import { mockupSteps } from "./drives/mockup.ts";
 import { serveEditor } from "./editor-server.ts";
 
@@ -63,9 +64,13 @@ const DRIVES: readonly Drive[] = [
   drive22,
   drive23,
   drive24,
+  drive25,
 ];
 const BASELINE = join(import.meta.dirname, "baseline");
 const CHECKS = join(BASELINE, "checks.json");
+
+/** Each drive's checks, by name. */
+const NAMES = z.record(z.array(z.string()));
 
 interface Picture {
   readonly name: string;
@@ -88,30 +93,25 @@ function wantedOf(only: readonly string[]): (name: string) => boolean {
 
 async function compare(only: readonly string[]): Promise<boolean> {
   const wanted = wantedOf(only);
-  const baseline = fields(JSON.parse(readFileSync(CHECKS, "utf8")));
+  const baseline = NAMES.parse(JSON.parse(readFileSync(CHECKS, "utf8")));
   const out = process.env["QC_SCREENSHOTS"] ?? mkdtempSync(join(tmpdir(), "roam-editor-pictures-"));
   mkdirSync(out, { recursive: true });
   let same = true;
-  const painter = await openBrowser();
-  try {
-    for (const drive of DRIVES.filter(({ name }) => wanted(name))) {
-      const { checks, desktop, phone } = await runDrive(drive);
-      const names = baseline[drive.name];
-      if (!Array.isArray(names)) throw new Error(`no baseline of ${drive.name} in ${CHECKS}`);
-      const missing = names.map(String).filter((name) => !checks.some((check) => check.name === name));
-      const failed = checks.filter((check) => !check.passed);
-      same &&= missing.length === 0 && failed.length === 0;
-      console.log(`${drive.name}: ${String(checks.length - failed.length)} of ${String(names.length)} checks`);
-      for (const check of checks) console.log(`  ${told(check)}`);
-      for (const name of missing) console.log(`  GONE ${name}`);
-      for (const picture of pictures(drive.name, desktop, phone))
-        same = (await held(painter, picture, out)) && same;
-    }
-    if (wanted("mockup"))
-      for (const picture of await mockup()) same = (await held(painter, picture, out)) && same;
-  } finally {
-    await painter.close();
+  for (const drive of DRIVES.filter(({ name }) => wanted(name))) {
+    const { checks, desktop, phone } = await runDrive(drive);
+    const names = baseline[drive.name];
+    if (!names) throw new Error(`no baseline of ${drive.name} in ${CHECKS}`);
+    const missing = names.filter((name) => !checks.some((check) => check.name === name));
+    const failed = checks.filter((check) => !check.passed);
+    same &&= missing.length === 0 && failed.length === 0;
+    console.log(`${drive.name}: ${String(checks.length - failed.length)} of ${String(names.length)} checks`);
+    for (const check of checks) console.log(`  ${told(check)}`);
+    for (const name of missing) console.log(`  GONE ${name}`);
+    for (const picture of pictures(drive.name, desktop, phone))
+      same = (await held(picture, out)) && same;
   }
+  if (wanted("mockup"))
+    for (const picture of await mockup()) same = (await held(picture, out)) && same;
   console.log(`pictures: ${out}`);
   console.log(same ? "editor: as the baseline" : "editor: NOT as the baseline");
   return same;
@@ -120,7 +120,7 @@ async function compare(only: readonly string[]): Promise<boolean> {
 async function record(only: readonly string[]): Promise<void> {
   const wanted = wantedOf(only);
   mkdirSync(BASELINE, { recursive: true });
-  const before = existsSync(CHECKS) ? fields(JSON.parse(readFileSync(CHECKS, "utf8"))) : {};
+  const before = existsSync(CHECKS) ? NAMES.parse(JSON.parse(readFileSync(CHECKS, "utf8"))) : {};
   const names = new Map(Object.entries(before));
   const all: Picture[] = [];
   for (const drive of DRIVES.filter(({ name }) => wanted(name))) {
@@ -158,14 +158,14 @@ async function mockup(): Promise<readonly Picture[]> {
 }
 
 /** Keeps the picture in `out` and says whether it is the baseline's. */
-async function held(painter: Browser, { name, png }: Picture, out: string): Promise<boolean> {
+async function held({ name, png }: Picture, out: string): Promise<boolean> {
   writeFileSync(join(out, name), png);
   const before = join(BASELINE, name);
   if (!existsSync(before)) {
     console.log(`  ${name}: NOT in the baseline`);
     return false;
   }
-  const apart = await pixelsApart(painter, readFileSync(before), png);
+  const apart = await pixelsApart(readFileSync(before), png);
   console.log(`  ${name}: ${apart === 0 ? "same" : apart < 0 ? "ANOTHER SIZE" : `${String(apart)} PIXELS DIFFER`}`);
   return apart === 0;
 }

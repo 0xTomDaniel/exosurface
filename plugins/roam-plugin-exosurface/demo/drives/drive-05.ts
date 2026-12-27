@@ -1,4 +1,5 @@
 // The agent's words played back as if typed.
+import { z } from "zod";
 import { button, type Drive, line, sleep } from "./drive.ts";
 
 const LINE = "I hand over the whole line at once now, and the page plays it back on its own, so the typing you see costs me nothing at all.";
@@ -8,15 +9,17 @@ export const drive05: Drive = {
   name: "drive-05",
   people: false,
   run: async (p) => {
-    const one = (await p.ev(
+    const one = await p.read(
+      z.object({ took: z.number(), steps: z.number(), done: z.number(), whole: z.number() }),
       `const t0=performance.now();await pi.state.change(d=>{${add("z", 5000)}d.cur={block:'z',doing:'idle',at:Date.now()}});const took=performance.now()-t0,seen=[];let done=0;while(performance.now()-t0<1500){const n=nodes.get('z').p.t.textContent.length;seen.push(n);if(n===122||n===S['b:z'].text.length){done=performance.now()-t0;break;}await new Promise(r=>setTimeout(r,16));}return {took,steps:new Set(seen).size,done,whole:pi.state.value['b:z'].text.length}`,
-    )) as { took: number; steps: number; done: number; whole: number };
+    );
     p.ok("handed over whole, at once", one.took < 60 && one.whole === LINE.length, one);
     p.ok("played back in under half a second", one.steps > 4 && one.done > 100 && one.done < 600, one);
     const ten = Array.from({ length: 10 }, (_, i) => add(`m${String(i)}`, 6000 + i)).join("");
-    const long = (await p.ev(
+    const long = await p.read(
+      z.object({ mid: z.array(z.number()), pc: z.string(), all: z.number(), ok: z.boolean() }),
       `const t0=performance.now();await pi.state.change(d=>{${ten}});await new Promise(r=>setTimeout(r,300));const mid=[...Array(10)].map((_,i)=>nodes.get('m'+i).p.t.textContent.length),pc=document.getElementById('pc').className;while(ink&&performance.now()-t0<5000)await new Promise(r=>setTimeout(r,16));return {mid,pc,all:performance.now()-t0,ok:[...Array(10)].every((_,i)=>nodes.get('m'+i).p.t.textContent===S['b:m'+i].text)}`,
-    )) as { mid: readonly number[]; pc: string; all: number; ok: boolean };
+    );
     p.ok("a long draft stays under 2 seconds", long.ok && long.all < 2000 && (long.mid[0] ?? 0) > 0 && long.mid[9] === 0 && long.pc.includes("ink"), long);
     await p.change(add("y", 9000));
     await p.click('nodes.get("y").p.t');
