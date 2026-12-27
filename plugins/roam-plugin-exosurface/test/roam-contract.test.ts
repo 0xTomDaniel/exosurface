@@ -9,6 +9,7 @@ import { BACKGROUND_CONTEXT as context, defineFacet, editor, plugin, viewer } fr
 import { documentSource, type TextStoreHandle, thingServer } from "@earendil-works/pi-roam/v1/server";
 import { AgentKind, SessionWorkspace } from "@earendil-works/pi-roam/v1/sessions";
 import { builtInPlugin, kindServer, pluginFacet } from "@earendil-works/pi-roam/v1/testing";
+import { z } from "zod";
 import { isForgottenMark, lending, runStep, tellingWords, whenRemoved, wordsAfter } from "../surface-text.ts";
 import { openSurface } from "../demo/surface-page.ts";
 import { insert } from "./every-kind.ts";
@@ -280,9 +281,10 @@ void it("a session deleted for good is told, and told again after a step that fa
 // (`@earendil-works/elanor-markdown/react`, its docs/target-api.md, "Host packages"). Ours is there for its types alone.
 void it("the Markdown we take the types of is the one Pi Roam runs", () => {
   const read = createRequire(import.meta.url);
-  const ours = read("../package.json") as { devDependencies: Record<string, string> };
-  const roams = read("../node_modules/@earendil-works/pi-roam/package.json") as { dependencies: Record<string, string> };
-  assert.equal(ours.devDependencies["@earendil-works/elanor-markdown"], roams.dependencies["@earendil-works/elanor-markdown"]);
+  const pins = z.object({ "@earendil-works/elanor-markdown": z.string() });
+  const ours = z.object({ devDependencies: pins }).parse(read("../package.json"));
+  const roams = z.object({ dependencies: pins }).parse(read("../node_modules/@earendil-works/pi-roam/package.json"));
+  assert.deepEqual(ours.devDependencies, roams.dependencies);
 });
 
 const skip = process.env["CHROMIUM_BIN"] ? false : "no headless Chromium here (CHROMIUM_BIN)";
