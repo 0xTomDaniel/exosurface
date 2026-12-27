@@ -5,6 +5,7 @@ scripts/build shell
 plugins/bb-plugin-exosurface/scripts/check shell
 plugins/bb-plugin-exosurface/demo/surfaces shell
 plugins/roam-plugin-exosurface/demo/surface-turns shell
+plugins/roam-plugin-exosurface/demo/letters shell
 plugins/roam-plugin-exosurface/demo/live-document shell
 plugins/roam-plugin-exosurface/demo/comments shell
 plugins/roam-plugin-exosurface/demo/surface shell
