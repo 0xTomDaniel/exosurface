@@ -24,7 +24,7 @@ void it("gives Exo one turn with the changed time, shows its note beside it with
     await page.rested();
     const [, look = "", ...more] = page.turns();
     assert.deepEqual(more, [], "one turn, and none for Exo's own note");
-    assert.deepEqual(changesIn(look).map(({ ref, how, before, now }) => [ref, how, before.words, now.words]), [
+    assert.deepEqual(changesIn(look).map(({ ref, how, before, now }) => [ref, how, before?.words, now.words]), [
       ["museum", "changed", { value: "10:00" }, { "": "Museum", value: "11:30" }],
     ]);
     const at = (word: string) => lines.findIndex((line) => line.startsWith(word));

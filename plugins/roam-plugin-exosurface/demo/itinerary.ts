@@ -2,9 +2,9 @@
 // writes a travel note beside it. The note comes from what the turn itself brought: Exo reads nothing first.
 import { type Estimate, exo, openEstimate, TOOLS } from "./estimate.ts";
 import { limited } from "./limits.ts";
-import { type ModelRequest, wordsOf } from "./scripted-model.ts";
+import { type ModelRequest, type Script, wordsOf } from "./scripted-model.ts";
 
-const time = (ref: string, label: string, value: string) => ({ ref, type: "input", value: { holds: "words" }, words: { "": label, value } });
+export const time = (ref: string, label: string, value: string) => ({ ref, type: "input", value: { holds: "words" }, words: { "": label, value } });
 const BLOCKS = [
   { ref: "days", type: "text", value: { as: "heading", level: 1 }, words: { "": "Itinerary" } },
   time("museum", "Museum", "10:00"),
@@ -16,7 +16,8 @@ const START = /<surface-start>(.*?)<\/surface-start>/s;
 interface Changed {
   readonly ref: string;
   readonly how: string;
-  readonly before: { readonly words: Readonly<Record<string, string>> };
+  /** None: it is new to Exo. */
+  readonly before?: { readonly words: Readonly<Record<string, string>> };
   readonly now: { readonly words: Readonly<Record<string, string>> };
 }
 /** The changes a turn's words tell; none: it is no look. */
@@ -31,13 +32,13 @@ function planner(request: ModelRequest) {
   const insert = (revision: number, blocks: readonly object[]) => ({ run: `return await tools.${TOOLS}__insert(${JSON.stringify({ revision, blocks })});` });
   if (change === undefined) return insert(0, BLOCKS);
   const { revision } = JSON.parse(START.exec(words)?.[1] ?? "null") as { revision: number };
-  const note = `Travel note: ${change.now.words[""] ?? ""} now starts at ${change.now.words["value"] ?? ""}, not ${change.before.words["value"] ?? ""}. Leave at 11:10.`;
+  const note = `Travel note: ${change.now.words[""] ?? ""} now starts at ${change.now.words["value"] ?? ""}, not ${change.before?.words["value"] ?? ""}. Leave at 11:10.`;
   return insert(revision, [{ ref: "note", type: "text", value: { as: "plain" }, words: { "": note }, before: "tram" }]);
 }
 
-/** Opens the itinerary in a browser, as openEstimate does the estimate. */
-export async function openItinerary() {
-  const page: Estimate = await openEstimate("light", planner, undefined, 'person.field("Museum") && person.words().includes("Itinerary")');
+/** Opens the itinerary in a browser, as openEstimate does the estimate. `script`: another Exo, which draws an Itinerary with a Museum too. */
+export async function openItinerary(script: Script = planner) {
+  const page: Estimate = await openEstimate("light", script, undefined, 'person.field("Museum") && person.words().includes("Itinerary")');
   const does = <T>(what: string, work: () => Promise<T>) => limited(what, work, page.page);
   const { browser } = page.page;
   const key = async (key: string, code: number, more: object = {}) => {
