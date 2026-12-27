@@ -36,6 +36,8 @@ export const TOOLS = "exosurface__surfaces__tools";
 
 const input = (ref: string, label: string) => ({ ref, type: "input", value: { holds: "words" }, words: { "": label, value: "" } });
 const BUTTON = "Work it out";
+/** The longest `controls` waits: well under the 120 s of a test, so that the test itself says what was there instead. */
+const CONTROLS_MS = 30_000;
 /** The estimate as Exo draws it: three fields, a button that sends two of them, and the total. */
 export const BLOCKS = [
   { ref: "title", type: "text", value: { as: "heading", level: 1 }, words: { "": "Estimate" } },
@@ -201,8 +203,8 @@ export interface Estimate {
   /** Presses the page's button once, by mouse. */
   press(): Promise<void>;
   look(): Promise<Look>;
-  /** The fields and buttons as a screen reader names them: `textbox "Quantity"`. */
-  controls(): Promise<readonly string[]>;
+  /** The fields and buttons as a screen reader names them: `textbox "Quantity"`. Once all `wanted` are there, as each field comes when its own text is open; after 30 s those that are. */
+  controls(...wanted: readonly string[]): Promise<readonly string[]>;
   /** The surface's blocks as saved now, with their words. */
   saved(): Promise<readonly { readonly ref: string; readonly words: Readonly<Record<string, string>> }[]>;
   /** Waits for these typed values, by field, to be saved. */
@@ -392,13 +394,18 @@ export async function openEstimate(colorScheme: "light" | "dark" = "light", scri
         await opened.browser.call("Input.insertText", { text });
       }),
       look: () => wait("the page's look", () => opened.browser.evaluate<Look>(`person.look("Quantity", "${BUTTON}")`)),
-      controls: () => wait("the page's fields and buttons", async () => {
-        const { nodes } = (await opened.browser.call("Accessibility.getFullAXTree")) as {
-          nodes: readonly { role?: { value: string }; name?: { value: string } }[];
-        };
-        return nodes.flatMap(({ role, name }) =>
-          role?.value === "textbox" || role?.value === "button" ? [`${role.value} "${name?.value ?? ""}"`] : [],
-        );
+      controls: (...wanted) => wait("the page's fields and buttons", async () => {
+        const end = Date.now() + CONTROLS_MS;
+        for (;;) {
+          const { nodes } = (await opened.browser.call("Accessibility.getFullAXTree")) as {
+            nodes: readonly { role?: { value: string }; name?: { value: string } }[];
+          };
+          const now = nodes.flatMap(({ role, name }) =>
+            role?.value === "textbox" || role?.value === "button" ? [`${role.value} "${name?.value ?? ""}"`] : [],
+          );
+          if (Date.now() >= end || wanted.every((one) => now.includes(one))) return now;
+          await sleep(20);
+        }
       }),
       shown: () => wait("the total's words", () => opened.browser.evaluate<string>("person.total()")),
       saved: () => wait("the saved blocks", saved),
