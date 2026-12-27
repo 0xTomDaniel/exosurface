@@ -455,14 +455,17 @@ export async function openEstimate(colorScheme: "light" | "dark" = "light", scri
   }
 }
 
+/** Waits for the open page to have the receipt of every press made on it: only then it lets the person go on. */
+export const receipts = ({ page }: Estimate): Promise<void> =>
+  limited("the receipts of the presses", async () => { await page.browser.wait("!document.querySelector('.exo-canvas').inert"); }, page);
+
 /**
  * A later press, once the page has the receipt of the one before: types `more` behind the quantity, presses, and waits for the
  * `total` only this press gives. Acts reach Exo in order, so whatever an earlier press started, Exo has received by then; a
  * count of ended turns would not say so, as a turn too many ends too.
  */
 export async function pressLater(estimate: Estimate, more: string, total: string): Promise<void> {
-  const { browser } = estimate.page;
-  await limited("the receipt of the press before", () => browser.wait("!document.querySelector('.exo-canvas').inert"), estimate.page);
+  await receipts(estimate);
   await estimate.fill("Quantity", more);
   await estimate.press();
   await estimate.total(total);

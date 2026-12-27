@@ -46,6 +46,17 @@ export function storedAct(dataDir: string, surface: string, cause: string): Read
   }
 }
 
+/** Every act of `surface` as saved, oldest first: its cause and its place, which is a new one each time an act is saved. */
+export function storedActs(dataDir: string, surface: string): readonly { readonly cause: string; readonly place: number }[] {
+  const database = new DatabaseSync(storeOf(dataDir), { readOnly: true });
+  try {
+    const rows = database.prepare(`SELECT cause, place FROM "${PREFIX}surface-store:${PREFIX}dispatches" WHERE session = ? ORDER BY place`).all(surface);
+    return rows.map(({ cause, place }) => ({ cause: String(cause), place: Number(place) }));
+  } finally {
+    database.close();
+  }
+}
+
 /** Copies the operation `id` of `surface` `count` times under other ids, straight into the file. */
 export function addPastOperations(dataDir: string, surface: string, id: string, count: number): void {
   const database = new DatabaseSync(storeOf(dataDir), { timeout: 10_000 });

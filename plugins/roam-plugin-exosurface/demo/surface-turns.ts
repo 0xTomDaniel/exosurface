@@ -26,9 +26,8 @@ async function press(): Promise<void> {
     console.log("presses once: Work it out");
     await estimate.ended(2);
     const turns = estimate.turns().slice(before);
-    console.log(`turns Exo received: ${String(turns.length)}`);
+    console.log("the turn Exo received:");
     for (const words of turns) console.log(words);
-    assert.equal(turns.length, 1, "one press is one turn");
     const [words = ""] = turns;
     assert.ok(words.includes(`<sender kind="person" person="${as.person}"`), "the turn is the signed-in person's");
     assert.deepEqual(JSON.parse(PRESS.exec(words)?.[1] ?? "null"), {
@@ -44,6 +43,10 @@ async function press(): Promise<void> {
     for (const { ref, words } of saved) console.log(`  ${ref}: ${JSON.stringify(words)}`);
     const kept = Object.fromEntries(saved.map(({ ref, words }) => [ref, words]));
     assert.deepEqual([kept["quantity"]?.["value"], kept["price"]?.["value"], kept["total"]?.[""]], ["6", "7", "Total: 42"]);
+    await pressLater(estimate, "8", "476"); // 68 at 7 each.
+    const received = estimate.turns().length - before - 1;
+    console.log(`turns Exo received for the press: ${String(received)} (counted once a later press was answered)`);
+    assert.equal(received, 1, "one press is one turn");
   } finally {
     await estimate.close();
   }
@@ -68,8 +71,10 @@ async function reopened(estimate: Estimate): Promise<void> {
   assert.equal(quantity, "6", "the quantity sent");
   assert.equal(total, "42", "Exo's estimate for it");
   assert.ok(controls.includes('button "Work it out"'), "the button that requested it");
-  console.log(`turns Exo received for the press: ${String(presses(estimate).length)}`);
-  assert.equal(presses(estimate).length, 1);
+  await pressLater(estimate, "8", "476"); // 68 at 7 each.
+  const turns = presses(estimate).length - 1;
+  console.log(`turns Exo received for the press: ${String(turns)} (counted once a later press was answered)`);
+  assert.equal(turns, 1);
 }
 
 async function once(): Promise<void> {
@@ -162,14 +167,17 @@ async function denied(): Promise<void> {
     console.log("Pi Roam: the person may edit again; Exo, the session's agent, may only read");
     await estimate.press();
     await estimate.ended(2);
-    const received = estimate.turns().length - turns;
-    console.log(`presses: Work it out; turns Exo received for the two presses: ${String(received)}`);
-    assert.equal(received, 1, "the refused press started none");
+    console.log("presses: Work it out");
     const answer = wordsOf(estimate.model.requests.at(-1)?.messages.at(-1) ?? { role: "none" });
     console.log(`Exo changes the total and is told: ${answer.split("\n").find((line) => line.includes("right")) ?? answer}`);
     assert.match(answer, /You do not have the right to do this on this surface/);
     assert.deepEqual(await estimate.saved(), before, "Exo changed nothing");
     console.log(`the page still shows: Total ${await estimate.shown()}; the saved surface is unchanged`);
+    await estimate.role("exo", "editor");
+    await pressLater(estimate, "8", "476"); // 68 at 7 each.
+    const received = estimate.turns().length - turns - 1;
+    console.log(`turns Exo received for the two presses: ${String(received)} (counted once a later press, with both rights back, was answered)`);
+    assert.equal(received, 1, "the refused press started none");
   } finally {
     await estimate.close();
   }
