@@ -25,9 +25,9 @@ export async function serverOf(part: ReturnType<typeof defineFacet>) {
   return {
     kind,
     person: (name: string) => kind.person(name),
-    /** What `who` calls and holds on the surface of `session`, until the server closes; `given` is what a person may do there. */
-    client: async (who: PiRoamPrincipal, session: SessionId, { given = ["read", "send"], page }: { readonly given?: readonly string[]; readonly page?: string } = {}) => {
-      if (who.kind === "person") ticks.set(callerKey(who), given);
+    /** What `who` calls and holds on the surface of `session`, until the server closes; `given` is what they may do there: an editor's rights, as Pi Roam gives them to a person and to a session's agent. */
+    client: async (who: PiRoamPrincipal, session: SessionId, { given = who.kind === "person" ? ["read", "send"] : ["read", "configure"], page }: { readonly given?: readonly string[]; readonly page?: string } = {}) => {
+      if (who.kind !== "server") ticks.set(callerKey(who), given);
       const ctx = await new Promise<ServerCtx>((took) => {
         roots.push(kind.host.root(async (its) => { took(its); await ended.promise; }, context, { principal: who }));
       });
