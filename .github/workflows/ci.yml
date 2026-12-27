@@ -1,56 +1,81 @@
 # Exosurface CI: runs the same one deterministic gate the lanes run (owner ruling 2026-11-05, #105, #107).
-# No secrets, no model calls, no second test list: the gate step is only scripts/check.
+# No secrets, no model calls, no second test list: the gate steps are only scripts/check, which also names the parts
+# it runs in here, side by side (#499).
 name: ci
 
 on:
   pull_request:
   push:
     branches: [main]
+  # branch.yml calls it, for a branch without a pull request (#503).
+  workflow_call:
+    inputs:
+      part:
+        description: The one part to run, a name scripts/check --parts prints; empty runs all
+        type: string
 
 permissions:
   contents: read
 
-# Private repo, Actions minutes matter: a newer run on the same ref cancels the superseded one.
+# The repo is public, so minutes cost nothing; a newer run on the same ref still cancels the superseded one, whose
+# verdict nobody waits for. Called, the workflow and the ref are the caller's, and one part never cancels another; no
+# ref holds a colon.
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
+  group: ${{ github.workflow }}-${{ github.ref }}:${{ inputs.part }}
   cancel-in-progress: true
 
+# Same Go-thread and heap bounds the local gate uses.
+env:
+  GOMAXPROCS: 2
+  NODE_OPTIONS: --max-old-space-size=1536
+
 jobs:
-  check:
+  parts:
     runs-on: ubuntu-latest
-    timeout-minutes: 40
-    # Same Go-thread and heap bounds the local gate uses.
-    env:
-      GOMAXPROCS: 2
-      NODE_OPTIONS: --max-old-space-size=1536
+    timeout-minutes: 5
+    outputs:
+      parts: ${{ steps.parts.outputs.parts }}
     steps:
       # Exact pin: sha of release tag v7.0.1 (lightweight tag), runs.using node24.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      # Two commands: inside the echo a failing script would go unseen. A part asked for goes on unread: the gate
+      # script refuses an unknown one.
+      - id: parts
+        env:
+          PART: ${{ inputs.part }}
+        run: |
+          parts=$(plugins/bb-plugin-exosurface/scripts/check --parts)
+          [[ -z $PART ]] || parts=$(jq -cn --arg part "$PART" '[$part]')
+          echo "parts=$parts" | tee -a "$GITHUB_OUTPUT"
+
+  gate:
+    needs: parts
+    strategy:
+      fail-fast: false
+      matrix:
+        part: ${{ fromJSON(needs.parts.outputs.parts) }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
-
-      # Tools come from mise.toml/mise.lock at the version mise-version pins; downloads cached by mise.lock.
-      - id: pins
-        run: echo "mise=$(tr -d '[:space:]' < mise-version)" >> "$GITHUB_OUTPUT"
-      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: ~/.local/share/mise/downloads
-          key: mise-downloads-${{ runner.os }}-${{ hashFiles('mise.lock') }}
-      - uses: jdx/mise-action@6be3c7ed4c21d4f76b208d351d95aac273ebb76d # v5.2.4
+      - uses: ./.github/actions/setup
+      - name: canonical offline gate, one part
         env:
-          MISE_ALWAYS_KEEP_DOWNLOAD: "1"
+          PART: ${{ matrix.part }}
+        run: plugins/bb-plugin-exosurface/scripts/check --part "$PART"
+
+  packaging:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          version: ${{ steps.pins.outputs.mise }}
-          cache: false
-
-      # Frozen pnpm installs of the root workspace and the nested a2ui spike and Pi Roam plugin projects (justfile setup-dependencies).
-      - name: frozen shipping and nonshipping source preparation
-        run: timeout -k 10 600 just setup-dependencies
-
-      # The lanes' gate: just check runs scripts/check.
-      - name: canonical offline gate
-        run: just check
-
+          fetch-depth: 0
+      - uses: ./.github/actions/setup
+      - name: owner and runtime build
+        run: timeout -k 10 600 ./scripts/build
       # Native packaging with the pinned local bb-app 0.48.0 from the root lock; no login, no secret.
       # BB_DATA_DIR in runner temp so no state lands in the checkout.
       - name: native BB packaging
@@ -58,3 +83,18 @@ jobs:
         env:
           BB_DATA_DIR: ${{ runner.temp }}/bb-data
         run: timeout -k 10 300 pnpm exec bb plugin build
+
+  # The one verdict: needs every other job (test/gate-parts.test.ts), and anything but success, a skip or no
+  # result too, is red.
+  check:
+    if: always()
+    needs: [parts, gate, packaging]
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - env:
+          NEEDS: ${{ toJSON(needs) }}
+          RESULTS: ${{ join(needs.*.result, ' ') }}
+        run: |
+          echo "$NEEDS"
+          [[ $RESULTS =~ ^success(\ success)*$ ]]
