@@ -88,5 +88,6 @@ void test('gate-parts: the workflow job `check` waits for every other job and pa
   assert.deepEqual([check.needs ?? []].flat().sort(), Object.keys(others).sort());
   const verdict = (results: string) => spawnSync('bash', ['-e', '-c', check.steps.map((step) => step.run ?? '').join('\n')], { env: { ...process.env, RESULTS: results } }).status;
   assert.equal(verdict('success success success'), 0);
+  assert.notEqual(verdict(''), 0, 'no results');
   for (const result of ['failure', 'cancelled', 'skipped']) assert.notEqual(verdict(`success ${result} success`), 0, result);
 });
