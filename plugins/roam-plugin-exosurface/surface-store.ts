@@ -19,6 +19,8 @@ import {
   keyed,
   method,
   type NamedQuery,
+  type PersonId,
+  PluginError,
   obj,
   queries,
   type QueriesMember,
@@ -31,6 +33,8 @@ import {
 import {
   apply,
   authorId,
+  type Block,
+  changes,
   finish,
   type Finished,
   type Operation,
@@ -39,6 +43,8 @@ import {
   readBlock,
   readHead,
   readSurface,
+  recent,
+  type Shown,
   type Surface,
   typed,
 } from "../roam-page-code/built/live-document.js";
@@ -48,15 +54,24 @@ import { messages } from "./messages.ts";
 import { OPEN_PAGES } from "./open-page.ts";
 import { surfacesPlugin } from "./plugin.ts";
 import type { ServerCtx, ServerHost, ServerTx } from "./server-host.ts";
-import { LogSchema, nameOf, type Ran, StepMissed, type TextPlace, type TextsInHand, type TextStep, type TextStore, type TextWrite, WordsSchema } from "./surface-text.ts";
+import { LogSchema, nameOf, type Ran, runStep, StepMissed, type TextPlace, type TextsInHand, type TextStep, type TextStore, type TextWords, type TextWrite, wordsAfter, WordsSchema } from "./surface-text.ts";
+import { UNDELIVERED } from "./turns.ts";
 
 /**
  * Writes that are saved with an accepted operation or not at all, through `rows`: the caller's own helpers, on tables this
  * store's object holds for it. The caller checks them; this store never reads them.
  */
 export type Alongside<Rows> = (tx: ServerTx, rows: Rows) => void | Promise<void>;
+/** A page of a person's on a surface. The person is the signed-in one: a page's id alone names no page. */
+export interface PageOf {
+  readonly session: SessionId;
+  readonly person: PersonId;
+  readonly page: string;
+}
+/** Whether that page still has the surface. Asked inside the save that depends on it, and again when the save starts over. */
+export type StillOpen<Rows> = (tx: ServerTx, rows: Rows, page: PageOf) => Promise<boolean>;
 /** What a caller's save sees of the surface, in that very save. */
-interface SaveNow {
+export interface SaveNow {
   /** The whole surface, read when asked for. */
   surface(): Promise<Surface>;
   /**
@@ -114,18 +129,21 @@ const Snapshots = surfacesPlugin.document("words-snapshot", {
 });
 const Heads = surfacesPlugin.table("heads", { version: 1, columns: { session: SessionId, body: str() }, key: ["session"] });
 const Orders = surfacesPlugin.table("orders", { version: 1, columns: { session: SessionId, body: str() }, key: ["session"] });
-const Blocks = surfacesPlugin.table("blocks", { version: 1, columns: { session: SessionId, ref: str(), body: str() }, key: ["session", "ref"] });
-const Removed = surfacesPlugin.table("removed", { version: 1, columns: { session: SessionId, ref: str(), body: str() }, key: ["session", "ref"] });
+const Blocks = surfacesPlugin.table("blocks", { version: 1, columns: { session: SessionId, ref: str(), body: str(), typed: int(), other: int(), changed: int() }, key: ["session", "ref"], indexes: { by_changed: ["session", "changed"] } });
+const Removed = surfacesPlugin.table("removed", { version: 1, columns: { session: SessionId, ref: str(), revision: int(), body: str() }, key: ["session", "ref"], indexes: { by_revision: ["session", "revision"] } });
 const Operations = surfacesPlugin.table("operations", {
   version: 1,
   columns: { session: SessionId, kind: str(), author: str(), id: str(), revision: int(), body: str() },
   key: ["session", "kind", "author", "id"],
 });
 const Versions = surfacesPlugin.table("versions", { version: 1, columns: { session: SessionId, id: str(), revision: int(), body: str() }, key: ["session", "id"] });
-/** Every text that was ever stored for a surface: what its removal takes away. */
+/**
+ * Every text that was ever stored for a surface, and its plain words, written in the save that changes the text, which stays
+ * the authority: so words are read without starting a text. One that is not here has none.
+ */
 const StoredTexts = surfacesPlugin.table("texts", {
   version: 1,
-  columns: { session: SessionId, ref: str(), slot: str() },
+  columns: { session: SessionId, ref: str(), slot: str(), words: str() },
   key: ["session", "ref", "slot"],
 });
 
@@ -133,6 +151,8 @@ const params = {};
 const members = {
   logs: keyed(LogSchema),
   heads: queries(obj({ body: str() }), { of: obj({ session: SessionId }) }),
+  /** The blocks changed last, newest first. */
+  newest: queries(obj({ ref: str(), typed: int(), other: int() }), { of: obj({ session: SessionId }) }),
   /** Takes away everything stored for a session's surface. Safe to repeat. #439 calls it when a session is removed. */
   forget: method(obj({ session: SessionId })),
 };
@@ -144,7 +164,7 @@ export type OwnStore = ReturnType<typeof surfacesPlugin.local<"surface-store", t
  * The live queries of the plugin's own callers, a line each: `self.liveQuery(self.get(StoreObject, {}).<name>.<query>, ...)`
  * reads one. The rows given to `serveSurfaces` must then hold it, or that call does not compile.
  */
-export const LIVE = { ...OPEN_PAGES };
+export const LIVE = { ...OPEN_PAGES, ...UNDELIVERED };
 /** The plugin's own. Hold it before calling a `SurfaceStore`. */
 export const StoreObject = storeObject(LIVE);
 
@@ -160,12 +180,23 @@ export class Answered<T> extends Error {
 export class Unreadable extends Error {}
 /** The caller lacks the right a save needs when it is made. */
 export class NoAccess extends Error {}
+/** The page lost the surface to another. Typing gets this very error: on `invalid` or `forbidden` Pi Roam's text gives the words up. */
+export class Elsewhere extends PluginError {
+  constructor() {
+    super("elsewhere", "This surface is open in another tab.", { message: messages.message("elsewhere") });
+  }
+}
 
 const refusedTyping = (key: "gone" | "mayNotWrite" | "unreadable", say: string) =>
   invalid("args", `exosurface.surfaces: ${say}`, { message: messages.message(key) });
 
+type Changed = Extract<ReturnType<typeof changes>, { ok: true }>;
 type Done = Pick<Operation, "id" | "author" | "time">;
 export interface SurfaceStore<Rows> extends TextStore {
+  /** Every block with its words, in reading order, from one save. It starts no text. Throws `Unreadable`. */
+  shown(session: SessionId, ctx: ServerCtx): Promise<{ readonly revision: number; readonly blocks: Shown[] }>;
+  /** What changed after revision `since`, from one save, read by what changed alone. It starts no text. Throws `Unreadable`. */
+  changes(session: SessionId, since: number, ctx: ServerCtx): Promise<Changed>;
   /** A surface as saved. Throws `Unreadable`. */
   read(session: SessionId, ctx: ServerCtx): Promise<Surface>;
   /** The surface's revision alone, however many blocks it has. Throws `Unreadable`. */
@@ -176,13 +207,13 @@ export interface SurfaceStore<Rows> extends TextStore {
   foresee(session: SessionId, operation: Operation, ctx: ServerCtx): Promise<{ readonly outcome: Outcome; readonly asks: readonly TextPlace[]; readonly sets: readonly TextWrite[] }>;
   /**
    * Takes `operation` with its texts and `alongside`, in one save. `sets` are those foreseen, among the texts in hand: when
-   * the save rules that it sets others, it throws `StepMissed`. Throws `Answered` and `Unreadable` too.
+   * the save rules that it sets others, it throws `StepMissed`. Throws `Answered`, `Unreadable` and `Elsewhere` too.
    */
-  take(session: SessionId, operation: Operation, texts: TextsInHand, by: { readonly sets: readonly TextWrite[]; readonly mayEdit: () => Access; readonly alongside?: Alongside<Rows> | undefined }, ctx: ServerCtx): Promise<Outcome>;
+  take(session: SessionId, operation: Operation, texts: TextsInHand, by: { readonly sets: readonly TextWrite[]; readonly mayEdit: () => Access; readonly page: PageOf | null; readonly alongside?: Alongside<Rows> | undefined }, ctx: ServerCtx): Promise<Outcome>;
   /** What `finish` would answer now, and the texts it asks for: none where no version can be made. */
   foreseeFinish(session: SessionId, done: Done, ctx: ServerCtx): Promise<{ readonly outcome: Finished; readonly asks: readonly TextPlace[] }>;
   /** Records a finished change, the texts of its version in hand. Throws as `take` does. */
-  finish(session: SessionId, done: Done, texts: TextsInHand, by: { readonly mayEdit: () => Access }, ctx: ServerCtx): Promise<Finished>;
+  finish(session: SessionId, done: Done, texts: TextsInHand, by: { readonly mayEdit: () => Access; readonly page: PageOf | null }, ctx: ServerCtx): Promise<Finished>;
   /** A version's row as it was recorded, or null. */
   version(session: SessionId, id: string, ctx: ServerCtx): Promise<unknown>;
 }
@@ -201,17 +232,23 @@ function whole<T extends { readonly ok: boolean }>(read: T | { readonly ok: fals
 }
 /** The revision in a saved head row. */
 const headOf = (head: unknown): number => whole(readHead(head)).revision;
-/** The revision a head row holds, for a page that follows it. */
-export function revisionIn(body: string | undefined): { readonly revision: number; readonly problem: string | null } {
+/** How many of the blocks changed last `recent` asks for. */
+export const NEWEST = 33;
+/** What a page that follows is told, from a head row and the `NEWEST` blocks changed last. */
+export function followed(body: string | undefined, newest: Parameters<typeof recent>[0]) {
   try {
-    return { revision: headOf(body === undefined ? undefined : parsed(body)), problem: null };
+    const { revision, other } = whole(readHead(body === undefined ? undefined : parsed(body)));
+    const last = recent(newest);
+    // Every revision is an operation or in the block typed in. Were the head ever told before that block, the page must ask.
+    const isWhole = Math.max(other, ...last.recent.map(({ typed }) => typed)) >= revision;
+    return { revision, other, ...last, since: isWhole ? last.since : revision, problem: null };
   } catch (error) {
     if (!(error instanceof Unreadable)) throw error;
-    return { revision: 0, problem: error.message };
+    return { revision: 0, other: 0, recent: [], since: 0, problem: error.message };
   }
 }
 
-export function serveStore<Rows>(host: ServerHost, rowsOf: (self: RowsSelf) => Rows, Store: OwnStore, liveOf: (rows: Rows) => object): SurfaceStore<Rows> {
+export function serveStore<Rows>(host: ServerHost, rowsOf: (self: RowsSelf) => Rows, stillOpen: StillOpen<Rows>, Store: OwnStore, liveOf: (rows: Rows) => object): SurfaceStore<Rows> {
   let current: Omit<SurfaceStore<Rows>, "logOf"> | undefined;
   const running = () => {
     if (current === undefined) throw new Error("exosurface.surfaces: the surface store is not running");
@@ -232,18 +269,9 @@ export function serveStore<Rows>(host: ServerHost, rowsOf: (self: RowsSelf) => R
     /** Runs one step on its text's drafts. */
     const runIn =
       (tx: ServerTx) =>
-      async ({ place, run }: TextStep): Promise<Ran & { readonly isNew: boolean }> => {
+      async ({ place, run }: TextStep): Promise<Ran> => {
         const name = nameOf(place);
-        const log = await tx.draft(logs, name);
-        const rows = log.first + log.rows.length;
-        const absent = log.lineage === "";
-        const result = run(log, await tx.draft(snapshots, name));
-        const isNew = absent && log.lineage !== "";
-        if (isNew) tx.put(texts, { ...place });
-        if (log.first + log.rows.length === rows) return { result, isNew, edited: isNew, wrote: isNew };
-        // A row that was added and is not there went into the snapshot at once: only words are that long (surface-text.ts, use 6).
-        const row = log.rows.at(-1);
-        return { result, isNew, edited: row === undefined || row[0] === 0, wrote: row === undefined || (row[0] === 0 && row[4].length > 0) };
+        return runStep(run, await tx.draft(logs, name), await tx.draft(snapshots, name));
       };
     /** How the whole texts of `outcome` are written, as this transaction finds them. One never stored reads as empty. */
     const setsIn = async (tx: ServerTx, session: SessionId, outcome: Outcome): Promise<TextWrite[]> => {
@@ -265,6 +293,33 @@ export function serveStore<Rows>(host: ServerHost, rowsOf: (self: RowsSelf) => R
       const rows: unknown[] = [];
       for await (const row of tx.rows(blocks, query(Blocks).where((block) => eq(block.session, session)))) rows.push(parsed(row.body));
       return whole(readSurface({ head: await headIn(tx, session), order: order === undefined ? [] : parsed(order.body), blocks: rows })).surface;
+    };
+    const putBlock = (tx: ServerTx, session: SessionId, block: Block) => {
+      const { ref, typed, other } = block;
+      tx.put(blocks, { session, ref, typed, other, changed: Math.max(typed, other), body: JSON.stringify(block) });
+    };
+    /** Keeps the words a text now has: in the save of the step that wrote them, always. */
+    const putWords = (tx: ServerTx, { place, words }: TextWords) => { tx.put(texts, { ...place, words }); };
+    const shownIn = async (tx: ServerTx, session: SessionId) => {
+      const { revision, order, blocks: all } = await surfaceIn(tx, session);
+      const words = new Map<string, string>();
+      for await (const row of tx.rows(texts, query(StoredTexts).where((text) => eq(text.session, session)))) words.set(nameOf(row), row.words);
+      const shown = (block: Block): Shown => ({ ...block, words: Object.fromEntries(block.slots.map((slot) => [slot, words.get(nameOf({ session, ref: block.ref, slot })) ?? ""])) });
+      return { revision, blocks: order.flatMap((ref) => all.get(ref) ?? []).map(shown) };
+    };
+    const changesIn = async (tx: ServerTx, session: SessionId, since: number): Promise<Changed> => {
+      const head = await headIn(tx, session);
+      const order = whole(readHead(head)).ordered > since ? await tx.get(orders, { session }) : undefined;
+      const rows: { blocks: unknown[]; removed: unknown[] } = { blocks: [], removed: [] };
+      const words = new Map<string, string>();
+      // By by_changed and by_revision.
+      for await (const { body } of tx.rows(blocks, query(Blocks).where((block) => and(eq(block.session, session), gt(block.changed, since))))) {
+        const { block } = whole(readBlock(parsed(body)));
+        rows.blocks.push(block);
+        for (const slot of block.slots) words.set(nameOf({ session, ref: block.ref, slot }), (await tx.get(texts, { session, ref: block.ref, slot }))?.words ?? "");
+      }
+      for await (const { body } of tx.rows(removed, query(Removed).where((row) => and(eq(row.session, session), gt(row.revision, since))))) rows.removed.push(parsed(body));
+      return whole(changes({ head, order: order === undefined ? undefined : parsed(order.body), ...rows }, since, wordsIn(session, (place) => words.get(nameOf(place)) ?? "")));
     };
     const keyOf = (session: SessionId, author: Author, id: string) => ({ session, kind: author.kind, author: authorId(author), id });
     const operationIn = async (tx: ServerTx, session: SessionId, author: Author, id: string) => {
@@ -328,8 +383,15 @@ export function serveStore<Rows>(host: ServerHost, rowsOf: (self: RowsSelf) => R
         return saved;
       }, ctx);
 
+    /** Throws unless `page` still has the surface. Asked for what is new alone: what was taken before is answered as it was. */
+    const onOpenPage = async (tx: ServerTx, page: PageOf | null) => {
+      if (page !== null && !(await stillOpen(tx, callersRows, page))) throw new Elsewhere();
+    };
+
     current = {
       read: (session, ctx) => self.tx((tx) => surfaceIn(tx, session), ctx),
+      shown: (session, ctx) => self.tx((tx) => shownIn(tx, session), ctx),
+      changes: (session, since, ctx) => self.tx((tx) => changesIn(tx, session, since), ctx),
       revision: (session, ctx) => self.tx(async (tx) => headOf(await headIn(tx, session)), ctx),
       save: (session, may, inHand, write, ctx) =>
         saving(may, ctx, async (tx) => {
@@ -367,38 +429,42 @@ export function serveStore<Rows>(host: ServerHost, rowsOf: (self: RowsSelf) => R
             if (!wrote && !(isNew && block === undefined)) return result;
             if (block === undefined) throw refusedTyping("gone", `the block ${ref} is not on this surface`);
             if (typist?.author === undefined || !isYes(typist.mayWrite.value)) throw refusedTyping("mayNotWrite", "the caller may not write here");
+            await onOpenPage(tx, typist.page);
             const outcome = typed(head, block, typist.author, place);
             if (!outcome.ok) throw refusedTyping("gone", outcome.say);
             tx.put(heads, { session, body: JSON.stringify(outcome.head) });
-            tx.put(blocks, { session, ref, body: JSON.stringify(outcome.block) });
+            putBlock(tx, session, outcome.block);
+            putWords(tx, { place, words: wordsAfter(result) });
             return result;
           } catch (error) {
             throw error instanceof Unreadable ? refusedTyping("unreadable", error.message) : error;
           }
         }, ctx),
-      take: (session, operation, inHand, { sets, mayEdit, alongside }, ctx) =>
+      take: (session, operation, inHand, { sets, mayEdit, page, alongside }, ctx) =>
         saving(mayEdit, ctx, async (tx) => {
           const outcome = await rule(tx, session, operation, wordsIn(session, await inHand.read(runIn(tx))));
           if (!outcome.ok || outcome.save === null) throw new Answered(outcome);
+          await onOpenPage(tx, page);
           if (!isDeepStrictEqual(await setsIn(tx, session, outcome), sets)) throw new StepMissed("the texts to set changed");
-          await inHand.write(runIn(tx));
+          for (const written of await inHand.write(runIn(tx))) putWords(tx, written);
           const { save } = outcome;
           tx.put(heads, { session, body: JSON.stringify(save.head) });
           if (save.order !== null) tx.put(orders, { session, body: JSON.stringify(save.order) });
           for (const row of save.removed) {
             tx.delete(blocks, { session, ref: row.ref });
-            tx.put(removed, { session, ref: row.ref, body: JSON.stringify(row) });
+            tx.put(removed, { session, ref: row.ref, revision: row.revision, body: JSON.stringify(row) });
           }
           for (const ref of save.back) tx.delete(removed, { session, ref });
-          for (const block of save.blocks) tx.put(blocks, { session, ref: block.ref, body: JSON.stringify(block) });
+          for (const block of save.blocks) putBlock(tx, session, block);
           putOperation(tx, session, save.operation);
           await alongside?.(tx, callersRows);
           return outcome;
         }),
-      finish: (session, done, inHand, { mayEdit }, ctx) =>
+      finish: (session, done, inHand, { mayEdit, page }, ctx) =>
         saving(mayEdit, ctx, async (tx) => {
           const finished = await finishIn(tx, session, done, wordsIn(session, await inHand.read(runIn(tx))));
           if (!finished.ok || finished.save === null) throw new Answered(finished);
+          await onOpenPage(tx, page);
           const { operation, version } = finished.save;
           putOperation(tx, session, operation);
           if (version !== null) tx.put(versions, { session, id: version.id, revision: version.revision, body: JSON.stringify(version) });
@@ -430,10 +496,18 @@ export function serveStore<Rows>(host: ServerHost, rowsOf: (self: RowsSelf) => R
         { map: ({ body }) => ({ body }), reads: ["body"] },
         { of: ({ session }: { session: SessionId }) => query(Heads).where((row) => eq(row.session, session)) },
       ),
+      newest: self.queries(
+        blocks,
+        { map: ({ ref, typed, other }) => ({ ref, typed, other }), reads: ["ref", "typed", "other"] },
+        // By by_changed.
+        { of: ({ session }: { session: SessionId }) => query(Blocks).where((row) => eq(row.session, session)).orderBy((row) => row.changed, "desc") },
+      ),
     };
   });
   return {
     logOf: (self, name) => self.get(Store, {}).logs.at(name),
+    shown: async (...args) => running().shown(...args),
+    changes: async (...args) => running().changes(...args),
     read: async (...args) => running().read(...args),
     revision: async (...args) => running().revision(...args),
     save: async (...args) => running().save(...args),

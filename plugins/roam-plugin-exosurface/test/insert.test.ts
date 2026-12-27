@@ -45,10 +45,11 @@ void it("rule: Exo and a person insert one of every kind with its words by the s
 
 void it("rule: a table with three rows is one operation at one revision, taken once; a bad last row leaves nothing of it", async () => {
   const { surface, mine, exo } = await surfaceFor();
+  const before = storedRows(server.dataDir, surface);
   const bad = await exo.act(...table("costs", { cost: { time: "9:00" } }));
   assert.deepEqual([bad.ok ? "taken" : bad.code, bad.revision], ["invalid", 0]);
   assert.match(bad.ok ? "" : bad.say, /costs-3/);
-  assert.deepEqual([...storedRows(server.dataDir, surface).keys()], []);
+  assert.deepEqual(storedRows(server.dataDir, surface), before);
   assert.deepEqual(await exo.operate("costs", ...table("costs")), { ok: true, revision: 1, repeated: false });
   const saved = storedRows(server.dataDir, surface);
   assert.deepEqual(await exo.operate("costs", ...table("costs")), { ok: true, revision: 1, repeated: true });
@@ -104,7 +105,7 @@ void it("rule: Exo may not insert inside a kept block, however deep, and may und
 
 void it("rule: Exo names its round with every operation and a person never does", async () => {
   const { surface } = await surfaceFor();
-  for (const [who, by] of [[exoOf(surface), {}], [ann, { round: 1 }]] as const) {
+  for (const [who, by] of [[exoOf(surface), {}], [ann, { round: 1, page: "a page" }]] as const) {
     const { operate } = await (await server.client(who, context)).get(SurfaceDocument, { session: surface }, context);
     const outcome = await operate({ id: "one", seen: 0, ...by, edits: [insert("a", plain, { "": "x" })] }, context);
     assert.equal(outcome.ok ? "taken" : outcome.code, "invalid");

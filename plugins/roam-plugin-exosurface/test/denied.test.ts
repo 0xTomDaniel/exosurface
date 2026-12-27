@@ -8,7 +8,7 @@ import { wordsOf } from "../demo/scripted-model.ts";
 const skip = process.env["CHROMIUM_BIN"] ? false : "no headless Chromium here (CHROMIUM_BIN)";
 
 void it("refuses a press of someone whose right went while the page was open, and then a change of Exo's; nothing is saved", { skip }, async () => {
-  const estimate = await openEstimate("light", notTheOwner);
+  const estimate = await openEstimate("light", undefined, notTheOwner);
   try {
     await estimate.fill("Quantity", "6");
     await estimate.fill("Unit price", "7");

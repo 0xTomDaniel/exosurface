@@ -4,21 +4,27 @@ import { allow, deny, forbidden, invalid } from "@earendil-works/pi-roam/v1";
 import type { Block, Surface } from "../roam-page-code/built/live-document.js";
 import { SurfaceActs } from "./contract.ts";
 import { dispatchesOf, pressText } from "./dispatch.ts";
+import type { CauseId } from "./editor/exo-on-surface.ts";
 import { changeEdits, insertEdits, reading } from "./exo-form.ts";
 import { letIn, mayLive } from "./access.ts";
 import { openPagesOf } from "./open-page.ts";
 import type { ServerHost } from "./server-host.ts";
 import { servePlace } from "./surface-place.ts";
-import type { RowsSelf } from "./surface-store.ts";
-import { serveSurfaces } from "./surfaces.ts";
+import { Elsewhere, type RowsSelf, type SaveNow } from "./surface-store.ts";
+import { serveSurfaces, type StillOpen } from "./surfaces.ts";
+import { turnsOf } from "./turns.ts";
 
-type Words = (ref: string, slot: string) => string;
+type Words = SaveNow["words"];
 
 /** The rows that are saved with a change of the surface, or in a save of their own beside it. */
 const rowsOf = (self: RowsSelf) => {
   const pages = openPagesOf(self);
-  return { dispatches: dispatchesOf(self), pages, live: pages.live };
+  const turns = turnsOf(self);
+  return { dispatches: dispatchesOf(self), pages, turns, live: { ...pages.live, undelivered: turns.undelivered } };
 };
+
+/** Which page of a person has the surface, by the claims (open-page.ts). */
+const stillOpen: StillOpen<ReturnType<typeof rowsOf>> = (tx, { pages }, page) => pages.stillOpen(tx, page);
 
 /** What a person hears of an act of theirs that was kept and then started nothing. */
 const DROPPED = {
@@ -30,28 +36,32 @@ const DROPPED = {
 class NoPress extends Error {}
 
 export function serveActs(host: ServerHost): void {
-  const surfaces = serveSurfaces(host, rowsOf);
+  const surfaces = serveSurfaces(host, rowsOf, stillOpen);
   servePlace(host, surfaces);
   host.serve(
     SurfaceActs,
     ({ session }, caller, _admitted, self) => {
       const mayRead = mayLive(self, session, caller, "read");
       const mayEdit = mayLive(self, session, caller, "edit");
-      type Draw = Pick<Parameters<typeof surfaces.operate>[0], "id" | "seen" | "round" | "edits">;
-      const draw = async (operation: Draw, ctx: Parameters<typeof surfaces.operate>[2]) => {
+      type Draw = Pick<Parameters<typeof surfaces.operate>[0], "id" | "seen" | "edits"> & { readonly round: number; readonly cause: CauseId | undefined };
+      const draw = async ({ cause, ...operation }: Draw, ctx: Parameters<typeof surfaces.operate>[2]) => {
         if (caller.kind !== "worker") throw forbidden("exosurface: only the session's Exo draws this way");
-        const told = await surfaces.operate({ session, ...operation }, () => mayEdit.value, ctx);
+        const told = await surfaces.operate({ session, ...operation, ...(cause !== undefined && { cause }) }, () => mayEdit.value, ctx,
+          (tx, { turns }) => turns.drew(tx, session, operation.round));
         if (!told.ok) throw invalid("args", told.say);
         return { revision: told.revision };
       };
       return {
-        press: async ({ cause, ref }, ctx) => {
+        press: async ({ cause, ref, page }, ctx) => {
           // Who pressed is the signed-in caller, never anything the page says.
           if (caller.kind !== "person") throw forbidden("exosurface: only a person presses");
           const { person, name } = caller;
           try {
-            const told = await surfaces.save({ session, reads: (surface) => offered(surface, ref).reads }, () => mayEdit.value, ctx, (tx, { dispatches }, now) =>
-              dispatches.keep(tx, { session, cause, kind: "press", person, name }, async () => ({ ref, text: pressed(await now.surface(), ref, (of, slot) => now.words(of, slot)) })));
+            const told = await surfaces.save({ session, reads: (surface) => offered(surface, ref).reads }, () => mayEdit.value, ctx, (tx, rows, now) =>
+              rows.dispatches.keep(tx, { session, cause, kind: "press", person, name }, async () => {
+                if (!(await stillOpen(tx, rows, { session, person, page }))) throw new Elsewhere();
+                return { ref, text: pressed(await now.surface(), ref, (of, slot) => now.words(of, slot)) };
+              }));
             if (!told.ok) return { ok: false, again: told.code === "busy", say: told.say };
             // Delivered again after it was dropped (dispatch.ts): the person hears why it started nothing.
             const { dropped } = told.value;
@@ -66,8 +76,14 @@ export function serveActs(host: ServerHost): void {
           if (!told.ok) throw invalid("args", told.say);
           return told.value;
         },
-        insert: ({ id, round, asked }, ctx) => draw({ id, round, seen: asked.revision, edits: insertEdits(asked) }, ctx),
-        change: ({ id, round, asked }, ctx) => draw({ id, round, seen: asked.revision, edits: changeEdits(asked) }, ctx),
+        insert: ({ id, round, cause, asked }, ctx) => draw({ id, round, cause, seen: asked.revision, edits: insertEdits(asked) }, ctx),
+        change: ({ id, round, cause, asked }, ctx) => draw({ id, round, cause, seen: asked.revision, edits: changeEdits(asked) }, ctx),
+        ended: async (ended, ctx) => {
+          if (caller.kind !== "worker") throw forbidden("exosurface: only the session's Exo ends its turns");
+          const told = await surfaces.save({ session }, () => mayEdit.value, ctx, (tx, { turns }) => turns.ended(tx, session, ended));
+          if (!told.ok && told.code !== "busy") throw invalid("args", told.say);
+          return { kept: told.ok };
+        },
       };
     },
     {

@@ -4,7 +4,7 @@
 import { and, bool, eq, int, obj, PersonId, queries, query, SessionId, str } from "@earendil-works/pi-roam/v1";
 import { surfacesPlugin } from "./plugin.ts";
 import type { ServerTx } from "./server-host.ts";
-import type { RowsSelf } from "./surface-store.ts";
+import type { PageOf, RowsSelf } from "./surface-store.ts";
 
 const Pages = surfacesPlugin.table("open-pages", {
   version: 1,
@@ -21,13 +21,6 @@ const Pages = surfacesPlugin.table("open-pages", {
   key: ["session", "person", "page"],
   indexes: { by_place: ["session", "person", "browser", "place"] },
 });
-
-/** A page of a person, who is always the signed-in one: a page id alone says nothing. */
-interface PageOf {
-  readonly session: SessionId;
-  readonly person: PersonId;
-  readonly page: string;
-}
 
 /** What the plugin's other objects read live: whether a page has the surface; no row before its claim is saved. */
 export const OPEN_PAGES = { openPages: queries(obj({ open: bool() }), { of: obj({ session: SessionId, person: PersonId, page: str() }) }) };

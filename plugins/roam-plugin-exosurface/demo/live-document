@@ -1,0 +1,11 @@
+#!/usr/bin/env bash
+# Two people type in one line of a live surface, in two browsers, on Pi Roam's offline test server: demo/live-document.ts.
+# Needs `just setup-dependencies` and a headless Chromium (demo/chromium.ts). Writes under TMPDIR alone, loopback only.
+set -euo pipefail
+cd "$(dirname "${BASH_SOURCE[0]}")/.."
+PATH="$(just pinned-path)" # the Node mise.toml pins (justfile)
+echo "live-document: node $(node --version)" >&2 # stdout is the demo's result
+node ../roam-page-code/build.ts
+export PI_ROAM_BROWSER_TESTS=1
+exec demo/in-own-root timeout --kill-after=10 180 node --disable-warning=ExperimentalWarning --import ./demo/chromium.ts \
+  --import @earendil-works/pi-roam/v1/testing/register demo/live-document.ts
