@@ -35,7 +35,7 @@ export interface Mark {
 }
 type PlaceOf<T> = T extends unknown ? Omit<T, "element"> : never;
 /** Beside which block something of the marks stands. */
-export type Place = PlaceOf<Beside>;
+type Place = PlaceOf<Beside>;
 export interface Marks {
   readonly on: ReadonlyMap<Ref, Mark>;
   /** The blocks with the edge of a mark, also those that a heading's mark speaks for. */
