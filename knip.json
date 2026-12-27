@@ -105,6 +105,7 @@
         "demo/letters-shown.ts",
         "demo/letters-page/web.tsx",
         "demo/surface.ts",
+        "demo/journal.ts",
         "demo/section.ts",
         "demo/changed.ts",
         "demo/follow.ts",

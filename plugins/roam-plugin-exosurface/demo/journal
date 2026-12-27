@@ -1,0 +1,10 @@
+#!/usr/bin/env bash
+# Large and old surfaces in Pi Roam: `demo/journal <weeks|growth|too-large|large-page|undo>`. What each shows: demo/journal.ts.
+# Needs `just setup` and a headless Chromium (demo/chromium.ts); without one it exits 77.
+set -euo pipefail
+cd "$(dirname "${BASH_SOURCE[0]}")/.."
+PATH="$(just pinned-path)" # the Node mise.toml pins (justfile)
+echo "journal: node $(node --version)" >&2 # stdout is the demo's result
+node ../roam-page-code/build.ts
+exec demo/in-own-root node --disable-warning=ExperimentalWarning --import ./demo/chromium.ts --import @earendil-works/pi-roam/v1/testing/register \
+  demo/journal.ts "$@"
