@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Exosurface gate: the one deterministic check lanes and CI run (owner ruling 2026-11-05, #105, #106).
-# Offline steps: owner build, runtime build, typecheck, mock-BB tests.
+# Offline steps: owner build, runtime build, typecheck, mock-BB tests, Pi Roam plugin tests.
 # Install the frozen pnpm graph first with just setup. No secrets or model calls.
 # Bounds (owner order): each step under `timeout -k 10` in its own process group, SIGKILL-swept after;
 # NODE_OPTIONS=--max-old-space-size=1536, GOMAXPROCS=2, test concurrency 2, per-test timeout 120 s;
@@ -59,4 +59,6 @@ done
 
 step "typecheck" 300 pnpm run typecheck
 step "test" 900 node --test --test-concurrency=2 --test-timeout=120000 "${files[@]}"
+# The Pi Roam plugin's own tests, on Pi Roam's offline test server; a run narrowed to named BB tests skips them.
+(($#)) || step "roam test" 1200 pnpm --dir "$root/plugins/roam-plugin-exosurface" test
 echo "check: ok"

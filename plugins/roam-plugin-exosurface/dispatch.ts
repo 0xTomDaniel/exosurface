@@ -1,0 +1,232 @@
+// A person's act on its way to Exo. The row is saved in the transaction that keeps the act, before the session
+// is asked for a turn, so what was asked and by whom never depends on the turn's outcome. This file alone makes the row,
+// in the store that keeps the surface, and passes it on: a session's rows go to Pi Roam one after the other, in the order they
+// were kept, each once Pi Roam has accepted the one before.
+import {
+  and,
+  bool,
+  type Context,
+  type Ctx,
+  EpochMs,
+  epochNow,
+  eq,
+  forbidden,
+  int,
+  isChordError,
+  type JobDefinition,
+  type JobHandle,
+  type JobImplementation,
+  json,
+  nullable,
+  obj,
+  oneOf,
+  opt,
+  PersonId,
+  query,
+  reportError,
+  SessionId,
+  sleep,
+  type Static,
+  type StoreSelf,
+  str,
+  type Tx,
+  until,
+  uuidv7,
+} from "@earendil-works/pi-roam/v1";
+import { ServerRuntime } from "@earendil-works/pi-roam/v1/server";
+import { SessionControl } from "@earendil-works/pi-roam/v1/sessions";
+import { mayLive } from "./access.ts";
+import { ActEntry } from "./contract.ts";
+import type { CauseId, CauseState } from "./editor/exo-on-surface.ts";
+import { surfacesPlugin } from "./plugin.ts";
+import type { ServerHost } from "./server-host.ts";
+
+const members = {
+  session: SessionId,
+  /** The person's act, the same when it is delivered again; Pi Roam takes one input per session and cause. */
+  cause: str<CauseId>(),
+  kind: str<CauseState["kind"]>(),
+  /** The work this act started: what Exo changes for it can name it. */
+  operation: str(),
+  person: PersonId,
+  /** The person's name as signed in at the act. */
+  name: str(),
+  /** The block it is about, for a press the button; null: the whole surface. */
+  ref: nullable(str()),
+  /** The comment thread the act belongs to; none for a press. */
+  thread: opt(str()),
+  /** What Exo reads. */
+  text: str(),
+  savedAt: EpochMs,
+  /** Its place among the session's acts, from 1. */
+  place: int(),
+  /** Until Pi Roam accepted it or it was dropped. */
+  waiting: bool(),
+  /** When Pi Roam accepted the input for the session, not when Exo began on it; none while that is not known. */
+  acceptedAt: opt(EpochMs),
+  /** Why it starts no turn, ever: the person may no longer act on the session, or Pi Roam refuses the input for good. */
+  dropped: opt(str<"noAccess" | "notStarted">()),
+};
+
+export const Dispatch = obj(members);
+export type Dispatch = Static<typeof Dispatch>;
+
+/** One row per act of a session. */
+const Dispatches = surfacesPlugin.table("dispatches", {
+  version: 1,
+  columns: { ...members, ref: json(members.ref, { version: 1 }) }, // A plain column holds no null.
+  key: ["session", "cause"],
+  indexes: { by_place: ["session", "place"], by_waiting: ["session", "waiting", "place"] },
+});
+
+/** One run per session with waiting rows. It is kept with them, so it goes on after a stop with nobody there. */
+const Sending = surfacesPlugin.job("sending", {
+  version: 1,
+  args: obj({ session: SessionId }),
+  result: obj({}),
+  persist: { resume: "rerun" },
+});
+
+/** Whether a person may act on a session now. */
+const Right = surfacesPlugin.local("right", {
+  version: 1,
+  params: { session: SessionId, person: PersonId },
+  members: { given: oneOf("yes", "no", "no answer") },
+});
+
+/** What the rows' way to Pi Roam needs of the server facet, once, beside the store that keeps them. */
+export function serveDispatch(host: ServerHost): void {
+  host.serve(Right, ({ session, person }, self) => ({
+    given: mayLive(self, session, { kind: "person", person, name: "" }, "edit"), // Who it is, is the id alone.
+  }));
+}
+
+type Act = Pick<Dispatch, "session" | "cause" | "kind" | "person" | "name">;
+type Asked = Pick<Dispatch, "ref" | "thread" | "text">;
+
+/** What a run gets of its call: all it uses. */
+type RunCtx = Context & Pick<Ctx, "get">;
+/** The store's `self`, written out for `job` as server-host.ts says why. */
+type RowStore = Pick<StoreSelf, "table" | "tx" | "registry"> & {
+  job<A, R, S>(
+    definition: JobDefinition<A, R, S>,
+    implementation: Pick<JobImplementation<A, R, S>, "finish"> & { readonly run: (args: A, ctx: RunCtx) => Promise<R> },
+  ): JobHandle<A, R, S>;
+};
+
+/** The rows, for the store that keeps the surface: it keeps an act in its own transaction, and that sends it. */
+export function dispatchesOf(self: RowStore) {
+  const rows = self.table(Dispatches);
+  const runtime = self.registry(ServerRuntime);
+  const firstWaiting = async (tx: Tx, session: SessionId): Promise<Dispatch | undefined> => {
+    const waiting = query(Dispatches).where((row) => and(eq(row.session, session), eq(row.waiting, true)));
+    return (await tx.page(rows, waiting.orderBy((row) => row.place, "asc"), 1)).items[0];
+  };
+  const sending = self.job(Sending, {
+    run: async ({ session }, ctx) => {
+      for (;;) {
+        const row = await self.tx((tx) => firstWaiting(tx, session), ctx);
+        if (!row) return {};
+        const end = await passOn(runtime.value, row, ctx);
+        await self.tx((tx) => {
+          tx.update(rows, { session, cause: row.cause }, { waiting: false, ...end });
+        }, ctx);
+      }
+    },
+    // A row kept after the run's last look joined this run, so it is looked for once more here.
+    finish: async ({ args }, tx) => {
+      if (await firstWaiting(tx, args.session)) tx.start(sending, args, { key: args.session });
+    },
+  });
+  return {
+    /**
+     * Keeps the act's row, once. `ask` reads the surface in the same transaction and says what Exo is asked; an
+     * act already kept answers its row and `ask` is not called. Another person's act under the same cause is refused.
+     * Kept is sent: the row goes to Pi Roam once the transaction stands. One act a transaction.
+     */
+    keep: async (tx: Tx, { session, cause, kind, person, name }: Act, ask: () => Promise<Asked>): Promise<Dispatch> => {
+      const known = await tx.get(rows, { session, cause });
+      if (known) {
+        if (known.person !== person) throw forbidden("exosurface: this act is another person's");
+        return known;
+      }
+      const acts = query(Dispatches).where((row) => eq(row.session, session)).orderBy((row) => row.place, "desc");
+      const place = ((await tx.page(rows, acts, 1)).items[0]?.place ?? 0) + 1;
+      const row: Dispatch = {
+        session, cause, kind, operation: uuidv7(), person, name, ...(await ask()), savedAt: epochNow(), place, waiting: true,
+      };
+      tx.put(rows, row);
+      tx.start(sending, { session }, { key: session });
+      return row;
+    },
+    /** Deletes every row of a session that is removed for good. Again, or with nothing there, it changes nothing. */
+    forget: (tx: Tx, session: SessionId): void => {
+      tx.deleteWhere(rows, (row) => eq(row.session, session));
+    },
+  };
+}
+
+/** The person's words, then what goes with them as data. */
+const withData = (text: string, tag: string, data: object): string =>
+  `${text}\n<${tag}>${JSON.stringify(data).replaceAll("<", "\\u003c")}</${tag}>`;
+
+/** A press the surface took: its line as the person's words, and as data the button and only the values it offers. */
+interface Pressed {
+  readonly text: string;
+  readonly button: string;
+  readonly label: string;
+  readonly action: string;
+  readonly values: Readonly<Record<string, unknown>>;
+}
+/** What Exo reads of a press: the person's words for it, then the button, its action and the values it offers as data. */
+export const pressText = ({ text, button, label, action, values }: Pressed): string =>
+  withData(text, "surface-press", { button, label, action, values });
+
+const LONGEST_WAIT = 60_000;
+/** Refusals of the input itself: asked again, Pi Roam says the same. */
+const FOR_GOOD: ReadonlySet<string> = new Set(["invalid", "forbidden", "too_large"]);
+/** How often an input may break the session's own code before the acts behind it go on without it. */
+const BREAKS = 5;
+
+/** Has Pi Roam accept the row, however often a reply is lost or the session cannot be reached, or says why it never will. */
+async function passOn(
+  runtime: Pick<ServerRuntime, "host">,
+  row: Dispatch,
+  ctx: RunCtx,
+): Promise<Pick<Dispatch, "acceptedAt" | "dropped">> {
+  let breaks = 0;
+  for (let wait = 1_000; ; wait = Math.min(wait * 2, LONGEST_WAIT)) {
+    try {
+      const right = await ctx.get(Right, { session: row.session, person: row.person });
+      // While Pi Roam does not say, the act waits: only a real no drops it.
+      const given = await until(right.given, (access) => access !== "no answer", ctx).finally(() => {
+        right.release();
+      });
+      if (given === "no") return { dropped: "noAccess" };
+      await start(runtime, row, ctx);
+      return { acceptedAt: epochNow() };
+    } catch (error) {
+      if (ctx.abortSignal?.aborted) throw error; // The server stops: the run goes on when it is back.
+      if (isChordError(error) ? FOR_GOOD.has(error.code) : ++breaks === BREAKS) {
+        reportError("exosurface: an act starts no turn", error, ctx);
+        return { dropped: "notStarted" };
+      }
+    }
+    await sleep(wait, ctx);
+  }
+}
+
+/** Asks the session for the act's one turn, as the person who made it. Asked again with the same row, it starts no other. */
+async function start(
+  { host }: Pick<ServerRuntime, "host">,
+  { session, cause, kind, person, name, ref, thread, text: words }: Dispatch,
+  context: Context,
+): Promise<void> {
+  // A press's words name its button already.
+  const text = kind === "press" ? words : withData(words, "surface-act", { kind, ref, thread });
+  await host.root(async (root) => {
+    const control = await root.get(SessionControl, { session });
+    const entry = { kind: ActEntry.kind, data: { cause } };
+    await control.send({ text, author: { kind: "person", person, name }, entry, requestId: cause, whenBusy: "followUp" }, root);
+  }, context);
+}

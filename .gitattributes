@@ -4,6 +4,10 @@
 scripts/build shell
 plugins/bb-plugin-exosurface/scripts/check shell
 plugins/bb-plugin-exosurface/demo/surfaces shell
+plugins/roam-plugin-exosurface/demo/surface-turns shell
+plugins/roam-plugin-exosurface/demo/long-table shell
+plugins/roam-plugin-exosurface/demo/live-document shell
+plugins/roam-plugin-exosurface/demo/in-own-root shell
 .agents/skills/verify-app/scripts/verify-app shell
 
 # Generator-owned lock data; scc otherwise reports the .lock extension as Unknown.

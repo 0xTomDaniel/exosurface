@@ -5,6 +5,7 @@
 // from standard A2UI for the renderer. Parsed line by line, not as YAML, so text
 // after `: ` needs no quoting (use \n for a line break, \\ for a backslash, \| for a literal pipe in rows).
 import {EXO_CATALOG} from './exo-catalog.ts';
+import {LIMITS} from './catalog-limits.ts';
 import {moduleIds,moduleNodes,moduleData,atPath,checkPath,boundPath,offeredContext,prop as member,list,MAX_SENDS,type Snapshot,type PageComponent} from './workspace.ts';
 import {type Component,type StackNode,type ListNode,type CardNode,type DisclosureNode,type TabsNode,type Message,type CreateSurface,type DataModel} from '../../../src/snapshot-data.ts';
 import {surfaceTitle} from './stage.ts';
@@ -17,6 +18,9 @@ const onlyKey=(v:unknown,k:string)=>v!==null&&typeof v==='object'&&!Array.isArra
 const readBinding=(v:unknown)=>{const p=onlyKey(v,'@path');return typeof p==='string'?{path:p}:v;};
 const writeBinding=(v:unknown)=>{const p=onlyKey(v,'path');return typeof p==='string'?{'@path':p}:v;};
 
+/** What Exo is told of a limit there is; nothing of one there is not. */
+const most=(count:number|undefined,what:string)=>count===undefined?[]:[`≤${String(count)} ${what}`];
+const TABLE_SIZE=[...most(LIMITS.columns,'columns'),...most(LIMITS.rows,'rows')].join(', ');
 export const SNAPSHOT_FORMAT=`Exosurface snapshot format — one line per component, modelled on Playwright aria snapshots:
   - role "name" [attr] [attr=value]: inline text
 Indentation (2 spaces) nests children. Quote names with JSON escaping (an attribute value may be quoted the same way: [when="Thu AM"]); text after ": " is literal to the end of the line (markdown allowed in every block's text, quoted names included: table cells and captions, timeline and flow labels, figure captions; input labels and page titles stay plain; spaces kept as written, \\n for a line break, \\\\ for a backslash). [ref=id] gives a stable id (letters, digits, _ -); refs are unique within a page and are how you edit later. Lines you write without a ref get one assigned (you'll see it in the surface outline). "- /prop: value" child lines set extra properties.
@@ -34,8 +38,8 @@ Roles:
 Read-only: you read more than you can write. A line marked [follows=input_ref] [readonly] shows text, a label or a tab title that follows that input; keep the line as read. A "# incomplete read" line names a part the format cannot show, kept only through edits to other blocks. A change that would lose either is refused and nothing changes.
   note "Optional title" [tone=note|decision|caution|good]: Text (markdown)
   meter "Label" [tone=…] [progress=0..1]: Value      with optional child  - /detail: one line
-  table "Caption" [highlight=column index, 0-based; the row-label column is 0]:  - row [header]: A | B | C   then  - row [tone=…]: a | b | c   (≤6 columns, ≤14 rows)
-  figure "Caption" [chart=bar|line] [unit=…] [max=…]:  - row [tone=…]: Label | number | optional note   (≤16 rows; the chart's data, like an accessible data table)
+  table "Caption" [highlight=column index, 0-based; the row-label column is 0]:  - row [header]: A | B | C   then  - row [tone=…]: a | b | c${TABLE_SIZE&&`   (${TABLE_SIZE})`}
+  figure "Caption" [chart=bar|line] [unit=…] [max=…]:  - row [tone=…]: Label | number | optional note   (${[...most(LIMITS.points,'rows'),''].join('; ')}the chart's data, like an accessible data table)
   textbox "Label" [ref=id] [multiline]: current value
   checkbox "Label" [ref=id] [checked]
   slider "Label" [ref=id] [min=0] [max=10]: current number

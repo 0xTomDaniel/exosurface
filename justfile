@@ -40,12 +40,14 @@ setup:
     just setup-dependencies
     git config core.hooksPath .githooks
 
-# Root shipping graph, then the separately locked nonshipping source-preparation workspace.
+# Root shipping graph, then the separately locked nonshipping source-preparation workspace, Pi Roam and its plugin.
 # Initial pnpm import is a producer migration step, never ordinary setup or a check.
 setup-dependencies: pinned-node
     @test -f plugins/bb-plugin-exo-a2ui-spike/pnpm-workspace.yaml && test -f plugins/bb-plugin-exo-a2ui-spike/pnpm-lock.yaml || { echo 'Missing auxiliary preparation workspace/lock; consume the canonical producer inputs before setup' >&2; exit 1; }
     pnpm install --frozen-lockfile
     env -u NPM_CONFIG_WORKSPACE_DIR -u npm_config_workspace_dir pnpm --dir "{{justfile_directory()}}/plugins/bb-plugin-exo-a2ui-spike" --config.ignore-pnpmfile=true install --frozen-lockfile
+    env -u NPM_CONFIG_WORKSPACE_DIR -u npm_config_workspace_dir pnpm --dir "{{justfile_directory()}}/tools/pi-roam" --config.ignore-pnpmfile=true install --frozen-lockfile
+    env -u NPM_CONFIG_WORKSPACE_DIR -u npm_config_workspace_dir pnpm --dir "{{justfile_directory()}}/plugins/roam-plugin-exosurface" --config.ignore-pnpmfile=true install --frozen-lockfile
 
 # The native bounded gate consumes this same list, under its existing flock.
 # check-python stays a manual recipe: Python lint/type is DEFERRED BY OWNER (issue #216 comment 6828772822),
@@ -74,7 +76,7 @@ check-languages: pinned-node
     node scripts/check-languages.ts
 
 # Both compiler commands use the same real projects, native diagnostics and verified applicability.
-ts_projects := "tsconfig.json plugins/bb-plugin-exosurface/tsconfig.json plugins/bb-plugin-exo-a2ui-spike/tsconfig.json plugins/bb-plugin-exo-a2ui-spike/tsconfig.composition.json docs/specs/.viz/tsconfig.json"
+ts_projects := "tsconfig.json plugins/bb-plugin-exosurface/tsconfig.json plugins/roam-plugin-exosurface/tsconfig.json plugins/bb-plugin-exo-a2ui-spike/tsconfig.json plugins/bb-plugin-exo-a2ui-spike/tsconfig.composition.json docs/specs/.viz/tsconfig.json"
 
 ts-files: pinned-node
     @args=(); for project in {{ts_projects}}; do args+=("--project=$project"); done; node scripts/lint.ts --compiler-files "${args[@]}"
