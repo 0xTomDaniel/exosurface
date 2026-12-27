@@ -1,6 +1,6 @@
 // Exo puts one of every kind of block on a surface with its words, sends one operation twice, and tries a table whose last row
 // does not fit. Printed: each outcome, and the surface as a person reads it. Any step that is not as it should be ends it
-// with an error. Or, when it is named, a turn of Exo's that reads a surface and writes it back as a whole: write-back.ts.
+// with an error. Then, or alone when it is named, a turn of Exo's that reads a surface and writes it back as a whole: write-back.ts.
 import assert from "node:assert/strict";
 import { BACKGROUND_CONTEXT as context } from "@earendil-works/pi-roam/v1";
 import { everyKind, table } from "../test/every-kind.ts";
@@ -45,6 +45,7 @@ async function everyKindInserted() {
   }
 }
 const named = process.argv[2];
-const run = named === undefined ? everyKindInserted : Object.entries(WRITES).find(([name]) => name === named)?.[1];
-if (run === undefined) throw new Error(`usage: demo/insert [${Object.keys(WRITES).join("|")}]`);
-await run(say);
+const write = Object.entries(WRITES).find(([name]) => name === (named ?? "changes"))?.[1];
+if (write === undefined) throw new Error(`usage: demo/insert [${Object.keys(WRITES).join("|")}]`);
+if (named === undefined) await everyKindInserted();
+await write(say);

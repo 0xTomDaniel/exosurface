@@ -15,7 +15,7 @@ async function withSurface(say: Say, blocks: readonly Insert[], use: (on: Awaite
 }
 async function surfaceOf(say: Say, turns: Awaited<ReturnType<typeof exoTurns>>, drawn: readonly Insert[]) {
   const surface = await turns.surface("Ann", ...drawn);
-  const { page, stored, comments } = surface;
+  const { page, stored, comments, versions } = surface;
   const keys = () => stored("operations").map(([key]) => key);
   let known = new Set(keys());
   const show = async (when: string) => {
@@ -24,7 +24,7 @@ async function surfaceOf(say: Say, turns: Awaited<ReturnType<typeof exoTurns>>, 
     const said = await comments();
     const lines = blocks.map(({ ref, parent, words, keep }) => [`${parent === null ? "" : `${parent} > `}${ref}`, ...Object.values(words), ...(keep === null ? [] : [`(kept: ${keep.what})`]),
       ...said.flatMap(({ block, text }) => (block === ref ? [`(comment: ${text})`] : []))].join(" "));
-    say(`the surface ${when}, revision ${String(revision)}, versions ${String(stored("versions").length)}`, `\n  ${lines.join("\n  ")}`);
+    say(`the surface ${when}, revision ${String(revision)}, versions ${String(await versions())}`, `\n  ${lines.join("\n  ")}`);
     return { revision, lines };
   };
   return {
@@ -54,6 +54,39 @@ const reworded = (parts: readonly Part[], ...refs: string[]) =>
   withBlocks(parts, (blocks) => blocks.map((block) => (refs.includes(block.ref) ? { ...block, words: { "": `${block.words[""] ?? ""}, late` } } : block)));
 
 export const WRITES: Readonly<Record<string, (say: Say) => Promise<void>>> = {
+  /** In one turn: the same back, then a moved, a changed, a new and a missing block, then other words in a line kept since. */
+  changes: (say) => withSurface(say, DAY, async ({ page, ask, show, told, versions }) => {
+    const drawn = await show("as Ann drew it");
+    let parts: readonly Part[] = [];
+    let standing = drawn;
+    const answers = await ask("write it back", READ,
+      (read) => writes(parts = partsIn(read)),
+      async (answer) => {
+        assert.deepEqual(await told("the same back", answer), { did: [], ...drawn });
+        return writes(withBlocks(parts, (blocks) => {
+          const [day, museum, lunch, walk] = blocks;
+          if (!day || !museum || !lunch || !walk) return blocks;
+          return [day, walk, { ...museum, words: { "": "The museum at eleven" } }, { ref: "tram", type: "text", value: { as: "plain" }, parent: null, words: { "": "Tram 28" } }, lunch];
+        }));
+      },
+      async (answer) => {
+        const { did, lines } = await told("Walk moved, the museum's hour changed, a tram, and no Fado", answer);
+        assert.deepEqual([...did].sort(), ["fado removed", 'museum other words in [""]', "tram made", "walk moved"]);
+        assert.deepEqual(lines, ["day Monday", "walk Walk", "museum The museum at eleven", "tram Tram 28", "lunch Lunch"]);
+        return READ;
+      },
+      async (read) => {
+        parts = partsIn(read);
+        assert.ok((await page.act({ do: "keep", ref: "lunch", keep: "words" })).ok);
+        standing = await show("once Ann kept Lunch, after Exo read it");
+        return writes(reworded(parts, "lunch", "walk"));
+      });
+    const refused = answers.at(-1) ?? {};
+    assert.deepEqual(await told("other words for Lunch and Walk", refused), { did: [], ...standing });
+    assert.match(refused.refused ?? "", /The block lunch is kept/);
+    assert.equal(await versions(), 1, "one version, of the round's one change");
+    say("ok", "the same back is no change, what differs is one change, and nothing kept is written over");
+  }),
   "round-trip": (say) => withSurface(say, EVERY, async (on) => {
     assert.ok((await on.page.act(...KEPT)).ok);
     for (const ref of SAID) await on.comment(ref);

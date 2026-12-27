@@ -39,6 +39,8 @@ export const Reading = obj({
     blocks: arr(obj({ ref: str(), type: str(), value: opt(map(anyJson)), valueText: opt(str()), parent: nullable(str()), words: map(str()), cut: opt(obj({ from: int(), to: int(), of: int() })) })),
   }),
   index: opt(arr(obj({ ref: nullable(str()), path, level: int() }))),
+  /** For `write` alone: what this part says of itself when it comes back. */
+  asRead: str(),
   ...on,
 });
 export const Search = obj({ words: str(), after });

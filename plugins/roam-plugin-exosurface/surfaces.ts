@@ -12,8 +12,8 @@ import {
 import { callerOfPrincipal } from "@earendil-works/pi-roam/v1/server";
 import type { Edit, Operation, Refusal, Shown, Surface } from "../roam-page-code/built/live-document.js";
 import type { ChangedState, RemovedBlock, RoundBlock } from "../roam-page-code/built/live-before.js";
-import { contextOf, type IndexRow, indexPart, searchPart, type Section, sectionPart } from "../roam-page-code/built/live-sections.js";
-import type { MidTyping, SinceRead } from "../roam-page-code/built/live-write.js";
+import { contextOf, type IndexRow, indexPart, searchPart, type Section, type SectionPart, sectionPart } from "../roam-page-code/built/live-sections.js";
+import { type MidTyping, partMark, type SinceRead } from "../roam-page-code/built/live-write.js";
 import { SurfaceDocument, SurfaceWords } from "./document-contract.ts";
 import type { Author } from "./editor/exo-on-surface.ts";
 import { LETTERS } from "./exo-form.ts";
@@ -52,6 +52,16 @@ interface Saved {
   readonly reads?: (surface: Surface) => readonly { readonly ref: string; readonly slot: string }[];
 }
 /** The caller of `ctx` is the author. Each answer that is not `ok` changed nothing, `alongside` included; what that throws reaches the caller as it is. */
+/** A part with `asRead`: what it says of itself when Exo writes it back (live-write.ts). */
+type Marked<Part> = Part extends { readonly ok: true } ? Part & { readonly asRead: string } : Part;
+/** As many texts as `asRead` names at most; one more that is being typed in then counts as changed since, once it is written back. */
+const TYPED = 40;
+/** The part that `read` makes in the letters the longest `asRead` it can have leaves of an answer, and with it that. */
+function marked<Read extends { readonly ok: true; readonly section: SectionPart }>(typing: readonly MidTyping[], read: (letters: number) => Read | { ok: false; reason: string }) {
+  const [typed, longest] = [typing.slice(0, TYPED), { ref: "x".repeat(80) }];
+  const part = read(LETTERS - JSON.stringify({ asRead: partMark([longest, ...typed, longest], typed) }).length);
+  return part.ok ? { ...part, asRead: partMark(part.section.blocks, typed) } : part;
+}
 export interface Surfaces<Rows> {
   /** Takes every edit with `alongside`, in one save, or none of it. The same author and id are taken once. */
   operate(asked: Asked, mayEdit: MayNow, ctx: ServerCtx, alongside?: Alongside<Rows>): Promise<Taken | SurfaceRefusal>;
@@ -68,9 +78,9 @@ export interface Surfaces<Rows> {
    * One part of a section, read as `read` is: a heading's own, any other block's innermost, or for null the opening content;
    * with `from` that block's, from it on. `after`: the `next` of the part before.
    */
-  section(asked: { readonly session: SessionId; readonly after?: string | undefined } & ({ readonly ref: string | null } | { readonly from: string }), may: MayNow, ctx: ServerCtx): Promise<ReturnType<typeof sectionPart>>;
+  section(asked: { readonly session: SessionId; readonly after?: string | undefined } & ({ readonly ref: string | null } | { readonly from: string }), may: MayNow, ctx: ServerCtx): Promise<Marked<ReturnType<typeof sectionPart>>>;
   /** One part of the index of all sections and, after its last row, of the opening content, read as `read` is. `after` as in `section`. */
-  index(asked: { readonly session: SessionId; readonly after?: string | undefined }, may: MayNow, ctx: ServerCtx): Promise<ReturnType<typeof indexPart>>;
+  index(asked: { readonly session: SessionId; readonly after?: string | undefined }, may: MayNow, ctx: ServerCtx): Promise<Marked<ReturnType<typeof indexPart>>>;
   /** One part of where `words` stand now, read as `read` is: in reading order, one match for each text and value that has them, upper and lower case alike. `after` as in `section`. */
   search(asked: { readonly session: SessionId; readonly words: string; readonly after?: string | undefined }, may: MayNow, ctx: ServerCtx): Promise<ReturnType<typeof searchPart>>;
   /** The blocks someone removed that are not back, newest first, read as `read` is: one entry for a block with all that went inside it, `held`. No joined line, closed column or what an undo took away. */
@@ -273,11 +283,11 @@ export function serveSurfaces<Rows extends Forgetting>(host: ServerHost, rowsOf:
     },
     section: async ({ session, after, ...of }, may, ctx) => {
       const now = await surfaces.read(session, may, ctx);
-      return now.ok ? sectionPart(now, of, { letters: LETTERS, after }) : now;
+      return now.ok ? marked(now.typing, (letters) => sectionPart(now, of, { letters, after })) : now;
     },
     index: async ({ session, after }, may, ctx) => {
       const now = await surfaces.read(session, may, ctx);
-      return now.ok ? indexPart(now, { letters: LETTERS, after }) : now;
+      return now.ok ? marked(now.typing, (letters) => indexPart(now, { letters, after })) : now;
     },
     search: async ({ session, words, after }, may, ctx) => {
       const now = await surfaces.read(session, may, ctx);

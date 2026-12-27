@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
-# One of every kind of block put on a surface by Exo, one operation sent twice and one refused, on Pi Roam's offline test
-# server: demo/insert.ts. `demo/insert <round-trip|keep-after-read|item-refs>` is a surface Exo writes back as a whole instead.
-# Needs `just setup-dependencies`; no browser. Writes under TMPDIR alone, loopback only.
+# One of every kind of block put on a surface by Exo, one operation sent twice and one refused, then a surface Exo writes back
+# as a whole, on Pi Roam's offline test server: demo/insert.ts. `demo/insert <changes|round-trip|keep-after-read|item-refs>` does
+# one way of writing back alone. Needs `just setup-dependencies`; no browser. Writes under TMPDIR alone, loopback only.
 set -euo pipefail
 cd "$(dirname "${BASH_SOURCE[0]}")/.."
 PATH="$(just pinned-path)" # the Node mise.toml pins (justfile)

@@ -160,7 +160,9 @@ function compared(on: SinceRead, sections: readonly WrittenSection[], parts: rea
   const unread = [...gone].find(ref => !given.has(ref));
   if (unread !== undefined) throw new Unclear(`The block ${unread} of that section is not written, and nothing shows that you read it, so it is not taken as removed. Read the section to its end and give back every part whole.`);
   // Each section's place among its siblings, before anything is taken off.
-  const lists = new Map(tops.map(({parent}) => [parent, readTree.under(parent).flatMap(ref => [...tops.flatMap(top => top.parent === parent && top.first === ref ? top.refs : []), ...scope.has(ref) || written.has(ref) ? [] : [ref]])]));
+  const starts = new Map<Ref, Ref[]>(), lists = new Map<Ref | null, Ref[]>();
+  for (const {first, refs} of tops) if (first !== undefined) starts.set(first, [...starts.get(first) ?? [], ...refs]);
+  for (const parent of new Set(tops.map(top => top.parent))) lists.set(parent, readTree.under(parent).flatMap(ref => [...starts.get(ref) ?? [], ...scope.has(ref) || written.has(ref) ? [] : [ref]]));
   for (const {parent, first, refs} of tops) if (first === undefined) lists.set(parent, refs);
   writtenTree.take(new Set([...scope, ...written.keys()]));
   for (const [parent, refs] of lists) writtenTree.set(parent, refs);

@@ -11,14 +11,13 @@ import type { Reading } from "../exo-form.ts";
 import { StoreObject } from "../surface-store.ts";
 import type { Insert } from "./every-kind.ts";
 import { storedAct, storedRows } from "./stored.ts";
-import { clientOf, personAt, startServer } from "./support.ts";
+import { clientOf, exoOf, personAt, startServer } from "./support.ts";
 
 export type Part = Static<typeof Reading>;
 /** A script of Exo's, or what makes one of what the script before it gave back. */
 export type Step = string | ((last: Answer) => string | Promise<string>);
 
-/** Every part of every section: what stands before the first heading, then each section that no other one holds. */
-export const READ = `const parts = [], index = [], had = new Set();
+const ALL = `const parts = [], index = [], had = new Set();
 const all = async (asked) => {
   let after;
   do {
@@ -29,8 +28,13 @@ const all = async (asked) => {
     after = part.next ?? undefined;
   } while (after !== undefined);
 };
-await all({});
+`;
+/** Every part of every section: what stands before the first heading, then each section that no other one holds. */
+export const READ = `${ALL}await all({});
 for (const { ref } of index) if (ref !== null && !had.has(ref)) await all({ ref });
+return { parts };`;
+/** Every part of the section `ref`. */
+export const reads = (ref: string) => `${ALL}await all(${JSON.stringify({ ref })});
 return { parts };`;
 /** Writes `parts` back; gives why not when it is refused. */
 export const writes = (parts: readonly Part[]) =>
@@ -81,11 +85,21 @@ export async function exoTurns() {
         return gave;
       };
       return {
-        page, stored,
+        session, page, stored,
         /** The person asks under `cause`, and Exo runs `steps`. */
         ask: async (cause: string, ...steps: readonly Step[]) => {
           const { request } = await acts();
           return during(cause, () => request({ cause, page: "a page", text: "Please do.", ref }, context), steps);
+        },
+        /** How many versions there are once every round of Exo's has ended: its turns do not end them by themselves yet. */
+        versions: async () => {
+          const as = await clientOf(server, exoOf(session), session);
+          const did = Math.max(0, ...stored("operations").map(([, body]) => (JSON.parse(body) as { readonly round: number | null }).round ?? 0));
+          for (let round = 0; round <= did + 20; round++) {
+            const ended = await as.endRound(round);
+            if (!ended.ok) throw new Error(ended.say);
+          }
+          return stored("versions").length;
         },
         /** A comment on `block`, which Exo leaves without an answer. */
         comment: async (block: string) => {
