@@ -98,6 +98,7 @@
         "demo/comments.ts",
         // Bundled by path for the demo's page (demo/editor-server.ts).
         "demo/drawn-page.ts",
+        "demo/page-changes.ts",
         "demo/steady-chromium.ts",
         "demo/surface.ts",
         "editor/blocks.ts",

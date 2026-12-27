@@ -14,6 +14,7 @@ What has moved here from the working prototype, `prototypes/pi-roam-page` at `48
 | the comments' box, rows, messages and receipt words | `editor/comments.tsx`, joined to the page by `demo/page-comments.tsx` | the same drives, drive 22 | none |
 | the page's colors and its styles for blocks and drawings | `editor/page.css`, for this page and the plugin's own | the pictures in `demo/baseline`, `test/surface-view.test.ts` | none |
 | the comments' 39 style rules | `editor/comments.css` | the pictures in `demo/baseline` | none |
+| when a change is finished and what is waited for: `base`, `moved`, `swept`, `settle`, `unfinished` and their waits | `editor/finished-changes.ts`, joined to the page by `demo/page-changes.ts` | `test/finished-changes.test.ts`, drives 01, 12, 23 and 25 | none |
 
 New here, with no original: `threads-store.ts`, `surface-threads.ts` and `editor/live-threads.ts` save the comments beside a live surface and tell them live. Proved by `test/comments.test.ts` and `demo/comments`. The page above still saves its own way.
 
@@ -30,6 +31,7 @@ The rule, proved by drives 23 and 25: every finished change of a line that has w
 - A drawing is never a blank line: without a caption it is told when moved or deleted, and counted by "Clear all but kept".
 - "Clear all but kept" is told to Exo, as one entry with the number of lines. So is its undo.
 - Undo and redo of a move are told.
+- A line whose words were deleted is not told while it is there and blank. Removing it, or new words in it, is.
 - A request that could not be sent goes back into its line.
 - A pause or resume by another person leaves no backlog, as one's own does.
 - The order under Removed no longer depends on chance: lines removed together keep their order. Before, those removed after a tick of the clock jumped to the top. Proved by drive 24.

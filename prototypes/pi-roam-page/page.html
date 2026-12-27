@@ -40,14 +40,16 @@ html{scroll-padding:64px 0 84px}body{margin:0}
 <div id="page" class="sheet"></div><div id="mark" hidden></div><div id="pc" aria-hidden="true" hidden><span></span></div><div id="ghost" hidden></div><div id="menu" role="menu" hidden></div><div id="orb"><div id="orbox" hidden><div class="top"><span id="orbwhat"></span><button type="button" id="orbpage">Whole page</button></div><div class="in"><textarea id="orbin" rows="1" maxlength="4000" aria-label="Ask Pi" placeholder="Ask or tell Pi anything"></textarea><button type="button" class="main" id="orbsend">Send</button></div></div><button type="button" id="orbgo" aria-expanded="false" aria-controls="orbox" aria-label="Ask Pi" title="Ask Pi (Cmd+J or Ctrl+J)">Pi</button></div><div id="gone" role="dialog" aria-label="Removed blocks" hidden></div>
 <script>
 const TYPES=[["text","Text"],["h1","Big heading"],["h2","Heading"],["bullet","Bullet"],["todo","To-do"],["time","Time and plan"],["amount","Number or amount"],["callout","Callout"],["divider","Divider"]];
-const LAY=new Set(["cols","col"]),AGAIN=new Set(["bullet","todo","time","amount"]),ASK=/(^|\s)@(pi|exo)\b[:,]?/i,DONE=2500,MID=6000,CUT=15000,OPEN=/([\s,:;(–—-]|\b(a|an|the|and|or|but|to|of|for|with|in|on|at|from|by|is|are|that|if|when|because|my|your|our))$/i;
+const LAY=new Set(["cols","col"]),AGAIN=new Set(["bullet","todo","time","amount"]),ASK=finishedChanges.ASK;
 const $=(i)=>document.getElementById(i),el=(t,c,x)=>{const e=document.createElement(t);if(c)e.className=c;if(x!==undefined)e.textContent=x;return e;};
 const button=(cls,text,label,run)=>{const b=el("button",cls,text);b.type="button";if(label)b.setAttribute("aria-label",label);b.onclick=run;return b;};
 const clone=(x)=>JSON.parse(JSON.stringify(x)),newId=()=>Date.now().toString(36)+Math.random().toString(36).slice(2,6),same=(a,b)=>JSON.stringify(a)===JSON.stringify(b);
 const content=(b)=>b&&[b.type,b.text||"",b.when||"",b.value??null,b.unit??"$",!!b.done,b.pri||""];
 const PRI={high:"High",medium:"Medium",low:"Low"},TAG=/(^|\s)!(high|medium|low)(?=\s|$)/i,rank=(b)=>({high:0,medium:1,low:3})[b.pri]??2;
 let S={},pend=new Map(),want=null,rendering=false,drag=null,stale=false,saveT=0,openT=null,undoS=[],redoS=[],menu=null,composing=false;
-let base={},moved=new Set(),swept=new Set(),fb=[],loopT=0,last=0,mid=false,note="";
+let fb=[],loopT=0,last=0,note="";
+// When a change is finished: plugins/roam-plugin-exosurface/editor/finished-changes.ts.
+const changes=finishedChanges.open({words:b=>words(b),order:B=>order(B)});
 const warn=(e)=>{note="That didn't work: "+(e&&e.message||e);status();};
 // The page is one tree of blocks: { type, text, parent, pos }, a "cols" block holding "col" blocks.
 function doc(){const B={};for(const k in S)if(k.startsWith("b:")&&S[k])B[k.slice(2)]=clone(S[k]);for(const [id,p] of pend)if(B[id])Object.assign(B[id],p);return B;}
@@ -67,8 +69,7 @@ function act(f,{mark=false,focus,typing=false,move,merged=false,sweep=false}={})
   if(!mark&&a&&b&&!same(content(a),content(b))){if(b.by==="pi"||b.pi?.kind==="added")b.touched=true;if(b.pi)settled(b);}if(!same(a,b)){was[id]=a?clone(a):null;now[id]=b;}}
  if(focus)want=focus;if(!Object.keys(now).length){render();return;}
  const top=undoS.at(-1);if(typing&&top&&top.typing&&same(Object.keys(top.now),Object.keys(now))&&Date.now()-top.at<4000){top.now=now;top.at=Date.now();}else undoS.push({was,now,typing,move,sweep,at:Date.now()});if(undoS.length>100)undoS.shift();redoS=[];
- if(!mark&&!S.paused){for(const id in now)if(!same(content(was[id]),content(now[id]))&&!(id in base))base[id]=was[id];if(move)moved.add(move);if(sweep)for(const id in now)if(!now[id])swept.add(id);}
- write(now,merged);if(!mark)touch(typing);}
+ if(!mark)touch(at=>changes.changed({at,before:doc(),after:now,typing,moved:move,cleared:sweep}));write(now,merged);}
 function write(now,merged=false){const g={},B=doc(),at=Date.now();for(const id in now){const b=S["b:"+id];if(now[id]){if(S["g:"+id])g[id]=null;continue;}
   // Removed blocks stay under Removed with their comments ("g:" + block): any with words of its own or comments.
   if(b&&!LAY.has(b.type)&&(threadsOf(id).length||(!merged&&b.type!=="ask"&&(b.text||"").trim())))g[id]={block:clone(b),at,root:B[topOf(B,id)]?.pos??b.pos};}
@@ -76,32 +77,23 @@ function write(now,merged=false){const g={},B=doc(),at=Date.now();for(const id i
  const plain=[...goneList().map(([id,x])=>[id,x.at]).filter(([id])=>!(id in g)),...Object.entries(g).filter(([,x])=>x).map(([id,x])=>[id,x.at])].filter(([id])=>!threadsOf(id).length).sort((a,b)=>b[1]-a[1]);for(const [id] of plain.slice(50))g[id]=null;
  const put_=(d,copy)=>{for(const id in now){if(now[id])d["b:"+id]=copy(now[id]);else delete d["b:"+id];}for(const id in g){if(g[id])d["g:"+id]=copy(g[id]);else delete d["g:"+id];}};
  S={...S};put_(S,x=>x);pi.state.change(d=>put_(d,clone)).catch(warn);render();}
-function back(from,to,a,b){flush();const s=from.pop();if(!s)return;const now={};for(const id in s[a]){const cur=S["b:"+id]||null;if(same(content(cur),content(s[b][id])))now[id]=s[a][id];if(!S.paused&&!(id in base))base[id]=cur?clone(cur):null;}if(!S.paused){if(s.move)moved.add(s.move);if(s.sweep)for(const id in now)swept.add(id);}to.push(s);const f=Object.keys(now).find(i=>now[i]&&!LAY.has(now[i].type));if(f)want={id:f,at:1e9};write(now);touch(false);}
+function back(from,to,a,b){flush();const s=from.pop();if(!s)return;const now={};for(const id in s[a]){const cur=S["b:"+id]||null;if(same(content(cur),content(s[b][id])))now[id]=s[a][id];}touch(at=>changes.changed({at,before:doc(),after:now,moved:s.move,cleared:s.sweep}));to.push(s);const f=Object.keys(now).find(i=>now[i]&&!LAY.has(now[i].type));if(f)want={id:f,at:1e9};write(now);}
 const undo=()=>back(undoS,redoS,"was","now"),redo=()=>back(redoS,undoS,"now","was");
 function flush(typing=false){clearTimeout(saveT);if(pend.size)act(()=>{},{typing});}
-function type_(id,p){pend.set(id,{...pend.get(id),...p});clearTimeout(saveT);saveT=setTimeout(()=>flush(true),500);touch(true);}
+function type_(id,p){pend.set(id,{...pend.get(id),...p});clearTimeout(saveT);saveT=setTimeout(()=>flush(true),500);touch(at=>changes.changed({at,before:{...doc(),[id]:S["b:"+id]},after:{[id]:{...S["b:"+id],...pend.get(id)}},typing:true}));}
 // The loop: after a finished change and a pause, one look at a time.
-function touch(m){last=Date.now();mid=m;clearTimeout(loopT);if(!S.paused)loopT=setTimeout(settle,m?MID:DONE);status();}
+function touch(tell){last=Date.now();tell(last);arm();}
+function arm(){clearTimeout(loopT);if(changes.due!==null)loopT=setTimeout(settle,Math.max(0,changes.due-Date.now()));status();}
 const looking=()=>S.looking&&Date.now()-S.looking.at<180000;
 const line=(b)=>b&&!LAY.has(b.type)&&((b.text||"").trim()||b.when||b.value)?[b.when,b.text,b.value!==undefined&&b.unit?money(b):b.value,b.type==="todo"?(b.done?"(done)":"(to do)"):"",b.pri?"("+b.pri+" priority)":""].filter(x=>x!==undefined&&x!==""&&x!==null).join(" "):"";
 function outline(){const B=doc(),out=[];const go=(p,where)=>{for(const id of kids(B,p)){const b=B[id];if(b.type==="cols")kids(B,id).forEach((c,i)=>go(c,"column "+(i+1)));else out.push({id,type:b.type,line:line(b),...(where?{where}:{}),...(b.keep?{keep:b.keep}:{}),...(light(b)?{pi:b.pi.kind}:{}),...(own(b)?{by:"pi"}:{})});}};go(null,"");return out;}
 // What a block says to Exo. Empty: a blank line, never told. A drawing is never blank.
 const words=(b)=>line(b)||(b?.type==="view"?"(drawing)":"");
-function settle(){clearTimeout(loopT);if(S.paused)return;if(composing||(menu&&!menu.slash)||drag){loopT=setTimeout(settle,1500);return;}
- const on=document.activeElement;if(mid&&on&&on.classList.contains("txt")&&on.textContent.trim()&&OPEN.test(on.textContent)){const left=CUT-(Date.now()-last);if(left>20){loopT=setTimeout(settle,left);return;}}flush(true);clearTimeout(loopT);
- if(looking()){loopT=setTimeout(settle,4000);return status();}
- const ch=[],later={},laterMoved=new Set();let cleared=0,restored=0;
- for(const id in base){if(unfinished(id)&&!swept.has(id)){later[id]=base[id];continue;}const o=base[id],b=S["b:"+id],a=words(o),n=words(b);
-  // A request went out as one already.
-  if(b&&b.type==="ask")continue;const turned=!!o&&!!b&&!!n&&o.type!==b.type;if(a===n&&!turned)continue;
-  // Clear all but kept, or its undo: one entry for all its lines.
-  if(swept.has(id)&&(!a||!n)){if(a)cleared++;else restored++;continue;}ch.push({block:id,was:a||null,now:n||null,...(turned?{turned:b.type}:{})});}
- for(const id of moved){if(unfinished(id)){laterMoved.add(id);continue;}const l=words(S["b:"+id]);if(l&&!ch.some(c=>c.block===id))ch.push({block:id,moved:l});}
- if(cleared)ch.push({did:"cleared all but kept",lines:cleared});if(restored)ch.push({did:"put back what was cleared",lines:restored});
- base=later;moved=laterMoved;swept=new Set();if(!ch.length)return status();const id=newId(),feedback=fb;fb=[];
+function settle(){const on=document.activeElement,ref=on?.classList.contains("txt")&&on.closest(".b")?.dataset.id;
+ const ch=changes.finished(Date.now(),doc(),{line:ref?{ref,words:on.textContent}:null,slash:!!menu?.slash,busy:composing||!!drag||(!!menu&&!menu.slash),looking:!!looking()});arm();if(!ch?.length)return;const id=newId(),feedback=fb;fb=[];
  S={...S,looking:{id,at:Date.now()}};status();pi.state.change(d=>{d.looking={id,at:Date.now()};d.looked="";readAt(d,(ch.find(c=>S["b:"+c.block])||{}).block);}).then(()=>pi.send({action:"changed",look:id,changes:ch,...(feedback.length?{feedback}:{}),page:outline()})).catch(e=>{pi.state.change(d=>{d.looking=null;}).catch(()=>{});warn(e);});}
 function status(){let t,c="on";if(note)t=note;else if(S.paused){t="Pi is paused. It still answers when you write @Pi.";}
- else if(looking())t="Pi is looking at your change…";else if(Object.keys(base).length||moved.size||pend.size)t="Waiting for you to finish…";else t=S.looked||"Pi can edit this page. A purple edge shows what it changed last.";
+ else if(looking())t="Pi is looking at your change…";else if(changes.waiting)t="Waiting for you to finish…";else t=S.looked||"Pi can edit this page. A purple edge shows what it changed last.";
  if(S.paused)c="";else if(looking())c="busy";if($("say").textContent!==t)$("say").textContent=t;$("dot").className=c;$("pause").textContent=S.paused?"Resume Pi":"Pause Pi";
  if(note)setTimeout(()=>{note="";status();},5000); const nw=fresh().reduce((t,id)=>t+unread(id),0);$("news").hidden=!nw;$("news").textContent=nw===1?"1 new reply":nw+" new replies";orb();cursor();}
 // Pi hands over whole texts; this page plays the writing back on its own, so it never holds Pi up.
@@ -189,11 +181,9 @@ function runOf(B,id){const l=kids(B,B[id].parent&&B[B[id].parent]?B[id].parent:n
 const sortRun=(id)=>act(B=>{const l=runOf(B,id),pos=l.map(x=>B[x].pos);l.map((x,i)=>[x,i]).sort((a,b)=>rank(B[a[0]])-rank(B[b[0]])||a[1]-b[1]).forEach(([x],i)=>{B[x].pos=pos[i];});});
 // Asking: a line that starts with @Pi is a question; @Pi inside a line is a comment on it.
 const asked=(text)=>text.slice(text.search(ASK)).replace(ASK,"").trim();
-// What the person is in, with a request or a pick from the block menu perhaps still to come.
-const unfinished=(id)=>{const t=doc()[id]?.text||"";return document.activeElement===nodes.get(id)?.p?.t&&(ASK.test(t)||/(^|\s)@(p|e|ex)?$/i.test(t)||!!menu?.slash);};
 function ask(id){const b=doc()[id];if(!b||b.type==="ask"||!ASK.test(b.text||""))return false;if(!asked(b.text))return false;const q=b.text.replace(ASK," ").replace(/\s+/g," ").trim();
- if(/^\s*@/.test(b.text)){act(B=>{B[id]={...B[id],type:"ask",text:q};},{mark:true});delete base[id];document.activeElement?.blur();pi.state.change(d=>readAt(d,id)).catch(warn);pi.send({action:"ask",block:id,text:q,page:outline()}).catch(e=>{act(B=>{if(B[id])B[id]={...B[id],type:"text",text:"@Pi "+q};},{mark:true});warn(e);});return true;}
- const i=b.text.search(ASK),keep=b.text.slice(0,i).trim(),said=asked(b.text);act(B=>{B[id].text=keep;},{mark:true});delete base[id];say(id,said).then(ok=>{if(!ok)act(B=>{if(B[id]&&B[id].text===keep)B[id].text=b.text;},{mark:true});});return true;}
+ if(/^\s*@/.test(b.text)){act(B=>{B[id]={...B[id],type:"ask",text:q};},{mark:true});changes.asked(id);document.activeElement?.blur();pi.state.change(d=>readAt(d,id)).catch(warn);pi.send({action:"ask",block:id,text:q,page:outline()}).catch(e=>{act(B=>{if(B[id])B[id]={...B[id],type:"text",text:"@Pi "+q};},{mark:true});warn(e);});return true;}
+ const i=b.text.search(ASK),keep=b.text.slice(0,i).trim(),said=asked(b.text);act(B=>{B[id].text=keep;},{mark:true});changes.asked(id);say(id,said).then(ok=>{if(!ok)act(B=>{if(B[id]&&B[id].text===keep)B[id].text=b.text;},{mark:true});});return true;}
 // Comments: each is a thread of its own on its block. A message's "t" is its thread's first message; "tr:" + thread is when it was resolved, and any later message opens it again.
 const threadsOf=(id)=>comments.threadsOf(S,me,id);
 const openOf=(id)=>threadsOf(id).filter(t=>!t.resolved),thread=(id)=>openOf(id).flatMap(t=>t.msgs);
@@ -248,9 +238,9 @@ function dress(id,e){const p=e.p,{ln,t,when,val,ck}=p,h=button("hd","⠿","Move 
  const tail=el("div","tail"),foot=el("div","foot");
  const cm=button("cm","","Comment",()=>{if(openT===id&&!thread(id).length){openT=null;render();return;}openT=id;render();card.in.focus();});cm.title="Comment";cm.innerHTML='<svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round" aria-hidden="true"><path d="M2.5 3h11v7.5H7.6L4.6 13v-2.5H2.5z"/></svg>';
  const rm=button("rm","×","Remove",()=>{flush();act(B=>takeBack(B,id),{mark:true});});ln.append(tail,rm,cm);e.prepend(h);e.append(foot);Object.assign(p,{h,tail,foot,cm,rm,sig:"",fsig:""});
- t.onpointerdown=t.onfocus=()=>finish(id);t.oninput=()=>input(id,t);t.onkeydown=(v)=>keys(v,id,t);t.onpaste=(v)=>paste(v,id,t);t.onblur=()=>{if(rendering||drag)return;setTimeout(()=>{if(document.activeElement===t||menu)return;tag(id);if(!ask(id))flush();if(mid||id in base)touch(false);},0);};
+ t.onpointerdown=t.onfocus=()=>finish(id);t.oninput=()=>input(id,t);t.onkeydown=(v)=>keys(v,id,t);t.onpaste=(v)=>paste(v,id,t);t.onblur=()=>{if(rendering||drag)return;setTimeout(()=>{if(document.activeElement===t||menu)return;tag(id);if(!ask(id))flush();const due=changes.due,at=Date.now();changes.left(at,id);if(changes.due!==due){last=at;arm();}},0);};
  ck.onchange=()=>act(B=>{B[id].done=ck.checked;});
- for(const [i,f] of [[when,(B,v)=>{const w=timeOf(v);if(v&&!w){note="Use a time like 14:00 or 2pm.";return;}B[id].when=w||"";}],[val,(B,v)=>{const n=readNum(v,B[id].unit);if(!n){note="Use a number, like 50 or 30 pages.";return;}B[id].value=n.value;if(n.unit===undefined||n.unit==="$")delete B[id].unit;else B[id].unit=n.unit;}]]){i.oninput=()=>{i.dirty=true;touch(true);};i.onblur=()=>{if(rendering||!i.dirty)return;i.dirty=false;const v=i.value.trim();setTimeout(()=>act(B=>{if(B[id])f(B,v);}),0);};i.onkeydown=(v)=>{if(v.key==="Enter"&&!v.isComposing){v.preventDefault();setCaret(t,1e9);}else if(v.key==="Escape"){i.dirty=false;render();}};}}
+ for(const [i,f] of [[when,(B,v)=>{const w=timeOf(v);if(v&&!w){note="Use a time like 14:00 or 2pm.";return;}B[id].when=w||"";}],[val,(B,v)=>{const n=readNum(v,B[id].unit);if(!n){note="Use a number, like 50 or 30 pages.";return;}B[id].value=n.value;if(n.unit===undefined||n.unit==="$")delete B[id].unit;else B[id].unit=n.unit;}]]){i.oninput=()=>{i.dirty=true;touch(at=>changes.typing(at));};i.onblur=()=>{if(rendering||!i.dirty)return;i.dirty=false;const v=i.value.trim();setTimeout(()=>act(B=>{if(B[id])f(B,v);}),0);};i.onkeydown=(v)=>{if(v.key==="Enter"&&!v.isComposing){v.preventDefault();setCaret(t,1e9);}else if(v.key==="Escape"){i.dirty=false;render();}};}}
 function timeOf(v){const m=/^(\d{1,2})(?::?(\d{2}))?\s*(am|pm)?$/i.exec(v);if(!m)return null;let h=+m[1];const n=+(m[2]||0),a=(m[3]||"").toLowerCase();if(a==="pm"&&h<12)h+=12;if(a==="am"&&h===12)h=0;return h>23||n>59?null:String(h).padStart(2,"0")+":"+String(n).padStart(2,"0");}
 // A number's unit: "$" in front unless it has another, written after it ("30 pages", "45 min", "80%", or none).
 const num=(v)=>Number.isInteger(v)?String(v):v.toFixed(2),money=(b)=>{const v=b.value||0,u=b.unit??"$";return u==="$"?"$"+num(v):u==="%"?num(v)+"%":u?num(v)+" "+u:num(v);};
@@ -309,7 +299,7 @@ function step(id,d){act(B=>{const p=B[id].parent&&B[B[id].parent]?B[id].parent:n
 function openMenu(items,rect,opt={}){menu={items,at:0,...opt};const m=$("menu");m.replaceChildren();if(opt.title)m.append(el("div","dim",opt.title));menu.els=items.map(([t,run],i)=>{const b=button("",t,"",()=>{closeMenu();run();});b.setAttribute("role","menuitem");b.tabIndex=-1;b.onpointerdown=(e)=>e.preventDefault();b.onpointermove=()=>{menu&&at(i);};m.append(b);return b;});m.hidden=false;
  m.style.left=Math.max(6,Math.min(rect.left,innerWidth-240))+scrollX+"px";const h=m.offsetHeight;m.style.top=(rect.bottom+h+8>innerHeight&&rect.top>h?rect.top-h-4:rect.bottom+4)+scrollY+"px";at(0);if(!opt.slash)menu.els[0]?.focus();}
 function at(i){menu.at=(i+menu.els.length)%menu.els.length;menu.els.forEach((b,j)=>b.classList.toggle("at",j===menu.at));if(!menu.slash)menu.els[menu.at].focus({preventScroll:true});menu.els[menu.at].scrollIntoView({block:"nearest"});}
-function closeMenu(){if(!menu)return;const f=menu.from;if(menu.slash)touch(true);menu=null;$("menu").hidden=true;if(f){f.setAttribute("aria-expanded","false");if($("menu").contains(document.activeElement))f.focus({preventScroll:true});}}
+function closeMenu(){if(!menu)return;const f=menu.from;if(menu.slash)touch(at=>changes.typing(at));menu=null;$("menu").hidden=true;if(f){f.setAttribute("aria-expanded","false");if($("menu").contains(document.activeElement))f.focus({preventScroll:true});}}
 function menuKeys(e){if(!menu)return false;if(e.key==="ArrowDown")at(menu.at+1);else if(e.key==="ArrowUp")at(menu.at-1);else if(e.key==="Enter")menu.els[menu.at].click();else if(e.key==="Escape")closeMenu();else return false;e.preventDefault();e.stopPropagation();return true;}
 $("menu").onkeydown=(e)=>{if(!menuKeys(e)&&e.key==="Tab")closeMenu();};
 function slash(id,t,q){const l=TYPES.filter(([k,n])=>(n+" "+k).toLowerCase().includes(q.toLowerCase()));if(!l.length)return closeMenu();openMenu(l.map(([k,n])=>[n,()=>{if(k==="divider"){const x=newId();act(B=>{B[id].text="";turn(B,id,k);B[x]={type:"text",text:"",...after(B,id)};},{focus:{id:x}});}else act(B=>{B[id].text="";turn(B,id,k);},{focus:k==="time"?{id,part:"when"}:{id}});}]),t.getBoundingClientRect(),{slash:true});}
@@ -334,9 +324,9 @@ $("page").onclick=(e)=>{const c=e.target;if(c!==$("page")&&!c.classList.contains
 addEventListener("compositionstart",()=>{composing=true;});addEventListener("compositionend",()=>{composing=false;});
 addEventListener("keydown",(e)=>{if((e.metaKey||e.ctrlKey)&&e.key.toLowerCase()==="z"&&!e.defaultPrevented&&!/INPUT/.test(document.activeElement?.tagName||"")){e.preventDefault();e.shiftKey?redo():undo();}});
 $("fresh").onclick=()=>{flush();act(B=>{for(const id of Object.keys(B))if(!B[id].keep&&!LAY.has(B[id].type))delete B[id];},{sweep:true});note="Cleared everything that isn't kept. Press Cmd+Z or Ctrl+Z to bring it back.";status();};
-$("pause").onclick=()=>{const v=!S.paused;base={};moved.clear();swept.clear();pi.state.change(d=>{d.paused=v;}).catch(warn);};
+$("pause").onclick=()=>{const v=!S.paused;changes.pause(!!S.paused);pi.state.change(d=>{d.paused=v;}).catch(warn);};
 if(pi.presence)pi.presence.watch((people)=>{const p=people.find(x=>x.me);if(!p||!p.person||p.person===me)return;me=p.person;myName=p.name||"";pi.state.get().then(s=>{if(s["in:"+me]===undefined)return pi.state.change(d=>{d["in:"+me]=Date.now();});}).catch(warn);sinceOf=null;render();});
 // A page nobody has used yet starts with a title and one line, the cursor in the title. Fixed ids: two people opening it at once make one start.
 function begin(s){if(s.begun||Object.keys(s).some(k=>/^[bg]:/.test(k)&&s[k]))return;want={id:"title"};pi.state.change(d=>{if(d.begun||Object.keys(d).some(k=>/^[bg]:/.test(k)&&d[k]))return;d.begun=true;d["b:title"]={type:"h1",text:"",parent:null,pos:0};d["b:first"]={type:"text",text:"",parent:null,pos:1024};}).catch(warn);}
-pi.state.watch((s)=>{const prev=S;S=s;if(!prev.paused!==!s.paused){base={};moved.clear();swept.clear();}arrive(prev,s);hear(prev,s);render();autoOpen();begin(s);});
+pi.state.watch((s)=>{const prev=S;S=s;if(!prev.paused!==!s.paused)changes.pause(!!s.paused);arrive(prev,s);hear(prev,s);render();autoOpen();begin(s);});
 </script></body></html>

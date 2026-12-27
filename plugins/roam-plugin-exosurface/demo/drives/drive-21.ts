@@ -27,8 +27,8 @@ export const drive21: Drive = {
     await p.click(button("Put back: 12:30 Lunch by the river"));
     const lines = await p.lines("g1");
     p.ok("put back in place", lines[2] === "12:30 Lunch by the river" && (await rows()).length === 0, lines);
-    await p.ev("settle()");
-    await sleep(100);
+    // Longer than the pause after a finished change (2.5 s).
+    await sleep(3300);
     const told = (await p.state()).sent.at(-1);
     p.ok("Pi is told", told?.feedback?.[0]?.change === "removed" && !told.feedback[0].accepted, told);
     await p.calm();
