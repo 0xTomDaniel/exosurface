@@ -54,7 +54,11 @@ export function openLivePage({ box, pressed, wanted, ask }: LivePageOptions): Li
   /** Lines and fields take letters once their text is open. */
   const allow = () => {
     drawing.allow({ line: (ref) => mayType && typings.has(keyOf(ref, "")), values: false });
-    for (const [ref, field] of fields) field.readOnly = !mayType || !typings.has(keyOf(ref, "value"));
+    for (const [ref, field] of fields) {
+      // No caret before its text is open: letters typed then would go nowhere.
+      field.disabled = !typings.has(keyOf(ref, "value"));
+      field.readOnly = !mayType;
+    }
   };
   /** Joins an open text to what it is typed in, once both are there. */
   const join = (ref: Ref, slot: string) => {

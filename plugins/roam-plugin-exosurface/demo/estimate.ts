@@ -345,7 +345,7 @@ export async function openEstimate(colorScheme: "light" | "dark" = "light", scri
       fill: (label, text) => wait(`the field "${label}"`, async () => {
         const field = `person.field(${JSON.stringify(label)})`;
         // It takes letters once its text is open.
-        await opened.browser.wait(`${field}?.readOnly === false`);
+        await opened.browser.wait(`${field}?.disabled === false && !${field}.readOnly`);
         await opened.browser.evaluate(`${field}.focus()`);
         for (const type of ["rawKeyDown", "keyUp"])
           await opened.browser.call("Input.dispatchKeyEvent", { type, key: "End", code: "End", windowsVirtualKeyCode: 35 });

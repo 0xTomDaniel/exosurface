@@ -93,7 +93,7 @@ class PageChanges {
       if (was === undefined || (was?.words === words && !("turned" in turned))) moves.push({ block, moved: words });
       else if (this.#cleared.has(block) && !words) cleared++;
       else if (this.#cleared.has(block) && !was?.words) restored++;
-      else told.push({ block, was: was?.words || null, now: words || null, ...turned });
+      else told.push({ block, was: (was?.words ?? "") || null, now: words || null, ...turned });
       this.#was.delete(block);
     }
     told.push(...moves);
