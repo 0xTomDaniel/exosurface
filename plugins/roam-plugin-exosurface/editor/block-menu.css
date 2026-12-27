@@ -1,0 +1,14 @@
+/* A block's handle, beside its line, and the menu it opens. */
+@scope (.exo-editor){
+.hd{position:absolute;left:-26px;top:3px;width:22px;height:24px;padding:0;border:0;background:none;color:var(--dim);opacity:0;cursor:grab;touch-action:none;display:grid;place-items:center;font-size:15px;line-height:1}
+.b:hover>.hd,.b:focus-within>.hd,.hd:focus-visible,.hd[aria-expanded=true]{opacity:1}
+.hd:hover{background:var(--soft)}
+.b[data-type=h1]>.hd{top:9px}
+.b[data-type=h2]>.hd{top:5px}
+@media (hover:none){.hd{opacity:.6}}
+.menu{position:fixed;inset:auto;margin:0;width:230px;max-height:330px;overflow:auto;padding:5px;color:var(--fg);background:var(--bg);border:1px solid var(--line);border-radius:9px;box-shadow:0 8px 28px #0004}
+.menu:popover-open{display:grid}
+.menu button{text-align:left;border:0;background:none;padding:6px 9px;font-size:14px}
+.menu button.at,.menu button:hover{background:var(--soft)}
+.menu .dim{padding:5px 9px 2px}
+}

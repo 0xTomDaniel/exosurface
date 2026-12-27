@@ -9,6 +9,8 @@ import { saidOf } from "./looking.ts";
 import { steady } from "./steady.ts";
 import { type Live, type News, SurfaceCopy } from "./surface-copy.ts";
 import { type DrawingOptions, openDrawing, type SurfaceDrawing } from "./surface-drawing.tsx";
+import { openHandles } from "./moving-handles.ts";
+import { toldOf } from "./moving-items.ts";
 import type { SurfaceBlock } from "./surface-page.ts";
 import { editOf, fieldAt, lineAt, type SharedText, typeIn, type Typing, writeField } from "./typed.ts";
 import { followControls, type NotRead, type ValueEdit, valueEdits } from "./values.ts";
@@ -229,6 +231,8 @@ export function openLivePage({ box, pressed, diagram, wanted, changed, ask, behi
     framed: (ref, frame) => {
       sight.observe(frame);
       comments.framed(ref, frame);
+      // Not those of the lines inside a card, a toggle or a choice, which stand in no place of the page's own.
+      if (drawing.frames.get(ref) === frame) handles.framed(ref, frame);
       if (frame.p) followControls(frame.p, { set: (said) => { set(ref, said); }, redraw: () => { show(); }, done: () => { putCaret(ref, Infinity); } });
     },
     hint: "Write, or press / for blocks",
@@ -397,6 +401,18 @@ export function openLivePage({ box, pressed, diagram, wanted, changed, ask, behi
     getSelection()?.collapse(line.firstChild ?? line, Math.min(at, line.textContent.length));
     line.scrollIntoView({ block: "nearest" });
   };
+  const handles = openHandles({
+    box, words, newRef, blocks: () => shown, mayChange: () => mayType, signal: life.signal,
+    act: (edits, caret) => {
+      const isDone = byPerson(toldOf(shown, edits), () => {
+        const sent = did(edits);
+        show();
+        return sent;
+      });
+      if (!isDone) return;
+      if (caret !== undefined) putCaret(caret, 0);
+    },
+  });
   /** Does what the rules (writing.ts) say of a key, a pick or a paste; false: nothing. */
   const press = (what: Act, selection: Selection): boolean => {
     const blocks = draft === undefined ? shown : [...shown, draftBlock(draft)];
@@ -588,6 +604,7 @@ export function openLivePage({ box, pressed, diagram, wanted, changed, ask, behi
     for (const key of typings.keys()) if (!there.has(key.slice(0, key.indexOf(" ")))) part(key);
     // Removed before its text was open. When it comes back it is a line like any other.
     for (const [ref, { saved }] of early) if (saved !== undefined && saved <= copy.revision && !copy.block(ref)) giveUp(ref, "gone");
+    handles.drawing();
     draws(() => { drawing.show(now, comments.beside(now)); });
     for (const ref of early.keys()) {
       join(ref, "");
