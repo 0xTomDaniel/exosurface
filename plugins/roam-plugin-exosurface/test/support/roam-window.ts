@@ -231,6 +231,12 @@ export class RoamWindow {
     return this.read();
   }
 
+  /** What the window shows once New surface can be pressed again: the press before was answered, whatever Exo says of it. */
+  async answered(): Promise<Shown> {
+    await this.#shows(`document.querySelector("[data-exo-new-surface]")?.disabled === false`);
+    return this.read();
+  }
+
   /** Waits for `expression`; ends at once, with Pi Roam's reason, when the page did not load the plugin. */
   async #shows(expression: string): Promise<void> {
     const failed = `document.body?.innerText.includes("plugin failed") === true`;

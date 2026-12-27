@@ -22,7 +22,7 @@ If a Home is archived or removed, Exo says so and makes no other. An archived on
 
 A person's Home is made once: a new opening waits for the one before it, and a recorded Home is never replaced. Should two openings overlap all the same (Pi Roam waits at most 30 seconds for the one before), both end at one Home, but an ordinary surface named Home, or an empty place, can be left over. Exo never removes it.
 
-New surface makes a session named New surface in the person's own place, as that person, with their session defaults; Pi Roam decides whether they may. Refused, they stay where they are and read why. A making that stopped anywhere goes on with the same session at the next press, also after a reload or a start of the server, until a window has shown it. Someone who went to another surface while it was made is not pulled back: the new one is in the sidebar. A half-made one that was renamed, archived or removed before that press is left alone, and the press makes another.
+New surface makes a session named New surface in the person's own place, as that person, with their session defaults; Pi Roam decides whether they may. Refused, they stay where they are and read why. A making that stopped anywhere goes on with the same session at the next press, also after a reload or a start of the server, until a window has shown it. Someone who went to another surface while it was made is not pulled back: the new one is in the sidebar. A half-made one that was renamed, archived or removed before that press is left alone, and the press makes another. Home is still a placeholder nobody can write on: shown of a refusal is that Home stays the same mounted page, not that words written there survive.
 
 ## The surface of a session
 

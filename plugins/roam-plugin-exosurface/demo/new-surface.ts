@@ -5,6 +5,7 @@ import assert from "node:assert/strict";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { setTimeout as sleep } from "node:timers/promises";
 import { BACKGROUND_CONTEXT as context, type SessionId, type WorkspaceId } from "@earendil-works/pi-roam/v1";
 import { owner, type PagePerson, person, type TestServer, thingsStore } from "@earendil-works/pi-roam/v1/testing";
 import { childrenOf, copyStoppingBefore, makeSession, placeAndSession, RoamWindow, setOwnRole, setStartApp, type Shown, startRoam, type StoppingCopy } from "../test/support/roam-window.ts";
@@ -69,7 +70,9 @@ async function refused(stage: Stage): Promise<void> {
   await setOwnRole(things, place, nia, "viewer");
   await window.newSurface();
   await check("Home stays in view, still the same mounted page, and the reason is shown", async () => {
-    const now = await window.problem();
+    await window.answered();
+    await sleep(1_000); // a page that leaves Home on the answer has left it by then
+    const now = await window.read();
     assert.equal(now.problem, "Exo could not make a new surface. Pi Roam does not let you make surfaces in your place.");
     assert.deepEqual({ ...now, problem: null }, shown);
     assert.ok(await window.browser.evaluate<boolean>(`document.querySelector("[data-exo-surface]") === window.exoHomeShown`), "Home was mounted again");
@@ -100,6 +103,7 @@ async function refused(stage: Stage): Promise<void> {
     return later.listing("Home", "New surface");
   });
   assert.deepEqual(again.errors, [], "Pi Roam reported no error");
+  console.log("NOT SHOWN: words written on Home surviving the refusal. Home is a placeholder here and nobody can write on it yet; what is shown is that Home stays the same mounted page.");
   console.log("roam-home#acceptance-refused: ok");
 }
 
