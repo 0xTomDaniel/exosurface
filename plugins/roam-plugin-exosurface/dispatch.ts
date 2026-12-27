@@ -85,7 +85,7 @@ export type Failed = "broke" | "undelivered" | "noAccess" | "notStarted";
 const became = {
   /** Exo began the turn that answers it. */
   begun: bool(),
-  /** Exo changed the surface and named this act for it: the one Exo said, else its turn's first (acts.ts). */
+  /** Exo changed the surface and named this act for it: the one Exo said, else its turn's first open one (acts.ts). */
   changed: bool(),
   endedAt: opt(EpochMs),
   end: opt(str<End>()),
@@ -238,13 +238,26 @@ export function dispatchesOf(self: RowStore) {
       if (row.place < place && row.acceptedAt !== undefined && (row.begun || row.endedAt !== undefined)) return row.end === "broke";
     return false;
   };
+  /** The acts told as failed that Pi Roam still has waiting, as far as the rows tell: it has no way to take them out, and gives them to Exo in one turn with `row`. */
+  const overBefore = async (tx: Tx, { session, place }: Dispatch): Promise<CauseId[]> => {
+    const over: CauseId[] = [];
+    const before = query(Dispatches).where((row) => eq(row.session, session)).orderBy((row) => row.place, "desc");
+    for await (const row of tx.rows(rows, before)) {
+      if (row.place >= place || row.acceptedAt === undefined) continue;
+      if (row.begun || (row.end !== undefined && row.end !== "broke")) break; // Exo had this one, and so each before it.
+      if (row.end !== undefined) over.unshift(row.cause);
+    }
+    return over;
+  };
   const sending = self.job(Sending, {
     run: async ({ session }, ctx) => {
       for (;;) {
         const row = await self.tx((tx) => firstWaiting(tx, session), ctx);
         if (!row) return {};
         const isBehind = await self.tx((tx) => isBehindBroken(tx, row), ctx);
-        const passed = await unlessDying(runtime.value, session, (own) => passOn(runtime.value, row, isBehind, own), ctx);
+        const over = await self.tx((tx) => overBefore(tx, row), ctx);
+        const asked = over.length === 0 ? row : { ...row, text: withData(row.text, "surface-over", { acts: over, say: OVER }) };
+        const passed = await unlessDying(runtime.value, session, (own) => passOn(runtime.value, asked, isBehind, own), ctx);
         if (passed.dropped === undefined) await firstWords(row, ctx);
         await self.tx(async (tx) => {
           tx.update(rows, { session, cause: row.cause }, { waiting: false, ...passed });
@@ -309,6 +322,8 @@ export function dispatchesOf(self: RowStore) {
     goOn: async (tx: Tx, session: SessionId): Promise<void> => {
       if ((await accepted(tx, session)).length > 0) tx.start(watching, { session }, { key: session });
     },
+    /** The first of a turn's acts that is not over: a change that names none is for it. */
+    firstOpen: async (tx: Tx, session: SessionId, causes: readonly CauseId[]): Promise<CauseId | undefined> => (await openOf(tx, session, causes))[0]?.cause,
     /** Refuses what Exo does for an act that is over, in the save that would keep it: a turn whose worker died at every start may be taken up again after its act was told as failed and tried again. */
     stillOn: async (tx: Tx, session: SessionId, cause: CauseId): Promise<void> => {
       if ((await tx.get(rows, { session, cause }))?.endedAt !== undefined) throw invalid("args", "Nothing was changed: this turn is over. End it now, without any words.");
@@ -325,7 +340,9 @@ export function dispatchesOf(self: RowStore) {
       const first = how === "ended" ? Math.min(...acts.map(({ place }) => place)) : 0;
       const left = (await listed(tx, session)).filter(({ waiting, endedAt, cause, place }) => !waiting && endedAt === undefined && place < first && !causes.includes(cause));
       if (left.length > 0) await end(tx, session, left, () => "broke");
-      const restOf = ({ changed }: Dispatch): End => (how !== "ended" ? how : changed ? "done" : "nothingToAdd");
+      // Beside an act that was over, a turn that changed nothing may have been refused its changes: the person hears so and can try again.
+      const isRefused = acts.length < causes.length && !acts.some(({ changed }) => changed);
+      const restOf = ({ changed }: Dispatch): End => (how !== "ended" ? how : changed ? "done" : isRefused ? "broke" : "nothingToAdd");
       const ends = new Map<CauseId, End>();
       for (const act of acts) {
         const answer = await answerTo(act);
@@ -414,6 +431,9 @@ async function passOn(
 async function takeBack({ host }: Pick<ServerRuntime, "host">, session: SessionId, again: { cause: CauseId; acts: Repeated[] }, context: Context): Promise<void> {
   await host.root(async (root) => { await (await root.get(ExoConversation, { session })).askedAgain(again, root); }, context);
 }
+
+/** What Exo is told of the acts in its turn that were told as failed before it got them. */
+const OVER = "These acts are over: the person was told that they failed. Do nothing for them, even where they stand in this turn. Answer only the others.";
 
 /** Asks the session for the act's one turn, as the person who made it; a finished change is no message of theirs, so the plugin sends it. Asked again with the same row, it starts no other. */
 async function start(

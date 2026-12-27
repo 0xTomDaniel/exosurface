@@ -80,7 +80,7 @@ export const threadWritten = (before: readonly Message[], others: readonly Messa
 });
 
 const REVISION = "`revision` is the one your turn started with or your last read, search or change answered, 0 on an empty surface.";
-const ANSWERS = "`answers`: with several acts in your turn, the `act` in the `surface-act` of the one this is for; the first when left out.";
+const ANSWERS = "`answers`: with several acts in your turn, the `act` in the `surface-act` of the one this is for; the first that is not over when left out.";
 const REFUSED = "One that is kept, gone or changed by someone since is refused, and then nothing is changed.";
 /** What Exo is told of each tool. */
 export const SAYS = {
