@@ -257,10 +257,12 @@ function nearest(on: Places, {parent, before}: Place, revision: number, later: r
 export function undo(on: Places, act: OperationRow, later: readonly OperationRow[]): {changed: Entry[]; counting: OperationRow[]} {
   const counting = standing(later), changed = takingBack(on, act, counting);
   const back = changed.flatMap(({ref, place, was, how}) => place === 'moved' || place === 'removed' ? [{ref, place, was, how}] : []);
-  const taken = new Map<Ref, Ref[]>(), returning = new Set(back.map(({ref}) => ref));
-  // The deepest first, so a block that goes back by itself is not carried with the one above it.
-  for (const ref of [...on.order].reverse()) if (returning.has(ref)) taken.set(ref, on.takeUp(ref));
-  for (const {ref, how} of changed.filter(({place}) => place === 'made').reverse()) {
+  const taken = new Map<Ref, Ref[]>(), returning = new Set(back.map(({ref}) => ref)), going = new Map(changed.flatMap(({ref, place, how}) => place === 'made' ? [[ref, how]] : []));
+  // The deepest first, so a block that goes back by itself, or goes, is not carried with the one above it.
+  for (const ref of [...on.order].reverse()) {
+    if (returning.has(ref)) taken.set(ref, on.takeUp(ref));
+    const how = going.get(ref);
+    if (how === undefined) continue;
     const made = on.block(ref), [, held] = on.whole(ref);
     const isColumn = made.parent !== null && isColumns(on.block(made.parent));
     // Someone may have put a block in these columns since, or given one a title: closeColumns decides what stays.
