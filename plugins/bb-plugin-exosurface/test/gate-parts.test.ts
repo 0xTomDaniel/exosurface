@@ -78,7 +78,7 @@ void test('gate-parts: an unknown part is refused, the known ones named, and not
   }
 });
 
-void test('gate-parts: the workflow job `check` waits for every other job and passes only when each succeeded', () => {
+void test('gate-parts: the workflow job `check` waits for every other job and passes only when each succeeded, or an earlier run was taken', t => {
   const { jobs } = z.object({ jobs: z.record(z.string(), z.object({
     if: z.string().optional(), needs: z.union([z.string(), z.array(z.string())]).optional(), steps: z.array(z.object({ run: z.string().optional() })),
   })) }).parse(parse(readFileSync(join(repo, '.github/workflows/ci.yml'), 'utf8')));
@@ -86,8 +86,30 @@ void test('gate-parts: the workflow job `check` waits for every other job and pa
   assert.ok(check);
   assert.equal(check.if, 'always()');
   assert.deepEqual([check.needs ?? []].flat().sort(), Object.keys(others).sort());
-  const verdict = (results: string) => spawnSync('bash', ['-e', '-c', check.steps.map((step) => step.run ?? '').join('\n')], { env: { ...process.env, RESULTS: results } }).status;
-  assert.equal(verdict('success success success'), 0);
-  assert.notEqual(verdict(''), 0, 'no results');
-  for (const result of ['failure', 'cancelled', 'skipped']) assert.notEqual(verdict(`success ${result} success`), 0, result);
+  const home = mkdtempSync(join(tmpdir(), 'gate-verdict-'));
+  t.after(() => { rmSync(home, { recursive: true, force: true }); });
+  const output = join(home, 'output');
+  const green = Object.fromEntries(Object.keys(others).map((name) => [name, 'success']));
+  /** The verdict on these results and `parts` outputs, and the record it leaves. */
+  const verdict = (results: Record<string, string>, outputs: Record<string, string> = {}) => {
+    writeFileSync(output, '');
+    const needs = Object.fromEntries(Object.entries(results).map(([name, result]) => [name, { result, outputs: name === 'parts' ? outputs : {} }]));
+    const { status } = spawnSync('bash', ['-e', '-c', check.steps.map((step) => step.run ?? '').join('\n')], { env: { ...process.env, NEEDS: JSON.stringify(needs), GITHUB_OUTPUT: output, RUNNER_TEMP: home } });
+    return { green: status === 0, record: /^record=(.+)$/mu.exec(readFileSync(output, 'utf8'))?.[1] };
+  };
+  const record = 'tested-content-x';
+  assert.deepEqual(verdict(green, { record }), { green: true, record });
+  assert.equal(verdict({}).green, false, 'no results');
+  const bad = ['failure', 'cancelled', 'skipped'];
+  for (const name of Object.keys(others)) for (const result of bad) {
+    assert.deepEqual(verdict({ ...green, [name]: result }, { record }), { green: false, record: undefined }, `${name} ${result}`);
+  }
+  assert.equal(verdict({ ...green, gate: 'skipped', packaging: 'skipped' }, { taken: '' }).green, false, 'skipped, none taken');
+
+  const short: Record<string, string> = { ...green, gate: 'skipped', packaging: 'skipped' };
+  const taken = 'https://github.com/owner/exo/actions/runs/7';
+  assert.deepEqual(verdict(short, { taken, record }), { green: true, record: undefined }, 'a short run records nothing');
+  for (const name of Object.keys(others)) for (const result of bad.filter((one) => one !== short[name])) {
+    assert.equal(verdict({ ...short, [name]: result }, { taken }).green, false, `short, ${name} ${result}`);
+  }
 });
