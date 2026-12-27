@@ -1,6 +1,7 @@
 // The Exo surface of a session, as every host sees it. The session's id is the surface's id. Data only.
 import {
   arr,
+  bool,
   int,
   method,
   num,
@@ -54,6 +55,30 @@ export const Surface = surfacesPlugin.remote("surface", {
     read: method(PageRead, Told),
     update: method(PageUpdate, Told),
   },
+});
+
+/**
+ * One page's place on a surface: opening it is the claim, answered with it. The newest page of a browser has the surface and
+ * the one before loses it for good; a page that opens this again under its id, as after a lost connection, changes nothing.
+ */
+export const SurfacePlace = surfacesPlugin.remote("surface-place", {
+  version: 1,
+  params: {
+    session: SessionId,
+    /** The browser's own id, kept on the device; one fixed id for all that can keep nothing. */
+    browser: str({ min: 1, max: 200 }),
+    /** New each time the page is loaded or brought back. */
+    page: str({ min: 1, max: 200 }),
+  },
+  hostAddress: () => Server(),
+  admission: obj({}),
+  state: {
+    /** Whether this page has the surface; null while its claim is not answered. */
+    open: nullable(bool()),
+    /** The pages of this person and browser that lost the surface, oldest first; null while the claim is not answered. */
+    lost: nullable(arr(str())),
+  },
+  methods: {},
 });
 
 /** Exo's page tools, each switchable in a place's settings. */

@@ -5,7 +5,9 @@ import { serveToolSwitches } from "@earendil-works/pi-roam/v1/server/harness";
 import { assertMay, may } from "./access.ts";
 import { SURFACE_TOOLS, Surface, SurfaceToolsKind } from "./contract.ts";
 import { dispatchesOf, serveDispatch } from "./dispatch.ts";
+import { openPagesOf } from "./open-page.ts";
 import { surfacesPlugin } from "./plugin.ts";
+import { servePlace } from "./surface-place.ts";
 import { serveSurfaces } from "./surfaces.ts";
 import { serveStore, shownPages, SurfaceStore } from "./store.ts";
 
@@ -15,7 +17,11 @@ export default defineFacet((host) => {
   serveToolSwitches(host, SurfaceToolsKind, SURFACE_TOOLS, ToolSwitches);
   serveStore(host);
   serveDispatch(host);
-  serveSurfaces(host, dispatchesOf);
+  const surfaces = serveSurfaces(host, (self) => {
+    const pages = openPagesOf(self);
+    return { dispatches: dispatchesOf(self), pages, live: pages.live };
+  });
+  servePlace(host, surfaces);
   host.serve(
     Surface,
     ({ session }, caller, _admitted, self) => {
