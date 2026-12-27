@@ -20,6 +20,8 @@ export interface Looking {
   changed(change: Omit<Change, "at">): void;
   /** What an act that Exo hears of anyway, such as a press, brings along: no look is asked for it later. */
   takeAlong(): readonly Ref[];
+  /** That act did not reach Exo: these go with the next look. */
+  notTold(finished: readonly Ref[]): void;
   close(): void;
 }
 
@@ -80,6 +82,10 @@ export function openLooking({ box, lines, look, waits }: LookingOptions): Lookin
       const finished = changes.takeAlong(lines, hereIn(box, composing, exo.looking));
       arm();
       return finished;
+    },
+    notTold(finished) {
+      changes.notTold(Date.now(), finished, lines);
+      arm();
     },
     close() {
       life.abort();

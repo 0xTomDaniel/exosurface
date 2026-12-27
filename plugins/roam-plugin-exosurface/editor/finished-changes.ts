@@ -56,6 +56,8 @@ const CUT = 15_000;
 /** Asked again after this long: with a menu, a drag or a word open; with a look on its way. */
 const BUSY = 1500;
 const LOOKING = 4000;
+/** What a block said that an act was to tell and did not: unlike anything it says now. */
+const NOT_TOLD: Said = { kind: "not told", words: "?" };
 /** A sentence that goes on. */
 const OPEN = /([\s,:;(\u2013\u2014-]|\b(a|an|the|and|or|but|to|of|for|with|in|on|at|from|by|is|are|that|if|when|because|my|your|our))$/i;
 /** The start of a request. */
@@ -141,6 +143,15 @@ export class FinishedChanges {
       this.#moved.delete(ref);
     }
     return named.size === 0 ? [] : this.#withGone(now.order(), named).filter((ref) => named.has(ref));
+  }
+
+  /** The act that took these along did not reach Exo: they go with the next look. */
+  notTold(at: Time, refs: readonly Ref[], now: Lines): void {
+    if (this.#paused || refs.length === 0) return;
+    const order = this.#withGone(now.order());
+    this.#order = [...order, ...refs.filter((ref) => !order.includes(ref))];
+    for (const ref of refs) this.#before.set(ref, NOT_TOLD);
+    this.#wait(at, false);
   }
 
   #wait(at: Time, typing: boolean): void {

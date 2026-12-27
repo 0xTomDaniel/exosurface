@@ -169,7 +169,8 @@ function Page({ session, place, document, acts, exo }: { readonly session: Sessi
   /** Why the surface cannot be read. */
   const [unread, setUnread] = useState<string>();
   const letters = useRef<Letters>(null);
-  const { delivery, waiting } = useDelivery(session, place, document, acts, letters, useLatest(live.revision));
+  const revision = useLatest(live.revision);
+  const { delivery, waiting } = useDelivery(session, place, document, acts, letters, revision);
   const [comments] = useState(() => new CommentPlaces());
   const looking = useRef<Looking>(null);
   const [waits, setWaits] = useState(false);
@@ -177,9 +178,21 @@ function Page({ session, place, document, acts, exo }: { readonly session: Sessi
   const [page, setPage] = useState<LivePage>();
   const [wanted, setWanted] = useState<readonly Wanted[]>([]);
   const [diagrams, setDiagrams] = useState<ReadonlyMap<string, DiagramPlace>>(new Map());
+  /** Of acts that did not reach Exo, before the page asks for looks. */
+  const untold = useRef<readonly Ref[]>([]);
+  const notTold = (finished: readonly Ref[]) => {
+    if (looking.current) looking.current.notTold(finished);
+    else untold.current = [...untold.current, ...finished];
+  };
   const press = useLatest((ref: Ref) => {
     const cause = uuidv7();
-    if (delivery !== undefined) void pressing.run(async () => { setSaid(whyNot(await delivery.deliver("press", cause, { cause, ref, finished: looking.current?.takeAlong() ?? [] }))); });
+    if (delivery === undefined) return;
+    void pressing.run(async () => {
+      const finished = looking.current?.takeAlong() ?? [];
+      const end = await delivery.deliver("press", cause, { cause, ref, finished });
+      if (end.how === "refused") notTold(finished);
+      setSaid(whyNot(end));
+    });
   });
   const look = useLatest((finished: readonly Ref[]) => {
     const cause = uuidv7();
@@ -221,6 +234,8 @@ function Page({ session, place, document, acts, exo }: { readonly session: Sessi
         },
       });
       looking.current = openLooking({ box, lines: opened.lines, look: (finished) => { look.current(finished); }, waits: setWaits });
+      looking.current.notTold(untold.current);
+      untold.current = [];
       setPage(opened);
     });
     return () => {
@@ -266,10 +281,11 @@ function Page({ session, place, document, acts, exo }: { readonly session: Sessi
       <ExoBar {...status} waiting={waits} t={t} onPause={mayType ? pause : undefined} />
       {wrong !== undefined && <ErrorLine text={wrong} />}
       <div ref={setBox} className="sheet" />
-      <SurfaceComments session={session} place={place} places={comments} causes={exo.causes} post={acts.plain.comment}
+      <SurfaceComments session={session} place={place} places={comments} causes={exo.causes} post={acts.plain.comment} takeAlong={() => looking.current?.takeAlong() ?? []} notTold={notTold}
         saved={async () => {
           await delivery?.allSettled();
           await letters.current?.allSaved();
+          return revision.current;
         }} />
       {/* Drawn from here: Pi Roam's diagram engine comes through its own React tree, which the drawing's root is not in. */}
       {[...diagrams].map(([id, { place: into, source }]) => createPortal(<Markdown text={fenced(source)} />, into, id))}

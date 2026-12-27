@@ -20,7 +20,9 @@ What has moved here from the working prototype, `prototypes/pi-roam-page` at `48
 
 New here, with no original: `threads-store.ts`, `surface-threads.ts` and `editor/live-threads.ts` save the comments beside a live surface and tell them live. Proved by `test/comments.test.ts` and `demo/comments`. The page above still saves its own way.
 
-On the live surface, with the original still on the page above: `editor/looking.ts` asks for Exo's look, `editor/exo-status.tsx` and `editor/exo-status.css` are the status line, Pause and Resume, and the circle, and `editor/steady.ts` is `steady`, which also makes room below a page too short to scroll. Proved by `test/live-looks.test.ts` and `test/finished-change.test.ts`.
+On the live surface, with the original still on the page above: `editor/looking.ts` asks for Exo's look, `editor/exo-status.tsx` and `editor/exo-status.css` are the status line, Pause and Resume, and the circle, and `editor/steady.ts` is `steady`, which also makes room below a page too short to scroll. Proved by `test/live-looks.test.ts`, `test/live-report.test.ts` and `test/finished-change.test.ts`.
+
+Not kept yet: while Exo is paused the status line says, as the original does, "It still answers when you write @Exo." Writing @Exo in a line of the live surface asks nothing until #476. The original's other buttons in that bar are not here either.
 
 Left on the page, `prototypes/pi-roam-page/page.html`: everything else in its script and its styles. Of the keys: Enter inside a line, Backspace at the start of a line with words, a marker typed at the start of a line, the arrows. Mermaid other than steps in lanes shows its source: the package has no renderer for it. Of the comments: which block's are open, opening by itself, closing on leaving, marking as read by what is in view.
 

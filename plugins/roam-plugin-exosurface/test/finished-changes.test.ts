@@ -279,3 +279,22 @@ void it("lets another act take along what is finished, without waiting and only 
   person.wait(60_000);
   assert.deepEqual(person.named, [["anna"]]);
 });
+
+void it("rule: what an act took along and did not tell goes with the next look, gone lines too, but not once Exo is paused", () => {
+  const person = new Person();
+  person.type("market", "!");
+  person.leave();
+  person.act(person.page.filter(({ ref }) => ref !== "book"));
+  const taken = person.changes.takeAlong(linesOf(person.page), person.here);
+  assert.deepEqual(taken, ["book", "market"]);
+  person.wait(60_000);
+  assert.deepEqual(person.looks, []);
+  person.changes.notTold(person.now, taken, linesOf(person.page));
+  person.wait(60_000);
+  assert.deepEqual(person.looks.map(({ refs }) => [...refs].sort()), [["book", "market"]]);
+  person.changes.pause(true);
+  person.changes.notTold(person.now, taken, linesOf(person.page));
+  person.changes.pause(false);
+  person.wait(60_000);
+  assert.equal(person.looks.length, 1);
+});

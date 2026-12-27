@@ -18,7 +18,7 @@ import { SurfaceThreads } from "./surface-threads-contract.ts";
 import { arrived, type SentComment, sending, takenBack, UnsentSlot, withSent, written } from "./unsent-comments.ts";
 
 /** A new thread on a block, its id made by the page, or a reply. */
-type Comment = Readonly<{ cause: string; message: string; text: string; on: Readonly<{ block: string; thread: string }> | Readonly<{ thread: string }> }>;
+type Comment = Readonly<{ cause: string; message: string; text: string; on: Readonly<{ block: string; thread: string }> | Readonly<{ thread: string }>; finished?: readonly Ref[]; at?: number }>;
 /** Sends one comment, as an act of `page`: the one way a comment is posted. */
 type Post = Held<typeof SurfaceActs>["plain"]["comment"];
 
@@ -33,8 +33,12 @@ interface Props {
   readonly post: Post;
   /** What became of each act for Exo. */
   readonly causes: Report["causes"];
-  /** Resolves once what the person did before is saved, words and new lines: a comment is on those, and whoever answers it reads them. */
-  readonly saved: () => Promise<unknown>;
+  /** Resolves once what the person did before is saved, words and new lines, with the revision the page has then: a comment is on those, and whoever answers it reads them. */
+  readonly saved: () => Promise<number>;
+  /** What the person finished and Exo has not heard of: it goes along with a comment. */
+  readonly takeAlong: () => readonly Ref[];
+  /** The comment did not get there: Exo is to hear of these some other way. */
+  readonly notTold: (finished: readonly Ref[]) => void;
 }
 
 export function SurfaceComments(props: Props) {
@@ -65,10 +69,10 @@ function useSending({ session, place: { page, lost }, saved, post }: Props, live
     const calls: Calls = {
       comment: {
         ready: async (act) => {
-          await now.current.saved();
-          return act;
+          const at = await now.current.saved();
+          return act.finished === undefined ? act : { ...act, at };
         },
-        send: (act, ctx) => now.current.post({ ...act, page }, ctx),
+        send: ({ finished, ...act }, ctx) => now.current.post({ ...act, ...(finished !== undefined && { finished: [...finished] }), page }, ctx),
       },
       resolve: { send: (act, ctx) => plain.resolve({ ...act, page }, ctx) },
       reopen: { send: (act, ctx) => plain.reopen({ ...act, page }, ctx) },
@@ -156,10 +160,15 @@ function OnBlocks(props: Props & { readonly live: Live; readonly me: { readonly 
     return told.kind === "failed" ? told.error : told.value;
   };
   const isThere = useLatest((thread: string) => messages.some((one) => one.thread === thread));
+  /** The comment did not get there: its words go back to be sent again, and what it took along to the next look. */
+  const takeBack = (comment: SentComment) => {
+    setUnsent((was) => takenBack(was, comment, isThere.current));
+    props.notTold(comment.finished ?? []);
+  };
   const follow = async (comment: SentComment, end: Promise<Settled>) => {
     const say = await refusal(end);
     if (say === undefined) return;
-    setUnsent((was) => takenBack(was, comment, isThere.current));
+    takeBack(comment);
     setWhy({ block: comment.block, say });
   };
   useEffect(() => { setUnsent((was) => arrived(was, messages)); }, [messages, setUnsent]);
@@ -169,7 +178,7 @@ function OnBlocks(props: Props & { readonly live: Live; readonly me: { readonly 
     const waiting = new Set(delivery.waiting().map(({ id }) => id));
     for (const comment of unsent.sent)
       if (waiting.has(comment.cause)) void follow(comment, delivery.settled(comment.cause));
-      else if (!messages.some(({ id }) => id === comment.message)) setUnsent((was) => takenBack(was, comment, isThere.current));
+      else if (!messages.some(({ id }) => id === comment.message)) takeBack(comment);
   });
   useEffect(() => { before.current(); }, [delivery, before]);
 
@@ -179,11 +188,11 @@ function OnBlocks(props: Props & { readonly live: Live; readonly me: { readonly 
     const [cause, message] = [uuidv7(), uuidv7()];
     const { block } = open;
     const thread = open.thread ?? uuidv7();
-    const comment = { cause, message, thread, block, first: open.thread === null, text };
+    const comment = { cause, message, thread, block, first: open.thread === null, text, finished: props.takeAlong() };
     setWhy(undefined);
     setUnsent((was) => sending(was, key, comment));
     setOpen({ block, thread, newAfter: newest(threads, thread) });
-    void follow(comment, delivery.deliver("comment", cause, { cause, message, text, on: comment.first ? { block, thread } : { thread } }));
+    void follow(comment, delivery.deliver("comment", cause, { cause, message, text, on: comment.first ? { block, thread } : { thread }, finished: comment.finished }));
   };
   const act = async (does: "resolve" | "reopen", block: Ref, thread: ThreadId) => {
     const id = uuidv7();
