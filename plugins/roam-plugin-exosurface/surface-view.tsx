@@ -5,13 +5,15 @@ import { A2uiSurface, createComponentImplementation, MarkdownContext } from "@a2
 import { renderMarkdown } from "@a2ui/markdown-it";
 import { basicCatalog } from "@a2ui/web_core/catalogs/basic/v1";
 import { Catalog, DynamicStringSchema, MessageProcessor } from "@a2ui/web_core/v1_0";
-import { type Context, isChordError, type SessionId, sleep, uuidv7 } from "@earendil-works/pi-roam/v1";
-import { ErrorLine, type Held, NotAvailable, TextEditor, useAction, useCollabText, useHeld } from "@earendil-works/pi-roam/v1/web";
-import { createContext, useContext, useEffect, useRef, useState } from "react";
+import { BACKGROUND_CONTEXT, type SessionId, uuidv7, withCancel } from "@earendil-works/pi-roam/v1";
+import { ErrorLine, type Held, NotAvailable, TextEditor, slotOf, useAction, useCollabText, useHeld, useHost, useMessages } from "@earendil-works/pi-roam/v1/web";
+import { createContext, useContext, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { z } from "zod";
 import { bundleCatalogs } from "../roam-page-code/built/view.js";
 import { SurfaceActs } from "./contract.ts";
+import { type Call, type Delivery, openDelivery, type Settled, WaitingActsSlot, type Waits } from "./deliver.ts";
 import { SurfaceDocument, SurfaceWords, Words } from "./document-contract.ts";
+import { messages } from "./messages.ts";
 import { OwnPage, PAGE } from "./own-page.tsx";
 
 type Doc = Held<typeof SurfaceDocument, ["live"]>;
@@ -100,27 +102,57 @@ function Follow({ session, block, onWords }: { session: SessionId; block: Block;
   return null;
 }
 
-export function SurfaceOf({ session }: { readonly session: SessionId }) {
-  return <OwnPage session={session}><Opened session={session} /></OwnPage>;
+type Acts = Held<typeof SurfaceActs>;
+type PressCalls = Readonly<{ press: Call<Readonly<{ cause: string; ref: string }>, Awaited<ReturnType<Acts["plain"]["press"]>>> }>;
+const NOTHING: readonly Waits[] = [];
+
+/** Sends the page's presses, and first what `older` pages left, while the page shows the surface. */
+function useDelivery(session: SessionId, older: readonly string[], acts: Acts, typing: ReadonlySet<Typing>) {
+  const host = useHost();
+  const { plain } = acts;
+  const [first] = useState(older);
+  const [delivery, setDelivery] = useState<Delivery<PressCalls>>();
+  useEffect(() => {
+    const { context, cancel } = withCancel(BACKGROUND_CONTEXT);
+    const press: PressCalls["press"] = {
+      ready: async (act) => {
+        // The words typed so far are saved first: the server offers what is saved.
+        await Promise.all([...typing].map((one) => one.flush()));
+        return act;
+      },
+      // An older page's act too goes as this page's.
+      send: (act, ctx) => plain.press({ ...act, page: PAGE }, ctx),
+    };
+    setDelivery(openDelivery<PressCalls>({ page: PAGE, older: first, recordOf: (page) => slotOf(host, WaitingActsSlot, `${session}:${page}`), calls: { press } }, context));
+    return () => { cancel(new Error("the surface is no longer shown")); };
+  }, [host, session, first, plain, typing]);
+  const waiting = useSyncExternalStore(delivery?.subscribe ?? (() => () => undefined), delivery?.waiting ?? (() => NOTHING));
+  return { delivery, waiting };
 }
 
-function Opened({ session }: { readonly session: SessionId }) {
+export function SurfaceOf({ session }: { readonly session: SessionId }) {
+  return <OwnPage session={session}>{(lost) => <Opened session={session} older={lost} />}</OwnPage>;
+}
+
+function Opened({ session, older }: { readonly session: SessionId; readonly older: readonly string[] }) {
   const document = useHeld(SurfaceDocument, { session }, ["live"]);
   const acts = useHeld(SurfaceActs, { session }, []);
   for (const hold of [document, acts]) {
     if (hold.kind === "unavailable") return <NotAvailable />;
     if (hold.kind === "failed") return <ErrorLine text={hold.error} />;
   }
-  return document.kind === "ready" && acts.kind === "ready" ? <Page key={session} session={session} document={document.held} acts={acts.held} /> : null;
+  return document.kind === "ready" && acts.kind === "ready" ? <Page key={session} session={session} older={older} document={document.held} acts={acts.held} /> : null;
 }
 
-function Page({ session, document, acts }: { readonly session: SessionId; readonly document: Doc; readonly acts: Held<typeof SurfaceActs> }) {
+function Page({ session, older, document, acts }: { readonly session: SessionId; readonly older: readonly string[]; readonly document: Doc; readonly acts: Acts }) {
+  const { t } = useMessages(messages);
   const { revision, problem } = document.data.live;
   const reading = useAction(document);
   const pressing = useAction(acts);
   const [blocks, setBlocks] = useState<{ readonly revision: number; readonly all: readonly Block[] }>({ revision: 0, all: [] });
   const [said, setSaid] = useState<string>();
   const [typing] = useState(() => new Set<Typing>());
+  const { delivery, waiting } = useDelivery(session, older, acts, typing);
   const press = useRef<(ref: string) => void>(() => undefined);
   const [pages] = useState(() => {
     const made = new MessageProcessor(CATALOGS, ({ context }) => {
@@ -153,16 +185,18 @@ function Page({ session, document, acts }: { readonly session: SessionId; readon
   useEffect(() => {
     press.current = (ref) => {
       const cause = uuidv7();
-      void pressing.run(async (ctx) => {
-        // The words typed so far are saved first: the server offers what is saved.
-        await Promise.all([...typing].map((one) => one.flush()));
-        setSaid(await delivered(acts, { cause, ref, page: PAGE }, ctx));
-      });
+      if (delivery !== undefined) void pressing.run(async () => { setSaid(whyNot(await delivery.deliver("press", cause, { cause, ref }))); });
     };
-  }, [pressing, acts, typing]);
-  const wrong = problem ?? reading.error ?? pressing.error ?? said;
+  }, [pressing, delivery]);
+  // How the acts of older pages end is told as if they were made here.
+  const presses = useRef(pressing);
+  useEffect(() => {
+    if (delivery === undefined || delivery.waiting().length === 0) return;
+    void presses.current.overlap(async () => { setSaid([...(await delivery.allSettled()).values()].map(whyNot).find((why) => why !== undefined)); });
+  }, [delivery]);
+  const wrong = problem ?? reading.error ?? pressing.error ?? said ?? (waiting.some(({ kept }) => !kept) ? t("notKept") : undefined);
   return (
-    <div className="exo-canvas" inert={pressing.pending}>
+    <div className="exo-canvas" inert={waiting.length > 0}>
       {wrong !== undefined && <ErrorLine text={wrong} />}
       {blocks.all.filter(({ slots }) => slots.includes("")).map((block) => (
         <Follow key={block.ref} session={session} block={block} onWords={onWords} />
@@ -180,19 +214,9 @@ function Page({ session, document, acts }: { readonly session: SessionId; readon
   );
 }
 
-/**
- * Delivers one press until the server answers it: a lost receipt or connection sends the same act again, never a new one.
- * Answers why it was not taken, for the person.
- */
-async function delivered(acts: Held<typeof SurfaceActs>, press: { readonly cause: string; readonly ref: string; readonly page: string }, ctx: Context): Promise<string | undefined> {
-  for (;;) {
-    try {
-      const told = await acts.plain.press(press, ctx);
-      if (told.ok) return undefined;
-      if (!told.again) return told.say;
-    } catch (error) {
-      if (!isChordError(error, "unavailable")) throw error;
-    }
-    await sleep(500, ctx); // Then the call itself waits for the connection.
-  }
+/** Why the server did not take an act, for the person; undefined when it did. Throws the error it ended with. */
+function whyNot(end: Settled): string | undefined {
+  if (end.how !== "refused") return undefined;
+  if ("error" in end) throw end.error;
+  return (end.answer as { readonly say?: string }).say;
 }
