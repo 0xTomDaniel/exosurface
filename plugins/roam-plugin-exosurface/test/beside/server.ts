@@ -37,7 +37,12 @@ export default defineFacet((host) => {
     Beside,
     ({ session }, principal, _admitted, self) => {
       const mayEdit = mayLive(self, session, principal, "edit");
+      const mayRead = mayLive(self, session, principal, "read");
       return {
+        look: async ({ how, ref = null, words = "" }, ctx) => {
+          if (how === "context") return surfaces.context({ session, ...(ref === null ? {} : { ref }) }, () => mayRead.value, ctx);
+          return how === "section" ? surfaces.section({ session, ref }, () => mayRead.value, ctx) : surfaces.search({ session, words }, () => mayRead.value, ctx);
+        },
         act: async ({ id, edits, note, then }, ctx) => {
           const by = principal.kind === "worker" ? { round: 7 } : { page: "a page" };
           const outcome = await surfaces.operate({ session, id, seen: 0, ...by, edits: edits as SurfaceEdit[] }, () => mayEdit.value, ctx, async (tx, rows) => {

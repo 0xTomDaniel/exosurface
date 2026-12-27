@@ -97,6 +97,7 @@
         "worker.ts",
         "demo/surface-turns.ts",
         "demo/live-document.ts",
+        "demo/section.ts",
         "editor/blocks.ts",
         "editor/exo-on-surface.ts",
         "editor/surface-editor.ts",
