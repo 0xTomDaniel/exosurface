@@ -6,7 +6,7 @@ import { afterEach, beforeEach, it } from "node:test";
 import { setTimeout as sleep } from "node:timers/promises";
 import { BACKGROUND_CONTEXT as context, PluginError, type SessionId } from "@earendil-works/pi-roam/v1";
 import { type PagePerson, person, type TestServer, thingsStore } from "@earendil-works/pi-roam/v1/testing";
-import { dataIn, startSession, turnsOf } from "../demo/estimate.ts";
+import { actIn, dataIn, startSession, turnsOf } from "../demo/estimate.ts";
 import { type Script, type ScriptedModel, scriptedModel, wordsOf } from "../demo/scripted-model.ts";
 import { SurfaceActs } from "../contract.ts";
 import { StoreObject } from "../surface-store.ts";
@@ -88,6 +88,10 @@ void it("takes two comments sent before the first answer to Exo in order, once e
   assert.deepEqual(turns.map((words) => dataIn(words, "surface-act")), [
     { kind: "comment", ref: "budget", thread: "t-budget" }, { kind: "comment", ref: "itinerary", thread: "t-days" }, { kind: "comment", ref: "budget", thread: "t-budget" },
   ]);
+  for (const words of turns) {
+    assert.match((dataIn(words, "surface-start") as { answer: string }).answer, /sees only the surface.*end the turn without any words/);
+    assert.doesNotMatch(actIn(words), /sees only the surface/, "never as the person's own words");
+  }
   assert.deepEqual(turns.map(sectionsIn), [[["costs", "costs", "budget"]], [["days", "days", "itinerary", "go"]], [["costs", "costs", "budget"]]]);
   assert.ok(turns[0]?.includes(`<sender kind="person" person="${ann.person}"`) && turns[0].includes("Too <much>"), turns[0]);
   const { messages, undelivered } = await kept();

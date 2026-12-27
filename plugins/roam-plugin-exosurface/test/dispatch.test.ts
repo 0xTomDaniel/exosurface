@@ -6,6 +6,7 @@ import {
   BACKGROUND_CONTEXT as context,
   bool,
   defineFacet,
+  epochNow,
   method,
   obj,
   type PersonId,
@@ -15,7 +16,7 @@ import {
 } from "@earendil-works/pi-roam/v1";
 import { AgentKind } from "@earendil-works/pi-roam/v1/sessions";
 import { builtInPlugin, kindServer, pluginFacet } from "@earendil-works/pi-roam/v1/testing";
-import { dispatchesOf } from "../dispatch.ts";
+import { DispatchesV1, dispatchesOf } from "../dispatch.ts";
 import type { CauseId } from "../editor/exo-on-surface.ts";
 
 const probe = plugin("exosurface.dispatch-probe");
@@ -79,6 +80,43 @@ void it("deletes every row of one session in the caller's save, however often it
       assert.deepEqual(await keep(stays), [false, false], "the other session's rows stay");
       assert.deepEqual(await keep(gone), [true, true], "the session's rows are gone");
     }, context);
+  } finally {
+    await server.close();
+  }
+});
+
+/** The same store as it was before an act's row said what became of it. */
+const before = defineFacet((host) => {
+  host.serve(Store, (_params, self) => {
+    const rows = self.table(DispatchesV1);
+    let place = 0;
+    return {
+      keep: (act, ctx) =>
+        self.tx((tx) => {
+          place += 1;
+          const row = { ...act, kind: "press", operation: act.cause, person: "ann" as PersonId, name: "Ann", ref: "go", text: "", savedAt: epochNow(), place, waiting: false } as const;
+          // One Pi Roam took, one it refused.
+          tx.put(rows, place === 1 ? { ...row, acceptedAt: epochNow() } : { ...row, dropped: "notStarted" });
+          return Promise.resolve(true);
+        }, ctx),
+      forget: () => Promise.resolve(null),
+    };
+  });
+});
+
+void it("opens a store of acts from before their end was kept: each is still kept once, and new ones are too", async () => {
+  const beside = await Promise.all(["sessions", "commands", "files", "harness", "providers"].map((name) => pluginFacet(builtInPlugin(name), "server", context)));
+  const server = await kindServer({ name: probe.name, root: import.meta.dirname, server: before }, AgentKind, context, beside);
+  try {
+    const keep = (...causes: string[]) => server.host.root(async (ctx) => {
+      const store = await ctx.get(Store, {});
+      const fresh: boolean[] = [];
+      for (const cause of causes) fresh.push(await store.keep({ session: "old" as SessionId, cause }, ctx));
+      return fresh;
+    }, context);
+    assert.deepEqual(await keep("one", "two"), [true, true]);
+    await server.world.reload(probe.name, context, facet);
+    assert.deepEqual(await keep("one", "two", "three"), [false, false, true]);
   } finally {
     await server.close();
   }

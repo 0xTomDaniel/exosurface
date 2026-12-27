@@ -1,11 +1,11 @@
 // The page of a session's surface in Pi Roam: its live document, drawn and typed in by the editor (editor/live-page.ts). This file
 // joins that to Pi Roam, and sends what a person presses. What a press sends is decided on the server: the page names the button alone.
 import { BACKGROUND_CONTEXT, isChordError, type SessionId, uuidv7, withCancel } from "@earendil-works/pi-roam/v1";
-import { ErrorLine, type Held, NotAvailable, slotOf, type StoredSlotValue, useAction, useHeld, useHost, useMessages } from "@earendil-works/pi-roam/v1/web";
+import { ErrorLine, type Held, NotAvailable, slotOf, type StoredSlotValue, useAction, useHeld, useHost, useMe, useMessages } from "@earendil-works/pi-roam/v1/web";
 import { Markdown } from "@earendil-works/elanor-markdown/react";
 import { type RefObject, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
 import { createPortal } from "react-dom";
-import { SurfaceActs } from "./contract.ts";
+import { type Report, SurfaceActs, SurfaceReport } from "./contract.ts";
 import { type Call, type Delivery, openDelivery, type Settled, WaitingActsSlot, type Waits } from "./deliver.ts";
 import { SurfaceDocument } from "./document-contract.ts";
 import type { Ref } from "./editor/blocks.ts";
@@ -21,7 +21,7 @@ import { OwnPage, type OwnPlace } from "./own-page.tsx";
 import { SurfaceComments } from "./surface-comments.tsx";
 
 type Doc = Held<typeof SurfaceDocument, ["live"]>;
-type Acts = Held<typeof SurfaceActs, ["paused"]>;
+type Acts = Held<typeof SurfaceActs>;
 
 type Letters = ReturnType<typeof useLetters>;
 type Operate = Doc["plain"]["operate"];
@@ -97,12 +97,15 @@ export function SurfaceOf({ session }: { readonly session: SessionId }) {
 
 function Opened({ session, place }: { readonly session: SessionId; readonly place: OwnPlace }) {
   const document = useHeld(SurfaceDocument, { session }, ["live"]);
-  const acts = useHeld(SurfaceActs, { session }, ["paused"]);
-  for (const hold of [document, acts]) {
+  const acts = useHeld(SurfaceActs, { session }, []);
+  const report = useHeld(SurfaceReport, { session }, ["exo"]);
+  for (const hold of [document, acts, report]) {
     if (hold.kind === "unavailable") return <NotAvailable />;
     if (hold.kind === "failed") return <ErrorLine text={hold.error} />;
   }
-  return document.kind === "ready" && acts.kind === "ready" ? <Page session={session} place={place} document={document.held} acts={acts.held} /> : null;
+  return document.kind === "ready" && acts.kind === "ready" && report.kind === "ready"
+    ? <Page session={session} place={place} document={document.held} acts={acts.held} exo={report.held.data.exo} />
+    : null;
 }
 
 /** A component's calls for an effect: they are a new object whenever one starts or ends, which must not run the effect again. */
@@ -157,7 +160,8 @@ function GiveLetters({ into, acts }: { readonly into: RefObject<Letters | null>;
   return null;
 }
 
-function Page({ session, place, document, acts }: { readonly session: SessionId; readonly place: OwnPlace; readonly document: Doc; readonly acts: Acts }) {
+function Page({ session, place, document, acts, exo }: { readonly session: SessionId; readonly place: OwnPlace; readonly document: Doc; readonly acts: Acts; readonly exo: Report }) {
+  const me = useMe();
   const { t } = useMessages(messages);
   const { live } = document.data;
   const pressing = useAction(acts);
@@ -229,12 +233,11 @@ function Page({ session, place, document, acts }: { readonly session: SessionId;
   useEffect(() => {
     queueMicrotask(() => { page?.renewed(); });
   }, [page, place.page]);
-  // What Exo does here is all but its pause still to come (#472).
-  const { paused } = acts.data;
+  const { paused } = exo;
   const looks = waiting.filter(({ kind }) => kind === "look");
-  const exo = { exo: { paused, working: false, causes: [] }, sending: looks.some(({ state }) => state !== "again") };
+  const status = { exo, sending: looks.some(({ state }) => state !== "again") };
   // While the page has no delivery, as when it takes the surface back, a look would go nowhere.
-  const isLookOpen = delivery === undefined || looks.length > 0 || isLooking(exo);
+  const isLookOpen = delivery === undefined || looks.length > 0 || isLooking(status);
   useEffect(() => {
     queueMicrotask(() => { looking.current?.follow({ paused, looking: isLookOpen }); });
   }, [page, paused, isLookOpen]);
@@ -257,13 +260,13 @@ function Page({ session, place, document, acts }: { readonly session: SessionId;
     if (delivery === undefined || delivery.waiting().length === 0) return;
     void telling.current.overlap(async () => { setSaid([...(await delivery.allSettled()).values()].map(whyNot).find((why) => why !== undefined)); });
   }, [delivery, telling]);
-  const wrong = live.problem ?? unread ?? pressing.error ?? said ?? (waiting.some(({ kept }) => !kept) ? t("notKept") : undefined);
+  const wrong = live.problem ?? unread ?? pressing.error ?? said ?? (me?.kind === "person" ? failedOf(exo, me.person) : undefined) ?? (waiting.some(({ kept }) => !kept) ? t("notKept") : undefined);
   return (
     <div className="exo-editor">
-      <ExoBar {...exo} waiting={waits} t={t} onPause={mayType ? pause : undefined} />
+      <ExoBar {...status} waiting={waits} t={t} onPause={mayType ? pause : undefined} />
       {wrong !== undefined && <ErrorLine text={wrong} />}
       <div ref={setBox} className="sheet" />
-      <SurfaceComments session={session} place={place} places={comments} post={acts.plain.comment}
+      <SurfaceComments session={session} place={place} places={comments} causes={exo.causes} post={acts.plain.comment}
         saved={async () => {
           await delivery?.allSettled();
           await letters.current?.allSaved();
@@ -274,7 +277,7 @@ function Page({ session, place, document, acts }: { readonly session: SessionId;
         <GiveLetters into={letters} acts={delivery} />
         {page && wanted.flatMap(({ ref, slots, again }) => slots.map((slot) => <OpenText key={`${ref} ${slot} ${String(again)}`} on={page} block={ref} slot={slot} />))}
       </KeptLetters>
-      <ExoCircle {...exo} t={t} />
+      <ExoCircle exo={exo} t={t} />
     </div>
   );
 }
@@ -291,3 +294,7 @@ function whyNot(end: Settled): string | undefined {
   if ("error" in end) throw end.error;
   return (end.answer as { readonly say?: string }).say;
 }
+
+/** Why the newest failed act of `person` came to nothing. A look that failed is the status line's to say. */
+const failedOf = ({ causes }: Report, person: string): string | undefined =>
+  causes.flatMap(({ author, kind, state }) => (kind !== "edit" && author.kind === "person" && author.person === person && typeof state !== "string" ? [state.say] : [])).at(-1);

@@ -19,7 +19,7 @@ import { ActEnded } from "./joint-act.ts";
 import { surfacesPlugin } from "./plugin.ts";
 import { type Access, isUnanswered, isYes, letIn, mayLive } from "./access.ts";
 import type { ServerCtx, ServerHost, ServerSelf } from "./server-host.ts";
-import { type Alongside, Answered, type CallersSave, Elsewhere, followed, type Forgetting, type Holding, LIVE, type Live, NEWEST, NoAccess, type RowsSelf, type OwnStore, type PageOf, serveStore, type Since, type StillOpen, storeObject, Unreadable } from "./surface-store.ts";
+import { type Alongside, type AlongsideFinish, Answered, type CallersSave, Elsewhere, followed, type Forgetting, type Holding, LIVE, type Live, NEWEST, NoAccess, type RowsSelf, type OwnStore, type PageOf, serveStore, type Since, type StillOpen, storeObject, Unreadable } from "./surface-store.ts";
 import { isTextRefusal, logLoaded, nameOf, serveTexts, StepMissed, textFor, type TextPlace, type TextWrite, Thrown, together, untilTaken } from "./surface-text.ts";
 
 export type { PageOf, StillOpen } from "./surface-store.ts";
@@ -71,8 +71,8 @@ export interface Surfaces<Rows> {
    * Where someone was typing in a text at `since`, `before` has its words from before they began.
    */
   changed(asked: { readonly session: SessionId; readonly blocks: readonly Since[] }, may: MayNow, ctx: ServerCtx): Promise<{ ok: true; revision: number; blocks: ChangedState[] } | Unread>;
-  /** Records one version of the surface now, or names the one it has, with `alongside` in the same save. The same author and id are taken once. */
-  finish(asked: Pick<Asked, "session" | "id" | "page">, mayEdit: MayNow, ctx: ServerCtx, alongside?: Alongside<Rows>): Promise<(Taken & { version: string | null }) | SurfaceRefusal>;
+  /** Records one version of the surface now, or names the one it has, with `alongside` in the same save. The same author and id are taken once. `reads` as in `save`. */
+  finish(asked: Pick<Asked, "session" | "id" | "page"> & Saved, mayEdit: MayNow, ctx: ServerCtx, alongside?: AlongsideFinish<Rows>): Promise<(Taken & { version: string | null }) | SurfaceRefusal>;
   /**
    * Saves rows of the caller's own for someone who `may` when the save begins and when it ends: no operation, no revision.
    * `write` may run more than once and only its last run is saved. What it or `reads` throws reaches the caller as it is,
@@ -196,6 +196,9 @@ export function serveSurfaces<Rows extends Forgetting>(host: ServerHost, rowsOf:
   const now = () => new Date().toISOString();
   const wrapped = (alongside: Alongside<Rows> | undefined): Alongside<Rows> | undefined =>
     alongside && ((tx, rows, made) => callers(() => alongside(tx, rows, made)));
+  /** The texts `reads` names, from a first look at the surface. */
+  const namedBy = async ({ session, reads }: Saved, ctx: ServerCtx): Promise<TextPlace[]> =>
+    reads === undefined ? [] : (await store.read(session, ctx).then((surface) => callers(() => reads(surface)))).map(({ ref, slot }) => ({ session, ref, slot }));
   /** What `use` reads of the store, or why it cannot be read. */
   const reading = async <T extends object>(ctx: ServerCtx, use: () => Promise<T>): Promise<(T & { ok: true }) | Unread> => {
     const held = await holding(ctx);
@@ -246,22 +249,22 @@ export function serveSurfaces<Rows extends Forgetting>(host: ServerHost, rowsOf:
       if (words.trim() === "") return { ok: false, reason: "Say which words to look for." };
       return { ok: true, revision: now.revision, matches: search(now.blocks, words) };
     },
-    finish: async ({ session, id, page }, mayEdit, ctx, alongside) => {
+    finish: async ({ session, id, page, reads }, mayEdit, ctx, alongside) => {
       const outcome = await answering(session, ctx, async (author) => {
         const from = pageOf(ctx.principal, session, page);
+        const named = await namedBy({ session, ...(reads && { reads }) }, ctx);
         return untilTaken(TRIES, async ({ places }) => {
           const done = { id, author, time: now() };
           const { outcome: foreseen, asks } = await store.foreseeFinish(session, done, ctx);
           if (!foreseen.ok || foreseen.save === null) return foreseen;
-          return together({ asked: [...asks, ...places] }, ctx, (texts) => store.finish(session, done, texts, { mayEdit, page: from, alongside: wrapped(alongside) }, ctx));
+          return together({ asked: [...asks, ...named, ...places] }, ctx, (texts) => store.finish(session, done, texts, { mayEdit, page: from, alongside: alongside && ((...args) => callers(() => alongside(...args))) }, ctx));
         });
       });
       return outcome.ok ? { ok: true, revision: outcome.revision, repeated: outcome.repeated, version: outcome.version } : outcome;
     },
-    save: async ({ session, reads }, may, ctx, write) =>
+    save: async ({ session, ...asked }, may, ctx, write) =>
       answering(session, ctx, async () => {
-        const looked = reads === undefined ? [] : await store.read(session, ctx).then((surface) => callers(() => reads(surface)));
-        const named = looked.map(({ ref, slot }) => ({ session, ref, slot }));
+        const named = await namedBy({ session, ...asked }, ctx);
         return untilTaken(TRIES, async ({ places }) => ({
           ok: true as const,
           value: await together({ asked: [...named, ...places] }, ctx, (texts) =>
