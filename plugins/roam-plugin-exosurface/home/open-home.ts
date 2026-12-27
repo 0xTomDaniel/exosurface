@@ -13,7 +13,6 @@ import { makeWorkspace, Things, type WorkspaceHooks } from "@earendil-works/pi-r
 import { SessionWorkspace } from "@earendil-works/pi-roam/v1/sessions";
 import type { ServerCtx } from "../server-host.ts";
 import { ExoApp, Place } from "./contract.ts";
-import { keepHome } from "./stays/keep.ts";
 import { type PlaceRow, PlaceStore } from "./store.ts";
 
 type PlaceHooks = WorkspaceHooks<Record<string, never>>;
@@ -51,7 +50,6 @@ export async function openHome(person: PersonId, ctx: ServerCtx): Promise<Sessio
   const begun = await firstSession(place, ctx);
   const home = begun ?? sessionOf((await makeWorkspace(things, SessionWorkspace, { workspace: place, name: HOME_NAME, input: {}, by }, ctx)).workspace);
   const { home: recorded = home } = await store.save({ person, place, made: true, home }, ctx);
-  await keepHome(person, recorded, ctx);
   return recorded;
 }
 

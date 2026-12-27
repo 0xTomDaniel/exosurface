@@ -1,5 +1,5 @@
 // The thing in each Home that keeps it: made there, and put back when somebody moves it out.
-import { awaitWithContext, contribute, forbidden, int, isChordError, type PersonId, type Reference, reportError, SessionId, sleep, type ThingId, ThingPlace, until, type Watchable, withTicks, Workspace } from "@earendil-works/pi-roam/v1";
+import { awaitWithContext, contribute, forbidden, int, isChordError, type PersonId, type Reference, SessionId, sleep, type ThingId, ThingPlace, until, type Watchable, withTicks, Workspace } from "@earendil-works/pi-roam/v1";
 import { LockedKeeps, makeThing, Things, thingServer } from "@earendil-works/pi-roam/v1/server";
 import { surfacesPlugin } from "../../plugin.ts";
 import type { ServerCtx, ServerHost } from "../../server-host.ts";
@@ -14,20 +14,13 @@ const TRIES = 3;
 type HeldHome = Reference<typeof Workspace>;
 const BY_US = { kind: "plugin", plugin: surfacesPlugin.name } as const;
 
-/** Has `home`, the recorded Home of `person`, kept from now on: its number saved, then its thing made. Again, it changes nothing. */
-export async function keepHome(person: PersonId, home: SessionId, ctx: ServerCtx): Promise<void> {
-  const { number } = await (await ctx.get(PlaceStore, {})).giveNumber({ person }, ctx);
-  if (number !== null) await keeperOf(home, number, ctx);
-  else reportError(`exosurface: Home ${home} is not kept`, `${String(HOMES_KEPT)} Homes are kept, the most there can be`, ctx);
-}
-
 /** The thing of Home `number`, wherever it lives; made in `home` when there is none. */
 async function keeperOf(home: SessionId, number: number, ctx: ServerCtx): Promise<ThingId> {
   const { thing } = await makeThing(await ctx.get(Things, {}), HomeKeeperKind, { workspace: home, name: "Keeps this Home", input: {}, by: BY_US, key: keyOf(number) }, ctx);
   return thing;
 }
 
-/** One Home that is kept, for as long as its number is its own. */
+/** One Home that is kept, for as long as its number is its own: it makes the Home's thing, and brings it back. */
 const KeptHome = surfacesPlugin.local("kept-home", { version: 1, params: { home: SessionId, number: int() }, members: {} });
 
 export function serveKeeping(host: ServerHost): void {
@@ -51,7 +44,7 @@ export function serveKeeping(host: ServerHost): void {
   });
 }
 
-/** Numbers the Homes that have none: those from before Homes were kept, and one whose making stopped before its number. */
+/** Numbers the Homes that have none: those from before Homes were kept, and those that found none free. */
 async function numberOlder(ctx: ServerCtx): Promise<void> {
   const store = await ctx.get(PlaceStore, {});
   const things = await ctx.get(Things, {});
@@ -62,10 +55,9 @@ async function numberOlder(ctx: ServerCtx): Promise<void> {
     after = page.next;
   }
   for (const { person, home } of found) {
-    // One that is gone needs no number; an archived one is kept again once it is restored.
+    // One that is gone needs no number.
     const [there] = await things.archivedOf({ workspaces: [home] }, ctx);
-    if (there?.archived === false) await keepHome(person, home, ctx);
-    else if (there !== undefined) await store.giveNumber({ person }, ctx);
+    if (there !== undefined) await store.giveNumber({ person }, ctx);
   }
 }
 
@@ -91,8 +83,13 @@ async function holdEach(numbered: Watchable<{ readonly rows: readonly { readonly
 }
 
 /** Keeps the thing of Home `number` in `home` whenever that is there and not archived. Until `ctx` ends. */
-async function staysIn(home: SessionId, number: number, ctx: ServerCtx): Promise<never> {
+async function staysIn(home: SessionId, number: number, ctx: ServerCtx): Promise<void> {
   const there = await whenThere(home, ctx);
+  if (there === undefined) {
+    // Deleted while this plugin was off, or before it was recorded: nobody else frees its number.
+    await (await ctx.get(PlaceStore, {})).forget({ session: home }, ctx);
+    return;
+  }
   for (let failed = 0; ; ) {
     // Held since it was there, it tells when the Home is archived and when it is restored.
     await until(there.state, ({ kind }) => kind === "live", ctx);
@@ -108,12 +105,14 @@ async function staysIn(home: SessionId, number: number, ctx: ServerCtx): Promise
   }
 }
 
-/** `home`, held once it is there and not archived. */
-async function whenThere(home: SessionId, ctx: ServerCtx): Promise<HeldHome> {
+/** `home`, held once it is not archived; undefined when it was deleted for good. */
+async function whenThere(home: SessionId, ctx: ServerCtx): Promise<HeldHome | undefined> {
   const things = await ctx.get(Things, {});
   for (let wait = 1000; ; wait = Math.min(2 * wait, AWAY_MS)) {
     const [found] = await things.archivedOf({ workspaces: [home] }, ctx);
-    if (found?.archived === false) {
+    // Pi Roam leaves out only what is no workspace any more; an archived one it names.
+    if (found === undefined) return undefined;
+    if (!found.archived) {
       try {
         return await ctx.get(Workspace, { workspace: home });
       } catch (error) {

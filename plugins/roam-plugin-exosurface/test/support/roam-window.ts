@@ -205,7 +205,7 @@ export class RoamWindow {
   /**
    * Deletes or archives `workspace` in Pi Roam's own coding app, opened on the surface at `address`, with the mouse: its row's
    * menu, and Delete once more where Pi Roam asks. Answers what Pi Roam then says is wrong; "not offered" when the menu lacks it.
-   * Of the surface in view Pi Roam says nothing, and goes on to the place it is in: then it answers "nothing".
+   * Of the surface in view Pi Roam says nothing, and shows it again: then it answers "nothing".
    */
   async railAct(address: string, workspace: WorkspaceId, act: "remove" | "archive"): Promise<string> {
     await this.open(`${new URL(address, "http://pi").pathname}?app=pi.coding.app`);
@@ -224,6 +224,8 @@ export class RoamWindow {
     }
     if (new URL(address, "http://pi").pathname.split("/").at(-1) === id) {
       await this.#shows(`document.querySelector("[data-things-confirm-go], ${item.replaceAll('"', "'")}") === null`);
+      // Home comes up again, in Exo or in the coding app. Exo's page, left before that, warns of what it read and never used.
+      await this.#shows(`document.querySelector("[data-exo-surface]")?.checkVisibility() === true || document.body.innerText.includes("Start of conversation")`);
       return "nothing";
     }
     await this.#shows(`document.querySelector("[data-error-line]")?.checkVisibility() === true`);

@@ -5,10 +5,12 @@ import { chmod, mkdtemp, readFile, realpath, rm, stat, writeFile } from "node:fs
 import { tmpdir } from "node:os";
 import { join, sep } from "node:path";
 import { after, before, it } from "node:test";
-import { BACKGROUND_CONTEXT as context, type PiRoamPrincipal, type Reference, type SessionId, until, withTicks, type WorkspaceId } from "@earendil-works/pi-roam/v1";
+import { BACKGROUND_CONTEXT as context, type PiRoamPrincipal, type Reference, type SessionId, sleep, until, uuidv7, withTicks, type WorkspaceId } from "@earendil-works/pi-roam/v1";
 import { owner, type PagePerson, person, type TestServer, thingsStore, within } from "@earendil-works/pi-roam/v1/testing";
 import { MyHome } from "../home/contract.ts";
 import { HomeKeeperKind, HomesStayKind } from "../home/stays/contract.ts";
+import { PlaceStore } from "../home/store.ts";
+import { putEntry } from "../home/stays/pi-json.ts";
 import { startServer } from "./start-server.ts";
 import { agentWithAdmin, archive, childrenOf, type ClientCtx, copyStoppingBefore, inside, livesIn, lockIs, makeSession, moving, remove, startRoam, thingOf } from "./support/roam-window.ts";
 
@@ -27,7 +29,7 @@ after(() => server.close(context));
 for (const who of ["the person", "an owner of the Pi", "an agent with Admin"] as const) {
   void it(`roam-home#acceptance-home-stays: ${who} deletes and archives neither Home nor its place`, async () => {
     const mia = await adminIn(server, "Mia");
-    const { place, home } = await homeOf(server, mia);
+    const { place, home } = await keptHomeOf(server, mia);
     const caller = who === "the person" ? mia : who === "an owner of the Pi" ? await owner(server, context) : await agentWithAdmin(server, mia, place);
     const spare = await makeSession(await thingsStore(server.host, context), place, "Plan", mia);
 
@@ -44,7 +46,7 @@ for (const who of ["the person", "an owner of the Pi", "an agent with Admin"] as
 
 void it("roam-home#acceptance-home-stays: a Home renamed and moved is kept where it is", async () => {
   const una = await adminIn(server, "Una");
-  const { place, home } = await homeOf(server, una);
+  const { place, home } = await keptHomeOf(server, una);
   await inside(server, una, home, async (held, ctx) => {
     const rename = withTicks(held, "rename");
     assert.ok(rename !== undefined);
@@ -85,35 +87,61 @@ void it("roam-home#acceptance-home-stays: a Home that server code removes or arc
   assert.deepEqual(server.errors, []);
 });
 
-void it("roam-home#acceptance-home-stays: a Home from before is kept from the server's start, with nobody opening it", async () => {
+void it("roam-home#acceptance-home-stays: a Home whose window closes right after it is recorded is kept, with nobody opening it again", async () => {
+  const copy = await copyStoppingBefore("home/open-home.ts", "  return recorded;");
+  try {
+    const on = await startRoam({ plugin: copy.dir });
+    try {
+      const nia = await adminIn(on, "Nia");
+      const opening = homeOf(on, nia).catch(() => undefined);
+      await copy.stoppedFor(nia.person);
+      copy.dieThere();
+      await opening;
+      await lockIs(on, true);
+      const tom = await owner(on, context);
+      const { place, home } = await recordedHome(on, nia);
+      await thingOf(on, tom, HomeKeeperKind, home);
+      await assert.rejects(remove(on, tom, place, home), KEPT);
+    } finally {
+      await on.close(context);
+    }
+  } finally {
+    await copy.remove();
+  }
+});
+
+void it("roam-home#acceptance-home-stays: a Home from before is kept from the server's start, with nobody opening it, and so is one archived over a start", async () => {
   const dataDir = await mkdtemp(join(tmpdir(), "exo-data-"));
-  // Recorded and not kept: how the version before left every Home.
-  const copy = await copyStoppingBefore("home/open-home.ts", "  await keepHome(person, recorded, ctx);");
+  const copy = await copyStoppingBefore("home/stays/keep.ts", "  const { thing } = await makeThing(");
   try {
     const old = await startRoam({ plugin: copy.dir, dataDir });
-    const [nia, sam] = [await adminIn(old, "Nia"), await adminIn(old, "Sam")];
-    const opening = [nia, sam].map(async (who) => (await old.client(who, context)).root(async (ctx) => (await ctx.get(MyHome, {})).open({}, ctx), context).catch(() => undefined));
-    await copy.stoppedFor(nia.person);
-    await copy.stoppedFor(sam.person);
+    const people = [await adminIn(old, "Nia"), await adminIn(old, "Sam")] as const;
+    const [hers, his] = [await homeOf(old, people[0]), await homeOf(old, people[1])];
+    // Recorded, with no number and no thing: how the version before left every Home.
+    await old.host.root(async (ctx) => {
+      const store = await ctx.get(PlaceStore, {});
+      for (const { home } of [hers, his]) await store.forget({ session: home as string as SessionId }, ctx);
+    }, context);
     copy.dieThere();
-    await Promise.all(opening);
     await old.stop(context);
 
     let next = await startServer({ dataDir });
     try {
-      for (const run of ["the first start", "a second start"]) {
-        await lockIs(next, true);
-        const root = (await thingsStore(next.host, context)).pi;
-        const keepers = [];
-        for (const place of (await childrenOf(next, root)).filter((id) => id !== root)) {
-          const [home] = await childrenOf(next, place);
-          if (home === undefined) continue;
-          keepers.push(await thingOf(next, await owner(next, context), HomeKeeperKind, home));
-          await assert.rejects(remove(next, await owner(next, context), place, home), KEPT, run);
-        }
-        assert.equal(new Set(keepers).size, 2, `${run}: each Home has its own`);
-        if (run === "the first start") next = await next.restart(context);
-      }
+      await lockIs(next, true);
+      const tom = await owner(next, context);
+      const keepers = [await thingOf(next, tom, HomeKeeperKind, hers.home), await thingOf(next, tom, HomeKeeperKind, his.home)] as const;
+      assert.notEqual(keepers[0], keepers[1], "each Home has its own");
+      for (const { place, home } of [hers, his]) await assert.rejects(remove(next, tom, place, home), KEPT);
+
+      const archived = async (is: boolean) => (await thingsStore(next.host, context)).setArchived({ workspace: hers.home, parent: hers.place, archived: is }, context);
+      await archived(true);
+      next = await next.restart(context);
+      await lockIs(next, true);
+      await assert.rejects(remove(next, tom, his.place, his.home), KEPT, "after a second start");
+      await archived(false);
+      await moving(next, tom, hers.place, (move, ctx) => move.moveThing({ thing: keepers[0], from: hers.home }, ctx));
+      await livesIn(next, keepers[0], hers.home);
+      await assert.rejects(remove(next, tom, hers.place, hers.home), KEPT, "restored");
       assert.deepEqual(next.errors, []);
     } finally {
       await next.close(context);
@@ -122,6 +150,18 @@ void it("roam-home#acceptance-home-stays: a Home from before is kept from the se
     await copy.remove();
     await rm(dataDir, { recursive: true, force: true });
   }
+});
+
+void it("roam-home#acceptance-home-stays: a recorded Home that is gone, of whose deletion the plugin heard nothing, takes no number from another", async () => {
+  const kim = await adminIn(server, "Kim");
+  const gone = uuidv7() as SessionId;
+  await server.host.root(async (ctx) => {
+    const store = await ctx.get(PlaceStore, {});
+    await store.save({ person: kim.person, place: pi, made: true, home: gone }, ctx);
+    const ends = within("its number to be free", ctx);
+    while ((await store.homes.above.page({ number: 0 }, 100, ends)).items.some(({ home }) => home === gone)) await sleep(20, ends);
+  }, context);
+  assert.deepEqual(server.errors, []);
 });
 
 const ENTRY = `"${HomesStayKind.name}": { "value": { "homesStay": true }, "lock": true }`;
@@ -140,6 +180,36 @@ void it("roam-home#acceptance-home-stays: the entry goes into the Pi's own pi.js
   assert.equal((await stat(file)).mode & 0o777, 0o640);
 });
 
+void it("roam-home#acceptance-home-stays: the entry goes into every form of pi.json that Pi Roam reads, and into no other", async () => {
+  const ours = `"${HomesStayKind.name}"`;
+  const right = `{ "value": { "homesStay": true }, "lock": true }`;
+  const forms: readonly (readonly [form: string, before: string, after: string | undefined])[] = [
+    ["two equal kinds: the last, as JSON reads it", `{\n  "kinds": { "a": {} },\n  "kinds": { "b": {} }\n}\n`, `{\n  "kinds": { "a": {} },\n  "kinds": { ${ENTRY}, "b": {} }\n}\n`],
+    ["ours twice", `{ "kinds": { ${ours}: { "lock": 1 }, ${ours}: { "lock": 2 } } }`, `{ "kinds": { ${ours}: { "lock": 1 }, ${ours}: ${right} } }`],
+    ["ours, wrong", `{ "kinds": { ${ours}: { "value": { "homesStay": false } }, "b": {} } }`, `{ "kinds": { ${ENTRY}, "b": {} } }`],
+    ["no kinds", `{\n    "a": []\n}`, `{\n    "kinds": { ${ENTRY} },\n    "a": []\n}`],
+    ["a byte order mark", `\uFEFF{\n}\n`, `\uFEFF{\n  "kinds": { ${ENTRY} }\n}\n`],
+    ["CRLF", `{\r\n  "kinds": {\r\n    "a": {}\r\n  }\r\n}\r\n`, `{\r\n  "kinds": {\r\n    ${ENTRY},\r\n    "a": {}\r\n  }\r\n}\r\n`],
+    ["empty", "", `{\n  "kinds": { ${ENTRY} }\n}\n`],
+    ["a list", "[]\n", undefined],
+    ["braces and comment marks in strings", `{ "a": "{ \\" // }", "kinds": { "b": "}, // {" } }`, `{ "a": "{ \\" // }", "kinds": { ${ENTRY}, "b": "}, // {" } }`],
+    ["commas before closing brackets", `{ "a": [1,], "kinds": { "b": {}, }, }`, `{ "a": [1,], "kinds": { ${ENTRY}, "b": {}, }, }`],
+  ];
+  const folder = await mkdtemp(join(tmpdir(), "exo-forms-"));
+  try {
+    await Promise.all(forms.map(async ([form, before, wanted], n) => {
+      const file = join(folder, `${String(n)}.json`);
+      await writeFile(file, before);
+      const { kind } = await putEntry(file, undefined);
+      assert.equal(await readFile(file, "utf8"), wanted ?? before, form);
+      assert.equal(kind, wanted === undefined ? "not" : "written", form);
+      if (wanted !== undefined) assert.equal((await putEntry(file, undefined)).kind, "there", form);
+    }));
+  } finally {
+    await rm(folder, { recursive: true, force: true });
+  }
+});
+
 for (const { file, text, mode, problem } of [
   { file: "broken", text: `{ "kinds": { `, mode: 0o600, problem: "broken" },
   { file: "read-only", text: `{ "kinds": {} }\n`, mode: 0o400, problem: "readOnly" },
@@ -152,7 +222,7 @@ for (const { file, text, mode, problem } of [
     try {
       const path = await piJson(its);
       const tom = await owner(its, context);
-      const { place, home } = await homeOf(its, tom);
+      const { place, home } = await keptHomeOf(its, tom);
       const problemIs = (wanted: string | null) => inSwitch(its, tom, async (read, ctx) => { await until(read.problem, (now) => now === wanted, within(`the problem ${String(wanted)}`, ctx)); });
       await problemIs(problem);
       assert.equal(await readFile(path, "utf8"), text);
@@ -183,6 +253,22 @@ async function homeOf(on: TestServer, who: PagePerson): Promise<{ readonly place
     const place = await until(mine.place, (known) => known !== null, within("the person's place", ctx));
     assert.ok(place !== null);
     return { place, home: workspaceOf(opened.session) };
+  }, context);
+}
+
+/** The same, once it has the thing that keeps it. */
+async function keptHomeOf(on: TestServer, who: PagePerson): Promise<{ readonly place: WorkspaceId; readonly home: WorkspaceId }> {
+  const opened = await homeOf(on, who);
+  await thingOf(on, who, HomeKeeperKind, opened.home);
+  return opened;
+}
+
+/** The Home recorded for `who`, read with nobody opening Exo. */
+async function recordedHome(on: TestServer, { person: whose }: PagePerson): Promise<{ readonly place: WorkspaceId; readonly home: WorkspaceId }> {
+  return on.host.root(async (ctx) => {
+    const [row] = (await (await ctx.get(PlaceStore, {})).places.ofPerson.page({ person: whose }, 1, ctx)).items;
+    assert.ok(row?.home !== undefined);
+    return { place: row.place, home: workspaceOf(row.home) };
   }, context);
 }
 

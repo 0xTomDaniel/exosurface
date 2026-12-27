@@ -1,5 +1,6 @@
 // Our entry in the text of a `pi.json`: JSON with `//` comments and commas before a closing bracket, as Pi Roam reads it.
 // Everything else in the text stays, byte for byte.
+// Its own reader: of two equal keys jsonc-parser 3.3.1 edits the first, where JSON, and so Pi Roam, reads the last.
 import { isDeepStrictEqual } from "node:util";
 import { ENTRY_TEXT, HomesStayKind, KIND_TEXT } from "./contract.ts";
 
@@ -75,7 +76,8 @@ function withMember(text: string, plain: string, open: number, member: string): 
   if (lineEnd === null) return `${text.slice(0, open + 1)} ${member}${comma}${comma === "" && !rest.startsWith(" ") ? " " : ""}${text.slice(open + 1)}`;
   const at = open + 1 + lineEnd[0].length;
   const lineStart = plain.lastIndexOf("\n", open) + 1;
-  const outer = /^[^\S\n]*/u.exec(plain.slice(lineStart))?.[0] ?? "";
+  // A byte order mark is white space to a pattern, and no indent.
+  const outer = /^[^\S\n\uFEFF]*/u.exec(plain.slice(lineStart))?.[0] ?? "";
   const indent = comma === "" ? `${outer}  ` : (/(?:^|\n)([^\S\n]*)\S/u.exec(plain.slice(at))?.[1] ?? "");
   return `${text.slice(0, at)}${indent}${member}${comma}${text[at - 2] === "\r" ? "\r\n" : "\n"}${text.slice(at)}`;
 }
