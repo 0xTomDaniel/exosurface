@@ -61,6 +61,7 @@ try {
   say("the recorded version still reads", version);
   assert.deepEqual([fresh.errors(), server.errors, server.pageErrors], [[], [], []]);
 } finally {
-  for (const page of pages) await Promise.allSettled([page.close()]);
+  // Each is tried and the server closed all the same; one that did not close fails the demo.
+  for (const page of pages) await page.close().catch((error: unknown) => { console.error(error); process.exitCode = 1; });
   await server.close(context);
 }

@@ -8,7 +8,7 @@ import { person, thingsStore } from "@earendil-works/pi-roam/v1/testing";
 import { StoreObject } from "../surface-store.ts";
 import { FORGETTING } from "./beside/contract.ts";
 import { insert, plain } from "./every-kind.ts";
-import { filled, gone, removeSession, SENDING, setArchived } from "./removal.ts";
+import { filled, gone, pressedSurface, removeSession, SENDING, setArchived } from "./removal.ts";
 import { ownPlacesOf, refuseWords, storedRows } from "./stored.ts";
 import { clientOf, newSurface, personAt, startServer, WITH_CALLER } from "./support.ts";
 
@@ -28,14 +28,16 @@ const DECLARED = readdirSync(new URL("../", import.meta.url), { withFileTypes: t
 void it("rule: a session with a row in every table is deleted while a person types in it: nothing of it is left, also after a restart, and an archived one keeps everything", async () => {
   let server = await startServer();
   try {
-    const ann = await personAt(server, "Ann");
-    const [deleted, archived] = [await newSurface(server, ann), await newSurface(server, ann)];
+    // Two people: only a person's last New surface is on record.
+    const [ann, bea] = [await personAt(server, "Ann"), await personAt(server, "Bea")];
+    const [{ session: deleted }, { session: archived, place }] = [await pressedSurface(server, ann), await pressedSurface(server, bea)];
     const { mine, typist } = await filled(server, ann, deleted);
-    await filled(server, ann, archived);
+    await filled(server, bea, archived);
     const filledNow = ownPlacesOf(server.dataDir, deleted);
     assert.deepEqual(DECLARED.filter((name) => !filledNow.includes(name)), [], "every table and document holds something of the session");
     const kept = storedRows(server.dataDir, archived);
-    await setArchived(server, archived);
+    assert.ok(kept.has("acts"));
+    await setArchived(server, archived, place);
 
     let typed = 0;
     const typing = (async () => { for (;;) { await typist.type("on "); typed++; } })().catch((error: unknown) => error);

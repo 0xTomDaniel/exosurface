@@ -185,6 +185,22 @@ export class RoamWindow {
     return this.browser.click(`[data-exo-row="${session}"]`);
   }
 
+  /** Presses New surface in the sidebar, with the mouse. */
+  newSurface(): Promise<void> {
+    return this.browser.click("[data-exo-new-surface]");
+  }
+
+  /** Presses Try again below what Exo says is wrong, with the mouse. */
+  tryAgain(): Promise<void> {
+    return this.browser.click("[data-exo-problem] + button");
+  }
+
+  /** What the window shows once a surface other than `sessions` is in view. */
+  async inViewBut(...sessions: readonly string[]): Promise<Shown> {
+    await this.#shows(`![undefined, ...${JSON.stringify(sessions)}].includes(document.querySelector("[data-exo-surface]")?.dataset.exoSurface)`);
+    return this.surface();
+  }
+
   /** How many tabs and windows this person's browser has open. */
   async tabs(): Promise<number> {
     const { targetInfos } = (await this.browser.call("Target.getTargets")) as { readonly targetInfos: readonly { readonly type: string; readonly browserContextId?: string }[] };
@@ -212,6 +228,12 @@ export class RoamWindow {
   /** What the window shows once Exo says something is wrong. */
   async problem(): Promise<Shown> {
     await this.#shows(`document.querySelector("[data-exo-problem]")?.checkVisibility() === true`);
+    return this.read();
+  }
+
+  /** What the window shows once New surface can be pressed again: the press before was answered, whatever Exo says of it. */
+  async answered(): Promise<Shown> {
+    await this.#shows(`document.querySelector("[data-exo-new-surface]")?.disabled === false`);
     return this.read();
   }
 
@@ -313,6 +335,12 @@ export async function makeSession(things: TestThings, workspace: WorkspaceId, na
 export async function share(things: TestThings, workspace: WorkspaceId, party: Party, maker: PagePerson): Promise<void> {
   const by = { kind: "person", person: maker.person } as const;
   await things.setRole({ workspace, party, role: "editor", source: by, by }, context);
+}
+
+/** Sets `person`'s own role on their `place`: below Editor, Pi Roam refuses their making sessions there. */
+export async function setOwnRole(things: TestThings, place: WorkspaceId, { person }: PagePerson, role: "admin" | "viewer"): Promise<void> {
+  const by = { kind: "person", person } as const;
+  await things.setRole({ workspace: place, party: by, role, source: by, by }, context);
 }
 
 const BY_HAND = { kind: "manual" } as const;

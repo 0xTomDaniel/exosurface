@@ -71,13 +71,17 @@ async function isLive(place: WorkspaceId, things: Reference<typeof Things>, ctx:
   return (await things.archivedOf({ workspaces: [place] }, ctx)).some((found) => !found.archived);
 }
 
-/** The session first made in `place`: ids are minted in time order. */
 async function firstSession(place: WorkspaceId, ctx: ServerCtx): Promise<SessionId | undefined> {
+  const [first] = await sessionsIn(place, ctx);
+  return first === undefined ? undefined : sessionOf(first.workspace);
+}
+
+/** The sessions in `place`, the first made first: ids are minted in time order. */
+export async function sessionsIn(place: WorkspaceId, ctx: ServerCtx): Promise<{ readonly workspace: WorkspaceId; readonly name: string }[]> {
   const held = await ctx.get(Workspace, { workspace: place });
   try {
     const { rows } = await until(held.children, () => true, ctx);
-    const [first] = rows.filter(({ kind }) => kind === SessionWorkspace.name).map(({ workspace }) => workspace).sort();
-    return first === undefined ? undefined : sessionOf(first);
+    return rows.filter(({ kind }) => kind === SessionWorkspace.name).sort((a, b) => (a.workspace < b.workspace ? -1 : 1));
   } finally {
     held.release();
   }
