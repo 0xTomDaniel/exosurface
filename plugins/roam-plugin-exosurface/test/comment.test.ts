@@ -7,11 +7,11 @@ import { setTimeout as sleep } from "node:timers/promises";
 import { BACKGROUND_CONTEXT as context, PluginError, type SessionId } from "@earendil-works/pi-roam/v1";
 import { type PagePerson, person, type TestServer, thingsStore } from "@earendil-works/pi-roam/v1/testing";
 import { dataIn, startSession, turnsOf } from "../demo/estimate.ts";
-import { type ScriptedModel, scriptedModel, wordsOf } from "../demo/scripted-model.ts";
+import { type Script, type ScriptedModel, scriptedModel, wordsOf } from "../demo/scripted-model.ts";
 import { SurfaceActs } from "../contract.ts";
 import { StoreObject } from "../surface-store.ts";
 import { insert, plain } from "./every-kind.ts";
-import { storedRows } from "./stored.ts";
+import { storedAct, storedRows } from "./stored.ts";
 import { clientOf, exoOf, opened, personAt, startServer } from "./support.ts";
 
 let model: ScriptedModel;
@@ -19,22 +19,26 @@ let server: TestServer;
 let ann: PagePerson;
 let session: SessionId;
 let page: Awaited<ReturnType<typeof clientOf>>;
+let exo: Script;
+/** Exo answers each comment it was just sent in that comment's thread, all in one go, and then says something outside. */
+const replies: Script = ({ messages }) => {
+  const asked = messages.slice(messages.findLastIndex(({ role }) => role !== "user") + 1).map((message) => dataIn(wordsOf(message), "surface-act"));
+  return replyIn(...asked.flatMap((act) => (act as { thread?: string } | null)?.thread ?? []));
+};
+const replyIn = (...threads: string[]) => threads.length === 0 ? { say: "I answered in the comments." }
+  : { run: threads.map((thread) => `await tools.exosurface__surfaces__tools__reply({ thread: "${thread}", text: "About ${thread}" });`).join("\n") };
 
 const heading = { type: "text", text: true, value: { as: "heading", level: 1 } } as const;
 beforeEach(async () => {
-  // Exo answers each comment it was just sent in that comment's thread, all in one go, and then says something outside.
-  model = await scriptedModel(({ messages }) => {
-    const asked = messages.slice(messages.findLastIndex(({ role }) => role !== "user") + 1).map((message) => dataIn(wordsOf(message), "surface-act"));
-    const threads = asked.flatMap((act) => (act as { thread?: string } | null)?.thread ?? []);
-    if (threads.length === 0) return { say: "I answered in the comments." };
-    return { run: threads.map((thread) => `await tools.exosurface__surfaces__tools__reply({ thread: "${thread}", text: "About ${thread}" });`).join("\n") };
-  });
+  exo = replies;
+  model = await scriptedModel((request) => exo(request));
   server = await startServer();
   ann = await personAt(server, "Ann");
   session = await startSession(server, ann, model);
   const drawn = await (await clientOf(server, exoOf(session), session)).act(
     insert("costs", heading, { "": "Costs" }), insert("budget", plain, { "": "Budget: 900" }),
     insert("days", heading, { "": "Days" }), insert("itinerary", plain, { "": "Rome, then Bari" }),
+    insert("go", { type: "button", text: true, value: { action: "book", sends: [], look: "primary" } }, { "": "Book it" }),
   );
   assert.ok(drawn.ok, JSON.stringify(drawn));
   page = await clientOf(server, ann, session);
@@ -84,7 +88,7 @@ void it("takes two comments sent before the first answer to Exo in order, once e
   assert.deepEqual(turns.map((words) => dataIn(words, "surface-act")), [
     { kind: "comment", ref: "budget", thread: "t-budget" }, { kind: "comment", ref: "itinerary", thread: "t-days" }, { kind: "comment", ref: "budget", thread: "t-budget" },
   ]);
-  assert.deepEqual(turns.map(sectionsIn), [[["costs", "costs", "budget"]], [["days", "days", "itinerary"]], [["costs", "costs", "budget"]]]);
+  assert.deepEqual(turns.map(sectionsIn), [[["costs", "costs", "budget"]], [["days", "days", "itinerary", "go"]], [["costs", "costs", "budget"]]]);
   assert.ok(turns[0]?.includes(`<sender kind="person" person="${ann.person}"`) && turns[0].includes("Too <much>"), turns[0]);
   const { messages, undelivered } = await kept();
   assert.deepEqual(messages.filter((line) => line.startsWith("t-budget")), [
@@ -143,4 +147,60 @@ void it("saves neither the message nor the act when it refuses, says why, and st
   assert.deepEqual(await hers.comment({ ...act, cause: "good" }, context), { ok: true });
   await answers(1);
   assert.equal(turnsOf(model).length, 1);
+});
+
+/** What Exo is told when it ended in words with acts still open. */
+const isCorrection = (words: string) => words.includes("only on this surface");
+/**
+ * Exo gets a comment on the budget and `other` in one turn, replies to the comment alone and then says `Outside.`; sent back,
+ * it does `then`. Gives the one correction, and what is kept once a later comment was answered: nothing more came in between.
+ */
+async function oneOfTwo(other: (acts: Awaited<ReturnType<typeof actsOf>>) => Promise<unknown>, then: Script) {
+  const acts = await actsOf(ann);
+  const say = (cause: string, thread: string) => acts.comment({ cause, page: "a page", message: `m-${cause}`, text: "Hm", on: { block: "budget", thread } }, context);
+  const answer = model.hold();
+  await say("zero", "t-zero");
+  await eventually("Exo at work", () => model.requests.length === 1);
+  await say("one", "t-budget");
+  await other(acts);
+  await eventually("both accepted", () => ["one", "two"].every((cause) => typeof storedAct(server.dataDir, session, cause)?.["acceptedAt"] === "number"));
+  let sentBack = false;
+  exo = (request) => {
+    const last = wordsOf(request.messages.at(-1) ?? { role: "none" });
+    sentBack ||= isCorrection(last);
+    if (sentBack) return then(request);
+    if (request.messages.at(-1)?.role !== "tool") return last.includes("t-zero") ? replyIn("t-zero") : replyIn("t-budget");
+    return { say: turnsOf(model).length === 1 ? "" : "Outside." };
+  };
+  answer();
+  await eventually("a correction and its end", () => sentBack);
+  await sleep(500);
+  exo = replies;
+  await say("last", "t-last");
+  await eventually("a later answer", async () => (await kept()).messages.includes("t-last on budget, Exo: About t-last"));
+  const [correction = "", ...more] = turnsOf(model).filter(isCorrection);
+  assert.deepEqual(more, [], "one correction a round");
+  return { correction, ...(await kept()) };
+}
+const onDays = (acts: Awaited<ReturnType<typeof actsOf>>) =>
+  acts.comment({ cause: "two", page: "a page", message: "m-two", text: "Bari first", on: { block: "itinerary", thread: "t-days" } }, context);
+
+void it("sends Exo back once for the comment it answered outside, names that one alone, and keeps nothing once each thread has its answer", async () => {
+  const { correction, messages, undelivered } = await oneOfTwo(onDays, ({ messages }) => messages.at(-1)?.role === "tool" ? { say: "" } : replyIn("t-days"));
+  assert.match(correction, /"kind":"comment","ref":"itinerary","thread":"t-days"/);
+  assert.doesNotMatch(correction, /t-budget/);
+  for (const line of ["t-budget on budget, Exo: About t-budget", "t-days on itinerary, Exo: About t-days"]) assert.equal(messages.filter((one) => one === line).length, 1, line);
+  assert.deepEqual(undelivered, []);
+});
+
+void it("keeps the words when the comment has no answer after the correction either", async () => {
+  const { undelivered } = await oneOfTwo(onDays, () => ({ say: "Outside again." }));
+  assert.deepEqual(undelivered.map(({ causes, text }) => ({ causes, text })), [{ causes: ["one", "two"], text: "Outside again." }]);
+});
+
+void it("does not take a reply to a comment for the answer of a press in the same turn", async () => {
+  const { correction, undelivered } = await oneOfTwo((acts) => acts.press({ cause: "two", page: "a page", ref: "go" }, context), () => ({ say: "" }));
+  assert.match(correction, /"kind":"press","ref":"go"/);
+  assert.doesNotMatch(correction, /t-budget/);
+  assert.deepEqual(undelivered.map(({ text }) => text), ["Outside."]);
 });
