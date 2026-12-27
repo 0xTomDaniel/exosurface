@@ -1,19 +1,20 @@
 // Comments on a question to the agent.
+import { z } from "zod";
 import { button, type Drive, sleep } from "./drive.ts";
 
-interface Question {
-  readonly foot: string;
-  readonly cm: boolean;
-  readonly bub: string | null;
-}
+const QUESTION = z.object({
+  foot: z.string(),
+  cm: z.boolean(),
+  bub: z.string().nullable(),
+});
 
 export const drive18: Drive = {
   name: "drive-18",
   people: true,
   run: async (p) => {
     await p.be("tom", "Tom");
-    const question = async (): Promise<Question> =>
-      (await p.ev("const n=nodes.get('ask1');return {foot:n.p.foot.textContent,cm:!n.p.cm.hidden,bub:n.querySelector('.bub')?.firstChild.textContent||null}")) as Question;
+    const question = () =>
+      p.read(QUESTION, "const n=nodes.get('ask1');return {foot:n.p.foot.textContent,cm:!n.p.cm.hidden,bub:n.querySelector('.bub')?.firstChild.textContent||null}");
     await p.change("d['b:ask1']={type:'ask',text:'How is it decided?',parent:null,pos:6000}");
     let x = await question();
     p.ok("a question has the comment icon", x.cm && x.foot === "Pi is thinking…", x);

@@ -1,14 +1,15 @@
 // The agent's newest comment opens by itself, and never gets in the way.
+import { z } from "zod";
 import { button, type Drive, line, sleep } from "./drive.ts";
 
-interface Open {
-  readonly openT: string | null;
-  readonly focusTh: string | null;
-  readonly auto: string | null;
-  readonly cnt: string;
-  readonly news: string | null;
-  readonly nw: number;
-}
+const OPEN = z.object({
+  openT: z.string().nullable(),
+  focusTh: z.string().nullable(),
+  auto: z.string().nullable(),
+  cnt: z.string(),
+  news: z.string().nullable(),
+  nw: z.number(),
+});
 
 export const drive13: Drive = {
   name: "drive-13",
@@ -18,8 +19,8 @@ export const drive13: Drive = {
     const say = async (block: string, id: string, thread: string, who: "you" | "pi", text: string): Promise<void> => {
       await p.ev(`await pi.state.change(d=>{d['m:${id}']={block:'${block}',t:'${thread}',who:'${who}',text:'${text}',at:Date.now(),...('${who}'==='you'?{person:'tom',name:'Tom'}:{})}});await new Promise(r=>setTimeout(r,8))`);
     };
-    const open = async (): Promise<Open> =>
-      (await p.ev("return {openT,focusTh,auto,cnt:[...document.querySelectorAll('.cnt')].map(e=>e.textContent).join(),news:document.getElementById('news').hidden?null:document.getElementById('news').textContent,nw:document.querySelectorAll('.thread .nw').length}")) as Open;
+    const open = () =>
+      p.read(OPEN, "return {openT,focusTh,auto,cnt:[...document.querySelectorAll('.cnt')].map(e=>e.textContent).join(),news:document.getElementById('news').hidden?null:document.getElementById('news').textContent,nw:document.querySelectorAll('.thread .nw').length}");
     const top = (): Promise<number> => p.num("document.activeElement.getBoundingClientRect().top");
     await say("e3", "a", "a", "you", "Cash only?");
     await say("e3", "b", "a", "pi", "Mostly.");

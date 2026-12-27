@@ -1,13 +1,14 @@
 // The circle: asking from anywhere.
+import { z } from "zod";
 import { button, type Drive, line, sleep } from "./drive.ts";
 
-interface Circle {
-  readonly open: boolean;
-  readonly what: string;
-  readonly focus?: string;
-  readonly val: string;
-  readonly cls: string;
-}
+const SHOWN = z.object({
+  open: z.boolean(),
+  what: z.string(),
+  focus: z.string().optional(),
+  val: z.string(),
+  cls: z.string(),
+});
 
 const CIRCLE = 'document.getElementById("orbgo")';
 
@@ -16,8 +17,8 @@ export const drive15: Drive = {
   people: true,
   run: async (p) => {
     await p.be("tom", "Tom");
-    const circle = async (): Promise<Circle> =>
-      (await p.ev("return {open:!document.getElementById('orbox').hidden,what:document.getElementById('orbwhat').textContent,focus:document.activeElement?.id,val:document.getElementById('orbin').value,cls:document.getElementById('orbgo').className}")) as Circle;
+    const circle = () =>
+      p.read(SHOWN, "return {open:!document.getElementById('orbox').hidden,what:document.getElementById('orbwhat').textContent,focus:document.activeElement?.id,val:document.getElementById('orbin').value,cls:document.getElementById('orbgo').className}");
     let x = await circle();
     p.ok("closed at first", !x.open, x);
     await p.click(CIRCLE);

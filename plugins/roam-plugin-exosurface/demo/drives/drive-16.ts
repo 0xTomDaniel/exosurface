@@ -1,13 +1,14 @@
 // Going elsewhere closes the comments, and unsent words wait as a draft.
+import { z } from "zod";
 import { type Drive, line, part, sleep } from "./drive.ts";
 
-interface View {
-  readonly openT: string | null;
-  readonly act: string;
-  readonly dr: string;
-  readonly cnt: string;
-  readonly box: string;
-}
+const VIEW = z.object({
+  openT: z.string().nullable(),
+  act: z.string(),
+  dr: z.string(),
+  cnt: z.string(),
+  box: z.string(),
+});
 
 const CIRCLE = 'document.getElementById("orbgo")';
 const BOX = 'document.querySelector(".thread textarea")';
@@ -18,8 +19,8 @@ export const drive16: Drive = {
   people: true,
   run: async (p) => {
     await p.be("tom", "Tom");
-    const view = async (): Promise<View> =>
-      (await p.ev("return {openT,act:document.activeElement?.textContent?.slice(0,30)||'',dr:[...document.querySelectorAll('.dr')].map(e=>e.closest('.b').dataset.id).join(),cnt:[...document.querySelectorAll('.cnt')].map(e=>e.closest('.b').dataset.id).join(),box:card?.in.value||''}")) as View;
+    const view = () =>
+      p.read(VIEW, "return {openT,act:document.activeElement?.textContent?.slice(0,30)||'',dr:[...document.querySelectorAll('.dr')].map(e=>e.closest('.b').dataset.id).join(),cnt:[...document.querySelectorAll('.cnt')].map(e=>e.closest('.b').dataset.id).join(),box:card?.in.value||''}");
     const say = (block: string, id: string, who: "you" | "pi", text: string): Promise<void> =>
       p.change(`d['m:${id}']={block:'${block}',t:'${id}',who:'${who}',text:'${text}',at:Date.now(),...('${who}'==='you'?{person:'tom',name:'Tom'}:{})}`);
     const top = (): Promise<number> => p.num("nodes.get('f3').getBoundingClientRect().top");

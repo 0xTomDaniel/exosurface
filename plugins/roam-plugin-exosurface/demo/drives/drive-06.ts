@@ -1,11 +1,12 @@
 // What is new in the comments, where the page does not know who is looking.
+import { z } from "zod";
 import { button, type Drive, sleep } from "./drive.ts";
 
-interface Bubble {
-  readonly n: string;
-  readonly fresh: boolean;
-  readonly label: string;
-}
+const BUBBLE = z.object({
+  n: z.string(),
+  fresh: z.boolean(),
+  label: z.string(),
+});
 
 export const drive06: Drive = {
   name: "drive-06",
@@ -13,8 +14,8 @@ export const drive06: Drive = {
   run: async (p) => {
     const say = (id: string, block: string, who: string, text: string): Promise<void> =>
       p.change(`d['m:${id}']={block:'${block}',who:'${who}',text:${JSON.stringify(text)},at:Date.now()}`);
-    const bubble = async (block: string): Promise<Bubble | null> =>
-      (await p.ev(`const u=nodes.get('${block}').querySelector('.bub');return u&&{n:u.firstChild.textContent,fresh:u.classList.contains('new'),label:u.getAttribute('aria-label')}`)) as Bubble | null;
+    const bubble = (block: string) =>
+      p.read(BUBBLE.nullable(), `const u=nodes.get('${block}').querySelector('.bub');return u&&{n:u.firstChild.textContent,fresh:u.classList.contains('new'),label:u.getAttribute('aria-label')}`);
     const news = (): Promise<string | null> => p.str("(n=>n.hidden?null:n.textContent)(document.getElementById('news'))");
     const circle = 'nodes.get("e3").querySelector(".bub")';
     await say("a", "e3", "you", "Cash only?");
