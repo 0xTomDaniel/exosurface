@@ -2,10 +2,6 @@
   "spec": "page-bounds.spec.html",
   "accepted_commit": "9aabe3c",
   "criteria": {
-    "acceptance-contract-complete": {
-      "status": "planned",
-      "pr": null
-    },
     "acceptance-missing-bound-fails": {
       "status": "planned",
       "pr": null
@@ -24,4 +20,3 @@
     }
   }
 }
-
