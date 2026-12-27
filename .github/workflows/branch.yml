@@ -1,0 +1,22 @@
+# CI's jobs by hand on any pushed branch, no pull request needed (#503):
+#   gh workflow run branch.yml --ref BRANCH [-f part=NAME]
+# Not a trigger in ci.yml: tools take a workflow's newest run on a commit as its verdict, so a run of one part would
+# stand in for the full CI.
+name: branch
+
+on:
+  workflow_dispatch:
+    inputs:
+      part:
+        description: The one part to run, a name scripts/check --parts prints; empty runs all
+        type: string
+
+permissions:
+  contents: read
+
+# No concurrency here: ci.yml's group is named after this workflow, and the same one here would cancel the call.
+jobs:
+  branch:
+    uses: ./.github/workflows/ci.yml
+    with:
+      part: ${{ inputs.part }}
