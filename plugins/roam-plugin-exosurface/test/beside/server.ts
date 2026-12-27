@@ -20,6 +20,13 @@ const stop = (where: string) => {
   return new Promise<never>(() => undefined);
 };
 
+const saves = new Map<string, { readonly waits: PromiseWithResolvers<null>; readonly go: PromiseWithResolvers<null> }>();
+const saveOf = (note: string) => {
+  const save = saves.get(note) ?? { waits: Promise.withResolvers<null>(), go: Promise.withResolvers<null>() };
+  saves.set(note, save);
+  return save;
+};
+
 export default defineFacet((host) => {
   const surfaces = serveSurfaces(host, notesOf);
   host.serve(
@@ -31,11 +38,20 @@ export default defineFacet((host) => {
           const round = principal.kind === "worker" ? { round: 7 } : {};
           const outcome = await surfaces.operate({ session, id, seen: 0, ...round, edits: edits as Edit[] }, () => mayEdit.value, ctx, async (tx, notes) => {
             notes.put(tx, session, note);
+            if (then === "wait") {
+              saveOf(note).waits.resolve(null);
+              await saveOf(note).go.promise;
+            }
             if (then === "throw") throw new Error("the caller's own write failed");
             if (then === "stop-unsaved") await stop(then);
           });
           if (then === "stop-saved") await stop(then);
           return outcome;
+        },
+        waits: ({ note }) => saveOf(note).waits.promise,
+        go: ({ note }) => {
+          saveOf(note).go.resolve(null);
+          return Promise.resolve(null);
         },
       };
     },

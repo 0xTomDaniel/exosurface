@@ -9,7 +9,11 @@ export const Beside = surfacesPlugin.remote("test-beside", {
   admission: obj({}),
   state: {},
   methods: {
-    /** Takes `edits` with a note saved beside them. `then`: save it, throw once everything is written, or stop for good. */
-    act: method(obj({ id: str(), edits: arr(unknown()), note: str(), then: oneOf("save", "throw", "stop-unsaved", "stop-saved") }), unknown()),
+    /** Takes `edits` with a note saved beside them. `then`: save it, wait inside the save until `go`, throw once everything is written, or stop for good. */
+    act: method(obj({ id: str(), edits: arr(unknown()), note: str(), then: oneOf("save", "wait", "throw", "stop-unsaved", "stop-saved") }), unknown()),
+    /** Answers once the save with `note` waits. */
+    waits: method(obj({ note: str() }), unknown()),
+    /** Lets the save with `note` go on. */
+    go: method(obj({ note: str() }), unknown()),
   },
 });

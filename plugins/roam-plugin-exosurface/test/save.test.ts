@@ -1,7 +1,8 @@
 // What one save covers and costs, on a server where a caller of the plugin's own code writes rows of its own beside it.
 import assert from "node:assert/strict";
 import { after, before, it } from "node:test";
-import { BACKGROUND_CONTEXT as context, type PiRoamPrincipal, type SessionId } from "@earendil-works/pi-roam/v1";
+import { setTimeout as pause } from "node:timers/promises";
+import { BACKGROUND_CONTEXT as context, type PiRoamPrincipal, type SessionId, withAbortSignal } from "@earendil-works/pi-roam/v1";
 import type { TestServer } from "@earendil-works/pi-roam/v1/testing";
 import { Beside } from "./beside/contract.ts";
 import { addPastOperations, notesOf, storedRows } from "./stored.ts";
@@ -52,6 +53,35 @@ void it("rule: a save that fails once its words were run leaves nothing; its aut
   const again = await clientOf(server, ann, surface);
   await count(again, 5);
   assert.deepEqual([await words(again), (await again.read()).revision], [["10", "10"], 11]);
+});
+
+// Pi Roam makes an author known to a text once, for all their edits that wait for it, in the save of the first of them.
+void it("rule: of one author's two edits in a text, the first's page closing ends that one alone", async () => {
+  const [surface, other] = [await newSurface(server, ann), await newSurface(server, ann)];
+  const closing = new AbortController();
+  const [leaves, stays] = [await clientOf(server, ann, surface, withAbortSignal(closing.signal, context)), await clientOf(server, ann, surface)];
+  assert.ok((await stays.act(line("b1", "one"))).ok);
+  const beside = await callerAs(ann, other);
+  // Saves run one after the other: the first holds both edits before they look, the second before the author is made known.
+  const first = beside.act(asked("w1", "first", "wait", line("x1", "")), context);
+  await beside.waits({ note: "first" }, context);
+  const left = leaves.operate("left", change("b1", "one", "left")).then(() => "answered", () => "gone");
+  const stay = async () => stays.operate("stayed", change("b1", "one", "stayed"));
+  const stayed = stay();
+  stayed.catch(() => undefined);
+  await pause(300);
+  const second = beside.act(asked("w2", "second", "wait", line("x2", "")), context);
+  await pause(300);
+  await beside.go({ note: "first" }, context);
+  await beside.waits({ note: "second" }, context);
+  await pause(300);
+  closing.abort();
+  await pause(300);
+  await beside.go({ note: "second" }, context);
+  await Promise.all([first, second]);
+  assert.deepEqual([await left, await stayed], ["gone", { ok: true, revision: 2, repeated: false }]);
+  assert.deepEqual([await (await stays.text("b1")).words(), (await stays.read()).revision], ["stayed", 2]);
+  assert.deepEqual([await stay(), (await stays.read()).revision], [{ ok: true, revision: 2, repeated: true }, 2], "it was taken once");
 });
 
 void it("rule: a typed batch writes the same few rows on a surface of 2,000 blocks and 5,000 past operations as on a new one", async () => {
