@@ -184,7 +184,7 @@ function OnBlocks(props: Props & { readonly live: Live; readonly me: { readonly 
     const [cause, message] = [uuidv7(), uuidv7()];
     const { block } = open;
     const thread = open.thread ?? uuidv7();
-    const comment = { cause, message, thread, block, first: open.thread === null, text, finished: props.takeAlong() };
+    const comment = { cause, message, thread, block, first: open.thread === null, text, finished: [...props.takeAlong()] };
     setWhy(undefined);
     setUnsent((was) => sending(was, key, comment));
     setOpen({ block, thread, newAfter: newest(threads, thread) });
