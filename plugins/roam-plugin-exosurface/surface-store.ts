@@ -240,8 +240,10 @@ export function serveStore<Rows>(host: ServerHost, rowsOf: (self: RowsSelf) => R
         const result = run(log, await tx.draft(snapshots, name));
         const isNew = absent && log.lineage !== "";
         if (isNew) tx.put(texts, { ...place });
-        const row = log.first + log.rows.length > rows ? log.rows.at(-1) : undefined;
-        return { result, isNew, edited: row === undefined ? isNew : row[0] === 0, wrote: row === undefined ? isNew : row[0] === 0 && row[4].length > 0 };
+        if (log.first + log.rows.length === rows) return { result, isNew, edited: isNew, wrote: isNew };
+        // A row that was added and is not there went into the snapshot at once: only words are that long (surface-text.ts, use 6).
+        const row = log.rows.at(-1);
+        return { result, isNew, edited: row === undefined || row[0] === 0, wrote: row === undefined || (row[0] === 0 && row[4].length > 0) };
       };
     /** How the whole texts of `outcome` are written, as this transaction finds them. One never stored reads as empty. */
     const setsIn = async (tx: ServerTx, session: SessionId, outcome: Outcome): Promise<TextWrite[]> => {
@@ -357,7 +359,7 @@ export function serveStore<Rows>(host: ServerHost, rowsOf: (self: RowsSelf) => R
         self.tx(async (tx) => {
           const { session, ref } = place;
           try {
-            const revision = headOf(await headIn(tx, session));
+            const head = whole(readHead(await headIn(tx, session)));
             const row = await tx.get(blocks, { session, ref });
             const block = row === undefined ? undefined : whole(readBlock(parsed(row.body))).block;
             const { result, isNew, wrote } = await runIn(tx)({ place, run });
@@ -365,7 +367,7 @@ export function serveStore<Rows>(host: ServerHost, rowsOf: (self: RowsSelf) => R
             if (!wrote && !(isNew && block === undefined)) return result;
             if (block === undefined) throw refusedTyping("gone", `the block ${ref} is not on this surface`);
             if (typist?.author === undefined || !isYes(typist.mayWrite.value)) throw refusedTyping("mayNotWrite", "the caller may not write here");
-            const outcome = typed(revision, block, typist.author, place);
+            const outcome = typed(head, block, typist.author, place);
             if (!outcome.ok) throw refusedTyping("gone", outcome.say);
             tx.put(heads, { session, body: JSON.stringify(outcome.head) });
             tx.put(blocks, { session, ref, body: JSON.stringify(outcome.block) });

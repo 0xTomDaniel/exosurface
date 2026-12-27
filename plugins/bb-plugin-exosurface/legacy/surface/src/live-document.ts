@@ -23,10 +23,19 @@ interface Content {type: string; value: Record<string, Json>; /** The texts it h
 interface Beside {keep: {what: 'words' | 'value'; by: Author} | null; priority: 'high' | 'medium' | 'low' | null; /** The block it sits under; null at the top. */ parent: Ref | null}
 interface Changes {author: Author; changedBy: Author; /** The revision of its last change. */ at: number; /** The newest change by someone other than `changedBy`. */ changedBefore: {at: number; by: Author} | null; /** Its newest move and the newest by a different author: at most two, newest first. */ moves: {at: number; by: Author}[]}
 
-/** Row, one a surface: its working revision, +1 for each accepted operation and typed batch. */
-export interface Head {format: 1; revision: number}
+/**
+ * Row, one a surface: its working revision, +1 for each accepted operation and typed batch. `other` is the newest that
+ * was an operation, `ordered` the one the order last changed in; 0 for none.
+ */
+export interface Head {format: 1; revision: number; other: number; ordered: number}
 /** Row, one a live block. The order is a row of its own: every ref in reading order, a block before what is beneath it. */
-export interface Block extends Content, Beside, Changes {ref: Ref}
+export interface Block extends Content, Beside, Changes {
+  ref: Ref;
+  /** The revision its words last changed in, by typing or an operation; 0 when it never had any. */
+  typed: number;
+  /** The revision an operation last changed it in: its words, value, Keep, priority or place, or made it or brought it back. */
+  other: number;
+}
 /**
  * A block as it stood before a change: enough to put it back. `before` is the sibling that came after it. `words` holds,
  * whole, each text the act changed, and every text of a block it removed. A slot that is missing was not touched, so a
@@ -55,7 +64,7 @@ export interface OperationRow {author: Author; id: string; time: string; seen: n
 interface VersionRow {id: string; revision: number; author: Author; time: string; messages: object[]}
 
 /** A surface in memory, as `readSurface` answers it. */
-export interface Surface {revision: number; order: Ref[]; blocks: ReadonlyMap<Ref, Block>}
+export interface Surface {revision: number; ordered: number; order: Ref[]; blocks: ReadonlyMap<Ref, Block>}
 export type Edit =
   /** Exact words, once in the text now. The host changes them; this module rules whether the author may. */
   | {do: 'text'; ref: Ref; slot?: string; old: string; new: string}
@@ -276,7 +285,7 @@ class Working {
       throw new Refused('invalid', `The ref ${ref} was used already on this surface; a new block needs a new one.`);
     const {author} = this.#operation, above = parent === null ? null : this.at(parent);
     this.#places.mayPutIn(parent);
-    const block: Block = {ref, type, value: value as Block['value'], slots: [], parent, priority: null, keep: null, author, changedBy: author, at: this.#surface.revision + 1, changedBefore: null, moves: []};
+    const block: Block = {ref, type, value: value as Block['value'], slots: [], parent, priority: null, keep: null, author, changedBy: author, at: this.#surface.revision + 1, changedBefore: null, moves: [], typed: 0, other: 0};
     const slots = slotsOf(block, above);
     this.blocks.set(ref, {...block, slots});
     this.#places.putDown([ref], {parent, before});
@@ -322,11 +331,13 @@ export function apply(surface: Surface, operation: Operation, known: Known, word
     const working = new Working(surface, operation, known.used, words), {id, author, time, seen, round, cause} = operation;
     for (const edit of operation.edits) working.run(edit, known);
     const {changed, removed, back, words: texts} = working.end(), revision = surface.revision + 1, {order, blocks} = working;
+    const reworded = new Set(changed.filter(({ref, place, slots}) => slots.length > 0 || (place === 'made' && blocks.get(ref)?.slots.length)).map(({ref}) => ref));
+    const isOrdered = order.length === surface.order.length && order.every((ref, n) => ref === surface.order[n]);
     const undoes = operation.edits.some(edit => edit.do === 'undo') ? known.act?.revision ?? null : null;
     return {ok: true, revision, repeated: false, save: {
-      head: {format: 1, revision},
-      order: order.length === surface.order.length && order.every((ref, n) => ref === surface.order[n]) ? null : order,
-      blocks: [...blocks.values()].filter(block => surface.blocks.get(block.ref) !== block),
+      head: {format: 1, revision, other: revision, ordered: isOrdered ? surface.ordered : revision},
+      order: isOrdered ? null : order,
+      blocks: [...blocks.values()].filter(block => surface.blocks.get(block.ref) !== block).map(block => ({...block, typed: reworded.has(block.ref) ? revision : block.typed, other: revision})),
       removed,
       back,
       words: texts,
@@ -336,13 +347,50 @@ export function apply(surface: Surface, operation: Operation, known: Known, word
 }
 
 /** Takes one accepted batch of typing in `block`'s text `slot`, and saves two rows. The host's text knows a repeated batch, so it asks once for each. */
-export function typed(revision: number, block: Block | undefined, author: Author, {ref, slot}: {ref: Ref; slot: string}): {ok: true; head: Head; block: Block} | Refusal {
+export function typed({revision, other, ordered}: Omit<Head, 'format'>, block: Block | undefined, author: Author, {ref, slot}: {ref: Ref; slot: string}): {ok: true; head: Head; block: Block} | Refusal {
   return decided(revision, () => {
     if (block === undefined) throw gone(ref);
     needText(block, slot);
     if (author.kind === 'exo' && block.keep !== null) throw kept(ref, 'only a person may change its words; you may comment on it.');
-    return {ok: true, head: {format: 1, revision: revision + 1}, block: {...block, ...changedNow(block, author, revision + 1)}};
+    return {ok: true, head: {format: 1, revision: revision + 1, other, ordered}, block: {...block, ...changedNow(block, author, revision + 1), typed: revision + 1}};
   });
+}
+
+/** When a block changed last. */
+type Recent = Pick<Block, 'ref' | 'typed' | 'other'>;
+const RECENT = 32;
+const newest = ({typed, other}: Recent) => Math.max(typed, other);
+/**
+ * The blocks changed last, newest first, at most 32; `since` is the revision after which every change of a block that is
+ * still there is among them. `blocks` holds at least the 33 changed last, or all there are, in any order.
+ */
+export function recent(blocks: readonly Recent[]): {recent: Recent[]; since: number} {
+  const last = blocks.map(({ref, typed, other}): Recent => ({ref, typed, other})).sort((one, two) => newest(two) - newest(one)), next = last[RECENT];
+  return {recent: last.slice(0, RECENT), since: next === undefined ? 0 : newest(next)};
+}
+/** A block with every text it has, by slot. */
+export type Shown = Block & {words: Record<string, string>};
+/**
+ * Everything that changed after revision `since`, however long ago that was: the order when it changed, else null, the
+ * blocks changed, made or brought back, and the refs of those that went. `rows` may leave out any block or removed row
+ * not changed after `since`, and the order unless the head's `ordered` is later than that. `words` is asked for the texts of those blocks alone, as they are in this same save.
+ */
+export function changes(rows: {head: unknown; order?: unknown; blocks: readonly unknown[]; removed: readonly unknown[]}, since: number, words: Words): Read<{ok: true; revision: number; order: Ref[] | null; blocks: Shown[]; gone: Ref[]}> {
+  const head = readHead(rows.head), refs = rows.order, blocks: Shown[] = [], gone: Ref[] = [];
+  if (!head.ok) return head;
+  const moved = head.ordered > since;
+  if (moved && !(Array.isArray(refs) && refs.every(ref => typeof ref === 'string'))) return unreadable('its order is not whole');
+  for (const row of rows.blocks) {
+    const read = readBlock(row);
+    if (!read.ok) return read;
+    const {block} = read;
+    if (newest(block) > since) blocks.push({...block, words: Object.fromEntries(block.slots.map(slot => [slot, words(block.ref, slot)]))});
+  }
+  for (const row of rows.removed) {
+    if (!isRecord(row) || typeof row['ref'] !== 'string' || typeof row['revision'] !== 'number') return unreadable('the row of a removed block is not whole');
+    if (row['revision'] > since) gone.push(row['ref']);
+  }
+  return {ok: true, revision: head.revision, order: moved ? refs as Ref[] : null, blocks, gone};
 }
 
 /** How a block is written into a version; undefined while its kind has no final form yet. Plain text at the top has one. */
@@ -376,15 +424,17 @@ export function finish(surface: Surface, done: {id: string; author: Author; time
 const isRecord = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null && !Array.isArray(value);
 const isBlock = (row: unknown): row is Block => isRecord(row) && typeof row['ref'] === 'string' && typeof row['type'] === 'string' && isRecord(row['value'])
   && Array.isArray(row['slots']) && row['slots'].every(slot => typeof slot === 'string') && (row['parent'] === null || typeof row['parent'] === 'string')
-  && (row['keep'] === null || isRecord(row['keep'])) && isRecord(row['author']) && isRecord(row['changedBy']) && Array.isArray(row['moves']);
+  && (row['keep'] === null || isRecord(row['keep'])) && isRecord(row['author']) && isRecord(row['changedBy']) && Array.isArray(row['moves'])
+  && typeof row['typed'] === 'number' && typeof row['other'] === 'number';
 type Read<T> = T | {ok: false; reason: string};
 const unreadable = (reason: string) => ({ok: false as const, reason: `This surface's saved work cannot be read: ${reason}.`});
 /** The working revision in a saved head row; undefined is no row, a surface nothing was written on. */
-export function readHead(head: unknown): Read<{ok: true; revision: number}> {
-  if (head === undefined) return {ok: true, revision: 0};
+export function readHead(head: unknown): Read<{ok: true} & Omit<Head, 'format'>> {
+  if (head === undefined) return {ok: true, revision: 0, other: 0, ordered: 0};
   if (!isRecord(head) || head['format'] !== 1) return unreadable('its format is not one this version reads');
-  const {revision} = head;
-  return typeof revision === 'number' && Number.isSafeInteger(revision) && revision > 0 ? {ok: true, revision} : unreadable('its revision is no whole number');
+  const {revision, other, ordered} = head;
+  if (typeof revision !== 'number' || !Number.isSafeInteger(revision) || revision <= 0) return unreadable('its revision is no whole number');
+  return typeof other === 'number' && typeof ordered === 'number' ? {ok: true, revision, other, ordered} : unreadable('it does not say when it last changed');
 }
 export function readBlock(row: unknown): Read<{ok: true; block: Block}> {
   return isBlock(row) ? {ok: true, block: row} : unreadable(`the block ${isRecord(row) ? String(row['ref']) : 'in one row'} is not whole`);
@@ -410,5 +460,5 @@ export function readSurface(rows: {head: unknown; order: unknown; blocks: readon
   }
   const lost = [...blocks.keys()].find(ref => !seen.has(ref));
   if (lost !== undefined) return unreadable(`the block ${lost} has no place in its order`);
-  return {ok: true, surface: {revision: head.revision, order: refs, blocks}};
+  return {ok: true, surface: {revision: head.revision, ordered: head.ordered, order: refs, blocks}};
 }
