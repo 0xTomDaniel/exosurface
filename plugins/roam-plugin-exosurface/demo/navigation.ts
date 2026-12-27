@@ -7,7 +7,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { BACKGROUND_CONTEXT as context, type SessionId, type WorkspaceId } from "@earendil-works/pi-roam/v1";
 import { owner, type PagePerson, person, type TestServer, type TestThings, thingsStore } from "@earendil-works/pi-roam/v1/testing";
-import { joinGroup, leaveGroup, makeGroup, makeSession, placeAndSession, RoamWindow, selected, setStartApp, share, type Shown, startRoam, touch } from "../test/support/roam-window.ts";
+import { joinGroup, leaveGroup, makeGroup, makeSession, placeAndSession, RoamWindow, savedAs, selected, setStartApp, share, type Shown, startRoam, touch } from "../test/support/roam-window.ts";
 import { requireChromium } from "./chromium.ts";
 import { closing, limited, runDemo } from "./limits.ts";
 
@@ -142,8 +142,19 @@ async function savedWork(stage: Stage): Promise<void> {
   const { who, window, home, place, address } = await atHome(stage, await person(server, { name: "Nia" }, context));
   const plan = await makeSession(things, place, "Plan", who);
   await window.listing("Home", "Plan");
-  const inView = async (session: SessionId, name: string) => {
+  const work = { Home: "Call the bank", Plan: "Book the train" } as const;
+  await window.type(work.Home);
+  await limited("Home's save", () => savedAs(server, home, work.Home));
+  await window.choose(plan);
+  await window.inView(plan);
+  await window.browser.click(".exo-editor .sheet");
+  await window.type(work.Plan);
+  await limited("Plan's save", () => savedAs(server, plan, work.Plan));
+  await window.choose(home);
+  console.log(`Nia wrote "${work.Home}" on Home and "${work.Plan}" on Plan. Each check below finds the surface's own words on it.`);
+  const inView = async (session: SessionId, name: keyof typeof work) => {
     await window.inView(session);
+    await window.says(work[name]);
     const shown = await window.listing("Home", "Plan");
     assert.equal(selected(shown), name);
     assert.equal(placeAndSession(shown).session, session);
@@ -178,8 +189,8 @@ async function savedWork(stage: Stage): Promise<void> {
     assert.equal(await window.tabs(), 1);
     return window.read();
   });
-  console.log("NOT SHOWN: saved blocks and values, and the title at the top, so");
-  console.log("roam-home#acceptance-home, -switch and -link are not proven by this run.");
+  console.log("roam-home#acceptance-switch: ok");
+  console.log("NOT SHOWN: a value kept on Home (-home; test/surface-in-app.test.ts shows it) and the title at the top (-link).");
 }
 
 const JOURNEYS = { list, "saved-work": savedWork } as const;

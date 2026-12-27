@@ -109,8 +109,9 @@ function NewHeldSurface({ held, inView }: { readonly held: Held<typeof MyHome, t
     if (unopened !== null && unopened === inView) tellSeen(unopened);
   }, [unopened, inView]);
   const ask = (press: { readonly act: string; readonly model: ModelChoice | null }) => {
-    setAsked(press);
     void action.run(async (ctx) => {
+      // Here, as a second click while the first is out does not run: Try again is for the one that did.
+      setAsked(press);
       if (unopened !== null && unopened === inView) await held.plain.opened({ session: unopened }, ctx);
       const { session } = await held.plain.newSurface(press, ctx);
       setAsked(undefined);

@@ -4,14 +4,14 @@ import assert from "node:assert/strict";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { it } from "node:test";
+import { after, before, describe, it } from "node:test";
 import { setTimeout as sleep } from "node:timers/promises";
 import { BACKGROUND_CONTEXT as context, type SessionId, sessionOf, type WorkspaceId } from "@earendil-works/pi-roam/v1";
 import { owner, person, type TestServer, thingsStore } from "@earendil-works/pi-roam/v1/testing";
 import { PlaceStore } from "../home/store.ts";
 import { gone, pressNew, removeSession } from "./removal.ts";
 import { ownPlacesOf } from "./stored.ts";
-import { childrenOf, copyStoppingBefore, makeSession, placeAndSession, RoamWindow, setOwnRole, setStartApp, type Shown, startRoam } from "./support/roam-window.ts";
+import { childrenOf, copyStoppingBefore, makeSession, placeAndSession, RoamWindow, savedAs, setOwnRole, setStartApp, type Shown, startRoam } from "./support/roam-window.ts";
 
 const FILE = "home/new-surface.ts";
 const names = ({ sidebar }: Shown): readonly string[] => sidebar.map((row) => row.name);
@@ -21,20 +21,27 @@ async function madeIn(server: TestServer, place: WorkspaceId, ...known: readonly
   return (await childrenOf(server, place)).filter((session) => !known.some((one) => one === session));
 }
 
-async function withServer(work: (server: TestServer) => Promise<void>): Promise<void> {
-  const server = await startRoam();
-  try {
+// On one server; a suite, so that the time the server and the first page take is not counted as the first test's.
+void describe("New surface", () => {
+  let server: TestServer;
+  before(async () => {
+    server = await startRoam();
     await setStartApp(server, await owner(server, context));
-    await work(server);
-    assert.deepEqual(server.errors, []);
-  } finally {
-    await RoamWindow.closeAll();
-    await server.close(context);
-  }
-}
+    const first = await RoamWindow.signedIn(server, await person(server, { name: "Zed" }, context));
+    await first.open();
+    await first.surface();
+    await first.close();
+  });
+  after(async () => {
+    try {
+      await RoamWindow.closeAll();
+      assert.deepEqual(server.errors, []);
+    } finally {
+      await server.close(context);
+    }
+  });
 
-void it("opens a new surface just below Home in the same tab, one for each press", () =>
-  withServer(async (server) => {
+  void it("opens a new surface just below Home in the same tab, one for each press", async () => {
     const things = await thingsStore(server.host, context);
     const mia = await person(server, { name: "Mia" }, context);
     const window = await RoamWindow.signedIn(server, mia);
@@ -55,10 +62,9 @@ void it("opens a new surface just below Home in the same tab, one for each press
     await window.inView(one);
     assert.equal(await window.tabs(), 1);
     assert.deepEqual(window.browser.errors, []);
-  }));
+  });
 
-void it("makes no more surfaces than presses at a double click, and shows one of them", () =>
-  withServer(async (server) => {
+  void it("makes no more surfaces than presses at a double click, and shows one of them", async () => {
     const window = await RoamWindow.signedIn(server, await person(server, { name: "Dee" }, context));
     await window.open();
     const { place, session: home } = placeAndSession(await window.surface());
@@ -74,16 +80,18 @@ void it("makes no more surfaces than presses at a double click, and shows one of
     assert.ok(made.length === 1 || made.length === 2, `${String(made.length)} surfaces for two presses`);
     assert.ok(made.some((one) => one === session));
     assert.deepEqual(window.browser.errors, []);
-  }));
+  });
 
-void it("roam-home#acceptance-refused: a person who may not make sessions stays on Home and reads why; allowed, Try again opens one", () =>
-  withServer(async (server) => {
+  void it("roam-home#acceptance-refused: a person who may not make sessions stays on Home and reads why; allowed, Try again opens one", async () => {
     const things = await thingsStore(server.host, context);
     const una = await person(server, { name: "Una" }, context);
     const window = await RoamWindow.signedIn(server, una);
     await window.open();
     const before = await window.surface();
     const { place, session: home } = placeAndSession(before);
+    await window.blank();
+    await window.type("Call the bank");
+    await savedAs(server, home, "Call the bank");
     await window.browser.evaluate(`void (window.exoHomeShown = document.querySelector("[data-exo-surface]"))`);
     await setOwnRole(things, place, una, "viewer");
 
@@ -93,14 +101,21 @@ void it("roam-home#acceptance-refused: a person who may not make sessions stays 
     assert.deepEqual({ ...refused, problem: null }, before, "nothing else on the page changes");
     assert.ok(await window.browser.evaluate<boolean>(`document.querySelector("[data-exo-surface]") === window.exoHomeShown`), "Home was mounted again");
     assert.deepEqual(await madeIn(server, place, home), []);
+    await window.says("Call the bank");
+    await window.browser.reload();
+    await window.inView(home);
+    await window.says("Call the bank");
 
+    await window.newSurface();
+    await window.problem();
     await setOwnRole(things, place, una, "admin");
     await window.tryAgain();
     const opened = await window.inViewBut(home);
     assert.equal(opened.problem, null);
     assert.deepEqual(await madeIn(server, place, home), [placeAndSession(opened).session]);
     assert.deepEqual(window.browser.errors, []);
-  }));
+  });
+});
 
 for (const { stopped, before, left } of [
   { stopped: "its act is saved and the session is not made", before: "    session = await asPerson(", left: 0 },
@@ -256,9 +271,9 @@ void it("rule: a surface deleted while its press is on its way leaves no record 
   }
 });
 
-for (const pressed of ["Try again", "New surface"] as const) {
+for (const { pressed, clicks } of [{ pressed: "Try again", clicks: 1 }, { pressed: "Try again", clicks: 2 }, { pressed: "New surface", clicks: 1 }] as const) {
   const makes = pressed === "Try again" ? "makes none, and its line goes" : "makes one at that click";
-  void it(`rule: a press whose answer was lost and whose surface was then deleted: ${pressed} ${makes}`, async () => {
+  void it(`rule: a press${clicks === 2 ? ", clicked twice at once," : ""} whose answer was lost and whose surface was then deleted: ${pressed} ${makes}`, async () => {
     const copy = await copyStoppingBefore(FILE, "  return session;");
     try {
       const server = await startRoam({ plugin: copy.dir });
@@ -269,7 +284,12 @@ for (const pressed of ["Try again", "New surface"] as const) {
         const before = await window.surface();
         const { place, session: home } = placeAndSession(before);
         await window.browser.evaluate(`void (window.exoHomeShown = document.querySelector("[data-exo-surface]"))`);
-        await window.newSurface();
+        if (clicks === 1) await window.newSurface();
+        else {
+          await window.browser.wait(`document.querySelector("[data-exo-new-surface]")?.disabled === false`);
+          // Both before the page draws the button as pressed: a mouse is seldom that quick.
+          await window.browser.evaluate(`(() => { const button = document.querySelector("[data-exo-new-surface]"); button.click(); button.click(); })()`);
+        }
         await copy.stopped();
         copy.dieThere();
         copy.goOn(); // for the makings from here on

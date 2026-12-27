@@ -1,40 +1,186 @@
 // The surface itself in Exo's app, written on and read as a person does, at the Exo app in a browser on Pi Roam's offline test
-// server: roam-home#acceptance-switch, shared-page#acceptance-new-page-session and -new-page-here.
+// server: roam-home#acceptance-new, -home and -switch, shared-page#acceptance-new-page-session, -new-page-here, -page-lasts and
+// -no-chat.
 import assert from "node:assert/strict";
-import { after, before, it } from "node:test";
-import { BACKGROUND_CONTEXT as context } from "@earendil-works/pi-roam/v1";
-import { owner, person, type TestServer } from "@earendil-works/pi-roam/v1/testing";
-import { placeAndSession, RoamWindow, setStartApp, startRoam } from "./support/roam-window.ts";
+import { after, before, describe, it } from "node:test";
+import { BACKGROUND_CONTEXT as context, type SessionId, type WorkspaceId } from "@earendil-works/pi-roam/v1";
+import { owner, type PagePerson, person, targetPath, type TestServer, type TestThings, thingsStore } from "@earendil-works/pi-roam/v1/testing";
+import { SurfaceView } from "../contract.ts";
+import type { BlockBody } from "../editor/blocks.ts";
+import { type Insert, insert, plain } from "./every-kind.ts";
+import { makeSession, placeAndSession, RoamWindow, savedAs, selected, setStartApp, startRoam } from "./support/roam-window.ts";
+import { clientOf, exoOf } from "./support.ts";
 
 let server: TestServer;
-before(async () => {
-  server = await startRoam();
-  await setStartApp(server, await owner(server, context));
-});
-after(async () => {
-  try {
-    await RoamWindow.closeAll();
-    assert.deepEqual(server.errors, []);
-  } finally {
-    await server.close(context);
-  }
-});
+let things: TestThings;
 
-void it("shared-page#acceptance-new-page-here: a note typed right after New surface, with nothing clicked, is there after Home and back", async () => {
-  const window = await RoamWindow.signedIn(server, await person(server, { name: "Mia" }, context));
+interface Opened {
+  readonly who: PagePerson;
+  readonly window: RoamWindow;
+  readonly home: SessionId;
+  readonly place: WorkspaceId;
+}
+
+/** A person of their own for a test, with Exo open on their Home, which is blank. */
+async function newcomer(name: string): Promise<Opened> {
+  const who = await person(server, { name }, context);
+  const window = await RoamWindow.signedIn(server, who);
   await window.open();
-  const { session: home } = placeAndSession(await window.surface());
-  await window.newSurface();
-  const { session: made } = placeAndSession(await window.inViewBut(home));
+  const { place, session: home } = placeAndSession(await window.surface());
   await window.blank();
-  await window.type("Buy milk");
-  await window.says("Buy milk");
+  return { who, window, home, place };
+}
 
-  await window.choose(home);
-  await window.inView(home);
-  await window.blank();
-  await window.choose(made);
-  await window.inView(made);
-  await window.says("Buy milk");
-  assert.deepEqual(window.browser.errors, []);
+/** Puts blocks on a surface, as Exo does with its surface tool. */
+async function put(session: SessionId, ...blocks: readonly Insert[]): Promise<void> {
+  const exo = await clientOf(server, exoOf(session), session);
+  assert.ok((await exo.act(...blocks)).ok);
+  exo.release();
+}
+const heading: BlockBody = { type: "text", text: true, value: { as: "heading", level: 2 } };
+const ITINERARY = [
+  insert("title", heading, { "": "Lisbon" }),
+  insert("museum", { type: "input", text: true, value: { holds: "time", value: "10:00" } }, { "": "Museum" }),
+  insert("tickets", { type: "input", text: true, value: { holds: "check", value: true } }, { "": "Tickets" }),
+  insert("note", plain, { "": "Leave at nine" }),
+];
+const ITS_LINES = ["Lisbon", "Museum", "Tickets", "Leave at nine"];
+const ITS_VALUES = { Museum: "10:00", Tickets: true };
+
+// A suite, so that the time the server and the first page take is not counted as the first test's.
+void describe("the surface in Exo's app", () => {
+  before(async () => {
+    server = await startRoam();
+    things = await thingsStore(server.host, context);
+    await setStartApp(server, await owner(server, context));
+    await (await newcomer("Zed")).window.close(); // the first window of a server also builds the plugin's page
+  });
+  after(async () => {
+    try {
+      await RoamWindow.closeAll();
+      assert.deepEqual(server.errors, []);
+    } finally {
+      await server.close(context);
+    }
+  });
+
+  void it("shared-page#acceptance-new-page-here: a note typed right after New surface, with nothing clicked, is there after Home and back", async () => {
+    const { window, home } = await newcomer("Mia");
+    await window.newSurface();
+    const { session: made } = placeAndSession(await window.inViewBut(home));
+    await window.blank();
+    await window.type("Buy milk");
+    await window.says("Buy milk");
+
+    await window.choose(home);
+    await window.inView(home);
+    await window.blank();
+    await window.choose(made);
+    await window.inView(made);
+    await window.says("Buy milk");
+    assert.deepEqual(window.browser.errors, []);
+  });
+
+  void it("roam-home#acceptance-new, shared-page#acceptance-new-page-session: among several surfaces the new one is selected just below Home, blank, and asks for nothing", async () => {
+    const { who, window, home, place } = await newcomer("Ben");
+    for (const name of ["Plan", "Notes"]) await put(await makeSession(things, place, name, who), insert("b1", plain, { "": name }));
+    await window.listing("Home", "Notes", "Plan");
+    await window.newSurface();
+    await window.inViewBut(home);
+    await window.blank();
+    const shown = await window.listing("Home", "New surface", "Notes", "Plan");
+    assert.deepEqual(shown.sidebar.map(({ current }) => current), [false, true, false, false]);
+    assert.deepEqual(await window.asks(), []);
+    assert.deepEqual([shown.problem, shown.roamScreens], [null, []]);
+    assert.deepEqual(window.browser.errors, []);
+  });
+
+  void it("roam-home#acceptance-home: the start address opens Home with its blocks and values, whatever was used last", async () => {
+    const { who, window, home, place } = await newcomer("Ada");
+    const plan = await makeSession(things, place, "Plan", who);
+    await put(home, ...ITINERARY);
+    await window.open();
+    await window.inView(home);
+    await window.holds(ITS_VALUES);
+    await window.browser.wait('document.querySelector(\'.b[data-id="tickets"] .ck\')?.disabled === false');
+    await window.browser.click('.b[data-id="tickets"] .ck');
+    await window.holds({ Museum: "10:00", Tickets: false });
+    await window.choose(plan);
+    await window.inView(plan);
+    await window.browser.click(".exo-editor .sheet");
+    await window.type("Used last");
+    await savedAs(server, plan, "Used last");
+
+    await window.open();
+    const shown = await window.inView(home);
+    await window.says(...ITS_LINES);
+    await window.holds({ Museum: "10:00", Tickets: false });
+    assert.deepEqual([selected(shown), shown.roamScreens], ["Home", []]);
+    assert.deepEqual(window.browser.errors, []);
+  });
+
+  void it("roam-home#acceptance-switch: Home and another surface each keep their own work, also what was typed right before leaving", async () => {
+    const { who, window, home, place } = await newcomer("Nia");
+    const plan = await makeSession(things, place, "Plan", who);
+    await put(plan, insert("b1", plain, { "": "Plan it" }));
+    await window.listing("Home", "Plan");
+    await window.type("Call the bank");
+    await window.choose(plan); // at once: nothing waits for the letters to be shown or saved
+    await window.inView(plan);
+    await window.says("Plan it");
+    await window.browser.click('.b[data-id="b1"] .txt');
+    await window.browser.call("Input.dispatchKeyEvent", { type: "keyDown", key: "End", code: "End", windowsVirtualKeyCode: 35 });
+    await window.type(" today");
+    await window.choose(home);
+    assert.equal(selected(await window.inView(home)), "Home");
+    await window.says("Call the bank");
+    await window.choose(plan);
+    await window.inView(plan);
+    await window.says("Plan it today");
+    await savedAs(server, home, "Call the bank");
+    await savedAs(server, plan, "Plan it today");
+    assert.equal(await window.tabs(), 1);
+    assert.deepEqual(window.browser.errors, []);
+  });
+
+  void it("shared-page#acceptance-page-lasts, -no-chat: an itinerary is whole after New surface and back, with the Exo circle and no chat", async () => {
+    const { who, window, home, place } = await newcomer("Zoe");
+    const trip = await makeSession(things, place, "Trip", who);
+    await put(trip, ...ITINERARY);
+    await window.listing("Home", "Trip");
+    await window.choose(trip);
+    await window.inView(trip);
+    await window.says(...ITS_LINES);
+    await window.newSurface();
+    await window.inViewBut(home, trip);
+    await window.blank();
+    await window.choose(trip);
+    const shown = await window.inView(trip);
+    await window.says(...ITS_LINES);
+    await window.holds(ITS_VALUES);
+    assert.ok(await window.browser.evaluate<boolean>(`document.querySelector(".exo-circle")?.checkVisibility() === true`), "no Exo circle");
+    assert.deepEqual(await window.asks(), []);
+    assert.deepEqual(shown.roamScreens, []);
+    assert.deepEqual(window.browser.errors, []);
+  });
+
+  void it("Pi Roam's own view of a session shows the same page in the same look", async () => {
+    const { window, home } = await newcomer("Kim");
+    await put(home, ...ITINERARY, insert("go", { type: "button", text: true, value: { action: "go", sends: [], look: "primary" } }, { "": "Book it" }));
+    const look = async (): Promise<readonly string[]> => {
+      await window.browser.wait(`person.pressable("Book it")`);
+      return window.browser.evaluate(`(() => {
+        const { x, y } = person.pressable("Book it"), one = document.elementFromPoint(x, y), { color, backgroundColor, borderRadius } = getComputedStyle(one.closest("button") ?? one);
+        return [[...document.querySelectorAll(".sheet .b:not(.blank, .unseen) .txt")].map((line) => line.textContent).join("|"), color, backgroundColor, borderRadius];
+      })()`);
+    };
+    const inApp = await look();
+    const { address } = await window.read();
+    const path = new URL(address, "http://pi").pathname.split("/").slice(2) as WorkspaceId[];
+    await window.open(targetPath(path, { kind: "workspace", workspace: home }, { kind: "view", view: SurfaceView }));
+    await window.browser.wait(`document.querySelector("[data-exo-sidebar]") === null && document.querySelector(".exo-editor") !== null`);
+    assert.deepEqual(await look(), inApp);
+    assert.notEqual(inApp[2], "rgba(0, 0, 0, 0)", "the theme gives the button its colour");
+    assert.deepEqual(window.browser.errors, []);
+  });
 });

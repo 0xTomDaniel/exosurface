@@ -18,6 +18,7 @@ import { PERSON, PRESS } from "../../demo/estimate.ts";
 import { PLUGIN_FOLDER } from "../../demo/plugin-folder.ts";
 import { type Answer, scriptedModel, wordsOf } from "../../demo/scripted-model.ts";
 import { ExoApp } from "../../home/contract.ts";
+import { clientOf, exoOf } from "../support.ts";
 
 /** This package, wherever the folder handed to Pi Roam is. */
 const PACKAGE = fileURLToPath(new URL("../../", import.meta.url));
@@ -73,6 +74,12 @@ export const selected = ({ sidebar }: Shown): string | undefined => sidebar.find
 const SURFACE = "[data-exo-surface]:has(.exo-editor)";
 /** What the lines of the surface in view say, in order; not the empty place to write a new one. */
 const LINES = `[...document.querySelectorAll("${SURFACE} .sheet .b:not(.blank, .unseen) > .ln > .txt")].map((line) => line.textContent)`;
+
+/** The ticks and times on it, each by its line's words. */
+const VALUES = `Object.fromEntries([...document.querySelectorAll("${SURFACE} .sheet .b")].flatMap((one) => {
+  const field = one.querySelector(".ck:not([hidden]), .when:not([hidden])");
+  return field === null ? [] : [[one.querySelector(".txt").textContent, field.type === "checkbox" ? field.checked : field.value]];
+}))`;
 
 const READ = `({
   address: location.pathname + location.search,
@@ -172,6 +179,17 @@ export class RoamWindow {
   /** Waits until the lines of the surface in view say `lines`, in that order. */
   async says(...lines: readonly string[]): Promise<void> {
     await this.#shows(`JSON.stringify(${LINES}) === ${JSON.stringify(JSON.stringify(lines))}`);
+  }
+
+  /** Waits until the ticks and times on the surface in view, by their lines' words, are `values`. */
+  async holds(values: Readonly<Record<string, string | boolean>>): Promise<void> {
+    await this.#shows(`JSON.stringify(${VALUES}) === ${JSON.stringify(JSON.stringify(values))}`);
+  }
+
+  /** What on the page asks for words or a choice, but for the surface's own lines and their values: a dialog, a message box, a name to fill in. */
+  asks(): Promise<readonly string[]> {
+    return this.browser.evaluate(`[...document.querySelectorAll("input, textarea, select, [contenteditable]:not([contenteditable=false]), [role=textbox], [role=dialog], dialog[open]")]
+      .filter((one) => one.checkVisibility() && one.closest(".sheet .b") === null).map((one) => one.outerHTML.slice(0, 200))`);
   }
 
   /** Types `words` letter by letter wherever the cursor is: nothing is clicked first. */
@@ -294,6 +312,13 @@ export async function setModel(server: TestServer, owner: PagePerson, baseUrl: s
     if (defaults === undefined) throw new Error(`${owner.name} may not set the session defaults`);
     await defaults.setFields({ model: { provider, model: "scripted" as ModelId, thinking: "off" } }, ctx);
   }, context);
+}
+
+/** Waits until the lines of `session`'s surface are saved as `lines`, by their words. */
+export async function savedAs(server: TestServer, session: SessionId, ...lines: readonly string[]): Promise<void> {
+  const exo = await clientOf(server, exoOf(session), session);
+  while (JSON.stringify((await exo.read()).blocks.map(({ words }) => words[""])) !== JSON.stringify(lines)) await sleep(20);
+  exo.release();
 }
 
 /** Puts one button, `label`, on `session`'s surface, as the session's Exo does with its surface tool. */

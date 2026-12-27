@@ -8,7 +8,7 @@ import { join } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 import { BACKGROUND_CONTEXT as context, type SessionId, type WorkspaceId } from "@earendil-works/pi-roam/v1";
 import { owner, type PagePerson, person, type TestServer, thingsStore } from "@earendil-works/pi-roam/v1/testing";
-import { childrenOf, copyStoppingBefore, makeSession, placeAndSession, RoamWindow, setOwnRole, setStartApp, type Shown, startRoam, type StoppingCopy } from "../test/support/roam-window.ts";
+import { childrenOf, copyStoppingBefore, makeSession, placeAndSession, RoamWindow, savedAs, setOwnRole, setStartApp, type Shown, startRoam, type StoppingCopy } from "../test/support/roam-window.ts";
 import { requireChromium } from "./chromium.ts";
 import { closing, limited, runDemo } from "./limits.ts";
 
@@ -85,6 +85,9 @@ async function refused(stage: Stage): Promise<void> {
   const nia = await person(first, { name: "Nia" }, context);
   const { window, shown, home, place } = await atHome(first, nia);
   const made = async (server: TestServer) => (await childrenOf(server, place)).filter((session) => session !== home);
+  await window.type(HOME_NOTE);
+  await says(window, "Nia writes a note on Home", HOME_NOTE);
+  await limited("the note's save", () => savedAs(first, home, HOME_NOTE));
   await window.browser.evaluate(`void (window.exoHomeShown = document.querySelector("[data-exo-surface]"))`);
 
   console.log("Nia is made a Viewer of her own place, so Pi Roam itself refuses her a session there. She presses New surface.");
@@ -100,6 +103,13 @@ async function refused(stage: Stage): Promise<void> {
     assert.deepEqual(await made(first), [], "a session was made");
     return now;
   });
+
+  await says(window, "her note is still on Home", HOME_NOTE);
+  await window.browser.reload();
+  await window.inView(home);
+  await says(window, "and after a reload", HOME_NOTE);
+  await window.newSurface();
+  await limited("the second refusal", () => window.problem());
 
   console.log("Her role is back. She presses Try again, and Pi Roam's server stops once the session is made and before Exo saved its id.");
   await setOwnRole(things, place, nia, "admin");
@@ -124,7 +134,6 @@ async function refused(stage: Stage): Promise<void> {
     return later.listing("Home", "New surface");
   });
   assert.deepEqual(again.errors, [], "Pi Roam reported no error");
-  console.log("NOT SHOWN: words written on Home surviving the refusal. What is shown is that Home stays the same mounted page.");
   console.log("roam-home#acceptance-refused: ok");
 }
 
