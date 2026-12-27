@@ -1,5 +1,5 @@
 // A short break of the connection, as phones have all the time, in real browsers on a real Pi Roam server: the page stands as it
-// was, with the caret, the open comment box and every letter; one that lost the surface meanwhile shows it no more, and
+// was, with the caret, the open comment box and every letter; one that lost the surface to another tab says so and can take it back, and
 // what an older page left goes with what the new one does.
 import assert from "node:assert/strict";
 import { it } from "node:test";
@@ -179,17 +179,31 @@ for (const lost of ["sent", "answers"] as const) void it(`what a page left ${los
   }
 });
 
-void it("a page whose surface another tab took during the break shows that it has it no more", { skip }, async () => {
+for (const when of ["while it is connected", "during a break"] as const) void it(`a page whose surface another tab takes ${when} says so, and takes it back with every letter`, { skip }, async (t) => {
   const surface = await openSurface(LINES);
   const { browser } = surface;
   try {
     const link = await breakable(browser);
+    const says = (tab: "window" | "window.second") => `${tab}.document.querySelector(".sheet") === null && ${tab}.document.body.innerText.includes("This surface is open in another tab.")`;
+    const typesIn = (tab: "window" | "window.second") => `${tab}?.document.querySelector('.b[data-id="lunch"] .txt')?.contentEditable === "plaintext-only"`;
     await surface.putCaret("lunch");
-    await link.cut();
+    if (when === "during a break") await link.cut();
+    await surface.typeEach(" sharp");
     await browser.call("Runtime.evaluate", { expression: "window.second = open(location.href); undefined", userGesture: true });
-    await browser.wait(`window.second?.document.querySelector('.b[data-id="lunch"] .txt')?.contentEditable === "plaintext-only"`);
-    await link.back();
-    await browser.wait(`document.body.innerText.includes("This surface is open in another tab.") && document.querySelector(".sheet") === null`);
+    await browser.wait(typesIn("window.second"));
+    const from = Date.now();
+    if (when === "during a break") await link.back();
+    await browser.wait(says("window"));
+    t.diagnostic(`said ${String(Date.now() - from)} ms after the other tab had it${when === "during a break" ? " and the connection came back" : ""}`);
+    const button = `[...document.querySelectorAll("button")].find((one) => one.textContent === "Use it here")`;
+    assert.equal(await browser.evaluate(`${button}.checkVisibility()`), true);
+    await browser.evaluate(`${button}.click()`);
+    await browser.wait(typesIn("window"));
+    await browser.wait(says("window.second"));
+    await surface.says("lunch", "Lunch one sharp");
+    await surface.putCaret("lunch");
+    await surface.typeEach("!");
+    await surface.saved((blocks) => { assert.deepEqual([...blocks.values()].map(({ words }) => words[""]).sort(), ["Dinner at eight", "Lunch one sharp!"]); });
     assert.deepEqual(surface.errors(), []);
   } finally {
     await surface.close();
