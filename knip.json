@@ -106,6 +106,7 @@
         "demo/letters-page/web.tsx",
         "demo/surface.ts",
         "demo/section.ts",
+        "demo/parts.ts",
         "demo/changed.ts",
         "demo/follow.ts",
         "demo/cleanup.ts",
