@@ -8,6 +8,7 @@ import { type ReactNode, useEffect, useEffectEvent, useRef, useState } from "rea
 import styles from "./app.module.css";
 import { ExoApp, IsSurface, MyHome, MySurfaces } from "./contract.ts";
 import { messages } from "./messages.ts";
+import { Renamable } from "../naming/renamable.tsx";
 import { SurfacePlaceholder } from "./surface-placeholder.tsx";
 
 type Focus = NonNullable<AppProps["focus"]>;
@@ -218,6 +219,6 @@ function SurfaceInView({ session, parent, focus }: { readonly session: SessionId
   if (surface.kind === "failed") return <Problem text={surface.error} />;
   if (workspace.kind === "failed") return <Problem text={workspace.error} />;
   if (surface.held.data.is === "other") return <AppCannotShow app={ExoApp} target={focus} />;
-  // No rename is passed yet for any surface: Home keeps its name, and the others' rename is not built.
-  return <SurfacePlaceholder name={workspace.held.data.info.name} session={session} />;
+  const { name } = workspace.held.data.info;
+  return surface.held.data.is === "home" ? <SurfacePlaceholder name={name} session={session} /> : <Renamable name={name} session={session} />;
 }

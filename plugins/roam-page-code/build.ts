@@ -7,12 +7,14 @@
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { basename, join } from "node:path";
 import { build, type BuildOptions, type Plugin } from "esbuild";
+import { shippedNamer } from "../bb-plugin-exosurface/legacy/primary/src/main-settings.ts";
 
 /** What is bundled, and why. `on`: where it runs. A new need is a line here, never a second build. */
 const ENTRIES: readonly { readonly source: string; readonly on: "server" | "page"; readonly why: string }[] = [
   { source: "../bb-plugin-exosurface/legacy/surface/src/live-document.ts", on: "server", why: "the live document's rules, which check with ajv, zod and A2UI's schemas" },
   { source: "../bb-plugin-exosurface/legacy/surface/src/live-sections.ts", on: "server", why: "the live document read by section, in a file that imports as the BB plugin's do" },
   { source: "../bb-plugin-exosurface/legacy/surface/src/live-before.ts", on: "server", why: "what stood in a block before a change, in a file that imports as the BB plugin's do" },
+  { source: "shipped-models.ts", on: "server", why: "the models config/defaults.toml ships: Pi Roam is handed plugins/ alone, which lacks that file" },
   { source: "view.tsx", on: "page", why: "the page drawn by the BB plugin's own A2UI renderer, blocks and theme" },
 ];
 
@@ -28,7 +30,8 @@ const LIMITS: Plugin = {
 };
 
 const OPTIONS: Record<"server" | "page", BuildOptions> = {
-  server: { platform: "node" },
+  // Read from ../../config/defaults.toml by the BB plugin's own reader, for shipped-models.ts.
+  server: { platform: "node", define: { SHIPPED_NAMER: JSON.stringify(shippedNamer(HERE)) } },
   page: { platform: "browser", jsx: "automatic", external: ["react", "react-dom", "@a2ui/*", "zod"] },
 };
 

@@ -113,7 +113,7 @@ export function serveActs(host: ServerHost): Pick<Surfaces<unknown>, "forget"> {
         readonly refs: readonly string[];
         readonly reads?: (surface: Surface) => ReturnType<typeof offered>["reads"];
         /** What Exo is asked, in the save that keeps the act; throws why it is not. */
-        readonly ask: (now: SaveNow, tx: ServerTx, rows: ReturnType<typeof rowsOf>) => Promise<Pick<Dispatch, "ref" | "thread" | "text">>;
+        readonly ask: (now: SaveNow, tx: ServerTx, rows: ReturnType<typeof rowsOf>) => Promise<Pick<Dispatch, "ref" | "thread" | "text" | "said">>;
       }
       /** Keeps an act for Exo, once, with what every turn starts with. */
       const keep = async ({ page, ...act }: Act, { refs, reads, ask }: Asks, ctx: SaveCtx): Promise<Answer> => {
@@ -210,7 +210,7 @@ export function serveActs(host: ServerHost): Pick<Surfaces<unknown>, "forget"> {
             ask: async (now) => {
               if (text.trim() === "") throw new NoAct("The request is empty. Nothing was sent.");
               if (ref !== null && !(await now.surface()).blocks.has(ref)) throw new NoAct("This block is no longer on the surface. Nothing was sent.");
-              return { ref, text };
+              return { ref, text, said: text };
             },
           }, ctx)),
         comment: ({ cause, page, message, text, on, ...before }, ctx) =>
@@ -234,7 +234,7 @@ export function serveActs(host: ServerHost): Pick<Surfaces<unknown>, "forget"> {
                 const taken = await threads.take(tx, session, "block" in on ? { ...act, do: "add", ...on } : { ...act, do: "reply", ...on }, now);
                 // Thrown out of the save, so that the act for Exo is not kept either.
                 if (!taken.ok) throw new NoAct(taken.say);
-                return { ref: block, thread: on.thread, text: withData(text, "surface-thread", threadWritten(about?.thread.messages ?? [], others)) };
+                return { ref: block, thread: on.thread, said: text, text: withData(text, "surface-thread", threadWritten(about?.thread.messages ?? [], others)) };
               },
             }, ctx);
           }),

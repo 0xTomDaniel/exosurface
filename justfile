@@ -52,22 +52,21 @@ setup-dependencies: pinned-node
 # The native bounded gate consumes this same list, under its existing flock.
 # check-python stays a manual recipe: Python lint/type is DEFERRED BY OWNER (issue #216 comment 6828772822),
 # not compliant, waived or exempt; scripts/check-languages.ts names the two deferred check_languages rows.
-GATE_RECIPES := "check-source-integrity check-languages check-scripts check-ts check-arch check-dead-code check-specs"
-check_languages := "TypeScript:tsc:check-ts:ts-files TypeScript:eslint:check-languages:eslint-files JavaScript:tsc:check-ts:ts-files JavaScript:eslint:check-languages:eslint-files Shell:shellcheck:check-scripts:shell-files BASH:shellcheck:check-scripts:shell-files Python:ruff:check-python:python-lint-files Python:basedpyright:check-python:python-type-files"
+GATE_RECIPES := "check-source-integrity check-languages check-scripts check-arch check-dead-code check-specs"
+check_languages := "TypeScript:tsc:check-languages:ts-files TypeScript:eslint:check-languages:eslint-files JavaScript:tsc:check-languages:ts-files JavaScript:eslint:check-languages:eslint-files Shell:shellcheck:check-scripts:shell-files BASH:shellcheck:check-scripts:shell-files Python:ruff:check-python:python-lint-files Python:basedpyright:check-python:python-type-files"
 
 check: pinned-node
     plugins/bb-plugin-exosurface/scripts/check
 
 # The fast tier (who runs it: AGENTS.md Commands; owner ruling 2026-12-16, #317): the GATE_RECIPES steps in
-# order, under the gate's heap and GOMAXPROCS bounds, every ratchet applying as in check, but two. check-arch reads
+# order, under the gate's heap and GOMAXPROCS bounds, every ratchet applying as in check, but one. check-arch reads
 # dist/runtime-graph.json from the immediately preceding real runtime build, which fast never runs (no owner or
-# runtime build, no typecheck, no mock-BB tests): those stay in check. check-ts runs the compiler ratchet and coverage
-# check-languages already ran (its ts-files recipe: the same lint.ts compiler over the same ts_projects, failing it).
+# runtime build, no mock-BB tests): those stay in check.
 # As in check, each step drops a hook's GIT_DIR/GIT_WORK_TREE and keeps GIT_INDEX_FILE: a linked worktree's root and
 # the staged view of the commit being made.
 fast: pinned-node
     @echo "fast: node $(node --version)"
-    @for r in {{GATE_RECIPES}}; do [[ "$r" != check-arch && "$r" != check-ts ]] || continue; echo "fast: step $r"; env -u GIT_DIR -u GIT_WORK_TREE GOMAXPROCS=2 NODE_OPTIONS=--max-old-space-size=1536 just --justfile "{{justfile()}}" "$r" || { rc=$?; echo "fast: FAILED step $r (exit $rc)"; exit "$rc"; }; done; echo 'fast: ok'
+    @for r in {{GATE_RECIPES}}; do [[ "$r" != check-arch ]] || continue; echo "fast: step $r"; env -u GIT_DIR -u GIT_WORK_TREE GOMAXPROCS=2 NODE_OPTIONS=--max-old-space-size=1536 just --justfile "{{justfile()}}" "$r" || { rc=$?; echo "fast: FAILED step $r (exit $rc)"; exit "$rc"; }; done; echo 'fast: ok'
 
 check-source-integrity:
     PYTHONDONTWRITEBYTECODE=1 python -B scripts/source-inventory.py
@@ -75,7 +74,8 @@ check-source-integrity:
 check-languages: pinned-node
     node scripts/check-languages.ts
 
-# Both compiler commands use the same real projects, native diagnostics and verified applicability.
+# Both compiler commands use the same real projects, native diagnostics and verified applicability. The gate runs
+# ts-files, through check-languages, which fails with it; check-ts is the same ratchet and coverage by hand.
 ts_projects := "tsconfig.json plugins/bb-plugin-exosurface/tsconfig.json plugins/roam-plugin-exosurface/tsconfig.json plugins/bb-plugin-exo-a2ui-spike/tsconfig.json plugins/bb-plugin-exo-a2ui-spike/tsconfig.composition.json docs/specs/.viz/tsconfig.json"
 
 ts-files: pinned-node

@@ -27,6 +27,7 @@
     "build.mjs",
     "build-runtime.mjs",
     "scripts/**/*.mjs",
+    "scripts/**/*.ts",
     "compat/**/*.ts",
     "compat/**/*.tsx",
     "compat/**/*.mjs",
