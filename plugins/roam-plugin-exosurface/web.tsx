@@ -16,6 +16,7 @@ const HOST_COLOURS = `.exo-canvas{
 --destructive:var(--semantic-color-text-negative);--accent:var(--semantic-color-background-fill-ghost-neutral-hover);
 --muted:var(--semantic-color-background-fill-ghost-neutral-hover)}
 .exo-words{display:grid;gap:4px;color:var(--foreground)}
+.exo-words textarea:disabled{opacity:1;-webkit-text-fill-color:currentcolor}
 .exo-words textarea{display:block;width:100%;resize:none;field-sizing:content;font:inherit;color:inherit;padding:8px 10px;border:1px solid var(--border);border-radius:8px;background:var(--background)}`;
 
 export default defineFacet((_host, self) => {

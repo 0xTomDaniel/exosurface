@@ -348,5 +348,41 @@
     "a moved line with only a number goes",
     "undo of a move goes",
     "redo of a move goes"
+  ],
+  "drive-26": [
+    "(setup) the caret stands in the middle of the line",
+    "a line comes above",
+    "the line below goes above",
+    "a line above gets other words",
+    "a line above goes",
+    "the line itself goes up",
+    "the line itself goes into a column",
+    "and out again",
+    "a line comes above while a word is composed: it goes on",
+    "the line goes into a column then: every letter is there",
+    "the next letters come after them",
+    "what is saved is what is shown",
+    "the line itself is removed: the others stand"
+  ],
+  "drive-27": [
+    "(setup) the chart shows its values",
+    "its caption is edited in the middle",
+    "the chart shows its values with the new caption",
+    "a value changes: the chart shows it, the caret stays in the caption",
+    "and the next letters go where the caret was",
+    "a comment on it reaches Exo with the caption",
+    "and stands under the chart",
+    "fits a phone"
+  ],
+  "drive-28": [
+    "(setup) the caret stands in the middle of the line",
+    "words come before the caret in the line: it stays at its letter",
+    "and words after it",
+    "and both go again",
+    "words come on both sides in a line of 70,000 letters: it stays at its letter",
+    "within a second",
+    "words come into the line while a word is composed: it goes on",
+    "the next letters come after them",
+    "what is saved is what is shown"
   ]
 }
