@@ -363,3 +363,84 @@ void it("lets go of a session that is deleted for good in Exo's turn", async () 
   await removeSession(server, session);
   await isLeftAlone();
 });
+
+/** Kills the next `count` workers, each as soon as its process is there. Nobody ends their rests: at every look the worker is dead. */
+async function dieAtOnce(count: number): Promise<void> {
+  const killed = new Set<number>();
+  await eventually("each death", async () => {
+    const now = await worker();
+    if (now !== undefined && "pid" in now && !killed.has(now.pid)) {
+      process.kill(now.pid, "SIGKILL");
+      killed.add(now.pid);
+    }
+    return killed.size === count && now?.status === "failed";
+  });
+}
+/** The session is let go once the plugin `isOver` with it, and no worker comes back. */
+async function isGivenUp(isOver: () => boolean): Promise<void> {
+  await eventually("the session let go", isOver);
+  await endRest();
+  await isAway();
+}
+
+void it("counts each death of a worker that dies at once at every start: its act is told as failed and it is let go", async () => {
+  await atWork();
+  await accepted("one");
+  await dieAtOnce(4);
+  await isGivenUp(() => !isWatched());
+  assert.deepEqual(await told(), [["one", "failed: broke"]]);
+  assert.equal(requests().length, 1);
+});
+
+void it("counts each death of a worker that dies at once at every start before Pi Roam has the act: it is let go and says that it was not started", async () => {
+  exo = never;
+  await press("one");
+  await dieAtOnce(4);
+  await isGivenUp(() => typeof storedAct(server.dataDir, session, "one")?.["end"] === "string");
+  assert.deepEqual(await told(), [["one", "failed: notStarted"]]);
+  assert.equal(requests().length, 0);
+});
+
+/** Others take a hold on the session's worker, one after the other, while it is dead. */
+async function heldByOthers(): Promise<void> {
+  const others = [];
+  for (let left = 5; left > 0; left -= 1) {
+    others.push(server.host.hold(SessionControl, { session }, context));
+    await sleep(50);
+    assert.equal((await worker())?.status, "failed");
+  }
+  for (const other of others) other.release();
+}
+
+void it("counts one death as one: with one just before the act came, whoever else holds the dead worker, and with a longer rest", async () => {
+  await server.host.root(async (ctx) => { await (await ctx.get(SessionControl, { session })).answer({}, ctx); }, context);
+  await kill();
+  const thinks = opensAt(1, CHANGE);
+  await press("one");
+  await heldByOthers();
+  await thinks;
+  await accepted("one");
+  await eventually("the job", isWatched);
+  await kill();
+  await heldByOthers();
+  await wentOn(3);
+  assert.deepEqual(await told(), [["one", "done"]]);
+  assert.equal(await budget(), "Budget: 900, 42 left");
+});
+
+void it("counts no worker that was stopped and asked for again as a death: its turn goes on and is done", async () => {
+  await atWork();
+  await accepted("one");
+  const runner = await (await server.host.registry(ServerRuntime, context)).value.runner(context);
+  for (let left = 4; left > 0; left -= 1) {
+    await eventually("a worker that runs", async () => (await worker())?.status === "running");
+    await runner?.stop(session);
+    await sleep(600);
+    if (left === 1) exo = ({ messages }) => (messages.at(-1)?.role === "user" ? { run: CHANGE } : { say: "" });
+    runner?.retry(session);
+  }
+  await eventually("its end", () => typeof storedAct(server.dataDir, session, "one")?.["end"] === "string");
+  await letGo();
+  assert.deepEqual(await told(), [["one", "done"]]);
+  assert.equal(await budget(), "Budget: 900, 42 left");
+});
