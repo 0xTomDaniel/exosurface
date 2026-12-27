@@ -12,6 +12,7 @@ import { z } from "zod";
 import { bundleCatalogs } from "../roam-page-code/built/view.js";
 import { SurfaceActs } from "./contract.ts";
 import { SurfaceDocument, SurfaceWords, Words } from "./document-contract.ts";
+import { OwnPage, PAGE } from "./own-page.tsx";
 
 type Doc = Held<typeof SurfaceDocument, ["live"]>;
 type Block = Extract<Awaited<ReturnType<Doc["plain"]["read"]>>, { ok: true }>["blocks"][number];
@@ -21,7 +22,7 @@ type Typing = Extract<ReturnType<typeof useCollabText>, { kind: "open" }>["sessi
 const Fields = createContext<{ readonly session: SessionId; readonly typing: Set<Typing> } | null>(null);
 
 function Field({ session, typing, block, label }: { session: SessionId; typing: Set<Typing>; block: string; label: string }) {
-  const hold = useHeld(SurfaceWords, { session, ref: block, slot: "value" }, ["words"]);
+  const hold = useHeld(SurfaceWords, { session, ref: block, slot: "value", page: PAGE }, ["words"]);
   const held = hold.kind === "ready" ? hold.held.plain : undefined;
   const text = useCollabText(Words, held, held);
   const open = text.kind === "open" ? text.session : undefined;
@@ -84,7 +85,7 @@ function components(blocks: readonly Block[]): object[] {
 
 /** Follows one block's main words and says each new state of them. */
 function Follow({ session, block, onWords }: { session: SessionId; block: Block; onWords: (block: Block, words: string) => void }) {
-  const hold = useHeld(SurfaceWords, { session, ref: block.ref, slot: "" }, ["words"]);
+  const hold = useHeld(SurfaceWords, { session, ref: block.ref, slot: "", page: PAGE }, ["words"]);
   const held = hold.kind === "ready" ? hold.held.plain : undefined;
   const text = useCollabText(Words, held, undefined);
   const open = text.kind === "open" ? text.session : undefined;
@@ -100,6 +101,10 @@ function Follow({ session, block, onWords }: { session: SessionId; block: Block;
 }
 
 export function SurfaceOf({ session }: { readonly session: SessionId }) {
+  return <OwnPage session={session}><Opened session={session} /></OwnPage>;
+}
+
+function Opened({ session }: { readonly session: SessionId }) {
   const document = useHeld(SurfaceDocument, { session }, ["live"]);
   const acts = useHeld(SurfaceActs, { session }, []);
   for (const hold of [document, acts]) {
@@ -151,7 +156,7 @@ function Page({ session, document, acts }: { readonly session: SessionId; readon
       void pressing.run(async (ctx) => {
         // The words typed so far are saved first: the server offers what is saved.
         await Promise.all([...typing].map((one) => one.flush()));
-        setSaid(await delivered(acts, { cause, ref }, ctx));
+        setSaid(await delivered(acts, { cause, ref, page: PAGE }, ctx));
       });
     };
   }, [pressing, acts, typing]);
@@ -179,7 +184,7 @@ function Page({ session, document, acts }: { readonly session: SessionId; readon
  * Delivers one press until the server answers it: a lost receipt or connection sends the same act again, never a new one.
  * Answers why it was not taken, for the person.
  */
-async function delivered(acts: Held<typeof SurfaceActs>, press: { readonly cause: string; readonly ref: string }, ctx: Context): Promise<string | undefined> {
+async function delivered(acts: Held<typeof SurfaceActs>, press: { readonly cause: string; readonly ref: string; readonly page: string }, ctx: Context): Promise<string | undefined> {
   for (;;) {
     try {
       const told = await acts.plain.press(press, ctx);

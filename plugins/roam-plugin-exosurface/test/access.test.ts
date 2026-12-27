@@ -13,7 +13,7 @@ import {
 } from "@earendil-works/pi-roam/v1";
 import { AgentKind, SessionWorkspace } from "@earendil-works/pi-roam/v1/sessions";
 import { builtInPlugin, type KindServer, kindServer, type PagePerson, pluginFacet, within } from "@earendil-works/pi-roam/v1/testing";
-import { SurfaceActs } from "../contract.ts";
+import { SurfaceActs, SurfacePlace } from "../contract.ts";
 import { surfacesPlugin } from "../plugin.ts";
 import facet from "../server.ts";
 
@@ -50,12 +50,16 @@ async function onSurface(who: PiRoamPrincipal) {
   const ctx = await new Promise<Parameters<Parameters<typeof kind.host.root>[0]>[0]>((given) => {
     roots.push(kind.host.root(async (root) => { given(root); await ended; }, context, { principal: who }));
   });
+  if (who.kind === "person") {
+    const place = await ctx.get(SurfacePlace, { session, browser: "a browser", page: "a page" });
+    await until(place.open, (open) => open === true, within("the page to have the surface", ctx));
+  }
   return { ctx, surface: await ctx.get(SurfaceActs, { session }) };
 }
 type Held = Awaited<ReturnType<typeof onSurface>>;
 /** What a press ends as: `pressed`, `again` when the page is to send it again, `refused`, or the code it failed with. */
 const ends = ({ surface, ctx }: Held, cause: string) =>
-  surface.press({ cause, ref: "go" }, ctx).then(
+  surface.press({ cause, ref: "go", page: "a page" }, ctx).then(
     (told) => (told.ok ? "pressed" : told.again ? "again" : "refused"),
     (error: unknown) => (isChordError(error) ? error.code : String(error)),
   );

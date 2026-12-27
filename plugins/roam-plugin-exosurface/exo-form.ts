@@ -1,7 +1,8 @@
 // The form in which Exo reads and writes blocks. This file alone knows it, so a later snapshot format replaces this file and
 // leaves how a change is saved and how an act is kept. It judges nothing: the live document says what fits, in its own words.
 import { arr, int, type JsonValue, map, nullable, obj, opt, type Schema, type Static, str, unknown } from "@earendil-works/pi-roam/v1";
-import type { Edit, Surface } from "../roam-page-code/built/live-document.js";
+import type { Surface } from "../roam-page-code/built/live-document.js";
+import type { SurfaceEdit } from "./surfaces.ts";
 
 /** Any JSON. Cast: Pi Roam has no schema of that name, and carries nothing else. */
 const anyJson = unknown() as Schema<JsonValue>;
@@ -24,11 +25,11 @@ export const Change = obj({
 });
 export const Revised = obj({ revision });
 
-export const insertEdits = ({ blocks }: Static<typeof Insert>): Edit[] =>
+export const insertEdits = ({ blocks }: Static<typeof Insert>): SurfaceEdit[] =>
   // Cast as surfaces.ts does it: whether a value fits its type is the document's to say.
   blocks.map(({ ref, type, value, words, parent = null, before = null }) =>
-    ({ do: "insert", block: { ref, type, text: "" in words, value }, words, parent, before }) as Edit);
-export const changeEdits = ({ edits }: Static<typeof Change>): Edit[] => edits.map((edit) => ({ do: "text", ...edit }));
+    ({ do: "insert", block: { ref, type, text: "" in words, value }, words, parent, before }) as SurfaceEdit);
+export const changeEdits = ({ edits }: Static<typeof Change>): SurfaceEdit[] => edits.map((edit) => ({ do: "text", ...edit }));
 
 export const reading = ({ revision, order, blocks }: Surface, words: (ref: string, slot: string) => string): Static<typeof Reading> => ({
   revision,
