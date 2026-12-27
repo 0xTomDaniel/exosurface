@@ -2,7 +2,7 @@
 // the same act, by the page that comes after.
 import assert from "node:assert/strict";
 import { it } from "node:test";
-import { type Estimate, openEstimate, PRESS } from "../demo/estimate.ts";
+import { type Estimate, openEstimate, PRESS, pressLater } from "../demo/estimate.ts";
 import { limited } from "../demo/limits.ts";
 
 const skip = process.env["CHROMIUM_BIN"] ? false : "no headless Chromium here (CHROMIUM_BIN)";
@@ -37,8 +37,7 @@ for (const [way, back] of Object.entries(WAYS))
       await wait(way, estimate, () => back(estimate));
       await estimate.total("42");
       assert.deepEqual(await estimate.delivered(), [cause], "the same act");
-      await estimate.press();
-      await estimate.ended(3);
+      await pressLater(estimate, "8", "476"); // 68 at 7 each.
       assert.equal(presses(estimate), 2, "one turn for it, one for the press after it");
       assert.deepEqual(estimate.page.browser.errors, []);
       assert.deepEqual(estimate.page.server.errors, []);
@@ -58,8 +57,7 @@ void it("sends a press again after a reload whose receipt was lost, and Exo gets
     await estimate.total("42");
     await estimate.deliveredAll(1);
     assert.deepEqual(await estimate.delivered(), [cause]);
-    await estimate.press();
-    await estimate.ended(3);
+    await pressLater(estimate, "8", "476"); // 68 at 7 each.
     assert.equal(presses(estimate), 2);
   } finally {
     await estimate.close();
