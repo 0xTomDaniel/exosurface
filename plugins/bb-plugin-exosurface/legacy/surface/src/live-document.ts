@@ -70,7 +70,10 @@ interface VersionRow {id: string; revision: number; author: Author; time: string
 /** A surface in memory, as `readSurface` answers it. */
 export interface Surface {revision: number; ordered: number; order: Ref[]; blocks: ReadonlyMap<Ref, Block>}
 export type Edit =
-  /** Exact words, once in the text now. The host changes them; this module rules whether the author may. */
+  /**
+   * Exact words, once in the text now. The host changes them; this module rules whether the author may. Empty `old` gives
+   * a text without words its first ones, the operation's only edit of it: `Save.words` has them.
+   */
   | {do: 'text'; ref: Ref; slot?: string; old: string; new: string}
   /**
    * Sets one field of a block's value, or takes it away when there is no `value`. An item's cells are fields of their own,
@@ -378,6 +381,7 @@ class Working {
       case 'text':
         needText(block, edit.slot ?? '');
         if (byExo && !exoMayWrite(block, edit.slot ?? '')) throw kept(block);
+        if (edit.old === '') { this.#fill(block, edit.slot ?? '', edit.new); break; }
         this.#put(block, {}, {slot: edit.slot ?? ''});
         this.#leave(edit.ref, edit.slot ?? '', this.#now(edit.ref, edit.slot ?? '').replace(edit.old, () => edit.new));
         break;
@@ -416,6 +420,15 @@ class Working {
         remove(this.#places, edit.ref);
       }
     }
+  }
+  /** Gives a text its first words, if it has none in the save that rules on this. */
+  #fill(block: Block, slot: string, first: string): void {
+    const {ref} = block, its = this.#operation.edits.filter(edit => edit.do === 'text' && edit.ref === ref && (edit.slot ?? '') === slot);
+    if (its.length > 1) throw new Refused('invalid', `The first words of a text are one edit: give the block ${ref} all of them there.`);
+    if (first === '') throw new Refused('invalid', `The edit gives the block ${ref} no words: name the old ones to take away, or the first ones to give.`);
+    this.#put(block, {}, {slot});
+    if (this.#now(ref, slot) !== '') this.#refusal ??= changedMeanwhile(ref);
+    this.#rewrite(ref, slot, first);
   }
   #split({ref, made}: Extract<Edit, {do: 'split'}>, cut: Known['cut']): void {
     const block = this.at(ref), second = secondPart(block), siblings = this.#places.children(block.parent);

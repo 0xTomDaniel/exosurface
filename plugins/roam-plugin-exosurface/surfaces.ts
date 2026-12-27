@@ -102,6 +102,7 @@ function pageOf(principal: PiRoamPrincipal | undefined, session: SessionId, page
 /** The first words an edit gives, each with its block. */
 function given(edit: Edit): readonly { readonly ref: string; readonly text: string }[] {
   if (edit.do === "insert") return Object.values(edit.words).map((text) => ({ ref: edit.block.ref, text }));
+  if (edit.do === "text" && edit.old === "") return [{ ref: edit.ref, text: edit.new }];
   if (edit.do === "turn") return Object.values(edit.words ?? {}).map((text) => ({ ref: edit.ref, text }));
   return edit.do === "value" ? (edit.words ?? []).map(({ ref = edit.ref, text }) => ({ ref, text })) : [];
 }
@@ -114,6 +115,8 @@ function planned(session: SessionId, edits: readonly Edit[]): TextWrite[] {
     if (split !== undefined) throw new Misasked(`The words given for the block ${split.ref} hold half a character.`);
     if (edit.do !== "text") continue;
     if (made.has(edit.ref)) throw new Misasked(`The block ${edit.ref} is new in this operation: give it its words there.`);
+    // First words are the document's to give, in `Save.words`: only the save sees whether the text is empty.
+    if (edit.old === "") continue;
     const place = { session, ref: edit.ref, slot: edit.slot ?? "" };
     const text = replaced.get(nameOf(place)) ?? { place, replace: [] };
     text.replace.push({ old: edit.old, new: edit.new });
