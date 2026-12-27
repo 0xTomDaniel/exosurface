@@ -108,6 +108,9 @@ void describe("New surface", () => {
 
     await window.newSurface();
     await window.problem();
+    await window.tryAgain();
+    assert.equal((await window.answered()).problem, refused.problem, "refused twice in a row");
+    assert.deepEqual(await madeIn(server, place, home), []);
     await setOwnRole(things, place, una, "admin");
     await window.tryAgain();
     const opened = await window.inViewBut(home);

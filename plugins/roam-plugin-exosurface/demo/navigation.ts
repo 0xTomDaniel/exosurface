@@ -31,6 +31,7 @@ interface AtHome {
 
 function show(shown: Shown): void {
   console.log(`    sidebar: ${shown.sidebar.map((row) => `${row.name}${row.icon === null ? "" : ` [${row.icon} icon]`}${row.current ? " (selected)" : ""}`).join(" | ")}`);
+  console.log(`    title at the top: ${shown.title ?? "none"}`);
   console.log(`    in view: ${shown.session === null ? "no surface" : `session ${shown.session}`}   address: ${shown.address}`);
   if (shown.problem !== null) console.log(`    Exo says: ${shown.problem}`);
 }
@@ -163,7 +164,7 @@ async function savedWork(stage: Stage): Promise<void> {
   await limited("the tick to be off", () => window.holds(work.Home.values), window, CHECK_MS);
   await window.choose(plan);
   await window.inView(plan);
-  await window.browser.click(".exo-editor .sheet");
+  await window.browser.click(".sheet .b.blank .txt");
   await window.type("Book the train");
   await limited("Plan's save", () => savedAs(server, plan, "Book the train"));
   await window.choose(home);
@@ -172,8 +173,9 @@ async function savedWork(stage: Stage): Promise<void> {
     await window.inView(session);
     await window.says(...work[name].lines);
     await window.holds(work[name].values);
-    const shown = await window.listing("Home", "Plan");
-    assert.equal(selected(shown), name);
+    await window.listing("Home", "Plan");
+    const shown = await window.named(name);
+    assert.deepEqual([shown.title, selected(shown)], [name, name]);
     assert.equal(placeAndSession(shown).session, session);
     return shown;
   };
@@ -189,7 +191,6 @@ async function savedWork(stage: Stage): Promise<void> {
   await window.browser.back();
   await reads(window, "Back shows Plan", atPlan);
 
-  console.log("link: Plan's address");
   await window.browser.reload();
   await reads(window, "a reload keeps Plan selected", atPlan);
 
@@ -202,15 +203,19 @@ async function savedWork(stage: Stage): Promise<void> {
     return shown;
   });
   await picture(window, "start-address-home");
+
+  console.log(`link: Plan's address, ${chosen.address}`);
   await window.open(chosen.address);
-  await reads(window, "the link opens Plan", atPlan);
+  await reads(window, "it opens Plan, selected, with its own title and its saved work", atPlan);
+  await window.browser.reload();
+  await reads(window, "after a reload Plan is still selected, with its own title and its saved work", atPlan);
+  await picture(window, "link-plan-reloaded");
   await check("the browser has one tab after all of it", async () => {
     assert.equal(await window.tabs(), 1);
     return window.read();
   });
   assert.deepEqual(window.browser.errors, []);
-  console.log("roam-home#acceptance-home, roam-home#acceptance-switch: ok");
-  console.log("NOT SHOWN: the title at the top of a surface (roam-home#acceptance-link).");
+  console.log("roam-home#acceptance-home, roam-home#acceptance-switch, roam-home#acceptance-link: ok");
 }
 
 async function itinerary(stage: Stage): Promise<void> {
@@ -253,8 +258,8 @@ async function itinerary(stage: Stage): Promise<void> {
     assert.deepEqual(await later.asks(), []);
     const shown = await later.read();
     assert.deepEqual(shown.roamScreens, []);
-    // Her own name is Pi Roam's; then the sidebar, and the surface with its line on Exo, its blocks and the circle.
-    assert.deepEqual(all, ["Nia", "New surface", "Home", "New surface", "Trip", "Exo can edit this surface.", "Pause Exo", ...ITS_LINES, "Exo"]);
+    // Her own name is Pi Roam's; then the sidebar, and the surface with its line on Exo, its title, its blocks, what Exo added marked with a way to take it off, and the circle.
+    assert.deepEqual(all, ["Nia", "New surface", "Home", "New surface", "Trip", "Exo can edit this surface.", "Clear all but kept", "Pause Exo", "Trip", "Exo added 4 blocks", "Remove all", ...ITS_LINES.flatMap((line) => [line, "×"]), "Exo"]);
     return shown;
   });
   console.log(`    Exo circle: ${(await later.words()).circle ? "shown" : "not shown"}`);
@@ -265,11 +270,59 @@ async function itinerary(stage: Stage): Promise<void> {
   console.log("shared-page#acceptance-no-chat: ok");
 }
 
-const JOURNEYS = { list, "saved-work": savedWork, itinerary } as const;
+async function emptied(stage: Stage): Promise<void> {
+  const { server, things } = stage;
+  const { who, window, home, place } = await atHome(stage, await person(server, { name: "Nia" }, context));
+  const trip = await makeSession(things, place, "Trip", who);
+  await putItinerary(server, trip);
+  await window.listing("Home", "Trip");
+  console.log("Exo drew an itinerary on Nia's surface Trip.");
+  await window.choose(trip);
+  await reads(window, "she opens Trip", async () => {
+    await window.inView(trip);
+    await window.says(...ITS_LINES);
+    return window.named("Trip");
+  });
+  await limited("the press", () => window.clear(), window, CHECK_MS);
+  await reads(window, "she presses Clear all but kept: nothing is left on it", async () => {
+    await window.blank();
+    return window.read();
+  });
+  await limited("its save", () => savedAs(server, trip));
+  await window.choose(home);
+  await check("she goes Home", async () => {
+    await window.inView(home);
+    return window.named("Home");
+  });
+  const empty = async (what: string) => {
+    await reads(window, `${what}: its title is still at the top, and the writing area is empty`, async () => {
+      await window.inView(trip);
+      await window.blank();
+      const shown = await window.named("Trip");
+      assert.equal(shown.title, "Trip");
+      return shown;
+    });
+    const { all } = await window.words(), drawn = await window.drawnByStyle();
+    console.log(`    every word on the page: ${all.join(" | ")}`);
+    console.log(`    words only the style draws on the surface, as a starter line would be: ${drawn.join(" | ") || "none"}`);
+    // Her own name is Pi Roam's; then the sidebar, and the surface with its line on Exo and its buttons, its title and the circle.
+    assert.deepEqual([all, drawn], [["Nia", "New surface", "Home", "Trip", "Exo can edit this surface.", "Removed 4", "Clear all but kept", "Pause Exo", "Trip", "Exo"], []]);
+    console.log("  ok: there is no starter line");
+  };
+  await window.choose(trip);
+  await empty("she opens Trip again");
+  await window.browser.reload();
+  await empty("and after a reload");
+  await picture(window, "trip-emptied");
+  assert.deepEqual(window.browser.errors, []);
+  console.log("shared-page#acceptance-empty-again: ok");
+}
+
+const JOURNEYS = { list, "saved-work": savedWork, itinerary, emptied } as const;
 
 const [name, ...rest] = process.argv.slice(2);
-if ((name !== "list" && name !== "saved-work" && name !== "itinerary") || rest.length > 0) {
-  console.error("usage: demo/navigation list|saved-work|itinerary");
+if ((name !== "list" && name !== "saved-work" && name !== "itinerary" && name !== "emptied") || rest.length > 0) {
+  console.error("usage: demo/navigation list|saved-work|itinerary|emptied");
   process.exit(2);
 }
 requireChromium();

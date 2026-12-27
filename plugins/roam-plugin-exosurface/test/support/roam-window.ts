@@ -45,6 +45,8 @@ export interface Shown {
   readonly address: string;
   /** The session of the surface in view. */
   readonly session: string | null;
+  /** The title at its top. */
+  readonly title: string | null;
   /** The sidebar's rows, in order. */
   readonly sidebar: readonly {
     readonly name: string;
@@ -73,6 +75,8 @@ export const selected = ({ sidebar }: Shown): string | undefined => sidebar.find
 
 /** The surface in view, once its page is there to read and write on. */
 const SURFACE = "[data-exo-surface]:has(.exo-editor)";
+/** The words of a surface's title, in Pi Roam's own view of the session too: a field where the person may rename it. */
+const TITLE = ".exo-editor .surface-name > span";
 /** What the lines of the surface in view say, in order; not the empty place to write a new one. */
 const LINES = `[...document.querySelectorAll("${SURFACE} .sheet .b:not(.blank, .unseen) > .ln > .txt")].map((line) => line.textContent)`;
 
@@ -85,6 +89,7 @@ const VALUES = `Object.fromEntries([...document.querySelectorAll("${SURFACE} .sh
 const READ = `({
   address: location.pathname + location.search,
   session: document.querySelector("${SURFACE}")?.dataset.exoSurface ?? null,
+  title: document.querySelector("${TITLE}")?.textContent ?? null,
   sidebar: [...document.querySelectorAll("[data-exo-sidebar] [data-exo-row]")].filter((row) => row.checkVisibility()).map((row) => ({
     name: row.innerText.trim(), icon: row.querySelector("[data-exo-icon] svg") === null ? null : row.querySelector("[data-exo-icon]").dataset.exoIcon,
     current: row.getAttribute("aria-current") === "page",
@@ -192,10 +197,10 @@ export class RoamWindow {
     return this.browser.evaluate(`({ lines: ${LINES}, values: ${VALUES} })`);
   }
 
-  /** What on the page asks for words or a choice, but for the surface's own lines and their values: a dialog, a message box, a name to fill in. */
+  /** What on the page asks for words or a choice, but for the surface's own title, lines and values: a dialog, a message box, a name to fill in. */
   asks(): Promise<readonly string[]> {
     return this.browser.evaluate(`[...document.querySelectorAll("input, textarea, select, [contenteditable]:not([contenteditable=false]), [role=textbox], [role=dialog], dialog[open]")]
-      .filter((one) => one.checkVisibility() && one.closest(".sheet .b") === null).map((one) => one.outerHTML.slice(0, 200))`);
+      .filter((one) => one.checkVisibility() && one.closest(".sheet .b, .surface-name") === null).map((one) => one.outerHTML.slice(0, 200))`);
   }
 
   /** What has the cursor, by its name to a screen reader, and what is in it. */
@@ -243,10 +248,55 @@ export class RoamWindow {
     } while (await this.browser.evaluate<boolean>(`document.querySelector("[role=alert]")?.textContent?.includes("This was not sent.") === true`));
   }
 
-  /** What the window shows once the row of the surface in view has the name `name`. */
+  /** What the window shows once the surface in view has the name `name`, at its title and in its row. */
   async named(name: string): Promise<Shown> {
-    await this.#shows(`${READ}.sidebar.find((row) => row.current)?.name === ${JSON.stringify(name)}`);
+    await this.#shows(`((shown) => shown.title === ${JSON.stringify(name)} && shown.sidebar.find((row) => row.current)?.name === ${JSON.stringify(name)})(${READ})`);
     return this.read();
+  }
+
+  /** What the window shows once the surface's title is `name`, whether or not it has a row: in Pi Roam's own view of the session too. */
+  async titled(name: string): Promise<Shown> {
+    await this.#shows(`${READ}.title === ${JSON.stringify(name)}`);
+    return this.read();
+  }
+
+  /** Whether the person can type in the title of the surface in view now. */
+  mayRename(): Promise<boolean> {
+    return this.browser.evaluate(`document.querySelector("${TITLE}")?.isContentEditable === true`);
+  }
+
+  /** Clicks the title of the surface in view, once it can be typed in, and types `name` over it, with no Enter. */
+  async typeTitle(name: string): Promise<void> {
+    await this.#shows(`document.querySelector("${TITLE}")?.isContentEditable === true`);
+    await this.browser.click(TITLE);
+    await this.#shows(`document.activeElement === document.querySelector("${TITLE}")`);
+    for (const type of ["rawKeyDown", "keyUp"]) await this.browser.call("Input.dispatchKeyEvent", { type, key: "a", code: "KeyA", windowsVirtualKeyCode: 65, modifiers: 2, ...(type === "rawKeyDown" ? { commands: ["selectAll"] } : {}) });
+    await this.type(name);
+  }
+
+  /** Empties the surface in view with its own button, but for what is kept. */
+  clear(): Promise<void> {
+    return this.press("Clear all but kept");
+  }
+
+  /** Renames the surface in view at its title: types `name` over it and presses Enter. */
+  async retitle(name: string): Promise<void> {
+    await this.typeTitle(name);
+    await this.enter();
+  }
+
+  /** Waits until the surface in view tells the person, at its foot, that something of theirs was not taken: `why`. */
+  async refuses(why: string): Promise<void> {
+    await this.#shows(`[...document.querySelectorAll("${SURFACE} .foot [role=alert]")].some((one) => one.checkVisibility() && one.textContent === ${JSON.stringify(why)})`);
+  }
+
+  /** Sends Exo `words` about the whole of a surface with nothing on it yet, at Exo's circle, with the mouse and the keyboard. */
+  async ask(words: string): Promise<void> {
+    await this.browser.click(`${SURFACE} .sheet .b.blank .txt`); // someone at work: the circle's input does not open by itself any more
+    await this.browser.click(".asking .go");
+    await this.#shows(`document.activeElement?.matches(".asking textarea") === true`);
+    await this.type(words);
+    await this.enter();
   }
 
   /** Comments `words` on the line `line` of the surface in view, with the mouse and the keyboard. */
@@ -453,9 +503,9 @@ export async function makeSession(things: TestThings, workspace: WorkspaceId, na
 }
 
 /** Gives `party` a role on `workspace` itself, as `maker` does in Share. */
-export async function share(things: TestThings, workspace: WorkspaceId, party: Party, maker: PagePerson): Promise<void> {
+export async function share(things: TestThings, workspace: WorkspaceId, party: Party, maker: PagePerson, role: "editor" | "viewer" = "editor"): Promise<void> {
   const by = { kind: "person", person: maker.person } as const;
-  await things.setRole({ workspace, party, role: "editor", source: by, by }, context);
+  await things.setRole({ workspace, party, role, source: by, by }, context);
 }
 
 /** Sets `person`'s own role on their `place`: below Editor, Pi Roam refuses their making sessions there. */

@@ -1,6 +1,6 @@
 // Naming on Pi Roam's offline test server, for its tests and demo/naming. Real: the server, its worker, the page, the plugin and
-// what it saves. Stands in: the model, and for the surface's screen an empty one
-// and the calls it sends an act with. The real one names a surface in surface-in-app.test.ts and demo/naming.
+// what it saves. Stands in: the model, and in `namingPlugins` for the surface's screen one with its title alone and the calls
+// it sends an act with. The real one: surface-in-app.test.ts, title-in-app.test.ts and demo/naming.
 import { randomUUID } from "node:crypto";
 import { subscribe } from "node:diagnostics_channel";
 import { readFile, writeFile } from "node:fs/promises";
@@ -13,7 +13,8 @@ import { OneThing } from "@earendil-works/pi-roam/v1/server";
 import { type PagePerson, type TestServer, thingsStore, within } from "@earendil-works/pi-roam/v1/testing";
 import { z } from "zod";
 import { SurfaceActs } from "../../contract.ts";
-import { type Answer, scriptedModel, wordsOf } from "../../demo/scripted-model.ts";
+import { TOOLS } from "../../demo/estimate.ts";
+import { type Answer, type Script, scriptedModel, wordsOf } from "../../demo/scripted-model.ts";
 import { ModelsKind, SurfaceName } from "../../naming/contract.ts";
 import { PACKAGE, pluginsWith } from "../start-server.ts";
 import { insert, plain } from "../every-kind.ts";
@@ -31,7 +32,7 @@ subscribe(OVER, (session) => { namingOver.add(session); });
 /** The plugin without the surface's drawing, whose packages the copy lacks, with the two saves above, and telling when a naming is over. */
 export async function namingPlugins(): Promise<string> {
   const folder = await pluginsWith({ "web.tsx": "./test/naming/web.tsx" });
-  await writeFile(join(folder, PACKAGE, "surface-screen.tsx"), 'export const SurfaceScreen = () => <div className="exo-editor" />;\n');
+  await writeFile(join(folder, PACKAGE, "surface-screen.tsx"), 'export const SurfaceScreen = ({ name }: { readonly name: string }) => <div className="exo-editor"><h1 className="surface-name"><span>{name}</span></h1></div>;\n');
   const store = join(folder, PACKAGE, "naming/server.ts");
   const names = await readFile(store, "utf8");
   const saves = "first: async ({ session, words }, ctx) => {";
@@ -47,13 +48,21 @@ export async function namingPlugins(): Promise<string> {
   return folder;
 }
 
-/** The model that both answers Exo's turns and names surfaces. A name is held until it is given. */
-export async function namingModel() {
+/** A short request for a plan, and the plan Exo writes for it on a surface with nothing else on it. */
+export const REQUEST = "Plan two days in Rome";
+export const PLAN = ["Day 1: the Forum", "Day 2: the Vatican"];
+const DRAWS = `const { revision } = await tools.${TOOLS}__read({});
+return await tools.${TOOLS}__insert({ revision, blocks: ${JSON.stringify(PLAN.map((words, at) => ({ ref: `day${String(at)}`, type: "text", value: { as: "plain" }, words: { "": words } })))} });`;
+/** Exo writes the plan at the first thing it is told, and nothing afterwards. */
+export const writesPlan: Script = ({ messages }) => (messages.some(({ role }) => role === "assistant") ? { say: "" } : { run: DRAWS });
+
+/** The model that both answers Exo's turns, by `turn`, and names surfaces. A name is held until it is given. */
+export async function namingModel(turn: Script = () => ({ say: "" })) {
   const asked: { readonly model: string | undefined; readonly prompt: string }[] = [];
   let answer: Answer | Promise<Answer> = { say: "Unnamed" };
   let free: (() => void) | undefined;
   const model = await scriptedModel(
-    () => ({ say: "" }),
+    turn,
     async ({ model: id, messages }) => {
       asked.push({ model: id, prompt: messages.map(wordsOf).join("\n") });
       return answer;
@@ -184,17 +193,7 @@ export function nameOf(server: TestServer, session: SessionId): Promise<string> 
   return server.host.root(async (ctx) => (await until((await ctx.get(Workspace, { workspace: session })).info, () => true, ctx)).name, context);
 }
 
-/** Whether `who` may rename `session` in Exo. */
-export async function mayRename(server: TestServer, who: PagePerson, session: SessionId): Promise<boolean> {
-  const held = await (await server.client(who, context)).get(SurfaceName, { session }, context);
-  try {
-    return await until(held.may, () => true, within("whether they may rename it", context));
-  } finally {
-    held.release();
-  }
-}
-
-/** Gives `session` the name `name` as `who`'s own choice, by the call the surface's title is to make; answers what it says. */
+/** Asks the server itself to rename `session` as `who`, as a page that offers no such field could be made to; answers what it says. */
 export async function rename(server: TestServer, who: PagePerson, session: SessionId, name: string) {
   const held = await (await server.client(who, context)).get(SurfaceName, { session }, context);
   try {
