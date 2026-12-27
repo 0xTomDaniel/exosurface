@@ -2,16 +2,18 @@
 // of the document's store; the rows beside it are made here, by `rowsOf`.
 import { allow, deny, forbidden, invalid } from "@earendil-works/pi-roam/v1";
 import type { Block, Surface } from "../roam-page-code/built/live-document.js";
+import { contextOf, sectionOf } from "../roam-page-code/built/live-sections.js";
 import { SurfaceActs } from "./contract.ts";
 import { dispatchesOf, pressText } from "./dispatch.ts";
 import type { CauseId } from "./editor/exo-on-surface.ts";
-import { changeEdits, insertEdits, reading } from "./exo-form.ts";
+import { changeEdits, found, insertEdits, reading } from "./exo-form.ts";
 import { letIn, mayLive } from "./access.ts";
 import { openPagesOf } from "./open-page.ts";
 import type { ServerHost } from "./server-host.ts";
 import { servePlace } from "./surface-place.ts";
 import { Elsewhere, type RowsSelf, type SaveNow } from "./surface-store.ts";
 import { serveSurfaces, type StillOpen } from "./surfaces.ts";
+import { turnStart } from "./turn-start.ts";
 import { turnsOf } from "./turns.ts";
 
 type Words = SaveNow["words"];
@@ -56,11 +58,13 @@ export function serveActs(host: ServerHost): void {
           // Who pressed is the signed-in caller, never anything the page says.
           if (caller.kind !== "person") throw forbidden("exosurface: only a person presses");
           const { person, name } = caller;
+          const start = await turnStart(surfaces, { session, refs: [ref] }, () => mayRead.value, ctx);
+          if (!start.ok) return start;
           try {
             const told = await surfaces.save({ session, reads: (surface) => offered(surface, ref).reads }, () => mayEdit.value, ctx, (tx, rows, now) =>
               rows.dispatches.keep(tx, { session, cause, kind: "press", person, name }, async () => {
                 if (!(await stillOpen(tx, rows, { session, person, page }))) throw new Elsewhere();
-                return { ref, text: pressed(await now.surface(), ref, (of, slot) => now.words(of, slot)) };
+                return { ref, text: start.told(pressed(await now.surface(), ref, (of, slot) => now.words(of, slot))) };
               }));
             if (!told.ok) return { ok: false, again: told.code === "busy", say: told.say };
             // Delivered again after it was dropped (dispatch.ts): the person hears why it started nothing.
@@ -71,10 +75,17 @@ export function serveActs(host: ServerHost): void {
             throw error;
           }
         },
-        read: async (ctx) => {
-          const told = await surfaces.save({ session, reads: everyText }, () => mayRead.value, ctx, async (_tx, _rows, now) => reading(await now.surface(), (of, slot) => now.words(of, slot)));
-          if (!told.ok) throw invalid("args", told.say);
-          return told.value;
+        read: async ({ ref }, ctx) => {
+          if (ref !== undefined) {
+            const { revision, section } = answered(await surfaces.section({ session, ref }, () => mayRead.value, ctx));
+            return reading(revision, section);
+          }
+          const { revision, blocks } = answered(await surfaces.read(session, () => mayRead.value, ctx));
+          return reading(revision, sectionOf(blocks, null) ?? NO_OPENING, contextOf(blocks).index);
+        },
+        search: async ({ words }, ctx) => {
+          const { revision, matches } = answered(await surfaces.search({ session, words }, () => mayRead.value, ctx));
+          return found(revision, matches);
         },
         insert: ({ id, round, cause, asked }, ctx) => draw({ id, round, cause, seen: asked.revision, edits: insertEdits(asked) }, ctx),
         change: ({ id, round, cause, asked }, ctx) => draw({ id, round, cause, seen: asked.revision, edits: changeEdits(asked) }, ctx),
@@ -94,7 +105,13 @@ export function serveActs(host: ServerHost): void {
   );
 }
 
-const everyText = ({ blocks }: Surface) => [...blocks.values()].flatMap(({ ref, slots }) => slots.map((slot) => ({ ref, slot })));
+/** Nothing stands before the first heading. */
+const NO_OPENING = { ref: null, path: [], blocks: [], keep: [] };
+/** What was read, or the reason alone as the error Exo gets. */
+function answered<T extends { readonly ok: true } | { readonly ok: false; readonly reason: string }>(told: T): Extract<T, { readonly ok: true }> {
+  if (!told.ok) throw invalid("args", told.reason);
+  return told as Extract<T, { readonly ok: true }>;
+}
 
 /** Whether a block stands in a group that is marked as an example: nothing in one is real. */
 function inExample({ blocks }: Surface, { parent }: Block): boolean {

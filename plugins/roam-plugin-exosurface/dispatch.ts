@@ -167,7 +167,7 @@ export function dispatchesOf(self: RowStore) {
 }
 
 /** The person's words, then what goes with them as data. */
-const withData = (text: string, tag: string, data: object): string =>
+export const withData = (text: string, tag: string, data: object): string =>
   `${text}\n<${tag}>${JSON.stringify(data).replaceAll("<", "\\u003c")}</${tag}>`;
 
 /** A press the surface took: its line as the person's words, and as data the button and only the values it offers. */

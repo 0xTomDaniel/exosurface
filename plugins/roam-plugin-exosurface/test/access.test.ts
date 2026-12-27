@@ -101,7 +101,7 @@ void it("asks Pi Roam for Exo's own right at each change: a viewer still reads, 
   const role = (given: "viewer" | "editor") => kind.role(own, own, { kind: "agent", session: own }, given);
   await role("viewer");
   await assert.rejects(change("as viewer", "Work", "Sort", 1), NO_RIGHT);
-  assert.deepEqual((await surface.read(ctx)).blocks.map(({ words }) => words[""]), ["Work it out"]);
+  assert.deepEqual((await surface.read({}, ctx)).section.blocks.map(({ words }) => words[""]), ["Work it out"]);
   await role("editor");
   assert.deepEqual(await change("as viewer", "Work", "Sort", 1), { revision: 2 });
 });
