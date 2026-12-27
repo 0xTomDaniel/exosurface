@@ -1,6 +1,6 @@
 // What is done on a session's live document, on the server: a person's press, and Exo's reading and changes. Each is one save
 // of the document's store; the rows beside it are made here, by `rowsOf`.
-import { allow, deny, forbidden, invalid } from "@earendil-works/pi-roam/v1";
+import { allow, deny, forbidden, invalid, type SessionId } from "@earendil-works/pi-roam/v1";
 import type { Block, Surface } from "../roam-page-code/built/live-document.js";
 import { SurfaceActs } from "./contract.ts";
 import { dispatchesOf, pressText } from "./dispatch.ts";
@@ -8,7 +8,7 @@ import type { CauseId } from "./editor/exo-on-surface.ts";
 import { changeEdits, insertEdits, reading } from "./exo-form.ts";
 import { letIn, mayLive } from "./access.ts";
 import { openPagesOf } from "./open-page.ts";
-import type { ServerHost } from "./server-host.ts";
+import type { ServerHost, ServerTx } from "./server-host.ts";
 import { servePlace } from "./surface-place.ts";
 import { Elsewhere, type RowsSelf, type SaveNow } from "./surface-store.ts";
 import { serveSurfaces, type StillOpen } from "./surfaces.ts";
@@ -20,7 +20,14 @@ type Words = SaveNow["words"];
 const rowsOf = (self: RowsSelf) => {
   const pages = openPagesOf(self);
   const turns = turnsOf(self);
-  return { dispatches: dispatchesOf(self), pages, turns, live: { ...pages.live, undelivered: turns.undelivered } };
+  const dispatches = dispatchesOf(self);
+  return {
+    dispatches,
+    pages,
+    turns,
+    live: { ...pages.live, undelivered: turns.undelivered },
+    forget: (tx: ServerTx, session: SessionId) => { for (const rows of [dispatches, pages, turns]) rows.forget(tx, session); },
+  };
 };
 
 /** Which page of a person has the surface, by the claims (open-page.ts). */

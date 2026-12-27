@@ -13,12 +13,17 @@
 //    fail as if they had, and we try again. test/save.test.ts, "of one author's two edits ..."
 // 4. A kind nobody can make (`SurfaceTextsKind`). Only `thingServer` serves a text's owner, for a kind of the plugin's.
 //    things/thing-server.js:36; test/roam-contract.test.ts, "a text is served only ...", and test/texts-kind.test.ts
-// 5. SessionRemoved, to take a deleted session's texts away: comes with #439.
+// 5. SessionRemoved, by which Pi Roam's sessions plugin says that a session was deleted for good; its name and status are not
+//    settled. A step that fails, or that the server's end cut off, is run again, and archiving calls none (`whenRemoved`).
+//    plugins/sessions/contract.server.js, store.js; test/roam-contract.test.ts, "a session deleted for good ..."
 // 6. What a step did is read from the row it added to the log. A checkpoint in the same step takes that row out again when it
 //    weighs more than what the log keeps, 16 KiB, and every other row with it; a join, a leave and a fold weigh a few bytes
 //    and stay (`runStep`). things/text-source.js (checkpointed); test/roam-contract.test.ts, "what a step did ...".
 // 7. The words a step leaves are read from the state it answers, before Pi Roam writes its row: so they are saved in the same
-//    save. things/text-source.js (commit), things/thing-text.js; test/follow.test.ts
+//    save. No public call gives them there: each reads the text in a save of its own, and a server killed in between would
+//    keep the two apart. If it changes, the line someone typed is safe, but every page that opens, the search and Exo get
+//    older or other words of it. things/text-source.js (commit), things/thing-text.js; test/roam-contract.test.ts, "what a
+//    step did ...", and test/plain-words.test.ts
 // 8. An anchor is looked up in a step of its own, which throws `invalid` for ids the text does not have. In our save that
 //    is no failure but "no place". things/thing-text.js (quoted); test/roam-contract.test.ts, "an anchor ...".
 //    Were it another error, a person who splits at a letter that is gone would see a failure in place of "changed since".
@@ -41,13 +46,14 @@ import {
   type Watchable,
 } from "@earendil-works/pi-roam/v1";
 import { callerOfPrincipal, documentSource, type TextStoreHandle, thingServer } from "@earendil-works/pi-roam/v1/server";
+import { SessionRemoved } from "@earendil-works/pi-roam/v1/server/sessions";
 import { SurfaceTextsKind, Words } from "./document-contract.ts";
 import type { Author } from "./editor/exo-on-surface.ts";
 import { ActEnded, JointAct } from "./joint-act.ts";
 import { type Access, isUnanswered } from "./access.ts";
 import { messages } from "./messages.ts";
 import { surfacesPlugin } from "./plugin.ts";
-import type { ServerCtx, ServerHost, ServerSelf } from "./server-host.ts";
+import type { ServerCtx, ServerFacet, ServerHost, ServerSelf } from "./server-host.ts";
 import type { PageOf } from "./surface-store.ts";
 
 /** One text: a block's main words (`slot` ""), or another of its texts. */
@@ -147,6 +153,19 @@ class Left {
     this.words = words;
   }
 }
+/** Use 7: `source`, whose steps tell the save they run in which words they leave: `wordsAfter`. */
+export function tellingWords(source: ReturnType<typeof documentSource>): ReturnType<typeof documentSource> {
+  return {
+    ...source,
+    commit: async (step, ctx) => {
+      const left = await source.commit((current) => {
+        const { state, row, result } = step(current);
+        return { state, row, result: new Left(result, () => state.text.text.toString()) };
+      }, ctx);
+      return left.answer as ReturnType<typeof step>["result"];
+    },
+  };
+}
 /** The words of a text after the step that answered `result`. */
 export function wordsAfter(result: unknown): string {
   if (!(result instanceof Left)) throw notSaved("a step did not say which words it left");
@@ -168,17 +187,7 @@ const Texts = surfacesPlugin.textServer(SurfaceTextsKind, Words, {
       const part = act === undefined ? "" : partOf(act.as, name);
       return act?.joint.takes(part) === true ? act.joint.hold(part, step) : store.saveStep(step, typist, ctx);
     };
-    const source = documentSource({ log, change: change as Change });
-    return {
-      ...source,
-      commit: async (step, ctx) => {
-        const left = await source.commit((current) => {
-          const { state, row, result } = step(current);
-          return { state, row, result: new Left(result, () => state.text.text.toString()) };
-        }, ctx);
-        return left.answer as ReturnType<typeof step>["result"];
-      },
-    };
+    return tellingWords(documentSource({ log, change: change as Change }));
   },
 });
 
@@ -198,6 +207,11 @@ export function serveTexts(host: ServerHost, under: TextStore): void {
     );
     return { log: pin.log, loaded: self.derive([pin.log], () => true as const) };
   });
+}
+
+/** Use 5: has `forget` run for each session deleted for good, until it succeeds. It may run more than once for one. */
+export function whenRemoved(facet: ServerFacet, forget: (session: SessionId, ctx: ServerCtx) => Promise<void>): void {
+  facet.contribute(SessionRemoved, (session, ctx) => forget(session, ctx));
 }
 
 /** Has a value once a text's log is loaded and held: what the text must wait for. */

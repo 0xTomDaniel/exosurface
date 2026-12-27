@@ -2,7 +2,7 @@
 // own rows; here they are a table of the test's, asked through `stillOpen` inside each save.
 import assert from "node:assert/strict";
 import { after, before, beforeEach, it } from "node:test";
-import { BACKGROUND_CONTEXT as context, bool, defineFacet, isChordError, type PersonId, PersonId as Person, SessionId, str, uuidv7 } from "@earendil-works/pi-roam/v1";
+import { BACKGROUND_CONTEXT as context, bool, defineFacet, eq, isChordError, type PersonId, PersonId as Person, SessionId, str, uuidv7 } from "@earendil-works/pi-roam/v1";
 import { refused } from "@earendil-works/pi-roam/v1/testing";
 import { SurfaceDocument } from "../document-contract.ts";
 import { surfacesPlugin } from "../plugin.ts";
@@ -19,6 +19,7 @@ const pagesOf = (self: RowsSelf) => {
   const pages = self.table(Pages);
   return {
     has: async (tx: ServerTx, page: PageOf) => (await tx.get(pages, { ...page }))?.open === true,
+    forget: (tx: ServerTx, of: SessionId) => { tx.deleteWhere(pages, (row) => eq(row.session, of)); },
     set: (tx: ServerTx, page: PageOf, open: boolean) => { tx.put(pages, { ...page, open }); },
   };
 };

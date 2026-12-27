@@ -4,6 +4,8 @@ import type { defineFacet } from "@earendil-works/pi-roam/v1";
 import type { surfacesPlugin } from "./plugin.ts";
 
 export type ServerHost = Parameters<Parameters<typeof defineFacet>[0]>[0];
+/** The facet itself, which adds to others' registries. */
+export type ServerFacet = Parameters<Parameters<typeof defineFacet>[0]>[1];
 
 /** What a served object is given, a call's context and an open save: read off Pi Roam for the same reason. */
 export type ServerSelf = Parameters<ReturnType<typeof surfacesPlugin.textServer>["at"]>[0];
