@@ -30,7 +30,7 @@ import type { CauseId } from "./editor/exo-on-surface.ts";
 import { surfacesPlugin } from "./plugin.ts";
 
 /** Every correction begins so, and what follows names the acts that are open. */
-const CORRECTION = "Error: the person did not get that answer. Answer only on this surface. Not answered yet: ";
+const CORRECTION = "Error: the person did not get that answer. Answer only on this surface: put just the answer itself there, nothing about the press, the message or this error. Then end the turn without any words. Not answered yet: ";
 
 /** What Exo's turns end with, for every conversation of `session`. */
 export function endingExtension(session: () => SessionId): Extension {

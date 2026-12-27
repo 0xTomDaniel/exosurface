@@ -48,9 +48,12 @@ const sectionWritten = ({ ref, path, blocks, keep }: Section): Static<typeof Rea
   ref, path, keep,
   blocks: blocks.map(({ ref, type, value, parent, words }) => ({ ref, type, value, parent, words })),
 });
+/** Where an answer goes and how a turn ends: told at the start of every turn an act on the surface began, and in the guide. */
+const ANSWER =
+  "The person sees only the surface, never the Chat. Answer on the surface, a comment with reply; once it stands there, end the turn without any words.";
 /** What a turn starts with, as Exo reads it. */
 export const starting = (revision: number, sections: readonly Section[], index: readonly IndexRow[]) =>
-  ({ revision, sections: sections.map(sectionWritten), index });
+  ({ answer: ANSWER, revision, sections: sections.map(sectionWritten), index });
 export const reading = (revision: number, section: Section, index?: IndexRow[]): Static<typeof Reading> =>
   ({ revision, section: sectionWritten(section), ...(index !== undefined && { index }) });
 export const found = (revision: number, matches: Match[]): Static<typeof Found> => ({ revision, matches });
@@ -87,6 +90,5 @@ export const SAYS = {
  * shows and only names the call that gives them.
  */
 export const GUIDE =
-  "Answer on the surface, beside what the turn is about, a comment with reply: no words outside it are seen. Make the smallest change that helps. " +
-  "When a finished change needs nothing, change nothing and end without words. Show, do not tell: a table, a timeline. " +
-  "Keep the person's words unless asked. read({ref}) gives one section, read({}) the index too, search({words}) finds. After a refusal, read.";
+  `${ANSWER} Make the smallest change that helps. When a finished change needs nothing, change nothing. Show, do not tell: a table, a timeline. ` +
+  "Keep the person's words unless asked. read({ref}): a section, read({}): the index, search({words}). Refused? Read.";
