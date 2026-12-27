@@ -1,4 +1,5 @@
 // Two people: names, and what is new for each.
+import { z } from "zod";
 import { type Drive, sleep } from "./drive.ts";
 
 const TOM = { who: "you", person: "tom", name: "Tom" };
@@ -11,8 +12,8 @@ export const drive07: Drive = {
   run: async (p) => {
     const say = (id: string, block: string, by: object): Promise<void> =>
       p.change(`d['m:${id}']={block:'${block}',text:'Text ${id}',at:Date.now(),...${JSON.stringify(by)}}`);
-    const bubble = async (): Promise<{ n: string; c: string | null } | null> =>
-      (await p.ev("const u=nodes.get('e3').querySelector('.bub');return u&&{n:u.firstChild.textContent,c:u.querySelector('.cnt')?.textContent||null}")) as { n: string; c: string | null } | null;
+    const bubble = () =>
+      p.read(z.object({ n: z.string(), c: z.string().nullable() }).nullable(), "const u=nodes.get('e3').querySelector('.bub');return u&&{n:u.firstChild.textContent,c:u.querySelector('.cnt')?.textContent||null}");
     const circle = 'nodes.get("e3").querySelector(".bub")';
     await say("a", "e3", PI);
     await sleep(20);
@@ -28,7 +29,7 @@ export const drive07: Drive = {
     let x = await bubble();
     p.ok("total in the circle, unread in the corner, own ones not counted", x?.n === "4" && x.c === "2", x);
     await p.click(circle);
-    const [left = 0, right = 9] = (await p.ev("const t=document.querySelector('.thread').getBoundingClientRect(),p=nodes.get('t').getBoundingClientRect();return [t.left-p.left,p.right-t.right]")) as number[];
+    const [left = 0, right = 9] = await p.read(z.array(z.number()), "const t=document.querySelector('.thread').getBoundingClientRect(),p=nodes.get('t').getBoundingClientRect();return [t.left-p.left,p.right-t.right]");
     p.ok("comments sit indented", left >= 24 && left <= 40 && Math.abs(right) < 2, [left, right]);
     const names = (await p.strs("[...document.querySelectorAll('.thread p b')].map(b=>b.textContent)")).join();
     p.ok("names each person", names === "Pi: ,Pi: ,Ann: ,You: ", names);
@@ -52,7 +53,7 @@ export const drive07: Drive = {
     const thread = sent.at(-1)?.thread;
     p.ok(
       "a comment carries its author",
-      Object.values(s).some((m) => m?.text === "Hi Ann" && m.person === "tom" && m.name === "Tom") &&
+      Object.values(s).some((m) => m.text === "Hi Ann" && m.person === "tom" && m.name === "Tom") &&
         thread?.includes("Ann: Text c") === true &&
         thread.at(-1) === "you: Hi Ann",
       thread,

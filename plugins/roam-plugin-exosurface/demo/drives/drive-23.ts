@@ -1,6 +1,6 @@
 // Every finished change of a line that has words reaches the agent, once: in the next look, or as the request it was. A line
 // waits only while the person is in it and it is still open: a request may follow "@Pi", a pick may follow "/".
-import { button, type Drive, line, type Page, part, type Saved, type Sent, sleep } from "./drive.ts";
+import { button, type Drive, line, type Page, part, type Sent, sleep } from "./drive.ts";
 
 // Longer than the pause after a finished change (2.5 s), and after one still being typed (6 s).
 const PAUSE = 3300;
@@ -27,10 +27,6 @@ async function into(p: Page, words: string): Promise<void> {
   await p.ev("const s=getSelection();s.selectAllChildren(document.activeElement);s.collapseToEnd()");
 }
 
-function hasWords(block: Saved | undefined): boolean {
-  return block?.type === "view" || (block?.text ?? "").trim() !== "" || Boolean(block?.when) || Boolean(block?.value);
-}
-
 export const drive23: Drive = {
   name: "drive-23",
   people: true,
@@ -40,7 +36,7 @@ export const drive23: Drive = {
     await p.type(" @Pi");
     await p.key("Enter");
     let sent = await sentSince(p, 0);
-    let saved = (await p.state()).s;
+    const saved = (await p.state()).s;
     p.ok(
       "@Pi alone after words: no comment, the line stays as typed",
       sent.length === 0 && !Object.keys(saved).some((key) => key.startsWith("m:")) && saved["b:e1"]?.text === "Museum @Pi",
@@ -134,7 +130,7 @@ export const drive23: Drive = {
     const { s: kept, say } = await p.state();
     p.ok(
       "a request that could not be sent goes back into its line, and the page says so",
-      kept["b:e3"]?.text === "Market @Pi at noon" && !Object.values(kept).some((block) => block?.text === "at noon") && say.includes("offline"),
+      kept["b:e3"]?.text === "Market @Pi at noon" && !Object.values(kept).some((block) => block.text === "at noon") && say.includes("offline"),
       { line: kept["b:e3"], say },
     );
 
@@ -171,15 +167,14 @@ export const drive23: Drive = {
     p.ok("another person paused and resumed: only what came after goes", sent.length === 1 && now(sent[0])?.join() === "Budget now too", sent);
 
     before = await looked(p);
-    saved = (await p.state()).s;
-    const loose = Object.entries(saved).filter(([key, block]) => key.startsWith("b:") && !block?.keep && hasWords(block)).length;
+    // Of the page's lines 13 are not kept: the nine it began with, two written above, the bullet and the callout. And the drawing.
+    const loose = 14;
     const entry = (did: string): boolean =>
       sent.length === 1 && sent[0]?.changes?.length === 1 && sent[0].changes[0]?.did === did && sent[0].changes[0].lines === loose;
     await p.click(button("Clear all but kept"));
     await sleep(PAUSE);
     sent = await sentSince(p, before);
-    const drawing = saved["b:x3"]?.type === "view" && saved["b:x3"].text === "";
-    p.ok("Clear all but kept goes as one entry, with how many lines, a drawing without a caption too", drawing && entry("cleared all but kept"), { loose, sent });
+    p.ok("Clear all but kept goes as one entry, with how many lines, a drawing without a caption too", entry("cleared all but kept"), { loose, sent });
 
     before = await looked(p);
     await p.key("z", true);

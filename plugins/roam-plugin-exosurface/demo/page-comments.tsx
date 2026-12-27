@@ -113,8 +113,6 @@ export function act(saved: Saved, me: Looking, name: string, what: PageAct): voi
   }
 }
 
-export { orderAround } from "../editor/order-around.ts";
-
 interface Shown {
   readonly saved: Saved;
   readonly me: Looking;

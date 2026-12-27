@@ -1,4 +1,5 @@
 // A discussion's look: sides, names, and the receipt under your newest message.
+import { z } from "zod";
 import { button, type Drive, sleep } from "./drive.ts";
 
 const TOM = { who: "you", person: "tom", name: "Tom" };
@@ -10,8 +11,8 @@ export const drive10: Drive = {
     const start = (await p.num("Date.now()")) - 400000;
     const say = (id: string, message: object): Promise<void> => p.change(`d['m:${id}']=${JSON.stringify({ block: "e3", ...message })}`);
     const receipt = async (): Promise<string> => (await p.strs("[...document.querySelectorAll('.thread .rec')].map(e=>e.textContent)")).join();
-    const sides = async (place: string): Promise<{ l: number; r: number }> =>
-      (await p.ev(`const r=(${place}).getBoundingClientRect();return {l:r.left,r:r.right}`)) as { l: number; r: number };
+    const sides = (place: string) =>
+      p.read(z.object({ l: z.number(), r: z.number() }), `const r=(${place}).getBoundingClientRect();return {l:r.left,r:r.right}`);
     await p.be("tom", "Tom");
     await say("a", { ...TOM, text: "Cash only?", at: start });
     await p.click('nodes.get("e3").querySelector(".bub")');

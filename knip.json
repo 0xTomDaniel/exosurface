@@ -85,7 +85,6 @@
     "plugins/roam-plugin-exosurface": {
       // What the built page code imports (plugins/roam-page-code), for Pi Roam's build.
       "ignoreDependencies": [
-        "@a2ui/markdown-it",
         "zod"
       ],
       // The facets Pi Roam finds by file name, the demo, and the editor's types that other lanes build on.
@@ -95,6 +94,9 @@
         "worker.ts",
         "demo/surface-turns.ts",
         "demo/editor.ts",
+        // Bundled by path for the demo's page (demo/editor-server.ts).
+        "demo/drawn-page.ts",
+        "demo/steady-chromium.ts",
         "demo/live-document.ts",
         "editor/blocks.ts",
         "editor/exo-on-surface.ts",

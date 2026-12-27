@@ -1,11 +1,12 @@
 // Drawings: a sketch, steps, bars, a table and illustrated choices.
+import { z } from "zod";
 import { button, type Drive, line, part, sleep } from "./drive.ts";
 
-interface Drawn {
-  readonly hidden: boolean;
-  readonly text: string;
-  readonly over: boolean;
-}
+const DRAWN = z.object({
+  hidden: z.boolean(),
+  text: z.string(),
+  over: z.boolean(),
+});
 
 const SKETCH = {
   kind: "sketch",
@@ -23,8 +24,8 @@ export const drive19: Drive = {
     const draw = async (view: object): Promise<void> => {
       await p.ev(`await pi.state.change(d=>{d['b:v1']={type:'view',text:'A caption',parent:null,pos:6000,by:'pi',pi:{kind:'added',batch:'z'},view:${JSON.stringify(view)}}});await new Promise(r=>setTimeout(r,60))`);
     };
-    const drawn = async (): Promise<Drawn> =>
-      (await p.ev("const n=nodes.get('v1');return {hidden:n.p.viz.hidden,text:n.p.viz.textContent,over:n.p.viz.scrollWidth>n.p.viz.clientWidth+1}")) as Drawn;
+    const drawn = () =>
+      p.read(DRAWN, "const n=nodes.get('v1');return {hidden:n.p.viz.hidden,text:n.p.viz.textContent,over:n.p.viz.scrollWidth>n.p.viz.clientWidth+1}");
     await draw(SKETCH);
     let x = await drawn();
     p.ok("draws a sketch", !x.hidden && x.text.includes("Comment") && x.text.includes("bottom of your screen"), x);
