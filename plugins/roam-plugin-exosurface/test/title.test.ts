@@ -147,6 +147,73 @@ void describe("the title of a surface", { skip }, () => {
     }
   });
 
+  for (const size of [{ ...WIDE, height: 1300 }, NARROW])
+    void it(`the line a person types in never stands under Exo's circle, at ${String(size.width)} by ${String(size.height)}`, { timeout: 20_000 }, async () => {
+      const { surface } = opened;
+      const { browser } = surface;
+      const session = await newSurface(surface.page.server, surface.page.as);
+      const exo = await clientOf(surface.page.server, exoOf(session), session);
+      try {
+        await browser.size(size);
+        assert.ok((await exo.act(...Array.from({ length: 80 }, (_, n) => insert(`n${String(n)}`, plain, { "": `Line ${String(n)}` })))).ok);
+        await opened.title.hold({ session, name: "Long" });
+        await opened.title.shows("Long");
+        await surface.says("n79", "Line 79");
+        const CIRCLE = `document.querySelector(".exo-circle span").getBoundingClientRect()`;
+        /** Its ring is 5 pixels wide. */
+        const clear = (what: string) => browser.wait(`/* ${what} */ document.activeElement.matches(".sheet .txt") && document.activeElement.getBoundingClientRect().bottom <= ${CIRCLE}.top - 5`);
+        /** Scrolls until line `ref` stands at the circle's middle, and gives a place in it. */
+        const under = (ref: string) => browser.evaluate<{ readonly x: number; readonly y: number }>(`(() => {
+          let scroller = document.querySelector(".sheet");
+          while (!["auto", "scroll"].includes(getComputedStyle(scroller).overflowY)) scroller = scroller.parentElement;
+          window.scroller = scroller;
+          const line = ${surface.part(ref, ".txt")}, circle = ${CIRCLE};
+          scroller.scrollBy(0, line.getBoundingClientRect().top - circle.top - 10);
+          const { left, top, height } = line.getBoundingClientRect();
+          return { x: left + 20, y: top + height / 2 };
+        })()`);
+        const tap = async (ref: string) => {
+          const at = await under(ref);
+          for (const type of ["mousePressed", "mouseReleased"]) await browser.call("Input.dispatchMouseEvent", { type, ...at, button: "left", clickCount: 1 });
+          await browser.wait(`document.activeElement === ${surface.part(ref, ".txt")}`);
+        };
+        await tap("n40");
+        await clear("a tap on a line under it");
+        for (let rows = 0; rows < 8; rows++) {
+          await surface.type(" and more words that make the line go on to the next row");
+          await clear("the line grows");
+        }
+        for (let lines = 0; lines < 4; lines++) {
+          await surface.press("Enter");
+          await clear("a new line");
+          await surface.typeEach("x");
+          await clear("a letter in it");
+        }
+        // What Exo adds above moves it no more than before.
+        const line = "Math.round(document.activeElement.getBoundingClientRect().top)";
+        const before = await browser.evaluate<number>(line);
+        assert.ok((await exo.act(insert("above", plain, { "": "From Exo" }, null, "n0"))).ok);
+        await surface.says("above", "From Exo");
+        assert.equal(await browser.evaluate<number>(line), before);
+        // The keyboard of a phone takes a part of the window.
+        await browser.size({ ...size, height: 500 });
+        await clear("a smaller window");
+        await browser.size(size);
+        // Nobody types: a line under it stays there, also when Exo writes further down.
+        await browser.evaluate("document.activeElement.blur()");
+        await under("n20");
+        const scrolled = await browser.evaluate<number>("window.scroller.scrollTop");
+        assert.ok((await exo.act(insert("last", plain, { "": "The last" }))).ok);
+        await surface.says("last", "The last");
+        assert.equal(await browser.evaluate<number>("window.scroller.scrollTop"), scrolled);
+        await browser.evaluate("window.scroller.scrollTo(0, window.scroller.scrollHeight)");
+        assert.equal(await browser.evaluate(`${surface.part("last", ".txt")}.getBoundingClientRect().bottom <= ${CIRCLE}.top - 5`), true, "the last line can be scrolled clear");
+        assert.deepEqual(errors(), []);
+      } finally {
+        await browser.size(WIDE);
+      }
+    });
+
   void it("Enter and arrow down go to the first line, arrow up in its first row back, and no letter is lost", { timeout: 20_000 }, async () => {
     const { surface, title } = opened;
     await surface.browser.wait(`${surface.part("one", ".txt")}?.contentEditable === "plaintext-only"`);

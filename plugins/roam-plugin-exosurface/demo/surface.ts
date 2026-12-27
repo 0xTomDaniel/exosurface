@@ -22,6 +22,8 @@
 //   ask    asks Exo at the circle and by @Exo, and shows its answers: demo/surface-ask.ts.
 //   blank  an empty surface has the cursor when a row opens it, shows Exo's first lines at its top, and has the circle at its place
 //          above the bottom, at 1100 by 1300 and at 390 by 844 (surface-blank.ts).
+//   circle  the line a person types in goes up from under Exo's circle: at a tap, as it grows, at Enter and in a smaller window; it is
+//          pictured at 1100 by 1300 and at 390 by 844 (surface-circle.ts).
 // Pictures go to $QC_SCREENSHOTS where it is set, else to a temporary folder it names.
 import assert from "node:assert/strict";
 import { mkdtempSync } from "node:fs";
@@ -39,6 +41,7 @@ import { answers } from "./surface-answers.ts";
 import { dragging } from "./surface-dragging.ts";
 import { keeping } from "./surface-keeping.ts";
 import { ask } from "./surface-ask.ts";
+import { circle } from "./surface-circle.ts";
 import { NARROW, openSurface, WIDE } from "./surface-page.ts";
 import { rounds } from "./surface-rounds.ts";
 import { typing } from "./surface-typing.ts";
@@ -251,7 +254,7 @@ async function exo(): Promise<void> {
   }
 }
 
-const STEPS: Readonly<Record<string, () => Promise<void>>> = { open, comments, exo, values, typing, writing: () => writing(pictures), dragging: () => dragging(pictures), title: () => title(pictures), blank: () => blank(pictures), answers: () => answers(pictures), ask: () => ask(pictures), keep: () => keeping(pictures), rounds: async () => rounds(pictures) };
+const STEPS: Readonly<Record<string, () => Promise<void>>> = { open, comments, exo, values, typing, writing: () => writing(pictures), dragging: () => dragging(pictures), title: () => title(pictures), blank: () => blank(pictures), answers: () => answers(pictures), ask: () => ask(pictures), circle: () => circle(pictures), keep: () => keeping(pictures), rounds: async () => rounds(pictures) };
 const step = STEPS[process.argv[2] ?? ""];
 if (step === undefined) {
   console.error(`surface: one of ${Object.keys(STEPS).join(", ")}`);

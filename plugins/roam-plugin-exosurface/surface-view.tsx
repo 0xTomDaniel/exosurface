@@ -22,7 +22,7 @@ import type { NotRead } from "./editor/values.ts";
 import type { DiagramPlace } from "./editor/surface-drawing.tsx";
 import type { SurfaceEditorProps } from "./editor/surface-editor.ts";
 import { putInTitle, SurfaceTitle } from "./editor/title.tsx";
-import { Elsewhere, StatusLine, useReason } from "./editor/status-line.tsx";
+import { Elsewhere, StatusLine, useClearLine, useReason } from "./editor/status-line.tsx";
 import { messages } from "./messages.ts";
 import { OwnPage, type OwnPlace } from "./own-page.tsx";
 import { SurfaceComments } from "./surface-comments.tsx";
@@ -206,6 +206,8 @@ function Page({ session, place, title, document, acts, exo }: { readonly session
   const [box, setBox] = useState<HTMLDivElement | null>(null);
   const [page, setPage] = useState<LivePage>();
   const name = useRef<HTMLElement>(null);
+  const [foot, setFoot] = useState<HTMLElement | null>(null);
+  useClearLine(foot);
   useCursorBack(page, session);
   const [wanted, setWanted] = useState<readonly Wanted[]>([]);
   const [diagrams, setDiagrams] = useState<ReadonlyMap<string, DiagramPlace>>(new Map());
@@ -351,7 +353,7 @@ function Page({ session, place, title, document, acts, exo }: { readonly session
       <KeptLetters session={session} page={place.page} older={place.lost}>
         <GiveLetters into={letters} acts={delivery} />
         {page && wanted.flatMap(({ ref, slots, again }) => slots.map((slot) => <OpenText key={`${ref} ${slot} ${String(again)}`} on={page} block={ref} slot={slot} />))}
-        <div className="foot">
+        <div className="foot" ref={setFoot}>
           <AskExo session={session} send={sendAsk} newId={uuidv7} takeAlong={() => looking.current?.takeAlong() ?? []} notTold={notTold}
             box={box} isNew={page !== undefined && mayType && live.revision === 0} asked={(ref) => { looking.current?.asked(ref); }} wordsOf={(ref) => page?.lines.said(ref)?.words ?? ""}
             posted={(block, thread) => { opener.current?.(block, thread); }}
