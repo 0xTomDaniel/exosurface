@@ -98,6 +98,7 @@
         "demo/surface-turns.ts",
         "demo/home.ts",
         "demo/navigation.ts",
+        "demo/working.ts",
         "editor/blocks.ts",
         "editor/exo-on-surface.ts",
         "editor/surface-editor.ts",

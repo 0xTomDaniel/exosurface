@@ -13,12 +13,14 @@ export interface Listed {
   readonly session: SessionId;
   readonly name: string;
   readonly place: WorkspaceId;
+  /** Exo is working there now, as Pi Roam's live status of the session says. */
+  readonly working: boolean;
 }
 
 /**
  * Tells `publish` the surfaces to list for `person`, latest activity first, at every change until `ctx`, theirs, ends.
- * A change is one in what they can open, in its names or activity, or in their groups. A share that changes nothing of
- * that, one given to or taken from an owner of the Pi, shows at the next change. `placed` resolves once their place is made.
+ * A change is one in what they can open, in its names, its activity or whether Exo works there, or in their groups. A
+ * share that changes nothing of that, one given to or taken from an owner of the Pi, shows at the next change. `placed` resolves once their place is made.
  */
 export async function followListed(person: PersonId, placed: () => Promise<unknown>, ctx: ServerCtx, publish: (listed: readonly Listed[]) => void): Promise<never> {
   let changed = Promise.withResolvers<undefined>();
@@ -71,11 +73,11 @@ async function surfacesAmong(rows: readonly Reached[], places: Map<WorkspaceId, 
     if (place === undefined || activity === undefined) continue;
     // A place is recorded before it is made, so the answer holds for good.
     if (!places.has(place)) places.set(place, (await store.places.at.page({ place }, 1, ctx)).items.length > 0);
-    if (places.get(place) === true) found.push({ session: sessionOf(workspace), name, place, touchedAt: activity.touchedAt });
+    if (places.get(place) === true) found.push({ session: sessionOf(workspace), name, place, working: activity.attention === "working", touchedAt: activity.touchedAt });
   }
   return found
     .sort((a, b) => b.touchedAt - a.touchedAt || (a.session < b.session ? 1 : -1))
-    .map(({ session, name, place }) => ({ session, name, place }));
+    .map(({ session, name, place, working }) => ({ session, name, place, working }));
 }
 
 /** Who has a role set on `session` itself, now; nobody when the person of `ctx` lost it meanwhile. */

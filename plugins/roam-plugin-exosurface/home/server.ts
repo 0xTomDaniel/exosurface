@@ -77,8 +77,9 @@ function serveMySurfaces(host: ServerHost): void {
       return {
         surfaces: self.derive([listed, saved], ([now, { rows: [own] }]) =>
           // Nothing of the person's own place until its Home is recorded: what stands there may be that Home.
-          now?.filter(({ session, place }) => place !== own?.place || (own.home !== undefined && session !== own.home)).map(({ session, name }) => ({ session, name })) ?? null,
+          now?.filter(({ session, place }) => place !== own?.place || (own.home !== undefined && session !== own.home)).map(({ session, name, working }) => ({ session, name, working })) ?? null,
         ),
+        homeWorking: self.derive([listed, saved], ([now, { rows: [own] }]) => now?.some(({ session, working }) => working && session === own?.home) ?? false),
       };
     },
     { admit: (_params, principal) => constant(principal.kind === "person" ? LET_IN : NOT_A_PERSON) },

@@ -4,6 +4,8 @@ Criteria:
 
 - [roam-home#acceptance-first](../../../../docs/specs/roam-home.spec.html#acceptance-first)
 - [roam-home#acceptance-list](../../../../docs/specs/roam-home.spec.html#acceptance-list)
+- [roam-home#acceptance-working](../../../../docs/specs/roam-home.spec.html#acceptance-working)
+- [roam-home#acceptance-finished](../../../../docs/specs/roam-home.spec.html#acceptance-finished)
 
 Drive criterion: `roam-home#acceptance-first`
 
@@ -16,11 +18,12 @@ Drive criterion: `roam-home#acceptance-first`
 - `unreadable` a Home that is archived or removed is reported, and no other is made.
 - `list` the sidebar: Home, then the surfaces the person made or that were themselves shared with them or a group of theirs, latest activity first; lost access takes the row, and the surface if in view, away at once; for someone who can open the surface anyway (an owner of the Pi) the row follows at the next change.
 - `switch` a row, a link, Back and a reload open the surface in the one tab; the start address opens Home.
+- `working` a surface where Exo works has a mark on its own row, Home included; it stays when the person switches away or reloads, and goes when the turn ends, fails or is stopped.
 
 ## How to get to it (user POV)
 
 - In Pi Roam: an owner picks Exo once as Start app (Preferences, This Pi). From then on, open the Pi's address.
-- On this box: `plugins/roam-plugin-exosurface/demo/home` plays the first five in a real headless Chromium on Pi Roam's offline test server, with the plugin loaded as a Pi loads it. `demo/navigation list` plays `list`, `demo/navigation saved-work` plays `switch`.
+- On this box: `plugins/roam-plugin-exosurface/demo/home` plays the first five in a real headless Chromium on Pi Roam's offline test server, with the plugin loaded as a Pi loads it. `demo/navigation list` plays `list`, `demo/navigation saved-work` plays `switch`, `demo/working` plays `working`.
 
 ## Driving it with verify-app
 
@@ -34,6 +37,8 @@ Run: `.agents/skills/verify-app/scripts/verify-app drive roam-home`. It runs the
 - **Side effects.** `.files` and `.procs` are empty: the demo removes its data and stops its server and browser.
 
 `list` is not in this drive: run `plugins/roam-plugin-exosurface/demo/navigation list`, the demo qc.toml declares for `roam-home#acceptance-list`. Observe exit 0, one `ok:` line per check with the sidebar, the title and the address below it, and `navigation list: ok` at the end.
+
+`working` is not in this drive either: run `plugins/roam-plugin-exosurface/demo/working`, the demo qc.toml declares for `roam-home#acceptance-working` and `roam-home#acceptance-finished`. Observe exit 0, the selected surface and each row's mark before, during and after, one `ok:` line per criterion, and `working: ok` at the end.
 
 ## Gotchas
 

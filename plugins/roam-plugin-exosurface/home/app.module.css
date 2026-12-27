@@ -38,6 +38,11 @@
   display: inline-flex;
 }
 
+.mark {
+  display: inline-flex;
+  margin-inline-start: auto;
+}
+
 .main {
   flex: 1;
   min-inline-size: 0;

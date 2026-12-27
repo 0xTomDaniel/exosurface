@@ -1,6 +1,7 @@
 // Exo's app: the sidebar, and beside it Home on its way or the surface the address names.
 import { DefaultApp, type SessionId, sessionOf, type WorkspaceId } from "@earendil-works/pi-roam/v1";
 import { AppCannotShow, type AppProps, ErrorLine, type Held, HomeIcon, homePath, useAction, useHeld, useLinks, useMe, useMessages, useWorkspace } from "@earendil-works/pi-roam/v1/web";
+import { SessionMark } from "@earendil-works/pi-roam/v1/web/sessions";
 import { type ReactNode, useEffect, useEffectEvent, useState } from "react";
 import styles from "./app.module.css";
 import { ExoApp, IsSurface, MyHome, MySurfaces } from "./contract.ts";
@@ -10,7 +11,7 @@ import { SurfacePlaceholder } from "./surface-placeholder.tsx";
 type Focus = NonNullable<AppProps["focus"]>;
 
 const HOME = ["session"] as const;
-const SURFACES = ["surfaces"] as const;
+const SURFACES = ["surfaces", "homeWorking"] as const;
 /** This load of the page. */
 const OPENING = { opening: String(performance.timeOrigin) };
 const TICKS_ONLY = [] as const;
@@ -55,9 +56,10 @@ function Sidebar({ inView }: { readonly inView: string | undefined }): ReactNode
           <HomeIcon />
         </span>
         {t("home")}
+        {surfaces.kind === "ready" && surfaces.held.data.homeWorking && <Working />}
       </a>
       {surfaces.kind === "ready" &&
-        surfaces.held.data.surfaces?.map(({ session, name }) => (
+        surfaces.held.data.surfaces?.map(({ session, name, working }) => (
           <a
             aria-current={session === inView ? "page" : undefined}
             className={styles["row"]}
@@ -66,11 +68,21 @@ function Sidebar({ inView }: { readonly inView: string | undefined }): ReactNode
             key={session}
           >
             {name}
+            {working && <Working />}
           </a>
         ))}
       {surfaces.kind === "failed" && <Problem text={surfaces.error} />}
       <StartAppNote />
     </nav>
+  );
+}
+
+/** Pi Roam's own mark of a working session, which says so to a screen reader too. */
+function Working(): ReactNode {
+  return (
+    <span className={styles["mark"]}>
+      <SessionMark status="working" />
+    </span>
   );
 }
 

@@ -6,10 +6,12 @@ import { cp, mkdtemp, readFile, realpath, rm, writeFile } from "node:fs/promises
 import { tmpdir } from "node:os";
 import { basename, join, relative } from "node:path";
 import { fileURLToPath } from "node:url";
-import { BACKGROUND_CONTEXT as context, DefaultApp, type EpochMs, type GroupId, type Party, type PersonId, type SessionId, sessionOf, SIGN_IN_STORAGE, until, type ViewId, withTicks, Workspace, type WorkspaceId } from "@earendil-works/pi-roam/v1";
+import { BACKGROUND_CONTEXT as context, DefaultApp, type EpochMs, type GroupId, idOf, type Party, type PersonId, type SessionId, sessionOf, SIGN_IN_STORAGE, ThingsList, until, type ViewId, withTicks, Workspace, type WorkspaceId } from "@earendil-works/pi-roam/v1";
+import { CompatibleKind, type ModelId } from "@earendil-works/pi-roam/v1/providers";
 import { SignIns } from "@earendil-works/pi-roam/v1/server/sign-in";
-import { SessionWorkspace } from "@earendil-works/pi-roam/v1/sessions";
-import { Browser, DESKTOP, ids, type PagePerson, type TestServer, testServer, type TestThings } from "@earendil-works/pi-roam/v1/testing";
+import { SessionDefaultsKind, SessionWorkspace } from "@earendil-works/pi-roam/v1/sessions";
+import { Browser, DESKTOP, ids, type PagePerson, targetPath, type TestServer, testServer, type TestThings, thingsStore, within } from "@earendil-works/pi-roam/v1/testing";
+import { Surface, SurfaceView } from "../../contract.ts";
 import { PLUGIN_FOLDER } from "../../demo/plugin-folder.ts";
 import { ExoApp } from "../../home/contract.ts";
 
@@ -40,7 +42,13 @@ export interface Shown {
   /** The name that surface is given to show as its title. */
   readonly title: string | null;
   /** The sidebar's rows, in order. */
-  readonly sidebar: readonly { readonly name: string; readonly icon: string | null; readonly current: boolean }[];
+  readonly sidebar: readonly {
+    readonly name: string;
+    readonly icon: string | null;
+    readonly current: boolean;
+    /** What the row's mark says to a screen reader; a row without one has none. */
+    readonly mark?: string;
+  }[];
   /** What Exo says is wrong. */
   readonly problem: string | null;
   /** The line telling an owner Exo is not the Start app. */
@@ -62,7 +70,8 @@ const READ = `({
   title: document.querySelector("[data-exo-surface]")?.dataset.exoSurfaceName ?? null,
   sidebar: [...document.querySelectorAll("[data-exo-sidebar] [data-exo-row]")].filter((row) => row.checkVisibility()).map((row) => ({
     name: row.innerText.trim(), icon: row.querySelector("[data-exo-icon] svg") === null ? null : row.querySelector("[data-exo-icon]").dataset.exoIcon,
-    current: row.getAttribute("aria-current") === "page" })),
+    current: row.getAttribute("aria-current") === "page",
+    ...Object.fromEntries([...row.querySelectorAll("[role=img][aria-label]")].filter((mark) => mark.checkVisibility()).map((mark) => ["mark", mark.getAttribute("aria-label")])) })),
   problem: document.querySelector("[data-exo-problem]")?.innerText ?? null,
   startAppNote: document.querySelector("[data-exo-start-app-note]")?.innerText ?? null,
   roamScreens: window.exoRoamScreens ?? [],
@@ -137,6 +146,26 @@ export class RoamWindow {
     return this.read();
   }
 
+  /** What the window shows once the rows of `sessions`, and no others, have a mark. */
+  async marked(...sessions: readonly string[]): Promise<Shown> {
+    const rows = `[...document.querySelectorAll("[data-exo-row]")].filter((row) => row.querySelector("[role=img][aria-label]")?.checkVisibility() === true).map((row) => row.dataset.exoRow).sort()`;
+    await this.#shows(`document.querySelector("[data-exo-row]") !== null && JSON.stringify(${rows}) === ${JSON.stringify(JSON.stringify([...sessions].sort()))}`);
+    return this.read();
+  }
+
+  /**
+   * Presses the button Exo drew on the surface at `address`, with the mouse: in Pi Roam's own view of the surface, as Exo's
+   * app shows a placeholder there. Leaves the window in that view.
+   */
+  async press(address: string): Promise<void> {
+    const path = new URL(address, "http://pi").pathname.split("/").slice(2).map((id) => ids.workspace(id));
+    const workspace = path.at(-1);
+    if (workspace === undefined) throw new Error(`${address} is no surface's address`);
+    await this.open(targetPath(path, { kind: "workspace", workspace }, { kind: "view", view: SurfaceView }));
+    await this.#shows(`document.querySelector("[data-surface] button")?.checkVisibility() === true`);
+    await this.browser.click("[data-surface] button");
+  }
+
   /** Chooses `session`'s row in the sidebar, with the mouse. */
   choose(session: string): Promise<void> {
     return this.browser.click(`[data-exo-row="${session}"]`);
@@ -190,6 +219,36 @@ export class RoamWindow {
     const failed = closed.flatMap((one) => (one.status === "rejected" ? [one.reason as unknown] : []));
     if (failed.length > 0) throw new AggregateError(failed, `${String(failed.length)} windows did not close: ${failed.map(String).join("; ")}`);
   }
+}
+
+/** Has every session made from now on use the scripted model at `baseUrl`, as `owner` sets it in the Pi's session defaults. */
+export async function setModel(server: TestServer, owner: PagePerson, baseUrl: string): Promise<void> {
+  await writeFile(join(server.dataDir, "models.json"), JSON.stringify({ providers: { scripted: {
+    api: "openai-completions", baseUrl, apiKey: "offline",
+    models: [{ id: "scripted", contextWindow: 200_000, maxTokens: 8_000 }],
+  } } }));
+  const { pi } = await thingsStore(server.host, context);
+  const client = await server.client(owner, context);
+  await client.root(async (ctx) => {
+    const first = async <K extends typeof CompatibleKind | typeof SessionDefaultsKind>(kind: K) => {
+      const { list } = await ctx.get(ThingsList, { workspace: pi, kind: kind.name, from: "" });
+      const [row] = (await until(list, ({ rows }) => rows.length > 0, within(kind.name, ctx))).rows;
+      const id = row === undefined ? undefined : idOf(kind, row);
+      if (id === undefined) throw new Error(`the Pi has no ${kind.name}`);
+      return id;
+    };
+    const provider = await first(CompatibleKind);
+    const defaults = withTicks(await ctx.get(SessionDefaultsKind.contract, { workspace: pi, thing: await first(SessionDefaultsKind) }), "edit");
+    if (defaults === undefined) throw new Error(`${owner.name} may not set the session defaults`);
+    await defaults.setFields({ model: { provider, model: "scripted" as ModelId, thinking: "off" } }, ctx);
+  }, context);
+}
+
+/** Draws a page with one button, `label`, on `session`'s surface, as the session's Exo does with its page tool. */
+export async function drawButton(server: TestServer, session: SessionId, label: string): Promise<void> {
+  const exo = await server.client({ kind: "worker", session }, context);
+  const snapshot = `- region "Work" [ref=work]:\n  - button ${JSON.stringify(label)} [ref=go] [action=go] [primary]`;
+  await exo.root(async (ctx) => (await ctx.get(Surface, { session })).update({ baseRevision: 0, snapshot }, ctx), context);
 }
 
 /** Makes a session named `name` directly inside `workspace`, by `maker`: a surface when `workspace` is a person's place. */
