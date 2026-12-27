@@ -8,6 +8,7 @@ import {
 } from "@earendil-works/pi-roam/v1";
 import { callerOfPrincipal } from "@earendil-works/pi-roam/v1/server";
 import type { Edit, Operation, Refusal, Shown, Surface } from "../roam-page-code/built/live-document.js";
+import { contextOf, type IndexRow, type Match, search, type Section, sectionOf } from "../roam-page-code/built/live-sections.js";
 import { SurfaceDocument, SurfaceWords } from "./document-contract.ts";
 import type { Author } from "./editor/exo-on-surface.ts";
 import { ActEnded } from "./joint-act.ts";
@@ -49,6 +50,15 @@ export interface Surfaces<Rows> {
   operate(asked: Asked, mayEdit: MayNow, ctx: ServerCtx, alongside?: Alongside<Rows>): Promise<Taken | SurfaceRefusal>;
   /** The whole surface for someone who `may` read it: its blocks in reading order with their words, from one save. It starts no text. Fails as busy while Pi Roam does not say. */
   read(session: SessionId, may: MayNow, ctx: ServerCtx): Promise<{ ok: true; revision: number; blocks: Shown[] } | Unread>;
+  /**
+   * What a turn of Exo's starts with, read as `read` is: the innermost section of the block `ref`, whole, and every section
+   * there is. No section without a `ref`, or when that block is gone.
+   */
+  context(asked: { readonly session: SessionId; readonly ref?: string }, may: MayNow, ctx: ServerCtx): Promise<{ ok: true; revision: number; section: Section | null; index: IndexRow[] } | Unread>;
+  /** One section whole, read as `read` is: a heading's own, any other block's innermost, or for null the opening content. */
+  section(asked: { readonly session: SessionId; readonly ref: string | null }, may: MayNow, ctx: ServerCtx): Promise<{ ok: true; revision: number; section: Section } | Unread>;
+  /** Where `words` stand now, read as `read` is: in reading order, one match for each text and value that has them, upper and lower case alike. */
+  search(asked: { readonly session: SessionId; readonly words: string }, may: MayNow, ctx: ServerCtx): Promise<{ ok: true; revision: number; matches: Match[] } | Unread>;
   /** Records one version of the surface now, or names the one it has. */
   finish(asked: Pick<Asked, "session" | "id" | "page">, mayEdit: MayNow, ctx: ServerCtx): Promise<(Taken & { version: string | null }) | SurfaceRefusal>;
   /**
@@ -185,6 +195,22 @@ export function serveSurfaces<Rows>(host: ServerHost, rowsOf: (self: RowsSelf) =
     },
     read: async (session, may, ctx) =>
       isYes(may()) ? reading(ctx, () => store.shown(session, ctx)) : { ok: false, reason: "You do not have the right to read this surface." },
+    context: async ({ session, ref }, may, ctx) => {
+      const now = await surfaces.read(session, may, ctx);
+      return now.ok ? { ok: true, revision: now.revision, ...contextOf(now.blocks, ref) } : now;
+    },
+    section: async ({ session, ref }, may, ctx) => {
+      const now = await surfaces.read(session, may, ctx);
+      if (!now.ok) return now;
+      const section = sectionOf(now.blocks, ref);
+      return section === null ? { ok: false, reason: `The block ${String(ref)} is not on this surface.` } : { ok: true, revision: now.revision, section };
+    },
+    search: async ({ session, words }, may, ctx) => {
+      const now = await surfaces.read(session, may, ctx);
+      if (!now.ok) return now;
+      if (words.trim() === "") return { ok: false, reason: "Say which words to look for." };
+      return { ok: true, revision: now.revision, matches: search(now.blocks, words) };
+    },
     finish: async ({ session, id, page }, mayEdit, ctx) => {
       const outcome = await answering(session, ctx, async (author) => {
         const from = pageOf(ctx.principal, session, page);

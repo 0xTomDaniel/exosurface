@@ -98,6 +98,7 @@
         "demo/surface-turns.ts",
         "demo/long-table.ts",
         "demo/live-document.ts",
+        "demo/section.ts",
         "editor/blocks.ts",
         "editor/exo-on-surface.ts",
         "editor/surface-editor.ts",
