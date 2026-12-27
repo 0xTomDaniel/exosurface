@@ -55,7 +55,7 @@ export const receipt = (on: Screen, words: string) => on.wait(`${RECEIPTS}.join(
 export async function answers(pictures: string): Promise<void> {
   const trip = await answeredTrip();
   let checks = 0;
-  const check = (what: string) => { console.log(`ok ${String(++checks)}: ${what}`); };
+  const check = (what: string, id?: string) => { console.log(`ok ${String(++checks)}${id === undefined ? "" : ` shared-page#acceptance-${id}`}: ${what}`); };
   try {
     const [hers, his] = [await screenOf(trip.server, trip.ann, trip.session, WIDE), await screenOf(trip.server, trip.bob, trip.session, NARROW)];
     /** What `one` shows, at both widths. */
@@ -78,11 +78,11 @@ export async function answers(pictures: string): Promise<void> {
       free();
       await receipt(hers, "Done in under a minute");
       await hers.shows("You: Please change it to 60", "Exo: It is 60 now.New");
-      check("Exo changed the line and replied in that thread: the receipt says Done with the time");
+      check("Exo changed the line and replied in that thread: the receipt says Done with the time", "comment-receipt");
       await his.shows("Ann: Please change it to 60New", "Exo: It is 60 now.New");
       await sleep(1300);
       assert.deepEqual([await his.marks("taxi"), (await his.box())?.focused], ["2 new 2", false]);
-      check("Bob had nothing open: Exo's comment opened by itself, without the focus, and is unread");
+      check("Bob had nothing open: Exo's comment opened by itself, without the focus, and is unread", "comment-opens");
       await picture("done", hers, WIDE);
       await picture("opened-by-itself", his, NARROW);
       assert.equal(await his.marks("taxi"), "2 new 2");
@@ -90,7 +90,7 @@ export async function answers(pictures: string): Promise<void> {
       await his.boxIs(null);
       await sleep(700);
       assert.equal(await his.marks("taxi"), "2 new 2");
-      check("Bob clicks another line: it closes, and the count stays");
+      check("Bob clicks another line: it closes, and the count stays", "comment-unread");
 
       free = trip.model.hold();
       await his.click("Comment on Pack bags");
@@ -107,11 +107,11 @@ export async function answers(pictures: string): Promise<void> {
       await hers.marked("bags", "2 new 2");
       await sleep(1000);
       assert.deepEqual(await hers.under(), { after: "taxi", about: ["taxi"] });
-      check("Ann reads the taxi's comments: they stay open, and the bags show unread");
+      check("Ann reads the taxi's comments: they stay open, and the bags show unread", "comment-waits");
       await his.shows("You: How many fit?", "Exo: Two fit.New");
       assert.ok(Math.abs((await his.top("line-3")) - top) < 2);
       assert.equal(await his.browser.evaluate(`document.activeElement.closest(".b")?.dataset.id`), "line-3");
-      check("Bob was typing: it opened after the pause, his cursor and his line where they were");
+      check("Bob was typing: it opened after the pause, his cursor and his line where they were", "comment-end-typing");
 
       free = trip.model.hold();
       await hers.click("Comment on Line 1");

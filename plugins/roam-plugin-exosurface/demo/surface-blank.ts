@@ -51,7 +51,7 @@ export async function blank(pictures: string): Promise<void> {
       assert.ok(moved <= 1, `moved by ${String(moved)}`);
       await surface.typeEach("!");
       assert.equal(await surface.caret(), `${mine}: Mine!|`);
-      console.log(`${at}: a letter typed then stays, and two lines of Exo's above it do not move the line`);
+      console.log(`ok shared-page#acceptance-typing-still: ${at}: a letter typed then stays, and two lines of Exo's above it do not move the line`);
 
       assert.ok((await exo.act(...Array.from({ length: 80 }, (_, n) => insert(`n${String(n)}`, plain, { "": `Line ${String(n)}` })))).ok);
       await surface.says("n79", "Line 79");

@@ -373,3 +373,20 @@ void it("a marker typed at a line's start turns that line, with its words and wh
     await surface.close();
   }
 });
+
+void it("shared-page#acceptance-large-page: in the middle of two hundred lines each letter shows as it is typed, and the cursor stays in the line", { skip }, async () => {
+  const surface = await openSurface(Array.from({ length: 200 }, (_, n) => line(`l${String(n)}`, `Line ${String(n)}.`)));
+  try {
+    // A line can be typed in once it is in view, or near it.
+    await surface.browser.evaluate(`document.querySelector('.b[data-id="l100"]').scrollIntoView({ block: "center" })`);
+    await surface.putCaret("l100");
+    const sentence = " We leave at nine.";
+    for (let typed = 1; typed <= sentence.length; typed++) {
+      await surface.typeEach(sentence.charAt(typed - 1));
+      assert.equal(await surface.caret(), `l100: Line 100.${sentence.slice(0, typed)}|`);
+    }
+    assert.deepEqual(surface.errors(), []);
+  } finally {
+    await surface.close();
+  }
+});
