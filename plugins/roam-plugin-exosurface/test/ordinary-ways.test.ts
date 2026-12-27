@@ -31,6 +31,8 @@ void it("a tab that is alone keeps the surface through reloads on top of each ot
     await step("Back", () => browser.back());
     await has("Back");
     await step("Forward", () => browser.forward());
+    // Chromium can lose a Back sent while the page Forward goes to is still arriving.
+    await step("the page Forward goes to", () => browser.wait(`location.pathname === "/" && document.readyState !== "loading"`));
     await step("Back", () => browser.back());
     await has("Forward and Back");
 
