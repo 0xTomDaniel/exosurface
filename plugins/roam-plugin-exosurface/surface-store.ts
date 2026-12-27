@@ -43,7 +43,7 @@ import {
   typed,
 } from "../roam-page-code/built/live-document.js";
 import type { Author } from "./editor/exo-on-surface.ts";
-import { type Access, isYes } from "./may-live.ts";
+import { type Access, isYes } from "./access.ts";
 import { messages } from "./messages.ts";
 import { surfacesPlugin } from "./plugin.ts";
 import type { ServerCtx, ServerHost, ServerTx } from "./server-host.ts";

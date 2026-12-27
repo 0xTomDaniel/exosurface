@@ -11,7 +11,7 @@ import {
 import { callerKey, SessionAccess } from "@earendil-works/pi-roam/v1/server";
 import { type KindServer, kindServer, within } from "@earendil-works/pi-roam/v1/testing";
 import { SurfaceTextsKind } from "../document-contract.ts";
-import { type Access, mayLive } from "../may-live.ts";
+import { type Access, mayLive } from "../access.ts";
 import { surfacesPlugin } from "../plugin.ts";
 import type { ServerCtx, ServerTx } from "../server-host.ts";
 import { type RowsSelf, storeObject } from "../surface-store.ts";

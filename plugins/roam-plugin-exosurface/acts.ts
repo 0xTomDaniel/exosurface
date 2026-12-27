@@ -5,7 +5,7 @@ import type { Block, Surface } from "../roam-page-code/built/live-document.js";
 import { SurfaceActs } from "./contract.ts";
 import { dispatchesOf, pressText } from "./dispatch.ts";
 import { changeEdits, insertEdits, reading } from "./exo-form.ts";
-import { letIn, mayLive } from "./may-live.ts";
+import { letIn, mayLive } from "./access.ts";
 import type { ServerHost } from "./server-host.ts";
 import type { RowsSelf } from "./surface-store.ts";
 import { serveSurfaces } from "./surfaces.ts";
