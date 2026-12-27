@@ -26,7 +26,10 @@ export function openSlashList(beside: HTMLElement): SlashList {
     for (const name of ["aria-controls", "aria-activedescendant", "aria-autocomplete"]) open.line.removeAttribute(name);
     open = undefined;
     list.remove();
+    document.removeEventListener("scroll", follow, true);
   };
+  /** The line went elsewhere on the screen. */
+  const follow = () => { if (open) place(open.line); };
   const go = (to: number) => {
     if (!open) return;
     at = (to + open.picks.length) % open.picks.length;
@@ -71,6 +74,7 @@ export function openSlashList(beside: HTMLElement): SlashList {
       if (!list.isConnected) {
         beside.after(list);
         list.showPopover();
+        document.addEventListener("scroll", follow, true);
         line.setAttribute("aria-controls", list.id);
         line.setAttribute("aria-autocomplete", "list");
       }

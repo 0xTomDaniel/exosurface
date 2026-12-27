@@ -432,6 +432,14 @@ void it("a slash offers blocks, and the one picked takes the line's place", { sk
     await surface.press("Escape");
     assert.deepEqual(await offered(surface), []);
     await until("the words stay", async () => same(await saved(surface), ["first", "Plan", "/to"]));
+    // A time is asked for first.
+    await surface.press("Enter");
+    await surface.typeEach("/time");
+    await surface.press("Enter");
+    await surface.typeEach("9:30");
+    await surface.press("Enter");
+    await surface.typeEach("Leave");
+    await until("the time and its words are saved", async () => same((await kinds()).at(-1) ?? [], ["input", { holds: "time", value: "09:30" }]) && (await saved(surface)).at(-1) === "Leave");
     assert.deepEqual(surface.errors(), []);
   } finally {
     await surface.close();

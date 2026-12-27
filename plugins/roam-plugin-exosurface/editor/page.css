@@ -20,7 +20,7 @@ button.main{background:var(--pi);border-color:var(--pi);color:var(--on);font-wei
 .b.blank .txt:empty::before{content:none}
 /* Not without height: the browser would leave the cursor before the letter it puts there. */
 .b.unseen{position:absolute;opacity:0;pointer-events:none}
-.slash{position:fixed;inset:auto;margin:0;width:230px;max-height:330px;overflow:auto;padding:5px;color:var(--fg);background:var(--bg);border:1px solid var(--line);border-radius:9px;box-shadow:0 8px 28px var(--sh);font-size:14px}
+.slash{position:fixed;inset:auto;margin:0;width:230px;max-height:330px;overflow:auto;padding:5px;color:var(--fg);background:var(--bg);border:1px solid var(--line);border-radius:9px;box-shadow:0 8px 28px #0004;font-size:14px}
 .slash [role=option]{padding:6px 9px;border-radius:7px;cursor:pointer}
 .slash [aria-selected=true]{background:var(--soft)}
 .b[data-type=h1]{font-size:30px;font-weight:700;line-height:1.25;margin-bottom:6px}

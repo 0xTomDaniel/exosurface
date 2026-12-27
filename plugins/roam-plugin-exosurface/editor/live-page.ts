@@ -366,15 +366,22 @@ export function openLivePage({ box, pressed, diagram, wanted, ask, act, notRead,
       }
     }
     show();
-    putCaret(done.caret.ref, done.caret.part === "words" ? done.caret.at : 0);
+    if (done.caret.part === "words") putCaret(done.caret.ref, done.caret.at);
+    else drawing.frames.get(done.caret.ref)?.p?.when.focus();
     return true;
   };
-  box.addEventListener("keydown", (event) => {
-    const line = event.target instanceof HTMLElement && event.target.isContentEditable ? event.target.closest<HTMLElement>(".txt") : null;
+  /** The line that an event is in, when it is typed in. */
+  const lineOf = ({ target }: Event) => {
+    const line = target instanceof HTMLElement && target.isContentEditable ? target.closest<HTMLElement>(".txt") : null;
     const ref = line?.closest<HTMLElement>(".b")?.dataset["id"];
+    return line && ref !== undefined ? { line, ref } : undefined;
+  };
+  box.addEventListener("keydown", (event) => {
+    const on = lineOf(event);
     const selected = getSelection();
     if (slash.key(event)) return;
-    if (!line || ref === undefined || event.isComposing || !selected?.rangeCount || !["Enter", "Backspace"].includes(event.key)) return;
+    if (!on || event.isComposing || !selected?.rangeCount || !["Enter", "Backspace"].includes(event.key)) return;
+    const { line, ref } = on;
     const at = startIn(line, selected.getRangeAt(0));
     if (event.key === "Enter") {
       event.preventDefault();
@@ -391,12 +398,6 @@ export function openLivePage({ box, pressed, diagram, wanted, ask, act, notRead,
     }
   }, { signal: life.signal });
   const slash = openSlashList(box);
-  /** The line of an event, once what it is typed in has heard it. */
-  const lineOf = ({ target }: Event) => {
-    const line = target instanceof HTMLElement && target.isContentEditable ? target.closest<HTMLElement>(".txt") : null;
-    const ref = line?.closest<HTMLElement>(".b")?.dataset["id"];
-    return line && ref !== undefined ? { line, ref } : undefined;
-  };
   box.addEventListener("input", (event) => {
     const on = lineOf(event);
     if (on) slash.offer(on.line, picksFor({ blocks: shown, words }, on.ref), (pick) => { press({ do: "pick", pick }, { ref: on.ref, at: 0, to: 0 }); });
