@@ -11,6 +11,8 @@ const REPOSITORY = fileURLToPath(new URL("../../../", import.meta.url));
 const SURFACE = "plugins/bb-plugin-exosurface/legacy/surface/package.json";
 const OURS = ["plugins/roam-plugin-exosurface/package.json", "plugins/roam-page-code/package.json"];
 
+const CODEMIRROR = "@codemirror/state";
+
 type Versions = Readonly<Record<string, string>>;
 interface Manifest {
   readonly version?: string;
@@ -25,12 +27,16 @@ const manifest = async (path: string) => JSON.parse(await read(path)) as Manifes
 const from = (path: string, version: string | undefined) =>
   version?.startsWith("file:") ? resolve(REPOSITORY, dirname(path), version.slice("file:".length)) : version;
 
-void it("pins A2UI and zod where the BB plugin does", async () => {
+void it("pins A2UI and zod where the BB plugin does, and CodeMirror where Pi Roam does", async () => {
   const surface = (await manifest(SURFACE)).dependencies ?? {};
   for (const path of OURS) {
     const ours = Object.entries((await manifest(path)).dependencies ?? {}).map(([name, version]) => [name, from(path, version)]);
+    // CodeMirror's change sets are Pi Roam's own form of typing: ours must be of the version its typing call reads.
+    const [roams, bbs] = [ours.filter(([name]) => name === CODEMIRROR), ours.filter(([name]) => name !== CODEMIRROR)];
     const names = ["@a2ui/markdown-it", "@a2ui/react", "@a2ui/web_core", "zod"];
-    assert.deepEqual(ours, names.map((name) => [name, from(SURFACE, surface[name])]), path);
+    assert.deepEqual(bbs, names.map((name) => [name, from(SURFACE, surface[name])]), path);
+    const roam = (await manifest("plugins/roam-plugin-exosurface/node_modules/@earendil-works/pi-roam/package.json")).dependencies ?? {};
+    assert.deepEqual(roams, path === OURS[0] ? [[CODEMIRROR, roam[CODEMIRROR]]] : [], path);
   }
 });
 

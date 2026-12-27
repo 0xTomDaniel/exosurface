@@ -19,7 +19,7 @@ try {
   const [ann, bob] = [await personAt(server, "Ann"), await personAt(server, "Bob")];
   const surface = await newSurface(server, ann);
   const [mine, his] = [await clientOf(server, ann, surface), await clientOf(server, bob, surface)];
-  const [first, second] = [new Page(mine), new Page(his)];
+  const [first, second] = [new Page(mine, []), new Page(his, [])];
   const got = async (page: Page) => (await page.shown()).map(({ words }) => words[""]);
   const revision = async () => (await mine.read()).revision;
 
@@ -29,7 +29,7 @@ try {
   say("  Bob's page has", await got(second));
 
   his.release();
-  say("Bob's page loses its connection at revision", second.revision);
+  say("Bob's page loses its connection at revision", second.copy.revision);
   await (await (await mine.text("museum")).typist()).type("At ");
   assert.ok((await mine.act({ do: "move", ref: "fado", parent: null, before: "museum" })).ok);
   assert.ok((await mine.act({ do: "remove", ref: "tram" })).ok);
@@ -42,12 +42,12 @@ try {
   await first.wake(await revision());
   say("  Ann's page has", await got(first));
 
-  const back = Object.assign(new Page(await clientOf(server, bob, surface)), { revision: second.revision, order: second.order, blocks: second.blocks });
+  const back = new Page(await clientOf(server, bob, surface), [], second.copy);
   await back.wake(await revision());
   say("Bob's page is back, asks what changed since then and has", await got(back));
   const fresh = await mine.read();
-  assert.deepEqual([back.revision, await back.shown()], [first.revision, await first.shown()]);
-  assert.deepEqual([first.revision, await got(first)], [fresh.revision, fresh.blocks.map(({ words }) => words[""])]);
+  assert.deepEqual([back.copy.revision, await back.shown()], [first.copy.revision, await first.shown()]);
+  assert.deepEqual([first.copy.revision, await got(first)], [fresh.revision, fresh.blocks.map(({ words }) => words[""])]);
   say("  both, and a fresh read, are at revision", fresh.revision);
 
   assert.ok((await mine.act({ do: "keep", ref: "museum", keep: "words" })).ok);
@@ -58,7 +58,7 @@ try {
   await until(back.client.live, (live) => live.revision === fresh.revision + 1, within("the Keep on Bob's page", context));
   await noRole(server, bob, await looksOf(server, bob, surface));
   assert.ok((await mine.act(line("secret", "Not for Bob"))).ok);
-  await assert.rejects(back.client.changes(back.revision));
+  await assert.rejects(back.client.changes(back.copy.revision));
   say("Bob's access is taken away and Ann writes on; Bob's page asks and is refused, and still stands at revision", back.client.live.value.revision);
   assert.equal(back.client.live.value.revision, fresh.revision + 1);
   await first.wake(await revision());

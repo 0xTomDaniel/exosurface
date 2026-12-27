@@ -17,6 +17,7 @@ import { SAYS } from "./report.ts";
 import { servePlace } from "./surface-place.ts";
 import { type CallersSave, Elsewhere, type RowsSelf, type SaveNow } from "./surface-store.ts";
 import { serveSurfaces, type StillOpen, type SurfaceEdit, type Surfaces } from "./surfaces.ts";
+import { serveThreads } from "./surface-threads.ts";
 import { threadsOf } from "./threads-store.ts";
 import { turnStart } from "./turn-start.ts";
 import { turnsOf } from "./turns.ts";
@@ -63,6 +64,7 @@ const editedBy = (edits: readonly SurfaceEdit[]) => edits.flatMap((edit) => (edi
 export function serveActs(host: ServerHost): Pick<Surfaces<unknown>, "forget"> {
   const surfaces = serveSurfaces(host, rowsOf, stillOpen);
   servePlace(host, surfaces);
+  serveThreads(host, surfaces, stillOpen);
   host.serve(
     SurfaceActs,
     ({ session }, caller, _admitted, self) => {
