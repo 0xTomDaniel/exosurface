@@ -78,6 +78,8 @@ void describe("the surface in Exo's app", () => {
     const shown = await window.listing("Home", "New surface", "Notes", "Plan");
     assert.deepEqual(shown.sidebar.map(({ current }) => current), [false, true, false, false]);
     assert.deepEqual(await window.asks(), []);
+    assert.deepEqual(await window.drawnByStyle(), [], "no placeholder");
+    assert.deepEqual((await window.words()).all, ["Ben", "New surface", "Home", "New surface", "Notes", "Plan", "Exo can edit this surface.", "Pause Exo", "Exo"]);
     assert.deepEqual([shown.problem, shown.roamScreens], [null, []]);
     assert.deepEqual(window.browser.errors, []);
   });

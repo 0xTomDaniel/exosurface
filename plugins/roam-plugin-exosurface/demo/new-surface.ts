@@ -151,6 +151,9 @@ async function opensNew(stage: Stage): Promise<void> {
   await check("it is blank and ready to write on, with no naming prompt, title placeholder or setup step", async () => {
     await window.blank();
     assert.deepEqual(await window.asks(), [], "something asks for input");
+    assert.deepEqual(await window.drawnByStyle(), [], "the style draws words on the blank surface");
+    // Her own name is Pi Roam's; then the sidebar, and the surface with its line on Exo and the circle: no title, no other word.
+    assert.deepEqual((await window.words()).all, ["Mia", "New surface", "Home", "New surface", "Notes", "Plan", "Exo can edit this surface.", "Pause Exo", "Exo"]);
     const now = await window.read();
     assert.deepEqual(now.roamScreens, []);
     return now;
@@ -159,6 +162,7 @@ async function opensNew(stage: Stage): Promise<void> {
   console.log(`    the cursor is in: ${await window.cursor()}`);
   console.log("    message boxes, fields to fill in and dialogs on the page: none");
   console.log(`    every word on the page: ${(await window.words()).all.join(" | ")}`);
+  console.log(`    words only the style draws on the surface, as a placeholder: ${(await window.drawnByStyle()).join(" | ") || "none"}`);
   const made = (await window.read()).session;
   assert.ok(made !== null);
   await picture(window, "new-surface-blank");

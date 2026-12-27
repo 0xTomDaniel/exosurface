@@ -211,6 +211,15 @@ export class RoamWindow {
     })`);
   }
 
+  /** The words the style alone draws on the surface in view, before or after what is there, as a placeholder is: `words` has none of them. */
+  drawnByStyle(): Promise<readonly string[]> {
+    return this.browser.evaluate(`[...document.querySelectorAll("${SURFACE}, ${SURFACE} *")].filter((one) => one.checkVisibility()).flatMap((one) => ["::before", "::after"].flatMap((side) => {
+      const { content } = getComputedStyle(one, side);
+      const said = content.replace(/attr\\(([\\w-]+)\\)/g, (_, name) => JSON.stringify(one.getAttribute(name) ?? ""));
+      return ["none", "normal"].includes(content) || /^(""\\s*)*$/.test(said) ? [] : [(one.className || one.nodeName) + side + " " + said];
+    }))`);
+  }
+
   /** Clicks the tick of the line that says `line`, once it can be set. */
   async tick(line: string): Promise<void> {
     const box = `[aria-label=${JSON.stringify(`Done: ${line}`)}]`;
