@@ -3,6 +3,7 @@
 Criteria:
 
 - [roam-home#acceptance-first](../../../../docs/specs/roam-home.spec.html#acceptance-first)
+- [roam-home#acceptance-list](../../../../docs/specs/roam-home.spec.html#acceptance-list)
 
 Drive criterion: `roam-home#acceptance-first`
 
@@ -13,11 +14,13 @@ Drive criterion: `roam-home#acceptance-first`
 - `at-once` two windows opened together the first time: one Home. Another person has another Home.
 - `decoy` a session that is only named Home is never taken for it.
 - `unreadable` a Home that is archived or removed is reported, and no other is made.
+- `list` the sidebar: Home, then the surfaces the person made or that were themselves shared with them or a group of theirs, latest activity first; lost access takes the row, and the surface if in view, away at once; for someone who can open the surface anyway (an owner of the Pi) the row follows at the next change.
+- `switch` a row, a link, Back and a reload open the surface in the one tab; the start address opens Home.
 
 ## How to get to it (user POV)
 
 - In Pi Roam: an owner picks Exo once as Start app (Preferences, This Pi). From then on, open the Pi's address.
-- On this box: `plugins/roam-plugin-exosurface/demo/home` plays all five in a real headless Chromium on Pi Roam's offline test server, with the plugin loaded as a Pi loads it.
+- On this box: `plugins/roam-plugin-exosurface/demo/home` plays the first five in a real headless Chromium on Pi Roam's offline test server, with the plugin loaded as a Pi loads it. `demo/navigation list` plays `list`, `demo/navigation saved-work` plays `switch`.
 
 ## Driving it with verify-app
 
@@ -29,6 +32,8 @@ Run: `.agents/skills/verify-app/scripts/verify-app drive roam-home`. It runs the
 
 - **Every step** (`roam-home`). Observe exit 0 and, on stdout, per step the address, the session in view and the sidebar; the last line is `home: ok`.
 - **Side effects.** `.files` and `.procs` are empty: the demo removes its data and stops its server and browser.
+
+`list` is not in this drive: run `plugins/roam-plugin-exosurface/demo/navigation list`, the demo qc.toml declares for `roam-home#acceptance-list`. Observe exit 0, one `ok:` line per check with the sidebar, the title and the address below it, and `navigation list: ok` at the end.
 
 ## Gotchas
 

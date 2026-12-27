@@ -1,9 +1,10 @@
 // Home and navigation on the server: whose Home is whose, and what an Exo surface is, both from this plugin's records.
-import { type Admission, allow, awaitWithContext, BACKGROUND_CONTEXT, constant, deny, type SessionId, withAbortSignal, Workspace } from "@earendil-works/pi-roam/v1";
+import { type Admission, allow, awaitWithContext, BACKGROUND_CONTEXT, constant, deny, type SessionId, until, withAbortSignal, Workspace } from "@earendil-works/pi-roam/v1";
 import { callerOfPrincipal, givesTo, ServerRuntime, workspaceServer } from "@earendil-works/pi-roam/v1/server";
 import { SessionWorkspace } from "@earendil-works/pi-roam/v1/sessions";
 import type { ServerHost } from "../server-host.ts";
-import { IsSurface, MyHome, Place } from "./contract.ts";
+import { IsSurface, MyHome, MySurfaces, Place } from "./contract.ts";
+import { followListed, type Listed } from "./my-surfaces.ts";
 import { canRead, openHome, placeHooks } from "./open-home.ts";
 import { PlaceStore, servePlaceStore } from "./store.ts";
 
@@ -15,6 +16,7 @@ export function serveHome(host: ServerHost): void {
   servePlaceStore(host);
   workspaceServer(host, Place, placeHooks);
   serveMyHome(host);
+  serveMySurfaces(host);
   serveIsSurface(host);
 }
 
@@ -53,6 +55,30 @@ function serveMyHome(host: ServerHost): void {
           const session = await awaitWithContext(home, ctx);
           return session !== undefined && (await canRead(session, ctx)) ? { kind: "open", session } : { kind: "unreadable" };
         },
+      };
+    },
+    { admit: (_params, principal) => constant(principal.kind === "person" ? LET_IN : NOT_A_PERSON) },
+  );
+}
+
+function serveMySurfaces(host: ServerHost): void {
+  host.serve(
+    MySurfaces,
+    (_params, principal, _admitted, self) => {
+      if (principal.kind !== "person") throw new Error("exosurface: only a person is admitted to their surfaces");
+      const { person } = principal;
+      const runtime = self.registry(ServerRuntime);
+      const saved = self.liveQuery(self.get(PlaceStore, {}).places.ofPerson, { person }, { first: 1 });
+      const listed = self.writable<readonly Listed[] | undefined>(undefined);
+      self.onLive((ctx) => {
+        const placed = () => until(saved, ({ rows: [own] }) => own?.made === true, ctx);
+        return runtime.value.host.root((asPerson) => followListed(person, placed, asPerson, (now) => { listed.set(now); }), ctx, { principal });
+      });
+      return {
+        surfaces: self.derive([listed, saved], ([now, { rows: [own] }]) =>
+          // Nothing of the person's own place until its Home is recorded: what stands there may be that Home.
+          now?.filter(({ session, place }) => place !== own?.place || (own.home !== undefined && session !== own.home)).map(({ session, name }) => ({ session, name })) ?? null,
+        ),
       };
     },
     { admit: (_params, principal) => constant(principal.kind === "person" ? LET_IN : NOT_A_PERSON) },

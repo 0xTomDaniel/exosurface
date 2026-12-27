@@ -1,5 +1,5 @@
 // Home and navigation: the names and objects every facet shares.
-import { lit, method, nul, obj, Server, SessionId, union, WorkspaceId } from "@earendil-works/pi-roam/v1";
+import { arr, lit, method, nul, obj, Server, SessionId, str, union, WorkspaceId } from "@earendil-works/pi-roam/v1";
 import { surfacesPlugin } from "../plugin.ts";
 
 /** Exo's own app: it draws `/` once an owner picks it as Pi's Start app, and every surface by its place's Opens with. */
@@ -27,6 +27,19 @@ export const MyHome = surfacesPlugin.remote("my-home", {
     /** Opens Home, made at the first call; a call that stopped halfway goes on where it stopped. */
     open: method(obj({}), HomeOpened),
   },
+});
+
+/**
+ * The sidebar's surfaces besides the signed-in person's own Home, latest activity first. One per `opening` of the page, so
+ * that opening Exo again reads every share anew, also while another window of theirs stays open.
+ */
+export const MySurfaces = surfacesPlugin.remote("my-surfaces", {
+  version: 1,
+  params: { opening: str() },
+  hostAddress: () => Server(),
+  admission: obj({}),
+  /** Null until they are first known. */
+  state: { surfaces: union([arr(obj({ session: SessionId, name: str() })), nul()]) },
 });
 
 /**

@@ -12,6 +12,10 @@ Each person has one private place, a workspace of the kind `exosurface.surfaces.
 
 An owner of the whole Pi can open every place, as Pi Roam lets owners do everywhere. Someone given one surface can open that one, and nothing else in its place.
 
+The sidebar lists less than a person can open. A surface is listed for whoever has a role on that surface itself, alone or through a group: its maker, and those it was shared with. A role on a whole place, or owning the Pi, opens every surface in it, the maker's Home included, and lists none of them. So another person's Home is listed only when that Home itself was shared. This hides, it does not lock. Below the person's own Home the latest activity comes first, by Pi Roam's own time for a session: its newest input or final answer, never an opening or a renaming.
+
+Whoever loses access to a surface loses its row at once, and the surface if it is in view. A share given to or taken from someone who can open the surface anyway, an owner of the Pi or someone with a role on the whole place, shows in their list at its next change or when they open Exo again.
+
 If a Home is archived or removed, Exo says so and makes no other. An archived one comes back once it is restored in Pi Roam.
 
 A person's Home is made once: a new opening waits for the one before it, and a recorded Home is never replaced. Should two openings overlap all the same (Pi Roam waits at most 30 seconds for the one before), both end at one Home, but an ordinary surface named Home, or an empty place, can be left over. Exo never removes it.
@@ -45,8 +49,9 @@ One A2UI and one zod serve the whole page, at the BB plugin's versions: `built/v
 From the repository root, after `just setup`:
 
 - `plugins/roam-plugin-exosurface/demo/home` shows opening Home in a real headless Chromium, step by step.
+- `plugins/roam-plugin-exosurface/demo/navigation list` shows what the sidebar lists, and `demo/navigation saved-work` moving between surfaces, which does not show saved work yet.
 - `pnpm --dir plugins/roam-plugin-exosurface test` runs the tests on Pi Roam's offline test server.
 
-Both take the Chromium that `CHROMIUM_BIN` names, else Playwright's headless shell (`PLAYWRIGHT_BROWSERS_PATH`, or its usual folder).
+All take the Chromium that `CHROMIUM_BIN` names, else Playwright's headless shell (`PLAYWRIGHT_BROWSERS_PATH`, or its usual folder).
 
 A new demo's launcher starts its command through `demo/in-own-root`, which lets Pi Roam's server start in the QC sandbox too.

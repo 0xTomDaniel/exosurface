@@ -6,9 +6,10 @@ import { cp, mkdtemp, readFile, realpath, rm, writeFile } from "node:fs/promises
 import { tmpdir } from "node:os";
 import { basename, join, relative } from "node:path";
 import { fileURLToPath } from "node:url";
-import { BACKGROUND_CONTEXT as context, DefaultApp, type PersonId, type SessionId, sessionOf, SIGN_IN_STORAGE, until, type ViewId, withTicks, Workspace, type WorkspaceId } from "@earendil-works/pi-roam/v1";
+import { BACKGROUND_CONTEXT as context, DefaultApp, type EpochMs, type GroupId, type Party, type PersonId, type SessionId, sessionOf, SIGN_IN_STORAGE, until, type ViewId, withTicks, Workspace, type WorkspaceId } from "@earendil-works/pi-roam/v1";
 import { SignIns } from "@earendil-works/pi-roam/v1/server/sign-in";
-import { Browser, DESKTOP, ids, type PagePerson, type TestServer, testServer } from "@earendil-works/pi-roam/v1/testing";
+import { SessionWorkspace } from "@earendil-works/pi-roam/v1/sessions";
+import { Browser, DESKTOP, ids, type PagePerson, type TestServer, testServer, type TestThings } from "@earendil-works/pi-roam/v1/testing";
 import { PLUGIN_FOLDER } from "../../demo/plugin-folder.ts";
 import { ExoApp } from "../../home/contract.ts";
 
@@ -36,6 +37,8 @@ export interface Shown {
   readonly address: string;
   /** The session of the surface in view. */
   readonly session: string | null;
+  /** The name that surface is given to show as its title. */
+  readonly title: string | null;
   /** The sidebar's rows, in order. */
   readonly sidebar: readonly { readonly name: string; readonly icon: string | null; readonly current: boolean }[];
   /** What Exo says is wrong. */
@@ -56,6 +59,7 @@ export function placeAndSession({ address }: Shown): { readonly place: Workspace
 const READ = `({
   address: location.pathname + location.search,
   session: document.querySelector("[data-exo-surface]")?.dataset.exoSurface ?? null,
+  title: document.querySelector("[data-exo-surface]")?.dataset.exoSurfaceName ?? null,
   sidebar: [...document.querySelectorAll("[data-exo-sidebar] [data-exo-row]")].filter((row) => row.checkVisibility()).map((row) => ({
     name: row.innerText.trim(), icon: row.querySelector("[data-exo-icon] svg") === null ? null : row.querySelector("[data-exo-icon]").dataset.exoIcon,
     current: row.getAttribute("aria-current") === "page" })),
@@ -121,6 +125,29 @@ export class RoamWindow {
     return this.read();
   }
 
+  /** What the window shows once `session` is the surface in view. */
+  async inView(session: string): Promise<Shown> {
+    await this.#shows(`document.querySelector("[data-exo-surface]")?.dataset.exoSurface === ${JSON.stringify(session)}`);
+    return this.surface();
+  }
+
+  /** What the window shows once the sidebar's rows are named `names`, in that order. */
+  async listing(...names: readonly string[]): Promise<Shown> {
+    await this.#shows(`JSON.stringify(${READ}.sidebar.map((row) => row.name)) === ${JSON.stringify(JSON.stringify(names))}`);
+    return this.read();
+  }
+
+  /** Chooses `session`'s row in the sidebar, with the mouse. */
+  choose(session: string): Promise<void> {
+    return this.browser.click(`[data-exo-row="${session}"]`);
+  }
+
+  /** How many tabs and windows this person's browser has open. */
+  async tabs(): Promise<number> {
+    const { targetInfos } = (await this.browser.call("Target.getTargets")) as { readonly targetInfos: readonly { readonly type: string; readonly browserContextId?: string }[] };
+    return targetInfos.filter(({ type, browserContextId }) => type === "page" && browserContextId === this.browser.context).length;
+  }
+
   /** What the window shows once Exo leaves what the address names to other apps. */
   async cannotShow(): Promise<Shown> {
     await this.#shows(`document.querySelector("[data-things-app-cannot-show]")?.checkVisibility() === true`);
@@ -163,6 +190,40 @@ export class RoamWindow {
     const failed = closed.flatMap((one) => (one.status === "rejected" ? [one.reason as unknown] : []));
     if (failed.length > 0) throw new AggregateError(failed, `${String(failed.length)} windows did not close: ${failed.map(String).join("; ")}`);
   }
+}
+
+/** Makes a session named `name` directly inside `workspace`, by `maker`: a surface when `workspace` is a person's place. */
+export async function makeSession(things: TestThings, workspace: WorkspaceId, name: string, maker: PagePerson): Promise<SessionId> {
+  const by = { kind: "person", person: maker.person } as const;
+  return sessionOf(await things.makeWorkspace({ workspace, kind: SessionWorkspace.name, name, input: {}, by }, context));
+}
+
+/** Gives `party` a role on `workspace` itself, as `maker` does in Share. */
+export async function share(things: TestThings, workspace: WorkspaceId, party: Party, maker: PagePerson): Promise<void> {
+  const by = { kind: "person", person: maker.person } as const;
+  await things.setRole({ workspace, party, role: "editor", source: by, by }, context);
+}
+
+const BY_HAND = { kind: "manual" } as const;
+
+/** Makes a group with `members` in it. */
+export async function makeGroup(things: TestThings, name: string, ...members: readonly PagePerson[]): Promise<GroupId> {
+  const group = await things.makeGroup({ name, managedBy: { kind: "people" } }, context);
+  for (const member of members) await joinGroup(things, group, member);
+  return group;
+}
+
+export async function joinGroup(things: TestThings, group: GroupId, { person }: PagePerson): Promise<void> {
+  await things.addToGroup({ group, person, source: BY_HAND }, context);
+}
+
+export async function leaveGroup(things: TestThings, group: GroupId, { person }: PagePerson): Promise<void> {
+  await things.removeFromGroup({ group, person, source: BY_HAND }, context);
+}
+
+/** Notes that `session` was last active at `touchedAt`, as Pi Roam does at an input or a final answer. */
+export async function touch(things: TestThings, session: SessionId, touchedAt: number): Promise<void> {
+  await things.setFacts({ row: session, kind: SessionWorkspace.name, touchedAt: touchedAt as EpochMs }, context);
 }
 
 /** What is directly inside `workspace`: of `kind` alone when named, as `reader` may list it, or as the server itself. */
