@@ -40,7 +40,7 @@ const ended = new Promise<void>((done) => { end = done; });
 const roots: Promise<unknown>[] = [];
 before(async () => {
   kind = await kindServer(
-    { name: surfacesPlugin.name, root: fileURLToPath(new URL("./", import.meta.url)), server: defineFacet((host) => { surfaces = serveSurfaces(host, () => null, {}); }) },
+    { name: surfacesPlugin.name, root: fileURLToPath(new URL("./", import.meta.url)), server: defineFacet((host) => { surfaces = serveSurfaces(host, () => null, () => Promise.resolve(true), {}); }) },
     SurfaceTextsKind,
     context,
     [{ name: "sessions", facet: answering }],
@@ -71,7 +71,7 @@ async function callsOf(who: PiRoamPrincipal) {
 async function onSurface(who: PiRoamPrincipal, session: SessionId) {
   const ctx = await callsOf(who);
   const here = { client: () => Promise.resolve({ get: (Type: never, params: never) => ctx.get(Type, params) }) } as unknown as Parameters<typeof clientOf>[0];
-  return { ctx, ...(await clientOf(here, who, session, ctx)) };
+  return { ctx, ...(await clientOf(here, who, session, ctx, undefined, false)) };
 }
 
 let session: SessionId;
@@ -92,7 +92,7 @@ const soon = (call: Promise<unknown>) => Promise.race([call, new Promise((done) 
 
 void it("rule: words typed while Pi Roam's sessions reload are saved once and in order when they are back, and reach the other person with nobody typing on", async () => {
   const theirs = await onSurface(bob, session);
-  const { words: log } = await theirs.ctx.get(SurfaceWords, { session, ref: "b1", slot: "" });
+  const { words: log } = await theirs.ctx.get(SurfaceWords, { session, ref: "b1", slot: "", page: "a page" });
   const typist = await (await mine.text("b1")).typist();
   assert.deepEqual(await typist.type("one "), { kind: "applied" });
   await until(log, ({ rows }) => JSON.stringify(rows).includes("one "), within("the first word at Bob's", context));
@@ -196,6 +196,20 @@ void it("rule: while the sessions reload, who is in reads on, who comes new wait
   await assert.rejects(mine.read());
 });
 
+void it("rule: the page is told whether its reader may edit: yes, no once the right is taken, and nothing while the sessions are silent, when it reads on", async () => {
+  const told = (may: boolean | null) => until(mine.live, ({ mayEdit }) => mayEdit === may, within(String(may), context));
+  await told(true);
+  const sessions = await reloading();
+  await told(null);
+  assert.equal((await mine.read()).revision, 1);
+  ticks.set(callerKey(ann), ["read"]);
+  await sessions.back();
+  await told(false);
+  ticks.set(callerKey(ann), FULL);
+  await sessionsAre(answering);
+  await told(true);
+});
+
 void it("rule: someone whom another open page already had an answer for, opening the surface while the sessions reload, waits for a live one", async () => {
   // As the session's own transcript holds it, with a yes from before; the surface is not open.
   const elsewhere = await callsOf(bob);
@@ -203,7 +217,7 @@ void it("rule: someone whom another open page already had an answer for, opening
   assert.deepEqual(transcript.answer.value?.ticks, FULL);
   const sessions = await reloading();
   const coming = onSurface(bob, session);
-  const text = elsewhere.get(SurfaceWords, { session, ref: "b1", slot: "" });
+  const text = elsewhere.get(SurfaceWords, { session, ref: "b1", slot: "", page: "a page" });
   assert.deepEqual([await soon(coming), await soon(text)], [STILL, STILL]);
   assert.deepEqual(transcript.answer.value.ticks, FULL, "the old yes is still there to be seen");
   await sessions.back();
@@ -226,10 +240,10 @@ void it("rule: a second page of someone who has the surface open is in at once w
 void it("rule: a caller that is the server itself may neither read, type, operate nor finish: it has no author", async () => {
   await kind.host.root(async (ctx) => {
     await assert.rejects(ctx.get(SurfaceDocument, { session }), /no access/);
-    await assert.rejects(ctx.get(SurfaceWords, { session, ref: "b1", slot: "" }), /no access/);
+    await assert.rejects(ctx.get(SurfaceWords, { session, ref: "b1", slot: "", page: "a page" }), /no access/);
     const told = [
-      await surfaces.operate({ session, id: "server", seen: 1, edits: [{ do: "remove", ref: "b1" }] }, () => "yes", ctx),
-      await surfaces.finish({ session, id: "server" }, () => "yes", ctx),
+      await surfaces.operate({ session, id: "server", page: "a page", seen: 1, edits: [{ do: "remove", ref: "b1" }] }, () => "yes", ctx),
+      await surfaces.finish({ session, id: "server", page: "a page" }, () => "yes", ctx),
     ];
     assert.deepEqual(told.map((outcome) => (outcome.ok ? "taken" : outcome.code)), ["denied", "denied"]);
   }, context);
@@ -246,7 +260,7 @@ void it("rule: silence that begins after the first check and before the last, in
   const holding = new Promise<void>((done) => { holds = done; });
   const edit = insert("b1", plain, { "": "." });
   const typist = await (await mine.text("b1")).typist();
-  const blocking = surfaces.operate({ session: other, id: "long", seen: 0, edits: [edit] }, () => "yes", bobs, async () => { holds(); await held; });
+  const blocking = surfaces.operate({ session: other, id: "long", page: "a page", seen: 0, edits: [edit] }, () => "yes", bobs, async () => { holds(); await held; });
   await holding;
   const sent = typist.type("in time ");
   assert.equal(await soon(sent), STILL);
@@ -266,8 +280,8 @@ void it("rule: silence that begins after the first check and before the last, in
   };
   const edits = [{ do: "remove", ref: "b1" }] as const;
   const told = [
-    await surfaces.operate({ session, id: "o", seen: 2, edits }, goesSilent(), mine.ctx),
-    await surfaces.finish({ session, id: "f" }, goesSilent(), mine.ctx),
+    await surfaces.operate({ session, id: "o", page: "a page", seen: 2, edits }, goesSilent(), mine.ctx),
+    await surfaces.finish({ session, id: "f", page: "a page" }, goesSilent(), mine.ctx),
   ];
   assert.deepEqual(told.map((outcome) => (outcome.ok ? "taken" : outcome.code)), ["busy", "busy"]);
   assert.deepEqual(await mine.read(), before);

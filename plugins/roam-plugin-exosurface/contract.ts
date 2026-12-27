@@ -95,9 +95,10 @@ export const SurfaceActs = surfacesPlugin.remote("surface-acts", {
   methods: {
     /**
      * Keeps the press of button `ref`, with the values it offers as saved. `cause`: the act's own id, the same when it is
-     * delivered again. `again`: it could not be saved now, and the same act may be sent again.
+     * delivered again. `again`: it could not be saved now, and the same act may be sent again. `page`: the page it is made on
+     * (`SurfacePlace`); one that lost the surface fails with `elsewhere`, as its typing does.
      */
-    press: method(obj({ cause: str({ min: 1, max: 200 }), ref: str() }), union([obj({ ok: lit(true) }), obj({ ok: lit(false), again: bool(), say: str() })])),
+    press: method(obj({ cause: str({ min: 1, max: 200 }), ref: str(), page: str({ min: 1, max: 200 }) }), union([obj({ ok: lit(true) }), obj({ ok: lit(false), again: bool(), say: str() })])),
     read: method(undefined, Reading),
     insert: method(obj({ ...byExo, asked: Insert }), Revised),
     change: method(obj({ ...byExo, asked: Change }), Revised),
