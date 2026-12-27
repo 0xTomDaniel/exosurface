@@ -417,7 +417,7 @@ function SliderView(held: SliderHeld) {
   const input = useRef<HTMLInputElement>(null);
   const byKey = useRef(false);
   const { unit, as, unset } = numberOf(held) ?? { unit: "" };
-  const said = hand !== undefined ? money({ value: hand, unit }) : unset === null ? "" : money({ value, unit, ...(as !== undefined && { as }) });
+  const said = hand !== undefined ? money({ value: hand, unit }) : unset ? "" : money({ value, unit, ...(as !== undefined && { as }) });
   useLine({ type: "slider" });
   const leave = () => {
     byKey.current = false;
