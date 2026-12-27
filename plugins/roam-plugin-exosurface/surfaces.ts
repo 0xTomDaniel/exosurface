@@ -12,6 +12,7 @@ import {
 import { callerOfPrincipal } from "@earendil-works/pi-roam/v1/server";
 import type { Edit, Operation, Refusal, Shown, Surface } from "../roam-page-code/built/live-document.js";
 import type { ChangedState, RemovedBlock, RoundBlock } from "../roam-page-code/built/live-before.js";
+import type { MidTyping, SinceRead } from "../roam-page-code/built/live-write.js";
 import { contextOf, type IndexRow, type Match, search, type Section, sectionOf } from "../roam-page-code/built/live-sections.js";
 import { SurfaceDocument, SurfaceWords } from "./document-contract.ts";
 import type { Author } from "./editor/exo-on-surface.ts";
@@ -53,8 +54,10 @@ interface Saved {
 export interface Surfaces<Rows> {
   /** Takes every edit with `alongside`, in one save, or none of it. The same author and id are taken once. */
   operate(asked: Asked, mayEdit: MayNow, ctx: ServerCtx, alongside?: Alongside<Rows>): Promise<Taken | SurfaceRefusal>;
-  /** The whole surface for someone who `may` read it: its blocks in reading order with their words, from one save. It starts no text. Fails as busy while Pi Roam does not say. */
-  read(session: SessionId, may: MayNow, ctx: ServerCtx): Promise<{ ok: true; revision: number; blocks: Shown[] } | Unread>;
+  /** The whole surface for someone who `may` read it: its blocks in reading order with their words, from one save, and the texts someone is typing in just now. It starts no text. Fails as busy while Pi Roam does not say. */
+  read(session: SessionId, may: MayNow, ctx: ServerCtx): Promise<{ ok: true; revision: number; blocks: Shown[]; typing: MidTyping[] } | Unread>;
+  /** The whole surface now and what became of it after revision `since`, read as `read` is: what a surface written back is compared with. */
+  sinceRead(asked: { readonly session: SessionId; readonly since: number }, may: MayNow, ctx: ServerCtx): Promise<(SinceRead & { ok: true }) | Unread>;
   /**
    * What a turn of Exo's starts with, read as `read` is: the innermost section of the block `ref`, whole, and every section
    * there is. No section without a `ref`, or when that block is gone.
@@ -254,6 +257,7 @@ export function serveSurfaces<Rows extends Forgetting>(host: ServerHost, rowsOf:
       return outcome.ok ? { ok: true, revision: outcome.revision, repeated: outcome.repeated } : outcome;
     },
     read: async (session, may, ctx) => reading(may, ctx, () => store.shown(session, ctx)),
+    sinceRead: async ({ session, since }, may, ctx) => reading(may, ctx, () => store.sinceRead(session, since, ctx)),
     removed: async (session, may, ctx) => reading(may, ctx, () => store.removed(session, ctx)),
     round: async (session, may, ctx) => reading(may, ctx, () => store.round(session, ctx)),
     changed: async ({ session, blocks }, may, ctx) => reading(may, ctx, () => store.changed(session, blocks, ctx)),
@@ -321,7 +325,10 @@ export function serveSurfaces<Rows extends Forgetting>(host: ServerHost, rowsOf:
           return (await store.version(session, id, ctx).finally(() => { held.release(); })) as never;
         },
         // Whoever holds this object was let in to read, and is put out at a real no: silence takes nothing from them.
-        read: (ctx) => surfaces.read(session, () => "yes", ctx),
+        read: async (ctx) => {
+          const now = await surfaces.read(session, () => "yes", ctx);
+          return now.ok ? { ok: true, revision: now.revision, blocks: now.blocks } : now;
+        },
         removed: (ctx) => surfaces.removed(session, () => "yes", ctx),
         round: (ctx) => surfaces.round(session, () => "yes", ctx),
         changes: ({ since }, ctx) => reading(() => "yes", ctx, () => store.changes(session, since, ctx)),

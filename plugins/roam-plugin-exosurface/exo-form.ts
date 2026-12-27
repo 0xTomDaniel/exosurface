@@ -2,6 +2,7 @@
 // leaves how a change is saved and how an act is kept. It judges nothing: the live document says what fits, in its own words.
 import { arr, int, type JsonValue, map, nullable, obj, oneOf, opt, type Schema, type Static, str, unknown } from "@earendil-works/pi-roam/v1";
 import type { IndexRow, Match, Section } from "../roam-page-code/built/live-sections.js";
+import type { WrittenSection } from "../roam-page-code/built/live-write.js";
 import type { Message } from "./editor/threads.ts";
 import type { SurfaceEdit } from "./surfaces.ts";
 
@@ -43,6 +44,19 @@ export const Value = obj({
   edits: arr(obj({ ref: str(), field: str(), value: opt(anyJson), words: opt(arr(obj({ ref: opt(str()), slot: str(), text: str() }))) }), { min: 1 }),
   answers,
 });
+/** One answer of `read`, handed back: `Reading` as it came, with the section's blocks as they are to be. Its `path`, `keep` and `index` say nothing here. */
+const PartBack = obj({
+  revision,
+  asRead: opt(str()),
+  section: obj({
+    ref: nullable(str()), path: opt(path), keep: opt(arr(anyJson)),
+    blocks: arr(obj({ ref: str(), type: str(), value: opt(map(anyJson)), valueText: opt(str()), words: map(str()), parent: opt(nullable(str())), cut: opt(anyJson) })),
+  }),
+  index: opt(arr(anyJson)),
+  next: opt(nullable(str())),
+  changed: opt(anyJson),
+});
+export const Write = obj({ parts: arr(PartBack, { min: 1 }), answers });
 export const Revised = obj({ revision });
 export const Reply = obj({ thread: str(), text: str() });
 export const Replied = obj({ thread: str() });
@@ -56,6 +70,26 @@ export const removeEdits = ({ refs }: Static<typeof Remove>): SurfaceEdit[] => r
 export const moveEdits = ({ moves }: Static<typeof Move>): SurfaceEdit[] =>
   moves.map(({ ref, parent = null, before = null }) => ({ do: "move", ref, parent, before }));
 export const valueEdits = ({ edits }: Static<typeof Value>): SurfaceEdit[] => edits.map((edit) => ({ do: "value", ...edit }));
+/**
+ * The sections in `parts`, each put together from its own, with the oldest revision among them; or why they are none: a part
+ * of a block or of a section is not the whole, and what is missing from it was not taken away.
+ */
+export function writtenBack(parts: Static<typeof Write>["parts"]): { readonly ok: true; readonly seen: number; readonly sections: readonly WrittenSection[]; readonly marks: readonly string[] } | { readonly ok: false; readonly reason: string } {
+  const sections = new Map<string | null, { blocks: WrittenSection["blocks"][number][]; next: string | null }>();
+  for (const { section: { ref, blocks }, next = null } of parts) {
+    const section = sections.get(ref) ?? { blocks: [], next };
+    section.next = next;
+    for (const { value, valueText, cut, ...block } of blocks) {
+      if (cut !== undefined || valueText !== undefined || value === undefined)
+        return { ok: false, reason: `The block ${block.ref} was read only in part, so it cannot be written back. Use change, value, move or remove for what is different here. Nothing was changed.` };
+      section.blocks.push({ ...block, value });
+    }
+    sections.set(ref, section);
+  }
+  for (const [ref, { next }] of sections)
+    if (next !== null) return { ok: false, reason: `${ref === null ? "What stands before the first heading" : `The section ${ref}`} was read only in part: read on with its \`next\`, and give back every part. Nothing was changed.` };
+  return { ok: true, seen: Math.min(...parts.map(({ revision }) => revision)), sections: [...sections].map(([ref, { blocks }]) => ({ ref, blocks })), marks: parts.flatMap(({ asRead }) => asRead ?? []) };
+}
 
 /** A section as Exo reads it: its blocks in their one written form, and what is kept in it and around it. */
 const sectionWritten = ({ ref, path, blocks, keep }: Section): Static<typeof Reading>["section"] => ({
@@ -101,6 +135,10 @@ export const SAYS = {
   remove: `Removes blocks with all they hold, all or none; a person can put them back, with their comments. A line that asked you for something goes this way once you have done it. ${REFUSED} ${REVISION} ${ANSWERS}`,
   move: `Moves blocks, each with all it holds and a heading with its section, all or none: to the last place under \`parent\` (none: the surface itself) or before its child \`before\`. Ref, words and comments stay, so never remove and insert instead. ${REFUSED} ${REVISION} ${ANSWERS}`,
   value: `Sets one \`field\` of a block's value an edit, all or none; without \`value\` it takes the field away. An input's time, number or tick is the field "value", a choice's "picked"; an item's cell is "cell:<field>". Words are changed with change, also those typed in an input. \`words\`: the first ones of texts this adds. A block whose words are kept may still get a new time, number, tick, pick or state. ${REFUSED} ${REVISION} ${ANSWERS}`,
+  write:
+    "Writes whole sections back, for many changes at once; for one line change is better. `parts`: what `read` answered, each answer whole and as it came, but with `section.blocks` as you want them, in reading order. Only what is different changes, all or none: " +
+    "a block at another place is moved, one with a new ref is new, one that is missing is removed. Give both sections when a block goes from one to the other. What you give back as you read it is left alone, also when someone typed in it since. " +
+    `${REFUSED} After any change of your own, read again first. ${ANSWERS}`,
   reply: "Puts your answer in a comment thread, where the person asked. `thread` is the one named in the comment's `surface-act`: with several comments, reply in each one's own.",
 } as const;
 
