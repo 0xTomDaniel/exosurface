@@ -153,6 +153,83 @@ void it("shared-page#acceptance-comments-open: the comments of a line in a colum
   }
 });
 
+void it("rule: the comments of a line that is joined to another show on that one, unsent words of a reply too, and on their own again after an undo", { skip }, async () => {
+  const { hers, his, cat, exo, close } = await open(true);
+  try {
+    await cat.add("1", "dinner", "Fish or rice?");
+    await hers.click("Comments on Dinner at eight, 1 new");
+    await hers.marked("dinner", "1");
+    await hers.clickBox();
+    await hers.type("Rice, and");
+    assert.ok((await exo.operate("joined", { do: "join", ref: "dinner", into: "lunch" })).ok);
+    await his.marked("lunch", "1 new 1");
+    await hers.marked("lunch", "1");
+    await hers.shows("Cat: Fish or rice?New");
+    assert.deepEqual([await hers.box(), await hers.under()], [{ hint: "Reply", words: "Rice, and", focused: true }, { after: "lunch", about: ["lunch"] }]);
+    await hers.escape();
+    await hers.marked("lunch", "Draft, 1");
+    assert.ok((await exo.act({ do: "undo", operation: "joined" })).ok);
+    await his.marked("dinner", "1 new 1");
+    await hers.marked("dinner", "Draft, 1");
+    assert.deepEqual([await hers.marks("lunch"), await his.marks("lunch")], ["", ""]);
+  } finally {
+    await close();
+  }
+});
+
+void it("rule: a line is joined to another while someone writes a new comment on it: the box goes along with the words and the cursor, an undo brings it back, and what is sent goes to the line it stands on", { skip }, async () => {
+  const { hers, his, exo, close } = await open(true);
+  try {
+    await hers.click("Comment on Dinner at eight");
+    await hers.type("Rice fish?");
+    await hers.browser.evaluate(`document.querySelector(".thread textarea").setSelectionRange(5, 5)`);
+    assert.ok((await exo.operate("once", { do: "join", ref: "dinner", into: "lunch" })).ok);
+    await hers.wait(`document.querySelector(".b.about")?.dataset.id === "lunch" && !document.querySelector('.b[data-id="dinner"]')`);
+    await hers.type("or ");
+    assert.deepEqual([await hers.box(), await hers.under()], [{ hint: "New comment", words: "Rice or fish?", focused: true }, { after: "lunch", about: ["lunch"] }]);
+    assert.ok((await exo.act({ do: "undo", operation: "once" })).ok);
+    await hers.wait(`document.querySelector(".b.about")?.dataset.id === "dinner"`);
+    assert.deepEqual([await hers.box(), await hers.under()], [{ hint: "New comment", words: "Rice or fish?", focused: true }, { after: "dinner", about: ["dinner"] }]);
+    await hers.escape();
+    await hers.marked("dinner", "Draft");
+    assert.equal(await hers.marks("lunch"), "", "on one line only");
+
+    assert.ok((await exo.operate("again", { do: "join", ref: "dinner", into: "lunch" })).ok);
+    await hers.marked("lunch", "Draft");
+    await hers.click("Unsent comment on Lunch at oneDinner at eight");
+    await hers.enter();
+    await his.marked("lunch", "1 new 1");
+    assert.ok((await exo.act({ do: "undo", operation: "again" })).ok);
+    await hers.wait(`document.querySelector('.b[data-id="dinner"]')`);
+    await hers.marked("lunch", "1");
+    assert.equal(await hers.marks("dinner"), "", "it was sent from the line it stood on");
+  } finally {
+    await close();
+  }
+});
+
+void it("rule: a new comment refused because its line was joined meanwhile has its words on the line it went to, and sent again it goes there", { skip }, async () => {
+  const { hers, his, exo, close } = await open(true);
+  try {
+    await hers.click("Comment on Dinner at eight");
+    await hers.type("Rice?");
+    await hers.hold();
+    await hers.enter();
+    await hers.shows("You: Rice?");
+    assert.ok((await exo.act({ do: "join", ref: "dinner", into: "lunch" })).ok);
+    await his.wait(`!document.querySelector('.b[data-id="dinner"]')`);
+    await hers.release();
+    await hers.refusal("This block is no longer on the surface. Your comment was not added.");
+    assert.deepEqual([await hers.box(), await hers.under()], [{ hint: "New comment", words: "Rice?", focused: true }, { after: "lunch", about: ["lunch"] }]);
+    await hers.enter();
+    await his.marked("lunch", "1 new 1");
+    await hers.shows("You: Rice?");
+    assert.equal((await hers.box())?.words, "");
+  } finally {
+    await close();
+  }
+});
+
 void it("shared-page#acceptance-draft: a press elsewhere closes the comments, and the block shows a draft", { skip }, async () => {
   const { hers, close } = await open();
   try {
@@ -262,6 +339,34 @@ void it("rule: a comment that arrives takes no focus and moves no line under the
     await cat.reply("2", "t-1", "Rice is out.");
     await hers.shows("Cat: Fish?\nOr rice?New", "Cat: Rice is out.New");
     assert.deepEqual(await hers.box(), { hint: "Reply", words: "Ri", focused: true });
+  } finally {
+    await close();
+  }
+});
+
+void it("rule: a comment behind a press and a new line that hang waits with its words and goes by itself, after them, once; also from the page loaded next", { skip }, async () => {
+  const { hers, his, exo, close } = await open(true);
+  try {
+    assert.ok((await exo.act(insert("book", { type: "button", text: true, value: { action: "book", sends: [], look: "primary" } }, { "": "Book it" }))).ok);
+    for (const [words, goesOn] of [["Soup first", () => hers.release()], ["Then cake", () => hers.reload()]] as const) {
+      await hers.clickLine("lunch");
+      await hers.hold();
+      await hers.pressBlock("book");
+      await hers.clickLine("lunch");
+      await hers.end();
+      await hers.enter();
+      await hers.type(words);
+      await hers.commentHere();
+      await hers.type(`Who makes it: ${words}?`);
+      await hers.enter();
+      await hers.shows(`You: Who makes it: ${words}?`);
+      await new Promise((done) => setTimeout(done, 1500));
+      assert.equal(await his.has(`Comments on ${words}, 1 new`), false);
+      await goesOn();
+      await his.waitFor(`Comments on ${words}, 1 new`);
+      await hers.waitFor(`Comments on ${words}`);
+      assert.equal(await hers.has(`Unsent comment on ${words}`), false);
+    }
   } finally {
     await close();
   }

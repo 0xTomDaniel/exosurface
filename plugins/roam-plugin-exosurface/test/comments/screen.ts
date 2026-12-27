@@ -97,12 +97,20 @@ export async function screenOf(server: TestServer, who: Person, session: Session
       await mouse(line);
       await wait(`document.activeElement === ${line}`);
     },
+    /** Presses the button that the block `ref` is; its drawing may be in shadow roots. */
+    pressBlock: (ref: string) => mouse(`(() => { const all = (node) => [...(node?.shadowRoot?.children ?? []), ...(node?.children ?? [])].flatMap((one) => [one, ...all(one)]); return all(document.querySelector('.b[data-id="${ref}"]')).find((one) => one.matches("button") && !one.closest(".tail")); })()`),
+    /** Comments on the line the cursor is in: while its words are on their way the button may still have the name of before. */
+    commentHere: () => mouse(`document.activeElement?.closest(".b")?.querySelector(".marks .cm")`),
+    /** Keeps back all that the page sends, as a connection that hangs does, until `release` or a reload. */
+    hold: () => browser.evaluate(`(() => { const { send } = WebSocket.prototype; const kept = []; WebSocket.prototype.send = function (data) { kept.push([this, data]); }; window.release = () => { WebSocket.prototype.send = send; for (const [socket, data] of kept) send.call(socket, data); }; })()`),
+    release: () => browser.evaluate("window.release()"),
     clickBox: () => mouse(BOX),
     has: (label: string) => browser.evaluate<boolean>(`${button(label)} !== undefined`),
     waitFor: (label: string) => wait(`${button(label)} !== undefined`),
     type: async (words: string) => { await browser.call("Input.insertText", { text: words }); },
     enter: () => press("Enter", 13, 0, "\r"),
     shiftEnter: () => press("Enter", 13, 8, "\r"),
+    end: () => press("End", 35),
     escape: () => press("Escape", 27),
     /** The box: its hint, its words, and whether the cursor is in it. null: no comments are open. */
     box: () => browser.evaluate<{ hint: string; words: string; focused: boolean } | null>(`(() => { const one = ${BOX}; return one ? { hint: one.placeholder, words: one.value, focused: document.activeElement === one } : null; })()`),
