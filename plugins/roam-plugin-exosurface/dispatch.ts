@@ -37,7 +37,7 @@ import {
   until,
   uuidv7,
 } from "@earendil-works/pi-roam/v1";
-import { ServerRuntime } from "@earendil-works/pi-roam/v1/server";
+import { ServerRuntime, Things } from "@earendil-works/pi-roam/v1/server";
 import { SessionControl } from "@earendil-works/pi-roam/v1/sessions";
 import { mayLive } from "./access.ts";
 import { ActEntry, type OpenAct, type Over } from "./contract.ts";
@@ -430,11 +430,13 @@ interface Acts {
  * goes on; one that nobody holds stays dead, its turn "working" for good. A worker that dies at every start is not tried for
  * ever: its turn's acts are told as failed, the last start stops the turn, and Exo goes on with the acts behind it. When that
  * start dies too, the session is let go, and the next act stops the turn first (`stopLeft`).
+ * A session that is archived or deleted is let go at once: taken back, its turn goes on with its next worker.
  * A call that waits for a person's yes counts as work, so its worker stays up. The count begins anew with each turn, and after
  * a stop of the server. One that dies before Pi Roam accepted the act is not counted: `passOn` is still at it.
  */
 function watch({ host, runner }: Pick<ServerRuntime, "host" | "runner">, session: SessionId, acts: Acts, ctx: Context): Promise<{ looked: EpochMs }> {
   return host.root(async (root) => {
+    const things = await root.get(Things, {});
     const hold = () => root.get(SessionControl, { session });
     let control: Awaited<ReturnType<typeof hold>> | undefined;
     let died = 0;
@@ -471,6 +473,9 @@ function watch({ host, runner }: Pick<ServerRuntime, "host" | "runner">, session
       wasDead = isDead;
       if (atRest !== undefined) return { looked: atRest };
       if (died > STARTS) return { looked: epochNow() };
+      // Pi Roam refuses a held session that is archived and starts its worker anew each time; to a deleted one it answers nothing.
+      const [place] = await things.archivedOf({ workspaces: [session] }, root);
+      if (place === undefined || place.archived) return { looked: epochNow() };
       if (!isDead && !asking) {
         asking = true;
         // A question waits for a worker that lives, over any that die meanwhile, so the looks go on beside it.
