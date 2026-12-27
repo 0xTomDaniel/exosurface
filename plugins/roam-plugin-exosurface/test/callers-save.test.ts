@@ -216,6 +216,15 @@ void it("rule: when a text goes between an operation's first ruling and its save
   assert.deepEqual([await (await ann.text("c", "title")).words(), await (await ann.text("b1")).words()], ["", "1"]);
 });
 
+void it("rule: an operation one of whose texts never comes ends as busy, changes nothing, and the other text is typed in on", async () => {
+  const never = heldUpAt(ann.ctx, "b2", () => new Promise(() => undefined));
+  const both = { session, page: "a page", seen: 1, edits: [{ do: "text", ref: "b1", old: "one", new: "1" }, { do: "text", ref: "b2", old: "two", new: "2" }] } as const;
+  const told = await surfaces.operate({ ...both, id: "never", edits: [...both.edits] }, YES, never);
+  assert.deepEqual([told.ok ? "taken" : told.code, told.revision], ["busy", 1]);
+  assert.deepEqual(await (await (await ann.text("b1")).typist()).type("> "), { kind: "applied" });
+  assert.deepEqual((await ann.read()).blocks.map(({ words }) => words[""]), ["> one", "two"]);
+});
+
 void it("rule: a finish saves the caller's rows with it, told the version it names, and only once; that version reads back as recorded after the surface moved on", async () => {
   const told: object[] = [];
   const done = (id: string) => surfaces.finish({ session, id, page: "a page" }, YES, ann.ctx, (tx, rows, made) => { told.push(made); rows.put(tx, session, id, `${id}: ${String(made.version)}`); });
