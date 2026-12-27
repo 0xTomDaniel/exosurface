@@ -1,10 +1,15 @@
-// The comments of a surface on the screens of two people, in real browsers on a real Pi Roam server; only the model is scripted.
+// The comments of a surface, and what is pressed on it while an answer is still on its way, on the screens of two people, in real
+// browsers on a real Pi Roam server; only the model is scripted.
 import assert from "node:assert/strict";
 import { after, before, it } from "node:test";
+import { setTimeout as sleep } from "node:timers/promises";
 import { BACKGROUND_CONTEXT as context, type SessionId } from "@earendil-works/pi-roam/v1";
 import { person, type TestServer, thingsStore } from "@earendil-works/pi-roam/v1/testing";
+import { PRESS } from "../demo/estimate.ts";
+import { changesIn } from "../demo/itinerary.ts";
 import { commentedServer, commenter, screenOf } from "./comments/screen.ts";
 import { everyKind, insert, plain } from "./every-kind.ts";
+import { storedTurns } from "./stored.ts";
 import { clientOf, exoOf, personAt } from "./support.ts";
 
 const skip = process.env["CHROMIUM_BIN"] ? false : "no headless Chromium here (CHROMIUM_BIN)";
@@ -262,6 +267,93 @@ void it("rule: a comment that arrives takes no focus and moves no line under the
     await cat.reply("2", "t-1", "Rice is out.");
     await hers.shows("Cat: Fish?\nOr rice?New", "Cat: Rice is out.New");
     assert.deepEqual(await hers.box(), { hint: "Reply", words: "Ri", focused: true });
+  } finally {
+    await close();
+  }
+});
+
+const button = (ref: string, words: string) => insert(ref, { type: "button", text: true, value: { action: ref, sends: [], look: "primary" } }, { "": words });
+/** Ann on a surface with a line and two buttons. */
+async function pressing() {
+  const session = await running.session(ann);
+  const exo = await clientOf(server, exoOf(session), session);
+  assert.ok((await exo.act(insert("lunch", plain, { "": "Lunch" }), button("go", "Work it out"), button("book", "Book it"))).ok);
+  /** Each press kept for Exo: its button, and the finished changes it was told with. */
+  const kept = () => storedTurns(server.dataDir, session).map((words) => [(JSON.parse(PRESS.exec(words)?.[1] ?? "{}") as { button?: string }).button, changesIn(words).map(({ ref }) => ref)]);
+  return {
+    ...(await onScreens(session, exo, false)), kept,
+    keptAll: async (count: number) => {
+      for (const end = Date.now() + 5000; kept().length < count && Date.now() < end;) await sleep(20);
+      assert.equal(kept().length, count, JSON.stringify(kept()));
+    },
+  };
+}
+
+void it("roam-page-turns#acceptance-press: presses made while the answer to one is out are each sent once, in order, and what was finished before is told once", { skip }, async () => {
+  const { hers, kept, keptAll, close } = await pressing();
+  try {
+    await hers.holdAnswers();
+    await hers.clickLine("lunch");
+    await hers.type("Fish: ");
+    await hers.pressBlock("go");
+    await hers.answered();
+    await hers.pressBlock("go");
+    await hers.pressBlock("book");
+    assert.deepEqual(kept(), [["go", ["lunch"]]], "the first is out");
+    await hers.letAnswers();
+    await keptAll(3);
+    assert.deepEqual(kept(), [["go", ["lunch"]], ["go", []], ["book", []]]);
+    await hers.wait(`!document.querySelector(".foot .status")`);
+    assert.equal(kept().length, 3);
+  } finally {
+    await close();
+  }
+});
+
+void it("shared-page#acceptance-pause: Pause pressed while a press is out pauses Exo, and Resume right after it, with both out, is what holds", { skip }, async () => {
+  const { hers, close } = await pressing();
+  const says = (words: string) => hers.wait(`document.querySelector(".exo-bar [role=status]")?.textContent.startsWith(${JSON.stringify(words)})`);
+  try {
+    await hers.holdAnswers();
+    await hers.pressBlock("go");
+    await hers.answered();
+    await hers.click("Pause Exo");
+    await says("Exo is paused.");
+    await hers.click("Resume Exo");
+    await hers.letAnswers();
+    await hers.waitFor("Pause Exo");
+  } finally {
+    await close();
+  }
+});
+
+void it("roam-page-turns#acceptance-denied: of two presses out at once the refused one says so, still after the other went well, until a later press does", { skip }, async () => {
+  const { hers, exo, keptAll, close } = await pressing();
+  const why = "This button is no longer on the surface. Nothing was sent.";
+  const said = () => hers.browser.evaluate<string | undefined>(`document.querySelector("[role=alert]")?.textContent`);
+  /** As if that long had gone by. */
+  const later = (ms: number) => hers.browser.evaluate(`Date.now = ((now) => () => now() + ${String(ms)})(Date.now)`);
+  try {
+    await hers.holdAnswers();
+    await hers.pressBlock("go");
+    await hers.answered();
+    await hers.pressBlock("go");
+    await hers.pressBlock("book");
+    assert.ok((await exo.act({ do: "remove", ref: "go" })).ok);
+    await hers.letAnswers(true);
+    await hers.answered();
+    await hers.letAnswers(true);
+    await hers.wait(`document.querySelector("[role=alert]")?.textContent === ${JSON.stringify(why)}`);
+    await hers.answered();
+    await later(6000); // A reason stands for at least 5 s, whatever goes well after it.
+    await hers.letAnswers();
+    await keptAll(2);
+    await hers.wait(`!document.querySelector(".status [role=status]")`);
+    assert.equal(await said(), why);
+    await later(6000);
+    await hers.pressBlock("book");
+    await keptAll(3);
+    await hers.wait(`!document.querySelector("[role=alert]")`);
   } finally {
     await close();
   }

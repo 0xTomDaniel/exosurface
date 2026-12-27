@@ -25,11 +25,11 @@ function useLate(out: boolean): boolean {
 
 /** How long a reason stands at least, so that it can be read. */
 const READ_MS = 5_000;
-/** Why an act of the person's was not taken. Told that an act went well (undefined), it goes, unless it is too new to have been read. */
+/** Why an act of the person's was not taken. Told that an act went well (undefined), it goes, unless it is too new to have been read, or came since that act was `made`: another one's, out at the same time. */
 export function useReason() {
   const [reason, setReason] = useState<{ readonly text: string; readonly at: number }>();
-  const tell = useCallback((text: string | undefined) => {
-    setReason((was) => (text !== undefined ? { text, at: Date.now() } : was && Date.now() - was.at < READ_MS ? was : undefined));
+  const tell = useCallback((text: string | undefined, made = Infinity) => {
+    setReason((was) => (text !== undefined ? { text, at: Date.now() } : was && (was.at >= made || Date.now() - was.at < READ_MS) ? was : undefined));
   }, []);
   return [reason?.text, tell] as const;
 }
