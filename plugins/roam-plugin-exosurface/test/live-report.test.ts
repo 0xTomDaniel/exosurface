@@ -1,8 +1,9 @@
 // What the open page says of Exo while it looks at a finished change, on a real Pi Roam server with only the model scripted.
 import assert from "node:assert/strict";
 import { it } from "node:test";
-import { type Estimate, exo, openEstimate } from "../demo/estimate.ts";
+import { type Estimate, exo, notTheOwner, openEstimate, PRESS } from "../demo/estimate.ts";
 import { type Answer, wordsOf } from "../demo/scripted-model.ts";
+import { holdBack, letGo } from "../demo/surface-page.ts";
 
 const skip = process.env["CHROMIUM_BIN"] ? false : "no headless Chromium here (CHROMIUM_BIN)";
 const LOOKS = "Exo is looking at your change…";
@@ -58,6 +59,36 @@ void it("rule: a look that failed says why, until a later one is over", { skip }
   }
 });
 
+void it("rule: a refused act and one that failed are both told, the failed one still after a reload and until that button is pressed again", { skip }, async () => {
+  const [refused, failed] = ["You do not have the right to do this on this surface. Nothing was changed.", "Exo stopped before it was done with this, because something went wrong. What it had changed is still on the surface. Try again."];
+  let breaks = true;
+  const estimate = await openEstimate("light", (request): Answer => (breaks && isPress(request) ? { refuse: "the model is out of order" } : exo(request)), notTheOwner);
+  try {
+    const { browser } = estimate.page;
+    const told = (...lines: readonly string[]) => browser.wait(`JSON.stringify([...document.querySelectorAll(".foot [role=alert]")].map((one) => one.textContent)) === ${JSON.stringify(JSON.stringify(lines))}`);
+    await estimate.press();
+    await told(failed);
+    await holdBack(browser);
+    await estimate.press();
+    await estimate.role("person", "viewer");
+    await letGo(browser);
+    await told(refused, failed);
+    await browser.reload();
+    await told(failed);
+    await estimate.role("person", "editor");
+    breaks = false;
+    await estimate.press();
+    await told();
+  } finally {
+    await estimate.close();
+  }
+});
+
+/** The turn of a press; the first turn only draws the estimate. */
+function isPress({ messages }: Parameters<typeof exo>[0]): boolean {
+  const last = messages.at(-1);
+  return last !== undefined && PRESS.test(wordsOf(last));
+}
 function isLook({ messages }: Parameters<typeof exo>[0]): boolean {
   const last = messages.at(-1);
   return last !== undefined && wordsOf(last).includes("finished a change on the surface");

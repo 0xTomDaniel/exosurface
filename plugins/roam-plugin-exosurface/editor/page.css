@@ -10,6 +10,11 @@ button{font:inherit;font-size:13px;color:var(--fg);background:var(--soft);border
 button.main{background:var(--pi);border-color:var(--pi);color:var(--on);font-weight:600}
 :focus-visible{outline:2px solid var(--you);outline-offset:1px}
 .vh{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
+.status{position:sticky;bottom:0;z-index:5;background:var(--bg);border-top:1px solid var(--line);padding:8px 20px;display:flex;flex-direction:column;gap:8px;max-height:40vh;overflow:auto;font-size:13px;color:var(--dim)}
+/* Pi Roam keeps an edge below the page: no line of the surface shows in it under this one. */
+.foot .status{position:relative;pointer-events:auto;box-shadow:0 20px var(--bg)}
+.refused{display:flex;gap:6px 12px;align-items:center;flex-wrap:wrap}
+.said{flex:1 1 280px;min-width:0;white-space:pre-wrap;overflow-wrap:anywhere;color:var(--fg)}
 .sheet{max-width:900px;min-height:80vh;margin:auto;padding:28px 24px 30vh 40px;cursor:text}
 .b{position:relative;border-radius:5px;padding:2px 4px;cursor:auto}
 .b{transition:box-shadow .9s}

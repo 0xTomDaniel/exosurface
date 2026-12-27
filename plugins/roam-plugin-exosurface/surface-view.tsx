@@ -16,6 +16,7 @@ import { type LivePage, openLivePage, type SentEdit, type Wanted } from "./edito
 import { type Looking, openLooking } from "./editor/looking.ts";
 import type { NotRead } from "./editor/values.ts";
 import type { DiagramPlace } from "./editor/surface-drawing.tsx";
+import { Elsewhere, StatusLine } from "./editor/status-line.tsx";
 import { messages } from "./messages.ts";
 import { OwnPage, type OwnPlace } from "./own-page.tsx";
 import { SurfaceComments } from "./surface-comments.tsx";
@@ -92,7 +93,7 @@ function useDelivery(session: SessionId, { page, lost }: OwnPlace, document: Doc
 }
 
 export function SurfaceOf({ session }: { readonly session: SessionId }) {
-  return <OwnPage session={session}>{(place) => (place.open === false ? <NotAvailable /> : <Opened session={session} place={place} />)}</OwnPage>;
+  return <OwnPage session={session}>{(place) => (place.open === false ? <Elsewhere claim={place.claim} /> : <Opened session={session} place={place} />)}</OwnPage>;
 }
 
 function Opened({ session, place }: { readonly session: SessionId; readonly place: OwnPlace }) {
@@ -168,6 +169,7 @@ function Page({ session, place, document, acts, exo }: { readonly session: Sessi
   const [said, setSaid] = useState<string>();
   /** Why the surface cannot be read. */
   const [unread, setUnread] = useState<string>();
+  const [behind, setBehind] = useState(false);
   const letters = useRef<Letters>(null);
   const revision = useLatest(live.revision);
   const { delivery, waiting } = useDelivery(session, place, document, acts, letters, revision);
@@ -194,9 +196,17 @@ function Page({ session, place, document, acts, exo }: { readonly session: Sessi
       setSaid(whyNot(end));
     });
   });
+  const lookSaid = useRef<string>(undefined);
   const look = useLatest((finished: readonly Ref[]) => {
     const cause = uuidv7();
-    if (delivery !== undefined) void pressing.overlap(async () => { setSaid(whyNot(await delivery.deliver("look", cause, { cause, finished }))); });
+    if (delivery === undefined) return;
+    void pressing.overlap(async () => {
+      const why = whyNot(await delivery.deliver("look", cause, { cause, finished }));
+      const before = lookSaid.current;
+      lookSaid.current = why;
+      // The page looks by itself: that takes away only what a look said, not why an act of the person's was refused.
+      setSaid((was) => why ?? (was === before ? undefined : was));
+    });
   });
   const act = useLatest((id: string, edits: readonly SentEdit[], seen: number) => {
     if (delivery === undefined) return undefined;
@@ -226,6 +236,7 @@ function Page({ session, place, document, acts, exo }: { readonly session: Sessi
     queueMicrotask(() => {
       if (left) return;
       opened = openLivePage({ box, pressed: (ref) => { press.current(ref); }, wanted: setWanted, changed: (change) => { looking.current?.changed(change); }, ask: (since) => ask.current(since), act: (id, edits, seen) => act.current(id, edits, seen), newRef: uuidv7, comments,
+        behind: setBehind,
         notRead: (what) => { notRead.current(what); },
         typedEarly: (ref, until, steps) => { letters.current?.typedEarly(ref, until, steps); },
         movedIn: (ref, use) => { if (letters.current) letters.current.movedIn(ref, use); else use(); },
@@ -275,11 +286,15 @@ function Page({ session, place, document, acts, exo }: { readonly session: Sessi
     if (delivery === undefined || delivery.waiting().length === 0) return;
     void telling.current.overlap(async () => { setSaid([...(await delivery.allSettled()).values()].map(whyNot).find((why) => why !== undefined)); });
   }, [delivery, telling]);
-  const wrong = live.problem ?? unread ?? pressing.error ?? said ?? (me?.kind === "person" ? failedOf(exo, me.person) : undefined) ?? (waiting.some(({ kept }) => !kept) ? t("notKept") : undefined);
+  // A refused act is in its own answer alone, a failed one in the report alone, for as long as that lists it.
+  const wrong = [
+    live.problem ?? unread, pressing.error ?? said,
+    ...(me?.kind === "person" ? failuresOf(exo, me.person) : []),
+    waiting.some(({ kept }) => !kept) ? t("notKept") : undefined,
+  ].filter((why) => why !== undefined);
   return (
     <div className="exo-editor">
       <ExoBar {...status} waiting={waits} t={t} onPause={mayType ? pause : undefined} />
-      {wrong !== undefined && <ErrorLine text={wrong} />}
       <div ref={setBox} className="sheet" />
       <SurfaceComments session={session} place={place} places={comments} causes={exo.causes} post={acts.plain.comment} takeAlong={() => looking.current?.takeAlong() ?? []} notTold={notTold}
         saved={async () => {
@@ -292,8 +307,11 @@ function Page({ session, place, document, acts, exo }: { readonly session: Sessi
       <KeptLetters session={session} page={place.page} older={place.lost}>
         <GiveLetters into={letters} acts={delivery} />
         {page && wanted.flatMap(({ ref, slots, again }) => slots.map((slot) => <OpenText key={`${ref} ${slot} ${String(again)}`} on={page} block={ref} slot={slot} />))}
+        <div className="foot">
+          <ExoCircle exo={exo} t={t} />
+          <StatusLine waits={waiting.some(({ kind }) => kind !== "look")} behind={behind} wrong={wrong} />
+        </div>
       </KeptLetters>
-      <ExoCircle exo={exo} t={t} />
     </div>
   );
 }
@@ -311,6 +329,6 @@ function whyNot(end: Settled): string | undefined {
   return (end.answer as { readonly say?: string }).say;
 }
 
-/** Why the newest failed act of `person` came to nothing. A look that failed is the status line's to say. */
-const failedOf = ({ causes }: Report, person: string): string | undefined =>
-  causes.flatMap(({ author, kind, state }) => (kind !== "edit" && author.kind === "person" && author.person === person && typeof state !== "string" ? [state.say] : [])).at(-1);
+/** Why the failed acts of `person` came to nothing, the newest first. A look that failed is the status line's to say. */
+const failuresOf = ({ causes }: Report, person: string): readonly string[] =>
+  causes.flatMap(({ author, kind, state }) => (kind !== "edit" && author.kind === "person" && author.person === person && typeof state !== "string" ? [state.say] : [])).reverse();

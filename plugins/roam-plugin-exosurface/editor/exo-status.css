@@ -5,7 +5,9 @@
 .exo-bar .dot{width:9px;height:9px;border-radius:50%;background:var(--line);flex:none}
 .exo-bar .dot.on,.exo-bar .dot.busy{background:var(--pi)}
 .exo-bar .dot.busy{animation:exo-dot 1s infinite alternate}
-.exo-circle{position:sticky;bottom:20px;z-index:17;display:flex;justify-content:center;pointer-events:none}
+/* The circle, and under it what is not saved (status-line.tsx). Empty, it takes no clicks from the surface. */
+.foot{position:sticky;bottom:0;z-index:17;pointer-events:none}
+.exo-circle{display:flex;justify-content:center;padding-bottom:20px}
 .exo-circle span{width:46px;height:46px;display:grid;place-items:center;border-radius:50%;background:var(--pi);color:var(--on);font-size:15px;font-weight:700;position:relative;box-shadow:0 0 0 5px var(--bg),0 4px 34px 24px var(--sh)}
 .exo-circle span::after{content:"";position:absolute;inset:0;border-radius:50%}
 .exo-circle .busy::after{animation:exo-circle 1.1s ease-in-out infinite alternate}
