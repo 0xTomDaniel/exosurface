@@ -3,7 +3,7 @@
 // or an answer outside the surface and its one correction (`final-retry`);
 // or how the page runs and looks in Pi Roam in light and in dark (`runtime`). Each prints what it saw and checks it: any failed check exits non-zero.
 import assert from "node:assert/strict";
-import { type Estimate, openEstimate, PRESS } from "./estimate.ts";
+import { actIn, type Estimate, openEstimate, PRESS } from "./estimate.ts";
 import { limited, runDemo } from "./limits.ts";
 import { onSurface, outside, told, watchWords } from "./outside.ts";
 import { wordsOf } from "./scripted-model.ts";
@@ -33,7 +33,7 @@ async function press(): Promise<void> {
     assert.deepEqual(JSON.parse(PRESS.exec(words)?.[1] ?? "null"), {
       button: "go", label: "Work it out", action: "work_out", values: { quantity: "6", price: "7" },
     });
-    assert.ok(!JSON.stringify(estimate.model.requests).includes("not for this button"), "the third field is not sent");
+    assert.ok(!actIn(words).includes("not for this button"), "the third field is not sent as the press");
     await estimate.total("42");
     const same = await limited("the mark on the open page", () => browser.evaluate("window.sameDocument"), estimate.page);
     assert.equal(same, true, "the page was not reloaded");

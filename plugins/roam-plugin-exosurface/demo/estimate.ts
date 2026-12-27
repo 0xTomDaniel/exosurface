@@ -23,7 +23,7 @@ import { SignIns } from "@earendil-works/pi-roam/v1/server/sign-in";
 import { AgentConversation, AgentKind, SessionWorkspace } from "@earendil-works/pi-roam/v1/sessions";
 import type { ConversationView } from "@earendil-works/pi-roam/v1/web";
 import { Browser, DESKTOP, type OpenedPage, type PagePerson, type TestServer, openPage, owner, targetPath, within } from "@earendil-works/pi-roam/v1/testing";
-import { SurfaceActs } from "../contract.ts";
+import { SurfaceDocument } from "../document-contract.ts";
 import { surfacesPlugin } from "../plugin.ts";
 import { closing, limited } from "./limits.ts";
 import { PLUGIN_FOLDER } from "./plugin-folder.ts";
@@ -32,7 +32,7 @@ import { type Answer, type ModelRequest, type Script, type ScriptedModel, script
 /** What code called at Pi Roam's server or from a client gets. */
 type RoamCtx = Parameters<Parameters<OpenedPage["server"]["host"]["root"]>[0]>[0];
 
-const TOOLS = "exosurface__surfaces__tools";
+export const TOOLS = "exosurface__surfaces__tools";
 
 const input = (ref: string, label: string) => ({ ref, type: "input", value: { holds: "words" }, words: { "": label, value: "" } });
 const BUTTON = "Work it out";
@@ -52,12 +52,14 @@ interface PressRead {
   readonly values: Readonly<Record<string, unknown>>;
 }
 export const PRESS = /<surface-press>(.*?)<\/surface-press>/s;
+/** The act itself in the words Exo got for it, without the section and the index that go with it. */
+export const actIn = (words: string): string => words.replace(/<surface-start>.*?<\/surface-start>/s, "");
 
 /** Exo writes `total` on the surface. */
 export function drawTotal(total: string): Answer {
   return {
-    run: `const { revision, blocks } = await tools.${TOOLS}__read({});
-const old = blocks.find(({ ref }) => ref === "total").words[""];
+    run: `const { revision, section } = await tools.${TOOLS}__read({ ref: "total" });
+const old = section.blocks.find(({ ref }) => ref === "total").words[""];
 return await tools.${TOOLS}__change({ revision, edits: [{ ref: "total", old, new: "Total: ${total}" }] });`,
   };
 }
@@ -344,7 +346,11 @@ export async function openEstimate(colorScheme: "light" | "dark" = "light", scri
         );
       }),
       shown: () => wait("the total's words", () => opened.browser.evaluate<string>("person.total()")),
-      saved: () => wait("the saved blocks", () => asPerson(async (ctx) => (await (await ctx.get(SurfaceActs, { session })).read(ctx)).blocks)),
+      saved: () => wait("the saved blocks", () => asPerson(async (ctx) => {
+        const now = await (await ctx.get(SurfaceDocument, { session })).read(ctx);
+        if (!now.ok) throw new Error(now.reason);
+        return now.blocks;
+      })),
       refusals: () => wait("the page's refusals", () => opened.browser.evaluate("window.refusals")),
       press: () => wait("the button to press", () => pressAt(opened.browser)),
       total: (shown) => wait(`the total ${shown}`, () =>
