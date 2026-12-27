@@ -6,7 +6,7 @@ import { setTimeout as sleep } from "node:timers/promises";
 import { BACKGROUND_CONTEXT as context } from "@earendil-works/pi-roam/v1";
 import { owner, type TestServer } from "@earendil-works/pi-roam/v1/testing";
 import { SurfaceActs } from "../contract.ts";
-import { startSession, turnsOf } from "../demo/estimate.ts";
+import { actIn, startSession, turnsOf } from "../demo/estimate.ts";
 import { type ScriptedModel, scriptedModel } from "../demo/scripted-model.ts";
 import { Asking } from "./asking-server.ts";
 import { insert, plain, table } from "./every-kind.ts";
@@ -33,6 +33,7 @@ const INDEX = [
 ];
 
 interface Start {
+  readonly answer: string;
   readonly revision: number;
   readonly sections: readonly { readonly ref: string | null; readonly path: readonly string[]; readonly blocks: readonly { readonly ref: string; readonly words: Record<string, string> }[]; readonly keep: readonly object[] }[];
   readonly index: readonly object[];
@@ -87,6 +88,8 @@ void it("a press in Budget starts with all of Budget, its Keep rules and the ind
     assert.deepEqual([budget?.ref, budget?.path, budget?.keep], ["budget", ["Budget"], [{ ref: "limit", keep: "words", by: "person" }]]);
     assert.deepEqual(budget?.blocks[2], { ref: "costs-1", type: "item", value: { fields: { cost: { number: 1200, unit: "$", as: "$1,200" } } }, parent: "costs", words: { "": "Flights", "cell:who": "Ann" } });
     assert.match(words, /▸ Check the costs/);
+    assert.match(start.answer, /sees only the surface.*end the turn without any words/, "told where to answer, before it has answered elsewhere");
+    assert.doesNotMatch(actIn(words), /sees only the surface/, "never as the person's own words");
     assert.doesNotMatch(words, /Belem|Lisbon/);
 
     // Sent again after Budget changed: the act is the one kept, and starts no second turn.

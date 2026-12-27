@@ -13,6 +13,8 @@ export type SentComment = Readonly<{
   /** It begins its thread. */
   first: boolean;
   text: string;
+  /** What the person finished before it, which goes along. */
+  finished?: readonly string[];
 }>;
 export type Unsent = Readonly<{
   /** The words being written, by `draftKey`. */

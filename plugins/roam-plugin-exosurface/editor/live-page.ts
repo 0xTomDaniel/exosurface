@@ -4,6 +4,9 @@ import type { TextAnchor } from "@earendil-works/pi-roam/v1";
 import { Ahead, EarlyLine, secondPart, type Step } from "./ahead.ts";
 import type { BlockBody, Ref } from "./blocks.ts";
 import type { CommentPlaces } from "./comment-places.ts";
+import type { Change, Lines } from "./finished-changes.ts";
+import { saidOf } from "./looking.ts";
+import { steady } from "./steady.ts";
 import { type Live, type News, SurfaceCopy } from "./surface-copy.ts";
 import { type DrawingOptions, openDrawing, type SurfaceDrawing } from "./surface-drawing.tsx";
 import type { SurfaceBlock } from "./surface-page.ts";
@@ -38,6 +41,8 @@ export interface LivePageOptions {
   readonly diagram: NonNullable<DrawingOptions["diagram"]>;
   /** The blocks near the screen, and the one the person is in. */
   readonly wanted: (blocks: readonly Wanted[]) => void;
+  /** The person changed something. */
+  readonly changed: (change: Omit<Change, "at">) => void;
   /**
    * What changed after `since`; from 0 the whole surface. Undefined: not to be had now, and the page asks again. Null: refused,
    * which the host tells the person, and the page asks no more until the server tells it something. It never fails.
@@ -62,6 +67,8 @@ export interface LivePageOptions {
   readonly newRef: () => Ref;
 }
 export interface LivePage {
+  /** The surface as the page holds it now. */
+  readonly lines: Lines;
   /** What the server tells now. */
   follow(live: Live): void;
   /** Whether this person may type on this page. */
@@ -88,7 +95,7 @@ const startIn = (line: HTMLElement, { startContainer, startOffset }: Range) => {
   return before.toString().length;
 };
 
-export function openLivePage({ box, pressed, diagram, wanted, ask, behind, act, notRead, typedEarly, movedIn, newRef, comments }: LivePageOptions): LivePage {
+export function openLivePage({ box, pressed, diagram, wanted, changed, ask, behind, act, notRead, typedEarly, movedIn, newRef, comments }: LivePageOptions): LivePage {
   const copy = new SurfaceCopy();
   const texts = new Map<string, OpenText>();
   const typings = new Map<string, Typing>();
@@ -118,6 +125,25 @@ export function openLivePage({ box, pressed, diagram, wanted, ask, behind, act, 
   let told = "";
 
   const words = (ref: Ref, slot: string) => typings.get(keyOf(ref, slot))?.words() ?? (slot === "" ? early.get(ref)?.line.now() : undefined) ?? texts.get(keyOf(ref, slot))?.now() ?? copy.words(ref, slot);
+  // Not `words`: while a word is composed that gives what stands in the line, before its text has it.
+  const lines: Lines = {
+    said: (ref) => {
+      const block = shown.find((one) => one.ref === ref);
+      if (block === undefined) return null;
+      const slots = copy.block(ref)?.slots ?? (block.text ? [""] : []);
+      return saidOf({ ...block, value: { ...block.value }, slots }, (slot) => (slot === "" ? early.get(ref)?.line.now() : undefined) ?? texts.get(keyOf(ref, slot))?.now() ?? copy.words(ref, slot));
+    },
+    order: () => shown.map(({ ref }) => ref),
+  };
+  /** Does what the person did to these blocks, and tells it as a change of theirs. */
+  const byPerson = <T>(refs: readonly Ref[], does: () => T, typing = false): T => {
+    const [before, order] = [new Map(refs.map((ref) => [ref, lines.said(ref)])), lines.order()];
+    const result = does();
+    changed({ refs, before: { said: (ref) => before.get(ref) ?? null, order: () => order }, after: lines, typing });
+    return result;
+  };
+  const refsOf = (edits: readonly (Edit | ValueEdit)[]) =>
+    edits.flatMap((edit) => (edit.do === "insert" ? [edit.block.ref] : edit.do === "split" ? [edit.ref, edit.made] : edit.do === "join" ? [edit.ref, edit.into] : [edit.ref]));
   const drawField = (ref: Ref) => {
     const field = fields.get(ref);
     if (!field) return;
@@ -144,7 +170,11 @@ export function openLivePage({ box, pressed, diagram, wanted, ask, behind, act, 
     // What stands there may be older than the text.
     if (line) drawing.reworded(ref, "");
     else drawField(ref);
-    typings.set(key, typeIn(place, text, () => { redraw(ref, slot); }, copy.block(ref)?.value["long"] === true));
+    const own: SharedText = {
+      now: () => text.now(),
+      edit: (from, to, typed) => { byPerson([ref], () => { text.edit(from, to, typed); }, true); },
+    };
+    typings.set(key, typeIn(place, own, () => { redraw(ref, slot); }, copy.block(ref)?.value["long"] === true));
   };
   /** Draws in the lines: after the letters that stand there and were not told of yet are taken in. */
   const draws = (draw: () => void) => {
@@ -190,6 +220,7 @@ export function openLivePage({ box, pressed, diagram, wanted, ask, behind, act, 
       allow();
     },
   });
+  const scroller = scrollerOf(box);
   // The page scrolls inside the host's own scroller, and a margin counts only from there.
   const sight = new IntersectionObserver((seen) => {
     for (const { target, isIntersecting } of seen) {
@@ -198,7 +229,7 @@ export function openLivePage({ box, pressed, diagram, wanted, ask, behind, act, 
       else near.delete(ref);
     }
     tellWanted();
-  }, { root: scrollerOf(box), rootMargin: "100% 0px" });
+  }, { root: scroller, rootMargin: "100% 0px" });
   const tellWanted = () => {
     const inIt = lineIn();
     const now = copy.blocks.flatMap(({ ref }): Wanted[] => {
@@ -322,7 +353,13 @@ export function openLivePage({ box, pressed, diagram, wanted, ask, behind, act, 
     if (block === undefined || closed()) return;
     const edits = valueEdits(block, said);
     if (typeof edits === "string") notRead(edits);
-    else if (edits.length > 0) did(edits);
+    else if (edits.length > 0) {
+      byPerson([ref], () => {
+        did(edits);
+        show();
+      });
+      return;
+    }
     show();
   };
   const putCaret = (ref: Ref, at: number) => {
@@ -337,39 +374,43 @@ export function openLivePage({ box, pressed, diagram, wanted, ask, behind, act, 
     const blocks = draft === undefined ? shown : [...shown, draftBlock(draft)];
     const done = write({ blocks, words }, selection, what, newRef);
     if (done === null) return false;
-    // The draft is in no document.
-    const edits = done.edits.filter((edit) => edit.do !== "remove" || edit.ref !== draft);
-    const [first] = edits;
-    const line = first?.do === "split" ? early.get(first.ref)?.line : undefined;
-    if (first?.do === "split" && line) {
-      // The document has not got all its words yet, and no mark in them: its second part is typed out here and put in a new line.
-      const block = blocks.find(({ ref }) => ref === first.ref);
-      if (block === undefined) return false;
-      const siblings = blocks.filter(({ parent }) => parent === block.parent);
-      const before = siblings[siblings.indexOf(block) + 1]?.ref ?? null;
-      const all = line.now();
-      if (!did([{ do: "insert", block: { ...secondPart(block), ref: first.made }, words: { "": all.slice(first.at) }, parent: block.parent, before }])) return false;
-      line.edit(first.at, all.length, "");
-      redraw(first.ref, "");
-    } else if (first?.do === "text" && early.has(first.ref)) {
-      // The document has not got all its words yet: this line is typed here, and only the others are the act.
-      if (!did(edits.slice(1))) return false;
-      const { from, to, words: put } = editOf(first.old, first.new);
-      early.get(first.ref)?.line.edit(from, to, put);
-      redraw(first.ref, "");
-    } else if (edits.length > 0) {
-      const last = draft;
-      if (edits.length < done.edits.length) draft = undefined;
-      if (!did(edits)) {
-        draft = last;
-        return false;
+    const isDone = byPerson(refsOf(done.edits), () => {
+      // The draft is in no document.
+      const edits = done.edits.filter((edit) => edit.do !== "remove" || edit.ref !== draft);
+      const [first] = edits;
+      const line = first?.do === "split" ? early.get(first.ref)?.line : undefined;
+      if (first?.do === "split" && line) {
+        // The document has not got all its words yet, and no mark in them: its second part is typed out here and put in a new line.
+        const block = blocks.find(({ ref }) => ref === first.ref);
+        if (block === undefined) return false;
+        const siblings = blocks.filter(({ parent }) => parent === block.parent);
+        const before = siblings[siblings.indexOf(block) + 1]?.ref ?? null;
+        const all = line.now();
+        if (!did([{ do: "insert", block: { ...secondPart(block), ref: first.made }, words: { "": all.slice(first.at) }, parent: block.parent, before }])) return false;
+        line.edit(first.at, all.length, "");
+        redraw(first.ref, "");
+      } else if (first?.do === "text" && early.has(first.ref)) {
+        // The document has not got all its words yet: this line is typed here, and only the others are the act.
+        if (!did(edits.slice(1))) return false;
+        const { from, to, words: put } = editOf(first.old, first.new);
+        early.get(first.ref)?.line.edit(from, to, put);
+        redraw(first.ref, "");
+      } else if (edits.length > 0) {
+        const last = draft;
+        if (edits.length < done.edits.length) draft = undefined;
+        if (!did(edits)) {
+          draft = last;
+          return false;
+        }
+        if (draft !== last && last !== undefined) {
+          early.delete(last);
+          part(keyOf(last, ""));
+        }
       }
-      if (draft !== last && last !== undefined) {
-        early.delete(last);
-        part(keyOf(last, ""));
-      }
-    }
-    show();
+      show();
+      return true;
+    });
+    if (!isDone) return false;
     if (done.caret.part === "words") putCaret(done.caret.ref, done.caret.at);
     else drawing.frames.get(done.caret.ref)?.p?.when.focus();
     return true;
@@ -538,7 +579,7 @@ export function openLivePage({ box, pressed, diagram, wanted, ask, behind, act, 
         behind(false);
         copy.take(news, since === 0 ? undefined : since);
         known = true;
-        show();
+        steady(box, scroller, show);
       }
     } finally {
       asking = false;
@@ -546,6 +587,7 @@ export function openLivePage({ box, pressed, diagram, wanted, ask, behind, act, 
   };
 
   return {
+    lines,
     follow(now) {
       live = now;
       void catchUp();

@@ -8,6 +8,7 @@ import { SurfaceView } from "./contract.ts";
 import { SurfaceTextsKind } from "./document-contract.ts";
 import { messages, pageTexts } from "./messages.ts";
 import "./editor/page.css";
+import "./editor/exo-status.css";
 import { SurfaceOf } from "./surface-view.tsx";
 
 const HOST_COLOURS = `.exo-canvas{

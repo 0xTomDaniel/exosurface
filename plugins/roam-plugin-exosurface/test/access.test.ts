@@ -15,7 +15,7 @@ import {
 } from "@earendil-works/pi-roam/v1";
 import { AgentKind, SessionWorkspace } from "@earendil-works/pi-roam/v1/sessions";
 import { builtInPlugin, type KindServer, kindServer, type PagePerson, pluginFacet, within } from "@earendil-works/pi-roam/v1/testing";
-import { SurfaceActs, SurfacePlace } from "../contract.ts";
+import { SurfaceActs, SurfacePlace, SurfaceReport } from "../contract.ts";
 import { surfacesPlugin } from "../plugin.ts";
 import facet from "../server.ts";
 
@@ -86,7 +86,11 @@ void it("refuses a press once the right is taken away, and puts out who may no l
   assert.equal(await ends(held, "as editor"), "pressed");
   await withRole(vic, "viewer");
   assert.equal(await ends(held, "as viewer"), "refused");
+  const report = await held.ctx.get(SurfaceReport, { session });
+  assert.equal((await until(report.exo, ({ causes }) => causes.length > 0, within("the report", held.ctx))).causes.at(-1)?.author.kind, "person");
   await withRole(vic, "none");
+  await until(report.state, ({ kind: state }) => state === "failed", within("the report's end", held.ctx));
+  await assert.rejects(held.ctx.get(SurfaceReport, { session }), /no access/);
   await until(held.surface.state, ({ kind: state }) => state === "failed", within("the reader put out", held.ctx));
   await assert.rejects(onSurface(vic), /no access/);
 });
@@ -95,12 +99,13 @@ void it("lets someone who may only read see that Exo is paused, and not pause or
   const [ed, vera] = [await onSurface(await kind.person("Ed", session)), await kind.person("Vera", session)];
   await withRole(vera, "viewer");
   const viewer = await onSurface(vera);
+  const [seen, own] = [await viewer.ctx.get(SurfaceReport, { session }), await ed.ctx.get(SurfaceReport, { session })];
   for (const paused of [true, false]) {
     assert.deepEqual(await ed.surface.pause({ page: "a page", paused }, ed.ctx), { ok: true });
-    await until(viewer.surface.paused, (now) => now === paused, within("the reader to see it", viewer.ctx));
+    await until(seen.exo, (now) => now.paused === paused, within("the reader to see it", viewer.ctx));
     const told = await viewer.surface.pause({ page: "a page", paused: !paused }, viewer.ctx);
     assert.deepEqual([told.ok, !told.ok && told.again], [false, false]);
-    assert.equal(ed.surface.paused.value, paused);
+    assert.equal(own.exo.value.paused, paused);
   }
 });
 
@@ -144,7 +149,7 @@ void it("says why to the author of a press that was kept and then dropped, when 
     rows.close();
   }
   await role("editor");
-  assert.deepEqual(await surface.press({ cause: "kept", ref: "go", page: "a page" }, ctx), { ok: false, again: false, say: "You no longer have the right to do this on this surface. Exo was not asked." });
+  assert.deepEqual(await surface.press({ cause: "kept", ref: "go", page: "a page" }, ctx), { ok: false, again: false, say: "Exo did not get this: you no longer have the right to change this surface. Ask someone who manages it for that right, then try again." });
 });
 
 void it("never says no while there is no answer, so that the page sends the same press again", async () => {

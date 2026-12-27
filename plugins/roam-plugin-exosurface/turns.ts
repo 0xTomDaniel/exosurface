@@ -49,6 +49,8 @@ export const UNDELIVERED = { undelivered: queries(Ended, { ofSession: obj({ sess
 export function turnsOf(self: Pick<StoreSelf, "table" | "queries">) {
   const rows = self.table(Turns);
   const replies = self.table(Replies);
+  const isReplied = async (tx: Tx, session: SessionId, round: number, { kind, thread }: OpenAct): Promise<boolean> =>
+    kind === "comment" && thread !== undefined && (await tx.get(replies, { session, round, thread })) !== undefined;
   /**
    * The acts of a round that have no answer yet, null when all have one: a reply in its thread answers a comment, and nothing else. All of a round's
    * acts came before Exo began on it, so one reply answers every comment in that thread. One without a row is open, unnamed.
@@ -58,8 +60,7 @@ export function turnsOf(self: Pick<StoreSelf, "table" | "queries">) {
     let isAnswered = true;
     for (const cause of causes) {
       const act = await actOf(cause);
-      const isReplied = act?.kind === "comment" && act.thread !== undefined && (await tx.get(replies, { session, round, thread: act.thread })) !== undefined;
-      if (isReplied) continue;
+      if (act !== undefined && (await isReplied(tx, session, round, act))) continue;
       isAnswered = false;
       if (act !== undefined) open.push(act);
     }
@@ -87,6 +88,11 @@ export function turnsOf(self: Pick<StoreSelf, "table" | "queries">) {
       if (open === null) return null;
       tx.put(rows, { session, round, answered: false, causes, text });
       return open;
+    },
+    /** What `round` left `act` with: a reply in its thread, words that are not on the surface, or neither. */
+    answerTo: async (tx: Tx, session: SessionId, round: number, act: OpenAct): Promise<"reply" | "words" | undefined> => {
+      if (await isReplied(tx, session, round, act)) return "reply";
+      return (await tx.get(rows, { session, round }))?.answered === false ? "words" : undefined;
     },
     /** Deletes every row of a session that is removed for good. Again, or with nothing there, it changes nothing. */
     forget: (tx: Tx, session: SessionId): void => {

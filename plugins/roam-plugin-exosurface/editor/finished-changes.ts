@@ -56,6 +56,8 @@ const CUT = 15_000;
 /** Asked again after this long: with a menu, a drag or a word open; with a look on its way. */
 const BUSY = 1500;
 const LOOKING = 4000;
+/** What a block said that an act was to tell and did not: unlike anything it says now. */
+const NOT_TOLD: Said = { kind: "not told", words: "?" };
 /** A sentence that goes on. */
 const OPEN = /([\s,:;(\u2013\u2014-]|\b(a|an|the|and|or|but|to|of|for|with|in|on|at|from|by|is|are|that|if|when|because|my|your|our))$/i;
 /** The start of a request. */
@@ -66,8 +68,6 @@ export class FinishedChanges {
   readonly #before = new Map<Ref, Said | null>();
   readonly #moved = new Set<Ref>();
   readonly #cleared = new Set<Ref>();
-  /** Emptied and still there: held, as removing it is named and leaving it empty is not. */
-  readonly #emptied = new Set<Ref>();
   /** The reading order with the changed blocks that are gone, where they stood. */
   #order: readonly Ref[] = [];
   #due: Time | null = null;
@@ -82,7 +82,7 @@ export class FinishedChanges {
 
   /** The surface waits for the person to finish. */
   get waiting(): boolean {
-    return this.#before.size > this.#emptied.size || this.#moved.size > 0;
+    return this.#before.size > 0 || this.#moved.size > 0;
   }
 
   changed({ at, refs, before, after, typing = false, moved, cleared = false }: Change): void {
@@ -91,7 +91,6 @@ export class FinishedChanges {
     if (changed.some((ref) => !this.#before.has(ref))) this.#order = this.#withGone(before.order());
     for (const ref of changed) {
       if (!this.#before.has(ref)) this.#before.set(ref, before.said(ref));
-      this.#emptied.delete(ref);
       if (cleared) this.#cleared.add(ref);
     }
     if (moved !== undefined) this.#moved.add(moved);
@@ -119,7 +118,6 @@ export class FinishedChanges {
     this.#before.clear();
     this.#moved.clear();
     this.#cleared.clear();
-    this.#emptied.clear();
     this.#due = null;
   }
 
@@ -128,16 +126,15 @@ export class FinishedChanges {
     if (this.#due === null || at < this.#due) return null;
     const until = this.#notBefore(at, here);
     this.#due = until;
-    if (until !== null) return null;
+    return until === null ? this.takeAlong(now, here) : null;
+  }
+
+  /** What is finished now, without waiting: for an act that Exo hears of anyway, so that no look is asked for it later. */
+  takeAlong(now: Lines, here: Here): readonly Ref[] {
     const named = new Set<Ref>();
     for (const [ref, before] of this.#before) {
       if (!this.#cleared.has(ref) && isOpen(ref, here)) continue;
-      const after = now.said(ref);
-      if (after?.words === "" && before && before.words !== "") {
-        this.#emptied.add(ref);
-        continue;
-      }
-      if (!sameSaid(before, after)) named.add(ref);
+      if (!sameSaid(before, now.said(ref))) named.add(ref);
       this.#settle(ref);
     }
     for (const ref of this.#moved) {
@@ -146,6 +143,15 @@ export class FinishedChanges {
       this.#moved.delete(ref);
     }
     return named.size === 0 ? [] : this.#withGone(now.order(), named).filter((ref) => named.has(ref));
+  }
+
+  /** The act that took these along did not reach Exo: they go with the next look. */
+  notTold(at: Time, refs: readonly Ref[], now: Lines): void {
+    if (this.#paused || refs.length === 0) return;
+    const order = this.#withGone(now.order());
+    this.#order = [...order, ...refs.filter((ref) => !order.includes(ref))];
+    for (const ref of refs) this.#before.set(ref, NOT_TOLD);
+    this.#wait(at, false);
   }
 
   #wait(at: Time, typing: boolean): void {
@@ -166,7 +172,6 @@ export class FinishedChanges {
   #settle(ref: Ref): void {
     this.#before.delete(ref);
     this.#cleared.delete(ref);
-    this.#emptied.delete(ref);
   }
 
   /** `order` with each changed block that is not in it, or each of `wanted`, behind the one it stood behind. */
