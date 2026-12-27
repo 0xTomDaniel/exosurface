@@ -1,0 +1,131 @@
+// When the open page asks for Exo's look, and what it says of it, in real browsers on a real Pi Roam server.
+import assert from "node:assert/strict";
+import { it } from "node:test";
+import { setTimeout as sleep } from "node:timers/promises";
+import { changesIn } from "../demo/itinerary.ts";
+import { openSurface } from "../demo/surface-page.ts";
+import type { InputBlock } from "../editor/blocks.ts";
+import { insert, plain } from "./every-kind.ts";
+import { storedTurns } from "./stored.ts";
+
+const skip = process.env["CHROMIUM_BIN"] ? false : "no headless Chromium here (CHROMIUM_BIN)";
+const line = (ref: string, words: string, before: string | null = null) => insert(ref, plain, { "": words }, null, before);
+type Surface = Awaited<ReturnType<typeof openSurface>>;
+type Hands = Pick<Surface, "browser">;
+
+/** What the status line says, within 20 s; an error on the page ends it at once, by its own words. */
+async function says({ browser }: Hands, words: string): Promise<void> {
+  for (const end = Date.now() + 20_000; ;) {
+    const now = await browser.evaluate<string | undefined>(`document.querySelector(".exo-bar [role=status]")?.textContent`);
+    assert.deepEqual(browser.errors, [], "errors on the page");
+    if (now === words) return;
+    if (Date.now() > end) assert.fail(`the status line says ${JSON.stringify(now)}, not ${JSON.stringify(words)}`);
+    await sleep(50);
+  }
+}
+const press = ({ browser }: Hands, words: string) => browser.evaluate(`[...document.querySelectorAll(".exo-bar button")].find((one) => one.textContent === ${JSON.stringify(words)}).click()`);
+/** The blocks each act kept for Exo tells as changed. */
+const asked = ({ page, session }: Surface) => storedTurns(page.server.dataDir, session).map((words) => changesIn(words).map(({ ref }) => ref));
+async function untilAsked(surface: Surface, count: number): Promise<void> {
+  for (const end = Date.now() + 20_000; asked(surface).length < count;) {
+    assert.deepEqual(surface.errors(), [], "errors on the page or the server");
+    if (Date.now() > end) assert.fail(`${String(count)} acts kept for Exo within 20 s; the page shows: ${await surface.words()}`);
+    await sleep(50);
+  }
+}
+// Longer than the pause after a changed line is left (2.5 s).
+const LEFT = 3500;
+
+void it("shared-page#acceptance-pause: one person pauses Exo for both; what is changed meanwhile is asked neither then nor on resuming", { skip }, async () => {
+  const surface = await openSurface([line("b1", "pack"), line("b2", "book")]);
+  try {
+    const bob = await surface.another("Bob");
+    await says(surface, "Exo can edit this surface.");
+    await press(bob, "Pause Exo");
+    await Promise.all([surface, bob].map((one) => says(one, "Exo is paused. It still answers when you write @Exo.")));
+    await surface.putCaret("b1");
+    await surface.typeEach(" bags");
+    await surface.putCaret("b2");
+    await bob.says("b1", "pack bags");
+    await sleep(LEFT);
+    assert.deepEqual(asked(surface), []);
+
+    await press(surface, "Resume Exo");
+    await Promise.all([surface, bob].map((one) => says(one, "Exo can edit this surface.")));
+    await sleep(LEFT);
+    assert.deepEqual(asked(surface), []);
+    await surface.typeEach(" hotel");
+    await surface.putCaret("b1");
+    await untilAsked(surface, 1);
+    assert.deepEqual(asked(surface), [["b2"]]);
+    assert.deepEqual(surface.errors(), []);
+  } finally {
+    await surface.close();
+  }
+});
+
+void it("shared-page#acceptance-look-waits: at half a sentence the page waits, and asks once for all when the line is left", { skip }, async () => {
+  const surface = await openSurface([line("b1", "pack"), line("b2", "book")]);
+  try {
+    await surface.putCaret("b2");
+    await surface.typeEach(" hotel");
+    await surface.putCaret("b1");
+    await surface.typeEach(" bags and");
+    await says(surface, "Waiting for you to finish…");
+    await sleep(8000); // Longer than the pause on a whole thought (6 s).
+    assert.deepEqual(asked(surface), []);
+    await says(surface, "Waiting for you to finish…");
+    await surface.putCaret("b2");
+    await untilAsked(surface, 1);
+    await sleep(LEFT);
+    assert.deepEqual(asked(surface), [["b1", "b2"]]);
+    assert.deepEqual(surface.errors(), []);
+  } finally {
+    await surface.close();
+  }
+});
+
+void it("rule: a tick, a time and a new line are finished changes, told once and together; a tick taken back is none", { skip }, async () => {
+  const input = (ref: string, value: InputBlock["value"], words: string) => insert(ref, { type: "input", text: true, value }, { "": words });
+  const surface = await openSurface([input("todo", { holds: "check", value: false }, "Pack bags"), input("time", { holds: "time", value: "09:00" }, "Leave"), line("b1", "pack")]);
+  try {
+    await surface.tick("todo");
+    await surface.values({ todo: true });
+    await surface.tick("todo");
+    await surface.values({ todo: false });
+    await sleep(LEFT);
+    assert.deepEqual(asked(surface), []);
+    await surface.putCaret("b1");
+    await surface.press("Enter");
+    await surface.typeEach("milk");
+    await surface.tick("todo");
+    await surface.fill("time", "2pm", "Enter");
+    await untilAsked(surface, 1);
+    await sleep(LEFT);
+    const [refs = [], ...more] = asked(surface);
+    const [made, ...others] = refs.filter((ref) => !["todo", "time"].includes(ref));
+    assert.deepEqual([refs.slice(0, 2), others, more], [["todo", "time"], [], []]);
+    await surface.says(made ?? "", "milk");
+    assert.deepEqual(surface.errors(), []);
+  } finally {
+    await surface.close();
+  }
+});
+
+void it("shared-page#acceptance-typing-still: two lines Exo adds above leave the caret and the line where they are on the screen", { skip }, async () => {
+  const surface = await openSurface([line("one", "first"), line("b1", "pack"), line("two", "last")]);
+  try {
+    await surface.putCaret("b1");
+    await surface.typeEach(" ba");
+    const top = () => surface.browser.evaluate<number>(`document.querySelector('.b[data-id="b1"]').getBoundingClientRect().top`);
+    const before = await top();
+    assert.ok((await surface.exo.act(line("new1", "from Exo", "one"), line("new2", "from Exo too", "b1"))).ok);
+    await surface.says("new2", "from Exo too");
+    assert.ok(Math.abs((await top()) - before) <= 1, `${String(before)}, then ${String(await top())}`);
+    await surface.typeEach("gs");
+    assert.equal(await surface.caret(), "b1: pack bags|");
+    assert.deepEqual(surface.errors(), []);
+  } finally {
+    await surface.close();
+  }
+});

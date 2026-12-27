@@ -13,12 +13,23 @@ export const messages = surfacesPlugin.messages({
     notTime: "Use a time like 14:00 or 2pm.",
     notNumber: "Use a number, like 50 or 30 pages.",
     notKept: "This browser cannot keep what you sent. Leave this page open until it has arrived.",
+    exoPaused: "Exo is paused. It still answers when you write @Exo.",
+    exoLooks: "Exo is looking at your change…",
+    exoWaits: "Waiting for you to finish…",
+    exoNothing: "Exo looked and had nothing to add.",
+    exoChanged: "Exo looked and changed the surface.",
+    exoIdle: "Exo can edit this surface.",
+    exoPause: "Pause Exo",
+    exoResume: "Resume Exo",
+    exoWorks: "Exo is working",
+    exoRests: "Exo is at rest",
+    exoRestsPaused: "Exo is paused",
   },
 });
 
 /**
- * Every text of the plugin, which web.tsx gives Pi Roam in one go: a facet gives them once, and a second time stops the whole
- * plugin. A part that keeps its texts in a file of its own adds them here, in one line: `...itsMessages.translations,`.
+ * Every text of the plugin, which web.tsx gives Pi Roam in one go. All of them stand in the one call above: Pi Roam refuses a
+ * second set of the same plugin as a conflict.
  */
 export const pageTexts = [
   ...messages.translations,

@@ -54,10 +54,10 @@ export async function openItinerary() {
     }),
     /** Finishes the change in the field that has the caret, with Enter. */
     finish: () => does("Enter", () => key("Enter", 13)),
-    /** Waits for the open page to show Exo's note, and gives the page's lines from the first time to the last. */
+    /** Waits for the open page to show Exo's note, and gives the page's lines from the first time to the last, without their dots. */
     noted: () => does("the travel note", async () => {
       await browser.wait('person.words().includes("Travel note")');
-      return (await browser.evaluate<string>("person.words()")).split("\n").map((line) => line.trim()).filter((line) => line !== "");
+      return (await browser.evaluate<string>("person.words()")).split("\n").map((line) => line.replace("•", "").trim()).filter((line) => line !== "");
     }),
   };
 }

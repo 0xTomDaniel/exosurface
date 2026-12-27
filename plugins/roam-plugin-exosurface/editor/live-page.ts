@@ -3,6 +3,9 @@
 import { Ahead, EarlyLine } from "./ahead.ts";
 import type { BlockBody, Ref } from "./blocks.ts";
 import type { CommentPlaces } from "./comment-places.ts";
+import type { Change, Lines } from "./finished-changes.ts";
+import { saidOf } from "./looking.ts";
+import { steady } from "./steady.ts";
 import { type Live, type News, SurfaceCopy } from "./surface-copy.ts";
 import { type DrawingOptions, openDrawing, type SurfaceDrawing } from "./surface-drawing.tsx";
 import type { SurfaceBlock } from "./surface-page.ts";
@@ -22,6 +25,8 @@ export interface LivePageOptions {
   readonly diagram: NonNullable<DrawingOptions["diagram"]>;
   /** The blocks near the screen, and the one the person is in. */
   readonly wanted: (blocks: readonly Wanted[]) => void;
+  /** The person changed something. */
+  readonly changed: (change: Omit<Change, "at">) => void;
   /** What changed after `since`; from 0 the whole surface. Undefined: not to be had now. */
   readonly ask: (since: number) => Promise<News | undefined>;
   readonly comments: CommentPlaces;
@@ -41,6 +46,8 @@ export interface LivePageOptions {
   readonly newRef: () => Ref;
 }
 export interface LivePage {
+  /** The surface as the page holds it now. */
+  readonly lines: Lines;
   /** What the server tells now. */
   follow(live: Live): void;
   /** Whether this person may type on this page. */
@@ -55,7 +62,7 @@ export interface LivePage {
 const PLAIN: BlockBody = { type: "text", text: true, value: { as: "plain" } };
 const keyOf = (ref: Ref, slot: string) => `${ref} ${slot}`;
 
-export function openLivePage({ box, pressed, diagram, wanted, ask, act, notRead, typedEarly, movedIn, newRef, comments }: LivePageOptions): LivePage {
+export function openLivePage({ box, pressed, diagram, wanted, changed, ask, act, notRead, typedEarly, movedIn, newRef, comments }: LivePageOptions): LivePage {
   const copy = new SurfaceCopy();
   const texts = new Map<string, SharedText>();
   const typings = new Map<string, Typing>();
@@ -78,6 +85,24 @@ export function openLivePage({ box, pressed, diagram, wanted, ask, act, notRead,
   let told = "";
 
   const words = (ref: Ref, slot: string) => typings.get(keyOf(ref, slot))?.words() ?? texts.get(keyOf(ref, slot))?.now() ?? copy.words(ref, slot);
+  // Not `words`: while a word is composed that gives what stands in the line, before its text has it.
+  const lines: Lines = {
+    said: (ref) => {
+      const block = shown.find((one) => one.ref === ref);
+      if (block === undefined) return null;
+      const slots = copy.block(ref)?.slots ?? (block.text ? [""] : []);
+      return saidOf({ ...block, value: { ...block.value }, slots }, (slot) => texts.get(keyOf(ref, slot))?.now() ?? (slot === "" ? early.get(ref)?.now() : undefined) ?? copy.words(ref, slot));
+    },
+    order: () => shown.map(({ ref }) => ref),
+  };
+  /** Does what the person did to these blocks, and tells it as a change of theirs. */
+  const byPerson = <T>(refs: readonly Ref[], does: () => T, typing = false): T => {
+    const [before, order] = [new Map(refs.map((ref) => [ref, lines.said(ref)])), lines.order()];
+    const result = does();
+    changed({ refs, before: { said: (ref) => before.get(ref) ?? null, order: () => order }, after: lines, typing });
+    return result;
+  };
+  const refsOf = (edits: readonly (Edit | ValueEdit)[]) => edits.map((edit) => (edit.do === "insert" ? edit.block.ref : edit.ref));
   const drawField = (ref: Ref) => {
     const field = fields.get(ref);
     if (!field) return;
@@ -104,7 +129,11 @@ export function openLivePage({ box, pressed, diagram, wanted, ask, act, notRead,
     // What stands there may be older than the text.
     if (line) drawing.reworded(ref, "");
     else drawField(ref);
-    typings.set(key, typeIn(place, text, () => { redraw(ref, slot); }, copy.block(ref)?.value["long"] === true));
+    const own: SharedText = {
+      now: () => text.now(),
+      edit: (from, to, typed) => { byPerson([ref], () => { text.edit(from, to, typed); }, true); },
+    };
+    typings.set(key, typeIn(place, own, () => { redraw(ref, slot); }, copy.block(ref)?.value["long"] === true));
   };
   const part = (key: string) => {
     typings.get(key)?.stop();
@@ -140,6 +169,7 @@ export function openLivePage({ box, pressed, diagram, wanted, ask, act, notRead,
       allow();
     },
   });
+  const scroller = scrollerOf(box);
   // The page scrolls inside the host's own scroller, and a margin counts only from there.
   const sight = new IntersectionObserver((seen) => {
     for (const { target, isIntersecting } of seen) {
@@ -148,7 +178,7 @@ export function openLivePage({ box, pressed, diagram, wanted, ask, act, notRead,
       else near.delete(ref);
     }
     tellWanted();
-  }, { root: scrollerOf(box), rootMargin: "100% 0px" });
+  }, { root: scroller, rootMargin: "100% 0px" });
   const tellWanted = () => {
     const inIt = lineIn();
     const now = copy.blocks.flatMap(({ ref }): Wanted[] => {
@@ -217,7 +247,13 @@ export function openLivePage({ box, pressed, diagram, wanted, ask, act, notRead,
     if (block === undefined || closed()) return;
     const edits = valueEdits(block, said);
     if (typeof edits === "string") notRead(edits);
-    else if (edits.length > 0) did(edits);
+    else if (edits.length > 0) {
+      byPerson([ref], () => {
+        did(edits);
+        show();
+      });
+      return;
+    }
     show();
   };
   const putCaret = (ref: Ref, at: number) => {
@@ -231,8 +267,12 @@ export function openLivePage({ box, pressed, diagram, wanted, ask, act, notRead,
   const press = (what: Act, selection: Selection) => {
     const done = write({ blocks: shown, words }, selection, what, newRef);
     if (done === null || done.edits.some((edit) => edit.do !== "insert" && edit.do !== "remove")) return;
-    if (done.edits.length > 0 && !did(done.edits)) return;
-    show();
+    const isDone = byPerson(refsOf(done.edits), () => {
+      if (done.edits.length > 0 && !did(done.edits)) return false;
+      show();
+      return true;
+    });
+    if (!isDone) return;
     putCaret(done.caret.ref, done.caret.part === "words" ? done.caret.at : 0);
   };
   box.addEventListener("keydown", (event) => {
@@ -302,7 +342,7 @@ export function openLivePage({ box, pressed, diagram, wanted, ask, act, notRead,
         if (news === undefined || closed()) return;
         copy.take(news, since === 0 ? undefined : since);
         known = true;
-        show();
+        steady(box, scroller, show);
       }
     } finally {
       asking = false;
@@ -310,6 +350,7 @@ export function openLivePage({ box, pressed, diagram, wanted, ask, act, notRead,
   };
 
   return {
+    lines,
     follow(now) {
       live = now;
       void catchUp();
