@@ -67,7 +67,8 @@ const Removed = union([
 
 /** One edit of an operation. Which blocks may stand where and what may change is the document module's to say. */
 const Edit = union([
-  obj({ do: lit("text"), ref: str(), slot: opt(str()), old: str({ min: 1 }), new: str() }),
+  /** Exact words, once in the text now; empty `old` gives a text without words its first ones, its only edit in the operation. */
+  obj({ do: lit("text"), ref: str(), slot: opt(str()), old: str(), new: str() }),
   /** No `value` takes the field away. `words` are the first ones of texts this adds to the block, or to a row (`ref`) of its items. */
   obj({ do: lit("value"), ref: str(), field: str(), value: opt(unknown()), words: opt(arr(obj({ ref: opt(str()), slot: str(), text: str() }))) }),
   /**

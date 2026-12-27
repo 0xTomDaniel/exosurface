@@ -167,6 +167,31 @@ void it("rule: the first words of an empty line that someone has open, or had, a
     }
 });
 
+void it("rule: Exo fills an empty line by an operation, open on a page, left or never opened; over words, or words typed first, it is told changed and saves nothing", async () => {
+  for (const how of ["open", "left", "never"]) {
+    const { surface, mine, exo } = await lines("");
+    const open = how === "never" ? null : await mine.text("b1");
+    if (open !== null) assert.equal(await open.words(), "");
+    if (how === "left") open?.release();
+    assert.deepEqual(await exo.operate("fill", change("b1", "", "Bus at nine")), { ok: true, revision: 2, repeated: false }, how);
+    assert.deepEqual(await exo.operate("fill", change("b1", "", "Bus at nine")), { ok: true, revision: 2, repeated: true }, how);
+    if (how === "open") assert.equal(await open?.words(), "Bus at nine");
+    const plain = async () => [(await mine.read()).revision, (await mine.read()).blocks[0]?.words[""], await (await mine.text("b1")).words()];
+    const again = await exo.act(change("b1", "", "Again"), line("b2", "beside"));
+    assert.equal(again.ok ? "taken" : again.code, "changed");
+    assert.deepEqual(await plain(), [2, "Bus at nine", "Bus at nine"]);
+    server = await server.restart(context);
+    assert.deepEqual(await read(await clientOf(server, ann, surface), "b1"), ["Bus at nine"]);
+  }
+  const { mine, exo } = await lines("");
+  const typist = await (await mine.text("b1")).typist();
+  const [typed, filled] = await Promise.all([typist.type("Mine"), exo.act(change("b1", "", "Exo's"))]);
+  assert.deepEqual(typed, { kind: "applied" });
+  const [now] = await read(mine, "b1");
+  if (filled.ok) assert.ok(now === "MineExo's", now);
+  else assert.deepEqual([filled.code, now], ["changed", "Mine"]);
+});
+
 void it("rule: a removed block takes no typing and starts no text again", async () => {
   const { mine, exo } = await lines("one");
   const typist = await (await mine.text("b1")).typist();

@@ -70,7 +70,10 @@ interface VersionRow {id: string; revision: number; author: Author; time: string
 /** A surface in memory, as `readSurface` answers it. */
 export interface Surface {revision: number; ordered: number; order: Ref[]; blocks: ReadonlyMap<Ref, Block>}
 export type Edit =
-  /** Exact words, once in the text now. The host changes them; this module rules whether the author may. */
+  /**
+   * Exact words, once in the text now. The host changes them; this module rules whether the author may. Empty `old` gives
+   * a text without words its first ones, the operation's only edit of it: `Save.words` has them.
+   */
   | {do: 'text'; ref: Ref; slot?: string; old: string; new: string}
   /**
    * Sets one field of a block's value, or takes it away when there is no `value`. An item's cells are fields of their own,
@@ -379,7 +382,13 @@ class Working {
         needText(block, edit.slot ?? '');
         if (byExo && !exoMayWrite(block, edit.slot ?? '')) throw kept(block);
         this.#put(block, {}, {slot: edit.slot ?? ''});
-        this.#leave(edit.ref, edit.slot ?? '', this.#now(edit.ref, edit.slot ?? '').replace(edit.old, () => edit.new));
+        if (edits.some(one => one !== edit && one.do === 'text' && one.ref === edit.ref && (one.slot ?? '') === (edit.slot ?? '') && (one.old === '' || edit.old === '')))
+          throw new Refused('invalid', `The first words of a text are one edit: give the block ${edit.ref} all of them there.`);
+        if (edit.old !== '') this.#leave(edit.ref, edit.slot ?? '', this.#now(edit.ref, edit.slot ?? '').replace(edit.old, () => edit.new));
+        else {
+          if (this.#now(edit.ref, edit.slot ?? '') !== '') this.#refusal ??= changedMeanwhile(edit.ref);
+          this.#rewrite(edit.ref, edit.slot ?? '', edit.new);
+        }
         break;
       case 'value':
         if (block.type === 'item' ? edit.field !== 'tone' && !isName(cellOf(edit.field)) : !isName(edit.field))
