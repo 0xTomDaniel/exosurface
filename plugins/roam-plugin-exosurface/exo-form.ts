@@ -23,7 +23,7 @@ export const Look = obj({ ref: opt(str()) });
 /** One section as Exo reads it, in reading order, and without a `ref` asked for the index of all sections. */
 export const Reading = obj({
   revision,
-  section: obj({ ref: nullable(str()), path, keep: arr(obj({ ref: str(), keep: oneOf("words", "value"), by: oneOf("person", "exo") })), blocks: arr(Written) }),
+  section: obj({ ref: nullable(str()), path, keep: arr(obj({ ref: str(), keep: oneOf("words", "value"), by: oneOf("person", "exo"), group: opt(str()), open: opt(oneOf("always", "untyped")) })), blocks: arr(Written) }),
   index: opt(arr(obj({ ref: nullable(str()), path, level: int() }))),
 });
 export const Search = obj({ words: str() });
