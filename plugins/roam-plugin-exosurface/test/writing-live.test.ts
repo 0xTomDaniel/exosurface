@@ -118,3 +118,54 @@ void it("a refused line goes away again, says why, and this device keeps its wor
     await surface.close();
   }
 });
+
+void it("a letter stays before the cursor when the page redraws in the moment it is typed", { skip }, async () => {
+  const surface = await openSurface([line("one", "Pack  and shoes")]);
+  try {
+    await surface.putCaret("one", 5);
+    // The end of a composition redraws its line: here once the browser has put the letter in, before the line hears of it.
+    await surface.browser.evaluate(`document.addEventListener("input", ({ target }) => { target.dispatchEvent(new CompositionEvent("compositionend", { bubbles: true })); }, { capture: true })`);
+    await surface.typeEach("bags");
+    assert.equal(await surface.caret(), "one: Pack bags| and shoes");
+    await until("it is saved", async () => same(await saved(surface), ["Pack bags and shoes"]));
+    assert.deepEqual(surface.errors(), []);
+  } finally {
+    await surface.close();
+  }
+});
+
+/** A page that hears nothing of a change on the surface while `window.deaf`; `window.missed` counts what it did not hear. */
+const DEAF = `(() => {
+  window.missed = 0;
+  const { addEventListener } = WebSocket.prototype;
+  const heard = (listener) => (event) => {
+    if (window.deaf && event.data instanceof ArrayBuffer && new TextDecoder().decode(event.data).includes("recent")) window.missed++;
+    else if (typeof listener === "function") listener(event);
+    else listener.handleEvent(event);
+  };
+  WebSocket.prototype.addEventListener = function (what, listener, options) { return addEventListener.call(this, what, what === "message" ? heard(listener) : listener, options); };
+  Object.defineProperty(WebSocket.prototype, "onmessage", { set(listener) { addEventListener.call(this, "message", heard(listener)); } });
+})()`;
+void it("a line shows the words its text has when it is opened, though nothing else draws the page then", { skip }, async () => {
+  // The last line is too far below for its text to be open.
+  const surface = await openSurface([...Array.from({ length: 120 }, (_, n) => line(`line-${String(n)}`, "words")), line("last", "old words")]);
+  const { browser } = surface;
+  try {
+    await browser.call("Page.addScriptToEvaluateOnNewDocument", { source: DEAF });
+    await browser.reload();
+    await surface.says("last", "old words");
+    const revision = await browser.evaluate<string>(`window.deaf = true, document.querySelector(".sheet").dataset.revision`);
+    const bob = await surface.another("Bob");
+    const goThere = `document.querySelector('.b[data-id="last"]').scrollIntoView()`;
+    await bob.browser.evaluate(goThere);
+    await bob.putCaret("last", 0);
+    await bob.type("not ");
+    await until("his words are saved", async () => (await saved(surface)).at(-1) === "not old words");
+    await until("the page did not hear of it", () => browser.evaluate<boolean>("window.missed > 0"));
+    await browser.evaluate(goThere);
+    await surface.says("last", "not old words");
+    assert.equal(await browser.evaluate(`document.querySelector(".sheet").dataset.revision`), revision, "nothing else drew it");
+  } finally {
+    await surface.close();
+  }
+});

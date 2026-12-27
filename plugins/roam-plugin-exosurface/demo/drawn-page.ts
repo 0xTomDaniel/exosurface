@@ -5,6 +5,7 @@ import type { BlockBody, Ref } from "../editor/blocks.ts";
 import { type Lane, lanesSource } from "../editor/drawings.tsx";
 import { type Beside, type DrawingOptions, openDrawing } from "../editor/surface-drawing.tsx";
 import type { Body, SurfaceBlock } from "../editor/surface-page.ts";
+import { readNumber, timeOf } from "../editor/values.ts";
 import { type Act, type Pick, PICKS, picksFor, type Selection, write } from "../editor/writing.ts";
 
 interface View {
@@ -214,4 +215,4 @@ const writing = {
 const theme = document.createElement("style");
 theme.textContent = THEME;
 document.head.append(theme);
-Object.assign(globalThis, { surfaceDrawing: drawing, surfaceWriting: writing });
+Object.assign(globalThis, { surfaceDrawing: drawing, surfaceWriting: writing, surfaceValues: { timeOf, readNum: readNumber } });

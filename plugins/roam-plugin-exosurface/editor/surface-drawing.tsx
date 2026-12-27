@@ -138,10 +138,9 @@ function Block({ id, children }: { readonly id: string; readonly children: React
 const InExos = createContext(false);
 /** A kind today's page has no look for: Exo's or A2UI's own view, in Exo's theme, which shows its words too. */
 function Other({ type, children }: { readonly type: string; readonly children: ReactNode }) {
-  const { mayChange } = useDrawing();
   useLine({ type: "own" });
   return (
-    <div className="exo-canvas" inert={type === "Slider" && !mayChange}>
+    <div className="exo-canvas" inert={type === "Slider" /* What it sets is saved nowhere yet. */}>
       <Filled.Provider value={null}><InExos.Provider value={true}>{children}</InExos.Provider></Filled.Provider>
     </div>
   );

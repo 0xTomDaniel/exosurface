@@ -119,7 +119,9 @@ export function typeIn({ element, words, caret, put }: Place, text: SharedText, 
     text.edit(from, to, letters);
     if (!composing) draw(); // Pi Roam did not take all of it.
   };
-  on("input", typed);
+  // Heard before anyone else hears the letter: the host's React ends its waiting work first when it does, and a redraw in it
+  // would put the old words over the letter.
+  addEventListener("input", ({ target }) => { if (target === element) typed(); }, { capture: true, signal: listeners.signal });
   return {
     words: () => (composing ? shown : text.now()),
     stop: () => { listeners.abort(); },
