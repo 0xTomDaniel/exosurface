@@ -70,13 +70,13 @@ void it("names the command that makes a missing or an old bundle", async () => {
         });
       });
     const command = /Make it: pnpm --dir plugins\/roam-plugin-exosurface run build/;
-    await appendFile(join(code, "built/tools.js"), "// older\n");
+    await appendFile(join(code, "built/live-document.js"), "// older\n");
     const old = await check();
-    assert.match(old, /tools\.js is older than its source/);
+    assert.match(old, /live-document\.js is older than its source/);
     assert.match(old, command);
-    await rm(join(code, "built/tools.js"));
+    await rm(join(code, "built/live-document.js"));
     const missing = await check();
-    assert.match(missing, /tools\.js is missing/);
+    assert.match(missing, /live-document\.js is missing/);
     assert.match(missing, command);
   } finally {
     await rm(folder, { recursive: true, force: true });

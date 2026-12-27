@@ -1,8 +1,10 @@
 // The plugin on a session's worker: Exo's surface tools. Each asks the session's live document on the server, which decides.
 import { agentTool, contribute, defineFacet, invalid, obj, type SessionId, type Static, uuidv7 } from "@earendil-works/pi-roam/v1";
-import { chord, LiveDoc, WorkerRuntime } from "@earendil-works/pi-roam/v1/worker";
-import { answered, defineTool, switchedTools, switchesTools } from "@earendil-works/pi-roam/v1/worker/harness";
+import { chord, WorkerRuntime } from "@earendil-works/pi-roam/v1/worker";
+import { answered, defineTool, HarnessPlugins, switchedTools, switchesTools } from "@earendil-works/pi-roam/v1/worker/harness";
 import { SURFACE_TOOLS, SurfaceActs, SurfaceToolsKind } from "./contract.ts";
+import type { CauseId } from "./editor/exo-on-surface.ts";
+import { endingExtension, roundIn } from "./ending.ts";
 import { Change, Insert, Reading, Revised, SAYS } from "./exo-form.ts";
 import { surfacesPlugin } from "./plugin.ts";
 
@@ -19,7 +21,7 @@ export default defineFacet((host) => {
     const changing = <Asked extends typeof Insert | typeof Change>(
       tool: "insert" | "change",
       parameters: Asked,
-      send: (acts: Acts, change: { id: string; round: number; asked: Static<Asked> }, ctx: ActsCtx) => Promise<Static<typeof Revised>>,
+      send: (acts: Acts, change: { id: string; round: number; cause?: CauseId; asked: Static<Asked> }, ctx: ActsCtx) => Promise<Static<typeof Revised>>,
     ) =>
       defineTool({
         name: agentTool(SurfaceToolsKind.name, tool),
@@ -28,15 +30,16 @@ export default defineFacet((host) => {
         structuredOutputSchema: Revised,
         scope: "main",
         execute: async (asked: Static<Asked>, api, context) => {
-          const round = (await api.snapshot(LiveDoc, api.conversationId, context))?.run?.first;
+          const round = await roundIn(api, context);
           if (round === undefined)
             throw invalid("args", "Nothing was changed: Pi Roam does not say which turn this change belongs to.");
-          const change = { id: uuidv7(), round, asked };
+          const change = { id: uuidv7(), ...round, asked };
           return answered(
             await chord(async (ctx) => send(await actsOf(runtime.value.session, ctx), change, ctx), context),
           );
         },
       });
+    self.contribute(HarnessPlugins, [endingExtension(() => runtime.value.session)]);
     switchedTools(self, SurfaceToolsKind, [
       defineTool({
         name: agentTool(SurfaceToolsKind.name, "read"),

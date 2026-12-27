@@ -1,0 +1,69 @@
+// The words of Exo's rounds that are not on the surface, for the visible fallback: kept from the first ending in words until
+// Exo answers on the surface. This file alone makes the rows, in the store that keeps the surface. A round is one turn of Exo's,
+// named by the first entry of its run in the transcript.
+import {
+  and,
+  arr,
+  bool,
+  eq,
+  int,
+  json,
+  obj,
+  queries,
+  query,
+  SessionId,
+  type StoreSelf,
+  str,
+  type Tx,
+} from "@earendil-works/pi-roam/v1";
+import { Ended } from "./contract.ts";
+import type { CauseId } from "./editor/exo-on-surface.ts";
+import { surfacesPlugin } from "./plugin.ts";
+
+/** One row per round that ended in words. */
+const Turns = surfacesPlugin.table("turns", {
+  version: 1,
+  columns: {
+    session: SessionId,
+    round: int(),
+    /** Exo changed the surface after it ended in words: that is its answer, and `text` is empty. */
+    answered: bool(),
+    /** The acts the round answers, in the order Exo got them. */
+    causes: json(arr(str<CauseId>()), { version: 1 }),
+    /** The newest words Exo ended with outside the surface, whole. */
+    text: str(),
+  },
+  key: ["session", "round"],
+});
+
+/** What the plugin's other objects read live: the rounds whose words are not on the surface, oldest first, for the visible fallback; one still under way is here too. */
+export const UNDELIVERED = { undelivered: queries(Ended, { ofSession: obj({ session: SessionId }) }) };
+
+/** The rows, for the store that keeps the surface: it calls these in its own transactions. */
+export function turnsOf(self: Pick<StoreSelf, "table" | "queries">) {
+  const rows = self.table(Turns);
+  return {
+    /** Exo changed the surface in `round`, in the transaction that keeps the change. An answer only if its words came before. */
+    drew: async (tx: Tx, session: SessionId, round: number): Promise<void> => {
+      const known = await tx.get(rows, { session, round });
+      if (known) tx.put(rows, { ...known, answered: true, text: "" });
+    },
+    /** Exo ended `round` with words outside the surface. They are kept unless it has answered since it ended so before. */
+    ended: async (tx: Tx, session: SessionId, { round, causes, text }: Ended): Promise<void> => {
+      if ((await tx.get(rows, { session, round }))?.answered) return;
+      tx.put(rows, { session, round, answered: false, causes, text });
+    },
+    /** Deletes every row of a session that is removed for good. Again, or with nothing there, it changes nothing. */
+    forget: (tx: Tx, session: SessionId): void => {
+      tx.deleteWhere(rows, (row) => eq(row.session, session));
+    },
+    undelivered: self.queries(
+      rows,
+      { map: ({ round, causes, text }) => ({ round, causes, text }), reads: ["round", "causes", "text"] },
+      {
+        ofSession: ({ session }: { session: SessionId }) =>
+          query(Turns).where((row) => and(eq(row.session, session), eq(row.answered, false))).orderBy((row) => row.round, "asc"),
+      },
+    ),
+  };
+}

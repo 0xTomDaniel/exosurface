@@ -20,7 +20,7 @@ const PACKAGE = fileURLToPath(new URL("../", import.meta.url));
 /** A plugin of its own around the queue's module: Pi Roam bundles nothing from outside a plugin's folder. */
 async function keeperPlugin(): Promise<string> {
   const folder = await mkdtemp(join(tmpdir(), "exosurface-queue-"));
-  for (const name of ["access.ts", "dispatch.ts", "messages.ts", "plugin.ts"]) await copyFile(PACKAGE + name, join(folder, name));
+  for (const name of ["access.ts", "contract.ts", "dispatch.ts", "exo-form.ts", "messages.ts", "plugin.ts"]) await copyFile(PACKAGE + name, join(folder, name));
   await mkdir(join(folder, "src"));
   await copyFile(`${PACKAGE}test/keeper.ts`, join(folder, "src", "keeper.ts"));
   await copyFile(`${PACKAGE}test/keeper-server.ts`, join(folder, "src", "server.ts"));
