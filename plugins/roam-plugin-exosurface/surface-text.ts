@@ -24,8 +24,8 @@
 //    keep the two apart. If it changes, the line someone typed is safe, but every page that opens, the search and Exo get
 //    older or other words of it. things/text-source.js (commit), things/thing-text.js; test/roam-contract.test.ts, "what a
 //    step did ...", and test/plain-words.test.ts
-// 8. An anchor is looked up in a step of its own, which throws `invalid` for ids the text does not have. In our save that
-//    is no failure but "no place". things/thing-text.js (quoted); test/roam-contract.test.ts, "an anchor ...".
+// 8. An anchor is looked up in a step of its own, which throws for ids or a lineage the text does not have. In our save that
+//    is no failure but "no place"; for the ids it is told only by its sentence (`isForgottenMark`). things/thing-text.js (quoted); test/roam-contract.test.ts, "an anchor ...".
 //    Were it another error, a person who splits at a letter that is gone would see a failure in place of "changed since".
 //
 // Words are Pi Roam's work: its merge, its ids, its folds. This file only decides which save each of its steps joins.
@@ -398,9 +398,28 @@ export async function together<R>(
     for (const pin of pins) pin.release();
   }
 }
-/** Use 8: what a mark is answered whose ids the text does not know, or not since its last fold: that its character is gone. */
+/** What ended an act and comes to its caller as the error it is, `error`, not as an answer. */
+export class Thrown extends Error {
+  readonly error: unknown;
+  constructor(error: unknown) {
+    super("an act ended with an error of its own");
+    this.error = error;
+  }
+}
+/**
+ * Use 8: whether `error` says of a mark that the text does not know it: ids it never had, or a lineage it left at a fold.
+ * For the ids Pi Roam gives no key, only this sentence; the other has a key.
+ */
+export const isForgottenMark = (error: unknown): boolean =>
+  isTextRefusal(error) && (error.message.endsWith(": an anchor names ids the text doesn't have") || keyOf(error) === "textMoved");
+/** The key of the message a Chord error has for people. */
+function keyOf(error: Error): unknown {
+  const message = isChordError(error) ? (error.details as { readonly message?: { readonly key?: unknown } } | undefined)?.message : undefined;
+  return message?.key;
+}
+/** Use 8: a mark the text does not know is answered that its character is gone. Any other refusal of a mark is an error. */
 function nowhere(error: unknown): Left {
-  if (!isTextRefusal(error)) throw error;
+  if (!isForgottenMark(error)) throw isTextRefusal(error) ? new Thrown(error) : error;
   return new Left([{ kind: "deleted" }] satisfies TextQuote[], () => "");
 }
 type Writer = Parameters<Parameters<typeof Texts.writing>[4]>[0];

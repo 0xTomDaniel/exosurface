@@ -20,7 +20,7 @@ import { surfacesPlugin } from "./plugin.ts";
 import { type Access, isUnanswered, isYes, letIn, mayLive } from "./access.ts";
 import type { ServerCtx, ServerHost, ServerSelf } from "./server-host.ts";
 import { type Alongside, Answered, type CallersSave, Elsewhere, followed, type Forgetting, type Holding, LIVE, type Live, NEWEST, NoAccess, type RowsSelf, type OwnStore, type PageOf, serveStore, type Since, type StillOpen, storeObject, Unreadable } from "./surface-store.ts";
-import { isTextRefusal, logLoaded, nameOf, serveTexts, StepMissed, textFor, type TextPlace, type TextWrite, together, untilTaken } from "./surface-text.ts";
+import { isTextRefusal, logLoaded, nameOf, serveTexts, StepMissed, textFor, type TextPlace, type TextWrite, Thrown, together, untilTaken } from "./surface-text.ts";
 
 export type { PageOf, StillOpen } from "./surface-store.ts";
 /** One edit, as `operate` takes it. */
@@ -128,14 +128,6 @@ const MAY_NOT_READ: Unread = { ok: false, reason: "You do not have the right to 
 /** How often an act starts over because its texts moved underneath. */
 const TRIES = 5;
 
-/** What a caller's own function threw, so that it is told from an error of the save's. */
-class Thrown extends Error {
-  readonly error: unknown;
-  constructor(error: unknown) {
-    super("a caller's function threw");
-    this.error = error;
-  }
-}
 /** Runs a caller's function. An error of the save's that came through it stays what it is. */
 async function callers<T>(use: () => T | Promise<T>): Promise<T> {
   try {

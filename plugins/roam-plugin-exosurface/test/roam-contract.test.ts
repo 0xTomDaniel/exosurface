@@ -9,7 +9,7 @@ import { BACKGROUND_CONTEXT as context, defineFacet, editor, plugin, viewer } fr
 import { documentSource, type TextStoreHandle, thingServer } from "@earendil-works/pi-roam/v1/server";
 import { AgentKind, SessionWorkspace } from "@earendil-works/pi-roam/v1/sessions";
 import { builtInPlugin, kindServer, pluginFacet } from "@earendil-works/pi-roam/v1/testing";
-import { isTextRefusal, runStep, tellingWords, whenRemoved, wordsAfter } from "../surface-text.ts";
+import { isForgottenMark, runStep, tellingWords, whenRemoved, wordsAfter } from "../surface-text.ts";
 
 const probe = plugin("exosurface.contract-probe");
 const Line = probe.text("line");
@@ -183,7 +183,7 @@ void it("what a step did is read from what it left in the log: it wrote words ex
   }
 });
 
-void it("an anchor is looked up in one step: a letter that is there, one that is gone, and for ids or a lineage the text does not have a refusal thrown by the step itself", async () => {
+void it("an anchor is looked up in one step: a letter that is there, one that is gone, and for ids or a lineage the text does not have a refusal of its own, thrown by the step itself", async () => {
   const steps: string[] = [];
   const Text = probe.textServer(Kind, Line, {
     source: ({ store }) => {
@@ -194,7 +194,7 @@ void it("an anchor is looked up in one step: a letter that is there, one that is
             steps.push("answers");
             return result;
           } catch (error) {
-            steps.push(isTextRefusal(error) ? "refuses" : String(error));
+            steps.push(isForgottenMark(error) ? "forgotten" : "refuses");
             throw error;
           }
         }, ctx);
@@ -221,8 +221,10 @@ void it("an anchor is looked up in one step: a letter that is there, one that is
       };
       assert.deepEqual(await look([bunch, 2]), [{ kind: "text", from: 1, to: 2, text: "c" }, "answers"]);
       assert.deepEqual(await look([bunch, 1]), [{ kind: "deleted" }, "answers"]);
-      assert.deepEqual(await look(["never", 0]), ["refused", "refuses"]);
-      assert.deepEqual(await look([bunch, 2], "another"), ["refused", "refuses"]);
+      assert.deepEqual(await look(["never", 0]), ["refused", "forgotten"]);
+      assert.deepEqual(await look([bunch, 2], "another"), ["refused", "forgotten"]);
+      await lineEdit({ lineage, client, seq: 3, mutations: [[2, null, 0, `${client.toString(36)}.1`, 0, "\u{1F600}"]] }, ctx);
+      assert.deepEqual(await look([`${client.toString(36)}.1`, 1]), ["refused", "refuses"], "half a character is refused, and not as forgotten");
     });
   } finally {
     await kind.close();
