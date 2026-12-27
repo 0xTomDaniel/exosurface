@@ -6,7 +6,7 @@ import { setTimeout as sleep } from "node:timers/promises";
 import { BACKGROUND_CONTEXT as context, PluginError, type SessionId } from "@earendil-works/pi-roam/v1";
 import { type PagePerson, testServer, type TestServer } from "@earendil-works/pi-roam/v1/testing";
 import { SurfaceActs } from "../contract.ts";
-import { PRESS, startSession, turnsOf } from "../demo/estimate.ts";
+import { dataIn, PRESS, startSession, turnsOf } from "../demo/estimate.ts";
 import { PLUGIN_FOLDER } from "../demo/plugin-folder.ts";
 import { type ScriptedModel, scriptedModel } from "../demo/scripted-model.ts";
 import type { BlockBody } from "../editor/blocks.ts";
@@ -72,6 +72,10 @@ async function trip(drawn = ITINERARY) {
       look: async (cause: string, ...finished: string[]) => acts.look({ cause, page, at: await revision(), finished }, context),
       press: async (cause: string, ...finished: string[]) =>
         acts.press({ cause, ref: "go", page, ...(finished.length > 0 && { at: await revision(), finished }) }, context),
+      comment: async (cause: string, text: string, ...finished: string[]) =>
+        acts.comment({ cause, page, message: `m-${cause}`, text, on: { block: "museum", thread: `t-${cause}` }, at: await revision(), finished }, context),
+      request: async (cause: string, text: string, ...finished: string[]) =>
+        acts.request({ cause, page, text, ref: null, at: await revision(), finished }, context),
     };
   };
   const [anns, bobs] = [await pageOf(ann), await pageOf(bob)];
@@ -229,6 +233,43 @@ void it("a press brings along what was finished just before, in one turn", async
   assert.match(alone, PRESS);
   assert.equal(changesIn(alone), undefined);
   assert.equal(kept()[0], 1);
+});
+
+for (const [kind, about] of [["comment", { ref: "museum", thread: "t-both" }], ["request", { ref: null }]] as const)
+  void it(`a ${kind} brings along what was finished just before, in one turn, and a refused one finishes nothing`, async () => {
+    const { anns, turns, kept } = await trip();
+    await time(anns, "museum", "11:30");
+    assert.equal((await anns[kind]("blank", " ", "museum")).ok, false);
+    assert.equal(kept()[0], 0);
+    // Paused, a look alone would start nothing.
+    await took(anns.pause(true));
+    await took(anns[kind]("both", "Too late?", "museum"));
+    await took(anns[kind]("both", "Too late?", "museum"));
+    await took(anns.pause(false));
+    await took(anns.look("afterwards", "museum"));
+    await took(anns.press("then"));
+    const [both = "", press = ""] = await turns(2);
+    assert.match(press, PRESS);
+    assert.match(both, /kind="person"/);
+    assert.match(both, /Too late\?/);
+    assert.deepEqual(dataIn(both, "surface-act"), { kind, ...about });
+    assert.deepEqual(changesIn(both), [
+      { ref: "museum", type: "item", how: "changed", before: { value: { fields: { when: { time: "10:00" } } } }, now: { value: { fields: { when: { time: "11:30" } } }, words: { "": "Museum" } } },
+    ]);
+    assert.equal(kept()[0], 1);
+  });
+
+void it("a press and a comment name only the blocks their person finished, not one still typed in or changed by another", async () => {
+  for (const kind of ["press", "comment"] as const) {
+    const { anns, bobs, turns } = await trip();
+    await time(anns, "museum", "11:30");
+    await (await (await anns.surface.text("a")).typist()).type("Unfinished ");
+    await (await (await bobs.surface.text("b")).typist()).type("Bob's ");
+    await time(bobs, "tram", "13:00");
+    await took(kind === "press" ? anns.press("one", "museum") : anns.comment("one", "Too late?", "museum"));
+    const [turn] = await turns(1);
+    assert.deepEqual(changesIn(turn)?.map(({ ref, how }) => [ref, how]), [["museum", "changed"]], kind);
+  }
 });
 
 void it("an older page's look is refused: no version and no turn; unfinished typing, a saved value and Exo's own change ask for nothing", async () => {

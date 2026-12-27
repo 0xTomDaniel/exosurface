@@ -54,6 +54,7 @@ import {
 import { type ChangedState, changedSince, earlierWords, type EarlierWords, type RemovedBlock, removedBlocks, type Rewording } from "../roam-page-code/built/live-before.js";
 import type { Author } from "./editor/exo-on-surface.ts";
 import { type Access, isYes } from "./access.ts";
+import { ACTS } from "./dispatch.ts";
 import { messages } from "./messages.ts";
 import { OPEN_PAGES } from "./open-page.ts";
 import { PAUSES } from "./pause.ts";
@@ -69,6 +70,8 @@ import { UNDELIVERED } from "./turns.ts";
  * answer: its revision, and the version a finish names, one recorded before too, or null where there is none.
  */
 export type Alongside<Rows> = (tx: ServerTx, rows: Rows, made: { readonly version: string | null; readonly revision: number }) => void | Promise<void>;
+/** `Alongside` for a finish, with what that save sees of the surface. */
+export type AlongsideFinish<Rows> = (...args: [...Parameters<Alongside<Rows>>, now: SaveNow]) => ReturnType<Alongside<Rows>>;
 /** A page of a person's on a surface. The person is the signed-in one: a page's id alone names no page. */
 export interface PageOf {
   readonly session: SessionId;
@@ -182,7 +185,7 @@ export type OwnStore = ReturnType<typeof surfacesPlugin.local<"surface-store", t
  * The live queries of the plugin's own callers, a line each: `self.liveQuery(self.get(StoreObject, {}).<name>.<query>, ...)`
  * reads one. The rows given to `serveSurfaces` must then hold it, or that call does not compile.
  */
-export const LIVE = { ...OPEN_PAGES, ...PAUSES, ...UNDELIVERED, ...THREADS };
+export const LIVE = { ...ACTS, ...OPEN_PAGES, ...PAUSES, ...UNDELIVERED, ...THREADS };
 /** The plugin's own. Hold it before calling a `SurfaceStore`. */
 export const StoreObject = storeObject(LIVE);
 
@@ -245,7 +248,7 @@ export interface SurfaceStore<Rows> extends TextStore {
   /** What `finish` would answer now, and the texts it asks for: none where no version can be made. */
   foreseeFinish(session: SessionId, done: Done, ctx: ServerCtx): Promise<{ readonly outcome: Finished; readonly asks: readonly TextPlace[] }>;
   /** Records a finished change with `alongside`, the texts of its version in hand. Throws as `take` does. */
-  finish(session: SessionId, done: Done, texts: TextsInHand, by: { readonly mayEdit: () => Access; readonly page: PageOf | null; readonly alongside?: Alongside<Rows> | undefined }, ctx: ServerCtx): Promise<Finished>;
+  finish(session: SessionId, done: Done, texts: TextsInHand, by: { readonly mayEdit: () => Access; readonly page: PageOf | null; readonly alongside?: AlongsideFinish<Rows> | undefined }, ctx: ServerCtx): Promise<Finished>;
   /** A version's row as it was recorded, or null. */
   version(session: SessionId, id: string, ctx: ServerCtx): Promise<unknown>;
 }
@@ -463,6 +466,25 @@ export function serveStore<Rows extends Forgetting>(host: ServerHost, rowsOf: (s
         return saved;
       }, ctx);
 
+    /** Runs `use` with what this save sees, and ends the save when a text it read was not in hand. */
+    const seeing = async <T>(tx: ServerTx, session: SessionId, inHand: TextsInHand, use: (now: SaveNow) => Promise<T>): Promise<T> => {
+      const read = wordsIn(session, (await inHand.read(runIn(tx))).words);
+      const missed: StepMissed[] = [];
+      const words = (ref: string, slot: string) => {
+        try {
+          return read(ref, slot);
+        } catch (error) {
+          if (error instanceof StepMissed) missed.push(error);
+          throw error;
+        }
+      };
+      const value = await use({ surface: () => surfaceIn(tx, session), words });
+      // Also when `use` went on without the words.
+      const [miss] = missed;
+      if (miss !== undefined) throw miss;
+      return value;
+    };
+
     /** Throws unless `page` still has the surface. Asked for what is new alone: what was taken before is answered as it was. */
     const onOpenPage = async (tx: ServerTx, page: PageOf | null) => {
       if (page !== null && !(await stillOpen(tx, callersRows, page))) throw new Elsewhere();
@@ -476,23 +498,7 @@ export function serveStore<Rows extends Forgetting>(host: ServerHost, rowsOf: (s
       removed: (session, ctx) => self.tx((tx) => removedIn(tx, session), ctx),
       revision: (session, ctx) => self.tx(async (tx) => headOf(await headIn(tx, session)), ctx),
       save: (session, may, inHand, write, ctx) =>
-        saving(may, ctx, async (tx) => {
-          const read = wordsIn(session, (await inHand.read(runIn(tx))).words);
-          const missed: StepMissed[] = [];
-          const words = (ref: string, slot: string) => {
-            try {
-              return read(ref, slot);
-            } catch (error) {
-              if (error instanceof StepMissed) missed.push(error);
-              throw error;
-            }
-          };
-          const value = await write(tx, callersRows, { surface: () => surfaceIn(tx, session), words });
-          // Also when `write` went on without the words.
-          const [miss] = missed;
-          if (miss !== undefined) throw miss;
-          return value;
-        }),
+        saving(may, ctx, (tx) => seeing(tx, session, inHand, async (now) => write(tx, callersRows, now))),
       foresee: (session, operation, ctx) =>
         self.tx(async (tx) => {
           const { outcome, asks } = await asking(session, (words) => rule(tx, session, operation, words, () => ({ before: "", after: "" })));
@@ -551,16 +557,16 @@ export function serveStore<Rows extends Forgetting>(host: ServerHost, rowsOf: (s
           return outcome;
         }),
       finish: (session, done, inHand, { mayEdit, page, alongside }, ctx) =>
-        saving(mayEdit, ctx, async (tx) => {
-          const finished = await finishIn(tx, session, done, wordsIn(session, (await inHand.read(runIn(tx))).words));
+        saving(mayEdit, ctx, (tx) => seeing(tx, session, inHand, async (now) => {
+          const finished = await finishIn(tx, session, done, (ref, slot) => now.words(ref, slot));
           if (!finished.ok || finished.save === null) throw new Answered(finished);
           await onOpenPage(tx, page);
           const { operation, version } = finished.save;
           putOperation(tx, session, operation);
           if (version !== null) tx.put(versions, { session, id: version.id, revision: version.revision, body: JSON.stringify(version) });
-          await alongside?.(tx, callersRows, { version: finished.version, revision: finished.revision });
+          await alongside?.(tx, callersRows, { version: finished.version, revision: finished.revision }, now);
           return finished;
-        }),
+        })),
       version: (session, id, ctx) =>
         self.tx(async (tx) => {
           const row = await tx.get(versions, { session, id });

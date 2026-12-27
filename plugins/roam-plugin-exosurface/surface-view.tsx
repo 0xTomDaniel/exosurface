@@ -6,11 +6,11 @@ import { renderMarkdown } from "@a2ui/markdown-it";
 import { basicCatalog } from "@a2ui/web_core/catalogs/basic/v1";
 import { Catalog, DynamicStringSchema, MessageProcessor } from "@a2ui/web_core/v1_0";
 import { BACKGROUND_CONTEXT, type SessionId, uuidv7, withCancel } from "@earendil-works/pi-roam/v1";
-import { ErrorLine, type Held, NotAvailable, TextEditor, slotOf, useAction, useCollabText, useHeld, useHost, useMessages } from "@earendil-works/pi-roam/v1/web";
+import { ErrorLine, type Held, NotAvailable, TextEditor, slotOf, useAction, useCollabText, useHeld, useHost, useMe, useMessages } from "@earendil-works/pi-roam/v1/web";
 import { createContext, useContext, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { z } from "zod";
 import { bundleCatalogs } from "../roam-page-code/built/view.js";
-import { SurfaceActs } from "./contract.ts";
+import { type Report, SurfaceActs, SurfaceReport } from "./contract.ts";
 import { type Call, type Delivery, openDelivery, type Settled, WaitingActsSlot, type Waits } from "./deliver.ts";
 import { SurfaceDocument, SurfaceWords, Words } from "./document-contract.ts";
 import { messages } from "./messages.ts";
@@ -167,14 +167,16 @@ export function SurfaceOf({ session }: { readonly session: SessionId }) {
 function Opened({ session, older }: { readonly session: SessionId; readonly older: readonly string[] }) {
   const document = useHeld(SurfaceDocument, { session }, ["live"]);
   const acts = useHeld(SurfaceActs, { session }, []);
-  for (const hold of [document, acts]) {
+  const report = useHeld(SurfaceReport, { session }, ["exo"]);
+  for (const hold of [document, acts, report]) {
     if (hold.kind === "unavailable") return <NotAvailable />;
     if (hold.kind === "failed") return <ErrorLine text={hold.error} />;
   }
-  return document.kind === "ready" && acts.kind === "ready" ? <Page key={session} session={session} older={older} document={document.held} acts={acts.held} /> : null;
+  return document.kind === "ready" && acts.kind === "ready" && report.kind === "ready" ? <Page key={session} session={session} older={older} document={document.held} acts={acts.held} report={report.held.data.exo} /> : null;
 }
 
-function Page({ session, older, document, acts }: { readonly session: SessionId; readonly older: readonly string[]; readonly document: Doc; readonly acts: Acts }) {
+function Page({ session, older, document, acts, report }: { readonly session: SessionId; readonly older: readonly string[]; readonly document: Doc; readonly acts: Acts; readonly report: Report }) {
+  const me = useMe();
   const { t } = useMessages(messages);
   const { revision, problem } = document.data.live;
   const reading = useAction(document);
@@ -230,7 +232,7 @@ function Page({ session, older, document, acts }: { readonly session: SessionId;
     if (delivery === undefined || delivery.waiting().length === 0) return;
     void presses.current.overlap(async () => { setSaid([...(await delivery.allSettled()).values()].map(whyNot).find((why) => why !== undefined)); });
   }, [delivery]);
-  const wrong = problem ?? reading.error ?? pressing.error ?? said ?? (waiting.some(({ kept }) => !kept) ? t("notKept") : undefined);
+  const wrong = problem ?? reading.error ?? pressing.error ?? said ?? (me?.kind === "person" ? failedOf(report, me.person) : undefined) ?? (waiting.some(({ kept }) => !kept) ? t("notKept") : undefined);
   return (
     <div className="exo-canvas" inert={waiting.length > 0}>
       {wrong !== undefined && <ErrorLine text={wrong} />}
@@ -256,3 +258,7 @@ function whyNot(end: Settled): string | undefined {
   if ("error" in end) throw end.error;
   return (end.answer as { readonly say?: string }).say;
 }
+
+/** Why the newest failed act of `person` came to nothing. */
+const failedOf = ({ causes }: Report, person: string): string | undefined =>
+  causes.flatMap(({ author, state }) => (author.kind === "person" && author.person === person && typeof state !== "string" ? [state.say] : [])).at(-1);

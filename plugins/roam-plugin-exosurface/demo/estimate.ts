@@ -196,6 +196,8 @@ export interface Estimate {
   turns(): readonly string[];
   /** Fills the field labelled `label`, by keyboard. */
   fill(label: string, text: string): Promise<void>;
+  /** Writes to Exo in the session's own chat, as the person. */
+  chat(words: string): Promise<void>;
   /** Presses the page's button once, by mouse. */
   press(): Promise<void>;
   look(): Promise<Look>;
@@ -244,7 +246,7 @@ export interface Estimate {
   /** Stops Pi Roam and starts it again on the same data. No view is open after it. */
   restart(): Promise<void>;
   /** Gives the person signed in, or Exo as the session's agent, this role in the session, through Pi Roam. */
-  role(of: "person" | "exo", role: "editor" | "viewer"): Promise<void>;
+  role(of: "person" | "exo", role: "editor" | "viewer" | "none"): Promise<void>;
   close(): Promise<void>;
 }
 
@@ -342,9 +344,10 @@ export async function openEstimate(colorScheme: "light" | "dark" = "light", scri
       const view = await until(there(withTicks(main, "read")).view, (view) => view !== null, within("the transcript", ctx));
       return ((view as ConversationView).entries).filter((entry) => JSON.stringify(entry).includes('"kind":"person"')).length;
     }));
-    await wait("Exo to take the first message", () => conversation(async (main, ctx) => {
-      await there(withTicks(main, "send")).submit({ parts: ["Draw an estimate."], whenBusy: "steer", requestId: uuidv7() }, ctx);
+    const chat = (words: string) => wait("Exo to take a message", () => conversation(async (main, ctx) => {
+      await there(withTicks(main, "send")).submit({ parts: [words], whenBusy: "steer", requestId: uuidv7() }, ctx);
     }));
+    await chat("Draw an estimate.");
     await ended(1);
     const answered = wordsOf(model.requests.at(-1)?.messages.at(-1) ?? { role: "none" });
     if (!answered.includes('"revision":1')) throw new Error(`Exo could not draw the page: ${answered}`);
@@ -414,7 +417,7 @@ export async function openEstimate(colorScheme: "light" | "dark" = "light", scri
       get page() {
         return opened;
       },
-      model, session, turns, ended, rested, byPerson,
+      model, session, turns, ended, rested, byPerson, chat,
       received: (count) => wait(`Exo to receive turn ${String(count)}`, async () => {
         while (turns().length < count) await sleep(20);
       }),

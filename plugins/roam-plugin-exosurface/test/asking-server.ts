@@ -30,7 +30,7 @@ const rowsOf = (self: RowsSelf) => {
   const own = { dispatches: dispatchesOf(self), pages: openPagesOf(self), pauses: pausesOf(self), turns: turnsOf(self), threads: threadsOf(self) };
   return {
     ...own,
-    live: { ...own.pages.live, ...own.pauses.live, undelivered: own.turns.undelivered, ...own.threads.live },
+    live: { ...own.pages.live, ...own.pauses.live, ...own.dispatches.live, undelivered: own.turns.undelivered, ...own.threads.live },
     forget: (tx: ServerTx, session: SessionId) => { for (const rows of Object.values(own)) rows.forget(tx, session); },
   };
 };
