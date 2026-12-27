@@ -444,6 +444,14 @@ void test('rule: undo brings back the priority a block had, of a removed block a
   assert.deepEqual([page.shown, held()], ['a b', 'high']);
 });
 
+void test('rule: an act that moved a block and put a new one in it is undone whole, and nothing beside it goes', () => {
+  const page = new Page('a\nk stack\n  b\nc');
+  const act = page.act(ann, move('k', 'a'), insert('new', 'line', null, 'k'));
+  assert.equal(page.shown, 'k(b new) a c');
+  page.undo(ann, act);
+  assert.equal(page.shown, 'a k(b) c');
+});
+
 void test('rule: an act that moved a block and changed its value is undone whole', () => {
   const page = new Page('a\nb');
   const act = page.act(ann, move('b', 'a'), {do: 'value', ref: 'b', field: 'as', value: 'caption'});

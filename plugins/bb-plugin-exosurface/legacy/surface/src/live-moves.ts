@@ -1,7 +1,7 @@
 // Where the blocks of a live surface stand, and how that changes: moving, removing, closing columns, and undo from the
 // record each act leaves. The rules of live-document.ts for places; it calls them while it works an operation out.
 import {keptFromExo} from './live-keep.ts';
-import type {Block, ChangedBlock, OperationRow, RemovedRow} from './live-document.ts';
+import type {Block, ChangedBlock, OperationRow, RemovedRow, Surface} from './live-document.ts';
 import type {Ref} from '../../../../roam-plugin-exosurface/editor/blocks.ts';
 import type {Author} from '../../../../roam-plugin-exosurface/editor/exo-on-surface.ts';
 
@@ -26,7 +26,7 @@ export const same = (a: Author, b: Author) => a.kind === b.kind && authorId(a) =
 const isPart = ({type}: Pick<Block, 'type'>) => type === 'item' || type === 'option';
 const isColumns = ({type, value}: Block) => type === 'group' && value['as'] === 'columns';
 /** Whether a block may stand under `parent`, null being the surface itself. */
-export function holds(parent: Block | null, child: Block): boolean {
+export function holds(parent: Block | null, child: Pick<Block, 'type' | 'value'>): boolean {
   if (parent?.type === 'items') return child.type === 'item';
   if (parent?.type === 'input') return parent.value['holds'] === 'choice' && child.type === 'option';
   const as = child.type === 'group' ? child.value['as'] : null, within = parent?.value['as'];
@@ -197,8 +197,10 @@ export function changedSince({changedBy, at, changedBefore}: Block, revision: nu
 type Whole = NonNullable<ChangedBlock['was']>;
 /** One block an undo takes back: one the act made goes, any other becomes what it was. */
 export type Entry = ChangedBlock & ({place: 'made'; was: null} | {place: 'moved' | 'removed' | null; was: Whole});
+/** Whether a later act that still counts is the undone one's author's own, which undo passes over. */
+export type Own = (later: OperationRow) => boolean;
 /** What `act` can still take back: what it moved or changed and is still here, what it removed, and what it made and is still here. */
-function takingBack(on: Places, act: OperationRow, later: readonly OperationRow[]): Entry[] {
+function takingBack(on: Places, act: OperationRow, later: readonly OperationRow[], own: Own): Entry[] {
   const {by} = on.acting, {author} = act;
   if (!same(by, author) && !(by.kind === 'person' && author.kind === 'exo'))
     throw new Refused('denied', `Only ${author.kind === 'exo' ? 'Exo' : 'the person who did that'} can undo it.`);
@@ -210,18 +212,71 @@ function takingBack(on: Places, act: OperationRow, later: readonly OperationRow[
   });
   const here = changed.filter(({ref, place}) => (place === 'removed') !== on.stands(ref));
   if (here.length === 0) throw new Refused('gone', 'Nothing that act changed can be taken back any more.');
-  const others = new Set(later.filter(one => !same(one.author, author)).flatMap(one => one.changed.filter(({place}) => place === 'moved').map(({ref}) => ref)));
+  const others = new Set(later.filter(one => !own(one)).flatMap(one => one.changed.filter(({place}) => place === 'moved').map(({ref}) => ref)));
   const moved = here.find(({ref, place}) => place !== null && others.has(ref));
   if (moved !== undefined) throw movedSince(moved.ref);
   return here;
 }
 
-/** The acts that still count: an act and the undo that took it back leave every place as it was. */
+/** `act` without what it did to `refs`. */
+const without = (act: OperationRow, refs: ReadonlySet<Ref>): OperationRow => ({...act, changed: act.changed.filter(({ref}) => !refs.has(ref))});
+/**
+ * The acts that still count: an act and the undo that took it back leave every place as it was. Of acts that an undo took
+ * back for some blocks alone, what they did to the others counts. Asked from between two of those acts on, both the later
+ * one and that undo count: a block may then be said to have moved that stands where it stood. A round is asked from its first.
+ */
 export function standing(later: readonly OperationRow[]): OperationRow[] {
-  const gone = new Set<number>(), here = new Set(later.map(({revision}) => revision));
+  const gone = new Set<number>(), here = new Set(later.map(({revision}) => revision)), taken = new Map<number, Set<Ref>>();
   // The newest first, so an undo that was itself taken back does not count.
-  for (const {revision, undoes} of [...later].reverse()) if (undoes !== null && here.has(undoes) && !gone.has(revision)) gone.add(revision).add(undoes);
-  return later.filter(({revision}) => !gone.has(revision));
+  for (const {revision, undoes, undid} of [...later].reverse()) {
+    if (gone.has(revision)) continue;
+    if (undoes !== null && here.has(undoes)) gone.add(revision).add(undoes);
+    if (!undid?.acts.every(act => here.has(act))) continue;
+    gone.add(revision);
+    for (const act of undid.acts) taken.set(act, new Set([...taken.get(act) ?? [], ...undid.refs]));
+  }
+  return later.flatMap(act => {
+    const refs = taken.get(act.revision), left = refs === undefined ? act : without(act, refs);
+    return gone.has(act.revision) || (refs !== undefined && left.changed.length === 0) ? [] : [left];
+  });
+}
+
+/** Exo's acts of `rounds` among `later`, every act from the first of them on: what of them still counts. */
+export const actsOf = (rounds: readonly number[], later: readonly OperationRow[]): OperationRow[] =>
+  standing(later).filter(({author, round}) => author.kind === 'exo' && round !== null && rounds.includes(round));
+/**
+ * The last thing `its` acts did to the block `ref`, when that is still their doing: null when someone removed it or put it
+ * back since. `counting` is every act that counts, theirs too; `stands`, whether the block is on the surface.
+ */
+export function lastOf(ref: Ref, stands: boolean, its: readonly OperationRow[], counting: readonly OperationRow[]): {act: OperationRow; one: ChangedBlock} | null {
+  const did = (act: OperationRow) => act.changed.find(one => one.ref === ref), act = its.filter(did).at(-1), one = act && did(act);
+  if (act === undefined || one === undefined || stands !== (one.place !== 'removed')) return null;
+  return counting.some(later => later.revision > act.revision && ['made', 'removed'].includes(did(later)?.place ?? '')) ? null : {act, one};
+}
+
+/** What a round's undo takes back, one act after another, the newest first; `later` is what counts after each. */
+export interface TakenRound {refs: Set<Ref>; steps: {act: OperationRow; later: OperationRow[]}[]}
+/**
+ * How to take back all that `rounds` did to `refs`, and to what goes or comes with them: what else they changed inside a
+ * block they made, and what they removed with one. `later` is every operation from the first of those rounds on.
+ */
+export function takeRound(on: Places, {rounds, refs}: {rounds: readonly number[]; refs: readonly Ref[]}, later: readonly OperationRow[], removed: (ref: Ref) => RemovedRow | null): TakenRound {
+  const acts = actsOf(rounds, later), counting = standing(later), all = new Set(refs), touched = new Set(acts.flatMap(({changed}) => changed.map(({ref}) => ref)));
+  const made = new Set(acts.flatMap(({changed}) => changed.flatMap(({ref, place}) => place === 'made' ? [ref] : [])));
+  for (const ref of refs) {
+    if (lastOf(ref, on.stands(ref), acts, counting) === null) throw new Refused('gone', `Nothing is left to take back: Exo did nothing to the block ${ref} then, or someone removed it or put it back since.`);
+    if (on.stands(ref)) {
+      for (const held of made.has(ref) ? on.whole(ref) : []) if (touched.has(held)) all.add(held);
+      continue;
+    }
+    const root = removed(ref)?.root ?? ref;
+    if (!refs.includes(root)) throw new Refused('gone', `The block ${ref} was removed with ${root}, and comes back with it.`);
+    for (const held of touched) if (!on.stands(held) && removed(held)?.root === ref) all.add(held);
+  }
+  return {refs: all, steps: [...acts].reverse().map(act => ({
+    act: {...act, changed: act.changed.filter(({ref}) => all.has(ref))},
+    later: counting.filter(({revision}) => revision > act.revision).map(one => acts.some(({revision}) => revision === one.revision) ? without(one, all) : one),
+  })).filter(({act}) => act.changed.length > 0)};
 }
 
 /** The first act from `revision` on that moved or removed `ref`, and where the block stood until then. */
@@ -254,23 +309,25 @@ function nearest(on: Places, {parent, before}: Place, revision: number, later: r
  * Takes the places of `act` back. `later` is every operation taken after it, oldest first. Answers all it takes back, for
  * what else changed in those blocks, and the later acts that still count.
  */
-export function undo(on: Places, act: OperationRow, later: readonly OperationRow[]): {changed: Entry[]; counting: OperationRow[]} {
-  const counting = standing(later), changed = takingBack(on, act, counting);
+export function undo(on: Places, act: OperationRow, later: readonly OperationRow[], own: Own): {changed: Entry[]; counting: OperationRow[]} {
+  const counting = standing(later), changed = takingBack(on, act, counting, own);
   const back = changed.flatMap(({ref, place, was, how}) => place === 'moved' || place === 'removed' ? [{ref, place, was, how}] : []);
-  const taken = new Map<Ref, Ref[]>(), returning = new Set(back.map(({ref}) => ref));
-  // The deepest first, so a block that goes back by itself is not carried with the one above it.
-  for (const ref of [...on.order].reverse()) if (returning.has(ref)) taken.set(ref, on.takeUp(ref));
-  for (const {ref, how} of changed.filter(({place}) => place === 'made').reverse()) {
+  const taken = new Map<Ref, Ref[]>(), returning = new Set(back.map(({ref}) => ref)), going = new Map(changed.flatMap(({ref, place, how}) => place === 'made' ? [[ref, how]] : []));
+  // The deepest first, so a block that goes back by itself, or goes, is not carried with the one above it.
+  for (const ref of [...on.order].reverse()) {
+    if (returning.has(ref)) taken.set(ref, on.takeUp(ref));
+    const how = going.get(ref);
+    if (how === undefined) continue;
     const made = on.block(ref), [, held] = on.whole(ref);
     const isColumn = made.parent !== null && isColumns(on.block(made.parent));
     // Someone may have put a block in these columns since, or given one a title: closeColumns decides what stays.
     if ((isColumns(made) && (how !== 'removed' || held !== undefined)) || (isColumn && (held !== undefined || made.at > act.revision))) continue;
     if (held !== undefined) throw new Refused('changed', `The block ${ref} holds ${held} now, which that act did not put there.`);
-    const since = counting.flatMap(one => one.changed.filter(entry => entry.ref === ref).map(entry => ({...entry, by: one.author})));
+    const since = counting.flatMap(one => one.changed.filter(entry => entry.ref === ref).map(entry => ({...entry, own: own(one)})));
     // Undo is no way around Keep: one that is kept since is not removed by it.
     if (since.some(({keep}) => keep)) on.unkept([ref]);
     // Its words are the caller's to compare, whoever changed them.
-    if (since.some(({by, fields, keep, priority, turned}) => !same(by, act.author) && (fields.length > 0 || keep || priority || turned))) throw changedMeanwhile(ref);
+    if (since.some(({own: isOwn, fields, keep, priority, turned}) => !isOwn && (fields.length > 0 || keep || priority || turned))) throw changedMeanwhile(ref);
     // What an undo had brought back goes the way it had gone.
     on.drop(ref, how ?? (isColumn ? 'closed' : 'undone'));
   }
@@ -282,6 +339,18 @@ export function undo(on: Places, act: OperationRow, later: readonly OperationRow
   }
   settleBack(on, back, taken, {revision: act.revision + 1, later: counting});
   return {changed, counting};
+}
+
+/** Where a block that was as `was` before the act of `revision` goes back to. */
+function landing(on: Places, was: Whole, revision: number, later: readonly OperationRow[]): Place {
+  const near = nearest(on, was, revision, later), around = near.parent === null ? null : on.block(near.parent);
+  // Its column is gone and the columns still stand: beside them.
+  return around !== null && isColumns(around) && !holds(around, was) ? {parent: around.parent, before: around.ref} : near;
+}
+/** Where a block that `act` removed would stand if it were put back now. `later` is what counts after it, oldest first. */
+export function placeBack({order, blocks}: Pick<Surface, 'order' | 'blocks'>, act: OperationRow, was: Whole, later: readonly OperationRow[]): Place {
+  const {parent, before} = landing(new Places([...order], new Map(blocks), {by: act.author, seen: 0, revision: 0, words: () => ''}), was, act.revision, [act, ...later]);
+  return {parent, before};
 }
 
 /** Puts back what an act removed, and returns what it moved, `taken` up already: each as near as it can to where it stood. */
@@ -296,10 +365,7 @@ function settleBack(on: Places, back: readonly (Pick<ChangedBlock, 'ref' | 'how'
   // A parent before what stood in it; there, from the last to the first, so the block each stood before is back already.
   for (const parent of new Set(back.map(({was}) => was.parent))) {
     for (const {ref, place, was} of back.filter(one => one.was.parent === parent).reverse()) {
-      const near = nearest(on, was, revision, later), around = near.parent === null ? null : on.block(near.parent);
-      // Its column is gone and the columns still stand: beside them.
-      const beside = around !== null && isColumns(around) && !holds(around, on.block(ref));
-      const to = beside ? {parent: around.parent, before: around.ref} : near;
+      const to = landing(on, was, revision, later);
       on.mayPutIn(to.parent);
       on.putDown(taken.get(ref) ?? [], to);
       if (place === 'moved') on.note(ref);
