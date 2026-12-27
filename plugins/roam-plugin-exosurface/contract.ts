@@ -71,8 +71,11 @@ export const SurfaceActs = surfacesPlugin.remote("surface-acts", {
     paused: bool(),
   },
   methods: {
-    /** Pauses Exo on the surface, or resumes it, for whoever may edit. What was changed meanwhile is not sent on resuming. */
-    pause: method(obj({ paused: bool() }), Acted),
+    /**
+     * Pauses Exo on the surface, or resumes it, for whoever may edit. What was changed meanwhile is not sent on
+     * resuming. `page` as in `press`.
+     */
+    pause: method(obj({ page: str({ min: 1, max: 200 }), paused: bool() }), Acted),
     /**
      * Keeps the press of button `ref`, with the values it offers as saved. `cause`: the act's own id, the same when it is
      * delivered again. `page`: the page it is made on (`SurfacePlace`); one that lost the surface fails with `elsewhere`, as

@@ -50,10 +50,12 @@ export function serveActs(host: ServerHost): void {
       const paused = self.liveQuery(self.get(StoreObject, {}).pauses.of, { session }, { first: 1 });
       return {
         paused: self.derive([paused], ([{ rows }]) => rows[0]?.paused === true),
-        pause: async ({ paused }, ctx) => {
+        pause: async ({ page, paused }, ctx) => {
           if (caller.kind !== "person") throw forbidden("exosurface: only a person pauses Exo");
-          const told = await surfaces.save({ session }, () => mayEdit.value, ctx, (tx, { pauses }) => {
-            pauses.set(tx, session, paused);
+          const { person } = caller;
+          const told = await surfaces.save({ session }, () => mayEdit.value, ctx, async (tx, rows) => {
+            if (!(await stillOpen(tx, rows, { session, person, page }))) throw new Elsewhere();
+            rows.pauses.set(tx, session, paused);
           });
           return told.ok ? { ok: true } : { ok: false, again: told.code === "busy", say: told.say };
         },

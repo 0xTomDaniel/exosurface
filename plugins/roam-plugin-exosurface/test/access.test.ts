@@ -90,9 +90,9 @@ void it("lets someone who may only read see that Exo is paused, and not pause or
   await withRole(vera, "viewer");
   const viewer = await onSurface(vera);
   for (const paused of [true, false]) {
-    assert.deepEqual(await ed.surface.pause({ paused }, ed.ctx), { ok: true });
+    assert.deepEqual(await ed.surface.pause({ page: "a page", paused }, ed.ctx), { ok: true });
     await until(viewer.surface.paused, (now) => now === paused, within("the reader to see it", viewer.ctx));
-    const told = await viewer.surface.pause({ paused: !paused }, viewer.ctx);
+    const told = await viewer.surface.pause({ page: "a page", paused: !paused }, viewer.ctx);
     assert.deepEqual([told.ok, !told.ok && told.again], [false, false]);
     assert.equal(ed.surface.paused.value, paused);
   }

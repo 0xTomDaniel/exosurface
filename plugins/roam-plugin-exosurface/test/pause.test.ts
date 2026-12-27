@@ -2,10 +2,10 @@
 // on Pi Roam's offline test server. That a look starts nothing meanwhile is tested with the look.
 import assert from "node:assert/strict";
 import { after, before, it } from "node:test";
-import { BACKGROUND_CONTEXT as context, type PiRoamPrincipal, type SessionId, until } from "@earendil-works/pi-roam/v1";
+import { BACKGROUND_CONTEXT as context, type PiRoamPrincipal, PluginError, type SessionId, until } from "@earendil-works/pi-roam/v1";
 import { type TestServer, within } from "@earendil-works/pi-roam/v1/testing";
 import { SurfaceActs } from "../contract.ts";
-import { exoOf, newSurface, personAt, startServer } from "./support.ts";
+import { exoOf, newSurface, opened, personAt, startServer } from "./support.ts";
 
 let server: TestServer;
 before(async () => {
@@ -13,11 +13,15 @@ before(async () => {
 });
 after(() => server.close(context));
 
+const elsewhere = (error: unknown) => error instanceof PluginError && error.code === "elsewhere";
+
 /** The surface as an open page of `who` holds it. */
-async function pageOf(who: PiRoamPrincipal, session: SessionId) {
-  const held = await (await server.client(who, context)).get(SurfaceActs, { session }, context);
+async function pageOf(who: PiRoamPrincipal, session: SessionId, page = "a page") {
+  const host = await server.client(who, context);
+  if (who.kind === "person") await opened(host, session, page);
+  const held = await host.get(SurfaceActs, { session }, context);
   return {
-    pause: (paused: boolean) => held.pause({ paused }, context),
+    pause: (paused: boolean) => held.pause({ paused, page }, context),
     shows: (paused: boolean) => until(held.paused, (now) => now === paused, within(paused ? "the pause" : "no pause", context)),
   };
 }
@@ -44,4 +48,16 @@ void it("Exo itself neither pauses nor resumes", async () => {
   const exo = await pageOf(exoOf(session), session);
   await assert.rejects(exo.pause(true), /only a person pauses/);
   await exo.shows(false);
+});
+
+void it("an older page of the browser neither pauses nor resumes, and still sees which it is", async () => {
+  const dan = await personAt(server, "Dan");
+  const session = await newSurface(server, dan);
+  const older = await pageOf(dan, session, "older");
+  const newer = await pageOf(dan, session, "newer");
+  await assert.rejects(older.pause(true), elsewhere);
+  assert.deepEqual(await newer.pause(true), { ok: true });
+  await older.shows(true);
+  await assert.rejects(older.pause(false), elsewhere);
+  await newer.shows(true);
 });
