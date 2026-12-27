@@ -41,6 +41,10 @@ const WORDS = `(() => {
   return read(document.querySelector(".exo-editor"));
 })()`;
 
+const KEYS = {
+  Enter: { code: "Enter", windowsVirtualKeyCode: 13, text: "\r" },
+  Backspace: { code: "Backspace", windowsVirtualKeyCode: 8, text: undefined },
+} as const;
 /** The hands of the person at `browser`. */
 const handsOn = (browser: Browser) => {
   const line = (ref: string) => `document.querySelector('.b[data-id="${ref}"] .txt')`;
@@ -53,6 +57,11 @@ const handsOn = (browser: Browser) => {
       await browser.evaluate(`(() => { const one = ${line(ref)}; one.focus(); getSelection().collapse(one.firstChild ?? one, ${at === undefined ? "one.textContent.length" : String(at)}); })()`);
     },
     type: async (words: string) => { await browser.call("Input.insertText", { text: words }); },
+    press: async (key: keyof typeof KEYS) => {
+      const { text, ...code } = KEYS[key];
+      await browser.call("Input.dispatchKeyEvent", { type: "keyDown", key, ...code, ...(text !== undefined && { text }) });
+      await browser.call("Input.dispatchKeyEvent", { type: "keyUp", key, ...code });
+    },
     /** Types one letter after the other, as a person does. */
     typeEach: async (words: string) => { for (const text of words) await browser.call("Input.insertText", { text }); },
     /** The line with the focus, and its words with the caret as "|". */
@@ -68,8 +77,8 @@ export async function openSurface(blocks: readonly Insert[], viewport: Viewport 
     const { browser, server } = page;
     const session = await newSurface(server, page.as);
     const exo = await clientOf(server, exoOf(session), session);
-    const put = await exo.act(...blocks);
-    if (!put.ok) throw new Error(put.say);
+    const put = blocks.length === 0 ? undefined : await exo.act(...blocks);
+    if (put?.ok === false) throw new Error(put.say);
     const { pi } = await thingsStore(server.host, context);
     const address = targetPath([pi, session], { kind: "workspace", workspace: session }, { kind: "view", view: SurfaceView });
     await page.open(address);
@@ -77,7 +86,7 @@ export async function openSurface(blocks: readonly Insert[], viewport: Viewport 
     /** Waits for the page to show the surface as it is saved now. */
     const upToDate = async () => {
       const { revision } = await exo.read();
-      await browser.wait(`Number(document.querySelector(".sheet")?.dataset.revision) >= ${String(revision)} && document.querySelector(".sheet .b")`);
+      await browser.wait(`Number(document.querySelector(".sheet")?.dataset.revision) >= ${String(revision)}${blocks.length > 0 ? ' && document.querySelector(".sheet .b")' : ""}`);
     };
     await upToDate();
     return {
@@ -88,7 +97,7 @@ export async function openSurface(blocks: readonly Insert[], viewport: Viewport 
         const other = await signedIn(server, await personAt(server, name));
         others.push(other);
         await other.open(page.origin + address);
-        await other.wait(`document.querySelector(".sheet .b")`);
+        await other.wait(`document.querySelector(".sheet")?.dataset.revision !== undefined && (${String(blocks.length === 0)} || document.querySelector(".sheet .b"))`);
         return handsOn(other);
       },
       words: () => browser.evaluate<string>(WORDS),

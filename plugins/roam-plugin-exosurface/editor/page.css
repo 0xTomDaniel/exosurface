@@ -10,13 +10,14 @@ button{font:inherit;font-size:13px;color:var(--fg);background:var(--soft);border
 button.main{background:var(--pi);border-color:var(--pi);color:var(--on);font-weight:600}
 :focus-visible{outline:2px solid var(--you);outline-offset:1px}
 .vh{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
-.sheet{max-width:900px;margin:auto;padding:28px 24px 30vh 40px}
+.sheet{max-width:900px;min-height:80vh;margin:auto;padding:28px 24px 30vh 40px;cursor:text}
 .b{position:relative;border-radius:5px;padding:2px 4px;cursor:auto}
 .b{transition:box-shadow .9s}
 .ln{display:flex;align-items:flex-start;gap:8px;min-width:0}
 .txt{flex:1 1 auto;min-width:20px;min-height:1.5em;outline:none;white-space:pre-wrap;overflow-wrap:anywhere}
 .txt:empty::before{content:attr(data-ph);color:var(--dim);opacity:.75;pointer-events:none}
 .b[data-type=text] .txt:empty:not(:focus)::before,.b[data-type=bullet] .txt:empty:not(:focus)::before{content:""}
+.b.blank .txt:empty::before{content:none}
 .b[data-type=h1]{font-size:30px;font-weight:700;line-height:1.25;margin-bottom:6px}
 .b[data-type=h2]{font-size:20px;font-weight:650;line-height:1.35;margin-top:14px}
 .b[data-type=callout] .ln{background:var(--soft);border-radius:8px;padding:10px 12px}
