@@ -232,6 +232,16 @@ export class Letters {
     this.#early.delete(ref);
     if (key !== undefined) this.end(key);
   }
+  /** The text of the line will not open: what was typed in it is offered. */
+  neverIn(ref: string, why: Why): void {
+    const key = this.#early.get(ref);
+    this.#early.delete(ref);
+    if (key === undefined) return;
+    this.together(() => {
+      this.offer(key, this.sitting(key)?.acts ?? [], why);
+      this.end(key);
+    });
+  }
   /** The document took the act, and the lines typed in after it can be brought home; without it: no act waits any more. */
   landed(act?: string): void {
     if (act !== undefined) this.#landed.add(act);

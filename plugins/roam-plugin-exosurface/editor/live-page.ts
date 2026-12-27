@@ -63,6 +63,8 @@ export interface LivePageOptions {
   readonly typedEarly: (ref: Ref, until: string | undefined, steps: readonly Step[]) => void;
   /** That text is open: `use` types the words there. */
   readonly movedIn: (ref: Ref, use: () => void) => void;
+  /** That text will not open: the line was removed, or the server refused it. What was typed early is given back to the person. */
+  readonly neverIn: (ref: Ref, why: "gone" | "refused") => void;
   /** A ref never used. */
   readonly newRef: () => Ref;
 }
@@ -81,6 +83,8 @@ export interface LivePage {
   allow(typing: boolean): void;
   /** One of the wanted texts is open. The caller says when it `changed`, and that it is `closed` while its words can be read. */
   opened(ref: Ref, slot: string, text: OpenText): { changed(): void; closed(): void };
+  /** One of them cannot be opened. */
+  refused(ref: Ref, slot: string): void;
   /** The page has the surface under a new id: what it did under the last is that one's, and comes back as saved. */
   renewed(): void;
   /** Where the person's cursor is; undefined when it is in no text of the document. */
@@ -105,7 +109,7 @@ const startIn = (line: HTMLElement, { startContainer, startOffset }: Range) => {
   return before.toString().length;
 };
 
-export function openLivePage({ box, pressed, diagram, wanted, changed, ask, behind, act, notRead, typedEarly, movedIn, newRef, comments }: LivePageOptions): LivePage {
+export function openLivePage({ box, pressed, diagram, wanted, changed, ask, behind, act, notRead, typedEarly, movedIn, neverIn, newRef, comments }: LivePageOptions): LivePage {
   const copy = new SurfaceCopy();
   const texts = new Map<string, OpenText>();
   const typings = new Map<string, Typing>();
@@ -114,6 +118,8 @@ export function openLivePage({ box, pressed, diagram, wanted, changed, ask, behi
   const ahead = new Ahead();
   /** Until their text is open, and has the act. */
   const early = new Map<Ref, Early>();
+  /** The lines whose text the server refused to open: nobody types there until it does. */
+  const shut = new Set<Ref>();
   /** How often the texts of a block were opened anew. */
   const again = new Map<Ref, number>();
   /** The line that is there to be typed in and in no document: its first letter makes it. */
@@ -480,9 +486,15 @@ export function openLivePage({ box, pressed, diagram, wanted, changed, ask, behi
     event.preventDefault();
     event.stopPropagation();
   }, { capture: true, signal: life.signal });
+  /** What was typed in a line whose text will not open goes back to the person. */
+  const giveUp = (ref: Ref, why: "gone" | "refused") => {
+    part(keyOf(ref, "")); // Its last letters are heard first.
+    early.delete(ref);
+    neverIn(ref, why);
+  };
   /** A line whose text is not open yet is typed in on the page until it is. Unless something is typed, it is as before once the person is gone. */
   const typeEarly = (ref: Ref) => {
-    if (!mayType || typings.has(keyOf(ref, "")) || copy.block(ref)?.slots.includes("") !== true) return;
+    if (!mayType || shut.has(ref) || typings.has(keyOf(ref, "")) || copy.block(ref)?.slots.includes("") !== true) return;
     early.set(ref, { line: new EarlyLine(words(ref, ""), (steps) => { typedEarly(ref, undefined, steps); }), opens: true, saved: 0 });
     join(ref, "");
     allow();
@@ -544,6 +556,8 @@ export function openLivePage({ box, pressed, diagram, wanted, changed, ask, behi
       }
     const there = new Set(now.map(({ ref }) => ref));
     for (const key of typings.keys()) if (!there.has(key.slice(0, key.indexOf(" ")))) part(key);
+    // Removed before its text was open. When it comes back it is a line like any other.
+    for (const [ref, { saved }] of early) if (saved !== undefined && saved <= copy.revision && !copy.block(ref)) giveUp(ref, "gone");
     draws(() => { drawing.show(now, comments.beside(now)); });
     for (const ref of early.keys()) {
       join(ref, "");
@@ -622,6 +636,7 @@ export function openLivePage({ box, pressed, diagram, wanted, changed, ask, behi
       const key = keyOf(ref, slot);
       const one = slot === "" ? early.get(ref) : undefined;
       texts.set(key, text);
+      if (slot === "") shut.delete(ref);
       settle(ref);
       if (one?.opens) {
         early.delete(ref);
@@ -644,7 +659,16 @@ export function openLivePage({ box, pressed, diagram, wanted, changed, ask, behi
         },
       };
     },
+    refused(ref, slot) {
+      if (slot !== "" || closed()) return;
+      shut.add(ref);
+      if (early.get(ref)?.opens !== true) return;
+      giveUp(ref, "refused");
+      redraw(ref, slot);
+      allow();
+    },
     renewed() {
+      shut.clear();
       ahead.clear();
       for (const ref of early.keys()) part(keyOf(ref, ""));
       early.clear();
