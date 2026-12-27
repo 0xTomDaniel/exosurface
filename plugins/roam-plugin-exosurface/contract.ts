@@ -75,6 +75,8 @@ const Acted = union([obj({ ok: lit(true) }), obj({ ok: lit(false), again: bool()
  */
 const at = int({ min: 0 });
 const finished = arr(str());
+/** `finished` and `at` as in `look`: what was finished just before an act goes along, in the act's one turn. */
+const before = { at: opt(at), finished: opt(finished) };
 /** What is done on a session's live document beside editing it in place: a person's acts for Exo, and Exo's reading and changes. */
 export const SurfaceActs = surfacesPlugin.remote("surface-acts", {
   version: 1,
@@ -91,18 +93,15 @@ export const SurfaceActs = surfacesPlugin.remote("surface-acts", {
      * resuming. `page` as in every act.
      */
     pause: method(obj({ page: byPerson.page, paused: bool() }), Acted),
-    /**
-     * Keeps the press of button `ref`, with the values it offers as saved. `finished` and `at` as in `look`: what was
-     * finished just before goes along, in the press's one turn.
-     */
-    press: method(obj({ ...byPerson, ref: str(), at: opt(at), finished: opt(finished) }), Acted),
+    /** Keeps the press of button `ref`, with the values it offers as saved. */
+    press: method(obj({ ...byPerson, ...before, ref: str() }), Acted),
     /** Keeps a person's request in their own words, about block `ref` or the whole surface. */
-    request: method(obj({ ...byPerson, text: str(), ref: nullable(str()) }), Acted),
+    request: method(obj({ ...byPerson, ...before, text: str(), ref: nullable(str()) }), Acted),
     /**
      * Keeps a person's comment in its thread, and the act for Exo with it: a new thread on `block`, its id made by the page, or
      * a reply in one that is there. `message`: the message's own id, made by the page.
      */
-    comment: method(obj({ ...byPerson, message: str({ min: 1, max: 200 }), text: str(), on: union([obj({ block: str(), thread: str({ min: 1, max: 200 }) }), obj({ thread: str() })]) }), Acted),
+    comment: method(obj({ ...byPerson, ...before, message: str({ min: 1, max: 200 }), text: str(), on: union([obj({ block: str(), thread: str({ min: 1, max: 200 }) }), obj({ thread: str() })]) }), Acted),
     /**
      * Has Exo look at what its person finished, in one version and one turn. A block that
      * is as Exo last knew it is not told. With none left, or while Exo is paused, it is ok and nothing is kept.

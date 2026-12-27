@@ -115,26 +115,28 @@ export function serveActs(host: ServerHost): void {
           }));
         return told.ok ? kept(told.value) : refused(told);
       };
-      type By = Pick<Dispatch, "cause" | "person" | "name"> & { readonly page: string; readonly at: number; readonly finished: readonly string[] };
+      interface Finished {
+        readonly at?: number | undefined;
+        readonly finished?: readonly string[] | undefined;
+      }
       /**
        * Keeps an act with what its person finished before it: one version, one row, one turn, saved together or not at all.
-       * `button`: the press it is, null for a look. Answers null, with nothing kept, when none of it is to be told.
+       * Answers null, with nothing kept, when none of it is to be told.
        */
-      const keepFinished = async ({ cause, person, name, page, at, finished }: By, button: string | null, ctx: SaveCtx): Promise<Answer | null> => {
-        const act = { session, cause, person, name, kind: button === null ? "edit" : "press" } as const;
+      const keepFinished = async ({ page, ...by }: Act, { at = 0, finished = [] }: Finished, { refs: about, reads, ask }: Asks, ctx: SaveCtx): Promise<Answer | null> => {
+        const act = { session, ...by };
+        const isLook = act.kind === "edit";
         const refs = [...new Set(finished)];
-        const reads = (surface: Surface) => (button === null ? [] : offered(surface, button).reads);
         for (let left = TRIES; left > 0; left--) {
-          const first = await surfaces.save({ session, reads }, () => mayEdit.value, ctx, async (tx, rows, now) => {
+          const first = await surfaces.save({ session }, () => mayEdit.value, ctx, async (tx, rows) => {
             const before = await rows.dispatches.kept(tx, act);
             if (before) return { before };
-            if (!(await stillOpen(tx, rows, { session, person, page }))) throw new Elsewhere();
-            if (button === null && (await rows.pauses.standing(tx, session))) return {};
-            const words = button === null ? `${name} finished a change on the surface.` : pressed(await now.surface(), button, (of, slot) => now.words(of, slot));
-            return { words, since: await rows.known.since(tx, session, refs) };
+            if (!(await stillOpen(tx, rows, { session, person: act.person, page }))) throw new Elsewhere();
+            if (isLook && (await rows.pauses.standing(tx, session))) return {};
+            return { since: await rows.known.since(tx, session, refs) };
           });
           if (!first.ok) return refused(first);
-          const { before, words, since } = first.value;
+          const { before, since } = first.value;
           if (before) return kept(before);
           if (since === undefined) return null;
           const now = await surfaces.changed({ session, blocks: since }, () => mayRead.value, ctx);
@@ -143,15 +145,17 @@ export function serveActs(host: ServerHost): void {
           const told = changesOf(now.blocks);
           const [ref] = told.refs;
           if (ref === undefined) return null;
-          const start = await turnStart(surfaces, { session, refs: [...(button === null ? [] : [button]), ...told.refs] }, () => mayRead.value, ctx);
+          const start = await turnStart(surfaces, { session, refs: [...about, ...told.refs] }, () => mayRead.value, ctx);
           if (!start.ok) return start;
-          const text = start.told(withChanges(words, told.changes));
           try {
             // A finish's id is one of its own among all of the person's: no operation of a page's is called so.
-            const done = await surfaces.finish({ session, id: `finished before ${cause}`, page }, () => mayEdit.value, ctx, async (tx, rows) => {
-              const isOutrun = !isDeepStrictEqual(await rows.known.since(tx, session, refs), since) || (button === null && (await rows.pauses.standing(tx, session)));
+            const done = await surfaces.finish({ session, id: `finished before ${act.cause}`, page, ...(reads && { reads }) }, () => mayEdit.value, ctx, async (tx, rows, _made, seen) => {
+              const isOutrun = !isDeepStrictEqual(await rows.known.since(tx, session, refs), since) || (isLook && (await rows.pauses.standing(tx, session)));
               if (isOutrun) throw new Outrun();
-              await rows.dispatches.keep(tx, act, () => Promise.resolve({ ref: button ?? ref, text }));
+              await rows.dispatches.keep(tx, act, async () => {
+                const { text, ...asked } = await ask(seen, tx, rows);
+                return { ...asked, ...(isLook && { ref }), text: start.told(withChanges(text, told.changes)) };
+              });
               rows.known.know(tx, session, told.refs, now.revision);
             });
             if (done.ok) return { ok: true };
@@ -163,6 +167,9 @@ export function serveActs(host: ServerHost): void {
         }
         return { ok: false, again: true, say: "Others are finishing changes here just now. Exo was not asked; send it again." };
       };
+      /** Keeps an act that is told whatever was finished before it, and that with it where there is any. */
+      const keepWith = async (act: Act, before: Finished, asks: Asks, ctx: SaveCtx): Promise<Answer> =>
+        ((before.finished ?? []).length > 0 ? await keepFinished(act, before, asks, ctx) : null) ?? keep(act, asks, ctx);
       const paused = self.liveQuery(self.get(StoreObject, {}).pauses.of, { session }, { first: 1 });
       return {
         paused: self.derive([paused], ([{ rows }]) => rows[0]?.paused === true),
@@ -175,18 +182,19 @@ export function serveActs(host: ServerHost): void {
           });
           return told.ok ? { ok: true } : refused(told);
         },
-        look: (act, ctx) => byCaller(async (by) => (await keepFinished({ ...act, ...by }, null, ctx)) ?? { ok: true }),
-        press: ({ cause, ref, page, at = 0, finished = [] }, ctx) =>
-          byCaller(async (by) => {
-            const both = finished.length === 0 ? null : await keepFinished({ cause, ...by, page, at, finished }, ref, ctx);
-            return both ?? keep({ kind: "press", cause, ...by, page }, {
-              refs: [ref],
-              reads: (surface) => offered(surface, ref).reads,
-              ask: async (now) => ({ ref, text: pressed(await now.surface(), ref, (of, slot) => now.words(of, slot)) }),
-            }, ctx);
-          }),
-        request: ({ cause, page, text, ref }, ctx) =>
-          byCaller((by) => keep({ kind: "request", cause, ...by, page }, {
+        look: ({ cause, page, ...before }, ctx) =>
+          byCaller(async (by) => (await keepFinished({ kind: "edit", cause, ...by, page }, before, {
+            refs: [],
+            ask: () => Promise.resolve({ ref: null, text: `${by.name} finished a change on the surface.` }),
+          }, ctx)) ?? { ok: true }),
+        press: ({ cause, ref, page, ...before }, ctx) =>
+          byCaller((by) => keepWith({ kind: "press", cause, ...by, page }, before, {
+            refs: [ref],
+            reads: (surface) => offered(surface, ref).reads,
+            ask: async (now) => ({ ref, text: pressed(await now.surface(), ref, (of, slot) => now.words(of, slot)) }),
+          }, ctx)),
+        request: ({ cause, page, text, ref, ...before }, ctx) =>
+          byCaller((by) => keepWith({ kind: "request", cause, ...by, page }, before, {
             refs: ref === null ? [] : [ref],
             ask: async (now) => {
               if (text.trim() === "") throw new NoAct("The request is empty. Nothing was sent.");
@@ -194,7 +202,7 @@ export function serveActs(host: ServerHost): void {
               return { ref, text };
             },
           }, ctx)),
-        comment: ({ cause, page, message, text, on }, ctx) =>
+        comment: ({ cause, page, message, text, on, ...before }, ctx) =>
           byCaller(async (by) => {
             let ref = "block" in on ? on.block : undefined;
             if (ref === undefined) {
@@ -205,7 +213,7 @@ export function serveActs(host: ServerHost): void {
               ref = there.value.thread.block;
             }
             const block = ref;
-            return keep({ kind: "comment", cause, ...by, page }, {
+            return keepWith({ kind: "comment", cause, ...by, page }, before, {
               refs: [block],
               ask: async (now, tx, { threads }) => {
                 // Read before the message is put there: a save does not see what it writes itself.
