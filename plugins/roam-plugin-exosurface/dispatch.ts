@@ -83,7 +83,7 @@ export type Failed = "broke" | "undelivered" | "noAccess" | "notStarted";
 const became = {
   /** Exo began the turn that answers it. */
   begun: bool(),
-  /** Exo changed the surface and named this act for it: a turn's changes name its first (ending.ts). */
+  /** Exo changed the surface and named this act for it: the one Exo said, else its turn's first (acts.ts). */
   changed: bool(),
   endedAt: opt(EpochMs),
   end: opt(str<End>()),
@@ -306,13 +306,13 @@ export function dispatchesOf(self: RowStore) {
       const first = how === "ended" ? Math.min(...acts.map(({ place }) => place)) : 0;
       const left = (await listed(tx, session)).filter(({ waiting, endedAt, cause, place }) => !waiting && endedAt === undefined && place < first && !causes.includes(cause));
       if (left.length > 0) await end(tx, session, left, () => "broke");
-      const rest = how !== "ended" ? how : acts.some(({ changed }) => changed) ? "done" : "nothingToAdd";
+      const restOf = ({ changed }: Dispatch): End => (how !== "ended" ? how : changed ? "done" : "nothingToAdd");
       const ends = new Map<CauseId, End>();
       for (const act of acts) {
         const answer = await answerTo(act);
-        ends.set(act.cause, answer === "words" ? "undelivered" : answer === "reply" && !(act.changed && how === "ended") ? "answered" : rest);
+        ends.set(act.cause, answer === "words" ? "undelivered" : answer === "reply" && !(act.changed && how === "ended") ? "answered" : restOf(act));
       }
-      await end(tx, session, acts, ({ cause }) => ends.get(cause) ?? rest);
+      await end(tx, session, acts, (act) => ends.get(act.cause) ?? restOf(act));
     },
     live: {
       acts: self.queries(
@@ -397,8 +397,8 @@ async function start(
   { session, cause, kind, person, name, ref, thread, text: words }: Dispatch,
   context: Context,
 ): Promise<void> {
-  // A press's words name its button already, and a finished change's its blocks.
-  const text = kind === "press" || kind === "edit" ? words : withData(words, "surface-act", { kind, ref, thread });
+  // `act` is what a change of Exo's names it by. A press's words name its button already, and a finished change's its blocks.
+  const text = withData(words, "surface-act", kind === "press" || kind === "edit" ? { act: cause, kind } : { act: cause, kind, ref, thread });
   await host.root(async (root) => {
     const control = await root.get(SessionControl, { session });
     const entry = { kind: ActEntry.kind, data: { cause } };
