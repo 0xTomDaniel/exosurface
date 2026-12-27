@@ -25,11 +25,11 @@ const Acts = surfacesPlugin.table("acts", {
     person: PersonId,
     /** One press's id. */
     act: str(),
-    /** The newest session in the place before the making: what it makes is newer. */
+    /** An id minted just before the making, no session's: what it makes is newer. */
     after: str(),
-    /** What it made, once known. */
+    /** What it made, once known, until that is deleted for good. */
     session: opt(SessionId),
-    /** A window of the person's has shown it: the next press is a new act. */
+    /** The act is over: a window of the person's has shown what it made, or that was deleted. The next press is a new act. */
     opened: bool(),
   },
   key: ["person"],
@@ -54,6 +54,8 @@ export const PlaceStore = surfacesPlugin.local("place-store", {
     forgetAct: method(obj({ person: PersonId }), nul()),
     /** Marks the person's last act opened, if `session` is what it made. */
     openedAct: method(obj({ person: PersonId, session: SessionId }), nul()),
+    /** Ends the act that made `session`, deleted for good, and keeps nothing of the session. Again, it changes nothing. */
+    forget: method(obj({ session: SessionId }), nul()),
   },
 });
 
@@ -91,6 +93,11 @@ export function servePlaceStore(host: ServerHost): void {
       openedAct: ({ person, session }, ctx) =>
         self.tx(async (tx) => {
           if ((await tx.get(acts, { person }))?.session === session) tx.update(acts, { person }, { opened: true });
+          return null;
+        }, ctx),
+      forget: ({ session }, ctx) =>
+        self.tx(async (tx) => {
+          for await (const { person, act, after } of tx.rows(acts, query(Acts).where((row) => eq(row.session, session)))) tx.put(acts, { person, act, after, opened: true });
           return null;
         }, ctx),
     };

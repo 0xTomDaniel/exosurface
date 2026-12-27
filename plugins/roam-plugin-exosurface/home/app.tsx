@@ -96,7 +96,7 @@ function NewHeldSurface({ held, inView }: { readonly held: Held<typeof MyHome, t
   const links = useLinks();
   const action = useAction(held);
   const seen = useAction(held);
-  /** The press not answered yet: Try again is the same act. */
+  /** The press not answered yet: Try again is the same act, New surface pressed again its own. */
   const [asked, setAsked] = useState<{ readonly act: string; readonly model: ModelChoice | null }>();
   const now = useRef(inView);
   useEffect(() => {
@@ -115,11 +115,11 @@ function NewHeldSurface({ held, inView }: { readonly held: Held<typeof MyHome, t
       const { session } = await held.plain.newSurface(press, ctx);
       setAsked(undefined);
       // Someone who went to another surface meanwhile is not pulled back: this one is in the sidebar.
-      if (inView === undefined || now.current === inView) links.open({ kind: "workspace", workspace: session });
+      if (session !== null && (inView === undefined || now.current === inView)) links.open({ kind: "workspace", workspace: session });
     });
   };
   const press = (model: ModelChoice | null) => {
-    ask({ act: asked?.act ?? uuidv7(), model });
+    ask({ act: uuidv7(), model });
   };
   return (
     <>

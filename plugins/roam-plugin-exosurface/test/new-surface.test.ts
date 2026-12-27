@@ -5,8 +5,12 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { it } from "node:test";
-import { BACKGROUND_CONTEXT as context, type SessionId, type WorkspaceId } from "@earendil-works/pi-roam/v1";
+import { setTimeout as sleep } from "node:timers/promises";
+import { BACKGROUND_CONTEXT as context, type SessionId, sessionOf, type WorkspaceId } from "@earendil-works/pi-roam/v1";
 import { owner, person, type TestServer, thingsStore } from "@earendil-works/pi-roam/v1/testing";
+import { PlaceStore } from "../home/store.ts";
+import { gone, pressNew, removeSession } from "./removal.ts";
+import { ownPlacesOf } from "./stored.ts";
 import { childrenOf, copyStoppingBefore, makeSession, placeAndSession, RoamWindow, setOwnRole, setStartApp, type Shown, startRoam } from "./support/roam-window.ts";
 
 const FILE = "home/new-surface.ts";
@@ -193,3 +197,110 @@ void it("roam-home#acceptance-refused: a half-made surface opened from the sideb
     await rm(dataDir, { recursive: true, force: true });
   }
 });
+
+void it("rule: a press whose surface was deleted makes none when it is sent again, also after a restart; a new press makes one, and no record names a deleted session", async () => {
+  let server = await startRoam();
+  try {
+    const ann = await person(server, { name: "Ann" }, context);
+    const { session: lost, place, home } = await pressNew(server, ann, "first");
+    assert.ok(lost !== null);
+    await removeSession(server, lost);
+    await gone(server, lost);
+    const again = async () => (await pressNew(server, ann, "first")).session;
+    assert.equal(await again(), null, "sent again");
+    server = await server.restart(context);
+    assert.equal(await again(), null, "sent again after a restart");
+    await server.host.root(async (ctx) => (await ctx.get(PlaceStore, {})).forget({ session: lost }, ctx), context);
+    assert.equal(await again(), null, "sent again after the removal ran twice");
+    assert.deepEqual(await madeIn(server, place, home), []);
+
+    const { session: next } = await pressNew(server, ann, "second");
+    assert.ok(next !== null);
+    assert.deepEqual(await madeIn(server, place, home), [next]);
+    await server.host.root(async (ctx) => (await ctx.get(PlaceStore, {})).openedAct({ person: ann.person, session: next }, ctx), context);
+    const { session: last } = await pressNew(server, ann, "third");
+    assert.ok(last !== null);
+    await removeSession(server, next);
+    await gone(server, next);
+    assert.deepEqual(await madeIn(server, place, home), [last]);
+  } finally {
+    await server.close(context);
+  }
+});
+
+void it("rule: a surface deleted while its press is on its way leaves no record and no second one, and the next press makes one", async () => {
+  const copy = await copyStoppingBefore(FILE, "  await store.saveAct({ ...act, session }, ctx);");
+  try {
+    const server = await startRoam({ plugin: copy.dir });
+    try {
+      const ann = await person(server, { name: "Ann" }, context);
+      const press = pressNew(server, ann, "first");
+      await copy.stopped();
+      const { places } = await server.host.root(async (ctx) => ({ places: (await (await ctx.get(PlaceStore, {})).places.ofPerson.page({ person: ann.person }, 1, ctx)).items }), context);
+      const [{ place, home } = {}] = places;
+      assert.ok(place !== undefined && home !== undefined);
+      const [half, ...more] = await madeIn(server, place, home);
+      assert.ok(half !== undefined && more.length === 0);
+      await removeSession(server, sessionOf(half));
+      await sleep(1_000); // Pi Roam's own clearing up is over: what is saved from here on, nobody clears
+      copy.goOn();
+      assert.equal((await press).session, null);
+      assert.deepEqual(ownPlacesOf(server.dataDir, half), []);
+      assert.equal((await pressNew(server, ann, "first")).session, null, "sent again");
+      const { session: next } = await pressNew(server, ann, "second");
+      assert.deepEqual(await madeIn(server, place, home), [next]);
+    } finally {
+      copy.dieThere();
+      await server.close(context);
+    }
+  } finally {
+    await copy.remove();
+  }
+});
+
+for (const pressed of ["Try again", "New surface"] as const) {
+  const makes = pressed === "Try again" ? "makes none, and its line goes" : "makes one at that click";
+  void it(`rule: a press whose answer was lost and whose surface was then deleted: ${pressed} ${makes}`, async () => {
+    const copy = await copyStoppingBefore(FILE, "  return session;");
+    try {
+      const server = await startRoam({ plugin: copy.dir });
+      try {
+        await setStartApp(server, await owner(server, context));
+        const window = await RoamWindow.signedIn(server, await person(server, { name: "Ida" }, context));
+        await window.open();
+        const before = await window.surface();
+        const { place, session: home } = placeAndSession(before);
+        await window.browser.evaluate(`void (window.exoHomeShown = document.querySelector("[data-exo-surface]"))`);
+        await window.newSurface();
+        await copy.stopped();
+        copy.dieThere();
+        copy.goOn(); // for the makings from here on
+        await window.problem();
+        const [made, ...more] = await madeIn(server, place, home);
+        assert.ok(made !== undefined && more.length === 0);
+        await removeSession(server, sessionOf(made));
+        await gone(server, sessionOf(made));
+
+        if (pressed === "Try again") {
+          await window.tryAgain();
+          const after = await window.answered();
+          assert.deepEqual(await madeIn(server, place, home), [], "a surface was made");
+          assert.deepEqual(after, before, "Home as it was, with no line");
+          assert.ok(await window.browser.evaluate<boolean>(`document.querySelector("[data-exo-surface]") === window.exoHomeShown`), "Home was mounted again");
+        } else {
+          await window.newSurface();
+          await window.answered();
+          assert.equal((await madeIn(server, place, home)).length, 1, "one surface at that click");
+          const { session: next } = placeAndSession(await window.inViewBut(home));
+          assert.deepEqual(await madeIn(server, place, home), [next]);
+        }
+      } finally {
+        copy.dieThere();
+        await RoamWindow.closeAll();
+        await server.close(context);
+      }
+    } finally {
+      await copy.remove();
+    }
+  });
+}

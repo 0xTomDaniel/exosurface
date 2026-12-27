@@ -76,12 +76,17 @@ function serveMyHome(host: ServerHost): void {
           return session !== undefined && (await canRead(session, ctx)) ? { kind: "open", session } : { kind: "unreadable" };
         },
         newSurface: async ({ act: id, model }, ctx) =>
-          ({ session: await awaitWithContext(inTurn((asServer) => makeSurface({ person, act: id, model }, asPerson, asServer)), ctx) }),
+          ({ session: (await awaitWithContext(inTurn((asServer) => makeSurface({ person, act: id, model }, asPerson, asServer)), ctx)) ?? null }),
         opened: ({ session }, ctx) => store.openedAct({ person, session }, ctx),
       };
     },
     { admit: (_params, principal) => constant(principal.kind === "person" ? LET_IN : NOT_A_PERSON) },
   );
+}
+
+/** Takes a session deleted for good out of the record of who made it. It may run more than once. */
+export async function forgetMade(session: SessionId, ctx: ServerCtx): Promise<void> {
+  await (await ctx.get(PlaceStore, {})).forget({ session }, ctx);
 }
 
 function serveMySurfaces(host: ServerHost): void {

@@ -35,10 +35,10 @@ export const MyHome = surfacesPlugin.remote("my-home", {
     open: method(obj({}), HomeOpened),
     /**
      * Makes a new surface in the person's place, as them: refused as Pi Roam refuses. `act` is the press's id: called
-     * again with it, or after a making that stopped before its session was shown, it gives that session. `model` is for
-     * when the session defaults name none.
+     * again with it, or after a making that stopped before its session was shown, it gives that session; null, and makes
+     * none, once the act's session was deleted. `model` is for when the session defaults name none.
      */
-    newSurface: method(obj({ act: str(), model: union([ModelChoice, nul()]) }), obj({ session: SessionId })),
+    newSurface: method(obj({ act: str(), model: union([ModelChoice, nul()]) }), obj({ session: union([SessionId, nul()]) })),
     /** A window shows `session`: if the last New surface made it, that act is over. */
     opened: method(obj({ session: SessionId }), nul()),
   },
