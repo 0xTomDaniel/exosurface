@@ -71,7 +71,7 @@ const members = {
 };
 
 /**
- * How an act ended. `done`: Exo changed the surface for it; `answered`: it replied in a thread alone; `undelivered`: its words are not on the surface (turns.ts);
+ * How an act ended. `done`: Exo changed the surface for it, with or without a reply; `answered`: it replied in a thread alone; `undelivered`: its words are not on the surface (turns.ts);
  * `noAccess` and `notStarted`: it was dropped, as `dropped` says.
  */
 export type End = "done" | "answered" | "nothingToAdd" | "stopped" | Failed;
@@ -258,7 +258,7 @@ export function dispatchesOf(self: RowStore) {
       const ends = new Map<CauseId, End>();
       for (const act of acts) {
         const answer = await answerTo(act);
-        ends.set(act.cause, answer === "words" ? "undelivered" : answer === "reply" ? "answered" : rest);
+        ends.set(act.cause, answer === "words" ? "undelivered" : answer === "reply" && !(act.changed && how === "ended") ? "answered" : rest);
       }
       await end(tx, session, acts, ({ cause }) => ends.get(cause) ?? rest);
     },
