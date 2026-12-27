@@ -1,6 +1,6 @@
 // The comments of a surface on the screens of two people, in real browsers on a real Pi Roam server; only the model is scripted.
 import assert from "node:assert/strict";
-import { after, before, it } from "node:test";
+import { after, it } from "node:test";
 import { BACKGROUND_CONTEXT as context, type SessionId } from "@earendil-works/pi-roam/v1";
 import { person, type TestServer, thingsStore } from "@earendil-works/pi-roam/v1/testing";
 import { commentedServer, commenter, screenOf } from "./comments/screen.ts";
@@ -14,12 +14,12 @@ let ann: Awaited<ReturnType<typeof personAt>>;
 let bob: typeof ann;
 let cat: typeof ann;
 if (skip === false) {
-  before(async () => {
-    running = await commentedServer();
-    server = running.server;
-    [ann, bob, cat] = [await personAt(server, "Ann"), await personAt(server, "Bob"), await personAt(server, "Cat")];
-  });
+  // Not in a hook, whose time is the first test's: the start, and the first page, are slow.
+  running = await commentedServer();
   after(() => running.close());
+  server = running.server;
+  [ann, bob, cat] = [await personAt(server, "Ann"), await personAt(server, "Bob"), await personAt(server, "Cat")];
+  await (await open()).close();
 }
 
 /** A surface of three lines, open at Ann's and, asked for, at Bob's. */
