@@ -144,5 +144,6 @@ void test('a send on a new surface whose turn the provider fails before any step
   assert.deepEqual([...new Set(samples)], [JSON.stringify({ line: 'Reading your message', alone: true })]);
   // acceptance-live-activity-ends: once the turn has ended, no line (the failed turn has no words to show).
   await until('the line to go once the turn has ended', () => status() === null);
-  assert.equal(required(reply(), "Expected reply() to be non-null").textContent, '');
+  // Their place is there before the words are (ClosingWords, exo-turn.tsx): an empty text alone may be words still to come.
+  assert.ok(reply()?.textContent === '' && !view.container.querySelector('[data-exo-remark]'), 'no words of Exo\'s in the block');
 });

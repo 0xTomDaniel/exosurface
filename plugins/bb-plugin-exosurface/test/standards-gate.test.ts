@@ -4,7 +4,7 @@
 // gate lines and the exact baseline bytes. Expected values are literals, never recomputed by the code under test.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { createHash } from 'node:crypto';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -191,6 +191,24 @@ void test('gate-eslint: a fully linted repository records its ESLint gate', t =>
   const result = run(f.root, lintCommand, ['--files', '--record-initial']);
   assert.equal(result.status, 0);
   assert.equal(readFileSync(baselineFile(f.root), 'utf8'), '{\n  "version": 1,\n  "gates": {\n    "eslint": {}\n  }\n}\n');
+});
+
+void test('gate-eslint: files of two projects are reported in listing order, and a finding in the last file fails', t => {
+  const f = gateFixture(); t.after(f.remove);
+  withPackageTools(f);
+  f.write('.gitignore', 'node_modules\neslint.config.js\n');
+  f.write('src/a.ts', 'export const a = 1;\n');
+  f.write('src/inner/tsconfig.json', '{"extends":"../../tsconfig.json","include":["*.ts"]}\n');
+  f.write('src/inner/b.ts', 'export const b: any = 1;\n');
+  f.write('src/z.ts', 'export const z: any = 1;\n');
+  f.write('scripts/standards-baseline.json', '{"version":1,"gates":{"eslint":{"[\\"src/inner/b.ts\\",\\"@typescript-eslint/no-explicit-any\\"]":1}}}\n');
+  git(f.root, 'add', '-A');
+  const result = run(f.root, lintCommand, ['--files']);
+  assert.equal(result.status, 1);
+  assert.equal(result.stdout, ['src/a.ts', 'src/inner/b.ts', 'src/z.ts'].map(file => `${realpathSync(f.root)}/${file}\n`).join(''));
+  assert.deepEqual(gateLines(result.stderr), [...deferred,
+    'eslint: 2 findings, baseline 1; FAILED: 1 finding keys above the baseline',
+    '  src/z.ts @typescript-eslint/no-explicit-any (1 > baseline 0)']);
 });
 
 void test('gate-knip: one added unused export fails the knip gate, naming the gate, its count and its baseline', t => {
