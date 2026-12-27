@@ -1,8 +1,10 @@
 // Exo's app: the sidebar, and beside it Home on its way or the surface the address names.
-import { BACKGROUND_CONTEXT, DefaultApp, reportError, type SessionId, sessionOf, type WorkspaceId } from "@earendil-works/pi-roam/v1";
+import { BACKGROUND_CONTEXT, DefaultApp, reportError, type SessionId, sessionOf, uuidv7, type WorkspaceId } from "@earendil-works/pi-roam/v1";
 import { AppCannotShow, type AppProps, ErrorLine, type Held, HomeIcon, homePath, useAction, useHeld, useLinks, useMe, useMessages, useWorkspace } from "@earendil-works/pi-roam/v1/web";
-import { SessionMark } from "@earendil-works/pi-roam/v1/web/sessions";
-import { type ReactNode, useEffect, useEffectEvent, useState } from "react";
+import type { ModelChoice } from "@earendil-works/pi-roam/v1/harness";
+import { firstOffered, useSessionModels } from "@earendil-works/pi-roam/v1/web/providers";
+import { SessionMark, useNearestDefaults } from "@earendil-works/pi-roam/v1/web/sessions";
+import { type ReactNode, useEffect, useEffectEvent, useRef, useState } from "react";
 import styles from "./app.module.css";
 import { ExoApp, IsSurface, MyHome, MySurfaces } from "./contract.ts";
 import { messages } from "./messages.ts";
@@ -11,6 +13,7 @@ import { SurfacePlaceholder } from "./surface-placeholder.tsx";
 type Focus = NonNullable<AppProps["focus"]>;
 
 const HOME = ["session"] as const;
+const MAKING = ["place", "unopened"] as const;
 const SURFACES = ["surfaces", "homeWorking", "failed"] as const;
 const TICKS_ONLY = [] as const;
 const IS = ["is"] as const;
@@ -48,6 +51,7 @@ function Sidebar({ inView }: { readonly inView: string | undefined }): ReactNode
   }, [refresh]);
   return (
     <nav aria-label={t("surfaces")} className={styles["sidebar"]} data-exo-sidebar="">
+      <NewSurface inView={inView} />
       <a
         aria-current={home !== null && home === inView ? "page" : undefined}
         className={styles["row"]}
@@ -77,6 +81,69 @@ function Sidebar({ inView }: { readonly inView: string | undefined }): ReactNode
       {surfaces.kind === "ready" && surfaces.held.data.failed && <Problem text={t("listFailed")} />}
       <StartAppNote />
     </nav>
+  );
+}
+
+/** New surface, and under it why one could not be made. */
+function NewSurface({ inView }: { readonly inView: string | undefined }): ReactNode {
+  const hold = useHeld(MyHome, {}, MAKING);
+  return hold.kind === "ready" ? <NewHeldSurface held={hold.held} inView={inView} /> : null;
+}
+
+function NewHeldSurface({ held, inView }: { readonly held: Held<typeof MyHome, typeof MAKING>; readonly inView: string | undefined }): ReactNode {
+  const { place, unopened } = held.data;
+  const { t } = useMessages(messages);
+  const links = useLinks();
+  const action = useAction(held);
+  const seen = useAction(held);
+  /** The press not answered yet: Try again is the same act, New surface pressed again its own. */
+  const [asked, setAsked] = useState<{ readonly act: string; readonly model: ModelChoice | null }>();
+  const now = useRef(inView);
+  useEffect(() => {
+    now.current = inView;
+  }, [inView]);
+  const tellSeen = useEffectEvent((session: SessionId) => {
+    void seen.run((ctx) => held.plain.opened({ session }, ctx));
+  });
+  useEffect(() => {
+    if (unopened !== null && unopened === inView) tellSeen(unopened);
+  }, [unopened, inView]);
+  const ask = (press: { readonly act: string; readonly model: ModelChoice | null }) => {
+    setAsked(press);
+    void action.run(async (ctx) => {
+      if (unopened !== null && unopened === inView) await held.plain.opened({ session: unopened }, ctx);
+      const { session } = await held.plain.newSurface(press, ctx);
+      setAsked(undefined);
+      // Someone who went to another surface meanwhile is not pulled back: this one is in the sidebar.
+      if (session !== null && (inView === undefined || now.current === inView)) links.open({ kind: "workspace", workspace: session });
+    });
+  };
+  const press = (model: ModelChoice | null) => {
+    ask({ act: uuidv7(), model });
+  };
+  return (
+    <>
+      {place === null ? <NewButton disabled={action.pending} press={() => { press(null); }} /> : <NewButtonAt disabled={action.pending} place={place} press={press} />}
+      {action.error !== undefined && asked !== undefined && <Problem again={() => { ask(asked); }} text={t("notMade", action.error)} />}
+    </>
+  );
+}
+
+/** The button once the model is known that a session gets in `place` when its defaults name none, as Pi Roam's own start picks it. */
+function NewButtonAt({ place, disabled, press }: { readonly place: WorkspaceId; readonly disabled: boolean; readonly press: (model: ModelChoice | null) => void }): ReactNode {
+  const nearest = useNearestDefaults(place);
+  const offered = useSessionModels(place, "new");
+  const named = nearest.kind === "ready" && nearest.defaults?.model !== undefined && nearest.defaults.model !== null;
+  const model = named || offered.kind !== "ready" ? null : firstOffered(offered.rows);
+  return <NewButton disabled={disabled || nearest.kind === "loading" || offered.kind === "loading"} press={() => { press(model); }} />;
+}
+
+function NewButton({ disabled, press }: { readonly disabled: boolean; readonly press: () => void }): ReactNode {
+  const { t } = useMessages(messages);
+  return (
+    <button className={styles["new"]} data-exo-new-surface="" disabled={disabled} onClick={press} type="button">
+      {t("newSurface")}
+    </button>
   );
 }
 
