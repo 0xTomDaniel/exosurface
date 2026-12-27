@@ -1,0 +1,11 @@
+#!/usr/bin/env bash
+# Types in a field on a real Pi Roam server in a browser, leaves in the turn of the last letter in each way, comes back,
+# and prints how many letters were lost, there twice or out of order, with and without the module that keeps them.
+# Needs `just setup` and a headless Chromium (demo/chromium.ts); without one it exits 77.
+set -euo pipefail
+cd "$(dirname "${BASH_SOURCE[0]}")/.."
+PATH="$(just pinned-path)" # the Node mise.toml pins (justfile)
+echo "letters: node $(node --version)" >&2 # stdout is the demo's result
+node ../roam-page-code/build.ts
+exec demo/in-own-root node --disable-warning=ExperimentalWarning --import ./demo/chromium.ts --import @earendil-works/pi-roam/v1/testing/register \
+  demo/letters-shown.ts
