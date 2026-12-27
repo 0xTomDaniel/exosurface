@@ -122,6 +122,24 @@ void it("rule: a right that goes, or an answer that stops, between the first che
   assert.deepEqual([await notes(), (await ann.read()).revision], [[], 1]);
 });
 
+void it("rule: a right to read that goes while a read is on its way gives no words, whatever is read", async () => {
+  const reads: ((may: () => Access) => Promise<{ readonly ok: boolean }>)[] = [
+    (may) => surfaces.read(session, may, ann.ctx),
+    (may) => surfaces.context({ session, ref: "b1" }, may, ann.ctx),
+    (may) => surfaces.section({ session, ref: null }, may, ann.ctx),
+    (may) => surfaces.search({ session, words: "one" }, may, ann.ctx),
+    (may) => surfaces.changed({ session, blocks: [{ ref: "b1", since: 1 }] }, may, ann.ctx),
+    (may) => surfaces.removed(session, may, ann.ctx),
+  ];
+  const told = [];
+  for (const read of reads) {
+    assert.equal((await read(YES)).ok, true, read.toString());
+    let asked = 0;
+    told.push(await read(() => (asked++ === 0 ? "yes" : "no")));
+  }
+  assert.deepEqual(told, reads.map(() => ({ ok: false, reason: "You do not have the right to read this surface." })));
+});
+
 void it("rule: a save sees the words as they are saved in its place in the order, named ahead or not, and changes nothing of the surface", async () => {
   const typist = await (await ann.text("b1")).typist();
   let typed = "";

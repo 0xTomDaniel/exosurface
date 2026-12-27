@@ -196,11 +196,13 @@ export function serveSurfaces<Rows extends Forgetting>(host: ServerHost, rowsOf:
   const now = () => new Date().toISOString();
   const wrapped = (alongside: Alongside<Rows> | undefined): Alongside<Rows> | undefined =>
     alongside && ((tx, rows, made) => callers(() => alongside(tx, rows, made)));
-  /** What `use` reads of the store, or why it cannot be read. */
-  const reading = async <T extends object>(ctx: ServerCtx, use: () => Promise<T>): Promise<(T & { ok: true }) | Unread> => {
+  /** What `use` reads of the store for someone who `may` read before and after it, or why it cannot be read. */
+  const reading = async <T extends object>(may: MayNow, ctx: ServerCtx, use: () => Promise<T>): Promise<(T & { ok: true }) | Unread> => {
+    if (!isYes(may())) return MAY_NOT_READ;
     const held = await holding(ctx);
     try {
-      return { ...(await use()), ok: true };
+      const found = await use();
+      return isYes(may()) ? { ...found, ok: true } : MAY_NOT_READ;
     } catch (error) {
       if (error instanceof Unreadable) return { ok: false, reason: error.message };
       throw error;
@@ -227,9 +229,9 @@ export function serveSurfaces<Rows extends Forgetting>(host: ServerHost, rowsOf:
       });
       return outcome.ok ? { ok: true, revision: outcome.revision, repeated: outcome.repeated } : outcome;
     },
-    read: async (session, may, ctx) => (isYes(may()) ? reading(ctx, () => store.shown(session, ctx)) : MAY_NOT_READ),
-    removed: async (session, may, ctx) => (isYes(may()) ? reading(ctx, () => store.removed(session, ctx)) : MAY_NOT_READ),
-    changed: async ({ session, blocks }, may, ctx) => (isYes(may()) ? reading(ctx, () => store.changed(session, blocks, ctx)) : MAY_NOT_READ),
+    read: async (session, may, ctx) => reading(may, ctx, () => store.shown(session, ctx)),
+    removed: async (session, may, ctx) => reading(may, ctx, () => store.removed(session, ctx)),
+    changed: async ({ session, blocks }, may, ctx) => reading(may, ctx, () => store.changed(session, blocks, ctx)),
     context: async ({ session, ref }, may, ctx) => {
       const now = await surfaces.read(session, may, ctx);
       return now.ok ? { ok: true, revision: now.revision, ...contextOf(now.blocks, ref) } : now;
@@ -285,11 +287,14 @@ export function serveSurfaces<Rows extends Forgetting>(host: ServerHost, rowsOf:
         ),
         operate: ({ edits, ...rest }, ctx) => surfaces.operate({ ...rest, session, edits: edits as Edit[] }, () => mayEdit.value, ctx),
         finish: (asked, ctx) => surfaces.finish({ ...asked, session }, () => mayEdit.value, ctx),
-        version: async ({ id }, ctx) => (await store.version(session, id, ctx)) as never,
+        version: async ({ id }, ctx) => {
+          const held = await holding(ctx);
+          return (await store.version(session, id, ctx).finally(() => { held.release(); })) as never;
+        },
         // Whoever holds this object was let in to read, and is put out at a real no: silence takes nothing from them.
         read: (ctx) => surfaces.read(session, () => "yes", ctx),
         removed: (ctx) => surfaces.removed(session, () => "yes", ctx),
-        changes: ({ since }, ctx) => reading(ctx, () => store.changes(session, since, ctx)),
+        changes: ({ since }, ctx) => reading(() => "yes", ctx, () => store.changes(session, since, ctx)),
       };
     },
     { admit },
