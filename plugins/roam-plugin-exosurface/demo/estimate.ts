@@ -37,7 +37,7 @@ export const TOOLS = "exosurface__surfaces__tools";
 const input = (ref: string, label: string) => ({ ref, type: "input", value: { holds: "words" }, words: { "": label, value: "" } });
 const BUTTON = "Work it out";
 /** The estimate as Exo draws it: three fields, a button that sends two of them, and the total. */
-const BLOCKS = [
+export const BLOCKS = [
   { ref: "title", type: "text", value: { as: "heading", level: 1 }, words: { "": "Estimate" } },
   input("quantity", "Quantity"),
   input("price", "Unit price"),
@@ -148,13 +148,31 @@ const CONNECTION = `{
   let lost = false;
   const open = new Set();
   window.loseReceipts = () => { armed = true; };
-  window.reconnect = () => { armed = lost = false; for (const one of open) one.close(); };
+  window.loseAgain = () => { lost = false; for (const one of open) one.close(); };
+  window.reconnect = () => { armed = false; window.loseAgain(); };
+  window.answered = [];
+  // A frame of Pi Roam's connection: a byte that names its kind, then for a call and for its result the call's number.
+  const CALL = 3, RESULT = 8;
+  const numbered = (frame, kind) => {
+    const bytes = new Uint8Array(frame.buffer ?? frame, frame.byteOffset ?? 0, frame.byteLength);
+    if (bytes[0] !== kind) return undefined;
+    let number = 0;
+    for (let at = 1, scale = 1; ; at++, scale *= 128) {
+      number += (bytes[at] & 127) * scale;
+      if (bytes[at] < 128) return number;
+    }
+  };
   window.WebSocket = class extends WebSocket {
     constructor(...from) {
       super(...from);
       open.add(this);
       let mine = false;
-      // The first listener of all: a receipt lost on the way reaches no other.
+      this.presses = new Map();
+      this.addEventListener("message", ({ data }) => {
+        const cause = this.presses.get(numbered(data, RESULT));
+        if (cause !== undefined) window.answered.push(cause);
+      });
+      // Before every listener of the page's: a receipt lost on the way reaches none of them.
       this.addEventListener("message", (event) => { mine ||= lost; if (mine) event.stopImmediatePropagation(); });
       this.addEventListener("close", () => open.delete(this));
     }
@@ -162,7 +180,9 @@ const CONNECTION = `{
       const words = typeof frame === "string" ? frame : new TextDecoder().decode(frame);
       window.sent.push(words);
       if (away && words.includes('"cause"')) return;
-      lost ||= armed && words.includes('"cause"');
+      const cause = /"cause":"([^"]+)"/.exec(words)?.[1];
+      if (cause !== undefined) this.presses.set(numbered(frame, CALL), cause);
+      lost ||= armed && cause !== undefined;
       super.send(frame);
     }
   };
@@ -209,12 +229,16 @@ export interface Estimate {
   loseReceipts(): Promise<void>;
   /** From now on no press reaches the server from the open page, until it is loaded anew. */
   losePresses(): Promise<void>;
+  /** The open page's connection breaks and it connects again by itself, to lose the receipt of its next delivery too. */
+  loseAgain(): Promise<void>;
   /** The open page's connection breaks, and it connects again by itself. */
   reconnect(): Promise<void>;
   /** Waits for the open page to have put `count` presses on its connection. */
   deliveredAll(count: number): Promise<void>;
   /** The presses the open page has put on its connection, by their cause, oldest first. */
   delivered(): Promise<readonly string[]>;
+  /** Waits for the server to have answered more than `count` deliveries of the press `cause`, and gives how many: a lost receipt is an answer too. */
+  answeredPast(cause: string, count: number): Promise<number>;
   /** Closes the only open view, with its browser. */
   leave(): Promise<void>;
   /** Opens the surface in a new browser, signed in as the same person. */
@@ -400,10 +424,16 @@ export async function openEstimate(colorScheme: "light" | "dark" = "light", scri
         opened.browser.evaluate<string>(`((field) => field?.value ?? field?.innerText ?? "")(person.field(${JSON.stringify(label)}))`)),
       loseReceipts: () => wait("the page to lose receipts", () => opened.browser.evaluate("window.loseReceipts()")),
       losePresses: () => wait("the page to lose its presses", () => opened.browser.evaluate("window.losePresses()")),
+      loseAgain: () => wait("the page's connection to break", () => opened.browser.evaluate("window.loseAgain()")),
       reconnect: () => wait("the page's connection to break", () => opened.browser.evaluate("window.reconnect()")),
       delivered,
       deliveredAll: (count) => wait(`${String(count)} deliveries`, async () => {
         while ((await delivered()).length < count) await sleep(20);
+      }),
+      answeredPast: (cause, count) => wait(`an answer past ${String(count)}`, async () => {
+        const answers = `window.answered.filter((one) => one === ${JSON.stringify(cause)}).length`;
+        await opened.browser.wait(`${answers} > ${String(count)}`);
+        return opened.browser.evaluate<number>(answers);
       }),
       leave,
       comeBack: async () => {
@@ -439,6 +469,22 @@ export async function openEstimate(colorScheme: "light" | "dark" = "light", scri
     await close().catch((failed: unknown) => { console.error(failed); });
     throw error;
   }
+}
+
+/** Waits for the open page to have the receipt of every press made on it: only then it lets the person go on. */
+export const receipts = ({ page }: Estimate): Promise<void> =>
+  limited("the receipts of the presses", async () => { await page.browser.wait("!document.querySelector('.exo-canvas').inert"); }, page);
+
+/**
+ * A later press, once the page has the receipt of the one before: types `more` behind the quantity, presses, and waits for the
+ * `total` only this press gives. Acts reach Exo in order, so whatever an earlier press started, Exo has received by then; a
+ * count of ended turns would not say so, as a turn too many ends too.
+ */
+export async function pressLater(estimate: Estimate, more: string, total: string): Promise<void> {
+  await receipts(estimate);
+  await estimate.fill("Quantity", more);
+  await estimate.press();
+  await estimate.total(total);
 }
 
 /** Presses the button by mouse, once a press there reaches it. */
