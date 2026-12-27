@@ -16,7 +16,7 @@ import {
 } from "@earendil-works/pi-roam/v1";
 import { toolSwitches } from "@earendil-works/pi-roam/v1/harness";
 import type { CauseId } from "./editor/exo-on-surface.ts";
-import { Change, Insert, Reading, Revised } from "./exo-form.ts";
+import { Change, Found, Insert, Look, Reading, Revised, Search } from "./exo-form.ts";
 import { surfacesPlugin } from "./plugin.ts";
 
 /** The view that shows a session's surface. */
@@ -82,7 +82,8 @@ export const SurfaceActs = surfacesPlugin.remote("surface-acts", {
      * its typing does.
      */
     press: method(obj({ cause: str({ min: 1, max: 200 }), ref: str(), page: str({ min: 1, max: 200 }) }), Acted),
-    read: method(undefined, Reading),
+    read: method(Look, Reading),
+    search: method(Search, Found),
     insert: method(obj({ ...byExo, asked: Insert }), Revised),
     change: method(obj({ ...byExo, asked: Change }), Revised),
     /** Keeps the words a round ended with, until Exo answers on the surface. Not `kept`: it could not be saved now, and is to be sent again. */
@@ -91,5 +92,5 @@ export const SurfaceActs = surfacesPlugin.remote("surface-acts", {
 });
 
 /** Exo's surface tools, each switchable in a place's settings. */
-export const SURFACE_TOOLS = ["read", "insert", "change"] as const;
+export const SURFACE_TOOLS = ["read", "search", "insert", "change"] as const;
 export const SurfaceToolsKind = surfacesPlugin.thing("tools", toolSwitches(SURFACE_TOOLS, "Exosurface"));

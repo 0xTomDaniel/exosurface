@@ -6,7 +6,7 @@ import { setTimeout as sleep } from "node:timers/promises";
 import { BACKGROUND_CONTEXT as context } from "@earendil-works/pi-roam/v1";
 import { owner, testServer } from "@earendil-works/pi-roam/v1/testing";
 import { SurfaceActs } from "../contract.ts";
-import { PRESS, startSession, turnsOf } from "../demo/estimate.ts";
+import { actIn, PRESS, startSession, turnsOf } from "../demo/estimate.ts";
 import { PLUGIN_FOLDER } from "../demo/plugin-folder.ts";
 import { scriptedModel } from "../demo/scripted-model.ts";
 import type { BlockBody } from "../editor/blocks.ts";
@@ -82,7 +82,8 @@ void it("offers each kind of input as saved, and nothing of one that is removed 
       assert.ok(every.includes(["▸ Press every", ...INPUTS.map(([ref, , , , line]) => `Label ${ref}: ${line}`)].join(" · ")), every);
       assert.deepEqual(data(withRemoved), { button: "with-removed", label: "Press with-removed", action: "do-with-removed", values: { number: 6 } });
       const everything = JSON.stringify(model.requests);
-      for (const unsent of ["not for this button", "was here", "do-gone", "do-in-example"]) assert.ok(!everything.includes(unsent), unsent);
+      for (const removed of ["was here", "do-gone"]) assert.ok(!everything.includes(removed), removed);
+      for (const unsent of ["not for this button", "do-in-example"]) assert.ok(!presses().some((words) => actIn(words).includes(unsent)), unsent);
       assert.deepEqual(server.errors, []);
     } finally {
       await server.close(context);
