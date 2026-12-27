@@ -1,6 +1,6 @@
 // What stands in a block's drawing area, as today's page draws it: bars, a table, steps in lanes, a sketch's lines. Each
 // from the words and values A2UI hands it.
-import { Fragment } from "react";
+import { Fragment, type ReactNode } from "react";
 
 interface Point {
   readonly label: string;
@@ -84,10 +84,10 @@ function lanesOf(source: string): readonly Lane[] | undefined {
   return lanesSource(lanes) === source ? lanes : undefined;
 }
 
-/** A diagram. One that is not steps in lanes shows its source. */
-export function Diagram({ source }: { readonly source: string }) {
+/** A diagram: steps in lanes, and `other` for any other source. */
+export function Diagram({ source, other }: { readonly source: string; readonly other: ReactNode }) {
   const lanes = lanesOf(source);
-  if (lanes === undefined) return <pre>{source}</pre>;
+  if (lanes === undefined) return other;
   return (
     <div className="lanes">
       {lanes.map(({ title, steps }, n) => (

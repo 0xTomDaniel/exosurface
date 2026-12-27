@@ -2,7 +2,7 @@
 // connection: its host asks the server for it, and opens the texts it names in `wanted`.
 import type { Ref } from "./blocks.ts";
 import { type Live, type News, SurfaceCopy } from "./surface-copy.ts";
-import { openDrawing, type SurfaceDrawing } from "./surface-drawing.tsx";
+import { type DrawingOptions, openDrawing, type SurfaceDrawing } from "./surface-drawing.tsx";
 import { fieldAt, lineAt, type SharedText, typeIn, type Typing, writeField } from "./typed.ts";
 
 /** A block whose texts are to be open, all of them. */
@@ -14,6 +14,7 @@ export interface LivePageOptions {
   readonly box: HTMLElement;
   /** The person pressed the button. */
   readonly pressed: (button: Ref) => void;
+  readonly diagram: NonNullable<DrawingOptions["diagram"]>;
   /** The blocks near the screen, and the one the person is in. */
   readonly wanted: (blocks: readonly Wanted[]) => void;
   /** What changed after `since`; from 0 the whole surface. Undefined: not to be had now. */
@@ -31,7 +32,7 @@ export interface LivePage {
 
 const keyOf = (ref: Ref, slot: string) => `${ref} ${slot}`;
 
-export function openLivePage({ box, pressed, wanted, ask }: LivePageOptions): LivePage {
+export function openLivePage({ box, pressed, diagram, wanted, ask }: LivePageOptions): LivePage {
   const copy = new SurfaceCopy();
   const texts = new Map<string, SharedText>();
   const typings = new Map<string, Typing>();
@@ -81,6 +82,7 @@ export function openLivePage({ box, pressed, wanted, ask }: LivePageOptions): Li
     box,
     words,
     pressed,
+    diagram,
     picked: () => undefined,
     framed: (_ref, frame) => { sight.observe(frame); },
     field: (ref, place) => {

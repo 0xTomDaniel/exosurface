@@ -20,6 +20,9 @@ button.main{background:var(--pi);border-color:var(--pi);color:var(--on);font-wei
 .b[data-type=h1]{font-size:30px;font-weight:700;line-height:1.25;margin-bottom:6px}
 .b[data-type=h2]{font-size:20px;font-weight:650;line-height:1.35;margin-top:14px}
 .b[data-type=callout] .ln{background:var(--soft);border-radius:8px;padding:10px 12px}
+.ln .exo-callout-title{flex:0 0 100%;min-height:0;padding:0;overflow:visible;overflow-wrap:anywhere}
+.ln:has(>.exo-callout-title:not([hidden])){flex-wrap:wrap;gap:0 8px}
+.exo-callout-title:not([hidden])~.txt{flex-basis:0}
 .b[data-type=divider] .ln{padding:10px 0}
 .b[data-type=divider] .rule{flex:1;border-top:1px solid var(--line)}
 .dotb{flex:none;width:14px;text-align:center}

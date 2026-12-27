@@ -2,13 +2,16 @@
 // joins that to Pi Roam, and sends what a person presses. What a press sends is decided on the server: the page names the button alone.
 import { BACKGROUND_CONTEXT, type SessionId, uuidv7, withCancel } from "@earendil-works/pi-roam/v1";
 import { ErrorLine, type Held, NotAvailable, slotOf, useAction, useHeld, useHost, useMessages } from "@earendil-works/pi-roam/v1/web";
+import { Markdown } from "@earendil-works/elanor-markdown/react";
 import { type RefObject, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
+import { createPortal } from "react-dom";
 import { SurfaceActs } from "./contract.ts";
 import { type Call, type Delivery, openDelivery, type Settled, WaitingActsSlot, type Waits } from "./deliver.ts";
 import { SurfaceDocument } from "./document-contract.ts";
 import type { Ref } from "./editor/blocks.ts";
 import { KeptLetters, useKeptText, useLetters } from "./editor/kept-text.tsx";
 import { type LivePage, openLivePage, type Wanted } from "./editor/live-page.ts";
+import type { DiagramPlace } from "./editor/surface-drawing.tsx";
 import { messages } from "./messages.ts";
 import { OwnPage, type OwnPlace } from "./own-page.tsx";
 
@@ -109,6 +112,7 @@ function Page({ session, place, document, acts }: { readonly session: SessionId;
   const [box, setBox] = useState<HTMLDivElement | null>(null);
   const [page, setPage] = useState<LivePage>();
   const [wanted, setWanted] = useState<readonly Wanted[]>([]);
+  const [diagrams, setDiagrams] = useState<ReadonlyMap<string, DiagramPlace>>(new Map());
   const press = useLatest((ref: Ref) => {
     const cause = uuidv7();
     if (delivery !== undefined) void pressing.run(async () => { setSaid(whyNot(await delivery.deliver("press", cause, { cause, ref }))); });
@@ -125,7 +129,12 @@ function Page({ session, place, document, acts }: { readonly session: SessionId;
     // The drawing has a React root of its own, which draws at once: not while this one is at work.
     queueMicrotask(() => {
       if (left) return;
-      opened = openLivePage({ box, pressed: (ref) => { press.current(ref); }, wanted: setWanted, ask: (since) => ask.current(since) });
+      opened = openLivePage({
+        box, pressed: (ref) => { press.current(ref); }, wanted: setWanted, ask: (since) => ask.current(since),
+        diagram: (id, to) => {
+          setDiagrams((was) => new Map(to === null ? [...was].filter(([one]) => one !== id) : [...was, [id, to]]));
+        },
+      });
       setPage(opened);
     });
     return () => {
@@ -151,12 +160,20 @@ function Page({ session, place, document, acts }: { readonly session: SessionId;
     <div className="exo-editor">
       {wrong !== undefined && <ErrorLine text={wrong} />}
       <div ref={setBox} className="sheet" />
+      {/* Drawn from here: Pi Roam's diagram engine comes through its own React tree, which the drawing's root is not in. */}
+      {[...diagrams].map(([id, { place: into, source }]) => createPortal(<Markdown text={fenced(source)} />, into, id))}
       <KeptLetters session={session} page={place.page} older={place.lost}>
         <Letters into={letters} />
         {page && wanted.flatMap(({ ref, slots }) => slots.map((slot) => <OpenText key={`${ref} ${slot}`} on={page} block={ref} slot={slot} />))}
       </KeptLetters>
     </div>
   );
+}
+
+/** A Mermaid source as a block of Markdown, whatever backticks it holds. */
+function fenced(source: string): string {
+  const fence = "`".repeat(Math.max(3, ...[...source.matchAll(/`+/g)].map(([run]) => run.length + 1)));
+  return `${fence}mermaid\n${source}\n${fence}`;
 }
 
 /** Why the server did not take an act, for the person; undefined when it did. Throws the error it ended with. */
