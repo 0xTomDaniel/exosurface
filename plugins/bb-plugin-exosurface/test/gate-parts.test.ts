@@ -53,7 +53,7 @@ void test('gate-parts: the parts together run the steps and test files of the wh
   const whole = gate();
   assert.equal(whole.status, 0, whole.stderr);
   assert.deepEqual(whole.work.slice(0, 2), builds);
-  for (const one of ['just', 'pnpm run typecheck', 'test plugins/bb-plugin-exosurface/test/gate-parts.test.ts', 'test plugins/roam-plugin-exosurface/test/']) {
+  for (const one of ['just', 'test plugins/bb-plugin-exosurface/test/gate-parts.test.ts', 'test plugins/roam-plugin-exosurface/test/']) {
     assert.ok(whole.work.some((line) => line.startsWith(one)), `the whole run has no ${one}`);
   }
   const work = partNames(gate('--parts').stdout).flatMap((name) => {

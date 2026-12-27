@@ -230,10 +230,12 @@ function namerFolder() {
   return undefined;
 }
 
-void test('a namer Pi that exits leaving a lock in its agent folder does not hold up the next surface\'s start; that folder holds no copied credentials and is gone after the naming', async () => {
+void test('a namer Pi that exits leaving a lock in its agent folder does not hold up the next surface\'s start; that folder holds no copied credentials and is gone after the naming', async t => {
   f.model.state.reply = 'Garden shed';
   const made = await newSurface();
   const asked = f.model.requests.length;
+  // However this test ends, the next one finds a model that answers and no Pi of this namer.
+  t.after(async () => { f.model.release(); await until('the namer\'s Pi gone', () => namerFolder() === undefined); });
   f.model.state.hold = true;
   await turn(made, 'Clear out the garden shed');
   await until('the naming call in flight', () => f.model.requests.length > asked);
@@ -246,7 +248,11 @@ void test('a namer Pi that exits leaving a lock in its agent folder does not hol
   await until('the namer\'s models-store.json', () => existsSync(join(folder!, 'models-store.json')));
   assert.equal(dirname(realpathSync(join(folder!, 'models-store.json'))), realpathSync(folder!));
   // What a namer Pi exiting between Pi's lock mkdir and its registration leaves behind (#147): an orphan, fresh lock.
-  mkdirSync(join(folder!, 'models-store.json.lock'));
+  // Pi takes this lock itself while it reads and writes the file: the mkdir that succeeds is the moment Pi has let go of it.
+  await until('the lock free of the namer\'s Pi', () => {
+    try { mkdirSync(join(folder!, 'models-store.json.lock')); return true; }
+    catch (e) { if (e instanceof Error && 'code' in e && e.code === 'EEXIST') return false; throw e; }
+  });
   f.model.release();
   await until('the namer has named it', () => f.logs.some(l => l.includes(made) && l.includes('named "Garden shed"')));
   // The next surface's Pi starts at once: its thread/start answers inside the bridge's deadline (newSurface).
