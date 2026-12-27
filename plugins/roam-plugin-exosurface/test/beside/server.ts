@@ -1,0 +1,44 @@
+// TEST ONLY: the plugin's own server code, and a caller beside it (contract.ts). It takes server.ts's place on a test
+// server, so the product needs no switch for what only server code can do.
+import { allow, constant, defineFacet, SessionId, str } from "@earendil-works/pi-roam/v1";
+import { mayLive } from "../../may-live.ts";
+import { surfacesPlugin } from "../../plugin.ts";
+import type { ServerTx } from "../../server-host.ts";
+import type { Edit } from "../../../roam-page-code/built/live-document.js";
+import type { RowsSelf } from "../../surface-store.ts";
+import { serveSurfaces } from "../../surfaces.ts";
+import { Beside } from "./contract.ts";
+
+const Notes = surfacesPlugin.table("test-notes", { version: 1, columns: { session: SessionId, id: str() }, key: ["session", "id"] });
+const notesOf = (self: RowsSelf) => {
+  const notes = self.table(Notes);
+  return { put: (tx: ServerTx, session: SessionId, id: string) => { tx.put(notes, { session, id }); } };
+};
+/** Says where it is, then never goes on: the test kills the server there. */
+const stop = (where: string) => {
+  process.stderr.write(`STOPPED ${where}\n`);
+  return new Promise<never>(() => undefined);
+};
+
+export default defineFacet((host) => {
+  const surfaces = serveSurfaces(host, notesOf);
+  host.serve(
+    Beside,
+    ({ session }, principal, _admitted, self) => {
+      const mayEdit = mayLive(self, session, principal, "edit");
+      return {
+        act: async ({ id, edits, note, then }, ctx) => {
+          const round = principal.kind === "worker" ? { round: 7 } : {};
+          const outcome = await surfaces.operate({ session, id, seen: 0, ...round, edits: edits as Edit[] }, () => mayEdit.value, ctx, async (tx, notes) => {
+            notes.put(tx, session, note);
+            if (then === "throw") throw new Error("the caller's own write failed");
+            if (then === "stop-unsaved") await stop(then);
+          });
+          if (then === "stop-saved") await stop(then);
+          return outcome;
+        },
+      };
+    },
+    { admit: () => constant(allow({})) },
+  );
+});

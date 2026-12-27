@@ -7,7 +7,7 @@ import { makeWorkspace, Things } from "@earendil-works/pi-roam/v1/server";
 import { SessionWorkspace } from "@earendil-works/pi-roam/v1/sessions";
 import { SurfaceDocument, SurfaceWords } from "../document-contract.ts";
 
-export { startServer } from "./start-server.ts";
+export { startServer, WITH_CALLER, WITH_PAGE } from "./start-server.ts";
 
 /** What a test needs of a server: `TestServer` has it, and so has a test page's. */
 export type Server = Pick<TestServer, "host" | "client">;
