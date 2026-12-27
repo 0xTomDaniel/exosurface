@@ -39,11 +39,12 @@ async function send(text: string) {
 }
 const before = (a: Node, b: Node) => !!(a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING);
 
-void test('after a second send and Exo\'s finished turn: the name, the second message as a bubble, Exo\'s reply as plain text, then the page; nothing of the first message', async () => {
+void test('after a second send and Exo\'s finished turn: the name, the second message as a bubble, Exo\'s reply as plain text, then the page; nothing of the first message', async t => {
   await send('draw: Week plan');
   await until('the first reply', () => reply()?.textContent === 'Exo (exo-optchat): draw: Week plan');
   await until('the drawn page', () => !!main().querySelector('[data-surface]'));
   // The fake model holds this turn ("hold:", test/mock-bb.ts) until the working block has been seen, so it cannot finish first.
+  t.after(() => { f.release('exo-optchat'); }); // however this test ends, Exo's held turn does too
   await send('hold: plan the week, with Friday off');
   // While Exo works, the bubble is the message just sent and the block's one working line follows it.
   await until('the working block', () => bubble()?.textContent === 'hold: plan the week, with Friday off' && reply()?.textContent === 'Reading your message');

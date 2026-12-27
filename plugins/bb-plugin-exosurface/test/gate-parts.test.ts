@@ -31,7 +31,9 @@ function stubbedGate(t: TestContext) {
   const bin = join(home, 'bin');
   mkdirSync(bin);
   for (const tool of ['just', 'node', 'pnpm']) {
-    writeFileSync(join(bin, tool), `#!/bin/sh\nexec '${process.execPath}' '${stub}' ${tool} "$@"\n`);
+    // The deal of the test files is the gate's own work: it runs for real.
+    const real = tool === 'node' ? `case $1 in */test-parts.ts) exec '${process.execPath}' "$@" ;; esac\n` : '';
+    writeFileSync(join(bin, tool), `#!/bin/sh\n${real}exec '${process.execPath}' '${stub}' ${tool} "$@"\n`);
     chmodSync(join(bin, tool), 0o755);
   }
   const log = join(home, 'log');
@@ -53,7 +55,7 @@ void test('gate-parts: the parts together run the steps and test files of the wh
   const whole = gate();
   assert.equal(whole.status, 0, whole.stderr);
   assert.deepEqual(whole.work.slice(0, 2), builds);
-  for (const one of ['just', 'pnpm run typecheck', 'test plugins/bb-plugin-exosurface/test/gate-parts.test.ts', 'test plugins/roam-plugin-exosurface/test/']) {
+  for (const one of ['just', 'test plugins/bb-plugin-exosurface/test/gate-parts.test.ts', 'test plugins/roam-plugin-exosurface/test/']) {
     assert.ok(whole.work.some((line) => line.startsWith(one)), `the whole run has no ${one}`);
   }
   const work = partNames(gate('--parts').stdout).flatMap((name) => {

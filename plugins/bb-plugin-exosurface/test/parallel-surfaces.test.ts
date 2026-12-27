@@ -50,8 +50,9 @@ async function send(text: string) {
 const ended = (threadId: string, reply: string) => host.turn(threadId).replies.includes(reply) && !!host.turn(threadId).end;
 let surface = '', profile = '';
 
-void test('send on Home, open another surface before Exo finishes, Home\'s turn ends: the other surface stays in view', async () => {
+void test('send on Home, open another surface before Exo finishes, Home\'s turn ends: the other surface stays in view', async t => {
   await until('Home in view', () => current().join() === 'Home');
+  t.after(() => { f.release(f.setup.profile); }); // however this test ends, Exo's held turn does too
   await send('hold: plan the week');
   await until('Home\'s block to say Exo is working', () => block()?.textContent === 'Reading your message');
   fireEvent.click(required([...sidebar().querySelectorAll('button')].find(b => b.textContent === 'New surface'), "Expected [...sidebar().querySelectorAll('button')].find(b => b.textContent =... to be non-null"));
