@@ -16,7 +16,7 @@ import {
 } from "@earendil-works/pi-roam/v1";
 import { toolSwitches } from "@earendil-works/pi-roam/v1/harness";
 import type { CauseId } from "./editor/exo-on-surface.ts";
-import { Change, Found, Insert, Look, Reading, Revised, Search } from "./exo-form.ts";
+import { Change, Found, Insert, Look, Reading, Replied, Reply, Revised, Search } from "./exo-form.ts";
 import { surfacesPlugin } from "./plugin.ts";
 
 /** The view that shows a session's surface. */
@@ -95,6 +95,11 @@ export const SurfaceActs = surfacesPlugin.remote("surface-acts", {
     /** Keeps a person's request in their own words, about block `ref` or the whole surface. */
     request: method(obj({ ...byPerson, text: str(), ref: nullable(str()) }), Acted),
     /**
+     * Keeps a person's comment in its thread, and the act for Exo with it: a new thread on `block`, its id made by the page, or
+     * a reply in one that is there. `message`: the message's own id, made by the page.
+     */
+    comment: method(obj({ ...byPerson, message: str({ min: 1, max: 200 }), text: str(), on: union([obj({ block: str(), thread: str({ min: 1, max: 200 }) }), obj({ thread: str() })]) }), Acted),
+    /**
      * Has Exo look at what its person finished, in one version and one turn. A block that
      * is as Exo last knew it is not told. With none left, or while Exo is paused, it is ok and nothing is kept.
      */
@@ -103,11 +108,13 @@ export const SurfaceActs = surfacesPlugin.remote("surface-acts", {
     search: method(Search, Found),
     insert: method(obj({ ...byExo, asked: Insert }), Revised),
     change: method(obj({ ...byExo, asked: Change }), Revised),
-    /** Keeps the words a round ended with, until Exo answers on the surface. Not `kept`: it could not be saved now, and is to be sent again. */
-    ended: method(Ended, obj({ kept: bool() })),
+    /** Puts a reply of Exo's in a thread: the answer of its round. */
+    reply: method(obj({ ...byExo, asked: Reply }), Replied),
+    /** Keeps the words a round ended with, until Exo answers on the surface. Not `kept`: it could not be saved now, and is to be sent again. `answered`: Exo has answered in this round, and they are nothing to keep. */
+    ended: method(Ended, obj({ kept: bool(), answered: bool() })),
   },
 });
 
 /** Exo's surface tools, each switchable in a place's settings. */
-export const SURFACE_TOOLS = ["read", "search", "insert", "change"] as const;
+export const SURFACE_TOOLS = ["read", "search", "insert", "change", "reply"] as const;
 export const SurfaceToolsKind = surfacesPlugin.thing("tools", toolSwitches(SURFACE_TOOLS, "Exosurface"));

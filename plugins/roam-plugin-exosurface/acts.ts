@@ -5,14 +5,14 @@ import { allow, deny, forbidden, invalid } from "@earendil-works/pi-roam/v1";
 import type { Block, Surface } from "../roam-page-code/built/live-document.js";
 import { contextOf, sectionOf } from "../roam-page-code/built/live-sections.js";
 import { SurfaceActs } from "./contract.ts";
-import { type Dispatch, dispatchesOf, pressText } from "./dispatch.ts";
+import { type Dispatch, dispatchesOf, pressText, withData } from "./dispatch.ts";
 import type { CauseId } from "./editor/exo-on-surface.ts";
-import { changeEdits, found, insertEdits, reading } from "./exo-form.ts";
+import { changeEdits, found, insertEdits, reading, threadWritten } from "./exo-form.ts";
 import { changesOf, knownOf, withChanges } from "./finished.ts";
 import { isUnanswered, letIn, mayLive } from "./access.ts";
 import { openPagesOf } from "./open-page.ts";
 import { pausesOf } from "./pause.ts";
-import type { ServerHost } from "./server-host.ts";
+import type { ServerHost, ServerTx } from "./server-host.ts";
 import { servePlace } from "./surface-place.ts";
 import { Elsewhere, type RowsSelf, type SaveNow, StoreObject } from "./surface-store.ts";
 import { serveSurfaces, type StillOpen, type SurfaceEdit } from "./surfaces.ts";
@@ -88,13 +88,13 @@ export function serveActs(host: ServerHost): void {
         }
       };
       type Act = Pick<Dispatch, "cause" | "kind" | "person" | "name"> & { readonly page: string };
-      type Asks = {
+      interface Asks {
         /** The blocks it is about, none for the whole surface: Exo gets their sections. */
         readonly refs: readonly string[];
         readonly reads?: (surface: Surface) => ReturnType<typeof offered>["reads"];
         /** What Exo is asked, in the save that keeps the act; throws why it is not. */
-        readonly ask: (now: SaveNow) => Promise<Pick<Dispatch, "ref" | "text">>;
-      };
+        readonly ask: (now: SaveNow, tx: ServerTx, rows: ReturnType<typeof rowsOf>) => Promise<Pick<Dispatch, "ref" | "thread" | "text">>;
+      }
       /** Keeps an act for Exo, once, with what every turn starts with. */
       const keep = async ({ page, ...act }: Act, { refs, reads, ask }: Asks, ctx: SaveCtx): Promise<Answer> => {
         const start = await turnStart(surfaces, { session, refs }, () => mayRead.value, ctx);
@@ -102,7 +102,7 @@ export function serveActs(host: ServerHost): void {
         const told = await surfaces.save({ session, ...(reads && { reads }) }, () => mayEdit.value, ctx, (tx, rows, now) =>
           rows.dispatches.keep(tx, { session, ...act }, async () => {
             if (!(await stillOpen(tx, rows, { session, person: act.person, page }))) throw new Elsewhere();
-            const { text, ...asked } = await ask(now);
+            const { text, ...asked } = await ask(now, tx, rows);
             return { ...asked, text: start.told(text) };
           }));
         return told.ok ? kept(told.value) : refused(told);
@@ -186,6 +186,31 @@ export function serveActs(host: ServerHost): void {
               return { ref, text };
             },
           }, ctx)),
+        comment: ({ cause, page, message, text, on }, ctx) =>
+          byCaller(async (by) => {
+            let ref = "block" in on ? on.block : undefined;
+            if (ref === undefined) {
+              // A thread stays on its block, so this holds for the save below.
+              const there = await surfaces.save({ session }, () => mayEdit.value, ctx, (tx, { threads }) => threads.about(tx, session, on.thread));
+              if (!there.ok) return refused(there);
+              if (there.value === null) throw new NoAct("That thread is no longer there. Nothing was sent.");
+              ref = there.value.thread.block;
+            }
+            const block = ref;
+            return keep({ kind: "comment", cause, ...by, page }, {
+              refs: [block],
+              ask: async (now, tx, { threads }) => {
+                // Read before the message is put there: a save does not see what it writes itself.
+                const about = "block" in on ? null : await threads.about(tx, session, on.thread);
+                const others = about?.others ?? (await threads.openOn(tx, session, block));
+                const act = { id: cause, at: Date.now(), author: { kind: "person", ...by }, message, text } as const;
+                const taken = await threads.take(tx, session, "block" in on ? { ...act, do: "add", ...on } : { ...act, do: "reply", ...on }, now);
+                // Thrown out of the save, so that the act for Exo is not kept either.
+                if (!taken.ok) throw new NoAct(taken.say);
+                return { ref: block, thread: on.thread, text: withData(text, "surface-thread", threadWritten(about?.thread.messages ?? [], others)) };
+              },
+            }, ctx);
+          }),
         read: async ({ ref }, ctx) => {
           if (ref !== undefined) {
             const { revision, section } = answered(await surfaces.section({ session, ref }, () => mayRead.value, ctx));
@@ -200,12 +225,22 @@ export function serveActs(host: ServerHost): void {
         },
         insert: ({ id, round, cause, asked }, ctx) => draw({ id, round, cause, seen: asked.revision, edits: insertEdits(asked) }, ctx),
         change: ({ id, round, cause, asked }, ctx) => draw({ id, round, cause, seen: asked.revision, edits: changeEdits(asked) }, ctx),
+        reply: async ({ id, round, asked: { thread, text } }, ctx) => {
+          if (caller.kind !== "worker") throw forbidden("exosurface: only the session's Exo replies this way");
+          const told = await surfaces.save({ session }, () => mayEdit.value, ctx, async (tx, { threads, turns }, now) => {
+            const taken = await threads.take(tx, session, { do: "reply", id, at: Date.now(), author: { kind: "exo", session }, thread, message: id, text }, now);
+            if (!taken.ok) throw invalid("args", taken.say);
+            await turns.replied(tx, session, round);
+          });
+          if (!told.ok) throw invalid("args", told.say);
+          return { thread };
+        },
         ended: async (ended, ctx) => {
           if (caller.kind !== "worker") throw forbidden("exosurface: only the session's Exo ends its turns");
           // Kept words change nothing on the surface: an Exo that may only read it loses none.
           const told = await surfaces.save({ session }, () => mayRead.value, ctx, (tx, { turns }) => turns.ended(tx, session, ended));
           if (!told.ok && told.code !== "busy") throw invalid("args", told.say);
-          return { kept: told.ok };
+          return { kept: told.ok, answered: told.ok && told.value };
         },
       };
     },

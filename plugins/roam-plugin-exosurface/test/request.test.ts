@@ -6,7 +6,7 @@ import { afterEach, beforeEach, it } from "node:test";
 import { setTimeout as sleep } from "node:timers/promises";
 import { BACKGROUND_CONTEXT as context, PluginError, type SessionId } from "@earendil-works/pi-roam/v1";
 import { type PagePerson, person, type TestServer, thingsStore } from "@earendil-works/pi-roam/v1/testing";
-import { startSession, turnsOf } from "../demo/estimate.ts";
+import { dataIn, startSession, turnsOf } from "../demo/estimate.ts";
 import { type ScriptedModel, scriptedModel, wordsOf } from "../demo/scripted-model.ts";
 import { SurfaceActs } from "../contract.ts";
 import { storedRows } from "./stored.ts";
@@ -17,8 +17,7 @@ let server: TestServer;
 let ann: PagePerson;
 let session: SessionId;
 
-/** What Exo reads beside the words of an act, from the turn it received. */
-const actIn = (words: string) => JSON.parse(/<surface-act>(.*?)<\/surface-act>/s.exec(words)?.[1] ?? "null") as unknown;
+const actIn = (words: string) => dataIn(words, "surface-act");
 const tools = "tools.exosurface__surfaces__tools__";
 beforeEach(async () => {
   let made = 0;
