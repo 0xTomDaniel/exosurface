@@ -6,10 +6,10 @@
 // the same few rows however large the surface and its past are. It may gain fields; none may change or go.
 //
 // A block's words are not in it. The host keeps each as a shared text, named by ref and slot ('' is the block's main
-// words). A block's type and value are opaque: refs, Keep, the revision and operations never read them. Four places
+// words). A block's type and value are opaque: refs, Keep, the revision and operations never read them. Five places
 // know types: `exoMayChange` (what Keep leaves open), `componentOf` (how a block is written into a version),
-// live-blocks.ts (what fits a kind and which texts it has) and live-moves.ts (where a block may stand, what a move takes
-// with it, when columns close, and undo).
+// live-blocks.ts (what fits a kind and which texts it has), live-moves.ts (where a block may stand, what a move takes
+// with it, when columns close, and undo) and live-sections.ts (what Exo reads by section, and what a value shows).
 import {checkPageMessages} from '../../../src/page-schema.ts';
 import {A2UI_VERSION} from '../../../src/page-messages.ts';
 import {EXO_CATALOG} from './exo-catalog.ts';
