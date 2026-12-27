@@ -336,8 +336,10 @@ export async function together<R>(
       joint.end(error);
     });
   };
-  const pins = await Promise.all([...reads, ...[...marks, ...writes].map(({ place }) => place)].map((place) => ctx.get(Pin, place)));
+  const pins = [...reads, ...[...marks, ...writes].map(({ place }) => place)].map((place) => ctx.get(Pin, place));
   try {
+    // The act's own end counts here too: a log that never comes would hold it, and its caller, for ever.
+    await Promise.race([Promise.all(pins), joint.steps]);
     const reading = reads.map(async (place) => {
       const { text } = await writing(place, as("read"), (words) => words.read(as("read")));
       return [nameOf(place), text] as const;
@@ -397,7 +399,7 @@ export async function together<R>(
     joint.end(error);
     throw error;
   } finally {
-    for (const pin of pins) pin.release();
+    for (const pin of pins) void pin.then((held) => { held.release(); }, () => undefined);
   }
 }
 /**
