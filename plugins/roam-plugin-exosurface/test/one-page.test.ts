@@ -72,8 +72,10 @@ void it("rule: a page that lost the surface saves nothing: its batch, its operat
     assert.deepEqual([codeOf(outcome), outcome.revision], ["elsewhere", 1]);
     assert.match(outcome.ok ? "" : outcome.say, /another tab/);
   }
+  const alongside = (tx: ServerTx, rows: ReturnType<typeof pagesOf>) => { rows.set(tx, { session, person: ann.person, page: "beside" }, true); };
+  assert.equal(codeOf(await surfaces.finish({ session, id: "g", page: "older" }, () => "yes", older.ctx, alongside)), "elsewhere");
   assert.deepEqual(await stored(), before);
-  assert.deepEqual(asked, Array(3).fill({ session, person: ann.person, page: "older" }));
+  assert.deepEqual(asked, Array(4).fill({ session, person: ann.person, page: "older" }));
   assert.deepEqual(await (await (await newer.text("b1")).typist()).type("new "), { kind: "applied" });
   assert.deepEqual([codeOf(await newer.act(change("b2", "two", "2"))), codeOf(await newer.finish("f"))], ["saved", "saved"]);
 });
