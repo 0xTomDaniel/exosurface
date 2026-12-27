@@ -3,23 +3,30 @@
 // session's transcript and the requests the scripted model received.
 import assert from "node:assert/strict";
 import { it } from "node:test";
+import { PRESS, receipts } from "../demo/estimate.ts";
 import { BREAKDOWN, NOTE, openTogether } from "../demo/together.ts";
 
 const skip = process.env["CHROMIUM_BIN"] ? false : "no headless Chromium here (CHROMIUM_BIN)";
 
 void it("keeps a quantity that was changed and left, and nothing of it is a message or a turn", { skip }, async () => {
-  const { page, key, caretIn } = await openTogether();
+  const { page, key, caretIn, brokenDown } = await openTogether();
   try {
     const said = await page.byPerson();
     await page.fill("Quantity", "6");
     await key("Tab", 9);
     assert.equal(await caretIn("Quantity"), false, "the field is left");
     await page.savedAs({ quantity: "6" });
+    // Whatever leaving the field sent is with the server: the browser takes what still waits with it.
+    await receipts(page);
     await page.leave();
     await page.comeBack();
     assert.equal(await page.field("Quantity"), "6");
-    await page.rested();
-    assert.deepEqual([page.turns().length, await page.byPerson()], [1, said], "the drawing's turn and message, no other");
+    assert.equal(await page.byPerson(), said, "no message of the person's more");
+    // Acts reach Exo in order: once a later press is answered, whatever leaving the field asked for is a turn before it.
+    await page.press();
+    await brokenDown();
+    const [, press = "", ...more] = page.turns();
+    assert.ok(PRESS.test(press) && more.length === 0, "the drawing's turn and the press's, no other");
     assert.deepEqual([page.page.browser.errors, page.page.server.errors], [[], []]);
   } finally {
     await page.close();
