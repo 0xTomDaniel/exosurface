@@ -109,10 +109,10 @@ function OnBlocks(props: Props & { readonly live: Live; readonly me: { readonly 
   const open = about ? { ...wanted, thread: onBlock.some(({ id }) => id === wanted.thread) ? wanted.thread : null } : null;
   const key = open && draftKey(open.thread === null ? { newOn: open.block } : { replyTo: open.thread });
 
-  /** What takes the focus once it is drawn: the box, or a block's mark. */
-  const focus = useRef<{ readonly mark: Ref } | "box" | null>(null);
+  /** What takes the focus once it is drawn: the box, or a block's mark. Part of the draw that shows it, so that no earlier one uses it up. */
+  const [focus, setFocus] = useState<{ readonly on: "box" } | { readonly mark: Ref } | null>(null);
   const show = (block: Ref, thread: ThreadId | null, focused: boolean) => {
-    if (focused) focus.current = "box";
+    if (focused) setFocus({ on: "box" });
     setOpen({ block, thread, newAfter: thread === null ? 0 : readTo(threads, thread, person) });
   };
   const showBlock = (block: Ref, focused: boolean) => {
@@ -120,12 +120,9 @@ function OnBlocks(props: Props & { readonly live: Live; readonly me: { readonly 
     show(block, draft === null ? threadToOpen(threads, block, person) : "replyTo" in draft ? draft.replyTo : null, focused);
   };
   /** The button pressed goes away, and the focus would go with it. */
-  const stay = () => {
-    focus.current = "box";
-    setOpen((was) => was && { ...was });
-  };
+  const stay = () => { setFocus({ on: "box" }); };
   const close = (back: boolean) => {
-    if (back && open) focus.current = { mark: open.block };
+    if (back && open) setFocus({ mark: open.block });
     setOpen(null);
     if (open?.block === why?.block) setWhy(undefined);
   };
@@ -135,13 +132,12 @@ function OnBlocks(props: Props & { readonly live: Live; readonly me: { readonly 
   useEffect(() => () => { places.open(null); }, [places]);
   // After the page stands still again.
   useEffect(() => {
-    const to = focus.current;
-    focus.current = null;
-    if (to === "box") {
+    if (focus === null) return;
+    if ("on" in focus) {
       box.current?.focus({ preventScroll: true });
       box.current?.parentElement?.scrollIntoView({ block: "nearest" });
-    } else if (to !== null) blocks.find(({ ref }) => ref === to.mark)?.marks.querySelector("button")?.focus({ preventScroll: true });
-  });
+    } else places.blocks().find(({ ref }) => ref === focus.mark)?.marks.querySelector("button")?.focus({ preventScroll: true });
+  }, [focus, places]);
 
   /** Why an act of comments was not taken; undefined when it was, or when it is not decided here. */
   const refusal = async (end: Promise<Settled>): Promise<string | undefined> => {

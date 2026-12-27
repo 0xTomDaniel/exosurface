@@ -86,6 +86,8 @@ void it("shared-page#acceptance-comment-restore: unfinished words in one of two 
     await hers.click("Comments on Lunch at one, 2 new");
     await hers.clickBox();
     await hers.type("Soup, and");
+    // Read after half a second: until then a comment is marked as new.
+    await hers.marked("lunch", "2");
     await hers.click("Reply: Drinks?");
     await hers.shows("Cat: Food?", "Cat: Drinks?");
     assert.equal((await hers.box())?.words, "");
@@ -216,6 +218,30 @@ void it("rule: a refused comment's words are in the box again, with the reason",
     await vic.refusal("You do not have the right to do this on this surface. Nothing was changed.");
     assert.deepEqual(await vic.box(), { hint: "New comment", words: "May I?", focused: true });
     assert.equal(await hers.marks("lunch"), "");
+  } finally {
+    await vic.close();
+    await close();
+  }
+});
+
+void it("rule: the cursor is in the box also when a line is pressed right as the reason of a refusal is drawn", { skip }, async () => {
+  const { session, cat, close } = await open();
+  const { pi } = await thingsStore(server.host, context);
+  const vic = await screenOf(server, await person(server, { name: "Vic", in: [pi], role: "viewer" }, context), session);
+  try {
+    await cat.add("1", "lunch", "Food?");
+    await vic.click("Comments on Lunch at one, 1 new");
+    await vic.boxIs("Reply");
+    // The press comes before the page has done what follows that draw.
+    await vic.browser.evaluate(`new MutationObserver((_, watch) => {
+      if (!document.body.innerText.includes("You do not have the right")) return;
+      watch.disconnect();
+      document.querySelector('.b[data-id="dinner"] .marks .cm').click();
+    }).observe(document.body, { subtree: true, childList: true })`);
+    await vic.click("Resolve this thread");
+    await vic.boxIs("New comment");
+    await vic.type("Fish?");
+    assert.deepEqual([await vic.box(), await vic.under()], [{ hint: "New comment", words: "Fish?", focused: true }, { after: "dinner", about: ["dinner"] }]);
   } finally {
     await vic.close();
     await close();
