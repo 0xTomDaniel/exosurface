@@ -14,7 +14,7 @@
 // 5. SessionRemoved, to take a deleted session's texts away: comes with #439.
 // 6. What a step did is read from the row it added to the log. A checkpoint in the same step takes that row out again when it
 //    weighs more than what the log keeps, 16 KiB, and every other row with it; a join, a leave and a fold weigh a few bytes
-//    and stay. things/text-source.js (checkpointed); test/surface.test.ts, "however long".
+//    and stay (`runStep`). things/text-source.js (checkpointed); test/roam-contract.test.ts, "what a step did ...".
 //
 // Words are Pi Roam's work: its merge, its ids, its folds. This file only decides which save each of its steps joins.
 import {
@@ -210,11 +210,27 @@ export class StepMissed extends Error {
 /** How long an act waits for its texts. */
 const READY_WITHIN_MS = 10_000;
 
-/** What a step did to its text: Pi Roam's result, whether it was an edit or a first start, and whether that wrote words. */
+/** What a step did to its text. */
 export interface Ran {
+  /** Pi Roam's own. */
   readonly result: unknown;
+  /** The text is stored from this step on. */
+  readonly isNew: boolean;
+  /** It was an edit, also one that changed nothing, or a first start. */
   readonly edited: boolean;
+  /** It wrote or took away words, or started the text. */
   readonly wrote: boolean;
+}
+/** Use 6: runs a step on its text's stored form and says what it did. */
+export function runStep(run: StepFn, log: StoredLog, snapshot: Parameters<StepFn>[1]): Ran {
+  const rows = log.first + log.rows.length;
+  const absent = log.lineage === "";
+  const result = run(log, snapshot);
+  const isNew = absent && log.lineage !== "";
+  if (log.first + log.rows.length === rows) return { result, isNew, edited: isNew, wrote: isNew };
+  // A row that was added and is not there went into the snapshot at once: only words are that long.
+  const row = log.rows.at(-1);
+  return { result, isNew, edited: row === undefined || row[0] === 0, wrote: row === undefined || (row[0] === 0 && row[4].length > 0) };
 }
 type Run = (step: TextStep) => Promise<Ran>;
 /** The texts of one act, every step in hand and none run yet. Both run their steps in the save that calls them. */
