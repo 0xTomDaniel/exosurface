@@ -67,7 +67,7 @@ void it("Exo reads Itinerary by its ref and finds a date folded away in it, and 
       }
 
       const { names, start, days, found, gone, blank } = lookedIn(answer);
-      for (const name of ["read", "search", "insert", "change"]) assert.ok(names.includes(name), `${name} among ${names.join(", ")}`);
+      for (const name of ["read", "search", "insert", "change", "reply"]) assert.ok(names.includes(name), `${name} among ${names.join(", ")}`);
       const refs = ({ section }: Read) => section.blocks.map(({ ref }) => ref);
       assert.deepEqual([start.revision, refs(start), start.index?.map(({ ref }) => ref)], [1, ["hello"], [null, "budget", "days"]]);
       assert.deepEqual([days.revision, days.section.ref, days.section.path, refs(days), days.index], [1, "days", ["Itinerary"], ["days", "more", "steps", "belem"], undefined]);

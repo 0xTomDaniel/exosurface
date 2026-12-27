@@ -78,6 +78,17 @@ export function threadsOf(self: RowsSelf) {
     else if (write.at === null) tx.delete(resolved, { session, thread: write.thread });
     else tx.put(resolved, { session, thread: write.thread, at: write.at });
   };
+  /** Every thread on a block, the oldest first. */
+  const threadsAt = async (tx: ServerTx, session: SessionId, block: string): Promise<readonly Thread[]> => {
+    const there: Message[] = [];
+    for await (const row of tx.rows(messages, query(Messages).where((one) => and(eq(one.session, session), eq(one.block, block))))) there.push(messageOf(row));
+    const closed = new Map<string, number>();
+    for (const id of new Set(there.map((message) => message.thread))) {
+      const row = await tx.get(resolved, { session, thread: id });
+      if (row !== undefined) closed.set(id, row.at);
+    }
+    return threadsOn({ messages: there, resolved: closed, readers: new Map(), acts: new Map() }, block);
+  };
   const time = { map: ({ thread, at }: ThreadTime) => ({ thread, at }), reads: ["thread", "at"] as const };
   return {
     live: {
@@ -112,17 +123,13 @@ export function threadsOf(self: RowsSelf) {
     about: async (tx: ServerTx, session: SessionId, thread: string): Promise<{ readonly thread: Thread; readonly others: readonly Message[] } | null> => {
       const block = (await tx.page(messages, inThread(session, thread), 1)).items[0]?.block;
       if (block === undefined) return null;
-      const there: Message[] = [];
-      for await (const row of tx.rows(messages, query(Messages).where((one) => and(eq(one.session, session), eq(one.block, block))))) there.push(messageOf(row));
-      const closed = new Map<string, number>();
-      for (const id of new Set(there.map((message) => message.thread))) {
-        const row = await tx.get(resolved, { session, thread: id });
-        if (row !== undefined) closed.set(id, row.at);
-      }
-      const all = threadsOn({ messages: there, resolved: closed, readers: new Map(), acts: new Map() }, block);
+      const all = await threadsAt(tx, session, block);
       const own = all.find(({ id }) => id === thread);
       return own === undefined ? null : { thread: own, others: all.filter((one) => one !== own && !one.resolved).map((one) => one.messages[0]) };
     },
+    /** The first message of each open thread on a block, the oldest thread first: for a new thread, before it is there. */
+    openOn: async (tx: ServerTx, session: SessionId, block: string): Promise<readonly Message[]> =>
+      (await threadsAt(tx, session, block)).filter((thread) => !thread.resolved).map((thread) => thread.messages[0]),
     /** Notes that a person opened the comments, the first time only: what is there by then is not new to them. */
     opened: async (tx: ServerTx, { session, person }: Of): Promise<void> => {
       if ((await tx.get(readers, { session, person })) === undefined) tx.put(readers, { session, person, since: await newestAt(tx, session) });

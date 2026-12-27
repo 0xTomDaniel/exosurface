@@ -2,6 +2,7 @@
 // leaves how a change is saved and how an act is kept. It judges nothing: the live document says what fits, in its own words.
 import { arr, int, type JsonValue, map, nullable, obj, oneOf, opt, type Schema, type Static, str, unknown } from "@earendil-works/pi-roam/v1";
 import type { IndexRow, Match, Section } from "../roam-page-code/built/live-sections.js";
+import type { Message } from "./editor/threads.ts";
 import type { SurfaceEdit } from "./surfaces.ts";
 
 /** Any JSON. Cast: Pi Roam has no schema of that name, and carries nothing else. */
@@ -33,6 +34,8 @@ export const Change = obj({
   edits: arr(obj({ ref: str(), slot: opt(str()), old: str({ min: 1 }), new: str() }), { min: 1 }),
 });
 export const Revised = obj({ revision });
+export const Reply = obj({ thread: str(), text: str() });
+export const Replied = obj({ thread: str() });
 
 export const insertEdits = ({ blocks }: Static<typeof Insert>): SurfaceEdit[] =>
   // Cast as surfaces.ts does it: whether a value fits its type is the document's to say.
@@ -52,6 +55,13 @@ export const reading = (revision: number, section: Section, index?: IndexRow[]):
   ({ revision, section: sectionWritten(section), ...(index !== undefined && { index }) });
 export const found = (revision: number, matches: Match[]): Static<typeof Found> => ({ revision, matches });
 
+const byName = ({ author, text }: Message) => ({ by: author.kind === "exo" ? "Exo" : author.name, text });
+/** What Exo reads with a comment: the messages of its thread before it, and how each other open thread on the block began. */
+export const threadWritten = (before: readonly Message[], others: readonly Message[]) => ({
+  messages: before.map(byName),
+  others: others.map((first) => ({ thread: first.thread, ...byName({ ...first, text: first.text.split("\n", 1)[0] ?? "" }) })),
+});
+
 const REVISION = "`revision` is the one your turn started with or your last read, search or change answered, 0 on an empty surface.";
 /** What Exo is told of each tool. */
 export const SAYS = {
@@ -69,6 +79,7 @@ export const SAYS = {
     'button, its label the main words, value {action, sends: the refs of the inputs whose values it offers, look: "default" | "primary" | "borderless"}. ' +
     'items, value {show, fields} with the slots "names" and "field:<id>", holding item blocks, value {fields}. diagram, value {}, its Mermaid source in the slot "source".',
   change: `Replaces exact words in blocks that are there, all or none: \`old\` must occur once in the text \`slot\` ("" when left out) of \`ref\`. ${REVISION}`,
+  reply: "Puts your answer in a comment thread, where the person asked. `thread` is the one named in the comment's `surface-act`: with several comments, reply in each one's own.",
 } as const;
 
 /**
@@ -76,6 +87,6 @@ export const SAYS = {
  * shows and only names the call that gives them.
  */
 export const GUIDE =
-  "Answer on the surface, beside what the turn is about: the person sees no words outside it. Make the smallest change that helps. " +
-  "When a finished change needs nothing, change nothing and end without words. Show rather than tell: a table, a timeline, few words. " +
+  "Answer on the surface, beside what the turn is about, a comment with reply: no words outside it are seen. Make the smallest change that helps. " +
+  "When a finished change needs nothing, change nothing and end without words. Show, do not tell: a table, a timeline. " +
   "Keep the person's words unless asked. read({ref}) gives one section, read({}) the index too, search({words}) finds. After a refusal, read.";
