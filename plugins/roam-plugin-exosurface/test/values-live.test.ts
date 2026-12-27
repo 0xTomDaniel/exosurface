@@ -1,7 +1,7 @@
 // Ticks, picks, numbers and times on a surface in Pi Roam, in real browsers: shared-page#acceptance-units on our own page.
 import assert from "node:assert/strict";
 import { it } from "node:test";
-import { openSurface } from "../demo/surface-page.ts";
+import { holdBack, letGo, openSurface } from "../demo/surface-page.ts";
 import type { InputBlock } from "../editor/blocks.ts";
 import { insert } from "./every-kind.ts";
 
@@ -67,11 +67,11 @@ void it("a refused change shows the surface's value again, and why; without the 
   try {
     const bob = await surface.another("Bob");
     // What Bob's page sends stays on its way until his right is gone.
-    await bob.browser.evaluate(`(() => { const send = WebSocket.prototype.send; const late = []; WebSocket.prototype.send = function (...sent) { late.push([this, sent]); }; window.letGo = () => { WebSocket.prototype.send = send; for (const [one, sent] of late) send.apply(one, sent); }; })()`);
+    await holdBack(bob.browser);
     await bob.tick("todo");
     await bob.values({ todo: true });
     await surface.role(bob, "viewer");
-    await bob.browser.evaluate("window.letGo()");
+    await letGo(bob.browser);
     await bob.shows("You do not have the right to do this on this surface.");
     await bob.values({ todo: false });
     await bob.browser.wait(`${bob.part("todo", ".ck")}.disabled && ${bob.part("rice", ".val")}.readOnly && ${bob.part("time", ".when")}.readOnly`);

@@ -41,6 +41,7 @@ for (const by of ["mouse", "key"] as const)
         await browser.call("Input.dispatchKeyEvent", { type: "keyUp", key: "Enter", code: "Enter", windowsVirtualKeyCode: 13 });
       }
       assert.equal(await estimate.told(), "This was not sent. Press it again.");
+      assert.equal(await browser.evaluate(`person.button("Work it out").getBoundingClientRect().bottom <= document.querySelector("[role=alert]").getBoundingClientRect().top`), true, "at the foot, where it moves no line");
 
       await browser.evaluate("window.claim()");
       // The page has the surface once its fields can be typed in.

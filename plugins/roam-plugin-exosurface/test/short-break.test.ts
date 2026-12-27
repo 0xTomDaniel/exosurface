@@ -189,7 +189,7 @@ void it("a page whose surface another tab took during the break shows that it ha
     await browser.call("Runtime.evaluate", { expression: "window.second = open(location.href); undefined", userGesture: true });
     await browser.wait(`window.second?.document.querySelector('.b[data-id="lunch"] .txt')?.contentEditable === "plaintext-only"`);
     await link.back();
-    await browser.wait(`document.body.innerText.includes("Not available") && document.querySelector(".sheet") === null`);
+    await browser.wait(`document.body.innerText.includes("This surface is open in another tab.") && document.querySelector(".sheet") === null`);
     assert.deepEqual(surface.errors(), []);
   } finally {
     await surface.close();
