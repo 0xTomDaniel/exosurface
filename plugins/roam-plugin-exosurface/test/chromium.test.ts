@@ -3,7 +3,7 @@
 import assert from "node:assert/strict";
 import { type ChildProcess, spawn } from "node:child_process";
 import { once } from "node:events";
-import { mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { it } from "node:test";
@@ -33,11 +33,10 @@ for (const [how, end] of Object.entries(ends))
     const child = spawn(process.execPath, ["--import", "./demo/chromium.ts", "--import", "@earendil-works/pi-roam/v1/testing/register", "--input-type=module", "-e", OPENS], {
       cwd: join(import.meta.dirname, ".."), env: { ...process.env, TMPDIR: folder }, stdio: ["pipe", "pipe", "inherit"], detached: true,
     });
-    let opened: readonly number[] = [];
+    const closed = once(child, "close") as Promise<[number | null, NodeJS.Signals | null]>;
     try {
-      await once(child.stdout, "data");
-      opened = processesOn(folder);
-      assert.ok(child.pid !== undefined && opened.length > 0, "a Chromium is open");
+      await Promise.race([once(child.stdout, "data"), closed.then(([code, signal]) => { throw new Error(`it ended before a Chromium was open: ${String(code ?? signal)}`); })]);
+      assert.ok(child.pid !== undefined && processesOn(folder).length > 0, "a Chromium is open");
       end(Object.assign(child, { pid: child.pid }));
       const until = Date.now() + 5_000;
       const left = () => [...processesOn(folder), ...readdirSync(folder).filter((name) => name.startsWith("pi-roam-browser-"))];
@@ -45,8 +44,30 @@ for (const [how, end] of Object.entries(ends))
       assert.deepEqual(left(), []);
     } finally {
       child.kill("SIGKILL");
-      for (const pid of processesOn(folder).filter((one) => opened.includes(one))) try { process.kill(pid, "SIGKILL"); } catch { /* It ended meanwhile. */ }
-      await sleep(200);
-      rmSync(folder, { recursive: true, force: true, maxRetries: 5 });
+      await closed;
+      for (let left = processesOn(folder); left.length > 0; left = processesOn(folder)) {
+        for (const pid of left) try { process.kill(pid, "SIGKILL"); } catch { /* It ended meanwhile. */ }
+        await sleep(20);
+      }
+      rmSync(folder, { recursive: true, force: true });
     }
   });
+
+void it("kills nothing when it can not read who its parent is", { skip: process.platform !== "linux" && "the watch is for Linux" }, async () => {
+  const folder = mkdtempSync(join(tmpdir(), "chromium-left-"));
+  try {
+    const [stat, script, chromium, profile] = ["stat", "watched", "chromium", "pi-roam-browser-own"].map((name) => join(folder, name)) as [string, string, string, string];
+    mkdirSync(profile);
+    // The script as it is, but reading a file of this test's for /proc's; its Chromium spoils that file and outlives some looks at it.
+    const text = readFileSync(join(import.meta.dirname, "../demo/watched-chromium"), "utf8");
+    assert.equal(text.split("/proc/$$/stat").length, 2, "it reads /proc in one place");
+    writeFileSync(script, text.replace("/proc/$$/stat", () => stat));
+    writeFileSync(chromium, `#!/bin/sh\necho 'no numbers (here) at all, not one' > '${stat}'\nsleep 3\nexit 7\n`);
+    for (const path of [script, chromium]) chmodSync(path, 0o755);
+    const child = spawn("bash", ["-c", `echo "$$ (a name) with 1 2 3) S 100 1 $$ 0" > '${stat}'; exec '${script}' '--user-data-dir=${profile}'`], { env: { ...process.env, WATCHED_CHROMIUM: chromium }, stdio: "inherit" });
+    assert.deepEqual(await once(child, "close"), [7, null], "its Chromium ended by itself, with its own code");
+    assert.ok(existsSync(profile), "and the profile is there");
+  } finally {
+    rmSync(folder, { recursive: true, force: true });
+  }
+});

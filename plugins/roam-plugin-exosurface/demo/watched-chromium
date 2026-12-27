@@ -5,12 +5,13 @@
 # or remove its profile: this sees within a second that its parent is gone, and does both. Linux: it reads /proc.
 # Else it is as the Chromium itself to Pi Roam's driver: it passes a SIGTERM on, and ends when its Chromium has, with its code.
 set -m # Chromium gets a process group of its own, so that its helpers end with it.
-now() { read -r _ _ _ parent _ session _ <"/proc/$$/stat"; }
+now() { local stat; stat=$(<"/proc/$$/stat"); read -r _ parent _ session _ <<<"${stat##*)}"; } # The name before the last ")" may hold anything.
+gone() { [[ $started_by.$parent.$session =~ ^[0-9]+\.[0-9]+\.[0-9]+$ && $parent != "$started_by" ]]; } # Not read is not gone.
 
 now
 started_by=$parent
 # Out of the caller's session: what is sent to all of the caller's group must not end this before its work is done.
-[[ $session == "$$" ]] || exec setsid "$0" "$@"
+[[ $session == "$$" || ! $session =~ ^[0-9]+$ ]] || exec setsid "$0" "$@"
 
 "$WATCHED_CHROMIUM" "$@" &
 chromium=$!
@@ -19,7 +20,7 @@ trap 'asked=${asked:-$SECONDS}; kill -TERM "$chromium" 2>/dev/null' TERM INT HUP
 while kill -0 "$chromium" 2>/dev/null; do
   now
   # The driver kills what ignores its SIGTERM after 10 s. That would end this and not Chromium, so this is sooner.
-  if [[ $parent != "$started_by" ]] || { [[ -n $asked ]] && ((SECONDS - asked >= 5)); }; then
+  if gone || { [[ -n $asked ]] && ((SECONDS - asked >= 5)); }; then
     kill -KILL -- "-$chromium" 2>/dev/null
   fi
   sleep 1 &
@@ -29,7 +30,7 @@ wait "$chromium"
 code=$?
 
 now
-if [[ $parent != "$started_by" ]]; then
+if gone; then
   kill -KILL -- "-$chromium" 2>/dev/null
   for word in "$@"; do
     # Only a profile Pi Roam's driver made, never a caller's own.
