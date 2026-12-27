@@ -8,7 +8,7 @@ import { type Large, openLarge, REFUSED, WINDOW } from "../demo/large.ts";
 const BUDGET = 18_000;
 
 interface Start {
-  readonly sections: readonly { readonly path: readonly string[]; readonly next: string | null; readonly blocks: readonly { readonly ref: string }[] }[];
+  readonly sections: readonly { readonly path: readonly string[]; readonly from?: string; readonly next: string | null; readonly blocks: readonly { readonly ref: string }[] }[];
   readonly index: readonly { readonly ref: string | null }[];
   readonly next: string | null;
 }
@@ -29,6 +29,14 @@ void it("shared-page#acceptance-section-context: a comment on a cost in Budget s
   assert.ok(data.length > 0 && data.length <= BUDGET, `${String(data.length)} letters`);
 });
 
+void it("shared-page#acceptance-section-context: a comment on a day far down in Itinerary starts a turn with that day, its section's path and where its part starts, in the budget", async () => {
+  const { words, start } = await large.commented("day-150");
+  const [days, ...more] = (start as Start).sections;
+  assert.deepEqual([days?.path, days?.from, days?.blocks[0]?.ref, more], [["Itinerary"], "day-150", "day-150", []]);
+  assert.match(words, /14 May: Belem/);
+  assert.ok(JSON.stringify(start).length <= BUDGET);
+});
+
 void it("shared-page#acceptance-section-search: Exo follows the index, finds a date in a folded group and reads from there, each answer in the budget and as saved", async () => {
   const saved = await large.saved();
   const looked = await large.searched();
@@ -40,6 +48,15 @@ void it("shared-page#acceptance-section-search: Exo follows the index, finds a d
   assert.deepEqual(looked.matches.map(({ ref, section }) => [ref, section]), [["day-150", "days"]]);
   assert.match(looked.matches[0]?.excerpt ?? "", /^14 May: Belem/);
   assert.deepEqual(looked.range.map(({ ref, words }) => [ref, words]), itinerary.slice(149, 151).map(({ ref, words }) => [ref, words]));
+});
+
+void it("rule: what someone changed after the first part of a read is not removed with the answer of a later one; read anew, it is", async () => {
+  const { first, on, refused, kept, again, gone } = await large.overtaken();
+  assert.deepEqual([on.revision, on.changed], [first, true]);
+  assert.match(refused, /day-2.*changed|changed.*day-2/);
+  assert.match(kept, /^Tom was here/);
+  assert.ok(again > first);
+  assert.equal(gone, true, "nobody is stuck");
 });
 
 void it("shared-page#acceptance-section-denied: with a `next` in hand and its right taken away, neither reading on nor searching gives Exo content, headings or matches", async () => {

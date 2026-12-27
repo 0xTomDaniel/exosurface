@@ -75,7 +75,7 @@ void test('rule: on a changed surface reading goes on after the last block and s
   const last = first.section.blocks.at(-1)?.ref ?? '', at = blocks.findIndex(({ref}) => ref === last), go = {letters: LEAST, after: first.next};
   const on = sectionPart({revision: 5, blocks: blocks.map((one, n) => n === at + 1 ? line('new', 'new', {typed: 5}) : one)}, {ref: 'h'}, go);
   assert.ok(on.ok);
-  assert.deepEqual([on.revision, on.changed, on.section.blocks[0]?.ref], [5, true, 'new']);
+  assert.deepEqual([on.revision, on.changed, on.section.blocks[0]?.ref], [1, true, 'new'], 'nothing counts as read later than the first part');
   const refused = (now: Shown[], ref = 'h') => { const told = sectionPart({revision: 6, blocks: now}, {ref}, go); return told.ok ? 'read' : told.reason; };
   assert.match(refused(blocks.filter((_, n) => n !== at)), new RegExp(`${last}.* is gone.*without \`after\``));
   assert.match(refused([...blocks.filter((_, n) => n !== at), line(last, 'moved')]), new RegExp(`${last}.* no longer .*without \`after\``));
@@ -85,6 +85,9 @@ void test('rule: on a changed surface reading goes on after the last block and s
   assert.ok(piece.ok && piece.next !== null);
   const begun = sectionPart({revision: 1, blocks: long}, {ref: 'h'}, {letters: LEAST, after: piece.next});
   assert.ok(begun.ok && begun.next !== null && begun.section.blocks[0]?.cut?.from === 0);
+  const typed = {revision: 2, blocks: [top, line('long', 'c'.repeat(15_000), {typed: 2})]};
+  const late = parts(() => LEAST, place => sectionPart(typed, {ref: 'h'}, {...place, after: place.after ?? piece.next ?? ''}));
+  assert.deepEqual([joined(late), new Set(late.map(({revision, changed}) => `${String(revision)} ${String(changed)}`))], [asRead(typed.blocks.slice(1)), new Set(['1 true'])], 'a block changed before its first piece is read to its end');
   const half = sectionPart({revision: 1, blocks: long}, {ref: 'h'}, {letters: LEAST, after: begun.next});
   assert.ok(half.ok && half.next !== null && (half.section.blocks[0]?.cut?.from ?? 0) > 0);
   const again = sectionPart({revision: 2, blocks: [top, line('long', 'b'.repeat(15_000), {typed: 2})]}, {ref: 'h'}, {letters: LEAST, after: half.next});
@@ -112,7 +115,7 @@ void test('rule: a turn starts within its budget: whole sections and the index w
   const whole = startPart(small, ['a-1', 'b-2', 'a-3', 'gone'], 18_000);
   assert.deepEqual([whole.sections.map(({ref, blocks, next}) => [ref, blocks.length, next]), whole.index, whole.next], [[['a', 61, null], ['b', 6, null]], contextOf(small.blocks).index, null]);
   const large = {revision: 3, blocks: [...row('a', 900), ...row('b', 5), ...Array.from({length: 900}, (_, n) => heading(`h${String(n)}`, `Day ${String(n)}`))]};
-  const start = startPart(large, ['b-1', 'a-700'], 18_000), [a, b] = start.sections;
+  const start = startPart(large, ['b-1', 'a-7'], 18_000), [a, b] = start.sections;
   assert.ok(letters(start) <= 18_000 && letters(start) > 15_000, String(letters(start)));
   assert.ok(a && b && a.next !== null && start.next !== null);
   assert.deepEqual([b.blocks.length, b.next], [6, null], 'the small one is whole');
@@ -124,6 +127,47 @@ void test('rule: a turn starts within its budget: whole sections and the index w
   const crowded = startPart(many, Array.from({length: 30}, (_, n) => `s${String(n)}`), 18_000);
   assert.ok(letters(crowded) <= 18_000);
   assert.equal(crowded.sections.length + (crowded.sectionsLeft ?? 0), 30, 'sections without room are counted');
+});
+
+void test('rule: a turn starts with the block it is about: a part that would not reach it starts there and says so, and its section is the last to be left out', () => {
+  const row = (name: string) => [heading(name, name), ...Array.from({length: 300}, (_, n) => line(`${name}-${String(n)}`, 'word '.repeat(20)))];
+  const blocks = [...row('a'), ...row('b'), ...row('c'), ...row('d'), ...row('e')].map(one => one.ref === 'a-250' ? {...one, keep: {what: 'words' as const, by: ann}} : one), saved = {revision: 3, blocks};
+  const start = startPart(saved, ['a-250', 'a-2'], 18_000), [a] = start.sections;
+  assert.ok(a && letters(start) <= 18_000);
+  assert.deepEqual([a.ref, a.path, a.from, a.blocks[0]?.ref, a.keep], ['a', ['a'], 'a-250', 'a-250', [{ref: 'a-250', keep: 'words', by: 'person'}]]);
+  const {next} = a, rest = next === null ? [] : parts(() => 18_000, place => sectionPart(saved, {ref: 'a'}, {...place, after: place.after ?? next}));
+  assert.deepEqual(joined([{section: a}, ...rest]).map(({ref}) => ref), blocks.slice(251, 301).map(({ref}) => ref));
+  assert.equal(startPart(saved, ['a-2', 'a-250'], 18_000).sections[0]?.from, undefined, 'the first of several, which is there');
+  const crowded = startPart(saved, ['e-200', 'a-1', 'b-1', 'c-1', 'd-1'], 18_000);
+  assert.ok((crowded.sectionsLeft ?? 0) > 0 && letters(crowded) <= 18_000);
+  assert.deepEqual([crowded.sections.at(-1)?.ref, crowded.sections.at(-1)?.blocks[0]?.ref], ['e', 'e-200']);
+});
+
+void test('rule: whatever `after` holds, it is refused, or reading gets further with every part and ends', () => {
+  const blocks = [line('open', 'may '.repeat(3_000)), heading('h', 'Budget'), ...Array.from({length: 40}, (_, n) => block(`l${String(n)}`, {'': `may ${'x'.repeat(60)}`, title: 'may', summary: 'in may'})), line('long', 'may '.repeat(3_000)), heading('days', 'Itinerary')];
+  const saved = {revision: 9, blocks: blocks.map((one, n) => n % 7 === 0 ? {...one, typed: 5} : one)};
+  const reads = {section: (place: {letters: number; after?: string}) => sectionPart(saved, {ref: 'h'}, place), index: (place: {letters: number; after?: string}) => indexPart(saved, place), search: (place: {letters: number; after?: string}) => searchPart(saved, 'may', place)};
+  const apart = (next: string) => JSON.parse(Buffer.from(next, 'base64url').toString()) as unknown[], together = (fields: unknown) => Buffer.from(JSON.stringify(fields)).toString('base64url');
+  const others = [-1, 0, 0.5, 1, 7, 10, 4_000, 12_001, 2 ** 53, null, true, '', 'l3', 'long', 'open', 'gone', []];
+  let accepted = 0;
+  for (const [name, read] of Object.entries(reads)) {
+    const nexts = parts<Told>(() => LEAST, read).flatMap(({next}) => next === null ? [] : [next]);
+    assert.ok(nexts.length > 1, name);
+    const isRefused = (after: string) => { const told: Told = read({letters: LEAST, after}); return !told.ok && told.reason.includes('without `after`'); };
+    for (const next of nexts) {
+      const fields = apart(next);
+      assert.equal(together(fields), next);
+      for (const given of [-1, 0.5, 1e9, '1', null]) assert.ok(isRefused(together([...fields.slice(0, -1), given])), `${name}: ${String(given)} given of a block`);
+      for (const bad of [together([...fields, 0]), together(fields.slice(0, -1)), together({fields}), `${next}=`, `${next} `]) assert.ok(isRefused(bad), `${name}: ${bad}`);
+      for (const at of fields.keys()) for (const other of others) {
+        const after = together(fields.map((field, n) => n === at ? other : field));
+        if (isRefused(after)) continue;
+        accepted++;
+        parts<Told>(() => LEAST, place => read({...place, after: place.after ?? after}));
+      }
+    }
+  }
+  assert.ok(accepted > 100, String(accepted));
 });
 
 const anyRun = (seed: number) => {
@@ -150,13 +194,17 @@ const anyRun = (seed: number) => {
     revision++; typed++;
     blocks = blocks.map((other, n) => n === at ? {...one, typed: revision, words: {...one.words, '': `${one.words[''] ?? ''}more`}} : other);
   };
+  /** The surface's own revision at each part of a read. */
+  let stood: number[] = [];
   const check = (all: readonly {revision: number; changed?: true}[]) => {
-    for (const [n, part] of all.entries()) assert.equal(part.changed === true, n > 0 && part.revision !== all[n - 1]?.revision, why);
+    assert.deepEqual(all.map(part => [part.revision, part.changed === true]), stood.map(now => [stood[0], now !== stood[0]]), why);
+    stood = [];
   };
   for (const {ref} of contextOf(blocks).index) {
     let last: SectionPart | undefined;
     const seen = new Map<string, unknown>(), all = parts(budget, place => {
       const part = sectionPart({revision, blocks}, {ref}, place);
+      stood.push(revision);
       if (part.ok) { last = part.section; const now = asRead(blocks); for (const {ref: given} of part.section.blocks) seen.set(given, now.find(one => one.ref === given)); }
       return part;
     }, typing(() => last?.blocks.at(-1)?.cut === undefined ? undefined : last.blocks.at(-1)?.ref));
@@ -165,7 +213,7 @@ const anyRun = (seed: number) => {
     const kept = new Set(all.flatMap(({section}) => section.keep.map(rule => rule.ref)));
     for (const {ref: one, keep: rule} of sectionOf(blocks, ref)?.blocks ?? []) assert.equal(kept.has(one), rule !== null, why);
   }
-  const index = parts(budget, place => indexPart({revision, blocks}, place), typing(() => undefined));
+  const index = parts(budget, place => { stood.push(revision); return indexPart({revision, blocks}, place); }, typing(() => undefined));
   check(index);
   const rows = (of: readonly {ref: string | null; level: number}[]) => of.map(({ref, level}) => [ref, level]);
   assert.deepEqual(rows(index.flatMap(part => part.index)), rows(contextOf(blocks).index), why);
