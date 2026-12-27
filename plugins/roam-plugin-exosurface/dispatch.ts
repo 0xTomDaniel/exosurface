@@ -38,7 +38,7 @@ import {
 import { ServerRuntime } from "@earendil-works/pi-roam/v1/server";
 import { SessionControl } from "@earendil-works/pi-roam/v1/sessions";
 import { mayLive } from "./access.ts";
-import { ActEntry, type Over } from "./contract.ts";
+import { ActEntry, type OpenAct, type Over } from "./contract.ts";
 import type { CauseId, CauseState } from "./editor/exo-on-surface.ts";
 import { surfacesPlugin } from "./plugin.ts";
 import type { ServerHost } from "./server-host.ts";
@@ -176,11 +176,11 @@ export function dispatchesOf(self: RowStore) {
   const openOf = async (tx: Tx, session: SessionId, causes: readonly CauseId[]): Promise<Dispatch[]> =>
     (await Promise.all(causes.map((cause) => tx.get(rows, { session, cause })))).flatMap((row) => (row && row.endedAt === undefined ? [row] : []));
   /** Ends these acts at one moment; the ones that ended in their place before leave the report. */
-  const end = async (tx: Tx, session: SessionId, acts: readonly Dispatch[], how: End): Promise<void> => {
+  const end = async (tx: Tx, session: SessionId, acts: readonly Dispatch[], howOf: (act: Dispatch) => End): Promise<void> => {
     const endedAt = epochNow();
     const places = new Set(acts.map(placeOf));
     for (const row of await listed(tx, session)) if (row.endedAt !== undefined && !isFailed(row.end) && places.has(placeOf(row))) unlist(tx, row);
-    for (const { cause } of acts) tx.update(rows, { session, cause }, { end: how, endedAt, listed: true });
+    for (const act of acts) tx.update(rows, { session, cause: act.cause }, { end: howOf(act), endedAt, listed: true });
   };
   const sending = self.job(Sending, {
     run: async ({ session }, ctx) => {
@@ -190,7 +190,8 @@ export function dispatchesOf(self: RowStore) {
         const passed = await passOn(runtime.value, row, ctx);
         await self.tx(async (tx) => {
           tx.update(rows, { session, cause: row.cause }, { waiting: false, ...passed });
-          if (passed.dropped !== undefined) await end(tx, session, [row], passed.dropped);
+          const { dropped } = passed;
+          if (dropped !== undefined) await end(tx, session, [row], () => dropped);
         }, ctx);
       }
     },
@@ -207,6 +208,11 @@ export function dispatchesOf(self: RowStore) {
   };
   return {
     kept,
+    /** An act as Exo is told it, for a cause that was kept. */
+    actOf: async (tx: Tx, session: SessionId, cause: CauseId): Promise<OpenAct | undefined> => {
+      const row = await tx.get(rows, { session, cause });
+      return row && { kind: row.kind, ref: row.ref, ...(row.thread !== undefined && { thread: row.thread }) };
+    },
     /**
      * Keeps the act's row, once. `ask` reads the surface in the same transaction and says what Exo is asked; an
      * act already kept answers its row and `ask` is not called. Another person's act under the same cause is refused.
@@ -234,7 +240,7 @@ export function dispatchesOf(self: RowStore) {
       const before = await listed(tx, session);
       // A session has one turn at a time: one that began before this and never told its end is over.
       const left = before.filter(({ begun, endedAt, cause }) => begun && endedAt === undefined && !causes.includes(cause));
-      if (left.length > 0) await end(tx, session, left, "broke");
+      if (left.length > 0) await end(tx, session, left, () => "broke");
       // Exo looks at the whole surface again: whoever's changes it did not get to before are in this look.
       const look = Math.max(0, ...acts.filter(({ kind }) => kind === "edit").map(({ place }) => place));
       for (const row of before) if (isCleared(row) && row.kind === "edit" && row.place < look) unlist(tx, row);
@@ -244,11 +250,17 @@ export function dispatchesOf(self: RowStore) {
     drew: (tx: Tx, session: SessionId, cause: CauseId): void => {
       tx.update(rows, { session, cause }, { changed: true });
     },
-    /** The turn that answers these acts is over, with this `answer` (turns.ts). An act that ended before stays as it ended. */
-    over: async (tx: Tx, session: SessionId, { causes, how }: Pick<Over, "causes" | "how">, answer: "left" | "there" | undefined): Promise<void> => {
+    /** The turn that answers these acts is over; `answerTo` says what each was left with (turns.ts). An act that ended before stays as it ended. */
+    over: async (tx: Tx, session: SessionId, { causes, how }: Pick<Over, "causes" | "how">, answerTo: (act: Dispatch) => Promise<"reply" | "words" | undefined>): Promise<void> => {
       const acts = await openOf(tx, session, causes);
       if (acts.length === 0) return;
-      await end(tx, session, acts, answer === "left" ? "undelivered" : how !== "ended" ? how : acts.some(({ changed }) => changed) ? "done" : answer === "there" ? "answered" : "nothingToAdd");
+      const rest = how !== "ended" ? how : acts.some(({ changed }) => changed) ? "done" : "nothingToAdd";
+      const ends = new Map<CauseId, End>();
+      for (const act of acts) {
+        const answer = await answerTo(act);
+        ends.set(act.cause, answer === "words" ? "undelivered" : answer === "reply" ? "answered" : rest);
+      }
+      await end(tx, session, acts, ({ cause }) => ends.get(cause) ?? rest);
     },
     live: {
       acts: self.queries(

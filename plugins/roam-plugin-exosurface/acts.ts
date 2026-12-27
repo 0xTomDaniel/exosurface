@@ -238,21 +238,21 @@ export function serveActs(host: ServerHost): void {
         change: ({ id, round, cause, asked }, ctx) => draw({ id, round, cause, seen: asked.revision, edits: changeEdits(asked) }, ctx),
         reply: async ({ id, round, asked: { thread, text } }, ctx) => {
           if (caller.kind !== "worker") throw forbidden("exosurface: only the session's Exo replies this way");
-          const told = await surfaces.save({ session }, () => mayEdit.value, ctx, async (tx, { threads, turns }, now) => {
+          const told = await surfaces.save({ session }, () => mayEdit.value, ctx, async (tx, { dispatches, threads, turns }, now) => {
             const taken = await threads.take(tx, session, { do: "reply", id, at: Date.now(), author: { kind: "exo", session }, thread, message: id, text }, now);
             if (!taken.ok) throw invalid("args", taken.say);
-            await turns.replied(tx, session, round);
+            await turns.replied(tx, session, round, thread, (cause) => dispatches.actOf(tx, session, cause));
           });
           if (!told.ok) throw invalid("args", told.say);
           return { thread };
         },
         ended: async (ended, ctx) => {
-          const told = await ofTurn((tx, { turns }) => turns.ended(tx, session, ended), ctx);
-          return { kept: told.kept, answered: told.kept && told.value };
+          const told = await ofTurn((tx, { dispatches, turns }) => turns.ended(tx, session, ended, (cause) => dispatches.actOf(tx, session, cause)), ctx);
+          return { kept: told.kept, open: told.kept ? told.value : null };
         },
         began: async ({ causes }, ctx) => ({ kept: (await ofTurn((tx, { dispatches }) => dispatches.began(tx, session, causes), ctx)).kept }),
         over: async (over, ctx) =>
-          ({ kept: (await ofTurn(async (tx, { dispatches, turns }) => dispatches.over(tx, session, over, await turns.answer(tx, session, over.round)), ctx)).kept }),
+          ({ kept: (await ofTurn((tx, { dispatches, turns }) => dispatches.over(tx, session, over, (act) => turns.answerTo(tx, session, over.round, act)), ctx)).kept }),
       };
     },
     {

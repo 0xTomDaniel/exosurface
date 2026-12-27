@@ -30,6 +30,10 @@ export const ActEntry = surfacesPlugin.entry<{ cause: CauseId }>("act");
 export const Ended = obj({ round: int(), causes: arr(str<CauseId>()), text: str() });
 export type Ended = Static<typeof Ended>;
 
+/** An act Exo has not answered yet, named as Exo got it. */
+export const OpenAct = obj({ kind: str<CauseState["kind"]>(), ref: nullable(str()), thread: opt(str()) });
+export type OpenAct = Static<typeof OpenAct>;
+
 /**
  * One page's place on a surface: opening it is the claim, answered with it. The newest page of a browser has the surface and
  * the one before loses it for good; a page that opens this again under its id, as after a lost connection, changes nothing.
@@ -139,10 +143,10 @@ export const SurfaceActs = surfacesPlugin.remote("surface-acts", {
     search: method(Search, Found),
     insert: method(obj({ ...byExo, asked: Insert }), Revised),
     change: method(obj({ ...byExo, asked: Change }), Revised),
-    /** Puts a reply of Exo's in a thread: the answer of its round. */
+    /** Puts a reply of Exo's in a thread: the answer to the comments there. */
     reply: method(obj({ ...byExo, asked: Reply }), Replied),
-    /** Keeps the words a round ended with, until Exo answers on the surface. Not `kept`: it could not be saved now, and is to be sent again. `answered`: Exo has answered in this round, and they are nothing to keep. */
-    ended: method(Ended, obj({ kept: bool(), answered: bool() })),
+    /** Keeps the words a round ended with, until Exo answers on the surface. Not `kept`: it could not be saved now, and is to be sent again. `open`: the acts of the round that have no answer yet; null when it has answered and the words are nothing to keep. */
+    ended: method(Ended, obj({ kept: bool(), open: nullable(arr(OpenAct)) })),
     /** Exo began a round that answers these acts. Told again it changes nothing. `kept` as above. */
     began: method(obj({ causes: arr(str<CauseId>()) }), obj({ kept: bool() })),
     /** That round is over, and so is each of its acts, once: told again it changes nothing. `kept` as above. */
