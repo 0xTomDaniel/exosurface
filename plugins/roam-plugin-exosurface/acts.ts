@@ -226,10 +226,15 @@ export function serveActs(host: ServerHost): Pick<Surfaces<unknown>, "forget"> {
                 const about = "block" in on ? null : await threads.about(tx, session, on.thread);
                 const others = about?.others ?? (await threads.openOn(tx, session, block));
                 const act = { id: cause, at: Date.now(), author: { kind: "person", ...by }, message, text } as const;
-                const taken = await threads.take(tx, session, "block" in on ? { ...act, do: "add", ...on } : { ...act, do: "reply", ...on }, now);
-                // Thrown out of the save, so that the act for Exo is not kept either.
-                if (!taken.ok) throw new NoAct(taken.say);
-                return { ref: block, thread: on.thread, text: withData(text, "surface-thread", threadWritten(about?.thread.messages ?? [], others)) };
+                const there = about?.thread.messages.find(({ id }) => id === message);
+                // Asked again, it stays where it is, and only the act is new.
+                const isAgain = there?.author.kind === "person" && there.author.person === by.person && there.text === text;
+                if (!isAgain) {
+                  const taken = await threads.take(tx, session, "block" in on ? { ...act, do: "add", ...on } : { ...act, do: "reply", ...on }, now);
+                  // Thrown out of the save, so that the act for Exo is not kept either.
+                  if (!taken.ok) throw new NoAct(taken.say);
+                }
+                return { ref: block, thread: on.thread, text: withData(text, "surface-thread", threadWritten(about?.thread.messages.filter((one) => one !== there) ?? [], others)) };
               },
             }, ctx);
           }),

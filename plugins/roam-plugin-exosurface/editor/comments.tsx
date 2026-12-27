@@ -2,10 +2,8 @@
 // is given and says what the person did; which thread is open, what is new and what gets saved are decided outside.
 import { type ReactNode, type RefObject, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
+import type { Receipt } from "./receipt.ts";
 import { isBy, type Message, type PersonId, type Thread, type ThreadId, type Time } from "./threads.ts";
-
-/** How far Exo is with the person's newest message in a thread. `done`: how long it took, in milliseconds. */
-export type Receipt = "sent" | "seen" | { readonly done: Time };
 
 interface ThreadView {
   readonly thread: Thread;
@@ -37,6 +35,8 @@ export interface CommentsProps {
   readonly onSend: () => void;
   readonly onResolve: (thread: ThreadId) => void;
   readonly onReopen: (thread: ThreadId) => void;
+  /** The person's newest message in this thread is to go to the agent again: `failed` is the act that failed there. */
+  readonly onAgain: (thread: ThreadId, failed: string) => void;
   readonly onClose: () => void;
   /** Any click or key inside, before it does anything else. */
   readonly onTouched: () => void;
@@ -44,7 +44,7 @@ export interface CommentsProps {
 
 export function Comments(props: CommentsProps): ReactNode {
   const { about, threads, person, agent, place, draft, box } = props;
-  const { onOpen, onNew, onResolve, onReopen, onClose, onTouched } = props;
+  const { onOpen, onNew, onResolve, onReopen, onAgain, onClose, onTouched } = props;
   const open = threads.find(({ thread }) => thread.id === props.open)?.thread;
   const section = useRef<HTMLElement>(null);
   // React would make the box again under another thread. It moves only when the person opens another thread, starts a new
@@ -79,7 +79,7 @@ export function Comments(props: CommentsProps): ReactNode {
           <div key={view.thread.id} data-t={view.thread.id} className={view.thread === open ? "th on" : "th"}>
             <div className="talks">
               {view.thread === open ? (
-                <OpenThread view={view} person={person} agent={agent} onReopen={onReopen} />
+                <OpenThread view={view} person={person} agent={agent} onReopen={onReopen} onAgain={onAgain} />
               ) : view.thread.resolved ? (
                 <ResolvedLine thread={view.thread} onOpen={onOpen} />
               ) : (
@@ -143,9 +143,11 @@ function OpenThread({
   person,
   agent,
   onReopen,
+  onAgain,
 }: {
   readonly view: ThreadView;
   readonly onReopen: (thread: ThreadId) => void;
+  readonly onAgain: (thread: ThreadId, failed: string) => void;
 } & Reader): ReactNode {
   const newest = thread.messages.findLast((message) => isMine(message, person));
   return (
@@ -159,8 +161,18 @@ function OpenThread({
           fresh={!isMine(message, person) && message.at > newAfter}
         />,
         message === newest && !thread.resolved && receipt !== null && (
-          <p key="receipt" className="dim rec">
+          <p key="receipt" className={hasFailed(receipt) ? "dim rec failed" : "dim rec"}>
             {receiptWords(receipt)}
+            {hasFailed(receipt) && (
+              <button
+                type="button"
+                onClick={() => {
+                  onAgain(thread.id, receipt.cause);
+                }}
+              >
+                Try again
+              </button>
+            )}
           </p>
         ),
       ])}
@@ -262,8 +274,8 @@ function FoldedThread({
             "Reply"
           )}
         </button>
-        {receipt !== null && <span className="dim rec">{receiptWords(receipt)}</span>}
-        {typeof receipt === "object" && receipt !== null && last.author.kind === "exo" && (
+        {receipt !== null && <span className="dim rec">{hasFailed(receipt) ? "Not done" : receiptWords(receipt)}</span>}
+        {typeof receipt === "object" && receipt !== null && "done" in receipt && last.author.kind === "exo" && (
           <button
             type="button"
             aria-label={`Resolve: ${short(first.text)}`}
@@ -330,9 +342,14 @@ function short(text: string): string {
   return text.replace(/\s+/g, " ").trim().slice(0, 140);
 }
 
+function hasFailed(receipt: Receipt): receipt is Extract<Receipt, { failed: string }> {
+  return typeof receipt === "object" && "failed" in receipt;
+}
+
 function receiptWords(receipt: Receipt): string {
   if (receipt === "sent") return "Sent";
   if (receipt === "seen") return "Seen";
+  if ("failed" in receipt) return receipt.failed;
   const minutes = Math.round(receipt.done / 60000);
   if (minutes < 1) return "Done in under a minute";
   if (minutes < 60) return `Done in ${String(minutes)} min`;
