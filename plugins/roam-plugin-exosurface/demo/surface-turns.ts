@@ -1,9 +1,10 @@
 // The demo behind demo/surface-turns: one person, one estimate surface and one press (`press`); that press with its
 // receipt lost (`once`), with the only view closed while Exo works (`return`) or with Pi Roam restarted after it (`restart`);
+// or with the right to change the surface taken from the person, then from Exo (`denied`);
 // or an answer outside the surface and its one correction (`final-retry`);
 // or how the page runs and looks in Pi Roam in light and in dark (`runtime`). Each prints what it saw and checks it: any failed check exits non-zero.
 import assert from "node:assert/strict";
-import { actIn, type Estimate, openEstimate, PRESS } from "./estimate.ts";
+import { actIn, type Estimate, notTheOwner, openEstimate, PRESS } from "./estimate.ts";
 import { limited, runDemo } from "./limits.ts";
 import { onSurface, outside, told, watchWords } from "./outside.ts";
 import { wordsOf } from "./scripted-model.ts";
@@ -142,6 +143,40 @@ async function restart(): Promise<void> {
   console.log("ok: the work outlives the server and the browser");
 }
 
+async function denied(): Promise<void> {
+  const estimate = await openEstimate("light", undefined, notTheOwner);
+  try {
+    await fillIn(estimate);
+    await estimate.savedAs({ quantity: "6", price: "7" });
+    const before = await estimate.saved();
+    const turns = estimate.turns().length;
+    await estimate.role("person", "viewer");
+    console.log("Pi Roam: the person may only read this session now; the surface is still open");
+    await estimate.press();
+    const refusal = await estimate.told();
+    console.log(`presses: Work it out; the page says: ${refusal}`);
+    assert.match(refusal, /You do not have the right/);
+    assert.deepEqual(await estimate.saved(), before, "the saved surface is unchanged");
+    console.log(`the page still shows: Total ${await estimate.shown()}; the saved surface is unchanged`);
+    await estimate.role("person", "editor");
+    await estimate.role("exo", "viewer");
+    console.log("Pi Roam: the person may edit again; Exo, the session's agent, may only read");
+    await estimate.press();
+    await estimate.ended(2);
+    const received = estimate.turns().length - turns;
+    console.log(`presses: Work it out; turns Exo received for the two presses: ${String(received)}`);
+    assert.equal(received, 1, "the refused press started none");
+    const answer = wordsOf(estimate.model.requests.at(-1)?.messages.at(-1) ?? { role: "none" });
+    console.log(`Exo changes the total and is told: ${answer.split("\n").find((line) => line.includes("right")) ?? answer}`);
+    assert.match(answer, /You do not have the right to do this on this surface/);
+    assert.deepEqual(await estimate.saved(), before, "Exo changed nothing");
+    console.log(`the page still shows: Total ${await estimate.shown()}; the saved surface is unchanged`);
+  } finally {
+    await estimate.close();
+  }
+  console.log("ok: Pi Roam's answer decides each press and each change of Exo's, while the surface is open");
+}
+
 async function runtime(): Promise<void> {
   console.log(`node ${process.version}`);
   assert.equal(process.version, "v26.15.1");
@@ -215,9 +250,9 @@ async function finalRetry(): Promise<void> {
   console.log("ok: one private correction in the same turn, and only the answer on the surface counts");
 }
 
-const scenario = { press, once, return: comeBack, restart, "final-retry": finalRetry, runtime }[process.argv[2] ?? ""];
+const scenario = { press, once, return: comeBack, restart, denied, "final-retry": finalRetry, runtime }[process.argv[2] ?? ""];
 if (!scenario) {
-  console.error("usage: demo/surface-turns <press|once|return|restart|final-retry|runtime>");
+  console.error("usage: demo/surface-turns <press|once|return|restart|denied|final-retry|runtime>");
   process.exitCode = 2;
 } else if (!process.env["CHROMIUM_BIN"]) {
   console.error("surface-turns: no headless Chromium shell in PLAYWRIGHT_BROWSERS_PATH");

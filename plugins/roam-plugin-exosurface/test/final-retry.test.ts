@@ -266,6 +266,22 @@ void it("keeps the words and gives the correction once the server is back, when 
   }
 });
 
+void it("keeps the words of an Exo that may only read the surface, corrects it once and ends the turn", { skip }, async () => {
+  const answer = "Six of them come to 42 in all.";
+  const estimate = await openEstimate("light", outside(answer, () => ({ say: "" })));
+  try {
+    await estimate.role("exo", "viewer");
+    await estimate.press();
+    await estimate.ended(2); // The drawing and the answer outside.
+    await estimate.rested();
+    assert.deepEqual((await undelivered(estimate)).map(({ text }) => text), [answer]);
+    assert.equal(told(estimate.model.requests.at(-1)).length, 1, "one correction");
+    await estimate.ended(3);
+  } finally {
+    await estimate.close();
+  }
+});
+
 void it("keeps a subagent from changing the surface, which it can read, and lets Exo change it", { skip }, async () => {
   const tool = "exosurface__surfaces__tools";
   const task = "Look at the estimate.";

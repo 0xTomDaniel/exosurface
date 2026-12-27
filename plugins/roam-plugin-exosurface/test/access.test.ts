@@ -1,7 +1,9 @@
 // roam-page-turns#acceptance-press: who may press, with Pi Roam's own sessions plugin, on the live document as this plugin serves it.
 // access-silence.test.ts has the long silences, with a stand-in that can be told to say nothing.
 import assert from "node:assert/strict";
+import { DatabaseSync } from "node:sqlite";
 import { after, before, it } from "node:test";
+import { setTimeout as sleep } from "node:timers/promises";
 import {
   BACKGROUND_CONTEXT as context,
   defineFacet,
@@ -30,11 +32,15 @@ before(async () => {
   const beside = ["commands", "files", "harness", "providers"].map((name) => pluginFacet(builtInPlugin(name), "server", context));
   real = await pluginFacet(builtInPlugin("sessions"), "server", context);
   kind = await kindServer({ name: surfacesPlugin.name, root: import.meta.dirname, server: facet }, AgentKind, context, [real, ...(await Promise.all(beside))]);
-  const { things, pi } = kind;
-  session = (await things.makeWorkspace({ kind: SessionWorkspace.name, workspace: pi, name: "Estimate", input: {}, by }, context)) as string as SessionId;
-  const exo = await onSurface({ kind: "worker", session });
-  await exo.surface.insert({ id: "draws", round: 1, asked: { revision: 0, blocks: [BUTTON] } }, exo.ctx);
+  session = await drawn("Estimate");
 });
+/** A new session, with the button on its surface. */
+async function drawn(name: string): Promise<SessionId> {
+  const made = (await kind.things.makeWorkspace({ kind: SessionWorkspace.name, workspace: kind.pi, name, input: {}, by }, context)) as string as SessionId;
+  const exo = await onSurface({ kind: "worker", session: made }, made);
+  await exo.surface.insert({ id: "draws", round: 1, asked: { revision: 0, blocks: [BUTTON] } }, exo.ctx);
+  return made;
+}
 after(async () => {
   end();
   await Promise.all(roots);
@@ -46,15 +52,15 @@ const sessionsReload = () => kind.world.reload(real.name, context, { ...real.fac
 const sessionsGone = () => kind.world.reload(real.name, context, defineFacet(() => undefined));
 
 /** The surface as `who` holds it, until the tests end. */
-async function onSurface(who: PiRoamPrincipal) {
+async function onSurface(who: PiRoamPrincipal, of = session) {
   const ctx = await new Promise<Parameters<Parameters<typeof kind.host.root>[0]>[0]>((given) => {
     roots.push(kind.host.root(async (root) => { given(root); await ended; }, context, { principal: who }));
   });
   if (who.kind === "person") {
-    const place = await ctx.get(SurfacePlace, { session, browser: "a browser", page: "a page" });
+    const place = await ctx.get(SurfacePlace, { session: of, browser: "a browser", page: "a page" });
     await until(place.open, (open) => open === true, within("the page to have the surface", ctx));
   }
-  return { ctx, surface: await ctx.get(SurfaceActs, { session }) };
+  return { ctx, surface: await ctx.get(SurfaceActs, { session: of }) };
 }
 type Held = Awaited<ReturnType<typeof onSurface>>;
 /** What a press ends as: `pressed`, `again` when the page is to send it again, `refused`, or the code it failed with. */
@@ -83,6 +89,49 @@ void it("refuses a press once the right is taken away, and puts out who may no l
   await withRole(vic, "none");
   await until(held.surface.state, ({ kind: state }) => state === "failed", within("the reader put out", held.ctx));
   await assert.rejects(onSurface(vic), /no access/);
+});
+
+const NO_RIGHT = /You do not have the right to do this on this surface\. Nothing was changed\./;
+
+void it("asks Pi Roam for Exo's own right at each change: a viewer still reads, and an editor changes again", async () => {
+  const own = await drawn("Exo's right");
+  const { surface, ctx } = await onSurface({ kind: "worker", session: own }, own);
+  const change = (id: string, old: string, now: string, revision: number) =>
+    surface.change({ id, round: 1, asked: { revision, edits: [{ ref: "go", old, new: now }] } }, ctx);
+  const role = (given: "viewer" | "editor") => kind.role(own, own, { kind: "agent", session: own }, given);
+  await role("viewer");
+  await assert.rejects(change("as viewer", "Work", "Sort", 1), NO_RIGHT);
+  assert.deepEqual((await surface.read({}, ctx)).section.blocks.map(({ words }) => words[""]), ["Work it out"]);
+  await role("editor");
+  assert.deepEqual(await change("as viewer", "Work", "Sort", 1), { revision: 2 });
+});
+
+void it("lets neither another session's Exo nor the server itself read, press or change here", async () => {
+  const other = await drawn("Other");
+  await assert.rejects(onSurface({ kind: "worker", session: other }), /no access/);
+  await assert.rejects(kind.host.root((ctx) => ctx.get(SurfaceActs, { session }), context), /no access/);
+});
+
+void it("says why to the author of a press that was kept and then dropped, when it is delivered again", async () => {
+  const own = await drawn("Dropped");
+  const dan = await kind.person("Dan", own);
+  const { surface, ctx } = await onSurface(dan, own);
+  const role = (given: "viewer" | "editor") => kind.role(own, own, { kind: "person", person: dan.person }, given);
+  assert.deepEqual(await surface.press({ cause: "kept", ref: "go", page: "a page" }, ctx), { ok: true });
+  await role("viewer"); // No worker runs here, so the press still waits for its session.
+  const rows = new DatabaseSync(kind.world.path, { readOnly: true });
+  try {
+    const table = String(rows.prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name LIKE '%surface-store%dispatches'").get()?.["name"]);
+    const limit = Date.now() + 30_000;
+    while (rows.prepare(`SELECT dropped FROM "${table}" WHERE session = ?`).get(own)?.["dropped"] !== "noAccess") {
+      assert.ok(Date.now() < limit, "the press was not dropped");
+      await sleep(100);
+    }
+  } finally {
+    rows.close();
+  }
+  await role("editor");
+  assert.deepEqual(await surface.press({ cause: "kept", ref: "go", page: "a page" }, ctx), { ok: false, again: false, say: "You no longer have the right to do this on this surface. Exo was not asked." });
 });
 
 void it("never says no while there is no answer, so that the page sends the same press again", async () => {
