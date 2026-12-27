@@ -18,4 +18,16 @@ Known limit: sending a new comment and composing the next word before the first 
 
 ## Changed on the page
 
+The rule, proved by drive 23: every finished change of a line that has words reaches Exo, once. A line waits only while the person is in it and "@" or "/" may still become a request or a pick.
+
+- "@Exo" with no request saves no empty comment. The line stays as typed and goes with the next look.
+- A line that holds "@Exo" or starts with "/", a line turned into another type, and a moved line with only a time or number are told to Exo.
+- A drawing is never a blank line: without a caption it is told when moved or deleted, and counted by "Clear all but kept".
+- "Clear all but kept" is told to Exo, as one entry with the number of lines. So is its undo.
+- Undo and redo of a move are told.
+- A request that could not be sent goes back into its line.
+- A pause or resume by another person leaves no backlog, as one's own does.
 - The order under Removed no longer depends on chance: lines removed together keep their order. Before, those removed after a tick of the clock jumped to the top. Proved by drive 24.
+
+Left: a look that could not be sent shows its error and is not sent again; the next look carries the whole page.
+Left: a change that could not be saved shows its error and is not tried again.

@@ -322,6 +322,24 @@
     "and the page feels no focus or blur then either",
     "a new thread is written in the same box"
   ],
+  "drive-23": [
+    "@Pi alone after words: no comment, the line stays as typed",
+    "and it goes with the next look, @Pi and all",
+    "a line that is only @Pi goes with the next look once left",
+    "still in such a line: a look for other lines leaves it out",
+    "and the next look has it, once left",
+    "a real request is a comment, with no look besides",
+    "a line that starts with a slash goes with the next look",
+    "a line turned into another type goes too",
+    "a line of every type goes, all in the next look",
+    "a request that could not be sent goes back into its line, and the page says so",
+    "a moved drawing without a caption goes",
+    "a deleted drawing without a caption goes",
+    "another person paused and resumed: only what came after goes",
+    "Clear all but kept goes as one entry, with how many lines, a drawing without a caption too",
+    "and so does its undo",
+    "undone before the look, nothing goes"
+  ],
   "drive-24": [
     "Clear all but kept: Removed has the lines in the page's order"
   ]

@@ -33,6 +33,7 @@ import { drive19 } from "./drives/drive-19.ts";
 import { drive20 } from "./drives/drive-20.ts";
 import { drive21 } from "./drives/drive-21.ts";
 import { drive22 } from "./drives/drive-22.ts";
+import { drive23 } from "./drives/drive-23.ts";
 import { drive24 } from "./drives/drive-24.ts";
 import { mockupSteps } from "./drives/mockup.ts";
 import { serveEditor } from "./editor-server.ts";
@@ -60,6 +61,7 @@ const DRIVES: readonly Drive[] = [
   drive20,
   drive21,
   drive22,
+  drive23,
   drive24,
 ];
 const BASELINE = join(import.meta.dirname, "baseline");

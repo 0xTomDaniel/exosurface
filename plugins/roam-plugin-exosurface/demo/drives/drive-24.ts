@@ -1,5 +1,5 @@
 // Lines removed together stay in order under Removed, also when the clock ticks over while they are removed.
-import { button, type Drive } from "./drive.ts";
+import { button, type Drive, sleep } from "./drive.ts";
 
 const REMOVED = [
   "Museum",
@@ -25,5 +25,8 @@ export const drive24: Drive = {
     await p.click('document.getElementById("bin")');
     const listed = await p.strs("[...document.querySelectorAll('#gone .open span')].map(e=>e.textContent)");
     p.ok("Clear all but kept: Removed has the lines in the page's order", listed.join() === REMOVED.join(), listed);
+    // The agent is told of the clear after a pause; the picture is of the page once it has looked.
+    await sleep(3300);
+    await p.change("d.looking=null");
   },
 };
