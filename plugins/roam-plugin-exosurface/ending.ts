@@ -1,5 +1,5 @@
 // How a turn of Exo's ends, on the session's worker. The person sees only the surface, so words Exo ends with outside it go
-// back to Exo once, in the same turn, whatever it drew before them. That it was told is read from the transcript, which Pi Roam
+// back to Exo once, in the same turn, whatever it drew before them; only after a reply in a thread they are nothing more to tell. That it was told is read from the transcript, which Pi Roam
 // saves in one step with telling it, so a worker that starts again tells it no second time. The words go to the server first,
 // which keeps them until Exo answers on the surface. Pi Roam takes no correction while another input waits: that turn ends, and
 // its words stay kept for the visible fallback.
@@ -65,8 +65,9 @@ function settleTask(session: () => SessionId) {
     phases: {
       settle: async ({ input: { ended, told } }, runtime, context) => {
         let kept = false;
+        let answered = false;
         try {
-          ({ kept } = await chord(async (ctx) => (await ctx.get(SurfaceActs, { session: session() })).ended(ended, ctx), context));
+          ({ kept, answered } = await chord(async (ctx) => (await ctx.get(SurfaceActs, { session: session() })).ended(ended, ctx), context));
         } catch (error) {
           if (context.abortSignal?.aborted === true || !isAway(error)) throw error;
         }
@@ -74,7 +75,7 @@ function settleTask(session: () => SessionId) {
           await runtime.sleepUntil(runtime.now() + AGAIN_MS, { phase: "settle" }, context);
           return;
         }
-        const result: YieldDecision = told ? {} : { continue: CORRECTION };
+        const result: YieldDecision = told || answered ? {} : { continue: CORRECTION };
         await runtime.commit(() => ({ status: "terminal", outcome: { status: "completed", result } }), context);
       },
     },

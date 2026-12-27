@@ -37,6 +37,30 @@ export function rowsIn(file: string, surface: string): Map<string, string> {
   }
 }
 
+/** Where the store file holds anything with the id of `surface` in it, whoever's: a table of rows, or a kind of stored document. */
+export function placesOf(dataDir: string, surface: string): string[] {
+  const database = new DatabaseSync(storeOf(dataDir), { readOnly: true });
+  try {
+    const places = new Set<string>();
+    for (const { name } of database.prepare("SELECT name FROM sqlite_master WHERE type = 'table'").all()) {
+      const table = String(name);
+      if (table === "chord_documents" || table === "chord_revisions") continue;
+      for (const row of database.prepare(`SELECT * FROM "${table}"`).iterate())
+        if (JSON.stringify(row).includes(surface)) places.add(table);
+    }
+    // A document that was taken away and not yet dropped counts too.
+    const documents = database.prepare("SELECT d.owner, d.kind, d.key, r.content FROM chord_documents d LEFT JOIN chord_revisions r ON r.document_id = d.id");
+    for (const { owner, kind, key, content } of documents.iterate())
+      if (`${String(key)} ${String(content)}`.includes(surface)) places.add(`${String(owner)}: ${String(kind)}`);
+    return [...places].sort();
+  } finally {
+    database.close();
+  }
+}
+/** Those of them that are this plugin's, by the name it declared each under. */
+export const ownPlacesOf = (dataDir: string, surface: string): string[] =>
+  placesOf(dataDir, surface).filter((place) => place.startsWith(PREFIX)).map(short);
+
 /** The act `cause` of `surface` as its row keeps it. */
 export function storedAct(dataDir: string, surface: string, cause: string): Readonly<Record<string, unknown>> | undefined {
   const database = new DatabaseSync(storeOf(dataDir), { readOnly: true });
@@ -103,3 +127,22 @@ export function addPastOperations(dataDir: string, surface: string, id: string, 
 /** What a caller beside the plugin saved on `surface` (`beside/`). */
 export const notesOf = (dataDir: string, surface: string) =>
   [...storedRows(dataDir, surface).keys()].filter((key) => key.startsWith("test-notes ")).map((key) => key.slice("test-notes ".length));
+
+/** Marks the thread someone has read as resolved, and its reader as one who opened the comments, straight into the file: no call of the plugin's does either yet. */
+export function addThreadMarks(dataDir: string, surface: string): void {
+  const database = new DatabaseSync(storeOf(dataDir), { timeout: 10_000 });
+  try {
+    const tables = database.prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name LIKE ?").all(`${PREFIX}%`).map(({ name }) => String(name));
+    const named = (wanted: string) => String(tables.find((name) => short(name) === wanted));
+    for (const marks of ["thread-resolved", "thread-readers"]) {
+      // Every column as the read mark has it, Pi Roam's own among them.
+      const columns = database.prepare("SELECT name FROM pragma_table_info(?)").all(named(marks)).map(({ name }) => String(name));
+      const made = database
+        .prepare(`INSERT INTO "${named(marks)}" (${columns.map((name) => `"${name}"`).join(", ")}) SELECT ${columns.map((name) => (name === "since" ? '"at"' : `"${name}"`)).join(", ")} FROM "${named("thread-reads")}" WHERE session = ?`)
+        .run(surface);
+      if (Number(made.changes) !== 1) throw new Error(`added ${String(made.changes)} rows to ${marks}, not 1`);
+    }
+  } finally {
+    database.close();
+  }
+}

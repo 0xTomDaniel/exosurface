@@ -40,7 +40,7 @@ class Host {
     assert.ok(read.ok);
     const [first] = edits, act = first?.do === 'undo' ? this.acts.find(({id}) => id === first.operation) ?? null : null;
     const outcome = apply(read.surface, {id: `op${String(this.head.revision + 1)}`, author, time: 'now', seen: this.head.revision, edits},
-      {before: null, used: ref => this.gone.has(ref), act, later: this.acts.filter(({revision}) => revision > (act?.revision ?? 0))}, (ref, slot) => this.words(ref, slot));
+      {before: null, used: ref => this.gone.has(ref), removed: () => null, cut: null, act, later: this.acts.filter(({revision}) => revision > (act?.revision ?? 0))}, (ref, slot) => this.words(ref, slot));
     if (!outcome.ok) return outcome.say;
     const {save} = outcome;
     assert.ok(save);

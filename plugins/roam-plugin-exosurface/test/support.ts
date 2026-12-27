@@ -1,14 +1,14 @@
 // A surface on Pi Roam's own offline test server, for this package's tests and its demo: real store, real texts, real
 // restarts, no network. #436's screen tests can stand on it.
 import { randomUUID } from "node:crypto";
-import { BACKGROUND_CONTEXT, BACKGROUND_CONTEXT as context, type PiRoamPrincipal, type SessionId, sessionOf, until } from "@earendil-works/pi-roam/v1";
+import { BACKGROUND_CONTEXT, BACKGROUND_CONTEXT as context, type PiRoamPrincipal, type SessionId, sessionOf, until, type Watchable } from "@earendil-works/pi-roam/v1";
 import { person, type TestServer, thingsStore, within } from "@earendil-works/pi-roam/v1/testing";
 import { makeWorkspace, Things } from "@earendil-works/pi-roam/v1/server";
 import { SessionWorkspace } from "@earendil-works/pi-roam/v1/sessions";
 import { SurfacePlace } from "../contract.ts";
 import { SurfaceDocument, SurfaceWords } from "../document-contract.ts";
 
-export { startServer, WITH_CALLER, WITH_PAGE } from "./start-server.ts";
+export { startServer, WITH_CALLER, WITH_COMMENTS, WITH_PAGE } from "./start-server.ts";
 
 /** What a test needs of a server: `TestServer` has it, and so has a test page's. */
 export type Server = Pick<TestServer, "host" | "client">;
@@ -82,6 +82,7 @@ interface HeldWords {
   wordsOpen(args: { client?: number }, ctx: typeof context): Promise<{ client: number; snapshot: { text: string; lineage: string; counter: number } }>;
   wordsEdit(args: { lineage: string; client: number; seq: number; mutations: never[] }, ctx: typeof context): Promise<{ kind: string }>;
   release(): void;
+  readonly words: Pick<Watchable<unknown>, "watch">;
 }
 /** One text as a page's editor holds it, typing the way the editor sends it. */
 function textOf(held: HeldWords, context: typeof BACKGROUND_CONTEXT = BACKGROUND_CONTEXT) {
