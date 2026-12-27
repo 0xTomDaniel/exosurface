@@ -8,6 +8,7 @@ export interface ModelMessage {
   readonly content?: unknown;
 }
 export interface ModelRequest {
+  readonly model?: string;
   readonly messages: readonly ModelMessage[];
   readonly tools?: readonly unknown[];
 }
@@ -31,7 +32,8 @@ export function wordsOf({ content }: ModelMessage): string {
   return content.map((part: { text?: unknown }) => (typeof part.text === "string" ? part.text : "")).join("");
 }
 
-export async function scriptedModel(answer: Script): Promise<ScriptedModel> {
+/** `aside` answers a request that offers no tools: one beside a session's turns. */
+export async function scriptedModel(answer: Script, aside: Script = () => ({ say: "Estimate" })): Promise<ScriptedModel> {
   const requests: ModelRequest[] = [];
   let calls = 0;
   let free = Promise.resolve();
@@ -48,7 +50,7 @@ export async function scriptedModel(answer: Script): Promise<ScriptedModel> {
     });
   });
   const respond = async (request: ModelRequest, turn: boolean, response: ServerResponse) => {
-    const given: Answer = turn ? await answer(request) : { say: "Estimate" };
+    const given: Answer = await (turn ? answer : aside)(request);
     if ("refuse" in given) {
       response.writeHead(400, { "content-type": "application/json" });
       response.end(JSON.stringify({ error: { message: given.refuse } }));

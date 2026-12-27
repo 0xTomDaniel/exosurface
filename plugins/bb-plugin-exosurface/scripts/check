@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Exosurface gate: the one deterministic check lanes and CI run (owner ruling 2026-11-05, #105, #106).
-# Offline steps: owner build, runtime build, typecheck, mock-BB tests, Pi Roam plugin tests.
+# Offline steps: owner build, runtime build, standards steps, mock-BB tests, Pi Roam plugin tests.
 # Install the frozen pnpm graph first with just setup. No secrets or model calls.
 # Bounds (owner order): each step under `timeout -k 10` in its own process group, SIGKILL-swept after;
 # NODE_OPTIONS=--max-old-space-size=1536, GOMAXPROCS=2, test concurrency 2, per-test timeout 120 s;
@@ -13,7 +13,7 @@
 #                                    of its test files, dealt out by their measured times (scripts/test-parts.ts).
 #        scripts/check --split       the test files and the expected time of each of those parts
 set -o pipefail
-parts=(static bb-tests-1/2 bb-tests-2/2 roam-tests-1/6 roam-tests-2/6 roam-tests-3/6 roam-tests-4/6 roam-tests-5/6 roam-tests-6/6)
+parts=(static bb-tests-1/3 bb-tests-2/3 bb-tests-3/3 roam-tests-1/8 roam-tests-2/8 roam-tests-3/8 roam-tests-4/8 roam-tests-5/8 roam-tests-6/8 roam-tests-7/8 roam-tests-8/8)
 part='' shard=''
 case ${1-} in
   --parts) printf -v json '"%s",' "${parts[@]}"; echo "[${json%,}]"; exit ;;
@@ -91,7 +91,7 @@ step --in every "runtime build" 300 node build-runtime.mjs
 # The architecture reader consumes the graph from the immediately preceding real build.
 # Standards steps call git from the repo root: drop a hook's GIT_DIR/GIT_WORK_TREE so git rediscovers this worktree
 # from cwd instead of taking cwd as the work tree; GIT_INDEX_FILE stays, so staged views show the commit being made.
-# typecheck and test keep the full hook env.
+# test keeps the full hook env.
 standards_text=$(just --justfile "$root/justfile" --evaluate GATE_RECIPES) || exit $?
 read -r -a standards_steps <<<"$standards_text"
 ((${#standards_steps[@]})) || { echo 'check: justfile declares no standards steps' >&2; exit 2; }
@@ -99,7 +99,6 @@ for recipe in "${standards_steps[@]}"; do
   step "$recipe" 300 env -u GIT_DIR -u GIT_WORK_TREE just --justfile "$root/justfile" "$recipe"
 done
 
-step "typecheck" 300 pnpm run typecheck
 step --in bb-tests "test" 900 node --test "${timed[@]}" --test-concurrency=2 --test-timeout=120000 "${files[@]}"
 # The Pi Roam plugin's own tests, on Pi Roam's offline test server; a run narrowed to named BB tests skips them.
 # A part hands its package's script the files; without them the script runs them all.

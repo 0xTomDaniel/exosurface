@@ -49,9 +49,9 @@ export const pathOf = (page: SurfacePage, ref: Ref, slot: string): string | unde
   page.data[ref]?.[nameOf(slot)] === undefined ? undefined : `/${ref}/${nameOf(slot)}`;
 
 const extension = (of: Data): Data => ({ "@metadata": { extensions: of } });
-/** Exo's catalog wants a name in some places. A space stands for one not written yet. */
-const named = (words: string): string => (words === "" ? " " : words);
-const unnamed = (words: unknown): string => (words === " " ? "" : text(words));
+/** Exo's catalog wants a name in some places. A space stands for one not written yet, so one of spaces alone gets one more. */
+const named = (words: string): string => (/^ *$/.test(words) ? `${words} ` : words);
+const unnamed = (words: unknown): string => text(words).replace(/^( *) $/, "$1");
 
 /** A field's value as a table shows it. */
 function shown(value: FieldValue | undefined): string {
@@ -66,7 +66,8 @@ const numberOf = (value: FieldValue | undefined) => (value !== undefined && "num
 
 export function pageOf(blocks: readonly SurfaceBlock[], words: Words): SurfacePage {
   const components: Component[] = [];
-  const data: Record<Ref, Record<string, unknown>> = {};
+  // Without the names every object has: a ref may be one of them.
+  const data = Object.create(null) as Record<Ref, Record<string, unknown>>;
   const under = Map.groupBy(blocks, ({ parent }) => parent);
   const kids = (ref: Ref | null): readonly SurfaceBlock[] => under.get(ref) ?? [];
   const add = (component: Component): string => {
@@ -110,6 +111,8 @@ export function pageOf(blocks: readonly SurfaceBlock[], words: Words): SurfacePa
           case "columns":
             return add({ id, component: "Row", children: stack(ref) });
           case "tabs":
+            // Exo's catalog has no Tabs without a tab.
+            if (kids(ref).length === 0) return add({ id, component: "Column", children: [], ...extension({ exosurface_tabs: true }) });
             return add({
               id,
               component: "Tabs",
@@ -144,7 +147,8 @@ export function pageOf(blocks: readonly SurfaceBlock[], words: Words): SurfacePa
             return add({ id, component: "TextField", label, value: bound(ref, "value", value.value), variant: "shortText", ...extension({ exosurface_time: true }) });
           case "number": {
             const { slider, unit, as } = value;
-            const beside = extension({ exosurface_number: { unit, ...(as !== undefined && { as }) } });
+            // A slider stands somewhere, also while its number is not set.
+            const beside = extension({ exosurface_number: { unit, ...(as !== undefined && { as }), ...(slider && value.value === null && { unset: true }) } });
             if (slider) return add({ id, component: "Slider", label, ...slider, value: bound(ref, "value", value.value ?? slider.min), ...beside });
             return add({ id, component: "TextField", label, value: bound(ref, "value", value.value === null ? "" : String(value.value)), variant: "number", ...beside });
           }
@@ -394,7 +398,8 @@ export function blocksOf(page: SurfacePage): { readonly blocks: readonly Surface
       case "TextField": {
         const value = at(component["value"]);
         const number = beside("exosurface_number");
-        if (component.component === "Slider") input({ holds: "number", value, ...record(number), slider: { min: component["min"], max: component["max"] } });
+        const { unset, ...unit } = record(number);
+        if (component.component === "Slider") input({ holds: "number", value: unset === true ? null : value, ...unit, slider: { min: component["min"], max: component["max"] } });
         else if (number !== undefined) input({ holds: "number", value: value === "" ? null : Number(value), ...record(number) });
         else if (beside("exosurface_time") === true) input({ holds: "time", value });
         else {
@@ -409,6 +414,10 @@ export function blocksOf(page: SurfacePage): { readonly blocks: readonly Surface
         return;
       }
       default: {
+        if (beside("exosurface_tabs") === true) {
+          group({ as: "tabs" });
+          return;
+        }
         const items = beside("exosurface_items");
         const lead = get(first);
         const said = at(lead["text"]);

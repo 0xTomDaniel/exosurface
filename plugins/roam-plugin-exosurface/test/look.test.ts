@@ -25,7 +25,7 @@ const changesIn = (words = "") => (JSON.parse(CHANGES.exec(words)?.[1] ?? "null"
 const heading: BlockBody = { type: "text", text: true, value: { as: "heading", level: 1 } };
 const timeline: BlockBody = { type: "items", text: true, value: { show: "timeline", fields: [{ id: "when", holds: "time" }] } };
 const at = (time: string): BlockBody => ({ type: "item", text: true, value: { fields: { when: { time } } } });
-/** An itinerary: its last block has no final form yet, so no version of it is made. */
+/** An itinerary: a heading, a timeline and lines. */
 const ITINERARY = [
   insert("days", heading, { "": "Itinerary" }),
   insert("steps", timeline, { "": "", names: "", "field:when": "" }),
@@ -120,14 +120,14 @@ void it("one finished change is one turn with the words and the time before and 
   assert.equal(kept()[0], 1);
 });
 
-void it("a surface that can have a version gets one with its look, and one that cannot gets the same turn without", async () => {
-  for (const [drawn, versions] of [[[insert("a", plain, { "": "Pack bags" })], 1], [ITINERARY, 0]] as const) {
+void it("a surface of plain lines and one of other blocks get one version with a look, and the same turn", async () => {
+  for (const drawn of [[insert("a", plain, { "": "Pack bags" })], ITINERARY]) {
     const { anns, turns, kept } = await trip([...drawn]);
     assert.ok((await anns.surface.act({ do: "text", ref: "a", old: "bags", new: "light" })).ok);
     await took(anns.look("one", "a"));
     const [look] = await turns(1);
     assert.deepEqual(changesIn(look), [{ ref: "a", type: "text", how: "changed", before: { words: { "": "Pack bags" } }, now: { words: { "": "Pack light" } } }]);
-    assert.deepEqual(kept(), [1, versions]);
+    assert.deepEqual(kept(), [1, 1]);
   }
 });
 

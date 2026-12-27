@@ -6,6 +6,7 @@ import {readFileSync} from 'node:fs';
 import {test} from 'node:test';
 import type {Author} from '../../roam-plugin-exosurface/editor/exo-on-surface.ts';
 import {apply, authorId, finish, readSurface, typed, type Block, type Edit, type OperationRow, type RemovedRow} from '../legacy/surface/src/live-document.ts';
+import {checkPageMessages} from '../src/page-schema.ts';
 
 const ann: Author = {kind: 'person', person: 'p1', name: 'Ann'};
 const bob: Author = {kind: 'person', person: 'p2', name: 'Bob'};
@@ -504,7 +505,7 @@ const everyRow = () => {
   for (const [ref, text] of [['a', 'one'], ['b', 'two '], ['c', 'three']] as const) page.words.set(ref, text);
   page.act(ann, {do: 'join', ref: 'c', into: 'b'});
   page.act(exo, {do: 'priority', ref: 'a', priority: 'high'});
-  const done = finish(page.surface, {id: 'done', author: ann, time: '2026-12-26T18:00:00.000Z', surface: 's1'}, {before: null, recorded: () => false}, ref => page.words.get(ref) ?? '');
+  const done = finish(page.surface, {id: 'done', author: ann, time: '2026-12-26T18:00:00.000Z', surface: 's1'}, {before: null, at: []}, ref => page.words.get(ref) ?? '');
   assert.ok(done.ok && done.save?.version);
   page.acts.push(saved(done.save.operation));
   page.act(ann, {do: 'keep', ref: 'a', keep: 'words'});
@@ -542,7 +543,12 @@ void test('rule: the saved form only gains fields: the rows of an earlier day, t
   old.undo(ann, rows.acts.find(({author}) => author.kind === 'exo')?.revision ?? 0);
   assert.equal(old.shown, 'x a k(k1(b) k2(c)) d');
 
-  assert.partialDeepStrictEqual(everyRow(), whole);
+  // A version's messages are A2UI 1.0, whichever components say it: those of an earlier day are still that.
+  const {versions: [version], ...now} = everyRow(), {versions: [was], ...before} = whole;
+  assert.ok(version && was);
+  assert.partialDeepStrictEqual(now, before);
+  assert.partialDeepStrictEqual(version, {...was, messages: []});
+  checkPageMessages(was.messages);
   const read = readSurface(whole);
   assert.ok(read.ok, read.ok ? '' : read.reason);
   const {revision, ordered, order, blocks} = read.surface;
