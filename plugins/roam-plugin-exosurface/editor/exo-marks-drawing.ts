@@ -140,7 +140,7 @@ export class ExoMarks {
     // The words of a block that the round did not change are nothing to it.
     const slots = ({ ref, slots: all = [] }: Slotted) => (its.has(ref) ? all : []);
     return marksOf(this.#round.blocks, this.#blocks.map((block) => ({
-      ref: block.ref, parent: block.parent, type: block.type, value: block.value as Readonly<Record<string, unknown>>,
+      ref: block.ref, parent: block.parent, type: block.type, value: block.value,
       words: Object.fromEntries(slots(block).map((slot) => [slot, this.#words(block.ref, slot)])),
     })));
   }

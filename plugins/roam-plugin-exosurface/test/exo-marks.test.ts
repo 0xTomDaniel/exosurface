@@ -72,7 +72,7 @@ void it("a moved heading carries the mark for its section, which moves back with
 });
 
 void it("a table shows what changed in its rows, and an added one is one block", () => {
-  const rows = Object.fromEntries(table("t").map(({ block: { ref, type, value }, words, parent }) => [ref, { type, value, words, parent } as State]));
+  const rows = Object.fromEntries(table("t").map(({ block: { ref, type, value }, words, parent }) => [ref, { type, value, words, parent }]));
   const taxi = rows["t-2"];
   assert.ok(taxi);
   const cheaper = { ...taxi, words: { ...taxi.words, "": "Tram" } };
