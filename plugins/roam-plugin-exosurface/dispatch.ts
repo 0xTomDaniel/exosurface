@@ -10,6 +10,7 @@ import {
   EpochMs,
   epochNow,
   eq,
+  evolveTable,
   forbidden,
   int,
   isChordError,
@@ -38,6 +39,7 @@ import { SessionControl } from "@earendil-works/pi-roam/v1/sessions";
 import { mayLive } from "./access.ts";
 import { ActEntry } from "./contract.ts";
 import type { CauseId, CauseState } from "./editor/exo-on-surface.ts";
+import { firstWords } from "./naming/first-words.ts";
 import { surfacesPlugin } from "./plugin.ts";
 import type { ServerHost } from "./server-host.ts";
 
@@ -57,6 +59,8 @@ const members = {
   thread: opt(str()),
   /** What Exo reads. */
   text: str(),
+  /** The person's bare words; none for a press, which has none. */
+  said: opt(str()),
   savedAt: EpochMs,
   /** Its place among the session's acts, from 1. */
   place: int(),
@@ -71,13 +75,14 @@ const members = {
 export const Dispatch = obj(members);
 export type Dispatch = Static<typeof Dispatch>;
 
+const { said, ...first } = members;
 /** One row per act of a session. */
-const Dispatches = surfacesPlugin.table("dispatches", {
+const Dispatches = evolveTable(surfacesPlugin.table("dispatches", {
   version: 1,
-  columns: { ...members, ref: json(members.ref, { version: 1 }) }, // A plain column holds no null.
+  columns: { ...first, ref: json(members.ref, { version: 1 }) }, // A plain column holds no null.
   key: ["session", "cause"],
   indexes: { by_place: ["session", "place"], by_waiting: ["session", "waiting", "place"] },
-});
+}), (t) => t.add("said", said));
 
 /** One run per session with waiting rows. It is kept with them, so it goes on after a stop with nobody there. */
 const Sending = surfacesPlugin.job("sending", {
@@ -102,7 +107,7 @@ export function serveDispatch(host: ServerHost): void {
 }
 
 type Act = Pick<Dispatch, "session" | "cause" | "kind" | "person" | "name">;
-type Asked = Pick<Dispatch, "ref" | "thread" | "text">;
+type Asked = Pick<Dispatch, "ref" | "thread" | "text" | "said">;
 
 /** What a run gets of its call: all it uses. */
 type RunCtx = Context & Pick<Ctx, "get">;
@@ -128,6 +133,7 @@ export function dispatchesOf(self: RowStore) {
         const row = await self.tx((tx) => firstWaiting(tx, session), ctx);
         if (!row) return {};
         const end = await passOn(runtime.value, row, ctx);
+        if (end.dropped === undefined) await firstWords(row, ctx);
         await self.tx((tx) => {
           tx.update(rows, { session, cause: row.cause }, { waiting: false, ...end });
         }, ctx);

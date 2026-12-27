@@ -6,6 +6,7 @@ import { SURFACE_TOOLS, SurfaceActs, SurfaceToolsKind } from "./contract.ts";
 import type { CauseId } from "./editor/exo-on-surface.ts";
 import { endingExtension, roundIn } from "./ending.ts";
 import { Change, Insert, Reading, Revised, SAYS } from "./exo-form.ts";
+import { seeingModels, serveAsking } from "./naming/worker.ts";
 import { surfacesPlugin } from "./plugin.ts";
 
 type ActsCtx = Parameters<Parameters<typeof chord>[0]>[0];
@@ -14,6 +15,7 @@ type Acts = Awaited<ReturnType<typeof actsOf>>;
 const Nothing = obj({});
 
 export default defineFacet((host) => {
+  serveAsking(host);
   // A registry is read from an object, so the tools come from one of their own.
   contribute(host, surfacesPlugin.id("tools"), (self) => {
     const runtime = self.registry(WorkerRuntime);
@@ -39,7 +41,7 @@ export default defineFacet((host) => {
           );
         },
       });
-    self.contribute(HarnessPlugins, [endingExtension(() => runtime.value.session)]);
+    self.contribute(HarnessPlugins, [endingExtension(() => runtime.value.session), seeingModels]);
     switchedTools(self, SurfaceToolsKind, [
       defineTool({
         name: agentTool(SurfaceToolsKind.name, "read"),

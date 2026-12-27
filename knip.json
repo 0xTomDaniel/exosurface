@@ -100,6 +100,7 @@
         "demo/navigation.ts",
         "demo/new-surface.ts",
         "demo/working.ts",
+        "demo/naming.ts",
         "demo/live-document.ts",
         "demo/section.ts",
         "demo/changed.ts",
@@ -117,6 +118,7 @@
         "test/a2ui-screen/web.tsx",
         "test/beside/server.ts",
         "test/page/web.tsx",
+        "test/naming/{title,web}.tsx",
         "test/crash-child.ts"
       ],
       "project": [
@@ -133,6 +135,7 @@
       "entry": [
         "build.ts",
         "limits.ts",
+        "shipped-models.ts",
         "view.tsx",
         "built/*.ts"
       ],

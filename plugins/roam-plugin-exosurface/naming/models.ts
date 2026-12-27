@@ -1,0 +1,117 @@
+// The setting of Exo's models on the server: which model names surfaces, and whether Exo can ask it.
+import { awaitWithContext, constant, type NativeWatchable, nul, obj, type SessionId, type ThingId, union, until, withCancel, type WorkspaceId } from "@earendil-works/pi-roam/v1";
+import { ModelChoice } from "@earendil-works/pi-roam/v1/harness";
+import { builtInKindOf, CompatibleKind, NO_CONFIG, SessionModels } from "@earendil-works/pi-roam/v1/providers";
+import { OneThing, ServerRuntime, Things, thingServer } from "@earendil-works/pi-roam/v1/server";
+import { shippedNamer } from "../../roam-page-code/built/shipped-models.js";
+import { surfacesPlugin } from "../plugin.ts";
+import type { ServerCtx, ServerHost } from "../server-host.ts";
+import { type CanAsk, ModelsKind } from "./contract.ts";
+
+const Models = surfacesPlugin.thingValue(ModelsKind, "chosen", { version: 1, schema: obj({ namer: union([ModelChoice, nul()]) }), empty: { namer: null } });
+
+export function serveModels(host: ServerHost): void {
+  thingServer(host, ModelsKind, {
+    values: [Models],
+    implement: ({ thing, self }) => {
+      const chosen = Models.at(self, thing);
+      const namer = self.derive([chosen.value], ([now]) => now.namer);
+      const shipped = constant(`${shippedNamer.provider}/${shippedNamer.model}, ${shippedNamer.thinking}`);
+      const canAsk = self.writable<CanAsk | null>(null);
+      const known = self.derive([canAsk], ([now]) => now);
+      const runtime = self.registry(ServerRuntime);
+      // As the server: a routine's own context names no caller, and Pi Roam lists models for one only.
+      self.onLive((ctx) => runtime.value.host.root((server) => followCanAsk(namer, server, (now) => { canAsk.set(now); }), ctx));
+      return {
+        namer: () => namer,
+        shippedNamer: () => shipped,
+        namerCanBeAsked: () => known,
+        setNamer: ({ choice }, ctx) => chosen.update((now) => ({ ...now, namer: choice }), ctx),
+      };
+    },
+  });
+}
+
+/** Whose models: one session's, or those of sessions made in the Pi. */
+type At = { readonly session: SessionId } | "new surfaces";
+const placeOf = async (at: At, ctx: ServerCtx) => (at === "new surfaces" ? piOf(ctx) : (at.session as string as WorkspaceId));
+
+/** The model that names surfaces as the setting stands now: a person's choice; null: the shipped one. `ctx` is the server's. */
+export async function namerNow(ctx: ServerCtx): Promise<ModelChoice | null> {
+  const { thing: known } = await ctx.get(OneThing, { kind: ModelsKind.name });
+  const thing = await until(known, (id) => id !== "", ctx);
+  const held = await ctx.get(ModelsKind.contract, { workspace: await piOf(ctx), thing });
+  if (held.namer === undefined) throw new Error("exosurface: the server may not read the setting of Exo's models");
+  return until(held.namer, () => true, ctx);
+}
+
+/** `namer` with its provider, among those the agents of `at` may use; undefined when none of them offers exactly that model. */
+export async function choiceOf(namer: ModelChoice | null, at: At, ctx: ServerCtx): Promise<ModelChoice | undefined> {
+  const models = await ctx.get(SessionModels, { workspace: await placeOf(at, ctx), agents: at === "new surfaces" ? "new" : "own" });
+  await until(models.complete, (complete) => complete, ctx);
+  if (models.list === undefined) throw new Error("exosurface: Pi Roam does not say which models there are");
+  const rows = await models.list({}, ctx);
+  const offers = (id: string) => rows.filter(({ models: offered }) => offered.some(({ model }) => model === id)).map(({ provider }) => provider);
+  if (namer !== null) return offers(namer.model).includes(namer.provider) ? namer : undefined;
+  const kind = builtInKindOf(shippedNamer.provider)?.name;
+  const things = await ctx.get(Things, {});
+  for (const provider of offers(shippedNamer.model))
+    if ((await things.kindOf({ thing: provider }, ctx)) === kind) {
+      const found = rows.find((row) => row.provider === provider)?.models.find(({ model }) => model === shippedNamer.model);
+      if (found !== undefined) return { provider, model: found.model, thinking: shippedNamer.thinking };
+    }
+  return undefined;
+}
+
+const piOf = async (ctx: ServerCtx) => (await ctx.get(Things, {})).pi({}, ctx);
+
+/** Whether Exo can ask `choice`, one that is offered at `at`, beside a surface's own work. Nothing is sent to its provider. */
+export async function canBeAsked(choice: ModelChoice, at: At, ctx: ServerCtx): Promise<CanAsk> {
+  const provider = await configurable(choice.provider, at, ctx);
+  if (provider === undefined) return "yes";
+  return reachOf(await until(provider.info, () => true, ctx), provider.config && (await until(provider.config, () => true, ctx)));
+}
+const reachOf = (info: { readonly status: string }, config: { readonly revision: unknown } | undefined): CanAsk =>
+  info.status === "signInAgain" ? "signIn" : config !== undefined && config.revision !== NO_CONFIG ? "ownOnly" : "yes";
+
+/**
+ * Tells `publish` whether Exo can ask the naming model, at every change of the setting, of the providers there are and of its
+ * provider's own settings, until `ctx` ends.
+ */
+async function followCanAsk(namer: Pick<NativeWatchable<ModelChoice | null>, "value" | "watch">, ctx: ServerCtx, publish: (can: CanAsk) => void): Promise<void> {
+  let changed = Promise.withResolvers<undefined>();
+  const wake = () => {
+    changed.resolve(undefined);
+    return Promise.resolve();
+  };
+  (await namer.watch(ctx)).start(wake);
+  const offered = await ctx.get(SessionModels, { workspace: await piOf(ctx), agents: "new" });
+  (await offered.providers.watch(ctx)).start(wake);
+  for (;;) {
+    changed = Promise.withResolvers();
+    const choice = await choiceOf(namer.value, "new surfaces", ctx);
+    const { context, cancel } = withCancel(ctx);
+    try {
+      const provider = choice === undefined ? undefined : await configurable(choice.provider, "new surfaces", ctx);
+      if (choice === undefined) publish("notOffered");
+      else if (provider === undefined) publish("yes");
+      else {
+        const [info, config] = [await provider.info.watch(context), await provider.config?.watch(context)];
+        info.start(wake);
+        config?.start(wake);
+        publish(reachOf(info.value, config?.value));
+      }
+      await awaitWithContext(changed.promise, ctx);
+    } finally {
+      cancel();
+    }
+  }
+}
+
+/** Provider `thing` of a kind of Pi Roam's own, which alone take settings of their own; undefined for any other. */
+async function configurable(thing: ModelChoice["provider"], at: At, ctx: ServerCtx) {
+  const kind = await (await ctx.get(Things, {})).kindOf({ thing: thing as string as ThingId }, ctx);
+  const Kind = kind === CompatibleKind.name ? CompatibleKind : builtInKindOf(kind?.split(".").at(-1) ?? "");
+  if (Kind?.name !== kind) return undefined;
+  return ctx.get(Kind.contract, { workspace: await placeOf(at, ctx), thing });
+}

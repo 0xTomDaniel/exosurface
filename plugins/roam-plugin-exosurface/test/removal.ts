@@ -5,6 +5,7 @@ import { BACKGROUND_CONTEXT as context, type SessionId, until, type WorkspaceId 
 import { type TestServer, thingsStore, within } from "@earendil-works/pi-roam/v1/testing";
 import { SurfaceActs } from "../contract.ts";
 import { MyHome } from "../home/contract.ts";
+import { SurfaceName } from "../naming/contract.ts";
 import { insert, plain } from "./every-kind.ts";
 import { ownPlacesOf } from "./stored.ts";
 import { clientOf, exoOf, type personAt, type Server } from "./support.ts";
@@ -31,7 +32,7 @@ export async function pressedSurface(server: Server, who: Awaited<ReturnType<typ
   return { session, place };
 }
 
-/** Blocks with words, one of them changed and removed, a version, a press, and words of Exo's beside the surface. `typist` goes on in the line. */
+/** Blocks with words, one of them changed and removed, a version, a press, words of Exo's beside the surface, and a name. `typist` goes on in the line. */
 export async function filled(server: Server, who: Awaited<ReturnType<typeof personAt>>, session: SessionId) {
   const mine = await clientOf(server, who, session);
   assert.ok((await mine.act(insert("line", plain, { "": "private words" }), insert("old", plain, { "": "old words" }))).ok);
@@ -43,6 +44,9 @@ export async function filled(server: Server, who: Awaited<ReturnType<typeof pers
   const acts = async (as: Parameters<Server["client"]>[0]) => (await server.client(as, context)).get(SurfaceActs, { session }, context);
   assert.deepEqual(await (await acts(who)).press({ cause: "press", ref: "go", page: "a page" }, context), { ok: true });
   assert.deepEqual(await (await acts(exoOf(session))).ended({ round: 1, causes: ["press"], text: "said beside it" }, context), { kept: true });
+  const name = await (await server.client(who, context)).get(SurfaceName, { session }, context);
+  assert.deepEqual(await name.rename({ name: "Trip" }, context), { ok: true });
+  name.release();
   return { mine, typist: await (await mine.text("line")).typist() };
 }
 
