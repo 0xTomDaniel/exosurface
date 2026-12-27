@@ -601,7 +601,7 @@ export function openLivePage({ box, pressed, diagram, wanted, ask, behind, act, 
 }
 
 /** What scrolls around the page; null: the window. */
-function scrollerOf(element: HTMLElement): HTMLElement | null {
+export function scrollerOf(element: HTMLElement): HTMLElement | null {
   for (let one = element.parentElement; one !== null; one = one.parentElement)
     if (["auto", "scroll"].includes(getComputedStyle(one).overflowY)) return one;
   return null;

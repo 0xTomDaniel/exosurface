@@ -4,6 +4,7 @@ import { useMessages } from "@earendil-works/pi-roam/v1/web";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { messages } from "../messages.ts";
 import { type Offered, useLetters, type Why } from "./kept-text.tsx";
+import { scrollerOf } from "./live-page.ts";
 
 /** Saving is quicker than this when all is well. */
 const LATE_MS = 3_000;
@@ -33,17 +34,45 @@ export function useReason() {
   return [reason?.text, tell] as const;
 }
 
+/** Nobody types under `bar`: when it comes or grows, or the cursor moves, the page goes up by as much of the cursor's line as lies under it. */
+function useClearLine(bar: HTMLElement | null) {
+  useEffect(() => {
+    if (bar === null) return;
+    const clear = () => {
+      const field = document.activeElement, selection = getSelection();
+      // Someone who selects, or holds the mouse down, moves the page on their own.
+      if (!field?.matches(".exo-editor :is(.txt, input, textarea):not(:active)") || selection?.isCollapsed === false) return;
+      const all = field.getBoundingClientRect();
+      const caret = selection?.focusNode && field.contains(selection.focusNode) ? selection.getRangeAt(0).getBoundingClientRect() : all;
+      // In a long text the cursor's own line counts. An empty one has no box of its own.
+      const { top, bottom } = caret.height > 0 ? { top: caret.top, bottom: Math.min(caret.bottom + 8, all.bottom) } : all;
+      const under = Math.ceil(bottom - bar.getBoundingClientRect().top);
+      if (under > 0 && top < innerHeight) (scrollerOf(bar) ?? document.documentElement).scrollBy({ top: under, behavior: "instant" });
+    };
+    const grows = new ResizeObserver(clear);
+    grows.observe(bar);
+    const events = ["selectionchange", "click"] as const;
+    for (const what of events) document.addEventListener(what, clear);
+    return () => {
+      grows.disconnect();
+      for (const what of events) document.removeEventListener(what, clear);
+    };
+  }, [bar]);
+}
+
 const REASONS = { mayNotWrite: "mayNotWrite", gone: "gone", place: "noPlace", refused: "notSaved", unknown: "maybeSaved" } as const satisfies Record<Why, string>;
 
 /** Stands inside `KeptLetters`. `waits`: an act of this page is not decided yet. `behind`: the page cannot get what others changed. `wrong`: why something was not taken, or the surface cannot be saved. */
 export function StatusLine({ waits, behind, wrong }: { readonly waits: boolean; readonly behind: boolean; readonly wrong: string | undefined }) {
   const { t } = useMessages(messages);
   const { unsaved, kept, offered, dismiss } = useLetters();
+  const [bar, setBar] = useState<HTMLElement | null>(null);
+  useClearLine(bar);
   const late = useLate(unsaved || waits);
   const old = useLate(behind);
   if (!late && !old && kept && wrong === undefined && offered.length === 0) return null;
   return (
-    <div className="status">
+    <div className="status" ref={setBar}>
       {wrong !== undefined && <div role="alert">{wrong}</div>}
       {late && <div role="status">{t("notSavedYet")}</div>}
       {old && <div role="status">{t("behind")}</div>}
