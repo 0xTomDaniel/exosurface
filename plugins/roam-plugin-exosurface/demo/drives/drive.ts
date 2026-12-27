@@ -1,9 +1,13 @@
 // What every drive of the editor uses: a person's mouse and keyboard, what the page shows, and named checks.
 import { setTimeout as sleep } from "node:timers/promises";
+import { Browser } from "@earendil-works/pi-roam/v1/testing";
+import { z } from "zod";
 import { serveEditor } from "../editor-server.ts";
-import { type Browser, fields, openBrowser } from "./browser.ts";
 
 export { sleep };
+
+/** The page's clock starts here on every load and runs on from there. */
+export const CLOCK = Date.UTC(2026, 11, 26, 12, 0, 0);
 
 export interface Check {
   readonly name: string;
@@ -24,64 +28,67 @@ export const DESKTOP = { width: 1100, height: 900 };
 export const PHONE = { width: 390, height: 800 };
 
 /** What the page sent the agent. */
-export interface Sent {
-  readonly action?: string;
-  readonly text?: string;
-  readonly block?: string;
-  readonly t?: string;
-  readonly line?: string;
-  readonly pick?: string;
-  readonly thread?: readonly string[];
-  readonly otherThreads?: readonly unknown[];
-  readonly changes?: readonly {
-    readonly was?: string | null;
-    readonly now?: string | null;
-    readonly moved?: string;
-    readonly turned?: string;
-    readonly did?: string;
-    readonly lines?: number;
-  }[];
-  readonly feedback?: readonly { readonly change: string; readonly accepted: boolean }[];
-}
+const SENT = z.object({
+  action: z.string().optional(),
+  text: z.string().optional(),
+  block: z.string().optional(),
+  t: z.string().optional(),
+  line: z.string().optional(),
+  pick: z.string().optional(),
+  thread: z.array(z.string()).optional(),
+  otherThreads: z.array(z.unknown()).optional(),
+  changes: z
+    .array(
+      z.object({
+        was: z.string().nullish(),
+        now: z.string().nullish(),
+        moved: z.string().optional(),
+        turned: z.string().optional(),
+        did: z.string().optional(),
+        lines: z.number().optional(),
+      }),
+    )
+    .optional(),
+  feedback: z.array(z.object({ change: z.string(), accepted: z.boolean() })).optional(),
+});
+export type Sent = z.infer<typeof SENT>;
 
 /** One saved thing in the page's stand-in for saving: a block, a comment, a removed block. */
-export interface Saved {
-  readonly type?: string;
-  readonly text?: string;
-  readonly when?: string;
-  readonly value?: number;
-  readonly keep?: boolean | string;
-  readonly keptBy?: string;
-  readonly pi?: unknown;
-  readonly pick?: string;
-  readonly person?: string;
-  readonly name?: string;
-}
+const SAVED = z.object({
+  type: z.string().optional(),
+  text: z.string().optional(),
+  keep: z.union([z.boolean(), z.string()]).optional(),
+  keptBy: z.string().optional(),
+  pi: z.unknown(),
+  pick: z.string().optional(),
+  person: z.string().optional(),
+  name: z.string().optional(),
+});
 
-export interface State {
-  readonly sent: readonly Sent[];
-  readonly s: Readonly<Record<string, Saved | undefined>>;
-  readonly say: string;
-  readonly act?: string;
-}
+const STATE = z.object({
+  sent: z.array(SENT),
+  /** Blocks, comments and removed blocks, by key. */
+  s: z
+    .record(z.unknown())
+    .transform((all) => Object.fromEntries(Object.entries(all).filter(([key, value]) => /^[bmg]:/.test(key) && value)))
+    .pipe(z.record(SAVED)),
+  say: z.string(),
+  act: z.string().optional(),
+});
+type State = z.infer<typeof STATE>;
 
 /** The open comments: each thread's row (* on the one open for reply), the box, and the counts on the block e1. */
-export interface Look {
-  readonly rows: readonly string[];
-  readonly box: string;
-  readonly focus: boolean;
-  readonly bub: string | null;
-  readonly cnt: string | null;
-}
+const LOOK = z.object({
+  rows: z.array(z.string()),
+  box: z.string(),
+  focus: z.boolean(),
+  bub: z.string().nullable(),
+  cnt: z.string().nullable(),
+});
 
-export interface Box {
-  readonly l: number;
-  readonly t: number;
-  readonly r: number;
-  readonly b: number;
-  readonly x: number;
-  readonly y: number;
-}
+const BOX = z.object({ l: z.number(), t: z.number(), r: z.number(), b: z.number(), x: z.number(), y: z.number() });
+
+const PNG = z.object({ data: z.string() });
 
 const KEYS = {
   Enter: 13,
@@ -124,7 +131,12 @@ export class Page {
 
   /** The body of an async function, run in the page. */
   ev(body: string): Promise<unknown> {
-    return this.#browser.evaluate(body);
+    return this.#browser.evaluate<unknown>(`(async()=>{${body}})()`);
+  }
+
+  /** What that body returns, checked to be of this shape. */
+  async read<Value>(shape: z.ZodType<Value, z.ZodTypeDef, unknown>, body: string): Promise<Value> {
+    return shape.parse(await this.ev(body));
   }
 
   async is(expression: string): Promise<boolean> {
@@ -132,7 +144,7 @@ export class Page {
   }
 
   async num(expression: string): Promise<number> {
-    return Number(await this.ev(`return ${expression}`));
+    return this.read(z.number(), `return ${expression}`);
   }
 
   async str(expression: string): Promise<string | null> {
@@ -141,19 +153,20 @@ export class Page {
   }
 
   async strs(expression: string): Promise<readonly string[]> {
-    return (await this.ev(`return ${expression}`)) as readonly string[];
+    return this.read(z.array(z.string()), `return ${expression}`);
   }
 
-  async box(place: string): Promise<Box> {
-    const box = (await this.ev(
+  async box(place: string): Promise<z.infer<typeof BOX>> {
+    const box = await this.read(
+      BOX.nullable(),
       `const e=${place};if(!e)return null;e.scrollIntoView({block:"nearest"});const r=e.getBoundingClientRect();return {l:r.left,t:r.top,r:r.right,b:r.bottom,x:(r.left+r.right)/2,y:(r.top+r.bottom)/2}`,
-    )) as Box | null;
+    );
     if (!box) throw new Error(`no ${place}`);
     return box;
   }
 
   async mouse(type: "mousePressed" | "mouseMoved" | "mouseReleased", x: number, y: number): Promise<void> {
-    await this.#browser.send("Input.dispatchMouseEvent", {
+    await this.#browser.call("Input.dispatchMouseEvent", {
       type,
       x,
       y,
@@ -166,7 +179,7 @@ export class Page {
   /** Moves the mouse there with no button down. */
   async hover(place: string): Promise<void> {
     const { x, y } = await this.box(place);
-    await this.#browser.send("Input.dispatchMouseEvent", { type: "mouseMoved", x, y });
+    await this.#browser.call("Input.dispatchMouseEvent", { type: "mouseMoved", x, y });
     await sleep(80);
   }
 
@@ -197,13 +210,13 @@ export class Page {
   }
 
   async type(words: string): Promise<void> {
-    for (const text of words) await this.#browser.send("Input.insertText", { text });
+    for (const text of words) await this.#browser.call("Input.insertText", { text });
     await sleep(20);
   }
 
   /** Letters of a word an input method is still composing. `type` ends the word. */
   async compose(text: string): Promise<void> {
-    await this.#browser.send("Input.imeSetComposition", {
+    await this.#browser.call("Input.imeSetComposition", {
       text,
       selectionStart: text.length,
       selectionEnd: text.length,
@@ -213,21 +226,21 @@ export class Page {
 
   async key(key: keyof typeof KEYS, command = false): Promise<void> {
     const event = { key, code: key, windowsVirtualKeyCode: KEYS[key], modifiers: command ? 4 : 0 };
-    await this.#browser.send("Input.dispatchKeyEvent", { type: "rawKeyDown", ...event });
-    await this.#browser.send("Input.dispatchKeyEvent", { type: "keyUp", ...event });
+    await this.#browser.call("Input.dispatchKeyEvent", { type: "rawKeyDown", ...event });
+    await this.#browser.call("Input.dispatchKeyEvent", { type: "keyUp", ...event });
     await sleep(70);
   }
 
   /** Enter as a keyboard sends it, with its character, so a box that takes it gets a new line. */
   async enter(shift = false): Promise<void> {
     const event = { key: "Enter", code: "Enter", windowsVirtualKeyCode: 13 };
-    await this.#browser.send("Input.dispatchKeyEvent", {
+    await this.#browser.call("Input.dispatchKeyEvent", {
       type: "keyDown",
       ...event,
       text: "\r",
       modifiers: shift ? 8 : 0,
     });
-    await this.#browser.send("Input.dispatchKeyEvent", { type: "keyUp", ...event });
+    await this.#browser.call("Input.dispatchKeyEvent", { type: "keyUp", ...event });
     await sleep(90);
   }
 
@@ -243,9 +256,10 @@ export class Page {
   }
 
   async state(): Promise<State> {
-    return (await this.ev(
+    return this.read(
+      STATE,
       "return {sent,s:pi.state.value,say:document.getElementById('say').textContent,act:document.activeElement?.textContent}",
-    )) as State;
+    );
   }
 
   /** The agent has nothing left to look at. */
@@ -280,23 +294,19 @@ export class Page {
     );
   }
 
-  async look(): Promise<Look> {
-    return (await this.ev(
+  async look(): Promise<z.infer<typeof LOOK>> {
+    return this.read(
+      LOOK,
       "return {rows:[...document.querySelectorAll('.th')].map(e=>(e.classList.contains('on')?'*':'')+[...e.querySelectorAll('.msg,.fold')].map(p=>p.textContent).join(' | ')),box:card.in.placeholder,focus:document.activeElement===card.in,bub:nodes.get('e1').querySelector('.bub')?.firstChild.textContent||null,cnt:nodes.get('e1').querySelector('.cnt')?.textContent||null}",
-    )) as Look;
+    );
   }
 
   async size({ width, height }: { readonly width: number; readonly height: number }): Promise<void> {
-    await this.#browser.send("Emulation.setDeviceMetricsOverride", {
-      width,
-      height,
-      deviceScaleFactor: 1,
-      mobile: false,
-    });
+    await this.#browser.size({ width, height, phone: false });
   }
 
   async prefer(name: string, value: string): Promise<void> {
-    await this.#browser.send("Emulation.setEmulatedMedia", { features: [{ name, value }] });
+    await this.#browser.call("Emulation.setEmulatedMedia", { features: [{ name, value }] });
   }
 
   async phone(): Promise<void> {
@@ -316,9 +326,9 @@ export class Page {
     await this.ev(
       "const s=document.createElement('style');s.id='still';s.textContent='*,*::before,*::after{animation:none!important;transition:none!important;caret-color:transparent!important}';document.head.append(s);await new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r)))",
     );
-    const { data } = await this.#browser.send("Page.captureScreenshot", { format: "png" });
+    const { data } = PNG.parse(await this.#browser.call("Page.captureScreenshot", { format: "png" }));
     await this.ev("document.getElementById('still').remove()");
-    return Buffer.from(String(data), "base64");
+    return Buffer.from(data, "base64");
   }
 }
 
@@ -331,15 +341,26 @@ export interface Driven {
 // Longer than the page's own waits (a note leaves after 5 s, an unfinished sentence is looked at after 6 s).
 export const SETTLE = 6500;
 
+/** An empty page in a browser of its own, with a clock, a time zone and a language that are the same on every run. */
+export async function startBrowser(): Promise<Browser> {
+  const browser = await Browser.start();
+  await browser.call("Emulation.setTimezoneOverride", { timezoneId: "UTC" });
+  await browser.call("Emulation.setLocaleOverride", { locale: "en-US" });
+  await browser.call("Page.addScriptToEvaluateOnNewDocument", {
+    source: `{const Real=Date,ahead=${String(CLOCK)}-Real.now();globalThis.Date=class extends Real{constructor(...a){if(a.length)super(...a);else super(Real.now()+ahead)}static now(){return Real.now()+ahead}}}`,
+  });
+  return browser;
+}
+
 /** Runs one drive in a browser of its own, and paints how it left the page. */
 export async function runDrive(drive: Drive): Promise<Driven> {
   const server = await serveEditor({ show: "drive", people: drive.people });
   try {
-    const browser = await openBrowser();
+    const browser = await startBrowser();
     try {
       const page = new Page(browser);
       await page.size(DESKTOP);
-      await browser.send("Page.navigate", { url: server.url });
+      await browser.open(server.url);
       await sleep(900);
       try {
         await drive.run(page);
@@ -362,10 +383,15 @@ export async function runDrive(drive: Drive): Promise<Driven> {
 }
 
 /** Counts the pixels in which two PNGs differ, painting them in a page. -1: they are not of one size. */
-export async function pixelsApart(browser: Browser, a: Buffer, b: Buffer): Promise<number> {
+export async function pixelsApart(a: Buffer, b: Buffer): Promise<number> {
   if (a.equals(b)) return 0;
-  const answer = await browser.evaluate(
-    `const at=async(p)=>{const i=new Image();i.src="data:image/png;base64,"+p;await i.decode();const c=new OffscreenCanvas(i.width,i.height).getContext("2d");c.drawImage(i,0,0);return c.getImageData(0,0,i.width,i.height)};const a=await at("${a.toString("base64")}"),b=await at("${b.toString("base64")}");if(a.width!==b.width||a.height!==b.height)return {apart:-1};let apart=0;for(let i=0;i<a.data.length;i+=4)if(a.data[i]!==b.data[i]||a.data[i+1]!==b.data[i+1]||a.data[i+2]!==b.data[i+2])apart++;return {apart}`,
-  );
-  return Number(fields(answer)["apart"]);
+  const browser = await startBrowser();
+  try {
+    return await new Page(browser).read(
+      z.number(),
+      `const at=async(p)=>{const i=new Image();i.src="data:image/png;base64,"+p;await i.decode();const c=new OffscreenCanvas(i.width,i.height).getContext("2d");c.drawImage(i,0,0);return c.getImageData(0,0,i.width,i.height)};const a=await at("${a.toString("base64")}"),b=await at("${b.toString("base64")}");if(a.width!==b.width||a.height!==b.height)return -1;let apart=0;for(let i=0;i<a.data.length;i+=4)if(a.data[i]!==b.data[i]||a.data[i+1]!==b.data[i+1]||a.data[i+2]!==b.data[i+2])apart++;return apart`,
+    );
+  } finally {
+    await browser.close();
+  }
 }

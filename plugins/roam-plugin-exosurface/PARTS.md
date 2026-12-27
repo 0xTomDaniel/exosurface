@@ -5,7 +5,7 @@ What has moved here from the working prototype, `prototypes/pi-roam-page` at `48
 | Prototype | Here | Proved by | Replaced interaction |
 | --- | --- | --- | --- |
 | `serve.mjs`, and the stand-in for saving in every drive | `demo/editor-server.ts` | the mockup steps of `demo/editor` | none |
-| `test/drive-01.mjs` to `test/drive-21.mjs` | `demo/drives/drive-01.ts` to `drive-21.ts`, on `demo/drives/drive.ts` and `browser.ts` | the checks in `demo/baseline/checks.json`, equal by name to the originals' | none |
+| `test/drive-01.mjs` to `test/drive-21.mjs` | `demo/drives/drive-01.ts` to `drive-21.ts`, on `demo/drives/drive.ts` and Pi Roam's testing `Browser` | the checks in `demo/baseline/checks.json`, equal by name to the originals' | none |
 | `test/run.mjs` | `demo/editor`, `demo/editor.ts` | itself: it fails on a check or picture that is not the baseline's | none |
 | comments in the page's script: `threadsOf`, unread counts, which thread opens, unsent words, resolve and reopen, adding and answering | `editor/threads.ts` | `test/threads.test.ts`, drives 06 to 10, 13 and 16 | none |
 | the comments' box, rows, messages and receipt words | `editor/comments.tsx`, joined to the page by `demo/page-comments.tsx` | the same drives, drive 22 | none |

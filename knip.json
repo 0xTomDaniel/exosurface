@@ -95,6 +95,7 @@
         "worker.ts",
         "demo/surface-turns.ts",
         "demo/editor.ts",
+        "demo/steady-chromium.ts",
         "demo/long-table.ts",
         "editor/blocks.ts",
         "editor/exo-on-surface.ts",
