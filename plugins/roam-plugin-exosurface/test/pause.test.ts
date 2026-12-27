@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import { after, before, it } from "node:test";
 import { BACKGROUND_CONTEXT as context, type PiRoamPrincipal, PluginError, type SessionId, until } from "@earendil-works/pi-roam/v1";
 import { type TestServer, within } from "@earendil-works/pi-roam/v1/testing";
-import { SurfaceActs } from "../contract.ts";
+import { SurfaceActs, SurfaceReport } from "../contract.ts";
 import { exoOf, newSurface, opened, personAt, startServer } from "./support.ts";
 
 let server: TestServer;
@@ -20,9 +20,10 @@ async function pageOf(who: PiRoamPrincipal, session: SessionId, page = "a page")
   const host = await server.client(who, context);
   if (who.kind === "person") await opened(host, session, page);
   const held = await host.get(SurfaceActs, { session }, context);
+  const { exo } = await host.get(SurfaceReport, { session }, context);
   return {
     pause: (paused: boolean) => held.pause({ paused, page }, context),
-    shows: (paused: boolean) => until(held.paused, (now) => now === paused, within(paused ? "the pause" : "no pause", context)),
+    shows: (paused: boolean) => until(exo, (now) => now.paused === paused, within(paused ? "the pause" : "no pause", context)),
   };
 }
 

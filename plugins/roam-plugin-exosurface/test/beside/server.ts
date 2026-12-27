@@ -2,6 +2,7 @@
 // server, so the product needs no switch for what only server code can do.
 import { allow, constant, defineFacet, SessionId, str } from "@earendil-works/pi-roam/v1";
 import { mayLive } from "../../access.ts";
+import { dispatchesOf } from "../../dispatch.ts";
 import { openPagesOf } from "../../open-page.ts";
 import { pausesOf } from "../../pause.ts";
 import { surfacesPlugin } from "../../plugin.ts";
@@ -16,7 +17,7 @@ const Notes = surfacesPlugin.table("test-notes", { version: 1, columns: { sessio
 const rowsOf = (self: RowsSelf) => {
   const notes = self.table(Notes);
   const pages = openPagesOf(self);
-  return { pages, live: { ...pages.live, ...pausesOf(self).live, undelivered: turnsOf(self).undelivered }, put: (tx: ServerTx, session: SessionId, id: string) => { tx.put(notes, { session, id }); } };
+  return { pages, live: { ...pages.live, ...dispatchesOf(self).live, ...pausesOf(self).live, undelivered: turnsOf(self).undelivered }, put: (tx: ServerTx, session: SessionId, id: string) => { tx.put(notes, { session, id }); } };
 };
 /** Says where it is, then never goes on: the test kills the server there. */
 const stop = (where: string) => {

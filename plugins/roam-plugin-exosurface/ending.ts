@@ -1,4 +1,5 @@
-// How a turn of Exo's ends, on the session's worker. The person sees only the surface, so words Exo ends with outside it go
+// How a turn of Exo's begins and ends, on the session's worker, which tells the server for the live report.
+// The person sees only the surface, so words Exo ends with outside it go
 // back to Exo once, in the same turn, whatever it drew before them. That it was told is read from the transcript, which Pi Roam
 // saves in one step with telling it, so a worker that starts again tells it no second time. The words go to the server first,
 // which keeps them until Exo answers on the surface. Pi Roam takes no correction while another input waits: that turn ends, and
@@ -6,13 +7,14 @@
 //
 // Only a turn that a person's act on the surface started (dispatch.ts) is judged: a session's own chat, its coding work and
 // its subagents end in words as they should.
-import { type Context, isChordError, type SessionId } from "@earendil-works/pi-roam/v1";
+import { type Context, isChordError, type JsonValue, reportError, type SessionId, sleep } from "@earendil-works/pi-roam/v1";
 import { drawnInput } from "@earendil-works/pi-roam/v1/harness";
 import {
   type AssistantMessage,
   chord,
   defineExtension,
   defineTask,
+  type EntryId,
   type EntryRecord,
   type Extension,
   GenerationTask,
@@ -24,7 +26,7 @@ import {
   UserEntry,
   type YieldDecision,
 } from "@earendil-works/pi-roam/v1/worker";
-import { ActEntry, type Ended, SurfaceActs } from "./contract.ts";
+import { ActEntry, type Ended, type Over, SurfaceActs } from "./contract.ts";
 import type { CauseId } from "./editor/exo-on-surface.ts";
 import { surfacesPlugin } from "./plugin.ts";
 
@@ -32,12 +34,44 @@ const CORRECTION = "Error: the person did not get that answer. Answer only on th
 
 /** What Exo's turns end with, for every conversation of `session`. */
 export function endingExtension(session: () => SessionId): Extension {
-  const Settle = settleTask(session);
+  const Settle = tellingTask("ending", session, (acts, { ended }: { ended: Ended; told: boolean }, ctx) => acts.ended(ended, ctx),
+    ({ told }) => (told ? {} : { continue: CORRECTION }));
+  const Close = tellingTask("over", session, (acts, over: Over, ctx) => acts.over(over, ctx), () => ({}));
+  /** The newest round whose begin the server has kept. */
+  let begun: number | undefined;
+  /** What is told outside a task, one after the other. */
+  let telling: Promise<unknown> = Promise.resolve();
   return defineExtension({
     name: surfacesPlugin.id("ending"),
-    tasks: [Settle],
+    tasks: [Settle, Close],
     hooks: [
       hook(GenerationTask, {
+        // Told at each request until it is kept. Exo waits for none of it, and the end counts without it.
+        beforeRequest: async (_request, api, context) => {
+          const { round, causes } = await roundOf(api, context);
+          if (round === undefined || causes.length === 0 || begun === round) return undefined;
+          telling = telling.then(async () => {
+            if (begun !== round && (await tell(session(), (acts, ctx) => acts.began({ causes }, ctx), context))) begun = round;
+          }).catch((error: unknown) => { reportError("exosurface: the begin of a turn was not told", error); });
+          return undefined;
+        },
+        // A task tells the end of a turn that answered, so a stop of the server or the worker does not lose it.
+        afterRun: async ({ first: round, last }, api, context) => {
+          const causes = await causesIn(api, round, last, context);
+          return causes.length === 0 ? undefined : { tasks: [hookTask(Close, { round, causes, how: "ended" })] };
+        },
+        // Pi Roam starts no task when a turn was stopped or broke: this is told for as long as the worker lives.
+        onRunEnd: async (end, api, context) => {
+          const { first: round, last } = end;
+          const reason = end.kind === "answered" ? end.cut : end.reason;
+          if (reason === undefined || round === undefined) return;
+          const causes = await causesIn(api, round, last, context);
+          if (causes.length === 0) return;
+          const how = reason === "aborted" || reason === "reset" ? "stopped" : "broke";
+          telling = telling.then(async () => {
+            while (!(await tell(session(), (acts, ctx) => acts.over({ round, causes, how }, ctx), context))) await sleep(AGAIN_MS, context);
+          }).catch((error: unknown) => { reportError("exosurface: the end of a turn was not told", error); });
+        },
         onYield: async (answer, api, context) => {
           const text = wordsOf(answer);
           if (text.trim() === "") return undefined;
@@ -50,32 +84,43 @@ export function endingExtension(session: () => SessionId): Extension {
   });
 }
 
-/** How long the words wait to be sent again to a server that is away or could not save them. */
+/** How long it waits to tell again a server that is away or could not save it. */
 const AGAIN_MS = 1_000;
 
+type ActsCtx = Parameters<Parameters<typeof chord>[0]>[0];
+type Send = (acts: Awaited<ReturnType<typeof actsOf>>, ctx: ActsCtx) => Promise<{ kept: boolean }>;
+const actsOf = (session: SessionId, ctx: ActsCtx) => ctx.get(SurfaceActs, { session });
+/** Whether the server kept it; not when it is away or busy, and then it is to be told again. A refusal throws. */
+async function tell(session: SessionId, send: Send, context: Context): Promise<boolean> {
+  try {
+    return (await chord(async (ctx) => send(await actsOf(session, ctx), ctx), context)).kept;
+  } catch (error) {
+    if (context.abortSignal?.aborted === true || !isAway(error)) throw error;
+    return false;
+  }
+}
+
 /**
- * Has the server keep the words, then lets the ending stand or sends Exo back. A task that sleeps while the server is away, so
- * neither the worker's end nor the server's loses them.
+ * A task that tells the server something of a turn until it is kept, then ends with what `then` gives. It sleeps while the
+ * server is away, so neither the worker's end nor the server's loses it.
  */
-function settleTask(session: () => SessionId) {
-  return defineTask<{ ended: Ended; told: boolean }, { phase: "settle" }, YieldDecision>({
-    name: surfacesPlugin.id("ending"),
+function tellingTask<Input extends JsonValue>(
+  name: string,
+  session: () => SessionId,
+  send: (acts: Parameters<Send>[0], input: Input, ctx: ActsCtx) => ReturnType<Send>,
+  then: (input: Input) => YieldDecision,
+) {
+  return defineTask<Input, { phase: "settle" }, YieldDecision>({
+    name: surfacesPlugin.id(name),
     version: 1,
     initial: () => ({ phase: "settle" }),
     phases: {
-      settle: async ({ input: { ended, told } }, runtime, context) => {
-        let kept = false;
-        try {
-          ({ kept } = await chord(async (ctx) => (await ctx.get(SurfaceActs, { session: session() })).ended(ended, ctx), context));
-        } catch (error) {
-          if (context.abortSignal?.aborted === true || !isAway(error)) throw error;
-        }
-        if (!kept) {
+      settle: async ({ input }, runtime, context) => {
+        if (!(await tell(session(), (acts, ctx) => send(acts, input, ctx), context))) {
           await runtime.sleepUntil(runtime.now() + AGAIN_MS, { phase: "settle" }, context);
           return;
         }
-        const result: YieldDecision = told ? {} : { continue: CORRECTION };
-        await runtime.commit(() => ({ status: "terminal", outcome: { status: "completed", result } }), context);
+        await runtime.commit(() => ({ status: "terminal", outcome: { status: "completed", result: then(input) } }), context);
       },
     },
     abort: (_task, runtime, context) =>
@@ -98,6 +143,17 @@ async function* entriesOf(pageAt: (next: Entries["next"]) => Promise<Entries>): 
 /** The act an entry is, if it is one. Cast: only dispatch.ts writes this kind, always with its cause. */
 const causeOf = (entry: EntryRecord): CauseId | undefined =>
   entry.kind === ActEntry.kind ? (drawnInput(entry)?.data as { cause: CauseId }).cause : undefined;
+
+/** The acts a round that is over answered. */
+async function causesIn(api: Pick<HookApi, "entries">, first: EntryId, last: EntryId | undefined, context: Context): Promise<CauseId[]> {
+  const causes: CauseId[] = [];
+  const range = { minEntryId: first, ...(last !== undefined && { maxEntryId: last }), order: "ascending" } as const;
+  for await (const entry of entriesOf((next) => api.entries(range, 100, next, context))) {
+    const cause = causeOf(entry);
+    if (cause !== undefined) causes.push(cause);
+  }
+  return causes;
+}
 
 /** The round under way: its name, the acts it answers, and whether Exo was sent back in it already. */
 async function roundOf(api: HookApi, context: Context): Promise<{ round?: number; causes: CauseId[]; told: boolean }> {

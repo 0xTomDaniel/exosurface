@@ -6,6 +6,7 @@ import { serveActs } from "./acts.ts";
 import { SURFACE_TOOLS, SurfaceToolsKind } from "./contract.ts";
 import { serveDispatch } from "./dispatch.ts";
 import { surfacesPlugin } from "./plugin.ts";
+import { serveReport } from "./report.ts";
 
 const ToolSwitches = surfacesPlugin.thingValue(SurfaceToolsKind, "switches", switchesValue(SURFACE_TOOLS));
 
@@ -13,4 +14,5 @@ export default defineFacet((host) => {
   serveToolSwitches(host, SurfaceToolsKind, SURFACE_TOOLS, ToolSwitches);
   serveDispatch(host);
   serveActs(host);
+  serveReport(host);
 });

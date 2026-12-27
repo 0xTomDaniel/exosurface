@@ -53,6 +53,9 @@ export function turnsOf(self: Pick<StoreSelf, "table" | "queries">) {
       if ((await tx.get(rows, { session, round }))?.answered) return;
       tx.put(rows, { session, round, answered: false, causes, text });
     },
+    /** Whether words of `round` are kept that are not on the surface. */
+    leftWords: async (tx: Tx, session: SessionId, round: number): Promise<boolean> =>
+      (await tx.get(rows, { session, round }))?.answered === false,
     /** Deletes every row of a session that is removed for good. Again, or with nothing there, it changes nothing. */
     forget: (tx: Tx, session: SessionId): void => {
       tx.deleteWhere(rows, (row) => eq(row.session, session));

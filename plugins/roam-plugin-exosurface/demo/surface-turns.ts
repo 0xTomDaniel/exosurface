@@ -3,9 +3,12 @@
 // or with the right to change the surface taken from the person, then from Exo (`denied`);
 // or an answer outside the surface and its one correction (`final-retry`);
 // or a time changed and finished, which Exo answers unasked (`finished-change`);
+// or what the open page hears of a press that Exo answers and of one that fails (`follow`);
 // or how the page runs and looks in Pi Roam in light and in dark (`runtime`). Each prints what it saw and checks it: any failed check exits non-zero.
 import assert from "node:assert/strict";
-import { actIn, type Estimate, notTheOwner, openEstimate, PRESS } from "./estimate.ts";
+import type { ExoOnSurface } from "../editor/exo-on-surface.ts";
+import { actIn, type Estimate, exo, notTheOwner, openEstimate, PRESS } from "./estimate.ts";
+import { follow, inWord } from "./follow.ts";
 import { changesIn, openItinerary } from "./itinerary.ts";
 import { limited, runDemo } from "./limits.ts";
 import { onSurface, outside, told, watchWords } from "./outside.ts";
@@ -286,9 +289,46 @@ async function finishedChange(): Promise<void> {
   console.log("ok: one finished change, one turn with it, and Exo's note beside it on the open surface");
 }
 
-const scenario = { press, once, return: comeBack, restart, denied, "final-retry": finalRetry, "finished-change": finishedChange, runtime }[process.argv[2] ?? ""];
+async function followed(): Promise<void> {
+  let breaks = false;
+  const estimate = await openEstimate("light", (request) => (breaks ? { refuse: "the model is out of order" } : exo(request)));
+  try {
+    const page = await follow(estimate.page.server, estimate.page.as, estimate.session);
+    await fillIn(estimate);
+    /** Presses, and prints what the open page hears of it until it has ended. */
+    const pressed = async (): Promise<readonly string[]> => {
+      const [from, before] = [page.heard.length, (await estimate.delivered()).length];
+      await estimate.press();
+      console.log("presses: Work it out; the page hears, without asking again:");
+      await estimate.deliveredAll(before + 1);
+      const cause = (await estimate.delivered())[before];
+      const mine = ({ causes }: ExoOnSurface) => causes.find((one) => one.cause === cause);
+      await page.hears("its end", (now) => mine(now)?.ended !== undefined);
+      return page.heard.slice(from).flatMap((now) => {
+        const act = mine(now);
+        if (act === undefined) return [];
+        const took = act.ended === undefined ? "" : `, ${String(Date.parse(act.ended) - Date.parse(act.saved))} ms after it was saved`;
+        console.log(`  ${inWord(act)}${took}; Exo is ${now.working ? "" : "not "}working${typeof act.state === "string" ? "" : `; it says: ${act.state.say}`}`);
+        return [inWord(act)];
+      });
+    };
+    assert.deepEqual([...new Set(await pressed())], ["saved", "taken", "done"]);
+    await estimate.total("42");
+    console.log(`the page shows: Total ${await estimate.shown()}`);
+    await estimate.rested();
+    breaks = true;
+    console.log("the model answers nothing but errors now");
+    assert.deepEqual([...new Set(await pressed())], ["saved", "taken", "failed: broke"]);
+    console.log(`the page shows: ${await estimate.told()}`);
+  } finally {
+    await estimate.close();
+  }
+  console.log("ok: the open page heard what became of each press, also of the one that failed");
+}
+
+const scenario = { follow: followed, press, once, return: comeBack, restart, denied, "final-retry": finalRetry, "finished-change": finishedChange, runtime }[process.argv[2] ?? ""];
 if (!scenario) {
-  console.error("usage: demo/surface-turns <press|once|return|restart|denied|final-retry|finished-change|runtime>");
+  console.error("usage: demo/surface-turns <press|once|return|restart|denied|final-retry|finished-change|follow|runtime>");
   process.exitCode = 2;
 } else if (!process.env["CHROMIUM_BIN"]) {
   console.error("surface-turns: no headless Chromium shell in PLAYWRIGHT_BROWSERS_PATH");

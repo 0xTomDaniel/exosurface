@@ -7,6 +7,7 @@ import {
   method,
   nullable,
   obj,
+  oneOf,
   opt,
   Server,
   SessionId,
@@ -15,7 +16,7 @@ import {
   union,
 } from "@earendil-works/pi-roam/v1";
 import { toolSwitches } from "@earendil-works/pi-roam/v1/harness";
-import type { CauseId } from "./editor/exo-on-surface.ts";
+import type { CauseId, CauseState, Undelivered } from "./editor/exo-on-surface.ts";
 import { Change, Found, Insert, Look, Reading, Revised, Search } from "./exo-form.ts";
 import { surfacesPlugin } from "./plugin.ts";
 
@@ -53,6 +54,40 @@ export const SurfacePlace = surfacesPlugin.remote("surface-place", {
   methods: {},
 });
 
+const by = union([obj({ kind: lit("person"), person: str(), name: str() }), obj({ kind: lit("exo"), session: SessionId })]);
+const Failure = obj({ failed: oneOf("notStarted", "broke", "undelivered"), say: str() });
+/** What Exo is doing on a surface: `ExoOnSurface` of editor/exo-on-surface.ts, which says what each part means. */
+const Report = obj({
+  working: bool(),
+  paused: bool(),
+  at: nullable(obj({ ref: str(), doing: oneOf("reading", "writing", "resting") })),
+  causes: arr(obj({
+    cause: str<CauseState["cause"]>(),
+    kind: oneOf("edit", "comment", "request", "choice", "press"),
+    author: by,
+    ref: nullable(str()),
+    thread: opt(str()),
+    saved: str(),
+    ended: opt(str()),
+    state: union([oneOf("saved", "taken", "done", "answered", "nothingToAdd", "stopped"), Failure]),
+  })),
+  undelivered: arr(obj({ cause: str<Undelivered["cause"]>(), text: str() })),
+});
+export type Report = Static<typeof Report>;
+/** The report, live, for whoever may read the surface. */
+export const SurfaceReport = surfacesPlugin.remote("exo-on-surface", {
+  version: 1,
+  params: { session: SessionId },
+  hostAddress: () => Server(),
+  admission: obj({}),
+  state: { exo: Report },
+  methods: {},
+});
+
+/** How a round of Exo's was over: it came to its end, a person stopped it, or it broke. */
+export const Over = obj({ round: int(), causes: arr(str<CauseId>()), how: oneOf("ended", "stopped", "broke") });
+export type Over = Static<typeof Over>;
+
 /**
  * What a change of Exo's comes with: its own id, the same when it is sent again, the round it was made in, and the act it
  * answers: the round's first, none when no person's act on the surface began the round.
@@ -72,14 +107,10 @@ export const SurfaceActs = surfacesPlugin.remote("surface-acts", {
   params: { session: SessionId },
   hostAddress: () => Server(),
   admission: obj({}),
-  state: {
-    /** Whether Exo is paused here, for everybody on the surface: no finished change starts a turn of Exo's. */
-    paused: bool(),
-  },
   methods: {
     /**
      * Pauses Exo on the surface, or resumes it, for whoever may edit. What was changed meanwhile is not sent on
-     * resuming. `page` as in `press`.
+     * resuming. `page` as in `press`. Which it is, `SurfaceReport` says.
      */
     pause: method(obj({ page: str({ min: 1, max: 200 }), paused: bool() }), Acted),
     /**
@@ -99,6 +130,10 @@ export const SurfaceActs = surfacesPlugin.remote("surface-acts", {
     change: method(obj({ ...byExo, asked: Change }), Revised),
     /** Keeps the words a round ended with, until Exo answers on the surface. Not `kept`: it could not be saved now, and is to be sent again. */
     ended: method(Ended, obj({ kept: bool() })),
+    /** Exo began a round that answers these acts. Told again it changes nothing. `kept` as above. */
+    began: method(obj({ causes: arr(str<CauseId>()) }), obj({ kept: bool() })),
+    /** That round is over, and so is each of its acts, once: told again it changes nothing. `kept` as above. */
+    over: method(Over, obj({ kept: bool() })),
   },
 });
 

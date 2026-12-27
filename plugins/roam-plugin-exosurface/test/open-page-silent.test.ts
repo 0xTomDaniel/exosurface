@@ -9,6 +9,7 @@ import { SessionAccess } from "@earendil-works/pi-roam/v1/server";
 import { type KindServer, kindServer, within } from "@earendil-works/pi-roam/v1/testing";
 import { SurfacePlace } from "../contract.ts";
 import { SurfaceTextsKind } from "../document-contract.ts";
+import { dispatchesOf } from "../dispatch.ts";
 import { openPagesOf } from "../open-page.ts";
 import { pausesOf } from "../pause.ts";
 import { surfacesPlugin } from "../plugin.ts";
@@ -27,7 +28,7 @@ const sessions = defineFacet((host) => {
 const plugin = defineFacet((host) => {
   servePlace(host, serveSurfaces(host, (self) => {
     const pages = openPagesOf(self);
-    return { pages, live: { ...pages.live, ...pausesOf(self).live, undelivered: turnsOf(self).undelivered } };
+    return { pages, live: { ...pages.live, ...dispatchesOf(self).live, ...pausesOf(self).live, undelivered: turnsOf(self).undelivered } };
   }, (tx, { pages }, page) => pages.stillOpen(tx, page)));
 });
 
