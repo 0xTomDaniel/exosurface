@@ -12,6 +12,7 @@ What has moved here from the working prototype, `prototypes/pi-roam-page` at `48
 | `page.html`: `DRAW`, `drawing` | `editor/drawings.tsx`, on Exo's Table and Chart; steps in lanes are a diagram's Mermaid source | drive 19 | none |
 | comments in the page's script: `threadsOf`, unread counts, which thread opens, unsent words, resolve and reopen, adding and answering | `editor/threads.ts` | `test/threads.test.ts`, drives 06 to 10, 13 and 16 | none |
 | the comments' box, rows, messages and receipt words | `editor/comments.tsx`, joined to the page by `demo/page-comments.tsx` | the same drives, drive 22 | none |
+| the page's colors and its styles for blocks and drawings | `editor/page.css`, for this page and the plugin's own | the pictures in `demo/baseline`, `test/surface-view.test.ts` | none |
 | the comments' 39 style rules | `editor/comments.css` | the pictures in `demo/baseline` | none |
 
 Left on the page, `prototypes/pi-roam-page/page.html`: everything else in its script and its styles. Mermaid other than steps in lanes shows its source: the package has no renderer for it. Of the comments: which block's are open, opening by itself, closing on leaving, marking as read by what is in view.

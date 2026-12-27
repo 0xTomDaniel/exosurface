@@ -344,8 +344,10 @@ export async function openEstimate(colorScheme: "light" | "dark" = "light"): Pro
       received: (count) => wait(`Exo to receive turn ${String(count)}`, async () => {
         while (turns().length < count) await sleep(20);
       }),
-      field: (label) => wait(`the field "${label}"`, () =>
-        opened.browser.evaluate<string>(`((field) => field?.value ?? field?.innerText ?? "")(person.field(${JSON.stringify(label)}))`)),
+      field: (label) => wait(`the field "${label}"`, async () => {
+        await opened.browser.wait(`person.field(${JSON.stringify(label)})`);
+        return opened.browser.evaluate<string>(`((field) => field?.value ?? field?.innerText ?? "")(person.field(${JSON.stringify(label)}))`);
+      }),
       loseReceipts: () => wait("the page to lose receipts", () => opened.browser.evaluate("window.loseReceipts()")),
       losePresses: () => wait("the page to lose its presses", () => opened.browser.evaluate("window.losePresses()")),
       reconnect: () => wait("the page's connection to break", () => opened.browser.evaluate("window.reconnect()")),

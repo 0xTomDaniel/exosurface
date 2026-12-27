@@ -1,30 +1,26 @@
-// The barest view of a session's live document, until the editor (#436) replaces it: each block as the official A2UI renderer
-// draws it, in Exosurface's theme. Every text is bound to its shared words, and typed words go straight into them, in Pi Roam's
-// own editor. What a press sends is decided on the server: the page names the button alone.
-import { A2uiSurface, createComponentImplementation, MarkdownContext } from "@a2ui/react";
-import { renderMarkdown } from "@a2ui/markdown-it";
-import { basicCatalog } from "@a2ui/web_core/catalogs/basic/v1";
-import { Catalog, DynamicStringSchema, MessageProcessor } from "@a2ui/web_core/v1_0";
+// The page of a session's surface in Pi Roam: its live document, drawn by the editor's drawing module (editor/). This file joins
+// the two, and sends what a person presses. What a press sends is decided on the server: the page names the button alone.
 import { BACKGROUND_CONTEXT, type SessionId, uuidv7, withCancel } from "@earendil-works/pi-roam/v1";
-import { ErrorLine, type Held, NotAvailable, TextEditor, slotOf, useAction, useCollabText, useHeld, useHost, useMessages } from "@earendil-works/pi-roam/v1/web";
-import { createContext, useContext, useEffect, useRef, useState, useSyncExternalStore } from "react";
-import { z } from "zod";
-import { bundleCatalogs } from "../roam-page-code/built/view.js";
+import { ErrorLine, type Held, NotAvailable, slotOf, TextEditor, useAction, useCollabText, useHeld, useHost, useMessages } from "@earendil-works/pi-roam/v1/web";
+import { useEffect, useRef, useState, useSyncExternalStore } from "react";
+import { createPortal } from "react-dom";
 import { SurfaceActs } from "./contract.ts";
 import { type Call, type Delivery, openDelivery, type Settled, WaitingActsSlot, type Waits } from "./deliver.ts";
 import { SurfaceDocument, SurfaceWords, Words } from "./document-contract.ts";
+import type { Ref } from "./editor/blocks.ts";
+import { openDrawing, type SurfaceDrawing } from "./editor/surface-drawing.tsx";
+import type { SurfaceBlock } from "./editor/surface-page.ts";
 import { messages } from "./messages.ts";
-import { OwnPage } from "./own-page.tsx";
+import { OwnPage, type OwnPlace } from "./own-page.tsx";
 
 type Doc = Held<typeof SurfaceDocument, ["live"]>;
+type Acts = Held<typeof SurfaceActs>;
 type Block = Extract<Awaited<ReturnType<Doc["plain"]["read"]>>, { ok: true }>["blocks"][number];
 type Typing = Extract<ReturnType<typeof useCollabText>, { kind: "open" }>["session"];
 
-/** What a field's editor needs of the page it is on: whose words, and to be known while its typing is not yet saved. */
-const Fields = createContext<{ readonly session: SessionId; readonly page: string; readonly typing: Set<Typing> } | null>(null);
-
-function Field({ session, page, typing, block, label }: { session: SessionId; page: string; typing: Set<Typing>; block: string; label: string }) {
-  const hold = useHeld(SurfaceWords, { session, ref: block, slot: "value", page }, ["words"]);
+/** The editor of a field of typed words: Pi Roam's own, on the field's shared text. Until that is open the field shows what was `read`. */
+function Field({ session, page, typing, block, label, read }: { session: SessionId; page: string; typing: Set<Typing>; block: Ref; label: string; read: string }) {
+  const hold = useHeld(SurfaceWords, { session, ref: block, slot: "value", page }, []);
   const held = hold.kind === "ready" ? hold.held.plain : undefined;
   const text = useCollabText(Words, held, held);
   const open = text.kind === "open" ? text.session : undefined;
@@ -35,84 +31,21 @@ function Field({ session, page, typing, block, label }: { session: SessionId; pa
       typing.delete(open);
     };
   }, [open, typing]);
-  return text.kind === "open" ? <TextEditor text={text} language="plain" label={label} /> : null;
+  return text.kind === "open" ? <TextEditor text={text} language="plain" label={label} /> : <span>{read}</span>;
 }
 
-/** A field of typed words, as a component of the A2UI catalog. */
-const WordsField = createComponentImplementation(
-  { name: "WordsField", schema: z.object({ block: z.string(), label: DynamicStringSchema }).strict() },
-  ({ props }: { readonly props: { readonly block: string; readonly label?: string | undefined } }) => {
-    const fields = useContext(Fields);
-    const label = props.label ?? "";
-    return (
-      <div className="exo-words">
-        <span>{label}</span>
-        <div data-words={props.block}>{fields && <Field {...fields} block={props.block} label={label} />}</div>
-      </div>
-    );
-  },
-);
-
-const CATALOG = "urn:exosurface:catalog:live:v1";
-const CATALOGS = bundleCatalogs([
-  new Catalog<never>(CATALOG, "1.0", [...basicCatalog.components.values(), WordsField] as never[], [...basicCatalog.functions.values()], basicCatalog.themeSchema),
-]);
-
-const path = (ref: string) => `/${ref}`;
-/** Component ids are identifiers, which a ref with a "-" or a digit first is not. No two refs share one. */
-const idOf = (ref: string, part: "block" | "label" = "block") => `${part}_${ref.replaceAll("_", "__").replaceAll("-", "_d")}`;
-/** A block's main words as they are drawn: a heading's with the marks that make it one. */
-const shown = ({ type, value }: Block, words: string) =>
-  type === "text" && value["as"] === "heading" ? `${"#".repeat(Number(value["level"]))} ${words}` : words;
-
-/** The blocks as A2UI components. A kind that this view does not draw shows its main words. */
-function components(blocks: readonly Block[]): object[] {
-  const under = (parent: string | null) => blocks.filter((block) => block.parent === parent).map(({ ref }) => idOf(ref));
-  const drawn = blocks.flatMap(({ ref, type, value, slots }): object[] => {
-    const id = idOf(ref);
-    const words = { "@path": path(ref) };
-    if (type === "button")
-      return [
-        { id, component: "Button", child: idOf(ref, "label"), variant: value["look"], action: { event: { name: "press", context: { block: ref } } } },
-        { id: idOf(ref, "label"), component: "Text", text: words },
-      ];
-    if (type === "input" && value["holds"] === "words") return [{ id, component: "WordsField", block: ref, label: words }];
-    const children = under(ref);
-    const own = slots.includes("") ? [{ id: children.length === 0 ? id : idOf(ref, "label"), component: "Text", text: words }] : [];
-    if (children.length === 0 && own.length > 0) return own;
-    return [...own, { id, component: "Column", children: [...own.map(({ id }) => id), ...children] }];
-  });
-  return [{ id: "root", component: "Column", children: under(null) }, ...drawn];
-}
-
-/** Follows one block's main words and says each new state of them. */
-function Follow({ session, page, block, onWords }: { session: SessionId; page: string; block: Block; onWords: (block: Block, words: string) => void }) {
-  const hold = useHeld(SurfaceWords, { session, ref: block.ref, slot: "", page }, ["words"]);
-  const held = hold.kind === "ready" ? hold.held.plain : undefined;
-  const text = useCollabText(Words, held, undefined);
-  const open = text.kind === "open" ? text.session : undefined;
-  useEffect(() => {
-    if (open === undefined) return;
-    const say = () => {
-      onWords(block, open.text.toString());
-    };
-    say();
-    return open.follow(say);
-  }, [open, block, onWords]);
-  return null;
-}
-
-type Acts = Held<typeof SurfaceActs>;
 type PressCalls = Readonly<{ press: Call<Readonly<{ cause: string; ref: string }>, Awaited<ReturnType<Acts["plain"]["press"]>>> }>;
 const NOTHING: readonly Waits[] = [];
 
-/** Sends the page's presses, and first what `older` pages left, while the page shows the surface. */
-function useDelivery(session: SessionId, page: string, older: readonly string[], acts: Acts, typing: ReadonlySet<Typing>) {
+/** Sends the page's presses, and first what the pages before it left. None before the page's claim is answered. */
+function useDelivery(session: SessionId, { page, lost }: OwnPlace, acts: Acts, typing: ReadonlySet<Typing>) {
   const host = useHost();
   const { plain } = acts;
-  const [first] = useState(older);
   const [delivery, setDelivery] = useState<Delivery<PressCalls>>();
+  // As one word: the same pages in a new list are no reason to open it again.
+  const older = lost && JSON.stringify(lost);
   useEffect(() => {
+    if (older === undefined) return;
     const { context, cancel } = withCancel(BACKGROUND_CONTEXT);
     const press: PressCalls["press"] = {
       ready: async (act) => {
@@ -123,101 +56,125 @@ function useDelivery(session: SessionId, page: string, older: readonly string[],
       // An older page's act too goes as this page's.
       send: (act, ctx) => plain.press({ ...act, page }, ctx),
     };
-    setDelivery(openDelivery<PressCalls>({ page, older: first, recordOf: (one) => slotOf(host, WaitingActsSlot, `${session}:${one}`), calls: { press } }, context));
-    return () => { cancel(new Error("the surface is no longer shown")); };
-  }, [host, session, page, first, plain, typing]);
+    setDelivery(openDelivery<PressCalls>({ page, older: JSON.parse(older) as string[], recordOf: (one) => slotOf(host, WaitingActsSlot, `${session}:${one}`), calls: { press } }, context));
+    return () => {
+      setDelivery(undefined);
+      cancel(new Error("the surface is no longer this page's"));
+    };
+  }, [host, session, page, older, plain, typing]);
   const waiting = useSyncExternalStore(delivery?.subscribe ?? (() => () => undefined), delivery?.waiting ?? (() => NOTHING));
   return { delivery, waiting };
 }
 
 export function SurfaceOf({ session }: { readonly session: SessionId }) {
-  return (
-    <OwnPage session={session}>
-      {({ page, open, lost }) => {
-        if (open === false) return <NotAvailable />;
-        // Of its own for each claim: the delivery of the page before ends before this one's takes over what it left.
-        return lost && <Opened key={page} session={session} page={page} older={lost} />;
-      }}
-    </OwnPage>
-  );
+  return <OwnPage session={session}>{(place) => (place.open === false ? <NotAvailable /> : <Opened session={session} place={place} />)}</OwnPage>;
 }
 
-function Opened({ session, page, older }: { readonly session: SessionId; readonly page: string; readonly older: readonly string[] }) {
+function Opened({ session, place }: { readonly session: SessionId; readonly place: OwnPlace }) {
   const document = useHeld(SurfaceDocument, { session }, ["live"]);
   const acts = useHeld(SurfaceActs, { session }, []);
   for (const hold of [document, acts]) {
     if (hold.kind === "unavailable") return <NotAvailable />;
     if (hold.kind === "failed") return <ErrorLine text={hold.error} />;
   }
-  return document.kind === "ready" && acts.kind === "ready" ? <Page session={session} page={page} older={older} document={document.held} acts={acts.held} /> : null;
+  return document.kind === "ready" && acts.kind === "ready" ? <Page session={session} place={place} document={document.held} acts={acts.held} /> : null;
 }
 
-function Page({ session, page, older, document, acts }: { readonly session: SessionId; readonly page: string; readonly older: readonly string[]; readonly document: Doc; readonly acts: Acts }) {
+/** A component's calls for an effect: they are a new object whenever one starts or ends, which must not run the effect again. */
+function useLatest<T>(now: T) {
+  const latest = useRef(now);
+  useEffect(() => {
+    latest.current = now;
+  }, [now]);
+  return latest;
+}
+
+/** The page as last read. */
+interface Read {
+  readonly revision: number;
+  readonly blocks: readonly Block[];
+}
+/** Draws what was read, on the element it gives for the page's own ref. */
+function useDrawing(pressed: (button: Ref) => void) {
+  const [box, setBox] = useState<HTMLDivElement | null>(null);
+  const [fields, setFields] = useState<ReadonlyMap<Ref, HTMLElement>>(new Map());
+  const [read, setRead] = useState<Read>({ revision: 0, blocks: [] });
+  const [drawing, setDrawing] = useState<SurfaceDrawing>();
+  const press = useLatest(pressed);
+  const now = useRef(new Map<Ref, Block>());
+  useEffect(() => {
+    if (box === null) return;
+    let opened: SurfaceDrawing | undefined;
+    let left = false;
+    // The drawing has a React root of its own, which draws at once: not while this one is at work.
+    queueMicrotask(() => {
+      if (left) return;
+      opened = openDrawing({
+        box,
+        words: (ref, slot) => now.current.get(ref)?.words[slot] ?? "",
+        framed: () => undefined,
+        picked: () => undefined,
+        pressed: (button) => { press.current(button); },
+        field: (ref, place) => {
+          setFields((had) => new Map([...had].filter(([one]) => one !== ref).concat(place ? [[ref, place]] : [])));
+        },
+      });
+      opened.allow(false);
+      setDrawing(opened);
+    });
+    return () => {
+      left = true;
+      opened?.close();
+    };
+  }, [box, press]);
+  useEffect(() => {
+    if (drawing === undefined || read.revision === 0) return;
+    now.current = new Map(read.blocks.map((block) => [block.ref, block]));
+    const blocks = read.blocks.map((block) => ({ ...block, text: block.slots.includes("") }));
+    queueMicrotask(() => {
+      // Cast: the server lets no block in that does not fit its kind.
+      drawing.show(blocks as unknown as readonly SurfaceBlock[]);
+    });
+  }, [drawing, read]);
+  const [show] = useState(() => (next: Read) => { setRead((last) => (last.revision > next.revision ? last : next)); });
+  return { setBox, fields, show, read };
+}
+
+function Page({ session, place, document, acts }: { readonly session: SessionId; readonly place: OwnPlace; readonly document: Doc; readonly acts: Acts }) {
   const { t } = useMessages(messages);
   const { revision, problem } = document.data.live;
   const reading = useAction(document);
   const pressing = useAction(acts);
-  const [blocks, setBlocks] = useState<{ readonly revision: number; readonly all: readonly Block[] }>({ revision: 0, all: [] });
   const [said, setSaid] = useState<string>();
   const [typing] = useState(() => new Set<Typing>());
-  const { delivery, waiting } = useDelivery(session, page, older, acts, typing);
-  const press = useRef<(ref: string) => void>(() => undefined);
-  const [pages] = useState(() => {
-    const made = new MessageProcessor(CATALOGS, ({ context }) => {
-      press.current(String(context["block"]));
-    });
-    made.processMessages([{ version: "1.0", createSurface: { surfaceId: session, catalogId: CATALOG } }]);
-    return made;
-  });
-  const surface = pages.getSurfaces().get(session);
-  const [onWords] = useState(() => (block: Block, words: string) => {
-    surface?.dataModel.set(path(block.ref), shown(block, words));
+  const { delivery, waiting } = useDelivery(session, place, acts, typing);
+  const { setBox, fields, show, read } = useDrawing((ref) => {
+    const cause = uuidv7();
+    if (delivery !== undefined) void pressing.run(async () => { setSaid(whyNot(await delivery.deliver("press", cause, { cause, ref }))); });
   });
   const { plain } = document;
-  // Its calls in a ref: the action is a new object at each start and end of a call, which must not start another read.
-  const calls = useRef(reading);
+  const reader = useLatest(reading);
   useEffect(() => {
-    calls.current = reading;
-  }, [reading]);
-  useEffect(() => {
-    void calls.current.overlap(async (ctx) => {
+    void reader.current.overlap(async (ctx) => {
       const now = await plain.read(ctx);
-      if (now.ok) setBlocks((last) => (last.revision > now.revision ? last : { revision: now.revision, all: now.blocks }));
+      if (now.ok) show(now);
     });
-  }, [revision, plain]);
-  useEffect(() => {
-    if (surface === undefined || blocks.revision === 0) return;
-    for (const { ref } of blocks.all) if (!surface.dataModel.hasPath(path(ref))) surface.dataModel.set(path(ref), "");
-    pages.processMessages([{ version: "1.0", updateComponents: { surfaceId: session, components: components(blocks.all) as never[] } }]);
-  }, [pages, surface, session, blocks]);
-  useEffect(() => {
-    press.current = (ref) => {
-      const cause = uuidv7();
-      if (delivery !== undefined) void pressing.run(async () => { setSaid(whyNot(await delivery.deliver("press", cause, { cause, ref }))); });
-    };
-  }, [pressing, delivery]);
+  }, [revision, plain, reader, show]);
   // How the acts of older pages end is told as if they were made here.
-  const presses = useRef(pressing);
+  const telling = useLatest(pressing);
   useEffect(() => {
     if (delivery === undefined || delivery.waiting().length === 0) return;
-    void presses.current.overlap(async () => { setSaid([...(await delivery.allSettled()).values()].map(whyNot).find((why) => why !== undefined)); });
-  }, [delivery]);
+    void telling.current.overlap(async () => { setSaid([...(await delivery.allSettled()).values()].map(whyNot).find((why) => why !== undefined)); });
+  }, [delivery, telling]);
   const wrong = problem ?? reading.error ?? pressing.error ?? said ?? (waiting.some(({ kept }) => !kept) ? t("notKept") : undefined);
   return (
-    <div className="exo-canvas" inert={waiting.length > 0}>
+    <div className="exo-editor" data-revision={read.revision} inert={delivery === undefined || waiting.length > 0}>
       {wrong !== undefined && <ErrorLine text={wrong} />}
-      {blocks.all.filter(({ slots }) => slots.includes("")).map((block) => (
-        <Follow key={block.ref} session={session} page={page} block={block} onWords={onWords} />
-      ))}
-      {surface && blocks.revision > 0 && (
-        <section data-surface={session} className="exo-generated">
-          <Fields.Provider value={{ session, page, typing }}>
-            <MarkdownContext.Provider value={renderMarkdown}>
-              <A2uiSurface surface={surface} />
-            </MarkdownContext.Provider>
-          </Fields.Provider>
-        </section>
-      )}
+      <div ref={setBox} className="sheet" />
+      {[...fields].map(([ref, field]) => {
+        const words = read.blocks.find((block) => block.ref === ref)?.words;
+        return createPortal(<Field session={session} page={place.page} typing={typing} block={ref} label={words?.[""] ?? ""} read={words?.["value"] ?? ""} />, field, ref);
+      })}
     </div>
   );
 }

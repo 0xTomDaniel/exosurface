@@ -99,6 +99,7 @@
         "demo/steady-chromium.ts",
         "demo/long-table.ts",
         "demo/live-document.ts",
+        "demo/surface.ts",
         "editor/blocks.ts",
         "editor/exo-on-surface.ts",
         "editor/surface-editor.ts",
