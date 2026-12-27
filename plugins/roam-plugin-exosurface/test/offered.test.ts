@@ -11,7 +11,7 @@ import { PLUGIN_FOLDER } from "../demo/plugin-folder.ts";
 import { scriptedModel } from "../demo/scripted-model.ts";
 import type { BlockBody } from "../editor/blocks.ts";
 import { insert } from "./every-kind.ts";
-import { clientOf, exoOf } from "./support.ts";
+import { clientOf, exoOf, opened } from "./support.ts";
 
 type Input = Extract<BlockBody, { type: "input" }>["value"];
 /** Each input, what is typed in it where it holds words, and what Exo gets of it: as data, and in the press's line. */
@@ -58,8 +58,10 @@ void it("offers each kind of input as saved, and nothing of one that is removed 
         button("in-example", ["number"], "example"),
       );
       assert.ok(drawn.ok, JSON.stringify(drawn));
-      const acts = await (await server.client(tom, context)).get(SurfaceActs, { session }, context);
-      const press = (ref: string) => acts.press({ cause: `press-${ref}`, ref }, context);
+      const host = await server.client(tom, context);
+      await opened(host, session, "a page");
+      const acts = await host.get(SurfaceActs, { session }, context);
+      const press = (ref: string) => acts.press({ cause: `press-${ref}`, ref, page: "a page" }, context);
 
       for (const ref of ["removed", "gone"]) {
         const told = await exo.act({ do: "remove", ref });

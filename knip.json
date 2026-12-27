@@ -96,12 +96,16 @@
         "web.tsx",
         "worker.ts",
         "demo/surface-turns.ts",
+        "demo/live-document.ts",
         "editor/blocks.ts",
         "editor/exo-on-surface.ts",
         "editor/surface-editor.ts",
         "test/**/*.test.ts",
         "test/react-screen/{server.ts,web.tsx}",
-        "test/a2ui-screen/web.tsx"
+        "test/a2ui-screen/web.tsx",
+        "test/beside/server.ts",
+        "test/page/web.tsx",
+        "test/crash-child.ts"
       ],
       "project": [
         "**/*.ts",
