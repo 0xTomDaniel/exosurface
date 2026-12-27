@@ -238,9 +238,6 @@ export function dispatchesOf(self: RowStore) {
     began: async (tx: Tx, session: SessionId, causes: readonly CauseId[]): Promise<void> => {
       const acts = await openOf(tx, session, causes);
       const before = await listed(tx, session);
-      // A session has one turn at a time: one that began before this and never told its end is over.
-      const left = before.filter(({ begun, endedAt, cause }) => begun && endedAt === undefined && !causes.includes(cause));
-      if (left.length > 0) await end(tx, session, left, () => "broke");
       // Exo looks at the whole surface again: whoever's changes it did not get to before are in this look.
       const look = Math.max(0, ...acts.filter(({ kind }) => kind === "edit").map(({ place }) => place));
       for (const row of before) if (isCleared(row) && row.kind === "edit" && row.place < look) unlist(tx, row);
@@ -254,6 +251,10 @@ export function dispatchesOf(self: RowStore) {
     over: async (tx: Tx, session: SessionId, { causes, how }: Pick<Over, "causes" | "how">, answerTo: (act: Dispatch) => Promise<"reply" | "words" | undefined>): Promise<void> => {
       const acts = await openOf(tx, session, causes);
       if (acts.length === 0) return;
+      // Pi Roam runs the acts in their order, and the ends of turns that answered are told in it: an accepted act before this one is over, whatever was heard of it.
+      const first = how === "ended" ? Math.min(...acts.map(({ place }) => place)) : 0;
+      const left = (await listed(tx, session)).filter(({ waiting, endedAt, cause, place }) => !waiting && endedAt === undefined && place < first && !causes.includes(cause));
+      if (left.length > 0) await end(tx, session, left, () => "broke");
       const rest = how !== "ended" ? how : acts.some(({ changed }) => changed) ? "done" : "nothingToAdd";
       const ends = new Map<CauseId, End>();
       for (const act of acts) {
