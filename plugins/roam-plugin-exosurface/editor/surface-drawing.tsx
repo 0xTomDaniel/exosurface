@@ -87,6 +87,10 @@ interface Inside {
   readonly field: DrawingOptions["field"];
   readonly diagram: DrawingOptions["diagram"];
   readonly mayChange: boolean;
+  /** Takes in the frame of a line inside a kind of Exo's, until what it gives back is called. */
+  readonly hold: (ref: Ref, frame: Frame) => () => void;
+  /** Makes such a frame show its line. */
+  readonly settle: (frame: Frame) => void;
 }
 const Drawing = createContext<Inside | null>(null);
 /** The frame whose line a view fills; null inside a drawing, where nothing has a frame. */
@@ -148,6 +152,30 @@ function Block({ id, children }: { readonly id: string; readonly children: React
 }
 /** Inside a kind today's page has no look for, where all is Exo's own. */
 const InExos = createContext(false);
+/** Inside a group that is an example: nothing there is real, or can be set. */
+const InExample = createContext(false);
+/** A line inside a drawing: the frame and the controls it has outside one. Its words are not typed in there. */
+function InnerLine({ id, children }: { readonly id: string; readonly children: ReactNode }) {
+  const { hold, settle } = useDrawing();
+  const place = useRef<HTMLDivElement>(null);
+  const ref = refOf(id) ?? "";
+  const [frame] = useState(() => newFrame(ref));
+  useLayoutEffect(() => {
+    place.current?.append(frame);
+    return hold(ref, frame);
+  }, [ref, frame, hold]);
+  // Its view has said by now what it shows.
+  useLayoutEffect(() => { settle(frame); });
+  return <div ref={place}><Filled.Provider value={frame}>{children}</Filled.Provider></div>;
+}
+/** A view whose block can be set in its line, also where the block has no frame of its own; `Sample` in an example. */
+function settable<Props>(View: (held: ViewProps<Props>) => ReactNode, Sample: (held: ViewProps<Props>) => ReactNode): (held: ViewProps<Props>) => ReactNode {
+  return function Settable(held) {
+    const [filled, example] = [useContext(Filled), useContext(InExample)];
+    if (filled) return <View {...held} />;
+    return example ? <Sample {...held} /> : <InnerLine id={held.id}><View {...held} /></InnerLine>;
+  };
+}
 /** A kind today's page has no look for: Exo's or A2UI's own view, in Exo's theme, which shows its words too. */
 function Other({ type, children }: { readonly type: string; readonly children: ReactNode }) {
   useLine({ type: "own" });
@@ -190,6 +218,11 @@ function RowView(held: Held) {
   return holds === null ? <div className="panes">{ids.map((id) => held.buildChild(id))}</div> : <Blocks {...held} />;
 }
 function ColumnView(held: Held) {
+  const example = extended(held.metadata, "exosurface_example") === true;
+  const column = <PlainColumn {...held} />;
+  return example ? <InExample.Provider value={true}>{column}</InExample.Provider> : column;
+}
+function PlainColumn(held: Held) {
   const holds = useContext(Holds);
   const filled = useContext(Filled);
   const chosen = useContext(Chosen);
@@ -199,6 +232,8 @@ function ColumnView(held: Held) {
   if (holds !== null) return <Blocks {...held} />;
   if (filled) return <Drawn {...held} />;
   if (chosen?.choice.options.some(({ value }) => value === refOf(id))) return <Option {...held} />;
+  // A choice looks the same wherever it stands.
+  if (ids[0] === idOf(refOf(id) ?? "", "pick")) return <InExos.Provider value={false}><Drawn {...held} /></InExos.Provider>;
   if (inExos) return <div className="stack">{ids.map((one) => held.buildChild(one))}</div>;
   return <Pane {...held} />;
 }
@@ -247,6 +282,7 @@ function Pane(held: Held) {
 function Option(held: Held) {
   const { picked, mayChange } = useDrawing();
   const chosen = useContext(Chosen);
+  const example = useContext(InExample);
   const ids = useChildren(held);
   const own = refOf(held.id) ?? "";
   if (chosen === null) return null;
@@ -257,9 +293,9 @@ function Option(held: Held) {
     <div className={`pane${on ? " sel" : choice.picked.length > 0 ? " unsel" : ""}`}>
       <h4>{label}</h4>
       <Chosen.Provider value={null}>{ids.map((id) => held.buildChild(id))}</Chosen.Provider>
-      <button type="button" className={`pick${on ? " main" : ""}`} aria-label={`${on ? "Picked: " : "Pick: "}${label}`} aria-pressed={on} disabled={!mayChange} onClick={() => { picked(ref, own); }}>
+      {!example && <button type="button" className={`pick${on ? " main" : ""}`} aria-label={`${on ? "Picked: " : "Pick: "}${label}`} aria-pressed={on} disabled={!mayChange} onClick={() => { picked(ref, own); }}>
         {on ? "Picked" : "Pick this"}
-      </button>
+      </button>}
     </div>
   );
 }
@@ -270,7 +306,7 @@ function ChoicePickerView({ props: { label = "", options, value } }: ViewProps<{
   useLayoutEffect(() => {
     choosing(JSON.parse(choice) as Choice);
   }, [choosing, choice]);
-  return null;
+  return useContext(Filled) || label === "" ? null : <h4>{label}</h4>;
 }
 
 function TextView({ props: { text = "", variant }, id, metadata }: ViewProps<{ readonly text?: string; readonly variant?: string }>) {
@@ -304,31 +340,48 @@ function DividerView() {
   useLine({ type: "divider", words: "" });
   return useContext(Filled) ? null : <div className="fold1" />;
 }
-function CheckBoxView({ props: { label = "", value = false } }: ViewProps<{ readonly label?: string; readonly value?: boolean }>) {
+type CheckBoxHeld = ViewProps<{ readonly label?: string; readonly value?: boolean }>;
+function CheckBoxView({ props: { label = "", value = false } }: CheckBoxHeld) {
   useLine({ type: "todo", words: label, done: value });
-  return useContext(Filled) ? null : <div>{`${value ? "☑" : "☐"} ${label}`}</div>;
+  return null;
 }
+const SampleCheckBox = ({ props: { label = "", value = false } }: CheckBoxHeld) => <div>{`${value ? "✓ " : ""}${label}`}</div>;
 /** The place of a field's editor. */
-function TypedField({ of, label, field }: { readonly of: Ref; readonly label: string; readonly field: NonNullable<DrawingOptions["field"]> }) {
+function TypedField({ of, field }: { readonly of: Ref; readonly field: NonNullable<DrawingOptions["field"]> }) {
   const place = useRef<HTMLDivElement>(null);
   useLayoutEffect(() => {
     field(of, place.current);
     return () => { field(of, null); };
   }, [of, field]);
-  // On a line of its own the line says the label.
-  const inLine = useContext(Filled) !== null;
-  return <div className="exo-canvas exo-words">{!inLine && <span>{label}</span>}<div data-words={of} ref={place} /></div>;
+  return <div className="exo-canvas exo-words"><div data-words={of} ref={place} /></div>;
 }
-function TextFieldView({ props: { label = "", value = "" }, id, metadata, exo }: ViewProps<{ readonly label?: string; readonly value?: string }>) {
-  const number = extended(metadata, "exosurface_number") as { readonly unit: string; readonly as?: string } | undefined;
-  const time = extended(metadata, "exosurface_time") === true;
-  useLine({ type: number ? "amount" : time ? "time" : "view", words: label, ...(number ? { amount: { value: Number(value), ...number } } : { when: value }) });
-  if (useContext(Filled) && (number || time)) return null;
+type FieldHeld = ViewProps<{ readonly label?: string; readonly value?: string | number }>;
+const numberOf = ({ metadata }: FieldHeld) => extended(metadata, "exosurface_number") as { readonly unit: string; readonly as?: string } | undefined;
+const isTime = ({ metadata }: FieldHeld) => extended(metadata, "exosurface_time") === true;
+/** A value that is only to be read. */
+function ReadValue(held: FieldHeld) {
+  const { props: { label = "", value = "" } } = held;
+  const number = numberOf(held);
+  const shown = number && value !== "" ? money({ value: Number(value), ...number }) : String(value);
+  return <div className="read"><span className="note">{label}</span> <span>{shown}</span></div>;
+}
+function ValueView(held: FieldHeld) {
+  const { props: { label = "", value = "" } } = held;
+  const number = numberOf(held);
+  useLine({ words: label, ...(number ? { type: "amount", amount: { value: Number(value), ...number } } : { type: "time", when: String(value) }) });
+  return null;
+}
+const SettableValue = settable(ValueView, ReadValue);
+function WordsView(held: FieldHeld) {
+  const { props: { label = "", value = "" }, id, exo } = held;
+  useLine({ type: "view", words: label });
   const { field } = useDrawing();
   const ref = refOf(id);
-  if (field && ref !== undefined && !number && !time) return <TypedField of={ref} label={label} field={field} />;
-  return exo ? <div className="exo-canvas">{exo}</div> : <div>{`${label} ${value}`}</div>;
+  if (useContext(Filled) === null) return <ReadValue {...held} />; // Typed in only on a line of its own.
+  if (field && ref !== undefined) return <TypedField of={ref} field={field} />;
+  return exo ? <div className="exo-canvas">{exo}</div> : <div>{`${label} ${String(value)}`}</div>;
 }
+const TextFieldView = (held: FieldHeld) => (numberOf(held) || isTime(held) ? <SettableValue {...held} /> : <WordsView {...held} />);
 function ChartView({ props, exo }: ViewProps<ChartProps>) {
   return props.kind === "line" ? <div className="exo-canvas">{exo}</div> : <Bars {...props} />;
 }
@@ -340,7 +393,7 @@ const CATALOG = exoCatalog({
   List: todays(ListView),
   Callout: todays(CalloutView),
   Divider: todays(DividerView),
-  CheckBox: todays(CheckBoxView),
+  CheckBox: settable(CheckBoxView, SampleCheckBox),
   TextField: TextFieldView,
   ChoicePicker: todays(ChoicePickerView),
   Table: todays(({ props }: ViewProps<TableProps>) => <TableView {...props} />),
@@ -553,10 +606,36 @@ export function openDrawing({ box, words, framed, picked, pressed, field, diagra
   const root = createRoot(document.createElement("div"));
   let mayChange = true;
   let mayType: (ref: Ref) => boolean = () => true;
+  /** The frames of the lines inside drawings: React holds their places. */
+  const inner = new Set<Frame>();
+  const settle = (frame: Frame) => {
+    fill(frame);
+    if (!frame.p) return;
+    const { t, ck, when, val } = frame.p;
+    const typed = !inner.has(frame) && mayType(frame.dataset["id"] ?? "");
+    if (typed === frame.locked) {
+      t.contentEditable = typed ? "plaintext-only" : "false";
+      t.ariaReadOnly = String(!typed);
+    }
+    frame.locked = !typed;
+    if (ck.disabled === mayChange) ck.disabled = when.readOnly = val.readOnly = !mayChange;
+    if (inner.has(frame)) scale([frame]);
+  };
+  const settleAll = () => {
+    for (const frame of [...frames.values(), ...inner]) settle(frame);
+  };
+  const hold: Inside["hold"] = (ref, frame) => {
+    inner.add(frame);
+    framed(ref, frame);
+    return () => {
+      inner.delete(frame);
+      frame.remove();
+    };
+  };
   const render = () => {
     flushSync(() => {
       root.render(
-        <Drawing.Provider value={{ frameOf, picked, field, diagram, mayChange }}>
+        <Drawing.Provider value={{ frameOf, picked, field, diagram, mayChange, hold, settle }}>
           <MarkdownContext.Provider value={renderMarkdown}>
             <A2uiSurface surface={surface} />
           </MarkdownContext.Provider>
@@ -565,18 +644,6 @@ export function openDrawing({ box, words, framed, picked, pressed, field, diagra
     });
   };
   render();
-  const settle = (frame: Frame) => {
-    fill(frame);
-    if (!frame.p) return;
-    const { t, ck, when, val } = frame.p;
-    const typed = mayType(frame.dataset["id"] ?? "");
-    if (typed === frame.locked) {
-      t.contentEditable = typed ? "plaintext-only" : "false";
-      t.ariaReadOnly = String(!typed);
-    }
-    frame.locked = !typed;
-    if (ck.disabled === mayChange) ck.disabled = when.readOnly = val.readOnly = !mayChange;
-  };
 
   /** Puts every frame where A2UI's surface says, and takes away those of blocks it no longer has. */
   function arrange(): void {
@@ -614,7 +681,7 @@ export function openDrawing({ box, words, framed, picked, pressed, field, diagra
       const next = pageOf(blocks, words);
       draw(changesOf(page, next, SURFACE));
       page = next;
-      for (const frame of frames.values()) settle(frame);
+      settleAll();
       arrange();
     },
     reworded(ref, slot) {
@@ -629,6 +696,7 @@ export function openDrawing({ box, words, framed, picked, pressed, field, diagra
       draw([{ version: "1.0", updateDataModel: { surfaceId: SURFACE, path, value } }]);
       const frame = frames.get(ref);
       if (frame) settle(frame);
+      for (const one of inner) if (one.dataset["id"] === ref) settle(one);
     },
     allow({ line, values }) {
       mayType = line;
@@ -636,7 +704,7 @@ export function openDrawing({ box, words, framed, picked, pressed, field, diagra
         mayChange = values;
         render();
       }
-      for (const frame of frames.values()) settle(frame);
+      settleAll();
     },
     close() {
       // Its host may be drawing now, and React takes no root down then.
