@@ -3,6 +3,7 @@
 // or with the right to change the surface taken from the person, then from Exo (`denied`);
 // or an answer outside the surface and its one correction (`final-retry`);
 // or a time changed and finished, which Exo answers unasked (`finished-change`);
+// or a line changed and finished, with all Exo is told of it and nothing of that on the page (`told-once`, told-once.ts);
 // or a press in one section, from which Exo looks up another (`sections`, sections.ts);
 // or a quantity changed and left, and a note typed while Exo works on the same page (`together`);
 // or two comments and a request, with the threads and the surface after them (`comment`);
@@ -20,6 +21,7 @@ import { BREAKDOWN, NOTE, openTogether } from "./together.ts";
 import { onSurface, outside, told, watchWords } from "./outside.ts";
 import { wordsOf } from "./scripted-model.ts";
 import { sections } from "./sections.ts";
+import { toldOnce } from "./told-once.ts";
 import { workerKilled } from "./worker-killed.ts";
 
 async function press(): Promise<void> {
@@ -291,7 +293,7 @@ async function finishedChange(): Promise<void> {
     console.log(`turns Exo received: ${String(looks.length)}`);
     for (const words of looks) console.log(words);
     assert.equal(looks.length, 1, "one finished change is one turn");
-    assert.deepEqual(changesIn(looks[0] ?? "").map(({ ref, before, now }) => [ref, before.words["value"], now.words["value"]]), [["museum", "10:00", "11:30"]]);
+    assert.deepEqual(changesIn(looks[0] ?? "").map(({ ref, before, now }) => [ref, before?.words["value"], now.words["value"]]), [["museum", "10:00", "11:30"]]);
     const same = await limited("the mark on the open page", () => browser.evaluate("window.sameDocument"), page.page);
     assert.equal(same, true, "the page was not reloaded");
     console.log(`the same open page shows, without a reload: ${lines.join(" | ")}`);
@@ -391,9 +393,9 @@ async function together(): Promise<void> {
   console.log("ok: a quantity saved by itself, and a whole note with its caret beside Exo's breakdown on the same open page");
 }
 
-const scenario = { press, once, return: comeBack, restart, denied, "final-retry": finalRetry, "finished-change": finishedChange, sections, together, comment, follow: followed, "worker-killed": workerKilled, runtime }[process.argv[2] ?? ""];
+const scenario = { press, once, return: comeBack, restart, denied, "final-retry": finalRetry, "finished-change": finishedChange, "told-once": toldOnce, sections, together, comment, follow: followed, "worker-killed": workerKilled, runtime }[process.argv[2] ?? ""];
 if (!scenario) {
-  console.error("usage: demo/surface-turns <press|once|return|restart|denied|final-retry|finished-change|sections|together|comment|follow|worker-killed|runtime>");
+  console.error("usage: demo/surface-turns <press|once|return|restart|denied|final-retry|finished-change|told-once|sections|together|comment|follow|worker-killed|runtime>");
   process.exitCode = 2;
 } else if (!process.env["CHROMIUM_BIN"]) {
   console.error("surface-turns: no headless Chromium shell in PLAYWRIGHT_BROWSERS_PATH");
