@@ -1,49 +1,14 @@
 // A page that opens a surface and follows it, on Pi Roam's offline test server: what it holds is what a fresh read gives.
 import assert from "node:assert/strict";
 import { it } from "node:test";
-import { BACKGROUND_CONTEXT as context, until, withAbortSignal } from "@earendil-works/pi-roam/v1";
-import { within } from "@earendil-works/pi-roam/v1/testing";
-import { SurfaceCopy } from "../editor/surface-copy.ts";
+import { BACKGROUND_CONTEXT as context, withAbortSignal } from "@earendil-works/pi-roam/v1";
 import { insert, plain } from "./every-kind.ts";
+import { Page } from "./follower.ts";
 import { damage } from "./stored.ts";
 import { clientOf, exoOf, newSurface, personAt, startServer } from "./support.ts";
 
 type Client = Awaited<ReturnType<typeof clientOf>>;
 const line = (ref: string, words: string, before: string | null = null) => insert(ref, plain, { "": words }, null, before);
-
-/** A page that holds only what `live` and `changes` gave it, in the editor's own copy. */
-class Page {
-  readonly copy: SurfaceCopy;
-  spared = 0;
-  readonly client: Client;
-  /** The lines whose text it has open: that text gives their words. */
-  readonly open: ReadonlySet<string>;
-  constructor(client: Client, open: Iterable<string>, copy = new SurfaceCopy()) {
-    this.client = client;
-    this.open = new Set(open);
-    this.copy = copy;
-  }
-  /** Looks once, at `revision` or later. */
-  async wake(revision: number): Promise<void> {
-    await until(this.client.live, (live) => live.revision >= revision, within("the revision on the page", context));
-    const since = this.copy.missing(this.client.live.value);
-    if (since === undefined) {
-      this.spared += 1;
-      return;
-    }
-    this.copy.take(await this.client.changes(since), since);
-    const words = new Map(await Promise.all([...this.open].filter((ref) => this.copy.block(ref)).map(async (ref) => [ref, await (await this.client.text(ref)).words()] as const)));
-    for (const [ref, now] of words) this.copy.open(ref, () => now);
-  }
-  /** Closes one line's text: from then on its words are what is read. */
-  close(ref: string): Page {
-    this.copy.close(ref);
-    return new Page(this.client, [...this.open].filter((one) => one !== ref), this.copy);
-  }
-  async shown() {
-    return Promise.all(this.copy.blocks.map(async ({ ref, type, value }) => ({ ref, type, value, words: { "": this.open.has(ref) ? await (await this.client.text(ref)).words() : this.copy.words(ref, "") } })));
-  }
-}
 
 void it("rule: a page that follows only with live and changes, asleep for part of a random run, ends as a fresh read, and its words are the texts' own", async () => {
   const seed = Math.floor(Math.random() * 2 ** 31);

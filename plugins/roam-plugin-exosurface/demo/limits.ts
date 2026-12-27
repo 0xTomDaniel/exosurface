@@ -9,7 +9,7 @@ const WAIT_MS = 120_000;
 const CLOSE_MS = 30_000;
 
 /** What `work` gives; past the limit an error that names `what`, and what the page logged when there is one. */
-export async function limited<T>(what: string, work: () => Promise<T>, page?: OpenedPage, ms = WAIT_MS): Promise<T> {
+export async function limited<T>(what: string, work: () => Promise<T>, page?: Pick<OpenedPage, "browser">, ms = WAIT_MS): Promise<T> {
   let timer: NodeJS.Timeout | undefined;
   const late = new Promise<never>((_resolve, reject) => {
     timer = setTimeout(() => {

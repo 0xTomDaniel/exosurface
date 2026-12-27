@@ -20,7 +20,7 @@ import { surfacesPlugin } from "./plugin.ts";
 import { type Access, isUnanswered, isYes, letIn, mayLive } from "./access.ts";
 import type { ServerCtx, ServerHost, ServerSelf } from "./server-host.ts";
 import { type Alongside, type AlongsideFinish, Answered, type CallersSave, Elsewhere, followed, type Forgetting, type Holding, LIVE, type Live, NEWEST, NoAccess, type RowsSelf, type OwnStore, type PageOf, serveStore, type Since, type StillOpen, storeObject, Unreadable } from "./surface-store.ts";
-import { isTextRefusal, logLoaded, nameOf, serveTexts, StepMissed, textFor, type TextPlace, type TextWrite, Thrown, together, untilTaken } from "./surface-text.ts";
+import { logLoaded, nameOf, refusedAs, serveTexts, StepMissed, textFor, type TextPlace, type TextWrite, together, untilTaken } from "./surface-text.ts";
 
 export type { PageOf, StillOpen } from "./surface-store.ts";
 /** One edit, as `operate` takes it. */
@@ -79,6 +79,8 @@ export interface Surfaces<Rows> {
    * and nothing is saved.
    */
   save<T>(asked: Saved, may: MayNow, ctx: ServerCtx, write: CallersSave<Rows, T>): Promise<{ ok: true; value: T } | SurfaceRefusal>;
+  /** Takes away all that is kept of a session deleted for good. It may run more than once. */
+  forget(session: SessionId, ctx: ServerCtx): Promise<void>;
 }
 
 /** Who writes: a person, or Exo as the worker of this very session. */
@@ -130,6 +132,14 @@ const MAY_NOT_READ: Unread = { ok: false, reason: "You do not have the right to 
 /** How often an act starts over because its texts moved underneath. */
 const TRIES = 5;
 
+/** What a caller's own function threw, so that it is told from an error of the save's. */
+class Thrown extends Error {
+  readonly error: unknown;
+  constructor(error: unknown) {
+    super("a caller's function threw");
+    this.error = error;
+  }
+}
 /** Runs a caller's function. An error of the save's that came through it stays what it is. */
 async function callers<T>(use: () => T | Promise<T>): Promise<T> {
   try {
@@ -187,7 +197,8 @@ export function serveSurfaces<Rows extends Forgetting>(host: ServerHost, rowsOf:
       if (isUnanswered(error)) return await refusal("busy", "Pi Roam does not say now who may do this here. Nothing was changed; send it again.");
       if (error instanceof Unreadable) return await refusal("unreadable", `${error.message} Nothing was changed.`);
       if (error instanceof ActEnded) return await refusal("busy", `This could not be saved: ${error.message}. Nothing was changed; send it again.`);
-      if (isTextRefusal(error)) return await refusal("changed", `${error.message}. Nothing was changed; read the block again.`);
+      const refused = refusedAs(error);
+      if (refused !== null) return await refusal(refused, `${(error as Error).message}. Nothing was changed; read ${refused === "gone" ? "the surface" : "the block"} again.`);
       throw error;
     } finally {
       held.release();
@@ -199,11 +210,13 @@ export function serveSurfaces<Rows extends Forgetting>(host: ServerHost, rowsOf:
   /** The texts `reads` names, from a first look at the surface. */
   const namedBy = async ({ session, reads }: Saved, ctx: ServerCtx): Promise<TextPlace[]> =>
     reads === undefined ? [] : (await store.read(session, ctx).then((surface) => callers(() => reads(surface)))).map(({ ref, slot }) => ({ session, ref, slot }));
-  /** What `use` reads of the store, or why it cannot be read. */
-  const reading = async <T extends object>(ctx: ServerCtx, use: () => Promise<T>): Promise<(T & { ok: true }) | Unread> => {
+  /** What `use` reads of the store for someone who `may` read before and after it, or why it cannot be read. */
+  const reading = async <T extends object>(may: MayNow, ctx: ServerCtx, use: () => Promise<T>): Promise<(T & { ok: true }) | Unread> => {
+    if (!isYes(may())) return MAY_NOT_READ;
     const held = await holding(ctx);
     try {
-      return { ...(await use()), ok: true };
+      const found = await use();
+      return isYes(may()) ? { ...found, ok: true } : MAY_NOT_READ;
     } catch (error) {
       if (error instanceof Unreadable) return { ok: false, reason: error.message };
       throw error;
@@ -230,9 +243,9 @@ export function serveSurfaces<Rows extends Forgetting>(host: ServerHost, rowsOf:
       });
       return outcome.ok ? { ok: true, revision: outcome.revision, repeated: outcome.repeated } : outcome;
     },
-    read: async (session, may, ctx) => (isYes(may()) ? reading(ctx, () => store.shown(session, ctx)) : MAY_NOT_READ),
-    removed: async (session, may, ctx) => (isYes(may()) ? reading(ctx, () => store.removed(session, ctx)) : MAY_NOT_READ),
-    changed: async ({ session, blocks }, may, ctx) => (isYes(may()) ? reading(ctx, () => store.changed(session, blocks, ctx)) : MAY_NOT_READ),
+    read: async (session, may, ctx) => reading(may, ctx, () => store.shown(session, ctx)),
+    removed: async (session, may, ctx) => reading(may, ctx, () => store.removed(session, ctx)),
+    changed: async ({ session, blocks }, may, ctx) => reading(may, ctx, () => store.changed(session, blocks, ctx)),
     context: async ({ session, ref }, may, ctx) => {
       const now = await surfaces.read(session, may, ctx);
       return now.ok ? { ok: true, revision: now.revision, ...contextOf(now.blocks, ref) } : now;
@@ -271,6 +284,10 @@ export function serveSurfaces<Rows extends Forgetting>(host: ServerHost, rowsOf:
             store.save(session, may, texts, (tx, rows, seen) => callers(() => write(tx, rows, seen)), ctx)),
         }));
       }),
+    forget: async (session, ctx) => {
+      const held = await holding(ctx);
+      await held.forget({ session }, ctx).finally(() => { held.release(); });
+    },
   };
 
   type Admitting = Pick<ServerSelf, "get" | "derive">;
@@ -288,11 +305,14 @@ export function serveSurfaces<Rows extends Forgetting>(host: ServerHost, rowsOf:
         ),
         operate: ({ edits, ...rest }, ctx) => surfaces.operate({ ...rest, session, edits: edits as Edit[] }, () => mayEdit.value, ctx),
         finish: (asked, ctx) => surfaces.finish({ ...asked, session }, () => mayEdit.value, ctx),
-        version: async ({ id }, ctx) => (await store.version(session, id, ctx)) as never,
+        version: async ({ id }, ctx) => {
+          const held = await holding(ctx);
+          return (await store.version(session, id, ctx).finally(() => { held.release(); })) as never;
+        },
         // Whoever holds this object was let in to read, and is put out at a real no: silence takes nothing from them.
         read: (ctx) => surfaces.read(session, () => "yes", ctx),
         removed: (ctx) => surfaces.removed(session, () => "yes", ctx),
-        changes: ({ since }, ctx) => reading(ctx, () => store.changes(session, since, ctx)),
+        changes: ({ since }, ctx) => reading(() => "yes", ctx, () => store.changes(session, since, ctx)),
       };
     },
     { admit },

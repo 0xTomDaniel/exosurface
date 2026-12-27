@@ -43,7 +43,7 @@ try {
   const live = await client.read();
   say("version recorded", { id: finished.version, revision: finished.revision });
   assert.deepEqual([one.errors(), two.errors(), server.errors, server.pageErrors], [[], [], [], []]);
-  await Promise.all(pages.splice(0).map((page) => page.close()));
+  for (const page of pages.splice(0)) await page.close(); // together, the first one gone would end Chromium under the other
 
   server = await server.restart(context);
   const again = await clientOf(server, ann, surface);
@@ -61,6 +61,7 @@ try {
   say("the recorded version still reads", version);
   assert.deepEqual([fresh.errors(), server.errors, server.pageErrors], [[], [], []]);
 } finally {
-  await Promise.allSettled(pages.map((page) => page.close()));
+  // Each is tried and the server closed all the same; one that did not close fails the demo.
+  for (const page of pages) await page.close().catch((error: unknown) => { console.error(error); process.exitCode = 1; });
   await server.close(context);
 }

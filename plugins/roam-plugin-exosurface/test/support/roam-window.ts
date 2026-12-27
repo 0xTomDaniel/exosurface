@@ -1,0 +1,454 @@
+// Exo on Pi Roam's own offline test server, seen through real Chromium windows. Shared by the browser tests and demo/home.
+// Nothing here stands in for Exo or Roam: a window signs in through Roam's sign-in plugin, as Roam's own openPage does,
+// but several windows can share one server and a server can start again on the same data.
+import { randomUUID } from "node:crypto";
+import { EventEmitter, once } from "node:events";
+import { cp, mkdtemp, readFile, realpath, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { basename, join, relative } from "node:path";
+import { setTimeout as sleep } from "node:timers/promises";
+import { fileURLToPath } from "node:url";
+import { BACKGROUND_CONTEXT as context, DefaultApp, type EpochMs, type GroupId, idOf, type Party, type PersonId, type SessionId, sessionOf, SIGN_IN_STORAGE, ThingsList, until, type ViewId, withTicks, Workspace, type WorkspaceId } from "@earendil-works/pi-roam/v1";
+import { CompatibleKind, type ModelId } from "@earendil-works/pi-roam/v1/providers";
+import { SignIns } from "@earendil-works/pi-roam/v1/server/sign-in";
+import { SessionDefaultsKind, SessionWorkspace } from "@earendil-works/pi-roam/v1/sessions";
+import { Browser, DESKTOP, ids, type PagePerson, targetPath, type TestServer, testServer, type TestThings, thingsStore, within } from "@earendil-works/pi-roam/v1/testing";
+import { SurfaceActs, SurfaceView } from "../../contract.ts";
+import { PERSON, PRESS } from "../../demo/estimate.ts";
+import { PLUGIN_FOLDER } from "../../demo/plugin-folder.ts";
+import { type Answer, scriptedModel, wordsOf } from "../../demo/scripted-model.ts";
+import { ExoApp } from "../../home/contract.ts";
+
+/** This package, wherever the folder handed to Pi Roam is. */
+const PACKAGE = fileURLToPath(new URL("../../", import.meta.url));
+
+/** A server with Exo; `dataDir`: the data an earlier, stopped server left. */
+export function startRoam(options: { readonly plugin?: string; readonly dataDir?: string } = {}): Promise<TestServer> {
+  const { plugin = PLUGIN_FOLDER, dataDir } = options;
+  return testServer({ plugins: [plugin], ...(dataDir === undefined ? {} : { dataDir }) }, context);
+}
+
+/** Sets Pi's Start app as an owner's Preferences does: through the setting's own owner-only tick. */
+export async function setStartApp(server: TestServer, owner: PagePerson, app: ViewId = ExoApp): Promise<void> {
+  const client = await server.client(owner, context);
+  await client.root(async (ctx) => {
+    const set = withTicks(await ctx.get(DefaultApp, {}), "set");
+    if (set === undefined) throw new Error(`${owner.name} may not set the Start app`);
+    await set.setApp({ app }, ctx);
+  }, context);
+}
+
+/** What one window shows. */
+export interface Shown {
+  readonly address: string;
+  /** The session of the surface in view. */
+  readonly session: string | null;
+  /** The name that surface is given to show as its title. */
+  readonly title: string | null;
+  /** The sidebar's rows, in order. */
+  readonly sidebar: readonly {
+    readonly name: string;
+    readonly icon: string | null;
+    readonly current: boolean;
+    /** What the row's mark says to a screen reader; a row without one has none. */
+    readonly mark?: string;
+  }[];
+  /** What Exo says is wrong. */
+  readonly problem: string | null;
+  /** The line telling an owner Exo is not the Start app. */
+  readonly startAppNote: string | null;
+  /** Roam screens drawn at any moment since the window opened. */
+  readonly roamScreens: readonly string[];
+}
+
+/** The place and the session in the address of the surface a window shows (`/w/<pi>/<place>/<session>`). */
+export function placeAndSession({ address }: Shown): { readonly place: WorkspaceId; readonly session: SessionId } {
+  const [, , , place, session] = new URL(address, "http://pi").pathname.split("/");
+  if (place === undefined || session === undefined) throw new Error(`${address} is no surface's address`);
+  return { place: ids.workspace(place), session: sessionOf(ids.workspace(session)) };
+}
+
+const READ = `({
+  address: location.pathname + location.search,
+  session: document.querySelector("[data-exo-surface]")?.dataset.exoSurface ?? null,
+  title: document.querySelector("[data-exo-surface]")?.dataset.exoSurfaceName ?? null,
+  sidebar: [...document.querySelectorAll("[data-exo-sidebar] [data-exo-row]")].filter((row) => row.checkVisibility()).map((row) => ({
+    name: row.innerText.trim(), icon: row.querySelector("[data-exo-icon] svg") === null ? null : row.querySelector("[data-exo-icon]").dataset.exoIcon,
+    current: row.getAttribute("aria-current") === "page",
+    ...Object.fromEntries([...row.querySelectorAll("[role=img][aria-label]")].filter((mark) => mark.checkVisibility()).map((mark) => ["mark", mark.getAttribute("aria-label")])) })),
+  problem: document.querySelector("[data-exo-problem]")?.innerText ?? null,
+  startAppNote: document.querySelector("[data-exo-start-app-note]")?.innerText ?? null,
+  roamScreens: window.exoRoamScreens ?? [],
+})`;
+
+/** Records, from the page's first moment, Roam's app chooser, coding view and transcript if one is ever drawn. */
+const WATCH = `(() => {
+  const screens = { "app chooser": "[data-app-tiles]", "coding view": "[data-coding-rail], [data-rail]", transcript: "[data-transcript], [data-composer]" };
+  const words = { "app chooser": "Craft an app", "not available": "Not available" };
+  const seen = window.exoRoamScreens = [];
+  const add = (name) => { if (!seen.includes(name)) seen.push(name); };
+  new MutationObserver(() => {
+    for (const [name, selector] of Object.entries(screens)) if (document.querySelector(selector) !== null) add(name);
+    const text = document.body?.innerText ?? "";
+    for (const [name, word] of Object.entries(words)) if (text.includes(word)) add(name);
+  }).observe(document, { subtree: true, childList: true, characterData: true });
+})();`;
+
+/** One browser window signed in as one person. */
+export class RoamWindow {
+  static readonly #open = new Set<RoamWindow>();
+  /** The last close begun, once it ended. */
+  static #closing: Promise<unknown> = Promise.resolve();
+  readonly browser: Browser;
+  readonly #origin: string;
+  readonly #server: TestServer;
+
+  private constructor(browser: Browser, server: TestServer, origin: string) {
+    this.browser = browser;
+    this.#server = server;
+    this.#origin = origin;
+  }
+
+  static async signedIn(server: TestServer, as: PagePerson): Promise<RoamWindow> {
+    const { person, name } = as;
+    const { token } = await server.host.root(
+      async (ctx) => (await ctx.get(SignIns, {})).issue({ person, name, provider: "test", subject: person, label: "browser", kind: "browser" }, ctx),
+      context,
+    );
+    const browser = await Browser.start();
+    const origin = `http://127.0.0.1:${String(server.port)}`;
+    const window = new RoamWindow(browser, server, origin);
+    RoamWindow.#open.add(window);
+    await browser.size(DESKTOP);
+    await browser.open(`${origin}/_pi-roam/signed-in`);
+    await browser.evaluate(`localStorage.setItem(${JSON.stringify(SIGN_IN_STORAGE)}, ${JSON.stringify(token)})`);
+    await browser.call("Page.addScriptToEvaluateOnNewDocument", { source: WATCH + PERSON });
+    return window;
+  }
+
+  open(path = "/"): Promise<void> {
+    return this.browser.open(`${this.#origin}${path}`);
+  }
+
+  read(): Promise<Shown> {
+    return this.browser.evaluate(READ);
+  }
+
+  /** What the window shows once a surface is in view at its own address, its row in the sidebar. */
+  async surface(): Promise<Shown> {
+    await this.#shows(`document.querySelector("[data-exo-surface]")?.checkVisibility() === true && location.pathname.startsWith("/w/") && document.querySelector("[data-exo-row]") !== null`);
+    return this.read();
+  }
+
+  /** What the window shows once `session` is the surface in view. */
+  async inView(session: string): Promise<Shown> {
+    await this.#shows(`document.querySelector("[data-exo-surface]")?.dataset.exoSurface === ${JSON.stringify(session)}`);
+    return this.surface();
+  }
+
+  /** What the window shows once the sidebar's rows are named `names`, in that order. */
+  async listing(...names: readonly string[]): Promise<Shown> {
+    await this.#shows(`JSON.stringify(${READ}.sidebar.map((row) => row.name)) === ${JSON.stringify(JSON.stringify(names))}`);
+    return this.read();
+  }
+
+  /** What the window shows once the rows of `sessions`, and no others, have a mark. */
+  async marked(...sessions: readonly string[]): Promise<Shown> {
+    const rows = `[...document.querySelectorAll("[data-exo-row]")].filter((row) => row.querySelector("[role=img][aria-label]")?.checkVisibility() === true).map((row) => row.dataset.exoRow).sort()`;
+    await this.#shows(`document.querySelector("[data-exo-row]") !== null && JSON.stringify(${rows}) === ${JSON.stringify(JSON.stringify([...sessions].sort()))}`);
+    return this.read();
+  }
+
+  /**
+   * Presses the button `label` on the surface at `address`, with the mouse: in Pi Roam's own view of the surface, as Exo's app
+   * shows a placeholder there. Leaves the window in that view.
+   */
+  async press(address: string, label: string): Promise<void> {
+    const path = new URL(address, "http://pi").pathname.split("/").slice(2).map((id) => ids.workspace(id));
+    const workspace = path.at(-1);
+    if (workspace === undefined) throw new Error(`${address} is no surface's address`);
+    await this.open(targetPath(path, { kind: "workspace", workspace }, { kind: "view", view: SurfaceView }));
+    const place = `person.pressable(${JSON.stringify(label)})`;
+    // The button is there before the page has the surface: a press made then is not sent, the page says so, and the person presses again.
+    do {
+      await this.#shows(place);
+      const at = { ...(await this.browser.evaluate<{ x: number; y: number }>(place)), button: "left", clickCount: 1 };
+      for (const type of ["mousePressed", "mouseReleased"]) await this.browser.call("Input.dispatchMouseEvent", { type, ...at });
+    } while (await this.browser.evaluate<boolean>(`document.querySelector("[role=alert]")?.textContent?.includes("This was not sent.") === true`));
+  }
+
+  /** What the window shows once the surface in view has the title `title`. */
+  async titled(title: string): Promise<Shown> {
+    await this.#shows(`document.querySelector("[data-exo-surface]")?.dataset.exoSurfaceName === ${JSON.stringify(title)}`);
+    return this.read();
+  }
+
+  /** Chooses `session`'s row in the sidebar, with the mouse. */
+  choose(session: string): Promise<void> {
+    return this.browser.click(`[data-exo-row="${session}"]`);
+  }
+
+  /** Presses New surface in the sidebar, with the mouse. */
+  newSurface(): Promise<void> {
+    return this.browser.click("[data-exo-new-surface]");
+  }
+
+  /** Presses Try again below what Exo says is wrong, with the mouse. */
+  tryAgain(): Promise<void> {
+    return this.browser.click("[data-exo-problem] + button");
+  }
+
+  /** What the window shows once a surface other than `sessions` is in view. */
+  async inViewBut(...sessions: readonly string[]): Promise<Shown> {
+    await this.#shows(`![undefined, ...${JSON.stringify(sessions)}].includes(document.querySelector("[data-exo-surface]")?.dataset.exoSurface)`);
+    return this.surface();
+  }
+
+  /** How many tabs and windows this person's browser has open. */
+  async tabs(): Promise<number> {
+    const { targetInfos } = (await this.browser.call("Target.getTargets")) as { readonly targetInfos: readonly { readonly type: string; readonly browserContextId?: string }[] };
+    return targetInfos.filter(({ type, browserContextId }) => type === "page" && browserContextId === this.browser.context).length;
+  }
+
+  /** What the window shows once Exo leaves what the address names to other apps. */
+  async cannotShow(): Promise<Shown> {
+    await this.#shows(`document.querySelector("[data-things-app-cannot-show]")?.checkVisibility() === true`);
+    return this.read();
+  }
+
+  /** What the window shows once Roam has nothing for this person at the address. */
+  async notAvailable(): Promise<Shown> {
+    await this.#shows(`document.body?.innerText.includes("Not available") === true`);
+    return this.read();
+  }
+
+  /** What the window shows once opening Home has ended: a surface, or what Exo says is wrong. */
+  async opened(): Promise<Shown> {
+    await this.#shows(`document.querySelector("[data-exo-surface], [data-exo-problem]")?.checkVisibility() === true`);
+    return this.read();
+  }
+
+  /** What the window shows once Exo says something is wrong. */
+  async problem(): Promise<Shown> {
+    await this.#shows(`document.querySelector("[data-exo-problem]")?.checkVisibility() === true`);
+    return this.read();
+  }
+
+  /** What the window shows once New surface can be pressed again: the press before was answered, whatever Exo says of it. */
+  async answered(): Promise<Shown> {
+    await this.#shows(`document.querySelector("[data-exo-new-surface]")?.disabled === false`);
+    return this.read();
+  }
+
+  /** Waits for `expression`; ends at once, with Pi Roam's reason, when the page did not load the plugin. */
+  async #shows(expression: string): Promise<void> {
+    const failed = `document.body?.innerText.includes("plugin failed") === true`;
+    await this.browser.wait(`(${expression}) || ${failed}`);
+    if (await this.browser.evaluate<boolean>(failed)) throw new Error(`Pi Roam did not load the plugin in the page: ${JSON.stringify(this.#server.errors)}`);
+  }
+
+  /**
+   * Closes it once every window closed before it is gone: outside the test runner Pi Roam's driver ends Chromium with its
+   * last page, and of pages that close together it takes the first one gone for the last.
+   */
+  close(): Promise<void> {
+    RoamWindow.#open.delete(this);
+    const closed = RoamWindow.#closing.then(() => this.browser.close());
+    RoamWindow.#closing = closed.catch(() => undefined); // its caller is told; the next one closes all the same
+    return closed;
+  }
+
+  /** Closes every window still open: what a run that failed halfway leaves. One that fails is told once all were tried. */
+  static async closeAll(): Promise<void> {
+    const closed = await Promise.allSettled([...RoamWindow.#open].map((window) => window.close()));
+    const failed = closed.flatMap((one) => (one.status === "rejected" ? [one.reason as unknown] : []));
+    if (failed.length > 0) throw new AggregateError(failed, `${String(failed.length)} windows did not close: ${failed.map(String).join("; ")}`);
+  }
+}
+
+/** Has every session made from now on use the scripted model at `baseUrl`, as `owner` sets it in the Pi's session defaults. */
+export async function setModel(server: TestServer, owner: PagePerson, baseUrl: string): Promise<void> {
+  await writeFile(join(server.dataDir, "models.json"), JSON.stringify({ providers: { scripted: {
+    api: "openai-completions", baseUrl, apiKey: "offline",
+    models: [{ id: "scripted", contextWindow: 200_000, maxTokens: 8_000 }],
+  } } }));
+  const { pi } = await thingsStore(server.host, context);
+  const client = await server.client(owner, context);
+  await client.root(async (ctx) => {
+    const first = async <K extends typeof CompatibleKind | typeof SessionDefaultsKind>(kind: K) => {
+      const { list } = await ctx.get(ThingsList, { workspace: pi, kind: kind.name, from: "" });
+      const [row] = (await until(list, ({ rows }) => rows.length > 0, within(kind.name, ctx))).rows;
+      const id = row === undefined ? undefined : idOf(kind, row);
+      if (id === undefined) throw new Error(`the Pi has no ${kind.name}`);
+      return id;
+    };
+    const provider = await first(CompatibleKind);
+    const defaults = withTicks(await ctx.get(SessionDefaultsKind.contract, { workspace: pi, thing: await first(SessionDefaultsKind) }), "edit");
+    if (defaults === undefined) throw new Error(`${owner.name} may not set the session defaults`);
+    await defaults.setFields({ model: { provider, model: "scripted" as ModelId, thinking: "off" } }, ctx);
+  }, context);
+}
+
+/** Puts one button, `label`, on `session`'s surface, as the session's Exo does with its surface tool. */
+export async function drawButton(server: TestServer, session: SessionId, label: string): Promise<void> {
+  const exo = await server.client({ kind: "worker", session }, context);
+  const blocks = [{ ref: "go", type: "button", value: { action: "go", sends: [], look: "primary" }, words: { "": label } }];
+  await exo.root(async (ctx) => (await ctx.get(SurfaceActs, { session })).insert({ id: randomUUID(), round: 0, asked: { revision: 0, blocks } }, ctx), context);
+}
+
+/** A scripted model that keeps each press's turn open, by the button's label, until it is told how to end it. */
+export async function heldModel() {
+  const waiting = new Map<string, (answer: Answer) => void>();
+  const model = await scriptedModel(({ messages }) => {
+    const press = PRESS.exec(wordsOf(messages.findLast(({ role }) => role === "user") ?? { role: "user" }))?.[1];
+    const { promise, resolve } = Promise.withResolvers<Answer>();
+    waiting.set((JSON.parse(press ?? "{}") as { label?: string }).label ?? "", resolve);
+    return promise;
+  });
+  /** Waits until Exo's turn for `label` is open at the model. */
+  const asked = async (label: string): Promise<(answer: Answer) => void> => {
+    for (;;) {
+      const end = waiting.get(label);
+      if (end !== undefined) return end;
+      await sleep(20);
+    }
+  };
+  const end = async (label: string, answer: Answer) => {
+    (await asked(label))(answer);
+    waiting.delete(label);
+  };
+  return {
+    baseUrl: model.baseUrl,
+    asked,
+    /** Exo ends the turn, with no words outside the surface. */
+    answer: (label: string) => end(label, { say: "" }),
+    /** The model refuses the turn's request. */
+    refuse: (label: string) => end(label, { refuse: "The scripted model refuses this request." }),
+    close: () => model.close(),
+  };
+}
+
+/** Makes a session named `name` directly inside `workspace`, by `maker`: a surface when `workspace` is a person's place. */
+export async function makeSession(things: TestThings, workspace: WorkspaceId, name: string, maker: PagePerson): Promise<SessionId> {
+  const by = { kind: "person", person: maker.person } as const;
+  return sessionOf(await things.makeWorkspace({ workspace, kind: SessionWorkspace.name, name, input: {}, by }, context));
+}
+
+/** Gives `party` a role on `workspace` itself, as `maker` does in Share. */
+export async function share(things: TestThings, workspace: WorkspaceId, party: Party, maker: PagePerson): Promise<void> {
+  const by = { kind: "person", person: maker.person } as const;
+  await things.setRole({ workspace, party, role: "editor", source: by, by }, context);
+}
+
+/** Sets `person`'s own role on their `place`: below Editor, Pi Roam refuses their making sessions there. */
+export async function setOwnRole(things: TestThings, place: WorkspaceId, { person }: PagePerson, role: "admin" | "viewer"): Promise<void> {
+  const by = { kind: "person", person } as const;
+  await things.setRole({ workspace: place, party: by, role, source: by, by }, context);
+}
+
+const BY_HAND = { kind: "manual" } as const;
+
+/** Makes a group with `members` in it. */
+export async function makeGroup(things: TestThings, name: string, ...members: readonly PagePerson[]): Promise<GroupId> {
+  const group = await things.makeGroup({ name, managedBy: { kind: "people" } }, context);
+  for (const member of members) await joinGroup(things, group, member);
+  return group;
+}
+
+export async function joinGroup(things: TestThings, group: GroupId, { person }: PagePerson): Promise<void> {
+  await things.addToGroup({ group, person, source: BY_HAND }, context);
+}
+
+export async function leaveGroup(things: TestThings, group: GroupId, { person }: PagePerson): Promise<void> {
+  await things.removeFromGroup({ group, person, source: BY_HAND }, context);
+}
+
+/** Notes that `session` was last active at `touchedAt`, as Pi Roam does at an input or a final answer. */
+export async function touch(things: TestThings, session: SessionId, touchedAt: number): Promise<void> {
+  await things.setFacts({ row: session, kind: SessionWorkspace.name, touchedAt: touchedAt as EpochMs }, context);
+}
+
+/** What is directly inside `workspace`: of `kind` alone when named, as `reader` may list it, or as the server itself. */
+export async function childrenOf(server: TestServer, workspace: WorkspaceId, only: { readonly kind?: string; readonly reader?: PagePerson } = {}): Promise<readonly WorkspaceId[]> {
+  const { kind, reader } = only;
+  const host = reader === undefined ? server.host : await server.client(reader, context);
+  return host.root(async (ctx) => {
+    const held = await ctx.get(Workspace, { workspace });
+    try {
+      return (await until(held.children, () => true, ctx)).rows.filter((row) => kind === undefined || row.kind === kind).map((row) => row.workspace);
+    } finally {
+      held.release();
+    }
+  }, context);
+}
+
+/** A copy of the plugin that stops halfway. */
+export interface StoppingCopy {
+  readonly dir: string;
+  /** Resolves once a server running the copy has come to its stop. */
+  stopped(): Promise<void>;
+  /** Resolves once `person`'s making has come to the stop; for a stop in `openHome` itself. */
+  stoppedFor(person: PersonId): Promise<void>;
+  /** Whose makings have come to the stop so far, one entry each time. */
+  readonly arrivals: readonly (PersonId | undefined)[];
+  /** Lets the copy go on from its stop, and stop there no more. */
+  goOn(): void;
+  /** Ends whatever stands at the stop there: nothing after the stop runs, as when its server dies. What comes later stands again. */
+  dieThere(): void;
+  remove(): Promise<void>;
+}
+
+/**
+ * A copy of the plugin that stops, until `goOn`, just before `statement` of this package's `file`: what a server that dies there leaves in
+ * its data. The product has no such switch, so the test edits a copy; a statement no longer there once is an error.
+ */
+export async function copyStoppingBefore(file: string, statement: string): Promise<StoppingCopy> {
+  const root = await realpath(await mkdtemp(join(tmpdir(), "exo-stops-")));
+  const dir = join(root, basename(PLUGIN_FOLDER));
+  // What Pi Roam loads, its packages with it: Pi Roam builds in no package that lies outside the folder it is handed.
+  const { workspaces } = JSON.parse(await readFile(join(PLUGIN_FOLDER, "package.json"), "utf8")) as { readonly workspaces: readonly string[] };
+  await Promise.all(
+    ["package.json", "node_modules", ...workspaces].map((path) =>
+      cp(join(PLUGIN_FOLDER, path), join(dir, path), { recursive: true, verbatimSymlinks: true }),
+    ),
+  );
+  const target = join(dir, relative(PLUGIN_FOLDER, PACKAGE), file);
+  const text = await readFile(target, "utf8");
+  if (text.split(statement).length !== 2) throw new Error(`${file} holds ${JSON.stringify(statement)} ${String(text.split(statement).length - 1)} times, not once`);
+  // The server runs in this process, so the copy says it has stopped through a process event, with what lets it go on.
+  const event = `exo-stopped:${root}`;
+  const standing = () => {
+    const next = Promise.withResolvers<undefined>();
+    next.promise.catch(() => undefined); // nothing stands at the stop: nobody to tell
+    return next;
+  };
+  let going = standing();
+  const arrivals: (PersonId | undefined)[] = [];
+  const arrived = new EventEmitter();
+  const until = async (come: () => boolean) => {
+    while (!come()) await once(arrived, "stop");
+  };
+  const onStop = (goOn: () => void, die: (error: unknown) => void, person?: PersonId) => {
+    arrivals.push(person);
+    arrived.emit("stop");
+    going.promise.then(goOn, die);
+  };
+  process.on(event, onStop);
+  const stop = `await new Promise((goOn, die) => process.emit(${JSON.stringify(event)}, goOn, die, typeof person === "undefined" ? undefined : person));`;
+  await writeFile(target, text.replace(statement, () => `${stop}\n${statement}`));
+  return {
+    dir,
+    stopped: () => until(() => arrivals.length > 0),
+    stoppedFor: (person) => until(() => arrivals.includes(person)),
+    arrivals,
+    goOn: () => { going.resolve(undefined); },
+    dieThere: () => {
+      going.reject(new Error("the test ended this at its stop"));
+      going = standing();
+    },
+    remove: async () => {
+      process.off(event, onStop);
+      await rm(root, { recursive: true, force: true });
+    },
+  };
+}

@@ -122,6 +122,24 @@ void it("rule: a right that goes, or an answer that stops, between the first che
   assert.deepEqual([await notes(), (await ann.read()).revision], [[], 1]);
 });
 
+void it("rule: a right to read that goes while a read is on its way gives no words, whatever is read", async () => {
+  const reads: ((may: () => Access) => Promise<{ readonly ok: boolean }>)[] = [
+    (may) => surfaces.read(session, may, ann.ctx),
+    (may) => surfaces.context({ session, ref: "b1" }, may, ann.ctx),
+    (may) => surfaces.section({ session, ref: null }, may, ann.ctx),
+    (may) => surfaces.search({ session, words: "one" }, may, ann.ctx),
+    (may) => surfaces.changed({ session, blocks: [{ ref: "b1", since: 1 }] }, may, ann.ctx),
+    (may) => surfaces.removed(session, may, ann.ctx),
+  ];
+  const told = [];
+  for (const read of reads) {
+    assert.equal((await read(YES)).ok, true, read.toString());
+    let asked = 0;
+    told.push(await read(() => (asked++ === 0 ? "yes" : "no")));
+  }
+  assert.deepEqual(told, reads.map(() => ({ ok: false, reason: "You do not have the right to read this surface." })));
+});
+
 void it("rule: a save sees the words as they are saved in its place in the order, named ahead or not, and changes nothing of the surface", async () => {
   const typist = await (await ann.text("b1")).typist();
   let typed = "";
@@ -196,6 +214,40 @@ void it("rule: when a text goes between an operation's first ruling and its save
   const { blocks } = await ann.read();
   assert.deepEqual(blocks.find(({ ref }) => ref === "c")?.slots, ["", "title"]);
   assert.deepEqual([await (await ann.text("c", "title")).words(), await (await ann.text("b1")).words()], ["", "1"]);
+});
+
+void it("rule: a line that goes between an operation's first ruling and its save is told as gone, removed or deleted with its whole surface", async () => {
+  const ways = [
+    () => ann.act({ do: "remove", ref: "b1" }),
+    () => its.kind.host.root(async (ctx) => (await ctx.get(NotesStore, {})).forget({ session }, ctx), context),
+  ];
+  for (const [n, goes] of ways.entries()) {
+    if (n > 0) assert.ok((await ann.act({ do: "putBack", ref: "b1" })).ok);
+    const told = await surfaces.operate({ session, id: `late ${String(n)}`, page: "a page", seen: 1, edits: [{ do: "text", ref: "b1", old: "one", new: "1" }] }, YES, heldUpAt(ann.ctx, "b1", goes));
+    assert.equal(codeOf(told), "gone", JSON.stringify(told));
+  }
+});
+
+void it("rule: an operation that is refused or fails after its first ruling stores nothing of a text that never was", async () => {
+  const about = () => [...rowsIn(its.kind.world.path, session)].filter(([key]) => key.includes("new"));
+  const act = (id: string, may: () => Access, fails = false) =>
+    surfaces.operate({ session, id, page: "a page", seen: 1, edits: [insert("new", plain, { "": "first words" })] }, may, ann.ctx, () => { if (fails) throw new Error("no such act"); });
+  assert.equal(codeOf(await act("n1", () => "no")), "denied");
+  let asked = 0;
+  assert.equal(codeOf(await act("n2", () => (++asked === 1 ? "yes" : "no"))), "denied", "refused at the end of the save");
+  await assert.rejects(act("n3", YES, true), /no such act/);
+  assert.deepEqual(about(), []);
+  assert.equal(codeOf(await act("n4", YES)), "saved");
+  assert.ok(about().some(([key]) => key.startsWith("words-log ")), "a stored text is seen here");
+});
+
+void it("rule: an operation one of whose texts never comes ends as busy, changes nothing, and the other text is typed in on", async () => {
+  const never = heldUpAt(ann.ctx, "b2", () => new Promise(() => undefined));
+  const both = { session, page: "a page", seen: 1, edits: [{ do: "text", ref: "b1", old: "one", new: "1" }, { do: "text", ref: "b2", old: "two", new: "2" }] } as const;
+  const told = await surfaces.operate({ ...both, id: "never", edits: [...both.edits] }, YES, never);
+  assert.deepEqual([told.ok ? "taken" : told.code, told.revision], ["busy", 1]);
+  assert.deepEqual(await (await (await ann.text("b1")).typist()).type("> "), { kind: "applied" });
+  assert.deepEqual((await ann.read()).blocks.map(({ words }) => words[""]), ["> one", "two"]);
 });
 
 void it("rule: a finish saves the caller's rows with it, told the version it names, and only once; that version reads back as recorded after the surface moved on", async () => {

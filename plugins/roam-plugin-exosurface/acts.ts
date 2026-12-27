@@ -16,7 +16,7 @@ import type { ServerHost, ServerTx } from "./server-host.ts";
 import { SAYS } from "./report.ts";
 import { servePlace } from "./surface-place.ts";
 import { type CallersSave, Elsewhere, type RowsSelf, type SaveNow } from "./surface-store.ts";
-import { serveSurfaces, type StillOpen, type SurfaceEdit } from "./surfaces.ts";
+import { serveSurfaces, type StillOpen, type SurfaceEdit, type Surfaces } from "./surfaces.ts";
 import { serveThreads } from "./surface-threads.ts";
 import { threadsOf } from "./threads-store.ts";
 import { turnStart } from "./turn-start.ts";
@@ -60,7 +60,8 @@ const UNANSWERED: Answer = { ok: false, again: true, say: "Pi Roam does not say 
 /** The blocks Exo's edits are about. */
 const editedBy = (edits: readonly SurfaceEdit[]) => edits.flatMap((edit) => (edit.do === "insert" ? [edit.block.ref] : "ref" in edit ? [edit.ref] : []));
 
-export function serveActs(host: ServerHost): void {
+/** Answers how a deleted session's surface is taken away. */
+export function serveActs(host: ServerHost): Pick<Surfaces<unknown>, "forget"> {
   const surfaces = serveSurfaces(host, rowsOf, stillOpen);
   servePlace(host, surfaces);
   serveThreads(host, surfaces, stillOpen);
@@ -270,6 +271,7 @@ export function serveActs(host: ServerHost): void {
         self.derive([letIn(self, session, caller)], ([yes]) => (yes ? allow({}) : deny("exosurface: no access to this surface"))),
     },
   );
+  return surfaces;
 }
 
 /** Nothing stands before the first heading. */

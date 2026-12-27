@@ -18,6 +18,8 @@ export function rowsIn(file: string, surface: string): Map<string, string> {
     const tables = database.prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name LIKE ?").all(`${PREFIX}%`);
     for (const { name } of tables) {
       const table = String(name);
+      // Home's: whose place is whose. It is kept by person, and stays when a surface is forgotten.
+      if (short(table) === "places") continue;
       for (const row of database.prepare(`SELECT * FROM "${table}" WHERE session = ?`).all(surface)) {
         // A block's row goes by its ref, an operation's by its author and id.
         // Of a text's earlier words there are several, by revision.
@@ -88,6 +90,17 @@ export function refuseWords(dataDir: string, refused: boolean): void {
     const table = database.prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name LIKE ?").all(`${PREFIX}%`).map(({ name }) => String(name)).find((name) => short(name) === "texts");
     for (const when of ["INSERT", "UPDATE"])
       database.exec(refused ? `CREATE TRIGGER "refuse_${when}" BEFORE ${when} ON "${String(table)}" BEGIN SELECT RAISE(ABORT, 'words refused'); END` : `DROP TRIGGER "refuse_${when}"`);
+  } finally {
+    database.close();
+  }
+}
+
+/** Makes the store file refuse to take away any text of `surface`, or lets it again. */
+export function holdTexts(dataDir: string, surface: string, held: boolean): void {
+  const database = new DatabaseSync(storeOf(dataDir), { timeout: 10_000 });
+  try {
+    for (const [name, when] of [["hold_deleted", "DELETE"], ["hold_retired", "UPDATE OF retired_at"]] as const)
+      database.exec(held ? `CREATE TRIGGER "${name}" BEFORE ${when} ON chord_documents WHEN OLD.owner LIKE '${PREFIX}%' AND OLD.key LIKE '${encodeURIComponent(surface)}/%' BEGIN SELECT RAISE(ABORT, 'texts held'); END` : `DROP TRIGGER "${name}"`);
   } finally {
     database.close();
   }

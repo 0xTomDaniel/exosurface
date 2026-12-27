@@ -8,7 +8,7 @@ import { pausesOf } from "../../pause.ts";
 import { surfacesPlugin } from "../../plugin.ts";
 import type { ServerTx } from "../../server-host.ts";
 import { servePlace } from "../../surface-place.ts";
-import { type RowsSelf, StoreObject } from "../../surface-store.ts";
+import type { RowsSelf } from "../../surface-store.ts";
 import { whenRemoved } from "../../surface-text.ts";
 import { serveSurfaces, type SurfaceEdit } from "../../surfaces.ts";
 import { threadsOf } from "../../threads-store.ts";
@@ -53,11 +53,9 @@ const saveOf = (note: string) => {
 };
 
 export default defineFacet((host, self) => {
-  whenRemoved(self, async (session, ctx) => {
-    await (await ctx.get(StoreObject, {})).forget({ session }, ctx);
-  });
   const surfaces = serveSurfaces(host, rowsOf, (tx, { pages }, page) => (page.page === "stops" ? stop("stop-typing") : pages.stillOpen(tx, page)));
   servePlace(host, surfaces);
+  whenRemoved(self, (session, ctx) => surfaces.forget(session, ctx));
   host.serve(
     Beside,
     ({ session }, principal, _admitted, self) => {

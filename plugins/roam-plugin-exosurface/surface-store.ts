@@ -61,7 +61,7 @@ import { OPEN_PAGES } from "./open-page.ts";
 import { PAUSES } from "./pause.ts";
 import { surfacesPlugin } from "./plugin.ts";
 import type { ServerCtx, ServerHost, ServerTx } from "./server-host.ts";
-import { LogSchema, nameOf, type Ran, runStep, StepMissed, type TextPlace, type TextsInHand, type TextStep, type TextStore, type TextWords, type TextWrite, wordsAfter, WordsSchema } from "./surface-text.ts";
+import { isTextOf, LogSchema, nameOf, type Ran, runStep, StepMissed, type TextPlace, type TextsInHand, type TextStep, type TextStore, type TextWords, type TextWrite, wordsAfter, WordsSchema } from "./surface-text.ts";
 import { THREADS } from "./threads-store.ts";
 import { UNDELIVERED } from "./turns.ts";
 
@@ -177,7 +177,7 @@ const members = {
   newest: queries(obj({ ref: str(), typed: int(), other: int() }), { of: obj({ session: SessionId }) }),
   /** The blocks that are gone, never their words: `into` is the line that a joined one's words went to. An undo or a putting back ends it. */
   gone: queries(obj({ ref: str(), into: nullable(str()) }), { of: obj({ session: SessionId }) }),
-  /** Takes away everything stored for a session's surface, its callers' rows too, in one save. Safe to repeat. */
+  /** Takes away everything stored for a session's surface, its callers' rows too: the rows in one save, then the texts. Safe to repeat. */
   forget: method(obj({ session: SessionId })),
 };
 /** The object that owns them, with what callers let others read `live`. Pi Roam knows it by its form, so who serves it and who reads it name the same `live`. */
@@ -319,7 +319,8 @@ export function serveStore<Rows extends Forgetting>(host: ServerHost, rowsOf: (s
       for (const { ref, slot, text } of outcome.save?.words ?? []) {
         const place = { session, ref, slot };
         if ((await tx.get(texts, place)) !== undefined) sets.push({ place, set: text });
-        else if (text !== "") sets.push({ place, start: text });
+        // An empty one that someone opened is stored by Pi Roam and has no row of ours yet: it cannot start again.
+        else if (text !== "") sets.push((await tx.draft(logs, nameOf(place))).lineage === "" ? { place, start: text } : { place, set: text });
       }
       return sets;
     };
@@ -576,18 +577,25 @@ export function serveStore<Rows extends Forgetting>(host: ServerHost, rowsOf: (s
           return row === undefined ? null : parsed(row.body);
         }, ctx),
     };
-    const forget = (session: SessionId, ctx: ServerCtx) =>
-      self.tx(async (tx) => {
-        for await (const place of tx.rows(texts, query(StoredTexts).where((text) => eq(text.session, session)))) {
-          await tx.retire(logs, nameOf(place));
-          await tx.retire(snapshots, nameOf(place));
-        }
+    const forget = async (session: SessionId, ctx: ServerCtx) => {
+      await self.tx(async (tx) => {
         for (const table of [texts, earlier, blocks, removed, operations, versions]) tx.deleteWhere(table as typeof texts, (row) => eq(row.session, session));
         tx.delete(orders, { session });
         tx.delete(heads, { session });
         await callersRows.forget(tx, session);
-        return null;
       }, ctx);
+      // By what is stored: a text that was only opened has no row in `texts`. After the blocks, without which none starts
+      // (`saveStep`). Cut off in between, Pi Roam runs this again.
+      const names = new Set<string>();
+      for (const documents of [logs, snapshots]) for await (const name of documents.keys(ctx)) if (isTextOf(session, name)) names.add(name);
+      await self.tx(async (tx) => {
+        for (const name of names) {
+          await tx.retire(logs, name);
+          await tx.retire(snapshots, name);
+        }
+      }, ctx);
+      return null;
+    };
     return {
       ...liveOf(callersRows),
       logs,
