@@ -4,11 +4,10 @@ The plugin `exosurface.surfaces` for Pi Roam 1.11.0. Private, not published.
 
 From the repository root, after `just setup`: `pnpm --dir plugins/roam-plugin-exosurface test` starts Pi Roam's offline test server with the plugin loaded.
 
-A session's surface is its view `Surface`. Exo draws pages on it with its two page tools; a press on a page starts one turn of Exo's in that session, as the person who pressed.
+A session's surface is its view `Surface`. Exo reads it, puts blocks on it and changes their words with its three surface tools; a press of a button on it starts one turn of Exo's in that session, as the person who pressed. When Exo ends such a turn with words outside the surface, it is told once, in the same turn, to answer there; words that never reach the surface are kept with the act they answer. Subagents can read the surface, and only Exo itself changes it.
 
 - `dispatch.ts`: an act is sent by keeping its row, in the transaction that keeps its changes. A session's acts go to Exo in that order, each once, also after a stop.
-- `demo/surface-turns press` prints the turn Exo received and the new estimate; `once` loses the receipt of a press, `return` closes the only view while Exo works, `restart` stops and starts Pi Roam, and each prints what is left; `runtime` checks the page in light and dark. All need a headless Chromium shell in `PLAYWRIGHT_BROWSERS_PATH`; only the model is scripted.
-- `demo/long-table` draws a page longer than BB allows, whole, and prints how long a table of 14 and one of 200 rows takes to draw and to change by one letter. Same needs. Its test in a browser runs only when asked: `PI_ROAM_BROWSER_TESTS=1`.
+- `demo/surface-turns press` prints the turn Exo received and the new estimate; `once` loses the receipt of a press, `return` closes the only view while Exo works, `restart` stops and starts Pi Roam, and each prints what is left; `final-retry` prints an answer outside the surface, its one correction and what the surface shows; `runtime` checks the page in light and dark. All need a headless Chromium shell in `PLAYWRIGHT_BROWSERS_PATH`; only the model is scripted.
 
 ## How Pi Roam gets it
 

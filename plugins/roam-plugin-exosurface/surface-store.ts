@@ -57,12 +57,14 @@ import { OPEN_PAGES } from "./open-page.ts";
 import { surfacesPlugin } from "./plugin.ts";
 import type { ServerCtx, ServerHost, ServerTx } from "./server-host.ts";
 import { LogSchema, nameOf, type Ran, runStep, StepMissed, type TextPlace, type TextsInHand, type TextStep, type TextStore, type TextWords, type TextWrite, wordsAfter, WordsSchema } from "./surface-text.ts";
+import { UNDELIVERED } from "./turns.ts";
 
 /**
- * Writes that are saved with an accepted operation or not at all, through `rows`: the caller's own helpers, on tables this
- * store's object holds for it. The caller checks them; this store never reads them.
+ * Writes that are saved with an accepted operation or finish or not at all, through `rows`: the caller's own helpers, on
+ * tables this store's object holds for it. The caller checks them; this store never reads them. `made` is what the call will
+ * answer: its revision, and the version a finish names, one recorded before too, or null where there is none.
  */
-export type Alongside<Rows> = (tx: ServerTx, rows: Rows) => void | Promise<void>;
+export type Alongside<Rows> = (tx: ServerTx, rows: Rows, made: { readonly version: string | null; readonly revision: number }) => void | Promise<void>;
 /** A page of a person's on a surface. The person is the signed-in one: a page's id alone names no page. */
 export interface PageOf {
   readonly session: SessionId;
@@ -72,7 +74,7 @@ export interface PageOf {
 /** Whether that page still has the surface. Asked inside the save that depends on it, and again when the save starts over. */
 export type StillOpen<Rows> = (tx: ServerTx, rows: Rows, page: PageOf) => Promise<boolean>;
 /** What a caller's save sees of the surface, in that very save. */
-interface SaveNow {
+export interface SaveNow {
   /** The whole surface, read when asked for. */
   surface(): Promise<Surface>;
   /**
@@ -172,7 +174,7 @@ export type OwnStore = ReturnType<typeof surfacesPlugin.local<"surface-store", t
  * The live queries of the plugin's own callers, a line each: `self.liveQuery(self.get(StoreObject, {}).<name>.<query>, ...)`
  * reads one. The rows given to `serveSurfaces` must then hold it, or that call does not compile.
  */
-export const LIVE = { ...OPEN_PAGES };
+export const LIVE = { ...OPEN_PAGES, ...UNDELIVERED };
 /** The plugin's own. Hold it before calling a `SurfaceStore`. */
 export const StoreObject = storeObject(LIVE);
 
@@ -227,8 +229,8 @@ export interface SurfaceStore<Rows> extends TextStore {
   take(session: SessionId, operation: Operation, texts: TextsInHand, by: { readonly sets: readonly TextWrite[]; readonly mayEdit: () => Access; readonly page: PageOf | null; readonly alongside?: Alongside<Rows> | undefined }, ctx: ServerCtx): Promise<Outcome>;
   /** What `finish` would answer now, and the texts it asks for: none where no version can be made. */
   foreseeFinish(session: SessionId, done: Done, ctx: ServerCtx): Promise<{ readonly outcome: Finished; readonly asks: readonly TextPlace[] }>;
-  /** Records a finished change, the texts of its version in hand. Throws as `take` does. */
-  finish(session: SessionId, done: Done, texts: TextsInHand, by: { readonly mayEdit: () => Access; readonly page: PageOf | null }, ctx: ServerCtx): Promise<Finished>;
+  /** Records a finished change with `alongside`, the texts of its version in hand. Throws as `take` does. */
+  finish(session: SessionId, done: Done, texts: TextsInHand, by: { readonly mayEdit: () => Access; readonly page: PageOf | null; readonly alongside?: Alongside<Rows> | undefined }, ctx: ServerCtx): Promise<Finished>;
   /** A version's row as it was recorded, or null. */
   version(session: SessionId, id: string, ctx: ServerCtx): Promise<unknown>;
 }
@@ -497,10 +499,10 @@ export function serveStore<Rows>(host: ServerHost, rowsOf: (self: RowsSelf) => R
           for (const ref of save.back) tx.delete(removed, { session, ref });
           for (const block of save.blocks) putBlock(tx, session, block);
           putOperation(tx, session, save.operation);
-          await alongside?.(tx, callersRows);
+          await alongside?.(tx, callersRows, { version: null, revision: outcome.revision });
           return outcome;
         }),
-      finish: (session, done, inHand, { mayEdit, page }, ctx) =>
+      finish: (session, done, inHand, { mayEdit, page, alongside }, ctx) =>
         saving(mayEdit, ctx, async (tx) => {
           const finished = await finishIn(tx, session, done, wordsIn(session, await inHand.read(runIn(tx))));
           if (!finished.ok || finished.save === null) throw new Answered(finished);
@@ -508,6 +510,7 @@ export function serveStore<Rows>(host: ServerHost, rowsOf: (self: RowsSelf) => R
           const { operation, version } = finished.save;
           putOperation(tx, session, operation);
           if (version !== null) tx.put(versions, { session, id: version.id, revision: version.revision, body: JSON.stringify(version) });
+          await alongside?.(tx, callersRows, { version: finished.version, revision: finished.revision });
           return finished;
         }),
       version: (session, id, ctx) =>

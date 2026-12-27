@@ -37,6 +37,16 @@ export function rowsIn(file: string, surface: string): Map<string, string> {
   }
 }
 
+/** The act `cause` of `surface` as its row keeps it. */
+export function storedAct(dataDir: string, surface: string, cause: string): Readonly<Record<string, unknown>> | undefined {
+  const database = new DatabaseSync(storeOf(dataDir), { readOnly: true });
+  try {
+    return database.prepare(`SELECT * FROM "${PREFIX}surface-store:${PREFIX}dispatches" WHERE session = ? AND cause = ?`).get(surface, cause);
+  } finally {
+    database.close();
+  }
+}
+
 /** Makes the store file refuse every write of plain words, or take them again. */
 export function refuseWords(dataDir: string, refused: boolean): void {
   const database = new DatabaseSync(storeOf(dataDir), { timeout: 10_000 });

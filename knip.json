@@ -96,7 +96,6 @@
         "web.tsx",
         "worker.ts",
         "demo/surface-turns.ts",
-        "demo/long-table.ts",
         "demo/live-document.ts",
         "demo/section.ts",
         "demo/changed.ts",
@@ -124,8 +123,6 @@
       "entry": [
         "build.ts",
         "limits.ts",
-        "pages.ts",
-        "tools.ts",
         "view.tsx",
         "built/*.ts"
       ],
