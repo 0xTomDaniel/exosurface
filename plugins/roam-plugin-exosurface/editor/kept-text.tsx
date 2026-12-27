@@ -218,13 +218,15 @@ class Typing {
   /** The field is gone. Pi Roam goes on sending for ten seconds; what is left then is brought home as an older page's is. */
   async close(session: Session): Promise<void> {
     if (this.#sitting === undefined) return;
+    // Asked anew each time: it changes while the letters go out.
+    const elsewhere = () => this.#letters.state.elsewhere;
     while (session.pending) {
-      if (this.#letters.state.elsewhere) return;
+      if (elsewhere()) return;
       try {
         await session.flush();
       } catch (error) {
         if (refusalOf(error) !== undefined) continue;
-        if (!this.#letters.state.elsewhere) this.#letters.leave(this.#key);
+        if (!elsewhere()) this.#letters.leave(this.#key);
         return;
       }
     }
