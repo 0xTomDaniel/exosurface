@@ -41,12 +41,12 @@ void it("rule: words just typed, in no operation, are in the context, the sectio
   assert.deepEqual(await exo.search(" "), { ok: false, reason: "Say which words to look for." });
 });
 
-void it("rule: once access is taken away each of the three is refused, with no content, heading or match", async () => {
+void it("rule: once access is taken away each of these reads is refused, with no content, heading or match", async () => {
   const { surface } = await trip();
   const bob = await personAt(server, "Bob");
   const his = await looksOf(server, bob, surface);
   assert.equal(there(await his.search("budget")).matches.length, 1);
   await noRole(server, bob, his);
   const refused = { ok: false, reason: "You do not have the right to read this surface." };
-  assert.deepEqual([await his.context("cost"), await his.section("budget"), await his.section(null), await his.search("budget"), await his.search("")], Array.from({ length: 5 }, () => refused));
+  assert.deepEqual([await his.context("cost"), await his.section("budget"), await his.section(null), await his.search("budget"), await his.search(""), await his.changed({ ref: "cost", since: 1 })], Array.from({ length: 6 }, () => refused));
 });

@@ -12,6 +12,7 @@ import { build, type BuildOptions, type Plugin } from "esbuild";
 const ENTRIES: readonly { readonly source: string; readonly on: "server" | "page"; readonly why: string }[] = [
   { source: "../bb-plugin-exosurface/legacy/surface/src/live-document.ts", on: "server", why: "the live document's rules, which check with ajv, zod and A2UI's schemas" },
   { source: "../bb-plugin-exosurface/legacy/surface/src/live-sections.ts", on: "server", why: "the live document read by section, in a file that imports as the BB plugin's do" },
+  { source: "../bb-plugin-exosurface/legacy/surface/src/live-before.ts", on: "server", why: "what stood in a block before a change, in a file that imports as the BB plugin's do" },
   { source: "view.tsx", on: "page", why: "the page drawn by the BB plugin's own A2UI renderer, blocks and theme" },
 ];
 
