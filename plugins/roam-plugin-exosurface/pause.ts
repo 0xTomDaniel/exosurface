@@ -22,6 +22,8 @@ export function pausesOf(self: RowsSelf) {
         { of: ({ session }: { session: SessionId }) => query(Pauses).where((row) => eq(row.session, session)) },
       ),
     },
+    /** Whether Exo is paused there, in that very save. */
+    standing: async (tx: ServerTx, session: SessionId): Promise<boolean> => (await tx.get(rows, { session }))?.paused === true,
     set: (tx: ServerTx, session: SessionId, paused: boolean): void => {
       tx.put(rows, { session, paused });
     },

@@ -195,6 +195,8 @@ export interface Estimate {
   ended(count: number): Promise<void>;
   /** Waits for Exo to have nothing under way. */
   rested(): Promise<void>;
+  /** How many messages of a person's the session's transcript holds. */
+  byPerson(): Promise<number>;
   /** Waits for Exo to have received `count` turns, ended or not. */
   received(count: number): Promise<void>;
   /** What the field labelled `label` holds on the open page. */
@@ -263,8 +265,8 @@ export const turnsOf = ({ requests }: ScriptedModel): readonly string[] => {
   return asked.flatMap((words, at) => words.slice(asked[at - 1]?.length ?? 0));
 };
 
-/** Starts it all, has Exo draw the page, and opens the session's surface in the browser. `script`: another Exo than `exo`; `signIn`: who the person is. */
-export async function openEstimate(colorScheme: "light" | "dark" = "light", script: Script = exo, signIn: typeof owner = owner): Promise<Estimate> {
+/** Starts it all, has Exo draw the page, and opens the session's surface in the browser. `script`: another Exo than `exo`; `signIn`: who the person is; `drawn`: true in the page once it shows what Exo drew. */
+export async function openEstimate(colorScheme: "light" | "dark" = "light", script: Script = exo, signIn: typeof owner = owner, drawn = `person.button("${BUTTON}") && person.total() !== ""`): Promise<Estimate> {
   const model = await scriptedModel(script);
   /** Pi Roam and its browser as they run now. */
   let running: Promise<OpenedPage> | undefined;
@@ -310,12 +312,16 @@ export async function openEstimate(colorScheme: "light" | "dark" = "light", scri
         within("Exo at rest", ctx),
       );
     }));
+    const byPerson = () => wait("the transcript", () => conversation(async (main, ctx) => {
+      const view = await until(there(withTicks(main, "read")).view, (view) => view !== null, within("the transcript", ctx));
+      return ((view as ConversationView).entries).filter((entry) => JSON.stringify(entry).includes('"kind":"person"')).length;
+    }));
     await wait("Exo to take the first message", () => conversation(async (main, ctx) => {
       await there(withTicks(main, "send")).submit({ parts: ["Draw an estimate."], whenBusy: "steer", requestId: uuidv7() }, ctx);
     }));
     await ended(1);
-    const drawn = wordsOf(model.requests.at(-1)?.messages.at(-1) ?? { role: "none" });
-    if (!drawn.includes('"revision":1')) throw new Error(`Exo could not draw the page: ${drawn}`);
+    const answered = wordsOf(model.requests.at(-1)?.messages.at(-1) ?? { role: "none" });
+    if (!answered.includes('"revision":1')) throw new Error(`Exo could not draw the page: ${answered}`);
     // Roam says where the session is, and makes the address.
     const path = await wait("where the session is", () => asPerson(async (ctx) => {
       const place = await until(
@@ -329,8 +335,7 @@ export async function openEstimate(colorScheme: "light" | "dark" = "light", scri
     const address = targetPath(path, { kind: "workspace", workspace: session }, { kind: "view", view: surfacesPlugin.view("surface") });
     const show = async () => {
       await wait("the surface's page to open", () => opened.open(address));
-      await wait("the drawn page's button", () => opened.browser.wait(`person.button("${BUTTON}")`));
-      await wait("the total's first words", () => opened.browser.wait(`person.total() !== ""`));
+      await wait("what Exo drew", () => opened.browser.wait(drawn));
     };
     await show();
     const delivered = async () =>
@@ -382,7 +387,7 @@ export async function openEstimate(colorScheme: "light" | "dark" = "light", scri
       get page() {
         return opened;
       },
-      model, session, turns, ended, rested,
+      model, session, turns, ended, rested, byPerson,
       received: (count) => wait(`Exo to receive turn ${String(count)}`, async () => {
         while (turns().length < count) await sleep(20);
       }),
