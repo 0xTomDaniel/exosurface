@@ -30,7 +30,7 @@ const saveOf = (note: string) => {
 };
 
 export default defineFacet((host) => {
-  const surfaces = serveSurfaces(host, rowsOf, (tx, { pages }, page) => pages.stillOpen(tx, page));
+  const surfaces = serveSurfaces(host, rowsOf, (tx, { pages }, page) => (page.page === "stops" ? stop("stop-typing") : pages.stillOpen(tx, page)));
   servePlace(host, surfaces);
   host.serve(
     Beside,
