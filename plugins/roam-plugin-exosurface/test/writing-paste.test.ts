@@ -1,9 +1,11 @@
 // Pastes on a surface in Pi Roam, in real browsers: shared-page#acceptance-insert and #acceptance-too-large on our own page.
 import assert from "node:assert/strict";
 import { it } from "node:test";
-import { openSurface } from "../demo/surface-page.ts";
 import { insert } from "./every-kind.ts";
+import { oneServer } from "./one-server.ts";
 import { drawn, hold, line, same, saved, seen, skip, until } from "./writing-live.ts";
+
+const openSurface = await oneServer();
 
 void it("a paste of many lines arrives whole, on a blank surface and inside a line, and typing goes on behind it", { skip }, async () => {
   const surface = await openSurface([]);
@@ -30,12 +32,11 @@ void it("a paste of many lines arrives whole, on a blank surface and inside a li
   }
 });
 
-void it("70,000 letters pasted as a thousand lines, and as one line, arrive whole for the writer and a reader", { skip }, async () => {
+void it("70,000 letters pasted as a thousand lines arrive whole for the writer and a reader", { skip }, async () => {
   const surface = await openSurface([line("one", ""), line("two", "")]);
   try {
     const bob = await surface.another("Bob");
     const lines = Array.from({ length: 1000 }, (_, n) => `${String(n).padStart(4, "0")} ${"word ".repeat(13)}`);
-    const long = "letters ".repeat(8750);
     await surface.putCaret("one");
     await surface.paste(lines.join("\n"));
     await surface.typeEach("!");
@@ -43,6 +44,17 @@ void it("70,000 letters pasted as a thousand lines, and as one line, arrive whol
     await until("the lines are saved", async () => same(await saved(surface), all));
     await until("the writer has them", async () => same(await drawn(surface), all));
     await until("the reader has them", async () => same(await drawn(bob), all));
+    assert.deepEqual(surface.errors(), []);
+  } finally {
+    await surface.close();
+  }
+});
+
+void it("70,000 letters pasted as one line arrive whole for the writer and a reader", { skip }, async () => {
+  const surface = await openSurface([line("one", "first"), line("two", "")]);
+  try {
+    const bob = await surface.another("Bob");
+    const long = "letters ".repeat(8750);
     const before = (await surface.exo.read()).revision;
     await surface.putCaret("two");
     // One line of it, as many programs give it: with a break behind it.
