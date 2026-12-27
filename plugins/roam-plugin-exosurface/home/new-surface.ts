@@ -18,7 +18,8 @@ import { messages } from "./messages.ts";
 import { canRead, openHome, sessionsIn } from "./open-home.ts";
 import { type ActRow, PlaceStore } from "./store.ts";
 
-const SURFACE_NAME = "New surface";
+/** The name every new surface has until it gets its own. */
+export const SURFACE_NAME = "New surface";
 
 /** One press of New surface. */
 export interface Press {

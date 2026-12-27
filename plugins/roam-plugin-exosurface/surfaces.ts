@@ -73,8 +73,13 @@ export interface Surfaces<Rows> {
    * Where someone was typing in a text at `since`, `before` has its words from before they began.
    */
   changed(asked: { readonly session: SessionId; readonly blocks: readonly Since[] }, may: MayNow, ctx: ServerCtx): Promise<{ ok: true; revision: number; blocks: ChangedState[] } | Unread>;
-  /** Records one version of the surface now, or names the one it has, with `alongside` in the same save. The same author and id are taken once. `reads` as in `save`. */
-  finish(asked: Pick<Asked, "session" | "id" | "page"> & Saved, mayEdit: MayNow, ctx: ServerCtx, alongside?: AlongsideFinish<Rows>): Promise<(Taken & { version: string | null }) | SurfaceRefusal>;
+  /** Records one version of the surface now, or names the one this author has at its revision, with `alongside` in the same save. The same author and id are taken once. It waits for no text. */
+  finish(asked: Pick<Asked, "session" | "id" | "page">, mayEdit: MayNow, ctx: ServerCtx, alongside?: AlongsideFinish<Rows>): Promise<(Taken & { version: string | null }) | SurfaceRefusal>;
+  /**
+   * Ends Exo's `round`, however its run ended: records one version of the surface when the round changed it since its last
+   * one, else none, `version` null. Safe to call again. A round that goes on is ended again. A subagent's round is its own.
+   */
+  endRound(asked: { readonly session: SessionId; readonly round: number }, mayEdit: MayNow, ctx: ServerCtx): Promise<(Taken & { version: string | null }) | SurfaceRefusal>;
   /**
    * Saves rows of the caller's own for someone who `may` when the save begins and when it ends: no operation, no revision.
    * `write` may run more than once and only its last run is saved. What it or `reads` throws reaches the caller as it is,
@@ -268,16 +273,15 @@ export function serveSurfaces<Rows extends Forgetting>(host: ServerHost, rowsOf:
       if (words.trim() === "") return { ok: false, reason: "Say which words to look for." };
       return { ok: true, revision: now.revision, matches: search(now.blocks, words) };
     },
-    finish: async ({ session, id, page, reads }, mayEdit, ctx, alongside) => {
+    finish: async ({ session, id, page }, mayEdit, ctx, alongside) => {
+      const outcome = await answering(session, ctx, (author) =>
+        store.finish(session, { id, author, time: now() }, { mayEdit, page: pageOf(ctx.principal, session, page), alongside: alongside && ((...args) => callers(() => alongside(...args))) }, ctx));
+      return outcome.ok ? { ok: true, revision: outcome.revision, repeated: outcome.repeated, version: outcome.version } : outcome;
+    },
+    endRound: async ({ session, round }, mayEdit, ctx) => {
       const outcome = await answering(session, ctx, async (author) => {
-        const from = pageOf(ctx.principal, session, page);
-        const named = await namedBy({ session, ...(reads && { reads }) }, ctx);
-        return untilTaken(TRIES, async ({ places }) => {
-          const done = { id, author, time: now() };
-          const { outcome: foreseen, asks } = await store.foreseeFinish(session, done, ctx);
-          if (!foreseen.ok || foreseen.save === null) return foreseen;
-          return together({ asked: [...asks, ...named, ...places] }, ctx, (texts) => store.finish(session, done, texts, { mayEdit, page: from, alongside: alongside && ((...args) => callers(() => alongside(...args))) }, ctx));
-        });
+        if (author.kind !== "exo") throw new Misasked("Only Exo ends a round of its own.");
+        return store.endRound(session, { round, author, time: now() }, mayEdit, ctx);
       });
       return outcome.ok ? { ok: true, revision: outcome.revision, repeated: outcome.repeated, version: outcome.version } : outcome;
     },
@@ -311,6 +315,7 @@ export function serveSurfaces<Rows extends Forgetting>(host: ServerHost, rowsOf:
         ),
         operate: ({ edits, ...rest }, ctx) => surfaces.operate({ ...rest, session, edits: edits as Edit[] }, () => mayEdit.value, ctx),
         finish: (asked, ctx) => surfaces.finish({ ...asked, session }, () => mayEdit.value, ctx),
+        endRound: ({ round }, ctx) => surfaces.endRound({ session, round }, () => mayEdit.value, ctx),
         version: async ({ id }, ctx) => {
           const held = await holding(ctx);
           return (await store.version(session, id, ctx).finally(() => { held.release(); })) as never;

@@ -70,3 +70,25 @@ void it("draws a table of 200 rows and a cell of 3,000 letters whole", { skip },
     await surface.close();
   }
 });
+
+void it("draws on when the last tab of a group is removed, and shows a tab that is put in again", { skip }, async () => {
+  const tab = (ref: string, words: string) => insert(ref, { type: "group", text: true, value: { as: "tab" } }, { "": words }, "tabs");
+  const surface = await openSurface([insert("tabs", { type: "group", text: false, value: { as: "tabs" } }, {}), tab("one", "Day 1"), insert("in", plain, { "": "Castle" }, "one"), insert("after", plain, { "": "Pack bags" })]);
+  try {
+    const { exo } = surface;
+    /** The names one can pick a tab by. */
+    const picks = () => surface.page.browser.evaluate<readonly string[]>(`[...document.querySelectorAll('[data-id="tabs"] [role="tab"]')].map((tab) => tab.innerText.trim())`);
+    await surface.shows("Castle");
+    assert.deepEqual(await picks(), ["Day 1"]);
+    assert.ok((await exo.act({ do: "remove", ref: "one" })).ok);
+    await surface.upToDate();
+    const words = await surface.words();
+    assert.deepEqual([words.includes("Day 1"), words.includes("Castle"), words.includes("Pack bags")], [false, false, true], words);
+    assert.ok((await exo.act(tab("two", "Day 2"), insert("in-2", plain, { "": "Harbour" }, "two"), { do: "text", ref: "after", old: "bags", new: "lunch" })).ok);
+    for (const said of ["Day 2", "Harbour", "Pack lunch"]) await surface.shows(said);
+    assert.deepEqual(await picks(), ["Day 2"], "drawn as tabs again");
+    assert.deepEqual(surface.errors(), []);
+  } finally {
+    await surface.close();
+  }
+});
