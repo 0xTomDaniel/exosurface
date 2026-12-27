@@ -2,9 +2,11 @@
 // takes server.ts's place on a test server.
 import { allow, constant, defineFacet, SessionId, str } from "@earendil-works/pi-roam/v1";
 import { mayLive } from "../../access.ts";
+import { dispatchesOf } from "../../dispatch.ts";
 import { openPagesOf } from "../../open-page.ts";
 import { pausesOf } from "../../pause.ts";
 import { surfacesPlugin } from "../../plugin.ts";
+import type { ServerTx } from "../../server-host.ts";
 import { servePlace } from "../../surface-place.ts";
 import { Elsewhere, type RowsSelf, StoreObject } from "../../surface-store.ts";
 import { serveSurfaces, type StillOpen } from "../../surfaces.ts";
@@ -17,7 +19,7 @@ const rowsOf = (self: RowsSelf) => {
   const notes = self.table(Notes);
   const pages = openPagesOf(self);
   const threads = threadsOf(self);
-  return { notes, pages, threads, live: { ...pages.live, ...pausesOf(self).live, undelivered: turnsOf(self).undelivered, ...threads.live } };
+  return { notes, pages, threads, live: { ...pages.live, ...pausesOf(self).live, ...dispatchesOf(self).live, undelivered: turnsOf(self).undelivered, ...threads.live }, forget: (tx: ServerTx, session: SessionId) => { threads.forget(tx, session); } };
 };
 const stillOpen: StillOpen<ReturnType<typeof rowsOf>> = (tx, { pages }, page) => pages.stillOpen(tx, page);
 

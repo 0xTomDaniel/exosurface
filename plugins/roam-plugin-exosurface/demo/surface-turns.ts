@@ -3,15 +3,22 @@
 // or with the right to change the surface taken from the person, then from Exo (`denied`);
 // or an answer outside the surface and its one correction (`final-retry`);
 // or a time changed and finished, which Exo answers unasked (`finished-change`);
+// or a press in one section, from which Exo looks up another (`sections`, sections.ts);
+// or a quantity changed and left, and a note typed while Exo works on the same page (`together`);
 // or two comments and a request, with the threads and the surface after them (`comment`);
+// or what the open page hears of a press that Exo answers and of one that fails (`follow`);
 // or how the page runs and looks in Pi Roam in light and in dark (`runtime`). Each prints what it saw and checks it: any failed check exits non-zero.
 import assert from "node:assert/strict";
+import type { ExoOnSurface } from "../editor/exo-on-surface.ts";
 import { comment } from "./comment.ts";
-import { actIn, type Estimate, notTheOwner, openEstimate, PRESS } from "./estimate.ts";
+import { actIn, type Estimate, exo, notTheOwner, openEstimate, PRESS, pressLater } from "./estimate.ts";
+import { follow, inWord } from "./follow.ts";
 import { changesIn, openItinerary } from "./itinerary.ts";
 import { limited, runDemo } from "./limits.ts";
+import { BREAKDOWN, NOTE, openTogether } from "./together.ts";
 import { onSurface, outside, told, watchWords } from "./outside.ts";
 import { wordsOf } from "./scripted-model.ts";
+import { sections } from "./sections.ts";
 
 async function press(): Promise<void> {
   const estimate = await openEstimate();
@@ -30,9 +37,8 @@ async function press(): Promise<void> {
     console.log("presses once: Work it out");
     await estimate.ended(2);
     const turns = estimate.turns().slice(before);
-    console.log(`turns Exo received: ${String(turns.length)}`);
+    console.log("the turn Exo received:");
     for (const words of turns) console.log(words);
-    assert.equal(turns.length, 1, "one press is one turn");
     const [words = ""] = turns;
     assert.ok(words.includes(`<sender kind="person" person="${as.person}"`), "the turn is the signed-in person's");
     assert.deepEqual(JSON.parse(PRESS.exec(words)?.[1] ?? "null"), {
@@ -48,6 +54,10 @@ async function press(): Promise<void> {
     for (const { ref, words } of saved) console.log(`  ${ref}: ${JSON.stringify(words)}`);
     const kept = Object.fromEntries(saved.map(({ ref, words }) => [ref, words]));
     assert.deepEqual([kept["quantity"]?.["value"], kept["price"]?.["value"], kept["total"]?.[""]], ["6", "7", "Total: 42"]);
+    await pressLater(estimate, "8", "476"); // 68 at 7 each.
+    const received = estimate.turns().length - before - 1;
+    console.log(`turns Exo received for the press: ${String(received)} (counted once a later press was answered)`);
+    assert.equal(received, 1, "one press is one turn");
   } finally {
     await estimate.close();
   }
@@ -72,8 +82,10 @@ async function reopened(estimate: Estimate): Promise<void> {
   assert.equal(quantity, "6", "the quantity sent");
   assert.equal(total, "42", "Exo's estimate for it");
   assert.ok(controls.includes('button "Work it out"'), "the button that requested it");
-  console.log(`turns Exo received for the press: ${String(presses(estimate).length)}`);
-  assert.equal(presses(estimate).length, 1);
+  await pressLater(estimate, "8", "476"); // 68 at 7 each.
+  const turns = presses(estimate).length - 1;
+  console.log(`turns Exo received for the press: ${String(turns)} (counted once a later press was answered)`);
+  assert.equal(turns, 1);
 }
 
 async function once(): Promise<void> {
@@ -89,20 +101,19 @@ async function once(): Promise<void> {
     await estimate.reconnect();
     await estimate.total("42");
     await estimate.deliveredAll(2);
-    const delivered = await estimate.delivered();
+    await pressLater(estimate, "8", "476"); // 68 at 7 each.
+    const sent = await estimate.delivered();
+    const delivered = sent.filter((cause) => cause !== sent.at(-1));
     console.log(`the page reconnects; deliveries of the press: ${String(delivered.length)}, acts: ${String(new Set(delivered).size)}`);
-    assert.equal(delivered.length, 2);
-    assert.equal(new Set(delivered).size, 1);
-    // A second press goes behind anything the second delivery could have started.
-    await estimate.press();
-    await estimate.ended(3);
+    assert.ok(delivered.length >= 2, "the page delivered the press again");
+    assert.equal(new Set(delivered).size, 1, "every delivery is the same act");
     const turns = presses(estimate).length - 1;
     console.log(`turns Exo received for the press: ${String(turns)} (counted once a later press was answered)`);
     assert.equal(turns, 1);
   } finally {
     await estimate.close();
   }
-  console.log("ok: one press, delivered twice, is one turn");
+  console.log("ok: one press, however often delivered, is one act and one turn");
 }
 
 async function comeBack(): Promise<void> {
@@ -167,14 +178,17 @@ async function denied(): Promise<void> {
     console.log("Pi Roam: the person may edit again; Exo, the session's agent, may only read");
     await estimate.press();
     await estimate.ended(2);
-    const received = estimate.turns().length - turns;
-    console.log(`presses: Work it out; turns Exo received for the two presses: ${String(received)}`);
-    assert.equal(received, 1, "the refused press started none");
+    console.log("presses: Work it out");
     const answer = wordsOf(estimate.model.requests.at(-1)?.messages.at(-1) ?? { role: "none" });
     console.log(`Exo changes the total and is told: ${answer.split("\n").find((line) => line.includes("right")) ?? answer}`);
     assert.match(answer, /You do not have the right to do this on this surface/);
     assert.deepEqual(await estimate.saved(), before, "Exo changed nothing");
     console.log(`the page still shows: Total ${await estimate.shown()}; the saved surface is unchanged`);
+    await estimate.role("exo", "editor");
+    await pressLater(estimate, "8", "476"); // 68 at 7 each.
+    const received = estimate.turns().length - turns - 1;
+    console.log(`turns Exo received for the two presses: ${String(received)} (counted once a later press, with both rights back, was answered)`);
+    assert.equal(received, 1, "the refused press started none");
   } finally {
     await estimate.close();
   }
@@ -288,9 +302,94 @@ async function finishedChange(): Promise<void> {
   console.log("ok: one finished change, one turn with it, and Exo's note beside it on the open surface");
 }
 
-const scenario = { press, once, return: comeBack, restart, denied, "final-retry": finalRetry, "finished-change": finishedChange, comment, runtime }[process.argv[2] ?? ""];
+async function followed(): Promise<void> {
+  let breaks = false;
+  const estimate = await openEstimate("light", (request) => (breaks ? { refuse: "the model is out of order" } : exo(request)));
+  try {
+    const page = await follow(estimate.page.server, estimate.page.as, estimate.session);
+    await fillIn(estimate);
+    /** Presses, and prints what the open page hears of it until it has ended. */
+    const pressed = async (): Promise<readonly string[]> => {
+      const [from, before] = [page.heard.length, (await estimate.delivered()).length];
+      await estimate.press();
+      console.log("presses: Work it out; the page hears, without asking again:");
+      await estimate.deliveredAll(before + 1);
+      const cause = (await estimate.delivered())[before];
+      const mine = ({ causes }: ExoOnSurface) => causes.find((one) => one.cause === cause);
+      await page.hears("its end", (now) => mine(now)?.ended !== undefined);
+      return page.heard.slice(from).flatMap((now) => {
+        const act = mine(now);
+        if (act === undefined) return [];
+        const took = act.ended === undefined ? "" : `, ${String(Date.parse(act.ended) - Date.parse(act.saved))} ms after it was saved`;
+        console.log(`  ${inWord(act)}${took}; Exo is ${now.working ? "" : "not "}working${typeof act.state === "string" ? "" : `; it says: ${act.state.say}`}`);
+        return [inWord(act)];
+      });
+    };
+    assert.deepEqual([...new Set(await pressed())], ["saved", "taken", "done"]);
+    await estimate.total("42");
+    console.log(`the page shows: Total ${await estimate.shown()}`);
+    await estimate.rested();
+    breaks = true;
+    console.log("the model answers nothing but errors now");
+    assert.deepEqual([...new Set(await pressed())], ["saved", "taken", "failed: broke"]);
+    console.log(`the page shows: ${await estimate.told()}`);
+  } finally {
+    await estimate.close();
+  }
+  console.log("ok: the open page heard what became of each press, also of the one that failed");
+}
+
+async function together(): Promise<void> {
+  const { page, key, type, caretIn, brokenDown } = await openTogether();
+  try {
+    const said = await page.byPerson();
+    await page.fill("Quantity", "6");
+    await key("Tab", 9);
+    console.log("changes Quantity to 6 and leaves the field: no message, no press");
+    await page.savedAs({ quantity: "6" });
+    await page.leave();
+    await page.comeBack();
+    const quantity = await page.field("Quantity");
+    await page.rested();
+    const [turns, messages] = [page.turns().length - 1, (await page.byPerson()) - said];
+    console.log(`the reopened surface shows: Quantity ${quantity}; turns for it: ${String(turns)}, messages of the person's: ${String(messages)}`);
+    assert.deepEqual([quantity, turns, messages], ["6", 0, 0]);
+
+    const { browser } = page.page;
+    await limited("a mark on the open page", () => browser.evaluate("void (window.sameDocument = true)"), page.page);
+    const answer = page.model.hold();
+    await page.press();
+    await page.received(2);
+    console.log("presses once: Work it out; Exo is at work");
+    await page.fill(NOTE, "at the back door");
+    await key("Home", 36);
+    await type("Leave ");
+    console.log(`types in ${NOTE}, the caret before the last words: ${await page.field(NOTE)}`);
+    answer();
+    await type("the box ");
+    const lines = await brokenDown();
+    assert.ok(await caretIn(NOTE), "the caret is still in the note");
+    await type("safely ");
+    const note = await page.field(NOTE);
+    console.log(`the open page shows Exo's breakdown: ${lines.filter((line) => BREAKDOWN.includes(line)).join(" | ")}`);
+    console.log(`goes on typing where the caret is; the note: ${note}`);
+    assert.equal(note, "Leave the box safely at the back door");
+    await page.savedAs({ note });
+    const same = await limited("the mark on the open page", () => browser.evaluate("window.sameDocument"), page.page);
+    assert.equal(same, true, "the page was not reloaded");
+    await page.ended(2);
+    await page.rested();
+    console.log(`turns Exo received: ${String(page.turns().length - 1)}, for the press`);
+    assert.equal(page.turns().length, 2, "the note asked for nothing");
+  } finally {
+    await page.close();
+  }
+  console.log("ok: a quantity saved by itself, and a whole note with its caret beside Exo's breakdown on the same open page");
+}
+
+const scenario = { press, once, return: comeBack, restart, denied, "final-retry": finalRetry, "finished-change": finishedChange, sections, together, comment, follow: followed, runtime }[process.argv[2] ?? ""];
 if (!scenario) {
-  console.error("usage: demo/surface-turns <press|once|return|restart|denied|final-retry|finished-change|comment|runtime>");
+  console.error("usage: demo/surface-turns <press|once|return|restart|denied|final-retry|finished-change|sections|together|comment|follow|runtime>");
   process.exitCode = 2;
 } else if (!process.env["CHROMIUM_BIN"]) {
   console.error("surface-turns: no headless Chromium shell in PLAYWRIGHT_BROWSERS_PATH");

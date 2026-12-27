@@ -5,7 +5,6 @@ import { globSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { it } from "node:test";
-import { setTimeout as sleep } from "node:timers/promises";
 import { BACKGROUND_CONTEXT as context } from "@earendil-works/pi-roam/v1";
 import { SessionControl } from "@earendil-works/pi-roam/v1/sessions";
 import { drawTotal, type Estimate, exo, openEstimate, PRESS } from "../demo/estimate.ts";
@@ -13,6 +12,7 @@ import { onSurface, outside, told, watchWords } from "../demo/outside.ts";
 import { type Script, wordsOf } from "../demo/scripted-model.ts";
 import { StoreObject } from "../surface-store.ts";
 import { killWorker } from "./kill-worker.ts";
+import { pressBehind } from "./press-behind.ts";
 import { storedAct, storedRows } from "./stored.ts";
 
 const skip = process.env["CHROMIUM_BIN"] ? false : "no headless Chromium here (CHROMIUM_BIN)";
@@ -31,22 +31,6 @@ function endingTook(dataDir: string, session: string): number {
     return endedAt - startedAt;
   } finally {
     database.close();
-  }
-}
-
-/** Presses while Exo works, until Pi Roam has accepted the act to follow. Gives its cause. */
-async function pressBehind(estimate: Estimate): Promise<string> {
-  const before = (await estimate.delivered()).length;
-  await estimate.press();
-  await estimate.page.browser.wait("!document.querySelector('.exo-canvas').inert");
-  const cause = (await estimate.delivered())[before] ?? "";
-  const { page: { server }, session } = estimate;
-  const end = Date.now() + 20_000;
-  for (;;) {
-    const acceptedAt = storedAct(server.dataDir, session, cause)?.["acceptedAt"] ?? undefined;
-    if (acceptedAt !== undefined) return cause;
-    assert.ok(Date.now() < end, "the press was not accepted within 20 s");
-    await sleep(20);
   }
 }
 
