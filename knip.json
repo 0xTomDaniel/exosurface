@@ -117,8 +117,6 @@
       "entry": [
         "build.ts",
         "limits.ts",
-        "pages.ts",
-        "tools.ts",
         "view.tsx",
         "built/*.ts"
       ],
