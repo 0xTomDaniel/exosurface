@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { it } from "node:test";
 import { inspect } from "node:util";
 import { openEstimate, PRESS } from "../demo/estimate.ts";
-import { breakable, holdBack, letGo, openSurface } from "../demo/surface-page.ts";
+import { breakable, holdBack, letGo, NARROW, openSurface, WIDE } from "../demo/surface-page.ts";
 import { insert, plain } from "./every-kind.ts";
 
 const skip = process.env["CHROMIUM_BIN"] ? false : "no headless Chromium here (CHROMIUM_BIN)";
@@ -109,3 +109,38 @@ void it("a second tab has the surface; Use it here takes it back, and a press th
     await estimate.close();
   }
 });
+
+for (const viewport of [WIDE, NARROW])
+  void it(`the line a person types in at the very foot stays in sight over it, ${String(viewport.width)} pixels wide`, { skip }, async () => {
+    const surface = await openSurface(Array.from({ length: 60 }, (_, n) => insert(`l${String(n)}`, plain, { "": `Line ${String(n)}` })), viewport);
+    try {
+      const { browser } = surface;
+      const inSight = () => browser.wait(`((line, bar) => line.matches(".txt") && bar && line.getBoundingClientRect().bottom <= bar.getBoundingClientRect().top)(document.activeElement, document.querySelector(".status"))`);
+      const top = () => browser.evaluate<number>(`${surface.part("l59", ".txt")}.getBoundingClientRect().top`);
+      await browser.evaluate(`${surface.part("l59", ".txt")}.scrollIntoView({ block: "end" })`);
+      await surface.putCaret("l59");
+      await holdBack(browser);
+      await surface.type(" a");
+      const before = await top();
+      await surface.shows("Not saved yet.");
+      await inSight();
+      await surface.type("b");
+      await surface.says("l59", "Line 59 ab");
+      await inSight();
+      for (const lines of [61, 62]) {
+        await surface.press("Enter");
+        await browser.wait(`document.querySelectorAll(".sheet .b").length === ${String(lines)} && document.activeElement !== ${surface.part("l59", ".txt")}`);
+        await inSight();
+      }
+      assert.ok((await top()) < before, "the page went up under the person's line");
+      // Someone who reads further up is left there, and nothing scrolls back when the line goes.
+      await browser.evaluate(`${surface.part("l5", ".txt")}.scrollIntoView({ block: "center" })`);
+      const reading = await top();
+      await letGo(browser);
+      await browser.wait(`document.querySelector(".status") === null`);
+      assert.equal(await top(), reading);
+      assert.deepEqual(surface.errors(), []);
+    } finally {
+      await surface.close();
+    }
+  });

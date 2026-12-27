@@ -84,6 +84,8 @@ const PLAIN: BlockBody = { type: "text", text: true, value: { as: "plain" } };
 /** Between a question that failed and the next, twice as long each time. */
 const FIRST_WAIT_MS = 500;
 const LONGEST_WAIT_MS = 30_000;
+/** Where a press is not for a line: a control, a drawing or the comments. */
+const NO_LINE = "button, a, input, textarea, select, label, [role=button], .viz, .marks, .thread";
 const keyOf = (ref: Ref, slot: string) => `${ref} ${slot}`;
 /** Before which letter of the line the selection starts. */
 const startIn = (line: HTMLElement, { startContainer, startOffset }: Range) => {
@@ -470,12 +472,35 @@ export function openLivePage({ box, pressed, diagram, wanted, changed, ask, behi
     const ref = target instanceof Element ? target.closest(".txt")?.closest<HTMLElement>(".b")?.dataset["id"] : undefined;
     if (ref !== undefined) typeEarly(ref);
   }, { capture: true, signal: life.signal });
+  /** A press beside a line's words or between two lines puts the cursor at the letter nearest to it: the browser often puts none there. */
+  const pressBeside = ({ target, clientX: x, clientY: y }: MouseEvent) => {
+    if (!(target instanceof Element) || !box.contains(target) || target.closest(NO_LINE) || target.closest(".txt") || getSelection()?.isCollapsed === false) return;
+    let best: { readonly ref: Ref; readonly line: HTMLElement; readonly x: number; readonly y: number; readonly far: number } | undefined;
+    for (const [ref, { p }] of drawing.frames) {
+      if (!p || p.t.offsetHeight === 0 || p.t.closest(".unseen") || !(typings.has(keyOf(ref, "")) || copy.block(ref)?.slots.includes(""))) continue;
+      const { left, right, top, bottom } = p.t.getBoundingClientRect();
+      // Inside its box, where a letter is found.
+      const [nearX, nearY] = [Math.max(left + 1, Math.min(x, right - 1)), Math.max(top + 1, Math.min(y, bottom - 1))];
+      const far = Math.hypot(nearX - x, nearY - y);
+      if (best === undefined || far < best.far) best = { ref, line: p.t, x: nearX, y: nearY, far };
+    }
+    if (best === undefined) return;
+    const { ref, line } = best;
+    typeEarly(ref);
+    const at = "caretPositionFromPoint" in document ? document.caretPositionFromPoint(best.x, best.y) : null;
+    line.focus({ preventScroll: true });
+    if (at && line.contains(at.offsetNode)) getSelection()?.collapse(at.offsetNode, at.offset);
+    else getSelection()?.collapse(line, x < best.x ? 0 : line.childNodes.length);
+  };
   /** A press on the empty part of the page and around it: below the last line it is there to write on, on a blank surface anywhere. */
   (scrollerOf(box) ?? document.body).addEventListener("click", (event) => {
     if (!(event.target instanceof Node) || !mayType || !known) return;
     const last = box.lastElementChild;
     const below = event.target.contains(box) && !(last && event.clientY < last.getBoundingClientRect().bottom);
-    if (!below && !(shown.length === 0 && (event.target.contains(box) || box.contains(event.target)))) return;
+    if (!below && !(shown.length === 0 && (event.target.contains(box) || box.contains(event.target)))) {
+      pressBeside(event);
+      return;
+    }
     const end = shown.at(-1);
     if (end?.parent === null && end.type === "text" && end.value.as === "plain" && words(end.ref, "") === "") putCaret(end.ref, 0);
     else {
@@ -618,7 +643,7 @@ export function openLivePage({ box, pressed, diagram, wanted, changed, ask, behi
 }
 
 /** What scrolls around the page; null: the window. */
-function scrollerOf(element: HTMLElement): HTMLElement | null {
+export function scrollerOf(element: HTMLElement): HTMLElement | null {
   for (let one = element.parentElement; one !== null; one = one.parentElement)
     if (["auto", "scroll"].includes(getComputedStyle(one).overflowY)) return one;
   return null;
