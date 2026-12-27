@@ -198,7 +198,11 @@ function Page({ session, place, document, acts }: { readonly session: SessionId;
     <div className="exo-editor">
       {wrong !== undefined && <ErrorLine text={wrong} />}
       <div ref={setBox} className="sheet" />
-      <SurfaceComments session={session} place={place} places={comments} saved={async () => letters.current?.allSaved()} />
+      <SurfaceComments session={session} place={place} places={comments} post={acts.plain.comment}
+        saved={async () => {
+          await delivery?.allSettled();
+          await letters.current?.allSaved();
+        }} />
       <KeptLetters session={session} page={place.page} older={place.lost}>
         <GiveLetters into={letters} idle={delivery !== undefined && waiting.length === 0} />
         {page && wanted.flatMap(({ ref, slots }) => slots.map((slot) => <OpenText key={`${ref} ${slot}`} on={page} block={ref} slot={slot} />))}

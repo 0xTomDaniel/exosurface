@@ -1,21 +1,62 @@
 // A surface open in the browsers of several people on one real Pi Roam server, and what a person sees and does there with its
-// comments. A comment is posted through the test's own call (server.ts, web.tsx).
+// comments. Exo is there with a scripted model.
 import { BACKGROUND_CONTEXT as context, type SessionId } from "@earendil-works/pi-roam/v1";
 import { DESKTOP, targetPath, type TestServer, thingsStore, type Viewport } from "@earendil-works/pi-roam/v1/testing";
-import { SurfaceView } from "../../contract.ts";
+import { SurfaceActs, SurfaceView } from "../../contract.ts";
+import { dataIn, startSession, TOOLS } from "../../demo/estimate.ts";
+import { scriptedModel, wordsOf } from "../../demo/scripted-model.ts";
 import { signedIn } from "../browsers.ts";
-import { type personAt, startServer, WITH_COMMENTS } from "../support.ts";
+import { opened, type personAt, startServer } from "../support.ts";
 
-export const commentedServer = (dataDir?: string) => startServer({ facets: WITH_COMMENTS, screen: "test/comments/web.tsx", ...(dataDir === undefined ? {} : { dataDir }) });
+type Person = Awaited<ReturnType<typeof personAt>>;
+/** Exo answers a comment that is for it, in its thread, and says nothing else. */
+const FOR_EXO = "Exo, ";
+/** A server, and Exo at work on it with a scripted model. */
+export async function commentedServer() {
+  const model = await scriptedModel(({ messages }) => {
+    const asked = messages.slice(messages.findLastIndex(({ role }) => role !== "user") + 1).map(wordsOf).filter((words) => words.includes(FOR_EXO));
+    const threads = asked.flatMap((words) => (dataIn(words, "surface-act") as { thread?: string } | null)?.thread ?? []);
+    return threads.length === 0 ? { say: "" } : { run: threads.map((thread) => `await tools.${TOOLS}__reply({ thread: "${thread}", text: "Two is better." });`).join("\n") };
+  });
+  const server = await startServer();
+  return {
+    server,
+    /** A session of `who`, its Exo there. */
+    session: (who: Person) => startSession(server, who, model),
+    /** `last`: the server that runs now, after a restart. */
+    close: async (last = server) => {
+      try { await last.close(context); } finally { await model.close(); }
+    },
+  };
+}
+/** Comments of `who`, as another page of theirs sends them. */
+export async function commenter(server: TestServer, session: SessionId, who: Person) {
+  const client = await server.client(who, context);
+  const page = "their page";
+  const { comment } = await client.get(SurfaceActs, { session }, context);
+  const post = async (id: string, text: string, on: Parameters<typeof comment>[0]["on"]) => {
+    await opened(client, session, page);
+    const told = await comment({ cause: id, page, message: `m-${id}`, text, on }, context);
+    if (!told.ok) throw new Error(told.say);
+  };
+  return {
+    /** Its thread is `t-<id>`. */
+    add: (id: string, block: string, text: string) => post(id, text, { block, thread: `t-${id}` }),
+    reply: (id: string, thread: string, text: string) => post(id, text, { thread }),
+  };
+}
 
+const TEXTS = `[...document.querySelectorAll(".thread .msg, .thread .res")].map((one) => one.textContent)`;
 const js = JSON.stringify;
 /** The surface of `session` on the screen of `who`. */
-export async function screenOf(server: TestServer, who: Awaited<ReturnType<typeof personAt>>, session: SessionId, viewport: Viewport = DESKTOP) {
+export async function screenOf(server: TestServer, who: Person, session: SessionId, viewport: Viewport = DESKTOP) {
   const { name } = who;
   const origin = `http://127.0.0.1:${String(server.port)}`;
   const { pi } = await thingsStore(server.host, context);
   const address = origin + targetPath([pi, session], { kind: "workspace", workspace: session }, { kind: "view", view: SurfaceView });
   const browser = await signedIn(server, who);
+  // While `losesAnswers` is set nothing the server sends reaches the page.
+  await browser.call("Page.addScriptToEvaluateOnNewDocument", { source: "window.WebSocket = class extends WebSocket { constructor(...of) { super(...of); this.addEventListener('message', (event) => { if (window.losesAnswers) event.stopImmediatePropagation(); }); } };" });
   /** Waits, but no longer than a person would. */
   const wait = async (what: string) => {
     const over = AbortSignal.timeout(20_000);
@@ -49,7 +90,13 @@ export async function screenOf(server: TestServer, who: Awaited<ReturnType<typeo
     browser, wait,
     /** Presses the button of that name. */
     click: (label: string) => mouse(button(label)),
-    clickLine: (ref: string) => mouse(`document.querySelector('.b[data-id="${ref}"] .txt')`),
+    /** Presses a line once it can be typed in, and is in it. */
+    clickLine: async (ref: string) => {
+      const line = `document.querySelector('.b[data-id="${ref}"] .txt')`;
+      await wait(`${line}?.contentEditable === "plaintext-only"`);
+      await mouse(line);
+      await wait(`document.activeElement === ${line}`);
+    },
     clickBox: () => mouse(BOX),
     has: (label: string) => browser.evaluate<boolean>(`${button(label)} !== undefined`),
     waitFor: (label: string) => wait(`${button(label)} !== undefined`),
@@ -60,10 +107,10 @@ export async function screenOf(server: TestServer, who: Awaited<ReturnType<typeo
     /** The box: its hint, its words, and whether the cursor is in it. null: no comments are open. */
     box: () => browser.evaluate<{ hint: string; words: string; focused: boolean } | null>(`(() => { const one = ${BOX}; return one ? { hint: one.placeholder, words: one.value, focused: document.activeElement === one } : null; })()`),
     boxIs: async (hint: string | null) => { await wait(hint === null ? `!${BOX}` : `${BOX}?.placeholder === ${js(hint)}`); },
+    texts: () => browser.evaluate<readonly string[]>(TEXTS),
     /** What the open comments show, a line for each message or folded thread. */
     shows: async (...wanted: string[]) => {
-      const texts = `[...document.querySelectorAll(".thread .msg, .thread .res")].map((one) => one.textContent)`;
-      await wait(`${js(wanted)}.join("|") === ${texts}.join("|")`);
+      await wait(`${js(wanted)}.join("|") === ${TEXTS}.join("|")`);
     },
     /** Marks at the end of a block's line: what is drawn there, but for the button that comments. */
     marks: (ref: string) => browser.evaluate<string>(`[...document.querySelectorAll('.b[data-id="${ref}"] .tail button')].map((one) => [...one.childNodes].map((node) => node.textContent).join(" new ")).join(", ")`),

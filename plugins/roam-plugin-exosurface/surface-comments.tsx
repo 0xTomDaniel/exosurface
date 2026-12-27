@@ -1,9 +1,10 @@
 // The comments on the open surface's blocks: which block's are open, what a person writes and sends, and what they have read.
 // The screen is editor/comments.tsx, the places on the page are editor/comment-places.ts, and the rules are editor/threads.ts.
-import { BACKGROUND_CONTEXT, type Context, type SessionId, uuidv7, withCancel } from "@earendil-works/pi-roam/v1";
+import { BACKGROUND_CONTEXT, type SessionId, uuidv7, withCancel } from "@earendil-works/pi-roam/v1";
 import { ErrorLine, type Held, slotOf, useAction, useHeld, useHost, useMe, usePageSlot } from "@earendil-works/pi-roam/v1/web";
-import { Component, createContext, memo, type ReactNode, type RefObject, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import { Component, memo, type ReactNode, type RefObject, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { createPortal } from "react-dom";
+import type { SurfaceActs } from "./contract.ts";
 import { type Call, type Delivery, openDelivery, type Settled, WaitingActsSlot } from "./deliver.ts";
 import type { Ref } from "./editor/blocks.ts";
 import type { CommentPlaces } from "./editor/comment-places.ts";
@@ -18,10 +19,8 @@ import { arrived, type SentComment, sending, takenBack, UnsentSlot, withSent, wr
 
 /** A new thread on a block, its id made by the page, or a reply. */
 type Comment = Readonly<{ cause: string; message: string; text: string; on: Readonly<{ block: string; thread: string }> | Readonly<{ thread: string }> }>;
-/** Sends one comment, as an act of `page`. Refused as every act: `ok: false` and why, or an error. */
-export type Post = (comment: Comment & { readonly page: string }, context: Context) => Promise<unknown>;
-/** The one way a comment is posted. Without it a surface has no comments. */
-export const Posting = createContext<Post | undefined>(undefined);
+/** Sends one comment, as an act of `page`: the one way a comment is posted. */
+type Post = Held<typeof SurfaceActs>["plain"]["comment"];
 
 type Live = Held<typeof SurfaceThreads, ["messages", "resolved", "mine"]>;
 type OnThread = Readonly<{ act: string; thread: string }>;
@@ -31,16 +30,16 @@ interface Props {
   readonly session: SessionId;
   readonly place: OwnPlace;
   readonly places: CommentPlaces;
-  /** Resolves once the words typed so far are saved: whoever answers a comment reads what is saved. */
+  readonly post: Post;
+  /** Resolves once what the person did before is saved, words and new lines: a comment is on those, and whoever answers it reads them. */
   readonly saved: () => Promise<unknown>;
 }
 
 export function SurfaceComments(props: Props) {
   const me = useMe();
-  const post = useContext(Posting);
   const hold = useHeld(SurfaceThreads, { session: props.session }, ["messages", "resolved", "mine"]);
   if (hold.kind === "failed") return <ErrorLine text={hold.error} />;
-  return hold.kind === "ready" && post !== undefined && me?.kind === "person" ? <OnBlocks {...props} post={post} live={hold.held} me={{ person: me.person, name: me.name }} /> : null;
+  return hold.kind === "ready" && me?.kind === "person" ? <OnBlocks {...props} live={hold.held} me={{ person: me.person, name: me.name }} /> : null;
 }
 
 /** The latest value, for what is called later. */
@@ -52,7 +51,7 @@ function useLatest<T>(now: T): RefObject<T> {
   return latest;
 }
 
-function useSending({ session, place: { page, lost }, saved }: Props, live: Live, post: Post) {
+function useSending({ session, place: { page, lost }, saved, post }: Props, live: Live) {
   const host = useHost();
   const { plain } = live;
   const now = useLatest({ post, saved });
@@ -90,8 +89,8 @@ interface Open {
   readonly newAfter: Time;
 }
 
-function OnBlocks(props: Props & { readonly live: Live; readonly post: Post; readonly me: { readonly person: PersonId; readonly name: string } }) {
-  const { session, places, live, post, me } = props;
+function OnBlocks(props: Props & { readonly live: Live; readonly me: { readonly person: PersonId; readonly name: string } }) {
+  const { session, places, live, me } = props;
   const { messages, resolved, mine } = live.data;
   const { person, name } = me;
   const [unsent, setUnsent] = usePageSlot(UnsentSlot, session);
@@ -101,7 +100,7 @@ function OnBlocks(props: Props & { readonly live: Live; readonly post: Post; rea
   const [wanted, setOpen] = useState<Open | null>(null);
   const [why, setWhy] = useState<{ readonly block: Ref; readonly say: string }>();
   const acting = useAction();
-  const delivery = useSending(props, live, post);
+  const delivery = useSending(props, live);
   const box = useRef<HTMLTextAreaElement>(null);
 
   const about = wanted && blocks.find(({ ref }) => ref === wanted.block);

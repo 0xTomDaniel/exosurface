@@ -1,28 +1,30 @@
-// The comments of a surface on the screens of two people, in real browsers on a real Pi Roam server.
+// The comments of a surface on the screens of two people, in real browsers on a real Pi Roam server; only the model is scripted.
 import assert from "node:assert/strict";
 import { after, before, it } from "node:test";
 import { BACKGROUND_CONTEXT as context, type SessionId } from "@earendil-works/pi-roam/v1";
 import { person, type TestServer, thingsStore } from "@earendil-works/pi-roam/v1/testing";
-import { poster } from "./comments/people.ts";
-import { commentedServer, screenOf } from "./comments/screen.ts";
+import { commentedServer, commenter, screenOf } from "./comments/screen.ts";
 import { everyKind, insert, plain } from "./every-kind.ts";
-import { clientOf, exoOf, newSurface, personAt } from "./support.ts";
+import { clientOf, exoOf, personAt } from "./support.ts";
 
 const skip = process.env["CHROMIUM_BIN"] ? false : "no headless Chromium here (CHROMIUM_BIN)";
+let running: Awaited<ReturnType<typeof commentedServer>>;
 let server: TestServer;
 let ann: Awaited<ReturnType<typeof personAt>>;
 let bob: typeof ann;
+let cat: typeof ann;
 if (skip === false) {
   before(async () => {
-    server = await commentedServer();
-    [ann, bob] = [await personAt(server, "Ann"), await personAt(server, "Bob")];
+    running = await commentedServer();
+    server = running.server;
+    [ann, bob, cat] = [await personAt(server, "Ann"), await personAt(server, "Bob"), await personAt(server, "Cat")];
   });
-  after(() => server.close(context));
+  after(() => running.close());
 }
 
 /** A surface of three lines, open at Ann's and, asked for, at Bob's. */
 async function open(alsoBob = false) {
-  const session = await newSurface(server, ann);
+  const session = await running.session(ann);
   const exo = await clientOf(server, exoOf(session), session);
   assert.ok((await exo.act(insert("lunch", plain, { "": "Lunch at one" }), insert("dinner", plain, { "": "Dinner at eight" }), insert("tea", plain, { "": "Tea at five" }))).ok);
   return onScreens(session, exo, alsoBob);
@@ -33,8 +35,8 @@ async function onScreens(session: SessionId, exo: Awaited<ReturnType<typeof clie
   return {
     session, exo, hers,
     his: his ?? hers,
-    /** Exo's comments: the thread and the message of `add("1", ...)` are "t-1" and "m-1". */
-    exoPosts: await poster(server, session, exoOf(session)),
+    /** Comments of Cat, who has no screen here. */
+    cat: await commenter(server, session, cat),
     close: async () => {
       const errors = [hers, his].flatMap((one) => one?.errors() ?? []);
       await hers.close();
@@ -61,27 +63,31 @@ void it("shared-page#acceptance-comment-button, -comment-send: Comment opens an 
     assert.equal((await exo.read()).blocks.find(({ ref }) => ref === "lunch")?.words[""], "Lunch at one");
     await his.click("Comments on Lunch at one, 1 new");
     await his.shows("Ann: Does one work?\nOr two?New");
+    await his.clickBox();
+    await his.type("Exo, what do you say?");
+    await his.enter();
+    await hers.shows("You: Does one work?\nOr two?", "Bob: Exo, what do you say?New", "Exo: Two is better.New");
     await his.click("Resolve this thread");
     await his.boxIs(null);
     await hers.boxIs("Reply and reopen");
     await hers.click("Reopen this thread");
-    await his.marked("lunch", "1");
+    await his.marked("lunch", "3");
   } finally {
     await close();
   }
 });
 
 void it("shared-page#acceptance-comment-restore: unfinished words in one of two threads are in that thread's box only, and there after a reload", { skip }, async () => {
-  const { hers, exoPosts, close } = await open();
+  const { hers, cat, close } = await open();
   try {
-    await exoPosts.add("1", "lunch", "Food?");
-    await exoPosts.add("2", "lunch", "Drinks?");
+    await cat.add("1", "lunch", "Food?");
+    await cat.add("2", "lunch", "Drinks?");
     await hers.marked("lunch", "2 new 2");
     await hers.click("Comments on Lunch at one, 2 new");
     await hers.clickBox();
     await hers.type("Soup, and");
     await hers.click("Reply: Drinks?");
-    await hers.shows("Exo: Food?", "Exo: Drinks?");
+    await hers.shows("Cat: Food?", "Cat: Drinks?");
     assert.equal((await hers.box())?.words, "");
     await hers.click("Reply: Food?");
     assert.deepEqual(await hers.box(), { hint: "Reply", words: "Soup, and", focused: true });
@@ -94,9 +100,9 @@ void it("shared-page#acceptance-comment-restore: unfinished words in one of two 
 });
 
 void it("shared-page#acceptance-comment-draft-resolve, -resolve-one, -resolve-last, -reopen", { skip }, async () => {
-  const { hers, exoPosts, close } = await open();
+  const { hers, cat, close } = await open();
   try {
-    await exoPosts.add("1", "lunch", "Food?");
+    await cat.add("1", "lunch", "Food?");
     await hers.marked("lunch", "1 new 1");
     await hers.click("Comments on Lunch at one, 1 new");
     await hers.boxIs("Reply");
@@ -107,12 +113,12 @@ void it("shared-page#acceptance-comment-draft-resolve, -resolve-one, -resolve-la
     assert.equal((await hers.box())?.words, "Not yet");
     await hers.enter();
     await hers.boxIs("Reply");
-    await hers.shows("Exo: Food?", "You: Not yet");
+    await hers.shows("Cat: Food?", "You: Not yet");
 
-    await exoPosts.add("2", "lunch", "Drinks?");
+    await cat.add("2", "lunch", "Drinks?");
     await hers.marked("lunch", "3 new 1");
     await hers.click("Resolve this thread");
-    await hers.shows("Resolved · Food?", "Exo: Drinks?");
+    await hers.shows("Resolved · Food?", "Cat: Drinks?");
     await hers.boxIs("New comment");
     await hers.click("Reply: Drinks?");
     await hers.click("Resolve this thread");
@@ -121,7 +127,7 @@ void it("shared-page#acceptance-comment-draft-resolve, -resolve-one, -resolve-la
     await hers.click("Comment on Lunch at one, 2 resolved");
     await hers.shows("Resolved · Food?", "Resolved · Drinks?");
     await hers.click("Resolved: Food?");
-    await hers.shows("Exo: Food?", "You: Not yet", "Resolved · Drinks?");
+    await hers.shows("Cat: Food?", "You: Not yet", "Resolved · Drinks?");
     assert.ok(await hers.has("Reopen this thread"));
   } finally {
     await close();
@@ -129,7 +135,7 @@ void it("shared-page#acceptance-comment-draft-resolve, -resolve-one, -resolve-la
 });
 
 void it("shared-page#acceptance-comments-open: the comments of a line in a column stand under the whole row, and stay with a line that is moved, the words and the cursor too", { skip }, async () => {
-  const session = await newSurface(server, ann);
+  const session = await running.session(ann);
   const exo = await clientOf(server, exoOf(session), session);
   assert.ok((await exo.act(...everyKind("a"))).ok);
   const { hers, close } = await onScreens(session, exo, false);
@@ -166,9 +172,9 @@ void it("shared-page#acceptance-draft: a press elsewhere closes the comments, an
 });
 
 void it("shared-page#acceptance-unread-each: a comment one person has opened is still new to the other", { skip }, async () => {
-  const { hers, his, exoPosts, close } = await open(true);
+  const { hers, his, cat, close } = await open(true);
   try {
-    await exoPosts.add("1", "dinner", "Fish or rice?");
+    await cat.add("1", "dinner", "Fish or rice?");
     await Promise.all([hers, his].map((one) => one.marked("dinner", "1 new 1")));
     await hers.click("Comments on Dinner at eight, 1 new");
     await hers.marked("dinner", "1");
@@ -217,18 +223,18 @@ void it("rule: a refused comment's words are in the box again, with the reason",
 });
 
 void it("rule: a comment that arrives takes no focus and moves no line under the hand", { skip }, async () => {
-  const { hers, exoPosts, close } = await open();
+  const { hers, cat, close } = await open();
   try {
     await hers.clickLine("tea");
     const top = await hers.top("tea");
-    await exoPosts.add("1", "lunch", "Fish?\nOr rice?");
+    await cat.add("1", "lunch", "Fish?\nOr rice?");
     await hers.marked("lunch", "1 new 1");
     assert.deepEqual([await hers.box(), await hers.top("tea"), await hers.browser.evaluate(`document.activeElement.closest(".b")?.dataset.id`)], [null, top, "tea"]);
     await hers.click("Comments on Lunch at one, 1 new");
     await hers.clickBox();
     await hers.type("Ri");
-    await exoPosts.reply("2", "t-1", "Rice is out.");
-    await hers.shows("Exo: Fish?\nOr rice?New", "Exo: Rice is out.New");
+    await cat.reply("2", "t-1", "Rice is out.");
+    await hers.shows("Cat: Fish?\nOr rice?New", "Cat: Rice is out.New");
     assert.deepEqual(await hers.box(), { hint: "Reply", words: "Ri", focused: true });
   } finally {
     await close();

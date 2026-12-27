@@ -116,7 +116,7 @@
         "test/react-screen/{server.ts,web.tsx}",
         "test/a2ui-screen/web.tsx",
         "test/beside/server.ts",
-        "test/comments/{server.ts,web.tsx}",
+        "test/comments/server.ts",
         "test/page/web.tsx",
         "test/crash-child.ts"
       ],
