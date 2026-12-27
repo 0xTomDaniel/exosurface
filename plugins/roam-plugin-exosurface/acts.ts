@@ -20,6 +20,12 @@ const rowsOf = (self: RowsSelf) => {
   return { dispatches: dispatchesOf(self), pages, live: pages.live };
 };
 
+/** What a person hears of an act of theirs that was kept and then started nothing. */
+const DROPPED = {
+  noAccess: "You no longer have the right to do this on this surface. Exo was not asked.",
+  notStarted: "Pi Roam did not take this. Exo was not asked.",
+} as const;
+
 /** Why a press starts nothing, for the person. */
 class NoPress extends Error {}
 
@@ -46,7 +52,10 @@ export function serveActs(host: ServerHost): void {
           try {
             const told = await surfaces.save({ session, reads: (surface) => offered(surface, ref).reads }, () => mayEdit.value, ctx, (tx, { dispatches }, now) =>
               dispatches.keep(tx, { session, cause, kind: "press", person, name }, async () => ({ ref, text: pressed(await now.surface(), ref, (of, slot) => now.words(of, slot)) })));
-            return told.ok ? { ok: true } : { ok: false, again: told.code === "busy", say: told.say };
+            if (!told.ok) return { ok: false, again: told.code === "busy", say: told.say };
+            // Delivered again after it was dropped (dispatch.ts): the person hears why it started nothing.
+            const { dropped } = told.value;
+            return dropped === undefined ? { ok: true } : { ok: false, again: false, say: DROPPED[dropped] };
           } catch (error) {
             if (error instanceof NoPress) return { ok: false, again: false, say: error.message };
             throw error;
