@@ -9,7 +9,7 @@ import { basename, join, relative } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 import { fileURLToPath } from "node:url";
 import { BACKGROUND_CONTEXT as context, DefaultApp, type EpochMs, type GroupId, idOf, type Party, type PersonId, type SessionId, sessionOf, SIGN_IN_STORAGE, ThingsList, until, type ViewId, withTicks, Workspace, type WorkspaceId } from "@earendil-works/pi-roam/v1";
-import { CompatibleKind, type ModelId } from "@earendil-works/pi-roam/v1/providers";
+import { CompatibleKind, type ModelId, type ProviderId } from "@earendil-works/pi-roam/v1/providers";
 import { SignIns } from "@earendil-works/pi-roam/v1/server/sign-in";
 import { SessionDefaultsKind, SessionWorkspace } from "@earendil-works/pi-roam/v1/sessions";
 import { Browser, DESKTOP, ids, type PagePerson, targetPath, type TestServer, testServer, type TestThings, thingsStore, within } from "@earendil-works/pi-roam/v1/testing";
@@ -183,6 +183,29 @@ export class RoamWindow {
     return this.read();
   }
 
+  /** Whether the title in view can be renamed. */
+  mayRename(): Promise<boolean> {
+    return this.browser.evaluate(`document.querySelector("[data-exo-rename]") !== null`);
+  }
+
+  /** Types `name` as the title in view and presses Enter; answers what the title then says of it. For a title that can be renamed. */
+  async rename(name: string): Promise<string> {
+    await this.#shows(`document.querySelector("[data-exo-rename]")?.checkVisibility() === true`);
+    await this.browser.click("[data-exo-rename]");
+    await this.browser.evaluate(`document.querySelector("[data-exo-rename]").select()`);
+    await this.browser.call("Input.insertText", { text: name });
+    for (const type of ["keyDown", "keyUp"]) await this.browser.call("Input.dispatchKeyEvent", { type, key: "Enter", code: "Enter", windowsVirtualKeyCode: 13, ...(type === "keyDown" ? { text: "\r" } : {}) });
+    await this.#shows(`document.querySelector("[data-exo-rename-said]").textContent !== ""`);
+    return this.browser.evaluate(`document.querySelector("[data-exo-rename-said]").textContent`);
+  }
+
+  /** What Pi Roam's settings screen at `path` says once it has the element `selector`. */
+  async settings(path: string, selector: string): Promise<string> {
+    await this.open(path);
+    await this.#shows(`document.querySelector(${JSON.stringify(selector)})?.checkVisibility() === true`);
+    return this.browser.evaluate(`document.body.innerText`);
+  }
+
   /** Chooses `session`'s row in the sidebar, with the mouse. */
   choose(session: string): Promise<void> {
     return this.browser.click(`[data-exo-row="${session}"]`);
@@ -266,15 +289,18 @@ export class RoamWindow {
   }
 }
 
-/** Has every session made from now on use the scripted model at `baseUrl`, as `owner` sets it in the Pi's session defaults. */
-export async function setModel(server: TestServer, owner: PagePerson, baseUrl: string): Promise<void> {
+/**
+ * Has every session made from now on use the scripted model at `baseUrl`, as `owner` sets it in the Pi's session defaults. Its
+ * provider, whose id it answers, also offers `others`.
+ */
+export async function setModel(server: TestServer, owner: PagePerson, baseUrl: string, ...others: readonly string[]): Promise<ProviderId> {
   await writeFile(join(server.dataDir, "models.json"), JSON.stringify({ providers: { scripted: {
     api: "openai-completions", baseUrl, apiKey: "offline",
-    models: [{ id: "scripted", contextWindow: 200_000, maxTokens: 8_000 }],
+    models: ["scripted", ...others].map((id) => ({ id, contextWindow: 200_000, maxTokens: 8_000 })),
   } } }));
   const { pi } = await thingsStore(server.host, context);
   const client = await server.client(owner, context);
-  await client.root(async (ctx) => {
+  return client.root(async (ctx) => {
     const first = async <K extends typeof CompatibleKind | typeof SessionDefaultsKind>(kind: K) => {
       const { list } = await ctx.get(ThingsList, { workspace: pi, kind: kind.name, from: "" });
       const [row] = (await until(list, ({ rows }) => rows.length > 0, within(kind.name, ctx))).rows;
@@ -286,6 +312,7 @@ export async function setModel(server: TestServer, owner: PagePerson, baseUrl: s
     const defaults = withTicks(await ctx.get(SessionDefaultsKind.contract, { workspace: pi, thing: await first(SessionDefaultsKind) }), "edit");
     if (defaults === undefined) throw new Error(`${owner.name} may not set the session defaults`);
     await defaults.setFields({ model: { provider, model: "scripted" as ModelId, thinking: "off" } }, ctx);
+    return provider;
   }, context);
 }
 

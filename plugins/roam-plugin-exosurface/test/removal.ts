@@ -5,6 +5,7 @@ import { BACKGROUND_CONTEXT as context, type SessionId, until, type WorkspaceId 
 import { type TestServer, thingsStore, within } from "@earendil-works/pi-roam/v1/testing";
 import { SurfaceActs } from "../contract.ts";
 import { MyHome } from "../home/contract.ts";
+import { SurfaceName } from "../naming/contract.ts";
 import { insert, plain } from "./every-kind.ts";
 import { addThreadMarks, ownPlacesOf } from "./stored.ts";
 import { clientOf, exoOf, type personAt, type Server } from "./support.ts";
@@ -31,7 +32,7 @@ export async function pressedSurface(server: Server, who: Awaited<ReturnType<typ
   return { session, place };
 }
 
-/** Blocks with words, one of them changed and removed, a version, a press, a look, a pause, a comment with its marks and Exo's reply, and words of Exo's beside the surface. `typist` goes on in the line. */
+/** Blocks with words, one of them changed and removed, a version, a press, a look, a pause, a comment with its marks and Exo's reply, words of Exo's beside the surface, and a name. `typist` goes on in the line. */
 export async function filled(server: Pick<TestServer, "client" | "dataDir" | "host">, who: Awaited<ReturnType<typeof personAt>>, session: SessionId) {
   const mine = await clientOf(server, who, session);
   assert.ok((await mine.act(insert("line", plain, { "": "private words" }), insert("old", plain, { "": "old words" }))).ok);
@@ -41,6 +42,10 @@ export async function filled(server: Pick<TestServer, "client" | "dataDir" | "ho
   // After the look: a button has no form in a version yet.
   assert.ok((await mine.act(insert("go", { type: "button", text: true, value: { action: "go", sends: [], look: "primary" } }, { "": "Go" }))).ok);
   const acts = async (as: Parameters<Server["client"]>[0]) => (await server.client(as, context)).get(SurfaceActs, { session }, context);
+  // Named by them before the comments: no model is asked for a name.
+  const name = await (await server.client(who, context)).get(SurfaceName, { session }, context);
+  assert.deepEqual(await name.rename({ name: "Trip" }, context), { ok: true });
+  name.release();
   const { press, look, pause, comment } = await acts(who);
   assert.deepEqual(await press({ cause: "press", ref: "go", page: "a page" }, context), { ok: true });
   assert.deepEqual(await look({ cause: "looked", page: "a page", at: 0, finished: ["go"] }, context), { ok: true });
@@ -53,6 +58,27 @@ export async function filled(server: Pick<TestServer, "client" | "dataDir" | "ho
   assert.deepEqual(await pause({ page: "a page", paused: true }, context), { ok: true });
   assert.deepEqual(await exo.ended({ round: 1, causes: ["press"], text: "said beside it" }, context), { kept: true, open: [{ kind: "press", ref: "go" }] });
   return { mine, typist: await (await mine.text("line")).typist() };
+}
+
+/** Has `who` open the surface on a new page while Exo, who has it open, writes a line and ends a turn with words: each call says how the three ended. */
+export async function comers(server: Pick<Server, "client">, who: Awaited<ReturnType<typeof personAt>>, session: SessionId) {
+  const exo = await clientOf(server, exoOf(session), session);
+  const acts = await (await server.client(exoOf(session), context)).get(SurfaceActs, { session }, context);
+  const told = (call: Promise<unknown>) => call.then(() => "taken", (error: unknown) => `refused: ${(error as Error).message}`);
+  const write = async (id: string) => {
+    const outcome = await exo.operate(id, insert(id, plain, { "": "late words" }));
+    if (!outcome.ok) throw new Error(outcome.say);
+  };
+  let round = 1;
+  return async () => {
+    const id = `late-${String(++round)}`;
+    const [opened, wrote, ended] = await Promise.all([
+      told(clientOf(server, who, session, context, id)),
+      told(write(id)),
+      told(acts.ended({ round, causes: ["press"], text: "late words beside it" }, context)),
+    ]);
+    return { opened, wrote, ended };
+  };
 }
 
 /** Deletes the session for good. Pi Roam clears what is left of it afterwards, by itself. */
