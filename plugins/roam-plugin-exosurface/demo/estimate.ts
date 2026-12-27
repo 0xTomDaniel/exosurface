@@ -22,7 +22,7 @@ import { makeWorkspace, Things } from "@earendil-works/pi-roam/v1/server";
 import { SignIns } from "@earendil-works/pi-roam/v1/server/sign-in";
 import { AgentConversation, AgentKind, SessionWorkspace } from "@earendil-works/pi-roam/v1/sessions";
 import type { ConversationView } from "@earendil-works/pi-roam/v1/web";
-import { Browser, DESKTOP, type OpenedPage, type PagePerson, type TestServer, openPage, owner, person, targetPath, thingsStore, within } from "@earendil-works/pi-roam/v1/testing";
+import { Browser, DESKTOP, type OpenedPage, type PagePerson, type TestServer, openPage, owner, person, targetPath, testServer, thingsStore, within } from "@earendil-works/pi-roam/v1/testing";
 import { SurfaceDocument } from "../document-contract.ts";
 import { surfacesPlugin } from "../plugin.ts";
 import { closing, limited } from "./limits.ts";
@@ -256,6 +256,37 @@ export interface Estimate {
 const startRoam = (colorScheme: "light" | "dark", as: typeof owner): Promise<OpenedPage> =>
   openPage({ plugins: [PLUGIN_FOLDER], as, viewport: DESKTOP, colorScheme }, context);
 
+/** A Pi Roam server that runs already, with the one scripted model of the estimates on it, one after the other. */
+export interface EstimateServer {
+  readonly server: TestServer;
+  /** From now on the model answers by `script`; it knows only what it is asked from now on. */
+  plays(script: Script): ScriptedModel;
+  close(): Promise<void>;
+}
+/** One server for several estimates, each with a session, a person's browser and a script of its own. */
+export async function estimateServer(): Promise<EstimateServer> {
+  let now: Script = exo;
+  const model = await scriptedModel((request) => now(request));
+  try {
+    const server = await testServer({ plugins: [PLUGIN_FOLDER] }, context);
+    return {
+      server,
+      plays: (script) => {
+        now = script;
+        const before = model.requests.length;
+        // The model goes with the server.
+        return { ...model, get requests() { return model.requests.slice(before); }, close: () => Promise.resolve() };
+      },
+      close: async () => {
+        try { await server.close(context); } finally { await model.close(); }
+      },
+    };
+  } catch (error) {
+    await model.close();
+    throw error;
+  }
+}
+
 /** Signs in as Ann, an editor in Pi's workspace: Pi Roam takes no right from the machine's owner, nor all from a session's maker. */
 export const notTheOwner: typeof owner = async (server, ctx) =>
   person(server, { name: "Ann", in: [(await thingsStore(server.host, ctx)).pi] }, ctx);
@@ -295,9 +326,9 @@ export const turnsOf = ({ requests }: ScriptedModel): readonly string[] => {
   return asked.flatMap((words, at) => words.slice(asked[at - 1]?.length ?? 0));
 };
 
-/** Starts it all, has Exo draw the page, and opens the session's surface in the browser. `script`: another Exo than `exo`; `signIn`: who the person is; `drawn`: true in the page once it shows what Exo drew. */
-export async function openEstimate(colorScheme: "light" | "dark" = "light", script: Script = exo, signIn: typeof owner = owner, drawn = `person.button("${BUTTON}") && person.total() !== ""`): Promise<Estimate> {
-  const model = await scriptedModel(script);
+/** Starts it all, has Exo draw the page, and opens the session's surface in the browser. `script`: another Exo than `exo`; `signIn`: who the person is; `drawn`: true in the page once it shows what Exo drew; `on`: the server, which then stays when this closes. */
+export async function openEstimate(colorScheme: "light" | "dark" = "light", script: Script = exo, signIn: typeof owner = owner, drawn = `person.button("${BUTTON}") && person.total() !== ""`, on?: EstimateServer): Promise<Estimate> {
+  const model = on?.plays(script) ?? await scriptedModel(script);
   /** Pi Roam and its browser as they run now. */
   let running: Promise<OpenedPage> | undefined;
   let viewed = true;
@@ -305,11 +336,11 @@ export async function openEstimate(colorScheme: "light" | "dark" = "light", scri
     // A start that failed has closed its own.
     const last = await running?.catch(() => undefined);
     try { if (viewed) await last?.browser.close(); } finally {
-      try { await last?.server.close(context); } finally { await model.close(); }
+      try { if (on === undefined) await last?.server.close(context); } finally { await model.close(); }
     }
   });
   try {
-    const started = (running = startRoam(colorScheme, signIn));
+    const started = (running = on === undefined ? startRoam(colorScheme, signIn) : openOn(on.server, colorScheme, signIn));
     const page = await limited("Pi Roam and its browser to start", () => started);
     const { server, as } = page;
     let opened = page;
@@ -448,19 +479,12 @@ export async function openEstimate(colorScheme: "light" | "dark" = "light", scri
       leave,
       comeBack: async () => {
         await leave();
-        const { port } = opened.server;
         const browser = await wait("a new browser to start", () => Browser.start());
         nowOn(opened.server, browser);
         viewed = true;
         await wait("the new browser to sign in", async () => {
           await watched(browser);
-          await browser.size(DESKTOP);
-          await browser.colorScheme(colorScheme);
-          const { token } = await opened.server.host.root(async (root) => (await root.get(SignIns, {})).issue(
-            { person: as.person, name: as.name, provider: "test", subject: as.person, label: "a new browser", kind: "browser" }, root,
-          ), context);
-          await browser.open(`http://127.0.0.1:${String(port)}/_pi-roam/signed-in`);
-          await browser.evaluate(`localStorage.setItem(${JSON.stringify(SIGN_IN_STORAGE)}, ${JSON.stringify(token)})`);
+          await signedInOn(opened.server, browser, as, colorScheme);
         });
         await show();
       },
@@ -510,6 +534,29 @@ async function watched(browser: Browser): Promise<void> {
   await browser.call("Page.addScriptToEvaluateOnNewDocument", {
     source: `${PERSON}window.refusals = []; addEventListener("securitypolicyviolation", (event) => window.refusals.push(event.violatedDirective + " " + event.blockedURI));${CONNECTION}`,
   });
+}
+
+/** Signs `browser` in to `server` as this person. */
+async function signedInOn(server: TestServer, browser: Browser, { person, name }: PagePerson, colorScheme: "light" | "dark"): Promise<void> {
+  await browser.size(DESKTOP);
+  await browser.colorScheme(colorScheme);
+  const { token } = await server.host.root(async (root) => (await root.get(SignIns, {})).issue(
+    { person, name, provider: "test", subject: person, label: "a new browser", kind: "browser" }, root,
+  ), context);
+  await browser.open(`http://127.0.0.1:${String(server.port)}/_pi-roam/signed-in`);
+  await browser.evaluate(`localStorage.setItem(${JSON.stringify(SIGN_IN_STORAGE)}, ${JSON.stringify(token)})`);
+}
+/** A new browser of `signIn`'s person on a server that runs already. */
+async function openOn(server: TestServer, colorScheme: "light" | "dark", signIn: typeof owner): Promise<OpenedPage> {
+  const as = await signIn(server, context);
+  const browser = await Browser.start();
+  try {
+    await signedInOn(server, browser, as, colorScheme);
+    return pageOn(server, browser, as);
+  } catch (error) {
+    await browser.close();
+    throw error;
+  }
 }
 
 /** `browser` on `server`, as Pi Roam's openPage hands out the first one. */
