@@ -68,7 +68,7 @@ void it("starts one turn for a request with no block, however often it is delive
   assert.deepEqual(more, []);
   assert.ok(first.includes(`<sender kind="person" person="${ann.person}"`), first);
   assert.ok(first.includes("Plan <a trip> to Rome"), first);
-  assert.deepEqual([first, second].map(actIn), [{ kind: "request", ref: null }, { kind: "request", ref: "answer1" }]);
+  assert.deepEqual([first, second].map(actIn), [{ act: "one", kind: "request", ref: null }, { act: "two", kind: "request", ref: "answer1" }]);
   assert.deepEqual(server.errors, []);
 });
 
