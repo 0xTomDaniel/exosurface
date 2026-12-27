@@ -103,15 +103,22 @@ function OpenText({ on, block, slot }: { readonly on: LivePage; readonly block: 
   const typed = useLatest(text);
   useLayoutEffect(() => {
     if (open === undefined) return;
-    const held = on.opened(block, slot, {
-      now: () => open.text.toString(),
-      edit: (from, to, words) => { if (typed.current.kind === "open") typed.current.edit(from, to, words); },
+    let left = false;
+    let leave = () => { left = true; };
+    // The drawing cannot draw while this React is at work: the line would keep the words it had, until something else draws it.
+    queueMicrotask(() => {
+      if (left) return;
+      const held = on.opened(block, slot, {
+        now: () => open.text.toString(),
+        edit: (from, to, words) => { if (typed.current.kind === "open") typed.current.edit(from, to, words); },
+      });
+      const stop = open.follow(() => { held.changed(); });
+      leave = () => {
+        stop();
+        held.closed();
+      };
     });
-    const stop = open.follow(() => { held.changed(); });
-    return () => {
-      stop();
-      held.closed();
-    };
+    return () => { leave(); };
   }, [on, open, block, slot, typed]);
   return null;
 }
