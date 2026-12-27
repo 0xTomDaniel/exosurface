@@ -202,21 +202,14 @@ void it("names nothing for a blank line, added or moved", () => {
   assert.deepEqual(person.looks, []);
 });
 
-void it("names an emptied line only once it is removed or has words again", () => {
-  for (const [after, refs] of [
-    [without(PAGE, "book"), [["book"]]],
-    [reworded(PAGE, "book", "Book two"), [["book"]]],
-    [PAGE, []],
-  ] as const) {
-    const person = new Person();
-    person.act(reworded(person.page, "book", ""));
-    person.wait(60_000);
-    assert.deepEqual(person.looks, []);
-    assert.equal(person.changes.waiting, false);
-    person.act(after);
-    person.wait(60_000);
-    assert.deepEqual(person.named, refs);
-  }
+void it("names a line whose words were deleted, once, and not its removal later", () => {
+  const person = new Person();
+  person.act(reworded(person.page, "book", ""));
+  person.wait(60_000);
+  assert.deepEqual(person.named, [["book"]]);
+  person.act(without(person.page, "book"));
+  person.wait(60_000);
+  assert.deepEqual(person.named, [["book"]]);
 });
 
 void it("names nothing for a sort, its undo and its redo", () => {
@@ -272,4 +265,36 @@ void it("names nothing while paused, and nothing of it later", () => {
   person.act(reworded(person.page, "book", "Book two tables"));
   person.wait(60_000);
   assert.deepEqual(person.named, [["book"]]);
+});
+
+void it("lets another act take along what is finished, without waiting and only once", () => {
+  const person = new Person();
+  person.act(reworded(person.page, "market", "Market at three"));
+  person.act(reworded(person.page, "title", "Sunday"));
+  person.type("anna", " @Exo");
+  assert.deepEqual(person.changes.takeAlong(linesOf(person.page), person.here), ["title", "market"]);
+  person.wait(60_000);
+  assert.deepEqual(person.looks, [], "the line with the open request is held as before");
+  person.leave();
+  person.wait(60_000);
+  assert.deepEqual(person.named, [["anna"]]);
+});
+
+void it("rule: what an act took along and did not tell goes with the next look, gone lines too, but not once Exo is paused", () => {
+  const person = new Person();
+  person.type("market", "!");
+  person.leave();
+  person.act(person.page.filter(({ ref }) => ref !== "book"));
+  const taken = person.changes.takeAlong(linesOf(person.page), person.here);
+  assert.deepEqual(taken, ["book", "market"]);
+  person.wait(60_000);
+  assert.deepEqual(person.looks, []);
+  person.changes.notTold(person.now, taken, linesOf(person.page));
+  person.wait(60_000);
+  assert.deepEqual(person.looks.map(({ refs }) => [...refs].sort()), [["book", "market"]]);
+  person.changes.pause(true);
+  person.changes.notTold(person.now, taken, linesOf(person.page));
+  person.changes.pause(false);
+  person.wait(60_000);
+  assert.equal(person.looks.length, 1);
 });

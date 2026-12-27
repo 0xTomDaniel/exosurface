@@ -218,8 +218,8 @@ void it("rule: a finish saves the caller's rows with it, told the version it nam
 void it("rule: when the caller's rows of an operation or a finish throw, their error is told as it is, nothing of either is kept, and the same id goes through when sent again", async () => {
   const edits = [{ do: "text", ref: "b1", old: "one", new: "1" }] as const;
   const acts = [
-    (alongside: Parameters<typeof surfaces.finish>[3]) => surfaces.finish({ session, id: "f", page: "a page" }, YES, ann.ctx, alongside),
-    (alongside: Parameters<typeof surfaces.finish>[3]) => surfaces.operate({ session, id: "o", page: "a page", seen: 1, edits }, YES, ann.ctx, alongside),
+    (alongside: Parameters<typeof surfaces.operate>[3]) => surfaces.finish({ session, id: "f", page: "a page" }, YES, ann.ctx, alongside),
+    (alongside: Parameters<typeof surfaces.operate>[3]) => surfaces.operate({ session, id: "o", page: "a page", seen: 1, edits }, YES, ann.ctx, alongside),
   ];
   for (const [n, act] of acts.entries()) {
     const before = rowsIn(its.kind.world.path, session);

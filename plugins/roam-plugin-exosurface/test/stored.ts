@@ -71,6 +71,16 @@ export function storedAct(dataDir: string, surface: string, cause: string): Read
   }
 }
 
+/** The words of each act of `surface` as they are kept for Exo, in the order they came. */
+export function storedTurns(dataDir: string, surface: string): readonly string[] {
+  const database = new DatabaseSync(storeOf(dataDir), { readOnly: true });
+  try {
+    return database.prepare(`SELECT text FROM "${PREFIX}surface-store:${PREFIX}dispatches" WHERE session = ? ORDER BY place`).all(surface).map(({ text }) => String(text));
+  } finally {
+    database.close();
+  }
+}
+
 /** Makes the store file refuse every write of plain words, or take them again. */
 export function refuseWords(dataDir: string, refused: boolean): void {
   const database = new DatabaseSync(storeOf(dataDir), { timeout: 10_000 });

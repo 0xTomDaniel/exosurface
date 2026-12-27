@@ -3,15 +3,21 @@
 //          change by itself.
 //   comments  Ann and Bob comment on the lines of one surface, each in a browser, and Exo answers; Pi Roam is restarted. The open
 //          comments are pictured at both widths, in light and dark.
+//   exo    a person changes a line; the page says that Exo looks, shows its answer, and one person's pause holds for both.
+//          Only the model is scripted.
 // Pictures go to $QC_SCREENSHOTS where it is set, else to a temporary folder it names.
 import assert from "node:assert/strict";
 import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { setTimeout as sleep } from "node:timers/promises";
 import { BACKGROUND_CONTEXT as context } from "@earendil-works/pi-roam/v1";
+import type { Browser } from "@earendil-works/pi-roam/v1/testing";
+import { signedIn } from "../test/browsers.ts";
 import { commentedServer, screenOf } from "../test/comments/screen.ts";
 import { everyKind } from "../test/every-kind.ts";
 import { clientOf, exoOf, personAt } from "../test/support.ts";
+import { openItinerary } from "./itinerary.ts";
 import { NARROW, openSurface, WIDE } from "./surface-page.ts";
 
 const pictures = process.env["QC_SCREENSHOTS"] ?? mkdtempSync(join(tmpdir(), "exosurface-surface-"));
@@ -105,7 +111,55 @@ async function comments(): Promise<void> {
   console.log("ok: two people comment, answer, resolve and find it all after a restart");
 }
 
-const STEPS: Readonly<Record<string, () => Promise<void>>> = { open, comments };
+/** What the page says of Exo: the status line, and the circle. */
+const ON_PAGE = `document.querySelector(".exo-bar [role=status]").textContent + " / " + document.querySelector(".exo-circle [role=img]").ariaLabel`;
+
+async function exo(): Promise<void> {
+  const trip = await openItinerary();
+  let bob: Browser | undefined;
+  try {
+    const { browser, server } = trip.page;
+    const shows = async (who: string, on: Browser, line: string, circle: string) => {
+      await on.wait(`(${ON_PAGE}) === ${JSON.stringify(`${line} / ${circle}`)}`);
+      console.log(`${who}'s page: ${line} / ${circle}`);
+    };
+    bob = await signedIn(server, await personAt(server, "Bob"));
+    await bob.open(await browser.evaluate<string>("location.href"));
+    const both = async (line: string, circle: string) => {
+      await shows("Ann", browser, line, circle);
+      if (bob) await shows("Bob", bob, line, circle);
+    };
+    await both("Exo can edit this surface.", "Exo is at rest");
+    const answer = trip.model.hold();
+    await trip.retype("Museum", "11:30");
+    await trip.finish();
+    console.log("Ann changes the museum's time and presses Enter");
+    await both("Exo is looking at your change…", "Exo is working");
+    answer();
+    console.log(`Exo's answer on the open page: ${(await trip.noted()).find((line) => line.startsWith("Travel note")) ?? ""}`);
+    await both("Exo looked and changed the surface.", "Exo is at rest");
+    const press = (on: Browser, words: string) => on.evaluate(`[...document.querySelectorAll(".exo-bar button")].find((one) => one.textContent === "${words}").click()`);
+    await press(bob, "Pause Exo");
+    console.log("Bob pauses Exo");
+    await both("Exo is paused. It still answers when you write @Exo.", "Exo is paused");
+    const turns = trip.turns().length;
+    await trip.retype("Museum", "12:00");
+    await trip.finish();
+    await sleep(3500); // Longer than the pause after a finished change.
+    assert.equal(trip.turns().length, turns, "no look while Exo is paused");
+    await press(browser, "Resume Exo");
+    console.log("Ann changes the time again, and resumes Exo");
+    await both("Exo looked and changed the surface.", "Exo is at rest");
+    await sleep(3500);
+    assert.equal(trip.turns().length, turns, "nothing of the pause is sent later");
+    console.log("ok: one look, its answer on both open pages, and one pause for both");
+  } finally {
+    await bob?.close();
+    await trip.close();
+  }
+}
+
+const STEPS: Readonly<Record<string, () => Promise<void>>> = { open, comments, exo };
 const step = STEPS[process.argv[2] ?? ""];
 if (step === undefined) {
   console.error(`surface: one of ${Object.keys(STEPS).join(", ")}`);

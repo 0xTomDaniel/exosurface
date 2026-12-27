@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import { after, before, it } from "node:test";
 import { BACKGROUND_CONTEXT as context, type PiRoamPrincipal, PluginError, type SessionId, until } from "@earendil-works/pi-roam/v1";
 import { type TestServer, within } from "@earendil-works/pi-roam/v1/testing";
-import { SurfaceActs } from "../contract.ts";
+import { SurfaceActs, SurfaceReport } from "../contract.ts";
 import { exoOf, newSurface, opened, personAt, startServer } from "./support.ts";
 
 let server: TestServer;
@@ -20,9 +20,10 @@ async function pageOf(who: PiRoamPrincipal, session: SessionId, page = "a page")
   const host = await server.client(who, context);
   if (who.kind === "person") await opened(host, session, page);
   const held = await host.get(SurfaceActs, { session }, context);
+  const { exo } = await host.get(SurfaceReport, { session }, context);
   return {
     pause: (paused: boolean) => held.pause({ paused, page }, context),
-    shows: (paused: boolean) => until(held.paused, (now) => now === paused, within(paused ? "the pause" : "no pause", context)),
+    shows: (paused: boolean) => until(exo, (now) => now.paused === paused, within(paused ? "the pause" : "no pause", context)),
   };
 }
 
@@ -60,4 +61,22 @@ void it("an older page of the browser neither pauses nor resumes, and still sees
   await older.shows(true);
   await assert.rejects(older.pause(false), elsewhere);
   await newer.shows(true);
+});
+
+void it("a page knows from the first thing it hears that Exo is paused: opened first, opened anew and after a restart", async () => {
+  const [eve, fay] = [await personAt(server, "Eve"), await personAt(server, "Fay")];
+  const session = await newSurface(server, eve);
+  /** What the page of `who` hears first, with no wait for more. */
+  const first = async (who: PiRoamPrincipal) => {
+    const held = await (await server.client(who, context)).get(SurfaceReport, { session }, context);
+    const { paused } = held.exo.value;
+    held.release();
+    return paused;
+  };
+  assert.equal(await first(eve), false);
+  assert.deepEqual(await (await pageOf(eve, session)).pause(true), { ok: true });
+  assert.equal(await first(fay), true, "opened for the first time");
+  assert.equal(await first(eve), true, "loaded anew");
+  server = await server.restart(context);
+  assert.equal(await first(eve), true, "after a restart");
 });
