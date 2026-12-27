@@ -13,8 +13,9 @@ import { isUnanswered, letIn, mayLive } from "./access.ts";
 import { openPagesOf } from "./open-page.ts";
 import { pausesOf } from "./pause.ts";
 import type { ServerHost, ServerTx } from "./server-host.ts";
+import { SAYS } from "./report.ts";
 import { servePlace } from "./surface-place.ts";
-import { Elsewhere, type RowsSelf, type SaveNow, StoreObject } from "./surface-store.ts";
+import { type CallersSave, Elsewhere, type RowsSelf, type SaveNow } from "./surface-store.ts";
 import { serveSurfaces, type StillOpen, type SurfaceEdit } from "./surfaces.ts";
 import { threadsOf } from "./threads-store.ts";
 import { turnStart } from "./turn-start.ts";
@@ -35,19 +36,13 @@ const rowsOf = (self: RowsSelf) => {
   };
   return {
     ...own,
-    live: { ...own.pages.live, ...own.pauses.live, undelivered: own.turns.undelivered, ...own.threads.live },
+    live: { ...own.pages.live, ...own.pauses.live, ...own.dispatches.live, undelivered: own.turns.undelivered, ...own.threads.live },
     forget: (tx: ServerTx, session: SessionId) => { for (const rows of Object.values(own)) rows.forget(tx, session); },
   };
 };
 
 /** Which page of a person has the surface, by the claims (open-page.ts). */
 const stillOpen: StillOpen<ReturnType<typeof rowsOf>> = (tx, { pages }, page) => pages.stillOpen(tx, page);
-
-/** What a person hears of an act of theirs that was kept and then started nothing. */
-const DROPPED = {
-  noAccess: "You no longer have the right to do this on this surface. Exo was not asked.",
-  notStarted: "Pi Roam did not take this. Exo was not asked.",
-} as const;
 
 /** Why an act starts nothing, for the person. */
 class NoAct extends Error {}
@@ -59,7 +54,7 @@ const TRIES = 5;
 type Answer = { ok: true } | { ok: false; again: boolean; say: string };
 const refused = ({ code, say }: { readonly code: string; readonly say: string }): Answer => ({ ok: false, again: code === "busy", say });
 /** An act that is kept, also when it is delivered again after it was dropped (dispatch.ts): then the person hears why it started nothing. */
-const kept = ({ dropped }: Pick<Dispatch, "dropped">): Answer => (dropped === undefined ? { ok: true } : { ok: false, again: false, say: DROPPED[dropped] });
+const kept = ({ dropped }: Pick<Dispatch, "dropped">): Answer => (dropped === undefined ? { ok: true } : { ok: false, again: false, say: SAYS[dropped] });
 const UNANSWERED: Answer = { ok: false, again: true, say: "Pi Roam does not say now who may do this here. Exo was not asked; send it again." };
 /** The blocks Exo's edits are about. */
 const editedBy = (edits: readonly SurfaceEdit[]) => edits.flatMap((edit) => (edit.do === "insert" ? [edit.block.ref] : "ref" in edit ? [edit.ref] : []));
@@ -76,14 +71,23 @@ export function serveActs(host: ServerHost): void {
       const draw = async ({ cause, ...operation }: Draw, ctx: Parameters<typeof surfaces.operate>[2]) => {
         if (caller.kind !== "worker") throw forbidden("exosurface: only the session's Exo draws this way");
         const told = await surfaces.operate({ session, ...operation, ...(cause !== undefined && { cause }) }, () => mayEdit.value, ctx,
-          async (tx, { known, turns }, { revision }) => {
+          async (tx, { dispatches, known, turns }, { revision }) => {
             known.know(tx, session, editedBy(operation.edits), revision);
+            if (cause !== undefined) dispatches.drew(tx, session, cause);
             await turns.drew(tx, session, operation.round);
           });
         if (!told.ok) throw invalid("args", told.say);
         return { revision: told.revision };
       };
       type SaveCtx = Parameters<typeof surfaces.save>[2];
+      /** Keeps what Exo's worker tells of its turn. It changes nothing on the surface: an Exo that may only read it loses no words. */
+      const ofTurn = async <T,>(keep: CallersSave<ReturnType<typeof rowsOf>, T>, ctx: SaveCtx): Promise<{ readonly kept: true; readonly value: T } | { readonly kept: false }> => {
+        if (caller.kind !== "worker") throw forbidden("exosurface: only the session's Exo tells of its turns");
+        const told = await surfaces.save({ session }, () => mayRead.value, ctx, keep);
+        if (told.ok) return { kept: true, value: told.value };
+        if (told.code !== "busy") throw invalid("args", told.say);
+        return { kept: false };
+      };
       /** Runs an act of a person's: who acts is the signed-in caller, never anything the page says. Its no is their answer. */
       const byCaller = async (act: (by: Pick<Dispatch, "person" | "name">) => Promise<Answer>): Promise<Answer> => {
         if (caller.kind !== "person") throw forbidden("exosurface: only a person acts this way");
@@ -128,33 +132,34 @@ export function serveActs(host: ServerHost): void {
         const isLook = act.kind === "edit";
         const refs = [...new Set(finished)];
         for (let left = TRIES; left > 0; left--) {
-          const first = await surfaces.save({ session }, () => mayEdit.value, ctx, async (tx, rows) => {
+          const seen = await surfaces.save({ session }, () => mayEdit.value, ctx, async (tx, rows) => {
             const before = await rows.dispatches.kept(tx, act);
             if (before) return { before };
             if (!(await stillOpen(tx, rows, { session, person: act.person, page }))) throw new Elsewhere();
             if (isLook && (await rows.pauses.standing(tx, session))) return {};
             return { since: await rows.known.since(tx, session, refs) };
           });
-          if (!first.ok) return refused(first);
-          const { before, since } = first.value;
+          if (!seen.ok) return refused(seen);
+          const { before, since } = seen.value;
           if (before) return kept(before);
           if (since === undefined) return null;
           const now = await surfaces.changed({ session, blocks: since }, () => mayRead.value, ctx);
           if (!now.ok) return { ok: false, again: false, say: `${now.reason} Exo was not asked.` };
           if (now.revision < at) return { ok: false, again: false, say: "The surface does not have this change. Exo was not asked." };
           const told = changesOf(now.blocks);
-          const [ref] = told.refs;
-          if (ref === undefined) return null;
+          if (told.refs.length === 0) return null;
+          // An edit is about the first block it names, or the whole surface when that one is gone.
+          const [first = null] = now.blocks.flatMap(({ ref, now }) => (ref === finished[0] && now !== null ? [ref] : []));
           const start = await turnStart(surfaces, { session, refs: [...about, ...told.refs] }, () => mayRead.value, ctx);
           if (!start.ok) return start;
           try {
             // A finish's id is one of its own among all of the person's: no operation of a page's is called so.
-            const done = await surfaces.finish({ session, id: `finished before ${act.cause}`, page, ...(reads && { reads }) }, () => mayEdit.value, ctx, async (tx, rows, _made, seen) => {
+            const done = await surfaces.finish({ session, id: `finished before ${act.cause}`, page, ...(reads && { reads }) }, () => mayEdit.value, ctx, async (tx, rows, _made, inSave) => {
               const isOutrun = !isDeepStrictEqual(await rows.known.since(tx, session, refs), since) || (isLook && (await rows.pauses.standing(tx, session)));
               if (isOutrun) throw new Outrun();
               await rows.dispatches.keep(tx, act, async () => {
-                const { text, ...asked } = await ask(seen, tx, rows);
-                return { ...asked, ...(isLook && { ref }), text: start.told(withChanges(text, told.changes)) };
+                const { text, ...asked } = await ask(inSave, tx, rows);
+                return { ...asked, ...(isLook && { ref: first }), text: start.told(withChanges(text, told.changes)) };
               });
               rows.known.know(tx, session, told.refs, now.revision);
             });
@@ -170,9 +175,7 @@ export function serveActs(host: ServerHost): void {
       /** Keeps an act that is told whatever was finished before it, and that with it where there is any. */
       const keepWith = async (act: Act, before: Finished, asks: Asks, ctx: SaveCtx): Promise<Answer> =>
         ((before.finished ?? []).length > 0 ? await keepFinished(act, before, asks, ctx) : null) ?? keep(act, asks, ctx);
-      const paused = self.liveQuery(self.get(StoreObject, {}).pauses.of, { session }, { first: 1 });
       return {
-        paused: self.derive([paused], ([{ rows }]) => rows[0]?.paused === true),
         pause: async ({ page, paused }, ctx) => {
           if (caller.kind !== "person") throw forbidden("exosurface: only a person pauses Exo");
           const { person } = caller;
@@ -252,13 +255,12 @@ export function serveActs(host: ServerHost): void {
           return { thread };
         },
         ended: async (ended, ctx) => {
-          if (caller.kind !== "worker") throw forbidden("exosurface: only the session's Exo ends its turns");
-          // Kept words change nothing on the surface: an Exo that may only read it loses none.
-          const told = await surfaces.save({ session }, () => mayRead.value, ctx, (tx, { dispatches, turns }) =>
-            turns.ended(tx, session, ended, (cause) => dispatches.actOf(tx, session, cause)));
-          if (!told.ok && told.code !== "busy") throw invalid("args", told.say);
-          return { kept: told.ok, open: told.ok ? told.value : null };
+          const told = await ofTurn((tx, { dispatches, turns }) => turns.ended(tx, session, ended, (cause) => dispatches.actOf(tx, session, cause)), ctx);
+          return { kept: told.kept, open: told.kept ? told.value : null };
         },
+        began: async ({ causes }, ctx) => ({ kept: (await ofTurn((tx, { dispatches }) => dispatches.began(tx, session, causes), ctx)).kept }),
+        over: async (over, ctx) =>
+          ({ kept: (await ofTurn((tx, { dispatches, turns }) => dispatches.over(tx, session, over, (act) => turns.answerTo(tx, session, over.round, act)), ctx)).kept }),
       };
     },
     {

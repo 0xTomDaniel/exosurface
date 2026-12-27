@@ -2,6 +2,7 @@
 // server, so the product needs no switch for what only server code can do.
 import { allow, constant, defineFacet, eq, SessionId, str } from "@earendil-works/pi-roam/v1";
 import { mayLive } from "../../access.ts";
+import { dispatchesOf } from "../../dispatch.ts";
 import { openPagesOf } from "../../open-page.ts";
 import { pausesOf } from "../../pause.ts";
 import { surfacesPlugin } from "../../plugin.ts";
@@ -18,15 +19,16 @@ const Notes = surfacesPlugin.table("test-notes", { version: 1, columns: { sessio
 const rowsOf = (self: RowsSelf) => {
   const notes = self.table(Notes);
   const pages = openPagesOf(self);
+  const dispatches = dispatchesOf(self);
   const pauses = pausesOf(self);
   const turns = turnsOf(self);
   const threads = threadsOf(self);
   return {
     pages,
-    live: { ...pages.live, ...pauses.live, undelivered: turns.undelivered, ...threads.live },
+    live: { ...pages.live, ...pauses.live, ...dispatches.live, undelivered: turns.undelivered, ...threads.live },
     put: (tx: ServerTx, session: SessionId, id: string) => { tx.put(notes, { session, id }); },
     forget: async (tx: ServerTx, session: SessionId) => {
-      for (const rows of [pages, pauses, turns, threads]) rows.forget(tx, session);
+      for (const rows of [pages, pauses, dispatches, turns, threads]) rows.forget(tx, session);
       // Half way, as the test's process says: the document's rows and these are gone in this save, the notes are not.
       if (process.env[FORGETTING] === "stops") await stop("stop-forgetting");
       if (["throws", "threw"].includes(process.env[FORGETTING] ?? "")) {

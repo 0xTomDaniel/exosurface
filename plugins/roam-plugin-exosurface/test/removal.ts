@@ -26,7 +26,7 @@ export async function filled(server: Pick<TestServer, "client" | "dataDir" | "ho
   assert.deepEqual(await comment({ cause: "commented", page: "a page", message: "m1", text: "a private comment", on: { block: "line", thread: "t1" } }, context), { ok: true });
   addThreadMarks(server.dataDir, session);
   assert.deepEqual(await pause({ page: "a page", paused: true }, context), { ok: true });
-  assert.deepEqual(await (await acts(exoOf(session))).ended({ round: 1, causes: ["press"], text: "said beside it" }, context), { kept: true });
+  assert.deepEqual(await (await acts(exoOf(session))).ended({ round: 1, causes: ["press"], text: "said beside it" }, context), { kept: true, open: [{ kind: "press", ref: "go" }] });
   return { mine, typist: await (await mine.text("line")).typist() };
 }
 
