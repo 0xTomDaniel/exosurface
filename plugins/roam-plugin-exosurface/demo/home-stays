@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# roam-home#acceptance-home-stays, but for its saved work: who tries to delete and archive a person's Home, in a real headless
+# roam-home#acceptance-home-stays: who tries to delete and archive a person's Home, in a real headless
 # Chromium on Pi Roam's offline test server. The demo itself is demo/home-stays.ts (in the TypeScript gate).
 # Exit 0 only when every check of it held.
 set -euo pipefail

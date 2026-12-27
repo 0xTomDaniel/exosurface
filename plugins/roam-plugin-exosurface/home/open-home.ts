@@ -4,10 +4,9 @@
 // 1. the place's id is saved, before the commit that makes the place (`placeHooks`);
 // 2. the place is made;
 // 3. Home is made inside it;
-// 4. Home's id is saved;
-// 5. Home is kept from being deleted: its number is saved, then its thing is made (`stays/`).
+// 4. Home's id is saved, and its number with it: from then on the server itself makes the thing that keeps it (`stays/`).
 // Stopped before 2: the saved id names nothing, and a new place takes its row. Between 3 and 4: Home is the place's
-// first session. After 4: the server's next start keeps it.
+// first session.
 import { isChordError, type PersonId, type Reference, type SessionId, sessionOf, until, Workspace, type WorkspaceId } from "@earendil-works/pi-roam/v1";
 import { makeWorkspace, Things, type WorkspaceHooks } from "@earendil-works/pi-roam/v1/server";
 import { SessionWorkspace } from "@earendil-works/pi-roam/v1/sessions";

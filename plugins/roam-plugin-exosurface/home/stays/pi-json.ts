@@ -8,7 +8,7 @@ import { setTimeout as sleep } from "node:timers/promises";
 import type { NotKept } from "./contract.ts";
 import { withEntry } from "./entry.ts";
 
-/** How long a file must stay as it is before we write it: an editor may be saving it. */
+/** How long a file that is there must stay as it is before we write it: an editor may be saving it. */
 const STILL_MS = 600;
 
 /** `there`: nothing was to do. `why` says more for the log. */
@@ -24,16 +24,16 @@ export async function putEntry(path: string, signal: AbortSignal | undefined): P
     const whole = before === undefined || Buffer.from(text).equals(before);
     if (after === undefined || !whole) return { kind: "not", problem: "broken", why: "it is no pi.json as it is" };
     if (after === text) return { kind: "there" };
-    await sleep(STILL_MS, undefined, signal === undefined ? {} : { signal });
-    return await replaced(path, before, after);
+    if (before !== undefined) await sleep(STILL_MS, undefined, signal === undefined ? {} : { signal });
+    return await replaced(path, before, after, signal);
   } catch (error) {
     if (signal?.aborted === true) throw error;
     return { kind: "not", problem: isCode(error, "EACCES", "EPERM", "EROFS") ? "readOnly" : "failed", why: String(error) };
   }
 }
 
-/** Puts `after` in the place of `before`, whole or not at all; undefined: there was no file. */
-async function replaced(path: string, before: Buffer | undefined, after: string): Promise<Outcome> {
+/** Puts `after` in the place of `before`, whole or not at all, and not once `signal` has ended; undefined: there was no file. */
+async function replaced(path: string, before: Buffer | undefined, after: string, signal: AbortSignal | undefined): Promise<Outcome> {
   // Behind a link the file it leads to is replaced, and the link stays.
   const target = before === undefined ? path : await realpath(path);
   const own = before === undefined ? undefined : await stat(target);
@@ -54,6 +54,8 @@ async function replaced(path: string, before: Buffer | undefined, after: string)
     } finally {
       await file.close();
     }
+    // Never while the server stops: Pi Roam still reads the file then, gives it to a store that has ended, and nobody catches that error.
+    signal?.throwIfAborted();
     // Looked at once more and replaced with nothing between, so that a save of the owner's meanwhile is not written over.
     if (before === undefined) linkSync(written, target); // refused when a file came
     else if (!readFileSync(path).equals(before)) return { kind: "changing" };

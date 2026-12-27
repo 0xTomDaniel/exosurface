@@ -62,7 +62,9 @@ async function staysLocked(config: ServerConfig, locked: Watchable<boolean>, pro
     }
     const path = await piJson(config, ctx);
     const put = await putEntry(path, ctx.abortSignal);
-    // Pi Roam takes a new entry in about a second; one it has not taken by the next look, it refuses.
+    // Has Pi Roam read it now, not once its watcher tells it: a stop of the server in between fails as said in `pi-json.ts`.
+    if (put.kind === "written") await config.reconcile(ctx);
+    // An entry Pi Roam has not taken by the next look, it refuses.
     const now = put.kind === "not" ? put.problem : put.kind === "there" && entered ? "notTaken" : null;
     if (now !== null && now !== problem.value) reportError(`exosurface: Homes are not kept, ${path}`, put.kind === "not" ? put.why : "Pi Roam has not taken our entry", ctx);
     problem.set(now);

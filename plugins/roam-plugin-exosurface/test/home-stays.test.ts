@@ -1,7 +1,7 @@
 // roam-home#acceptance-home-stays: nobody deletes or archives a person's Home, or the place it is in, and its work stays.
 // Through Pi Roam's own calls on its offline test server with the plugin installed, as its own screens and tools make them.
 import assert from "node:assert/strict";
-import { chmod, mkdtemp, readFile, realpath, rm, stat, writeFile } from "node:fs/promises";
+import { chmod, mkdtemp, readdir, readFile, realpath, rm, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, sep } from "node:path";
 import { after, before, it } from "node:test";
@@ -166,6 +166,16 @@ void it("roam-home#acceptance-home-stays: a recorded Home that is gone, of whose
     while ((await store.homes.above.page({ number: 0 }, 100, ends)).items.some(({ home }) => home === gone)) await sleep(20, ends);
   }, context);
   assert.deepEqual(server.errors, []);
+});
+
+void it("roam-home#acceptance-home-stays: a server that stops writes no pi.json any more", async () => {
+  const folder = await mkdtemp(join(tmpdir(), "exo-stopping-"));
+  try {
+    await assert.rejects(putEntry(join(folder, "pi.json"), AbortSignal.abort()), { name: "AbortError" });
+    assert.deepEqual(await readdir(folder), []);
+  } finally {
+    await rm(folder, { recursive: true, force: true });
+  }
 });
 
 const ENTRY = `"${HomesStayKind.name}": { "value": { "homesStay": true }, "lock": true }`;
