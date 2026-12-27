@@ -59,14 +59,18 @@ async function eventually(what: string, done: () => Promise<boolean> | boolean):
     await sleep(10);
   }
 }
-/** Kills the worker that runs, or the next one that does. Gives its process. */
-async function kill(): Promise<number> {
+/** Kills the worker that runs, or the next one that does, or that is as `when` says. Gives its process. */
+async function kill(when: "starting" | "running" = "running"): Promise<number> {
   let pid = 0;
   await eventually("a worker that runs", async () => {
     const now = await worker();
-    pid = now?.status === "running" ? now.pid : 0;
+    pid = now?.status === when ? now.pid : 0;
     return pid !== 0;
   });
+  if (when === "starting") {
+    process.kill(pid, "SIGSTOP"); // So it gets no further, and is there for longer than a look.
+    await sleep(400);
+  }
   process.kill(pid, "SIGKILL");
   await eventually("its end", async () => { const now = await worker(); return now === undefined || !("pid" in now) || now.pid !== pid; });
   return pid;
@@ -76,17 +80,25 @@ async function endRest(): Promise<void> {
   (await (await server.host.registry(ServerRuntime, context)).value.runner(context))?.retry(session);
 }
 /** Kills the worker that runs and each one that comes after it, `count` in all. */
-async function killAtEveryStart(count: number): Promise<void> {
+async function killAtEveryStart(count: number, when?: "starting"): Promise<void> {
   const killed = new Set<number>();
   for (let left = count; left > 0; left -= 1) {
-    killed.add(await kill());
-    await sleep(400); // Longer than a look of `watch`, far under the shortest rest.
+    killed.add(await kill(when));
+    await sleep(400); // Longer than a look of dispatch.ts, far under the shortest rest.
     await endRest();
   }
   assert.equal(killed.size, count);
 }
 /** Nothing holds the worker: a held one stays, or starts again. */
 const letGo = () => eventually("no worker", async () => (await worker()) === undefined);
+/** No worker is there, and none comes back. Once a dead one's rest is over, a held one starts at once. */
+async function isAway(): Promise<void> {
+  await letGo();
+  for (const end = Date.now() + 500; Date.now() < end;) {
+    assert.equal(await worker(), undefined, "nothing starts it again");
+    await sleep(5);
+  }
+}
 const acts = async () => (await server.client(ann, context)).get(SurfaceActs, { session }, context);
 const press = async (cause: string) => { assert.deepEqual(await (await acts()).press({ cause, page: "a page", ref: "go" }, context), { ok: true }); };
 const accepted = (cause: string) => eventually(`${cause} accepted`, () => Boolean(storedAct(server.dataDir, session, cause)?.["acceptedAt"]));
@@ -232,12 +244,7 @@ async function gaveUp(): Promise<void> {
   await eventually("Exo at work", () => requests().length === 1);
   await accepted("one"); // A kill before that is one on the act's way to Exo, not in its turn.
   await killAtEveryStart(4);
-  await letGo();
-  // Its rest is over, so a held one starts at once.
-  for (const end = Date.now() + 500; Date.now() < end;) {
-    assert.equal(await worker(), undefined, "nothing starts it again");
-    await sleep(5);
-  }
+  await isAway();
   const { causes } = await reopened();
   assert.deepEqual(causes.map(({ cause, state }) => [cause, state]), [["one", { failed: "broke", say: SAYS.broke }]]);
 }
@@ -274,6 +281,19 @@ void it("answers Try again after it let go, once, also when the old turn was tak
   assert.deepEqual(await told(), [["two", "done"]]);
 });
 
+void it("lets go of a worker that dies at every start before Pi Roam has the act, says that it was not started, and answers Try again once", async () => {
+  exo = ({ messages }) => (messages.at(-1)?.role === "user" ? { run: CHANGE } : { say: "" });
+  await press("one");
+  await killAtEveryStart(4, "starting");
+  await isAway();
+  assert.deepEqual(await told(), [["one", "failed: notStarted"]]);
+  assert.equal(requests().length, 0);
+  await press("two");
+  await wentOn(2);
+  assert.deepEqual(await told(), [["two", "done"]]);
+  assert.equal(await budget(), "Budget: 900, 42 left");
+});
+
 void it("holds nothing after a turn that ended, nor after one a person stopped", async () => {
   exo = ({ messages }) => (messages.at(-1)?.role === "user" ? { run: CHANGE } : { say: "" });
   await press("one");
@@ -299,11 +319,7 @@ const isWatched = () => ownPlacesOf(server.dataDir, session).includes("watching"
 /** The job is over, and no worker is there or comes back. */
 async function isLeftAlone(): Promise<void> {
   await eventually("the job's end", () => !isWatched());
-  await letGo();
-  for (const end = Date.now() + 500; Date.now() < end;) {
-    assert.equal(await worker(), undefined, "nothing starts it again");
-    await sleep(5);
-  }
+  await isAway();
 }
 
 void it("lets go of a session that is archived in Exo's turn, and once it is taken back the next act has both answered", async () => {
