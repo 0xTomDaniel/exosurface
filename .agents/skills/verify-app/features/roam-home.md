@@ -21,7 +21,7 @@ Drive criterion: `roam-home#acceptance-first`
 - `switch` a row, a link, Back and a reload open the surface in the one tab; the start address opens Home.
 - `working` a surface where Exo works has a mark on its own row, Home included; it stays when the person switches away or reloads, and goes when the turn ends, fails or is stopped.
 - `new surface` New surface opens a session named New surface at once, selected just below Home, in the same tab. Refused by Pi Roam: Home stays as it was, with the reason and Try again. A making that stopped halfway goes on with the same session at the next press.
-- `naming` a new surface is named once, in its title and its row, from the first request or comment ([naming](../../../../docs/specs/roam-home.spec.html#naming)); where the chosen model cannot be asked, the surface's own makes the name; a failed naming call leaves New surface. A name the person gives wins, also while Exo's is on its way.
+- `naming` a surface's name ([naming](../../../../docs/specs/roam-home.spec.html#naming)): one named from its first request, one whose naming call fails, and names a person gives, before that request and while Exo's name is on its way.
 
 ## How to get to it (user POV)
 

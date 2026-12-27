@@ -64,7 +64,8 @@ export function serveAsking(host: ServerHost): void {
             await awaitWithContext(seen.first.promise, ctx);
             const model = seen.models?.getModel(choice.provider, choice.model);
             if (seen.models === undefined || model === undefined) throw new Error("the surface's own model is not there to ask");
-            return { words: wordsOf(await seen.models.completeSimple(model, question, options)) };
+            const { models } = seen;
+            return { words: wordsOf(await requested(() => models.completeSimple(model, question, options))) };
           }
           const held = providers.now.find(({ thing }) => thing === choice.provider);
           if (held?.ref.authorize === undefined) throw new Error("this surface may not use the model's provider");
@@ -74,17 +75,20 @@ export function serveAsking(host: ServerHost): void {
           if (models.definition === undefined) throw new Error("Pi Roam does not give this surface the model");
           // Pi Roam documents it as pi-ai's `Model`, plain JSON, and types it unknown.
           const model = (await models.definition({ provider: choice.provider, model: choice.model }, ctx)) as Model<Api>;
-          const { auth, env } = await held.ref.authorize({}, ctx);
+          const { authorize } = held.ref;
+          const { auth, env } = await requested(() => authorize({}, ctx));
           return {
             words: wordsOf(
-              await requests
-                .streamSimple({ ...model, baseUrl: auth.baseUrl ?? model.baseUrl, provider: requests.id }, normalizeContext(question), {
-                  ...options,
-                  ...(auth.apiKey === undefined ? {} : { apiKey: auth.apiKey }),
-                  ...(auth.headers === undefined ? {} : { headers: auth.headers }),
-                  ...(env === undefined ? {} : { env }),
-                })
-                .result(),
+              await requested(() =>
+                requests
+                  .streamSimple({ ...model, baseUrl: auth.baseUrl ?? model.baseUrl, provider: requests.id }, normalizeContext(question), {
+                    ...options,
+                    ...(auth.apiKey === undefined ? {} : { apiKey: auth.apiKey }),
+                    ...(auth.headers === undefined ? {} : { headers: auth.headers }),
+                    ...(env === undefined ? {} : { env }),
+                  })
+                  .result(),
+              ),
             ),
           };
         },
@@ -97,7 +101,16 @@ export function serveAsking(host: ServerHost): void {
 const providers: { now: readonly Provider[] } = { now: [] };
 const asWorkspace = (session: SessionId) => session as string as WorkspaceId;
 
-/** The answer's words. A provider's own words for a failure stay out: they may quote a key, or what the person wrote. */
+/** What a provider's code answers. Its own words for a failure stay out: they may quote its address, a key, or what the person wrote. */
+async function requested<T>(ask: () => Promise<T>): Promise<T> {
+  try {
+    return await ask();
+  } catch {
+    throw new Error("the request to the naming model failed");
+  }
+}
+
+/** The answer's words, or the kind of failure alone, as `requested` says why. */
 function wordsOf({ content, stopReason }: AssistantMessage): string {
   if (stopReason !== "stop") throw new Error(`the naming model gave no whole answer (${stopReason})`);
   return content.flatMap((part) => (part.type === "text" ? [part.text] : [])).join("");

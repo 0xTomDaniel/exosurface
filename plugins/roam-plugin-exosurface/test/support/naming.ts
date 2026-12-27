@@ -1,6 +1,7 @@
 // Naming on Pi Roam's offline test server, for its tests and demo/naming. Real: the server, its worker, the page, the plugin and
 // what it saves. Stands in: the model, the title, and for the surface's screen the calls it sends an act with.
 import { randomUUID } from "node:crypto";
+import { subscribe } from "node:diagnostics_channel";
 import { readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { BACKGROUND_CONTEXT as context, idOf, type SessionId, ThingsList, until, Workspace, withTicks } from "@earendil-works/pi-roam/v1";
@@ -9,6 +10,7 @@ import { CompatibleKind, type ModelId, type ProviderId } from "@earendil-works/p
 import { AgentKind } from "@earendil-works/pi-roam/v1/sessions";
 import { OneThing } from "@earendil-works/pi-roam/v1/server";
 import { type PagePerson, type TestServer, thingsStore, within } from "@earendil-works/pi-roam/v1/testing";
+import { z } from "zod";
 import { SurfaceActs } from "../../contract.ts";
 import { type Answer, scriptedModel, wordsOf } from "../../demo/scripted-model.ts";
 import { ModelsKind } from "../../naming/contract.ts";
@@ -16,11 +18,16 @@ import { PACKAGE, pluginsWith } from "../start-server.ts";
 import { insert, plain } from "../every-kind.ts";
 import { clientOf } from "../support.ts";
 
-/** First words whose save fails, and first words whose save never ends. */
+/** First words whose save fails, and first words whose save hangs far longer than an act may wait. */
 export const SAVE_FAILS = "Save fails";
 export const SAVE_HANGS = "Save hangs";
 
-/** The plugin, with a title that can be renamed and with the two saves above. */
+/** The surfaces whose naming is over, whichever way: a name is written or never will be. The plugin's copy tells it. */
+export const namingOver = new Set<unknown>();
+const OVER = "exosurface-test:naming-over";
+subscribe(OVER, (session) => { namingOver.add(session); });
+
+/** The plugin, with a title that can be renamed, with the two saves above, and telling when a naming is over. */
 export async function namingPlugins(): Promise<string> {
   const folder = await pluginsWith({ "web.tsx": "./test/naming/web.tsx" });
   await writeFile(join(folder, PACKAGE, "home/surface-placeholder.tsx"), `export { SurfacePlaceholder } from "../test/naming/title.tsx";\n`);
@@ -28,9 +35,14 @@ export async function namingPlugins(): Promise<string> {
   const names = await readFile(store, "utf8");
   const saves = "first: async ({ session, words }, ctx) => {";
   if (names.split(saves).length !== 2) throw new Error(`naming/server.ts no longer saves the first words by ${saves}`);
-  await writeFile(store, names.replace(saves, `${saves}
+  const failed = 'reportError("exosurface: a surface keeps the name New surface", error);\n          })';
+  if (names.split(failed).length !== 2) throw new Error(`naming/server.ts no longer ends a naming by ${failed}`);
+  await writeFile(store, `import { channel } from "node:diagnostics_channel";\n${names}`.replace(failed, `${failed}.finally(() => { channel(${JSON.stringify(OVER)}).publish(session); })`).replace(saves, `${saves}
         if (words === ${JSON.stringify(SAVE_FAILS)}) throw new Error("the disk is full");
-        if (words === ${JSON.stringify(SAVE_HANGS)}) await new Promise(() => undefined);`));
+        if (words === ${JSON.stringify(SAVE_HANGS)}) {
+          await new Promise((done) => setTimeout(done, 10_000)); // Not for ever: a server that stops would wait for it.
+          throw new Error("the disk hung");
+        }`));
   return folder;
 }
 
@@ -92,6 +104,17 @@ export async function send(server: TestServer, who: PagePerson, session: Session
   if (!told.ok) throw new Error(`the ${kind} was refused: ${told.say}`);
 }
 
+/** Sends requests of `who`'s from one page at the same moment. */
+export async function requestAtOnce(server: TestServer, who: PagePerson, session: SessionId, ...texts: readonly string[]): Promise<void> {
+  const page = randomUUID();
+  const mine = await clientOf(server, who, session, context, page);
+  const acts = await (await server.client(who, context)).get(SurfaceActs, { session }, context);
+  const told = await Promise.all(texts.map((text) => acts.request({ cause: randomUUID(), page, text, ref: null }, context)));
+  acts.release();
+  mine.release();
+  for (const answer of told) if (!answer.ok) throw new Error(`a request was refused: ${answer.say}`);
+}
+
 /** Has `session` talk to Exo by `main` and make its further conversations with `beside`, as `who` chooses them. */
 export async function useBeside(server: TestServer, who: PagePerson, session: SessionId, beside: { readonly provider: ProviderId; readonly model: string }, main: typeof beside): Promise<void> {
   const choice = ({ provider, model }: typeof beside): ModelChoice => ({ provider, model: model as ModelId, thinking: "off" });
@@ -112,7 +135,7 @@ export async function useBeside(server: TestServer, who: PagePerson, session: Se
 /** A provider with an address of its own that nobody signed in to, from the Pi's own models.json. */
 export async function unsignedProvider(server: TestServer, owner: PagePerson): Promise<ProviderId> {
   const file = join(server.dataDir, "models.json");
-  const { providers } = JSON.parse(await readFile(file, "utf8")) as { providers: Record<string, unknown> };
+  const { providers } = z.object({ providers: z.record(z.unknown()) }).parse(JSON.parse(await readFile(file, "utf8")));
   await writeFile(file, JSON.stringify({ providers: { ...providers, unsigned: { api: "openai-completions", baseUrl: "http://127.0.0.1:9/v1", models: [{ id: "small", contextWindow: 200_000, maxTokens: 8_000 }] } } }));
   const { pi } = await thingsStore(server.host, context);
   return (await server.client(owner, context)).root(async (ctx) => {
@@ -153,6 +176,11 @@ export async function chooseNamer(server: TestServer, who: PagePerson, provider:
     if (edit === undefined) throw new Error(`${who.name} may not choose the model`);
     await edit.setNamer({ choice }, context);
   });
+}
+
+/** The name of `session` as the server has it. */
+export function nameOf(server: TestServer, session: SessionId): Promise<string> {
+  return server.host.root(async (ctx) => (await until((await ctx.get(Workspace, { workspace: session })).info, () => true, ctx)).name, context);
 }
 
 /** Renames `session` as Pi Roam's own screens do, past Exo. */

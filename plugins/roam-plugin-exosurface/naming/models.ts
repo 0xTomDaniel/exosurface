@@ -1,5 +1,5 @@
 // The setting of Exo's models on the server: which model names surfaces, and whether Exo can ask it.
-import { awaitWithContext, constant, type NativeWatchable, nul, obj, type SessionId, type ThingId, union, until, withCancel, type WorkspaceId } from "@earendil-works/pi-roam/v1";
+import { awaitWithContext, constant, type NativeWatchable, nul, obj, type SessionId, type ThingId, union, until, type WorkspaceId } from "@earendil-works/pi-roam/v1";
 import { ModelChoice } from "@earendil-works/pi-roam/v1/harness";
 import { builtInKindOf, CompatibleKind, NO_CONFIG, SessionModels } from "@earendil-works/pi-roam/v1/providers";
 import { OneThing, ServerRuntime, Things, thingServer } from "@earendil-works/pi-roam/v1/server";
@@ -21,7 +21,7 @@ export function serveModels(host: ServerHost): void {
       const known = self.derive([canAsk], ([now]) => now);
       const runtime = self.registry(ServerRuntime);
       // As the server: a routine's own context names no caller, and Pi Roam lists models for one only.
-      self.onLive((ctx) => runtime.value.host.root((server) => followCanAsk(namer, server, (now) => { canAsk.set(now); }), ctx));
+      self.onLive((ctx) => runtime.value.host.root((server) => followCanAsk(namer, (round) => runtime.value.host.root(round, ctx), server, (now) => { canAsk.set(now); }), ctx));
       return {
         namer: () => namer,
         shippedNamer: () => shipped,
@@ -76,9 +76,9 @@ const reachOf = (info: { readonly status: string }, config: { readonly revision:
 
 /**
  * Tells `publish` whether Exo can ask the naming model, at every change of the setting, of the providers there are and of its
- * provider's own settings, until `ctx` ends.
+ * provider's own settings, until `ctx` ends. Each look runs through `asServer`, which lets go of what the look took hold of.
  */
-async function followCanAsk(namer: Pick<NativeWatchable<ModelChoice | null>, "value" | "watch">, ctx: ServerCtx, publish: (can: CanAsk) => void): Promise<void> {
+async function followCanAsk(namer: Pick<NativeWatchable<ModelChoice | null>, "value" | "watch">, asServer: (look: (ctx: ServerCtx) => Promise<void>) => Promise<void>, ctx: ServerCtx, publish: (can: CanAsk) => void): Promise<void> {
   let changed = Promise.withResolvers<undefined>();
   const wake = () => {
     changed.resolve(undefined);
@@ -89,22 +89,20 @@ async function followCanAsk(namer: Pick<NativeWatchable<ModelChoice | null>, "va
   (await offered.providers.watch(ctx)).start(wake);
   for (;;) {
     changed = Promise.withResolvers();
-    const choice = await choiceOf(namer.value, "new surfaces", ctx);
-    const { context, cancel } = withCancel(ctx);
-    try {
-      const provider = choice === undefined ? undefined : await configurable(choice.provider, "new surfaces", ctx);
+    const next = changed.promise;
+    await asServer(async (look) => {
+      const choice = await choiceOf(namer.value, "new surfaces", look);
+      const provider = choice === undefined ? undefined : await configurable(choice.provider, "new surfaces", look);
       if (choice === undefined) publish("notOffered");
       else if (provider === undefined) publish("yes");
       else {
-        const [info, config] = [await provider.info.watch(context), await provider.config?.watch(context)];
+        const [info, config] = [await provider.info.watch(look), await provider.config?.watch(look)];
         info.start(wake);
         config?.start(wake);
         publish(reachOf(info.value, config?.value));
       }
-      await awaitWithContext(changed.promise, ctx);
-    } finally {
-      cancel();
-    }
+      await awaitWithContext(next, look);
+    });
   }
 }
 
