@@ -51,7 +51,7 @@ import {
   type Surface,
   typed,
 } from "../roam-page-code/built/live-document.js";
-import { type ChangedState, changedSince, earlierWords, type EarlierWords, type RemovedBlock, removedBlocks, type Rewording } from "../roam-page-code/built/live-before.js";
+import { type ChangedState, changedSince, earlierWords, type EarlierWords, latestRound, readsOn, type RemovedBlock, removedBlocks, type Rewording, type RoundBlock, roundBlocks, type TextRows } from "../roam-page-code/built/live-before.js";
 import type { Author } from "./editor/exo-on-surface.ts";
 import { type Access, isYes } from "./access.ts";
 import { messages } from "./messages.ts";
@@ -224,6 +224,8 @@ export interface SurfaceStore<Rows> extends TextStore {
   changed(session: SessionId, asked: readonly Since[], ctx: ServerCtx): Promise<{ readonly revision: number; readonly blocks: ChangedState[] }>;
   /** The blocks someone removed that are not back, newest first, from one save. It starts no text. Throws `Unreadable`. */
   removed(session: SessionId, ctx: ServerCtx): Promise<{ readonly revision: number; readonly blocks: RemovedBlock[] }>;
+  /** What Exo's latest round, with every round that shares a cause with it, did that is still its doing, from one save; no `rounds` when it did nothing yet. It starts no text. Throws `Unreadable`. */
+  round(session: SessionId, ctx: ServerCtx): Promise<{ readonly revision: number; readonly rounds: number[]; readonly blocks: RoundBlock[] }>;
   /** A surface as saved. Throws `Unreadable`. */
   read(session: SessionId, ctx: ServerCtx): Promise<Surface>;
   /** The surface's revision alone, however many blocks it has. Throws `Unreadable`. */
@@ -365,6 +367,15 @@ export function serveStore<Rows extends Forgetting>(host: ServerHost, rowsOf: (s
       for await (const row of tx.rows(operations, since)) later.push(parsed(row.body) as OperationRow);
       return later.sort((one, two) => one.revision - two.revision);
     };
+    /** What is saved of one block's texts. */
+    const textRows = async (tx: ServerTx, session: SessionId, ref: string): Promise<TextRows> => {
+      const last = new Map<string, Rewording & { words: string }>();
+      const before = new Map<string, EarlierWords[]>();
+      for await (const text of tx.rows(texts, query(StoredTexts).where((text) => and(eq(text.session, session), eq(text.ref, ref))))) last.set(text.slot, text);
+      for await (const kept of tx.rows(earlier, query(Earlier).where((kept) => and(eq(kept.session, session), eq(kept.ref, ref))).orderBy((kept) => kept.revision)))
+        before.set(kept.slot, [...(before.get(kept.slot) ?? []), kept]);
+      return (slot) => ({ last: last.get(slot), earlier: before.get(slot) ?? [] });
+    };
     const changedIn = async (tx: ServerTx, session: SessionId, asked: readonly Since[]) => {
       const revision = headOf(await headIn(tx, session));
       const later = await operationsAfter(tx, session, Math.min(revision, ...asked.map(({ since }) => since)));
@@ -372,12 +383,7 @@ export function serveStore<Rows extends Forgetting>(host: ServerHost, rowsOf: (s
       for (const { ref, since } of asked) {
         const row = await tx.get(blocks, { session, ref });
         const block = row === undefined ? undefined : whole(readBlock(parsed(row.body))).block;
-        const last = new Map<string, Rewording & { words: string }>();
-        const before = new Map<string, EarlierWords[]>();
-        for await (const text of tx.rows(texts, query(StoredTexts).where((text) => and(eq(text.session, session), eq(text.ref, ref))))) last.set(text.slot, text);
-        for await (const kept of tx.rows(earlier, query(Earlier).where((kept) => and(eq(kept.session, session), eq(kept.ref, ref))).orderBy((kept) => kept.revision)))
-          before.set(kept.slot, [...(before.get(kept.slot) ?? []), kept]);
-        told.push(changedSince(ref, since, block, later.filter((act) => act.revision > since), (slot) => ({ last: last.get(slot), earlier: before.get(slot) ?? [] })));
+        told.push(changedSince(ref, since, block, later.filter((act) => act.revision > since), await textRows(tx, session, ref)));
       }
       return { revision, blocks: told };
     };
@@ -398,6 +404,35 @@ export function serveStore<Rows extends Forgetting>(host: ServerHost, rowsOf: (s
       }
       return { revision: headOf(await headIn(tx, session)), blocks: removedBlocks(rows, [...acts.values()]) };
     };
+    /** The newest operations, the oldest of them first: back to where `rounds` of Exo's began, or without them its latest. By by_revision, a page at a time. */
+    const actsBackTo = async (tx: ServerTx, session: SessionId, rounds?: readonly number[]): Promise<OperationRow[]> => {
+      const acts: OperationRow[] = [];
+      const on = readsOn(rounds);
+      for await (const row of tx.rows(operations, query(Operations).where((one) => eq(one.session, session)).orderBy((one) => one.revision, "desc"))) {
+        const act = parsed(row.body) as OperationRow;
+        acts.push(act);
+        if (!on(act)) break;
+      }
+      return acts.reverse();
+    };
+    const removedRow = async (tx: ServerTx, session: SessionId, ref: string) => {
+      const row = await tx.get(removed, { session, ref });
+      return row === undefined ? undefined : (parsed(row.body) as RemovedRow);
+    };
+    const roundIn = async (tx: ServerTx, session: SessionId) => {
+      const surface = await surfaceIn(tx, session);
+      const latest = latestRound(await actsBackTo(tx, session));
+      if (latest === null) return { revision: surface.revision, rounds: [], blocks: [] };
+      const gone = new Map<string, RemovedRow>();
+      const rows = new Map<string, TextRows>();
+      for (const ref of new Set(latest.acts.flatMap(({ round, changed }) => (round !== null && latest.rounds.includes(round) ? changed.map((one) => one.ref) : [])))) {
+        rows.set(ref, await textRows(tx, session, ref));
+        const row = await removedRow(tx, session, ref);
+        if (row !== undefined) gone.set(ref, row);
+      }
+      const none: TextRows = () => ({ last: undefined, earlier: [] });
+      return { revision: surface.revision, rounds: latest.rounds, blocks: roundBlocks(surface, latest, (ref) => gone.get(ref), (ref) => rows.get(ref) ?? none) };
+    };
     /** The operation an author means by `id`: their own, or for a person else Exo's, which works on a surface as one session. */
     const actIn = async (tx: ServerTx, session: SessionId, author: Author, id: string) => {
       const own = await operationIn(tx, session, author, id);
@@ -414,13 +449,13 @@ export function serveStore<Rows extends Forgetting>(host: ServerHost, rowsOf: (s
       const { edits } = operation;
       const gone = new Map<string, RemovedRow>();
       const look = async (ref: string) => {
-        const row = await tx.get(removed, { session, ref });
-        if (row !== undefined) gone.set(ref, parsed(row.body) as RemovedRow);
+        const row = await removedRow(tx, session, ref);
+        if (row !== undefined) gone.set(ref, row);
       };
       for (const edit of edits) if (edit.do === "insert" || edit.do === "split") await look(edit.do === "insert" ? edit.block.ref : edit.made);
       const before = await operationIn(tx, session, operation.author, operation.id);
       const [undo, putBack, split] = [edits.find((edit) => edit.do === "undo"), edits.find((edit) => edit.do === "putBack"), edits.find((edit) => edit.do === "split")];
-      let act = undo === undefined ? null : await actIn(tx, session, operation.author, undo.operation);
+      let act = undo === undefined || "rounds" in undo ? null : await actIn(tx, session, operation.author, undo.operation);
       if (putBack !== undefined) {
         await look(putBack.ref);
         const row = gone.get(putBack.ref);
@@ -428,7 +463,14 @@ export function serveStore<Rows extends Forgetting>(host: ServerHost, rowsOf: (s
         // What went with it went in that act.
         for (const { ref, place } of act?.changed ?? []) if (place === "removed") await look(ref);
       }
-      const later = act === null ? [] : await operationsAfter(tx, session, act.revision);
+      let later = act === null ? [] : await operationsAfter(tx, session, act.revision);
+      if (undo !== undefined && "rounds" in undo) {
+        const acts = await actsBackTo(tx, session, undo.rounds);
+        const first = acts.findIndex(({ round }) => round !== null && undo.rounds.includes(round));
+        later = first < 0 ? [] : acts.slice(first);
+        // What Exo removed in them went as those rows say.
+        for (const { changed } of later) for (const { ref, place } of changed) if (place === "removed") await look(ref);
+      }
       return apply(await surfaceIn(tx, session), operation, { before, used: (ref) => gone.has(ref), removed: (ref) => gone.get(ref) ?? null, cut: split === undefined ? null : cut(split), act, later }, words);
     };
 
@@ -473,6 +515,7 @@ export function serveStore<Rows extends Forgetting>(host: ServerHost, rowsOf: (s
       changes: (session, since, ctx) => self.tx((tx) => changesIn(tx, session, since), ctx),
       changed: (session, asked, ctx) => self.tx((tx) => changedIn(tx, session, asked), ctx),
       removed: (session, ctx) => self.tx((tx) => removedIn(tx, session), ctx),
+      round: (session, ctx) => self.tx((tx) => roundIn(tx, session), ctx),
       revision: (session, ctx) => self.tx(async (tx) => headOf(await headIn(tx, session)), ctx),
       save: (session, may, inHand, write, ctx) =>
         saving(may, ctx, async (tx) => {
@@ -608,6 +651,7 @@ export function serveStore<Rows extends Forgetting>(host: ServerHost, rowsOf: (s
     changes: async (...args) => running().changes(...args),
     changed: async (...args) => running().changed(...args),
     removed: async (...args) => running().removed(...args),
+    round: async (...args) => running().round(...args),
     read: async (...args) => running().read(...args),
     revision: async (...args) => running().revision(...args),
     save: async (...args) => running().save(...args),

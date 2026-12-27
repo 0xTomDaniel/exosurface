@@ -11,7 +11,7 @@ import {
 } from "@earendil-works/pi-roam/v1";
 import { callerOfPrincipal } from "@earendil-works/pi-roam/v1/server";
 import type { Edit, Operation, Refusal, Shown, Surface } from "../roam-page-code/built/live-document.js";
-import type { ChangedState, RemovedBlock } from "../roam-page-code/built/live-before.js";
+import type { ChangedState, RemovedBlock, RoundBlock } from "../roam-page-code/built/live-before.js";
 import { contextOf, type IndexRow, type Match, search, type Section, sectionOf } from "../roam-page-code/built/live-sections.js";
 import { SurfaceDocument, SurfaceWords } from "./document-contract.ts";
 import type { Author } from "./editor/exo-on-surface.ts";
@@ -66,6 +66,8 @@ export interface Surfaces<Rows> {
   search(asked: { readonly session: SessionId; readonly words: string }, may: MayNow, ctx: ServerCtx): Promise<{ ok: true; revision: number; matches: Match[] } | Unread>;
   /** The blocks someone removed that are not back, newest first, read as `read` is: one entry for a block with all that went inside it, `held`. No joined line, closed column or what an undo took away. */
   removed(session: SessionId, may: MayNow, ctx: ServerCtx): Promise<{ ok: true; revision: number; blocks: RemovedBlock[] } | Unread>;
+  /** What Exo's latest round, with every round that shares a cause with it, did that is still its doing, read as `read` is. No `rounds` when Exo did nothing yet. */
+  round(session: SessionId, may: MayNow, ctx: ServerCtx): Promise<{ ok: true; revision: number; rounds: number[]; blocks: RoundBlock[] } | Unread>;
   /**
    * What stood in each of `blocks` at its revision `since` and what stands there now, in that order, read as `read` is.
    * Where someone was typing in a text at `since`, `before` has its words from before they began.
@@ -245,6 +247,7 @@ export function serveSurfaces<Rows extends Forgetting>(host: ServerHost, rowsOf:
     },
     read: async (session, may, ctx) => reading(may, ctx, () => store.shown(session, ctx)),
     removed: async (session, may, ctx) => reading(may, ctx, () => store.removed(session, ctx)),
+    round: async (session, may, ctx) => reading(may, ctx, () => store.round(session, ctx)),
     changed: async ({ session, blocks }, may, ctx) => reading(may, ctx, () => store.changed(session, blocks, ctx)),
     context: async ({ session, ref }, may, ctx) => {
       const now = await surfaces.read(session, may, ctx);
@@ -312,6 +315,7 @@ export function serveSurfaces<Rows extends Forgetting>(host: ServerHost, rowsOf:
         // Whoever holds this object was let in to read, and is put out at a real no: silence takes nothing from them.
         read: (ctx) => surfaces.read(session, () => "yes", ctx),
         removed: (ctx) => surfaces.removed(session, () => "yes", ctx),
+        round: (ctx) => surfaces.round(session, () => "yes", ctx),
         changes: ({ since }, ctx) => reading(() => "yes", ctx, () => store.changes(session, since, ctx)),
       };
     },

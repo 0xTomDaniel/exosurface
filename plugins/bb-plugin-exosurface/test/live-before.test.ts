@@ -3,11 +3,12 @@
 import assert from 'node:assert/strict';
 import {test} from 'node:test';
 import type {Author} from '../../roam-plugin-exosurface/editor/exo-on-surface.ts';
-import {changedSince, earlierWords, removedBlocks, type EarlierWords, type Rewording} from '../legacy/surface/src/live-before.ts';
+import {changedSince, earlierWords, latestRound, readsOn, removedBlocks, roundBlocks, type EarlierWords, type Rewording} from '../legacy/surface/src/live-before.ts';
 import {apply, readSurface, typed, type Block, type Edit, type OperationRow, type RemovedRow} from '../legacy/surface/src/live-document.ts';
 
 const ann: Author = {kind: 'person', person: 'p1', name: 'Ann'};
 const bob: Author = {kind: 'person', person: 'p2', name: 'Bob'};
+const exo: Author = {kind: 'exo', session: 's1'};
 type Told = {type: string; value: unknown; words: Record<string, string>; parent: string | null} | null;
 
 /** A surface as a host keeps it, with a clock that is set by hand, and the plain record beside it. */
@@ -34,13 +35,13 @@ class Host {
     this.record[this.head.revision] = Object.fromEntries(Object.values(this.blocks).map(({ref, type, value, slots, parent}) =>
       [ref, structuredClone({type, value, words: Object.fromEntries(slots.map(slot => [slot, this.words(ref, slot)])), parent})]));
   }
-  /** Takes the edits, or answers why not. */
-  try(author: Author, edits: Edit[]): string | null {
+  /** Takes the edits, or answers why not. An operation of Exo's is of the round and cause in `as`. */
+  try(author: Author, edits: Edit[], as: {round?: number; cause?: string} = {}): string | null {
     const read = readSurface({head: this.head.revision === 0 ? undefined : this.head, order: this.order, blocks: Object.values(this.blocks)});
     assert.ok(read.ok);
-    const [first] = edits, by = first?.do === 'undo' ? first.operation : first?.do === 'putBack' ? this.gone.get(first.ref)?.operation : undefined, act = this.acts.find(({id}) => id === by) ?? null;
-    const outcome = apply(read.surface, {id: `op${String(this.head.revision + 1)}`, author, time: 'now', seen: this.head.revision, edits},
-      {before: null, used: ref => this.gone.has(ref), removed: ref => this.gone.get(ref) ?? null, cut: null, act, later: this.acts.filter(({revision}) => revision > (act?.revision ?? 0))}, (ref, slot) => this.words(ref, slot));
+    const [first] = edits, rounds = first?.do === 'undo' && 'rounds' in first ? first.rounds : null, by = first?.do === 'undo' && 'operation' in first ? first.operation : first?.do === 'putBack' ? this.gone.get(first.ref)?.operation : undefined, act = this.acts.find(({id}) => id === by) ?? null;
+    const outcome = apply(read.surface, {id: `op${String(this.head.revision + 1)}`, author, time: 'now', seen: this.head.revision, edits, ...as},
+      {before: null, used: ref => this.gone.has(ref), removed: ref => this.gone.get(ref) ?? null, cut: null, act, later: this.acts.filter(({revision}) => revision >= (rounds === null ? (act?.revision ?? 0) + 1 : this.#firstOf(rounds)))}, (ref, slot) => this.words(ref, slot));
     if (!outcome.ok) return outcome.say;
     const {save} = outcome;
     assert.ok(save);
@@ -64,6 +65,30 @@ class Host {
     assert.equal(this.try(author, edits), null);
     return `op${String(this.head.revision)}`;
   }
+  #firstOf(rounds: readonly number[]) { return this.acts.find(({round}) => round !== null && rounds.includes(round))?.revision ?? Infinity; }
+  /** An act of Exo's in `round`, for `cause`. */
+  exo(round: number, cause: string | null, ...edits: Edit[]): string {
+    assert.equal(this.try(exo, edits, {round, ...cause === null ? {} : {cause}}), null);
+    return `op${String(this.head.revision)}`;
+  }
+  /** What the page is told of Exo's latest round. */
+  round() {
+    const read = readSurface({head: this.head, order: this.order, blocks: Object.values(this.blocks)}), latest = latestRound(this.acts);
+    assert.ok(read.ok);
+    return latest && {rounds: latest.rounds, blocks: roundBlocks(read.surface, latest, ref => this.gone.get(ref), ref => slot => ({last: this.texts.get(`${ref} ${slot}`), earlier: this.earlier.get(`${ref} ${slot}`) ?? []}))};
+  }
+  /** The latest round's blocks in short: what each said before and after, and what else was done. */
+  did() {
+    return Object.fromEntries((this.round()?.blocks ?? []).map(({ref, before, after, moved, place: at}) =>
+      [ref, [before?.words[''] ?? null, after?.words[''] ?? null, ...moved ? ['moved'] : [], ...at === null ? [] : [`${String(at.parent)}/${String(at.before)}`]]]));
+  }
+  /** Takes back what the latest round did to `refs`; without any, to all it is told of. */
+  back(author: Author, ...refs: string[]): string | null {
+    const {rounds, blocks} = this.round() ?? {rounds: [], blocks: []};
+    return this.try(author, [{do: 'undo', rounds, refs: refs.length > 0 ? refs : blocks.map(({ref}) => ref)}]);
+  }
+  /** Every block with its words, in reading order. */
+  get shown() { return this.order.map(ref => [ref, this.record[this.head.revision]?.[ref]]); }
   type(ref: string, words: string, slot = '', after = 100) {
     this.time += after;
     const outcome = typed(this.head, this.blocks[ref], ann, {ref, slot});
@@ -227,4 +252,177 @@ void test('rule: a removed block is one entry with all that went inside it, in r
   assert.deepEqual([host.removed()[0], host.order], [['h', []], ['under']], 'a heading goes alone, its section stays');
   host.act(ann, {do: 'putBack', ref: 'costs'});
   assert.deepEqual(host.removed().map(([ref]) => ref), ['h', 'days', 'tram']);
+});
+
+const text = (ref: string, old: string, now: string): Edit => ({do: 'text', ref, old, new: now});
+const take = (ref: string): Edit => ({do: 'remove', ref});
+/** Three lines and a card with one in it. */
+const day = () => {
+  const host = new Host();
+  host.act(ann, line('a', 'one'), line('b', 'two'), line('c', 'three'), card('box'), line('in', 'inside', 'box'));
+  return host;
+};
+
+void test('rule: the latest round is the newest one of Exo\'s that changed the surface, with every round of the same cause; one without a cause stands alone', () => {
+  const host = day();
+  assert.equal(host.round(), null);
+  host.exo(1, 'ask', text('a', 'one', '1'));
+  host.exo(5, 'ask', text('b', 'two', '2'));
+  host.act(ann, text('c', 'three', '3'));
+  assert.deepEqual([host.round()?.rounds, host.did()], [[1, 5], {a: ['one', '1'], b: ['two', '2']}]);
+  host.exo(9, null, text('c', '3', 'III'));
+  assert.deepEqual([host.round()?.rounds, host.did()], [[9], {c: ['3', 'III']}]);
+  host.exo(12, null, text('a', '1', 'I'));
+  assert.deepEqual(host.round()?.rounds, [12]);
+  host.exo(12, null, line('new', 'more'));
+  assert.deepEqual(host.did(), {a: ['1', 'I'], new: [null, 'more']}, 'the same round goes on');
+});
+
+void test('rule: a round shares each cause its operations name, also with one that has others after it, and what those others did is not told as its own', () => {
+  const host = day();
+  host.exo(1, 'ask', text('a', 'one', '1'));
+  host.exo(3, 'mail', text('b', 'two', '2'));
+  host.exo(5, 'other', text('c', 'three', '3'));
+  host.exo(7, 'call', line('new', 'more'));
+  host.exo(7, 'ask', line('last', 'most'));
+  assert.deepEqual([host.round()?.rounds, host.did()], [[1, 7], {a: ['one', '1'], new: [null, 'more'], last: [null, 'most']}]);
+  host.exo(7, 'mail', text('last', 'most', 'all'));
+  assert.deepEqual([host.round()?.rounds, Object.keys(host.did())], [[1, 3, 7], ['a', 'b', 'new', 'last']]);
+  host.exo(9, 'call', text('new', 'more', 'less'));
+  assert.deepEqual(host.round()?.rounds, [7, 9], 'what round 7 alone shares with another is not of round 9');
+  assert.equal(host.back(ann), null);
+  assert.deepEqual([host.words('a', ''), host.words('b', ''), host.words('c', ''), host.order.includes('last')], ['1', '2', '3', false]);
+});
+
+void test('rule: of a long past a host reads back no further than the rounds asked for, and those that share a cause also with others between', () => {
+  const act = (revision: number, round: number | null, cause: string | null = null): OperationRow => ({author: round === null ? ann : exo, id: String(revision), time: 'now', seen: 0, revision, undoes: null, version: null, round, cause, changed: []});
+  const past = Array.from({length: 10_000}, (_, at) => at % 3 === 0 ? act(at + 1, null) : act(at + 1, at, `c${String(at)}`));
+  const read = (acts: readonly OperationRow[], rounds?: readonly number[]) => {
+    const on = readsOn(rounds), back = [...acts].reverse(), stop = back.findIndex(one => !on(one));
+    return (stop < 0 ? back : back.slice(0, stop + 1)).reverse();
+  };
+  const acts = [...past, act(10_001, 20_000), act(10_002, 20_000, 'ask'), ...past.slice(0, 100).map((one, at) => ({...one, revision: 10_003 + at})), act(10_103, 20_200, 'ask'), act(10_104, null)];
+  const latest = read(acts);
+  assert.deepEqual(latestRound(latest)?.rounds, [20_000, 20_200]);
+  assert.deepEqual(latestRound(latest), latestRound(acts), 'the same as from the whole past');
+  assert.ok(latest.length < 1_000, String(latest.length));
+  assert.equal(read(acts, [5_000]).some(({round}) => round === 5_000), true, 'one asked for by name is found however old');
+  assert.ok(read(acts, [20_000]).length < 1_000);
+});
+
+void test('rule: a round is told as each block was before its first act on it and as its last one left it, with where a removed one would stand', () => {
+  const host = day();
+  host.exo(1, 'ask', text('a', 'one', 'uno'), take('b'), place('c', 'a'), line('new', 'more'));
+  host.type('new', 'more and more');
+  host.exo(1, 'ask', text('a', 'uno', 'eins'), take('box'));
+  host.type('a', 'eins, zwei');
+  assert.deepEqual(host.did(), {c: ['three', 'three', 'moved'], a: ['one', 'eins'], new: [null, 'more'], b: ['two', null, 'null/new'], box: ['', null, 'null/new']});
+  host.act(ann, {do: 'putBack', ref: 'box'});
+  host.act(ann, take('new'), place('c', null));
+  assert.deepEqual(host.did(), {a: ['one', 'eins'], b: ['two', null, 'null/null']}, 'put back, removed again and moved by a person: no more Exo\'s doing');
+  host.act(ann, take('box'));
+  assert.deepEqual(Object.keys(host.did()), ['a', 'b'], 'it is Ann who removed the box now');
+  assert.match(host.back(ann, 'box') ?? '', /Exo did nothing to the block box then, or someone removed it/);
+  host.act(ann, {do: 'putBack', ref: 'b'});
+  assert.deepEqual(host.order, ['a', 'c', 'b'], 'a removed block is told to stand where putting it back sets it');
+});
+
+void test('rule: what Exo made and took away, or changed and put back in its round, is no change', () => {
+  const host = day();
+  host.exo(1, 'ask', line('new', 'more'), text('b', 'two', '2'));
+  const act = host.exo(1, 'ask', text('a', 'one', '1'), place('c', 'a'));
+  host.exo(1, 'ask', {do: 'undo', operation: act});
+  host.exo(1, 'ask', take('new'));
+  host.exo(1, 'ask', text('b', '2', 'two'));
+  assert.deepEqual(host.did(), {});
+});
+
+void test('rule: a person takes back one block of a round, all its acts on it and nothing else, and takes that back again', () => {
+  const host = day();
+  host.exo(1, 'ask', text('a', 'one', 'uno'), text('b', 'two', 'due'), place('a', null));
+  host.act(bob, text('c', 'three', 'tre'));
+  host.exo(5, 'ask', text('a', 'uno', 'eins'));
+  const {shown} = host, told = host.round();
+  assert.equal(host.back(ann, 'a'), null);
+  assert.deepEqual([host.order, host.words('a', ''), host.words('b', ''), host.words('c', '')], [['a', 'b', 'c', 'box', 'in'], 'one', 'due', 'tre']);
+  assert.deepEqual(host.did(), {b: ['two', 'due']});
+  host.act(ann, {do: 'undo', operation: `op${String(host.head.revision)}`});
+  assert.deepEqual([host.shown, host.round()], [shown, told], 'the round\'s work is back');
+});
+
+void test('rule: a round\'s removal comes back whole, and a heading\'s section with it', () => {
+  const host = day();
+  host.exo(1, 'ask', take('box'), take('b'));
+  assert.match(host.back(ann, 'in') ?? '', /in was removed with box/);
+  assert.equal(host.back(ann, 'box'), null);
+  assert.deepEqual(host.order, ['a', 'c', 'box', 'in']);
+  assert.equal(host.back(ann, 'b'), null);
+  assert.deepEqual(host.order, ['a', 'b', 'c', 'box', 'in']);
+  host.act(ann, {do: 'insert', block: {ref: 'h', type: 'text', text: true, value: {as: 'heading', level: 1}}, words: {'': 'H'}, parent: null, before: 'b'});
+  host.exo(2, 'more', place('h', 'a'));
+  assert.deepEqual([host.order, Object.keys(host.did())], [['h', 'b', 'c', 'box', 'in', 'a'], ['h', 'b', 'c', 'box']]);
+  assert.equal(host.back(ann), null);
+  assert.deepEqual(host.order, ['a', 'h', 'b', 'c', 'box', 'in']);
+});
+
+void test('rule: a person\'s part is never taken back with a round: words typed after it or between its acts, a value set, a move, a line put inside, a Keep', () => {
+  const refused = (why: RegExp, ref: string, ...steps: ((host: Host) => unknown)[]) => {
+    const host = day();
+    for (const step of steps) step(host);
+    const {shown} = host;
+    assert.match(host.back(bob, ref) ?? 'taken', why);
+    assert.deepEqual(host.shown, shown);
+  };
+  const changes = (host: Host) => host.exo(1, 'ask', text('a', 'one', 'uno'));
+  refused(/a was changed since/, 'a', changes, host => { host.type('a', 'uno!'); });
+  refused(/a was changed since/, 'a', changes, host => { host.type('a', 'uno, two'); }, host => host.exo(1, 'ask', text('a', 'uno', 'eins')));
+  refused(/a was changed since/, 'a', changes, host => { host.type('a', 'uno, two'); }, host => host.exo(1, 'ask', text('a', 'uno, two', 'eins')));
+  refused(/a was moved by someone else since/, 'a', host => host.exo(1, 'ask', place('a', null)), host => host.act(ann, place('a', 'c')));
+  refused(/new holds mine now/, 'new', host => host.exo(1, 'ask', {...card('new')}), host => host.act(ann, line('mine', 'mine', 'new')));
+  refused(/new was changed since/, 'new', host => host.exo(1, 'ask', line('new', 'more')), host => { host.type('new', 'more of mine'); });
+  refused(/new is kept/, 'new', host => host.exo(1, 'ask', line('new', 'more')), host => host.act(ann, {do: 'keep', ref: 'new', keep: 'words'}));
+  const seats = (value: number): Edit => ({do: 'value', ref: 'seats', field: 'value', value});
+  const put: Edit = {do: 'insert', block: {ref: 'seats', type: 'input', text: true, value: {holds: 'number', value: 2, unit: ''}}, words: {'': 'Seats'}, parent: null, before: null};
+  refused(/seats was changed by someone else since/, 'seats', host => host.act(ann, put), host => host.exo(1, 'ask', seats(3)), host => host.act(ann, seats(4)), host => host.exo(1, 'ask', seats(5)));
+});
+
+void test('rule: refs are taken back all or none, and only as an operation of its own on a round that did something to them', () => {
+  const host = day();
+  host.exo(1, 'ask', text('a', 'one', 'uno'), text('b', 'two', 'due'));
+  host.type('b', 'due e mezzo');
+  assert.match(host.back(ann) ?? '', /b was changed since/);
+  assert.equal(host.words('a', ''), 'uno');
+  assert.match(host.back(ann, 'a', 'c') ?? '', /Exo did nothing to the block c/);
+  assert.match(host.try(ann, [{do: 'undo', rounds: [7], refs: ['a']}]) ?? '', /nothing to the block a/);
+  assert.match(host.try(ann, [{do: 'undo', rounds: [1], refs: ['a']}, take('c')]) ?? '', /an operation of its own/);
+  assert.equal(host.back(ann, 'a'), null);
+  assert.match(host.try(ann, [{do: 'undo', rounds: [1], refs: ['a']}]) ?? '', /nothing to the block a/, 'a second time');
+});
+
+// Beside a line that the round made and took away again, a block goes back whole but only near its place.
+void test('rule: any round taken back whole leaves the surface as before it, and undoing that as after it', () => {
+  const byHand = process.env['SEED'];
+  let state = 0, taken = 0;
+  const random = (below: number) => { state = (Math.imul(state, 1_103_515_245) + 12_345) >>> 0; return Math.floor(state / 2 ** 32 * below); };
+  for (const seed of byHand === undefined ? Array.from({length: 150}, (_, n) => n + 1) : [Number(byHand)]) {
+    state = seed;
+    const host = day(), before = host.shown, why = `seed ${String(seed)}`;
+    host.type('a', 'one more');
+    host.type('a', 'one', '', 5_000);
+    let made = 0;
+    for (let acts = 1 + random(6); acts > 0; acts--) {
+      const {order} = host, ref = order[random(order.length)] ?? 'a', words = host.words(ref, ''), into = random(3) === 0 && ref !== 'box' && host.blocks['box'] !== undefined ? 'box' : null;
+      const edit = [text(ref, words, `(${words})`), take(ref), place(ref, null, into), line(`n${String(made++)}`, 'new', into), {do: 'undo', operation: `op${String(host.head.revision)}`} as Edit][random(5)];
+      if (edit !== undefined && !(edit.do === 'text' && words === '')) host.try(exo, [edit], {round: 1, cause: 'ask'});
+    }
+    const after = host.shown, passed = Array.from({length: made}, (_, n) => `n${String(n)}`).some(ref => host.gone.get(ref)?.how === 'removed');
+    const as = (shown: typeof after) => passed ? [...shown].sort(([one], [two]) => JSON.stringify(one) < JSON.stringify(two) ? -1 : 1) : shown;
+    if ((host.round()?.blocks ?? []).length === 0) { assert.deepEqual(as(after), as(before), why); continue; }
+    assert.equal(host.back(ann), null, why);
+    assert.deepEqual([as(host.shown), host.did()], [as(before), {}], why);
+    host.act(ann, {do: 'undo', operation: `op${String(host.head.revision)}`});
+    assert.deepEqual(as(host.shown), as(after), why);
+    taken++;
+  }
+  assert.ok(taken > 50 || byHand !== undefined, String(taken));
 });

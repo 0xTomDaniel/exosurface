@@ -65,6 +65,22 @@ const Removed = union([
   Unread,
 ]);
 
+const State = nullable(obj({ type: str(), value: map(unknown()), words: map(str()), parent: nullable(str()) }));
+/**
+ * What Exo's latest round, with every round that shares a cause with it, did that is still its doing: each block as it was
+ * before the round's first act on it, null for one it made, and as its last one left it, null for one it removed, which
+ * would go back to `place`. In reading order, then the removed ones, each with what it held as one. No `rounds`: Exo did nothing yet.
+ */
+const Round = union([
+  obj({
+    ok: lit(true),
+    revision: int({ min: 0 }),
+    rounds: arr(int({ min: 0 })),
+    blocks: arr(obj({ ref: str(), before: State, after: State, moved: bool(), place: nullable(obj({ parent: nullable(str()), before: nullable(str()) })) })),
+  }),
+  Unread,
+]);
+
 /** One edit of an operation. Which blocks may stand where and what may change is the document module's to say. */
 const Edit = union([
   /** Exact words, once in the text now; empty `old` gives a text without words its first ones, its only edit in the operation. */
@@ -88,6 +104,8 @@ const Edit = union([
   obj({ do: lit("move"), ref: str(), parent: nullable(str()), before: nullable(str()) }),
   /** Takes back the operation of that id: the caller's own, or for a person else Exo's. The only edit of its operation. */
   obj({ do: lit("undo"), operation: str({ min: 1 }) }),
+  /** Takes back all that Exo did to those blocks in those rounds, for a person, or none of it when someone changed one since. The only edit of its operation. */
+  obj({ do: lit("undo"), rounds: arr(int({ min: 0 }), { min: 1 }), refs: arr(str(), { min: 1 }) }),
   obj({ do: lit("remove"), ref: str() }),
   /** Puts back a removed block with what went with it, as near as it can to where it stood. The only edit of its operation. */
   obj({ do: lit("putBack"), ref: str() }),
@@ -158,6 +176,8 @@ export const SurfaceDocument = surfacesPlugin.remote("surface-document", {
     changes: method(obj({ since: int({ min: 0 }) }), Changes),
     /** What someone removed: one entry for a block with what it held. No joined line, closed column or what an undo took away. */
     removed: method(undefined, Removed),
+    /** What Exo did last. */
+    round: method(undefined, Round),
   },
 });
 
