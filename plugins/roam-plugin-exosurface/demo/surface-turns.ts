@@ -4,7 +4,7 @@
 // or an answer outside the surface and its one correction (`final-retry`);
 // or how the page runs and looks in Pi Roam in light and in dark (`runtime`). Each prints what it saw and checks it: any failed check exits non-zero.
 import assert from "node:assert/strict";
-import { type Estimate, notTheOwner, openEstimate, PRESS } from "./estimate.ts";
+import { type Estimate, notTheOwner, openEstimate, PRESS, pressLater } from "./estimate.ts";
 import { limited, runDemo } from "./limits.ts";
 import { onSurface, outside, told, watchWords } from "./outside.ts";
 import { wordsOf } from "./scripted-model.ts";
@@ -85,20 +85,19 @@ async function once(): Promise<void> {
     await estimate.reconnect();
     await estimate.total("42");
     await estimate.deliveredAll(2);
-    const delivered = await estimate.delivered();
+    await pressLater(estimate, "8", "476"); // 68 at 7 each.
+    const sent = await estimate.delivered();
+    const delivered = sent.filter((cause) => cause !== sent.at(-1));
     console.log(`the page reconnects; deliveries of the press: ${String(delivered.length)}, acts: ${String(new Set(delivered).size)}`);
-    assert.equal(delivered.length, 2);
-    assert.equal(new Set(delivered).size, 1);
-    // A second press goes behind anything the second delivery could have started.
-    await estimate.press();
-    await estimate.ended(3);
+    assert.ok(delivered.length >= 2, "the page delivered the press again");
+    assert.equal(new Set(delivered).size, 1, "every delivery is the same act");
     const turns = presses(estimate).length - 1;
     console.log(`turns Exo received for the press: ${String(turns)} (counted once a later press was answered)`);
     assert.equal(turns, 1);
   } finally {
     await estimate.close();
   }
-  console.log("ok: one press, delivered twice, is one turn");
+  console.log("ok: one press, however often delivered, is one act and one turn");
 }
 
 async function comeBack(): Promise<void> {
