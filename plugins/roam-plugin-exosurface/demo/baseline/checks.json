@@ -342,5 +342,11 @@
   ],
   "drive-24": [
     "Clear all but kept: Removed has the lines in the page's order"
+  ],
+  "drive-25": [
+    "a moved line with only a time goes",
+    "a moved line with only a number goes",
+    "undo of a move goes",
+    "redo of a move goes"
   ]
 }

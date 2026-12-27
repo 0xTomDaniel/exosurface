@@ -7,9 +7,10 @@ import { fileURLToPath } from "node:url";
 import { build } from "esbuild";
 
 const PAGE = new URL("../../../prototypes/pi-roam-page/page.html", import.meta.url);
-/** The parts that have left the page: their script, which the page's own calls as `comments`, and their styles. */
+/** The parts that have left the page, which its own script calls as `surfaceDrawing` and `comments`, and the comments' styles. */
+const DRAWING = fileURLToPath(new URL("drawn-page.ts", import.meta.url));
 const COMMENTS = fileURLToPath(new URL("page-comments.tsx", import.meta.url));
-const COMMENTS_STYLES = new URL("../editor/comments.css", import.meta.url);
+const STYLES = ["page.css", "comments.css"].map((file) => new URL(`../editor/${file}`, import.meta.url));
 
 type State = Readonly<Record<string, unknown>>;
 
@@ -31,7 +32,7 @@ export interface EditorServer {
 /** Port 0 takes a free one. */
 export async function serveEditor(showing: Showing, port = 0): Promise<EditorServer> {
   const path = showing.show === "example" ? "/shared-page" : "/";
-  const comments = await commentsScript();
+  const scripts = await (bundled ??= Promise.all([DRAWING, COMMENTS].map(bundle)));
   const server = createServer((request, response) => {
     if (new URL(request.url ?? "/", "http://localhost").pathname !== path) {
       response.writeHead(404).end();
@@ -48,7 +49,7 @@ export async function serveEditor(showing: Showing, port = 0): Promise<EditorSer
       .end(
         withParts(
           showing.show === "example" ? examplePage(showing.now ?? Date.now()) : drivePage(showing.people),
-          comments,
+          scripts,
         ),
       );
   });
@@ -71,29 +72,30 @@ export async function serveEditor(showing: Showing, port = 0): Promise<EditorSer
   };
 }
 
-/** Built in memory: the demo writes nothing but its pictures. */
-async function commentsScript(): Promise<string> {
+/** Built in memory, once for all servers of a run: the demo writes nothing but its pictures. */
+let bundled: Promise<string[]> | undefined;
+async function bundle(entry: string): Promise<string> {
   const { outputFiles } = await build({
-    entryPoints: [COMMENTS],
+    entryPoints: [entry],
     bundle: true,
     write: false,
     format: "iife",
-    globalName: "comments",
+    ...(entry === COMMENTS && { globalName: "comments" }),
     jsx: "automatic",
     minify: true,
     define: { "process.env.NODE_ENV": '"production"' },
   });
   const script = outputFiles[0]?.text;
-  if (script === undefined) throw new Error(`nothing built from ${COMMENTS}`);
+  if (script === undefined) throw new Error(`nothing built from ${entry}`);
   return script.replaceAll("</script", "<\\/script");
 }
 
-/** After the agent's name was put in the page, so no word of the script is taken for it. */
-function withParts(page: string, comments: string): string {
-  const styles = readFileSync(COMMENTS_STYLES, "utf8");
+/** After the agent's name was put in the page, so no word of the scripts is taken for it. */
+function withParts(page: string, scripts: readonly string[]): string {
+  const styles = STYLES.map((file) => readFileSync(file, "utf8")).join("");
   return [
     ["</style>", `${styles}</style>`],
-    ['<div id="bar">', `<script>${comments}</script><div id="bar">`],
+    ['<div id="bar">', `${scripts.map((script) => `<script>${script}</script>`).join("")}<div id="bar">`],
   ].reduce((made, [at = "", put = ""]) => {
     if (!made.includes(at)) throw new Error(`no ${at} in the page to put its parts at`);
     return made.replace(at, () => put);

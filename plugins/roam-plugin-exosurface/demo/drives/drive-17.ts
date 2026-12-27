@@ -1,11 +1,12 @@
 // The circle's look, and when it pulses.
+import { z } from "zod";
 import { type Drive, sleep } from "./drive.ts";
 
-interface Glow {
-  readonly sh: string;
-  readonly anim: string;
-  readonly cls: string;
-}
+const GLOW = z.object({
+  sh: z.string(),
+  anim: z.string(),
+  cls: z.string(),
+});
 
 export const drive17: Drive = {
   name: "drive-17",
@@ -14,8 +15,8 @@ export const drive17: Drive = {
     await p.be("tom", "Tom");
     await p.change("for(let i=0;i<50;i++)d['b:f'+i]={type:'text',text:'Filler line '+i+' with enough words on it to run right underneath the circle in the middle of the page, as his does',parent:null,pos:9000+i};");
     await p.ev("scrollTo(0,400)");
-    const glow = async (): Promise<Glow> =>
-      (await p.ev("const g=document.getElementById('orbgo');return {sh:getComputedStyle(g).boxShadow,anim:getComputedStyle(g,'::after').animationName,cls:g.className}")) as Glow;
+    const glow = () =>
+      p.read(GLOW, "const g=document.getElementById('orbgo');return {sh:getComputedStyle(g).boxShadow,anim:getComputedStyle(g,'::after').animationName,cls:g.className}");
     const x = await glow();
     p.ok("a gap and a heavy shadow", x.sh.includes("5px") && x.sh.includes("34px 24px") && x.anim === "none", x);
     await p.change("d.cur={block:'e1',doing:'reading',at:Date.now()-600000}");

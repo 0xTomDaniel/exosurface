@@ -10,6 +10,7 @@ A session's surface is its view `Surface`. Exo reads it, puts blocks on it and c
 - `demo/surface-turns press` prints the turn Exo received and the new estimate; `once` loses the receipt of a press, `return` closes the only view while Exo works, `restart` stops and starts Pi Roam, and each prints what is left; `final-retry` prints an answer outside the surface, its one correction and what the surface shows; `runtime` checks the page in light and dark. All need a headless Chromium shell in `PLAYWRIGHT_BROWSERS_PATH`; only the model is scripted.
 - `threads-store.ts`: the comments on a surface's blocks. A comment is saved in the save of whoever posts it; `surface-threads.ts` gives a person's page all of them live, with what that person alone has read, and takes resolve, reopen and read. A removed block keeps its comments, and they are there again when it is.
 - `demo/comments` has two people comment, read, resolve and reopen through the server's calls, restarts Pi Roam, and prints what each sees. It needs no browser; the page's boxes are not in it.
+- `demo/surface open` opens a surface with one block of every kind on its live document, at 1100 and 390 pixels, and shows a change of Exo's on the open page. Same needs.
 
 ## How Pi Roam gets it
 

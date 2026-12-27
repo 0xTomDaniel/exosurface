@@ -1,0 +1,5 @@
+#!/bin/sh
+# Chromium as the picture comparison needs it. Pi Roam's browser driver starts it by CHROMIUM_BIN (demo/steady-chromium.ts).
+# Without these two flags the same page gives other pixels: text smoothed per screen colour, and tiles redrawn only in
+# part (crbug.com/40039960).
+exec "$STEADY_CHROMIUM" --disable-lcd-text --disable-partial-raster "$@"

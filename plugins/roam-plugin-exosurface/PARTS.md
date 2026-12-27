@@ -5,22 +5,25 @@ What has moved here from the working prototype, `prototypes/pi-roam-page` at `48
 | Prototype | Here | Proved by | Replaced interaction |
 | --- | --- | --- | --- |
 | `serve.mjs`, and the stand-in for saving in every drive | `demo/editor-server.ts` | the mockup steps of `demo/editor` | none |
-| `test/drive-01.mjs` to `test/drive-21.mjs` | `demo/drives/drive-01.ts` to `drive-21.ts`, on `demo/drives/drive.ts` and `browser.ts` | the checks in `demo/baseline/checks.json`, equal by name to the originals' | none |
+| `test/drive-01.mjs` to `test/drive-21.mjs` | `demo/drives/drive-01.ts` to `drive-21.ts`, on `demo/drives/drive.ts` and Pi Roam's testing `Browser` | the checks in `demo/baseline/checks.json`, equal by name to the originals' | none |
 | `test/run.mjs` | `demo/editor`, `demo/editor.ts` | itself: it fails on a check or picture that is not the baseline's | none |
+| `page.html`: `put`, and `render`'s own order of the blocks | `editor/surface-drawing.tsx`: the frames stand in the order of A2UI's surface, around the one with the focus | all drives and pictures, drive 22 for the comments' box | none |
+| `page.html`: `make` and `paint`, their part for words, headings, bullets, callouts, dividers and columns | `editor/surface-drawing.tsx`, `editor/surface-page.ts` | drives 01 to 05, 11, 14, 17, 20 | none |
+| `page.html`: `DRAW`, `drawing` | `editor/drawings.tsx`, on Exo's Table and Chart; steps in lanes are a diagram's Mermaid source | drive 19 | none |
 | comments in the page's script: `threadsOf`, unread counts, which thread opens, unsent words, resolve and reopen, adding and answering | `editor/threads.ts` | `test/threads.test.ts`, drives 06 to 10, 13 and 16 | none |
 | the comments' box, rows, messages and receipt words | `editor/comments.tsx`, joined to the page by `demo/page-comments.tsx` | the same drives, drive 22 | none |
+| the page's colors and its styles for blocks and drawings | `editor/page.css`, for this page and the plugin's own | the pictures in `demo/baseline`, `test/surface-view.test.ts` | none |
 | the comments' 39 style rules | `editor/comments.css` | the pictures in `demo/baseline` | none |
-| `put`, which orders the blocks of a box | `editor/order-around.ts` | drives 01 to 21, drive 22 | none |
 
 New here, with no original: `threads-store.ts`, `surface-threads.ts` and `editor/live-threads.ts` save the comments beside a live surface and tell them live. Proved by `test/comments.test.ts` and `demo/comments`. The page above still saves its own way.
 
-Left on the page, `prototypes/pi-roam-page/page.html`: everything else in its script and its styles. Of the comments: which block's are open, opening by itself, closing on leaving, marking as read by what is in view.
+Left on the page, `prototypes/pi-roam-page/page.html`: everything else in its script and its styles. Mermaid other than steps in lanes shows its source: the package has no renderer for it. Of the comments: which block's are open, opening by itself, closing on leaving, marking as read by what is in view.
 
 Known limit: sending a new comment and composing the next word before the first is saved keeps the word only where the browser has `moveBefore` (Chrome and Edge from 133, Firefox from 144; not Safari, webkit.org/b/281223). Everywhere else the box does not move.
 
 ## Changed on the page
 
-The rule, proved by drive 23: every finished change of a line that has words reaches Exo, once. A line waits only while the person is in it and "@" or "/" may still become a request or a pick.
+The rule, proved by drives 23 and 25: every finished change of a line that has words reaches Exo, once. A line waits only while the person is in it and "@" or "/" may still become a request or a pick.
 
 - "@Exo" with no request saves no empty comment. The line stays as typed and goes with the next look.
 - A line that holds "@Exo" or starts with "/", a line turned into another type, and a moved line with only a time or number are told to Exo.

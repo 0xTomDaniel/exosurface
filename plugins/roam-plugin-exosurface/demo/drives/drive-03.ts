@@ -1,21 +1,22 @@
 // The agent's cursor on the page.
+import { z } from "zod";
 import { button, type Drive, line, sleep } from "./drive.ts";
 
-interface Cursor {
-  readonly hidden: boolean;
-  readonly x: number;
-  readonly y: number;
-  readonly cls: string;
-  readonly say: string;
-  readonly find: boolean;
-}
+const CURSOR = z.object({
+  hidden: z.boolean(),
+  x: z.number(),
+  y: z.number(),
+  cls: z.string(),
+  say: z.string(),
+  find: z.boolean(),
+});
 
 export const drive03: Drive = {
   name: "drive-03",
   people: false,
   run: async (p) => {
-    const cursor = async (): Promise<Cursor> =>
-      (await p.ev("const p=document.getElementById('pc'),r=p.getBoundingClientRect();return {hidden:p.hidden,x:r.left,y:r.top,cls:p.className,say:p.textContent,find:!document.getElementById('find').hidden}")) as Cursor;
+    const cursor = () =>
+      p.read(CURSOR, "const p=document.getElementById('pc'),r=p.getBoundingClientRect();return {hidden:p.hidden,x:r.left,y:r.top,cls:p.className,say:p.textContent,find:!document.getElementById('find').hidden}");
     const set = (block: string, doing: string): Promise<void> => p.change(`d.cur={block:"${block}",doing:"${doing}",at:Date.now()}`);
     p.ok("no cursor until Pi has been here", (await cursor()).hidden);
     await set("e2", "idle");

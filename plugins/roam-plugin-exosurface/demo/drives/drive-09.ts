@@ -1,24 +1,25 @@
 // The agent's changes: marked, counted, and taken back one by one or together.
+import { z } from "zod";
 import { button, type Drive, line, part, sleep } from "./drive.ts";
 
-interface Marked {
-  readonly cls: string;
-  readonly foot: string;
-  readonly say: string;
-  readonly rm: boolean;
-  readonly op: string;
-  readonly pi: string | null;
-  readonly by: string | null;
-  readonly touched: boolean;
-}
+const MARKED = z.object({
+  cls: z.string(),
+  foot: z.string(),
+  say: z.string(),
+  rm: z.boolean(),
+  op: z.string(),
+  pi: z.string().nullable(),
+  by: z.string().nullable(),
+  touched: z.boolean(),
+});
 
 export const drive09: Drive = {
   name: "drive-09",
   people: true,
   run: async (p) => {
     await p.be("tom", "Tom");
-    const marked = async (id: string): Promise<Marked | null> =>
-      (await p.ev(`const n=nodes.get('${id}');return n&&n.isConnected?{cls:n.className,foot:[...n.p.foot.querySelectorAll('button')].map(b=>b.textContent).join(),say:n.p.foot.hidden?'':n.p.foot.textContent,rm:!n.p.rm.hidden,op:getComputedStyle(n.p.rm).opacity,pi:S['b:${id}'].pi?.kind||null,by:S['b:${id}'].by||null,touched:!!S['b:${id}'].touched}:null`)) as Marked | null;
+    const marked = (id: string) =>
+      p.read(MARKED.nullable(), `const n=nodes.get('${id}');return n&&n.isConnected?{cls:n.className,foot:[...n.p.foot.querySelectorAll('button')].map(b=>b.textContent).join(),say:n.p.foot.hidden?'':n.p.foot.textContent,rm:!n.p.rm.hidden,op:getComputedStyle(n.p.rm).opacity,pi:S['b:${id}'].pi?.kind||null,by:S['b:${id}'].by||null,touched:!!S['b:${id}'].touched}:null`);
     const batch = (): Promise<readonly string[]> => p.strs("[...document.querySelectorAll('.batch')].map(e=>e.textContent)");
     const bin = (): Promise<string | null> => p.str("(b=>b.hidden?null:b.textContent)(document.getElementById('bin'))");
     let x = await marked("p1");
