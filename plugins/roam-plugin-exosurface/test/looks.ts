@@ -8,7 +8,7 @@ import type { Surfaces } from "../surfaces.ts";
 import { Beside } from "./beside/contract.ts";
 import type { personAt, Server } from "./support.ts";
 
-type Told<K extends "context" | "section" | "search" | "changed"> = Awaited<ReturnType<Surfaces<never>[K]>>;
+type Told<K extends "context" | "section" | "search" | "changed" | "removed"> = Awaited<ReturnType<Surfaces<never>[K]>>;
 export type Looks = Awaited<ReturnType<typeof looksOf>>;
 /** Those reads of `session`'s surface for `who`. */
 export async function looksOf(server: Pick<Server, "client">, who: PiRoamPrincipal, session: SessionId) {
@@ -17,6 +17,7 @@ export async function looksOf(server: Pick<Server, "client">, who: PiRoamPrincip
     context: async (ref?: string) => (await look({ how: "context", ...(ref === undefined ? {} : { ref }) }, context)) as Told<"context">,
     section: async (ref: string | null) => (await look({ how: "section", ref }, context)) as Told<"section">,
     changed: async (...blocks: { ref: string; since: number }[]) => (await changed({ blocks }, context)) as Told<"changed">,
+    removed: async () => (await look({ how: "removed" }, context)) as Told<"removed">,
     search: async (words: string) => (await look({ how: "search", words }, context)) as Told<"search">,
   };
 }
