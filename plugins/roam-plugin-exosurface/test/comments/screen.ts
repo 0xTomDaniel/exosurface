@@ -55,8 +55,27 @@ export async function screenOf(server: TestServer, who: Person, session: Session
   const { pi } = await thingsStore(server.host, context);
   const address = origin + targetPath([pi, session], { kind: "workspace", workspace: session }, { kind: "view", view: SurfaceView });
   const browser = await signedIn(server, who);
-  // While `losesAnswers` is set nothing the server sends reaches the page.
-  await browser.call("Page.addScriptToEvaluateOnNewDocument", { source: "window.WebSocket = class extends WebSocket { constructor(...of) { super(...of); this.addEventListener('message', (event) => { if (window.losesAnswers) event.stopImmediatePropagation(); }); } };" });
+  // While `losesAnswers` is set nothing the server sends reaches the page. While `held` is a list, the answers to presses and pauses wait there.
+  await browser.call("Page.addScriptToEvaluateOnNewDocument", { source: `{
+    // A frame of Pi Roam's connection: a byte that names its kind, then for a call (3) and for its answer (8) the call's number.
+    const bytes = (data) => new Uint8Array(data.buffer ?? data, data.byteOffset ?? 0, data.byteLength);
+    const numberOf = (data, kind) => { const all = bytes(data); return all[0] === kind ? all.slice(1, all.findIndex((one, at) => at > 0 && one < 128) + 1).join() : undefined; };
+    window.WebSocket = class extends WebSocket {
+      acts = new Set();
+      constructor(...of) {
+        super(...of);
+        this.addEventListener("message", (event) => {
+          const isHeld = window.held !== undefined && this.acts.delete(numberOf(event.data, 8));
+          if (isHeld) window.held.push(() => { this.dispatchEvent(new MessageEvent("message", { data: event.data })); });
+          if (isHeld || window.losesAnswers) event.stopImmediatePropagation();
+        });
+      }
+      send(data) {
+        if (/"cause"|"paused"/.test(new TextDecoder().decode(data))) this.acts.add(numberOf(data, 3));
+        super.send(data);
+      }
+    };
+  }` });
   /** Waits, but no longer than a person would. */
   const wait = async (what: string) => {
     const over = AbortSignal.timeout(20_000);
@@ -98,12 +117,18 @@ export async function screenOf(server: TestServer, who: Person, session: Session
       await wait(`document.activeElement === ${line}`);
     },
     /** Presses the button that the block `ref` is; its drawing may be in shadow roots. */
-    pressBlock: (ref: string) => mouse(`(() => { const all = (node) => [...(node?.shadowRoot?.children ?? []), ...(node?.children ?? [])].flatMap((one) => [one, ...all(one)]); return all(document.querySelector('.b[data-id="${ref}"]')).find((one) => one.matches("button") && !one.closest(".tail")); })()`),
+    pressBlock: (ref: string) => mouse(`(() => { const all = (node) => [...(node?.shadowRoot?.children ?? []), ...(node?.children ?? [])].flatMap((one) => [one, ...all(one)]); return all(document.querySelector('.b[data-id="${ref}"] .viz')).find((one) => one.matches("button")); })()`),
     /** Comments on the line the cursor is in: while its words are on their way the button may still have the name of before. */
     commentHere: () => mouse(`document.activeElement?.closest(".b")?.querySelector(".marks .cm")`),
     /** Keeps back all that the page sends, as a connection that hangs does, until `release` or a reload. */
     hold: () => browser.evaluate(`(() => { const { send } = WebSocket.prototype; const kept = []; WebSocket.prototype.send = function (data) { kept.push([this, data]); }; window.release = () => { WebSocket.prototype.send = send; for (const [socket, data] of kept) send.call(socket, data); }; })()`),
     release: () => browser.evaluate("window.release()"),
+    /** From now on the server's answer to a press or a pause stays on its way, until `letAnswers`. What the page follows live still comes. */
+    holdAnswers: () => browser.evaluate("void (window.held = [])"),
+    /** Waits for an answer to be held. */
+    answered: () => wait("window.held.length > 0"),
+    /** Lets what is held through; `again`: later answers are held on. */
+    letAnswers: (again = false) => browser.evaluate(`{ const late = window.held; window.held = ${again ? "[]" : "undefined"}; for (const go of late) go(); }`),
     clickBox: () => mouse(BOX),
     has: (label: string) => browser.evaluate<boolean>(`${button(label)} !== undefined`),
     waitFor: (label: string) => wait(`${button(label)} !== undefined`),

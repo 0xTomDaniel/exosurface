@@ -218,15 +218,16 @@ function Page({ session, place, title, document, acts, exo }: { readonly session
     else untold.current = [...untold.current, ...finished];
   };
   const press = useLatest((ref: Ref) => {
-    const cause = uuidv7();
+    const cause = uuidv7(), made = Date.now();
     // The buttons are drawn before the page's claim is answered: a press made then is dropped, and the person is told.
     setUnsent(delivery === undefined);
     if (delivery === undefined) return;
-    void pressing.run(async () => {
+    // Each press counts, also while others are out: the delivery sends them in this order.
+    void pressing.overlap(async () => {
       const finished = looking.current?.takeAlong() ?? [];
       const end = await delivery.deliver("press", cause, { cause, ref, finished });
       if (end.how === "refused") notTold(finished);
-      setSaid(whyNot(end));
+      setSaid(whyNot(end), made);
     });
   });
   const sendAsk = useMemo(() => delivery && (({ cause, comment, block, line, text, finished }: SentAsk): Promise<Settled> =>
@@ -307,10 +308,14 @@ function Page({ session, place, title, document, acts, exo }: { readonly session
   useEffect(() => {
     queueMicrotask(() => { looking.current?.follow({ paused, looking: isLookOpen }); });
   }, [page, paused, isLookOpen]);
+  /** Not behind the presses, which may wait for long; one after the other, so that the last one pressed holds. */
+  const pausing = useRef<Promise<unknown>>(Promise.resolve());
   const pause = (now: boolean) => {
-    void pressing.run(async (ctx) => {
+    const before = pausing.current, made = Date.now();
+    pausing.current = pressing.overlap(async (ctx) => {
+      await before;
       const told = await acts.plain.pause({ page: place.page, paused: now }, ctx);
-      setSaid(told.ok ? undefined : told.say);
+      setSaid(told.ok ? undefined : told.say, made);
     });
   };
   useEffect(() => {
