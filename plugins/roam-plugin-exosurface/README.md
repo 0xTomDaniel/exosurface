@@ -15,6 +15,7 @@ A session's surface is its view `Surface`. People type in its lines, several in 
 - `threads-store.ts`: the comments on a surface's blocks. A comment is saved in the save of whoever posts it; `surface-threads.ts` gives a person's page all of them live, with what that person alone has read, and takes resolve, reopen and read. A removed block keeps its comments, and they are there again when it is.
 - `demo/comments` has two people comment, read, resolve and reopen through the server's calls, restarts Pi Roam, and prints what each sees. It needs no browser; the page's boxes, `surface-comments.tsx`, are proved by `test/comments-screen.test.ts`.
 - `demo/surface open` opens a surface with one block of every kind on its live document, at 1100 and 390 pixels, and shows a change of Exo's on the open page. Same needs.
+- `demo/surface typing` has two people type in one line, restarts Pi Roam, and prints how long a letter keeps the page busy on 200 and on 800 blocks, beside the prototype. Same needs.
 - `demo/letters` types in a field on a real Roam server, leaves in the turn of the last letter in each way (reload, close, Roam silent, its answers lost), comes back, and prints how many letters were lost, there twice or out of order, with and without `editor/kept-text.tsx`, the module a field types through (`KeptLetters` stands inside `OwnPage`, own-page.tsx). Same needs.
 - A session deleted for good takes everything of its surface with it; an archived one keeps it all. Pi Roam tells only plugins that are there: a session deleted while this one is not installed leaves its surface's words on the server's disk, where nobody can open them through Pi Roam. `demo/cleanup` shows both ends.
 - `demo/long-table` draws a page longer than BB allows, whole, and prints how long a table of 14 and one of 200 rows takes to draw and to change by one letter. Same needs. Its test in a browser runs only when asked: `PI_ROAM_BROWSER_TESTS=1`.
@@ -34,6 +35,6 @@ pi-roam plugin install /path/to/this/repository/plugins
 
 The tests and the demos build it themselves. An install from a git address does not work, as it lacks `built/`: clone the repository, run the three commands above in the clone, and give `plugin install` the path of the clone's `plugins/`.
 
-An Apply puts the new build into an open page without a reload, and the surface is drawn anew from what is saved. Words typed and not saved yet are lost. #436 is to make that loss smaller.
+An Apply puts the new build into an open page without a reload. When the page's own code changed, the surface is drawn anew: words typed until then stay and are saved, but the cursor is gone, so what is typed next is lost until one clicks into a line again, and so is a time or an amount that is half typed.
 
 One A2UI and one zod serve the whole page, at the BB plugin's versions: `built/view.js` imports them, as a screen here does. Give every catalog a screen draws from to `bundleCatalogs` of `built/view.js`, or the next Apply fails on A2UI's element names.

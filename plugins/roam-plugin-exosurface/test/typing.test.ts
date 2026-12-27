@@ -74,3 +74,21 @@ void it("a word being composed stays whole while others write in the line and mo
     await surface.close();
   }
 });
+
+void it("the caret stands where its letter was when another person deletes the words around it", { skip }, async () => {
+  const surface = await openSurface([insert("b1", plain, { "": "pack all bags" })]);
+  try {
+    const bob = await surface.another("Bob");
+    await surface.putCaret("b1", 7);
+    assert.equal(await surface.caret(), "b1: pack al|l bags");
+    await bob.putCaret("b1", 9);
+    for (let n = 0; n < 4; n++) await bob.press("Backspace");
+    await surface.says("b1", "pack bags");
+    assert.equal(await surface.caret(), "b1: pack |bags");
+    await surface.type("two ");
+    await Promise.all([surface.says("b1", "pack two bags"), bob.says("b1", "pack two bags")]);
+    assert.deepEqual(surface.errors(), []);
+  } finally {
+    await surface.close();
+  }
+});
