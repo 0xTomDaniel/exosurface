@@ -48,11 +48,11 @@ for (const by of ["mouse", "key"] as const)
       await estimate.fill("Other note", "here");
       assert.deepEqual(await estimate.delivered(), [], "nothing was sent, nor is it now");
       await estimate.press();
+      assert.equal(await browser.evaluate(`document.querySelector("[role=alert]")`), null, "it asks for no third press");
       await estimate.total("42");
       await estimate.rested();
       assert.equal((await estimate.delivered()).length, 1);
       assert.equal(estimate.turns().filter((words) => PRESS.test(words)).length, 1, "Exo was asked once");
-      assert.equal(await browser.evaluate(`document.querySelector("[role=alert]")`), null, "it no longer says so");
       assert.deepEqual([browser.errors, server.errors], [[], []]);
     } finally {
       await estimate.close();

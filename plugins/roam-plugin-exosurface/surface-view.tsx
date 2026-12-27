@@ -14,7 +14,7 @@ import { KeptLetters, useKeptText, useLetters } from "./editor/kept-text.tsx";
 import { type LivePage, openLivePage, type SentEdit, type Wanted } from "./editor/live-page.ts";
 import type { NotRead } from "./editor/values.ts";
 import type { DiagramPlace } from "./editor/surface-drawing.tsx";
-import { Elsewhere, StatusLine } from "./editor/status-line.tsx";
+import { Elsewhere, StatusLine, useReason } from "./editor/status-line.tsx";
 import { messages } from "./messages.ts";
 import { OwnPage, type OwnPlace } from "./own-page.tsx";
 import { SurfaceComments } from "./surface-comments.tsx";
@@ -149,7 +149,9 @@ function Page({ session, place, document, acts }: { readonly session: SessionId;
   const { t } = useMessages(messages);
   const { live } = document.data;
   const pressing = useAction(acts);
-  const [said, setSaid] = useState<string>();
+  const [said, setSaid] = useReason();
+  /** The newest press was made before the page had the surface. No reason of `said`: beside a press that went it would ask for a second one. */
+  const [unsent, setUnsent] = useState(false);
   /** Why the surface cannot be read. */
   const [unread, setUnread] = useState<string>();
   const [behind, setBehind] = useState(false);
@@ -163,7 +165,7 @@ function Page({ session, place, document, acts }: { readonly session: SessionId;
   const press = useLatest((ref: Ref) => {
     const cause = uuidv7();
     // The buttons are drawn before the page's claim is answered: a press made then is dropped, and the person is told.
-    setSaid(delivery === undefined ? t("notSent") : undefined);
+    setUnsent(delivery === undefined);
     if (delivery !== undefined) void pressing.run(async () => { setSaid(whyNot(await delivery.deliver("press", cause, { cause, ref }))); });
   });
   const act = useLatest((id: string, edits: readonly SentEdit[], seen: number) => {
@@ -225,7 +227,7 @@ function Page({ session, place, document, acts }: { readonly session: SessionId;
     if (delivery === undefined || delivery.waiting().length === 0) return;
     void telling.current.overlap(async () => { setSaid([...(await delivery.allSettled()).values()].map(whyNot).find((why) => why !== undefined)); });
   }, [delivery, telling]);
-  const wrong = live.problem ?? unread ?? pressing.error ?? said ?? (waiting.some(({ kept }) => !kept) ? t("notKept") : undefined);
+  const wrong = live.problem ?? unread ?? pressing.error ?? (unsent ? t("notSent") : said) ?? (waiting.some(({ kept }) => !kept) ? t("notKept") : undefined);
   return (
     <div className="exo-editor">
       <div ref={setBox} className="sheet" />
