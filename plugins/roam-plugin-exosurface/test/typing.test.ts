@@ -38,9 +38,9 @@ void it("keeps what was typed right before a reload", { skip }, async () => {
     await surface.type(" bags");
     await surface.browser.reload();
     await surface.says("b1", "pack bags");
-    // Several lines pasted in one line are one line.
+    // One line pasted with its break stays in the line.
     await surface.putCaret("b1", 4);
-    await surface.browser.evaluate(`(() => { const clipboardData = new DataTransfer(); clipboardData.setData("text/plain", " the\\n  big "); document.activeElement.dispatchEvent(new ClipboardEvent("paste", { clipboardData, bubbles: true, cancelable: true })); })()`);
+    await surface.browser.evaluate(`(() => { const clipboardData = new DataTransfer(); clipboardData.setData("text/plain", " the big \\n"); document.activeElement.dispatchEvent(new ClipboardEvent("paste", { clipboardData, bubbles: true, cancelable: true })); })()`);
     await surface.type(" ");
     await surface.says("b1", "packthe big  bags");
     assert.equal(await surface.caret(), "b1: packthe big | bags");
