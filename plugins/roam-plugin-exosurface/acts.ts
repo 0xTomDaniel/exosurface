@@ -26,6 +26,12 @@ const rowsOf = (self: RowsSelf) => {
 /** Which page of a person has the surface, by the claims (open-page.ts). */
 const stillOpen: StillOpen<ReturnType<typeof rowsOf>> = (tx, { pages }, page) => pages.stillOpen(tx, page);
 
+/** What a person hears of an act of theirs that was kept and then started nothing. */
+const DROPPED = {
+  noAccess: "You no longer have the right to do this on this surface. Exo was not asked.",
+  notStarted: "Pi Roam did not take this. Exo was not asked.",
+} as const;
+
 /** Why an act starts nothing, for the person. */
 class NoAct extends Error {}
 
@@ -60,7 +66,10 @@ export function serveActs(host: ServerHost): void {
               if (!(await stillOpen(tx, rows, { session, person, page }))) throw new Elsewhere();
               return ask(now);
             }));
-          return told.ok ? { ok: true as const } : { ok: false as const, again: told.code === "busy", say: told.say };
+          if (!told.ok) return { ok: false as const, again: told.code === "busy", say: told.say };
+          // Delivered again after it was dropped (dispatch.ts): the person hears why it started nothing.
+          const { dropped } = told.value;
+          return dropped === undefined ? { ok: true as const } : { ok: false as const, again: false, say: DROPPED[dropped] };
         } catch (error) {
           if (error instanceof NoAct) return { ok: false as const, again: false, say: error.message };
           throw error;
@@ -84,7 +93,8 @@ export function serveActs(host: ServerHost): void {
         change: ({ id, round, cause, asked }, ctx) => draw({ id, round, cause, seen: asked.revision, edits: changeEdits(asked) }, ctx),
         ended: async (ended, ctx) => {
           if (caller.kind !== "worker") throw forbidden("exosurface: only the session's Exo ends its turns");
-          const told = await surfaces.save({ session }, () => mayEdit.value, ctx, (tx, { turns }) => turns.ended(tx, session, ended));
+          // Kept words change nothing on the surface: an Exo that may only read it loses none.
+          const told = await surfaces.save({ session }, () => mayRead.value, ctx, (tx, { turns }) => turns.ended(tx, session, ended));
           if (!told.ok && told.code !== "busy") throw invalid("args", told.say);
           return { kept: told.ok };
         },
