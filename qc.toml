@@ -452,6 +452,96 @@ browser = true
 covers = ["plugins/roam-plugin-exosurface/web.tsx", "plugins/roam-plugin-exosurface/surface-view.tsx", "plugins/roam-page-code/view.tsx", "plugins/roam-page-code/build.ts", "plugins/package.json", "plugins/bb-plugin-exosurface/legacy/surface/lib/exo-theme.ts", "plugins/bb-plugin-exosurface/legacy/surface/src/exo-components.tsx", "plugins/bb-plugin-exosurface/legacy/surface/src/workspace-view.ts"]
 tests = ["plugins/roam-plugin-exosurface/test/runtime.test.ts", "plugins/roam-plugin-exosurface/test/layout.test.ts", "plugins/roam-plugin-exosurface/test/a2ui.test.ts"]
 
+[demo."shared-page#acceptance-comment-button"]
+command = 'pnpm install --frozen-lockfile >&2 && env -u NPM_CONFIG_WORKSPACE_DIR -u npm_config_workspace_dir pnpm --dir "$QC_REPO/tools/pi-roam" --config.ignore-pnpmfile=true install --frozen-lockfile >&2 && env -u NPM_CONFIG_WORKSPACE_DIR -u npm_config_workspace_dir pnpm --dir "$QC_REPO/plugins/roam-plugin-exosurface" --config.ignore-pnpmfile=true install --frozen-lockfile >&2 && env GOMAXPROCS=2 NODE_OPTIONS=--max-old-space-size=1536 "$QC_REPO/plugins/roam-plugin-exosurface/demo/surface" comments'
+browser = true
+covers = ["plugins/roam-plugin-exosurface/surface-comments.tsx", "plugins/roam-plugin-exosurface/unsent-comments.ts", "plugins/roam-plugin-exosurface/editor/comments.tsx", "plugins/roam-plugin-exosurface/editor/comments.css", "plugins/roam-plugin-exosurface/editor/comment-places.ts", "plugins/roam-plugin-exosurface/editor/comment-marks.css", "plugins/roam-plugin-exosurface/editor/live-threads.ts", "plugins/roam-plugin-exosurface/editor/threads.ts", "plugins/roam-plugin-exosurface/threads-store.ts", "plugins/roam-plugin-exosurface/surface-threads.ts", "plugins/roam-plugin-exosurface/acts.ts"]
+tests = ["plugins/roam-plugin-exosurface/test/comments-screen.test.ts"]
+
+[demo."shared-page#acceptance-comment-send"]
+command = 'pnpm install --frozen-lockfile >&2 && env -u NPM_CONFIG_WORKSPACE_DIR -u npm_config_workspace_dir pnpm --dir "$QC_REPO/tools/pi-roam" --config.ignore-pnpmfile=true install --frozen-lockfile >&2 && env -u NPM_CONFIG_WORKSPACE_DIR -u npm_config_workspace_dir pnpm --dir "$QC_REPO/plugins/roam-plugin-exosurface" --config.ignore-pnpmfile=true install --frozen-lockfile >&2 && env GOMAXPROCS=2 NODE_OPTIONS=--max-old-space-size=1536 "$QC_REPO/plugins/roam-plugin-exosurface/demo/surface" comments'
+browser = true
+covers = ["plugins/roam-plugin-exosurface/surface-comments.tsx", "plugins/roam-plugin-exosurface/unsent-comments.ts", "plugins/roam-plugin-exosurface/editor/comments.tsx", "plugins/roam-plugin-exosurface/editor/comments.css", "plugins/roam-plugin-exosurface/editor/comment-places.ts", "plugins/roam-plugin-exosurface/editor/comment-marks.css", "plugins/roam-plugin-exosurface/editor/live-threads.ts", "plugins/roam-plugin-exosurface/editor/threads.ts", "plugins/roam-plugin-exosurface/threads-store.ts", "plugins/roam-plugin-exosurface/surface-threads.ts", "plugins/roam-plugin-exosurface/acts.ts"]
+tests = ["plugins/roam-plugin-exosurface/test/comments-screen.test.ts"]
+
+[demo."shared-page#acceptance-comment-topic"]
+command = 'pnpm install --frozen-lockfile >&2 && env -u NPM_CONFIG_WORKSPACE_DIR -u npm_config_workspace_dir pnpm --dir "$QC_REPO/tools/pi-roam" --config.ignore-pnpmfile=true install --frozen-lockfile >&2 && env -u NPM_CONFIG_WORKSPACE_DIR -u npm_config_workspace_dir pnpm --dir "$QC_REPO/plugins/roam-plugin-exosurface" --config.ignore-pnpmfile=true install --frozen-lockfile >&2 && env GOMAXPROCS=2 NODE_OPTIONS=--max-old-space-size=1536 "$QC_REPO/plugins/roam-plugin-exosurface/demo/surface" comments'
+browser = true
+covers = ["plugins/roam-plugin-exosurface/surface-comments.tsx", "plugins/roam-plugin-exosurface/unsent-comments.ts", "plugins/roam-plugin-exosurface/editor/comments.tsx", "plugins/roam-plugin-exosurface/editor/comments.css", "plugins/roam-plugin-exosurface/editor/comment-places.ts", "plugins/roam-plugin-exosurface/editor/comment-marks.css", "plugins/roam-plugin-exosurface/editor/live-threads.ts", "plugins/roam-plugin-exosurface/editor/threads.ts", "plugins/roam-plugin-exosurface/threads-store.ts", "plugins/roam-plugin-exosurface/surface-threads.ts", "plugins/roam-plugin-exosurface/acts.ts"]
+tests = ["plugins/roam-plugin-exosurface/test/comments-screen.test.ts"]
+
+[demo."shared-page#acceptance-comment-restore"]
+command = 'pnpm install --frozen-lockfile >&2 && env -u NPM_CONFIG_WORKSPACE_DIR -u npm_config_workspace_dir pnpm --dir "$QC_REPO/tools/pi-roam" --config.ignore-pnpmfile=true install --frozen-lockfile >&2 && env -u NPM_CONFIG_WORKSPACE_DIR -u npm_config_workspace_dir pnpm --dir "$QC_REPO/plugins/roam-plugin-exosurface" --config.ignore-pnpmfile=true install --frozen-lockfile >&2 && env GOMAXPROCS=2 NODE_OPTIONS=--max-old-space-size=1536 "$QC_REPO/plugins/roam-plugin-exosurface/demo/surface" comments'
+browser = true
+covers = ["plugins/roam-plugin-exosurface/surface-comments.tsx", "plugins/roam-plugin-exosurface/unsent-comments.ts", "plugins/roam-plugin-exosurface/editor/comments.tsx", "plugins/roam-plugin-exosurface/editor/comments.css", "plugins/roam-plugin-exosurface/editor/comment-places.ts", "plugins/roam-plugin-exosurface/editor/comment-marks.css", "plugins/roam-plugin-exosurface/editor/live-threads.ts", "plugins/roam-plugin-exosurface/editor/threads.ts", "plugins/roam-plugin-exosurface/threads-store.ts", "plugins/roam-plugin-exosurface/surface-threads.ts", "plugins/roam-plugin-exosurface/acts.ts"]
+tests = ["plugins/roam-plugin-exosurface/test/comments-screen.test.ts"]
+
+[demo."shared-page#acceptance-comment-draft-resolve"]
+command = 'pnpm install --frozen-lockfile >&2 && env -u NPM_CONFIG_WORKSPACE_DIR -u npm_config_workspace_dir pnpm --dir "$QC_REPO/tools/pi-roam" --config.ignore-pnpmfile=true install --frozen-lockfile >&2 && env -u NPM_CONFIG_WORKSPACE_DIR -u npm_config_workspace_dir pnpm --dir "$QC_REPO/plugins/roam-plugin-exosurface" --config.ignore-pnpmfile=true install --frozen-lockfile >&2 && env GOMAXPROCS=2 NODE_OPTIONS=--max-old-space-size=1536 "$QC_REPO/plugins/roam-plugin-exosurface/demo/surface" comments'
+browser = true
+covers = ["plugins/roam-plugin-exosurface/surface-comments.tsx", "plugins/roam-plugin-exosurface/unsent-comments.ts", "plugins/roam-plugin-exosurface/editor/comments.tsx", "plugins/roam-plugin-exosurface/editor/comments.css", "plugins/roam-plugin-exosurface/editor/comment-places.ts", "plugins/roam-plugin-exosurface/editor/comment-marks.css", "plugins/roam-plugin-exosurface/editor/live-threads.ts", "plugins/roam-plugin-exosurface/editor/threads.ts", "plugins/roam-plugin-exosurface/threads-store.ts", "plugins/roam-plugin-exosurface/surface-threads.ts", "plugins/roam-plugin-exosurface/acts.ts"]
+tests = ["plugins/roam-plugin-exosurface/test/comments-screen.test.ts"]
+
+[demo."shared-page#acceptance-comment-reply-reopens"]
+command = 'pnpm install --frozen-lockfile >&2 && env -u NPM_CONFIG_WORKSPACE_DIR -u npm_config_workspace_dir pnpm --dir "$QC_REPO/tools/pi-roam" --config.ignore-pnpmfile=true install --frozen-lockfile >&2 && env -u NPM_CONFIG_WORKSPACE_DIR -u npm_config_workspace_dir pnpm --dir "$QC_REPO/plugins/roam-plugin-exosurface" --config.ignore-pnpmfile=true install --frozen-lockfile >&2 && env GOMAXPROCS=2 NODE_OPTIONS=--max-old-space-size=1536 "$QC_REPO/plugins/roam-plugin-exosurface/demo/surface" comments'
+browser = true
+covers = ["plugins/roam-plugin-exosurface/surface-comments.tsx", "plugins/roam-plugin-exosurface/unsent-comments.ts", "plugins/roam-plugin-exosurface/editor/comments.tsx", "plugins/roam-plugin-exosurface/editor/comments.css", "plugins/roam-plugin-exosurface/editor/comment-places.ts", "plugins/roam-plugin-exosurface/editor/comment-marks.css", "plugins/roam-plugin-exosurface/editor/live-threads.ts", "plugins/roam-plugin-exosurface/editor/threads.ts", "plugins/roam-plugin-exosurface/threads-store.ts", "plugins/roam-plugin-exosurface/surface-threads.ts", "plugins/roam-plugin-exosurface/acts.ts"]
+tests = ["plugins/roam-plugin-exosurface/test/comments-screen.test.ts"]
+
+[demo."shared-page#acceptance-comments-open"]
+command = 'pnpm install --frozen-lockfile >&2 && env -u NPM_CONFIG_WORKSPACE_DIR -u npm_config_workspace_dir pnpm --dir "$QC_REPO/tools/pi-roam" --config.ignore-pnpmfile=true install --frozen-lockfile >&2 && env -u NPM_CONFIG_WORKSPACE_DIR -u npm_config_workspace_dir pnpm --dir "$QC_REPO/plugins/roam-plugin-exosurface" --config.ignore-pnpmfile=true install --frozen-lockfile >&2 && env GOMAXPROCS=2 NODE_OPTIONS=--max-old-space-size=1536 "$QC_REPO/plugins/roam-plugin-exosurface/demo/surface" comments'
+browser = true
+covers = ["plugins/roam-plugin-exosurface/surface-comments.tsx", "plugins/roam-plugin-exosurface/unsent-comments.ts", "plugins/roam-plugin-exosurface/editor/comments.tsx", "plugins/roam-plugin-exosurface/editor/comments.css", "plugins/roam-plugin-exosurface/editor/comment-places.ts", "plugins/roam-plugin-exosurface/editor/comment-marks.css", "plugins/roam-plugin-exosurface/editor/live-threads.ts", "plugins/roam-plugin-exosurface/editor/threads.ts", "plugins/roam-plugin-exosurface/threads-store.ts", "plugins/roam-plugin-exosurface/surface-threads.ts", "plugins/roam-plugin-exosurface/acts.ts"]
+tests = ["plugins/roam-plugin-exosurface/test/comments-screen.test.ts"]
+
+[demo."shared-page#acceptance-resolve-one"]
+command = 'pnpm install --frozen-lockfile >&2 && env -u NPM_CONFIG_WORKSPACE_DIR -u npm_config_workspace_dir pnpm --dir "$QC_REPO/tools/pi-roam" --config.ignore-pnpmfile=true install --frozen-lockfile >&2 && env -u NPM_CONFIG_WORKSPACE_DIR -u npm_config_workspace_dir pnpm --dir "$QC_REPO/plugins/roam-plugin-exosurface" --config.ignore-pnpmfile=true install --frozen-lockfile >&2 && env GOMAXPROCS=2 NODE_OPTIONS=--max-old-space-size=1536 "$QC_REPO/plugins/roam-plugin-exosurface/demo/surface" comments'
+browser = true
+covers = ["plugins/roam-plugin-exosurface/surface-comments.tsx", "plugins/roam-plugin-exosurface/unsent-comments.ts", "plugins/roam-plugin-exosurface/editor/comments.tsx", "plugins/roam-plugin-exosurface/editor/comments.css", "plugins/roam-plugin-exosurface/editor/comment-places.ts", "plugins/roam-plugin-exosurface/editor/comment-marks.css", "plugins/roam-plugin-exosurface/editor/live-threads.ts", "plugins/roam-plugin-exosurface/editor/threads.ts", "plugins/roam-plugin-exosurface/threads-store.ts", "plugins/roam-plugin-exosurface/surface-threads.ts", "plugins/roam-plugin-exosurface/acts.ts"]
+tests = ["plugins/roam-plugin-exosurface/test/comments-screen.test.ts"]
+
+[demo."shared-page#acceptance-resolve-last"]
+command = 'pnpm install --frozen-lockfile >&2 && env -u NPM_CONFIG_WORKSPACE_DIR -u npm_config_workspace_dir pnpm --dir "$QC_REPO/tools/pi-roam" --config.ignore-pnpmfile=true install --frozen-lockfile >&2 && env -u NPM_CONFIG_WORKSPACE_DIR -u npm_config_workspace_dir pnpm --dir "$QC_REPO/plugins/roam-plugin-exosurface" --config.ignore-pnpmfile=true install --frozen-lockfile >&2 && env GOMAXPROCS=2 NODE_OPTIONS=--max-old-space-size=1536 "$QC_REPO/plugins/roam-plugin-exosurface/demo/surface" comments'
+browser = true
+covers = ["plugins/roam-plugin-exosurface/surface-comments.tsx", "plugins/roam-plugin-exosurface/unsent-comments.ts", "plugins/roam-plugin-exosurface/editor/comments.tsx", "plugins/roam-plugin-exosurface/editor/comments.css", "plugins/roam-plugin-exosurface/editor/comment-places.ts", "plugins/roam-plugin-exosurface/editor/comment-marks.css", "plugins/roam-plugin-exosurface/editor/live-threads.ts", "plugins/roam-plugin-exosurface/editor/threads.ts", "plugins/roam-plugin-exosurface/threads-store.ts", "plugins/roam-plugin-exosurface/surface-threads.ts", "plugins/roam-plugin-exosurface/acts.ts"]
+tests = ["plugins/roam-plugin-exosurface/test/comments-screen.test.ts"]
+
+[demo."shared-page#acceptance-reopen"]
+command = 'pnpm install --frozen-lockfile >&2 && env -u NPM_CONFIG_WORKSPACE_DIR -u npm_config_workspace_dir pnpm --dir "$QC_REPO/tools/pi-roam" --config.ignore-pnpmfile=true install --frozen-lockfile >&2 && env -u NPM_CONFIG_WORKSPACE_DIR -u npm_config_workspace_dir pnpm --dir "$QC_REPO/plugins/roam-plugin-exosurface" --config.ignore-pnpmfile=true install --frozen-lockfile >&2 && env GOMAXPROCS=2 NODE_OPTIONS=--max-old-space-size=1536 "$QC_REPO/plugins/roam-plugin-exosurface/demo/surface" comments'
+browser = true
+covers = ["plugins/roam-plugin-exosurface/surface-comments.tsx", "plugins/roam-plugin-exosurface/unsent-comments.ts", "plugins/roam-plugin-exosurface/editor/comments.tsx", "plugins/roam-plugin-exosurface/editor/comments.css", "plugins/roam-plugin-exosurface/editor/comment-places.ts", "plugins/roam-plugin-exosurface/editor/comment-marks.css", "plugins/roam-plugin-exosurface/editor/live-threads.ts", "plugins/roam-plugin-exosurface/editor/threads.ts", "plugins/roam-plugin-exosurface/threads-store.ts", "plugins/roam-plugin-exosurface/surface-threads.ts", "plugins/roam-plugin-exosurface/acts.ts"]
+tests = ["plugins/roam-plugin-exosurface/test/comments-screen.test.ts"]
+
+[demo."shared-page#acceptance-draft"]
+command = 'pnpm install --frozen-lockfile >&2 && env -u NPM_CONFIG_WORKSPACE_DIR -u npm_config_workspace_dir pnpm --dir "$QC_REPO/tools/pi-roam" --config.ignore-pnpmfile=true install --frozen-lockfile >&2 && env -u NPM_CONFIG_WORKSPACE_DIR -u npm_config_workspace_dir pnpm --dir "$QC_REPO/plugins/roam-plugin-exosurface" --config.ignore-pnpmfile=true install --frozen-lockfile >&2 && env GOMAXPROCS=2 NODE_OPTIONS=--max-old-space-size=1536 "$QC_REPO/plugins/roam-plugin-exosurface/demo/surface" comments'
+browser = true
+covers = ["plugins/roam-plugin-exosurface/surface-comments.tsx", "plugins/roam-plugin-exosurface/unsent-comments.ts", "plugins/roam-plugin-exosurface/editor/comments.tsx", "plugins/roam-plugin-exosurface/editor/comments.css", "plugins/roam-plugin-exosurface/editor/comment-places.ts", "plugins/roam-plugin-exosurface/editor/comment-marks.css", "plugins/roam-plugin-exosurface/editor/live-threads.ts", "plugins/roam-plugin-exosurface/editor/threads.ts", "plugins/roam-plugin-exosurface/threads-store.ts", "plugins/roam-plugin-exosurface/surface-threads.ts", "plugins/roam-plugin-exosurface/acts.ts"]
+tests = ["plugins/roam-plugin-exosurface/test/comments-screen.test.ts"]
+
+[demo."shared-page#acceptance-unread-each"]
+command = 'pnpm install --frozen-lockfile >&2 && env -u NPM_CONFIG_WORKSPACE_DIR -u npm_config_workspace_dir pnpm --dir "$QC_REPO/tools/pi-roam" --config.ignore-pnpmfile=true install --frozen-lockfile >&2 && env -u NPM_CONFIG_WORKSPACE_DIR -u npm_config_workspace_dir pnpm --dir "$QC_REPO/plugins/roam-plugin-exosurface" --config.ignore-pnpmfile=true install --frozen-lockfile >&2 && env GOMAXPROCS=2 NODE_OPTIONS=--max-old-space-size=1536 "$QC_REPO/plugins/roam-plugin-exosurface/demo/surface" comments'
+browser = true
+covers = ["plugins/roam-plugin-exosurface/surface-comments.tsx", "plugins/roam-plugin-exosurface/unsent-comments.ts", "plugins/roam-plugin-exosurface/editor/comments.tsx", "plugins/roam-plugin-exosurface/editor/comments.css", "plugins/roam-plugin-exosurface/editor/comment-places.ts", "plugins/roam-plugin-exosurface/editor/comment-marks.css", "plugins/roam-plugin-exosurface/editor/live-threads.ts", "plugins/roam-plugin-exosurface/editor/threads.ts", "plugins/roam-plugin-exosurface/threads-store.ts", "plugins/roam-plugin-exosurface/surface-threads.ts", "plugins/roam-plugin-exosurface/acts.ts"]
+tests = ["plugins/roam-plugin-exosurface/test/comments-screen.test.ts"]
+
+[demo."shared-page#acceptance-look-starts"]
+command = 'pnpm install --frozen-lockfile >&2 && env -u NPM_CONFIG_WORKSPACE_DIR -u npm_config_workspace_dir pnpm --dir "$QC_REPO/tools/pi-roam" --config.ignore-pnpmfile=true install --frozen-lockfile >&2 && env -u NPM_CONFIG_WORKSPACE_DIR -u npm_config_workspace_dir pnpm --dir "$QC_REPO/plugins/roam-plugin-exosurface" --config.ignore-pnpmfile=true install --frozen-lockfile >&2 && env GOMAXPROCS=2 NODE_OPTIONS=--max-old-space-size=1536 "$QC_REPO/plugins/roam-plugin-exosurface/demo/surface" exo'
+browser = true
+covers = ["plugins/roam-plugin-exosurface/editor/looking.ts", "plugins/roam-plugin-exosurface/editor/finished-changes.ts", "plugins/roam-plugin-exosurface/editor/exo-status.tsx", "plugins/roam-plugin-exosurface/editor/exo-status.css", "plugins/roam-plugin-exosurface/surface-view.tsx", "plugins/roam-plugin-exosurface/finished.ts", "plugins/roam-plugin-exosurface/pause.ts", "plugins/roam-plugin-exosurface/report.ts", "plugins/roam-plugin-exosurface/acts.ts"]
+tests = ["plugins/roam-plugin-exosurface/test/live-looks.test.ts"]
+
+[demo."shared-page#acceptance-look-waits"]
+command = 'pnpm install --frozen-lockfile >&2 && env -u NPM_CONFIG_WORKSPACE_DIR -u npm_config_workspace_dir pnpm --dir "$QC_REPO/tools/pi-roam" --config.ignore-pnpmfile=true install --frozen-lockfile >&2 && env -u NPM_CONFIG_WORKSPACE_DIR -u npm_config_workspace_dir pnpm --dir "$QC_REPO/plugins/roam-plugin-exosurface" --config.ignore-pnpmfile=true install --frozen-lockfile >&2 && env GOMAXPROCS=2 NODE_OPTIONS=--max-old-space-size=1536 "$QC_REPO/plugins/roam-plugin-exosurface/demo/surface" exo'
+browser = true
+covers = ["plugins/roam-plugin-exosurface/editor/looking.ts", "plugins/roam-plugin-exosurface/editor/finished-changes.ts", "plugins/roam-plugin-exosurface/editor/exo-status.tsx", "plugins/roam-plugin-exosurface/editor/exo-status.css", "plugins/roam-plugin-exosurface/surface-view.tsx", "plugins/roam-plugin-exosurface/finished.ts", "plugins/roam-plugin-exosurface/pause.ts", "plugins/roam-plugin-exosurface/report.ts", "plugins/roam-plugin-exosurface/acts.ts"]
+tests = ["plugins/roam-plugin-exosurface/test/live-looks.test.ts"]
+
+[demo."shared-page#acceptance-pause"]
+command = 'pnpm install --frozen-lockfile >&2 && env -u NPM_CONFIG_WORKSPACE_DIR -u npm_config_workspace_dir pnpm --dir "$QC_REPO/tools/pi-roam" --config.ignore-pnpmfile=true install --frozen-lockfile >&2 && env -u NPM_CONFIG_WORKSPACE_DIR -u npm_config_workspace_dir pnpm --dir "$QC_REPO/plugins/roam-plugin-exosurface" --config.ignore-pnpmfile=true install --frozen-lockfile >&2 && env GOMAXPROCS=2 NODE_OPTIONS=--max-old-space-size=1536 "$QC_REPO/plugins/roam-plugin-exosurface/demo/surface" exo'
+browser = true
+covers = ["plugins/roam-plugin-exosurface/editor/looking.ts", "plugins/roam-plugin-exosurface/editor/finished-changes.ts", "plugins/roam-plugin-exosurface/editor/exo-status.tsx", "plugins/roam-plugin-exosurface/editor/exo-status.css", "plugins/roam-plugin-exosurface/surface-view.tsx", "plugins/roam-plugin-exosurface/finished.ts", "plugins/roam-plugin-exosurface/pause.ts", "plugins/roam-plugin-exosurface/report.ts", "plugins/roam-plugin-exosurface/acts.ts"]
+tests = ["plugins/roam-plugin-exosurface/test/live-looks.test.ts"]
+
 [demo."roam-page-turns#acceptance-final-retry"]
 command = 'pnpm install --frozen-lockfile >&2 && env -u NPM_CONFIG_WORKSPACE_DIR -u npm_config_workspace_dir pnpm --dir "$QC_REPO/tools/pi-roam" --config.ignore-pnpmfile=true install --frozen-lockfile >&2 && env -u NPM_CONFIG_WORKSPACE_DIR -u npm_config_workspace_dir pnpm --dir "$QC_REPO/plugins/roam-plugin-exosurface" --config.ignore-pnpmfile=true install --frozen-lockfile >&2 && env GOMAXPROCS=2 NODE_OPTIONS=--max-old-space-size=1536 "$QC_REPO/plugins/roam-plugin-exosurface/demo/surface-turns" final-retry'
 browser = true
@@ -472,15 +562,3 @@ tests = ["plugins/roam-plugin-exosurface/test/keep.test.ts", "plugins/bb-plugin-
 command = 'pnpm install --frozen-lockfile >&2 && env -u NPM_CONFIG_WORKSPACE_DIR -u npm_config_workspace_dir pnpm --dir "$QC_REPO/tools/pi-roam" --config.ignore-pnpmfile=true install --frozen-lockfile >&2 && env -u NPM_CONFIG_WORKSPACE_DIR -u npm_config_workspace_dir pnpm --dir "$QC_REPO/plugins/roam-plugin-exosurface" --config.ignore-pnpmfile=true install --frozen-lockfile >&2 && env GOMAXPROCS=2 NODE_OPTIONS=--max-old-space-size=1536 "$QC_REPO/plugins/roam-plugin-exosurface/demo/keep" exo-lift'
 covers = ["plugins/bb-plugin-exosurface/legacy/surface/src/live-keep.ts", "plugins/bb-plugin-exosurface/legacy/surface/src/live-document.ts", "plugins/bb-plugin-exosurface/legacy/surface/src/live-moves.ts", "plugins/roam-plugin-exosurface/surfaces.ts", "plugins/roam-plugin-exosurface/surface-store.ts", "plugins/roam-plugin-exosurface/surface-text.ts", "plugins/roam-plugin-exosurface/document-contract.ts"]
 tests = ["plugins/roam-plugin-exosurface/test/keep.test.ts", "plugins/bb-plugin-exosurface/test/live-keep.test.ts"]
-
-[demo."roam-page-turns#acceptance-return-together"]
-command = 'pnpm install --frozen-lockfile >&2 && env -u NPM_CONFIG_WORKSPACE_DIR -u npm_config_workspace_dir pnpm --dir "$QC_REPO/tools/pi-roam" --config.ignore-pnpmfile=true install --frozen-lockfile >&2 && env -u NPM_CONFIG_WORKSPACE_DIR -u npm_config_workspace_dir pnpm --dir "$QC_REPO/plugins/roam-plugin-exosurface" --config.ignore-pnpmfile=true install --frozen-lockfile >&2 && env GOMAXPROCS=2 NODE_OPTIONS=--max-old-space-size=1536 "$QC_REPO/plugins/roam-plugin-exosurface/demo/letters"'
-browser = true
-covers = ["plugins/roam-plugin-exosurface/editor/kept-text.tsx", "plugins/roam-plugin-exosurface/editor/letters.ts"]
-tests = ["plugins/roam-plugin-exosurface/test/letters.test.ts"]
-
-[demo."shared-page#acceptance-two-type"]
-command = 'pnpm install --frozen-lockfile >&2 && env -u NPM_CONFIG_WORKSPACE_DIR -u npm_config_workspace_dir pnpm --dir "$QC_REPO/tools/pi-roam" --config.ignore-pnpmfile=true install --frozen-lockfile >&2 && env -u NPM_CONFIG_WORKSPACE_DIR -u npm_config_workspace_dir pnpm --dir "$QC_REPO/plugins/roam-plugin-exosurface" --config.ignore-pnpmfile=true install --frozen-lockfile >&2 && env GOMAXPROCS=2 NODE_OPTIONS=--max-old-space-size=1536 "$QC_REPO/plugins/roam-plugin-exosurface/demo/letters"'
-browser = true
-covers = ["plugins/roam-plugin-exosurface/editor/kept-text.tsx", "plugins/roam-plugin-exosurface/editor/letters.ts"]
-tests = ["plugins/roam-plugin-exosurface/test/letters.test.ts"]

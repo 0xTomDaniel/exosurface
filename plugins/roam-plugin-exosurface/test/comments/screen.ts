@@ -79,10 +79,10 @@ export async function screenOf(server: TestServer, who: Person, session: Session
     await browser.call("Input.dispatchKeyEvent", { type: "keyDown", key, code: key, windowsVirtualKeyCode: code, modifiers, ...(text === undefined ? {} : { text }) });
     await browser.call("Input.dispatchKeyEvent", { type: "keyUp", key, code: key, windowsVirtualKeyCode: code, modifiers });
   };
-  /** Presses the middle of what `find` finds, as a mouse does. */
+  /** Presses the middle of what `find` finds, as a mouse does, out from under the bar at the top or the foot. */
   const mouse = async (find: string) => {
     await wait(find);
-    const at = await browser.evaluate<{ x: number; y: number }>(`(() => { const one = ${find}; one.scrollIntoView({ block: "nearest" }); const q = one.getBoundingClientRect(); return { x: q.left + q.width / 2, y: q.top + q.height / 2 }; })()`);
+    const at = await browser.evaluate<{ x: number; y: number }>(`(() => { const one = ${find}; const middle = () => { const q = one.getBoundingClientRect(); return { x: q.left + q.width / 2, y: q.top + q.height / 2 }; }; one.scrollIntoView({ block: "nearest" }); const { x, y } = middle(); if (!one.contains(document.elementFromPoint(x, y))) one.scrollIntoView({ block: "center" }); return middle(); })()`);
     for (const type of ["mouseMoved", "mousePressed", "mouseReleased"]) await browser.call("Input.dispatchMouseEvent", { type, ...at, button: type === "mouseMoved" ? "none" : "left", clickCount: type === "mouseMoved" ? 0 : 1 });
   };
   const BOX = `document.querySelector(".thread textarea")`;
