@@ -102,10 +102,12 @@
         "editor/blocks.ts",
         "editor/exo-on-surface.ts",
         "editor/surface-editor.ts",
+        "editor/threads.ts",
         "test/**/*.test.ts",
         "test/react-screen/{server.ts,web.tsx}",
         "test/a2ui-screen/web.tsx",
         "test/beside/server.ts",
+        "test/comments/server.ts",
         "test/page/web.tsx",
         "test/crash-child.ts"
       ],

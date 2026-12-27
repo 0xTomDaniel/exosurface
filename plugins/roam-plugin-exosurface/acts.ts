@@ -16,6 +16,7 @@ import type { ServerHost } from "./server-host.ts";
 import { servePlace } from "./surface-place.ts";
 import { Elsewhere, type RowsSelf, type SaveNow, StoreObject } from "./surface-store.ts";
 import { serveSurfaces, type StillOpen, type SurfaceEdit } from "./surfaces.ts";
+import { threadsOf } from "./threads-store.ts";
 import { turnStart } from "./turn-start.ts";
 import { turnsOf } from "./turns.ts";
 
@@ -27,7 +28,8 @@ const rowsOf = (self: RowsSelf) => {
   const pauses = pausesOf(self);
   const known = knownOf(self);
   const turns = turnsOf(self);
-  return { dispatches: dispatchesOf(self), known, pages, pauses, turns, live: { ...pages.live, ...pauses.live, undelivered: turns.undelivered } };
+  const threads = threadsOf(self);
+  return { dispatches: dispatchesOf(self), known, pages, pauses, turns, threads, live: { ...pages.live, ...pauses.live, undelivered: turns.undelivered, ...threads.live } };
 };
 
 /** Which page of a person has the surface, by the claims (open-page.ts). */

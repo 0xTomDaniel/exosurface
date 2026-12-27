@@ -21,6 +21,11 @@ export interface ExoOnSurface {
    * comment, request, choice or press waits.
    */
   readonly working: boolean;
+  /**
+   * Exo takes no look at finished changes; the same for everybody on the surface. It still answers a comment, a request, a
+   * choice and a press.
+   */
+  readonly paused: boolean;
   /** Exo's cursor; null: it never worked here. */
   readonly at: { readonly ref: Ref; readonly doing: "reading" | "writing" | "resting" } | null;
   /**
@@ -28,8 +33,9 @@ export interface ExoOnSurface {
    * receipt under their own newest message; the newest ended one without a thread, for the status line; and every failed
    * one until it is cleared.
    *
-   * A failed one is cleared when the same author sends the next cause on that block and thread, an "undelivered" one in
-   * the same save that puts its answer on the surface. There is no dismiss: closing a failure message is the screen's own.
+   * A failed "edit" is cleared as soon as a later "edit" on this surface is taken, whoever sent it. One of another kind is
+   * cleared when the same author sends the next cause on that block and thread, an "undelivered" one in the same save that
+   * puts its answer on the surface. There is no dismiss: closing a failure message is the screen's own.
    */
   readonly causes: readonly CauseState[];
   /** One for each cause that failed as "undelivered"; empty once delivered. */
@@ -40,7 +46,10 @@ export interface CauseState {
   readonly cause: CauseId;
   readonly kind: "edit" | "comment" | "request" | "choice" | "press";
   readonly author: Author;
-  /** The block it is about; null: the whole surface. This or `thread` may be gone by now: then draw it for the whole surface. */
+  /**
+   * The block it is about, for an "edit" the first of the blocks it names as finished; null: the whole surface. This or
+   * `thread` may be gone by now: then draw it for the whole surface.
+   */
   readonly ref: Ref | null;
   readonly thread?: string;
   /** ISO 8601, UTC, as `ended`. */
