@@ -4,14 +4,14 @@
 import type { Ref } from "./blocks.ts";
 import type { Author } from "./exo-on-surface.ts";
 
-type ThreadId = string;
+export type ThreadId = string;
 type MessageId = string;
 /** A person's id, as in Author. */
-type PersonId = string;
+export type PersonId = string;
 /** Milliseconds since the epoch. */
-type Time = number;
+export type Time = number;
 
-interface Message {
+export interface Message {
   readonly id: MessageId;
   readonly thread: ThreadId;
   /** The block, item, bullet or option the thread hangs on. */
@@ -95,7 +95,7 @@ type Answer =
   /** `say` is what the author is told. */
   | { readonly ok: false; readonly code: "blank" | "gone" | "taken"; readonly say: string };
 
-interface Thread {
+export interface Thread {
   readonly id: ThreadId;
   readonly block: Ref;
   /** Oldest first, never empty. */
@@ -150,7 +150,7 @@ export function threadToOpen(threads: Threads, block: Ref, person: PersonId): Th
 type DraftPlace = { readonly newOn: Ref } | { readonly replyTo: ThreadId };
 
 /** One person's unsent words, by `draftKey`. Never saved with the threads, never among the writes. */
-type Drafts = ReadonlyMap<string, string>;
+export type Drafts = ReadonlyMap<string, string>;
 
 export function draftKey(place: DraftPlace): string {
   return JSON.stringify(place);
@@ -165,7 +165,7 @@ export function draftOn(threads: Threads, drafts: Drafts, block: Ref): DraftPlac
   return places.find((place) => (drafts.get(draftKey(place)) ?? "").trim() !== "") ?? null;
 }
 
-function isBy(message: Message, person: PersonId): boolean {
+export function isBy(message: Message, person: PersonId): boolean {
   return message.author.kind === "person" && message.author.person === person;
 }
 

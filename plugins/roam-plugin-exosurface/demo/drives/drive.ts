@@ -196,6 +196,16 @@ export class Page {
     await sleep(20);
   }
 
+  /** Letters of a word an input method is still composing. `type` ends the word. */
+  async compose(text: string): Promise<void> {
+    await this.#browser.send("Input.imeSetComposition", {
+      text,
+      selectionStart: text.length,
+      selectionEnd: text.length,
+    });
+    await sleep(20);
+  }
+
   async key(key: keyof typeof KEYS, command = false): Promise<void> {
     const event = { key, code: key, windowsVirtualKeyCode: KEYS[key], modifiers: command ? 4 : 0 };
     await this.#browser.send("Input.dispatchKeyEvent", { type: "rawKeyDown", ...event });

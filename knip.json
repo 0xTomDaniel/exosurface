@@ -83,11 +83,9 @@
       ]
     },
     "plugins/roam-plugin-exosurface": {
-      // What the built page code imports (plugins/roam-page-code), for Pi Roam's build; React DOM until the editor's own screen
-      // mounts it in demo/.
+      // What the built page code imports (plugins/roam-page-code), for Pi Roam's build.
       "ignoreDependencies": [
         "@a2ui/markdown-it",
-        "react-dom",
         "zod"
       ],
       // The facets Pi Roam finds by file name, the demo, and the editor's types that other lanes build on.

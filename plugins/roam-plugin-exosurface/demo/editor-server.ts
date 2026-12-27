@@ -3,8 +3,13 @@
 // not use Pi Roam's test server.
 import { readFileSync } from "node:fs";
 import { createServer } from "node:http";
+import { fileURLToPath } from "node:url";
+import { build } from "esbuild";
 
 const PAGE = new URL("../../../prototypes/pi-roam-page/page.html", import.meta.url);
+/** The parts that have left the page: their script, which the page's own calls as `comments`, and their styles. */
+const COMMENTS = fileURLToPath(new URL("page-comments.tsx", import.meta.url));
+const COMMENTS_STYLES = new URL("../editor/comments.css", import.meta.url);
 
 type State = Readonly<Record<string, unknown>>;
 
@@ -26,6 +31,7 @@ export interface EditorServer {
 /** Port 0 takes a free one. */
 export async function serveEditor(showing: Showing, port = 0): Promise<EditorServer> {
   const path = showing.show === "example" ? "/shared-page" : "/";
+  const comments = await commentsScript();
   const server = createServer((request, response) => {
     if (new URL(request.url ?? "/", "http://localhost").pathname !== path) {
       response.writeHead(404).end();
@@ -39,7 +45,12 @@ export async function serveEditor(showing: Showing, port = 0): Promise<EditorSer
           ? { "content-security-policy": "sandbox allow-scripts allow-modals" }
           : {}),
       })
-      .end(showing.show === "example" ? examplePage(showing.now ?? Date.now()) : drivePage(showing.people));
+      .end(
+        withParts(
+          showing.show === "example" ? examplePage(showing.now ?? Date.now()) : drivePage(showing.people),
+          comments,
+        ),
+      );
   });
   await new Promise<void>((resolve, reject) => {
     server.once("error", reject);
@@ -58,6 +69,35 @@ export async function serveEditor(showing: Showing, port = 0): Promise<EditorSer
       });
     },
   };
+}
+
+/** Built in memory: the demo writes nothing but its pictures. */
+async function commentsScript(): Promise<string> {
+  const { outputFiles } = await build({
+    entryPoints: [COMMENTS],
+    bundle: true,
+    write: false,
+    format: "iife",
+    globalName: "comments",
+    jsx: "automatic",
+    minify: true,
+    define: { "process.env.NODE_ENV": '"production"' },
+  });
+  const script = outputFiles[0]?.text;
+  if (script === undefined) throw new Error(`nothing built from ${COMMENTS}`);
+  return script.replaceAll("</script", "<\\/script");
+}
+
+/** After the agent's name was put in the page, so no word of the script is taken for it. */
+function withParts(page: string, comments: string): string {
+  const styles = readFileSync(COMMENTS_STYLES, "utf8");
+  return [
+    ["</style>", `${styles}</style>`],
+    ['<div id="bar">', `<script>${comments}</script><div id="bar">`],
+  ].reduce((made, [at = "", put = ""]) => {
+    if (!made.includes(at)) throw new Error(`no ${at} in the page to put its parts at`);
+    return made.replace(at, () => put);
+  }, page);
 }
 
 function examplePage(now: number): string {

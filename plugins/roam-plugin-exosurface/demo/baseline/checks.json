@@ -312,6 +312,16 @@
     "a person can lift Pi's keep",
     "nothing to accept anywhere"
   ],
+  "drive-22": [
+    "(setup) no moveBefore",
+    "a new comment arrives: same box, caret and words",
+    "its line moves: same box, caret and words",
+    "and the page feels no focus or blur",
+    "a new comment arrives while a word is composed: it goes on",
+    "its line moves while a word is composed: the word ends once",
+    "and the page feels no focus or blur then either",
+    "a new thread is written in the same box"
+  ],
   "drive-24": [
     "Clear all but kept: Removed has the lines in the page's order"
   ]
