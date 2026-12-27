@@ -10,6 +10,7 @@ import { type Call, type Delivery, openDelivery, type Settled, WaitingActsSlot, 
 import { SurfaceDocument } from "./document-contract.ts";
 import type { Ref } from "./editor/blocks.ts";
 import { CommentPlaces } from "./editor/comment-places.ts";
+import { SurfaceRemoved, useExoMarks, useRound } from "./editor/exo-marks-live.tsx";
 import { ExoBar, ExoCircle, isLooking } from "./editor/exo-status.tsx";
 import { KeptLetters, useKeptText, useLetters } from "./editor/kept-text.tsx";
 import { useCursorBack } from "./editor/cursor-back.ts";
@@ -233,6 +234,7 @@ function Page({ session, place, title, document, acts, exo }: { readonly session
       return end.how === "answered" && end.answer.ok ? end.answer.revision : null;
     });
   });
+  const marks = useExoMarks((edit) => act.current(uuidv7(), [edit as unknown as SentEdit], live.revision) ?? Promise.resolve());
   const notRead = useLatest((what: NotRead) => { setSaid(t(what)); });
   const ask = useLatest(async (since: number) => {
     try {
@@ -252,7 +254,7 @@ function Page({ session, place, title, document, acts, exo }: { readonly session
     // The drawing has a React root of its own, which draws at once: not while this one is at work.
     queueMicrotask(() => {
       if (left) return;
-      opened = openLivePage({ box, pressed: (ref) => { press.current(ref); }, wanted: setWanted, changed: (change) => { looking.current?.changed(change); }, ask: (since) => ask.current(since), act: (id, edits, seen) => act.current(id, edits, seen), newRef: uuidv7, comments,
+      opened = openLivePage({ box, pressed: (ref) => { press.current(ref); }, wanted: setWanted, changed: (change) => { looking.current?.changed(change); }, ask: (since) => ask.current(since), act: (id, edits, seen) => act.current(id, edits, seen), newRef: uuidv7, comments, marks,
         above: (at) => putInTitle(name.current, at),
         behind: setBehind,
         notRead: (what) => { notRead.current(what); },
@@ -274,7 +276,7 @@ function Page({ session, place, title, document, acts, exo }: { readonly session
       looking.current = null;
       opened?.close();
     };
-  }, [box, press, look, ask, act, notRead, comments]);
+  }, [box, press, look, ask, act, notRead, comments, marks]);
   useEffect(() => {
     queueMicrotask(() => { page?.renewed(); });
   }, [page, place.page]);
@@ -296,6 +298,7 @@ function Page({ session, place, title, document, acts, exo }: { readonly session
     queueMicrotask(() => { page?.follow(live); });
   }, [page, live]);
   const mayType = place.open === true && live.mayEdit === true;
+  useRound(marks, document.plain.round, live.other, mayType);
   useEffect(() => {
     queueMicrotask(() => { page?.allow(mayType); });
   }, [page, mayType]);
@@ -313,7 +316,9 @@ function Page({ session, place, title, document, acts, exo }: { readonly session
   ].filter((why) => why !== undefined);
   return (
     <div className="exo-editor">
-      <ExoBar {...status} waiting={waits} t={t} onPause={mayType ? pause : undefined} />
+      <ExoBar {...status} waiting={waits} t={t} onPause={mayType ? pause : undefined}>
+        <SurfaceRemoved marks={marks} session={session} newest={live.other} mayEdit={mayType} removed={document.plain.removed} />
+      </ExoBar>
       <SurfaceTitle {...title} field={name} said={setSaid} toLines={(at) => page?.toFirst(at) ?? false} />
       <div ref={setBox} className="sheet" />
       <SurfaceComments session={session} place={place} places={comments} causes={exo.causes} post={acts.plain.comment} takeAlong={() => looking.current?.takeAlong() ?? []} notTold={notTold}

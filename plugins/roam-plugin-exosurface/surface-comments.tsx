@@ -244,7 +244,8 @@ function OnBlocks(props: Props & { readonly live: Live; readonly me: { readonly 
   };
 
   // A press or the focus elsewhere closes the comments, once the press has landed.
-  const closing = useLatest(close);
+  // Off the page, with a line that is not drawn, they stay open for when it is back.
+  const closing = useLatest(() => { if (isShown) close(false); });
   const isOpen = open !== null;
   const pressing = useRef(false);
   useEffect(() => {
@@ -254,11 +255,11 @@ function OnBlocks(props: Props & { readonly live: Live; readonly me: { readonly 
     const ours = (event: Event) => event.composedPath().some((one) => one === places.host || (one instanceof HTMLElement && one.classList.contains("marks")));
     document.addEventListener("pointerdown", () => { pressing.current = true; }, { capture: true, signal });
     for (const end of ["pointerup", "pointercancel"]) document.addEventListener(end, () => { pressing.current = false; }, { capture: true, signal });
-    document.addEventListener("click", (event) => { if (!ours(event)) closing.current(false); }, { signal });
+    document.addEventListener("click", (event) => { if (!ours(event)) closing.current(); }, { signal });
     places.host.addEventListener("focusin", () => { isIn.current = true; }, { signal });
     places.host.addEventListener("focusout", ({ relatedTarget }) => {
       if (relatedTarget !== null) isIn.current = false;
-      if (!pressing.current && relatedTarget instanceof Node && !places.host.contains(relatedTarget)) closing.current(false);
+      if (!pressing.current && relatedTarget instanceof Node && !places.host.contains(relatedTarget)) closing.current();
     }, { signal });
     return () => {
       life.abort();

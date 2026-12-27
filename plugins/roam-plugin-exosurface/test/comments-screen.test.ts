@@ -146,7 +146,7 @@ void it("shared-page#acceptance-comments-open: the comments of a line in a colum
     assert.deepEqual(await hers.under(), { after: "a-columns", about: ["a-line"] });
     await hers.type("Which ba");
     assert.ok((await exo.act({ do: "move", ref: "a-line", parent: null, before: "a-heading" })).ok);
-    await hers.wait(`document.querySelector(".sheet").firstElementChild.dataset.id === "a-line"`);
+    await hers.wait(`document.querySelector(".sheet > .b").dataset.id === "a-line"`);
     assert.deepEqual([await hers.under(), await hers.box()], [{ after: "a-line", about: ["a-line"] }, { hint: "New comment", words: "Which ba", focused: true }]);
   } finally {
     await close();

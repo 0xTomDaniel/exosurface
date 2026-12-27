@@ -4,6 +4,7 @@ import type { TextAnchor } from "@earendil-works/pi-roam/v1";
 import { Ahead, EarlyLine, secondPart, type Step } from "./ahead.ts";
 import type { BlockBody, Ref } from "./blocks.ts";
 import type { CommentPlaces } from "./comment-places.ts";
+import type { ExoMarks } from "./exo-marks-drawing.ts";
 import type { Change, Lines } from "./finished-changes.ts";
 import { saidOf } from "./looking.ts";
 import { steady } from "./steady.ts";
@@ -53,6 +54,7 @@ export interface LivePageOptions {
   /** Whether the last question failed: the page may not show all there is. */
   readonly behind: (is: boolean) => void;
   readonly comments: CommentPlaces;
+  readonly marks: ExoMarks;
   /**
    * Sends the edits of one act under an id of its own, made on revision `seen`, once the letters before it are saved. Answers the revision it is saved
    * in, null when it is refused, which the host tells the person, and undefined when this page will not hear. Undefined at
@@ -120,7 +122,7 @@ export const isInEdgeRow = (line: HTMLElement, range: Range, edge: "first" | "la
   return !row || (edge === "first" ? row.top - all.top : all.bottom - row.bottom) < row.height * 0.8;
 };
 
-export function openLivePage({ box, pressed, diagram, wanted, changed, ask, behind, act, notRead, typedEarly, movedIn, neverIn, newRef, above, comments }: LivePageOptions): LivePage {
+export function openLivePage({ box, pressed, diagram, wanted, changed, ask, behind, act, notRead, typedEarly, movedIn, neverIn, newRef, above, comments, marks }: LivePageOptions): LivePage {
   const copy = new SurfaceCopy();
   const texts = new Map<string, OpenText>();
   const typings = new Map<string, Typing>();
@@ -229,6 +231,7 @@ export function openLivePage({ box, pressed, diagram, wanted, changed, ask, behi
       if (slot !== "value") drawing.reworded(ref, slot);
       drawField(ref);
     });
+    marks.reworded(ref);
   };
   const drawing: SurfaceDrawing = openDrawing({
     box,
@@ -241,6 +244,7 @@ export function openLivePage({ box, pressed, diagram, wanted, changed, ask, behi
       sight.observe(frame);
       comments.framed(ref, frame);
       if (drawing.frames.get(ref) === frame) handles.framed(ref, frame);
+      marks.framed(ref, frame);
       if (frame.p) followControls(frame.p, { set: (said) => { set(ref, said); }, redraw: () => { show(); }, done: () => { putCaret(ref, Infinity); } });
     },
     hint: "Write, or press / for blocks",
@@ -617,7 +621,7 @@ export function openLivePage({ box, pressed, diagram, wanted, changed, ask, behi
     for (const key of typings.keys()) if (!there.has(key.slice(0, key.indexOf(" ")))) part(key);
     // Removed before its text was open. When it comes back it is a line like any other.
     for (const [ref, { saved }] of early) if (saved !== undefined && saved <= copy.revision && !copy.block(ref)) giveUp(ref, "gone");
-    draws(() => { drawing.show(now, [...comments.beside(now), ...handles.beside()]); });
+    draws(() => { drawing.show(now, [...marks.beside(now, words), ...comments.beside(now), ...handles.beside()]); });
     for (const ref of early.keys()) {
       join(ref, "");
       const frame = drawing.frames.get(ref);
@@ -643,6 +647,7 @@ export function openLivePage({ box, pressed, diagram, wanted, changed, ask, behi
     if (draft !== undefined && draft !== before && document.activeElement?.contains(box) !== false) putCaret(draft, 0);
   };
   comments.drawnBy(() => { show(); });
+  marks.drawnBy(() => { show(); });
   const catchUp = async () => {
     if (asking) return;
     clearTimeout(nextQuestion);
