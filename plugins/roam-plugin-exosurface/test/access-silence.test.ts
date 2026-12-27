@@ -196,6 +196,20 @@ void it("rule: while the sessions reload, who is in reads on, who comes new wait
   await assert.rejects(mine.read());
 });
 
+void it("rule: the page is told whether its reader may edit: yes, no once the right is taken, and nothing while the sessions are silent, when it reads on", async () => {
+  const told = (may: boolean | null) => until(mine.live, ({ mayEdit }) => mayEdit === may, within(String(may), context));
+  await told(true);
+  const sessions = await reloading();
+  await told(null);
+  assert.equal((await mine.read()).revision, 1);
+  ticks.set(callerKey(ann), ["read"]);
+  await sessions.back();
+  await told(false);
+  ticks.set(callerKey(ann), FULL);
+  await sessionsAre(answering);
+  await told(true);
+});
+
 void it("rule: someone whom another open page already had an answer for, opening the surface while the sessions reload, waits for a live one", async () => {
   // As the session's own transcript holds it, with a yes from before; the surface is not open.
   const elsewhere = await callsOf(bob);
