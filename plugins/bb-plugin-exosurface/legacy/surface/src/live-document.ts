@@ -53,8 +53,8 @@ export interface RemovedRow {ref: Ref; how: 'removed' | 'joined' | 'closed' | 'u
 /**
  * One block an operation changed: as it was before, null for one it made, and what of it changed, so that taking the act
  * back leaves alone what someone else changed since. `slots` and `fields` name the texts and fields it changed, a cell
- * of an item as `cell:<field>`. `left` holds, whole, each text it changed as the act left it, so that taking the act back
- * never throws away what was typed since.
+ * of an item as `cell:<field>`. `left` holds, whole, each text it changed as the act left it, and every text of a block it
+ * made, so that taking the act back never throws away what was typed since.
  * `how` is how a removed one went, and for one that an undo brought back (place 'made') how it had gone; else null.
  */
 export interface ChangedBlock {ref: Ref; was: Was | null; place: 'made' | 'moved' | 'removed' | null; how: RemovedRow['how'] | null; slots: string[]; fields: string[]; keep: boolean; priority: boolean; left?: Record<string, string>}
@@ -111,16 +111,11 @@ export interface Operation {id: string; author: Author; time: string; seen: numb
 export interface Refusal {ok: false; code: Refused['code']; say: string; revision: number}
 /**
  * What an accepted operation saves: all of it in one commit, or none. `order` is null when it stays as it is;
- * `back` names the blocks an undo brought back, whose removed rows go. `words` are whole texts to set, over any the host
- * still has by that name and before the operation's text edits: the starting words of what is new or back. `texts` are
- * changes of texts that people may be typing in, so never set whole.
+ * `back` names the blocks an undo brought back, whose removed rows go. `words` are the texts it leaves other than its text
+ * edits do, each as it then reads, over any the host still has by that name. People may be typing in one, so the host
+ * changes only the letters that differ, in the save whose words this was ruled on.
  */
-interface Save {words: {ref: Ref; slot: string; text: string}[]; texts: TextChange[]; head: Head; order: Ref[] | null; blocks: Block[]; removed: RemovedRow[]; back: Ref[]; operation: OperationRow}
-/**
- * `cut` takes away all from the mark of the split on; `add` puts `text` at the end; `rewrite` makes a text that reads
- * `from` in this save read `to`, by a change of only the letters in which they differ.
- */
-type TextChange = {ref: Ref; slot: string} & ({do: 'cut'; at: Json} | {do: 'add'; text: string} | {do: 'rewrite'; from: string; to: string});
+interface Save {words: {ref: Ref; slot: string; text: string}[]; head: Head; order: Ref[] | null; blocks: Block[]; removed: RemovedRow[]; back: Ref[]; operation: OperationRow}
 /** `save` is null when the operation was taken before. */
 export type Outcome = {ok: true; revision: number; repeated: boolean; save: Save | null} | Refusal;
 /** `version` is null when the surface holds something whose final form cannot be written yet. */
@@ -151,11 +146,12 @@ class Working {
   readonly #used: (ref: Ref) => boolean;
   readonly #words: Words;
   readonly #changed = new Map<Ref, ChangedBlock>();
-  /** The whole texts this operation sets, by ref and slot. */
+  /** The texts of blocks that are new or back, and those a change of a value adds, as they start. */
   readonly #texts = new Map<Ref, Map<string, string>>();
   /** The texts this operation changes, as it leaves them so far. */
   readonly #left = new Map<Ref, Map<string, string>>();
-  readonly #changes: TextChange[] = [];
+  /** Those among them that no text edit of the operation makes so. */
+  readonly #rewritten: {ref: Ref; slot: string}[] = [];
   /** For an undo, the texts the act it takes back changed, by block. */
   #undone: Map<Ref, readonly string[]> | null = null;
   /**
@@ -177,7 +173,7 @@ class Working {
     this.#places = new Places(this.order, this.blocks, {by: operation.author, seen: operation.seen, revision: surface.revision + 1, words: (ref, slot) => this.#now(ref, slot)});
   }
   /** Ends the operation: closes columns, and answers what is saved of it besides the order and the blocks. */
-  end(): Pick<Save, 'removed' | 'back' | 'words' | 'texts'> & {changed: ChangedBlock[]} {
+  end(): Pick<Save, 'removed' | 'back' | 'words'> & {changed: ChangedBlock[]} {
     closeColumns(this.#places);
     this.#settle();
     if (this.#refusal !== null) throw this.#refusal;
@@ -194,12 +190,13 @@ class Working {
       return {ref, how, was, author: block.author, by: author, time, revision: revision + 1, cause: cause ?? null, operation: id, root, ...how === 'joined' && this.#into !== null ? {into: this.#into} : {}};
     });
     for (const [ref, noted] of this.#changed) {
-      const left = noted.slots.filter(slot => this.blocks.get(ref)?.slots.includes(slot));
+      const slots = this.blocks.get(ref)?.slots ?? [], left = noted.place === 'made' ? slots : noted.slots.filter(slot => slots.includes(slot));
       if (left.length > 0) noted.left = Object.fromEntries(left.map(slot => [slot, this.#now(ref, slot)]));
     }
     const changed = [...order, ...this.order.filter(ref => !blocks.has(ref))].flatMap(ref => this.#changed.get(ref) ?? []);
     const words = [...this.#texts].flatMap(([ref, texts]) => this.blocks.has(ref) ? [...texts].map(([slot, text]) => ({ref, slot, text})) : []);
-    return {changed, removed, back: [...back.keys()], words, texts: this.#changes.filter(({ref, slot}) => this.blocks.get(ref)?.slots.includes(slot))};
+    for (const {ref, slot} of this.#rewritten) if (this.blocks.get(ref)?.slots.includes(slot)) words.push({ref, slot, text: this.#now(ref, slot)});
+    return {changed, removed, back: [...back.keys()], words};
   }
 
   /** Brings the blocks this operation made or changed the value of up to date with those values, and checks them. */
@@ -248,19 +245,20 @@ class Working {
   #leave(ref: Ref, slot: string, text: string): void {
     this.#left.set(ref, (this.#left.get(ref) ?? new Map<string, string>()).set(slot, text));
   }
+  #rewrite(ref: Ref, slot: string, text: string): void {
+    if (text !== this.#words(ref, slot)) this.#rewritten.push({ref, slot});
+    this.#leave(ref, slot, text);
+  }
   /** Takes `act` back whole: places first, then what else it changed in each block, unless someone changed that since. */
   #undo(act: OperationRow, later: readonly OperationRow[]): void {
     const {changed, others} = undo(this.#places, act, later);
     this.#undone = new Map(changed.map(({ref, slots}) => [ref, slots]));
     for (const entry of changed) {
       if (entry.place === 'removed') this.#bringWords(entry.ref, entry.was);
-      if (entry.place === 'made' || entry.place === 'removed') {
-        // A line that a split made or a join took: its words are part of the act, so what is typed in it since counts.
-        const noted = this.#note(entry.ref);
-        noted.slots.push(...entry.slots.filter(slot => !noted.slots.includes(slot)));
-        if (entry.place === 'made' && entry.slots.some(slot => this.#words(entry.ref, slot) !== entry.left?.[slot])) this.#refusal ??= holdsNewWork(entry.ref);
-        if (entry.how === 'joined') this.#into = changed.find(({ref, slots}) => ref !== entry.ref && slots.length > 0)?.ref ?? null;
-      }
+      // One the act made goes only with the words it was made with, whoever typed since. Columns may stay.
+      if (entry.place === 'made' && !this.blocks.has(entry.ref))
+        for (const slot of this.#surface.blocks.get(entry.ref)?.slots ?? []) if (this.#words(entry.ref, slot) !== (entry.left?.[slot] ?? '')) this.#refusal ??= holdsNewWork(entry.ref);
+      if (entry.how === 'joined') this.#into = changed.find(({ref, slots}) => ref !== entry.ref && slots.length > 0)?.ref ?? null;
       if (entry.place === 'moved' || entry.place === null) this.#giveBack(entry, entry.was, others.flatMap(({changed}) => changed.filter(({ref}) => ref === entry.ref)));
     }
   }
@@ -288,13 +286,11 @@ class Working {
         if (before !== undefined) this.#given.push({of: ref, ref, slot, text: before});
         continue;
       }
-      const from = this.#words(ref, slot);
-      if (from !== left?.[slot]) this.#refusal ??= holdsNewWork(ref);
+      if (this.#words(ref, slot) !== left?.[slot]) this.#refusal ??= holdsNewWork(ref);
       // One the act added goes again with its field.
       if (before === undefined) continue;
       this.#put(this.at(ref), {}, {slot});
-      this.#changes.push({do: 'rewrite', ref, slot, from, to: before});
-      this.#leave(ref, slot, before);
+      this.#rewrite(ref, slot, before);
     }
   }
   #mayKeep({ref, keep}: Block): void {
@@ -395,30 +391,26 @@ class Working {
       }
     }
   }
-  #split({ref, at, made}: Extract<Edit, {do: 'split'}>, cut: Known['cut']): void {
+  #split({ref, made}: Extract<Edit, {do: 'split'}>, cut: Known['cut']): void {
     const block = this.at(ref), second = secondPart(block), siblings = this.#places.children(block.parent);
     if (second === null) throw new Refused('invalid', `The block ${ref} is no line that can be split.`);
     this.#mayChangeWords(block);
     if (cut === null) this.#refusal ??= changedMeanwhile(ref);
     const {before, after} = cut ?? {before: '', after: ''};
     this.#put(block, {}, {slot: ''});
-    this.#leave(ref, '', before);
-    if (at !== null) this.#changes.push({do: 'cut', ref, slot: '', at});
+    this.#rewrite(ref, '', before);
     this.#insert({do: 'insert', block: {ref: made, ...second}, words: {'': after}, parent: block.parent, before: siblings[siblings.indexOf(ref) + 1] ?? null});
-    this.#note(made).slots.push('');
   }
   #join({ref, into}: Extract<Edit, {do: 'join'}>): void {
     const block = this.at(ref), other = this.at(into);
     if (!isOnlyWords(block)) throw new Refused('invalid', `The block ${ref} is more than a line of words, so joining it to another would lose the rest.`);
     if (secondPart(other) === null) throw new Refused('invalid', `The block ${into} is no line that another can be joined to.`);
     this.#mayChangeWords(other);
-    const text = this.#words(ref, ''), now = this.#words(into, '');
+    const text = this.#words(into, '') + this.#words(ref, '');
     join(this.#places, ref, into);
-    this.#note(ref).slots.push('');
     this.#into = into;
     this.#put(this.at(into), {}, {slot: ''});
-    this.#leave(into, '', now + text);
-    this.#changes.push({do: 'add', ref: into, slot: '', text});
+    this.#rewrite(into, '', text);
   }
   #mayChangeWords(block: Block): void {
     if (this.#operation.author.kind !== 'exo') return;
@@ -494,7 +486,7 @@ export function apply(surface: Surface, operation: Operation, known: Known, word
     if (operation.edits.length === 0) throw new Refused('invalid', 'An operation needs an edit.');
     const working = new Working(surface, operation, known.used, words), {id, author, time, seen, round, cause} = operation;
     for (const edit of operation.edits) working.run(edit, known);
-    const {changed, removed, back, words: whole, texts} = working.end(), revision = surface.revision + 1, {order, blocks} = working;
+    const {changed, removed, back, words: whole} = working.end(), revision = surface.revision + 1, {order, blocks} = working;
     const reworded = new Set(changed.filter(({ref, place, slots}) => slots.length > 0 || (place === 'made' && blocks.get(ref)?.slots.length)).map(({ref}) => ref));
     const isOrdered = order.length === surface.order.length && order.every((ref, n) => ref === surface.order[n]);
     const undoes = operation.edits.some(edit => edit.do === 'undo') ? known.act?.revision ?? null : null;
@@ -505,7 +497,6 @@ export function apply(surface: Surface, operation: Operation, known: Known, word
       removed,
       back,
       words: whole,
-      texts,
       operation: {author, id, time, seen, revision, undoes, version: null, round: round ?? null, cause: cause ?? null, changed},
     }};
   });

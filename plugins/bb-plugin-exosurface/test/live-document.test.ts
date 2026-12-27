@@ -206,7 +206,7 @@ void test('rule: an operation is kept with what every block it changed was befor
     {ref: 'a1', was: was('Socks', {as: 'plain'}, 'a', null, 2), place: 'removed', ...untouched, how: 'removed'},
     {ref: 'b', was: was('Book taxi', {as: 'caption'}, null, 'd', 2), place: null, how: null, slots: [''], fields: ['as'], keep: true, priority: false, left: {'': 'Book bus'}},
     {ref: 'd', was: was(null, {as: 'plain'}, null, null, 2), place: null, ...untouched, fields: ['as']},
-    {ref: 'c', was: null, place: 'made', ...untouched},
+    {ref: 'c', was: null, place: 'made', ...untouched, left: {'': ''}},
   ]});
   assert.deepEqual(JSON.parse(host.removed.get('a1') ?? ''), {
     ref: 'a1', how: 'removed', was: was('Socks', {as: 'plain'}, 'a', null, 2), author: ann, by: exo, time: TIME, revision: 3, cause: 'c1', operation: 'act', root: 'a',

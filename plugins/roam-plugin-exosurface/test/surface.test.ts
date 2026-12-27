@@ -219,7 +219,7 @@ void it("rule: a round of Exo's is read back whole after a restart: each block i
     { ref: "b1", was: was({ "": "Pack bags" }, { as: "plain" }, "b2", 1), ...only, slots: [""], left: { "": "Find bags" } },
     { ref: "b2", was: was({}, { as: "bullet" }, "b3", 2), ...only, fields: ["as"] },
     { ref: "b3", was: was({ "": "Old line" }, { as: "plain" }, null, 1), ...only, place: "removed", how: "removed" },
-    { ref: "b4", was: null, ...only, place: "made" },
+    { ref: "b4", was: null, ...only, place: "made", left: { "": "New" } },
   ]);
   const gone = saved("removed", " b3");
   assert.deepEqual([gone["how"], gone["was"], gone["by"], gone["operation"], gone["root"]], ["removed", was({ "": "Old line" }, { as: "plain" }, null, 1), { kind: "exo", session: surface }, "round", "b3"]);

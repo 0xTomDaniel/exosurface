@@ -63,8 +63,9 @@ void it("rule: a page that follows only with live and changes, asleep for part o
     assert.ok((await mine.act(...Array.from({ length: 40 }, (_, n) => line(`l${String(n)}`, `line ${String(n)}`)))).ok);
     let [awake, dozing, asleep] = [new Page(theirs, "l0", "l1"), new Page(theirs, "l0"), new Page(theirs)];
     let undone = 0;
-    for (let turn = 0; turn < 120; turn++) {
-      if (turn === 60) {
+    const [refs, taken] = [new Set<string>(), new Map<string, number>()];
+    for (let turn = 0; turn < 180; turn++) {
+      if (turn === 90) {
         server = await server.restart(context);
         [mine, theirs, exo] = await clients();
         [awake, dozing, asleep] = [awake, dozing, asleep].map((page) => Object.assign(new Page(theirs, ...page.open), { revision: page.revision, order: page.order, blocks: page.blocks, spared: page.spared })) as [Page, Page, Page];
@@ -74,12 +75,19 @@ void it("rule: a page that follows only with live and changes, asleep for part o
       const [block, other] = [blocks[upTo(near)], blocks[upTo(blocks.length)]];
       assert.ok(block !== undefined && other !== undefined);
       const who = [mine, theirs, exo][upTo(3)] ?? mine;
-      const [what, id, ref] = [upTo(10), String(turn), block.ref];
+      const [what, id, ref] = [upTo(16), String(turn), block.ref];
+      for (const { ref: one } of blocks) refs.add(one);
+      const gone = [...refs].filter((one) => !blocks.some((here) => here.ref === one));
+      const also = async (name: string, edit: Parameters<Client["act"]>[0]) => { if ((await who.operate(id, edit)).ok) taken.set(name, (taken.get(name) ?? 0) + 1); };
       if (what < 5) await (await (await [mine, theirs][upTo(2)]?.text(ref))?.typist())?.type(`t${id} `);
       else if (what === 5) await who.operate(id, line(`n${id}`, "", ref));
       else if (what === 6) await who.operate(id, { do: "move", ref, parent: null, before: other.ref });
       else if (what === 7) await who.operate(id, { do: "remove", ref });
       else if (what === 8) undone += (await mine.operate(id, { do: "undo", operation: String(turn - 1 - upTo(3)) })).ok ? 1 : 0;
+      else if (what < 11) await also("split", { do: "split", ref, at: null, made: `s${id}` });
+      else if (what < 13) await also("join", { do: "join", ref, into: other.ref });
+      else if (what === 13 && gone.length > 0) await also("putBack", { do: "putBack", ref: gone[upTo(gone.length)] ?? "" });
+      else if (what === 14) await also("priority", { do: "priority", ref, priority: "high" });
       else if (block.words[""] !== "") await who.operate(id, { do: "text", ref, old: block.words[""] ?? "", new: `e${id}` });
       const { revision } = await mine.read();
       await awake.wake(revision);
@@ -93,7 +101,7 @@ void it("rule: a page that follows only with live and changes, asleep for part o
       assert.deepEqual([page.revision, await page.shown()], [fresh.revision, fresh.blocks.map(({ ref, type, value, words }) => ({ ref, type, value, words }))], `seed ${String(seed)}`);
     }
     assert.ok(awake.spared > 0, "a line it has open needs no fetch");
-    console.log(`${String(awake.spared)} looks fetched nothing, ${String(undone)} undos taken`);
+    console.log(`${String(awake.spared)} looks fetched nothing, ${String(undone)} undos taken, ${JSON.stringify([...taken])}`);
   } finally {
     await server.close(context);
   }

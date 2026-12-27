@@ -47,11 +47,6 @@ class Desk {
     for (const {ref} of save.removed) { Reflect.deleteProperty(this.blocks, ref); Reflect.deleteProperty(this.words, ref); }
     for (const row of save.blocks) this.blocks[row.ref] = json(row);
     for (const {ref, slot, text} of save.words) (this.words[ref] ??= {})[slot] = text;
-    for (const change of save.texts) {
-      const held = this.words[change.ref] ?? {}, now = held[change.slot] ?? '';
-      if (change.do === 'rewrite') assert.equal(now, change.from, 'a text is changed from what it reads now');
-      held[change.slot] = change.do === 'rewrite' ? change.to : change.do === 'add' ? now + change.text : now.slice(0, now.indexOf(startOf(change.at)));
-    }
     for (const edit of edits) if (edit.do === 'text') (this.words[edit.ref] ??= {})[edit.slot ?? ''] = (this.words[edit.ref]?.[edit.slot ?? ''] ?? '').replace(edit.old, () => edit.new);
     this.acts.push(json(save.operation));
     return outcome;
@@ -384,14 +379,14 @@ void test('rule: a split is one operation: the first part keeps its ref, Keep an
   desk.type(bob, 'm', 'Pack all bags');
   const outcome = desk.try(ann, [split('m', 'bags', 'n')], 1);
   assert.ok(outcome.ok && outcome.save);
-  assert.deepEqual([outcome.save.texts, outcome.save.words], [[{do: 'cut', ref: 'm', slot: '', at: {lineage: 'line-1', start: ['bags', 0], end: ['bags', 1]}}], [{ref: 'n', slot: '', text: 'bags'}]], 'the line is cut at the mark as it was given, never set whole');
+  assert.deepEqual([outcome.save.words], [[{ref: 'n', slot: '', text: 'bags'}, {ref: 'm', slot: '', text: 'Pack all '}]]);
   assert.match(shown(desk), /m\(m1\) n u/);
   assert.deepEqual([desk.words['m'], desk.words['n'], desk.held('n').value], [{'': 'Pack all '}, {'': 'bags'}, {as: 'bullet'}]);
   assert.deepEqual([desk.held('m').keep?.what, desk.held('m').priority, desk.held('n').keep, desk.held('n').priority], ['words', 'high', null, null]);
   assert.deepEqual(desk.acts.at(-1)?.changed.map(({ref, place, left}) => [ref, place, left]), [['m', null, {'': 'Pack all '}], ['n', 'made', {'': 'bags'}]]);
   const end = desk.try(ann, [split('m', null, 'n2')]);
   assert.ok(end.ok && end.save);
-  assert.deepEqual([end.save.texts, desk.words['m'], desk.words['n2']], [[], {'': 'Pack all '}, {'': ''}]);
+  assert.deepEqual([end.save.words, desk.words['m']], [[{ref: 'n2', slot: '', text: ''}], {'': 'Pack all '}]);
   assert.match(desk.refused('changed', ann, [split('n', 'gone', 'x')]), /The block n was changed/);
   desk.refused('kept', exo, [split('m', 'all', 'x')]);
   desk.refused('invalid', ann, [split('n', 'ags', 'u')]);
@@ -410,7 +405,7 @@ void test('rule: a join is one operation: the words go to the end of the other l
   desk.type(bob, 'h', 'Dinner, ');
   const outcome = desk.try(ann, [join('m', 'h')], 1);
   assert.ok(outcome.ok && outcome.save);
-  assert.deepEqual([outcome.save.texts, outcome.save.words], [[{do: 'add', ref: 'h', slot: '', text: 'all bags'}], []]);
+  assert.deepEqual(outcome.save.words, [{ref: 'h', slot: '', text: 'Dinner, all bags'}]);
   assert.deepEqual([outcome.save.removed.map(({ref, how, into}) => [ref, how, into]), desk.words['h']], [[['m', 'joined', 'h']], {'': 'Dinner, all bags'}]);
   assert.match(shown(desk), /^l h m1 m2 u /);
   assert.match(desk.refused('gone', ann, [putBack('m')]), /joined to another/);
@@ -466,6 +461,39 @@ void test('rule: a split and a join are undone and done again from their record,
   const last = desk.act(ann, split('u', 'up', 'v'));
   desk.type(bob, 'v', 'up and bread');
   assert.match(desk.refused('changed', ann, [undoing(last)]), /The block v was changed/);
+});
+
+void test('rule: undo takes a new line away when its words are those it started with, whoever typed in it and took it back, and never with a word more', () => {
+  const desk = every(), {order} = desk;
+  for (const edits of [[insert('n', line(), 'New')], [split('l', 'bags', 'n')]]) {
+    const words = structuredClone(desk.words), made = desk.act(ann, ...edits), began = desk.words['n']?.[''] ?? '';
+    for (const who of [bob, ann]) {
+      desk.type(who, 'n', `${began} here`);
+      assert.match(desk.refused('changed', ann, [undoing(made)]), /The block n was changed/);
+      desk.type(who, 'n', began);
+    }
+    desk.undo(ann, made);
+    assert.deepEqual([desk.words, desk.order], [words, order]);
+    desk.removed = {};
+  }
+  for (const edit of [value('n', 'as', 'bullet'), keep('n'), priority('n', 'high')]) {
+    const made = desk.act(ann, insert('n', line(), 'New'));
+    desk.act(bob, edit);
+    assert.match(desk.refused(edit.do === 'keep' ? 'kept' : 'changed', ann, [undoing(made)]), /The block n /);
+    desk.act(bob, keep('n', null), remove('n'));
+    desk.removed = {};
+  }
+});
+
+void test('rule: Exo moved a line out of a block and removed another from it; once a person keeps that block, Exo may undo neither and a person may undo both', () => {
+  const desk = every();
+  desk.act(ann, insert('k', card), insert('k1', line(), 'one', 'k'), insert('k2', line(), 'two', 'k'));
+  const before = shown(desk), moved = desk.act(exo, move('k1', null)), removed = desk.act(exo, remove('k2'));
+  desk.act(ann, keep('k'));
+  for (const act of [moved, removed]) assert.match(desk.refused('kept', exo, [undoing(act)]), /The block k is kept/);
+  desk.undo(ann, removed);
+  desk.undo(bob, moved);
+  assert.equal(shown(desk), before);
 });
 
 void test('rule: any run of these edits taken back newest first leaves the surface, its words, values, Keep and priorities as they were', () => {

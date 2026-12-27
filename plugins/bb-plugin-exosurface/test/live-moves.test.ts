@@ -401,18 +401,14 @@ void test('rule: a removed row says how a block went: removed, closed with its c
   assert.ok(['j removed', 'j1 removed', 'c removed'].every(row => page.went.includes(row)), 'columns someone removed did not close');
 });
 
-void test('rule: undo of a new block is refused once someone else changed it, also when its author typed after them', () => {
+void test('rule: undo of a new block is refused while words were added to it, whoever typed them', () => {
   const page = new Page('a');
-  const mine = page.act(ann, insert('m', 'line', null));
+  const made = page.act(ann, insert('m', 'line', null));
   page.type(ann, 'm', 'Mine');
-  const undone = page.undo(ann, mine);
-  assert.deepEqual([page.shown, page.at.removed['m']?.was.words], ['a', {'': 'Mine'}]);
-  page.undo(ann, undone);
-  const other = page.act(ann, insert('n', 'line', null));
-  page.type(bob, 'n', 'His');
-  assert.match(page.refused('changed', ann, [page.undoing(other)]), /n was changed by someone else/);
-  page.type(ann, 'n', 'His and mine');
-  page.refused('changed', ann, [page.undoing(other)]);
+  assert.match(page.refused('changed', ann, [page.undoing(made)]), /m was changed since/);
+  page.type(bob, 'm', '');
+  page.undo(ann, page.undo(ann, page.undo(ann, made)));
+  assert.equal(page.shown, 'a');
 });
 
 void test('rule: a block an undo brings back is as it was, its moves too, so a move made before is still refused', () => {

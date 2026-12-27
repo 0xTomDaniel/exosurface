@@ -2,8 +2,8 @@
 // test server. What fits which kind is the document module's, tested at its own interface; here it meets the real save.
 import assert from "node:assert/strict";
 import { after, before, it } from "node:test";
-import { BACKGROUND_CONTEXT as context } from "@earendil-works/pi-roam/v1";
-import type { TestServer } from "@earendil-works/pi-roam/v1/testing";
+import { BACKGROUND_CONTEXT as context, until } from "@earendil-works/pi-roam/v1";
+import { type TestServer, within } from "@earendil-works/pi-roam/v1/testing";
 import { SurfaceDocument } from "../document-contract.ts";
 import type { BlockBody } from "../editor/blocks.ts";
 import { callout, everyKind, insert, type Insert, plain, table } from "./every-kind.ts";
@@ -123,8 +123,12 @@ void it("rule: a change of a value saves the words of the texts it adds with it,
   assert.deepEqual(await mine.operate("title", titled("Mind")), { ok: true, revision: 2, repeated: true });
   assert.equal(await title(), "Mind");
   for (const [text, want] of [["Careful", "Careful"], ["Careful", "Careful"], [undefined, ""], ["", ""], ["Again", "Again"]] as const) {
-    assert.ok((await mine.act(untitled)).ok);
-    assert.ok((await exo.act(titled(text))).ok, `a title ${String(text)}`);
+    const taken = await mine.act(untitled);
+    assert.ok(taken.ok);
+    // Exo's change says what it saw last.
+    await until(exo.live, ({ revision }) => revision >= taken.revision, within("the revision Exo has seen", context));
+    const outcome = await exo.act(titled(text));
+    assert.ok(outcome.ok, outcome.ok ? "" : outcome.say);
     assert.equal(await title(), want);
   }
   const fields = [{ id: "who", holds: "words" }, { id: "cost", holds: "number" }, { id: "when", holds: "words" }];

@@ -266,9 +266,11 @@ export function undo(on: Places, act: OperationRow, later: readonly OperationRow
     // Someone may have put a block in these columns since, or given one a title: closeColumns decides what stays.
     if ((isColumns(made) && (how !== 'removed' || held !== undefined)) || (isColumn && (held !== undefined || made.at > act.revision))) continue;
     if (held !== undefined) throw new Refused('changed', `The block ${ref} holds ${held} now, which that act did not put there.`);
-    if (changedSince(made, act.revision, act.author)) throw changedMeanwhile(ref);
+    const since = counting.flatMap(one => one.changed.filter(entry => entry.ref === ref).map(entry => ({...entry, by: one.author})));
     // Undo is no way around Keep: one that is kept since is not removed by it.
-    if (counting.some(one => one.changed.some(entry => entry.ref === ref && entry.keep))) on.unkept([ref]);
+    if (since.some(({keep}) => keep)) on.unkept([ref]);
+    // Its words are the caller's to compare, whoever changed them.
+    if (since.some(({by, fields, keep, priority}) => !same(by, act.author) && (fields.length > 0 || keep || priority))) throw changedMeanwhile(ref);
     // What an undo had brought back goes the way it had gone.
     on.drop(ref, how ?? (isColumn ? 'closed' : 'undone'));
   }
