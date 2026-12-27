@@ -1,0 +1,750 @@
+// The surface on the page, drawn by one official A2uiSurface. A2UI's surface says which blocks there are, their order and
+// what is in them; the views below fill each block's frame, and after every draw the frames are put in A2UI's order.
+//
+// A frame is a lasting element that React does not hold, so a line someone types in is not taken out when others change
+// the page: the others move around it. React holds what is in a frame's drawing area, `viz`.
+import { A2uiSurface, MarkdownContext, type ReactCatalogComponent, useA2uiSurface } from "@a2ui/react";
+import { renderMarkdown } from "@a2ui/markdown-it";
+import { MessageProcessor, STRICT_VALIDATION, type SurfaceModel } from "@a2ui/web_core/v1_0";
+import { createContext, type ReactNode, useContext, useLayoutEffect, useRef, useState } from "react";
+import { createPortal, flushSync } from "react-dom";
+import { createRoot } from "react-dom/client";
+import { exoCatalog, type ViewProps } from "../../roam-page-code/built/view.js";
+import type { Ref } from "./blocks.ts";
+import { Bars, type ChartProps, Diagram, rounded, SketchedLine, type TableProps, TableView } from "./drawings.tsx";
+import { changesOf, extended, idOf, messagesOf, pageOf, pathOf, refOf, type SurfaceBlock, type SurfacePage, type Words } from "./surface-page.ts";
+
+/** What a block's line shows, as its view was handed it. */
+interface Line {
+  readonly type: string;
+  readonly words: string;
+  /** A callout's, above its words. */
+  readonly title?: string;
+  readonly tone?: string;
+  readonly done?: boolean;
+  readonly when?: string;
+  readonly amount?: { readonly value: number; readonly unit: string; readonly as?: string };
+}
+/** The parts of a block's line. A field with `dirty` set holds typing that is not taken yet, and is left alone. */
+interface Parts {
+  readonly ln: HTMLElement;
+  readonly title: HTMLElement;
+  /** The words, which a person edits. */
+  readonly t: HTMLElement;
+  readonly dot: HTMLElement;
+  readonly ck: HTMLInputElement;
+  readonly when: HTMLInputElement & { dirty?: boolean };
+  readonly track: HTMLElement;
+  readonly val: HTMLInputElement & { dirty?: boolean };
+  readonly rule: HTMLElement;
+  /** The drawing area. */
+  readonly viz: HTMLElement;
+}
+/** A block's element: `p` are its parts, which a row of columns and a column have not. */
+type Frame = HTMLElement & { p?: Parts; line?: Line; drawnAs?: string; locked?: boolean };
+
+/** An element of the page's own among the blocks: beside a block, or in a column (null: the page) that holds none. */
+export type Beside = { readonly element: HTMLElement } & ({ readonly before: Ref } | { readonly after: Ref } | { readonly in: Ref | null });
+
+export interface DrawingOptions {
+  /** Holds the blocks, and nothing else but what `show` is given beside them. */
+  readonly box: HTMLElement;
+  /** The words as they are now. */
+  readonly words: Words;
+  /** A block's new frame, for what the page itself adds to it. */
+  readonly framed: (ref: Ref, frame: Frame) => void;
+  readonly picked: (choice: Ref, option: Ref) => void;
+  /** A person pressed the button. */
+  readonly pressed?: (button: Ref) => void;
+  /** Where the page itself puts the editor of a field of typed words; null: that place is gone. Without it Exo's own field stands there. */
+  readonly field?: (ref: Ref, place: HTMLElement | null) => void;
+  /** Where the page itself draws a diagram that is not steps in lanes, one `id` a place; null: that place is gone. Without it its source stands there. */
+  readonly diagram?: (id: string, to: DiagramPlace | null) => void;
+  /** What an empty line of text says, where the page cannot do all that the prototype's can. */
+  readonly hint?: string;
+}
+export interface DiagramPlace {
+  readonly place: HTMLElement;
+  /** In Mermaid. */
+  readonly source: string;
+}
+export interface SurfaceDrawing {
+  /** The frames that stand on the page. */
+  readonly frames: ReadonlyMap<Ref, Frame>;
+  /** Draws these blocks, in reading order. A2UI is sent only what changed. */
+  show(blocks: readonly SurfaceBlock[], beside?: readonly Beside[]): void;
+  /** The words of one slot changed, and nothing else. */
+  reworded(ref: Ref, slot: string): void;
+  /** What of the page can be changed; a button is pressed all the same. At first all of it. */
+  allow(changes: { readonly line: (ref: Ref) => boolean; readonly values: boolean }): void;
+  close(): void;
+}
+
+// ---------- the views ----------
+
+/** What the views need of the drawing they are in. */
+interface Inside {
+  readonly frameOf: (ref: Ref, layout?: "cols" | "col") => Frame;
+  readonly picked: DrawingOptions["picked"];
+  readonly field: DrawingOptions["field"];
+  readonly diagram: DrawingOptions["diagram"];
+  readonly mayChange: boolean;
+  /** Takes in the frame of a line inside a kind of Exo's, until what it gives back is called. */
+  readonly hold: (ref: Ref, frame: Frame) => () => void;
+  /** Makes such a frame show its line. */
+  readonly settle: (frame: Frame) => void;
+}
+const Drawing = createContext<Inside | null>(null);
+/** The frame whose line a view fills; null inside a drawing, where nothing has a frame. */
+const Filled = createContext<Frame | null>(null);
+/** Whether that frame is a bullet's: in a list. */
+const Bullet = createContext(false);
+/** What the blocks inside a view are to the page; null: part of a drawing. */
+const Holds = createContext<"blocks" | "columns" | "bullets" | null>("blocks");
+/** Inside a choice: what is picked, and the options' words. */
+interface Choice {
+  readonly picked: readonly string[];
+  readonly options: readonly { readonly label: string; readonly value: string }[];
+}
+const Chosen = createContext<{ readonly ref: Ref; readonly choice: Choice } | null>(null);
+const Choosing = createContext<(choice: Choice) => void>(() => undefined);
+
+const OWN_LINE = new Set(["Text", "Callout", "Divider", "CheckBox", "TextField"]);
+
+function useDrawing(): Inside {
+  const drawing = useContext(Drawing);
+  if (drawing === null) throw new Error("a view of the surface editor is outside its drawing");
+  return drawing;
+}
+/** Says what the line of the frame around this view shows. */
+function useLine(line: Partial<Line>): void {
+  const frame = useContext(Filled);
+  useLayoutEffect(() => {
+    if (frame) frame.line = { type: "view", words: "", ...frame.line, ...line };
+  });
+}
+
+/** One block of the page. */
+function Block({ id, children }: { readonly id: string; readonly children: ReactNode }) {
+  const { frameOf } = useDrawing();
+  const surface = useA2uiSurface();
+  const holds = useContext(Holds);
+  const ref = refOf(id);
+  const type = surface?.componentsModel.get(id)?.type ?? "";
+  if (type === "List") return <Holds.Provider value="bullets">{children}</Holds.Provider>;
+  if (ref === undefined) return null; // A column's title: today's columns have none.
+  if (type === "Row") {
+    frameOf(ref, "cols");
+    return <Holds.Provider value="columns">{children}</Holds.Provider>;
+  }
+  if (holds === "columns") {
+    frameOf(ref, "col");
+    return <Holds.Provider value="blocks">{children}</Holds.Provider>;
+  }
+  const frame = frameOf(ref);
+  return (
+    <Filled.Provider value={frame}>
+      <Bullet.Provider value={holds === "bullets"}>
+        <Holds.Provider value={null}>
+          {frame.p && createPortal(OWN_LINE.has(type) || type === "Column" ? children : <Other type={type}>{children}</Other>, frame.p.viz)}
+        </Holds.Provider>
+      </Bullet.Provider>
+    </Filled.Provider>
+  );
+}
+/** Inside a kind today's page has no look for, where all is Exo's own. */
+const InExos = createContext(false);
+/** Inside a group that is an example: nothing there is real, or can be set. */
+const InExample = createContext(false);
+/** A line inside a drawing: the frame and the controls it has outside one. Its words are not typed in there. */
+function InnerLine({ id, children }: { readonly id: string; readonly children: ReactNode }) {
+  const { hold, settle } = useDrawing();
+  const place = useRef<HTMLDivElement>(null);
+  const ref = refOf(id) ?? "";
+  const [frame] = useState(() => newFrame(ref));
+  useLayoutEffect(() => {
+    place.current?.append(frame);
+    return hold(ref, frame);
+  }, [ref, frame, hold]);
+  // Its view has said by now what it shows.
+  useLayoutEffect(() => { settle(frame); });
+  return <div ref={place}><Filled.Provider value={frame}>{children}</Filled.Provider></div>;
+}
+/** A view whose block can be set in its line, also where the block has no frame of its own; `Sample` in an example. */
+function settable<Props>(View: (held: ViewProps<Props>) => ReactNode, Sample: (held: ViewProps<Props>) => ReactNode): (held: ViewProps<Props>) => ReactNode {
+  return function Settable(held) {
+    const [filled, example] = [useContext(Filled), useContext(InExample)];
+    if (filled) return <View {...held} />;
+    return example ? <Sample {...held} /> : <InnerLine id={held.id}><View {...held} /></InnerLine>;
+  };
+}
+/** A kind today's page has no look for: Exo's or A2UI's own view, in Exo's theme, which shows its words too. */
+function Other({ type, children }: { readonly type: string; readonly children: ReactNode }) {
+  useLine({ type: "own" });
+  return (
+    <div className="exo-canvas" inert={type === "Slider" /* What it sets is saved nowhere yet. */}>
+      <Filled.Provider value={null}><InExos.Provider value={true}>{children}</InExos.Provider></Filled.Provider>
+    </div>
+  );
+}
+/** Today's look of a component, but inside a kind of Exo's. */
+function todays<Props>(Today: (held: ViewProps<Props>) => ReactNode): (held: ViewProps<Props>) => ReactNode {
+  return function Todays(held) {
+    return useContext(InExos) && held.exo ? held.exo : <Today {...held} />;
+  };
+}
+
+type Held = ViewProps<object>;
+const childrenOf = (surface: SurfaceModel<ReactCatalogComponent>, id: string): readonly string[] => {
+  const children: unknown = surface.componentsModel.get(id)?.properties["children"];
+  return Array.isArray(children) ? (children as readonly string[]) : [];
+};
+/** The components a view holds, by the ids they have in the page: those in its props are the renderer's own. */
+function useChildren({ id }: Held): readonly string[] {
+  const surface = useA2uiSurface();
+  return surface ? childrenOf(surface, id) : [];
+}
+function Blocks(held: Held) {
+  const { buildChild } = held;
+  return useChildren(held).map((id) => <Block key={id} id={id}>{buildChild(id)}</Block>);
+}
+
+function ListView(held: Held) {
+  const holds = useContext(Holds);
+  const ids = useChildren(held);
+  return holds === null ? ids.map((id) => held.buildChild(id)) : <Blocks {...held} />;
+}
+function RowView(held: Held) {
+  const holds = useContext(Holds);
+  const ids = useChildren(held);
+  return holds === null ? <div className="panes">{ids.map((id) => held.buildChild(id))}</div> : <Blocks {...held} />;
+}
+function ColumnView(held: Held) {
+  const example = extended(held.metadata, "exosurface_example") === true;
+  const column = <PlainColumn {...held} />;
+  return example ? <InExample.Provider value={true}>{column}</InExample.Provider> : column;
+}
+function PlainColumn(held: Held) {
+  const holds = useContext(Holds);
+  const filled = useContext(Filled);
+  const chosen = useContext(Chosen);
+  const inExos = useContext(InExos);
+  const ids = useChildren(held);
+  const { id } = held;
+  if (holds !== null) return <Blocks {...held} />;
+  if (filled) return <Drawn {...held} />;
+  if (chosen?.choice.options.some(({ value }) => value === refOf(id))) return <Option {...held} />;
+  // A choice looks the same wherever it stands.
+  if (ids[0] === idOf(refOf(id) ?? "", "pick")) return <InExos.Provider value={false}><Drawn {...held} /></InExos.Provider>;
+  if (inExos) return <div className="stack">{ids.map((one) => held.buildChild(one))}</div>;
+  return <Pane {...held} />;
+}
+/** A block with a drawing under its line: the first child holds the line's words. */
+function Drawn(held: Held) {
+  const [first, ...rest] = useChildren(held);
+  const bullet = useContext(Bullet);
+  const [choice, setChoice] = useState<Choice>({ picked: [], options: [] });
+  const ref = refOf(held.id) ?? "";
+  useLine({ type: bullet ? "bullet" : "view" });
+  const inside = rest.map((id) => <Whole key={id} id={id}>{held.buildChild(id)}</Whole>);
+  const picks = first === idOf(ref, "pick");
+  return (
+    <>
+      <Choosing.Provider value={setChoice}>{first !== undefined && held.buildChild(first)}</Choosing.Provider>
+      <Filled.Provider value={null}>
+        {picks ? <Chosen.Provider value={{ ref, choice }}><div className="panes">{inside}</div></Chosen.Provider> : inside}
+      </Filled.Provider>
+    </>
+  );
+}
+const TODAYS = new Set([...OWN_LINE, "Column", "Row", "List", "Table", "Chart"]);
+/** A part of a drawing; in Exo's theme where today's page has no look for it. */
+function Whole({ id, children }: { readonly id: string; readonly children: ReactNode }) {
+  const type = useA2uiSurface()?.componentsModel.get(id)?.type ?? "";
+  return TODAYS.has(type) ? children : <div className="exo-canvas">{children}</div>;
+}
+/** A group inside a drawing: columns of panes as they are, else one pane. */
+function Pane(held: Held) {
+  const surface = useA2uiSurface();
+  const [title, ...ids] = useChildren(held);
+  const type = (id: string) => surface?.componentsModel.get(id)?.type;
+  const isNote = (id: string) => surface?.componentsModel.get(id)?.properties["variant"] === "caption";
+  const heading = title !== undefined && held.buildChild(title);
+  if (ids.some((id) => ["Row", "Table", "Chart"].includes(type(id) ?? "")) || ids[0]?.startsWith("source_"))
+    return <>{heading}{ids.map((id) => <Whole key={id} id={id}>{held.buildChild(id)}</Whole>)}</>;
+  return (
+    <div className="pane">
+      {heading}
+      <div className="sk">{ids.filter((id) => !isNote(id)).map((id) => held.buildChild(id))}</div>
+      {ids.filter(isNote).map((id) => held.buildChild(id))}
+    </div>
+  );
+}
+/** An option of a choice, with what it holds and the button that picks it. */
+function Option(held: Held) {
+  const { picked, mayChange } = useDrawing();
+  const chosen = useContext(Chosen);
+  const example = useContext(InExample);
+  const ids = useChildren(held);
+  const own = refOf(held.id) ?? "";
+  if (chosen === null) return null;
+  const { ref, choice } = chosen;
+  const label = choice.options.find(({ value }) => value === own)?.label ?? "";
+  const on = choice.picked.includes(own);
+  return (
+    <div className={`pane${on ? " sel" : choice.picked.length > 0 ? " unsel" : ""}`}>
+      <h4>{label}</h4>
+      <Chosen.Provider value={null}>{ids.map((id) => held.buildChild(id))}</Chosen.Provider>
+      {!example && <button type="button" className={`pick${on ? " main" : ""}`} aria-label={`${on ? "Picked: " : "Pick: "}${label}`} aria-pressed={on} disabled={!mayChange} onClick={() => { picked(ref, own); }}>
+        {on ? "Picked" : "Pick this"}
+      </button>}
+    </div>
+  );
+}
+function ChoicePickerView({ props: { label = "", options, value } }: ViewProps<{ readonly label?: string; readonly options: Choice["options"]; readonly value: readonly string[] }>) {
+  const choosing = useContext(Choosing);
+  const choice = JSON.stringify({ picked: value, options: options.map((one) => ({ label: one.label, value: one.value })) } satisfies Choice);
+  useLine({ words: label });
+  useLayoutEffect(() => {
+    choosing(JSON.parse(choice) as Choice);
+  }, [choosing, choice]);
+  return useContext(Filled) || label === "" ? null : <h4>{label}</h4>;
+}
+
+function TextView({ props: { text = "", variant }, id, metadata }: ViewProps<{ readonly text?: string; readonly variant?: string }>) {
+  const filled = useContext(Filled);
+  const bullet = useContext(Bullet);
+  const level = extended(metadata, "exosurface_heading");
+  const type = typeof level === "number" ? `h${String(level)}` : bullet ? "bullet" : "text";
+  useLine(id.startsWith("title_") ? { words: text } : { type, words: text });
+  if (filled) return null;
+  const sketched = extended(metadata, "exosurface_sketched") as { readonly line: string; readonly width: number } | undefined;
+  if (sketched) return <SketchedLine {...sketched} words={text} />;
+  if (id.startsWith("title_")) return text === "" ? null : <h4>{text}</h4>;
+  if (id.startsWith("source_")) return <Diagram source={text} other={<OtherDiagram id={id} source={text} />} />;
+  return variant === "caption" ? <div className="note">{text}</div> : <div>{text}</div>;
+}
+/** A diagram the page draws, where it does. */
+function OtherDiagram({ id, source }: { readonly id: string; readonly source: string }) {
+  const place = useRef<HTMLDivElement>(null);
+  const { diagram } = useDrawing();
+  useLayoutEffect(() => {
+    if (place.current) diagram?.(id, { place: place.current, source });
+  }, [id, source, diagram]);
+  useLayoutEffect(() => () => { diagram?.(id, null); }, [id, diagram]);
+  return diagram ? <div ref={place} /> : <pre>{source}</pre>;
+}
+function CalloutView({ props: { text = "", title = "", tone = "note" } }: ViewProps<{ readonly text?: string; readonly title?: string; readonly tone?: string }>) {
+  useLine({ type: "callout", words: text, title, tone });
+  return useContext(Filled) ? null : <div className="put">{title && <h4>{title}</h4>}{text}</div>;
+}
+function DividerView() {
+  useLine({ type: "divider", words: "" });
+  return useContext(Filled) ? null : <div className="fold1" />;
+}
+type CheckBoxHeld = ViewProps<{ readonly label?: string; readonly value?: boolean }>;
+function CheckBoxView({ props: { label = "", value = false } }: CheckBoxHeld) {
+  useLine({ type: "todo", words: label, done: value });
+  return null;
+}
+const SampleCheckBox = ({ props: { label = "", value = false } }: CheckBoxHeld) => <div>{`${value ? "✓ " : ""}${label}`}</div>;
+/** The place of a field's editor. */
+function TypedField({ of, field }: { readonly of: Ref; readonly field: NonNullable<DrawingOptions["field"]> }) {
+  const place = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    field(of, place.current);
+    return () => { field(of, null); };
+  }, [of, field]);
+  return <div className="exo-canvas exo-words"><div data-words={of} ref={place} /></div>;
+}
+type FieldHeld = ViewProps<{ readonly label?: string; readonly value?: string | number }>;
+const numberOf = ({ metadata }: FieldHeld) => extended(metadata, "exosurface_number") as { readonly unit: string; readonly as?: string } | undefined;
+const isTime = ({ metadata }: FieldHeld) => extended(metadata, "exosurface_time") === true;
+/** A value that is only to be read. */
+function ReadValue(held: FieldHeld) {
+  const { props: { label = "", value = "" } } = held;
+  const number = numberOf(held);
+  const shown = number && value !== "" ? money({ value: Number(value), ...number }) : String(value);
+  return <div className="read"><span className="note">{label}</span> <span>{shown}</span></div>;
+}
+function ValueView(held: FieldHeld) {
+  const { props: { label = "", value = "" } } = held;
+  const number = numberOf(held);
+  useLine({ words: label, ...(number ? { type: "amount", amount: { value: Number(value), ...number } } : { type: "time", when: String(value) }) });
+  return null;
+}
+const SettableValue = settable(ValueView, ReadValue);
+function WordsView(held: FieldHeld) {
+  const { props: { label = "", value = "" }, id, exo } = held;
+  useLine({ type: "view", words: label });
+  const { field } = useDrawing();
+  const ref = refOf(id);
+  if (useContext(Filled) === null) return <ReadValue {...held} />; // Typed in only on a line of its own.
+  if (field && ref !== undefined) return <TypedField of={ref} field={field} />;
+  return exo ? <div className="exo-canvas">{exo}</div> : <div>{`${label} ${String(value)}`}</div>;
+}
+const TextFieldView = (held: FieldHeld) => (numberOf(held) || isTime(held) ? <SettableValue {...held} /> : <WordsView {...held} />);
+function ChartView({ props, exo }: ViewProps<ChartProps>) {
+  return props.kind === "line" ? <div className="exo-canvas">{exo}</div> : <Bars {...props} />;
+}
+
+const CATALOG = exoCatalog({
+  Text: todays(TextView),
+  Column: todays(ColumnView),
+  Row: todays(RowView),
+  List: todays(ListView),
+  Callout: todays(CalloutView),
+  Divider: todays(DividerView),
+  CheckBox: settable(CheckBoxView, SampleCheckBox),
+  TextField: TextFieldView,
+  ChoicePicker: todays(ChoicePickerView),
+  Table: todays(({ props }: ViewProps<TableProps>) => <TableView {...props} />),
+  Chart: todays(ChartView),
+});
+
+// ---------- a frame ----------
+
+const HINTS: Readonly<Record<string, string>> = {
+  view: "Caption", text: "Write, press / for blocks, or @Pi to ask", h1: "Page title", h2: "Heading", bullet: "List item",
+  todo: "To-do", time: "What happens?", amount: "What for?", callout: "Callout",
+};
+const NAMES: Readonly<Record<string, string>> = {
+  view: "Caption", text: "Text", h1: "Big heading", h2: "Heading", bullet: "Bullet", todo: "To-do", time: "Time and plan",
+  amount: "Number or amount", callout: "Callout", divider: "Divider",
+};
+function element<Tag extends keyof HTMLElementTagNameMap>(tag: Tag, className: string): HTMLElementTagNameMap[Tag] {
+  const made = document.createElement(tag);
+  made.className = className;
+  return made;
+}
+
+function newFrame(ref: Ref, layout?: string): Frame {
+  const frame: Frame = element("div", layout ?? "b");
+  frame.dataset["id"] = ref;
+  if (layout !== undefined) return frame;
+  const parts: Parts = {
+    ln: element("div", "ln"), title: element("div", ""), dot: element("span", "dotb"), ck: element("input", "ck"), when: element("input", "when"), t: element("div", "txt"),
+    track: element("div", "track"), val: element("input", "val"), rule: element("div", "rule"), viz: element("div", "viz"),
+  };
+  const { ln, title, dot, ck, when, t, track, val, rule, viz } = parts;
+  dot.textContent = "•";
+  ck.type = "checkbox";
+  when.placeholder = "00:00";
+  val.placeholder = "$0";
+  when.autocomplete = val.autocomplete = "off";
+  t.contentEditable = "plaintext-only";
+  t.spellcheck = true;
+  t.setAttribute("role", "textbox");
+  track.append(element("i", ""));
+  ln.append(title, dot, ck, when, t, track, val, rule);
+  frame.append(ln, viz);
+  frame.p = parts;
+  frame.locked = false;
+  return frame;
+}
+
+/** Puts words in a line. In the one being typed in, only the letters that differ, so that the browser keeps the cursor at its letter. */
+function write(line: HTMLElement, words: string): void {
+  const was = line.textContent;
+  if (was === words) return;
+  const held = line.firstChild;
+  if (document.activeElement !== line || !(held instanceof Text) || held.nextSibling) {
+    line.textContent = words;
+    return;
+  }
+  const selection = getSelection();
+  const at = selection?.focusNode === held ? selection.focusOffset : 0;
+  const now = placeIn(words, was, at);
+  // What is behind the cursor first: the offsets before it still hold.
+  replace(held, at, was.slice(at), words.slice(now));
+  replace(held, 0, was.slice(0, at), words.slice(0, now));
+}
+/** Where the place `at` in `was` is in `words`: outside the letters that differ it moves with its own; among them it is where most letters on its two sides are the same. */
+function placeIn(words: string, was: string, at: number): number {
+  const start = sameStart(was, words);
+  const end = sameEnd(was.slice(start), words.slice(start));
+  if (at <= start) return at;
+  if (at >= was.length - end) return at + words.length - was.length;
+  const among = words.slice(start, words.length - end);
+  const after = samesFrom(was.slice(at, was.length - end), among);
+  const before = samesFrom(reversed(was.slice(start, at)), reversed(among));
+  let best = { at: 0, same: -1 };
+  for (let n = 0; n <= among.length; n++) {
+    const same = (before[among.length - n] ?? 0) + (after[n] ?? 0);
+    if (same > best.same) best = { at: n, same };
+  }
+  return start + best.at;
+}
+/** For each place in `words`, how many letters from there on are those `one` starts with. In one pass (the Z algorithm), so that a line of any length is quick. */
+function samesFrom(one: string, words: string): readonly number[] {
+  const all = one + words;
+  const same = [0];
+  let [from, to] = [0, 0];
+  for (let at = 1; at < all.length; at++) {
+    let n = at < to ? Math.min(to - at, same[at - from] ?? 0) : 0;
+    while (at + n < all.length && all[n] === all[at + n]) n++;
+    if (at + n > to) [from, to] = [at, at + n];
+    same.push(n);
+  }
+  return one === "" ? [] : same.slice(one.length).map((n) => Math.min(n, one.length));
+}
+function reversed(words: string): string {
+  return words.split("").reverse().join("");
+}
+function sameStart(one: string, other: string): number {
+  let n = 0;
+  while (n < one.length && n < other.length && one[n] === other[n]) n++;
+  return n;
+}
+function sameEnd(one: string, other: string): number {
+  let n = 0;
+  while (n < one.length && n < other.length && one.at(-1 - n) === other.at(-1 - n)) n++;
+  return n;
+}
+/** Replaces in `text`, from `from` on, the letters in which `was` and `words` differ. */
+function replace(text: Text, from: number, was: string, words: string): void {
+  if (was === words) return;
+  const start = sameStart(was, words);
+  const end = sameEnd(was.slice(start), words.slice(start));
+  text.replaceData(from + start, was.length - start - end, words.slice(start, words.length - end));
+}
+
+function money({ value, unit, as }: NonNullable<Line["amount"]>): string {
+  if (as !== undefined) return as;
+  return unit === "$" ? `$${rounded(value)}` : unit === "%" ? `${rounded(value)}%` : `${rounded(value)}${unit && ` ${unit}`}`;
+}
+
+/** Makes a frame show its line. */
+function fill(frame: Frame, hint = HINTS["text"]): void {
+  const { p, line } = frame;
+  if (!p || !line) return;
+  const { type, words, title = "", tone = "", done = false, when = "", amount } = line;
+  if (frame.drawnAs !== type) {
+    frame.drawnAs = type;
+    frame.dataset["type"] = type;
+    p.dot.hidden = type !== "bullet";
+    p.ck.hidden = type !== "todo";
+    p.when.hidden = type !== "time";
+    p.track.hidden = p.val.hidden = type !== "amount";
+    p.rule.hidden = type !== "divider";
+    p.t.hidden = type === "divider";
+    p.ln.hidden = type === "own";
+    p.viz.hidden = type !== "view" && type !== "own";
+    p.t.contentEditable = "plaintext-only";
+    frame.locked = false;
+    p.t.dataset["ph"] = (type === "text" ? hint : HINTS[type]) ?? "";
+    p.t.setAttribute("aria-label", NAMES[type] ?? "Text");
+  }
+  write(p.t, words);
+  p.title.hidden = type !== "callout" || title === "";
+  if (!p.title.hidden) {
+    p.title.textContent = title;
+    // The catalog's own look of a title, in its colour for the tone.
+    p.title.className = `exo-canvas exo-callout-title exo-callout-${tone}`;
+  }
+  const name = words || "empty block";
+  frame.classList.toggle("done", type === "todo" && done);
+  if (type === "todo") {
+    p.ck.checked = done;
+    p.ck.setAttribute("aria-label", `Done: ${name}`);
+  }
+  if (type === "time") {
+    if (!p.when.dirty) p.when.value = when;
+    p.when.setAttribute("aria-label", `Time for ${name}`);
+  }
+  if (type === "amount" && amount) {
+    if (!p.val.dirty) p.val.value = money(amount);
+    p.val.setAttribute("aria-label", `Amount for ${name}`);
+  }
+}
+
+/** The bars of amounts that follow each other share one scale, those of one unit; one alone has none, except a share of 100. */
+function scale(frames: readonly Frame[]): void {
+  let run: Frame[] = [];
+  const draw = () => {
+    for (const frame of run) {
+      const { value, unit } = amountOf(frame);
+      const like = run.map(amountOf).filter((one) => one.unit === unit);
+      const bar = frame.p?.track.firstElementChild;
+      if (!(bar instanceof HTMLElement) || !frame.p) continue;
+      frame.p.track.style.visibility = unit === "%" || like.length > 1 ? "" : "hidden";
+      bar.style.width = `${String(Math.min(100, (100 * value) / (unit === "%" ? 100 : Math.max(1, ...like.map((one) => one.value)))))}%`;
+    }
+    run = [];
+  };
+  for (const frame of frames)
+    if (frame.line?.type === "amount") run.push(frame);
+    else draw();
+  draw();
+}
+const amountOf = (frame: Frame) => frame.line?.amount ?? { value: 0, unit: "" };
+
+// ---------- the drawing ----------
+
+const SURFACE = "surface";
+
+export function openDrawing({ box, words, framed, picked, pressed, field, diagram, hint }: DrawingOptions): SurfaceDrawing {
+  const frames = new Map<Ref, Frame>();
+  const processor = new MessageProcessor([CATALOG], ({ sourceComponentId }) => {
+    const button = refOf(sourceComponentId);
+    if (button !== undefined) pressed?.(button);
+  }, { validationConfig: { ...STRICT_VALIDATION, allowOrphanComponents: true } });
+  let blocks: readonly SurfaceBlock[] = [];
+  let beside: readonly Beside[] = [];
+  let page: SurfacePage = pageOf([], words);
+  processor.processMessages(messagesOf(page, SURFACE, CATALOG.id));
+  const made = processor.getSurfaces().get(SURFACE);
+  if (!made) throw new Error("A2UI made no surface");
+  const surface: SurfaceModel<ReactCatalogComponent> = made;
+
+  const frameOf: Inside["frameOf"] = (ref, layout) => {
+    const there = frames.get(ref);
+    if (there) return there;
+    const made = newFrame(ref, layout);
+    frames.set(ref, made);
+    if (layout === undefined) framed(ref, made);
+    return made;
+  };
+  const root = createRoot(document.createElement("div"));
+  let mayChange = true;
+  let mayType: (ref: Ref) => boolean = () => true;
+  /** The frames of the lines inside drawings: React holds their places. */
+  const inner = new Set<Frame>();
+  const settle = (frame: Frame) => {
+    fill(frame, hint);
+    if (!frame.p) return;
+    const { t, ck, when, val } = frame.p;
+    const typed = !inner.has(frame) && mayType(frame.dataset["id"] ?? "");
+    if (typed === frame.locked) {
+      t.contentEditable = typed ? "plaintext-only" : "false";
+      t.ariaReadOnly = String(!typed);
+    }
+    frame.locked = !typed;
+    if (ck.disabled === mayChange) ck.disabled = when.readOnly = val.readOnly = !mayChange;
+    if (inner.has(frame)) scale([frame]);
+  };
+  const settleAll = () => {
+    for (const frame of [...frames.values(), ...inner]) settle(frame);
+  };
+  const hold: Inside["hold"] = (ref, frame) => {
+    inner.add(frame);
+    framed(ref, frame);
+    return () => {
+      inner.delete(frame);
+      frame.remove();
+    };
+  };
+  const render = () => {
+    flushSync(() => {
+      root.render(
+        <Drawing.Provider value={{ frameOf, picked, field, diagram, mayChange, hold, settle }}>
+          <MarkdownContext.Provider value={renderMarkdown}>
+            <A2uiSurface surface={surface} />
+          </MarkdownContext.Provider>
+        </Drawing.Provider>,
+      );
+    });
+  };
+  render();
+
+  /** Puts every frame where A2UI's surface says, and takes away those of blocks it no longer has. */
+  function arrange(): void {
+    const plan: [HTMLElement, HTMLElement[]][] = [];
+    const stand = new Set<Ref>();
+    const at = (where: "before" | "after" | "in", ref: Ref | null) => beside.filter((one) => where in one && Object.values(one).includes(ref)).map(({ element: own }) => own);
+    const walk = (into: HTMLElement, id: string, ref: Ref | null) => {
+      const ids = childrenOf(surface, id);
+      const held = ids.flatMap((one) => (one.startsWith("list_") ? childrenOf(surface, one) : [one])).flatMap((one) => refOf(one) ?? []);
+      const own = (one: Ref) => frames.get(one) ?? [];
+      plan.push([into, held.length === 0 ? at("in", ref) : held.flatMap((one) => [...at("before", one), own(one), ...at("after", one)].flat())]);
+      scale(held.flatMap(own));
+      for (const one of held) {
+        stand.add(one);
+        const frame = frames.get(one);
+        if (frame && !frame.p) walk(frame, idOf(one), one);
+      }
+    };
+    walk(box, "root", null);
+    for (const ref of frames.keys()) if (!stand.has(ref)) frames.delete(ref);
+    place(plan);
+  }
+
+  function draw(messages: readonly unknown[]): void {
+    if (messages.length > 0)
+      flushSync(() => {
+        processor.processMessages(messages as never[]);
+      });
+  }
+  return {
+    frames,
+    show(now, near = []) {
+      blocks = now;
+      beside = near;
+      const next = pageOf(blocks, words);
+      draw(changesOf(page, next, SURFACE));
+      page = next;
+      settleAll();
+      arrange();
+    },
+    reworded(ref, slot) {
+      const path = pathOf(page, ref, slot);
+      if (path === undefined) {
+        this.show(blocks, beside);
+        return;
+      }
+      const value = words(ref, slot);
+      const [, , name = ""] = path.split("/");
+      page = { ...page, data: { ...page.data, [ref]: { ...page.data[ref], [name]: value } } };
+      draw([{ version: "1.0", updateDataModel: { surfaceId: SURFACE, path, value } }]);
+      const frame = frames.get(ref);
+      if (frame) settle(frame);
+      for (const one of inner) if (one.dataset["id"] === ref) settle(one);
+    },
+    allow({ line, values }) {
+      mayType = line;
+      if (values !== mayChange) {
+        mayChange = values;
+        render();
+      }
+      settleAll();
+    },
+    close() {
+      // Its host may be drawing now, and React takes no root down then.
+      queueMicrotask(() => { root.unmount(); });
+    },
+  };
+}
+
+/** Puts in each box its elements, in order. The one with the focus stays where it is and the others go around it; only when its box changes is it moved, once. */
+function place(plan: readonly (readonly [HTMLElement, readonly HTMLElement[]])[]): void {
+  const active = document.activeElement;
+  const focused = (one: HTMLElement) => active !== document.body && one.contains(active);
+  for (const [box, elements] of plan) {
+    const still = elements.find((one) => one.parentNode === box && focused(one));
+    const ours = new Set<Node>(elements);
+    const next = (from: Node | null) => {
+      let node = from;
+      while (node && !ours.has(node)) node = node.nextSibling;
+      return node;
+    };
+    let at = next(box.firstChild);
+    for (const one of elements)
+      if (one === at || one === still) at = next(one.nextSibling);
+      else if (one.isConnected && focused(one)) moveFocused(box, one, at);
+      else box.insertBefore(one, at);
+  }
+  for (const [box, elements] of plan) {
+    const ours = new Set<Node>(elements);
+    for (const one of [...box.childNodes]) if (!ours.has(one)) one.remove();
+  }
+}
+/** Moves the element with the focus to another box, and sets focus and cursor again. */
+function moveFocused(box: HTMLElement, one: HTMLElement, before: Node | null): void {
+  const active = document.activeElement;
+  const selection = getSelection();
+  const { anchorNode, anchorOffset = 0, focusNode, focusOffset = 0 } = selection ?? {};
+  if ("moveBefore" in box) box.moveBefore(one, before);
+  else (box as HTMLElement).insertBefore(one, before);
+  if (active instanceof HTMLElement && document.activeElement !== active) active.focus({ preventScroll: true });
+  if (anchorNode && focusNode && one.contains(anchorNode)) selection?.setBaseAndExtent(anchorNode, anchorOffset, focusNode, focusOffset);
+}

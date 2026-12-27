@@ -1,0 +1,18 @@
+/* What a block's line shows of its comments: the button that comments, how many there are, how many are new, and unsent words. */
+@scope (.exo-editor){
+.marks{display:contents}
+.b.about{outline:2px solid var(--pi);outline-offset:2px}
+.cm{flex:none;width:26px;height:24px;padding:0;border:0;background:none;color:var(--dim);display:grid;place-items:center;opacity:0}
+.b:hover>.ln .cm,.cm:focus-visible{opacity:1}
+.cm:hover{background:var(--soft);color:var(--pi)}
+.b[data-type=h1] .cm{margin-top:7px}
+.cm.had{opacity:.65}
+.txt:empty~.marks .cm,.b[data-type=divider] .cm{display:none}
+@media (hover:none){.cm{opacity:.6}}
+.bub{border:1.5px dashed var(--pi);color:var(--pi);background:var(--pass);font-weight:700;border-radius:11px}
+.tail .dr{color:var(--pi);border-color:var(--pi);background:none;border-radius:11px}
+.tail .bub{position:relative}
+.tail .bub.new{border-style:solid}
+.cnt{position:absolute;top:-9px;right:-9px;min-width:17px;height:17px;padding:0 4px;border-radius:9px;background:var(--pi);color:var(--on);font-size:11px;font-weight:700;line-height:17px;text-align:center;box-shadow:0 0 0 2px var(--bg)}
+.refused{margin:0 0 6px 32px;color:var(--no);font-size:13px}
+}
