@@ -1,5 +1,5 @@
-// A surface with something of every kind that is saved on it, typed on while Pi Roam's own backup copies it: the parts of
-// demo/backup.ts. Nothing here copies or restores: that is Pi Roam's.
+// A surface with something of every kind that is saved on it, typed on while Pi Roam's own backup copies it: what
+// demo/backup.ts and test/backup.test.ts share. Nothing here copies or restores: that is Pi Roam's.
 import { setTimeout as pause } from "node:timers/promises";
 import { BACKGROUND_CONTEXT as context, idOf, PI_WORKSPACE, type PiRoamPrincipal, type SessionId, ThingsList, until, withTicks } from "@earendil-works/pi-roam/v1";
 import { BackupKind } from "@earendil-works/pi-roam/v1/backup";
@@ -63,8 +63,11 @@ export async function typingOn(page: Page) {
   };
 }
 
-/** Waits until Pi Roam says what its owner reads in the Backup's settings: its own data and `sessions` sessions are backed up. */
-export async function caughtUp(roam: Roam, owner: PiRoamPrincipal, sessions: number): Promise<void> {
+/**
+ * Waits until Pi Roam says what its owner reads in the Backup's settings: its own data is backed up, all that is saved of a
+ * surface in it, and with `sessions` that many sessions are too, each of which it starts a worker for.
+ */
+export async function caughtUp(roam: Roam, owner: PiRoamPrincipal, sessions?: number): Promise<void> {
   const page = await roam.client(owner, context);
   const { list } = await page.get(ThingsList, { workspace: PI_WORKSPACE, kind: BackupKind.name, from: "" }, context);
   const [row] = (await until(list, ({ rows }) => rows.length > 0, within("the backup", context))).rows;
@@ -72,7 +75,7 @@ export async function caughtUp(roam: Roam, owner: PiRoamPrincipal, sessions: num
   if (!thing) throw new Error("this Pi has no backup");
   const backup = withTicks(await page.get(BackupKind.contract, { workspace: PI_WORKSPACE, thing }, context), "manage");
   if (!backup) throw new Error("only an owner sees the backup");
-  await until(backup.counts, ({ synced }) => synced === sessions, within(`${String(sessions)} sessions backed up`, context));
+  if (sessions !== undefined) await until(backup.counts, ({ synced }) => synced === sessions, within(`${String(sessions)} sessions backed up`, context));
   await until(backup.server, (now) => now?.kind === "synced", within("Pi Roam's own data backed up", context));
 }
 

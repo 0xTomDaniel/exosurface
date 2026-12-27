@@ -44,9 +44,9 @@ runDemo(async () => {
     return { run: `const { revision } = await ${TOOLS}read({}); return await ${TOOLS}insert({ revision, blocks: [${JSON.stringify(block)}] });` };
   });
   closing("both machines and the scripted model", async () => {
-    try { await Promise.all(machines.map((machine) => machine.stop())); } finally {
-      try { await model.close(); } finally { await rm(folder, { recursive: true, force: true }); }
-    }
+    try { await Promise.all(machines.map((machine) => machine.stop())); } finally { await model.close(); }
+    // Not after a stop that failed: own-roam.ts tries again as the process ends, and finds its Pi Roam by the files in here.
+    await rm(folder, { recursive: true, force: true });
   });
   const models = { providers: { scripted: { api: "openai-completions", baseUrl: model.baseUrl, apiKey: "offline", models: [{ id: "scripted", contextWindow: 200_000, maxTokens: 8_000 }] } } };
   const [home, drive, taken, newHome] = [join(folder, "first"), join(folder, "drive"), join(folder, "drive-taken-out"), join(folder, "second")];
