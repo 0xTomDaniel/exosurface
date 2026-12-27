@@ -37,6 +37,9 @@ after(async () => {
 const block = () => view.container.querySelector<HTMLElement>('section[aria-label="Exo"]');
 // Exo's words in the block (since #79 the block opens with the person's latest message as a bubble above them).
 const reply = () => exoReply(screen.container);
+// No words of Exo's: their place is there at once, the words in it a moment later (ClosingWords, exo-turn.tsx), so an empty
+// reply() alone may be words still to come.
+const wordless = () => reply()?.textContent === '' && !screen.container.querySelector('[data-exo-remark]');
 const input = () => view.container.querySelector<HTMLTextAreaElement>('form[aria-label="Message Exo"] textarea');
 const pageText = () => required(view.container.querySelector('main'), "Expected view.container.querySelector('main') to be non-null").textContent + (view.container.querySelector('form[aria-label="Message Exo"]')?.textContent ?? '');
 const until = waiter(() => `page: ${pageText()}`);
@@ -75,7 +78,7 @@ void test('after a send and Exo\'s finished turn, the page in view carries Exo\'
   // E4: while Exo works, its block says so.
   await until('the block to say Exo is working', () => reply()?.textContent === 'Reading your message');
   await until('Exo\'s answer on the page in view', () => stagePage().includes(weekPage) && idleBlock() && block()?.querySelector('[data-exo-said]')?.textContent === 'plan the week');
-  assert.equal(reply()?.textContent, '', 'answered through the page, with no closing words');
+  assert.ok(wordless(), 'answered through the page, with no closing words');
   assert.equal(required(input(), "Expected input() to be non-null").value, '');
   // S1: no chat column and no transcript; the person's message is on screen only as the block's bubble.
   assert.ok(view.queryByTestId('bb-thread-chat') === null, 'no chat column');
@@ -105,7 +108,7 @@ void test('a turn in which Exo says nothing leaves the Exo block empty', async t
   const ended = () => { const d = host.deltas('primary'), third = d.filter(x => x.kind === 'turn.open')[2]; return !!third && d.slice(d.indexOf(third)).some(x => x.kind === 'turn.boundary'); };
   await until('the third turn to end', ended);
   await until('the block to stop saying Exo is working', () => block()?.querySelector('[role="status"]') === null);
-  assert.equal(required(reply(), "Expected reply() to be non-null").textContent, '');
+  assert.ok(wordless(), 'no words of Exo\'s in the block');
   assert.equal(required(input(), "Expected input() to be non-null").value, '');
 });
 
@@ -141,14 +144,12 @@ void test('each page\'s Exo block shows the person\'s latest message on that pag
   await turn('and the roses by the fence');
   await until('the week page as a pill', () => strip().some(b => b.textContent === 'Week plan'));
   fireEvent.click(required(strip().find(b => b.textContent === 'Week plan'), "Expected strip().find(b => b.textContent === 'Week plan') to be non-null"));
-  await until('the week page\'s own message in its block', () => said() === 'draw week: Week plan');
-  assert.equal(required(reply(), "Expected reply() to be non-null").textContent, `Exo (${profile}): draw week: Week plan`);
+  await until('the week page\'s own message and Exo\'s words in its block', () => said() === 'draw week: Week plan' && reply()?.textContent === `Exo (${profile}): draw week: Week plan`);
   assert.equal(count(required(required(block(), "Expected block() to be non-null").textContent, "Expected block().textContent to be non-null"), 'Garden'), 0);
   assert.equal(count(required(required(block(), "Expected block() to be non-null").textContent, "Expected block().textContent to be non-null"), 'roses'), 0);
   // Back on the latest page: its own latest message, a turn that drew nothing while it was the topic.
   fireEvent.click(view.getByRole('button', { name: 'Back to the current topic' }));
-  await until('the garden page\'s own message in its block', () => said() === 'and the roses by the fence');
-  assert.equal(required(reply(), "Expected reply() to be non-null").textContent, `Exo (${profile}): and the roses by the fence`);
+  await until('the garden page\'s own message and Exo\'s words in its block', () => said() === 'and the roses by the fence' && reply()?.textContent === `Exo (${profile}): and the roses by the fence`);
   assert.equal(count(required(required(block(), "Expected block() to be non-null").textContent, "Expected block().textContent to be non-null"), 'Week'), 0);
 });
 
@@ -218,7 +219,7 @@ void test('pages-and-activity#acceptance-exo-block-sent-page: a question about t
   await until('the kept page to carry the answer', () => !!screen.container.querySelector('.exo-stage [data-surface="plum"]')?.textContent.includes(ripe));
   assert.equal(inView(), 'plum');
   assert.equal(said(), 'which plums are ripe?');
-  assert.equal(reply()?.textContent, '');
+  assert.ok(wordless(), 'no closing words on the kept page');
 });
 
 // #215, pages-and-activity#acceptance-exo-block-sent-page: the diagnostic above can pass while the native stage and the
