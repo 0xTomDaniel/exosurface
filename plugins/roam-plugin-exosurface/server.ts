@@ -7,6 +7,7 @@ import { SURFACE_TOOLS, SurfaceToolsKind } from "./contract.ts";
 import { serveDispatch } from "./dispatch.ts";
 import { forgetMade, serveHome } from "./home/server.ts";
 import { surfacesPlugin } from "./plugin.ts";
+import { serveReport } from "./report.ts";
 import { whenRemoved } from "./surface-text.ts";
 
 const ToolSwitches = surfacesPlugin.thingValue(SurfaceToolsKind, "switches", switchesValue(SURFACE_TOOLS));
@@ -15,6 +16,7 @@ export default defineFacet((host, self) => {
   serveHome(host);
   serveToolSwitches(host, SurfaceToolsKind, SURFACE_TOOLS, ToolSwitches);
   serveDispatch(host);
+  serveReport(host);
   const { forget } = serveActs(host);
   whenRemoved(self, async (session, ctx) => {
     await forget(session, ctx);

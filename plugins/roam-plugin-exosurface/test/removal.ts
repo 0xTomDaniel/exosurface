@@ -6,7 +6,7 @@ import { type TestServer, thingsStore, within } from "@earendil-works/pi-roam/v1
 import { SurfaceActs } from "../contract.ts";
 import { MyHome } from "../home/contract.ts";
 import { insert, plain } from "./every-kind.ts";
-import { ownPlacesOf } from "./stored.ts";
+import { addThreadMarks, ownPlacesOf } from "./stored.ts";
 import { clientOf, exoOf, type personAt, type Server } from "./support.ts";
 
 const placeOf = (session: SessionId) => session as string as WorkspaceId;
@@ -31,8 +31,8 @@ export async function pressedSurface(server: Server, who: Awaited<ReturnType<typ
   return { session, place };
 }
 
-/** Blocks with words, one of them changed and removed, a version, a press, and words of Exo's beside the surface. `typist` goes on in the line. */
-export async function filled(server: Server, who: Awaited<ReturnType<typeof personAt>>, session: SessionId) {
+/** Blocks with words, one of them changed and removed, a version, a press, a look, a pause, a comment with its marks and Exo's reply, and words of Exo's beside the surface. `typist` goes on in the line. */
+export async function filled(server: Pick<TestServer, "client" | "dataDir" | "host">, who: Awaited<ReturnType<typeof personAt>>, session: SessionId) {
   const mine = await clientOf(server, who, session);
   assert.ok((await mine.act(insert("line", plain, { "": "private words" }), insert("old", plain, { "": "old words" }))).ok);
   assert.ok((await mine.act({ do: "text", ref: "old", old: "old", new: "older" })).ok);
@@ -41,8 +41,17 @@ export async function filled(server: Server, who: Awaited<ReturnType<typeof pers
   // After the look: a button has no form in a version yet.
   assert.ok((await mine.act(insert("go", { type: "button", text: true, value: { action: "go", sends: [], look: "primary" } }, { "": "Go" }))).ok);
   const acts = async (as: Parameters<Server["client"]>[0]) => (await server.client(as, context)).get(SurfaceActs, { session }, context);
-  assert.deepEqual(await (await acts(who)).press({ cause: "press", ref: "go", page: "a page" }, context), { ok: true });
-  assert.deepEqual(await (await acts(exoOf(session))).ended({ round: 1, causes: ["press"], text: "said beside it" }, context), { kept: true });
+  const { press, look, pause, comment } = await acts(who);
+  assert.deepEqual(await press({ cause: "press", ref: "go", page: "a page" }, context), { ok: true });
+  assert.deepEqual(await look({ cause: "looked", page: "a page", at: 0, finished: ["go"] }, context), { ok: true });
+  assert.deepEqual(await comment({ cause: "commented", page: "a page", message: "m1", text: "a private comment", on: { block: "line", thread: "t1" } }, context), { ok: true });
+  // Whoever replies has read what they reply to: the read mark the other two are made from.
+  assert.deepEqual(await comment({ cause: "replied", page: "a page", message: "m2", text: "a private reply", on: { thread: "t1" } }, context), { ok: true });
+  const exo = await acts(exoOf(session));
+  assert.deepEqual(await exo.reply({ id: "r1", round: 1, asked: { thread: "t1", text: "a private answer" } }, context), { thread: "t1" });
+  addThreadMarks(server.dataDir, session);
+  assert.deepEqual(await pause({ page: "a page", paused: true }, context), { ok: true });
+  assert.deepEqual(await exo.ended({ round: 1, causes: ["press"], text: "said beside it" }, context), { kept: true, open: [{ kind: "press", ref: "go" }] });
   return { mine, typist: await (await mine.text("line")).typist() };
 }
 
