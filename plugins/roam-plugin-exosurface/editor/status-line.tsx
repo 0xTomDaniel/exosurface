@@ -1,7 +1,7 @@
 // What a person has to know of their work on the surface, at the foot of the page, where it moves no line they read or type in:
 // that it is not saved yet, why something was not taken, and words that could not go in, to copy.
 import { useMessages } from "@earendil-works/pi-roam/v1/web";
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { messages } from "../messages.ts";
 import { type Offered, useLetters, type Why } from "./kept-text.tsx";
 
@@ -20,6 +20,17 @@ function useLate(out: boolean): boolean {
     };
   }, [out]);
   return late;
+}
+
+/** How long a reason stands at least, so that it can be read. */
+const READ_MS = 5_000;
+/** Why an act of the person's was not taken. Told that an act went well (undefined), it goes, unless it is too new to have been read. */
+export function useReason() {
+  const [reason, setReason] = useState<{ readonly text: string; readonly at: number }>();
+  const tell = useCallback((text: string | undefined) => {
+    setReason((was) => (text !== undefined ? { text, at: Date.now() } : was && Date.now() - was.at < READ_MS ? was : undefined));
+  }, []);
+  return [reason?.text, tell] as const;
 }
 
 const REASONS = { mayNotWrite: "mayNotWrite", gone: "gone", place: "noPlace", refused: "notSaved", unknown: "maybeSaved" } as const satisfies Record<Why, string>;

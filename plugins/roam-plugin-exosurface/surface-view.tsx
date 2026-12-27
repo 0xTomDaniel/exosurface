@@ -14,7 +14,7 @@ import { KeptLetters, useKeptText, useLetters } from "./editor/kept-text.tsx";
 import { type LivePage, openLivePage, type SentEdit, type Wanted } from "./editor/live-page.ts";
 import type { NotRead } from "./editor/values.ts";
 import type { DiagramPlace } from "./editor/surface-drawing.tsx";
-import { Elsewhere, StatusLine } from "./editor/status-line.tsx";
+import { Elsewhere, StatusLine, useReason } from "./editor/status-line.tsx";
 import { messages } from "./messages.ts";
 import { OwnPage, type OwnPlace } from "./own-page.tsx";
 import { SurfaceComments } from "./surface-comments.tsx";
@@ -149,7 +149,7 @@ function Page({ session, place, document, acts }: { readonly session: SessionId;
   const { t } = useMessages(messages);
   const { live } = document.data;
   const pressing = useAction(acts);
-  const [said, setSaid] = useState<string>();
+  const [said, setSaid] = useReason();
   /** Why the surface cannot be read. */
   const [unread, setUnread] = useState<string>();
   const [behind, setBehind] = useState(false);
