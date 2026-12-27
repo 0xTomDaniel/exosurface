@@ -1,0 +1,40 @@
+/* A block's comments: the discussion under it, its threads and the box to write in. Colors and .dim, .vh, .main come from the surface. */
+.thread .top{display:flex;gap:8px;align-items:center}
+.thread .top .dim{flex:1;min-width:0}
+.thread .shut{border:0;background:none;color:var(--dim);padding:0 7px;font-size:17px;line-height:22px}
+.talks{display:flex;flex-direction:column;gap:6px;align-items:flex-start}
+.talks[hidden]{display:none}
+.talks p.msg{max-width:min(82%,560px);padding:7px 12px;border-radius:15px;background:var(--soft);border-bottom-left-radius:4px}
+.talks p.msg b{display:block;font-size:12px;line-height:1.4}
+.talks p.me{align-self:flex-end;background:var(--you);color:var(--on);border-radius:15px;border-bottom-right-radius:4px}
+.talks p.me b{position:absolute}
+.talks .rec{align-self:flex-end;font-size:12px;margin-top:-3px;padding-right:4px}
+.thread,.list,.th{grid-template-columns:minmax(0,1fr)}
+.list{display:grid;gap:12px}
+.list:empty{display:none}
+.th{display:grid;gap:8px;min-width:0}
+.list.some .th:not(.on){opacity:.72}
+.list.some .th:not(.on):hover,.th:focus-within{opacity:1!important}
+.th p.go{cursor:pointer}
+.th .fold{flex:0 1 auto;min-width:0;border:0;background:none;color:var(--dim);padding:1px 4px;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;text-align:left}
+.th .fold:hover{color:var(--fg);text-decoration:underline}
+.th .fold b{color:var(--fg);font-weight:600}
+.th .res{display:block;width:100%}
+.th .res b{color:var(--pi)}
+.th .side{display:flex;gap:6px;align-items:center;max-width:100%;min-width:0}
+.th .side.r{align-self:flex-end}
+.th .side>button:not(.fold),.th .side .nw{flex:none}
+.th .side .rec{margin:0;align-self:center;flex:none}
+@media (max-width:480px){.th .side{flex-wrap:wrap;justify-content:flex-end}}
+.thread .in{align-items:flex-end}
+.thread .more{justify-self:start}
+.thread .nw{background:var(--pi);color:var(--on);font-size:11px;font-weight:650;border-radius:8px;padding:1px 7px;margin-left:8px;white-space:nowrap}
+.thread{border:1.5px dashed var(--pi);background:var(--pass);border-radius:9px;padding:10px 12px;margin:6px 0;display:grid;gap:8px;cursor:auto;font-size:15px}
+.thread{margin-left:32px;position:relative}
+.thread::before{content:"";position:absolute;left:-18px;top:-8px;width:16px;height:28px;border-left:1.5px solid var(--pi);border-bottom:1.5px solid var(--pi);border-bottom-left-radius:8px;opacity:.6}
+@media (max-width:640px){.thread{margin-left:20px}.thread::before{left:-13px;width:11px}}
+.thread p{margin:0;overflow-wrap:anywhere;white-space:pre-wrap}
+.thread .y{color:var(--you)}
+.thread .p{color:var(--pi)}
+.thread .in{display:flex;gap:6px}
+.thread textarea{flex:1;min-width:0;resize:none;field-sizing:content;max-height:180px;line-height:1.4;font:inherit;color:inherit;background:var(--bg);border:1px solid var(--line);border-radius:7px;padding:5px 9px}

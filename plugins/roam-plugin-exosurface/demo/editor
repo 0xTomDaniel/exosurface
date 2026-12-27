@@ -1,0 +1,6 @@
+#!/usr/bin/env bash
+# The surface editor's demo, on the Node mise.toml pins: what it runs and its arguments, demo/editor.ts.
+set -euo pipefail
+demo=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
+PATH="$(cd "$demo/../../.." && just pinned-path)"
+exec node "$demo/editor.ts" "$@"

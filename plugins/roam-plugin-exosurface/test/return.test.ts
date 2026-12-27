@@ -27,7 +27,7 @@ void it("takes a press once when its receipt is lost and the page delivers it ag
     assert.equal(await estimate.shown(), "none yet", "nothing came back to the page");
     await estimate.reconnect();
     await estimate.total("42");
-    await estimate.page.browser.wait(`!document.querySelector(".exo-canvas").inert`);
+    await estimate.deliveredAll(2);
 
     const delivered = await estimate.delivered();
     assert.equal(delivered.length, 2, "the page delivered the press twice");

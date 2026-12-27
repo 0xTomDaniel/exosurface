@@ -223,3 +223,37 @@ void it("rule: a round of Exo's is read back whole after a restart: each block i
   const gone = saved("removed", " b3");
   assert.deepEqual([gone["how"], gone["was"], gone["by"], gone["operation"], gone["root"]], ["removed", was({ "": "Old line" }, { as: "plain" }, null, 1), { kind: "exo", session: surface }, "round", "b3"]);
 });
+
+for (const [what, before, size] of [["one of 70,000 letters", 0, 70_000], ["one of 17,000 after sixty of 800", 60, 17_000]] as const) {
+  const long = "long ".repeat(size / 5);
+  const typedBefore = "word ".repeat(160);
+  /** One short line, `before` batches typed into it, and the typist who goes on. */
+  const typedLine = async () => {
+    const { surface, mine } = await lines("end");
+    const bob = await clientOf(server, await personAt(server, "Bob"), surface);
+    const typist = await (await bob.text("b1")).typist();
+    for (let n = 0; n < before; n++) assert.deepEqual(await typist.type(typedBefore), { kind: "applied" });
+    return { surface, mine, typist, words: `${typedBefore.repeat(before)}end` };
+  };
+  void it(`rule: a pasted batch is saved with its revision and who changed the line, however long: ${what}`, async () => {
+    const { mine, typist } = await typedLine();
+    assert.deepEqual(await typist.type(long), { kind: "applied" });
+    assert.deepEqual(await read(mine, "b1"), [`${typedBefore.repeat(before)}${long}end`]);
+    const { revision, blocks } = await mine.read();
+    assert.deepEqual([revision, blocks[0]?.at, blocks[0]?.changedBy.kind === "person" ? blocks[0].changedBy.name : "Exo"], [2 + before, 2 + before, "Bob"]);
+  });
+  void it(`rule: someone who may only read cannot save a batch, however long: ${what}`, async () => {
+    const { surface, mine, words } = await typedLine();
+    const viewer = await person(server, { name: "Vic", in: [(await thingsStore(server.host, context)).pi], role: "viewer" }, context);
+    const typist = await (await (await clientOf(server, viewer, surface)).text("b1")).typist();
+    const saved = await mine.read();
+    await refused(typist.type(long), "invalid", "mayNotWrite");
+    assert.deepEqual([await read(mine, "b1"), await mine.read()], [[words], saved]);
+  });
+  void it(`rule: an operation of Exo's writes a text once, however long: ${what}`, async () => {
+    const { surface, mine, words } = await typedLine();
+    const exo = await clientOf(server, exoOf(surface), surface);
+    assert.deepEqual(await exo.act(change("b1", "end", long)), { ok: true, revision: 2 + before, repeated: false });
+    assert.deepEqual(await read(mine, "b1"), [words.replace("end", long)]);
+  });
+}
