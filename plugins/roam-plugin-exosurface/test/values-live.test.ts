@@ -2,11 +2,12 @@
 import assert from "node:assert/strict";
 import { it } from "node:test";
 import type { Browser } from "@earendil-works/pi-roam/v1/testing";
-import { holdBack, letGo, openSurface } from "../demo/surface-page.ts";
+import { holdBack, letGo } from "../demo/surface-page.ts";
 import type { InputBlock } from "../editor/blocks.ts";
 import { insert, plain } from "./every-kind.ts";
+import { oneServer, skip } from "./one-server.ts";
 
-const skip = process.env["CHROMIUM_BIN"] ? false : "no headless Chromium here (CHROMIUM_BIN)";
+const openSurface = await oneServer();
 const input = (ref: string, value: InputBlock["value"], words: string) => insert(ref, { type: "input", text: true, value }, { "": words });
 const option = (ref: string, words: string) => insert(ref, { type: "option", text: true, value: { sends: ref } }, { "": words }, "meal");
 const BLOCKS = [
@@ -136,8 +137,9 @@ void it("why an act was refused is still there to be read after a later act went
     await bob.browser.wait(`!${bob.part("todo", ".ck")}.disabled`);
     await bob.tick("todo");
     await surface.saved((blocks) => { assert.deepEqual(blocks.get("todo")?.value, { holds: "check", value: true }); });
-    // Long enough for the page to be told that this one was taken.
-    await new Promise((done) => setTimeout(done, 1_000));
+    // The page is told that this one was taken before it shows what Exo does after it.
+    assert.ok((await surface.exo.act(insert("later", plain, { "": "from Exo" }))).ok);
+    await bob.says("later", "from Exo");
     assert.ok((await bob.browser.evaluate<string>(`document.querySelector("[role=alert]")?.innerText ?? "gone"`)).includes(why));
     await sixLater(bob.browser);
     await bob.tick("todo");
