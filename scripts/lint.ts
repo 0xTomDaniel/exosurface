@@ -189,7 +189,7 @@ function compiler(projects: string[]): void {
     gates[`tsc:${project}`] = report.governing;
     if (report.integrityOnly > 0) console.error(`tsc:${project}: ${String(report.integrityOnly)} diagnostics in integrity-pinned files (not maintained, not counted)`);
   }
-  // --no-coverage: one project's ratchet only (the plugin package's typecheck step); coverage of the whole TS/JS
+  // --no-coverage: one project's ratchet only (a plugin package's typecheck script); coverage of the whole TS/JS
   // universe stays with the canonical check-ts/ts-files recipes over every ts_projects entry.
   const projectOnly = process.argv.includes("--no-coverage");
   if (projectOnly && (projects.length !== 1 || process.argv.includes("--compiler-files") || recording)) {

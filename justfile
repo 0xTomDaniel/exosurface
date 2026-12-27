@@ -61,7 +61,7 @@ check: pinned-node
 # The fast tier (who runs it: AGENTS.md Commands; owner ruling 2026-12-16, #317): the GATE_RECIPES steps in
 # order, under the gate's heap and GOMAXPROCS bounds, every ratchet applying as in check, but one. check-arch reads
 # dist/runtime-graph.json from the immediately preceding real runtime build, which fast never runs (no owner or
-# runtime build, no typecheck, no mock-BB tests): those stay in check.
+# runtime build, no mock-BB tests): those stay in check.
 # As in check, each step drops a hook's GIT_DIR/GIT_WORK_TREE and keeps GIT_INDEX_FILE: a linked worktree's root and
 # the staged view of the commit being made.
 fast: pinned-node
