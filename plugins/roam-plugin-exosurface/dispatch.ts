@@ -193,8 +193,9 @@ async function passOn(
     try {
       const right = await ctx.get(Right, { session: row.session, person: row.person });
       // While Pi Roam does not say, the act waits: only a real no drops it.
-      const given = await until(right.given, (access) => access !== "no answer", ctx);
-      right.release();
+      const given = await until(right.given, (access) => access !== "no answer", ctx).finally(() => {
+        right.release();
+      });
       if (given === "no") return { dropped: "noAccess" };
       await start(runtime, row, ctx);
       return { acceptedAt: epochNow() };
