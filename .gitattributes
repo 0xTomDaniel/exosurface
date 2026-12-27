@@ -24,6 +24,7 @@ plugins/roam-plugin-exosurface/demo/home shell
 plugins/roam-plugin-exosurface/demo/navigation shell
 plugins/roam-plugin-exosurface/demo/new-surface shell
 plugins/roam-plugin-exosurface/demo/working shell
+plugins/roam-plugin-exosurface/demo/naming shell
 .agents/skills/verify-app/scripts/verify-app shell
 
 # Generator-owned lock data; scc otherwise reports the .lock extension as Unknown.

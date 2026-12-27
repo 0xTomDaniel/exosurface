@@ -21,11 +21,13 @@ Drive criterion: `roam-home#acceptance-first`
 - `switch` a row, a link, Back and a reload open the surface in the one tab; the start address opens Home.
 - `working` a surface where Exo works has a mark on its own row, Home included; it stays when the person switches away or reloads, and goes when the turn ends, fails or is stopped.
 - `new surface` New surface opens a session named New surface at once, selected just below Home, in the same tab. Refused by Pi Roam: Home stays as it was, with the reason and Try again. A making that stopped halfway goes on with the same session at the next press.
+- `naming` a surface's name ([naming](../../../../docs/specs/roam-home.spec.html#naming)): one named from its first request, one whose naming call fails, and names a person gives, before that request and while Exo's name is on its way.
 
 ## How to get to it (user POV)
 
 - In Pi Roam: an owner picks Exo once as Start app (Preferences, This Pi). From then on, open the Pi's address.
-- On this box: `plugins/roam-plugin-exosurface/demo/home` plays the first five in a real headless Chromium on Pi Roam's offline test server, with the plugin loaded as a Pi loads it. `demo/navigation list` plays `list`, `demo/navigation saved-work` plays `switch`, `demo/working` plays `working`, `demo/new-surface refused` and `demo/new-surface new` play `new surface`.
+- On this box: `plugins/roam-plugin-exosurface/demo/home` plays the first five in a real headless Chromium on Pi Roam's offline test server, with the plugin loaded as a Pi loads it. `demo/navigation list` plays `list`, `demo/navigation saved-work` plays `switch`, `demo/working` plays `working`, `demo/new-surface refused` and `demo/new-surface new` play `new surface`, `demo/naming name` and `demo/naming rename` play `naming`.
+- Which model names surfaces: the Pi's setting Exo's models, on Pi Roam's own settings screen; an Admin changes it.
 
 ## Driving it with verify-app
 
@@ -43,6 +45,8 @@ Run: `.agents/skills/verify-app/scripts/verify-app drive roam-home`. It runs the
 `working` is not in this drive either: run `plugins/roam-plugin-exosurface/demo/working`, the demo qc.toml declares for `roam-home#acceptance-working` and `roam-home#acceptance-finished`. Observe exit 0, the selected surface and each row's mark before, during and after, one `ok:` line per criterion, and `working: ok` at the end.
 
 `new surface` is not in this drive: run `plugins/roam-plugin-exosurface/demo/new-surface refused`, the demo qc.toml declares for `roam-home#acceptance-refused`. Observe exit 0, the selection, sidebar, page and reason below each `ok:` line, and `new-surface refused: ok` at the end. `demo/new-surface new` shows a new surface opened; it says the writing area is not shown yet, so it proves no criterion.
+
+`naming` is not in this drive: run `plugins/roam-plugin-exosurface/demo/naming name` and `demo/naming rename`. Observe exit 0, the title, the sidebar and the number of naming calls above each `ok:` line, and `naming name: ok` or `naming rename: ok` at the end. A test title and a direct call stand in for the surface's screen and the request typed there, so they prove no criterion.
 
 ## Gotchas
 
