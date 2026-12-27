@@ -336,12 +336,61 @@ function write(line: HTMLElement, words: string): void {
     line.textContent = words;
     return;
   }
-  const shorter = Math.min(was.length, words.length);
-  let start = 0;
-  while (start < shorter && was[start] === words[start]) start++;
-  let end = 0;
-  while (end < shorter - start && was.at(-1 - end) === words.at(-1 - end)) end++;
-  held.replaceData(start, was.length - start - end, words.slice(start, words.length - end));
+  const selection = getSelection();
+  const at = selection?.focusNode === held ? selection.focusOffset : 0;
+  const now = placeIn(words, was, at);
+  // What is behind the cursor first: the offsets before it still hold.
+  replace(held, at, was.slice(at), words.slice(now));
+  replace(held, 0, was.slice(0, at), words.slice(0, now));
+}
+/** Where the place `at` in `was` is in `words`: outside the letters that differ it moves with its own; among them it is where most letters on its two sides are the same. */
+function placeIn(words: string, was: string, at: number): number {
+  const start = sameStart(was, words);
+  const end = sameEnd(was.slice(start), words.slice(start));
+  if (at <= start) return at;
+  if (at >= was.length - end) return at + words.length - was.length;
+  const among = words.slice(start, words.length - end);
+  const after = samesFrom(was.slice(at, was.length - end), among);
+  const before = samesFrom(reversed(was.slice(start, at)), reversed(among));
+  let best = { at: 0, same: -1 };
+  for (let n = 0; n <= among.length; n++) {
+    const same = (before[among.length - n] ?? 0) + (after[n] ?? 0);
+    if (same > best.same) best = { at: n, same };
+  }
+  return start + best.at;
+}
+/** For each place in `words`, how many letters from there on are those `one` starts with. In one pass (the Z algorithm), so that a line of any length is quick. */
+function samesFrom(one: string, words: string): readonly number[] {
+  const all = one + words;
+  const same = [0];
+  let [from, to] = [0, 0];
+  for (let at = 1; at < all.length; at++) {
+    let n = at < to ? Math.min(to - at, same[at - from] ?? 0) : 0;
+    while (at + n < all.length && all[n] === all[at + n]) n++;
+    if (at + n > to) [from, to] = [at, at + n];
+    same.push(n);
+  }
+  return one === "" ? [] : same.slice(one.length).map((n) => Math.min(n, one.length));
+}
+function reversed(words: string): string {
+  return words.split("").reverse().join("");
+}
+function sameStart(one: string, other: string): number {
+  let n = 0;
+  while (n < one.length && n < other.length && one[n] === other[n]) n++;
+  return n;
+}
+function sameEnd(one: string, other: string): number {
+  let n = 0;
+  while (n < one.length && n < other.length && one.at(-1 - n) === other.at(-1 - n)) n++;
+  return n;
+}
+/** Replaces in `text`, from `from` on, the letters in which `was` and `words` differ. */
+function replace(text: Text, from: number, was: string, words: string): void {
+  if (was === words) return;
+  const start = sameStart(was, words);
+  const end = sameEnd(was.slice(start), words.slice(start));
+  text.replaceData(from + start, was.length - start - end, words.slice(start, words.length - end));
 }
 
 function money({ value, unit, as }: NonNullable<Line["amount"]>): string {
