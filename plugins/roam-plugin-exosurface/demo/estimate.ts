@@ -22,7 +22,7 @@ import { makeWorkspace, Things } from "@earendil-works/pi-roam/v1/server";
 import { SignIns } from "@earendil-works/pi-roam/v1/server/sign-in";
 import { AgentConversation, AgentKind, SessionWorkspace } from "@earendil-works/pi-roam/v1/sessions";
 import type { ConversationView } from "@earendil-works/pi-roam/v1/web";
-import { Browser, DESKTOP, type OpenedPage, type PagePerson, type TestServer, openPage, owner, targetPath, within } from "@earendil-works/pi-roam/v1/testing";
+import { Browser, DESKTOP, type OpenedPage, type PagePerson, type TestServer, openPage, owner, person, targetPath, thingsStore, within } from "@earendil-works/pi-roam/v1/testing";
 import { SurfaceActs } from "../contract.ts";
 import { surfacesPlugin } from "../plugin.ts";
 import { closing, limited } from "./limits.ts";
@@ -135,27 +135,50 @@ const PERSON = `window.person = (() => {
   };
   return { field, button, pressable, words, totals, total, look };
 })();`;
-/** In the page, before its first script: what it sends on its connection, and a way to lose what comes back. */
+/** In the page, before its first script: what it sends on its connection, and ways to lose that or what comes back. */
 const CONNECTION = `{
   window.sent = [];
   let armed = false;
+  let away = false;
+  window.losePresses = () => { away = true; };
   let lost = false;
   const open = new Set();
   window.loseReceipts = () => { armed = true; };
-  window.reconnect = () => { armed = lost = false; for (const one of open) one.close(); };
+  window.loseAgain = () => { lost = false; for (const one of open) one.close(); };
+  window.reconnect = () => { armed = false; window.loseAgain(); };
+  window.answered = [];
+  // A frame of Pi Roam's connection: a byte that names its kind, then for a call and for its result the call's number.
+  const CALL = 3, RESULT = 8;
+  const numbered = (frame, kind) => {
+    const bytes = new Uint8Array(frame.buffer ?? frame, frame.byteOffset ?? 0, frame.byteLength);
+    if (bytes[0] !== kind) return undefined;
+    let number = 0;
+    for (let at = 1, scale = 1; ; at++, scale *= 128) {
+      number += (bytes[at] & 127) * scale;
+      if (bytes[at] < 128) return number;
+    }
+  };
   window.WebSocket = class extends WebSocket {
     constructor(...from) {
       super(...from);
       open.add(this);
       let mine = false;
-      // The first listener of all: a receipt lost on the way reaches no other.
+      this.presses = new Map();
+      this.addEventListener("message", ({ data }) => {
+        const cause = this.presses.get(numbered(data, RESULT));
+        if (cause !== undefined) window.answered.push(cause);
+      });
+      // Before every listener of the page's: a receipt lost on the way reaches none of them.
       this.addEventListener("message", (event) => { mine ||= lost; if (mine) event.stopImmediatePropagation(); });
       this.addEventListener("close", () => open.delete(this));
     }
     send(frame) {
       const words = typeof frame === "string" ? frame : new TextDecoder().decode(frame);
       window.sent.push(words);
-      lost ||= armed && words.includes('"cause"');
+      if (away && words.includes('"cause"')) return;
+      const cause = /"cause":"([^"]+)"/.exec(words)?.[1];
+      if (cause !== undefined) this.presses.set(numbered(frame, CALL), cause);
+      lost ||= armed && cause !== undefined;
       super.send(frame);
     }
   };
@@ -176,6 +199,10 @@ export interface Estimate {
   controls(): Promise<readonly string[]>;
   /** The surface's blocks as saved now, with their words. */
   saved(): Promise<readonly { readonly ref: string; readonly words: Readonly<Record<string, string>> }[]>;
+  /** Waits for these typed values, by field, to be saved. */
+  savedAs(values: Readonly<Record<string, string>>): Promise<void>;
+  /** Waits for the open page to say why something did not happen, and gives its words. */
+  told(): Promise<string>;
   /** The total the open page shows. */
   shown(): Promise<string>;
   /** What Pi Roam's security policy refused on the open page. */
@@ -192,24 +219,36 @@ export interface Estimate {
   field(label: string): Promise<string>;
   /** From the next press on nothing the server answers reaches the open page: its receipt is lost on the way. */
   loseReceipts(): Promise<void>;
+  /** From now on no press reaches the server from the open page, until it is loaded anew. */
+  losePresses(): Promise<void>;
+  /** The open page's connection breaks and it connects again by itself, to lose the receipt of its next delivery too. */
+  loseAgain(): Promise<void>;
   /** The open page's connection breaks, and it connects again by itself. */
   reconnect(): Promise<void>;
   /** Waits for the open page to have put `count` presses on its connection. */
   deliveredAll(count: number): Promise<void>;
   /** The presses the open page has put on its connection, by their cause, oldest first. */
   delivered(): Promise<readonly string[]>;
+  /** Waits for the server to have answered more than `count` deliveries of the press `cause`, and gives how many: a lost receipt is an answer too. */
+  answeredPast(cause: string, count: number): Promise<number>;
   /** Closes the only open view, with its browser. */
   leave(): Promise<void>;
   /** Opens the surface in a new browser, signed in as the same person. */
   comeBack(): Promise<void>;
   /** Stops Pi Roam and starts it again on the same data. No view is open after it. */
   restart(): Promise<void>;
+  /** Gives the person signed in, or Exo as the session's agent, this role in the session, through Pi Roam. */
+  role(of: "person" | "exo", role: "editor" | "viewer"): Promise<void>;
   close(): Promise<void>;
 }
 
 /** Starts Pi Roam's test server with this plugin and a browser: the one place that does. */
-const startRoam = (colorScheme: "light" | "dark"): Promise<OpenedPage> =>
-  openPage({ plugins: [PLUGIN_FOLDER], as: owner, viewport: DESKTOP, colorScheme }, context);
+const startRoam = (colorScheme: "light" | "dark", as: typeof owner): Promise<OpenedPage> =>
+  openPage({ plugins: [PLUGIN_FOLDER], as, viewport: DESKTOP, colorScheme }, context);
+
+/** Signs in as Ann, an editor in Pi's workspace: Pi Roam takes no right from the machine's owner, nor all from a session's maker. */
+export const notTheOwner: typeof owner = async (server, ctx) =>
+  person(server, { name: "Ann", in: [(await thingsStore(server.host, ctx)).pi] }, ctx);
 
 /** Makes a session on `server` whose agent answers with `model`; nothing is asked of it yet. */
 export async function startSession(server: TestServer, as: PagePerson, model: ScriptedModel): Promise<SessionId> {
@@ -246,8 +285,8 @@ export const turnsOf = ({ requests }: ScriptedModel): readonly string[] => {
   return asked.flatMap((words, at) => words.slice(asked[at - 1]?.length ?? 0));
 };
 
-/** Starts it all, has Exo draw the page, and opens the session's surface in the browser. `script`: another Exo than `exo`. */
-export async function openEstimate(colorScheme: "light" | "dark" = "light", script: Script = exo): Promise<Estimate> {
+/** Starts it all, has Exo draw the page, and opens the session's surface in the browser. `script`: another Exo than `exo`; `signIn`: who the person is. */
+export async function openEstimate(colorScheme: "light" | "dark" = "light", script: Script = exo, signIn: typeof owner = owner): Promise<Estimate> {
   const model = await scriptedModel(script);
   /** Pi Roam and its browser as they run now. */
   let running: Promise<OpenedPage> | undefined;
@@ -260,7 +299,7 @@ export async function openEstimate(colorScheme: "light" | "dark" = "light", scri
     }
   });
   try {
-    const started = (running = startRoam(colorScheme));
+    const started = (running = startRoam(colorScheme, signIn));
     const page = await limited("Pi Roam and its browser to start", () => started);
     const { server, as } = page;
     let opened = page;
@@ -270,7 +309,7 @@ export async function openEstimate(colorScheme: "light" | "dark" = "light", scri
     };
     const wait = <T>(what: string, work: () => Promise<T>) => limited(what, work, opened);
     await wait("the page to take a script", () => watched(page.browser));
-    const session = await wait("the scripted model's provider and a session", () => startSession(server, as, model));
+    const session = await wait("the scripted model's provider and a session", async () => startSession(server, await owner(server, context), model));
     const asPerson = async <T>(use: (ctx: RoamCtx) => Promise<T>) =>
       (await opened.server.client(as, context)).root(use, context);
     const conversation = <T>(use: (main: Awaited<ReturnType<typeof mainOf>>, ctx: RoamCtx) => Promise<T>) =>
@@ -321,6 +360,7 @@ export async function openEstimate(colorScheme: "light" | "dark" = "light", scri
         const cause = frame.includes('"go"') ? /"cause":"([^"]+)"/.exec(frame)?.[1] : undefined;
         return cause === undefined ? [] : [cause];
       });
+    const saved = () => asPerson(async (ctx) => (await (await ctx.get(SurfaceActs, { session })).read(ctx)).blocks);
     const leave = async () => {
       if (viewed) await wait("the view to close", () => opened.browser.close());
       viewed = false;
@@ -344,7 +384,15 @@ export async function openEstimate(colorScheme: "light" | "dark" = "light", scri
         );
       }),
       shown: () => wait("the total's words", () => opened.browser.evaluate<string>("person.total()")),
-      saved: () => wait("the saved blocks", () => asPerson(async (ctx) => (await (await ctx.get(SurfaceActs, { session })).read(ctx)).blocks)),
+      saved: () => wait("the saved blocks", saved),
+      savedAs: (values) => wait("the typed words to be saved", async () => {
+        const kept = async () => Object.fromEntries((await saved()).map(({ ref, words }) => [ref, words["value"]]));
+        for (let now = await kept(); Object.entries(values).some(([ref, value]) => now[ref] !== value); now = await kept()) await sleep(20);
+      }),
+      told: () => wait("the page to say why", async () => {
+        await opened.browser.wait(`document.querySelector("[role=alert]")`);
+        return opened.browser.evaluate<string>(`document.querySelector("[role=alert]").innerText.trim()`);
+      }),
       refusals: () => wait("the page's refusals", () => opened.browser.evaluate("window.refusals")),
       press: () => wait("the button to press", () => pressAt(opened.browser)),
       total: (shown) => wait(`the total ${shown}`, () =>
@@ -359,10 +407,17 @@ export async function openEstimate(colorScheme: "light" | "dark" = "light", scri
       field: (label) => wait(`the field "${label}"`, () =>
         opened.browser.evaluate<string>(`((field) => field?.value ?? field?.innerText ?? "")(person.field(${JSON.stringify(label)}))`)),
       loseReceipts: () => wait("the page to lose receipts", () => opened.browser.evaluate("window.loseReceipts()")),
+      losePresses: () => wait("the page to lose its presses", () => opened.browser.evaluate("window.losePresses()")),
+      loseAgain: () => wait("the page's connection to break", () => opened.browser.evaluate("window.loseAgain()")),
       reconnect: () => wait("the page's connection to break", () => opened.browser.evaluate("window.reconnect()")),
       delivered,
       deliveredAll: (count) => wait(`${String(count)} deliveries`, async () => {
         while ((await delivered()).length < count) await sleep(20);
+      }),
+      answeredPast: (cause, count) => wait(`an answer past ${String(count)}`, async () => {
+        const answers = `window.answered.filter((one) => one === ${JSON.stringify(cause)}).length`;
+        await opened.browser.wait(`${answers} > ${String(count)}`);
+        return opened.browser.evaluate<number>(answers);
       }),
       leave,
       comeBack: async () => {
@@ -387,12 +442,33 @@ export async function openEstimate(colorScheme: "light" | "dark" = "light", scri
         await leave();
         nowOn(await wait("Pi Roam to restart", () => opened.server.restart(context)), opened.browser);
       },
+      role: (of, role) => wait(`the role ${role}`, async () => {
+        const by = { kind: "person", person: as.person } as const;
+        const party = of === "person" ? by : ({ kind: "agent", session } as const);
+        await (await thingsStore(opened.server.host, context)).setRole({ workspace: session, party, role, source: by, by }, context);
+      }),
       close,
     };
   } catch (error) {
     await close().catch((failed: unknown) => { console.error(failed); });
     throw error;
   }
+}
+
+/** Waits for the open page to have the receipt of every press made on it: only then it lets the person go on. */
+export const receipts = ({ page }: Estimate): Promise<void> =>
+  limited("the receipts of the presses", async () => { await page.browser.wait("!document.querySelector('.exo-canvas').inert"); }, page);
+
+/**
+ * A later press, once the page has the receipt of the one before: types `more` behind the quantity, presses, and waits for the
+ * `total` only this press gives. Acts reach Exo in order, so whatever an earlier press started, Exo has received by then; a
+ * count of ended turns would not say so, as a turn too many ends too.
+ */
+export async function pressLater(estimate: Estimate, more: string, total: string): Promise<void> {
+  await receipts(estimate);
+  await estimate.fill("Quantity", more);
+  await estimate.press();
+  await estimate.total(total);
 }
 
 /** Presses the button by mouse, once a press there reaches it. */

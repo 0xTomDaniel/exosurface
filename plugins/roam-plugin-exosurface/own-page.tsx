@@ -15,8 +15,8 @@ const BrowserSlot = plugin("exosurface.surfaces").pageSlot<string>("browser", {
 /** Of every browser that can keep nothing: such pages of one person take turns. */
 const KEEPS_NOTHING = "keeps nothing";
 
-/** Shows `children` while this page has the surface. */
-export function OwnPage(props: { readonly session: SessionId; readonly children: ReactNode }) {
+/** Shows `children` while this page has the surface, given the pages of this browser that lost it, oldest first. */
+export function OwnPage(props: { readonly session: SessionId; readonly children: (lost: readonly string[]) => ReactNode }) {
   // What a browser keeps, it keeps for a person: before that is known there is nothing to read.
   return useMe() === undefined ? null : <Claiming {...props} />;
 }
@@ -27,9 +27,10 @@ function Claiming({ session, children }: Parameters<typeof OwnPage>[0]) {
     const slot = slotOf(host, BrowserSlot);
     return slot.set((known) => known || uuidv7()) ? slot.read() : KEEPS_NOTHING;
   });
-  const place = useHeld(SurfacePlace, { session, browser, page: PAGE }, ["open"]);
+  const place = useHeld(SurfacePlace, { session, browser, page: PAGE }, ["open", "lost"]);
   if (place.kind === "loading") return null;
   if (place.kind === "failed") return <ErrorLine text={place.error} />;
   if (place.kind === "unavailable" || place.held.data.open === false) return <NotAvailable />;
-  return place.held.data.open === null ? null : children;
+  const { open, lost } = place.held.data;
+  return open === null || lost === null ? null : children(lost);
 }
