@@ -95,7 +95,7 @@ function pressed(surface: Surface, ref: string, words: Words): string {
   const label = words(ref, "");
   const { action } = button.value;
   if (typeof action !== "string") throw new NoPress("This button names no action. Nothing was sent.");
-  const said = values.map(({ label, value }) => `${label}: ${typeof value === "string" ? value : JSON.stringify(value)}`);
+  const said = values.map(({ label, value }) => `${label}: ${inWords(value)}`);
   return pressText({
     text: `▸ ${[label, ...said].join(" · ")}`,
     button: ref, label, action,
@@ -103,12 +103,28 @@ function pressed(surface: Surface, ref: string, words: Words): string {
   });
 }
 
-function valueOf({ blocks }: Surface, { ref, value }: Block, words: Words) {
+type Offered = string | number | boolean | null | { readonly number: number; readonly unit: string } | readonly string[];
+
+/** A number with a unit is offered with it: "12" alone would not say kilos or pounds. */
+function valueOf({ blocks }: Surface, { ref, value }: Block, words: Words): Offered {
   if (value["holds"] === "words") return words(ref, "value");
-  if (value["holds"] !== "choice") return value["value"] ?? null;
+  if (value["holds"] !== "choice") {
+    const { value: held, unit } = value;
+    if (typeof held === "number") return typeof unit === "string" && unit !== "" ? { number: held, unit } : held;
+    return typeof held === "string" || typeof held === "boolean" ? held : null;
+  }
   const picked = (Array.isArray(value["picked"]) ? value["picked"] : []).flatMap((name) => {
     const sends = typeof name === "string" ? blocks.get(name)?.value["sends"] : undefined;
-    return sends === undefined ? [] : [sends];
+    return typeof sends === "string" ? [sends] : [];
   });
   return value["many"] === true ? picked : (picked[0] ?? null);
+}
+
+/** A value in the line that says the press. */
+function inWords(value: Offered): string {
+  if (value === null || value === "") return "(empty)";
+  if (typeof value === "boolean") return value ? "yes" : "no";
+  if (typeof value !== "object") return String(value);
+  if ("unit" in value) return `${String(value.number)} ${value.unit}`;
+  return value.length === 0 ? "(empty)" : value.join(", ");
 }

@@ -35,13 +35,14 @@ type RoamCtx = Parameters<Parameters<OpenedPage["server"]["host"]["root"]>[0]>[0
 const TOOLS = "exosurface__surfaces__tools";
 
 const input = (ref: string, label: string) => ({ ref, type: "input", value: { holds: "words" }, words: { "": label, value: "" } });
+const BUTTON = "Work it out";
 /** The estimate as Exo draws it: three fields, a button that sends two of them, and the total. */
 const BLOCKS = [
   { ref: "title", type: "text", value: { as: "heading", level: 1 }, words: { "": "Estimate" } },
   input("quantity", "Quantity"),
   input("price", "Unit price"),
-  input("note", "Private note"),
-  { ref: "go", type: "button", value: { action: "work_out", sends: ["quantity", "price"], look: "primary" }, words: { "": "Work it out" } },
+  input("note", "Other note"),
+  { ref: "go", type: "button", value: { action: "work_out", sends: ["quantity", "price"], look: "primary" }, words: { "": BUTTON } },
   { ref: "total", type: "text", value: { as: "plain" }, words: { "": "Total: none yet" } },
 ];
 
@@ -79,8 +80,30 @@ interface Look {
   readonly words: number;
   readonly label: number;
 }
-/** Reads `Look` in the page. */
-const LOOK = `(() => {
+/**
+ * In the page, before its first script: what a person finds on it, whatever draws it. A field goes by its label, a button and
+ * a line by their words, in shadow roots too.
+ */
+const PERSON = `window.person = (() => {
+  const inside = (node) => [...(node.shadowRoot?.childNodes ?? []), ...node.childNodes];
+  const all = (node = document.body) => inside(node).flatMap((one) => one.nodeType === 1 ? [one, ...all(one)] : []);
+  const above = (one) => one.assignedSlot ?? one.parentElement ?? one.getRootNode().host ?? null;
+  const read = (node) => node.nodeType === 3 ? node.data : ["STYLE", "SCRIPT"].includes(node.nodeName) ? ""
+    : inside(node).map(read).join("") + (["P", "DIV", "H1", "LI"].includes(node.nodeName) ? "\\n" : "");
+  const named = (one, name) => one.getAttribute("aria-label") === name || [...(one.labels ?? [])].some((label) => read(label).trim() === name);
+  const field = (label) => all().find((one) => one.matches("input, textarea, [role=textbox], [contenteditable=true]") && named(one, label));
+  const button = (words) => all().find((one) => one.matches("button, [role=button]") && read(one).trim() === words);
+  const at = (x, y, root = document) => { const one = root.elementFromPoint(x, y); return one?.shadowRoot && one.shadowRoot !== root ? at(x, y, one.shadowRoot) ?? one : one; };
+  /** The middle of the button, once a press there reaches it. */
+  const pressable = (words) => {
+    const one = button(words);
+    if (!one) return null;
+    one.scrollIntoView({ block: "center" });
+    const { left, top, width, height } = one.getBoundingClientRect(), x = left + width / 2, y = top + height / 2;
+    for (let hit = at(x, y); hit; hit = above(hit)) if (hit === one) return { x, y };
+    return null;
+  };
+  const total = () => /Total: ([^\\n]*)/.exec(read(document.body))?.[1]?.trim() ?? "";
   const light = (colour) => {
     const paint = document.createElement("canvas").getContext("2d");
     paint.fillStyle = colour;
@@ -88,41 +111,30 @@ const LOOK = `(() => {
     const [red, green, blue] = paint.getImageData(0, 0, 1, 1).data;
     return (red + green + blue) / 765;
   };
-  const page = document.querySelector("[data-surface]");
-  const label = [...page.querySelectorAll("label")].find((one) => one.textContent.trim() === "Quantity");
-  const field = document.getElementById(label.htmlFor);
-  const button = page.querySelector("button");
-  const seen = (one) => one.checkVisibility({ visibilityProperty: true, opacityProperty: true });
-  return {
-    seen: seen(label) && seen(field) && seen(button),
-    button: getComputedStyle(button).backgroundColor,
-    corner: getComputedStyle(field).borderRadius,
-    field: light(getComputedStyle(field).backgroundColor),
-    words: light(getComputedStyle(field).color),
-    label: light(getComputedStyle(label).color),
+  const look = (label, words) => {
+    const typed = field(label), pressed = button(words);
+    const said = all().find((one) => [...one.childNodes].some((node) => node.nodeType === 3 && node.data.trim() === label));
+    const seen = (one) => one !== undefined && one.checkVisibility({ visibilityProperty: true, opacityProperty: true });
+    const filled = (one) => one === null ? document.body : /^(transparent|rgba\\(.*, 0\\))$/.test(getComputedStyle(one).backgroundColor) ? filled(above(one)) : one;
+    return {
+      seen: seen(said) && seen(typed) && seen(pressed),
+      button: getComputedStyle(pressed).backgroundColor,
+      corner: getComputedStyle(filled(typed)).borderRadius,
+      field: light(getComputedStyle(filled(typed)).backgroundColor),
+      words: light(getComputedStyle(typed).color),
+      label: light(getComputedStyle(said).color),
+    };
   };
-})()`;
-
-/** The total's words on the open page, those in A2UI's own elements too. */
-const TOTAL = `((read) => /Total: ([^\\n]*)/.exec(read(document.querySelector("[data-surface]") ?? document.body))?.[1]?.trim() ?? "")(
-  function read(node) {
-    if (node.nodeType === 3) return node.data;
-    if (["STYLE", "SCRIPT"].includes(node.nodeName)) return "";
-    const inside = [...(node.shadowRoot?.childNodes ?? []), ...node.childNodes].map(read).join("");
-    return node.nodeName === "P" ? inside + "\\n" : inside;
-  })`;
-/** The editor of the field labelled `label`: Pi Roam's own, in a shadow root. */
-const editor = (label: string) =>
-  `[...document.querySelectorAll("[data-surface] [data-words]")].flatMap((one) => [...one.querySelectorAll("*")])
-    .map((one) => one.shadowRoot?.querySelector(".cm-content")).find((one) => one?.getAttribute("aria-label") === ${JSON.stringify(label)})`;
-
+  return { field, button, pressable, total, look };
+})();`;
 /** In the page, before its first script: what it sends on its connection, and a way to lose what comes back. */
 const CONNECTION = `{
   window.sent = [];
+  let armed = false;
   let lost = false;
   const open = new Set();
-  window.loseReceipts = () => { lost = true; };
-  window.reconnect = () => { lost = false; for (const one of open) one.close(); };
+  window.loseReceipts = () => { armed = true; };
+  window.reconnect = () => { armed = lost = false; for (const one of open) one.close(); };
   window.WebSocket = class extends WebSocket {
     constructor(...from) {
       super(...from);
@@ -132,7 +144,12 @@ const CONNECTION = `{
       this.addEventListener("message", (event) => { mine ||= lost; if (mine) event.stopImmediatePropagation(); });
       this.addEventListener("close", () => open.delete(this));
     }
-    send(frame) { window.sent.push(typeof frame === "string" ? frame : new TextDecoder().decode(frame)); super.send(frame); }
+    send(frame) {
+      const words = typeof frame === "string" ? frame : new TextDecoder().decode(frame);
+      window.sent.push(words);
+      lost ||= armed && words.includes('"cause"');
+      super.send(frame);
+    }
   };
 }`;
 
@@ -163,10 +180,12 @@ export interface Estimate {
   received(count: number): Promise<void>;
   /** What the field labelled `label` holds on the open page. */
   field(label: string): Promise<string>;
-  /** From now on nothing the server answers reaches the open page: the receipt of what it sends is lost on the way. */
+  /** From the next press on nothing the server answers reaches the open page: its receipt is lost on the way. */
   loseReceipts(): Promise<void>;
   /** The open page's connection breaks, and it connects again by itself. */
   reconnect(): Promise<void>;
+  /** Waits for the open page to have put `count` presses on its connection. */
+  deliveredAll(count: number): Promise<void>;
   /** The presses the open page has put on its connection, by their cause, oldest first. */
   delivered(): Promise<readonly string[]>;
   /** Closes the only open view, with its browser. */
@@ -276,21 +295,29 @@ export async function openEstimate(colorScheme: "light" | "dark" = "light"): Pro
     const address = targetPath(path, { kind: "workspace", workspace: session }, { kind: "view", view: surfacesPlugin.view("surface") });
     const show = async () => {
       await wait("the surface's page to open", () => opened.open(address));
-      await wait("the drawn page's button", () => opened.browser.wait(`document.querySelector("[data-surface] button")`));
-      await wait("the total's first words", () => opened.browser.wait(`${TOTAL} !== ""`));
+      await wait("the drawn page's button", () => opened.browser.wait(`person.button("${BUTTON}")`));
+      await wait("the total's first words", () => opened.browser.wait(`person.total() !== ""`));
     };
     await show();
+    const delivered = async () =>
+      (await wait("what the page sent", () => opened.browser.evaluate<readonly string[]>("window.sent"))).flatMap((frame) => {
+        const cause = frame.includes('"go"') ? /"cause":"([^"]+)"/.exec(frame)?.[1] : undefined;
+        return cause === undefined ? [] : [cause];
+      });
     const leave = async () => {
       if (viewed) await wait("the view to close", () => opened.browser.close());
       viewed = false;
     };
     return {
       fill: (label, text) => wait(`the field "${label}"`, async () => {
-        await opened.browser.wait(editor(label));
-        await opened.browser.evaluate(`${editor(label)}.focus()`);
+        const field = `person.field(${JSON.stringify(label)})`;
+        await opened.browser.wait(field);
+        await opened.browser.evaluate(`${field}.focus()`);
+        for (const type of ["rawKeyDown", "keyUp"])
+          await opened.browser.call("Input.dispatchKeyEvent", { type, key: "End", code: "End", windowsVirtualKeyCode: 35 });
         await opened.browser.call("Input.insertText", { text });
       }),
-      look: () => wait("the page's look", () => opened.browser.evaluate<Look>(LOOK)),
+      look: () => wait("the page's look", () => opened.browser.evaluate<Look>(`person.look("Quantity", "${BUTTON}")`)),
       controls: () => wait("the page's fields and buttons", async () => {
         const { nodes } = (await opened.browser.call("Accessibility.getFullAXTree")) as {
           nodes: readonly { role?: { value: string }; name?: { value: string } }[];
@@ -299,12 +326,12 @@ export async function openEstimate(colorScheme: "light" | "dark" = "light"): Pro
           role?.value === "textbox" || role?.value === "button" ? [`${role.value} "${name?.value ?? ""}"`] : [],
         );
       }),
-      shown: () => wait("the total's words", () => opened.browser.evaluate<string>(TOTAL)),
+      shown: () => wait("the total's words", () => opened.browser.evaluate<string>("person.total()")),
       saved: () => wait("the saved blocks", () => asPerson(async (ctx) => (await (await ctx.get(SurfaceActs, { session })).read(ctx)).blocks)),
       refusals: () => wait("the page's refusals", () => opened.browser.evaluate("window.refusals")),
-      press: () => wait("the button to press", () => opened.browser.click("[data-surface] button")),
+      press: () => wait("the button to press", () => pressAt(opened.browser)),
       total: (shown) => wait(`the total ${shown}`, () =>
-        opened.browser.wait(`${TOTAL} === ${JSON.stringify(shown)}`)),
+        opened.browser.wait(`person.total() === ${JSON.stringify(shown)}`)),
       get page() {
         return opened;
       },
@@ -313,14 +340,13 @@ export async function openEstimate(colorScheme: "light" | "dark" = "light"): Pro
         while (turns().length < count) await sleep(20);
       }),
       field: (label) => wait(`the field "${label}"`, () =>
-        opened.browser.evaluate<string>(`${editor(label)}.innerText`)),
+        opened.browser.evaluate<string>(`((field) => field?.value ?? field?.innerText ?? "")(person.field(${JSON.stringify(label)}))`)),
       loseReceipts: () => wait("the page to lose receipts", () => opened.browser.evaluate("window.loseReceipts()")),
       reconnect: () => wait("the page's connection to break", () => opened.browser.evaluate("window.reconnect()")),
-      delivered: async () =>
-        (await wait("what the page sent", () => opened.browser.evaluate<readonly string[]>("window.sent"))).flatMap((frame) => {
-          const cause = frame.includes('"go"') ? /"cause":"([^"]+)"/.exec(frame)?.[1] : undefined;
-          return cause === undefined ? [] : [cause];
-        }),
+      delivered,
+      deliveredAll: (count) => wait(`${String(count)} deliveries`, async () => {
+        while ((await delivered()).length < count) await sleep(20);
+      }),
       leave,
       comeBack: async () => {
         await leave();
@@ -352,10 +378,18 @@ export async function openEstimate(colorScheme: "light" | "dark" = "light"): Pro
   }
 }
 
+/** Presses the button by mouse, once a press there reaches it. */
+async function pressAt(browser: Browser): Promise<void> {
+  const place = `person.pressable("${BUTTON}")`;
+  await browser.wait(place);
+  const at = { ...(await browser.evaluate<{ x: number; y: number }>(place)), button: "left", clickCount: 1 };
+  for (const type of ["mousePressed", "mouseReleased"]) await browser.call("Input.dispatchMouseEvent", { type, ...at });
+}
+
 /** Keeps, from each document's first script on, what the security policy refused and what the page sends. */
 async function watched(browser: Browser): Promise<void> {
   await browser.call("Page.addScriptToEvaluateOnNewDocument", {
-    source: `window.refusals = []; addEventListener("securitypolicyviolation", (event) => window.refusals.push(event.violatedDirective + " " + event.blockedURI));${CONNECTION}`,
+    source: `${PERSON}window.refusals = []; addEventListener("securitypolicyviolation", (event) => window.refusals.push(event.violatedDirective + " " + event.blockedURI));${CONNECTION}`,
   });
 }
 
