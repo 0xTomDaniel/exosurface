@@ -20,7 +20,7 @@ import {
 import { surfacesPlugin } from "./plugin.ts";
 
 const Author = union([obj({ kind: lit("person"), person: str(), name: str() }), obj({ kind: lit("exo"), session: str() })]);
-const Block = obj({
+const block = {
   ref: str(),
   type: str(),
   value: map(unknown()),
@@ -34,13 +34,22 @@ const Block = obj({
   at: int({ min: 0 }),
   changedBefore: nullable(obj({ at: int({ min: 0 }), by: Author })),
   moves: arr(obj({ at: int({ min: 0 }), by: Author })),
+  /** The revision its words last changed in, and the one an operation last changed it in, words included. 0 is never. */
   typed: int({ min: 0 }),
   other: int({ min: 0 }),
-});
-/** A surface as it stands, in reading order. Its words are not here: each text is a `SurfaceWords`. */
+};
+/** A block with every text it has, by slot. Where a page has a `SurfaceWords` open, that one is right about its words. */
+const Shown = obj({ ...block, words: map(str()) });
+const Unread = obj({ ok: lit(false), reason: str() });
+/** A surface as it stands, in reading order. */
 const Surface = union([
-  obj({ ok: lit(true), revision: int({ min: 0 }), blocks: arr(Block) }),
-  obj({ ok: lit(false), reason: str() }),
+  obj({ ok: lit(true), revision: int({ min: 0 }), blocks: arr(Shown) }),
+  Unread,
+]);
+/** What changed after a revision: the order when it did, else null, the blocks, and the refs of those that went. */
+const Changes = union([
+  obj({ ok: lit(true), revision: int({ min: 0 }), order: nullable(arr(str())), blocks: arr(Shown), gone: arr(str()) }),
+  Unread,
 ]);
 
 /** One edit of an operation. Which blocks may stand where and what may change is the document module's to say. */
@@ -81,8 +90,21 @@ export const SurfaceDocument = surfacesPlugin.remote("surface-document", {
   /** Who may read the session may hold it (surfaces.ts). */
   admission: obj({}),
   state: {
-    /** The working revision, and why the saved work cannot be read (null when it can). */
-    live: obj({ revision: int({ min: 0 }), problem: nullable(str()) }),
+    /** What a page that follows needs to know whether to ask for `changes`. */
+    live: obj({
+      /** The working revision. */
+      revision: int({ min: 0 }),
+      /** The newest one that was more than typing. */
+      other: int({ min: 0 }),
+      /** The blocks changed last, newest first, at most 32. */
+      recent: arr(obj({ ref: str(), typed: int({ min: 0 }), other: int({ min: 0 }) })),
+      /** `recent` names every block still there that changed after this revision. */
+      since: int({ min: 0 }),
+      /** Why the saved work cannot be read; null when it can. */
+      problem: nullable(str()),
+      /** Whether the caller may edit now; null while Pi Roam does not say. */
+      mayEdit: nullable(bool()),
+    }),
   },
   methods: {
     /**
@@ -101,8 +123,10 @@ export const SurfaceDocument = surfacesPlugin.remote("surface-document", {
       obj({ id: str() }),
       nullable(obj({ id: str(), revision: int({ min: 0 }), author: Author, time: str(), messages: arr(unknown()) })),
     ),
-    /** The surface now. */
+    /** The surface now, words and all, from one save. */
     read: method(undefined, Surface),
+    /** Everything that changed after `since`, however long ago that was. */
+    changes: method(obj({ since: int({ min: 0 }) }), Changes),
   },
 });
 

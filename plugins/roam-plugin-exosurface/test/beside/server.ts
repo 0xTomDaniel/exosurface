@@ -4,9 +4,8 @@ import { allow, constant, defineFacet, SessionId, str } from "@earendil-works/pi
 import { mayLive } from "../../may-live.ts";
 import { surfacesPlugin } from "../../plugin.ts";
 import type { ServerTx } from "../../server-host.ts";
-import type { Edit } from "../../../roam-page-code/built/live-document.js";
 import type { RowsSelf } from "../../surface-store.ts";
-import { serveSurfaces } from "../../surfaces.ts";
+import { serveSurfaces, type SurfaceEdit } from "../../surfaces.ts";
 import { Beside } from "./contract.ts";
 
 const Notes = surfacesPlugin.table("test-notes", { version: 1, columns: { session: SessionId, id: str() }, key: ["session", "id"] });
@@ -28,15 +27,15 @@ const saveOf = (note: string) => {
 };
 
 export default defineFacet((host) => {
-  const surfaces = serveSurfaces(host, notesOf);
+  const surfaces = serveSurfaces(host, notesOf, () => Promise.resolve(true));
   host.serve(
     Beside,
     ({ session }, principal, _admitted, self) => {
       const mayEdit = mayLive(self, session, principal, "edit");
       return {
         act: async ({ id, edits, note, then }, ctx) => {
-          const round = principal.kind === "worker" ? { round: 7 } : {};
-          const outcome = await surfaces.operate({ session, id, seen: 0, ...round, edits: edits as Edit[] }, () => mayEdit.value, ctx, async (tx, notes) => {
+          const by = principal.kind === "worker" ? { round: 7 } : { page: "beside" };
+          const outcome = await surfaces.operate({ session, id, seen: 0, ...by, edits: edits as SurfaceEdit[] }, () => mayEdit.value, ctx, async (tx, notes) => {
             notes.put(tx, session, note);
             if (then === "wait") {
               saveOf(note).waits.resolve(null);

@@ -39,7 +39,7 @@ export const exoOf = (session: SessionId) => ({ kind: "worker", session }) as co
 export async function clientOf(server: Pick<Server, "client">, who: PiRoamPrincipal, session: SessionId, context: typeof BACKGROUND_CONTEXT = BACKGROUND_CONTEXT, page = "a page") {
   const host = await server.client(who, context);
   const held = await host.get(SurfaceDocument, { session }, context);
-  const { operate, finish, version, live, read } = held;
+  const { operate, finish, version, live, read, changes } = held;
   type Edits = Parameters<typeof operate>[0]["edits"];
   // Exo names its run with every operation, a person the page it comes from.
   const from = who.kind === "worker" ? {} : { page };
@@ -51,6 +51,12 @@ export async function clientOf(server: Pick<Server, "client">, who: PiRoamPrinci
       const now = await read(context);
       if (!now.ok) throw new Error(now.reason);
       return now;
+    },
+    /** What changed after `since`. */
+    changes: async (since: number) => {
+      const news = await changes({ since }, context);
+      if (!news.ok) throw new Error(news.reason);
+      return news;
     },
     release: () => { held.release(); },
     /** Takes `edits` under a new id. */

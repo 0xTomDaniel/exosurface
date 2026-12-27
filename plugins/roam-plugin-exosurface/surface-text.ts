@@ -17,6 +17,8 @@
 // 6. What a step did is read from the row it added to the log. A checkpoint in the same step takes that row out again when it
 //    weighs more than what the log keeps, 16 KiB, and every other row with it; a join, a leave and a fold weigh a few bytes
 //    and stay. things/text-source.js (checkpointed); test/surface.test.ts, "however long".
+// 7. The words a step leaves are read from the state it answers, before Pi Roam writes its row: so they are saved in the same
+//    save. things/text-source.js (commit), things/thing-text.js; test/follow.test.ts
 //
 // Words are Pi Roam's work: its merge, its ids, its folds. This file only decides which save each of its steps joins.
 import {
@@ -129,6 +131,22 @@ function carrying(ctx: ServerCtx, what: Carried): ServerCtx {
 /** Names a text's part in an act: it may be read and written in the same one. */
 const partOf = (as: "read" | "write", name: string) => `${as} ${name}`;
 
+/** Use 7: what a step answers, on its way through our save, with the words its text then has. */
+class Left {
+  readonly answer: unknown;
+  /** Read only when they are saved: it copies the whole text. */
+  readonly words: () => string;
+  constructor(answer: unknown, words: () => string) {
+    this.answer = answer;
+    this.words = words;
+  }
+}
+/** The words of a text after the step that answered `result`. */
+export function wordsAfter(result: unknown): string {
+  if (!(result instanceof Left)) throw notSaved("a step did not say which words it left");
+  return result.words();
+}
+
 const notSaved = (why: string) => invalid("args", `exosurface.surfaces: ${why}`, { message: messages.message("notSaved") });
 
 /** Every block's text: Pi Roam's collaborative text on our store. */
@@ -144,7 +162,17 @@ const Texts = surfacesPlugin.textServer(SurfaceTextsKind, Words, {
       const part = act === undefined ? "" : partOf(act.as, name);
       return act?.joint.takes(part) === true ? act.joint.hold(part, step) : store.saveStep(step, typist, ctx);
     };
-    return documentSource({ log, change: change as Change });
+    const source = documentSource({ log, change: change as Change });
+    return {
+      ...source,
+      commit: async (step, ctx) => {
+        const left = await source.commit((current) => {
+          const { state, row, result } = step(current);
+          return { state, row, result: new Left(result, () => state.text.text.toString()) };
+        }, ctx);
+        return left.answer as ReturnType<typeof step>["result"];
+      },
+    };
   },
 });
 
@@ -219,12 +247,16 @@ export interface Ran {
   readonly wrote: boolean;
 }
 type Run = (step: TextStep) => Promise<Ran>;
+export interface TextWords {
+  readonly place: TextPlace;
+  readonly words: string;
+}
 /** The texts of one act, every step in hand and none run yet. Both run their steps in the save that calls them. */
 export interface TextsInHand {
   /** The words of every text to be read, as this save finds them. Throws `StepMissed` for a text not asked for. */
   read(run: Run): Promise<(place: TextPlace) => string>;
-  /** Writes every text, each once. Throws `StepMissed` when a step was no edit. One that finds its words there already is. */
-  write(run: Run): Promise<void>;
+  /** Writes every text, each once, and answers the words each then has. Throws `StepMissed` when a step was no edit. One that finds its words there already is. */
+  write(run: Run): Promise<readonly TextWords[]>;
 }
 
 /**
@@ -285,11 +317,15 @@ export async function together<R>(
         };
       },
       write: async (run) => {
-        for (const { text, step } of steps.slice(reads.length)) {
+        const words: TextWords[] = [];
+        for (const [n, { text, step }] of steps.slice(reads.length).entries()) {
           const { result, edited } = await run(step);
           if (!edited) throw new StepMissed(`the step of ${step.place.ref} was not its edit`);
           written.push({ text, result });
+          const write = writes[n];
+          words.push({ place: step.place, words: write !== undefined && "start" in write ? write.start : wordsAfter(result) });
         }
+        return words;
       },
     });
     for (const { text, result } of written) joint.answer(text, result);

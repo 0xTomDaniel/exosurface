@@ -103,6 +103,6 @@ void it("rule: a typed batch writes the same few rows on a surface of 2,000 bloc
   };
   const few = await written(0, 0);
   // Pi Roam also rewrites the text's own snapshot, once 64 KiB of its rows wait: by the text's size, not the surface's.
-  assert.deepEqual(few, ["blocks", "heads", "words-log"]);
+  assert.deepEqual(few, ["blocks", "heads", "texts", "words-log"]);
   assert.deepEqual(await written(2_000, 5_000), few);
 });

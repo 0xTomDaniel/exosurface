@@ -7,16 +7,18 @@ import {
   type SessionId,
 } from "@earendil-works/pi-roam/v1";
 import { callerOfPrincipal } from "@earendil-works/pi-roam/v1/server";
-import type { Edit, Operation, Refusal, Surface } from "../roam-page-code/built/live-document.js";
+import type { Edit, Operation, Refusal, Shown, Surface } from "../roam-page-code/built/live-document.js";
 import { SurfaceDocument, SurfaceWords } from "./document-contract.ts";
 import type { Author } from "./editor/exo-on-surface.ts";
 import { ActEnded } from "./joint-act.ts";
-import { type Access, isUnanswered, letIn, mayLive } from "./may-live.ts";
+import { type Access, isUnanswered, isYes, letIn, mayLive } from "./may-live.ts";
 import type { ServerCtx, ServerHost, ServerSelf } from "./server-host.ts";
-import { type Alongside, Answered, type CallersSave, Elsewhere, type Holding, LIVE, type Live, NoAccess, revisionIn, type RowsSelf, type OwnStore, type PageOf, serveStore, type StillOpen, storeObject, Unreadable } from "./surface-store.ts";
+import { type Alongside, Answered, type CallersSave, Elsewhere, followed, type Holding, LIVE, type Live, NEWEST, NoAccess, type RowsSelf, type OwnStore, type PageOf, serveStore, type StillOpen, storeObject, Unreadable } from "./surface-store.ts";
 import { isTextRefusal, logLoaded, nameOf, serveTexts, StepMissed, textFor, type TextPlace, type TextWrite, together, untilTaken } from "./surface-text.ts";
 
 export type { PageOf, StillOpen } from "./surface-store.ts";
+/** One edit, as `operate` takes it. */
+export type SurfaceEdit = Edit;
 
 /** `changed` is also said when the exact words are not there now. `busy`: it could not be saved in time; the same id may be sent again. */
 type SurfaceRefusal = Omit<Refusal, "code"> & { code: Refusal["code"] | "busy" | "unreadable" | "elsewhere" };
@@ -24,6 +26,10 @@ interface Taken {
   ok: true;
   revision: number;
   repeated: boolean;
+}
+interface Unread {
+  ok: false;
+  reason: string;
 }
 interface Asked extends Omit<Operation, "author" | "time"> {
   readonly session: SessionId;
@@ -41,6 +47,8 @@ interface Saved {
 export interface Surfaces<Rows> {
   /** Takes every edit with `alongside`, in one save, or none of it. The same author and id are taken once. */
   operate(asked: Asked, mayEdit: MayNow, ctx: ServerCtx, alongside?: Alongside<Rows>): Promise<Taken | SurfaceRefusal>;
+  /** The whole surface for someone who `may` read it: its blocks in reading order with their words, from one save. It starts no text. Fails as busy while Pi Roam does not say. */
+  read(session: SessionId, may: MayNow, ctx: ServerCtx): Promise<{ ok: true; revision: number; blocks: Shown[] } | Unread>;
   /** Records one version of the surface now, or names the one it has. */
   finish(asked: Pick<Asked, "session" | "id" | "page">, mayEdit: MayNow, ctx: ServerCtx): Promise<(Taken & { version: string | null }) | SurfaceRefusal>;
   /**
@@ -147,6 +155,18 @@ export function serveSurfaces<Rows>(host: ServerHost, rowsOf: (self: RowsSelf) =
     }
   };
   const now = () => new Date().toISOString();
+  /** What `use` reads of the store, or why it cannot be read. */
+  const reading = async <T extends object>(ctx: ServerCtx, use: () => Promise<T>): Promise<(T & { ok: true }) | Unread> => {
+    const held = await ctx.get(Store, {});
+    try {
+      return { ...(await use()), ok: true };
+    } catch (error) {
+      if (error instanceof Unreadable) return { ok: false, reason: error.message };
+      throw error;
+    } finally {
+      held.release();
+    }
+  };
 
   const surfaces: Surfaces<Rows> = {
     operate: async ({ session, page, ...asked }, mayEdit, ctx, alongside) => {
@@ -163,6 +183,8 @@ export function serveSurfaces<Rows>(host: ServerHost, rowsOf: (self: RowsSelf) =
       });
       return outcome.ok ? { ok: true, revision: outcome.revision, repeated: outcome.repeated } : outcome;
     },
+    read: async (session, may, ctx) =>
+      isYes(may()) ? reading(ctx, () => store.shown(session, ctx)) : { ok: false, reason: "You do not have the right to read this surface." },
     finish: async ({ session, id, page }, mayEdit, ctx) => {
       const outcome = await answering(session, ctx, async (author) => {
         const from = pageOf(ctx.principal, session, page);
@@ -198,22 +220,19 @@ export function serveSurfaces<Rows>(host: ServerHost, rowsOf: (self: RowsSelf) =
   host.serve(
     SurfaceDocument,
     ({ session }, principal, _admitted, self) => {
-      const { heads } = self.get(Store, {});
+      const { heads, newest } = self.get(Store, {});
       const mayEdit = mayLive(self, session, principal, "edit");
       return {
-        live: self.derive([self.liveQuery(heads.of, { session }, { first: 1 })], ([{ rows }]) => revisionIn(rows[0]?.body)),
+        live: self.derive(
+          [self.liveQuery(heads.of, { session }, { first: 1 }), self.liveQuery(newest.of, { session }, { first: NEWEST }), mayEdit],
+          ([head, last, may]) => ({ ...followed(head.rows[0]?.body, last.rows), mayEdit: may === "no answer" ? null : may === "yes" }),
+        ),
         operate: ({ edits, ...rest }, ctx) => surfaces.operate({ ...rest, session, edits: edits as Edit[] }, () => mayEdit.value, ctx),
         finish: (asked, ctx) => surfaces.finish({ ...asked, session }, () => mayEdit.value, ctx),
         version: async ({ id }, ctx) => (await store.version(session, id, ctx)) as never,
-        read: async (ctx) => {
-          try {
-            const { revision, order, blocks } = await store.read(session, ctx);
-            return { ok: true, revision, blocks: order.flatMap((ref) => blocks.get(ref) ?? []) };
-          } catch (error) {
-            if (error instanceof Unreadable) return { ok: false, reason: error.message };
-            throw error;
-          }
-        },
+        // Whoever holds this object was let in to read, and is put out at a real no: silence takes nothing from them.
+        read: (ctx) => surfaces.read(session, () => "yes", ctx),
+        changes: ({ since }, ctx) => reading(ctx, () => store.changes(session, since, ctx)),
       };
     },
     { admit },

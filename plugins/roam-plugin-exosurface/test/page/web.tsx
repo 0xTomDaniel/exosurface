@@ -7,6 +7,8 @@ import { SurfaceWords, Words } from "../../document-contract.ts";
 import { messages } from "../../messages.ts";
 import { surfacesPlugin } from "../../plugin.ts";
 
+/** This page: each load is another. */
+const PAGE = crypto.randomUUID();
 const PageView = surfacesPlugin.view("test-line");
 
 export default defineFacet((_host, self) => {
@@ -15,7 +17,7 @@ export default defineFacet((_host, self) => {
 });
 
 function Line({ workspace }: WorkspaceViewProps) {
-  const params = useMemo(() => ({ session: sessionOf(workspace), ref: "b1", slot: "" }), [workspace]);
+  const params = useMemo(() => ({ session: sessionOf(workspace), ref: "b1", slot: "", page: PAGE }), [workspace]);
   const hold = useHeld(SurfaceWords, params, []);
   const held = hold.kind === "ready" ? hold.held.plain : undefined;
   const text = useCollabText(Words, held, held);

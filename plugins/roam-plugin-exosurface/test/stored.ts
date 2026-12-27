@@ -21,7 +21,7 @@ export function rowsIn(file: string, surface: string): Map<string, string> {
       for (const row of database.prepare(`SELECT * FROM "${table}" WHERE session = ?`).all(surface)) {
         // A block's row goes by its ref, an operation's by its author and id.
         const key = [row["kind"], row["author"], row["ref"] ?? row["id"], row["slot"]].filter((part) => part !== undefined);
-        found.set([short(table), ...key].join(" "), String(row["body"] ?? ""));
+        found.set([short(table), ...key].join(" "), String(row["body"] ?? row["words"] ?? ""));
       }
     }
     const texts = database.prepare(
