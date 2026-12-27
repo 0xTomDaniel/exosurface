@@ -1,0 +1,68 @@
+// Home and navigation: the names and objects every facet shares.
+import { arr, bool, lit, method, nul, obj, Server, SessionId, str, union, WorkspaceId } from "@earendil-works/pi-roam/v1";
+import { surfacesPlugin } from "../plugin.ts";
+
+/** Exo's own app: it draws `/` once an owner picks it as Pi's Start app, and every surface by its place's Opens with. */
+export const ExoApp = surfacesPlugin.app("app");
+
+/**
+ * A person's place: the one parent of all their surfaces. An Exo surface is a session directly inside a place, never
+ * one with a certain name. It opens with Exo's app from its first commit, which holds for the sessions inside it.
+ * People can't make one: only this plugin's server does, one per person.
+ */
+export const Place = surfacesPlugin.workspace("place", { leaf: false, input: obj({}) });
+
+/** What opening Home answers: its session, or that the saved Home can't be read (no other is made in its stead). */
+const HomeOpened = union([obj({ kind: lit("open"), session: SessionId }), obj({ kind: lit("unreadable") })]);
+
+/** The signed-in person's Home. No params: the person comes from the authenticated call, so nobody can name another's. */
+export const MyHome = surfacesPlugin.remote("my-home", {
+  version: 1,
+  params: {},
+  hostAddress: () => Server(),
+  admission: obj({}),
+  /** Home's session; null until it is first made. */
+  state: { session: union([SessionId, nul()]) },
+  methods: {
+    /** Opens Home, made at the first call; a call that stopped halfway goes on where it stopped. */
+    open: method(obj({}), HomeOpened),
+  },
+});
+
+/**
+ * The sidebar's surfaces besides the signed-in person's own Home, latest activity first. One for all their
+ * windows, so opening Exo again asks it to `refresh`.
+ */
+export const MySurfaces = surfacesPlugin.remote("my-surfaces", {
+  version: 1,
+  params: {},
+  hostAddress: () => Server(),
+  admission: obj({}),
+  state: {
+    /** Null until they are first known. `working`: Exo is working there now. */
+    surfaces: union([arr(obj({ session: SessionId, name: str(), working: bool() })), nul()]),
+    /** Exo is working on the person's own Home now. */
+    homeWorking: bool(),
+    /** Following them failed: `surfaces` are the last ones known. It is started again by itself. */
+    failed: bool(),
+  },
+  methods: {
+    /** Reads who has a role on each of them anew. */
+    refresh: method(obj({}), nul()),
+  },
+});
+
+/**
+ * Whether `session` is an Exo surface, as the server's records say: a session directly inside a place. For whoever is
+ * present in the session; `parent` is where the reader's path has it, checked against the session itself.
+ */
+export const IsSurface = surfacesPlugin.remote("is-surface", {
+  version: 1,
+  params: { session: SessionId, parent: WorkspaceId },
+  hostAddress: () => Server(),
+  admission: obj({}),
+  state: {
+    /** `home`: a surface that is somebody's Home, which keeps its name. */
+    is: union([lit("home"), lit("surface"), lit("other")]),
+  },
+});

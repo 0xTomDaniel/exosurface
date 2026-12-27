@@ -13,12 +13,14 @@ const skip = process.env["CHROMIUM_BIN"] ? false : "no headless Chromium here (C
 /** Runs one case; fails with what it said. It is ended before the test runner would end this process. */
 async function runs(scenario: "bundle" | "apply"): Promise<void> {
   const folder = await mkdtemp(join(await realpath(tmpdir()), "exosurface-a2ui-"));
+  const failed: unknown[] = [];
   try {
     const TMPDIR = join(folder, "tmp");
     await mkdir(TMPDIR);
     const child = spawn(process.execPath, ["--disable-warning=ExperimentalWarning", "--import", "@earendil-works/pi-roam/v1/testing/register", CHILD, scenario, folder], {
       cwd: fileURLToPath(new URL("../", import.meta.url)),
-      env: { ...process.env, TMPDIR, NODE_TEST_CONTEXT: "" },
+      // Not set at all: set, even to nothing, it has Pi Roam's driver leave Chromium to the end of a test file, and the child has none.
+      env: { ...process.env, TMPDIR, NODE_TEST_CONTEXT: undefined },
       stdio: ["pipe", "ignore", "pipe"],
     });
     let said = "";
@@ -27,9 +29,11 @@ async function runs(scenario: "bundle" | "apply"): Promise<void> {
     const code = await new Promise<number | null>((done) => { child.once("close", done); });
     clearTimeout(late);
     if (code !== 0) throw new Error(`${scenario}: ${said.slice(-4_000)}`);
-  } finally {
-    await rm(folder, { recursive: true, force: true });
+  } catch (error) {
+    failed.push(error);
   }
+  await rm(folder, { recursive: true, force: true }).catch((error: unknown) => { failed.push(error); });
+  if (failed.length > 0) throw new AggregateError(failed, failed.map(String).join("\nand its folder was not removed: "));
 }
 
 void it("builds one A2UI core, shared by the bundled page code and a plain import", () => runs("bundle"));

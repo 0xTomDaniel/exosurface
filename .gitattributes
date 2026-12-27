@@ -8,6 +8,9 @@ plugins/roam-plugin-exosurface/demo/surface-turns shell
 plugins/roam-plugin-exosurface/demo/long-table shell
 plugins/roam-plugin-exosurface/demo/live-document shell
 plugins/roam-plugin-exosurface/demo/in-own-root shell
+plugins/roam-plugin-exosurface/demo/home shell
+plugins/roam-plugin-exosurface/demo/navigation shell
+plugins/roam-plugin-exosurface/demo/working shell
 .agents/skills/verify-app/scripts/verify-app shell
 
 # Generator-owned lock data; scc otherwise reports the .lock extension as Unknown.

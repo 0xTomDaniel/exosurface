@@ -90,12 +90,15 @@
         "react-dom",
         "zod"
       ],
-      // The facets Pi Roam finds by file name, the demo, and the editor's types that other lanes build on.
+      // The facets Pi Roam finds by file name, the demos, and the editor's types that other lanes build on.
       "entry": [
         "server.ts",
         "web.tsx",
         "worker.ts",
         "demo/surface-turns.ts",
+        "demo/home.ts",
+        "demo/navigation.ts",
+        "demo/working.ts",
         "demo/live-document.ts",
         "editor/blocks.ts",
         "editor/exo-on-surface.ts",

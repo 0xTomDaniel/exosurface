@@ -86,6 +86,12 @@ Offline-provable: the scenario drives the feature on the real plugin code; "file
 | Plain-word errors for Exo's page tool arguments (Exo-facing, #108) | none | `bad-arguments` | `legacy/surface/src/turn-rules.ts` (`update_exosurface`), `src/update-arguments.ts` |
 | A reinstalled app bundle in BB's long-lived window (PR #89) | none | `second-bundle` | `legacy/surface/src/bundle-tags.ts` |
 
+The Pi Roam plugin (paths relative to `plugins/roam-plugin-exosurface/`), driven by the criterion's own qc.toml demo in a real headless Chromium on Pi Roam's offline test server, with no BB, OptChat or model in it:
+
+| Feature | Criteria | Demo | Source |
+| --- | --- | --- | --- |
+| [roam-home](./roam-home.md) (file) | `roam-home#acceptance-first`, `roam-home#acceptance-list`, `roam-home#acceptance-working`, `roam-home#acceptance-finished` | `demo/home`; by hand `demo/navigation list` and `demo/working` | `home/open-home.ts` (making and finding Home), `home/my-surfaces.ts` (what the sidebar lists), `home/server.ts`, `home/store.ts`, `home/app.tsx` (landing, sidebar) |
+
 Live-BB-only: needs the real BB app or daemon, a real OptChat, or a real model or provider. Not driven by this skill; no live evaluation is authorized.
 
 | Feature or part | Why the offline surface cannot prove it | Source |
