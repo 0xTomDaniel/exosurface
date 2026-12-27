@@ -1,14 +1,35 @@
 // A session's surface with something of it in every table of the plugin, and the session's end, as Pi Roam makes it: for
 // this package's tests and demo/cleanup.
 import assert from "node:assert/strict";
-import { BACKGROUND_CONTEXT as context, type SessionId, type WorkspaceId } from "@earendil-works/pi-roam/v1";
-import { type TestServer, thingsStore } from "@earendil-works/pi-roam/v1/testing";
+import { BACKGROUND_CONTEXT as context, type SessionId, until, type WorkspaceId } from "@earendil-works/pi-roam/v1";
+import { type TestServer, thingsStore, within } from "@earendil-works/pi-roam/v1/testing";
 import { SurfaceActs } from "../contract.ts";
+import { MyHome } from "../home/contract.ts";
 import { insert, plain } from "./every-kind.ts";
 import { ownPlacesOf } from "./stored.ts";
 import { clientOf, exoOf, type personAt, type Server } from "./support.ts";
 
 const placeOf = (session: SessionId) => session as string as WorkspaceId;
+
+/** Presses New surface as `who`, as the page does under the press's id `act`: what it answers, and the person's place and Home. */
+export async function pressNew(server: Server, who: Awaited<ReturnType<typeof personAt>>, act: string) {
+  const mine = await (await server.client(who, context)).get(MyHome, {}, context);
+  try {
+    const { session } = await mine.newSurface({ act, model: null }, context);
+    const place = await until(mine.place, (known) => known !== null, within("the person's place", context));
+    const home = await until(mine.session, (known) => known !== null, within("the person's Home", context));
+    if (place === null || home === null) throw new Error("the person has no Home");
+    return { session, place, home };
+  } finally {
+    mine.release();
+  }
+}
+/** A surface that `who` made with New surface, so that it stands in the record of who made it, and the place it is in. */
+export async function pressedSurface(server: Server, who: Awaited<ReturnType<typeof personAt>>) {
+  const { session, place } = await pressNew(server, who, "a press");
+  assert.ok(session !== null);
+  return { session, place };
+}
 
 /** Blocks with words, one of them changed and removed, a version, a press, and words of Exo's beside the surface. `typist` goes on in the line. */
 export async function filled(server: Server, who: Awaited<ReturnType<typeof personAt>>, session: SessionId) {
@@ -30,9 +51,9 @@ export async function removeSession(server: Pick<Server, "host">, session: Sessi
   const things = await thingsStore(server.host, context);
   await things.removeWorkspace({ workspace: placeOf(session) }, context);
 }
-export async function setArchived(server: Pick<Server, "host">, session: SessionId): Promise<void> {
+export async function setArchived(server: Pick<Server, "host">, session: SessionId, parent: WorkspaceId): Promise<void> {
   const things = await thingsStore(server.host, context);
-  await things.setArchived({ workspace: placeOf(session), parent: things.pi, archived: true }, context);
+  await things.setArchived({ workspace: placeOf(session), parent, archived: true }, context);
 }
 /**
  * The run that sends a session's acts (dispatch.ts). Its record names the session and holds nothing of it. A run whose act was on

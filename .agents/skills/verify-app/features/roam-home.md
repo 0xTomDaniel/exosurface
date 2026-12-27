@@ -6,6 +6,7 @@ Criteria:
 - [roam-home#acceptance-list](../../../../docs/specs/roam-home.spec.html#acceptance-list)
 - [roam-home#acceptance-working](../../../../docs/specs/roam-home.spec.html#acceptance-working)
 - [roam-home#acceptance-finished](../../../../docs/specs/roam-home.spec.html#acceptance-finished)
+- [roam-home#acceptance-refused](../../../../docs/specs/roam-home.spec.html#acceptance-refused)
 
 Drive criterion: `roam-home#acceptance-first`
 
@@ -19,11 +20,12 @@ Drive criterion: `roam-home#acceptance-first`
 - `list` the sidebar: what it lists ([listed](../../../../docs/specs/roam-home.spec.html#listed)), in what order ([order](../../../../docs/specs/roam-home.spec.html#order)), and what happens when access ends.
 - `switch` a row, a link, Back and a reload open the surface in the one tab; the start address opens Home.
 - `working` a surface where Exo works has a mark on its own row, Home included; it stays when the person switches away or reloads, and goes when the turn ends, fails or is stopped.
+- `new surface` New surface opens a session named New surface at once, selected just below Home, in the same tab. Refused by Pi Roam: Home stays as it was, with the reason and Try again. A making that stopped halfway goes on with the same session at the next press.
 
 ## How to get to it (user POV)
 
 - In Pi Roam: an owner picks Exo once as Start app (Preferences, This Pi). From then on, open the Pi's address.
-- On this box: `plugins/roam-plugin-exosurface/demo/home` plays the first five in a real headless Chromium on Pi Roam's offline test server, with the plugin loaded as a Pi loads it. `demo/navigation list` plays `list`, `demo/navigation saved-work` plays `switch`, `demo/working` plays `working`.
+- On this box: `plugins/roam-plugin-exosurface/demo/home` plays the first five in a real headless Chromium on Pi Roam's offline test server, with the plugin loaded as a Pi loads it. `demo/navigation list` plays `list`, `demo/navigation saved-work` plays `switch`, `demo/working` plays `working`, `demo/new-surface refused` and `demo/new-surface new` play `new surface`.
 
 ## Driving it with verify-app
 
@@ -39,6 +41,8 @@ Run: `.agents/skills/verify-app/scripts/verify-app drive roam-home`. It runs the
 `list` is not in this drive: run `plugins/roam-plugin-exosurface/demo/navigation list`, the demo qc.toml declares for `roam-home#acceptance-list`. Observe exit 0, one `ok:` line per check with the sidebar, the title and the address below it, and `navigation list: ok` at the end.
 
 `working` is not in this drive either: run `plugins/roam-plugin-exosurface/demo/working`, the demo qc.toml declares for `roam-home#acceptance-working` and `roam-home#acceptance-finished`. Observe exit 0, the selected surface and each row's mark before, during and after, one `ok:` line per criterion, and `working: ok` at the end.
+
+`new surface` is not in this drive: run `plugins/roam-plugin-exosurface/demo/new-surface refused`, the demo qc.toml declares for `roam-home#acceptance-refused`. Observe exit 0, the selection, sidebar, page and reason below each `ok:` line, and `new-surface refused: ok` at the end. `demo/new-surface new` shows a new surface opened; it says the writing area is not shown yet, so it proves no criterion.
 
 ## Gotchas
 
