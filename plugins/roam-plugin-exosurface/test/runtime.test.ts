@@ -9,6 +9,8 @@ const skip = process.env["CHROMIUM_BIN"] ? false : "no headless Chromium here (C
 
 /** One surface for both: the page is opened anew in dark. */
 let estimate: Estimate;
+/** What the tests here have typed so far, one after the other. */
+let [quantity, price] = ["", ""];
 before(async () => {
   if (!skip) estimate = await openEstimate("light");
 });
@@ -19,9 +21,11 @@ for (const scheme of ["light", "dark"] as const) {
     const { browser, server, origin } = estimate.page;
     if (scheme === "dark") {
       const { index, urls } = await browser.history();
-      await browser.leave();
+      assert.deepEqual([browser.console, browser.errors], [[], []], "the light page");
+      const said = await browser.leave(); // It warns as it is left, and says no more.
+      assert.deepEqual([browser.errors, browser.console.length], [said, said.length]);
+      browser.console.length = browser.errors.length = 0;
       await browser.colorScheme(scheme);
-      browser.console.length = browser.errors.length = 0; // What the light page said as it was left.
       await browser.open(urls[index] ?? "");
     }
     const wanted = ['textbox "Quantity"', 'textbox "Unit price"', 'button "Work it out"'];
@@ -41,14 +45,16 @@ for (const scheme of ["light", "dark"] as const) {
     await browser.evaluate("void (window.sameDocument = true)");
     await estimate.fill("Quantity", "3");
     await estimate.fill("Unit price", "5");
-    const [quantity, price] = [await estimate.field("Quantity"), await estimate.field("Unit price")];
+    [quantity, price] = [`${quantity}3`, `${price}5`];
+    assert.deepEqual([await estimate.field("Quantity"), await estimate.field("Unit price")], [quantity, price]);
     await estimate.press();
     await estimate.total(String(Number(quantity) * Number(price)));
     await estimate.ended(turns + 1);
     assert.equal(await browser.evaluate("window.sameDocument"), true, "without a reload");
     const saved = new Map((await estimate.saved()).map(({ ref, words }) => [ref, words["value"]]));
     assert.deepEqual([saved.get("quantity"), saved.get("price")], [quantity, price], "as typed");
-    await pressLater(estimate, "1", String(Number(`${quantity}1`) * Number(price)));
+    quantity += "1";
+    await pressLater(estimate, "1", String(Number(quantity) * Number(price)));
     assert.equal(estimate.turns().length, turns + 2, "one turn for the press, one for the press after it");
 
     const policy = (await fetch(origin)).headers.get("content-security-policy") ?? "";

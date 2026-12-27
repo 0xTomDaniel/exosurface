@@ -10,6 +10,8 @@ const wait = <T>(what: string, estimate: Estimate, work: () => Promise<T>) => li
 
 /** One surface for every test here: each goes on from what is on it, and counts from there. */
 let estimate: Estimate;
+/** The quantity as the tests here have typed it so far. */
+let quantity = "";
 before(async () => {
   if (skip) return;
   estimate = await openEstimate();
@@ -19,20 +21,30 @@ before(async () => {
 });
 after(() => skip || estimate.close());
 
-/** Types one more figure behind the quantity. Gives the total a press then asks for, the total one typed "8" later, and the counts so far. */
+/** The total for the quantity typed so far, at 7 each. */
+const total = () => String(Number(quantity) * 7);
+/** Types one more figure behind the quantity. Gives the counts so far. */
 async function typed() {
   await estimate.rested(); // The test before may have seen its total before Exo ended the turn.
   await estimate.fill("Quantity", "6");
-  const quantity = await estimate.field("Quantity");
+  quantity += "6";
+  assert.equal(await estimate.field("Quantity"), quantity);
   const turns = estimate.turns();
   return {
-    total: String(Number(quantity) * 7),
-    later: String(Number(`${quantity}8`) * 7),
     turns: turns.length,
     presses: () => estimate.turns().slice(turns.length).filter((words) => PRESS.test(words)).length,
     sent: (await estimate.delivered()).length,
-    errors: [estimate.page.browser.errors.length, estimate.page.server.errors.length] as const,
   };
+}
+/** One more press, with an 8 behind the quantity. */
+async function pressedLater(): Promise<void> {
+  quantity += "8";
+  await pressLater(estimate, "8", total());
+}
+/** Nothing went wrong since the surface was opened. */
+function noErrors(): void {
+  assert.deepEqual(estimate.page.browser.errors, []);
+  assert.deepEqual(estimate.page.server.errors, []);
 }
 const WAYS = {
   "a reload": ({ page: { browser } }: Estimate) => browser.reload(),
@@ -44,31 +56,31 @@ const WAYS = {
 };
 for (const [way, back] of Object.entries(WAYS))
   void it(`sends a press that never reached the server once after ${way}`, { skip }, async () => {
-    const { total, later, presses, sent, errors } = await typed();
+    const { presses, sent } = await typed();
     await estimate.losePresses();
     await estimate.press();
     await estimate.deliveredAll(sent + 1);
     const cause = (await estimate.delivered())[sent];
     assert.equal(presses(), 0, "the server has not got it");
     await wait(way, estimate, () => back(estimate));
-    await estimate.total(total);
+    await estimate.total(total());
     assert.deepEqual(await estimate.delivered(), [cause], "the same act");
-    await pressLater(estimate, "8", later);
+    await pressedLater();
     assert.equal(presses(), 2, "one turn for it, one for the press after it");
-    assert.deepEqual(estimate.page.browser.errors.slice(errors[0]), []);
-    assert.deepEqual(estimate.page.server.errors.slice(errors[1]), []);
+    noErrors();
   });
 
 void it("sends a press again after a reload whose receipt was lost, and Exo gets one turn", { skip }, async () => {
-  const { total, later, turns, presses, sent } = await typed();
+  const { turns, presses, sent } = await typed();
   await estimate.loseReceipts();
   await estimate.press();
   await estimate.ended(turns + 1);
   const cause = (await estimate.delivered())[sent];
   await wait("a reload", estimate, () => estimate.page.browser.reload());
-  await estimate.total(total);
+  await estimate.total(total());
   await estimate.deliveredAll(1);
   assert.deepEqual(await estimate.delivered(), [cause]);
-  await pressLater(estimate, "8", later);
+  await pressedLater();
   assert.equal(presses(), 2);
+  noErrors();
 });

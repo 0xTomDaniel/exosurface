@@ -19,19 +19,23 @@ after(() => skip || estimate.close());
 
 const presses = () => estimate.turns().filter((words) => PRESS.test(words)).length;
 
-/** Types `figure` behind the quantity: what the field then says, and the total for it. */
+/** The quantity as the tests here have typed it so far. */
+let quantity = "";
+/** What the page then has to show: the quantity, and the total for it at 7 each. */
+const now = () => ({ quantity, total: String(Number(quantity) * 7) });
+/** Types `figure` behind the quantity. */
 async function typed(figure: string): Promise<{ readonly quantity: string; readonly total: string }> {
   await estimate.rested(); // The test before may have seen its total before Exo ended the turn.
   await estimate.fill("Quantity", figure);
-  const quantity = await estimate.field("Quantity");
-  return { quantity, total: String(Number(quantity) * 7) };
+  quantity += figure;
+  assert.equal(await estimate.field("Quantity"), quantity);
+  return now();
 }
 /** One more press, with `figure` behind the quantity (`pressLater`). */
 async function pressedLater(figure: string): Promise<{ readonly quantity: string; readonly total: string }> {
-  const quantity = `${await estimate.field("Quantity")}${figure}`;
-  const total = String(Number(quantity) * 7);
-  await pressLater(estimate, figure, total);
-  return { quantity, total };
+  quantity += figure;
+  await pressLater(estimate, figure, now().total);
+  return now();
 }
 
 /** How many errors the server had reported when the test cut the receipts, and when the page had its receipt. */
@@ -118,8 +122,8 @@ void it("takes a press once when the server answers five deliveries of it", { sk
 });
 
 void it("shows the quantity sent and Exo's estimate after the only view was closed while Exo worked", { skip }, async () => {
-  const now = await typed("3");
-  const [turns, pressed, errors] = [estimate.turns().length, presses(), estimate.page.server.errors.length];
+  const sent = await typed("3");
+  const [turns, pressed] = [estimate.turns().length, presses()];
   const answer = estimate.model.hold();
   await estimate.press();
   await estimate.received(turns + 1);
@@ -127,24 +131,25 @@ void it("shows the quantity sent and Exo's estimate after the only view was clos
   answer();
   await estimate.ended(turns + 1);
   await estimate.comeBack();
-  await shows(now);
+  await shows(sent);
   await pressedLater("8");
   assert.equal(presses() - pressed, 2, "coming back starts nothing: one turn for the press, one for the press after it");
   assert.deepEqual(estimate.page.browser.errors, []);
-  assert.deepEqual(estimate.page.server.errors.slice(errors), []);
+  assert.deepEqual(faults(cuts), []);
 });
 
 void it("shows the quantity, the estimate and its button in a new browser after a restart of the server", { skip }, async () => {
-  const now = await typed("4");
+  const sent = await typed("4");
   const [turns, pressed] = [estimate.turns().length, presses()];
   await estimate.press();
-  await estimate.total(now.total);
+  await estimate.total(sent.total);
   await estimate.ended(turns + 1);
+  assert.deepEqual(faults(cuts), []);
   const { port } = estimate.page.server;
   await estimate.restart();
   await assert.rejects(fetch(`http://127.0.0.1:${String(port)}`), "the first server is gone");
   await estimate.comeBack();
-  await shows(now);
+  await shows(sent);
 
   await shows(await pressedLater("8")); // Typed behind what the restart brought back.
   assert.equal(presses() - pressed, 2, "a restart starts nothing again: one turn for the press, one for the press after it");
