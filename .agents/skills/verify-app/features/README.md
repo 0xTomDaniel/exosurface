@@ -109,7 +109,7 @@ The Pi Roam plugin (paths relative to `plugins/roam-plugin-exosurface/`), driven
 
 | Feature | Criteria | Demo | Source |
 | --- | --- | --- | --- |
-| [roam-home](./roam-home.md) (file) | `roam-home#acceptance-first`, `roam-home#acceptance-list`, `roam-home#acceptance-working`, `roam-home#acceptance-finished` | `demo/home`; by hand `demo/navigation list` and `demo/working` | `home/open-home.ts` (making and finding Home), `home/my-surfaces.ts` (what the sidebar lists), `home/server.ts`, `home/store.ts`, `home/app.tsx` (landing, sidebar) |
+| [roam-home](./roam-home.md) (file) | `roam-home#acceptance-first`, `roam-home#acceptance-list`, `roam-home#acceptance-working`, `roam-home#acceptance-finished`, `roam-home#acceptance-new`, `roam-home#acceptance-refused`, `roam-home#acceptance-home`, `roam-home#acceptance-switch`, `shared-page#acceptance-new-page-session`, `shared-page#acceptance-new-page-here`, `shared-page#acceptance-page-lasts`, `shared-page#acceptance-no-chat` | `demo/home`; by hand `demo/navigation` (`list`, `saved-work`: -home and -switch, `itinerary`: -page-lasts and -no-chat), `demo/working` and `demo/new-surface` (`refused`, `new`: -new, -new-page-session and -new-page-here) | `home/open-home.ts` (making and finding Home), `home/my-surfaces.ts` (what the sidebar lists), `home/server.ts`, `home/store.ts`, `home/app.tsx` (landing, sidebar), `surface-screen.tsx` (the surface) |
 
 Live-BB-only: needs the real BB app or daemon, a real OptChat, or a real model or provider. Not driven by this skill; no live evaluation is authorized.
 
