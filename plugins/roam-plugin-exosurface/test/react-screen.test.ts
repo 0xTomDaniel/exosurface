@@ -6,7 +6,7 @@ import { join } from "node:path";
 import { it } from "node:test";
 import { fileURLToPath } from "node:url";
 import { BACKGROUND_CONTEXT as context } from "@earendil-works/pi-roam/v1";
-import { BROWSER_SKIP, DESKTOP, openPage, owner, person, testServer, thingsStore } from "@earendil-works/pi-roam/v1/testing";
+import { DESKTOP, openPage, owner, person, testServer, thingsStore } from "@earendil-works/pi-roam/v1/testing";
 import { ScreenKind, ScreenView } from "./react-screen/contract.ts";
 
 const PACKAGE = fileURLToPath(new URL("../", import.meta.url));
@@ -43,7 +43,8 @@ void it("builds a screen that takes React from the page", async () => {
   }
 });
 
-void it("draws the screen in a browser and answers a press", { skip: BROWSER_SKIP }, async () => {
+const skip = process.env["CHROMIUM_BIN"] ? false : "no headless Chromium here (CHROMIUM_BIN)";
+void it("draws the screen in a browser and answers a press", { skip }, async () => {
   const { plugin, remove } = await screenPlugin();
   try {
     const page = await openPage({ plugins: [plugin], as: owner, viewport: DESKTOP }, context);

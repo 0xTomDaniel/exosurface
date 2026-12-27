@@ -4,7 +4,7 @@
 import { test, type TestContext } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { chmodSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -78,6 +78,64 @@ void test('gate-parts: an unknown part is refused, the known ones named, and not
     for (const name of known) assert.ok(refused.stderr.includes(name), `${name} not named: ${refused.stderr}`);
     assert.deepEqual([refused.started, refused.work], [false, []]);
   }
+});
+
+/** A tree of its own with the gate, these test files and this list of allowed skips; runs one part of it. */
+function treeWithTests(t: TestContext, files: Record<string, string>, allowed: object[]) {
+  const tree = mkdtempSync(join(tmpdir(), 'gate-skips-'));
+  t.after(() => { rmSync(tree, { recursive: true, force: true }); });
+  const write = (file: string, text: string) => { mkdirSync(dirname(join(tree, file)), { recursive: true }); writeFileSync(join(tree, file), text); };
+  const bb = 'plugins/bb-plugin-exosurface';
+  for (const [file, body] of Object.entries(files)) write(`plugins/${file}`, `import { describe, test } from 'node:test';\n${body}\n`);
+  write(`${bb}/scripts/test-times.json`, '{}');
+  write(`${bb}/scripts/allowed-skips.json`, JSON.stringify(allowed));
+  write(`${bb}/package.json`, '{"type":"module"}');
+  for (const file of [`${bb}/scripts/check`, `${bb}/scripts/test-parts.ts`, `${bb}/test/gate-parts-stub.ts`, 'plugins/roam-plugin-exosurface/package.json']) copyFileSync(join(repo, file), join(tree, file));
+  symlinkSync(join(repo, bb, 'node_modules'), join(tree, bb, 'node_modules'), 'dir');
+  mkdirSync(join(tree, 'bin'));
+  for (const tool of ['just', 'node', 'pnpm']) {
+    const real = tool === 'node' ? `case $1 in */test-parts.ts) exec '${process.execPath}' "$@" ;; esac\n` : '';
+    writeFileSync(join(tree, 'bin', tool), `#!/bin/sh\n${real}exec '${process.execPath}' '${join(tree, bb, 'test/gate-parts-stub.ts')}' ${tool} "$@"\n`, { mode: 0o755 });
+  }
+  const env = cleanEnv({ PATH: `${join(tree, 'bin')}:${process.env['PATH'] ?? ''}`, GATE_LOG: join(tree, 'log'), GATE_MIRROR: tree, EXOSURFACE_CHECK_LOCK: join(tree, 'lock') });
+  delete env['NODE_TEST_CONTEXT'];
+  return (...args: string[]) => spawnSync(join(tree, bb, 'scripts/check'), args, { env, encoding: 'utf8', timeout: 60_000 });
+}
+
+void test('gate-parts: a skipped test makes its part red and is named with its reason, unless it is on the list; a listed one that is not skipped is red too', t => {
+  const bb = 'bb-plugin-exosurface/test', roam = 'roam-plugin-exosurface/test';
+  const skipped = (name: string, why: string) => `test('${name}', { skip: '${why}' }, () => {});`;
+  const runs = (name: string) => `test('${name}', () => {});`;
+  /** Each file is alone in its part. What its part must say, or nothing when it is green. */
+  const cases: Record<string, [body: string, says?: string[]]> = {
+    [`${bb}/runs.test.ts`]: [runs('one')],
+    [`${bb}/planted.test.ts`]: [skipped('planted in BB', 'no such tool'), ['planted.test.ts: planted in BB', 'no such tool']],
+    [`${bb}/listed.test.ts`]: [skipped('may skip', 'known')],
+    [`${roam}/runs.test.ts`]: [runs('one')],
+    [`${roam}/planted.test.ts`]: [skipped('planted in Pi Roam', 'only when asked'), ['planted.test.ts: planted in Pi Roam', 'only when asked']],
+    [`${roam}/as-it-runs.test.ts`]: [`test('gives up', (t) => { t.skip('not today'); });`, ['as-it-runs.test.ts: gives up', 'not today']],
+    [`${roam}/group.test.ts`]: [`describe('a group', { skip: 'all of it' }, () => { ${runs('inner')} });`, ['group.test.ts: a group', 'all of it']],
+    [`${roam}/listed.test.ts`]: [`${skipped('may skip', 'known')} ${runs('one')}`],
+    [`${roam}/not-all.test.ts`]: [`${skipped('may skip', 'known')} ${skipped('another', 'new')}`, ['not-all.test.ts: another', 'new']],
+    [`${roam}/listed-runs.test.ts`]: [runs('may skip'), ['listed-runs.test.ts: may skip']],
+    [`${roam}/listed-gone.test.ts`]: [runs('one'), ['listed-gone.test.ts: may skip']],
+  };
+  const listed = Object.keys(cases).filter((file) => /listed|not-all/u.test(file)).map((file) => ({ file: `plugins/${file}`, reason: 'known', instead: 'a demo', tests: ['may skip'] }));
+  const bodies = Object.fromEntries(Object.entries(cases).map(([file, [body]]) => [file, body]));
+  const gate = treeWithTests(t, bodies, listed);
+  const parts = [...gate('--split').stdout.matchAll(/^(\S+): .*, 1 files\n.* {2}(\S+)$/gmu)].map(([, part = '', file = '']) => ({ part, file: `${part.startsWith('bb') ? 'bb' : 'roam'}-plugin-exosurface/${file}` }));
+  assert.deepEqual(parts.map(({ file }) => file).sort(), Object.keys(cases).sort());
+  for (const { part, file } of parts) {
+    const { status, stdout, stderr } = gate('--part', part);
+    const says = cases[file]?.[1];
+    assert.equal(status === 0, says === undefined, `${file}: exit ${String(status)}\n${stdout}${stderr}`);
+    const named = stdout.split('\n').filter((line) => line.startsWith('skipped tests: RED'));
+    assert.equal(named.length, says === undefined ? 0 : 1, stdout);
+    for (const word of says ?? []) assert.ok(named[0]?.includes(word), `${word} not in: ${String(named[0])}`);
+  }
+  const gone = treeWithTests(t, bodies, [...listed, { file: 'plugins/removed.test.ts', reason: 'known', instead: 'a demo', tests: ['may skip'] }])('--part', 'bb-tests-1/3');
+  assert.notEqual(gone.status, 0, 'a listed file that is not there');
+  assert.match(gone.stdout, /removed\.test\.ts/u);
 });
 
 void test('gate-parts: the workflow job `check` waits for every other job and passes only when each succeeded and all name the same earlier run, or none', t => {
