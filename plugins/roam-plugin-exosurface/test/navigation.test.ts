@@ -1,11 +1,11 @@
 // roam-home#acceptance-list, and this plugin's part of -home, -switch and -link, at the Exo app in a browser on Pi Roam's
-// offline test server. The surface itself is a placeholder: which session, row, name and address are real, saved work is not shown.
+// offline test server. What is written on the surfaces: surface-in-app.test.ts.
 import assert from "node:assert/strict";
 import { after, before, it } from "node:test";
 import { BACKGROUND_CONTEXT as context, type SessionId, type WorkspaceId } from "@earendil-works/pi-roam/v1";
 import { owner, type PagePerson, person, type TestServer, type TestThings, thingsStore } from "@earendil-works/pi-roam/v1/testing";
 import { openHome } from "../home/open-home.ts";
-import { childrenOf, copyStoppingBefore, joinGroup, leaveGroup, makeGroup, makeSession, placeAndSession, RoamWindow, setStartApp, share, type Shown, startRoam, type StoppingCopy, touch } from "./support/roam-window.ts";
+import { childrenOf, copyStoppingBefore, joinGroup, leaveGroup, makeGroup, makeSession, placeAndSession, RoamWindow, selected, setStartApp, share, type Shown, startRoam, type StoppingCopy, touch } from "./support/roam-window.ts";
 
 let server: TestServer;
 let things: TestThings;
@@ -63,8 +63,7 @@ void it("lists Home, then a person's own surfaces by latest activity, and no oth
   await mia.window.choose(plan);
   assert.deepEqual(names(await mia.window.inView(plan)), ["Home", "Notes", "Plan"], "opening moves no row");
   await things.renameWorkspace({ workspace: plan, name: "The plan" }, context);
-  await mia.window.listing("Home", "Notes", "The plan");
-  await mia.window.titled("The plan"); // the row's name
+  assert.equal(selected(await mia.window.listing("Home", "Notes", "The plan")), "The plan");
   await touch(things, plan, now + 3000);
   await mia.window.listing("Home", "The plan", "Notes");
   await things.setArchived({ workspace: notes, parent: mia.place, archived: true }, context);
@@ -150,8 +149,8 @@ void it("lists a shared surface for a guest who comes by its link, before they h
   await share(things, work, party(guest), eli.who);
   await window.listing("Home", "Work");
   await window.choose(""); // her Home's row, before it has a session
-  await window.browser.wait(`document.querySelector("[data-exo-surface-name=Home]") !== null`);
-  await window.listing("Home", "Work");
+  await window.inViewBut(work);
+  assert.equal(selected(await window.listing("Home", "Work")), "Home");
   await Promise.all([eli.window.close(), window.close()]);
 });
 
@@ -239,11 +238,10 @@ void it("opens rows, links and Back in the one window, and Home at the start add
   await window.choose(plan);
   const chosen = await window.inView(plan);
   assert.deepEqual(chosen.sidebar.map((row) => row.current), [false, true]);
-  assert.equal(chosen.title, "Plan");
   assert.equal(placeAndSession(chosen).session, plan);
   await window.choose(home);
   const back = await window.inView(home);
-  assert.deepEqual([back.address, back.title], [address, "Home"]);
+  assert.deepEqual([back.address, selected(back)], [address, "Home"]);
   await window.browser.back();
   assert.deepEqual(await window.inView(plan), chosen, "Back shows the same surface");
   await window.browser.reload();

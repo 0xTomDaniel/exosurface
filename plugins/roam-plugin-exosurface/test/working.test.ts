@@ -54,15 +54,13 @@ async function atHome(who: PagePerson): Promise<Opened> {
 }
 const newcomer = async (name: string): Promise<Opened> => atHome(await person(server, { name }, context));
 
-/** Has the person press `label` on `session`'s surface, waits until Exo is mid-turn on it, and opens the surface in Exo. */
+/** Has the person press `label` on `session`'s surface in Exo, and waits until Exo is mid-turn on it. */
 async function ask({ window }: Opened, session: SessionId, label: string): Promise<void> {
   await window.open(`/at/w/${session}`);
-  const { address } = await window.inView(session);
-  await drawButton(server, session, label);
-  await window.press(address, label);
-  await model.asked(label);
-  await window.open(address);
   await window.inView(session);
+  await drawButton(server, session, label);
+  await window.press(label);
+  await model.asked(label);
 }
 
 const marks = ({ sidebar }: Shown) => sidebar.map(({ name, current, mark }) => [name, current ? "selected" : "", mark ?? ""]);
@@ -126,8 +124,7 @@ void it("takes the mark away when a turn fails, and shows it again at the next o
   await eli.window.marked(plan);
   await model.refuse("Try this");
   await eli.window.marked();
-  const { address } = await eli.window.read();
-  await eli.window.press(address, "Try this");
+  await eli.window.press("Try this");
   await model.asked("Try this");
   await eli.window.open();
   await eli.window.marked(plan);
