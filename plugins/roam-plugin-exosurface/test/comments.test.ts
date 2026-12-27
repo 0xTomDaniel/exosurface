@@ -6,8 +6,8 @@ import { BACKGROUND_CONTEXT as context, type SessionId, until } from "@earendil-
 import { type TestServer, within } from "@earendil-works/pi-roam/v1/testing";
 import { Commenting } from "./comments/contract.ts";
 import { insert, plain } from "./every-kind.ts";
-import { storedRows } from "./stored.ts";
-import { clientOf, exoOf, newSurface, personAt, startServer, WITH_COMMENTS } from "./support.ts";
+import { notesOf, storedRows } from "./stored.ts";
+import { clientOf, exoOf, newSurface, opened, personAt, startServer, WITH_COMMENTS } from "./support.ts";
 
 let server: TestServer;
 let ann: Awaited<ReturnType<typeof personAt>>;
@@ -20,8 +20,9 @@ after(() => server.close(context));
 
 /** One caller on the comments of `session`. */
 async function on(session: SessionId, who: typeof ann | ReturnType<typeof exoOf>) {
-  const held = await (await server.client(who, context)).get(Commenting, { session }, context);
-  await held.claim({ page: "a page" }, context);
+  const client = await server.client(who, context);
+  if (who.kind === "person") await opened(client, session, "a page");
+  const held = await client.get(Commenting, { session }, context);
   const page = who.kind === "person" ? { page: "a page" } : {};
   type Asked = Parameters<typeof held.comment>[0];
   const texts = () => held.messages.value.map(({ thread, author, text }) => `${thread} ${author.kind === "person" ? author.name : "Exo"}: ${text}`);
@@ -32,7 +33,7 @@ async function on(session: SessionId, who: typeof ann | ReturnType<typeof exoOf>
     about: (thread: string) => held.about({ thread }, context),
     forget: () => held.forget({}, context),
     messages: () => held.messages.value,
-    notes: () => held.notes.value,
+    notes: () => notesOf(server.dataDir, session),
     texts,
     has: async (count: number) => { await until(held.messages, (now) => now.length === count, within(`${String(count)} comments`, context)); },
     sees: async (...wanted: string[]) => {
@@ -44,7 +45,7 @@ async function on(session: SessionId, who: typeof ann | ReturnType<typeof exoOf>
 async function lines() {
   const session = await newSurface(server, ann);
   const [hers, his] = [await on(session, ann), await on(session, bob)];
-  const document = await clientOf(server, ann, session, context, "a page", false);
+  const document = await clientOf(server, ann, session);
   assert.ok((await document.act(insert("b1", plain, { "": "Lunch" }), insert("b2", plain, { "": "Dinner" }))).ok);
   return { session, hers, his, document };
 }

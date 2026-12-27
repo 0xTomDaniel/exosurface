@@ -1,23 +1,22 @@
 // TEST ONLY: the comments' rows on the plugin's own store, with a caller that posts as the page turns will (contract.ts). It
 // takes server.ts's place on a test server.
-import { allow, constant, defineFacet, eq, obj, queries, query, SessionId, str } from "@earendil-works/pi-roam/v1";
+import { allow, constant, defineFacet, SessionId, str } from "@earendil-works/pi-roam/v1";
 import { mayLive } from "../../access.ts";
-import { OPEN_PAGES, openPagesOf } from "../../open-page.ts";
+import { openPagesOf } from "../../open-page.ts";
 import { surfacesPlugin } from "../../plugin.ts";
-import { Elsewhere, type RowsSelf, storeObject } from "../../surface-store.ts";
+import { servePlace } from "../../surface-place.ts";
+import { Elsewhere, type RowsSelf, StoreObject } from "../../surface-store.ts";
 import { serveSurfaces, type StillOpen } from "../../surfaces.ts";
-import { THREADS, threadsOf } from "../../threads-store.ts";
+import { threadsOf } from "../../threads-store.ts";
+import { turnsOf } from "../../turns.ts";
 import { Commenting } from "./contract.ts";
 
 const Notes = surfacesPlugin.table("test-notes", { version: 1, columns: { session: SessionId, id: str() }, key: ["session", "id"] });
-const LIVE = { ...OPEN_PAGES, ...THREADS, notes: queries(obj({ id: str() }), { of: obj({ session: SessionId }) }) };
-const Store = storeObject(LIVE);
 const rowsOf = (self: RowsSelf) => {
   const notes = self.table(Notes);
   const pages = openPagesOf(self);
   const threads = threadsOf(self);
-  const live = { notes: self.queries(notes, { map: ({ id }) => ({ id }), reads: ["id"] }, { of: ({ session }: { session: SessionId }) => query(Notes).where((row) => eq(row.session, session)) }) };
-  return { notes, pages, threads, live: { ...pages.live, ...threads.live, ...live } };
+  return { notes, pages, threads, live: { ...pages.live, undelivered: turnsOf(self).undelivered, ...threads.live } };
 };
 const stillOpen: StillOpen<ReturnType<typeof rowsOf>> = (tx, { pages }, page) => pages.stillOpen(tx, page);
 
@@ -31,20 +30,16 @@ class Refused extends Error {
 }
 
 export default defineFacet((host) => {
-  const surfaces = serveSurfaces(host, rowsOf, stillOpen, LIVE);
+  const surfaces = serveSurfaces(host, rowsOf, stillOpen);
+  servePlace(host, surfaces);
   host.serve(
     Commenting,
     ({ session }, caller, _admitted, self) => {
       const mayEdit = mayLive(self, session, caller, "edit");
       const mayRead = mayLive(self, session, caller, "read");
-      const store = self.get(Store, {});
+      const store = self.get(StoreObject, {});
       return {
         messages: self.derive([self.liveQuery(store.threadMessages.of, { session }, { first: 100 })], ([{ rows }]) => rows),
-        notes: self.derive([self.liveQuery(store.notes.of, { session }, { first: 100 })], ([{ rows }]) => rows.map(({ id }) => id)),
-        claim: async ({ page }, ctx) => {
-          if (caller.kind === "person") await surfaces.save({ session }, () => mayRead.value, ctx, (tx, { pages }) => pages.claim(tx, { session, person: caller.person, page, browser: "a browser" }));
-          return null;
-        },
         comment: async ({ cause, page, on, message, text, breaks }, ctx) => {
           if (caller.kind === "server") throw new Error("the server posts no comment");
           const author = caller.kind === "person" ? { kind: "person" as const, person: caller.person, name: caller.name } : { kind: "exo" as const, session };
