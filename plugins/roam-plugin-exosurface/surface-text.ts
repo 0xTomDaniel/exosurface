@@ -4,9 +4,9 @@
 // 1. A text's own name in the thing's place. A source is told its thing, never the text's key, so a block's text goes by a
 //    name of ours (`nameOf`) and no key; our store takes the texts away, Pi Roam cannot.
 //    things/thing-text.js (makeOwner); test/roam-contract.test.ts, "a source is told ..."
-// 2. The text's log held by an object of ours. A source must hand over a live log, which only an object can make. `Pin` holds
-//    it, started before the text; without one the text refuses to start. It never falls back to Pi Roam's own store, which
-//    would save words without asking Keep. things/text-source.js (documentSource); the same test.
+// 2. The text on a log of ours. A source must hand over a live log, which only an object can make: the text's own does, by
+//    its `self` (use 9); without one the text refuses to start. It never falls back to Pi Roam's own store, which would save
+//    words without asking Keep. things/text-source.js (documentSource); the same test.
 // 3. An edit of nothing first, then the words as the text's next single step, under one hold of the text: the first makes the
 //    author a client, so the second is one step, run once, in our save. things/thing-text.js (serverEdit); the same test.
 //    All edits an author has waiting share the first one's call for it (ownClient): when that caller leaves, the others
@@ -27,6 +27,11 @@
 // 8. An anchor is looked up in a step of its own, which throws for ids or a lineage the text does not have. In our save that
 //    is no failure but "no place"; for the ids it is told only by its sentence (`isForgottenMark`). things/thing-text.js (quoted); test/roam-contract.test.ts, "an anchor ...".
 //    Were it another error, a person who splits at a letter that is gone would see a failure in place of "changed since".
+//
+// 9. A text's own `self`, for its log. A source is not told it, and an object of ours cannot stand in: when the plugin is
+//    applied again, Chord makes each object in an order that only what they ask of their own `self` decides. `thingServer`
+//    serves the text on the host it is given, and the text asks its source while it is made: `lending` lends the `self`
+//    of what is being made. things/thing-text.js (serveThingText, serveOwner); the same test, and test/applied-again.test.ts
 //
 // Words are Pi Roam's work: its merge, its ids, its folds. This file only decides which save each of its steps joins.
 import {
@@ -104,19 +109,20 @@ export const WordsSchema = obj({
 
 /** Use 1: the name a text goes by inside Pi Roam. Every part is escaped, so two texts never share one. */
 export const nameOf = ({ session, ref, slot }: TextPlace): string => [session, ref, slot].map(encodeURIComponent).join("/");
+const placeOf = (name: string): TextPlace => {
+  const [session = "", ref = "", slot = ""] = name.split("/").map(decodeURIComponent);
+  return { session: session as SessionId, ref, slot };
+};
 const asThing = (place: TextPlace) => nameOf(place) as Parameters<typeof Texts.start>[0];
 
-/** Use 2: holds one text's log for as long as someone needs the text. */
+/** Holds one text's log, for those who must wait for it. */
 const Pin = surfacesPlugin.local("text-pin", {
   version: 1,
   params: { session: SessionId, ref: str(), slot: str() },
   members: { log: LogSchema, loaded: lit(true) },
 });
-interface Pinned {
-  readonly place: TextPlace;
-  readonly log: Watchable<StoredLog>;
-}
-const pinned = new Map<string, Pinned>();
+/** Use 9: the `self` of the object being made right now, if one is. */
+const making: { self?: ServerSelf | undefined } = {};
 let store: TextStore | undefined;
 
 /** What a call carries down to our store through Pi Roam: the joint act it is part of, or who types. */
@@ -177,9 +183,9 @@ const notSaved = (why: string) => invalid("args", `exosurface.surfaces: ${why}`,
 /** Every block's text: Pi Roam's collaborative text on our store. */
 const Texts = surfacesPlugin.textServer(SurfaceTextsKind, Words, {
   source: ({ thing: name }: { readonly thing: string }) => {
-    const pin = pinned.get(name);
-    if (pin === undefined) throw notSaved(`the text ${name} has no log of ours, so it cannot be saved under Keep`);
-    const { place, log } = pin;
+    if (making.self === undefined || store === undefined) throw notSaved(`the text ${name} has no log of ours, so it cannot be saved under Keep`);
+    const place = placeOf(name);
+    const log = store.logOf(making.self, name);
     const change = (run: StepFn, ctx: ServerCtx) => {
       if (store === undefined) throw notSaved("the surface store is not running");
       const { act, typist } = carried(ctx) ?? {};
@@ -191,21 +197,32 @@ const Texts = surfacesPlugin.textServer(SurfaceTextsKind, Words, {
   },
 });
 
+/** Use 9: `host`, which lends the `self` of each object it serves for as long as that object is being made. */
+export function lending(host: ServerHost, making: { self?: ServerSelf | undefined }): ServerHost {
+  type Make = (params: unknown, self: ServerSelf) => unknown;
+  // Local objects alone are served this way here: what `thingServer` serves of a kind goes by its contributions.
+  const serve = (Type: unknown, make: Make, ...options: unknown[]) => {
+    const lent: Make = (params, self) => {
+      const outer = making.self;
+      making.self = self;
+      try {
+        return make(params, self);
+      } finally {
+        making.self = outer;
+      }
+    };
+    (host.serve as (...given: unknown[]) => void)(Type, lent, ...options);
+  };
+  return { ...host, serve: serve as ServerHost["serve"] };
+}
+
 /** Serves the texts on `under`, for as long as this plugin runs. */
 export function serveTexts(host: ServerHost, under: TextStore): void {
   store = under;
-  thingServer(host, SurfaceTextsKind, { texts: [Texts], implement: () => ({}) });
+  thingServer(lending(host, making), SurfaceTextsKind, { texts: [Texts], implement: () => ({}) });
   host.serve(Pin, (place, self) => {
-    const name = nameOf(place);
-    const pin = { place, log: under.logOf(self, name) };
-    pinned.set(name, pin);
-    self.open(
-      () => Promise.resolve(pin),
-      () => {
-        if (pinned.get(name) === pin) pinned.delete(name);
-      },
-    );
-    return { log: pin.log, loaded: self.derive([pin.log], () => true as const) };
+    const log = under.logOf(self, nameOf(place));
+    return { log, loaded: self.derive([log], () => true as const) };
   });
 }
 
