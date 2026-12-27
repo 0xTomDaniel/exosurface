@@ -5,7 +5,7 @@ import assert from "node:assert/strict";
 import { createRequire } from "node:module";
 import { fileURLToPath } from "node:url";
 import { it } from "node:test";
-import { BACKGROUND_CONTEXT as context, defineFacet, editor, plugin, viewer } from "@earendil-works/pi-roam/v1";
+import { allow, BACKGROUND_CONTEXT as context, defineFacet, editor, lit, obj, plugin, Server, viewer } from "@earendil-works/pi-roam/v1";
 import { documentSource, ServerRuntime, type TextStoreHandle, thingServer } from "@earendil-works/pi-roam/v1/server";
 import { AgentKind, SessionControl, SessionWorkspace } from "@earendil-works/pi-roam/v1/sessions";
 import { builtInPlugin, kindServer, pluginFacet } from "@earendil-works/pi-roam/v1/testing";
@@ -131,6 +131,30 @@ void it("a source is told its thing and store alone; any name passes for a thing
     }, context, { principal: ann });
     assert.deepEqual([[...new Set(told.map(String))], [...new Set(things)]], [["store,thing"], [name]]);
     assert.deepEqual([[...new Set(lent)], making.self], [[true], undefined], "a source is asked while its text's own object is made");
+  } finally {
+    await kind.close();
+  }
+});
+
+void it("what lends a self hands on every argument Pi Roam makes an object with: a remote one gets who asks, how they were let in, and its self", async () => {
+  const Asked = probe.remote("asked", { version: 1, params: {}, hostAddress: () => Server(), admission: obj({ as: lit("guest") }), state: { ready: lit(true) }, methods: {} });
+  const making: Parameters<typeof lending>[1] = {};
+  const given: unknown[] = [];
+  const server = defineFacet((host) => {
+    thingServer(host, Kind, { texts: [probe.textServer(Kind, Line)], implement: () => ({}) as never });
+    lending(host, making).serve(
+      Asked,
+      (params, principal, admitted, self) => {
+        given.push(params, principal.kind, admitted.as, making.self === self);
+        return { ready: self.derive([], () => true as const) };
+      },
+      { admit: (_params, _principal, self) => self.derive([], () => allow({ as: "guest" as const })) },
+    );
+  });
+  const kind = await kindServer({ name: probe.name, root: fileURLToPath(new URL("./", import.meta.url)), server }, Kind, context);
+  try {
+    await kind.host.root(async (ctx) => { await ctx.get(Asked, {}); }, context, { principal: await kind.person("Ann") });
+    assert.deepEqual([given, making.self], [[{}, "person", "guest", true], undefined]);
   } finally {
     await kind.close();
   }

@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# What Exo is told when Keep refuses it, and the surface after each try, on Pi Roam's offline test server:
-# `demo/keep <refused|locked|exo-lift>`, demo/keep.ts.
+# What Exo is told when Keep refuses it, and the surface after each try, on Pi Roam's offline test server; with `fill`, how
+# Exo gives an empty line of a kept group its first words: `demo/keep <refused|locked|exo-lift|fill>`, demo/keep.ts.
 # Needs `just setup-dependencies`; no browser. Writes under TMPDIR alone, loopback only.
 set -euo pipefail
 cd "$(dirname "${BASH_SOURCE[0]}")/.."

@@ -8,7 +8,7 @@ import { person, thingsStore } from "@earendil-works/pi-roam/v1/testing";
 import { StoreObject } from "../surface-store.ts";
 import { FORGETTING } from "./beside/contract.ts";
 import { insert, plain } from "./every-kind.ts";
-import { filled, gone, pressedSurface, removeSession, SENDING, setArchived } from "./removal.ts";
+import { comers, filled, gone, pressedSurface, removeSession, SENDING, setArchived } from "./removal.ts";
 import { ownPlacesOf, refuseWords, storedRows } from "./stored.ts";
 import { clientOf, newSurface, personAt, startServer, WITH_CALLER } from "./support.ts";
 
@@ -111,6 +111,32 @@ void it("rule: a session deleted after the disk refused a save is cleared once t
     await removeSession(server, surface);
     refuseWords(server.dataDir, false);
     await gone(server, surface);
+  } finally {
+    await server.close(context);
+  }
+});
+
+void it("rule: while a session is deleted someone goes on opening its surface and Exo goes on writing to it and ending with words: each is refused from then on and no row is left, also after a restart", async () => {
+  let server = await startServer();
+  try {
+    const [ann, bob] = [await personAt(server, "Ann"), await personAt(server, "Bob")];
+    const surface = await newSurface(server, ann);
+    assert.ok((await (await clientOf(server, ann, surface)).act(insert("line", plain, { "": "private words" }))).ok);
+    const come = await comers(server, bob, surface);
+    assert.deepEqual(await come(), { opened: "taken", wrote: "taken", ended: "taken" });
+    const deletion = { isOver: false };
+    const coming = (async () => { while (!deletion.isOver) await come(); })();
+    try {
+      await removeSession(server, surface);
+      await gone(server, surface);
+    } finally {
+      deletion.isOver = true;
+      await coming;
+    }
+    for (const [what, told] of Object.entries(await come())) assert.match(told, /^refused: .*no access to this surface$/, what);
+    assert.deepEqual(ownPlacesOf(server.dataDir, surface), []);
+    server = await server.restart(context);
+    assert.deepEqual(ownPlacesOf(server.dataDir, surface), []);
   } finally {
     await server.close(context);
   }
