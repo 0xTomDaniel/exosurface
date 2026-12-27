@@ -7,7 +7,7 @@ import { person, refused, type TestServer, thingsStore, within } from "@earendil
 import { SurfaceWords } from "../document-contract.ts";
 import type { BlockBody } from "../editor/blocks.ts";
 import { StoreObject } from "../surface-store.ts";
-import { insert, plain } from "./every-kind.ts";
+import { callout, insert, plain } from "./every-kind.ts";
 import { storedRows } from "./stored.ts";
 import { clientOf, exoOf, newSurface, personAt, startServer } from "./support.ts";
 
@@ -137,6 +137,18 @@ void it("rule: old words that are not in a line, or are there twice, are told as
   }
   for (const who of [mine, exo]) await refused(who.act(change("b1", "\uD83D", "x")), "invalid", "textSplitsCharacter");
   assert.deepEqual(await saved(), before);
+});
+
+void it("rule: two texts of one block are changed in one operation, both or neither", async () => {
+  const { mine, exo } = await lines("one");
+  assert.ok((await mine.act(insert("c", callout, { "": "Bring cash", title: "Mind" }))).ok);
+  const both = (title: string) => [{ do: "text", ref: "c", old: "cash", new: "cards" }, { do: "text", ref: "c", slot: "title", old: title, new: "Note" }] as const;
+  const words = async () => (await mine.read()).blocks.find(({ ref }) => ref === "c")?.words;
+  const refused = await exo.act(...both("absent"));
+  assert.equal(refused.ok ? "taken" : refused.code, "changed");
+  assert.deepEqual(await words(), { "": "Bring cash", title: "Mind" });
+  assert.deepEqual(await exo.act(...both("Mind")), { ok: true, revision: 3, repeated: false });
+  assert.deepEqual(await words(), { "": "Bring cards", title: "Note" });
 });
 
 void it("rule: joint saves in opposite orders while a person types: nothing lost, nothing waits for ever", async () => {

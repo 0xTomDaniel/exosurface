@@ -102,6 +102,7 @@
         "demo/live-document.ts",
         "demo/section.ts",
         "demo/changed.ts",
+        "demo/follow.ts",
         "demo/cleanup.ts",
         "demo/insert.ts",
         "demo/keep.ts",
