@@ -44,9 +44,16 @@ const Surface = union([
 /** One edit of an operation. Which blocks may stand where and what may change is the document module's to say. */
 const Edit = union([
   obj({ do: lit("text"), ref: str(), slot: opt(str()), old: str({ min: 1 }), new: str() }),
-  obj({ do: lit("value"), ref: str(), field: str(), value: unknown() }),
-  /** `words` names each text the new block has, with its first words: "" is its main one. */
-  obj({ do: lit("insert"), ref: str(), type: str(), value: map(unknown()), words: map(str()), parent: nullable(str()), before: nullable(str()) }),
+  /** No `value` takes the field away. `words` are the first ones of texts this adds to the block, or to a row (`ref`) of its items. */
+  obj({ do: lit("value"), ref: str(), field: str(), value: opt(unknown()), words: opt(arr(obj({ ref: opt(str()), slot: str(), text: str() }))) }),
+  /** `block` is a `BlockBody` (editor/blocks.ts) with its ref. `words` names each text it has, with its first words: "" is its main one. */
+  obj({
+    do: lit("insert"),
+    block: obj({ ref: str(), type: str(), text: bool(), value: map(unknown()) }),
+    words: map(str()),
+    parent: nullable(str()),
+    before: nullable(str()),
+  }),
   /** Moves the block with all it holds, and a heading with its section. */
   obj({ do: lit("move"), ref: str(), parent: nullable(str()), before: nullable(str()) }),
   /** Takes back the operation of that id: the caller's own, or for a person else Exo's. The only edit of its operation. */
@@ -75,8 +82,8 @@ export const SurfaceDocument = surfacesPlugin.remote("surface-document", {
   },
   methods: {
     /**
-     * Takes every edit or none, once for each `id`: a retry sends the same one. `round` names Exo's run within the session,
-     * for operations of Exo's only; `cause` is what the operation answers.
+     * Takes every edit or none, once for each `id`: a retry sends the same one. `round` names Exo's run within the session:
+     * every operation of Exo's has one and no person's does; `cause` is what the operation answers.
      */
     operate: method(
       obj({ id: str({ min: 1 }), seen: int({ min: 0 }), round: opt(int({ min: 0 })), cause: opt(str()), edits: arr(Edit, { min: 1 }) }),
