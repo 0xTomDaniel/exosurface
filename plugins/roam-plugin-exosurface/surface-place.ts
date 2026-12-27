@@ -2,13 +2,14 @@
 import { allow, deny, forbidden, sleep } from "@earendil-works/pi-roam/v1";
 import { letIn, mayLive } from "./access.ts";
 import { SurfacePlace } from "./contract.ts";
+import type { dispatchesOf } from "./dispatch.ts";
 import type { openPagesOf } from "./open-page.ts";
 import type { ServerHost } from "./server-host.ts";
 import { StoreObject } from "./surface-store.ts";
 import type { Surfaces } from "./surfaces.ts";
 
-/** `surfaces` hold the claims as `pages`. */
-export function servePlace(host: ServerHost, surfaces: Pick<Surfaces<{ readonly pages: ReturnType<typeof openPagesOf> }>, "save">): void {
+/** `surfaces` hold the claims as `pages`, and the acts, where there are any, as `dispatches`: opening the surface has Exo go on with what it left. */
+export function servePlace(host: ServerHost, surfaces: Pick<Surfaces<{ readonly pages: ReturnType<typeof openPagesOf>; readonly dispatches?: Pick<ReturnType<typeof dispatchesOf>, "goOn"> }>, "save">): void {
   host.serve(
     SurfacePlace,
     ({ session, browser, page }, caller, _admitted, self) => {
@@ -19,7 +20,10 @@ export function servePlace(host: ServerHost, surfaces: Pick<Surfaces<{ readonly 
       const lost = self.writable<string[] | null>(null);
       self.onLive(async (ctx) => {
         for (;;) {
-          const claimed = await surfaces.save({ session }, () => mayRead.value, ctx, (tx, { pages }) => pages.claim(tx, { ...mine, browser }));
+          const claimed = await surfaces.save({ session }, () => mayRead.value, ctx, async (tx, { pages, dispatches }) => {
+            await dispatches?.goOn(tx, session);
+            return pages.claim(tx, { ...mine, browser });
+          });
           if (claimed.ok) {
             lost.set(claimed.value);
             return;
