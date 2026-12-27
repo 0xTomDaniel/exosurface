@@ -8,6 +8,8 @@ const skip = process.env["CHROMIUM_BIN"] ? false : "no headless Chromium here (C
 const line = (ref: string, words: string) => insert(ref, plain, { "": words });
 type Surface = Awaited<ReturnType<typeof openSurface>>;
 const drawn = async (one: Pick<Surface, "lines">) => (await one.lines()).map(({ words }) => words);
+/** The lines a person sees: not the one that only holds their cursor. */
+const seen = ({ browser }: Pick<Surface, "browser">) => browser.evaluate<readonly string[]>(`[...document.querySelectorAll(".sheet .b")].filter((line) => line.checkVisibility({ checkOpacity: true })).map((line) => line.querySelector(".txt").textContent)`);
 const saved = async (surface: Surface) => (await surface.exo.read()).blocks.map(({ words }) => words[""]);
 const until = async (what: string, holds: () => Promise<boolean>) => {
   const end = Date.now() + 15_000;
@@ -267,7 +269,6 @@ void it("a blank surface has the cursor and nothing else, and shows no empty lin
   try {
     const [bob, cleo] = [await surface.another("Bob"), await surface.another("Cleo")];
     const page = <T,>(one: Pick<Surface, "browser">, what: string) => one.browser.evaluate<T>(what);
-    const seen = (one: Pick<Surface, "browser">) => page<readonly string[]>(one, `[...document.querySelectorAll(".sheet .b")].filter((line) => line.checkVisibility({ checkOpacity: true })).map((line) => line.querySelector(".txt").textContent)`);
     const inLine = `document.activeElement.matches(".sheet .txt[contenteditable=plaintext-only]") && document.activeElement.offsetHeight > 0`;
     const click = async (y: number) => {
       for (const type of ["mousePressed", "mouseReleased"]) await surface.browser.call("Input.dispatchMouseEvent", { type, x: 600, y, button: "left", clickCount: 1 });
@@ -344,7 +345,7 @@ void it("a key that brings no letter makes no letter of what others typed", { sk
       await bob.putCaret("one", 0);
       await bob.type(more);
       words = more + words;
-      await surface.says("one", words);
+      await until(`the line says "${words}"`, async () => (await drawn(surface))[0] === words);
       await redraw();
       await redraw();
     };
@@ -353,9 +354,9 @@ void it("a key that brings no letter makes no letter of what others typed", { sk
     await surface.type("x");
     await bobTypes("a ");
     await surface.browser.evaluate("window.refuses = false");
-    await surface.browser.evaluate(`(() => { const clipboardData = new DataTransfer(); clipboardData.setData("text/plain", " two\\nlines "); document.activeElement.dispatchEvent(new ClipboardEvent("paste", { clipboardData, bubbles: true, cancelable: true })); })()`);
+    await surface.browser.evaluate(`(() => { const clipboardData = new DataTransfer(); clipboardData.setData("text/plain", " two lines \\n"); document.activeElement.dispatchEvent(new ClipboardEvent("paste", { clipboardData, bubbles: true, cancelable: true })); })()`);
     words += "two lines";
-    await surface.says("one", words);
+    await until("one line pasted stays in the line", async () => (await drawn(surface))[0] === words);
     await bobTypes("b ");
     await surface.press("Enter");
     await bobTypes("c ");
@@ -400,6 +401,94 @@ void it("a line shows the words its text has when it is opened, though nothing e
     await browser.evaluate(goThere);
     await surface.says("last", "not old words");
     assert.equal(await browser.evaluate(`document.querySelector(".sheet").dataset.revision`), revision, "nothing else drew it");
+  } finally {
+    await surface.close();
+  }
+});
+
+/** Pastes `text` where the cursor is, as the browser gives it to the page. */
+const paste = ({ browser }: Pick<Surface, "browser">, text: string) =>
+  browser.evaluate(`(() => { const clipboardData = new DataTransfer(); clipboardData.setData("text/plain", ${JSON.stringify(text)}); document.activeElement.dispatchEvent(new ClipboardEvent("paste", { clipboardData, bubbles: true, cancelable: true })); })()`);
+const offered = ({ browser }: Surface) => browser.evaluate<readonly string[]>(`[...document.querySelectorAll('[role="option"]')].map((one) => one.textContent)`);
+
+void it("a slash offers blocks, and the one picked takes the line's place", { skip }, async () => {
+  const surface = await openSurface([line("one", "first")]);
+  try {
+    const kinds = async () => (await surface.exo.read()).blocks.map(({ type, value }) => [type, value]);
+    await surface.putCaret("one");
+    await surface.press("Enter");
+    await surface.typeEach("/");
+    assert.equal((await offered(surface)).length, 9);
+    await surface.typeEach("head");
+    assert.deepEqual(await offered(surface), ["Big heading", "Heading"]);
+    await surface.press("ArrowDown");
+    await surface.press("Enter");
+    await surface.typeEach("Plan");
+    assert.deepEqual(await drawn(surface), ["first", "Plan"]);
+    await until("the heading is saved", async () => same(await kinds(), [["text", { as: "plain" }], ["text", { as: "heading", level: 2 }]]) && same(await saved(surface), ["first", "Plan"]));
+    // Escape leaves the words, and a slash inside a line asks for nothing.
+    await surface.press("Enter");
+    await surface.typeEach("/to");
+    await surface.press("Escape");
+    assert.deepEqual(await offered(surface), []);
+    await until("the words stay", async () => same(await saved(surface), ["first", "Plan", "/to"]));
+    // A time is asked for first.
+    await surface.press("Enter");
+    await surface.typeEach("/time");
+    await surface.press("Enter");
+    await surface.typeEach("9:30");
+    await surface.press("Enter");
+    await surface.typeEach("Leave");
+    await until("the time and its words are saved", async () => same((await kinds()).at(-1) ?? [], ["input", { holds: "time", value: "09:30" }]) && (await saved(surface)).at(-1) === "Leave");
+    assert.deepEqual(surface.errors(), []);
+  } finally {
+    await surface.close();
+  }
+});
+
+void it("a paste of many lines arrives whole, on a blank surface and inside a line, and typing goes on behind it", { skip }, async () => {
+  const surface = await openSurface([]);
+  try {
+    const bob = await surface.another("Bob");
+    await until("the cursor is there", async () => /^(?!nowhere).*: \|$/.test(await surface.caret()));
+    await paste(surface, "Pack bags\r\n\r\nBook the train\n");
+    await surface.typeEach(" today");
+    const first = ["Pack bags", "Book the train today"];
+    assert.deepEqual(await drawn(surface), first);
+    await until("it is saved", async () => same(await saved(surface), first));
+
+    const [{ ref } = { ref: "" }] = await surface.lines();
+    await surface.putCaret(ref, 5);
+    await paste(surface, "shoes\nand hats\nand ");
+    await surface.typeEach("two ");
+    const all = ["Pack shoes", "and hats", "and two bags", "Book the train today"];
+    assert.deepEqual(await drawn(surface), all);
+    await until("it is saved whole", async () => same(await saved(surface), all));
+    await until("the other person sees it", async () => same(await seen(bob), all));
+    assert.deepEqual(surface.errors(), []);
+  } finally {
+    await surface.close();
+  }
+});
+
+void it("70,000 letters pasted as a thousand lines, and as one line, arrive whole for the writer and a reader", { skip }, async () => {
+  const surface = await openSurface([line("one", ""), line("two", "")]);
+  try {
+    const bob = await surface.another("Bob");
+    const lines = Array.from({ length: 1000 }, (_, n) => `${String(n).padStart(4, "0")} ${"word ".repeat(13)}`);
+    const long = "letters ".repeat(8750);
+    await surface.putCaret("one");
+    await paste(surface, lines.join("\n"));
+    await surface.typeEach("!");
+    const all = [...lines.slice(0, -1), `${lines.at(-1) ?? ""}!`, ""];
+    await until("the lines are saved", async () => same(await saved(surface), all));
+    await until("the writer has them", async () => same(await drawn(surface), all));
+    await until("the reader has them", async () => same(await drawn(bob), all));
+    await surface.putCaret("two");
+    await surface.type(long);
+    await until("the long line is saved", async () => (await saved(surface)).at(-1) === long);
+    await until("the reader has it", async () => (await drawn(bob)).at(-1) === long);
+    assert.deepEqual(surface.errors(), []);
   } finally {
     await surface.close();
   }

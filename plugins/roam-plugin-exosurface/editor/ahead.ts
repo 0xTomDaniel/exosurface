@@ -104,6 +104,10 @@ export class EarlyLine implements SharedText {
     this.#base = this.#words = base;
     this.#typed = typed;
   }
+  /** Something is typed in it that no text has yet. */
+  get typed(): boolean {
+    return this.#steps.length > 0;
+  }
   now(): string {
     return this.#text?.now() ?? this.#words;
   }
