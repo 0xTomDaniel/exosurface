@@ -35,7 +35,7 @@ import { callerOfPrincipal, documentSource, type TextStoreHandle, thingServer } 
 import { SurfaceTextsKind, Words } from "./document-contract.ts";
 import type { Author } from "./editor/exo-on-surface.ts";
 import { ActEnded, JointAct } from "./joint-act.ts";
-import { type Access, isUnanswered } from "./may-live.ts";
+import { type Access, isUnanswered } from "./access.ts";
 import { messages } from "./messages.ts";
 import { surfacesPlugin } from "./plugin.ts";
 import type { ServerCtx, ServerHost, ServerSelf } from "./server-host.ts";

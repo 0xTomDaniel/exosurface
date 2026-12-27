@@ -1,7 +1,7 @@
 // A page's place on a surface, served: opening it claims the surface (open-page.ts) and tells live when a newer page has it.
 import { allow, deny, forbidden, sleep } from "@earendil-works/pi-roam/v1";
+import { letIn, mayLive } from "./access.ts";
 import { SurfacePlace } from "./contract.ts";
-import { letIn, mayLive } from "./may-live.ts";
 import type { openPagesOf } from "./open-page.ts";
 import type { ServerHost } from "./server-host.ts";
 import { StoreObject } from "./surface-store.ts";

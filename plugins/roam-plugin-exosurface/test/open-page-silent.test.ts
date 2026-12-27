@@ -1,5 +1,5 @@
 // Opening a surface while Pi Roam's sessions do not say who may read. A stand-in answers for them, so that it can say nothing
-// for as long as a test needs (as in may-live.test.ts); every page is in this process.
+// for as long as a test needs (as in access-silence.test.ts); every page is in this process.
 import assert from "node:assert/strict";
 import { after, before, it } from "node:test";
 import { setTimeout as sleep } from "node:timers/promises";

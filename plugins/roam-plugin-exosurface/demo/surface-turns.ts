@@ -28,13 +28,18 @@ async function press(): Promise<void> {
     const [words = ""] = turns;
     assert.ok(words.includes(`<sender kind="person" person="${as.person}"`), "the turn is the signed-in person's");
     assert.deepEqual(JSON.parse(PRESS.exec(words)?.[1] ?? "null"), {
-      page: "estimate", button: "go", label: "Work it out", action: "work_out", values: { quantity: "6", price: "7" },
+      button: "go", label: "Work it out", action: "work_out", values: { quantity: "6", price: "7" },
     });
     assert.ok(!JSON.stringify(estimate.model.requests).includes("keep this to myself"), "the third field is not sent");
     await estimate.total("42");
     const same = await limited("the mark on the open page", () => browser.evaluate("window.sameDocument"), estimate.page);
     assert.equal(same, true, "the page was not reloaded");
     console.log(`the same open page shows, without a reload: Total ${await estimate.shown()}`);
+    console.log("the saved blocks it was read from:");
+    const saved = await estimate.saved();
+    for (const { ref, words } of saved) console.log(`  ${ref}: ${JSON.stringify(words)}`);
+    const kept = Object.fromEntries(saved.map(({ ref, words }) => [ref, words]));
+    assert.deepEqual([kept["quantity"]?.["value"], kept["price"]?.["value"], kept["total"]?.[""]], ["6", "7", "Total: 42"]);
   } finally {
     await estimate.close();
   }
