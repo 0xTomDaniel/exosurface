@@ -16,6 +16,10 @@
   border-inline-end: var(--semantic-dimension-border-width-default) solid var(--semantic-color-border-primary);
 }
 
+.new {
+  align-self: start;
+}
+
 .row {
   display: flex;
   align-items: center;

@@ -1,5 +1,6 @@
 // Home and navigation: the names and objects every facet shares.
 import { arr, bool, lit, method, nul, obj, Server, SessionId, str, union, WorkspaceId } from "@earendil-works/pi-roam/v1";
+import { ModelChoice } from "@earendil-works/pi-roam/v1/harness";
 import { surfacesPlugin } from "../plugin.ts";
 
 /** Exo's own app: it draws `/` once an owner picks it as Pi's Start app, and every surface by its place's Opens with. */
@@ -22,10 +23,24 @@ export const MyHome = surfacesPlugin.remote("my-home", {
   hostAddress: () => Server(),
   admission: obj({}),
   /** Home's session; null until it is first made. */
-  state: { session: union([SessionId, nul()]) },
+  state: {
+    session: union([SessionId, nul()]),
+    /** The place Home is in; null until it is made. */
+    place: union([WorkspaceId, nul()]),
+    /** What the last New surface made, until a window of the person's has shown it. */
+    unopened: union([SessionId, nul()]),
+  },
   methods: {
     /** Opens Home, made at the first call; a call that stopped halfway goes on where it stopped. */
     open: method(obj({}), HomeOpened),
+    /**
+     * Makes a new surface in the person's place, as them: refused as Pi Roam refuses. `act` is the press's id: called
+     * again with it, or after a making that stopped before its session was shown, it gives that session. `model` is for
+     * when the session defaults name none.
+     */
+    newSurface: method(obj({ act: str(), model: union([ModelChoice, nul()]) }), obj({ session: SessionId })),
+    /** A window shows `session`: if the last New surface made it, that act is over. */
+    opened: method(obj({ session: SessionId }), nul()),
   },
 });
 

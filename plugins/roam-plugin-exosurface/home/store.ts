@@ -1,5 +1,5 @@
-// Which place is whose, and which session in it is Home. Server code of this plugin only: it checks no caller.
-import { bool, eq, method, obj, opt, PersonId, queries, query, SessionId, type Static, WorkspaceId } from "@earendil-works/pi-roam/v1";
+// Which place is whose, which session in it is Home, and how far the person's last New surface has come. Server code of this plugin only: it checks no caller.
+import { bool, eq, method, nul, obj, opt, PersonId, queries, query, SessionId, type Static, str, WorkspaceId } from "@earendil-works/pi-roam/v1";
 import { surfacesPlugin } from "../plugin.ts";
 import type { ServerHost } from "../server-host.ts";
 
@@ -19,6 +19,25 @@ const Rows = surfacesPlugin.table("places", {
 const PlaceRow = obj({ person: PersonId, place: WorkspaceId, made: bool(), home: opt(SessionId) });
 export type PlaceRow = Static<typeof PlaceRow>;
 
+const Acts = surfacesPlugin.table("acts", {
+  version: 1,
+  columns: {
+    person: PersonId,
+    /** One press's id. */
+    act: str(),
+    /** The newest session in the place before the making: what it makes is newer. */
+    after: str(),
+    /** What it made, once known. */
+    session: opt(SessionId),
+    /** A window of the person's has shown it: the next press is a new act. */
+    opened: bool(),
+  },
+  key: ["person"],
+});
+
+const ActRow = obj({ person: PersonId, act: str(), after: str(), session: opt(SessionId), opened: bool() });
+export type ActRow = Static<typeof ActRow>;
+
 export const PlaceStore = surfacesPlugin.local("place-store", {
   version: 1,
   params: {},
@@ -29,12 +48,19 @@ export const PlaceStore = surfacesPlugin.local("place-store", {
      * seen to exist, are never replaced, so a making that comes second goes on with the first one's.
      */
     save: method(PlaceRow, PlaceRow),
+    /** Each person's last New surface. */
+    acts: queries(ActRow, { ofPerson: obj({ person: PersonId }) }),
+    saveAct: method(ActRow, nul()),
+    forgetAct: method(obj({ person: PersonId }), nul()),
+    /** Marks the person's last act opened, if `session` is what it made. */
+    openedAct: method(obj({ person: PersonId, session: SessionId }), nul()),
   },
 });
 
 export function servePlaceStore(host: ServerHost): void {
   host.serve(PlaceStore, (_params, self) => {
     const rows = self.table(Rows);
+    const acts = self.table(Acts);
     return {
       places: self.queries(
         rows,
@@ -50,6 +76,22 @@ export function servePlaceStore(host: ServerHost): void {
           if (recorded?.home !== undefined || (recorded?.made === true && recorded.place !== row.place)) return recorded;
           tx.put(rows, row);
           return row;
+        }, ctx),
+      acts: self.queries(acts, { map: (row) => row }, { ofPerson: ({ person }: { person: PersonId }) => query(Acts).where((row) => eq(row.person, person)) }),
+      saveAct: (row, ctx) =>
+        self.tx((tx) => {
+          tx.put(acts, row);
+          return Promise.resolve(null);
+        }, ctx),
+      forgetAct: (key, ctx) =>
+        self.tx((tx) => {
+          tx.delete(acts, key);
+          return Promise.resolve(null);
+        }, ctx),
+      openedAct: ({ person, session }, ctx) =>
+        self.tx(async (tx) => {
+          if ((await tx.get(acts, { person }))?.session === session) tx.update(acts, { person }, { opened: true });
+          return null;
         }, ctx),
     };
   });
