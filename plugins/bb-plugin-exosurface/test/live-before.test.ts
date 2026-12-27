@@ -51,7 +51,8 @@ class Host {
     for (const ref of save.back) this.gone.delete(ref);
     for (const block of save.blocks) this.blocks[block.ref] = structuredClone(block);
     const texts = new Map(save.words.map(({ref, slot, text}) => [`${ref} ${slot}`, {ref, slot, text}]));
-    for (const edit of edits) if (edit.do === 'text') {
+    // First words are in `save.words` already.
+    for (const edit of edits) if (edit.do === 'text' && edit.old !== '') {
       const slot = edit.slot ?? '', key = `${edit.ref} ${slot}`;
       texts.set(key, {ref: edit.ref, slot, text: (texts.get(key)?.text ?? this.words(edit.ref, slot)).replace(edit.old, () => edit.new)});
     }
@@ -384,6 +385,25 @@ void test('rule: a person\'s part is never taken back with a round: words typed 
   const seats = (value: number): Edit => ({do: 'value', ref: 'seats', field: 'value', value});
   const put: Edit = {do: 'insert', block: {ref: 'seats', type: 'input', text: true, value: {holds: 'number', value: 2, unit: ''}}, words: {'': 'Seats'}, parent: null, before: null};
   refused(/seats was changed by someone else since/, 'seats', host => host.act(ann, put), host => host.exo(1, 'ask', seats(3)), host => host.act(ann, seats(4)), host => host.exo(1, 'ask', seats(5)));
+});
+
+void test('rule: the first words Exo gives an empty line go with its round and the line stays; words someone typed on in it stay too', () => {
+  for (const empty of [(host: Host) => { host.act(ann, line('new', '')); }, (host: Host) => { host.act(ann, line('new', 'x')); host.type('new', ''); }]) {
+    const host = day();
+    empty(host);
+    const {shown} = host;
+    host.exo(1, 'ask', text('new', '', 'Tram 28'));
+    const given = host.shown;
+    assert.deepEqual(host.did(), {new: ['', 'Tram 28']});
+    assert.equal(host.back(ann), null);
+    assert.deepEqual([host.shown, host.did()], [shown, {}]);
+    host.act(ann, {do: 'undo', operation: `op${String(host.head.revision)}`});
+    assert.deepEqual(host.shown, given);
+    host.type('new', 'Tram 28 at ten');
+    const typedOn = host.shown;
+    assert.match(host.back(ann) ?? 'taken', /new was changed since/);
+    assert.deepEqual(host.shown, typedOn);
+  }
 });
 
 void test('rule: refs are taken back all or none, and only as an operation of its own on a round that did something to them', () => {
