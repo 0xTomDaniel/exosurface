@@ -241,7 +241,7 @@ export function undo(on: Places, act: OperationRow, later: readonly OperationRow
   for (const {ref, place, was, how} of back) {
     if (place !== 'removed') continue;
     const {type, value, slots, keep, priority, parent, author, changedBy, at, changedBefore, moves} = was;
-    on.blocks.set(ref, {ref, type, value, slots, keep, priority, parent, author, changedBy, at, changedBefore, moves});
+    on.blocks.set(ref, {ref, type, value, slots, keep, priority, parent, author, changedBy, at, changedBefore, moves, typed: 0, other: 0});
     on.back.set(ref, how ?? 'removed');
     taken.set(ref, [ref]);
   }
