@@ -1,9 +1,12 @@
 // Lines made, split, joined, turned and reached by a press on a surface in Pi Roam, in real browsers: shared-page#acceptance-insert and #acceptance-new-page-here on our own page.
 import assert from "node:assert/strict";
 import { it } from "node:test";
-import { NARROW, openSurface, WIDE } from "../demo/surface-page.ts";
+import { NARROW, WIDE } from "../demo/surface-page.ts";
 import { insert, plain } from "./every-kind.ts";
+import { oneServer } from "./one-server.ts";
 import { drawn, hold, line, same, saved, seen, skip, type Surface, until } from "./writing-live.ts";
+
+const openSurface = await oneServer();
 
 void it("Enter makes a line below or above, and the letters typed right after it stay in it", { skip }, async () => {
   const surface = await openSurface([line("one", "first"), line("two", "last")]);
