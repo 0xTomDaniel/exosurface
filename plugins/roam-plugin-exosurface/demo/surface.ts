@@ -20,6 +20,8 @@
 //   keep   demo/surface-keeping.ts: Ann keeps blocks, Exo and Bob change what they may, all but the kept is cleared and put back,
 //          and four blocks are kept as one, filled by Exo and copied blank.
 //   ask    asks Exo at the circle and by @Exo, and shows its answers: demo/surface-ask.ts.
+//   blank  an empty surface has the cursor when a row opens it, shows Exo's first lines at its top, and has the circle at its place
+//          above the bottom, at 1100 by 1300 and at 390 by 844 (surface-blank.ts).
 // Pictures go to $QC_SCREENSHOTS where it is set, else to a temporary folder it names.
 import assert from "node:assert/strict";
 import { mkdtempSync } from "node:fs";
@@ -43,6 +45,7 @@ import { typing } from "./surface-typing.ts";
 import { writing } from "./surface-writing.ts";
 import { values } from "./surface-values.ts";
 import { title } from "./surface-title.ts";
+import { blank } from "./surface-blank.ts";
 
 const pictures = process.env["QC_SCREENSHOTS"] ?? mkdtempSync(join(tmpdir(), "exosurface-surface-"));
 
@@ -248,7 +251,7 @@ async function exo(): Promise<void> {
   }
 }
 
-const STEPS: Readonly<Record<string, () => Promise<void>>> = { open, comments, exo, values, typing, writing: () => writing(pictures), dragging: () => dragging(pictures), title: () => title(pictures), answers: () => answers(pictures), ask: () => ask(pictures), keep: () => keeping(pictures), rounds: async () => rounds(pictures) };
+const STEPS: Readonly<Record<string, () => Promise<void>>> = { open, comments, exo, values, typing, writing: () => writing(pictures), dragging: () => dragging(pictures), title: () => title(pictures), blank: () => blank(pictures), answers: () => answers(pictures), ask: () => ask(pictures), keep: () => keeping(pictures), rounds: async () => rounds(pictures) };
 const step = STEPS[process.argv[2] ?? ""];
 if (step === undefined) {
   console.error(`surface: one of ${Object.keys(STEPS).join(", ")}`);

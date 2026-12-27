@@ -125,6 +125,9 @@ const FIRST_WAIT_MS = 500;
 const LONGEST_WAIT_MS = 30_000;
 /** Where a press is not for a line: a control, a drawing or the comments. */
 const NO_LINE = "button, a, input, textarea, select, label, [role=button], .viz, .marks, .thread";
+/** Whether a person types there, in a shadow root too. */
+const isField = (one: Element | null): boolean =>
+  one?.shadowRoot?.activeElement ? isField(one.shadowRoot.activeElement) : one instanceof HTMLElement && (one.isContentEditable || one.matches("input, textarea, select, iframe"));
 const keyOf = (ref: Ref, slot: string) => `${ref} ${slot}`;
 /** Before which letter of the line the selection starts. */
 export const startIn = (line: HTMLElement, { startContainer, startOffset }: Range) => {
@@ -160,6 +163,8 @@ export function openLivePage({ box, pressed, diagram, wanted, changed, ask, behi
   let shown: readonly SurfaceBlock[] = [];
   /** The page holds the surface, an empty one too. */
   let known = false;
+  /** It was not drawn to be typed on yet. */
+  let isOpening = true;
   let live: Live | undefined;
   let mayType = false;
   let asking = false;
@@ -671,8 +676,10 @@ export function openLivePage({ box, pressed, diagram, wanted, changed, ask, behi
     }
     allow();
     tellWanted();
-    // On a surface with nothing on it the cursor is there, unless the person is elsewhere.
-    if (draft !== undefined && draft !== before && document.activeElement?.contains(box) !== false) putCaret(draft, 0);
+    // On a surface with nothing on it the cursor is there, unless the person is elsewhere. What opened it, as a row of a sidebar, is not.
+    const isElsewhere = isOpening ? isField(document.activeElement) : document.activeElement?.contains(box) === false;
+    if (draft !== undefined && draft !== before && !isElsewhere) putCaret(draft, 0);
+    if (known && mayType) isOpening = false; // Comments and marks have it drawn before it is known.
   };
   comments.drawnBy(() => { show(); });
   marks.drawnBy(() => { show(); });
@@ -703,7 +710,8 @@ export function openLivePage({ box, pressed, diagram, wanted, changed, ask, behi
         behind(false);
         copy.take(news, since === 0 ? undefined : since);
         known = true;
-        steady(box, scroller, show);
+        const empty = draft === undefined ? undefined : drawing.frames.get(draft);
+        steady(box, scroller, show, empty?.p?.t.textContent === "" ? empty : undefined);
       }
     } finally {
       asking = false;

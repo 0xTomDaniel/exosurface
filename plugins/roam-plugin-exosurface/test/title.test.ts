@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { after, before, beforeEach, describe, it } from "node:test";
 import { NARROW, WIDE } from "../demo/surface-page.ts";
 import { insert, plain } from "./every-kind.ts";
-import { newSurface } from "./support.ts";
+import { clientOf, exoOf, newSurface } from "./support.ts";
 import { openTitled } from "./title-page.ts";
 
 const skip = process.env["CHROMIUM_BIN"] ? false : "no headless Chromium here (CHROMIUM_BIN)";
@@ -181,5 +181,87 @@ void describe("the title of a surface", { skip }, () => {
     assert.equal(await title.isIn(), true);
     await surface.browser.size(WIDE);
     assert.deepEqual(errors(), []);
+  });
+
+  /** Another surface with nothing on it, opened from `from`: a row of a sidebar, or a field the person types in. The focus stays there. */
+  const openBlank = async (from?: "button" | "input") => {
+    const { surface, title } = opened;
+    const session = await newSurface(surface.page.server, surface.page.as);
+    if (from) await surface.browser.evaluate(`(() => { const one = document.createElement("${from}"); one.id = "from"; document.body.append(one); one.focus(); })()`);
+    await title.hold({ session, name: "Blank" });
+    await title.shows("Blank");
+    await surface.browser.wait(BLANK);
+    return clientOf(surface.page.server, exoOf(session), session);
+  };
+  /** Its one empty line can be typed in. */
+  const BLANK = `document.querySelectorAll(".sheet .b").length === 1 && document.querySelector(".sheet .b .txt[contenteditable=plaintext-only]")?.textContent === ""`;
+  const inBlank = () => opened.surface.browser.evaluate<boolean>(`document.activeElement.matches(".sheet .txt")`);
+  const top = (ref: string) => opened.surface.browser.evaluate<number>(`${opened.surface.part(ref, ".txt")}.getBoundingClientRect().top`);
+  const first = [insert("e1", { type: "text", text: true, value: { as: "heading", level: 1 } }, { "": "The plan" }), insert("e2", plain, { "": "Pack bags" }), insert("e3", plain, { "": "Leave at nine" })];
+
+  void it("Exo's first lines stand in view while a person has the cursor on a blank surface, and what they type then stays", { timeout: 20_000 }, async () => {
+    const { surface, title } = opened;
+    const exo = await openBlank();
+    await surface.browser.wait(`document.activeElement.matches(".sheet .txt")`);
+    assert.ok((await exo.act(...first)).ok);
+    await surface.says("e3", "Leave at nine");
+    assert.deepEqual(await title.inFull(), { isInFull: true, scrolled: 0 });
+    // More of them, one act after the other, as Exo writes.
+    assert.ok((await exo.act(insert("e4", plain, { "": "Lunch" }))).ok);
+    await surface.says("e4", "Lunch");
+    assert.deepEqual(await title.inFull(), { isInFull: true, scrolled: 0 });
+    assert.equal(await inBlank(), true, "the cursor is still there");
+    await surface.typeEach("Mine");
+    const mine = (await surface.caret()).split(":")[0] ?? "";
+    assert.equal(await surface.caret(), `${mine}: Mine|`);
+    const before = await top(mine);
+    assert.ok((await exo.act(insert("e0", plain, { "": "Before all" }, null, "e1"), insert("e5", plain, { "": "Dinner" }, null, "e4"))).ok);
+    await surface.says("e5", "Dinner");
+    assert.ok(Math.abs((await top(mine)) - before) <= 1, "from the first letter on the line stays where it is");
+    await surface.typeEach("!");
+    assert.equal(await surface.caret(), `${mine}: Mine!|`);
+    for (const end = Date.now() + 5_000; (await exo.read()).blocks.find(({ ref }) => ref === mine)?.words[""] !== "Mine!"; ) assert.ok(Date.now() < end, "it is saved");
+    assert.deepEqual(errors(), []);
+  });
+
+  void it("Exo's circle stands at its place above the bottom, on an empty and on a long surface", { timeout: 20_000 }, async () => {
+    const { surface } = opened;
+    const exo = await openBlank();
+    const above = () => surface.browser.evaluate<number>(`innerHeight - document.querySelector(".exo-circle span").getBoundingClientRect().bottom`);
+    const sizes = [{ ...WIDE, height: 1300 }, NARROW, { ...WIDE, height: 1700 }];
+    try {
+      const all: number[] = [];
+      for (const size of sizes) {
+        await surface.browser.size(size);
+        all.push(Math.round(await above()));
+      }
+      assert.ok((await exo.act(...Array.from({ length: 80 }, (_, n) => insert(`n${String(n)}`, plain, { "": `Line ${String(n)}` })))).ok);
+      await surface.says("n79", "Line 79");
+      for (const size of sizes) {
+        await surface.browser.size(size);
+        all.push(Math.round(await above()));
+      }
+      assert.deepEqual(all, [36, 36, 36, 36, 36, 36]);
+    } finally {
+      await surface.browser.size(WIDE);
+    }
+  });
+
+  void it("an empty surface opened by a row in a sidebar takes the first letter; a person who types in a field stays there", { timeout: 20_000 }, async () => {
+    const { surface } = opened;
+    const { browser } = surface;
+    const gone = () => browser.evaluate(`document.querySelector("#from").remove()`);
+    await openBlank("input");
+    await surface.typeEach("search");
+    assert.equal(await browser.evaluate(`document.querySelector("#from").value`), "search");
+    assert.equal(await inBlank(), false);
+    await gone();
+    await openBlank("button");
+    try {
+      await surface.typeEach("Hi");
+      assert.match(await surface.caret(), /^(?!nowhere).*: Hi\|$/);
+    } finally {
+      await gone();
+    }
   });
 });

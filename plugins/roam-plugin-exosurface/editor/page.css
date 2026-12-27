@@ -15,7 +15,8 @@ button.main{background:var(--pi);border-color:var(--pi);color:var(--on);font-wei
 .foot .status{position:relative;pointer-events:auto;box-shadow:0 20px var(--bg)}
 .refused{display:flex;gap:6px 12px;align-items:center;flex-wrap:wrap}
 .said{flex:1 1 280px;min-width:0;white-space:pre-wrap;overflow-wrap:anywhere;color:var(--fg)}
-.sheet{max-width:900px;min-height:80vh;margin:auto;padding:28px 24px 30vh 40px;cursor:text}
+/* As high as the window at least, so that the foot stands at the bottom on an empty surface too. */
+.sheet{max-width:900px;min-height:100vh;margin:auto;padding:28px 24px 30vh 40px;cursor:text}
 .b{position:relative;border-radius:5px;padding:2px 4px;cursor:auto}
 .b{transition:box-shadow .9s}
 .ln{display:flex;align-items:flex-start;gap:8px;min-width:0}
