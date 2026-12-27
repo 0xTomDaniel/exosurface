@@ -14,5 +14,5 @@ void test('rule: nothing Exo is told or answered changes over one scripted conve
   if (out) writeFileSync(out, text);
   const kept = readFileSync(join(import.meta.dirname, 'exo-told.json'), 'utf8');
   assert.deepEqual(JSON.parse(text), JSON.parse(kept));
-  assert.equal(text, `${kept} fault on purpose`);
+  assert.equal(text, kept);
 });

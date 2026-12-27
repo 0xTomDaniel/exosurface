@@ -24,7 +24,7 @@ void it("acceptance-two-type: two people type at the start and the end of one li
     await two.putCursor("end");
     await Promise.all([one.type("First "), two.type(" tonight")]);
     await Promise.all([one.shows("First pack bags tonight"), two.shows("First pack bags tonight")]);
-    assert.equal((await client.read()).revision, 99);
+    assert.equal((await client.read()).revision, 3);
     assert.deepEqual([one.errors(), two.errors(), server.errors, server.pageErrors], [[], [], [], []]);
   } finally {
     await Promise.allSettled(pages.map((page) => page.close()));

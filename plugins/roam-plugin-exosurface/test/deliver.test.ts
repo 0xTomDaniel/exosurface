@@ -75,7 +75,7 @@ void it("gives a page opened later what still waits, in order and unchanged, and
   const third = pageOn(t, on, "p3", ["p1", "p2"], ({ id }) => (id === "line" ? { ok: false, code: "gone" } : true), (one) => Promise.resolve({ ...one, words: `${one.words} by the third` }));
   const own = third.make(act("own"));
   const [line, all] = await Promise.all([third.delivery.settled("line"), third.delivery.allSettled()]);
-  assert.equal(line.how, "refused");
+  assert.equal(line.how, "fault on purpose");
   assert.deepEqual(how(all), [["line", "refused"], ["letters", "answered"], ["own", "answered"]]);
   assert.equal((await own).how, "answered");
   assert.deepEqual(third.sent, ["line made ready", "letters by the third", "own by the third"], "what went once goes unchanged");

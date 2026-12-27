@@ -33,7 +33,7 @@ void it("starts one turn of Exo's from one press, and the open page shows the ne
     assert.deepEqual([saved["quantity"]?.["value"], saved["price"]?.["value"], saved["total"]?.[""]], ["6", "7", "Total: 42"], "as saved");
 
     await pressLater(estimate, "8", "476"); // 68 at 7 each.
-    assert.equal(estimate.turns().length, 99, "the drawing's turn, the press's and the later press's, no other");
+    assert.equal(estimate.turns().length, 3, "the drawing's turn, the press's and the later press's, no other");
 
     assert.deepEqual(browser.errors, []);
     assert.deepEqual(server.errors, []);

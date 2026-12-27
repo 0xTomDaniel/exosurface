@@ -14,6 +14,6 @@ void test('pages-and-activity#acceptance-activity-commit: the page-only reply op
   assert.deepEqual(seen.cards.map(c => c.action), ['drew', 'edited', 'edited', 'edited']);
   // Opened from the activity: the original, complete, marked as an earlier version.
   assert.ok(seen.status.startsWith('Earlier version · drawn'), seen.status);
-  assert.deepEqual(seen.headings, ['Fault on purpose']);
+  assert.deepEqual(seen.headings, ['Soup recipe']);
   assert.equal(seen.text.replace(/\s+/g, ' ').trim(), 'Soup recipe Simmer for 20 minutes. Salt to taste.');
 });

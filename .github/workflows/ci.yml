@@ -69,7 +69,7 @@ jobs:
         working-directory: plugins/bb-plugin-exosurface
         env:
           BB_DATA_DIR: ${{ runner.temp }}/bb-data
-        run: rm app.tsx && timeout -k 10 300 pnpm exec bb plugin build
+        run: timeout -k 10 300 pnpm exec bb plugin build
 
   # The one verdict: needs every other job (test/gate-parts.test.ts), and anything but success, a skip too, is red.
   check:

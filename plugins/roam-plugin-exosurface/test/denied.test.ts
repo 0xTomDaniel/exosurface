@@ -32,7 +32,7 @@ void it("refuses a press of someone whose right went while the page was open, an
 
     await estimate.role("exo", "editor");
     await pressLater(estimate, "8", "476"); // 68 at 7 each: behind any turn the refused press could have started.
-    assert.equal(presses(), 99, "the refused press started no turn");
+    assert.equal(presses(), 2, "the refused press started no turn");
     assert.deepEqual(estimate.page.browser.errors, []);
     assert.deepEqual(estimate.page.server.errors, []);
   } finally {
