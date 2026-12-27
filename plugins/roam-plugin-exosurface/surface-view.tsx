@@ -160,6 +160,8 @@ function Page({ session, place, document, acts }: { readonly session: SessionId;
   const [diagrams, setDiagrams] = useState<ReadonlyMap<string, DiagramPlace>>(new Map());
   const press = useLatest((ref: Ref) => {
     const cause = uuidv7();
+    // The buttons are drawn before the page's claim is answered: a press made then is dropped, and the person is told.
+    setSaid(delivery === undefined ? t("notSent") : undefined);
     if (delivery !== undefined) void pressing.run(async () => { setSaid(whyNot(await delivery.deliver("press", cause, { cause, ref }))); });
   });
   const act = useLatest((id: string, edits: readonly SentEdit[], seen: number) => {
