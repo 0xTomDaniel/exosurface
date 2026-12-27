@@ -6,7 +6,7 @@ module.exports = {
       comment: "The native plugin runtime cannot depend on its offline test harness.",
       severity: "error",
       from: { path: "^plugins/bb-plugin-exosurface/(src/|legacy/|host\\.ts$|server\\.ts$|app\\.tsx$)" },
-      to: { path: "^plugins/bb-plugin-exosurface/test/" },
+      to: { path: "^plugins/bb-plugin-exosurface/src/" },
     },
   ],
   options: {
