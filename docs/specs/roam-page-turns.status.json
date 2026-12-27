@@ -46,8 +46,8 @@
     "acceptance-final-retry": {
       "status": "built",
       "pr": 475,
-      "record": "20261227T130731Z-364b2e88",
-      "commit": "3de90f346bc65faea5fe3ee79bad8a5b600f71c8",
+      "record": "20261227T165857Z-efc2dd98",
+      "commit": "fb16c16b0a42a3ffbde3fa85c12637fe7e12c1e3",
       "tests": [
         "plugins/roam-plugin-exosurface/test/final-retry.test.ts"
       ]
@@ -67,8 +67,8 @@
     "acceptance-press": {
       "status": "built",
       "pr": 475,
-      "record": "20261227T130731Z-83378c60",
-      "commit": "3de90f346bc65faea5fe3ee79bad8a5b600f71c8",
+      "record": "20261227T165858Z-424829a3",
+      "commit": "fb16c16b0a42a3ffbde3fa85c12637fe7e12c1e3",
       "tests": [
         "plugins/roam-plugin-exosurface/test/press.test.ts"
       ]
@@ -80,8 +80,8 @@
     "acceptance-return": {
       "status": "built",
       "pr": 475,
-      "record": "20261227T130731Z-c91471bc",
-      "commit": "3de90f346bc65faea5fe3ee79bad8a5b600f71c8",
+      "record": "20261227T165858Z-8ac240cd",
+      "commit": "fb16c16b0a42a3ffbde3fa85c12637fe7e12c1e3",
       "tests": [
         "plugins/roam-plugin-exosurface/test/return.test.ts"
       ]
@@ -89,8 +89,8 @@
     "acceptance-restart": {
       "status": "built",
       "pr": 475,
-      "record": "20261227T130732Z-2b3aff68",
-      "commit": "3de90f346bc65faea5fe3ee79bad8a5b600f71c8",
+      "record": "20261227T165858Z-d44e2300",
+      "commit": "fb16c16b0a42a3ffbde3fa85c12637fe7e12c1e3",
       "tests": [
         "plugins/roam-plugin-exosurface/test/return.test.ts"
       ]
@@ -102,8 +102,8 @@
     "acceptance-retry": {
       "status": "built",
       "pr": 475,
-      "record": "20261227T130732Z-7165578c",
-      "commit": "3de90f346bc65faea5fe3ee79bad8a5b600f71c8",
+      "record": "20261227T165859Z-28c2a9a6",
+      "commit": "fb16c16b0a42a3ffbde3fa85c12637fe7e12c1e3",
       "tests": [
         "plugins/roam-plugin-exosurface/test/return.test.ts",
         "plugins/roam-plugin-exosurface/test/queue.test.ts",
