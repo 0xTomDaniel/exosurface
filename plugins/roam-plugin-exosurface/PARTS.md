@@ -18,7 +18,7 @@ Known limit: sending a new comment and composing the next word before the first 
 
 ## Changed on the page
 
-The rule, proved by drive 23: every finished change of a line that has words reaches Exo, once. A line waits only while the person is in it and "@" or "/" may still become a request or a pick.
+The rule, proved by drives 23 and 25: every finished change of a line that has words reaches Exo, once. A line waits only while the person is in it and "@" or "/" may still become a request or a pick.
 
 - "@Exo" with no request saves no empty comment. The line stays as typed and goes with the next look.
 - A line that holds "@Exo" or starts with "/", a line turned into another type, and a moved line with only a time or number are told to Exo.
