@@ -162,6 +162,25 @@ void it("goes on after a kill behind Exo's reply in a thread, and the reply is t
   assert.deepEqual(await replies(), ["In euros."]);
 });
 
+void it("goes on after a kill inside the correction of an answer beside the surface: corrected once, and the words are kept once", async () => {
+  const corrected = Promise.withResolvers<undefined>();
+  let asked = 0;
+  exo = () => {
+    if (++asked !== 2) return { say: "It is 42." };
+    corrected.resolve(undefined);
+    return never();
+  };
+  await press("one");
+  await corrected.promise;
+  await kill();
+  await eventually("the turn's end", () => requests().length === 3);
+  await letGo();
+  assert.equal(requests().length, 3);
+  assert.deepEqual(turns().map((words) => words.startsWith("Error: the person did not get that answer.")), [false, true], "the press, and one correction");
+  const { causes, undelivered } = await reopened();
+  assert.deepEqual([causes.map(inWord), undelivered], [["failed: undelivered"], [{ cause: "one", text: "It is 42." }]]);
+});
+
 void it("starts a worker that is killed every time three times, tells its act as failed, and goes on with the act behind it", async () => {
   const thinks = Promise.withResolvers<undefined>();
   exo = ({ messages }) => {
