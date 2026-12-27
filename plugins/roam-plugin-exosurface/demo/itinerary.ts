@@ -1,6 +1,6 @@
 // A trip for the tests and the demos of a finished change: Exo draws two times. Once a person finishes changing the Museum's it
 // writes a travel note beside it, from what the turn itself brought: Exo reads nothing first. To the tram's it has nothing to add.
-import { BLOCKS, type Estimate, exo, openEstimate, PRESS, TOOLS } from "./estimate.ts";
+import { BLOCKS, type Estimate, exo, openEstimate, PRESS, takesLetters, TOOLS } from "./estimate.ts";
 import { limited } from "./limits.ts";
 import { type ModelRequest, wordsOf } from "./scripted-model.ts";
 
@@ -62,6 +62,7 @@ export async function openItinerary() {
     ...page,
     /** Types `text` over what the field labelled `label` holds, and does not finish it. */
     retype: (label: string, text: string) => does(`the field "${label}"`, async () => {
+      await browser.wait(takesLetters(label));
       await browser.evaluate(`person.field(${JSON.stringify(label)}).focus()`);
       await key("a", 65, { modifiers: 2, commands: ["selectAll"] });
       await browser.call("Input.insertText", { text });
