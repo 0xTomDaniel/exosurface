@@ -126,6 +126,19 @@ void it("rule: an operation over several texts is one save: both or neither, and
   assert.deepEqual([await read(mine, "b1", "b2"), (await state(mine)).revision], [["1", "2"], 3]);
 });
 
+void it("rule: old words that are not in a line, or are there twice, are told as changed; any other refusal of a text fails as the error it is; nothing is saved", async () => {
+  const { surface, mine, exo } = await lines("one \u{1F600} one");
+  // An author's joining and leaving a text is a row of its log, without words.
+  const saved = async () => [await read(mine, "b1"), [...storedRows(server.dataDir, surface)].filter(([key]) => !key.startsWith("words-log "))];
+  const before = await saved();
+  for (const old of ["absent", "one"]) {
+    const outcome = await exo.act(change("b1", old, "two"));
+    assert.equal(outcome.ok ? "taken" : outcome.code, "changed");
+  }
+  for (const who of [mine, exo]) await refused(who.act(change("b1", "\uD83D", "x")), "invalid", "textSplitsCharacter");
+  assert.deepEqual(await saved(), before);
+});
+
 void it("rule: joint saves in opposite orders while a person types: nothing lost, nothing waits for ever", async () => {
   const { mine, exo } = await lines("<0>", "<0>");
   const typist = await (await mine.text("b1")).typist();

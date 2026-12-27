@@ -198,6 +198,18 @@ void it("rule: when a text goes between an operation's first ruling and its save
   assert.deepEqual([await (await ann.text("c", "title")).words(), await (await ann.text("b1")).words()], ["", "1"]);
 });
 
+void it("rule: a line that goes between an operation's first ruling and its save is told as gone, removed or deleted with its whole surface", async () => {
+  const ways = [
+    () => ann.act({ do: "remove", ref: "b1" }),
+    () => its.kind.host.root(async (ctx) => (await ctx.get(NotesStore, {})).forget({ session }, ctx), context),
+  ];
+  for (const [n, goes] of ways.entries()) {
+    if (n > 0) assert.ok((await ann.act({ do: "putBack", ref: "b1" })).ok);
+    const told = await surfaces.operate({ session, id: `late ${String(n)}`, page: "a page", seen: 1, edits: [{ do: "text", ref: "b1", old: "one", new: "1" }] }, YES, heldUpAt(ann.ctx, "b1", goes));
+    assert.equal(codeOf(told), "gone", JSON.stringify(told));
+  }
+});
+
 void it("rule: a finish saves the caller's rows with it, told the version it names, and only once; that version reads back as recorded after the surface moved on", async () => {
   const told: object[] = [];
   const done = (id: string) => surfaces.finish({ session, id, page: "a page" }, YES, ann.ctx, (tx, rows, made) => { told.push(made); rows.put(tx, session, id, `${id}: ${String(made.version)}`); });

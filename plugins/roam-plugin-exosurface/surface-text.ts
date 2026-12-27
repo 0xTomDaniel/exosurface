@@ -398,28 +398,18 @@ export async function together<R>(
     for (const pin of pins) pin.release();
   }
 }
-/** What ended an act and comes to its caller as the error it is, `error`, not as an answer. */
-export class Thrown extends Error {
-  readonly error: unknown;
-  constructor(error: unknown) {
-    super("an act ended with an error of its own");
-    this.error = error;
-  }
-}
 /**
  * Use 8: whether `error` says of a mark that the text does not know it: ids it never had, or a lineage it left at a fold.
  * For the ids Pi Roam gives no key, only this sentence; the other has a key.
  */
 export const isForgottenMark = (error: unknown): boolean =>
-  isTextRefusal(error) && (error.message.endsWith(": an anchor names ids the text doesn't have") || keyOf(error) === "textMoved");
-/** The key of the message a Chord error has for people. */
-function keyOf(error: Error): unknown {
-  const message = isChordError(error) ? (error.details as { readonly message?: { readonly key?: unknown } } | undefined)?.message : undefined;
-  return message?.key;
-}
+  isTextRefusal(error) && (error.message.endsWith(": an anchor names ids the text doesn't have") || messageOf(error)?.key === "textMoved");
+/** The message a Chord error has for people, by its plugin and its key. */
+const messageOf = (error: Error) =>
+  isChordError(error) ? (error.details as { readonly message?: { readonly namespace?: unknown; readonly key?: unknown } } | undefined)?.message : undefined;
 /** Use 8: a mark the text does not know is answered that its character is gone. Any other refusal of a mark is an error. */
 function nowhere(error: unknown): Left {
-  if (!isForgottenMark(error)) throw isTextRefusal(error) ? new Thrown(error) : error;
+  if (!isForgottenMark(error)) throw error;
   return new Left([{ kind: "deleted" }] satisfies TextQuote[], () => "");
 }
 type Writer = Parameters<Parameters<typeof Texts.writing>[4]>[0];
@@ -442,5 +432,14 @@ export async function untilTaken<R>(tries: number, use: (missed: { readonly plac
   }
 }
 
-/** Whether `error` is Pi Roam's word that an exact replacement does not fit the text now. */
-export const isTextRefusal = (error: unknown): error is Error => error instanceof Error && isChordError(error, "invalid");
+const isTextRefusal = (error: unknown): error is Error => error instanceof Error && isChordError(error, "invalid");
+/**
+ * What a text's refusal in an operation means for its author: `changed`, the old words are not in it, or not once; `gone`,
+ * its block went since the operation was first ruled on. Null for any other error: that is no answer, but a failure.
+ */
+export function refusedAs(error: unknown): "changed" | "gone" | null {
+  if (!isTextRefusal(error)) return null;
+  const message = messageOf(error);
+  if (message?.key === "textNotFound" || message?.key === "textNotUnique") return "changed";
+  return message?.key === "gone" && message.namespace === messages.message("gone").namespace ? "gone" : null;
+}
