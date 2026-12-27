@@ -2,8 +2,8 @@
 // in view. The block opens the page: the person's latest message as a bubble, then any words Exo ended that turn with, drawn
 // as part of the page, or while Exo works one line of what it is doing (E9: the turn's activity, from the send the turn's first step);
 // the person never writes in it.
-// The input sends a turn on the thread and is empty again once the host accepts it. There is no transcript: earlier turns
-// stay in the thread.
+// The input sends a turn on the thread; once the host accepts it the words sent leave the input, and any typed since stay (#518).
+// There is no transcript: earlier turns stay in the thread.
 // It floats over the bottom of the surface in the page's column (#80, S11): the page scrolls beneath it, and the content
 // under it fades out from its middle down.
 import {useCallback,useEffect,useState,type FormEvent,type KeyboardEvent} from 'react';
@@ -67,7 +67,7 @@ export function SurfaceInput({threadId,page}:{threadId:string|null;page?:string}
  const[text,setText]=useState(''),[sending,setSending]=useState(false),[error,setError]=useState('');
  const send=useCallback(async()=>{
   if(!threadId||sending||!text.trim())return;setSending(true);setError('');
-  try{await exoWork(host,threadId).take(text,async()=>{await host.send(threadId,text,page);return true;},true);setText('');for(const listener of sent)listener(threadId,text);}
+  try{await exoWork(host,threadId).take(text,async()=>{await host.send(threadId,text,page);return true;},true);setText(now=>now.startsWith(text)?now.slice(text.length):now);for(const listener of sent)listener(threadId,text);}
   catch(e){setError(String(e));}finally{setSending(false);}
  },[threadId,page,sending,text,host]);
  const submit=(e:FormEvent)=>{e.preventDefault();void send();};

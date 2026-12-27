@@ -43,7 +43,10 @@ const until = waiter(() => `page: ${pageText()}`);
 async function send(text: string) {
   await until('the input to take a message', () => !!input() && !required(input(), "Expected input() to be non-null").disabled);
   fireEvent.change(required(input(), "Expected input() to be non-null"), { target: { value: text } });
-  fireEvent.click(view.getByRole('button', { name: 'Send' }));
+  // Send takes no press while the message before is still being accepted.
+  const button = view.getByRole('button', { name: 'Send' }) as HTMLButtonElement;
+  await until('Send to take a press', () => !button.disabled);
+  fireEvent.click(button);
 }
 const count = (haystack: string, needle: string) => haystack.split(needle).length - 1;
 // #215 helpers, typed at the fixture's untyped edges (Pi run records, the SDK app test kit).
@@ -313,6 +316,42 @@ void test('a turn that edits another page is on that page and does not change th
   assert.equal((await f.rpc.exo_block({ threadId, page: 'cedar' })).said, 'draw cedar: Cedar plan');
 });
 
+// #518: what the person types while their message is still being accepted is theirs: only the words sent leave the input.
+/** Sends `text` by the input, then types `typed(what the input holds)` before BB's answer, which is then let through or, with `refused`, an error. */
+async function typedMeanwhile(text: string, typed: (held: string) => string, refused?: string) {
+  const originalSend = f.rpc.exo_send; let answers = () => { /* set by the promise below */ };
+  const held = new Promise<void>(resolve => { answers = resolve; });
+  f.rpc.exo_send = async payload => { if (refused === undefined) { const answer = await originalSend(payload); await held; return answer; } await held; throw new Error(refused); };
+  try {
+    await send(text);
+    const box = required(input(), 'the input');
+    fireEvent.change(box, { target: { value: typed(box.value) } });
+  } finally { f.rpc.exo_send = originalSend; answers(); }
+}
+void test('words typed on behind a message still being accepted stay in the input without the words sent, and go out as the next message (#518)', async () => {
+  const profile = lastRun().profile, first = 'how is the cedar?', next = ' and the hedge beside it?';
+  await typedMeanwhile(first, held => held + next);
+  await until('Exo\'s answer to the first message', () => answered(profile, first));
+  assert.equal(input()?.value, next);
+  await send(next);
+  await until('Exo\'s answer to the next message', () => answered(profile, next));
+  assert.equal(input()?.value, '');
+});
+
+void test('other words typed over a message still being accepted stay in the input whole (#518)', async () => {
+  const profile = lastRun().profile, first = 'who waters the cedar?', other = 'when was it planted?';
+  await typedMeanwhile(first, () => other);
+  await until('Exo\'s answer to the first message', () => answered(profile, first));
+  assert.equal(input()?.value, other);
+});
+
+void test('a message BB refuses stays in the input with the words typed on behind it (#518)', async () => {
+  const alert = () => screen.container.querySelector('form[aria-label="Message Exo"] [role="alert"]');
+  await typedMeanwhile('is the gate shut?', held => `${held} and the shed?`, 'BB took no message');
+  await until('the refusal shown', () => !!alert()?.textContent.includes('BB took no message'));
+  assert.equal(input()?.value, 'is the gate shut? and the shed?');
+});
+
 // E10: a turn that only withdraws a page changes no page left on the surface, so it is on the page it was sent from.
 void test('a turn that only withdraws another page is on the page it was sent from', async () => {
   const profile = lastRun().profile, threadId = await surfaceThread();
@@ -322,7 +361,8 @@ void test('a turn that only withdraws another page is on the page it was sent fr
   await until('cedar selected and idle', () => inView() === 'cedar' && busy() === 'false');
   // A question from cedar makes it current first, so the withdrawal below names the revision it is sent against.
   await send('what is left on cedar?');
-  await until('cedar current after the question', async () => !(await f.rpc.exo_block({ threadId })).working && await stage(threadId) === 'cedar');
+  // Its page is kept before BB has the question, so cedar on stage alone does not say the question's turn is over.
+  await until('cedar current after the question', async () => answered(profile, 'what is left on cedar?') && !(await f.rpc.exo_block({ threadId })).working && await stage(threadId) === 'cedar');
   const live = (w: Awaited<ReturnType<typeof surface>>) => JSON.stringify(checkpointOf(w).messages).includes('"surfaceId":"elm"');
   const before = await surface(threadId);
   assert.ok(live(before), 'elm on the surface before the withdrawal');
