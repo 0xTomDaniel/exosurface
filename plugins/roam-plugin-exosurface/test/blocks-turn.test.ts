@@ -212,7 +212,8 @@ return { wrong, right: ${call("move", `{ revision, moves: [{ ref: "castle", befo
   const { causes } = await report.hears("the end of both", (now) => ["first", "second"].every((cause) => now.causes.some((one) => one.cause === cause && one.ended !== undefined)));
   assert.match(told, /\\?"zero\\?" is no act of this turn/);
   assert.deepEqual(refs((await page.read()).blocks), ["castle", "day", "museum", "wish", "lunch", "later"], "moved, and not removed");
-  const byExo = [...storedRows(server.dataDir, session)].flatMap(([key, body]) => (key.startsWith("operations exo") ? [(JSON.parse(body) as { cause: string }).cause] : []));
+  // The end of the round has a row too, with the version it left.
+  const byExo = [...storedRows(server.dataDir, session)].flatMap(([key, body]) => (key.startsWith("operations exo") ? [JSON.parse(body) as { cause: string; version: string | null }] : [])).flatMap(({ cause, version }) => (version === null ? [cause] : []));
   assert.deepEqual(byExo, ["second"]);
   assert.deepEqual(causes.filter(({ cause }) => cause !== "zero").map((one) => [one.cause, inWord(one)]), [["first", "nothingToAdd"], ["second", "done"]]);
 });

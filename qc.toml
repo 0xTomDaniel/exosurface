@@ -611,6 +611,12 @@ browser = true
 covers = ["plugins/roam-plugin-exosurface/finished.ts", "plugins/roam-plugin-exosurface/acts.ts", "plugins/roam-plugin-exosurface/dispatch.ts", "plugins/roam-plugin-exosurface/turn-start.ts", "plugins/roam-plugin-exosurface/exo-form.ts", "plugins/roam-plugin-exosurface/surfaces.ts", "plugins/roam-plugin-exosurface/surface-store.ts", "plugins/roam-plugin-exosurface/surface-view.tsx", "plugins/bb-plugin-exosurface/legacy/surface/src/live-before.ts", "plugins/bb-plugin-exosurface/legacy/surface/src/live-sections.ts"]
 tests = ["plugins/roam-plugin-exosurface/test/finished-change.test.ts", "plugins/roam-plugin-exosurface/test/look.test.ts", "plugins/roam-plugin-exosurface/test/turn-start.test.ts"]
 
+[demo."shared-page#acceptance-versions"]
+command = 'pnpm install --frozen-lockfile >&2 && env -u NPM_CONFIG_WORKSPACE_DIR -u npm_config_workspace_dir pnpm --dir "$QC_REPO/tools/pi-roam" --config.ignore-pnpmfile=true install --frozen-lockfile >&2 && env -u NPM_CONFIG_WORKSPACE_DIR -u npm_config_workspace_dir pnpm --dir "$QC_REPO/plugins/roam-plugin-exosurface" --config.ignore-pnpmfile=true install --frozen-lockfile >&2 && env GOMAXPROCS=2 NODE_OPTIONS=--max-old-space-size=1536 "$QC_REPO/plugins/roam-plugin-exosurface/demo/surface-turns" versions'
+browser = true
+covers = ["plugins/roam-plugin-exosurface/ending.ts", "plugins/roam-plugin-exosurface/worker.ts", "plugins/roam-plugin-exosurface/surfaces.ts", "plugins/roam-plugin-exosurface/surface-store.ts", "plugins/bb-plugin-exosurface/legacy/surface/src/live-version.ts", "plugins/bb-plugin-exosurface/legacy/surface/src/live-document.ts"]
+tests = ["plugins/roam-plugin-exosurface/test/round-ends.test.ts", "plugins/roam-plugin-exosurface/test/versions.test.ts"]
+
 [demo."shared-page#acceptance-stored"]
 command = 'pnpm install --frozen-lockfile >&2 && env -u NPM_CONFIG_WORKSPACE_DIR -u npm_config_workspace_dir pnpm --dir "$QC_REPO/tools/pi-roam" --config.ignore-pnpmfile=true install --frozen-lockfile >&2 && env -u NPM_CONFIG_WORKSPACE_DIR -u npm_config_workspace_dir pnpm --dir "$QC_REPO/plugins/roam-plugin-exosurface" --config.ignore-pnpmfile=true install --frozen-lockfile >&2 && env GOMAXPROCS=2 NODE_OPTIONS=--max-old-space-size=1536 "$QC_REPO/plugins/roam-plugin-exosurface/demo/live-document"'
 browser = true

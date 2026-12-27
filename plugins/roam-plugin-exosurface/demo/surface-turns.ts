@@ -26,6 +26,7 @@ import { onSurface, outside, told, watchWords } from "./outside.ts";
 import { wordsOf } from "./scripted-model.ts";
 import { sections } from "./sections.ts";
 import { toldOnce } from "./told-once.ts";
+import { versionsOfRounds } from "./versions.ts";
 import { workerKilled } from "./worker-killed.ts";
 
 async function press(): Promise<void> {
@@ -398,9 +399,9 @@ async function together(): Promise<void> {
   console.log("ok: a quantity saved by itself, and a whole note with its caret beside Exo's breakdown on the same open page");
 }
 
-const scenario = { press, once, return: comeBack, restart, denied, "final-retry": finalRetry, "finished-change": finishedChange, "told-once": toldOnce, sections, together, comment, fill, blocks, follow: followed, "worker-killed": workerKilled, runtime }[process.argv[2] ?? ""];
+const scenario = { press, once, return: comeBack, restart, denied, "final-retry": finalRetry, "finished-change": finishedChange, "told-once": toldOnce, sections, together, comment, fill, blocks, follow: followed, "worker-killed": workerKilled, versions: versionsOfRounds, runtime }[process.argv[2] ?? ""];
 if (!scenario) {
-  console.error("usage: demo/surface-turns <press|once|return|restart|denied|final-retry|finished-change|told-once|sections|together|comment|fill|blocks|follow|worker-killed|runtime>");
+  console.error("usage: demo/surface-turns <press|once|return|restart|denied|final-retry|finished-change|told-once|sections|together|comment|fill|blocks|follow|worker-killed|versions|runtime>");
   process.exitCode = 2;
 } else if (!process.env["CHROMIUM_BIN"]) {
   console.error("surface-turns: no headless Chromium shell in PLAYWRIGHT_BROWSERS_PATH");
