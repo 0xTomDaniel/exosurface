@@ -1,7 +1,7 @@
 // This page's place on a surface, in the browser: which browser and which page it is.
 import { type SessionId, str, uuidv7 } from "@earendil-works/pi-roam/v1";
 import { ErrorLine, NotAvailable, plugin, slotOf, useHeld, useHost, useMe } from "@earendil-works/pi-roam/v1/web";
-import { type ReactNode, useState } from "react";
+import { type ReactNode, useEffect, useState } from "react";
 import { SurfacePlace } from "./contract.ts";
 
 /** The browser's own id for its person. */
@@ -38,9 +38,16 @@ function Claiming({ session, children }: Parameters<typeof OwnPage>[0]) {
   });
   const [page, setPage] = useState(uuidv7);
   const place = useHeld(SurfacePlace, { session, browser, page }, ["open", "lost"]);
+  const { open, lost } = place.kind === "ready" ? place.held.data : { open: null, lost: null };
+  // After a break the server says at once whether this page has the surface, and a moment later which pages lost it. The
+  // page keeps the answer it had for that moment: without it the surface would go and come back, and with it the person's
+  // focus and caret.
+  const [answered, setAnswered] = useState<Pick<OwnPlace, "page" | "lost">>();
+  useEffect(() => {
+    if (lost !== null) setAnswered({ page, lost });
+  }, [page, lost]);
   if (place.kind === "failed") return <ErrorLine text={place.error} />;
   if (place.kind === "unavailable") return <NotAvailable />;
-  const { open, lost } = place.kind === "ready" ? place.held.data : { open: null, lost: null };
-  const answered = open !== null && lost !== null;
-  return children({ page, open: answered ? open : null, lost: answered ? lost : undefined, claim: () => { setPage(uuidv7()); } });
+  const older = lost ?? (answered?.page === page ? answered.lost : undefined);
+  return children({ page, open: older === undefined ? null : open, lost: older, claim: () => { setPage(uuidv7()); } });
 }
