@@ -11,7 +11,7 @@
 import assert from "node:assert/strict";
 import type { ExoOnSurface } from "../editor/exo-on-surface.ts";
 import { comment } from "./comment.ts";
-import { actIn, type Estimate, exo, notTheOwner, openEstimate, PRESS, pressLater } from "./estimate.ts";
+import { actIn, type Estimate, exo, notTheOwner, openEstimate, PRESS, pressLater, receipts } from "./estimate.ts";
 import { follow, inWord } from "./report-follower.ts";
 import { changesIn, openItinerary } from "./itinerary.ts";
 import { limited, runDemo } from "./limits.ts";
@@ -347,6 +347,8 @@ async function together(): Promise<void> {
     await key("Tab", 9);
     console.log("changes Quantity to 6 and leaves the field: no message, no press");
     await page.savedAs({ quantity: "6" });
+    // Whatever leaving the field sent is with the server: the browser takes what still waits with it.
+    await receipts(page);
     await page.leave();
     await page.comeBack();
     const quantity = await page.field("Quantity");
