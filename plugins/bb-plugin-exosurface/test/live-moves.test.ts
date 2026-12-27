@@ -92,6 +92,7 @@ class Page {
     assert.ok(!outcome.ok, `refused, not ${this.shown}`);
     assert.equal(outcome.code, code, outcome.say);
     assert.deepEqual([this.shown, this.revision, outcome.revision], [shown, revision, revision]);
+    assert.ok(!('save' in outcome), 'nothing is given to save: no block, no operation, no version');
     return outcome.say;
   }
   undoing(act: number): Edit { return {do: 'undo', operation: `op${String(act)}`}; }
@@ -270,6 +271,16 @@ void test('acceptance-columns: a block put beside another makes two columns; blo
   assert.equal(page.shown, 'b a k(k1(c) k2(d)) e', 'and redo brings them back with their refs');
 });
 
+void test('acceptance-columns: a heading put beside a block takes its section into the column; undo and redo as one step', () => {
+  const page = new Page('a\nh h1\nl1\nl2\nn h1'), before = page.shown;
+  const made = page.act(ann, ...beside('h', 'a', 'k'));
+  assert.equal(page.shown, 'k(k1(a) k2(h l1 l2)) n');
+  const undone = page.undo(ann, made);
+  assert.equal(page.shown, before);
+  page.undo(ann, undone);
+  assert.equal(page.shown, 'k(k1(a) k2(h l1 l2)) n');
+});
+
 void test('acceptance-columns: undo of a drag keeps the columns while they hold what someone else put there', () => {
   const page = new Page('a\nb\nc\nd');
   const made = page.act(ann, ...beside('b', 'a', 'k'));
@@ -420,6 +431,17 @@ void test('rule: a block an undo brings back is as it was, its moves too, so a m
   page.undo(ann, page.act(ann, remove('c')));
   assert.deepEqual(page.at.blocks['c'], {...was, typed: page.revision, other: page.revision}, "only its return is new");
   page.refused('moved', ann, [move('c', null)], seen);
+});
+
+void test('rule: undo brings back the priority a block had, of a removed block and of a changed one', () => {
+  const page = new Page('a\nb'), held = () => page.at.blocks['b']?.priority;
+  page.act(ann, {do: 'priority', ref: 'b', priority: 'high'});
+  page.undo(ann, page.act(ann, remove('b')));
+  assert.equal(held(), 'high');
+  const changed = page.act(ann, move('b', 'a'), {do: 'priority', ref: 'b', priority: 'low'});
+  assert.equal(held(), 'low');
+  page.undo(ann, changed);
+  assert.deepEqual([page.shown, held()], ['a b', 'high']);
 });
 
 void test('rule: an act that moved a block and changed its value is undone whole', () => {

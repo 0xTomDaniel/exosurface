@@ -22,6 +22,8 @@ const PLUGIN = path.join(REPO, "plugins", "bb-plugin-exosurface");
 /** Each mapped feature with a drive, and the demo/surfaces scenario it runs (features/<feature>.md). */
 const FEATURES: Record<string, string> = { "model-routing": "model-routing", "new-surface": "new-surface", "exo-block-sent-page": "exo-block-sent-page", "exo-block-own-page": "exo-block-own-page", "reply-through-page": "reply-through-page", "closing-remark": "reply-through-page", "page-markdown": "page-markdown", "page-text-whole": "page-text-whole", "exo-block-markdown": "exo-block-markdown", "literal-input": "literal-input", "current-page": "current-page", "earlier-pages": "earlier-pages", "earlier-version": "earlier-pages", "stored-untouched": "earlier-pages", "earlier-page-press": "earlier-actions", "earlier-kept-refresh": "earlier-actions", "version-read": "version-read", "snapshot-roundtrip": "snapshot-roundtrip", "protected-binding": "protected-binding", "memory-focus": "memory-focus", "memory-native": "memory-native", "memory-navigation": "memory-navigation", "memory-resume": "memory-resume", "activity-original": "activity-original", "turn-at-once": "turn-at-once",
   "table-formatting": "accessible-page", "flow-whole-text": "accessible-page", "field-name": "accessible-page", "button-name": "accessible-page" };
+/** Each mapped feature of the Pi Roam plugin, and the criterion whose qc.toml demo drives it (features/<feature>.md). */
+const DEMOS: Record<string, string> = { "roam-home": "roam-home#acceptance-first" };
 /** One scenario's wall-clock bound, then the wait for its process group to be gone once it exited. */
 const CASE_SECONDS = 300;
 const GROUP_GONE_SECONDS = 15;
@@ -132,8 +134,8 @@ const ContractFile = z.strictObject({
   services: z.record(z.string(), z.strictObject({ command: z.string().min(1), ready: z.string().min(1).optional() })),
   fixture: z.record(z.string(), z.strictObject({ reset: z.string().min(1), path: z.string().min(1).optional() })),
   values: z.record(z.string(), z.string()),
-  // Read by the kit's qc, not by this helper.
-  demo: z.record(z.string(), z.unknown()).optional(),
+  // Read by the kit's qc; this helper runs only the commands DEMOS names.
+  demo: z.record(z.string(), z.looseObject({ command: z.string().min(1) })).optional(),
   browser: z.unknown().optional(),
 });
 
@@ -143,6 +145,7 @@ const Contract = z.strictObject({
   services: z.array(z.string()),
   fixtures: z.record(z.string(), z.string()), // name: reset command
   values: z.record(z.string(), z.string()),
+  demos: z.record(z.string(), z.string()), // criterion: its demo's command
 });
 type Contract = z.infer<typeof Contract>;
 
@@ -166,6 +169,7 @@ function readContract(): Contract {
     services: Object.keys(c.services),
     fixtures: Object.fromEntries(Object.entries(c.fixture).map(([name, f]) => [name, f.reset])),
     values: c.values,
+    demos: Object.fromEntries(Object.entries(c.demo ?? {}).map(([criterion, d]) => [criterion, d.command])),
   };
 }
 
@@ -380,16 +384,16 @@ for (const signal of ["SIGINT", "SIGTERM"] as const) {
  * own process group (its bridge, owner and Pi children are in it); once it exits, the helper waits for that group to
  * be empty and records in <case>.procs any process still in it, which then gets SIGKILL and fails the case.
  */
-async function caseRun(s: State, dir: string, name: string, args: string[]): Promise<void> {
+async function caseRun(s: State, dir: string, name: string, args: string[], app = s.app): Promise<void> {
   const cwd = path.join(RUN_DIR, "scratch", name);
   fs.rmSync(cwd, { recursive: true, force: true });
   fs.mkdirSync(cwd, { recursive: true });
-  fs.writeFileSync(path.join(dir, `${name}.cmd`), `${["surfaces", ...args].map((a) => `${quote(a)} `).join("")}\n`);
+  fs.writeFileSync(path.join(dir, `${name}.cmd`), `${[path.basename(app), ...args].map((a) => `${quote(a)} `).join("")}\n`);
   const out = fs.openSync(path.join(dir, `${name}.stdout`), "w");
   const err = fs.openSync(path.join(dir, `${name}.stderr`), "w");
-  const child = spawn(s.app, args, { cwd, detached: true, stdio: ["ignore", out, err] });
+  const child = spawn(app, args, { cwd, detached: true, stdio: ["ignore", out, err] });
   const pgid = child.pid;
-  if (pgid === undefined) die(`cannot start ${s.app}`);
+  if (pgid === undefined) die(`cannot start ${app}`);
   runningGroup = pgid;
   const bound = { timedOut: false }; // set by the timer below; a field, so the compiler does not narrow it
   const timer = setTimeout(() => {
@@ -670,8 +674,22 @@ async function driveScenario(s: State, feature: string): Promise<boolean> {
   return passed;
 }
 
+/** A Pi Roam feature: its criterion's demo as qc.toml declares it, which checks its own facts and exits non-zero when one fails. */
+async function driveDemo(s: State, feature: string, criterion: string): Promise<boolean> {
+  const command = s.contract.demos[criterion];
+  if (command === undefined) die(`qc.toml declares no demo for ${criterion}, which ${feature} is driven by`);
+  const dir = path.join(EVIDENCE_DIR, feature);
+  fs.rmSync(dir, { recursive: true, force: true });
+  fs.mkdirSync(dir, { recursive: true });
+  fs.writeFileSync(path.join(dir, "summary.txt"), `${feature} @ rev ${s.rev}, ${now()}\n`);
+  await caseRun(s, dir, feature, ["-c", `export QC_REPO=${quote(REPO)}; cd "$QC_REPO" && ${command}`], "sh");
+  const passed = check(dir, feature, (c) => c.code === 0);
+  say(`${feature} evidence: ${dir}`);
+  return passed;
+}
+
 async function cmdDrive(feature: string | undefined): Promise<number> {
-  const names = Object.keys(FEATURES).join(" ");
+  const names = [...Object.keys(FEATURES), ...Object.keys(DEMOS)].join(" ");
   if (feature === undefined || feature === "") die(`usage: verify-app drive <feature> (features: ${names})`);
   const s = loadState();
   if (!writable(EVIDENCE_DIR)) die(`cannot write evidence folder: ${EVIDENCE_DIR}`);
@@ -679,8 +697,9 @@ async function cmdDrive(feature: string | undefined): Promise<number> {
     say(`reset fixture ${name} (qc.toml)`);
     if (!shInRepo(reset)) die(`qc.toml fixture ${name} reset failed: ${reset}`);
   }
-  if (!(feature in FEATURES)) die(`unknown feature '${feature}' (features: ${names})`);
-  const passed = feature === "new-surface" ? await driveNewSurface(s) : await driveScenario(s, feature);
+  const demo = DEMOS[feature];
+  if (demo === undefined && !(feature in FEATURES)) die(`unknown feature '${feature}' (features: ${names})`);
+  const passed = demo !== undefined ? await driveDemo(s, feature, demo) : feature === "new-surface" ? await driveNewSurface(s) : await driveScenario(s, feature);
   recordEvidence(s, feature);
   return passed ? 0 : 1;
 }

@@ -4,17 +4,25 @@ import assert from "node:assert/strict";
 import { readdirSync, readFileSync } from "node:fs";
 import { it } from "node:test";
 import { BACKGROUND_CONTEXT as context } from "@earendil-works/pi-roam/v1";
+import { person, thingsStore } from "@earendil-works/pi-roam/v1/testing";
 import { StoreObject } from "../surface-store.ts";
 import { FORGETTING } from "./beside/contract.ts";
 import { insert, plain } from "./every-kind.ts";
 import { filled, gone, removeSession, SENDING, setArchived } from "./removal.ts";
-import { ownPlacesOf, storedRows } from "./stored.ts";
+import { ownPlacesOf, refuseWords, storedRows } from "./stored.ts";
 import { clientOf, newSurface, personAt, startServer, WITH_CALLER } from "./support.ts";
 
-/** Every table and document the plugin declares. One that keeps a person's own things and not a session's would be left out here, by name and with its reason; there is none. */
-const DECLARED = readdirSync(new URL("../", import.meta.url))
+/** Folders with none of the plugin's own source. */
+const NOT_SOURCE = ["test", "demo", "node_modules", "built"];
+/** Tables that keep a person's own things and not a session's, so a deleted session leaves them alone: `places` says which place and Home a person has. */
+const A_PERSONS_OWN = ["places"];
+/** Every other table and document the plugin declares, in whatever folder. */
+const DECLARED = readdirSync(new URL("../", import.meta.url), { withFileTypes: true })
+  .filter((entry) => !NOT_SOURCE.includes(entry.name))
+  .flatMap((entry) => entry.isDirectory() ? readdirSync(new URL(`../${entry.name}/`, import.meta.url), { recursive: true, encoding: "utf8" }).map((file) => `${entry.name}/${file}`) : [entry.name])
   .filter((file) => file.endsWith(".ts"))
   .flatMap((file) => [...readFileSync(new URL(`../${file}`, import.meta.url), "utf8").matchAll(/\.(?:table|document)\(\s*"([^"]+)"/g)].map(([, name = ""]) => name))
+  .filter((name) => !A_PERSONS_OWN.includes(name))
   .sort();
 
 void it("rule: a session with a row in every table is deleted while a person types in it: nothing of it is left, also after a restart, and an archived one keeps everything", async () => {
@@ -65,6 +73,43 @@ void it("rule: a removal that fails half way takes nothing, is run again by Pi R
     assert.deepEqual([ownPlacesOf(server.dataDir, deleted), storedRows(server.dataDir, other)], [[], kept]);
   } finally {
     process.env[FORGETTING] = "";
+    await server.close(context);
+  }
+});
+
+void it("rule: an empty line that someone only opened, to write or to read, leaves nothing of its text either", async () => {
+  const server = await startServer();
+  try {
+    const [ann, things] = [await personAt(server, "Ann"), await thingsStore(server.host, context)];
+    const vic = await person(server, { name: "Vic", in: [things.pi], role: "viewer" }, context);
+    const surface = await newSurface(server, ann);
+    const mine = await clientOf(server, ann, surface);
+    assert.ok((await mine.act(insert("mine", plain, { "": "" }), insert("read", plain, { "": "" }))).ok);
+    assert.equal(await (await mine.text("mine")).words(), "");
+    assert.equal(await (await (await clientOf(server, vic, surface)).text("read")).words(), "");
+    const texts = () => [...storedRows(server.dataDir, surface).keys()].filter((key) => key.startsWith("words-log"));
+    assert.deepEqual(["mine", "read"].filter((ref) => !texts().some((key) => key.includes(`/${ref}/`))), [], "both texts are stored");
+    await removeSession(server, surface);
+    await gone(server, surface);
+  } finally {
+    await server.close(context);
+  }
+});
+
+void it("rule: a session deleted after the disk refused a save is cleared once the disk takes writes again, with nobody on any surface", async () => {
+  const server = await startServer();
+  try {
+    const ann = await personAt(server, "Ann");
+    const surface = await newSurface(server, ann);
+    const mine = await clientOf(server, ann, surface);
+    assert.ok((await mine.act(insert("line", plain, { "": "private words" }))).ok);
+    const typist = await (await mine.text("line")).typist();
+    refuseWords(server.dataDir, true);
+    await assert.rejects(typist.type("more "), /words refused/);
+    await removeSession(server, surface);
+    refuseWords(server.dataDir, false);
+    await gone(server, surface);
+  } finally {
     await server.close(context);
   }
 });
