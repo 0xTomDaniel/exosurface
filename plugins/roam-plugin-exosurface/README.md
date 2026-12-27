@@ -33,19 +33,20 @@ Which model names surfaces is the setting Exo's models of the Pi, on Pi Roam's o
 
 A model that was asked and failed is a failure: no second one is asked. The setting says which model names surfaces now, and why.
 
-No page sends a request or a comment yet. Whoever adds one keeps the person's bare words in the act's `said`, or the surface is not named: `text` is what Exo reads, with more around it.
+An act's `said` holds the person's bare words of a request or a comment (`acts.ts`), and names come from it alone: `text` is what Exo reads, with more around it.
 
 ## The surface of a session
 
-A session's surface is its view `Surface`. Exo reads it, puts blocks on it and changes their words with its three surface tools; a press of a button on it starts one turn of Exo's in that session, as the person who pressed. When Exo ends such a turn with words outside the surface, it is told once, in the same turn, to answer there; words that never reach the surface are kept with the act they answer. Subagents can read the surface, and only Exo itself changes it. Exo's app still shows a placeholder where the surface will be.
+A session's surface is its view `Surface`. Exo reads it by section, searches it, puts blocks on it, changes their words and replies in the threads of comments with its five surface tools; a press of a button on it starts one turn of Exo's in that session, as the person who pressed, with the whole section of the button and an index of all sections; so does a comment, a reply in its thread, and a request in the person's own words. When Exo ends such a turn with words outside the surface, it is told once, in the same turn, to answer there; words that never reach the surface are kept with the act they answer. Subagents can read the surface, and only Exo itself changes it. Exo's app still shows a placeholder where the surface will be.
 
 - `dispatch.ts`: an act is sent by keeping its row, in the transaction that keeps its changes. A session's acts go to Exo in that order, each once, also after a stop.
 - A session deleted for good takes everything of its surface with it; an archived one keeps it all. Pi Roam tells only plugins that are there: a session deleted while this one is not installed leaves its surface's words on the server's disk, where nobody can open them through Pi Roam. `demo/cleanup` shows both ends.
 - `access.ts`: Pi Roam decides at each act. A person presses with Send on the session's agent; Exo changes the surface with the role its session's agents have there, Editor unless someone changes it, and as Viewer it still reads.
+- `report.ts`: what becomes of each act, live and from saved rows: saved, taken when Exo begins, then how it ended, or why it failed in a sentence for the person. `ending.ts` tells the begin and the end from the session's worker.
 - `deliver.ts`: a person's act waits on the device until the server has decided it, and goes again under the same id. The next page that has the surface sends what a closed one left.
 - `demo/insert` puts one of every kind of block on a surface as Exo, sends that operation twice, tries one that is refused, and prints the outcomes and the surface.
 - `demo/moves` moves a line, a section, a step, a row, a bullet and a column's line, takes each back, and prints the order of the refs before, after and after the undo.
-- `demo/surface-turns press` prints the turn Exo received and the new estimate; `once` loses the receipt of a press, `return` closes the only view while Exo works, `restart` stops and starts Pi Roam, and each prints what is left; `final-retry` prints an answer outside the surface, its one correction and what the surface shows; `denied` takes the right to change the surface from the person, then from Exo, and prints both refusals; `runtime` checks the page in light and dark. All need a headless Chromium shell in `PLAYWRIGHT_BROWSERS_PATH`; only the model is scripted.
+- `demo/surface-turns press` prints the turn Exo received and the new estimate; `once` loses the receipt of a press, `return` closes the only view while Exo works, `restart` stops and starts Pi Roam, and each prints what is left; `finished-change` changes a time, finishes it and prints the one turn and the note Exo adds unasked; `together` changes a quantity and leaves it, then types a note while Exo puts a breakdown above it, and prints both pages; `sections` presses a button in one section and prints the request Exo received, the other section it read and what its search found; `final-retry` prints an answer outside the surface, its one correction and what the surface shows; `denied` takes the right to change the surface from the person, then from Exo, and prints both refusals; `comment` sends two comments and a request and prints the threads and the surface; `follow` prints what the open page hears of a press that is answered and of one that fails; `runtime` checks the page in light and dark. All need a headless Chromium shell in `PLAYWRIGHT_BROWSERS_PATH`; only the model is scripted.
 
 ## How Pi Roam gets it
 
@@ -72,7 +73,7 @@ From the repository root, after `just setup`:
 - `plugins/roam-plugin-exosurface/demo/home` shows opening Home in a real headless Chromium, step by step.
 - `plugins/roam-plugin-exosurface/demo/navigation list` shows what the sidebar lists, and `demo/navigation saved-work` moving between surfaces, which does not show saved work yet.
 - `plugins/roam-plugin-exosurface/demo/new-surface refused` shows Pi Roam refusing a new surface and a half-made one gone on with, and `demo/new-surface new` a new one opened, without its writing area yet.
-- `plugins/roam-plugin-exosurface/demo/naming name` shows a surface named from its first request, and one that keeps New surface when the call fails; `demo/naming rename` shows a person's own name winning. A test title and a button's press stand in for the surface's screen and the request.
+- `plugins/roam-plugin-exosurface/demo/naming name` shows a surface named from its first request, and one that keeps New surface when the call fails; `demo/naming rename` shows a person's own name winning. A test title and a direct call stand in for the surface's screen and the request typed there.
 - `plugins/roam-plugin-exosurface/demo/working` shows the mark on a surface left while Exo works there, and gone once Exo is done.
 - `pnpm --dir plugins/roam-plugin-exosurface test` runs the tests on Pi Roam's offline test server.
 

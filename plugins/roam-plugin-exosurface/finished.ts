@@ -1,0 +1,99 @@
+// What people finished on a surface, as Exo is told of it: which blocks changed, and each as Exo last knew it and as it is now.
+// Kept for that is one revision a block, never words: the earlier ones are the live document's. This file alone makes the rows,
+// in the store that keeps the surface.
+import { isDeepStrictEqual } from "node:util";
+import { eq, int, SessionId, str } from "@earendil-works/pi-roam/v1";
+import type { ChangedState } from "../roam-page-code/built/live-before.js";
+import { withData } from "./dispatch.ts";
+import { surfacesPlugin } from "./plugin.ts";
+import type { ServerTx } from "./server-host.ts";
+import type { RowsSelf, Since } from "./surface-store.ts";
+
+/** One row per block Exo knows: the revision of its own last change of it, or of the last act that told it, whichever is later. */
+const Known = surfacesPlugin.table("known", { version: 1, columns: { session: SessionId, ref: str(), revision: int() }, key: ["session", "ref"] });
+
+/** The rows, for the store that keeps the surface. */
+export function knownOf(self: Pick<RowsSelf, "table">) {
+  const rows = self.table(Known);
+  return {
+    /** From which revision each of `refs` is told; 0: Exo never knew it, so it is new. */
+    since: (tx: ServerTx, session: SessionId, refs: readonly string[]): Promise<Since[]> =>
+      Promise.all(refs.map(async (ref) => ({ ref, since: (await tx.get(rows, { session, ref }))?.revision ?? 0 }))),
+    /** Exo knows each of `refs` as it is at `revision`. */
+    know: (tx: ServerTx, session: SessionId, refs: readonly string[], revision: number): void => {
+      for (const ref of new Set(refs)) tx.put(rows, { session, ref, revision });
+    },
+    /** Deletes every row of a session that is removed for good. */
+    forget: (tx: ServerTx, session: SessionId): void => {
+      tx.deleteWhere(rows, (row) => eq(row.session, session));
+    },
+  };
+}
+
+type State = NonNullable<ChangedState["now"]>;
+interface Change {
+  /** None for blocks removed together: they are `refs`. */
+  readonly ref?: string;
+  readonly refs?: readonly string[];
+  readonly number?: number;
+  readonly type?: string;
+  readonly how: string;
+  /** Only what is not as it was. */
+  readonly before?: Partial<State>;
+  /** All its words, and of the rest what is not as it was. */
+  readonly now?: Partial<State>;
+}
+
+const same = (one: unknown, other: unknown) => isDeepStrictEqual(one, other);
+/** A line without a word, now and as Exo knew it: making or moving one is no change. One that was emptied is. */
+const isBlank = ({ before, now }: ChangedState) =>
+  now?.type === "text" && [before, now].every((state) => state === null || Object.values(state.words).every((words) => words === ""));
+/** A moved heading takes its section along. */
+const movedOf = ({ type, value }: State) => (type === "text" && value["as"] === "heading" ? "moved, with its section" : "moved");
+
+/** One block's change; undefined when it is as Exo knew it, or never was there. */
+function changeOf(changed: ChangedState): Change | undefined {
+  const { ref, before, now, moved } = changed;
+  if (isBlank(changed)) return undefined;
+  if (now === null) return before === null ? undefined : { ref, type: before.type, how: "removed", before: { words: before.words } };
+  const { type, value, words, parent } = now;
+  if (before === null) return { ref, type, how: "new", now: { value, words, parent } };
+  const reworded = Object.fromEntries(Object.entries(before.words).filter(([slot, old]) => words[slot] !== old));
+  const parts = {
+    ...(before.type !== type && { type: before.type }),
+    ...(!same(before.value, value) && { value: before.value }),
+    ...((Object.keys(reworded).length > 0 || !same(Object.keys(before.words).sort(), Object.keys(words).sort())) && { words: reworded }),
+  };
+  const isChanged = Object.keys(parts).length > 0;
+  if (!isChanged && !moved) return undefined;
+  const was = { ...parts, ...(moved && before.parent !== parent && { parent: before.parent }) };
+  return {
+    ref, type,
+    how: [...(isChanged ? ["changed"] : []), ...(moved ? [movedOf(now)] : [])].join(" and "),
+    ...(Object.keys(was).length > 0 && { before: was }),
+    now: { ...("value" in was && { value }), words, ...("parent" in was && { parent }) },
+  };
+}
+
+/** How many letters of changes an act tells with their words; the blocks past it are told by their refs, to be read there. */
+const WHOLE = 20_000;
+
+/** The changes among `blocks` that Exo does not know, in their order, and last those removed: several of them are one. */
+export function changesOf(blocks: readonly ChangedState[]): { readonly refs: readonly string[]; readonly changes: readonly Change[] } {
+  const all = blocks.flatMap((block) => {
+    const change = changeOf(block);
+    return change === undefined ? [] : [{ ref: block.ref, change, gone: block.now === null }];
+  });
+  const gone = all.filter(({ gone }) => gone);
+  const together: Change[] = gone.length > 1 ? [{ how: "removed", number: gone.length, refs: gone.map(({ ref }) => ref) }] : gone.map(({ change }) => change);
+  let left = WHOLE;
+  const changes = [...all.filter(({ gone }) => !gone).map(({ change }) => change), ...together].map((change) => {
+    left -= JSON.stringify(change).length;
+    if (left >= 0) return change;
+    return Object.fromEntries(Object.entries(change).filter(([part]) => part !== "before" && part !== "now")) as unknown as Change;
+  });
+  return { refs: all.map(({ ref }) => ref), changes };
+}
+
+/** What Exo reads of an act with what was finished before it. */
+export const withChanges = (words: string, changes: readonly Change[]): string => withData(words, "surface-changes", { changes });

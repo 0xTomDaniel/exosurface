@@ -7,6 +7,7 @@ import {
   method,
   nullable,
   obj,
+  oneOf,
   opt,
   Server,
   SessionId,
@@ -15,8 +16,8 @@ import {
   union,
 } from "@earendil-works/pi-roam/v1";
 import { toolSwitches } from "@earendil-works/pi-roam/v1/harness";
-import type { CauseId } from "./editor/exo-on-surface.ts";
-import { Change, Insert, Reading, Revised } from "./exo-form.ts";
+import type { CauseId, CauseState, Undelivered } from "./editor/exo-on-surface.ts";
+import { Change, Found, Insert, Look, Reading, Replied, Reply, Revised, Search } from "./exo-form.ts";
 import { surfacesPlugin } from "./plugin.ts";
 
 /** The view that shows a session's surface. */
@@ -28,6 +29,10 @@ export const ActEntry = surfacesPlugin.entry<{ cause: CauseId }>("act");
 /** A round, one turn of Exo's, that ended with words outside the surface. `round`: its run's first entry; `causes`: the acts it answers. */
 export const Ended = obj({ round: int(), causes: arr(str<CauseId>()), text: str() });
 export type Ended = Static<typeof Ended>;
+
+/** An act Exo has not answered yet, named as Exo got it. */
+export const OpenAct = obj({ kind: str<CauseState["kind"]>(), ref: nullable(str()), thread: opt(str()) });
+export type OpenAct = Static<typeof OpenAct>;
 
 /**
  * One page's place on a surface: opening it is the claim, answered with it. The newest page of a browser has the surface and
@@ -53,12 +58,61 @@ export const SurfacePlace = surfacesPlugin.remote("surface-place", {
   methods: {},
 });
 
+const by = union([obj({ kind: lit("person"), person: str(), name: str() }), obj({ kind: lit("exo"), session: SessionId })]);
+const Failure = obj({ failed: oneOf("notStarted", "broke", "undelivered"), say: str() });
+/** What Exo is doing on a surface: `ExoOnSurface` of editor/exo-on-surface.ts, which says what each part means. */
+const Report = obj({
+  working: bool(),
+  paused: bool(),
+  at: nullable(obj({ ref: str(), doing: oneOf("reading", "writing", "resting") })),
+  causes: arr(obj({
+    cause: str<CauseState["cause"]>(),
+    kind: oneOf("edit", "comment", "request", "choice", "press"),
+    author: by,
+    ref: nullable(str()),
+    thread: opt(str()),
+    saved: str(),
+    ended: opt(str()),
+    state: union([oneOf("saved", "taken", "done", "answered", "nothingToAdd", "stopped"), Failure]),
+  })),
+  undelivered: arr(obj({ cause: str<Undelivered["cause"]>(), text: str() })),
+});
+export type Report = Static<typeof Report>;
+/** The report, live, for whoever may read the surface. */
+export const SurfaceReport = surfacesPlugin.remote("exo-on-surface", {
+  version: 1,
+  params: { session: SessionId },
+  hostAddress: () => Server(),
+  admission: obj({}),
+  state: { exo: Report },
+  methods: {},
+});
+
+/** How a round of Exo's was over: it came to its end, a person stopped it, or it broke. */
+export const Over = obj({ round: int(), causes: arr(str<CauseId>()), how: oneOf("ended", "stopped", "broke") });
+export type Over = Static<typeof Over>;
+
 /**
  * What a change of Exo's comes with: its own id, the same when it is sent again, the round it was made in, and the act it
  * answers: the round's first, none when no person's act on the surface began the round.
  */
 const byExo = { id: str({ min: 1 }), round: int({ min: 0 }), cause: opt(str<CauseId>({ min: 1 })) };
-/** What is done on a session's live document beside editing it in place: a person's press, and Exo's reading and changes. */
+/**
+ * How a person's act comes. `cause`: the act's own id, the same when it is delivered again. `page`: the page it is made on
+ * (`SurfacePlace`); one that lost the surface fails with `elsewhere`, as its typing does.
+ */
+const byPerson = { cause: str({ min: 1, max: 200 }), page: str({ min: 1, max: 200 }) };
+/** What a person's act is answered. `again`: it could not be saved now, and the same act may be sent again. `say`: why not, for the person. */
+const Acted = union([obj({ ok: lit(true) }), obj({ ok: lit(false), again: bool(), say: str() })]);
+/**
+ * What a person finished before an act, by the page that saw them finish it: the `finished` blocks by their refs, in reading order,
+ * and `at`, the revision the page had saved when it asked.
+ */
+const at = int({ min: 0 });
+const finished = arr(str());
+/** `finished` and `at` as in `look`: what was finished just before an act goes along, in the act's one turn. */
+const before = { at: opt(at), finished: opt(finished) };
+/** What is done on a session's live document beside editing it in place: a person's acts for Exo, and Exo's reading and changes. */
 export const SurfaceActs = surfacesPlugin.remote("surface-acts", {
   version: 1,
   params: { session: SessionId },
@@ -66,19 +120,39 @@ export const SurfaceActs = surfacesPlugin.remote("surface-acts", {
   admission: obj({}),
   methods: {
     /**
-     * Keeps the press of button `ref`, with the values it offers as saved. `cause`: the act's own id, the same when it is
-     * delivered again. `again`: it could not be saved now, and the same act may be sent again. `page`: the page it is made on
-     * (`SurfacePlace`); one that lost the surface fails with `elsewhere`, as its typing does.
+     * Pauses Exo on the surface, or resumes it, for whoever may edit. What was changed meanwhile is not sent on
+     * resuming. `page` as in every act. Which it is, `SurfaceReport` says.
      */
-    press: method(obj({ cause: str({ min: 1, max: 200 }), ref: str(), page: str({ min: 1, max: 200 }) }), union([obj({ ok: lit(true) }), obj({ ok: lit(false), again: bool(), say: str() })])),
-    read: method(undefined, Reading),
+    pause: method(obj({ page: byPerson.page, paused: bool() }), Acted),
+    /** Keeps the press of button `ref`, with the values it offers as saved. */
+    press: method(obj({ ...byPerson, ...before, ref: str() }), Acted),
+    /** Keeps a person's request in their own words, about block `ref` or the whole surface. */
+    request: method(obj({ ...byPerson, ...before, text: str(), ref: nullable(str()) }), Acted),
+    /**
+     * Keeps a person's comment in its thread, and the act for Exo with it: a new thread on `block`, its id made by the page, or
+     * a reply in one that is there. `message`: the message's own id, made by the page.
+     */
+    comment: method(obj({ ...byPerson, ...before, message: str({ min: 1, max: 200 }), text: str(), on: union([obj({ block: str(), thread: str({ min: 1, max: 200 }) }), obj({ thread: str() })]) }), Acted),
+    /**
+     * Has Exo look at what its person finished, in one version and one turn. A block that
+     * is as Exo last knew it is not told. With none left, or while Exo is paused, it is ok and nothing is kept.
+     */
+    look: method(obj({ ...byPerson, at, finished }), Acted),
+    read: method(Look, Reading),
+    search: method(Search, Found),
     insert: method(obj({ ...byExo, asked: Insert }), Revised),
     change: method(obj({ ...byExo, asked: Change }), Revised),
-    /** Keeps the words a round ended with, until Exo answers on the surface. Not `kept`: it could not be saved now, and is to be sent again. */
-    ended: method(Ended, obj({ kept: bool() })),
+    /** Puts a reply of Exo's in a thread: the answer to the comments there. */
+    reply: method(obj({ ...byExo, asked: Reply }), Replied),
+    /** Keeps the words a round ended with, until Exo answers on the surface. Not `kept`: it could not be saved now, and is to be sent again. `open`: the acts of the round that have no answer yet; null when it has answered and the words are nothing to keep. */
+    ended: method(Ended, obj({ kept: bool(), open: nullable(arr(OpenAct)) })),
+    /** Exo began a round that answers these acts. Told again it changes nothing. `kept` as above. */
+    began: method(obj({ causes: arr(str<CauseId>()) }), obj({ kept: bool() })),
+    /** That round is over, and so is each of its acts, once: told again it changes nothing. `kept` as above. */
+    over: method(Over, obj({ kept: bool() })),
   },
 });
 
 /** Exo's surface tools, each switchable in a place's settings. */
-export const SURFACE_TOOLS = ["read", "insert", "change"] as const;
+export const SURFACE_TOOLS = ["read", "search", "insert", "change", "reply"] as const;
 export const SurfaceToolsKind = surfacesPlugin.thing("tools", toolSwitches(SURFACE_TOOLS, "Exosurface"));

@@ -1,5 +1,5 @@
 // roam-home#naming, at the Exo app in a browser on Pi Roam's offline test server, with a real session worker and a scripted
-// model. What stands in for a request, a comment and the title: support/naming.ts.
+// model. What stands in for the title and for the screen that sends: support/naming.ts.
 import assert from "node:assert/strict";
 import { execFile } from "node:child_process";
 import { cp, mkdir, mkdtemp, readFile, realpath, rm, symlink, writeFile } from "node:fs/promises";
@@ -104,13 +104,15 @@ void it("names a new surface once, from its first request, in the title and its 
   await window.close();
 });
 
-void it("names nothing from a press, not even by Pi Roam itself, then names it from the first comment", async () => {
+void it("names nothing from a press, a look or a finished change, not even by Pi Roam itself, then names it from the first comment", async () => {
   const opened = await onNewSurface("Bea");
   const { who, window, surface } = opened;
   model.answers({ say: "Garden plan" });
-  const before = model.turns.length;
-  await send(server, who, surface, "press", "Go on");
-  await turnsBegun(before + 1);
+  for (const kind of ["press", "look", "press with a finished change"] as const) {
+    const before = model.turns.length;
+    await send(server, who, surface, kind, "Go on");
+    await turnsBegun(before + 1);
+  }
   await oneActLater(opened);
   assert.deepEqual([model.asked.length, await names(window)], [0, ["New surface", "Home", "New surface"]]);
   await send(server, who, surface, "comment", "Which plants?");

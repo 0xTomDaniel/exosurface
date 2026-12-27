@@ -1,5 +1,5 @@
 // Naming on Pi Roam's offline test server, for its tests and demo/naming. Real: the server, its worker, the page, the plugin and
-// what it saves. Stands in: the model, and, as no page can send a request or a comment yet, a press kept under that kind.
+// what it saves. Stands in: the model, the title, and for the surface's screen the calls it sends an act with.
 import { randomUUID } from "node:crypto";
 import { readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
@@ -13,25 +13,17 @@ import { SurfaceActs } from "../../contract.ts";
 import { type Answer, scriptedModel, wordsOf } from "../../demo/scripted-model.ts";
 import { ModelsKind } from "../../naming/contract.ts";
 import { PACKAGE, pluginsWith } from "../start-server.ts";
-import { opened } from "../support.ts";
+import { insert, plain } from "../every-kind.ts";
+import { clientOf } from "../support.ts";
 
 /** First words whose save fails, and first words whose save never ends. */
 export const SAVE_FAILS = "Save fails";
 export const SAVE_HANGS = "Save hangs";
 
-/** The plugin, with a title that can be renamed, with a press of a button named `request…` or `comment…` kept as one, and with the two saves above. */
+/** The plugin, with a title that can be renamed and with the two saves above. */
 export async function namingPlugins(): Promise<string> {
   const folder = await pluginsWith({ "web.tsx": "./test/naming/web.tsx" });
   await writeFile(join(folder, PACKAGE, "home/surface-placeholder.tsx"), `export { SurfacePlaceholder } from "../test/naming/title.tsx";\n`);
-  const acts = join(folder, PACKAGE, "acts.ts");
-  const text = await readFile(acts, "utf8");
-  const kept = 'kind: "press", person';
-  if (text.split(kept).length !== 2) throw new Error(`acts.ts no longer keeps a press by ${kept}`);
-  const returned = "return { ref, text:";
-  if (text.split(returned).length !== 2) throw new Error(`acts.ts no longer answers what Exo is asked by ${returned}`);
-  await writeFile(acts, text
-    .replace(kept, 'kind: ref.startsWith("request") ? "request" : ref.startsWith("comment") ? "comment" : "press", person')
-    .replace(returned, 'return { ref, ...(ref.startsWith("press") ? {} : { said: now.words(ref, "") }), text:'));
   const store = join(folder, PACKAGE, "naming/server.ts");
   const names = await readFile(store, "utf8");
   const saves = "first: async ({ session, words }, ctx) => {";
@@ -70,20 +62,34 @@ export async function namingModel() {
   };
 }
 
-/** Puts a button on `session`'s surface as Exo does, and has `who` press it. Its name says what the press is kept as. */
-export async function send(server: TestServer, who: PagePerson, session: SessionId, kind: "request" | "comment" | "press", words: string): Promise<void> {
-  const ref = `${kind}${randomUUID().slice(0, 6)}`;
+/** What a person does on a surface that Exo is told of. */
+export type Sent = "request" | "comment" | "press" | "look" | "press with a finished change";
+
+/** Sends an act of `who`'s with `words` in it, by the calls a page sends it with. */
+export async function send(server: TestServer, who: PagePerson, session: SessionId, kind: Sent, words: string): Promise<void> {
   const page = randomUUID();
-  const exo = await server.client({ kind: "worker", session }, context);
-  await exo.root(async (ctx) => {
-    const acts = await ctx.get(SurfaceActs, { session });
-    const { revision } = await acts.read(ctx);
-    await acts.insert({ id: randomUUID(), round: 0, asked: { revision, blocks: [{ ref, type: "button", value: { action: "go", sends: [], look: "primary" }, words: { "": words } }] } }, ctx);
-  }, context);
-  const client = await server.client(who, context);
-  await opened(client, session, page);
-  const told = await client.root(async (ctx) => (await ctx.get(SurfaceActs, { session })).press({ cause: randomUUID(), ref, page }, ctx), context);
-  if (!told.ok) throw new Error(`the press was refused: ${told.say}`);
+  const mine = await clientOf(server, who, session, context, page);
+  const acts = await (await server.client(who, context)).get(SurfaceActs, { session }, context);
+  const act = { cause: randomUUID(), page };
+  /** A block of theirs for the act to be about. */
+  const block = async (...[form, texts]: [Parameters<typeof insert>[1], Parameters<typeof insert>[2]]): Promise<string> => {
+    const ref = `b${randomUUID().slice(0, 6)}`;
+    const told = await mine.act(insert(ref, form, texts));
+    if (!told.ok) throw new Error(`the block was refused: ${told.say}`);
+    return ref;
+  };
+  const line = () => block(plain, { "": words });
+  const button = () => block({ type: "button", text: true, value: { action: "go", sends: [], look: "primary" } }, { "": words });
+  const told = await {
+    request: () => acts.request({ ...act, text: words, ref: null }, context),
+    comment: async () => acts.comment({ ...act, message: randomUUID(), text: words, on: { block: await line(), thread: randomUUID() } }, context),
+    press: async () => acts.press({ ...act, ref: await button() }, context),
+    look: async () => acts.look({ ...act, at: 0, finished: [await line()] }, context),
+    "press with a finished change": async () => acts.press({ ...act, ref: await button(), at: 0, finished: [await line()] }, context),
+  }[kind]();
+  acts.release();
+  mine.release();
+  if (!told.ok) throw new Error(`the ${kind} was refused: ${told.say}`);
 }
 
 /** Has `session` talk to Exo by `main` and make its further conversations with `beside`, as `who` chooses them. */

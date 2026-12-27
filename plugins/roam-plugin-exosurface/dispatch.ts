@@ -23,6 +23,7 @@ import {
   oneOf,
   opt,
   PersonId,
+  queries,
   query,
   reportError,
   SessionId,
@@ -37,7 +38,7 @@ import {
 import { ServerRuntime } from "@earendil-works/pi-roam/v1/server";
 import { SessionControl } from "@earendil-works/pi-roam/v1/sessions";
 import { mayLive } from "./access.ts";
-import { ActEntry } from "./contract.ts";
+import { ActEntry, type OpenAct, type Over } from "./contract.ts";
 import type { CauseId, CauseState } from "./editor/exo-on-surface.ts";
 import { firstWords } from "./naming/first-words.ts";
 import { surfacesPlugin } from "./plugin.ts";
@@ -59,8 +60,6 @@ const members = {
   thread: opt(str()),
   /** What Exo reads. */
   text: str(),
-  /** The person's bare words; none for a press, which has none. */
-  said: opt(str()),
   savedAt: EpochMs,
   /** Its place among the session's acts, from 1. */
   place: int(),
@@ -72,17 +71,62 @@ const members = {
   dropped: opt(str<"noAccess" | "notStarted">()),
 };
 
-export const Dispatch = obj(members);
+/**
+ * How an act ended. `done`: Exo changed the surface for it, with or without a reply; `answered`: it replied in a thread alone; `undelivered`: its words are not on the surface (turns.ts);
+ * `noAccess` and `notStarted`: it was dropped, as `dropped` says.
+ */
+export type End = "done" | "answered" | "nothingToAdd" | "stopped" | Failed;
+export type Failed = "broke" | "undelivered" | "noAccess" | "notStarted";
+/** What became of the act, for the live report. */
+const became = {
+  /** Exo began the turn that answers it. */
+  begun: bool(),
+  /** Exo changed the surface and named this act for it: a turn's changes name its first (ending.ts). */
+  changed: bool(),
+  endedAt: opt(EpochMs),
+  end: opt(str<End>()),
+  /** The report has it: open, failed and not cleared, or the newest that ended in its place. */
+  listed: bool(),
+};
+/** An act as the report reads it. */
+const Reported = obj({
+  cause: members.cause, kind: members.kind, person: members.person, name: members.name, ref: members.ref, thread: members.thread,
+  savedAt: members.savedAt, begun: became.begun, endedAt: became.endedAt, end: became.end,
+});
+export type Reported = Static<typeof Reported>;
+/** What the plugin's other objects read live: the acts the report has, in the order they were kept. */
+export const ACTS = { acts: queries(Reported, { listed: obj({ session: SessionId }) }) };
+
+/** The person's bare words, of a request or a comment. */
+const said = opt(str());
+
+export const Dispatch = obj({ ...members, ...became, said });
 export type Dispatch = Static<typeof Dispatch>;
 
-const { said, ...first } = members;
-/** One row per act of a session. */
-const Dispatches = evolveTable(surfacesPlugin.table("dispatches", {
+export const DispatchesV1 = surfacesPlugin.table("dispatches", {
   version: 1,
-  columns: { ...first, ref: json(members.ref, { version: 1 }) }, // A plain column holds no null.
+  columns: { ...members, ref: json(members.ref, { version: 1 }) }, // A plain column holds no null.
   key: ["session", "cause"],
   indexes: { by_place: ["session", "place"], by_waiting: ["session", "waiting", "place"] },
-}), (t) => t.add("said", said));
+});
+/** An act kept before this version is in the report from its next step on. */
+export const DispatchesV2 = evolveTable(DispatchesV1, (table) =>
+  table
+    .add("begun", bool({ default: false }))
+    .add("changed", bool({ default: false }))
+    .add("endedAt", became.endedAt)
+    .add("end", became.end)
+    .add("listed", bool({ default: false }))
+    .index("by_listed", ["session", "listed", "place", "cause"]));
+/** One row per act of a session. */
+const Dispatches = evolveTable(DispatchesV2, (table) => table.add("said", said));
+
+const FAILED: ReadonlySet<End> = new Set<Failed>(["broke", "undelivered", "noAccess", "notStarted"]);
+export const isFailed = (end: End | undefined): end is Failed => end !== undefined && FAILED.has(end);
+/** A failure a later act clears; words that are not on the surface stay until they are. */
+const isCleared = ({ end }: Dispatch): boolean => isFailed(end) && end !== "undelivered";
+/** Where the newest ended act takes the place of the one before: a person's in a thread, or the surface outside all threads. */
+const placeOf = ({ thread, person }: Dispatch): string => (thread === undefined ? "" : JSON.stringify([thread, person]));
 
 /** One run per session with waiting rows. It is kept with them, so it goes on after a stop with nobody there. */
 const Sending = surfacesPlugin.job("sending", {
@@ -112,7 +156,7 @@ type Asked = Pick<Dispatch, "ref" | "thread" | "text" | "said">;
 /** What a run gets of its call: all it uses. */
 type RunCtx = Context & Pick<Ctx, "get">;
 /** The store's `self`, written out for `job` as server-host.ts says why. */
-type RowStore = Pick<StoreSelf, "table" | "tx" | "registry"> & {
+type RowStore = Pick<StoreSelf, "table" | "queries" | "tx" | "registry"> & {
   job<A, R, S>(
     definition: JobDefinition<A, R, S>,
     implementation: Pick<JobImplementation<A, R, S>, "finish"> & { readonly run: (args: A, ctx: RunCtx) => Promise<R> },
@@ -127,15 +171,34 @@ export function dispatchesOf(self: RowStore) {
     const waiting = query(Dispatches).where((row) => and(eq(row.session, session), eq(row.waiting, true)));
     return (await tx.page(rows, waiting.orderBy((row) => row.place, "asc"), 1)).items[0];
   };
+  /** The acts the report has, as saved before this transaction, in the order they were kept. */
+  const listed = async (tx: Tx, session: SessionId): Promise<Dispatch[]> => {
+    const all: Dispatch[] = [];
+    const inReport = query(Dispatches).where((row) => and(eq(row.session, session), eq(row.listed, true)));
+    for await (const row of tx.rows(rows, inReport.orderBy((row) => row.place, "asc"))) all.push(row);
+    return all;
+  };
+  const unlist = (tx: Tx, { session, cause }: Dispatch) => { tx.update(rows, { session, cause }, { listed: false }); };
+  const openOf = async (tx: Tx, session: SessionId, causes: readonly CauseId[]): Promise<Dispatch[]> =>
+    (await Promise.all(causes.map((cause) => tx.get(rows, { session, cause })))).flatMap((row) => (row && row.endedAt === undefined ? [row] : []));
+  /** Ends these acts at one moment; the ones that ended in their place before leave the report. */
+  const end = async (tx: Tx, session: SessionId, acts: readonly Dispatch[], howOf: (act: Dispatch) => End): Promise<void> => {
+    const endedAt = epochNow();
+    const places = new Set(acts.map(placeOf));
+    for (const row of await listed(tx, session)) if (row.endedAt !== undefined && !isFailed(row.end) && places.has(placeOf(row))) unlist(tx, row);
+    for (const act of acts) tx.update(rows, { session, cause: act.cause }, { end: howOf(act), endedAt, listed: true });
+  };
   const sending = self.job(Sending, {
     run: async ({ session }, ctx) => {
       for (;;) {
         const row = await self.tx((tx) => firstWaiting(tx, session), ctx);
         if (!row) return {};
-        const end = await passOn(runtime.value, row, ctx);
-        if (end.dropped === undefined) await firstWords(row, ctx);
-        await self.tx((tx) => {
-          tx.update(rows, { session, cause: row.cause }, { waiting: false, ...end });
+        const passed = await passOn(runtime.value, row, ctx);
+        if (passed.dropped === undefined) await firstWords(row, ctx);
+        await self.tx(async (tx) => {
+          tx.update(rows, { session, cause: row.cause }, { waiting: false, ...passed });
+          const { dropped } = passed;
+          if (dropped !== undefined) await end(tx, session, [row], () => dropped);
         }, ctx);
       }
     },
@@ -144,26 +207,84 @@ export function dispatchesOf(self: RowStore) {
       if (await firstWaiting(tx, args.session)) tx.start(sending, args, { key: args.session });
     },
   });
+  /** The act's row, when it was kept before. Another person's act under the same cause is refused. */
+  const kept = async (tx: Tx, { session, cause, person }: Pick<Act, "session" | "cause" | "person">): Promise<Dispatch | undefined> => {
+    const known = await tx.get(rows, { session, cause });
+    if (known && known.person !== person) throw forbidden("exosurface: this act is another person's");
+    return known;
+  };
   return {
+    kept,
+    /** An act as Exo is told it, for a cause that was kept. */
+    actOf: async (tx: Tx, session: SessionId, cause: CauseId): Promise<OpenAct | undefined> => {
+      const row = await tx.get(rows, { session, cause });
+      return row && { kind: row.kind, ref: row.ref, ...(row.thread !== undefined && { thread: row.thread }) };
+    },
     /**
      * Keeps the act's row, once. `ask` reads the surface in the same transaction and says what Exo is asked; an
      * act already kept answers its row and `ask` is not called. Another person's act under the same cause is refused.
      * Kept is sent: the row goes to Pi Roam once the transaction stands. One act a transaction.
      */
     keep: async (tx: Tx, { session, cause, kind, person, name }: Act, ask: () => Promise<Asked>): Promise<Dispatch> => {
-      const known = await tx.get(rows, { session, cause });
-      if (known) {
-        if (known.person !== person) throw forbidden("exosurface: this act is another person's");
-        return known;
-      }
+      const known = await kept(tx, { session, cause, person });
+      if (known) return known;
       const acts = query(Dispatches).where((row) => eq(row.session, session)).orderBy((row) => row.place, "desc");
       const place = ((await tx.page(rows, acts, 1)).items[0]?.place ?? 0) + 1;
       const row: Dispatch = {
         session, cause, kind, operation: uuidv7(), person, name, ...(await ask()), savedAt: epochNow(), place, waiting: true,
+        begun: false, changed: false, listed: true,
       };
+      // Trying again is a new act: it clears what failed of the same person's, on the same block and thread.
+      for (const last of await listed(tx, session))
+        if (isCleared(last) && last.kind !== "edit" && last.person === person && last.ref === row.ref && last.thread === row.thread) unlist(tx, last);
       tx.put(rows, row);
       tx.start(sending, { session }, { key: session });
       return row;
+    },
+    /** Exo began the turn that answers these acts. Again, it changes nothing. */
+    began: async (tx: Tx, session: SessionId, causes: readonly CauseId[]): Promise<void> => {
+      const acts = await openOf(tx, session, causes);
+      const before = await listed(tx, session);
+      // Exo looks at the whole surface again: whoever's changes it did not get to before are in this look.
+      const look = Math.max(0, ...acts.filter(({ kind }) => kind === "edit").map(({ place }) => place));
+      for (const row of before) if (isCleared(row) && row.kind === "edit" && row.place < look) unlist(tx, row);
+      for (const { cause } of acts) tx.update(rows, { session, cause }, { begun: true, listed: true });
+    },
+    /** Exo changed the surface for this act, in the transaction that keeps the change. */
+    drew: (tx: Tx, session: SessionId, cause: CauseId): void => {
+      tx.update(rows, { session, cause }, { changed: true });
+    },
+    /** The turn that answers these acts is over; `answerTo` says what each was left with (turns.ts). An act that ended before stays as it ended. */
+    over: async (tx: Tx, session: SessionId, { causes, how }: Pick<Over, "causes" | "how">, answerTo: (act: Dispatch) => Promise<"reply" | "words" | undefined>): Promise<void> => {
+      const acts = await openOf(tx, session, causes);
+      if (acts.length === 0) return;
+      // Pi Roam runs the acts in their order, and the ends of turns that answered are told in it: an accepted act before this one is over, whatever was heard of it.
+      const first = how === "ended" ? Math.min(...acts.map(({ place }) => place)) : 0;
+      const left = (await listed(tx, session)).filter(({ waiting, endedAt, cause, place }) => !waiting && endedAt === undefined && place < first && !causes.includes(cause));
+      if (left.length > 0) await end(tx, session, left, () => "broke");
+      const rest = how !== "ended" ? how : acts.some(({ changed }) => changed) ? "done" : "nothingToAdd";
+      const ends = new Map<CauseId, End>();
+      for (const act of acts) {
+        const answer = await answerTo(act);
+        ends.set(act.cause, answer === "words" ? "undelivered" : answer === "reply" && !(act.changed && how === "ended") ? "answered" : rest);
+      }
+      await end(tx, session, acts, ({ cause }) => ends.get(cause) ?? rest);
+    },
+    live: {
+      acts: self.queries(
+        rows,
+        {
+          map: ({ cause, kind, person, name, ref, thread, savedAt, begun, endedAt, end }): Reported => ({
+            cause, kind, person, name, ref, savedAt, begun,
+            ...(thread !== undefined && { thread }), ...(endedAt !== undefined && { endedAt }), ...(end !== undefined && { end }),
+          }),
+          reads: ["cause", "kind", "person", "name", "ref", "thread", "savedAt", "begun", "endedAt", "end"],
+        },
+        {
+          listed: ({ session }: { session: SessionId }) =>
+            query(Dispatches).where((row) => and(eq(row.session, session), eq(row.listed, true))).orderBy((row) => row.place, "asc"),
+        },
+      ),
     },
     /** Deletes every row of a session that is removed for good. Again, or with nothing there, it changes nothing. */
     forget: (tx: Tx, session: SessionId): void => {
@@ -173,7 +294,7 @@ export function dispatchesOf(self: RowStore) {
 }
 
 /** The person's words, then what goes with them as data. */
-const withData = (text: string, tag: string, data: object): string =>
+export const withData = (text: string, tag: string, data: object): string =>
   `${text}\n<${tag}>${JSON.stringify(data).replaceAll("<", "\\u003c")}</${tag}>`;
 
 /** A press the surface took: its line as the person's words, and as data the button and only the values it offers. */
@@ -222,17 +343,18 @@ async function passOn(
   }
 }
 
-/** Asks the session for the act's one turn, as the person who made it. Asked again with the same row, it starts no other. */
+/** Asks the session for the act's one turn, as the person who made it; a finished change is no message of theirs, so the plugin sends it. Asked again with the same row, it starts no other. */
 async function start(
   { host }: Pick<ServerRuntime, "host">,
   { session, cause, kind, person, name, ref, thread, text: words }: Dispatch,
   context: Context,
 ): Promise<void> {
-  // A press's words name its button already.
-  const text = kind === "press" ? words : withData(words, "surface-act", { kind, ref, thread });
+  // A press's words name its button already, and a finished change's its blocks.
+  const text = kind === "press" || kind === "edit" ? words : withData(words, "surface-act", { kind, ref, thread });
   await host.root(async (root) => {
     const control = await root.get(SessionControl, { session });
     const entry = { kind: ActEntry.kind, data: { cause } };
-    await control.send({ text, author: { kind: "person", person, name }, entry, requestId: cause, whenBusy: "followUp" }, root);
+    const author = kind === "edit" ? ({ kind: "plugin", plugin: surfacesPlugin.name, name: "Exosurface" } as const) : ({ kind: "person", person, name } as const);
+    await control.send({ text, author, entry, requestId: cause, whenBusy: "followUp" }, root);
   }, context);
 }

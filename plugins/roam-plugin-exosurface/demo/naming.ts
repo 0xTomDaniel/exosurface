@@ -139,7 +139,7 @@ requireChromium();
 runDemo(async () => {
   console.log("Stands in, so this proves no criterion yet:");
   console.log("  the title: a plain test title takes the place of the surface's own screen, by that screen's interface.");
-  console.log("  the request: no page can send one yet, so a button's press by the signed-in person is kept as a request.");
+  console.log("  the request: sent by the call the surface's own screen is to send it with, not typed on the page.");
   console.log("  the model: scripted, on this machine. The surface uses it, and it is the one chosen for names.");
   const model = await namingModel();
   const work = await mkdtemp(join(tmpdir(), "exo-naming-demo-"));
