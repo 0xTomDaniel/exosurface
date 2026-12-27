@@ -3,11 +3,13 @@
 // or with the right to change the surface taken from the person, then from Exo (`denied`);
 // or an answer outside the surface and its one correction (`final-retry`);
 // or a time changed and finished, which Exo answers unasked (`finished-change`);
+// or a quantity changed and left, and a note typed while Exo works on the same page (`together`);
 // or how the page runs and looks in Pi Roam in light and in dark (`runtime`). Each prints what it saw and checks it: any failed check exits non-zero.
 import assert from "node:assert/strict";
 import { actIn, type Estimate, notTheOwner, openEstimate, PRESS } from "./estimate.ts";
 import { changesIn, openItinerary } from "./itinerary.ts";
 import { limited, runDemo } from "./limits.ts";
+import { BREAKDOWN, NOTE, openTogether } from "./together.ts";
 import { onSurface, outside, told, watchWords } from "./outside.ts";
 import { wordsOf } from "./scripted-model.ts";
 
@@ -286,9 +288,57 @@ async function finishedChange(): Promise<void> {
   console.log("ok: one finished change, one turn with it, and Exo's note beside it on the open surface");
 }
 
-const scenario = { press, once, return: comeBack, restart, denied, "final-retry": finalRetry, "finished-change": finishedChange, runtime }[process.argv[2] ?? ""];
+async function together(): Promise<void> {
+  const { page, key, type, caretIn, brokenDown } = await openTogether();
+  try {
+    const said = await page.byPerson();
+    await page.fill("Quantity", "6");
+    await key("Tab", 9);
+    console.log("changes Quantity to 6 and leaves the field: no message, no press");
+    await page.savedAs({ quantity: "6" });
+    await page.leave();
+    await page.comeBack();
+    const quantity = await page.field("Quantity");
+    await page.rested();
+    const [turns, messages] = [page.turns().length - 1, (await page.byPerson()) - said];
+    console.log(`the reopened surface shows: Quantity ${quantity}; turns for it: ${String(turns)}, messages of the person's: ${String(messages)}`);
+    assert.deepEqual([quantity, turns, messages], ["6", 0, 0]);
+
+    const { browser } = page.page;
+    await limited("a mark on the open page", () => browser.evaluate("void (window.sameDocument = true)"), page.page);
+    const answer = page.model.hold();
+    await page.press();
+    await page.received(2);
+    console.log("presses once: Work it out; Exo is at work");
+    await page.fill(NOTE, "at the back door");
+    await key("Home", 36);
+    await type("Leave ");
+    console.log(`types in ${NOTE}, the caret before the last words: ${await page.field(NOTE)}`);
+    answer();
+    await type("the box ");
+    const lines = await brokenDown();
+    assert.ok(await caretIn(NOTE), "the caret is still in the note");
+    await type("safely ");
+    const note = await page.field(NOTE);
+    console.log(`the open page shows Exo's breakdown: ${lines.filter((line) => BREAKDOWN.includes(line)).join(" | ")}`);
+    console.log(`goes on typing where the caret is; the note: ${note}`);
+    assert.equal(note, "Leave the box safely at the back door");
+    await page.savedAs({ note });
+    const same = await limited("the mark on the open page", () => browser.evaluate("window.sameDocument"), page.page);
+    assert.equal(same, true, "the page was not reloaded");
+    await page.ended(2);
+    await page.rested();
+    console.log(`turns Exo received: ${String(page.turns().length - 1)}, for the press`);
+    assert.equal(page.turns().length, 2, "the note asked for nothing");
+  } finally {
+    await page.close();
+  }
+  console.log("ok: a quantity saved by itself, and a whole note with its caret beside Exo's breakdown on the same open page");
+}
+
+const scenario = { press, once, return: comeBack, restart, denied, "final-retry": finalRetry, "finished-change": finishedChange, together, runtime }[process.argv[2] ?? ""];
 if (!scenario) {
-  console.error("usage: demo/surface-turns <press|once|return|restart|denied|final-retry|finished-change|runtime>");
+  console.error("usage: demo/surface-turns <press|once|return|restart|denied|final-retry|finished-change|together|runtime>");
   process.exitCode = 2;
 } else if (!process.env["CHROMIUM_BIN"]) {
   console.error("surface-turns: no headless Chromium shell in PLAYWRIGHT_BROWSERS_PATH");

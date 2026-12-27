@@ -398,6 +398,18 @@ browser = true
 covers = ["plugins/roam-plugin-exosurface/access.ts", "plugins/roam-plugin-exosurface/acts.ts", "plugins/roam-plugin-exosurface/surfaces.ts", "plugins/roam-plugin-exosurface/dispatch.ts", "plugins/roam-plugin-exosurface/surface-view.tsx"]
 tests = ["plugins/roam-plugin-exosurface/test/denied.test.ts", "plugins/roam-plugin-exosurface/test/access.test.ts", "plugins/roam-plugin-exosurface/test/exo-loses-right.test.ts", "plugins/roam-plugin-exosurface/test/queue.test.ts"]
 
+[demo."roam-page-turns#acceptance-edit-alone"]
+command = 'pnpm install --frozen-lockfile >&2 && env -u NPM_CONFIG_WORKSPACE_DIR -u npm_config_workspace_dir pnpm --dir "$QC_REPO/tools/pi-roam" --config.ignore-pnpmfile=true install --frozen-lockfile >&2 && env -u NPM_CONFIG_WORKSPACE_DIR -u npm_config_workspace_dir pnpm --dir "$QC_REPO/plugins/roam-plugin-exosurface" --config.ignore-pnpmfile=true install --frozen-lockfile >&2 && env GOMAXPROCS=2 NODE_OPTIONS=--max-old-space-size=1536 "$QC_REPO/plugins/roam-plugin-exosurface/demo/surface-turns" together'
+browser = true
+covers = ["plugins/roam-plugin-exosurface/surface-view.tsx", "plugins/roam-plugin-exosurface/surfaces.ts", "plugins/roam-plugin-exosurface/surface-store.ts", "plugins/roam-plugin-exosurface/surface-text.ts", "plugins/roam-plugin-exosurface/acts.ts"]
+tests = ["plugins/roam-plugin-exosurface/test/together.test.ts"]
+
+[demo."roam-page-turns#acceptance-work-alongside"]
+command = 'pnpm install --frozen-lockfile >&2 && env -u NPM_CONFIG_WORKSPACE_DIR -u npm_config_workspace_dir pnpm --dir "$QC_REPO/tools/pi-roam" --config.ignore-pnpmfile=true install --frozen-lockfile >&2 && env -u NPM_CONFIG_WORKSPACE_DIR -u npm_config_workspace_dir pnpm --dir "$QC_REPO/plugins/roam-plugin-exosurface" --config.ignore-pnpmfile=true install --frozen-lockfile >&2 && env GOMAXPROCS=2 NODE_OPTIONS=--max-old-space-size=1536 "$QC_REPO/plugins/roam-plugin-exosurface/demo/surface-turns" together'
+browser = true
+covers = ["plugins/roam-plugin-exosurface/surface-view.tsx", "plugins/roam-plugin-exosurface/surfaces.ts", "plugins/roam-plugin-exosurface/surface-store.ts", "plugins/roam-plugin-exosurface/surface-text.ts", "plugins/roam-plugin-exosurface/acts.ts", "plugins/roam-plugin-exosurface/worker.ts", "plugins/roam-plugin-exosurface/exo-form.ts"]
+tests = ["plugins/roam-plugin-exosurface/test/together.test.ts"]
+
 [demo."roam-page-turns#acceptance-finished-change"]
 command = 'pnpm install --frozen-lockfile >&2 && env -u NPM_CONFIG_WORKSPACE_DIR -u npm_config_workspace_dir pnpm --dir "$QC_REPO/tools/pi-roam" --config.ignore-pnpmfile=true install --frozen-lockfile >&2 && env -u NPM_CONFIG_WORKSPACE_DIR -u npm_config_workspace_dir pnpm --dir "$QC_REPO/plugins/roam-plugin-exosurface" --config.ignore-pnpmfile=true install --frozen-lockfile >&2 && env GOMAXPROCS=2 NODE_OPTIONS=--max-old-space-size=1536 "$QC_REPO/plugins/roam-plugin-exosurface/demo/surface-turns" finished-change'
 browser = true
