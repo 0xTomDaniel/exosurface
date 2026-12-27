@@ -7,16 +7,14 @@
 //
 // A block's words are not in it. The host keeps each as a shared text, named by ref and slot ('' is the block's main
 // words). A block's type and value are opaque: refs, Keep, the revision and operations never read them. Five places
-// know types: live-keep.ts (what Keep leaves open), `componentOf` (how a block is written into a version),
+// know types: live-keep.ts (what Keep leaves open), surface-page.ts (how a block is written into a version),
 // live-blocks.ts (what fits a kind and which texts it has), live-moves.ts (where a block may stand, what a move takes
 // with it, when columns close, and undo) and live-sections.ts (what Exo reads by section, and what a value shows).
-import {checkPageMessages} from '../../../src/page-schema.ts';
-import {A2UI_VERSION} from '../../../src/page-messages.ts';
-import {EXO_CATALOG} from './exo-catalog.ts';
 import {checkBlock, isName, isOnlyWords, secondPart, slotsOf, withoutStale} from './live-blocks.ts';
 import {exoMayChange, exoMayWrite, keptFromExo} from './live-keep.ts';
 import {authorId, changedMeanwhile, changedSince, closeColumns, endOf, holdsNewWork, join, move, Places, putBack, Refused, remove, same, takeRound, undo} from './live-moves.ts';
 import type {Entry, Own} from './live-moves.ts';
+import {messagesOfVersion} from './live-version.ts';
 import type {BlockBody, Ref} from '../../../../roam-plugin-exosurface/editor/blocks.ts';
 import type {Author, CauseId} from '../../../../roam-plugin-exosurface/editor/exo-on-surface.ts';
 
@@ -133,7 +131,7 @@ export interface Refusal {ok: false; code: Refused['code']; say: string; revisio
 interface Save {words: {ref: Ref; slot: string; text: string}[]; head: Head; order: Ref[] | null; blocks: Block[]; removed: RemovedRow[]; back: Ref[]; operation: OperationRow}
 /** `save` is null when the operation was taken before. */
 export type Outcome = {ok: true; revision: number; repeated: boolean; save: Save | null} | Refusal;
-/** `version` is null when the surface holds something whose final form cannot be written yet. */
+/** `version` is null only for a change finished before every kind of block had its form in a version. */
 export type Finished = {ok: true; revision: number; repeated: boolean; version: string | null; save: {operation: OperationRow; version: VersionRow | null} | null} | Refusal;
 type Words = (ref: Ref, slot: string) => string;
 
@@ -614,31 +612,23 @@ export function changes(rows: {head: unknown; order?: unknown; blocks: readonly 
   return {ok: true, revision: head.revision, order: moved ? refs as Ref[] : null, blocks, gone};
 }
 
-/** How a block is written into a version; undefined while its kind has no final form yet. Plain text at the top has one. */
-function componentOf({ref, type, value, slots, parent}: Block): ((words: Words) => object) | undefined {
-  const plain = type === 'text' && value['as'] === 'plain' && Object.keys(value).length === 1 && slots.join() === '' && parent === null;
-  return plain ? words => ({id: ref, component: 'Text', text: words(ref, '')}) : undefined;
-}
-
-/** Records the finished change `done.id`: one version of the surface now, or none when it has one or cannot have one yet. */
-export function finish(surface: Surface, done: {id: string; author: Author; time: string; surface: string}, known: {before: OperationRow | null; recorded: (version: string) => boolean}, words: Words): Finished {
-  const {revision, order, blocks} = surface, {id, author, time} = done;
+/**
+ * Records the finished change `done.id`: one version of the surface now, or the one its author has at this revision, since
+ * they changed nothing after it. Another author's is not theirs, however alike. `at` is every operation row of this revision.
+ */
+export function finish(surface: Surface, done: {id: string; author: Author; time: string; surface: string}, known: {before: OperationRow | null; at: readonly OperationRow[]}, words: Words): Finished {
+  const {revision} = surface, {id, author, time} = done;
   if (known.before !== null) return {ok: true, revision: known.before.revision, repeated: true, version: known.before.version, save: null};
   return decided(revision, () => {
-    // A revision has one version at most, so its number names it. To everyone else the id is opaque.
-    const name = `v${String(revision)}`;
-    const answer = (version: string | null, row: VersionRow | null): Finished =>
+    const answer = (version: string, row: VersionRow | null): Finished =>
       ({ok: true, revision, repeated: false, version, save: {operation: {author, id, time, seen: revision, revision, undoes: null, version, round: null, cause: null, changed: []}, version: row}});
-    if (known.recorded(name)) return answer(name, null);
-    const components = order.map(ref => { const block = blocks.get(ref); return block && componentOf(block); });
-    if (components.includes(undefined)) return answer(null, null);
-    const messages = [
-      {version: A2UI_VERSION, createSurface: {surfaceId: done.surface, catalogId: EXO_CATALOG}},
-      {version: A2UI_VERSION, updateComponents: {surfaceId: done.surface, components: [{id: 'root', component: 'Column', children: [...order]}, ...components.flatMap(component => component?.(words) ?? [])]}},
-      {version: A2UI_VERSION, updateDataModel: {surfaceId: done.surface, path: '/', value: {}}},
-    ];
-    try { checkPageMessages(messages); } catch (error) { throw new Refused('invalid', error instanceof Error ? error.message : String(error)); }
-    return answer(name, {id: name, revision, author, time, messages});
+    const recorded = known.at.flatMap(row => row.version === null ? [] : [{version: row.version, by: row.author}]), own = recorded.find(({by}) => same(by, author));
+    if (own !== undefined) return answer(own.version, null);
+    const others = new Set(recorded.map(({version}) => version)).size;
+    // To everyone else the id is opaque.
+    const name = others === 0 ? `v${String(revision)}` : `v${String(revision)}-${String(others + 1)}`;
+    try { return answer(name, {id: name, revision, author, time, messages: messagesOfVersion(surface, done.surface, words)}); }
+    catch (error) { throw new Refused('invalid', error instanceof Error ? error.message : String(error)); }
   });
 }
 
