@@ -50,13 +50,10 @@ async function working(server: TestServer, model: Awaited<ReturnType<typeof held
   assert.deepEqual(before.sidebar.map(({ mark }) => mark), [undefined, undefined], "nothing works yet");
 
   console.log(`Mia sends her request: she presses "${REQUEST}" on Plan's surface, with the mouse.`);
-  console.log("  Stands in: Exo's app has only a placeholder for the surface, so the press is made on the same surface in Pi Roam's");
-  console.log("  own view of it, and she then goes back to Plan in Exo. The demo put the button there, as Exo's surface tool does.");
-  await step(window, "the press", () => window.press(before.address, REQUEST));
+  console.log("  The demo put the button there, as Exo's surface tool does.");
+  await step(window, "the press", () => window.press(REQUEST));
   await step(window, "Exo's turn to reach the model", () => model.asked(REQUEST));
   console.log("The model has the request and is held: Exo is mid-turn.");
-  await window.open(before.address);
-  await step(window, "Plan again", () => window.inView(plan));
   await window.choose(home);
   await step(window, "Home", () => window.inView(home));
   await check(window, "acceptance-working", "Home stays selected, and Plan, which she left, shows as working", async () => {

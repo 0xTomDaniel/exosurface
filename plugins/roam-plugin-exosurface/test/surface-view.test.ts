@@ -1,6 +1,7 @@
 // A surface opened in Pi Roam, in a real browser: its live document in today's look, and every size of it drawn whole.
 import assert from "node:assert/strict";
 import { it } from "node:test";
+import { setTimeout as sleep } from "node:timers/promises";
 import { longTable, openSurface } from "../demo/surface-page.ts";
 import type { BlockBody } from "../editor/blocks.ts";
 import { everyKind, insert, plain } from "./every-kind.ts";
@@ -81,9 +82,13 @@ void it("draws on when the last tab of a group is removed, and shows a tab that 
     await surface.shows("Castle");
     assert.deepEqual(await picks(), ["Day 1"]);
     assert.ok((await exo.act({ do: "remove", ref: "one" })).ok);
-    await surface.upToDate();
-    const words = await surface.words();
-    assert.deepEqual([words.includes("Day 1"), words.includes("Castle"), words.includes("Pack bags")], [false, false, true], words);
+    // Not upToDate(): it does not look at a tab or what it holds, so it may come back before the page is drawn anew.
+    let words = await surface.words();
+    for (const end = Date.now() + 15_000; words.includes("Day 1") || words.includes("Castle"); words = await surface.words()) {
+      if (Date.now() > end) assert.fail(`the removed tab is still on the page: ${words}`);
+      await sleep(20);
+    }
+    assert.ok(words.includes("Pack bags"), words);
     assert.ok((await exo.act(tab("two", "Day 2"), insert("in-2", plain, { "": "Harbour" }, "two"), { do: "text", ref: "after", old: "bags", new: "lunch" })).ok);
     for (const said of ["Day 2", "Harbour", "Pack lunch"]) await surface.shows(said);
     assert.deepEqual(await picks(), ["Day 2"], "drawn as tabs again");
