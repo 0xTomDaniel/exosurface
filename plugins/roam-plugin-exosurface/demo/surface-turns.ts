@@ -8,6 +8,7 @@
 // or a quantity changed and left, and a note typed while Exo works on the same page (`together`);
 // or two comments and a request, with the threads and the surface after them (`comment`);
 // or what the open page hears of a press that Exo answers and of one that fails (`follow`);
+// or that press with the session's worker process killed while Exo works and nobody is there (`worker-killed`, worker-killed.ts);
 // or how the page runs and looks in Pi Roam in light and in dark (`runtime`). Each prints what it saw and checks it: any failed check exits non-zero.
 import assert from "node:assert/strict";
 import type { ExoOnSurface } from "../editor/exo-on-surface.ts";
@@ -21,6 +22,7 @@ import { onSurface, outside, told, watchWords } from "./outside.ts";
 import { wordsOf } from "./scripted-model.ts";
 import { sections } from "./sections.ts";
 import { toldOnce } from "./told-once.ts";
+import { workerKilled } from "./worker-killed.ts";
 
 async function press(): Promise<void> {
   const estimate = await openEstimate();
@@ -391,9 +393,9 @@ async function together(): Promise<void> {
   console.log("ok: a quantity saved by itself, and a whole note with its caret beside Exo's breakdown on the same open page");
 }
 
-const scenario = { press, once, return: comeBack, restart, denied, "final-retry": finalRetry, "finished-change": finishedChange, "told-once": toldOnce, sections, together, comment, follow: followed, runtime }[process.argv[2] ?? ""];
+const scenario = { press, once, return: comeBack, restart, denied, "final-retry": finalRetry, "finished-change": finishedChange, "told-once": toldOnce, sections, together, comment, follow: followed, "worker-killed": workerKilled, runtime }[process.argv[2] ?? ""];
 if (!scenario) {
-  console.error("usage: demo/surface-turns <press|once|return|restart|denied|final-retry|finished-change|told-once|sections|together|comment|follow|runtime>");
+  console.error("usage: demo/surface-turns <press|once|return|restart|denied|final-retry|finished-change|told-once|sections|together|comment|follow|worker-killed|runtime>");
   process.exitCode = 2;
 } else if (!process.env["CHROMIUM_BIN"]) {
   console.error("surface-turns: no headless Chromium shell in PLAYWRIGHT_BROWSERS_PATH");

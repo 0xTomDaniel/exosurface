@@ -6,10 +6,14 @@ import { createRequire } from "node:module";
 import { fileURLToPath } from "node:url";
 import { it } from "node:test";
 import { BACKGROUND_CONTEXT as context, defineFacet, editor, plugin, viewer } from "@earendil-works/pi-roam/v1";
-import { documentSource, type TextStoreHandle, thingServer } from "@earendil-works/pi-roam/v1/server";
-import { AgentKind, SessionWorkspace } from "@earendil-works/pi-roam/v1/sessions";
+import { documentSource, ServerRuntime, type TextStoreHandle, thingServer } from "@earendil-works/pi-roam/v1/server";
+import { AgentKind, SessionControl, SessionWorkspace } from "@earendil-works/pi-roam/v1/sessions";
 import { builtInPlugin, kindServer, pluginFacet } from "@earendil-works/pi-roam/v1/testing";
+import { startSession } from "../demo/estimate.ts";
+import { scriptedModel } from "../demo/scripted-model.ts";
 import { isForgottenMark, lending, runStep, tellingWords, whenRemoved, wordsAfter } from "../surface-text.ts";
+import { killWorker } from "./kill-worker.ts";
+import { personAt, startServer } from "./support.ts";
 
 const probe = plugin("exosurface.contract-probe");
 const Line = probe.text("line");
@@ -271,5 +275,36 @@ void it("a session deleted for good is told, and told again after a step that fa
     assert.deepEqual(told, [deleted, deleted, deleted]);
   } finally {
     await kind.close();
+  }
+});
+
+// What dispatch.ts `watch` stands on.
+void it("a held worker that dies is failed for a second at least, then comes back by itself and answers the same hold; one nobody holds stays away", async () => {
+  const model = await scriptedModel(() => ({ say: "" }));
+  const server = await startServer();
+  try {
+    const session = await startSession(server, await personAt(server, "Ann"), model);
+    const status = async () => (await server.workers(context))[session]?.status;
+    /** How long it takes until the worker is `wanted`, in ms. */
+    const until = async (wanted: string | undefined) => {
+      const from = performance.now();
+      for (; (await status()) !== wanted; await new Promise((done) => setTimeout(done, 5))) assert.ok(performance.now() - from < 20_000, `not ${String(wanted)}`);
+      return performance.now() - from;
+    };
+    await server.host.root(async (ctx) => {
+      const held = await ctx.get(SessionControl, { session });
+      await killWorker();
+      await until("failed");
+      assert.ok(await until("starting") > 900, "failed until its next start");
+      for (const from = performance.now(); held.state.value.kind !== "live"; await new Promise((done) => setTimeout(done, 5))) assert.ok(performance.now() - from < 20_000, "not live");
+      assert.deepEqual(await held.answer({}, ctx), { state: "idle", answers: [] });
+      await killWorker();
+      await until("failed");
+    }, context);
+    (await (await server.host.registry(ServerRuntime, context)).value.runner(context))?.retry(session);
+    await new Promise((done) => setTimeout(done, 100));
+    assert.equal(await status(), undefined, "nobody holds it: it does not start");
+  } finally {
+    try { await server.close(context); } finally { await model.close(); }
   }
 });
