@@ -144,6 +144,22 @@ void test('rule: with a revision in the middle of someone\'s typing the words ar
   assert.deepEqual(host.told('a', host.head.revision - 1), ['another one', 'x'], 'a clock that went back starts a run');
 });
 
+void test('rule: a removal and a return end a run of typing: typed, removed, put back and typed again within two seconds, the words are those from just before the removal or from after the return', () => {
+  for (const back of [{do: 'putBack', ref: 'a'}, {do: 'undo', operation: 'op4'}] satisfies Edit[]) {
+    const host = new Host();
+    host.act(ann, line('a', 'one'), line('b', 'two'));
+    host.type('a', 'one,');
+    host.type('a', 'one, two');
+    host.act(ann, {do: 'remove', ref: 'a'});
+    host.act(ann, back);
+    host.type('a', 'one, two,');
+    host.type('a', 'one, two, three');
+    const now = 'one, two, three';
+    assert.deepEqual([1, 2, 3, 4, 5, 6, 7].map(since => host.told('a', since)),
+      [['one', now], ['one', now], ['one, two', now], [undefined, now], ['one, two', now], ['one, two', now], [now, now]], back.do);
+  }
+});
+
 void test('rule: each block is told from its own revision; value, insert, remove, put back and undo give what was there and what is', () => {
   const host = new Host();
   host.act(ann, line('a', 'one'), line('b', 'two'), card('box'));
@@ -181,8 +197,7 @@ void test('rule: a line moved in its parent is moved and else alike; a neighbour
   assert.deepEqual(['h', 'a', 'b'].map(ref => host.changed(ref, 6).moved), [true, true, false], 'a heading takes its section');
 });
 
-void test('rule: any run of operations and typing is told as it was: exactly where nobody was typing, else from before that typing', () => {
-  const seed = Number(process.env['SEED'] ?? Math.floor(Math.random() * 2 ** 31));
+const anyRun = (seed: number) => {
   let state = seed;
   const random = (below: number) => { state = (Math.imul(state, 1_103_515_245) + 12_345) >>> 0; return Math.floor(state / 2 ** 32 * below); };
   let looked = 0, inside = 0;
@@ -208,8 +223,9 @@ void test('rule: any run of operations and typing is told as it was: exactly whe
       assert.deepEqual(said.now, host.record[last]?.[ref] ?? null, why);
       looked++;
       if (was === null || said.before === null) { assert.equal(said.before, was, why); continue; }
-      // The batches of the run that `since` stands in, when it goes on after it: each less than two seconds after the last, no operation between.
-      const batches = host.typing.get(`${ref} `) ?? [], next = batches.findIndex(({revision}) => revision > since), changes = host.acts.filter(({changed}) => changed.some(one => one.ref === ref && one.slots.includes(''))).map(({revision}) => revision);
+      // The batches of the run that `since` stands in, when it goes on after it: each less than two seconds after the last, no operation
+      // on its words between, nor its removal or return.
+      const batches = host.typing.get(`${ref} `) ?? [], next = batches.findIndex(({revision}) => revision > since), changes = host.acts.filter(({changed}) => changed.some(one => one.ref === ref && (one.slots.includes('') || one.place === 'removed' || one.place === 'made'))).map(({revision}) => revision);
       let first = next;
       while (first > 0) {
         const [one, two] = [batches[first - 1], batches[first]];
@@ -222,7 +238,13 @@ void test('rule: any run of operations and typing is told as it was: exactly whe
       assert.deepEqual(said.before, {...was, words}, why);
     }
   }
-  assert.ok(looked > 1_000 && inside > 20, `${String(looked)} looks, ${String(inside)} inside typing`);
+  assert.ok(looked > 1_000 && inside > 20, `seed ${String(seed)}: ${String(looked)} looks, ${String(inside)} inside typing`);
+};
+// The first three have a line typed in, removed, put back and typed in again within two seconds. Another seed by hand: SEED=n.
+void test('rule: any run of operations and typing is told as it was: exactly where nobody was typing, else from before that typing', t => {
+  const byHand = process.env['SEED'], seeds = byHand === undefined ? [388_076_514, 126_717, 1_267_053, 1, 2, 3] : [Number(byHand)];
+  t.diagnostic(`seeds ${seeds.join(', ')}`);
+  for (const seed of seeds) anyRun(seed);
 });
 
 void test('rule: a removed block is one entry with all that went inside it, in reading order with its words; what was removed before on its own is an entry of its own, also after an undo and a redo', () => {
