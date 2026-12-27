@@ -3,7 +3,7 @@
 import { menuOf, type MenuPage, openBlockMenu } from "./block-menu.ts";
 import type { Ref } from "./blocks.ts";
 import { step } from "./moving.ts";
-import { isColumns } from "./moving-ahead.ts";
+import { isColumns, onPage } from "./moving-ahead.ts";
 import { openDragger } from "./moving-drag.ts";
 import type { Beside } from "./surface-drawing.tsx";
 
@@ -65,15 +65,15 @@ export function openHandles({ box, scroller, frames, mayChange, signal, ...page 
   box.addEventListener("keydown", (event) => {
     if (!(event.ctrlKey || event.metaKey) || !event.shiftKey || event.isComposing || !["ArrowUp", "ArrowDown"].includes(event.key) || !mayChange()) return;
     const ref = event.target instanceof Element ? event.target.closest<HTMLElement>(".b")?.dataset["id"] : undefined;
-    if (ref === undefined || !handles.has(ref)) return;
+    if (ref === undefined || !having().has(ref)) return;
     event.preventDefault();
     const edit = step(blocks(), ref, event.key === "ArrowUp" ? "up" : "down");
     if (!edit) return;
     act([edit]);
     frames.get(ref)?.scrollIntoView({ block: "nearest" });
   }, { signal });
-  /** A line that is in no document yet has nothing to move or change. */
-  const isThere = (ref: Ref) => mayChange() && blocks().some((one) => one.ref === ref);
+  /** The blocks that have a handle now. A line that is in no document yet has nothing to move or change. */
+  const having = () => onPage(mayChange() ? blocks() : []);
   return {
     framed(ref, frame) {
       const handle = handleOf(ref, "Move or change:");
@@ -82,13 +82,13 @@ export function openHandles({ box, scroller, frames, mayChange, signal, ...page 
         frame.p.t.id = `${handle.id}-line`;
         handle.setAttribute("aria-labelledby", `${handle.id} ${frame.p.t.id}`);
       }
-      handle.hidden = !isThere(ref);
+      handle.hidden = !having().has(ref);
       handles.set(ref, handle);
       frame.prepend(handle);
     },
     beside() {
       const now = mayChange() ? blocks() : [];
-      const there = new Set(now.map(({ ref }) => ref));
+      const there = having();
       for (const [ref, handle] of handles) {
         handle.hidden = !there.has(ref);
         if (!there.has(ref) && !handle.isConnected) handles.delete(ref);

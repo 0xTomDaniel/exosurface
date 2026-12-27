@@ -16,6 +16,13 @@ export function columnsClosed(all: SurfaceBlock[]): void {
 }
 export const isColumns = ({ type, value }: SurfaceBlock) => type === "group" && value.as === "columns";
 
+/** The blocks that stand in a place of the page's own: on the surface itself or in a column. Not those a card, a toggle or a choice holds. */
+export function onPage(blocks: readonly SurfaceBlock[]): ReadonlySet<Ref> {
+  const sets = new Set<Ref | null>(blocks.filter(isColumns).map(({ ref }) => ref));
+  const places = new Set<Ref | null>([null, ...sets, ...blocks.filter(({ parent }) => sets.has(parent)).map(({ ref }) => ref)]);
+  return new Set(blocks.filter(({ parent }) => places.has(parent)).map(({ ref }) => ref));
+}
+
 /** The blocks beside each other that move with `ref`, itself first: a heading takes its section. */
 export function movingWith(blocks: readonly SurfaceBlock[], ref: Ref): readonly SurfaceBlock[] {
   const block = blocks.find((one) => one.ref === ref);

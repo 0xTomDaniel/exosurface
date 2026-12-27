@@ -240,7 +240,6 @@ export function openLivePage({ box, pressed, diagram, wanted, changed, ask, behi
     framed: (ref, frame) => {
       sight.observe(frame);
       comments.framed(ref, frame);
-      // Not those of the lines inside a card, a toggle or a choice, which stand in no place of the page's own.
       if (drawing.frames.get(ref) === frame) handles.framed(ref, frame);
       if (frame.p) followControls(frame.p, { set: (said) => { set(ref, said); }, redraw: () => { show(); }, done: () => { putCaret(ref, Infinity); } });
     },

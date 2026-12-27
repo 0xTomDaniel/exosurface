@@ -143,3 +143,29 @@ void it("acceptance-conflicting-move: an older move changes nothing, and the per
   await his.shows(now);
   noErrors();
 });
+
+void it("a card, a toggle, a choice, a line in a column and a set have a handle; what a card, a toggle or a choice holds has none, and its keys move nothing", { skip }, async () => {
+  const group = (ref: string, value: Extract<BlockBody, { type: "group" }>["value"], words: string, parent: string | null = null) => insert(ref, { type: "group", text: true, value } as BlockBody, { "": words }, parent);
+  const check: BlockBody = { type: "input", text: true, value: { holds: "check", value: false } };
+  const surface = await two([
+    group("trip", { as: "card" }, "Trip"), insert("bags", plain, { "": "Pack bags" }, "trip"), insert("paid", check, { "": "Paid" }, "trip"),
+    group("now", { as: "toggle", open: true }, "Now"), insert("door", plain, { "": "Lock the door" }, "now"), insert("keys", plain, { "": "Hand in the keys" }, "now"),
+    insert("meal", { type: "input", text: true, value: { holds: "choice", many: false, picked: [] } }, { "": "Meal" }), insert("fish", { type: "option", text: true, value: { sends: "fish" } }, { "": "Fish" }, "meal"),
+    insert("set", { type: "group", text: false, value: { as: "columns" } }, {}),
+    insert("left", COLUMN, { "": "" }, "set"), insert("train", plain, { "": "Book the train" }, "left"),
+    insert("right", COLUMN, { "": "" }, "set"), group("costs", { as: "card" }, "Costs", "right"), insert("ticket", plain, { "": "Ticket" }, "costs"),
+  ]);
+  const { ann, bob, hers, order } = surface;
+  for (const ref of ["trip", "now", "meal", "set", "train", "costs"]) await hers.there(ref, true);
+  for (const ref of ["bags", "paid", "door", "keys", "fish", "ticket"]) await hers.there(ref, false);
+
+  const before = await order();
+  for (const ref of ["bags", "door"]) {
+    await ann.putCaret(ref);
+    await hers.arrow("ArrowDown");
+    await ann.typeEach("!");
+  }
+  await bob.says("door", "Lock the door!");
+  assert.deepEqual(await order(), before);
+  surface.noErrors();
+});
