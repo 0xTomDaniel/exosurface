@@ -16,7 +16,7 @@ export function timeOf(said: string): string | null {
   return hour > 23 || Number(minutes) > 59 ? null : `${String(hour).padStart(2, "0")}:${minutes.padStart(2, "0")}`;
 }
 /** A number and its unit, which is `unit` when none is written; null when it is no number. */
-export function readNumber<Unit>(said: string, unit: Unit): { readonly value: number; readonly unit: string | Unit } | null {
+function readNumber<Unit>(said: string, unit: Unit): { readonly value: number; readonly unit: string | Unit } | null {
   const [, dollars, digits, after = ""] = /^(\$)?\s*(\d[\d,]*\.?\d*|\.\d+)\s*(.{0,16})$/.exec(said.trim() || "0") ?? [];
   if (digits === undefined) return null;
   const value = Number(digits.replaceAll(",", ""));

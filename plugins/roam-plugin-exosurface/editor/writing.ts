@@ -52,7 +52,7 @@ const PLAIN: BlockBody = { type: "text", text: true, value: { as: "plain" } };
 const TIME: BlockBody = { type: "input", text: true, value: { holds: "time", value: "" } };
 const DIVIDER: BlockBody = { type: "group", text: false, value: { as: "divider" } };
 /** Every kind the slash list has, in its order. */
-export const PICKS: readonly Pick[] = [
+const PICKS: readonly Pick[] = [
   { kind: "text", name: "Text", block: PLAIN },
   { kind: "h1", name: "Big heading", block: { type: "text", text: true, value: { as: "heading", level: 1 } } },
   { kind: "h2", name: "Heading", block: { type: "text", text: true, value: { as: "heading", level: 2 } } },

@@ -1,13 +1,11 @@
 // The step `typing` of demo/surface: two people type in one line, Pi Roam restarts, and the time a letter takes on a surface of
-// 200 and of 800 blocks stands beside the prototype's.
+// 200 and of 800 blocks is printed.
 import assert from "node:assert/strict";
 import type { Browser } from "@earendil-works/pi-roam/v1/testing";
 import { insert, plain } from "../test/every-kind.ts";
-import { startBrowser } from "./drives/drive.ts";
-import { serveEditor } from "./editor-server.ts";
 import { openSurface } from "./surface-page.ts";
 
-/** Two people type in one line, Pi Roam restarts, and the time a letter takes at two sizes stands beside the prototype's. */
+/** Two people type in one line, Pi Roam restarts, and the time a letter takes at two sizes is printed. */
 export async function typing(): Promise<void> {
   const surface = await openSurface([insert("b1", plain, { "": "pack bags" })]);
   try {
@@ -27,8 +25,7 @@ export async function typing(): Promise<void> {
     await surface.close();
   }
   for (const count of [200, 800]) {
-    const [ours, prototypes] = [await onSurface(count), await onPrototype(count)];
-    console.log(`${String(count)} blocks, a sentence in the middle, ms a letter keeps the page busy, middle and longest: here ${ours}, prototype ${prototypes}`);
+    console.log(`${String(count)} blocks, a sentence in the middle, ms a letter keeps the page busy, middle and longest: ${await onSurface(count)}`);
   }
   console.log("ok: both people's words, after a restart too");
 }
@@ -64,23 +61,5 @@ async function onSurface(count: number): Promise<string> {
     return await timed(surface.browser, surface.part(middle, ".txt"));
   } finally {
     await surface.close();
-  }
-}
-async function onPrototype(count: number): Promise<string> {
-  const server = await serveEditor({ show: "drive", people: true });
-  const browser = await startBrowser();
-  try {
-    await browser.open(server.url);
-    await browser.wait(`document.querySelector("#page .b")`);
-    await browser.evaluate(`pi.state.change((all) => {
-      for (const key of Object.keys(all)) if (key.startsWith("b:")) delete all[key];
-      for (let n = 0; n < ${String(count)}; n++) all["b:l" + n] = { type: "text", text: "Line " + n + ". ", parent: null, pos: n + 1 };
-    })`);
-    const line = `document.querySelector('.b[data-id="l${String(count / 2)}"] .txt')`;
-    await browser.wait(line);
-    return await timed(browser, line);
-  } finally {
-    await browser.close();
-    await server.close();
   }
 }

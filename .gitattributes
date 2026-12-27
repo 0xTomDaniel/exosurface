@@ -18,8 +18,6 @@ plugins/roam-plugin-exosurface/demo/keep shell
 plugins/roam-plugin-exosurface/demo/moves shell
 plugins/roam-plugin-exosurface/demo/turn shell
 plugins/roam-plugin-exosurface/demo/in-own-root shell
-plugins/roam-plugin-exosurface/demo/editor shell
-plugins/roam-plugin-exosurface/demo/steady-chromium shell
 plugins/roam-plugin-exosurface/demo/home shell
 plugins/roam-plugin-exosurface/demo/navigation shell
 plugins/roam-plugin-exosurface/demo/new-surface shell

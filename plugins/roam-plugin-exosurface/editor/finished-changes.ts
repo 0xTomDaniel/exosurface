@@ -6,7 +6,7 @@ import type { Ref } from "./blocks.ts";
 type Time = number;
 
 /** A request to Exo in a line. */
-export const ASK = /(^|\s)@(pi|exo)\b[:,]?/i;
+const ASK = /(^|\s)@(pi|exo)\b[:,]?/i;
 
 /** What a block says to Exo. No words: a blank line. */
 export interface Said {
