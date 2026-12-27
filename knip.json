@@ -95,7 +95,6 @@
         "worker.ts",
         "demo/surface-turns.ts",
         "demo/editor.ts",
-        "demo/long-table.ts",
         "demo/live-document.ts",
         "editor/blocks.ts",
         "editor/exo-on-surface.ts",
@@ -122,8 +121,6 @@
       "entry": [
         "build.ts",
         "limits.ts",
-        "pages.ts",
-        "tools.ts",
         "view.tsx",
         "built/*.ts"
       ],

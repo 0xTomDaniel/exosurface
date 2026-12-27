@@ -27,7 +27,7 @@ import { SurfaceActs } from "../contract.ts";
 import { surfacesPlugin } from "../plugin.ts";
 import { closing, limited } from "./limits.ts";
 import { PLUGIN_FOLDER } from "./plugin-folder.ts";
-import { type Answer, type ModelRequest, type ScriptedModel, scriptedModel, wordsOf } from "./scripted-model.ts";
+import { type Answer, type ModelRequest, type Script, type ScriptedModel, scriptedModel, wordsOf } from "./scripted-model.ts";
 
 /** What code called at Pi Roam's server or from a client gets. */
 type RoamCtx = Parameters<Parameters<OpenedPage["server"]["host"]["root"]>[0]>[0];
@@ -53,8 +53,17 @@ interface PressRead {
 }
 export const PRESS = /<surface-press>(.*?)<\/surface-press>/s;
 
+/** Exo writes `total` on the surface. */
+export function drawTotal(total: string): Answer {
+  return {
+    run: `const { revision, blocks } = await tools.${TOOLS}__read({});
+const old = blocks.find(({ ref }) => ref === "total").words[""];
+return await tools.${TOOLS}__change({ revision, edits: [{ ref: "total", old, new: "Total: ${total}" }] });`,
+  };
+}
+
 /** Exo's script: draw the page when asked, answer a press with a new total, and end without words. */
-function exo({ messages }: ModelRequest): Answer {
+export function exo({ messages }: ModelRequest): Answer {
   const last = messages.at(-1);
   if (last?.role !== "user") return { say: "" };
   const words = wordsOf(last);
@@ -62,11 +71,7 @@ function exo({ messages }: ModelRequest): Answer {
   if (press !== undefined) {
     const { values } = JSON.parse(press) as PressRead;
     const total = String(Number(values["quantity"]) * Number(values["price"]));
-    return {
-      run: `const { revision, blocks } = await tools.${TOOLS}__read({});
-const old = blocks.find(({ ref }) => ref === "total").words[""];
-return await tools.${TOOLS}__change({ revision, edits: [{ ref: "total", old, new: "Total: ${total}" }] });`,
-    };
+    return drawTotal(total);
   }
   return { run: `return await tools.${TOOLS}__insert({ revision: 0, blocks: ${JSON.stringify(BLOCKS)} });` };
 }
@@ -103,7 +108,10 @@ const PERSON = `window.person = (() => {
     for (let hit = at(x, y); hit; hit = above(hit)) if (hit === one) return { x, y };
     return null;
   };
-  const total = () => /Total: ([^\\n]*)/.exec(read(document.body))?.[1]?.trim() ?? "";
+  /** Every word the page shows now, and each total among them. */
+  const words = () => read(document.body);
+  const totals = () => [...words().matchAll(/Total: ([^\\n]*)/g)].map(([, said]) => said.trim());
+  const total = () => totals()[0] ?? "";
   const light = (colour) => {
     const paint = document.createElement("canvas").getContext("2d");
     paint.fillStyle = colour;
@@ -125,7 +133,7 @@ const PERSON = `window.person = (() => {
       label: light(getComputedStyle(said).color),
     };
   };
-  return { field, button, pressable, total, look };
+  return { field, button, pressable, words, totals, total, look };
 })();`;
 /** In the page, before its first script: what it sends on its connection, and a way to lose what comes back. */
 const CONNECTION = `{
@@ -176,6 +184,8 @@ export interface Estimate {
   total(shown: string): Promise<void>;
   /** Waits for Exo to have ended `count` turns. */
   ended(count: number): Promise<void>;
+  /** Waits for Exo to have nothing under way. */
+  rested(): Promise<void>;
   /** Waits for Exo to have received `count` turns, ended or not. */
   received(count: number): Promise<void>;
   /** What the field labelled `label` holds on the open page. */
@@ -236,9 +246,9 @@ export const turnsOf = ({ requests }: ScriptedModel): readonly string[] => {
   return asked.flatMap((words, at) => words.slice(asked[at - 1]?.length ?? 0));
 };
 
-/** Starts it all, has Exo draw the page, and opens the session's surface in the browser. */
-export async function openEstimate(colorScheme: "light" | "dark" = "light"): Promise<Estimate> {
-  const model = await scriptedModel(exo);
+/** Starts it all, has Exo draw the page, and opens the session's surface in the browser. `script`: another Exo than `exo`. */
+export async function openEstimate(colorScheme: "light" | "dark" = "light", script: Script = exo): Promise<Estimate> {
+  const model = await scriptedModel(script);
   /** Pi Roam and its browser as they run now. */
   let running: Promise<OpenedPage> | undefined;
   let viewed = true;
@@ -274,6 +284,13 @@ export async function openEstimate(colorScheme: "light" | "dark" = "light"): Pro
           return message?.role === "assistant" && message.stopReason === "stop";
         }).length >= count,
         within(`the end of turn ${String(count)}`, ctx),
+      );
+    }));
+    const rested = () => wait("Exo at rest", () => conversation(async (main, ctx) => {
+      await until(
+        there(withTicks(main, "read")).view,
+        (view) => view !== null && (view as ConversationView).docs["pi.live"]?.["run"] === undefined,
+        within("Exo at rest", ctx),
       );
     }));
     await wait("Exo to take the first message", () => conversation(async (main, ctx) => {
@@ -335,7 +352,7 @@ export async function openEstimate(colorScheme: "light" | "dark" = "light"): Pro
       get page() {
         return opened;
       },
-      model, session, turns, ended,
+      model, session, turns, ended, rested,
       received: (count) => wait(`Exo to receive turn ${String(count)}`, async () => {
         while (turns().length < count) await sleep(20);
       }),

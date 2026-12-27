@@ -11,8 +11,10 @@ export interface ModelRequest {
   readonly messages: readonly ModelMessage[];
   readonly tools?: readonly unknown[];
 }
-/** What the script answers: closing words, or a script for Roam's code mode to run. */
-export type Answer = { readonly say: string } | { readonly run: string };
+/** What the script answers: closing words, a script for Roam's code mode to run, or a refusal of the request. */
+export type Answer = { readonly say: string } | { readonly run: string } | { readonly refuse: string };
+/** What the model answers to a request; a promise keeps the request open until it settles. */
+export type Script = (request: ModelRequest) => Answer | Promise<Answer>;
 export interface ScriptedModel {
   readonly baseUrl: string;
   /** Every request that offered tools, a session's turn, oldest first. */
@@ -29,7 +31,7 @@ export function wordsOf({ content }: ModelMessage): string {
   return content.map((part: { text?: unknown }) => (typeof part.text === "string" ? part.text : "")).join("");
 }
 
-export async function scriptedModel(answer: (request: ModelRequest) => Answer): Promise<ScriptedModel> {
+export async function scriptedModel(answer: Script): Promise<ScriptedModel> {
   const requests: ModelRequest[] = [];
   let calls = 0;
   let free = Promise.resolve();
@@ -41,12 +43,17 @@ export async function scriptedModel(answer: (request: ModelRequest) => Answer): 
       const turn = (request.tools?.length ?? 0) > 0;
       if (turn) requests.push(request);
       void free.then(() => {
-        respond(request, turn, response);
+        void respond(request, turn, response);
       });
     });
   });
-  const respond = (request: ModelRequest, turn: boolean, response: ServerResponse) => {
-    const given: Answer = turn ? answer(request) : { say: "Estimate" };
+  const respond = async (request: ModelRequest, turn: boolean, response: ServerResponse) => {
+    const given: Answer = turn ? await answer(request) : { say: "Estimate" };
+    if ("refuse" in given) {
+      response.writeHead(400, { "content-type": "application/json" });
+      response.end(JSON.stringify({ error: { message: given.refuse } }));
+      return;
+    }
     calls += 1;
     const delta =
       "say" in given
