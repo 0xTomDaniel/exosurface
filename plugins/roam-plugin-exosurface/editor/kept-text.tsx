@@ -4,7 +4,7 @@
 // Pi Roam takes a client's batches in any order without an error and drops the letters of a late one. So a batch is stored
 // before it is sent, and what a gone page left goes strictly by number, the next only after the answer to the one before.
 import { ChangeSet } from "@codemirror/state";
-import { BACKGROUND_CONTEXT, isChordError, type SessionId, sleep } from "@earendil-works/pi-roam/v1";
+import { BACKGROUND_CONTEXT, isChordError, PluginError, type SessionId, sleep } from "@earendil-works/pi-roam/v1";
 import { type CollabText, messageOf, plugin as webPlugin, slotOf, useCollabText, useHeld, useHost, useMe } from "@earendil-works/pi-roam/v1/web";
 import { createContext, type ReactNode, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { SurfaceWords, Words } from "../document-contract.ts";
@@ -24,6 +24,7 @@ type SendArgs = Parameters<Sending>[0];
 
 interface Surface {
   readonly session: SessionId;
+  readonly page: string;
   readonly letters: Letters;
   /** Older pages' letters are in this page's record. */
   readonly ready: boolean;
@@ -38,15 +39,19 @@ function useSurface(): Surface {
 /**
  * Keeps what is typed on one surface, for the fields inside it.
  *
- * `page`: this page's id, new for every page. `older`: the ids of this person's pages of this surface that are gone, oldest
- * first; undefined while that is not known: then nothing is read and nobody types. Both stay as they are while it is mounted.
+ * `page` and `older` are `page` and `lost` of the page's place (own-page.tsx). While `older` is undefined nothing is read and
+ * nobody types. Under a new `page` all inside starts anew, and what the one before left is taken over as any older page's is.
  */
-export function KeptLetters({ session, page, older, children }: {
+export function KeptLetters(props: KeptLettersProps) {
+  return <OnePage key={`${props.session}|${props.page}`} {...props} />;
+}
+interface KeptLettersProps {
   readonly session: SessionId;
   readonly page: string;
   readonly older: readonly string[] | undefined;
   readonly children: ReactNode;
-}) {
+}
+function OnePage({ session, page, older, children }: KeptLettersProps) {
   const host = useHost();
   const letters = useMemo(() => new Letters((one) => slotOf(host, LettersSlot, `${session}|${one}`), page), [host, session, page]);
   // The device's store is one person's: before the page knows whose, it answers nothing.
@@ -59,7 +64,7 @@ export function KeptLetters({ session, page, older, children }: {
   }, [known, older, letters, taken]);
   const { left } = useSyncExternalStore(letters.follow, () => letters.state);
   const ready = taken === letters;
-  const surface = useMemo(() => ({ session, letters, ready }), [session, letters, ready]);
+  const surface = useMemo(() => ({ session, page, letters, ready }), [session, page, letters, ready]);
   // One at a time for each text, in the order they were typed.
   const next = left.filter((one, at) => left.findIndex(({ ref, slot }) => ref === one.ref && slot === one.slot) === at);
   return (
@@ -73,10 +78,10 @@ export function KeptLetters({ session, page, older, children }: {
 /** What is not saved, what is offered for copying and why, and `allSaved`, for whoever draws it. */
 export function useLetters(): LettersState & Pick<Letters, "allSaved" | "dismiss"> {
   const { letters } = useSurface();
-  const { unsaved, kept, offered } = useSyncExternalStore(letters.follow, () => letters.state);
+  const { unsaved, kept, offered, elsewhere } = useSyncExternalStore(letters.follow, () => letters.state);
   return useMemo(
-    () => ({ unsaved, kept, offered, allSaved: () => letters.allSaved(), dismiss: (id: number) => { letters.dismiss(id); } }),
-    [letters, unsaved, kept, offered],
+    () => ({ unsaved, kept, offered, elsewhere, allSaved: () => letters.allSaved(), dismiss: (id: number) => { letters.dismiss(id); } }),
+    [letters, unsaved, kept, offered, elsewhere],
   );
 }
 
@@ -103,8 +108,8 @@ export function useKeptText(ref: string, slot = ""): KeptText {
 
 /** Pi Roam's text of a block, open while `may`, with every letter and batch passing through `typing`. */
 function useTyping(ref: string, slot: string, may: boolean): { readonly text: CollabText; readonly typing: Typing } {
-  const { session, letters } = useSurface();
-  const hold = useHeld(SurfaceWords, may ? { session, ref, slot } : undefined, []);
+  const { session, page, letters } = useSurface();
+  const hold = useHeld(SurfaceWords, may ? { session, ref, slot, page } : undefined, []);
   const plain = hold.kind === "ready" ? hold.held.plain : undefined;
   // Each opening is a sitting of its own.
   const [opening, setOpening] = useState(0);
@@ -154,13 +159,18 @@ class Typing {
   /** Pi Roam's typing call, with each batch stored before it goes and removed once it is answered. */
   around(send: Sending): Sending {
     return async (args, ctx) => {
+      // Pi Roam's text keeps the batch and asks again when the line changes.
+      if (this.#letters.state.elsewhere) throw new PluginError("elsewhere", "This surface is open in another tab.");
       this.#letters.sending(this.#key, args);
       try {
-        // Later: the page's id goes along, and after the answer `elsewhere` nothing is sent any more and the letters stay.
         const answer = await send(args, ctx);
         if (answer.kind === "applied") this.#letters.answered(this.#key, args);
         return answer;
       } catch (error) {
+        if (isElsewhere(error)) {
+          this.#letters.lostSurface();
+          throw error;
+        }
         const why = refusalOf(error);
         this.#refused ||= why !== undefined;
         if (why === undefined) this.#letters.failed(this.#key, args);
@@ -191,7 +201,8 @@ class Typing {
   }
   #look(session: Session): void {
     const sitting = this.#letters.sitting(this.#key);
-    if (sitting === undefined) return;
+    // Whether a letter went in is now for the page that has the surface next to find out.
+    if (sitting === undefined || this.#letters.state.elsewhere) return;
     const gone = (act: Act) => "text" in act && session.rangeOf(anchorOf(act.id, act.id)).kind === "lost";
     // After a refusal Pi Roam drops, unsaid, letters typed next to the refused ones; and it gives up a batch that may be saved
     // when it no longer knows its client. Neither is in the text any more.
@@ -208,11 +219,12 @@ class Typing {
   async close(session: Session): Promise<void> {
     if (this.#sitting === undefined) return;
     while (session.pending) {
+      if (this.#letters.state.elsewhere) return;
       try {
         await session.flush();
       } catch (error) {
         if (refusalOf(error) !== undefined) continue;
-        this.#letters.leave(this.#key);
+        if (!this.#letters.state.elsewhere) this.#letters.leave(this.#key);
         return;
       }
     }
@@ -228,6 +240,7 @@ const idAt = (session: Session, at: number): Id => {
 };
 const anchorOf = ([lineage, ...start]: Id, [, ...end]: Id) => ({ lineage, start, end });
 
+const isElsewhere = (error: unknown) => error instanceof PluginError && error.code === "elsewhere";
 /** Why Pi Roam or our server refused words for good; undefined when nothing was decided. */
 function refusalOf(error: unknown): Why | undefined {
   if (!isChordError(error) || !["invalid", "forbidden", "gone", "too_large"].includes(error.code)) return undefined;
@@ -238,8 +251,8 @@ function refusalOf(error: unknown): Why | undefined {
 
 /** Brings home what a gone page, or a text session that gave up, left of one text. */
 function BroughtHome({ sitting: key, place: ref, slot }: { readonly sitting: number; readonly place: string; readonly slot: string }) {
-  const { session, letters } = useSurface();
-  const hold = useHeld(SurfaceWords, { session, ref, slot }, []);
+  const { session, page, letters } = useSurface();
+  const hold = useHeld(SurfaceWords, { session, ref, slot, page }, []);
   const words = hold.kind === "ready" ? hold.held.plain : undefined;
   const [sent, setSent] = useState(false);
   const refused = hold.kind === "unavailable" ? "mayNotWrite" : hold.kind === "failed" ? "refused" : undefined;
@@ -280,10 +293,11 @@ async function sendAgain(letters: Letters, key: number, calls: () => Calls | und
   const answerOf = async <T,>(call: (on: Calls) => Promise<T>): Promise<T | undefined> => {
     for (;;) {
       const on = calls();
-      if (on === undefined) return undefined;
+      if (on === undefined || letters.state.elsewhere) return undefined;
       try {
         return await call(on);
       } catch (error) {
+        if (isElsewhere(error)) letters.lostSurface();
         const why = refusalOf(error);
         if (why !== undefined) {
           // The later ones stand on its letters: Pi Roam would drop them without a word.
@@ -295,15 +309,13 @@ async function sendAgain(letters: Letters, key: number, calls: () => Calls | und
     }
   };
   const batches = [...(letters.sitting(key)?.batches ?? [])].sort((one, two) => one.seq - two.seq);
-  /** It is gone for good: Pi Roam may forget it. */
-  const release = (lineage: string, client: number) => void calls()?.wordsSelect({ lineage, client, selection: null }, BACKGROUND_CONTEXT).catch(() => undefined);
+  // Its client is never signed off: the page may be open in another tab, and asks Pi Roam under it what was taken.
   for (const [at, batch] of batches.entries()) {
     const { lineage, client, seq, mutations } = batch;
     const answer = await answerOf((on) => on.wordsEdit({ lineage, client, seq, mutations } as unknown as SendArgs, BACKGROUND_CONTEXT));
     if (answer === undefined) return false;
     if (answer.kind === "applied") {
       letters.answered(key, batch);
-      if (at === batches.length - 1) release(lineage, client);
       continue;
     }
     // Pi Roam made the text's ids anew, or forgot this client: only now it is asked what it had taken before.
@@ -312,8 +324,6 @@ async function sendAgain(letters: Letters, key: number, calls: () => Calls | und
     const rest = batches.slice(at).filter((one) => one.seq > now.taken);
     if (now.client === client) letters.loosen(key, [...rest.flatMap(({ acts }) => acts), ...(letters.sitting(key)?.acts ?? [])]);
     else offerAll(letters, key, "unknown");
-    // Only once the device says what is left: Pi Roam can't be asked again.
-    release(now.snapshot.lineage, now.client);
     if (now.client !== client) return false;
     break;
   }

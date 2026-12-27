@@ -1,6 +1,5 @@
 // The demo behind demo/letters: it prints what it saw and checks it, and any failed check exits non-zero.
 import assert from "node:assert/strict";
-import { randomUUID } from "node:crypto";
 import { openRoam, type Roam } from "./letters-roam.ts";
 import { comesBack, counted, named, TYPED, WAYS } from "./letters-ways.ts";
 import { runDemo } from "./limits.ts";
@@ -8,12 +7,11 @@ import { runDemo } from "./limits.ts";
 /** Another person types in the line between the close and the return. */
 async function twoType(roam: Roam, module: boolean) {
   const { ben, open, type, saved, words } = await roam.surface("start end");
-  const [first, second] = [randomUUID(), randomUUID()];
-  await open("one", { module, page: first, older: [] });
+  await open("one", module);
   roam.link.lose("what the page sends");
   await type("one", TYPED, { at: 6, then: "close" });
   await (await (await ben.text("line-0")).typist()).type("he says ");
-  await open("one", { module, page: second, older: [first] });
+  await open("one", module);
   await saved("one");
   return words();
 }
@@ -21,7 +19,7 @@ async function twoType(roam: Roam, module: boolean) {
 /** Milliseconds a letter takes on the page, from the key to the end of its input event, with 30 texts open. */
 async function perLetter(roam: Roam, module: boolean) {
   const { open, refs, time } = await roam.surface("start ", 30);
-  await open("one", { module, page: randomUUID(), older: [] });
+  await open("one", module);
   const took: number[] = [];
   for (const ref of refs) took.push(...(await time("one", ref, "abcdefghij")));
   took.sort((one, two) => one - two);

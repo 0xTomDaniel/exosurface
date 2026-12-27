@@ -19,6 +19,7 @@ import {
   json,
   nullable,
   obj,
+  oneOf,
   opt,
   PersonId,
   query,
@@ -34,7 +35,7 @@ import {
 } from "@earendil-works/pi-roam/v1";
 import { ServerRuntime } from "@earendil-works/pi-roam/v1/server";
 import { SessionControl } from "@earendil-works/pi-roam/v1/sessions";
-import { may } from "./access.ts";
+import { mayLive } from "./access.ts";
 import type { Pressed } from "../roam-page-code/built/pages.js";
 import type { CauseId, CauseState } from "./editor/exo-on-surface.ts";
 import { surfacesPlugin } from "./plugin.ts";
@@ -92,13 +93,13 @@ const Sending = surfacesPlugin.job("sending", {
 const Right = surfacesPlugin.local("right", {
   version: 1,
   params: { session: SessionId, person: PersonId },
-  members: { given: bool() },
+  members: { given: oneOf("yes", "no", "no answer") },
 });
 
 /** What the rows' way to Pi Roam needs of the server facet, once, beside the store that keeps them. */
 export function serveDispatch(host: ServerHost): void {
   host.serve(Right, ({ session, person }, self) => ({
-    given: may(self, session, { kind: "person", person, name: "" }, "edit"), // Who it is, is the id alone.
+    given: mayLive(self, session, { kind: "person", person, name: "" }, "edit"), // Who it is, is the id alone.
   }));
 }
 
@@ -108,7 +109,7 @@ type Asked = Pick<Dispatch, "ref" | "page" | "thread" | "text">;
 /** What a run gets of its call: all it uses. */
 type RunCtx = Context & Pick<Ctx, "get">;
 /** The store's `self`, written out for `job` as server-host.ts says why. */
-export type RowStore = Pick<StoreSelf, "table" | "tx" | "registry"> & {
+type RowStore = Pick<StoreSelf, "table" | "tx" | "registry"> & {
   job<A, R, S>(
     definition: JobDefinition<A, R, S>,
     implementation: Pick<JobImplementation<A, R, S>, "finish"> & { readonly run: (args: A, ctx: RunCtx) => Promise<R> },
@@ -160,6 +161,10 @@ export function dispatchesOf(self: RowStore) {
       tx.start(sending, { session }, { key: session });
       return row;
     },
+    /** Deletes every row of a session that is removed for good. Again, or with nothing there, it changes nothing. */
+    forget: (tx: Tx, session: SessionId): void => {
+      tx.deleteWhere(rows, (row) => eq(row.session, session));
+    },
   };
 }
 
@@ -168,7 +173,7 @@ const withData = (text: string, tag: string, data: object): string =>
   `${text}\n<${tag}>${JSON.stringify(data).replaceAll("<", "\\u003c")}</${tag}>`;
 
 /** What Exo reads of a press: the person's words for it, then the button, its action and the values it offers as data. */
-export const pressText = ({ text, page, button, label, action, values }: Pressed): string =>
+export const pressText = ({ text, page, button, label, action, values }: Omit<Pressed, "changes" | "page"> & { readonly page?: string }): string =>
   withData(text, "surface-press", { page, button, label, action, values });
 
 const LONGEST_WAIT = 60_000;
@@ -187,9 +192,10 @@ async function passOn(
   for (let wait = 1_000; ; wait = Math.min(wait * 2, LONGEST_WAIT)) {
     try {
       const right = await ctx.get(Right, { session: row.session, person: row.person });
-      const given = await until(right.given, () => true, ctx);
+      // While Pi Roam does not say, the act waits: only a real no drops it.
+      const given = await until(right.given, (access) => access !== "no answer", ctx);
       right.release();
-      if (!given) return { dropped: "noAccess" };
+      if (given === "no") return { dropped: "noAccess" };
       await start(runtime, row, ctx);
       return { acceptedAt: epochNow() };
     } catch (error) {

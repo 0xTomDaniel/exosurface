@@ -107,6 +107,8 @@ export interface LettersState {
   readonly kept: boolean;
   /** Words that could not go in, for the person to copy. */
   readonly offered: readonly Offered[];
+  /** Another page has the surface: this one sends nothing any more, and the page that has it next takes over what is not saved. */
+  readonly elsewhere: boolean;
 }
 interface Inside extends LettersState {
   readonly left: readonly Sitting[];
@@ -117,7 +119,7 @@ export class Letters {
   readonly #slotOf: (page: string) => SlotHandle<Kept>;
   readonly #page: string;
   #now: Kept = NOTHING;
-  #state: Inside = { unsaved: false, kept: true, offered: [], left: [] };
+  #state: Inside = { unsaved: false, kept: true, offered: [], elsewhere: false, left: [] };
   /** Set while several changes are to be one write. */
   #holding = false;
   readonly #followers = new Set<() => void>();
@@ -196,6 +198,12 @@ export class Letters {
       this.#holding = false;
       this.#write(this.#now);
     }
+  }
+  /** Pi Roam said that another page has the surface. */
+  lostSurface(): void {
+    if (this.#state.elsewhere) return;
+    this.#state = { ...this.#state, elsewhere: true };
+    for (const changed of this.#followers) changed();
   }
   /** A new sitting at a text; it is stored with its first letter. */
   sit(ref: string, slot: string): number {
@@ -293,7 +301,7 @@ export class Letters {
     const same = left.length === this.#state.left.length && left.every((one, at) => one.key === this.#state.left[at]?.key);
     const unsaved = sittings.length > 0;
     if (same && unsaved === this.#state.unsaved && kept === this.#state.kept && next.offered === this.#state.offered) return;
-    this.#state = { unsaved, kept, offered: next.offered, left: same ? this.#state.left : left };
+    this.#state = { ...this.#state, unsaved, kept, offered: next.offered, left: same ? this.#state.left : left };
     for (const changed of this.#followers) changed();
   }
 }

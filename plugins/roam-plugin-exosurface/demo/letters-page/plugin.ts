@@ -7,7 +7,6 @@ export const LettersView = lettersPlugin.view("letters");
 export interface Told {
   /** Off: the field types straight into Pi Roam's typing call. */
   readonly module: boolean;
-  /** This page's id, and those of the pages that are gone, oldest first: later the claim's answer says them. */
-  readonly page: string;
-  readonly older: readonly string[];
+  /** New for each tab: the browser takes an open tab of the same name. */
+  readonly tab: string;
 }

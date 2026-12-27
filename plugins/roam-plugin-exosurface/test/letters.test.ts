@@ -1,6 +1,5 @@
 // What a person types in a live surface survives, in a browser on Pi Roam's own server (#459).
 import assert from "node:assert/strict";
-import { randomUUID } from "node:crypto";
 import { it } from "node:test";
 import { BROWSER_SKIP } from "@earendil-works/pi-roam/v1/testing";
 import { openRoam, type Roam } from "../demo/letters-roam.ts";
@@ -12,7 +11,7 @@ void it("Pi Roam's typing call takes our own copy of CodeMirror's change sets wh
   const roam = await openRoam();
   try {
     const { ben, open, type, saved, shown, words } = await roam.surface("start end");
-    await open("one", { module: false, page: "a", older: [] });
+    await open("one", false);
     const his = await (await ben.text("line-0")).typist();
     const typing = type("one", "abcdefghijklmnopqrstuvwxyz", { at: 6, gap: 20 });
     for (const letter of "0123456789") await his.type(letter);
@@ -72,12 +71,11 @@ void it("shared-page#acceptance-two-type: another person's words typed in the li
   try {
     for (const link of ["silent", "answers lost"] as const) {
       const { ben, open, type, saved, said, words } = await roam.surface("start end");
-      const [a, b] = [randomUUID(), randomUUID()];
-      await open("one", { module: MODULE, page: a, older: [] });
+      await open("one", MODULE);
       roam.link.lose(link === "silent" ? "what the page sends" : "what Pi Roam answers");
       await type("one", "ABCDEFGH", { at: 6, then: "close" });
       await (await (await ben.text("line-0")).typist()).type("Ben's ");
-      await open("one", { module: MODULE, page: b, older: [a] });
+      await open("one", MODULE);
       await saved("one");
       assert.deepEqual([await words(), (await said("one")).offered], ["Ben's start ABCDEFGHend", []], link);
     }
@@ -96,22 +94,18 @@ async function onSurface(words: string, use: (on: Awaited<ReturnType<typeof surf
     await roam.close();
   }
 }
-/** A new surface whose every page knows the ones before it, as the claim's answer will say. */
+/** A new surface, with its pages opened one after the other. */
 async function surfaceOf(roam: Roam, words: string, lines = 1) {
   const surface = await roam.surface(words, lines);
-  const older: string[] = [];
-  const next = (wholly: boolean) => async (tab = "one", page: string = randomUUID()) => {
-    const before = [...older];
-    older.push(page);
-    await surface.open(tab, { module: MODULE, page, older: before }, wholly);
-    return page;
-  };
   return {
     ...surface,
     roam,
-    /** Opens the next page, once it shows the lines; `begun` does not wait. */
-    next: next(true),
-    begun: next(false),
+    /** Opens the next page and answers its id, once it shows the lines; `begun` does not wait. */
+    next: async (tab = "one") => {
+      await surface.open(tab, MODULE);
+      return surface.placed(tab, true);
+    },
+    begun: (tab = "one") => surface.open(tab, MODULE, false),
     /** What is saved and what is offered, once all is settled. */
     after: async (tab = "one") => {
       await surface.saved(tab);
@@ -125,13 +119,12 @@ void it("letters go in once through three pages, the second stopped at any of it
   try {
     for (const lost of ["what the page sends", "what Pi Roam answers"] as const)
       for (const write of [1, 2, 3, 4, 5]) {
-        const { next, begun, atWrite, type, after } = await surfaceOf(roam, "start ");
+        const { next, begun, atNewWrite, type, after } = await surfaceOf(roam, "start ");
         await next();
         roam.link.lose(lost);
         await type("one", "ABCDEFGH", { then: "close" });
-        const second = randomUUID();
-        const stopped = atWrite(second, write, { close: "two" });
-        await begun("two", second);
+        const stopped = atNewWrite(write, { close: "two" });
+        await begun("two");
         // A second page that needed fewer writes is done, and goes too.
         await Promise.race([stopped, new Promise((late) => setTimeout(late, 3_000))]);
         await next();
@@ -146,13 +139,12 @@ void it("a page whose connection breaks while it brings letters home goes on by 
   const roam = await openRoam();
   try {
     for (const write of [1, 2, 3, 4, 5]) {
-      const { next, begun, atWrite, type, drawn, after } = await surfaceOf(roam, "start ");
+      const { next, begun, atNewWrite, type, drawn, after } = await surfaceOf(roam, "start ");
       await next();
       roam.link.lose("what Pi Roam answers");
       await type("one", "ABCD", { then: "close" });
-      const second = randomUUID();
-      void atWrite(second, write).then(() => { roam.link.breakOff(); });
-      await begun("one", second);
+      void atNewWrite(write).then(() => { roam.link.breakOff(); });
+      await begun("one");
       await drawn("one");
       assert.deepEqual(await after(), { words: "start ABCD", offered: [] }, `broken at write ${String(write)}`);
     }
@@ -186,7 +178,7 @@ void it("stored batches go in number order however the device hands them out, al
   const roam = await openRoam();
   try {
     for (const write of [undefined, 1, 2, 3, 4]) {
-      const { ann, next, atWrite, changeRecord, type, after } = await surfaceOf(roam, "");
+      const { ann, next, atNewWrite, changeRecord, type, after } = await surfaceOf(roam, "");
       const first = await next();
       roam.link.lose("what the page sends");
       await type("one", "-", { then: "close" });
@@ -196,14 +188,13 @@ void it("stored batches go in number order however the device hands them out, al
         ...kept,
         sittings: kept.sittings.map((one) => ({ ...one, acts: [], batches: [2, 0, 3, 1].flatMap((at) => batches[at] ?? []) })),
       }));
-      const second = randomUUID();
       if (write !== undefined)
-        void atWrite(second, write).then(async () => {
+        void atNewWrite(write).then(async () => {
           roam.link.lose("what Pi Roam answers");
           await new Promise((late) => setTimeout(late, 300));
           roam.link.breakOff();
         });
-      await next("one", second);
+      await next("one");
       assert.deepEqual(await after(), { words: "ABCDEFGH", offered: [] }, `answers lost from write ${String(write)}`);
     }
   } finally {
@@ -249,3 +240,44 @@ void it("without storage typing goes on, and the module says that letters are no
     assert.equal((await said("one")).kept, false);
     assert.deepEqual(await after(), { words: "start ABCD", offered: [] });
   }));
+
+void it("two tabs: what the first typed unsaved goes to the second, and the rest comes home when the first claims anew", skip, async () => {
+  const roam = await openRoam();
+  try {
+    for (const lost of ["what the page sends", "what Pi Roam answers"] as const) {
+      const { next, type, placed, claimAnew, said, after, saved, words } = await surfaceOf(roam, "start ");
+      const first = await next("one");
+      roam.link.lose(lost);
+      await type("one", "ABCD");
+      await next("two");
+      assert.deepEqual(await after("two"), { words: "start ABCD", offered: [] }, lost);
+      await type("two", "12");
+      await saved("two");
+      // Heard again, Pi Roam tells the first page that it has the surface no more; it sent its letters once more, or tries to.
+      await type("one", "EF");
+      roam.link.breakOff();
+      await placed("one", false);
+      await roam.browser.wait('line("one", "line-0").value.includes("12")');
+      await type("one", "GH");
+      await hears(roam, "one");
+      const { offered, unsaved } = await said("one");
+      assert.deepEqual([offered, unsaved], [[], true], "its letters wait, and none is given up");
+      assert.equal(await words(), "start ABCD12");
+      assert.notEqual(await claimAnew("one"), first);
+      const home = await after("one");
+      assert.deepEqual(home, { words: "start ABCDEF12GH", offered: [] }, lost);
+      // And back again: the second tab types once more, and what it can't save waits for its own next claim.
+      await placed("two", false);
+      await roam.browser.wait('line("two", "line-0").value.endsWith("GH")');
+      await type("two", "3");
+      await hears(roam, "two");
+      await claimAnew("two");
+      assert.deepEqual(await after("two"), { words: "start ABCDEF12GH3", offered: [] }, lost);
+    }
+    assert.deepEqual([roam.browser.errors, roam.server.errors], [[], []]);
+  } finally {
+    await roam.close();
+  }
+});
+/** Waits until the module says that another page has the surface. */
+const hears = (roam: Roam, tab: string) => roam.browser.wait(`tabs[${JSON.stringify(tab)}].document.querySelector("[data-said]").textContent.includes('"elsewhere":true')`);

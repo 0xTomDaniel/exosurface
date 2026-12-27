@@ -43,12 +43,12 @@ class Page {
       const depth = line.search(/\S/) / 2, [ref = '', kind] = line.trim().split(' ');
       above.length = depth;
       this.at.order.push(ref);
-      this.at.blocks[ref] = {...block(ref, kind), parent: above.at(-1) ?? null, keep: null, priority: null, author: ann, changedBy: ann, at: 0, changedBefore: null, moves: []};
+      this.at.blocks[ref] = {...block(ref, kind), parent: above.at(-1) ?? null, keep: null, priority: null, author: ann, changedBy: ann, at: 0, changedBefore: null, moves: [], typed: 0, other: 0};
       above.push(ref);
     }
   }
   get surface() {
-    const read = readSurface({head: {format: 1, revision: this.revision}, order: this.at.order, blocks: Object.values(this.at.blocks)});
+    const read = readSurface({head: {format: 1, revision: this.revision, other: 0, ordered: 0}, order: this.at.order, blocks: Object.values(this.at.blocks)});
     assert.ok(read.ok, read.ok ? '' : read.reason);
     return read.surface;
   }
@@ -58,7 +58,7 @@ class Page {
     const act = called(`${author.kind} ${authorId(author)}`) ?? (author.kind === 'person' ? called('exo s1') : undefined) ?? null;
     this.asked = [];
     const {surface} = this, before = structuredClone(surface);
-    const outcome = apply(surface, {id: `op${String(this.revision + 1)}`, author, time: '2026-12-26T18:00:00.000Z', seen, edits},
+    const outcome = apply(surface, {id: `op${String(this.revision + 1)}`, author, time: '2026-12-26T18:00:00.000Z', seen, edits, ...author.kind === 'exo' ? {round: 12} : {}},
       {before: null, used: ref => Object.hasOwn(this.at.removed, ref), act, later: act === null ? [] : this.acts.filter(({revision}) => revision > act.revision)}, (ref, slot) => { this.asked.push(ref); return slot === '' ? this.words.get(ref) ?? '' : ''; });
     assert.deepEqual(surface, before, 'the surface it is given is never changed');
     if (!outcome.ok) return outcome;
@@ -68,6 +68,7 @@ class Page {
     if (save.order !== null) this.at.order = save.order;
     for (const row of save.removed) { this.at.removed[row.ref] = saved(row); Reflect.deleteProperty(this.at.blocks, row.ref); }
     for (const ref of save.back) Reflect.deleteProperty(this.at.removed, ref);
+    for (const {ref, slot, text} of save.words) if (slot === '') this.words.set(ref, text);
     for (const row of save.blocks) this.at.blocks[row.ref] = saved(row);
     this.acts.push(saved(save.operation));
     return {...outcome, save};
@@ -79,7 +80,7 @@ class Page {
     return this.revision;
   }
   type(author: Author, ref: string, words: string): void {
-    const outcome = typed(this.revision, this.at.blocks[ref], author, {ref, slot: ''});
+    const outcome = typed({revision: this.revision, other: 0, ordered: 0}, this.at.blocks[ref], author, {ref, slot: ''});
     assert.ok(outcome.ok);
     this.revision = outcome.head.revision;
     this.at.blocks[ref] = saved(outcome.block);
@@ -105,12 +106,13 @@ class Page {
   }
 }
 const remove = (ref: string): Edit => ({do: 'remove', ref});
-const insert = (ref: string, kind: string, before: string | null, parent: string | null = null): Edit => {
-  return {do: 'insert', block: block(ref, kind), parent, before};
+const insert = (ref: string, kind: string, before: string | null, parent: string | null = null, title = ''): Edit => {
+  const {slots, ...body} = block(ref, kind);
+  return {do: 'insert', block: {...body, text: slots.length > 0}, words: slots.length > 0 ? {'': title} : {}, parent, before} as Edit;
 };
 /** What the screen sends to put `ref` beside `target`, at its right edge. */
-const beside = (ref: string, target: string, name: string): Edit[] => [
-  insert(name, 'columns', target), insert(`${name}1`, 'stack', null, name), insert(`${name}2`, 'stack', null, name),
+const beside = (ref: string, target: string, name: string, title = ''): Edit[] => [
+  insert(name, 'columns', target), insert(`${name}1`, 'stack', null, name, title), insert(`${name}2`, 'stack', null, name),
   move(target, null, `${name}1`), move(ref, null, `${name}2`),
 ];
 const move = (ref: string, before: string | null, parent: string | null = null): Edit => ({do: 'move', ref, parent, before});
@@ -417,16 +419,16 @@ void test('rule: a block an undo brings back is as it was, its moves too, so a m
   const page = new Page('a\nb\nc');
   const seen = page.revision;
   page.act(bob, move('c', 'a'));
-  page.act(ann, {do: 'keep', ref: 'c', keep: 'words'}, {do: 'keep', ref: 'c', keep: null}, {do: 'value', ref: 'c', field: 'tone', value: 'calm'});
+  page.act(ann, {do: 'keep', ref: 'c', keep: 'words'}, {do: 'keep', ref: 'c', keep: null}, {do: 'value', ref: 'c', field: 'as', value: 'caption'});
   const was = structuredClone(page.at.blocks['c']);
   page.undo(ann, page.act(ann, remove('c')));
-  assert.deepEqual(page.at.blocks['c'], was);
+  assert.deepEqual(page.at.blocks['c'], {...was, typed: page.revision, other: page.revision}, "only its return is new");
   page.refused('moved', ann, [move('c', null)], seen);
 });
 
 void test('rule: until values, words and Keep can go back too, undo of an act that also changed them is refused whole', () => {
   const page = new Page('a\nb');
-  const act = page.act(ann, move('b', 'a'), {do: 'value', ref: 'b', field: 'tone', value: 'calm'});
+  const act = page.act(ann, move('b', 'a'), {do: 'value', ref: 'b', field: 'as', value: 'caption'});
   assert.match(page.refused('invalid', ann, [page.undoing(act)]), /cannot be undone yet/);
   page.refused('gone', ann, [{do: 'undo', operation: 'never'}]);
 });
@@ -462,7 +464,7 @@ void test('rule: moving a section and undoing it asks for the words of none of i
 void test('rule: the saved form only gains fields: the rows of an earlier day are still written whole, still read, and still undone', () => {
   const page = new Page('x\na\nk columns\n  k1 stack\n    b\n  k2 stack\n    c\nd');
   page.words.set('c', 'Socks');
-  page.act(ann, {do: 'keep', ref: 'd', keep: 'words'}, {do: 'value', ref: 'a', field: 'tone', value: 'calm'}, {do: 'text', ref: 'a', old: 'x', new: 'y'});
+  page.act(ann, {do: 'keep', ref: 'd', keep: 'words'}, {do: 'value', ref: 'a', field: 'as', value: 'caption'}, {do: 'text', ref: 'a', old: 'x', new: 'y'});
   page.act(exo, move('x', null));
   page.type(bob, 'b', 'Shoes');
   page.act(ann, remove('c'));
@@ -520,11 +522,11 @@ void test('rule: any run of moves, inserts, removals and undos leaves one whole 
       if (order.length === 0) break;
       const ref = pick(order), parent = pick([null, null, ...order]), before = pick([null, ...order.filter(one => blocks[one]?.parent === parent)]);
       const name = `n${String(turn)}`;
-      page.words.set(`${name}1`, pick(['', '', 'Title']));
+      const title = pick(['', '', 'Title']);
       const edits = pick<() => Edit[]>([
         () => [move(ref, before, parent)], () => [move(ref, before, parent)], () => [remove(ref)],
         () => [insert(name, pick(['line', 'h2', 'bullet']), before, parent)],
-        () => [insert(name, 'columns', before, parent), insert(`${name}1`, 'stack', null, name), insert(`${name}2`, 'stack', null, name), move(ref, null, `${name}1`), move(pick(order), null, `${name}2`)],
+        () => [insert(name, 'columns', before, parent), insert(`${name}1`, 'stack', null, name, title), insert(`${name}2`, 'stack', null, name), move(ref, null, `${name}1`), move(pick(order), null, `${name}2`)],
         () => page.acts.length === 0 ? [] : [page.undoing(pick(page.acts).revision)],
       ])();
       page.try(who, edits, pick([0, page.revision]));
@@ -550,8 +552,8 @@ void test('rule: any run of moves, inserts, removals and undos leaves one whole 
       if (order.length === 0) break;
       const parent = pick([null, null, ...order]), before = pick([null, ...order.filter(one => blocks[one]?.parent === parent)]);
       const name = `n${String(turn)}`;
-      alone.words.set(`${name}1`, pick(['', '', 'Title']));
-      alone.try(ann, pick<() => Edit[]>([() => [move(pick(order), before, parent)], () => [remove(pick(order))], () => [insert(name, 'bullet', before, parent)], () => beside(pick(order), pick(order), name)])());
+      const title = pick(['', '', 'Title']);
+      alone.try(ann, pick<() => Edit[]>([() => [move(pick(order), before, parent)], () => [remove(pick(order))], () => [insert(name, 'bullet', before, parent)], () => beside(pick(order), pick(order), name, title)])());
     }
     for (const {revision} of [...alone.acts].reverse()) alone.undo(ann, revision);
     assert.equal(alone.shown, began, `seed ${String(seed)}`);

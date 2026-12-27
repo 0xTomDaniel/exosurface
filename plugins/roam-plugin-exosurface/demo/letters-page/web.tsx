@@ -6,6 +6,7 @@ import { useCollabText, useHeld, type WorkspaceViewProps, workspaceView } from "
 import { useEffect, useRef, useState } from "react";
 import { SurfaceDocument, SurfaceWords, Words } from "../../document-contract.ts";
 import { KeptLetters, useKeptText, useLetters } from "../../editor/kept-text.tsx";
+import { OwnPage, type OwnPlace } from "../../own-page.tsx";
 import { LettersView, lettersPlugin, type Told } from "./plugin.ts";
 
 const told = JSON.parse(window.name) as Told;
@@ -18,6 +19,10 @@ export default defineFacet((_host, self) => {
 
 function Screen({ workspace }: WorkspaceViewProps) {
   const session = sessionOf(workspace);
+  return <OwnPage session={session}>{(place) => <Lines session={session} {...place} />}</OwnPage>;
+}
+type Session = ReturnType<typeof sessionOf>;
+function Lines({ session, page, open, lost, claim }: OwnPlace & { readonly session: Session }) {
   const hold = useHeld(SurfaceDocument, { session }, []);
   const [refs, setRefs] = useState<readonly string[]>([]);
   const held = hold.kind === "ready" ? hold.held : undefined;
@@ -29,9 +34,11 @@ function Screen({ workspace }: WorkspaceViewProps) {
     // Once more when the demo broke the connection in that moment.
     read().catch(read).catch(reportError);
   }, [held]);
-  if (!told.module) return refs.map((ref) => <Straight key={ref} session={session} place={ref} />);
+  const place = <button data-place={JSON.stringify({ page, open })} onClick={claim}>Use it here</button>;
+  if (!told.module) return <>{place}{open !== null && refs.map((ref) => <Straight key={`${page} ${ref}`} session={session} page={page} place={ref} />)}</>;
   return (
-    <KeptLetters session={session} page={told.page} older={told.older}>
+    <KeptLetters session={session} page={page} older={lost}>
+      {place}
       <Said />
       {refs.map((ref) => <Kept key={ref} place={ref} />)}
     </KeptLetters>
@@ -40,16 +47,16 @@ function Screen({ workspace }: WorkspaceViewProps) {
 
 /** What the module tells, for the demo to read. */
 function Said() {
-  const { unsaved, kept, offered } = useLetters();
-  return <output data-said>{JSON.stringify({ unsaved, kept, offered })}</output>;
+  const { unsaved, kept, offered, elsewhere } = useLetters();
+  return <output data-said>{JSON.stringify({ unsaved, kept, offered, elsewhere })}</output>;
 }
 function Kept({ place }: { readonly place: string }) {
   const text = useKeptText(place);
   return text.kind === "open" ? <Field place={place} typing={text.session} edit={text.edit} /> : <output>{`${place} ${text.kind} ${text.kind === "failed" ? String(text.error) : ""}`}</output>;
 }
 
-function Straight({ session, place }: { readonly session: ReturnType<typeof sessionOf>; readonly place: string }) {
-  const hold = useHeld(SurfaceWords, { session, ref: place, slot: "" }, []);
+function Straight({ session, page, place }: { readonly session: Session; readonly page: string; readonly place: string }) {
+  const hold = useHeld(SurfaceWords, { session, ref: place, slot: "", page }, []);
   const words = hold.kind === "ready" ? hold.held.plain : undefined;
   const text = useCollabText(Words, words, words);
   if (text.kind !== "open") return null;

@@ -7,6 +7,7 @@ import { AgentConversation } from "@earendil-works/pi-roam/v1/sessions";
 import { SurfaceToolsKind } from "../contract.ts";
 import { SurfaceTextsKind, SurfaceWords } from "../document-contract.ts";
 import { nameOf } from "../surface-text.ts";
+import { insert, plain } from "./every-kind.ts";
 import { clientOf, newSurface, personAt, startServer } from "./support.ts";
 
 let server: TestServer;
@@ -26,7 +27,7 @@ for (const role of ROLES)
     const ann = await personAt(server, "Ann");
     const who = role === "owner" ? await owner(server, context) : await person(server, { name: role, in: [pi], role }, context);
     const surface = await newSurface(server, ann);
-    assert.ok((await (await clientOf(server, ann, surface)).act({ do: "insert", ref: "b1", type: "text", value: { as: "plain" }, words: { "": "private" }, parent: null, before: null })).ok);
+    assert.ok((await (await clientOf(server, ann, surface)).act(insert("b1", plain, { "": "private" }))).ok);
     const host = await server.client(who, context);
     const { name, contract } = SurfaceTextsKind;
     const thing = nameOf({ session: surface, ref: "b1", slot: "" }) as never;
@@ -54,12 +55,12 @@ for (const [name, shared] of [["unshared", false], ["shared", true]] as const)
     const { pi } = await thingsStore(server.host, context);
     const ann = await personAt(server, "Ann");
     const surface = await newSurface(server, ann, { shared });
-    assert.ok((await (await clientOf(server, ann, surface)).act({ do: "insert", ref: "b1", type: "text", value: { as: "plain" }, words: { "": "private" }, parent: null, before: null })).ok);
+    assert.ok((await (await clientOf(server, ann, surface)).act(insert("b1", plain, { "": "private" }))).ok);
     const outcome = async (use: () => Promise<unknown>) => use().then(() => "read", (error: unknown) => (String(error).includes("no access") ? "no access" : String(error)));
     const both = async (who: PiRoamPrincipal) => {
       const host = await server.client(who, context);
       return [
-        await outcome(async () => (await host.get(SurfaceWords, { session: surface, ref: "b1", slot: "" }, context)).wordsOpen({}, context)),
+        await outcome(async () => (await host.get(SurfaceWords, { session: surface, ref: "b1", slot: "", page: "a page" }, context)).wordsOpen({}, context)),
         await outcome(async () => (await host.get(AgentConversation, { session: surface, conversation: "1" as never }, context)).view?.value),
       ];
     };

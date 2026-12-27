@@ -1,5 +1,6 @@
 // A field in a browser on a real Pi Roam server, for demo/letters and its test: tabs that share one device's storage, a
 // second person, and a connection between page and server that can lose what goes either way.
+import { randomUUID } from "node:crypto";
 import { cp, mkdir, mkdtemp, realpath, rm, writeFile } from "node:fs/promises";
 import { type AddressInfo, connect, createServer, type Socket } from "node:net";
 import { tmpdir } from "node:os";
@@ -23,7 +24,7 @@ async function pagePlugin() {
   // Under a folder of its own: at the top, plugin.ts must name the page's plugin.
   const copied = join(at, "copied");
   await mkdir(join(copied, "demo"), { recursive: true });
-  for (const part of ["editor", "demo/letters-page", "plugin.ts", "messages.ts", "document-contract.ts"])
+  for (const part of ["editor", "demo/letters-page", "plugin.ts", "messages.ts", "contract.ts", "exo-form.ts", "document-contract.ts", "own-page.tsx"])
     await cp(join(PACKAGE, part), join(copied, part), { recursive: true });
   // Pi Roam's builder takes no package from outside the plugin.
   const state = await realpath(join(PACKAGE, "node_modules/@codemirror/state"));
@@ -118,15 +119,16 @@ window.timeIn = async (tab, ref, words) => {
   }
   return took;
 };
-window.atWrite = (page, count, tab) => new Promise((done) => {
+window.recordOf = (page) => Object.keys(localStorage).find((key) => key.endsWith("|" + page));
+window.atNewWrite = (count, tab) => new Promise((done) => {
+  const before = Object.keys(localStorage);
   addEventListener("storage", function wrote({ key, newValue }) {
-    if (!key?.endsWith(page) || newValue === null || --count > 0) return;
+    if (!key?.includes("|") || before.includes(key) || newValue === null || --count > 0) return;
     removeEventListener("storage", wrote);
     if (tab !== undefined) tabs[tab].close();
     done(null);
   });
-});
-window.recordOf = (page) => Object.keys(localStorage).find((key) => key.endsWith(page));`;
+});`;
 
 export type Roam = Awaited<ReturnType<typeof openRoam>>;
 /** Starts Pi Roam with the real plugin and the demo's page, a browser signed in as Ann, and Ben beside her. */
@@ -170,11 +172,19 @@ export async function openRoam() {
       const session = await newSurface(server, ben);
       const [hers, his] = [await clientOf(server, ann, session), await clientOf(server, ben, session)];
       const refs = Array.from({ length: lines }, (_, n) => `line-${String(n)}`);
-      const made = await his.act(...refs.map((ref) => ({ do: "insert" as const, ref, type: "text", value: { as: "plain" }, words: { "": words }, parent: null, before: null })));
+      const made = await his.act(...refs.map((ref) => ({ do: "insert" as const, block: { ref, type: "text", text: true, value: { as: "plain" } }, words: { "": words }, parent: null, before: null })));
       if (!made.ok) throw new Error(made.say);
       const path = targetPath([pi, session], { kind: "workspace", workspace: session }, { kind: "view", view: LettersView });
       const drawn = (tab: string) =>
         wait("the fields", () => browser.wait(`${JSON.stringify(refs)}.every((ref) => tabs[${JSON.stringify(tab)}].document.readyState === "complete" && line(${JSON.stringify(tab)}, ref))`));
+      /** The place of the tab's page, once it is answered and not `before`'s any more. */
+      const placed = (tab: string, open: boolean, before = "") => {
+        const place = `JSON.parse(tabs[${JSON.stringify(tab)}].document.querySelector("[data-place]")?.dataset.place ?? "{}")`;
+        return wait("the page's claim", async () => {
+          await browser.wait(`((place) => place.open === ${String(open)} && place.page !== ${JSON.stringify(before)})(${place})`);
+          return browser.evaluate<string>(`${place}.page`);
+        });
+      };
       return {
         session, refs, ann: hers, ben: his,
         /** The words as the server has them, read by Ben. */
@@ -186,24 +196,32 @@ export async function openRoam() {
             text.release();
           }
         },
-        /** Opens the surface in a tab of its own, in place of the one of that name. Each page's id is new, or the browser takes an open tab. */
-        open: async (tab: string, told: Told, wholly = true) => {
+        /** Opens the surface in a tab of its own, in place of the one of that name; `wholly`: until it shows the lines. */
+        open: async (tab: string, module: boolean, wholly = true) => {
+          const told: Told = { module, tab: randomUUID() };
           const opened = await browser.evaluate<boolean>(
             `(() => { tabs[${JSON.stringify(tab)}]?.close(); const one = window.open(${JSON.stringify(path)}, ${JSON.stringify(JSON.stringify(told))}, "popup,width=900,height=700"); tabs[${JSON.stringify(tab)}] = one; return one !== null; })()`,
           );
           if (!opened) throw new Error("the browser opened no tab");
           if (wholly) await drawn(tab);
         },
-        /** What the next document in the tab is told, after a reload. */
-        tell: (tab: string, told: Told) => browser.evaluate(`void (tabs[${JSON.stringify(tab)}].name = ${JSON.stringify(JSON.stringify(told))})`),
+        placed,
+        /** The tab takes the surface back; answers its new page's id. */
+        claimAnew: async (tab: string) => {
+          const before = await placed(tab, false);
+          await browser.evaluate(`tabs[${JSON.stringify(tab)}].document.querySelector("[data-place]").click()`);
+          const page = await placed(tab, true, before);
+          await drawn(tab);
+          return page;
+        },
         drawn,
         /** Waits for the next document of a tab that reloads. */
         reloaded: async (tab: string) => {
           await wait("the reload", () => browser.wait(`!tabs[${JSON.stringify(tab)}].left`));
           await drawn(tab);
         },
-        /** Starts to wait for the page's `count`th write to the device; `then` closes its tab in that moment. */
-        atWrite: (page: string, count: number, then?: { readonly close: string }) => run<null>("atWrite", page, count, then?.close),
+        /** Starts to wait for the `count`th write to the device of a page that has no record yet; `then` closes its tab in that moment. */
+        atNewWrite: (count: number, then?: { readonly close: string }) => run<null>("atNewWrite", count, then?.close),
         /** Puts what `change` makes of a page's record on the device in its place. */
         changeRecord: async (page: string, change: (kept: Kept) => Kept) => {
           const stored = JSON.parse(await browser.evaluate<string>(`localStorage.getItem(recordOf(${JSON.stringify(page)}))`)) as { value: Kept };

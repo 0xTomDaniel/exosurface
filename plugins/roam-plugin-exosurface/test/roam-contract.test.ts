@@ -8,6 +8,7 @@ import { it } from "node:test";
 import { BACKGROUND_CONTEXT as context, defineFacet, editor, plugin, viewer } from "@earendil-works/pi-roam/v1";
 import { documentSource, type TextStoreHandle, thingServer } from "@earendil-works/pi-roam/v1/server";
 import { kindServer } from "@earendil-works/pi-roam/v1/testing";
+import { runStep } from "../surface-text.ts";
 
 const probe = plugin("exosurface.contract-probe");
 const Line = probe.text("line");
@@ -106,8 +107,72 @@ void it("a source is told its thing and store alone; any name passes for a thing
       fail = false;
       assert.deepEqual(await during(write({ old: "2", new: "two" })), [...JOINED, "words"], "a step whose save failed is not taken for one that was saved");
       assert.equal((await read()).text, "one two");
+      const set = (whole: string) => () =>
+        Text.writing(name, "", caller, ctx, async (text) => {
+          await text.replace([], ctx);
+          return text.setText(whole, ctx);
+        });
+      // By now the ids are due a fold: this write takes it.
+      await during(set("two"));
+      assert.deepEqual([await during(set("three")), await during(set("three")), (await read()).text], [[...JOINED, "words"], [...JOINED, "empty"], "three"], "a whole text is one step, also when it is there already");
     }, context, { principal: ann });
     assert.deepEqual([[...new Set(told.map(String))], [...new Set(things)]], [["store,thing"], [name]]);
+  } finally {
+    await kind.close();
+  }
+});
+
+void it("what a step did is read from what it left in the log: it wrote words exactly when the text changed, also when a checkpoint took its row", async () => {
+  const steps: string[] = [];
+  const Text = probe.textServer(Kind, Line, {
+    source: ({ store }) => {
+      const change: TextStoreHandle["change"] = (fn, ctx) =>
+        store.change((log, snapshot) => {
+          const { result, isNew, edited, wrote } = runStep(fn, log, snapshot);
+          steps.push(isNew ? "start" : wrote ? "words" : edited ? "edit" : "other");
+          if (wrote && !isNew && log.rows.length === 0) steps.push("(its row is gone)");
+          return result as ReturnType<typeof fn>;
+        }, ctx);
+      return documentSource({ log: store.log, change });
+    },
+  });
+  const server = defineFacet((host) => { thingServer(host, Kind, { texts: [Text], implement: ({ thing, caller, self }) => Text.at(self, thing, caller).members }); });
+  const kind = await kindServer({ name: probe.name, root: fileURLToPath(new URL("./page/", import.meta.url)), server }, Kind, context);
+  try {
+    const ann = await kind.person("Ann");
+    const thing = await kind.thingIn(kind.pi);
+    await kind.holding(ann, kind.pi, thing, async ({ lineOpen, lineEdit, lineSelect }, ctx) => {
+      assert.ok(lineOpen !== undefined && lineEdit !== undefined && lineSelect !== undefined);
+      const read = () => Text.writing(thing, "", { kind: "person", person: ann.person }, ctx, (text) => text.read(ctx)).then(({ text }) => text);
+      /** The steps of `use`, checked against the text before and after. */
+      const during = async (use: () => Promise<unknown>) => {
+        const [before, from] = [await read(), steps.length];
+        await use();
+        const did = steps.slice(from);
+        assert.equal(did.includes("words") || did.includes("start"), (await read()) !== before, did.join());
+        return did;
+      };
+      assert.deepEqual(await during(() => Text.start(thing, "one two", ctx)), ["start"]);
+      const opening = Promise.withResolvers<Awaited<ReturnType<typeof lineOpen>>>();
+      assert.deepEqual(await during(async () => { opening.resolve(await lineOpen({}, ctx)); }), ["other"], "opening");
+      const { client, snapshot: { lineage } } = await opening.promise;
+      const bunch = `${client.toString(36)}.0`;
+      let seq = 0;
+      const edit = (...mutations: unknown[]) => lineEdit({ lineage, client, seq: ++seq, mutations: mutations as never[] }, ctx);
+      const LONG = "long ".repeat(14_000);
+      assert.deepEqual(await during(() => edit([2, null, 0, bunch, 0, "abc "])), ["words"]);
+      assert.deepEqual(await during(() => { seq--; return edit([2, null, 0, bunch, 0, "abc "]); }), ["other"], "the same batch again");
+      assert.deepEqual(await during(() => edit([4, bunch, 1, bunch, 2, 2])), ["words"], "a delete");
+      assert.deepEqual(await during(() => edit([1, bunch, 2, "x"])), ["edit"], "a batch whose one change is dropped");
+      assert.deepEqual(await during(() => edit([1, bunch, 3, LONG])), ["words", "(its row is gone)"]);
+      // Letters of 300 separate inserts come and go: more ids are gone than there, so Pi Roam folds them, a checkpoint too.
+      const pieces = Array.from({ length: 300 }, (_, n) => `${client.toString(36)}.${(n + 1).toString(36)}`);
+      assert.deepEqual(await during(() => edit(...pieces.map((piece) => [2, null, 0, piece, 0, "y"]))), ["words"]);
+      assert.deepEqual(await during(() => edit(...pieces.map((piece) => [4, piece, 0, piece, 0, 1]))), ["words", "other"], "a delete and the fold after it");
+      const again = await lineOpen({}, ctx);
+      assert.deepEqual(await during(() => lineSelect({ lineage: again.snapshot.lineage, client: again.client, selection: null }, ctx)), ["other"], "leaving");
+      assert.equal(await read(), `a ${LONG}one two`);
+    });
   } finally {
     await kind.close();
   }

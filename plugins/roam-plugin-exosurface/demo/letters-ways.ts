@@ -1,5 +1,4 @@
 // The ways a person leaves with letters not saved, and what is there when they come back: for demo/letters and its test.
-import { randomUUID } from "node:crypto";
 import type { Roam } from "./letters-roam.ts";
 
 /** 40 letters, each once, and none of them in the words before. */
@@ -34,15 +33,12 @@ export function counted(text: string, typed: string, offered = "") {
 /** Types 40 letters, leaves in the turn of the last one, and comes back. */
 export async function comesBack(roam: Roam, module: boolean, way: Way) {
   const surface = await roam.surface(BEFORE);
-  const [first, second] = [randomUUID(), randomUUID()];
-  await surface.open("one", { module, page: first, older: [] });
+  await surface.open("one", module);
   if (way.link !== "well") roam.link.lose(way.link === "silent" ? "what the page sends" : "what Pi Roam answers");
-  const back = { module, page: second, older: [first] };
-  await surface.tell("one", back);
   await surface.type("one", TYPED, { then: way.how });
   if (way.meanwhile === "ids made anew") await surface.makeIdsAnew();
   if (way.meanwhile === "client forgotten") await surface.forgetClients();
-  if (way.how === "close") await surface.open("one", back);
+  if (way.how === "close") await surface.open("one", module);
   else await surface.reloaded("one");
   await surface.saved("one");
   const [text, { offered = [] }] = [await surface.words(), await surface.said("one")];
