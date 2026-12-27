@@ -257,8 +257,8 @@ async function pressable(viewport: Viewport, does: (page: { readonly surface: Su
     await surface.putCaret("last");
     const all = await browser.evaluate<readonly Point[]>(POINTS);
     assert.ok(all.length > 500);
-    // A tap takes longer: some of those beside the words. One near a control is the control's: so the browser takes it.
-    const points = viewport.phone ? all.filter(({ hit, control }) => !hit.startsWith("txt") && !control).filter((_, n) => n % 9 === 0) : all;
+    // A tap takes longer: some of those beside the words. One near a control is the control's: so the browser takes it. On a phone every line has some at both ends.
+    const points = viewport.phone ? all.filter(({ hit, control }) => !hit.startsWith("txt") && !control).filter((_, n) => n % 4 === 0) : all;
     assert.ok(points.length > 10);
     let last = { x: 0, y: 0, at: 0 };
     /** Whether the cursor is in a line after a press at this point, with none in any before it. */

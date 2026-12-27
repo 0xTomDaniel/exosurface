@@ -16,7 +16,7 @@ type Focus = NonNullable<AppProps["focus"]>;
 const HOME = ["session"] as const;
 const MAKING = ["place", "unopened"] as const;
 const SURFACES = ["surfaces", "homeWorking", "failed"] as const;
-const NAMES = ["surfaces"] as const;
+const INFO = ["info"] as const;
 const TICKS_ONLY = [] as const;
 const IS = ["is"] as const;
 const APP = ["app"] as const;
@@ -213,19 +213,18 @@ function Problem({ text, again }: { readonly text: string; readonly again?: () =
 function SurfaceInView({ session, parent, focus }: { readonly session: SessionId; readonly parent: WorkspaceId; readonly focus: Focus }): ReactNode {
   const { t } = useMessages(messages);
   const surface = useHeld(IsSurface, { session, parent }, IS);
-  const list = useHeld(MySurfaces, {}, NAMES);
-  const workspace = useWorkspace(session, TICKS_ONLY);
+  const workspace = useWorkspace(session, INFO);
   // Access ended, or the surface was archived or removed, while it was in view: Roam has no word for that here.
   if (surface.kind === "unavailable" || workspace.kind === "unavailable") return <Problem text={t("gone")} />;
   if (surface.kind === "loading" || workspace.kind === "loading") return null;
   if (surface.kind === "failed") return <Problem text={surface.error} />;
   if (workspace.kind === "failed") return <Problem text={workspace.error} />;
   if (surface.held.data.is === "other") return <AppCannotShow app={ExoApp} target={focus} />;
-  // The name of its row in the sidebar.
-  const name = surface.held.data.is === "home" ? t("home") : list.kind === "ready" ? list.held.data.surfaces?.find((one) => one.session === session)?.name : undefined;
+  // As in its row in the sidebar, and also of a surface that has none there.
+  const { name } = workspace.held.data.info;
   return (
     <div className={styles["surface"]} data-exo-surface={session}>
-      <SurfaceScreen session={session} name={name ?? ""} />
+      <SurfaceScreen session={session} name={surface.held.data.is === "home" ? t("home") : name} />
     </div>
   );
 }
