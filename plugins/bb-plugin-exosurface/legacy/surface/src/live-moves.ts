@@ -217,7 +217,7 @@ function takingBack(on: Places, act: OperationRow, later: readonly OperationRow[
 }
 
 /** The acts that still count: an act and the undo that took it back leave every place as it was. */
-function standing(later: readonly OperationRow[]): OperationRow[] {
+export function standing(later: readonly OperationRow[]): OperationRow[] {
   const gone = new Set<number>(), here = new Set(later.map(({revision}) => revision));
   // The newest first, so an undo that was itself taken back does not count.
   for (const {revision, undoes} of [...later].reverse()) if (undoes !== null && here.has(undoes) && !gone.has(revision)) gone.add(revision).add(undoes);

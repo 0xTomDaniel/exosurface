@@ -1,5 +1,5 @@
-// What Exo reads by section, asked for as the page turns will ask, through the caller beside the surfaces (beside/): for
-// this package's tests and demo/section.
+// What Exo reads by section and of a change, asked for as the page turns will ask, through the caller beside the surfaces (beside/): for
+// this package's tests, demo/section and demo/changed.
 import assert from "node:assert/strict";
 import { BACKGROUND_CONTEXT as context, type PiRoamPrincipal, type SessionId } from "@earendil-works/pi-roam/v1";
 import { thingsStore } from "@earendil-works/pi-roam/v1/testing";
@@ -8,14 +8,15 @@ import type { Surfaces } from "../surfaces.ts";
 import { Beside } from "./beside/contract.ts";
 import type { personAt, Server } from "./support.ts";
 
-type Told<K extends "context" | "section" | "search"> = Awaited<ReturnType<Surfaces<never>[K]>>;
+type Told<K extends "context" | "section" | "search" | "changed"> = Awaited<ReturnType<Surfaces<never>[K]>>;
 export type Looks = Awaited<ReturnType<typeof looksOf>>;
-/** The three reads of `session`'s surface for `who`. */
+/** Those reads of `session`'s surface for `who`. */
 export async function looksOf(server: Pick<Server, "client">, who: PiRoamPrincipal, session: SessionId) {
-  const { look } = await (await server.client(who, context)).get(Beside, { session }, context);
+  const { look, changed } = await (await server.client(who, context)).get(Beside, { session }, context);
   return {
     context: async (ref?: string) => (await look({ how: "context", ...(ref === undefined ? {} : { ref }) }, context)) as Told<"context">,
     section: async (ref: string | null) => (await look({ how: "section", ref }, context)) as Told<"section">,
+    changed: async (...blocks: { ref: string; since: number }[]) => (await changed({ blocks }, context)) as Told<"changed">,
     search: async (words: string) => (await look({ how: "search", words }, context)) as Told<"search">,
   };
 }
