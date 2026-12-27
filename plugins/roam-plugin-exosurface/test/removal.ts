@@ -60,6 +60,27 @@ export async function filled(server: Pick<TestServer, "client" | "dataDir" | "ho
   return { mine, typist: await (await mine.text("line")).typist() };
 }
 
+/** Has `who` open the surface on a new page while Exo, who has it open, writes a line and ends a turn with words: each call says how the three ended. */
+export async function comers(server: Pick<Server, "client">, who: Awaited<ReturnType<typeof personAt>>, session: SessionId) {
+  const exo = await clientOf(server, exoOf(session), session);
+  const acts = await (await server.client(exoOf(session), context)).get(SurfaceActs, { session }, context);
+  const told = (call: Promise<unknown>) => call.then(() => "taken", (error: unknown) => `refused: ${(error as Error).message}`);
+  const write = async (id: string) => {
+    const outcome = await exo.operate(id, insert(id, plain, { "": "late words" }));
+    if (!outcome.ok) throw new Error(outcome.say);
+  };
+  let round = 1;
+  return async () => {
+    const id = `late-${String(++round)}`;
+    const [opened, wrote, ended] = await Promise.all([
+      told(clientOf(server, who, session, context, id)),
+      told(write(id)),
+      told(acts.ended({ round, causes: ["press"], text: "late words beside it" }, context)),
+    ]);
+    return { opened, wrote, ended };
+  };
+}
+
 /** Deletes the session for good. Pi Roam clears what is left of it afterwards, by itself. */
 export async function removeSession(server: Pick<Server, "host">, session: SessionId): Promise<void> {
   const things = await thingsStore(server.host, context);

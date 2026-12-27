@@ -6,8 +6,8 @@
     "acceptance-edit-alone": {
       "status": "built",
       "pr": 443,
-      "record": "20261227T184904Z-35433b1d",
-      "commit": "b5a1a70b6ad68fbbbdc5372d82c1eaaa954ddffa",
+      "record": "20261227T192517Z-62c04e15",
+      "commit": "1d99a4bab16316588deb9f7272278e46be94fad8",
       "tests": [
         "plugins/roam-plugin-exosurface/test/together.test.ts"
       ]
@@ -15,8 +15,8 @@
     "acceptance-work-alongside": {
       "status": "built",
       "pr": 443,
-      "record": "20261227T195922Z-1c8da894",
-      "commit": "8467e963802a5039e2e57f34a896fbee2b72be83",
+      "record": "20261227T192517Z-ab651512",
+      "commit": "1d99a4bab16316588deb9f7272278e46be94fad8",
       "tests": [
         "plugins/roam-plugin-exosurface/test/together.test.ts"
       ]
@@ -44,8 +44,8 @@
     "acceptance-finished-change": {
       "status": "built",
       "pr": 443,
-      "record": "20261227T195922Z-6256b74a",
-      "commit": "8467e963802a5039e2e57f34a896fbee2b72be83",
+      "record": "20261227T192518Z-02a83524",
+      "commit": "1d99a4bab16316588deb9f7272278e46be94fad8",
       "tests": [
         "plugins/roam-plugin-exosurface/test/finished-change.test.ts",
         "plugins/roam-plugin-exosurface/test/look.test.ts",
@@ -85,8 +85,8 @@
     "acceptance-press": {
       "status": "built",
       "pr": 475,
-      "record": "20261227T195922Z-ee0da427",
-      "commit": "8467e963802a5039e2e57f34a896fbee2b72be83",
+      "record": "20261227T192518Z-4a3c0cb3",
+      "commit": "1d99a4bab16316588deb9f7272278e46be94fad8",
       "tests": [
         "plugins/roam-plugin-exosurface/test/press.test.ts"
       ]
@@ -132,8 +132,8 @@
     "acceptance-denied": {
       "status": "built",
       "pr": 475,
-      "record": "20261227T195924Z-1eb61e0c",
-      "commit": "8467e963802a5039e2e57f34a896fbee2b72be83",
+      "record": "20261227T192518Z-95bf8a46",
+      "commit": "1d99a4bab16316588deb9f7272278e46be94fad8",
       "tests": [
         "plugins/roam-plugin-exosurface/test/denied.test.ts",
         "plugins/roam-plugin-exosurface/test/access.test.ts",
