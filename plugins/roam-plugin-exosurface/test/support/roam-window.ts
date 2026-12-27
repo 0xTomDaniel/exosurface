@@ -18,6 +18,7 @@ import { PERSON, PRESS } from "../../demo/estimate.ts";
 import { PLUGIN_FOLDER } from "../../demo/plugin-folder.ts";
 import { type Answer, scriptedModel, wordsOf } from "../../demo/scripted-model.ts";
 import { ExoApp } from "../../home/contract.ts";
+import { type Insert, insert, plain } from "../every-kind.ts";
 import { clientOf, exoOf } from "../support.ts";
 
 /** This package, wherever the folder handed to Pi Roam is. */
@@ -186,10 +187,35 @@ export class RoamWindow {
     await this.#shows(`JSON.stringify(${VALUES}) === ${JSON.stringify(JSON.stringify(values))}`);
   }
 
+  /** What the lines of the surface in view say now, and its ticks and times by their lines' words. */
+  written(): Promise<{ readonly lines: readonly string[]; readonly values: Readonly<Record<string, string | boolean>> }> {
+    return this.browser.evaluate(`({ lines: ${LINES}, values: ${VALUES} })`);
+  }
+
   /** What on the page asks for words or a choice, but for the surface's own lines and their values: a dialog, a message box, a name to fill in. */
   asks(): Promise<readonly string[]> {
     return this.browser.evaluate(`[...document.querySelectorAll("input, textarea, select, [contenteditable]:not([contenteditable=false]), [role=textbox], [role=dialog], dialog[open]")]
       .filter((one) => one.checkVisibility() && one.closest(".sheet .b") === null).map((one) => one.outerHTML.slice(0, 200))`);
+  }
+
+  /** What has the cursor, by its name to a screen reader, and what is in it. */
+  cursor(): Promise<string> {
+    return this.browser.evaluate(`((one) => (one.getAttribute("aria-label") ?? one.nodeName) + (one.isContentEditable ? ', a line that says "' + one.textContent + '"' : ""))(document.activeElement)`);
+  }
+
+  /** Every word on the page in the order it is read, Pi Roam's own and the sidebar's too, and whether the Exo circle shows. */
+  words(): Promise<{ readonly all: readonly string[]; readonly circle: boolean }> {
+    return this.browser.evaluate(`({
+      all: document.body.innerText.split("\\n").map((line) => line.trim()).filter((line) => line !== ""),
+      circle: document.querySelector("${SURFACE} .exo-circle")?.checkVisibility() === true,
+    })`);
+  }
+
+  /** Clicks the tick of the line that says `line`, once it can be set. */
+  async tick(line: string): Promise<void> {
+    const box = `[aria-label=${JSON.stringify(`Done: ${line}`)}]`;
+    await this.#shows(`document.querySelector(${JSON.stringify(box)})?.disabled === false`);
+    await this.browser.click(box);
   }
 
   /** Types `words` letter by letter wherever the cursor is: nothing is clicked first. */
@@ -352,6 +378,25 @@ export async function savedAs(server: TestServer, session: SessionId, ...lines: 
   while (JSON.stringify((await exo.read()).blocks.map(({ words }) => words[""])) !== JSON.stringify(lines)) await sleep(20);
   exo.release();
 }
+
+/** An itinerary, as Exo draws it, what its lines say, and what its ticks and times are. */
+const ITINERARY = [
+  insert("title", { type: "text", text: true, value: { as: "heading", level: 2 } }, { "": "Lisbon" }),
+  insert("museum", { type: "input", text: true, value: { holds: "time", value: "10:00" } }, { "": "Museum" }),
+  insert("tickets", { type: "input", text: true, value: { holds: "check", value: true } }, { "": "Tickets" }),
+  insert("note", plain, { "": "Leave at nine" }),
+];
+export const ITS_LINES = ["Lisbon", "Museum", "Tickets", "Leave at nine"];
+export const ITS_VALUES = { Museum: "10:00", Tickets: true };
+
+/** Puts blocks on `session`'s surface, as its Exo does with its surface tool. */
+export async function put(server: TestServer, session: SessionId, ...blocks: readonly Insert[]): Promise<void> {
+  const exo = await clientOf(server, exoOf(session), session);
+  const told = await exo.act(...blocks);
+  exo.release();
+  if (!told.ok) throw new Error(`the blocks were refused: ${told.say}`);
+}
+export const putItinerary = (server: TestServer, session: SessionId): Promise<void> => put(server, session, ...ITINERARY);
 
 /** Puts one button, `label`, on `session`'s surface, as the session's Exo does with its surface tool. */
 export async function drawButton(server: TestServer, session: SessionId, label: string): Promise<void> {

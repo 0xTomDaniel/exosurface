@@ -11,6 +11,7 @@ import { owner, type PagePerson, person, type TestServer, thingsStore } from "@e
 import { childrenOf, copyStoppingBefore, makeSession, placeAndSession, RoamWindow, savedAs, setOwnRole, setStartApp, type Shown, startRoam, type StoppingCopy } from "../test/support/roam-window.ts";
 import { requireChromium } from "./chromium.ts";
 import { closing, limited, runDemo } from "./limits.ts";
+import { picture } from "./picture.ts";
 
 /** The longest one check waits for the page. */
 const CHECK_MS = 30_000;
@@ -44,16 +45,8 @@ async function says(window: RoamWindow, what: string, ...lines: readonly string[
     await (lines.length === 0 ? window.blank() : window.says(...lines));
     return window.read();
   });
-  console.log(`    written on it: ${lines.length === 0 ? "nothing" : lines.join(" | ")}`);
-}
-
-/** A picture of the window, where QC keeps a demo's proof. */
-async function picture(window: RoamWindow, name: string): Promise<void> {
-  const proof = process.env["QC_SCREENSHOTS"];
-  if (proof === undefined || proof === "") return;
-  const path = join(proof, `${name}.png`);
-  await window.browser.screenshot(path);
-  console.log(`    picture: ${path}`);
+  const { lines: now } = await window.written();
+  console.log(`    written on it: ${now.length === 0 ? "nothing" : now.join(" | ")}`);
 }
 
 interface AtHome {
@@ -155,14 +148,17 @@ async function opensNew(stage: Stage): Promise<void> {
     assert.equal(placeAndSession(now).session, now.session, "it is at its own address");
     return now;
   });
-  await check("it is blank and ready to write on, with no naming prompt or setup step", async () => {
+  await check("it is blank and ready to write on, with no naming prompt, title placeholder or setup step", async () => {
     await window.blank();
-    const asks = await window.browser.evaluate<number>(`[...document.querySelectorAll("input, textarea, select, [role=dialog], dialog[open]")].filter((one) => one.checkVisibility()).length`);
-    assert.equal(asks, 0, "something asks for input");
+    assert.deepEqual(await window.asks(), [], "something asks for input");
     const now = await window.read();
     assert.deepEqual(now.roamScreens, []);
     return now;
   });
+  console.log(`    written on it: ${(await window.written()).lines.join(" | ") || "nothing"}`);
+  console.log(`    the cursor is in: ${await window.cursor()}`);
+  console.log("    message boxes, fields to fill in and dialogs on the page: none");
+  console.log(`    every word on the page: ${(await window.words()).all.join(" | ")}`);
   const made = (await window.read()).session;
   assert.ok(made !== null);
   await picture(window, "new-surface-blank");
@@ -188,7 +184,7 @@ async function opensNew(stage: Stage): Promise<void> {
   });
   assert.deepEqual(window.browser.errors, []);
   assert.deepEqual(server.errors, [], "Pi Roam reported no error");
-  console.log("roam-home#acceptance-new: ok");
+  console.log("roam-home#acceptance-new, shared-page#acceptance-new-page-session, shared-page#acceptance-new-page-here: ok");
 }
 
 const JOURNEYS = { refused, new: opensNew } as const;

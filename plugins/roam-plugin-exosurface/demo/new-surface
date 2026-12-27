@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # New surface, in a real headless Chromium on Pi Roam's offline test server:
 #   demo/new-surface refused   roam-home#acceptance-refused
-#   demo/new-surface new       roam-home#acceptance-new, and a note typed there that stays
+#   demo/new-surface new       roam-home#acceptance-new, shared-page#acceptance-new-page-session and -new-page-here
 # The demo itself is demo/new-surface.ts (in the TypeScript gate). Exit 0 only when every check of it held.
 set -euo pipefail
 demo=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)

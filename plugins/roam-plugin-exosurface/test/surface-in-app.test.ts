@@ -6,11 +6,9 @@ import { after, before, describe, it } from "node:test";
 import { BACKGROUND_CONTEXT as context, type SessionId, type WorkspaceId } from "@earendil-works/pi-roam/v1";
 import { owner, type PagePerson, person, targetPath, type TestServer, type TestThings, thingsStore } from "@earendil-works/pi-roam/v1/testing";
 import { SurfaceView } from "../contract.ts";
-import type { BlockBody } from "../editor/blocks.ts";
-import { type Insert, insert, plain } from "./every-kind.ts";
+import { insert, plain } from "./every-kind.ts";
 import { chooseNamer, namingModel } from "./support/naming.ts";
-import { makeSession, placeAndSession, RoamWindow, savedAs, selected, setModel, setStartApp, startRoam } from "./support/roam-window.ts";
-import { clientOf, exoOf } from "./support.ts";
+import { ITS_LINES, ITS_VALUES, makeSession, placeAndSession, put, putItinerary, RoamWindow, savedAs, selected, setModel, setStartApp, startRoam } from "./support/roam-window.ts";
 
 let server: TestServer;
 let things: TestThings;
@@ -32,22 +30,6 @@ async function newcomer(name: string): Promise<Opened> {
   await window.blank();
   return { who, window, home, place };
 }
-
-/** Puts blocks on a surface, as Exo does with its surface tool. */
-async function put(session: SessionId, ...blocks: readonly Insert[]): Promise<void> {
-  const exo = await clientOf(server, exoOf(session), session);
-  assert.ok((await exo.act(...blocks)).ok);
-  exo.release();
-}
-const heading: BlockBody = { type: "text", text: true, value: { as: "heading", level: 2 } };
-const ITINERARY = [
-  insert("title", heading, { "": "Lisbon" }),
-  insert("museum", { type: "input", text: true, value: { holds: "time", value: "10:00" } }, { "": "Museum" }),
-  insert("tickets", { type: "input", text: true, value: { holds: "check", value: true } }, { "": "Tickets" }),
-  insert("note", plain, { "": "Leave at nine" }),
-];
-const ITS_LINES = ["Lisbon", "Museum", "Tickets", "Leave at nine"];
-const ITS_VALUES = { Museum: "10:00", Tickets: true };
 
 // A suite, so that the time the server and the first page take is not counted as the first test's.
 void describe("the surface in Exo's app", () => {
@@ -88,7 +70,7 @@ void describe("the surface in Exo's app", () => {
 
   void it("roam-home#acceptance-new, shared-page#acceptance-new-page-session: among several surfaces the new one is selected just below Home, blank, and asks for nothing", async () => {
     const { who, window, home, place } = await newcomer("Ben");
-    for (const name of ["Plan", "Notes"]) await put(await makeSession(things, place, name, who), insert("b1", plain, { "": name }));
+    for (const name of ["Plan", "Notes"]) await put(server, await makeSession(things, place, name, who), insert("b1", plain, { "": name }));
     await window.listing("Home", "Notes", "Plan");
     await window.newSurface();
     await window.inViewBut(home);
@@ -103,12 +85,11 @@ void describe("the surface in Exo's app", () => {
   void it("roam-home#acceptance-home: the start address opens Home with its blocks and values, whatever was used last", async () => {
     const { who, window, home, place } = await newcomer("Ada");
     const plan = await makeSession(things, place, "Plan", who);
-    await put(home, ...ITINERARY);
+    await putItinerary(server, home);
     await window.open();
     await window.inView(home);
     await window.holds(ITS_VALUES);
-    await window.browser.wait('document.querySelector(\'.b[data-id="tickets"] .ck\')?.disabled === false');
-    await window.browser.click('.b[data-id="tickets"] .ck');
+    await window.tick("Tickets");
     await window.holds({ Museum: "10:00", Tickets: false });
     await window.choose(plan);
     await window.inView(plan);
@@ -127,7 +108,7 @@ void describe("the surface in Exo's app", () => {
   void it("roam-home#acceptance-switch: Home and another surface each keep their own work, also what was typed right before leaving", async () => {
     const { who, window, home, place } = await newcomer("Nia");
     const plan = await makeSession(things, place, "Plan", who);
-    await put(plan, insert("b1", plain, { "": "Plan it" }));
+    await put(server, plan, insert("b1", plain, { "": "Plan it" }));
     await window.listing("Home", "Plan");
     await window.type("Call the bank");
     await window.choose(plan); // at once: nothing waits for the letters to be shown or saved
@@ -151,7 +132,7 @@ void describe("the surface in Exo's app", () => {
   void it("shared-page#acceptance-page-lasts, -no-chat: an itinerary is whole after New surface and back, with the Exo circle and no chat", async () => {
     const { who, window, home, place } = await newcomer("Zoe");
     const trip = await makeSession(things, place, "Trip", who);
-    await put(trip, ...ITINERARY);
+    await putItinerary(server, trip);
     await window.listing("Home", "Trip");
     await window.choose(trip);
     await window.inView(trip);
@@ -186,7 +167,8 @@ void describe("the surface in Exo's app", () => {
 
   void it("Pi Roam's own view of a session shows the same page in the same look", async () => {
     const { window, home } = await newcomer("Kim");
-    await put(home, ...ITINERARY, insert("go", { type: "button", text: true, value: { action: "go", sends: [], look: "primary" } }, { "": "Book it" }));
+    await putItinerary(server, home);
+    await put(server, home, insert("go", { type: "button", text: true, value: { action: "go", sends: [], look: "primary" } }, { "": "Book it" }));
     const look = async (): Promise<readonly string[]> => {
       await window.browser.wait(`person.pressable("Book it")`);
       return window.browser.evaluate(`(() => {

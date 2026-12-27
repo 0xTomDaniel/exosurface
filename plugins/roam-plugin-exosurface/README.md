@@ -78,7 +78,7 @@ One A2UI and one zod serve the whole page, at the BB plugin's versions: `built/v
 From the repository root, after `just setup`:
 
 - `plugins/roam-plugin-exosurface/demo/home` shows opening Home in a real headless Chromium, step by step.
-- `plugins/roam-plugin-exosurface/demo/navigation list` shows what the sidebar lists, and `demo/navigation saved-work` moving between surfaces, each with its own words.
+- `plugins/roam-plugin-exosurface/demo/navigation list` shows what the sidebar lists, and `demo/navigation saved-work` moving between surfaces, each with its own words and values; `demo/navigation itinerary` shows an itinerary whole after New surface and back, and reopened with no chat.
 - `plugins/roam-plugin-exosurface/demo/new-surface refused` shows Pi Roam refusing a new surface and a half-made one gone on with, and `demo/new-surface new` a new one written on at once.
 - `plugins/roam-plugin-exosurface/demo/naming name` shows a surface named from its first request, and one that keeps New surface when the call fails; `demo/naming rename` shows a person's own name winning. The first message is a comment typed on the page; a direct call stands in for the rename at the title.
 - `plugins/roam-plugin-exosurface/demo/working` shows the mark on a surface left while Exo works there, and gone once Exo is done.
