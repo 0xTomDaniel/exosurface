@@ -5,7 +5,7 @@ import { it } from "node:test";
 import { BACKGROUND_CONTEXT as context } from "@earendil-works/pi-roam/v1";
 import { SessionControl } from "@earendil-works/pi-roam/v1/sessions";
 import { type Estimate, exo, notTheOwner, openEstimate, PRESS } from "../demo/estimate.ts";
-import { follow, inWord, words } from "../demo/follow.ts";
+import { follow, inWord, words } from "../demo/report-follower.ts";
 import { type Answer, wordsOf } from "../demo/scripted-model.ts";
 import { pressBehind } from "./press-behind.ts";
 

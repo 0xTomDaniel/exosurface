@@ -5,7 +5,7 @@ import { it } from "node:test";
 import { BACKGROUND_CONTEXT as context, type SessionId } from "@earendil-works/pi-roam/v1";
 import { SurfaceActs } from "../contract.ts";
 import { notTheOwner, openEstimate, PRESS, startSession } from "../demo/estimate.ts";
-import { follow, inWord } from "../demo/follow.ts";
+import { follow, inWord } from "../demo/report-follower.ts";
 import { scriptedModel } from "../demo/scripted-model.ts";
 import type { ExoOnSurface } from "../editor/exo-on-surface.ts";
 import { insert, plain } from "./every-kind.ts";

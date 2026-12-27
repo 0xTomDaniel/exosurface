@@ -93,7 +93,7 @@ interface Look {
  * In the page, before its first script: what a person finds on it, whatever draws it. A field goes by its label, a button and
  * a line by their words, in shadow roots too.
  */
-const PERSON = `window.person = (() => {
+export const PERSON = `window.person = (() => {
   const inside = (node) => [...(node.shadowRoot?.childNodes ?? []), ...node.childNodes];
   const all = (node = document.body) => inside(node).flatMap((one) => one.nodeType === 1 ? [one, ...all(one)] : []);
   const above = (one) => one.assignedSlot ?? one.parentElement ?? one.getRootNode().host ?? null;

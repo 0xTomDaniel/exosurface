@@ -12,7 +12,7 @@ import assert from "node:assert/strict";
 import type { ExoOnSurface } from "../editor/exo-on-surface.ts";
 import { comment } from "./comment.ts";
 import { actIn, type Estimate, exo, notTheOwner, openEstimate, PRESS, pressLater } from "./estimate.ts";
-import { follow, inWord } from "./follow.ts";
+import { follow, inWord } from "./report-follower.ts";
 import { changesIn, openItinerary } from "./itinerary.ts";
 import { limited, runDemo } from "./limits.ts";
 import { BREAKDOWN, NOTE, openTogether } from "./together.ts";

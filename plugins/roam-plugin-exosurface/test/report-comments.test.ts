@@ -7,7 +7,7 @@ import { BACKGROUND_CONTEXT as context } from "@earendil-works/pi-roam/v1";
 import type { PagePerson } from "@earendil-works/pi-roam/v1/testing";
 import { SurfaceActs } from "../contract.ts";
 import { dataIn, startSession, TOOLS } from "../demo/estimate.ts";
-import { follow, inWord } from "../demo/follow.ts";
+import { follow, inWord } from "../demo/report-follower.ts";
 import { limited } from "../demo/limits.ts";
 import { type Script, scriptedModel, wordsOf } from "../demo/scripted-model.ts";
 import type { ExoOnSurface } from "../editor/exo-on-surface.ts";
