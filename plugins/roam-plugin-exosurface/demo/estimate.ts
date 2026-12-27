@@ -97,7 +97,7 @@ const PERSON = `window.person = (() => {
   const inside = (node) => [...(node.shadowRoot?.childNodes ?? []), ...node.childNodes];
   const all = (node = document.body) => inside(node).flatMap((one) => one.nodeType === 1 ? [one, ...all(one)] : []);
   const above = (one) => one.assignedSlot ?? one.parentElement ?? one.getRootNode().host ?? null;
-  const read = (node) => node.nodeType === 3 ? node.data : ["STYLE", "SCRIPT"].includes(node.nodeName) ? ""
+  const read = (node) => node.nodeType === 3 ? node.data : node.hidden || ["STYLE", "SCRIPT"].includes(node.nodeName) ? ""
     : inside(node).map(read).join("") + (["P", "DIV", "H1", "LI"].includes(node.nodeName) ? "\\n" : "");
   const named = (one, name) => one.getAttribute("aria-label") === name || [...(one.labels ?? [])].some((label) => read(label).trim() === name);
   const field = (label) => all().find((one) => one.matches("input, textarea, [role=textbox], [contenteditable=true]") && named(one, label));
