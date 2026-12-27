@@ -6,7 +6,7 @@ import { BACKGROUND_CONTEXT as context, type PiRoamPrincipal, type SessionId, wi
 import type { TestServer } from "@earendil-works/pi-roam/v1/testing";
 import { Beside } from "./beside/contract.ts";
 import { addPastOperations, notesOf, storedRows } from "./stored.ts";
-import { clientOf, exoOf, newSurface, personAt, startServer, WITH_CALLER } from "./support.ts";
+import { clientOf, exoOf, newSurface, opened, personAt, startServer, WITH_CALLER } from "./support.ts";
 
 let server: TestServer;
 let ann: Awaited<ReturnType<typeof personAt>>;
@@ -18,7 +18,11 @@ after(() => server.close(context));
 
 const line = (ref: string, words: string) => ({ do: "insert", block: { ref, type: "text", text: true, value: { as: "plain" } }, words: { "": words }, parent: null, before: null }) as const;
 const change = (ref: string, old: string, next: string) => ({ do: "text", ref, old, new: next }) as const;
-const callerAs = async (who: PiRoamPrincipal, session: SessionId) => (await server.client(who, context)).get(Beside, { session }, context);
+const callerAs = async (who: PiRoamPrincipal, session: SessionId) => {
+  const host = await server.client(who, context);
+  if (who.kind === "person") await opened(host, session, "a page");
+  return host.get(Beside, { session }, context);
+};
 type Asked = Parameters<Awaited<ReturnType<typeof callerAs>>["act"]>[0];
 const asked = (id: string, note: string, then: Asked["then"], ...edits: unknown[]): Asked => ({ id, note, then, edits });
 

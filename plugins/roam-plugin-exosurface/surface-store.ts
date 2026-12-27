@@ -54,7 +54,7 @@ import { messages } from "./messages.ts";
 import { OPEN_PAGES } from "./open-page.ts";
 import { surfacesPlugin } from "./plugin.ts";
 import type { ServerCtx, ServerHost, ServerTx } from "./server-host.ts";
-import { LogSchema, nameOf, type Ran, StepMissed, type TextPlace, type TextsInHand, type TextStep, type TextStore, type TextWords, type TextWrite, wordsAfter, WordsSchema } from "./surface-text.ts";
+import { LogSchema, nameOf, type Ran, runStep, StepMissed, type TextPlace, type TextsInHand, type TextStep, type TextStore, type TextWords, type TextWrite, wordsAfter, WordsSchema } from "./surface-text.ts";
 
 /**
  * Writes that are saved with an accepted operation or not at all, through `rows`: the caller's own helpers, on tables this
@@ -268,17 +268,9 @@ export function serveStore<Rows>(host: ServerHost, rowsOf: (self: RowsSelf) => R
     /** Runs one step on its text's drafts. */
     const runIn =
       (tx: ServerTx) =>
-      async ({ place, run }: TextStep): Promise<Ran & { readonly isNew: boolean }> => {
+      async ({ place, run }: TextStep): Promise<Ran> => {
         const name = nameOf(place);
-        const log = await tx.draft(logs, name);
-        const rows = log.first + log.rows.length;
-        const absent = log.lineage === "";
-        const result = run(log, await tx.draft(snapshots, name));
-        const isNew = absent && log.lineage !== "";
-        if (log.first + log.rows.length === rows) return { result, isNew, edited: isNew, wrote: isNew };
-        // A row that was added and is not there went into the snapshot at once: only words are that long (surface-text.ts, use 6).
-        const row = log.rows.at(-1);
-        return { result, isNew, edited: row === undefined || row[0] === 0, wrote: row === undefined || (row[0] === 0 && row[4].length > 0) };
+        return runStep(run, await tx.draft(logs, name), await tx.draft(snapshots, name));
       };
     /** How the whole texts of `outcome` are written, as this transaction finds them. One never stored reads as empty. */
     const setsIn = async (tx: ServerTx, session: SessionId, outcome: Outcome): Promise<TextWrite[]> => {

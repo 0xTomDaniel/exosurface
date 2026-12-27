@@ -2,16 +2,19 @@
 // server, so the product needs no switch for what only server code can do.
 import { allow, constant, defineFacet, SessionId, str } from "@earendil-works/pi-roam/v1";
 import { mayLive } from "../../access.ts";
+import { openPagesOf } from "../../open-page.ts";
 import { surfacesPlugin } from "../../plugin.ts";
 import type { ServerTx } from "../../server-host.ts";
+import { servePlace } from "../../surface-place.ts";
 import type { RowsSelf } from "../../surface-store.ts";
 import { serveSurfaces, type SurfaceEdit } from "../../surfaces.ts";
 import { Beside } from "./contract.ts";
 
 const Notes = surfacesPlugin.table("test-notes", { version: 1, columns: { session: SessionId, id: str() }, key: ["session", "id"] });
-const notesOf = (self: RowsSelf) => {
+const rowsOf = (self: RowsSelf) => {
   const notes = self.table(Notes);
-  return { put: (tx: ServerTx, session: SessionId, id: string) => { tx.put(notes, { session, id }); } };
+  const pages = openPagesOf(self);
+  return { pages, live: pages.live, put: (tx: ServerTx, session: SessionId, id: string) => { tx.put(notes, { session, id }); } };
 };
 /** Says where it is, then never goes on: the test kills the server there. */
 const stop = (where: string) => {
@@ -27,16 +30,17 @@ const saveOf = (note: string) => {
 };
 
 export default defineFacet((host) => {
-  const surfaces = serveSurfaces(host, notesOf, () => Promise.resolve(true));
+  const surfaces = serveSurfaces(host, rowsOf, (tx, { pages }, page) => pages.stillOpen(tx, page));
+  servePlace(host, surfaces);
   host.serve(
     Beside,
     ({ session }, principal, _admitted, self) => {
       const mayEdit = mayLive(self, session, principal, "edit");
       return {
         act: async ({ id, edits, note, then }, ctx) => {
-          const by = principal.kind === "worker" ? { round: 7 } : { page: "beside" };
-          const outcome = await surfaces.operate({ session, id, seen: 0, ...by, edits: edits as SurfaceEdit[] }, () => mayEdit.value, ctx, async (tx, notes) => {
-            notes.put(tx, session, note);
+          const by = principal.kind === "worker" ? { round: 7 } : { page: "a page" };
+          const outcome = await surfaces.operate({ session, id, seen: 0, ...by, edits: edits as SurfaceEdit[] }, () => mayEdit.value, ctx, async (tx, rows) => {
+            rows.put(tx, session, note);
             if (then === "wait") {
               saveOf(note).waits.resolve(null);
               await saveOf(note).go.promise;
