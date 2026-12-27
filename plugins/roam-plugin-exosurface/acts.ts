@@ -235,10 +235,10 @@ export function serveActs(host: ServerHost): void {
         change: ({ id, round, cause, asked }, ctx) => draw({ id, round, cause, seen: asked.revision, edits: changeEdits(asked) }, ctx),
         reply: async ({ id, round, asked: { thread, text } }, ctx) => {
           if (caller.kind !== "worker") throw forbidden("exosurface: only the session's Exo replies this way");
-          const told = await surfaces.save({ session }, () => mayEdit.value, ctx, async (tx, { threads, turns }, now) => {
+          const told = await surfaces.save({ session }, () => mayEdit.value, ctx, async (tx, { dispatches, threads, turns }, now) => {
             const taken = await threads.take(tx, session, { do: "reply", id, at: Date.now(), author: { kind: "exo", session }, thread, message: id, text }, now);
             if (!taken.ok) throw invalid("args", taken.say);
-            await turns.replied(tx, session, round);
+            await turns.replied(tx, session, round, thread, (cause) => dispatches.actOf(tx, session, cause));
           });
           if (!told.ok) throw invalid("args", told.say);
           return { thread };
@@ -246,9 +246,10 @@ export function serveActs(host: ServerHost): void {
         ended: async (ended, ctx) => {
           if (caller.kind !== "worker") throw forbidden("exosurface: only the session's Exo ends its turns");
           // Kept words change nothing on the surface: an Exo that may only read it loses none.
-          const told = await surfaces.save({ session }, () => mayRead.value, ctx, (tx, { turns }) => turns.ended(tx, session, ended));
+          const told = await surfaces.save({ session }, () => mayRead.value, ctx, (tx, { dispatches, turns }) =>
+            turns.ended(tx, session, ended, (cause) => dispatches.actOf(tx, session, cause)));
           if (!told.ok && told.code !== "busy") throw invalid("args", told.say);
-          return { kept: told.ok, answered: told.ok && told.value };
+          return { kept: told.ok, open: told.ok ? told.value : null };
         },
       };
     },
