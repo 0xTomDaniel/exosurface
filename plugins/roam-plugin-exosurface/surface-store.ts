@@ -239,8 +239,10 @@ export function serveStore<Rows>(host: ServerHost, rowsOf: (self: RowsSelf) => R
         const result = run(log, await tx.draft(snapshots, name));
         const isNew = absent && log.lineage !== "";
         if (isNew) tx.put(texts, { ...place });
-        const row = log.first + log.rows.length > rows ? log.rows.at(-1) : undefined;
-        return { result, isNew, edited: row === undefined ? isNew : row[0] === 0, wrote: row === undefined ? isNew : row[0] === 0 && row[4].length > 0 };
+        if (log.first + log.rows.length === rows) return { result, isNew, edited: isNew, wrote: isNew };
+        // A row that was added and is not there went into the snapshot at once: only words are that long (surface-text.ts, use 6).
+        const row = log.rows.at(-1);
+        return { result, isNew, edited: row === undefined || row[0] === 0, wrote: row === undefined || (row[0] === 0 && row[4].length > 0) };
       };
     /** How the whole texts of `outcome` are written, as this transaction finds them. One never stored reads as empty. */
     const setsIn = async (tx: ServerTx, session: SessionId, outcome: Outcome): Promise<TextWrite[]> => {
