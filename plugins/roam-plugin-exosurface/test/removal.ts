@@ -10,7 +10,7 @@ import { clientOf, exoOf, type personAt, type Server } from "./support.ts";
 
 const placeOf = (session: SessionId) => session as string as WorkspaceId;
 
-/** Blocks with words, one of them changed and removed, a version, a press, a look, a pause, a comment with its marks, and words of Exo's beside the surface. `typist` goes on in the line. */
+/** Blocks with words, one of them changed and removed, a version, a press, a look, a pause, a comment with its marks and Exo's reply, and words of Exo's beside the surface. `typist` goes on in the line. */
 export async function filled(server: Pick<TestServer, "client" | "dataDir" | "host">, who: Awaited<ReturnType<typeof personAt>>, session: SessionId) {
   const mine = await clientOf(server, who, session);
   assert.ok((await mine.act(insert("line", plain, { "": "private words" }), insert("old", plain, { "": "old words" }))).ok);
@@ -24,9 +24,13 @@ export async function filled(server: Pick<TestServer, "client" | "dataDir" | "ho
   assert.deepEqual(await press({ cause: "press", ref: "go", page: "a page" }, context), { ok: true });
   assert.deepEqual(await look({ cause: "looked", page: "a page", at: 0, finished: ["go"] }, context), { ok: true });
   assert.deepEqual(await comment({ cause: "commented", page: "a page", message: "m1", text: "a private comment", on: { block: "line", thread: "t1" } }, context), { ok: true });
+  // Whoever replies has read what they reply to: the read mark the other two are made from.
+  assert.deepEqual(await comment({ cause: "replied", page: "a page", message: "m2", text: "a private reply", on: { thread: "t1" } }, context), { ok: true });
+  const exo = await acts(exoOf(session));
+  assert.deepEqual(await exo.reply({ id: "r1", round: 1, asked: { thread: "t1", text: "a private answer" } }, context), { thread: "t1" });
   addThreadMarks(server.dataDir, session);
   assert.deepEqual(await pause({ page: "a page", paused: true }, context), { ok: true });
-  assert.deepEqual(await (await acts(exoOf(session))).ended({ round: 1, causes: ["press"], text: "said beside it" }, context), { kept: true });
+  assert.deepEqual(await exo.ended({ round: 1, causes: ["press"], text: "said beside it" }, context), { kept: true, open: [{ kind: "press", ref: "go" }] });
   return { mine, typist: await (await mine.text("line")).typist() };
 }
 

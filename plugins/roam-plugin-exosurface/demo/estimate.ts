@@ -55,7 +55,7 @@ export const PRESS = /<surface-press>(.*?)<\/surface-press>/s;
 /** The data `tag` in the words Exo got for an act, or null. */
 export const dataIn = (words: string, tag: string): unknown => JSON.parse(new RegExp(`<${tag}>(.*?)</${tag}>`, "s").exec(words)?.[1] ?? "null");
 /** The act itself in the words Exo got for it, without the section and the index that go with it. */
-export const actIn = (words: string): string => words.replace(/<surface-start>.*?<\/surface-start>/s, "");
+export const actIn = (words: string): string => words.replace(/<(surface-start|surface-changes)>.*?<\/\1>/gs, "");
 
 /** Exo writes `total` on the surface. */
 export function drawTotal(total: string): Answer {
@@ -97,7 +97,7 @@ const PERSON = `window.person = (() => {
   const inside = (node) => [...(node.shadowRoot?.childNodes ?? []), ...node.childNodes];
   const all = (node = document.body) => inside(node).flatMap((one) => one.nodeType === 1 ? [one, ...all(one)] : []);
   const above = (one) => one.assignedSlot ?? one.parentElement ?? one.getRootNode().host ?? null;
-  const read = (node) => node.nodeType === 3 ? node.data : ["STYLE", "SCRIPT"].includes(node.nodeName) ? ""
+  const read = (node) => node.nodeType === 3 ? node.data : node.hidden || ["STYLE", "SCRIPT"].includes(node.nodeName) ? ""
     : inside(node).map(read).join("") + (["P", "DIV", "H1", "LI"].includes(node.nodeName) ? "\\n" : "");
   const named = (one, name) => one.getAttribute("aria-label") === name || [...(one.labels ?? [])].some((label) => read(label).trim() === name);
   const field = (label) => all().find((one) => one.matches("input, textarea, [role=textbox], [contenteditable=true]") && named(one, label));
@@ -381,7 +381,8 @@ export async function openEstimate(colorScheme: "light" | "dark" = "light", scri
     return {
       fill: (label, text) => wait(`the field "${label}"`, async () => {
         const field = `person.field(${JSON.stringify(label)})`;
-        await opened.browser.wait(field);
+        // It takes letters once its text is open.
+        await opened.browser.wait(`((one) => one !== undefined && one.disabled !== true && one.readOnly !== true && one.getAttribute('aria-readonly') !== 'true' && one.contentEditable !== 'false')(${field})`);
         await opened.browser.evaluate(`${field}.focus()`);
         for (const type of ["rawKeyDown", "keyUp"])
           await opened.browser.call("Input.dispatchKeyEvent", { type, key: "End", code: "End", windowsVirtualKeyCode: 35 });
@@ -417,8 +418,10 @@ export async function openEstimate(colorScheme: "light" | "dark" = "light", scri
       received: (count) => wait(`Exo to receive turn ${String(count)}`, async () => {
         while (turns().length < count) await sleep(20);
       }),
-      field: (label) => wait(`the field "${label}"`, () =>
-        opened.browser.evaluate<string>(`((field) => field?.value ?? field?.innerText ?? "")(person.field(${JSON.stringify(label)}))`)),
+      field: (label) => wait(`the field "${label}"`, async () => {
+        await opened.browser.wait(`person.field(${JSON.stringify(label)})`);
+        return opened.browser.evaluate<string>(`((field) => field?.value ?? field?.innerText ?? "")(person.field(${JSON.stringify(label)}))`);
+      }),
       loseReceipts: () => wait("the page to lose receipts", () => opened.browser.evaluate("window.loseReceipts()")),
       losePresses: () => wait("the page to lose its presses", () => opened.browser.evaluate("window.losePresses()")),
       loseAgain: () => wait("the page's connection to break", () => opened.browser.evaluate("window.loseAgain()")),
