@@ -62,3 +62,21 @@ void it("an older page of the browser neither pauses nor resumes, and still sees
   await assert.rejects(older.pause(false), elsewhere);
   await newer.shows(true);
 });
+
+void it("a page knows from the first thing it hears that Exo is paused: opened first, opened anew and after a restart", async () => {
+  const [eve, fay] = [await personAt(server, "Eve"), await personAt(server, "Fay")];
+  const session = await newSurface(server, eve);
+  /** What the page of `who` hears first, with no wait for more. */
+  const first = async (who: PiRoamPrincipal) => {
+    const held = await (await server.client(who, context)).get(SurfaceReport, { session }, context);
+    const { paused } = held.exo.value;
+    held.release();
+    return paused;
+  };
+  assert.equal(await first(eve), false);
+  assert.deepEqual(await (await pageOf(eve, session)).pause(true), { ok: true });
+  assert.equal(await first(fay), true, "opened for the first time");
+  assert.equal(await first(eve), true, "loaded anew");
+  server = await server.restart(context);
+  assert.equal(await first(eve), true, "after a restart");
+});
