@@ -9,6 +9,8 @@
 //    would save words without asking Keep. things/text-source.js (documentSource); the same test.
 // 3. An edit of nothing first, then the words as the text's next single step, under one hold of the text: the first makes the
 //    author a client, so the second is one step, run once, in our save. things/thing-text.js (serverEdit); the same test.
+//    All edits an author has waiting share the first one's call for it (ownClient): when that caller leaves, the others
+//    fail as if they had, and we try again. test/save.test.ts, "of one author's two edits ..."
 // 4. A kind nobody can make (`SurfaceTextsKind`). Only `thingServer` serves a text's owner, for a kind of the plugin's.
 //    things/thing-server.js:36; test/roam-contract.test.ts, "a text is served only ...", and test/texts-kind.test.ts
 // 5. SessionRemoved, to take a deleted session's texts away: comes with #439.
@@ -259,7 +261,9 @@ export async function together<R>(
           ? Texts.start(asThing(write.place), write.start, as("write"))
           : writing(write.place, ctx, async (text) => {
               // Under one hold of the text: whoever lets it go is no longer its client.
-              await text.replace([], ctx);
+              await text.replace([], ctx).catch((error: unknown) => {
+                throw isChordError(error, "aborted") && ctx.abortSignal?.aborted !== true ? new StepMissed("another caller of this author left") : error;
+              });
               return "set" in write ? text.setText(write.set, as("write")) : text.replace([...write.replace], as("write"));
             }),
       );
