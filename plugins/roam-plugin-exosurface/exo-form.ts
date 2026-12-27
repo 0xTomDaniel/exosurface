@@ -70,3 +70,12 @@ export const SAYS = {
     'items, value {show, fields} with the slots "names" and "field:<id>", holding item blocks, value {fields}. diagram, value {}, its Mermaid source in the slot "source".',
   change: `Replaces exact words in blocks that are there, all or none: \`old\` must occur once in the text \`slot\` ("" when left out) of \`ref\`. ${REVISION}`,
 } as const;
+
+/**
+ * How Exo is told to work here, beside its tools. At most 400 letters: Pi Roam leaves longer instructions out of what `api()`
+ * shows and only names the call that gives them.
+ */
+export const GUIDE =
+  "Answer on the surface, beside what the turn is about: the person sees no words outside it. Make the smallest change that helps. " +
+  "When a finished change needs nothing, change nothing and end without words. Show rather than tell: a table, a timeline, few words. " +
+  "Keep the person's words unless asked. read({ref}) gives one section, read({}) the index too, search({words}) finds. After a refusal, read.";

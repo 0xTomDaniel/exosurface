@@ -5,7 +5,7 @@ import { answered, defineTool, HarnessPlugins, switchedTools, switchesTools } fr
 import { SURFACE_TOOLS, SurfaceActs, SurfaceToolsKind } from "./contract.ts";
 import type { CauseId } from "./editor/exo-on-surface.ts";
 import { endingExtension, roundIn } from "./ending.ts";
-import { Change, Found, Insert, Look, Reading, Revised, SAYS, Search } from "./exo-form.ts";
+import { Change, Found, GUIDE, Insert, Look, Reading, Revised, SAYS, Search } from "./exo-form.ts";
 import { surfacesPlugin } from "./plugin.ts";
 
 type ActsCtx = Parameters<Parameters<typeof chord>[0]>[0];
@@ -63,7 +63,7 @@ export default defineFacet((host) => {
     ]);
     switchesTools(self, SurfaceToolsKind, {
       description: "The surface this session shares with the person: read its sections, search it, put blocks on it and change their words.",
-      instructions: "A surface is blocks with refs, in sections. A turn that a person's act started brings the section it is about and the index of all sections; else read first. Read another section by its ref, or search.",
+      instructions: GUIDE,
       names: SURFACE_TOOLS,
       seed: "Exosurface",
     });

@@ -3,6 +3,7 @@
 import { allow, constant, defineFacet, SessionId, str } from "@earendil-works/pi-roam/v1";
 import { mayLive } from "../../access.ts";
 import { openPagesOf } from "../../open-page.ts";
+import { pausesOf } from "../../pause.ts";
 import { surfacesPlugin } from "../../plugin.ts";
 import type { ServerTx } from "../../server-host.ts";
 import { servePlace } from "../../surface-place.ts";
@@ -15,7 +16,7 @@ const Notes = surfacesPlugin.table("test-notes", { version: 1, columns: { sessio
 const rowsOf = (self: RowsSelf) => {
   const notes = self.table(Notes);
   const pages = openPagesOf(self);
-  return { pages, live: { ...pages.live, undelivered: turnsOf(self).undelivered }, put: (tx: ServerTx, session: SessionId, id: string) => { tx.put(notes, { session, id }); } };
+  return { pages, live: { ...pages.live, ...pausesOf(self).live, undelivered: turnsOf(self).undelivered }, put: (tx: ServerTx, session: SessionId, id: string) => { tx.put(notes, { session, id }); } };
 };
 /** Says where it is, then never goes on: the test kills the server there. */
 const stop = (where: string) => {
@@ -43,6 +44,7 @@ export default defineFacet((host) => {
           if (how === "context") return surfaces.context({ session, ...(ref === null ? {} : { ref }) }, () => mayRead.value, ctx);
           return how === "section" ? surfaces.section({ session, ref }, () => mayRead.value, ctx) : surfaces.search({ session, words }, () => mayRead.value, ctx);
         },
+        changed: ({ blocks }, ctx) => surfaces.changed({ session, blocks }, () => mayRead.value, ctx),
         act: async ({ id, edits, note, then }, ctx) => {
           const by = principal.kind === "worker" ? { round: 7 } : { page: "a page" };
           const outcome = await surfaces.operate({ session, id, seen: 0, ...by, edits: edits as SurfaceEdit[] }, () => mayEdit.value, ctx, async (tx, rows) => {

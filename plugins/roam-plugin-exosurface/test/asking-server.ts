@@ -4,6 +4,7 @@ import { allow, constant, defineFacet, forbidden, method, nullable, obj, arr, Se
 import { mayLive } from "../access.ts";
 import { type Dispatch, dispatchesOf, serveDispatch } from "../dispatch.ts";
 import { openPagesOf } from "../open-page.ts";
+import { pausesOf } from "../pause.ts";
 import { surfacesPlugin } from "../plugin.ts";
 import { servePlace } from "../surface-place.ts";
 import type { RowsSelf } from "../surface-store.ts";
@@ -25,7 +26,7 @@ export const Asking = surfacesPlugin.remote("test-asking", {
 
 const rowsOf = (self: RowsSelf) => {
   const pages = openPagesOf(self);
-  return { dispatches: dispatchesOf(self), pages, live: { ...pages.live, undelivered: turnsOf(self).undelivered } };
+  return { dispatches: dispatchesOf(self), pages, live: { ...pages.live, ...pausesOf(self).live, undelivered: turnsOf(self).undelivered } };
 };
 
 export default defineFacet((host) => {

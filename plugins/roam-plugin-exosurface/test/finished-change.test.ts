@@ -1,0 +1,38 @@
+// roam-page-turns#acceptance-finished-change: a person changes a time on the open surface and finishes it, asking nothing. Read
+// from the page, the request the scripted model received and the session's transcript.
+import assert from "node:assert/strict";
+import { it } from "node:test";
+import { changesIn, openItinerary } from "../demo/itinerary.ts";
+
+const skip = process.env["CHROMIUM_BIN"] ? false : "no headless Chromium here (CHROMIUM_BIN)";
+
+void it("gives Exo one turn with the changed time, shows its note beside it without a reload, and puts no message of the person's in the session", { skip }, async () => {
+  const page = await openItinerary();
+  try {
+    const { browser, server } = page.page;
+    await browser.evaluate("void (window.sameDocument = true)");
+    const said = await page.byPerson();
+    assert.equal(said, 1, "what the person asked first");
+    await page.retype("Museum", "11:30");
+    await page.savedAs({ museum: "11:30" });
+    await page.rested();
+    assert.equal(page.turns().length, 1, "typing that is saved and not finished asks for nothing");
+
+    await page.finish();
+    const lines = await page.noted();
+    await page.ended(2);
+    await page.rested();
+    const [, look = "", ...more] = page.turns();
+    assert.deepEqual(more, [], "one turn, and none for Exo's own note");
+    assert.deepEqual(changesIn(look).map(({ ref, how, before, now }) => [ref, how, before.words, now.words]), [
+      ["museum", "changed", { value: "10:00" }, { "": "Museum", value: "11:30" }],
+    ]);
+    const at = (word: string) => lines.findIndex((line) => line.startsWith(word));
+    assert.ok(at("Museum") < at("Travel note") && at("Travel note") < at("Tram"), lines.join(" | "));
+    assert.equal(await browser.evaluate("window.sameDocument"), true, "without a reload");
+    assert.equal(await page.byPerson(), said, "no message of the person's more");
+    assert.deepEqual([browser.errors, server.errors], [[], []]);
+  } finally {
+    await page.close();
+  }
+});
