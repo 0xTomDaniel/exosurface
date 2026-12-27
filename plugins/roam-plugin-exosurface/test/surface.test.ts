@@ -7,7 +7,7 @@ import { person, refused, type TestServer, thingsStore, within } from "@earendil
 import { SurfaceWords } from "../document-contract.ts";
 import type { BlockBody } from "../editor/blocks.ts";
 import { StoreObject } from "../surface-store.ts";
-import { insert, plain } from "./every-kind.ts";
+import { callout, insert, plain } from "./every-kind.ts";
 import { storedRows } from "./stored.ts";
 import { clientOf, exoOf, newSurface, personAt, startServer } from "./support.ts";
 
@@ -126,6 +126,31 @@ void it("rule: an operation over several texts is one save: both or neither, and
   assert.deepEqual([await read(mine, "b1", "b2"), (await state(mine)).revision], [["1", "2"], 3]);
 });
 
+void it("rule: old words that are not in a line, or are there twice, are told as changed; any other refusal of a text fails as the error it is; nothing is saved", async () => {
+  const { surface, mine, exo } = await lines("one \u{1F600} one");
+  // An author's joining and leaving a text is a row of its log, without words.
+  const saved = async () => [await read(mine, "b1"), [...storedRows(server.dataDir, surface)].filter(([key]) => !key.startsWith("words-log "))];
+  const before = await saved();
+  for (const old of ["absent", "one"]) {
+    const outcome = await exo.act(change("b1", old, "two"));
+    assert.equal(outcome.ok ? "taken" : outcome.code, "changed");
+  }
+  for (const who of [mine, exo]) await refused(who.act(change("b1", "\uD83D", "x")), "invalid", "textSplitsCharacter");
+  assert.deepEqual(await saved(), before);
+});
+
+void it("rule: two texts of one block are changed in one operation, both or neither", async () => {
+  const { mine, exo } = await lines("one");
+  assert.ok((await mine.act(insert("c", callout, { "": "Bring cash", title: "Mind" }))).ok);
+  const both = (title: string) => [{ do: "text", ref: "c", old: "cash", new: "cards" }, { do: "text", ref: "c", slot: "title", old: title, new: "Note" }] as const;
+  const words = async () => (await mine.read()).blocks.find(({ ref }) => ref === "c")?.words;
+  const refused = await exo.act(...both("absent"));
+  assert.equal(refused.ok ? "taken" : refused.code, "changed");
+  assert.deepEqual(await words(), { "": "Bring cash", title: "Mind" });
+  assert.deepEqual(await exo.act(...both("Mind")), { ok: true, revision: 3, repeated: false });
+  assert.deepEqual(await words(), { "": "Bring cards", title: "Note" });
+});
+
 void it("rule: joint saves in opposite orders while a person types: nothing lost, nothing waits for ever", async () => {
   const { mine, exo } = await lines("<0>", "<0>");
   const typist = await (await mine.text("b1")).typist();
@@ -138,6 +163,20 @@ void it("rule: joint saves in opposite orders while a person types: nothing lost
   ]);
   assert.deepEqual(both.map(({ ok }) => ok), [true, true]);
   assert.deepEqual([await read(mine, "b1", "b2"), (await state(mine)).revision], [[`${"x".repeat(60)}q<15>p`, "q<15>p"], 1 + 60 + 15 + 2]);
+});
+
+void it("rule: the first words of an empty line that someone has open, or had, are taken from an operation, once, and show in the open text", async () => {
+  for (const stays of [true, false])
+    for (const by of ["exo", "mine"] as const) {
+      const clients = await lines("", "Pack bags");
+      const bob = await clientOf(server, await personAt(server, "Bob"), clients.surface);
+      const open = await bob.text("b1");
+      assert.equal(await open.words(), "");
+      if (!stays) open.release();
+      assert.deepEqual(await clients[by].operate("first", { do: "join", ref: "b2", into: "b1" }), { ok: true, revision: 2, repeated: false }, `${by}, ${stays ? "open" : "left"}`);
+      if (stays) assert.equal(await open.words(), "Pack bags");
+      assert.deepEqual([await read(clients.mine, "b1"), (await clients.mine.read()).blocks.map(({ words }) => words[""])], [["Pack bags"], ["Pack bags"]]);
+    }
 });
 
 void it("rule: a removed block takes no typing and starts no text again", async () => {
@@ -195,8 +234,7 @@ void it("rule: a forgotten surface leaves none of its texts, versions or work be
   assert.ok((await mine.finish("done")).ok);
   assert.ok(storedRows(server.dataDir, surface).size >= 7);
   await server.host.root(async (ctx) => (await ctx.get(StoreObject, {})).forget({ session: surface }, ctx), context);
-  // The claim of the page is its caller's row, with a `forget` of its own (open-page.ts), which the removal of a session has yet to call (#447).
-  assert.deepEqual([...storedRows(server.dataDir, surface).keys()], ["open-pages"]);
+  assert.deepEqual([...storedRows(server.dataDir, surface).keys()], []);
 });
 
 void it("rule: a round of Exo's is read back whole after a restart: each block it changed as it was, words included", async () => {
@@ -216,10 +254,10 @@ void it("rule: a round of Exo's is read back whole after a restart: each block i
   const { changed, author, revision, seen, round, cause } = saved("operations", " round");
   assert.deepEqual([author, revision, seen, round, cause], [{ kind: "exo", session: surface }, 3, 2, 7, "asked"]);
   assert.deepEqual(changed, [
-    { ref: "b1", was: was({ "": "Pack bags" }, { as: "plain" }, "b2", 1), ...only, slots: [""] },
+    { ref: "b1", was: was({ "": "Pack bags" }, { as: "plain" }, "b2", 1), ...only, slots: [""], left: { "": "Find bags" } },
     { ref: "b2", was: was({}, { as: "bullet" }, "b3", 2), ...only, fields: ["as"] },
     { ref: "b3", was: was({ "": "Old line" }, { as: "plain" }, null, 1), ...only, place: "removed", how: "removed" },
-    { ref: "b4", was: null, ...only, place: "made" },
+    { ref: "b4", was: null, ...only, place: "made", left: { "": "New" } },
   ]);
   const gone = saved("removed", " b3");
   assert.deepEqual([gone["how"], gone["was"], gone["by"], gone["operation"], gone["root"]], ["removed", was({ "": "Old line" }, { as: "plain" }, null, 1), { kind: "exo", session: surface }, "round", "b3"]);
