@@ -63,6 +63,7 @@ void it("names the command that makes a missing or an old bundle", async () => {
     await cp(join(REPOSITORY, "plugins/roam-page-code"), code, { recursive: true, filter: (path) => !path.endsWith("node_modules") });
     await symlink(join(REPOSITORY, "plugins/roam-page-code/node_modules"), join(code, "node_modules"));
     await symlink(join(REPOSITORY, "plugins/bb-plugin-exosurface"), join(folder, "plugins/bb-plugin-exosurface"));
+    await symlink(join(REPOSITORY, "config"), join(folder, "config"));
     const check = () =>
       new Promise<string>((done) => {
         execFile(process.execPath, [join(code, "build.ts"), "--check"], (error, _out, said) => {

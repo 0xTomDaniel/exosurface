@@ -24,6 +24,17 @@ A person's Home is made once: a new opening waits for the one before it, and a r
 
 New surface makes a session named New surface in the person's own place, as that person, with their session defaults; Pi Roam decides whether they may. Refused, they stay where they are and read why. A making that stopped anywhere goes on with the same session at the next press, also after a reload or a start of the server, until a window has shown it. Someone who went to another surface while it was made is not pulled back: the new one is in the sidebar. A half-made one that was renamed or archived before that press is left alone, and the press makes another. A surface deleted for good ends the press that made it, and nothing of the session is kept: Try again then makes none, and New surface pressed again makes one. Two limits: deleted after a stop between its making and the save of its id, it can't be known by its press, whose Try again makes another; and when a making stops or is refused after the server's clock was set back, an older surface still named New surface may be opened instead. Home is still a placeholder nobody can write on: shown of a refusal is that Home stays the same mounted page, not that words written there survive.
 
+A new surface gets a short name once, from the first request or comment a person sends to Exo there; a press, an edit or an agent's words name nothing. `naming/` does it, and nothing waits for the model: `dispatch.ts` waits at most 2 seconds for one save, then the act goes on. A call that fails or is lost, also by a stop of the server, leaves New surface and is not tried again; the server's log says why, without the person's words. A name a person gave in Exo always wins, also over one on its way, and Home has no rename. Limit: of a name given elsewhere in Pi Roam, Exo only sees that the surface is not called New surface any more just before it writes its own. A surface named New surface there again counts as unnamed until its first request.
+
+Which model names surfaces is the setting Exo's models of the Pi, on Pi Roam's own settings screen. An Admin of the Pi changes it; without a choice it is `models.namer` of `config/defaults.toml`, as of the last build. One model is asked, once, and `naming/ask.ts` alone decides which, before the call:
+
+- The chosen one where Exo can ask it. A model the surface uses is asked as the surface asks it; any other with its provider's sign-in, which Pi Roam gives a plugin only while the provider has no settings of its own, such as an address.
+- The surface's own model where Exo cannot ask the chosen one: its provider has settings of its own and the surface does not use it, needs signing in again, or does not offer it there.
+
+A model that was asked and failed is a failure: no second one is asked. The setting says which model names surfaces now, and why.
+
+An act's `said` holds the person's bare words of a request or a comment (`acts.ts`), and names come from it alone: `text` is what Exo reads, with more around it.
+
 ## The surface of a session
 
 A session's surface is its view `Surface`. Exo reads it by section, searches it, puts blocks on it, changes their words and replies in the threads of comments with its five surface tools; a press of a button on it starts one turn of Exo's in that session, as the person who pressed, with the whole section of the button and an index of all sections; so does a comment, a reply in its thread, and a request in the person's own words. When Exo ends such a turn with words outside the surface, it is told once, in the same turn, to answer there; words that never reach the surface are kept with the act they answer. Subagents can read the surface, and only Exo itself changes it. Exo's app still shows a placeholder where the surface will be.
@@ -62,6 +73,7 @@ From the repository root, after `just setup`:
 - `plugins/roam-plugin-exosurface/demo/home` shows opening Home in a real headless Chromium, step by step.
 - `plugins/roam-plugin-exosurface/demo/navigation list` shows what the sidebar lists, and `demo/navigation saved-work` moving between surfaces, which does not show saved work yet.
 - `plugins/roam-plugin-exosurface/demo/new-surface refused` shows Pi Roam refusing a new surface and a half-made one gone on with, and `demo/new-surface new` a new one opened, without its writing area yet.
+- `plugins/roam-plugin-exosurface/demo/naming name` shows a surface named from its first request, and one that keeps New surface when the call fails; `demo/naming rename` shows a person's own name winning. A test title and a direct call stand in for the surface's screen and the request typed there.
 - `plugins/roam-plugin-exosurface/demo/working` shows the mark on a surface left while Exo works there, and gone once Exo is done.
 - `pnpm --dir plugins/roam-plugin-exosurface test` runs the tests on Pi Roam's offline test server.
 

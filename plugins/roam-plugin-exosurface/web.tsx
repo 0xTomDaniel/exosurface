@@ -8,6 +8,7 @@ import { SurfaceView } from "./contract.ts";
 import { SurfaceTextsKind } from "./document-contract.ts";
 import { contributeHome } from "./home/web.tsx";
 import { messages, pageTexts } from "./messages.ts";
+import { contributeModels } from "./naming/web.tsx";
 import { SurfaceOf } from "./surface-view.tsx";
 
 const HOST_COLOURS = `.exo-canvas{
@@ -20,6 +21,7 @@ const HOST_COLOURS = `.exo-canvas{
 
 export default defineFacet((_host, self) => {
   contributeHome(self);
+  contributeModels(self);
   workspaceView(self, {
     id: SurfaceView,
     title: messages.message("surface"),
