@@ -14,7 +14,7 @@ An owner of the whole Pi can open every place, as Pi Roam lets owners do everywh
 
 The sidebar lists less than a person can open. A surface is listed for whoever has a role on that surface itself, alone or through a group: its maker, and those it was shared with. A role on a whole place, or owning the Pi, opens every surface in it, the maker's Home included, and lists none of them. So another person's Home is listed only when that Home itself was shared. This hides, it does not lock. Below the person's own Home the latest activity comes first, by Pi Roam's own time for a session: its newest input or final answer, never an opening or a renaming.
 
-Whoever loses access to a surface loses its row at once, and the surface if it is in view. A share given to or taken from someone who can open the surface anyway, an owner of the Pi or someone with a role on the whole place, shows in their list at its next change or when they open Exo again.
+Whoever loses access to a surface loses its row at once, and the surface if it is in view. A share given to or taken from someone who can open the surface anyway, an owner of the Pi or someone with a role on the whole place, shows in their list at that surface's next change or when they open Exo again.
 
 A row, Home's too, has Pi Roam's own mark while Exo is working there, by Pi Roam's live status of the session. It goes when the turn ends, fails or is stopped. A session's worker killed mid-turn leaves its mark until the next press on that surface or a start of the server: the press was tried, the start is only read in Pi Roam's code.
 

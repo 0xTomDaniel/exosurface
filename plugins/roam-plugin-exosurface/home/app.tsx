@@ -1,5 +1,5 @@
 // Exo's app: the sidebar, and beside it Home on its way or the surface the address names.
-import { DefaultApp, type SessionId, sessionOf, type WorkspaceId } from "@earendil-works/pi-roam/v1";
+import { BACKGROUND_CONTEXT, DefaultApp, reportError, type SessionId, sessionOf, type WorkspaceId } from "@earendil-works/pi-roam/v1";
 import { AppCannotShow, type AppProps, ErrorLine, type Held, HomeIcon, homePath, useAction, useHeld, useLinks, useMe, useMessages, useWorkspace } from "@earendil-works/pi-roam/v1/web";
 import { SessionMark } from "@earendil-works/pi-roam/v1/web/sessions";
 import { type ReactNode, useEffect, useEffectEvent, useState } from "react";
@@ -11,9 +11,7 @@ import { SurfacePlaceholder } from "./surface-placeholder.tsx";
 type Focus = NonNullable<AppProps["focus"]>;
 
 const HOME = ["session"] as const;
-const SURFACES = ["surfaces", "homeWorking"] as const;
-/** This load of the page. */
-const OPENING = { opening: String(performance.timeOrigin) };
+const SURFACES = ["surfaces", "homeWorking", "failed"] as const;
 const TICKS_ONLY = [] as const;
 const IS = ["is"] as const;
 const INFO = ["info"] as const;
@@ -43,7 +41,11 @@ function Sidebar({ inView }: { readonly inView: string | undefined }): ReactNode
   const links = useLinks();
   const hold = useHeld(MyHome, {}, HOME);
   const home = hold.kind === "ready" ? hold.held.data.session : null;
-  const surfaces = useHeld(MySurfaces, OPENING, SURFACES);
+  const surfaces = useHeld(MySurfaces, {}, SURFACES);
+  const refresh = surfaces.kind === "ready" ? surfaces.held.plain.refresh : undefined;
+  useEffect(() => {
+    refresh?.({}, BACKGROUND_CONTEXT).catch((error: unknown) => { reportError("exosurface: reading the surfaces anew", error); });
+  }, [refresh]);
   return (
     <nav aria-label={t("surfaces")} className={styles["sidebar"]} data-exo-sidebar="">
       <a
@@ -72,6 +74,7 @@ function Sidebar({ inView }: { readonly inView: string | undefined }): ReactNode
           </a>
         ))}
       {surfaces.kind === "failed" && <Problem text={surfaces.error} />}
+      {surfaces.kind === "ready" && surfaces.held.data.failed && <Problem text={t("listFailed")} />}
       <StartAppNote />
     </nav>
   );

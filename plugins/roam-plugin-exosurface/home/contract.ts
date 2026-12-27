@@ -30,12 +30,12 @@ export const MyHome = surfacesPlugin.remote("my-home", {
 });
 
 /**
- * The sidebar's surfaces besides the signed-in person's own Home, latest activity first. One per `opening` of the page, so
- * that opening Exo again reads every share anew, also while another window of theirs stays open.
+ * The sidebar's surfaces besides the signed-in person's own Home, latest activity first. One for all their
+ * windows, so opening Exo again asks it to `refresh`.
  */
 export const MySurfaces = surfacesPlugin.remote("my-surfaces", {
   version: 1,
-  params: { opening: str() },
+  params: {},
   hostAddress: () => Server(),
   admission: obj({}),
   state: {
@@ -43,6 +43,12 @@ export const MySurfaces = surfacesPlugin.remote("my-surfaces", {
     surfaces: union([arr(obj({ session: SessionId, name: str(), working: bool() })), nul()]),
     /** Exo is working on the person's own Home now. */
     homeWorking: bool(),
+    /** Following them failed: `surfaces` are the last ones known. It is started again by itself. */
+    failed: bool(),
+  },
+  methods: {
+    /** Reads who has a role on each of them anew. */
+    refresh: method(obj({}), nul()),
   },
 });
 
