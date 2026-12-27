@@ -59,7 +59,7 @@ const killedAt = (stop: "stop-unsaved" | "stop-saved" | "stop-typing" | "stop-be
       const words = async () => Promise.all(["b1", "b2"].map(async (ref) => (await client.text(ref)).words()));
       const { revision, blocks } = await client.read();
       const notes = notesOf(dataDir, surface);
-      const found = { revision, refs: blocks.map(({ ref }) => ref), words: await words(), notes };
+      const found = { revision, refs: blocks.map(({ ref }) => ref), kind: blocks[0]?.type, words: await words(), notes };
       assert.deepEqual(blocks.slice(0, 2).map((block) => block.words[""]), found.words, "the plain words are the text's");
       const { blocks: told } = there(await (await looksOf(server, bob, surface)).changed({ ref: "b1", since: 1 }));
       assert.deepEqual([told[0]?.before?.words[""], told[0]?.now?.words[""]], ["before", found.words[0]], "the earlier words come with the new ones");
@@ -72,19 +72,19 @@ const killedAt = (stop: "stop-unsaved" | "stop-saved" | "stop-typing" | "stop-be
   });
 
 void it("rule: a server killed with every write of an operation made and the save not ended has none of it", async () => {
-  assert.deepEqual(await killedAt("stop-unsaved"), { revision: 1, refs: ["b1", "b2"], words: ["before", "before"], notes: [] });
+  assert.deepEqual(await killedAt("stop-unsaved"), { revision: 1, refs: ["b1", "b2"], kind: "text", words: ["before", "before"], notes: [] });
 });
 
 void it("rule: a server killed right after the save, its caller not told, has all of it", async () => {
-  assert.deepEqual(await killedAt("stop-saved"), { revision: 2, refs: ["b1", "b2", "b3"], words: ["after", "after"], notes: ["beside"] });
+  assert.deepEqual(await killedAt("stop-saved"), { revision: 2, refs: ["b1", "b2", "b3"], kind: "input", words: ["after", "after"], notes: ["beside"] });
 });
 
 void it("rule: a server killed inside the save of a typed batch, the text written and its plain words not, has neither", async () => {
-  assert.deepEqual(await killedAt("stop-typing"), { revision: 1, refs: ["b1", "b2"], words: ["before", "before"], notes: [] });
+  assert.deepEqual(await killedAt("stop-typing"), { revision: 1, refs: ["b1", "b2"], kind: "text", words: ["before", "before"], notes: [] });
 });
 
 void it("rule: a server killed between two typed batches has the first, in the text and in its plain words", async () => {
-  assert.deepEqual(await killedAt("stop-between"), { revision: 2, refs: ["b1", "b2"], words: ["typed before", "before"], notes: [] });
+  assert.deepEqual(await killedAt("stop-between"), { revision: 2, refs: ["b1", "b2"], kind: "text", words: ["typed before", "before"], notes: [] });
 });
 
 void it("rule: a server killed half way through a deleted session's removal has all of it still, and the next one takes it all away", async () => {
