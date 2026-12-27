@@ -32,14 +32,7 @@ if (skip === false) {
 }
 
 type Screen = Awaited<ReturnType<typeof screenOf>>;
-/** Each line: its ref and words, "*" with the edge of a mark, and what is said under it; and what stands between the lines. */
-const SHOWN = `[...document.querySelectorAll(".sheet .b, .sheet .went, .sheet .batch")].map((one) => {
-  const saying = (of) => [...of.childNodes].filter((part) => part.nodeName !== "BUTTON").map((part) => part.textContent).join(" ");
-  if (!one.matches(".b")) return "- " + saying(one);
-  const did = one.querySelector(".exo-did");
-  return one.dataset.id + (one.matches(".add") ? "*" : "") + " " + one.querySelector(".txt").textContent + (did.checkVisibility() ? " / " + saying(did) : "");
-})`;
-const shows = (screen: Screen, ...lines: string[]) => screen.wait(`JSON.stringify(${SHOWN}) === ${JSON.stringify(JSON.stringify(lines))}`);
+const shows = (screen: Screen, ...lines: string[]) => screen.lines(...lines);
 /** The open Removed list: a line for each block, and what is read under it. */
 const LISTED = `[...document.querySelectorAll(".gone .it")].map((one) => [one.querySelector(".open span").textContent, ...[...one.querySelectorAll(".msg, [aria-label='Not sent'] p")].map((said) => said.textContent)].join(" / ")).join(" | ")`;
 const lists = (screen: Screen, listed: string) => screen.wait(`${LISTED} === ${JSON.stringify(listed)}`);

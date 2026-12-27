@@ -1,9 +1,13 @@
 // Lines made, split, joined, turned and reached by a press on a surface in Pi Roam, in real browsers: shared-page#acceptance-insert and #acceptance-new-page-here on our own page.
 import assert from "node:assert/strict";
 import { it } from "node:test";
-import { NARROW, openSurface, WIDE } from "../demo/surface-page.ts";
+import type { Viewport } from "@earendil-works/pi-roam/v1/testing";
+import { NARROW, WIDE } from "../demo/surface-page.ts";
 import { insert, plain } from "./every-kind.ts";
+import { oneServer } from "./one-server.ts";
 import { drawn, hold, line, same, saved, seen, skip, type Surface, until } from "./writing-live.ts";
+
+const openSurface = await oneServer();
 
 void it("Enter makes a line below or above, and the letters typed right after it stay in it", { skip }, async () => {
   const surface = await openSurface([line("one", "first"), line("two", "last")]);
@@ -233,64 +237,102 @@ const POINTS = `(() => {
   }
   return points;
 })()`;
-for (const [how, viewport] of [["a click", WIDE], ["a tap", NARROW]] as const)
-  void it(`${how} anywhere between and beside the lines puts the cursor in one, and a letter typed then is in it`, { skip }, async () => {
-    const as = (type: "text" | "input", value: object) => ({ type, text: true, value }) as Parameters<typeof insert>[1];
-    const surface = await openSurface([
-      line("one", "Pack bags"), insert("heading", as("text", { as: "heading", level: 2 }), { "": "The day" }), insert("bullet", as("text", { as: "bullet" }), { "": "Milk" }),
-      insert("todo", as("input", { holds: "check", value: false }), { "": "Book it" }), insert("time", as("input", { holds: "time", value: "09:30" }), { "": "Leave" }), line("empty", ""),
-      insert("columns", { type: "group", text: false, value: { as: "columns" } }, {}), insert("left", { type: "group", text: true, value: { as: "stack" } }, { "": "" }, "columns"), insert("in", plain, { "": "In a column" }, "left"), insert("in2", plain, { "": "and below" }, "left"),
-      insert("right", { type: "group", text: true, value: { as: "stack" } }, { "": "" }, "columns"), insert("beside", plain, { "": "Beside" }, "right"), line("last", "last"),
-    ], viewport);
-    try {
-      const { browser } = surface;
-      await surface.putCaret("last");
-      const all = await browser.evaluate<readonly { readonly x: number; readonly y: number; readonly hit: string; readonly control: boolean }[]>(POINTS);
-      assert.ok(all.length > 500);
-      // A tap takes longer: some of those beside the words, each far enough in time from the last to be no double tap. One near a control is the control's: so the browser takes it.
-      const points = viewport.phone ? all.filter(({ hit, control }) => !hit.startsWith("txt") && !control).filter((_, n) => n % 9 === 0) : all;
-      assert.ok(points.length > 10);
-      const press = async (x: number, y: number) => {
-        if (viewport.phone) await new Promise((done) => setTimeout(done, 400));
-        if (viewport.phone) for (const [type, touchPoints] of [["touchStart", [{ x, y }]], ["touchEnd", []]] as const) await browser.call("Input.dispatchTouchEvent", { type, touchPoints });
-        else for (const type of ["mousePressed", "mouseReleased"]) await browser.call("Input.dispatchMouseEvent", { type, x, y, button: "left", clickCount: 1 });
-      };
-      const cursorIn = () => browser.evaluate<boolean>(`(async () => { for (let times = 0; times < ${viewport.phone ? "50" : "1"}; times++) { if (document.activeElement.matches(".sheet .txt") && document.activeElement.contains(getSelection().focusNode)) return true; await new Promise((done) => setTimeout(done, 10)); } return false; })()`);
-      const missed = new Map<string, number[]>();
-      for (const { x, y, hit } of points) {
-        await browser.evaluate("document.activeElement.blur(); getSelection().removeAllRanges()");
-        await press(x, y);
-        const inLine = await cursorIn();
-        if (!inLine) missed.set(`${hit} at x ${String(x)}`, [...(missed.get(`${hit} at x ${String(x)}`) ?? []), y]);
+interface Point {
+  readonly x: number;
+  readonly y: number;
+  readonly hit: string;
+  readonly control: boolean;
+}
+/** Lines of every kind, the points to press on and around them, and a press there. */
+async function pressable(viewport: Viewport, does: (page: { readonly surface: Surface; readonly points: readonly Point[]; readonly press: (at: Pick<Point, "x" | "y">) => Promise<boolean> }) => Promise<void>): Promise<void> {
+  const as = (type: "text" | "input", value: object) => ({ type, text: true, value }) as Parameters<typeof insert>[1];
+  const surface = await openSurface([
+    line("one", "Pack bags"), insert("heading", as("text", { as: "heading", level: 2 }), { "": "The day" }), insert("bullet", as("text", { as: "bullet" }), { "": "Milk" }),
+    insert("todo", as("input", { holds: "check", value: false }), { "": "Book it" }), insert("time", as("input", { holds: "time", value: "09:30" }), { "": "Leave" }), line("empty", ""),
+    insert("columns", { type: "group", text: false, value: { as: "columns" } }, {}), insert("left", { type: "group", text: true, value: { as: "stack" } }, { "": "" }, "columns"), insert("in", plain, { "": "In a column" }, "left"), insert("in2", plain, { "": "and below" }, "left"),
+    insert("right", { type: "group", text: true, value: { as: "stack" } }, { "": "" }, "columns"), insert("beside", plain, { "": "Beside" }, "right"), line("last", "last"),
+  ], viewport);
+  try {
+    const { browser } = surface;
+    await surface.putCaret("last");
+    const all = await browser.evaluate<readonly Point[]>(POINTS);
+    assert.ok(all.length > 500);
+    // A tap takes longer: some of those beside the words. One near a control is the control's: so the browser takes it.
+    const points = viewport.phone ? all.filter(({ hit, control }) => !hit.startsWith("txt") && !control).filter((_, n) => n % 9 === 0) : all;
+    assert.ok(points.length > 10);
+    let last = { x: 0, y: 0, at: 0 };
+    /** Whether the cursor is in a line after a press at this point, with none in any before it. */
+    const press = async ({ x, y }: Pick<Point, "x" | "y">) => {
+      await browser.evaluate("document.activeElement.blur(); getSelection().removeAllRanges()");
+      if (viewport.phone) {
+        // Two taps near each other are one double tap, unless time lies between them.
+        if (Math.hypot(x - last.x, y - last.y) < NEAR) await new Promise((done) => setTimeout(done, Math.max(0, last.at + 400 - Date.now())));
+        for (const [type, touchPoints] of [["touchStart", [{ x, y }]], ["touchEnd", []]] as const) await browser.call("Input.dispatchTouchEvent", { type, touchPoints });
+        last = { x, y, at: Date.now() };
+      } else await Promise.all(["mousePressed", "mouseReleased"].map((type) => browser.call("Input.dispatchMouseEvent", { type, x, y, button: "left", clickCount: 1 })));
+      return browser.evaluate<boolean>(`(async () => { for (let times = 0; times < ${viewport.phone ? "50" : "1"}; times++) { if (document.activeElement.matches(".sheet .txt") && document.activeElement.contains(getSelection().focusNode)) return true; await new Promise((done) => setTimeout(done, 10)); } return false; })()`);
+    };
+    await does({ surface, points, press });
+    assert.deepEqual(surface.errors(), []);
+  } finally {
+    await surface.close();
+  }
+}
+/** Closer than this, two taps may be a double tap. */
+const NEAR = 150;
+/** The same points, each far from the one before it as long as there are such. */
+function apart(points: readonly Point[]): readonly Point[] {
+  const left = [...points], order: Point[] = [];
+  while (left.length > 0) {
+    const last = order.at(-1);
+    const far = last === undefined ? 0 : left.findIndex(({ x, y }) => Math.hypot(x - last.x, y - last.y) >= NEAR);
+    order.push(...left.splice(Math.max(0, far), 1));
+  }
+  return order;
+}
+const isOnWords = ({ hit }: Point) => hit.startsWith("txt");
+for (const [how, viewport, where, takes] of [
+  ["a click", WIDE, "on the lines' words", isOnWords],
+  ["a click", WIDE, "between and beside the lines", (point: Point) => !isOnWords(point)],
+  ["a tap", NARROW, "between and beside the lines", (point: Point) => !isOnWords(point)],
+] as const)
+  void it(`${how} anywhere ${where} puts the cursor in one`, { skip }, async () => {
+    const missed = new Map<string, number[]>();
+    // Taps on two pages at once: each waits a tenth of a second for its cursor.
+    const pages = viewport.phone ? [0, 1] : [0];
+    await Promise.all(pages.map((page) => pressable(viewport, async ({ points, press }) => {
+      const pressed = points.filter(takes).filter((_, n) => n % pages.length === page);
+      assert.ok(pressed.length > 10);
+      for (const point of apart(pressed)) {
+        const one = `${point.hit} at x ${String(point.x)}`;
+        if (!(await press(point))) missed.set(one, [...(missed.get(one) ?? []), point.y]);
       }
-      assert.deepEqual([...missed.keys()], [], "every press puts the cursor in a line");
+    })));
+    assert.deepEqual([...missed], [], "every press puts the cursor in a line");
+  });
+for (const [how, viewport] of [["a click", WIDE], ["a tap", NARROW]] as const)
+  void it(`a letter typed after ${how} between and beside the lines is in the line that has the cursor`, { skip }, () =>
+    pressable(viewport, async ({ surface, points, press }) => {
       const count = async () => (await drawn(surface)).join("").length;
-      const strips = points.filter(({ hit }) => !hit.startsWith("txt"));
       const before = await count();
       const lost: string[] = [];
-      for (const { x, y, hit } of strips.filter((_, n) => n % 9 === 0)) {
-        await browser.evaluate("document.activeElement.blur()");
-        await press(x, y);
-        await cursorIn();
+      for (const point of apart(points.filter((one) => !isOnWords(one)).filter((_, n) => n % 9 === 0))) {
+        await press(point);
         await surface.type("x");
-        if ((await count()) !== before + 1) lost.push(`${hit} at ${String(x)}, ${String(y)}`);
+        if ((await count()) !== before + 1) lost.push(`${point.hit} at ${String(point.x)}, ${String(point.y)}`);
         // The lines stay where they are.
         else await surface.press("Backspace");
       }
       assert.deepEqual(lost, [], "every letter typed then is in a line");
       // The dot of a bullet is at the start of its words; what is marked stays marked, and a tick is a tick.
       if (!viewport.phone) {
-        const dot = await browser.evaluate<{ readonly x: number; readonly y: number }>(`(() => { const { left, right, top, bottom } = ${surface.part("bullet", ".dotb")}.getBoundingClientRect(); return { x: (left + right) / 2, y: (top + bottom) / 2 }; })()`);
-        await press(dot.x, dot.y);
+        const dot = await surface.browser.evaluate<Pick<Point, "x" | "y">>(`(() => { const { left, right, top, bottom } = ${surface.part("bullet", ".dotb")}.getBoundingClientRect(); return { x: (left + right) / 2, y: (top + bottom) / 2 }; })()`);
+        await press(dot);
         assert.match(await surface.caret(), /^bullet: \|/);
         await surface.tick("todo");
         await surface.values({ todo: true });
       }
-      assert.deepEqual(surface.errors(), []);
-    } finally {
-      await surface.close();
-    }
-  });
+    }));
 
 void it("a marker typed at a line's start turns that line, with its words and what another types in it, and Backspace turns it back", { skip }, async () => {
   const surface = await openSurface([line("one", "Book the train"), line("two", "last")]);

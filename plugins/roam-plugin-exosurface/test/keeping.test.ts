@@ -5,10 +5,10 @@ import { it } from "node:test";
 import { NARROW, type openSurface as Open } from "../demo/surface-page.ts";
 import type { BlockBody } from "../editor/blocks.ts";
 import { insert, plain } from "./every-kind.ts";
-import { KEEP, keepingOn, LOCK, onOneServer, STOP } from "./keeping-hands.ts";
+import { KEEP, keepingOn, LOCK, STOP } from "./keeping-hands.ts";
 import { handleOn } from "./moving-hands.ts";
+import { oneServer, skip } from "./one-server.ts";
 
-const skip = process.env["CHROMIUM_BIN"] ? false : "no headless Chromium here (CHROMIUM_BIN)";
 const line = (ref: string, words: string, body: BlockBody = plain) => insert(ref, body, { "": words });
 const heading: BlockBody = { type: "text", text: true, value: { as: "heading", level: 2 } };
 const todo: BlockBody = { type: "input", text: true, value: { holds: "check", value: false } };
@@ -16,7 +16,7 @@ const time: BlockBody = { type: "input", text: true, value: { holds: "time", val
 const card: BlockBody = { type: "group", text: true, value: { as: "card" } };
 const stack: BlockBody = { type: "group", text: true, value: { as: "stack" } };
 type Hands = Pick<Awaited<ReturnType<typeof Open>>, "browser">;
-const openSurface = onOneServer(skip);
+const openSurface = await oneServer();
 const says = ({ browser }: Hands, ref: string, said: string) => keepingOn(browser).says(ref, said);
 /** What the menu offers of Keep for the block. */
 const offered = async (surface: Hands & { press(key: "Escape"): Promise<void> }, ref: string) => {

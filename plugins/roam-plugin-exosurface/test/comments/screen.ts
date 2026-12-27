@@ -47,6 +47,13 @@ export async function commenter(server: TestServer, session: SessionId, who: Per
 }
 
 const TEXTS = `[...document.querySelectorAll(".thread .msg, .thread .res")].map((one) => one.textContent)`;
+/** Each line: its ref and words, "*" with the edge of a mark, and what is said under it; and what stands between the lines. */
+const LINES = `[...document.querySelectorAll(".sheet .b, .sheet .went, .sheet .batch")].map((one) => {
+  const saying = (of) => [...of.childNodes].filter((part) => part.nodeName !== "BUTTON").map((part) => part.textContent).join(" ");
+  if (!one.matches(".b")) return "- " + saying(one);
+  const did = one.querySelector(".exo-did");
+  return one.dataset.id + (one.matches(".add") ? "*" : "") + " " + one.querySelector(".txt").textContent + (did.checkVisibility() ? " / " + saying(did) : "");
+})`;
 const js = JSON.stringify;
 /** The surface of `session` on the screen of `who`. */
 export async function screenOf(server: TestServer, who: Person, session: SessionId, viewport: Viewport = DESKTOP) {
@@ -145,6 +152,8 @@ export async function screenOf(server: TestServer, who: Person, session: Session
     shows: async (...wanted: string[]) => {
       await wait(`${js(wanted)}.join("|") === ${TEXTS}.join("|")`);
     },
+    /** Waits until the surface shows these lines, with the marks of what Exo did last (LINES). */
+    lines: (...wanted: string[]) => wait(`JSON.stringify(${LINES}) === ${js(js(wanted))}`),
     /** Marks at the end of a block's line: what is drawn there, but for the button that comments. */
     marks: (ref: string) => browser.evaluate<string>(`[...document.querySelectorAll('.b[data-id="${ref}"] .tail button')].map((one) => [...one.childNodes].map((node) => node.textContent).join(" new ")).join(", ")`),
     marked: async (ref: string, wanted: string) => { await wait(`[...document.querySelectorAll('.b[data-id="${ref}"] .tail button')].map((one) => [...one.childNodes].map((node) => node.textContent).join(" new ")).join(", ") === ${js(wanted)}`); },

@@ -4,17 +4,17 @@ import assert from "node:assert/strict";
 import { it } from "node:test";
 import type { BlockBody } from "../editor/blocks.ts";
 import { insert, type Insert, plain } from "./every-kind.ts";
-import { COPY, inNextRound, KEEP_ALL, keepingOn, onOneServer, STOP } from "./keeping-hands.ts";
+import { COPY, inNextRound, KEEP_ALL, keepingOn, STOP } from "./keeping-hands.ts";
 import { handleOn } from "./moving-hands.ts";
+import { oneServer, skip } from "./one-server.ts";
 
-const skip = process.env["CHROMIUM_BIN"] ? false : "no headless Chromium here (CHROMIUM_BIN)";
 const heading: BlockBody = { type: "text", text: true, value: { as: "heading", level: 2 } };
 const time: BlockBody = { type: "input", text: true, value: { holds: "time", value: "19:00" } };
 const line = (ref: string, words: string, body: BlockBody = plain, parent: string | null = null) => insert(ref, body, { "": words }, parent);
 const DAY = [line("day", "Monday", heading), line("bags", "Pack bags"), line("dinner", "", time), line("note", ""), line("last", "Go")];
 const keep = { do: "keep", ref: "day", keep: "words", with: ["bags", "dinner", "note"] } as const;
 
-const openSurface = onOneServer(skip);
+const openSurface = await oneServer();
 const open = async (blocks: readonly Insert[]) => {
   const surface = await openSurface(blocks);
   return { ...surface, hers: keepingOn(surface.browser), hand: handleOn(surface.browser) };
