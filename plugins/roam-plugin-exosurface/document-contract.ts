@@ -14,19 +14,18 @@ import {
   Server,
   SessionId,
   str,
+  TextAnchor,
   union,
   unknown,
 } from "@earendil-works/pi-roam/v1";
 import { surfacesPlugin } from "./plugin.ts";
 
 const Author = union([obj({ kind: lit("person"), person: str(), name: str() }), obj({ kind: lit("exo"), session: str() })]);
-const Block = obj({
-  ref: str(),
+const about = {
   type: str(),
   value: map(unknown()),
   /** The texts it has: "" its main words. */
   slots: arr(str()),
-  parent: nullable(str()),
   priority: nullable(oneOf("high", "medium", "low")),
   keep: nullable(obj({ what: oneOf("words", "value"), by: Author })),
   author: Author,
@@ -34,11 +33,36 @@ const Block = obj({
   at: int({ min: 0 }),
   changedBefore: nullable(obj({ at: int({ min: 0 }), by: Author })),
   moves: arr(obj({ at: int({ min: 0 }), by: Author })),
-});
-/** A surface as it stands, in reading order. Its words are not here: each text is a `SurfaceWords`. */
+};
+const block = {
+  ref: str(),
+  parent: nullable(str()),
+  ...about,
+  /** The revision its words last changed in, and the one an operation last changed it in, words included. 0 is never. */
+  typed: int({ min: 0 }),
+  other: int({ min: 0 }),
+};
+/** A block with every text it has, by slot. Where a page has a `SurfaceWords` open, that one is right about its words. */
+const Shown = obj({ ...block, words: map(str()) });
+const Unread = obj({ ok: lit(false), reason: str() });
+/** A surface as it stands, in reading order. */
 const Surface = union([
-  obj({ ok: lit(true), revision: int({ min: 0 }), blocks: arr(Block) }),
-  obj({ ok: lit(false), reason: str() }),
+  obj({ ok: lit(true), revision: int({ min: 0 }), blocks: arr(Shown) }),
+  Unread,
+]);
+/** What changed after a revision: the order when it did, else null, the blocks, and the refs of those that went. */
+const Changes = union([
+  obj({ ok: lit(true), revision: int({ min: 0 }), order: nullable(arr(str())), blocks: arr(Shown), gone: arr(str()) }),
+  Unread,
+]);
+/** The blocks someone removed that are not back, newest first: each as it was when it went, with its words then, where it stood and all that went inside it, in reading order. */
+const Removed = union([
+  obj({
+    ok: lit(true),
+    revision: int({ min: 0 }),
+    blocks: arr(obj({ ref: str(), block: obj(about), words: map(str()), held: arr(obj({ ref: str(), type: str(), parent: nullable(str()), words: map(str()) })), place: obj({ parent: nullable(str()), before: nullable(str()) }), by: Author, when: str(), cause: nullable(str()) })),
+  }),
+  Unread,
 ]);
 
 /** One edit of an operation. Which blocks may stand where and what may change is the document module's to say. */
@@ -46,6 +70,11 @@ const Edit = union([
   obj({ do: lit("text"), ref: str(), slot: opt(str()), old: str({ min: 1 }), new: str() }),
   /** No `value` takes the field away. `words` are the first ones of texts this adds to the block, or to a row (`ref`) of its items. */
   obj({ do: lit("value"), ref: str(), field: str(), value: opt(unknown()), words: opt(arr(obj({ ref: opt(str()), slot: str(), text: str() }))) }),
+  /**
+   * Turns a line, any text or input, into another, or a plain one without words into a divider; its ref, place, Keep,
+   * priority and main words stay. `words` are the first ones of the texts the new kind adds.
+   */
+  obj({ do: lit("turn"), ref: str(), block: obj({ type: str(), text: bool(), value: map(unknown()) }), words: opt(map(str())) }),
   /** `block` is a `BlockBody` (editor/blocks.ts) with its ref. `words` names each text it has, with its first words: "" is its main one. */
   obj({
     do: lit("insert"),
@@ -59,14 +88,26 @@ const Edit = union([
   /** Takes back the operation of that id: the caller's own, or for a person else Exo's. The only edit of its operation. */
   obj({ do: lit("undo"), operation: str({ min: 1 }) }),
   obj({ do: lit("remove"), ref: str() }),
+  /** Puts back a removed block with what went with it, as near as it can to where it stood. The only edit of its operation. */
+  obj({ do: lit("putBack"), ref: str() }),
+  /**
+   * Splits a line at a character of its main words, the first of the new block `made`; null is the end. A mark that has no
+   * place in the text any more is `changed`. The only edit of its operation, as `join` is.
+   */
+  obj({ do: lit("split"), ref: str(), at: nullable(TextAnchor), made: str() }),
+  /** Puts the words of `ref` at the end of `into`; `ref` goes. */
+  obj({ do: lit("join"), ref: str(), into: str() }),
+  obj({ do: lit("priority"), ref: str(), priority: nullable(oneOf("high", "medium", "low")) }),
   obj({ do: lit("keep"), ref: str(), keep: nullable(oneOf("words", "value")) }),
 ]);
 const Refusal = obj({
   ok: lit(false),
-  code: oneOf("kept", "gone", "place", "moved", "invalid", "changed", "busy", "unreadable", "denied"),
+  code: oneOf("kept", "gone", "place", "moved", "invalid", "changed", "busy", "unreadable", "denied", "elsewhere"),
   say: str(),
   revision: int({ min: 0 }),
 });
+/** One page of a person's, by an id of the page's own. */
+const Page = str({ min: 1, max: 200 });
 const Taken = { ok: lit(true), revision: int({ min: 0 }), repeated: bool() };
 
 /** The live document of a session's surface, which has no other id than the session's. Reading it, and writing it, asks who may. */
@@ -77,37 +118,55 @@ export const SurfaceDocument = surfacesPlugin.remote("surface-document", {
   /** Who may read the session may hold it (surfaces.ts). */
   admission: obj({}),
   state: {
-    /** The working revision, and why the saved work cannot be read (null when it can). */
-    live: obj({ revision: int({ min: 0 }), problem: nullable(str()) }),
+    /** What a page that follows needs to know whether to ask for `changes`. */
+    live: obj({
+      /** The working revision. */
+      revision: int({ min: 0 }),
+      /** The newest one that was more than typing. */
+      other: int({ min: 0 }),
+      /** The blocks changed last, newest first, at most 32. */
+      recent: arr(obj({ ref: str(), typed: int({ min: 0 }), other: int({ min: 0 }) })),
+      /** `recent` names every block still there that changed after this revision. */
+      since: int({ min: 0 }),
+      /** Why the saved work cannot be read; null when it can. */
+      problem: nullable(str()),
+      /** Whether the caller may edit now; null while Pi Roam does not say. */
+      mayEdit: nullable(bool()),
+    }),
   },
   methods: {
     /**
      * Takes every edit or none, once for each `id`: a retry sends the same one. `round` names Exo's run within the session:
-     * every operation of Exo's has one and no person's does; `cause` is what the operation answers.
+     * every operation of Exo's has one and no person's does; `cause` is what the operation answers. `page` is the page a person sends it from: theirs
+     * always, never Exo's. One that is not open any more is told `elsewhere`.
      */
     operate: method(
-      obj({ id: str({ min: 1 }), seen: int({ min: 0 }), round: opt(int({ min: 0 })), cause: opt(str()), edits: arr(Edit, { min: 1 }) }),
+      obj({ id: str({ min: 1 }), seen: int({ min: 0 }), round: opt(int({ min: 0 })), cause: opt(str()), page: opt(Page), edits: arr(Edit, { min: 1 }) }),
       union([obj(Taken), Refusal]),
     ),
-    /** Records the finished change as one immutable version; null while it holds a block with no final form yet. */
-    finish: method(obj({ id: str({ min: 1 }) }), union([obj({ ...Taken, version: nullable(str()) }), Refusal])),
+    /** Records the finished change as one immutable version; null while it holds a block with no final form yet. `page` as in `operate`. */
+    finish: method(obj({ id: str({ min: 1 }), page: opt(Page) }), union([obj({ ...Taken, version: nullable(str()) }), Refusal])),
     /** A recorded version, exactly as it was recorded; null when there is none of that id. */
     version: method(
       obj({ id: str() }),
       nullable(obj({ id: str(), revision: int({ min: 0 }), author: Author, time: str(), messages: arr(unknown()) })),
     ),
-    /** The surface now. */
+    /** The surface now, words and all, from one save. */
     read: method(undefined, Surface),
+    /** Everything that changed after `since`, however long ago that was. */
+    changes: method(obj({ since: int({ min: 0 }) }), Changes),
+    /** What someone removed: one entry for a block with what it held. No joined line, closed column or what an undo took away. */
+    removed: method(undefined, Removed),
   },
 });
 
 /** The members of a block's shared text. */
 export const Words = surfacesPlugin.text("words");
 
-/** One text of one block, as an editor holds it: Roam's own collaborative text, saved by our store. */
+/** One text of one block, as an editor on `page` holds it: Roam's own collaborative text, one for all pages, saved by our store. */
 export const SurfaceWords = surfacesPlugin.remote("block-words", {
   version: 1,
-  params: { session: SessionId, ref: str(), slot: str() },
+  params: { session: SessionId, ref: str(), slot: str(), page: Page },
   hostAddress: () => Server(),
   /** Who may read the session may hold its texts (surfaces.ts). */
   admission: obj({}),

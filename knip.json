@@ -96,12 +96,22 @@
         "web.tsx",
         "worker.ts",
         "demo/surface-turns.ts",
+        "demo/live-document.ts",
+        "demo/section.ts",
+        "demo/changed.ts",
+        "demo/cleanup.ts",
+        "demo/insert.ts",
+        "demo/keep.ts",
+        "demo/turn.ts",
         "editor/blocks.ts",
         "editor/exo-on-surface.ts",
         "editor/surface-editor.ts",
         "test/**/*.test.ts",
         "test/react-screen/{server.ts,web.tsx}",
-        "test/a2ui-screen/web.tsx"
+        "test/a2ui-screen/web.tsx",
+        "test/beside/server.ts",
+        "test/page/web.tsx",
+        "test/crash-child.ts"
       ],
       "project": [
         "**/*.ts",
@@ -116,8 +126,7 @@
       // build.ts names the others in its list.
       "entry": [
         "build.ts",
-        "pages.ts",
-        "tools.ts",
+        "limits.ts",
         "view.tsx",
         "built/*.ts"
       ],

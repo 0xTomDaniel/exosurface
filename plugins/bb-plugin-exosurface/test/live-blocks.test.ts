@@ -29,10 +29,10 @@ class Sheet {
   seen: number | undefined;
   try(author: Author, ...edits: Edit[]) {
     const act = this.acts.find(({id}) => edits.some(edit => edit.do === 'undo' && edit.operation === id)) ?? null;
-    const read = readSurface({head: this.revision === 0 ? undefined : {format: 1, revision: this.revision}, order: JSON.parse(this.order), blocks: [...this.rows.values()].map(row => JSON.parse(row) as unknown)});
+    const read = readSurface({head: this.revision === 0 ? undefined : {format: 1, revision: this.revision, other: 0, ordered: 0}, order: JSON.parse(this.order), blocks: [...this.rows.values()].map(row => JSON.parse(row) as unknown)});
     assert.ok(read.ok, read.ok ? '' : read.reason);
     const outcome = apply(read.surface, {id: `op${String(this.revision)}`, author, time: '2026-12-26T18:00:00.000Z', seen: this.seen ?? this.revision, edits, ...author.kind === 'exo' ? {round: 12} : {}},
-      {before: null, used: () => false, act, later: act === null ? [] : this.acts.filter(({revision}) => revision > act.revision)}, (ref, slot) => this.words.get(ref)?.[slot] ?? '');
+      {before: null, used: () => false, removed: () => null, cut: null, act, later: act === null ? [] : this.acts.filter(({revision}) => revision > act.revision)}, (ref, slot) => this.words.get(ref)?.[slot] ?? '');
     if (!outcome.ok) return outcome;
     assert.ok(outcome.save);
     const {head, order, blocks, removed, words, operation} = outcome.save;
@@ -248,6 +248,7 @@ void test('rule: a row changes one cell at a time, so two people in different ce
   sheet.act(ann, value('r', 'cell:t', {time: '14:00'}));
   sheet.act(bob, value('r', 'cell:n', {number: 20, unit: 'kg'}));
   assert.deepEqual([sheet.block('r').value, sheet.changed.get('r')?.fields], [{fields: {t: {time: '14:00'}, s: {state: 'next'}, n: {number: 20, unit: 'kg'}}, tone: 'risk'}, ['cell:n']]);
+  sheet.seen = undefined;
   sheet.act(exo, drop('r', 'cell:s'));
   assert.deepEqual([sheet.block('r').value, sheet.changed.get('r')?.fields], [{fields: {t: {time: '14:00'}, n: {number: 20, unit: 'kg'}}, tone: 'risk'}, ['cell:s']]);
   for (const edit of [value('r', 'fields', {}), drop('r', 'fields'), value('r', 'cell:t', {state: 'now'}), value('r', 'cell:w', {words: 'x'}), value('r', 'cell:other', {time: '9:00'}), value('r', 'cell:__proto__', {time: '9:00'}), value('r', 'cell:', {time: '9:00'})])

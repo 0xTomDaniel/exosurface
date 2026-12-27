@@ -60,7 +60,7 @@ for (const [name, shared] of [["unshared", false], ["shared", true]] as const)
     const both = async (who: PiRoamPrincipal) => {
       const host = await server.client(who, context);
       return [
-        await outcome(async () => (await host.get(SurfaceWords, { session: surface, ref: "b1", slot: "" }, context)).wordsOpen({}, context)),
+        await outcome(async () => (await host.get(SurfaceWords, { session: surface, ref: "b1", slot: "", page: "a page" }, context)).wordsOpen({}, context)),
         await outcome(async () => (await host.get(AgentConversation, { session: surface, conversation: "1" as never }, context)).view?.value),
       ];
     };

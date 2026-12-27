@@ -43,12 +43,12 @@ class Page {
       const depth = line.search(/\S/) / 2, [ref = '', kind] = line.trim().split(' ');
       above.length = depth;
       this.at.order.push(ref);
-      this.at.blocks[ref] = {...block(ref, kind), parent: above.at(-1) ?? null, keep: null, priority: null, author: ann, changedBy: ann, at: 0, changedBefore: null, moves: []};
+      this.at.blocks[ref] = {...block(ref, kind), parent: above.at(-1) ?? null, keep: null, priority: null, author: ann, changedBy: ann, at: 0, changedBefore: null, moves: [], typed: 0, other: 0};
       above.push(ref);
     }
   }
   get surface() {
-    const read = readSurface({head: {format: 1, revision: this.revision}, order: this.at.order, blocks: Object.values(this.at.blocks)});
+    const read = readSurface({head: {format: 1, revision: this.revision, other: 0, ordered: 0}, order: this.at.order, blocks: Object.values(this.at.blocks)});
     assert.ok(read.ok, read.ok ? '' : read.reason);
     return read.surface;
   }
@@ -59,7 +59,7 @@ class Page {
     this.asked = [];
     const {surface} = this, before = structuredClone(surface);
     const outcome = apply(surface, {id: `op${String(this.revision + 1)}`, author, time: '2026-12-26T18:00:00.000Z', seen, edits, ...author.kind === 'exo' ? {round: 12} : {}},
-      {before: null, used: ref => Object.hasOwn(this.at.removed, ref), act, later: act === null ? [] : this.acts.filter(({revision}) => revision > act.revision)}, (ref, slot) => { this.asked.push(ref); return slot === '' ? this.words.get(ref) ?? '' : ''; });
+      {before: null, used: ref => Object.hasOwn(this.at.removed, ref), removed: ref => this.at.removed[ref] ?? null, cut: null, act, later: act === null ? [] : this.acts.filter(({revision}) => revision > act.revision)}, (ref, slot) => { this.asked.push(ref); return slot === '' ? this.words.get(ref) ?? '' : ''; });
     assert.deepEqual(surface, before, 'the surface it is given is never changed');
     if (!outcome.ok) return outcome;
     const {save} = outcome;
@@ -80,7 +80,7 @@ class Page {
     return this.revision;
   }
   type(author: Author, ref: string, words: string): void {
-    const outcome = typed(this.revision, this.at.blocks[ref], author, {ref, slot: ''});
+    const outcome = typed({revision: this.revision, other: 0, ordered: 0}, this.at.blocks[ref], author, {ref, slot: ''});
     assert.ok(outcome.ok);
     this.revision = outcome.head.revision;
     this.at.blocks[ref] = saved(outcome.block);
@@ -401,18 +401,14 @@ void test('rule: a removed row says how a block went: removed, closed with its c
   assert.ok(['j removed', 'j1 removed', 'c removed'].every(row => page.went.includes(row)), 'columns someone removed did not close');
 });
 
-void test('rule: undo of a new block is refused once someone else changed it, also when its author typed after them', () => {
+void test('rule: undo of a new block is refused while words were added to it, whoever typed them', () => {
   const page = new Page('a');
-  const mine = page.act(ann, insert('m', 'line', null));
+  const made = page.act(ann, insert('m', 'line', null));
   page.type(ann, 'm', 'Mine');
-  const undone = page.undo(ann, mine);
-  assert.deepEqual([page.shown, page.at.removed['m']?.was.words], ['a', {'': 'Mine'}]);
-  page.undo(ann, undone);
-  const other = page.act(ann, insert('n', 'line', null));
-  page.type(bob, 'n', 'His');
-  assert.match(page.refused('changed', ann, [page.undoing(other)]), /n was changed by someone else/);
-  page.type(ann, 'n', 'His and mine');
-  page.refused('changed', ann, [page.undoing(other)]);
+  assert.match(page.refused('changed', ann, [page.undoing(made)]), /m was changed since/);
+  page.type(bob, 'm', '');
+  page.undo(ann, page.undo(ann, page.undo(ann, made)));
+  assert.equal(page.shown, 'a');
 });
 
 void test('rule: a block an undo brings back is as it was, its moves too, so a move made before is still refused', () => {
@@ -422,14 +418,15 @@ void test('rule: a block an undo brings back is as it was, its moves too, so a m
   page.act(ann, {do: 'keep', ref: 'c', keep: 'words'}, {do: 'keep', ref: 'c', keep: null}, {do: 'value', ref: 'c', field: 'as', value: 'caption'});
   const was = structuredClone(page.at.blocks['c']);
   page.undo(ann, page.act(ann, remove('c')));
-  assert.deepEqual(page.at.blocks['c'], was);
+  assert.deepEqual(page.at.blocks['c'], {...was, typed: page.revision, other: page.revision}, "only its return is new");
   page.refused('moved', ann, [move('c', null)], seen);
 });
 
-void test('rule: until values, words and Keep can go back too, undo of an act that also changed them is refused whole', () => {
+void test('rule: an act that moved a block and changed its value is undone whole', () => {
   const page = new Page('a\nb');
   const act = page.act(ann, move('b', 'a'), {do: 'value', ref: 'b', field: 'as', value: 'caption'});
-  assert.match(page.refused('invalid', ann, [page.undoing(act)]), /cannot be undone yet/);
+  page.undo(ann, act);
+  assert.deepEqual([page.shown, page.at.blocks['b']?.value], ['a b', {as: 'plain'}]);
   page.refused('gone', ann, [{do: 'undo', operation: 'never'}]);
 });
 
