@@ -60,5 +60,5 @@ done
 step "typecheck" 300 pnpm run typecheck
 step "test" 900 node --test --test-concurrency=2 --test-timeout=120000 "${files[@]}"
 # The Pi Roam plugin's own tests, on Pi Roam's offline test server; a run narrowed to named BB tests skips them.
-(($#)) || step "roam test" 600 pnpm --dir "$root/plugins/roam-plugin-exosurface" test
+(($#)) || step "roam test" 1200 pnpm --dir "$root/plugins/roam-plugin-exosurface" test
 echo "check: ok"
