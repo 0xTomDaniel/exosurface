@@ -44,6 +44,7 @@ const WORDS = `(() => {
 const KEYS = {
   Enter: { code: "Enter", windowsVirtualKeyCode: 13, text: "\r" },
   Backspace: { code: "Backspace", windowsVirtualKeyCode: 8, text: undefined },
+  Tab: { code: "Tab", windowsVirtualKeyCode: 9, text: undefined },
   Escape: { code: "Escape", windowsVirtualKeyCode: 27, text: undefined },
 } as const;
 /** What a tick, a time, an amount or a choice shows, by its block. */

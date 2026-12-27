@@ -60,6 +60,8 @@ export interface DrawingOptions {
   readonly field?: (ref: Ref, place: HTMLElement | null) => void;
   /** Where the page itself draws a diagram that is not steps in lanes, one `id` a place; null: that place is gone. Without it its source stands there. */
   readonly diagram?: (id: string, to: DiagramPlace | null) => void;
+  /** What an empty line of text says, where the page cannot do all that the prototype's can. */
+  readonly hint?: string;
 }
 export interface DiagramPlace {
   readonly place: HTMLElement;
@@ -460,7 +462,7 @@ function money({ value, unit, as }: NonNullable<Line["amount"]>): string {
 }
 
 /** Makes a frame show its line. */
-function fill(frame: Frame): void {
+function fill(frame: Frame, hint = HINTS["text"]): void {
   const { p, line } = frame;
   if (!p || !line) return;
   const { type, words, title = "", tone = "", done = false, when = "", amount } = line;
@@ -477,7 +479,7 @@ function fill(frame: Frame): void {
     p.viz.hidden = type !== "view" && type !== "own";
     p.t.contentEditable = "plaintext-only";
     frame.locked = false;
-    p.t.dataset["ph"] = HINTS[type] ?? "";
+    p.t.dataset["ph"] = (type === "text" ? hint : HINTS[type]) ?? "";
     p.t.setAttribute("aria-label", NAMES[type] ?? "Text");
   }
   write(p.t, words);
@@ -528,7 +530,7 @@ const amountOf = (frame: Frame) => frame.line?.amount ?? { value: 0, unit: "" };
 
 const SURFACE = "surface";
 
-export function openDrawing({ box, words, framed, picked, pressed, field, diagram }: DrawingOptions): SurfaceDrawing {
+export function openDrawing({ box, words, framed, picked, pressed, field, diagram, hint }: DrawingOptions): SurfaceDrawing {
   const frames = new Map<Ref, Frame>();
   const processor = new MessageProcessor([CATALOG], ({ sourceComponentId }) => {
     const button = refOf(sourceComponentId);
@@ -566,7 +568,7 @@ export function openDrawing({ box, words, framed, picked, pressed, field, diagra
   };
   render();
   const settle = (frame: Frame) => {
-    fill(frame);
+    fill(frame, hint);
     if (!frame.p) return;
     const { t, ck, when, val } = frame.p;
     const typed = mayType(frame.dataset["id"] ?? "");

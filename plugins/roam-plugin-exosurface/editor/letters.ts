@@ -24,9 +24,9 @@ type Batch = Static<typeof Batch>;
 export type Sent = Omit<Batch, "acts" | "uncertain">;
 /**
  * One opening of one text. `acts` are in no batch yet. `left`: its page or its text session is gone, and someone else must
- * bring the rest home. `early`: the document has not got the line yet, so nobody can.
+ * bring the rest home. `early`: the act `until` has not made or changed the line yet, so nobody can.
  */
-const Sitting = obj({ key: Counted, ref: str(), slot: str(), left: opt(lit(true)), early: opt(lit(true)), batches: arr(Batch), acts: arr(Act) });
+const Sitting = obj({ key: Counted, ref: str(), slot: str(), left: opt(lit(true)), early: opt(lit(true)), until: opt(str()), batches: arr(Batch), acts: arr(Act) });
 type Sitting = Static<typeof Sitting>;
 /**
  * Why words did not go in: the person may not write here, the line is gone, their place cannot be found, Pi Roam refused
@@ -112,7 +112,7 @@ export interface LettersState {
 }
 interface Inside extends LettersState {
   readonly left: readonly Sitting[];
-  /** Something typed in a line that the document has is not saved yet. */
+  /** Something typed is not saved yet, in lines that no act has yet to make or change. */
   readonly unsent: boolean;
 }
 
@@ -125,9 +125,9 @@ export class Letters {
   /** Set while several changes are to be one write. */
   #holding = false;
   readonly #followers = new Set<() => void>();
-  /** The sittings at lines made on this page, until their text is open. */
+  /** The sittings at lines that an act of this page makes or changes, until their text has it. */
   readonly #early = new Map<string, number>();
-  /** Of those lines, the ones the document has. */
+  /** The acts the document took. */
   readonly #landed = new Set<string>();
 
   constructor(slotOf: (page: string) => SlotHandle<Kept>, page: string) {
@@ -141,7 +141,7 @@ export class Letters {
     this.#followers.add(changed);
     return () => void this.#followers.delete(changed);
   };
-  /** Resolves when all that is typed is saved, or offered; what stands in lines the document has not got yet is not waited for. */
+  /** Resolves when all that is typed is saved, or offered; what stands in lines an act has yet to make or change is not waited for. */
   allSaved(): Promise<void> {
     return new Promise((done) => {
       const look = () => {
@@ -205,16 +205,24 @@ export class Letters {
       this.#write(this.#now);
     }
   }
-  /** All the words of a line made on this page whose text is not open yet. */
-  typedEarly(ref: string, words: string): void {
+  /** All that was typed in a line that the act `until` makes or changes, before the line's text has what the act does. */
+  typedEarly(ref: string, until: string, steps: readonly { readonly near: string; readonly cut: string; readonly words: string }[]): void {
     this.together(() => {
       const before = this.#early.get(ref);
       if (before !== undefined) this.end(before);
-      if (words === "") return;
+      this.#early.delete(ref);
+      if (steps.length === 0) return;
       const key = this.sit(ref, "");
       this.#early.set(ref, key);
-      if (!this.#landed.has(ref)) this.#change(key, (sitting) => ({ ...sitting, early: true }));
-      this.typed(key, { after: null, near: "", id: ["", ref, 0], text: words });
+      if (!this.#landed.has(until)) this.#change(key, (sitting) => ({ ...sitting, early: true, until }));
+      // No text gave these letters names yet: whoever brings them home finds their place by the words before it.
+      const nowhere: Id = ["", "", 0];
+      let count = 0;
+      for (const { near, cut, words } of steps) {
+        if (cut !== "") this.typed(key, { from: nowhere, to: nowhere, near, cut });
+        if (words !== "") this.typed(key, { after: near === "" ? null : nowhere, near, id: ["", ref, count], text: words });
+        count += words.length + 1;
+      }
     });
   }
   /** The text of the line is open, and `use` types its words there. */
@@ -222,20 +230,23 @@ export class Letters {
     use();
     const key = this.#early.get(ref);
     this.#early.delete(ref);
-    this.#landed.delete(ref);
     if (key !== undefined) this.end(key);
   }
-  /** The document has these lines now; without `refs`: no act that makes a line waits any more. */
-  landed(refs?: readonly string[]): void {
-    for (const ref of refs ?? []) this.#landed.add(ref);
-    if (!this.#now.sittings.some((one) => one.early && (refs === undefined || refs.includes(one.ref)))) return;
-    const { sittings } = this.#now;
-    this.#write({ ...this.#now, sittings: sittings.map(({ early, ...one }) => (early && refs !== undefined && !refs.includes(one.ref) ? { ...one, early } : one)) });
+  /** The document took the act, and the lines typed in after it can be brought home; without it: no act waits any more. */
+  landed(act?: string): void {
+    if (act !== undefined) this.#landed.add(act);
+    const waits = (one: Sitting) => one.early === true && act !== undefined && one.until !== undefined && one.until !== act;
+    if (!this.#now.sittings.some((one) => one.early && !waits(one))) return;
+    this.#write({ ...this.#now, sittings: this.#now.sittings.map((one) => {
+      const { key, ref, slot, left, batches, acts } = one;
+      return waits(one) ? one : { key, ref, slot, ...(left && { left }), batches, acts };
+    }) });
   }
-  /** The document refused these lines: the words typed in them are offered. */
-  notTaken(refs: readonly string[]): void {
+  /** The document refused the act: the `words` it had for new lines are offered, and what was typed in its lines since. */
+  notTaken(act: string, words: string): void {
     this.together(() => {
-      for (const { key, ref, acts } of this.#now.sittings.filter((one) => one.early && refs.includes(one.ref))) {
+      if (words !== "") this.#offer({ ref: "", slot: "" }, words, "refused");
+      for (const { key, ref, acts } of this.#now.sittings.filter((one) => one.early && one.until === act)) {
         this.offer(key, acts, "refused");
         this.end(key);
         this.#early.delete(ref);
@@ -276,7 +287,7 @@ export class Letters {
       if (sitting.batches.some((batch) => same(batch) && batch.seq === seq)) return sitting;
       // Pi Roam gives up a batch that may be saved when it no longer knows its client; the others it makes anew.
       const givenUp = sitting.batches.filter((batch) => batch.client !== client && batch.uncertain);
-      this.#offer(sitting, givenUp.flatMap(({ acts }) => acts), "unknown");
+      this.#offer(sitting, wordsOf(givenUp.flatMap(({ acts }) => acts)), "unknown");
       const again = sitting.batches.filter((batch) => !same(batch) && !givenUp.includes(batch)).flatMap(({ acts }) => acts);
       const all = [...again, ...sitting.acts];
       const inBatch = mutations.reduce((sum, mutation) => sum + (typeof mutation.at(-1) === "string" ? (mutation.at(-1) as string).length : 0), 0);
@@ -298,7 +309,7 @@ export class Letters {
   /** `acts` of the sitting can't go in: their words are offered. */
   offer(key: number, acts: readonly Act[], why: Why): void {
     this.#change(key, (sitting) => {
-      this.#offer(sitting, acts, why);
+      this.#offer(sitting, wordsOf(acts), why);
       const stay = (one: Act) => !acts.includes(one);
       return {
         ...sitting,
@@ -320,8 +331,7 @@ export class Letters {
     if (this.sitting(key) !== undefined) this.#write({ ...this.#now, sittings: this.#now.sittings.filter((one) => one.key !== key) });
   }
 
-  #offer({ ref, slot }: Sitting, acts: readonly Act[], why: Why): void {
-    const words = wordsOf(acts);
+  #offer({ ref, slot }: Pick<Sitting, "ref" | "slot">, words: string, why: Why): void {
     if (words === "") return;
     const id = this.#now.last + 1;
     this.#now = { ...this.#now, last: id, offered: [...this.#now.offered, { id, ref, slot, words, why }] };

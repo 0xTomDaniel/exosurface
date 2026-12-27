@@ -18,6 +18,8 @@ button.main{background:var(--pi);border-color:var(--pi);color:var(--on);font-wei
 .txt:empty::before{content:attr(data-ph);color:var(--dim);opacity:.75;pointer-events:none}
 .b[data-type=text] .txt:empty:not(:focus)::before,.b[data-type=bullet] .txt:empty:not(:focus)::before{content:""}
 .b.blank .txt:empty::before{content:none}
+/* Not without height: the browser would leave the cursor before the letter it puts there. */
+.b.unseen{position:absolute;opacity:0;pointer-events:none}
 .b[data-type=h1]{font-size:30px;font-weight:700;line-height:1.25;margin-bottom:6px}
 .b[data-type=h2]{font-size:20px;font-weight:650;line-height:1.35;margin-top:14px}
 .b[data-type=callout] .ln{background:var(--soft);border-radius:8px;padding:10px 12px}
