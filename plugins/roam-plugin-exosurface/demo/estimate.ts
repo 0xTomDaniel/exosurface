@@ -135,10 +135,12 @@ const PERSON = `window.person = (() => {
   };
   return { field, button, pressable, words, totals, total, look };
 })();`;
-/** In the page, before its first script: what it sends on its connection, and a way to lose what comes back. */
+/** In the page, before its first script: what it sends on its connection, and ways to lose that or what comes back. */
 const CONNECTION = `{
   window.sent = [];
   let armed = false;
+  let away = false;
+  window.losePresses = () => { away = true; };
   let lost = false;
   const open = new Set();
   window.loseReceipts = () => { armed = true; };
@@ -155,6 +157,7 @@ const CONNECTION = `{
     send(frame) {
       const words = typeof frame === "string" ? frame : new TextDecoder().decode(frame);
       window.sent.push(words);
+      if (away && words.includes('"cause"')) return;
       lost ||= armed && words.includes('"cause"');
       super.send(frame);
     }
@@ -192,6 +195,8 @@ export interface Estimate {
   field(label: string): Promise<string>;
   /** From the next press on nothing the server answers reaches the open page: its receipt is lost on the way. */
   loseReceipts(): Promise<void>;
+  /** From now on no press reaches the server from the open page, until it is loaded anew. */
+  losePresses(): Promise<void>;
   /** The open page's connection breaks, and it connects again by itself. */
   reconnect(): Promise<void>;
   /** Waits for the open page to have put `count` presses on its connection. */
@@ -359,6 +364,7 @@ export async function openEstimate(colorScheme: "light" | "dark" = "light", scri
       field: (label) => wait(`the field "${label}"`, () =>
         opened.browser.evaluate<string>(`((field) => field?.value ?? field?.innerText ?? "")(person.field(${JSON.stringify(label)}))`)),
       loseReceipts: () => wait("the page to lose receipts", () => opened.browser.evaluate("window.loseReceipts()")),
+      losePresses: () => wait("the page to lose its presses", () => opened.browser.evaluate("window.losePresses()")),
       reconnect: () => wait("the page's connection to break", () => opened.browser.evaluate("window.reconnect()")),
       delivered,
       deliveredAll: (count) => wait(`${String(count)} deliveries`, async () => {
