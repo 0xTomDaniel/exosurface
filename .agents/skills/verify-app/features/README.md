@@ -90,7 +90,7 @@ The Pi Roam plugin (paths relative to `plugins/roam-plugin-exosurface/`), driven
 
 | Feature | Criteria | Demo | Source |
 | --- | --- | --- | --- |
-| [roam-home](./roam-home.md) (file) | `roam-home#acceptance-first`, `roam-home#acceptance-list` | `demo/home`; by hand `demo/navigation list` | `home/open-home.ts` (making and finding Home), `home/my-surfaces.ts` (what the sidebar lists), `home/server.ts`, `home/store.ts`, `home/app.tsx` (landing, sidebar) |
+| [roam-home](./roam-home.md) (file) | `roam-home#acceptance-first`, `roam-home#acceptance-list`, `roam-home#acceptance-working`, `roam-home#acceptance-finished` | `demo/home`; by hand `demo/navigation list` and `demo/working` | `home/open-home.ts` (making and finding Home), `home/my-surfaces.ts` (what the sidebar lists), `home/server.ts`, `home/store.ts`, `home/app.tsx` (landing, sidebar) |
 
 Live-BB-only: needs the real BB app or daemon, a real OptChat, or a real model or provider. Not driven by this skill; no live evaluation is authorized.
 

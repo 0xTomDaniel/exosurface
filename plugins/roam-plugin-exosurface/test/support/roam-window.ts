@@ -97,6 +97,8 @@ const WATCH = `(() => {
 /** One browser window signed in as one person. */
 export class RoamWindow {
   static readonly #open = new Set<RoamWindow>();
+  /** The last close begun, once it ended. */
+  static #closing: Promise<unknown> = Promise.resolve();
   readonly browser: Browser;
   readonly #origin: string;
   readonly #server: TestServer;
@@ -220,9 +222,15 @@ export class RoamWindow {
     if (await this.browser.evaluate<boolean>(failed)) throw new Error(`Pi Roam did not load the plugin in the page: ${JSON.stringify(this.#server.errors)}`);
   }
 
+  /**
+   * Closes it once every window closed before it is gone: outside the test runner Pi Roam's driver ends Chromium with its
+   * last page, and of pages that close together it takes the first one gone for the last.
+   */
   close(): Promise<void> {
     RoamWindow.#open.delete(this);
-    return this.browser.close();
+    const closed = RoamWindow.#closing.then(() => this.browser.close());
+    RoamWindow.#closing = closed.catch(() => undefined); // its caller is told; the next one closes all the same
+    return closed;
   }
 
   /** Closes every window still open: what a run that failed halfway leaves. One that fails is told once all were tried. */

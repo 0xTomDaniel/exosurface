@@ -6,5 +6,5 @@ demo=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 PATH="$(cd "$demo/../../.." && just pinned-path)" # the Node mise.toml pins (justfile)
 cd "$demo/.."
 node ../roam-page-code/build.ts # before the sandbox, where the checkout is read-only
-# The demo ends itself after 150 s; were it to hang, this ends it and all it started.
-exec timeout -k 20 180 "$demo/in-own-root" node --disable-warning=ExperimentalWarning --import ./demo/chromium.ts --import @earendil-works/pi-roam/v1/testing/register demo/home.ts
+# Its start, its steps and its close have a limit each; were it to hang all the same, this ends it and all it started.
+exec timeout -k 40 240 "$demo/in-own-root" node --disable-warning=ExperimentalWarning --import ./demo/chromium.ts --import @earendil-works/pi-roam/v1/testing/register demo/home.ts
