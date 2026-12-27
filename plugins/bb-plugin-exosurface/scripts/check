@@ -14,7 +14,7 @@ set -o pipefail
 parts=(static bb-tests-1/2 bb-tests-2/2 roam-tests-1/3 roam-tests-2/3 roam-tests-3/3)
 part='' shard=''
 case ${1-} in
-  --parts) printf -v json '"%s",' "${parts[@]}"; echo "[${json%,}]"; exit ;;
+  --parts) echo "check: fault on purpose" >&2; exit 1 ;;
   --part)
     [[ $# == 2 && $2 =~ ^[^[:space:]]+$ && " ${parts[*]} " == *" $2 "* ]] || { echo "check: --part takes one of: ${parts[*]}; got: ${*:2}" >&2; exit 2; }
     part=$2; shift 2
