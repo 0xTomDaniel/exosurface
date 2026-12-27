@@ -1,4 +1,4 @@
-// The editor on example content, and its 21 drives in a real browser, held against the baseline in demo/baseline: every
+// The editor on example content, and its drives in a real browser, held against the baseline in demo/baseline: every
 // check by name, and a picture of how each drive leaves the page and of each mockup step, desktop and phone.
 //   editor                 all drives and mockup steps; fails on a check or a picture that is not the baseline's
 //   editor drive-08 ...    only these; "mockup" is the mockup's steps
@@ -36,6 +36,9 @@ import { drive22 } from "./drives/drive-22.ts";
 import { drive23 } from "./drives/drive-23.ts";
 import { drive24 } from "./drives/drive-24.ts";
 import { drive25 } from "./drives/drive-25.ts";
+import { drive26 } from "./drives/drive-26.ts";
+import { drive27 } from "./drives/drive-27.ts";
+import { drive28 } from "./drives/drive-28.ts";
 import { mockupSteps } from "./drives/mockup.ts";
 import { serveEditor } from "./editor-server.ts";
 
@@ -65,6 +68,9 @@ const DRIVES: readonly Drive[] = [
   drive23,
   drive24,
   drive25,
+  drive26,
+  drive27,
+  drive28,
 ];
 const BASELINE = join(import.meta.dirname, "baseline");
 const CHECKS = join(BASELINE, "checks.json");
