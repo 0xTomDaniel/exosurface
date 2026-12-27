@@ -101,7 +101,8 @@ function hereIn(box: HTMLElement, composing: boolean, looking: boolean): Here {
   const element = document.activeElement;
   const ref = box.contains(element) ? refOf(element) : undefined;
   const words = element instanceof HTMLTextAreaElement ? element.value : (element?.textContent ?? "");
-  return { line: ref === undefined ? null : { ref, words }, slash: false, busy: composing, looking };
+  // The list a slash opens names itself on its line while it is open.
+  return { line: ref === undefined ? null : { ref, words }, slash: element?.hasAttribute("aria-controls") === true, busy: composing, looking };
 }
 
 /** A block as `FinishedChanges` reads it. Of a table, a drawing or a button something is always there to say. */

@@ -10,9 +10,10 @@ import { steady } from "./steady.ts";
 import { type Live, type News, SurfaceCopy } from "./surface-copy.ts";
 import { type DrawingOptions, openDrawing, type SurfaceDrawing } from "./surface-drawing.tsx";
 import type { SurfaceBlock } from "./surface-page.ts";
-import { fieldAt, lineAt, type SharedText, typeIn, type Typing, writeField } from "./typed.ts";
+import { editOf, fieldAt, lineAt, type SharedText, typeIn, type Typing, writeField } from "./typed.ts";
 import { followControls, type NotRead, type ValueEdit, valueEdits } from "./values.ts";
-import { type Act, type Edit, type Selection, write } from "./writing.ts";
+import { openSlashList } from "./slash-list.ts";
+import { type Act, type Edit, picksFor, type Selection, write } from "./writing.ts";
 
 /** A block whose texts are to be open, all of them. */
 export interface Wanted {
@@ -23,6 +24,12 @@ export interface Wanted {
 }
 /** An edit as the document takes it: a split at its mark of the letter. */
 export type SentEdit = Exclude<Edit, { do: "split" }> | ValueEdit | { readonly do: "split"; readonly ref: Ref; readonly at: TextAnchor; readonly made: Ref };
+/** A line that an act here makes or changes, or that was pressed before its text was open. `opens`: the next text opened has it; `saved`: the revision that has it. */
+interface Early {
+  readonly line: EarlyLine;
+  opens: boolean;
+  saved?: number;
+}
 /** An open text; `mark` is Pi Roam's mark of a letter in it. */
 interface OpenText extends SharedText {
   readonly mark: (at: number) => TextAnchor;
@@ -52,8 +59,8 @@ export interface LivePageOptions {
   readonly act: (id: string, edits: readonly SentEdit[], seen: number) => Promise<number | null | undefined> | undefined;
   /** What the person wrote is no time, or no number: their line shows its value again. */
   readonly notRead: (what: NotRead) => void;
-  /** Keeps on the device all that was typed in a line since the act `until` made or changed it, until its text has the act. */
-  readonly typedEarly: (ref: Ref, until: string, steps: readonly Step[]) => void;
+  /** Keeps on the device all that was typed in a line since the act `until` made or changed it, until its text has the act; without one, until its text is open. */
+  readonly typedEarly: (ref: Ref, until: string | undefined, steps: readonly Step[]) => void;
   /** That text is open: `use` types the words there. */
   readonly movedIn: (ref: Ref, use: () => void) => void;
   /** A ref never used. */
@@ -93,8 +100,8 @@ export function openLivePage({ box, pressed, diagram, wanted, changed, ask, behi
   const fields = new Map<Ref, HTMLTextAreaElement>();
   const near = new Set<Ref>();
   const ahead = new Ahead();
-  /** The lines that an act here makes or changes, until their text has it. `opens`: the next text opened does. */
-  const early = new Map<Ref, { readonly line: EarlyLine; opens: boolean }>();
+  /** Until their text is open, and has the act. */
+  const early = new Map<Ref, Early>();
   /** How often the texts of a block were opened anew. */
   const again = new Map<Ref, number>();
   /** The line that is there to be typed in and in no document: its first letter makes it. */
@@ -195,7 +202,7 @@ export function openLivePage({ box, pressed, diagram, wanted, changed, ask, behi
       comments.framed(ref, frame);
       if (frame.p) followControls(frame.p, { set: (said) => { set(ref, said); }, redraw: () => { show(); }, done: () => { putCaret(ref, Infinity); } });
     },
-    hint: "Write here",
+    hint: "Write, or press / for blocks",
     field: (ref, place) => {
       if (place === null) {
         part(keyOf(ref, "value"));
@@ -226,7 +233,7 @@ export function openLivePage({ box, pressed, diagram, wanted, changed, ask, behi
     const now = copy.blocks.flatMap(({ ref }): Wanted[] => {
       const slots = copy.block(ref)?.slots ?? [];
       // Words typed before its text was open go in, wherever the line is now.
-      return slots.length > 0 && (early.has(ref) || (drawing.frames.has(ref) && (near.has(ref) || ref === inIt))) ? [{ ref, slots, again: again.get(ref) ?? 0 }] : [];
+      return slots.length > 0 && (early.get(ref)?.line.typed === true || (drawing.frames.has(ref) && (near.has(ref) || ref === inIt))) ? [{ ref, slots, again: again.get(ref) ?? 0 }] : [];
     });
     const say = JSON.stringify(now);
     if (say === told || closed()) return;
@@ -275,12 +282,13 @@ export function openLivePage({ box, pressed, diagram, wanted, changed, ask, behi
   };
   /** The lines the edits make or change, with their words after them; the lines they take away have none. */
   const linesAfter = (id: string, edits: readonly (Edit | ValueEdit)[], made?: EarlyLine) => {
-    const lines = new Map<Ref, { readonly line: EarlyLine; opens: boolean } | undefined>();
+    const lines = new Map<Ref, Early | undefined>();
     const line = (ref: Ref, base: string) => new EarlyLine(base, (steps) => { typedIn(ref, steps); });
     const now = (ref: Ref) => early.get(ref)?.line ?? line(ref, words(ref, ""));
     for (const edit of edits) {
       if (edit.do === "insert" && edit.block.text) lines.set(edit.block.ref, { line: made ?? line(edit.block.ref, edit.words[""] ?? ""), opens: true });
       else if (edit.do === "remove") lines.set(edit.ref, undefined);
+      else if (edit.do === "text") lines.set(edit.ref, { line: line(edit.ref, edit.new), opens: false });
       else if (edit.do === "split") {
         const all = words(edit.ref, "");
         lines.set(edit.ref, { line: line(edit.ref, all.slice(0, edit.at)), opens: false });
@@ -327,9 +335,10 @@ export function openLivePage({ box, pressed, diagram, wanted, changed, ask, behi
         if (revision === null) {
           early.delete(ref);
           part(keyOf(ref, ""));
-        } else if (!one.opens) {
+        } else {
+          one.saved = revision;
+          if (!one.opens) again.set(ref, (again.get(ref) ?? 0) + 1);
           one.opens = true;
-          again.set(ref, (again.get(ref) ?? 0) + 1);
         }
       }
       show();
@@ -358,11 +367,11 @@ export function openLivePage({ box, pressed, diagram, wanted, changed, ask, behi
     getSelection()?.collapse(line.firstChild ?? line, Math.min(at, line.textContent.length));
     line.scrollIntoView({ block: "nearest" });
   };
-  /** Does what the rules (writing.ts) say of a key. */
-  const press = (what: Act, selection: Selection) => {
+  /** Does what the rules (writing.ts) say of a key, a pick or a paste; false: nothing. */
+  const press = (what: Act, selection: Selection): boolean => {
     const blocks = draft === undefined ? shown : [...shown, draftBlock(draft)];
     const done = write({ blocks, words }, selection, what, newRef);
-    if (done === null || done.edits.some(({ do: kind }) => kind === "text")) return;
+    if (done === null) return false;
     const isDone = byPerson(refsOf(done.edits), () => {
       // The draft is in no document.
       const edits = done.edits.filter((edit) => edit.do !== "remove" || edit.ref !== draft);
@@ -378,18 +387,44 @@ export function openLivePage({ box, pressed, diagram, wanted, changed, ask, behi
         if (!did([{ do: "insert", block: { ...secondPart(block), ref: first.made }, words: { "": all.slice(first.at) }, parent: block.parent, before }])) return false;
         line.edit(first.at, all.length, "");
         redraw(first.ref, "");
-      } else if (edits.length > 0 && !did(edits)) return false;
+      } else if (first?.do === "text" && early.has(first.ref)) {
+        // The document has not got all its words yet: this line is typed here, and only the others are the act.
+        if (!did(edits.slice(1))) return false;
+        const { from, to, words: put } = editOf(first.old, first.new);
+        early.get(first.ref)?.line.edit(from, to, put);
+        redraw(first.ref, "");
+      } else if (edits.length > 0) {
+        const last = draft;
+        if (edits.length < done.edits.length) draft = undefined;
+        if (!did(edits)) {
+          draft = last;
+          return false;
+        }
+        if (draft !== last && last !== undefined) {
+          early.delete(last);
+          part(keyOf(last, ""));
+        }
+      }
       show();
       return true;
     });
-    if (!isDone) return;
-    putCaret(done.caret.ref, done.caret.part === "words" ? done.caret.at : 0);
+    if (!isDone) return false;
+    if (done.caret.part === "words") putCaret(done.caret.ref, done.caret.at);
+    else drawing.frames.get(done.caret.ref)?.p?.when.focus();
+    return true;
+  };
+  /** The line that an event is in, when it is typed in. */
+  const lineOf = ({ target }: Event) => {
+    const line = target instanceof HTMLElement && target.isContentEditable ? target.closest<HTMLElement>(".txt") : null;
+    const ref = line?.closest<HTMLElement>(".b")?.dataset["id"];
+    return line && ref !== undefined ? { line, ref } : undefined;
   };
   box.addEventListener("keydown", (event) => {
-    const line = event.target instanceof HTMLElement && event.target.isContentEditable ? event.target.closest<HTMLElement>(".txt") : null;
-    const ref = line?.closest<HTMLElement>(".b")?.dataset["id"];
+    const on = lineOf(event);
     const selected = getSelection();
-    if (!line || ref === undefined || event.isComposing || !selected?.rangeCount || !["Enter", "Backspace"].includes(event.key)) return;
+    if (slash.key(event)) return;
+    if (!on || event.isComposing || !selected?.rangeCount || !["Enter", "Backspace"].includes(event.key)) return;
+    const { line, ref } = on;
     const at = startIn(line, selected.getRangeAt(0));
     if (event.key === "Enter") {
       event.preventDefault();
@@ -405,6 +440,36 @@ export function openLivePage({ box, pressed, diagram, wanted, changed, ask, behi
       press({ do: "backspace" }, { ref, at: 0, to: 0 });
     }
   }, { signal: life.signal });
+  const slash = openSlashList(box);
+  box.addEventListener("input", (event) => {
+    const on = lineOf(event);
+    if (on) slash.offer(on.line, picksFor({ blocks: shown, words }, on.ref), (pick) => { press({ do: "pick", pick }, { ref: on.ref, at: 0, to: 0 }); });
+  }, { signal: life.signal });
+  box.addEventListener("focusout", () => { slash.close(); }, { signal: life.signal });
+  // Before the line itself hears it, which makes one line of what is pasted.
+  box.addEventListener("paste", (event) => {
+    const on = lineOf(event);
+    const text = event.clipboardData?.getData("text/plain") ?? "";
+    const selected = getSelection();
+    if (!on || !selected?.rangeCount || text.split("\n").filter((one) => one.trim() !== "").length < 2) return;
+    const at = startIn(on.line, selected.getRangeAt(0));
+    const selection = { ref: on.ref, at, to: at + selected.toString().length };
+    if (!press({ do: "paste", text }, selection)) return;
+    event.preventDefault();
+    event.stopPropagation();
+  }, { capture: true, signal: life.signal });
+  /** A line whose text is not open yet is typed in on the page until it is. Unless something is typed, it is as before once the person is gone. */
+  const typeEarly = (ref: Ref) => {
+    if (!mayType || typings.has(keyOf(ref, "")) || copy.block(ref)?.slots.includes("") !== true) return;
+    early.set(ref, { line: new EarlyLine(words(ref, ""), (steps) => { typedEarly(ref, undefined, steps); }), opens: true, saved: 0 });
+    join(ref, "");
+    allow();
+  };
+  // Before the browser looks for a place for the cursor.
+  box.addEventListener("mousedown", ({ target }) => {
+    const ref = target instanceof Element ? target.closest(".txt")?.closest<HTMLElement>(".b")?.dataset["id"] : undefined;
+    if (ref !== undefined) typeEarly(ref);
+  }, { capture: true, signal: life.signal });
   /** A press on the empty part of the page and around it: below the last line it is there to write on, on a blank surface anywhere. */
   (scrollerOf(box) ?? document.body).addEventListener("click", (event) => {
     if (!(event.target instanceof Node) || !mayType || !known) return;
@@ -426,6 +491,12 @@ export function openLivePage({ box, pressed, diagram, wanted, changed, ask, behi
     for (const typing of typings.values()) typing.hear();
     const before = draft;
     const now = blocksNow(asks);
+    // One of a long paste, far from the screen: the page holds its words, and opens its text when it comes near.
+    for (const [ref, { line, saved }] of early)
+      if (saved !== undefined && saved <= copy.revision && !line.typed && !near.has(ref) && ref !== lineIn()) {
+        early.delete(ref);
+        part(keyOf(ref, ""));
+      }
     const there = new Set(now.map(({ ref }) => ref));
     for (const key of typings.keys()) if (!there.has(key.slice(0, key.indexOf(" ")))) part(key);
     draws(() => { drawing.show(now, comments.beside(now)); });
@@ -537,6 +608,7 @@ export function openLivePage({ box, pressed, diagram, wanted, changed, ask, behi
     },
     close() {
       life.abort();
+      slash.close();
       clearTimeout(nextQuestion);
       sight.disconnect();
       for (const key of [...typings.keys()]) part(key);

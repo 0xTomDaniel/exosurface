@@ -16,7 +16,7 @@ import { type LivePage, openLivePage, type SentEdit, type Wanted } from "./edito
 import { type Looking, openLooking } from "./editor/looking.ts";
 import type { NotRead } from "./editor/values.ts";
 import type { DiagramPlace } from "./editor/surface-drawing.tsx";
-import { Elsewhere, StatusLine } from "./editor/status-line.tsx";
+import { Elsewhere, StatusLine, useReason } from "./editor/status-line.tsx";
 import { messages } from "./messages.ts";
 import { OwnPage, type OwnPlace } from "./own-page.tsx";
 import { SurfaceComments } from "./surface-comments.tsx";
@@ -40,7 +40,7 @@ const NOTHING: readonly Waits[] = [];
 /** Sends an act on the lines, and says what became of the lines it makes to the letters typed in them, before the next act goes. */
 async function operate(send: Operate, act: Operation, page: string, letters: Letters | null, ctx: Parameters<Operate>[1]) {
   const edits = act.edits as unknown as readonly SentEdit[];
-  const words = edits.flatMap((edit) => (edit.do === "insert" && edit.words[""] ? [edit.words[""]] : [])).join("\n");
+  const words = edits.flatMap((edit) => (edit.do === "insert" && edit.words[""] ? [edit.words[""]] : edit.do === "text" ? [edit.new] : [])).join("\n");
   try {
     const answer = await send({ ...act, page, edits: act.edits as unknown as Parameters<Operate>[0]["edits"] }, ctx);
     if (answer.ok) letters?.landed(act.id);
@@ -166,7 +166,9 @@ function Page({ session, place, document, acts, exo }: { readonly session: Sessi
   const { t } = useMessages(messages);
   const { live } = document.data;
   const pressing = useAction(acts);
-  const [said, setSaid] = useState<string>();
+  const [said, setSaid] = useReason();
+  /** The newest press was made before the page had the surface. No reason of `said`: beside a press that went it would ask for a second one. */
+  const [unsent, setUnsent] = useState(false);
   /** Why the surface cannot be read. */
   const [unread, setUnread] = useState<string>();
   const [behind, setBehind] = useState(false);
@@ -188,6 +190,8 @@ function Page({ session, place, document, acts, exo }: { readonly session: Sessi
   };
   const press = useLatest((ref: Ref) => {
     const cause = uuidv7();
+    // The buttons are drawn before the page's claim is answered: a press made then is dropped, and the person is told.
+    setUnsent(delivery === undefined);
     if (delivery === undefined) return;
     void pressing.run(async () => {
       const finished = looking.current?.takeAlong() ?? [];
@@ -197,15 +201,15 @@ function Page({ session, place, document, acts, exo }: { readonly session: Sessi
     });
   });
   const lookSaid = useRef<string>(undefined);
+  const saidNow = useLatest(said);
   const look = useLatest((finished: readonly Ref[]) => {
     const cause = uuidv7();
     if (delivery === undefined) return;
     void pressing.overlap(async () => {
       const why = whyNot(await delivery.deliver("look", cause, { cause, finished }));
-      const before = lookSaid.current;
-      lookSaid.current = why;
       // The page looks by itself: that takes away only what a look said, not why an act of the person's was refused.
-      setSaid((was) => why ?? (was === before ? undefined : was));
+      if (why !== undefined || saidNow.current === lookSaid.current) setSaid(why);
+      lookSaid.current = why;
     });
   });
   const act = useLatest((id: string, edits: readonly SentEdit[], seen: number) => {
@@ -288,7 +292,7 @@ function Page({ session, place, document, acts, exo }: { readonly session: Sessi
   }, [delivery, telling]);
   // A refused act is in its own answer alone, a failed one in the report alone, for as long as that lists it.
   const wrong = [
-    live.problem ?? unread, pressing.error ?? said,
+    live.problem ?? unread, pressing.error ?? (unsent ? t("notSent") : said),
     ...(me?.kind === "person" ? failuresOf(exo, me.person) : []),
     waiting.some(({ kept }) => !kept) ? t("notKept") : undefined,
   ].filter((why) => why !== undefined);

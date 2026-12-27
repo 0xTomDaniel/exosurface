@@ -1,0 +1,211 @@
+// A short break of the connection, as phones have all the time, in real browsers on a real Pi Roam server: the page stands as it
+// was, with the caret, the open comment box and every letter; one that lost the surface to another tab says so and can take it back, and
+// what an older page left goes with what the new one does.
+import assert from "node:assert/strict";
+import { it } from "node:test";
+import type { Browser } from "@earendil-works/pi-roam/v1/testing";
+import { openSurface } from "../demo/surface-page.ts";
+import { insert, plain } from "./every-kind.ts";
+
+const skip = process.env["CHROMIUM_BIN"] ? false : "no headless Chromium here (CHROMIUM_BIN)";
+const LINES = [insert("lunch", plain, { "": "Lunch one" }), insert("dinner", plain, { "": "Dinner at eight" })];
+const BOX = `document.querySelector(".thread textarea")`;
+
+/** Loads the page anew with a connection that can be cut and let come back. */
+async function breakable(browser: Browser) {
+  await browser.call("Page.addScriptToEvaluateOnNewDocument", { source: `{
+    const open = new Set();
+    let away = false, losing;
+    window.link = { lose: (what) => { losing = what; }, cut: () => { away = true; for (const one of open) one.close(); }, back: () => { away = false; losing = undefined; }, made: 0 };
+    window.WebSocket = class extends WebSocket {
+      constructor(...to) {
+        super(...to);
+        open.add(this);
+        // Before every listener of the page's.
+        this.addEventListener("message", (event) => { if (losing === "answers") event.stopImmediatePropagation(); });
+        this.addEventListener("open", () => { window.link.made++; });
+        this.addEventListener("close", () => { open.delete(this); });
+        if (away) this.close();
+      }
+      send(words) { if (losing !== "sent") super.send(words); }
+    };
+  }` });
+  await browser.reload();
+  return {
+    cut: () => browser.evaluate("window.link.cut()"),
+    /** From now on what the page sends, or what it is answered, is lost. */
+    lose: (what: "sent" | "answers") => browser.evaluate(`window.link.lose("${what}")`),
+    /** Until the page has a connection again. */
+    back: async () => {
+      const made = await browser.evaluate<number>("window.link.made");
+      await browser.evaluate("window.link.back()");
+      await browser.wait(`window.link.made > ${String(made)}`);
+    },
+  };
+}
+/** Notes each of these elements that leaves the page, if only for a moment, and each loss of the focus. */
+const WATCH = `(() => {
+  const marked = { sheet: document.querySelector(".sheet"), line: document.querySelector('.b[data-id="lunch"] .txt'), box: ${BOX} };
+  window.gone = [];
+  new MutationObserver((all) => {
+    for (const { removedNodes } of all) for (const node of removedNodes) for (const [name, one] of Object.entries(marked)) if (node.contains(one)) window.gone.push(name);
+  }).observe(document, { childList: true, subtree: true });
+  document.addEventListener("focusout", ({ target }) => { window.gone.push("focus of " + target.className); });
+})()`;
+const gone = (browser: Browser) => browser.evaluate<readonly string[]>("window.gone");
+const pause = (ms: number) => new Promise((done) => setTimeout(done, ms));
+
+void it("a short break changes nothing a person sees, and what is typed in it is saved once", { skip }, async () => {
+  const surface = await openSurface(LINES);
+  const { browser } = surface;
+  try {
+    const link = await breakable(browser);
+    const bob = await surface.another("Bob");
+    await browser.wait(`document.querySelector('.b[data-id="dinner"] .marks button')`);
+    await browser.evaluate(`document.querySelector('.b[data-id="dinner"] .marks button').click()`);
+    await browser.wait(`document.activeElement === ${BOX}`);
+    await surface.type("Is eight");
+    // By script: a press elsewhere closes the comments.
+    await browser.wait(`document.querySelector('.b[data-id="lunch"] .txt')?.contentEditable === "plaintext-only"`);
+    await browser.evaluate(`${BOX}.dispatchEvent(new Event("input", { bubbles: true }))`);
+
+    // In the box.
+    await browser.evaluate(WATCH);
+    await link.cut();
+    await surface.typeEach(" too");
+    await bob.putCaret("lunch");
+    await bob.typeEach(" sharp");
+    await pause(1_500);
+    await link.back();
+    await surface.says("lunch", "Lunch one sharp");
+    await pause(1_000);
+    await surface.typeEach(" late?");
+    assert.deepEqual(await browser.evaluate(`[${BOX}.value, ${BOX}.selectionStart, document.activeElement === ${BOX}]`), ["Is eight too late?", 18, true]);
+    assert.deepEqual(await gone(browser), []);
+
+    // In the middle of a line.
+    await surface.putCaret("lunch", 5);
+    await browser.evaluate("void (window.gone.length = 0)");
+    await link.cut();
+    await surface.typeEach(" at");
+    await bob.putCaret("dinner");
+    await bob.typeEach(" thirty");
+    await pause(1_500);
+    assert.equal(await surface.caret(), "lunch: Lunch at| one sharp");
+    await link.back();
+    await surface.says("dinner", "Dinner at eight thirty");
+    await surface.typeEach(" about");
+    assert.equal(await surface.caret(), "lunch: Lunch at about| one sharp");
+    await surface.saved((blocks) => {
+      assert.deepEqual(["lunch", "dinner"].map((ref) => blocks.get(ref)?.words[""]), ["Lunch at about one sharp", "Dinner at eight thirty"]);
+    });
+    await pause(1_000);
+    assert.equal(await surface.caret(), "lunch: Lunch at about| one sharp");
+    assert.deepEqual(await gone(browser), []);
+    await bob.says("lunch", "Lunch at about one sharp");
+
+    // Several breaks in a row.
+    for (const letter of "abc") {
+      await link.cut();
+      await surface.type(letter);
+      await link.back();
+    }
+    await bob.says("lunch", "Lunch at aboutabc one sharp");
+    assert.equal(await surface.caret(), "lunch: Lunch at aboutabc| one sharp");
+    assert.deepEqual(await gone(browser), []);
+    assert.deepEqual(surface.errors(), []);
+  } finally {
+    await surface.close();
+  }
+});
+
+for (const [lost, before] of [["sent", 2], ["answers", 3]] as const) void it(`a line made right before the break stays with its letters and the cursor, and is saved once: ${lost === "sent" ? "it never got there" : "its answer never came"}`, { skip }, async () => {
+  const surface = await openSurface(LINES);
+  const { browser } = surface;
+  try {
+    const link = await breakable(browser);
+    await surface.putCaret("lunch");
+    await browser.evaluate(`addEventListener("keydown", () => { window.link.lose("${lost}"); }, { once: true, capture: true })`);
+    await surface.press("Enter");
+    await surface.typeEach("Soup");
+    const made = (await surface.caret()).split(":")[0];
+    assert.equal(await surface.caret(), `${String(made)}: Soup|`);
+    assert.notEqual(made, "lunch");
+    await pause(500);
+    assert.equal((await surface.exo.read()).blocks.length, before);
+    await browser.evaluate(`(() => { const line = document.activeElement; window.gone = []; new MutationObserver((all) => { for (const { removedNodes } of all) for (const node of removedNodes) if (node.contains(line)) window.gone.push("line"); }).observe(document, { childList: true, subtree: true }); line.addEventListener("blur", () => { window.gone.push("focus"); }); })()`);
+    await link.cut();
+    await pause(1_500);
+    await link.back();
+    await surface.typeEach(" and bread");
+    await surface.saved((blocks) => {
+      assert.deepEqual([...blocks.values()].map(({ words }) => words[""]).sort(), ["Dinner at eight", "Lunch one", "Soup and bread"]);
+    });
+    await pause(1_000);
+    assert.equal(await surface.caret(), `${String(made)}: Soup and bread|`);
+    assert.deepEqual(await gone(browser), []);
+    assert.equal((await surface.exo.read()).blocks.length, 3, "one line");
+    assert.deepEqual(surface.errors(), []);
+  } finally {
+    await surface.close();
+  }
+});
+
+for (const lost of ["sent", "answers"] as const) void it(`what a page left ${lost === "sent" ? "unsent" : "unanswered"} and what the page after it does are both saved, once`, { skip }, async () => {
+  const surface = await openSurface(LINES);
+  const { browser } = surface;
+  try {
+    const link = await breakable(browser);
+    await surface.putCaret("dinner");
+    await link.lose(lost);
+    await surface.press("Enter");
+    await surface.typeEach("Soup");
+    await surface.putCaret("lunch");
+    await surface.typeEach(" sharp");
+    await pause(500);
+    await browser.reload();
+    await surface.putCaret("dinner");
+    await surface.press("Enter");
+    await surface.typeEach("Tea");
+    const all = (blocks: ReadonlyMap<string, { readonly words: Readonly<Record<string, string>> }>) => {
+      assert.deepEqual([...blocks.values()].map(({ words }) => words[""]).sort(), ["Dinner at eight", "Lunch one sharp", "Soup", "Tea"]);
+    };
+    await surface.saved(all);
+    await pause(1_500);
+    await surface.saved(all);
+    assert.deepEqual(surface.errors(), []);
+  } finally {
+    await surface.close();
+  }
+});
+
+for (const when of ["while it is connected", "during a break"] as const) void it(`a page whose surface another tab takes ${when} says so, and takes it back with every letter`, { skip }, async (t) => {
+  const surface = await openSurface(LINES);
+  const { browser } = surface;
+  try {
+    const link = await breakable(browser);
+    const says = (tab: "window" | "window.second") => `${tab}.document.querySelector(".sheet") === null && ${tab}.document.body.innerText.includes("This surface is open in another tab.")`;
+    const typesIn = (tab: "window" | "window.second") => `${tab}?.document.querySelector('.b[data-id="lunch"] .txt')?.contentEditable === "plaintext-only"`;
+    await surface.putCaret("lunch");
+    if (when === "during a break") await link.cut();
+    await surface.typeEach(" sharp");
+    await browser.call("Runtime.evaluate", { expression: "window.second = open(location.href); undefined", userGesture: true });
+    await browser.wait(typesIn("window.second"));
+    const from = Date.now();
+    if (when === "during a break") await link.back();
+    await browser.wait(says("window"));
+    t.diagnostic(`said ${String(Date.now() - from)} ms after the other tab had it${when === "during a break" ? " and the connection came back" : ""}`);
+    const button = `[...document.querySelectorAll("button")].find((one) => one.textContent === "Use it here")`;
+    assert.equal(await browser.evaluate(`${button}.checkVisibility()`), true);
+    await browser.evaluate(`${button}.click()`);
+    await browser.wait(typesIn("window"));
+    await browser.wait(says("window.second"));
+    await surface.says("lunch", "Lunch one sharp");
+    await surface.putCaret("lunch");
+    await surface.typeEach("!");
+    await surface.saved((blocks) => { assert.deepEqual([...blocks.values()].map(({ words }) => words[""]).sort(), ["Dinner at eight", "Lunch one sharp!"]); });
+    assert.deepEqual(surface.errors(), []);
+  } finally {
+    await surface.close();
+  }
+});
