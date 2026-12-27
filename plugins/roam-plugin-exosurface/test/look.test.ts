@@ -252,7 +252,7 @@ for (const [kind, about] of [["comment", { ref: "museum", thread: "t-both" }], [
     assert.match(press, PRESS);
     assert.match(both, /kind="person"/);
     assert.match(both, /Too late\?/);
-    assert.deepEqual(dataIn(both, "surface-act"), { kind, ...about });
+    assert.deepEqual(dataIn(both, "surface-act"), { act: "both", kind, ...about });
     assert.deepEqual(changesIn(both), [
       { ref: "museum", type: "item", how: "changed", before: { value: { fields: { when: { time: "10:00" } } } }, now: { value: { fields: { when: { time: "11:30" } } }, words: { "": "Museum" } } },
     ]);
