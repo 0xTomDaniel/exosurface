@@ -11,6 +11,7 @@ import { build, type BuildOptions, type Plugin } from "esbuild";
 /** What is bundled, and why. `on`: where it runs. A new need is a line here, never a second build. */
 const ENTRIES: readonly { readonly source: string; readonly on: "server" | "page"; readonly why: string }[] = [
   { source: "../bb-plugin-exosurface/legacy/surface/src/live-document.ts", on: "server", why: "the live document's rules, which check with ajv, zod and A2UI's schemas" },
+  { source: "../bb-plugin-exosurface/legacy/surface/src/live-sections.ts", on: "server", why: "the live document read by section, in a file that imports as the BB plugin's do" },
   { source: "view.tsx", on: "page", why: "the page drawn by the BB plugin's own A2UI renderer, blocks and theme" },
 ];
 
