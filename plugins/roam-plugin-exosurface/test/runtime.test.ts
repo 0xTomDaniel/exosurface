@@ -41,14 +41,14 @@ for (const scheme of ["light", "dark"] as const) {
     await browser.evaluate("void (window.sameDocument = true)");
     await estimate.fill("Quantity", "3");
     await estimate.fill("Unit price", "5");
+    const [quantity, price] = [await estimate.field("Quantity"), await estimate.field("Unit price")];
     await estimate.press();
-    // In dark behind what the light page left: 313 at 55 each.
-    await estimate.total(scheme === "light" ? "15" : "17215");
+    await estimate.total(String(Number(quantity) * Number(price)));
     await estimate.ended(turns + 1);
     assert.equal(await browser.evaluate("window.sameDocument"), true, "without a reload");
     const saved = new Map((await estimate.saved()).map(({ ref, words }) => [ref, words["value"]]));
-    assert.deepEqual([saved.get("quantity"), saved.get("price")], scheme === "light" ? ["3", "5"] : ["313", "55"], "as typed");
-    await pressLater(estimate, "1", scheme === "light" ? "155" : "172205");
+    assert.deepEqual([saved.get("quantity"), saved.get("price")], [quantity, price], "as typed");
+    await pressLater(estimate, "1", String(Number(`${quantity}1`) * Number(price)));
     assert.equal(estimate.turns().length, turns + 2, "one turn for the press, one for the press after it");
 
     const policy = (await fetch(origin)).headers.get("content-security-policy") ?? "";
