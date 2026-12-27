@@ -86,7 +86,7 @@ void it("takes two comments sent before the first answer to Exo in order, once e
   const turns = turnsOf(model);
   // Four would be one sent twice, or a correction for the words after a reply.
   assert.deepEqual(turns.map((words) => dataIn(words, "surface-act")), [
-    { kind: "comment", ref: "budget", thread: "t-budget" }, { kind: "comment", ref: "itinerary", thread: "t-days" }, { kind: "comment", ref: "budget", thread: "t-budget" },
+    { act: "one", kind: "comment", ref: "budget", thread: "t-budget" }, { act: "two", kind: "comment", ref: "itinerary", thread: "t-days" }, { act: "three", kind: "comment", ref: "budget", thread: "t-budget" },
   ]);
   for (const words of turns) {
     assert.match((dataIn(words, "surface-start") as { answer: string }).answer, /sees only the surface.*end the turn without any words/);

@@ -17,7 +17,7 @@ import {
 } from "@earendil-works/pi-roam/v1";
 import { toolSwitches } from "@earendil-works/pi-roam/v1/harness";
 import type { CauseId, CauseState, Undelivered } from "./editor/exo-on-surface.ts";
-import { Change, Found, Insert, Look, Reading, Replied, Reply, Revised, Search } from "./exo-form.ts";
+import { Change, Found, Insert, Look, Move, Reading, Remove, Replied, Reply, Revised, Search, Value } from "./exo-form.ts";
 import { surfacesPlugin } from "./plugin.ts";
 
 /** The view that shows a session's surface. */
@@ -94,9 +94,10 @@ export type Over = Static<typeof Over>;
 
 /**
  * What a change of Exo's comes with: its own id, the same when it is sent again, the round it was made in, and the act it
- * answers: the round's first, none when no person's act on the surface began the round.
+ * answers: the round's first, none when no person's act on the surface began the round. `causes`: every act of the round so
+ * far, one of which a change may name instead (`answers`).
  */
-const byExo = { id: str({ min: 1 }), round: int({ min: 0 }), cause: opt(str<CauseId>({ min: 1 })) };
+const byExo = { id: str({ min: 1 }), round: int({ min: 0 }), cause: opt(str<CauseId>({ min: 1 })), causes: opt(arr(str<CauseId>())) };
 /**
  * How a person's act comes. `cause`: the act's own id, the same when it is delivered again. `page`: the page it is made on
  * (`SurfacePlace`); one that lost the surface fails with `elsewhere`, as its typing does.
@@ -142,6 +143,9 @@ export const SurfaceActs = surfacesPlugin.remote("surface-acts", {
     search: method(Search, Found),
     insert: method(obj({ ...byExo, asked: Insert }), Revised),
     change: method(obj({ ...byExo, asked: Change }), Revised),
+    remove: method(obj({ ...byExo, asked: Remove }), Revised),
+    move: method(obj({ ...byExo, asked: Move }), Revised),
+    value: method(obj({ ...byExo, asked: Value }), Revised),
     /** Puts a reply of Exo's in a thread: the answer to the comments there. */
     reply: method(obj({ ...byExo, asked: Reply }), Replied),
     /** Keeps the words a round ended with, until Exo answers on the surface. Not `kept`: it could not be saved now, and is to be sent again. `open`: the acts of the round that have no answer yet; null when it has answered and the words are nothing to keep. */
@@ -154,5 +158,5 @@ export const SurfaceActs = surfacesPlugin.remote("surface-acts", {
 });
 
 /** Exo's surface tools, each switchable in a place's settings. */
-export const SURFACE_TOOLS = ["read", "search", "insert", "change", "reply"] as const;
+export const SURFACE_TOOLS = ["read", "search", "insert", "change", "remove", "move", "value", "reply"] as const;
 export const SurfaceToolsKind = surfacesPlugin.thing("tools", toolSwitches(SURFACE_TOOLS, "Exosurface"));

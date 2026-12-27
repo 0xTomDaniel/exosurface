@@ -1,5 +1,5 @@
-// roam-home#acceptance-first, at the Exo app in a browser on Pi Roam's offline test server. The session, the sidebar and
-// the landing are real; the surface's own view is a placeholder, so nothing here says anything about it.
+// roam-home#acceptance-first, at the Exo app in a browser on Pi Roam's offline test server. What is written on
+// the surfaces: surface-in-app.test.ts.
 import assert from "node:assert/strict";
 import { after, before, it } from "node:test";
 import { BACKGROUND_CONTEXT as context, sessionOf } from "@earendil-works/pi-roam/v1";
