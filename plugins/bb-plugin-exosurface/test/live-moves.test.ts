@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {test} from 'node:test';
 import type {Author} from '../../roam-plugin-exosurface/editor/exo-on-surface.ts';
-import {apply, authorId, readSurface, typed, type Block, type Edit, type OperationRow, type RemovedRow} from '../legacy/surface/src/live-document.ts';
+import {apply, authorId, finish, readSurface, typed, type Block, type Edit, type OperationRow, type RemovedRow} from '../legacy/surface/src/live-document.ts';
 
 const ann: Author = {kind: 'person', person: 'p1', name: 'Ann'};
 const bob: Author = {kind: 'person', person: 'p2', name: 'Bob'};
@@ -32,6 +32,8 @@ const saved = <T>(row: T): T => JSON.parse(JSON.stringify(row)) as T;
 class Page {
   at: {order: string[]; blocks: Record<string, Block>; removed: Record<string, RemovedRow>} = {order: [], blocks: {}, removed: {}};
   revision = 1;
+  /** The revision the order last changed in. */
+  ordered = 0;
   readonly acts: OperationRow[] = [];
   /** The words in each block's main text; for a column, its title. */
   readonly words = new Map<string, string>();
@@ -48,7 +50,7 @@ class Page {
     }
   }
   get surface() {
-    const read = readSurface({head: {format: 1, revision: this.revision, other: 0, ordered: 0}, order: this.at.order, blocks: Object.values(this.at.blocks)});
+    const read = readSurface({head: {format: 1, revision: this.revision, other: 0, ordered: this.ordered}, order: this.at.order, blocks: Object.values(this.at.blocks)});
     assert.ok(read.ok, read.ok ? '' : read.reason);
     return read.surface;
   }
@@ -65,6 +67,7 @@ class Page {
     const {save} = outcome;
     assert.ok(save);
     this.revision = save.head.revision;
+    this.ordered = save.head.ordered;
     if (save.order !== null) this.at.order = save.order;
     for (const row of save.removed) { this.at.removed[row.ref] = saved(row); Reflect.deleteProperty(this.at.blocks, row.ref); }
     for (const ref of save.back) Reflect.deleteProperty(this.at.removed, ref);
@@ -480,7 +483,23 @@ void test('rule: moving a section and undoing it asks for the words of none of i
   assert.deepEqual([...new Set(page.asked)].sort(), ['k1', 'k2']);
 });
 
-void test('rule: the saved form only gains fields: the rows of an earlier day are still written whole, still read, and still undone', () => {
+/** The rows of a surface with a joined line, a priority, a Keep, a version and a line that turned, as a host has them. */
+const everyRow = () => {
+  const page = new Page('a\nb\nc');
+  for (const [ref, text] of [['a', 'one'], ['b', 'two '], ['c', 'three']] as const) page.words.set(ref, text);
+  page.act(ann, {do: 'join', ref: 'c', into: 'b'});
+  page.act(exo, {do: 'priority', ref: 'a', priority: 'high'});
+  const done = finish(page.surface, {id: 'done', author: ann, time: '2026-12-26T18:00:00.000Z', surface: 's1'}, {before: null, recorded: () => false}, ref => page.words.get(ref) ?? '');
+  assert.ok(done.ok && done.save?.version);
+  page.acts.push(saved(done.save.operation));
+  page.act(ann, {do: 'keep', ref: 'a', keep: 'words'});
+  page.type(bob, 'a', 'one more');
+  const last = page.try(ann, [{do: 'turn', ref: 'a', block: {type: 'text', text: true, value: {as: 'bullet'}}}]);
+  assert.ok(last.ok);
+  return saved({head: last.save.head, order: page.at.order, blocks: Object.values(page.at.blocks), removed: Object.values(page.at.removed), operations: page.acts, versions: [done.save.version]});
+};
+
+void test('rule: the saved form only gains fields: the rows of an earlier day, the head and a version among them, are still written whole, still read, and still undone', () => {
   const page = new Page('x\na\nk columns\n  k1 stack\n    b\n  k2 stack\n    c\nd');
   page.words.set('c', 'Socks');
   page.act(ann, {do: 'keep', ref: 'd', keep: 'words'}, {do: 'value', ref: 'a', field: 'as', value: 'caption'}, {do: 'text', ref: 'a', old: 'x', new: 'y'});
@@ -488,7 +507,7 @@ void test('rule: the saved form only gains fields: the rows of an earlier day ar
   page.type(bob, 'b', 'Shoes');
   page.act(ann, remove('c'));
   page.undo(ann, page.act(ann, insert('n', 'line', null)));
-  const rows = JSON.parse(readFileSync(new URL('fixtures/live-document-rows.json', import.meta.url), 'utf8')) as Pick<Page, 'revision' | 'at' | 'acts'>;
+  const {whole, ...rows} = JSON.parse(readFileSync(new URL('fixtures/live-document-rows.json', import.meta.url), 'utf8')) as Pick<Page, 'revision' | 'at' | 'acts'> & {whole: ReturnType<typeof everyRow>};
   assert.partialDeepStrictEqual({revision: page.revision, at: page.at, acts: page.acts}, rows);
   const old = new Page('');
   old.revision = rows.revision;
@@ -501,6 +520,19 @@ void test('rule: the saved form only gains fields: the rows of an earlier day ar
   assert.equal(old.shown, 'a k(k1(b) k2(c)) d x');
   old.undo(ann, rows.acts.find(({author}) => author.kind === 'exo')?.revision ?? 0);
   assert.equal(old.shown, 'x a k(k1(b) k2(c)) d');
+
+  assert.partialDeepStrictEqual(everyRow(), whole);
+  const read = readSurface(whole);
+  assert.ok(read.ok, read.ok ? '' : read.reason);
+  const {revision, ordered, order, blocks} = read.surface;
+  assert.deepEqual({revision, ordered, order, blocks: [...blocks.values()]}, {revision: 6, ordered: 2, order: ['a', 'b'], blocks: whole.blocks});
+  const joined = new Page('');
+  joined.revision = revision;
+  joined.at = {order, blocks: Object.fromEntries(blocks), removed: Object.fromEntries(whole.removed.map(row => [row.ref, row]))};
+  joined.acts.push(...whole.operations);
+  joined.words.set('b', 'two three');
+  joined.undo(ann, 2);
+  assert.deepEqual([joined.shown, joined.words.get('b'), joined.words.get('c')], ['a b c', 'two ', 'three']);
 });
 
 const keeping = (page: Page, ...refs: string[]) => {
