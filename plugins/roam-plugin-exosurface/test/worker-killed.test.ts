@@ -99,6 +99,16 @@ async function isAway(): Promise<void> {
     await sleep(5);
   }
 }
+/** Kills it at the start that stops the turn too. Its rest, 8 s by now, ends only once the plugin `isOver` with it: until then it is held, and would start. */
+async function killForGood(isOver: () => boolean, when?: "starting"): Promise<void> {
+  await killAtEveryStart(3, when);
+  await kill(when);
+  await eventually("the session let go", isOver);
+  await endRest();
+  await isAway();
+}
+/** Whether the plugin has a run for the session under way: its record goes with its end. */
+const isWatched = () => ownPlacesOf(server.dataDir, session).includes("watching");
 const acts = async () => (await server.client(ann, context)).get(SurfaceActs, { session }, context);
 const press = async (cause: string) => { assert.deepEqual(await (await acts()).press({ cause, page: "a page", ref: "go" }, context), { ok: true }); };
 const accepted = (cause: string) => eventually(`${cause} accepted`, () => Boolean(storedAct(server.dataDir, session, cause)?.["acceptedAt"]));
@@ -243,8 +253,7 @@ async function gaveUp(): Promise<void> {
   await press("one");
   await eventually("Exo at work", () => requests().length === 1);
   await accepted("one"); // A kill before that is one on the act's way to Exo, not in its turn.
-  await killAtEveryStart(4);
-  await isAway();
+  await killForGood(() => !isWatched());
   const { causes } = await reopened();
   assert.deepEqual(causes.map(({ cause, state }) => [cause, state]), [["one", { failed: "broke", say: SAYS.broke }]]);
 }
@@ -284,8 +293,7 @@ void it("answers Try again after it let go, once, also when the old turn was tak
 void it("lets go of a worker that dies at every start before Pi Roam has the act, says that it was not started, and answers Try again once", async () => {
   exo = ({ messages }) => (messages.at(-1)?.role === "user" ? { run: CHANGE } : { say: "" });
   await press("one");
-  await killAtEveryStart(4, "starting");
-  await isAway();
+  await killForGood(() => typeof storedAct(server.dataDir, session, "one")?.["end"] === "string", "starting");
   assert.deepEqual(await told(), [["one", "failed: notStarted"]]);
   assert.equal(requests().length, 0);
   await press("two");
@@ -314,8 +322,6 @@ async function atWork(): Promise<void> {
   await eventually("Exo at work", () => requests().length === 1);
   await eventually("the job", isWatched);
 }
-/** Whether the plugin has a run for the session under way: its record goes with its end. */
-const isWatched = () => ownPlacesOf(server.dataDir, session).includes("watching");
 /** The job is over, and no worker is there or comes back. */
 async function isLeftAlone(): Promise<void> {
   await eventually("the job's end", () => !isWatched());

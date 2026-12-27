@@ -447,11 +447,10 @@ async function unlessDying(
   const { context, cancel } = withCancel(ctx);
   const dying = async (): ReturnType<typeof passOn> => {
     const look = deathsOf(runtime, session);
-    for (let died = 0; died <= STARTS;) {
-      if ((await look(context)).died) died += 1;
+    for (let died = 0; ;) {
+      if ((await look(context)).died && ++died > STARTS) return { dropped: "notStarted" };
       await sleep(LOOK_EVERY, context);
     }
-    return { dropped: "notStarted" };
   };
   try {
     return await Promise.race([pass(context), dying()]);
