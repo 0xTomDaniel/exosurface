@@ -22,7 +22,9 @@ New here, with no original: `threads-store.ts`, `surface-threads.ts` and `editor
 
 On the live surface, with the original still on the page above: `editor/looking.ts` asks for Exo's look, `editor/exo-status.tsx` and `editor/exo-status.css` are the status line, Pause and Resume, and the circle, and `editor/steady.ts` is `steady`, which also makes room below a page too short to scroll. Proved by `test/live-looks.test.ts`, `test/live-report.test.ts` and `test/finished-change.test.ts`.
 
-Not kept yet: while Exo is paused the status line says, as the original does, "It still answers when you write @Exo." Writing @Exo in a line of the live surface asks nothing until #476. The original's other buttons in that bar are not here either. What Exo changed shows on the live surface at once and carries no mark yet: the mark, and taking a change back, are #478.
+Not kept yet: while Exo is paused the status line says, as the original does, "It still answers when you write @Exo." Writing @Exo in a line of the live surface asks nothing until #476. The original's other buttons in that bar are not here either.
+
+The marks of what Exo did last, on the live surface, with the original still on the page above: `editor/exo-marks.ts` says which block carries which mark, from the document's `round()` and what stands now, `editor/exo-marks-drawing.ts` and `editor/exo-marks.css` draw them, and `editor/exo-marks-live.tsx` joins them to the surface. `editor/removed-list.ts`, `editor/removed-list-view.tsx` and `editor/removed-list.css` are the Removed list. Proved by `test/exo-marks.test.ts`, `test/removed-list.test.ts`, `test/exo-marks-live.test.ts`, `test/exo-marks-together.test.ts` and `demo/surface rounds`.
 
 Left on the page, `prototypes/pi-roam-page/page.html`: everything else in its script and its styles. Of the keys: Enter inside a line, Backspace at the start of a line with words, a marker typed at the start of a line, the arrows. Mermaid other than steps in lanes shows its source: the package has no renderer for it. Of the comments: which block's are open, opening by itself, closing on leaving, marking as read by what is in view.
 

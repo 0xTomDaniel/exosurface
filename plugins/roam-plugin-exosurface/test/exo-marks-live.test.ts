@@ -1,0 +1,140 @@
+// The marks of Exo's latest round on the open surface: the real page (editor/live-page.ts) in a real browser. The document is
+// a stand-in here: it tells the page the blocks, and the round in the form of the document's own `round`.
+import assert from "node:assert/strict";
+import { fileURLToPath } from "node:url";
+import { after, before, beforeEach, it } from "node:test";
+import { Browser } from "@earendil-works/pi-roam/v1/testing";
+import { build } from "esbuild";
+import type { BlockBody, Ref } from "../editor/blocks.ts";
+import type { RoundBlock, State } from "../editor/exo-marks.ts";
+import type { Round, TakeBack } from "../editor/exo-marks-drawing.ts";
+import { plain } from "./every-kind.ts";
+
+const skip = process.env["CHROMIUM_BIN"] ? false : "no headless Chromium here (CHROMIUM_BIN)";
+let browser: Browser;
+let script: string;
+before(async () => {
+  if (skip !== false) return;
+  const { outputFiles } = await build({
+    stdin: { contents: `import "./page.css"; import "./exo-marks.css"; export { openLivePage } from "./live-page.ts"; export { CommentPlaces } from "./comment-places.ts"; export { ExoMarks } from "./exo-marks-drawing.ts";`, resolveDir: fileURLToPath(new URL("../editor/", import.meta.url)) },
+    bundle: true, write: false, outdir: "out", format: "iife", globalName: "live", jsx: "automatic", define: { "process.env.NODE_ENV": '"production"' },
+  });
+  const [code, css] = [".js", ".css"].map((end) => outputFiles.find(({ path }) => path.endsWith(end))?.text ?? "");
+  script = `document.head.append(Object.assign(document.createElement("style"), { textContent: ${JSON.stringify(css)} }), Object.assign(document.createElement("script"), { textContent: ${JSON.stringify(code)} }));`;
+  browser = await Browser.start();
+});
+after(async () => { if (skip === false) await browser.close(); });
+
+const by = { kind: "exo", session: "s" };
+const state = ({ type, value }: BlockBody, words: string, parent: Ref | null = null): State => ({ type, value, words: { "": words }, parent });
+const line = (words: string, parent: Ref | null = null) => state(plain, words, parent);
+const heading = (words: string) => state({ type: "text", text: true, value: { as: "heading", level: 2 } }, words);
+type Surface = Readonly<Record<Ref, State>>;
+
+let revision: number;
+beforeEach(async () => {
+  if (skip !== false) return;
+  revision = 0;
+  await browser.open("about:blank");
+  await browser.evaluate(`${script} document.body.className = "exo-editor"; window.box = document.body.appendChild(Object.assign(document.createElement("div"), { className: "sheet" })); window.acts = []; window.decide = [];
+    window.marks = new live.ExoMarks((act) => { acts.push(act); return new Promise((done) => { decide.push(done); }); });
+    window.page = live.openLivePage({ box, marks, comments: new live.CommentPlaces(), diagram() {}, pressed() {}, wanted() {}, changed() {}, behind() {}, act() {}, notRead() {}, typedEarly() {}, movedIn(ref, use) { use(); }, newRef: () => crypto.randomUUID(), ask: async () => now });`);
+});
+/** The document says that these blocks stand now, and what Exo did last. */
+async function told(surface: Surface, round: Round | null, { mayEdit = true, keeps = [] }: { readonly mayEdit?: boolean; readonly keeps?: readonly Ref[] } = {}) {
+  revision++;
+  const blocks = Object.entries(surface).map(([ref, { type, value, words, parent }]) =>
+    ({ ref, type, value, words, parent, slots: Object.keys(words), priority: null, keep: keeps.includes(ref) ? { what: "words", by } : null, author: by, changedBy: by, at: revision, changedBefore: null, moves: [], typed: revision, other: revision }));
+  const refs = Object.keys(surface);
+  await browser.evaluate(`window.now = ${JSON.stringify({ revision, order: refs, gone: [], blocks })}; marks.allow(${String(mayEdit)}); marks.tell(${JSON.stringify(round)});
+    page.follow(${JSON.stringify({ revision, other: revision, recent: [], since: 0, problem: null, mayEdit })});`);
+  await browser.wait(`${SHOWN}.filter((one) => one.startsWith("[") && !one.startsWith("[-")).map((one) => one.slice(1, one.indexOf("]"))).join() === ${JSON.stringify(refs.filter((ref) => surface[ref]?.type !== "group").join())}`);
+}
+/** Each line as a person sees it: "[ref] words", with "*" where it has the edge of a mark, what is said under it and its buttons; and what stands between the lines. */
+const SHOWN = `(() => {
+  const seen = (one) => one.checkVisibility();
+  const saying = (one) => [...one.childNodes].flatMap((part) => part.nodeName === "BUTTON" ? (seen(part) ? ["<" + (part.ariaLabel ?? part.textContent) + ">"] : []) : [part.textContent]).join(" ").trim();
+  return [...document.querySelectorAll(".sheet .b, .sheet .went, .sheet .batch")].map((one) => {
+    if (!one.matches(".b")) return "- " + saying(one);
+    const did = one.querySelector(".exo-did"), remove = one.querySelector(".rm");
+    return "[" + one.dataset.id + "]" + (one.matches(".add") ? "*" : "") + " " + one.querySelector(".txt").textContent + (seen(remove) ? " <" + remove.ariaLabel + ">" : "") + (seen(did) ? " / " + saying(did) : "");
+  });
+})()`;
+const shown = () => browser.evaluate<readonly string[]>(SHOWN);
+const press = (name: string) => browser.evaluate(`[...document.querySelectorAll("button")].find((one) => (one.ariaLabel ?? one.textContent) === ${JSON.stringify(name)}).click()`);
+const acts = () => browser.evaluate<readonly TakeBack[]>("acts");
+const decided = () => browser.evaluate(`(async () => { for (const done of decide.splice(0)) done(); await new Promise((done) => setTimeout(done)); })()`);
+
+const did = (ref: Ref, before: State | null, after: State | null, more: Partial<RoundBlock> = {}): RoundBlock => ({ ref, before, after, moved: false, place: null, ...more });
+const NOW: Surface = { day: heading("Day 1"), museum: line("Museum at 10"), tram: line("Tram 28"), fado: line("Fado"), hotel: line("Hotel") };
+const THEN = line("Museum at 9");
+const FOUR: Round = {
+  rounds: [4, 7],
+  blocks: [did("museum", THEN, line("Museum at 10")), did("tram", null, line("Tram 28")), did("fado", line("Fado"), line("Fado"), { moved: true }), did("taxi", line("Taxi"), null, { place: { parent: null, before: "hotel" } })],
+};
+
+void it("shared-page#acceptance-added, -changed, -moved, -removed, -marks-clear: what Exo added, changed, moved and removed is marked where it is, under one summary, and its next round's marks take their place", { skip }, async () => {
+  await told(NOW, null);
+  assert.deepEqual(await shown(), ["[day] Day 1", "[museum] Museum at 10", "[tram] Tram 28", "[fado] Fado", "[hotel] Hotel"]);
+  await told(NOW, FOUR);
+  assert.deepEqual(await shown(), [
+    "[day] Day 1",
+    "- Exo added 1, changed 1, moved 1 and removed 1 blocks <Take all back>",
+    "[museum]* Museum at 10 / Exo changed this Was: Museum at 9 <Change back: Museum at 10>",
+    "[tram]* Tram 28 <Remove: Tram 28>",
+    "[fado]* Fado / Exo moved this <Move back: Fado>",
+    "- Exo removed Taxi <Put back: Taxi>",
+    "[hotel] Hotel",
+  ]);
+  const next = { ...NOW, hotel: line("Hotel Lisboa") };
+  await told(next, { rounds: [9], blocks: [did("hotel", line("Hotel"), next.hotel)] });
+  assert.deepEqual(await shown(), ["[day] Day 1", "[museum] Museum at 10", "[tram] Tram 28", "[fado] Fado", "[hotel]* Hotel Lisboa / Exo changed this Was: Hotel <Change back: Hotel Lisboa>"]);
+});
+
+void it("shared-page#acceptance-change-back, -put-back: each button is one act for its block, a second press none, and it can be pressed again once that is decided", { skip }, async () => {
+  await told(NOW, FOUR);
+  for (const name of ["Remove: Tram 28", "Change back: Museum at 10", "Move back: Fado", "Put back: Taxi", "Take all back"]) {
+    await press(name);
+    await press(name);
+  }
+  const all: readonly TakeBack[] = [
+    { do: "remove", ref: "tram" },
+    { do: "undo", rounds: [4, 7], refs: ["museum"] },
+    { do: "undo", rounds: [4, 7], refs: ["fado"] },
+    { do: "putBack", ref: "taxi" },
+    { do: "undo", rounds: [4, 7], refs: ["museum", "tram", "fado", "taxi"] },
+  ];
+  assert.deepEqual(await acts(), all);
+  // As after a refusal: nothing changed, and the person may try again.
+  await decided();
+  await press("Remove: Tram 28");
+  assert.deepEqual(await acts(), [...all, all[0]]);
+  // What someone keeps does not go with the rest.
+  await told(NOW, FOUR, { keeps: ["tram"] });
+  await decided();
+  await press("Take all back");
+  assert.deepEqual((await acts()).at(-1), { do: "undo", rounds: [4, 7], refs: ["museum", "fado", "taxi"] });
+});
+
+void it("a moved heading is one mark for its section, taken back with it", { skip }, async () => {
+  await told(NOW, { rounds: [4], blocks: ["day", "museum", "tram"].map((ref) => did(ref, NOW[ref] ?? null, NOW[ref] ?? null, { moved: true })) });
+  assert.deepEqual((await shown()).slice(0, 4), ["[day]* Day 1 / Exo moved this section <Move back: Day 1>", "[museum]* Museum at 10", "[tram]* Tram 28", "[fado] Fado"]);
+  await press("Move back: Day 1");
+  assert.deepEqual(await acts(), [{ do: "undo", rounds: [4], refs: ["day", "museum", "tram"] }]);
+});
+
+void it("a line someone changed since is theirs, and a person who may not edit sees the marks and no button", { skip }, async () => {
+  const now = { ...NOW, museum: line("Museum at noon"), taxi: line("Taxi") };
+  await told(now, FOUR);
+  assert.deepEqual(await shown(), ["[day] Day 1", "[museum] Museum at noon", "- Exo added 1 and moved 1 blocks <Take all back>", "[tram]* Tram 28 <Remove: Tram 28>", "[fado]* Fado / Exo moved this <Move back: Fado>", "[hotel] Hotel", "[taxi] Taxi"]);
+  await told(NOW, FOUR, { mayEdit: false });
+  assert.deepEqual((await shown()).filter((one) => one.includes("<")), []);
+  assert.equal((await shown()).filter((one) => one.includes("Exo")).length, 4);
+});
+
+void it("the button in focus keeps it while others change the surface", { skip }, async () => {
+  await told(NOW, FOUR);
+  await browser.evaluate(`[...document.querySelectorAll("button")].find((one) => one.ariaLabel === "Put back: Taxi").focus()`);
+  await told({ ...NOW, day: heading("Day one") }, FOUR);
+  assert.equal(await browser.evaluate("document.activeElement.ariaLabel"), "Put back: Taxi");
+});

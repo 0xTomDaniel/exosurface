@@ -1,0 +1,192 @@
+// The marks of Exo's latest round, taking it back, and the Removed list, in the browsers of two people on a real Pi Roam server.
+import assert from "node:assert/strict";
+import { after, before, it } from "node:test";
+import { BACKGROUND_CONTEXT as context } from "@earendil-works/pi-roam/v1";
+import type { TestServer } from "@earendil-works/pi-roam/v1/testing";
+import { SurfaceDocument } from "../document-contract.ts";
+import { commentedServer, commenter, screenOf } from "./comments/screen.ts";
+import { insert, plain } from "./every-kind.ts";
+import { clientOf, exoOf, personAt } from "./support.ts";
+
+const skip = process.env["CHROMIUM_BIN"] ? false : "no headless Chromium here (CHROMIUM_BIN)";
+let running: Awaited<ReturnType<typeof commentedServer>>;
+let server: TestServer;
+let ann: Awaited<ReturnType<typeof personAt>>;
+let bob: typeof ann;
+let cat: typeof ann;
+/** Open all along, so that no test pays for the first page of a browser and a server. */
+let first: Awaited<ReturnType<typeof screenOf>> | undefined;
+if (skip === false) {
+  before(async () => {
+    running = await commentedServer();
+    server = running.server;
+    [ann, bob, cat] = [await personAt(server, "Ann"), await personAt(server, "Bob"), await personAt(server, "Cat")];
+    const session = await running.session(cat);
+    assert.ok((await (await clientOf(server, cat, session)).act(line("lunch", "Lunch at one"))).ok);
+    first = await screenOf(server, cat, session);
+  });
+  after(async () => {
+    await first?.close();
+    await running.close();
+  });
+}
+
+type Screen = Awaited<ReturnType<typeof screenOf>>;
+/** Each line: its ref and words, "*" with the edge of a mark, and what is said under it; and what stands between the lines. */
+const SHOWN = `[...document.querySelectorAll(".sheet .b, .sheet .went, .sheet .batch")].map((one) => {
+  const saying = (of) => [...of.childNodes].filter((part) => part.nodeName !== "BUTTON").map((part) => part.textContent).join(" ");
+  if (!one.matches(".b")) return "- " + saying(one);
+  const did = one.querySelector(".exo-did");
+  return one.dataset.id + (one.matches(".add") ? "*" : "") + " " + one.querySelector(".txt").textContent + (did.checkVisibility() ? " / " + saying(did) : "");
+})`;
+const shows = (screen: Screen, ...lines: string[]) => screen.wait(`JSON.stringify(${SHOWN}) === ${JSON.stringify(JSON.stringify(lines))}`);
+/** The open Removed list: a line for each block, and what is read under it. */
+const LISTED = `[...document.querySelectorAll(".gone .it")].map((one) => [one.querySelector(".open span").textContent, ...[...one.querySelectorAll(".msg, [aria-label='Not sent'] p")].map((said) => said.textContent)].join(" / ")).join(" | ")`;
+const lists = (screen: Screen, listed: string) => screen.wait(`${LISTED} === ${JSON.stringify(listed)}`);
+const stands = (screen: Screen, order: string) => screen.wait(`[...document.querySelectorAll(".sheet .b")].map((one) => one.dataset.id).join() === ${JSON.stringify(order)}`);
+const line = (ref: string, words: string) => insert(ref, plain, { "": words });
+
+/** Four lines of Cat's, open at Ann's and Bob's. `exo` acts in a round of that number, `quietly` in none, so without a mark. */
+async function open() {
+  const session = await running.session(ann);
+  const cats = await clientOf(server, cat, session);
+  assert.ok((await cats.act(line("lunch", "Lunch at one"), line("museum", "Museum at 9"), line("dinner", "Dinner at eight"), line("tea", "Tea at five"))).ok);
+  const document = (await server.client(exoOf(session), context)).get(SurfaceDocument, { session }, context);
+  const [hers, his] = await Promise.all([screenOf(server, ann, session), screenOf(server, bob, session)]);
+  const quietly = await clientOf(server, exoOf(session), session);
+  let made = 0;
+  return {
+    session, quietly, hers, his, cats, comments: await commenter(server, session, cat),
+    exo: async (round: number, ...edits: Parameters<Awaited<typeof document>["operate"]>[0]["edits"]) => {
+      const { operate, live } = await document;
+      const told = await operate({ id: `exo-${String(++made)}`, seen: live.value.revision, round, cause: `cause-${String(round)}`, edits }, context);
+      assert.ok(told.ok, told.ok ? "" : told.say);
+    },
+    close: async () => {
+      const errors = [...hers.errors(), ...his.errors()];
+      await hers.close();
+      await his.close();
+      assert.deepEqual(errors, []);
+    },
+  };
+}
+
+void it("shared-page#acceptance-added, -changed, -removed, -change-back, -put-back, -marks-clear: Exo's round is marked on both pages, each part goes back by one press, and the next round's marks replace it", { skip }, async () => {
+  const { hers, his, comments, exo, close } = await open();
+  try {
+    await comments.add("one", "dinner", "Which place?");
+    await exo(3, { do: "text", ref: "museum", old: "9", new: "10" }, line("tram", "Tram 28"));
+    await exo(3, { do: "remove", ref: "dinner" });
+    const all = ["- Exo added 1, changed 1 and removed 1 blocks", "lunch Lunch at one", "museum* Museum at 10 / Exo changed this Was: Museum at 9", "- Exo removed Dinner at eight", "tea Tea at five", "tram* Tram 28"];
+    const [summary = "", lunch = "", ...rest] = all;
+    for (const one of [hers, his]) await shows(one, lunch, summary, ...rest);
+    await hers.click("Change back: Museum at 10");
+    for (const one of [hers, his]) await shows(one, lunch, "museum Museum at 9", "- Exo added 1 and removed 1 blocks", "- Exo removed Dinner at eight", "tea Tea at five", "tram* Tram 28");
+    await his.click("Put back: Dinner at eight");
+    for (const one of [hers, his]) await shows(one, lunch, "museum Museum at 9", "dinner Dinner at eight", "tea Tea at five", "tram* Tram 28");
+    await hers.marked("dinner", "1 new 1");
+    await exo(5, { do: "text", ref: "tea", old: "five", new: "six" });
+    for (const one of [hers, his]) await shows(one, lunch, "museum Museum at 9", "dinner Dinner at eight", "tea* Tea at six / Exo changed this Was: Tea at five", "tram Tram 28");
+  } finally {
+    await close();
+  }
+});
+
+void it("shared-page#acceptance-moved: a moved line goes back, and Take all back leaves the surface as it was", { skip }, async () => {
+  const { hers, his, exo, close } = await open();
+  const were = ["lunch Lunch at one", "museum Museum at 9", "dinner Dinner at eight", "tea Tea at five"];
+  try {
+    await exo(3, { do: "move", ref: "tea", parent: null, before: "lunch" });
+    for (const one of [hers, his]) await shows(one, "tea* Tea at five / Exo moved this", ...were.slice(0, 3));
+    await hers.click("Move back: Tea at five");
+    for (const one of [hers, his]) await shows(one, ...were);
+    await exo(5, { do: "move", ref: "tea", parent: null, before: "lunch" }, { do: "remove", ref: "museum" }, line("tram", "Tram 28"));
+    await his.click("Take all back");
+    for (const one of [hers, his]) await shows(one, ...were);
+  } finally {
+    await close();
+  }
+});
+
+void it("a line someone typed in since is theirs; one press for all that is refused changes nothing and says why", { skip }, async () => {
+  const { hers, his, cats, exo, close } = await open();
+  try {
+    await exo(3, { do: "text", ref: "museum", old: "9", new: "10" }, { do: "text", ref: "tea", old: "five", new: "six" });
+    await shows(hers, "lunch Lunch at one", "- Exo changed 2 blocks", "museum* Museum at 10 / Exo changed this Was: Museum at 9", "dinner Dinner at eight", "tea* Tea at six / Exo changed this Was: Tea at five");
+    // Her page is busy while Cat's word is saved, so she presses before it can show her.
+    const typist = await (await cats.text("museum")).typist();
+    const pressed = hers.browser.evaluate(`(() => { for (const end = Date.now() + 4000; Date.now() < end;); [...document.querySelectorAll(".batch button")][0].click(); })()`);
+    await typist.type("Big ");
+    await pressed;
+    await hers.wait(`document.querySelector(".exo-editor").textContent.includes("The block museum was changed since")`);
+    for (const one of [hers, his]) await shows(one, "lunch Lunch at one", "museum Big Museum at 10", "dinner Dinner at eight", "tea* Tea at six / Exo changed this Was: Tea at five");
+  } finally {
+    await close();
+  }
+});
+
+void it("shared-page#acceptance-removed-list, -put-back: Removed shows a block's words and every comment, and puts it back where it was with both", { skip }, async () => {
+  const { quietly, hers, his, comments, close } = await open();
+  try {
+    assert.equal(await hers.browser.evaluate(`document.querySelector(".exo-bar [aria-haspopup=dialog]") === null`), true, "nothing was removed yet");
+    await comments.add("one", "dinner", "Which place?");
+    await comments.add("two", "dinner", "How many are we?");
+    assert.ok((await quietly.act({ do: "remove", ref: "dinner" })).ok);
+    assert.ok((await quietly.act({ do: "remove", ref: "tea" })).ok);
+    await hers.click("Removed 2");
+    await lists(hers, "Tea at five | Dinner at eight");
+    await hers.click("Show Dinner at eight");
+    await lists(hers, "Tea at five | Dinner at eight / Cat: Which place? / Cat: How many are we?");
+    await hers.click("Put back: Dinner at eight");
+    for (const one of [hers, his]) {
+      await stands(one, "lunch,museum,dinner");
+      await one.waitFor("Removed 1");
+      await one.marked("dinner", "2 new 2");
+    }
+    await hers.click("Comments on Dinner at eight, 2 new");
+    await hers.wait(`document.querySelector(".thread")?.textContent.includes("Which place?") && document.querySelector(".thread").textContent.includes("How many are we?")`);
+    assert.deepEqual((await quietly.removed()).map(({ ref }) => ref), ["tea"]);
+  } finally {
+    await close();
+  }
+});
+
+void it("words not sent on a line that someone removes are in Removed to be read and copied, and are in their box again once it is back", { skip }, async () => {
+  const { quietly, hers, close } = await open();
+  try {
+    await hers.click("Comment on Tea at five");
+    await hers.boxIs("New comment");
+    await hers.type("Green or black?");
+    assert.ok((await quietly.act({ do: "remove", ref: "tea" })).ok);
+    await hers.click("Removed 1");
+    await hers.click("Show Tea at five");
+    await lists(hers, "Tea at five / Green or black?");
+    await hers.waitFor("Copy");
+    await hers.escape();
+    await hers.wait(`!document.querySelector(".gone") && document.activeElement?.textContent === "Removed 1"`);
+    await hers.click("Removed 1");
+    await hers.click("Put back: Tea at five");
+    await hers.wait(`document.querySelector(".thread textarea")?.value === "Green or black?"`);
+  } finally {
+    await close();
+  }
+});
+
+void it("two presses of Put back are one act, and what is removed again is listed again", { skip }, async () => {
+  const { session, quietly, hers, close } = await open();
+  try {
+    assert.ok((await quietly.act({ do: "remove", ref: "tea" })).ok);
+    await hers.click("Removed 1");
+    const other = await clientOf(server, bob, session, undefined, "his page");
+    // Both presses land before either is answered.
+    await hers.browser.evaluate(`(() => { const one = document.querySelector('[aria-label="Put back: Tea at five"]'); one.click(); one.click(); })()`);
+    await stands(hers, "lunch,museum,dinner,tea");
+    await hers.wait(`!document.querySelector(".exo-bar [aria-haspopup=dialog]")`);
+    assert.equal(await hers.browser.evaluate(`document.querySelector(".status [role=alert]")?.textContent ?? null`), null, "no second act was refused");
+    assert.ok((await other.act({ do: "remove", ref: "tea" })).ok);
+    await hers.click("Removed 1");
+    await lists(hers, "Tea at five");
+  } finally {
+    await close();
+  }
+});

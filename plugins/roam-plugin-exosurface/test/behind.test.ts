@@ -11,7 +11,7 @@ let script: string;
 before(async () => {
   if (skip !== false) return;
   const { outputFiles } = await build({
-    stdin: { contents: `export { openLivePage } from "./live-page.ts"; export { CommentPlaces } from "./comment-places.ts";`, resolveDir: fileURLToPath(new URL("../editor/", import.meta.url)) },
+    stdin: { contents: `export { openLivePage } from "./live-page.ts"; export { CommentPlaces } from "./comment-places.ts"; export { ExoMarks } from "./exo-marks-drawing.ts";`, resolveDir: fileURLToPath(new URL("../editor/", import.meta.url)) },
     bundle: true, write: false, format: "iife", globalName: "live", jsx: "automatic", define: { "process.env.NODE_ENV": '"production"' },
   });
   script = outputFiles[0]?.text ?? "";
@@ -25,7 +25,7 @@ const opened = async (answers: readonly ("lost" | "refused" | "words")[]) => {
   await browser.evaluate(`document.head.append(Object.assign(document.createElement("script"), { textContent: ${JSON.stringify(script)} })); window.box = document.body.appendChild(document.createElement("div")); window.asked = []; window.out = 0; window.most = 0; window.late = [];
     const answers = ${JSON.stringify(answers)}, by = { kind: "exo", session: "s" };
     const words = { revision: 1, order: ["b1"], gone: [], blocks: [{ ref: "b1", type: "text", value: { as: "plain" }, slots: [""], parent: null, priority: null, keep: null, author: by, changedBy: by, at: 1, changedBefore: null, moves: [], typed: 1, other: 1, words: { "": "pack bags" } }] };
-    window.page = live.openLivePage({ box, comments: new live.CommentPlaces(), diagram() {}, pressed() {}, wanted() {}, behind: (is) => { late.push(is); }, act() {}, notRead() {}, typedEarly() {}, movedIn(ref, use) { use(); }, newRef: () => crypto.randomUUID(),
+    window.page = live.openLivePage({ box, comments: new live.CommentPlaces(), marks: new live.ExoMarks(async () => undefined), diagram() {}, pressed() {}, wanted() {}, behind: (is) => { late.push(is); }, act() {}, notRead() {}, typedEarly() {}, movedIn(ref, use) { use(); }, newRef: () => crypto.randomUUID(),
       ask: async () => {
         const now = answers[Math.min(asked.length, answers.length - 1)];
         asked.push(performance.now());

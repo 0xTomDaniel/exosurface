@@ -5,6 +5,8 @@
 //          comments are pictured at both widths, in light and dark.
 //   exo    a person changes a line; the page says that Exo looks, shows its answer, and one person's pause holds for both.
 //          Only the model is scripted.
+//   rounds Exo's latest round, its acts written in the step, is marked on two open pages; each part goes back by one press,
+//          and a removed line also from Removed. Pictures at both widths, in light and dark.
 //   typing two people type in one line, Pi Roam restarts, and the time a letter takes at 200 and 800 blocks stands beside the
 //          prototype's (surface-typing.ts).
 // Pictures go to $QC_SCREENSHOTS where it is set, else to a temporary folder it names.
@@ -21,6 +23,7 @@ import { everyKind } from "../test/every-kind.ts";
 import { clientOf, exoOf, personAt } from "../test/support.ts";
 import { openItinerary } from "./itinerary.ts";
 import { NARROW, openSurface, WIDE } from "./surface-page.ts";
+import { rounds } from "./surface-rounds.ts";
 import { typing } from "./surface-typing.ts";
 
 const pictures = process.env["QC_SCREENSHOTS"] ?? mkdtempSync(join(tmpdir(), "exosurface-surface-"));
@@ -162,7 +165,7 @@ async function exo(): Promise<void> {
   }
 }
 
-const STEPS: Readonly<Record<string, () => Promise<void>>> = { open, comments, exo, typing };
+const STEPS: Readonly<Record<string, () => Promise<void>>> = { open, comments, exo, rounds: async () => rounds(pictures), typing };
 const step = STEPS[process.argv[2] ?? ""];
 if (step === undefined) {
   console.error(`surface: one of ${Object.keys(STEPS).join(", ")}`);
