@@ -9,13 +9,14 @@ import { it } from "node:test";
 import { fileURLToPath } from "node:url";
 import { BACKGROUND_CONTEXT as context, type SessionId } from "@earendil-works/pi-roam/v1";
 import { looksOf, there } from "./looks.ts";
-import { notesOf } from "./stored.ts";
+import { gone } from "./removal.ts";
+import { notesOf, ownPlacesOf } from "./stored.ts";
 import { clientOf, personAt, startServer, WITH_CALLER } from "./support.ts";
 
 const CHILD = fileURLToPath(new URL("./crash-child.ts", import.meta.url));
 
-/** Kills a server where its caller stopped; what the next one on its data finds. */
-async function killedAt(stop: "stop-unsaved" | "stop-saved" | "stop-typing" | "stop-between") {
+/** Kills a server where its caller stopped, then `use`s what is left: its data, and the surface. */
+async function killed<T>(stop: string, use: (dataDir: string, surface: SessionId) => Promise<T>): Promise<T> {
   // The killed server removes nothing, so all it writes is in here, its temporary folder too.
   const folder = await mkdtemp(join(tmpdir(), "exosurface-crash-"));
   const [dataDir, TMPDIR] = [join(folder, "data"), join(folder, "tmp")];
@@ -42,6 +43,15 @@ async function killedAt(stop: "stop-unsaved" | "stop-saved" | "stop-typing" | "s
     }
     assert.equal(await exited, "SIGKILL");
     const surface = /SURFACE (\S+)/.exec(told)?.[1] as SessionId;
+    return await use(dataDir, surface);
+  } finally {
+    await rm(folder, { recursive: true, force: true });
+  }
+}
+
+/** What the next server on the data of a killed one finds. */
+const killedAt = (stop: "stop-unsaved" | "stop-saved" | "stop-typing" | "stop-between") =>
+  killed(stop, async (dataDir, surface) => {
     const server = await startServer({ dataDir, facets: WITH_CALLER });
     try {
       const bob = await personAt(server, "Bob");
@@ -59,10 +69,7 @@ async function killedAt(stop: "stop-unsaved" | "stop-saved" | "stop-typing" | "s
     } finally {
       await server.close(context);
     }
-  } finally {
-    await rm(folder, { recursive: true, force: true });
-  }
-}
+  });
 
 void it("rule: a server killed with every write of an operation made and the save not ended has none of it", async () => {
   assert.deepEqual(await killedAt("stop-unsaved"), { revision: 1, refs: ["b1", "b2"], words: ["before", "before"], notes: [] });
@@ -78,4 +85,17 @@ void it("rule: a server killed inside the save of a typed batch, the text writte
 
 void it("rule: a server killed between two typed batches has the first, in the text and in its plain words", async () => {
   assert.deepEqual(await killedAt("stop-between"), { revision: 2, refs: ["b1", "b2"], words: ["typed before", "before"], notes: [] });
+});
+
+void it("rule: a server killed half way through a deleted session's removal has all of it still, and the next one takes it all away", async () => {
+  await killed("stop-forgetting", async (dataDir, surface) => {
+    const left = ownPlacesOf(dataDir, surface);
+    assert.deepEqual(["blocks", "heads", "open-pages", "test-notes", "texts", "words-log"].filter((name) => !left.includes(name)), []);
+    const server = await startServer({ dataDir, facets: WITH_CALLER });
+    try {
+      await gone(server, surface);
+    } finally {
+      await server.close(context);
+    }
+  });
 });

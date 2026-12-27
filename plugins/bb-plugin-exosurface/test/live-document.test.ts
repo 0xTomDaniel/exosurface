@@ -53,7 +53,7 @@ class Host {
   }
   textsOf({ref, slots}: Pick<Block, 'ref' | 'slots'>) { return Object.fromEntries(slots.map(slot => [slot, this.wordsOf(ref, slot)])); }
   take(operation: Pick<Operation, 'id' | 'author' | 'edits'> & Partial<Operation>) {
-    const outcome = apply(this.read(), {time: TIME, seen: this.read().revision, ...operation.author.kind === 'exo' ? {round: 12} : {}, ...operation}, {before: this.before(operation.author, operation.id), used: ref => this.removed.has(ref), ...this.undone(operation.edits)}, this.wordsOf);
+    const outcome = apply(this.read(), {time: TIME, seen: this.read().revision, ...operation.author.kind === 'exo' ? {round: 12} : {}, ...operation}, {before: this.before(operation.author, operation.id), used: ref => this.removed.has(ref), removed: () => null, cut: null, ...this.undone(operation.edits)}, this.wordsOf);
     if (!outcome.ok || outcome.save === null) return outcome;
     const {save} = outcome;
     this.head = JSON.stringify(save.head);
@@ -139,7 +139,7 @@ void test("rule: Exo's operation names its round, a whole number; a person's has
   const host = surface(), edits = [line('c')];
   for (const round of [-1, 1.5, NaN, 2 ** 53, '4', null] as number[]) assert.match(refused(host, 'invalid', () => host.take({id: 'x', author: exo, edits, round})), /round/);
   const without = {id: 'x', author: exo, time: TIME, seen: 1, edits};
-  assert.match(refused(host, 'invalid', () => apply(host.read(), without, {before: null, used: () => false, act: null, later: []}, host.wordsOf)), /round/);
+  assert.match(refused(host, 'invalid', () => apply(host.read(), without, {before: null, used: () => false, removed: () => null, cut: null, act: null, later: []}, host.wordsOf)), /round/);
   assert.match(refused(host, 'invalid', () => host.take({id: 'x', author: ann, edits, round: 4})), /round/);
   assert.ok(host.take({id: 'x', author: exo, edits, round: 0}).ok);
   assert.ok(host.act(ann, line('d')).ok);
@@ -156,9 +156,10 @@ void test('rule: a person who changes their name is the same author: their opera
   refused(host, 'kept', () => host.act({...exo, session: 's2'}, {do: 'keep', ref: 'b', keep: null}));
 });
 
-void test('rule: typing needs a block that is still there and a text it has', () => {
+void test('rule: typing needs a person, a block that is still there and a text it has', () => {
   const host = surface();
   refused(host, 'invalid', () => host.type(ann, 'a', 'title'));
+  assert.match(refused(host, 'denied', () => host.type(exo, 'a')), /Exo changes words by operations/);
   assert.ok(host.act(exo, {do: 'remove', ref: 'a'}).ok);
   refused(host, 'gone', () => host.type(ann, 'a'));
 });
@@ -192,7 +193,7 @@ void test('rule: an operation is kept with what every block it changed was befor
   const host = surface('bullet');
   assert.ok(host.act(ann, line('a1', null, 'a'), {do: 'value', ref: 'b', field: 'as', value: 'caption'}, line('d')).ok);
   host.words.set('a1 ', 'Socks');
-  const taken = host.take({id: 'act', author: exo, seen: 1, round: 4, cause: 'c1', edits: [
+  const taken = host.take({id: 'act', author: exo, seen: 2, round: 4, cause: 'c1', edits: [
     {do: 'text', ref: 'b', old: 'taxi', new: 'train'}, {do: 'text', ref: 'b', old: 'train', new: 'bus'}, {do: 'value', ref: 'b', field: 'as', value: 'plain'}, {do: 'keep', ref: 'b', keep: 'words'},
     line('c', 'b'), {do: 'remove', ref: 'a'}, {do: 'value', ref: 'd', field: 'as', value: 'caption'},
   ]});
@@ -200,12 +201,12 @@ void test('rule: an operation is kept with what every block it changed was befor
   const was = (words: string | null, value: object, parent: string | null, before: string | null, at: number) => ({type: 'text', value, slots: [''], words: words === null ? {} : {'': words}, keep: null, priority: null, parent, before, author: ann, changedBy: ann, at, changedBefore: null, moves: []});
   const untouched = {how: null, slots: [], fields: [], keep: false, priority: false};
   assert.deepEqual(host.read().blocks.get('c')?.moves, []);
-  assert.deepEqual(host.before(exo, 'act'), {author: exo, id: 'act', time: TIME, seen: 1, revision: 3, undoes: null, version: null, round: 4, cause: 'c1', changed: [
+  assert.deepEqual(host.before(exo, 'act'), {author: exo, id: 'act', time: TIME, seen: 2, revision: 3, undoes: null, version: null, round: 4, cause: 'c1', changed: [
     {ref: 'a', was: was('Pack bags', {as: 'bullet'}, null, 'b', 1), place: 'removed', ...untouched, how: 'removed'},
     {ref: 'a1', was: was('Socks', {as: 'plain'}, 'a', null, 2), place: 'removed', ...untouched, how: 'removed'},
-    {ref: 'b', was: was('Book taxi', {as: 'caption'}, null, 'd', 2), place: null, how: null, slots: [''], fields: ['as'], keep: true, priority: false},
+    {ref: 'b', was: was('Book taxi', {as: 'caption'}, null, 'd', 2), place: null, how: null, slots: [''], fields: ['as'], keep: true, priority: false, left: {'': 'Book bus'}},
     {ref: 'd', was: was(null, {as: 'plain'}, null, null, 2), place: null, ...untouched, fields: ['as']},
-    {ref: 'c', was: null, place: 'made', ...untouched},
+    {ref: 'c', was: null, place: 'made', ...untouched, left: {'': ''}},
   ]});
   assert.deepEqual(JSON.parse(host.removed.get('a1') ?? ''), {
     ref: 'a1', how: 'removed', was: was('Socks', {as: 'plain'}, 'a', null, 2), author: ann, by: exo, time: TIME, revision: 3, cause: 'c1', operation: 'act', root: 'a',

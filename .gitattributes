@@ -9,6 +9,8 @@ plugins/roam-plugin-exosurface/demo/long-table shell
 plugins/roam-plugin-exosurface/demo/live-document shell
 plugins/roam-plugin-exosurface/demo/section shell
 plugins/roam-plugin-exosurface/demo/changed shell
+plugins/roam-plugin-exosurface/demo/cleanup shell
+plugins/roam-plugin-exosurface/demo/keep shell
 plugins/roam-plugin-exosurface/demo/in-own-root shell
 .agents/skills/verify-app/scripts/verify-app shell
 

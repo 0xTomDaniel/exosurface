@@ -34,13 +34,13 @@ const stopped = defineFacet(() => undefined);
 const FULL = ["read", "send"];
 
 let kind: KindServer<typeof SurfaceTextsKind>;
-let surfaces: Surfaces<null>;
+let surfaces: Surfaces<{ forget: () => undefined }>;
 let end = (): void => undefined;
 const ended = new Promise<void>((done) => { end = done; });
 const roots: Promise<unknown>[] = [];
 before(async () => {
   kind = await kindServer(
-    { name: surfacesPlugin.name, root: fileURLToPath(new URL("./", import.meta.url)), server: defineFacet((host) => { surfaces = serveSurfaces(host, () => null, () => Promise.resolve(true), {}); }) },
+    { name: surfacesPlugin.name, root: fileURLToPath(new URL("./", import.meta.url)), server: defineFacet((host) => { surfaces = serveSurfaces(host, () => ({ forget: () => undefined }), () => Promise.resolve(true), {}); }) },
     SurfaceTextsKind,
     context,
     [{ name: "sessions", facet: answering }],

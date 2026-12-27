@@ -7,8 +7,9 @@ import { fileURLToPath } from "node:url";
 import { it } from "node:test";
 import { BACKGROUND_CONTEXT as context, defineFacet, editor, plugin, viewer } from "@earendil-works/pi-roam/v1";
 import { documentSource, type TextStoreHandle, thingServer } from "@earendil-works/pi-roam/v1/server";
-import { kindServer } from "@earendil-works/pi-roam/v1/testing";
-import { runStep } from "../surface-text.ts";
+import { AgentKind, SessionWorkspace } from "@earendil-works/pi-roam/v1/sessions";
+import { builtInPlugin, kindServer, pluginFacet } from "@earendil-works/pi-roam/v1/testing";
+import { runStep, tellingWords, whenRemoved, wordsAfter } from "../surface-text.ts";
 
 const probe = plugin("exosurface.contract-probe");
 const Line = probe.text("line");
@@ -122,8 +123,9 @@ void it("a source is told its thing and store alone; any name passes for a thing
   }
 });
 
-void it("what a step did is read from what it left in the log: it wrote words exactly when the text changed, also when a checkpoint took its row", async () => {
+void it("what a step did is read from what it left in the log: it wrote words exactly when the text changed, also when a checkpoint took its row, and answers the words it leaves", async () => {
   const steps: string[] = [];
+  let left = "";
   const Text = probe.textServer(Kind, Line, {
     source: ({ store }) => {
       const change: TextStoreHandle["change"] = (fn, ctx) =>
@@ -131,9 +133,10 @@ void it("what a step did is read from what it left in the log: it wrote words ex
           const { result, isNew, edited, wrote } = runStep(fn, log, snapshot);
           steps.push(isNew ? "start" : wrote ? "words" : edited ? "edit" : "other");
           if (wrote && !isNew && log.rows.length === 0) steps.push("(its row is gone)");
+          if (wrote && !isNew) left = wordsAfter(result);
           return result as ReturnType<typeof fn>;
         }, ctx);
-      return documentSource({ log: store.log, change });
+      return tellingWords(documentSource({ log: store.log, change }));
     },
   });
   const server = defineFacet((host) => { thingServer(host, Kind, { texts: [Text], implement: ({ thing, caller, self }) => Text.at(self, thing, caller).members }); });
@@ -149,7 +152,9 @@ void it("what a step did is read from what it left in the log: it wrote words ex
         const [before, from] = [await read(), steps.length];
         await use();
         const did = steps.slice(from);
-        assert.equal(did.includes("words") || did.includes("start"), (await read()) !== before, did.join());
+        const now = await read();
+        assert.equal(did.includes("words") || did.includes("start"), now !== before, did.join());
+        if (did.includes("words")) assert.ok(left === now, "the words its step left");
         return did;
       };
       assert.deepEqual(await during(() => Text.start(thing, "one two", ctx)), ["start"]);
@@ -173,6 +178,43 @@ void it("what a step did is read from what it left in the log: it wrote words ex
       assert.deepEqual(await during(() => lineSelect({ lineage: again.snapshot.lineage, client: again.client, selection: null }, ctx)), ["other"], "leaving");
       assert.equal(await read(), `a ${LONG}one two`);
     });
+  } finally {
+    await kind.close();
+  }
+});
+
+void it("a session deleted for good is told, and told again after a step that failed, until it succeeds; an archived one is not", async () => {
+  const told: string[] = [];
+  let fails = 2;
+  const server = defineFacet((_host, self) => {
+    whenRemoved(self, (session) => {
+      told.push(session);
+      return fails-- > 0 ? Promise.reject(new Error("a step failed")) : Promise.resolve();
+    });
+  });
+  const beside = await Promise.all(["commands", "files", "harness", "providers", "sessions"].map((name) => pluginFacet(builtInPlugin(name), "server", context)));
+  const kind = await kindServer({ name: probe.name, root: fileURLToPath(new URL("./", import.meta.url)), server }, AgentKind, context, beside);
+  const { things, pi } = kind;
+  try {
+    const make = (name: string) => things.makeWorkspace({ kind: SessionWorkspace.name, workspace: pi, name, input: {}, by: { kind: "plugin", plugin: probe.name } }, context);
+    const [deleted, archived] = [await make("Deleted"), await make("Archived")];
+    // Refused while Pi Roam is still making it.
+    for (let left = 200; ; left--) {
+      try {
+        await things.setArchived({ workspace: archived, parent: pi, archived: true }, context);
+        break;
+      } catch (error) {
+        if (left === 0) throw error;
+        await new Promise((done) => setTimeout(done, 50));
+      }
+    }
+    await things.removeWorkspace({ workspace: deleted }, context);
+    for (let left = 200; told.length < 3; left--) {
+      assert.ok(left > 0, `told ${String(told.length)} times`);
+      await new Promise((done) => setTimeout(done, 50));
+    }
+    await new Promise((done) => setTimeout(done, 1_000));
+    assert.deepEqual(told, [deleted, deleted, deleted]);
   } finally {
     await kind.close();
   }
