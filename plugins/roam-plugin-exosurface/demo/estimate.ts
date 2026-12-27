@@ -55,7 +55,7 @@ export const PRESS = /<surface-press>(.*?)<\/surface-press>/s;
 /** The data `tag` in the words Exo got for an act, or null. */
 export const dataIn = (words: string, tag: string): unknown => JSON.parse(new RegExp(`<${tag}>(.*?)</${tag}>`, "s").exec(words)?.[1] ?? "null");
 /** The act itself in the words Exo got for it, without the section and the index that go with it. */
-export const actIn = (words: string): string => words.replace(/<surface-start>.*?<\/surface-start>/s, "");
+export const actIn = (words: string): string => words.replace(/<(surface-start|surface-changes)>.*?<\/\1>/gs, "");
 
 /** Exo writes `total` on the surface. */
 export function drawTotal(total: string): Answer {
