@@ -59,6 +59,26 @@ export interface ReadWhole { readonly calls: readonly Call[]; readonly refs: rea
 const WHOLE = `${ASK}const days = (await all({ ref: "days" })).flatMap((part) => part.section.blocks);
 return told({ calls, refs: days.map(({ ref }) => ref), letters: days.reduce((sum, { words }) => sum + words[""].length, 0) });`;
 
+/** `first`: the revision of the first part; `on`: what the part after it said, once Tom had changed day 2; `again`: the revision of day 2 read anew. */
+export interface Overtaken {
+  readonly first: number;
+  readonly on: { readonly revision: number; readonly changed?: true };
+  readonly refused: string;
+  readonly kept: string;
+  readonly again: number;
+  readonly gone: boolean;
+}
+/** Reads a part with day 2 in it, says so on the surface (`reading`), waits for Tom's words there, reads on, and removes day 2 as it read it, then as it reads it anew. */
+const OVERTAKEN = `${ASK}const first = await ask("read", { ref: "days" });
+await tools.${TOOLS}__insert({ revision: first.revision, blocks: [{ ref: "reading", type: "text", value: { as: "plain" }, words: { "": "Reading" } }] });
+while ((await ask("search", { words: "Tom was here" })).matches.length === 0);
+const on = await ask("read", { ref: "days", after: first.next });
+const remove = async (revision) => { try { await tools.${TOOLS}__remove({ revision, refs: ["day-2"] }); return "removed"; } catch (error) { return String(error.message); } };
+const refused = await remove(on.revision);
+const again = await ask("read", { from: "day-2" });
+const gone = await remove(again.revision) === "removed";
+return told({ first: first.revision, on: { revision: on.revision, changed: on.changed }, refused, kept: again.section.blocks[0].words[""].slice(0, 20), again: again.revision, gone });`;
+
 /** All that Exo is told once its right is gone, by the surface or by Pi Roam, which may take the tool itself away. */
 export const REFUSED = /^(([\w.-]+\([\w-]+\): )?exosurface: no access to this surface|You do not have the right to read this surface\.|Tool \w+ is not available)$/;
 /** `direct`: what the calls under the tools answered meanwhile. */
@@ -100,10 +120,10 @@ export async function openLarge() {
     const page = await clientOf(server, tom, session);
     const acts = await (await server.client(tom, context)).get(SurfaceActs, { session }, context);
     let comments = 0;
-    /** Tom comments on the cost of the flights. */
-    const comment = async (text: string) => {
+    /** Tom comments on `block`, the cost of the flights. */
+    const comment = async (text: string, block = "costs-1") => {
       const name = `comment-${String(++comments)}`;
-      const told = await acts.comment({ cause: name, page: "a page", message: name, text, on: { block: "costs-1", thread: name } }, context);
+      const told = await acts.comment({ cause: name, page: "a page", message: name, text, on: { block, thread: name } }, context);
       if (!told.ok) throw new Error(told.say);
     };
     const inTime = async <T>(what: string, wait: Promise<T>) => {
@@ -127,11 +147,11 @@ export async function openLarge() {
       server, close,
       /** The surface as it is saved now. */
       saved: () => exo.read(),
-      /** What a turn starts with when Tom comments on a cost in Budget: the message Exo got, and its start as data. */
-      commented: async () => {
+      /** What a turn starts with when Tom comments on `block`, a cost in Budget: the message Exo got, and its start as data. */
+      commented: async (block?: string) => {
         script = undefined;
         const before = turnsOf(model).length;
-        await comment("Too much?");
+        await comment("Too much?", block);
         for (const end = Date.now() + 30_000; turnsOf(model).length === before;) {
           if (Date.now() > end) throw new Error("no turn in 30 s");
           await sleep(20);
@@ -143,6 +163,12 @@ export async function openLarge() {
       searched: () => looks<Searched>(SEARCH),
       /** Exo reads all of Itinerary, part by part. */
       readWhole: () => looks<ReadWhole>(WHOLE),
+      /** Tom changes day 2 between two parts Exo reads of Itinerary. */
+      overtaken: () => looks<Overtaken>(OVERTAKEN, async () => {
+        while (!(await page.read()).blocks.some(({ ref }) => ref === "reading")) await sleep(50);
+        const changed = await page.act({ do: "text", ref: "day-2", old: "Day 2:", new: "Tom was here:" });
+        if (!changed.ok) throw new Error(changed.say);
+      }),
       /** Exo has a part of Itinerary when its role goes; it asks on in every way it has, and is given its role again to tell of it. */
       denied: async (): Promise<Denied> => {
         const worker = await server.client(exoOf(session), context);

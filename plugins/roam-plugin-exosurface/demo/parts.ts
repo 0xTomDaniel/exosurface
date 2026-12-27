@@ -18,6 +18,10 @@ async function context(large: Large): Promise<void> {
   assert.deepEqual(sections.map(({ path, next }) => [path, next]), [[["Budget"], null]]);
   assert.match(words, /Too much\?/);
   assert.doesNotMatch(words, /Belem|14 May/);
+  const far = await large.commented("day-150");
+  const [days] = (far.start as { sections: { path: string[]; from?: string; blocks: { ref: string }[] }[] }).sections;
+  say("Tom comments on day 150; its section starts at", [days?.path, days?.from, days?.blocks.map(({ ref }) => ref)]);
+  assert.deepEqual([days?.from, days?.blocks[0]?.ref], ["day-150", "day-150"]);
   say("ok", "the turn starts with the comment, all of Budget and the index; nothing of Itinerary's body");
 }
 
@@ -45,6 +49,15 @@ async function whole(large: Large): Promise<void> {
   say("ok", `${String(read.calls.length)} parts, ${String(letters)} letters, are the whole section: ${String(read.refs.length)} blocks, once and in order`);
 }
 
+async function overtaken(large: Large): Promise<void> {
+  const { first, on, refused, again, gone } = await large.overtaken();
+  say("Tom changes day 2 between two parts Exo reads; the first part's revision, and what the second says", [first, on]);
+  say("  Exo removes day 2 with it", refused);
+  say("  reads it anew and removes it", `revision ${String(again)}, ${gone ? "removed" : "refused"}`);
+  assert.deepEqual([on, gone], [{ revision: first, changed: true }, true]);
+  say("ok", "words Exo has not read are not lost, and it is not stuck");
+}
+
 async function denied(large: Large): Promise<void> {
   const { had, told, direct } = await large.denied();
   say("Exo has a part of Itinerary", `${had}...`);
@@ -56,7 +69,7 @@ async function denied(large: Large): Promise<void> {
   say("ok", "no content, heading or match, whichever way it asks");
 }
 
-const steps = { context: [context], search: [search], denied: [denied], large: [context, search, whole, denied] }[process.argv[2] ?? ""] ?? [];
+const steps = { context: [context], search: [search], denied: [denied], large: [context, search, whole, overtaken, denied] }[process.argv[2] ?? ""] ?? [];
 const large = await openLarge();
 try {
   for (const step of steps) await step(large);

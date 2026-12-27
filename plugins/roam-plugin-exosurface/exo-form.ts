@@ -27,7 +27,7 @@ const path = arr(str());
 export const LETTERS = 18_000;
 /** Where an answer goes on: the `next` of the part before. */
 const after = opt(str());
-/** What each part says of the whole: where it goes on, null at its end, and whether the surface changed since the part before. */
+/** What each part says of the whole: where it goes on, null at its end, and whether the surface changed since the first part, whose `revision` each part has. */
 const on = { next: nullable(str()), changed: opt(lit(true)) };
 /** Which section Exo reads: the one the block `ref` is in, a heading's own, or the one `from` is in, from there on; none for the index and what stands before the first heading. */
 export const Look = obj({ ref: opt(str()), from: opt(str()), after });
@@ -121,20 +121,20 @@ export const threadWritten = (before: readonly Message[], others: readonly Messa
 });
 
 const PARTS =
-  "An answer holds one part of what is long: while `next` is not null there is more, so ask the same again with `after` set to it. `changed`: the surface changed since the part before, so what you read of it may be old.";
-const REVISION = "`revision` is the one your turn started with or your last read, search or change answered, 0 on an empty surface.";
+  "An answer holds one part of what is long: while `next` is not null there is more, so ask the same again with `after` set to it. `changed`: the surface changed since the first part, so what you read of it may be old; `revision` stays the first part's.";
+const REVISION = "`revision` is that of the answer that gave you the blocks you name here, your turn's start, a read or your own change, not of your latest answer and never of a search; the lowest when they are several, 0 on an empty surface.";
 const ANSWERS = "`answers`: with several acts in your turn, the `act` in the `surface-act` of the one this is for; the first when left out.";
-const REFUSED = "One that is kept, gone or changed by someone since is refused, and then nothing is changed.";
+const REFUSED = "One that is kept, gone or changed by someone since is refused, and then nothing is changed: read it anew, with read({from: ref}), for its words and a new `revision`.";
 /** What Exo is told of each tool. */
 export const SAYS = {
   read:
     "Reads one section as it is saved now: a heading and everything under it. `ref` is the heading's or any block's in it; `from` instead starts at that block, as for a match far down. With neither: `index`, every section's ref, heading path and level, then what stands before the first heading. " +
     "It answers the surface's revision, the blocks in reading order, each with its ref, type, value, parent and words, and in `keep` what is kept among them or around them. " +
-    `${PARTS} The same goes for each section your turn started with, by its own \`next\` and \`ref\`, and for its index, by the \`next\` beside it and no \`ref\`; \`sectionsLeft\` is how many more there was no room for. ` +
-    "Only a block too long for one answer is cut inside: `cut` says which letters of `of` you got, and its next piece follows; `valueText` is a piece of its value as JSON. " +
+    `${PARTS} The same goes for each section your turn started with, by its own \`next\` and \`ref\`, no \`ref\` where it is null, and for its index, by the \`next\` beside it and no \`ref\`. One with \`from\` starts at that block, which your act is about: a read without \`after\` gives it from its beginning. \`sectionsLeft\` is how many more there was no room for. ` +
+    "Only a block too long for one answer is cut inside: `cut` says how far of `of` this piece goes, and the next piece follows; `valueText` is a piece of its value as JSON. " +
     "In a path \"…\" stands for what was left out; a heading's whole words are in its block.",
   search:
-    "Finds words anywhere on the surface as it is saved now, in headings and content, folded ones too, upper and lower case alike. Each match has the block's `ref`, the `section` it is in, its heading path and an excerpt; read({from: ref}) gives what stands there. " + PARTS,
+    "Finds words anywhere on the surface as it is saved now, in headings and content, folded ones too, upper and lower case alike. Each match has the block's `ref`, the `section` it is in, its heading path and an excerpt; read({from: ref}) gives what stands there, and the `revision` to change it with: a search's is for no change. " + PARTS,
   insert:
     `Puts new blocks on the surface, all or none, each in the last place under \`parent\` (none: the surface itself) or before its child \`before\`. ${REVISION} ${ANSWERS} ` +
     "A block has a new ref (1 to 80 letters, digits, - or _), a type, a value, and in `words` each text it has by slot, \"\" for its main words; an empty text is \"\". " +

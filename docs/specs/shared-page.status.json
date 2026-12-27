@@ -499,8 +499,8 @@
     "acceptance-told-once": {
       "status": "built",
       "pr": 530,
-      "record": "20261227T222019Z-787b1f31",
-      "commit": "11cd307a3a56cc0cffdc6ecfd67ff906f8ab6e86",
+      "record": "20261227T225633Z-1dc9dbf5",
+      "commit": "f7158afdcfd16bde9fa730570576b35e98d172d6",
       "tests": [
         "plugins/roam-plugin-exosurface/test/finished-change.test.ts",
         "plugins/roam-plugin-exosurface/test/look.test.ts",

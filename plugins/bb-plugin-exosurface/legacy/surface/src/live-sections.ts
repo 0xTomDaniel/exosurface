@@ -3,6 +3,7 @@
 // it (live-moves.ts); what stands before the first heading is the opening content, whose ref is null.
 // What is read for Exo comes in parts: each fits a budget of letters and says where to go on (`Part`).
 import {createHash} from 'node:crypto';
+import {z} from 'zod/v4';
 import {headingLevel, sectionEnd} from './live-moves.ts';
 import type {Shown} from './live-document.ts';
 import type {Ref} from '../../../../roam-plugin-exosurface/editor/blocks.ts';
@@ -131,7 +132,7 @@ const written = (value: unknown): number => JSON.stringify(value).replaceAll('<'
 /** The fewest letters a part can be asked for: what goes with one block and a piece of its words fits. */
 export const LEAST = 4_000;
 /** Letters of a part that are left for what stands around its rows: the revision, the section's ref and `next`. */
-const FRAME = 600;
+const FRAME = 700;
 /** A block's value with more letters than this is cut with its words when the block is. */
 const LONG_VALUE = 1_000;
 
@@ -139,7 +140,10 @@ const LONG_VALUE = 1_000;
 export interface Saved {revision: number; blocks: readonly Shown[]}
 /** How much to read, and where to go on: the `next` of the part before. */
 export interface Place {letters: number; after?: string | undefined}
-/** `next` is null when nothing is left. `changed`: the surface changed since the part before. */
+/**
+ * `next` is null when nothing is left. `revision` is that of the read's first part, in each part, and `changed` says that the
+ * surface has changed since: so a change made with it is refused where someone else was at a block meanwhile, read or not.
+ */
 type Part<Rows> = ({ok: true; revision: number; next: string | null; changed?: true} & Rows) | {ok: false; reason: string};
 /**
  * A block as Exo reads it. With `cut` it is one piece: `words` has the letters `from` to `to` of all its texts one after the
@@ -150,34 +154,40 @@ export interface BlockRead {ref: Ref; type: string; value?: Shown['value']; valu
 /** One part of a section. `keep`: the rules of its blocks, and of the nearest kept blocks around them. */
 export interface SectionPart {ref: Ref | null; path: string[]; keep: KeepRule[]; blocks: BlockRead[]}
 
-/** What is read, in order: the rows of one block after another. `name` tells one such read from every other. */
-interface Run<Row> {name: string; order: readonly {ref: Ref; typed: number; other: number}[]; rows: readonly Row[]}
+/** What is read, in order: the rows of one block after another. `name` tells one such read from every other. `sizeOf`: how much there is to give of a block, letters or rows. */
+interface Run<Row> {name: string; order: readonly Shown[]; rows: readonly Row[]; sizeOf: (block: Shown) => number}
 /** `more`: how many of the block's rows are given with this one, 0 for all. */
 interface RowOf {ref: Ref | null; more: number}
-/** The last block given, null for none, and how much of it when not all: letters or rows. */
-interface Cursor {name: string; revision: number; last: Ref | null; given: number}
+const count = z.number().int().min(0);
+/** The read's name, the revision of its first part and of its latest, the last block given, null for none, and how much of it when not all. */
+const CursorFields = z.tuple([z.string(), count, count, z.string().nullable(), count]);
+interface Cursor {name: string; first: number; seen: number; last: Ref | null; given: number}
 
-const nextOf = ({name, revision, last, given}: Cursor) => Buffer.from(JSON.stringify([name, revision, last, given])).toString('base64url');
+const nextOf = ({name, first, seen, last, given}: Cursor) => Buffer.from(JSON.stringify([name, first, seen, last, given])).toString('base64url');
+/** Null for what `nextOf` did not write. */
 function cursorOf(next: string): Cursor | null {
   let read: unknown;
   try { read = JSON.parse(Buffer.from(next, 'base64url').toString()); } catch { return null; }
-  if (!Array.isArray(read)) return null;
-  const [name, revision, last, given] = read as unknown[];
-  return typeof name === 'string' && typeof revision === 'number' && (last === null || typeof last === 'string') && typeof given === 'number' ? {name, revision, last, given} : null;
+  const fields = CursorFields.safeParse(read);
+  if (!fields.success) return null;
+  const [name, first, seen, last, given] = fields.data, cursor = {name, first, seen, last, given};
+  return nextOf(cursor) === next ? cursor : null;
 }
 const ANEW = 'Read again without `after`.';
 const OTHER_READ = {ok: false, reason: `This \`after\` belongs to another read. ${ANEW}`} as const;
 
 /** The rows of `run` that are left after the cursor, and how much of the first one's block is given; or why reading cannot go on. */
-function leftOf<Row extends RowOf>({order, rows}: Run<Row>, cursor: Cursor, {blocks}: Saved): {ok: true; rows: readonly Row[]; given: number} | {ok: false; reason: string} {
-  if (cursor.last === null) return {ok: true, rows, given: 0};
+function leftOf<Row extends RowOf>({order, rows, sizeOf}: Run<Row>, cursor: Cursor, {revision, blocks}: Saved): {ok: true; rows: readonly Row[]; given: number} | {ok: false; reason: string} {
+  if (cursor.first > cursor.seen || cursor.seen > revision) return OTHER_READ;
+  if (cursor.last === null) return cursor.given === 0 ? {ok: true, rows, given: 0} : OTHER_READ;
   const at = new Map(order.map(({ref}, n) => [ref, n])), here = at.get(cursor.last), last = order[here ?? -1];
   if (here === undefined || last === undefined) {
     const isThere = blocks.some(({ref}) => ref === cursor.last);
     return {ok: false, reason: `The block ${cursor.last}, the last one you were given, ${isThere ? 'is no longer in what you read' : 'is gone'}. ${ANEW}`};
   }
   // Of a block that changed since, what was given is no longer a piece of it: it begins again.
-  const given = Math.max(last.typed, last.other) > cursor.revision ? 0 : cursor.given;
+  const given = Math.max(last.typed, last.other) > cursor.seen ? 0 : cursor.given;
+  if (given > 0 && given >= sizeOf(last)) return OTHER_READ;
   const isLeft = ({ref}: Row) => { const place = ref === null ? -1 : at.get(ref) ?? -1; return place > here || (place === here && cursor.given > 0); };
   return {ok: true, rows: rows.filter(isLeft), given};
 }
@@ -195,12 +205,16 @@ function endWithin(text: string, from: number, room: number): number {
   return end;
 }
 
+/** The texts of a block one after the other as its pieces give them, a long value first, and their letters, each text counted one longer. */
+function textsOf({value, words}: Shown): {isLong: boolean; texts: {slot: string | null; text: string}[]; of: number} {
+  const isLong = written(value) > LONG_VALUE;
+  const texts = [...isLong ? [{slot: null, text: JSON.stringify(value)}] : [], ...Object.entries(words).map(([slot, text]) => ({slot, text}))];
+  return {isLong, texts, of: texts.reduce((sum, {text}) => sum + text.length + 1, 0)};
+}
 const readOf = ({ref, type, value, parent, words}: Shown): BlockRead => ({ref, type, value, parent, words});
 /** The piece of a block from `from` on that is written in `room` letters. */
 function pieceOf(block: Shown, from: number, room: number): BlockRead & {cut: {from: number; to: number; of: number}} {
-  const {ref, type, value, parent} = block, isLong = written(value) > LONG_VALUE;
-  const texts = [...isLong ? [{slot: null, text: JSON.stringify(value)}] : [], ...Object.entries(block.words).map(([slot, text]) => ({slot, text}))];
-  const of = texts.reduce((sum, {text}) => sum + text.length + 1, 0);
+  const {ref, type, value, parent} = block, {isLong, texts, of} = textsOf(block);
   const piece = {ref, type, ...isLong ? {} : {value}, parent, words: {} as Record<string, string>, cut: {from, to: from, of}};
   let left = room - written({...piece, cut: {from: of, to: of, of}}), start = 0;
   for (const {slot, text} of texts) {
@@ -251,7 +265,8 @@ class Filling {
   #left: number;
   #isEmpty = true;
   #cursor: Cursor | null;
-  #from: number;
+  /** The revision of the read's first part. */
+  readonly revision: number;
   next: string | null = null;
   constructor(saved: Saved, {letters, after}: Place, room = letters) {
     if (Math.min(letters, room) < LEAST) throw new RangeError(`A part has at least ${String(LEAST)} letters.`);
@@ -259,16 +274,15 @@ class Filling {
     this.#blocks = new Map(saved.blocks.map(block => [block.ref, block]));
     this.#beyond = letters - room;
     this.#left = room - FRAME;
-    this.#cursor = after === undefined ? null : cursorOf(after) ?? {name: '', revision: 0, last: null, given: 0};
-    this.#from = saved.revision;
-    if (this.#cursor !== null) this.#from = this.#cursor.revision;
+    this.#cursor = after === undefined ? null : cursorOf(after) ?? {name: '', first: 0, seen: 0, last: null, given: 0};
+    this.revision = this.#cursor?.first ?? saved.revision;
   }
   /** Whether reading goes on in one of `runs`, by name. */
   goesOnIn(...names: string[]): boolean { return this.#cursor === null || names.includes(this.#cursor.name); }
   /** Takes letters for something that is there whatever else is. */
   spend(value: unknown): void { this.#left -= written(value); }
   get left(): number { return this.#left; }
-  get changed(): {changed?: true} { return this.#from === this.#saved.revision ? {} : {changed: true}; }
+  get changed(): {changed?: true} { return this.revision === this.#saved.revision ? {} : {changed: true}; }
   /** Puts in the rows of `run` that have room, after those of the runs before it. Answers why not when reading cannot go on. */
   take<Row extends RowOf>(run: Run<Row>, put: (row: Row) => void): string | null {
     return this.#fill(run, (row, given) => {
@@ -284,7 +298,7 @@ class Filling {
   /** As `take`, for blocks with their rules of Keep: one that no part could hold is cut inside. */
   takeBlocks(name: string, blocks: readonly Shown[], into: {blocks: BlockRead[]; keep: KeepRule[]}): string | null {
     const known = new Set<Ref>();
-    return this.#fill({name, order: blocks, rows: blocks.map(block => ({ref: block.ref, more: 0, block}))}, ({block}, given) => {
+    return this.#fill({name, order: blocks, rows: blocks.map(block => ({ref: block.ref, more: 0, block})), sizeOf: block => textsOf(block).of}, ({block}, given) => {
       const rules = rulesOn(this.#blocks, block).filter(rule => !known.has(rule.ref)), ruled = rules.reduce((sum, rule) => sum + written(rule) + 1, 0);
       const whole = readOf(block), cost = written(whole) + 1, room = this.#left - ruled;
       const isCut = given > 0 || (this.#isEmpty && cost > room + this.#beyond);
@@ -300,7 +314,7 @@ class Filling {
   }
   /** `use` puts in one row, of whose block so much is given, and answers how much then is, 0 for all, or null when it has no room. */
   #fill<Row extends RowOf>(run: Run<Row>, use: (row: Row, given: number) => number | null): string | null {
-    const cursor = this.#cursor, {revision} = this.#saved;
+    const cursor = this.#cursor;
     if (this.next !== null || (cursor !== null && cursor.name !== run.name)) return null;
     this.#cursor = null;
     const left = cursor === null ? {ok: true as const, rows: run.rows, given: 0} : leftOf(run, cursor, this.#saved);
@@ -312,7 +326,7 @@ class Filling {
       const now = use(row, given);
       if (now !== null) last = {last: row.ref, given: now};
       if (now === null || (now > 0 && row.more === 0)) {
-        this.next = nextOf({name: run.name, revision, ...last});
+        this.next = nextOf({name: run.name, first: this.revision, seen: this.#saved.revision, ...last});
         return null;
       }
     }
@@ -325,7 +339,7 @@ const INDEX = 'index';
 /** Deep and long paths take an eighth of a part at most. */
 const pathRoom = (letters: number) => Math.floor(letters / 8);
 const indexRun = (blocks: readonly Shown[], letters: number): Run<IndexRow & RowOf> =>
-  ({name: INDEX, order: blocks, rows: new Sections(blocks).index().map(({ref, path, level}) => ({ref, path: pathWithin(path, pathRoom(letters)), level, more: 0}))});
+  ({name: INDEX, order: blocks, rows: new Sections(blocks).index().map(({ref, path, level}) => ({ref, path: pathWithin(path, pathRoom(letters)), level, more: 0})), sizeOf: () => 0});
 const rowOf = ({ref, path, level}: IndexRow): IndexRow => ({ref, path, level});
 
 /** A part of `section` in `room` letters, from the block `from` on when it is one of its blocks. */
@@ -343,14 +357,14 @@ export function sectionPart(saved: Saved, of: {ref: Ref | null} | {from: Ref}, p
   const asked = 'from' in of ? of.from : of.ref, whole = sectionOf(saved.blocks, asked);
   if (whole === null) return {ok: false, reason: `The block ${String(asked)} is not on this surface.`};
   const {filling, section, reason} = partOf(saved, whole, place, 'from' in of ? {from: of.from} : {});
-  return reason === null ? {ok: true, revision: saved.revision, section, next: filling.next, ...filling.changed} : {ok: false, reason};
+  return reason === null ? {ok: true, revision: filling.revision, section, next: filling.next, ...filling.changed} : {ok: false, reason};
 }
 /** One part of the index of all sections and, after its last row, of the opening content. */
 export function indexPart(saved: Saved, place: Place): Part<{section: SectionPart; index: IndexRow[]}> {
   const filling = new Filling(saved, place), index: IndexRow[] = [], section: SectionPart = {ref: null, path: [], keep: [], blocks: []}, opening = sectionName(null);
   if (!filling.goesOnIn(INDEX, opening)) return OTHER_READ;
   const reason = filling.take(indexRun(saved.blocks, place.letters), row => { index.push(rowOf(row)); }) ?? filling.takeBlocks(opening, sectionOf(saved.blocks, null)?.blocks ?? [], section);
-  return reason === null ? {ok: true, revision: saved.revision, section, index, next: filling.next, ...filling.changed} : {ok: false, reason};
+  return reason === null ? {ok: true, revision: filling.revision, section, index, next: filling.next, ...filling.changed} : {ok: false, reason};
 }
 /** One part of what `search` finds. */
 export function searchPart(saved: Saved, words: string, place: Place): Part<{matches: Match[]}> {
@@ -361,16 +375,19 @@ export function searchPart(saved: Saved, words: string, place: Place): Part<{mat
     const isLast = found[at + 1]?.ref !== match.ref, nth = at - found.findIndex(({ref}) => ref === match.ref) + 1;
     return {...match, path: pathWithin(match.path, pathRoom(place.letters)), more: isLast ? 0 : nth};
   });
-  const reason = filling.take({name, order: saved.blocks, rows}, ({ref, slot, section, path, excerpt}) => { matches.push({ref, ...slot === undefined ? {} : {slot}, section, path, excerpt}); });
-  return reason === null ? {ok: true, revision: saved.revision, matches, next: filling.next, ...filling.changed} : {ok: false, reason};
+  const reason = filling.take({name, order: saved.blocks, rows, sizeOf: block => found.filter(({ref}) => ref === block.ref).length}, ({ref, slot, section, path, excerpt}) => { matches.push({ref, ...slot === undefined ? {} : {slot}, section, path, excerpt}); });
+  return reason === null ? {ok: true, revision: filling.revision, matches, next: filling.next, ...filling.changed} : {ok: false, reason};
 }
 
+/** The part of a section a turn starts with. `from`: it starts at this block, as the section's first part would not reach it. */
+type StartSection = SectionPart & {from?: Ref; next: string | null};
 /** What a turn starts with. Each section has its own `next`; the one beside `index` goes on with the index. `sectionsLeft`: how many more there was no room for. */
-export interface Start {revision: number; sections: (SectionPart & {next: string | null})[]; sectionsLeft?: number; index: IndexRow[]; next: string | null}
+export interface Start {revision: number; sections: StartSection[]; sectionsLeft?: number; index: IndexRow[]; next: string | null}
 /**
  * The start of a turn about the blocks `refs`, in `letters`: the section of each that is there, each block once, in reading
  * order, and the index of all sections; whole when they fit together. Else the index has a quarter at least, and the
- * sections share the rest, a small one whole before a large one.
+ * sections share the rest, a small one whole before a large one. Of each section the first of `refs` in it is there, and when
+ * not all sections have room, those of the first `refs` are.
  */
 export function startPart(saved: Saved, refs: readonly Ref[], letters: number): Start {
   const {blocks, revision} = saved, sections = new Sections(blocks), homes = new Set(refs.map(ref => sections.homeOf(ref)));
@@ -383,16 +400,20 @@ export function startPart(saved: Saved, refs: readonly Ref[], letters: number): 
     filling.take(run, row => { index.push(rowOf(row)); });
     return {index, next: filling.next, used: room - filling.left};
   };
-  const sectionIn = (section: Section, room: number) => {
-    const {filling, section: part} = partOf(saved, section, {letters}, {room});
-    return {part: {...part, next: filling.next}, used: room - filling.left};
+  const isIn = (ref: Ref, within: readonly {ref: Ref}[]) => within.some(block => block.ref === ref);
+  const sectionIn = (section: Section, room: number): {part: StartSection; used: number} => {
+    const {filling, section: part} = partOf(saved, section, {letters}, {room}), from = refs.find(ref => isIn(ref, section.blocks));
+    if (from === undefined || isIn(from, part.blocks)) return {part: {...part, next: filling.next}, used: room - filling.left};
+    const there = partOf(saved, section, {letters}, {room, from});
+    return {part: {...there.section, from, next: there.filling.next}, used: room - there.filling.left};
   };
   const quarter = Math.max(LEAST, Math.floor(letters / 4)), least = indexIn(quarter);
   let left = letters - (least.next === null ? least.used : quarter);
   const whole = about.map(section => ({section, ...sectionIn(section, letters)}));
   const isAll = whole.every(({part}) => part.next === null) && whole.reduce((sum, {used}) => sum + used, 0) <= left;
-  const some = isAll ? whole : whole.slice(0, Math.floor(left / LEAST));
-  const parts = new Map<Section, SectionPart & {next: string | null}>();
+  const place = ({section}: {section: Section}) => refs.findIndex(ref => isIn(ref, section.blocks));
+  const some = isAll ? whole : [...whole].sort((one, two) => place(one) - place(two)).slice(0, Math.floor(left / LEAST));
+  const parts = new Map<Section, StartSection>();
   for (const [n, {section, part, used}] of [...some].sort((one, two) => one.used - two.used).entries()) {
     const share = Math.floor(left / (some.length - n)), given = part.next === null && used <= share ? {part, used} : sectionIn(section, share);
     parts.set(section, given.part);
