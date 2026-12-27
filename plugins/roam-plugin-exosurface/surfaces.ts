@@ -3,18 +3,23 @@
 import {
   allow,
   deny,
+  method,
+  obj,
   type PiRoamPrincipal,
   type SessionId,
+  type TextAnchor,
 } from "@earendil-works/pi-roam/v1";
 import { callerOfPrincipal } from "@earendil-works/pi-roam/v1/server";
 import type { Edit, Operation, Refusal, Shown, Surface } from "../roam-page-code/built/live-document.js";
+import type { ChangedState } from "../roam-page-code/built/live-before.js";
 import { contextOf, type IndexRow, type Match, search, type Section, sectionOf } from "../roam-page-code/built/live-sections.js";
 import { SurfaceDocument, SurfaceWords } from "./document-contract.ts";
 import type { Author } from "./editor/exo-on-surface.ts";
 import { ActEnded } from "./joint-act.ts";
+import { surfacesPlugin } from "./plugin.ts";
 import { type Access, isUnanswered, isYes, letIn, mayLive } from "./access.ts";
 import type { ServerCtx, ServerHost, ServerSelf } from "./server-host.ts";
-import { type Alongside, Answered, type CallersSave, Elsewhere, followed, type Forgetting, type Holding, LIVE, type Live, NEWEST, NoAccess, type RowsSelf, type OwnStore, type PageOf, serveStore, type StillOpen, storeObject, Unreadable } from "./surface-store.ts";
+import { type Alongside, Answered, type CallersSave, Elsewhere, followed, type Forgetting, type Holding, LIVE, type Live, NEWEST, NoAccess, type RowsSelf, type OwnStore, type PageOf, serveStore, type Since, type StillOpen, storeObject, Unreadable } from "./surface-store.ts";
 import { isTextRefusal, logLoaded, nameOf, serveTexts, StepMissed, textFor, type TextPlace, type TextWrite, together, untilTaken } from "./surface-text.ts";
 
 export type { PageOf, StillOpen } from "./surface-store.ts";
@@ -59,6 +64,11 @@ export interface Surfaces<Rows> {
   section(asked: { readonly session: SessionId; readonly ref: string | null }, may: MayNow, ctx: ServerCtx): Promise<{ ok: true; revision: number; section: Section } | Unread>;
   /** Where `words` stand now, read as `read` is: in reading order, one match for each text and value that has them, upper and lower case alike. */
   search(asked: { readonly session: SessionId; readonly words: string }, may: MayNow, ctx: ServerCtx): Promise<{ ok: true; revision: number; matches: Match[] } | Unread>;
+  /**
+   * What stood in each of `blocks` at its revision `since` and what stands there now, in that order, read as `read` is.
+   * Where someone was typing in a text at `since`, `before` has its words from before they began.
+   */
+  changed(asked: { readonly session: SessionId; readonly blocks: readonly Since[] }, may: MayNow, ctx: ServerCtx): Promise<{ ok: true; revision: number; blocks: ChangedState[] } | Unread>;
   /** Records one version of the surface now, or names the one it has, with `alongside` in the same save. The same author and id are taken once. */
   finish(asked: Pick<Asked, "session" | "id" | "page">, mayEdit: MayNow, ctx: ServerCtx, alongside?: Alongside<Rows>): Promise<(Taken & { version: string | null }) | SurfaceRefusal>;
   /**
@@ -107,6 +117,13 @@ function planned(session: SessionId, edits: readonly Edit[]): TextWrite[] {
   return [...replaced.values()];
 }
 
+/**
+ * Holds the store as long as the server runs. A save that the disk refuses ends the store's object, and Pi Roam starts it
+ * again only when someone who holds it asks: every call on a surface does, once and first. No timer, so a disk that stays
+ * full costs one start a call. Pi Roam has no other public way back but a restart.
+ */
+const StoreKeeper = surfacesPlugin.local("store-keeper", { version: 1, params: {}, members: { wake: method(obj({})) } });
+const MAY_NOT_READ: Unread = { ok: false, reason: "You do not have the right to read this surface." };
 /** How often an act starts over because its texts moved underneath. */
 const TRIES = 5;
 
@@ -139,9 +156,25 @@ export function serveSurfaces<Rows extends Forgetting>(host: ServerHost, rowsOf:
   const store = serveStore(host, rowsOf, stillOpen, Store, (rows) => (Object.keys(live).length === 0 ? {} : (rows as unknown as { readonly live: object }).live));
   serveTexts(host, store);
 
+  host.serve(StoreKeeper, (_params, self) => {
+    const kept = self.get(Store, {});
+    return {
+      wake: () => {
+        if (kept.state.value.kind === "failed") kept.retry();
+        return Promise.resolve(null);
+      },
+    };
+  });
+  /** The store, held and running. */
+  const holding = async (ctx: ServerCtx) => {
+    const keeper = await ctx.get(StoreKeeper, {});
+    await keeper.wake({}, ctx).finally(() => { keeper.release(); });
+    return ctx.get(Store, {});
+  };
+
   /** Runs `use` for the caller; whatever ends it without a save becomes the answer they are told. */
   const answering = async <T>(session: SessionId, ctx: ServerCtx, use: (author: Author) => Promise<T>): Promise<T | SurfaceRefusal> => {
-    const held = await ctx.get(Store, {});
+    const held = await holding(ctx);
     const refusal = async (code: SurfaceRefusal["code"], say: string): Promise<SurfaceRefusal> => {
       const revision = code === "unreadable" ? 0 : await store.revision(session, ctx);
       return { ok: false, code, say, revision };
@@ -170,7 +203,7 @@ export function serveSurfaces<Rows extends Forgetting>(host: ServerHost, rowsOf:
     alongside && ((tx, rows, made) => callers(() => alongside(tx, rows, made)));
   /** What `use` reads of the store, or why it cannot be read. */
   const reading = async <T extends object>(ctx: ServerCtx, use: () => Promise<T>): Promise<(T & { ok: true }) | Unread> => {
-    const held = await ctx.get(Store, {});
+    const held = await holding(ctx);
     try {
       return { ...(await use()), ok: true };
     } catch (error) {
@@ -186,18 +219,21 @@ export function serveSurfaces<Rows extends Forgetting>(host: ServerHost, rowsOf:
       const outcome = await answering(session, ctx, async (author) => {
         const from = pageOf(ctx.principal, session, page);
         const writes = planned(session, asked.edits);
+        const marks = asked.edits.flatMap((edit) => (edit.do === "split" && edit.at !== null ? [{ place: { session, ref: edit.ref, slot: "" }, at: edit.at as TextAnchor }] : []));
         const operation = { ...asked, author, time: now() };
-        return untilTaken(TRIES, async (alsoRead) => {
-          const { outcome: foreseen, asks, sets } = await store.foresee(session, operation, ctx);
-          if (!foreseen.ok || foreseen.save === null) return foreseen;
-          // The words an act changes or judges by are read in the same save as it.
-          return together([...asks, ...alsoRead], [...writes, ...sets], ctx, (texts) => store.take(session, operation, texts, { sets, mayEdit, page: from, alongside: wrapped(alongside) }, ctx));
+        return untilTaken(TRIES, async ({ places, sets: ruled }) => {
+          const { outcome: foreseen, asks, sets: guessed } = await store.foresee(session, operation, ctx);
+          if (foreseen.ok ? foreseen.save === null : asks.length === 0) return foreseen;
+          // The words an act changes or judges by are read in the same save as it. A refusal without them may be wrong: then a
+          // save only looks, and what it would set comes with the next try.
+          const sets = ruled ?? (foreseen.ok ? guessed : null);
+          return together({ asked: [...asks, ...places], marks, writes: sets === null ? [] : [...writes, ...sets] }, ctx, (texts) => store.take(session, operation, texts, { sets, mayEdit, page: from, alongside: wrapped(alongside) }, ctx));
         });
       });
       return outcome.ok ? { ok: true, revision: outcome.revision, repeated: outcome.repeated } : outcome;
     },
-    read: async (session, may, ctx) =>
-      isYes(may()) ? reading(ctx, () => store.shown(session, ctx)) : { ok: false, reason: "You do not have the right to read this surface." },
+    read: async (session, may, ctx) => (isYes(may()) ? reading(ctx, () => store.shown(session, ctx)) : MAY_NOT_READ),
+    changed: async ({ session, blocks }, may, ctx) => (isYes(may()) ? reading(ctx, () => store.changed(session, blocks, ctx)) : MAY_NOT_READ),
     context: async ({ session, ref }, may, ctx) => {
       const now = await surfaces.read(session, may, ctx);
       return now.ok ? { ok: true, revision: now.revision, ...contextOf(now.blocks, ref) } : now;
@@ -217,11 +253,11 @@ export function serveSurfaces<Rows extends Forgetting>(host: ServerHost, rowsOf:
     finish: async ({ session, id, page }, mayEdit, ctx, alongside) => {
       const outcome = await answering(session, ctx, async (author) => {
         const from = pageOf(ctx.principal, session, page);
-        return untilTaken(TRIES, async (alsoRead) => {
+        return untilTaken(TRIES, async ({ places }) => {
           const done = { id, author, time: now() };
           const { outcome: foreseen, asks } = await store.foreseeFinish(session, done, ctx);
           if (!foreseen.ok || foreseen.save === null) return foreseen;
-          return together([...asks, ...alsoRead], [], ctx, (texts) => store.finish(session, done, texts, { mayEdit, page: from, alongside: wrapped(alongside) }, ctx));
+          return together({ asked: [...asks, ...places] }, ctx, (texts) => store.finish(session, done, texts, { mayEdit, page: from, alongside: wrapped(alongside) }, ctx));
         });
       });
       return outcome.ok ? { ok: true, revision: outcome.revision, repeated: outcome.repeated, version: outcome.version } : outcome;
@@ -230,9 +266,9 @@ export function serveSurfaces<Rows extends Forgetting>(host: ServerHost, rowsOf:
       answering(session, ctx, async () => {
         const looked = reads === undefined ? [] : await store.read(session, ctx).then((surface) => callers(() => reads(surface)));
         const named = looked.map(({ ref, slot }) => ({ session, ref, slot }));
-        return untilTaken(TRIES, async (alsoRead) => ({
+        return untilTaken(TRIES, async ({ places }) => ({
           ok: true as const,
-          value: await together([...named, ...alsoRead], [], ctx, (texts) =>
+          value: await together({ asked: [...named, ...places] }, ctx, (texts) =>
             store.save(session, may, texts, (tx, rows, seen) => callers(() => write(tx, rows, seen)), ctx)),
         }));
       }),
@@ -244,12 +280,12 @@ export function serveSurfaces<Rows extends Forgetting>(host: ServerHost, rowsOf:
   host.serve(
     SurfaceDocument,
     ({ session }, principal, _admitted, self) => {
-      const { heads, newest } = self.get(Store, {});
+      const { heads, newest, state } = self.get(Store, {});
       const mayEdit = mayLive(self, session, principal, "edit");
       return {
         live: self.derive(
-          [self.liveQuery(heads.of, { session }, { first: 1 }), self.liveQuery(newest.of, { session }, { first: NEWEST }), mayEdit],
-          ([head, last, may]) => ({ ...followed(head.rows[0]?.body, last.rows), mayEdit: may === "no answer" ? null : may === "yes" }),
+          [self.liveQuery(heads.of, { session }, { first: 1 }), self.liveQuery(newest.of, { session }, { first: NEWEST }), mayEdit, state],
+          ([head, last, may, { kind }]) => ({ ...followed(head.rows[0]?.body, last.rows), ...(kind === "failed" ? { problem: "This surface could not be saved. What was saved before is still there." } : {}), mayEdit: may === "no answer" ? null : may === "yes" }),
         ),
         operate: ({ edits, ...rest }, ctx) => surfaces.operate({ ...rest, session, edits: edits as Edit[] }, () => mayEdit.value, ctx),
         finish: (asked, ctx) => surfaces.finish({ ...asked, session }, () => mayEdit.value, ctx),
@@ -265,7 +301,14 @@ export function serveSurfaces<Rows extends Forgetting>(host: ServerHost, rowsOf:
     SurfaceWords,
     ({ session, ref, slot, page }, principal, _admitted, self) => {
       const mayEdit = mayLive(self, session, principal, "edit");
-      return textFor(self, { session, ref, slot }, callerOfPrincipal(principal), { author: authorOf(principal, session), page: principal.kind === "person" ? { session, person: principal.person, page } : null, mayWrite: mayEdit });
+      const text = textFor(self, { session, ref, slot }, callerOfPrincipal(principal), { author: authorOf(principal, session), page: principal.kind === "person" ? { session, person: principal.person, page } : null, mayWrite: mayEdit });
+      return {
+        ...text,
+        wordsEdit: async (args: Parameters<typeof text.wordsEdit>[0], ctx: ServerCtx) => {
+          (await holding(ctx)).release();
+          return text.wordsEdit(args, ctx);
+        },
+      };
     },
     {
       // Pi Roam's text reads its log as it starts, so nobody is let in before the log has loaded.

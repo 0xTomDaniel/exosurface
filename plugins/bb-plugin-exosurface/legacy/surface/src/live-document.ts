@@ -7,14 +7,16 @@
 //
 // A block's words are not in it. The host keeps each as a shared text, named by ref and slot ('' is the block's main
 // words). A block's type and value are opaque: refs, Keep, the revision and operations never read them. Five places
-// know types: `exoMayChange` (what Keep leaves open), `componentOf` (how a block is written into a version),
+// know types: live-keep.ts (what Keep leaves open), `componentOf` (how a block is written into a version),
 // live-blocks.ts (what fits a kind and which texts it has), live-moves.ts (where a block may stand, what a move takes
 // with it, when columns close, and undo) and live-sections.ts (what Exo reads by section, and what a value shows).
 import {checkPageMessages} from '../../../src/page-schema.ts';
 import {A2UI_VERSION} from '../../../src/page-messages.ts';
 import {EXO_CATALOG} from './exo-catalog.ts';
-import {checkBlock, isName, slotsOf, withoutStale} from './live-blocks.ts';
-import {authorId, closeColumns, endOf, move, Places, Refused, remove, same, undo} from './live-moves.ts';
+import {checkBlock, isName, isOnlyWords, secondPart, slotsOf, withoutStale} from './live-blocks.ts';
+import {exoMayChange, exoMayWrite, keptFromExo} from './live-keep.ts';
+import {authorId, changedMeanwhile, changedSince, closeColumns, endOf, holdsNewWork, join, move, Places, putBack, Refused, remove, same, undo} from './live-moves.ts';
+import type {Entry} from './live-moves.ts';
 import type {BlockBody, Ref} from '../../../../roam-plugin-exosurface/editor/blocks.ts';
 import type {Author, CauseId} from '../../../../roam-plugin-exosurface/editor/exo-on-surface.ts';
 
@@ -47,14 +49,15 @@ interface Was extends Content, Beside, Changes {words: Record<string, string>; b
  * another, its group closed by itself, or the act that made it was undone. Only a 'removed' one is for a list of removed
  * blocks. `root` is the block whose removal took it, `operation` the act, `by` and `time` who and when.
  */
-export interface RemovedRow {ref: Ref; how: 'removed' | 'joined' | 'closed' | 'undone'; was: Was; author: Author; by: Author; time: string; revision: number; cause: CauseId | null; operation: string; root: Ref}
+export interface RemovedRow {ref: Ref; how: 'removed' | 'joined' | 'closed' | 'undone'; was: Was; author: Author; by: Author; time: string; revision: number; cause: CauseId | null; operation: string; root: Ref; /** The line a joined one's words went to. */ into?: Ref}
 /**
  * One block an operation changed: as it was before, null for one it made, and what of it changed, so that taking the act
  * back leaves alone what someone else changed since. `slots` and `fields` name the texts and fields it changed, a cell
- * of an item as `cell:<field>`.
+ * of an item as `cell:<field>`. `left` holds, whole, each text it changed as the act left it, and every text of a block it
+ * made, so that taking the act back never throws away what was typed since.
  * `how` is how a removed one went, and for one that an undo brought back (place 'made') how it had gone; else null.
  */
-export interface ChangedBlock {ref: Ref; was: Was | null; place: 'made' | 'moved' | 'removed' | null; how: RemovedRow['how'] | null; slots: string[]; fields: string[]; keep: boolean; priority: boolean}
+export interface ChangedBlock {ref: Ref; was: Was | null; place: 'made' | 'moved' | 'removed' | null; how: RemovedRow['how'] | null; slots: string[]; fields: string[]; keep: boolean; priority: boolean; left?: Record<string, string>}
 /**
  * Row, one an operation taken, by its author's kind and `authorId`, and its id. `seen` is the revision its author saw.
  * `changed` has each block once, in the reading order before the act, then those it made in the order after it.
@@ -84,16 +87,33 @@ export type Edit =
   | {do: 'move'; ref: Ref; parent: Ref | null; before: Ref | null}
   /** Removes the block and everything beneath it. */
   | {do: 'remove'; ref: Ref}
+  /**
+   * Puts a removed block back, with its ref, its words and what it held, where it stood or as near as there is. The only
+   * edit of its operation.
+   */
+  | {do: 'putBack'; ref: Ref}
+  /**
+   * Splits a line at a character of its main words. The block keeps those before it, its Keep and what it holds; `made`
+   * is a new block right after it with the rest. `at` is the host's own mark of that character, never read here; null is
+   * the end. The only edit of its operation, as a join is.
+   */
+  | {do: 'split'; ref: Ref; at: Json; made: Ref}
+  /** Puts the words of `ref` at the end of `into`; `ref` goes, and what it held stays where it was. */
+  | {do: 'join'; ref: Ref; into: Ref}
   /** Takes back the operation of that id, `known.act`. The only edit of its operation. Undoing an undo is redo. */
   | {do: 'undo'; operation: string}
-  | {do: 'keep'; ref: Ref; keep: 'words' | 'value' | null};
+  /** Keeps the block's words, or them with its value; null stops keeping it. A person may lift any Keep, Exo its own. */
+  | {do: 'keep'; ref: Ref; keep: 'words' | 'value' | null}
+  /** Sets the block's priority, which moves nothing. Keep on the words leaves it open to Exo. */
+  | {do: 'priority'; ref: Ref; priority: Block['priority']};
 /** All of `edits` or none. The author's side makes `id` and sends the same one on every retry; the host gives `time`. */
 export interface Operation {id: string; author: Author; time: string; seen: number; /** Exo's always, a person's never: the id of the first transcript entry of Exo's run, which names it within the session. */ round?: number; cause?: CauseId; edits: readonly Edit[]}
 export interface Refusal {ok: false; code: Refused['code']; say: string; revision: number}
 /**
  * What an accepted operation saves: all of it in one commit, or none. `order` is null when it stays as it is;
- * `back` names the blocks an undo brought back, whose removed rows go. `words` are whole texts to set, over any the host
- * still has by that name and before the operation's text edits: the starting words of what is new.
+ * `back` names the blocks an undo brought back, whose removed rows go. `words` are the texts it leaves other than its text
+ * edits do, each as it then reads, over any the host still has by that name. People may be typing in one, so the host
+ * changes only the letters that differ, in the save whose words this was ruled on.
  */
 interface Save {words: {ref: Ref; slot: string; text: string}[]; head: Head; order: Ref[] | null; blocks: Block[]; removed: RemovedRow[]; back: Ref[]; operation: OperationRow}
 /** `save` is null when the operation was taken before. */
@@ -102,20 +122,10 @@ export type Outcome = {ok: true; revision: number; repeated: boolean; save: Save
 export type Finished = {ok: true; revision: number; repeated: boolean; version: string | null; save: {operation: OperationRow; version: VersionRow | null} | null} | Refusal;
 type Words = (ref: Ref, slot: string) => string;
 
-const own = <T>(record: Record<string, T>, key: string): T | undefined => Object.hasOwn(record, key) ? record[key] : undefined;
-export {authorId};
-
-/** The fields of a type that Exo may still change once its words are kept. Text has none. */
-const OPEN_UNDER_KEEP: Record<string, readonly string[]> = {};
-/** Whether Keep lets Exo change `field` of `block`'s value. The one rule that reads a type for Keep. */
-export function exoMayChange(block: Pick<Block, 'type' | 'keep'> | undefined, field: string): boolean {
-  if (block === undefined) return false;
-  if (block.keep === null) return true;
-  return block.keep.what === 'words' && (own(OPEN_UNDER_KEEP, block.type) ?? []).includes(field);
-}
+export {authorId, exoMayChange};
 
 const gone = (ref: Ref) => new Refused('gone', `The block ${ref} is not on this surface.`);
-const kept = (ref: Ref, may: string) => new Refused('kept', `The block ${ref} is kept: ${may}`);
+const kept = (block: Block) => new Refused('kept', keptFromExo(block));
 function needText(block: Block, slot: string) {
   if (!block.slots.includes(slot)) throw new Refused('invalid', `The block ${block.ref} has no text ${JSON.stringify(slot)}.`);
 }
@@ -136,8 +146,21 @@ class Working {
   readonly #used: (ref: Ref) => boolean;
   readonly #words: Words;
   readonly #changed = new Map<Ref, ChangedBlock>();
-  /** The whole texts this operation sets, by ref and slot. */
+  /** The texts of blocks that are new or back, and those a change of a value adds, as they start. */
   readonly #texts = new Map<Ref, Map<string, string>>();
+  /** The texts this operation changes, as it leaves them so far. */
+  readonly #left = new Map<Ref, Map<string, string>>();
+  /** Those among them that no text edit of the operation makes so. */
+  readonly #rewritten: {ref: Ref; slot: string}[] = [];
+  /** For an undo, the texts the act it takes back changed, by block. */
+  #undone: Map<Ref, readonly string[]> | null = null;
+  /**
+   * The first refusal that rests on words. It waits for the end, so that a host may first run an operation with no words
+   * to learn which ones it asks for.
+   */
+  #refusal: Refused | null = null;
+  /** The line that a joined one's words went to. */
+  #into: Ref | null = null;
   /** The value each new block came with. */
   readonly #made = new Map<Ref, Block['value']>();
   /** Words given with a change of a value, for texts it adds, and the block changed. */
@@ -147,12 +170,13 @@ class Working {
     this.#words = (ref, slot) => this.#texts.get(ref)?.get(slot) ?? words(ref, slot);
     this.order = [...surface.order];
     this.blocks = new Map(surface.blocks);
-    this.#places = new Places(this.order, this.blocks, {by: operation.author, seen: operation.seen, revision: surface.revision + 1, words: this.#words});
+    this.#places = new Places(this.order, this.blocks, {by: operation.author, seen: operation.seen, revision: surface.revision + 1, words: (ref, slot) => this.#now(ref, slot)});
   }
   /** Ends the operation: closes columns, and answers what is saved of it besides the order and the blocks. */
   end(): Pick<Save, 'removed' | 'back' | 'words'> & {changed: ChangedBlock[]} {
     closeColumns(this.#places);
     this.#settle();
+    if (this.#refusal !== null) throw this.#refusal;
     const {moved, gone, back} = this.#places, {author, id, time, cause} = this.#operation, {revision, order, blocks} = this.#surface;
     for (const ref of moved) if (blocks.has(ref)) this.#note(ref).place = 'moved';
     for (const [ref, how] of back) this.#note(ref).how = how;
@@ -163,10 +187,15 @@ class Working {
       // Columns this operation made may have closed in it too: they were as it made them.
       const was = noted.was ?? wasOf(block, null);
       was.words = Object.fromEntries(was.slots.map(slot => [slot, this.#words(ref, slot)]));
-      return {ref, how, was, author: block.author, by: author, time, revision: revision + 1, cause: cause ?? null, operation: id, root};
+      return {ref, how, was, author: block.author, by: author, time, revision: revision + 1, cause: cause ?? null, operation: id, root, ...how === 'joined' && this.#into !== null ? {into: this.#into} : {}};
     });
+    for (const [ref, noted] of this.#changed) {
+      const slots = this.blocks.get(ref)?.slots ?? [], left = noted.place === 'made' ? slots : noted.slots.filter(slot => slots.includes(slot));
+      if (left.length > 0) noted.left = Object.fromEntries(left.map(slot => [slot, this.#now(ref, slot)]));
+    }
     const changed = [...order, ...this.order.filter(ref => !blocks.has(ref))].flatMap(ref => this.#changed.get(ref) ?? []);
     const words = [...this.#texts].flatMap(([ref, texts]) => this.blocks.has(ref) ? [...texts].map(([slot, text]) => ({ref, slot, text})) : []);
+    for (const {ref, slot} of this.#rewritten) if (this.blocks.get(ref)?.slots.includes(slot)) words.push({ref, slot, text: this.#now(ref, slot)});
     return {changed, removed, back: [...back.keys()], words};
   }
 
@@ -195,9 +224,10 @@ class Working {
       const at = this.#given.findIndex(given => given.ref === ref && given.slot === slot);
       return {slot, text: at < 0 ? '' : this.#given.splice(at, 1)[0]?.text ?? ''};
     });
-    const loses = block.type === 'item' && fields.some(field => !exoMayChange(block, field));
-    if (this.#operation.author.kind === 'exo' && (loses || (block.keep !== null && (dropped.length > 0 || added.some(({text}) => text !== '')))))
-      throw kept(ref, 'only a person may change its words or values; you may comment on it.');
+    const loses = block.type === 'item' && fields.some(field => !Object.hasOwn(cellsOf(value), cellOf(field)));
+    this.#onlyWhatTheActAdded(ref, loses, dropped);
+    if (this.#operation.author.kind === 'exo' && block.keep !== null && (loses || dropped.length > 0 || added.some(({text}) => text !== ''))) throw kept(block);
+    if (loses || dropped.length > 0) this.#exoHasSeen(ref);
     for (const field of fields) this.#put(this.at(ref), {value}, {field});
     for (const slot of dropped) {
       this.#put(this.at(ref), {}, {slot});
@@ -208,6 +238,71 @@ class Working {
       this.#texts.set(ref, (this.#texts.get(ref) ?? new Map<string, string>()).set(slot, text));
     }
     if (dropped.length + added.length > 0) this.blocks.set(ref, {...this.at(ref), slots});
+  }
+
+  /** A text as this operation leaves it so far. */
+  #now(ref: Ref, slot: string): string { return this.#left.get(ref)?.get(slot) ?? this.#words(ref, slot); }
+  #leave(ref: Ref, slot: string, text: string): void {
+    this.#left.set(ref, (this.#left.get(ref) ?? new Map<string, string>()).set(slot, text));
+  }
+  #rewrite(ref: Ref, slot: string, text: string): void {
+    if (text !== this.#words(ref, slot)) this.#rewritten.push({ref, slot});
+    this.#leave(ref, slot, text);
+  }
+  /** Takes `act` back whole: places first, then what else it changed in each block, unless someone changed that since. */
+  #undo(act: OperationRow, later: readonly OperationRow[]): void {
+    const {changed, others} = undo(this.#places, act, later);
+    this.#undone = new Map(changed.map(({ref, slots}) => [ref, slots]));
+    for (const entry of changed) {
+      if (entry.place === 'removed') this.#bringWords(entry.ref, entry.was);
+      // One the act made goes only with the words it was made with, whoever typed since. Columns may stay.
+      if (entry.place === 'made' && !this.blocks.has(entry.ref))
+        for (const slot of this.#surface.blocks.get(entry.ref)?.slots ?? []) if (this.#words(entry.ref, slot) !== (entry.left?.[slot] ?? '')) this.#refusal ??= holdsNewWork(entry.ref);
+      if (entry.how === 'joined') this.#into = changed.find(({ref, slots}) => ref !== entry.ref && slots.length > 0)?.ref ?? null;
+      if (entry.place === 'moved' || entry.place === null) this.#giveBack(entry, entry.was, others.flatMap(({changed}) => changed.filter(({ref}) => ref === entry.ref)));
+    }
+  }
+  /** A block that comes back has its words from the record: its host may have let its texts go. */
+  #bringWords(ref: Ref, {words}: Was): void { this.#texts.set(ref, new Map(Object.entries(words))); }
+  #giveBack({ref, slots, fields, keep, priority, left}: Entry, was: Was, since: readonly ChangedBlock[]): void {
+    const block = this.at(ref);
+    if (this.#operation.author.kind === 'exo') {
+      this.#places.mayChangeIn(block.parent);
+      if (slots.some(slot => !exoMayWrite(block, slot)) || fields.some(field => !exoMayChange(block, field)) || (priority && block.keep?.what === 'value')) throw kept(block);
+      if (keep) this.#mayKeep(block);
+    }
+    if (since.some(one => (keep && one.keep) || (priority && one.priority) || one.fields.some(field => fields.includes(field)))) throw changedMeanwhile(ref);
+    let {value} = block;
+    for (const field of fields) value = withCell(block.type, value, field, block.type === 'item' && field !== 'tone' ? cellsOf(was.value)[cellOf(field)] : was.value[field]);
+    // A spelling comes back only with the number and the unit it was of.
+    if (block.type === 'input') ({value} = withoutStale({...block, value}, {was: was.value, how: 'changed'}, null));
+    for (const field of fields) this.#put(this.at(ref), {value}, {field});
+    if (keep) this.#put(this.at(ref), {keep: was.keep}, {keep});
+    if (priority) this.#put(this.at(ref), {priority: was.priority}, {priority});
+    for (const slot of slots) {
+      const before = was.words[slot];
+      if (!block.slots.includes(slot)) {
+        // The act took this text away with a field that comes back now.
+        if (before !== undefined) this.#given.push({of: ref, ref, slot, text: before});
+        continue;
+      }
+      if (this.#words(ref, slot) !== left?.[slot]) this.#refusal ??= holdsNewWork(ref);
+      // One the act added goes again with its field.
+      if (before === undefined) continue;
+      this.#put(this.at(ref), {}, {slot});
+      this.#rewrite(ref, slot, before);
+    }
+  }
+  #mayKeep({ref, keep}: Block): void {
+    const {author} = this.#operation;
+    if (author.kind === 'exo' && keep !== null && !same(keep.by, author)) throw new Refused('kept', `The block ${ref} is kept: ${keep.by.kind === 'person' ? 'a person' : 'another session of Exo'} kept it, so only a person may change that. You may still comment on it.`);
+  }
+  /** Refuses an undo that would take from a block what was put in it since the act: a cell, or words in a text. */
+  #onlyWhatTheActAdded(ref: Ref, losesCell: boolean, dropped: readonly string[]): void {
+    if (this.#undone === null || this.#places.back.has(ref)) return;
+    if (losesCell) throw holdsNewWork(ref);
+    const its = this.#undone.get(ref) ?? [];
+    if (dropped.some(slot => !its.includes(slot) && this.#words(ref, slot) !== '')) this.#refusal ??= holdsNewWork(ref);
   }
 
   at(ref: Ref): Block {
@@ -228,6 +323,11 @@ class Working {
     if (what.field !== undefined && !noted.fields.includes(what.field)) noted.fields.push(what.field);
     this.blocks.set(block.ref, {...block, ...next, ...changedNow(block, this.#operation.author, this.#surface.revision + 1)});
   }
+  /** Refuses Exo a change of a value in a block that someone else changed since Exo last saw it. Two people's both go in. */
+  #exoHasSeen(ref: Ref): void {
+    const {author, seen} = this.#operation;
+    if (author.kind === 'exo' && changedSince(this.at(ref), seen, author)) throw changedMeanwhile(ref);
+  }
   #note(ref: Ref): ChangedBlock {
     const noted = this.#changed.get(ref);
     if (noted !== undefined) return noted;
@@ -242,34 +342,46 @@ class Working {
     return entry;
   }
 
-  run(edit: Edit, {act, later}: Pick<Known, 'act' | 'later'>): void {
-    const {author} = this.#operation, byExo = author.kind === 'exo';
+  run(edit: Edit, known: Known): void {
+    const {author, edits} = this.#operation, byExo = author.kind === 'exo', {act, later} = known;
+    if (edits.length > 1 && ALONE.has(edit.do)) throw new Refused('invalid', `An edit that is a ${edit.do} is an operation of its own.`);
     if (edit.do === 'insert') { this.#insert(edit); return; }
     if (edit.do === 'undo') {
-      if (this.#operation.edits.length > 1) throw new Refused('invalid', 'An undo is an operation of its own.');
       if (act === null) throw new Refused('gone', `There is no act ${edit.operation} to undo.`);
-      undo(this.#places, act, later);
+      this.#undo(act, later);
       return;
     }
+    if (edit.do === 'putBack') {
+      for (const {ref, was} of putBack(this.#places, edit.ref, known)) this.#bringWords(ref, was);
+      return;
+    }
+    if (edit.do === 'split') { this.#split(edit, known.cut); return; }
+    if (edit.do === 'join') { this.#join(edit); return; }
     const block = this.at(edit.ref);
+    if (byExo) this.#places.mayChangeIn(block.parent);
     switch (edit.do) {
       case 'text':
         needText(block, edit.slot ?? '');
-        if (byExo && block.keep !== null) throw kept(edit.ref, 'only a person may change its words; you may comment on it.');
+        if (byExo && !exoMayWrite(block, edit.slot ?? '')) throw kept(block);
         this.#put(block, {}, {slot: edit.slot ?? ''});
+        this.#leave(edit.ref, edit.slot ?? '', this.#now(edit.ref, edit.slot ?? '').replace(edit.old, () => edit.new));
         break;
       case 'value':
         if (block.type === 'item' ? edit.field !== 'tone' && !isName(cellOf(edit.field)) : !isName(edit.field))
           throw new Refused('invalid', `The block ${edit.ref} has no field ${JSON.stringify(edit.field)} to change${block.type === 'item' ? '; its cells change one at a time, as "cell:<field>"' : ''}.`);
-        if (byExo && !exoMayChange(block, edit.field)) throw kept(edit.ref, `only a person may change its ${edit.field}; you may comment on it.`);
-        this.#put(block, {value: block.type === 'item' && edit.field !== 'tone'
-          ? {...block.value, fields: withField(block.value['fields'] as Block['value'], cellOf(edit.field), edit.value)}
-          : withField(block.value, edit.field, edit.value)}, {field: edit.field});
+        if (byExo && !exoMayChange(block, edit.field)) throw kept(block);
+        this.#exoHasSeen(edit.ref);
+        this.#put(block, {value: withCell(block.type, block.value, edit.field, edit.value)}, {field: edit.field});
         for (const {ref = edit.ref, slot, text} of edit.words ?? []) this.#given.push({of: edit.ref, ref, slot, text});
         break;
       case 'keep':
-        if (byExo && block.keep !== null && !same(block.keep.by, author)) throw kept(edit.ref, 'a person kept it, so only a person may change that.');
+        this.#mayKeep(block);
         this.#put(block, {keep: edit.keep === null ? null : {what: edit.keep, by: author}}, {keep: true});
+        break;
+      case 'priority':
+        if (byExo && block.keep?.what === 'value') throw kept(block);
+        this.#exoHasSeen(edit.ref);
+        this.#put(block, {priority: edit.priority}, {priority: true});
         break;
       case 'move': move(this.#places, edit.ref, edit); break;
       case 'remove': {
@@ -278,6 +390,32 @@ class Working {
         remove(this.#places, edit.ref);
       }
     }
+  }
+  #split({ref, made}: Extract<Edit, {do: 'split'}>, cut: Known['cut']): void {
+    const block = this.at(ref), second = secondPart(block), siblings = this.#places.children(block.parent);
+    if (second === null) throw new Refused('invalid', `The block ${ref} is no line that can be split.`);
+    this.#mayChangeWords(block);
+    if (cut === null) this.#refusal ??= changedMeanwhile(ref);
+    const {before, after} = cut ?? {before: '', after: ''};
+    this.#put(block, {}, {slot: ''});
+    this.#rewrite(ref, '', before);
+    this.#insert({do: 'insert', block: {ref: made, ...second}, words: {'': after}, parent: block.parent, before: siblings[siblings.indexOf(ref) + 1] ?? null});
+  }
+  #join({ref, into}: Extract<Edit, {do: 'join'}>): void {
+    const block = this.at(ref), other = this.at(into);
+    if (!isOnlyWords(block)) throw new Refused('invalid', `The block ${ref} is more than a line of words, so joining it to another would lose the rest.`);
+    if (secondPart(other) === null) throw new Refused('invalid', `The block ${into} is no line that another can be joined to.`);
+    this.#mayChangeWords(other);
+    const text = this.#words(into, '') + this.#words(ref, '');
+    join(this.#places, ref, into);
+    this.#into = into;
+    this.#put(this.at(into), {}, {slot: ''});
+    this.#rewrite(into, '', text);
+  }
+  #mayChangeWords(block: Block): void {
+    if (this.#operation.author.kind !== 'exo') return;
+    this.#places.mayChangeIn(block.parent);
+    if (block.keep !== null) throw kept(block);
   }
   #insert({block: {ref, type, text, value}, words, parent, before}: Extract<Edit, {do: 'insert'}>) {
     if (!isName(ref)) throw new Refused('invalid', `The block ${ref} needs a plain name as its ref.`);
@@ -303,6 +441,12 @@ const withField = (value: Block['value'], field: string, to: Json | undefined): 
   to === undefined ? Object.fromEntries(Object.entries(value).filter(([name]) => name !== field)) : {...value, [field]: to};
 const wasOf = ({type, value, slots, keep, priority, parent, author, changedBy, at, changedBefore, moves}: Block, before: Ref | null): Was =>
   ({type, value, slots, words: {}, keep, priority, parent, before, author, changedBy, at, changedBefore, moves});
+/** The edits that are an operation of their own. */
+const ALONE = new Set<Edit['do']>(['undo', 'putBack', 'split', 'join']);
+const cellsOf = (value: Block['value']) => (value['fields'] ?? {}) as Block['value'];
+/** `value` of a block of that type with one field or, of an item, one cell set or taken away. */
+const withCell = (type: string, value: Block['value'], field: string, to: Json | undefined): Block['value'] =>
+  type === 'item' && field !== 'tone' ? {...value, fields: withField(cellsOf(value), cellOf(field), to)} : withField(value, field, to);
 /** What a block notes when `by` changes it. */
 const changedNow = (block: Block, by: Author, at: number): Pick<Block, 'changedBy' | 'at' | 'changedBefore'> =>
   ({changedBy: by, at, changedBefore: same(block.changedBy, by) ? block.changedBefore : {at: block.at, by: block.changedBy}});
@@ -313,14 +457,26 @@ interface Known {
   before: OperationRow | null;
   /** Whether a removed block had this ref. */
   used: (ref: Ref) => boolean;
-  /** For an undo, the act it takes back: the author's own of that id, else for a person Exo's. Null when there is none. */
+  /** The row of a block that is gone from the surface; null for any other. */
+  removed: (ref: Ref) => RemovedRow | null;
+  /**
+   * For an undo, the act it takes back: the author's own of that id, else for a person Exo's. For a put back, the act that
+   * removed the block, as its removed row names it: `operation`, of `by`. Null when there is none.
+   */
   act: OperationRow | null;
-  /** For an undo, every operation row after `act`, oldest first. */
+  /**
+   * For a split, the words of the text before and after its mark, as they are in this save. Null for any other edit, and
+   * when the mark has no place in the text any more.
+   */
+  cut: {before: string; after: string} | null;
+  /** Every operation row after `act`, oldest first; empty without one. */
   later: readonly OperationRow[];
 }
 /**
  * Takes `operation` whole, once, or refuses it. `words` is asked for each text it changes, each text of a block
  * it removes, and the title of a column that may close, as the text is in this same save.
+ * To learn which it will ask for, a host may first run it with '' for each: a refusal of that run counts only when it
+ * asked for none, since an undo compares words. The run that counts asks for no other text.
  */
 export function apply(surface: Surface, operation: Operation, known: Known, words: Words): Outcome {
   if (known.before !== null) return {ok: true, revision: known.before.revision, repeated: true, save: null};
@@ -330,7 +486,7 @@ export function apply(surface: Surface, operation: Operation, known: Known, word
     if (operation.edits.length === 0) throw new Refused('invalid', 'An operation needs an edit.');
     const working = new Working(surface, operation, known.used, words), {id, author, time, seen, round, cause} = operation;
     for (const edit of operation.edits) working.run(edit, known);
-    const {changed, removed, back, words: texts} = working.end(), revision = surface.revision + 1, {order, blocks} = working;
+    const {changed, removed, back, words: whole} = working.end(), revision = surface.revision + 1, {order, blocks} = working;
     const reworded = new Set(changed.filter(({ref, place, slots}) => slots.length > 0 || (place === 'made' && blocks.get(ref)?.slots.length)).map(({ref}) => ref));
     const isOrdered = order.length === surface.order.length && order.every((ref, n) => ref === surface.order[n]);
     const undoes = operation.edits.some(edit => edit.do === 'undo') ? known.act?.revision ?? null : null;
@@ -340,18 +496,19 @@ export function apply(surface: Surface, operation: Operation, known: Known, word
       blocks: [...blocks.values()].filter(block => surface.blocks.get(block.ref) !== block).map(block => ({...block, typed: reworded.has(block.ref) ? revision : block.typed, other: revision})),
       removed,
       back,
-      words: texts,
+      words: whole,
       operation: {author, id, time, seen, revision, undoes, version: null, round: round ?? null, cause: cause ?? null, changed},
     }};
   });
 }
 
-/** Takes one accepted batch of typing in `block`'s text `slot`, and saves two rows. The host's text knows a repeated batch, so it asks once for each. */
+/** Takes one accepted batch of a person's typing in `block`'s text `slot`, and saves two rows. The host's text knows a repeated batch, so it asks once for each. */
 export function typed({revision, other, ordered}: Omit<Head, 'format'>, block: Block | undefined, author: Author, {ref, slot}: {ref: Ref; slot: string}): {ok: true; head: Head; block: Block} | Refusal {
   return decided(revision, () => {
+    // Typing has no round and no record, so nothing of it could be undone.
+    if (author.kind === 'exo') throw new Refused('denied', 'Exo changes words by operations, not by typing.');
     if (block === undefined) throw gone(ref);
     needText(block, slot);
-    if (author.kind === 'exo' && block.keep !== null) throw kept(ref, 'only a person may change its words; you may comment on it.');
     return {ok: true, head: {format: 1, revision: revision + 1, other, ordered}, block: {...block, ...changedNow(block, author, revision + 1), typed: revision + 1}};
   });
 }

@@ -87,6 +87,18 @@ function placesOf(body: Body, fields: readonly Field[]): string[] {
     case 'diagram': return ['', 'source'];
   }
 }
+/** What the second part of a split line is: its own kind where a list or a run goes on, else a plain line. Null: no line. */
+export function secondPart(block: Block): Extract<BlockBody, {text: true}> | null {
+  const body = bodyOf(block);
+  if (body.type === 'input') return body.value.holds === 'check' ? {type: 'input', text: true, value: {holds: 'check', value: false}} : {type: 'text', text: true, value: {as: 'plain'}};
+  if (body.type !== 'text') return null;
+  return {type: 'text', text: true, value: body.value.as === 'heading' || body.value.as === 'callout' ? {as: 'plain'} : {as: body.value.as}};
+}
+/** Whether a line is nothing but its main words, and a tick that is not set, so that joining it to another loses nothing. */
+export function isOnlyWords(block: Block): boolean {
+  const body = bodyOf(block);
+  return body.type === 'text' ? !(body.value.as === 'callout' && body.value.titled) : body.type === 'input' && body.value.holds === 'check' && !body.value.value;
+}
 /** The slots `block` has under `parent`, when its value fits its kind. */
 export const slotsOf = (block: Block, parent: Block | null): string[] => placesOf(bodyOf(block), fieldsOf(parent));
 

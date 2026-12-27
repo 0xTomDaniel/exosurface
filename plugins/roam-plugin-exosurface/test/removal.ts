@@ -10,10 +10,11 @@ import { clientOf, exoOf, type personAt, type Server } from "./support.ts";
 
 const placeOf = (session: SessionId) => session as string as WorkspaceId;
 
-/** Blocks with words, one of them removed, a version, a press, and words of Exo's beside the surface. `typist` goes on in the line. */
+/** Blocks with words, one of them changed and removed, a version, a press, and words of Exo's beside the surface. `typist` goes on in the line. */
 export async function filled(server: Server, who: Awaited<ReturnType<typeof personAt>>, session: SessionId) {
   const mine = await clientOf(server, who, session);
   assert.ok((await mine.act(insert("line", plain, { "": "private words" }), insert("old", plain, { "": "old words" }))).ok);
+  assert.ok((await mine.act({ do: "text", ref: "old", old: "old", new: "older" })).ok);
   assert.ok((await mine.act({ do: "remove", ref: "old" })).ok);
   assert.ok((await mine.finish("look")).ok);
   // After the look: a button has no form in a version yet.

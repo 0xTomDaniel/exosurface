@@ -8,6 +8,7 @@ import { join } from "node:path";
 import { it } from "node:test";
 import { fileURLToPath } from "node:url";
 import { BACKGROUND_CONTEXT as context, type SessionId } from "@earendil-works/pi-roam/v1";
+import { looksOf, there } from "./looks.ts";
 import { gone } from "./removal.ts";
 import { notesOf, ownPlacesOf } from "./stored.ts";
 import { clientOf, personAt, startServer, WITH_CALLER } from "./support.ts";
@@ -60,6 +61,8 @@ const killedAt = (stop: "stop-unsaved" | "stop-saved" | "stop-typing" | "stop-be
       const notes = notesOf(dataDir, surface);
       const found = { revision, refs: blocks.map(({ ref }) => ref), words: await words(), notes };
       assert.deepEqual(blocks.slice(0, 2).map((block) => block.words[""]), found.words, "the plain words are the text's");
+      const { blocks: told } = there(await (await looksOf(server, bob, surface)).changed({ ref: "b1", since: 1 }));
+      assert.deepEqual([told[0]?.before?.words[""], told[0]?.now?.words[""]], ["before", found.words[0]], "the earlier words come with the new ones");
       const next = await client.act(...["b1", "b2"].map((ref, n) => ({ do: "text", ref, old: found.words[n] ?? "", new: "on" }) as const));
       assert.deepEqual([next, await words()], [{ ok: true, revision: revision + 1, repeated: false }, ["on", "on"]], "it is still written on");
       return found;
