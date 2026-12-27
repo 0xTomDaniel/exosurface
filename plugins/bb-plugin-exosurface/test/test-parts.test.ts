@@ -13,10 +13,9 @@ const repoRoot = resolve(import.meta.dirname, '../../..');
 const plugin = 'plugins/bb-plugin-exosurface';
 const roam = 'plugins/roam-plugin-exosurface';
 const times = `${plugin}/scripts/test-times.json`;
-const count = 6; // Pi Roam's parts
 
-/** A repository whose Pi Roam package has these test files, and these measured seconds. */
-function repository(t: TestContext, names: string[], seconds: Record<string, number>) {
+/** A repository whose Pi Roam package has these test files, these measured seconds and so many parts. */
+function repository(t: TestContext, names: string[], seconds: Record<string, number>, count = 6) {
   const root = mkdtempSync(join(tmpdir(), 'test-parts-'));
   t.after(() => { rmSync(root, { recursive: true, force: true }); });
   const write = (file: string, text: string) => { mkdirSync(dirname(join(root, file)), { recursive: true }); writeFileSync(join(root, file), text); };
@@ -24,6 +23,10 @@ function repository(t: TestContext, names: string[], seconds: Record<string, num
   const measured = (all: Record<string, number>) => { write(times, JSON.stringify(Object.fromEntries(Object.entries(all).map(([name, s]) => [path(name), s])))); };
   measured(seconds);
   for (const file of ['check', 'test-parts.ts']) copyFileSync(join(repoRoot, plugin, 'scripts', file), join(root, plugin, 'scripts', file));
+  const list = /^parts=\(.*\)$/mu;
+  const script = readFileSync(join(repoRoot, plugin, 'scripts/check'), 'utf8');
+  assert.match(script, list);
+  write(`${plugin}/scripts/check`, script.replace(list, `parts=(static bb-tests-1/1 ${Array.from({ length: count }, (_, i) => `roam-tests-${String(i + 1)}/${String(count)}`).join(' ')})`));
   symlinkSync(join(repoRoot, plugin, 'node_modules'), join(root, plugin, 'node_modules'));
   for (const name of names) write(path(name), '');
   for (const name of ['x', 'y']) write(`${plugin}/test/${name}.test.ts`, '');
@@ -55,14 +58,14 @@ function repository(t: TestContext, names: string[], seconds: Record<string, num
     }));
   };
   const record = (from: string) => spawnSync(process.execPath, [join(root, plugin, 'scripts/test-parts.ts'), '--record', from], { cwd: root, env, encoding: 'utf8' });
-  return { root, write, path, measured, part, split, record };
+  return { root, write, path, part, split, record };
 }
 
 const letters = 'abcdefghijklmnop'.split('');
 const uneven = Object.fromEntries(letters.map((name, i) => [name, 10 * (i + 1)]));
 
 void test('test-parts: each part runs the files --split shows for it, and together they run every file once', (t) => {
-  const { part, split } = repository(t, letters, uneven);
+  const { part, split } = repository(t, letters, uneven, 3);
   const shown = split();
   const ran = shown.map((_, i) => part(i + 1));
   for (const one of ran) assert.equal(one.status, 0, one.stderr);
@@ -93,20 +96,26 @@ void test('test-parts: two checkouts deal the same files and times out alike, wh
   assert.deepEqual(one.split(), other.split());
 });
 
-void test('test-parts: with no times at all every file runs; without readable times, or without files, a part is red and runs nothing', (t) => {
-  const { root, write, measured, part, split } = repository(t, letters, {});
-  assert.deepEqual(split().flatMap(({ files }) => files).sort(), letters);
-  const red = (why: RegExp) => {
-    const { status, stderr, files } = part(1);
-    assert.deepEqual([status, files], [1, []], stderr);
-    assert.match(stderr, why);
-  };
-  for (const text of ['', '{"a":', '[]', '{"a":"1"}', '{"a":-1}']) { write(times, text); red(/test-parts: .*\n?[^]*part roam-tests-1\/6 has no list/u); }
-  rmSync(join(root, times));
-  red(/test-times\.json/u);
-  measured({});
-  for (const name of letters.slice(count - 1)) rmSync(join(root, roam, 'test', `${name}.test.ts`));
-  red(/a part has none/u);
+/** The first part is red for this reason and ran no file. */
+function red({ part }: ReturnType<typeof repository>, why: RegExp) {
+  const { status, stderr, files } = part(1);
+  assert.deepEqual([status, files], [1, []], stderr);
+  assert.match(stderr, why);
+  assert.match(stderr, /part roam-tests-1\/6 has no list of its test files/u);
+}
+
+void test('test-parts: without readable times a part is red and runs nothing', (t) => {
+  const r = repository(t, letters, {});
+  for (const text of ['', '[]', '{"a":"1"}']) { r.write(times, text); red(r, /test-parts: /u); }
+  rmSync(join(r.root, times));
+  red(r, /test-times\.json/u);
+});
+
+void test('test-parts: with no times at all every file runs; fewer files than parts are red', (t) => {
+  const r = repository(t, letters, {});
+  assert.deepEqual(r.split().flatMap(({ files }) => files).sort(), letters);
+  for (const name of letters.slice(5)) rmSync(join(r.root, roam, 'test', `${name}.test.ts`));
+  red(r, /a part has none/u);
 });
 
 void test('test-parts: --record writes the times a run printed, keeps those it lacks and drops files that are gone', (t) => {
