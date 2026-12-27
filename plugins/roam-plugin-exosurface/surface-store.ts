@@ -49,6 +49,7 @@ import { OPEN_PAGES } from "./open-page.ts";
 import { surfacesPlugin } from "./plugin.ts";
 import type { ServerCtx, ServerHost, ServerTx } from "./server-host.ts";
 import { LogSchema, nameOf, type Ran, StepMissed, type TextPlace, type TextsInHand, type TextStep, type TextStore, type TextWrite, WordsSchema } from "./surface-text.ts";
+import { UNDELIVERED } from "./turns.ts";
 
 /**
  * Writes that are saved with an accepted operation or not at all, through `rows`: the caller's own helpers, on tables this
@@ -144,7 +145,7 @@ export type OwnStore = ReturnType<typeof surfacesPlugin.local<"surface-store", t
  * The live queries of the plugin's own callers, a line each: `self.liveQuery(self.get(StoreObject, {}).<name>.<query>, ...)`
  * reads one. The rows given to `serveSurfaces` must then hold it, or that call does not compile.
  */
-export const LIVE = { ...OPEN_PAGES };
+export const LIVE = { ...OPEN_PAGES, ...UNDELIVERED };
 /** The plugin's own. Hold it before calling a `SurfaceStore`. */
 export const StoreObject = storeObject(LIVE);
 

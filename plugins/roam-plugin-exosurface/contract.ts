@@ -17,6 +17,7 @@ import {
   unknown,
 } from "@earendil-works/pi-roam/v1";
 import { toolSwitches } from "@earendil-works/pi-roam/v1/harness";
+import type { CauseId } from "./editor/exo-on-surface.ts";
 import { Change, Insert, Reading, Revised } from "./exo-form.ts";
 import { surfacesPlugin } from "./plugin.ts";
 
@@ -42,6 +43,13 @@ export type Told = Static<typeof Told>;
 /** A press as the page sends it. `cause`: the act's own id, the same when it is delivered again. */
 export const Press = obj({ cause: str({ min: 1, max: 200 }), revision: int({ min: 1 }), action: unknown() });
 export type Press = Static<typeof Press>;
+
+/** A person's act as the session's transcript keeps it: `cause` is its dispatch row's. */
+export const ActEntry = surfacesPlugin.entry<{ cause: CauseId }>("act");
+
+/** A round, one turn of Exo's, that ended with words outside the surface. `round`: its run's first entry; `causes`: the acts it answers. */
+export const Ended = obj({ round: int(), causes: arr(str<CauseId>()), text: str() });
+export type Ended = Static<typeof Ended>;
 
 /** The pages at a revision, as the A2UI renderer takes them. */
 export const Shown = obj({ revision: int({ min: 1 }), snapshot: unknown() });
@@ -84,8 +92,11 @@ export const SurfacePlace = surfacesPlugin.remote("surface-place", {
   methods: {},
 });
 
-/** What a change of Exo's comes with: its own id, the same when it is sent again, and the round it was made in. */
-const byExo = { id: str({ min: 1 }), round: int({ min: 0 }) };
+/**
+ * What a change of Exo's comes with: its own id, the same when it is sent again, the round it was made in, and the act it
+ * answers: the round's first, none when no person's act on the surface began the round.
+ */
+const byExo = { id: str({ min: 1 }), round: int({ min: 0 }), cause: opt(str<CauseId>({ min: 1 })) };
 /** What is done on a session's live document beside editing it in place: a person's press, and Exo's reading and changes. */
 export const SurfaceActs = surfacesPlugin.remote("surface-acts", {
   version: 1,
@@ -101,6 +112,8 @@ export const SurfaceActs = surfacesPlugin.remote("surface-acts", {
     read: method(undefined, Reading),
     insert: method(obj({ ...byExo, asked: Insert }), Revised),
     change: method(obj({ ...byExo, asked: Change }), Revised),
+    /** Keeps the words a round ended with, until Exo answers on the surface. Not `kept`: it could not be saved now, and is to be sent again. */
+    ended: method(Ended, obj({ kept: bool() })),
   },
 });
 

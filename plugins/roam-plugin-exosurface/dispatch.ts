@@ -37,6 +37,7 @@ import { ServerRuntime } from "@earendil-works/pi-roam/v1/server";
 import { SessionControl } from "@earendil-works/pi-roam/v1/sessions";
 import { mayLive } from "./access.ts";
 import type { Pressed } from "../roam-page-code/built/pages.js";
+import { ActEntry } from "./contract.ts";
 import type { CauseId, CauseState } from "./editor/exo-on-surface.ts";
 import { surfacesPlugin } from "./plugin.ts";
 import type { ServerHost } from "./server-host.ts";
@@ -219,6 +220,7 @@ async function start(
   const text = kind === "press" ? words : withData(words, "surface-act", { kind, page, ref, thread });
   await host.root(async (root) => {
     const control = await root.get(SessionControl, { session });
-    await control.send({ text, author: { kind: "person", person, name }, requestId: cause, whenBusy: "followUp" }, root);
+    const entry = { kind: ActEntry.kind, data: { cause } };
+    await control.send({ text, author: { kind: "person", person, name }, entry, requestId: cause, whenBusy: "followUp" }, root);
   }, context);
 }
