@@ -5,11 +5,18 @@ import assert from "node:assert/strict";
 import { createRequire } from "node:module";
 import { fileURLToPath } from "node:url";
 import { it } from "node:test";
-import { BACKGROUND_CONTEXT as context, defineFacet, editor, plugin, viewer } from "@earendil-works/pi-roam/v1";
-import { documentSource, type TextStoreHandle, thingServer } from "@earendil-works/pi-roam/v1/server";
-import { AgentKind, SessionWorkspace } from "@earendil-works/pi-roam/v1/sessions";
+import { allow, BACKGROUND_CONTEXT as context, defineFacet, editor, lit, obj, plugin, Server, viewer } from "@earendil-works/pi-roam/v1";
+import { documentSource, ServerRuntime, type TextStoreHandle, thingServer } from "@earendil-works/pi-roam/v1/server";
+import { AgentKind, SessionControl, SessionWorkspace } from "@earendil-works/pi-roam/v1/sessions";
 import { builtInPlugin, kindServer, pluginFacet } from "@earendil-works/pi-roam/v1/testing";
+import { z } from "zod";
+import { startSession } from "../demo/estimate.ts";
+import { scriptedModel } from "../demo/scripted-model.ts";
+import { openSurface } from "../demo/surface-page.ts";
 import { isForgottenMark, lending, runStep, tellingWords, whenRemoved, wordsAfter } from "../surface-text.ts";
+import { insert } from "./every-kind.ts";
+import { killWorker } from "./kill-worker.ts";
+import { personAt, startServer } from "./support.ts";
 
 const probe = plugin("exosurface.contract-probe");
 const Line = probe.text("line");
@@ -124,6 +131,30 @@ void it("a source is told its thing and store alone; any name passes for a thing
     }, context, { principal: ann });
     assert.deepEqual([[...new Set(told.map(String))], [...new Set(things)]], [["store,thing"], [name]]);
     assert.deepEqual([[...new Set(lent)], making.self], [[true], undefined], "a source is asked while its text's own object is made");
+  } finally {
+    await kind.close();
+  }
+});
+
+void it("what lends a self hands on every argument Pi Roam makes an object with: a remote one gets who asks, how they were let in, and its self", async () => {
+  const Asked = probe.remote("asked", { version: 1, params: {}, hostAddress: () => Server(), admission: obj({ as: lit("guest") }), state: { ready: lit(true) }, methods: {} });
+  const making: Parameters<typeof lending>[1] = {};
+  const given: unknown[] = [];
+  const server = defineFacet((host) => {
+    thingServer(host, Kind, { texts: [probe.textServer(Kind, Line)], implement: () => ({}) as never });
+    lending(host, making).serve(
+      Asked,
+      (params, principal, admitted, self) => {
+        given.push(params, principal.kind, admitted.as, making.self === self);
+        return { ready: self.derive([], () => true as const) };
+      },
+      { admit: (_params, _principal, self) => self.derive([], () => allow({ as: "guest" as const })) },
+    );
+  });
+  const kind = await kindServer({ name: probe.name, root: fileURLToPath(new URL("./", import.meta.url)), server }, Kind, context);
+  try {
+    await kind.host.root(async (ctx) => { await ctx.get(Asked, {}); }, context, { principal: await kind.person("Ann") });
+    assert.deepEqual([given, making.self], [[{}, "person", "guest", true], undefined]);
   } finally {
     await kind.close();
   }
@@ -271,5 +302,77 @@ void it("a session deleted for good is told, and told again after a step that fa
     assert.deepEqual(told, [deleted, deleted, deleted]);
   } finally {
     await kind.close();
+  }
+});
+
+// What dispatch.ts `watch` stands on.
+void it("a held worker that dies is failed for a second at least, then comes back by itself and answers the same hold; one nobody holds stays away", async () => {
+  const model = await scriptedModel(() => ({ say: "" }));
+  const server = await startServer();
+  try {
+    const session = await startSession(server, await personAt(server, "Ann"), model);
+    const status = async () => (await server.workers(context))[session]?.status;
+    /** How long it takes until the worker is `wanted`, in ms. */
+    const until = async (wanted: string | undefined) => {
+      const from = performance.now();
+      for (; (await status()) !== wanted; await new Promise((done) => setTimeout(done, 5))) assert.ok(performance.now() - from < 20_000, `not ${String(wanted)}`);
+      return performance.now() - from;
+    };
+    await server.host.root(async (ctx) => {
+      const held = await ctx.get(SessionControl, { session });
+      await killWorker();
+      await until("failed");
+      assert.ok(await until("starting") > 900, "failed until its next start");
+      for (const from = performance.now(); held.state.value.kind !== "live"; await new Promise((done) => setTimeout(done, 5))) assert.ok(performance.now() - from < 20_000, "not live");
+      assert.deepEqual(await held.answer({}, ctx), { state: "idle", answers: [] });
+      await killWorker();
+      await until("failed");
+    }, context);
+    (await (await server.host.registry(ServerRuntime, context)).value.runner(context))?.retry(session);
+    await new Promise((done) => setTimeout(done, 100));
+    assert.equal(await status(), undefined, "nobody holds it: it does not start");
+  } finally {
+    try { await server.close(context); } finally { await model.close(); }
+  }
+});
+
+// Documented, not under /v1: `surface-view.tsx` draws diagrams with the Markdown Pi Roam shares with its plugins
+// (`@earendil-works/elanor-markdown/react`, its docs/target-api.md, "Host packages"). Ours is there for its types alone.
+void it("the Markdown we take the types of is the one Pi Roam runs", () => {
+  const read = createRequire(import.meta.url);
+  const pins = z.object({ "@earendil-works/elanor-markdown": z.string() });
+  const ours = z.object({ devDependencies: pins }).parse(read("../package.json"));
+  const roams = z.object({ dependencies: pins }).parse(read("../node_modules/@earendil-works/pi-roam/package.json"));
+  assert.deepEqual(ours.devDependencies, roams.dependencies);
+});
+
+const skip = process.env["CHROMIUM_BIN"] ? false : "no headless Chromium here (CHROMIUM_BIN)";
+void it("Pi Roam's Markdown draws a flow, a sequence and a state diagram, and shows a source it cannot draw as text", { skip }, async () => {
+  const DRAWN = {
+    flow: ["flowchart TD\n  home[Leave home] --> gate{Early?}\n  gate -->|yes| coffee[Coffee]", ["Leave home", "Early?", "Coffee"]],
+    sequence: ["sequenceDiagram\n  Ann->>Exo: Which train?\n  Exo-->>Ann: The 9:40", ["Ann", "Which train?", "The 9:40"]],
+    state: ["stateDiagram-v2\n  [*] --> Open\n  Open --> Booked: pay", ["Open", "Booked", "pay"]],
+  } as const;
+  const BROKEN = "no diagram at all, with ```` in it\n```\nand a second line";
+  const diagram = (ref: string, source: string) => insert(ref, { type: "diagram", text: true, value: {} }, { "": `The ${ref}`, source });
+  const surface = await openSurface([...Object.entries(DRAWN).map(([ref, [source]]) => diagram(ref, source)), diagram("broken", BROKEN)]);
+  try {
+    const { browser } = surface.page;
+    const at = (ref: string, inside: string) => `document.querySelector('[data-id="${ref}"] .viz ${inside}')`;
+    for (const [ref, [, words]] of Object.entries(DRAWN)) {
+      await browser.wait(`${at(ref, '[role="img"][data-state="drawn"] svg')}?.getBoundingClientRect().height > 20`);
+      const drawn = await browser.evaluate<string>(`${at(ref, "svg")}.textContent`);
+      for (const word of words) assert.ok(drawn.includes(word), `${word} in the ${ref}: ${drawn}`);
+    }
+    await browser.wait(at("broken", '[data-state="source"]'));
+    const text = await browser.evaluate<string>(`${at("broken", '[data-state="source"]')}.textContent`);
+    assert.ok(text.includes(BROKEN), `its whole text: ${text}`);
+    assert.ok((await surface.exo.act({ do: "text", ref: "flow", slot: "source", old: "Coffee", new: "Tea" })).ok);
+    await browser.wait(`${at("flow", "svg")}?.textContent.includes("Tea")`);
+    assert.ok((await surface.exo.act({ do: "remove", ref: "state" })).ok);
+    await browser.wait(`!document.querySelector('[data-id="state"]')`);
+    assert.deepEqual(surface.errors(), []);
+  } finally {
+    await surface.close();
   }
 });

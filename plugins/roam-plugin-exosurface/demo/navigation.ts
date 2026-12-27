@@ -1,15 +1,16 @@
 // Exo's sidebar in Pi Roam and moving between surfaces, printed step by step and checked. Real: Pi Roam's server, sign-in,
 // roles, groups and page, the plugin, Chromium. Set by the demo, not by a person's hand: who shares what, and when a
-// session was last active. Not shown: the surface itself, which is a placeholder.
+// session was last active, and that Exo drew the itinerary.
 import assert from "node:assert/strict";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { BACKGROUND_CONTEXT as context, type SessionId, type WorkspaceId } from "@earendil-works/pi-roam/v1";
 import { owner, type PagePerson, person, type TestServer, type TestThings, thingsStore } from "@earendil-works/pi-roam/v1/testing";
-import { joinGroup, leaveGroup, makeGroup, makeSession, placeAndSession, RoamWindow, setStartApp, share, type Shown, startRoam, touch } from "../test/support/roam-window.ts";
+import { ITS_LINES, ITS_VALUES, joinGroup, leaveGroup, makeGroup, makeSession, placeAndSession, putItinerary, RoamWindow, savedAs, selected, setStartApp, share, type Shown, startRoam, touch } from "../test/support/roam-window.ts";
 import { requireChromium } from "./chromium.ts";
 import { closing, limited, runDemo } from "./limits.ts";
+import { picture } from "./picture.ts";
 
 /** The longest one check waits for the page. */
 const CHECK_MS = 30_000;
@@ -30,7 +31,7 @@ interface AtHome {
 
 function show(shown: Shown): void {
   console.log(`    sidebar: ${shown.sidebar.map((row) => `${row.name}${row.icon === null ? "" : ` [${row.icon} icon]`}${row.current ? " (selected)" : ""}`).join(" | ")}`);
-  console.log(`    title: ${shown.title ?? "no surface in view"}   address: ${shown.address}`);
+  console.log(`    in view: ${shown.session === null ? "no surface" : `session ${shown.session}`}   address: ${shown.address}`);
   if (shown.problem !== null) console.log(`    Exo says: ${shown.problem}`);
 }
 
@@ -45,6 +46,15 @@ async function check(what: string, look: () => Promise<Shown>): Promise<Shown> {
     console.log(`  FAILED: ${what}`);
     throw error;
   }
+}
+
+/** The same check, and what is written on the surface in view after it. */
+async function reads(window: RoamWindow, what: string, look: () => Promise<Shown>): Promise<Shown> {
+  const shown = await check(what, look);
+  const { lines, values } = await window.written();
+  console.log(`    written on it: ${lines.join(" | ") || "nothing"}`);
+  for (const [line, value] of Object.entries(values)) console.log(`      ${line}: ${typeof value === "string" ? value : value ? "ticked" : "not ticked"}`);
+  return shown;
 }
 
 async function atHome({ server }: Stage, who: PagePerson): Promise<AtHome> {
@@ -81,10 +91,7 @@ async function list(stage: Stage): Promise<void> {
     return window.listing("Home", "Notes", "Budget", "Plan");
   });
   await things.renameWorkspace({ workspace: plan, name: "Trip plan" }, context);
-  await check("renaming it moves no row, and its title is its row's name", async () => {
-    await window.listing("Home", "Notes", "Budget", "Trip plan");
-    return window.titled("Trip plan");
-  });
+  await check("renaming it moves no row", () => window.listing("Home", "Notes", "Budget", "Trip plan"));
   await touch(things, plan, now + 4000);
   await check("activity in it moves it up", () => window.listing("Home", "Trip plan", "Notes", "Budget"));
 
@@ -145,52 +152,124 @@ async function savedWork(stage: Stage): Promise<void> {
   const { who, window, home, place, address } = await atHome(stage, await person(server, { name: "Nia" }, context));
   const plan = await makeSession(things, place, "Plan", who);
   await window.listing("Home", "Plan");
-  const inView = async (session: SessionId, title: string, selected: readonly boolean[]) => {
+  await putItinerary(server, home);
+  await window.open(); // drawn while the page is open and blank, the first lines stand under the bar for now
+  await limited("the itinerary on Home", () => window.holds(ITS_VALUES), window, CHECK_MS);
+  await limited("the tick", () => window.tick("Tickets"), window, CHECK_MS); // off
+  const work = {
+    Home: { lines: ITS_LINES, values: { ...ITS_VALUES, Tickets: false } },
+    Plan: { lines: ["Book the train"], values: {} },
+  } as const;
+  await limited("the tick to be off", () => window.holds(work.Home.values), window, CHECK_MS);
+  await window.choose(plan);
+  await window.inView(plan);
+  await window.browser.click(".exo-editor .sheet");
+  await window.type("Book the train");
+  await limited("Plan's save", () => savedAs(server, plan, "Book the train"));
+  await window.choose(home);
+  console.log("Exo drew an itinerary on Nia's Home, and she took the tick off Tickets. She wrote a line on Plan. Below each check is what the surface in view shows.");
+  const inView = async (session: SessionId, name: keyof typeof work) => {
     await window.inView(session);
+    await window.says(...work[name].lines);
+    await window.holds(work[name].values);
     const shown = await window.listing("Home", "Plan");
-    assert.equal(shown.title, title);
-    assert.deepEqual(shown.sidebar.map((row) => row.current), selected);
+    assert.equal(selected(shown), name);
     assert.equal(placeAndSession(shown).session, session);
     return shown;
   };
-  const atPlan = () => inView(plan, "Plan", [false, true]);
-  const atNiasHome = () => inView(home, "Home", [true, false]);
+  const atPlan = () => inView(plan, "Plan");
+  const atNiasHome = () => inView(home, "Home");
 
   console.log("switch: Home, Plan, Home again in one window");
+  await reads(window, "she starts on Home", atNiasHome);
   await window.choose(plan);
-  const chosen = await check("Plan's row opens Plan", atPlan);
+  const chosen = await reads(window, "Plan's row opens Plan", atPlan);
   await window.choose(home);
-  await check("Home's row opens Home again", atNiasHome);
+  await reads(window, "Home's row opens Home again", atNiasHome);
   await window.browser.back();
-  await check("Back shows Plan", atPlan);
+  await reads(window, "Back shows Plan", atPlan);
 
   console.log("link: Plan's address");
   await window.browser.reload();
-  await check("a reload keeps Plan selected, with its title", atPlan);
+  await reads(window, "a reload keeps Plan selected", atPlan);
 
   console.log("home: the start address, after Plan was used last");
   await window.open();
-  await check("it opens Home, and none of Pi Roam's own screens on the way", async () => {
+  await reads(window, "it opens Home, and no app chooser, coding view or chat transcript of Pi Roam's was drawn on the way", async () => {
     const shown = await atNiasHome();
     assert.equal(shown.address, address);
     assert.deepEqual(shown.roamScreens, []);
     return shown;
   });
+  await picture(window, "start-address-home");
   await window.open(chosen.address);
-  await check("the link opens Plan", atPlan);
+  await reads(window, "the link opens Plan", atPlan);
   await check("the browser has one tab after all of it", async () => {
     assert.equal(await window.tabs(), 1);
     return window.read();
   });
-  console.log("NOT SHOWN: saved blocks and values, the blank writing area and the title's look. The surface is a placeholder, so");
-  console.log("roam-home#acceptance-home, -switch and -link are not proven by this run.");
+  assert.deepEqual(window.browser.errors, []);
+  console.log("roam-home#acceptance-home, roam-home#acceptance-switch: ok");
+  console.log("NOT SHOWN: the title at the top of a surface (roam-home#acceptance-link).");
 }
 
-const JOURNEYS = { list, "saved-work": savedWork } as const;
+async function itinerary(stage: Stage): Promise<void> {
+  const { server, things } = stage;
+  const { who, window, home, place } = await atHome(stage, await person(server, { name: "Nia" }, context));
+  const trip = await makeSession(things, place, "Trip", who);
+  await putItinerary(server, trip);
+  await window.listing("Home", "Trip");
+  /** Trip in view, with all its blocks and values. */
+  const whole = (shownIn: RoamWindow) => async () => {
+    const shown = await shownIn.inView(trip);
+    await shownIn.says(...ITS_LINES);
+    await shownIn.holds(ITS_VALUES);
+    assert.equal(selected(shown), "Trip");
+    return shownIn.read();
+  };
+
+  console.log("Exo drew an itinerary on Nia's surface Trip.");
+  await window.choose(trip);
+  await reads(window, "she opens Trip", whole(window));
+  await window.newSurface();
+  await reads(window, "she presses New surface, and a blank one is in view", async () => {
+    await window.inViewBut(home, trip);
+    await window.blank();
+    return window.listing("Home", "New surface", "Trip");
+  });
+  await window.choose(trip);
+  await reads(window, "she returns to Trip: the itinerary is whole", whole(window));
+  console.log("shared-page#acceptance-page-lasts: ok");
+
+  const { address } = await window.read();
+  console.log("She closes her window and opens Trip again in a new one.");
+  const later = await RoamWindow.signedIn(server, who);
+  await window.close(); // second: Pi Roam's driver ends Chromium with its last page
+  await later.open(address);
+  await reads(later, "Trip shows its blocks", whole(later));
+  await check("the Exo circle is there, and no Exo block, last-message banner, chat column, transcript or open message box", async () => {
+    const { all, circle } = await later.words();
+    assert.ok(circle, "no Exo circle");
+    assert.deepEqual(await later.asks(), []);
+    const shown = await later.read();
+    assert.deepEqual(shown.roamScreens, []);
+    // Her own name is Pi Roam's; then the sidebar, and the surface with its line on Exo, its blocks and the circle.
+    assert.deepEqual(all, ["Nia", "New surface", "Home", "New surface", "Trip", "Exo can edit this surface.", "Pause Exo", ...ITS_LINES, "Exo"]);
+    return shown;
+  });
+  console.log(`    Exo circle: ${(await later.words()).circle ? "shown" : "not shown"}`);
+  console.log(`    message boxes, fields to fill in and dialogs: ${(await later.asks()).join(" ") || "none"}`);
+  console.log(`    every word on the page: ${(await later.words()).all.join(" | ")}`);
+  await picture(later, "trip-reopened");
+  assert.deepEqual([...window.browser.errors, ...later.browser.errors], []);
+  console.log("shared-page#acceptance-no-chat: ok");
+}
+
+const JOURNEYS = { list, "saved-work": savedWork, itinerary } as const;
 
 const [name, ...rest] = process.argv.slice(2);
-if ((name !== "list" && name !== "saved-work") || rest.length > 0) {
-  console.error("usage: demo/navigation list|saved-work");
+if ((name !== "list" && name !== "saved-work" && name !== "itinerary") || rest.length > 0) {
+  console.error("usage: demo/navigation list|saved-work|itinerary");
   process.exit(2);
 }
 requireChromium();

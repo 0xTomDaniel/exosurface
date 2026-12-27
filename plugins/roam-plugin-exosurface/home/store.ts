@@ -50,7 +50,7 @@ export const PlaceStore = surfacesPlugin.local("place-store", {
   version: 1,
   params: {},
   members: {
-    places: queries(PlaceRow, { ofPerson: obj({ person: PersonId }), at: obj({ place: WorkspaceId }) }),
+    places: queries(PlaceRow, { ofPerson: obj({ person: PersonId }), at: obj({ place: WorkspaceId }), withHome: obj({ home: SessionId }) }),
     /**
      * Saves how far a person's place has come and gives what is then recorded: a Home once recorded, and a place once
      * seen to exist, are never replaced, so a making that comes second goes on with the first one's. The save that records
@@ -96,6 +96,7 @@ export function servePlaceStore(host: ServerHost): void {
         {
           ofPerson: ({ person }: { person: PersonId }) => query(Rows).where((row) => eq(row.person, person)),
           at: ({ place }: { place: WorkspaceId }) => query(Rows).where((row) => eq(row.place, place)),
+          withHome: ({ home }: { home: SessionId }) => query(Rows).where((row) => eq(row.home, home)),
         },
       ),
       save: async (row, ctx) => {

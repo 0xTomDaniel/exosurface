@@ -7,16 +7,14 @@
 //
 // A block's words are not in it. The host keeps each as a shared text, named by ref and slot ('' is the block's main
 // words). A block's type and value are opaque: refs, Keep, the revision and operations never read them. Five places
-// know types: live-keep.ts (what Keep leaves open), `componentOf` (how a block is written into a version),
+// know types: live-keep.ts (what Keep leaves open), surface-page.ts (how a block is written into a version),
 // live-blocks.ts (what fits a kind and which texts it has), live-moves.ts (where a block may stand, what a move takes
 // with it, when columns close, and undo) and live-sections.ts (what Exo reads by section, and what a value shows).
-import {checkPageMessages} from '../../../src/page-schema.ts';
-import {A2UI_VERSION} from '../../../src/page-messages.ts';
-import {EXO_CATALOG} from './exo-catalog.ts';
 import {checkBlock, isName, isOnlyWords, secondPart, slotsOf, withoutStale} from './live-blocks.ts';
 import {exoMayChange, exoMayWrite, keptFromExo} from './live-keep.ts';
-import {authorId, changedMeanwhile, changedSince, closeColumns, endOf, holdsNewWork, join, move, Places, putBack, Refused, remove, same, undo} from './live-moves.ts';
-import type {Entry} from './live-moves.ts';
+import {authorId, changedMeanwhile, changedSince, closeColumns, endOf, holdsNewWork, join, move, Places, putBack, Refused, remove, same, takeRound, undo} from './live-moves.ts';
+import type {Entry, Own} from './live-moves.ts';
+import {messagesOfVersion} from './live-version.ts';
 import type {BlockBody, Ref} from '../../../../roam-plugin-exosurface/editor/blocks.ts';
 import type {Author, CauseId} from '../../../../roam-plugin-exosurface/editor/exo-on-surface.ts';
 
@@ -63,14 +61,17 @@ export interface ChangedBlock {ref: Ref; was: Was | null; place: 'made' | 'moved
  * Row, one an operation taken, by its author's kind and `authorId`, and its id. `seen` is the revision its author saw.
  * `changed` has each block once, in the reading order before the act, then those it made in the order after it.
  */
-export interface OperationRow {author: Author; id: string; time: string; seen: number; revision: number; /** The revision of the act this one took back. */ undoes: number | null; version: string | null; /** Exo's run it was part of; null for a person's. */ round: number | null; cause: CauseId | null; changed: ChangedBlock[]}
+export interface OperationRow {author: Author; id: string; time: string; seen: number; revision: number; /** The revision of the act this one took back. */ undoes: number | null; /** Of an undo of Exo's rounds instead: the revisions of the acts it took back, and the only blocks it did so for. */ undid?: {acts: number[]; refs: Ref[]}; version: string | null; /** Exo's run it was part of; null for a person's. */ round: number | null; cause: CauseId | null; changed: ChangedBlock[]}
 /** Row, one a version: written once. The complete surface as an A2UI 1.0 snapshot in Exo's catalog; keeps are not in it. */
 interface VersionRow {id: string; revision: number; author: Author; time: string; messages: object[]}
 
 /** A surface in memory, as `readSurface` answers it. */
 export interface Surface {revision: number; ordered: number; order: Ref[]; blocks: ReadonlyMap<Ref, Block>}
 export type Edit =
-  /** Exact words, once in the text now. The host changes them; this module rules whether the author may. */
+  /**
+   * Exact words, once in the text now. The host changes them; this module rules whether the author may. Empty `old` gives
+   * a text without words its first ones, the operation's only edit of it: `Save.words` has them.
+   */
   | {do: 'text'; ref: Ref; slot?: string; old: string; new: string}
   /**
    * Sets one field of a block's value, or takes it away when there is no `value`. An item's cells are fields of their own,
@@ -109,6 +110,11 @@ export type Edit =
   | {do: 'join'; ref: Ref; into: Ref}
   /** Takes back the operation of that id, `known.act`. The only edit of its operation. Undoing an undo is redo. */
   | {do: 'undo'; operation: string}
+  /**
+   * Takes back all that Exo did to the blocks `refs` in `rounds`, or none of it: not when someone changed one of them
+   * since, or between two acts of those rounds. The only edit of its operation; it is undone as any other.
+   */
+  | {do: 'undo'; operation?: never; rounds: readonly number[]; refs: readonly Ref[]}
   /** Keeps the block's words, or them with its value; null stops keeping it. A person may lift any Keep, Exo its own. */
   | {do: 'keep'; ref: Ref; keep: 'words' | 'value' | null}
   /** Sets the block's priority, which moves nothing. Keep on the words leaves it open to Exo. */
@@ -125,7 +131,7 @@ export interface Refusal {ok: false; code: Refused['code']; say: string; revisio
 interface Save {words: {ref: Ref; slot: string; text: string}[]; head: Head; order: Ref[] | null; blocks: Block[]; removed: RemovedRow[]; back: Ref[]; operation: OperationRow}
 /** `save` is null when the operation was taken before. */
 export type Outcome = {ok: true; revision: number; repeated: boolean; save: Save | null} | Refusal;
-/** `version` is null when the surface holds something whose final form cannot be written yet. */
+/** `version` is null only for a change finished before every kind of block had its form in a version. */
 export type Finished = {ok: true; revision: number; repeated: boolean; version: string | null; save: {operation: OperationRow; version: VersionRow | null} | null} | Refusal;
 type Words = (ref: Ref, slot: string) => string;
 
@@ -159,8 +165,10 @@ class Working {
   readonly #left = new Map<Ref, Map<string, string>>();
   /** Those among them that no text edit of the operation makes so. */
   readonly #rewritten: {ref: Ref; slot: string}[] = [];
-  /** For an undo, the texts the act it takes back changed, by block. */
+  /** For an undo, the texts that what it takes back changed, by block. */
   #undone: Map<Ref, readonly string[]> | null = null;
+  /** For an undo of Exo's rounds, what the operation's row says of it. */
+  undid: OperationRow['undid'];
   /**
    * The first refusal that rests on words. It waits for the end, so that a host may first run an operation with no words
    * to learn which ones it asks for.
@@ -201,8 +209,9 @@ class Working {
       if (left.length > 0) noted.left = Object.fromEntries(left.map(slot => [slot, this.#now(ref, slot)]));
     }
     const changed = [...order, ...this.order.filter(ref => !blocks.has(ref))].flatMap(ref => this.#changed.get(ref) ?? []);
-    const words = [...this.#texts].flatMap(([ref, texts]) => this.blocks.has(ref) ? [...texts].map(([slot, text]) => ({ref, slot, text})) : []);
-    for (const {ref, slot} of this.#rewritten) if (this.blocks.get(ref)?.slots.includes(slot)) words.push({ref, slot, text: this.#now(ref, slot)});
+    const words = [...this.#texts].flatMap(([ref, texts]) => this.blocks.has(ref) ? [...texts.keys()].map(slot => ({ref, slot, text: this.#now(ref, slot)})) : []);
+    for (const {ref, slot} of this.#rewritten)
+      if (this.blocks.get(ref)?.slots.includes(slot) && !words.some(one => one.ref === ref && one.slot === slot)) words.push({ref, slot, text: this.#now(ref, slot)});
     return {changed, removed, back: [...back.keys()], words};
   }
 
@@ -261,17 +270,30 @@ class Working {
     this.#leave(ref, slot, text);
   }
   /** Takes `act` back whole: places first, then what else it changed in each block, unless someone changed that since. */
-  #undo(act: OperationRow, later: readonly OperationRow[]): void {
-    const {changed, counting} = undo(this.#places, act, later);
-    this.#undone = new Map(changed.map(({ref, slots}) => [ref, slots]));
+  #undo(act: OperationRow, later: readonly OperationRow[], own: Own): void {
+    const made = new Map(act.changed.map(({ref}) => [ref, this.blocks.get(ref)?.slots ?? []]));
+    const {changed, counting} = undo(this.#places, act, later, own);
+    this.#undone ??= new Map();
+    for (const {ref, slots} of changed) this.#undone.set(ref, [...this.#undone.get(ref) ?? [], ...slots]);
     for (const entry of changed) {
       if (entry.place === 'removed') this.#bringWords(entry.ref, entry.was);
       // One the act made goes only with the words it was made with, whoever typed since. Columns may stay.
       if (entry.place === 'made' && !this.blocks.has(entry.ref))
-        for (const slot of this.#surface.blocks.get(entry.ref)?.slots ?? []) if (this.#words(entry.ref, slot) !== (entry.left?.[slot] ?? '')) this.#refusal ??= holdsNewWork(entry.ref);
+        for (const slot of made.get(entry.ref) ?? []) if (this.#now(entry.ref, slot) !== (entry.left?.[slot] ?? '')) this.#refusal ??= holdsNewWork(entry.ref);
       if (entry.how === 'joined') this.#into = changed.find(({ref, slots}) => ref !== entry.ref && slots.length > 0)?.ref ?? null;
-      if (entry.place === 'moved' || entry.place === null) this.#giveBack(entry, entry.was, counting.flatMap(({author, changed}) => changed.filter(({ref}) => ref === entry.ref).map(one => ({...one, own: same(author, act.author)}))));
+      if (entry.place === 'moved' || entry.place === null) this.#giveBack(entry, entry.was, counting.flatMap(one => one.changed.filter(({ref}) => ref === entry.ref).map(it => ({...it, own: own(one)}))));
     }
+  }
+  /** Takes back what Exo's rounds did to some blocks: act by act, the newest first, so each finds the words it left itself or refuses. */
+  #undoRounds(asked: {rounds: readonly number[]; refs: readonly Ref[]}, {later, removed}: Known): void {
+    if (this.#operation.author.kind !== 'person') throw new Refused('denied', "Only a person takes back what Exo's rounds did.");
+    const {refs, steps} = takeRound(this.#places, asked, later, removed);
+    for (const {act, later: after} of steps) {
+      // What someone put back, or took away, between two of the acts is not the earlier one's any more.
+      const changed = act.changed.filter(({ref, place}) => (place === 'removed') !== this.#places.stands(ref));
+      if (changed.length > 0) this.#undo({...act, changed}, after, () => false);
+    }
+    this.undid = {acts: steps.map(({act}) => act.revision).reverse(), refs: [...refs]};
   }
   /** A block that comes back has its words from the record: its host may have let its texts go. */
   #bringWords(ref: Ref, {words}: Was): void { this.#texts.set(ref, new Map(Object.entries(words))); }
@@ -296,11 +318,14 @@ class Working {
     for (const slot of slots) {
       const before = was.words[slot];
       if (!block.slots.includes(slot)) {
+        // One that a later act of the same rounds took away, and is to be as before this one.
+        const at = this.#given.findIndex(one => one.ref === ref && one.slot === slot);
+        if (at >= 0 && this.#given.splice(at, 1)[0]?.text !== left?.[slot]) this.#refusal ??= holdsNewWork(ref);
         // The act took this text away with a field that comes back now.
         if (before !== undefined) this.#given.push({of: ref, ref, slot, text: before});
         continue;
       }
-      if (this.#words(ref, slot) !== left?.[slot]) this.#refusal ??= holdsNewWork(ref);
+      if (this.#now(ref, slot) !== left?.[slot]) this.#refusal ??= holdsNewWork(ref);
       // One the act added goes again with its field.
       if (before === undefined) continue;
       this.#put(this.at(ref), {}, {slot});
@@ -362,8 +387,9 @@ class Working {
     if (edits.length > 1 && ALONE.has(edit.do)) throw new Refused('invalid', `An edit that is a ${edit.do} is an operation of its own.`);
     if (edit.do === 'insert') { this.#insert(edit); return; }
     if (edit.do === 'undo') {
+      if ('rounds' in edit) { this.#undoRounds(edit, known); return; }
       if (act === null) throw new Refused('gone', `There is no act ${edit.operation} to undo.`);
-      this.#undo(act, later);
+      this.#undo(act, later, one => same(one.author, act.author));
       return;
     }
     if (edit.do === 'putBack') {
@@ -378,6 +404,7 @@ class Working {
       case 'text':
         needText(block, edit.slot ?? '');
         if (byExo && !exoMayWrite(block, edit.slot ?? '')) throw kept(block);
+        if (edit.old === '') { this.#fill(block, edit.slot ?? '', edit.new); break; }
         this.#put(block, {}, {slot: edit.slot ?? ''});
         this.#leave(edit.ref, edit.slot ?? '', this.#now(edit.ref, edit.slot ?? '').replace(edit.old, () => edit.new));
         break;
@@ -416,6 +443,15 @@ class Working {
         remove(this.#places, edit.ref);
       }
     }
+  }
+  /** Gives a text its first words, if it has none in the save that rules on this. */
+  #fill(block: Block, slot: string, first: string): void {
+    const {ref} = block, its = this.#operation.edits.filter(edit => edit.do === 'text' && edit.ref === ref && (edit.slot ?? '') === slot);
+    if (its.length > 1) throw new Refused('invalid', `The first words of a text are one edit: give the block ${ref} all of them there.`);
+    if (first === '') throw new Refused('invalid', `The edit gives the block ${ref} no words: name the old ones to take away, or the first ones to give.`);
+    this.#put(block, {}, {slot});
+    if (this.#now(ref, slot) !== '') this.#refusal ??= changedMeanwhile(ref);
+    this.#rewrite(ref, slot, first);
   }
   #split({ref, made}: Extract<Edit, {do: 'split'}>, cut: Known['cut']): void {
     const block = this.at(ref), second = secondPart(block), siblings = this.#places.children(block.parent);
@@ -495,7 +531,7 @@ interface Known {
    * when the mark has no place in the text any more.
    */
   cut: {before: string; after: string} | null;
-  /** Every operation row after `act`, oldest first; empty without one. */
+  /** Every operation row after `act`, oldest first; for an undo of Exo's rounds, every one from the first act of those on. Else empty. */
   later: readonly OperationRow[];
 }
 /**
@@ -523,7 +559,7 @@ export function apply(surface: Surface, operation: Operation, known: Known, word
       removed,
       back,
       words: whole,
-      operation: {author, id, time, seen, revision, undoes, version: null, round: round ?? null, cause: cause ?? null, changed},
+      operation: {author, id, time, seen, revision, undoes, ...working.undid === undefined ? {} : {undid: working.undid}, version: null, round: round ?? null, cause: cause ?? null, changed},
     }};
   });
 }
@@ -576,31 +612,29 @@ export function changes(rows: {head: unknown; order?: unknown; blocks: readonly 
   return {ok: true, revision: head.revision, order: moved ? refs as Ref[] : null, blocks, gone};
 }
 
-/** How a block is written into a version; undefined while its kind has no final form yet. Plain text at the top has one. */
-function componentOf({ref, type, value, slots, parent}: Block): ((words: Words) => object) | undefined {
-  const plain = type === 'text' && value['as'] === 'plain' && Object.keys(value).length === 1 && slots.join() === '' && parent === null;
-  return plain ? words => ({id: ref, component: 'Text', text: words(ref, '')}) : undefined;
-}
-
-/** Records the finished change `done.id`: one version of the surface now, or none when it has one or cannot have one yet. */
-export function finish(surface: Surface, done: {id: string; author: Author; time: string; surface: string}, known: {before: OperationRow | null; recorded: (version: string) => boolean}, words: Words): Finished {
-  const {revision, order, blocks} = surface, {id, author, time} = done;
+/**
+ * The id under which the end of Exo's round is recorded, `changed` being the revision the round last changed the surface in.
+ * So one call sent again finds its version, and a round that went on after its end gets another for what it did since.
+ */
+export const endOfRound = (round: number, changed: number) => `end of round ${String(round)} at ${String(changed)}`;
+/**
+ * Records the finished change `done.id`: one version of the surface now, or the one its author has at this revision, since
+ * they changed nothing after it. Another author's is not theirs, however alike, nor is another round's when this `endsRound`.
+ * `at` is every operation row of this revision.
+ */
+export function finish(surface: Surface, done: {id: string; author: Author; time: string; surface: string; endsRound?: boolean}, known: {before: OperationRow | null; at: readonly OperationRow[]}, words: Words): Finished {
+  const {revision} = surface, {id, author, time} = done;
   if (known.before !== null) return {ok: true, revision: known.before.revision, repeated: true, version: known.before.version, save: null};
   return decided(revision, () => {
-    // A revision has one version at most, so its number names it. To everyone else the id is opaque.
-    const name = `v${String(revision)}`;
-    const answer = (version: string | null, row: VersionRow | null): Finished =>
+    const answer = (version: string, row: VersionRow | null): Finished =>
       ({ok: true, revision, repeated: false, version, save: {operation: {author, id, time, seen: revision, revision, undoes: null, version, round: null, cause: null, changed: []}, version: row}});
-    if (known.recorded(name)) return answer(name, null);
-    const components = order.map(ref => { const block = blocks.get(ref); return block && componentOf(block); });
-    if (components.includes(undefined)) return answer(null, null);
-    const messages = [
-      {version: A2UI_VERSION, createSurface: {surfaceId: done.surface, catalogId: EXO_CATALOG}},
-      {version: A2UI_VERSION, updateComponents: {surfaceId: done.surface, components: [{id: 'root', component: 'Column', children: [...order]}, ...components.flatMap(component => component?.(words) ?? [])]}},
-      {version: A2UI_VERSION, updateDataModel: {surfaceId: done.surface, path: '/', value: {}}},
-    ];
-    try { checkPageMessages(messages); } catch (error) { throw new Refused('invalid', error instanceof Error ? error.message : String(error)); }
-    return answer(name, {id: name, revision, author, time, messages});
+    const recorded = known.at.flatMap(row => row.version === null ? [] : [{version: row.version, by: row.author}]), own = done.endsRound ? undefined : recorded.find(({by}) => same(by, author));
+    if (own !== undefined) return answer(own.version, null);
+    const others = new Set(recorded.map(({version}) => version)).size;
+    // To everyone else the id is opaque.
+    const name = others === 0 ? `v${String(revision)}` : `v${String(revision)}-${String(others + 1)}`;
+    try { return answer(name, {id: name, revision, author, time, messages: messagesOfVersion(surface, done.surface, words)}); }
+    catch (error) { throw new Refused('invalid', error instanceof Error ? error.message : String(error)); }
   });
 }
 

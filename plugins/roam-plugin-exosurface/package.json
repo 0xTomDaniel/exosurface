@@ -8,19 +8,22 @@
   },
   "scripts": {
     "build": "node ../roam-page-code/build.ts",
-    "test": "node ../roam-page-code/build.ts && node --disable-warning=ExperimentalWarning --import ./demo/chromium.ts --import @earendil-works/pi-roam/v1/testing/register --test --test-concurrency=2 --test-timeout=120000 \"test/*.test.ts\"",
+    "test": "node ../roam-page-code/build.ts && node --disable-warning=ExperimentalWarning --import ./demo/chromium.ts --import @earendil-works/pi-roam/v1/testing/register --test --test-concurrency=2 --test-timeout=120000 ${ROAM_TEST_ARGS:-test/*.test.ts}",
     "typecheck": "cd ../.. && node scripts/lint.ts --compiler --no-coverage --project=plugins/roam-plugin-exosurface/tsconfig.json"
   },
   "dependencies": {
     "@a2ui/markdown-it": "0.2.6",
     "@a2ui/react": "0.17.1",
     "@a2ui/web_core": "0.18.0",
+    "@codemirror/state": "6.7.6",
     "zod": "file:../bb-plugin-exosurface/legacy/surface/vendor/zod3/zod-3.25.76-exosurface.1.tgz"
   },
   "devDependencies": {
+    "@earendil-works/elanor-markdown": "0.3.0",
     "@earendil-works/pi-roam": "1.11.0",
     "@types/node": "26.6.12",
     "@types/react": "19.2.14",
+    "@types/react-dom": "19.2.3",
     "esbuild": "0.28.2",
     "react": "19.3.0",
     "react-dom": "19.3.0"

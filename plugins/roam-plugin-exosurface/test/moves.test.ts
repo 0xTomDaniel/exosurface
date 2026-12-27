@@ -5,6 +5,7 @@ import { after, before, it } from "node:test";
 import { BACKGROUND_CONTEXT as context, until } from "@earendil-works/pi-roam/v1";
 import { type TestServer, within } from "@earendil-works/pi-roam/v1/testing";
 import { move, outline, put } from "./outline.ts";
+import { storedRows } from "./stored.ts";
 import { clientOf, newSurface, personAt, startServer } from "./support.ts";
 
 let server: TestServer;
@@ -62,4 +63,20 @@ void it("shared-page#acceptance-move-race: one person types in a row's words whi
     assert.deepEqual(["r1", "r2", "r3"].map((ref) => now.blocks.find((block) => block.ref === ref)?.words[""]), words, "and as a page reads them");
   }
   assert.deepEqual(server.errors, []);
+});
+
+void it("rule: a refused move leaves the blocks, the revision and the versions as they were, with every other edit of its operation", async () => {
+  const [ann, bob] = [await personAt(server, "Ann"), await personAt(server, "Bob")];
+  const surface = await newSurface(server, ann);
+  const [mine, his] = [await clientOf(server, ann, surface), await clientOf(server, bob, surface)];
+  assert.ok((await mine.act(put("line", "a", "one"), put("line", "b", "two"), put("line", "c", "three"))).ok);
+  assert.ok((await mine.finish("done")).ok);
+  const [saved, rows] = [await mine.read(), storedRows(server.dataDir, surface)];
+  const versions = () => [...storedRows(server.dataDir, surface).keys()].filter((key) => key.startsWith("versions "));
+  assert.equal(versions().length, 1);
+  const outcome = await his.act(move("a", null, null), move("b", null, "nowhere"));
+  assert.deepEqual([outcome.ok ? "taken" : outcome.code, outcome.revision], ["place", 1]);
+  assert.deepEqual(await mine.read(), saved);
+  assert.equal(versions().length, 1);
+  assert.deepEqual(storedRows(server.dataDir, surface), rows);
 });

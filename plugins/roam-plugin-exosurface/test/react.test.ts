@@ -28,7 +28,13 @@ void it("pins the React and React DOM that the installed Roam runs", async () =>
   );
 });
 
-void it("leaves mounting, bundling and React itself to Roam, outside demo and test", async () => {
+/**
+ * The one file that may mount: its drawing must be done when `show` returns, which React promises only of a root of one's own.
+ * It is Roam's own React DOM all the same, the page's one copy.
+ */
+const MOUNTS = "editor/surface-drawing.tsx imports react-dom/client";
+
+void it("leaves mounting, bundling and React itself to Roam, outside demo, test and the drawing", async () => {
   const files: string[] = [];
   const outside = { cwd: PACKAGE, exclude: ["node_modules", "demo", "test"] };
   for await (const file of glob("**/*.{ts,tsx,mts,js,jsx,mjs}", outside)) files.push(file);
@@ -53,5 +59,5 @@ void it("leaves mounting, bundling and React itself to Roam, outside demo and te
       .filter(({ path }) => !["react", "react/jsx-runtime", "react-dom"].includes(path))
       .map(({ path }) => `${file} imports ${path}`),
   ]);
-  assert.deepEqual(refused, []);
+  assert.deepEqual(refused, [MOUNTS]);
 });

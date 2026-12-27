@@ -22,6 +22,7 @@ import {
   type NamedQuery,
   type PersonId,
   PluginError,
+  nullable,
   obj,
   queries,
   type QueriesMember,
@@ -37,6 +38,7 @@ import {
   type Block,
   changes,
   type Edit,
+  endOfRound,
   finish,
   type Finished,
   type Operation,
@@ -51,7 +53,7 @@ import {
   type Surface,
   typed,
 } from "../roam-page-code/built/live-document.js";
-import { type ChangedState, changedSince, earlierWords, type EarlierWords, type RemovedBlock, removedBlocks, type Rewording } from "../roam-page-code/built/live-before.js";
+import { type ChangedState, changedSince, earlierWords, type EarlierWords, latestRound, readsOn, type RemovedBlock, removedBlocks, type Rewording, type RoundBlock, roundBlocks, type TextRows } from "../roam-page-code/built/live-before.js";
 import type { Author } from "./editor/exo-on-surface.ts";
 import { type Access, isYes } from "./access.ts";
 import { ACTS } from "./dispatch.ts";
@@ -67,7 +69,7 @@ import { UNDELIVERED } from "./turns.ts";
 /**
  * Writes that are saved with an accepted operation or finish or not at all, through `rows`: the caller's own helpers, on
  * tables this store's object holds for it. The caller checks them; this store never reads them. `made` is what the call will
- * answer: its revision, and the version a finish names, one recorded before too, or null where there is none.
+ * answer: its revision, and the version a finish names, one recorded before too, or null for an operation.
  */
 export type Alongside<Rows> = (tx: ServerTx, rows: Rows, made: { readonly version: string | null; readonly revision: number }) => void | Promise<void>;
 /** `Alongside` for a finish, with what that save sees of the surface. */
@@ -86,7 +88,7 @@ export interface SaveNow {
   surface(): Promise<Surface>;
   /**
    * The words of one text, "" for one never stored. Those of a removed block are still there: whether a block is, the
-   * surface says. A text that is not in hand ends this run, and the save starts over with it.
+   * surface says. In a `save` a text that is not in hand ends this run, and the save starts over with it.
    */
   words(ref: string, slot: string): string;
 }
@@ -161,6 +163,8 @@ const StoredTexts = surfacesPlugin.table("texts", {
   columns: { session: SessionId, ref: str(), slot: str(), words: str(), revision: int(), time: int(), typed: bool() },
   key: ["session", "ref", "slot"],
 });
+/** The revision each round of Exo's last changed the surface in: its operations are found only by reading all that came after it. */
+const Rounds = surfacesPlugin.table("rounds", { version: 1, columns: { session: SessionId, round: int(), changed: int() }, key: ["session", "round"] });
 /** The words a text had before a run of typing or an operation changed them: live-before.ts says when there is a row. */
 const Earlier = surfacesPlugin.table("earlier-words", {
   version: 1,
@@ -174,6 +178,8 @@ const members = {
   heads: queries(obj({ body: str() }), { of: obj({ session: SessionId }) }),
   /** The blocks changed last, newest first. */
   newest: queries(obj({ ref: str(), typed: int(), other: int() }), { of: obj({ session: SessionId }) }),
+  /** The blocks that are gone, never their words: `into` is the line that a joined one's words went to. An undo or a putting back ends it. */
+  gone: queries(obj({ ref: str(), into: nullable(str()) }), { of: obj({ session: SessionId }) }),
   /** Takes away everything stored for a session's surface, its callers' rows too: the rows in one save, then the texts. Safe to repeat. */
   forget: method(obj({ session: SessionId })),
 };
@@ -229,6 +235,8 @@ export interface SurfaceStore<Rows> extends TextStore {
   changed(session: SessionId, asked: readonly Since[], ctx: ServerCtx): Promise<{ readonly revision: number; readonly blocks: ChangedState[] }>;
   /** The blocks someone removed that are not back, newest first, from one save. It starts no text. Throws `Unreadable`. */
   removed(session: SessionId, ctx: ServerCtx): Promise<{ readonly revision: number; readonly blocks: RemovedBlock[] }>;
+  /** What Exo's latest round, with every round that shares a cause with it, did that is still its doing, from one save; no `rounds` when it did nothing yet. It starts no text. Throws `Unreadable`. */
+  round(session: SessionId, ctx: ServerCtx): Promise<{ readonly revision: number; readonly rounds: number[]; readonly blocks: RoundBlock[] }>;
   /** A surface as saved. Throws `Unreadable`. */
   read(session: SessionId, ctx: ServerCtx): Promise<Surface>;
   /** The surface's revision alone, however many blocks it has. Throws `Unreadable`. */
@@ -245,10 +253,12 @@ export interface SurfaceStore<Rows> extends TextStore {
    * null to save nothing: when the save rules that it sets others, it throws `StepMissed` with those. Throws `Answered`, `Unreadable` and `Elsewhere` too.
    */
   take(session: SessionId, operation: Operation, texts: TextsInHand, by: { readonly sets: readonly TextWrite[] | null; readonly mayEdit: () => Access; readonly page: PageOf | null; readonly alongside?: Alongside<Rows> | undefined }, ctx: ServerCtx): Promise<Outcome>;
-  /** What `finish` would answer now, and the texts it asks for: none where no version can be made. */
-  foreseeFinish(session: SessionId, done: Done, ctx: ServerCtx): Promise<{ readonly outcome: Finished; readonly asks: readonly TextPlace[] }>;
-  /** Records a finished change with `alongside`, the texts of its version in hand. Throws as `take` does. */
-  finish(session: SessionId, done: Done, texts: TextsInHand, by: { readonly mayEdit: () => Access; readonly page: PageOf | null; readonly alongside?: AlongsideFinish<Rows> | undefined }, ctx: ServerCtx): Promise<Finished>;
+  /** Records a finished change with `alongside`, in one save, its version made of the words as that save finds them. It starts no text and waits for none. Throws `Answered`, `Unreadable` and `Elsewhere`. */
+  finish(session: SessionId, done: Done, by: { readonly mayEdit: () => Access; readonly page: PageOf | null; readonly alongside?: AlongsideFinish<Rows> | undefined }, ctx: ServerCtx): Promise<Finished>;
+  /**
+   * Ends Exo's `round`: one version of the surface when the round changed it since its last one, else none, `version` null. Throws as `finish` does.
+   */
+  endRound(session: SessionId, ended: Omit<Done, "id"> & { readonly round: number }, mayEdit: () => Access, ctx: ServerCtx): Promise<Finished>;
   /** A version's row as it was recorded, or null. */
   version(session: SessionId, id: string, ctx: ServerCtx): Promise<unknown>;
 }
@@ -300,6 +310,7 @@ export function serveStore<Rows extends Forgetting>(host: ServerHost, rowsOf: (s
     const versions = self.table(Versions);
     const texts = self.table(StoredTexts);
     const earlier = self.table(Earlier);
+    const rounds = self.table(Rounds);
     const callersRows = rowsOf(self);
 
     /** Runs one step on its text's drafts. */
@@ -342,11 +353,16 @@ export function serveStore<Rows extends Forgetting>(host: ServerHost, rowsOf: (s
       if (kept !== null) tx.put(earlier, { ...place, ...kept });
       tx.put(texts, { ...place, words, ...change });
     };
-    const shownIn = async (tx: ServerTx, session: SessionId) => {
-      const { revision, order, blocks: all } = await surfaceIn(tx, session);
+    /** The words of every text of the surface as this save finds them, those of a removed block too. */
+    const savedWords = async (tx: ServerTx, session: SessionId) => {
       const words = new Map<string, string>();
       for await (const row of tx.rows(texts, query(StoredTexts).where((text) => eq(text.session, session)))) words.set(nameOf(row), row.words);
-      const shown = (block: Block): Shown => ({ ...block, words: Object.fromEntries(block.slots.map((slot) => [slot, words.get(nameOf({ session, ref: block.ref, slot })) ?? ""])) });
+      return wordsIn(session, (place) => words.get(nameOf(place)) ?? "");
+    };
+    const shownIn = async (tx: ServerTx, session: SessionId) => {
+      const { revision, order, blocks: all } = await surfaceIn(tx, session);
+      const words = await savedWords(tx, session);
+      const shown = (block: Block): Shown => ({ ...block, words: Object.fromEntries(block.slots.map((slot) => [slot, words(block.ref, slot)])) });
       return { revision, blocks: order.flatMap((ref) => all.get(ref) ?? []).map(shown) };
     };
     const changesIn = async (tx: ServerTx, session: SessionId, since: number): Promise<Changed> => {
@@ -370,6 +386,15 @@ export function serveStore<Rows extends Forgetting>(host: ServerHost, rowsOf: (s
       for await (const row of tx.rows(operations, since)) later.push(parsed(row.body) as OperationRow);
       return later.sort((one, two) => one.revision - two.revision);
     };
+    /** What is saved of one block's texts. */
+    const textRows = async (tx: ServerTx, session: SessionId, ref: string): Promise<TextRows> => {
+      const last = new Map<string, Rewording & { words: string }>();
+      const before = new Map<string, EarlierWords[]>();
+      for await (const text of tx.rows(texts, query(StoredTexts).where((text) => and(eq(text.session, session), eq(text.ref, ref))))) last.set(text.slot, text);
+      for await (const kept of tx.rows(earlier, query(Earlier).where((kept) => and(eq(kept.session, session), eq(kept.ref, ref))).orderBy((kept) => kept.revision)))
+        before.set(kept.slot, [...(before.get(kept.slot) ?? []), kept]);
+      return (slot) => ({ last: last.get(slot), earlier: before.get(slot) ?? [] });
+    };
     const changedIn = async (tx: ServerTx, session: SessionId, asked: readonly Since[]) => {
       const revision = headOf(await headIn(tx, session));
       const later = await operationsAfter(tx, session, Math.min(revision, ...asked.map(({ since }) => since)));
@@ -377,12 +402,7 @@ export function serveStore<Rows extends Forgetting>(host: ServerHost, rowsOf: (s
       for (const { ref, since } of asked) {
         const row = await tx.get(blocks, { session, ref });
         const block = row === undefined ? undefined : whole(readBlock(parsed(row.body))).block;
-        const last = new Map<string, Rewording & { words: string }>();
-        const before = new Map<string, EarlierWords[]>();
-        for await (const text of tx.rows(texts, query(StoredTexts).where((text) => and(eq(text.session, session), eq(text.ref, ref))))) last.set(text.slot, text);
-        for await (const kept of tx.rows(earlier, query(Earlier).where((kept) => and(eq(kept.session, session), eq(kept.ref, ref))).orderBy((kept) => kept.revision)))
-          before.set(kept.slot, [...(before.get(kept.slot) ?? []), kept]);
-        told.push(changedSince(ref, since, block, later.filter((act) => act.revision > since), (slot) => ({ last: last.get(slot), earlier: before.get(slot) ?? [] })));
+        told.push(changedSince(ref, since, block, later.filter((act) => act.revision > since), await textRows(tx, session, ref)));
       }
       return { revision, blocks: told };
     };
@@ -403,6 +423,35 @@ export function serveStore<Rows extends Forgetting>(host: ServerHost, rowsOf: (s
       }
       return { revision: headOf(await headIn(tx, session)), blocks: removedBlocks(rows, [...acts.values()]) };
     };
+    /** The newest operations, the oldest of them first: back to where `rounds` of Exo's began, or without them its latest. By by_revision, a page at a time. */
+    const actsBackTo = async (tx: ServerTx, session: SessionId, rounds?: readonly number[]): Promise<OperationRow[]> => {
+      const acts: OperationRow[] = [];
+      const on = readsOn(rounds);
+      for await (const row of tx.rows(operations, query(Operations).where((one) => eq(one.session, session)).orderBy((one) => one.revision, "desc"))) {
+        const act = parsed(row.body) as OperationRow;
+        acts.push(act);
+        if (!on(act)) break;
+      }
+      return acts.reverse();
+    };
+    const removedRow = async (tx: ServerTx, session: SessionId, ref: string) => {
+      const row = await tx.get(removed, { session, ref });
+      return row === undefined ? undefined : (parsed(row.body) as RemovedRow);
+    };
+    const roundIn = async (tx: ServerTx, session: SessionId) => {
+      const surface = await surfaceIn(tx, session);
+      const latest = latestRound(await actsBackTo(tx, session));
+      if (latest === null) return { revision: surface.revision, rounds: [], blocks: [] };
+      const gone = new Map<string, RemovedRow>();
+      const rows = new Map<string, TextRows>();
+      for (const ref of new Set(latest.acts.flatMap(({ round, changed }) => (round !== null && latest.rounds.includes(round) ? changed.map((one) => one.ref) : [])))) {
+        rows.set(ref, await textRows(tx, session, ref));
+        const row = await removedRow(tx, session, ref);
+        if (row !== undefined) gone.set(ref, row);
+      }
+      const none: TextRows = () => ({ last: undefined, earlier: [] });
+      return { revision: surface.revision, rounds: latest.rounds, blocks: roundBlocks(surface, latest, (ref) => gone.get(ref), (ref) => rows.get(ref) ?? none) };
+    };
     /** The operation an author means by `id`: their own, or for a person else Exo's, which works on a surface as one session. */
     const actIn = async (tx: ServerTx, session: SessionId, author: Author, id: string) => {
       const own = await operationIn(tx, session, author, id);
@@ -419,13 +468,13 @@ export function serveStore<Rows extends Forgetting>(host: ServerHost, rowsOf: (s
       const { edits } = operation;
       const gone = new Map<string, RemovedRow>();
       const look = async (ref: string) => {
-        const row = await tx.get(removed, { session, ref });
-        if (row !== undefined) gone.set(ref, parsed(row.body) as RemovedRow);
+        const row = await removedRow(tx, session, ref);
+        if (row !== undefined) gone.set(ref, row);
       };
       for (const edit of edits) if (edit.do === "insert" || edit.do === "split") await look(edit.do === "insert" ? edit.block.ref : edit.made);
       const before = await operationIn(tx, session, operation.author, operation.id);
       const [undo, putBack, split] = [edits.find((edit) => edit.do === "undo"), edits.find((edit) => edit.do === "putBack"), edits.find((edit) => edit.do === "split")];
-      let act = undo === undefined ? null : await actIn(tx, session, operation.author, undo.operation);
+      let act = undo === undefined || "rounds" in undo ? null : await actIn(tx, session, operation.author, undo.operation);
       if (putBack !== undefined) {
         await look(putBack.ref);
         const row = gone.get(putBack.ref);
@@ -433,17 +482,31 @@ export function serveStore<Rows extends Forgetting>(host: ServerHost, rowsOf: (s
         // What went with it went in that act.
         for (const { ref, place } of act?.changed ?? []) if (place === "removed") await look(ref);
       }
-      const later = act === null ? [] : await operationsAfter(tx, session, act.revision);
+      let later = act === null ? [] : await operationsAfter(tx, session, act.revision);
+      if (undo !== undefined && "rounds" in undo) {
+        const acts = await actsBackTo(tx, session, undo.rounds);
+        const first = acts.findIndex(({ round }) => round !== null && undo.rounds.includes(round));
+        later = first < 0 ? [] : acts.slice(first);
+        // What Exo removed in them went as those rows say.
+        for (const { changed } of later) for (const { ref, place } of changed) if (place === "removed") await look(ref);
+      }
       return apply(await surfaceIn(tx, session), operation, { before, used: (ref) => gone.has(ref), removed: (ref) => gone.get(ref) ?? null, cut: split === undefined ? null : cut(split), act, later }, words);
     };
 
-    const finishIn = async (tx: ServerTx, session: SessionId, done: Done, words: Parameters<typeof finish>[3]) => {
+    /** Records a finished change, once `mayRecord` lets what is new be. */
+    const finishIn = async (tx: ServerTx, session: SessionId, done: Done & { readonly endsRound?: boolean }, words: Parameters<typeof finish>[3], mayRecord: () => Promise<void> | void) => {
       const now = await surfaceIn(tx, session);
       const before = await operationIn(tx, session, done.author, done.id);
-      const recorded = new Set<string>();
-      const ofNow = query(Versions).where((row) => and(eq(row.session, session), eq(row.revision, now.revision)));
-      for await (const { id } of tx.rows(versions, ofNow)) recorded.add(id);
-      return finish(now, { ...done, surface: session }, { before, recorded: (id) => recorded.has(id) }, words);
+      const at: OperationRow[] = [];
+      // By by_revision: a version is large, and the operation that recorded it names it.
+      for await (const { body } of tx.rows(operations, query(Operations).where((row) => and(eq(row.session, session), eq(row.revision, now.revision))))) at.push(parsed(body) as OperationRow);
+      const finished = finish(now, { ...done, surface: session }, { before, at }, words);
+      if (!finished.ok || finished.save === null) throw new Answered(finished);
+      await mayRecord();
+      const { operation, version } = finished.save;
+      putOperation(tx, session, operation);
+      if (version !== null) tx.put(versions, { session, id: version.id, revision: version.revision, body: JSON.stringify(version) });
+      return finished;
     };
     /** What `rules` decides with no words in hand, and which it asks for. */
     const asking = async <T>(session: SessionId, rules: (words: (ref: string, slot: string) => string) => Promise<T>) => {
@@ -497,6 +560,7 @@ export function serveStore<Rows extends Forgetting>(host: ServerHost, rowsOf: (s
       changes: (session, since, ctx) => self.tx((tx) => changesIn(tx, session, since), ctx),
       changed: (session, asked, ctx) => self.tx((tx) => changedIn(tx, session, asked), ctx),
       removed: (session, ctx) => self.tx((tx) => removedIn(tx, session), ctx),
+      round: (session, ctx) => self.tx((tx) => roundIn(tx, session), ctx),
       revision: (session, ctx) => self.tx(async (tx) => headOf(await headIn(tx, session)), ctx),
       save: (session, may, inHand, write, ctx) =>
         saving(may, ctx, (tx) => seeing(tx, session, inHand, async (now) => write(tx, callersRows, now))),
@@ -505,7 +569,6 @@ export function serveStore<Rows extends Forgetting>(host: ServerHost, rowsOf: (s
           const { outcome, asks } = await asking(session, (words) => rule(tx, session, operation, words, () => ({ before: "", after: "" })));
           return { outcome, asks, sets: await setsIn(tx, session, outcome) };
         }, ctx),
-      foreseeFinish: (session, done, ctx) => self.tx((tx) => asking(session, (words) => finishIn(tx, session, done, words)), ctx),
       saveStep: ({ place, run }, typist, ctx) =>
         self.tx(async (tx) => {
           const { session, ref } = place;
@@ -554,20 +617,23 @@ export function serveStore<Rows extends Forgetting>(host: ServerHost, rowsOf: (s
           for (const ref of save.back) tx.delete(removed, { session, ref });
           for (const block of save.blocks) putBlock(tx, session, block);
           putOperation(tx, session, save.operation);
+          if (operation.round !== undefined) tx.put(rounds, { session, round: operation.round, changed: save.head.revision });
           await alongside?.(tx, callersRows, { version: null, revision: outcome.revision });
           return outcome;
         }),
-      finish: (session, done, inHand, { mayEdit, page, alongside }, ctx) =>
-        saving(mayEdit, ctx, (tx) => seeing(tx, session, inHand, async (now) => {
-          const finished = await finishIn(tx, session, done, (ref, slot) => now.words(ref, slot));
-          if (!finished.ok || finished.save === null) throw new Answered(finished);
-          await onOpenPage(tx, page);
-          const { operation, version } = finished.save;
-          putOperation(tx, session, operation);
-          if (version !== null) tx.put(versions, { session, id: version.id, revision: version.revision, body: JSON.stringify(version) });
-          await alongside?.(tx, callersRows, { version: finished.version, revision: finished.revision }, now);
+      finish: (session, done, { mayEdit, page, alongside }, ctx) =>
+        saving(mayEdit, ctx, async (tx) => {
+          const words = await savedWords(tx, session);
+          const finished = await finishIn(tx, session, done, words, () => onOpenPage(tx, page));
+          await alongside?.(tx, callersRows, { version: finished.version, revision: finished.revision }, { surface: () => surfaceIn(tx, session), words });
           return finished;
-        })),
+        }),
+      endRound: (session, { round, ...by }, mayEdit, ctx) =>
+        saving(mayEdit, ctx, async (tx) => {
+          const row = await tx.get(rounds, { session, round });
+          if (row === undefined) return { ok: true, revision: headOf(await headIn(tx, session)), repeated: false, version: null, save: null };
+          return finishIn(tx, session, { ...by, id: endOfRound(round, row.changed), endsRound: true }, await savedWords(tx, session), () => undefined);
+        }),
       version: (session, id, ctx) =>
         self.tx(async (tx) => {
           const row = await tx.get(versions, { session, id });
@@ -576,7 +642,7 @@ export function serveStore<Rows extends Forgetting>(host: ServerHost, rowsOf: (s
     };
     const forget = async (session: SessionId, ctx: ServerCtx) => {
       await self.tx(async (tx) => {
-        for (const table of [texts, earlier, blocks, removed, operations, versions]) tx.deleteWhere(table as typeof texts, (row) => eq(row.session, session));
+        for (const table of [texts, earlier, blocks, removed, operations, versions, rounds]) tx.deleteWhere(table as typeof texts, (row) => eq(row.session, session));
         tx.delete(orders, { session });
         tx.delete(heads, { session });
         await callersRows.forget(tx, session);
@@ -608,6 +674,11 @@ export function serveStore<Rows extends Forgetting>(host: ServerHost, rowsOf: (s
         // By by_changed.
         { of: ({ session }: { session: SessionId }) => query(Blocks).where((row) => eq(row.session, session)).orderBy((row) => row.changed, "desc") },
       ),
+      gone: self.queries(
+        removed,
+        { map: ({ ref, body }) => ({ ref, into: (parsed(body) as RemovedRow).into ?? null }), reads: ["ref", "body"] },
+        { of: ({ session }: { session: SessionId }) => query(Removed).where((row) => eq(row.session, session)) },
+      ),
     };
   });
   return {
@@ -616,14 +687,15 @@ export function serveStore<Rows extends Forgetting>(host: ServerHost, rowsOf: (s
     changes: async (...args) => running().changes(...args),
     changed: async (...args) => running().changed(...args),
     removed: async (...args) => running().removed(...args),
+    round: async (...args) => running().round(...args),
     read: async (...args) => running().read(...args),
     revision: async (...args) => running().revision(...args),
     save: async (...args) => running().save(...args),
     foresee: async (...args) => running().foresee(...args),
-    foreseeFinish: async (...args) => running().foreseeFinish(...args),
     saveStep: async (...args) => running().saveStep(...args),
     take: async (...args) => running().take(...args),
     finish: async (...args) => running().finish(...args),
+    endRound: async (...args) => running().endRound(...args),
     version: async (...args) => running().version(...args),
   };
 }

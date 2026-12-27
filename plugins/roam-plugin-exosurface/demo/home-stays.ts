@@ -1,6 +1,6 @@
-// A person's Home that nobody can delete (roam-home#acceptance-home-stays), printed step by step and checked. Real: Pi Roam's
-// server, its own screens and calls, the plugin, Chromium, the pi.json in the test server's own folder. Not shown here: that
-// the work saved on Home is whole, as Exo's app still has a placeholder where the surface will be.
+// A person's Home that nobody can delete, and the work saved on it (roam-home#acceptance-home-stays), printed step by step and
+// checked. Real: Pi Roam's server, its own screens and calls, the plugin, Chromium, the pi.json in the test server's own
+// folder. Set by the demo, not by a person's hand: that Exo drew the itinerary.
 import assert from "node:assert/strict";
 import { mkdtemp, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -8,14 +8,17 @@ import { join } from "node:path";
 import { BACKGROUND_CONTEXT as context, type PiRoamPrincipal, type SessionId, type WorkspaceId } from "@earendil-works/pi-roam/v1";
 import { owner, person, type TestServer, thingsStore } from "@earendil-works/pi-roam/v1/testing";
 import { HomeKeeperKind, HomesStayKind } from "../home/stays/contract.ts";
-import { agentWithAdmin, archive, livesIn, lockIs, makeSession, moving, placeAndSession, remove, RoamWindow, setStartApp, startRoam, thingOf } from "../test/support/roam-window.ts";
+import { agentWithAdmin, archive, ITS_LINES, ITS_VALUES, livesIn, lockIs, makeSession, moving, placeAndSession, putItinerary, remove, RoamWindow, setStartApp, startRoam, thingOf } from "../test/support/roam-window.ts";
 import { requireChromium } from "./chromium.ts";
 import { closing, limited, runDemo } from "./limits.ts";
+import { picture } from "./picture.ts";
 
 const STEP_MS = 30_000;
 /** What Pi Roam's own screens say when the lock refuses. */
 const REFUSED = "Something in it is kept by pi.json: move it out first.";
 const ACTS = ["remove", "archive"] as const;
+/** What is saved on Mia's Home: what Exo drew, and the tick she took off. */
+const WORK = { lines: ITS_LINES, values: { ...ITS_VALUES, Tickets: false } };
 const SAID = { remove: "deletes", archive: "archives" };
 
 const step = <T>(window: RoamWindow | undefined, what: string, work: () => Promise<T>): Promise<T> => limited(what, work, window, STEP_MS);
@@ -35,12 +38,28 @@ async function homeStays(server: TestServer): Promise<TestServer> {
   const first = await step(hers, "Mia's Home", () => hers.surface());
   const { place, session } = placeAndSession(first);
   const home = workspaceOf(session);
-  console.log(`Mia opens Exo: Home is ${session}.`);
+  console.log(`Mia opens Exo: Home is ${session}. Exo draws an itinerary on it, and she takes the tick off Tickets.`);
+  await putItinerary(server, session);
+  await hers.open();
+  await step(hers, "the itinerary", () => hers.holds(ITS_VALUES));
+  await step(hers, "the tick", () => hers.tick("Tickets"));
+  const showWork = async (on: RoamWindow) => {
+    await step(on, "the work saved on Home", async () => {
+      await on.says(...WORK.lines);
+      await on.holds(WORK.values);
+    });
+    const { lines, values } = await on.written();
+    assert.deepEqual({ lines, values }, WORK);
+    console.log(`      lines on it: ${lines.join(" | ")}`);
+    console.log(`      values on it: ${Object.entries(values).map(([line, value]) => `${line} ${typeof value === "string" ? value : value ? "ticked" : "not ticked"}`).join(" | ")}`);
+  };
+  await showWork(hers);
   const sameHome = async (on: RoamWindow) => {
     await on.open();
     const { address } = await step(on, "Home again", () => on.surface());
     assert.equal(address, first.address);
     console.log(`  ok: Mia opens Exo again: the same Home, ${session}`);
+    await showWork(on);
   };
 
   const plan = await makeSession(await thingsStore(server.host, context), place, "Plan", mia);
@@ -100,6 +119,9 @@ async function homeStays(server: TestServer): Promise<TestServer> {
   await refused("Mia deletes her Home", remove(next, mia, place, home));
   const again = await step(undefined, "Mia's browser again", () => RoamWindow.signedIn(next, mia));
   await sameHome(again);
+  await picture(again, "home-after-all-of-it");
+  assert.deepEqual(again.browser.errors, [], "the page reported no error");
+  console.log("roam-home#acceptance-home-stays: ok");
   return next;
 }
 

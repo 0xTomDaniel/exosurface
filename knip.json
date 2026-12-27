@@ -46,6 +46,8 @@
         "test/presentation-capture.ts",
         "demo/surfaces.ts",
         "scripts/check-arch.mjs",
+        // Started by scripts/check, which also names it to node --test as a reporter.
+        "scripts/test-parts.ts",
         // Manual verification commands run by compat/consolidation/README.md, REPAIR.md and
         // native-hook-evidence/commands.md.
         "test/consolidation-dispatch.mjs",
@@ -83,11 +85,8 @@
       ]
     },
     "plugins/roam-plugin-exosurface": {
-      // What the built page code imports (plugins/roam-page-code), for Pi Roam's build; React DOM until the editor's own screen
-      // mounts it in demo/.
+      // What the built page code imports (plugins/roam-page-code), for Pi Roam's build.
       "ignoreDependencies": [
-        "@a2ui/markdown-it",
-        "react-dom",
         "zod"
       ],
       // The facets Pi Roam finds by file name, the demos, and the editor's types that other lanes build on.
@@ -101,7 +100,12 @@
         "demo/new-surface.ts",
         "demo/working.ts",
         "demo/home-stays.ts",
+        "demo/naming.ts",
         "demo/live-document.ts",
+        "demo/comments.ts",
+        "demo/letters-shown.ts",
+        "demo/letters-page/web.tsx",
+        "demo/surface.ts",
         "demo/section.ts",
         "demo/changed.ts",
         "demo/follow.ts",
@@ -110,16 +114,18 @@
         "demo/keep.ts",
         "demo/moves.ts",
         "demo/turn.ts",
+        "demo/update.ts",
         "editor/blocks.ts",
         "editor/exo-on-surface.ts",
+        "editor/kept-text.tsx",
         "editor/surface-editor.ts",
-        "editor/threads.ts",
         "test/**/*.test.ts",
         "test/react-screen/{server.ts,web.tsx}",
         "test/a2ui-screen/web.tsx",
         "test/beside/server.ts",
         "test/comments/server.ts",
         "test/page/web.tsx",
+        "test/naming/web.tsx",
         "test/crash-child.ts"
       ],
       "project": [
@@ -136,6 +142,7 @@
       "entry": [
         "build.ts",
         "limits.ts",
+        "shipped-models.ts",
         "view.tsx",
         "built/*.ts"
       ],

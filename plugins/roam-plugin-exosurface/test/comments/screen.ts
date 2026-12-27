@@ -1,0 +1,153 @@
+// A surface open in the browsers of several people on one real Pi Roam server, and what a person sees and does there with its
+// comments. Exo is there with a scripted model.
+import { BACKGROUND_CONTEXT as context, type SessionId } from "@earendil-works/pi-roam/v1";
+import { DESKTOP, targetPath, type TestServer, thingsStore, type Viewport } from "@earendil-works/pi-roam/v1/testing";
+import { SurfaceActs, SurfaceView } from "../../contract.ts";
+import { dataIn, startSession, TOOLS } from "../../demo/estimate.ts";
+import { scriptedModel, wordsOf } from "../../demo/scripted-model.ts";
+import { signedIn } from "../browsers.ts";
+import { opened, type personAt, startServer } from "../support.ts";
+
+type Person = Awaited<ReturnType<typeof personAt>>;
+/** Exo answers a comment that is for it, in its thread, and says nothing else. */
+const FOR_EXO = "Exo, ";
+/** A server, and Exo at work on it with a scripted model. */
+export async function commentedServer() {
+  const model = await scriptedModel(({ messages }) => {
+    const asked = messages.slice(messages.findLastIndex(({ role }) => role !== "user") + 1).map(wordsOf).filter((words) => words.includes(FOR_EXO));
+    const threads = asked.flatMap((words) => (dataIn(words, "surface-act") as { thread?: string } | null)?.thread ?? []);
+    return threads.length === 0 ? { say: "" } : { run: threads.map((thread) => `await tools.${TOOLS}__reply({ thread: "${thread}", text: "Two is better." });`).join("\n") };
+  });
+  const server = await startServer();
+  return {
+    server,
+    /** A session of `who`, its Exo there. */
+    session: (who: Person) => startSession(server, who, model),
+    /** `last`: the server that runs now, after a restart. */
+    close: async (last = server) => {
+      try { await last.close(context); } finally { await model.close(); }
+    },
+  };
+}
+/** Comments of `who`, as another page of theirs sends them. */
+export async function commenter(server: TestServer, session: SessionId, who: Person) {
+  const client = await server.client(who, context);
+  const page = "their page";
+  const { comment } = await client.get(SurfaceActs, { session }, context);
+  const post = async (id: string, text: string, on: Parameters<typeof comment>[0]["on"]) => {
+    await opened(client, session, page);
+    const told = await comment({ cause: id, page, message: `m-${id}`, text, on }, context);
+    if (!told.ok) throw new Error(told.say);
+  };
+  return {
+    /** Its thread is `t-<id>`. */
+    add: (id: string, block: string, text: string) => post(id, text, { block, thread: `t-${id}` }),
+    reply: (id: string, thread: string, text: string) => post(id, text, { thread }),
+  };
+}
+
+const TEXTS = `[...document.querySelectorAll(".thread .msg, .thread .res")].map((one) => one.textContent)`;
+const js = JSON.stringify;
+/** The surface of `session` on the screen of `who`. */
+export async function screenOf(server: TestServer, who: Person, session: SessionId, viewport: Viewport = DESKTOP) {
+  const { name } = who;
+  const origin = `http://127.0.0.1:${String(server.port)}`;
+  const { pi } = await thingsStore(server.host, context);
+  const address = origin + targetPath([pi, session], { kind: "workspace", workspace: session }, { kind: "view", view: SurfaceView });
+  const browser = await signedIn(server, who);
+  // While `losesAnswers` is set nothing the server sends reaches the page. While `held` is a list, the answers to presses and pauses wait there.
+  await browser.call("Page.addScriptToEvaluateOnNewDocument", { source: `{
+    // A frame of Pi Roam's connection: a byte that names its kind, then for a call (3) and for its answer (8) the call's number.
+    const bytes = (data) => new Uint8Array(data.buffer ?? data, data.byteOffset ?? 0, data.byteLength);
+    const numberOf = (data, kind) => { const all = bytes(data); return all[0] === kind ? all.slice(1, all.findIndex((one, at) => at > 0 && one < 128) + 1).join() : undefined; };
+    window.WebSocket = class extends WebSocket {
+      acts = new Set();
+      constructor(...of) {
+        super(...of);
+        this.addEventListener("message", (event) => {
+          const isHeld = window.held !== undefined && this.acts.delete(numberOf(event.data, 8));
+          if (isHeld) window.held.push(() => { this.dispatchEvent(new MessageEvent("message", { data: event.data })); });
+          if (isHeld || window.losesAnswers) event.stopImmediatePropagation();
+        });
+      }
+      send(data) {
+        if (/"cause"|"paused"/.test(new TextDecoder().decode(data))) this.acts.add(numberOf(data, 3));
+        super.send(data);
+      }
+    };
+  }` });
+  /** Waits, but no longer than a person would. */
+  const wait = async (what: string) => {
+    const over = AbortSignal.timeout(20_000);
+    await Promise.race([browser.wait(what), new Promise((_, reject) => { over.addEventListener("abort", () => { reject(new Error(`${name} never saw ${what}`)); }); })]);
+  };
+  const open = async () => {
+    await browser.open(address);
+    await wait(`document.querySelector(".sheet .b .marks button")`);
+  };
+  try {
+    await browser.size(viewport);
+    await open();
+  } catch (error) {
+    console.error(browser.errors);
+    await browser.close();
+    throw error;
+  }
+  const button = (label: string) => `[...document.querySelectorAll(".exo-editor button")].find((one) => (one.getAttribute("aria-label") ?? one.textContent) === ${js(label)})`;
+  const press = async (key: string, code: number, modifiers = 0, text?: string) => {
+    await browser.call("Input.dispatchKeyEvent", { type: "keyDown", key, code: key, windowsVirtualKeyCode: code, modifiers, ...(text === undefined ? {} : { text }) });
+    await browser.call("Input.dispatchKeyEvent", { type: "keyUp", key, code: key, windowsVirtualKeyCode: code, modifiers });
+  };
+  /** Presses the middle of what `find` finds, as a mouse does, out from under the bar at the top or the foot. */
+  const mouse = async (find: string) => {
+    await wait(find);
+    const at = await browser.evaluate<{ x: number; y: number }>(`(() => { const one = ${find}; const middle = () => { const q = one.getBoundingClientRect(); return { x: q.left + q.width / 2, y: q.top + q.height / 2 }; }; one.scrollIntoView({ block: "nearest" }); const { x, y } = middle(); if (!one.contains(document.elementFromPoint(x, y))) one.scrollIntoView({ block: "center" }); return middle(); })()`);
+    for (const type of ["mouseMoved", "mousePressed", "mouseReleased"]) await browser.call("Input.dispatchMouseEvent", { type, ...at, button: type === "mouseMoved" ? "none" : "left", clickCount: type === "mouseMoved" ? 0 : 1 });
+  };
+  const BOX = `document.querySelector(".thread textarea")`;
+  return {
+    browser, wait,
+    /** Presses the button of that name. */
+    click: (label: string) => mouse(button(label)),
+    /** Presses a line once it can be typed in, and is in it. */
+    clickLine: async (ref: string) => {
+      const line = `document.querySelector('.b[data-id="${ref}"] .txt')`;
+      await wait(`${line}?.contentEditable === "plaintext-only"`);
+      await mouse(line);
+      await wait(`document.activeElement === ${line}`);
+    },
+    /** Presses the button that the block `ref` is; its drawing may be in shadow roots. */
+    pressBlock: (ref: string) => mouse(`(() => { const all = (node) => [...(node?.shadowRoot?.children ?? []), ...(node?.children ?? [])].flatMap((one) => [one, ...all(one)]); return all(document.querySelector('.b[data-id="${ref}"]')).find((one) => one.matches("button") && !one.closest(".marks")); })()`),
+    /** From now on the server's answer to a press or a pause stays on its way, until `letAnswers`. What the page follows live still comes. */
+    holdAnswers: () => browser.evaluate("void (window.held = [])"),
+    /** Waits for an answer to be held. */
+    answered: () => wait("window.held.length > 0"),
+    /** Lets what is held through; `again`: later answers are held on. */
+    letAnswers: (again = false) => browser.evaluate(`{ const late = window.held; window.held = ${again ? "[]" : "undefined"}; for (const go of late) go(); }`),
+    clickBox: () => mouse(BOX),
+    has: (label: string) => browser.evaluate<boolean>(`${button(label)} !== undefined`),
+    waitFor: (label: string) => wait(`${button(label)} !== undefined`),
+    type: async (words: string) => { await browser.call("Input.insertText", { text: words }); },
+    enter: () => press("Enter", 13, 0, "\r"),
+    shiftEnter: () => press("Enter", 13, 8, "\r"),
+    escape: () => press("Escape", 27),
+    /** The box: its hint, its words, and whether the cursor is in it. null: no comments are open. */
+    box: () => browser.evaluate<{ hint: string; words: string; focused: boolean } | null>(`(() => { const one = ${BOX}; return one ? { hint: one.placeholder, words: one.value, focused: document.activeElement === one } : null; })()`),
+    boxIs: async (hint: string | null) => { await wait(hint === null ? `!${BOX}` : `${BOX}?.placeholder === ${js(hint)}`); },
+    texts: () => browser.evaluate<readonly string[]>(TEXTS),
+    /** What the open comments show, a line for each message or folded thread. */
+    shows: async (...wanted: string[]) => {
+      await wait(`${js(wanted)}.join("|") === ${TEXTS}.join("|")`);
+    },
+    /** Marks at the end of a block's line: what is drawn there, but for the button that comments. */
+    marks: (ref: string) => browser.evaluate<string>(`[...document.querySelectorAll('.b[data-id="${ref}"] .tail button')].map((one) => [...one.childNodes].map((node) => node.textContent).join(" new ")).join(", ")`),
+    marked: async (ref: string, wanted: string) => { await wait(`[...document.querySelectorAll('.b[data-id="${ref}"] .tail button')].map((one) => [...one.childNodes].map((node) => node.textContent).join(" new ")).join(", ") === ${js(wanted)}`); },
+    /** Where the open comments stand: the element right before them, and the outlined line. */
+    under: () => browser.evaluate<{ after: string | undefined; about: readonly string[] }>(`({ after: document.querySelector(".sheet > div > .thread, .sheet > div > div > .thread")?.closest(".sheet > *").previousElementSibling?.dataset.id, about: [...document.querySelectorAll(".b.about")].map((one) => one.dataset.id) })`),
+    refusal: async (words: string) => { await wait(`document.querySelector(".refused")?.textContent === ${js(words)}`); },
+    top: (ref: string) => browser.evaluate<number>(`document.querySelector('.b[data-id="${ref}"]').getBoundingClientRect().top`),
+    reload: open,
+    errors: () => browser.errors,
+    close: () => browser.close(),
+  };
+}

@@ -2,8 +2,8 @@
 // is in the operations. The words are kept once a run of typing, as the text was before the run, and once for every
 // operation that changes them; nothing is kept for each letter or batch.
 // And the list of the blocks someone removed, from the rows their removal left.
-import {standing} from './live-moves.ts';
-import type {Block, OperationRow, RemovedRow} from './live-document.ts';
+import {actsOf, lastOf, placeBack, standing} from './live-moves.ts';
+import type {Block, OperationRow, RemovedRow, Surface} from './live-document.ts';
 import type {Ref} from '../../../../roam-plugin-exosurface/editor/blocks.ts';
 
 /** Typing goes on as one run while less than this passes between two batches in a text. */
@@ -31,6 +31,8 @@ function wordsAt(since: number, last: (Rewording & {words: string}) | undefined,
 }
 
 interface State {type: string; value: Block['value']; words: Record<string, string>; parent: Ref | null}
+const state = ({type, value, slots, parent}: Pick<Block, 'type' | 'value' | 'slots' | 'parent'>, words: (slot: string) => string): State =>
+  ({type, value, words: Object.fromEntries(slots.map(slot => [slot, words(slot)])), parent});
 /** `before`: null when it was not there yet. `now`: null when it is gone. `moved`: the block itself was, and not back by undo. */
 export interface ChangedState {ref: Ref; before: State | null; now: State | null; moved: boolean}
 /** What is saved of one block's texts, by slot. */
@@ -38,8 +40,6 @@ export type TextRows = (slot: string) => {last: (Rewording & {words: string}) | 
 
 /** The block `ref` at revision `since` and now. `later` is every operation after `since`, the oldest first. */
 export function changedSince(ref: Ref, since: number, block: Block | undefined, later: readonly OperationRow[], texts: TextRows): ChangedState {
-  const state = ({type, value, slots, parent}: Pick<Block, 'type' | 'value' | 'slots' | 'parent'>, words: (slot: string) => string): State =>
-    ({type, value, words: Object.fromEntries(slots.map(slot => [slot, words(slot)])), parent});
   const of = (acts: readonly OperationRow[]) => acts.flatMap(({changed}) => changed.filter(one => one.ref === ref));
   // The first change after `since` has the block as it was until then; one that nothing changed is as now.
   const [first] = of(later), was = first === undefined ? block : first.was;
@@ -73,4 +73,71 @@ export function removedBlocks(rows: readonly RemovedRow[], acts: readonly Operat
     const order = orders.get(revision) ?? [], held = (inside.get(ref) ?? []).sort((one, two) => order.indexOf(one.ref) - order.indexOf(two.ref));
     return {ref, block, words, held: held.map(({ref: its, was}) => ({ref: its, type: was.type, parent: was.parent, words: was.words})), place: {parent, before}, by, when: time, cause};
   });
+}
+
+/** So many acts of Exo's in a row that are of other rounds end the search for one more of those asked for. */
+const PAST = 200;
+/**
+ * For a host that reads a long past from the newest operation back: answers, for each in turn, whether to read on to have
+ * every act of `rounds`, or without them of the latest round and those that share a cause with it.
+ */
+export function readsOn(rounds?: readonly number[]): (act: OperationRow) => boolean {
+  const its = new Set(rounds), missing = new Set(rounds), causes = new Set<string>();
+  let latest: number | undefined, past = 0;
+  return ({author, round, cause}) => {
+    if (author.kind !== 'exo' || round === null) return true;
+    if (rounds === undefined) {
+      latest ??= round;
+      if (round === latest && cause !== null) causes.add(cause);
+      if (round === latest || (cause !== null && causes.has(cause))) its.add(round);
+    }
+    missing.delete(round);
+    past = its.has(round) ? 0 : past + 1;
+    return past < PAST || missing.size > 0;
+  };
+}
+/** Exo's latest round with every round that shares a cause with it, and every operation from the first act of those on, the oldest first. */
+export interface LatestRound {rounds: number[]; acts: readonly OperationRow[]}
+/**
+ * `acts` is every operation, or as many of the newest as `readsOn` asked for, the oldest first. Null when Exo did nothing. The causes are those its
+ * operations name, one by one, since those of one round may differ; one that names none joins no round to another.
+ */
+export function latestRound(acts: readonly OperationRow[]): LatestRound | null {
+  // A recorded version is a row of Exo's too, with no round.
+  const did = acts.filter(({author, round}) => author.kind === 'exo' && round !== null), latest = did.at(-1);
+  if (latest === undefined) return null;
+  const causes = new Set(did.flatMap(({round, cause}) => round === latest.round && cause !== null ? [cause] : []));
+  const rounds = [...new Set(did.flatMap(({round, cause}) => round !== null && (round === latest.round || (cause !== null && causes.has(cause))) ? [round] : []))];
+  const first = did.find(({round}) => round !== null && rounds.includes(round)) ?? latest;
+  return {rounds, acts: acts.filter(({revision}) => revision >= first.revision)};
+}
+/**
+ * What Exo's round did to a block. `before`: as it was before the first act on it, null when the round made it. `after`: as
+ * the last act on it left it, null when the round removed it; `place` is then where it would stand if it were put back now.
+ */
+export interface RoundBlock {ref: Ref; before: State | null; after: State | null; moved: boolean; place: {parent: Ref | null; before: Ref | null} | null}
+const isSame = (one: unknown, two: unknown): boolean => typeof one !== 'object' || one === null || typeof two !== 'object' || two === null ? one === two
+  : Array.isArray(one) === Array.isArray(two) && Object.keys(one).length === Object.keys(two).length && Object.entries(one).every(([key, its]) => Object.hasOwn(two, key) && isSame(its, (two as Record<string, unknown>)[key]));
+/**
+ * The blocks that Exo's latest round changed and that are still its doing: in reading order, then those it removed, each of
+ * them with what went inside it as one. What it changed and put back is not among them, nor what someone put back, took
+ * away or moved since. `removed` answers the row of a block that is gone.
+ */
+export function roundBlocks(surface: Surface, {rounds, acts}: LatestRound, removed: (ref: Ref) => RemovedRow | undefined, texts: (ref: Ref) => TextRows): RoundBlock[] {
+  const counting = standing(acts), its = actsOf(rounds, acts), refs = new Set(its.flatMap(({changed}) => changed.map(({ref}) => ref)));
+  const told = (ref: Ref): RoundBlock[] => {
+    const of = (some: readonly OperationRow[]) => some.flatMap(act => act.changed.flatMap(one => one.ref === ref ? [{...one, act}] : []));
+    const block = surface.blocks.get(ref), did = of(its), [first] = did, last = lastOf(ref, block !== undefined, its, counting);
+    if (first === undefined || last === null || (block === undefined && removed(ref)?.root !== ref)) return [];
+    const later = counting.filter(({revision}) => revision > last.act.revision), since = of(later);
+    const at = (slot: string, revision: number) => { const text = texts(ref)(slot); return wordsAt(revision, text.last, text.earlier); };
+    const {was} = first, left = since.find(one => one.was !== null)?.was ?? block;
+    const before = was === null ? null : state(was, slot => was.words[slot] ?? at(slot, first.act.revision - 1));
+    const after = block === undefined || left === undefined ? null : state(left, slot => did.flatMap(one => one.left?.[slot] ?? []).at(-1) ?? at(slot, last.act.revision));
+    const moved = before !== null && after !== null && did.some(({place}) => place === 'moved') && !since.some(({place}) => place === 'moved');
+    if (!moved && isSame(before && {...before, parent: null}, after && {...after, parent: null})) return [];
+    const place = after === null && last.one.was !== null ? placeBack(surface, last.act, last.one.was, later) : null;
+    return [{ref, before, after, moved, place}];
+  };
+  return [...surface.order.filter(ref => refs.has(ref)), ...[...refs].filter(ref => !surface.blocks.has(ref))].flatMap(told);
 }

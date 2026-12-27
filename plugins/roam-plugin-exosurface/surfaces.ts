@@ -11,7 +11,7 @@ import {
 } from "@earendil-works/pi-roam/v1";
 import { callerOfPrincipal } from "@earendil-works/pi-roam/v1/server";
 import type { Edit, Operation, Refusal, Shown, Surface } from "../roam-page-code/built/live-document.js";
-import type { ChangedState, RemovedBlock } from "../roam-page-code/built/live-before.js";
+import type { ChangedState, RemovedBlock, RoundBlock } from "../roam-page-code/built/live-before.js";
 import { contextOf, type IndexRow, type Match, search, type Section, sectionOf } from "../roam-page-code/built/live-sections.js";
 import { SurfaceDocument, SurfaceWords } from "./document-contract.ts";
 import type { Author } from "./editor/exo-on-surface.ts";
@@ -66,13 +66,20 @@ export interface Surfaces<Rows> {
   search(asked: { readonly session: SessionId; readonly words: string }, may: MayNow, ctx: ServerCtx): Promise<{ ok: true; revision: number; matches: Match[] } | Unread>;
   /** The blocks someone removed that are not back, newest first, read as `read` is: one entry for a block with all that went inside it, `held`. No joined line, closed column or what an undo took away. */
   removed(session: SessionId, may: MayNow, ctx: ServerCtx): Promise<{ ok: true; revision: number; blocks: RemovedBlock[] } | Unread>;
+  /** What Exo's latest round, with every round that shares a cause with it, did that is still its doing, read as `read` is. No `rounds` when Exo did nothing yet. */
+  round(session: SessionId, may: MayNow, ctx: ServerCtx): Promise<{ ok: true; revision: number; rounds: number[]; blocks: RoundBlock[] } | Unread>;
   /**
    * What stood in each of `blocks` at its revision `since` and what stands there now, in that order, read as `read` is.
    * Where someone was typing in a text at `since`, `before` has its words from before they began.
    */
   changed(asked: { readonly session: SessionId; readonly blocks: readonly Since[] }, may: MayNow, ctx: ServerCtx): Promise<{ ok: true; revision: number; blocks: ChangedState[] } | Unread>;
-  /** Records one version of the surface now, or names the one it has, with `alongside` in the same save. The same author and id are taken once. `reads` as in `save`. */
-  finish(asked: Pick<Asked, "session" | "id" | "page"> & Saved, mayEdit: MayNow, ctx: ServerCtx, alongside?: AlongsideFinish<Rows>): Promise<(Taken & { version: string | null }) | SurfaceRefusal>;
+  /** Records one version of the surface now, or names the one this author has at its revision, with `alongside` in the same save. The same author and id are taken once. It waits for no text. */
+  finish(asked: Pick<Asked, "session" | "id" | "page">, mayEdit: MayNow, ctx: ServerCtx, alongside?: AlongsideFinish<Rows>): Promise<(Taken & { version: string | null }) | SurfaceRefusal>;
+  /**
+   * Ends Exo's `round`, however its run ended: records one version of the surface when the round changed it since its last
+   * one, else none, `version` null. Safe to call again. A round that goes on is ended again. A subagent's round is its own.
+   */
+  endRound(asked: { readonly session: SessionId; readonly round: number }, mayEdit: MayNow, ctx: ServerCtx): Promise<(Taken & { version: string | null }) | SurfaceRefusal>;
   /**
    * Saves rows of the caller's own for someone who `may` when the save begins and when it ends: no operation, no revision.
    * `write` may run more than once and only its last run is saved. What it or `reads` throws reaches the caller as it is,
@@ -102,6 +109,7 @@ function pageOf(principal: PiRoamPrincipal | undefined, session: SessionId, page
 /** The first words an edit gives, each with its block. */
 function given(edit: Edit): readonly { readonly ref: string; readonly text: string }[] {
   if (edit.do === "insert") return Object.values(edit.words).map((text) => ({ ref: edit.block.ref, text }));
+  if (edit.do === "text" && edit.old === "") return [{ ref: edit.ref, text: edit.new }];
   if (edit.do === "turn") return Object.values(edit.words ?? {}).map((text) => ({ ref: edit.ref, text }));
   return edit.do === "value" ? (edit.words ?? []).map(({ ref = edit.ref, text }) => ({ ref, text })) : [];
 }
@@ -114,6 +122,8 @@ function planned(session: SessionId, edits: readonly Edit[]): TextWrite[] {
     if (split !== undefined) throw new Misasked(`The words given for the block ${split.ref} hold half a character.`);
     if (edit.do !== "text") continue;
     if (made.has(edit.ref)) throw new Misasked(`The block ${edit.ref} is new in this operation: give it its words there.`);
+    // First words are the document's to give, in `Save.words`: only the save sees whether the text is empty.
+    if (edit.old === "") continue;
     const place = { session, ref: edit.ref, slot: edit.slot ?? "" };
     const text = replaced.get(nameOf(place)) ?? { place, replace: [] };
     text.replace.push({ old: edit.old, new: edit.new });
@@ -245,6 +255,7 @@ export function serveSurfaces<Rows extends Forgetting>(host: ServerHost, rowsOf:
     },
     read: async (session, may, ctx) => reading(may, ctx, () => store.shown(session, ctx)),
     removed: async (session, may, ctx) => reading(may, ctx, () => store.removed(session, ctx)),
+    round: async (session, may, ctx) => reading(may, ctx, () => store.round(session, ctx)),
     changed: async ({ session, blocks }, may, ctx) => reading(may, ctx, () => store.changed(session, blocks, ctx)),
     context: async ({ session, ref }, may, ctx) => {
       const now = await surfaces.read(session, may, ctx);
@@ -262,16 +273,15 @@ export function serveSurfaces<Rows extends Forgetting>(host: ServerHost, rowsOf:
       if (words.trim() === "") return { ok: false, reason: "Say which words to look for." };
       return { ok: true, revision: now.revision, matches: search(now.blocks, words) };
     },
-    finish: async ({ session, id, page, reads }, mayEdit, ctx, alongside) => {
+    finish: async ({ session, id, page }, mayEdit, ctx, alongside) => {
+      const outcome = await answering(session, ctx, (author) =>
+        store.finish(session, { id, author, time: now() }, { mayEdit, page: pageOf(ctx.principal, session, page), alongside: alongside && ((...args) => callers(() => alongside(...args))) }, ctx));
+      return outcome.ok ? { ok: true, revision: outcome.revision, repeated: outcome.repeated, version: outcome.version } : outcome;
+    },
+    endRound: async ({ session, round }, mayEdit, ctx) => {
       const outcome = await answering(session, ctx, async (author) => {
-        const from = pageOf(ctx.principal, session, page);
-        const named = await namedBy({ session, ...(reads && { reads }) }, ctx);
-        return untilTaken(TRIES, async ({ places }) => {
-          const done = { id, author, time: now() };
-          const { outcome: foreseen, asks } = await store.foreseeFinish(session, done, ctx);
-          if (!foreseen.ok || foreseen.save === null) return foreseen;
-          return together({ asked: [...asks, ...named, ...places] }, ctx, (texts) => store.finish(session, done, texts, { mayEdit, page: from, alongside: alongside && ((...args) => callers(() => alongside(...args))) }, ctx));
-        });
+        if (author.kind !== "exo") throw new Misasked("Only Exo ends a round of its own.");
+        return store.endRound(session, { round, author, time: now() }, mayEdit, ctx);
       });
       return outcome.ok ? { ok: true, revision: outcome.revision, repeated: outcome.repeated, version: outcome.version } : outcome;
     },
@@ -305,6 +315,7 @@ export function serveSurfaces<Rows extends Forgetting>(host: ServerHost, rowsOf:
         ),
         operate: ({ edits, ...rest }, ctx) => surfaces.operate({ ...rest, session, edits: edits as Edit[] }, () => mayEdit.value, ctx),
         finish: (asked, ctx) => surfaces.finish({ ...asked, session }, () => mayEdit.value, ctx),
+        endRound: ({ round }, ctx) => surfaces.endRound({ session, round }, () => mayEdit.value, ctx),
         version: async ({ id }, ctx) => {
           const held = await holding(ctx);
           return (await store.version(session, id, ctx).finally(() => { held.release(); })) as never;
@@ -312,6 +323,7 @@ export function serveSurfaces<Rows extends Forgetting>(host: ServerHost, rowsOf:
         // Whoever holds this object was let in to read, and is put out at a real no: silence takes nothing from them.
         read: (ctx) => surfaces.read(session, () => "yes", ctx),
         removed: (ctx) => surfaces.removed(session, () => "yes", ctx),
+        round: (ctx) => surfaces.round(session, () => "yes", ctx),
         changes: ({ since }, ctx) => reading(() => "yes", ctx, () => store.changes(session, since, ctx)),
       };
     },

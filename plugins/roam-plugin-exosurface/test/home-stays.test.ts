@@ -1,18 +1,19 @@
-// roam-home#acceptance-home-stays, all but its saved work: nobody deletes or archives a person's Home, or the place it is in.
+// roam-home#acceptance-home-stays: nobody deletes or archives a person's Home, or the place it is in, and its work stays.
 // Through Pi Roam's own calls on its offline test server with the plugin installed, as its own screens and tools make them.
 import assert from "node:assert/strict";
 import { chmod, mkdtemp, readFile, realpath, rm, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, sep } from "node:path";
 import { after, before, it } from "node:test";
-import { BACKGROUND_CONTEXT as context, type PiRoamPrincipal, type Reference, type SessionId, sleep, until, uuidv7, withTicks, type WorkspaceId } from "@earendil-works/pi-roam/v1";
+import { BACKGROUND_CONTEXT as context, type PiRoamPrincipal, type Reference, type SessionId, sessionOf, sleep, until, uuidv7, withTicks, type WorkspaceId } from "@earendil-works/pi-roam/v1";
 import { owner, type PagePerson, person, type TestServer, thingsStore, within } from "@earendil-works/pi-roam/v1/testing";
 import { MyHome } from "../home/contract.ts";
 import { HomeKeeperKind, HomesStayKind } from "../home/stays/contract.ts";
 import { PlaceStore } from "../home/store.ts";
 import { putEntry } from "../home/stays/pi-json.ts";
 import { startServer } from "./start-server.ts";
-import { agentWithAdmin, archive, childrenOf, type ClientCtx, copyStoppingBefore, inside, livesIn, lockIs, makeSession, moving, remove, startRoam, thingOf } from "./support/roam-window.ts";
+import { agentWithAdmin, archive, childrenOf, type ClientCtx, copyStoppingBefore, inside, ITS_LINES, livesIn, lockIs, makeSession, moving, putItinerary, remove, startRoam, thingOf } from "./support/roam-window.ts";
+import { clientOf, exoOf } from "./support.ts";
 
 /** What Pi Roam answers a removal or an archive that our lock refuses. */
 const KEPT = /is kept while .* is locked by pi/u;
@@ -31,6 +32,8 @@ for (const who of ["the person", "an owner of the Pi", "an agent with Admin"] as
     const mia = await adminIn(server, "Mia");
     const { place, home } = await keptHomeOf(server, mia);
     const caller = who === "the person" ? mia : who === "an owner of the Pi" ? await owner(server, context) : await agentWithAdmin(server, mia, place);
+    await putItinerary(server, sessionOf(home));
+    const written = await workOn(home);
     const spare = await makeSession(await thingsStore(server.host, context), place, "Plan", mia);
 
     await assert.rejects(remove(server, caller, place, home), KEPT, "deletes Home");
@@ -40,6 +43,7 @@ for (const who of ["the person", "an owner of the Pi", "an agent with Admin"] as
     await remove(server, caller, place, workspaceOf(spare)); // it is Home that stays, not that they may not
 
     assert.deepEqual(await homeOf(server, mia), { place, home }, "the same Home opens");
+    assert.deepEqual(await workOn(home), written, "with its saved work");
     assert.deepEqual(server.errors, []);
   });
 }
@@ -261,6 +265,18 @@ async function keptHomeOf(on: TestServer, who: PagePerson): Promise<{ readonly p
   const opened = await homeOf(on, who);
   await thingOf(on, who, HomeKeeperKind, opened.home);
   return opened;
+}
+
+/** Every block saved on `home`, with its words and values. */
+async function workOn(home: WorkspaceId) {
+  const exo = await clientOf(server, exoOf(sessionOf(home)), sessionOf(home));
+  try {
+    const { blocks } = await exo.read();
+    assert.equal(blocks.length, ITS_LINES.length);
+    return blocks;
+  } finally {
+    exo.release();
+  }
 }
 
 /** The Home recorded for `who`, read with nobody opening Exo. */

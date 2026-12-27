@@ -1,0 +1,100 @@
+/* The page's look (its colors and its buttons: button.css), and its blocks as `surface-drawing.tsx` draws them. Everything holds inside `.exo-editor` alone, so
+   the host's own screen keeps its look; `.sheet` is the column the blocks stand in. */
+@scope (.exo-editor){
+*{box-sizing:border-box}
+[hidden]{display:none!important}
+:scope{background:var(--bg);color:var(--fg);font:16px/1.5 system-ui,sans-serif;user-select:text;-webkit-user-select:text}
+button.main{background:var(--pi);border-color:var(--pi);color:var(--on);font-weight:600}
+.vh{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
+.status{position:sticky;bottom:0;z-index:5;background:var(--bg);border-top:1px solid var(--line);padding:8px 20px;display:flex;flex-direction:column;gap:8px;max-height:40vh;overflow:auto;font-size:13px;color:var(--dim)}
+/* Pi Roam keeps an edge below the page: no line of the surface shows in it under this one. */
+.foot .status{position:relative;pointer-events:auto;box-shadow:0 20px var(--bg)}
+.refused{display:flex;gap:6px 12px;align-items:center;flex-wrap:wrap}
+.said{flex:1 1 280px;min-width:0;white-space:pre-wrap;overflow-wrap:anywhere;color:var(--fg)}
+.sheet{max-width:900px;min-height:80vh;margin:auto;padding:28px 24px 30vh 40px;cursor:text}
+.b{position:relative;border-radius:5px;padding:2px 4px;cursor:auto}
+.b{transition:box-shadow .9s}
+.ln{display:flex;align-items:flex-start;gap:8px;min-width:0}
+.txt{flex:1 1 auto;min-width:20px;min-height:1.5em;outline:none;white-space:pre-wrap;overflow-wrap:anywhere}
+.txt:empty::before{content:attr(data-ph);color:var(--dim);opacity:.75;pointer-events:none}
+.b[data-type=text] .txt:empty:not(:focus)::before,.b[data-type=bullet] .txt:empty:not(:focus)::before{content:""}
+.b.blank .txt:empty::before{content:none}
+/* Not without height: the browser would leave the cursor before the letter it puts there. */
+.b.unseen{position:absolute;opacity:0;pointer-events:none}
+.slash{position:fixed;inset:auto;margin:0;width:230px;max-height:330px;overflow:auto;padding:5px;color:var(--fg);background:var(--bg);border:1px solid var(--line);border-radius:9px;box-shadow:0 8px 28px #0004;font-size:14px}
+.slash [role=option]{padding:6px 9px;border-radius:7px;cursor:pointer}
+.slash [aria-selected=true]{background:var(--soft)}
+.b[data-type=h1]{font-size:30px;font-weight:700;line-height:1.25;margin-bottom:6px}
+.b[data-type=h2]{font-size:20px;font-weight:650;line-height:1.35;margin-top:14px}
+.b[data-type=callout] .ln{background:var(--soft);border-radius:8px;padding:10px 12px}
+.ln .exo-callout-title{flex:0 0 100%;min-height:0;padding:0;overflow:visible;overflow-wrap:anywhere}
+.ln:has(>.exo-callout-title:not([hidden])){flex-wrap:wrap;gap:0 8px}
+.exo-callout-title:not([hidden])~.txt{flex-basis:0}
+.b[data-type=divider] .ln{padding:10px 0}
+.b[data-type=divider] .rule{flex:1;border-top:1px solid var(--line)}
+.dotb{flex:none;width:14px;text-align:center}
+.ck{flex:none;width:17px;height:17px;margin:4px 0 0;accent-color:var(--you)}
+.done .txt{text-decoration:line-through;color:var(--dim)}
+.when,.val{font:inherit;color:var(--dim);background:none;border:0;padding:0;flex:none;border-radius:4px;font-variant-numeric:tabular-nums}
+.when{width:52px}
+.val{width:auto;field-sizing:content;min-width:62px;max-width:130px;text-align:right;color:var(--fg)}
+.when:focus,.val:focus{background:var(--soft);outline:none}
+.b[data-type=amount] .txt{flex:0 0 32%}
+.track{flex:1;min-width:16px;padding-top:5px}
+.track i{display:block;height:14px;border-radius:4px;background:var(--you);min-width:2px}
+.tail{display:flex;gap:4px;flex:none;align-items:center;font-size:13px;font-weight:400}
+.tail button{padding:0 7px;line-height:22px}
+.pin{color:var(--dim);font-size:12px;line-height:24px}
+.tail .pri{border:0;border-radius:11px;font-size:12px;font-weight:600;padding:0 9px;color:var(--c);background:color-mix(in srgb,var(--c) 16%,transparent)}
+.pri.high{--c:#c22f2f}
+.pri.medium{--c:#8f5a00}
+.pri.low{--c:var(--dim)}
+@media (prefers-color-scheme:dark){.pri.high{--c:#ff8f8f}.pri.medium{--c:#f0bd5a}}
+.viz{padding:6px 0 10px;cursor:auto;font-size:14px;line-height:1.4;font-weight:400}
+.b[data-type=view]{margin:10px 0}
+.b[data-type=view]>.ln>.txt{font-size:18px;font-weight:650}
+.viz .exo-canvas{padding:0;overflow:visible}
+.viz .stack{display:grid;gap:8px}
+.viz .panes{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(230px,100%),1fr));gap:14px}
+.viz .pane{border:1px solid var(--line);border-radius:12px;padding:12px;display:flex;flex-direction:column;gap:9px;min-width:0;background:var(--bg)}
+.viz h4{margin:0;font-size:14px;font-weight:650}
+.viz .note{color:var(--dim);font-size:13px}
+.viz .read{display:flex;gap:8px;align-items:baseline;white-space:pre-wrap;overflow-wrap:anywhere}
+/* A slider is set nowhere yet: on a line of its own it stands inert, inside a drawing only its words and value do. */
+.viz .a2ui-slider-container:not([inert] *){margin:0}
+.viz .a2ui-slider-header:not([inert] *){font-weight:400}
+.viz .a2ui-slider:not([inert] *){display:none}
+.viz .sk{display:grid;gap:8px;background:var(--soft);border-radius:9px;padding:12px}
+.viz .ln1{height:9px;border-radius:5px;background:color-mix(in srgb,var(--dim) 45%,transparent);position:relative}
+.viz .ln1.head{height:14px;background:color-mix(in srgb,var(--fg) 60%,transparent)}
+.viz .ln1.off{opacity:.35}
+.viz .ln1.cur{background:color-mix(in srgb,var(--you) 60%,transparent)}
+.viz .ln1.cur::after{content:"";position:absolute;right:-6px;top:-5px;width:2px;height:19px;background:var(--you)}
+.viz .put{border:2px dashed var(--pi);border-radius:8px;padding:5px 9px;color:var(--pi);font-weight:650;font-size:13px}
+.viz .put.in{margin-left:18px}
+.viz .put.ask{border-color:var(--you);color:var(--you)}
+.viz .fold1{display:flex;gap:8px;align-items:center;color:var(--dim);font-size:12px}
+.viz .fold1::before,.viz .fold1::after{content:"";flex:1;border-top:1.5px solid var(--dim);opacity:.6}
+.viz .lanes{display:grid;gap:14px}
+.viz .lane{display:grid;gap:7px}
+.viz .steps{display:flex;flex-wrap:wrap;gap:8px 4px;align-items:stretch}
+.viz .step{flex:1 1 130px;max-width:230px;border:1.5px solid var(--line);border-radius:10px;padding:9px 11px;display:grid;align-content:center}
+.viz .arr{align-self:center;color:var(--dim);font-size:18px;padding:0 2px}
+.viz .good{border-color:var(--ok);background:color-mix(in srgb,var(--ok) 13%,transparent)}
+.viz .bad{border-color:var(--no);background:color-mix(in srgb,var(--no) 13%,transparent)}
+.viz .step.pi{border-color:var(--pi);background:var(--pass)}
+.viz .pane.sel{border:2px solid var(--pi);padding:11px}
+.viz .pane.unsel{opacity:.55}
+.viz .pick{margin-top:auto;align-self:start}
+.viz .bar1{display:grid;grid-template-columns:minmax(70px,130px) 1fr auto;gap:10px;align-items:center;margin:6px 0}
+.viz .bar1 i{display:block;height:16px;border-radius:5px;background:var(--you)}
+.viz .bar1 i.pi{background:var(--pi)}
+.viz .scroll{overflow-x:auto}
+.viz table{border-collapse:collapse;width:100%}
+.viz th,.viz td{text-align:left;vertical-align:top;padding:6px 10px;border-bottom:1px solid var(--line)}
+.viz th{color:var(--dim);font-weight:500;font-size:13px}
+.cols{display:flex;gap:44px;align-items:stretch;padding-left:0}
+.col{flex:1 1 0;min-width:0;padding-bottom:12px;cursor:text}
+@media (max-width:640px){.cols{display:block}.sheet{padding-left:32px;padding-right:12px}}
+.dim{color:var(--dim);font-size:13px}
+}

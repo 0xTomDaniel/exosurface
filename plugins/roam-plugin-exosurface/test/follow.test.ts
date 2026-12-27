@@ -11,7 +11,8 @@ type Client = Awaited<ReturnType<typeof clientOf>>;
 const line = (ref: string, words: string, before: string | null = null) => insert(ref, plain, { "": words }, null, before);
 
 void it("rule: a page that follows only with live and changes, asleep for part of a random run, ends as a fresh read, and its words are the texts' own", async () => {
-  const seed = Math.floor(Math.random() * 2 ** 31);
+  // Another seed by hand: SEED=n.
+  const seed = Number(process.env["SEED"] ?? 1);
   console.log(`seed ${String(seed)}`);
   let state = seed;
   const upTo = (end: number) => {
@@ -25,19 +26,21 @@ void it("rule: a page that follows only with live and changes, asleep for part o
     const clients = async () => [await clientOf(server, ann, surface), await clientOf(server, bob, surface), await clientOf(server, exoOf(surface), surface)] as const;
     let [mine, theirs, exo] = await clients();
     assert.ok((await mine.act(...Array.from({ length: 40 }, (_, n) => line(`l${String(n)}`, `line ${String(n)}`)))).ok);
-    let [awake, dozing, asleep] = [new Page(theirs, "l0", "l1"), new Page(theirs, "l0"), new Page(theirs)];
+    let [awake, dozing, asleep] = [new Page(theirs, ["l0", "l1"]), new Page(theirs, ["l0"]), new Page(theirs, [])];
     let undone = 0;
     const [refs, taken] = [new Set<string>(), new Map<string, number>()];
     for (let turn = 0; turn < 180; turn++) {
       if (turn === 90) {
         server = await server.restart(context);
         [mine, theirs, exo] = await clients();
-        [awake, dozing, asleep] = [awake, dozing, asleep].map((page) => Object.assign(new Page(theirs, ...page.open), { revision: page.revision, order: page.order, blocks: page.blocks, spared: page.spared })) as [Page, Page, Page];
+        const { spared } = awake;
+        [awake, dozing, asleep] = [awake, dozing, asleep].map((page) => new Page(theirs, page.open, page.copy)) as [Page, Page, Page];
+        awake.spared = spared;
       }
       const { blocks } = await mine.read();
       const near = upTo(2) === 0 ? 3 : blocks.length;
       const [block, other] = [blocks[upTo(near)], blocks[upTo(blocks.length)]];
-      assert.ok(block !== undefined && other !== undefined);
+      assert.ok(block !== undefined && other !== undefined, `seed ${String(seed)}`);
       const who = [mine, theirs, exo][upTo(3)] ?? mine;
       const [what, id, ref] = [upTo(16), String(turn), block.ref];
       for (const { ref: one } of blocks) refs.add(one);
@@ -60,11 +63,11 @@ void it("rule: a page that follows only with live and changes, asleep for part o
     const fresh = await mine.read();
     const texts = await Promise.all(fresh.blocks.map(async ({ ref }) => (await mine.text(ref)).words()));
     assert.deepEqual(fresh.blocks.map(({ words }) => words[""]), texts, `seed ${String(seed)}`);
-    for (const page of [awake, dozing, asleep]) {
+    for (const page of [awake, dozing.close("l0"), asleep]) {
       await page.wake(fresh.revision);
-      assert.deepEqual([page.revision, await page.shown()], [fresh.revision, fresh.blocks.map(({ ref, type, value, words }) => ({ ref, type, value, words }))], `seed ${String(seed)}`);
+      assert.deepEqual([page.copy.revision, await page.shown()], [fresh.revision, fresh.blocks.map(({ ref, type, value, words }) => ({ ref, type, value, words }))], `seed ${String(seed)}`);
     }
-    assert.ok(awake.spared > 0, "a line it has open needs no fetch");
+    assert.ok(awake.spared > 0, `seed ${String(seed)}: a line it has open needs no fetch`);
     console.log(`${String(awake.spared)} looks fetched nothing, ${String(undone)} undos taken, ${JSON.stringify([...taken])}`);
   } finally {
     await server.close(context);

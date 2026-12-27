@@ -12,7 +12,9 @@ import {
   eq,
   evolveTable,
   forbidden,
+  gte,
   int,
+  invalid,
   isChordError,
   type JobDefinition,
   type JobHandle,
@@ -35,11 +37,12 @@ import {
   until,
   uuidv7,
 } from "@earendil-works/pi-roam/v1";
-import { ServerRuntime } from "@earendil-works/pi-roam/v1/server";
+import { ServerRuntime, Things } from "@earendil-works/pi-roam/v1/server";
 import { SessionControl } from "@earendil-works/pi-roam/v1/sessions";
 import { mayLive } from "./access.ts";
 import { ActEntry, type OpenAct, type Over } from "./contract.ts";
 import type { CauseId, CauseState } from "./editor/exo-on-surface.ts";
+import { firstWords } from "./naming/first-words.ts";
 import { surfacesPlugin } from "./plugin.ts";
 import type { ServerHost } from "./server-host.ts";
 
@@ -96,7 +99,10 @@ export type Reported = Static<typeof Reported>;
 /** What the plugin's other objects read live: the acts the report has, in the order they were kept. */
 export const ACTS = { acts: queries(Reported, { listed: obj({ session: SessionId }) }) };
 
-export const Dispatch = obj({ ...members, ...became });
+/** The person's bare words, of a request or a comment. */
+const said = opt(str());
+
+export const Dispatch = obj({ ...members, ...became, said });
 export type Dispatch = Static<typeof Dispatch>;
 
 export const DispatchesV1 = surfacesPlugin.table("dispatches", {
@@ -105,8 +111,8 @@ export const DispatchesV1 = surfacesPlugin.table("dispatches", {
   key: ["session", "cause"],
   indexes: { by_place: ["session", "place"], by_waiting: ["session", "waiting", "place"] },
 });
-/** One row per act of a session. An act kept before version 2 is in the report from its next step on. */
-const Dispatches = evolveTable(DispatchesV1, (table) =>
+/** An act kept before this version is in the report from its next step on. */
+export const DispatchesV2 = evolveTable(DispatchesV1, (table) =>
   table
     .add("begun", bool({ default: false }))
     .add("changed", bool({ default: false }))
@@ -114,6 +120,8 @@ const Dispatches = evolveTable(DispatchesV1, (table) =>
     .add("end", became.end)
     .add("listed", bool({ default: false }))
     .index("by_listed", ["session", "listed", "place", "cause"]));
+/** One row per act of a session. */
+const Dispatches = evolveTable(DispatchesV2, (table) => table.add("said", said));
 
 const FAILED: ReadonlySet<End> = new Set<Failed>(["broke", "undelivered", "noAccess", "notStarted"]);
 export const isFailed = (end: End | undefined): end is Failed => end !== undefined && FAILED.has(end);
@@ -127,6 +135,14 @@ const Sending = surfacesPlugin.job("sending", {
   version: 1,
   args: obj({ session: SessionId }),
   result: obj({}),
+  persist: { resume: "rerun" },
+});
+
+/** One run per session while Exo works on its acts (`watch`), after a stop of the server too. `looked`: when it last asked. */
+const Watching = surfacesPlugin.job("watching", {
+  version: 1,
+  args: obj({ session: SessionId }),
+  result: obj({ looked: EpochMs }),
   persist: { resume: "rerun" },
 });
 
@@ -145,7 +161,7 @@ export function serveDispatch(host: ServerHost): void {
 }
 
 type Act = Pick<Dispatch, "session" | "cause" | "kind" | "person" | "name">;
-type Asked = Pick<Dispatch, "ref" | "thread" | "text">;
+type Asked = Pick<Dispatch, "ref" | "thread" | "text" | "said">;
 
 /** What a run gets of its call: all it uses. */
 type RunCtx = Context & Pick<Ctx, "get">;
@@ -182,16 +198,47 @@ export function dispatchesOf(self: RowStore) {
     for (const row of await listed(tx, session)) if (row.endedAt !== undefined && !isFailed(row.end) && places.has(placeOf(row))) unlist(tx, row);
     for (const act of acts) tx.update(rows, { session, cause: act.cause }, { end: howOf(act), endedAt, listed: true });
   };
+  /** The accepted acts that have no end yet, in the order Exo gets them. */
+  const accepted = async (tx: Tx, session: SessionId): Promise<Dispatch[]> =>
+    (await listed(tx, session)).filter(({ acceptedAt, endedAt }) => acceptedAt !== undefined && endedAt === undefined);
+  const watching = self.job(Watching, {
+    run: ({ session }, ctx) => watch(runtime.value, session, {
+      first: () => self.tx(async (tx) => (await accepted(tx, session))[0]?.cause, ctx),
+      broke: () => self.tx(async (tx) => {
+        const open = await accepted(tx, session);
+        const begun = open.filter((act) => act.begun);
+        // A worker that died before it told what it began was at the first.
+        await end(tx, session, begun.length > 0 ? begun : open.slice(0, 1), () => "broke");
+      }, ctx),
+      next: () => self.tx(async (tx) => (await accepted(tx, session)).find(({ begun }) => !begun)?.cause, ctx),
+    }, ctx),
+    // An act accepted after the run's last look joined this run.
+    finish: async (ended, tx) => {
+      if (ended.kind !== "done") return;
+      const { args } = ended;
+      const later = query(Dispatches).where((row) => and(eq(row.session, args.session), gte(row.acceptedAt, ended.result.looked)));
+      if ((await tx.page(rows, later, 1)).items.length > 0) tx.start(watching, args, { key: args.session });
+    },
+  });
+  /** Whether the last turn before `row` broke: when its worker died at every start, Pi Roam takes that turn up again with the next input. */
+  const isBehindBroken = async (tx: Tx, { session, place }: Dispatch): Promise<boolean> => {
+    const before = query(Dispatches).where((row) => eq(row.session, session)).orderBy((row) => row.place, "desc");
+    for await (const row of tx.rows(rows, before))
+      if (row.place < place && row.acceptedAt !== undefined && (row.begun || row.endedAt !== undefined)) return row.end === "broke";
+    return false;
+  };
   const sending = self.job(Sending, {
     run: async ({ session }, ctx) => {
       for (;;) {
         const row = await self.tx((tx) => firstWaiting(tx, session), ctx);
         if (!row) return {};
-        const passed = await passOn(runtime.value, row, ctx);
+        const passed = await passOn(runtime.value, row, await self.tx((tx) => isBehindBroken(tx, row), ctx), ctx);
+        if (passed.dropped === undefined) await firstWords(row, ctx);
         await self.tx(async (tx) => {
           tx.update(rows, { session, cause: row.cause }, { waiting: false, ...passed });
           const { dropped } = passed;
           if (dropped !== undefined) await end(tx, session, [row], () => dropped);
+          else tx.start(watching, { session }, { key: session });
         }, ctx);
       }
     },
@@ -242,6 +289,10 @@ export function dispatchesOf(self: RowStore) {
       const look = Math.max(0, ...acts.filter(({ kind }) => kind === "edit").map(({ place }) => place));
       for (const row of before) if (isCleared(row) && row.kind === "edit" && row.place < look) unlist(tx, row);
       for (const { cause } of acts) tx.update(rows, { session, cause }, { begun: true, listed: true });
+    },
+    /** Refuses what Exo does for an act that is over, in the save that would keep it: a turn whose worker died at every start may be taken up again after its act was told as failed and tried again. */
+    stillOn: async (tx: Tx, session: SessionId, cause: CauseId): Promise<void> => {
+      if ((await tx.get(rows, { session, cause }))?.endedAt !== undefined) throw invalid("args", "Nothing was changed: this turn is over. End it now, without any words.");
     },
     /** Exo changed the surface for this act, in the transaction that keeps the change. */
     drew: (tx: Tx, session: SessionId, cause: CauseId): void => {
@@ -310,11 +361,13 @@ const BREAKS = 5;
 
 /** Has Pi Roam accept the row, however often a reply is lost or the session cannot be reached, or says why it never will. */
 async function passOn(
-  runtime: Pick<ServerRuntime, "host">,
+  runtime: Pick<ServerRuntime, "host" | "runner">,
   row: Dispatch,
+  isBehindBroken: boolean,
   ctx: RunCtx,
 ): Promise<Pick<Dispatch, "acceptedAt" | "dropped">> {
   let breaks = 0;
+  let mayBeLeft = isBehindBroken;
   for (let wait = 1_000; ; wait = Math.min(wait * 2, LONGEST_WAIT)) {
     try {
       const right = await ctx.get(Right, { session: row.session, person: row.person });
@@ -323,6 +376,8 @@ async function passOn(
         right.release();
       });
       if (given === "no") return { dropped: "noAccess" };
+      if (mayBeLeft) await stopLeft(runtime, row.session, ctx);
+      mayBeLeft = false; // Once: from here on the turn under way may be this act's own.
       await start(runtime, row, ctx);
       return { acceptedAt: epochNow() };
     } catch (error) {
@@ -350,4 +405,90 @@ async function start(
     const author = kind === "edit" ? ({ kind: "plugin", plugin: surfacesPlugin.name, name: "Exosurface" } as const) : ({ kind: "person", person, name } as const);
     await control.send({ text, author, entry, requestId: cause, whenBusy: "followUp" }, root);
   }, context);
+}
+
+/** Stops the turn a dead worker left, before Pi Roam goes on with it. With a worker that lives, what is under way is someone's. */
+async function stopLeft({ host, runner }: Pick<ServerRuntime, "host" | "runner">, session: SessionId, ctx: Context): Promise<void> {
+  await host.root(async (root) => {
+    if ((await runner(root))?.state()[session]?.status !== "running") await (await root.get(SessionControl, { session })).stop({}, root);
+  }, ctx);
+}
+
+/** How often one turn's worker is started again. The last start stops the turn. */
+const STARTS = 3;
+/** Pi Roam keeps a dead worker "failed" for 1 s at least before it starts another: no death falls between two looks. */
+const LOOK_EVERY = 250;
+const ASK_EVERY = 1_000;
+/** Pi Roam starts the acts behind a stopped turn only with another input. */
+const GO_ON = "The turn before this one broke and is over. Answer only what is new here.";
+
+/** What `watch` needs of the rows. */
+interface Acts {
+  /** The first accepted act without an end: one of the turn under way, another once that turn ended. */
+  first(): Promise<CauseId | undefined>;
+  /** The acts of the turn under way failed. */
+  broke(): Promise<void>;
+  /** The first accepted act that Exo has not begun. */
+  next(): Promise<CauseId | undefined>;
+}
+
+/**
+ * Holds the session's worker until Exo has nothing under way. Pi Roam starts a held worker again when it dies, and the turn
+ * goes on; one that nobody holds stays dead, its turn "working" for good. A worker that dies at every start is not tried for
+ * ever: its turn's acts are told as failed, the last start stops the turn, and Exo goes on with the acts behind it. When that
+ * start dies too, the session is let go, and the next act stops the turn first (`stopLeft`).
+ * A session that is archived or deleted is let go at once: taken back, its turn goes on with its next worker.
+ * A call that waits for a person's yes counts as work, so its worker stays up. The count begins anew with each turn, and after
+ * a stop of the server. One that dies before Pi Roam accepted the act is not counted: `passOn` is still at it.
+ */
+function watch({ host, runner }: Pick<ServerRuntime, "host" | "runner">, session: SessionId, acts: Acts, ctx: Context): Promise<{ looked: EpochMs }> {
+  return host.root(async (root) => {
+    const things = await root.get(Things, {});
+    const hold = () => root.get(SessionControl, { session });
+    let control: Awaited<ReturnType<typeof hold>> | undefined;
+    let died = 0;
+    let diedAt: CauseId | undefined;
+    let atRest: EpochMs | undefined;
+    const ask = async () => {
+      const looked = epochNow();
+      control ??= await hold();
+      if (died === STARTS) {
+        await control.stop({}, root); // Answered once nothing is under way.
+        const next = await acts.next();
+        if (next !== undefined) {
+          const author = { kind: "plugin", plugin: surfacesPlugin.name, name: "Exosurface" } as const;
+          await control.send({ text: GO_ON, author, requestId: `go on: ${next}`, whenBusy: "followUp" }, root);
+          died = 0;
+          return;
+        }
+      } else if ((await control.answer({}, root)).state !== "idle") {
+        await sleep(ASK_EVERY, root);
+        return;
+      }
+      atRest = looked;
+    };
+    let asking = false;
+    let wasDead = false;
+    for (;;) {
+      const isDead = (await runner(root))?.state()[session]?.status === "failed";
+      if (isDead && !wasDead) {
+        const act = died < STARTS ? await acts.first() : diedAt; // From the last start on, its acts have their end.
+        died = act === diedAt ? died + 1 : 1;
+        diedAt = act;
+        if (died === STARTS) await acts.broke();
+      }
+      wasDead = isDead;
+      if (atRest !== undefined) return { looked: atRest };
+      if (died > STARTS) return { looked: epochNow() };
+      // Pi Roam refuses a held session that is archived and starts its worker anew each time; to a deleted one it answers nothing.
+      const [place] = await things.archivedOf({ workspaces: [session] }, root);
+      if (place === undefined || place.archived) return { looked: epochNow() };
+      if (!isDead && !asking) {
+        asking = true;
+        // A question waits for a worker that lives, over any that die meanwhile, so the looks go on beside it.
+        void ask().catch(() => undefined).finally(() => { asking = false; }); // Refused: it is asked again.
+      }
+      await sleep(LOOK_EVERY, root);
+    }
+  }, ctx);
 }

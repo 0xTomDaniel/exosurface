@@ -1,0 +1,8 @@
+/* The colors of a surface and the look of its buttons, for the page and for a button beside it (`exo-button`). Before page.css, which
+   builds on both. */
+@scope (.exo-editor,.exo-button){
+:scope{--bg:#fff;--fg:#1c1c1e;--dim:#63636b;--line:#dcdce1;--soft:#f3f3f5;--you:#1f6feb;--pi:#7a45d6;--pass:#f7f2ff;--on:#fff;--sh:#0000004d;--ok:#1a7f42;--no:#c22f2f}
+@media (prefers-color-scheme:dark){:scope{--bg:#161618;--fg:#ececf0;--dim:#a5a5af;--line:#36363c;--soft:#232327;--you:#6ca8ff;--pi:#bd93ff;--pass:#211b2c;--on:#111;--sh:#000000d9;--ok:#5fc983;--no:#ff8f8f}}
+button,:where(button:scope){font:inherit;font-size:13px;color:var(--fg);background:var(--soft);border:1px solid var(--line);border-radius:7px;padding:3px 9px;cursor:pointer}
+:focus-visible,button:scope:focus-visible{outline:2px solid var(--you);outline-offset:1px}
+}

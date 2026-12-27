@@ -33,7 +33,7 @@ export function gateFixture(registry: object = { version: 1, integrity: {} }): F
   copyFileSync(join(repoRoot, 'scripts/source-inventory.py'), join(root, 'scripts/source-inventory.py'));
   write('scripts/source-inventory.json', `${JSON.stringify(registry)}\n`);
   for (const tree of ['plugins/bb-plugin-exo-spike', 'spikes/a2a-pi', 'spikes/ag-ui-pi']) mkdirSync(join(root, tree), { recursive: true });
-  write('tsconfig.json', `${JSON.stringify({ compilerOptions: { strict: true, noEmit: true, types: [], lib: ['es2022'], target: 'es2022', module: 'nodenext', moduleResolution: 'nodenext' }, include: ['src/**/*.ts'] })}\n`);
+  write('tsconfig.json', `${JSON.stringify({ compilerOptions: { strict: true, noEmit: true, skipLibCheck: true, types: [], lib: ['es2022'], target: 'es2022', module: 'nodenext', moduleResolution: 'nodenext' }, include: ['src/**/*.ts'] })}\n`);
   return { root, write, remove: () => { rmSync(root, { recursive: true, force: true }); } };
 }
 
