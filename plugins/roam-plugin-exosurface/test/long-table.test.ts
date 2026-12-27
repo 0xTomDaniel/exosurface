@@ -30,7 +30,8 @@ void it("takes a table, a cell, steps and names of any size from Exo in one chan
     const exo = async () => (await server.client(exoOf(session), context)).get(SurfaceActs, { session }, context);
     assert.deepEqual(await (await exo()).insert({ id: "long", round: 1, asked: { revision: 0, blocks: BLOCKS } as never }, context), { revision: 1 });
     server = await server.restart(context);
-    assert.deepEqual(await (await exo()).read(context), { revision: 1, blocks: BLOCKS });
+    const { revision, section } = await (await exo()).read({}, context);
+    assert.deepEqual([revision, section.blocks], [1, BLOCKS]);
   } finally {
     await server.close(context);
   }

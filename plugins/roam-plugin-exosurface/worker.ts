@@ -1,33 +1,33 @@
 // The plugin on a session's worker: Exo's surface tools. Each asks the session's live document on the server, which decides.
-import { agentTool, contribute, defineFacet, invalid, obj, type SessionId, type Static, uuidv7 } from "@earendil-works/pi-roam/v1";
+import { agentTool, contribute, defineFacet, invalid, type SessionId, type Static, uuidv7 } from "@earendil-works/pi-roam/v1";
 import { chord, WorkerRuntime } from "@earendil-works/pi-roam/v1/worker";
 import { answered, defineTool, HarnessPlugins, switchedTools, switchesTools } from "@earendil-works/pi-roam/v1/worker/harness";
 import { SURFACE_TOOLS, SurfaceActs, SurfaceToolsKind } from "./contract.ts";
 import type { CauseId } from "./editor/exo-on-surface.ts";
 import { endingExtension, roundIn } from "./ending.ts";
-import { Change, Insert, Reading, Revised, SAYS } from "./exo-form.ts";
+import { Change, Found, GUIDE, Insert, Look, Reading, Replied, Reply, Revised, SAYS, Search } from "./exo-form.ts";
 import { surfacesPlugin } from "./plugin.ts";
 
 type ActsCtx = Parameters<Parameters<typeof chord>[0]>[0];
 const actsOf = (session: SessionId, ctx: ActsCtx) => ctx.get(SurfaceActs, { session });
 type Acts = Awaited<ReturnType<typeof actsOf>>;
-const Nothing = obj({});
 
 export default defineFacet((host) => {
   // A registry is read from an object, so the tools come from one of their own.
   contribute(host, surfacesPlugin.id("tools"), (self) => {
     const runtime = self.registry(WorkerRuntime);
-    /** A tool that changes the surface. Not for subagents: Exo's turn, which a change names, is not known in theirs. */
-    const changing = <Asked extends typeof Insert | typeof Change>(
-      tool: "insert" | "change",
+    /** A tool that changes the surface or its threads. Not for subagents: Exo's turn, which a change names, is not known in theirs. */
+    const changing = <Asked extends typeof Insert | typeof Change | typeof Reply, Told extends typeof Revised | typeof Replied>(
+      tool: "insert" | "change" | "reply",
       parameters: Asked,
-      send: (acts: Acts, change: { id: string; round: number; cause?: CauseId; asked: Static<Asked> }, ctx: ActsCtx) => Promise<Static<typeof Revised>>,
+      told: Told,
+      send: (acts: Acts, change: { id: string; round: number; cause?: CauseId; asked: Static<Asked> }, ctx: ActsCtx) => Promise<Static<Told>>,
     ) =>
       defineTool({
         name: agentTool(SurfaceToolsKind.name, tool),
         description: SAYS[tool],
         parameters,
-        structuredOutputSchema: Revised,
+        structuredOutputSchema: told,
         scope: "main",
         execute: async (asked: Static<Asked>, api, context) => {
           const round = await roundIn(api, context);
@@ -44,18 +44,28 @@ export default defineFacet((host) => {
       defineTool({
         name: agentTool(SurfaceToolsKind.name, "read"),
         description: SAYS.read,
-        parameters: Nothing,
+        parameters: Look,
         structuredOutputSchema: Reading,
         replay: "safe",
-        execute: async (_args, _api, context) =>
-          answered(await chord(async (ctx) => (await actsOf(runtime.value.session, ctx)).read(ctx), context)),
+        execute: async (asked: Static<typeof Look>, _api, context) =>
+          answered(await chord(async (ctx) => (await actsOf(runtime.value.session, ctx)).read(asked, ctx), context)),
       }),
-      changing("insert", Insert, (acts, change, ctx) => acts.insert(change, ctx)),
-      changing("change", Change, (acts, change, ctx) => acts.change(change, ctx)),
+      defineTool({
+        name: agentTool(SurfaceToolsKind.name, "search"),
+        description: SAYS.search,
+        parameters: Search,
+        structuredOutputSchema: Found,
+        replay: "safe",
+        execute: async (asked: Static<typeof Search>, _api, context) =>
+          answered(await chord(async (ctx) => (await actsOf(runtime.value.session, ctx)).search(asked, ctx), context)),
+      }),
+      changing("insert", Insert, Revised, (acts, change, ctx) => acts.insert(change, ctx)),
+      changing("change", Change, Revised, (acts, change, ctx) => acts.change(change, ctx)),
+      changing("reply", Reply, Replied, (acts, change, ctx) => acts.reply(change, ctx)),
     ]);
     switchesTools(self, SurfaceToolsKind, {
-      description: "The surface this session shares with the person: read it, put blocks on it and change their words.",
-      instructions: "A surface is blocks with refs. Read first for the revision, the refs and the words as they are now.",
+      description: "The surface this session shares with the person: read its sections, search it, put blocks on it, change their words and reply to comments.",
+      instructions: GUIDE,
       names: SURFACE_TOOLS,
       seed: "Exosurface",
     });
