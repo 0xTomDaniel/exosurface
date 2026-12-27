@@ -1,6 +1,9 @@
 // roam-page-turns#acceptance-final-retry: an answer Exo writes outside the surface gets one private correction in the same
 // turn, and only its answer on the surface counts. Read from the requests the model received and from the open page.
 import assert from "node:assert/strict";
+import { globSync } from "node:fs";
+import { dirname, join } from "node:path";
+import { DatabaseSync } from "node:sqlite";
 import { it } from "node:test";
 import { setTimeout as sleep } from "node:timers/promises";
 import { BACKGROUND_CONTEXT as context } from "@earendil-works/pi-roam/v1";
@@ -17,6 +20,19 @@ const skip = process.env["CHROMIUM_BIN"] ? false : "no headless Chromium here (C
 const undelivered = ({ page, session }: Estimate, server = page.server) =>
   server.host.root(async (ctx) => (await (await ctx.get(SurfaceStore, {})).undelivered.ofSession.page({ session }, 10, ctx)).items, context);
 
+/** How long the session's worker took to settle its last ending, in ms, as Pi Roam's own record of the task has it. */
+function endingTook(dataDir: string, session: string): number {
+  const [file = ""] = globSync(`**/workers/${session}/store.sqlite`, { cwd: dirname(dataDir) });
+  const database = new DatabaseSync(join(dirname(dataDir), file), { readOnly: true });
+  try {
+    const last = `SELECT record FROM "pi.harness.durable:tasks" WHERE kind = 'exosurface.surfaces.ending' ORDER BY id DESC LIMIT 1`;
+    const { startedAt, endedAt } = JSON.parse(String(database.prepare(last).get()?.["record"])) as { startedAt: number; endedAt: number };
+    return endedAt - startedAt;
+  } finally {
+    database.close();
+  }
+}
+
 /** Presses while Exo works, until Pi Roam has accepted the act to follow. Gives its cause. */
 async function pressBehind(estimate: Estimate): Promise<string> {
   const before = (await estimate.delivered()).length;
@@ -24,12 +40,14 @@ async function pressBehind(estimate: Estimate): Promise<string> {
   await estimate.page.browser.wait("!document.querySelector('.exo-canvas').inert");
   const cause = (await estimate.delivered())[before] ?? "";
   const { page: { server, as }, session } = estimate;
-  for (const end = Date.now() + 20_000; ; await sleep(20)) {
+  const end = Date.now() + 20_000;
+  for (;;) {
     // The same press again answers its row.
     const { acceptedAt } = await server.host.root(async (ctx) => (await ctx.get(SurfaceStore, {}))
       .press({ session, person: as.person, name: as.name, press: { cause, revision: 1, action: null } }, ctx), context);
     if (acceptedAt !== undefined) return cause;
     assert.ok(Date.now() < end, "the press was not accepted within 20 s");
+    await sleep(20);
   }
 }
 
@@ -233,9 +251,11 @@ void it("keeps the words and gives the correction once the server is back, when 
     await estimate.fill("Unit price", "7");
     await estimate.press();
     await pressed.promise;
-    leaving.resolve(undefined); // The worker gets Exo's words while its server closes.
-    server = await server.restart(context);
+    const back = server.restart(context);
+    leaving.resolve(undefined); // The worker gets Exo's words once its server has begun to close.
+    server = await back;
     await corrected.promise;
+    assert.ok(endingTook(server.dataDir, estimate.session) >= 1_000, "the server was away: the words waited to be sent again");
     assert.equal(told(estimate.model.requests.at(-1)).length, 1, "one correction");
     assert.deepEqual((await undelivered(estimate, server)).map(({ text }) => text), [answer]);
   } finally {

@@ -48,6 +48,10 @@ export function turnsOf(self: Pick<StoreSelf, "table" | "queries">) {
       if ((await tx.get(rows, { session, round }))?.answered) return;
       tx.put(rows, { session, round, answered: false, causes, text });
     },
+    /** Deletes every row of a session that is removed for good. Again, or with nothing there, it changes nothing. */
+    forget: (tx: Tx, session: SessionId): void => {
+      tx.deleteWhere(rows, (row) => eq(row.session, session));
+    },
     undelivered: self.queries(
       rows,
       { map: ({ round, causes, text }) => ({ round, causes, text }), reads: ["round", "causes", "text"] },
