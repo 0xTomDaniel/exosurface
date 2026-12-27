@@ -290,6 +290,10 @@ export function dispatchesOf(self: RowStore) {
       for (const row of before) if (isCleared(row) && row.kind === "edit" && row.place < look) unlist(tx, row);
       for (const { cause } of acts) tx.update(rows, { session, cause }, { begun: true, listed: true });
     },
+    /** Has Exo go on with what it was at when nobody watched its session, as after it was archived and taken back. */
+    goOn: async (tx: Tx, session: SessionId): Promise<void> => {
+      if ((await accepted(tx, session)).length > 0) tx.start(watching, { session }, { key: session });
+    },
     /** Refuses what Exo does for an act that is over, in the save that would keep it: a turn whose worker died at every start may be taken up again after its act was told as failed and tried again. */
     stillOn: async (tx: Tx, session: SessionId, cause: CauseId): Promise<void> => {
       if ((await tx.get(rows, { session, cause }))?.endedAt !== undefined) throw invalid("args", "Nothing was changed: this turn is over. End it now, without any words.");
@@ -437,7 +441,7 @@ interface Acts {
  * goes on; one that nobody holds stays dead, its turn "working" for good. A worker that dies at every start is not tried for
  * ever: its turn's acts are told as failed, the last start stops the turn, and Exo goes on with the acts behind it. When that
  * start dies too, the session is let go, and the next act stops the turn first (`stopLeft`).
- * A session that is archived or deleted is let go at once: taken back, its turn goes on with its next worker.
+ * A session that is archived or deleted is let go at once: taken back, its turn goes on once a page opens the surface (`goOn`).
  * A call that waits for a person's yes counts as work, so its worker stays up. The count begins anew with each turn, and after
  * a stop of the server. One that dies before Pi Roam accepted the act is not counted: `passOn` is still at it.
  */

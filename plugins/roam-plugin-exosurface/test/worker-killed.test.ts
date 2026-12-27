@@ -1,7 +1,7 @@
 // roam-page-turns#acceptance-return: Exo's turn goes on by itself after its session's worker is killed with SIGKILL, with nobody
 // there; what it saved is there once. A worker that dies at every start is let go, its act is told as failed, and the act behind
-// it goes on. A session that is archived or deleted in Exo's turn is let go. On Pi Roam's offline test server with the plugin's own
-// server.ts and worker processes; only the model is scripted.
+// it goes on. A session that is archived or deleted in Exo's turn is let go, and goes on once it is taken back and opened. On Pi
+// Roam's offline test server with the plugin's own server.ts and worker processes; only the model is scripted.
 import assert from "node:assert/strict";
 import { after, beforeEach, it } from "node:test";
 import { setTimeout as sleep } from "node:timers/promises";
@@ -18,7 +18,7 @@ import { StoreObject } from "../surface-store.ts";
 import { insert, plain } from "./every-kind.ts";
 import { removeSession, setArchived } from "./removal.ts";
 import { ownPlacesOf, storedAct } from "./stored.ts";
-import { clientOf, exoOf, personAt, startServer } from "./support.ts";
+import { clientOf, exoOf, opened, personAt, startServer } from "./support.ts";
 
 const TOOLS = "tools.exosurface__surfaces__tools__";
 const CHANGE = `const { revision } = await ${TOOLS}read({}); await ${TOOLS}change({ revision, edits: [{ ref: "budget", old: "900", new: "900, 42 left" }] });`;
@@ -319,6 +319,21 @@ void it("lets go of a session that is archived in Exo's turn, and once it is tak
   await letGo();
   assert.deepEqual(ends(), ["done", "done"]);
   assert.equal(await budget(), "Budget: 900, 42 left, 42 left", "each made its change once");
+});
+
+void it("goes on by itself with the turn of a session that was archived in it and taken back, once somebody opens the surface", async () => {
+  await atWork();
+  const { pi } = await thingsStore(server.host, context);
+  await setArchived(server, session, pi);
+  await isLeftAlone();
+  await setArchived(server, session, pi, false);
+  exo = ({ messages }) => (messages.at(-1)?.role === "user" ? { run: CHANGE } : { say: "" });
+  await opened(await server.client(ann, context), session, "a new page");
+  await eventually("the end", () => typeof storedAct(server.dataDir, session, "one")?.["end"] === "string");
+  await letGo();
+  assert.deepEqual(await told(), [["one", "done"]]);
+  assert.equal(await budget(), "Budget: 900, 42 left");
+  assert.equal(turns().length, 1, "one turn");
 });
 
 void it("lets go of a session that is deleted for good in Exo's turn", async () => {
