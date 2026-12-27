@@ -99,6 +99,7 @@
         "demo/long-table.ts",
         "demo/live-document.ts",
         "demo/section.ts",
+        "demo/changed.ts",
         "editor/blocks.ts",
         "editor/exo-on-surface.ts",
         "editor/surface-editor.ts",

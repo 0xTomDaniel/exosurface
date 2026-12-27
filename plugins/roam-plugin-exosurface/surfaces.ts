@@ -8,13 +8,14 @@ import {
 } from "@earendil-works/pi-roam/v1";
 import { callerOfPrincipal } from "@earendil-works/pi-roam/v1/server";
 import type { Edit, Operation, Refusal, Shown, Surface } from "../roam-page-code/built/live-document.js";
+import type { ChangedState } from "../roam-page-code/built/live-before.js";
 import { contextOf, type IndexRow, type Match, search, type Section, sectionOf } from "../roam-page-code/built/live-sections.js";
 import { SurfaceDocument, SurfaceWords } from "./document-contract.ts";
 import type { Author } from "./editor/exo-on-surface.ts";
 import { ActEnded } from "./joint-act.ts";
 import { type Access, isUnanswered, isYes, letIn, mayLive } from "./access.ts";
 import type { ServerCtx, ServerHost, ServerSelf } from "./server-host.ts";
-import { type Alongside, Answered, type CallersSave, Elsewhere, followed, type Holding, LIVE, type Live, NEWEST, NoAccess, type RowsSelf, type OwnStore, type PageOf, serveStore, type StillOpen, storeObject, Unreadable } from "./surface-store.ts";
+import { type Alongside, Answered, type CallersSave, Elsewhere, followed, type Holding, LIVE, type Live, NEWEST, NoAccess, type RowsSelf, type OwnStore, type PageOf, serveStore, type Since, type StillOpen, storeObject, Unreadable } from "./surface-store.ts";
 import { isTextRefusal, logLoaded, nameOf, serveTexts, StepMissed, textFor, type TextPlace, type TextWrite, together, untilTaken } from "./surface-text.ts";
 
 export type { PageOf, StillOpen } from "./surface-store.ts";
@@ -59,6 +60,11 @@ export interface Surfaces<Rows> {
   section(asked: { readonly session: SessionId; readonly ref: string | null }, may: MayNow, ctx: ServerCtx): Promise<{ ok: true; revision: number; section: Section } | Unread>;
   /** Where `words` stand now, read as `read` is: in reading order, one match for each text and value that has them, upper and lower case alike. */
   search(asked: { readonly session: SessionId; readonly words: string }, may: MayNow, ctx: ServerCtx): Promise<{ ok: true; revision: number; matches: Match[] } | Unread>;
+  /**
+   * What stood in each of `blocks` at its revision `since` and what stands there now, in that order, read as `read` is.
+   * Where someone was typing in a text at `since`, `before` has its words from before they began.
+   */
+  changed(asked: { readonly session: SessionId; readonly blocks: readonly Since[] }, may: MayNow, ctx: ServerCtx): Promise<{ ok: true; revision: number; blocks: ChangedState[] } | Unread>;
   /** Records one version of the surface now, or names the one it has. */
   finish(asked: Pick<Asked, "session" | "id" | "page">, mayEdit: MayNow, ctx: ServerCtx): Promise<(Taken & { version: string | null }) | SurfaceRefusal>;
   /**
@@ -107,6 +113,7 @@ function planned(session: SessionId, edits: readonly Edit[]): TextWrite[] {
   return [...replaced.values()];
 }
 
+const MAY_NOT_READ: Unread = { ok: false, reason: "You do not have the right to read this surface." };
 /** How often an act starts over because its texts moved underneath. */
 const TRIES = 5;
 
@@ -193,8 +200,8 @@ export function serveSurfaces<Rows>(host: ServerHost, rowsOf: (self: RowsSelf) =
       });
       return outcome.ok ? { ok: true, revision: outcome.revision, repeated: outcome.repeated } : outcome;
     },
-    read: async (session, may, ctx) =>
-      isYes(may()) ? reading(ctx, () => store.shown(session, ctx)) : { ok: false, reason: "You do not have the right to read this surface." },
+    read: async (session, may, ctx) => (isYes(may()) ? reading(ctx, () => store.shown(session, ctx)) : MAY_NOT_READ),
+    changed: async ({ session, blocks }, may, ctx) => (isYes(may()) ? reading(ctx, () => store.changed(session, blocks, ctx)) : MAY_NOT_READ),
     context: async ({ session, ref }, may, ctx) => {
       const now = await surfaces.read(session, may, ctx);
       return now.ok ? { ok: true, revision: now.revision, ...contextOf(now.blocks, ref) } : now;
