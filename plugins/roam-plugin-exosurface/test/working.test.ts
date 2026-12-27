@@ -11,9 +11,20 @@ let server: TestServer;
 let things: TestThings;
 let tom: PagePerson;
 let model: Awaited<ReturnType<typeof heldModel>>;
+// Set once each has started: a start that failed is then the one error told.
+let stopModel: (() => Promise<void>) | undefined;
+let stopRoam: (() => Promise<void>) | undefined;
 before(async () => {
   model = await heldModel();
+  stopModel = model.close;
   server = await startRoam();
+  stopRoam = async () => {
+    try {
+      assert.deepEqual(server.errors, []);
+    } finally {
+      await server.close(context);
+    }
+  };
   things = await thingsStore(server.host, context);
   tom = await owner(server, context);
   await setStartApp(server, tom);
@@ -21,13 +32,9 @@ before(async () => {
 });
 after(async () => {
   try {
-    assert.deepEqual(server.errors, []);
+    await stopRoam?.();
   } finally {
-    try {
-      await server.close(context);
-    } finally {
-      await model.close(); // also when Pi Roam never started
-    }
+    await stopModel?.();
   }
 });
 
