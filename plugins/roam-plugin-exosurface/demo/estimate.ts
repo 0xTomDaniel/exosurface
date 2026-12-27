@@ -205,7 +205,7 @@ export interface Estimate {
   /** Writes to Exo in the session's own chat, as the person. */
   chat(words: string): Promise<void>;
   /** Presses the page's button once, by mouse. */
-  press(): Promise<void>;
+  press(clicks?: number): Promise<void>;
   look(): Promise<Look>;
   /** The fields and buttons as a screen reader names them: `textbox "Quantity"`. Once all `wanted` are there, as each field comes when its own text is open; after 30 s those that are. */
   controls(...wanted: readonly string[]): Promise<readonly string[]>;
@@ -452,7 +452,7 @@ export async function openEstimate(colorScheme: "light" | "dark" = "light", scri
         return opened.browser.evaluate<string>(`document.querySelector("[role=alert]").innerText.trim()`);
       }),
       refusals: () => wait("the page's refusals", () => opened.browser.evaluate("window.refusals")),
-      press: () => wait("the button to press", () => pressAt(opened.browser)),
+      press: (clicks) => wait("the button to press", () => pressAt(opened.browser, clicks)),
       total: (shown) => wait(`the total ${shown}`, () =>
         opened.browser.wait(`person.total() === ${JSON.stringify(shown)}`)),
       get page() {
@@ -524,12 +524,13 @@ export async function pressLater(estimate: Estimate, more: string, total: string
   await estimate.total(total);
 }
 
-/** Presses the button by mouse, once a press there reaches it. */
-async function pressAt(browser: Browser): Promise<void> {
+/** Presses the button by mouse, once a press there reaches it; `clicks`: 2 is a double click. */
+async function pressAt(browser: Browser, clicks = 1): Promise<void> {
   const place = `person.pressable("${BUTTON}")`;
   await browser.wait(place);
-  const at = { ...(await browser.evaluate<{ x: number; y: number }>(place)), button: "left", clickCount: 1 };
-  for (const type of ["mousePressed", "mouseReleased"]) await browser.call("Input.dispatchMouseEvent", { type, ...at });
+  const at = { ...(await browser.evaluate<{ x: number; y: number }>(place)), button: "left" };
+  for (let clickCount = 1; clickCount <= clicks; clickCount++)
+    for (const type of ["mousePressed", "mouseReleased"]) await browser.call("Input.dispatchMouseEvent", { type, ...at, clickCount });
 }
 
 /** Keeps, from each document's first script on, what the security policy refused and what the page sends. */

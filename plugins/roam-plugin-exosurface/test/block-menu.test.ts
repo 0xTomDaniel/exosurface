@@ -1,11 +1,11 @@
 // The menu of a block's handle on a surface in Pi Roam, in real browsers.
 import assert from "node:assert/strict";
 import { it } from "node:test";
-import { openSurface } from "../demo/surface-page.ts";
 import { insert, plain } from "./every-kind.ts";
 import { handleOn } from "./moving-hands.ts";
+import { oneServer, skip } from "./one-server.ts";
 
-const skip = process.env["CHROMIUM_BIN"] ? false : "no headless Chromium here (CHROMIUM_BIN)";
+const openSurface = await oneServer();
 const line = (ref: string, words: string) => insert(ref, plain, { "": words });
 const LINES = [line("one", "Pack bags"), line("two", "Book the train"), line("three", "Lock the door")];
 

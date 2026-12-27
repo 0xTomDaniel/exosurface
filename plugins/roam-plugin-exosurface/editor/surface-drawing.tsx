@@ -5,6 +5,7 @@
 // the page: the others move around it. React holds what is in a frame's drawing area, `viz`.
 import { A2uiSurface, MarkdownContext, type ReactCatalogComponent, useA2uiSurface } from "@a2ui/react";
 import { renderMarkdown } from "@a2ui/markdown-it";
+import type { A2uiWebComponentElement } from "@a2ui/web_core/universal";
 import { MessageProcessor, STRICT_VALIDATION, type SurfaceModel } from "@a2ui/web_core/v1_0";
 import { createContext, type ReactNode, useContext, useLayoutEffect, useRef, useState } from "react";
 import { createPortal, flushSync } from "react-dom";
@@ -56,8 +57,8 @@ export interface DrawingOptions {
   readonly picked: (choice: Ref, option: Ref) => void;
   /** A person moved the slider to there. */
   readonly moved?: (slider: Ref, to: number) => void;
-  /** A person pressed the button. */
-  readonly pressed?: (button: Ref) => void;
+  /** A person pressed the button, which shows that it was taken until this ends. */
+  readonly pressed?: (button: Ref) => Promise<void>;
   /** Where the page itself puts the editor of a field of typed words; null: that place is gone. Without it Exo's own field stands there. */
   readonly field?: (ref: Ref, place: HTMLElement | null) => void;
   /** Where the page itself draws a diagram that is not steps in lanes, one `id` a place; null: that place is gone. Without it its source stands there. */
@@ -639,11 +640,39 @@ const amountOf = (frame: Frame) => frame.line?.amount ?? { value: 0, unit: "" };
 
 const SURFACE = "surface";
 
+/** A2UI's element of the button that an event is on; it may be in shadow roots. */
+const buttonOf = (event: Event) =>
+  event.composedPath().find((one): one is A2uiWebComponentElement => (one as Partial<A2uiWebComponentElement>).node?.type === "Button");
+
 export function openDrawing({ box, words, framed, picked, moved = () => undefined, pressed, field, diagram, hint }: DrawingOptions): SurfaceDrawing {
   const frames = new Map<Ref, Frame>();
+  /** The button the last click was on. */
+  let clicked: A2uiWebComponentElement | undefined;
+  const newest = new WeakMap<A2uiWebComponentElement, Promise<void>>();
+  const closed = new AbortController();
+  const first = { capture: true, signal: closed.signal };
+  // A double click on a button, or a key held down on it, is one press. The browser counts clicks by their place, not by button.
+  box.addEventListener("click", (event) => {
+    const on = buttonOf(event);
+    if (on && event.detail > 1 && on.node?.componentId === clicked?.node?.componentId) event.stopPropagation();
+    clicked = on;
+  }, first);
+  box.addEventListener("keydown", (event) => {
+    if (event.repeat && event.key === "Enter" && buttonOf(event)) event.preventDefault();
+  }, first);
   const processor = new MessageProcessor([CATALOG], ({ sourceComponentId }) => {
     const button = refOf(sourceComponentId);
-    if (button !== undefined) pressed?.(button);
+    const on = clicked;
+    if (button === undefined || !pressed || !on) return;
+    const end = pressed(button);
+    newest.set(on, end);
+    on.ariaBusy = "true";
+    on.style.opacity = ".55"; // Here, as the page's own style does not reach into shadow roots.
+    void end.finally(() => {
+      if (newest.get(on) !== end) return;
+      on.ariaBusy = null;
+      on.style.opacity = "";
+    });
   }, { validationConfig: { ...STRICT_VALIDATION, allowOrphanComponents: true } });
   let blocks: readonly SurfaceBlock[] = [];
   let beside: readonly Beside[] = [];
@@ -764,6 +793,7 @@ export function openDrawing({ box, words, framed, picked, moved = () => undefine
       settleAll();
     },
     close() {
+      closed.abort();
       // Its host may be drawing now, and React takes no root down then.
       queueMicrotask(() => { root.unmount(); });
     },

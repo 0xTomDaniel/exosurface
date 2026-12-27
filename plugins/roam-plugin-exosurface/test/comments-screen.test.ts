@@ -415,6 +415,36 @@ void it("roam-page-turns#acceptance-press: presses made while the answer to one 
   }
 });
 
+void it("roam-page-turns#acceptance-press: a double click is one press and shows at once that it was taken; the button again later, or another right after it, is one more", { skip }, async () => {
+  const { hers, kept, keptAll, close } = await pressing();
+  const taken = (ref: string, is: boolean) => hers.wait(`(document.querySelector('.b[data-id="${ref}"] [aria-busy=true]') !== null) === ${String(is)}`);
+  const asked = () => kept().map(([ref]) => ref);
+  try {
+    await hers.holdAnswers();
+    await hers.pressBlock("go", [1, 2]);
+    await hers.answered();
+    await taken("go", true);
+    await taken("book", false);
+    await hers.pressBlock("go");
+    // A browser may count on over a button beside the one before.
+    await hers.pressBlock("book", [2, 3]);
+    await taken("book", true);
+    await hers.letAnswers();
+    await keptAll(3);
+    await taken("go", false);
+    await taken("book", false);
+    // The last button has the focus.
+    await hers.holdEnter();
+    await keptAll(4);
+    await taken("book", false);
+    await hers.pressBlock("go");
+    await keptAll(5);
+    assert.deepEqual(asked(), ["go", "go", "book", "book", "go"]);
+  } finally {
+    await close();
+  }
+});
+
 void it("shared-page#acceptance-pause: Pause pressed while a press is out pauses Exo, and Resume right after it, with both out, is what holds", { skip }, async () => {
   const { hers, close } = await pressing();
   const says = (words: string) => hers.wait(`document.querySelector(".exo-bar [role=status]")?.textContent.startsWith(${JSON.stringify(words)})`);

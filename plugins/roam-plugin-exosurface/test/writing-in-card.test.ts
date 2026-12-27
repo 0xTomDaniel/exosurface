@@ -1,11 +1,11 @@
 // What a person writes in the lines inside a card or a toggle on a surface in Pi Roam, in real browsers: as in any line of the page.
 import assert from "node:assert/strict";
 import { it } from "node:test";
-import { openSurface } from "../demo/surface-page.ts";
 import type { BlockBody } from "../editor/blocks.ts";
 import { insert, plain } from "./every-kind.ts";
+import { oneServer, skip } from "./one-server.ts";
 
-const skip = process.env["CHROMIUM_BIN"] ? false : "no headless Chromium here (CHROMIUM_BIN)";
+const openSurface = await oneServer();
 const group = (ref: string, value: Extract<BlockBody, { type: "group" }>["value"], words: string) => insert(ref, { type: "group", text: true, value } as BlockBody, { "": words });
 const text = (ref: string, words: string, parent: string, body: BlockBody = plain) => insert(ref, body, { "": words }, parent);
 const bullet: BlockBody = { type: "text", text: true, value: { as: "bullet" } };
