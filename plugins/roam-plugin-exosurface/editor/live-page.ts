@@ -66,6 +66,12 @@ export interface LivePageOptions {
   /** A ref never used. */
   readonly newRef: () => Ref;
 }
+/** The cursor stands before letter `at` of this text. */
+export interface CursorPlace {
+  readonly ref: Ref;
+  readonly slot: string;
+  readonly at: number;
+}
 export interface LivePage {
   /** The surface as the page holds it now. */
   readonly lines: Lines;
@@ -77,6 +83,10 @@ export interface LivePage {
   opened(ref: Ref, slot: string, text: OpenText): { changed(): void; closed(): void };
   /** The page has the surface under a new id: what it did under the last is that one's, and comes back as saved. */
   renewed(): void;
+  /** Where the person's cursor is; undefined when it is in no text of the document. */
+  cursor(): CursorPlace | undefined;
+  /** Puts the cursor there once that text can be typed in, unless `until` is over or the person is elsewhere by then. */
+  putBack(place: CursorPlace, until: number): void;
   close(): void;
 }
 
@@ -123,6 +133,7 @@ export function openLivePage({ box, pressed, diagram, wanted, changed, ask, behi
   const life = new AbortController();
   const closed = () => life.signal.aborted;
   let told = "";
+  let back: (CursorPlace & { readonly until: number }) | undefined;
 
   const words = (ref: Ref, slot: string) => typings.get(keyOf(ref, slot))?.words() ?? (slot === "" ? early.get(ref)?.line.now() : undefined) ?? texts.get(keyOf(ref, slot))?.now() ?? copy.words(ref, slot);
   // Not `words`: while a word is composed that gives what stands in the line, before its text has it.
@@ -157,6 +168,15 @@ export function openLivePage({ box, pressed, diagram, wanted, changed, ask, behi
       // No caret before its text is open: letters typed then would go nowhere.
       field.disabled = !typings.has(keyOf(ref, "value"));
       field.readOnly = !mayType;
+    }
+    if (back === undefined || !mayType || !typings.has(keyOf(back.ref, back.slot))) return;
+    const { ref, slot, at, until } = back;
+    back = undefined;
+    if (Date.now() > until || document.activeElement?.contains(box) === false) return;
+    if (slot === "") putCaret(ref, at);
+    else {
+      fields.get(ref)?.focus();
+      fields.get(ref)?.setSelectionRange(at, at);
     }
   };
   /** Joins an open text to what it is typed in, once both are there. */
@@ -630,6 +650,18 @@ export function openLivePage({ box, pressed, diagram, wanted, changed, ask, behi
       early.clear();
       draft = undefined;
       if (known) show();
+    },
+    cursor() {
+      const on = document.activeElement;
+      const ref = lineIn();
+      if (ref === undefined || ref === draft || !box.contains(on)) return undefined;
+      if (on instanceof HTMLTextAreaElement) return on === fields.get(ref) ? { ref, slot: "value", at: on.selectionStart } : undefined;
+      const selected = getSelection();
+      return on instanceof HTMLElement && on.matches(".txt") && selected?.rangeCount ? { ref, slot: "", at: startIn(on, selected.getRangeAt(0)) } : undefined;
+    },
+    putBack(place, until) {
+      back = { ...place, until };
+      allow();
     },
     close() {
       life.abort();

@@ -12,6 +12,7 @@ import type { Ref } from "./editor/blocks.ts";
 import { CommentPlaces } from "./editor/comment-places.ts";
 import { ExoBar, ExoCircle, isLooking } from "./editor/exo-status.tsx";
 import { KeptLetters, useKeptText, useLetters } from "./editor/kept-text.tsx";
+import { useCursorBack } from "./editor/cursor-back.ts";
 import { type LivePage, openLivePage, type SentEdit, type Wanted } from "./editor/live-page.ts";
 import { type Looking, openLooking } from "./editor/looking.ts";
 import type { NotRead } from "./editor/values.ts";
@@ -180,6 +181,7 @@ function Page({ session, place, document, acts, exo }: { readonly session: Sessi
   const [waits, setWaits] = useState(false);
   const [box, setBox] = useState<HTMLDivElement | null>(null);
   const [page, setPage] = useState<LivePage>();
+  useCursorBack(page, session);
   const [wanted, setWanted] = useState<readonly Wanted[]>([]);
   const [diagrams, setDiagrams] = useState<ReadonlyMap<string, DiagramPlace>>(new Map());
   /** Of acts that did not reach Exo, before the page asks for looks. */
