@@ -157,6 +157,7 @@ void it("a blank surface has the cursor and nothing else, and shows no empty lin
     };
     for (const one of [surface, bob, cleo]) await until("the cursor is there on opening", () => page<boolean>(one, inLine));
     assert.equal(await page(surface, `getComputedStyle(document.activeElement, "::before").content`), "none", "no words where nobody wrote");
+    assert.equal(await page(surface, `(() => { let room = 0; for (let one = document.querySelector(".exo-editor"); one !== null; one = one.parentElement) room = Math.max(room, one.scrollHeight - one.clientHeight); return room; })()`), 0, "nothing scrolls");
     // Above the line and under Exo's status line, below it, and under the sheet itself.
     for (const y of [140, 400, 700, 850]) {
       await page(surface, "document.activeElement.blur()");
