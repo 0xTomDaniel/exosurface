@@ -16,7 +16,7 @@ export default defineFacet((_host, self) => {
 
 function Line({ workspace }: WorkspaceViewProps) {
   const session = sessionOf(workspace);
-  return <OwnPage session={session}><Opened session={session} /></OwnPage>;
+  return <OwnPage session={session}>{() => <Opened session={session} />}</OwnPage>;
 }
 
 function Opened({ session }: { readonly session: SessionId }) {
