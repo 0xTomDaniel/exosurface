@@ -43,12 +43,12 @@ class Page {
       const depth = line.search(/\S/) / 2, [ref = '', kind] = line.trim().split(' ');
       above.length = depth;
       this.at.order.push(ref);
-      this.at.blocks[ref] = {...block(ref, kind), parent: above.at(-1) ?? null, keep: null, priority: null, author: ann, changedBy: ann, at: 0, changedBefore: null, moves: []};
+      this.at.blocks[ref] = {...block(ref, kind), parent: above.at(-1) ?? null, keep: null, priority: null, author: ann, changedBy: ann, at: 0, changedBefore: null, moves: [], typed: 0, other: 0};
       above.push(ref);
     }
   }
   get surface() {
-    const read = readSurface({head: {format: 1, revision: this.revision}, order: this.at.order, blocks: Object.values(this.at.blocks)});
+    const read = readSurface({head: {format: 1, revision: this.revision, other: 0, ordered: 0}, order: this.at.order, blocks: Object.values(this.at.blocks)});
     assert.ok(read.ok, read.ok ? '' : read.reason);
     return read.surface;
   }
@@ -80,7 +80,7 @@ class Page {
     return this.revision;
   }
   type(author: Author, ref: string, words: string): void {
-    const outcome = typed(this.revision, this.at.blocks[ref], author, {ref, slot: ''});
+    const outcome = typed({revision: this.revision, other: 0, ordered: 0}, this.at.blocks[ref], author, {ref, slot: ''});
     assert.ok(outcome.ok);
     this.revision = outcome.head.revision;
     this.at.blocks[ref] = saved(outcome.block);
@@ -422,7 +422,7 @@ void test('rule: a block an undo brings back is as it was, its moves too, so a m
   page.act(ann, {do: 'keep', ref: 'c', keep: 'words'}, {do: 'keep', ref: 'c', keep: null}, {do: 'value', ref: 'c', field: 'as', value: 'caption'});
   const was = structuredClone(page.at.blocks['c']);
   page.undo(ann, page.act(ann, remove('c')));
-  assert.deepEqual(page.at.blocks['c'], was);
+  assert.deepEqual(page.at.blocks['c'], {...was, typed: page.revision, other: page.revision}, "only its return is new");
   page.refused('moved', ann, [move('c', null)], seen);
 });
 

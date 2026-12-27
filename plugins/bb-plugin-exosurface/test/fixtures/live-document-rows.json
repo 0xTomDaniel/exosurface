@@ -10,6 +10,8 @@
   "blocks": {
    "x": {
     "ref": "x",
+    "typed": 0,
+    "other": 3,
     "type": "text",
     "value": {
      "as": "plain"
@@ -44,6 +46,8 @@
    },
    "a": {
     "ref": "a",
+    "typed": 2,
+    "other": 2,
     "type": "text",
     "value": {
      "as": "caption"
@@ -70,6 +74,8 @@
    },
    "b": {
     "ref": "b",
+    "typed": 4,
+    "other": 5,
     "type": "text",
     "value": {
      "as": "plain"
@@ -112,6 +118,8 @@
    },
    "d": {
     "ref": "d",
+    "typed": 0,
+    "other": 2,
     "type": "text",
     "value": {
      "as": "plain"

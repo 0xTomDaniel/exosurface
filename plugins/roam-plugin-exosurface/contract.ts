@@ -60,6 +60,30 @@ export const Surface = surfacesPlugin.remote("surface", {
   },
 });
 
+/**
+ * One page's place on a surface: opening it is the claim, answered with it. The newest page of a browser has the surface and
+ * the one before loses it for good; a page that opens this again under its id, as after a lost connection, changes nothing.
+ */
+export const SurfacePlace = surfacesPlugin.remote("surface-place", {
+  version: 1,
+  params: {
+    session: SessionId,
+    /** The browser's own id, kept on the device; one fixed id for all that can keep nothing. */
+    browser: str({ min: 1, max: 200 }),
+    /** New each time the page is loaded or brought back. */
+    page: str({ min: 1, max: 200 }),
+  },
+  hostAddress: () => Server(),
+  admission: obj({}),
+  state: {
+    /** Whether this page has the surface; null while its claim is not answered. */
+    open: nullable(bool()),
+    /** The pages of this person and browser that lost the surface, oldest first; null while the claim is not answered. */
+    lost: nullable(arr(str())),
+  },
+  methods: {},
+});
+
 /** What a change of Exo's comes with: its own id, the same when it is sent again, and the round it was made in. */
 const byExo = { id: str({ min: 1 }), round: int({ min: 0 }) };
 /** What is done on a session's live document beside editing it in place: a person's press, and Exo's reading and changes. */

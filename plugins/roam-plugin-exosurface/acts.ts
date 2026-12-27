@@ -6,20 +6,26 @@ import { SurfaceActs } from "./contract.ts";
 import { dispatchesOf, pressText } from "./dispatch.ts";
 import { changeEdits, insertEdits, reading } from "./exo-form.ts";
 import { letIn, mayLive } from "./access.ts";
+import { openPagesOf } from "./open-page.ts";
 import type { ServerHost } from "./server-host.ts";
+import { servePlace } from "./surface-place.ts";
 import type { RowsSelf } from "./surface-store.ts";
 import { serveSurfaces } from "./surfaces.ts";
 
 type Words = (ref: string, slot: string) => string;
 
 /** The rows that are saved with a change of the surface, or in a save of their own beside it. */
-const rowsOf = (self: RowsSelf) => ({ dispatches: dispatchesOf(self) });
+const rowsOf = (self: RowsSelf) => {
+  const pages = openPagesOf(self);
+  return { dispatches: dispatchesOf(self), pages, live: pages.live };
+};
 
 /** Why a press starts nothing, for the person. */
 class NoPress extends Error {}
 
 export function serveActs(host: ServerHost): void {
   const surfaces = serveSurfaces(host, rowsOf);
+  servePlace(host, surfaces);
   host.serve(
     SurfaceActs,
     ({ session }, caller, _admitted, self) => {

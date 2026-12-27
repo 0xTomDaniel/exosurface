@@ -45,6 +45,7 @@ import {
 import type { Author } from "./editor/exo-on-surface.ts";
 import { type Access, isYes } from "./access.ts";
 import { messages } from "./messages.ts";
+import { OPEN_PAGES } from "./open-page.ts";
 import { surfacesPlugin } from "./plugin.ts";
 import type { ServerCtx, ServerHost, ServerTx } from "./server-host.ts";
 import { LogSchema, nameOf, type Ran, StepMissed, type TextPlace, type TextsInHand, type TextStep, type TextStore, type TextWrite, WordsSchema } from "./surface-text.ts";
@@ -82,9 +83,11 @@ export type RowsSelf = Pick<StoreSelf, "table" | "queries" | "tx" | "registry"> 
 /** The queries of callers' tables that the plugin's other objects read live, by a name of the caller's, as `queries` declares them. */
 export type Live = Readonly<Record<string, QueriesMember>>;
 /** What `self.queries` makes for each: the callers' rows hold them as `live`. */
-export type LiveOf<L extends Live> = {
+type LiveOf<L extends Live> = {
   readonly [K in keyof L]: L[K] extends QueriesMember<infer Item, infer Args> ? { readonly [N in keyof Args]: NamedQuery<Static<Item>, Static<Args[N]>> } : never;
 };
+/** What a caller's rows must hold for `L`: nothing while it names no query. */
+export type Holding<L extends Live> = keyof L extends never ? unknown : { readonly live: LiveOf<L> };
 
 const Logs = surfacesPlugin.document("words-log", {
   schema: LogSchema,
@@ -126,19 +129,24 @@ const StoredTexts = surfacesPlugin.table("texts", {
   key: ["session", "ref", "slot"],
 });
 
+const params = {};
 const members = {
   logs: keyed(LogSchema),
   heads: queries(obj({ body: str() }), { of: obj({ session: SessionId }) }),
   /** Takes away everything stored for a session's surface. Safe to repeat. #439 calls it when a session is removed. */
   forget: method(obj({ session: SessionId })),
 };
-/** The object that owns them, with what callers let others read `live`. Pi Roam knows it by its form: `serveSurfaces` gets the same `live`. */
-export const storeObject = <const L extends Live>(live: L) => surfacesPlugin.local("surface-store", { version: 1, params: {}, members: { ...members, ...live } });
+/** The object that owns them, with what callers let others read `live`. Pi Roam knows it by its form, so who serves it and who reads it name the same `live`. */
+export const storeObject = <const L extends Live>(live: L) => surfacesPlugin.local("surface-store", { version: 1, params, members: { ...members, ...live } });
+/** Its own members, the same whatever callers add: all this file and surfaces.ts know of it. */
+export type OwnStore = ReturnType<typeof surfacesPlugin.local<"surface-store", typeof params, 1, typeof members>>;
 /**
- * The plugin's own. Hold it before calling a `SurfaceStore`. A caller's live queries are a line here, and `serveSurfaces` is
- * given the same; `self.liveQuery(self.get(StoreObject, {}).<name>.<query>, ...)` then reads them.
+ * The live queries of the plugin's own callers, a line each: `self.liveQuery(self.get(StoreObject, {}).<name>.<query>, ...)`
+ * reads one. The rows given to `serveSurfaces` must then hold it, or that call does not compile.
  */
-export const StoreObject = storeObject({});
+export const LIVE = { ...OPEN_PAGES };
+/** The plugin's own. Hold it before calling a `SurfaceStore`. */
+export const StoreObject = storeObject(LIVE);
 
 const wordsIn = (session: SessionId, read: (place: TextPlace) => string) => (ref: string, slot: string) => read({ session, ref, slot });
 /** The document said no, or had taken this before: nothing is written, `outcome` is the answer. */
@@ -203,7 +211,7 @@ export function revisionIn(body: string | undefined): { readonly revision: numbe
   }
 }
 
-export function serveStore<Rows>(host: ServerHost, rowsOf: (self: RowsSelf) => Rows, Store: typeof StoreObject, liveOf: (rows: Rows) => object): SurfaceStore<Rows> {
+export function serveStore<Rows>(host: ServerHost, rowsOf: (self: RowsSelf) => Rows, Store: OwnStore, liveOf: (rows: Rows) => object): SurfaceStore<Rows> {
   let current: Omit<SurfaceStore<Rows>, "logOf"> | undefined;
   const running = () => {
     if (current === undefined) throw new Error("exosurface.surfaces: the surface store is not running");
@@ -232,8 +240,10 @@ export function serveStore<Rows>(host: ServerHost, rowsOf: (self: RowsSelf) => R
         const result = run(log, await tx.draft(snapshots, name));
         const isNew = absent && log.lineage !== "";
         if (isNew) tx.put(texts, { ...place });
-        const row = log.first + log.rows.length > rows ? log.rows.at(-1) : undefined;
-        return { result, isNew, edited: row === undefined ? isNew : row[0] === 0, wrote: row === undefined ? isNew : row[0] === 0 && row[4].length > 0 };
+        if (log.first + log.rows.length === rows) return { result, isNew, edited: isNew, wrote: isNew };
+        // A row that was added and is not there went into the snapshot at once: only words are that long (surface-text.ts, use 6).
+        const row = log.rows.at(-1);
+        return { result, isNew, edited: row === undefined || row[0] === 0, wrote: row === undefined || (row[0] === 0 && row[4].length > 0) };
       };
     /** How the whole texts of `outcome` are written, as this transaction finds them. One never stored reads as empty. */
     const setsIn = async (tx: ServerTx, session: SessionId, outcome: Outcome): Promise<TextWrite[]> => {
@@ -349,7 +359,7 @@ export function serveStore<Rows>(host: ServerHost, rowsOf: (self: RowsSelf) => R
         self.tx(async (tx) => {
           const { session, ref } = place;
           try {
-            const revision = headOf(await headIn(tx, session));
+            const head = whole(readHead(await headIn(tx, session)));
             const row = await tx.get(blocks, { session, ref });
             const block = row === undefined ? undefined : whole(readBlock(parsed(row.body))).block;
             const { result, isNew, wrote } = await runIn(tx)({ place, run });
@@ -357,7 +367,7 @@ export function serveStore<Rows>(host: ServerHost, rowsOf: (self: RowsSelf) => R
             if (!wrote && !(isNew && block === undefined)) return result;
             if (block === undefined) throw refusedTyping("gone", `the block ${ref} is not on this surface`);
             if (typist?.author === undefined || !isYes(typist.mayWrite.value)) throw refusedTyping("mayNotWrite", "the caller may not write here");
-            const outcome = typed(revision, block, typist.author, place);
+            const outcome = typed(head, block, typist.author, place);
             if (!outcome.ok) throw refusedTyping("gone", outcome.say);
             tx.put(heads, { session, body: JSON.stringify(outcome.head) });
             tx.put(blocks, { session, ref, body: JSON.stringify(outcome.block) });

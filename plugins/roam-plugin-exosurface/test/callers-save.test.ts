@@ -1,6 +1,6 @@
 // A save that another part of the plugin makes in the surface's store, of its own rows and nothing of the surface. The
 // caller here is a small object with one table, as such a part would have; Pi Roam's sessions are a stand-in that says who
-// may read and who may write.
+// may read and who may write. An operation is here too where the caller's own context must hold it up on its way.
 import assert from "node:assert/strict";
 import { after, before, beforeEach, it } from "node:test";
 import { DatabaseSync } from "node:sqlite";
@@ -16,7 +16,7 @@ import { surfacesPlugin } from "../plugin.ts";
 import type { ServerCtx, ServerTx } from "../server-host.ts";
 import { type RowsSelf, storeObject } from "../surface-store.ts";
 import { serveSurfaces, type Surfaces } from "../surfaces.ts";
-import { insert, plain } from "./every-kind.ts";
+import { callout, insert, plain } from "./every-kind.ts";
 import { clientOf } from "./support.ts";
 
 const Notes = surfacesPlugin.table("test-notes", { version: 1, columns: { session: SessionId, id: str(), note: str() }, key: ["session", "id"] });
@@ -128,6 +128,12 @@ void it("rule: a row one caller saves is there live for another, who calls nothi
   await until(his.notes, (now) => now.length === 1 && now[0] === "open: b1", within("Ann's note at Bob's", context));
 });
 
+void it("rule: a caller whose rows lack a live query that is named does not compile: its readers would wait for ever", () => {
+  // @ts-expect-error the rows hold no `live`
+  const forgetful = (host: Parameters<typeof serveSurfaces>[0]) => serveSurfaces(host, () => null, LIVE);
+  assert.equal(typeof forgetful, "function"); // The type check is the test.
+});
+
 void it("rule: a right that goes, or an answer that stops, between the first check and the last keeps nothing", async () => {
   for (const [last, code] of [["no", "denied"], ["no answer", "busy"]] as const) {
     let may: Access = "yes";
@@ -200,4 +206,26 @@ void it("rule: a save that asks for no surface reads none of its blocks, and one
   assert.equal(codeOf(await surfaces.save({ session }, YES, ann.ctx, (tx, rows) => { rows.put(tx, session, "n", "still"); })), "saved");
   assert.deepEqual(await notes(), ["still"]);
   assert.equal(codeOf(await surfaces.save({ session }, () => "no", ann.ctx, () => null)), "denied");
+});
+
+void it("rule: when a text goes between an operation's first ruling and its save, and the operation gives it back, it starts as that says, never with old words", async () => {
+  const untitled = { do: "value", ref: "c", field: "titled" } as const;
+  assert.ok((await ann.act(insert("c", callout, { "": "Bring cash", title: "old" }))).ok);
+  // The operation is ruled on before it holds its texts: the title goes right then.
+  let gone: Promise<unknown> | undefined;
+  const slowly = new Proxy(ann.ctx, {
+    get: (ctx, name) => {
+      const value: unknown = Reflect.get(ctx, name, ctx);
+      if (name !== "get") return typeof value === "function" && !Object.hasOwn(value, "prototype") ? (value.bind(ctx) as unknown) : value;
+      return async (...args: unknown[]) => {
+        if (JSON.stringify(args[1]).includes('"b1"')) await (gone ??= ann.act(untitled));
+        return (value as (...given: unknown[]) => unknown).apply(ctx, args);
+      };
+    },
+  });
+  const told = await surfaces.operate({ session, id: "back", seen: 2, edits: [{ ...untitled, value: true }, { do: "text", ref: "b1", old: "one", new: "1" }] }, YES, slowly);
+  assert.deepEqual([told, (await gone) as object], [{ ok: true, revision: 4, repeated: false }, { ok: true, revision: 3, repeated: false }]);
+  const { blocks } = await ann.read();
+  assert.deepEqual(blocks.find(({ ref }) => ref === "c")?.slots, ["", "title"]);
+  assert.deepEqual([await (await ann.text("c", "title")).words(), await (await ann.text("b1")).words()], ["", "1"]);
 });
