@@ -206,6 +206,9 @@ export async function openRoam() {
           if (wholly) await drawn(tab);
         },
         placed,
+        /** Waits until the module in the tab says that another page has the surface. */
+        toldElsewhere: (tab: string) =>
+          wait("the module to hear of the other page", () => browser.wait(`tabs[${JSON.stringify(tab)}].document.querySelector("[data-said]").textContent.includes('"elsewhere":true')`)),
         /** The tab takes the surface back; answers its new page's id. */
         claimAnew: async (tab: string) => {
           const before = await placed(tab, false);

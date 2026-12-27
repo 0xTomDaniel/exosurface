@@ -245,7 +245,7 @@ void it("two tabs: what the first typed unsaved goes to the second, and the rest
   const roam = await openRoam();
   try {
     for (const lost of ["what the page sends", "what Pi Roam answers"] as const) {
-      const { next, type, placed, claimAnew, said, after, saved, words } = await surfaceOf(roam, "start ");
+      const { next, type, placed, claimAnew, toldElsewhere, said, after, saved, words } = await surfaceOf(roam, "start ");
       const first = await next("one");
       roam.link.lose(lost);
       await type("one", "ABCD");
@@ -259,7 +259,7 @@ void it("two tabs: what the first typed unsaved goes to the second, and the rest
       await placed("one", false);
       await roam.browser.wait('line("one", "line-0").value.includes("12")');
       await type("one", "GH");
-      await hears(roam, "one");
+      await toldElsewhere("one");
       const { offered, unsaved } = await said("one");
       assert.deepEqual([offered, unsaved], [[], true], "its letters wait, and none is given up");
       assert.equal(await words(), "start ABCD12");
@@ -270,7 +270,7 @@ void it("two tabs: what the first typed unsaved goes to the second, and the rest
       await placed("two", false);
       await roam.browser.wait('line("two", "line-0").value.endsWith("GH")');
       await type("two", "3");
-      await hears(roam, "two");
+      await toldElsewhere("two");
       await claimAnew("two");
       assert.deepEqual(await after("two"), { words: "start ABCDEF12GH3", offered: [] }, lost);
     }
@@ -279,5 +279,3 @@ void it("two tabs: what the first typed unsaved goes to the second, and the rest
     await roam.close();
   }
 });
-/** Waits until the module says that another page has the surface. */
-const hears = (roam: Roam, tab: string) => roam.browser.wait(`tabs[${JSON.stringify(tab)}].document.querySelector("[data-said]").textContent.includes('"elsewhere":true')`);
