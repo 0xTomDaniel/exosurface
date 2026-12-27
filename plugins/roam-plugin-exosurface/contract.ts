@@ -17,7 +17,7 @@ import {
 } from "@earendil-works/pi-roam/v1";
 import { toolSwitches } from "@earendil-works/pi-roam/v1/harness";
 import type { CauseId, CauseState, Undelivered } from "./editor/exo-on-surface.ts";
-import { Change, Found, Insert, Look, Reading, Revised, Search } from "./exo-form.ts";
+import { Change, Found, Insert, Look, Reading, Replied, Reply, Revised, Search } from "./exo-form.ts";
 import { surfacesPlugin } from "./plugin.ts";
 
 /** The view that shows a session's surface. */
@@ -93,6 +93,11 @@ export type Over = Static<typeof Over>;
  * answers: the round's first, none when no person's act on the surface began the round.
  */
 const byExo = { id: str({ min: 1 }), round: int({ min: 0 }), cause: opt(str<CauseId>({ min: 1 })) };
+/**
+ * How a person's act comes. `cause`: the act's own id, the same when it is delivered again. `page`: the page it is made on
+ * (`SurfacePlace`); one that lost the surface fails with `elsewhere`, as its typing does.
+ */
+const byPerson = { cause: str({ min: 1, max: 200 }), page: str({ min: 1, max: 200 }) };
 /** What a person's act is answered. `again`: it could not be saved now, and the same act may be sent again. `say`: why not, for the person. */
 const Acted = union([obj({ ok: lit(true) }), obj({ ok: lit(false), again: bool(), say: str() })]);
 /**
@@ -101,7 +106,7 @@ const Acted = union([obj({ ok: lit(true) }), obj({ ok: lit(false), again: bool()
  */
 const at = int({ min: 0 });
 const finished = arr(str());
-/** What is done on a session's live document beside editing it in place: a person's press, and Exo's reading and changes. */
+/** What is done on a session's live document beside editing it in place: a person's acts for Exo, and Exo's reading and changes. */
 export const SurfaceActs = surfacesPlugin.remote("surface-acts", {
   version: 1,
   params: { session: SessionId },
@@ -110,26 +115,34 @@ export const SurfaceActs = surfacesPlugin.remote("surface-acts", {
   methods: {
     /**
      * Pauses Exo on the surface, or resumes it, for whoever may edit. What was changed meanwhile is not sent on
-     * resuming. `page` as in `press`. Which it is, `SurfaceReport` says.
+     * resuming. `page` as in every act. Which it is, `SurfaceReport` says.
      */
-    pause: method(obj({ page: str({ min: 1, max: 200 }), paused: bool() }), Acted),
+    pause: method(obj({ page: byPerson.page, paused: bool() }), Acted),
     /**
-     * Keeps the press of button `ref`, with the values it offers as saved. `cause`: the act's own id, the same when it is
-     * delivered again. `page`: the page it is made on (`SurfacePlace`); one that lost the surface fails with `elsewhere`, as
-     * its typing does. `finished` and `at` as in `look`: what was finished just before goes along, in the press's one turn.
+     * Keeps the press of button `ref`, with the values it offers as saved. `finished` and `at` as in `look`: what was
+     * finished just before goes along, in the press's one turn.
      */
-    press: method(obj({ cause: str({ min: 1, max: 200 }), ref: str(), page: str({ min: 1, max: 200 }), at: opt(at), finished: opt(finished) }), Acted),
+    press: method(obj({ ...byPerson, ref: str(), at: opt(at), finished: opt(finished) }), Acted),
+    /** Keeps a person's request in their own words, about block `ref` or the whole surface. */
+    request: method(obj({ ...byPerson, text: str(), ref: nullable(str()) }), Acted),
     /**
-     * Has Exo look at what its person finished, in one version and one turn; `cause` and `page` as in `press`. A block that
+     * Keeps a person's comment in its thread, and the act for Exo with it: a new thread on `block`, its id made by the page, or
+     * a reply in one that is there. `message`: the message's own id, made by the page.
+     */
+    comment: method(obj({ ...byPerson, message: str({ min: 1, max: 200 }), text: str(), on: union([obj({ block: str(), thread: str({ min: 1, max: 200 }) }), obj({ thread: str() })]) }), Acted),
+    /**
+     * Has Exo look at what its person finished, in one version and one turn. A block that
      * is as Exo last knew it is not told. With none left, or while Exo is paused, it is ok and nothing is kept.
      */
-    look: method(obj({ cause: str({ min: 1, max: 200 }), page: str({ min: 1, max: 200 }), at, finished }), Acted),
+    look: method(obj({ ...byPerson, at, finished }), Acted),
     read: method(Look, Reading),
     search: method(Search, Found),
     insert: method(obj({ ...byExo, asked: Insert }), Revised),
     change: method(obj({ ...byExo, asked: Change }), Revised),
-    /** Keeps the words a round ended with, until Exo answers on the surface. Not `kept`: it could not be saved now, and is to be sent again. */
-    ended: method(Ended, obj({ kept: bool() })),
+    /** Puts a reply of Exo's in a thread: the answer of its round. */
+    reply: method(obj({ ...byExo, asked: Reply }), Replied),
+    /** Keeps the words a round ended with, until Exo answers on the surface. Not `kept`: it could not be saved now, and is to be sent again. `answered`: Exo has answered in this round, and they are nothing to keep. */
+    ended: method(Ended, obj({ kept: bool(), answered: bool() })),
     /** Exo began a round that answers these acts. Told again it changes nothing. `kept` as above. */
     began: method(obj({ causes: arr(str<CauseId>()) }), obj({ kept: bool() })),
     /** That round is over, and so is each of its acts, once: told again it changes nothing. `kept` as above. */
@@ -138,5 +151,5 @@ export const SurfaceActs = surfacesPlugin.remote("surface-acts", {
 });
 
 /** Exo's surface tools, each switchable in a place's settings. */
-export const SURFACE_TOOLS = ["read", "search", "insert", "change"] as const;
+export const SURFACE_TOOLS = ["read", "search", "insert", "change", "reply"] as const;
 export const SurfaceToolsKind = surfacesPlugin.thing("tools", toolSwitches(SURFACE_TOOLS, "Exosurface"));

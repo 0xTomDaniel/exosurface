@@ -3,10 +3,12 @@
 // or with the right to change the surface taken from the person, then from Exo (`denied`);
 // or an answer outside the surface and its one correction (`final-retry`);
 // or a time changed and finished, which Exo answers unasked (`finished-change`);
+// or two comments and a request, with the threads and the surface after them (`comment`);
 // or what the open page hears of a press that Exo answers and of one that fails (`follow`);
 // or how the page runs and looks in Pi Roam in light and in dark (`runtime`). Each prints what it saw and checks it: any failed check exits non-zero.
 import assert from "node:assert/strict";
 import type { ExoOnSurface } from "../editor/exo-on-surface.ts";
+import { comment } from "./comment.ts";
 import { actIn, type Estimate, exo, notTheOwner, openEstimate, PRESS } from "./estimate.ts";
 import { follow, inWord } from "./follow.ts";
 import { changesIn, openItinerary } from "./itinerary.ts";
@@ -326,9 +328,9 @@ async function followed(): Promise<void> {
   console.log("ok: the open page heard what became of each press, also of the one that failed");
 }
 
-const scenario = { follow: followed, press, once, return: comeBack, restart, denied, "final-retry": finalRetry, "finished-change": finishedChange, runtime }[process.argv[2] ?? ""];
+const scenario = { follow: followed, press, once, return: comeBack, restart, denied, "final-retry": finalRetry, "finished-change": finishedChange, comment, runtime }[process.argv[2] ?? ""];
 if (!scenario) {
-  console.error("usage: demo/surface-turns <press|once|return|restart|denied|final-retry|finished-change|follow|runtime>");
+  console.error("usage: demo/surface-turns <press|once|return|restart|denied|final-retry|finished-change|comment|follow|runtime>");
   process.exitCode = 2;
 } else if (!process.env["CHROMIUM_BIN"]) {
   console.error("surface-turns: no headless Chromium shell in PLAYWRIGHT_BROWSERS_PATH");

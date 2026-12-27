@@ -10,6 +10,7 @@ import type { ServerTx } from "../../server-host.ts";
 import { servePlace } from "../../surface-place.ts";
 import type { RowsSelf } from "../../surface-store.ts";
 import { serveSurfaces, type SurfaceEdit } from "../../surfaces.ts";
+import { threadsOf } from "../../threads-store.ts";
 import { turnsOf } from "../../turns.ts";
 import { Beside } from "./contract.ts";
 
@@ -17,7 +18,7 @@ const Notes = surfacesPlugin.table("test-notes", { version: 1, columns: { sessio
 const rowsOf = (self: RowsSelf) => {
   const notes = self.table(Notes);
   const pages = openPagesOf(self);
-  return { pages, live: { ...pages.live, ...dispatchesOf(self).live, ...pausesOf(self).live, undelivered: turnsOf(self).undelivered }, put: (tx: ServerTx, session: SessionId, id: string) => { tx.put(notes, { session, id }); } };
+  return { pages, live: { ...pages.live, ...dispatchesOf(self).live, ...pausesOf(self).live, undelivered: turnsOf(self).undelivered, ...threadsOf(self).live }, put: (tx: ServerTx, session: SessionId, id: string) => { tx.put(notes, { session, id }); } };
 };
 /** Says where it is, then never goes on: the test kills the server there. */
 const stop = (where: string) => {

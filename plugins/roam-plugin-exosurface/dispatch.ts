@@ -71,10 +71,10 @@ const members = {
 };
 
 /**
- * How an act ended. `done`: Exo changed the surface for it; `undelivered`: its words are not on the surface (turns.ts);
+ * How an act ended. `done`: Exo changed the surface for it; `answered`: it replied in a thread alone; `undelivered`: its words are not on the surface (turns.ts);
  * `noAccess` and `notStarted`: it was dropped, as `dropped` says.
  */
-export type End = "done" | "nothingToAdd" | "stopped" | Failed;
+export type End = "done" | "answered" | "nothingToAdd" | "stopped" | Failed;
 export type Failed = "broke" | "undelivered" | "noAccess" | "notStarted";
 /** What became of the act, for the live report. */
 const became = {
@@ -244,11 +244,11 @@ export function dispatchesOf(self: RowStore) {
     drew: (tx: Tx, session: SessionId, cause: CauseId): void => {
       tx.update(rows, { session, cause }, { changed: true });
     },
-    /** The turn that answers these acts is over. An act that ended before stays as it ended. `undelivered`: its words are not on the surface. */
-    over: async (tx: Tx, session: SessionId, { causes, how }: Pick<Over, "causes" | "how">, undelivered: boolean): Promise<void> => {
+    /** The turn that answers these acts is over, with this `answer` (turns.ts). An act that ended before stays as it ended. */
+    over: async (tx: Tx, session: SessionId, { causes, how }: Pick<Over, "causes" | "how">, answer: "left" | "there" | undefined): Promise<void> => {
       const acts = await openOf(tx, session, causes);
       if (acts.length === 0) return;
-      await end(tx, session, acts, undelivered ? "undelivered" : how !== "ended" ? how : acts.some(({ changed }) => changed) ? "done" : "nothingToAdd");
+      await end(tx, session, acts, answer === "left" ? "undelivered" : how !== "ended" ? how : acts.some(({ changed }) => changed) ? "done" : answer === "there" ? "answered" : "nothingToAdd");
     },
     live: {
       acts: self.queries(

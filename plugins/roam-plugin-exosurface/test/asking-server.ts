@@ -9,6 +9,7 @@ import { surfacesPlugin } from "../plugin.ts";
 import { servePlace } from "../surface-place.ts";
 import type { RowsSelf } from "../surface-store.ts";
 import { serveSurfaces } from "../surfaces.ts";
+import { threadsOf } from "../threads-store.ts";
 import { turnStart } from "../turn-start.ts";
 import { turnsOf } from "../turns.ts";
 
@@ -27,7 +28,7 @@ export const Asking = surfacesPlugin.remote("test-asking", {
 const rowsOf = (self: RowsSelf) => {
   const pages = openPagesOf(self);
   const dispatches = dispatchesOf(self);
-  return { dispatches, pages, live: { ...pages.live, ...pausesOf(self).live, ...dispatches.live, undelivered: turnsOf(self).undelivered } };
+  return { dispatches, pages, live: { ...pages.live, ...pausesOf(self).live, ...dispatches.live, undelivered: turnsOf(self).undelivered, ...threadsOf(self).live } };
 };
 
 export default defineFacet((host) => {

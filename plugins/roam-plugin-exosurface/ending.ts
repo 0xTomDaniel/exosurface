@@ -1,6 +1,6 @@
-// How a turn of Exo's begins and ends, on the session's worker, which tells the server for the live report.
-// The person sees only the surface, so words Exo ends with outside it go
-// back to Exo once, in the same turn, whatever it drew before them. That it was told is read from the transcript, which Pi Roam
+// How a turn of Exo's begins and ends, on the session's worker, which tells the server for the live report. The person sees
+// only the surface, so words Exo ends with outside it go back to Exo once, in the same turn, whatever it drew before them;
+// only after a reply in a thread they are nothing more to tell. That it was told is read from the transcript, which Pi Roam
 // saves in one step with telling it, so a worker that starts again tells it no second time. The words go to the server first,
 // which keeps them until Exo answers on the surface. Pi Roam takes no correction while another input waits: that turn ends, and
 // its words stay kept for the visible fallback.
@@ -35,7 +35,7 @@ const CORRECTION = "Error: the person did not get that answer. Answer only on th
 /** What Exo's turns end with, for every conversation of `session`. */
 export function endingExtension(session: () => SessionId): Extension {
   const Settle = tellingTask("ending", session, (acts, { ended }: { ended: Ended; told: boolean }, ctx) => acts.ended(ended, ctx),
-    ({ told }) => (told ? {} : { continue: CORRECTION }));
+    ({ told }, { answered }) => (told || answered ? {} : { continue: CORRECTION }));
   const Close = tellingTask("over", session, (acts, over: Over, ctx) => acts.over(over, ctx), () => ({}));
   /** The newest round whose begin the server has kept. */
   let begun: number | undefined;
@@ -51,7 +51,7 @@ export function endingExtension(session: () => SessionId): Extension {
           const { round, causes } = await roundOf(api, context);
           if (round === undefined || causes.length === 0 || begun === round) return undefined;
           telling = telling.then(async () => {
-            if (begun !== round && (await tell(session(), (acts, ctx) => acts.began({ causes }, ctx), context))) begun = round;
+            if (begun !== round && (await tell(session(), (acts, ctx) => acts.began({ causes }, ctx), context)) !== undefined) begun = round;
           }).catch((error: unknown) => { reportError("exosurface: the begin of a turn was not told", error); });
           return undefined;
         },
@@ -69,7 +69,7 @@ export function endingExtension(session: () => SessionId): Extension {
           if (causes.length === 0) return;
           const how = reason === "aborted" || reason === "reset" ? "stopped" : "broke";
           telling = telling.then(async () => {
-            while (!(await tell(session(), (acts, ctx) => acts.over({ round, causes, how }, ctx), context))) await sleep(AGAIN_MS, context);
+            while ((await tell(session(), (acts, ctx) => acts.over({ round, causes, how }, ctx), context)) === undefined) await sleep(AGAIN_MS, context);
           }).catch((error: unknown) => { reportError("exosurface: the end of a turn was not told", error); });
         },
         onYield: async (answer, api, context) => {
@@ -88,15 +88,16 @@ export function endingExtension(session: () => SessionId): Extension {
 const AGAIN_MS = 1_000;
 
 type ActsCtx = Parameters<Parameters<typeof chord>[0]>[0];
-type Send = (acts: Awaited<ReturnType<typeof actsOf>>, ctx: ActsCtx) => Promise<{ kept: boolean }>;
+type Acts = Awaited<ReturnType<typeof actsOf>>;
 const actsOf = (session: SessionId, ctx: ActsCtx) => ctx.get(SurfaceActs, { session });
-/** Whether the server kept it; not when it is away or busy, and then it is to be told again. A refusal throws. */
-async function tell(session: SessionId, send: Send, context: Context): Promise<boolean> {
+/** The server's answer once it kept it; none when it is away or busy, and then it is to be told again. A refusal throws. */
+async function tell<Told extends { kept: boolean }>(session: SessionId, send: (acts: Acts, ctx: ActsCtx) => Promise<Told>, context: Context): Promise<Told | undefined> {
   try {
-    return (await chord(async (ctx) => send(await actsOf(session, ctx), ctx), context)).kept;
+    const told = await chord(async (ctx) => send(await actsOf(session, ctx), ctx), context);
+    return told.kept ? told : undefined;
   } catch (error) {
     if (context.abortSignal?.aborted === true || !isAway(error)) throw error;
-    return false;
+    return undefined;
   }
 }
 
@@ -104,11 +105,11 @@ async function tell(session: SessionId, send: Send, context: Context): Promise<b
  * A task that tells the server something of a turn until it is kept, then ends with what `then` gives. It sleeps while the
  * server is away, so neither the worker's end nor the server's loses it.
  */
-function tellingTask<Input extends JsonValue>(
+function tellingTask<Input extends JsonValue, Told extends { kept: boolean }>(
   name: string,
   session: () => SessionId,
-  send: (acts: Parameters<Send>[0], input: Input, ctx: ActsCtx) => ReturnType<Send>,
-  then: (input: Input) => YieldDecision,
+  send: (acts: Acts, input: Input, ctx: ActsCtx) => Promise<Told>,
+  then: (input: Input, told: Told) => YieldDecision,
 ) {
   return defineTask<Input, { phase: "settle" }, YieldDecision>({
     name: surfacesPlugin.id(name),
@@ -116,11 +117,12 @@ function tellingTask<Input extends JsonValue>(
     initial: () => ({ phase: "settle" }),
     phases: {
       settle: async ({ input }, runtime, context) => {
-        if (!(await tell(session(), (acts, ctx) => send(acts, input, ctx), context))) {
+        const told = await tell(session(), (acts, ctx) => send(acts, input, ctx), context);
+        if (told === undefined) {
           await runtime.sleepUntil(runtime.now() + AGAIN_MS, { phase: "settle" }, context);
           return;
         }
-        await runtime.commit(() => ({ status: "terminal", outcome: { status: "completed", result: then(input) } }), context);
+        await runtime.commit(() => ({ status: "terminal", outcome: { status: "completed", result: then(input, told) } }), context);
       },
     },
     abort: (_task, runtime, context) =>
