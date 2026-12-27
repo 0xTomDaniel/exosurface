@@ -1,14 +1,10 @@
 // The connection breaks once in the moment the page opens its texts, in a real browser on a real Pi Roam server: without a reload
 // every line and field comes back to be typed in, and what was typed before its text was open is saved, once.
 import assert from "node:assert/strict";
-import { after, before, it } from "node:test";
-import { setTimeout as sleep } from "node:timers/promises";
-import { BACKGROUND_CONTEXT as context } from "@earendil-works/pi-roam/v1";
-import { type Browser, targetPath, thingsStore } from "@earendil-works/pi-roam/v1/testing";
-import { SurfaceView } from "../contract.ts";
-import { openSurface } from "../demo/surface-page.ts";
+import { it, type TestContext } from "node:test";
+import type { Browser } from "@earendil-works/pi-roam/v1/testing";
 import { insert, plain } from "./every-kind.ts";
-import { clientOf, exoOf, newSurface } from "./support.ts";
+import { onOneServer } from "./keeping-hands.ts";
 
 const skip = process.env["CHROMIUM_BIN"] ? false : "no headless Chromium here (CHROMIUM_BIN)";
 const LINES = [
@@ -51,53 +47,17 @@ const breakable = (browser: Browser) => browser.call("Page.addScriptToEvaluateOn
   };
 }` });
 
-/** Ann's browser, on the one server of this file. */
-let opened: Awaited<ReturnType<typeof open>>;
-async function open() {
-  const ann = await openSurface([]);
-  try {
-    await breakable(ann.browser);
-    return { ann, pi: (await thingsStore(ann.page.server.host, context)).pi };
-  } catch (error) {
-    await ann.close();
-    throw error;
-  }
-}
-if (skip === false) {
-  before(async () => { opened = await open(); });
-  after(async () => { await opened.ann.close(); });
-}
-
-/** Ann on a new surface with LINES, every text open. */
-async function onLines() {
-  const { ann, pi } = opened;
-  const { page, browser } = ann;
-  const session = await newSurface(page.server, page.as);
-  const exo = await clientOf(page.server, exoOf(session), session);
-  const put = await exo.act(...LINES);
-  assert.ok(put.ok);
-  const address = page.origin + targetPath([pi, session], { kind: "workspace", workspace: session }, { kind: "view", view: SurfaceView });
-  await browser.evaluate("sessionStorage.clear()");
-  await browser.open(address);
-  await browser.wait(OPEN);
-  return {
-    ann, address, browser,
-    /** The words of the blocks as saved, once they are these. */
-    saved: async (now: (blocks: Awaited<ReturnType<typeof exo.read>>["blocks"]) => unknown, wanted: unknown) => {
-      for (const end = Date.now() + 10_000; ;) {
-        const found = now((await exo.read()).blocks);
-        if (JSON.stringify(found) === JSON.stringify(wanted) || Date.now() > end) {
-          assert.deepEqual(found, wanted);
-          return;
-        }
-        await sleep(20);
-      }
-    },
-  };
+const openSurface = await onOneServer(skip);
+/** Ann on a surface with LINES, in a browser whose connection can be cut. */
+async function onLines(t: TestContext) {
+  const ann = await openSurface(LINES);
+  t.after(() => ann.close());
+  await breakable(ann.browser);
+  return ann;
 }
 
 /** Loads the page anew, to be cut at this call, and types at the end of its first line before that line's text is open. */
-async function typesEarly({ browser, typeEach }: Awaited<ReturnType<typeof openSurface>>, cutAt: number, words: string) {
+async function typesEarly({ browser, typeEach }: Awaited<ReturnType<typeof onLines>>, cutAt: number, words: string) {
   await browser.evaluate(`sessionStorage.cutAt = "${String(cutAt)}"`);
   await browser.reload();
   await browser.wait("window.breaking.waits");
@@ -109,8 +69,11 @@ async function typesEarly({ browser, typeEach }: Awaited<ReturnType<typeof openS
   await typeEach(words);
 }
 
-void it("a connection cut at the opening of a new line's text takes neither the line nor what is typed in it", { skip }, async () => {
-  const { ann, browser, saved } = await onLines();
+void it("a connection cut at the opening of a new line's text takes neither the line nor what is typed in it", { skip }, async (t) => {
+  const ann = await onLines(t);
+  const { browser } = ann;
+  await browser.reload();
+  await browser.wait(OPEN);
   await ann.putCaret("lunch");
   await browser.evaluate("void (window.breaking.cutAt = 1)");
   await ann.press("Enter");
@@ -121,17 +84,18 @@ void it("a connection cut at the opening of a new line's text takes neither the 
   await ann.typeEach(" and bread");
   const made = (await ann.caret()).split(":")[0] ?? "";
   assert.equal(await ann.caret(), `${made}: Soup and bread|`);
-  await saved((blocks) => blocks.map(({ words }) => words[""]), ["Lunch", "Soup and bread", "Note"]);
+  await ann.saved((blocks) => { assert.deepEqual([...blocks.values()].map(({ words }) => words[""]), ["Lunch", "Soup and bread", "Note"]); });
   await browser.wait(OPEN);
   await ann.typeEach("!");
-  await saved((blocks) => blocks.find(({ ref }) => ref === made)?.words[""], "Soup and bread!");
+  await ann.saved((blocks) => { assert.equal(blocks.get(made)?.words[""], "Soup and bread!"); });
   assert.deepEqual(ann.errors(), []);
 });
 
 // Each of the three texts of LINES is opened by a call of its own. The last test cuts at the first.
 for (const [at, which] of [[2, "second"], [3, "third"]] as const)
-  void it(`a connection cut at the ${which} of the calls that open the page's texts takes no line, no field and no typed word`, { skip }, async () => {
-    const { ann, browser, saved } = await onLines();
+  void it(`a connection cut at the ${which} of the calls that open the page's texts takes no line, no field and no typed word`, { skip }, async (t) => {
+    const ann = await onLines(t);
+    const { browser } = ann;
     await typesEarly(ann, at, " at one");
     await browser.evaluate("window.breaking.go()");
     await browser.wait("window.breaking.cut");
@@ -139,14 +103,14 @@ for (const [at, which] of [[2, "second"], [3, "third"]] as const)
     await browser.wait(OPEN);
     await browser.evaluate(`document.querySelector('.b[data-id="note"] textarea').select()`);
     await ann.type("aisle");
-    await saved((blocks) => blocks.map(({ ref, words }) => [ref, words]), [["lunch", { "": "Lunch at one!" }], ["note", { "": "Note", value: "aisle" }]]);
+    await ann.saved((blocks) => { assert.deepEqual([...blocks].map(([ref, { words }]) => [ref, words]), [["lunch", { "": "Lunch at one!" }], ["note", { "": "Note", value: "aisle" }]]); });
     assert.deepEqual(ann.errors(), []);
   });
 
-void it("what another person types in the same line during the cut stands beside what was typed before the line's text was open", { skip }, async () => {
-  const { ann, address, browser, saved } = await onLines();
+void it("what another person types in the same line during the cut stands beside what was typed before the line's text was open", { skip }, async (t) => {
+  const ann = await onLines(t);
+  const { browser } = ann;
   const bob = await ann.another("Bob");
-  await bob.browser.open(address);
   await typesEarly(ann, 1, " at one");
   await bob.putCaret("lunch", 0);
   await bob.typeEach("Our ");
@@ -156,6 +120,6 @@ void it("what another person types in the same line during the cut stands beside
   await ann.type("!");
   await browser.wait(OPEN);
   for (const one of [ann, bob]) await one.says("lunch", "Our big Lunch at one!");
-  await saved((blocks) => blocks.find(({ ref }) => ref === "lunch")?.words[""], "Our big Lunch at one!");
+  await ann.saved((blocks) => { assert.equal(blocks.get("lunch")?.words[""], "Our big Lunch at one!"); });
   assert.deepEqual(ann.errors(), []);
 });

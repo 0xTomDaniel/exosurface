@@ -1,17 +1,15 @@
 // Lines, sections and columns dragged by their handles with the mouse, by two people in two browsers on one surface in Pi Roam.
 import assert from "node:assert/strict";
-import { after, it } from "node:test";
+import { it, type TestContext } from "node:test";
 import { setTimeout as sleep } from "node:timers/promises";
-import { BACKGROUND_CONTEXT as context } from "@earendil-works/pi-roam/v1";
-import { DESKTOP, targetPath, thingsStore } from "@earendil-works/pi-roam/v1/testing";
-import { SurfaceView } from "../contract.ts";
+import { DESKTOP } from "@earendil-works/pi-roam/v1/testing";
 import { changesIn } from "../demo/itinerary.ts";
-import { holdBack, letGo, NARROW, openSurface } from "../demo/surface-page.ts";
+import { holdBack, letGo, NARROW } from "../demo/surface-page.ts";
 import type { BlockBody } from "../editor/blocks.ts";
 import { insert, type Insert, plain } from "./every-kind.ts";
+import { onOneServer } from "./keeping-hands.ts";
 import { handleOn } from "./moving-hands.ts";
 import { storedTurns } from "./stored.ts";
-import { clientOf, exoOf, newSurface } from "./support.ts";
 
 const skip = process.env["CHROMIUM_BIN"] ? false : "no headless Chromium here (CHROMIUM_BIN)";
 const line = (ref: string, words: string, parent: string | null = null) => insert(ref, plain, { "": words }, parent);
@@ -19,46 +17,23 @@ const heading = (ref: string, words: string) => insert(ref, { type: "text", text
 const COLUMNS: BlockBody = { type: "group", text: false, value: { as: "columns" } };
 const COLUMN: BlockBody = { type: "group", text: true, value: { as: "stack" } };
 
-/** Ann and Bob, each in a browser, on the one server of this file. */
-let opened: ReturnType<typeof open> | undefined;
-async function open() {
-  const ann = await openSurface([]);
-  try {
-    return { ann, bob: await ann.another("Bob"), pi: (await thingsStore(ann.page.server.host, context)).pi };
-  } catch (error) {
-    await ann.close();
-    throw error;
-  }
-}
-after(async () => { await (await opened)?.ann.close(); });
-
-/** Both on a new surface with these blocks. */
-async function two(blocks: readonly Insert[]) {
-  const { ann, bob, pi } = await (opened ??= open());
-  const { page, browser } = ann;
-  const session = await newSurface(page.server, page.as);
-  const exo = await clientOf(page.server, exoOf(session), session);
-  const put = await exo.act(...blocks);
-  assert.ok(put.ok);
-  const address = page.origin + targetPath([pi, session], { kind: "workspace", workspace: session }, { kind: "view", view: SurfaceView });
-  for (const one of [browser, bob.browser]) {
-    await one.open(address);
-    await one.wait(`document.querySelector('.sheet [data-id="${blocks[0]?.block.ref ?? ""}"]')`);
-  }
-  const order = async () => (await exo.read()).blocks.map(({ ref }) => ref);
+const openSurface = await onOneServer(skip);
+/** Ann and Bob on a surface with these blocks. */
+async function two(t: TestContext, blocks: readonly Insert[]) {
+  const ann = await openSurface(blocks);
+  t.after(() => ann.close());
+  const bob = await ann.another("Bob");
+  const order = async () => (await ann.exo.read()).blocks.map(({ ref }) => ref);
   return {
-    ann, bob, session, order, hers: handleOn(browser), his: handleOn(bob.browser),
+    ann, bob, order, hers: handleOn(ann.browser), his: handleOn(bob.browser),
     /** Waits until the blocks are saved in this order: whoever moves one sees it before. */
-    saved: async (refs: readonly string[]) => {
-      for (const end = Date.now() + 10_000; (await order()).join() !== refs.join() && Date.now() < end;) await sleep(20);
-      assert.deepEqual(await order(), refs);
-    },
+    saved: (refs: readonly string[]) => ann.saved((now) => { assert.deepEqual([...now.keys()], refs); }),
     noErrors: () => { assert.deepEqual(ann.errors(), []); },
   };
 }
 
-void it("acceptance-drag: a line dragged between two others shows there for both, and whoever types keeps the cursor", { skip }, async () => {
-  const { ann, bob, hers, his, order, noErrors } = await two([line("one", "Pack bags"), line("two", "Book the train"), line("three", "Lock the door")]);
+void it("acceptance-drag: a line dragged between two others shows there for both, and whoever types keeps the cursor", { skip }, async (t) => {
+  const { ann, bob, hers, his, order, noErrors } = await two(t, [line("one", "Pack bags"), line("two", "Book the train"), line("three", "Lock the door")]);
   await bob.putCaret("two", 4);
   await ann.putCaret("two", 0);
   await hers.drag("three", { below: "one" });
@@ -84,8 +59,8 @@ void it("acceptance-drag: a line dragged between two others shows there for both
   noErrors();
 });
 
-void it("acceptance-columns and -columns-close: a line dragged to another's right edge stands beside it, and out again both have the full width", { skip }, async () => {
-  const { hers, his, order, noErrors } = await two([line("one", "Pack bags"), line("two", "Book the train"), line("three", "Lock the door")]);
+void it("acceptance-columns and -columns-close: a line dragged to another's right edge stands beside it, and out again both have the full width", { skip }, async (t) => {
+  const { hers, his, order, noErrors } = await two(t, [line("one", "Pack bags"), line("two", "Book the train"), line("three", "Lock the door")]);
   await hers.drag("two", { rightOf: "one" });
   for (const one of [hers, his]) await one.beside("one", "two");
   await hers.drag("two", { below: "three" });
@@ -97,8 +72,8 @@ void it("acceptance-columns and -columns-close: a line dragged to another's righ
   noErrors();
 });
 
-void it("a whole set of columns is dragged by the handle above it", { skip }, async () => {
-  const { ann, hers, his, noErrors } = await two([insert("set", COLUMNS, {}), insert("left", COLUMN, { "": "" }, "set"), line("one", "Pack bags", "left"), insert("right", COLUMN, { "": "" }, "set"), line("two", "Book the train", "right"), line("three", "Lock the door")]);
+void it("a whole set of columns is dragged by the handle above it", { skip }, async (t) => {
+  const { ann, hers, his, noErrors } = await two(t, [insert("set", COLUMNS, {}), insert("left", COLUMN, { "": "" }, "set"), line("one", "Pack bags", "left"), insert("right", COLUMN, { "": "" }, "set"), line("two", "Book the train", "right"), line("three", "Lock the door")]);
   await hers.drag("set", { below: "three" });
   for (const one of [hers, his]) {
     await one.shows(["Lock the door", "Pack bags", "Book the train"]);
@@ -112,8 +87,8 @@ void it("a whole set of columns is dragged by the handle above it", { skip }, as
   noErrors();
 });
 
-void it("acceptance-section: a heading dragged below another section takes its three lines along", { skip }, async () => {
-  const { ann, session, hers, his, order, noErrors } = await two([heading("food", "Food"), line("a", "Bread"), line("b", "Milk"), line("c", "Eggs"), heading("way", "The way"), line("d", "Train")]);
+void it("acceptance-section: a heading dragged below another section takes its three lines along", { skip }, async (t) => {
+  const { ann, hers, his, order, noErrors } = await two(t, [heading("food", "Food"), line("a", "Bread"), line("b", "Milk"), line("c", "Eggs"), heading("way", "The way"), line("d", "Train")]);
   await hers.lift("food", { below: "d" });
   assert.deepEqual(await hers.lifted(), ["food", "a", "b", "c"], "the page shows what goes along");
   await hers.letGo();
@@ -122,14 +97,14 @@ void it("acceptance-section: a heading dragged below another section takes its t
   await his.shows(now);
   assert.deepEqual(await order(), ["way", "d", "food", "a", "b", "c"]);
   // Exo is asked to look at the heading alone, once.
-  const asked = () => storedTurns(ann.page.server.dataDir, session).map((words) => changesIn(words).map(({ ref }) => ref));
+  const asked = () => storedTurns(ann.page.server.dataDir, ann.session).map((words) => changesIn(words).map(({ ref }) => ref));
   for (const end = Date.now() + 20_000; asked().length === 0 && Date.now() < end;) await sleep(50);
   assert.deepEqual(asked(), [["food"]]);
   noErrors();
 });
 
-void it("acceptance-conflicting-move: an older move changes nothing, and the person sees why", { skip }, async () => {
-  const { ann, hers, his, saved, noErrors } = await two([line("one", "Pack bags"), line("two", "Book the train"), line("three", "Lock the door")]);
+void it("acceptance-conflicting-move: an older move changes nothing, and the person sees why", { skip }, async (t) => {
+  const { ann, hers, his, saved, noErrors } = await two(t, [line("one", "Pack bags"), line("two", "Book the train"), line("three", "Lock the door")]);
   // What Ann's page sends stays on its way until Bob has moved the line.
   await holdBack(ann.browser);
   await hers.drag("one", { below: "two" });
@@ -144,10 +119,10 @@ void it("acceptance-conflicting-move: an older move changes nothing, and the per
   noErrors();
 });
 
-void it("a card, a toggle, a choice, a line in a column and a set have a handle; what a card, a toggle or a choice holds has none, and its keys move nothing", { skip }, async () => {
+void it("a card, a toggle, a choice, a line in a column and a set have a handle; what a card, a toggle or a choice holds has none, and its keys move nothing", { skip }, async (t) => {
   const group = (ref: string, value: Extract<BlockBody, { type: "group" }>["value"], words: string, parent: string | null = null) => insert(ref, { type: "group", text: true, value } as BlockBody, { "": words }, parent);
   const check: BlockBody = { type: "input", text: true, value: { holds: "check", value: false } };
-  const surface = await two([
+  const surface = await two(t, [
     group("trip", { as: "card" }, "Trip"), insert("bags", plain, { "": "Pack bags" }, "trip"), insert("paid", check, { "": "Paid" }, "trip"),
     group("now", { as: "toggle", open: true }, "Now"), insert("door", plain, { "": "Lock the door" }, "now"), insert("keys", plain, { "": "Hand in the keys" }, "now"),
     insert("meal", { type: "input", text: true, value: { holds: "choice", many: false, picked: [] } }, { "": "Meal" }), insert("fish", { type: "option", text: true, value: { sends: "fish" } }, { "": "Fish" }, "meal"),

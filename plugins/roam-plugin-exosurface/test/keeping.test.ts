@@ -16,7 +16,7 @@ const time: BlockBody = { type: "input", text: true, value: { holds: "time", val
 const card: BlockBody = { type: "group", text: true, value: { as: "card" } };
 const stack: BlockBody = { type: "group", text: true, value: { as: "stack" } };
 type Hands = Pick<Awaited<ReturnType<typeof Open>>, "browser">;
-const openSurface = onOneServer(skip);
+const openSurface = await onOneServer(skip);
 const says = ({ browser }: Hands, ref: string, said: string) => keepingOn(browser).says(ref, said);
 /** What the menu offers of Keep for the block. */
 const offered = async (surface: Hands & { press(key: "Escape"): Promise<void> }, ref: string) => {

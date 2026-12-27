@@ -1,6 +1,6 @@
 // A person's hands and eyes on what is kept on a surface, in a real browser, for the tests and the demo.
 import assert from "node:assert/strict";
-import { after, before } from "node:test";
+import { after } from "node:test";
 import { BACKGROUND_CONTEXT as context } from "@earendil-works/pi-roam/v1";
 import { type Browser, DESKTOP, type TestServer, type Viewport } from "@earendil-works/pi-roam/v1/testing";
 import { openSurface } from "../demo/surface-page.ts";
@@ -18,16 +18,15 @@ export const STOP = "Stop keeping";
 const LINES = `[...document.querySelectorAll(".sheet .txt")].filter((one) => one.checkVisibility()).map((one) => one.textContent)`;
 const button = (name: string) => `[...document.querySelectorAll(".exo-bar button, .foot button")].find((one) => one.textContent === ${JSON.stringify(name)})`;
 
-/** One server for all tests of a file: what it gives opens a surface there, with people and browsers of its own. */
-export function onOneServer(skip: unknown): (blocks: readonly Insert[], viewport?: Viewport) => ReturnType<typeof openSurface> {
+/** One server for all tests of a file: what it gives opens a surface there, with people and browsers of its own. Awaited as the file loads, so no test pays for the start. */
+export async function onOneServer(skip: unknown): Promise<(blocks: readonly Insert[], viewport?: Viewport) => ReturnType<typeof openSurface>> {
   let server: TestServer | undefined;
-  before(async () => {
-    if (skip !== false) return;
+  if (skip === false) {
     server = await startServer();
-    // So that no test pays for the first page of a server.
+    after(async () => { await server?.close(context); });
+    // The first page of a server takes longest.
     await (await openSurface([insert("first", plain, { "": "First" })], DESKTOP, undefined, server)).close();
-  });
-  after(async () => { await server?.close(context); });
+  }
   return (blocks, viewport) => openSurface(blocks, viewport, undefined, server);
 }
 

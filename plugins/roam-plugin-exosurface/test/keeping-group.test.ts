@@ -14,7 +14,7 @@ const line = (ref: string, words: string, body: BlockBody = plain, parent: strin
 const DAY = [line("day", "Monday", heading), line("bags", "Pack bags"), line("dinner", "", time), line("note", ""), line("last", "Go")];
 const keep = { do: "keep", ref: "day", keep: "words", with: ["bags", "dinner", "note"] } as const;
 
-const openSurface = onOneServer(skip);
+const openSurface = await onOneServer(skip);
 const open = async (blocks: readonly Insert[]) => {
   const surface = await openSurface(blocks);
   return { ...surface, hers: keepingOn(surface.browser), hand: handleOn(surface.browser) };

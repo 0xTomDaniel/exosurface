@@ -1,11 +1,12 @@
 // What a person sets inside a card or a toggle on a surface in Pi Roam, in real browsers: as outside one, on the same path.
 import assert from "node:assert/strict";
 import { it } from "node:test";
-import { openSurface } from "../demo/surface-page.ts";
 import type { BlockBody, InputBlock } from "../editor/blocks.ts";
 import { insert } from "./every-kind.ts";
+import { onOneServer } from "./keeping-hands.ts";
 
 const skip = process.env["CHROMIUM_BIN"] ? false : "no headless Chromium here (CHROMIUM_BIN)";
+const openSurface = await onOneServer(skip);
 const input = (ref: string, value: InputBlock["value"], words: Record<string, string>, parent: string) => insert(ref, { type: "input", text: true, value }, words, parent);
 const todo = (ref: string, words: string, parent: string) => input(ref, { holds: "check", value: false }, { "": words }, parent);
 const group = (ref: string, value: Extract<BlockBody, { type: "group" }>["value"], words: string) => insert(ref, { type: "group", text: true, value } as BlockBody, { "": words });
