@@ -169,9 +169,12 @@ export class RoamWindow {
     if (workspace === undefined) throw new Error(`${address} is no surface's address`);
     await this.open(targetPath(path, { kind: "workspace", workspace }, { kind: "view", view: SurfaceView }));
     const place = `person.pressable(${JSON.stringify(label)})`;
-    await this.#shows(place);
-    const at = { ...(await this.browser.evaluate<{ x: number; y: number }>(place)), button: "left", clickCount: 1 };
-    for (const type of ["mousePressed", "mouseReleased"]) await this.browser.call("Input.dispatchMouseEvent", { type, ...at });
+    // The button is there before the page has the surface: a press made then is not sent, the page says so, and the person presses again.
+    do {
+      await this.#shows(place);
+      const at = { ...(await this.browser.evaluate<{ x: number; y: number }>(place)), button: "left", clickCount: 1 };
+      for (const type of ["mousePressed", "mouseReleased"]) await this.browser.call("Input.dispatchMouseEvent", { type, ...at });
+    } while (await this.browser.evaluate<boolean>(`document.querySelector("[role=alert]")?.textContent?.includes("This was not sent.") === true`));
   }
 
   /** What the window shows once the surface in view has the title `title`. */
