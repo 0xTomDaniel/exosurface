@@ -22,7 +22,7 @@ import { makeWorkspace, Things } from "@earendil-works/pi-roam/v1/server";
 import { SignIns } from "@earendil-works/pi-roam/v1/server/sign-in";
 import { AgentConversation, AgentKind, SessionWorkspace } from "@earendil-works/pi-roam/v1/sessions";
 import type { ConversationView } from "@earendil-works/pi-roam/v1/web";
-import { Browser, DESKTOP, type OpenedPage, type PagePerson, type TestServer, openPage, owner, targetPath, within } from "@earendil-works/pi-roam/v1/testing";
+import { Browser, DESKTOP, type OpenedPage, type PagePerson, type TestServer, openPage, owner, person, targetPath, thingsStore, within } from "@earendil-works/pi-roam/v1/testing";
 import { SurfaceActs } from "../contract.ts";
 import { surfacesPlugin } from "../plugin.ts";
 import { closing, limited } from "./limits.ts";
@@ -135,10 +135,12 @@ const PERSON = `window.person = (() => {
   };
   return { field, button, pressable, words, totals, total, look };
 })();`;
-/** In the page, before its first script: what it sends on its connection, and a way to lose what comes back. */
+/** In the page, before its first script: what it sends on its connection, and ways to lose that or what comes back. */
 const CONNECTION = `{
   window.sent = [];
   let armed = false;
+  let away = false;
+  window.losePresses = () => { away = true; };
   let lost = false;
   const open = new Set();
   window.loseReceipts = () => { armed = true; };
@@ -155,6 +157,7 @@ const CONNECTION = `{
     send(frame) {
       const words = typeof frame === "string" ? frame : new TextDecoder().decode(frame);
       window.sent.push(words);
+      if (away && words.includes('"cause"')) return;
       lost ||= armed && words.includes('"cause"');
       super.send(frame);
     }
@@ -176,6 +179,10 @@ export interface Estimate {
   controls(): Promise<readonly string[]>;
   /** The surface's blocks as saved now, with their words. */
   saved(): Promise<readonly { readonly ref: string; readonly words: Readonly<Record<string, string>> }[]>;
+  /** Waits for these typed values, by field, to be saved. */
+  savedAs(values: Readonly<Record<string, string>>): Promise<void>;
+  /** Waits for the open page to say why something did not happen, and gives its words. */
+  told(): Promise<string>;
   /** The total the open page shows. */
   shown(): Promise<string>;
   /** What Pi Roam's security policy refused on the open page. */
@@ -192,6 +199,8 @@ export interface Estimate {
   field(label: string): Promise<string>;
   /** From the next press on nothing the server answers reaches the open page: its receipt is lost on the way. */
   loseReceipts(): Promise<void>;
+  /** From now on no press reaches the server from the open page, until it is loaded anew. */
+  losePresses(): Promise<void>;
   /** The open page's connection breaks, and it connects again by itself. */
   reconnect(): Promise<void>;
   /** Waits for the open page to have put `count` presses on its connection. */
@@ -204,12 +213,18 @@ export interface Estimate {
   comeBack(): Promise<void>;
   /** Stops Pi Roam and starts it again on the same data. No view is open after it. */
   restart(): Promise<void>;
+  /** Gives the person signed in, or Exo as the session's agent, this role in the session, through Pi Roam. */
+  role(of: "person" | "exo", role: "editor" | "viewer"): Promise<void>;
   close(): Promise<void>;
 }
 
 /** Starts Pi Roam's test server with this plugin and a browser: the one place that does. */
-const startRoam = (colorScheme: "light" | "dark"): Promise<OpenedPage> =>
-  openPage({ plugins: [PLUGIN_FOLDER], as: owner, viewport: DESKTOP, colorScheme }, context);
+const startRoam = (colorScheme: "light" | "dark", as: typeof owner): Promise<OpenedPage> =>
+  openPage({ plugins: [PLUGIN_FOLDER], as, viewport: DESKTOP, colorScheme }, context);
+
+/** Signs in as Ann, an editor in Pi's workspace: Pi Roam takes no right from the machine's owner, nor all from a session's maker. */
+export const notTheOwner: typeof owner = async (server, ctx) =>
+  person(server, { name: "Ann", in: [(await thingsStore(server.host, ctx)).pi] }, ctx);
 
 /** Makes a session on `server` whose agent answers with `model`; nothing is asked of it yet. */
 export async function startSession(server: TestServer, as: PagePerson, model: ScriptedModel): Promise<SessionId> {
@@ -246,8 +261,8 @@ export const turnsOf = ({ requests }: ScriptedModel): readonly string[] => {
   return asked.flatMap((words, at) => words.slice(asked[at - 1]?.length ?? 0));
 };
 
-/** Starts it all, has Exo draw the page, and opens the session's surface in the browser. `script`: another Exo than `exo`. */
-export async function openEstimate(colorScheme: "light" | "dark" = "light", script: Script = exo): Promise<Estimate> {
+/** Starts it all, has Exo draw the page, and opens the session's surface in the browser. `script`: another Exo than `exo`; `signIn`: who the person is. */
+export async function openEstimate(colorScheme: "light" | "dark" = "light", script: Script = exo, signIn: typeof owner = owner): Promise<Estimate> {
   const model = await scriptedModel(script);
   /** Pi Roam and its browser as they run now. */
   let running: Promise<OpenedPage> | undefined;
@@ -260,7 +275,7 @@ export async function openEstimate(colorScheme: "light" | "dark" = "light", scri
     }
   });
   try {
-    const started = (running = startRoam(colorScheme));
+    const started = (running = startRoam(colorScheme, signIn));
     const page = await limited("Pi Roam and its browser to start", () => started);
     const { server, as } = page;
     let opened = page;
@@ -270,7 +285,7 @@ export async function openEstimate(colorScheme: "light" | "dark" = "light", scri
     };
     const wait = <T>(what: string, work: () => Promise<T>) => limited(what, work, opened);
     await wait("the page to take a script", () => watched(page.browser));
-    const session = await wait("the scripted model's provider and a session", () => startSession(server, as, model));
+    const session = await wait("the scripted model's provider and a session", async () => startSession(server, await owner(server, context), model));
     const asPerson = async <T>(use: (ctx: RoamCtx) => Promise<T>) =>
       (await opened.server.client(as, context)).root(use, context);
     const conversation = <T>(use: (main: Awaited<ReturnType<typeof mainOf>>, ctx: RoamCtx) => Promise<T>) =>
@@ -321,6 +336,7 @@ export async function openEstimate(colorScheme: "light" | "dark" = "light", scri
         const cause = frame.includes('"go"') ? /"cause":"([^"]+)"/.exec(frame)?.[1] : undefined;
         return cause === undefined ? [] : [cause];
       });
+    const saved = () => asPerson(async (ctx) => (await (await ctx.get(SurfaceActs, { session })).read(ctx)).blocks);
     const leave = async () => {
       if (viewed) await wait("the view to close", () => opened.browser.close());
       viewed = false;
@@ -344,7 +360,15 @@ export async function openEstimate(colorScheme: "light" | "dark" = "light", scri
         );
       }),
       shown: () => wait("the total's words", () => opened.browser.evaluate<string>("person.total()")),
-      saved: () => wait("the saved blocks", () => asPerson(async (ctx) => (await (await ctx.get(SurfaceActs, { session })).read(ctx)).blocks)),
+      saved: () => wait("the saved blocks", saved),
+      savedAs: (values) => wait("the typed words to be saved", async () => {
+        const kept = async () => Object.fromEntries((await saved()).map(({ ref, words }) => [ref, words["value"]]));
+        for (let now = await kept(); Object.entries(values).some(([ref, value]) => now[ref] !== value); now = await kept()) await sleep(20);
+      }),
+      told: () => wait("the page to say why", async () => {
+        await opened.browser.wait(`document.querySelector("[role=alert]")`);
+        return opened.browser.evaluate<string>(`document.querySelector("[role=alert]").innerText.trim()`);
+      }),
       refusals: () => wait("the page's refusals", () => opened.browser.evaluate("window.refusals")),
       press: () => wait("the button to press", () => pressAt(opened.browser)),
       total: (shown) => wait(`the total ${shown}`, () =>
@@ -359,6 +383,7 @@ export async function openEstimate(colorScheme: "light" | "dark" = "light", scri
       field: (label) => wait(`the field "${label}"`, () =>
         opened.browser.evaluate<string>(`((field) => field?.value ?? field?.innerText ?? "")(person.field(${JSON.stringify(label)}))`)),
       loseReceipts: () => wait("the page to lose receipts", () => opened.browser.evaluate("window.loseReceipts()")),
+      losePresses: () => wait("the page to lose its presses", () => opened.browser.evaluate("window.losePresses()")),
       reconnect: () => wait("the page's connection to break", () => opened.browser.evaluate("window.reconnect()")),
       delivered,
       deliveredAll: (count) => wait(`${String(count)} deliveries`, async () => {
@@ -387,6 +412,11 @@ export async function openEstimate(colorScheme: "light" | "dark" = "light", scri
         await leave();
         nowOn(await wait("Pi Roam to restart", () => opened.server.restart(context)), opened.browser);
       },
+      role: (of, role) => wait(`the role ${role}`, async () => {
+        const by = { kind: "person", person: as.person } as const;
+        const party = of === "person" ? by : ({ kind: "agent", session } as const);
+        await (await thingsStore(opened.server.host, context)).setRole({ workspace: session, party, role, source: by, by }, context);
+      }),
       close,
     };
   } catch (error) {
