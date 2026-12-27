@@ -3,7 +3,7 @@
 import { once } from "node:events";
 import { connect, createServer, type Server } from "node:net";
 import { BACKGROUND_CONTEXT as context } from "@earendil-works/pi-roam/v1";
-import { type Browser, DESKTOP, openPage, owner, type PagePerson, targetPath, thingsStore, type Viewport } from "@earendil-works/pi-roam/v1/testing";
+import { type Browser, DESKTOP, openPage, owner, type PagePerson, targetPath, type TestServer, thingsStore, type Viewport } from "@earendil-works/pi-roam/v1/testing";
 import { SurfaceView } from "../contract.ts";
 import type { BlockBody } from "../editor/blocks.ts";
 import { insert, type Insert } from "../test/every-kind.ts";
@@ -146,9 +146,19 @@ const handsOn = (browser: Browser) => {
   };
 };
 
-/** Starts it all, with `blocks` on the surface. */
-export async function openSurface(blocks: readonly Insert[], viewport: Viewport = DESKTOP, plugins = PLUGIN_FOLDER) {
-  const page = await openPage({ plugins: [plugins], as: owner, viewport }, context);
+/** The browser of a new person on a server that runs already, and stays. */
+async function pageOn(server: TestServer, viewport: Viewport) {
+  const as = await personAt(server, "Ann");
+  const browser = await signedIn(server, as);
+  await browser.size(viewport);
+  const origin = `http://127.0.0.1:${String(server.port)}`;
+  return { server, browser, as, origin, open: (path: string) => browser.open(origin + path), close: () => browser.close() };
+}
+
+/** Starts it all, with `blocks` on a new surface; on a server that runs already where `on` is one and no folder of plugins. */
+export async function openSurface(blocks: readonly Insert[], viewport: Viewport = DESKTOP, on: string | TestServer = PLUGIN_FOLDER) {
+  const page = typeof on === "string" ? await openPage({ plugins: [on], as: owner, viewport }, context) : await pageOn(on, viewport);
+  const before = page.server.errors.length;
   try {
     const { browser, server } = page;
     const session = await newSurface(server, page.as);
@@ -226,7 +236,7 @@ export async function openSurface(blocks: readonly Insert[], viewport: Viewport 
         await once(door.listen(Number(new URL(page.origin).port), "127.0.0.1"), "listening");
       },
       words: () => browser.evaluate<string>(WORDS),
-      errors: () => [...browser.errors, ...others.flatMap(({ errors }) => errors), ...server.errors],
+      errors: () => [...browser.errors, ...others.flatMap(({ errors }) => errors), ...server.errors.slice(before)],
       close: async () => {
         await Promise.allSettled(others.map((other) => other.close()));
         await page.close(context);
