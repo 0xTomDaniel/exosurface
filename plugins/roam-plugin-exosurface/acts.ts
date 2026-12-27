@@ -3,11 +3,10 @@
 import { isDeepStrictEqual } from "node:util";
 import { allow, deny, forbidden, invalid, type SessionId } from "@earendil-works/pi-roam/v1";
 import type { Block, Surface } from "../roam-page-code/built/live-document.js";
-import { contextOf, sectionOf } from "../roam-page-code/built/live-sections.js";
 import { SurfaceActs } from "./contract.ts";
 import { type Dispatch, dispatchesOf, pressText, withData } from "./dispatch.ts";
 import type { CauseId } from "./editor/exo-on-surface.ts";
-import { changeEdits, found, insertEdits, moveEdits, reading, removeEdits, threadWritten, valueEdits } from "./exo-form.ts";
+import { changeEdits, insertEdits, moveEdits, removeEdits, threadWritten, valueEdits } from "./exo-form.ts";
 import { changesOf, knownOf, withChanges } from "./finished.ts";
 import { isUnanswered, letIn, mayLive } from "./access.ts";
 import { openPagesOf } from "./open-page.ts";
@@ -238,18 +237,12 @@ export function serveActs(host: ServerHost): Pick<Surfaces<unknown>, "forget"> {
               },
             }, ctx);
           }),
-        read: async ({ ref }, ctx) => {
-          if (ref !== undefined) {
-            const { revision, section } = answered(await surfaces.section({ session, ref }, () => mayRead.value, ctx));
-            return reading(revision, section);
-          }
-          const { revision, blocks } = answered(await surfaces.read(session, () => mayRead.value, ctx));
-          return reading(revision, sectionOf(blocks, null) ?? NO_OPENING, contextOf(blocks).index);
+        read: async ({ ref, from, after }, ctx) => {
+          const of = from !== undefined ? { from } : ref !== undefined ? { ref } : null;
+          const may = () => mayRead.value;
+          return answered(await (of === null ? surfaces.index({ session, after }, may, ctx) : surfaces.section({ session, after, ...of }, may, ctx)));
         },
-        search: async ({ words }, ctx) => {
-          const { revision, matches } = answered(await surfaces.search({ session, words }, () => mayRead.value, ctx));
-          return found(revision, matches);
-        },
+        search: async (asked, ctx) => answered(await surfaces.search({ session, ...asked }, () => mayRead.value, ctx)),
         insert: (change, ctx) => draw(change, insertEdits, ctx),
         change: (change, ctx) => draw(change, changeEdits, ctx),
         remove: (change, ctx) => draw(change, removeEdits, ctx),
@@ -288,13 +281,14 @@ function actNamed(named: string | undefined, first: CauseId | undefined, causes:
   throw invalid("args", `Nothing was changed: ${JSON.stringify(named)} is no act of this turn. \`answers\` is the \`act\` in a \`surface-act\` of this turn${causes.length === 0 ? ", which has none: leave it out" : `: ${causes.join(", ")}`}.`);
 }
 
-/** Nothing stands before the first heading. */
-const NO_OPENING = { ref: null, path: [], blocks: [], keep: [] };
 /** What was read, or the reason alone as the error Exo gets. */
-function answered<T extends { readonly ok: true } | { readonly ok: false; readonly reason: string }>(told: T): Extract<T, { readonly ok: true }> {
+function answered<T extends { readonly ok: true } | { readonly ok: false; readonly reason: string }>(told: T): Found<T> {
   if (!told.ok) throw invalid("args", told.reason);
-  return told as Extract<T, { readonly ok: true }>;
+  const found: { ok?: true } = { ...told };
+  delete found.ok;
+  return found as Found<T>;
 }
+type Found<T> = T extends { readonly ok: true } ? Omit<T, "ok"> : never;
 
 /** Whether a block stands in a group that is marked as an example: nothing in one is real. */
 function inExample({ blocks }: Surface, { parent }: Block): boolean {

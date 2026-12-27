@@ -12,9 +12,10 @@ import {
 import { callerOfPrincipal } from "@earendil-works/pi-roam/v1/server";
 import type { Edit, Operation, Refusal, Shown, Surface } from "../roam-page-code/built/live-document.js";
 import type { ChangedState, RemovedBlock, RoundBlock } from "../roam-page-code/built/live-before.js";
-import { contextOf, type IndexRow, type Match, search, type Section, sectionOf } from "../roam-page-code/built/live-sections.js";
+import { contextOf, type IndexRow, indexPart, searchPart, type Section, sectionPart } from "../roam-page-code/built/live-sections.js";
 import { SurfaceDocument, SurfaceWords } from "./document-contract.ts";
 import type { Author } from "./editor/exo-on-surface.ts";
+import { LETTERS } from "./exo-form.ts";
 import { ActEnded } from "./joint-act.ts";
 import { surfacesPlugin } from "./plugin.ts";
 import { type Access, isUnanswered, isYes, letIn, mayLive } from "./access.ts";
@@ -60,10 +61,15 @@ export interface Surfaces<Rows> {
    * there is. No section without a `ref`, or when that block is gone.
    */
   context(asked: { readonly session: SessionId; readonly ref?: string }, may: MayNow, ctx: ServerCtx): Promise<{ ok: true; revision: number; section: Section | null; index: IndexRow[] } | Unread>;
-  /** One section whole, read as `read` is: a heading's own, any other block's innermost, or for null the opening content. */
-  section(asked: { readonly session: SessionId; readonly ref: string | null }, may: MayNow, ctx: ServerCtx): Promise<{ ok: true; revision: number; section: Section } | Unread>;
-  /** Where `words` stand now, read as `read` is: in reading order, one match for each text and value that has them, upper and lower case alike. */
-  search(asked: { readonly session: SessionId; readonly words: string }, may: MayNow, ctx: ServerCtx): Promise<{ ok: true; revision: number; matches: Match[] } | Unread>;
+  /**
+   * One part of a section, read as `read` is: a heading's own, any other block's innermost, or for null the opening content;
+   * with `from` that block's, from it on. `after`: the `next` of the part before.
+   */
+  section(asked: { readonly session: SessionId; readonly after?: string | undefined } & ({ readonly ref: string | null } | { readonly from: string }), may: MayNow, ctx: ServerCtx): Promise<ReturnType<typeof sectionPart>>;
+  /** One part of the index of all sections and, after its last row, of the opening content, read as `read` is. `after` as in `section`. */
+  index(asked: { readonly session: SessionId; readonly after?: string | undefined }, may: MayNow, ctx: ServerCtx): Promise<ReturnType<typeof indexPart>>;
+  /** One part of where `words` stand now, read as `read` is: in reading order, one match for each text and value that has them, upper and lower case alike. `after` as in `section`. */
+  search(asked: { readonly session: SessionId; readonly words: string; readonly after?: string | undefined }, may: MayNow, ctx: ServerCtx): Promise<ReturnType<typeof searchPart>>;
   /** The blocks someone removed that are not back, newest first, read as `read` is: one entry for a block with all that went inside it, `held`. No joined line, closed column or what an undo took away. */
   removed(session: SessionId, may: MayNow, ctx: ServerCtx): Promise<{ ok: true; revision: number; blocks: RemovedBlock[] } | Unread>;
   /** What Exo's latest round, with every round that shares a cause with it, did that is still its doing, read as `read` is. No `rounds` when Exo did nothing yet. */
@@ -261,17 +267,19 @@ export function serveSurfaces<Rows extends Forgetting>(host: ServerHost, rowsOf:
       const now = await surfaces.read(session, may, ctx);
       return now.ok ? { ok: true, revision: now.revision, ...contextOf(now.blocks, ref) } : now;
     },
-    section: async ({ session, ref }, may, ctx) => {
+    section: async ({ session, after, ...of }, may, ctx) => {
       const now = await surfaces.read(session, may, ctx);
-      if (!now.ok) return now;
-      const section = sectionOf(now.blocks, ref);
-      return section === null ? { ok: false, reason: `The block ${String(ref)} is not on this surface.` } : { ok: true, revision: now.revision, section };
+      return now.ok ? sectionPart(now, of, { letters: LETTERS, after }) : now;
     },
-    search: async ({ session, words }, may, ctx) => {
+    index: async ({ session, after }, may, ctx) => {
+      const now = await surfaces.read(session, may, ctx);
+      return now.ok ? indexPart(now, { letters: LETTERS, after }) : now;
+    },
+    search: async ({ session, words, after }, may, ctx) => {
       const now = await surfaces.read(session, may, ctx);
       if (!now.ok) return now;
       if (words.trim() === "") return { ok: false, reason: "Say which words to look for." };
-      return { ok: true, revision: now.revision, matches: search(now.blocks, words) };
+      return searchPart(now, words, { letters: LETTERS, after });
     },
     finish: async ({ session, id, page }, mayEdit, ctx, alongside) => {
       const outcome = await answering(session, ctx, (author) =>
