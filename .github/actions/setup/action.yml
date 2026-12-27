@@ -1,0 +1,26 @@
+# What every job that runs repo tools needs first: the pinned tools and the frozen dependencies.
+name: setup
+description: Pinned tools and frozen dependencies of a checked out tree
+
+runs:
+  using: composite
+  steps:
+    # Tools come from mise.toml/mise.lock at the version mise-version pins; downloads cached by mise.lock.
+    - id: pins
+      shell: bash
+      run: echo "mise=$(tr -d '[:space:]' < mise-version)" >> "$GITHUB_OUTPUT"
+    - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: ~/.local/share/mise/downloads
+        key: mise-downloads-${{ runner.os }}-${{ hashFiles('mise.lock') }}
+    - uses: jdx/mise-action@6be3c7ed4c21d4f76b208d351d95aac273ebb76d # v5.2.4
+      env:
+        MISE_ALWAYS_KEEP_DOWNLOAD: "1"
+      with:
+        version: ${{ steps.pins.outputs.mise }}
+        cache: false
+
+    # Frozen pnpm installs of the root workspace and the nested a2ui spike and Pi Roam plugin projects (justfile setup-dependencies).
+    - name: frozen shipping and nonshipping source preparation
+      shell: bash
+      run: timeout -k 10 600 just setup-dependencies

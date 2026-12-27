@@ -276,7 +276,7 @@ void test('real-install shape: the namer\'s provider credential lives only in th
   }
 });
 
-void test('an OAuth auth.json entry for the namer\'s provider (one Pi refreshes): the namer runs in the primary agent folder as before #147, no namer folder; that choice is logged once across two namings; the primary auth.json is left as it was', async () => {
+void test('an OAuth auth.json entry for the namer\'s provider (one Pi refreshes): the namer runs in the primary agent folder as before #147, no namer folder; that choice is logged once across two namings; the primary auth.json is left as it was', async t => {
   const agent = join(f.home, 'pi-config'), auth = join(agent, 'auth.json'), namers = join(f.home, 'namer');
   const before = { auth: existsSync(auth) ? readFileSync(auth, 'utf8') : undefined, config: readFileSync(f.config, 'utf8') };
   const oauth = JSON.stringify({ anthropic: { type: 'oauth', access: 'fixture-access', refresh: 'fixture-refresh', expires: Date.now() + 86_400_000 } }); // fake
@@ -297,6 +297,14 @@ void test('an OAuth auth.json entry for the namer\'s provider (one Pi refreshes)
       assert.equal(folders(), already, 'no namer folder');
       f.model.release();
       await until('the naming done', () => f.logs.some(l => l.includes(made) && (l.includes('named "') || l.includes('naming failed'))));
+      // Here the namer's Pi shares the folder of every surface's Pi. If it exited between making a lock and registering it
+      // (#147), the next surface's start waits out the lock's 30 s. The product does not prevent that for an OAuth entry: said
+      // here when it happens, and taken away, so that no other test pays for it. A living Pi holds this lock for moments only.
+      const lock = join(agent, 'models-store.json.lock');
+      if (!(await settled(() => !existsSync(lock), 2000))) {
+        t.diagnostic('the namer\'s Pi left its models-store.json.lock in the primary agent folder: the next surface would wait up to 30 s');
+        rmSync(lock, { recursive: true, force: true });
+      }
     }
     assert.equal(f.logs.filter(l => l.includes('Surface namer runs in the primary Pi agent folder')).length, 1, 'logged once');
     assert.equal(readFileSync(auth, 'utf8'), oauth, 'the primary auth.json is left as it was');
