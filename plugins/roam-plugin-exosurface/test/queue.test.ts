@@ -21,6 +21,8 @@ const PACKAGE = fileURLToPath(new URL("../", import.meta.url));
 async function keeperPlugin(): Promise<string> {
   const folder = await mkdtemp(join(tmpdir(), "exosurface-queue-"));
   for (const name of ["access.ts", "contract.ts", "dispatch.ts", "exo-form.ts", "messages.ts", "plugin.ts"]) await copyFile(PACKAGE + name, join(folder, name));
+  await mkdir(join(folder, "naming"));
+  for (const name of ["first-words.ts", "store.ts"]) await copyFile(`${PACKAGE}naming/${name}`, join(folder, "naming", name));
   await mkdir(join(folder, "src"));
   await copyFile(`${PACKAGE}test/keeper.ts`, join(folder, "src", "keeper.ts"));
   await copyFile(`${PACKAGE}test/keeper-server.ts`, join(folder, "src", "server.ts"));
