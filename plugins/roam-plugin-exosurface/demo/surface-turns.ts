@@ -33,8 +33,8 @@ async function press(): Promise<void> {
       await estimate.fill(label, text);
       console.log(`fills ${label}: ${text}${label === "Other note" ? " (not offered by the button)" : ""}`);
     }
-    await estimate.press();
-    console.log("presses once: Work it out");
+    await estimate.press(2);
+    console.log("presses once, with a double click: Work it out");
     await estimate.ended(2);
     const turns = estimate.turns().slice(before);
     console.log("the turn Exo received:");
@@ -57,11 +57,11 @@ async function press(): Promise<void> {
     await pressLater(estimate, "8", "476"); // 68 at 7 each.
     const received = estimate.turns().length - before - 1;
     console.log(`turns Exo received for the press: ${String(received)} (counted once a later press was answered)`);
-    assert.equal(received, 1, "one press is one turn");
+    assert.equal(received, 1, "one press is one turn, though it was a double click");
   } finally {
     await estimate.close();
   }
-  console.log("ok: one press, one turn by the signed-in person, with the action and only the two offered values");
+  console.log("ok: one double click, one turn by the signed-in person, with the action and only the two offered values");
 }
 
 /** Fills in 6 at 7 each, on an estimate just opened. */

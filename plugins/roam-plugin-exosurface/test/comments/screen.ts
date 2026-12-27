@@ -99,10 +99,12 @@ export async function screenOf(server: TestServer, who: Person, session: Session
     await browser.call("Input.dispatchKeyEvent", { type: "keyUp", key, code: key, windowsVirtualKeyCode: code, modifiers });
   };
   /** Presses the middle of what `find` finds, as a mouse does, out from under the bar at the top or the foot. */
-  const mouse = async (find: string) => {
+  const mouse = async (find: string, clicks: readonly number[] = [1]) => {
     await wait(find);
     const at = await browser.evaluate<{ x: number; y: number }>(`(() => { const one = ${find}; const middle = () => { const q = one.getBoundingClientRect(); return { x: q.left + q.width / 2, y: q.top + q.height / 2 }; }; one.scrollIntoView({ block: "nearest" }); const { x, y } = middle(); if (!one.contains(document.elementFromPoint(x, y))) one.scrollIntoView({ block: "center" }); return middle(); })()`);
-    for (const type of ["mouseMoved", "mousePressed", "mouseReleased"]) await browser.call("Input.dispatchMouseEvent", { type, ...at, button: type === "mouseMoved" ? "none" : "left", clickCount: type === "mouseMoved" ? 0 : 1 });
+    await browser.call("Input.dispatchMouseEvent", { type: "mouseMoved", ...at, button: "none", clickCount: 0 });
+    for (const clickCount of clicks)
+      for (const type of ["mousePressed", "mouseReleased"]) await browser.call("Input.dispatchMouseEvent", { type, ...at, button: "left", clickCount });
   };
   const BOX = `document.querySelector(".thread textarea")`;
   return {
@@ -116,8 +118,14 @@ export async function screenOf(server: TestServer, who: Person, session: Session
       await mouse(line);
       await wait(`document.activeElement === ${line}`);
     },
-    /** Presses the button that the block `ref` is; its drawing may be in shadow roots. */
-    pressBlock: (ref: string) => mouse(`(() => { const all = (node) => [...(node?.shadowRoot?.children ?? []), ...(node?.children ?? [])].flatMap((one) => [one, ...all(one)]); return all(document.querySelector('.b[data-id="${ref}"] .viz')).find((one) => one.matches("button")); })()`),
+    /** Presses the button that the block `ref` is; its drawing may be in shadow roots. `clicks`: which one each click is of a quick row, as the browser counts them in one place. */
+    pressBlock: (ref: string, clicks?: readonly number[]) => mouse(`(() => { const all = (node) => [...(node?.shadowRoot?.children ?? []), ...(node?.children ?? [])].flatMap((one) => [one, ...all(one)]); return all(document.querySelector('.b[data-id="${ref}"] .viz')).find((one) => one.matches("button")); })()`, clicks),
+    /** Holds Enter down until it has repeated twice. */
+    holdEnter: async () => {
+      const key = { key: "Enter", code: "Enter", windowsVirtualKeyCode: 13 };
+      for (const autoRepeat of [false, true, true]) await browser.call("Input.dispatchKeyEvent", { type: "keyDown", ...key, text: "\r", autoRepeat });
+      await browser.call("Input.dispatchKeyEvent", { type: "keyUp", ...key });
+    },
     /** Comments on the line the cursor is in: while its words are on their way the button may still have the name of before. */
     commentHere: () => mouse(`document.activeElement?.closest(".b")?.querySelector(".marks .cm")`),
     /** Keeps back all that the page sends, as a connection that hangs does, until `release` or a reload. */

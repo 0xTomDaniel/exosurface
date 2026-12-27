@@ -42,8 +42,8 @@ interface OpenText extends SharedText {
 }
 export interface LivePageOptions {
   readonly box: HTMLElement;
-  /** The person pressed the button. */
-  readonly pressed: (button: Ref) => void;
+  /** The person pressed the button; ends with the server's answer. */
+  readonly pressed: (button: Ref) => Promise<void>;
   readonly diagram: NonNullable<DrawingOptions["diagram"]>;
   /** The blocks near the screen, and the one the person is in. */
   readonly wanted: (blocks: readonly Wanted[]) => void;

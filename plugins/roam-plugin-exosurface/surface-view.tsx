@@ -217,13 +217,13 @@ function Page({ session, place, title, document, acts, exo }: { readonly session
     if (looking.current) looking.current.notTold(finished);
     else untold.current = [...untold.current, ...finished];
   };
-  const press = useLatest((ref: Ref) => {
+  const press = useLatest(async (ref: Ref) => {
     const cause = uuidv7(), made = Date.now();
     // The buttons are drawn before the page's claim is answered: a press made then is dropped, and the person is told.
     setUnsent(delivery === undefined);
     if (delivery === undefined) return;
     // Each press counts, also while others are out: the delivery sends them in this order.
-    void pressing.overlap(async () => {
+    await pressing.overlap(async () => {
       const finished = looking.current?.takeAlong() ?? [];
       const end = await delivery.deliver("press", cause, { cause, ref, finished });
       if (end.how === "refused") notTold(finished);
@@ -274,7 +274,7 @@ function Page({ session, place, title, document, acts, exo }: { readonly session
     // The drawing has a React root of its own, which draws at once: not while this one is at work.
     queueMicrotask(() => {
       if (left) return;
-      opened = openLivePage({ box, pressed: (ref) => { press.current(ref); }, wanted: setWanted, changed: (change) => { looking.current?.changed(change); }, ask: (since) => ask.current(since), act: (id, edits, seen) => act.current(id, edits, seen), newRef: uuidv7, comments, marks,
+      opened = openLivePage({ box, pressed: (ref) => press.current(ref), wanted: setWanted, changed: (change) => { looking.current?.changed(change); }, ask: (since) => ask.current(since), act: (id, edits, seen) => act.current(id, edits, seen), newRef: uuidv7, comments, marks,
         above: (at) => putInTitle(name.current, at),
         behind: setBehind,
         notRead: (what) => { notRead.current(what); },
