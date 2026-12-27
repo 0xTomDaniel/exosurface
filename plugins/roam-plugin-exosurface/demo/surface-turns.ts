@@ -3,6 +3,7 @@
 // or with the right to change the surface taken from the person, then from Exo (`denied`);
 // or an answer outside the surface and its one correction (`final-retry`);
 // or a time changed and finished, which Exo answers unasked (`finished-change`);
+// or a press in one section, from which Exo looks up another (`sections`, sections.ts);
 // or how the page runs and looks in Pi Roam in light and in dark (`runtime`). Each prints what it saw and checks it: any failed check exits non-zero.
 import assert from "node:assert/strict";
 import { actIn, type Estimate, notTheOwner, openEstimate, PRESS } from "./estimate.ts";
@@ -10,6 +11,7 @@ import { changesIn, openItinerary } from "./itinerary.ts";
 import { limited, runDemo } from "./limits.ts";
 import { onSurface, outside, told, watchWords } from "./outside.ts";
 import { wordsOf } from "./scripted-model.ts";
+import { sections } from "./sections.ts";
 
 async function press(): Promise<void> {
   const estimate = await openEstimate();
@@ -286,9 +288,9 @@ async function finishedChange(): Promise<void> {
   console.log("ok: one finished change, one turn with it, and Exo's note beside it on the open surface");
 }
 
-const scenario = { press, once, return: comeBack, restart, denied, "final-retry": finalRetry, "finished-change": finishedChange, runtime }[process.argv[2] ?? ""];
+const scenario = { press, once, return: comeBack, restart, denied, "final-retry": finalRetry, "finished-change": finishedChange, sections, runtime }[process.argv[2] ?? ""];
 if (!scenario) {
-  console.error("usage: demo/surface-turns <press|once|return|restart|denied|final-retry|finished-change|runtime>");
+  console.error("usage: demo/surface-turns <press|once|return|restart|denied|final-retry|finished-change|sections|runtime>");
   process.exitCode = 2;
 } else if (!process.env["CHROMIUM_BIN"]) {
   console.error("surface-turns: no headless Chromium shell in PLAYWRIGHT_BROWSERS_PATH");

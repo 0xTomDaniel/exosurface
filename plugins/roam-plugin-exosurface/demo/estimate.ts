@@ -37,7 +37,7 @@ export const TOOLS = "exosurface__surfaces__tools";
 const input = (ref: string, label: string) => ({ ref, type: "input", value: { holds: "words" }, words: { "": label, value: "" } });
 const BUTTON = "Work it out";
 /** The estimate as Exo draws it: three fields, a button that sends two of them, and the total. */
-const BLOCKS = [
+export const BLOCKS = [
   { ref: "title", type: "text", value: { as: "heading", level: 1 }, words: { "": "Estimate" } },
   input("quantity", "Quantity"),
   input("price", "Unit price"),
