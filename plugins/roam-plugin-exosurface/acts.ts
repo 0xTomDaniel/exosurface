@@ -80,7 +80,8 @@ export function serveActs(host: ServerHost): void {
         change: ({ id, round, cause, asked }, ctx) => draw({ id, round, cause, seen: asked.revision, edits: changeEdits(asked) }, ctx),
         ended: async (ended, ctx) => {
           if (caller.kind !== "worker") throw forbidden("exosurface: only the session's Exo ends its turns");
-          const told = await surfaces.save({ session }, () => mayEdit.value, ctx, (tx, { turns }) => turns.ended(tx, session, ended));
+          // Kept words change nothing on the surface: an Exo that may only read it loses none.
+          const told = await surfaces.save({ session }, () => mayRead.value, ctx, (tx, { turns }) => turns.ended(tx, session, ended));
           if (!told.ok && told.code !== "busy") throw invalid("args", told.say);
           return { kept: told.ok };
         },
