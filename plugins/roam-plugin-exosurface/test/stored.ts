@@ -20,7 +20,8 @@ export function rowsIn(file: string, surface: string): Map<string, string> {
       const table = String(name);
       for (const row of database.prepare(`SELECT * FROM "${table}" WHERE session = ?`).all(surface)) {
         // A block's row goes by its ref, an operation's by its author and id.
-        const key = [row["kind"], row["author"], row["ref"] ?? row["id"], row["slot"]].filter((part) => part !== undefined);
+        // Of a text's earlier words there are several, by revision.
+        const key = [row["kind"], row["author"], row["ref"] ?? row["id"], row["slot"], row["after"] === undefined ? undefined : row["revision"]].filter((part) => part !== undefined);
         found.set([short(table), ...key].join(" "), String(row["body"] ?? row["words"] ?? ""));
       }
     }
@@ -31,6 +32,49 @@ export function rowsIn(file: string, surface: string): Map<string, string> {
     for (const { kind, key, seq, content } of texts.all(`${PREFIX}%`, `${encodeURIComponent(surface)}/%`))
       found.set([short(kind), key, seq].join(" "), String(content));
     return found;
+  } finally {
+    database.close();
+  }
+}
+
+/** The act `cause` of `surface` as its row keeps it. */
+export function storedAct(dataDir: string, surface: string, cause: string): Readonly<Record<string, unknown>> | undefined {
+  const database = new DatabaseSync(storeOf(dataDir), { readOnly: true });
+  try {
+    return database.prepare(`SELECT * FROM "${PREFIX}surface-store:${PREFIX}dispatches" WHERE session = ? AND cause = ?`).get(surface, cause);
+  } finally {
+    database.close();
+  }
+}
+
+/** Makes the store file refuse every write of plain words, or take them again. */
+export function refuseWords(dataDir: string, refused: boolean): void {
+  const database = new DatabaseSync(storeOf(dataDir), { timeout: 10_000 });
+  try {
+    const table = database.prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name LIKE ?").all(`${PREFIX}%`).map(({ name }) => String(name)).find((name) => short(name) === "texts");
+    for (const when of ["INSERT", "UPDATE"])
+      database.exec(refused ? `CREATE TRIGGER "refuse_${when}" BEFORE ${when} ON "${String(table)}" BEGIN SELECT RAISE(ABORT, 'words refused'); END` : `DROP TRIGGER "refuse_${when}"`);
+  } finally {
+    database.close();
+  }
+}
+
+/** Makes what is saved of `surface` unreadable: the rows of its texts as Pi Roam keeps them, or every block but `left` and the order. Restart its server then. */
+export function damage(dataDir: string, surface: string, what: "texts" | { readonly left: string }): void {
+  const database = new DatabaseSync(storeOf(dataDir), { timeout: 10_000 });
+  try {
+    if (what === "texts") {
+      const done = database
+        .prepare("UPDATE chord_revisions SET content = 'damaged' WHERE document_id IN (SELECT id FROM chord_documents WHERE owner LIKE ? AND key LIKE ?)")
+        .run(`${PREFIX}%`, `${encodeURIComponent(surface)}/%`);
+      if (Number(done.changes) === 0) throw new Error("no text was damaged");
+      return;
+    }
+    for (const { name } of database.prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name LIKE ?").all(`${PREFIX}%`)) {
+      const table = String(name);
+      if (short(table) === "orders") database.prepare(`UPDATE "${table}" SET body = 'damaged' WHERE session = ?`).run(surface);
+      if (short(table) === "blocks") database.prepare(`UPDATE "${table}" SET body = 'damaged' WHERE session = ? AND ref <> ?`).run(surface, what.left);
+    }
   } finally {
     database.close();
   }

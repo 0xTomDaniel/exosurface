@@ -15,6 +15,7 @@
     "@a2ui/markdown-it": "0.2.6",
     "@a2ui/react": "0.17.1",
     "@a2ui/web_core": "0.18.0",
+    "@codemirror/state": "6.7.6",
     "zod": "file:../bb-plugin-exosurface/legacy/surface/vendor/zod3/zod-3.25.76-exosurface.1.tgz"
   },
   "devDependencies": {

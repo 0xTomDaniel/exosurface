@@ -4,13 +4,13 @@ import { surfacesPlugin } from "./plugin.ts";
 export const messages = surfacesPlugin.messages({
   en: {
     surface: "Surface",
-    noAccess: "You do not have access to this surface.",
     surfaceTexts: "Exosurface: text of surfaces (internal)",
     gone: "This block was removed.",
     mayNotWrite: "You may not write on this surface.",
     elsewhere: "This surface is open in another tab.",
     unreadable: "This surface's saved work cannot be read.",
     notSaved: "This could not be saved.",
+    notKept: "This browser cannot keep what you sent. Leave this page open until it has arrived.",
   },
 });
 

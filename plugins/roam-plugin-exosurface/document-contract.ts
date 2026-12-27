@@ -14,6 +14,7 @@ import {
   Server,
   SessionId,
   str,
+  TextAnchor,
   union,
   unknown,
 } from "@earendil-works/pi-roam/v1";
@@ -70,6 +71,16 @@ const Edit = union([
   /** Takes back the operation of that id: the caller's own, or for a person else Exo's. The only edit of its operation. */
   obj({ do: lit("undo"), operation: str({ min: 1 }) }),
   obj({ do: lit("remove"), ref: str() }),
+  /** Puts back a removed block with what went with it, as near as it can to where it stood. The only edit of its operation. */
+  obj({ do: lit("putBack"), ref: str() }),
+  /**
+   * Splits a line at a character of its main words, the first of the new block `made`; null is the end. A mark that has no
+   * place in the text any more is `changed`. The only edit of its operation, as `join` is.
+   */
+  obj({ do: lit("split"), ref: str(), at: nullable(TextAnchor), made: str() }),
+  /** Puts the words of `ref` at the end of `into`; `ref` goes. */
+  obj({ do: lit("join"), ref: str(), into: str() }),
+  obj({ do: lit("priority"), ref: str(), priority: nullable(oneOf("high", "medium", "low")) }),
   obj({ do: lit("keep"), ref: str(), keep: nullable(oneOf("words", "value")) }),
 ]);
 const Refusal = obj({

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# The Exo surface in Pi Roam, for real but for the model: `demo/surface-turns <press|once|return|restart|runtime>`.
+# The Exo surface in Pi Roam, for real but for the model: `demo/surface-turns <press|once|return|restart|denied|final-retry|runtime>`.
 # Needs `just setup` and a headless Chromium (demo/chromium.ts); without one it exits 77.
 set -euo pipefail
 cd "$(dirname "${BASH_SOURCE[0]}")/.."

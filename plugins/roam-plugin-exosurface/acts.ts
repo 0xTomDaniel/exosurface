@@ -4,24 +4,36 @@ import { allow, deny, forbidden, invalid } from "@earendil-works/pi-roam/v1";
 import type { Block, Surface } from "../roam-page-code/built/live-document.js";
 import { SurfaceActs } from "./contract.ts";
 import { dispatchesOf, pressText } from "./dispatch.ts";
+import type { CauseId } from "./editor/exo-on-surface.ts";
 import { changeEdits, insertEdits, reading } from "./exo-form.ts";
 import { letIn, mayLive } from "./access.ts";
 import { openPagesOf } from "./open-page.ts";
 import type { ServerHost } from "./server-host.ts";
 import { servePlace } from "./surface-place.ts";
-import { Elsewhere, type RowsSelf } from "./surface-store.ts";
+import { Elsewhere, type RowsSelf, type SaveNow } from "./surface-store.ts";
 import { serveSurfaces, type StillOpen } from "./surfaces.ts";
+import { serveThreads } from "./surface-threads.ts";
+import { threadsOf } from "./threads-store.ts";
+import { turnsOf } from "./turns.ts";
 
-type Words = (ref: string, slot: string) => string;
+type Words = SaveNow["words"];
 
 /** The rows that are saved with a change of the surface, or in a save of their own beside it. */
 const rowsOf = (self: RowsSelf) => {
   const pages = openPagesOf(self);
-  return { dispatches: dispatchesOf(self), pages, live: pages.live };
+  const turns = turnsOf(self);
+  const threads = threadsOf(self);
+  return { dispatches: dispatchesOf(self), pages, turns, threads, live: { ...pages.live, undelivered: turns.undelivered, ...threads.live } };
 };
 
 /** Which page of a person has the surface, by the claims (open-page.ts). */
 const stillOpen: StillOpen<ReturnType<typeof rowsOf>> = (tx, { pages }, page) => pages.stillOpen(tx, page);
+
+/** What a person hears of an act of theirs that was kept and then started nothing. */
+const DROPPED = {
+  noAccess: "You no longer have the right to do this on this surface. Exo was not asked.",
+  notStarted: "Pi Roam did not take this. Exo was not asked.",
+} as const;
 
 /** Why a press starts nothing, for the person. */
 class NoPress extends Error {}
@@ -29,15 +41,17 @@ class NoPress extends Error {}
 export function serveActs(host: ServerHost): void {
   const surfaces = serveSurfaces(host, rowsOf, stillOpen);
   servePlace(host, surfaces);
+  serveThreads(host, surfaces, stillOpen);
   host.serve(
     SurfaceActs,
     ({ session }, caller, _admitted, self) => {
       const mayRead = mayLive(self, session, caller, "read");
       const mayEdit = mayLive(self, session, caller, "edit");
-      type Draw = Pick<Parameters<typeof surfaces.operate>[0], "id" | "seen" | "round" | "edits">;
-      const draw = async (operation: Draw, ctx: Parameters<typeof surfaces.operate>[2]) => {
+      type Draw = Pick<Parameters<typeof surfaces.operate>[0], "id" | "seen" | "edits"> & { readonly round: number; readonly cause: CauseId | undefined };
+      const draw = async ({ cause, ...operation }: Draw, ctx: Parameters<typeof surfaces.operate>[2]) => {
         if (caller.kind !== "worker") throw forbidden("exosurface: only the session's Exo draws this way");
-        const told = await surfaces.operate({ session, ...operation }, () => mayEdit.value, ctx);
+        const told = await surfaces.operate({ session, ...operation, ...(cause !== undefined && { cause }) }, () => mayEdit.value, ctx,
+          (tx, { turns }) => turns.drew(tx, session, operation.round));
         if (!told.ok) throw invalid("args", told.say);
         return { revision: told.revision };
       };
@@ -52,7 +66,10 @@ export function serveActs(host: ServerHost): void {
                 if (!(await stillOpen(tx, rows, { session, person, page }))) throw new Elsewhere();
                 return { ref, text: pressed(await now.surface(), ref, (of, slot) => now.words(of, slot)) };
               }));
-            return told.ok ? { ok: true } : { ok: false, again: told.code === "busy", say: told.say };
+            if (!told.ok) return { ok: false, again: told.code === "busy", say: told.say };
+            // Delivered again after it was dropped (dispatch.ts): the person hears why it started nothing.
+            const { dropped } = told.value;
+            return dropped === undefined ? { ok: true } : { ok: false, again: false, say: DROPPED[dropped] };
           } catch (error) {
             if (error instanceof NoPress) return { ok: false, again: false, say: error.message };
             throw error;
@@ -63,8 +80,15 @@ export function serveActs(host: ServerHost): void {
           if (!told.ok) throw invalid("args", told.say);
           return told.value;
         },
-        insert: ({ id, round, asked }, ctx) => draw({ id, round, seen: asked.revision, edits: insertEdits(asked) }, ctx),
-        change: ({ id, round, asked }, ctx) => draw({ id, round, seen: asked.revision, edits: changeEdits(asked) }, ctx),
+        insert: ({ id, round, cause, asked }, ctx) => draw({ id, round, cause, seen: asked.revision, edits: insertEdits(asked) }, ctx),
+        change: ({ id, round, cause, asked }, ctx) => draw({ id, round, cause, seen: asked.revision, edits: changeEdits(asked) }, ctx),
+        ended: async (ended, ctx) => {
+          if (caller.kind !== "worker") throw forbidden("exosurface: only the session's Exo ends its turns");
+          // Kept words change nothing on the surface: an Exo that may only read it loses none.
+          const told = await surfaces.save({ session }, () => mayRead.value, ctx, (tx, { turns }) => turns.ended(tx, session, ended));
+          if (!told.ok && told.code !== "busy") throw invalid("args", told.say);
+          return { kept: told.ok };
+        },
       };
     },
     {

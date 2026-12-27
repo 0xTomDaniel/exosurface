@@ -1,6 +1,6 @@
-// A person's act on its way to Exo. The row is saved in the transaction that keeps the act's page changes, before the session
+// A person's act on its way to Exo. The row is saved in the transaction that keeps the act, before the session
 // is asked for a turn, so what was asked and by whom never depends on the turn's outcome. This file alone makes the row,
-// whatever store the pages are in, and passes it on: a session's rows go to Pi Roam one after the other, in the order they
+// in the store that keeps the surface, and passes it on: a session's rows go to Pi Roam one after the other, in the order they
 // were kept, each once Pi Roam has accepted the one before.
 import {
   and,
@@ -36,7 +36,7 @@ import {
 import { ServerRuntime } from "@earendil-works/pi-roam/v1/server";
 import { SessionControl } from "@earendil-works/pi-roam/v1/sessions";
 import { mayLive } from "./access.ts";
-import type { Pressed } from "../roam-page-code/built/pages.js";
+import { ActEntry } from "./contract.ts";
 import type { CauseId, CauseState } from "./editor/exo-on-surface.ts";
 import { surfacesPlugin } from "./plugin.ts";
 import type { ServerHost } from "./server-host.ts";
@@ -53,8 +53,6 @@ const members = {
   name: str(),
   /** The block it is about, for a press the button; null: the whole surface. */
   ref: nullable(str()),
-  /** The page `ref` is on, while a ref names a block only within its page. */
-  page: opt(str()),
   /** The comment thread the act belongs to; none for a press. */
   thread: opt(str()),
   /** What Exo reads. */
@@ -104,7 +102,7 @@ export function serveDispatch(host: ServerHost): void {
 }
 
 type Act = Pick<Dispatch, "session" | "cause" | "kind" | "person" | "name">;
-type Asked = Pick<Dispatch, "ref" | "page" | "thread" | "text">;
+type Asked = Pick<Dispatch, "ref" | "thread" | "text">;
 
 /** What a run gets of its call: all it uses. */
 type RunCtx = Context & Pick<Ctx, "get">;
@@ -116,7 +114,7 @@ type RowStore = Pick<StoreSelf, "table" | "tx" | "registry"> & {
   ): JobHandle<A, R, S>;
 };
 
-/** The rows, for the store that keeps the pages: it keeps an act in its own transaction, and that sends it. */
+/** The rows, for the store that keeps the surface: it keeps an act in its own transaction, and that sends it. */
 export function dispatchesOf(self: RowStore) {
   const rows = self.table(Dispatches);
   const runtime = self.registry(ServerRuntime);
@@ -142,7 +140,7 @@ export function dispatchesOf(self: RowStore) {
   });
   return {
     /**
-     * Keeps the act's row, once. `ask` makes the act's page changes in the same transaction and says what Exo is asked; an
+     * Keeps the act's row, once. `ask` reads the surface in the same transaction and says what Exo is asked; an
      * act already kept answers its row and `ask` is not called. Another person's act under the same cause is refused.
      * Kept is sent: the row goes to Pi Roam once the transaction stands. One act a transaction.
      */
@@ -172,9 +170,17 @@ export function dispatchesOf(self: RowStore) {
 const withData = (text: string, tag: string, data: object): string =>
   `${text}\n<${tag}>${JSON.stringify(data).replaceAll("<", "\\u003c")}</${tag}>`;
 
+/** A press the surface took: its line as the person's words, and as data the button and only the values it offers. */
+interface Pressed {
+  readonly text: string;
+  readonly button: string;
+  readonly label: string;
+  readonly action: string;
+  readonly values: Readonly<Record<string, unknown>>;
+}
 /** What Exo reads of a press: the person's words for it, then the button, its action and the values it offers as data. */
-export const pressText = ({ text, page, button, label, action, values }: Omit<Pressed, "changes" | "page"> & { readonly page?: string }): string =>
-  withData(text, "surface-press", { page, button, label, action, values });
+export const pressText = ({ text, button, label, action, values }: Pressed): string =>
+  withData(text, "surface-press", { button, label, action, values });
 
 const LONGEST_WAIT = 60_000;
 /** Refusals of the input itself: asked again, Pi Roam says the same. */
@@ -193,8 +199,9 @@ async function passOn(
     try {
       const right = await ctx.get(Right, { session: row.session, person: row.person });
       // While Pi Roam does not say, the act waits: only a real no drops it.
-      const given = await until(right.given, (access) => access !== "no answer", ctx);
-      right.release();
+      const given = await until(right.given, (access) => access !== "no answer", ctx).finally(() => {
+        right.release();
+      });
       if (given === "no") return { dropped: "noAccess" };
       await start(runtime, row, ctx);
       return { acceptedAt: epochNow() };
@@ -212,13 +219,14 @@ async function passOn(
 /** Asks the session for the act's one turn, as the person who made it. Asked again with the same row, it starts no other. */
 async function start(
   { host }: Pick<ServerRuntime, "host">,
-  { session, cause, kind, person, name, ref, page, thread, text: words }: Dispatch,
+  { session, cause, kind, person, name, ref, thread, text: words }: Dispatch,
   context: Context,
 ): Promise<void> {
   // A press's words name its button already.
-  const text = kind === "press" ? words : withData(words, "surface-act", { kind, page, ref, thread });
+  const text = kind === "press" ? words : withData(words, "surface-act", { kind, ref, thread });
   await host.root(async (root) => {
     const control = await root.get(SessionControl, { session });
-    await control.send({ text, author: { kind: "person", person, name }, requestId: cause, whenBusy: "followUp" }, root);
+    const entry = { kind: ActEntry.kind, data: { cause } };
+    await control.send({ text, author: { kind: "person", person, name }, entry, requestId: cause, whenBusy: "followUp" }, root);
   }, context);
 }
