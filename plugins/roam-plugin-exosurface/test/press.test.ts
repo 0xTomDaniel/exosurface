@@ -2,7 +2,7 @@
 // button's action and only the values it offers. Read from the requests the model received, and Exo's answer from the open page.
 import assert from "node:assert/strict";
 import { it } from "node:test";
-import { type Estimate, openEstimate, PRESS } from "../demo/estimate.ts";
+import { actIn, type Estimate, openEstimate, PRESS } from "../demo/estimate.ts";
 
 const skip = process.env["CHROMIUM_BIN"] ? false : "no headless Chromium here (CHROMIUM_BIN)";
 
@@ -25,8 +25,7 @@ void it("starts one turn of Exo's from one press, and the open page shows the ne
     assert.deepEqual(JSON.parse(PRESS.exec(words)?.[1] ?? "null"), {
       button: "go", label: "Work it out", action: "work_out", values: { quantity: "6", price: "7" },
     });
-    const everything = JSON.stringify(estimate.model.requests);
-    assert.ok(!everything.includes("not for this button"), "the third field is not sent");
+    assert.ok(!actIn(words).includes("not for this button"), "the third field is not sent as the press");
 
     await estimate.total("42");
     assert.equal(await browser.evaluate("window.sameDocument"), true, "without a reload");

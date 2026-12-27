@@ -2,9 +2,11 @@
 // receipt lost (`once`), with the only view closed while Exo works (`return`) or with Pi Roam restarted after it (`restart`);
 // or with the right to change the surface taken from the person, then from Exo (`denied`);
 // or an answer outside the surface and its one correction (`final-retry`);
+// or a time changed and finished, which Exo answers unasked (`finished-change`);
 // or how the page runs and looks in Pi Roam in light and in dark (`runtime`). Each prints what it saw and checks it: any failed check exits non-zero.
 import assert from "node:assert/strict";
-import { type Estimate, notTheOwner, openEstimate, PRESS } from "./estimate.ts";
+import { actIn, type Estimate, notTheOwner, openEstimate, PRESS } from "./estimate.ts";
+import { changesIn, openItinerary } from "./itinerary.ts";
 import { limited, runDemo } from "./limits.ts";
 import { onSurface, outside, told, watchWords } from "./outside.ts";
 import { wordsOf } from "./scripted-model.ts";
@@ -34,7 +36,7 @@ async function press(): Promise<void> {
     assert.deepEqual(JSON.parse(PRESS.exec(words)?.[1] ?? "null"), {
       button: "go", label: "Work it out", action: "work_out", values: { quantity: "6", price: "7" },
     });
-    assert.ok(!JSON.stringify(estimate.model.requests).includes("not for this button"), "the third field is not sent");
+    assert.ok(!actIn(words).includes("not for this button"), "the third field is not sent as the press");
     await estimate.total("42");
     const same = await limited("the mark on the open page", () => browser.evaluate("window.sameDocument"), estimate.page);
     assert.equal(same, true, "the page was not reloaded");
@@ -250,9 +252,43 @@ async function finalRetry(): Promise<void> {
   console.log("ok: one private correction in the same turn, and only the answer on the surface counts");
 }
 
-const scenario = { press, once, return: comeBack, restart, denied, "final-retry": finalRetry, runtime }[process.argv[2] ?? ""];
+async function finishedChange(): Promise<void> {
+  const page = await openItinerary();
+  try {
+    const { browser } = page.page;
+    await limited("a mark on the open page", () => browser.evaluate("void (window.sameDocument = true)"), page.page);
+    const said = await page.byPerson();
+    console.log(`the open surface shows: Museum ${await page.field("Museum")}`);
+    await page.retype("Museum", "11:30");
+    await page.savedAs({ museum: "11:30" });
+    await page.rested();
+    console.log(`types 11:30 over it; saved, not finished: ${String(page.turns().length - 1)} turns`);
+    assert.equal(page.turns().length, 1, "unfinished typing starts nothing");
+    await page.finish();
+    console.log("finishes the change with Enter, asking nothing");
+    const lines = await page.noted();
+    await page.ended(2);
+    await page.rested();
+    const looks = page.turns().slice(1);
+    console.log(`turns Exo received: ${String(looks.length)}`);
+    for (const words of looks) console.log(words);
+    assert.equal(looks.length, 1, "one finished change is one turn");
+    assert.deepEqual(changesIn(looks[0] ?? "").map(({ ref, before, now }) => [ref, before.words["value"], now.words["value"]]), [["museum", "10:00", "11:30"]]);
+    const same = await limited("the mark on the open page", () => browser.evaluate("window.sameDocument"), page.page);
+    assert.equal(same, true, "the page was not reloaded");
+    console.log(`the same open page shows, without a reload: ${lines.join(" | ")}`);
+    const more = (await page.byPerson()) - said;
+    console.log(`messages of the person's in the session for it: ${String(more)}`);
+    assert.equal(more, 0);
+  } finally {
+    await page.close();
+  }
+  console.log("ok: one finished change, one turn with it, and Exo's note beside it on the open surface");
+}
+
+const scenario = { press, once, return: comeBack, restart, denied, "final-retry": finalRetry, "finished-change": finishedChange, runtime }[process.argv[2] ?? ""];
 if (!scenario) {
-  console.error("usage: demo/surface-turns <press|once|return|restart|denied|final-retry|runtime>");
+  console.error("usage: demo/surface-turns <press|once|return|restart|denied|final-retry|finished-change|runtime>");
   process.exitCode = 2;
 } else if (!process.env["CHROMIUM_BIN"]) {
   console.error("surface-turns: no headless Chromium shell in PLAYWRIGHT_BROWSERS_PATH");

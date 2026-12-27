@@ -110,16 +110,20 @@ export function endOf(order: readonly Ref[], blocks: ReadonlyMap<Ref, Block>, at
 }
 
 /** The level of a heading, or null for any other block. */
-function headingLevel({type, value}: Block): number | null {
+export function headingLevel({type, value}: Pick<Block, 'type' | 'value'>): number | null {
   return type === 'text' && value['as'] === 'heading' ? Number(value['level']) : null;
+}
+/** Where among `siblings` the section of the heading at `at` ends: at the next one of its level or a higher one. */
+export function sectionEnd(siblings: readonly Pick<Block, 'type' | 'value'>[], at: number): number {
+  const heading = siblings[at], level = heading === undefined ? null : headingLevel(heading);
+  let end = at + 1;
+  for (let next = siblings[end]; level !== null && next !== undefined && (headingLevel(next) ?? Infinity) > level; next = siblings[++end]);
+  return end;
 }
 /** What moves with a block: a heading takes its section, as it stands now. */
 function moving(on: Places, ref: Ref): Ref[] {
-  const block = on.block(ref), level = headingLevel(block);
-  if (level === null) return [ref];
-  const siblings = on.children(block.parent), rest = siblings.slice(siblings.indexOf(ref) + 1);
-  const end = rest.findIndex(sibling => (headingLevel(on.block(sibling)) ?? Infinity) <= level);
-  return [ref, ...end < 0 ? rest : rest.slice(0, end)];
+  const siblings = on.children(on.block(ref).parent), at = siblings.indexOf(ref);
+  return siblings.slice(at, sectionEnd(siblings.map(sibling => on.block(sibling)), at));
 }
 
 /** Moves a block, or a heading's section, as one. */
@@ -189,7 +193,7 @@ function takingBack(on: Places, act: OperationRow, later: readonly OperationRow[
 }
 
 /** The acts that still count: an act and the undo that took it back leave every place as it was. */
-function standing(later: readonly OperationRow[]): OperationRow[] {
+export function standing(later: readonly OperationRow[]): OperationRow[] {
   const gone = new Set<number>(), here = new Set(later.map(({revision}) => revision));
   // The newest first, so an undo that was itself taken back does not count.
   for (const {revision, undoes} of [...later].reverse()) if (undoes !== null && here.has(undoes) && !gone.has(revision)) gone.add(revision).add(undoes);

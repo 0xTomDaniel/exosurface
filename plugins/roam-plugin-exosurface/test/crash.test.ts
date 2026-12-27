@@ -8,13 +8,14 @@ import { join } from "node:path";
 import { it } from "node:test";
 import { fileURLToPath } from "node:url";
 import { BACKGROUND_CONTEXT as context, type SessionId } from "@earendil-works/pi-roam/v1";
+import { looksOf, there } from "./looks.ts";
 import { notesOf } from "./stored.ts";
 import { clientOf, personAt, startServer, WITH_CALLER } from "./support.ts";
 
 const CHILD = fileURLToPath(new URL("./crash-child.ts", import.meta.url));
 
 /** Kills a server where its caller stopped; what the next one on its data finds. */
-async function killedAt(stop: "stop-unsaved" | "stop-saved") {
+async function killedAt(stop: "stop-unsaved" | "stop-saved" | "stop-typing" | "stop-between") {
   // The killed server removes nothing, so all it writes is in here, its temporary folder too.
   const folder = await mkdtemp(join(tmpdir(), "exosurface-crash-"));
   const [dataDir, TMPDIR] = [join(folder, "data"), join(folder, "tmp")];
@@ -49,8 +50,10 @@ async function killedAt(stop: "stop-unsaved" | "stop-saved") {
       const { revision, blocks } = await client.read();
       const notes = notesOf(dataDir, surface);
       const found = { revision, refs: blocks.map(({ ref }) => ref), words: await words(), notes };
-      const [old = ""] = found.words;
-      const next = await client.act(...["b1", "b2"].map((ref) => ({ do: "text", ref, old, new: "on" }) as const));
+      assert.deepEqual(blocks.slice(0, 2).map((block) => block.words[""]), found.words, "the plain words are the text's");
+      const { blocks: told } = there(await (await looksOf(server, bob, surface)).changed({ ref: "b1", since: 1 }));
+      assert.deepEqual([told[0]?.before?.words[""], told[0]?.now?.words[""]], ["before", found.words[0]], "the earlier words come with the new ones");
+      const next = await client.act(...["b1", "b2"].map((ref, n) => ({ do: "text", ref, old: found.words[n] ?? "", new: "on" }) as const));
       assert.deepEqual([next, await words()], [{ ok: true, revision: revision + 1, repeated: false }, ["on", "on"]], "it is still written on");
       return found;
     } finally {
@@ -67,4 +70,12 @@ void it("rule: a server killed with every write of an operation made and the sav
 
 void it("rule: a server killed right after the save, its caller not told, has all of it", async () => {
   assert.deepEqual(await killedAt("stop-saved"), { revision: 2, refs: ["b1", "b2", "b3"], words: ["after", "after"], notes: ["beside"] });
+});
+
+void it("rule: a server killed inside the save of a typed batch, the text written and its plain words not, has neither", async () => {
+  assert.deepEqual(await killedAt("stop-typing"), { revision: 1, refs: ["b1", "b2"], words: ["before", "before"], notes: [] });
+});
+
+void it("rule: a server killed between two typed batches has the first, in the text and in its plain words", async () => {
+  assert.deepEqual(await killedAt("stop-between"), { revision: 2, refs: ["b1", "b2"], words: ["typed before", "before"], notes: [] });
 });
