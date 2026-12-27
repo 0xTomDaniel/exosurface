@@ -566,7 +566,6 @@ export function openLivePage({ box, pressed, diagram, wanted, changed, ask, behi
     }
     allow();
     tellWanted();
-    box.dataset["revision"] = String(copy.revision);
     // On a surface with nothing on it the cursor is there, unless the person is elsewhere.
     if (draft !== undefined && draft !== before && document.activeElement?.contains(box) !== false) putCaret(draft, 0);
   };
@@ -579,7 +578,6 @@ export function openLivePage({ box, pressed, diagram, wanted, changed, ask, behi
       while (!closed() && live !== undefined) {
         const asked = live;
         const since = copy.missing(asked);
-        box.dataset["revision"] = String(copy.revision);
         if (since === undefined) {
           if (!known) {
             known = true;

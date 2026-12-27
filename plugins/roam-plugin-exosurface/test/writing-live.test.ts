@@ -390,17 +390,18 @@ void it("a line shows the words its text has when it is opened, though nothing e
     await browser.call("Page.addScriptToEvaluateOnNewDocument", { source: DEAF });
     await browser.reload();
     await surface.says("last", "old words");
-    const revision = await browser.evaluate<string>(`window.deaf = true, document.querySelector(".sheet").dataset.revision`);
+    await browser.evaluate("window.deaf = true");
     const bob = await surface.another("Bob");
     const goThere = `document.querySelector('.b[data-id="last"]').scrollIntoView()`;
     await bob.browser.evaluate(goThere);
     await bob.putCaret("last", 0);
     await bob.type("not ");
     await until("his words are saved", async () => (await saved(surface)).at(-1) === "not old words");
+    assert.ok((await surface.exo.act(insert("unheard", plain, { "": "a new line" }, null, "line-0"))).ok);
     await until("the page did not hear of it", () => browser.evaluate<boolean>("window.missed > 0"));
     await browser.evaluate(goThere);
     await surface.says("last", "not old words");
-    assert.equal(await browser.evaluate(`document.querySelector(".sheet").dataset.revision`), revision, "nothing else drew it");
+    assert.equal((await drawn(surface)).includes("a new line"), false, "nothing else drew it");
   } finally {
     await surface.close();
   }
