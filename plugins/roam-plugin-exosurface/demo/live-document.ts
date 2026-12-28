@@ -7,7 +7,7 @@ import { openLine } from "../test/browsers.ts";
 import { answerOf, poster } from "../test/comments/people.ts";
 import { everyKind } from "../test/every-kind.ts";
 import { inOrder, readBack } from "../test/read-back.ts";
-import { storedRows } from "../test/stored.ts";
+import { storedRows, versionRows } from "../test/stored.ts";
 import { clientOf, exoOf, newSurface, personAt, startServer, WITH_COMMENTS, WITH_PAGE } from "../test/support.ts";
 
 const say = (step: string, what: unknown) => { process.stdout.write(`${step}: ${typeof what === "string" ? what : JSON.stringify(what)}\n`); };
@@ -92,6 +92,11 @@ try {
   assert.ok((await exo.endRound(8)).ok);
   assert.equal(versions(), 3);
   say("its end told again, and the end of a round that changed nothing", { versions: 0 });
+  const all = [stored, version, round.version];
+  const copies = all.reduce((sum, one) => sum + JSON.stringify(one).length, 0);
+  const taken = versionRows(server.dataDir, surface).reduce((sum, { body }) => sum + body.length, 0);
+  assert.ok(taken < copies / 2);
+  say("the three versions in the store, each part of them once", `${String(taken)} letters; three whole copies would be ${String(copies)}`);
   const live = await client.read();
   assert.deepEqual([one.errors(), two.errors(), server.errors, server.pageErrors], [[], [], [], []]);
   for (const page of pages.splice(0)) await page.close(); // together, the first one gone would end Chromium under the other
@@ -106,7 +111,8 @@ try {
   say("after a restart a new browser shows", await fresh.shown());
   assert.deepEqual(await again.finish("demo"), { ...finished, repeated: true });
   assert.ok((await again.act(change("b1", "tonight! We leave early.", "tomorrow"))).ok);
-  assert.deepEqual(await again.version(version.id), version);
+  for (const one of all) assert.equal(JSON.stringify(await again.version(one.id)), JSON.stringify(one));
+  say("after that change and the restart", "each of the three versions reads letter by letter as it did");
   await fresh.shows("First pack bags tomorrow");
   say("the line was changed again; that browser shows", await fresh.shown());
   say("the version of the sentence still reads", readBack(version).words["b1 "]);

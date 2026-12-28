@@ -1,7 +1,9 @@
 // Where a drawn surface has its comments: a place in each block's line for its marks, and the place of the open comments under
 // the block's whole row. Whoever draws the surface hands it each new frame and asks it what stands beside the blocks; what is
 // drawn in the places is the comments' own.
+import type { MenuPart } from "./block-menu.ts";
 import type { Ref } from "./blocks.ts";
+import { isColumns } from "./moving-ahead.ts";
 import type { Beside } from "./surface-drawing.tsx";
 
 /** A block that can be commented on. */
@@ -17,6 +19,9 @@ interface Drawn {
   readonly parent: Ref | null;
 }
 
+/** Columns have no line to comment on. */
+export const commentItems: MenuPart = (block, { comment }) => (isColumns(block) ? [] : [{ name: "Comment", run: () => { comment(block.ref); } }]);
+
 export class CommentPlaces {
   /** Holds the open comments. It is on the page while a block's are open. */
   readonly host = document.createElement("div");
@@ -25,6 +30,7 @@ export class CommentPlaces {
   #open: Ref | null = null;
   #blocks: readonly Commented[] = [];
   #redraw: (() => void) | undefined;
+  #begin: ((ref: Ref) => void) | undefined;
   #telling = false;
   readonly #readers = new Set<() => void>();
 
@@ -65,6 +71,15 @@ export class CommentPlaces {
   /** Whoever draws says how it draws the same blocks again, with what is beside them now. */
   drawnBy(redraw: (() => void) | undefined): void {
     this.#redraw = redraw;
+  }
+
+  /** Whoever has the comments says how a new one on a block is begun. */
+  begunBy(begin: ((ref: Ref) => void) | undefined): void {
+    this.#begin = begin;
+  }
+  /** Begins a new comment on a block, the cursor in its box. */
+  comment(ref: Ref): void {
+    this.#begin?.(ref);
   }
 
   /** Puts the open comments under the row of `ref` and outlines it; null: takes them away. */

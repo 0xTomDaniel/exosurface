@@ -1,6 +1,7 @@
 // What a person did to the lines and the document has not told back yet: shown at once over what the page holds of the surface,
 // and taken back when the document refuses it. And the words of a line that such an act makes or changes, until its shared text
 // has them.
+import type { MenuBlock } from "./block-menu.ts";
 import type { BlockBody, Ref } from "./blocks.ts";
 import { keptAs } from "./keeping.ts";
 import { columnsClosed, moved } from "./moving-ahead.ts";
@@ -74,7 +75,11 @@ function change(all: SurfaceBlock[], edit: Edit | ValueEdit): void {
   } else if (edit.do === "turn") {
     const from = at(edit.ref);
     const line = all[from];
-    if (line) all[from] = { ...edit.block, ref: line.ref, parent: line.parent };
+    if (!line) return;
+    // Its Keep and its priority stay, and nothing of its old kind: a divider has no slots.
+    const { ref, parent, keep, priority }: MenuBlock = line;
+    const turned: MenuBlock = { ...edit.block, ref, parent, ...(keep !== undefined && { keep }), ...(priority !== undefined && { priority }) };
+    all[from] = turned;
   } else if (edit.do === "move") moved(all, edit);
   else if (edit.do === "keep") all.splice(0, all.length, ...keptAs(all, edit));
   else if (edit.do === "value") {
