@@ -21,7 +21,7 @@ import { ActEnded } from "./joint-act.ts";
 import { surfacesPlugin } from "./plugin.ts";
 import { type Access, isUnanswered, isYes, letIn, mayLive } from "./access.ts";
 import type { ServerCtx, ServerHost, ServerSelf } from "./server-host.ts";
-import { type Alongside, type AlongsideFinish, Answered, type CallersSave, Elsewhere, followed, type Forgetting, type Holding, LIVE, type Live, NEWEST, NoAccess, type RowsSelf, type OwnStore, type PageOf, type Response, serveStore, type Since, type StillOpen, storeObject, Unreadable } from "./surface-store.ts";
+import { type Alongside, type AlongsideFinish, Answered, type CallersSave, Elsewhere, followed, type Forgetting, type Holding, LIVE, type Live, NEWEST, NoAccess, type RowsSelf, type OwnStore, type PageOf, type Response, serveStore, type Since, type StillOpen, storeObject, type TakenBack, Unreadable } from "./surface-store.ts";
 import { logLoaded, nameOf, refusedAs, serveTexts, StepMissed, textFor, type TextPlace, type TextWrite, together, untilTaken } from "./surface-text.ts";
 
 export type { PageOf, StillOpen } from "./surface-store.ts";
@@ -100,9 +100,10 @@ export interface Surfaces<Rows> {
   responses(asked: { readonly session: SessionId; readonly ref: string }, may: MayNow, ctx: ServerCtx): Promise<{ ok: true; revision: number; responses: Response[] } | Unread>;
   /**
    * What stood in each of `blocks` at its revision `since` and what stands there now, in that order, read as `read` is.
-   * Where someone was typing in a text at `since`, `before` has its words from before they began.
+   * Where someone was typing in a text at `since`, `before` has its words from before they began. `back`: what people took back
+   * of Exo's after revision `backAfter` and did not undo since, each act by itself, the oldest first; none without it.
    */
-  changed(asked: { readonly session: SessionId; readonly blocks: readonly Since[] }, may: MayNow, ctx: ServerCtx): Promise<{ ok: true; revision: number; blocks: ChangedState[] } | Unread>;
+  changed(asked: { readonly session: SessionId; readonly blocks: readonly Since[]; readonly backAfter?: number }, may: MayNow, ctx: ServerCtx): Promise<{ ok: true; revision: number; blocks: ChangedState[]; back: TakenBack[] } | Unread>;
   /** Records one version of the surface now, or names the one this author has at its revision, with `alongside` in the same save. The same author and id are taken once. It waits for no text. */
   finish(asked: Pick<Asked, "session" | "id" | "page">, mayEdit: MayNow, ctx: ServerCtx, alongside?: AlongsideFinish<Rows>): Promise<(Taken & { version: string | null }) | SurfaceRefusal>;
   /**
@@ -288,7 +289,7 @@ export function serveSurfaces<Rows extends Forgetting>(host: ServerHost, rowsOf:
     removed: async (session, may, ctx) => reading(may, ctx, () => store.removed(session, ctx)),
     round: async (session, may, ctx) => reading(may, ctx, () => store.round(session, ctx)),
     responses: async ({ session, ref }, may, ctx) => reading(may, ctx, () => store.responses(session, ref, ctx)),
-    changed: async ({ session, blocks }, may, ctx) => reading(may, ctx, () => store.changed(session, blocks, ctx)),
+    changed: async ({ session, blocks, backAfter }, may, ctx) => reading(may, ctx, () => store.changed(session, blocks, backAfter, ctx)),
     context: async ({ session, ref }, may, ctx) => {
       const now = await surfaces.read(session, may, ctx);
       return now.ok ? { ok: true, revision: now.revision, ...contextOf(now.blocks, ref) } : now;

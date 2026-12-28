@@ -50,6 +50,29 @@ export function changedSince(ref: Ref, since: number, block: Block | undefined, 
   return {ref, before, now, moved: before !== null && now !== null && of(standing(later)).some(({place}) => place === 'moved')};
 }
 
+/**
+ * An act of a person's that took back what was done before it: the act of revision `over`, for the blocks `refs`; a removal, whose
+ * block `ref` it put back; or `added`, which Exo had made and nobody else changed, each with the revision Exo last changed it in.
+ */
+export type WentBack = {act: OperationRow} & ({how: 'undone'; over: number; refs: Ref[]} | {how: 'put back'; ref: Ref} | {how: 'removed'; added: {ref: Ref; at: number}[]});
+/** Those among `later` that were not undone since; `later` is every operation after a revision, the oldest first. Whose the act was that they took back is not said here. */
+export function wentBack(later: readonly OperationRow[]): WentBack[] {
+  const undone = new Set<number>();
+  for (const {revision, undoes} of [...later].reverse()) if (undoes !== null && !undone.has(revision)) undone.add(undoes);
+  return later.flatMap((act): WentBack[] => {
+    const {author, revision, undoes, undid, changed} = act;
+    if (author.kind !== 'person' || undone.has(revision)) return [];
+    const over = undid === undefined ? undoes : undid.acts.at(-1) ?? null;
+    if (over !== null) return [{act, how: 'undone', over, refs: undid?.refs ?? changed.map(({ref}) => ref)}];
+    // A put back brings a block with all it held, which comes after it.
+    const root = changed.find(({place, how}) => place === 'made' && how === 'removed');
+    if (root !== undefined) return [{act, how: 'put back', ref: root.ref}];
+    const gone = new Set(changed.flatMap(({ref, place, how}) => place === 'removed' && how === 'removed' ? [ref] : []));
+    const added = changed.flatMap(({ref, was}) => gone.has(ref) && was !== null && !gone.has(was.parent ?? '') && was.author.kind === 'exo' && was.changedBy.kind === 'exo' && was.changedBefore === null ? [{ref, at: was.at}] : []);
+    return added.length === 0 ? [] : [{act, how: 'removed', added}];
+  });
+}
+
 type Went = RemovedRow['was'];
 /** What went inside a removed block, with its words then. */
 export interface HeldBlock {ref: Ref; type: string; parent: Ref | null; words: Went['words']}

@@ -2,15 +2,18 @@
 // Kept for that is one revision a block, never words: the earlier ones are the live document's. This file alone makes the rows,
 // in the store that keeps the surface.
 import { isDeepStrictEqual } from "node:util";
-import { eq, int, SessionId, str } from "@earendil-works/pi-roam/v1";
+import { eq, int, query, SessionId, str } from "@earendil-works/pi-roam/v1";
 import type { ChangedState } from "../roam-page-code/built/live-before.js";
 import { withData } from "./dispatch.ts";
 import { surfacesPlugin } from "./plugin.ts";
 import type { ServerTx } from "./server-host.ts";
-import type { RowsSelf, Since } from "./surface-store.ts";
+import type { RowsSelf, Since, TakenBack } from "./surface-store.ts";
 
-/** One row per block Exo knows: the revision of its own last change of it, or of the last act that told it, whichever is later. */
+/** One row per block Exo knows: the revision of its own last change of it, or of the last act that told it, whichever is later. And one under `BACK`. */
 const Known = surfacesPlugin.table("known", { version: 1, columns: { session: SessionId, ref: str(), revision: int() }, key: ["session", "ref"] });
+
+/** In place of a block's ref, which is never empty: up to which revision Exo was told what people took back of its own. */
+const BACK = "";
 
 /** The rows, for the store that keeps the surface. */
 export function knownOf(self: Pick<RowsSelf, "table">) {
@@ -23,6 +26,19 @@ export function knownOf(self: Pick<RowsSelf, "table">) {
     know: (tx: ServerTx, session: SessionId, refs: readonly string[], revision: number): void => {
       for (const ref of new Set(refs)) tx.put(rows, { session, ref, revision });
     },
+    /** After which revision what people took back is told. On a surface that has no row for it yet, after the last thing Exo knows. */
+    backAfter: async (tx: ServerTx, session: SessionId): Promise<number> => {
+      const told = await tx.get(rows, { session, ref: BACK });
+      if (told !== undefined) return told.revision;
+      let last = 0;
+      for await (const { revision } of tx.rows(rows, query(Known).where((row) => eq(row.session, session)))) last = Math.max(last, revision);
+      return last;
+    },
+    /** Exo was told all that was taken back up to `revision`. */
+    toldBack: async (tx: ServerTx, session: SessionId, revision: number): Promise<void> => {
+      const told = await tx.get(rows, { session, ref: BACK });
+      tx.put(rows, { session, ref: BACK, revision: Math.max(revision, told?.revision ?? 0) });
+    },
     /** Deletes every row of a session that is removed for good. */
     forget: (tx: ServerTx, session: SessionId): void => {
       tx.deleteWhere(rows, (row) => eq(row.session, session));
@@ -32,12 +48,15 @@ export function knownOf(self: Pick<RowsSelf, "table">) {
 
 type State = NonNullable<ChangedState["now"]>;
 interface Change {
-  /** None for blocks removed together: they are `refs`. */
+  /** None for blocks removed, or taken back, together: they are `refs`. */
   readonly ref?: string;
   readonly refs?: readonly string[];
   readonly number?: number;
   readonly type?: string;
   readonly how: string;
+  /** Of what was taken back: the act Exo had done it for, and who took it back when it is not the one whose act tells it. */
+  readonly act?: string;
+  readonly by?: string;
   /** Only what is not as it was. */
   readonly before?: Partial<State>;
   /** All its words, and of the rest what is not as it was. */
@@ -78,21 +97,36 @@ function changeOf(changed: ChangedState): Change | undefined {
 /** How many letters of changes an act tells with their words; the blocks past it are told by their refs, to be read there. */
 const WHOLE = 20_000;
 
-/** The changes among `blocks` that Exo does not know, in their order, and last those removed: several of them are one. */
-export function changesOf(blocks: readonly ChangedState[]): { readonly refs: readonly string[]; readonly changes: readonly Change[] } {
+/** What was taken back in one act, as one change: `before` is what Exo had made. */
+function backOf({ by, cause, blocks }: TakenBack, teller: string): { readonly refs: readonly string[]; readonly changes: readonly Change[] } {
+  const its = blocks.flatMap((block) => changeOf(block) ?? []);
+  const refs = its.flatMap(({ ref }) => ref ?? []);
+  const [one] = its;
+  if (one === undefined) return { refs, changes: [] };
+  const whose = { ...(cause !== null && { act: cause }), ...(by.person !== teller && { by: by.name }) };
+  return { refs, changes: [{ ...(its.length === 1 ? one : { number: refs.length, refs }), how: "taken back", ...whose }] };
+}
+
+/**
+ * The changes among `blocks` that Exo does not know, in their order, then those removed: several of them are one; and last
+ * what was taken `back` of its own, told by an act of the person `teller`.
+ */
+export function changesOf(blocks: readonly ChangedState[], back: readonly TakenBack[] = [], teller = ""): { readonly refs: readonly string[]; readonly changes: readonly Change[] } {
+  const reversed = back.map((one) => backOf(one, teller));
+  const its = new Set(reversed.flatMap(({ refs }) => refs));
   const all = blocks.flatMap((block) => {
-    const change = changeOf(block);
+    const change = its.has(block.ref) ? undefined : changeOf(block);
     return change === undefined ? [] : [{ ref: block.ref, change, gone: block.now === null }];
   });
   const gone = all.filter(({ gone }) => gone);
   const together: Change[] = gone.length > 1 ? [{ how: "removed", number: gone.length, refs: gone.map(({ ref }) => ref) }] : gone.map(({ change }) => change);
   let left = WHOLE;
-  const changes = [...all.filter(({ gone }) => !gone).map(({ change }) => change), ...together].map((change) => {
+  const changes = [...all.filter(({ gone }) => !gone).map(({ change }) => change), ...together, ...reversed.flatMap(({ changes }) => changes)].map((change) => {
     left -= JSON.stringify(change).length;
     if (left >= 0) return change;
     return Object.fromEntries(Object.entries(change).filter(([part]) => part !== "before" && part !== "now")) as unknown as Change;
   });
-  return { refs: all.map(({ ref }) => ref), changes };
+  return { refs: [...all.map(({ ref }) => ref), ...its], changes };
 }
 
 /** What Exo reads of an act with what was finished before it; `version`: the one those changes were recorded in. */
