@@ -36,4 +36,10 @@
 .b[data-type=fill]>.val{font-family:var(--exo-display);font-size:1.9rem;font-weight:650;line-height:1.1;letter-spacing:-.02em;max-width:100%;color:color-mix(in oklab,var(--tone) 75%,var(--exo-ink))}
 .exo-meter>i{display:block;height:100%;border-radius:99px;background:color-mix(in oklab,var(--tone) 80%,var(--exo-accent))}
 .exo-metric:not([class*=exo-tone]) .exo-meter>i{background:var(--exo-accent)}
+/* The comments under a row. They add nothing to a table's columns, and stay in sight when it is scrolled sideways. */
+.viz .scroll.rows{container-type:inline-size}
+.viz .under td{padding:0}
+.under td>div{contain:inline-size}
+.under td>div>div{position:sticky;left:0;width:100cqi}
+.viz .exo-timeline.rows>li.under::before{content:none}
 }

@@ -71,7 +71,7 @@ export function Comments(props: CommentsProps): ReactNode {
     if (box.current) box.current.value = draft;
   }, [box, place, draft]);
   return (
-    <section ref={section} className="thread" onClickCapture={onTouched} onKeyDownCapture={onTouched}>
+    <section ref={section} className="thread" aria-label={`Comments on ${about || "this block"}`} onClickCapture={onTouched} onKeyDownCapture={onTouched}>
       <div className="top">
         <p className="dim">About: {about || "this block"}</p>
         <button type="button" className="shut" aria-label="Close comments" onClick={onClose}>

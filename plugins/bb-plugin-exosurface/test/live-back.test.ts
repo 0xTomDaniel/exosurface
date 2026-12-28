@@ -38,7 +38,7 @@ class Desk {
     const past = act === null || first?.do !== 'undo' ? null : goneBefore(act);
     if (act !== null && past !== null) this.acts.filter(({revision}) => revision < act.revision).reverse().some(past.isLast);
     const known = {before: null, ...past !== null && {went: past.went}, used: (ref: Ref) => gone(ref) !== null, removed: gone, cut: null, act, later: this.acts.filter(({revision}) => revision > since)};
-    const outcome = apply(this.#surface(), {id: `op${String(this.head.revision + 1)}`, author, time: '2026-12-28T10:00:00.000Z', seen: this.head.revision, edits, ...author.kind === 'exo' ? {round: 1} : {}}, known, (ref, slot) => this.words[`${ref} ${slot}`] ?? '');
+    const outcome = apply(this.#surface(), {id: `op${String(this.head.revision + 1)}`, author, time: '2026-12-28T10:00:00.000Z', seen: this.head.revision, edits, ...author.kind === 'exo' ? {round: 1, why: 'So it is complete'} : {}}, known, (ref, slot) => this.words[`${ref} ${slot}`] ?? '');
     if (!outcome.ok) return outcome;
     const {save} = outcome;
     assert.ok(save);
@@ -214,6 +214,19 @@ void test('rule: Removed is after an undo as it was before: with the words a blo
   assert.deepEqual(desk.state().removed, removed);
   desk.act({do: 'putBack', ref: 'a'});
   assert.equal(desk.words['a '], 'Written since');
+});
+
+void test('rule: a line of Exo\'s that comes back as it went is marked as added by Exo again, with its reason; one that comes back with other words is the person\'s', () => {
+  const desk = deskOf(say('a', 'One'));
+  desk.by(exo, say('b', 'Two'), say('c', 'Three'));
+  const version = desk.version();
+  desk.by(exo, {do: 'text', ref: 'c', old: 'Three', new: 'Third'});
+  desk.act({do: 'remove', ref: 'b'}, {do: 'remove', ref: 'c'});
+  undone(desk, () => desk.back(version));
+  assert.deepEqual([desk.blocks['b']?.added, desk.blocks['c']?.added, desk.words['c ']], [{why: 'So it is complete'}, undefined, 'Three']);
+  desk.undo(desk.acts.at(-1)?.id ?? '');
+  desk.act({do: 'putBack', ref: 'c'});
+  assert.deepEqual([desk.blocks['c']?.added, desk.words['c ']], [{why: 'So it is complete'}, 'Third']);
 });
 
 void test('rule: what went inside a block that comes back without it, as an older version has it, is in Removed by itself and can be put back; after an undo it is inside again, and after a redo by itself', () => {

@@ -70,6 +70,7 @@ import { type Access, isYes } from "./access.ts";
 import { ACTS, type Changer } from "./dispatch.ts";
 import { messages } from "./messages.ts";
 import { OPEN_PAGES } from "./open-page.ts";
+import { CURSORS } from "./exo-cursor.ts";
 import { PAUSES } from "./pause.ts";
 import { surfacesPlugin } from "./plugin.ts";
 import type { ServerCtx, ServerHost, ServerTx } from "./server-host.ts";
@@ -208,7 +209,7 @@ export type OwnStore = ReturnType<typeof surfacesPlugin.local<"surface-store", t
  * The live queries of the plugin's own callers, a line each: `self.liveQuery(self.get(StoreObject, {}).<name>.<query>, ...)`
  * reads one. The rows given to `serveSurfaces` must then hold it, or that call does not compile.
  */
-export const LIVE = { ...ACTS, ...OPEN_PAGES, ...PAUSES, ...UNDELIVERED, ...THREADS };
+export const LIVE = { ...ACTS, ...CURSORS, ...OPEN_PAGES, ...PAUSES, ...UNDELIVERED, ...THREADS };
 /** The plugin's own. Hold it before calling a `SurfaceStore`. */
 export const StoreObject = storeObject(LIVE);
 

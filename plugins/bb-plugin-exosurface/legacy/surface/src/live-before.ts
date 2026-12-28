@@ -150,9 +150,12 @@ export const causesIn = ({rounds, acts}: LatestRound): string[] =>
   [...new Set(acts.flatMap(({author, round, cause}) => author.kind === 'exo' && round !== null && cause !== null && rounds.includes(round) ? [cause] : []))];
 /**
  * What Exo's round did to a block. `before`: as it was before the first act on it, null when the round made it. `after`: as
- * the last act on it left it, null when the round removed it; `place` is then where it would stand if it were put back now.
+ * the last act on its contents left them, as before when none was: what someone changed before a later Keep, priority or move
+ * is theirs. Null when the round removed it; `place` is then where it would stand if it were put back now.
+ * `why`: Exo's reason in the act that removed it or was the last to change its contents, `whyMoved` in the one that last
+ * moved it: none when that act gave none, whatever an earlier one said. Of one the round made, the block has it (`added`).
  */
-export interface RoundBlock {ref: Ref; before: State | null; after: State | null; moved: boolean; place: {parent: Ref | null; before: Ref | null} | null}
+export interface RoundBlock {ref: Ref; before: State | null; after: State | null; moved: boolean; why?: string; whyMoved?: string; place: {parent: Ref | null; before: Ref | null} | null}
 /** Whether two JSON values are the same, whatever the order of their keys. */
 export const isSame = (one: unknown, two: unknown): boolean => typeof one !== 'object' || one === null || typeof two !== 'object' || two === null ? one === two
   : Array.isArray(one) === Array.isArray(two) && Object.keys(one).length === Object.keys(two).length && Object.entries(one).every(([key, its]) => Object.hasOwn(two, key) && isSame(its, (two as Record<string, unknown>)[key]));
@@ -169,13 +172,20 @@ export function roundBlocks(surface: Surface, {rounds, acts, cause}: LatestRound
     if (first === undefined || last === null || (block === undefined && (removed(ref) === undefined || rootOf(ref, removed) !== ref))) return [];
     const later = counting.filter(({revision}) => revision > last.act.revision), since = of(later);
     const at = (slot: string, revision: number) => { const text = texts(ref)(slot); return wordsAt(revision, text.last, text.earlier); };
-    const {was} = first, left = since.find(one => one.was !== null)?.was ?? block;
+    const {was} = first, leftBy = (revision: number) => of(counting).find(one => one.act.revision > revision && one.was !== null)?.was ?? block;
     const before = was === null ? null : state(was, slot => was.words[slot] ?? at(slot, first.act.revision - 1));
-    const after = block === undefined || left === undefined ? null : state(left, slot => did.flatMap(one => one.left?.[slot] ?? []).at(-1) ?? at(slot, last.act.revision));
+    const set = did.filter(({slots, fields, turned, place}) => slots.length + fields.length > 0 || (was === null && place === 'made') || turned).at(-1)?.act;
+    const left = leftBy(last.act.revision), held = set && leftBy(set.revision);
+    const contents = set === undefined || held === undefined ? before : state(held, slot => did.flatMap(one => one.left?.[slot] ?? []).at(-1) ?? at(slot, set.revision));
+    const after = block === undefined || left === undefined || contents === null ? null : {...contents, parent: left.parent};
     const moved = before !== null && after !== null && did.some(({place}) => place === 'moved') && !since.some(({place}) => place === 'moved');
     if (!moved && isSame(before && {...before, parent: null}, after && {...after, parent: null})) return [];
     const place = after === null && last.one.was !== null ? placeBack(surface, last.act, last.one.was, later) : null;
-    return [{ref, before, after, moved, place}];
+    // Keep and priority carry no mark, so their reason is none of its. The rows are as they were saved: a reason may be anything.
+    const said = (act: OperationRow | undefined) => typeof act?.why === 'string' ? act.why : undefined;
+    const why = before === null ? undefined : said(after === null ? last.act : set);
+    const whyMoved = moved ? said(did.filter(one => one.place === 'moved').at(-1)?.act) : undefined;
+    return [{ref, before, after, moved, place, ...why !== undefined && {why}, ...whyMoved !== undefined && {whyMoved}}];
   };
   return [...surface.order.filter(ref => refs.has(ref)), ...[...refs].filter(ref => !surface.blocks.has(ref))].flatMap(told);
 }

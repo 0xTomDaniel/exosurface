@@ -1,5 +1,6 @@
 // The texts people read of this plugin on Pi Roam's own screens.
 import { messages as homeMessages } from "./home/messages.ts";
+import { messages as homesStayMessages } from "./home/stays/messages.ts";
 import { messages as namingMessages } from "./naming/messages.ts";
 import { surfacesPlugin } from "./plugin.ts";
 
@@ -10,6 +11,12 @@ export const messages = surfacesPlugin.messages({
     gone: "This block was removed.",
     mayNotWrite: "You may not write on this surface.",
     elsewhere: "This surface is open in another tab.",
+    refused: "This surface cannot be opened.",
+    homeRefused: "Your Home cannot be opened.",
+    listRefused: "Your surfaces cannot be listed.",
+    untouched: "Its saved work is untouched.",
+    listUntouched: "Their saved work is untouched.",
+    savedByNewer: "It was saved by a newer version of Exosurface. Update to open it.",
     unreadable: "This surface's saved work cannot be read.",
     notSaved: "This could not be saved.",
     notSent: "This was not sent. Press it again.",
@@ -41,6 +48,9 @@ export const messages = surfacesPlugin.messages({
     exoWorks: "Exo is working",
     exoRests: "Exo is at rest",
     exoRestsPaused: "Exo is paused",
+    exo: "Exo",
+    exoReads: "Exo is reading",
+    findExo: "Find Exo",
     nameOfSurface: "Name of this surface",
     notRenamed: (name: string) => `The name “${name}” could not be saved. Write it again.`,
   },
@@ -53,5 +63,6 @@ export const messages = surfacesPlugin.messages({
 export const pageTexts = [
   ...messages.translations,
   ...homeMessages.translations,
+  ...homesStayMessages.translations,
   ...namingMessages.translations,
 ];

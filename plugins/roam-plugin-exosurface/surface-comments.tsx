@@ -19,7 +19,7 @@ import { type AskResponses, useResponses } from "./editor/exo-marks-live.tsx";
 import { receiptOf } from "./editor/receipt.ts";
 import { ResponseRow } from "./editor/response-row.tsx";
 import { type Response, under } from "./editor/responses.ts";
-import { steady } from "./editor/steady.ts";
+import { isAtTop, steady } from "./editor/steady.ts";
 import { draftKey, draftOn, isBy, type PersonId, type ThreadId, type Threads, threadsOn, threadToOpen, type Time, unreadIn } from "./editor/threads.ts";
 import type { OwnPlace } from "./own-page.tsx";
 import { SurfaceThreads } from "./surface-threads-contract.ts";
@@ -505,7 +505,7 @@ interface Anchor {
   readonly element: Element;
   readonly top: number;
 }
-/** Whatever changes inside it, the comments of `open` coming or going too, the line or box the person is in keeps the focus and its place on the screen: the page scrolls by what came in above. */
+/** Whatever changes inside it, the comments of `open` coming or going too, the line or box the person is in keeps the focus and its place on the screen: the page scrolls by what came in above. Not at the page's top while nobody types. */
 class Steady extends Component<{ readonly places: CommentPlaces; readonly open: Ref | null; readonly children: ReactNode }> {
   override getSnapshotBeforeUpdate(): readonly Anchor[] {
     const { host, blocks } = this.props.places;
@@ -516,6 +516,8 @@ class Steady extends Component<{ readonly places: CommentPlaces; readonly open: 
     };
     const active = document.activeElement;
     const line = active instanceof HTMLTextAreaElement && host.contains(active) ? active : active?.closest(".b");
+    const [first] = frames;
+    if (first instanceof HTMLElement && isAtTop(scrollerOf(first))) return [];
     return [line, frames.find(seen)].flatMap((element) => (element && seen(element) ? [{ element, top: element.getBoundingClientRect().top }] : []));
   }
   override componentDidUpdate(was: Readonly<{ open: Ref | null }>, _state: unknown, anchors: readonly Anchor[]): void {

@@ -1,6 +1,6 @@
 // New surface in Pi Roam, printed step by step and checked. Real: Pi Roam's server, sign-in, roles, refusal and page, the
 // plugin, Chromium. Set by the demo: the person's role on their own place, and where the making stops (a copy of the
-// plugin that waits there until its server is stopped).
+// plugin that waits there until its server is stopped). Stands in: the model, scripted, which writes the plan and the name.
 import assert from "node:assert/strict";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -8,7 +8,8 @@ import { join } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 import { BACKGROUND_CONTEXT as context, type SessionId, type WorkspaceId } from "@earendil-works/pi-roam/v1";
 import { owner, type PagePerson, person, type TestServer, thingsStore } from "@earendil-works/pi-roam/v1/testing";
-import { childrenOf, copyStoppingBefore, makeSession, placeAndSession, RoamWindow, savedAs, setOwnRole, setStartApp, type Shown, startRoam, type StoppingCopy } from "../test/support/roam-window.ts";
+import { chooseNamer, namingModel, PLAN, REQUEST, writesPlan } from "../test/support/naming.ts";
+import { childrenOf, copyStoppingBefore, makeSession, placeAndSession, RoamWindow, savedAs, setModel, setOwnRole, setStartApp, type Shown, startRoam, type StoppingCopy } from "../test/support/roam-window.ts";
 import { requireChromium } from "./chromium.ts";
 import { closing, limited, runDemo } from "./limits.ts";
 import type { PageWords } from "./page-words.ts";
@@ -18,6 +19,7 @@ import { picture } from "./picture.ts";
 const CHECK_MS = 30_000;
 
 function show(shown: Shown): void {
+  console.log(`    title at the top: ${shown.title ?? "none"}`);
   console.log(`    selection: ${shown.sidebar.find((row) => row.current)?.name ?? "none"}`);
   console.log(`    sidebar: ${shown.sidebar.map((row) => `${row.name}${row.icon === null ? "" : ` [${row.icon} icon]`}${row.current ? " (selected)" : ""}`).join(" | ")}`);
   console.log(`    page: ${shown.session === null ? "no surface in view" : `the surface of session ${shown.session}`}, at ${shown.address}`);
@@ -65,10 +67,12 @@ async function atHome(server: TestServer, who: PagePerson): Promise<AtHome> {
   return { window, shown, home: session, place };
 }
 
+type Model = Awaited<ReturnType<typeof namingModel>>;
 /** What a journey starts servers with; `runDemo` closes them all. */
 interface Stage {
   start(options?: { readonly plugin?: string }): Promise<TestServer>;
   stopping(before: string): Promise<StoppingCopy>;
+  model(): Promise<Model>;
 }
 
 async function refused(stage: Stage): Promise<void> {
@@ -134,7 +138,10 @@ async function refused(stage: Stage): Promise<void> {
 async function opensNew(stage: Stage): Promise<void> {
   const server = await stage.start();
   const things = await thingsStore(server.host, context);
-  await setStartApp(server, await owner(server, context));
+  const tom = await owner(server, context);
+  await setStartApp(server, tom);
+  const model = await stage.model();
+  await chooseNamer(server, tom, await setModel(server, tom, model.baseUrl), "scripted");
   const mia = await person(server, { name: "Mia" }, context);
   const { window, home, place } = await atHome(server, mia);
   console.log("Mia has Plan and Notes besides Home. She presses New surface.");
@@ -149,7 +156,7 @@ async function opensNew(stage: Stage): Promise<void> {
     assert.equal(placeAndSession(now).session, now.session, "it is at its own address");
     return now;
   });
-  await check("it is blank and ready to write on, with no naming prompt, title placeholder or setup step", async () => {
+  await check("its title is its name, New surface; it is blank and ready to write on, with no naming prompt, title placeholder or setup step", async () => {
     await window.blank();
     assert.deepEqual(await window.asks(), [], "something asks for input");
     assert.deepEqual(await window.drawnByStyle(), [], "the style draws words on the blank surface");
@@ -159,6 +166,7 @@ async function opensNew(stage: Stage): Promise<void> {
       content: [], title: ["New surface"], told: ["Exo can edit this surface."], other: [], outside: ["Mia", "New surface", "Home", "New surface", "Notes", "Plan"],
     });
     const now = await window.read();
+    assert.equal(now.title, "New surface");
     assert.deepEqual(now.roamScreens, []);
     return now;
   });
@@ -176,7 +184,7 @@ async function opensNew(stage: Stage): Promise<void> {
   await window.choose(home);
   await window.inView(home);
   await says(window, "Home has nothing on it");
-  await window.browser.click(".exo-editor .sheet"); // the cursor is still on the row she chose
+  await window.browser.click(".sheet .b.blank .txt"); // the cursor is still on the row she chose
   await window.type(HOME_NOTE);
   await says(window, "what she types on Home is on Home", HOME_NOTE);
   await window.choose(made);
@@ -186,7 +194,25 @@ async function opensNew(stage: Stage): Promise<void> {
   await window.inView(home);
   await says(window, "and Home has its own", HOME_NOTE);
   await picture(window, "new-surface-home");
-  await check("the browser has one tab, showing Home", async () => {
+
+  console.log(`She presses New surface again and asks Exo at its circle: "${REQUEST}"`);
+  await window.newSurface();
+  await window.inViewBut(home, made);
+  await check("a new surface again, with its title", async () => {
+    await window.blank();
+    return window.named("New surface");
+  });
+  model.answers({ say: "Two days in Rome" });
+  await window.ask(REQUEST);
+  await says(window, "Exo writes the plan", REQUEST, ...PLAN);
+  await check("after her request its title and its row show the same short name", async () => {
+    await window.marked(); // Exo has finished
+    const now = await window.named("Two days in Rome");
+    assert.equal(model.asked.length, 1, "the name was asked for once");
+    return now;
+  });
+  await picture(window, "new-surface-named");
+  await check("the browser has one tab", async () => {
     assert.equal(await window.tabs(), 1);
     return window.read();
   });
@@ -207,6 +233,7 @@ runDemo(async () => {
   const work = await mkdtemp(join(tmpdir(), "exo-new-surface-demo-"));
   const servers: Promise<TestServer>[] = [];
   const copies: Promise<StoppingCopy>[] = [];
+  const models: Promise<Model>[] = [];
   closing("the windows, the servers and their data", async () => {
     // Each is tried, also when one before it failed.
     const ends = [
@@ -214,6 +241,7 @@ runDemo(async () => {
       async () => { for (const copy of copies) (await copy).dieThere(); },
       ...servers.map((server) => async () => (await server).close(context)),
       ...copies.map((copy) => async () => (await copy).remove()),
+      ...models.map((model) => async () => (await model).close()),
       () => rm(work, { recursive: true, force: true }),
     ];
     const failed: unknown[] = [];
@@ -225,6 +253,11 @@ runDemo(async () => {
       const starting = startRoam({ everything: true, ...options, dataDir: join(work, "data") });
       servers.push(starting);
       return limited("Pi Roam's start", () => starting);
+    },
+    model: () => {
+      const starting = namingModel(writesPlan);
+      models.push(starting);
+      return starting;
     },
     stopping: (before) => {
       const copying = copyStoppingBefore("home/new-surface.ts", before);

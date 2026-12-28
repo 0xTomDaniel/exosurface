@@ -3,12 +3,13 @@ import assert from "node:assert/strict";
 import { it } from "node:test";
 import { BACKGROUND_CONTEXT as context, until } from "@earendil-works/pi-roam/v1";
 import { ControlPlugins } from "@earendil-works/pi-roam/v1/control";
-import { DESKTOP, openPage, owner, testServer, within } from "@earendil-works/pi-roam/v1/testing";
+import { DESKTOP, openPage, owner, within } from "@earendil-works/pi-roam/v1/testing";
 import { PLUGIN_FOLDER } from "../demo/plugin-folder.ts";
 import { surfacesPlugin } from "../plugin.ts";
+import { wholeServer } from "./lean-server.ts";
 
 void it("runs on Pi Roam's test server", async () => {
-  const server = await testServer({ plugins: [PLUGIN_FOLDER] }, context);
+  const server = await wholeServer({ plugins: [PLUGIN_FOLDER] });
   try {
     const client = await server.client(await owner(server, context), context);
     await client.root(async (ctx) => {

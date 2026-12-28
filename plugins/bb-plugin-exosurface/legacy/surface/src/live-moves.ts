@@ -438,8 +438,8 @@ export function placeBack({order, blocks}: Pick<Surface, 'order' | 'blocks'>, ac
 function settleBack(on: Places, back: readonly (Pick<ChangedBlock, 'ref' | 'how'> & {place: 'moved' | 'removed'; was: Whole})[], taken: Map<Ref, Ref[]>, {revision, later}: {revision: number; later: readonly OperationRow[]}): void {
   for (const {ref, place, was, how} of back) {
     if (place !== 'removed') continue;
-    const {type, value, slots, keep, priority, parent, author, changedBy, at, changedBefore, moves} = was;
-    on.blocks.set(ref, {ref, type, value, slots, keep, priority, parent, author, changedBy, at, changedBefore, moves, typed: 0, other: 0});
+    const {type, value, slots, keep, priority, parent, added, author, changedBy, at, changedBefore, moves} = was;
+    on.blocks.set(ref, {ref, type, value, slots, keep, priority, parent, ...added && {added}, author, changedBy, at, changedBefore, moves, typed: 0, other: 0});
     on.back.set(ref, how ?? 'removed');
     taken.set(ref, [ref]);
   }

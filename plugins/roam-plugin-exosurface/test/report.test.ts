@@ -16,7 +16,8 @@ void it("tells an open page that a press is saved, taken when Exo begins and don
   const estimate = await openEstimate("light", undefined, notTheOwner);
   try {
     const page = await followed(estimate);
-    assert.deepEqual(page.heard.at(-1) ?? (await page.hears("anything", () => true)), { working: false, paused: false, at: null, causes: [], undelivered: [] });
+    const { at, ...first } = page.heard.at(-1) ?? (await page.hears("anything", () => true));
+    assert.deepEqual([at?.ref, at?.doing, first], ["total", "writing", { working: false, paused: false, causes: [], undelivered: [] }], "Exo drew the page, its last block the total");
     await estimate.fill("Quantity", "6");
     await estimate.fill("Unit price", "7");
     const answer = estimate.model.hold();
