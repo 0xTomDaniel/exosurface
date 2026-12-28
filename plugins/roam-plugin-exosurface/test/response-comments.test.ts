@@ -3,12 +3,15 @@
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { after, before, it } from "node:test";
+import { setTimeout as sleep } from "node:timers/promises";
 import { BACKGROUND_CONTEXT as context, until } from "@earendil-works/pi-roam/v1";
 import { within } from "@earendil-works/pi-roam/v1/testing";
 import { SurfaceDocument } from "../document-contract.ts";
 import { TOOLS } from "../demo/estimate.ts";
 import { SurfaceThreads } from "../surface-threads-contract.ts";
 import { exoTurns, type Step } from "./exo-turns.ts";
+import { storedAct } from "./stored.ts";
+import { clientOf, personAt } from "./support.ts";
 import { line } from "./write-back-surfaces.ts";
 
 let turns: Awaited<ReturnType<typeof exoTurns>>;
@@ -19,7 +22,7 @@ before(async () => {
 });
 after(() => turns.close());
 
-const comments = (ref: string, text: string) => `return await tools.${TOOLS}__comment(${JSON.stringify({ ref, text })});`;
+const comments = (ref: string, text: string, answers?: string) => `return await tools.${TOOLS}__comment(${JSON.stringify({ ref, text, answers })});`;
 const replies = (thread: string, text: string) => `return await tools.${TOOLS}__reply(${JSON.stringify({ thread, text })});`;
 const changes = (ref: string, old: string, to: string) => `const { revision } = await tools.${TOOLS}__read({}); return await tools.${TOOLS}__change({ revision, edits: [${JSON.stringify({ ref, old, new: to })}] });`;
 
@@ -38,7 +41,18 @@ async function trip(name: string) {
     return told.responses;
   };
   return {
-    page, about,
+    page, about, session,
+    round: async () => {
+      const told = await document.round(context);
+      assert.ok(told.ok);
+      return told;
+    },
+    /** Someone comments while Exo works: it has the comment in its next round, with the others that came. */
+    meanwhile: async (cause: string, text: string, block: string) => {
+      const { comment } = await acts();
+      assert.deepEqual(await comment({ cause, page: "a page", message: `m ${cause}`, text, on: { block, thread: `t ${cause}` } }, context), { ok: true });
+      while (typeof storedAct(turns.server.dataDir, session, cause)?.["acceptedAt"] !== "number") await sleep(20, undefined, { signal: AbortSignal.timeout(5000) });
+    },
     /** The words of the comments, once they are these. */
     written: async (...texts: string[]) => { await until(held.messages, (now) => now.map(({ text }) => text).join() === texts.join(), within(`the comments ${texts.join()}`, context)); },
     /** Each line's priority, what of it is kept, and by whom. */
@@ -92,6 +106,41 @@ void it("acceptance: a response that made only a comment is told and taken back;
   assert.deepEqual((await about("museum")).map(short), [[[], [["tram", "Ten minutes.", true, false]]]]);
   const none = await back("museum");
   assert.match(none.ok ? "taken" : none.say, /Nothing was taken back: someone answered there/);
+});
+
+void it("acceptance: a round tells and takes back every response of its own, also one that made only a comment; an answer alone in an act's own thread is none", async () => {
+  const { page, round, written, words, comment, meanwhile } = await trip("Finn");
+  await comment("hello", "Hello", { block: "bags", thread: "hello" }, async () => {
+    await meanwhile("ten", "Ten is better", "museum");
+    await meanwhile("far", "Is it far?", "tram");
+    await meanwhile("thanks", "Good", "bags");
+    return "return {};";
+  }, { say: "" }, changes("museum", "nine", "ten"), comments("bags", "Take water.", "far"), replies("t thanks", "You are welcome."));
+  const asked = ["Hello", "Ten is better", "Is it far?", "Good"];
+  await written(...asked, "Take water.", "You are welcome.");
+  const told = await round();
+  assert.deepEqual(told.responses?.map((one) => [one.cause, ...short(one)]), [["ten", ["museum"], []], ["far", [], [["bags", "Take water.", false, false]]]]);
+  assert.deepEqual(told.comments.map(({ text }) => text), ["Take water."]);
+  assert.ok((await page.act({ do: "undo", rounds: told.rounds, refs: told.blocks.map(({ ref }) => ref), comments: told.comments.map(({ id }) => id) })).ok);
+  await written(...asked, "You are welcome.");
+  assert.equal((await words())[0], "Museum at nine");
+});
+
+void it("rule: two people each take back a response under the same id; undoing one brings back its comments alone", async () => {
+  const { page, session, about, written, comment, back } = await trip("Gus");
+  await comment("far", "Is it far?", { block: "museum", thread: "far" }, comments("tram", "Ten minutes."));
+  await comment("rain", "Will it rain?", { block: "bags", thread: "rain" }, comments("tram", "Take a coat."));
+  assert.ok((await back("museum", "back")).ok);
+  const [one] = await about("bags");
+  assert.ok(one);
+  const bob = await clientOf(turns.server, await personAt(turns.server, "Bob"), session, context, "his page");
+  assert.ok((await bob.operate("back", { do: "undo", rounds: one.rounds, refs: [], cause: one.cause, comments: one.comments.map(({ id }) => id) })).ok);
+  await written("Is it far?", "Will it rain?");
+  const undone = await page.operate("again", { do: "undo", operation: "back" });
+  assert.ok(undone.ok, undone.ok ? "" : undone.say);
+  await written("Is it far?", "Ten minutes.", "Will it rain?");
+  assert.ok((await page.act({ do: "undo", operation: "again" })).ok);
+  await written("Is it far?", "Will it rain?");
 });
 
 void it("acceptance: when someone changed a block of the response since, its comments stay too", async () => {

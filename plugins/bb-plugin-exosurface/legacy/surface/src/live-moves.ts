@@ -214,7 +214,9 @@ function takingBack(on: Places, act: OperationRow, later: readonly OperationRow[
     return {...one, place, was};
   });
   const here = changed.filter(({ref, place}) => (place === 'removed') !== on.stands(ref));
-  if (here.length === 0) throw new Refused('gone', 'Nothing that act changed can be taken back any more.');
+  // An act that took back comments alone changed no block: what it took back is its host's.
+  const isOfComments = changed.length === 0 && (act.undid !== undefined || act.undoes !== null);
+  if (here.length === 0 && !isOfComments) throw new Refused('gone', 'Nothing that act changed can be taken back any more.');
   const others = new Set(later.filter(one => !own(one)).flatMap(one => one.changed.filter(({place}) => place === 'moved').map(({ref}) => ref)));
   const moved = here.find(({ref, place}) => place !== null && others.has(ref));
   if (moved !== undefined) throw movedSince(moved.ref);

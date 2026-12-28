@@ -94,6 +94,8 @@ void it("rule: a response is told and taken back with the comments nobody answer
   assert.deepEqual((await rows(NOW, told)).slice(0, 2), ["Exo added 1, changed 1 and removed 1 blocks and wrote 2 comments · 1 comment stays: someone answered it | Take all back", "Exo changed 2 blocks and wrote 2 comments for Ann's comment on Lunch · 1 comment stays: someone answered it | Take back"]);
   assert.deepEqual(await taken("Take all back"), { do: "undo", rounds: [4], refs: ["museum", "tram", "taxi"], comments: ["one", "three"] });
   assert.deepEqual(await taken("Take back: Ann's comment on Lunch"), { do: "undo", rounds: [4], refs: ["museum", "tram"], cause: "a", comments: ["one", "three"] });
+  const change = response("a", "Ann", "lunch", museum);
+  assert.deepEqual(await rows(NOW, { ...round(change, only), comments: only.comments }), ["Exo changed 1 blocks and wrote 1 comment | Take all back", "Exo changed 1 block for Ann's comment on Lunch | Take back", "Exo wrote 1 comment for Cat's comment on Lunch | Take back"]);
   const said = (one: Response) => browser.evaluate(`marks.said(${JSON.stringify(one)})`);
   const act = "Cat's comment on Lunch";
   assert.deepEqual(await said(only), { did: "wrote 1 comment", act, stays: "", canGoBack: true });

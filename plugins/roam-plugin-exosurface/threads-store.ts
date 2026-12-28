@@ -18,8 +18,10 @@ const Messages = evolveTable(MessagesV1, (table) =>
   table
     /** The act of a person's Exo wrote it for; none on a person's, nor on one of Exo's from before this version. */
     .add("cause", opt(str()))
-    /** The operation that took it back, by its id: also once that was undone, so that a redo finds it. */
-    .add("takenBack", opt(str()))
+    /** Exo's round that wrote it, as in its operations; none where there is no cause. */
+    .add("round", opt(int()))
+    /** The revision of the operation that took it back, which is that one's alone: also once that was undone, so that a redo finds it. */
+    .add("takenBack", opt(int()))
     /** It is taken back now: nobody is shown it, and its words are kept for an undo. */
     .add("gone", bool({ default: false })));
 /** The threads that are resolved. */
@@ -41,6 +43,11 @@ export const THREADS = {
   threadReaders: queries(obj({ since: int() }), ofPerson),
 };
 
+/** What Exo writes a comment for: the act, and the round it does so in. */
+interface MadeFor {
+  readonly cause: string;
+  readonly round: number;
+}
 /** A comment that is part of what Exo did for an act. */
 export interface MadeComment {
   readonly id: string;
@@ -89,8 +96,8 @@ export function threadsOf(self: RowsSelf) {
       acts: new Map(done === undefined ? [] : [[key, { thread: done.thread, message: done.message ?? null }]]),
     };
   };
-  const put = (tx: ServerTx, session: SessionId, write: Write, cause: string | undefined): void => {
-    if (write.write === "message") tx.put(messages, { session, ...write.message, ...(cause !== undefined && { cause }), gone: false });
+  const put = (tx: ServerTx, session: SessionId, write: Write, made: MadeFor | undefined): void => {
+    if (write.write === "message") tx.put(messages, { session, ...write.message, ...made, gone: false });
     else if (write.write === "read") tx.put(reads, { session, person: write.person as PersonId, thread: write.thread, at: write.upTo });
     else if (write.write === "act") tx.put(acts, { session, key: write.key, thread: write.done.thread, ...(write.done.message === null ? {} : { message: write.done.message }) });
     else if (write.at === null) tx.delete(resolved, { session, thread: write.thread });
@@ -107,15 +114,15 @@ export function threadsOf(self: RowsSelf) {
     }
     return threadsOn({ messages: there, resolved: closed, readers: new Map(), acts: new Map() }, block);
   };
-  /** What Exo wrote for acts and is not taken back, the oldest first, and which act each was for. */
-  const madeIn = async (tx: ServerTx, session: SessionId): Promise<readonly (MadeComment & { readonly cause: string })[]> => {
+  /** What Exo wrote for acts and is not taken back, the oldest first, and which act each was for, in which round. */
+  const madeIn = async (tx: ServerTx, session: SessionId): Promise<readonly (MadeComment & MadeFor)[]> => {
     const lastSaid = new Map<string, number>();
-    const its: (Message & { readonly cause: string })[] = [];
+    const its: (Message & MadeFor)[] = [];
     for await (const row of tx.rows(messages, query(Messages).where((one) => and(eq(one.session, session), eq(one.gone, false))).orderBy((one) => one.at, "asc"))) {
       if (row.author.kind === "person") lastSaid.set(row.thread, row.at);
-      else if (row.cause !== undefined) its.push({ ...messageOf(row), cause: row.cause });
+      else if (row.cause !== undefined && row.round !== undefined) its.push({ ...messageOf(row), cause: row.cause, round: row.round });
     }
-    return its.map(({ id, thread, block, text, at, cause }) => ({ id, thread, block, text, answered: (lastSaid.get(thread) ?? 0) > at, cause }));
+    return its.map(({ id, thread, block, text, at, cause, round }) => ({ id, thread, block, text, answered: (lastSaid.get(thread) ?? 0) > at, cause, round }));
   };
   const time = { map: ({ thread, at }: ThreadTime) => ({ thread, at }), reads: ["thread", "at"] as const };
   return {
@@ -135,17 +142,17 @@ export function threadsOf(self: RowsSelf) {
     },
     /**
      * Saves what `act` does in the caller's save, or answers why not and saves nothing: the caller then keeps nothing of its
-     * own either. Who may, and from which page, the caller has asked. `now` is the save's own look at the surface. `cause`: the
-     * act Exo writes it for.
+     * own either. Who may, and from which page, the caller has asked. `now` is the save's own look at the surface. `made`: what
+     * Exo writes it for.
      */
-    take: async (tx: ServerTx, session: SessionId, act: Act, now: { surface(): Promise<Surface> }, cause?: string): Promise<ReturnType<typeof propose>> => {
+    take: async (tx: ServerTx, session: SessionId, act: Act, now: { surface(): Promise<Surface> }, made?: MadeFor): Promise<ReturnType<typeof propose>> => {
       // What is read is told by time, so no two messages share one and none is earlier than one before, whatever the clock says.
       const at = Math.max(act.at, (await newestAt(tx, session)) + 1);
       const answer = propose(await threadsFor(tx, session, act), { ...act, at });
       if (!answer.ok || answer.repeated) return answer;
       if (act.do === "add" && !(await now.surface()).blocks.has(act.block))
         return { ok: false, code: "gone", say: "This block is no longer on the surface. Your comment was not added." };
-      for (const write of answer.writes) put(tx, session, write, cause);
+      for (const write of answer.writes) put(tx, session, write, made);
       return answer;
     },
     /** A thread whole, and the first message of each other open thread on its block; null: there is no such thread. */
@@ -160,14 +167,14 @@ export function threadsOf(self: RowsSelf) {
     openOn: async (tx: ServerTx, session: SessionId, block: string): Promise<readonly Message[]> =>
       (await threadsAt(tx, session, block)).filter((thread) => !thread.resolved).map((thread) => thread.messages[0]),
     madeIn,
-    /** Takes back those of `ids` that Exo wrote, with `cause` only for that act, but for each that someone answered. `by`: the operation that does. Says whether any went. */
-    takeBack: async (tx: ServerTx, session: SessionId, { by, ids, cause }: { readonly by: string; readonly ids: readonly string[]; readonly cause?: string | undefined }): Promise<boolean> => {
+    /** Takes back those of `ids` that Exo wrote, with `cause` only for that act, but for each that someone answered. `by`: the revision of the operation that does. Says whether any went. */
+    takeBack: async (tx: ServerTx, session: SessionId, { by, ids, cause }: { readonly by: number; readonly ids: readonly string[]; readonly cause?: string | undefined }): Promise<boolean> => {
       const its = (await madeIn(tx, session)).filter((one) => ids.includes(one.id) && !one.answered && (cause === undefined || one.cause === cause));
       for (const { id } of its) tx.update(messages, { session, id }, { gone: true, takenBack: by });
       return its.length > 0;
     },
-    /** The operation `by` took comments back and is undone, or, `gone`, done again: then without those that someone answered meanwhile. */
-    putAgain: async (tx: ServerTx, session: SessionId, by: string, gone: boolean): Promise<void> => {
+    /** The operation of revision `by` took comments back and is undone, or, `gone`, done again: then without those that someone answered meanwhile. */
+    putAgain: async (tx: ServerTx, session: SessionId, by: number, gone: boolean): Promise<void> => {
       const answered = new Set(gone ? (await madeIn(tx, session)).flatMap((one) => (one.answered ? [one.id] : [])) : []);
       const its: string[] = [];
       for await (const row of tx.rows(messages, query(Messages).where((one) => eq(one.session, session)))) if (row.takenBack === by && !answered.has(row.id)) its.push(row.id);

@@ -398,7 +398,7 @@ export function serveActs(host: ServerHost): Pick<Surfaces<unknown>, "forget"> {
             if (cause !== undefined) await dispatches.stillOn(tx, session, cause);
             // It answers the comments in its own thread, whichever act of the turn is open first.
             const its = await Promise.all((causes ?? []).map(async (one) => ((await dispatches.actOf(tx, session, one))?.thread === thread ? [one] : [])));
-            const taken = await threads.take(tx, session, { do: "reply", id, at: Date.now(), author: { kind: "exo", session }, thread, message: id, text }, now, its.flat()[0] ?? cause);
+            const taken = await threads.take(tx, session, { do: "reply", id, at: Date.now(), author: { kind: "exo", session }, thread, message: id, text }, now, madeFor(its.flat()[0] ?? cause, round));
             if (!taken.ok) throw invalid("args", taken.say);
             await turns.replied(tx, session, round, thread, (cause) => dispatches.actOf(tx, session, cause));
             const about = await threads.about(tx, session, thread);
@@ -412,7 +412,7 @@ export function serveActs(host: ServerHost): Pick<Surfaces<unknown>, "forget"> {
           const cause = actNamed(answers, await openOf(first, causes, ctx), causes);
           const told = await surfaces.save({ session }, () => mayEdit.value, ctx, async (tx, { dispatches, threads, turns }, now) => {
             if (cause !== undefined) await dispatches.stillOn(tx, session, cause);
-            const taken = await threads.take(tx, session, { do: "add", id, at: Date.now(), author: { kind: "exo", session }, block: ref, thread: id, message: id, text }, now, cause);
+            const taken = await threads.take(tx, session, { do: "add", id, at: Date.now(), author: { kind: "exo", session }, block: ref, thread: id, message: id, text }, now, madeFor(cause, round));
             if (!taken.ok) throw invalid("args", taken.code === "gone" ? `The block ${ref} is not on the surface. Nothing was added: find where it belongs now with search or read, and comment there.` : taken.say);
             if (cause !== undefined) await turns.commented(tx, session, round, cause, (cause) => dispatches.actOf(tx, session, cause));
           });
@@ -436,6 +436,7 @@ export function serveActs(host: ServerHost): Pick<Surfaces<unknown>, "forget"> {
   return surfaces;
 }
 
+const madeFor = (cause: CauseId | undefined, round: number) => (cause === undefined ? undefined : { cause, round });
 /** The act a change is for: the one Exo names, which must be of its round, else the round's `first` open one. */
 function actNamed(named: string | undefined, first: CauseId | undefined, causes: readonly CauseId[] = []): CauseId | undefined {
   if (named === undefined || causes.includes(named)) return named ?? first;

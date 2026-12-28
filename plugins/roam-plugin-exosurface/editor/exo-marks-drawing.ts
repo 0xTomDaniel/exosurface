@@ -163,7 +163,7 @@ export class ExoMarks {
     const responses = this.#responses();
     // One response that is all of the round says so itself.
     const isAll = responses.length === 1 && responses[0]?.blocks.length === this.#round?.blocks.length;
-    const hasSummary = summary !== null && on.size + gone.length > 1 && !isAll;
+    const hasSummary = summary !== null && (on.size + gone.length > 1 || responses.length > 1) && !isAll;
     const rows = [
       ...(summary === null ? [] : [...(hasSummary ? [this.#summary(summary.words)] : []), ...responses.map((one) => this.#answered(one))].map((row) => ({ element: row, ...summary.at }))),
       ...gone.map(({ ref, words: said, why, at }) => ({ element: this.#gone(ref, said, why), ...at })),

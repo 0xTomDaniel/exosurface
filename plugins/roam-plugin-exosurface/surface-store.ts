@@ -218,7 +218,6 @@ export type ToldComment = Pick<MadeComment, "id" | "text" | "answered"> & { read
 /** An operation bears the time it was asked at, which may be this much before it was saved. */
 const LATE_MS = 60_000;
 type Made = Awaited<ReturnType<ReturnType<typeof threadsOf>["madeIn"]>>;
-const NONE: ReadonlySet<string> = new Set();
 
 const wordsIn = (session: SessionId, read: (place: TextPlace) => string) => (ref: string, slot: string) => read({ session, ref, slot });
 /** The document said no, or had taken this before: nothing is written, `outcome` is the answer. */
@@ -584,11 +583,19 @@ export function serveStore<Rows extends Forgetting>(host: ServerHost, rowsOf: (s
       const surface = await surfaceIn(tx, session);
       const latest = latestRound(await actsBackTo(tx, session));
       if (latest === null) return { revision: surface.revision, rounds: [], blocks: [], comments: [] };
-      const causes = causesIn(latest);
+      const changed = causesIn(latest);
       const made = await madeIn(tx, session);
-      const acts = (await callersRows.dispatches?.changedFor(tx, session, NONE, causes)) ?? [];
-      const comments = (await Promise.all(acts.map((act) => commentsFor(tx, session, made, act)))).flat();
-      return { revision: surface.revision, ...(await doneIn(tx, session, surface, latest)), comments, ...(causes.length > 1 && { responses: await answersIn(tx, session, surface, acts, made) }) };
+      const causes = new Set([...changed, ...made.flatMap(({ cause, round }) => (latest.rounds.includes(round) ? [cause] : []))]);
+      const acts: Changer[] = [];
+      const comments: ToldComment[] = [];
+      for (const act of (await callersRows.dispatches?.changedFor(tx, session, causes, [...causes])) ?? []) {
+        const its = await commentsFor(tx, session, made, act);
+        // An answer alone in the act's own thread is no response.
+        if (!changed.includes(act.cause) && its.every(({ own }) => own)) continue;
+        acts.push(act);
+        comments.push(...its);
+      }
+      return { revision: surface.revision, ...(await doneIn(tx, session, surface, latest)), comments, ...((changed.length > 1 || acts.length > 1) && { responses: await answersIn(tx, session, surface, acts, made) }) };
     };
     const responsesIn = async (tx: ServerTx, session: SessionId, ref: string) => {
       const surface = await surfaceIn(tx, session);
@@ -609,13 +616,13 @@ export function serveStore<Rows extends Forgetting>(host: ServerHost, rowsOf: (s
     const putOperation = (tx: ServerTx, session: SessionId, row: OperationRow) => {
       tx.put(operations, { ...keyOf(session, row.author, row.id), revision: row.revision, body: JSON.stringify(row) });
     };
-    /** The comments that go, or come back, with an undo: those it names, or those that the operation it undoes, or does again, took back. */
-    const undoComments = async (tx: ServerTx, session: SessionId, { id, author, edits }: Operation, revision: number): Promise<void> => {
+    /** The comments that go, or come back, with an undo: those it names, or those that the operation it undoes, or does again, took back. `revision`: the one before it. */
+    const undoComments = async (tx: ServerTx, session: SessionId, { author, edits }: Operation, revision: number): Promise<void> => {
       const edit = edits.find((one) => one.do === "undo");
       const { threads } = callersRows;
       if (edit === undefined || threads === undefined) return;
       if ("rounds" in edit) {
-        const went = edit.comments !== undefined && (await threads.takeBack(tx, session, { by: id, ids: edit.comments, cause: edit.cause }));
+        const went = edit.comments !== undefined && (await threads.takeBack(tx, session, { by: revision + 1, ids: edit.comments, cause: edit.cause }));
         if (!went && edit.refs.length === 0) throw new Answered({ ok: false, code: "changed", say: "Nothing was taken back: someone answered there, or it is taken back already.", revision });
         return;
       }
@@ -627,7 +634,7 @@ export function serveStore<Rows extends Forgetting>(host: ServerHost, rowsOf: (s
         // A version recorded then has that revision too, and takes nothing back.
         act = (await operationsAfter(tx, session, undoes - 1)).find((one) => one.revision === undoes && one.seen < undoes) ?? null;
       }
-      if (act?.undid !== undefined) await threads.putAgain(tx, session, act.id, gone);
+      if (act?.undid !== undefined) await threads.putAgain(tx, session, act.revision, gone);
     };
     /** `cut` answers the words before and after the mark of a split; null when it has no place. */
     const rule = async (tx: ServerTx, session: SessionId, operation: Operation, words: Parameters<typeof apply>[3], cut: (split: Split) => Cut) => {
