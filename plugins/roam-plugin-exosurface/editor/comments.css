@@ -43,4 +43,6 @@
 .thread .p{color:var(--pi)}
 .thread .in{display:flex;gap:6px}
 .thread textarea{flex:1;min-width:0;resize:none;field-sizing:content;max-height:180px;line-height:1.4;font:inherit;color:inherit;background:var(--bg);border:1px solid var(--line);border-radius:7px;padding:5px 9px}
+/* On a phone the box has the whole width, and its buttons are below it. */
+@media (max-width:480px){.thread .in{flex-wrap:wrap;justify-content:flex-end}.thread textarea{flex-basis:100%}}
 }
