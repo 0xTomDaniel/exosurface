@@ -204,24 +204,26 @@ export function serveActs(host: ServerHost): Pick<Surfaces<unknown>, "forget"> {
           const start = await turnStart(surfaces, { session, refs: [...about, ...told.refs] }, () => mayRead.value, ctx);
           if (!start.ok) return start;
           try {
-            const beside = async (tx: ServerTx, rows: ReturnType<typeof rowsOf>, asks: () => ReturnType<Asks["ask"]>) => {
+            const beside = async (tx: ServerTx, rows: ReturnType<typeof rowsOf>, version: string | null, asks: () => ReturnType<Asks["ask"]>) => {
               const isOutrun = !isDeepStrictEqual(await rows.known.since(tx, session, refs), since) || (isLook && (await rows.pauses.standing(tx, session)));
               if (isOutrun) throw new Outrun();
               await rows.dispatches.keep(tx, act, async () => {
                 const { text, ...asked } = await asks();
-                return { ...asked, ...(isLook && { ref: first }), text: start.told(told.refs.length === 0 ? text : withChanges(text, told.changes)) };
+                return { ...asked, ...(isLook && { ref: first }), text: start.told(told.refs.length === 0 ? text : withChanges(text, told.changes, version)) };
               });
               rows.known.know(tx, session, told.refs, now.revision);
             };
             // A finish's id is one of its own among all of the person's: no operation of a page's is called so.
             const finish = (alongside?: Parameters<typeof surfaces.finish>[3]) => surfaces.finish({ session, id: `finished before ${act.cause}`, page, ...(reads && { reads }) }, () => mayEdit.value, ctx, alongside);
+            let recorded: string | null = null;
             if (onLine !== undefined && told.refs.length > 0) {
-              const version = await finish();
-              if (!version.ok) return refused(version);
+              const made = await finish();
+              if (!made.ok) return refused(made);
+              recorded = made.version;
             }
             const done = onLine === undefined
-              ? await finish((tx, rows, _made, inSave) => beside(tx, rows, () => ask(inSave, tx, rows)))
-              : await putLine(onLine, { cause: act.cause, page, at }, ctx, (tx, rows) => beside(tx, rows, () => Promise.resolve({ ref: null, said: onLine.text, text: withData(onLine.text, "surface-line", { ref: onLine.line.ref }) })));
+              ? await finish((tx, rows, made, inSave) => beside(tx, rows, made.version, () => ask(inSave, tx, rows)))
+              : await putLine(onLine, { cause: act.cause, page, at }, ctx, (tx, rows) => beside(tx, rows, recorded, () => Promise.resolve({ ref: null, said: onLine.text, text: withData(onLine.text, "surface-line", { ref: onLine.line.ref }) })));
             if (done.ok) return { ok: true };
             if (done.code === "elsewhere") throw new Elsewhere();
             return refused(done);
@@ -304,9 +306,10 @@ export function serveActs(host: ServerHost): Pick<Surfaces<unknown>, "forget"> {
               },
             }, ctx);
           }),
-        read: async ({ ref, from, after }, ctx) => {
+        read: async ({ ref, from, after, version }, ctx) => {
           const of = from !== undefined ? { from } : ref !== undefined ? { ref } : null;
           const may = () => mayRead.value;
+          if (version !== undefined) return answered(await surfaces.version({ session, version, after, ...of }, may, ctx));
           return answered(await (of === null ? surfaces.index({ session, after }, may, ctx) : surfaces.section({ session, after, ...of }, may, ctx)));
         },
         search: async (asked, ctx) => answered(await surfaces.search({ session, ...asked }, () => mayRead.value, ctx)),

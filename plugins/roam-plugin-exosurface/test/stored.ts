@@ -23,7 +23,7 @@ export function rowsIn(file: string, surface: string): Map<string, string> {
       for (const row of database.prepare(`SELECT * FROM "${table}" WHERE session = ?`).all(surface)) {
         // A block's row goes by its ref, an operation's by its author and id.
         // Of a text's earlier words there are several, by revision.
-        const key = [row["kind"], row["author"], row["ref"] ?? row["id"], row["slot"], row["after"] === undefined ? undefined : row["revision"]].filter((part) => part !== undefined);
+        const key = [row["kind"], row["author"], row["ref"] ?? row["id"], row["slot"], row["number"], row["after"] === undefined ? undefined : row["revision"]].filter((part) => part !== undefined);
         found.set([short(table), ...key].join(" "), String(row["body"] ?? row["words"] ?? ""));
       }
     }
@@ -90,6 +90,17 @@ export function refuseWords(dataDir: string, refused: boolean): void {
     const table = database.prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name LIKE ?").all(`${PREFIX}%`).map(({ name }) => String(name)).find((name) => short(name) === "texts");
     for (const when of ["INSERT", "UPDATE"])
       database.exec(refused ? `CREATE TRIGGER "refuse_${when}" BEFORE ${when} ON "${String(table)}" BEGIN SELECT RAISE(ABORT, 'words refused'); END` : `DROP TRIGGER "refuse_${when}"`);
+  } finally {
+    database.close();
+  }
+}
+
+/** Makes the store file refuse every new version, or take them again. */
+export function refuseVersions(dataDir: string, refused: boolean): void {
+  const database = new DatabaseSync(storeOf(dataDir), { timeout: 10_000 });
+  try {
+    const table = database.prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name LIKE ?").all(`${PREFIX}%`).map(({ name }) => String(name)).find((name) => short(name) === "versions");
+    database.exec(refused ? `CREATE TRIGGER "refuse_versions" BEFORE INSERT ON "${String(table)}" BEGIN SELECT RAISE(ABORT, 'version refused'); END` : `DROP TRIGGER "refuse_versions"`);
   } finally {
     database.close();
   }
@@ -176,6 +187,31 @@ export function addThreadMarks(dataDir: string, surface: string): void {
         .run(surface);
       if (Number(made.changes) !== 1) throw new Error(`added ${String(made.changes)} rows to ${marks}, not 1`);
     }
+  } finally {
+    database.close();
+  }
+}
+
+/** The rows that hold the versions of `surface`: a version by its id, a part of versions by its number. */
+export function versionRows(dataDir: string, surface: string): readonly { readonly name: string | number; readonly body: string }[] {
+  const database = new DatabaseSync(storeOf(dataDir), { readOnly: true });
+  try {
+    const rowsOf = (table: string, name: string) => database.prepare(`SELECT "${name}" AS name, body FROM "${PREFIX}surface-store:${PREFIX}${table}" WHERE session = ?`).all(surface);
+    return [...rowsOf("versions", "id"), ...rowsOf("version-parts", "number")].map(({ name, body }) => ({ name: typeof name === "number" ? name : String(name), body: String(body) }));
+  } finally {
+    database.close();
+  }
+}
+/** Puts `body` in the place of what a row of `versionRows` holds, or with null takes the row away. Restart its server then. */
+export function damageVersions(dataDir: string, surface: string, name: string | number, body: string | null): void {
+  const database = new DatabaseSync(storeOf(dataDir), { timeout: 10_000 });
+  try {
+    const [last, column] = typeof name === "number" ? ["version-parts", "number"] : ["versions", "id"];
+    const table = `"${PREFIX}surface-store:${PREFIX}${last}"`;
+    const done = body === null
+      ? database.prepare(`DELETE FROM ${table} WHERE session = ? AND "${column}" = ?`).run(surface, name)
+      : database.prepare(`UPDATE ${table} SET body = ? WHERE session = ? AND "${column}" = ?`).run(body, surface, name);
+    if (Number(done.changes) !== 1) throw new Error(`there is no ${column} ${String(name)}`);
   } finally {
     database.close();
   }
