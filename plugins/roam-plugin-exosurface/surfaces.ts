@@ -43,6 +43,8 @@ interface Asked extends Omit<Operation, "author" | "time"> {
   readonly session: SessionId;
   /** The page a person sends it from; none for Exo. */
   readonly page?: string;
+  /** It is a finished change by itself: the version of the surface with it is recorded in the same save. */
+  readonly finishes?: true;
 }
 /** Whether the caller has the right to it at this moment, to edit the session or for a `save` maybe only to read it, from an object that holds the answer: the save itself asks. */
 type MayNow = () => Access;
@@ -262,7 +264,7 @@ export function serveSurfaces<Rows extends Forgetting>(host: ServerHost, rowsOf:
   };
 
   const surfaces: Surfaces<Rows> = {
-    operate: async ({ session, page, ...asked }, mayEdit, ctx, alongside) => {
+    operate: async ({ session, page, finishes, ...asked }, mayEdit, ctx, alongside) => {
       const outcome = await answering(session, ctx, async (author) => {
         const from = pageOf(ctx.principal, session, page);
         const writes = planned(session, asked.edits);
@@ -274,7 +276,7 @@ export function serveSurfaces<Rows extends Forgetting>(host: ServerHost, rowsOf:
           // The words an act changes or judges by are read in the same save as it. A refusal without them may be wrong: then a
           // save only looks, and what it would set comes with the next try.
           const sets = ruled ?? (foreseen.ok ? guessed : null);
-          return together({ asked: [...asks, ...places], marks, writes: sets === null ? [] : [...writes, ...sets] }, ctx, (texts) => store.take(session, operation, texts, { sets, mayEdit, page: from, alongside: wrapped(alongside) }, ctx));
+          return together({ asked: [...asks, ...places], marks, writes: sets === null ? [] : [...writes, ...sets] }, ctx, (texts) => store.take(session, operation, texts, { sets, mayEdit, page: from, finishes, alongside: wrapped(alongside) }, ctx));
         });
       });
       return outcome.ok ? { ok: true, revision: outcome.revision, repeated: outcome.repeated } : outcome;

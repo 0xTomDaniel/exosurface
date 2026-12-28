@@ -144,6 +144,15 @@ function OnBlocks(props: Props & { readonly live: Live; readonly me: { readonly 
     const draft = draftOn(threads, words, block);
     show(block, draft === null ? threadToOpen(threads, block, person) : "replyTo" in draft ? draft.replyTo : null, focused);
   };
+  /** From the menu of the block's handle. */
+  const begin = useLatest((block: Ref) => {
+    arriving.touched();
+    show(block, null, true);
+  });
+  useEffect(() => {
+    places.begunBy((block) => { begin.current(block); });
+    return () => { places.begunBy(undefined); };
+  }, [places, begin]);
   /** The button pressed goes away, and the focus would go with it. */
   const stay = () => { setOpen((was) => was && { ...was, focused: true }); };
   const close = (toMark: boolean) => {
@@ -252,7 +261,7 @@ function OnBlocks(props: Props & { readonly live: Live; readonly me: { readonly 
     if (!isOpen) return;
     const life = new AbortController();
     const { signal } = life;
-    const ours = (event: Event) => event.composedPath().some((one) => one === places.host || (one instanceof HTMLElement && one.classList.contains("marks")));
+    const ours = (event: Event) => event.composedPath().some((one) => one === places.host || (one instanceof HTMLElement && (one.classList.contains("marks") || one.classList.contains("menu"))));
     document.addEventListener("pointerdown", () => { pressing.current = true; }, { capture: true, signal });
     for (const end of ["pointerup", "pointercancel"]) document.addEventListener(end, () => { pressing.current = false; }, { capture: true, signal });
     document.addEventListener("click", (event) => { if (!ours(event)) closing.current(); }, { signal });

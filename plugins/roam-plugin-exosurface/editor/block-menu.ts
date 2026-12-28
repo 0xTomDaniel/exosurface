@@ -1,10 +1,12 @@
 // The menu of a block's handle: its frame, the form of what stands in it, and the list of those who put something in it.
 // It opens under the button it belongs to; arrows, Enter, Escape or a press. What an item does is its owner's.
 import type { Ref } from "./blocks.ts";
+import { commentItems } from "./comment-places.ts";
 import { keepItems, selectItems } from "./keeping.ts";
 import { deleteItems, moveItems } from "./moving-items.ts";
 import type { Shown } from "./surface-copy.ts";
 import type { SurfaceBlock, Words } from "./surface-page.ts";
+import { duplicateItems, turnItems } from "./turning.ts";
 import type { ValueEdit } from "./values.ts";
 import type { Edit } from "./writing.ts";
 
@@ -24,8 +26,10 @@ export interface MenuPage {
   readonly words: Words;
   /** A ref never used. */
   readonly newRef: () => Ref;
-  /** Does `edits` as one act of the person's: shown at once, and taken back with the reason when it is refused. The cursor is then at the start of `caret`. */
-  readonly act: (edits: readonly (Edit | ValueEdit)[], caret?: Ref) => void;
+  /** Does `edits` as one act of the person's: shown at once, and taken back with the reason when it is refused. The cursor is then before letter `at` of `caret`, the first without it. */
+  readonly act: (edits: readonly (Edit | ValueEdit)[], caret?: Ref, at?: number) => void;
+  /** Opens a new comment on the block. */
+  readonly comment: (ref: Ref) => void;
   /** Chooses the block; the handles tapped then choose more. */
   readonly selectMore: (ref: Ref) => void;
 }
@@ -33,7 +37,7 @@ export interface MenuPage {
 export type MenuPart = (block: MenuBlock, page: MenuPage) => readonly MenuItem[];
 
 /** What the menu holds, from the top. A new part is a line here. */
-const PARTS: readonly MenuPart[] = [keepItems, selectItems, moveItems, deleteItems];
+const PARTS: readonly MenuPart[] = [commentItems, keepItems, turnItems, duplicateItems, selectItems, moveItems, deleteItems];
 export const menuOf = (block: MenuBlock, page: MenuPage): Menu => ({ items: PARTS.flatMap((part) => part(block, page)) });
 
 export interface BlockMenu {
