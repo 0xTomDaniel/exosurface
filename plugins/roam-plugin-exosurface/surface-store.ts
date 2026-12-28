@@ -53,7 +53,8 @@ import {
   type Surface,
   typed,
 } from "../roam-page-code/built/live-document.js";
-import { type ChangedState, changedSince, earlierWords, type EarlierWords, latestRound, readsOn, type RemovedBlock, removedBlocks, type Rewording, type RoundBlock, roundBlocks, type TextRows } from "../roam-page-code/built/live-before.js";
+import { type ChangedState, changedSince, earlierWords, type EarlierWords, isMidTyping, latestRound, readsOn, type RemovedBlock, removedBlocks, type Rewording, type RoundBlock, roundBlocks, type TextRows } from "../roam-page-code/built/live-before.js";
+import { type MidTyping, type SinceRead, sumOf } from "../roam-page-code/built/live-write.js";
 import type { Author } from "./editor/exo-on-surface.ts";
 import { type Access, isYes } from "./access.ts";
 import { ACTS } from "./dispatch.ts";
@@ -229,8 +230,10 @@ export interface Since {
   readonly since: number;
 }
 export interface SurfaceStore<Rows> extends TextStore {
-  /** Every block with its words, in reading order, from one save. It starts no text. Throws `Unreadable`. */
-  shown(session: SessionId, ctx: ServerCtx): Promise<{ readonly revision: number; readonly blocks: Shown[] }>;
+  /** Every block with its words, in reading order, and which texts someone is typing in just now, from one save. It starts no text. Throws `Unreadable`. */
+  shown(session: SessionId, ctx: ServerCtx): Promise<{ readonly revision: number; readonly blocks: Shown[]; readonly typing: MidTyping[] }>;
+  /** The surface now and what became of it after revision `since`, from one save. It starts no text. Throws `Unreadable`. */
+  sinceRead(session: SessionId, since: number, ctx: ServerCtx): Promise<SinceRead>;
   /** What changed after revision `since`, from one save, read by what changed alone. It starts no text. Throws `Unreadable`. */
   changes(session: SessionId, since: number, ctx: ServerCtx): Promise<Changed>;
   /** Each block asked for as it was at its own revision `since` and as it is now, in that order, from one save. It starts no text. Throws `Unreadable`. */
@@ -357,17 +360,22 @@ export function serveStore<Rows extends Forgetting>(host: ServerHost, rowsOf: (s
       if (kept !== null) tx.put(earlier, { ...place, ...kept });
       tx.put(texts, { ...place, words, ...change });
     };
-    /** The words of every text of the surface as this save finds them, those of a removed block too. */
-    const savedWords = async (tx: ServerTx, session: SessionId) => {
+    /** The words of every text of the surface as this save finds them, those of a removed block too. `typing` gets those someone is typing in just now. */
+    const savedWords = async (tx: ServerTx, session: SessionId, typing: MidTyping[] = []) => {
       const words = new Map<string, string>();
-      for await (const row of tx.rows(texts, query(StoredTexts).where((text) => eq(text.session, session)))) words.set(nameOf(row), row.words);
+      const now = Date.now();
+      for await (const row of tx.rows(texts, query(StoredTexts).where((text) => eq(text.session, session)))) {
+        words.set(nameOf(row), row.words);
+        if (isMidTyping(row, now)) typing.push({ ref: row.ref, slot: row.slot, sum: sumOf(row.words) });
+      }
       return wordsIn(session, (place) => words.get(nameOf(place)) ?? "");
     };
     const shownIn = async (tx: ServerTx, session: SessionId) => {
       const { revision, order, blocks: all } = await surfaceIn(tx, session);
-      const words = await savedWords(tx, session);
+      const typing: MidTyping[] = [];
+      const words = await savedWords(tx, session, typing);
       const shown = (block: Block): Shown => ({ ...block, words: Object.fromEntries(block.slots.map((slot) => [slot, words(block.ref, slot)])) });
-      return { revision, blocks: order.flatMap((ref) => all.get(ref) ?? []).map(shown) };
+      return { revision, blocks: order.flatMap((ref) => all.get(ref) ?? []).map(shown), typing };
     };
     const changesIn = async (tx: ServerTx, session: SessionId, since: number): Promise<Changed> => {
       const head = await headIn(tx, session);
@@ -409,6 +417,15 @@ export function serveStore<Rows extends Forgetting>(host: ServerHost, rowsOf: (s
         told.push(changedSince(ref, since, block, later.filter((act) => act.revision > since), await textRows(tx, session, ref)));
       }
       return { revision, blocks: told };
+    };
+    const sinceReadIn = async (tx: ServerTx, session: SessionId, since: number): Promise<SinceRead> => {
+      const { revision, blocks: now } = await shownIn(tx, session);
+      const later = await operationsAfter(tx, session, since);
+      const refs = new Set([...now.filter(({ typed, other }) => Math.max(typed, other) > since), ...later.flatMap(({ changed }) => changed)].map(({ ref }) => ref));
+      const blocks = new Map(now.map((block) => [block.ref, block]));
+      const told: ChangedState[] = [];
+      for (const ref of refs) told.push(changedSince(ref, since, blocks.get(ref), later, await textRows(tx, session, ref)));
+      return { since, revision, blocks: now, later, changed: told };
     };
     const keyOf = (session: SessionId, author: Author, id: string) => ({ session, kind: author.kind, author: authorId(author), id });
     const operationIn = async (tx: ServerTx, session: SessionId, author: Author, id: string) => {
@@ -571,6 +588,7 @@ export function serveStore<Rows extends Forgetting>(host: ServerHost, rowsOf: (s
     current = {
       read: (session, ctx) => self.tx((tx) => surfaceIn(tx, session), ctx),
       shown: (session, ctx) => self.tx((tx) => shownIn(tx, session), ctx),
+      sinceRead: (session, since, ctx) => self.tx((tx) => sinceReadIn(tx, session, since), ctx),
       changes: (session, since, ctx) => self.tx((tx) => changesIn(tx, session, since), ctx),
       changed: (session, asked, ctx) => self.tx((tx) => changedIn(tx, session, asked), ctx),
       removed: (session, ctx) => self.tx((tx) => removedIn(tx, session), ctx),
@@ -698,6 +716,7 @@ export function serveStore<Rows extends Forgetting>(host: ServerHost, rowsOf: (s
   return {
     logOf: (self, name) => self.get(Store, {}).logs.at(name),
     shown: async (...args) => running().shown(...args),
+    sinceRead: async (...args) => running().sinceRead(...args),
     changes: async (...args) => running().changes(...args),
     changed: async (...args) => running().changed(...args),
     removed: async (...args) => running().removed(...args),

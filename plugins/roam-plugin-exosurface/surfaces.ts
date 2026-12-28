@@ -12,9 +12,11 @@ import {
 import { callerOfPrincipal } from "@earendil-works/pi-roam/v1/server";
 import type { Edit, Operation, Refusal, Shown, Surface } from "../roam-page-code/built/live-document.js";
 import type { ChangedState, RemovedBlock, RoundBlock } from "../roam-page-code/built/live-before.js";
-import { contextOf, type IndexRow, type Match, search, type Section, sectionOf } from "../roam-page-code/built/live-sections.js";
+import { contextOf, type IndexRow, indexPart, searchPart, type Section, type SectionPart, sectionPart } from "../roam-page-code/built/live-sections.js";
+import { type MidTyping, partMark, type SinceRead } from "../roam-page-code/built/live-write.js";
 import { SurfaceDocument, SurfaceWords } from "./document-contract.ts";
 import type { Author } from "./editor/exo-on-surface.ts";
+import { LETTERS } from "./exo-form.ts";
 import { ActEnded } from "./joint-act.ts";
 import { surfacesPlugin } from "./plugin.ts";
 import { type Access, isUnanswered, isYes, letIn, mayLive } from "./access.ts";
@@ -50,20 +52,39 @@ interface Saved {
   readonly reads?: (surface: Surface) => readonly { readonly ref: string; readonly slot: string }[];
 }
 /** The caller of `ctx` is the author. Each answer that is not `ok` changed nothing, `alongside` included; what that throws reaches the caller as it is. */
+/** A part with `asRead`: what it says of itself when Exo writes it back (live-write.ts). */
+type Marked<Part> = Part extends { readonly ok: true } ? Part & { readonly asRead: string } : Part;
+/** As many texts as `asRead` names at most; one more that is being typed in then counts as changed since, once it is written back. */
+const TYPED = 40;
+/** The part that `read` makes in the letters the longest `asRead` it can have leaves of an answer, and with it that. */
+function marked<Read extends { readonly ok: true; readonly revision: number; readonly section: SectionPart }>(typing: readonly MidTyping[], read: (letters: number) => Read | { ok: false; reason: string }) {
+  const [typed, ref] = [typing.slice(0, TYPED), "x".repeat(80)];
+  // A revision so long stands for the few letters more that a count and a sum can have.
+  const longest = partMark({ revision: Number.MAX_SAFE_INTEGER, section: { ref, blocks: [{ ref }, ...typed] } }, typed);
+  const part = read(LETTERS - JSON.stringify({ asRead: longest }).length);
+  return part.ok ? { ...part, asRead: partMark(part, typed) } : part;
+}
 export interface Surfaces<Rows> {
   /** Takes every edit with `alongside`, in one save, or none of it. The same author and id are taken once. */
   operate(asked: Asked, mayEdit: MayNow, ctx: ServerCtx, alongside?: Alongside<Rows>): Promise<Taken | SurfaceRefusal>;
-  /** The whole surface for someone who `may` read it: its blocks in reading order with their words, from one save. It starts no text. Fails as busy while Pi Roam does not say. */
-  read(session: SessionId, may: MayNow, ctx: ServerCtx): Promise<{ ok: true; revision: number; blocks: Shown[] } | Unread>;
+  /** The whole surface for someone who `may` read it: its blocks in reading order with their words, from one save, and the texts someone is typing in just now. It starts no text. Fails as busy while Pi Roam does not say. */
+  read(session: SessionId, may: MayNow, ctx: ServerCtx): Promise<{ ok: true; revision: number; blocks: Shown[]; typing: MidTyping[] } | Unread>;
+  /** The whole surface now and what became of it after revision `since`, read as `read` is: what a surface written back is compared with. */
+  sinceRead(asked: { readonly session: SessionId; readonly since: number }, may: MayNow, ctx: ServerCtx): Promise<(SinceRead & { ok: true }) | Unread>;
   /**
    * What a turn of Exo's starts with, read as `read` is: the innermost section of the block `ref`, whole, and every section
    * there is. No section without a `ref`, or when that block is gone.
    */
   context(asked: { readonly session: SessionId; readonly ref?: string }, may: MayNow, ctx: ServerCtx): Promise<{ ok: true; revision: number; section: Section | null; index: IndexRow[] } | Unread>;
-  /** One section whole, read as `read` is: a heading's own, any other block's innermost, or for null the opening content. */
-  section(asked: { readonly session: SessionId; readonly ref: string | null }, may: MayNow, ctx: ServerCtx): Promise<{ ok: true; revision: number; section: Section } | Unread>;
-  /** Where `words` stand now, read as `read` is: in reading order, one match for each text and value that has them, upper and lower case alike. */
-  search(asked: { readonly session: SessionId; readonly words: string }, may: MayNow, ctx: ServerCtx): Promise<{ ok: true; revision: number; matches: Match[] } | Unread>;
+  /**
+   * One part of a section, read as `read` is: a heading's own, any other block's innermost, or for null the opening content;
+   * with `from` that block's, from it on. `after`: the `next` of the part before.
+   */
+  section(asked: { readonly session: SessionId; readonly after?: string | undefined } & ({ readonly ref: string | null } | { readonly from: string }), may: MayNow, ctx: ServerCtx): Promise<Marked<ReturnType<typeof sectionPart>>>;
+  /** One part of the index of all sections and, after its last row, of the opening content, read as `read` is. `after` as in `section`. */
+  index(asked: { readonly session: SessionId; readonly after?: string | undefined }, may: MayNow, ctx: ServerCtx): Promise<Marked<ReturnType<typeof indexPart>>>;
+  /** One part of where `words` stand now, read as `read` is: in reading order, one match for each text and value that has them, upper and lower case alike. `after` as in `section`. */
+  search(asked: { readonly session: SessionId; readonly words: string; readonly after?: string | undefined }, may: MayNow, ctx: ServerCtx): Promise<ReturnType<typeof searchPart>>;
   /** The blocks someone removed that are not back, newest first, read as `read` is: one entry for a block with all that went inside it, `held`. No joined line, closed column or what an undo took away. */
   removed(session: SessionId, may: MayNow, ctx: ServerCtx): Promise<{ ok: true; revision: number; blocks: RemovedBlock[] } | Unread>;
   /** What Exo's latest round, with every round that shares a cause with it, did that is still its doing, read as `read` is. No `rounds` when Exo did nothing yet. */
@@ -254,6 +275,7 @@ export function serveSurfaces<Rows extends Forgetting>(host: ServerHost, rowsOf:
       return outcome.ok ? { ok: true, revision: outcome.revision, repeated: outcome.repeated } : outcome;
     },
     read: async (session, may, ctx) => reading(may, ctx, () => store.shown(session, ctx)),
+    sinceRead: async ({ session, since }, may, ctx) => reading(may, ctx, () => store.sinceRead(session, since, ctx)),
     removed: async (session, may, ctx) => reading(may, ctx, () => store.removed(session, ctx)),
     round: async (session, may, ctx) => reading(may, ctx, () => store.round(session, ctx)),
     changed: async ({ session, blocks }, may, ctx) => reading(may, ctx, () => store.changed(session, blocks, ctx)),
@@ -261,17 +283,19 @@ export function serveSurfaces<Rows extends Forgetting>(host: ServerHost, rowsOf:
       const now = await surfaces.read(session, may, ctx);
       return now.ok ? { ok: true, revision: now.revision, ...contextOf(now.blocks, ref) } : now;
     },
-    section: async ({ session, ref }, may, ctx) => {
+    section: async ({ session, after, ...of }, may, ctx) => {
       const now = await surfaces.read(session, may, ctx);
-      if (!now.ok) return now;
-      const section = sectionOf(now.blocks, ref);
-      return section === null ? { ok: false, reason: `The block ${String(ref)} is not on this surface.` } : { ok: true, revision: now.revision, section };
+      return now.ok ? marked(now.typing, (letters) => sectionPart(now, of, { letters, after })) : now;
     },
-    search: async ({ session, words }, may, ctx) => {
+    index: async ({ session, after }, may, ctx) => {
+      const now = await surfaces.read(session, may, ctx);
+      return now.ok ? marked(now.typing, (letters) => indexPart(now, { letters, after })) : now;
+    },
+    search: async ({ session, words, after }, may, ctx) => {
       const now = await surfaces.read(session, may, ctx);
       if (!now.ok) return now;
       if (words.trim() === "") return { ok: false, reason: "Say which words to look for." };
-      return { ok: true, revision: now.revision, matches: search(now.blocks, words) };
+      return searchPart(now, words, { letters: LETTERS, after });
     },
     finish: async ({ session, id, page }, mayEdit, ctx, alongside) => {
       const outcome = await answering(session, ctx, (author) =>
@@ -321,7 +345,10 @@ export function serveSurfaces<Rows extends Forgetting>(host: ServerHost, rowsOf:
           return (await store.version(session, id, ctx).finally(() => { held.release(); })) as never;
         },
         // Whoever holds this object was let in to read, and is put out at a real no: silence takes nothing from them.
-        read: (ctx) => surfaces.read(session, () => "yes", ctx),
+        read: async (ctx) => {
+          const now = await surfaces.read(session, () => "yes", ctx);
+          return now.ok ? { ok: true, revision: now.revision, blocks: now.blocks } : now;
+        },
         removed: (ctx) => surfaces.removed(session, () => "yes", ctx),
         round: (ctx) => surfaces.round(session, () => "yes", ctx),
         changes: ({ since }, ctx) => reading(() => "yes", ctx, () => store.changes(session, since, ctx)),
