@@ -3,6 +3,7 @@
 // scripted. Which edits any change comes to is the document module's, tested at its own interface (live-write.test.ts).
 import assert from "node:assert/strict";
 import { after, before, it } from "node:test";
+import { TOOLS } from "../demo/estimate.ts";
 import { LETTERS } from "../exo-form.ts";
 import { insert, plain } from "./every-kind.ts";
 import { exoTurns, type Part, READ, reads, readsOne, withBlocks, writes } from "./exo-turns.ts";
@@ -130,6 +131,24 @@ void it("rule: a part with `asRead` keeps to the letters one answer has, also wi
   const { blocks } = await page.read();
   assert.match(blocks.at(-1)?.words[""] ?? "", /^Try \d$/);
   assert.match(blocks[1]?.words[""] ?? "", /^aa+Line 0$/, "and no letter typed meanwhile is lost");
+});
+
+void it("rule: what Exo read in an old version says nothing for writing back, and is refused in words as it came, with the mark of a read of today and without its version; the words of today stand", async () => {
+  const { page, ask } = await turns.surface("Hana", insert("day", heading, { "": "Monday" }), line("museum", "Museum"));
+  const old = await page.finish("old");
+  assert.ok(old.ok && old.version !== null);
+  assert.ok((await page.act({ do: "text", ref: "museum", old: "Museum", new: "Castle" })).ok);
+  const before = await page.read();
+  const [told] = await ask("the old one", `const [old, now] = [await tools.${TOOLS}__read({ version: "${old.version}", ref: "day" }), await tools.${TOOLS}__read({ ref: "day" })];
+const { version, ...unnamed } = old;
+const tried = [];
+for (const part of [old, { ...old, revision: now.revision, asRead: now.asRead }, unnamed]) tried.push(await tools.${TOOLS}__write({ parts: [part] }).then(() => "written", (error) => error.message));
+return { refused: JSON.stringify([old.section.blocks[1].words[""], "asRead" in old, "asRead" in now, ...tried]) };`);
+  const [words, isOldMarked, isNowMarked, ...tried] = JSON.parse(told?.refused ?? "[]") as unknown[];
+  assert.deepEqual([words, isOldMarked, isNowMarked, tried.length], ["Museum", false, true, 3]);
+  const ofVersion = new RegExp(`read in the version ${old.version}, so it cannot be written back.*Nothing was changed`);
+  for (const [n, why] of [ofVersion, ofVersion, /without its `asRead`.*Nothing was changed/].entries()) assert.match(String(tried[n]), why);
+  assert.deepEqual(await page.read(), before);
 });
 
 void it("rule: a line someone put between those Exo read stays, whatever revision Exo gives its read as; Exo is told to read again", async () => {

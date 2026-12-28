@@ -80,15 +80,16 @@ const gone = await remove(again.revision) === "removed";
 return told({ first: first.revision, on: { revision: on.revision, changed: on.changed }, refused, kept: again.section.blocks[0].words[""].slice(0, 20), again: again.revision, gone });`;
 
 /** All that Exo is told once its right is gone, by the surface or by Pi Roam, which may take the tool itself away. */
-export const REFUSED = /^(([\w.-]+\([\w-]+\): )?exosurface: no access to this surface|You do not have the right to read this surface\.|Tool \w+ is not available)$/;
+export const REFUSED = /^(([\w.-]+\([\w-]+\): )?exosurface: no access to this surface|You do not have the right to read this surface\.|Tool \w+ is not available|exosurface__surfaces__tools__\w+ is no longer given here)$/;
 /** `direct`: what the calls under the tools answered meanwhile. */
 export interface Denied { readonly had: string; readonly told: readonly string[]; readonly direct: readonly string[] }
 /** Reads a part, says on the surface that it has (`begun`), asks on until every way is refused at once, says so there as soon as it may again (`refused`), and tells of it. */
-const DENIED = `${ASK}const failed = async (use) => { try { return "gave " + JSON.stringify(await use()); } catch (error) { return String(error.message); } };
+const deniedOf = (version: string) => `${ASK}const failed = async (use) => { try { return "gave " + JSON.stringify(await use()); } catch (error) { return String(error.message); } };
 const first = await ask("read", { ref: "days" });
+const old = await ask("read", { version: "${version}" });
 const note = (ref) => tools.${TOOLS}__insert({ revision: first.revision, blocks: [{ ref, type: "text", value: { as: "plain" }, words: { "": ref } }] });
 await note("begun");
-const ways = [["read", { ref: "days", after: first.next }], ["read", { from: "day-150" }], ["read", {}], ["search", { words: "14 may" }], ["search", { words: "nowhere" }]];
+const ways = [["read", { ref: "days", after: first.next }], ["read", { from: "day-150" }], ["read", {}], ["read", { version: old.version, after: old.next }], ["search", { words: "14 may" }], ["search", { words: "nowhere" }]];
 let refused;
 do { refused = await Promise.all(ways.map(([tool, asked]) => failed(() => ask(tool, asked)))); } while (refused.some((one) => one.startsWith("gave ")));
 // The answer to a note may be lost as the role changes, so it looks whether the note is there.
@@ -175,12 +176,18 @@ export async function openLarge() {
         const held = await worker.get(SurfaceActs, { session }, context);
         const { next } = await held.read({ ref: "days" }, context);
         if (next === null) throw new Error("Itinerary came in one part");
-        const calls: readonly ((on: typeof held) => Promise<unknown>)[] = [(on) => on.read({ ref: "days", after: next }, context), (on) => on.read({}, context), (on) => on.search({ words: "14 may" }, context)];
+        const kept = await page.finish("a version to read");
+        if (!kept.ok || kept.version === null) throw new Error("no version was recorded");
+        const { version } = kept;
+        const old = await held.read({ version }, context);
+        if (old.next === null) throw new Error("the version came in one part");
+        const oldNext = old.next;
+        const calls: readonly ((on: typeof held) => Promise<unknown>)[] = [(on) => on.read({ ref: "days", after: next }, context), (on) => on.read({}, context), (on) => on.read({ version, after: oldNext }, context), (on) => on.search({ words: "14 may" }, context)];
         /** On what it held before, and on what each call of a tool gets anew. */
         const ask = async () => (await Promise.all([() => Promise.resolve(held), () => worker.get(SurfaceActs, { session }, context)].map((acts) =>
           Promise.all(calls.map((call) => acts().then(call).then((given) => `gave ${JSON.stringify(given).slice(0, 200)}`, (error: unknown) => error instanceof Error ? error.message : String(error))))))).flat();
         let direct: readonly string[] = [];
-        const told = await looks<Omit<Denied, "direct">>(DENIED, async () => {
+        const told = await looks<Omit<Denied, "direct">>(deniedOf(version), async () => {
           const noted = async (ref: string) => (await page.read()).blocks.some((block) => block.ref === ref);
           while (!(await noted("begun"))) await sleep(50);
           // Without its role Exo can tell nobody how far it is. So its role comes back after a while, and goes again only when
