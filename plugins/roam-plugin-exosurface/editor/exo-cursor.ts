@@ -2,7 +2,6 @@
 // no part of a block, and moves neither a line nor the person's cursor or page. Look and rules are the prototype's.
 import type { Ref } from "./blocks.ts";
 import type { ExoOnSurface } from "./exo-on-surface.ts";
-import { scrollerOf } from "./live-page.ts";
 
 /** Longer after its last words Exo writes no more: it reads on, or rests. */
 const WRITES_MS = 20_000;
@@ -12,13 +11,13 @@ export interface ExoCursor {
   show(now: Seen): void;
   /** Exo's words are being drawn in that block: the cursor is at the last letter there. null: they all are. */
   ink(ref: Ref | null): void;
-  /** Brings the block Exo is on to the middle of the page. */
+  /** Scrolls the page until the cursor is in the middle of the window. */
   find(): void;
   close(): void;
 }
 
-/** `cursor`: the element to place, with a span for its words. `out`: told whether it is out of view. */
-export function openExoCursor({ box, cursor, says, out }: { readonly box: HTMLElement; readonly cursor: HTMLElement; readonly says: Readonly<Record<"reads" | "is", string>>; readonly out: (isOut: boolean) => void }): ExoCursor {
+/** `cursor`: the element to place, with a span for its words. `scroller`: what scrolls the lines. `out`: told whether it is out of view. */
+export function openExoCursor({ box, scroller, cursor, says, out }: { readonly box: HTMLElement; readonly scroller: HTMLElement | Window; readonly cursor: HTMLElement; readonly says: Readonly<Record<"reads" | "is", string>>; readonly out: (isOut: boolean) => void }): ExoCursor {
   let now: Seen = { at: null, working: false };
   let inked: Ref | null = null;
   let frame = 0;
@@ -62,7 +61,6 @@ export function openExoCursor({ box, cursor, says, out }: { readonly box: HTMLEl
   sizes.observe(box);
   const drawn = new MutationObserver(soon);
   drawn.observe(box, { subtree: true, childList: true, characterData: true, attributeFilter: ["hidden", "class"] });
-  const scroller: HTMLElement | Window = scrollerOf(box) ?? window;
   scroller.addEventListener("scroll", soon, { passive: true });
   window.addEventListener("resize", soon);
   return {
@@ -75,7 +73,11 @@ export function openExoCursor({ box, cursor, says, out }: { readonly box: HTMLEl
       place();
     },
     find() {
-      line()?.scrollIntoView({ block: "center" });
+      const words = line();
+      if (words === null) return;
+      // Not to the element, which may be on its way there still.
+      const { top, height } = endOf(words);
+      scroller.scrollBy({ top: top + height / 2 - innerHeight / 2, behavior: "instant" });
       place();
     },
     close() {

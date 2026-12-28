@@ -17,7 +17,7 @@ import { ExoBar, ExoCircle, isLooking } from "./editor/exo-status.tsx";
 import { KeptLetters, useKeptText, useLetters } from "./editor/kept-text.tsx";
 import { useCursorBack } from "./editor/cursor-back.ts";
 import { useClearing } from "./editor/keeping-bar.tsx";
-import { type LivePage, openLivePage, type SentEdit, type Wanted } from "./editor/live-page.ts";
+import { type LivePage, openLivePage, scrollerOf, type SentEdit, type Wanted } from "./editor/live-page.ts";
 import { type Looking, openLooking } from "./editor/looking.ts";
 import type { NotRead } from "./editor/values.ts";
 import type { DiagramPlace } from "./editor/surface-drawing.tsx";
@@ -308,7 +308,7 @@ function Page({ session, place, title, document, acts, exo }: { readonly session
   }, [page, live]);
   const mayType = place.open === true && live.mayEdit === true;
   useRound(marks, document.plain.round, live.other, mayType);
-  const presence = useExoCursor(box, exo);
+  const presence = useExoCursor(box, exo, scrollerOf);
   const clearing = useClearing(mayType ? page : undefined);
   useEffect(() => {
     queueMicrotask(() => { page?.allow(mayType); });

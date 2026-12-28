@@ -9,16 +9,20 @@ import { screenOf } from "./comments/screen.ts";
 import { insert, plain } from "./every-kind.ts";
 import { clientOf, personAt, startServer } from "./support.ts";
 
-/** Where Exo's cursor is, what it does and what it says: "l2 reading Exo is reading"; null: there is none. */
+/** What a person sees of Exo's cursor: the line after whose last letter it stands, whether it is faded, and its words, as in "l2: Exo is reading" or "note, faded: Exo"; null: there is none. */
 const CURSOR = `(() => {
   const cursor = document.querySelector(".exo-cursor");
   if (!cursor?.checkVisibility()) return null;
   const at = cursor.getBoundingClientRect();
   const on = [...document.querySelectorAll(".sheet .b")].find((one) => {
-    const words = one.querySelector(".txt").getBoundingClientRect();
-    return at.top > words.top - 3 && at.bottom < words.bottom + 3 && at.left > words.left && at.left < words.right + 3;
+    const words = one.querySelector(".txt").firstChild, letter = document.createRange();
+    if (!words?.length) return false;
+    letter.setStart(words, words.length - 1);
+    letter.setEnd(words, words.length);
+    const { right, top, height } = letter.getBoundingClientRect();
+    return Math.abs(at.left - right) <= 2 && Math.abs(at.top - top) <= 2 && Math.abs(at.height - height) <= 2;
   });
-  return [on?.dataset.id, ["reading", "writing", "idle"].find((one) => cursor.classList.contains(one)), cursor.textContent].join(" ");
+  return (on?.dataset.id ?? "at no line's end") + (Number(getComputedStyle(cursor).opacity) < 0.9 ? ", faded: " : ": ") + cursor.innerText;
 })()`;
 const FIND = `[...document.querySelectorAll(".exo-bar button")].some((one) => one.textContent === "Find Exo")`;
 type Screen = Awaited<ReturnType<typeof screenOf>>;
@@ -31,7 +35,8 @@ export const cursorIs = async (one: Screen, cursor: string | null, isFindOffered
 /** The cursor is between the bar, which is there however far the page is scrolled, and the end of the window. */
 export const isInView = (browser: Browser) => browser.evaluate<boolean>(`((cursor, bar) => bar.top >= 0 && cursor.top > bar.bottom && cursor.bottom < innerHeight)(...[".exo-cursor", ".exo-bar"].map((one) => document.querySelector(one).getBoundingClientRect()))`);
 
-const NOTE = "The castle opens at ten; take the tram at nine.";
+/** What Exo writes in the line "note". */
+export const NOTE = "The castle opens at ten; take the tram at nine.";
 /** What Exo does once it is asked, one after the other: it reads the last section, writes a line at its end, and is done. */
 const DOES: readonly Answer[] = [
   { run: `return await tools.${TOOLS}__read({ ref: "sunday" });` },

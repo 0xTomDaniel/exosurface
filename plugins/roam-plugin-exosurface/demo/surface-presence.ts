@@ -25,18 +25,18 @@ export async function presence(pictures: string): Promise<void> {
     await ann.click("Comment on Stop 2");
     await ann.type("Exo, when does the castle open?");
     await ann.enter();
-    await both("l2 reading Exo is reading", false);
+    await both("l2: Exo is reading", false);
     await picture("reads", [ann, bob]);
     console.log("ok shared-page#acceptance-cursor-reads: Ann commented on a line; on both pages Exo's cursor is there and says it is reading");
     goOn("reads");
-    await both("sunday reading Exo is reading", true);
+    await both("sunday: Exo is reading", true);
     goOn("writes");
-    await both("note writing Exo", true);
+    await both("note: Exo", true);
     console.log("Exo reads the last section and writes a line there, out of view on both pages");
     await picture("find", [ann, bob]);
     for (const one of [ann, bob]) {
       await one.click("Find Exo");
-      await cursorIs(one, "note writing Exo", false);
+      await cursorIs(one, "note: Exo", false);
       assert.ok(await isInView(one.browser));
     }
     await picture("found", [ann, bob]);
@@ -44,10 +44,9 @@ export async function presence(pictures: string): Promise<void> {
     goOn("ends");
     const later = [await trip.anHourLater(), await trip.anHourLater(NARROW)];
     for (const one of later) {
-      await cursorIs(one, "note idle Exo", true);
-      assert.equal(await one.browser.evaluate(`getComputedStyle(document.querySelector(".exo-cursor")).opacity`), "0.55");
+      await cursorIs(one, "note, faded: Exo", true);
       await one.click("Find Exo");
-      await cursorIs(one, "note idle Exo", false);
+      await cursorIs(one, "note, faded: Exo", false);
     }
     await picture("rests", later);
     console.log("ok shared-page#acceptance-cursor-rests: opened an hour later, Exo's cursor is there, faded, at the line it wrote last");
