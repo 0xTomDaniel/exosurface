@@ -121,7 +121,9 @@ void it("shared-page#acceptance-ask-on-page: a request about the whole surface s
   assert.deepEqual([first, second].map(actIn), [{ act: "one", kind: "request", ref: null }, { act: "two", kind: "request", ref: "asked" }]);
   assert.deepEqual(dataIn(first, "surface-line"), { ref: "asked" });
   assert.ok(first.includes("Plan <a trip> to Rome"), first);
-  assert.deepEqual((dataIn(first, "surface-changes") as { changes: { ref: string }[] }).changes.map(({ ref }) => ref), ["lunch"]);
+  const { version = "", changes } = dataIn(first, "surface-changes") as { version?: string; changes: { ref: string }[] };
+  assert.deepEqual(changes.map(({ ref }) => ref), ["lunch"]);
+  assert.match(JSON.stringify(await page.version(version)), /Lunch at one/, "it names the version they were recorded in");
   assert.equal(dataIn(second, "surface-changes"), null);
 });
 
