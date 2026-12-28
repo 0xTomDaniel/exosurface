@@ -18,6 +18,8 @@ for (const who of ["Exo", "another person"] as const)
       const bob = await surface.another("Bob");
       await surface.putCaret("castle");
       await holdBack(surface.browser);
+      // First, so that the word still stands before her; her letters come to Pi Roam after the change all the same.
+      await surface.typeEach(TYPED);
       if (who === "Exo") assert.ok((await surface.exo.act({ do: "text", ref: "castle", old: "nine", new: "ten" })).ok);
       else {
         await bob.putCaret("castle");
@@ -26,7 +28,6 @@ for (const who of ["Exo", "another person"] as const)
       }
       const now = "The castle opens at ten";
       await surface.saved((blocks) => { assert.equal(blocks.get("castle")?.words[""], now); });
-      await surface.typeEach(TYPED);
       await letGo(surface.browser);
       await surface.browser.wait(`${OFFERED}.length > 0`);
       for (const one of [surface, bob]) await one.says("castle", now);
@@ -50,8 +51,8 @@ void it("words typed in a field right behind a word that Exo replaces meanwhile 
     await surface.browser.wait(`${field}?.disabled === false`);
     await surface.browser.evaluate(`${field}.focus(); ${field}.setSelectionRange(6, 6)`);
     await holdBack(surface.browser);
-    assert.ok((await surface.exo.act({ do: "text", ref: "note", slot: "value", old: "window", new: "aisle" })).ok);
     await surface.typeEach(TYPED);
+    assert.ok((await surface.exo.act({ do: "text", ref: "note", slot: "value", old: "window", new: "aisle" })).ok);
     await letGo(surface.browser);
     await surface.browser.wait(`${OFFERED}.length > 0`);
     assert.deepEqual(await surface.browser.evaluate(OFFERED), [TYPED]);
@@ -79,9 +80,9 @@ for (const [what, slot, words, old, now] of [
       await browser.wait(`${place}?.contentEditable === "plaintext-only"`);
       await browser.evaluate(`${place}.focus(); getSelection().selectAllChildren(${place}); getSelection().collapseToEnd()`);
       await holdBack(browser);
-      assert.ok((await surface.exo.act({ do: "text", ref: "train", ...(slot !== "" && { slot }), old, new: "bus" })).ok);
       await surface.typeEach(TYPED);
       assert.equal(await browser.evaluate(`${place}.textContent`), words + TYPED);
+      assert.ok((await surface.exo.act({ do: "text", ref: "train", ...(slot !== "" && { slot }), old, new: "bus" })).ok);
       await letGo(browser);
       await browser.wait(`${OFFERED}.length > 0`);
       for (const one of [browser, bob.browser]) await one.wait(`${place}.textContent === ${JSON.stringify(now)}`);
