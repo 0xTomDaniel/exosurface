@@ -74,13 +74,15 @@ async function openAt(path = "/"): Promise<void> {
   await window.browser.call("Page.addScriptToEvaluateOnNewDocument", { source: SLOW });
   await window.open(path);
 }
-/** The same with `session` in view, and what cuts it off. */
+/** The same with `session` in view, its second line ready to be typed in, and what cuts it off. */
 async function openSurface(session: SessionId, ...lines: readonly string[]): Promise<void> {
   await openAt();
   await window.surface();
   await breakable(window.browser);
   await window.choose(session);
   await window.says(...lines);
+  // The words are drawn before the server has said that this page may write: what is typed until then goes nowhere, and cut off it is never said.
+  await window.browser.wait(`document.querySelector('.b[data-id="b2"] .txt')?.contentEditable === "plaintext-only"`);
 }
 /** Types `words` at the end of the second line. */
 async function typeOn(words: string): Promise<void> {
