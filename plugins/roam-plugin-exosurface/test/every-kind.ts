@@ -1,5 +1,5 @@
 // One of every kind a surface can hold, with its words, as one operation: for this package's tests and demo/insert.
-import type { BlockBody, FieldId, FieldValue, Ref } from "../editor/blocks.ts";
+import type { BlockBody, FieldId, FieldValue, ItemsBlock, Ref } from "../editor/blocks.ts";
 
 /** A new block as a caller asks for it, in the last place under `parent`. */
 export const insert = (ref: Ref, body: BlockBody, words: Record<string, string>, parent: Ref | null = null, before: Ref | null = null) =>
@@ -9,6 +9,12 @@ export type Insert = ReturnType<typeof insert>;
 export const plain: BlockBody = { type: "text", text: true, value: { as: "plain" } };
 export const callout: BlockBody = { type: "text", text: true, value: { as: "callout", tone: "caution", titled: true } };
 const item = (fields: Record<FieldId, FieldValue>): BlockBody => ({ type: "item", text: true, value: { fields } });
+
+/** A drawing with these fields, their names empty, and one of its steps or rows. */
+export const drawing = (ref: Ref, show: ItemsBlock["value"]["show"], fields: ItemsBlock["value"]["fields"], words: string, parent: Ref | null = null) =>
+  insert(ref, { type: "items", text: true, value: { show, fields } }, { "": words, names: "", ...Object.fromEntries(fields.map(({ id }) => [`field:${id}`, ""])) }, parent);
+export const rowOf = (parent: Ref, ref: Ref, words: string, fields: Record<FieldId, FieldValue>, cells: Record<string, string> = {}) =>
+  insert(ref, item(fields), { "": words, ...cells }, parent);
 
 /** A table under `ref` with three rows; `last` is what the last row's cells hold. */
 export const table = (ref: Ref, last: Record<FieldId, FieldValue> = { cost: { words: "about 40" } }): Insert[] => [

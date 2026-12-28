@@ -5,7 +5,7 @@ import { headingLevel } from "../../roam-page-code/built/live-moves.js";
 import type { Block } from "../../roam-page-code/built/live-document.js";
 import type { MenuBlock } from "./block-menu.ts";
 import type { BlockBody, Ref } from "./blocks.ts";
-import { isColumns, movingWith, sectionEndAt } from "./moving-ahead.ts";
+import { isColumns, movingWith, sectionEndAt, staysIn } from "./moving-ahead.ts";
 import type { SurfaceBlock } from "./surface-page.ts";
 import type { Edit } from "./writing.ts";
 
@@ -41,14 +41,15 @@ export function dropAt({ blocks, ref }: Dragged, { rectOf, page, wide }: Drawn, 
   const taken = new Set(movingWith(blocks, ref).map((block) => block.ref));
   if (taken.size === 0) return undefined;
   const under = (parent: Ref | null) => blocks.filter((block) => block.parent === parent && !taken.has(block.ref));
-  /** Columns stand at the full width alone. */
-  const full = holdsColumns(blocks, taken);
+  const own = staysIn(blocks, ref);
+  /** Columns stand at the full width alone, and what never leaves its drawing or card goes into none. */
+  const full = own !== null || holdsColumns(blocks, taken);
   const right = (rect: Rect) => ({ left: rect.right + 4, top: rect.top, width: 3, height: rect.height });
   const move = (parent: Ref | null, before: Ref | null, one = ref): Edit => ({ do: "move", ref: one, parent, before });
   const column = (made: Ref, parent: Ref): Edit => ({ do: "insert", block: { ...COLUMN, ref: made }, words: { "": "" }, parent, before: null });
   const top = under(null);
 
-  let parent: Ref | null = null;
+  let parent = own;
   for (const columns of full ? [] : top.filter(isColumns)) {
     const rect = rectOf(columns.ref);
     if (rect === undefined || y < rect.top || y > rect.bottom) continue;
