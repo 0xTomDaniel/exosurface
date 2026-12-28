@@ -14,6 +14,7 @@ import { oneServer, skip } from "./one-server.ts";
 import { priorityOn } from "./priority-hands.ts";
 import { exoOf } from "./support.ts";
 import { undoingOn } from "./undoing-hands.ts";
+import { seenUntil, watch } from "./words-seen.ts";
 
 const openSurface = await oneServer();
 type Surface = Awaited<ReturnType<typeof openSurface>>;
@@ -87,6 +88,31 @@ void it("shared-page#acceptance-person-wins: Exo's change comes while the person
     await press(bob, "Let $180 for Trains go");
     await Promise.all([beside(surface), beside(bob)]);
     await surface.values({ trains: "$200" });
+    assert.deepEqual(surface.errors(), []);
+  } finally {
+    await surface.close();
+  }
+});
+
+void it("rule: a suggestion comes beside a value while Exo's words still come in its line, which go on as if typed", { skip }, async () => {
+  const surface = await openSurface(BLOCKS);
+  try {
+    const seen = await revisionOf(surface);
+    await surface.fill("museum", "10:15", "Enter");
+    await surface.values({ museum: "10:15" });
+    await surface.browser.evaluate("document.activeElement.blur()");
+    const words = "The museum on the hill, with the view of the river and the bridge. ".repeat(13).trim();
+    await watch(surface.browser, "museum");
+    // What was seen when it came.
+    await surface.browser.evaluate(`new MutationObserver((_, own) => { if (!document.querySelector(".sug")) return; own.disconnect(); window.then = window.seen.at(-1).eye; }).observe(document.querySelector(".sheet"), { childList: true, subtree: true })`);
+    assert.ok((await surface.exo.act({ do: "text", ref: "museum", old: "Museum", new: words })).ok);
+    await surface.browser.wait("window.seen.length > 3");
+    assert.equal((await exoSets(surface, seen, "museum", "value", "09:30")).ok, false);
+    await beside(surface, "museum Exo: 09:30 Use");
+    const steps = (await seenUntil(surface.browser, words)).filter(({ all }) => all === words).map(({ eye }) => eye);
+    const then = await surface.browser.evaluate<string>("window.then");
+    assert.ok(then !== words && steps.indexOf(then) < steps.length - 2, `it came at ${String(then.length)} of ${String(words.length)} letters`);
+    assert.ok(steps.every((eye, n) => words.startsWith(eye) && eye.length > (steps[n - 1]?.length ?? -1)), "letter after letter");
     assert.deepEqual(surface.errors(), []);
   } finally {
     await surface.close();

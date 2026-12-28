@@ -38,7 +38,7 @@ beforeEach(async () => {
   await browser.open("about:blank");
   await browser.evaluate(`${script} document.body.className = "exo-editor"; window.box = document.body.appendChild(Object.assign(document.createElement("div"), { className: "sheet" })); window.acts = []; window.decide = [];
     window.marks = new live.ExoMarks((act) => { acts.push(act); return new Promise((done) => { decide.push(done); }); });
-    window.page = live.openLivePage({ box, marks, comments: new live.CommentPlaces(), diagram() {}, pressed() {}, wanted() {}, changed() {}, behind() {}, act() {}, notRead() {}, typedEarly() {}, movedIn(ref, use) { use(); }, newRef: () => crypto.randomUUID(), ask: async () => now });`);
+    window.page = live.openLivePage({ box, marks, comments: new live.CommentPlaces(), diagram() {}, pressed() {}, wanted() {}, changed() {}, behind() {}, act() {}, read() {}, notDone() {}, typedEarly() {}, movedIn(ref, use) { use(); }, newRef: () => crypto.randomUUID(), ask: async () => now });`);
 });
 /** The document says that these blocks stand now, and what Exo did last. */
 async function told(surface: Surface, round: Round | null, { mayEdit = true, keeps = [] }: { readonly mayEdit?: boolean; readonly keeps?: readonly Ref[] } = {}) {

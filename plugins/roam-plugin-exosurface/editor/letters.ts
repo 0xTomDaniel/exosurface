@@ -119,6 +119,12 @@ function wordsOf(acts: readonly Act[]): string {
   return letters.map(({ letter }) => letter).join("");
 }
 
+/** The offer `id` of what is typed in the field that a gone `page` left (cursor-back.ts), numbered `after` all that page had before. */
+export interface FieldOffer {
+  readonly page: string;
+  readonly after: number;
+  readonly id: number;
+}
 /** What the module tells its caller. */
 export interface LettersState {
   /** Something typed is not saved yet. */
@@ -187,19 +193,29 @@ export class Letters {
    * Copies what the pages `older` left into this page's record, in one write; theirs stay as they are, since one may be
    * alive and write once more. Pi Roam's page slot reads a record once: a letter written after this goes to the next page
    * that opens, which finds its number above the noted one. Again when this page's surface went and came back: then what was
-   * typed early in the lines that went is left too, as nobody there brings it home any more.
+   * typed early in the lines that went is left too, as nobody there brings it home any more. `field`
+   * stays where it is until this page has its words itself (`fieldIn`).
    */
-  takeOver(older: readonly string[]): void {
+  takeOver(older: readonly string[], field?: FieldOffer): void {
     const gone = new Set(this.#early.values());
     this.#early.clear();
+    this.#now = { ...this.#now, sittings: this.#now.sittings.map((one) => (gone.has(one.key) ? { ...one, left: true } : one)) };
+    this.#copy(older, (page, all) => (page === field?.page ? { ...all, last: Math.min(all.last, field.after), offered: all.offered.filter(({ id }) => id <= field.after) } : all));
+  }
+  /** The words of the field are in their line, or with the person: nobody offers them any more. */
+  fieldIn({ page, id }: FieldOffer): void {
+    if (page === this.#page) this.dismiss(id);
+    else this.#copy([page], (_, all) => ({ ...all, offered: all.offered.filter((one) => one.id !== id) }));
+  }
+  #copy(older: readonly string[], partOf: (page: string, all: Kept) => Kept): void {
     const seen = new Map(Object.entries(this.#now.taken));
     const taken: Record<string, number> = { ...this.#now.taken };
     const found: Kept[] = [];
     // Newest first: a newer page's note says what of an older one's went into the newer one's record.
     for (const page of [...older].reverse()) {
-      const kept = this.#slotOf(page).read();
+      const all = this.#slotOf(page).read(), kept = partOf(page, all);
       const from = seen.get(page) ?? 0;
-      if (kept.last > from && kept.sittings.length + kept.offered.length > 0) {
+      if (kept.last > from && all.sittings.length + all.offered.length > 0) {
         found.unshift(rest(kept, from));
         taken[page] = kept.last;
       }
@@ -221,8 +237,17 @@ export class Letters {
       })),
     );
     const offered = found.flatMap((kept) => kept.offered.map((one) => ({ ...one, id: ++last })));
-    const own = this.#now.sittings.map((one): Sitting => (gone.has(one.key) ? { ...one, left: true } : one));
-    this.#write({ last, taken, sittings: [...sittings, ...own], offered: [...offered, ...this.#now.offered] });
+    this.#write({ last, taken, sittings: [...sittings, ...this.#now.sittings], offered: [...offered, ...this.#now.offered] });
+  }
+
+  /** Offers all the `words` typed so far in the field this page left, in place of its offer `before`. */
+  offerField(ref: string, words: string, before: FieldOffer | undefined): FieldOffer {
+    const after = before?.after ?? this.#now.last;
+    this.together(() => {
+      if (before !== undefined) this.dismiss(before.id);
+      this.#offer({ ref, slot: "" }, words, "place");
+    });
+    return { page: this.#page, after, id: this.#now.last };
   }
 
   /** Makes every change of `use` one write. */
