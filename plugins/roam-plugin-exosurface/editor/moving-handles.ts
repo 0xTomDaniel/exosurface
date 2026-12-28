@@ -64,7 +64,7 @@ export function openHandles({ box, scroller, frames, mayChange, signal, ...page 
   };
   box.addEventListener("keydown", (event) => {
     if (!(event.ctrlKey || event.metaKey) || !event.shiftKey || event.isComposing || !["ArrowUp", "ArrowDown"].includes(event.key) || !mayChange()) return;
-    const ref = event.target instanceof Element ? event.target.closest<HTMLElement>(".b")?.dataset["id"] : undefined;
+    const ref = event.target instanceof Element ? event.target.closest<HTMLElement>(".b, .thread")?.dataset["id"] : undefined;
     if (ref === undefined || !having().has(ref)) return;
     event.preventDefault();
     const edit = step(blocks(), ref, event.key === "ArrowUp" ? "up" : "down");

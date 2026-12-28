@@ -12,8 +12,8 @@ import { scriptedModel } from "../demo/scripted-model.ts";
 import type { ExoOnSurface } from "../editor/exo-on-surface.ts";
 import { killWorker } from "./kill-worker.ts";
 import { SILENT } from "./silent-server.ts";
-import { storedAct } from "./stored.ts";
 import { clientOf, exoOf, personAt, startServer } from "./support.ts";
+import { taken } from "./taken.ts";
 
 const until = async (what: string, so: () => boolean, ms: number) =>
   limited(what, async () => { while (!so()) await new Promise((done) => setTimeout(done, 20)); }, undefined, ms);
@@ -40,7 +40,7 @@ async function atWork(answer: (asked: string) => string) {
   const free = model.hold();
   const asks = async (cause: string) => {
     assert.deepEqual(await request({ cause, page: "a page", text: `Do ${cause}.`, ref: null }, context), { ok: true });
-    await until(`Pi Roam to accept ${cause}`, () => typeof storedAct(server.dataDir, session, cause)?.["acceptedAt"] === "number", 20_000);
+    await taken(server, ann, session, cause);
   };
   await asks("one");
   await page.hears("that Exo began", ({ working }) => working);
@@ -125,6 +125,19 @@ void it("does not take the turn before for broken when one breaks while the end 
     }
     const both = await page.hears("both ends", ({ causes }) => causes.length > 0 && causes.every(({ ended }) => ended !== undefined));
     assert.deepEqual(statesOf(both), [["one", "nothingToAdd"], ["two", "failed: broke"]]);
+  } finally {
+    try { await server.close(context); } finally { await model.close(); }
+  }
+});
+
+void it("goes on by itself with the acts behind a turn that broke, once and in order; the one that broke is not sent again", async () => {
+  const { server, page, model, free, asks, asked } = await atWork((words) => (words.includes("Do one.") ? BREAKS : ""));
+  try {
+    await asks("three");
+    free();
+    const last = await page.hears("every end", ({ causes }) => causes.length > 0 && causes.every(({ ended }) => ended !== undefined));
+    assert.deepEqual(statesOf(last), [["one", "failed: broke"], ["two", "nothingToAdd"], ["three", "nothingToAdd"]]);
+    assert.deepEqual(asked().filter((cause) => cause !== undefined), ["one", "two", "three"], "each once, in order");
   } finally {
     try { await server.close(context); } finally { await model.close(); }
   }

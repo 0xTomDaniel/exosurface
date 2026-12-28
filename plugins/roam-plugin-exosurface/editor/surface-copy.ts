@@ -47,7 +47,9 @@ export class SurfaceCopy {
     if (this.#again !== undefined) return Math.min(this.#again, this.revision);
     if (live.revision <= this.revision) return undefined;
     const changed = live.recent.filter(({ typed, other }) => Math.max(typed, other) > this.revision);
-    if (live.other > this.revision || live.since > this.revision || !changed.every(({ ref }) => this.#open.has(ref))) return this.revision;
+    // Typing also makes a block theirs that Exo added, which the server says: asked for once.
+    const isTexts = (ref: Ref) => this.#open.has(ref) && this.#blocks.get(ref)?.added === undefined;
+    if (live.other > this.revision || live.since > this.revision || !changed.every(({ ref }) => isTexts(ref))) return this.revision;
     for (const { ref } of changed) if (!this.#unasked.has(ref)) this.#unasked.set(ref, this.revision);
     this.revision = live.revision;
     return undefined;

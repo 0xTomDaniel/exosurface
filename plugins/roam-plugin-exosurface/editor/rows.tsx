@@ -158,6 +158,29 @@ export function keyInRow(event: KeyboardEvent, line: HTMLElement): boolean {
   return line.dataset["slot"] !== undefined || !["ArrowUp", "ArrowDown"].includes(event.key);
 }
 
+/** `element` right under a row: what each of these holds then, in order. `shell`: what stands there among the rows, `element` itself or, as a table and a list hold only their own, one around it. */
+export function underRow(row: HTMLElement, element: HTMLElement, was?: HTMLElement): { readonly shell: HTMLElement; readonly plan: readonly (readonly [HTMLElement, readonly HTMLElement[]])[] } | undefined {
+  // Each amount is a part of the drawing by itself.
+  const holder = row.parentElement?.matches(".exo-metric") ? row.closest(".exo-canvas") : row.parentElement;
+  const rows = holder?.parentElement;
+  if (!holder || !rows) return undefined;
+  const others = [...rows.children].filter((one): one is HTMLElement => one instanceof HTMLElement && one !== was && one !== element);
+  const at = others.findIndex((one) => one === holder) + 1;
+  const among = (shell: HTMLElement) => [rows, [...others.slice(0, at), shell, ...others.slice(at)]] as const;
+  if (rows instanceof HTMLTableElement) {
+    const shell = was?.matches("tbody") ? was : made("tbody", "under", made("tr", "", made("td", "", made("div"))));
+    const cell = shell.querySelector("td");
+    const room = cell?.querySelector("div");
+    if (!cell || !room) return undefined;
+    cell.colSpan = rows.rows[0]?.cells.length ?? 1;
+    return { shell, plan: [among(shell), [room, [element]]] };
+  }
+  if (!(rows instanceof HTMLOListElement)) return { shell: element, plan: [among(element)] };
+  const shell = was?.matches("li") ? was : made("li", "under");
+  shell.role = "presentation"; // No step.
+  return { shell, plan: [among(shell), [shell, [element]]] };
+}
+
 // ---------- the drawings ----------
 
 interface Held {

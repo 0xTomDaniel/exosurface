@@ -228,6 +228,26 @@ void it("rule: leaving the line sends its request once, with no look beside it, 
   }
 });
 
+for (const where of ["on", "beside"]) void it(`shared-page#acceptance-mention: a line pressed ${where} its words after a request in another has the cursor, also where the request's comment has pushed the page before the button comes up`, { skip }, async () => {
+  const surface = await open();
+  const { hers, turns, close } = surface;
+  try {
+    await hers.clickLine("lunch");
+    await hers.browser.evaluate(caretToEnd);
+    await hers.type(" @Exo is that late?");
+    await (where === "on" ? hers.clickLine : hers.clickBeside)("tea", "lunch");
+    await hers.type("!");
+    await hers.wait(`document.querySelector('.b[data-id="tea"] .txt').textContent === "Tea at five!"`);
+    await hers.marked("lunch", "1");
+    while (turns().length === 0) await sleep(20);
+    assert.equal(turns().length, 1);
+    while ((await wordsIn(surface))[1] !== "Tea at five!") await sleep(20);
+    assert.deepEqual(await wordsIn(surface), ["Lunch at one", "Tea at five!"]);
+  } finally {
+    await close();
+  }
+});
+
 void it("rule: a line that starts with @Exo is itself the request, and stands there without a comment", { skip }, async () => {
   const surface = await open();
   const { exo, hers, turns, close } = surface;

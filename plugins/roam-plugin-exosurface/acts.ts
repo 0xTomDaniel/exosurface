@@ -92,12 +92,12 @@ export function serveActs(host: ServerHost): Pick<Surfaces<unknown>, "forget"> {
         return (open.ok ? open.value : undefined) ?? first;
       };
       interface Draw<Asked> { readonly id: string; readonly round: number; readonly cause?: CauseId | undefined; readonly causes?: readonly CauseId[] | undefined; readonly asked: Asked }
-      const draw = async <Asked extends { readonly revision: number; readonly answers?: string | undefined }>(
+      const draw = async <Asked extends { readonly revision: number; readonly answers?: string | undefined; readonly why?: string | undefined }>(
         { id, round, cause: first, causes, asked }: Draw<Asked>, editsOf: (asked: Asked) => SurfaceEdit[], ctx: Parameters<typeof surfaces.operate>[2], on?: number,
       ) => {
         if (caller.kind !== "worker") throw forbidden("exosurface: only the session's Exo draws this way");
         const cause = actNamed(asked.answers, await openOf(first, causes, ctx), causes);
-        const operation = { id, round, seen: asked.revision, edits: editsOf(asked) };
+        const operation = { id, round, seen: asked.revision, why: asked.why, edits: editsOf(asked) };
         const told = await surfaces.operate({ session, ...operation, ...(cause !== undefined && { cause }) }, () => mayEdit.value, ctx,
           async (tx, { cursors, dispatches, known, turns }, { revision }) => {
             // Its edits were worked out on revision `on`, and hold for no other.
@@ -113,11 +113,11 @@ export function serveActs(host: ServerHost): Pick<Surfaces<unknown>, "forget"> {
         return { revision: told.revision === asked.revision + 1 ? told.revision : asked.revision };
       };
       /** Exo's sections written back: what is different from what it read, as one change, worked out anew when someone was quicker. */
-      const write = async ({ asked: { parts, answers }, ...change }: Draw<Static<typeof Write>>, ctx: Parameters<typeof surfaces.operate>[2]) => {
+      const write = async ({ asked: { parts, answers, why }, ...change }: Draw<Static<typeof Write>>, ctx: Parameters<typeof surfaces.operate>[2]) => {
         if (caller.kind !== "worker") throw forbidden("exosurface: only the session's Exo draws this way");
         const back = writtenBack(parts);
         if (!back.ok) throw invalid("args", back.reason);
-        const asked = { revision: back.seen, answers };
+        const asked = { revision: back.seen, answers, why };
         for (let left = TRIES; left > 0; left--) {
           const now = answered(await surfaces.sinceRead({ session, since: back.seen }, () => mayRead.value, ctx));
           // Sent again after it was taken: the same id is answered as it was, whatever it would come to now.
@@ -221,17 +221,17 @@ export function serveActs(host: ServerHost): Pick<Surfaces<unknown>, "forget"> {
             if (before) return { before };
             if (!(await stillOpen(tx, rows, { session, person: act.person, page }))) throw new Elsewhere();
             if (isLook && (await rows.pauses.standing(tx, session))) return {};
-            return { since: await rows.known.since(tx, session, refs), backAfter: await rows.known.backAfter(tx, session) };
+            return { since: await rows.known.since(tx, session, refs), backAfter: await rows.known.backAfter(tx, session), lostAfter: await rows.known.lostAfter(tx, session) };
           });
           if (!seen.ok) return refused(seen);
-          const { before, since, backAfter } = seen.value;
+          const { before, since, backAfter, lostAfter } = seen.value;
           if (before) return kept(before);
           if (since === undefined) return null;
-          const now = await surfaces.changed({ session, blocks: since, backAfter }, () => mayRead.value, ctx);
+          const now = await surfaces.changed({ session, blocks: since, backAfter, lostAfter }, () => mayRead.value, ctx);
           if (!now.ok) return { ok: false, again: false, say: `${now.reason} Exo was not asked.` };
           if (now.revision < at) return { ok: false, again: false, say: "The surface does not have this change. Exo was not asked." };
           if (isLook && changesOf(now.blocks).refs.length === 0) return null;
-          const told = changesOf(now.blocks, now.back, by.person);
+          const told = changesOf(now.blocks, now.back, by.person, now.overruled);
           if (told.changes.length === 0 && "ask" in asks) return keep({ page, ...by }, asks, now.revision, ctx);
           // An edit is about the first block it names, or the whole surface when that one is gone.
           const [first = null] = now.blocks.flatMap(({ ref, now }) => (ref === finished[0] && now !== null ? [ref] : []));
@@ -240,7 +240,7 @@ export function serveActs(host: ServerHost): Pick<Surfaces<unknown>, "forget"> {
           if (!start.ok) return start;
           try {
             const beside = async (tx: ServerTx, rows: ReturnType<typeof rowsOf>, version: string | null, asks: () => ReturnType<Asks["ask"]>) => {
-              const isOutrun = !isDeepStrictEqual(await rows.known.since(tx, session, refs), since) || (await rows.known.backAfter(tx, session)) !== backAfter || (isLook && (await rows.pauses.standing(tx, session)));
+              const isOutrun = !isDeepStrictEqual(await rows.known.since(tx, session, refs), since) || (await rows.known.backAfter(tx, session)) !== backAfter || (await rows.known.lostAfter(tx, session)) !== lostAfter || (isLook && (await rows.pauses.standing(tx, session)));
               if (isOutrun) throw new Outrun();
               await rows.dispatches.keep(tx, act, async () => {
                 const { text, ...asked } = await asks();

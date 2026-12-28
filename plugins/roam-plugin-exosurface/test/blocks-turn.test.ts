@@ -174,7 +174,7 @@ return { kept: ${changes("revision", { remove: "castle", move: "castle", value: 
   each("kept", kept, kept, /The block fee is kept with its value: only a person may.*You may still comment on it.*Nothing was changed/s);
   const gone = /The block never is not on this surface\. Nothing was changed/;
   each("gone", gone, gone, gone);
-  each("since", /The block museum was changed by someone else since\. Nothing was changed/, /The block walk was moved by someone else since\. Nothing was changed/, /The block lunch was changed by someone else since\. Nothing was changed/);
+  each("since", /The block museum was changed by someone else since\. Nothing was changed/, /The block walk was moved by someone else since\. Nothing was changed/, /^The block lunch was changed by someone else since, and theirs stands\. Your 10:00 stands beside it as a suggestion they can take or let go: do not set it again unless a person asks for it\. You may send your other changes again without it\. Nothing was changed\.$/);
   assert.deepEqual(before?.blocks.map(({ ref, words, value }) => [ref, words[""], value["value"]]), [
     ["walk", "Walk", undefined], ["day", "Monday", undefined], ["museum", "The Museum", undefined], ["wish", "Exo, add a tram", undefined], ["lunch", "Lunch", "12:00"],
     ["later", "Later", undefined], ["castle", "Castle", undefined], ["fee", "Opens", "09:00"], ["old", "Breakfast", "08:00"], ["mine", "Mine", undefined],

@@ -395,7 +395,7 @@ void test('rule: nothing saved yet is an empty surface at revision 0; saved work
   for (const [broken, why] of [
     [{...saved, head: {}}, /format/], [{...saved, head: null}, /format/], [{...saved, head: {...head, format: 9}}, /format/], [{...saved, head: {...head, revision: -1}}, /revision/], [{...saved, head: {...head, ordered: undefined}}, /last changed/],
     [{...saved, head: undefined}, /format/], [{...saved, order: ['a', 'lost']}, /lost/], [{...saved, order: ['a', 'a']}, /order/], [{...saved, order: ['a']}, /b/],
-    [{...saved, blocks: [blocks[0], {...blocks[1], slots: 'none'}]}, /b/], [{...saved, blocks: [blocks[0], {...blocks[1], typed: undefined}]}, /b/], [{...saved, blocks: [blocks[0], {...blocks[1], other: undefined}]}, /b/], [{...saved, blocks: [blocks[0], {...blocks[1], parent: 'c'}]}, /under/],
+    [{...saved, blocks: [blocks[0], {...blocks[1], slots: 'none'}]}, /b/], [{...saved, blocks: [blocks[0], {...blocks[1], typed: undefined}]}, /b/], [{...saved, blocks: [blocks[0], {...blocks[1], other: undefined}]}, /b/], [{...saved, blocks: [blocks[0], {...blocks[1], added: null}]}, /b/], [{...saved, blocks: [blocks[0], {...blocks[1], added: {why: 7}}]}, /b/], [{...saved, blocks: [blocks[0], {...blocks[1], parent: 'c'}]}, /under/],
   ] as const) {
     const answer = readSurface(broken);
     assert.ok(!answer.ok, JSON.stringify(broken));

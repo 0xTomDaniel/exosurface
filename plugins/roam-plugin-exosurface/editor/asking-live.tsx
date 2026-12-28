@@ -44,7 +44,9 @@ const AsksSlot = plugin("exosurface.surfaces").pageSlot<Asks>("asks", {
 function blockIn(box: HTMLElement | null): About {
   const active = document.activeElement;
   if (!box?.contains(active)) return null;
-  return (active?.closest<HTMLElement>(".b") ?? box.querySelector<HTMLElement>(".b.about"))?.dataset["id"] ?? null;
+  // The comments of a row stand in its drawing's block.
+  const own = active?.closest(".thread") ? null : active?.closest<HTMLElement>(".b");
+  return (own ?? box.querySelector<HTMLElement>(".b.about"))?.dataset["id"] ?? null;
 }
 /** Room for one line above the circle. */
 const LINE = 40;

@@ -24,9 +24,10 @@ import type { NotRead } from "./editor/values.ts";
 import type { DiagramPlace } from "./editor/surface-drawing.tsx";
 import type { SurfaceEditorProps } from "./editor/surface-editor.ts";
 import { putInTitle, SurfaceTitle } from "./editor/title.tsx";
+import type { Suggested } from "./editor/suggestion.ts";
 import { Elsewhere, StatusLine, useClearLine, useReason } from "./editor/status-line.tsx";
 import { messages } from "./messages.ts";
-import { type OperateCall, type Operation, operateCall } from "./operate-call.ts";
+import { type OperateCall, type Operation, operateCall, WrittenSince } from "./operate-call.ts";
 import { OwnPage, type OwnPlace } from "./own-page.tsx";
 import { SurfaceComments } from "./surface-comments.tsx";
 
@@ -47,7 +48,7 @@ type PageCalls = Readonly<{
 const NOTHING: readonly Waits[] = [];
 
 /** Sends the page's presses, looks and acts on the lines, and first what the pages before it left. None before the page's claim is answered. */
-function useDelivery(session: SessionId, { page, lost }: OwnPlace, document: Doc, acts: Acts, letters: RefObject<Letters | null>, revision: RefObject<number>, notTold: RefObject<(finished: readonly Ref[]) => void>) {
+function useDelivery(session: SessionId, { page, lost }: OwnPlace, document: Doc, acts: Acts, letters: RefObject<Letters | null>, revision: RefObject<number>, notTold: RefObject<(finished: readonly Ref[]) => void>, since: WrittenSince) {
   const host = useHost();
   const { plain } = acts;
   const { operate: send } = document.plain;
@@ -91,13 +92,13 @@ function useDelivery(session: SessionId, { page, lost }: OwnPlace, document: Doc
       // Also one that an older page left: what was finished before it goes with this page's next look.
       dropped: ({ finished }) => { notTold.current(finished); },
     };
-    const calls = { press, pick, comment, request, look, operate: { ready, ...operateCall(send, page, own) } };
+    const calls = { press, pick, comment, request, look, operate: { ready, ...operateCall(send, page, own, since) } };
     setDelivery(openDelivery<PageCalls>({ page, older: JSON.parse(older) as string[], recordOf: (one) => slotOf(host, WaitingActsSlot, `${session}:${one}`), calls }, context));
     return () => {
       setDelivery(undefined);
       cancel(new Error("the surface is no longer this page's"));
     };
-  }, [host, session, page, older, plain, send, letters, revision, notTold]);
+  }, [host, session, page, older, plain, send, letters, revision, notTold, since]);
   const waiting = useSyncExternalStore(delivery?.subscribe ?? (() => () => undefined), delivery?.waiting ?? (() => NOTHING));
   return { delivery, waiting };
 }
@@ -216,7 +217,8 @@ function Page({ session, place, title, document, acts, exo }: { readonly session
     if (looking.current) looking.current.notTold(finished);
     else untold.current = [...untold.current, ...finished];
   };
-  const { delivery, waiting } = useDelivery(session, place, document, acts, letters, revision, useLatest(notTold));
+  const [since] = useState(() => new WrittenSince());
+  const { delivery, waiting } = useDelivery(session, place, document, acts, letters, revision, useLatest(notTold), since);
   const press = useLatest(async (ref: Ref) => {
     const cause = uuidv7(), made = Date.now();
     // The buttons are drawn before the page's claim is answered: a press made then is dropped, and the person is told.
@@ -250,14 +252,19 @@ function Page({ session, place, title, document, acts, exo }: { readonly session
     if (delivery === undefined) return undefined;
     const pick = pickIn(edits);
     const sent = pick === undefined
-      ? delivery.deliver("operate", id, { id, seen, edits: edits as unknown as Operation["edits"] })
+      ? delivery.deliver("operate", id, { id, seen, edits: since.kept(id, edits) as unknown as Operation["edits"] })
       : sendPick(pick, id, { delivery, looking: looking.current });
     return sent.then((end) => {
+      since.decided(id);
       if (end.how === "unknown") return undefined;
       setSaid(end.how === "answered" ? undefined : "error" in end ? t("notSaved") : whyNot(end));
       return end.how === "answered" && end.answer.ok ? end.answer.revision : null;
     });
   });
+  const letGo = useLatest((one: Suggested) => pressing.overlap(async (ctx) => {
+    const told = await document.plain.letGo({ ...one, page: place.page }, ctx);
+    setSaid(told.ok ? undefined : told.say);
+  }));
   const marks = useExoMarks((edit) => {
     const id = uuidv7();
     const saved = act.current(id, [edit as unknown as SentEdit], live.revision);
@@ -287,6 +294,7 @@ function Page({ session, place, title, document, acts, exo }: { readonly session
         above: (at) => putInTitle(name.current, at),
         behind: setBehind,
         inked: (ref) => { exoCursor.current?.ink(ref); },
+        letGo: async (one) => { await letGo.current(one); },
         notRead: (what) => { notRead.current(what); },
         typedEarly: (ref, until, steps) => { letters.current?.typedEarly(ref, until, steps); },
         movedIn: (ref, use) => { if (letters.current) letters.current.movedIn(ref, use); else use(); },
@@ -306,7 +314,7 @@ function Page({ session, place, title, document, acts, exo }: { readonly session
       looking.current = null;
       opened?.close();
     };
-  }, [box, press, look, ask, act, notRead, comments, marks, exoCursor]);
+  }, [box, press, look, ask, act, letGo, notRead, comments, marks, exoCursor]);
   useEffect(() => {
     queueMicrotask(() => { page?.renewed(); });
   }, [page, place.page]);

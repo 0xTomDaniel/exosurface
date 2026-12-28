@@ -5,7 +5,7 @@ import { it, type TestContext } from "node:test";
 import { BACKGROUND_CONTEXT, ChordError, PluginError, withCancel } from "@earendil-works/pi-roam/v1";
 import { openDelivery, type WaitingActs } from "../deliver.ts";
 import { type Kept, Letters, NOTHING } from "../editor/letters.ts";
-import { type Operation, operateCall } from "../operate-call.ts";
+import { type Operation, operateCall, WrittenSince } from "../operate-call.ts";
 
 const record = <T>(first: T) => {
   let now = first;
@@ -35,7 +35,7 @@ async function keptAfter(t: TestContext, edits: readonly object[], end: () => un
     return true;
   } };
   const send = (() => Promise.resolve().then(end)) as unknown as Parameters<typeof operateCall>[0];
-  const delivery = openDelivery({ page: "page", older: [], recordOf: () => watched, calls: { operate: { ...operateCall(send, "page", letters), ...(ready && { ready }) } } }, context);
+  const delivery = openDelivery({ page: "page", older: [], recordOf: () => watched, calls: { operate: { ...operateCall(send, "page", letters, new WrittenSince()), ...(ready && { ready }) } } }, context);
   const done = delivery.deliver("operate", "act", { id: "act", seen: 1, edits } as unknown as Operation);
   letters.typedEarly("two", "act", [{ near: "", cut: "", words: "typed after" }]);
   assert.equal((await done).how, "refused");
@@ -69,4 +69,26 @@ void it("a dropped act gives back the words it brought into a line, and none tha
   assert.deepEqual(await back({ do: "text", ref: "one", old: "# first", new: "first" }, { do: "turn", ref: "one", block: LINE }), [typed]);
   assert.deepEqual(await back({ do: "split", ref: "one", at: {}, made: "two" }), [typed]);
   assert.deepEqual(await back({ do: "join", ref: "two", into: "one" }), [typed]);
+});
+
+void it("rule: since when a value was written goes to the server and never to the device, so a later page sends an ordinary change", async (t) => {
+  const { context, cancel } = withCancel(BACKGROUND_CONTEXT);
+  t.after(() => { cancel(); });
+  const [device, acts] = [record<Kept>(NOTHING), record<WaitingActs>({ last: 0, acts: [], taken: {} })];
+  const letters = new Letters(() => device, "page");
+  const kept: string[] = [];
+  const sent: unknown[] = [];
+  const watched = { ...acts, set: (next: Parameters<typeof acts.set>[0]) => { kept.push(JSON.stringify(next)); return acts.set(next); } };
+  const open = (page: string, since: WrittenSince, end: () => unknown) => {
+    const send = ((act: { edits: unknown }) => { sent.push(act.edits); return Promise.resolve(end()); }) as unknown as Parameters<typeof operateCall>[0];
+    return openDelivery({ page, older: page === "page" ? [] : ["page"], recordOf: (one) => (one === "page" ? watched : record<WaitingActs>({ last: 0, acts: [], taken: {} })), calls: { operate: operateCall(send, page, letters, since) } }, context);
+  };
+  const time = { do: "value", ref: "museum", field: "value", value: "10:15" } as const;
+  const since = new WrittenSince();
+  const first = open("page", since, () => new Promise(() => undefined)); // The page is gone before the answer.
+  void first.deliver("operate", "act", { id: "act", seen: 2, edits: since.kept("act", [{ ...time, seen: 1 }]) } as unknown as Operation);
+  await new Promise(setImmediate);
+  await open("later", new WrittenSince(), () => ({ ok: true })).settled("act");
+  assert.deepEqual(sent, [[{ ...time, seen: 1 }], [time]]);
+  assert.ok(kept.length > 0 && kept.every((one) => !one.includes('"seen":1')), "on the device");
 });

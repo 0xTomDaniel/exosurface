@@ -21,7 +21,7 @@
 .menu:popover-open{display:grid}
 .menu button{text-align:left;border:0;background:none;padding:6px 9px;font-size:14px}
 .menu button.at,.menu button:hover{background:var(--soft)}
-.menu .dim{padding:5px 9px 2px}
+.menu .dim{padding:5px 9px 2px;overflow-wrap:anywhere}
 .dropmark,.ghost{position:fixed;inset:auto;margin:0;border:0;padding:0;overflow:hidden;pointer-events:none}
 .dropmark{background:var(--you);border-radius:2px}
 .ghost{color:var(--fg);background:var(--bg);border:1px solid var(--line);border-radius:7px;padding:4px 10px;max-width:280px;text-overflow:ellipsis;white-space:nowrap;opacity:.92;box-shadow:0 4px 16px #0004}

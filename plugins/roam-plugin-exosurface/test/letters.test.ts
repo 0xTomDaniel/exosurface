@@ -197,6 +197,29 @@ void it("what is refused on return is offered with its reason, and what one line
   assert.deepEqual([words, offered.map((one) => one.words).join("")], ["start ", "ABCDEFGH"]);
 }));
 
+void it("letters typed while refused ones are on their way are offered with them, and nothing is left to wait for", skip, () =>
+  onSurface("start ", async ({ roam, next, takeRightAway, type, after }) => {
+    await takeRightAway();
+    await next();
+    // Each batch waits here until it is let go.
+    await roam.browser.evaluate(`(() => {
+      const { prototype } = tabs.one.WebSocket, { send } = prototype, late = [];
+      const isBatch = (data) => (typeof data === "string" ? data : new TextDecoder().decode(data)).includes('"mutations"');
+      prototype.send = function (data) { if (isBatch(data)) late.push([this, data]); else send.call(this, data); };
+      window.isHeld = () => late.length > 0;
+      window.letNextGo = () => { const [one, data] = late.shift(); send.call(one, data); };
+    })()`);
+    for (const letter of "EFG") {
+      await type("one", letter);
+      // Pi Roam leaves F out, as E before it was refused, and says so while G waits.
+      if (letter !== "E") await roam.browser.evaluate("letNextGo()");
+      await roam.browser.wait("isHeld()");
+    }
+    await roam.browser.evaluate("letNextGo()");
+    const { words, offered } = await after();
+    assert.deepEqual([words, offered.map((one) => one.words).join("")], ["start ", "EFG"]);
+  }));
+
 void it("without storage typing goes on, and the module says that letters are not kept", skip, () =>
   onSurface("start ", async ({ next, type, breakStorage, said, after }) => {
     await next();

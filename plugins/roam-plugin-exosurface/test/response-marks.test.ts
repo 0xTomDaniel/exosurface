@@ -97,6 +97,26 @@ void it("shared-page#acceptance-response-again: a shown response has its marks i
   assert.deepEqual(await shown(`marks.show(${JSON.stringify(his)}); marks.tell(${JSON.stringify({ rounds: [12], blocks: [museum] })})`), [null, []]);
 });
 
+void it("rule: a shown response gives its own reasons, and hidden or taken back leaves the round's: none of one beside the other", { skip }, async () => {
+  const [nine, ten, noon] = [9, 10, 12].map((at) => line(`Museum at ${String(at)}`)) as [State, State, State];
+  const taxi = did("taxi", line("Taxi"), null);
+  const [first, second] = [response("a", "Ann", "lunch", { ...did("museum", nine, ten), why: "Doors open at ten" }), response("b", "Bob", "lunch", did("museum", ten, noon), { ...taxi, why: "We walk" })];
+  const told: Round = { rounds: [4], blocks: [did("museum", nine, noon), { ...taxi, why: "We walk" }], responses: [first, second] };
+  const says = `[...frame.querySelectorAll(".exo-did > :not(button)"), ...document.querySelectorAll(".went > span")].map((one) => one.textContent)`;
+  const after = (act: string) => browser.evaluate<readonly string[]>(`(() => { ${act}; return ${says}; })()`);
+  await browser.evaluate(`(() => { const [frame, ln, t] = ["div", "div", "div"].map((tag) => document.createElement(tag)); frame.append(ln); frame.p = { ln, t }; window.frame = frame; marks.framed("museum", frame); })()`);
+  await rows({ museum: noon }, told);
+  const both = ["Exo changed this", "Was: Museum at 9", "Exo removed Taxi · We walk"];
+  assert.deepEqual(await after(""), both);
+  assert.deepEqual(await after(`marks.show(${JSON.stringify(first)})`), ["Exo changed this", "Doors open at ten", "Was: Museum at 9"]);
+  assert.deepEqual(await after(`marks.hide("a")`), both);
+  assert.deepEqual(await after(`marks.show(${JSON.stringify(second)})`), ["Exo changed this", "Was: Museum at 10", "Exo removed Taxi · We walk"]);
+  await browser.evaluate(`marks.hide("b")`);
+  // Bob's is taken back: what is left is the change for Ann, with its reason.
+  await rows({ museum: ten, taxi: line("Taxi") }, { rounds: [4], blocks: first.blocks, responses: [first] });
+  assert.deepEqual(await after(""), ["Exo changed this", "Doors open at ten", "Was: Museum at 9"]);
+});
+
 void it("rule: a response stands under Exo's answer to that person, else under their own words, and an act is named by its kind and line", () => {
   const said = (id: string, name: string | null, at: number): Message => ({ id, thread: "t", block: "lunch", text: id, at, author: name === null ? { kind: "exo", session: "s" } : { kind: "person", person: name, name } });
   const thread = [said("one", "Ann", 1), said("answer", null, 3), said("two", "Ann", 5), said("three", "Bob", 6), said("last", null, 8)];
