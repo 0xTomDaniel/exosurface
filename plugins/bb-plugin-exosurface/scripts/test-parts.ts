@@ -6,7 +6,11 @@
 //   node test-parts.ts --show GROUP N       each part's expected time and files
 //   node test-parts.ts --record RUN|FILE    writes test-times.json from a CI run's log (`gh run view RUN --log`, or a
 //                                           file with it); reads no standard input
-// As a reporter of `node --test` (the default export) it prints the line of each file's time that --record reads.
+// As a reporter of `node --test` (the default export) it prints the line of each file's time that --record reads, and
+// makes the part red over a skipped test (#562): green means that every test ran. One marked todo counts as skipped:
+// node passes it also when it fails. A test that can not run in CI stands in allowed-skips.json, by file and name, with
+// the reason and what proves its rule instead. That list only gets shorter: a test on it that is not skipped, or is not
+// there, is red too, until it leaves the list.
 import { spawnSync } from 'node:child_process';
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { join, relative, resolve } from 'node:path';
@@ -17,6 +21,8 @@ const root = resolve(import.meta.dirname, '../../..');
 const timesFile = join(import.meta.dirname, 'test-times.json');
 /** Seconds by path from the repository's root. */
 const timesSchema = z.record(z.string(), z.number().nonnegative());
+const allowedFile = join(import.meta.dirname, 'allowed-skips.json');
+const allowedSchema = z.array(z.strictObject({ file: z.string(), reason: z.string().min(1), instead: z.string().min(1), tests: z.array(z.string()).min(1) }));
 const workers = 2; // the --test-concurrency of the test steps
 
 interface TestFile { file: string; seconds: number; known: boolean }
@@ -100,13 +106,45 @@ function main([mode, ...args]: string[]): string {
   throw new Error('takes --files I/N, --show GROUP N or --record RUN|FILE');
 }
 
+/** Why a test is marked so, or undefined when it is not. */
+const reasonOf = (mark: string | boolean | undefined): string | undefined => (mark === undefined || mark === false ? undefined : typeof mark === 'string' && mark !== '' ? mark : 'no reason given');
+
+/** What is wrong with these skipped tests: those not allowed, and those allowed that were not skipped. */
+function wrongSkips(seen: Map<string, Map<string, string | undefined>>): string[] {
+  const allowed = allowedSchema.parse(JSON.parse(readFileSync(allowedFile, 'utf8')));
+  const list = relative(root, allowedFile);
+  const count = [...seen.values()].flatMap((tests) => [...tests.values()]).filter((why) => why !== undefined).length;
+  const unlisted = [...seen].flatMap(([file, tests]) => [...tests].flatMap(([name, why]) =>
+    why === undefined || allowed.some((entry) => entry.file === file && entry.tests.includes(name)) ? [] : [`${file}: ${name} (${why})`]));
+  const stale = allowed.flatMap(({ file, tests }) => {
+    if (!existsSync(join(root, file))) return [`${file}: on the list ${list}, but there is no such file`];
+    const ran = seen.get(file); // Not in this part: another one sees to it.
+    return ran === undefined ? [] : tests.filter((name) => ran.get(name) === undefined)
+      .map((name) => `${file}: ${name}: on the list ${list}, but ${ran.has(name) ? 'it ran' : 'there is no such test'}`);
+  });
+  return [`${String(count)}, ${String(count - unlisted.length)} of them on the list of ${String(allowed.flatMap(({ tests }) => tests).length)}`, ...[...unlisted, ...stale].map((one) => `RED ${one}`)];
+}
+
 /** node's event for a file as a whole, its start included, bears the file's own path as its name. */
-export default async function* fileTimes(events: AsyncIterable<TestEvent>): AsyncGenerator<string> {
+export default async function* ofPart(events: AsyncIterable<TestEvent>): AsyncGenerator<string> {
+  /** By file, then by test: why it was skipped, or undefined when it ran. */
+  const seen = new Map<string, Map<string, string | undefined>>();
   for await (const { type, data } of events) {
-    if (type !== 'test:complete' || data.nesting !== 0 || data.file === undefined || resolve(data.name) !== data.file) continue;
-    const file = relative(root, data.file);
-    if (!file.startsWith('..')) yield `test file time: ${file} ${data.details.duration_ms.toFixed(0)} ms\n`;
+    if (type !== 'test:complete' || data.file === undefined) continue;
+    const whole = data.nesting === 0 && resolve(data.name) === data.file;
+    const file = relative(root, data.entryFile ?? data.file); // A test may be written in a file its test file imports.
+    const tests = seen.get(file) ?? new Map<string, string | undefined>();
+    seen.set(file, tests);
+    if (!whole) {
+      const said = reasonOf(data.todo);
+      const why = reasonOf(data.skip) ?? (said === undefined ? undefined : `todo: ${said}`);
+      // Of two tests with one name, one that is not skipped hides none that is.
+      tests.set(data.name, tests.get(data.name) ?? why);
+    } else if (!file.startsWith('..')) yield `test file time: ${file} ${data.details.duration_ms.toFixed(0)} ms\n`;
   }
+  const [count = '', ...red] = wrongSkips(seen);
+  yield `skipped tests: ${count}\n${red.map((one) => `skipped tests: ${one}\n`).join('')}`;
+  if (red.length > 0) process.exitCode = 1;
 }
 
 if (import.meta.main) {
