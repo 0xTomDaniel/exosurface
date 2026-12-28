@@ -33,6 +33,8 @@ export interface Did extends Sent {
   /** The block the person moved. */
   readonly moved?: Ref | undefined;
   readonly cleared?: boolean | undefined;
+  /** Called each time it is taken back, or done again. */
+  readonly turned?: () => void;
 }
 export interface UndoingHost {
   /** The text as the person types in it now; undefined: none is open. */
@@ -79,6 +81,8 @@ interface TypedPart {
   is: readonly Letter[];
 }
 interface ActPart extends Did {
+  /** Its id when it was first done: each turn gives it another. */
+  readonly first: string;
   /** The letters its blocks had before it: when it is taken back, these stand there again under new names. */
   before: ReadonlyMap<string, readonly Letter[]>;
   /** Asked of what was done since `before` was read. */
@@ -185,14 +189,15 @@ export class Undoing {
 
   /** The person's act goes out. Told before the page shows it. */
   did(act: Did): void {
-    const part: ActPart = { ...act, before: this.#lettersIn(act.refs), others: this.#host.othersSince() };
+    const part: ActPart = { ...act, first: act.id, before: this.#lettersIn(act.refs), others: this.#host.othersSince() };
     this.together(() => { this.#now?.push(part); });
     void act.saved.then((revision) => { if (revision === null) this.#drop(part); });
   }
   /** Takes back that act now, whatever was done since. Whether it is. */
   async takeBack(act: Did): Promise<boolean> {
-    const known = [...this.#undo, ...this.#redo].flatMap(({ parts }) => parts).find((one): one is ActPart => !isTyped(one) && one.id === act.id);
-    const part = known ?? { ...act, before: new Map(), others: this.#host.othersSince() };
+    // Undone and done again since, it stands under another id.
+    const stands = this.#undo.flatMap(({ parts }) => parts).find((one): one is ActPart => !isTyped(one) && one.first === act.id);
+    const part = stands ?? { ...act, first: act.id, before: new Map(), others: this.#host.othersSince() };
     if ((await this.#turnAct(part)) !== "done") return false;
     this.#drop(part);
     return true;
@@ -289,6 +294,7 @@ export class Undoing {
     if (sent === undefined) return "later";
     if (typeof (await sent.saved) !== "number") return "refused";
     Object.assign(part, { id: sent.id, before, others: since });
+    part.turned?.();
     // A line that went with it is in no answer: what another did there while the act waited is not known.
     if (!isHers || !(await sent.inTime)) return "done";
     const anew: (typeof back[number] & { readonly there: readonly Letter[] })[] = [];

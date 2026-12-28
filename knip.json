@@ -119,6 +119,7 @@
         "demo/bb-page.tsx",
         "demo/keep.ts",
         "demo/moves.ts",
+        "demo/version-back.ts",
         "demo/turn.ts",
         "demo/update.ts",
         "demo/surface-update.ts",
@@ -154,6 +155,7 @@
         "build.ts",
         "compaction-point.ts",
         "limits.ts",
+        "page-back.ts",
         "shipped-models.ts",
         "view.tsx",
         "built/*.ts"

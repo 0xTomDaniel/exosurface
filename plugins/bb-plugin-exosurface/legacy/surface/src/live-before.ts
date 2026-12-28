@@ -2,7 +2,7 @@
 // is in the operations. The words are kept once a run of typing, as the text was before the run, and once for every
 // operation that changes them; nothing is kept for each letter or batch.
 // And the list of the blocks someone removed, from the rows their removal left.
-import {actsOf, lastOf, placeBack, standing} from './live-moves.ts';
+import {actsOf, lastOf, placeBack, rootOf, standing} from './live-moves.ts';
 import {valueNamed} from './live-suggestions.ts';
 import type {Block, OperationRow, RemovedRow, Surface} from './live-document.ts';
 import type {Ref} from '../../../../roam-plugin-exosurface/editor/blocks.ts';
@@ -71,8 +71,9 @@ export function wentBack(later: readonly OperationRow[]): WentBack[] {
     if (undid !== undefined) return [{act, how: 'undone', over: undid.acts, refs: undid.refs}];
     // An undo of one that is among them too left all as it was before both.
     if (undoes !== null) return later.some(one => one.revision === undoes && one.author.kind === 'person') ? [] : [{act, how: 'undone', over: [undoes], refs: changed.map(({ref}) => ref)}];
-    // A put back brings a block with all it held, which comes after it.
-    const root = changed.find(({place, how}) => place === 'made' && how === 'removed');
+    // A put back brings a block with all it held, which comes after it, and changes no other. A version brought back may change more: that is a change like any other.
+    const isBackAlone = changed.every(({place, slots, fields, turned}) => place === 'made' || (place === null && slots.length + fields.length === 0 && !turned));
+    const root = isBackAlone ? changed.find(({place, how}) => place === 'made' && how === 'removed') : undefined;
     if (root !== undefined) return [{act, how: 'put back', ref: root.ref}];
     const gone = new Set(changed.flatMap(({ref, place, how}) => place === 'removed' && how === 'removed' ? [ref] : []));
     const added = changed.flatMap(({ref, was}) => gone.has(ref) && was !== null && !gone.has(was.parent ?? '') && was.author.kind === 'exo' && was.changedBy.kind === 'exo' && was.changedBefore === null ? [{ref, at: was.at}] : []);
@@ -89,20 +90,22 @@ export interface HeldBlock {ref: Ref; type: string; parent: Ref | null; words: W
  */
 export interface RemovedBlock {ref: Ref; block: Omit<Went, 'words' | 'parent' | 'before'>; words: Went['words']; held: HeldBlock[]; place: Pick<Went, 'parent' | 'before'>; by: RemovedRow['by']; when: string; cause: RemovedRow['cause']}
 /**
- * The blocks someone removed, the newest first: no joined line, closed column or what an undo took away. `acts` has the
+ * The blocks someone removed, the last removed first, also after an undo had them gone again: no joined line, closed column or what an undo took away. `acts` has the
  * operations that removed a block with others inside it.
  */
 export function removedBlocks(rows: readonly RemovedRow[], acts: readonly OperationRow[]): RemovedBlock[] {
-  const roots: RemovedRow[] = [], inside = new Map<Ref, RemovedRow[]>();
+  const roots: RemovedRow[] = [], gone = new Map(rows.map(row => [row.ref, row])), inside = new Map<Ref, RemovedRow[]>();
   for (const row of rows) {
     if (row.how !== 'removed') continue;
-    if (row.root === row.ref) roots.push(row);
-    else inside.set(row.root, [...inside.get(row.root) ?? [], row]);
+    const root = rootOf(row.ref, ref => gone.get(ref));
+    if (root === row.ref) roots.push(row);
+    else inside.set(root, [...inside.get(root) ?? [], row]);
   }
-  // An operation has its blocks in reading order, the rows are in none.
-  const orders = new Map(acts.map(({revision, changed}) => [revision, changed.map(({ref}) => ref)]));
-  return roots.sort((one, two) => two.revision - one.revision).map(({ref, revision, was: {words, parent, before, ...block}, by, time, cause}) => {
-    const order = orders.get(revision) ?? [], held = (inside.get(ref) ?? []).sort((one, two) => order.indexOf(one.ref) - order.indexOf(two.ref));
+  // An operation has its blocks in reading order, the rows are in none. Its revision is not always theirs: an undo may have them gone again.
+  const actOf = (by: OperationRow['author'], id: string) => `${by.kind} ${by.kind === 'person' ? by.person : by.session} ${id}`;
+  const orders = new Map(acts.map(({author, id, changed}) => [actOf(author, id), changed.map(({ref}) => ref)]));
+  return roots.sort((one, two) => one.time === two.time ? two.revision - one.revision : one.time < two.time ? 1 : -1).map(({ref, was: {words, parent, before, ...block}, by, operation, time, cause}) => {
+    const order = orders.get(actOf(by, operation)) ?? [], held = (inside.get(ref) ?? []).sort((one, two) => order.indexOf(one.ref) - order.indexOf(two.ref));
     return {ref, block, words, held: held.map(({ref: its, was}) => ({ref: its, type: was.type, parent: was.parent, words: was.words})), place: {parent, before}, by, when: time, cause};
   });
 }
@@ -179,7 +182,7 @@ export function roundBlocks(surface: Surface, {rounds, acts, cause}: LatestRound
   const told = (ref: Ref): RoundBlock[] => {
     const of = (some: readonly OperationRow[]) => some.flatMap(act => act.changed.flatMap(one => one.ref === ref ? [{...one, act}] : []));
     const block = surface.blocks.get(ref), did = of(its), [first] = did, last = lastOf(ref, block !== undefined, its, counting);
-    if (first === undefined || last === null || (block === undefined && removed(ref)?.root !== ref)) return [];
+    if (first === undefined || last === null || (block === undefined && (removed(ref) === undefined || rootOf(ref, removed) !== ref))) return [];
     const later = counting.filter(({revision}) => revision > last.act.revision), movedAt = did.filter(({place}) => place === 'moved').at(-1)?.act.revision;
     const at = (slot: string, revision: number) => { const text = texts(ref)(slot); return wordsAt(revision, text.last, text.earlier); };
     const {was} = first, leftBy = (revision: number) => of(counting).find(one => one.act.revision > revision && one.was !== null)?.was ?? block;

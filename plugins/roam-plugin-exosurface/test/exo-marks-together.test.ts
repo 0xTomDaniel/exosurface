@@ -184,7 +184,7 @@ void it("a priority and a Keep that Exo set on lines whose words a person had ch
 void it("shared-page#acceptance-removed-list, -put-back: Removed shows a block's words and every comment, and puts it back where it was with both", { skip }, async () => {
   const { quietly, hers, his, comments, close } = await open();
   try {
-    assert.equal(await hers.browser.evaluate(`document.querySelector(".exo-bar [aria-haspopup=dialog]") === null`), true, "nothing was removed yet");
+    assert.equal(await hers.browser.evaluate(`document.querySelector(".exo-bar [data-button=removed]") === null`), true, "nothing was removed yet");
     await comments.add("one", "dinner", "Which place?");
     await comments.add("two", "dinner", "How many are we?");
     assert.ok((await quietly.act({ do: "remove", ref: "dinner" })).ok);
@@ -255,7 +255,7 @@ void it("two presses of Put back are one act, and what is removed again is liste
     // Both presses land before either is answered.
     await hers.browser.evaluate(`(() => { const one = document.querySelector('[aria-label="Put back: Tea at five"]'); one.click(); one.click(); })()`);
     await stands(hers, "lunch,museum,dinner,tea");
-    await hers.wait(`!document.querySelector(".exo-bar [aria-haspopup=dialog]")`);
+    await hers.wait(`!document.querySelector(".exo-bar [data-button=removed]")`);
     assert.equal(await hers.browser.evaluate(`document.querySelector(".status [role=alert]")?.textContent ?? null`), null, "no second act was refused");
     assert.ok((await other.act({ do: "remove", ref: "tea" })).ok);
     await hers.click("Removed 1");

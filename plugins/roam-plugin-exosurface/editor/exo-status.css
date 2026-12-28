@@ -7,8 +7,10 @@
 .exo-bar>.in-bar button{flex:none;white-space:nowrap}
 .exo-bar .words{flex:1 1 0;min-width:0;position:relative}
 .exo-bar .say{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.exo-bar .long{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;white-space:normal;line-height:20px}
 /* Over the words, which stay what a screen reader is told. */
 .show-whole{position:absolute;inset:-6px 0;border:0;background:none;padding:0}
+.long+.show-whole{inset:-3px 0}
 .in-bar,.news{display:contents}
 /* Where New replies was (surface-comments.tsx): as wide, and nothing to see. */
 .exo-bar .place{display:grid;opacity:0}

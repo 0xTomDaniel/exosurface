@@ -30,6 +30,7 @@ const shows = async (browser: Browser, ...names: readonly string[]) => {
 };
 const says = (browser: Browser, words: string) => browser.wait(`document.querySelector(".exo-bar [role=status]").textContent === ${JSON.stringify(words)}`);
 const FOCUS = "(document.activeElement.ariaLabel ?? document.activeElement.textContent)";
+const LIST = "document.querySelector('.vers[role=dialog]') !== null";
 
 async function open(t: TestContext, viewport: Viewport) {
   const ann = await openSurface(LINES, viewport);
@@ -110,13 +111,13 @@ void it("on a phone the first needed button stands beside the outline, the other
   await replies.add("one", "l40", "Is this right?");
   await shows(browser, "1 new reply", "Outline", "More");
   await press("More");
-  await shows(browser, "1 new reply", "Outline", "More", "Removed 1", "Clear all but kept", "Pause Exo");
+  await shows(browser, "1 new reply", "Outline", "More", "Versions", "Removed 1", "Clear all but kept", "Pause Exo");
   await press("Pause Exo");
   await shows(browser, "Resume Exo", "Outline", "More. Waiting there: 1 new reply");
   assert.ok(await browser.evaluate(`((mark) => mark.checkVisibility() && mark.getBoundingClientRect().width > 6)(${DOTS}.querySelector("span"))`), "a mark on the dots");
   // With a finger: her replies, from under the dots.
   await ann.tap(DOTS);
-  await shows(browser, "Resume Exo", "Outline", "More. Waiting there: 1 new reply", "1 new reply", "Removed 1", "Clear all but kept");
+  await shows(browser, "Resume Exo", "Outline", "More. Waiting there: 1 new reply", "1 new reply", "Versions", "Removed 1", "Clear all but kept");
   const at = `((one) => { const { left, top, width, height } = one.getBoundingClientRect(); return { x: left + width / 2, y: top + height / 2 }; })(${named("1 new reply")})`;
   await browser.call("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [await browser.evaluate(at)] });
   await browser.call("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
@@ -125,11 +126,13 @@ void it("on a phone the first needed button stands beside the outline, the other
   // By keys: the first of them has the focus; Escape leads back to the dots, from the list of removed lines too.
   await browser.evaluate(`${DOTS}.focus()`);
   await ann.press("Enter");
-  await browser.wait(`${FOCUS} === "Removed 1"`);
+  await browser.wait(`${FOCUS} === "Versions"`);
   await ann.press("Escape");
   await shows(browser, "Resume Exo", "Outline", "More");
   assert.equal(await browser.evaluate(FOCUS), "More");
   await ann.press("Enter");
+  await browser.wait(`${FOCUS} === "Versions"`);
+  await ann.press("Tab");
   await browser.wait(`${FOCUS} === "Removed 1"`);
   await ann.press("Enter");
   await browser.wait(`document.activeElement.closest('[role=dialog][aria-label="Removed blocks"]') !== null`);
@@ -327,16 +330,17 @@ for (const [name, key] of [["Enter", { key: "Enter", code: "Enter", windowsVirtu
     await browser.evaluate(`${DOTS}.focus()`);
     await down(false);
     // Enter presses as it goes down, Space when it comes up.
-    if (name === "Enter") await browser.wait(`${FOCUS} === "Clear all but kept"`);
+    if (name === "Enter") await browser.wait(`${FOCUS} === "Versions"`);
     for (let n = 0; n < 3; n++) await down(true);
     await up();
-    await browser.wait(`${FOCUS} === "Clear all but kept"`);
+    await browser.wait(`${FOCUS} === "Versions"`);
     await browser.evaluate("new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done)))");
-    await shows(browser, "Outline", "More", "Clear all but kept", "Pause Exo");
+    await shows(browser, "Outline", "More", "Versions", "Clear all but kept", "Pause Exo");
     assert.equal(await browser.evaluate(`document.querySelectorAll(".sheet .b:not(.blank)").length`), LINES.length);
+    assert.equal(await browser.evaluate(LIST), false);
     await down(false);
     await up();
-    await browser.wait(`document.querySelectorAll(".sheet .b:not(.blank)").length === 0`);
+    await browser.wait(LIST);
     assert.deepEqual(ann.errors(), []);
   });
 

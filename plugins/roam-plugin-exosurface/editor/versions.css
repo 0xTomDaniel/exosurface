@@ -1,0 +1,44 @@
+/* The list of versions and an old version in the place of the surface, versions-list.tsx, version-bar.tsx and version-drawing.ts, in the colors of page.css. */
+@scope (.exo-editor){
+/* While a person looks at an old version the surface itself stays as it is, unseen. */
+:scope.looks>:not(.old){display:none}
+.vers{position:absolute;top:calc(100% + 4px);right:12px;z-index:18;width:min(480px,calc(100% - 24px));max-height:70vh;overflow:auto;background:var(--bg);color:var(--fg);border:1px solid var(--line);border-radius:10px;box-shadow:0 8px 28px #0004;padding:10px;font-size:14px;outline:none}
+.vers h2{margin:0;padding:4px 8px;font-size:12px;font-weight:650;color:var(--dim)}
+.vers section+section h2{padding-top:10px}
+.vers button.v{display:grid;grid-template-columns:66px minmax(0,1fr);gap:8px;align-items:baseline;width:100%;border:0;background:none;text-align:left;font-size:14px;padding:6px 8px;overflow-wrap:anywhere}
+.vers button.v:hover,.vers button.v[aria-current]{background:var(--soft)}
+.vers time{color:var(--dim);font-size:13px;white-space:nowrap}
+.vers .exo{color:var(--pi)}
+.vers .person{color:var(--you)}
+.vers button.day{display:flex;justify-content:space-between;gap:12px;width:100%;border:0;border-top:1px solid var(--line);border-radius:0;background:none;text-align:left;font-size:14px;padding:7px 8px}
+.vers button.day span{color:var(--dim);font-size:13px;white-space:nowrap}
+.vers p{margin:0;padding:8px;color:var(--dim)}
+.old{flex:1 0 auto;display:flex;flex-direction:column;container:old/inline-size}
+.old>.exo-bar{background:color-mix(in srgb,var(--you) 9%,var(--bg));color:var(--fg);outline:none}
+.old>.exo-bar>button{flex:none;white-space:nowrap}
+/* As under the surface's own bar (exo-status.css). */
+:scope:not([data-exo-surface] *)>.old>.exo-bar{top:-16px}
+.old .narrow{display:none}
+.old .none{visibility:hidden}
+/* As narrow as the bar that has the three dots (bar-buttons.ts). */
+@container old (max-width:839px){
+.old>.exo-bar{gap:8px;padding:0 12px 0 16px}
+.old :not(.whole)>b>.wide,.old button>.wide{display:none}
+.old :not(.whole)>b>.narrow,.old button>.narrow{display:inline}
+}
+/* On a phone the time has both lines, whole; the rest is seen at a press. */
+@container old (max-width:479px){
+.old>.exo-bar{gap:6px}
+.old .long{display:block;max-height:40px}
+.old :not(.whole)>b>.narrow{display:block}
+}
+.old [aria-disabled=true]{opacity:.5;cursor:default}
+.old .sheet{cursor:auto}
+.old .txt:empty::before{content:none}
+.old .dif{border-left:2px solid var(--you);margin-left:-2px;padding-left:4px}
+.differs{font-size:13px;font-weight:400;line-height:1.5;color:var(--dim)}
+.differs .now{display:flex;flex-wrap:wrap;gap:4px 8px;align-items:center;padding:2px 0;overflow-wrap:anywhere}
+.differs .now span{min-width:0}
+.differs .now b{color:var(--you)}
+.differs .since{border-top:1px dashed var(--line);padding:4px;overflow-wrap:anywhere}
+}

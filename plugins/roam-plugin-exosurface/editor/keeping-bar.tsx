@@ -6,8 +6,8 @@ import { messages } from "../messages.ts";
 import { BarButton } from "./exo-more.tsx";
 import type { Cleared, LivePage } from "./live-page.ts";
 
-/** `page` is absent while this person may not edit. */
-export function useClearing(page: Pick<LivePage, "clear"> | undefined): { readonly button: ReactNode; readonly offer: ReactNode } {
+/** `page` is absent while this person may not edit. `isLater`: something else was done since that the bar offers to undo first. */
+export function useClearing(page: Pick<LivePage, "clear"> | undefined, isLater: boolean): { readonly button: ReactNode; readonly offer: ReactNode } {
   const { t } = useMessages(messages);
   const [cleared, setCleared] = useState<Cleared>();
   if (page === undefined) return { button: null, offer: null };
@@ -23,7 +23,7 @@ export function useClearing(page: Pick<LivePage, "clear"> | undefined): { readon
   return {
     button: (
       <>
-        {cleared && <BarButton id="undo" name={t("clearedBack")} isNarrowOnly><button type="button" aria-label={t("clearedBack")} onClick={() => { void back(cleared); }}>{t("clearedBackShort")}</button></BarButton>}
+        {cleared && !isLater && <BarButton id="undo" name={t("clearedBack")} isNarrowOnly><button type="button" aria-label={t("clearedBack")} onClick={() => { void back(cleared); }}>{t("clearedBackShort")}</button></BarButton>}
         <BarButton id="clear" name={t("clear")}><button type="button" onClick={() => { void clear(); }}>{t("clear")}</button></BarButton>
       </>
     ),

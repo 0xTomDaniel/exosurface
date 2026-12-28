@@ -2,8 +2,9 @@
 // is one component of the version's page, or the words and values of one block; what differs from one version to the next is
 // one or two of them. A reader gets every version as it was recorded, letter by letter, and no row of one is ever changed.
 // This file alone knows the form; the rows are made in the store that keeps the surface.
-import { eq, evolveTable, int, query, SessionId, str } from "@earendil-works/pi-roam/v1";
-import type { Finished } from "../roam-page-code/built/live-document.js";
+import { and, eq, evolveTable, int, lte, query, SessionId, str } from "@earendil-works/pi-roam/v1";
+import { type Finished, type OperationRow, roundEnded } from "../roam-page-code/built/live-document.js";
+import { actIn, madeIn } from "../roam-page-code/built/live-sections.js";
 import { surfacesPlugin } from "./plugin.ts";
 import type { ServerTx } from "./server-host.ts";
 import type { RowsSelf } from "./surface-store.ts";
@@ -96,6 +97,21 @@ function together(row: Listed, bodyOf: (number: number) => string): Version {
   return { ...row, messages };
 }
 
+/** One version in the list of them. `act`: the id of the operation or the finish that recorded it, null when no row says it any more. */
+export interface VersionLine extends Pick<Version, "id" | "revision" | "author" | "time"> {
+  readonly act: string | null;
+  /** The act of a person's that Exo recorded it for; null for a person's own. */
+  readonly cause: OperationRow["cause"];
+}
+/** One in the list of which neither its row nor an operation says who made it and when. */
+export interface UnreadableLine extends Pick<Version, "id" | "revision"> {
+  readonly unreadable: true;
+}
+/** What is on disk of these operations, checked; a damaged one says nothing. */
+const actsOf = (rows: readonly unknown[]) => rows.flatMap((row) => actIn(row) ?? []);
+/** Puts a listed version together; null when it cannot be read. */
+export type Whole = () => unknown;
+
 /** The versions, for the store that keeps the surface. */
 export function versionsOf(self: Pick<RowsSelf, "table">) {
   const versions = self.table(Versions);
@@ -103,17 +119,17 @@ export function versionsOf(self: Pick<RowsSelf, "table">) {
   /** Those of these parts that are there, by their numbers. */
   const bodiesOf = async (tx: ServerTx, session: SessionId, numbers: readonly number[]) =>
     new Map((await Promise.all(numbers.map((number) => tx.get(parts, { session, number })))).flatMap((part) => (part === undefined ? [] : [[part.number, part.body] as const])));
-  /** The parts of a version that are there, its lists too. A list that cannot be read names none. */
-  const partsOf = async (tx: ServerTx, session: SessionId, { messages }: Listed): Promise<Map<number, string>> => {
-    const lists = await bodiesOf(tx, session, messages);
-    const named = messages.slice(1).flatMap((list) => {
+  /** The parts of these versions that are there, each once, their lists too. A list that cannot be read names none. */
+  const partsOf = async (tx: ServerTx, session: SessionId, ...of: readonly Pick<Listed, "messages">[]): Promise<Map<number, string>> => {
+    const lists = await bodiesOf(tx, session, [...new Set(of.flatMap(({ messages }) => messages))]);
+    const named = new Set([...new Set(of.flatMap(({ messages }) => messages.slice(1)))].flatMap((list) => {
       try {
         return listIn(list, lists.get(list) ?? "");
       } catch {
         return [];
       }
-    });
-    return new Map([...lists, ...(await bodiesOf(tx, session, named))]);
+    }));
+    return new Map([...lists, ...(await bodiesOf(tx, session, [...named]))]);
   };
   /** The parts of the newest version, by what is in them, and the highest number there is. */
   const newest = async (tx: ServerTx, session: SessionId) => {
@@ -146,6 +162,60 @@ export function versionsOf(self: Pick<RowsSelf, "table">) {
       }
       for (const [number, body] of bodies) if (number > before) tx.put(parts, { session, number, body });
       tx.put(versions, { session, id, revision, last, body: JSON.stringify(row) });
+    },
+    /**
+     * The versions, the newest first, `most` at a time: those older than the version `after`, whose id the list before ended with, and
+     * whether there are more. `at` answers every operation of one revision. `wholes`: each of them, and then the one before the last when there is one.
+     */
+    list: async (tx: ServerTx, session: SessionId, after: string | undefined, most: number, at: (revision: number) => Promise<readonly OperationRow[]>): Promise<{ readonly ok: true; readonly versions: (VersionLine | UnreadableLine)[]; readonly wholes: readonly Whole[]; readonly more: boolean } | { readonly ok: false; readonly reason: string }> => {
+      const last = after === undefined ? undefined : await tx.get(versions, { session, id: after });
+      if (after !== undefined && last === undefined) return { ok: false, reason: `This surface has no version ${JSON.stringify(after)}.` };
+      const all = query(Versions).where((one) => (last === undefined ? eq(one.session, session) : and(eq(one.session, session), lte(one.revision, last.revision)))).orderBy((one) => one.revision, "desc");
+      const listed: (VersionLine | UnreadableLine)[] = [];
+      const rows: (Listed | null)[] = [];
+      const told = async (more: boolean) => {
+        // One of before there were parts is whole already.
+        const inParts = rows.flatMap((row) => (row?.messages.every(Number.isSafeInteger) ? [row] : []));
+        const bodies = await partsOf(tx, session, ...inParts);
+        const wholes = rows.map((row): Whole => () => {
+          if (row === null || !inParts.includes(row)) return row;
+          try {
+            return together(row, (number) => bodies.get(number) ?? "");
+          } catch (error) {
+            if (error instanceof Broken) return null;
+            throw error;
+          }
+        });
+        return { ok: true, versions: listed, wholes, more } as const;
+      };
+      let isPast = last === undefined;
+      // By by_revision.
+      for await (const row of tx.rows(versions, all)) {
+        if (!isPast) {
+          isPast = row.id === after;
+          continue;
+        }
+        const kept = listOf(row);
+        rows.push(kept);
+        if (listed.length === most) return told(true);
+        const { id, revision } = row;
+        const acts = actsOf(await at(revision));
+        const own = madeIn(kept);
+        // The one that recorded it: a change finished again at one revision has the same version.
+        const its = acts.filter(({ version }) => version === id);
+        const act = its.find(({ time }) => time === own?.time) ?? its[0];
+        const of = own ?? act;
+        if (of === undefined) {
+          listed.push({ id, revision, unreadable: true });
+          continue;
+        }
+        const { author, time } = of;
+        // The end of a round is no act for a cause: the last change of that very round is. Others may have changed the surface since.
+        const ended = author.kind === "exo" && act !== undefined ? roundEnded(act.id) : null;
+        const last = ended === null ? undefined : (ended.changed === revision ? acts : actsOf(await at(ended.changed))).find((one) => one.author.kind === "exo" && one.round === ended.round);
+        listed.push({ id, revision, author, time, act: act?.id ?? null, cause: last?.cause ?? null });
+      }
+      return told(false);
     },
     /** A version exactly as it was recorded, null when there is none of that id, or why it cannot be read. */
     read: async (tx: ServerTx, session: SessionId, id: string): Promise<{ readonly ok: true; readonly version: unknown } | { readonly ok: false; readonly reason: string }> => {

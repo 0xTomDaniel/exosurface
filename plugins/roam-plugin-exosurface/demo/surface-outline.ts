@@ -199,7 +199,7 @@ async function phone(pictures: string): Promise<void> {
       return { says: say.textContent, row: all.filter(isIn).map(name), menu: all.filter((one) => !isIn(one)).map(name), rows: new Set(middles).size };
     })()`);
     assert.ok(says.startsWith("Exo is paused."), says);
-    assert.deepEqual({ row, menu, rows }, { row: ["Resume Exo", "Outline", "More. Waiting there: 1 new reply"], menu: ["1 new reply", "Clear all but kept"], rows: 1 });
+    assert.deepEqual({ row, menu, rows }, { row: ["Resume Exo", "Outline", "More. Waiting there: 1 new reply"], menu: ["1 new reply", "Versions", "Clear all but kept"], rows: 1 });
     await browser.screenshot(join(pictures, "bar-0-phone-menu-390.png"));
     console.log(`ok   shared-page#acceptance-bar-narrow: Ann pauses Exo from the menu of its bar on a phone and opens the menu again: one row, "Exo is paused.", ${row.join(" | ")}; in the menu ${menu.join(" | ")}`);
     assert.deepEqual(surface.errors(), []);

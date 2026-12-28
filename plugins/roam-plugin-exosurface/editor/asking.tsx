@@ -2,6 +2,7 @@
 // each. It draws what it is given and says what the person did; where the words are kept and sent is decided outside.
 import { type ReactNode, useEffect, useId, useLayoutEffect, useRef } from "react";
 import type { Ref } from "./blocks.ts";
+import { whileSeen } from "./seen.ts";
 
 /** What the words are about; null: the whole surface. */
 export type About = Ref | null;
@@ -92,11 +93,11 @@ export function Asking({ agent, whole, at, onAt, here, wordsOf, unsent, onUnsent
   useEffect(() => {
     const life = new AbortController();
     const { signal } = life;
-    addEventListener("keydown", (event) => {
+    addEventListener("keydown", whileSeen(() => root.current, (event: KeyboardEvent) => {
       if (event.defaultPrevented || !(event.metaKey || event.ctrlKey) || event.shiftKey || event.altKey || event.key.toLowerCase() !== "j") return;
       event.preventDefault();
       now.current.press();
-    }, { signal });
+    }), { signal });
     if (isEmptyOpen) addEventListener("pointerdown", ({ target }) => {
       if (!(target instanceof Node && root.current?.contains(target))) now.current.close();
     }, { capture: true, signal });

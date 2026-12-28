@@ -284,6 +284,20 @@ export function savedByAnother(dataDir: string, form: keyof typeof FORMS): () =>
   }
 }
 
+/** Gives these versions of `surface` another time than when they were made, in their own rows and in those of the acts that made them. */
+export function madeAt(dataDir: string, surface: string, times: ReadonlyMap<string, string>): void {
+  const database = new DatabaseSync(storeOf(dataDir), { timeout: 10_000 });
+  try {
+    const tables = database.prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name LIKE ?").all(`${PREFIX}%`).map(({ name }) => String(name));
+    for (const [table, id] of [["versions", "id"], ["operations", "json_extract(body, '$.version')"]] as const) {
+      const change = database.prepare(`UPDATE "${String(tables.find((name) => short(name) === table))}" SET body = json_set(body, '$.time', ?) WHERE session = ? AND ${id} = ?`);
+      for (const [version, time] of times) if (Number(change.run(time, surface, version).changes) !== 1) throw new Error(`no version ${version} in ${table}`);
+    }
+  } finally {
+    database.close();
+  }
+}
+
 /** A task's row as Pi Roam keeps it; a status that is not here is an error. */
 const Tasks = z.array(z.object({
   id: z.number().int(), kind: z.string(), version: z.number().int(), input: z.string(),

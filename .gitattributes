@@ -20,6 +20,7 @@ plugins/roam-plugin-exosurface/demo/import-bb shell
 plugins/roam-plugin-exosurface/demo/insert shell
 plugins/roam-plugin-exosurface/demo/keep shell
 plugins/roam-plugin-exosurface/demo/moves shell
+plugins/roam-plugin-exosurface/demo/version-back shell
 plugins/roam-plugin-exosurface/demo/turn shell
 plugins/roam-plugin-exosurface/demo/update shell
 plugins/roam-plugin-exosurface/demo/surface-update shell
