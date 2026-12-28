@@ -63,9 +63,9 @@
     },
     "acceptance-final-retry": {
       "status": "built",
-      "pr": 600,
-      "record": "20261228T050749Z-4bf8d164",
-      "commit": "96f423eb8d928e649f594d36c68fb62e6ce8a68e",
+      "pr": 620,
+      "record": "20261228T053905Z-cff6d265",
+      "commit": "198852394a820b1cc73278d0a6c265fdb6892d6a",
       "tests": [
         "plugins/roam-plugin-exosurface/test/final-retry.test.ts"
       ]
