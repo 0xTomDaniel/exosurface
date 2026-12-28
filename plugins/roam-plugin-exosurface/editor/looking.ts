@@ -101,7 +101,7 @@ export function openLooking({ box, lines, look, waits }: LookingOptions): Lookin
 }
 
 const refOf = (element: EventTarget | null): Ref | undefined =>
-  element instanceof Element && element.matches(".txt, textarea") ? element.closest<HTMLElement>(".b")?.dataset["id"] : undefined;
+  element instanceof Element && element.matches(".txt, textarea") ? element.closest<HTMLElement>(".b, .thread")?.dataset["id"] : undefined;
 
 function hereIn(box: HTMLElement, composing: boolean, looking: boolean): Here {
   const element = document.activeElement;

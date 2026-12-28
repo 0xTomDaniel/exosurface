@@ -324,7 +324,7 @@ export function openLivePage({ box, pressed, diagram, wanted, changed, ask, behi
     if (copy.block(ref)?.slots.every((slot) => texts.has(keyOf(ref, slot))) === true) copy.open(ref, (slot) => texts.get(keyOf(ref, slot))?.now());
     else copy.close(ref);
   };
-  const lineIn = () => document.activeElement?.closest<HTMLElement>(".b")?.dataset["id"];
+  const lineIn = () => document.activeElement?.closest<HTMLElement>(".b, .thread")?.dataset["id"];
   /** The blocks to draw. A surface with none has a draft, and so has one where the person `asks` for a line, while they are in it. */
   const blocksNow = (asks: boolean): readonly SurfaceBlock[] => {
     shown = ahead.over(copy.blocks, copy.revision);
