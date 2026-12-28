@@ -182,6 +182,15 @@
         "plugins/roam-plugin-exosurface/test/dragging.test.ts"
       ]
     },
+    "acceptance-undo": {
+      "status": "built",
+      "pr": 634,
+      "record": "20261228T125723Z-b0d7a6c3",
+      "commit": "ed324a623b4dfa04785e8de0e1da3e30f440d90f",
+      "tests": [
+        "plugins/roam-plugin-exosurface/test/undoing.test.ts"
+      ]
+    },
     "acceptance-item": {
       "status": "built",
       "pr": 615,
@@ -653,6 +662,10 @@
         "plugins/roam-plugin-exosurface/test/exo-cursor.test.ts"
       ]
     },
+    "acceptance-bar-narrow": {
+      "status": "planned",
+      "pr": null
+    },
     "acceptance-new-page-session": {
       "status": "built",
       "pr": 585,
@@ -736,6 +749,14 @@
       "status": "planned",
       "pr": null
     },
+    "acceptance-fold-opens": {
+      "status": "planned",
+      "pr": null
+    },
+    "acceptance-fold-again": {
+      "status": "planned",
+      "pr": null
+    },
     "acceptance-large-page": {
       "status": "built",
       "pr": 601,
@@ -793,14 +814,24 @@
       ]
     },
     "acceptance-versions": {
-      "status": "built",
-      "pr": 600,
-      "record": "20261228T125718Z-7d3633c4",
-      "commit": "ed324a623b4dfa04785e8de0e1da3e30f440d90f",
-      "tests": [
-        "plugins/roam-plugin-exosurface/test/round-ends.test.ts",
-        "plugins/roam-plugin-exosurface/test/versions.test.ts"
-      ]
+      "status": "planned",
+      "pr": null
+    },
+    "acceptance-version-look": {
+      "status": "planned",
+      "pr": null
+    },
+    "acceptance-version-back": {
+      "status": "planned",
+      "pr": null
+    },
+    "acceptance-version-line": {
+      "status": "planned",
+      "pr": null
+    },
+    "acceptance-version-undo": {
+      "status": "planned",
+      "pr": null
     },
     "acceptance-retained": {
       "status": "built",
@@ -933,15 +964,6 @@
       "commit": "ed324a623b4dfa04785e8de0e1da3e30f440d90f",
       "tests": [
         "plugins/roam-plugin-exosurface/test/backup.test.ts"
-      ]
-    },
-    "acceptance-undo": {
-      "status": "built",
-      "pr": 634,
-      "record": "20261228T125723Z-b0d7a6c3",
-      "commit": "ed324a623b4dfa04785e8de0e1da3e30f440d90f",
-      "tests": [
-        "plugins/roam-plugin-exosurface/test/undoing.test.ts"
       ]
     }
   }
