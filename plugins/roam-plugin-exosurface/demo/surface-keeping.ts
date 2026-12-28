@@ -159,7 +159,8 @@ async function barGrows(check: (id: string, what: string) => void, pictures: str
   const surface = await openSurface([line("trip", "Trip", heading), ...Array.from({ length: 40 }, (_, n) => line(`n${String(n)}`, `Line ${String(n)}`))], WIDE);
   try {
     const [bob, cara, dan] = [await surface.another("Bob"), await surface.another("Cara"), await surface.another("Dan")];
-    for (const { browser } of [bob, cara, dan]) await browser.size(NARROW);
+    // At this width the bar's buttons just fill their row, and one more takes a new one.
+    for (const { browser } of [bob, cara, dan]) await browser.size({ ...NARROW, width: 414 });
     await cara.browser.evaluate(`${cara.part("n30", ".txt")}.scrollIntoView({ block: "center" })`);
     let typedIn = "n2";
     await dan.putCaret(typedIn);
@@ -181,7 +182,7 @@ async function barGrows(check: (id: string, what: string) => void, pictures: str
       return { bar: his.bar, stands: { ann: ann.stands, bob: his.stands, cara: await lineOf(cara, "n30"), dan: await lineOf(dan, typedIn) } };
     };
     const picture = async (name: string) => {
-      for (const [one, width] of [[surface, "1100"], [bob, "390"]] as const) await one.browser.screenshot(join(pictures, `keep-bar-${name}-${width}.png`));
+      for (const [one, width] of [[surface, "1100"], [bob, "414"]] as const) await one.browser.screenshot(join(pictures, `keep-bar-${name}-${width}.png`));
     };
     const before = await seen(false);
     /** To the pixel: the bar's rows are no whole number of them, and a page scrolls by whole ones. */

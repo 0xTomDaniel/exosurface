@@ -23,6 +23,7 @@ import { type Looking, openLooking } from "./editor/looking.ts";
 import type { NotDone, NotRead } from "./editor/values.ts";
 import type { DiagramPlace } from "./editor/surface-drawing.tsx";
 import type { SurfaceEditorProps } from "./editor/surface-editor.ts";
+import { SurfaceOutline } from "./editor/outline.tsx";
 import { putInTitle, SurfaceTitle } from "./editor/title.tsx";
 import type { Suggested } from "./editor/suggestion.ts";
 import { Elsewhere, StatusLine, useClearLine, useNote, useReason } from "./editor/status-line.tsx";
@@ -200,13 +201,13 @@ function Page({ session, place, title, document, acts, exo }: { readonly session
   const letters = useRef<Letters>(null);
   const revision = useLatest(live.revision);
   const [comments] = useState(() => new CommentPlaces());
-  const opener = useRef<((block: Ref, thread: string) => void) | null>(null);
+  const opener = useRef<((block: Ref, thread: string, sought?: boolean) => void) | null>(null);
   const looking = useRef<Looking>(null);
   const [waits, setWaits] = useState(false);
   const [box, setBox] = useState<HTMLDivElement | null>(null);
-  const presence = useExoCursor(box, exo, scrollerOf);
-  const { held: exoCursor } = presence;
   const [page, setPage] = useState<LivePage>();
+  const presence = useExoCursor(box, exo, scrollerOf, page?.folds);
+  const { held: exoCursor } = presence;
   const name = useRef<HTMLElement>(null);
   const [foot, setFoot] = useState<HTMLElement | null>(null);
   const [news, setNews] = useState<HTMLElement | null>(null);
@@ -233,10 +234,20 @@ function Page({ session, place, title, document, acts, exo }: { readonly session
       setSaid(whyNot(await delivery.deliver("press", cause, { cause, ref, finished })), made);
     });
   });
-  const sendAsk = useMemo(() => delivery && (({ cause, comment, block, line, text, finished }: SentAsk): Promise<Settled> =>
-    comment === null || block === null
+  const openPage = useLatest(page);
+  const sendAsk = useMemo(() => delivery && (({ cause, comment, block, line, text, finished }: SentAsk): Promise<Settled> => {
+    if (line) openPage.current?.folds.await([line.ref]);
+    return comment === null || block === null
       ? delivery.deliver("request", cause, { cause, text, ref: block, ...(line && { line }), finished })
-      : delivery.deliver("comment", cause, { cause, message: comment.message, text, on: { block, thread: comment.thread }, finished })), [delivery]);
+      : delivery.deliver("comment", cause, { cause, message: comment.message, text, on: { block, thread: comment.thread }, finished });
+  }), [delivery, openPage]);
+  // The drawing has a React root of its own, which draws at once: not while this one is at work.
+  const openFolds = (block: Ref) => { queueMicrotask(() => { page?.folds.open([block]); }); };
+  /** Opens a thread on its line, and the folds around that. `sought`: and brings its last message into view. */
+  const openThread = (block: Ref, thread: string, sought = false) => {
+    openFolds(block);
+    opener.current?.(block, thread, sought);
+  };
   const lookSaid = useRef<string>(undefined);
   const saidNow = useLatest(said);
   const look = useLatest((finished: readonly Ref[]) => {
@@ -365,13 +376,14 @@ function Page({ session, place, title, document, acts, exo }: { readonly session
       <ExoBar {...status} waiting={waits} note={note} t={t} onPause={mayType ? pause : undefined}>
         <span ref={setNews} className="news" />
         {presence.find}
+        {page && <SurfaceOutline folds={page.folds} session={session} onReplies={(block, thread) => { openThread(block, thread, true); }} />}
         <SurfaceRemoved marks={marks} session={session} newest={live.other} mayEdit={mayType} removed={document.plain.removed} responses={document.plain.responses} />
         {clearing.button}
       </ExoBar>
       <SurfaceTitle {...title} field={name} said={setSaid} toLines={(at) => page?.toFirst(at) ?? false} />
       <div ref={setBox} className="sheet" />
       {presence.cursor}
-      <SurfaceComments opener={opener} news={news} session={session} place={place} places={comments} causes={exo.causes} post={acts.plain.comment} did={{ marks, responses: document.plain.responses, newest: live.other, mayEdit: mayType }} takeAlong={() => looking.current?.takeAlong() ?? []} notTold={notTold}
+      <SurfaceComments opener={opener} leadsTo={openFolds} news={news} session={session} place={place} places={comments} causes={exo.causes} post={acts.plain.comment} did={{ marks, responses: document.plain.responses, newest: live.other, mayEdit: mayType }} takeAlong={() => looking.current?.takeAlong() ?? []} notTold={notTold}
         saved={async () => {
           await delivery?.allSettled();
           await letters.current?.allSaved();
@@ -385,7 +397,7 @@ function Page({ session, place, title, document, acts, exo }: { readonly session
         <div className="foot" ref={setFoot}>
           <AskExo session={session} send={sendAsk} newId={uuidv7} takeAlong={() => looking.current?.takeAlong() ?? []}
             box={box} isNew={page !== undefined && mayType && live.revision === 0} asked={(ref) => { looking.current?.asked(ref); }} wordsOf={(ref) => page?.lines.said(ref)?.words ?? ""}
-            posted={(block, thread) => { opener.current?.(block, thread); }}
+            posted={(block, thread) => { openThread(block, thread); }}
             ended={(end) => { void pressing.overlap(() => { setSaid(whyNot(end)); return Promise.resolve(); }); }}>
             <ExoCircle exo={exo} t={t} />
           </AskExo>

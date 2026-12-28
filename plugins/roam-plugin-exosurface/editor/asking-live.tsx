@@ -52,7 +52,7 @@ function blockIn(box: HTMLElement | null): About {
 const LINE = 40;
 /** Where a new line is in view: the lowest place between two of the surface's own blocks that is above the circle. Its last block counts for nothing while it is empty: it may be the line to write in, which is in no document. */
 function placeInView(box: HTMLElement | null, wordsOf: (ref: Ref) => string): { readonly parent: null; readonly before: Ref | null } {
-  const blocks = [...(box?.children ?? [])].flatMap((one) => (one instanceof HTMLElement && one.dataset["id"] !== undefined ? [{ ref: one.dataset["id"], at: one.getBoundingClientRect() }] : []));
+  const blocks = [...(box?.children ?? [])].flatMap((one) => (one instanceof HTMLElement && one.dataset["id"] !== undefined && one.checkVisibility() ? [{ ref: one.dataset["id"], at: one.getBoundingClientRect() }] : []));
   const last = blocks.at(-1);
   if (last !== undefined && wordsOf(last.ref).trim() === "") blocks.pop();
   const end = (box?.parentElement?.querySelector(".foot")?.getBoundingClientRect().top ?? innerHeight) - LINE;

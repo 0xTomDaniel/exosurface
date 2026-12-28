@@ -353,7 +353,7 @@ function TextView({ props: { text = "", variant }, id, metadata }: TextHeld) {
   if (sketched) return <SketchedLine {...sketched} words={text} />;
   if (id.startsWith("title_")) return text === "" ? null : <h4>{text}</h4>;
   if (id.startsWith("source_")) return <Diagram source={text} other={<OtherDiagram id={id} source={text} />} />;
-  return variant === "caption" ? <div className="note">{text}</div> : <div>{text}</div>;
+  return variant === "caption" ? <div className="note">{text}</div> : <div data-heading={typeof level === "number" ? refOf(id) : undefined}>{text}</div>;
 }
 /** A diagram the page draws, where it does. */
 function OtherDiagram({ id, source }: { readonly id: string; readonly source: string }) {
