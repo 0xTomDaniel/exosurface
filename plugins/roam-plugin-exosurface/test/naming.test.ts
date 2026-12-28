@@ -11,9 +11,10 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 import { promisify } from "node:util";
 import { BACKGROUND_CONTEXT as context, type SessionId, until, type WorkspaceId } from "@earendil-works/pi-roam/v1";
 import type { ProviderId } from "@earendil-works/pi-roam/v1/providers";
-import { callsAnswer, owner, type PagePerson, person, TEST_MODEL_PROVIDER, testModelProvider, testServer, type TestServer, type TestThings, thingsStore, within } from "@earendil-works/pi-roam/v1/testing";
+import { callsAnswer, owner, type PagePerson, person, TEST_MODEL_PROVIDER, testModelProvider, type TestServer, type TestThings, thingsStore, within } from "@earendil-works/pi-roam/v1/testing";
 import { shippedNamer as built } from "../../roam-page-code/built/shipped-models.js";
 import { wordsOf } from "../demo/scripted-model.ts";
+import { wholeServer } from "./lean-server.ts";
 import { chooseNamer, modelsSetting, nameOf, nameOver, namingModel, namingPlugins, rename, renameElsewhere, requestAtOnce, SAVE_FAILS, SAVE_HANGS, send, settingPath, unsignedProvider, useBeside } from "./support/naming.ts";
 import { placeAndSession, RoamWindow, setModel, setStartApp } from "./support/roam-window.ts";
 import { gone, pressNew, removeSession, SENDING } from "./removal.ts";
@@ -80,7 +81,7 @@ void describe("the name of a surface", () => {
   before(async () => {
     model = await namingModel();
     stops.unshift(model.close);
-    server = await testServer({ plugins: [await namingPlugins(), TEST_MODEL_PROVIDER] }, context);
+    server = await wholeServer({ plugins: [await namingPlugins(), TEST_MODEL_PROVIDER] });
     stops.unshift(() => server.close(context));
     things = await thingsStore(server.host, context);
     tom = await owner(server, context);

@@ -8,7 +8,7 @@ import { setTimeout as sleep } from "node:timers/promises";
 import type { NotKept } from "./contract.ts";
 import { withEntry } from "./entry.ts";
 
-/** How long a file that is there must stay as it is before we write it: an editor may be saving it. */
+/** How long ago a file that is there must have last changed before we write it: an editor may be saving it. */
 const STILL_MS = 600;
 
 /** `there`: nothing was to do. `why` says more for the log. */
@@ -24,7 +24,6 @@ export async function putEntry(path: string, signal: AbortSignal | undefined): P
     const whole = before === undefined || Buffer.from(text).equals(before);
     if (after === undefined || !whole) return { kind: "not", problem: "broken", why: "it is no pi.json as it is" };
     if (after === text) return { kind: "there" };
-    if (before !== undefined) await sleep(STILL_MS, undefined, signal === undefined ? {} : { signal });
     return await replaced(path, before, after, signal);
   } catch (error) {
     if (signal?.aborted === true) throw error;
@@ -40,6 +39,8 @@ async function replaced(path: string, before: Buffer | undefined, after: string,
   if (own !== undefined) {
     if (own.uid !== process.getuid?.()) return { kind: "not", problem: "notOurs", why: `it belongs to user ${String(own.uid)}` };
     await access(target, constants.W_OK);
+    const still = Date.now() - own.mtimeMs;
+    if (still < STILL_MS) await sleep(Math.min(STILL_MS, STILL_MS - still), undefined, signal === undefined ? {} : { signal });
   }
   const written = join(dirname(target), `.pi.json.${randomUUID()}`);
   try {

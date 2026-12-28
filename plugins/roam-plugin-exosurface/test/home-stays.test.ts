@@ -1,11 +1,11 @@
 // roam-home#acceptance-home-stays: nobody deletes or archives a person's Home, or the place it is in, and its work stays.
 // Through Pi Roam's own calls on its offline test server with the plugin installed, as its own screens and tools make them.
 import assert from "node:assert/strict";
-import { chmod, mkdtemp, readdir, readFile, realpath, rm, stat, writeFile } from "node:fs/promises";
+import { chmod, mkdtemp, readdir, readFile, realpath, rm, stat, utimes, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, sep } from "node:path";
 import { after, before, it } from "node:test";
-import { BACKGROUND_CONTEXT as context, type PiRoamPrincipal, type Reference, type SessionId, sessionOf, sleep, until, uuidv7, withTicks, type WorkspaceId } from "@earendil-works/pi-roam/v1";
+import { BACKGROUND_CONTEXT as context, FilePolicy, type PiRoamPrincipal, type Reference, type SessionId, sessionOf, sleep, until, uuidv7, withTicks, type WorkspaceId } from "@earendil-works/pi-roam/v1";
 import { owner, type PagePerson, person, type TestServer, thingsStore, within } from "@earendil-works/pi-roam/v1/testing";
 import { MyHome } from "../home/contract.ts";
 import { HomeKeeperKind, HomesStayKind } from "../home/stays/contract.ts";
@@ -21,7 +21,7 @@ const KEPT = /is kept while .* is locked by pi/u;
 let server: TestServer;
 let pi: WorkspaceId;
 before(async () => {
-  server = await startServer();
+  server = await startServer({ dataDir: await mkdtemp(join(tmpdir(), "exo-data-")) }); // with no pi.json: a Pi's first start
   ({ pi } = await thingsStore(server.host, context));
   await lockIs(server, true);
 });
@@ -166,6 +166,38 @@ void it("roam-home#acceptance-home-stays: a recorded Home that is gone, of whose
     while ((await store.homes.above.page({ number: 0 }, 100, ends)).items.some(({ home }) => home === gone)) await sleep(20, ends);
   }, context);
   assert.deepEqual(server.errors, []);
+});
+
+for (const [there, text] of [["no pi.json", undefined], ["a pi.json without our entry", "{}\n"]] as const) {
+  void it(`roam-home#acceptance-home-stays: a start on ${there} is answered once Pi Roam has our entry, so that no stop comes between`, async () => {
+    const dataDir = await mkdtemp(join(tmpdir(), "exo-data-"));
+    if (text !== undefined) {
+      await writeFile(join(dataDir, "pi.json"), text, { mode: 0o600 });
+      await utimes(join(dataDir, "pi.json"), 0, 0); // saved long ago
+    }
+    const its = await startServer({ dataDir });
+    try {
+      await its.host.root(async (ctx) => {
+        const { kinds } = await ctx.get(FilePolicy, {});
+        assert.ok(kinds.value.some(({ kind, lock }) => kind === HomesStayKind.name && lock?.state === "inForce"), "the lock is in force");
+      }, context);
+    } finally {
+      await its.close(context);
+    }
+  });
+}
+
+void it("roam-home#acceptance-home-stays: a test server not given its data has our entry before it starts, and nothing writes there", async () => {
+  const its = await startServer();
+  try {
+    await lockIs(its, true);
+    const made = async (name: string) => (await stat(join(its.dataDir, name))).birthtimeMs;
+    const [entry, others] = [await made("pi.json"), (await readdir(its.dataDir)).filter((name) => name !== "pi.json")];
+    assert.ok(others.length > 0);
+    for (const name of others) assert.ok(entry <= (await made(name)), `pi.json is older than ${name}`);
+  } finally {
+    await its.close(context);
+  }
 });
 
 void it("roam-home#acceptance-home-stays: a server that stops writes no pi.json any more", async () => {

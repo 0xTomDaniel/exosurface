@@ -12,7 +12,7 @@ import { BACKGROUND_CONTEXT as context, DefaultApp, type EpochMs, FilePolicy, ty
 import { CompatibleKind, type ModelId, type ProviderId } from "@earendil-works/pi-roam/v1/providers";
 import { SignIns } from "@earendil-works/pi-roam/v1/server/sign-in";
 import { SessionDefaultsKind, SessionWorkspace } from "@earendil-works/pi-roam/v1/sessions";
-import { Browser, DESKTOP, ids, type PagePerson, targetPath, type TestServer, testServer, type TestThings, thingsStore, within } from "@earendil-works/pi-roam/v1/testing";
+import { Browser, DESKTOP, ids, type PagePerson, targetPath, type TestServer, type TestThings, thingsStore, within } from "@earendil-works/pi-roam/v1/testing";
 import { SurfaceActs } from "../../contract.ts";
 import { PERSON, PRESS } from "../../demo/estimate.ts";
 import { PLUGIN_FOLDER } from "../../demo/plugin-folder.ts";
@@ -21,7 +21,7 @@ import { ExoApp } from "../../home/contract.ts";
 import { HomeKeeperKind, HomesStayKind } from "../../home/stays/contract.ts";
 import { type Insert, insert, plain } from "../every-kind.ts";
 import { clientOf, exoOf } from "../support.ts";
-import { leanServer } from "../lean-server.ts";
+import { leanServer, wholeServer } from "../lean-server.ts";
 
 /** This package, wherever the folder handed to Pi Roam is. */
 const PACKAGE = fileURLToPath(new URL("../../", import.meta.url));
@@ -30,7 +30,7 @@ const PACKAGE = fileURLToPath(new URL("../../", import.meta.url));
 export function startRoam(options: { readonly plugin?: string; readonly dataDir?: string; readonly everything?: boolean } = {}): Promise<TestServer> {
   const { plugin = PLUGIN_FOLDER, dataDir, everything = false } = options;
   const start = { plugins: [plugin], ...(dataDir === undefined ? {} : { dataDir }) };
-  return everything ? testServer(start, context) : leanServer(start);
+  return everything ? wholeServer(start) : leanServer(start);
 }
 
 /** Sets Pi's Start app as an owner's Preferences does: through the setting's own owner-only tick. */

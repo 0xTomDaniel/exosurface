@@ -4,13 +4,14 @@ import assert from "node:assert/strict";
 import { it } from "node:test";
 import { setTimeout as sleep } from "node:timers/promises";
 import { BACKGROUND_CONTEXT as context } from "@earendil-works/pi-roam/v1";
-import { owner, testServer } from "@earendil-works/pi-roam/v1/testing";
+import { owner } from "@earendil-works/pi-roam/v1/testing";
 import { SurfaceActs } from "../contract.ts";
 import { actIn, PRESS, startSession, turnsOf } from "../demo/estimate.ts";
 import { PLUGIN_FOLDER } from "../demo/plugin-folder.ts";
 import { scriptedModel } from "../demo/scripted-model.ts";
 import type { BlockBody } from "../editor/blocks.ts";
 import { insert } from "./every-kind.ts";
+import { wholeServer } from "./lean-server.ts";
 import { clientOf, exoOf, opened } from "./support.ts";
 
 type Input = Extract<BlockBody, { type: "input" }>["value"];
@@ -35,7 +36,7 @@ const INPUTS: readonly (readonly [ref: string, value: Input, typed: string | und
 void it("offers each kind of input as saved, and nothing of one that is removed or in an example", async () => {
   const model = await scriptedModel(() => ({ say: "" }));
   try {
-    const server = await testServer({ plugins: [PLUGIN_FOLDER] }, context);
+    const server = await wholeServer({ plugins: [PLUGIN_FOLDER] });
     try {
       const tom = await owner(server, context);
       const session = await startSession(server, tom, model);

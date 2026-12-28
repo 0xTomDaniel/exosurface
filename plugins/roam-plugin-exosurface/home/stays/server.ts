@@ -1,6 +1,6 @@
 // Homes that stay, on the server: the thing in each Home (`keep.ts`), our switch, and its lock in `pi.json`.
 import { setTimeout as sleep } from "node:timers/promises";
-import { awaitWithContext, bool, contribute, FilePolicy, nullable, reportError, type Watchable, type Writable } from "@earendil-works/pi-roam/v1";
+import { awaitWithContext, bool, type Context, contribute, FilePolicy, nullable, reportError, type Watchable, withAbortSignal, type Writable } from "@earendil-works/pi-roam/v1";
 import { type ServerConfig, ServerRuntime, thingServer } from "@earendil-works/pi-roam/v1/server";
 import { surfacesPlugin } from "../../plugin.ts";
 import type { ServerCtx, ServerHost } from "../../server-host.ts";
@@ -11,6 +11,9 @@ import { putEntry } from "./pi-json.ts";
 
 /** How long until `pi.json` is looked at again while the lock is not in force: what mends it may be a right to the file, which nothing tells. */
 const AGAIN_MS = 60_000;
+
+/** The longest a start of the server waits for our entry to be written and read by Pi Roam. */
+const START_MS = 600;
 
 /** Whether Homes are kept, for whoever may see the switch. */
 const HomeLock = surfacesPlugin.local("home-lock", { version: 1, params: {}, members: { problem: nullable(NotKept), full: bool() } });
@@ -38,10 +41,31 @@ export function serveHomesStay(host: ServerHost): void {
     const runtime = self.registry(ServerRuntime);
     const locked = self.derive([self.get(FilePolicy, {}).kinds], ([kinds]) => kinds.some(({ kind, lock }) => kind === HomesStayKind.name && lock?.state === "inForce"));
     const numbered = self.liveQuery(self.get(PlaceStore, {}).homes.above, { number: 0 }, { first: HOMES_KEPT });
+    // A start of the server is answered once every such object is open. So whoever can stop the server finds our entry taken:
+    // stopped between our write and Pi Roam's reading it, up to half a second under load, it ends in an error nobody catches.
+    self.open((ctx) => enterAtStart(runtime.value.config, ctx), () => undefined);
     self.onLive((ctx) => staysLocked(runtime.value.config, locked, problem, ctx));
     return { problem: self.derive([problem], ([now]) => now), full: self.derive([numbered], ([{ rows }]) => rows.length === HOMES_KEPT) };
   });
   contribute(host, surfacesPlugin.id("home-locked"), (self) => { self.get(HomeLock, {}); });
+}
+
+/** Has our entry in `pi.json`, and Pi Roam know it, within `START_MS`; what fails or takes longer, `staysLocked` does and tells. */
+async function enterAtStart(config: ServerConfig, ctx: Context): Promise<void> {
+  try {
+    await enter(config, withAbortSignal(AbortSignal.timeout(START_MS), ctx));
+  } catch {
+    ctx.abortSignal?.throwIfAborted();
+  }
+}
+
+/** Puts our entry into `pi.json` unless it is there; once written, Pi Roam has read it when this ends. */
+async function enter(config: ServerConfig, ctx: Context) {
+  const path = await piJson(config, ctx);
+  const put = await putEntry(path, ctx.abortSignal);
+  // Read now, not once Pi Roam's watcher tells it.
+  if (put.kind === "written") await awaitWithContext(config.reconcile(ctx), ctx);
+  return { path, put };
 }
 
 /** Has our entry in `pi.json` whenever the lock is not in force, and says in `problem` and once in the log why it can't. Until `ctx` ends. */
@@ -60,10 +84,7 @@ async function staysLocked(config: ServerConfig, locked: Watchable<boolean>, pro
       await awaitWithContext(changed.promise, ctx);
       continue;
     }
-    const path = await piJson(config, ctx);
-    const put = await putEntry(path, ctx.abortSignal);
-    // Has Pi Roam read it now, not once its watcher tells it: a stop of the server in between fails as said in `pi-json.ts`.
-    if (put.kind === "written") await config.reconcile(ctx);
+    const { path, put } = await enter(config, ctx);
     // An entry Pi Roam has not taken by the next look, it refuses.
     const now = put.kind === "not" ? put.problem : put.kind === "there" && entered ? "notTaken" : null;
     if (now !== null && now !== problem.value) reportError(`exosurface: Homes are not kept, ${path}`, put.kind === "not" ? put.why : "Pi Roam has not taken our entry", ctx);
@@ -79,7 +100,7 @@ async function staysLocked(config: ServerConfig, locked: Watchable<boolean>, pro
 }
 
 /** Where the Pi's own `pi.json` is, or would be. */
-async function piJson(config: ServerConfig, ctx: ServerCtx): Promise<string> {
+async function piJson(config: ServerConfig, ctx: Context): Promise<string> {
   const path = (await config.reports(ctx)).find(({ name }) => name === "pi.json")?.layers.find(({ layer }) => layer === "pi")?.looked[0];
   if (path === undefined) throw new Error("exosurface: Pi Roam names no pi.json of its own");
   return path;
