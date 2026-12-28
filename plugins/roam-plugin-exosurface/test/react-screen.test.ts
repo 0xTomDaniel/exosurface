@@ -6,8 +6,7 @@ import { join } from "node:path";
 import { it } from "node:test";
 import { fileURLToPath } from "node:url";
 import { BACKGROUND_CONTEXT as context } from "@earendil-works/pi-roam/v1";
-import { DESKTOP, openPage, owner, person, thingsStore } from "@earendil-works/pi-roam/v1/testing";
-import { wholeServer } from "./lean-server.ts";
+import { DESKTOP, openPage, owner, person, testServer, thingsStore } from "@earendil-works/pi-roam/v1/testing";
 import { ScreenKind, ScreenView } from "./react-screen/contract.ts";
 
 const PACKAGE = fileURLToPath(new URL("../", import.meta.url));
@@ -25,7 +24,7 @@ async function screenPlugin() {
 void it("builds a screen that takes React from the page", async () => {
   const { plugin, remove } = await screenPlugin();
   try {
-    const server = await wholeServer({ plugins: [plugin] });
+    const server = await testServer({ plugins: [plugin] }, context);
     try {
       const origin = `http://127.0.0.1:${String(server.port)}`;
       const read = async (path: string) => (await fetch(new URL(path, origin))).text();

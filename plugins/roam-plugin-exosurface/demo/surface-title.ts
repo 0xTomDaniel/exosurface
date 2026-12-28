@@ -1,5 +1,5 @@
 // The step `title` of demo/surface: the surface's name as its title, for two people on a real Pi Roam server. In the plugin's own
-// view the rename is the plugin's; then it is Pi Roam's, passed by a stand-in for the host (test/title-host.tsx), which also refuses one.
+// view it is only shown. The rename is Pi Roam's own, passed by a stand-in for Home (test/title-host.tsx), which also refuses one.
 import assert from "node:assert/strict";
 import { join } from "node:path";
 import { BACKGROUND_CONTEXT as context, type SessionId } from "@earendil-works/pi-roam/v1";
@@ -34,11 +34,10 @@ async function ownView(pictures: string, viewport: typeof WIDE): Promise<void> {
     const [hers, his] = [titleOn(surface), titleOn(bob)];
     for (const one of [hers, his]) await one.shows("Trip");
     await nameFrom(surface, surface.session, "Trip to Rome");
-    for (const one of [hers, his]) await one.shows("Trip to Rome");
-    await hers.enter();
-    await surface.typeEach(" in May");
-    await surface.press("Enter");
-    for (const one of [hers, his]) await one.shows("Trip to Rome in May");
+    for (const one of [hers, his]) {
+      await one.shows("Trip to Rome");
+      assert.equal(await one.isField(), false);
+    }
     const name = "Three weeks in the mountains";
     await nameFrom(surface, surface.session, name);
     await hers.shows(name);
@@ -50,7 +49,7 @@ async function ownView(pictures: string, viewport: typeof WIDE): Promise<void> {
       await surface.browser.screenshot(join(pictures, `title-lines-${String(viewport.width)}-${colors}.png`));
     }
     assert.deepEqual(await hers.inFull(), { isInFull: true, scrolled: 0 }, "the page opens with the title in full");
-    console.log(`${String(viewport.width)} pixels wide, in the plugin's own view: both see the name, one that comes from outside and one that Ann types there, without a reload, and the page opens with it in full`);
+    console.log(`${String(viewport.width)} pixels wide, in the plugin's own view: both see the name, and a new one without a reload; it is no field there, and the page opens with it in full`);
     assert.deepEqual(surface.errors(), []);
   } finally {
     await surface.close();

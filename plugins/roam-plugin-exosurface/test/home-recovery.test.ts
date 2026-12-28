@@ -18,7 +18,7 @@ for (const { stopped, before, places, sessions } of [
   { stopped: "its place's id is saved and the place is not made", before: "    return { private: true, opensWith", places: 0, sessions: 0 },
   { stopped: "its place is made and not marked so", before: "  const placed = await store.save({ person, place, made: true }, ctx);", places: 1, sessions: 0 },
   { stopped: "its place is saved and the session is not made", before: "  const begun = await firstSession", places: 1, sessions: 0 },
-  { stopped: "its session is made and not recorded", before: "  const { home: recorded = home } = await store.save({ person, place, made: true, home }, ctx);", places: 1, sessions: 1 },
+  { stopped: "its session is made and not recorded", before: "  return (await store.save({ person, place, made: true, home }, ctx)).home;", places: 1, sessions: 1 },
 ]) {
   void it(`roam-home#acceptance-first: ends at one Home after a stop when ${stopped}`, async () => {
     const dataDir = await mkdtemp(join(tmpdir(), "exo-data-"));

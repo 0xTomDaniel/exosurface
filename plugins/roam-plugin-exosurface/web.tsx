@@ -4,7 +4,6 @@ import { SessionWorkspace } from "@earendil-works/pi-roam/v1/sessions";
 import { thingPage, useWorkspace, type WorkspaceViewProps, workspaceView } from "@earendil-works/pi-roam/v1/web";
 import { SurfaceView } from "./contract.ts";
 import { SurfaceTextsKind } from "./document-contract.ts";
-import { contributeHomesStay } from "./home/stays/web.tsx";
 import { contributeHome } from "./home/web.tsx";
 import { messages, pageTexts } from "./messages.ts";
 import { contributeModels } from "./naming/web.tsx";
@@ -12,7 +11,6 @@ import { SurfaceScreen } from "./surface-screen.tsx";
 
 export default defineFacet((_host, self) => {
   contributeHome(self);
-  contributeHomesStay(self);
   contributeModels(self);
   workspaceView(self, {
     id: SurfaceView,

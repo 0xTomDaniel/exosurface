@@ -1,5 +1,5 @@
 // roam-home#naming, at the Exo app in a browser on Pi Roam's offline test server, with a real session worker and a scripted
-// model. What stands in for the surface's screen: support/naming.ts. A person's own name for it: title-in-app.test.ts.
+// model. The names are read from the sidebar's rows, and a person renames by the server's own call. What stands in for the screen that sends: support/naming.ts.
 import assert from "node:assert/strict";
 import { execFile } from "node:child_process";
 import { randomUUID } from "node:crypto";
@@ -11,13 +11,12 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 import { promisify } from "node:util";
 import { BACKGROUND_CONTEXT as context, type SessionId, until, type WorkspaceId } from "@earendil-works/pi-roam/v1";
 import type { ProviderId } from "@earendil-works/pi-roam/v1/providers";
-import { callsAnswer, owner, type PagePerson, person, TEST_MODEL_PROVIDER, testModelProvider, type TestServer, type TestThings, thingsStore, within } from "@earendil-works/pi-roam/v1/testing";
+import { callsAnswer, owner, type PagePerson, person, TEST_MODEL_PROVIDER, testModelProvider, testServer, type TestServer, type TestThings, thingsStore, within } from "@earendil-works/pi-roam/v1/testing";
 import { shippedNamer as built } from "../../roam-page-code/built/shipped-models.js";
 import { wordsOf } from "../demo/scripted-model.ts";
-import { wholeServer } from "./lean-server.ts";
-import { chooseNamer, modelsSetting, nameOf, nameOver, namingModel, namingPlugins, rename, renameElsewhere, requestAtOnce, SAVE_FAILS, SAVE_HANGS, send, settingPath, unsignedProvider, useBeside } from "./support/naming.ts";
+import { chooseNamer, mayRename, modelsSetting, nameOf, namingModel, namingOver, namingPlugins, rename, renameElsewhere, requestAtOnce, SAVE_FAILS, SAVE_HANGS, send, settingPath, unsignedProvider, useBeside } from "./support/naming.ts";
 import { placeAndSession, RoamWindow, setModel, setStartApp } from "./support/roam-window.ts";
-import { gone, pressNew, removeSession, SENDING } from "./removal.ts";
+import { gone, removeSession, SENDING } from "./removal.ts";
 import { ownPlacesOf } from "./stored.ts";
 
 let server: TestServer;
@@ -64,6 +63,8 @@ async function oneActLater({ who, surface }: Pick<Opened, "who" | "surface">): P
   await send(server, who, surface, "press", words);
   await eventually(() => model.turns.some(({ messages }) => messages.some((message) => wordsOf(message).includes(words))), () => "Exo has the press");
 }
+/** Waits until the naming of `surface` is over: nothing writes a name there afterwards. */
+const nameOver = (surface: SessionId) => eventually(() => namingOver.has(surface), () => "the naming is over");
 const names = async (window: RoamWindow) => {
   const { sidebar } = await window.read();
   return sidebar.map(({ name }) => name);
@@ -81,7 +82,7 @@ void describe("the name of a surface", () => {
   before(async () => {
     model = await namingModel();
     stops.unshift(model.close);
-    server = await wholeServer({ plugins: [await namingPlugins(), TEST_MODEL_PROVIDER] });
+    server = await testServer({ plugins: [await namingPlugins(), TEST_MODEL_PROVIDER] }, context);
     stops.unshift(() => server.close(context));
     things = await thingsStore(server.host, context);
     tom = await owner(server, context);
@@ -164,25 +165,55 @@ void describe("the name of a surface", () => {
     await window.close();
   });
 
-  void it("holds up neither Exo nor the next act while the model is asked", async () => {
+  void it("lets a person's name win over one on its way, and holds up neither Exo nor the next act meanwhile", async () => {
     const { who, window, surface } = await onNewSurface("Dan");
-    const release = model.hold({ say: "Party plan" });
+    const release = model.hold({ say: "Exo's choice" });
     const before = model.turns.length;
     await send(server, who, surface, "request", "Plan a party");
     await send(server, who, surface, "press", "Go on");
     await turnsBegun(before + 2);
-    assert.deepEqual([model.asked.length, await nameOf(server, surface)], [1, "New surface"]);
+    assert.equal(model.asked.length, 1);
+    assert.deepEqual(await rename(server, who, surface, "  My   party "), { ok: true });
+    await window.named("My party");
     release();
-    await window.named("Party plan");
+    await nameOver(surface);
+    assert.equal(await nameOf(server, surface), "My party");
+    assert.deepEqual(await names(window), ["Home", "My party"]);
     await window.close();
   });
 
-  void it("refuses a blank name itself, whatever a page sends", async () => {
-    const who = await person(server, { name: "Fay" }, context);
-    const { session } = await pressNew(server, who, "a press");
-    assert.ok(session !== null);
-    assert.deepEqual(await rename(server, who, session, "   "), { ok: false, why: "blank" });
-    assert.equal(await nameOf(server, session), "New surface");
+  void it("never asks for a surface that a person named before the first request, also New surface again", async () => {
+    const opened = await onNewSurface("Eve");
+    const { who, window, surface } = opened;
+    model.answers({ say: "Exo's choice" });
+    assert.deepEqual(await rename(server, who, surface, "Mine"), { ok: true });
+    await window.listing("Home", "Mine");
+    assert.deepEqual(await rename(server, who, surface, "New surface"), { ok: true });
+    await window.named("New surface");
+    const before = model.turns.length;
+    await send(server, who, surface, "request", "Do something");
+    await turnsBegun(before + 1);
+    await oneActLater(opened);
+    assert.deepEqual([model.asked.length, await names(window)], [0, ["Home", "New surface"]]);
+    await window.close();
+  });
+
+  void it("offers no rename to who may only read, nor on a Home, and refuses one all the same", async () => {
+    const { who, window, surface, home } = await onNewSurface("Fay");
+    assert.equal(await mayRename(server, who, surface), true);
+    assert.deepEqual(await rename(server, who, surface, "   "), { ok: false, why: "blank" });
+    const gus = await person(server, { name: "Gus" }, context);
+    const by = { kind: "person", person: who.person } as const;
+    await things.setRole({ workspace: surface as string as WorkspaceId, party: { kind: "person", person: gus.person }, role: "viewer", source: by, by }, context);
+    const theirs = await RoamWindow.signedIn(server, gus);
+    await theirs.open(`/at/w/${surface}`);
+    await theirs.inView(surface);
+    assert.equal(await mayRename(server, gus, surface), false);
+    assert.equal(await mayRename(server, who, home), false);
+    for (const [as, session] of [[gus, surface], [who, home]] as const) assert.deepEqual(await rename(server, as, session, "Taken"), { ok: false, why: "notAllowed" });
+    assert.deepEqual((await window.read()).sidebar.map(({ name }) => name), ["Home", "New surface"]);
+    await theirs.close();
+    await window.close();
   });
 
   void it("leaves a name given elsewhere in Pi Roam while the model is asked", async () => {

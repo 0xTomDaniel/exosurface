@@ -5,17 +5,16 @@ import { it } from "node:test";
 import { setTimeout as sleep } from "node:timers/promises";
 import { BACKGROUND_CONTEXT as context } from "@earendil-works/pi-roam/v1";
 import { SessionControl } from "@earendil-works/pi-roam/v1/sessions";
-import { owner } from "@earendil-works/pi-roam/v1/testing";
+import { owner, testServer } from "@earendil-works/pi-roam/v1/testing";
 import { startSession } from "../demo/estimate.ts";
 import { PLUGIN_FOLDER } from "../demo/plugin-folder.ts";
 import { type ModelRequest, scriptedModel, wordsOf } from "../demo/scripted-model.ts";
-import { wholeServer } from "./lean-server.ts";
 
 void it("tells Exo, with its surface tools, to answer there, to make the small change and to leave alone what needs nothing", async () => {
   const model = await scriptedModel(({ messages }: ModelRequest) =>
     messages.at(-1)?.role === "user" ? { run: 'return await api("exosurface__surfaces__tools");' } : { say: "" });
   try {
-    const server = await wholeServer({ plugins: [PLUGIN_FOLDER] });
+    const server = await testServer({ plugins: [PLUGIN_FOLDER] }, context);
     try {
       const tom = await owner(server, context);
       const session = await startSession(server, tom, model);

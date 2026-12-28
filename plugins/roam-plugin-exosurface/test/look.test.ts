@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import { after, before, it } from "node:test";
 import { setTimeout as sleep } from "node:timers/promises";
 import { BACKGROUND_CONTEXT as context, PluginError, type SessionId } from "@earendil-works/pi-roam/v1";
-import { type PagePerson, type TestServer } from "@earendil-works/pi-roam/v1/testing";
+import { type PagePerson, testServer, type TestServer } from "@earendil-works/pi-roam/v1/testing";
 import { SurfaceActs } from "../contract.ts";
 import { SurfaceDocument } from "../document-contract.ts";
 import { dataIn, PRESS, startSession, turnsOf } from "../demo/estimate.ts";
@@ -12,7 +12,6 @@ import { PLUGIN_FOLDER } from "../demo/plugin-folder.ts";
 import { type ScriptedModel, scriptedModel } from "../demo/scripted-model.ts";
 import type { BlockBody } from "../editor/blocks.ts";
 import { insert, plain } from "./every-kind.ts";
-import { wholeServer } from "./lean-server.ts";
 import { storedRows } from "./stored.ts";
 import { clientOf, exoOf, personAt } from "./support.ts";
 
@@ -50,7 +49,7 @@ before(async () => {
     says = "";
     return { say };
   });
-  server = await wholeServer({ plugins: [PLUGIN_FOLDER] });
+  server = await testServer({ plugins: [PLUGIN_FOLDER] }, context);
   [ann, bob] = [await personAt(server, "Ann"), await personAt(server, "Bob")];
 });
 after(async () => {

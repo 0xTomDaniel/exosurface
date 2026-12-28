@@ -7,7 +7,6 @@ import { IsSurface, MyHome, MySurfaces, Place } from "./contract.ts";
 import { followListed, type Listed, type ReadAsPerson } from "./my-surfaces.ts";
 import { canRead, openHome, placeHooks } from "./open-home.ts";
 import { type AsPerson, makeSurface, settleAct } from "./new-surface.ts";
-import { serveHomesStay } from "./stays/server.ts";
 import { PlaceStore, servePlaceStore } from "./store.ts";
 
 const LET_IN = allow({});
@@ -17,7 +16,6 @@ const NOT_HERE: Admission<never> = deny("exosurface: not present in this session
 export function serveHome(host: ServerHost): void {
   servePlaceStore(host);
   workspaceServer(host, Place, placeHooks);
-  serveHomesStay(host);
   serveMyHome(host);
   serveMySurfaces(host);
   serveIsSurface(host);

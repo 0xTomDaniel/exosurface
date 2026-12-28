@@ -10,11 +10,10 @@ import { setTimeout as sleep } from "node:timers/promises";
 import { fileURLToPath } from "node:url";
 import { BACKGROUND_CONTEXT as context, type SessionId } from "@earendil-works/pi-roam/v1";
 import { Things } from "@earendil-works/pi-roam/v1/server";
-import { owner, type PagePerson, person, type TestServer, thingsStore } from "@earendil-works/pi-roam/v1/testing";
+import { owner, type PagePerson, person, type TestServer, testServer, thingsStore } from "@earendil-works/pi-roam/v1/testing";
 import { startSession, turnsOf } from "../demo/estimate.ts";
 import { type ScriptedModel, scriptedModel } from "../demo/scripted-model.ts";
 import { Keeper, type Kept } from "./keeper.ts";
-import { wholeServer } from "./lean-server.ts";
 
 const PACKAGE = fileURLToPath(new URL("../", import.meta.url));
 
@@ -46,7 +45,7 @@ let session: SessionId;
 
 beforeEach(async () => {
   model = await scriptedModel(() => ({ say: "" }));
-  server = await wholeServer({ plugins: [folder] });
+  server = await testServer({ plugins: [folder] }, context);
   tom = await owner(server, context);
   session = await startSession(server, tom, model);
 });

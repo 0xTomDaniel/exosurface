@@ -8,20 +8,19 @@ import { tmpdir } from "node:os";
 import { basename, join, relative } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 import { fileURLToPath } from "node:url";
-import { BACKGROUND_CONTEXT as context, DefaultApp, type EpochMs, FilePolicy, type GroupId, idOf, type Party, type PersonId, type PiRoamPrincipal, type Reference, type SessionId, sessionOf, SIGN_IN_STORAGE, type ThingId, ThingPlace, ThingsList, until, type ViewId, withTicks, Workspace, type WorkspaceId } from "@earendil-works/pi-roam/v1";
+import { BACKGROUND_CONTEXT as context, DefaultApp, type EpochMs, type GroupId, idOf, type Party, type PersonId, type SessionId, sessionOf, SIGN_IN_STORAGE, ThingsList, until, type ViewId, withTicks, Workspace, type WorkspaceId } from "@earendil-works/pi-roam/v1";
 import { CompatibleKind, type ModelId, type ProviderId } from "@earendil-works/pi-roam/v1/providers";
 import { SignIns } from "@earendil-works/pi-roam/v1/server/sign-in";
 import { SessionDefaultsKind, SessionWorkspace } from "@earendil-works/pi-roam/v1/sessions";
-import { Browser, DESKTOP, ids, type PagePerson, targetPath, type TestServer, type TestThings, thingsStore, within } from "@earendil-works/pi-roam/v1/testing";
+import { Browser, DESKTOP, ids, type PagePerson, type TestServer, testServer, type TestThings, thingsStore, within } from "@earendil-works/pi-roam/v1/testing";
 import { SurfaceActs } from "../../contract.ts";
 import { PERSON, PRESS } from "../../demo/estimate.ts";
 import { PLUGIN_FOLDER } from "../../demo/plugin-folder.ts";
 import { type Answer, scriptedModel, wordsOf } from "../../demo/scripted-model.ts";
 import { ExoApp } from "../../home/contract.ts";
-import { HomeKeeperKind, HomesStayKind } from "../../home/stays/contract.ts";
 import { type Insert, insert, plain } from "../every-kind.ts";
 import { clientOf, exoOf } from "../support.ts";
-import { leanServer, wholeServer } from "../lean-server.ts";
+import { leanServer } from "../lean-server.ts";
 
 /** This package, wherever the folder handed to Pi Roam is. */
 const PACKAGE = fileURLToPath(new URL("../../", import.meta.url));
@@ -30,7 +29,7 @@ const PACKAGE = fileURLToPath(new URL("../../", import.meta.url));
 export function startRoam(options: { readonly plugin?: string; readonly dataDir?: string; readonly everything?: boolean } = {}): Promise<TestServer> {
   const { plugin = PLUGIN_FOLDER, dataDir, everything = false } = options;
   const start = { plugins: [plugin], ...(dataDir === undefined ? {} : { dataDir }) };
-  return everything ? wholeServer(start) : leanServer(start);
+  return everything ? testServer(start, context) : leanServer(start);
 }
 
 /** Sets Pi's Start app as an owner's Preferences does: through the setting's own owner-only tick. */
@@ -48,8 +47,6 @@ export interface Shown {
   readonly address: string;
   /** The session of the surface in view. */
   readonly session: string | null;
-  /** The title at its top. */
-  readonly title: string | null;
   /** The sidebar's rows, in order. */
   readonly sidebar: readonly {
     readonly name: string;
@@ -78,8 +75,6 @@ export const selected = ({ sidebar }: Shown): string | undefined => sidebar.find
 
 /** The surface in view, once its page is there to read and write on. */
 const SURFACE = "[data-exo-surface]:has(.exo-editor)";
-/** The words of a surface's title, in Pi Roam's own view of the session too: a field where the person may rename it. */
-const TITLE = ".exo-editor .surface-name > span";
 /** What the lines of the surface in view say, in order; not the empty place to write a new one. */
 const LINES = `[...document.querySelectorAll("${SURFACE} .sheet .b:not(.blank, .unseen) > .ln > .txt")].map((line) => line.textContent)`;
 
@@ -92,7 +87,6 @@ const VALUES = `Object.fromEntries([...document.querySelectorAll("${SURFACE} .sh
 const READ = `({
   address: location.pathname + location.search,
   session: document.querySelector("${SURFACE}")?.dataset.exoSurface ?? null,
-  title: document.querySelector("${TITLE}")?.textContent ?? null,
   sidebar: [...document.querySelectorAll("[data-exo-sidebar] [data-exo-row]")].filter((row) => row.checkVisibility()).map((row) => ({
     name: row.innerText.trim(), icon: row.querySelector("[data-exo-icon] svg") === null ? null : row.querySelector("[data-exo-icon]").dataset.exoIcon,
     current: row.getAttribute("aria-current") === "page",
@@ -200,10 +194,10 @@ export class RoamWindow {
     return this.browser.evaluate(`({ lines: ${LINES}, values: ${VALUES} })`);
   }
 
-  /** What on the page asks for words or a choice, but for the surface's own title, lines and values: a dialog, a message box, a name to fill in. */
+  /** What on the page asks for words or a choice, but for the surface's own lines and their values: a dialog, a message box, a name to fill in. */
   asks(): Promise<readonly string[]> {
     return this.browser.evaluate(`[...document.querySelectorAll("input, textarea, select, [contenteditable]:not([contenteditable=false]), [role=textbox], [role=dialog], dialog[open]")]
-      .filter((one) => one.checkVisibility() && one.closest(".sheet .b, .surface-name") === null).map((one) => one.outerHTML.slice(0, 200))`);
+      .filter((one) => one.checkVisibility() && one.closest(".sheet .b") === null).map((one) => one.outerHTML.slice(0, 200))`);
   }
 
   /** What has the cursor, by its name to a screen reader, and what is in it. */
@@ -251,55 +245,10 @@ export class RoamWindow {
     } while (await this.browser.evaluate<boolean>(`document.querySelector("[role=alert]")?.textContent?.includes("This was not sent.") === true`));
   }
 
-  /** What the window shows once the surface in view has the name `name`, at its title and in its row. */
+  /** What the window shows once the row of the surface in view has the name `name`. */
   async named(name: string): Promise<Shown> {
-    await this.#shows(`((shown) => shown.title === ${JSON.stringify(name)} && shown.sidebar.find((row) => row.current)?.name === ${JSON.stringify(name)})(${READ})`);
+    await this.#shows(`${READ}.sidebar.find((row) => row.current)?.name === ${JSON.stringify(name)}`);
     return this.read();
-  }
-
-  /** What the window shows once the surface's title is `name`, whether or not it has a row: in Pi Roam's own view of the session too. */
-  async titled(name: string): Promise<Shown> {
-    await this.#shows(`${READ}.title === ${JSON.stringify(name)}`);
-    return this.read();
-  }
-
-  /** Whether the person can type in the title of the surface in view now. */
-  mayRename(): Promise<boolean> {
-    return this.browser.evaluate(`document.querySelector("${TITLE}")?.isContentEditable === true`);
-  }
-
-  /** Clicks the title of the surface in view, once it can be typed in, and types `name` over it, with no Enter. */
-  async typeTitle(name: string): Promise<void> {
-    await this.#shows(`document.querySelector("${TITLE}")?.isContentEditable === true`);
-    await this.browser.click(TITLE);
-    await this.#shows(`document.activeElement === document.querySelector("${TITLE}")`);
-    for (const type of ["rawKeyDown", "keyUp"]) await this.browser.call("Input.dispatchKeyEvent", { type, key: "a", code: "KeyA", windowsVirtualKeyCode: 65, modifiers: 2, ...(type === "rawKeyDown" ? { commands: ["selectAll"] } : {}) });
-    await this.type(name);
-  }
-
-  /** Empties the surface in view with its own button, but for what is kept. */
-  clear(): Promise<void> {
-    return this.press("Clear all but kept");
-  }
-
-  /** Renames the surface in view at its title: types `name` over it and presses Enter. */
-  async retitle(name: string): Promise<void> {
-    await this.typeTitle(name);
-    await this.enter();
-  }
-
-  /** Waits until the surface in view tells the person, at its foot, that something of theirs was not taken: `why`. */
-  async refuses(why: string): Promise<void> {
-    await this.#shows(`[...document.querySelectorAll("${SURFACE} .foot [role=alert]")].some((one) => one.checkVisibility() && one.textContent === ${JSON.stringify(why)})`);
-  }
-
-  /** Sends Exo `words` about the whole of a surface with nothing on it yet, at Exo's circle, with the mouse and the keyboard. */
-  async ask(words: string): Promise<void> {
-    await this.browser.click(`${SURFACE} .sheet .b.blank .txt`); // someone at work: the circle's input does not open by itself any more
-    await this.browser.click(".asking .go");
-    await this.#shows(`document.activeElement?.matches(".asking textarea") === true`);
-    await this.type(words);
-    await this.enter();
   }
 
   /** Comments `words` on the line `line` of the surface in view, with the mouse and the keyboard. */
@@ -343,46 +292,6 @@ export class RoamWindow {
   async inViewBut(...sessions: readonly string[]): Promise<Shown> {
     await this.#shows(`![undefined, ...${JSON.stringify(sessions)}].includes(document.querySelector("${SURFACE}")?.dataset.exoSurface)`);
     return this.surface();
-  }
-
-  /**
-   * Deletes or archives `workspace` in Pi Roam's own coding app, opened on the surface at `address`, with the mouse: its row's
-   * menu, and Delete once more where Pi Roam asks. Answers what Pi Roam then says is wrong; "not offered" when the menu lacks it.
-   * The surface in view Pi Roam leaves and shows again, in its own app or in Exo's: once it stands there, this answers what
-   * is then said to be wrong, or "nothing". A page left while its surface still opens gets a warning of Pi Roam's.
-   */
-  async railAct(address: string, workspace: WorkspaceId, act: "remove" | "archive"): Promise<string> {
-    await this.open(`${new URL(address, "http://pi").pathname}?app=pi.coding.app`);
-    const id = workspace.split("/").at(-1);
-    const row = `[...document.querySelectorAll("[data-coding-rail] a[href]")].find((link) => link.checkVisibility() && new URL(link.href).pathname.split("/").at(-1) === ${JSON.stringify(id)})`;
-    await this.#shows(`${row} !== undefined`);
-    const at = { ...(await this.browser.evaluate<{ x: number; y: number }>(`(({ x, y, width, height }) => ({ x: x + width / 3, y: y + height / 2 }))(${row}.getBoundingClientRect())`)), button: "right", clickCount: 1 };
-    for (const type of ["mousePressed", "mouseReleased"]) await this.browser.call("Input.dispatchMouseEvent", { type, ...at });
-    await this.#shows(`document.querySelector('[data-coding-action="pi.coding.settings"]')?.checkVisibility() === true`);
-    const item = `[data-coding-action="pi.coding.${act}"]`;
-    if (!(await this.browser.evaluate<boolean>(`document.querySelector(${JSON.stringify(item)}) !== null`))) return "not offered";
-    await this.browser.evaluate(`navigation.addEventListener("navigate", () => { window.exoLeft = true; }, { once: true })`);
-    await this.browser.click(item);
-    if (act === "remove") {
-      await this.#shows(`document.querySelector("[data-things-confirm-go]")?.checkVisibility() === true`);
-      await this.browser.click("[data-things-confirm-go]");
-    }
-    const { pathname } = new URL(address, "http://pi");
-    if (pathname.split("/").at(-1) === id) {
-      const stands = `(document.querySelector("[data-coding-rail]") !== null || document.querySelector("${SURFACE}")?.checkVisibility() === true)`;
-      await this.#shows(`document.querySelector("[data-things-confirm-go], ${item.replaceAll('"', "'")}") === null && window.exoLeft === true && location.pathname === ${JSON.stringify(pathname)} && ${stands}`);
-      const isWrong = await this.browser.evaluate<boolean>(`document.querySelector("[data-error-line]")?.checkVisibility() === true`);
-      return isWrong ? this.browser.text("[data-error-line]") : "nothing";
-    }
-    await this.#shows(`document.querySelector("[data-error-line]")?.checkVisibility() === true`);
-    return this.browser.text("[data-error-line]");
-  }
-
-  /** What an owner reads on the switch that keeps Homes, `thing`, in Pi Roam's own settings. */
-  async homesStay(pi: WorkspaceId, thing: ThingId): Promise<string> {
-    await this.open(targetPath([pi], { kind: "thing", workspace: pi, thing }, { kind: "settings" }));
-    await this.#shows(`document.querySelector("[data-exo-homes-stay]")?.checkVisibility() === true`);
-    return this.browser.text("[data-exo-homes-stay]");
   }
 
   /** How many tabs and windows this person's browser has open. */
@@ -546,9 +455,9 @@ export async function makeSession(things: TestThings, workspace: WorkspaceId, na
 }
 
 /** Gives `party` a role on `workspace` itself, as `maker` does in Share. */
-export async function share(things: TestThings, workspace: WorkspaceId, party: Party, maker: PagePerson, role: "editor" | "viewer" = "editor"): Promise<void> {
+export async function share(things: TestThings, workspace: WorkspaceId, party: Party, maker: PagePerson): Promise<void> {
   const by = { kind: "person", person: maker.person } as const;
-  await things.setRole({ workspace, party, role, source: by, by }, context);
+  await things.setRole({ workspace, party, role: "editor", source: by, by }, context);
 }
 
 /** Sets `person`'s own role on their `place`: below Editor, Pi Roam refuses their making sessions there. */
@@ -683,62 +592,4 @@ export async function copyStoppingBefore(file: string, ...statements: readonly s
       await rm(root, { recursive: true, force: true });
     },
   };
-}
-
-export type ClientCtx = Parameters<Parameters<Awaited<ReturnType<TestServer["client"]>>["root"]>[0]>[0];
-const moveOf = (held: Reference<typeof Workspace>) => withTicks(held, "move");
-type Move = NonNullable<ReturnType<typeof moveOf>>;
-
-/** Runs `act` with `workspace` held by `who`. */
-export async function inside<T>(on: TestServer, who: PiRoamPrincipal, workspace: WorkspaceId, act: (held: Reference<typeof Workspace>, ctx: ClientCtx) => Promise<T>): Promise<T> {
-  return (await on.client(who, context)).root(async (ctx) => {
-    const held = await ctx.get(Workspace, { workspace });
-    try {
-      return await act(held, ctx);
-    } finally {
-      held.release();
-    }
-  }, context);
-}
-
-export const moving = (on: TestServer, who: PiRoamPrincipal, workspace: WorkspaceId, act: (move: Move, ctx: ClientCtx) => Promise<unknown>) =>
-  inside(on, who, workspace, async (held, ctx) => {
-    const move = moveOf(held);
-    if (move === undefined) throw new Error("they may delete and archive nothing here");
-    await act(move, ctx);
-  });
-
-export const remove = (on: TestServer, who: PiRoamPrincipal, parent: WorkspaceId, workspace: WorkspaceId) => moving(on, who, parent, (move, ctx) => move.removeWorkspace({ workspace }, ctx));
-export const archive = (on: TestServer, who: PiRoamPrincipal, parent: WorkspaceId, workspace: WorkspaceId) => moving(on, who, parent, (move, ctx) => move.archiveWorkspace({ workspace, archived: true }, ctx));
-
-/** The agents of a session elsewhere, given Admin in the Pi and in `place`. */
-export async function agentWithAdmin(on: TestServer, by: PagePerson, place: WorkspaceId): Promise<PiRoamPrincipal> {
-  const things = await thingsStore(on.host, context);
-  const session = await makeSession(things, things.pi, "Helper", by);
-  const source = { kind: "person", person: by.person } as const;
-  for (const workspace of [things.pi, place]) await things.setRole({ workspace, party: { kind: "agent", session }, role: "admin", source, by: source }, context);
-  return { kind: "worker", session };
-}
-
-/** Our thing of `kind` that lives in `workspace`, as `who` finds it among the things there; waited for. */
-export async function thingOf<K extends typeof HomeKeeperKind | typeof HomesStayKind>(on: TestServer, who: PiRoamPrincipal, kind: K, workspace: WorkspaceId) {
-  return (await on.client(who, context)).root(async (ctx) => {
-    const { list } = await ctx.get(ThingsList, { workspace, kind: kind.name, from: "here" });
-    const [row] = (await until(list, ({ rows }) => rows.length > 0, within(kind.name, ctx))).rows;
-    const id = row === undefined ? undefined : idOf(kind, row);
-    if (id === undefined) throw new Error(`no ${kind.name} lives in ${workspace}`);
-    return id;
-  }, context);
-}
-
-export async function livesIn(on: TestServer, thing: ThingId, home: WorkspaceId): Promise<void> {
-  await on.host.root(async (ctx) => { await until((await ctx.get(ThingPlace, { thing })).workspace, (at) => at === home, within("the thing to be back", ctx)); }, context);
-}
-
-/** Waits until Pi Roam says our lock is in force, or is not. */
-export async function lockIs(on: TestServer, inForce: boolean): Promise<void> {
-  await on.host.root(async (ctx) => {
-    const { kinds } = await ctx.get(FilePolicy, {});
-    await until(kinds, (rows) => rows.some(({ kind, lock }) => kind === HomesStayKind.name && lock?.state === "inForce") === inForce, within(`the lock ${inForce ? "" : "not "}in force`, ctx));
-  }, context);
 }
