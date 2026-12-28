@@ -194,7 +194,7 @@ export function closeColumns(on: Places): void {
 }
 
 /** Whether anyone but `author` changed the block after `revision`, typing included. */
-export function changedSince({changedBy, at, changedBefore}: Block, revision: number, author: Author): boolean {
+export function changedSince({changedBy, at, changedBefore}: Pick<Block, 'changedBy' | 'at' | 'changedBefore'>, revision: number, author: Author): boolean {
   return [{at, by: changedBy}, ...changedBefore === null ? [] : [changedBefore]].some(change => change.at > revision && !same(change.by, author));
 }
 type Whole = NonNullable<ChangedBlock['was']>;

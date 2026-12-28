@@ -22,6 +22,8 @@ Also new here: `editor/title.tsx` and `editor/title.css` are the surface's name 
 
 `editor/asking.tsx`, `editor/asking-line.ts` and `editor/asking-live.tsx` are the circle's input and "@Exo" in a line. Changed there: each block has its own unsent words, and a request from a line that is refused comes back into the circle's input about that line, not into the line: the reason may be that the person may no longer write there, or that the line is gone. Proved by `test/asking.test.ts`.
 
+`editor/undoing.ts` is the order of a person's own acts for undo and redo. Changed there: only this person's letters go back, wherever they stand, and what the document refuses is left out with its reason. Proved by `test/undoing.test.ts` and `demo/surface undo`.
+
 Not kept yet: the original's other buttons in that bar.
 
 The marks of what Exo did last, on the live surface, with the original still on the page above: `editor/exo-marks.ts` says which block carries which mark, from the document's `round()` and what stands now, `editor/exo-marks-drawing.ts` and `editor/exo-marks.css` draw them, and `editor/exo-marks-live.tsx` joins them to the surface. `editor/removed-list.ts`, `editor/removed-list-view.tsx` and `editor/removed-list.css` are the Removed list. Proved by `test/exo-marks.test.ts`, `test/removed-list.test.ts`, `test/exo-marks-live.test.ts`, `test/exo-marks-together.test.ts` and `demo/surface rounds`.
