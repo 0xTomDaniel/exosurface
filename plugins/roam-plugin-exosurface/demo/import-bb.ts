@@ -153,6 +153,8 @@ async function demo(): Promise<void> {
     assert.ok(last);
     await hands.wait(`document.querySelector('[data-id="${last.ref}"]')`);
     if (blocks.some(({ type }) => type === "diagram")) await hands.wait(`document.querySelectorAll(".sheet svg[id^=mermaid], .sheet svg[aria-roledescription]").length > 0`);
+    // The colour of a step's edge is drawn, as BB's page had it.
+    if (blocks.some(({ words }) => words["source"]?.includes(":::good") === true)) await hands.wait(`[...document.querySelectorAll(".sheet .good > rect")].some((step) => getComputedStyle(step).stroke === "rgb(28, 140, 128)")`);
     await pictured(browser, `(document.querySelector(".sheet").parentElement)`, `surface-${String(at + 1)}-in-pi-roam`);
 
     // What a person can see: letters that take room on the page and are in no part that is hidden.

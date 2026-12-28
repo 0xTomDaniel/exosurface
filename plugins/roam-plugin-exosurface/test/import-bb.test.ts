@@ -53,7 +53,7 @@ text plain | nested
 items timeline | | names:  | field:when:  | field:state:  | field:detail: 
   item | Kickoff | cell:detail: met | time Mon [AM] | state done
   item | Ship | cell:detail:  | time  Fri  | state next
-diagram | Pipeline | source: flowchart TD;s1["Draft<br/>write it"];s2["Review"];s3["Ship"];s1 --> s2;s1 --> s3;s2 --> s3
+diagram | Pipeline | source: flowchart TD;s1["Draft<br/>write it"]:::accent;s2["Review"];s3["Ship"]:::good;s1 --> s2;s1 --> s3;s2 --> s3;classDef accent stroke:#3e5fd8,stroke-width:1.5px;classDef good stroke:#1c8c80,stroke-width:1.5px
 diagram | | source: flowchart LR;s1["Plan"];s2["Do"]
 text callout | Remember the snacks.
 group tabs
@@ -209,7 +209,7 @@ text heading 1 | Guest
 text heading 3 | Grace Hopper
 input words | Guest name | value: Grace Hopper
 text heading 1 | Raw
-diagram | | source: flowchart LR;s1["1#46; Say #34;hi#34; #35;1"];s2["Wait"];s1 -->|"if late"| s2
+diagram | | source: flowchart LR;s1["1#46; Say #34;hi#34; #35;1"];s2["Wait"]:::good;s1 -->|"if late"| s2;classDef good stroke:#1c8c80,stroke-width:1.5px
 text bullet | Ann
 text bullet | Ben
 input words | Pin | value: 0042
@@ -234,14 +234,14 @@ button call default Guest name | Call`));
       assert.deepEqual([texts.missing, values.missing], [[], []], id);
     }
     const left = (id: string) => page(id).notes.filter((one) => one.left).map(({ part, what, words }) => `${part}: ${what} ${words}`.trim());
-    assert.deepEqual(left("raw"), ["Flow 2: the colours of its steps", 'Button 7: it sends something that is no input from: "Lisbon"']);
+    assert.deepEqual(left("raw"), ['Button 7: it sends something that is no input from: "Lisbon"']);
     assert.deepEqual(left("more"), ["Metric 7: its bar, as there is no number to fill it by 0.5"]);
     const { count, deepest } = page("more");
     assert.deepEqual([count.texts.missing, count.values.missing.map(({ words }) => words), count.styled, deepest, page("second").deepest], [[], ["share 0.5"], 4, 0, 1]);
 
     const { lines } = report({ unread, empty: 0, archived: [], fileless: 0, unknown: 0 }, outcomes, { say: "numbers" });
     assert.match(lines.find((line) => line.startsWith("surface 2:")) ?? "", /^surface 2: page 1 NOT THERE: only a line that says so; pages 4 in, 3 out; .* 1 headings at the deepest level;/);
-    assert.ok(lines.includes("  page 1: COULD NOT BE READ, a heading and a line stand for it") && lines.includes("    left out: Flow, the colours of its steps x1"), lines.join("\n"));
+    assert.ok(lines.includes("  page 1: COULD NOT BE READ, a heading and a line stand for it") && lines.includes("    left out: Button, it sends something that is no input x1"), lines.join("\n"));
     assert.doesNotMatch(lines.join("\n"), /Every|Odds|Guest|Torn|Second|Lisbon|trip-1/);
   });
 

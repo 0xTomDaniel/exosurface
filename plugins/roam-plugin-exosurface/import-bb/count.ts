@@ -93,7 +93,7 @@ function heldBy({ nodes, data }: Pick<BbPage, "nodes" | "data">): { readonly tex
       else texts.push(label ?? "", detail ?? "", ...(note === "" ? [] : [`${label ?? ""}: ${note ?? ""}`]));
       value("time", prop(row, "when"));
       value("state", prop(row, "state"));
-      if (node.component !== "Flow") value("tone", prop(row, "tone"));
+      value("tone", prop(row, "tone"));
       if (node.component === "Chart") value("number", prop(row, "value"));
     }
     if (node.component === "Metric" || node.component === "Callout") value("tone", node.tone);
@@ -127,6 +127,7 @@ function heldOn(blocks: readonly Saved[], { by }: Stands): ReadonlyMap<unknown, 
     for (const [slot, said] of Object.entries(words)) {
       const own = slot === "source" ? (said.match(/"[^"]*"/g) ?? []).map((label) => unescaped(label.slice(1, -1).replaceAll("<br/>", " "))) : [said];
       texts.push(...own.map(trimmed));
+      if (slot === "source") for (const [, tone] of said.matchAll(/"\]:::(\w+)$/gm)) put("tone", tone);
     }
     put("tone", value["tone"]);
     put("open", value["open"]);

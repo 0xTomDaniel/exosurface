@@ -86,19 +86,24 @@ const inMermaid = (words: string): string =>
     .replace(/^(\s*)([-*+])(?=\s)/, (_, space: string, mark: string) => `${space}#${String(mark.charCodeAt(0))};`)
     .replaceAll("\n", "<br/>");
 
+/** The colours of a step's edge, as BB's theme has them. Written out: the page's drawing reads no variable in a diagram's source. */
+const EDGES = { neutral: "#646b78", accent: "#3e5fd8", good: "#1c8c80", caution: "#b9770e", risk: "#c2414f" } as const;
+
 function flowSource(node: PageComponent): string {
   const nodes = list(node.nodes);
   const edges = list(node.edges);
   const names = new Map(nodes.map((step, at) => [prop(step, "id"), `s${String(at + 1)}`]));
   const steps = nodes.map((step) => {
     const lines = [text(step, "label"), text(step, "detail")].filter((line) => line !== "").map((line) => inMermaid(inlineWords(line)));
-    return `${names.get(prop(step, "id")) ?? ""}["${lines.join("<br/>")}"]`;
+    const { tone } = toned(step);
+    return `${names.get(prop(step, "id")) ?? ""}["${lines.join("<br/>")}"]${tone === undefined ? "" : `:::${tone}`}`;
   });
   const arrows = edges.map((edge) => {
     const label = text(edge, "label");
     return `${names.get(prop(edge, "from")) ?? ""} -->${label === "" ? "" : `|"${inMermaid(inlineWords(label))}"|`} ${names.get(prop(edge, "to")) ?? ""}`;
   });
-  return [`flowchart ${node.direction === "down" ? "TD" : "LR"}`, ...steps, ...arrows].join("\n");
+  const looks = TONES.filter((tone) => nodes.some((step) => toned(step).tone === tone)).map((tone) => `classDef ${tone} stroke:${EDGES[tone]},stroke-width:1.5px`);
+  return [`flowchart ${node.direction === "down" ? "TD" : "LR"}`, ...steps, ...arrows, ...looks].join("\n");
 }
 
 const TONES = ["neutral", "accent", "good", "caution", "risk"] as const;
@@ -331,7 +336,6 @@ export function translated({ from, name, nodes, data }: BbPage): Translated {
         break;
       }
       case "Flow":
-        if (list(node.nodes).some((step) => text(step, "tone") !== "")) leave(node, "the colours of its steps", "");
         put({ type: "diagram", text: true, value: {} }, { "": inlineWords(text(node, "caption")), source: flowSource(node) }, parent);
         break;
       case "TextField":
