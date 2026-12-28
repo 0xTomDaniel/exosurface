@@ -492,6 +492,8 @@ export function openLivePage({ box, pressed, diagram, wanted, changed, ask, me, 
     retype: ({ ref, slot }, change) => {
       const at = byPerson([ref], change);
       redraw(ref, slot);
+      const had = slot === "" ? marked.get(ref) : undefined;
+      if (had && !markerIn(had, words(ref, ""), at)) marked.delete(ref);
       allow();
       if (at === undefined || isAway()) return;
       if (slot !== "value") putCaret(ref, at, slot);

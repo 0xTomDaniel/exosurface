@@ -559,6 +559,29 @@ void it("words go back in beside what another made of the letter or the word nex
   noErrors();
 });
 
+void it("words go back in behind the whole word when another wrote on at the word before them, undone and done again", { skip }, async (t) => {
+  const { ann, bob, both, undo, redo, noErrors } = await two(t, [line("cut", "Pack bag today"), line("typed", "Pack bag")]);
+  await ann.putCaret("typed");
+  await ann.typeEach(" today");
+  await both("typed", ["Pack bag today", "Pack bag today"]);
+  await undo();
+  await both("taken back", ["Pack bag today", "Pack bag"]);
+  await bob.putCaret("typed");
+  await bob.typeEach("gage");
+  await both("he wrote on", ["Pack bag today", "Pack baggage"]);
+  await redo();
+  await both("done again", ["Pack bag today", "Pack baggage today"]);
+  await ann.putCaret("cut");
+  for (let times = 0; times < 6; times++) await ann.press("Backspace");
+  await both("cut", ["Pack bag", "Pack baggage today"]);
+  await bob.putCaret("cut");
+  await bob.typeEach("gage");
+  await both("he wrote on here too", ["Pack baggage", "Pack baggage today"]);
+  await undo();
+  await both("the words are back", ["Pack baggage today", "Pack baggage today"]);
+  noErrors();
+});
+
 const LATE = {
   "a split": { lines: ["Pack bags big"], cut: "one", at: 4, key: "Enter", written: ["Pack", " bags"], whole: ["Pack bags"] },
   "a join": { lines: ["Pack", " bags big"], cut: "two", at: 0, key: "Backspace", written: ["Pack bags"], whole: ["Pack", " bags"] },

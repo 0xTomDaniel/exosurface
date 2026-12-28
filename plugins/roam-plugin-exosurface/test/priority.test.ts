@@ -282,6 +282,32 @@ void it("Ctrl+Z takes a sort back as one and Shift+Ctrl+Z does it again; after a
   }
 });
 
+void it("a marker that Ctrl+Z took back is no marker any more: the same letters that another writes there stay words", { skip }, async () => {
+  const surface = await openSurface(LINES);
+  try {
+    const bob = await surface.another("Bob");
+    const both = async (ref: string, words: string) => { for (const one of [surface, bob]) await one.says(ref, words); };
+    await surface.putCaret("one");
+    await surface.typeEach(" !high");
+    await both("one", "Pack bags !high");
+    await undoingOn(surface.browser).undo();
+    await both("one", "Pack bags");
+    await bob.putCaret("one");
+    await bob.typeEach(" !high");
+    await both("one", "Pack bags !high");
+    await surface.putCaret("two");
+    await surface.typeEach(".");
+    await both("two", "Book the train.");
+    await surface.saved((blocks) => {
+      assert.equal(blocks.get("two")?.words[""], "Book the train.");
+      assert.deepEqual([blocks.get("one")?.words[""], blocks.get("one")?.priority ?? null], ["Pack bags !high", null]);
+    });
+    assert.deepEqual(surface.errors(), []);
+  } finally {
+    await surface.close();
+  }
+});
+
 void it("a marker split off into a new line before the line's text is open tags the new line", { skip }, async () => {
   const surface = await openSurface(LINES);
   try {
