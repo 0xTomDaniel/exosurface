@@ -203,6 +203,80 @@ void it("only a line that loses nothing can be turned; one that is refused shows
   }
 });
 
+/** A phone held sideways. */
+const LOW = { width: 844, height: 390, phone: true };
+const LONG = Array.from({ length: 40 }, (_, n) => line(`l${String(n)}`, n % 10 === 5 ? "" : `Line ${String(n)}`));
+/** The name of the chosen part of an open list when it is not wholly in sight or something lies over it. */
+const HIDDEN = (list: string, chosen: string) => `(() => {
+  const one = document.querySelector("${list} ${chosen}"), { left, top, bottom, width } = one.getBoundingClientRect(), sight = visualViewport.height;
+  return top >= 0 && bottom <= sight && document.elementFromPoint(left + width / 2, (top + bottom) / 2) === one ? [] : [one.textContent];
+})()`;
+
+for (const [where, y] of [["near the top", 120], ["in the middle", 200], ["at the bottom", 350]] as const) {
+  void it(`shared-page#acceptance-item: on a phone held sideways every item of a line's menu and of the "/" list comes into view and is pressed, by keys and by finger, for a line ${where}`, { skip }, async () => {
+    const surface = await openSurface(LONG);
+    try {
+      const { browser } = surface;
+      const hers = handleOn(browser);
+      await browser.size(LOW);
+      await hers.there("l15", true);
+      /** Scrolls the surface until this stands at `y`. */
+      const bring = async (one: string) => {
+        await browser.evaluate(`(() => { let on = ${one}.parentElement; while (on.parentElement && !(on.scrollHeight > on.clientHeight && /auto|scroll/.test(getComputedStyle(on).overflowY))) on = on.parentElement; on.scrollBy({ top: ${one}.getBoundingClientRect().top - ${String(y)}, behavior: "instant" }); })()`);
+        assert.ok(Math.abs(await browser.evaluate<number>(`${one}.getBoundingClientRect().top`) - y) < 2, "the line is there");
+      };
+      const seen = async (list: string, chosen: string, count: number) => {
+        const hidden: string[] = [];
+        for (let left = count; left > 0; left--) {
+          hidden.push(...await browser.evaluate<readonly string[]>(HIDDEN(list, chosen)));
+          await surface.press("ArrowDown");
+        }
+        assert.deepEqual(hidden, [], list);
+      };
+      /** Draws the list up with a finger, again and again, to its end. */
+      const swipe = async (list: string) => {
+        const one = `document.querySelector("${list}")`, isAtEnd = `${one}.scrollTop + ${one}.clientHeight >= ${one}.scrollHeight - 1`;
+        for (let draws = 0; draws < 12 && !(await browser.evaluate(isAtEnd)); draws++) {
+          const { x, y: from } = await hers.middle(one);
+          await browser.call("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [{ x, y: from + 30 }] });
+          for (let by = 20; by >= -40; by -= 10) await browser.call("Input.dispatchTouchEvent", { type: "touchMove", touchPoints: [{ x, y: from + by }] });
+          await browser.call("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+        }
+        await browser.wait(isAtEnd);
+      };
+
+      await bring(hers.handle("l16"));
+      await hers.key("l16", "Enter");
+      await seen(".menu", ".at", (await hers.items()).length);
+      await surface.press("Escape");
+      await hers.tap("l16");
+      await swipe(".menu");
+      assert.equal((await hers.items()).at(-1), "Delete");
+      await hers.touch(`document.querySelector(".menu [role=menuitem]:last-child")`);
+      await browser.wait(`!${surface.part("l16", ".txt")}`);
+
+      await surface.putCaret("l15");
+      await surface.type("/");
+      await browser.wait(`document.querySelector(".slash")`);
+      await bring(surface.part("l15", ".txt"));
+      const options = await browser.evaluate<readonly string[]>(`[...document.querySelectorAll(".slash [role=option]")].map((one) => one.textContent)`);
+      await seen(".slash", "[aria-selected=true]", options.length);
+      await swipe(".slash");
+      await hers.touch(`document.querySelector(".slash [role=option]:last-child")`);
+      await browser.wait(`!document.querySelector(".slash") && ${surface.part("l15", ".txt")}?.textContent !== "/"`);
+
+      // The keyboard of a phone takes the lower part of what is in sight, not of the page.
+      await bring(hers.handle("l14"));
+      await browser.evaluate(`Object.defineProperty(visualViewport, "height", { value: ${String(Math.max(200, y + 30))}, configurable: true })`);
+      await hers.key("l14", "Enter");
+      await seen(".menu", ".at", (await hers.items()).length);
+      assert.deepEqual(surface.errors(), []);
+    } finally {
+      await surface.close();
+    }
+  });
+}
+
 void it("a line made a divider is duplicated as one before the document has answered", { skip }, async () => {
   const surface = await openSurface([line("one", "Pack bags"), line("rule", "")]);
   try {
