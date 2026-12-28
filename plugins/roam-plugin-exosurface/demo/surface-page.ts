@@ -220,7 +220,7 @@ export async function openSurface(blocks: readonly Insert[], viewport: Viewport 
       },
       /**
        * Pi Roam stops and starts again under the open page; `meanwhile` happens before the page finds it.
-       * A test server comes back at another port, so the old one leads there.
+       * A test server comes back at another port, so the old one leads there, for the pages that are open.
        */
       restarted: async (meanwhile?: () => Promise<void>) => {
         running = await running.restart(context);
@@ -229,13 +229,19 @@ export async function openSurface(blocks: readonly Insert[], viewport: Viewport 
         const [was, now] = [new URL(page.origin).host, `127.0.0.1:${String(running.port)}`];
         door = createServer((from) => {
           const to = connect(running.port, "127.0.0.1");
-          let live = false;
-          // Pi Roam answers only what is addressed to its own port, and names that one in its security policy: a page opened anew
-          // at the old one would run none of its scripts. Both ports have five digits.
-          from.on("data", (part) => { live ||= /^upgrade: websocket/im.test(part.toString("latin1")); to.write(part.toString("latin1").replaceAll(was, now), "latin1"); }).on("close", () => { to.destroy(); }).on("error", () => { to.destroy(); });
-          to.on("data", (part) => { from.write(live ? part : part.toString("latin1").replaceAll(now, was), "latin1"); }).on("end", () => { from.end(); }).on("error", () => { from.destroy(); });
+          // Pi Roam answers only what is addressed to its own port.
+          from.on("data", (part) => { to.write(part.toString("latin1").replaceAll(was, now), "latin1"); }).on("close", () => { to.destroy(); }).on("error", () => { to.destroy(); });
+          to.on("error", () => { from.destroy(); }).pipe(from);
         });
         await once(door.listen(Number(new URL(page.origin).port), "127.0.0.1"), "listening");
+      },
+      /** The same person opens the surface anew, at the address Pi Roam has now: its security policy lets a page run scripts from no other. */
+      openedAnew: async () => {
+        const fresh = await signedIn(running, page.as);
+        others.push(fresh);
+        await fresh.open(`http://127.0.0.1:${String(running.port)}${address}`);
+        await upToDate(fresh);
+        return handsOn(fresh);
       },
       words: () => browser.evaluate<string>(WORDS),
       errors: () => [...browser.errors, ...others.flatMap(({ errors }) => errors), ...server.errors.slice(before)],

@@ -18,9 +18,9 @@ export async function typing(): Promise<void> {
     console.log(`both pages show: "${both}"; the cursors: ${await surface.caret()} and ${await bob.caret()}`);
     await surface.saved((blocks) => { assert.equal(blocks.get("b1")?.words[""], both); });
     await surface.restarted();
-    await surface.page.browser.reload();
-    await surface.says("b1", both);
-    console.log(`after a restart of Pi Roam the page shows: "${(await surface.lines())[0]?.words ?? ""}"`);
+    const anew = await surface.openedAnew();
+    await anew.says("b1", both);
+    console.log(`after a restart of Pi Roam the page shows: "${(await anew.lines())[0]?.words ?? ""}"`);
   } finally {
     await surface.close();
   }
