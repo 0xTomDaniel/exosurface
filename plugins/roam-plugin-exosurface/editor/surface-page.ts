@@ -54,7 +54,7 @@ const named = (words: string): string => (/^ *$/.test(words) ? `${words} ` : wor
 const unnamed = (words: unknown): string => text(words).replace(/^( *) $/, "$1");
 
 /** A field's value as a table shows it. */
-function shown(value: FieldValue | undefined): string {
+export function shown(value: FieldValue | undefined): string {
   if (value === undefined) return "";
   if ("words" in value) return value.words;
   if ("time" in value) return value.time;
