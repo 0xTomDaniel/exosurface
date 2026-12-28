@@ -6,6 +6,7 @@ import { it } from "node:test";
 import { setTimeout as sleep } from "node:timers/promises";
 import { openEstimate } from "../demo/estimate.ts";
 import { limited } from "../demo/limits.ts";
+import { ExoApp } from "../home/contract.ts";
 
 const skip = process.env["CHROMIUM_BIN"] ? false : "no headless Chromium here (CHROMIUM_BIN)";
 
@@ -27,16 +28,21 @@ void it("a tab that is alone keeps the surface through reloads on top of each ot
     await step("a reload", () => browser.reload());
     await has("eight reloads");
 
-    await step("another page", () => browser.open(`${origin}/`));
+    const here = await browser.evaluate<string>("location.pathname");
+    // At "/" Pi Roam draws its first app: its own, at that address, or Exo where that is left out (lean-server.ts), which leads on to
+    // the person's Home, another surface. A Back sent before the page has arrived there can be lost.
+    const hasArrived = `location.pathname !== ${JSON.stringify(here)} && document.readyState === "complete" && (document.querySelector("[data-exo-surface]") !== null || ![null, ${JSON.stringify(ExoApp)}].includes(new URLSearchParams(location.search).get("app")))`;
+    await step("another page", async () => {
+      await browser.open(`${origin}/`);
+      await browser.wait(hasArrived);
+    });
     await step("Back", () => browser.back());
     await has("Back");
     await step("Forward", () => browser.forward());
-    // Chromium can lose a Back sent while the page Forward goes to is still arriving.
-    await step("the page Forward goes to", () => browser.wait(`location.pathname === "/" && document.readyState !== "loading"`));
+    await step("the page Forward goes to", () => browser.wait(hasArrived));
     await step("Back", () => browser.back());
     await has("Forward and Back");
 
-    const here = await browser.evaluate<string>("location.pathname");
     await browser.evaluate("window.sameDocument = true");
     await step("a link of Pi Roam's to another screen", async () => {
       const link = `[...document.querySelectorAll('a[href^="/"]')].find((one) => one.checkVisibility() && new URL(one.href).pathname !== location.pathname)`;
