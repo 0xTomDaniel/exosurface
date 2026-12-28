@@ -231,7 +231,7 @@ export function serveActs(host: ServerHost): Pick<Surfaces<unknown>, "forget"> {
           if (!now.ok) return { ok: false, again: false, say: `${now.reason} Exo was not asked.` };
           if (now.revision < at) return { ok: false, again: false, say: "The surface does not have this change. Exo was not asked." };
           if (isLook && changesOf(now.blocks).refs.length === 0) return null;
-          const told = changesOf(now.blocks, now.back, by.person);
+          const told = changesOf(now.blocks, now.back, by.person, now.overruled);
           if (told.changes.length === 0 && "ask" in asks) return keep({ page, ...by }, asks, now.revision, ctx);
           // An edit is about the first block it names, or the whole surface when that one is gone.
           const [first = null] = now.blocks.flatMap(({ ref, now }) => (ref === finished[0] && now !== null ? [ref] : []));

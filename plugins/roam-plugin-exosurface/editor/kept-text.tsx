@@ -226,7 +226,8 @@ class Typing {
     // when it no longer knows its client. Neither is in the text any more.
     if (this.#refused) this.#letters.offer(this.#key, sitting.acts.filter(gone), "refused");
     this.#refused = false;
-    const { batches } = sitting;
+    // Read after the offer, which makes each of them anew: `looked` finds them as they are now.
+    const batches = this.#letters.sitting(this.#key)?.batches ?? [];
     if (session.pending) {
       // What Pi Roam has and the text shows is done. What it does not show may be on its way still.
       const seen = batches.filter((batch) => this.#letters.has(batch) && !sentActs(batch).some((act) => "text" in act && session.committedRangeOf(anchorOf(act.id, act.id)).kind === "lost"));

@@ -25,6 +25,13 @@ export const table = (ref: Ref, last: Record<FieldId, FieldValue> = { cost: { wo
   insert(`${ref}-3`, item(last), { "": "Food", "cell:who": "Bob" }, ref),
 ];
 
+const COLUMNS = ["Who books it", "Where it starts", "Reservation", "Conditions"];
+/** A table wider than a phone, with three rows. */
+export const wideTable = (ref: Ref): Insert[] => [
+  insert(ref, { type: "items", text: true, value: { show: "table", fields: COLUMNS.map((_, n) => ({ id: `c${String(n)}`, holds: "words" })) } }, { "": "Bookings", names: "What", ...Object.fromEntries(COLUMNS.map((name, n) => [`field:c${String(n)}`, name])) }),
+  ...["Accommodation", "Transportation", "Entertainment"].map((name, at) => rowOf(ref, `${ref}-${String(at + 1)}`, name, {}, Object.fromEntries(COLUMNS.map((_, n) => [`cell:c${String(n)}`, "Unconfirmed"])))),
+];
+
 /** One of every kind, in reading order. `by` starts every ref, so that two callers can each make their own. */
 export const everyKind = (by: string): Insert[] => [
   insert(`${by}-heading`, { type: "text", text: true, value: { as: "heading", level: 1 } }, { "": "Our trip" }),

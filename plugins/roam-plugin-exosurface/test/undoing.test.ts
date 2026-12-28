@@ -7,7 +7,7 @@ import { inNextRound, KEEP } from "./keeping-hands.ts";
 import { handleOn } from "./moving-hands.ts";
 import { oneServer } from "./one-server.ts";
 import { pageClock } from "./page-clock.ts";
-import { undoingOn } from "./undoing-hands.ts";
+import { META, undoingOn } from "./undoing-hands.ts";
 import { hold, line, same, saved, seen, skip, until } from "./writing-live.ts";
 
 const openSurface = await oneServer();
@@ -306,6 +306,20 @@ const goAway = async ({ ann }: Awaited<ReturnType<typeof two>>) => {
   await ann.putCaret("last");
   for (const ref of ["one", "two"]) await ann.browser.wait(`document.querySelector('.b[data-id="${ref}"] .txt')?.contentEditable === "false"`);
 };
+void it("a far line pressed and left before its text opens takes no letters any more, with nobody changing anything", { skip }, async (t) => {
+  const { ann, noErrors } = await two(t, LONG);
+  const far = `document.querySelector('.b[data-id="n60"] .txt')`;
+  await ann.putCaret("one");
+  await holdBack(ann.browser);
+  await ann.browser.evaluate(`${far}.scrollIntoView({ block: "center" }); ${far}.dispatchEvent(new MouseEvent("mousedown", { bubbles: true }))`);
+  await ann.browser.wait(`${far}.contentEditable === "plaintext-only"`);
+  // The page's own observer is older, so it has heard by then that the line is near. Else both scrolls may fall in one frame, and nothing left.
+  await ann.browser.evaluate(`new Promise((done) => { new IntersectionObserver((seen, own) => { if (!seen.at(-1).isIntersecting) return; own.disconnect(); done(); }).observe(${far}); })`);
+  await ann.browser.evaluate(`document.querySelector('.b[data-id="one"]').scrollIntoView()`);
+  await until("the line is closed", () => ann.browser.evaluate<boolean>(`${far}.contentEditable === "false"`));
+  await letGo(ann.browser);
+  noErrors();
+});
 const wordsIn = async ({ ann }: Awaited<ReturnType<typeof two>>, ...refs: string[]) => {
   const { blocks } = await ann.exo.read();
   return refs.map((ref) => blocks.find((block) => block.ref === ref)?.words[""]).join(", ");
@@ -483,14 +497,14 @@ void it("words and a time in a step's cells go back and forward again, and anoth
   noErrors();
 });
 
-void it("alone, words, a line and words are taken back and done again all the way, to the letter", { skip }, async (t) => {
-  const { ann, both, undo, redo, noErrors } = await two(t, [line("one", "Now ")]);
+void it("alone, words, a line and words are taken back and done again all the way, to the letter, by Ctrl+Z and by a Mac's Cmd+Z", { skip }, async (t) => {
+  const { ann, both, noErrors } = await two(t, [line("one", "Now ")]);
   await ann.putCaret("one");
   await ann.typeEach("milk");
   await ann.press("Enter");
   await ann.typeEach("eggs");
   await both("written", ["Now milk", "eggs"]);
-  for (let round = 0; round < 2; round++) {
+  for (const { undo, redo } of [undoingOn(ann.browser), undoingOn(ann.browser, META)]) {
     for (let times = 0; times < 3; times++) await undo();
     await both("all back", ["Now "]);
     for (let times = 0; times < 3; times++) await redo();

@@ -11,7 +11,7 @@
 // Only a turn that a person's act on the surface started (dispatch.ts) is judged: a session's own chat, its coding work and
 // its subagents end in words as they should.
 import { type Context, isChordError, type JsonValue, reportError, type SessionId, sleep } from "@earendil-works/pi-roam/v1";
-import { drawnInput } from "@earendil-works/pi-roam/v1/harness";
+import { drawnInput, inputAuthor } from "@earendil-works/pi-roam/v1/harness";
 import {
   type AssistantMessage,
   chord,
@@ -146,9 +146,9 @@ export function endingExtension(session: () => SessionId, seal: ReturnType<typeo
 const howOf = (reason: string): Over["how"] => (reason === "aborted" || reason === "reset" ? "stopped" : "broke");
 /**
  * Tells how the last turn ended if it was stopped or broke, from what Pi Roam keeps of it until another begins: the worker
- * that saw the end may be gone with it untold, as when the server closed. Told again it changes nothing. Answers whether nothing is left to tell.
+ * that saw the end may be gone with it untold, as when the server closed. Told again it changes nothing. `kept`: nothing is left to tell.
  */
-export async function tellBroken(session: SessionId, conversation: Conversation, context: ActsCtx): Promise<boolean> {
+export async function tellBroken(session: SessionId, conversation: Conversation, context: ActsCtx): Promise<{ kept: boolean; broke: boolean }> {
   const last = await conversation.commit(async (tx) => {
     const { run, runFailure } = await tx.doc(LiveDoc, conversation.id);
     if (run !== undefined || runFailure?.first === undefined) return undefined;
@@ -157,8 +157,24 @@ export async function tellBroken(session: SessionId, conversation: Conversation,
     const entries: HookApi["entries"] = (range, limit, next) => tx.scanEntries({ ...range, conversationId: conversation.id }, limit, next);
     return { round, how: howOf(reason), causes: await causesIn({ entries }, round, undefined, context) };
   }, context);
-  return last === undefined || last.causes.length === 0 || (await (await actsOf(session, context)).over(last, context)).kept;
+  const kept = last === undefined || last.causes.length === 0 || (await (await actsOf(session, context)).over(last, context)).kept;
+  return { kept, broke: last?.how === "broke" };
 }
+
+/** The acts that the turn under way answers: none without one, or when it has an input that is not the plugin's. A turn that was not taken up again yet stays so. */
+export const underWay = (durable: Pick<Conversation, "commit">, conversationId: ConversationId, context: Context): Promise<CauseId[]> =>
+  durable.commit(async (tx) => {
+    const { run } = await tx.doc(LiveDoc, conversationId);
+    if (run?.first === undefined) return [];
+    const range = { conversationId, minEntryId: run.first, order: "ascending" } as const;
+    const causes: CauseId[] = [];
+    for await (const entry of entriesOf((next) => tx.scanEntries(range, 100, next))) {
+      const [cause, author] = [causeOf(entry), inputAuthor(entry)];
+      if (cause !== undefined) causes.push(cause);
+      else if (author !== undefined && !(author.kind === "plugin" && author.plugin === surfacesPlugin.name)) return [];
+    }
+    return causes;
+  }, context);
 
 /**
  * Has the version of a round made once Pi Roam has the round over, however it ended. Pi Roam tells a hook of a turn that was

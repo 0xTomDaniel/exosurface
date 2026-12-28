@@ -8,6 +8,7 @@ import {
   map,
   method,
   nullable,
+  num,
   obj,
   oneOf,
   opt,
@@ -109,8 +110,11 @@ const Responses = union([obj({ ok: lit(true), revision: int({ min: 0 }), respons
 const Edit = union([
   /** Exact words, once in the text now; empty `old` gives a text without words its first ones, its only edit in the operation. */
   obj({ do: lit("text"), ref: str(), slot: opt(str()), old: str(), new: str() }),
-  /** No `value` takes the field away. `words` are the first ones of texts this adds to the block, or to a row (`ref`) of its items. */
-  obj({ do: lit("value"), ref: str(), field: str(), value: opt(unknown()), words: opt(arr(obj({ ref: opt(str()), slot: str(), text: str() }))) }),
+  /**
+   * No `value` takes the field away. `words` are the first ones of texts this adds to the block, or to a row (`ref`) of its items.
+   * `seen`: the revision a person began to write the value on, before the operation's own; no page keeps it on the device.
+   */
+  obj({ do: lit("value"), ref: str(), field: str(), value: opt(unknown()), seen: opt(int({ min: 0 })), words: opt(arr(obj({ ref: opt(str()), slot: str(), text: str() }))) }),
   /**
    * Turns a line, any text or input, into another, or a plain one without words into a divider; its ref, place, Keep,
    * priority and main words stay. `words` are the first ones of the texts the new kind adds.
@@ -144,6 +148,10 @@ const Edit = union([
   /** `with`: the blocks beside it that are kept as one group with it. Null on any block of a group ends all of it. */
   obj({ do: lit("keep"), ref: str(), keep: nullable(oneOf("words", "value")), with: opt(arr(str(), { min: 1 })) }),
 ]);
+/** A time, an amount with its unit, or the words in the place of one: a `FieldValue` (editor/blocks.ts) but a state. */
+const Said = union([obj({ time: str() }), obj({ number: num(), unit: str(), as: opt(str()) }), obj({ words: str() })]);
+/** Exo's value beside a person's, which stands. `field`: "value", or a cell of a step or a row, `cell:<field>`. `at`: the revision it was ruled on. */
+export const Suggested = obj({ ref: str(), field: str(), value: Said, at: int({ min: 0 }) });
 const Refusal = obj({
   ok: lit(false),
   code: oneOf("kept", "gone", "place", "moved", "invalid", "changed", "busy", "unreadable", "denied", "elsewhere"),
@@ -176,6 +184,8 @@ export const SurfaceDocument = surfacesPlugin.remote("surface-document", {
       problem: nullable(str()),
       /** Whether the caller may edit now; null while Pi Roam does not say. */
       mayEdit: nullable(bool()),
+      /** Exo's values that stand beside a person's, one a value at most. In no save: a restart of the server ends them. */
+      suggestions: arr(Suggested),
     }),
   },
   methods: {
@@ -188,6 +198,8 @@ export const SurfaceDocument = surfacesPlugin.remote("surface-document", {
       obj({ id: str({ min: 1 }), seen: int({ min: 0 }), round: opt(int({ min: 0 })), cause: opt(str()), page: opt(Page), edits: arr(Edit, { min: 1 }) }),
       union([obj(Taken), Refusal]),
     ),
+    /** Lets Exo's suggestion go, for everybody, when `value` is still the one that stands there. It changes nothing on the surface. `page` as in `operate`. */
+    letGo: method(obj({ ref: str(), field: str(), value: Said, page: opt(Page) }), union([obj({ ok: lit(true) }), Refusal])),
     /** Records the finished change as one immutable version, or names the one its author has at this revision; null only for one sent again from before every block had its form in a version. `page` as in `operate`. */
     finish: method(obj({ id: str({ min: 1 }), page: opt(Page) }), union([obj({ ...Taken, version: nullable(str()) }), Refusal])),
     /**

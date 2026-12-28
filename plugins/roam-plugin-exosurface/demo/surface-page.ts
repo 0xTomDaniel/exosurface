@@ -3,11 +3,12 @@
 import { once } from "node:events";
 import { connect, createServer, type Server } from "node:net";
 import { BACKGROUND_CONTEXT as context } from "@earendil-works/pi-roam/v1";
-import { type Browser, DESKTOP, openPage, owner, type PagePerson, targetPath, type TestServer, thingsStore, type Viewport } from "@earendil-works/pi-roam/v1/testing";
+import { type Browser, DESKTOP, owner, type PagePerson, targetPath, type TestServer, thingsStore, type Viewport } from "@earendil-works/pi-roam/v1/testing";
 import { SurfaceView } from "../contract.ts";
 import type { BlockBody } from "../editor/blocks.ts";
 import { insert, type Insert } from "../test/every-kind.ts";
 import { signedIn } from "../test/browsers.ts";
+import { pageOf } from "../test/lean-server.ts";
 import { clientOf, exoOf, newSurface, personAt } from "../test/support.ts";
 import { PLUGIN_FOLDER } from "./plugin-folder.ts";
 
@@ -157,7 +158,7 @@ async function pageOn(server: TestServer, viewport: Viewport) {
 
 /** Starts it all, with `blocks` on a new surface; on a server that runs already where `on` is one and no folder of plugins. */
 export async function openSurface(blocks: readonly Insert[], viewport: Viewport = DESKTOP, on: string | TestServer = PLUGIN_FOLDER) {
-  const page = typeof on === "string" ? await openPage({ plugins: [on], as: owner, viewport }, context) : await pageOn(on, viewport);
+  const page = typeof on === "string" ? await pageOf({ plugins: [on], as: owner, viewport }) : await pageOn(on, viewport);
   const before = page.server.errors.length;
   try {
     const { browser, server } = page;

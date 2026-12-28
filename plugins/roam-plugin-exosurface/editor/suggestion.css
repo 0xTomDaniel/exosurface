@@ -1,0 +1,26 @@
+/* Exo's value beside a person's (suggestion.ts), in the colors of button.css: under the line, and in a table under the value alone. */
+@scope (.exo-editor){
+.sug{display:flex;flex-wrap:wrap;align-items:center;gap:2px 6px;min-height:28px;padding:0 0 4px;font-size:13px;font-weight:400;line-height:1.4;color:var(--pi);font-variant-numeric:tabular-nums;cursor:auto}
+.sug b{font-weight:600}
+.sug .acts{display:flex;gap:4px;align-items:center}
+.sug button{line-height:18px;padding:1px 8px;font-size:12px}
+.sug .x{width:24px;height:24px;padding:0;border:0;background:none;color:var(--dim);font-size:16px;line-height:1}
+/* No text of the page, as the marks' button. */
+.sug .x::before{content:"×"}
+/* While the person is in the value there is nothing to press by mistake. */
+.b:has(:is(.when,.val):focus)>.sug .acts,td:has(>:is(.when,.val):focus)>.sug .acts{display:none}
+.b[data-type=time]>.sug{padding-left:60px}
+.b:is([data-type=amount],[data-type=bar])>.sug{justify-content:flex-end}
+.b[data-type=step]>.sug{grid-column:3}
+.b[data-type=slider]:has(>.sug){flex-wrap:wrap}
+.b[data-type=slider]>.sug{flex:0 0 100%;order:2}
+/* As wide as its column is without it. */
+td>.sug{contain:inline-size}
+@media (max-width:640px){
+.sug{min-height:36px}
+.sug button{line-height:26px;padding:1px 14px;font-size:13px}
+.sug .x{width:32px;height:30px}
+td>.sug .acts{flex-wrap:wrap}
+td>.sug button{padding:1px 8px}
+}
+}

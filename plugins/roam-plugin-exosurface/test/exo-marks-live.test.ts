@@ -47,7 +47,7 @@ async function told(surface: Surface, round: Round | null, { mayEdit = true, kee
     ({ ref, type, value, words, parent, slots: Object.keys(words), priority: null, keep: keeps.includes(ref) ? { what: "words", by } : null, author: by, changedBy: by, at: revision, changedBefore: null, moves: [], typed: revision, other: revision }));
   const refs = Object.keys(surface);
   await browser.evaluate(`window.now = ${JSON.stringify({ revision, order: refs, gone: [], blocks })}; marks.allow(${String(mayEdit)}); marks.tell(${JSON.stringify(round)});
-    page.follow(${JSON.stringify({ revision, other: revision, recent: [], since: 0, problem: null, mayEdit })});`);
+    page.follow(${JSON.stringify({ revision, other: revision, recent: [], since: 0, problem: null, mayEdit, suggestions: [] })});`);
   await browser.wait(`${SHOWN}.filter((one) => one.startsWith("[") && !one.startsWith("[-")).map((one) => one.slice(1, one.indexOf("]"))).join() === ${JSON.stringify(refs.filter((ref) => surface[ref]?.type !== "group" || surface[ref].value["as"] === "card").join())}`);
 }
 /** Each line as a person sees it: "[ref] words", with "*" where it has the edge of a mark, what is said under it and its buttons; and what stands between the lines. */

@@ -264,7 +264,8 @@ export function dispatchesOf(self: RowStore) {
         const isBehind = await self.tx((tx) => isBehindBroken(tx, row), ctx);
         const over = await self.tx((tx) => overBefore(tx, row), ctx);
         const asked = over.length === 0 ? row : { ...row, text: withData(row.text, "surface-over", { acts: over, say: OVER }) };
-        const passed = await unlessDying(runtime.value, session, (own, wakes) => passOn(runtime.value, asked, isBehind, wakes, own), ctx);
+        const areOver = async (causes: readonly CauseId[]) => (await self.tx((tx) => openOf(tx, session, causes), ctx)).length === 0;
+        const passed = await unlessDying(runtime.value, session, (own, wakes) => passOn(runtime.value, asked, isBehind ? areOver : undefined, wakes, own), ctx);
         if (passed.dropped === undefined) await firstWords(row, ctx);
         await self.tx(async (tx) => {
           tx.update(rows, { session, cause: row.cause }, { waiting: false, ...passed });
@@ -422,28 +423,24 @@ const FOR_GOOD: ReadonlySet<string> = new Set(["invalid", "forbidden", "too_larg
 /** How often an input may break the session's own code before the acts behind it go on without it. */
 const BREAKS = 5;
 
-/** Has Pi Roam accept the row, however often a reply is lost or the session cannot be reached, or says why it never will. */
+/** Has Pi Roam accept the row, however often a reply is lost or the session cannot be reached, or says why it never will. `areOver`: given behind a turn that broke. */
 async function passOn(
-  runtime: Pick<ServerRuntime, "host" | "runner">,
+  runtime: Pick<ServerRuntime, "host">,
   row: Dispatch,
-  isBehindBroken: boolean,
+  areOver: ((causes: readonly CauseId[]) => Promise<boolean>) | undefined,
   wakes: () => void,
   ctx: Context,
 ): Promise<Pick<Dispatch, "acceptedAt" | "dropped">> {
   let breaks = 0;
-  let isLeft = isBehindBroken ? undefined : false;
   for (let wait = 1_000; ; wait = Math.min(wait * 2, LONGEST_WAIT)) {
     try {
       // While Pi Roam does not say, the act waits: only a real no drops it.
       const given = await runtime.host.root(async (root) =>
         until((await root.get(Right, { session: row.session, person: row.person })).given, (access) => access !== "no answer", root), ctx);
       if (given === "no") return { dropped: "noAccess" };
-      // Before the worker is woken for this act, and kept until the stop went through: with a worker that lived already, what is under way is someone's.
-      isLeft ??= (await runtime.runner(ctx))?.state()[row.session]?.status !== "running";
       wakes(); // Not before: nobody without the right starts a worker.
-      if (isLeft) await stopLeft(runtime, row.session, ctx);
-      isLeft = false; // Once: from here on the turn under way may be this act's own.
-      // Wakes the session's worker as the stop does, so it stays behind the look at the runner, and behind `wakes`, which counts its deaths.
+      if (areOver) await stopLeft(runtime, row.session, areOver, ctx);
+      // Wakes the session's worker as the stop does, so it stays behind `wakes`, which counts its deaths.
       if (row.repeats !== undefined) await takeBack(runtime, row.session, { cause: row.cause, acts: [...row.repeats] }, ctx);
       await start(runtime, row, ctx);
       return { acceptedAt: epochNow() };
@@ -482,9 +479,16 @@ async function start(
   }, context);
 }
 
-/** Stops the turn a dead worker left, before Pi Roam goes on with it. */
-async function stopLeft({ host }: Pick<ServerRuntime, "host">, session: SessionId, ctx: Context): Promise<void> {
-  await host.root(async (root) => { await (await root.get(SessionControl, { session })).stop({}, root); }, ctx);
+/**
+ * Stops the turn a dead worker left, before Pi Roam goes on with it: one that answers only acts told as over. Asked anew at
+ * each try, since another may be under way by then: this act's own, or one that a person started, which may hold such acts too.
+ */
+async function stopLeft({ host }: Pick<ServerRuntime, "host">, session: SessionId, areOver: (causes: readonly CauseId[]) => Promise<boolean>, ctx: Context): Promise<void> {
+  await host.root(async (root) => {
+    const control = await root.get(SessionControl, { session });
+    const { causes } = await (await root.get(ExoConversation, { session })).underWay({}, root);
+    if (causes.length > 0 && (await areOver(causes))) await control.stop({}, root);
+  }, ctx);
 }
 
 /** How often one turn's worker is started again. The last start stops the turn. */
@@ -492,7 +496,7 @@ const STARTS = 3;
 /** How often the deaths counted so far are looked at. It decides how soon they tell, not how many are seen (`deathsOf`). */
 const LOOK_EVERY = 250;
 const ASK_EVERY = 1_000;
-/** Pi Roam starts the acts behind a stopped turn only with another input. */
+/** Pi Roam starts the acts behind a turn that was stopped or broke only with another input. */
 const GO_ON = "The turn before this one broke and is over. Answer only what is new here.";
 
 /**
@@ -565,7 +569,7 @@ interface Acts {
  * goes on; one that nobody holds stays dead, its turn "working" for good. A worker that dies at every start is not tried for
  * ever: its turn's acts are told as failed, the last start stops the turn, and Exo goes on with the acts behind it. When that
  * start dies too, the session is let go: the acts behind are told as failed as well, though Pi Roam still has them. An act
- * kept after that tells Exo that they are over, and stops the turn first unless a worker runs by then (`stopLeft`). One that
+ * kept after that tells Exo that they are over, and stops the turn first unless someone's own words are in it (`stopLeft`). One that
  * was on its way already may do neither: it waits behind the old turn if that is taken up again, and only a change that names
  * an act that is over is refused (`stillOn`), not one Exo makes for it under another act's name.
  * A session that is archived or deleted is let go at once: taken back, its turn goes on once a page opens the surface (`goOn`).
@@ -584,15 +588,22 @@ function watch(runtime: Pick<ServerRuntime, "host" | "runner">, session: Session
     let died = 0;
     let diedAt: CauseId | undefined;
     let atRest: EpochMs | undefined;
+    let wentOn: CauseId | undefined;
+    /** Has Exo go on with the acts it has not begun, once for each that is first; answers whether it asked. */
+    const goOn = async (to: Awaited<ReturnType<typeof hold>>): Promise<boolean> => {
+      const next = await acts.next();
+      if (next === undefined || next === wentOn) return false; // Asked twice for one, Pi Roam starts nothing.
+      const author = { kind: "plugin", plugin: surfacesPlugin.name, name: "Exosurface" } as const;
+      await to.send({ text: GO_ON, author, requestId: `go on: ${next}`, whenBusy: "followUp" }, root);
+      wentOn = next;
+      return true;
+    };
     const ask = async () => {
       const looked = epochNow();
       control ??= await hold();
       if (died === STARTS) {
         await control.stop({}, root); // Answered once nothing is under way.
-        const next = await acts.next();
-        if (next !== undefined) {
-          const author = { kind: "plugin", plugin: surfacesPlugin.name, name: "Exosurface" } as const;
-          await control.send({ text: GO_ON, author, requestId: `go on: ${next}`, whenBusy: "followUp" }, root);
+        if (await goOn(control)) {
           died = 0;
           return;
         }
@@ -605,9 +616,10 @@ function watch(runtime: Pick<ServerRuntime, "host" | "runner">, session: Session
         const told = await conversation.tellBroken({}, root).catch((error: unknown) => {
           if (!isChordError(error) || !FOR_GOOD.has(error.code)) throw error;
           reportError("exosurface: the end of a turn was not told", error, root);
-          return { kept: true };
+          return { kept: true, broke: false };
         });
-        if (!told.kept) {
+        // A turn that a person stopped keeps what waits behind it until somebody asks for more.
+        if (!told.kept || (told.broke && (await goOn(control)))) {
           await sleep(ASK_EVERY, root);
           return;
         }

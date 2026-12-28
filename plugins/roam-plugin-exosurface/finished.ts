@@ -7,12 +7,12 @@ import type { ChangedState } from "../roam-page-code/built/live-before.js";
 import { withData } from "./dispatch.ts";
 import { surfacesPlugin } from "./plugin.ts";
 import type { ServerTx } from "./server-host.ts";
-import type { RowsSelf, Since, TakenBack } from "./surface-store.ts";
+import type { NotTaken, RowsSelf, Since, TakenBack } from "./surface-store.ts";
 
 /** One row per block Exo knows: the revision of its own last change of it, or of the last act that told it, whichever is later. And one under `BACK`. */
 const Known = surfacesPlugin.table("known", { version: 1, columns: { session: SessionId, ref: str(), revision: int() }, key: ["session", "ref"] });
 
-/** In place of a block's ref, which is never empty: up to which revision Exo was told what people took back of its own. */
+/** In place of a block's ref, which is never empty: up to which revision Exo was told what people took back of its own, or wrote over it unseen. */
 const BACK = "";
 
 /** The rows, for the store that keeps the surface. */
@@ -26,9 +26,9 @@ export function knownOf(self: Pick<RowsSelf, "table">) {
     know: (tx: ServerTx, session: SessionId, refs: readonly string[], revision: number): void => {
       for (const ref of new Set(refs)) tx.put(rows, { session, ref, revision });
     },
-    /** After which revision what people took back is told; 0: Exo was told of none yet. Not after what it changed itself since: that told it of none. */
+    /** After which revision what people took back, or wrote over unseen, is told; 0: Exo was told of none yet. Not after what it changed itself since: that told it of none. */
     backAfter: async (tx: ServerTx, session: SessionId): Promise<number> => (await tx.get(rows, { session, ref: BACK }))?.revision ?? 0,
-    /** Exo was told all that was taken back up to `revision`. */
+    /** Exo was told all that was taken back, or lost, up to `revision`. */
     toldBack: async (tx: ServerTx, session: SessionId, revision: number): Promise<void> => {
       const told = await tx.get(rows, { session, ref: BACK });
       tx.put(rows, { session, ref: BACK, revision: Math.max(revision, told?.revision ?? 0) });
@@ -53,6 +53,8 @@ interface Change {
   /** Of what was taken back: the act Exo had done it for, and who took it back when it is not the one whose act tells it. */
   readonly act?: string;
   readonly by?: string;
+  /** Of a value of its own that a person's took the place of: all there is to say. */
+  readonly say?: string;
   /** Only what is not as it was. */
   readonly before?: Told;
   /** All its words, and of the rest what is not as it was. */
@@ -105,11 +107,17 @@ function backOf({ by, cause, blocks }: TakenBack, teller: string): readonly Chan
   return [{ ...(its.length === 1 ? one : { number: refs.length, refs }), how: "taken back", ...whose }];
 }
 
+/** What Exo is told of a value it set while a person was writing theirs. */
+function notTaken({ ref, words, exos, now, beside }: NotTaken): Change {
+  const stands = now === null ? "a person left it empty" : `the person's ${now} stands`;
+  return { ref, how: "not taken", say: `Your ${exos} for ${words === "" ? `the block ${ref}` : words} was not taken: ${stands}. ${beside ? "Yours stands beside it as a suggestion; do" : "Do"} not set it again unless a person asks for it.` };
+}
+
 /**
  * The changes among `blocks` that Exo does not know, in their order, then those removed: several of them are one; and last
- * what was taken `back` of its own, told by an act of the person `teller`. `refs` are only those of `blocks`.
+ * what was taken `back` of its own, told by an act of the person `teller`, and its values that were `overruled`. `refs` are only those of `blocks`.
  */
-export function changesOf(blocks: readonly ChangedState[], back: readonly TakenBack[] = [], teller = ""): { readonly refs: readonly string[]; readonly changes: readonly Change[] } {
+export function changesOf(blocks: readonly ChangedState[], back: readonly TakenBack[] = [], teller = "", overruled: readonly NotTaken[] = []): { readonly refs: readonly string[]; readonly changes: readonly Change[] } {
   const all = blocks.flatMap((block) => {
     const change = changeOf(block);
     return change === undefined ? [] : [{ ref: block.ref, change, gone: block.now === null }];
@@ -117,7 +125,7 @@ export function changesOf(blocks: readonly ChangedState[], back: readonly TakenB
   const gone = all.filter(({ gone }) => gone);
   const together: Change[] = gone.length > 1 ? [{ how: "removed", number: gone.length, refs: gone.map(({ ref }) => ref) }] : gone.map(({ change }) => change);
   let left = WHOLE;
-  const changes = [...all.filter(({ gone }) => !gone).map(({ change }) => change), ...together, ...back.flatMap((one) => backOf(one, teller))].map((change) => {
+  const changes = [...all.filter(({ gone }) => !gone).map(({ change }) => change), ...together, ...back.flatMap((one) => backOf(one, teller)), ...overruled.map(notTaken)].map((change) => {
     left -= JSON.stringify(change).length;
     if (left >= 0) return change;
     return Object.fromEntries(Object.entries(change).filter(([part]) => part !== "before" && part !== "now")) as unknown as Change;
