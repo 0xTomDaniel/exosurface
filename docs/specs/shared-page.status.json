@@ -634,8 +634,8 @@
     "acceptance-new-page-here": {
       "status": "built",
       "pr": 601,
-      "record": "20261228T060929Z-b88a67c8",
-      "commit": "d68dd37a7970f43e04f86b00446ce414652f8555",
+      "record": "20261228T060000Z-bbf3fd16",
+      "commit": "6df66b296ead5b2bf24983828f1024d749938527",
       "tests": [
         "plugins/roam-plugin-exosurface/test/surface-in-app.test.ts"
       ]
