@@ -161,10 +161,12 @@ async function barGrows(check: (id: string, what: string) => void, pictures: str
     const [bob, cara, dan] = [await surface.another("Bob"), await surface.another("Cara"), await surface.another("Dan")];
     for (const { browser } of [bob, cara, dan]) await browser.size(NARROW);
     await cara.browser.evaluate(`${cara.part("n30", ".txt")}.scrollIntoView({ block: "center" })`);
-    await dan.putCaret("n2");
+    let typedIn = "n2";
+    await dan.putCaret(typedIn);
+    const all = [surface, bob, cara, dan];
     /** Once every page has the button or not, and two pictures later, as the browser moves a page only while it draws: how high the bar is for Bob, how far the two at the top are scrolled and how much of the title lies under the bar, and where the others' lines stand. */
     const seen = async (removed: boolean) => {
-      for (const { browser } of [surface, bob, cara, dan]) {
+      for (const { browser } of all) {
         await keepingOn(browser).barHas("Removed 1", removed);
         await browser.evaluate("new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done)))");
       }
@@ -176,15 +178,15 @@ async function barGrows(check: (id: string, what: string) => void, pictures: str
       })()`);
       const lineOf = (one: Pick<typeof bob, "browser" | "part">, ref: string) => one.browser.evaluate<number>(`Math.round(${one.part(ref, ".txt")}.getBoundingClientRect().top)`);
       const [ann, his] = [await top(surface), await top(bob)];
-      return { bar: his.bar, stands: { ann: ann.stands, bob: his.stands, cara: await lineOf(cara, "n30"), dan: await lineOf(dan, "n2") } };
+      return { bar: his.bar, stands: { ann: ann.stands, bob: his.stands, cara: await lineOf(cara, "n30"), dan: await lineOf(dan, typedIn) } };
     };
     const picture = async (name: string) => {
       for (const [one, width] of [[surface, "1100"], [bob, "390"]] as const) await one.browser.screenshot(join(pictures, `keep-bar-${name}-${width}.png`));
     };
     const before = await seen(false);
     /** To the pixel: the bar's rows are no whole number of them, and a page scrolls by whole ones. */
-    const still = ({ cara: hers, dan: his, ...tops }: typeof before.stands) => {
-      const { cara: line, dan: typed, ...were } = before.stands;
+    const still = ({ cara: hers, dan: his, ...tops }: typeof before.stands, since = before.stands) => {
+      const { cara: line, dan: typed, ...were } = since;
       assert.deepEqual(tops, were);
       assert.ok(Math.abs(hers - line) <= 1 && Math.abs(his - typed) <= 1, `the lines stood at ${String([line, typed])}, now at ${String([hers, his])}`);
     };
@@ -205,6 +207,25 @@ async function barGrows(check: (id: string, what: string) => void, pictures: str
     // Put back takes the person who pressed it to the line.
     still({ ...again.stands, ann: before.stands.ann });
     check("", "Ann puts the line back and the row goes: the three others see the page as it was, nobody's jumped");
+
+    /** The row above what Exo did last, on every page or on none. */
+    const rows = async (there: boolean) => {
+      for (const { browser } of all) await browser.wait(`Boolean(document.querySelector(".sheet .batch")) === ${String(there)}`);
+    };
+    // From here on Dan's page can go up as well as down: at its very top it could not follow a row that goes.
+    typedIn = "n12";
+    await dan.browser.evaluate(`${dan.part(typedIn, ".txt")}.scrollIntoView({ block: "center" })`);
+    await dan.putCaret(typedIn);
+    const { stands: stood } = await seen(false);
+    await rows(true);
+    assert.ok((await surface.exo.actIn(8, { do: "remove", ref: "n38" })).ok);
+    await rows(false);
+    still({ ...(await seen(true)).stands, ann: stood.ann }, stood);
+    check("acceptance-typing-still", "Exo's next round takes the row \"Exo added 41 blocks\" away: for one further down and one in a line their line stands still, and at the top the title stays in sight");
+    assert.ok((await surface.exo.actIn(9, { do: "text", ref: "n0", old: "Line 0", new: "Line zero" }, { do: "text", ref: "n1", old: "Line 1", new: "Line one" })).ok);
+    await rows(true);
+    still({ ...(await seen(true)).stands, ann: stood.ann }, stood);
+    check("acceptance-typing-still", "the round after it brings such a row, and one under each line it changed: the same");
     assert.deepEqual(surface.errors(), []);
   } finally {
     await surface.close();
