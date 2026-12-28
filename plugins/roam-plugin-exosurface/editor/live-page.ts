@@ -7,6 +7,7 @@ import { changedSince } from "../../roam-page-code/built/live-moves.js";
 import type { CommentPlaces } from "./comment-places.ts";
 import type { ExoMarks } from "./exo-marks-drawing.ts";
 import type { Change, Lines } from "./finished-changes.ts";
+import { Folds } from "./folds.ts";
 import { saidOf } from "./looking.ts";
 import { openPlaying } from "./playing.ts";
 import { isAtTop, steady } from "./steady.ts";
@@ -114,6 +115,8 @@ export interface Cleared {
 export interface LivePage {
   /** The surface as the page holds it now. */
   readonly lines: Lines;
+  /** What the person folded on this page. */
+  readonly folds: Folds;
   /** What the server tells now. */
   follow(live: Live): void;
   /** Whether this person may type on this page. */
@@ -398,6 +401,7 @@ export function openLivePage({ box, pressed, diagram, wanted, changed, ask, me, 
       drawField(ref);
     });
     marks.reworded(ref);
+    if (slot === "") folds.reworded(ref);
     // Not for each letter of her own: that would draw the comments anew each time.
     if (slot === "" && lineFor(ref, "") !== document.activeElement) comments.reworded();
   };
@@ -457,6 +461,7 @@ export function openLivePage({ box, pressed, diagram, wanted, changed, ask, me, 
       comments.framed(ref, frame);
       if (drawing.frames.get(ref) === frame) handles.framed(ref, frame);
       marks.framed(ref, frame);
+      folds.framed(ref, frame);
       if (frame.p) followControls(frame.p, { ...writes(ref, "value"), set: (said) => { set(ref, said); }, done: () => { putCaret(ref, Infinity); } });
     },
     field: (ref, place) => {
@@ -473,6 +478,13 @@ export function openLivePage({ box, pressed, diagram, wanted, changed, ask, me, 
       join(ref, "value");
       allow();
     },
+  });
+  const folds = new Folds({
+    box,
+    frames: drawing.frames,
+    words: (ref) => words(ref, ""),
+    here: () => (comments.host.contains(document.activeElement) ? comments.about ?? undefined : box.contains(document.activeElement) ? lineIn() : undefined),
+    redraw: () => { show(); },
   });
   const scroller = scrollerOf(box);
   /** Where a line's words stand, where it shows them itself. */
@@ -581,8 +593,8 @@ export function openLivePage({ box, pressed, diagram, wanted, changed, ask, me, 
     }
     return lines;
   };
-  /** Shows the edits of one act at once and sends them; undefined: they cannot be sent now. `made`: the line that they insert. */
-  const did = (edits: readonly (Edit | ValueEdit)[], made?: EarlyLine): Sent | undefined => {
+  /** Shows the edits of one act at once and sends them; undefined: they cannot be sent now. `made`: the line that they insert. `touches`: the blocks whose folds open before; Keep changes no line. */
+  const did = (edits: readonly (Edit | ValueEdit)[], made?: EarlyLine, touches: readonly Ref[] = refsOf(edits.filter((edit) => edit.do !== "keep"))): Sent | undefined => {
     const sent: SentEdit[] = [];
     for (const edit of edits) {
       const text = edit.do === "split" ? texts.get(keyOf(edit.ref, "")) : undefined;
@@ -593,11 +605,14 @@ export function openLivePage({ box, pressed, diagram, wanted, changed, ask, me, 
     const id = newRef();
     const answer = act(id, sent, copy.revision);
     if (answer === undefined) return undefined;
+    folds.open(touches);
     // The undo of an act is no act more to take back.
     if (edits[0]?.do !== "undo")
       undoing.did({ id, saved: answer, moved: doing?.moved, cleared: doing?.cleared, refs: withHeld([...(doing?.refs ?? []), ...refsOf(edits)]), writes: writtenBy(edits), made: edits.flatMap((edit) => (edit.do === "insert" ? [edit.block.ref] : edit.do === "split" ? [edit.made] : [])) });
     const lines = linesAfter(id, edits, made);
     const done = ahead.add(edits);
+    // And those around where they stand now.
+    folds.lead(touches);
     for (const [ref, one] of lines) {
       if (one === undefined) {
         // What was typed in it is saved by its open text, goes on in the line it is joined to, or went with it.
@@ -694,6 +709,7 @@ export function openLivePage({ box, pressed, diagram, wanted, changed, ask, me, 
       return isThere;
     },
     retype: ({ ref, slot }, change) => {
+      folds.open([ref]);
       const at = byPerson([ref], change);
       redraw(ref, slot);
       const had = slot === "" ? marked.get(ref) : undefined;
@@ -708,7 +724,7 @@ export function openLivePage({ box, pressed, diagram, wanted, changed, ask, me, 
     },
     takeBack: ({ id, refs, moved, cleared }) => {
       const [before, order] = [new Map(refs.map((ref) => [ref, lines.said(ref)])), lines.order()];
-      const sent = did([{ do: "undo", operation: id }]);
+      const sent = did([{ do: "undo", operation: id }], undefined, refs);
       const start = performance.now();
       return sent && {
         id: sent.id,
@@ -719,6 +735,7 @@ export function openLivePage({ box, pressed, diagram, wanted, changed, ask, me, 
           if (closed()) return undefined;
           if (!isHeld) return revision; // It is taken back; what became of the lines is not known here yet.
           changed({ refs, before: { said: (ref) => before.get(ref) ?? null, order: () => order }, after: lines, moved, cleared });
+          folds.open(refs);
           const first = refs.find(takesCursor);
           if (first !== undefined && !isAway()) {
             typeEarly(first);
@@ -767,6 +784,7 @@ export function openLivePage({ box, pressed, diagram, wanted, changed, ask, me, 
     show();
   };
   const putCaret = (ref: Ref, at: number, slot = "") => {
+    folds.open([ref]);
     const line = lineFor(ref, slot);
     if (!line) return;
     line.focus({ preventScroll: true });
@@ -789,7 +807,11 @@ export function openLivePage({ box, pressed, diagram, wanted, changed, ask, me, 
       if (isDone && caret !== undefined) putCaret(caret, at);
     },
   };
-  const several = openSeveral({ box, frames: drawing.frames, blocks: () => shown, mayChange: () => mayType, offered: (chosen) => keepSeveral(chosen, menuPage), signal: life.signal });
+  const several = openSeveral({ box, frames: drawing.frames, blocks: () => shown, mayChange: () => mayType, offered: (chosen) => {
+    // Nothing is offered for what cannot be seen.
+    folds.open(chosen.map(({ ref }) => ref));
+    return keepSeveral(chosen, menuPage);
+  }, signal: life.signal });
   const handles = openHandles({ box, scroller, frames: drawing.frames, mayChange: () => mayType, signal: life.signal, ...menuPage });
   /** Does what the rules (writing.ts) say of a key, a pick or a paste; false: nothing. */
   const press = (what: Act, selection: Selection): boolean => {
@@ -1043,7 +1065,7 @@ export function openLivePage({ box, pressed, diagram, wanted, changed, ask, me, 
   /** A press on the empty part of the page and around it: below the last line it is there to write on, on a blank surface anywhere. */
   around.addEventListener("click", (event) => {
     if (!(event.target instanceof Node) || !mayType || !known || inWords) return;
-    const last = box.lastElementChild;
+    const last = [...box.children].findLast((one) => one.checkVisibility());
     const below = event.target.contains(box) && !(last && event.clientY < last.getBoundingClientRect().bottom);
     // The title too (title.tsx), but where it is a field itself.
     const isTitle = event.target instanceof HTMLElement && event.target.closest(".surface-name") !== null && !event.target.isContentEditable;
@@ -1075,7 +1097,14 @@ export function openLivePage({ box, pressed, diagram, wanted, changed, ask, me, 
     for (const key of typings.keys()) if (!there.has(key.slice(0, key.indexOf(" ")))) part(key);
     // Removed before its text was open. When it comes back it is a line like any other.
     for (const [ref, { saved }] of early) if (saved !== undefined && saved <= copy.revision && !copy.block(ref)) giveUp(ref, "gone");
-    draws(() => { drawing.show(now, [...marks.beside(now, words), ...comments.beside(now), ...handles.beside()]); });
+    const beside = [...marks.beside(now, words), ...comments.beside(now), ...handles.beside()];
+    const draw = () => {
+      draws(() => { drawing.show(now, beside); });
+      folds.drawn(beside);
+      if (comments.about !== null) comments.host.hidden = folds.hides(comments.about);
+    };
+    if (folds.prepare(shown)) steady(box, scroller, draw);
+    else draw();
     keptLook.drawn();
     tags.drawn();
     suggestions.draw(suggestedNow());
@@ -1132,7 +1161,15 @@ export function openLivePage({ box, pressed, diagram, wanted, changed, ask, me, 
     if (isAtTop(scroller, empty)) show();
     else steady(box, scroller, show, empty);
   };
-  marks.drawnBy(drawMarks);
+  marks.drawnBy((leadsTo) => {
+    if (leadsTo === undefined) {
+      drawMarks();
+      return;
+    }
+    // The person asked for these by the press that is going on: at once.
+    folds.lead(leadsTo);
+    show();
+  });
   const widths = new ResizeObserver(() => { marks.sized(box.clientWidth); });
   widths.observe(box);
   const catchUp = async () => {
@@ -1184,7 +1221,7 @@ export function openLivePage({ box, pressed, diagram, wanted, changed, ask, me, 
   };
 
   return {
-    lines,
+    lines, folds,
     follow(now) {
       live = now;
       comeBack();
@@ -1265,6 +1302,9 @@ export function openLivePage({ box, pressed, diagram, wanted, changed, ask, me, 
       const refs = withHeld(act.refs);
       // All that goes this way writes or takes away words: a change of Exo's taken back, a line put back or removed.
       undoing.did({ ...act, refs, writes: refs });
+      folds.open(refs);
+      folds.await(refs);
+      void act.saved.then(async (revision) => { if (typeof revision === "number" && await until(() => copy.revision >= revision, COMES_MS) && !closed()) folds.open(refs); });
     },
     renewed() {
       undoing.forget();

@@ -106,7 +106,8 @@ void it("rule: on a narrow phone a second press where New replies was, once she 
   await hers.enter();
   await isSeen("Is this one?");
   await news(null);
-  const focused = `document.activeElement.closest(".exo-bar")?.textContent`;
+  assert.equal(await browser.evaluate(`document.activeElement.ariaLabel`), "More", "the three dots have it, which stay");
+  const focused = `document.activeElement.closest(".exo-bar .news")?.textContent`;
   assert.equal(await browser.evaluate(focused), undefined);
   assert.equal(await browser.evaluate(`(() => { for (const one of document.querySelectorAll(".exo-bar .news, .exo-bar .news *")) one.focus(); return ${focused}; })()`), undefined, "nor can it get it");
   await browser.size(DESKTOP);

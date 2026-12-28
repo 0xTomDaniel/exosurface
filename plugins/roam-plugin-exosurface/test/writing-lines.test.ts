@@ -161,7 +161,7 @@ void it("on a narrow screen a tap anywhere on a blank surface puts the cursor in
   try {
     const there = `document.activeElement.matches(".sheet .txt[contenteditable=plaintext-only]") && document.activeElement.offsetHeight > 0`;
     await until("the cursor is there on opening", () => surface.browser.evaluate<boolean>(there));
-    for (const y of [180, 420, 700, 760]) { // Between Exo's bar and its circle.
+    for (const y of [130, 420, 700, 760]) { // Between Exo's bar and its circle, the first above the title's words, which are a field of their own.
       await surface.browser.evaluate("document.activeElement.blur()");
       await surface.browser.call("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [{ x: 200, y }] });
       await surface.browser.call("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });

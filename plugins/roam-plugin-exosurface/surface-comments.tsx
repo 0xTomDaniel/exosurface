@@ -52,9 +52,13 @@ interface Props {
   /** The comment did not get there: Exo is to hear of these some other way. */
   readonly notTold: (finished: readonly Ref[]) => void;
   /** Gets what opens a block's comments at a thread, without the focus: for a comment sent from elsewhere on the page, once it was taken. */
-  readonly opener?: RefObject<((block: Ref, thread: ThreadId) => void) | null>;
+  readonly opener?: RefObject<((block: Ref, thread: ThreadId, sought?: boolean) => void) | null>;
+  /** The person goes to a block's replies by the bar: opens the folds around it. */
+  readonly leadsTo?: (block: Ref) => void;
   /** Where the button stands that leads to what the person has not read. */
   readonly news?: HTMLElement | null;
+  /** Gets what that button says, before it is drawn; "": it is gone and its place is kept; undefined: there is nothing to lead to. */
+  readonly newsSay?: (words: string | undefined) => void;
   /** What Exo did for each act about a line, and the marks that show it. */
   readonly did: {
     readonly marks: ExoMarks;
@@ -162,7 +166,12 @@ function OnBlocks(props: Props & { readonly live: Live; readonly me: { readonly 
   const show = (block: Ref, thread: ThreadId | null, focused: boolean, sought = false) => {
     setOpen({ ...(thread === null ? { block: begunOn(unsent, block, joined), thread, newAfter: 0 } : { block, thread, newAfter: readTo(threads, thread, person) }), focused, sought });
   };
-  useImperativeHandle(props.opener, () => (block: Ref, thread: ThreadId) => { show(block, thread, false); });
+  useImperativeHandle(props.opener, () => (block: Ref, thread: ThreadId, sought = false) => {
+    const byItself = arriving.touched();
+    show(block, thread, false, sought);
+    // They had opened by themselves in a fold.
+    if (byItself) queueMicrotask(() => { reads.current(); });
+  });
   const showBlock = (block: Ref, focused: boolean) => {
     const draft = draftOn(threads, words, block);
     show(block, draft === null ? threadToOpen(threads, block, person) : "replyTo" in draft ? draft.replyTo : null, focused);
@@ -283,7 +292,7 @@ function OnBlocks(props: Props & { readonly live: Live; readonly me: { readonly 
     if (!isOpen) return;
     const life = new AbortController();
     const { signal } = life;
-    const ours = (event: Event) => event.composedPath().some((one) => one === places.host || (one instanceof HTMLElement && (one === props.news || one.classList.contains("marks") || one.classList.contains("menu"))));
+    const ours = (event: Event) => event.composedPath().some((one) => one === places.host || (one instanceof HTMLElement && (one.classList.contains("news") || one.classList.contains("marks") || one.classList.contains("menu"))));
     document.addEventListener("pointerdown", () => { pressing.current = true; }, { capture: true, signal });
     for (const end of ["pointerup", "pointercancel"]) document.addEventListener(end, () => { pressing.current = false; }, { capture: true, signal });
     document.addEventListener("click", (event) => { if (!ours(event)) closing.current(); }, { signal });
@@ -296,7 +305,7 @@ function OnBlocks(props: Props & { readonly live: Live; readonly me: { readonly 
       life.abort();
       isIn.current = false;
     };
-  }, [isOpen, places, closing, props.news]);
+  }, [isOpen, places, closing]);
 
   const newestOf = useLatest((thread: ThreadId) => threads.messages.filter((one) => one.thread === thread).reduce((last, one) => (one.at >= last.at ? one : last), { id: "", at: 0 }).id);
   const reads = useReading(live, threads, person, about?.ref ?? null, places.host, arriving);
@@ -345,12 +354,19 @@ function OnBlocks(props: Props & { readonly live: Live; readonly me: { readonly 
   /** What the button to them opened is open: its place is kept once all is read and it is gone. A press that comes late would hit what moved there, on a phone "Clear all but kept". */
   const isPlaceKept = wanted?.sought === true;
   const fresh = blocks.map(({ ref, line }) => ({ ref, line, unread: unreadOn(ref) })).filter(({ unread }) => unread > 0);
+  const newsSays = fresh.length > 0 ? t("newReplies", fresh.reduce((sum, { unread }) => sum + unread, 0)) : isPlaceKept ? "" : undefined;
+  const { newsSay } = props;
+  useEffect(() => {
+    newsSay?.(newsSays);
+    return () => { newsSay?.(undefined); };
+  }, [newsSay, newsSays]);
   /** Opens the next block with something unread, below the open one and then from the top. */
   const toNext = () => {
     const down = fresh.toSorted((one, other) => (one.line.compareDocumentPosition(other.line) & Node.DOCUMENT_POSITION_FOLLOWING ? -1 : 1));
     const next = down[(down.findIndex(({ ref }) => ref === open?.block) + 1) % down.length]?.ref;
     if (next === undefined) return;
     arriving.touched();
+    props.leadsTo?.(next);
     show(next, threadToOpen(threads, next, person), false, true);
   };
   const pressed = useLatest((ref: Ref, does: MarkPress) => {
@@ -368,7 +384,7 @@ function OnBlocks(props: Props & { readonly live: Live; readonly me: { readonly 
     <Steady places={places} open={open?.block ?? null}>
       {props.news && fresh.length > 0 && createPortal(
         // The person's cursor stays in its line, but not in the box, which is of another thread then.
-        <button type="button" className="main" onMouseDown={(event) => { if (document.activeElement !== box.current) event.preventDefault(); }} onClick={toNext}>{t("newReplies", fresh.reduce((sum, { unread }) => sum + unread, 0))}</button>,
+        <button type="button" className="main" onMouseDown={(event) => { if (document.activeElement !== box.current) event.preventDefault(); }} onClick={toNext}>{newsSays}</button>,
         props.news,
       )}
       {props.news && fresh.length === 0 && isPlaceKept && createPortal(

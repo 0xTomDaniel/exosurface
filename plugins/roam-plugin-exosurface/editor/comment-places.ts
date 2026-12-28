@@ -87,6 +87,10 @@ export class CommentPlaces {
     this.#begin?.(ref);
   }
 
+  /** The block whose comments are open; null: none are. */
+  get about(): Ref | null {
+    return this.#open;
+  }
   /** Puts the open comments under the row of `ref` and outlines it; null: takes them away. */
   open(ref: Ref | null): void {
     if (ref === this.#open) return;

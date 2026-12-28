@@ -2,7 +2,7 @@
 // Exo works in a real turn with its own tools; only the model is scripted.
 import assert from "node:assert/strict";
 import { join } from "node:path";
-import { cursorIs, isInView, presence as onSurface } from "../test/exo-presence.ts";
+import { cursorIs, findExo, isInView, presence as onSurface } from "../test/exo-presence.ts";
 import { NARROW } from "./surface-page.ts";
 
 export async function presence(pictures: string): Promise<void> {
@@ -47,7 +47,7 @@ export async function presence(pictures: string): Promise<void> {
     console.log("Exo reads the last section and writes a line there, out of view on both pages");
     await picture("find", [ann, bob]);
     for (const one of [ann, bob]) {
-      await one.click("Find Exo");
+      await findExo(one);
       await cursorIs(one, "note: Exo", false);
       assert.ok(await isInView(one.browser));
     }
@@ -57,7 +57,7 @@ export async function presence(pictures: string): Promise<void> {
     const later = [await trip.anHourLater(), await trip.anHourLater(NARROW)];
     for (const one of later) {
       await cursorIs(one, "note, faded: Exo", true);
-      await one.click("Find Exo");
+      await findExo(one);
       await cursorIs(one, "note, faded: Exo", false);
     }
     await picture("rests", later);

@@ -1,8 +1,10 @@
 // What Exo is doing, on the open surface: the status line with Pause and Resume above it, and the circle below.
-import type { ReactNode } from "react";
+import { type ReactNode, useCallback, useLayoutEffect, useRef, useState } from "react";
+import { useBarPanel } from "./bar-panel.ts";
 import type { CauseState, ExoOnSurface } from "./exo-on-surface.ts";
+import { BarButton, BarButtons } from "./exo-more.tsx";
 
-type Say = (key: "exoPaused" | "exoLooks" | "exoWaits" | "exoNothing" | "exoChanged" | "exoIdle" | "exoPause" | "exoResume" | "exoWorks" | "exoRests" | "exoRestsPaused") => string;
+type Say = (key: "exoPaused" | "exoLooks" | "exoWaits" | "exoNothing" | "exoChanged" | "exoIdle" | "exoPause" | "exoResume" | "exoWorks" | "exoRests" | "exoRestsPaused" | "barWhole") => string;
 interface Shown {
   readonly exo: Pick<ExoOnSurface, "working" | "paused" | "causes">;
   /** A look of this page's that Exo's report does not list yet. */
@@ -33,16 +35,48 @@ function lineOf({ exo, sending, waiting, t }: Shown): string {
   return last.length > 0 && last.every(({ kind, state }) => kind === "edit" && state === "nothingToAdd") ? t("exoNothing") : t("exoIdle");
 }
 
-/** `onPause` is absent for a person who may not edit. `note` stands in place of what Exo does. `children` are other buttons of the bar. */
+/** `onPause` is absent for a person who may not edit. `note` stands in place of what Exo does. `children` are other buttons of the bar, each a `BarButton`. */
 export function ExoBar({ onPause, note, children, ...shown }: Shown & { readonly note?: string | undefined; readonly onPause?: ((paused: boolean) => void) | undefined; readonly children?: ReactNode }) {
   const { exo: { paused }, t } = shown;
+  const [bar, setBar] = useState<HTMLElement | null>(null);
+  const press = t(paused ? "exoResume" : "exoPause");
   return (
-    <div className="exo-bar">
+    <div ref={setBar} className="exo-bar">
       <span className={paused ? "dot" : isLooking(shown) ? "dot busy" : "dot on"} />
-      <span className="say" role="status">{note ?? lineOf(shown)}</span>
-      {children}
-      {onPause && <button type="button" onClick={() => { onPause(!paused); }}>{t(paused ? "exoResume" : "exoPause")}</button>}
+      <Words words={note ?? lineOf(shown)} t={t} />
+      <BarButtons bar={bar}>
+        {children}
+        {/* By what it does: a press on Pause is none on Resume. */}
+        {onPause && <BarButton key={press} id={paused ? "resume" : "pause"} name={press}><button type="button" aria-label={press} onClick={() => { onPause(!paused); }}>{paused ? <>Resume<span className="whom"> Exo</span></> : press}</button></BarButton>}
+      </BarButtons>
     </div>
+  );
+}
+
+/** What Exo does, in the room the buttons leave. Where that cuts it, a press shows it whole, over the surface. */
+function Words({ words, t }: { readonly words: string; readonly t: Say }) {
+  const say = useRef<HTMLSpanElement>(null), button = useRef<HTMLButtonElement>(null), whole = useRef<HTMLDivElement>(null);
+  const [isCut, setCut] = useState(false);
+  const [isOpen, setOpen] = useState(false);
+  useLayoutEffect(() => {
+    const all = say.current;
+    if (!all) return;
+    const measure = () => { setCut(all.scrollWidth > all.clientWidth); };
+    measure();
+    const sizes = new ResizeObserver(measure);
+    sizes.observe(all);
+    return () => { sizes.disconnect(); };
+  }, [words]);
+  if (isOpen && !isCut) setOpen(false);
+  useBarPanel(isOpen, useCallback(() => { setOpen(false); }, []), whole, button);
+  return (
+    <>
+      <span className="words">
+        <span ref={say} className="say" role="status">{words}</span>
+        {isCut && <button ref={button} type="button" className="show-whole" aria-label={t("barWhole")} aria-expanded={isOpen} onMouseDown={(event) => { event.preventDefault(); }} onClick={() => { setOpen(!isOpen); }} />}
+      </span>
+      {isCut && isOpen && <div ref={whole} className="whole">{words}</div>}
+    </>
   );
 }
 

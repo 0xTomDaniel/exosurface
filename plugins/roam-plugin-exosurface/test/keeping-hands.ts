@@ -16,6 +16,11 @@ export const STOP = "Stop keeping";
 const LINES = `[...document.querySelectorAll(".sheet .txt")].filter((one) => one.checkVisibility()).map((one) => one.textContent)`;
 const button = (name: string) => `[...document.querySelectorAll(".exo-bar button, .foot button")].find((one) => one.textContent === ${JSON.stringify(name)})`;
 
+/** The button of a narrow bar that holds the others. */
+export const DOTS = `document.querySelector('.exo-bar button[aria-label^="More"]')`;
+/** Presses it if it is there and open so, as a finger does: the cursor stays in its line. */
+const pressDots = (open: "true" | "false") => `((dots) => { if (dots?.ariaExpanded === "${open}") for (const press of [new PointerEvent("pointerdown", { bubbles: true }), new PointerEvent("pointerup", { bubbles: true }), new MouseEvent("click", { bubbles: true, detail: 1 })]) dots.dispatchEvent(press); })(${DOTS})`;
+
 /** Exo's edits in a round of their own, later than the one its other acts are in: the page marks what the latest did. */
 export async function inNextRound({ page: { server }, session }: Pick<Awaited<ReturnType<typeof openSurface>>, "page" | "session">, ...edits: Parameters<Awaited<ReturnType<typeof documentOf>>["operate"]>[0]["edits"]) {
   const { operate, live } = await documentOf(server, session);
@@ -55,10 +60,17 @@ export const keepingOn = (browser: Browser) => ({
     for (const type of ["rawKeyDown", "keyUp"]) await browser.call("Input.dispatchKeyEvent", { type, key, code: key, windowsVirtualKeyCode: key === "ArrowUp" ? 38 : 40, modifiers: 8 });
   },
   shows: (lines: readonly string[]) => becomes(browser, LINES, lines),
-  /** Presses a button of the bar, or at the foot. */
+  /** Presses a button of the bar, or at the foot; on a narrow page it may wait under the three dots. */
   bar: async (name: string) => {
+    await browser.wait(`${button(name)} || ${DOTS}`);
+    await browser.evaluate(`void (${button(name)} || ${pressDots("false")})`);
     await browser.wait(button(name));
     await browser.evaluate(`${button(name)}.click()`);
   },
-  barHas: (name: string, is: boolean) => browser.wait(`Boolean(${button(name)}) === ${String(is)}`),
+  /** Waits until the bar has the button or not, under the three dots too. */
+  barHas: async (name: string, is: boolean) => {
+    await browser.evaluate(pressDots("false"));
+    await browser.wait(`Boolean(${button(name)}) === ${String(is)}`);
+    await browser.evaluate(pressDots("true"));
+  },
 });
