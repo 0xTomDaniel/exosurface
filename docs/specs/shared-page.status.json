@@ -182,6 +182,15 @@
         "plugins/roam-plugin-exosurface/test/dragging.test.ts"
       ]
     },
+    "acceptance-undo": {
+      "status": "built",
+      "pr": 634,
+      "record": "20261228T140114Z-9edc51d8",
+      "commit": "2a4c7245a407a4621880b4fface4f51523d53014",
+      "tests": [
+        "plugins/roam-plugin-exosurface/test/undoing.test.ts"
+      ]
+    },
     "acceptance-item": {
       "status": "built",
       "pr": 615,
@@ -653,6 +662,10 @@
         "plugins/roam-plugin-exosurface/test/exo-cursor.test.ts"
       ]
     },
+    "acceptance-bar-narrow": {
+      "status": "planned",
+      "pr": null
+    },
     "acceptance-new-page-session": {
       "status": "built",
       "pr": 585,
@@ -733,6 +746,14 @@
       "pr": null
     },
     "acceptance-fold-local": {
+      "status": "planned",
+      "pr": null
+    },
+    "acceptance-fold-opens": {
+      "status": "planned",
+      "pr": null
+    },
+    "acceptance-fold-again": {
       "status": "planned",
       "pr": null
     },
@@ -933,15 +954,6 @@
       "commit": "714f6334b0bf12870698c02ae6ed4866a7bebf24",
       "tests": [
         "plugins/roam-plugin-exosurface/test/backup.test.ts"
-      ]
-    },
-    "acceptance-undo": {
-      "status": "built",
-      "pr": 634,
-      "record": "20261228T140114Z-9edc51d8",
-      "commit": "2a4c7245a407a4621880b4fface4f51523d53014",
-      "tests": [
-        "plugins/roam-plugin-exosurface/test/undoing.test.ts"
       ]
     }
   }
