@@ -7,6 +7,7 @@ import { BOTH, LATER, ROWS, saturday } from "../demo/surface-responses.ts";
 import { screenOf } from "./comments/screen.ts";
 import { insert, plain } from "./every-kind.ts";
 import { clientOf } from "./support.ts";
+import { undoingOn } from "./undoing-hands.ts";
 
 const skip = process.env["CHROMIUM_BIN"] ? false : "no headless Chromium here (CHROMIUM_BIN)";
 let day: Awaited<ReturnType<typeof saturday>>;
@@ -32,6 +33,12 @@ void it("shared-page#acceptance-two-responses, -response-again, -reverse-after-m
   for (const one of [hers, his]) await one.lines(...BOTH);
   await hers.click("Take back: Bob's comment on Dinner at eight");
   const left = [`- ${LATER}`, "museum* Museum at ten / Exo changed this Was: Museum at nine", "lunch Lunch at one", "shop Buy tickets at the shop", "tram* Tram 28 to the castle", "castle Castle", "dinner Dinner at eight", "walk Walk home by the river"];
+  for (const one of [hers, his]) await one.lines(...left);
+  // It is one act of hers: Ctrl+Z has all of it there again.
+  const { undo, redo } = undoingOn(hers.browser);
+  await undo();
+  for (const one of [hers, his]) await one.lines(...BOTH);
+  await redo();
   for (const one of [hers, his]) await one.lines(...left);
 
   await his.click(OPEN);
