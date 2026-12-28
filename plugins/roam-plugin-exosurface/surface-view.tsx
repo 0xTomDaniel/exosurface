@@ -118,8 +118,11 @@ function Opened({ session, place, title }: { readonly session: SessionId; readon
     if (hold.kind === "unavailable") return <NotAvailable />;
     if (hold.kind === "failed") return <ErrorLine text={hold.error} />;
   }
-  return document.kind === "ready" && acts.kind === "ready" && report.kind === "ready"
-    ? <Page session={session} place={place} title={title} document={document.held} acts={acts.held} exo={report.held.data.exo} />
+  // Read here too: Pi Roam warns of a page that is left before the others are there, and never read what it holds.
+  const live = document.kind === "ready" ? document.held.data.live : undefined;
+  const exo = report.kind === "ready" ? report.held.data.exo : undefined;
+  return live !== undefined && document.kind === "ready" && acts.kind === "ready" && exo !== undefined
+    ? <Page session={session} place={place} title={title} document={document.held} acts={acts.held} exo={exo} />
     : null;
 }
 
