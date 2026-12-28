@@ -6,6 +6,7 @@ import { after, before, describe, it } from "node:test";
 import { BACKGROUND_CONTEXT as context, type SessionId, type WorkspaceId } from "@earendil-works/pi-roam/v1";
 import { owner, type PagePerson, person, targetPath, type TestServer, type TestThings, thingsStore } from "@earendil-works/pi-roam/v1/testing";
 import { SurfaceView } from "../contract.ts";
+import { NARROW, WIDE } from "../demo/surface-page.ts";
 import { insert, plain } from "./every-kind.ts";
 import { chooseNamer, namingModel } from "./support/naming.ts";
 import { ITS_LINES, ITS_VALUES, makeSession, placeAndSession, put, putItinerary, RoamWindow, savedAs, selected, setModel, setStartApp, startRoam } from "./support/roam-window.ts";
@@ -164,6 +165,25 @@ void describe("the surface in Exo's app", () => {
     await window.says("Rome in May");
     assert.equal(model.asked.length, 1);
     assert.match(model.asked[0]?.prompt ?? "", /Plan three days with my parents/);
+    assert.deepEqual(window.browser.errors, []);
+  });
+
+  void it("Exo's bar stands whole at the top of a long surface that is scrolled to its end, at both widths", async () => {
+    const { window, home } = await newcomer("Eve");
+    await put(server, home, ...Array.from({ length: 80 }, (_, at) => insert(`s${String(at)}`, plain, { "": `Stop ${String(at)}` })));
+    await window.browser.wait(`document.querySelector('.b[data-id="s79"] .txt')?.textContent === "Stop 79"`);
+    for (const viewport of [WIDE, NARROW]) {
+      await window.browser.size(viewport);
+      const [scrolled, bar, top] = await window.browser.evaluate<readonly [number, number, number]>(`(async () => {
+        let page = document.querySelector(".exo-editor").parentElement;
+        while (!["auto", "scroll"].includes(getComputedStyle(page).overflowY)) page = page.parentElement;
+        page.scrollTop = page.scrollHeight;
+        await new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done)));
+        return [page.scrollTop, document.querySelector(".exo-bar").getBoundingClientRect().top, page.getBoundingClientRect().top];
+      })()`);
+      assert.ok(scrolled > 1000, "far down");
+      assert.equal(bar, top, `${String(viewport.width)} pixels wide`);
+    }
     assert.deepEqual(window.browser.errors, []);
   });
 

@@ -1,7 +1,8 @@
 /* The status line and the circle, exo-status.tsx, in the colors of page.css. */
 @scope (.exo-editor){
-/* Pi Roam's page has an edge of 16px above the surface, in which lines would show over the bar. */
-.exo-bar{flex:none;position:sticky;top:-16px;z-index:5;background:var(--bg);border-bottom:1px solid var(--line);padding:8px 20px;display:flex;gap:8px 12px;align-items:center;flex-wrap:wrap;font-size:13px;color:var(--dim);min-height:46px}
+.exo-bar{flex:none;position:sticky;top:0;z-index:5;background:var(--bg);border-bottom:1px solid var(--line);padding:8px 20px;display:flex;gap:8px 12px;align-items:center;flex-wrap:wrap;font-size:13px;color:var(--dim);min-height:46px}
+/* In Pi Roam's own view of a session, not in Exo's app, the page has an edge of 16px above the surface, in which lines would show over the bar. */
+:scope:not([data-exo-surface] *)>.exo-bar{top:-16px}
 .exo-bar .say{flex:1 1 220px}
 .exo-bar .dot{width:9px;height:9px;border-radius:50%;background:var(--line);flex:none}
 .exo-bar .dot.on,.exo-bar .dot.busy{background:var(--pi)}
