@@ -15,7 +15,7 @@ import { BACKGROUND_CONTEXT as context } from "@earendil-works/pi-roam/v1";
 import type { TestServer } from "@earendil-works/pi-roam/v1/testing";
 import { wordsOf } from "../demo/scripted-model.ts";
 import { pluginsWith } from "./start-server.ts";
-import { type CountingModel, countingModel, EARLY, has, LONG, longTalk, offer, providerOf, recall, type TestModel } from "./support/compaction.ts";
+import { type CountingModel, countingModel, EARLY, has, LONG, longTalk, offer, providerOf, recall, type Talk, type TestModel } from "./support/compaction.ts";
 import { startRoam } from "./support/roam-window.ts";
 import { personAt } from "./support.ts";
 
@@ -32,6 +32,18 @@ async function started(models: readonly TestModel[], options?: Parameters<typeof
 }
 async function stopped({ server, model }: { readonly server: TestServer; readonly model: CountingModel }): Promise<void> {
   try { await server.close(context); } finally { await model.close(); }
+}
+/**
+ * A test on a conversation of its own. Its worker starts and has its first turn before the test: 0.7 to 1.3 s, all of it Pi
+ * Roam's, however long the words are.
+ */
+function onTalk(what: string, start: () => Promise<Talk>, test: (talk: Talk) => Promise<void>): void {
+  void describe("on a worker that runs", () => {
+    let talk: Talk;
+    before(async () => { talk = await start(); });
+    after(() => { talk.release(); });
+    void it(what, () => test(talk));
+  });
 }
 /** Room for the words a turn adds to what the model said it took. */
 const TURN = 2_000;
@@ -58,8 +70,7 @@ void describe("at the shipped points", () => {
     ["Pi Roam's own bound, the window being smaller than the point,", SMALL, 50_848],
     ["Pi Roam's own bound, the model having no point,", NO_POINT, 150_848],
   ] as const)
-    void it(`compacts once the conversation passes ${what} at ${String(point)} tokens, and not just below it`, async () => {
-      const talk = await roam.talk(choice, point - TURN);
+    onTalk(`compacts once the conversation passes ${what} at ${String(point)} tokens, and not just below it`, () => roam.talk(choice, point - TURN), async (talk) => {
       const below = await talk.say("Go on.", { say: "Noted.", used: point + 1 });
       assert.deepEqual([below.summed.length, (await talk.compactions()).length], [0, 0], "not below it");
 
@@ -71,34 +82,27 @@ void describe("at the shipped points", () => {
       const { requests } = await talk.say("What now?");
       assert.deepEqual(requests.map(has), [{ early: false, summary: true }], "Exo goes on with the summary");
       assert.ok(JSON.stringify(await talk.history()).includes(EARLY), "the history is kept");
-      talk.release();
     });
 
   for (const [what, choice, bound] of [
     ["32,768 tokens above the point", OPENAI, 272_768],
     ["Pi Roam's own bound where that is nearer", TIGHT, 255_616],
   ] as const)
-    void it(`has the next request wait for the summary past ${what}`, async () => {
-      const talk = await roam.talk(choice, bound + 1);
+    onTalk(`has the next request wait for the summary past ${what}`, () => roam.talk(choice, bound + 1), async (talk) => {
       assert.deepEqual((await talk.say("Go on.")).requests.map(has), [{ early: false, summary: true }]);
       assert.equal((await talk.compactions()).length, 1);
-      talk.release();
     });
 
-  void it("compacts a subagent's conversation past the point of the subagent's model", async () => {
-    const talk = await roam.talk(GOOGLE, 240_001);
+  onTalk("compacts a subagent's conversation past the point of the subagent's model", () => roam.talk(GOOGLE, 240_001), async (talk) => {
     const model = { provider: await providerOf(roam.server, OPENAI.id), model: OPENAI.id, thinking: "off" };
     const { requests, summed } = await talk.say("Have it looked at.", { run: `return await tools.pi__subagents__tools__spawn(${JSON.stringify({ name: "scout", task: "Look.", context: "fork", model, once: true })});` });
     assert.deepEqual([requests.length, summed.length, (await talk.compactions()).length], [3, 1, 0], "the subagent's, not Exo's");
-    talk.release();
   });
 
-  void it("has the point of a model chosen later", async () => {
-    const talk = await roam.talk(GOOGLE, 240_001);
+  onTalk("has the point of a model chosen later", () => roam.talk(GOOGLE, 240_001), async (talk) => {
     assert.equal((await talk.say("Go on.", { say: "Noted.", used: 240_001 })).summed.length, 0);
     await talk.choose(OPENAI);
     assert.deepEqual([(await talk.say("And on.")).summed.length, (await talk.compactions()).length], [1, 1]);
-    talk.release();
   });
 });
 
@@ -106,31 +110,42 @@ void describe("with a worker that hears of the models late", () => {
   const MODEL = { from: "reseller", id: "openai/any", window: 1_000_000 };
   const ADDED = { from: "anthropic", id: "claude-next", window: 1_000_000 };
   let roam: Awaited<ReturnType<typeof started>>;
-  let talk: Awaited<ReturnType<typeof roam.talk>>;
-  const file = (name: "late" | "asked" | "heard") => join(roam.server.dataDir, "workers", talk.session, name);
-  const there = async (name: "asked" | "heard") => { while (!existsSync(file(name))) await sleep(5); };
+  let talk: Talk;
+  /** Another conversation, whose worker started again as well and is not held up. */
+  let other: Talk;
+  const file = (name: "late" | "asked" | "over" | "sent") => join(roam.server.dataDir, "workers", talk.session, name);
+  const there = async (name: "asked" | "over" | "sent") => {
+    for (const end = Date.now() + 5_000; !existsSync(file(name));) {
+      if (Date.now() > end) throw new Error(`the worker did not tell "${name}" within 5 s: test/late/worker.ts tells it of the plugin's part on ModelProvider and of Pi Roam's harness`);
+      await sleep(5);
+    }
+  };
   /** Its worker started again: each time it asks for the models waits until `late` is gone, or the first one alone. */
   const again = async (which: "each" | "first") => {
-    for (const name of ["asked", "heard"] as const) await rm(file(name), { force: true });
+    for (const name of ["asked", "over", "sent"] as const) await rm(file(name), { force: true });
     await writeFile(file("late"), which);
     await talk.kill();
   };
   before(async () => {
     roam = await started([MODEL], { plugin: await pluginsWith({ "worker.ts": "./test/late/worker.ts" }) });
+    other = await roam.talk(MODEL, 1);
+    await other.kill();
     talk = await roam.talk(MODEL, 240_001);
     await again("each");
   });
-  after(async () => { talk.release(); await stopped(roam); });
+  after(async () => { talk.release(); other.release(); await stopped(roam); });
 
   void it("has the first request after a restart wait for the points, and compacts a conversation past its point", async () => {
-    const earlier = roam.model.requests.length;
     const said = talk.say("Go on.");
     await there("asked");
-    await sleep(400); // Many times what a turn that does not wait takes to its request.
-    assert.equal(roam.model.requests.length - earlier, 0, "no request before the points are known");
+    await there("sent");
+    // As long as a first turn takes here now, from its message to its end, where nothing holds it up.
+    const before = await other.say("Meanwhile.");
+    const own = ({ requests }: typeof before) => requests.filter(({ messages }) => messages.some((message) => wordsOf(message).includes("Go on.")));
+    assert.deepEqual([before.requests.length, own(before).length], [1, 0], "no request before the points are known");
     await rm(file("late"));
-    const { requests, summed } = await said;
-    assert.deepEqual([requests.length, summed.length, (await talk.compactions()).length], [1, 1, 1]);
+    const now = await said;
+    assert.deepEqual([own(now).length, now.summed.length, (await talk.compactions()).length], [1, 1, 1]);
   });
 
   void describe("and a provider added meanwhile", () => {
@@ -142,10 +157,10 @@ void describe("with a worker that hears of the models late", () => {
       await talk.choose(ADDED);
       await said;
       // The worker has the choice once it asks the added model; nothing has it look anew after that.
-      while ((await talk.say("Go on.")).requests[0]?.model !== ADDED.id);
+      for (let left = 20; (await talk.say("Go on.")).requests[0]?.model !== ADDED.id; left -= 1) assert.ok(left > 0, "Exo uses the added model");
       assert.equal((await talk.say("At length.", { say: LONG, used: 367_001 })).summed.length, 0);
       await rm(file("late"));
-      await there("heard");
+      await there("over");
       assert.equal((await talk.say("What now?")).summed.length, 1);
     });
   });
@@ -154,7 +169,7 @@ void describe("with a worker that hears of the models late", () => {
 void describe("after a compaction, with everything of Pi Roam's: the lean server leaves its history tools out", () => {
   const MODEL = { from: "anthropic", id: "claude-next", window: 1_000_000 };
   let roam: Awaited<ReturnType<typeof started>>;
-  let talk: Awaited<ReturnType<typeof roam.talk>>;
+  let talk: Talk;
   before(async () => {
     roam = await started([MODEL], { everything: true });
     talk = await roam.talk(MODEL, 399_769);
@@ -196,11 +211,9 @@ void describe("at the points of another config/defaults.toml, after the build an
   });
 
   for (const [what, choice, point] of [["the vendor's", VENDORS, 100_000], ["the one model's own", OWN, 60_000]] as const)
-    void it(`compacts past ${what}, ${String(point)} tokens, and not just below it`, async () => {
-      const talk = await roam.talk(choice, point - TURN);
+    onTalk(`compacts past ${what}, ${String(point)} tokens, and not just below it`, () => roam.talk(choice, point - TURN), async (talk) => {
       const below = await talk.say("Go on.", { say: "Noted.", used: point + 1 });
       const past = await talk.say("And on.");
       assert.deepEqual([below.summed.length, past.summed.length, (await talk.compactions()).length], [0, 1, 1]);
-      talk.release();
     });
 });
