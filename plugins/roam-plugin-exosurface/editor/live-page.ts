@@ -225,7 +225,7 @@ export function openLivePage({ box, pressed, diagram, wanted, changed, ask, me, 
     edits.flatMap((edit) => (edit.do === "undo" ? [] : edit.do === "insert" ? [edit.block.ref] : edit.do === "split" ? [edit.ref, edit.made] : edit.do === "join" ? [edit.ref, edit.into] : [edit.ref]));
   /** The blocks whose words the edits write or take away. */
   const writtenBy = (edits: readonly (Edit | ValueEdit)[]) =>
-    edits.flatMap((edit) => (edit.do === "remove" ? withHeld([edit.ref]) : edit.do === "value" ? (edit.words ?? []).map(({ ref = edit.ref }) => ref) : edit.do === "move" || edit.do === "keep" || (edit.do === "turn" && edit.block.text && edit.words === undefined) ? [] : refsOf([edit])));
+    edits.flatMap((edit) => (edit.do === "remove" ? withHeld([edit.ref]) : edit.do === "value" ? (edit.words ?? []).map(({ ref = edit.ref }) => ref) : edit.do === "move" || edit.do === "keep" || edit.do === "priority" || (edit.do === "turn" && edit.block.text && edit.words === undefined) ? [] : refsOf([edit])));
   const drawField = (ref: Ref) => {
     const field = fields.get(ref);
     if (!field) return;
