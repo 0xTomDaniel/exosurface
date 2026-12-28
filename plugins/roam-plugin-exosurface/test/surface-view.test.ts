@@ -41,6 +41,32 @@ void it("draws every kind of block of the live document, in today's look, and fo
   }
 });
 
+void it("a page that is left when it has the document and what Exo does, and cannot act yet, leaves no warning", { skip }, async () => {
+  const surface = await openSurface([insert("line", plain, { "": "Pack bags" })]);
+  try {
+    const { browser } = surface;
+    await browser.call("Page.addScriptToEvaluateOnNewDocument", { source: `{
+      const { send } = WebSocket.prototype, heard = new WeakSet();
+      const says = (data, word) => (typeof data === "string" ? data : new TextDecoder().decode(data)).includes(word);
+      WebSocket.prototype.send = function (data) {
+        if (!heard.has(this)) this.addEventListener("message", ({ data: told }) => { window.hasDocument ||= says(told, "mayEdit"); window.hasExo ||= says(told, "undelivered"); });
+        heard.add(this);
+        if (says(data, "surface-acts")) window.asksForActs = true;
+        else send.call(this, data);
+      };
+    }` });
+    await browser.reload();
+    await browser.wait("window.hasDocument && window.hasExo && window.asksForActs");
+    // The page has drawn with it by then.
+    await browser.evaluate("new Promise((done) => { requestAnimationFrame(() => { requestAnimationFrame(() => { setTimeout(done); }); }); })");
+    assert.equal(await browser.evaluate(`document.querySelector(".exo-editor")`), null, "the surface waits for the rest");
+    await browser.open("about:blank");
+    assert.deepEqual(surface.errors(), []);
+  } finally {
+    await surface.close();
+  }
+});
+
 void it("draws what a card and an open toggle hold once, a diagram in a card as outside one, and a slider", { skip }, async () => {
   const group = (value: Extract<BlockBody, { type: "group" }>["value"]): BlockBody => ({ type: "group", text: true, value }) as BlockBody;
   const surface = await openSurface([
