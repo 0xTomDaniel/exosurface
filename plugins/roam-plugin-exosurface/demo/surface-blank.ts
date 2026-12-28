@@ -21,6 +21,12 @@ export async function blank(pictures: string): Promise<void> {
       const picture = (what: string) => browser.screenshot(join(pictures, `blank-${what}-${String(size.width)}.png`));
       const circle = async () => Math.round(await browser.evaluate<number>(`innerHeight - document.querySelector(".exo-circle span").getBoundingClientRect().bottom`));
       const top = (ref: string) => browser.evaluate<number>(`${surface.part(ref, ".txt")}.getBoundingClientRect().top`);
+      /** How far each part of the page's column goes past its own edge, and how high Exo's bar is. */
+      const parts = () => browser.evaluate<{ past: readonly string[]; bar: number }>(`(() => {
+        const bottom = (one) => one.getBoundingClientRect().bottom;
+        const past = [...document.querySelector(".exo-editor").children].filter((part) => [...part.children].some((one) => bottom(one) > bottom(part) + 1)).map((part) => part.className);
+        return { past, bar: document.querySelector(".exo-bar").getBoundingClientRect().height };
+      })()`);
       await browser.size(size);
       const session = await newSurface(surface.page.server, surface.page.as);
       const exo = await clientOf(surface.page.server, exoOf(session), session);
@@ -31,6 +37,8 @@ export async function blank(pictures: string): Promise<void> {
       await browser.wait(`document.activeElement.matches(".sheet .txt[contenteditable=plaintext-only]") && document.querySelectorAll(".sheet .b").length === 1`);
       await browser.evaluate(`document.querySelector("#row").remove()`);
       const empty = await circle();
+      const whole = await parts();
+      assert.deepEqual(whole.past, [], "each part holds what is in it");
       await picture("empty");
       console.log(`${at}: an empty surface opened by a row has the cursor without a click; the circle ends ${String(empty)} px above the bottom`);
 
@@ -39,6 +47,7 @@ export async function blank(pictures: string): Promise<void> {
       assert.deepEqual(await title.inFull(), { isInFull: true, scrolled: 0 });
       assert.equal(await browser.evaluate(`document.activeElement.matches(".sheet .txt")`), true);
       await picture("first-lines");
+      assert.deepEqual(await parts(), whole, "each part still holds what is in it, and Exo's bar is as high as before");
       console.log(`${at}: Exo writes three blocks; the page stays at its top, the first line in view, and the cursor is still there`);
 
       await surface.typeEach("Mine");
@@ -58,6 +67,7 @@ export async function blank(pictures: string): Promise<void> {
       const long = await circle();
       assert.equal(long, empty, "the circle's place");
       await picture("long");
+      assert.deepEqual(await parts(), whole, "on a long surface too");
       console.log(`${at}: on a long surface the circle ends ${String(long)} px above the bottom too`);
     }
     // The same with a field that the person types in.
