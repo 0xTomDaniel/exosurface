@@ -89,9 +89,12 @@ export function typedPriority(ref: Ref, words: string, typed: Marker, at?: numbe
   if (marker === undefined || /\S/.test(words.charAt(marker.from - 1) + words.charAt(marker.to)) || (at !== undefined && marker.to === words.length)) return undefined;
   const priority = PRIORITIES.find((one) => `!${one}` === words.slice(marker.from, marker.to).toLowerCase());
   if (priority === undefined) return undefined;
-  const from = Math.max(0, marker.from - 1);
-  let { to } = marker;
-  if (from === 0) while (/\s/.test(words.charAt(to))) to++;
+  let { from, to } = marker;
+  if (from <= 1) {
+    from = 0;
+    while (/\s/.test(words.charAt(to))) to++;
+  } else if (to < words.length) to++; // The space behind it: so an undo puts the letters back in their own places.
+  else from--;
   // Words that the text has once.
   let [start, end] = [from, to];
   while (words.indexOf(words.slice(start, end)) !== words.lastIndexOf(words.slice(start, end))) if (end < words.length) end++; else start--;

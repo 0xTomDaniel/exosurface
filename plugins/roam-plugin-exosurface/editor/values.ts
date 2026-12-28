@@ -5,8 +5,8 @@ import type { FieldId, FieldValue, Ref } from "./blocks.ts";
 import { shown, type SurfaceBlock } from "./surface-page.ts";
 
 export type ValueEdit = Extract<Edit, { do: "value" }>;
-/** What the page says at once of what a person did, and asks nobody: what they wrote is no value, or the block is kept. */
-export type NotRead = "notTime" | "notNumber" | "keptStays";
+/** What the page says at once of what a person did, and asks nobody: what they wrote is no value, the block is kept, or it is gone. */
+export type NotRead = "notTime" | "notNumber" | "keptStays" | "gone";
 
 /** "14:00" of a time as people write it; null when it is none. */
 export function timeOf(said: string): string | null {

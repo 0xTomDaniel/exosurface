@@ -48,7 +48,7 @@ beforeEach(async () => {
     };
   }
   ${script} document.body.className = "exo-editor"; window.box = document.body.appendChild(Object.assign(document.createElement("div"), { className: "sheet" }));
-  window.page = live.openLivePage({ box, marks: new live.ExoMarks(async () => undefined), comments: new live.CommentPlaces(), diagram() {}, pressed() {}, wanted() {}, changed() {}, behind() {}, act() {}, notRead() {}, typedEarly() {}, movedIn(ref, use) { use(); }, newRef: () => crypto.randomUUID(), ask: async () => now });`);
+  window.page = live.openLivePage({ box, marks: new live.ExoMarks(async () => undefined), comments: new live.CommentPlaces(), diagram() {}, pressed() {}, wanted() {}, changed() {}, behind() {}, act() {}, notRead() {}, typedEarly() {}, movedIn(ref, use) { use(); }, newRef: () => crypto.randomUUID(), ask: async () => now, me: () => "p" });`);
   await told({ first: "Saturday" });
 });
 /** The document has these lines now, the last change of each by Exo but for those of `person`. */

@@ -5,6 +5,7 @@ import { it } from "node:test";
 import { holdBack, letGo } from "../demo/surface-page.ts";
 import { drawing, insert, plain, rowOf } from "./every-kind.ts";
 import { oneServer, skip } from "./one-server.ts";
+import { undoingOn } from "./undoing-hands.ts";
 
 const openSurface = await oneServer();
 const OFFERED = `[...document.querySelectorAll('.refused[role="group"] .said')].map((one) => one.textContent)`;
@@ -43,6 +44,42 @@ for (const who of ["Exo", "another person"] as const)
       await surface.close();
     }
   });
+
+void it("a sentence typed right behind a word and taken back by Ctrl+Z, while another replaces the word, is not offered; done again it stands behind his", { skip }, async () => {
+  const surface = await openSurface([insert("castle", plain, { "": LINE })]);
+  try {
+    const bob = await surface.another("Bob");
+    const { undo, redo } = undoingOn(surface.browser);
+    const now = "The castle opens at ten";
+    const both = async (words: string) => {
+      for (const one of [surface, bob]) await one.says("castle", words);
+      await surface.saved((blocks) => { assert.equal(blocks.get("castle")?.words[""], words); });
+    };
+    await surface.putCaret("castle");
+    await holdBack(surface.browser);
+    await surface.typeEach(TYPED);
+    await undo();
+    await surface.says("castle", LINE);
+    // His change comes to Pi Roam before all of hers.
+    await bob.putCaret("castle");
+    while ((await bob.caret()) !== "castle: The castle opens at |") await bob.press("Backspace");
+    await bob.typeEach("ten");
+    await surface.saved((blocks) => { assert.equal(blocks.get("castle")?.words[""], now); });
+    await letGo(surface.browser);
+    await both(now);
+    await redo();
+    await both(now + TYPED);
+    // What the device still kept of it would be offered by the next page.
+    await surface.browser.reload();
+    await surface.putCaret("castle");
+    await surface.typeEach("!");
+    await both(`${now}${TYPED}!`);
+    for (const { browser } of [surface, bob]) assert.deepEqual(await browser.evaluate(OFFERED), []);
+    assert.deepEqual(surface.errors(), []);
+  } finally {
+    await surface.close();
+  }
+});
 
 void it("words typed in a field right behind a word that Exo replaces meanwhile are offered", { skip }, async () => {
   const surface = await openSurface([insert("note", { type: "input", text: true, value: { holds: "words", long: true } }, { "": "Note", value: "window" })]);

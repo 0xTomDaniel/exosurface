@@ -12,6 +12,7 @@ import { screenOf } from "./comments/screen.ts";
 import { insert, plain } from "./every-kind.ts";
 import { changes } from "./rounds.ts";
 import { clientOf, exoOf, personAt, startServer } from "./support.ts";
+import { undoingOn } from "./undoing-hands.ts";
 
 const skip = process.env["CHROMIUM_BIN"] ? false : "no headless Chromium here (CHROMIUM_BIN)";
 /** What Exo does next, once; else it says nothing. */
@@ -106,6 +107,23 @@ void it("acceptance-choice: a pick goes to Exo at once, also while it is paused,
     await screen.enter();
     await picks(3);
     assert.deepEqual(changesIn(turns()[2] ?? "").map(({ ref }) => ref), ["line"]);
+  } finally {
+    await close();
+  }
+});
+
+void it("shared-page#acceptance-undo: Ctrl+Z has the pick before it back, and Exo is told of each pick once", { skip }, async () => {
+  const { exo, screen, picks, shows, close } = await open("Eve");
+  try {
+    await screen.click("Pick: Fish");
+    await picks(1);
+    await screen.click("Pick: Soup");
+    await shows("Soup");
+    await picks(2);
+    await undoingOn(screen.browser).undo();
+    await shows("Fish");
+    assert.deepEqual((await exo.read()).blocks.find(({ ref }) => ref === "meal")?.value["picked"], ["fish"]);
+    assert.deepEqual((await picks(2)).filter((pick) => pick !== null), [["Fish", ""], ["Soup", "Fish"]]);
   } finally {
     await close();
   }
