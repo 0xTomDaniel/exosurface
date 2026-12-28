@@ -112,6 +112,7 @@ export async function ask(pictures: string): Promise<void> {
       const top = await page.top("nuts");
       await page.release();
       await page.type("!");
+      await page.wait(`document.querySelector('.b[data-id="tea"] .txt').textContent === "Tea at five!"`);
       await page.marked("nuts", "1");
       while ((await exo.read()).blocks[2]?.words[""] !== "Tea at five!") await sleep(20);
       await page.wait(`document.querySelector(".exo-circle [role=img]").ariaLabel === "Exo is at rest"`);

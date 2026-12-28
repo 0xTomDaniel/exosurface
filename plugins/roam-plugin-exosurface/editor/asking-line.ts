@@ -9,6 +9,9 @@ export interface LineAsk {
   readonly whole: boolean;
 }
 
+/** A block's own line. Not a cell of a row: its words are not the row's own. */
+export const OWN_LINE = ".txt:not([data-slot])";
+
 /** The line's own words, and the request in it. null: there is none. */
 function read(words: string): { readonly own: string; readonly text: string; readonly whole: boolean } | null {
   const at = words.search(ASK);
@@ -24,8 +27,7 @@ export function followLines({ box, can, ask }: { readonly box: HTMLElement; read
   const life = new AbortController();
   /** The line the person typed in since they came there: a request that others are still writing is not theirs to send. */
   let typed: HTMLElement | undefined;
-  // Not a cell of a row: its words are not the row's own line.
-  const lineOf = ({ target }: Event) => (target instanceof HTMLElement && target.isContentEditable && target.matches(".txt:not([data-slot])") ? target : undefined);
+  const lineOf = ({ target }: Event) => (target instanceof HTMLElement && target.isContentEditable && target.matches(OWN_LINE) ? target : undefined);
   const send = (line: HTMLElement): boolean => {
     const ref = line.closest<HTMLElement>(".b")?.dataset["id"];
     const found = read(line.textContent);

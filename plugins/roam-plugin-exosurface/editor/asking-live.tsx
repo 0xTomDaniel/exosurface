@@ -6,7 +6,7 @@ import { type ReactNode, useEffect, useLayoutEffect, useRef, useState } from "re
 import type { Settled } from "../deliver.ts";
 import { type About, Asking, type AskingAt, broughtTo } from "./asking.tsx";
 import "./asking.css";
-import { followLines, type LineAsk } from "./asking-line.ts";
+import { followLines, type LineAsk, OWN_LINE } from "./asking-line.ts";
 import type { Ref } from "./blocks.ts";
 
 /** The stored form, version 1: fields are only added, each `opt`, or a browser's older record is refused and its words are lost. */
@@ -110,10 +110,11 @@ export function AskExo({ session, box, wordsOf, isNew, send, newId, asked, takeA
     void follow(one, end);
     void end.then(({ how }) => {
       // Not over a comment the person is writing meanwhile.
-      if (how !== "answered" || one.block === null || !one.comment || document.activeElement?.closest(".thread")) return;
-      // Nor once they have gone on to another line: that would move the lines they aim at. With the cursor nowhere they may be on their way out of the line, the button still down.
+      const active = document.activeElement;
+      if (how !== "answered" || one.block === null || !one.comment || active?.closest(".thread")) return;
+      // Nor once they have gone on to another line: that would move the lines they aim at. One from a line opens only while the cursor is in that very line, not in another field of its row.
       const at = blockIn(box);
-      if (at === one.block || (at === null && !isInLine)) posted(one.block, one.comment.thread);
+      if (isInLine ? at === one.block && active?.matches(OWN_LINE) : at === one.block || at === null) posted(one.block, one.comment.thread);
     });
   };
   const commentOn = (block: Ref) => ({ block, comment: { message: newId(), thread: newId() } });

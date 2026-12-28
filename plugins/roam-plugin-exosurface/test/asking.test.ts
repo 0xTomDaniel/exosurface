@@ -254,11 +254,24 @@ for (const where of ["on", "beside"]) void it(`shared-page#acceptance-mention: a
   }
 });
 
-/** Waits until Exo has had the one request and is done with it: by then its comments have opened, if they do. */
-async function taken({ hers, turns }: Awaited<ReturnType<typeof open>>): Promise<void> {
-  await hers.marked("lunch", "1");
-  while (turns().length === 0) await sleep(20);
-  await hers.wait(`document.querySelector(".exo-circle [role=img]").ariaLabel === "Exo is at rest"`);
+/** Lets go of a request that is held on its way, and waits until Exo was seen to work on it: by then its comments have opened, if they do. */
+async function taken({ hers }: Awaited<ReturnType<typeof open>>, ref: string): Promise<void> {
+  const exo = (is: string) => hers.wait(`document.querySelector(".exo-circle [role=img]").ariaLabel === "Exo is ${is}"`);
+  const goOn = running.model.hold();
+  try {
+    await hers.release();
+    await hers.marked(ref, "1");
+    await exo("working");
+  } finally {
+    goOn();
+  }
+  await exo("at rest");
+}
+/** The middle of what `find` finds, as it stands now, and a press there whatever stands there by then. */
+const middleOf = ({ browser }: Awaited<ReturnType<typeof open>>["hers"], find: string) =>
+  browser.evaluate<{ x: number; y: number }>(`(({ left, top, width, height }) => ({ x: left + width / 2, y: top + height / 2 }))(document.querySelector('${find}').getBoundingClientRect())`);
+async function pressAt({ browser }: Awaited<ReturnType<typeof open>>["hers"], at: { readonly x: number; readonly y: number }): Promise<void> {
+  for (const type of ["mousePressed", "mouseReleased"]) await browser.call("Input.dispatchMouseEvent", { type, ...at, button: "left", clickCount: 1 });
 }
 for (const size of [WIDE, NARROW]) for (const where of ["at the top", "scrolled"]) void it(`shared-page#acceptance-marks-clear, -mention: ${String(size.width)} pixels wide, ${where}, a line left with a request stays where it is when that is taken, and a press aimed at it before has the cursor there`, { skip }, async () => {
   const surface = await open();
@@ -278,11 +291,9 @@ for (const size of [WIDE, NARROW]) for (const where of ["at the top", "scrolled"
     await hers.wait(`document.querySelector('.b[data-id="tea"] .txt').contentEditable === "plaintext-only"`);
     await hers.hold();
     await hers.clickLine("tea");
-    const line = `document.querySelector('.b[data-id="lunch"] .txt')`;
-    const at = await browser.evaluate<{ x: number; y: number }>(`(({ left, top, width, height }) => ({ x: left + width / 2, y: top + height / 2 }))(${line}.getBoundingClientRect())`);
-    await hers.release();
-    await taken(surface);
-    for (const type of ["mousePressed", "mouseReleased"]) await browser.call("Input.dispatchMouseEvent", { type, ...at, button: "left", clickCount: 1 });
+    const at = await middleOf(hers, '.b[data-id="lunch"] .txt');
+    await taken(surface, "lunch");
+    await pressAt(hers, at);
     assert.equal(await browser.evaluate(`document.activeElement.closest(".b")?.dataset.id`), "lunch");
     await browser.evaluate(caretToEnd);
     await hers.type("!");
@@ -303,9 +314,30 @@ void it("rule: the comments of a question from the circle do not open while the 
     await hers.hold();
     await hers.enter();
     await hers.clickLine("tea");
-    await hers.release();
-    await taken(surface);
+    await taken(surface, "lunch");
     assert.deepEqual([await hers.box(), await hers.browser.evaluate("document.activeElement.closest('.b').dataset.id")], [null, "tea"]);
+  } finally {
+    await close();
+  }
+});
+
+for (const [what, field] of [["a cell of words", '[data-slot="cell:who"]'], ["a number", '[data-cell="cost"]']] as const) void it(`shared-page#acceptance-marks-clear, -mention: a request in a row's name, left for ${what} of the same row, opens nothing, and a press aimed at the next row has the cursor there`, { skip }, async () => {
+  const surface = await open();
+  const { exo, hers, close } = surface;
+  const inIt = (find: string) => hers.wait(`document.activeElement === document.querySelector('${find}')`);
+  try {
+    assert.ok((await exo.act(...table("a"))).ok);
+    for (const one of ['.b[data-id="a-1"] [data-slot="cell:who"]', '.b[data-id="a-2"] .txt']) await hers.wait(`document.querySelector('${one}')?.contentEditable === "plaintext-only"`);
+    await hers.clickLine("a-1");
+    await hers.browser.evaluate(caretToEnd);
+    await hers.type(" @Exo is that late?");
+    await hers.hold();
+    await pressAt(hers, await middleOf(hers, `.b[data-id="a-1"] ${field}`));
+    await inIt(`.b[data-id="a-1"] ${field}`);
+    const next = await middleOf(hers, '.b[data-id="a-2"] .txt');
+    await taken(surface, "a-1");
+    await pressAt(hers, next);
+    await inIt('.b[data-id="a-2"] .txt');
   } finally {
     await close();
   }
