@@ -8,6 +8,7 @@ import type { InputBlock } from "../editor/blocks.ts";
 import { drawing, insert, rowOf } from "./every-kind.ts";
 import { oneServer, skip } from "./one-server.ts";
 import { exoOf } from "./support.ts";
+import { undoingOn } from "./undoing-hands.ts";
 
 const openSurface = await oneServer();
 type Surface = Awaited<ReturnType<typeof openSurface>>;
@@ -132,6 +133,72 @@ void it("rule: the same in a step and in a table's cell, where no column moves; 
     await beside(surface, "row Exo: $180 Use");
     await bob.browser.wait(`${bob.part("step", ".when")}.value === "09:30"`);
     await beside(bob, "row Exo: $180");
+    assert.deepEqual(surface.errors(), []);
+  } finally {
+    await surface.close();
+  }
+});
+
+/** Ann, whose keys these are, and Bob, with what both see: these values, and this beside them. */
+async function twoThatUndo() {
+  const surface = await openSurface(BLOCKS);
+  const bob = await surface.another("Bob");
+  const both = async (values: Readonly<Record<string, string>>, ...all: readonly string[]) => {
+    await Promise.all([surface, bob].map(async (one) => { await one.values(values); await beside(one, ...all); }));
+  };
+  return { surface, both, ...undoingOn(surface.browser) };
+}
+
+void it("shared-page#acceptance-undo: Exo's value taken with Use is one act of hers: undone her own is back, beside nothing; done again it is Exo's", { skip }, async () => {
+  const { surface, both, undo, redo } = await twoThatUndo();
+  try {
+    const seen = await revisionOf(surface);
+    await surface.fill("museum", "10:15", "Enter");
+    await both({ museum: "10:15" });
+    assert.equal((await exoSets(surface, seen, "museum", "value", "09:30")).ok, false);
+    await both({ museum: "10:15" }, "museum Exo: 09:30 Use");
+    await press(surface, "Use 09:30 for Museum");
+    await both({ museum: "09:30" });
+    await undo();
+    await both({ museum: "10:15" });
+    await redo();
+    await both({ museum: "09:30" });
+    await undo();
+    await both({ museum: "10:15" });
+    await undo();
+    await both({ museum: "09:00" });
+    assert.deepEqual(surface.errors(), []);
+  } finally {
+    await surface.close();
+  }
+});
+
+void it("shared-page#acceptance-undo: her value that stands over Exo's, undone, gives what stood before it and ends the suggestion, whichever was first; done again it is hers", { skip }, async () => {
+  const { surface, both, undo, redo } = await twoThatUndo();
+  try {
+    const seen = await revisionOf(surface);
+    await surface.fill("museum", "10:15", "Enter");
+    await both({ museum: "10:15" });
+    assert.equal((await exoSets(surface, seen, "museum", "value", "09:30")).ok, false);
+    await both({ museum: "10:15" }, "museum Exo: 09:30 Use");
+    await undo();
+    await both({ museum: "09:00" });
+    await redo();
+    await both({ museum: "10:15" });
+    // Exo's was in first: it is what stood before hers, which was sent with what she had seen, and is one act.
+    await type(surface, "trains", ".val", "20");
+    assert.ok((await exoSets(surface, null, "trains", "value", 180)).ok);
+    await beside(surface, "trains Exo: $180");
+    await surface.typeEach("0");
+    await surface.press("Enter");
+    await both({ trains: "$200" }, "trains Exo: $180 Use");
+    await undo();
+    await both({ museum: "10:15", trains: "$180" });
+    await redo();
+    await both({ museum: "10:15", trains: "$200" });
+    await undo();
+    await undo();
+    await both({ museum: "09:00", trains: "$180" });
     assert.deepEqual(surface.errors(), []);
   } finally {
     await surface.close();
