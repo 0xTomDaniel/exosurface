@@ -4,6 +4,7 @@ import assert from "node:assert/strict";
 import { join } from "node:path";
 import { insert, plain } from "../test/every-kind.ts";
 import { handleOn } from "../test/moving-hands.ts";
+import { limited } from "./limits.ts";
 import { NARROW, openSurface, WIDE } from "./surface-page.ts";
 
 /** Ann writes on a blank surface that Bob has open too. Each step is checked on her page at once, as saved, and on his. */
@@ -39,10 +40,14 @@ export async function writing(pictures: string): Promise<void> {
     await surface.press("Enter");
     await surface.typeEach("/head");
     await surface.press("ArrowDown");
+    const offered = `[...document.querySelectorAll('[role="option"]')].filter((one) => one.checkVisibility()).map((one) => [one.textContent, one.ariaSelected])`;
+    assert.deepEqual(await surface.browser.evaluate(offered), [["Big heading", "false"], ["Heading", "true"]], "the list as she picks");
     await surface.press("Enter");
     await surface.typeEach("Plan");
     await check("a slash and a heading picked", ["Pack bags and shoes", "Plan"], ["plain", "heading"]);
-    const [, heading] = await surface.lines();
+    const [line, heading] = await surface.lines();
+    assert.deepEqual([line?.type, heading?.type, heading?.words], ["text", "h2", "Plan"], "drawn as a heading");
+    assert.ok(Number.parseFloat(heading?.size ?? "") > Number.parseFloat(line?.size ?? ""), "in larger letters than a line");
     assert.equal(await surface.caret(), `${heading?.ref ?? ""}: Plan|`);
     console.log("ok shared-page#acceptance-insert: a slash in the empty line, a heading picked: the line is that heading, with the cursor in it");
     await surface.press("Enter");
@@ -57,8 +62,10 @@ export async function writing(pictures: string): Promise<void> {
     await check("and all of it after a reload of Bob's page", ["Pack bags and shoes", "Plan", "Book it", "milk", "jam", "bread and butter"]);
     // A line she does remove comes to the list, so the list had time for the joined one too.
     const milk = (await surface.lines()).find(({ words }) => words === "milk");
-    await handleOn(surface.browser).press(milk?.ref ?? "");
-    await handleOn(surface.browser).choose("Delete");
+    await limited("Delete in the line's menu", async () => {
+      await handleOn(surface.browser).press(milk?.ref ?? "");
+      await handleOn(surface.browser).choose("Delete");
+    }, surface, 60_000);
     await check("one line deleted by its menu", ["Pack bags and shoes", "Plan", "Book it", "jam", "bread and butter"]);
     for (const one of [surface, bob]) {
       const button = `[...document.querySelectorAll(".exo-bar button")].find((one) => one.textContent.startsWith("Removed"))`;

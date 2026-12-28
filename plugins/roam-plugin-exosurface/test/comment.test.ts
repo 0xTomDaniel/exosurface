@@ -70,7 +70,7 @@ const answers = (count: number) => eventually(`${String(count)} answers`, async 
 const sectionsIn = (words: string) =>
   (dataIn(words, "surface-start") as { sections: { ref: string; blocks: { ref: string }[] }[] }).sections.map(({ ref, blocks }) => [ref, ...blocks.map((block) => block.ref)]);
 
-void it("takes two comments sent before the first answer to Exo in order, once each, with block, section and thread; each reply is in its own thread", async () => {
+void it("roam-page-turns#acceptance-queued-pages, acceptance-answer-here: takes two comments sent before the first answer to Exo in order, once each, with block, section and thread; each reply is in its own thread", async () => {
   const { comment } = await actsOf(ann);
   const answer = model.hold();
   const first = { cause: "one", page: "a page", message: "m1", text: "Too <much>", on: { block: "budget", thread: "t-budget" } };

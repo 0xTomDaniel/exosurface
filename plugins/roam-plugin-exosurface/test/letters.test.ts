@@ -43,7 +43,7 @@ const MODULE = process.env["LETTERS_WITHOUT"] === undefined;
 /** Whether letters are there again: not once Pi Roam has forgotten the page. */
 const comesHome = ({ meanwhile }: Way) => meanwhile !== "client forgotten";
 for (const way of WAYS.filter(comesHome))
-  void it(`every letter is there once and in order on return, the page gone in the turn of the last one: ${named(way)}`, skip, () => clean(async () => {
+  void it(`roam-page-turns#acceptance-return-together: every letter is there once and in order on return, the page gone in the turn of the last one: ${named(way)}`, skip, () => clean(async () => {
     const { text, expected, shown, offered } = await comesBack(roam, MODULE, way);
     assert.deepEqual({ text, shown }, { text: expected, shown: expected });
     // Taken before Pi Roam gave all letters new names, the first batch can't be asked for any more: it is offered as well.

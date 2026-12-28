@@ -1,9 +1,11 @@
 // Exo reads a surface and writes it back as a whole, in a scripted turn: demo/insert. Printed: the surface, what is saved as
 // changed after each write, and what Exo was told. Any step that is not as it should be ends it with an error.
 import assert from "node:assert/strict";
+import { screenOf } from "../test/comments/screen.ts";
 import { insert, type Insert } from "../test/every-kind.ts";
 import { type Answer, exoTurns, type Part, READ, withBlocks, writes } from "../test/exo-turns.ts";
 import { actsOn, EQUAL, EVERY, heading, KEPT, line, orders, PAIRS, SAID } from "../test/write-back-surfaces.ts";
+import { shownIn, watchPage } from "./outside.ts";
 
 type Say = (step: string, what: unknown) => void;
 /** What a block was and is, by what the surface says Exo did last. */
@@ -34,7 +36,7 @@ async function surfaceOf(say: Say, turns: Awaited<ReturnType<typeof exoTurns>>, 
     return { revision, lines };
   };
   return {
-    ...surface, show,
+    ...surface, server: turns.server, show,
     /** What Exo was told of a write, and what was saved as changed by it. */
     told: async (what: string, answer: Answer) => {
       const did = (await page.read()).revision === shown ? [] : (await page.round()).blocks.map(said);
@@ -56,6 +58,7 @@ async function sameBack({ ask, show, told }: Awaited<ReturnType<typeof surfaceOf
   assert.equal(answer.refused, undefined);
 }
 const DAY = [insert("day", heading, { "": "Monday" }), line("museum", "The museum at ten"), line("lunch", "Lunch"), line("walk", "Walk"), line("fado", "Fado")];
+const ESTIMATE = [insert("estimate", heading, { "": "Estimate" }), insert("quantity", { type: "input", text: true, value: { holds: "number", value: 6, unit: "" } }, { "": "Quantity" }), line("total", "Total: 42")];
 const reworded = (parts: readonly Part[], ...refs: string[]) =>
   withBlocks(parts, (blocks) => blocks.map((block) => (refs.includes(block.ref) ? { ...block, words: { "": `${block.words[""] ?? ""}, late` } } : block)));
 
@@ -110,6 +113,38 @@ export const WRITES: Readonly<Record<string, (say: Say) => Promise<void>>> = {
     assert.deepEqual(await told("other words for Lunch", refused), { did: [], ...standing });
     assert.match(refused.refused ?? "", /The block lunch is kept/);
     say("ok", "refused: the kept words stand, and there is no version");
+  }),
+  /** Ann, who has the surface open, saves another quantity once Exo has made its whole new surface, before that is saved. */
+  stale: (say) => withSurface(say, ESTIMATE, async ({ page, person, session, server, ask, show, told, version }) => {
+    const hers = await screenOf(server, person, session);
+    try {
+      const watched = await watchPage(hers.browser);
+      const quantity = (value: string) => hers.wait(`document.querySelector('.b[data-id="quantity"] .val')?.value === "${value}"`);
+      await quantity("6");
+      let standing: Awaited<ReturnType<typeof show>> | undefined;
+      const answers = await ask("another quantity", READ, async (read) => {
+        const proposal = writes(withBlocks(partsIn(read), (blocks) => blocks.map((block) => (block.ref === "quantity" ? { ...block, value: { ...block.value, value: 20 } } : block.ref === "total" ? { ...block, words: { "": "Total: 140" } } : block))));
+        assert.ok((await page.act({ do: "value", ref: "quantity", field: "value", value: 9 })).ok);
+        standing = await show("once Ann set the quantity to 9, after Exo made its proposal");
+        return proposal;
+      });
+      const refused = answers.at(-1) ?? {};
+      assert.deepEqual(await told("the whole surface, with the quantity at 20 and its total", refused), { did: [], ...standing });
+      assert.match(refused.refused ?? "", /quantity was changed by someone else since, and theirs stands\..*Nothing was changed/);
+      const now = (await page.read()).blocks;
+      say("the quantity as saved", now.find(({ ref }) => ref === "quantity")?.value);
+      assert.deepEqual(now.map(({ value, words }) => [words[""], "value" in value ? value["value"] : null]), [["Estimate", null], ["Quantity", 9], ["Total: 42", null]]);
+      assert.equal(await version(), null, "no version for the refused write");
+      await quantity("9");
+      // Exo's 20 stands beside hers there, to use or to let go: shared-page#acceptance-person-wins.
+      const frames = await watched.until("Use");
+      const shown = shownIn(frames, ["Total: 140", "changed by someone else", "theirs stands", "Nothing was changed", "refused", "surface-", "version", "revision"]);
+      say(`her open page showed of the refusal, in ${String(frames.length)} states`, shown.join(", ") || "nothing");
+      assert.deepEqual([shown, hers.errors()], [[], []]);
+      say("ok roam-page-turns#acceptance-stale", "the quantity Ann saved stands, Exo was told that its read is out of date, there is no version of its write, and her page showed nothing of it");
+    } finally {
+      await hers.close();
+    }
   }),
   "item-refs": (say) => withSurface(say, EQUAL, async (on) => {
     for (const { by } of PAIRS) for (const n of [1, 2]) await on.comment(`${by}${String(n)}`);

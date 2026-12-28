@@ -1,5 +1,6 @@
 // An Exo that answers a press in words outside the surface, for the test and the demo of the one correction.
-import { exo, type Estimate, PRESS } from "./estimate.ts";
+import type { Browser } from "@earendil-works/pi-roam/v1/testing";
+import { dataIn, exo, type Estimate, PERSON, PRESS } from "./estimate.ts";
 import { limited } from "./limits.ts";
 import { type Answer, type ModelMessage, type ModelRequest, type Script, wordsOf } from "./scripted-model.ts";
 
@@ -38,3 +39,34 @@ export async function watchWords({ page }: Estimate): Promise<() => Promise<stri
   })()`), page);
   return () => limited("the words the page showed", () => page.browser.evaluate<string>("window.shownWords.join('\\n')"), page);
 }
+
+/**
+ * Keeps every text the page in this browser shows from now on, frame by frame, also on each page it opens next. `until`: the texts of
+ * the page that is open, once the last of them has these words.
+ */
+export async function watchPage(browser: Browser) {
+  const watch = `${PERSON}
+    window.shownWords = [];
+    const look = () => {
+      const now = document.body === null ? "" : person.words();
+      if (now !== window.shownWords.at(-1)) window.shownWords.push(now);
+      requestAnimationFrame(look);
+    };
+    look();`;
+  await browser.call("Page.addScriptToEvaluateOnNewDocument", { source: `{ ${watch} }` });
+  await browser.evaluate(`void (() => { ${watch} })()`);
+  return {
+    until: (words: string) => limited(`the page to show: ${words}`, async () => {
+      await browser.wait(`window.shownWords.at(-1).includes(${JSON.stringify(words)})`);
+      return browser.evaluate<readonly string[]>("window.shownWords");
+    }, { browser }, 60_000),
+  };
+}
+/** What a request has for Exo alone: the names of its data, how it is to answer, and the names of the act and its thread. */
+export const forExoAlone = (request: string): readonly string[] => {
+  const act = dataIn(request, "surface-act") as { readonly act: string; readonly thread?: string } | null;
+  const start = dataIn(request, "surface-start") as { readonly answer: string } | null;
+  return ["<sender", "surface-act", "surface-start", "surface-thread", "surface-changes", "surface-press", ...(act ? [act.act, act.thread ?? act.act] : []), ...(start ? [start.answer] : [])];
+};
+/** Which of `words` the page showed in any of its `frames`. */
+export const shownIn = (frames: readonly string[], words: readonly string[]): readonly string[] => words.filter((one) => frames.some((frame) => frame.includes(one)));
