@@ -3,7 +3,8 @@ import assert from "node:assert/strict";
 import { it, type TestContext } from "node:test";
 import { holdBackAfter, letGo } from "../demo/surface-page.ts";
 import type { Insert } from "./every-kind.ts";
-import { keepingOn } from "./keeping-hands.ts";
+import { inNextRound, keepingOn } from "./keeping-hands.ts";
+import { handleOn } from "./moving-hands.ts";
 import { oneServer } from "./one-server.ts";
 import { undoingOn } from "./undoing-hands.ts";
 import { seenOf, seenUntil, watch } from "./words-seen.ts";
@@ -106,3 +107,34 @@ void it("lines of Exo's that she cleared come back whole with Ctrl+Z, not as if 
   assert.deepEqual(seen.map(({ eye }) => eye.length), [PARAGRAPH.length]);
   await page.both(OLD, "Pack");
 });
+
+for (const [what, her] of [["a change back", "bags"], ["a change back", "castle"], ["a removal", "bags"]] as const)
+  void it(`${what} that another takes back brings Exo's words back whole at once on this page too, and her cursor stays where it was in ${her === "castle" ? "that line" : "another line"}`, { skip }, async (t) => {
+    const page = await castle(t);
+    const bob = await page.another("Bob");
+    await inNextRound(page, { do: "text", ref: "castle", old: "nine", new: NEW.slice(20) });
+    for (const one of [page, bob]) await one.browser.wait(`(${seenOf("castle")}) === ${JSON.stringify(NEW)}`);
+    await page.putCaret(her, 3);
+    const caret = await page.caret();
+    if (what === "a removal") {
+      const { key, choose } = handleOn(bob.browser);
+      await key("castle", "Enter");
+      await choose("Delete");
+    } else {
+      const button = `[...document.querySelectorAll("button")].find((one) => one.ariaLabel?.startsWith("Change back: "))`;
+      await bob.browser.wait(button);
+      await bob.click(button);
+    }
+    const between = what === "a removal" ? undefined : OLD;
+    await page.browser.wait(`${page.part("castle", ".txt")}?.textContent === ${JSON.stringify(between)}`);
+    await page.saved((blocks) => { assert.equal(blocks.get("castle")?.words[""], between); });
+    await watch(page.browser, "castle");
+    await undoingOn(bob.browser).undo();
+    const seen = await seenUntil(page.browser, NEW);
+    assert.deepEqual(seen.map(({ eye }) => eye.length), [...(between === undefined ? [] : [between.length]), NEW.length]);
+    assert.equal(await page.caret(), caret);
+    await page.typeEach("abc");
+    if (her === "castle") await page.both(`Theabc${NEW.slice(3)}`, "Pack");
+    else await page.both(NEW, "Pacabck");
+    assert.deepEqual(bob.browser.errors, []);
+  });
