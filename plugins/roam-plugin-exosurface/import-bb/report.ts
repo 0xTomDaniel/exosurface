@@ -31,6 +31,7 @@ export function report({ unread, empty, archived, fileless, unknown }: Pick<Foun
   const lines = outcomes.flatMap((one, at) => {
     const surface = `surface ${String(at + 1)}${names ? ` "${one.name}"` : ""}`;
     if (one.kind === "failed") return [`${surface}: NOT MADE${own(one.why)}`];
+    if (one.kind === "archived") return [`${surface}: archived in this Pi Roam since it came, left there`];
     const there = one.kind !== "there" ? [] : [
       ...(one.into === "new" ? [] : [one.into === "Home" ? "in the person's own Home" : "here already"]),
       ...(one.into === "new" ? [] : [one.pages.length === 0 ? "left as it is" : `${pagesOf(one.pages.map(({ at: page }) => page))} came now, after what stands there`]),
@@ -56,8 +57,8 @@ export function report({ unread, empty, archived, fileless, unknown }: Pick<Foun
       ...(archived.length === 0 ? [] : [`${some(archived.length, "surface")} archived in BB, left there${names ? `: ${archived.map((name) => `"${name}"`).join(", ")}` : ""}`]),
       ...(fileless === 0 ? [] : [`${some(fileless, "thread folder")} without a file of pages: no page there, or the copy is not whole`]),
       ...(unknown === 0 ? [] : [`${some(unknown, "thread")} named beside the copy and not in it`]),
-      `${some(outcomes.length + unread.length + empty, "surface")}: ${many("counted") === "0" ? "" : `${many("counted")} only counted, `}${many("new")} made, ${many("here")} here already, ${many("Home")} in Home, ${many("failed")} not made, ${String(unread.length)} unreadable, ${String(empty)} without a page; ${some(pages.length, "page")} ${many("counted") === "0" ? "came" : "counted"}, ${String(pages.filter(({ came }) => !came).length)} of them unreadable`,
+      `${some(outcomes.length + unread.length + empty, "surface")}: ${many("counted") === "0" ? "" : `${many("counted")} only counted, `}${many("new")} made, ${many("here")} here already, ${many("Home")} in Home, ${many("archived")} archived here, ${many("failed")} not made, ${String(unread.length)} unreadable, ${String(empty)} without a page; ${some(pages.length, "page")} ${many("counted") === "0" ? "came" : "counted"}, ${String(pages.filter(({ came }) => !came).length)} of them unreadable`,
     ],
-    allThere: unread.length === 0 && outcomes.every((one) => (one.kind === "counted" ? one.pages.every(({ came }) => came) : one.kind === "there" && one.standIns.length === 0)),
+    allThere: unread.length === 0 && outcomes.every((one) => (one.kind === "counted" ? one.pages.every(({ came }) => came) : one.kind === "archived" || (one.kind === "there" && one.standIns.length === 0))),
   };
 }

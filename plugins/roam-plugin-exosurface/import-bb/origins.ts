@@ -2,8 +2,9 @@
 // too (earlier-chat/), so in the backup of the person's data; the page ids, and what the copy says of itself, are here alone.
 // The file is kept for good, so a run adds to it: what it says of a surface or a page known before stays.
 import { spawnSync } from "node:child_process";
-import { existsSync, readFileSync } from "node:fs";
-import { join } from "node:path";
+import { existsSync, readFileSync, renameSync } from "node:fs";
+import { dirname, join } from "node:path";
+import type { SessionId } from "@earendil-works/pi-roam/v1";
 import { z } from "zod";
 import own from "../package.json" with { type: "json" };
 import { markOf } from "./blocks.ts";
@@ -15,7 +16,7 @@ const Origins = z.object({
   /** The data directory of the Pi Roam they went into. */
   into: z.string(),
   surfaces: z.array(z.object({
-    thread: z.string(), session: z.string().nullable(), created: z.string().optional(), updated: z.string().optional(), sessionId: z.unknown(), epoch: z.unknown(), date: z.string(),
+    thread: z.string(), session: z.string().transform((id) => id as SessionId).nullable(), created: z.string().optional(), updated: z.string().optional(), sessionId: z.unknown(), epoch: z.unknown(), date: z.string(),
     /** `mark` starts the ref of every block of the page. `by`: the import that brought it; the same one over the same copy gives every block the same ref. */
     pages: z.array(Page),
   })),
@@ -30,6 +31,11 @@ export function originsIn(file: string): Origins | undefined {
   } catch {
     throw new Error(`${file} is not as an import writes it: it is kept for good, so move it elsewhere first`);
   }
+}
+
+/** Another Pi's file stays as it was, under a name of its own. */
+export function setAside(file: string): void {
+  renameSync(file, join(dirname(file), `origins-until-${new Date().toISOString().replaceAll(":", "-")}.json`));
 }
 
 /** This import: the plugin's version, and its commit where it is in a git folder, "-dirty" after one with changes. */

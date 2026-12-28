@@ -2,7 +2,7 @@
 // surface's own document. A page is known by the refs of its blocks, those removed since too, so a second run finds it and leaves it alone.
 // It does not say that a change is finished: that would start Exo on every page.
 import { randomUUID } from "node:crypto";
-import { BACKGROUND_CONTEXT as context, Me, NAME_MAX, PI_WORKSPACE, type SessionId, until, Workspace } from "@earendil-works/pi-roam/v1";
+import { ArchivedPlace, BACKGROUND_CONTEXT as context, isChordError, Me, NAME_MAX, PI_WORKSPACE, type SessionId, until, Workspace } from "@earendil-works/pi-roam/v1";
 import type { TestServer } from "@earendil-works/pi-roam/v1/testing";
 import { SurfacePlace } from "../contract.ts";
 import { SurfaceDocument } from "../document-contract.ts";
@@ -29,6 +29,8 @@ export type PageOutcome = { readonly at: number; readonly from: string; readonly
 export type Outcome = { readonly from: string; readonly name: string } & (
   | { readonly kind: "there"; readonly into: "new" | "here" | "Home"; readonly session: SessionId; readonly placed: boolean; readonly pages: readonly PageOutcome[]; readonly taken: readonly number[]; readonly standIns: readonly number[] }
   | { readonly kind: "failed"; readonly why: string }
+  /** It came once, and a person archived its surface in Pi Roam since. */
+  | { readonly kind: "archived" }
   /** Only read, and counted as it would come. */
   | { readonly kind: "counted"; readonly pages: readonly PageOutcome[] }
 );
@@ -54,7 +56,9 @@ export async function whoseHome(roam: Connection): Promise<{ readonly name: stri
   const me = await roam.get(Me, {}, context);
   const pi = await roam.get(Workspace, { workspace: PI_WORKSPACE }, context);
   try {
-    const own = await until(mine.place, () => true, context);
+    // A Home that was never opened has no place yet; a place not known yet would count among the others.
+    await mine.open({}, context);
+    const own = await until(mine.place, (place) => place !== null, context);
     const { rows } = await until(pi.children, () => true, context);
     const caller = await until(me.me, () => true, context);
     return { name: caller.kind === "person" ? caller.name : "", others: rows.filter(({ kind, workspace }) => kind === Place.name && workspace !== own).length };
@@ -69,9 +73,10 @@ export async function whoseHome(roam: Connection): Promise<{ readonly name: stri
  * BB's Home goes into the person's own, each other surface into one of its own, in steps, and one that stopped goes on from them, in the
  * next run too: made; the place for BB's chat, while nothing is said there yet; its name; its pages; opened, which ends its making.
  * A surface is known by the marks of its pages, else by its place, whatever stands on it. Pages that are missing come after what stands
- * there, whoever has opened it since; all else on it stays as it is.
+ * there, whoever has opened it since; all else on it stays as it is. `before`: the session each thread had, by origins.json: one that is
+ * archived now, which nobody can read, is known by that alone, and left archived.
  */
-export async function importSurfaces(roam: Connection, surfaces: readonly BbSurface[]): Promise<Outcome[]> {
+export async function importSurfaces(roam: Connection, surfaces: readonly BbSurface[], before: ReadonlyMap<string, SessionId> = new Map()): Promise<Outcome[]> {
   const mine = await homeOf(roam);
   try {
     const here = await standingOn(roam, (await sessionsOf(roam)).keys());
@@ -79,14 +84,20 @@ export async function importSurfaces(roam: Connection, surfaces: readonly BbSurf
     for (const [session, { now, gone }] of here) {
       const refs = [...now.map(({ ref }) => ref), ...gone];
       if (surfaces.some(({ pages }) => pages.some((page) => isOn(page, refs)))) continue;
-      const { thread } = await chatOn(roam, session, (chat) => chat.look({}, context));
-      if (thread !== null) placed.set(thread, session);
+      // Refused on one of somebody else's where this person may only read: no import of theirs made it.
+      const chat = await unlessRefused(chatOn(roam, session, (one) => one.look({}, context)));
+      if (chat !== undefined && chat.thread !== null) placed.set(chat.thread, session);
     }
     const outcomes: Outcome[] = [];
     for (const { from, name, pages } of surfaces) {
       try {
         const marked = [...here].find(([, { now, gone }]) => pages.some((page) => isOn(page, [...now.map(({ ref }) => ref), ...gone])))?.[0];
         const known = from === HOME ? await homeSession(mine) : marked ?? placed.get(from);
+        const was = before.get(from);
+        if (known === undefined && was !== undefined && (await isArchived(roam, was))) {
+          outcomes.push({ kind: "archived", from, name });
+          continue;
+        }
         const session = known ?? (await newSurface(roam, mine, from, here));
         const { now, gone } = (from === HOME ? (await standingOn(roam, [session])) : here).get(session) ?? { now: [], gone: [] };
         const missing = pages.filter((page) => !isOn(page, [...now.map(({ ref }) => ref), ...gone]));
@@ -113,6 +124,23 @@ export async function importSurfaces(roam: Connection, surfaces: readonly BbSurf
   } finally {
     mine.release();
   }
+}
+
+/** What `asked` gives; undefined when Pi Roam refuses it to the person. */
+async function unlessRefused<T>(asked: Promise<T>): Promise<T | undefined> {
+  try {
+    return await asked;
+  } catch (error) {
+    if (isChordError(error, "forbidden")) return undefined;
+    throw error;
+  }
+}
+
+/** Whether `session` is archived in Pi Roam, where this person could restore it: Pi Roam refuses the question for any other. */
+async function isArchived(roam: Connection, session: SessionId): Promise<boolean> {
+  const place = await unlessRefused(roam.get(ArchivedPlace, { workspace: session }, context));
+  place?.release();
+  return place !== undefined;
 }
 
 /** The person's Home, made by the plugin's own way if they have none. */
@@ -211,7 +239,8 @@ async function filled(roam: Connection, session: SessionId, name: string | null,
   };
   try {
     await until(place.open, (open) => open !== null, context);
-    if (name !== null && (await sessionsOf(roam)).get(session) === SURFACE_NAME) {
+    // The list follows what was made, so a surface made just now may not be in it yet: then nobody has named it.
+    if (name !== null && ((await sessionsOf(roam)).get(session) ?? SURFACE_NAME) === SURFACE_NAME) {
       const named = await title.rename({ name: name.slice(0, NAME_MAX) }, context);
       if (!named.ok) throw new Error(`the surface cannot be named: ${named.why}`);
     }

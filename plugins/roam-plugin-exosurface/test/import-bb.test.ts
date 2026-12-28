@@ -6,8 +6,8 @@ import { cpSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, stat
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, before, describe, it } from "node:test";
-import { BACKGROUND_CONTEXT as context, type SessionId, until } from "@earendil-works/pi-roam/v1";
-import { owner, type TestServer, within } from "@earendil-works/pi-roam/v1/testing";
+import { BACKGROUND_CONTEXT as context, type SessionId, until, type WorkspaceId } from "@earendil-works/pi-roam/v1";
+import { owner, type TestServer, thingsStore, within } from "@earendil-works/pi-roam/v1/testing";
 import { z } from "zod";
 import { SurfaceActs, SurfaceReport } from "../contract.ts";
 import { SurfaceDocument } from "../document-contract.ts";
@@ -17,11 +17,14 @@ import { markOf, translated } from "../import-bb/blocks.ts";
 import { pagesIn } from "../import-bb/copy.ts";
 import { compared, type Saved } from "../import-bb/count.ts";
 import { type Connection, importSurfaces, type Outcome, whoseHome } from "../import-bb/import.ts";
-import { originsIn, originsOf } from "../import-bb/origins.ts";
+import { alone } from "../import-bb/lock.ts";
+import { originsIn, originsOf, setAside } from "../import-bb/origins.ts";
 import { report } from "../import-bb/report.ts";
 import { threadsBeside } from "../import-bb/threads.ts";
 import { SurfaceName } from "../naming/contract.ts";
+import { surfacesPlugin } from "../plugin.ts";
 import { madeUpCopy } from "./bb-copy.ts";
+import { pressedSurface, setArchived } from "./removal.ts";
 import { clientOf, newSurface, opened, personAt, startServer } from "./support.ts";
 
 /** What the page "every" is on a surface, a section of it, written out by hand from test/all-blocks.ts: kind, words, value; indented by what holds it. */
@@ -476,8 +479,74 @@ button call default Guest name | Call`));
     const { lines, allThere } = report({ unread: [], empty: 0, archived: [], fileless: 0, unknown: 0 }, outcomes, { say: "numbers" });
     assert.ok(allThere && lines[0]?.includes("Home was talked in already: BB's old Home chat has no place above it"));
     assert.equal((await whoseHome(roam)).name, "Ida");
-    // The Pi's owner is told of the others.
-    assert.ok((await whoseHome(await server.client(await owner(server, context), context))).others > runs.length);
+    // The Pi's owner is told of the others, never of their own place, whether it was there before or not.
+    const asOwner = await server.client(await owner(server, context), context);
+    const { others } = await whoseHome(asOwner);
+    assert.ok(others > runs.length);
+    assert.equal((await whoseHome(asOwner)).others, others);
+  });
+
+  void it("get BB's name though the list of surfaces is late, and pass by a surface of somebody else's where the person may only read", async () => {
+    const [jan, kim] = [await personAt(server, "Jan"), await personAt(server, "Kim")];
+    const things = await thingsStore(server.host, context);
+    const by = { kind: "plugin", plugin: surfacesPlugin.name } as const;
+    const { session: theirs } = await pressedSurface(server, kim);
+    await things.setRole({ workspace: theirs as string as WorkspaceId, party: { kind: "person", person: jan.person }, role: "viewer", source: by, by }, context);
+    const roam = await server.client(jan, context);
+    const { surfaces: list } = await roam.get(MySurfaces, {}, context);
+    await until(list, (all) => all?.length === 1, within("Kim's surface", context));
+    // Jan's list as another person sees theirs: what the import makes is never in it. The place of Kim's surface is asked for all the same.
+    const lee = await server.client(await personAt(server, "Lee"), context);
+    const late = new Proxy(roam, { get: (host, key) => (key === "get" ? async (...asked: Parameters<Connection["get"]>) => ((asked[0] as unknown) === MySurfaces ? lee : roam).get(...asked) : (Reflect.get(host, key) as unknown)) });
+    const [trip] = pagesIn(copy).surfaces.slice(1);
+    assert.ok(trip);
+    made(await importSurfaces(late, [trip]), "trip-1");
+    assert.deepEqual((await until(list, (all) => all?.length === 2, within("the surface", context)))?.map(({ name }) => name).toSorted(), ["New surface", "Torn"]);
+    assert.equal(made(await importSurfaces(roam, [trip]), "trip-1").into, "here");
+  });
+
+  void it("do not come again to a surface archived in Pi Roam since, which is named, and come to it again once it is restored", async () => {
+    const mia = await personAt(server, "Mia");
+    const roam = await server.client(mia, context);
+    const surfaces = pagesIn(copy).surfaces.slice(1);
+    const { session } = made(await importSurfaces(roam, surfaces), "trip-1");
+    const { surfaces: list } = await roam.get(MySurfaces, {}, context);
+    const place = await until((await roam.get(MyHome, {}, context)).place, (known) => known !== null, context);
+    assert.ok(place !== null);
+    const known = new Map([["trip-1", session]]);
+    await setArchived(server, session, place);
+    await until(list, (all) => all?.length === 0, within("the surface to leave the list", context));
+    const outcomes = await importSurfaces(roam, surfaces, known);
+    assert.deepEqual([outcomes, await until(list, () => true, context)], [[{ kind: "archived", from: "trip-1", name: "Torn" }], []]);
+    const { lines, allThere } = report({ unread: [], empty: 0, archived: [], fileless: 0, unknown: 0 }, outcomes, { say: "numbers" });
+    assert.deepEqual([lines[0], allThere], ["surface 1: archived in this Pi Roam since it came, left there", true]);
+    await setArchived(server, session, place, false);
+    await until(list, (all) => all?.length === 1, within("the surface to be back", context));
+    assert.equal(made(await importSurfaces(roam, surfaces, known), "trip-1").session, session);
+  });
+
+  void it("have their origins kept: a file of another form is refused, another Pi's is set aside as it was; and a run that cannot lock says why", () => {
+    const folder = mkdtempSync(join(tmpdir(), "bb-origins-"));
+    try {
+      const file = join(folder, "origins.json");
+      // As the first form was: without the Pi, and one import for all pages.
+      writeFileSync(file, JSON.stringify({ by: { version: "1", commit: null }, surfaces: [{ surface: 1, session: "s-1", thread: "trip-1", date: "2020", pages: [{ id: "a", mark: "b" }] }] }));
+      assert.throws(() => originsIn(file), /is not as an import writes it: it is kept for good, so move it elsewhere first/);
+      const others = originsOf("another pi", pagesIn(copy), []);
+      writeFileSync(file, others);
+      setAside(file);
+      const [name = "", ...more] = readdirSync(folder);
+      assert.match(name, /^origins-until-.*\.json$/);
+      assert.deepEqual([more, readFileSync(join(folder, name), "utf8"), originsIn(file)], [[], others, undefined]);
+
+      const lock = alone(folder);
+      assert.throws(() => alone(folder), /another import into this Pi Roam is at work/);
+      lock.close();
+      alone(folder).close();
+      assert.throws(() => alone(join(folder, "nowhere")), /cannot make sure that it runs alone, by a file in .*nowhere: unable to open database file/);
+    } finally {
+      rmSync(folder, { recursive: true, force: true });
+    }
   });
 
   void it("have a page's name once, though a smaller heading stands above it", () => {

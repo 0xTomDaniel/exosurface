@@ -1,5 +1,6 @@
 // Brings the pages of a copy of Exosurface's state folder in BB into a Pi Roam that runs on this machine, as its owner:
 //   node import-bb/command.ts COPY --pi NAME | --dir FOLDER | --count [--archived]
+// The page code is to be built first: node ../roam-page-code/build.ts (just setup-dependencies alone does not do it).
 // COPY is only read; names-dates.json beside it, if there, has the threads' titles and dates (threads.ts). It starts no Pi Roam and asks
 // for the one it is to go into, so that it never lands in another. Stopped, it is run again: what is there already stays as it is.
 // --count: brings nothing and asks no Pi Roam; says in numbers and kinds alone, no name and no word, what of each page would come.
@@ -8,31 +9,16 @@ import { spawnSync } from "node:child_process";
 import { renameSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { dirname, join, resolve } from "node:path";
-import { DatabaseSync } from "node:sqlite";
 import { parseArgs } from "node:util";
 import { asOwner } from "./as-owner.ts";
 import { pagesIn } from "./copy.ts";
 import { counted, importSurfaces, whoseHome } from "./import.ts";
-import { originsIn, originsOf } from "./origins.ts";
+import { alone } from "./lock.ts";
+import { originsIn, originsOf, setAside } from "./origins.ts";
 import { report } from "./report.ts";
 import { threadsBeside } from "./threads.ts";
 
 const USAGE = "usage: node import-bb/command.ts COPY --pi NAME | --dir FOLDER | --count [--archived]";
-
-/**
- * This run alone on the Pi Roam whose data is in `data`, until the process ends: a second one would make surfaces twice. Held by a lock on an
- * empty file there, which the system lets go of however the process ends, so the file that stays means nothing; by SQLite, as Node has
- * no such lock of its own. Not in the temporary folder, which on macOS is another one in another login.
- */
-function alone(data: string): DatabaseSync {
-  const lock = new DatabaseSync(join(data, "exosurface-import.lock"));
-  try {
-    lock.exec("BEGIN EXCLUSIVE");
-  } catch {
-    throw new Error("another import into this Pi Roam is at work: wait until it has ended");
-  }
-  return lock;
-}
 
 async function run(): Promise<boolean> {
   const { positionals: [copy, ...more], values: { pi, dir, count = false, archived = false } } = parseArgs({ allowPositionals: true, options: { pi: { type: "string" }, dir: { type: "string" }, count: { type: "boolean" }, archived: { type: "boolean" } } });
@@ -61,9 +47,8 @@ async function run(): Promise<boolean> {
     const origins = join(dirname(resolve(copy)), "origins.json");
     // Read first: one that cannot be read is not written over.
     const known = originsIn(origins);
-    const outcomes = await importSurfaces(roam, found.surfaces);
-    // Another Pi's stays as it was, under a name of its own.
-    if (known !== undefined && known.into !== data) renameSync(origins, join(dirname(origins), `origins-until-${new Date().toISOString().replaceAll(":", "-")}.json`));
+    const outcomes = await importSurfaces(roam, found.surfaces, new Map(known?.into === data ? known.surfaces.flatMap(({ thread, session }) => (session === null ? [] : [[thread, session]])) : []));
+    if (known !== undefined && known.into !== data) setAside(origins);
     writeFileSync(`${origins}.part`, originsOf(data, found, outcomes, known), { mode: 0o600 });
     renameSync(`${origins}.part`, origins);
     const { lines, allThere } = report(found, outcomes, { say: "names" });
