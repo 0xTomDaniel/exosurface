@@ -60,7 +60,7 @@ export async function versions(pictures: string): Promise<void> {
     await server.close(context);
   }
   console.log(`pictures: ${pictures}`);
-  console.log("ok: shared-page#acceptance-retained, shared-page#acceptance-versions, shared-page#acceptance-undo: an old version found, looked at and brought back, at both widths");
+  console.log("ok: the five checks, and shared-page#acceptance-retained, shared-page#acceptance-undo: an old version found, looked at and brought back, at both widths");
 }
 
 /** So many versions of the days before yesterday, and of these two days. */
