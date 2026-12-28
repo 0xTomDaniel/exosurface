@@ -221,17 +221,17 @@ export function serveActs(host: ServerHost): Pick<Surfaces<unknown>, "forget"> {
             if (before) return { before };
             if (!(await stillOpen(tx, rows, { session, person: act.person, page }))) throw new Elsewhere();
             if (isLook && (await rows.pauses.standing(tx, session))) return {};
-            return { since: await rows.known.since(tx, session, refs), backAfter: await rows.known.backAfter(tx, session) };
+            return { since: await rows.known.since(tx, session, refs), backAfter: await rows.known.backAfter(tx, session), lostAfter: await rows.known.lostAfter(tx, session) };
           });
           if (!seen.ok) return refused(seen);
-          const { before, since, backAfter } = seen.value;
+          const { before, since, backAfter, lostAfter } = seen.value;
           if (before) return kept(before);
           if (since === undefined) return null;
-          const now = await surfaces.changed({ session, blocks: since, backAfter }, () => mayRead.value, ctx);
+          const now = await surfaces.changed({ session, blocks: since, backAfter, lostAfter }, () => mayRead.value, ctx);
           if (!now.ok) return { ok: false, again: false, say: `${now.reason} Exo was not asked.` };
           if (now.revision < at) return { ok: false, again: false, say: "The surface does not have this change. Exo was not asked." };
           if (isLook && changesOf(now.blocks).refs.length === 0) return null;
-          const told = changesOf(now.blocks, now.back, by.person);
+          const told = changesOf(now.blocks, now.back, by.person, now.overruled);
           if (told.changes.length === 0 && "ask" in asks) return keep({ page, ...by }, asks, now.revision, ctx);
           // An edit is about the first block it names, or the whole surface when that one is gone.
           const [first = null] = now.blocks.flatMap(({ ref, now }) => (ref === finished[0] && now !== null ? [ref] : []));
@@ -240,7 +240,7 @@ export function serveActs(host: ServerHost): Pick<Surfaces<unknown>, "forget"> {
           if (!start.ok) return start;
           try {
             const beside = async (tx: ServerTx, rows: ReturnType<typeof rowsOf>, version: string | null, asks: () => ReturnType<Asks["ask"]>) => {
-              const isOutrun = !isDeepStrictEqual(await rows.known.since(tx, session, refs), since) || (await rows.known.backAfter(tx, session)) !== backAfter || (isLook && (await rows.pauses.standing(tx, session)));
+              const isOutrun = !isDeepStrictEqual(await rows.known.since(tx, session, refs), since) || (await rows.known.backAfter(tx, session)) !== backAfter || (await rows.known.lostAfter(tx, session)) !== lostAfter || (isLook && (await rows.pauses.standing(tx, session)));
               if (isOutrun) throw new Outrun();
               await rows.dispatches.keep(tx, act, async () => {
                 const { text, ...asked } = await asks();

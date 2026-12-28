@@ -15,6 +15,7 @@ import {allJoined, endedGroups, groupOf, regrouped, together} from './live-group
 import {exoMayChange, exoMayWrite, keptFromExo} from './live-keep.ts';
 import {authorId, changedMeanwhile, changedSince, closeColumns, endOf, holdsNewWork, join, move, Places, putBack, Refused, remove, same, takeRound, undo} from './live-moves.ts';
 import type {Entry, Own} from './live-moves.ts';
+import {changedValue, overruledAfter, overruledIn, saidIn, saysSame, standsBeside, suggestionsAfter, valueNamed, type Overruled, type Suggestion} from './live-suggestions.ts';
 import {messagesOfVersion} from './live-version.ts';
 import type {BlockBody, Ref} from '../../../../roam-plugin-exosurface/editor/blocks.ts';
 import type {Author, CauseId} from '../../../../roam-plugin-exosurface/editor/exo-on-surface.ts';
@@ -84,9 +85,10 @@ export type Edit =
    * Sets one field of a block's value, or takes it away when there is no `value`. An item's cells are fields of their own,
    * `cell:<field>`, so that two people may change two of them at once. The value need only fit its kind when
    * the operation ends. `words` are for the texts this gives the block, or for an items block its rows (`ref`), that they
-   * did not have; one that is not named starts empty.
+   * did not have; one that is not named starts empty. `seen`: a person began to write it on that revision, before the
+   * operation's own, and by it alone is ruled whether Exo changed the value meanwhile.
    */
-  | {do: 'value'; ref: Ref; field: string; value?: Json; words?: readonly {ref?: Ref; slot: string; text: string}[]}
+  | {do: 'value'; ref: Ref; field: string; value?: Json; seen?: number; words?: readonly {ref?: Ref; slot: string; text: string}[]}
   /**
    * Turns a line, any text or input, into another text or input, or a plain one that ends without words into a divider. Its
    * ref, place, Keep, priority and main words stay. `words` are the first ones of texts the new kind adds, by slot; one that
@@ -132,7 +134,7 @@ export type Edit =
   | {do: 'priority'; ref: Ref; priority: Block['priority']};
 /** All of `edits` or none. The author's side makes `id` and sends the same one on every retry; the host gives `time`. */
 export interface Operation {id: string; author: Author; time: string; seen: number; /** Exo's always, a person's never: the id of the first transcript entry of Exo's run, which names it within the session. */ round?: number; cause?: CauseId; edits: readonly Edit[]}
-export interface Refusal {ok: false; code: Refused['code']; say: string; revision: number}
+export interface Refusal {ok: false; code: Refused['code']; say: string; revision: number; /** Exo's values that stand beside a person's now, by this very refusal. */ suggests?: Suggestion[]}
 /**
  * What an accepted operation saves: all of it in one commit, or none. `order` is null when it stays as it is;
  * `back` names the blocks an undo brought back, whose removed rows go. `words` are the texts it leaves other than its text
@@ -141,12 +143,12 @@ export interface Refusal {ok: false; code: Refused['code']; say: string; revisio
  */
 interface Save {words: {ref: Ref; slot: string; text: string}[]; head: Head; order: Ref[] | null; blocks: Block[]; removed: RemovedRow[]; back: Ref[]; operation: OperationRow}
 /** `save` is null when the operation was taken before. */
-export type Outcome = {ok: true; revision: number; repeated: boolean; save: Save | null} | Refusal;
+export type Outcome = {ok: true; revision: number; repeated: boolean; save: Save | null; /** Exo's values that this person's took the place of unseen. */ suggests?: Suggestion[]} | Refusal;
 /** `version` is null only for a change finished before every kind of block had its form in a version. */
 export type Finished = {ok: true; revision: number; repeated: boolean; version: string | null; save: {operation: OperationRow; version: VersionRow | null} | null} | Refusal;
 type Words = (ref: Ref, slot: string) => string;
 
-export {authorId, exoMayChange};
+export {authorId, exoMayChange, overruledAfter, overruledIn, suggestionsAfter, type Overruled, type Suggestion};
 
 const gone = (ref: Ref) => new Refused('gone', `The block ${ref} is not on this surface.`);
 const kept = (block: Block) => new Refused('kept', keptFromExo(block));
@@ -156,7 +158,7 @@ function needText(block: Block, slot: string) {
 function decided<T>(revision: number, decide: () => T): T | Refusal {
   try { return decide(); } catch (error) {
     if (!(error instanceof Refused)) throw error;
-    return {ok: false, code: error.code, say: error.message, revision};
+    return {ok: false, code: error.code, say: error.message, revision, ...error.suggests === undefined ? {} : {suggests: error.suggests}};
   }
 }
 
@@ -193,6 +195,10 @@ class Working {
   readonly #made = new Map<Ref, Block['value']>();
   /** The blocks this act took into a group, or no longer keeps with their value, and how a line among them without words is open. */
   readonly #grouped = new Map<Ref, NonNullable<Keep['open']>>();
+  /** The times and amounts where this operation and someone else's change meet: what stood there before both, and for Exo's operation the block with what it asked for. */
+  readonly #met = new Map<string, {ref: Ref; name: string; was: Pick<Block, 'type' | 'value'>; asked: Block | null}>();
+  /** How many edits of Exo's went there and not in. */
+  #besides = 0;
   /** Words given with a change of a value, for texts it adds, and the block changed. */
   readonly #given: {of: Ref; ref: Ref; slot: string; text: string}[] = [];
   constructor(surface: Surface, operation: Operation, used: (ref: Ref) => boolean, words: Words) {
@@ -203,11 +209,12 @@ class Working {
     this.#places = new Places(this.order, this.blocks, {by: operation.author, seen: operation.seen, revision: surface.revision + 1, words: (ref, slot) => this.#now(ref, slot)});
   }
   /** Ends the operation: closes columns, and answers what is saved of it besides the order and the blocks. */
-  end(): Pick<Save, 'removed' | 'back' | 'words'> & {changed: ChangedBlock[]} {
+  end(): Pick<Save, 'removed' | 'back' | 'words'> & {changed: ChangedBlock[]; suggests: Suggestion[]} {
     closeColumns(this.#places);
     this.#settle();
     this.#regroup();
     if (this.#refusal !== null) throw this.#refusal;
+    const suggests = this.#suggested();
     const {moved, gone, back} = this.#places, {author, id, time, cause} = this.#operation, {revision, order, blocks} = this.#surface;
     for (const ref of moved) if (blocks.has(ref)) this.#note(ref).place = 'moved';
     for (const [ref, how] of back) this.#note(ref).how = how;
@@ -228,7 +235,7 @@ class Working {
     const words = [...this.#texts].flatMap(([ref, texts]) => this.blocks.has(ref) ? [...texts.keys()].map(slot => ({ref, slot, text: this.#now(ref, slot)})) : []);
     for (const {ref, slot} of this.#rewritten)
       if (this.blocks.get(ref)?.slots.includes(slot) && !words.some(one => one.ref === ref && one.slot === slot)) words.push({ref, slot, text: this.#now(ref, slot)});
-    return {changed, removed, back: [...back.keys()], words};
+    return {changed, removed, back: [...back.keys()], words, suggests};
   }
 
   /** Rules who is in which kept group now, and which of its lines are open. */
@@ -451,6 +458,41 @@ class Working {
     const {author, seen} = this.#operation;
     if (author.kind === 'exo' && changedSince(this.at(ref), seen, author)) throw changedMeanwhile(ref);
   }
+  /**
+   * Notes a time or an amount that someone else changed since the author saw it: a person whose value stands over Exo's, or
+   * Exo, whose own does not go in then. True: it does not.
+   */
+  #meets(block: Block, edit: Extract<Edit, {do: 'value'}>, later: readonly OperationRow[]): boolean {
+    const {author, seen} = this.#operation, {ref} = block, name = valueNamed(block, edit.field), key = `${ref} ${String(name)}`, byExo = author.kind === 'exo';
+    const there = this.#surface.blocks.get(ref), other = name === null || there === undefined ? null : changedValue(there, name, byExo ? seen : Math.min(seen, edit.seen ?? seen), later);
+    if (name === null || other === null || other.by.kind === author.kind) return false;
+    const {was, asked} = this.#met.get(key) ?? {was: other.was, asked: null};
+    const from = asked ?? {...block, value: was.value};
+    this.#met.set(key, {ref, name, was, asked: byExo ? {...from, value: withCell(block.type, from.value, edit.field, edit.value)} : null});
+    if (byExo) this.#besides++;
+    return byExo;
+  }
+  /** Exo's values that are suggestions now: over this person's operation. Exo's own is refused by them. */
+  #suggested(): Suggestion[] {
+    const {edits} = this.#operation, {revision, blocks} = this.#surface, suggests: Suggestion[] = [];
+    for (const {ref, name, was, asked} of this.#met.values()) {
+      const there = blocks.get(ref), now = this.blocks.get(ref);
+      if (there === undefined || now === undefined) continue;
+      let exos: Pick<Block, 'type' | 'value'> = there;
+      if (asked !== null) {
+        exos = {type: asked.type, value: asked.type === 'input' ? withoutStale(asked, {was: was.value, how: 'changed'}, null).value : asked.value};
+        // What is no value for that block is refused as that. The operation ends here, so nothing sees the block so.
+        this.blocks.set(ref, {...now, ...exos});
+        checkBlock(this.#places, ref, {made: false, fields: [name], turned: false});
+      }
+      const value = saidIn(exos, name);
+      if (value !== null && now.type === there.type && exoMayChange(now, name) && !saysSame(value, saidIn(was, name)) && !saysSame(value, saidIn(asked === null ? now : there, name)))
+        suggests.push({ref, field: name, value, at: asked === null ? revision + 1 : revision});
+      else if (asked !== null) throw changedMeanwhile(ref);
+    }
+    if (this.#besides > 0) throw new Refused('changed', standsBeside(suggests, this.#besides === edits.length), suggests);
+    return suggests;
+  }
   #note(ref: Ref): ChangedBlock {
     const noted = this.#changed.get(ref);
     if (noted !== undefined) return noted;
@@ -499,6 +541,7 @@ class Working {
         if (block.type === 'item' ? edit.field !== 'tone' && !isName(cellOf(edit.field)) : !isName(edit.field))
           throw new Refused('invalid', `The block ${edit.ref} has no field ${JSON.stringify(edit.field)} to change${block.type === 'item' ? '; its cells change one at a time, as "cell:<field>"' : ''}.`);
         if (byExo && !exoMayChange(block, edit.field)) throw kept(block);
+        if (this.#meets(block, edit, later)) break;
         this.#exoHasSeen(edit.ref);
         this.#put(block, {value: withCell(block.type, block.value, edit.field, edit.value)}, {field: edit.field});
         for (const {ref = edit.ref, slot, text} of edit.words ?? []) this.#given.push({of: edit.ref, ref, slot, text});
@@ -627,7 +670,10 @@ interface Known {
    * when the mark has no place in the text any more.
    */
   cut: {before: string; after: string} | null;
-  /** Every operation row after `act`, oldest first; for an undo of Exo's rounds, every one from the first act of those on. Else empty. */
+  /**
+   * Every operation row after `act`, oldest first; for an undo of Exo's rounds, every one from the first act of those on. For changes of values, every
+   * one after the first revision that the operation or one of its edits saw. Else empty.
+   */
   later: readonly OperationRow[];
 }
 /**
@@ -644,11 +690,11 @@ export function apply(surface: Surface, operation: Operation, known: Known, word
     if (operation.edits.length === 0) throw new Refused('invalid', 'An operation needs an edit.');
     const working = new Working(surface, operation, known.used, words), {id, author, time, seen, round, cause} = operation;
     for (const edit of operation.edits) working.run(edit, known);
-    const {changed, removed, back, words: whole} = working.end(), revision = surface.revision + 1, {order, blocks} = working;
+    const {changed, removed, back, words: whole, suggests} = working.end(), revision = surface.revision + 1, {order, blocks} = working;
     const reworded = new Set(changed.filter(({ref, place, slots}) => slots.length > 0 || (place === 'made' && blocks.get(ref)?.slots.length)).map(({ref}) => ref));
     const isOrdered = order.length === surface.order.length && order.every((ref, n) => ref === surface.order[n]);
     const undoes = operation.edits.some(edit => edit.do === 'undo') ? known.act?.revision ?? null : null;
-    return {ok: true, revision, repeated: false, save: {
+    return {ok: true, revision, repeated: false, ...suggests.length > 0 && {suggests}, save: {
       head: {format: 1, revision, other: revision, ordered: isOrdered ? surface.ordered : revision},
       order: isOrdered ? null : order,
       blocks: [...blocks.values()].filter(block => surface.blocks.get(block.ref) !== block).map(block => ({...block, typed: reworded.has(block.ref) ? revision : block.typed, other: revision})),

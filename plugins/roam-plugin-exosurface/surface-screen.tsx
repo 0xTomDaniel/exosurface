@@ -8,6 +8,7 @@ import "./editor/exo-status.css";
 import "./editor/block-menu.css";
 import "./editor/keeping.css";
 import "./editor/rows.css";
+import "./editor/suggestion.css";
 import { useRename } from "./naming/rename.ts";
 import { SurfaceOf } from "./surface-view.tsx";
 
