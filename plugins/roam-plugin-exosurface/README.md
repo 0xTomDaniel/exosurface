@@ -43,7 +43,7 @@ A session's surface is its view `Surface`. People type in its lines, several in 
 - A session deleted for good takes everything of its surface with it; an archived one keeps it all. Pi Roam tells only plugins that are there: a session deleted while this one is not installed leaves its surface's words on the server's disk, where nobody can open them through Pi Roam. `demo/cleanup` shows both ends.
 - `access.ts`: Pi Roam decides at each act. A person presses with Send on the session's agent; Exo changes the surface with the role its session's agents have there, Editor unless someone changes it, and as Viewer it still reads.
 - `report.ts`: what becomes of each act, live and from saved rows: saved, taken when Exo begins, then how it ended, or why it failed in a sentence for the person. `ending.ts` tells the begin and the end from the session's worker.
-- `deliver.ts`: a person's act waits on the device until the server has decided it, and goes again under the same id. The next page that has the surface sends what a closed one left.
+- `deliver.ts`: a person's act waits on the device until the server has decided it, and goes again under the same id. The next page that has the surface sends what a closed one left. One that is refused gives its words back before it leaves the device (`operate-call.ts`).
 - `editor/looking.ts`: the open page asks for Exo's look once a person has finished a change, never while they are in the middle of one. Pause Exo, above the surface, stops these looks for everybody on it. A press and a comment take what was finished just before along in their one turn; if they are refused, it goes with the next look.
 - `demo/insert` puts one of every kind of block on a surface as Exo, sends that operation twice, tries one that is refused, and prints the outcomes and the surface.
 - `demo/moves` moves a line, a section, a step, a row, a bullet and a column's line, takes each back, and prints the order of the refs before, after and after the undo.
@@ -62,7 +62,7 @@ A session's surface is its view `Surface`. People type in its lines, several in 
 - `demo/surface ask` asks Exo at the circle, about a line and about the whole surface, and by "@Exo" in a line, and prints where the question and Exo's answer stand. Same needs.
 - `demo/surface circle` types on a long surface where Exo's circle stands, and prints how far above it the line ends: after a tap on a line under it, as the line grows, after Enter, and in a window as low as over a phone's keyboard. Same needs.
 - `demo/letters` types in a field on a real Roam server, leaves in the turn of the last letter in each way (reload, close, Roam silent, its answers lost), comes back, and prints how many letters were lost, there twice or out of order, with and without `editor/kept-text.tsx`, the module a field types through (`KeptLetters` stands inside `OwnPage`, own-page.tsx). Same needs.
-- `demo/long-table` draws a page longer than BB allows, whole, and prints how long a table of 14 and one of 200 rows takes to draw and to change by one letter. Same needs. Its test in a browser runs only when asked: `PI_ROAM_BROWSER_TESTS=1`.
+- `demo/long-table` draws a page longer than BB allows, whole, and prints how long a table of 14 and one of 200 rows takes to draw and to change by one letter. Same needs.
 
 ## How Pi Roam gets it
 
