@@ -309,7 +309,7 @@ async function emptied(stage: Stage): Promise<void> {
     console.log(`    every word on the page: ${all.join(" | ")}`);
     console.log(`    words only the style draws on the surface, as a starter line would be: ${drawn.join(" | ") || "none"}`);
     // Her own name is Pi Roam's; then the sidebar, and the surface with its line on Exo and its buttons, its title and the circle.
-    assert.deepEqual([all, drawn], [["Nia", "New surface", "Home", "Trip", "Exo can edit here. A purple edge marks its changes.", "Outline", "Removed 4", "Clear all but kept", "Pause Exo", "Trip", "Exo"], []]);
+    assert.deepEqual([all, drawn], [["Nia", "New surface", "Home", "Trip", "Exo can edit here. A purple edge marks its changes.", "Outline", "Versions", "Removed 4", "Clear all but kept", "Pause Exo", "Trip", "Exo"], []]);
     console.log("  ok: there is no starter line");
   };
   await window.choose(trip);

@@ -1,5 +1,6 @@
 // What can be done to a surface, on top of its store: take an operation, record a version, read it. The page turns call
 // `operate` with writes of their own, saved with the edit or not at all.
+import { setImmediate } from "node:timers/promises";
 import {
   allow,
   deny,
@@ -12,16 +13,21 @@ import {
 import { callerOfPrincipal } from "@earendil-works/pi-roam/v1/server";
 import type { Edit, Operation, Outcome, Refusal, Shown, Suggestion, Surface } from "../roam-page-code/built/live-document.js";
 import type { ChangedState, RemovedBlock, RoundBlock } from "../roam-page-code/built/live-before.js";
-import { contextOf, type IndexRow, indexPart, searchPart, type Section, type SectionPart, sectionPart, versionPart } from "../roam-page-code/built/live-sections.js";
+import { backEdits } from "../roam-page-code/built/live-back.js";
+import { contextOf, type IndexRow, indexPart, savedIn, searchPart, type Section, type SectionPart, sectionPart, versionPart } from "../roam-page-code/built/live-sections.js";
 import { type MidTyping, partMark, type SinceRead } from "../roam-page-code/built/live-write.js";
 import { SurfaceDocument, SurfaceWords } from "./document-contract.ts";
 import type { Author } from "./editor/exo-on-surface.ts";
+import { nameOf as wordsOf } from "./editor/version-blocks.ts";
+import type { Told } from "./editor/versions-said.ts";
 import { LETTERS } from "./exo-form.ts";
 import { ActEnded } from "./joint-act.ts";
 import { surfacesPlugin } from "./plugin.ts";
 import { type Access, isUnanswered, isYes, letIn, mayLive } from "./access.ts";
 import type { ServerCtx, ServerHost, ServerSelf } from "./server-host.ts";
 import { type Alongside, type AlongsideFinish, Answered, type CallersSave, Elsewhere, followed, type Forgetting, type Holding, LIVE, type Live, NEWEST, NoAccess, type NotTaken, type RowsSelf, type OwnStore, type PageOf, type Response, serveStore, type Since, type StillOpen, StoreObject, storeObject, type TakenBack, type ToldComment, Unreadable } from "./surface-store.ts";
+import { type Blocks, whatChanged } from "./version-changes.ts";
+import type { UnreadableLine, VersionLine } from "./versions-store.ts";
 import { logLoaded, nameOf, refusedAs, serveTexts, StepMissed, textFor, type TextPlace, type TextWrite, together, untilTaken } from "./surface-text.ts";
 
 export type { PageOf, StillOpen } from "./surface-store.ts";
@@ -92,6 +98,14 @@ export interface Surfaces<Rows> {
    * order, or with `ref` or `from` that section as it was then. `after` as in `section`, for this version alone.
    */
   version(asked: { readonly session: SessionId; readonly version: string; readonly ref?: string | undefined; readonly from?: string | undefined; readonly after?: string | undefined }, may: MayNow, ctx: ServerCtx): Promise<ReturnType<typeof versionPart>>;
+  /** The versions of this surface, the newest first, a part at a time, read as `read` is, each with what it changed since the one before. `after`: the `next` of the part before. */
+  versions(asked: { readonly session: SessionId; readonly after?: string | undefined }, may: MayNow, ctx: ServerCtx): Promise<{ ok: true; versions: ((VersionLine & Told) | UnreadableLine)[]; next: string | null } | Unread>;
+  /**
+   * Brings `version` back for a person, or with `ref` that block of it alone, as their one operation `id`, with its version. The surface as it
+   * was just before has a version of its own first. Worked out on the surface as it is, anew when someone changes that meanwhile.
+   * `refs`: the blocks it changed, in reading order; none, and no version, when all was so already. The same id is taken once.
+   */
+  bringBack(asked: { readonly session: SessionId; readonly id: string; readonly page: string; readonly version: string; readonly ref?: string | undefined }, may: { readonly read: MayNow; readonly edit: MayNow }, ctx: ServerCtx): Promise<(Taken & { refs: string[] }) | SurfaceRefusal>;
   /** The blocks someone removed that are not back, newest first, read as `read` is: one entry for a block with all that went inside it, `held`. No joined line, closed column or what an undo took away. */
   removed(session: SessionId, may: MayNow, ctx: ServerCtx): Promise<{ ok: true; revision: number; blocks: RemovedBlock[] } | Unread>;
   /** What Exo's latest round, with every round that shares a cause with it, did that is still its doing, read as `read` is. No `rounds` when Exo did nothing yet. */
@@ -184,9 +198,13 @@ export async function assertOpens(ctx: ServerCtx): Promise<void> {
   }
 }
 const MAY_NOT_READ: Unread = { ok: false, reason: "You do not have the right to read this surface." };
+/** How many versions one part of the list has at most. */
+const LISTED = 50;
 /** How often an act starts over because its texts moved underneath. */
 const TRIES = 5;
 
+/** The surface was changed since an act was worked out on it. */
+class Outrun extends Error {}
 /** What a caller's own function threw, so that it is told from an error of the save's. */
 class Thrown extends Error {
   readonly error: unknown;
@@ -339,12 +357,87 @@ export function serveSurfaces<Rows extends Forgetting>(host: ServerHost, rowsOf:
       return searchPart(now, words, { letters: LETTERS, after });
     },
     version: async ({ session, version, after, ...of }, may, ctx) => {
-      const kept = await reading(may, ctx, async () => ({ row: await store.version(session, version, ctx) }));
-      if (!kept.ok) return kept;
-      // Also of another surface's: nothing says that there is one.
-      if (kept.row === null) return { ok: false, reason: `This surface has no version ${JSON.stringify(version)}.` };
-      return versionPart({ surface: session, id: version, row: kept.row }, of, { letters: LETTERS, after });
+      const kept = await reading(may, ctx, async () => {
+        const row = await store.version(session, version, ctx);
+        // Also of another surface's: nothing says that there is one.
+        if (row === null) return { part: { ok: false as const, reason: `This surface has no version ${JSON.stringify(version)}.` } };
+        return { part: versionPart({ surface: session, id: version, row }, of, { letters: LETTERS, after }) };
+      });
+      return kept.ok ? kept.part : kept;
     },
+    // All of it is made ready before `reading` asks for the last time whether they may read.
+    versions: ({ session, after }, may, ctx) => reading(may, ctx, async () => {
+      const { wholes, acts, more, versions: lines } = await store.versions(session, { after, most: LISTED }, ctx);
+      const blocksOf = (n: number): Blocks | null => { const row = wholes[n]?.() ?? null; return row === null ? null : (savedIn(row)?.blocks ?? null); };
+      const versions: ((VersionLine & Told) | UnreadableLine)[] = [];
+      let was = more ? blocksOf(lines.length) : [];
+      for (const [n, line] of [...lines.entries()].reverse()) {
+        const [before, is] = [was, blocksOf(n)];
+        was = is;
+        if ("unreadable" in line) {
+          versions.unshift(line);
+          continue;
+        }
+        const act = line.cause === null ? undefined : acts.get(line.cause);
+        const about = act?.ref ?? null;
+        versions.unshift({
+          ...line,
+          did: before === null || is === null ? null : whatChanged(before, is),
+          for: act === undefined ? null : { kind: act.kind, name: act.name, words: about === null ? null : (wordsOf(about, is ?? []) ?? wordsOf(about, before ?? [])) },
+        });
+        // A large surface takes a while: others are served between two of its versions.
+        await setImmediate();
+      }
+      return { versions, next: more ? (versions.at(-1)?.id ?? null) : null };
+    }),
+    bringBack: ({ session, id, page, version, ref }, may, ctx) =>
+      answering(session, ctx, async (author) => {
+        if (author.kind !== "person") throw new Misasked("Only a person brings a version back.");
+        if (!isYes(may.edit())) throw new NoAccess("the caller may not do this here");
+        const taken = async (repeated: boolean) => {
+          const act = await store.operation(session, author, id, ctx);
+          return act && { ok: true as const, revision: act.revision, repeated, refs: act.changed.map((one) => one.ref) };
+        };
+        const saved = await store.version(session, version, ctx);
+        if (saved === null) throw new Misasked(`This surface has no version ${JSON.stringify(version)}.`);
+        const old = savedIn(saved);
+        if (old === null) throw new Unreadable(`The version ${version} cannot be read: what is stored of it is not whole.`);
+        for (let left = TRIES; left > 0; left--) {
+          const before = await taken(true);
+          if (before !== null) return before;
+          const now = await surfaces.read(session, may.read, ctx);
+          if (!now.ok) throw new Unreadable(now.reason);
+          const told = backEdits(now, old.blocks, ref);
+          if (!told.ok) return { ok: false as const, code: "invalid" as const, say: told.reason, revision: now.revision };
+          if (told.edits.length === 0) {
+            // Recorded too: sent again once others wrote, it would bring back what stands no more.
+            const isTaken = await store.changedNothing(session, { id, author, time: new Date().toISOString(), revision: now.revision }, { mayEdit: may.edit, page: pageOf(ctx.principal, session, page) }, ctx);
+            if (isTaken) return { ok: true as const, revision: now.revision, repeated: false, refs: [] };
+            continue;
+          }
+          const operation = { id, seen: now.revision, edits: told.edits };
+          // What the document refuses here it refuses whatever the words are, so nothing is recorded for it.
+          const { outcome } = await store.foresee(session, { ...operation, author, time: "" }, ctx);
+          if (outcome.revision > now.revision + (outcome.ok ? 1 : 0)) continue;
+          if (!outcome.ok) return { ok: false as const, code: outcome.code, say: outcome.say, revision: outcome.revision };
+          const kept = await surfaces.finish({ session, id: `before ${id} at ${String(now.revision)}`, page }, may.edit, ctx);
+          if (!kept.ok) return kept;
+          // Another act has that id, and what stands now would be in no version.
+          if (kept.version === null) throw new Misasked("The name of this act was used before; bring the version back under a new one.");
+          if (kept.revision !== now.revision) continue;
+          try {
+            const done = await surfaces.operate({ session, page, finishes: true, ...operation }, may.edit, ctx, (_tx, _rows, { revision }) => {
+              if (revision !== now.revision + 1) throw new Outrun();
+            });
+            if (done.ok) return (await taken(done.repeated)) ?? { ...done, refs: [] };
+            // On the surface it was worked out on it is a real no; on a later one it was too late.
+            if (done.revision === now.revision || !["changed", "gone", "moved", "place", "kept", "invalid"].includes(done.code)) return done;
+          } catch (error) {
+            if (!(error instanceof Outrun)) throw error;
+          }
+        }
+        throw new ActEnded("others are changing the surface just now");
+      }),
     finish: async ({ session, id, page }, mayEdit, ctx, alongside) => {
       const outcome = await answering(session, ctx, (author) =>
         store.finish(session, { id, author, time: now() }, { mayEdit, page: pageOf(ctx.principal, session, page), alongside: alongside && ((...args) => callers(() => alongside(...args))) }, ctx));

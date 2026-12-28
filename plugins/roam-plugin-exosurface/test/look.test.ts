@@ -147,6 +147,28 @@ void it("each person's finished line is told with the words from before their ow
   ]);
 });
 
+void it("a version brought back is told as one finished change of the person's, in one turn, with what each block was and is", async () => {
+  const { session, exo, anns, turns } = await trip();
+  const act = async (...edits: Parameters<typeof anns.surface.act>) => { const told = await anns.surface.act(...edits); assert.ok(told.ok, JSON.stringify(told)); };
+  const old = await anns.surface.finish("old");
+  assert.ok(old.ok && old.version !== null);
+  const { revision } = await anns.surface.read();
+  await exo.remove({ id: "takes b", round: 2, asked: { revision, refs: ["b"] } }, context);
+  await act({ do: "text", ref: "a", old: "bags", new: "light" });
+  await took(anns.look("before", "a"));
+  const acts = await (await server.client(ann, context)).get(SurfaceActs, { session }, context);
+  const told = await acts.bringBack({ cause: "back", page: "Ann's page", version: old.version }, context);
+  assert.ok(told.ok, JSON.stringify(told));
+  await took(anns.look("after", ...told.refs));
+  const [, look = ""] = await turns(2);
+  assert.match(look, /Ann finished a change/);
+  assert.doesNotMatch(look, /bringBack|brought back|version back/i);
+  assert.deepEqual(changesIn(look)?.map(({ ref, how, before, now }) => ({ ref, how, before, now })), [
+    { ref: "a", how: "changed", before: { words: { "": "Pack light" } }, now: { words: { "": "Pack bags" } } },
+    { ref: "b", how: "new", before: undefined, now: { parent: null, value: { as: "plain" }, words: { "": "Book hotel" } } },
+  ]);
+});
+
 void it("while Exo is paused a look starts nothing and records nothing, a press still starts its turn, and resuming sends nothing", async () => {
   const { anns, bobs, turns, kept } = await trip();
   await took(bobs.pause(true));

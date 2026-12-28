@@ -318,3 +318,28 @@ void it("rule: were the sessions gone altogether, nothing ends as denied or refu
   assert.equal(await (await mine.text("b1")).words(), "kept .");
   assert.ok((await mine.finish("f")).ok);
 });
+
+void it("rule: whose right to read is taken while the versions, or one of them, are made ready is told none of their words", async () => {
+  for (let n = 0; n < 4; n++) {
+    assert.ok((await mine.act(insert(`v${String(n)}`, plain, { "": `Secret ${String(n)}` }))).ok);
+    assert.ok((await mine.finish(`f${String(n)}`)).ok);
+  }
+  const all = await surfaces.versions({ session }, () => "yes", mine.ctx);
+  assert.ok(all.ok);
+  const version = all.versions[0]?.id ?? "";
+  const calls = [
+    (may: () => "yes" | "no") => surfaces.versions({ session }, may, mine.ctx),
+    (may: () => "yes" | "no") => surfaces.version({ session, version }, may, mine.ctx),
+  ];
+  for (const call of calls) {
+    // Taken after so many turns of the server, one more each time, until the answer is there before that.
+    const ended = { isBefore: false };
+    for (let turns = 0; !ended.isBefore; turns++) {
+      const right: { is: "yes" | "no" } = { is: "yes" };
+      const told = call(() => right.is).then((answer) => { ended.isBefore = right.is === "yes"; return answer; });
+      for (let n = 0; n < turns; n++) await new Promise((done) => setImmediate(done));
+      right.is = "no";
+      assert.equal((await told).ok, ended.isBefore, `after ${String(turns)} turns`);
+    }
+  }
+});

@@ -3,7 +3,7 @@
 import { BACKGROUND_CONTEXT, isChordError, type SessionId, uuidv7, withCancel } from "@earendil-works/pi-roam/v1";
 import { ErrorLine, type Held, NotAvailable, slotOf, useAction, useHeld, useHost, useMe, useMessages } from "@earendil-works/pi-roam/v1/web";
 import { Markdown } from "@earendil-works/elanor-markdown/react";
-import { type RefObject, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import { type RefObject, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { createPortal } from "react-dom";
 import { type Report, SurfaceActs, SurfaceReport } from "./contract.ts";
 import { type Call, type Delivery, openDelivery, type Settled, WaitingActsSlot, type Waits } from "./deliver.ts";
@@ -27,6 +27,7 @@ import type { SurfaceEditorProps } from "./editor/surface-editor.ts";
 import { SurfaceOutline } from "./editor/outline.tsx";
 import { putInTitle, SurfaceTitle } from "./editor/title.tsx";
 import type { Suggested } from "./editor/suggestion.ts";
+import { type BringBack, useVersions } from "./editor/versions.tsx";
 import { Elsewhere, StatusLine, useClearLine, useNote, useReason, type Wrong } from "./editor/status-line.tsx";
 import { messages } from "./messages.ts";
 import { type OperateCall, type Operation, operateCall, WrittenSince } from "./operate-call.ts";
@@ -46,6 +47,7 @@ type PageCalls = Readonly<{
   request: Call<Readonly<{ cause: string; text: string; ref: string | null; line?: NonNullable<SentAsk["line"]> }> & Finished, Awaited<ReturnType<Acts["plain"]["request"]>>>;
   look: Call<Readonly<{ cause: string }> & Finished, Awaited<ReturnType<Acts["plain"]["look"]>>>;
   pick: PickCall;
+  bringBack: Call<BringBack, Awaited<ReturnType<Acts["plain"]["bringBack"]>>>;
   operate: OperateCall;
 }>;
 const NOTHING: readonly Waits[] = [];
@@ -95,7 +97,16 @@ function useDelivery(session: SessionId, { page, lost }: OwnPlace, document: Doc
       ...along,
       send: ({ finished, picked, ...act }, ctx) => plain.pick({ ...act, picked: [...picked], finished: [...finished], page }, ctx),
     };
-    const calls = { press, pick, comment, request, look, operate: { ready, ...operateCall(send, page, own, since) } };
+    const bringBack: PageCalls["bringBack"] = {
+      ready,
+      send: async (act, ctx) => {
+        const told = await plain.bringBack({ ...act, page }, ctx);
+        // Exo hears of it as of any finished change: what the act changed goes with this page's next look, also when an older page began it.
+        if (told.ok) notTold.current(told.refs);
+        return told;
+      },
+    };
+    const calls = { press, pick, bringBack, comment, request, look, operate: { ready, ...operateCall(send, page, own, since) } };
     setDelivery(openDelivery<PageCalls>({ page, older: JSON.parse(older) as string[], recordOf: (one) => slotOf(host, WaitingActsSlot, `${session}:${one}`), calls }, context));
     return () => {
       setDelivery(undefined);
@@ -295,12 +306,21 @@ function Page({ session, place, title, document, acts, exo }: { readonly session
     const told = await document.plain.letGo({ ...one, page: place.page }, ctx);
     setSaid(told.ok ? undefined : told.say);
   }));
+  const placed = useCallback((id: string, to: DiagramPlace | null) => {
+    setDiagrams((was) => new Map(to === null ? [...was].filter(([one]) => one !== id) : [...was, [id, to]]));
+  }, []);
   const marks = useExoMarks((edit) => {
     const id = uuidv7();
     const saved = act.current(id, [edit as unknown as SentEdit], live.revision);
     if (saved) page?.acted({ id, saved, refs: edit.do === "undo" ? edit.refs : [edit.ref] });
     return saved ?? Promise.resolve();
   });
+  const mayType = place.open === true && live.mayEdit === true;
+  const inOld = useCallback((id: string, to: DiagramPlace | null) => { placed(`old ${id}`, to); }, [placed]);
+  const versions = useVersions({ calls: acts.plain, page, box, name: title.name, diagram: inOld,
+    send: mayType && delivery ? (act) => delivery.deliver("bringBack", act.cause, act) : undefined,
+    isAgain: waiting.some(({ kind, state }) => kind === "bringBack" && state === "again") });
+  const versionsNow = useLatest(versions);
   const read = useLatest((at: string, wrong: NotRead | undefined) => { setNote(at, wrong && t(wrong)); });
   const notDone = useLatest((what: NotDone) => { setSaid(t(what)); });
   const ask = useLatest(async (since: number) => {
@@ -321,7 +341,7 @@ function Page({ session, place, title, document, acts, exo }: { readonly session
     // The drawing has a React root of its own, which draws at once: not while this one is at work.
     queueMicrotask(() => {
       if (left) return;
-      opened = openLivePage({ box, pressed: (ref) => press.current(ref), wanted: setWanted, changed: (change) => { looking.current?.changed(change); }, ask: (since) => ask.current(since), me: () => person.current, act: (id, edits, seen) => act.current(id, edits, seen), newRef: uuidv7, comments, marks,
+      opened = openLivePage({ box, pressed: (ref) => press.current(ref), wanted: setWanted, changed: (change) => { looking.current?.changed(change); versionsNow.current.changed(); }, ask: (since) => ask.current(since), me: () => person.current, act: (id, edits, seen) => act.current(id, edits, seen), newRef: uuidv7, comments, marks,
         above: (at) => putInTitle(name.current, at),
         behind: setBehind,
         inked: (ref) => { exoCursor.current?.ink(ref); },
@@ -331,9 +351,7 @@ function Page({ session, place, title, document, acts, exo }: { readonly session
         typedEarly: (ref, until, steps) => { letters.current?.typedEarly(ref, until, steps); },
         movedIn: (ref, use) => { if (letters.current) letters.current.movedIn(ref, use); else use(); },
         neverIn: (ref, why) => { letters.current?.neverIn(ref, why); },
-        diagram: (id, to) => {
-          setDiagrams((was) => new Map(to === null ? [...was].filter(([one]) => one !== id) : [...was, [id, to]]));
-        },
+        diagram: placed,
       });
       looking.current = openLooking({ box, lines: opened.lines, look: (finished) => { look.current(finished); }, waits: setWaits });
       looking.current.notTold(untold.current);
@@ -346,7 +364,7 @@ function Page({ session, place, title, document, acts, exo }: { readonly session
       looking.current = null;
       opened?.close();
     };
-  }, [box, press, look, ask, act, letGo, read, notDone, comments, marks, exoCursor]);
+  }, [box, press, look, ask, act, letGo, read, notDone, comments, marks, exoCursor, placed, versionsNow]);
   useEffect(() => {
     queueMicrotask(() => { page?.renewed(); });
   }, [page, place.page]);
@@ -371,9 +389,8 @@ function Page({ session, place, title, document, acts, exo }: { readonly session
   useEffect(() => {
     queueMicrotask(() => { page?.follow(live); });
   }, [page, live]);
-  const mayType = place.open === true && live.mayEdit === true;
   useRound(marks, document.plain.round, live.other, mayType, String(exo.working));
-  const clearing = useClearing(mayType ? page : undefined);
+  const clearing = useClearing(mayType ? page : undefined, versions.undo !== null);
   useEffect(() => {
     queueMicrotask(() => { page?.allow(mayType); });
   }, [page, mayType]);
@@ -390,11 +407,14 @@ function Page({ session, place, title, document, acts, exo }: { readonly session
     waiting.some(({ kept }) => !kept) ? t("notKept") : undefined,
   ].flatMap((one) => (typeof one === "string" ? [{ why: one }] : one ?? []));
   return (
-    <div className="exo-editor">
-      <ExoBar {...status} waiting={waits} note={note} t={t} onPause={mayType ? pause : undefined}>
+    <div className={versions.isLooking ? "exo-editor looks" : "exo-editor"}>
+      {versions.look}
+      <ExoBar {...status} waiting={waits} said={versions.said} note={note} t={t} onPause={mayType ? pause : undefined}>
+        {versions.undo}
         {newsSays !== undefined && <BarButton id="news" name={newsSays}><span ref={setNews} className="news" /></BarButton>}
         {presence.find}
         {page && <SurfaceOutline folds={page.folds} session={session} onReplies={(block, thread) => { openThread(block, thread, true); }} />}
+        {versions.button}
         <SurfaceRemoved marks={marks} session={session} newest={live.other} mayEdit={mayType} removed={document.plain.removed} responses={document.plain.responses} />
         {clearing.button}
       </ExoBar>

@@ -35,15 +35,15 @@ function lineOf({ exo, sending, waiting, t }: Shown): string {
   return last.length > 0 && last.every(({ kind, state }) => kind === "edit" && state === "nothingToAdd") ? t("exoNothing") : t("exoIdle");
 }
 
-/** `onPause` is absent for a person who may not edit. `note` stands in place of what Exo does. `children` are other buttons of the bar, each a `BarButton`. */
-export function ExoBar({ onPause, note, children, ...shown }: Shown & { readonly note?: string | undefined; readonly onPause?: ((paused: boolean) => void) | undefined; readonly children?: ReactNode }) {
+/** `onPause` is absent for a person who may not edit. `said` and else `note` stand in place of what Exo does; the first has two lines. `children` are other buttons of the bar, each a `BarButton`. */
+export function ExoBar({ onPause, said, note, children, ...shown }: Shown & { readonly said?: string | undefined; readonly note?: string | undefined; readonly onPause?: ((paused: boolean) => void) | undefined; readonly children?: ReactNode }) {
   const { exo: { paused }, t } = shown;
   const [bar, setBar] = useState<HTMLElement | null>(null);
   const press = t(paused ? "exoResume" : "exoPause");
   return (
     <div ref={setBar} className="exo-bar">
       <span className={paused ? "dot" : isLooking(shown) ? "dot busy" : "dot on"} />
-      <Words words={note ?? lineOf(shown)} t={t} />
+      <Words words={said ?? note ?? lineOf(shown)} isLong={said !== undefined} t={t} />
       <BarButtons bar={bar}>
         {children}
         {/* By what it does: a press on Pause is none on Resume. */}
@@ -53,29 +53,30 @@ export function ExoBar({ onPause, note, children, ...shown }: Shown & { readonly
   );
 }
 
-/** What Exo does, in the room the buttons leave. Where that cuts it, a press shows it whole, over the surface. */
-function Words({ words, t }: { readonly words: string; readonly t: Say }) {
+/** What a bar says, `lead` in bold before it, in the room the buttons leave: one line, or two of what `isLong`. Where that cuts it, a press shows it whole, over the surface. */
+export function Words({ lead, words, isLong, t }: { readonly lead?: ReactNode; readonly words: string; readonly isLong: boolean; readonly t: (key: "barWhole") => string }) {
   const say = useRef<HTMLSpanElement>(null), button = useRef<HTMLButtonElement>(null), whole = useRef<HTMLDivElement>(null);
   const [isCut, setCut] = useState(false);
   const [isOpen, setOpen] = useState(false);
   useLayoutEffect(() => {
     const all = say.current;
     if (!all) return;
-    const measure = () => { setCut(all.scrollWidth > all.clientWidth); };
+    const measure = () => { setCut(all.scrollWidth > all.clientWidth || all.scrollHeight > all.clientHeight + 1); };
     measure();
     const sizes = new ResizeObserver(measure);
     sizes.observe(all);
     return () => { sizes.disconnect(); };
-  }, [words]);
+  }, [lead, words, isLong]);
+  const said = lead === undefined ? words : <><b>{lead}</b> {words}</>;
   if (isOpen && !isCut) setOpen(false);
   useBarPanel(isOpen, useCallback(() => { setOpen(false); }, []), whole, button);
   return (
     <>
       <span className="words">
-        <span ref={say} className="say" role="status">{words}</span>
+        <span ref={say} className={isLong ? "say long" : "say"} role="status">{said}</span>
         {isCut && <button ref={button} type="button" className="show-whole" aria-label={t("barWhole")} aria-expanded={isOpen} onMouseDown={(event) => { event.preventDefault(); }} onClick={() => { setOpen(!isOpen); }} />}
       </span>
-      {isCut && isOpen && <div ref={whole} className="whole">{words}</div>}
+      {isCut && isOpen && <div ref={whole} className="whole">{said}</div>}
     </>
   );
 }

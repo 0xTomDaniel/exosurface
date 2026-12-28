@@ -22,10 +22,11 @@ export async function editable() {
         return "";
       }
       const view = join(folder, "roam-plugin-exosurface/surface-view.tsx"), code = await readFile(view, "utf8");
-      const editor = /<div className="exo-editor[^"]*">/;
-      assert.match(code, editor);
+      // Its class as it stands, a string or worked out: the new one comes to it.
+      const editor = /(?<=<div className=)(?:"exo-editor[^"]*"|\{[^{}]*"exo-editor[^{}]*\})(?=>)/g;
+      assert.equal(code.match(editor)?.length, 1, "the page has one editor");
       const made = `applied-${String(++pages)}`;
-      await writeFile(view, code.replace(editor, `<div className="exo-editor applied ${made}">`));
+      await writeFile(view, code.replace(editor, `"exo-editor applied ${made}"`));
       return made;
     },
     remove: () => rm(root, { recursive: true, force: true }),

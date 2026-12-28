@@ -29,6 +29,8 @@ export function useBarPanel(isOpen: boolean, close: () => void, panel: RefObject
     for (const what of ["pointerdown", "focusin"]) document.addEventListener(what, elsewhere, { capture: true, signal: life.signal });
     document.addEventListener("keydown", (event) => {
       if (event.key !== "Escape") return;
+      // It is for the panel alone: an old version under it stays.
+      event.preventDefault();
       if (panel.current?.contains(document.activeElement)) button.current?.focus();
       close();
     }, { signal: life.signal });

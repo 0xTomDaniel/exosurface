@@ -139,6 +139,17 @@ const at = int({ min: 0 });
 const finished = arr(str());
 /** `finished` and `at` as in `look`: what was finished just before an act goes along, in the act's one turn. */
 const before = { at: opt(at), finished: opt(finished) };
+/**
+ * One version in the list: who made it and when, and in which act, `act`, the id of the operation or finish. `cause`: the act of a person's that
+ * Exo made it for, and `for` what that was, with the words of the block it was about. `did`: what it changed since the version before it,
+ * `many` blocks, or one by its `words`; null when that cannot be told plainly, or is nothing a version holds, as a priority.
+ * `unreadable`: what is stored of it says neither who made it nor when.
+ */
+const VersionLine = union([obj({ id: str(), revision: int(), unreadable: lit(true) }), obj({
+  id: str(), revision: int(), author: by, time: str(), act: nullable(str()), cause: nullable(str()),
+  did: nullable(obj({ did: oneOf("added", "changed", "removed", "moved", "ticked", "unticked"), many: int({ min: 1 }), words: nullable(str()) })),
+  for: nullable(obj({ kind: oneOf("edit", "comment", "request", "choice", "press"), name: str(), words: nullable(str()) })),
+})]);
 /** What is done on a session's live document beside editing it in place: a person's acts for Exo, and Exo's reading and changes. */
 export const SurfaceActs = surfacesPlugin.remote("surface-acts", {
   version: 1,
@@ -175,6 +186,14 @@ export const SurfaceActs = surfacesPlugin.remote("surface-acts", {
      * is as Exo last knew it is not told. With none left, or while Exo is paused, it is ok and nothing is kept.
      */
     look: method(obj({ ...byPerson, at, finished }), Acted),
+    /** The versions of the surface, the newest first, a part at a time: `next` goes in `after`, null when there are no more. Reading them, and one of them by `read`, changes nothing. */
+    versions: method(obj({ after: opt(str()) }), obj({ versions: arr(VersionLine), next: nullable(str()) })),
+    /**
+     * Brings the version `version` back, or with `ref` that block of it alone, as the person's one operation `cause`, which `undo` takes back
+     * whole. The surface as it was has a version of its own first, and it has one after. A block added since goes to Removed, unless it is kept.
+     * `refs`: every block it changed, for the page to have Exo look at; none when all was so already.
+     */
+    bringBack: method(obj({ ...byPerson, version: str({ min: 1 }), ref: opt(str({ min: 1 })) }), union([obj({ ok: lit(true), revision: int(), refs: arr(str()) }), NotActed])),
     read: method(Look, Reading),
     search: method(Search, Found),
     insert: method(obj({ ...byExo, asked: Insert }), Revised),
