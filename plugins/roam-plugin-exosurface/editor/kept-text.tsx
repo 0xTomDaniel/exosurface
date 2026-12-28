@@ -8,7 +8,7 @@ import { BACKGROUND_CONTEXT, isChordError, PluginError, type SessionId, sleep } 
 import { type CollabText, messageOf, plugin as webPlugin, slotOf, useCollabText, useHeld, useHost, useMe } from "@earendil-works/pi-roam/v1/web";
 import { createContext, type ReactNode, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { SurfaceWords, Words } from "../document-contract.ts";
-import { type Act, type Id, Kept, Letters, type LettersState, nearOf, NOTHING, type Offered, type Why } from "./letters.ts";
+import { type Act, type Batch, type Id, Kept, Letters, type LettersState, nearOf, NOTHING, type Offered, sentActs, type Why } from "./letters.ts";
 import { messages } from "../messages.ts";
 
 export type { LettersState, Offered, Why };
@@ -174,7 +174,7 @@ class Typing {
   get #key(): number {
     return (this.#sitting ??= this.#letters.sit(this.#ref, this.#slot));
   }
-  /** Pi Roam's typing call, with each batch stored before it goes and removed once it is answered. */
+  /** Pi Roam's typing call, with each batch stored before it goes, until the text shows what became of it (`#look`). */
   around(send: Sending): Sending {
     return async (args, ctx) => {
       // Pi Roam's text keeps the batch and asks again when the line changes.
@@ -182,7 +182,7 @@ class Typing {
       this.#letters.sending(this.#key, args);
       try {
         const answer = await send(args, ctx);
-        if (answer.kind === "applied") this.#letters.answered(this.#key, args);
+        if (answer.kind === "applied") this.#letters.answered(args);
         return answer;
       } catch (error) {
         if (isElsewhere(error)) {
@@ -226,11 +226,18 @@ class Typing {
     // when it no longer knows its client. Neither is in the text any more.
     if (this.#refused) this.#letters.offer(this.#key, sitting.acts.filter(gone), "refused");
     this.#refused = false;
-    if (session.pending) return;
-    const unknown = sitting.batches.filter((batch) => batch.uncertain).flatMap(({ acts }) => acts.filter(gone));
+    const { batches } = sitting;
+    if (session.pending) {
+      // What Pi Roam has and the text shows is done. What it does not show may be on its way still.
+      const seen = batches.filter((batch) => this.#letters.has(batch) && !sentActs(batch).some((act) => "text" in act && session.committedRangeOf(anchorOf(act.id, act.id)).kind === "lost"));
+      if (seen.length > 0) this.#letters.looked(this.#key, seen, [], "place");
+      return;
+    }
+    // Nothing is on its way any more, answered or not: what is not in the text now never comes, and that its letters' names tell for sure.
+    const [lost, why] = leftOut(session, batches);
     this.#letters.together(() => {
-      if (unknown.length > 0) this.#letters.offer(this.#key, unknown, "unknown");
-      if (sitting.batches.length + sitting.acts.length > 0) this.#letters.loosen(this.#key, []);
+      if (batches.length > 0) this.#letters.looked(this.#key, batches, lost, why);
+      if (sitting.acts.length > 0) this.#letters.loosen(this.#key, []);
     });
   }
   /** The field is gone. Pi Roam goes on sending for ten seconds; what is left then is brought home as an older page's is. */
@@ -259,6 +266,17 @@ const idAt = (session: Session, at: number): Id => {
   return [lineage, ...start];
 };
 const anchorOf = ([lineage, ...start]: Id, [, ...end]: Id) => ({ lineage, start, end });
+
+/**
+ * What of `batches` Pi Roam left out of the text of `session`, which has all it took, and why. Letters someone took out later
+ * were in; those of a batch that holds none any more were offered already.
+ */
+function leftOut(session: Session, batches: readonly Batch[]): readonly [Act[], Why] {
+  const acts = batches.filter((batch) => batch.acts.length > 0).flatMap(sentActs).filter((act) => !("text" in act) || session.rangeOf(anchorOf(act.id, act.id)).kind === "lost");
+  // Pi Roam gave all letters new names since: the old ones say nothing, so nobody can tell.
+  const now = session.text.length > 0 ? idAt(session, 0)[0] : undefined;
+  return [acts, acts.some((act) => "text" in act && act.id[0] !== now) ? "unknown" : "place"];
+}
 
 const isElsewhere = (error: unknown) => error instanceof PluginError && error.code === "elsewhere";
 /** Why Pi Roam or our server refused words for good; undefined when nothing was decided. */
@@ -298,16 +316,21 @@ function BroughtHome({ sitting: key, place: ref, slot }: { readonly sitting: num
   return sent ? <TypedAnew sitting={key} place={ref} slot={slot} /> : null;
 }
 
+/** Offers all of a sitting, for `why`; of what Pi Roam has nobody can tell what became. */
 const offerAll = (letters: Letters, key: number, why: Why) => {
   const all = letters.sitting(key);
   letters.together(() => {
-    if (all !== undefined) letters.offer(key, [...all.batches.flatMap(({ acts }) => acts), ...all.acts], why);
+    if (all !== undefined) {
+      const [had, others] = [true, false].map((has) => all.batches.filter((batch) => letters.has(batch) === has).flatMap(({ acts }) => acts));
+      letters.offer(key, had ?? [], "unknown");
+      letters.offer(key, [...(others ?? []), ...all.acts], why);
+    }
     letters.end(key);
   });
 };
 
 type Calls = NonNullable<Parameters<typeof useCollabText<"words">>[1]> & NonNullable<Parameters<typeof useCollabText<"words">>[2]>;
-/** Sends a sitting's batches again, exactly as they were. True when letters are left that must be typed anew. */
+/** Sends a sitting's batches again, exactly as they were. True when the text has to be looked at: for what Pi Roam left out, and to type the letters left. */
 async function sendAgain(letters: Letters, key: number, calls: () => Calls | undefined): Promise<boolean> {
   /** The same call until it is answered, never the next one before. */
   const answerOf = async <T,>(call: (on: Calls) => Promise<T>): Promise<T | undefined> => {
@@ -330,29 +353,32 @@ async function sendAgain(letters: Letters, key: number, calls: () => Calls | und
   };
   const batches = [...(letters.sitting(key)?.batches ?? [])].sort((one, two) => one.seq - two.seq);
   // Its client is never signed off: the page may be open in another tab, and asks Pi Roam under it what was taken.
-  for (const [at, batch] of batches.entries()) {
+  for (const batch of batches) {
     const { lineage, client, seq, mutations } = batch;
     const answer = await answerOf((on) => on.wordsEdit({ lineage, client, seq, mutations } as unknown as SendArgs, BACKGROUND_CONTEXT));
     if (answer === undefined) return false;
     if (answer.kind === "applied") {
-      letters.answered(key, batch);
+      letters.answered(batch);
       continue;
     }
     // Pi Roam made the text's ids anew, or forgot this client: only now it is asked what it had taken before.
     const now = await answerOf((on) => on.wordsOpen({ client }, BACKGROUND_CONTEXT));
     if (now === undefined) return false;
-    const rest = batches.slice(at).filter((one) => one.seq > now.taken);
-    if (now.client === client) letters.loosen(key, [...rest.flatMap(({ acts }) => acts), ...(letters.sitting(key)?.acts ?? [])]);
-    else offerAll(letters, key, "unknown");
-    if (now.client !== client) return false;
+    letters.together(() => {
+      if (now.client === client) for (const one of batches) if (one.seq <= now.taken) letters.answered(one);
+      const rest = [...batches.filter((one) => !letters.has(one)).flatMap(({ acts }) => acts), ...(letters.sitting(key)?.acts ?? [])];
+      if (now.client !== client) letters.offer(key, rest, "unknown");
+      letters.loosen(key, now.client === client ? rest : []);
+    });
     break;
   }
-  if ((letters.sitting(key)?.acts.length ?? 0) > 0) return true;
+  const left = letters.sitting(key);
+  if (left !== undefined && left.batches.length + left.acts.length > 0) return true;
   letters.end(key);
   return false;
 }
 
-/** Types letters that were in no batch, each beside the letter it stood next to, as this page's own typing. */
+/** Offers what Pi Roam left out of the batches it has, and types letters that were in no batch, each beside the letter it stood next to, as this page's own typing. */
 function TypedAnew({ sitting: key, place, slot }: { readonly sitting: number; readonly place: string; readonly slot: string }) {
   const { letters } = useSurface();
   const { text, typing } = useTyping(place, slot, true);
@@ -361,8 +387,8 @@ function TypedAnew({ sitting: key, place, slot }: { readonly sitting: number; re
     const sitting = letters.sitting(key);
     if (session === undefined || sitting === undefined) return;
     letters.together(() => {
-      const lost = placed(session, sitting.acts, typing);
-      if (lost.length > 0) letters.offer(key, lost, "place");
+      const [lost, why] = leftOut(session, sitting.batches);
+      letters.looked(key, sitting.batches, [...lost, ...placed(session, sitting.acts, typing)], why);
       letters.end(key);
     });
   }, [session, letters, key, typing]);

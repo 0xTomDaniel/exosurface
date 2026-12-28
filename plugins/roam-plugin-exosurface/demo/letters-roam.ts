@@ -48,7 +48,7 @@ const renamed = (bytes: Buffer, from: number, to: number) =>
   Buffer.from(bytes.toString("latin1").replaceAll(`127.0.0.1:${String(from)}`, `127.0.0.1:${String(to)}`), "latin1");
 /** Passes bytes between a browser and the server on `port`, and loses them when told to. */
 async function connection(port: number) {
-  const open = new Set<{ loses?: Loses; readonly live: () => boolean; readonly end: () => void }>();
+  const open = new Set<{ loses?: Loses; still?: number; readonly live: () => boolean; readonly end: () => void }>();
   /** Told of each answer that is lost. */
   let lostOne: (() => void) | undefined;
   const ours = () => (between.address() as AddressInfo).port;
@@ -60,7 +60,7 @@ async function connection(port: number) {
       roam.destroy();
       open.delete(one);
     };
-    const one: { loses?: Loses; readonly live: () => boolean; readonly end: () => void } = { live: () => live, end };
+    const one: { loses?: Loses; still?: number; readonly live: () => boolean; readonly end: () => void } = { live: () => live, end };
     open.add(one);
     page.on("data", (bytes: Buffer) => {
       if (live) {
@@ -71,7 +71,10 @@ async function connection(port: number) {
       roam.write(renamed(bytes, ours(), port));
     });
     roam.on("data", (bytes: Buffer) => {
-      if (one.loses === "what Pi Roam answers") lostOne?.();
+      if (one.loses === "what Pi Roam answers" && one.still) {
+        one.still--;
+        page.write(bytes);
+      } else if (one.loses === "what Pi Roam answers") lostOne?.();
       else page.write(live ? bytes : renamed(bytes, port, ours()));
     });
     // What is still on its way goes out before the other side closes.
@@ -84,8 +87,9 @@ async function connection(port: number) {
   await new Promise<void>((done) => between.listen(0, "127.0.0.1", done));
   return {
     origin: `http://127.0.0.1:${String(ours())}`,
-    lose: (loses: Loses) => {
-      for (const one of open) if (one.live()) one.loses = loses;
+    /** `still`: so many answers come through before. */
+    lose: (loses: Loses, still = 0) => {
+      for (const one of open) if (one.live()) [one.loses, one.still] = [loses, still];
     },
     /** An answer is lost from now on. */
     lostAnswer: () => new Promise<void>((done) => { lostOne = done; }),
