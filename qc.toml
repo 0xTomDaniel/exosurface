@@ -906,8 +906,14 @@ browser = true
 covers = ["plugins/roam-plugin-exosurface/editor/surface-drawing.tsx", "plugins/roam-plugin-exosurface/editor/drawings.tsx", "plugins/roam-plugin-exosurface/editor/typed.ts", "plugins/roam-plugin-exosurface/surface-comments.tsx", "plugins/roam-plugin-exosurface/editor/comments.tsx", "plugins/roam-plugin-exosurface/surface-view.tsx"]
 tests = ["plugins/roam-plugin-exosurface/test/chart-caption.test.ts"]
 
-[demo."shared-page#acceptance-large-page"]
-command = 'pnpm install --frozen-lockfile >&2 && env -u NPM_CONFIG_WORKSPACE_DIR -u npm_config_workspace_dir pnpm --dir "$QC_REPO/tools/pi-roam" --config.ignore-pnpmfile=true install --frozen-lockfile >&2 && env -u NPM_CONFIG_WORKSPACE_DIR -u npm_config_workspace_dir pnpm --dir "$QC_REPO/plugins/roam-plugin-exosurface" --config.ignore-pnpmfile=true install --frozen-lockfile >&2 && env GOMAXPROCS=2 NODE_OPTIONS=--max-old-space-size=1536 "$QC_REPO/plugins/roam-plugin-exosurface/demo/surface" typing'
+[demo."shared-page#acceptance-words-play"]
+command = 'pnpm install --frozen-lockfile >&2 && env -u NPM_CONFIG_WORKSPACE_DIR -u npm_config_workspace_dir pnpm --dir "$QC_REPO/tools/pi-roam" --config.ignore-pnpmfile=true install --frozen-lockfile >&2 && env -u NPM_CONFIG_WORKSPACE_DIR -u npm_config_workspace_dir pnpm --dir "$QC_REPO/plugins/roam-plugin-exosurface" --config.ignore-pnpmfile=true install --frozen-lockfile >&2 && env GOMAXPROCS=2 NODE_OPTIONS=--max-old-space-size=1536 "$QC_REPO/plugins/roam-plugin-exosurface/demo/surface" words'
 browser = true
-covers = ["plugins/roam-plugin-exosurface/editor/typed.ts", "plugins/roam-plugin-exosurface/editor/ahead.ts", "plugins/roam-plugin-exosurface/editor/letters.ts", "plugins/roam-plugin-exosurface/editor/surface-drawing.tsx", "plugins/roam-plugin-exosurface/surface-view.tsx", "plugins/roam-plugin-exosurface/surface-text.ts"]
-tests = ["plugins/roam-plugin-exosurface/test/writing-lines.test.ts"]
+covers = ["plugins/roam-plugin-exosurface/editor/playing.ts", "plugins/roam-plugin-exosurface/editor/live-page.ts"]
+tests = ["plugins/roam-plugin-exosurface/test/words-play.test.ts"]
+
+[demo."shared-page#acceptance-motion"]
+command = 'pnpm install --frozen-lockfile >&2 && env -u NPM_CONFIG_WORKSPACE_DIR -u npm_config_workspace_dir pnpm --dir "$QC_REPO/tools/pi-roam" --config.ignore-pnpmfile=true install --frozen-lockfile >&2 && env -u NPM_CONFIG_WORKSPACE_DIR -u npm_config_workspace_dir pnpm --dir "$QC_REPO/plugins/roam-plugin-exosurface" --config.ignore-pnpmfile=true install --frozen-lockfile >&2 && env GOMAXPROCS=2 NODE_OPTIONS=--max-old-space-size=1536 "$QC_REPO/plugins/roam-plugin-exosurface/demo/surface" words'
+browser = true
+covers = ["plugins/roam-plugin-exosurface/editor/playing.ts", "plugins/roam-plugin-exosurface/editor/live-page.ts"]
+tests = ["plugins/roam-plugin-exosurface/test/words-play.test.ts"]

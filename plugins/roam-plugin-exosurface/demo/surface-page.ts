@@ -105,7 +105,7 @@ export const handsOn = (browser: Browser) => {
     for (const type of ["mousePressed", "mouseReleased"]) await browser.call("Input.dispatchMouseEvent", { type, ...place, button: "left", clickCount: 1 });
   };
   return {
-    browser, part,
+    browser, part, click,
     shows: (said: string) => browser.wait(`${WORDS}.includes(${JSON.stringify(said)})`),
     /** Waits until these blocks show these values. */
     values: async (all: Readonly<Record<string, unknown>>) => { await browser.wait(`((now) => ${JSON.stringify(Object.entries(all))}.every(([ref, value]) => now[ref] === value))(${VALUES})`); },
