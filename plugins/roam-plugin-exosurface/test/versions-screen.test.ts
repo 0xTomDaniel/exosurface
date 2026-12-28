@@ -10,7 +10,7 @@ import { foldingOn, heading } from "./folding-hands.ts";
 import { keepingOn } from "./keeping-hands.ts";
 import { handleOn } from "./moving-hands.ts";
 import { oneServer, skip } from "./one-server.ts";
-import { madeAt } from "./stored.ts";
+import { madeAt, refuseVersions } from "./stored.ts";
 import { undoingOn } from "./undoing-hands.ts";
 import { versionsOn } from "./versions-hands.ts";
 import { done, named, versionsPage } from "./versions-page.ts";
@@ -785,3 +785,33 @@ for (const [what, viewport] of [["a phone", NARROW], ["a wide page", WIDE]] as c
       await surface.close();
     }
   });
+
+void it("rule: a version brought back while the disk refuses it: the old version's bar and then the surface say that it is not saved, the list still opens, and it is done once by itself when the disk takes writes again", { skip }, async () => {
+  const surface = await trip();
+  try {
+    const { page, hands, browser, dataDir } = surface;
+    const count = (await page.list()).versions.length;
+    await hands.look(OLD);
+    await hands.sees("Added since: Tram 28");
+    refuseVersions(dataDir, true);
+    try {
+      await hands.press("Bring this version back");
+      await hands.sees("Not saved yet. It keeps trying.");
+      await hands.press("Back to now");
+      await hands.sees("This surface could not be saved. What was saved before is still there.");
+      await hands.press("Versions");
+      await hands.sees(OLD);
+      await surface.press("Escape");
+      assert.deepEqual(await words(page), ["Museum at ten", "Tram 28", "Lunch at one"]);
+    } finally {
+      refuseVersions(dataDir, false);
+    }
+    await hands.sees("You brought back the version of ");
+    await browser.wait(`document.querySelector(".status") === null`);
+    await surface.upToDate();
+    assert.deepEqual(await words(page), ["Museum at nine", "Lunch at one", "Walk home"]);
+    assert.equal((await page.list()).versions.length, count + 1);
+  } finally {
+    await surface.close();
+  }
+});
