@@ -33,8 +33,8 @@ export const cursorIs = async (one: Pick<Screen, "browser" | "wait">, cursor: st
     throw new Error(`the cursor is ${String(await one.browser.evaluate(CURSOR))}, Find Exo ${String(await one.browser.evaluate(FIND))}`, { cause: error });
   });
 };
-/** The cursor is between the bar, which is there however far the page is scrolled, and the end of the window. */
-export const isInView = (browser: Browser) => browser.evaluate<boolean>(`((cursor, bar) => bar.top >= 0 && cursor.top > bar.bottom && cursor.bottom < innerHeight)(...[".exo-cursor", ".exo-bar"].map((one) => document.querySelector(one).getBoundingClientRect()))`);
+/** The cursor is between the bar, which is there however far the page is scrolled, and the end of the window, and between its two sides. */
+export const isInView = (browser: Browser) => browser.evaluate<boolean>(`((cursor, bar) => bar.top >= 0 && cursor.top > bar.bottom && cursor.bottom < innerHeight && cursor.left >= 0 && cursor.right <= innerWidth)(...[".exo-cursor", ".exo-bar"].map((one) => document.querySelector(one).getBoundingClientRect()))`);
 
 /** A first line, and so many more that it is not in view at the end. */
 export const LINES = [insert("friday", plain, { "": "Friday" }), ...Array.from({ length: 40 }, (_, at) => insert(`l${String(at)}`, plain, { "": `Stop ${String(at)}` }))];
@@ -46,6 +46,13 @@ export const ROWS = [
   drawing("bars", "bars", [{ id: "n", holds: "number" }], "Amounts"), rowOf("bars", "bar", "Food", { n: { number: 7, unit: "$" } }),
   drawing("fills", "fills", [{ id: "n", holds: "number" }], "Left"), rowOf("fills", "fill", "Taxi", { n: { number: 8, unit: "$" } }),
   insert("card", { type: "group", text: true, value: { as: "card" } }, { "": "Hotel" }), insert("inside", plain, { "": "Two rooms" }, "card"),
+  ...LINES,
+];
+const COLUMNS = Array.from({ length: 9 }, (_, at) => `c${String(at)}`);
+/** A table too wide for any window, above those lines. */
+export const WIDE_TABLE = [
+  drawing("wide", "table", COLUMNS.map((id) => ({ id, holds: "words" })), "Costs"),
+  rowOf("wide", "wide-row", "Flights", {}, Object.fromEntries(COLUMNS.map((id) => [`cell:${id}`, "Accommodation-and-transportation"]))),
   ...LINES,
 ];
 /** Exo writes in lines and rows of ROWS, one after the other: its cursor is at the end of each one's own words, and Find Exo leads there from the end of the page. */
@@ -62,6 +69,35 @@ export async function writesInRows(server: TestServer, session: SessionId, brows
     await cursorIs(one, `${ref}: Exo`, false);
     if (!(await isInView(browser))) throw new Error(`Find Exo does not lead to ${ref}`);
   }
+}
+/** Exo writes in a row of a table that the person has scrolled to its last column: the table stays so, and Find Exo leads to the row's own words. */
+export async function writesAside(server: TestServer, session: SessionId, browser: Browser): Promise<void> {
+  const { change, read } = await (await server.client(exoOf(session), context)).get(SurfaceActs, { session }, context);
+  const one = { browser, wait: (what: string) => browser.wait(what) };
+  /** Where the table starts, and its row's first words start and end, on the screen. */
+  const sides = () => browser.evaluate<readonly [number, number, number]>(`(() => {
+    const words = document.querySelector('.b[data-id="wide-row"] .txt'), all = document.createRange();
+    all.selectNodeContents(words);
+    const { left, right } = all.getBoundingClientRect();
+    let table = words;
+    while (table.scrollWidth <= table.clientWidth || getComputedStyle(table).overflowX === "visible") table = table.parentElement;
+    return [table.getBoundingClientRect().left, left, right];
+  })()`);
+  await browser.evaluate(`(() => {
+    for (let one = document.querySelector('.b[data-id="wide-row"] .txt'); one; one = one.parentElement)
+      if (one.scrollWidth > one.clientWidth && getComputedStyle(one).overflowX !== "visible") { one.scrollLeft = one.scrollWidth; return; }
+  })()`);
+  const [edge, , end] = await sides();
+  if (end >= edge) throw new Error(`the row's first words end at ${String(end)}, in sight from ${String(edge)} on`);
+  const { revision } = await read({}, context) as { readonly revision: number };
+  await change({ id: "write-wide", round: 1, asked: { revision, edits: [{ ref: "wide-row", old: "Flights", new: "Flight" }] } }, context);
+  await browser.wait(`document.querySelector('.b[data-id="wide-row"] .txt').textContent === "Flight"`);
+  await cursorIs(one, null, true);
+  if ((await sides())[2] >= edge) throw new Error("the table was scrolled for the person");
+  await browser.evaluate(`[...document.querySelectorAll(".exo-bar button")].find((one) => one.textContent === "Find Exo").click()`);
+  await cursorIs(one, "wide-row: Exo", false);
+  const [from, starts, ends] = await sides();
+  if (!(await isInView(browser)) || starts < from || ends > (await browser.evaluate<number>("innerWidth"))) throw new Error(`Find Exo leads to ${String(starts)} to ${String(ends)}`);
 }
 /** Exo writes in the first line; then the title above it takes a second row and gives it back, and the cursor stays at its line. */
 export async function standsUnderTitle(server: TestServer, session: SessionId, browser: Browser): Promise<void> {

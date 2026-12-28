@@ -47,6 +47,10 @@ export function openExoCursor({ box, scroller, cursor, says, out }: { readonly b
       return;
     }
     const { left, top, height } = endOf(words);
+    // Beside what a wide table shows of itself, where the cursor would stand over other words.
+    const table = words.closest(".scroll")?.getBoundingClientRect();
+    const isAside = table !== undefined && (left < table.left || left > table.right);
+    cursor.hidden = isAside;
     const is = doing(), said = is === "reading" ? says.reads : says.is;
     if (label && label.textContent !== said) label.textContent = said;
     cursor.className = `exo-cursor ${is}${inked === null ? "" : " ink"}`;
@@ -55,7 +59,7 @@ export function openExoCursor({ box, scroller, cursor, says, out }: { readonly b
     // The line's marks begin where its words must end.
     cursor.classList.toggle("up", left + (label?.offsetWidth ?? 0) + 8 > words.getBoundingClientRect().right);
     const bar = box.parentElement?.querySelector(".exo-bar")?.getBoundingClientRect().bottom ?? 0;
-    out(top + height <= bar || top >= innerHeight);
+    out(isAside || top + height <= bar || top >= innerHeight);
   };
   /** Once for all that changes before the page is drawn. */
   const soon = () => { frame ||= requestAnimationFrame(place); };
@@ -81,6 +85,8 @@ export function openExoCursor({ box, scroller, cursor, says, out }: { readonly b
     find() {
       const words = line();
       if (words === null) return;
+      // Sideways, in a wide table.
+      words.scrollIntoView({ block: "nearest", inline: "nearest", behavior: "instant" });
       // Not to the element, which may be on its way there still.
       const { top, height } = endOf(words);
       scroller.scrollBy({ top: top + height / 2 - innerHeight / 2, behavior: "instant" });

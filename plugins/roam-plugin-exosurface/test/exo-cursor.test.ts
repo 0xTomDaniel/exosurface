@@ -2,7 +2,7 @@
 import assert from "node:assert/strict";
 import { after, it } from "node:test";
 import { NARROW, WIDE } from "../demo/surface-page.ts";
-import { cursorIs, isInView, LINES, NOTE, presence, ROWS, standsUnderTitle, writesInRows } from "./exo-presence.ts";
+import { cursorIs, isInView, LINES, NOTE, presence, ROWS, standsUnderTitle, WIDE_TABLE, writesAside, writesInRows } from "./exo-presence.ts";
 import { oneServer, skip } from "./one-server.ts";
 
 const trip = skip === false ? await presence() : undefined;
@@ -72,6 +72,16 @@ for (const [where, viewport] of [["1100", WIDE], ["390", NARROW]] as const) {
     const page = await openSurface(LINES, viewport);
     try {
       await standsUnderTitle(page.page.server, page.session, page.browser);
+      assert.deepEqual(page.errors(), []);
+    } finally {
+      await page.close();
+    }
+  });
+
+  void it(`shared-page#acceptance-find-exo: Exo in a row of a wide table that is scrolled to its last column: the table stays there, and Find Exo leads to the row's own words, ${where} wide`, { skip }, async () => {
+    const page = await openSurface(WIDE_TABLE, viewport);
+    try {
+      await writesAside(page.page.server, page.session, page.browser);
       assert.deepEqual(page.errors(), []);
     } finally {
       await page.close();
