@@ -4,6 +4,7 @@
 // or an answer outside the surface and its one correction (`final-retry`);
 // or a time changed and finished, which Exo answers unasked (`finished-change`);
 // or a line changed and finished, with all Exo is told of it and nothing of that on the page (`told-once`, told-once.ts);
+// or a note of Exo's removed by its mark, which Exo hears of with the next finished change (`told-reversed`, told-reversed.ts);
 // or a press in one section, from which Exo looks up another (`sections`, sections.ts);
 // or a quantity changed and left, and a note typed while Exo works on the same page (`together`);
 // or two comments and a request, with the threads and the surface after them (`comment`);
@@ -26,6 +27,7 @@ import { onSurface, outside, told, watchWords } from "./outside.ts";
 import { wordsOf } from "./scripted-model.ts";
 import { sections } from "./sections.ts";
 import { toldOnce } from "./told-once.ts";
+import { toldReversed } from "./told-reversed.ts";
 import { versionsOfRounds } from "./versions.ts";
 import { workerKilled } from "./worker-killed.ts";
 
@@ -399,9 +401,9 @@ async function together(): Promise<void> {
   console.log("ok: a quantity saved by itself, and a whole note with its caret beside Exo's breakdown on the same open page");
 }
 
-const scenario = { press, once, return: comeBack, restart, denied, "final-retry": finalRetry, "finished-change": finishedChange, "told-once": toldOnce, sections, together, comment, fill, blocks, follow: followed, "worker-killed": workerKilled, versions: versionsOfRounds, runtime }[process.argv[2] ?? ""];
+const scenario = { press, once, return: comeBack, restart, denied, "final-retry": finalRetry, "finished-change": finishedChange, "told-once": toldOnce, "told-reversed": toldReversed, sections, together, comment, fill, blocks, follow: followed, "worker-killed": workerKilled, versions: versionsOfRounds, runtime }[process.argv[2] ?? ""];
 if (!scenario) {
-  console.error("usage: demo/surface-turns <press|once|return|restart|denied|final-retry|finished-change|told-once|sections|together|comment|fill|blocks|follow|worker-killed|versions|runtime>");
+  console.error("usage: demo/surface-turns <press|once|return|restart|denied|final-retry|finished-change|told-once|told-reversed|sections|together|comment|fill|blocks|follow|worker-killed|versions|runtime>");
   process.exitCode = 2;
 } else if (!process.env["CHROMIUM_BIN"]) {
   console.error("surface-turns: no headless Chromium shell in PLAYWRIGHT_BROWSERS_PATH");
