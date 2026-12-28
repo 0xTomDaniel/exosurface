@@ -10,6 +10,7 @@ import { NARROW, WIDE } from "../demo/surface-page.ts";
 import { insert, plain } from "./every-kind.ts";
 import { chooseNamer, namingModel } from "./support/naming.ts";
 import { ITS_LINES, ITS_VALUES, makeSession, placeAndSession, put, putItinerary, RoamWindow, savedAs, selected, setModel, setStartApp, startRoam } from "./support/roam-window.ts";
+import { seenUntil, watch } from "./words-seen.ts";
 
 let server: TestServer;
 let things: TestThings;
@@ -183,6 +184,21 @@ void describe("the surface in Exo's app", () => {
       })()`);
       assert.ok(scrolled > 1000, "far down");
       assert.equal(bar, top, `${String(viewport.width)} pixels wide`);
+    }
+    assert.deepEqual(window.browser.errors, []);
+  });
+
+  void it("shared-page#acceptance-words-play: Exo's words come as if typed, with its cursor at the last letter shown, at both widths", async () => {
+    const { window, home } = await newcomer("Ivy");
+    const words = "The tram goes up the hill to the castle every ten minutes. ".repeat(12).trim();
+    for (const [ref, viewport] of [["wide", WIDE], ["narrow", NARROW]] as const) {
+      await window.browser.size(viewport);
+      await watch(window.browser, ref);
+      await put(server, home, insert(ref, plain, { "": words }));
+      const coming = (await seenUntil(window.browser, words)).filter(({ eye }) => eye !== "" && eye !== words);
+      assert.ok(coming.length > 5, `it came in ${String(coming.length)} steps`);
+      const astray = coming.filter(({ off }) => off === null || off[0] < 0 || off[0] > 2 || Math.abs(off[1]) > 1);
+      assert.deepEqual(astray.map(({ eye, off }) => [eye.length, off]), [], `${String(viewport.width)} pixels wide`);
     }
     assert.deepEqual(window.browser.errors, []);
   });
