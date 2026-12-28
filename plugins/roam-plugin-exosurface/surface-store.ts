@@ -444,6 +444,13 @@ export function serveStore<Rows extends Forgetting>(host: ServerHost, rowsOf: (s
     const exosIn = async (tx: ServerTx, session: SessionId, went: WentBack): Promise<{ readonly cause: OperationRow["cause"]; readonly refs: readonly string[] } | null> => {
       // A recorded version has the revision of the last change, and changed nothing itself.
       const changedAt = (revision: number) => newestAct(tx, session, revision + 1, ({ changed }) => changed.length > 0);
+      const undone = went.act.undoes === null ? undefined : await changedAt(went.act.undoes);
+      if (undone?.author.kind === "person") {
+        // The undo of an undo does again what that had undone; the undo of anything else of a person's is no take back.
+        const again = undone.undoes === null ? undefined : await changedAt(undone.undoes);
+        const [same] = again === undefined ? [] : wentBack([again]);
+        return same === undefined ? null : exosIn(tx, session, same);
+      }
       const its: { readonly act: OperationRow; readonly refs: readonly string[] }[] = [];
       const add = (act: OperationRow | undefined, refs: readonly string[]) => { if (act?.author.kind === "exo") its.push({ act, refs }); };
       if (went.how === "undone") for (const over of went.over) add(await changedAt(over), went.refs);
