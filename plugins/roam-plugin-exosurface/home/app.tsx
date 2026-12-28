@@ -185,11 +185,17 @@ function OpenHeldHome({ home }: { readonly home: Held<typeof MyHome> }): ReactNo
   const links = useLinks();
   const action = useAction(home);
   const [unreadable, setUnreadable] = useState(false);
+  /** Whether the person still waits here: the answer may come once they are elsewhere, and does not pull them back. */
+  const waits = useRef(false);
+  useEffect(() => {
+    waits.current = true;
+    return () => { waits.current = false; };
+  }, []);
   const open = () => {
     void action.run(async (ctx) => {
       const opened = await home.plain.open({}, ctx);
       setUnreadable(opened.kind === "unreadable");
-      if (opened.kind === "open") links.replace({ kind: "workspace", workspace: opened.session });
+      if (opened.kind === "open" && waits.current) links.replace({ kind: "workspace", workspace: opened.session });
     });
   };
   const openOnce = useEffectEvent(open);

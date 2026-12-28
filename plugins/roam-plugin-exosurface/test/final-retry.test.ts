@@ -3,22 +3,23 @@
 // server with the plugin's own code and worker; what the person sees of it, from an open page.
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
-import { globSync } from "node:fs";
-import { dirname, join } from "node:path";
-import { DatabaseSync } from "node:sqlite";
+import { type EventEmitter, once } from "node:events";
 import { after, before, it } from "node:test";
-import { BACKGROUND_CONTEXT as context, type SessionId } from "@earendil-works/pi-roam/v1";
+import { setTimeout as sleep } from "node:timers/promises";
+import { BACKGROUND_CONTEXT as context, isChordError, type SessionId } from "@earendil-works/pi-roam/v1";
 import { SessionControl } from "@earendil-works/pi-roam/v1/sessions";
 import { type PagePerson, type TestServer, thingsStore } from "@earendil-works/pi-roam/v1/testing";
 import { SurfaceActs } from "../contract.ts";
 import { BLOCKS, drawTotal, exo, openEstimate, PRESS, startSession, turnsOf } from "../demo/estimate.ts";
 import { limited } from "../demo/limits.ts";
 import { onSurface, outside, told, watchWords } from "../demo/outside.ts";
-import { follow } from "../demo/report-follower.ts";
+import { type Follower, follow, inWord } from "../demo/report-follower.ts";
 import { type Script, type ScriptedModel, scriptedModel, wordsOf } from "../demo/scripted-model.ts";
+import type { ExoOnSurface } from "../editor/exo-on-surface.ts";
 import { StoreObject } from "../surface-store.ts";
+import { ARRIVES, type Arrival } from "./ending-server.ts";
 import { killWorker } from "./kill-worker.ts";
-import { storedAct, storedRows } from "./stored.ts";
+import { storedAct } from "./stored.ts";
 import { clientOf, exoOf, personAt, startServer } from "./support.ts";
 
 const skip = process.env["CHROMIUM_BIN"] ? false : "no headless Chromium here (CHROMIUM_BIN)";
@@ -69,8 +70,7 @@ async function estimateWith(does: Script) {
       }, undefined, 20_000);
       return cause;
     },
-    /** Waits for the turn that answers `cause` to be over: nothing more comes in it. */
-    over: (cause: string) => report.hears("the end of the press", ({ causes }) => causes.some((one) => one.cause === cause && one.ended !== undefined)),
+    over: (cause: string) => over(report, cause),
     /** The total as saved. */
     total: async () => {
       const read = await (await clientOf(server, ann, session)).read();
@@ -80,25 +80,15 @@ async function estimateWith(does: Script) {
   };
 }
 
+/** Waits for the turn that answers `cause` to be over: nothing more comes in it. */
+const over = (report: Follower, cause: string) =>
+  report.hears("the end of the press", ({ causes }) => causes.some((one) => one.cause === cause && one.ended !== undefined));
 /** Waits for Exo to have got its correction. */
 const corrects = (got: Promise<unknown>) => limited("Exo to get its correction", () => got, undefined, 30_000);
 
 /** The answers kept for the visible fallback. */
 const undelivered = (on: TestServer, session: SessionId) =>
   on.host.root(async (ctx) => (await (await ctx.get(StoreObject, {})).undelivered.ofSession.page({ session }, 10, ctx)).items, context);
-
-/** How long the session's worker took to settle its last ending, in ms, as Pi Roam's own record of the task has it. */
-function endingTook(dataDir: string, session: string): number {
-  const [file = ""] = globSync(`**/workers/${session}/store.sqlite`, { cwd: dirname(dataDir) });
-  const database = new DatabaseSync(join(dirname(dataDir), file), { readOnly: true });
-  try {
-    const last = `SELECT record FROM "pi.harness.durable:tasks" WHERE kind = 'exosurface.surfaces.ending' ORDER BY id DESC LIMIT 1`;
-    const { startedAt, endedAt } = JSON.parse(String(database.prepare(last).get()?.["record"])) as { startedAt: number; endedAt: number };
-    return endedAt - startedAt;
-  } finally {
-    database.close();
-  }
-}
 
 /** An Exo that answers a press outside the surface, and on it once corrected; or as `now` says. */
 function exoThat() {
@@ -154,7 +144,7 @@ void it("corrects an answer outside the surface once, also after a change on it,
   const says = exoThat();
   const estimate = await estimateWith(says.script);
   const first = await estimate.press();
-  await estimate.over(first);
+  assert.equal(outcome(await estimate.over(first), first), "done");
   assert.equal(await estimate.total(), "Total: 42");
   assert.equal(estimate.corrections().length, 1, "one correction");
   assert.match(estimate.corrections()[0] ?? "", /only on this surface/);
@@ -162,11 +152,10 @@ void it("corrects an answer outside the surface once, also after a change on it,
 
   says.now = "a change, then words";
   const second = await estimate.press();
-  await estimate.over(second);
+  assert.equal(outcome(await estimate.over(second), second), "done");
   assert.equal(estimate.corrections().length, 1, "one correction, also after a change on the surface");
   assert.equal(await estimate.total(), "Total: 42");
-  // The drawing, the first answer, then the change of the second press and its answer after the correction.
-  assert.deepEqual(changesOf(server, estimate.session), [null, first, second, second].map((cause, at) => ({ revision: at + 1, cause })));
+  assert.equal(await revisionOf(server, estimate.session), 4, "the drawing, the first answer, then the change of the second press and its answer after the correction");
 
   says.now = "nothing";
   await estimate.over(await estimate.press());
@@ -238,10 +227,10 @@ void it("corrects a turn that answers several presses once, and keeps its words 
     });
     const behind = [await estimate.press(), await estimate.press()];
     answer();
-    await estimate.over(behind[1] ?? "");
+    const report = await estimate.over(behind[1] ?? "");
     assert.equal(estimate.turns().length, before + 4, "the three presses, and one correction for the two");
     assert.equal(estimate.corrections().length, 1);
-    return { first: { causes: [first], text: words }, both: { causes: behind, text: words } };
+    return { first: { causes: [first], text: words }, both: { causes: behind, text: words }, outcomes: behind.map((cause) => outcome(report, cause)) };
   };
   const { first, both } = await threePresses();
   assert.deepEqual(await kept(), [first, both], "the turn's words name both presses");
@@ -251,18 +240,14 @@ void it("corrects a turn that answers several presses once, and keeps its words 
   assert.equal(await estimate.total(), "Total: 42");
   assert.deepEqual(await kept(), [first, both, answered.first], "one answer on the surface answers both");
   // The change names the first of the two; its round, the same as in the transcript, finds the other.
-  assert.deepEqual(changesOf(server, estimate.session), [
-    { revision: 1, cause: null }, // Drawn for no press.
-    { revision: 2, cause: answered.both.causes[0] },
-  ]);
+  assert.deepEqual(answered.outcomes, ["done", "nothingToAdd"]);
+  assert.equal(await revisionOf(server, estimate.session), 2, "the drawing, and one change for both");
 });
 
-/** Exo's changes of a surface as saved, each with the act it names. */
-function changesOf({ dataDir }: TestServer, session: SessionId): readonly { readonly revision: number; readonly cause: string | null }[] {
-  const operations = [...storedRows(dataDir, session)].filter(([key]) => key.startsWith("operations exo"));
-  const made = operations.map(([, body]) => JSON.parse(body) as { revision: number; cause: string | null });
-  return made.map(({ revision, cause }) => ({ revision, cause })).sort((one, two) => one.revision - two.revision);
-}
+/** The surface's revision, which counts its changes; the end of a round is none. */
+const revisionOf = async (on: TestServer, session: SessionId): Promise<number> => (await (await clientOf(on, exoOf(session), session)).read()).revision;
+/** What the page says became of the act `cause`. */
+const outcome = ({ causes }: ExoOnSurface, cause: string) => causes.filter((one) => one.cause === cause).map(inWord)[0];
 
 void it("keeps the words of an Exo that may only read the surface, corrects it once and ends the turn", async () => {
   const answer = "Six of them come to 42 in all.";
@@ -306,30 +291,48 @@ void it("keeps a subagent from changing the surface, which it can read, and lets
 });
 
 void it("keeps the words and gives the correction once the server is back, when it goes away as a turn ends", async () => {
-  const pressed = Promise.withResolvers<undefined>();
-  const leaving = Promise.withResolvers<undefined>();
-  const corrected = Promise.withResolvers<undefined>();
-  const answer = "Six of them come to 42 in all.";
-  const estimate = await estimateWith(async (request) => {
-    const last = request.messages.at(-1);
-    if (last && PRESS.test(wordsOf(last))) {
-      pressed.resolve(undefined);
-      await leaving.promise;
-    }
-    return outside(answer, () => {
-      corrected.resolve(undefined);
-      return { say: "" };
-    })(request);
-  });
-  await estimate.press();
-  await pressed.promise;
-  const back = server.restart(context);
-  leaving.resolve(undefined); // The worker gets Exo's words once its server has begun to close.
-  server = await back;
-  await corrects(corrected.promise);
-  assert.ok(endingTook(server.dataDir, estimate.session) >= 1_000, "the server was away: the words waited to be sent again");
-  assert.equal(estimate.corrections().length, 1, "one correction");
-  assert.deepEqual((await estimate.kept()).map(({ text }) => text), [answer]);
+  const arrivals: Arrival[] = [];
+  const held = Promise.withResolvers<undefined>();
+  const arrives = (arrival: Arrival) => {
+    arrivals.push(arrival);
+    void held.promise.then(arrival.goOn);
+  };
+  const said: EventEmitter = process;
+  said.on(ARRIVES, arrives);
+  let its = Promise.resolve(server);
+  try {
+    await server.close(context);
+    its = startServer({ facets: { "server.ts": "./test/ending-server.ts" } });
+    server = await its;
+    ann = await personAt(server, "Ann");
+    const answer = "Six of them come to 42 in all.";
+    const estimate = await estimateWith(outside(answer, () => ({ say: "" })));
+    const arrived = once(said, ARRIVES);
+    const cause = await estimate.press();
+    await limited("the server to get Exo's words", () => arrived, undefined, 30_000);
+    // It goes with the words in its hands and no answer given: had it answered, its close could break the correction's own request.
+    const { host } = server;
+    its = server.restart(context);
+    // In one step Pi Roam's close refuses its own process and closes its workers' links, over which no answer goes any more; then it waits for the call.
+    const isCutOff = () => host.root(() => Promise.resolve(false), context).catch((error: unknown) => {
+      if (isChordError(error, "released")) return true;
+      throw error;
+    });
+    await limited("the server to go", async () => { while (!(await isCutOff())) await sleep(20); }, undefined, 30_000);
+    held.resolve(undefined);
+    server = await its;
+    await over(await follow(server, ann, estimate.session), cause);
+    const [first, again, ...more] = arrivals;
+    assert.deepEqual(first?.ending, { session: estimate.session, round: first?.ending.round, causes: [cause], text: answer });
+    assert.deepEqual(again?.ending, first.ending, "the server that is back gets the same words");
+    assert.notEqual(again.server, first.server);
+    assert.deepEqual(more, [], "each server once");
+    assert.equal(estimate.corrections().length, 1, "one correction");
+    assert.deepEqual((await estimate.kept()).map(({ text }) => text), [answer]);
+  } finally {
+    held.resolve(undefined);
+    try { await (await its).close(context); } finally { said.off(ARRIVES, arrives); }
+  }
 });
 
 void it("corrects an answer outside the surface once, and the open page shows only the answer on it", { skip }, async () => {
@@ -361,9 +364,7 @@ void it("corrects an answer outside the surface once, and the open page shows on
     assert.equal(estimate.turns().length, 6, "no correction for a silent end");
 
     assert.deepEqual(await undelivered(its, estimate.session), [], "nothing is left for a fallback");
-    const [first, second] = await estimate.delivered();
-    // The drawing was asked for in the session's own chat, so it names no act.
-    assert.deepEqual(changesOf(its, estimate.session).map(({ cause }) => cause), [null, first, second, second]);
+    assert.equal(await revisionOf(its, estimate.session), 6, "the drawing, the two values typed, the first answer, then the change of the second press and its answer");
     assert.equal(await browser.evaluate("person.totals().length"), 1);
     const shown = await words();
     assert.match(shown, /42[^]*soon[^]*42/);

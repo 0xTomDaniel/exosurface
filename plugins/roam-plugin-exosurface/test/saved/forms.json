@@ -1,0 +1,106 @@
+{
+  "chosen: chosen": {
+    "1": "7bac4a2e581ce24f"
+  },
+  "naming: names": {
+    "1": "9d99bf534ab4b872"
+  },
+  "place-store: acts": {
+    "1": "2f42ecabfc4b567a"
+  },
+  "place-store: places": {
+    "1": "c6075f99a703a516"
+  },
+  "surface-store: blocks": {
+    "1": "004dbabc544d36f1"
+  },
+  "surface-store: dispatches": {
+    "1": "a5df04f4f6b9aee7",
+    "2": "9e285c9a47f46d69",
+    "3": "10cc0c3ec944d375",
+    "4": "857a34e051780711"
+  },
+  "surface-store: earlier-words": {
+    "1": "7db61dfb248d06ec"
+  },
+  "surface-store: heads": {
+    "1": "c4d12f0caa39b96d"
+  },
+  "surface-store: known": {
+    "1": "f835d75045887dd3"
+  },
+  "surface-store: open-pages": {
+    "1": "0526659f5e9d6282"
+  },
+  "surface-store: operations": {
+    "1": "a2ef468be971b52c"
+  },
+  "surface-store: orders": {
+    "1": "c4d12f0caa39b96d"
+  },
+  "surface-store: pauses": {
+    "1": "fda3dcf1b041c54e"
+  },
+  "surface-store: removed": {
+    "1": "eb7b866f4bd86be8"
+  },
+  "surface-store: rounds": {
+    "1": "10f1e5db097024ca"
+  },
+  "surface-store: sending": {
+    "1": "9b62435cfdbc7355"
+  },
+  "surface-store: texts": {
+    "1": "f0b2f5c3cc31a734"
+  },
+  "surface-store: thread-acts": {
+    "1": "ddf862496382b5d0"
+  },
+  "surface-store: thread-messages": {
+    "1": "0910c15e8dcffd7b"
+  },
+  "surface-store: thread-readers": {
+    "1": "5cdc04bfa7f55116"
+  },
+  "surface-store: thread-reads": {
+    "1": "ded5acbd914c1844"
+  },
+  "surface-store: thread-resolved": {
+    "1": "1532c6ac1954d48b"
+  },
+  "surface-store: turn-replies": {
+    "1": "90db59e15cedb984"
+  },
+  "surface-store: turns": {
+    "1": "4a0dc666472a247f"
+  },
+  "surface-store: version-parts": {
+    "1": "ead7b0899a857b7a"
+  },
+  "surface-store: versions": {
+    "1": "6433b69bab7e05f4",
+    "2": "68bfbae887ca8ae9"
+  },
+  "surface-store: watching": {
+    "1": "05df0f8f96c5903c"
+  },
+  "surface-store: words-log": {
+    "1": "90e45fd2af0bc1bf"
+  },
+  "surface-store: words-snapshot": {
+    "1": "dd73457b5045bc2a"
+  },
+  "switches: switches": {
+    "1": "f4250e9ac2dc7103",
+    "2": "894fd9e333c112fe"
+  },
+  "words-store: words-keys": {
+    "1": "45c69af2e5b5b049"
+  },
+  "words-store: words-log": {
+    "1": "90e45fd2af0bc1bf"
+  },
+  "words-store: words-snapshot": {
+    "1": "70e987e1125147d4"
+  }
+}

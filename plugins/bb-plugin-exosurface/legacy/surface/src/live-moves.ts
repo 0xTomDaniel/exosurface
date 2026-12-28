@@ -194,7 +194,7 @@ export function closeColumns(on: Places): void {
 }
 
 /** Whether anyone but `author` changed the block after `revision`, typing included. */
-export function changedSince({changedBy, at, changedBefore}: Block, revision: number, author: Author): boolean {
+export function changedSince({changedBy, at, changedBefore}: Pick<Block, 'changedBy' | 'at' | 'changedBefore'>, revision: number, author: Author): boolean {
   return [{at, by: changedBy}, ...changedBefore === null ? [] : [changedBefore]].some(change => change.at > revision && !same(change.by, author));
 }
 type Whole = NonNullable<ChangedBlock['was']>;
@@ -244,9 +244,9 @@ export function standing(later: readonly OperationRow[]): OperationRow[] {
   });
 }
 
-/** Exo's acts of `rounds` among `later`, every act from the first of them on: what of them still counts. */
-export const actsOf = (rounds: readonly number[], later: readonly OperationRow[]): OperationRow[] =>
-  standing(later).filter(({author, round}) => author.kind === 'exo' && round !== null && rounds.includes(round));
+/** Exo's acts of `rounds` among `later`, every act from the first of them on: what of them still counts. With `cause`, those alone that name it. */
+export const actsOf = (rounds: readonly number[], later: readonly OperationRow[], cause?: string): OperationRow[] =>
+  standing(later).filter(act => act.author.kind === 'exo' && act.round !== null && rounds.includes(act.round) && (cause === undefined || act.cause === cause));
 /**
  * The last thing `its` acts did to the block `ref`, when that is still their doing: null when someone removed it or put it
  * back since. `counting` is every act that counts, theirs too; `stands`, whether the block is on the surface.
@@ -260,11 +260,11 @@ export function lastOf(ref: Ref, stands: boolean, its: readonly OperationRow[], 
 /** What a round's undo takes back, one act after another, the newest first; `later` is what counts after each. */
 export interface TakenRound {refs: Set<Ref>; steps: {act: OperationRow; later: OperationRow[]}[]}
 /**
- * How to take back all that `rounds` did to `refs`, and to what goes or comes with them: what else they changed inside a
+ * How to take back all that `rounds` did to `refs`, with `cause` only what they did for it, and to what goes or comes with them: what else they changed inside a
  * block they made, and what they removed with one. `later` is every operation from the first of those rounds on.
  */
-export function takeRound(on: Places, {rounds, refs}: {rounds: readonly number[]; refs: readonly Ref[]}, later: readonly OperationRow[], removed: (ref: Ref) => RemovedRow | null): TakenRound {
-  const acts = actsOf(rounds, later), counting = standing(later), all = new Set(refs), touched = new Set(acts.flatMap(({changed}) => changed.map(({ref}) => ref)));
+export function takeRound(on: Places, {rounds, refs, cause}: {rounds: readonly number[]; refs: readonly Ref[]; cause?: string}, later: readonly OperationRow[], removed: (ref: Ref) => RemovedRow | null): TakenRound {
+  const acts = actsOf(rounds, later, cause), counting = standing(later), all = new Set(refs), touched = new Set(acts.flatMap(({changed}) => changed.map(({ref}) => ref)));
   const made = new Set(acts.flatMap(({changed}) => changed.flatMap(({ref, place}) => place === 'made' ? [ref] : [])));
   for (const ref of refs) {
     if (lastOf(ref, on.stands(ref), acts, counting) === null) throw new Refused('gone', `Nothing is left to take back: Exo did nothing to the block ${ref} then, or someone removed it or put it back since.`);

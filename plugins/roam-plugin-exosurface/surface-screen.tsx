@@ -7,6 +7,7 @@ import "./editor/page.css";
 import "./editor/exo-status.css";
 import "./editor/block-menu.css";
 import "./editor/keeping.css";
+import "./editor/rows.css";
 import { SurfaceReport } from "./contract.ts";
 import type { SurfaceEditorProps } from "./editor/surface-editor.ts";
 import { Refused, useRefused } from "./surface-refused.tsx";
