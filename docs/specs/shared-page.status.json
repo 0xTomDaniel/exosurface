@@ -97,8 +97,8 @@
     "acceptance-look-nothing": {
       "status": "built",
       "pr": 632,
-      "record": "20261228T122540Z-ac2bb5ae",
-      "commit": "9bb9b3ce5f213bb7cd7715aaac65120f8d95e406",
+      "record": "20261228T161404Z-730719d8",
+      "commit": "ab8dbcd05d8d82e2f116449f618c6fc754486ffc",
       "tests": [
         "plugins/roam-plugin-exosurface/test/live-report.test.ts"
       ]
