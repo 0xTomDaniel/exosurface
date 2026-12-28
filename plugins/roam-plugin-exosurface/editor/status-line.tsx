@@ -107,7 +107,7 @@ export interface Wrong {
   readonly words?: string | undefined;
 }
 
-/** Stands inside `KeptLetters`. `waits`: an act of this page is not decided yet. `claiming`: whether the page has the surface is not saved yet. `problem`: why nothing can be saved now. `behind`: the page cannot get what others changed. `wrong`: why something was not taken or came to nothing; the same is said once. `children`: what else is offered there. */
+/** Stands inside `KeptLetters`. `waits`: an act of this page is not decided yet. `claiming`: the page has no answer yet whether it has the surface, or a text of it is not open yet. `problem`: why nothing can be saved now. `behind`: the page cannot get what others changed. `wrong`: why something was not taken or came to nothing; the same is said once. `children`: what else is offered there. */
 export function StatusLine({ waits, claiming, problem, behind, wrong, children }: { readonly children?: ReactNode; readonly waits: boolean; readonly claiming: boolean; readonly problem: string | null; readonly behind: boolean; readonly wrong: readonly Wrong[] }) {
   const { t } = useMessages(messages);
   const { unsaved, kept, offered, dismiss } = useLetters();

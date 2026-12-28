@@ -15,8 +15,9 @@ export type Refusal = "newer" | "other" | "halfway";
 // It says the same of a store whose save failed, which `useRefused` starts again: so only the refusals that stay count, those of
 // a table's form (Chord's store/table-history.js). They come before anything is written, so what is saved is as it was; but a
 // table that a version stopped changing may be half changed. A stored text of another form is not among them: it stops the
-// store until the next call, and every other surface still opens. No table of ours has a data step; Chord has no words of
-// its own for one that throws.
+// store each time a page opens it, and for as long as that page is open nothing is saved on any surface. No table of ours has
+// a data step; Chord has no words of its own for one that throws.
+const OF_A_STORE = /^waiting for exosurface\.surfaces\.(?:surface|place)-store: /;
 const OF_A_TABLE = /^waiting for exosurface\.surfaces\.(?:surface|place)-store: .*: table "[^"]+": (.+)$/;
 const STAYS: readonly (readonly [RegExp, Refusal])[] = [
   [/^the store has version \d+, newer than the code's \d+$/, "newer"],
@@ -30,7 +31,7 @@ const refusalIn = (message: string): Refusal | undefined => {
 };
 
 /** Between two tries to start a store again, for a page that waits for it. */
-const AGAIN_MS = 5_000;
+export const AGAIN_MS = 5_000;
 
 /**
  * Whether Pi Roam refuses, for good, the store of this plugin's that `Type(params)` is made from, and why; undefined while it does not, and
@@ -53,7 +54,7 @@ export function useRefused<C extends Contract>(Type: C, params: ParamsOf<C> | un
   }, [host, Type, named]);
   const state = useWatch(held?.state);
   const why = state?.kind === "failed" ? refusalIn(state.cause.error.message) : undefined;
-  const isStopped = state?.kind === "failed" && state.cause.kind === "waiting" && why === undefined;
+  const isStopped = state?.kind === "failed" && state.cause.kind === "waiting" && OF_A_STORE.test(state.cause.error.message) && why === undefined;
   const tried = useRef(false);
   useEffect(() => {
     if (held === undefined || !isStopped) return;

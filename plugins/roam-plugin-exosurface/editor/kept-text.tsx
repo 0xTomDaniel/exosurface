@@ -135,10 +135,11 @@ function useTyping(ref: string, slot: string, may: boolean): { readonly text: Co
   const [opening, setOpening] = useState(0);
   const typing = useMemo(() => new Typing(letters, ref, slot), [letters, ref, slot, opening]);
   const writing = useMemo(() => plain && { wordsEdit: typing.around(plain.wordsEdit) }, [plain, typing]);
-  // Pi Roam opens a text once: when the link breaks in that moment it stays failed, and what is to be typed anew with it.
+  // Pi Roam opens a text once: when the link breaks in that moment, or the store ends with a save that the disk refused, it stays
+  // failed, and what is to be typed anew with it.
   const [pausing, setPausing] = useState(false);
   const collab = useCollabText(Words, pausing ? undefined : plain, writing);
-  const dropped = collab.kind === "failed" && isChordError(collab.error, "unavailable");
+  const dropped = collab.kind === "failed" && (isChordError(collab.error, "unavailable") || isChordError(collab.error, "released"));
   useEffect(() => {
     if (!dropped && !pausing) return;
     const timer = setTimeout(() => { setPausing(dropped); }, dropped ? 500 : 0);
@@ -351,6 +352,8 @@ async function sendAgain(letters: Letters, key: number, calls: () => Calls | und
           offerAll(letters, key, why);
           return undefined;
         }
+        // Not for a broken link, which Pi Roam tells by these words alone: 0.5 s, and then the call waits for the next one.
+        if (isChordError(error, "unavailable") && (error.reason === "park_timeout" || error.message === "the link closed")) wait = 500;
       }
       await sleep(wait, BACKGROUND_CONTEXT); // Then the call itself waits for the connection.
     }

@@ -202,6 +202,7 @@ void describe("a surface that cannot be opened", () => {
     } finally {
       refuseWords(server.dataDir, false, "acts");
     }
+    await soon("the store to stop", () => until(store.state, ({ kind }) => kind === "failed", within("the store to stop", context)));
     await openAt();
     await soon("Home in view", () => window.surface());
     await soon("the list of surfaces", () => window.listing("Home", ...LISTED));
