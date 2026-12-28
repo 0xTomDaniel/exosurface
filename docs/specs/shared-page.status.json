@@ -69,7 +69,7 @@
     },
     "acceptance-mention": {
       "status": "built",
-      "pr": 601,
+      "pr": 658,
       "record": "20261228T153324Z-b09edf28",
       "commit": "17ee67ee25292922685fd4cb0c90b60bfacbfc25",
       "tests": [
@@ -265,7 +265,7 @@
     },
     "acceptance-marks-clear": {
       "status": "built",
-      "pr": 600,
+      "pr": 658,
       "record": "20261228T153325Z-1d14f008",
       "commit": "17ee67ee25292922685fd4cb0c90b60bfacbfc25",
       "tests": [
@@ -897,7 +897,7 @@
     },
     "acceptance-safe-update": {
       "status": "built",
-      "pr": 600,
+      "pr": 658,
       "record": "20261228T153324Z-4fca2c3d",
       "commit": "17ee67ee25292922685fd4cb0c90b60bfacbfc25",
       "tests": [
