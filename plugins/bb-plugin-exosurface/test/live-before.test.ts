@@ -3,6 +3,7 @@
 import assert from 'node:assert/strict';
 import {test} from 'node:test';
 import type {Author} from '../../roam-plugin-exosurface/editor/exo-on-surface.ts';
+import type {InputBlock} from '../../roam-plugin-exosurface/editor/blocks.ts';
 import {changedSince, earlierWords, latestRound, readsOn, removedBlocks, roundBlocks, type EarlierWords, type Rewording} from '../legacy/surface/src/live-before.ts';
 import {apply, readSurface, typed, type Block, type Edit, type OperationRow, type RemovedRow} from '../legacy/surface/src/live-document.ts';
 
@@ -508,6 +509,37 @@ void test('rule: a time that Exo sets on a line is told with the label a person 
   made.type('at', 'My museum');
   made.exo(1, 'ask', time('10:00'));
   assert.deepEqual(did(made), [[null, ['Museum', '10:00']]]);
+});
+
+void test('rule: a response counts and takes back only what still stands of it: a line whose time, amount, cell or priority is all that Exo changed and that someone else set since is none of it', () => {
+  const at = (ref: string, field: string, value: Extract<Edit, {do: 'value'}>['value'], seen?: number): Edit => ({do: 'value', ref, field, ...value === undefined ? {} : {value}, ...seen === undefined ? {} : {seen}});
+  const input = (ref: string, value: InputBlock['value']): Edit => ({do: 'insert', block: {ref, type: 'input', text: true, value}, words: {'': ref}, parent: null, before: null});
+  const start = () => {
+    const host = day();
+    host.act(ann, input('time', {holds: 'time', value: '09:00'}), input('cost', {holds: 'number', value: 200, unit: '$', as: '$200.00'}),
+      {do: 'insert', block: {ref: 'plan', type: 'items', text: true, value: {show: 'timeline', fields: [{id: 'at', holds: 'time'}, {id: 'is', holds: 'state'}]}}, words: {'': '', names: '', 'field:at': '', 'field:is': ''}, parent: null, before: null},
+      {do: 'insert', block: {ref: 'step', type: 'item', text: true, value: {fields: {at: {time: '09:00'}}}}, words: {'': 'step'}, parent: 'plan', before: null});
+    return host;
+  };
+  const high: Edit = {do: 'priority', ref: 'a', priority: 'high'}, low: Edit = {do: 'priority', ref: 'a', priority: 'low'};
+  for (const [ref, its, hers] of [
+    ['time', at('time', 'value', '10:00'), (seen: number) => at('time', 'value', '11:00', seen)], ['cost', at('cost', 'value', 180), (seen: number) => at('cost', 'value', 240, seen)],
+    ['step', at('step', 'cell:at', {time: '10:00'}), (seen: number) => at('step', 'cell:at', {time: '11:00'}, seen)], ['a', low, (seen: number) => ({...high, seen})],
+  ] as const) {
+    const host = start(), seen = host.head.revision, refs = () => [host.did(), host.response('lunch').did].map(did => Object.keys(did));
+    host.exo(1, 'lunch', its);
+    assert.deepEqual(refs(), [[ref], [ref]]);
+    const act = host.act(ann, hers(seen));
+    assert.deepEqual(refs(), [[], []], `nothing of it stands: ${ref}`);
+    host.act(ann, {do: 'undo', operation: act});
+    assert.deepEqual(refs(), [[ref], [ref]], 'and it stands again once theirs is undone');
+  }
+  const host = start(), seen = host.head.revision;
+  host.exo(1, 'lunch', at('time', 'value', '10:00'), at('step', 'cell:at', {time: '10:00'}), at('step', 'cell:is', {state: 'next'}), text('b', 'two', 'due'));
+  host.act(ann, at('time', 'value', '11:00', seen), at('step', 'cell:at', {time: '11:00'}, seen));
+  assert.deepEqual(Object.keys(host.response('lunch').did), ['b', 'step'], 'what else it did to a line still counts');
+  assert.equal(host.unanswer(ann, 'lunch'), null);
+  assert.deepEqual([host.words('b', ''), host.blocks['time']?.value['value'], host.blocks['step']?.value['fields']], ['two', '11:00', {at: {time: '11:00'}}]);
 });
 
 void test('rule: a person takes back one block of a round, all its acts on it and nothing else, and takes that back again', () => {

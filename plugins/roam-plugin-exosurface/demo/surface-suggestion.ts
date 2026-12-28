@@ -15,6 +15,7 @@ import { priorityOn } from "../test/priority-hands.ts";
 import { clientOf, exoOf, personAt, startServer } from "../test/support.ts";
 import { dataIn, startSession, TOOLS, turnsOf } from "./estimate.ts";
 import { scriptedModel } from "./scripted-model.ts";
+import { ROWS } from "./surface-responses.ts";
 import { handsOn, NARROW, openSurface, WIDE } from "./surface-page.ts";
 
 const dollars = (number: number) => ({ number, unit: "$" });
@@ -175,6 +176,8 @@ type Browser = Surface["browser"];
 interface Meets {
   readonly run: string;
   readonly ref: string;
+  /** What its line says. */
+  readonly line: string;
   readonly begins: (browser: Browser) => Promise<void>;
   /** Exo's is in. */
   readonly comes: (browser: Browser) => Promise<void>;
@@ -187,6 +190,7 @@ const MUSEUM = "Museum of tiles, with the tickets we bought online";
 const TIME: Meets = {
   run: `value({ revision, edits: [{ ref: "museum", field: "value", value: "09:30" }] })`,
   ref: "museum",
+  line: MUSEUM,
   begins: (browser) => handsOn(browser).fill("museum", "10:15"),
   comes: (browser) => beside({ browser }, "museum Exo: 09:30"),
   ends: (browser) => handsOn(browser).press("Enter"),
@@ -197,6 +201,7 @@ const TIME: Meets = {
 const TAG: Meets = {
   run: `mark({ revision, marks: [{ ref: "hotel", priority: "low" }] })`,
   ref: "hotel",
+  line: "Hotel",
   begins: async (browser) => {
     await handleOn(browser).press("hotel");
     await handleOn(browser).choose("Priority…");
@@ -225,7 +230,7 @@ async function toldOnce(its: Meets): Promise<void> {
     const session = await startSession(server, ann, model);
     assert.ok((await (await clientOf(server, ann, session)).act(...BLOCKS)).ok);
     const his = await commenter(server, session, bob);
-    const { browser, close } = await screenOf(server, ann, session, WIDE);
+    const { browser, click, close } = await screenOf(server, ann, session, WIDE);
     try {
       const turns = async (count: number) => {
         for (const end = Date.now() + 20_000; answered < count;) {
@@ -249,6 +254,10 @@ async function toldOnce(its: Meets): Promise<void> {
       await its.stands(browser);
       await beside({ browser }, its.beside);
       console.log("ok   shared-page#acceptance-person-wins: Exo was told once, in the turn after, and did not set it again");
+      await click(`Comments on ${its.line}, 1 new`);
+      await browser.wait(`document.querySelector(".thread")?.textContent.includes("Is this right?") === true`);
+      assert.deepEqual(await browser.evaluate(ROWS), [], "nothing of Exo's stands, so nothing is offered to take back");
+      console.log("ok   Bob's comment there has no row of what Exo changed for it, since nothing of that stands");
     } finally {
       await close();
     }
