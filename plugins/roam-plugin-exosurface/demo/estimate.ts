@@ -585,7 +585,7 @@ function there<T>(value: T | null | undefined): T {
 }
 
 /** The session's main conversation, as the caller holds it. */
-async function mainOf(session: SessionId, ctx: RoamCtx) {
+export async function mainOf(session: SessionId, ctx: RoamCtx) {
   const { list } = await ctx.get(ThingsList, { workspace: session, kind: AgentKind.name, from: "" });
   const { rows } = await until(list, (now) => now.rows.length > 0, within("the session's agent", ctx));
   const agent = await ctx.get(AgentKind.contract, { workspace: session, thing: there(idOf(AgentKind, there(rows[0]))) });
