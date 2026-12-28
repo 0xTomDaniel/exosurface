@@ -286,6 +286,51 @@ void it("a role on a place opens every surface in it; a role on one surface open
   await Promise.all([pam.window.close(), quin.window.close()]);
 });
 
+/** In the page: `callsOut`, how many of its calls have no answer yet; an answer counts once the page has done what it does with it. */
+const CALLS_OUT = `{
+  window.callsOut = 0;
+  // A frame of Pi Roam's connection: a byte that names its kind, a call (3), its answer (8) or its failure (9) among them.
+  const kindOf = (data) => new Uint8Array(data.buffer ?? data, data.byteOffset ?? 0, data.byteLength)[0];
+  window.WebSocket = class extends WebSocket {
+    constructor(...of) {
+      super(...of);
+      this.addEventListener("message", ({ data }) => { if ([8, 9].includes(kindOf(data))) requestAnimationFrame(() => setTimeout(() => { window.callsOut--; })); });
+    }
+    send(data) {
+      if (kindOf(data) === 3) window.callsOut++;
+      super.send(data);
+    }
+  };
+}`;
+for (const way of ["Home's row", "Try again"])
+  void it(`stays on the surface a person went to before their Home had opened, after ${way}`, async () => {
+    const [ulla, ned] = [await homed("Ulla"), await person(server, { name: "Ned" }, context)];
+    const work = await makeSession(things, ulla.place, "Work", ulla.who);
+    await share(things, work, party(ned), ulla.who);
+    copy.stopAt(ned.person, OPENS_HOME);
+    const window = await RoamWindow.signedIn(server, ned);
+    await window.browser.call("Page.addScriptToEvaluateOnNewDocument", { source: CALLS_OUT });
+    await window.open(`/at/w/${work}`);
+    const { address } = await window.inView(work);
+    await window.listing("Home", "Work");
+    await window.choose(""); // Home's row, before it has a session
+    await copy.stoppedFor(ned.person);
+    if (way === "Try again") {
+      copy.dieThere();
+      await window.problem();
+      await window.tryAgain();
+      await window.browser.wait(`document.querySelector("[data-exo-problem]") === null`);
+    }
+    await window.choose(work);
+    await window.inView(work);
+    assert.ok((await window.browser.evaluate<number>("callsOut")) > 0, "Home is still on its way");
+    copy.goOn();
+    await window.browser.wait("callsOut === 0");
+    const now = await window.read();
+    assert.deepEqual([now.address, now.session], [address, work]);
+    await window.close();
+  });
+
 // Last, as it is the one that has the server report an error.
 void it("says so when the list fails, until the next good one", async () => {
   const [ivo, gus] = [await homed("Ivo"), await person(server, { name: "Gus" }, context)];
