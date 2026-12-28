@@ -119,9 +119,10 @@ export type Edit =
   | {do: 'undo'; operation: string}
   /**
    * Takes back all that Exo did to the blocks `refs` in `rounds`, or none of it: not when someone changed one of them
-   * since, or between two acts of those rounds. The only edit of its operation; it is undone as any other.
+   * since, or between two acts of those rounds. With `cause`, only what they did for it: what they did for another is
+   * someone else's then. The only edit of its operation; it is undone as any other.
    */
-  | {do: 'undo'; operation?: never; rounds: readonly number[]; refs: readonly Ref[]}
+  | {do: 'undo'; operation?: never; rounds: readonly number[]; refs: readonly Ref[]; cause?: CauseId}
   /**
    * Keeps the block's words, or them with its value; null stops keeping it, and all its group. A person may lift any Keep,
    * Exo its own. `with` keeps it as one group with those, which stand beside it.
@@ -337,7 +338,7 @@ class Working {
     }
   }
   /** Takes back what Exo's rounds did to some blocks: act by act, the newest first, so each finds the words it left itself or refuses. */
-  #undoRounds(asked: {rounds: readonly number[]; refs: readonly Ref[]}, {later, removed}: Known): void {
+  #undoRounds(asked: {rounds: readonly number[]; refs: readonly Ref[]; cause?: CauseId}, {later, removed}: Known): void {
     if (this.#operation.author.kind !== 'person') throw new Refused('denied', "Only a person takes back what Exo's rounds did.");
     const {refs, steps} = takeRound(this.#places, asked, later, removed);
     for (const {act, later: after} of steps) {

@@ -118,7 +118,7 @@ void it("acceptance-conflicting-move: an older move changes nothing, and the per
   noErrors();
 });
 
-void it("a card, a toggle, a choice, a line in a column and a set have a handle; what a card, a toggle or a choice holds has none, and its keys move nothing", { skip }, async (t) => {
+void it("a card, a toggle, a choice, a line in a column or in a card and a set have a handle; what a toggle or a choice holds has none, and its keys move nothing", { skip }, async (t) => {
   const group = (ref: string, value: Extract<BlockBody, { type: "group" }>["value"], words: string, parent: string | null = null) => insert(ref, { type: "group", text: true, value } as BlockBody, { "": words }, parent);
   const check: BlockBody = { type: "input", text: true, value: { holds: "check", value: false } };
   const surface = await two(t, [
@@ -130,15 +130,13 @@ void it("a card, a toggle, a choice, a line in a column and a set have a handle;
     insert("right", COLUMN, { "": "" }, "set"), group("costs", { as: "card" }, "Costs", "right"), insert("ticket", plain, { "": "Ticket" }, "costs"),
   ]);
   const { ann, bob, hers, order } = surface;
-  for (const ref of ["trip", "now", "meal", "set", "train", "costs"]) await hers.there(ref, true);
-  for (const ref of ["bags", "paid", "door", "keys", "fish", "ticket"]) await hers.there(ref, false);
+  for (const ref of ["trip", "now", "meal", "set", "train", "costs", "bags", "paid", "ticket"]) await hers.there(ref, true);
+  for (const ref of ["door", "keys", "fish"]) await hers.there(ref, false);
 
   const before = await order();
-  for (const ref of ["bags", "door"]) {
-    await ann.putCaret(ref);
-    await hers.arrow("ArrowDown");
-    await ann.typeEach("!");
-  }
+  await ann.putCaret("door");
+  await hers.arrow("ArrowDown");
+  await ann.typeEach("!");
   await bob.says("door", "Lock the door!");
   assert.deepEqual(await order(), before);
   surface.noErrors();

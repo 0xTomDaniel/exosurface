@@ -12,12 +12,16 @@ interface ThreadView {
   readonly unread: number;
   /** null: the person has written nothing in it. */
   readonly receipt: Receipt | null;
+  /** What Exo did for the thread, by the message it stands under. */
+  readonly did?: ReadonlyMap<Message["id"], ReactNode>;
 }
 
 export interface CommentsProps {
   /** The words of the block they are about. */
   readonly about: string;
   readonly threads: readonly ThreadView[];
+  /** What Exo did for the block itself, as after an edit of it; it is no thread's. */
+  readonly did?: ReactNode;
   /** The thread open for reply; null: the box writes a new comment. */
   readonly open: ThreadId | null;
   /** null while it is not known who is looking: then every person's words are theirs. */
@@ -74,6 +78,7 @@ export function Comments(props: CommentsProps): ReactNode {
           ×
         </button>
       </div>
+      {Boolean(props.did) && <div className="th">{props.did}</div>}
       <div className={open ? "list some" : "list"}>
         {threads.map((view) => (
           <div key={view.thread.id} data-t={view.thread.id} className={view.thread === open ? "th on" : "th"}>
@@ -139,7 +144,7 @@ function ReplyBox({
 }
 
 function OpenThread({
-  view: { thread, newAfter, receipt },
+  view: { thread, newAfter, receipt, did },
   person,
   agent,
   onReopen,
@@ -160,6 +165,7 @@ function OpenThread({
           agent={agent}
           fresh={!isMine(message, person) && message.at > newAfter}
         />,
+        did?.get(message.id),
         message === newest && !thread.resolved && receipt !== null && (
           <p key="receipt" className={hasFailed(receipt) ? "dim rec failed" : "dim rec"}>
             {receiptWords(receipt)}

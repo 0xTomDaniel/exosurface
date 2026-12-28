@@ -78,8 +78,11 @@ export function openSeveral({ box, frames, blocks, mayChange, offered, signal }:
     draw();
   };
   const handleAt = (target: EventTarget | null) => (target instanceof Element ? target.closest<HTMLElement>(".hd") : null);
-  /** The handle of a set of columns stands in an element of its own above them. */
-  const refOf = ({ parentElement: holder }: HTMLElement): Ref | undefined => holder?.dataset["id"] ?? (holder?.nextElementSibling as HTMLElement | null)?.dataset["id"];
+  /** The handle of a set of columns stands in an element of its own above them, that of a table's row in its first cell. */
+  const refOf = (handle: HTMLElement): Ref | undefined => {
+    const holder = handle.closest<HTMLElement>(".b, .over");
+    return holder?.dataset["id"] ?? (holder?.nextElementSibling as HTMLElement | null)?.dataset["id"];
+  };
   const isChosen = (ref: Ref) => chosen.some((block) => block.ref === ref);
   const isOurs = (ref: Ref, { shiftKey }: MouseEvent) => shiftKey || isTapping || (to !== undefined && isChosen(ref));
 
@@ -117,7 +120,7 @@ export function openSeveral({ box, frames, blocks, mayChange, offered, signal }:
     const next = siblings[siblings.findIndex((block) => block.ref === last) + (event.key === "ArrowUp" ? -1 : 1)];
     choose(start, next?.ref ?? last);
     const now = next && frames.get(next.ref);
-    (now?.querySelector<HTMLElement>(":scope > .hd") ?? now?.previousElementSibling?.querySelector<HTMLElement>(":scope > .hd"))?.focus();
+    (now?.querySelector<HTMLElement>(":scope > .hd, :scope > td > .hd") ?? now?.previousElementSibling?.querySelector<HTMLElement>(":scope > .hd"))?.focus();
   }, { capture: true, signal });
   box.addEventListener("focusin", ({ target }) => {
     if (handleAt(target)) {

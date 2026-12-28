@@ -63,10 +63,10 @@ export function markerTyped(words: string, at: number, typed: string): Marker | 
   const to = at - behind.length;
   return { from: to - marker.length, to, words };
 }
-/** The same marker in the words as they are `now`; undefined: a letter of it was changed. */
-export function markerIn(marker: Marker, now: string): Marker | undefined {
+/** The same marker in the words as they are `now`; undefined: a letter of it was changed. `caret`: where the cursor is after the person's own change. */
+export function markerIn(marker: Marker, now: string, caret?: number): Marker | undefined {
   if (marker.words === now) return marker;
-  const { from, to, words } = editOf(marker.words, now);
+  const { from, to, words } = editOf(marker.words, now, caret);
   if (from >= marker.to) return { ...marker, words: now };
   const longer = words.length - (to - from);
   return to <= marker.from ? { from: marker.from + longer, to: marker.to + longer, words: now } : undefined;

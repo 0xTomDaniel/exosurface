@@ -9,7 +9,7 @@ import { changesIn } from "../demo/itinerary.ts";
 import { scriptedModel } from "../demo/scripted-model.ts";
 import { NARROW } from "../demo/surface-page.ts";
 import type { BlockBody } from "../editor/blocks.ts";
-import { insert, type Insert, plain } from "./every-kind.ts";
+import { drawing, insert, type Insert, plain, rowOf, table } from "./every-kind.ts";
 import { handleOn } from "./moving-hands.ts";
 import { oneServer, skip } from "./one-server.ts";
 import { pageClock } from "./page-clock.ts";
@@ -225,6 +225,29 @@ void it("a marker erased before the line's text is open tags nothing, and one at
   }
 });
 
+void it("a priority chosen in the menu before the line's text is open stays, whatever marker was typed there", { skip }, async () => {
+  const surface = await openSurface(LINES);
+  try {
+    await surface.putCaret("three");
+    const { release } = await hold(surface);
+    await surface.press("Enter");
+    await surface.typeEach("Call !low ");
+    const [made = ""] = (await surface.caret()).split(":");
+    const hers = handleOn(surface.browser);
+    await hers.press(made);
+    await hers.choose("Priority…");
+    await hers.choose("High");
+    await release();
+    await surface.upToDate();
+    await surface.putCaret(made);
+    await surface.typeEach("now");
+    await madeAre(surface, ["Call !low now", "high"]);
+    assert.deepEqual(surface.errors(), []);
+  } finally {
+    await surface.close();
+  }
+});
+
 void it("a marker split off into a new line before the line's text is open tags the new line", { skip }, async () => {
   const surface = await openSurface(LINES);
   try {
@@ -286,6 +309,11 @@ void it("a marker that stands in the saved words stays when the line is only vis
     };
     await surface.putCaret("try", 8);
     await left("Try !low here", "high");
+    await surface.putCaret("try", 4);
+    await surface.typeEach("!low");
+    await surface.browser.evaluate(`(() => { const words = ${surface.part("try", ".txt")}.firstChild; getSelection().setBaseAndExtent(words, 4, words, 8); })()`);
+    await surface.press("Backspace");
+    await left("Try !low here", "high");
     await surface.putCaret("try", 8);
     await surface.typeEach(" ");
     await left("Try !low  here", "high");
@@ -297,6 +325,41 @@ void it("a marker that stands in the saved words stays when the line is only vis
     await surface.typeEach(" !medium");
     await left("Try !low  here", "medium");
     await surface.says("try", "Try !low  here");
+    assert.deepEqual(surface.errors(), []);
+  } finally {
+    await surface.close();
+  }
+});
+
+void it("a marker typed in a row's cell or a step's detail stays text, and one in the row's name is a tag all the same", { skip }, async () => {
+  const step = [drawing("day", "timeline", [{ id: "how", holds: "words" }], "The day"), rowOf("day", "step", "Try !low here", {}, { "cell:how": "" })];
+  const surface = await openSurface([...table("a"), rowOf("a", "try", "Try !low here", {}, { "cell:who": "" }), ...step, line("other", "Other")]);
+  try {
+    assert.ok((await surface.exo.act(tagged("try", "high"), tagged("step", "high"))).ok);
+    const { browser, part } = surface;
+    const her = priorityOn(browser);
+    const into = async (ref: string, field: string) => {
+      const cell = part(ref, `[data-slot="cell:${field}"]`);
+      await browser.wait(`${cell}?.contentEditable === "plaintext-only"`);
+      // The place for a step's detail shows once the person is in the step.
+      await browser.evaluate(`${part(ref, ".txt")}.focus(); ${cell}.focus(); getSelection().selectAllChildren(${cell}); getSelection().collapseToEnd()`);
+    };
+    for (const [ref, field] of [["try", "who"], ["step", "how"]] as const) {
+      await her.says(ref, "High");
+      await into(ref, field);
+      await surface.typeEach("Try !low");
+      await surface.putCaret("other");
+      await surface.typeEach(".");
+      await surface.saved((blocks) => {
+        assert.match(blocks.get("other")?.words[""] ?? "", ref === "try" ? /r\.$/ : /r\.\.$/);
+        assert.deepEqual([blocks.get(ref)?.words, blocks.get(ref)?.priority], [{ "": "Try !low here", [`cell:${field}`]: "Try !low" }, "high"]);
+      });
+    }
+    await surface.putCaret("a-1");
+    await surface.typeEach(" !medium");
+    await surface.putCaret("other");
+    await her.says("a-1", "Medium");
+    await surface.says("a-1", "Flights");
     assert.deepEqual(surface.errors(), []);
   } finally {
     await surface.close();
