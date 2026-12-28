@@ -20,15 +20,13 @@ export function pickIn([edit, ...more]: readonly SentEdit[]): Pick | undefined {
 }
 
 /** Sends the pick as the act `cause`, with what the person finished before it. No look is asked for the pick itself. */
-export async function sendPick(
+export function sendPick(
   pick: Pick,
   cause: string,
-  { delivery, looking, notTold }: { readonly delivery: Delivery<{ pick: PickCall }>; readonly looking: Looking | null; readonly notTold: (finished: readonly Ref[]) => void },
+  { delivery, looking }: { readonly delivery: Delivery<{ pick: PickCall }>; readonly looking: Looking | null },
 ) {
   const finished = looking?.takeAlong() ?? [];
   // The page notes the pick as a change of the person's right after this.
   queueMicrotask(() => { looking?.asked(pick.ref); });
-  const end = await delivery.deliver("pick", cause, { cause, ...pick, finished });
-  if (end.how === "refused") notTold(finished);
-  return end;
+  return delivery.deliver("pick", cause, { cause, ...pick, finished });
 }

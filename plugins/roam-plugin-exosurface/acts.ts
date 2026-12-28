@@ -181,7 +181,7 @@ export function serveActs(host: ServerHost): Pick<Surfaces<unknown>, "forget"> {
       /** Saves `alongside` with the request's line, a new one, or neither. */
       const putLine = async ({ text, line: { ref, parent, before } }: OnLine, { cause, page, at }: Pick<Act, "cause" | "page"> & { readonly at: number }, ctx: SaveCtx, alongside: Alongside) => {
         const put: SurfaceEdit = { do: "insert", block: { ref, type: "text", text: true, value: { as: "plain" } }, words: { "": text }, parent, before };
-        const told = await surfaces.operate({ session, id: `line of ${cause}`, page, seen: at, edits: [put] }, () => mayEdit.value, ctx, async (tx, rows, { revision }) => {
+        const told = await surfaces.operate({ session, id: `line of ${cause}`, page, seen: at, finishes: true, edits: [put] }, () => mayEdit.value, ctx, async (tx, rows, { revision }) => {
           await alongside(tx, rows);
           rows.known.know(tx, session, [ref], revision);
         });
@@ -286,7 +286,7 @@ export function serveActs(host: ServerHost): Pick<Surfaces<unknown>, "forget"> {
               return {
                 asked: { ref, text },
                 start: { read: () => Promise.resolve(after) },
-                save: (alongside) => surfaces.operate({ ...operation, edits: [{ do: "value", ref, field: "picked", value: picked }] }, () => mayEdit.value, ctx, async (tx, rows, { revision }) => {
+                save: (alongside) => surfaces.operate({ ...operation, finishes: true, edits: [{ do: "value", ref, field: "picked", value: picked }] }, () => mayEdit.value, ctx, async (tx, rows, { revision }) => {
                   if (revision !== after.revision) throw new Outrun();
                   await alongside(tx, rows);
                   rows.known.know(tx, session, [ref], revision);

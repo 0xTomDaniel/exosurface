@@ -7,16 +7,23 @@ import { BACKGROUND_CONTEXT as context } from "@earendil-works/pi-roam/v1";
 import { thingsStore } from "@earendil-works/pi-roam/v1/testing";
 import { dataIn, startSession, turnsOf } from "../demo/estimate.ts";
 import { changesIn } from "../demo/itinerary.ts";
-import { scriptedModel } from "../demo/scripted-model.ts";
+import { type Answer, scriptedModel } from "../demo/scripted-model.ts";
 import { screenOf } from "./comments/screen.ts";
 import { insert, plain } from "./every-kind.ts";
+import { changes } from "./rounds.ts";
 import { clientOf, exoOf, personAt, startServer } from "./support.ts";
 
 const skip = process.env["CHROMIUM_BIN"] ? false : "no headless Chromium here (CHROMIUM_BIN)";
+/** What Exo does next, once; else it says nothing. */
+let does: (() => Answer) | null = null;
 let running: { readonly model: Awaited<ReturnType<typeof scriptedModel>>; readonly server: Awaited<ReturnType<typeof startServer>> };
 if (skip === false) {
   before(async () => {
-    const model = await scriptedModel(() => ({ say: "" }));
+    const model = await scriptedModel(() => {
+      const now = does;
+      does = null;
+      return now?.() ?? { say: "" };
+    });
     running = { model, server: await startServer() };
     // The first page has the server build its code: in no test's time.
     await (await open("Zoe")).close();
@@ -69,7 +76,7 @@ async function open(name: string) {
   };
 }
 
-void it("acceptance-choice: a pick goes to Exo at once, also while it is paused, and the page shows Exo at work on it; another pick replaces it, and no finished change tells either again", { skip }, async () => {
+void it("acceptance-choice: a pick goes to Exo at once, also while it is paused, and the page shows Exo at work on it and what came of it; another pick replaces it, and no finished change tells either again", { skip }, async () => {
   const { screen, picks, turns, shows, circle, hold, close } = await open("Ann");
   try {
     await screen.click("Pause Exo");
@@ -84,9 +91,15 @@ void it("acceptance-choice: a pick goes to Exo at once, also while it is paused,
     await circle("Exo is paused");
     await screen.click("Resume Exo");
     await screen.waitFor("Pause Exo");
+    const end = hold();
+    does = changes("line", "Pack bags", "Pack spoons");
     await screen.click("Pick: Soup");
     await shows("Soup");
     assert.deepEqual(await picks(2), [["Fish", ""], ["Soup", "Fish"]]);
+    await circle("Exo is working");
+    end();
+    await screen.wait(`document.querySelector('.b[data-id="line"] .txt')?.textContent === "Pack spoons"`);
+    await circle("Exo is at rest");
     // The next look tells whatever is left to tell: this line alone.
     await screen.clickLine("line");
     await screen.type("Now: ");
@@ -130,6 +143,24 @@ void it("rule: a pick whose answer is lost is sent again after a reload, and is 
     await screen.click("Pick: Soup");
     assert.deepEqual(await picks(2), [["Fish", ""], ["Soup", "Fish"]]);
     assert.equal((await exo.read()).revision, revision + 1);
+  } finally {
+    await close();
+  }
+});
+
+void it("rule: what was finished before a pick that is refused after a reload goes with the next look", { skip }, async () => {
+  const { exo, screen, picks, turns, shows, close } = await open("Dan");
+  try {
+    await screen.clickLine("line");
+    await screen.type("Now: ");
+    await screen.enter();
+    await screen.hold();
+    await screen.click("Pick: Fish");
+    await shows("Fish");
+    assert.ok((await exo.act({ do: "value", ref: "meal", field: "picked", value: ["fish"] })).ok);
+    await screen.reload();
+    assert.deepEqual(await picks(1), [null], "a look, and no pick");
+    assert.deepEqual(changesIn(turns()[0] ?? "").map(({ ref }) => ref), ["line"]);
   } finally {
     await close();
   }

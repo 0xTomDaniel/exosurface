@@ -4,14 +4,15 @@ import assert from "node:assert/strict";
 import { after, before, it } from "node:test";
 import { setTimeout as sleep } from "node:timers/promises";
 import { BACKGROUND_CONTEXT as context } from "@earendil-works/pi-roam/v1";
-import { type PagePerson, testServer, type TestServer } from "@earendil-works/pi-roam/v1/testing";
+import type { PagePerson, TestServer } from "@earendil-works/pi-roam/v1/testing";
 import { SurfaceActs } from "../contract.ts";
 import { dataIn, startSession, turnsOf } from "../demo/estimate.ts";
 import { changesIn } from "../demo/itinerary.ts";
-import { PLUGIN_FOLDER } from "../demo/plugin-folder.ts";
 import { type ScriptedModel, scriptedModel } from "../demo/scripted-model.ts";
 import { insert, plain } from "./every-kind.ts";
-import { clientOf, exoOf, personAt } from "./support.ts";
+import { readBack } from "./read-back.ts";
+import { storedRows } from "./stored.ts";
+import { clientOf, exoOf, personAt, startServer } from "./support.ts";
 
 const choice = (ref: string, many: boolean, picked: string[], parent?: string) =>
   insert(ref, { type: "input", text: true, value: { holds: "choice", many, picked } }, { "": `The ${ref}` }, parent);
@@ -30,7 +31,7 @@ let ann: PagePerson;
 let bob: PagePerson;
 before(async () => {
   model = await scriptedModel(() => ({ say: "" }));
-  server = await testServer({ plugins: [PLUGIN_FOLDER] }, context);
+  server = await startServer();
   [ann, bob] = [await personAt(server, "Ann"), await personAt(server, "Bob")];
   // The first turn starts what every later one finds there: in no test's time.
   const { anns, turns } = await dinner();
@@ -61,6 +62,12 @@ async function dinner() {
   return {
     anns, bobs: await pageOf(bob),
     picked: async (ref: string) => (await anns.surface.read()).blocks.find((block) => block.ref === ref)?.value["picked"],
+    /** What each version of the surface holds, the oldest first. */
+    versions: async () => {
+      const ids = [...storedRows(server.dataDir, session).keys()].flatMap((key) => (key.startsWith("versions ") ? [key.slice("versions ".length)] : []));
+      const all = await Promise.all(ids.map((id) => anns.surface.version(id)));
+      return all.flatMap((one) => (one === null ? [] : [one])).sort((a, b) => a.revision - b.revision).map(readBack);
+    },
     /** What Exo was asked here, once it is `count` turns. */
     turns: async (count: number) => {
       const mine = () => turnsOf({ ...model, requests: model.requests.slice(first) });
@@ -99,6 +106,21 @@ void it("a pick is saved and told in one turn, by its words, with what was picke
   const start = dataIn(fish, "surface-start") as { readonly revision: number; readonly sections: readonly { readonly blocks: readonly { readonly ref: string; readonly value: unknown }[] }[] };
   assert.equal(start.revision, one.revision);
   assert.deepEqual(start.sections.flatMap(({ blocks }) => blocks).find(({ ref }) => ref === "meal")?.value, { holds: "choice", many: false, picked: ["fish"] });
+});
+
+void it("shared-page#pages-version: each pick is one version, with that pick in it and what was finished before it in one of its own; sent again it is no second one", async () => {
+  const { anns, turns, versions } = await dinner();
+  const mealIn = ({ blocks }: Awaited<ReturnType<typeof versions>>[number]) => (blocks.find(({ ref }) => ref === "meal")?.value as { picked?: unknown } | undefined)?.picked;
+  assert.ok((await anns.pick("one", "meal", ["fish"])).ok);
+  assert.ok((await anns.pick("two", "meal", ["soup"])).ok);
+  assert.ok((await anns.pick("two", "meal", ["soup"])).ok);
+  assert.deepEqual((await versions()).map(mealIn), [["fish"], ["soup"]]);
+  assert.ok((await anns.surface.act({ do: "text", ref: "line", old: "bags", new: "light" })).ok);
+  assert.ok((await anns.pick("three", "meal", ["fish"], "line")).ok);
+  assert.deepEqual((await versions()).map((one) => [mealIn(one), one.words["line "]]), [
+    [["fish"], "Pack bags"], [["soup"], "Pack bags"], [["soup"], "Pack light"], [["fish"], "Pack light"],
+  ]);
+  await turns(3);
 });
 
 void it("a pick goes while Exo is paused; what was finished before it goes along in its one turn", async () => {
