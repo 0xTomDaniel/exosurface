@@ -112,20 +112,29 @@ function useWidth(bar: HTMLElement | null): number {
   return width;
 }
 
-/** A button may go, or another come in its place, while a finger is on it: a press counts only where it began. */
+/** A button may go, or another come in its place, or get the focus, while a finger or a key is on it: a press counts only where it began, a key held down once, and the second of two quick presses not on a button that came to the place of the first. */
 function useSafePresses(bar: HTMLElement | null): void {
   useEffect(() => {
     if (bar === null) return;
     const buttonAt = ({ target }: Event) => (target instanceof Element ? target.closest("button") : null);
-    let began: Element | null = null;
+    let began: Element | null = null, first: { readonly button: Element | null; readonly x: number; readonly y: number } | null = null;
     const life = new AbortController(), options = { capture: true, signal: life.signal };
     bar.addEventListener("pointerdown", (event) => { began = buttonAt(event); }, options);
+    // The browser counts quick presses; also one beside the bar may be the first.
+    document.addEventListener("mousedown", (event) => { if (event.detail <= 1) first = { button: buttonAt(event), x: event.clientX, y: event.clientY }; }, options);
+    const cameToFirst = (button: Element | null) => {
+      if (button === null || first === null || button === first.button) return false;
+      const { left, right, top, bottom } = button.getBoundingClientRect();
+      return first.x >= left && first.x <= right && first.y >= top && first.y <= bottom;
+    };
     bar.addEventListener("click", (event) => {
+      const button = buttonAt(event);
       // A key's press has no place, and no count.
-      if (event.detail === 0 || buttonAt(event) === began) return;
+      if (event.detail === 0 || (button === began && (event.detail === 1 || !cameToFirst(button)))) return;
       event.preventDefault();
       event.stopPropagation();
     }, options);
+    bar.addEventListener("keydown", (event) => { if (event.repeat && ["Enter", " "].includes(event.key) && buttonAt(event)) event.preventDefault(); }, options);
     return () => { life.abort(); };
   }, [bar]);
 }

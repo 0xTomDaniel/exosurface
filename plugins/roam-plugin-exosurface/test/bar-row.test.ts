@@ -317,3 +317,49 @@ void it("while the foot offers to put back what was cleared, a phone's bar has P
   assert.equal(await foot(), "");
   assert.deepEqual(ann.errors(), []);
 });
+
+for (const [name, key] of [["Enter", { key: "Enter", code: "Enter", windowsVirtualKeyCode: 13, text: "\r" }], ["Space", { key: " ", code: "Space", windowsVirtualKeyCode: 32, text: " " }]] as const)
+  void it(`${name} held down on the three dots opens the menu and presses nothing in it; pressed anew it does`, { skip }, async (t) => {
+    const { ann, browser } = await open(t, PHONE);
+    const down = (autoRepeat: boolean) => browser.call("Input.dispatchKeyEvent", { type: "keyDown", ...key, autoRepeat });
+    const up = () => browser.call("Input.dispatchKeyEvent", { type: "keyUp", key: key.key, code: key.code, windowsVirtualKeyCode: key.windowsVirtualKeyCode });
+    await browser.wait(DOTS);
+    await browser.evaluate(`${DOTS}.focus()`);
+    await down(false);
+    // Enter presses as it goes down, Space when it comes up.
+    if (name === "Enter") await browser.wait(`${FOCUS} === "Clear all but kept"`);
+    for (let n = 0; n < 3; n++) await down(true);
+    await up();
+    await browser.wait(`${FOCUS} === "Clear all but kept"`);
+    await browser.evaluate("new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done)))");
+    await shows(browser, "Outline", "More", "Clear all but kept", "Pause Exo");
+    assert.equal(await browser.evaluate(`document.querySelectorAll(".sheet .b:not(.blank)").length`), LINES.length);
+    await down(false);
+    await up();
+    await browser.wait(`document.querySelectorAll(".sheet .b:not(.blank)").length === 0`);
+    assert.deepEqual(ann.errors(), []);
+  });
+
+void it("the second press of a quick two on Put back is none on Resume, which comes to its place; a press later is", { skip }, async (t) => {
+  const { ann, browser, press } = await open(t, PHONE);
+  await press("More");
+  await press("Pause Exo");
+  await press("More");
+  await press("Clear all but kept");
+  await browser.wait(named("Put the others back"));
+  // Where both of them stand.
+  const place = await browser.evaluate<{ x: number; y: number }>(`((one) => { const { right, top, height } = one.getBoundingClientRect(); return { x: right - 12, y: top + height / 2 }; })(${named("Put the others back")})`);
+  const click = async (clickCount: number) => { for (const type of ["mousePressed", "mouseReleased"]) await browser.call("Input.dispatchMouseEvent", { type, ...place, button: "left", clickCount }); };
+  await click(1);
+  await browser.wait(`${named("Resume Exo")}?.contains(document.elementFromPoint(${String(place.x)}, ${String(place.y)}))`);
+  await click(2);
+  // A resume of hers would be there before a line she writes after it.
+  await browser.wait(`document.querySelectorAll(".sheet .b:not(.blank)").length === ${String(LINES.length)}`);
+  await ann.putCaret("l0");
+  await ann.typeEach("!");
+  await ann.saved((now) => { assert.equal(now.get("l0")?.words[""], "Line 0!"); });
+  assert.equal(await browser.evaluate(`${named("Resume Exo")} !== undefined`), true, "still paused");
+  await press("Resume Exo");
+  await browser.wait(`${named("Resume Exo")} === undefined`);
+  assert.deepEqual(ann.errors(), []);
+});
