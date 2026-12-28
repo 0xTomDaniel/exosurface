@@ -1,11 +1,12 @@
 // Homes that stay, on the server: the thing in each Home (`keep.ts`), our switch, and its lock in `pi.json`.
 import { setTimeout as sleep } from "node:timers/promises";
-import { awaitWithContext, bool, type Context, contribute, FilePolicy, nullable, reportError, type Watchable, withAbortSignal, type Writable } from "@earendil-works/pi-roam/v1";
+import { allow, awaitWithContext, bool, constant, type Context, contribute, deny, FilePolicy, nullable, reportError, type Watchable, withAbortSignal, Workspace, type Writable } from "@earendil-works/pi-roam/v1";
 import { type ServerConfig, ServerRuntime, thingServer } from "@earendil-works/pi-roam/v1/server";
 import { surfacesPlugin } from "../../plugin.ts";
 import type { ServerCtx, ServerHost } from "../../server-host.ts";
+import { StoreObject } from "../../surface-store.ts";
 import { PlaceStore } from "../store.ts";
-import { HOMES_KEPT, HomesStayKind, NotKept } from "./contract.ts";
+import { HOMES_KEPT, HomesStayKind, KeptFromExo, NotKept } from "./contract.ts";
 import { serveKeeping } from "./keep.ts";
 import { putEntry } from "./pi-json.ts";
 
@@ -20,6 +21,7 @@ const HomeLock = surfacesPlugin.local("home-lock", { version: 1, params: {}, mem
 
 export function serveHomesStay(host: ServerHost): void {
   serveKeeping(host);
+  serveKeptFromExo(host);
   thingServer(host, HomesStayKind, {
     implement: ({ self }) => {
       const lock = self.get(HomeLock, {});
@@ -48,6 +50,30 @@ export function serveHomesStay(host: ServerHost): void {
     return { problem: self.derive([problem], ([now]) => now), full: self.derive([numbered], ([{ rows }]) => rows.length === HOMES_KEPT) };
   });
   contribute(host, surfacesPlugin.id("home-locked"), (self) => { self.get(HomeLock, {}); });
+}
+
+function serveKeptFromExo(host: ServerHost): void {
+  host.serve(
+    KeptFromExo,
+    ({ session }, _principal, _admitted, self) => {
+      const { info } = self.get(Workspace, { workspace: session });
+      const { places } = self.get(PlaceStore, {});
+      const { heads } = self.get(StoreObject, {});
+      return {
+        isKept: async (_args, ctx) => {
+          const { parent } = info.value;
+          const found = await Promise.all([
+            places.withHome.page({ home: session }, 1, ctx),
+            ...(parent === null ? [] : [places.at.page({ place: parent }, 1, ctx)]),
+            // A surface has a head from its first change on.
+            heads.of.page({ session }, 1, ctx),
+          ]);
+          return found.some(({ items }) => items.length > 0);
+        },
+      };
+    },
+    { admit: ({ session }, principal) => constant(principal.kind === "worker" && principal.session === session ? allow({}) : deny("exosurface: only the session's own Exo asks this")) },
+  );
 }
 
 /** Has our entry in `pi.json`, and Pi Roam know it, within `START_MS`; what fails or takes longer, `staysLocked` does and tells. */
