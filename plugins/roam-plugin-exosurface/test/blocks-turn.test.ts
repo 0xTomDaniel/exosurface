@@ -13,7 +13,7 @@ import { type Script, type ScriptedModel, scriptedModel, wordsOf } from "../demo
 import type { BlockBody } from "../editor/blocks.ts";
 import { StoreObject } from "../surface-store.ts";
 import { insert, plain } from "./every-kind.ts";
-import { storedAct, storedRows } from "./stored.ts";
+import { storedAct } from "./stored.ts";
 import { clientOf, personAt, startServer } from "./support.ts";
 
 let exo: Script = () => ({ say: "" });
@@ -211,8 +211,8 @@ return { wrong, right: ${call("move", `{ revision, moves: [{ ref: "castle", befo
   free();
   const { causes } = await report.hears("the end of both", (now) => ["first", "second"].every((cause) => now.causes.some((one) => one.cause === cause && one.ended !== undefined)));
   assert.match(told, /\\?"zero\\?" is no act of this turn/);
-  assert.deepEqual(refs((await page.read()).blocks), ["castle", "day", "museum", "wish", "lunch", "later"], "moved, and not removed");
-  const byExo = [...storedRows(server.dataDir, session)].flatMap(([key, body]) => (key.startsWith("operations exo") ? [(JSON.parse(body) as { cause: string }).cause] : []));
-  assert.deepEqual(byExo, ["second"]);
+  const { blocks, revision } = await page.read();
+  assert.deepEqual(refs(blocks), ["castle", "day", "museum", "wish", "lunch", "later"], "moved, and not removed");
+  assert.equal(revision, 2, "the person's drawing and Exo's one move");
   assert.deepEqual(causes.filter(({ cause }) => cause !== "zero").map((one) => [one.cause, inWord(one)]), [["first", "nothingToAdd"], ["second", "done"]]);
 });

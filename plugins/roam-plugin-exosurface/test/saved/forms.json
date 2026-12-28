@@ -77,8 +77,12 @@
   "surface-store: turns": {
     "1": "4a0dc666472a247f"
   },
+  "surface-store: version-parts": {
+    "1": "ead7b0899a857b7a"
+  },
   "surface-store: versions": {
-    "1": "6433b69bab7e05f4"
+    "1": "6433b69bab7e05f4",
+    "2": "68bfbae887ca8ae9"
   },
   "surface-store: watching": {
     "1": "05df0f8f96c5903c"
