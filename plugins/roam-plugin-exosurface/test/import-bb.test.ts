@@ -186,7 +186,7 @@ void describe("Pages from BB", () => {
     assert.equal(spaced(await linesOf("Home")), spaced(`${EVERY}
 ${EVERY.replace("Every block", "Earlier blocks")}
 text heading 1 | Odds and *ends*
-text plain | Seats are 2*3, the file is a_b, and *this* is **bold**.
+text plain | Seats are 2*3, the file is a_b, and *this* is **bold**; the door opens with \`4711#\`.
 text plain | Book at [the office](https://example.org/book).
 text plain | First line.
 text bullet | one
@@ -239,7 +239,7 @@ button call default Guest name | Call`));
     assert.deepEqual(left("raw"), ['Button 7: it sends something that is no input from: "Lisbon"']);
     assert.deepEqual(left("more"), ["Metric 7: its bar, as there is no number to fill it by 0.5"]);
     const { count, deepest } = page("more");
-    assert.deepEqual([count.texts.missing, count.values.missing.map(({ words }) => words), KINDS.map((kind) => count.looks[kind]), count.misread, deepest, page("second").deepest], [[], ["share 0.5"], [{ in: 1, found: 1 }, { in: 3, found: 3 }, { in: 0, found: 0 }, { in: 1, found: 1 }], [], 0, 1]);
+    assert.deepEqual([count.texts.missing, count.values.missing.map(({ words }) => words), KINDS.map((kind) => count.looks[kind]), count.misread, deepest, page("second").deepest], [[], ["share 0.5"], [{ in: 1, found: 1 }, { in: 3, found: 3 }, { in: 1, found: 1 }, { in: 1, found: 1 }], [], 0, 1]);
 
     const { lines } = report({ unread, empty: 0, archived: [], fileless: 0, unknown: 0 }, outcomes, { say: "numbers" });
     assert.match(lines.find((line) => line.startsWith("surface 2:")) ?? "", /^surface 2: page 1 NOT THERE: only a line that says so; pages 4 in, 3 out; .* 1 headings at the deepest level;/);
