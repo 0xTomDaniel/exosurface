@@ -107,6 +107,7 @@
         "demo/surface.ts",
         "demo/section.ts",
         "demo/parts.ts",
+        "demo/section-retained.ts",
         "demo/changed.ts",
         "demo/follow.ts",
         "demo/cleanup.ts",

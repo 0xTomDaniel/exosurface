@@ -12,7 +12,7 @@ import {
 import { callerOfPrincipal } from "@earendil-works/pi-roam/v1/server";
 import type { Edit, Operation, Refusal, Shown, Surface } from "../roam-page-code/built/live-document.js";
 import type { ChangedState, RemovedBlock, RoundBlock } from "../roam-page-code/built/live-before.js";
-import { contextOf, type IndexRow, indexPart, searchPart, type Section, sectionPart } from "../roam-page-code/built/live-sections.js";
+import { contextOf, type IndexRow, indexPart, searchPart, type Section, sectionPart, versionPart } from "../roam-page-code/built/live-sections.js";
 import { SurfaceDocument, SurfaceWords } from "./document-contract.ts";
 import type { Author } from "./editor/exo-on-surface.ts";
 import { LETTERS } from "./exo-form.ts";
@@ -70,6 +70,11 @@ export interface Surfaces<Rows> {
   index(asked: { readonly session: SessionId; readonly after?: string | undefined }, may: MayNow, ctx: ServerCtx): Promise<ReturnType<typeof indexPart>>;
   /** One part of where `words` stand now, read as `read` is: in reading order, one match for each text and value that has them, upper and lower case alike. `after` as in `section`. */
   search(asked: { readonly session: SessionId; readonly words: string; readonly after?: string | undefined }, may: MayNow, ctx: ServerCtx): Promise<ReturnType<typeof searchPart>>;
+  /**
+   * One part of the version `version` of this surface, for someone who `may` read the surface now: all its blocks in reading
+   * order, or with `ref` or `from` that section as it was then. `after` as in `section`, for this version alone.
+   */
+  version(asked: { readonly session: SessionId; readonly version: string; readonly ref?: string | undefined; readonly from?: string | undefined; readonly after?: string | undefined }, may: MayNow, ctx: ServerCtx): Promise<ReturnType<typeof versionPart>>;
   /** The blocks someone removed that are not back, newest first, read as `read` is: one entry for a block with all that went inside it, `held`. No joined line, closed column or what an undo took away. */
   removed(session: SessionId, may: MayNow, ctx: ServerCtx): Promise<{ ok: true; revision: number; blocks: RemovedBlock[] } | Unread>;
   /** What Exo's latest round, with every round that shares a cause with it, did that is still its doing, read as `read` is. No `rounds` when Exo did nothing yet. */
@@ -280,6 +285,13 @@ export function serveSurfaces<Rows extends Forgetting>(host: ServerHost, rowsOf:
       if (!now.ok) return now;
       if (words.trim() === "") return { ok: false, reason: "Say which words to look for." };
       return searchPart(now, words, { letters: LETTERS, after });
+    },
+    version: async ({ session, version, after, ...of }, may, ctx) => {
+      const kept = await reading(may, ctx, async () => ({ row: await store.version(session, version, ctx) }));
+      if (!kept.ok) return kept;
+      // Also of another surface's: nothing says that there is one.
+      if (kept.row === null) return { ok: false, reason: `This surface has no version ${JSON.stringify(version)}.` };
+      return versionPart({ surface: session, id: version, row: kept.row }, of, { letters: LETTERS, after });
     },
     finish: async ({ session, id, page }, mayEdit, ctx, alongside) => {
       const outcome = await answering(session, ctx, (author) =>

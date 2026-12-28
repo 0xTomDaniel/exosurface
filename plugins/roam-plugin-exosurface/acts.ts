@@ -162,12 +162,12 @@ export function serveActs(host: ServerHost): Pick<Surfaces<unknown>, "forget"> {
           if (!start.ok) return start;
           try {
             // A finish's id is one of its own among all of the person's: no operation of a page's is called so.
-            const done = await surfaces.finish({ session, id: `finished before ${act.cause}`, page, ...(reads && { reads }) }, () => mayEdit.value, ctx, async (tx, rows, _made, inSave) => {
+            const done = await surfaces.finish({ session, id: `finished before ${act.cause}`, page, ...(reads && { reads }) }, () => mayEdit.value, ctx, async (tx, rows, made, inSave) => {
               const isOutrun = !isDeepStrictEqual(await rows.known.since(tx, session, refs), since) || (isLook && (await rows.pauses.standing(tx, session)));
               if (isOutrun) throw new Outrun();
               await rows.dispatches.keep(tx, act, async () => {
                 const { text, ...asked } = await ask(inSave, tx, rows);
-                return { ...asked, ...(isLook && { ref: first }), text: start.told(withChanges(text, told.changes)) };
+                return { ...asked, ...(isLook && { ref: first }), text: start.told(withChanges(text, told.changes, made.version)) };
               });
               rows.known.know(tx, session, told.refs, now.revision);
             });
@@ -238,9 +238,10 @@ export function serveActs(host: ServerHost): Pick<Surfaces<unknown>, "forget"> {
               },
             }, ctx);
           }),
-        read: async ({ ref, from, after }, ctx) => {
+        read: async ({ ref, from, after, version }, ctx) => {
           const of = from !== undefined ? { from } : ref !== undefined ? { ref } : null;
           const may = () => mayRead.value;
+          if (version !== undefined) return answered(await surfaces.version({ session, version, after, ...of }, may, ctx));
           return answered(await (of === null ? surfaces.index({ session, after }, may, ctx) : surfaces.section({ session, after, ...of }, may, ctx)));
         },
         search: async (asked, ctx) => answered(await surfaces.search({ session, ...asked }, () => mayRead.value, ctx)),

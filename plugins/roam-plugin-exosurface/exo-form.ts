@@ -28,11 +28,12 @@ export const LETTERS = 18_000;
 const after = opt(str());
 /** What each part says of the whole: where it goes on, null at its end, and whether the surface changed since the first part, whose `revision` each part has. */
 const on = { next: nullable(str()), changed: opt(lit(true)) };
-/** Which section Exo reads: the one the block `ref` is in, a heading's own, or the one `from` is in, from there on; none for the index and what stands before the first heading. */
-export const Look = obj({ ref: opt(str()), from: opt(str()), after });
-/** One part of a section as Exo reads it, in reading order (`BlockRead` of live-sections.ts says what a piece of a block is), and without a `ref` or `from` of the index of all sections. */
+/** Which section Exo reads: the one the block `ref` is in, a heading's own, or the one `from` is in, from there on; none for the index and what stands before the first heading. With `version` it is read in that version, and with neither all of it. */
+export const Look = obj({ ref: opt(str()), from: opt(str()), version: opt(str()), after });
+/** One part of a section as Exo reads it, in reading order (`BlockRead` of live-sections.ts says what a piece of a block is), and without a `ref` or `from` of the index of all sections, or of all blocks of a `version`. */
 export const Reading = obj({
   revision,
+  version: opt(str()),
   section: obj({
     ref: nullable(str()), path, keep: arr(obj({ ref: str(), keep: oneOf("words", "value"), by: oneOf("person", "exo") })),
     blocks: arr(obj({ ref: str(), type: str(), value: opt(map(anyJson)), valueText: opt(str()), parent: nullable(str()), words: map(str()), cut: opt(obj({ from: int(), to: int(), of: int() })) })),
@@ -96,7 +97,8 @@ export const SAYS = {
     "It answers the surface's revision, the blocks in reading order, each with its ref, type, value, parent and words, and in `keep` what is kept among them or around them. " +
     `${PARTS} The same goes for each section your turn started with, by its own \`next\` and \`ref\`, no \`ref\` where it is null, and for its index, by the \`next\` beside it and no \`ref\`. One with \`from\` starts at that block, which your act is about: a read without \`after\` gives it from its beginning. \`sectionsLeft\` is how many more there was no room for. ` +
     "Only a block too long for one answer is cut inside: `cut` says how far of `of` this piece goes, and the next piece follows; `valueText` is a piece of its value as JSON. " +
-    "In a path \"…\" stands for what was left out; a heading's whole words are in its block.",
+    "In a path \"…\" stands for what was left out; a heading's whole words are in its block. " +
+    "`version` reads the surface as it once was instead: a `surface-changes` names the one its changes were recorded in. Alone it gives every block of it in reading order, with `ref` or `from` that section of it; it never changes, `keep` is not in it, and its `revision` is no ground for a change: read what is there now first.",
   search:
     "Finds words anywhere on the surface as it is saved now, in headings and content, folded ones too, upper and lower case alike. Each match has the block's `ref`, the `section` it is in, its heading path and an excerpt; read({from: ref}) gives what stands there, and the `revision` to change it with: a search's is for no change. " + PARTS,
   insert:
