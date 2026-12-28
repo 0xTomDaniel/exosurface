@@ -374,16 +374,18 @@ async function passOn(
   ctx: Context,
 ): Promise<Pick<Dispatch, "acceptedAt" | "dropped">> {
   let breaks = 0;
-  let mayBeLeft = isBehindBroken;
+  let isLeft = isBehindBroken ? undefined : false;
   for (let wait = 1_000; ; wait = Math.min(wait * 2, LONGEST_WAIT)) {
     try {
       // While Pi Roam does not say, the act waits: only a real no drops it.
       const given = await runtime.host.root(async (root) =>
         until((await root.get(Right, { session: row.session, person: row.person })).given, (access) => access !== "no answer", root), ctx);
       if (given === "no") return { dropped: "noAccess" };
+      // Before the worker is woken for this act, and kept until the stop went through: with a worker that lived already, what is under way is someone's.
+      isLeft ??= (await runtime.runner(ctx))?.state()[row.session]?.status !== "running";
       wakes(); // Not before: nobody without the right starts a worker.
-      if (mayBeLeft) await stopLeft(runtime, row.session, ctx);
-      mayBeLeft = false; // Once: from here on the turn under way may be this act's own.
+      if (isLeft) await stopLeft(runtime, row.session, ctx);
+      isLeft = false; // Once: from here on the turn under way may be this act's own.
       await start(runtime, row, ctx);
       return { acceptedAt: epochNow() };
     } catch (error) {
@@ -413,11 +415,9 @@ async function start(
   }, context);
 }
 
-/** Stops the turn a dead worker left, before Pi Roam goes on with it. With a worker that lives, what is under way is someone's. */
-async function stopLeft({ host, runner }: Pick<ServerRuntime, "host" | "runner">, session: SessionId, ctx: Context): Promise<void> {
-  await host.root(async (root) => {
-    if ((await runner(root))?.state()[session]?.status !== "running") await (await root.get(SessionControl, { session })).stop({}, root);
-  }, ctx);
+/** Stops the turn a dead worker left, before Pi Roam goes on with it. */
+async function stopLeft({ host }: Pick<ServerRuntime, "host">, session: SessionId, ctx: Context): Promise<void> {
+  await host.root(async (root) => { await (await root.get(SessionControl, { session })).stop({}, root); }, ctx);
 }
 
 /** How often one turn's worker is started again. The last start stops the turn. */
@@ -451,12 +451,12 @@ function deathsOf({ host, runner }: Pick<ServerRuntime, "host" | "runner">, sess
   const count = async ({ kind }: typeof held.state.value) => {
     const isNew = kind === "failed" && !wasFailed;
     wasFailed = kind === "failed";
-    if (isNew && (await isDead())) deaths += 1;
+    if (isNew && (await isDead().catch(() => false))) deaths += 1;
   };
   void (async () => {
     const states = await held.state.watch(ctx);
     await count(states.value);
-    states.start(async (call) => { if (call.kind === "value") await count(call.value).catch(() => undefined); });
+    states.start(async (call) => { if (call.kind === "value") await count(call.value); });
   })().catch(() => undefined); // Only when `ctx` ended.
   return () => deaths;
 }

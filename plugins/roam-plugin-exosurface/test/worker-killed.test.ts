@@ -401,15 +401,19 @@ void it("counts each death of a worker that dies at once at every start before P
   assert.equal(requests().length, 0);
 });
 
-/** Others take a hold on the session's worker, one after the other, while it is dead. */
+/** Others take a hold on the session's worker, one after the other, while it is dead. Each makes every hold on it fail again. */
 async function heldByOthers(): Promise<void> {
   const others = [];
-  for (let left = 5; left > 0; left -= 1) {
-    others.push(server.host.hold(SessionControl, { session }, context));
-    await sleep(50);
-    assert.equal((await worker())?.status, "failed");
+  try {
+    while (others.length < 5 && (await worker())?.status === "failed") {
+      const other = server.host.hold(SessionControl, { session }, context);
+      others.push(other);
+      const states = await other.state.watch(context);
+      await new Promise<void>((again) => { states.start(() => { again(); return Promise.resolve(); }); });
+    }
+  } finally {
+    for (const other of others) other.release();
   }
-  for (const other of others) other.release();
 }
 
 void it("counts one death as one: with one just before the act came, whoever else holds the dead worker, and with a longer rest", async () => {
@@ -443,4 +447,52 @@ void it("counts no worker that was stopped and asked for again as a death: its t
   await letGo();
   assert.deepEqual(await told(), [["one", "done"]]);
   assert.equal(await budget(), "Budget: 900, 42 left");
+});
+
+/** Exo answers the act "two" alone; counts how often it is asked to go on with the turn before it. */
+function answersTwo(): () => number {
+  let left = 0;
+  exo = ({ messages }) => {
+    if (messages.at(-1)?.role !== "user") return { say: "" };
+    if (messages.some((message) => wordsOf(message).includes('{"act":"two"'))) return { run: CHANGE };
+    left += 1;
+    return never();
+  };
+  return () => left;
+}
+
+void it("stops the turn that was let go before it answers the next act, also when the look at the worker comes late", async () => {
+  await gaveUp();
+  const left = answersTwo();
+  // A slow machine: the first look at the runner is answered once a worker is at that turn again, or after 3 s without one.
+  const runtime = (await server.host.registry(ServerRuntime, context)).value;
+  const runner = runtime.runner.bind(runtime);
+  let isLate = true;
+  Object.defineProperty(runtime, "runner", { configurable: true, value: async (ctx: typeof context) => {
+    if (isLate) {
+      isLate = false;
+      for (const end = Date.now() + 3_000; left() === 0 && Date.now() < end;) await sleep(10);
+    }
+    return runner(ctx);
+  } });
+  try {
+    await press("two");
+    await eventually("its end", () => typeof storedAct(server.dataDir, session, "two")?.["end"] === "string");
+  } finally {
+    Object.defineProperty(runtime, "runner", { configurable: true, value: runner });
+  }
+  await letGo();
+  assert.equal(isLate, false);
+  assert.equal(left(), 0, "the turn before is not taken up again");
+  assert.deepEqual(await told(), [["two", "done"]]);
+  assert.equal(await budget(), "Budget: 900, 42 left");
+});
+
+void it("counts each death of a worker that dies at once at every start behind a turn that was let go: the act was not started", async () => {
+  await gaveUp();
+  await press("two");
+  await dieAtOnce(4);
+  await isGivenUp(() => typeof storedAct(server.dataDir, session, "two")?.["end"] === "string");
+  assert.deepEqual(await told(), [["two", "failed: notStarted"]]);
+  assert.equal(requests().length, 1);
 });
