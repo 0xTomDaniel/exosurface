@@ -13,7 +13,7 @@ const HOME_ROW = { name: "Home", icon: "home", current: true };
 let server: TestServer;
 let tom: PagePerson;
 before(async () => {
-  server = await startRoam();
+  server = await startRoam({ everything: true });
   tom = await owner(server, context);
   await setStartApp(server, tom);
 });
