@@ -71,7 +71,7 @@ import { versionsOf } from "./versions-store.ts";
 /**
  * Writes that are saved with an accepted operation or finish or not at all, through `rows`: the caller's own helpers, on
  * tables this store's object holds for it. The caller checks them; this store never reads them. `made` is what the call will
- * answer: its revision, and the version a finish names, one recorded before too, or null for an operation.
+ * answer: its revision, and the version a finish names, one recorded before too, or null for an operation that `finishes` nothing.
  */
 export type Alongside<Rows> = (tx: ServerTx, rows: Rows, made: { readonly version: string | null; readonly revision: number }) => void | Promise<void>;
 /** `Alongside` for a finish, with what that save sees of the surface. */
@@ -256,8 +256,9 @@ export interface SurfaceStore<Rows> extends TextStore {
   /**
    * Takes `operation` with its texts and `alongside`, in one save. `sets` are those foreseen, among the texts in hand, or
    * null to save nothing: when the save rules that it sets others, it throws `StepMissed` with those. Throws `Answered`, `Unreadable` and `Elsewhere` too.
+   * One that `finishes` is a finished change by itself: that save records the version of the surface with it too.
    */
-  take(session: SessionId, operation: Operation, texts: TextsInHand, by: { readonly sets: readonly TextWrite[] | null; readonly mayEdit: () => Access; readonly page: PageOf | null; readonly alongside?: Alongside<Rows> | undefined }, ctx: ServerCtx): Promise<Outcome>;
+  take(session: SessionId, operation: Operation, texts: TextsInHand, by: { readonly sets: readonly TextWrite[] | null; readonly mayEdit: () => Access; readonly page: PageOf | null; readonly finishes?: boolean | undefined; readonly alongside?: Alongside<Rows> | undefined }, ctx: ServerCtx): Promise<Outcome>;
   /** Records a finished change with `alongside`, in one save, its version made of the words as that save finds them. It starts no text and waits for none. Throws `Answered`, `Unreadable` and `Elsewhere`. */
   finish(session: SessionId, done: Done, by: { readonly mayEdit: () => Access; readonly page: PageOf | null; readonly alongside?: AlongsideFinish<Rows> | undefined }, ctx: ServerCtx): Promise<Finished>;
   /**
@@ -529,6 +530,17 @@ export function serveStore<Rows extends Forgetting>(host: ServerHost, rowsOf: (s
       if (version !== null) await versions.put(tx, session, version);
       return finished;
     };
+    /** The version of the surface as `save` leaves it, `written` the words of the texts it writes. This transaction still reads what was there before. */
+    const versionWith = async (tx: ServerTx, session: SessionId, { head: { revision }, order, blocks: changed, removed: gone, operation }: NonNullable<Extract<Outcome, { ok: true }>["save"]>, written: ReadonlyMap<string, string>) => {
+      const before = await surfaceIn(tx, session);
+      const words = await savedWords(tx, session);
+      const left = new Map([...before.blocks, ...changed.map((block) => [block.ref, block] as const)]);
+      for (const { ref } of gone) left.delete(ref);
+      const { author, id, time } = operation;
+      const finished = finish({ ...before, revision, order: order ?? before.order, blocks: left }, { id, author, time, surface: session }, { before: null, at: [] }, (ref, slot) => written.get(nameOf({ session, ref, slot })) ?? words(ref, slot));
+      if (!finished.ok) throw new Answered(finished);
+      return finished.save?.version ?? null;
+    };
     /** What `rules` decides with no words in hand, and which it asks for. */
     const asking = async <T>(session: SessionId, rules: (words: (ref: string, slot: string) => string) => Promise<T>) => {
       const asks: TextPlace[] = [];
@@ -624,7 +636,7 @@ export function serveStore<Rows extends Forgetting>(host: ServerHost, rowsOf: (s
             throw error instanceof Unreadable ? refusedTyping("unreadable", error.message) : error;
           }
         }, ctx),
-      take: (session, operation, inHand, { sets, mayEdit, page, alongside }, ctx) =>
+      take: (session, operation, inHand, { sets, mayEdit, page, finishes = false, alongside }, ctx) =>
         saving(mayEdit, ctx, async (tx) => {
           const read = await inHand.read(runIn(tx));
           const words = wordsIn(session, read.words);
@@ -639,7 +651,9 @@ export function serveStore<Rows extends Forgetting>(host: ServerHost, rowsOf: (s
           const ruled = await setsIn(tx, session, outcome);
           if (!isDeepStrictEqual(ruled, sets)) throw new StepMissed("the texts to set changed", { sets: ruled });
           const { save } = outcome;
-          for (const written of await inHand.write(runIn(tx))) await putWords(tx, written, { revision: save.head.revision, typed: false });
+          const written = await inHand.write(runIn(tx));
+          const version = finishes ? await versionWith(tx, session, save, new Map(written.map(({ place, words }) => [nameOf(place), words]))) : null;
+          for (const words of written) await putWords(tx, words, { revision: save.head.revision, typed: false });
           tx.put(heads, { session, body: JSON.stringify(save.head) });
           if (save.order !== null) tx.put(orders, { session, body: JSON.stringify(save.order) });
           for (const row of save.removed) {
@@ -648,9 +662,11 @@ export function serveStore<Rows extends Forgetting>(host: ServerHost, rowsOf: (s
           }
           for (const ref of save.back) tx.delete(removed, { session, ref });
           for (const block of save.blocks) putBlock(tx, session, block);
-          putOperation(tx, session, save.operation);
+          // As with a finish, the operation names its version: sent again, it makes no second one.
+          putOperation(tx, session, { ...save.operation, version: version?.id ?? null });
+          if (version !== null) await versions.put(tx, session, version);
           if (operation.round !== undefined) tx.put(rounds, { session, round: operation.round, changed: save.head.revision });
-          await alongside?.(tx, callersRows, { version: null, revision: outcome.revision });
+          await alongside?.(tx, callersRows, { version: version?.id ?? null, revision: outcome.revision });
           return outcome;
         }),
       finish: (session, done, { mayEdit, page, alongside }, ctx) =>
