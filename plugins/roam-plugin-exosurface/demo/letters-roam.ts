@@ -49,7 +49,7 @@ const renamed = (bytes: Buffer, from: number, to: number) =>
 /** Passes bytes between a browser and the server on `port`, and loses them when told to. */
 async function connection(port: number) {
   const open = new Set<{ loses?: Loses; still?: number; readonly live: () => boolean; readonly end: () => void }>();
-  /** Told of each answer that is lost. */
+  /** Told of each piece of what Pi Roam sends that is lost. */
   let lostOne: (() => void) | undefined;
   const ours = () => (between.address() as AddressInfo).port;
   const between = createServer((page: Socket) => {
@@ -87,11 +87,11 @@ async function connection(port: number) {
   await new Promise<void>((done) => between.listen(0, "127.0.0.1", done));
   return {
     origin: `http://127.0.0.1:${String(ours())}`,
-    /** `still`: so many answers come through before. */
+    /** `still`: so many pieces of what Pi Roam sends, as the connection cuts it, come through before. */
     lose: (loses: Loses, still = 0) => {
       for (const one of open) if (one.live()) [one.loses, one.still] = [loses, still];
     },
-    /** An answer is lost from now on. */
+    /** Resolves when the next piece of what Pi Roam sends is lost. */
     lostAnswer: () => new Promise<void>((done) => { lostOne = done; }),
     /** The open connections break; a page makes a new one by itself. */
     breakOff: () => {

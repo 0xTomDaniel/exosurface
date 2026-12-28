@@ -1,7 +1,7 @@
 // Exo's words appear as if typed, on the page of a real Pi Roam server: Exo's client writes, and a person watches.
 import assert from "node:assert/strict";
 import { it } from "node:test";
-import { NARROW, WIDE } from "../demo/surface-page.ts";
+import { holdBackAfter, letGo, NARROW, WIDE } from "../demo/surface-page.ts";
 import { insert, plain } from "./every-kind.ts";
 import { oneServer, skip } from "./one-server.ts";
 import { calm, seenOf, seenUntil, watch } from "./words-seen.ts";
@@ -52,32 +52,46 @@ void it("a line that is open is written on from the first letter that differs, n
   }
 });
 
-void it("letters typed in a line while Exo's words there are still coming stand beside all of Exo's, on both pages", { skip }, async () => {
-  const page = await openSurface([line("castle", "The castle opens at nine"), line("end", "Home")]);
-  try {
-    const bob = await page.another("Bob");
-    const castle = page.part("castle", ".txt");
-    await page.browser.wait(`${castle}.contentEditable === "plaintext-only"`);
-    await watch(page.browser, "castle");
-    assert.ok((await page.exo.act({ do: "text", ref: "castle", old: "nine", new: `ten. ${PARAGRAPH}` })).ok);
-    const now = `The castle opens at ten. ${PARAGRAPH}`;
-    await page.browser.wait("window.seen.length > 3");
-    assert.notEqual(await page.browser.evaluate(seenOf("castle")), now, "not all is shown yet");
-    await page.click(castle);
-    await page.browser.wait(`document.activeElement === ${castle} && (${seenOf("castle")}) === ${JSON.stringify(now)}`);
-    const [before = "", after = ""] = (await page.caret()).slice("castle: ".length).split("|");
-    assert.equal(before + after, now);
-    await page.typeEach("abc");
-    const all = `${before}abc${after}`;
-    assert.equal(await page.caret(), `castle: ${before}abc|${after}`);
-    for (const one of [page, bob]) await one.says("castle", all);
-    await page.saved((blocks) => { assert.equal(blocks.get("castle")?.words[""], all); });
-    for (const one of [page, bob]) await one.says("castle", all);
-    assert.deepEqual(page.errors(), []);
-  } finally {
-    await page.close();
-  }
-});
+const HELD = "held back, as the page does not know yet whose they are,";
+for (const [when, how] of [["still coming", "click"], [HELD, "click"], [HELD, "tap"]] as const)
+  void it(`letters typed after a ${how} on a line while Exo's words there are ${when} stand beside all of Exo's, on both pages`, { skip }, async () => {
+    const isHeld = when === HELD;
+    const page = await openSurface([line("castle", "The castle opens at nine"), line("end", "Home")], ...(how === "tap" ? [NARROW] : []));
+    try {
+      const bob = await page.another("Bob");
+      const castle = page.part("castle", ".txt");
+      await page.browser.wait(`${castle}.contentEditable === "plaintext-only"`);
+      await watch(page.browser, "castle");
+      // A few words: see `holdBackAfter`.
+      const words = isHeld ? "ten. The tram is free." : `ten. ${PARAGRAPH}`;
+      // Exo's words come to the page, and its question whose they are does not go out.
+      if (isHeld) await holdBackAfter(page.browser, "The tram");
+      assert.ok((await page.exo.act({ do: "text", ref: "castle", old: "nine", new: words })).ok);
+      const now = `The castle opens at ${words}`;
+      if (isHeld) {
+        await page.browser.wait("window.letGo");
+        await bob.says("castle", now);
+        assert.equal(await page.browser.evaluate(seenOf("castle")), "The castle opens at nine");
+      } else await page.browser.wait("window.seen.length > 3");
+      assert.notEqual(await page.browser.evaluate(seenOf("castle")), now, "not all is shown yet");
+      await page[how](castle);
+      await page.browser.wait(`(${seenOf("castle")}) === ${JSON.stringify(now)}`);
+      assert.match(await page.caret(), /^castle: /, "in the line that was pressed");
+      const [before = "", after = ""] = (await page.caret()).slice("castle: ".length).split("|");
+      assert.equal(before + after, now);
+      assert.notEqual(before, "", "where it was pressed, not at its start");
+      await page.typeEach("abc");
+      if (isHeld) await letGo(page.browser);
+      const all = `${before}abc${after}`;
+      assert.equal(await page.caret(), `castle: ${before}abc|${after}`);
+      for (const one of [page, bob]) await one.says("castle", all);
+      await page.saved((blocks) => { assert.equal(blocks.get("castle")?.words[""], all); });
+      for (const one of [page, bob]) await one.says("castle", all);
+      assert.deepEqual(page.errors(), []);
+    } finally {
+      await page.close();
+    }
+  });
 
 for (const [where, viewport] of WIDTHS)
   void it(`a press just above a line whose words are still coming puts the cursor at the letter below the pointer, ${where} wide`, { skip }, async () => {
