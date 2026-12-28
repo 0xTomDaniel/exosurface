@@ -41,7 +41,7 @@ interface Split {
   readonly at: number;
   readonly made: Ref;
 }
-export type Edit = Extract<DocumentEdit, { do: "insert" | "remove" | "text" | "join" | "turn" | "move" | "keep" | "undo" }> | Split;
+export type Edit = Extract<DocumentEdit, { do: "insert" | "remove" | "text" | "join" | "turn" | "move" | "keep" | "priority" | "undo" }> | Split;
 interface Written {
   /** All of one operation, in order. None: the act is taken and changes nothing. */
   readonly edits: readonly Edit[];
@@ -53,7 +53,7 @@ const PLAIN: BlockBody = { type: "text", text: true, value: { as: "plain" } };
 const TIME: BlockBody = { type: "input", text: true, value: { holds: "time", value: "" } };
 const DIVIDER: BlockBody = { type: "group", text: false, value: { as: "divider" } };
 /** Every kind the slash list has, in its order. */
-const PICKS: readonly Pick[] = [
+export const PICKS: readonly Pick[] = [
   { kind: "text", name: "Text", block: PLAIN },
   { kind: "h1", name: "Big heading", block: { type: "text", text: true, value: { as: "heading", level: 1 } } },
   { kind: "h2", name: "Heading", block: { type: "text", text: true, value: { as: "heading", level: 2 } } },

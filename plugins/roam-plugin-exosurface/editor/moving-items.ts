@@ -34,7 +34,8 @@ function wholeOf<Block extends SurfaceBlock>(blocks: readonly Block[], ref: Ref)
 /** What an act of the handles is to those who follow the person's changes: the blocks it touches, and the one they moved. Of a section that is its heading alone, and beside another line not that line. */
 export function toldOf(blocks: readonly SurfaceBlock[], edits: readonly (Edit | ValueEdit)[]): { readonly refs: readonly Ref[]; readonly moved: Ref | undefined } {
   return {
-    refs: edits.flatMap((edit) => (edit.do === "insert" || edit.do === "move" || edit.do === "undo" ? [] : edit.do === "remove" ? wholeOf(blocks, edit.ref).map(({ ref }) => ref) : [edit.ref])),
-    moved: edits.findLast((edit) => edit.do === "move")?.ref,
+    refs: edits.flatMap((edit) => (edit.do === "move" || edit.do === "undo" ? [] : edit.do === "insert" ? [edit.block.ref] : edit.do === "remove" ? wholeOf(blocks, edit.ref).map(({ ref }) => ref) : [edit.ref])),
+    // Several moves and nothing else are a sort, which alone asks no look of Exo's (shared-page T5); it moves two lines at least.
+    moved: edits.length > 1 && edits.every((edit) => edit.do === "move") ? undefined : edits.findLast((edit) => edit.do === "move")?.ref,
   };
 }

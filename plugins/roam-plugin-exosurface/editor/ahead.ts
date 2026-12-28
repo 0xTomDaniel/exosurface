@@ -5,6 +5,7 @@ import type { MenuBlock } from "./block-menu.ts";
 import type { BlockBody, Ref } from "./blocks.ts";
 import { keptAs } from "./keeping.ts";
 import { columnsClosed, moved } from "./moving-ahead.ts";
+import type { Shown } from "./surface-copy.ts";
 import type { SurfaceBlock } from "./surface-page.ts";
 import { placed, type SharedText } from "./typed.ts";
 import type { ValueEdit } from "./values.ts";
@@ -82,7 +83,11 @@ function change(all: SurfaceBlock[], edit: Edit | ValueEdit): void {
     all[from] = turned;
   } else if (edit.do === "move") moved(all, edit);
   else if (edit.do === "keep") all.splice(0, all.length, ...keptAs(all, edit));
-  else if (edit.do === "value") {
+  else if (edit.do === "priority") {
+    const line = all[at(edit.ref)];
+    const tagged: (SurfaceBlock & Pick<Shown, "priority">) | undefined = line && { ...line, priority: edit.priority };
+    if (tagged) all[at(edit.ref)] = tagged;
+  } else if (edit.do === "value") {
     const block = all[at(edit.ref)];
     if (block?.type !== "input") return;
     const value: Record<string, unknown> = { ...block.value, [edit.field]: edit.value };
