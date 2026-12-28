@@ -11,25 +11,26 @@ const FRESH_MS = 2_000;
 /** The field goes then in any case: the next page may never come. */
 const LONGEST_MS = 10_000;
 /** Where the cursor was, by surface, in a text that held `words`, and what was `typed` there since. In the tab's memory alone, which new page code finds as it was. */
-const LeftSlot = plugin("exosurface.surfaces").pageSlot<{ readonly place: Pick<CursorPlace, keyof CursorPlace>; readonly words: string; readonly until: number; readonly typed: string } | undefined>("left-cursor", { initial: undefined });
+const LeftSlot = plugin("exosurface.surfaces").pageSlot<{ readonly place: Pick<CursorPlace, keyof CursorPlace> & Pick<LeftCursor, "line">; readonly words: string; readonly until: number; readonly typed: string } | undefined>("left-cursor", { initial: undefined });
 
 export function useCursorBack(page: LivePage | undefined, session: SessionId): void {
   const slot = slotOf(useHost(), LeftSlot, session);
   useLayoutEffect(() => {
     if (page === undefined) return;
     const address = addressNow();
-    // It stays there until the page can take it: that page may go before.
-    const take = (): LeftCursor | undefined => {
+    const now = (): LeftCursor | undefined => {
       const left = slot.read();
-      slot.remove();
       if (left === undefined) return undefined;
       const field = document.querySelector(`[data-between="${CSS.escape(session)}"]`);
-      // After the page put the cursor in its line: a phone's keyboard closes when nothing has the focus.
-      queueMicrotask(() => { field?.remove(); });
       const isThere = left.place.slot === "" ? field !== null && field === document.activeElement : document.activeElement?.contains(document.body) !== false && Date.now() <= left.until;
-      return { ...left.place, words: left.words, typed: left.typed, stays: isThere };
+      const taken = () => {
+        slot.remove();
+        // After the page put the cursor in its line: a phone's keyboard closes when nothing has the focus.
+        queueMicrotask(() => { field?.remove(); });
+      };
+      return { ...left.place, words: left.words, typed: left.typed, stays: isThere, until: left.until - FRESH_MS + LONGEST_MS, taken };
     };
-    if (slot.read()) queueMicrotask(() => { page.putBack(take); });
+    if (slot.read()) queueMicrotask(() => { page.putBack(now); });
     // While the old page is still there: its lines go right after this.
     return () => {
       const place = page.cursor(), line = document.activeElement;
@@ -68,8 +69,8 @@ function between(line: HTMLElement, session: SessionId, typed: (letters: string)
   field.addEventListener("keydown", (event) => {
     const { key, isComposing, ctrlKey, metaKey } = event;
     const isShortcut = (ctrlKey || metaKey) && !event.getModifierState("AltGraph");
-    // A phone's keys and a word that is composed have no letter of their own.
-    if (isComposing || (!isShortcut && (key.length === 1 || ["Dead", "Process", "Unidentified"].includes(key)))) return;
+    // A phone's keys and a word that is composed have no letter of their own. Tab leaves it, as any field.
+    if (isComposing || (key === "Tab" && !isShortcut) || (!isShortcut && (key.length === 1 || ["Dead", "Process", "Unidentified"].includes(key)))) return;
     event.preventDefault();
     event.stopPropagation();
   }, { signal });
