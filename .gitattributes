@@ -15,11 +15,13 @@ plugins/roam-plugin-exosurface/demo/changed shell
 plugins/roam-plugin-exosurface/demo/journal shell
 plugins/roam-plugin-exosurface/demo/follow shell
 plugins/roam-plugin-exosurface/demo/cleanup shell
+plugins/roam-plugin-exosurface/demo/compaction shell
 plugins/roam-plugin-exosurface/demo/insert shell
 plugins/roam-plugin-exosurface/demo/keep shell
 plugins/roam-plugin-exosurface/demo/moves shell
 plugins/roam-plugin-exosurface/demo/turn shell
 plugins/roam-plugin-exosurface/demo/update shell
+plugins/roam-plugin-exosurface/demo/surface-update shell
 plugins/roam-plugin-exosurface/demo/in-own-root shell
 plugins/roam-plugin-exosurface/demo/backup shell
 plugins/roam-plugin-exosurface/demo/with-roots-etc shell
@@ -64,3 +66,6 @@ spikes/ag-ui-pi/fixtures/vault/Agenda.base language-exempt
 
 # A whole store as Pi Roam kept it before versions had parts, compressed: data for one test, not source.
 plugins/roam-plugin-exosurface/test/fixtures/before-version-parts.sqlite.br binary language-exempt
+
+# A surface an older build of the Pi Roam plugin saved, as demo/surface-update writes it: recorded data, not source.
+plugins/roam-plugin-exosurface/test/saved/*.sql language-exempt
