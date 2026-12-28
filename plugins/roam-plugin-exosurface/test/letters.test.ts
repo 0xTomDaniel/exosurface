@@ -45,7 +45,11 @@ const comesHome = ({ meanwhile }: Way) => meanwhile !== "client forgotten";
 for (const way of WAYS.filter(comesHome))
   void it(`every letter is there once and in order on return, the page gone in the turn of the last one: ${named(way)}`, skip, () => clean(async () => {
     const { text, expected, shown, offered } = await comesBack(roam, MODULE, way);
-    assert.deepEqual({ text, shown, offered }, { text: expected, shown: expected, offered: [] });
+    assert.deepEqual({ text, shown }, { text: expected, shown: expected });
+    // Taken before Pi Roam gave all letters new names, the first batch can't be asked for any more: it is offered as well.
+    const isUnsure = way.link === "answers lost" && way.meanwhile === "ids made anew";
+    assert.deepEqual(offered.map(({ why }) => why), isUnsure ? ["unknown"] : []);
+    assert.ok(TYPED.startsWith(offered[0]?.words ?? ""));
   }));
 
 for (const way of WAYS.filter((one) => !comesHome(one)))
@@ -146,8 +150,8 @@ void it("a third page takes from the first only what the second did not, also wh
     assert.equal((await words()).length, "start ABCDEF12".length);
   }));
 
-for (const write of [undefined, 1, 2, 3, 4])
-  void it(`stored batches go in number order however the device hands them out${write === undefined ? "" : `, also when answers are lost from its write ${String(write)} on`}`, skip, () =>
+for (const still of [undefined, 0, 1, 2, 3])
+  void it(`stored batches go in number order however the device hands them out${still === undefined ? "" : `, also when answers are lost after ${String(still)} more, from its first write on`}`, skip, () =>
     onSurface("", async ({ ann, next, atNewWrite, changeRecord, type, after }) => {
       const first = await next();
       roam.link.lose("what the page sends");
@@ -158,10 +162,10 @@ for (const write of [undefined, 1, 2, 3, 4])
         ...kept,
         sittings: kept.sittings.map((one) => ({ ...one, acts: [], batches: [2, 0, 3, 1].flatMap((at) => batches[at] ?? []) })),
       }));
-      if (write !== undefined)
-        void atNewWrite(write).then(async () => {
+      if (still !== undefined)
+        void atNewWrite(1).then(async () => {
           const lost = roam.link.lostAnswer();
-          roam.link.lose("what Pi Roam answers");
+          roam.link.lose("what Pi Roam answers", still);
           await lost;
           roam.link.breakOff();
         });
@@ -234,3 +238,96 @@ for (const lost of ["what the page sends", "what Pi Roam answers"] as const)
       await claimAnew("two");
       assert.deepEqual(await after("two"), { words: "start ABCDEF12GH3", offered: [] });
     }));
+
+/** What Pi Roam leaves out, as its left neighbour is gone, though it answers that it has the batch. */
+const LEFT_OUT = [{ words: "abc and lunch", why: "place" }];
+for (const how of ["is closed", "goes on once its connection is back"] as const)
+  for (const lost of ["what the page sends", "what Pi Roam answers"] as const)
+    void it(`what was typed right behind a word that another person takes away is offered once, ${lost} lost, when the page ${how}`, skip, () =>
+      onSurface("at nine", async ({ ben, next, type, after }) => {
+        await next();
+        roam.link.lose(lost);
+        const typing = () => type("one", "abc and lunch", how === "is closed" ? { then: "close" } : {});
+        // Her words come to Pi Roam after his change either way.
+        if (lost === "what the page sends") await typing();
+        assert.ok((await ben.act({ do: "text", ref: "line-0", old: "nine", new: "ten" })).ok);
+        if (lost === "what Pi Roam answers") await typing();
+        if (how === "is closed") await next();
+        else roam.link.breakOff();
+        assert.deepEqual(await after(), { words: "at ten", offered: LEFT_OUT });
+      }));
+
+void it("letters that went in are not offered when the answer comes late, nor when another person took them out before it", skip, () =>
+  onSurface("at nine", async ({ ben, next, type, close, words, after }) => {
+    for (const how of ["stays", "is closed"] as const) {
+      await next();
+      const before = await words();
+      roam.link.lose("what Pi Roam answers");
+      // In one go: without an answer nothing more is sent.
+      await type("one", " abc", { gap: 0 });
+      while ((await words()) !== `${before} abc`) await new Promise((done) => setTimeout(done, 20));
+      if (how === "is closed") {
+        await close("one");
+        assert.ok((await ben.act({ do: "text", ref: "line-0", old: " abc abc", new: " two" })).ok);
+        await next();
+      } else roam.link.breakOff();
+      assert.deepEqual(await after(), { words: how === "stays" ? "at nine abc" : "at nine two", offered: [] });
+    }
+  }));
+
+void it("a letter left out is offered though the line has the same letter elsewhere and Pi Roam gave all letters new names since", skip, () =>
+  onSurface("at nine", async ({ ben, next, type, close, makeIdsAnew, after }) => {
+    await next();
+    roam.link.lose("what Pi Roam answers");
+    assert.ok((await ben.act({ do: "text", ref: "line-0", old: "nine", new: "ten" })).ok);
+    const his = await ben.text("line-0");
+    let [last, rows] = [await his.counter(), 0];
+    await type("one", "a");
+    // Asking adds a row itself: one more is her batch.
+    while (rows < 2) {
+      const now = await his.counter();
+      [last, rows] = [now, now - last];
+    }
+    await close("one");
+    await makeIdsAnew();
+    await next();
+    assert.deepEqual(await after(), { words: "at ten", offered: [{ words: "a", why: "unknown" }] });
+  }));
+
+for (const what of ["the line is gone", "the person may write no more"] as const)
+  void it(`letters Pi Roam has are offered beside refused ones, as nobody looks then what became of them: ${what}`, skip, () => clean(async () => {
+    const { ben, next, begun, type, changeRecord, takeRightAway, saved, said } = await surfaceOf(roam, "at nine", 2);
+    const first = await next();
+    roam.link.lose("what Pi Roam answers");
+    assert.ok((await ben.act({ do: "text", ref: "line-1", old: "nine", new: "ten" })).ok);
+    await type("one", "abc", { ref: "line-1", gap: 0 });
+    await roam.browser.wait(`localStorage.getItem(recordOf(${JSON.stringify(first)}))?.includes('"seq":1')`);
+    await type("one", "Now ", { ref: "line-1", at: 0, then: "close" });
+    // What she typed at the start, as a batch of its own that never got there.
+    await changeRecord(first, (kept) => ({
+      ...kept,
+      sittings: kept.sittings.map((one) => ({
+        ...one, acts: [],
+        batches: one.batches.flatMap((batch) => [batch, { ...batch, seq: batch.seq + 1, acts: one.acts, mutations: one.acts.map((act) => ("text" in act ? [2, null, 0, act.id[1], act.id[2], act.text] : [])) }]),
+      })),
+    }));
+    if (what === "the line is gone") assert.ok((await ben.act({ do: "remove", ref: "line-1" })).ok);
+    else await takeRightAway();
+    await begun();
+    await roam.browser.wait('line("one", "line-0")');
+    await saved("one");
+    assert.deepEqual((await said("one")).offered?.map(({ words, why }) => [words, why]), [["abc", "unknown"], ["Now ", what === "the line is gone" ? "gone" : "mayNotWrite"]]);
+  }));
+
+void it("what the device keeps has the shape a tab that is still open with the older page can read", skip, () =>
+  onSurface("start ", async ({ next, type, after }) => {
+    await roam.browser.evaluate(`window.kept = new Set(); addEventListener("storage", ({ key, newValue }) => { if (key.includes("|") && newValue) for (const { batches } of JSON.parse(newValue).value.sittings ?? []) for (const name of batches.flatMap(Object.keys)) kept.add(name); })`);
+    await next();
+    await type("one", "ABCDEFGH", { gap: 40 });
+    assert.deepEqual(await after(), { words: "start ABCDEFGH", offered: [] });
+    // It refuses a whole record that has a field it does not know, and with it all letters in there.
+    const known = ["acts", "client", "lineage", "mutations", "seq", "uncertain"];
+    const names = await roam.browser.evaluate<readonly string[]>("[...kept]");
+    assert.ok(names.includes("mutations"));
+    assert.deepEqual(names.filter((name) => !known.includes(name)), []);
+  }));
