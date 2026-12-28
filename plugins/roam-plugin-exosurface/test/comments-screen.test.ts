@@ -509,10 +509,13 @@ void it("shared-page#acceptance-marks-clear, roam-page-turns#acceptance-press: a
     await hers.type("!");
     await hers.wait(`![...document.querySelectorAll(".exo-did button")].some((one) => one.checkVisibility({ visibilityProperty: true }))`);
     assert.deepEqual(await place(), at);
+    const before = running.model.requests.length;
+    /** The presses in the newest request that Exo's model was given since. */
+    const given = () => (running.model.requests.slice(before).at(-1)?.messages ?? []).flatMap((one) => { const press = PRESS.exec(wordsOf(one))?.[1]; return press === undefined ? [] : [(JSON.parse(press) as { button?: string }).button]; });
     for (const type of ["mousePressed", "mouseReleased"]) await hers.browser.call("Input.dispatchMouseEvent", { type, ...at, button: "left", clickCount: 1 });
+    for (const end = Date.now() + 5000; given().length === 0 && Date.now() < end;) await sleep(20);
     await hers.wait(`!document.querySelector(".foot .status")`);
-    for (const end = Date.now() + 5000; storedTurns(server.dataDir, session).length === 0 && Date.now() < end;) await sleep(20);
-    assert.deepEqual(storedTurns(server.dataDir, session).map((words) => (JSON.parse(PRESS.exec(words)?.[1] ?? "{}") as { button?: string }).button), ["go"]);
+    assert.deepEqual(given(), ["go"]);
   } finally {
     await close();
   }
