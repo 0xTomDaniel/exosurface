@@ -121,6 +121,18 @@ plugins/roam-plugin-exosurface/demo/surface-update take
 
 From then on never run `take` again: stores of that version are on people's machines.
 
+### On people's devices
+
+What a page keeps in the browser until Pi Roam has it outlives an update too: `letters`, `waiting-acts`, `unsent-comments`, `asks` and `browser`, each a stored page slot of Pi Roam's. `test/saved/device-BUILD.json` is what a page of that build left there, with one of each kind of act, and `device-BUILD.sql` the server's store of the same moment. `test/surface-device.test.ts` opens the surface on that device with the build of now; red, it names the store, or the kind of act.
+
+A page slot has a version but no step: a record of another version, or one its schema refuses, is read as empty, and the person's words are gone. So the version stays 1, and a form is only added to: a new field is `opt`, a new kind of act stands beside the old ones, and the server goes on taking each act as it was kept.
+
+The build 591609ff405c is in use, so its device is never taken anew. When a form has grown, commit, then keep the device of that build beside the older ones, after `takeDevice` (`demo/saved-device.ts`) has the page leave something in the new field too:
+
+```sh
+plugins/roam-plugin-exosurface/demo/surface-device take
+```
+
 ## Trying it
 
 From the repository root, after `just setup`:
@@ -132,6 +144,7 @@ From the repository root, after `just setup`:
 - `plugins/roam-plugin-exosurface/demo/naming name` shows a surface named from its first request, and one that keeps New surface when the call fails; `demo/naming rename` shows a person's own name winning. It also shows a rename refused, and the title that a Home and who may only view cannot type in. The first message is a request at Exo's circle, the rename is typed at the title, and the model is scripted.
 - `plugins/roam-plugin-exosurface/demo/working` shows the mark on a surface left while Exo works there, and gone once Exo is done.
 - `plugins/roam-plugin-exosurface/demo/surface-update` opens a surface an older build saved and shows it whole, then stops one in the middle of Exo's turn and has a newer build go on with it. No browser.
+- `plugins/roam-plugin-exosurface/demo/surface-device` shows what an older build left on a person's device, and the surface opened there: the letters in their line, and how often Exo got the press.
 - `pnpm --dir plugins/roam-plugin-exosurface test` runs the tests on Pi Roam's offline test server.
 
 All take the Chromium that `CHROMIUM_BIN` names, else Playwright's headless shell (`PLAYWRIGHT_BROWSERS_PATH`, or its usual folder). `demo/watched-chromium` starts it, so that a run that is killed leaves no Chromium and no profile behind.

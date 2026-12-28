@@ -37,13 +37,13 @@ export const SETTINGS = { off: ["search"], namer: { provider: "scripted", model:
 
 type Provider = NonNullable<ReturnType<typeof idOf<typeof CompatibleKind>>>;
 
-const storeOf = (dataDir: string) => join(dataDir, "server", "store.sqlite");
+export const storeOf = (dataDir: string) => join(dataDir, "server", "store.sqlite");
 const named = (name: string) => `"${name.replaceAll('"', '""')}"`;
-/** What Pi Roam notes of its own kinds, anew at each start: most of the text, and nothing anybody saved. */
-const OF_ROAM = new Set(["pi.things.store:pi.things.kind-forms", "pi.things.store:pi.things.request-forms"]);
+/** What Pi Roam notes of its own kinds, anew at each start: most of the text, and nothing anybody saved. And who is signed in: whoever opens the store signs in anew. */
+const OF_ROAM = new Set(["pi.things.store:pi.things.kind-forms", "pi.things.store:pi.things.request-forms", "pi.sign-in.sign-ins:pi.sign-in.sign-ins"]);
 
 /** The store file as SQL that makes it again: each table, its rows, its indexes. */
-function textOf(file: string): string {
+export function textOf(file: string): string {
   const database = new DatabaseSync(file, { readOnly: true });
   try {
     const made = database.prepare("SELECT type, name, sql FROM sqlite_master WHERE sql IS NOT NULL AND name NOT LIKE 'sqlite_%' ORDER BY type = 'index', name").all();
@@ -62,7 +62,7 @@ function textOf(file: string): string {
 }
 
 /** `text` without the machine it was taken on; an error when anything of that is left. */
-function unnamed(text: string, { home, owner: { person, name } }: { readonly home: string; readonly owner: PagePerson }): string {
+export function unnamed(text: string, { home, owner: { person, name } }: { readonly home: string; readonly owner: PagePerson }): string {
   // Pi Roam names its owner after the machine's user. That one made nothing here, so the name stands in their own row alone.
   const own = `VALUES ('${person}', '${name.replaceAll("'", "''")}'`;
   const clean = text.replaceAll(home, HOME).replaceAll(own, `VALUES ('${person}', 'Owner'`);
@@ -94,11 +94,11 @@ return await tools.${TOOLS}__mark({ revision: put.revision, marks: [{ ref: "answ
     return { run: `const { revision } = await tools.${TOOLS}__read({}); const next = await tools.${TOOLS}__change({ revision, edits: [${JSON.stringify(SHORTER)}] }); return await tools.${TOOLS}__remove({ revision: next.revision, refs: [${JSON.stringify(REMOVED)}] });` };
   });
 };
-const modelsFile = ({ baseUrl }: ScriptedModel) =>
+export const modelsFile = ({ baseUrl }: ScriptedModel) =>
   JSON.stringify({ providers: { scripted: { api: "openai-completions", baseUrl, apiKey: "offline", models: [{ id: "scripted", contextWindow: 200_000, maxTokens: 8_000 }] } } });
 
 /** Waits until Pi Roam let the session's worker go, as it does once nothing is under way or waits there. */
-async function asleep(server: TestServer, session: SessionId): Promise<void> {
+export async function asleep(server: TestServer, session: SessionId): Promise<void> {
   const end = Date.now() + 30_000;
   while (Object.hasOwn(await server.workers(context), session)) {
     if (Date.now() > end) throw new Error("Exo's session did not go to sleep within 30 s");
@@ -251,14 +251,20 @@ function savedText(version: 1 | 2): string {
   }, text);
 }
 
-/** The older build's store made again in a new place, where the press waits, and the build of now started on it. Exo's model waits until `answer`. `switches`: the version its switches were saved in. */
-export async function openSaved(switches: 1 | 2 = 1) {
+/** The store that `text` makes, in a new data folder. */
+export async function laidOut(text: string) {
   const folder = await mkdtemp(join(tmpdir(), "exosurface-older-"));
   const dataDir = join(folder, "data");
   const store = storeOf(dataDir);
   await mkdir(dirname(store), { recursive: true });
   const database = new DatabaseSync(store);
-  try { database.exec(`BEGIN; ${savedText(switches).replaceAll(HOME, join(folder, "home"))} COMMIT;`); } finally { database.close(); }
+  try { database.exec(`BEGIN; ${text.replaceAll(HOME, join(folder, "home"))} COMMIT;`); } finally { database.close(); }
+  return { folder, dataDir, store };
+}
+
+/** The older build's store made again in a new place, where the press waits, and the build of now started on it. Exo's model waits until `answer`. `switches`: the version its switches were saved in. */
+export async function openSaved(switches: 1 | 2 = 1) {
+  const { folder, dataDir, store } = await laidOut(savedText(switches));
   const before = rowsOf(store);
   const [act] = [...before].flatMap(([table, rows]) => (table === "surface-store: dispatches" ? [...rows.values()].filter(({ cause, waiting }) => cause === PRESSED && waiting === 1) : []));
   if (act === undefined) throw new Error("no press waits in the older build's store");
