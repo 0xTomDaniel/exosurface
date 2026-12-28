@@ -1,6 +1,7 @@
 // What stands in a block's drawing area, as today's page draws it: bars, a table, steps in lanes, a sketch's lines. Each
 // from the words and values A2UI hands it.
 import { Fragment, type ReactNode } from "react";
+import { Look } from "./look.tsx";
 
 interface Point {
   readonly label: string;
@@ -28,7 +29,7 @@ export function Bars({ points, unit = "", max }: ChartProps) {
     <div>
       {points.map(({ label, value, note, tone }, at) => (
         <div className="bar1" key={at}>
-          <span>{label}</span>
+          <span><Look words={label} /></span>
           <div>
             <i className={tone === "accent" ? "pi" : ""} style={{ width: `${String((100 * value) / most)}%` }} />
           </div>
@@ -44,8 +45,8 @@ export function TableView({ columns, rows }: TableProps) {
     <div className="scroll">
       <table>
         <tbody>
-          <tr>{columns.map((name, at) => <th key={at}>{name}</th>)}</tr>
-          {rows.map(({ cells }, at) => <tr key={at}>{cells.map((cell, of) => <td key={of}>{cell}</td>)}</tr>)}
+          <tr>{columns.map((name, at) => <th key={at}><Look words={name} /></th>)}</tr>
+          {rows.map(({ cells }, at) => <tr key={at}>{cells.map((cell, of) => <td key={of}><Look words={cell} /></td>)}</tr>)}
         </tbody>
       </table>
     </div>
@@ -114,5 +115,5 @@ const LINES: Readonly<Record<string, string>> = { head: "ln1 head", cursor: "ln1
 /** A line of a sketch: a grey stroke of some width, or words in a frame. */
 export function SketchedLine({ line, width, words }: { readonly line: string; readonly width: number; readonly words: string }) {
   const look = LINES[line] ?? "ln1";
-  return look.startsWith("ln1") ? <div className={look} style={{ width: `${String(width)}%` }} /> : <div className={look}>{words}</div>;
+  return look.startsWith("ln1") ? <div className={look} style={{ width: `${String(width)}%` }} /> : <div className={look}><Look words={words} /></div>;
 }

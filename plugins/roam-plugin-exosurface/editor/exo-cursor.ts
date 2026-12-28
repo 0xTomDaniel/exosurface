@@ -113,11 +113,11 @@ export function openExoCursor({ box, scroller, cursor, says, out, folds }: { rea
   };
 }
 
-/** After the last letter of a line, or where its first one would be. What stands in a `.vh` is not seen yet. */
+/** After the last letter of a line, or where its first one would be. What stands in a `.vh` is not seen yet, and a mark of its look (`.mk`) not at all. */
 function endOf(words: HTMLElement): Pick<DOMRect, "left" | "top" | "height"> {
   const texts = document.createTreeWalker(words, NodeFilter.SHOW_TEXT);
   let last: Node | null = null;
-  while (texts.nextNode()) if (texts.currentNode.textContent && !texts.currentNode.parentElement?.closest(".vh")) last = texts.currentNode;
+  while (texts.nextNode()) if (texts.currentNode.textContent && !texts.currentNode.parentElement?.closest(".vh, .mk")) last = texts.currentNode;
   if (last?.textContent) {
     const { length } = last.textContent;
     const letter = document.createRange();

@@ -4,6 +4,7 @@ import { backEdits } from "../../roam-page-code/built/page-back.js";
 import type { Ref } from "./blocks.ts";
 import { lineOf } from "./exo-marks.ts";
 import { type Blocks, nameOf, onlyIn, type Standing } from "./version-blocks.ts";
+import { withoutMarks } from "./word-marks.ts";
 
 /** The surface as it stands, its blocks in reading order. */
 export interface Now {
@@ -52,8 +53,10 @@ function changedTo(was: Standing, is: Standing): string {
   const isTicked = isTick(is) && isTick(was) && is.value["value"] !== was.value["value"];
   if (isTicked && is.words[""] === was.words[""]) return is.value["value"] === true ? "ticked" : "not ticked";
   // A to-do says its tick only where that is different.
-  const said = (one: Standing) => (isTick(one) && !isTicked ? (one.words[""] ?? "") : lineOf(one)).trim();
+  const said = (one: Standing) => (isTick(one) && !isTicked ? withoutMarks(one.words[""] ?? "") : lineOf(one)).trim();
   if (said(is) !== said(was)) return said(is) || kindOf(is);
+  const reworded = Object.entries(is.words).flatMap(([slot, now]) => (now === (was.words[slot] ?? "") ? [] : [[now, was.words[slot] ?? ""] as const]));
+  if (reworded.length > 0 && reworded.every(([now, then]) => withoutMarks(now) === withoutMarks(then))) return "the same words, marked differently";
   return is.type === was.type && is.value["as"] === was.value["as"] && is.value["holds"] === was.value["holds"] ? "set differently" : "another kind of block";
 }
 
