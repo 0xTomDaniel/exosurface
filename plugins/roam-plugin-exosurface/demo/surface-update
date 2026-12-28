@@ -1,9 +1,8 @@
 #!/usr/bin/env bash
 # A surface an older build saved, opened by the build of now: what was saved beside what is shown (demo/surface-update.ts).
-#   demo/surface-update        shows it
-#   demo/surface-update take   takes the older surface and the record of all saved forms anew, from the build of now
-#   demo/surface-update add    adds new forms to that record and changes nothing in it
-# When to do which: README.md, "Before you publish". Needs `just setup-dependencies`; no browser. Loopback only.
+#   demo/surface-update       shows it
+#   demo/surface-update add   adds new forms to that record and changes nothing in it
+# When to add: README.md, "Before you publish". Needs `just setup-dependencies`; no browser. Loopback only.
 set -euo pipefail
 cd "$(dirname "${BASH_SOURCE[0]}")/.."
 PATH="$(just pinned-path)" # the Node mise.toml pins (justfile)
