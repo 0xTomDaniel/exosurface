@@ -74,7 +74,8 @@ function change(all: SurfaceBlock[], edit: Edit | ValueEdit): void {
   } else if (edit.do === "turn") {
     const from = at(edit.ref);
     const line = all[from];
-    if (line) all[from] = { ...edit.block, ref: line.ref, parent: line.parent };
+    // Its Keep and its priority stay.
+    if (line) all[from] = { ...line, ...edit.block };
   } else if (edit.do === "move") moved(all, edit);
   else if (edit.do === "keep") all.splice(0, all.length, ...keptAs(all, edit));
   else if (edit.do === "value") {
