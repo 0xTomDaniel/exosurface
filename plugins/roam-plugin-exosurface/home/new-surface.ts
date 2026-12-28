@@ -15,12 +15,10 @@ import { Things } from "@earendil-works/pi-roam/v1/server";
 import { SessionWorkspace } from "@earendil-works/pi-roam/v1/sessions";
 import type { ServerCtx } from "../server-host.ts";
 import { assertOpens } from "../surfaces.ts";
+import { SURFACE_NAME } from "./contract.ts";
 import { messages } from "./messages.ts";
 import { canRead, openHome, sessionsIn } from "./open-home.ts";
 import { type ActRow, PlaceStore } from "./store.ts";
-
-/** The name every new surface has until it gets its own. */
-export const SURFACE_NAME = "New surface";
 
 /** One press of New surface. */
 export interface Press {

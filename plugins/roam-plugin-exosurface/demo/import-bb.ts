@@ -14,6 +14,7 @@ import { MySignIns } from "@earendil-works/pi-roam/v1/sign-in";
 import { Browser, targetPath, within } from "@earendil-works/pi-roam/v1/testing";
 import { z } from "zod";
 import { SurfaceView } from "../contract.ts";
+import { withoutMarks } from "../editor/word-marks.ts";
 import { MyHome, MySurfaces } from "../home/contract.ts";
 import { type BbPage, pagesIn } from "../import-bb/copy.ts";
 import { madeUpMove } from "../test/bb-copy.ts";
@@ -162,7 +163,9 @@ async function demo(): Promise<void> {
       if (node.nodeType === 3) { const range = document.createRange(); range.selectNodeContents(node); const { width, height } = range.getBoundingClientRect(); return width > 1 && height > 1 && node.parentElement.checkVisibility({ opacityProperty: true, visibilityProperty: true }) ? node.data : ""; }
       return node.nodeName === "TEXTAREA" || node.nodeName === "INPUT" ? node.value : [...(node.shadowRoot?.childNodes ?? []), ...node.childNodes].map(read).join(" ");
     })`;
-    const onPage = (await browser.evaluate<string>(read)).replace(/\s+/g, " ");
+    // Without blanks: a word with a look stands in a part of its own.
+    const letters = (words: string) => words.replace(/\s+/g, "");
+    const onPage = letters(await browser.evaluate<string>(read));
     const byRef = new Map(blocks.map((block) => [block.ref, block]));
     /** In a tab that is not the open one, or in a closed fold: a press shows it. */
     const isShut = (ref: string | null): boolean => {
@@ -171,8 +174,12 @@ async function demo(): Promise<void> {
       const isBehind = block.value["as"] === "tab" ? blocks.find(({ parent }) => parent === block.parent) !== block : block.value["as"] === "toggle" && block.value["open"] === false;
       return isBehind || isShut(block.parent);
     };
-    const unseen = blocks.flatMap(({ words, parent }) => Object.entries(words).flatMap(([slot, said]) => (slot === "source" || onPage.includes(said.replace(/\s+/g, " ").trim()) ? [] : [{ said, shut: isShut(parent) }])));
-    assert.deepEqual(unseen.filter(({ shut }) => !shut), [], `surface ${String(at + 1)}: saved, and nobody can see it`);
+    const unseen = blocks.flatMap(({ words, parent }) => Object.entries(words).flatMap(([slot, said]) => {
+      const drawn = slot === "value" ? said : withoutMarks(said);
+      const isSeen = onPage.includes(letters(drawn)) && (drawn === said || !onPage.includes(letters(said)));
+      return slot === "source" || isSeen ? [] : [{ said, shut: isShut(parent) }];
+    }));
+    assert.deepEqual(unseen.filter(({ shut }) => !shut), [], `surface ${String(at + 1)}: saved, and nobody can see it, or its marks are seen as letters`);
     console.log(`  surface ${String(at + 1)}: all saved words can be seen, ${String(unseen.length)} of them in a tab that is not open`);
 
     for (const { ref, type, value, words } of blocks) {

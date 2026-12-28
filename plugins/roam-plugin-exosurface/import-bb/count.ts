@@ -5,7 +5,8 @@
 import { boundPath, list, offeredContext, type PageComponent, atPath, prop } from "../../bb-plugin-exosurface/legacy/surface/src/workspace.ts";
 import { asText, type Stands } from "./blocks.ts";
 import type { BbPage } from "./copy.ts";
-import { inlineWords, type Line, linesOf, styledIn } from "./markdown.ts";
+import { readMarks } from "../editor/word-marks.ts";
+import { inline as lineOf, inlineWords, joined, lettersOf, type Line, linesOf, looksIn, type Said } from "./markdown.ts";
 
 /** A block as the document reads it back. */
 export interface Saved {
@@ -25,29 +26,29 @@ interface Count {
 interface Held { readonly part: string; readonly id: unknown; readonly words: string }
 
 const trimmed = (words: string) => words.replace(/\s+/g, " ").trim();
-const wordsIn = (lines: readonly Line[]): string[] => lines.flatMap((one) => (one.as === "divider" ? [] : one.as === "table" ? one.rows.flat() : one.as === "bullet" ? [one.words, ...wordsIn(one.under)] : [one.words]));
+const saidIn = (lines: readonly Line[]): Said[] => lines.flatMap((one) => (one.as === "divider" ? [] : one.as === "table" ? one.rows.flat() : one.as === "bullet" ? [one, ...saidIn(one.under)] : [one]));
 
 /** What the parts of a page say and hold. A value is its kind and itself: "state done". */
-function heldBy({ nodes, data }: Pick<BbPage, "nodes" | "data">): { readonly texts: Held[]; readonly values: Held[]; readonly styled: number } {
-  let styled = 0;
-  const all = { texts: [] as Held[], values: [] as Held[] };
+function heldBy({ nodes, data }: Pick<BbPage, "nodes" | "data">): { readonly texts: Held[]; readonly values: Held[]; readonly looks: Held[] } {
+  const all = { texts: [] as Held[], values: [] as Held[], looks: [] as Held[] };
   let texts: string[] = [];
   let values: string[] = [];
+  let looks: string[] = [];
   const read = (value: unknown) => {
     const path = boundPath(value);
     return path === undefined ? value : atPath(data, path);
   };
-  const inline = (value: unknown) => {
-    texts.push(inlineWords(asText(read(value))));
-    styled += styledIn(asText(read(value)));
+  const shown = ({ words, look }: Said) => {
+    texts.push(words);
+    looks.push(...looksIn(look));
   };
+  const inline = (value: unknown) => { shown(lineOf(asText(read(value)))); };
   const typed = (value: unknown) => { texts.push(asText(read(value))); };
   const value = (kind: string, held: unknown) => { if (held !== undefined) values.push(`${kind} ${asText(held)}`); };
   const one = (node: PageComponent) => {
     switch (node.component) {
       case "Text": case "Callout":
-        texts.push(...wordsIn(linesOf(asText(read(node.text)))));
-        styled += styledIn(asText(read(node.text)));
+        for (const one of saidIn(linesOf(asText(read(node.text))))) shown(one);
         break;
       case "Tabs":
         for (const tab of list(node.tabs)) typed(prop(tab, "title"));
@@ -86,11 +87,10 @@ function heldBy({ nodes, data }: Pick<BbPage, "nodes" | "data">): { readonly tex
     for (const column of list(node.columns)) inline(column);
     for (const row of [...list(node.rows), ...list(node.items), ...list(node.points), ...list(node.nodes), ...list(node.edges)]) {
       for (const cell of list(prop(row, "cells"))) inline(cell);
-      const [label, detail, note] = ["label", "detail", "note"].map((key) => inlineWords(asText(prop(row, key))));
-      styled += ["label", "detail", "note"].reduce((sum, key) => sum + styledIn(asText(prop(row, key))), 0);
+      const [label, detail, note] = (["label", "detail", "note"] as const).map((key) => lineOf(asText(prop(row, key)))) as [Said, Said, Said];
       // A step of a drawing has both in one label; a remark stands below its chart, after the name of what it is about.
-      if (node.component === "Flow") texts.push([label, detail].join(" "));
-      else texts.push(label ?? "", detail ?? "", ...(note === "" ? [] : [`${label ?? ""}: ${note ?? ""}`]));
+      if (node.component === "Flow") shown(joined([label, detail], " "));
+      else for (const one of [label, detail, ...(note.words === "" ? [] : [joined([label, note], ": ")])]) shown(one);
       value("time", prop(row, "when"));
       value("state", prop(row, "state"));
       value("tone", prop(row, "tone"));
@@ -104,30 +104,41 @@ function heldBy({ nodes, data }: Pick<BbPage, "nodes" | "data">): { readonly tex
   for (const node of nodes) {
     texts = [];
     values = [];
+    looks = [];
     one(node);
     const held = (words: string): Held => ({ part: String(node.component), id: node.id, words });
     all.texts.push(...texts.map(trimmed).filter((words) => words !== "").map(held));
     all.values.push(...values.map(held));
+    all.looks.push(...looks.map(held));
   }
-  return { ...all, styled };
+  return all;
 }
 
 const unescaped = (source: string) => source.replace(/#(\d+);/g, (_, code: string) => String.fromCharCode(Number(code)));
 
-interface OnSurface { readonly texts: string[]; readonly values: string[] }
+/** `texts`: each as its letters are, and as they are seen where marks are drawn. */
+interface OnSurface { readonly texts: (readonly string[])[]; readonly values: (readonly string[])[]; readonly looks: (readonly string[])[] }
+/** Whether a surface takes marks in these words for marks: everywhere but in a tab's name and in what is filled in. */
+const readsMarks = ({ value }: Saved, slot: string): boolean => slot !== "value" && value["as"] !== "tab";
 /** The same of a surface's blocks, by the part they stand for. */
 function heldOn(blocks: readonly Saved[], { by }: Stands): ReadonlyMap<unknown, OnSurface> {
   const all = new Map<unknown, OnSurface>();
   const byRef = new Map(blocks.map((block) => [block.ref, block]));
-  for (const { ref, type, value, words } of blocks) {
+  for (const block of blocks) {
+    const { ref, type, value, words } = block;
     const id = by.get(ref);
-    const { texts, values } = all.get(id) ?? { texts: [], values: [] };
-    all.set(id, { texts, values });
-    const put = (kind: string, held: unknown) => { if (held !== undefined && held !== null) values.push(`${kind} ${asText(held)}`); };
+    const { texts, values, looks } = all.get(id) ?? { texts: [], values: [], looks: [] };
+    all.set(id, { texts, values, looks });
+    const put = (kind: string, held: unknown) => { if (held !== undefined && held !== null) values.push([`${kind} ${asText(held)}`]); };
     for (const [slot, said] of Object.entries(words)) {
-      const own = slot === "source" ? (said.match(/"[^"]*"/g) ?? []).map((label) => unescaped(label.slice(1, -1).replaceAll("<br/>", " "))) : [said];
-      texts.push(...own.map(trimmed));
-      if (slot === "source") for (const [, tone] of said.matchAll(/"\]:::(\w+)$/gm)) put("tone", tone);
+      if (slot === "source") {
+        texts.push(...(said.match(/"[^"]*"/g) ?? []).map((label) => [trimmed(unescaped(label.slice(1, -1).replaceAll("<br/>", " ")))]));
+        for (const [, tone] of said.matchAll(/"\]:::(\w+)$/gm)) put("tone", tone);
+        continue;
+      }
+      const look = readsMarks(block, slot) ? readMarks(said) : [said];
+      texts.push([trimmed(said), trimmed(lettersOf(look))]);
+      looks.push(...looksIn(look).map((one) => [one]));
     }
     put("tone", value["tone"]);
     put("open", value["open"]);
@@ -149,7 +160,7 @@ function heldOn(blocks: readonly Saved[], { by }: Stands): ReadonlyMap<unknown, 
       put("state", prop(cell, "state"));
       put("number", prop(cell, "number"));
       put("unit", prop(cell, "unit"));
-      for (const key of ["as", "words"]) if (prop(cell, key) !== undefined) texts.push(trimmed(asText(prop(cell, key))));
+      for (const key of ["as", "words"]) if (prop(cell, key) !== undefined) texts.push([trimmed(asText(prop(cell, key)))]);
     }
     const { number, goal } = value["fields"] as Record<string, unknown>;
     if (goal !== undefined) put("share", Number((Number(prop(number, "number")) / Number(prop(goal, "number"))).toPrecision(6)));
@@ -158,15 +169,17 @@ function heldOn(blocks: readonly Saved[], { by }: Stands): ReadonlyMap<unknown, 
 }
 
 /** Each of the page's stands for one on the surface, among the blocks of its part, and no two for the same one. */
-function counted(all: readonly Held[], on: ReadonlyMap<unknown, OnSurface>, kind: keyof OnSurface, { inside }: Stands): Count {
+function counted(all: readonly Held[], on: ReadonlyMap<unknown, OnSurface>, kind: keyof OnSurface, { inside }: Stands): Count & { readonly left: ReadonlyMap<unknown, readonly (readonly string[])[]> } {
   const left = new Map([...on].map(([id, held]) => [id, [...held[kind]]]));
   const missing = all.filter(({ id, words }) => {
     const its = left.get(inside.get(id) ?? id) ?? [];
-    const at = its.indexOf(words);
+    let at = its.findIndex((one) => one.includes(words));
+      // Letters a surface takes for a mark: the text is there, and `misread` names it.
+      if (at < 0 && kind === "texts") at = its.findIndex((one) => one.includes(trimmed(lettersOf(readMarks(words)))));
     if (at >= 0) its.splice(at, 1);
     return at < 0;
   });
-  return { in: all.length, found: all.length - missing.length, missing };
+  return { in: all.length, found: all.length - missing.length, missing, left };
 }
 
 /** Each input's name with what is filled in, in the page's order. */
@@ -192,23 +205,32 @@ function inputsOn(blocks: readonly Saved[]): string[] {
     JSON.stringify([words[""], value["holds"] === "choice" ? list(value["picked"]).map((ref) => sends.get(String(ref))) : [value["holds"] === "words" ? words["value"] : value["value"]]]));
 }
 
+export const KINDS = ["bold", "italics", "code", "link"] as const;
 export interface Compared {
   readonly texts: Count;
   readonly values: Count;
   /** How many inputs were there and are here, and how many in a row have their name and what was filled in. */
   readonly inputs: { readonly in: number; readonly out: number; readonly same: number };
   readonly blocks: number;
-  /** Places that are bold or italic in BB, and plain on the surface. */
-  readonly styled: number;
+  /** The places BB shows in bold, in italics, as code or as a link, by kind, and how many of each a surface draws as such; `missing`: the others. */
+  readonly looks: Readonly<Record<(typeof KINDS)[number], { readonly in: number; readonly found: number }>> & { readonly missing: readonly Held[] };
+  /** Places BB shows as letters and a surface would draw as a mark. */
+  readonly misread: readonly Held[];
 }
 export function compared(page: BbPage, blocks: readonly Saved[], stands: Stands): Compared {
   const [was, now] = [heldBy(page), heldOn(blocks, stands)];
   const [before, after] = [inputsOf(page), inputsOn(blocks)];
+  const looks = counted(was.looks, now, "looks", stands);
+  const kind = (which: string) => {
+    const [all, lost] = [was.looks, looks.missing].map((held) => held.filter(({ words }) => words.startsWith(`${which} `)).length) as [number, number];
+    return { in: all, found: all - lost };
+  };
   return {
     texts: counted(was.texts, now, "texts", stands),
     values: counted(was.values, now, "values", stands),
     inputs: { in: before.length, out: after.length, same: before.filter((one, at) => one === after[at]).length },
     blocks: blocks.length,
-    styled: was.styled,
+    looks: { bold: kind("bold"), italics: kind("italics"), code: kind("code"), link: kind("link"), missing: looks.missing },
+    misread: [...looks.left].flatMap(([id, all]) => all.flat().map((words) => ({ part: asText(page.nodes.find((node) => node.id === id)?.component ?? "the page's name"), id, words }))),
   };
 }

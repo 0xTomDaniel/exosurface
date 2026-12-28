@@ -11,13 +11,15 @@ import { owner, type TestServer, thingsStore, within } from "@earendil-works/pi-
 import { z } from "zod";
 import { SurfaceActs, SurfaceReport } from "../contract.ts";
 import { SurfaceDocument } from "../document-contract.ts";
+import { readMarks } from "../editor/word-marks.ts";
 import { EarlierChat } from "../earlier-chat/contract.ts";
 import { MyHome, MySurfaces } from "../home/contract.ts";
 import { markOf, translated } from "../import-bb/blocks.ts";
 import { pagesIn } from "../import-bb/copy.ts";
-import { compared, type Saved } from "../import-bb/count.ts";
+import { compared, KINDS, type Saved } from "../import-bb/count.ts";
 import { type Connection, importSurfaces, type Outcome, whoseHome } from "../import-bb/import.ts";
 import { alone } from "../import-bb/lock.ts";
+import { inline, linesOf, looksIn, marked } from "../import-bb/markdown.ts";
 import { originsIn, originsOf, setAside } from "../import-bb/origins.ts";
 import { report } from "../import-bb/report.ts";
 import { threadsBeside } from "../import-bb/threads.ts";
@@ -30,7 +32,7 @@ import { clientOf, newSurface, opened, personAt, startServer } from "./support.t
 /** What the page "every" is on a surface, a section of it, written out by hand from test/all-blocks.ts: kind, words, value; indented by what holds it. */
 const EVERY = `
 text heading 1 | Every block
-text plain | Read this first.
+text plain | Read **this** first.
 text heading 2 | Plan review
 text caption | Small print
 text heading 4 | Section
@@ -40,7 +42,7 @@ group columns
       text heading 4 | Inner
       text plain | Deep text
   group stack |
-    text callout caution | Watch the edge. | title: Heads up
+    text callout caution | Watch the *edge*. | title: Heads up
 group toggle open | More | summary: Two extra blocks
   items fills | | names:  | field:number:  | field:goal: 
     item good | Done | number 50% of 100%
@@ -183,9 +185,9 @@ void describe("Pages from BB", () => {
     // "older" is the earlier form of the same page.
     assert.equal(spaced(await linesOf("Home")), spaced(`${EVERY}
 ${EVERY.replace("Every block", "Earlier blocks")}
-text heading 1 | Odds and ends
-text plain | Seats are 2*3, the file is a_b, and this is bold.
-text plain | Book at the office (https://example.org/book).
+text heading 1 | Odds and *ends*
+text plain | Seats are 2*3, the file is a_b, and *this* is **bold**.
+text plain | Book at [the office](https://example.org/book).
 text plain | First line.
 text bullet | one
 text bullet | deeper
@@ -199,7 +201,7 @@ items fills | | names:  | field:number:  | field:goal:
 items bars | Nights | names:  | field:number: 
   item | Fri | number 7.5 h
   item risk | Sat | number 1200 h
-text caption | Fri: slept well
+text caption | Fri: slept *well*
 text heading 1 | Loose
 text plain | Nobody kept this.`));
     assert.equal(spaced(await linesOf("trip-1")), spaced(`
@@ -237,7 +239,7 @@ button call default Guest name | Call`));
     assert.deepEqual(left("raw"), ['Button 7: it sends something that is no input from: "Lisbon"']);
     assert.deepEqual(left("more"), ["Metric 7: its bar, as there is no number to fill it by 0.5"]);
     const { count, deepest } = page("more");
-    assert.deepEqual([count.texts.missing, count.values.missing.map(({ words }) => words), count.styled, deepest, page("second").deepest], [[], ["share 0.5"], 4, 0, 1]);
+    assert.deepEqual([count.texts.missing, count.values.missing.map(({ words }) => words), KINDS.map((kind) => count.looks[kind]), count.misread, deepest, page("second").deepest], [[], ["share 0.5"], [{ in: 1, found: 1 }, { in: 3, found: 3 }, { in: 0, found: 0 }, { in: 1, found: 1 }], [], 0, 1]);
 
     const { lines } = report({ unread, empty: 0, archived: [], fileless: 0, unknown: 0 }, outcomes, { say: "numbers" });
     assert.match(lines.find((line) => line.startsWith("surface 2:")) ?? "", /^surface 2: page 1 NOT THERE: only a line that says so; pages 4 in, 3 out; .* 1 headings at the deepest level;/);
@@ -431,7 +433,7 @@ button call default Guest name | Call`));
   void it("of BB's Home go into the person's own Home: after what stands there, whole after a stop at any step, and without a place once someone talked there", async () => {
     const [bbHome] = pagesIn(copy).surfaces;
     assert.ok(bbHome);
-    const names = bbHome.pages.map(({ name }) => name);
+    const names = bbHome.pages.map(({ name }) => name.replace("ends", "*ends*"));
     const line = (ref: string, value: object, words: string) => ({ do: "insert" as const, block: { ref, type: "text", text: true, value: { ...value } }, words: { "": words }, parent: null, before: null });
     const own = [line("mine", { as: "heading", level: 1 }, "My days"), line("note", { as: "plain" }, "Buy stamps")];
     // Place, pages, opened. Then where the document refuses the drawings, so that the pages go one by one.
@@ -556,6 +558,63 @@ button call default Guest name | Call`));
       { id: "name", component: "Text", text: "# Trip" },
     ] });
     assert.deepEqual(inserts.map(({ words }) => words[""]), ["Trip", "Draft"]);
+  });
+
+  void it("have bold, italics, code and links as BB shows them, by the marks a surface reads; what those cannot say stays letters", () => {
+    const [bold, italics, link] = ["bold w", "italics w", "link w (https://a.example/p)"];
+    /** In BB; on the surface; the looks both have. */
+    const same: readonly [string, string, readonly string[]][] = [
+      ["__w__", "**w**", [bold]],
+      ["_w_ or *w*", "*w* or *w*", [italics, italics]],
+      ["***w***", "***w***", [italics, bold]],
+      ["**one *w* two**", "**one *w* two**", ["bold one w two", italics]],
+      ["`a*b*` and 2*3 and a_b", "`a*b*` and 2*3 and a_b", ["code a*b*"]],
+      ["**one\ntwo**", "**one two**", ["bold one two"]],
+      ['[w](https://a.example/p "A title")', "[w](https://a.example/p)", [link]],
+      ["[w](https://a.example/x_(y))", "[w](https://a.example/x_(y))", ["link w (https://a.example/x_(y))"]],
+      ["[**w**](https://a.example/p)", "[**w**](https://a.example/p)", [link, bold]],
+      ["** w** \\_w\\_", "** w** _w_", []],
+    ];
+    for (const [bb, surface, looks] of same) {
+      const said = inline(bb);
+      assert.deepEqual([marked(said), looksIn(said.look), looksIn(readMarks(marked(said)))], [surface, looks, looks], bb);
+    }
+    // A hard break makes two lines, and the bold goes over both.
+    assert.deepEqual(linesOf("**one  \ntwo**").map((line) => "look" in line && marked(line)), ["**one**", "**two**"]);
+
+    /** In BB; on the surface; what is without its look there; what BB shows as letters and the surface as a mark. */
+    const others: readonly [string, string, readonly string[], readonly string[]][] = [
+      ["a**w**c", "awc", [bold], []],
+      ["[w](/a/path) and **w**", "w (/a/path) and **w**", ["link w (/a/path)"], []],
+      ["[w](mailto:w@a.example)", "w (mailto:w@a.example)", ["link w (mailto:w@a.example)"], []],
+      ["`` a`b ``", "a`b", ["code a`b"], []],
+      ["\\*w\\* and __w__", "*w* and **w**", [], [italics]],
+      ["\\[w](https://a.example/p)", "[w](https://a.example/p)", [], [link]],
+    ];
+    for (const [bb, surface, missing, more] of others) {
+      assert.equal(marked(inline(bb)), surface, bb);
+      const page = { from: "Home/marks", name: "Marks", data: {}, nodes: [{ id: "root", component: "Text", text: bb }] };
+      const { inserts, stands } = translated(page);
+      const { looks, misread, texts } = compared(page, inserts.map(({ block: { ref, type, value }, words, parent }) => ({ ref, parent, type, value: { ...value }, words })), stands);
+      assert.deepEqual([looks.missing, misread].map((all) => all.map(({ part, words }) => `${part}: ${words}`)), [missing, more].map((all) => all.map((one) => `Text: ${one}`)), bb);
+      assert.deepEqual(texts.missing, [], bb);
+    }
+  });
+
+  void it("have marks in every place that draws them, and none in a tab's name, a drawing or a line's points", () => {
+    const { inserts } = translated({ from: "Home/places", name: "Places", data: {}, nodes: [
+      { id: "root", component: "Column", children: ["note", "table", "line", "way", "fold", "tabs"] },
+      { id: "note", component: "Callout", title: "__title__", text: "__note__" },
+      { id: "table", component: "Table", caption: "__caption__", columns: ["__names__", "__column__"], rows: [{ cells: ["__row__", "__cell__"] }] },
+      { id: "line", component: "Chart", kind: "line", points: [{ label: "__point__", value: 1 }] },
+      { id: "way", component: "Flow", caption: "__flow__", nodes: [{ id: "a", label: "__step__" }], edges: [] },
+      { id: "fold", component: "Disclosure", title: "__fold__", summary: "__summary__", child: "in" },
+      { id: "in", component: "Text", text: "__in__" },
+      { id: "tabs", component: "Tabs", tabs: [{ title: "Tab", child: "in" }] },
+    ] });
+    const words = inserts.flatMap(({ words: all }) => Object.values(all)).filter((one) => one !== "");
+    assert.deepEqual(words.filter((one) => !one.startsWith("**")), ["Places", "point", 'flowchart LR\ns1["step"]', "Tab"]);
+    assert.deepEqual(words.filter((one) => one.startsWith("**")).map((one) => one.slice(2, -2)), ["note", "title", "caption", "names", "column", "row", "cell", "flow", "fold", "summary", "in", "in"]);
   });
 
   void it("are counted part by part: what is lost is named, though its words or its value stand elsewhere on the page", () => {

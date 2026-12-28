@@ -2,6 +2,7 @@
 // shown for a person's own pages, unless `say` asks for the names, for their own screen, or for all words.
 import { NAME_MAX } from "@earendil-works/pi-roam/v1";
 import type { Found } from "./copy.ts";
+import { KINDS } from "./count.ts";
 import type { Outcome, PageOutcome } from "./import.ts";
 
 const some = (count: number, one: string) => `${String(count)} ${one}${count === 1 ? "" : "s"}`;
@@ -23,10 +24,15 @@ export function report({ unread, empty, archived, fileless, unknown }: Pick<Foun
   const pageLines = (page: PageOutcome): string[] => {
     const name = `  page ${String(page.at)}${names ? ` "${page.name}"` : ""}`;
     if (!page.came) return [`${name}: COULD NOT BE READ, a heading and a line stand for it${own(page.cause)}`];
-    const { notes, count: { texts, values } } = page;
+    const { notes, count: { texts, values, looks, misread } } = page;
     const said = times(notes.map(({ part, what, left, words: held }) => `${left ? "left out" : "changed"}: ${part.replace(/ \d+$/, "")}, ${what}${own(held)}`));
-    const missing = times([...texts.missing.map((one) => `not found on the surface: ${one.part}, a text${own(one.words)}`), ...values.missing.map((one) => `not found on the surface: ${one.part}, a value, ${words ? one.words : one.words.split(" ")[0] ?? ""}`)]);
+    const missing = times([...texts.missing.map((one) => `not found on the surface: ${one.part}, a text${own(one.words)}`), ...values.missing.map((one) => `not found on the surface: ${one.part}, a value, ${words ? one.words : one.words.split(" ")[0] ?? ""}`),
+      ...looks.missing.map((one) => `without its look: ${one.part}, ${words ? one.words : one.words.split(" ")[0] ?? ""}`), ...misread.map((one) => `letters in BB, but drawn as a mark: ${one.part}, ${words ? one.words : one.words.split(" ")[0] ?? ""}`)]);
     return said.length + missing.length === 0 ? [] : [name, ...[...said, ...missing].map((one) => `    ${one}`)];
+  };
+  const looksOf = (all: readonly Came[]) => {
+    const sum = (of: (page: Came) => number) => String(all.reduce((so, page) => so + of(page), 0));
+    return `drawn as in BB: ${KINDS.map((kind) => `${kind} ${sum(({ count }) => count.looks[kind].found)} of ${sum(({ count }) => count.looks[kind].in)}`).join(", ")}; letters in BB, but drawn as a mark: ${KINDS.map((kind) => `${kind} ${sum(({ count }) => count.misread.filter(({ words }) => words.startsWith(`${kind} `)).length)}`).join(", ")}`;
   };
   const lines = outcomes.flatMap((one, at) => {
     const surface = `surface ${String(at + 1)}${names ? ` "${one.name}"` : ""}`;
@@ -44,7 +50,7 @@ export function report({ unread, empty, archived, fileless, unknown }: Pick<Foun
     const came = one.pages.filter((page): page is Came => page.came);
     const sum = (of: (page: Came) => number) => String(came.reduce((all, page) => all + of(page), 0));
     return [
-      `${surface}: ${said}pages ${String(one.pages.length)} in, ${String(came.length)} out; texts ${sum(({ count }) => count.texts.in)} in, ${sum(({ count }) => count.texts.found)} out; values ${sum(({ count }) => count.values.in)} in, ${sum(({ count }) => count.values.found)} out; inputs ${sum(({ count }) => count.inputs.in)} in, ${sum(({ count }) => count.inputs.out)} out, ${sum(({ count }) => count.inputs.same)} with their name and what was filled in; ${sum(({ count }) => count.blocks)} blocks; ${sum(({ deepest }) => deepest)} headings at the deepest level; ${sum(({ count }) => count.styled)} bold or italic places now plain${one.name.length > NAME_MAX ? `; its name cut at ${String(NAME_MAX)} letters` : ""}`,
+      `${surface}: ${said}pages ${String(one.pages.length)} in, ${String(came.length)} out; texts ${sum(({ count }) => count.texts.in)} in, ${sum(({ count }) => count.texts.found)} out; values ${sum(({ count }) => count.values.in)} in, ${sum(({ count }) => count.values.found)} out; inputs ${sum(({ count }) => count.inputs.in)} in, ${sum(({ count }) => count.inputs.out)} out, ${sum(({ count }) => count.inputs.same)} with their name and what was filled in; ${sum(({ count }) => count.blocks)} blocks; ${sum(({ deepest }) => deepest)} headings at the deepest level; ${looksOf(came)}${one.name.length > NAME_MAX ? `; its name cut at ${String(NAME_MAX)} letters` : ""}`,
       ...one.pages.flatMap(pageLines),
     ];
   });
@@ -57,6 +63,7 @@ export function report({ unread, empty, archived, fileless, unknown }: Pick<Foun
       ...(archived.length === 0 ? [] : [`${some(archived.length, "surface")} archived in BB, left there${names ? `: ${archived.map((name) => `"${name}"`).join(", ")}` : ""}`]),
       ...(fileless === 0 ? [] : [`${some(fileless, "thread folder")} without a file of pages: no page there, or the copy is not whole`]),
       ...(unknown === 0 ? [] : [`${some(unknown, "thread")} named beside the copy and not in it`]),
+      ...(pages.length === 0 ? [] : [`all pages: ${looksOf(pages.filter((page): page is Came => page.came))}`]),
       `${some(outcomes.length + unread.length + empty, "surface")}: ${many("counted") === "0" ? "" : `${many("counted")} only counted, `}${many("new")} made, ${many("here")} here already, ${many("Home")} in Home, ${many("archived")} archived here, ${many("failed")} not made, ${String(unread.length)} unreadable, ${String(empty)} without a page; ${some(pages.length, "page")} ${many("counted") === "0" ? "came" : "counted"}, ${String(pages.filter(({ came }) => !came).length)} of them unreadable`,
     ],
     allThere: unread.length === 0 && outcomes.every((one) => (one.kind === "counted" ? one.pages.every(({ came }) => came) : one.kind === "archived" || (one.kind === "there" && one.standIns.length === 0))),

@@ -5,7 +5,7 @@ import { atPath, boundPath, isRecord, list, offeredContext, type PageComponent, 
 import { boundHeadingLevel } from "../../bb-plugin-exosurface/src/page-messages.ts";
 import type { BlockBody, FieldId, FieldValue, ItemPart, ItemsBlock, Ref } from "../editor/blocks.ts";
 import type { BbPage, TornPage } from "./copy.ts";
-import { inlineWords, type Line, linesOf } from "./markdown.ts";
+import { inline, inlineWords, joined, type Line, linesOf, marked, type Said } from "./markdown.ts";
 
 /** One new block, as the document's `operate` takes it. */
 interface Insert {
@@ -170,36 +170,37 @@ export function translated({ from, name, nodes, data }: BbPage): Translated {
     return asText(at(path));
   };
 
-  const line = (words: string, parent: Ref | null, as: "plain" | "caption" = "plain") => put({ type: "text", text: true, value: { as } }, { "": words }, parent);
+  const line = (words: Said, parent: Ref | null, as: "plain" | "caption" = "plain") => put({ type: "text", text: true, value: { as } }, { "": marked(words) }, parent);
   /** One level below the section's. The heading that gave the section its name is there, and not a second time. */
-  const heading = (words: string, level: 1 | 2 | 3 | 4 | 5, parent: Ref | null) => {
-    const isName = !named && parent === null && oneLine(words) === oneLine(name);
+  const heading = (words: Said, level: 1 | 2 | 3 | 4 | 5, parent: Ref | null) => {
+    const isName = !named && parent === null && oneLine(words.words) === oneLine(name);
     if (isName) {
       named = true;
       by.set(`${mark}0`, making);
+      inserts[0] = section(mark, marked(words));
       return;
     }
     if (level === 5) deepest += 1;
-    put({ type: "text", text: true, value: { as: "heading", level: Math.min(5, level + 1) as 2 | 3 | 4 | 5 } }, { "": words }, parent);
+    put({ type: "text", text: true, value: { as: "heading", level: Math.min(5, level + 1) as 2 | 3 | 4 | 5 } }, { "": marked(words) }, parent);
   };
   const drawing = (caption: string, value: ItemsBlock["value"], names: Record<FieldId, string>, name: string, parent: Ref | null) =>
     put({ type: "items", text: true, value }, { "": caption, names: name, ...Object.fromEntries(value.fields.map(({ id }) => [`field:${id}`, names[id] ?? ""])) }, parent);
   const row = (words: string, value: ItemPart["value"], cells: Record<string, string>, parent: Ref) => put({ type: "item", text: true, value }, { "": words, ...cells }, parent);
-  const table = (caption: string, [head = [], ...rows]: readonly (readonly string[])[], tones: readonly Pick<ItemPart["value"], "tone">[], highlight: number | undefined, parent: Ref | null) => {
-    const [name = "", ...columns] = head;
+  const table = (caption: string, [head = [], ...rows]: readonly (readonly Said[])[], tones: readonly Pick<ItemPart["value"], "tone">[], highlight: number | undefined, parent: Ref | null) => {
+    const [name = "", ...columns] = head.map(marked);
     const fields = columns.map((_, n) => ({ id: `c${String(n + 1)}`, holds: "words" as const }));
     const ref = drawing(caption, { show: "table", fields, ...(highlight !== undefined && { highlight: highlight === 0 ? "names" : `c${String(highlight)}` }) }, Object.fromEntries(columns.map((words, n) => [`c${String(n + 1)}`, words])), name, parent);
-    for (const [n, [first = "", ...cells]] of rows.entries()) row(first, { fields: {}, ...tones[n] }, Object.fromEntries(fields.map(({ id }, c) => [`cell:${id}`, cells[c] ?? ""])), ref);
+    for (const [n, [first = "", ...cells]] of rows.map((all) => all.map(marked)).entries()) row(first, { fields: {}, ...tones[n] }, Object.fromEntries(fields.map(({ id }, c) => [`cell:${id}`, cells[c] ?? ""])), ref);
   };
   const lines = (all: readonly Line[], parent: Ref | null, as: "plain" | "caption" = "plain") => {
     for (const one of all) {
-      if (one.as === "plain") line(one.words, parent, as);
-      else if (one.as === "heading") heading(one.words, one.level, parent);
+      if (one.as === "plain") line(one, parent, as);
+      else if (one.as === "heading") heading(one, one.level, parent);
       else if (one.as === "divider") put({ type: "group", text: false, value: { as: "divider" } }, {}, parent);
       else if (one.as === "table") table("", one.rows, [], undefined, parent);
       else {
         // Not in the point, where the document would take it: today's editor does not draw what a point holds.
-        put({ type: "text", text: true, value: { as: "bullet" } }, { "": one.words }, parent);
+        put({ type: "text", text: true, value: { as: "bullet" } }, { "": marked(one) }, parent);
         lines(one.under, parent);
       }
     }
@@ -216,7 +217,7 @@ export function translated({ from, name, nodes, data }: BbPage): Translated {
     if (title?.component !== "Text" || !String(first).endsWith("__title")) return { title: "", ids: list(node.children) };
     enter(title);
     inside.set(title.id, making);
-    return { title: linesOf(said(title, title.text)).flatMap((one) => ("words" in one ? [one.words] : [])).join(" "), ids: rest };
+    return { title: marked(joined(linesOf(said(title, title.text)).flatMap((one) => ("words" in one ? [one] : [])), " ")), ids: rest };
   };
   /** Counts a part as seen, and names what it has that a surface has no place for. */
   const enter = (node: PageComponent) => {
@@ -245,7 +246,7 @@ export function translated({ from, name, nodes, data }: BbPage): Translated {
       case "Text": {
         const words = said(node, node.text);
         const level = boundHeadingLevel(node) as 1 | 2 | 3 | 4 | 5 | undefined;
-        if (level !== undefined) heading(inlineWords(words), level, parent);
+        if (level !== undefined) heading(inline(words), level, parent);
         else {
           const all = linesOf(words);
           if (all.some((one) => one.as === "bullet" && one.under.length > 0)) note(node, HELD);
@@ -287,17 +288,17 @@ export function translated({ from, name, nodes, data }: BbPage): Translated {
         break;
       }
       case "Disclosure": {
-        const summary = inlineWords(text(node, "summary"));
+        const summary = marked(inline(text(node, "summary")));
         const value = { as: "toggle", open: node.open === true, ...(summary !== "" && { summarized: true as const }) } as const;
-        under([node.child], put({ type: "group", text: true, value }, { "": inlineWords(text(node, "title")), ...(summary !== "" && { summary }) }, parent));
+        under([node.child], put({ type: "group", text: true, value }, { "": marked(inline(text(node, "title"))), ...(summary !== "" && { summary }) }, parent));
         break;
       }
       case "Callout": {
         const all = linesOf(said(node, node.text));
         const [first, ...rest] = all;
-        const title = inlineWords(text(node, "title"));
+        const title = marked(inline(text(node, "title")));
         const tone = (["note", "decision", "caution", "good"] as const).find((one) => one === node.tone);
-        put({ type: "text", text: true, value: { as: "callout", ...(tone && { tone }), ...(title !== "" && { titled: true as const }) } }, { "": first?.as === "plain" ? first.words : "", ...(title !== "" && { title }) }, parent);
+        put({ type: "text", text: true, value: { as: "callout", ...(tone && { tone }), ...(title !== "" && { titled: true as const }) } }, { "": first?.as === "plain" ? marked(first) : "", ...(title !== "" && { title }) }, parent);
         const below = first?.as === "plain" ? rest : all;
         if (below.length > 0) note(node, "a note holds one line; the others stand below it");
         lines(below, parent);
@@ -314,29 +315,30 @@ export function translated({ from, name, nodes, data }: BbPage): Translated {
         for (const step of steps) {
           const when = text(step, "when");
           const state = (["done", "now", "next", "later", "blocked"] as const).find((one) => one === prop(step, "state"));
-          row(inlineWords(text(step, "label")), { fields: { ...(when !== "" && { when: { time: when } }), ...(state && { state: { state } }) } }, has("detail") ? { "cell:detail": inlineWords(text(step, "detail")) } : {}, ref);
+          row(marked(inline(text(step, "label"))), { fields: { ...(when !== "" && { when: { time: when } }), ...(state && { state: { state } }) } }, has("detail") ? { "cell:detail": marked(inline(text(step, "detail"))) } : {}, ref);
         }
         break;
       }
       case "Table": {
         const rows = list(node.rows);
-        const cells = [list(node.columns), ...rows.map((one) => list(prop(one, "cells")))].map((all) => all.map((cell) => inlineWords(asText(cell))));
-        table(inlineWords(text(node, "caption")), cells, rows.map(toned), typeof node.highlightColumn === "number" ? node.highlightColumn : undefined, parent);
+        const cells = [list(node.columns), ...rows.map((one) => list(prop(one, "cells")))].map((all) => all.map((cell) => inline(asText(cell))));
+        table(marked(inline(text(node, "caption"))), cells, rows.map(toned), typeof node.highlightColumn === "number" ? node.highlightColumn : undefined, parent);
         break;
       }
       case "Chart": {
         const points = list(node.points);
         const unit = inlineWords(text(node, "unit"));
-        const ref = drawing(inlineWords(text(node, "caption")), { show: node.kind === "line" ? "line" : "bars", fields: [{ id: "number", holds: "number" }], ...(typeof node.max === "number" && { max: node.max }) }, {}, "", parent);
-        for (const point of points) row(inlineWords(text(point, "label")), { fields: { number: { number: Number(prop(point, "value")), unit } }, ...toned(point) }, {}, ref);
+        const ref = drawing(marked(inline(text(node, "caption"))), { show: node.kind === "line" ? "line" : "bars", fields: [{ id: "number", holds: "number" }], ...(typeof node.max === "number" && { max: node.max }) }, {}, "", parent);
+        // A line has the names of its points as letters alone.
+        for (const point of points) row(node.kind === "line" ? inlineWords(text(point, "label")) : marked(inline(text(point, "label"))), { fields: { number: { number: Number(prop(point, "value")), unit } }, ...toned(point) }, {}, ref);
         for (const point of points.filter((one) => text(one, "note") !== "")) {
           note(node, "a remark stands below the chart", text(point, "note"));
-          line(`${inlineWords(text(point, "label"))}: ${inlineWords(text(point, "note"))}`, parent, "caption");
+          line(joined([inline(text(point, "label")), inline(text(point, "note"))], ": "), parent, "caption");
         }
         break;
       }
       case "Flow":
-        put({ type: "diagram", text: true, value: {} }, { "": inlineWords(text(node, "caption")), source: flowSource(node) }, parent);
+        put({ type: "diagram", text: true, value: {} }, { "": marked(inline(text(node, "caption"))), source: flowSource(node) }, parent);
         break;
       case "TextField":
         if (node.variant === "obscured" || node.variant === "number") note(node, `a field for ${node.variant === "number" ? "a number" : "hidden words"} is one for plain words`);
@@ -383,9 +385,9 @@ export function translated({ from, name, nodes, data }: BbPage): Translated {
     if (goal !== undefined) note(node, "its bar is now a goal", `${String(progress)}: ${String(goal.number)}${goal.unit}`);
     else if (progress !== undefined) leave(node, "its bar, as there is no number to fill it by", asText(progress));
     const ref = drawing("", { show: "fills", fields: [{ id: "number", holds: "number" }, { id: "goal", holds: "goal" }] }, {}, "", parent);
-    row(inlineWords(text(node, "label")), { fields: { number, ...(goal && { goal }) }, ...toned(node) }, {}, ref);
-    const detail = inlineWords(text(node, "detail"));
-    if (detail === "") return;
+    row(marked(inline(text(node, "label"))), { fields: { number, ...(goal && { goal }) }, ...toned(node) }, {}, ref);
+    const detail = inline(text(node, "detail"));
+    if (detail.words === "") return;
     note(node, "its small line stands below it");
     line(detail, parent, "caption");
   }
@@ -404,7 +406,7 @@ export function translated({ from, name, nodes, data }: BbPage): Translated {
       else if (!sends.includes(input)) sends.push(input);
     }
     const look = (["primary", "borderless"] as const).find((one) => one === node.variant) ?? "default";
-    put({ type: "button", text: true, value: { action: text(prop(node.action, "event"), "name"), sends, look } }, { "": face?.component === "Text" ? inlineWords(said(face, face.text)) : "" }, parent);
+    put({ type: "button", text: true, value: { action: text(prop(node.action, "event"), "name"), sends, look } }, { "": face?.component === "Text" ? marked(inline(said(face, face.text))) : "" }, parent);
   }
 
   const root = byId.get("root");
