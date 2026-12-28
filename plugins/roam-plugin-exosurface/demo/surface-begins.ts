@@ -60,7 +60,7 @@ return await tools.${TOOLS}__mark({ revision, marks: [{ ref: "tram", keep: "word
       await during("thanks", () => comment({ cause: "thanks", page: "a page", message: "thanks", text: "Then we go at five.", on: { thread: first.thread } }, context), []);
       const row = (...wanted: string[]) => hers.wait(`JSON.stringify(${ROWS}) === ${JSON.stringify(JSON.stringify(wanted))}`);
       const [of, stays] = ["Ann's edit of Museum on Tuesday", "1 comment stays: someone answered it"];
-      await row(`Exo changed 2 blocks and wrote 1 comment for ${of} · ${stays} | Show | Take back`);
+      await row(`Exo marked 2 blocks and wrote 1 comment for ${of} · ${stays} | Show | Take back`);
       await picture("begins-answered");
       await hers.click(`Take back: ${of}`);
       await row(`Exo wrote 1 comment for ${of} · ${stays} | Show`);

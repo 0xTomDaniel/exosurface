@@ -3,7 +3,7 @@
 // says which change the person takes back. Whoever draws the surface hands it each new frame and asks it what stands beside
 // the blocks, as it asks comment-places.ts.
 import type { Ref } from "./blocks.ts";
-import { type Mark, type Marks, marksOf, type RoundBlock, type Standing } from "./exo-marks.ts";
+import { allSaid, type Mark, type Marks, marksOf, type RoundBlock, type Standing } from "./exo-marks.ts";
 import { actSaid, asLeft, commentsSaid, type MadeComment, type Response, staysSaid } from "./responses.ts";
 import type { Beside } from "./surface-drawing.tsx";
 import type { SurfaceBlock } from "./surface-page.ts";
@@ -106,11 +106,10 @@ export class ExoMarks {
   }
   /** A response in words: what Exo did, for which act, and whether a person can take any of it back. */
   said(response: Response): { readonly did: string; readonly act: string; readonly stays: string; readonly canGoBack: boolean } {
-    const { on, gone } = marksOf(response.blocks, asLeft(response, this.#standingIn(response.blocks)));
-    const many = Math.max(1, on.size + gone.length);
+    const marks = marksOf(response.blocks, asLeft(response, this.#standingIn(response.blocks)));
     const { blocks, comments = [] } = response;
     const wrote = commentsSaid(comments);
-    const did = [...(blocks.length > 0 || wrote === "" ? [`changed ${String(many)} ${many === 1 ? "block" : "blocks"}`] : []), ...(wrote === "" ? [] : [wrote])].join(" and ");
+    const did = [...(blocks.length > 0 || wrote === "" ? [allSaid(marks)] : []), ...(wrote === "" ? [] : [wrote])].join(" and ");
     return { did, stays: staysSaid(comments), act: actSaid(response, response.on === null ? "" : this.#words(response.on, "")), canGoBack: this.#refsOf(response).length > 0 || comments.some(({ own, answered }) => !own && !answered) };
   }
   /** Takes back a whole response, or nothing of it. */

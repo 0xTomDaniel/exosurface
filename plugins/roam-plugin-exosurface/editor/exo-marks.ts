@@ -106,6 +106,15 @@ const marksSaid = (before: State, after: State): readonly string[] => {
   ];
 };
 
+/** How many blocks in all, after what was done to them. */
+const blocksSaid = (many: number) => (many === 1 ? "block" : "blocks");
+/** What was done to all that is marked, in one word and a number: "changed" unless it is the priority or the Keep of each and no more. */
+export function allSaid({ on, gone }: Pick<Marks, "on" | "gone">): string {
+  const many = Math.max(1, on.size + gone.length);
+  const isMarked = on.size > 0 && gone.length === 0 && [...on.values()].every(({ what }) => what === "marked");
+  return `${isMarked ? "marked" : "changed"} ${String(many)} ${blocksSaid(many)}`;
+}
+
 const levelOf = ({ type, value }: State): number => (type === "text" && value["as"] === "heading" ? Number(value["level"]) : Infinity);
 /** Drawn by the block they are in: they have no line to carry a mark. */
 const PARTS: readonly string[] = ["item", "option", "tab"];
@@ -188,7 +197,6 @@ export function marksOf(round: readonly RoundBlock[], blocks: readonly Standing[
     const count = (what: Mark["what"]) => [...on.values()].filter((mark) => mark.what === what).length;
     const parts = ([["added", count("added")], ["changed", count("changed")], ["moved", count("moved")], ["marked", count("marked")], ["removed", gone.length]] as const).flatMap(([did, many]) => (many === 0 ? [] : [`${did} ${String(many)}`]));
     const last = parts.pop() ?? "";
-    const all = on.size + gone.length;
     /** The one in the page's own column that a block stands in. */
     const row = (ref: Ref): Ref => {
       const up = outOf(ref);
@@ -203,6 +211,6 @@ export function marksOf(round: readonly RoundBlock[], blocks: readonly Standing[
     const first = places.reduce((one, other) => (orderOf(other) < orderOf(one) ? other : one));
     const named = "before" in first ? first.before : "after" in first ? first.after : first.in;
     const at: Place = named === null ? first : outOf(named) === null && "after" in first ? first : { before: row(named) };
-    return { words: `${parts.length > 0 ? `${parts.join(", ")} and ` : ""}${last} ${all === 1 ? "block" : "blocks"}`, at };
+    return { words: `${parts.length > 0 ? `${parts.join(", ")} and ` : ""}${last} ${blocksSaid(on.size + gone.length)}`, at };
   }
 }

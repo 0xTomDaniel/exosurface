@@ -108,7 +108,7 @@ void it("rule: a line whose priority or Keep alone Exo set is a change of its ow
   const its = response("a", "Ann", "lunch", tagged, kept);
   assert.deepEqual(await rows(NOW, { rounds: [4], blocks: its.blocks }, { kept: ["tram"] }), ["Exo added 1 and marked 1 blocks | Take all back"]);
   assert.deepEqual(await taken("Take all back"), { do: "undo", rounds: [4], refs: ["lunch", "tram"] });
-  assert.deepEqual(await browser.evaluate(`marks.said(${JSON.stringify({ ...its, blocks: [tagged] })})`), { did: "changed 1 block", act: "Ann's comment on Lunch", stays: "", canGoBack: true });
+  assert.deepEqual(await browser.evaluate(`marks.said(${JSON.stringify({ ...its, blocks: [tagged] })})`), { did: "marked 1 block", act: "Ann's comment on Lunch", stays: "", canGoBack: true });
   await browser.evaluate(`(() => { const [frame, ln, t] = ["div", "div", "div"].map((tag) => document.createElement(tag)); frame.append(ln); frame.p = { ln, t }; window.lunch = frame; marks.framed("lunch", frame); })()`);
   assert.equal(await browser.evaluate(`lunch.querySelector(".exo-did").textContent`), "Exo set its priority to high and kept itChange back");
 });
