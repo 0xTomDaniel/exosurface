@@ -627,9 +627,13 @@ export function openLivePage({ box, pressed, diagram, wanted, changed, ask, behi
     if (at && line.contains(at.offsetNode)) getSelection()?.collapse(at.offsetNode, at.offset);
     else getSelection()?.collapse(line, x < best.x ? 0 : line.childNodes.length);
   };
+  const around = scroller ?? document.body;
+  /** The last press began in a line's words: the browser has put the cursor there, wherever the button comes up. */
+  let inWords = false;
+  around.addEventListener("mousedown", ({ target }) => { inWords = target instanceof Element && box.contains(target) && target.closest(".txt") !== null; }, { capture: true, signal: life.signal });
   /** A press on the empty part of the page and around it: below the last line it is there to write on, on a blank surface anywhere. */
-  (scrollerOf(box) ?? document.body).addEventListener("click", (event) => {
-    if (!(event.target instanceof Node) || !mayType || !known) return;
+  around.addEventListener("click", (event) => {
+    if (!(event.target instanceof Node) || !mayType || !known || inWords) return;
     const last = box.lastElementChild;
     const below = event.target.contains(box) && !(last && event.clientY < last.getBoundingClientRect().bottom);
     // The title too (title.tsx), but where it is a field itself.

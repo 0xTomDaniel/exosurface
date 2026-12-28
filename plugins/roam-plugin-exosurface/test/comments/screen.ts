@@ -105,24 +105,34 @@ export async function screenOf(server: TestServer, who: Person, session: Session
     await browser.call("Input.dispatchKeyEvent", { type: "keyDown", key, code: key, windowsVirtualKeyCode: code, modifiers, ...(text === undefined ? {} : { text }) });
     await browser.call("Input.dispatchKeyEvent", { type: "keyUp", key, code: key, windowsVirtualKeyCode: code, modifiers });
   };
-  /** Presses the middle of what `find` finds, as a mouse does, out from under the bar at the top or the foot. */
-  const mouse = async (find: string, clicks: readonly number[] = [1]) => {
+  /** The middle of what `find` finds, out from under the bar at the top or the foot. */
+  const middleOf = async (find: string) => {
     await wait(find);
-    const at = await browser.evaluate<{ x: number; y: number }>(`(() => { const one = ${find}; const middle = () => { const q = one.getBoundingClientRect(); return { x: q.left + q.width / 2, y: q.top + q.height / 2 }; }; one.scrollIntoView({ block: "nearest" }); const { x, y } = middle(); if (!one.contains(document.elementFromPoint(x, y))) one.scrollIntoView({ block: "center" }); return middle(); })()`);
+    return browser.evaluate<{ x: number; y: number }>(`(() => { const one = ${find}; const middle = () => { const q = one.getBoundingClientRect(); return { x: q.left + q.width / 2, y: q.top + q.height / 2 }; }; one.scrollIntoView({ block: "nearest" }); const { x, y } = middle(); if (!one.contains(document.elementFromPoint(x, y))) one.scrollIntoView({ block: "center" }); return middle(); })()`);
+  };
+  /** Presses the middle of what `find` finds, as a mouse does. `up`: where the button comes up, when it is not there. */
+  const mouse = async (find: string, clicks: readonly number[] = [1], up?: () => Promise<{ x: number; y: number }>) => {
+    const at = await middleOf(find);
     await browser.call("Input.dispatchMouseEvent", { type: "mouseMoved", ...at, button: "none", clickCount: 0 });
-    for (const clickCount of clicks)
-      for (const type of ["mousePressed", "mouseReleased"]) await browser.call("Input.dispatchMouseEvent", { type, ...at, button: "left", clickCount });
+    for (const clickCount of clicks) {
+      await browser.call("Input.dispatchMouseEvent", { type: "mousePressed", ...at, button: "left", clickCount });
+      await browser.call("Input.dispatchMouseEvent", { type: "mouseReleased", ...(await up?.() ?? at), button: "left", clickCount });
+    }
   };
   const BOX = `document.querySelector(".thread textarea")`;
   return {
     browser, wait,
     /** Presses the button of that name. */
     click: (label: string) => mouse(button(label)),
-    /** Presses a line once it can be typed in, and is in it. */
-    clickLine: async (ref: string) => {
-      const line = `document.querySelector('.b[data-id="${ref}"] .txt')`;
+    /** Presses a line once it can be typed in, and is in it. `over`: the line under the mouse when the button comes up, as the comment that opens under it has pushed the page. */
+    clickLine: async (ref: string, over?: string) => {
+      const lineOf = (one: string) => `document.querySelector('.b[data-id="${one}"] .txt')`;
+      const line = lineOf(ref);
       await wait(`${line}?.contentEditable === "plaintext-only"`);
-      await mouse(line);
+      await mouse(line, [1], over === undefined ? undefined : async () => {
+        await wait(`${BOX} && document.querySelector('.b[data-id="${over}"] .tail button')`);
+        return middleOf(lineOf(over));
+      });
       await wait(`document.activeElement === ${line}`);
     },
     /** Presses the button that the block `ref` is; its drawing may be in shadow roots. `clicks`: which one each click is of a quick row, as the browser counts them in one place. */
