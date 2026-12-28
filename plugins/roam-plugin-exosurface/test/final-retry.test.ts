@@ -7,6 +7,7 @@ import { globSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { after, before, it } from "node:test";
+import { setTimeout as sleep } from "node:timers/promises";
 import { BACKGROUND_CONTEXT as context, type SessionId } from "@earendil-works/pi-roam/v1";
 import { SessionControl } from "@earendil-works/pi-roam/v1/sessions";
 import { type PagePerson, type TestServer, thingsStore } from "@earendil-works/pi-roam/v1/testing";
@@ -21,6 +22,7 @@ import { StoreObject } from "../surface-store.ts";
 import { killWorker } from "./kill-worker.ts";
 import { storedAct } from "./stored.ts";
 import { clientOf, exoOf, personAt, startServer } from "./support.ts";
+import { copyStoppingBefore } from "./support/roam-window.ts";
 
 const skip = process.env["CHROMIUM_BIN"] ? false : "no headless Chromium here (CHROMIUM_BIN)";
 
@@ -88,14 +90,13 @@ const corrects = (got: Promise<unknown>) => limited("Exo to get its correction",
 const undelivered = (on: TestServer, session: SessionId) =>
   on.host.root(async (ctx) => (await (await ctx.get(StoreObject, {})).undelivered.ofSession.page({ session }, 10, ctx)).items, context);
 
-/** How long the session's worker took to settle its last ending, in ms, as Pi Roam's own record of the task has it. */
-function endingTook(dataDir: string, session: string): number {
+/** The session's worker's last ending, as Pi Roam's own record of the task has it. */
+function lastEnding(dataDir: string, session: string): { readonly startedAt: number; readonly endedAt: number; readonly state: { readonly status: string } } {
   const [file = ""] = globSync(`**/workers/${session}/store.sqlite`, { cwd: dirname(dataDir) });
   const database = new DatabaseSync(join(dirname(dataDir), file), { readOnly: true });
   try {
     const last = `SELECT record FROM "pi.harness.durable:tasks" WHERE kind = 'exosurface.surfaces.ending' ORDER BY id DESC LIMIT 1`;
-    const { startedAt, endedAt } = JSON.parse(String(database.prepare(last).get()?.["record"])) as { startedAt: number; endedAt: number };
-    return endedAt - startedAt;
+    return JSON.parse(String(database.prepare(last).get()?.["record"])) as ReturnType<typeof lastEnding>;
   } finally {
     database.close();
   }
@@ -301,31 +302,39 @@ void it("keeps a subagent from changing the surface, which it can read, and lets
   assert.match(answer, /refused\W+\w/, "it could not call change");
 });
 
+/** In acts.ts: the server has got the words a turn ended with, and saves them next. */
+const KEEPS_WORDS = "const told = await ofTurn((tx, { dispatches, turns }) => turns.ended(";
+
 void it("keeps the words and gives the correction once the server is back, when it goes away as a turn ends", async () => {
-  const pressed = Promise.withResolvers<undefined>();
-  const leaving = Promise.withResolvers<undefined>();
-  const corrected = Promise.withResolvers<undefined>();
-  const answer = "Six of them come to 42 in all.";
-  const estimate = await estimateWith(async (request) => {
-    const last = request.messages.at(-1);
-    if (last && PRESS.test(wordsOf(last))) {
-      pressed.resolve(undefined);
-      await leaving.promise;
-    }
-    return outside(answer, () => {
+  const copy = await copyStoppingBefore("acts.ts", KEEPS_WORDS);
+  try {
+    await server.close(context);
+    server = await startServer({ folder: copy.dir });
+    ann = await personAt(server, "Ann");
+    const corrected = Promise.withResolvers<undefined>();
+    const answer = "Six of them come to 42 in all.";
+    const estimate = await estimateWith(outside(answer, () => {
       corrected.resolve(undefined);
       return { say: "" };
-    })(request);
-  });
-  await estimate.press();
-  await pressed.promise;
-  const back = server.restart(context);
-  leaving.resolve(undefined); // The worker gets Exo's words once its server has begun to close.
-  server = await back;
-  await corrects(corrected.promise);
-  assert.ok(endingTook(server.dataDir, estimate.session) >= 1_000, "the server was away: the words waited to be sent again");
-  assert.equal(estimate.corrections().length, 1, "one correction");
-  assert.deepEqual((await estimate.kept()).map(({ text }) => text), [answer]);
+    }));
+    await estimate.press();
+    await limited("the server to get Exo's words", () => copy.stopped(), undefined, 30_000);
+    // It goes with the words in its hands and no answer given: had it answered, its close could break the correction's own request.
+    const { dataDir } = server;
+    const back = server.restart(context);
+    // Pi Roam's close waits for the save, so that goes on once the worker, left without an answer, is to ask again; or has ended before it noted that.
+    const isBack = () => Promise.race([back.then(() => true), sleep(20, false)]);
+    while (lastEnding(dataDir, estimate.session).state.status !== "sleeping" && !(await isBack()));
+    copy.goOn();
+    server = await back;
+    await corrects(corrected.promise);
+    const { startedAt, endedAt } = lastEnding(dataDir, estimate.session);
+    assert.ok(endedAt - startedAt >= 1_000, "the server was away: the words waited to be sent again");
+    assert.equal(estimate.corrections().length, 1, "one correction");
+    assert.deepEqual((await estimate.kept()).map(({ text }) => text), [answer]);
+  } finally {
+    await copy.remove();
+  }
 });
 
 void it("corrects an answer outside the surface once, and the open page shows only the answer on it", { skip }, async () => {
