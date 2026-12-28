@@ -60,17 +60,34 @@ const pressBelow = async ({ browser }: Hands) => {
   await browser.wait(`document.activeElement.matches(".b .txt") && document.activeElement.textContent === ""`);
 };
 const offersOf = ({ browser }: Hands) => browser.evaluate<readonly string[]>(`[...document.querySelectorAll('.refused[role="group"] .said')].map((said) => said.textContent)`);
+const offersAre = (one: Hands, words: string) => until("theirs are offered", async () => same(await offersOf(one), [words]), async () => JSON.stringify(await offersOf(one)));
+/** Also after they open the surface again. */
 const isOffered = async (one: Hands, words: string) => {
-  await until("theirs are offered", async () => same(await offersOf(one), [words]), async () => JSON.stringify(await offersOf(one)));
+  await offersAre(one, words);
   await one.browser.reload();
-  await until("and after they open the surface again", async () => same(await offersOf(one), [words]), async () => JSON.stringify(await offersOf(one)));
+  await offersAre(one, words);
+};
+const dismissed = async (one: Hands) => {
+  await one.browser.evaluate(`document.querySelector('.refused[role="group"] button:last-of-type').click()`);
+  await until("nothing is offered any more", async () => same(await offersOf(one), []));
 };
 /** Nor after they open the surface again: once a line can be typed in, the page has all that the one before left. */
 const isOfferedNothing = async (one: Hands, ref: string) => {
   assert.deepEqual(await offersOf(one), []);
   await one.browser.reload();
-  await one.browser.wait(`document.querySelector('.b[data-id="${ref}"] .txt')?.contentEditable === "plaintext-only"`);
+  await canTypeIn(one, ref);
   assert.deepEqual(await offersOf(one), []);
+};
+/** Types `letters` in the one line of a blank surface, while new page code is drawn. */
+const typesOnBlank = async (one: Hands, letters: string, server: NonNullable<typeof surface>["page"]["server"]) => {
+  // On a new surface it is with Exo first.
+  await one.press("Escape");
+  await one.browser.wait(`document.activeElement.matches(".b .txt")`);
+  await one.browser.evaluate(HOLDS);
+  const made = await plugins.edit("page");
+  await server.apply(context);
+  await isDrawn(one, made);
+  await one.typeEach(letters);
 };
 /** Types what is in `letters`, with each key that is no letter, and a shortcut, among them. */
 const typesAmongKeys = async (one: Hands, letters: string) => {
@@ -186,85 +203,115 @@ void it("letters typed while the page is away in a line that is not begun yet, b
   assert.deepEqual(surface.errors(), []);
 });
 
-void it("on a blank surface, letters typed while the page is away make the first line, or are offered to one who may write no more", { skip }, async () => {
+void it("on a blank surface, letters typed while the page is away make the first line", { skip }, async () => {
   assert.ok(surface);
   const blank = await openSurface([], undefined, surface.page.server);
   try {
-    const bob = await blank.another("Bob");
-    const people = [[blank, "abc"], [bob, "def"]] as const;
-    for (const [one] of people) {
-      // On a new surface it is with Exo first.
-      await one.press("Escape");
-      await one.browser.wait(`document.activeElement.matches(".b .txt")`);
-      await one.browser.evaluate(HOLDS);
-    }
-    const made = await plugins.edit("page");
-    await surface.page.server.apply(context);
-    for (const [one, letters] of people) {
-      await isDrawn(one, made);
-      await one.typeEach(letters);
-    }
-    await blank.role(bob, "viewer");
-    for (const [one] of people) await one.browser.evaluate("window.letGo()");
-    await until("hers make a line", async () => same(await saved(blank), ["abc"]), async () => JSON.stringify(await saved(blank)));
+    await typesOnBlank(blank, "abc", surface.page.server);
+    await blank.browser.evaluate("window.letGo()");
+    await until("they make a line", async () => same(await saved(blank), ["abc"]), async () => JSON.stringify(await saved(blank)));
     assert.match(await blank.caret(), /: abc\|$/);
-    await isOffered(bob, "def");
-    assert.deepEqual(await saved(blank), ["abc"]);
     assert.deepEqual(blank.errors(), []);
   } finally {
     await blank.close();
   }
 });
 
-void it("letters typed while the page is away in a line that Enter made, which no server knows yet, go into that line", { skip }, async () => {
-  assert.ok(surface && others);
-  const { cat } = others;
-  const before = await below(surface);
-  await cat.putCaret("b3");
-  await cat.browser.evaluate(HOLDS);
-  const made = await plugins.edit("page");
-  // From here on nothing she does goes out: the act waits for the letter before it.
-  await cat.browser.evaluate("window.waits = true");
-  await cat.typeEach("!");
-  await cat.press("Enter");
-  await surface.page.server.apply(context);
-  await isDrawn(cat, made);
-  await cat.typeEach("abc");
-  await cat.browser.evaluate("window.letGo()");
-  await areSaved(surface, [...before.slice(0, -1), `${before.at(-1) ?? ""}!`, "abc"]);
-  assert.match(await cat.caret(), /: abc\|$/);
-  await isOfferedNothing(cat, "b3");
-  const { blocks } = await surface.exo.read();
-  assert.ok((await surface.exo.act({ do: "remove", ref: blocks.at(-1)?.ref ?? "" }, { do: "text", ref: "b3", old: "!", new: "" })).ok);
-  assert.deepEqual(surface.errors(), []);
+void it("on a blank surface, letters typed while the page is away are offered to one who may write no more", { skip }, async () => {
+  assert.ok(surface);
+  const blank = await openSurface([], undefined, surface.page.server);
+  try {
+    const bob = await blank.another("Bob");
+    await typesOnBlank(bob, "def", surface.page.server);
+    await blank.role(bob, "viewer");
+    await bob.browser.evaluate("window.letGo()");
+    await isOffered(bob, "def");
+    assert.deepEqual(await saved(blank), []);
+    assert.deepEqual(blank.errors(), []);
+  } finally {
+    await blank.close();
+  }
 });
 
-void it("letters typed while the page is away in a line that Enter made go into that line, also when the person goes to another line and the page is drawn anew once more before a server knows it", { skip }, async () => {
+/** Presses Enter inside a line of theirs, and types in the line it made while new page code is drawn. No server hears of the Enter before `window.letGo()`. */
+const typesBehindEnter = async (on: NonNullable<typeof surface>, one: Hands, ref: string) => {
+  assert.ok((await on.exo.act(line(ref, "tram home"))).ok);
+  await canTypeIn(one, ref);
+  await one.putCaret(ref, 4);
+  await one.browser.evaluate(HOLDS);
+  const made = await plugins.edit("page");
+  await one.browser.evaluate("window.actsWait = true");
+  await one.press("Enter");
+  await on.page.server.apply(context);
+  await isDrawn(one, made);
+  await one.typeEach("abc");
+};
+const canTypeIn = ({ browser }: Hands, ref: string) => browser.wait(`document.querySelector('.b[data-id="${ref}"] .txt')?.contentEditable === "plaintext-only"`);
+/** Makes an empty line below b2, by an act of theirs. */
+const actsElsewhere = async (one: Hands) => {
+  await canTypeIn(one, "b2");
+  await one.putCaret("b2");
+  await one.press("Enter");
+};
+/** Takes away what a test added below the lines all tests share. */
+const asBefore = async (on: NonNullable<typeof surface>) => {
+  const added = (await on.exo.read()).blocks.filter(({ ref }) => !/^[ab]\d+$/.test(ref)).map(({ ref }) => ({ do: "remove" as const, ref }));
+  assert.ok((await on.exo.act(...added)).ok);
+  assert.deepEqual(on.errors(), []);
+};
+
+void it("letters typed while the page is away behind an Enter that no server knows yet are offered once and go in no line, and the Enter and a later act are saved", { skip }, async () => {
+  assert.ok(surface && others);
+  const { cat } = others;
+  const [first = "", second = "", third = ""] = await below(surface);
+  await typesBehindEnter(surface, cat, "c1");
+  await cat.browser.evaluate("window.letGoButActs()");
+  await offersAre(cat, "abc");
+  assert.deepEqual(await below(surface), [first, second, third, "tram home"], "her Enter has not gone yet");
+  await cat.browser.evaluate("window.letGo()");
+  await areSaved(surface, [first, second, third, "tram", " home"]);
+  await actsElsewhere(cat);
+  await areSaved(surface, [first, second, "", third, "tram", " home"]);
+  await isOffered(cat, "abc");
+  await areSaved(surface, [first, second, "", third, "tram", " home"]);
+  await dismissed(cat);
+  await asBefore(surface);
+});
+
+void it("they are offered once also when the Enter is refused, as another removed its line, and a later act is saved", { skip }, async () => {
+  assert.ok(surface && others);
+  const { cat } = others;
+  const [first = "", second = "", third = ""] = await below(surface);
+  await typesBehindEnter(surface, cat, "c2");
+  assert.ok((await surface.exo.act({ do: "remove", ref: "c2" })).ok);
+  await cat.browser.evaluate("window.letGo()");
+  await offersAre(cat, "abc");
+  await actsElsewhere(cat);
+  await areSaved(surface, [first, second, "", third]);
+  await isOffered(cat, "abc");
+  await areSaved(surface, [first, second, "", third]);
+  await dismissed(cat);
+  await asBefore(surface);
+});
+
+void it("they are offered once also when the person goes to another line and the page is drawn anew once more before a server knows the Enter", { skip }, async () => {
   assert.ok(surface && others);
   const { cat } = others;
   const before = await below(surface);
-  await cat.putCaret("b3");
-  await cat.browser.evaluate(HOLDS);
-  const first = await plugins.edit("page");
-  await cat.browser.evaluate("window.actsWait = true");
-  await cat.press("Enter");
-  await surface.page.server.apply(context);
-  await isDrawn(cat, first);
-  await cat.typeEach("abc");
+  await typesBehindEnter(surface, cat, "c3");
   await cat.browser.evaluate("window.letGoButActs()");
-  await cat.browser.wait(`document.querySelector('.b[data-id="b2"] .txt')?.contentEditable === "plaintext-only"`);
+  await canTypeIn(cat, "b2");
   await cat.putCaret("b2");
-  const second = await plugins.edit("page");
+  const made = await plugins.edit("page");
   await surface.page.server.apply(context);
-  await isDrawn(cat, second);
-  assert.deepEqual(await below(surface), before, "her act has not gone yet");
+  await isDrawn(cat, made);
+  assert.deepEqual(await below(surface), [...before, "tram home"], "her Enter has not gone yet");
   await cat.browser.evaluate("window.letGo()");
-  await areSaved(surface, [...before, "abc"]);
-  await isOfferedNothing(cat, "b2");
-  await areSaved(surface, [...before, "abc"]);
-  const { blocks } = await surface.exo.read();
-  assert.ok((await surface.exo.act({ do: "remove", ref: blocks.at(-1)?.ref ?? "" })).ok);
-  assert.deepEqual(surface.errors(), []);
+  await areSaved(surface, [...before, "tram", " home"]);
+  await isOffered(cat, "abc");
+  await areSaved(surface, [...before, "tram", " home"]);
+  await dismissed(cat);
+  await asBefore(surface);
 });
 
 void it("letters typed while the page is away go to their own line or are offered: when it was removed, when the person may write no more, and when they went elsewhere meanwhile", { skip }, async () => {

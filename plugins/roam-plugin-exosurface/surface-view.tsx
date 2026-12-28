@@ -264,11 +264,6 @@ function Page({ session, place, title, document, acts, exo }: { readonly session
     if (saved) page?.acted({ id, saved, refs: edit.do === "undo" ? edit.refs : [edit.ref] });
     return saved ?? Promise.resolve();
   });
-  const leftFor = useLatest((...left: Parameters<Letters["leftFor"]>) => {
-    letters.current?.leftFor(...left);
-    // The act was decided before this page: nothing more is told of it.
-    if (delivery?.waiting().length === 0) letters.current?.landed();
-  });
   const notRead = useLatest((what: NotRead) => { setSaid(t(what)); });
   const ask = useLatest(async (since: number) => {
     try {
@@ -296,7 +291,6 @@ function Page({ session, place, title, document, acts, exo }: { readonly session
         typedEarly: (ref, until, steps) => { letters.current?.typedEarly(ref, until, steps); },
         movedIn: (ref, use) => { if (letters.current) letters.current.movedIn(ref, use); else use(); },
         neverIn: (ref, why) => { letters.current?.neverIn(ref, why); },
-        leftFor: (...left) => { leftFor.current(...left); },
         diagram: (id, to) => {
           setDiagrams((was) => new Map(to === null ? [...was].filter(([one]) => one !== id) : [...was, [id, to]]));
         },
@@ -312,7 +306,7 @@ function Page({ session, place, title, document, acts, exo }: { readonly session
       looking.current = null;
       opened?.close();
     };
-  }, [box, press, look, ask, act, leftFor, notRead, comments, marks, exoCursor]);
+  }, [box, press, look, ask, act, notRead, comments, marks, exoCursor]);
   useEffect(() => {
     queueMicrotask(() => { page?.renewed(); });
   }, [page, place.page]);

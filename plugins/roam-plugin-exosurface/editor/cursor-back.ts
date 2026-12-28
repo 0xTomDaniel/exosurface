@@ -11,7 +11,7 @@ const FRESH_MS = 2_000;
 /** The field goes then in any case: the next page may never come. */
 const LONGEST_MS = 10_000;
 /** Where the cursor was, by surface, in a text that held `words`, and what was `typed` there since. In the tab's memory alone, which new page code finds as it was. */
-const LeftSlot = plugin("exosurface.surfaces").pageSlot<{ readonly place: Pick<CursorPlace, keyof CursorPlace> & Pick<LeftCursor, "line">; readonly words: string; readonly until: number; readonly typed: string } | undefined>("left-cursor", { initial: undefined });
+const LeftSlot = plugin("exosurface.surfaces").pageSlot<{ readonly place: Pick<LeftCursor, keyof CursorPlace | "isNew">; readonly words: string; readonly until: number; readonly typed: string } | undefined>("left-cursor", { initial: undefined });
 
 export function useCursorBack(page: LivePage | undefined, session: SessionId): void {
   const slot = slotOf(useHost(), LeftSlot, session);
@@ -28,7 +28,7 @@ export function useCursorBack(page: LivePage | undefined, session: SessionId): v
         // After the page put the cursor in its line: a phone's keyboard closes when nothing has the focus.
         queueMicrotask(() => { field?.remove(); });
       };
-      return { ...left.place, words: left.words, typed: left.typed, stays: isThere, until: left.until - FRESH_MS + LONGEST_MS, taken };
+      return { ...left.place, words: left.words, typed: left.typed, stays: isThere, taken };
     };
     if (slot.read()) queueMicrotask(() => { page.putBack(now); });
     // While the old page is still there: its lines go right after this.

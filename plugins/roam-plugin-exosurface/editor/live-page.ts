@@ -77,8 +77,6 @@ export interface LivePageOptions {
   readonly movedIn: (ref: Ref, use: () => void) => void;
   /** That text will not open: the line was removed, or the server refused it. What was typed early is given back to the person. */
   readonly neverIn: (ref: Ref, why: "gone" | "refused" | "mayNotWrite") => void;
-  /** Leaves what was typed in a line that the act `until` makes with the device: it goes in once the line is there, or back to the person. */
-  readonly leftFor: (ref: Ref, until: string, steps: readonly Step[]) => void;
   /** A ref never used. */
   readonly newRef: () => Ref;
   /** Arrow up in the first line's first row: puts the cursor before that letter of what stands above the lines; false: it takes none. */
@@ -92,14 +90,12 @@ export interface CursorPlace {
 }
 /** Where the cursor of the page before this one was, in a text that held `words`, and what was `typed` there since that page went. */
 export interface LeftCursor extends CursorPlace {
-  /** The line was in no document yet: nothing had begun it ("new"), or this act on its way makes it. */
-  readonly line?: "new" | { readonly madeBy: string } | undefined;
+  /** Nothing had begun the line yet. */
+  readonly isNew: boolean;
   readonly words: string;
   readonly typed: string;
   /** The person did not go elsewhere. */
   readonly stays: boolean;
-  /** Up to when an act on its way is waited for. */
-  readonly until: number;
   /** All of it is in this page, or with the person. Until then it stays where it was left. */
   readonly taken: () => void;
 }
@@ -128,7 +124,7 @@ export interface LivePage {
   /** The page has the surface under a new id: what it did under the last is that one's, and comes back as saved. */
   renewed(): void;
   /** Where the person's cursor is; undefined when it is in no text. */
-  cursor(): (CursorPlace & Pick<LeftCursor, "line">) | undefined;
+  cursor(): (CursorPlace & Pick<LeftCursor, "isNew">) | undefined;
   /** Puts the cursor before letter `at` of the first line that takes it; false: none does. */
   toFirst(at: number): boolean;
   /** Asks for what the page before left as soon as this one can tell what may be typed in: its letters go in their line, or back to the person, and the cursor where it was if it `stays`. */
@@ -148,7 +144,7 @@ const LONGEST_WAIT_MS = 30_000;
 const NO_LINE = "button, a, input, textarea, select, label, [role=button], .viz, .marks, .thread";
 /** What an open text says and what the server tells of the change come one after the other, by no more than this. */
 const TOGETHER_MS = 50;
-/** Before what the page before left is tried again. */
+/** Before a line the person was about to begin is tried again. */
 const AGAIN_MS = 50;
 /** Whether a person types there, in a shadow root too. */
 const isField = (one: Element | null): boolean =>
@@ -167,7 +163,7 @@ export const isInEdgeRow = (line: HTMLElement, range: Range, edge: "first" | "la
   return !row || (edge === "first" ? row.top - all.top : all.bottom - row.bottom) < row.height * 0.8;
 };
 
-export function openLivePage({ box, pressed, diagram, wanted, changed, ask, me, behind, act, notRead, typedEarly, movedIn, neverIn, leftFor, newRef, above, comments, marks, inked = () => undefined }: LivePageOptions): LivePage {
+export function openLivePage({ box, pressed, diagram, wanted, changed, ask, me, behind, act, notRead, typedEarly, movedIn, neverIn, newRef, above, comments, marks, inked = () => undefined }: LivePageOptions): LivePage {
   const copy = new SurfaceCopy();
   const texts = new Map<string, NamedText>();
   const typings = new Map<string, Typing>();
@@ -287,12 +283,8 @@ export function openLivePage({ box, pressed, diagram, wanted, changed, ask, me, 
     back = undefined;
     const left = from();
     if (left === undefined) return;
-    const { ref, slot, at, words: before, typed, stays } = left;
-    const isNew = left.line === "new";
-    const isThere = isNew || copy.block(ref)?.slots.includes(slot) === true;
-    const madeBy = !mayType || isThere || typeof left.line !== "object" ? undefined : left.line.madeBy;
-    // Its field takes letters for as long as the person stays in it.
-    if (mayType && (isNew ? !begin(left) : madeBy !== undefined && stays && Date.now() < left.until)) {
+    const { ref, slot, at, words: before, typed, stays, isNew } = left;
+    if (mayType && isNew && !begin(left)) {
       back = from;
       clearTimeout(nextBack);
       nextBack = setTimeout(comeBack, AGAIN_MS);
@@ -300,10 +292,6 @@ export function openLivePage({ box, pressed, diagram, wanted, changed, ask, me, 
     }
     left.taken();
     if (mayType && isNew) return;
-    if (madeBy !== undefined) {
-      if (typed !== "") new EarlyLine(before, (steps) => { leftFor(ref, madeBy, steps); }).edit(at, at, typed);
-      return;
-    }
     if (slot !== "") {
       if (stays) backIn = left;
       return;
@@ -314,6 +302,8 @@ export function openLivePage({ box, pressed, diagram, wanted, changed, ask, me, 
       if (isNew) line.edit(0, 0, wholeOf(left));
       else line.edit(at, at, typed);
     };
+    // Nor is a line there that an act still on its way makes: nothing waits for it.
+    const isThere = isNew || copy.block(ref)?.slots.includes("") === true;
     if (!mayType || !isThere) {
       if (typed !== "") put();
       neverIn(ref, isThere ? "mayNotWrite" : "gone");
@@ -333,8 +323,6 @@ export function openLivePage({ box, pressed, diagram, wanted, changed, ask, me, 
     if (stays) putCaret(ref, at + typed.length);
   };
   const wholeOf = ({ at, words: before, typed }: LeftCursor) => before.slice(0, at) + typed + before.slice(at);
-  // The person goes to a line: before that is the place a next page is left.
-  box.addEventListener("focusin", comeBack, { signal: life.signal });
   /** Begins the line that the person was about to write, with what they typed. False: nothing can be sent yet. */
   const begin = (left: LeftCursor): boolean => {
     const { at, typed, stays } = left, all = wholeOf(left);
@@ -1199,9 +1187,9 @@ export function openLivePage({ box, pressed, diagram, wanted, changed, ask, me, 
       const on = document.activeElement;
       const ref = lineIn();
       if (ref === undefined || !box.contains(on)) return undefined;
-      if (on instanceof HTMLTextAreaElement) return on === fields.get(ref) ? { ref, slot: "value", at: on.selectionStart } : undefined;
-      const selected = getSelection(), madeBy = waitsFor.get(ref);
-      return on instanceof HTMLElement && on.matches(".txt") && selected?.rangeCount ? { ref, slot: on.dataset["slot"] ?? "", at: startIn(on, selected.getRangeAt(0)), line: ref === draft ? "new" : madeBy === undefined || copy.block(ref) ? undefined : { madeBy } } : undefined;
+      if (on instanceof HTMLTextAreaElement) return on === fields.get(ref) ? { ref, slot: "value", at: on.selectionStart, isNew: false } : undefined;
+      const selected = getSelection();
+      return on instanceof HTMLElement && on.matches(".txt") && selected?.rangeCount ? { ref, slot: on.dataset["slot"] ?? "", at: startIn(on, selected.getRangeAt(0)), isNew: ref === draft } : undefined;
     },
     toFirst(at) {
       const first = [...shown.map(({ ref }) => ref), ...(draft === undefined ? [] : [draft])].find(takesCursor);
