@@ -67,10 +67,8 @@ async function kill(when: "starting" | "running" = "running"): Promise<number> {
     pid = now?.status === when ? now.pid : 0;
     return pid !== 0;
   });
-  if (when === "starting") {
-    process.kill(pid, "SIGSTOP"); // So it gets no further, and is there for longer than a look.
-    await sleep(400);
-  }
+  process.kill(pid, "SIGSTOP"); // So it gets no further, and is there for longer than a look: the death of one that lives shorter may not be counted (#564).
+  await sleep(400);
   process.kill(pid, "SIGKILL");
   await eventually("its end", async () => { const now = await worker(); return now === undefined || !("pid" in now) || now.pid !== pid; });
   return pid;
@@ -102,7 +100,8 @@ async function isAway(): Promise<void> {
 /** Kills it at the start that stops the turn too. Its rest, 8 s by now, ends only once the plugin `isOver` with it: until then it is held, and would start. */
 async function killForGood(isOver: () => boolean, when?: "starting"): Promise<void> {
   await killAtEveryStart(3, when);
-  await kill(when);
+  // As it starts, so its stop never gets through.
+  await kill("starting");
   await eventually("the session let go", isOver);
   await endRest();
   await isAway();
@@ -278,9 +277,11 @@ void it("answers Try again after it let go, once, also when the old turn was tak
   // Whatever holds the session's worker has Pi Roam go on with the old turn, as someone who opens its chat does.
   await server.host.root(async (ctx) => {
     const control = await ctx.get(SessionControl, { session });
-    await eventually("the old turn's end", async () => (await control.answer({}, ctx)).state === "idle");
+    const state = async () => (await control.answer({}, ctx)).state;
+    assert.equal(await state(), "working", "no start stopped the old turn");
+    await eventually("the old turn's next request", () => requests().length > 1);
+    await eventually("the old turn's end", async () => (await state()) === "idle");
   }, context);
-  assert.ok(requests().length > 1, "the old turn went on");
   assert.equal(await budget(), "Budget: 900", "and changed nothing");
   await press("two");
   await eventually("the answer", async () => (await budget()) !== "Budget: 900");
