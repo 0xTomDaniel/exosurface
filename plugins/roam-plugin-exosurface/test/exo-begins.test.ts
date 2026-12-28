@@ -135,7 +135,7 @@ void it("acceptance-keep-exo, -keep-exo-lift: Exo keeps a block's words, and one
   assert.deepEqual(await kept(), [["museum", null], ["tram", null], ["lunch", "words by person"]]);
 });
 
-void it("Exo sets and takes away a priority and nothing moves; read tells it, and a section with one goes back unchanged as nothing", async () => {
+void it("Exo sets and takes away a priority and nothing moves; read tells it, of now and not of an old version, and a section with one goes back unchanged as nothing", async () => {
   const surface = await turns.surface("Eve", line("museum", "Museum"), line("tram", "Tram"), line("lunch", "Lunch"));
   const { page, ask } = surface;
   const priorities = async () => (await page.read()).blocks.map(({ ref, priority }) => [ref, priority]);
@@ -151,4 +151,10 @@ void it("Exo sets and takes away a priority and nothing moves; read tells it, an
   const before = await page.read();
   assert.deepEqual(await ask("the same", writes(parts)), [{ revision: before.revision }]);
   assert.deepEqual(await page.read(), before);
+
+  const drawn = await page.finish("drawn");
+  assert.ok(drawn.ok && drawn.version !== null);
+  // A version has no `asRead`, which each part of a read of now has.
+  const [old] = await ask("as it was", `return { parts: [{ asRead: "", ...await tools.${TOOLS}__read(${JSON.stringify({ version: drawn.version })}) }] };`);
+  assert.deepEqual(old?.parts?.flatMap(({ section }) => section.blocks.map((block) => [block.ref, "priority" in block])), [["museum", false], ["tram", false], ["lunch", false]]);
 });

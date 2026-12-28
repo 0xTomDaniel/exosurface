@@ -30,18 +30,19 @@ export const LETTERS = 18_000;
 const after = opt(str());
 /** What each part says of the whole: where it goes on, null at its end, and whether the surface changed since the first part, whose `revision` each part has. */
 const on = { next: nullable(str()), changed: opt(lit(true)) };
-/** Which section Exo reads: the one the block `ref` is in, a heading's own, or the one `from` is in, from there on; none for the index and what stands before the first heading. */
-export const Look = obj({ ref: opt(str()), from: opt(str()), after });
-/** One part of a section as Exo reads it, in reading order (`BlockRead` of live-sections.ts says what a piece of a block is), and without a `ref` or `from` of the index of all sections. */
+/** Which section Exo reads: the one the block `ref` is in, a heading's own, or the one `from` is in, from there on; none for the index and what stands before the first heading. With `version` it is read in that version, and with neither all of it. */
+export const Look = obj({ ref: opt(str()), from: opt(str()), version: opt(str()), after });
+/** One part of a section as Exo reads it, in reading order (`BlockRead` of live-sections.ts says what a piece of a block is), and without a `ref` or `from` of the index of all sections, or of all blocks of a `version`. */
 export const Reading = obj({
   revision,
+  version: opt(str()),
   section: obj({
     ref: nullable(str()), path, keep: arr(obj({ ref: str(), keep: oneOf("words", "value"), by: oneOf("person", "exo"), group: opt(str()), open: opt(oneOf("always", "untyped")) })),
     blocks: arr(obj({ ref: str(), type: str(), value: opt(map(anyJson)), valueText: opt(str()), parent: nullable(str()), priority: opt(Priority), words: map(str()), cut: opt(obj({ from: int(), to: int(), of: int() })) })),
   }),
   index: opt(arr(obj({ ref: nullable(str()), path, level: int() }))),
-  /** For `write` alone: what this part says of itself when it comes back. */
-  asRead: str(),
+  /** For `write` alone: what this part says of itself when it comes back. A `version` has none, as it is not to be written back. */
+  asRead: opt(str()),
   ...on,
 });
 export const Search = obj({ words: str(), after });
@@ -64,7 +65,8 @@ export const Value = obj({
 /** One answer of `read`, handed back: `Reading` as it came, with the section's blocks as they are to be. Its `path`, `keep` and `index` say nothing here, nor does a block's `priority`. */
 const PartBack = obj({
   revision,
-  asRead: str(),
+  version: opt(str()),
+  asRead: opt(str()),
   section: obj({
     ref: nullable(str()), path: opt(path), keep: opt(arr(anyJson)),
     blocks: arr(obj({ ref: str(), type: str(), value: opt(map(anyJson)), valueText: opt(str()), words: map(str()), parent: opt(nullable(str())), priority: opt(anyJson), cut: opt(anyJson) })),
@@ -103,8 +105,11 @@ export const markEdits = ({ marks }: Static<typeof Mark>): SurfaceEdit[] =>
  * of a block or of a section is not the whole, and what is missing from it was not taken away.
  */
 export function writtenBack(parts: Static<typeof Write>["parts"]): { readonly ok: true; readonly seen: number; readonly sections: readonly WrittenSection[]; readonly parts: readonly MarkedPart[] } | { readonly ok: false; readonly reason: string } {
-  const sections = new Map<string | null, { blocks: WrittenSection["blocks"][number][]; next: string | null }>();
-  for (const { section: { ref, blocks }, next = null } of parts) {
+  const sections = new Map<string | null, { blocks: WrittenSection["blocks"][number][]; next: string | null }>(), marked: MarkedPart[] = [];
+  for (const { revision, version, asRead, section: { ref, blocks }, next = null } of parts) {
+    if (version !== undefined) return { ok: false, reason: `This was read in the version ${version}, so it cannot be written back. Read what is there now, and write that as it is to be. Nothing was changed.` };
+    if (asRead === undefined) return { ok: false, reason: "An answer comes back without its `asRead`: give each back as it came. Nothing was changed." };
+    marked.push({ revision, section: ref, mark: asRead });
     const section = sections.get(ref) ?? { blocks: [], next };
     section.next = next;
     for (const { value, valueText, cut, ref: its, type, words, parent } of blocks) {
@@ -116,7 +121,7 @@ export function writtenBack(parts: Static<typeof Write>["parts"]): { readonly ok
   }
   for (const [ref, { next }] of sections)
     if (next !== null) return { ok: false, reason: `${ref === null ? "What stands before the first heading" : `The section ${ref}`} was read only in part: read on with its \`next\`, and give back every part. Nothing was changed.` };
-  return { ok: true, seen: Math.min(...parts.map(({ revision }) => revision)), sections: [...sections].map(([ref, { blocks }]) => ({ ref, blocks })), parts: parts.map(({ revision, section, asRead }) => ({ revision, section: section.ref, mark: asRead })) };
+  return { ok: true, seen: Math.min(...parts.map(({ revision }) => revision)), sections: [...sections].map(([ref, { blocks }]) => ({ ref, blocks })), parts: marked };
 }
 
 /** Where an answer goes and how a turn ends: told at the start of every turn an act on the surface began, and in the guide. */
@@ -144,7 +149,8 @@ export const SAYS = {
     "It answers the surface's revision, the blocks in reading order, each with its ref, type, value, parent, words and `priority` where it has one, and in `keep` what is kept among them or around them. " +
     `${PARTS} The same goes for each section your turn started with, by its own \`next\` and \`ref\`, no \`ref\` where it is null, and for its index, by the \`next\` beside it and no \`ref\`. One with \`from\` starts at that block, which your act is about: a read without \`after\` gives it from its beginning. \`sectionsLeft\` is how many more there was no room for. ` +
     "Only a block too long for one answer, or the one your act is about where it is too long for its place in your turn's start, is cut inside: `cut` says how far of `of` this piece goes, and the next piece follows; `valueText` is a piece of its value as JSON. " +
-    "In a path \"…\" stands for what was left out; a heading's whole words are in its block.",
+    "In a path \"…\" stands for what was left out; a heading's whole words are in its block. " +
+    "`version` reads the surface as it once was instead: a `surface-changes` names the one its changes were recorded in. Alone it gives every block of it in reading order, with `ref` or `from` that section of it; it never changes, `keep` and `priority` are not in it, and it is no ground for a change, by its `revision` or by `write`: read what is there now first.",
   search:
     "Finds words anywhere on the surface as it is saved now, in headings and content, folded ones too, upper and lower case alike. Each match has the block's `ref`, the `section` it is in, its heading path and an excerpt; read({from: ref}) gives what stands there, and the `revision` to change it with: a search's is for no change. " + PARTS,
   insert:
