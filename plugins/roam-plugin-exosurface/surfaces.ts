@@ -182,8 +182,8 @@ function planned(session: SessionId, edits: readonly Edit[]): TextWrite[] {
 
 /**
  * Holds the store as long as the server runs. A save that the disk refuses ends the store's object, and Pi Roam starts it
- * again only when someone who holds it asks: every call on a surface does, once and first. No timer, so a disk that stays
- * full costs one start a call. Pi Roam has no other public way back but a restart.
+ * again only when someone who holds it asks: every call on a surface does, once and first. So a disk that stays full costs one
+ * start a call. A page that is opened then has nothing yet to call: it asks by itself (`useRefused`, surface-refused.tsx).
  */
 const StoreKeeper = surfacesPlugin.local("store-keeper", { version: 1, params: {}, members: { wake: method(obj({})) } });
 /** Throws while the store cannot be opened, for who makes what needs it. One that a refused save ended is started again. */

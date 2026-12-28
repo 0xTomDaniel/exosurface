@@ -85,13 +85,24 @@ export function storedTurns(dataDir: string, surface: string): readonly string[]
   }
 }
 
-/** Makes the store file refuse every write of plain words, or take them again. */
-export function refuseWords(dataDir: string, refused: boolean): void {
+/** Makes the store file refuse every write of plain words, or of another table's rows, or take them again. */
+export function refuseWords(dataDir: string, refused: boolean, of = "texts"): void {
   const database = new DatabaseSync(storeOf(dataDir), { timeout: 10_000 });
   try {
-    const table = database.prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name LIKE ?").all(`${PREFIX}%`).map(({ name }) => String(name)).find((name) => short(name) === "texts");
+    const table = database.prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name LIKE ?").all(`${PREFIX}%`).map(({ name }) => String(name)).find((name) => short(name) === of);
     for (const when of ["INSERT", "UPDATE"])
       database.exec(refused ? `CREATE TRIGGER "refuse_${when}" BEFORE ${when} ON "${String(table)}" BEGIN SELECT RAISE(ABORT, 'words refused'); END` : `DROP TRIGGER "refuse_${when}"`);
+  } finally {
+    database.close();
+  }
+}
+
+/** Makes the store file refuse every step of a text, its opening too, or take them again. */
+export function refuseSteps(dataDir: string, refused: boolean): void {
+  const database = new DatabaseSync(storeOf(dataDir), { timeout: 10_000 });
+  try {
+    for (const when of ["INSERT", "UPDATE"])
+      database.exec(refused ? `CREATE TRIGGER "refuse_steps_${when}" BEFORE ${when} ON chord_revisions WHEN (SELECT owner FROM chord_documents WHERE id = NEW.document_id) LIKE '${PREFIX}%' BEGIN SELECT RAISE(ABORT, 'step refused'); END` : `DROP TRIGGER "refuse_steps_${when}"`);
   } finally {
     database.close();
   }

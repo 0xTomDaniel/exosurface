@@ -90,6 +90,13 @@ export function useClearLine(foot: HTMLElement | null) {
   }, [foot]);
 }
 
+/** Why nothing can be saved, for as long as something still `waits` to be: each new try starts the store again, and the reason would go and come with it. */
+function useStanding(problem: string | null, waits: boolean): string | null {
+  const [standing, setStanding] = useState(problem);
+  if (standing !== problem && (problem !== null || !waits)) setStanding(problem);
+  return standing;
+}
+
 const REASONS = { mayNotWrite: "mayNotWrite", gone: "gone", place: "noPlace", refused: "notSaved", unknown: "maybeSaved" } as const satisfies Record<Why, string>;
 
 /** Why something came to nothing. `words`: what Exo answered all the same, which is not on the surface. */
@@ -100,15 +107,16 @@ export interface Wrong {
   readonly words?: string | undefined;
 }
 
-/** Stands inside `KeptLetters`. `waits`: an act of this page is not decided yet. `behind`: the page cannot get what others changed. `wrong`: why something was not taken or came to nothing, or the surface cannot be saved; the same is said once. `children`: what else is offered there. */
-export function StatusLine({ waits, behind, wrong, children }: { readonly children?: ReactNode; readonly waits: boolean; readonly behind: boolean; readonly wrong: readonly Wrong[] }) {
+/** Stands inside `KeptLetters`. `waits`: an act of this page is not decided yet. `claiming`: the page has no answer yet whether it has the surface, or a text of it is not open yet. `problem`: why nothing can be saved now. `behind`: the page cannot get what others changed. `wrong`: why something was not taken or came to nothing; the same is said once. `children`: what else is offered there. */
+export function StatusLine({ waits, claiming, problem, behind, wrong, children }: { readonly children?: ReactNode; readonly waits: boolean; readonly claiming: boolean; readonly problem: string | null; readonly behind: boolean; readonly wrong: readonly Wrong[] }) {
   const { t } = useMessages(messages);
   const { unsaved, kept, offered, dismiss } = useLetters();
   const late = useLate(unsaved || waits);
   const old = useLate(behind);
+  const standing = useStanding(problem, unsaved || waits || claiming);
   /** The acts whose answer in words the person hid, for as long as this page is open. */
   const [hidden, setHidden] = useState<readonly string[]>([]);
-  const told = wrong.filter(({ cause }) => cause === undefined || !hidden.includes(cause));
+  const told = [...(standing === null ? [] : [{ why: standing }]), ...wrong].filter(({ cause }) => cause === undefined || !hidden.includes(cause));
   if (!children && !late && !old && kept && told.length === 0 && offered.length === 0) return null;
   return (
     <div className="status">

@@ -33,6 +33,7 @@ import { messages } from "./messages.ts";
 import { type OperateCall, type Operation, operateCall, WrittenSince } from "./operate-call.ts";
 import { OwnPage, type OwnPlace } from "./own-page.tsx";
 import { SurfaceComments } from "./surface-comments.tsx";
+import { AGAIN_MS } from "./surface-refused.tsx";
 
 type Doc = Held<typeof SurfaceDocument, ["live"]>;
 type Acts = Held<typeof SurfaceActs>;
@@ -149,9 +150,15 @@ function useLatest<T>(now: T) {
   return latest;
 }
 
-/** Holds one text open for the page, through the letters this device keeps. It draws nothing. */
-function OpenText({ on, block, slot }: { readonly on: LivePage; readonly block: Ref; readonly slot: string }) {
+/** Holds one text open for the page, through the letters this device keeps. It draws nothing. `opening`: counts the texts that are not open yet. */
+function OpenText({ on, block, slot, opening }: { readonly on: LivePage; readonly block: Ref; readonly slot: string; readonly opening: (change: (count: number) => number) => void }) {
   const text = useKeptText(block, slot);
+  const isOpening = text.kind === "loading";
+  useEffect(() => {
+    if (!isOpening) return;
+    opening((count) => count + 1);
+    return () => { opening((count) => count - 1); };
+  }, [isOpening, opening]);
   const open = text.kind === "open" ? text.session : undefined;
   const refused = text.kind === "failed" || text.kind === "none";
   useEffect(() => {
@@ -210,6 +217,15 @@ function Page({ session, place, title, document, acts, exo }: { readonly session
   /** Why the surface cannot be read. */
   const [unread, setUnread] = useState<string>();
   const [behind, setBehind] = useState(false);
+  const [opening, setOpening] = useState(0);
+  // The store starts again only at a call, and a person whose lines are not open can make none.
+  const isStopped = live.problem !== null && opening > 0;
+  const { round } = document.plain;
+  useEffect(() => {
+    if (!isStopped) return;
+    const again = setInterval(() => { round(BACKGROUND_CONTEXT).catch(() => undefined); }, AGAIN_MS);
+    return () => { clearInterval(again); };
+  }, [isStopped, round]);
   const letters = useRef<Letters>(null);
   const revision = useLatest(live.revision);
   const [comments] = useState(() => new CommentPlaces());
@@ -386,7 +402,7 @@ function Page({ session, place, title, document, acts, exo }: { readonly session
   }, [delivery, telling]);
   // A refused act is in its own answer alone, a failed one in the report alone, for as long as that lists it.
   const wrong: readonly Wrong[] = [
-    live.problem ?? unread, pressing.error ?? (unsent ? t("notSent") : said),
+    live.problem === null ? unread : undefined, pressing.error ?? (unsent ? t("notSent") : said),
     ...(me?.kind === "person" ? failuresOf(exo, me.person, (ref) => page?.lines.said(ref) !== null) : []),
     waiting.some(({ kept }) => !kept) ? t("notKept") : undefined,
   ].flatMap((one) => (typeof one === "string" ? [{ why: one }] : one ?? []));
@@ -415,7 +431,7 @@ function Page({ session, place, title, document, acts, exo }: { readonly session
       {[...diagrams].map(([id, { place: into, source }]) => createPortal(<Markdown text={fenced(source)} />, into, id))}
       <KeptLetters session={session} page={place.page} older={place.lost}>
         <GiveLetters into={letters} acts={delivery} />
-        {page && wanted.flatMap(({ ref, slots, again }) => slots.map((slot) => <OpenText key={`${ref} ${slot} ${String(again)}`} on={page} block={ref} slot={slot} />))}
+        {page && wanted.flatMap(({ ref, slots, again }) => slots.map((slot) => <OpenText key={`${ref} ${slot} ${String(again)}`} on={page} block={ref} slot={slot} opening={setOpening} />))}
         <div className="foot" ref={setFoot}>
           <AskExo session={session} send={sendAsk} newId={uuidv7} takeAlong={() => looking.current?.takeAlong() ?? []}
             box={box} isNew={page !== undefined && mayType && live.revision === 0} asked={(ref) => { looking.current?.asked(ref); }} wordsOf={(ref) => page?.lines.said(ref)?.words ?? ""}
@@ -423,7 +439,7 @@ function Page({ session, place, title, document, acts, exo }: { readonly session
             ended={(end) => { void pressing.overlap(() => { setSaid(whyNot(end)); return Promise.resolve(); }); }}>
             <ExoCircle exo={exo} t={t} />
           </AskExo>
-          <StatusLine waits={waiting.some(({ kind }) => kind !== "look")} behind={behind} wrong={wrong}>{clearing.offer}</StatusLine>
+          <StatusLine waits={waiting.some(({ kind }) => kind !== "look")} claiming={place.open === null || opening > 0} problem={live.problem} behind={behind} wrong={wrong}>{clearing.offer}</StatusLine>
         </div>
       </KeptLetters>
     </div>
