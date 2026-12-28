@@ -10,6 +10,7 @@ import { owner, type PagePerson, person, type TestServer, type TestThings, thing
 import { ITS_LINES, ITS_VALUES, joinGroup, leaveGroup, makeGroup, makeSession, placeAndSession, putItinerary, RoamWindow, savedAs, selected, setStartApp, share, type Shown, startRoam, touch } from "../test/support/roam-window.ts";
 import { requireChromium } from "./chromium.ts";
 import { closing, limited, runDemo } from "./limits.ts";
+import type { PageWords } from "./page-words.ts";
 import { picture } from "./picture.ts";
 
 /** The longest one check waits for the page. */
@@ -253,13 +254,15 @@ async function itinerary(stage: Stage): Promise<void> {
   await later.open(address);
   await reads(later, "Trip shows its blocks", whole(later));
   await check("the Exo circle is there, and no Exo block, last-message banner, chat column, transcript or open message box", async () => {
-    const { all, circle } = await later.words();
-    assert.ok(circle, "no Exo circle");
+    assert.ok((await later.words()).circle, "no Exo circle");
     assert.deepEqual(await later.asks(), []);
     const shown = await later.read();
     assert.deepEqual(shown.roamScreens, []);
-    // Her own name is Pi Roam's; then the sidebar, and the surface with its line on Exo, its title, its blocks, what Exo added marked with a way to take it off, and the circle.
-    assert.deepEqual(all, ["Nia", "New surface", "Home", "New surface", "Trip", "Exo can edit this surface.", "Clear all but kept", "Pause Exo", "Trip", "Exo added 4 blocks", "Remove all", ...ITS_LINES.flatMap((line) => [line, "×"]), "Exo"]);
+    const { content, title, told, other, outside } = await later.browser.evaluate<PageWords>("person.page()");
+    // Beside the surface: her own name, which is Pi Roam's, and the sidebar. On it: its title, its line on Exo and its blocks.
+    assert.deepEqual({ content, title, told, other, outside }, {
+      content: ITS_LINES, title: ["Trip"], told: ["Exo can edit this surface."], other: [], outside: ["Nia", "New surface", "Home", "New surface", "Trip"],
+    });
     return shown;
   });
   console.log(`    Exo circle: ${(await later.words()).circle ? "shown" : "not shown"}`);

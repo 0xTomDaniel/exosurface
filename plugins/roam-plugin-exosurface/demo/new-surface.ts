@@ -12,6 +12,7 @@ import { chooseNamer, namingModel, PLAN, REQUEST, writesPlan } from "../test/sup
 import { childrenOf, copyStoppingBefore, makeSession, placeAndSession, RoamWindow, savedAs, setModel, setOwnRole, setStartApp, type Shown, startRoam, type StoppingCopy } from "../test/support/roam-window.ts";
 import { requireChromium } from "./chromium.ts";
 import { closing, limited, runDemo } from "./limits.ts";
+import type { PageWords } from "./page-words.ts";
 import { picture } from "./picture.ts";
 
 /** The longest one check waits for the page. */
@@ -159,8 +160,11 @@ async function opensNew(stage: Stage): Promise<void> {
     await window.blank();
     assert.deepEqual(await window.asks(), [], "something asks for input");
     assert.deepEqual(await window.drawnByStyle(), [], "the style draws words on the blank surface");
-    // Her own name is Pi Roam's; then the sidebar, and the surface with its line on Exo, its name and the circle: no other word.
-    assert.deepEqual((await window.words()).all, ["Mia", "New surface", "Home", "New surface", "Notes", "Plan", "Exo can edit this surface.", "Clear all but kept", "Pause Exo", "New surface", "Exo"]);
+    const { content, title, told, other, outside } = await window.browser.evaluate<PageWords>("person.page()");
+    // Beside the surface: her own name, which is Pi Roam's, and the sidebar. On it: the name it has as its title, and its line on Exo.
+    assert.deepEqual({ content, title, told, other, outside }, {
+      content: [], title: ["New surface"], told: ["Exo can edit this surface."], other: [], outside: ["Mia", "New surface", "Home", "New surface", "Notes", "Plan"],
+    });
     const now = await window.read();
     assert.equal(now.title, "New surface");
     assert.deepEqual(now.roamScreens, []);
