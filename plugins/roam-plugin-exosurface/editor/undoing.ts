@@ -28,6 +28,8 @@ export interface Did extends Sent {
   readonly refs: readonly Ref[];
   /** Those among them that it makes. */
   readonly made?: readonly Ref[];
+  /** Those whose words it writes or takes away: only there can taking it back make letters anew. */
+  readonly writes?: readonly Ref[];
   /** The block the person moved. */
   readonly moved?: Ref | undefined;
   readonly cleared?: boolean | undefined;
@@ -35,8 +37,8 @@ export interface Did extends Sent {
 export interface UndoingHost {
   /** The text as the person types in it now; undefined: none is open. */
   readonly text: (place: TextPlace) => SharedText | NamedText | undefined;
-  /** Opens the text wherever its line is; false: it cannot be. */
-  readonly open: (place: TextPlace) => Promise<boolean>;
+  /** Opens the text wherever its line is, until letters go into it itself. "none": its block has no such text now; "later": it did not open in time. */
+  readonly open: (place: TextPlace) => Promise<"open" | "gone" | "none" | "later">;
   /** Waits until the page holds the open text as `holds` wants it; false: it did not come. */
   readonly comes: (place: TextPlace, holds: (words: string) => boolean) => Promise<boolean>;
   /** Changes the words of a text by `change`, as one change of the person's; it gives the place for the cursor. */
@@ -47,7 +49,11 @@ export interface UndoingHost {
   readonly gone: () => void;
 }
 
-/** One letter for as long as the page lives, whatever it is called in its text. */
+/**
+ * One letter for as long as the page lives, whatever it is called in its text. Only its name says whose it is: an equal letter
+ * at its place may be another's, who took hers out. Letters are known by their place alone where nobody else can have put them:
+ * see `#look`.
+ */
 interface Letter {
   readonly char: string;
   mark?: TextAnchor;
@@ -59,6 +65,10 @@ interface Known {
   lineage: string | undefined;
   letters: Letter[];
   names: Map<string, Letter>;
+  /** The text is closed: others may have changed it since. */
+  isShut: boolean;
+  /** The letters of a line that was typed in before its text was open, while what was typed goes into the text. */
+  early?: readonly Letter[] | undefined;
 }
 /** The letters of a text before some typing in it and after; what others typed since is in neither. */
 interface TypedPart {
@@ -197,12 +207,23 @@ export class Undoing {
     this.#known.clear();
   }
 
-  /** The text was opened, or something changed in it, or it closes right after this. */
-  heard(place: TextPlace, what: "opened" | "changed" | "closes"): void {
+  /** The text opens, and what was typed before goes into it right after this; or it was opened, or something changed in it, or it closes right after this. */
+  heard(place: TextPlace, what: "opens" | "opened" | "changed" | "closes"): void {
     const known = this.#known.get(keyOf(place));
     const text = this.#host.text(place);
     if (known === undefined || text === undefined) return;
-    if (what !== "changed" || text !== known.text || (isNamed(text) && lineageOf(text) !== known.lineage)) this.#look(place, true);
+    if (what === "opens") {
+      const early = known.text && !isNamed(known.text) ? known.letters : undefined;
+      this.#look(place, true);
+      known.early = early;
+    } else if (what === "opened" && known.early) {
+      const early = known.early;
+      known.early = undefined;
+      // Every letter that stood in the text has its name by now: one without was put in by this page.
+      this.#look(place, true, { letters: lettersOf(early, text.now()), stood: new Set(known.letters) });
+    } else if (known.early) return;
+    else if (what !== "changed" || text !== known.text || (isNamed(text) && lineageOf(text) !== known.lineage)) this.#look(place, true);
+    if (what === "closes" && isNamed(text)) known.isShut = true;
   }
 
   undo(): void {
@@ -256,26 +277,37 @@ export class Undoing {
     const back = part.before;
     Object.assign(part, { id: sent.id, before });
     for (const [key, letters] of back) {
+      if (part.writes?.includes(placeOf(key).ref) !== true) continue;
       const words = wordsOf(letters);
       // Others may have typed there; until all the words are there it is not what the act left.
       await this.#host.comes(placeOf(key), (now) => {
         const { from, to } = editOf(words, now);
         return from === to;
       });
-      const known = this.#known.get(key);
-      if (known === undefined) continue;
-      known.letters = [...letters];
-      this.#look(placeOf(key), true, new Set(before.get(key)));
+      const text = this.#host.text(placeOf(key));
+      if (text && isNamed(text) && text.now() === words) this.#look(placeOf(key), true, { letters, stood: new Set(before.get(key)) });
     }
     return "done";
   }
-  async #turnTyped({ place, was, is }: TypedPart, isUndo: boolean): Promise<"done" | "refused"> {
-    if (this.#host.text(place) === undefined && !(await this.#host.open(place))) {
-      this.#host.gone();
-      return "refused";
+  async #turnTyped({ place, was, is }: TypedPart, isUndo: boolean): Promise<"done" | "refused" | "later"> {
+    const [from, to] = isUndo ? [is, was] : [was, is];
+    if (!this.#mayChange(place, from, to)) {
+      const end = await this.#host.open(place);
+      if (end === "later") return "later";
+      if (end !== "open") {
+        if (end === "gone") this.#host.gone();
+        return "refused";
+      }
     }
-    this.#host.retype(place, () => (isUndo ? this.#change(place, is, was) : this.#change(place, was, is)));
+    this.#host.retype(place, () => this.#change(place, from, to));
     return "done";
+  }
+  /** A line whose text is not open yet knows only the letters typed in it itself: for any other its text must say where it is. */
+  #mayChange(place: TextPlace, from: readonly Letter[], to: readonly Letter[]): boolean {
+    const text = this.#host.text(place);
+    if (text === undefined || isNamed(text)) return text !== undefined;
+    const stands = new Set(this.#look(place, true)?.letters);
+    return from.every((letter) => stands.has(letter) && (letter.mark === undefined || to.includes(letter)));
   }
   /** Takes out the letters of `from` that `to` has not, and puts in those of `to` that `from` has not. Where the last change ends. */
   #change(place: TextPlace, from: readonly Letter[], to: readonly Letter[]): number | undefined {
@@ -317,23 +349,26 @@ export class Undoing {
     return caret;
   }
 
-  /** The letters of every text in these blocks that the person typed in. */
+  /** The letters of every text in these blocks that the person typed in, but of none that is closed: they may be others by now. */
   #lettersIn(refs: readonly Ref[]): ReadonlyMap<string, readonly Letter[]> {
-    return new Map([...this.#known.keys()].filter((key) => refs.includes(placeOf(key).ref)).map((key) => [key, [...(this.#look(placeOf(key), true)?.letters ?? [])]]));
+    const known = [...this.#known.keys()].filter((key) => refs.includes(placeOf(key).ref)).map((key) => [key, this.#look(placeOf(key), true)] as const);
+    return new Map(known.flatMap(([key, one]) => (one === undefined || one.isShut ? [] : [[key, [...one.letters]]])));
   }
   /**
    * What is known of a text, brought up to the text the person types in now, and with `all` its letters as they stand now.
-   * `stood`: `letters` may stand there under new names, but in place of none of these.
+   * `anew`: its letters, one by one, where some were just put in anew; those that `stood` there before are none of these.
    */
-  #look(place: TextPlace, all = false, stood?: ReadonlySet<Letter>): Known | undefined {
+  #look(place: TextPlace, all = false, anew?: { readonly letters: readonly Letter[]; readonly stood: ReadonlySet<Letter> }): Known | undefined {
     const text = this.#host.text(place);
-    const known = this.#known.get(keyOf(place)) ?? { text: undefined, lineage: undefined, letters: [], names: new Map<string, Letter>() };
+    const known = this.#known.get(keyOf(place)) ?? { text: undefined, lineage: undefined, letters: [], names: new Map<string, Letter>(), isShut: false };
     this.#known.set(keyOf(place), known);
     if (text === undefined) return known;
     const isOther = text !== known.text;
+    const wasShut = known.isShut;
+    known.isShut = false;
     if (!isNamed(text)) {
       // Its letters are followed one by one from here on.
-      if (isOther || stood) known.letters = lettersOf(known.letters, text.now());
+      if (isOther) known.letters = lettersOf(wasShut ? [] : known.letters, text.now());
       known.text = text;
       return known;
     }
@@ -342,16 +377,13 @@ export class Undoing {
     if (!all && !isOther && !isRenamed) return known;
     if (isRenamed) this.#rename(known, text);
     const words = text.now();
-    // Only a letter that has no name in this text is looked for by the words around it: any other is gone where its name is.
-    const mayStand = isOther || isRenamed || stood ? lettersOf(known.letters, words) : [];
-    const own = new Set(known.letters);
     const named = words.split("").map((_, n) => known.names.get(nameOf(text.mark(n))));
     const stands = new Set(named);
     known.letters = words.split("").map((char, n) => {
-      const [is, may] = [named[n], mayStand[n]];
-      const fits = may !== undefined && own.has(may) && !stands.has(may) && (stood !== undefined || may.mark?.lineage !== lineage);
-      if (is !== undefined && (own.has(is) || stood?.has(is) || !fits)) return is;
-      const letter = fits ? may : { char };
+      const [is, put] = [named[n], anew?.letters[n]];
+      const may = put !== undefined && !stands.has(put) ? put : undefined;
+      if (is !== undefined && (may === undefined || anew?.stood.has(is) === true || anew?.letters.includes(is) === true)) return is;
+      const letter = may ?? { char };
       this.#name(known, text, n, letter);
       return letter;
     });

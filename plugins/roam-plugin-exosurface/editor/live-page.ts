@@ -214,6 +214,9 @@ export function openLivePage({ box, pressed, diagram, wanted, changed, ask, behi
   };
   const refsOf = (edits: readonly (Edit | ValueEdit)[]) =>
     edits.flatMap((edit) => (edit.do === "undo" ? [] : edit.do === "insert" ? [edit.block.ref] : edit.do === "split" ? [edit.ref, edit.made] : edit.do === "join" ? [edit.ref, edit.into] : [edit.ref]));
+  /** The blocks whose words the edits write or take away. */
+  const writtenBy = (edits: readonly (Edit | ValueEdit)[]) =>
+    edits.flatMap((edit) => (edit.do === "remove" ? withHeld([edit.ref]) : edit.do === "value" ? (edit.words ?? []).map(({ ref = edit.ref }) => ref) : edit.do === "move" || edit.do === "keep" || (edit.do === "turn" && edit.block.text && edit.words === undefined) ? [] : refsOf([edit])));
   const drawField = (ref: Ref) => {
     const field = fields.get(ref);
     if (!field) return;
@@ -404,7 +407,7 @@ export function openLivePage({ box, pressed, diagram, wanted, changed, ask, behi
     if (answer === undefined) return undefined;
     // The undo of an act is no act more to take back.
     if (edits[0]?.do !== "undo")
-      undoing.did({ id, saved: answer, moved: doing?.moved, cleared: doing?.cleared, refs: withHeld([...(doing?.refs ?? []), ...refsOf(edits)]), made: edits.flatMap((edit) => (edit.do === "insert" ? [edit.block.ref] : edit.do === "split" ? [edit.made] : [])) });
+      undoing.did({ id, saved: answer, moved: doing?.moved, cleared: doing?.cleared, refs: withHeld([...(doing?.refs ?? []), ...refsOf(edits)]), writes: writtenBy(edits), made: edits.flatMap((edit) => (edit.do === "insert" ? [edit.block.ref] : edit.do === "split" ? [edit.made] : [])) });
     const lines = linesAfter(id, edits, made);
     const done = ahead.add(edits);
     for (const [ref, one] of lines) {
@@ -446,13 +449,17 @@ export function openLivePage({ box, pressed, diagram, wanted, changed, ask, behi
   const undoing = new Undoing({
     text: ({ ref, slot }) => (slot === "" ? early.get(ref)?.line : undefined) ?? texts.get(keyOf(ref, slot)),
     open: async ({ ref, slot }) => {
-      const isGone = () => !stands(ref) || shut.has(ref);
+      const how = () => {
+        if (!stands(ref) || shut.has(ref)) return "gone";
+        if (slot === "" && early.has(ref)) return "later";
+        if (texts.has(keyOf(ref, slot))) return "open";
+        return copy.block(ref)?.slots.includes(slot) === false ? "none" : "later";
+      };
       undoes = ref;
       tellWanted();
-      // A block that is there may have no such text any more.
-      await until(() => isGone() || texts.has(keyOf(ref, slot)), COMES_MS);
+      await until(() => how() !== "later", COMES_MS);
       undoes = undefined;
-      return !closed() && !isGone() && texts.has(keyOf(ref, slot));
+      return closed() ? "later" : how();
     },
     comes: async ({ ref, slot }, holds) => {
       if (!stands(ref)) return false;
@@ -481,8 +488,9 @@ export function openLivePage({ box, pressed, diagram, wanted, changed, ask, behi
         id: sent.id,
         saved: sent.saved.then(async (revision) => {
           if (typeof revision !== "number") return revision;
-          await until(() => copy.revision >= revision, COMES_MS);
+          const isHeld = await until(() => copy.revision >= revision, COMES_MS);
           if (closed()) return undefined;
+          if (!isHeld) return revision; // It is taken back; what became of the lines is not known here yet.
           changed({ refs, before: { said: (ref) => before.get(ref) ?? null, order: () => order }, after: lines, moved, cleared });
           const first = refs.find(takesCursor);
           if (first !== undefined && !isAway()) {
@@ -851,6 +859,7 @@ export function openLivePage({ box, pressed, diagram, wanted, changed, ask, behi
       settle(ref);
       if (one?.opens) {
         early.delete(ref);
+        undoing.heard({ ref, slot }, "opens");
         movedIn(ref, () => { one.line.goesOnIn(text); });
         redraw(ref, slot);
       }

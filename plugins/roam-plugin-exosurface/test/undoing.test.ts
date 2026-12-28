@@ -2,6 +2,7 @@
 import assert from "node:assert/strict";
 import { it, type TestContext } from "node:test";
 import { insert, type Insert } from "./every-kind.ts";
+import { holdBack, letGo } from "../demo/surface-page.ts";
 import { inNextRound, KEEP } from "./keeping-hands.ts";
 import { handleOn } from "./moving-hands.ts";
 import { oneServer } from "./one-server.ts";
@@ -228,9 +229,17 @@ void it("what another moved or removed since stays, the reason shows, and the ne
 });
 
 const check = { type: "input", text: true, value: { holds: "check", value: false } } as const;
+const ORDER = (refs: string) => `[...document.querySelectorAll(".sheet .b")].map((one) => one.dataset.id).filter((ref) => ["one", "two", "three"].includes(ref)).join(" ") === "${refs}"`;
 const UNTOUCHING: Readonly<Record<string, (page: Awaited<ReturnType<typeof two>>) => Promise<void>>> = {
-  "a move": ({ hers }) => hers.drag("one", { below: "three" }),
-  "a drag into columns": ({ hers }) => hers.drag("three", { rightOf: "one" }),
+  // Another types in the line only once it stands still on his page.
+  "a move": async ({ hers, bob }) => {
+    await hers.drag("one", { below: "three" });
+    await bob.browser.wait(ORDER("two three one"));
+  },
+  "a drag into columns": async ({ hers, bob }) => {
+    await hers.drag("three", { rightOf: "one" });
+    await bob.browser.wait(ORDER("one three two"));
+  },
   "a value": ({ ann }) => ann.tick("one"),
   "a Keep": async ({ hers }) => {
     await hers.press("one");
@@ -270,6 +279,78 @@ for (const [what, act] of Object.entries(UNTOUCHING))
     await says("Packx", "Book");
     noErrors();
   });
+
+const LONG = [line("one", "Pack"), line("two", "Book"), ...Array.from({ length: 120 }, (_, n) => line(`n${String(n)}`, `Line ${String(n)}`)), line("last", "Lock")];
+/** Goes to the end of the page, until the text of the line "one" is closed there. */
+const goAway = async ({ ann }: Awaited<ReturnType<typeof two>>) => {
+  await ann.browser.evaluate(`document.querySelector('.b[data-id="last"]').scrollIntoView()`);
+  await ann.putCaret("last");
+  for (const ref of ["one", "two"]) await ann.browser.wait(`document.querySelector('.b[data-id="${ref}"] .txt')?.contentEditable === "false"`);
+};
+const wordsIn = async ({ ann }: Awaited<ReturnType<typeof two>>, ...refs: string[]) => {
+  const { blocks } = await ann.exo.read();
+  return refs.map((ref) => blocks.find((block) => block.ref === ref)?.words[""]).join(", ");
+};
+const AWAY: Readonly<Record<string, readonly [(page: Awaited<ReturnType<typeof two>>) => Promise<void>, (page: Awaited<ReturnType<typeof two>>) => Promise<void>]>> = {
+  "and moved": [({ hers }) => hers.drag("one", { below: "two" }), async ({ ann, undo }) => {
+    await undo();
+    await until("the line is back", async () => (await ann.exo.read()).blocks[0]?.ref === "one");
+    await undo();
+  }],
+  "and nothing more": [() => Promise.resolve(), ({ undo }) => undo()],
+  "and pressed again before it opens": [() => Promise.resolve(), async ({ ann, undo }) => {
+    await holdBack(ann.browser);
+    const line = `document.querySelector('.b[data-id="one"] .txt')`;
+    await ann.browser.evaluate(`${line}.scrollIntoView({ block: "center" })`);
+    await ann.browser.evaluate(`${line}.dispatchEvent(new MouseEvent("mousedown", { bubbles: true }))`);
+    await ann.browser.wait(`${line}.contentEditable === "plaintext-only"`);
+    await undo();
+    await letGo(ann.browser);
+  }],
+};
+for (const [what, [act, back]] of Object.entries(AWAY))
+  void it(`a line typed in ${what}, out of sight while another puts the same letter in place of hers, keeps his`, { skip }, async (t) => {
+    const page = await two(t, LONG);
+    const { ann, bob, undo, noErrors } = page;
+    const says = (words: string) => until(words, async () => (await wordsIn(page, "one", "two")) === words, () => wordsIn(page, "one", "two"));
+    await ann.putCaret("two");
+    await ann.typeEach("!");
+    await ann.putCaret("one");
+    await ann.typeEach("x");
+    await says("Packx, Book!");
+    await act(page);
+    if (what === "and moved") await until("moved", async () => (await ann.exo.read()).blocks[0]?.ref === "two");
+    await goAway(page);
+    await bob.putCaret("one");
+    await bob.press("Backspace");
+    await says("Pack, Book!");
+    await bob.typeEach("x");
+    await says("Packx, Book!");
+    await ann.browser.wait(`document.querySelector('.b[data-id="one"] .txt').textContent === "Packx"`);
+    await back(page);
+    // The one before it is hers alone, and shows that the last is done.
+    await undo();
+    await until("her own goes", async () => (await wordsIn(page, "two")) === "Book", () => wordsIn(page, "one", "two"));
+    await says("Packx, Book");
+    noErrors();
+  });
+
+void it("a line that does not open in time is not said to be removed, and the next Ctrl+Z takes the same words", { skip }, async (t) => {
+  const page = await two(t, LONG);
+  const { ann, undo, noErrors } = page;
+  await ann.putCaret("one");
+  await ann.typeEach("x");
+  await until("typed", async () => (await wordsIn(page, "one")) === "Packx");
+  await goAway(page);
+  await holdBack(ann.browser);
+  await undo();
+  await new Promise((done) => setTimeout(done, 3500));
+  assert.equal(await ann.browser.evaluate(`document.body.innerText.includes("removed")`), false);
+  await letGo(ann.browser);
+  await undo();
+  await until("the word goes", async () => (await wordsIn(page, "one")) === "Pack", () => wordsIn(page, "one"));
+  noErrors();
+});
 
 void it("words whose place in a line is gone are passed over, and the next Ctrl+Z takes what was before", { skip }, async (t) => {
   const { ann, bob, both, undo, noErrors } = await two(t, [line("one", "Pack"), line("two", "")]);
