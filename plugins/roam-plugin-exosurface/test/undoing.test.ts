@@ -306,6 +306,20 @@ const goAway = async ({ ann }: Awaited<ReturnType<typeof two>>) => {
   await ann.putCaret("last");
   for (const ref of ["one", "two"]) await ann.browser.wait(`document.querySelector('.b[data-id="${ref}"] .txt')?.contentEditable === "false"`);
 };
+void it("a far line pressed and left before its text opens takes no letters any more, with nobody changing anything", { skip }, async (t) => {
+  const { ann, noErrors } = await two(t, LONG);
+  const far = `document.querySelector('.b[data-id="n60"] .txt')`;
+  await ann.putCaret("one");
+  await holdBack(ann.browser);
+  await ann.browser.evaluate(`${far}.scrollIntoView({ block: "center" }); ${far}.dispatchEvent(new MouseEvent("mousedown", { bubbles: true }))`);
+  await ann.browser.wait(`${far}.contentEditable === "plaintext-only"`);
+  // The page's own observer is older, so it has heard by then that the line is near. Else both scrolls may fall in one frame, and nothing left.
+  await ann.browser.evaluate(`new Promise((done) => { new IntersectionObserver((seen, own) => { if (!seen.at(-1).isIntersecting) return; own.disconnect(); done(); }).observe(${far}); })`);
+  await ann.browser.evaluate(`document.querySelector('.b[data-id="one"]').scrollIntoView()`);
+  await until("the line is closed", () => ann.browser.evaluate<boolean>(`${far}.contentEditable === "false"`));
+  await letGo(ann.browser);
+  noErrors();
+});
 const wordsIn = async ({ ann }: Awaited<ReturnType<typeof two>>, ...refs: string[]) => {
   const { blocks } = await ann.exo.read();
   return refs.map((ref) => blocks.find((block) => block.ref === ref)?.words[""]).join(", ");

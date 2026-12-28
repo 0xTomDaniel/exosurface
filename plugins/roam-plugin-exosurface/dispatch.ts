@@ -491,7 +491,7 @@ const STARTS = 3;
 /** How often the deaths counted so far are looked at. It decides how soon they tell, not how many are seen (`deathsOf`). */
 const LOOK_EVERY = 250;
 const ASK_EVERY = 1_000;
-/** Pi Roam starts the acts behind a stopped turn only with another input. */
+/** Pi Roam starts the acts behind a turn that was stopped or broke only with another input. */
 const GO_ON = "The turn before this one broke and is over. Answer only what is new here.";
 
 /**
@@ -583,15 +583,22 @@ function watch(runtime: Pick<ServerRuntime, "host" | "runner">, session: Session
     let died = 0;
     let diedAt: CauseId | undefined;
     let atRest: EpochMs | undefined;
+    let wentOn: CauseId | undefined;
+    /** Has Exo go on with the acts it has not begun, once for each that is first; answers whether it asked. */
+    const goOn = async (to: Awaited<ReturnType<typeof hold>>): Promise<boolean> => {
+      const next = await acts.next();
+      if (next === undefined || next === wentOn) return false; // Asked twice for one, Pi Roam starts nothing.
+      const author = { kind: "plugin", plugin: surfacesPlugin.name, name: "Exosurface" } as const;
+      await to.send({ text: GO_ON, author, requestId: `go on: ${next}`, whenBusy: "followUp" }, root);
+      wentOn = next;
+      return true;
+    };
     const ask = async () => {
       const looked = epochNow();
       control ??= await hold();
       if (died === STARTS) {
         await control.stop({}, root); // Answered once nothing is under way.
-        const next = await acts.next();
-        if (next !== undefined) {
-          const author = { kind: "plugin", plugin: surfacesPlugin.name, name: "Exosurface" } as const;
-          await control.send({ text: GO_ON, author, requestId: `go on: ${next}`, whenBusy: "followUp" }, root);
+        if (await goOn(control)) {
           died = 0;
           return;
         }
@@ -604,9 +611,10 @@ function watch(runtime: Pick<ServerRuntime, "host" | "runner">, session: Session
         const told = await conversation.tellBroken({}, root).catch((error: unknown) => {
           if (!isChordError(error) || !FOR_GOOD.has(error.code)) throw error;
           reportError("exosurface: the end of a turn was not told", error, root);
-          return { kept: true };
+          return { kept: true, broke: false };
         });
-        if (!told.kept) {
+        // A turn that a person stopped keeps what waits behind it until somebody asks for more.
+        if (!told.kept || (told.broke && (await goOn(control)))) {
           await sleep(ASK_EVERY, root);
           return;
         }
