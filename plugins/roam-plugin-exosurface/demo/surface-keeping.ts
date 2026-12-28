@@ -147,7 +147,68 @@ export async function keeping(pictures: string): Promise<void> {
     await surface.close();
   }
   await copied(check);
+  await barGrows(check, pictures);
   console.log(`pictures: ${pictures}`);
+}
+
+/**
+ * Exo removes a line, and its bar gets a button more, on a narrow page a row more; put back, the row goes. Four people have the
+ * surface open: two at its top with their cursor nowhere, one further down, one in a line.
+ */
+async function barGrows(check: (id: string, what: string) => void, pictures: string): Promise<void> {
+  const surface = await openSurface([line("trip", "Trip", heading), ...Array.from({ length: 40 }, (_, n) => line(`n${String(n)}`, `Line ${String(n)}`))], WIDE);
+  try {
+    const [bob, cara, dan] = [await surface.another("Bob"), await surface.another("Cara"), await surface.another("Dan")];
+    for (const { browser } of [bob, cara, dan]) await browser.size(NARROW);
+    await cara.browser.evaluate(`${cara.part("n30", ".txt")}.scrollIntoView({ block: "center" })`);
+    await dan.putCaret("n2");
+    /** Once every page has the button or not, and two pictures later, as the browser moves a page only while it draws: how high the bar is for Bob, how far the two at the top are scrolled and how much of the title lies under the bar, and where the others' lines stand. */
+    const seen = async (removed: boolean) => {
+      for (const { browser } of [surface, bob, cara, dan]) {
+        await keepingOn(browser).barHas("Removed 1", removed);
+        await browser.evaluate("new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done)))");
+      }
+      const top = ({ browser }: Pick<typeof bob, "browser">) => browser.evaluate<{ bar: number; stands: { scrolled: number; under: number } }>(`(() => {
+        let scroller = document.querySelector(".sheet");
+        while (scroller !== null && !["auto", "scroll"].includes(getComputedStyle(scroller).overflowY)) scroller = scroller.parentElement;
+        const bar = document.querySelector(".exo-bar").getBoundingClientRect(), title = document.querySelector(".exo-editor > h1").firstElementChild.getBoundingClientRect();
+        return { bar: bar.height, stands: { scrolled: (scroller ?? document.documentElement).scrollTop, under: Math.max(0, bar.bottom - title.top) } };
+      })()`);
+      const lineOf = (one: Pick<typeof bob, "browser" | "part">, ref: string) => one.browser.evaluate<number>(`Math.round(${one.part(ref, ".txt")}.getBoundingClientRect().top)`);
+      const [ann, his] = [await top(surface), await top(bob)];
+      return { bar: his.bar, stands: { ann: ann.stands, bob: his.stands, cara: await lineOf(cara, "n30"), dan: await lineOf(dan, "n2") } };
+    };
+    const picture = async (name: string) => {
+      for (const [one, width] of [[surface, "1100"], [bob, "390"]] as const) await one.browser.screenshot(join(pictures, `keep-bar-${name}-${width}.png`));
+    };
+    const before = await seen(false);
+    /** To the pixel: the bar's rows are no whole number of them, and a page scrolls by whole ones. */
+    const still = ({ cara: hers, dan: his, ...tops }: typeof before.stands) => {
+      const { cara: line, dan: typed, ...were } = before.stands;
+      assert.deepEqual(tops, were);
+      assert.ok(Math.abs(hers - line) <= 1 && Math.abs(his - typed) <= 1, `the lines stood at ${String([line, typed])}, now at ${String([hers, his])}`);
+    };
+    assert.deepEqual([before.stands.ann, before.stands.bob], [{ scrolled: 0, under: 0 }, { scrolled: 0, under: 0 }]);
+    await picture("before");
+    assert.ok((await surface.exo.act({ do: "remove", ref: "n39" })).ok);
+    const grown = await seen(true);
+    await picture("after");
+    assert.ok(grown.bar > before.bar, "the bar has a row more");
+    still(grown.stands);
+    check("", "Exo's bar gets a row more: who is at the top sees the whole title below it, at both widths; for one further down and one in a line their line stands still");
+    await keepingOn(surface.browser).bar("Removed 1");
+    const back = `document.querySelector('button[aria-label="Put back: Line 39"]')`;
+    await surface.browser.wait(back);
+    await surface.browser.evaluate(`${back}.click()`);
+    const again = await seen(false);
+    assert.equal(again.bar, before.bar);
+    // Put back takes the person who pressed it to the line.
+    still({ ...again.stands, ann: before.stands.ann });
+    check("", "Ann puts the line back and the row goes: the three others see the page as it was, nobody's jumped");
+    assert.deepEqual(surface.errors(), []);
+  } finally {
+    await surface.close();
+  }
 }
 
 /** A kept group with columns, its open line filled in, and a blank copy of it. */
