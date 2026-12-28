@@ -30,12 +30,19 @@ const HOLDS = `(() => {
   const { send } = WebSocket.prototype, late = [];
   const says = (data, word) => (typeof data === "string" ? data : new TextDecoder().decode(data)).includes(word);
   window.waits = window.actsWait = false;
+  window.isPlaced = false;
   WebSocket.prototype.send = function (data) {
-    window.waits ||= says(data, "surface-place");
+    window.waits ||= !window.isPlaced && says(data, "surface-place");
     if (window.waits || (window.actsWait && says(data, "\\"edits\\""))) late.push([this, data]);
     else send.call(this, data);
   };
   window.letGo = () => { WebSocket.prototype.send = send; for (const [one, data] of late) send.call(one, data); };
+  // Until window.isPlaced is false again.
+  window.letPlace = () => {
+    window.isPlaced = true;
+    window.waits = false;
+    for (const [one, data] of late.splice(0)) one.send(data);
+  };
   // Up to the next page's question.
   window.letGoButActs = () => {
     window.waits = false;
@@ -249,6 +256,17 @@ const typesBehindEnter = async (on: NonNullable<typeof surface>, one: Hands, ref
   await isDrawn(one, made);
   await one.typeEach("abc");
 };
+/** Types `letters` in the line "tram home", behind its first word, while new page code is drawn. */
+const typesInTram = async (on: NonNullable<typeof surface>, one: Hands, ref: string, letters: string) => {
+  assert.ok((await on.exo.act(line(ref, "tram home"))).ok);
+  await canTypeIn(one, ref);
+  await one.putCaret(ref, 4);
+  await one.browser.evaluate(HOLDS);
+  const made = await plugins.edit("page");
+  await on.page.server.apply(context);
+  await isDrawn(one, made);
+  await one.typeEach(letters);
+};
 const canTypeIn = ({ browser }: Hands, ref: string) => browser.wait(`document.querySelector('.b[data-id="${ref}"] .txt')?.contentEditable === "plaintext-only"`);
 /** Makes an empty line below b2, by an act of theirs. */
 const actsElsewhere = async (one: Hands) => {
@@ -317,54 +335,104 @@ void it("they are offered once also when the person goes to another line and the
   await asBefore(surface);
 });
 
-for (const [ref, when, isThere] of [["e1", "before the next page has them", false], ["e2", "right after the next page has them", true]] as const)
-  void it(`letters typed while the page is away are in their line once when the person loads the page again ${when}`, { skip }, async () => {
-    assert.ok(surface && others);
-    const { cat } = others;
-    const words = [...(await below(surface)), "tramabc home"];
-    assert.ok((await surface.exo.act(line(ref, "tram home"))).ok);
-    await canTypeIn(cat, ref);
-    await cat.putCaret(ref, 4);
-    await cat.browser.evaluate(HOLDS);
-    const made = await plugins.edit("page");
-    await surface.page.server.apply(context);
-    await isDrawn(cat, made);
-    await cat.typeEach("abc");
-    if (isThere) {
-      await cat.browser.evaluate("window.letGo()");
-      await cat.browser.wait(`document.activeElement.closest(".b")?.dataset.id === "${ref}"`);
+/** From the page's first moment, to hear before Pi Roam does. Once `window.answersWait` is 0, what comes with the words "tram home", as the answer to the page's reading of the surface does, waits for `window.letAnswer()`. */
+const ANSWERS = `{
+  const late = [];
+  window.WebSocket = class extends WebSocket {
+    constructor(...to) {
+      super(...to);
+      this.addEventListener("message", (event) => {
+        if (window.answersWait === undefined || !(typeof event.data === "string" ? event.data : new TextDecoder().decode(event.data)).includes("tram home")) return;
+        event.stopImmediatePropagation();
+        window.answersWait = late.push([this, event.data]);
+      });
     }
-    await cat.browser.reload();
-    await areSaved(surface, words);
-    await cat.says(ref, "tramabc home");
-    await isOfferedNothing(cat, ref);
-    await areSaved(surface, words);
-    await asBefore(surface);
-  });
+  };
+  window.letAnswer = () => { window.answersWait = undefined; for (const [one, data] of late) one.dispatchEvent(new MessageEvent("message", { data })); };
+}`;
+void it("letters typed one by one while the next page, and then the one after it, still waits for the surface's lines are in their line once and in order", { skip }, async () => {
+  assert.ok(surface);
+  const small = await openSurface([line("e1", "tram home")], undefined, surface.page.server);
+  try {
+    await small.browser.call("Page.addScriptToEvaluateOnNewDocument", { source: ANSWERS });
+    await small.browser.reload();
+    await small.putCaret("e1", 4);
+    await small.browser.evaluate(`${HOLDS}; window.answersWait = 0`);
+    for (const [letter, answers] of [["a", 1], ["b", 2]] as const) {
+      await small.browser.evaluate("window.isPlaced = false");
+      const made = await plugins.edit("page");
+      await surface.page.server.apply(context);
+      await isDrawn(small, made);
+      await small.type(letter);
+      // It has the surface, and what older pages left, and does not know the lines yet.
+      await small.browser.evaluate("window.letPlace()");
+      await small.browser.wait(`window.answersWait >= ${String(answers)}`);
+      await small.browser.wait(`document.querySelector(".exo-editor.${made}")?.innerText.includes("Pause Exo")`);
+    }
+    await small.type("c");
+    assert.deepEqual(await saved(small), ["tram home"], "no page has taken them yet");
+    await small.browser.evaluate("window.letAnswer()");
+    await until("every letter is saved", async () => same(await saved(small), ["tramabc home"]), async () => JSON.stringify(await saved(small)));
+    assert.equal(await small.caret(), "e1: tramabc| home");
+    await isOfferedNothing(small, "e1");
+    assert.deepEqual(await saved(small), ["tramabc home"]);
+    assert.deepEqual(small.errors(), []);
+  } finally {
+    await small.close();
+  }
+});
 
-void it("they are in their line once also when another tab of the browser has the surface before the next page", { skip }, async () => {
+void it("they are in their line whole also when another tab of the browser opens the surface between two of them", { skip }, async () => {
   assert.ok(surface && others);
   const { cat } = others;
   const before = await below(surface);
-  assert.ok((await surface.exo.act(line("f1", "tram home"))).ok);
-  await canTypeIn(cat, "f1");
-  await cat.putCaret("f1", 4);
-  await cat.browser.evaluate(HOLDS);
-  const made = await plugins.edit("page");
-  await surface.page.server.apply(context);
-  await isDrawn(cat, made);
-  await cat.typeEach("abc");
+  await typesInTram(surface, cat, "f1", "a");
   await cat.browser.call("Runtime.evaluate", { expression: "window.second = open(location.href); undefined", userGesture: true });
-  await areSaved(surface, [...before, "tramabc home"]);
-  // Then the first tab takes the surface back.
+  await cat.browser.wait(`window.second.document.querySelector('.refused[role="group"] .said')?.textContent === "a"`);
+  await cat.typeEach("bc");
+  assert.deepEqual(await below(surface), [...before, "tram home"], "the other tab puts none in the line");
+  // The first tab takes the surface back.
   await cat.browser.evaluate("window.letGo()");
-  await canTypeIn(cat, "f1");
+  await areSaved(surface, [...before, "tramabc home"]);
   await cat.says("f1", "tramabc home");
   await cat.browser.evaluate("window.second.close()");
-  await isOfferedNothing(cat, "f1");
+  // What the other tab offered stays an offer.
+  await isOffered(cat, "a");
   await areSaved(surface, [...before, "tramabc home"]);
+  await dismissed(cat);
   await asBefore(surface);
 });
+
+for (const [what, begins] of [
+  ["a line", async (on, one) => { await typesInTram(on, one, "g1", "abc"); return ["tram home"]; }],
+  ["a line that is not begun yet", async (on, one) => {
+    await pressBelow(one);
+    await one.browser.evaluate(HOLDS);
+    const made = await plugins.edit("page");
+    await on.page.server.apply(context);
+    await isDrawn(one, made);
+    await one.typeEach("abc");
+    return [];
+  }],
+  ["a line whose Enter is refused", async (on, one) => {
+    await typesBehindEnter(on, one, "g3");
+    assert.ok((await on.exo.act({ do: "remove", ref: "g3" })).ok);
+    return [];
+  }],
+] as const satisfies readonly (readonly [string, (on: NonNullable<typeof surface>, one: Hands) => Promise<readonly string[]>])[])
+  void it(`letters typed while the page is away in ${what} are offered whole when the person loads the page again first, and a later act is saved`, { skip }, async () => {
+    assert.ok(surface && others);
+    const { cat } = others;
+    const [first = "", second = "", third = ""] = await below(surface);
+    const more = await begins(surface, cat);
+    await cat.browser.reload();
+    await offersAre(cat, "abc");
+    await actsElsewhere(cat);
+    await areSaved(surface, [first, second, "", third, ...more]);
+    await isOffered(cat, "abc");
+    await dismissed(cat);
+    await asBefore(surface);
+  });
 
 void it("letters typed while the page is away in a line with its comments open under it go into the line", { skip }, async () => {
   assert.ok(surface);

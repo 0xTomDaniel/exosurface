@@ -72,7 +72,7 @@ function OnePage({ session, page, older, children }: KeptLettersProps) {
   const [taken, setTaken] = useState<Letters>();
   useEffect(() => {
     if (!known || older === undefined || taken === letters) return;
-    letters.takeOver(older, slotOf(host, LeftSlot, session).read()?.until);
+    letters.takeOver(older, slotOf(host, LeftSlot, session).read()?.offer);
     setTaken(letters);
   }, [known, older, letters, taken, host, session]);
   const { left } = useSyncExternalStore(letters.follow, () => letters.state);
@@ -88,7 +88,7 @@ function OnePage({ session, page, older, children }: KeptLettersProps) {
   );
 }
 
-type LettersCalls = Pick<Letters, "allSaved" | "dismiss" | "typedEarly" | "movedIn" | "neverIn" | "landed" | "notTaken" | "goesOn" | "handed" | "handedIn">;
+type LettersCalls = Pick<Letters, "allSaved" | "dismiss" | "typedEarly" | "movedIn" | "neverIn" | "landed" | "notTaken" | "offerField" | "fieldIn">;
 /** What is not saved, what is offered for copying and why, and the page's calls (letters.ts), for whoever draws it. */
 export function useLetters(): LettersState & LettersCalls {
   const { letters } = useSurface();
@@ -99,7 +99,7 @@ export function useLetters(): LettersState & LettersCalls {
       typedEarly: (ref, until, steps) => { letters.typedEarly(ref, until, steps); }, movedIn: (ref, use) => { letters.movedIn(ref, use); },
       neverIn: (ref, why) => { letters.neverIn(ref, why); },
       landed: (act) => { letters.landed(act); }, notTaken: (act, words) => { letters.notTaken(act, words); },
-      goesOn: (ref, until, before) => letters.goesOn(ref, until, before), handed: (page, until) => letters.handed(page, until), handedIn: (until) => { letters.handedIn(until); },
+      offerField: (ref, words, before) => letters.offerField(ref, words, before), fieldIn: (field) => { letters.fieldIn(field); },
     }),
     [letters, unsaved, kept, offered, elsewhere],
   );

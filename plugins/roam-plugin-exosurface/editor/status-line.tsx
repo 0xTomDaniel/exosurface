@@ -3,6 +3,7 @@
 import { useMessages } from "@earendil-works/pi-roam/v1/web";
 import { type ReactNode, useCallback, useEffect, useRef, useState } from "react";
 import { messages } from "../messages.ts";
+import { useNoField } from "./cursor-back.ts";
 import { type Offered, useLetters, type Why } from "./kept-text.tsx";
 import { scrollerOf } from "./live-page.ts";
 
@@ -118,6 +119,7 @@ function Refused({ words, why, done }: Offered & { readonly done: () => void }) 
 
 /** In place of a surface that another tab of this browser has. */
 export function Elsewhere({ claim }: { readonly claim: () => void }) {
+  useNoField(true);
   const { t } = useMessages(messages);
   return (
     <div className="exo-editor">
