@@ -440,14 +440,15 @@ export function openLivePage({ box, pressed, diagram, wanted, changed, ask, behi
   const menuPage: MenuPage = {
     selectMore: (ref) => { several.start(ref); },
     words, newRef, blocks: () => shown,
-    act: (edits, caret) => {
+    comment: (ref) => { comments.comment(ref); },
+    act: (edits, caret, at = 0) => {
       const { refs, moved } = toldOf(shown, edits);
       const isDone = byPerson(refs, () => {
         const sent = did(edits);
         show();
         return sent;
       }, { moved });
-      if (isDone && caret !== undefined) putCaret(caret, 0);
+      if (isDone && caret !== undefined) putCaret(caret, at);
     },
   };
   const several = openSeveral({ box, frames: drawing.frames, blocks: () => shown, mayChange: () => mayType, offered: (chosen) => keepSeveral(chosen, menuPage), signal: life.signal });
