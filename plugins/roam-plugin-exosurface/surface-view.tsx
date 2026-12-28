@@ -409,6 +409,10 @@ function whyNot(end: Settled): string | undefined {
   return (end.answer as { readonly say?: string }).say;
 }
 
-/** Why the failed acts of `person` came to nothing, the newest first. A look that failed is the status line's to say, and one with a thread its receipt's, while the block it is on `isThere`. */
+/** Why the failed acts of `person` came to nothing, the newest first. A look that failed is the bar's to say, but Exo's words that answer one can be read here alone; and an act with a thread is its receipt's, while the block it is on `isThere`. */
 const failuresOf = ({ causes, undelivered }: Report, person: string, isThere: (ref: Ref) => boolean): readonly Wrong[] =>
-  causes.flatMap(({ cause, author, kind, ref, thread, state }) => (kind !== "edit" && !(thread !== undefined && ref !== null && isThere(ref)) && author.kind === "person" && author.person === person && typeof state !== "string" ? [{ why: state.say, words: undelivered.find((one) => one.cause === cause)?.text }] : [])).reverse();
+  causes.flatMap(({ cause, author, kind, ref, thread, state }) => {
+    if (typeof state === "string" || author.kind !== "person" || author.person !== person || (thread !== undefined && ref !== null && isThere(ref))) return [];
+    const words = undelivered.find((one) => one.cause === cause)?.text;
+    return kind === "edit" && words === undefined ? [] : [{ why: state.say, cause, words }];
+  }).reverse();

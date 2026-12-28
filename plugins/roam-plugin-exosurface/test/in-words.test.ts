@@ -8,6 +8,7 @@ import { answersAre, boxesIn, comments, LONG, type Place, SENTENCE, showsAnswer,
 import { receipt } from "../demo/surface-answers.ts";
 import { NARROW, WIDE } from "../demo/surface-page.ts";
 import { screenOf } from "./comments/screen.ts";
+import { pageClock } from "./page-clock.ts";
 
 const skip = process.env["CHROMIUM_BIN"] ? false : "no headless Chromium here (CHROMIUM_BIN)";
 type Screen = Awaited<ReturnType<typeof screenOf>>;
@@ -70,11 +71,14 @@ async function readsLong(on: Screen, place: Place, words: string): Promise<void>
   await key(on, "End", 35);
   await on.wait(`${box}.scrollTop + ${box}.clientHeight >= ${box}.scrollHeight - 1`);
   assert.ok(await on.browser.evaluate(`(() => {
-    const one = ${box}, last = document.createRange();
-    last.setStart(one.firstChild, one.firstChild.length - "harbour".length);
-    last.setEnd(one.firstChild, one.firstChild.length);
+    const one = ${box}, texts = document.createTreeWalker(one, NodeFilter.SHOW_TEXT), last = document.createRange();
+    // The word's first letter, in whichever piece of text that is.
+    let at = one.textContent.lastIndexOf("harbour");
+    while (texts.nextNode() && at >= texts.currentNode.length) at -= texts.currentNode.length;
+    last.setStart(texts.currentNode, at);
+    last.setEnd(one, one.childNodes.length);
     const { left, top, width, height } = last.getBoundingClientRect();
-    return document.elementFromPoint(left + width / 2, top + height / 2) === one;
+    return last.toString() === "harbour" && one.contains(document.elementFromPoint(left + width / 2, top + height / 2));
   })()`), "its last word is in sight");
   await key(on, "a", 65, 2);
   assert.equal(await selected(on), words);
@@ -103,7 +107,7 @@ void it("rule: a comment answered in words alone has them in its thread, as text
   await on.click("Comments on Taxi 80");
   await answersAre(on, "thread", MARKUP);
   const box = `${boxesIn("thread")}[0]`;
-  assert.deepEqual(await on.browser.evaluate(`[${box}.children.length, window.ran ?? false, getComputedStyle(${box}).whiteSpaceCollapse]`), [0, false, "preserve"]);
+  assert.deepEqual(await on.browser.evaluate(`[${box}.innerText, window.ran ?? false]`), [MARKUP, false], "letter by letter, and nothing in it runs");
   assert.equal(await on.browser.evaluate(ALERTS + ".length"), 0, "said in one place");
   // By the mouse, from its first letter to below its last.
   const { x, y, to } = await on.browser.evaluate<{ x: number; y: number; to: number }>(`(() => { const one = ${box}; one.scrollIntoView({ block: "center" }); const words = document.createRange(); words.selectNodeContents(one); const { left, top } = words.getClientRects()[0]; return { x: left, y: top + 4, to: one.getBoundingClientRect().bottom - 2 }; })()`);
@@ -121,19 +125,104 @@ void it("rule: at the foot each answer in words stands beside its own sentence, 
   const { on, does } = await screen("ann", WIDE);
   does.says = "First we book the boat.";
   await on.pressBlock("go");
-  await on.waitFor("Show answer");
+  await on.wait(`${ALERTS}.length === 1`);
   await answersAre(on, "foot");
   does.says = MARKUP;
   await on.pressBlock("go");
   await on.wait(`${ALERTS}.length === 2`);
-  await showsAnswer(on, MARKUP);
-  await showsAnswer(on, MARKUP); // The other one's button, below it.
+  // Each button is its own sentence's: the newest act's is the upper one.
+  await on.click("Show answer");
+  await answersAre(on, "foot", MARKUP);
+  await on.click("Show answer");
   await answersAre(on, "foot", MARKUP, "First we book the boat.");
+  await on.click("Hide answer");
+  await answersAre(on, "foot", "First we book the boat.");
   assert.deepEqual(await on.browser.evaluate(ALERTS), [SENTENCE, SENTENCE]);
-  assert.deepEqual(await on.browser.evaluate(`${boxesIn("foot")}.map((one) => [one.previousElementSibling.querySelector("[role=alert]").textContent, one.closest("[role=alert], [role=status], [aria-live]")])`), [[SENTENCE, null], [SENTENCE, null]]);
+  assert.equal(await on.browser.evaluate(`${boxesIn("foot")}[0].closest("[role=alert], [role=status], [aria-live]")`), null, "no answer is read out by itself");
   const { on: his } = await screen("bob");
   await his.wait(`document.querySelector(".foot .exo-circle")`);
   assert.equal(await his.has("Show answer"), false);
+});
+
+void it("rule: words that answer a finished change are at the foot too, once for all that they answer, and Hide this takes them away whole; a look that failed without words is the bar's alone", { skip }, async () => {
+  const { on, does, model } = await screen("ann", WIDE);
+  const before = await on.browser.evaluate<number>(`${ALERTS}.length`);
+  const told = (many: number) => on.wait(`${ALERTS}.length === ${String(many)}`);
+  const { pass } = await pageClock(on.browser); // It loads the page anew.
+  await told(before);
+  const bar = (words: string) => on.wait(`document.querySelector(".exo-bar [role=status]").textContent === ${JSON.stringify(words)}`);
+  const finishes = async (ref: string) => {
+    await on.clickLine(ref);
+    await on.type("Now: ");
+    await on.enter();
+  };
+  const sent = model.requests.length;
+  does.says = undefined;
+  does.breaks = "after its change"; // To a look it refuses.
+  await finishes("line-6");
+  await pass(10_000);
+  await bar("Exo stopped before it finished. What it already changed is still here. Try again.");
+  assert.equal(await on.browser.evaluate<number>(`${ALERTS}.length`), before);
+  does.breaks = false;
+  does.says = "Both are fine.";
+  const free = model.hold();
+  await finishes("line-7");
+  await finishes("line-8");
+  await pass(10_000);
+  await bar("Exo is looking at your change…");
+  // A second act that the same words answer.
+  await on.pressBlock("go");
+  await on.wait(`document.querySelector(".exo-circle [role=img]").ariaLabel === "Exo is working"`);
+  free();
+  await on.wait(`document.querySelector(".exo-circle [role=img]").ariaLabel === "Exo is at rest"`);
+  assert.ok(model.requests.length > sent);
+  await told(before + 1);
+  await showsAnswer(on, "Both are fine.");
+  await on.click("Hide this");
+  await told(before);
+  // Its own words, after a look alone.
+  does.says = "That is a good time.";
+  await finishes("line-9");
+  await pass(10_000);
+  await told(before + 1);
+  await bar(SENTENCE);
+  await showsAnswer(on, "That is a good time.");
+});
+
+void it("rule: Hide this takes one sentence at the foot away with its answer, on this page alone and until it is loaded again; a later one comes all the same", { skip }, async () => {
+  const { on, does } = await screen("ann", NARROW);
+  const count = () => on.browser.evaluate<number>(`${ALERTS}.length`);
+  const told = (many: number) => on.wait(`${ALERTS}.length === ${String(many)}`);
+  const focused = () => on.browser.evaluate<string | null>(`document.activeElement.getAttribute("aria-label") ?? document.activeElement.textContent`);
+  const before = await count();
+  does.says = "Take the train.";
+  await on.pressBlock("go");
+  await told(before + 1);
+  await showsAnswer(on, "Take the train.");
+  await on.click("Hide this");
+  await told(before);
+  await answersAre(on, "foot");
+  for (let left = before; left > 0; left--) {
+    assert.equal(await focused(), "Show answer", "the focus is at the next one");
+    await on.click("Hide this");
+    await told(left - 1);
+  }
+  assert.equal(await focused(), "Ask Exo", "after the last one it is at the circle");
+  does.says = "Take the bus.";
+  await on.pressBlock("go");
+  await told(1);
+  await showsAnswer(on, "Take the bus.");
+  // Another act, though its words are those of one that is hidden.
+  does.says = "Take the train.";
+  await on.pressBlock("go");
+  await told(2);
+  await showsAnswer(on, "Take the train.");
+  await answersAre(on, "foot", "Take the train.", "Take the bus.");
+  await on.reload();
+  await told(before + 2);
+  await on.click("Hide this"); // Of both acts with the same words, which are said once.
+  await told(before + 1);
+  await showsAnswer(on, "Take the bus.");
 });
 
 for (const viewport of [WIDE, NARROW])
@@ -141,14 +230,15 @@ for (const viewport of [WIDE, NARROW])
     const { on, does, model } = await screen("bob", viewport);
     const words = `At ${String(viewport.width)}:\n${LONG}`;
     does.says = words;
+    const before = await on.browser.evaluate<number>(`${ALERTS}.length`);
     const free = model.hold();
     await on.pressBlock("go");
     // The last line above the foot.
     const low = await on.browser.evaluate<string>(`[...document.querySelectorAll('.b[data-id^="line-"]')].findLast((one) => one.getBoundingClientRect().bottom < document.querySelector(".foot").getBoundingClientRect().top - 12).dataset.id`);
     await on.clickLine(low);
     free();
-    // The one from the test before stands there too. The page goes up once, by what the sentence would cover of the line and the air under it.
-    await on.wait(`${ALERTS}.length === ${viewport.phone ? "2" : "1"}`);
+    // The page goes up once, by what the sentence would cover of the line and the air under it.
+    await on.wait(`${ALERTS}.length === ${String(before + 1)}`);
     await on.wait(`document.activeElement.getBoundingClientRect().bottom + 12 <= document.querySelector(".foot").getBoundingClientRect().top`);
     assert.equal(await on.browser.evaluate(`document.activeElement.closest(".b")?.dataset.id`), low);
     await answersAre(on, "foot");

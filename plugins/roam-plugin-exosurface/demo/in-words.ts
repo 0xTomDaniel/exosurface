@@ -26,7 +26,7 @@ export async function wordsTrip() {
 const PLACES = { thread: ".thread", foot: ".foot" } as const;
 export type Place = keyof typeof PLACES;
 /** In the page: the boxes with Exo's words in a place. */
-export const boxesIn = (place: Place) => `[...document.querySelectorAll('${PLACES[place]} [aria-label="Exo’s answer"]')]`;
+export const boxesIn = (place: Place) => `[...document.querySelectorAll('${PLACES[place]} [aria-label="Exo’s answer"]')].filter((one) => one.checkVisibility())`;
 /** Waits until the answers in a place are these, whole. */
 export const answersAre = (on: Screen, place: Place, ...wanted: readonly string[]) =>
   on.wait(`JSON.stringify(${boxesIn(place)}.map((one) => one.textContent)) === ${JSON.stringify(JSON.stringify(wanted))}`);

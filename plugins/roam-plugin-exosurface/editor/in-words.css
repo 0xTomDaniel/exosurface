@@ -4,6 +4,9 @@
 /* The button makes the row of the sentence no higher. */
 .answered{flex:none;display:flex;gap:12px;align-items:center}
 .answered button{flex:none;margin-block:-6px}
+.answered .x{width:24px;height:24px;margin-left:-8px;padding:0;border:0;background:none;color:var(--dim);font-size:16px;line-height:1}
+/* For a finger, and into the foot's edge, so that the sentence still has two rows. */
+@media (max-width:640px){.answered{gap:6px}.answered button{padding-inline:6px}.answered .x{width:32px;height:30px;margin:-6px -18px -6px -6px}}
 /* About six lines of it: the foot stands over the surface. */
 .foot .in-words{max-height:min(calc(6lh + 16px),20vh)}
 }

@@ -95,6 +95,8 @@ const REASONS = { mayNotWrite: "mayNotWrite", gone: "gone", place: "noPlace", re
 /** Why something came to nothing. `words`: what Exo answered all the same, which is not on the surface. */
 export interface Wrong {
   readonly why: string;
+  /** The act it is about. */
+  readonly cause?: string;
   readonly words?: string | undefined;
 }
 
@@ -104,12 +106,18 @@ export function StatusLine({ waits, behind, wrong, children }: { readonly childr
   const { unsaved, kept, offered, dismiss } = useLetters();
   const late = useLate(unsaved || waits);
   const old = useLate(behind);
-  if (!children && !late && !old && kept && wrong.length === 0 && offered.length === 0) return null;
+  /** The acts whose answer in words the person hid, for as long as this page is open. */
+  const [hidden, setHidden] = useState<readonly string[]>([]);
+  const told = wrong.filter(({ cause }) => cause === undefined || !hidden.includes(cause));
+  if (!children && !late && !old && kept && told.length === 0 && offered.length === 0) return null;
   return (
     <div className="status">
       {children}
-      {[...new Map(wrong.map((one) => [JSON.stringify([one.why, one.words]), one]))].map(([key, { why, words }]) => (
-        words === undefined ? <div role="alert" key={key}>{why}</div> : <Answered key={key} why={why} words={words} />
+      {[...new Map(told.map((one) => [JSON.stringify([one.why, one.words]), one]))].map(([key, { why, words }]) => (
+        words === undefined ? <div role="alert" key={key}>{why}</div> : <Answered key={key} why={why} words={words} hide={() => {
+          const those = told.flatMap((one) => (one.why === why && one.words === words && one.cause !== undefined ? [one.cause] : []));
+          setHidden((was) => [...was, ...those]);
+        }} />
       ))}
       {late && <div role="status">{t("notSavedYet")}</div>}
       {old && <div role="status">{t("behind")}</div>}
@@ -120,7 +128,7 @@ export function StatusLine({ waits, behind, wrong, children }: { readonly childr
 }
 
 /** The words are opened by the person, each time anew: the sentence may stand for long, and they would take the surface's room. */
-function Answered({ why, words }: { readonly why: string; readonly words: string }) {
+function Answered({ why, words, hide }: { readonly why: string; readonly words: string; readonly hide: () => void }) {
   const { t } = useMessages(messages);
   const [open, setOpen] = useState(false);
   return (
@@ -128,10 +136,23 @@ function Answered({ why, words }: { readonly why: string; readonly words: string
       <div className="answered">
         <div role="alert">{why}</div>
         <button type="button" aria-expanded={open} onClick={() => { setOpen(!open); }}>{t(open ? "hideAnswer" : "showAnswer")}</button>
+        <button type="button" className="x" aria-label={t("hideThis")} onClick={({ currentTarget }) => {
+          focusBeside(currentTarget);
+          hide();
+        }}>×</button>
       </div>
       {open && <InWords text={words} />}
     </>
   );
+}
+
+/** The button `gone` is about to go: the focus goes to the answer after it, else to the one before, else to Exo's circle. */
+function focusBeside(gone: HTMLElement): void {
+  const foot = gone.closest(".foot");
+  const rows = [...foot?.querySelectorAll(".answered") ?? []];
+  const at = rows.findIndex((row) => row.contains(gone));
+  const next = (rows[at + 1] ?? rows[at - 1])?.querySelector("button") ?? foot?.querySelector<HTMLElement>(".asking .go");
+  next?.focus({ preventScroll: true });
 }
 
 function Refused({ words, why, done }: Offered & { readonly done: () => void }) {

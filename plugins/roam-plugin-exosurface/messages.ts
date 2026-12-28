@@ -52,6 +52,7 @@ export const messages = surfacesPlugin.messages({
     exoAnswer: "Exo’s answer",
     showAnswer: "Show answer",
     hideAnswer: "Hide answer",
+    hideThis: "Hide this",
     exoReads: "Exo is reading",
     findExo: "Find Exo",
     newReplies: (count: number) => (count === 1 ? "1 new reply" : `${String(count)} new replies`),
