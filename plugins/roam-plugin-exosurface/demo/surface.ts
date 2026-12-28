@@ -9,6 +9,23 @@
 //          a sentence it waits. Only the model is scripted.
 //   typing two people type in one line, Pi Roam restarts, and the time a letter takes at 200 and 800 blocks is printed
 //          (surface-typing.ts).
+//   values  Ann and Bob set each kind of value on one surface, each in a browser, outside a card and in one; then a journal of 28, 56
+//          and 112 days is written in by both, with a restart: every entry is there, and how long a letter, its save and a reload take.
+//   dragging  demo/surface-dragging.ts: Ann drags lines, a section and columns, and Bob sees it; each kind of drag is pictured.
+//   title  the surface's name above its lines in two browsers: renamed there and from outside, refused, and left in the middle of a
+//          rename; the keys between it and the first line. It is pictured at both widths, in light and dark (surface-title.ts).
+//   answers   Exo answers comments in their threads: the receipt, and what opens by itself, waits and stays unread. It prints each check.
+//   rounds Exo's latest round, its acts written in the step, is marked on two open pages; each part goes back by one press,
+//          and a removed line also from Removed. Pictures at both widths, in light and dark.
+//   asked  a person asks Exo in comments and by a line; it works in real turns with its own tools, and what it did is marked, goes
+//          back by one press, and leaves what is kept as it is: demo/surface-asked.ts.
+//   keep   demo/surface-keeping.ts: Ann keeps blocks, Exo and Bob change what they may, all but the kept is cleared and put back,
+//          and four blocks are kept as one, filled by Exo and copied blank.
+//   ask    asks Exo at the circle and by @Exo, and shows its answers: demo/surface-ask.ts.
+//   blank  an empty surface has the cursor when a row opens it, shows Exo's first lines at its top, and has the circle at its place
+//          above the bottom, at 1100 by 1300 and at 390 by 844 (surface-blank.ts).
+//   circle  the line a person types in goes up from under Exo's circle: at a tap, as it grows, at Enter and in a smaller window; it is
+//          pictured at 1100 by 1300 and at 390 by 844 (surface-circle.ts).
 // Pictures go to $QC_SCREENSHOTS where it is set, else to a temporary folder it names.
 import assert from "node:assert/strict";
 import { mkdtempSync } from "node:fs";
@@ -22,9 +39,19 @@ import { commentedServer, commenter, screenOf } from "../test/comments/screen.ts
 import { everyKind, insert, plain } from "../test/every-kind.ts";
 import { clientOf, exoOf, personAt } from "../test/support.ts";
 import { openItinerary } from "./itinerary.ts";
+import { answers } from "./surface-answers.ts";
+import { dragging } from "./surface-dragging.ts";
+import { keeping } from "./surface-keeping.ts";
+import { ask } from "./surface-ask.ts";
+import { asked } from "./surface-asked.ts";
+import { circle } from "./surface-circle.ts";
 import { NARROW, openSurface, WIDE } from "./surface-page.ts";
+import { rounds } from "./surface-rounds.ts";
 import { typing } from "./surface-typing.ts";
 import { writing } from "./surface-writing.ts";
+import { values } from "./surface-values.ts";
+import { title } from "./surface-title.ts";
+import { blank } from "./surface-blank.ts";
 
 const pictures = process.env["QC_SCREENSHOTS"] ?? mkdtempSync(join(tmpdir(), "exosurface-surface-"));
 
@@ -230,7 +257,7 @@ async function exo(): Promise<void> {
   }
 }
 
-const STEPS: Readonly<Record<string, () => Promise<void>>> = { open, comments, exo, typing, writing: () => writing(pictures) };
+const STEPS: Readonly<Record<string, () => Promise<void>>> = { open, comments, exo, values, typing, writing: () => writing(pictures), dragging: () => dragging(pictures), title: () => title(pictures), blank: () => blank(pictures), asked: () => asked(pictures), answers: () => answers(pictures), ask: () => ask(pictures), circle: () => circle(pictures), keep: () => keeping(pictures), rounds: async () => rounds(pictures) };
 const step = STEPS[process.argv[2] ?? ""];
 if (step === undefined) {
   console.error(`surface: one of ${Object.keys(STEPS).join(", ")}`);

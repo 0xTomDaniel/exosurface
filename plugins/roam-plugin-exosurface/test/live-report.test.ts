@@ -1,12 +1,20 @@
 // What the open page says of Exo while it looks at a finished change, on a real Pi Roam server with only the model scripted.
 import assert from "node:assert/strict";
-import { it } from "node:test";
-import { type Estimate, exo, notTheOwner, openEstimate, PRESS } from "../demo/estimate.ts";
-import { type Answer, wordsOf } from "../demo/scripted-model.ts";
+import { after, it } from "node:test";
+import { type Estimate, estimateServer, exo, notTheOwner, openEstimate as open, PRESS } from "../demo/estimate.ts";
+import { type Answer, type Script, wordsOf } from "../demo/scripted-model.ts";
 import { holdBack, letGo } from "../demo/surface-page.ts";
+import { pageClock } from "./page-clock.ts";
 
 const skip = process.env["CHROMIUM_BIN"] ? false : "no headless Chromium here (CHROMIUM_BIN)";
+const running = skip === false ? await estimateServer() : undefined;
+after(() => running?.close());
+const openEstimate = (script: Script) => open("light", script, notTheOwner, undefined, running);
+// The first page of a server is slow, as is the first of Exo's turns: the first test finds them there.
+const first = running && (await openEstimate((request): Answer => (isLook(request) ? { say: "" } : exo(request))));
 const LOOKS = "Exo is looking at your change…";
+// Longer than the pause after a changed field is left (2.5 s).
+const LEFT = 3500;
 const NOTHING = "Exo looked and had nothing to add.";
 
 const says = ({ page }: Estimate, words: string) => page.browser.wait(`document.querySelector(".exo-bar [role=status]")?.textContent === ${JSON.stringify(words)}`);
@@ -17,10 +25,12 @@ async function changes(estimate: Estimate, words: string): Promise<void> {
   await estimate.page.browser.evaluate(`person.field("Unit price").focus()`);
 }
 
-void it("shared-page#acceptance-look-starts, acceptance-look-nothing: says within five seconds that Exo looks, also after a reload, then that it had nothing to add", { skip }, async () => {
-  const estimate = await openEstimate("light", (request): Answer => (isLook(request) ? { say: "" } : exo(request)));
+void it("shared-page#acceptance-look-starts, acceptance-look-nothing: says within five seconds that Exo looks, also after a reload, then that it had nothing to add", { skip }, async (t) => {
+  assert.ok(first);
+  const estimate = first;
   try {
     const free = estimate.model.hold();
+    t.after(free);
     await changes(estimate, "6");
     const left = Date.now();
     await says(estimate, LOOKS);
@@ -43,16 +53,19 @@ void it("shared-page#acceptance-look-starts, acceptance-look-nothing: says withi
 
 void it("rule: a look that failed says why, until a later one is over", { skip }, async () => {
   let breaks = true;
-  const estimate = await openEstimate("light", (request): Answer => {
+  const estimate = await openEstimate((request): Answer => {
     if (!isLook(request)) return exo(request);
     return breaks ? { refuse: "the model is out of order" } : { say: "" };
   });
   try {
+    const { pass } = await pageClock(estimate.page.browser);
     await changes(estimate, "6");
-    await says(estimate, "Exo stopped before it was done with this, because something went wrong. What it had changed is still on the surface. Try again.");
+    await pass(LEFT);
+    await says(estimate, "Exo stopped before it finished. What it already changed is still here. Try again.");
     await circle(estimate, "Exo is at rest");
     breaks = false;
     await changes(estimate, "0");
+    await pass(LEFT);
     await says(estimate, NOTHING);
   } finally {
     await estimate.close();
@@ -60,9 +73,9 @@ void it("rule: a look that failed says why, until a later one is over", { skip }
 });
 
 void it("rule: a refused act and one that failed are both told, the failed one still after a reload and until that button is pressed again", { skip }, async () => {
-  const [refused, failed] = ["You do not have the right to do this on this surface. Nothing was changed.", "Exo stopped before it was done with this, because something went wrong. What it had changed is still on the surface. Try again."];
+  const [refused, failed] = ["You do not have the right to do this on this surface. Nothing was changed.", "Exo stopped before it finished. What it already changed is still here. Try again."];
   let breaks = true;
-  const estimate = await openEstimate("light", (request): Answer => (breaks && isPress(request) ? { refuse: "the model is out of order" } : exo(request)), notTheOwner);
+  const estimate = await openEstimate((request): Answer => (breaks && isPress(request) ? { refuse: "the model is out of order" } : exo(request)));
   try {
     const { browser } = estimate.page;
     const told = (...lines: readonly string[]) => browser.wait(`JSON.stringify([...document.querySelectorAll(".foot [role=alert]")].map((one) => one.textContent)) === ${JSON.stringify(JSON.stringify(lines))}`);
