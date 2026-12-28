@@ -3,9 +3,10 @@
 import assert from "node:assert/strict";
 import { after, it } from "node:test";
 import { BACKGROUND_CONTEXT as context, until } from "@earendil-works/pi-roam/v1";
-import { within } from "@earendil-works/pi-roam/v1/testing";
+import { DESKTOP, within } from "@earendil-works/pi-roam/v1/testing";
 import { SurfaceActs, SurfaceReport } from "../contract.ts";
 import { answeredTrip } from "../demo/surface-answers.ts";
+import { NARROW } from "../demo/surface-page.ts";
 import { commenter, screenOf } from "./comments/screen.ts";
 import { insert, plain } from "./every-kind.ts";
 import { skip } from "./one-server.ts";
@@ -19,6 +20,9 @@ after(async () => {
   await trip?.close();
 });
 const says = async (words: string) => { await hers?.wait(`document.querySelector(".exo-bar [role=status]").textContent === ${JSON.stringify(words)}`); };
+/** What New replies says, to the eye; null: it is not there. */
+const news = async (words: string | null) => { await hers?.wait(`([...document.querySelectorAll(".exo-bar button")].filter((one) => one.checkVisibility({ opacityProperty: true })).map((one) => one.textContent).find((one) => one.includes("new repl")) ?? null) === ${JSON.stringify(words)}`); };
+const isSeen = async (words: string) => { await hers?.wait(`[...document.querySelectorAll(".thread .msg")].some((one) => one.textContent.includes(${JSON.stringify(words)}) && ((at) => at.top > document.querySelector(".exo-bar").getBoundingClientRect().bottom && at.bottom < innerHeight)(one.getBoundingClientRect()))`); };
 const NOTHING = "Exo looked and had nothing to add.", CHANGED = "Exo looked and changed the surface.", USUAL = "Exo can edit here. A purple edge marks its changes.";
 
 void it("rule: the bar says what became of the last thing Exo was asked, a comment too: after a look with nothing to add, an answer that changed a block says so, and one that only replied leaves the usual line", { skip }, async () => {
@@ -40,8 +44,6 @@ void it("rule: the bar says what became of the last thing Exo was asked, a comme
 
 void it("rule: New replies counts what others wrote and she has not read, and each press opens the next of them, down the surface", { skip }, async () => {
   assert.ok(trip && hers);
-  const news = (words: string | null) => hers.wait(`([...document.querySelectorAll(".exo-bar button")].map((one) => one.textContent).find((one) => one.includes("new repl")) ?? null) === ${JSON.stringify(words)}`);
-  const isSeen = (words: string) => hers.wait(`[...document.querySelectorAll(".thread .msg")].some((one) => one.textContent.includes(${JSON.stringify(words)}) && ((at) => at.top > document.querySelector(".exo-bar").getBoundingClientRect().bottom && at.bottom < innerHeight)(one.getBoundingClientRect()))`);
   // A line that came last, and stands first.
   assert.ok((await (await clientOf(trip.server, trip.bob, trip.session, context, "their page")).act(insert("first", plain, { "": "Friday" }, null, "taxi"))).ok);
   await (await commenter(trip.server, trip.session, trip.bob)).add("three", "first", "Is this one three?");
@@ -59,6 +61,8 @@ void it("rule: New replies counts what others wrote and she has not read, and ea
   assert.equal(await hers.browser.evaluate(`document.activeElement.closest(".b")?.dataset.id`), "line-5", "her cursor stays in its line");
   await hers.click("2 new replies");
   await isSeen("How many fit?");
+  // Read, before the next one comes: until then the button says 2 of these.
+  await news(null);
   await hers.clickBox();
   await (await commenter(trip.server, trip.session, trip.bob)).add("four", "first", "And this one?");
   await news("2 new replies");
@@ -66,6 +70,46 @@ void it("rule: New replies counts what others wrote and she has not read, and ea
   await isSeen("And this one?");
   assert.equal((await hers.box())?.focused, false, "what she types goes in no other thread");
   await news(null);
+  assert.deepEqual([hers.errors(), trip.server.errors], [[], []]);
+});
+
+void it("rule: on a narrow phone a second press where New replies was, once she has read the last, meets no other button, leaves the reply open and the cursor where it is; after Enter on it nothing unseen has the focus", { skip }, async () => {
+  assert.ok(trip && hers);
+  const { browser } = hers;
+  const bobs = await commenter(trip.server, trip.session, trip.bob);
+  const button = `[...document.querySelectorAll(".exo-bar button")].find((one) => one.textContent === "2 new replies")`;
+  await browser.size({ ...NARROW, width: 360 });
+  await hers.clickLine("line-18");
+  await bobs.add("again", "line-20", "Is this twenty?");
+  await news("2 new replies");
+  // Down the surface the bar stands still at the top.
+  await browser.evaluate(`document.querySelector('.b[data-id="line-20"]').scrollIntoView({ block: "center" })`);
+  const at = await browser.evaluate<{ x: number; y: number }>(`(({ left, top, width, height }) => ({ x: left + width / 2, y: top + height / 2 }))(${button}.getBoundingClientRect())`);
+  const press = async () => { for (const type of ["mousePressed", "mouseReleased"]) await browser.call("Input.dispatchMouseEvent", { type, ...at, button: "left", clickCount: 1 }); };
+  await press();
+  await isSeen("Is this twenty?");
+  await news(null);
+  assert.equal(await browser.evaluate(`document.elementFromPoint(${String(at.x)}, ${String(at.y)}).closest("button")?.textContent`), undefined);
+  await press();
+  await isSeen("Is this twenty?");
+  assert.equal(await browser.evaluate(`document.activeElement.closest(".b")?.dataset.id`), "line-18", "her cursor stays in its line");
+  await hers.clickBox();
+  await press();
+  await isSeen("Is this twenty?");
+  assert.equal((await hers.box())?.focused, true, "her cursor stays in the box");
+  await hers.clickLine("line-18");
+  await hers.boxIs(null);
+
+  await bobs.add("keys", "line-21", "Is this one?");
+  await news("2 new replies");
+  await browser.evaluate(`${button}.focus()`);
+  await hers.enter();
+  await isSeen("Is this one?");
+  await news(null);
+  const focused = `document.activeElement.closest(".exo-bar")?.textContent`;
+  assert.equal(await browser.evaluate(focused), undefined);
+  assert.equal(await browser.evaluate(`(() => { for (const one of document.querySelectorAll(".exo-bar .news, .exo-bar .news *")) one.focus(); return ${focused}; })()`), undefined, "nor can it get it");
+  await browser.size(DESKTOP);
   assert.deepEqual([hers.errors(), trip.server.errors], [[], []]);
 });
 

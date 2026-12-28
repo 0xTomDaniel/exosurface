@@ -7,7 +7,8 @@ import { BACKGROUND_CONTEXT as context, type SessionId } from "@earendil-works/p
 import { person, type TestServer, thingsStore } from "@earendil-works/pi-roam/v1/testing";
 import { PRESS } from "../demo/estimate.ts";
 import { changesIn } from "../demo/itinerary.ts";
-import { NARROW } from "../demo/surface-page.ts";
+import { wordsOf } from "../demo/scripted-model.ts";
+import { NARROW, WIDE } from "../demo/surface-page.ts";
 import { commentedServer, commenter, screenOf } from "./comments/screen.ts";
 import { everyKind, insert, plain } from "./every-kind.ts";
 import { storedTurns } from "./stored.ts";
@@ -35,9 +36,9 @@ async function open(alsoBob = false) {
   assert.ok((await exo.act(insert("lunch", plain, { "": "Lunch at one" }), insert("dinner", plain, { "": "Dinner at eight" }), insert("tea", plain, { "": "Tea at five" }))).ok);
   return onScreens(session, exo, alsoBob);
 }
-async function onScreens(session: SessionId, exo: Awaited<ReturnType<typeof clientOf>>, alsoBob: boolean) {
-  const hers = await screenOf(server, ann, session);
-  const his = alsoBob ? await screenOf(server, bob, session) : undefined;
+async function onScreens(session: SessionId, exo: Awaited<ReturnType<typeof clientOf>>, alsoBob: boolean, viewport?: Parameters<typeof screenOf>[3]) {
+  const hers = await screenOf(server, ann, session, viewport);
+  const his = alsoBob ? await screenOf(server, bob, session, viewport) : undefined;
   return {
     session, exo, hers,
     his: his ?? hers,
@@ -424,15 +425,15 @@ void it("rule: a comment behind a press and a new line that hang waits with its 
 });
 
 const button = (ref: string, words: string) => insert(ref, { type: "button", text: true, value: { action: ref, sends: [], look: "primary" } }, { "": words });
-/** Ann on a surface with a line and two buttons. */
-async function pressing() {
+/** Ann on a surface with a line and two buttons, and `more` lines under them. */
+async function pressing(viewport?: Parameters<typeof screenOf>[3], more = 0, alsoBob = false) {
   const session = await running.session(ann);
   const exo = await clientOf(server, exoOf(session), session);
-  assert.ok((await exo.act(insert("lunch", plain, { "": "Lunch" }), button("go", "Work it out"), button("book", "Book it"))).ok);
+  assert.ok((await exo.act(insert("lunch", plain, { "": "Lunch" }), button("go", "Work it out"), button("book", "Book it"), ...Array.from({ length: more }, (_, n) => insert(`more${String(n)}`, plain, { "": `Line ${String(n)}` })))).ok);
   /** Each press kept for Exo: its button, and the finished changes it was told with. */
   const kept = () => storedTurns(server.dataDir, session).map((words) => [(JSON.parse(PRESS.exec(words)?.[1] ?? "{}") as { button?: string }).button, changesIn(words).map(({ ref }) => ref)]);
   return {
-    ...(await onScreens(session, exo, false)), kept,
+    ...(await onScreens(session, exo, alsoBob, viewport)), kept,
     keptAll: async (count: number) => {
       for (const end = Date.now() + 5000; kept().length < count && Date.now() < end;) await sleep(20);
       assert.equal(kept().length, count, JSON.stringify(kept()));
@@ -461,18 +462,60 @@ void it("roam-page-turns#acceptance-press: presses made while the answer to one 
   }
 });
 
-void it("roam-page-turns#acceptance-press: at the top of the page a button stays under a resting mouse when the first letter typed in the line above it moves Exo's summary, and the press reaches Exo once", { skip }, async () => {
-  const { hers, kept, keptAll, close } = await pressing();
+for (const [width, viewport, who] of [["390", NARROW, "her"], ["1100", WIDE, "her"], ["1100", WIDE, "his"]] as const) for (const scrolled of [0, 60])
+  void it(`shared-page#acceptance-marks-clear, roam-page-turns#acceptance-press: the first letter she types in a line of Exo's moves no line, and the press of the button under ${who} resting mouse reaches Exo once, ${width} wide, scrolled by ${String(scrolled)}`, { skip }, async () => {
+    const { hers, his, close } = await pressing(viewport, 60, who === "his");
+    const presser = who === "his" ? his : hers;
+    const typed = `Soup ${who} ${width} ${String(scrolled)} `;
+    const says = (words: string) => presser.wait(`((one) => one?.checkVisibility({ visibilityProperty: true }) && one.textContent)(document.querySelector(".sheet .batch")) === ${JSON.stringify(words)}`);
+    const scroller = `(() => { let one = document.querySelector(".sheet").parentElement; while (one.scrollHeight <= one.clientHeight || getComputedStyle(one).overflowY === "visible") one = one.parentElement; return one; })()`;
+    const places = () => presser.browser.evaluate<readonly number[]>(`[...document.querySelectorAll(".sheet .b, .sheet .batch")].map((one) => one.getBoundingClientRect().top)`);
+    /** The presses Exo's model was given, with the finished changes it was told with each. */
+    const given = () => (running.model.requests.findLast(({ messages }) => messages.some((one) => wordsOf(one).includes(typed)))?.messages ?? []).map(wordsOf)
+      .flatMap((words) => { const press = PRESS.exec(words)?.[1]; return press === undefined ? [] : [[(JSON.parse(press) as { button?: string }).button, changesIn(words).map(({ ref }) => ref)]]; });
+    try {
+      await presser.browser.evaluate(`${scroller}.scrollTop = ${String(scrolled)}`);
+      await hers.clickLine("lunch");
+      await says("Exo added 63 blocksRemove all");
+      assert.equal(await presser.browser.evaluate(`${scroller}.scrollTop`), scrolled);
+      const before = await places();
+      const at = { ...await presser.browser.evaluate<{ x: number; y: number }>(`(({ left, top, height }) => ({ x: left + 30, y: top + height / 2 }))(document.querySelector('.b[data-id="go"] .viz').getBoundingClientRect())`), button: "left", clickCount: 1 };
+      await hers.type(typed);
+      // By then the marks are drawn anew.
+      await says("Exo added 62 blocksRemove all");
+      for (const type of ["mousePressed", "mouseReleased"]) await presser.browser.call("Input.dispatchMouseEvent", { type, ...at });
+      for (const end = Date.now() + 5000; given().length === 0 && Date.now() < end;) await sleep(20);
+      await presser.wait(`!document.querySelector(".foot .status")`);
+      // What she has not finished is not told with his press.
+      assert.deepEqual(given(), [["go", who === "his" ? [] : ["lunch"]]]);
+      assert.deepEqual(await places(), before);
+    } finally {
+      await close();
+    }
+  });
+
+void it("shared-page#acceptance-marks-clear, roam-page-turns#acceptance-press: a letter that brings back what a line said before Exo changed it moves no button either", { skip }, async () => {
+  const session = await running.session(ann);
+  const exo = await clientOf(server, exoOf(session), session);
+  assert.ok((await (await clientOf(server, ann, session)).act(insert("lunch", plain, { "": "Lunch!" }), button("go", "Work it out"))).ok);
+  assert.ok((await exo.act({ do: "text", ref: "lunch", old: "Lunch!", new: "Lunch" })).ok);
+  const { hers, close } = await onScreens(session, exo, false);
   try {
+    await hers.waitFor("Change back: Lunch");
     await hers.clickLine("lunch");
-    const at = { ...await hers.browser.evaluate<{ x: number; y: number }>(`(({ left, top, height }) => ({ x: left + 30, y: top + height / 2 }))(document.querySelector('.b[data-id="go"] .viz').getBoundingClientRect())`), button: "left", clickCount: 1 };
-    await hers.type("Fish: ");
-    // Only then the marks are drawn anew: whoever presses sooner presses what was there before.
-    await hers.wait(`!document.querySelector('.b[data-id="lunch"]').classList.contains("add")`);
-    for (const type of ["mousePressed", "mouseReleased"]) await hers.browser.call("Input.dispatchMouseEvent", { type, ...at });
-    await keptAll(1);
+    await hers.end();
+    const place = () => hers.browser.evaluate<{ x: number; y: number }>(`(({ left, top, height }) => ({ x: left + 30, y: top + height / 2 }))(document.querySelector('.b[data-id="go"] .viz').getBoundingClientRect())`);
+    const at = await place();
+    await hers.type("!");
+    await hers.wait(`![...document.querySelectorAll(".exo-did button")].some((one) => one.checkVisibility({ visibilityProperty: true }))`);
+    assert.deepEqual(await place(), at);
+    const before = running.model.requests.length;
+    /** The presses in the newest request that Exo's model was given since. */
+    const given = () => (running.model.requests.slice(before).at(-1)?.messages ?? []).flatMap((one) => { const press = PRESS.exec(wordsOf(one))?.[1]; return press === undefined ? [] : [(JSON.parse(press) as { button?: string }).button]; });
+    for (const type of ["mousePressed", "mouseReleased"]) await hers.browser.call("Input.dispatchMouseEvent", { type, ...at, button: "left", clickCount: 1 });
+    for (const end = Date.now() + 5000; given().length === 0 && Date.now() < end;) await sleep(20);
     await hers.wait(`!document.querySelector(".foot .status")`);
-    assert.deepEqual(kept(), [["go", ["lunch"]]]);
+    assert.deepEqual(given(), ["go"]);
   } finally {
     await close();
   }

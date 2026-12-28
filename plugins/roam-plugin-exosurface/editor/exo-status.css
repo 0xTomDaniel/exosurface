@@ -8,6 +8,8 @@
 /* Holds New replies (surface-comments.tsx), which stands beside what the bar says, as Find Exo does. */
 .exo-bar .news{display:contents}
 .exo-bar .news button{margin-block:-6px}
+.exo-bar .place{display:grid;margin-block:-6px;opacity:0}
+.exo-bar .place button{margin:0}
 .exo-bar:has(.news button) .say{flex-basis:150px}
 /* Where what it says at rest takes two rows, all of it does: no line moves when it says something else, as at the first letter a person types. */
 @media (max-width:1000px){.exo-bar .say{min-height:round(up,2lh,1px);align-content:center}}
