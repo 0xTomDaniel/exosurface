@@ -79,8 +79,9 @@ export function cellEdits(blocks: readonly SurfaceBlock[], ref: Ref, field: Fiel
   return was !== undefined && "number" in was && was.number === now.value && was.unit === now.unit ? [] : set({ number: now.value, unit: now.unit });
 }
 
-/** The edits that give a block the time or amount that Exo suggests: an ordinary change of the person's, made on what they see now. */
-export function suggestedEdits(block: SurfaceBlock, { ref, field, value }: Suggested): readonly ValueEdit[] {
+/** The edits that give a block the time, amount or priority that Exo suggests: an ordinary change of the person's, made on what they see now. */
+export function suggestedEdits(block: SurfaceBlock, { ref, field, value }: Suggested): readonly (ValueEdit | Extract<Edit, { do: "priority" }>)[] {
+  if ("priority" in value) return [{ do: "priority", ref, priority: value.priority }];
   if (block.type === "item") return [{ do: "value", ref, field, value: { ...value } }];
   const parts = "time" in value ? { value: value.time } : "number" in value ? { value: value.number, unit: value.unit, ...(value.as !== undefined && { as: value.as }) } : {};
   return Object.entries(parts).map(([part, said]) => ({ do: "value", ref, field: part, value: said }));

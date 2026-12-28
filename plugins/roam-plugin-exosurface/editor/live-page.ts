@@ -18,7 +18,7 @@ import { openSeveral } from "./keeping-several.ts";
 import { openHandles } from "./moving-handles.ts";
 import { toldOf } from "./moving-items.ts";
 import { type Marker, markerBehind, markerIn, markerTyped, openPriorityTags, typedPriority } from "./priority.ts";
-import { shown as valueSaid, type SurfaceBlock } from "./surface-page.ts";
+import { suggestibleSaid as valueSaid, type SurfaceBlock } from "./surface-page.ts";
 import { editOf, fieldAt, lineAt, type SharedText, typeIn, type Typing, writeField } from "./typed.ts";
 import { keyInRow } from "./rows.tsx";
 import { cellEdits, followControls, followField, type NotRead, suggestedEdits, type ValueEdit, valueEdits } from "./values.ts";
@@ -298,7 +298,7 @@ export function openLivePage({ box, pressed, diagram, wanted, changed, ask, me, 
     marks.reworded(ref);
   };
   const keptLook = openKeptLook(() => shown);
-  const tags = openPriorityTags({ menu: openBlockMenu(box, life.signal), blocks: () => shown, mayChange: () => mayType, act: (edits) => { menuPage.act(edits); } });
+  const tags = openPriorityTags({ menu: openBlockMenu(box, life.signal), blocks: () => shown, mayChange: () => mayType, revision: () => copy.revision, act: (edits) => { menuPage.act(edits); } });
   const drawing: SurfaceDrawing = openDrawing({
     box,
     words,
@@ -491,7 +491,7 @@ export function openLivePage({ box, pressed, diagram, wanted, changed, ask, me, 
     letGo,
     use: (one) => {
       const block = shown.find(({ ref }) => ref === one.ref);
-      if (block !== undefined && !closed()) byPerson([one.ref], () => { did(suggestedEdits(block, one)); show(); });
+      if (block !== undefined && !closed()) menuPage.act(suggestedEdits(block, one));
     },
   });
   /** Those the server told, and what Exo made of a value while the person still writes it: they see it nowhere else until they are done. */
@@ -622,7 +622,7 @@ export function openLivePage({ box, pressed, diagram, wanted, changed, ask, me, 
   };
   const menuPage: MenuPage = {
     selectMore: (ref) => { several.start(ref); },
-    words, newRef, blocks: () => shown,
+    words, newRef, blocks: () => shown, revision: () => copy.revision,
     comment: (ref) => { comments.comment(ref); },
     act: (edits, caret, at = 0) => {
       const { refs, moved } = toldOf(shown, edits);
@@ -802,7 +802,8 @@ export function openLivePage({ box, pressed, diagram, wanted, changed, ask, me, 
     // Not what is pasted or dropped there.
     const isTyped = event instanceof InputEvent && event.inputType.startsWith("insert") && !event.inputType.startsWith("insertFrom");
     const caret = selected?.rangeCount ? startIn(line, selected.getRangeAt(0)) : undefined;
-    const marker = (isTyped && caret !== undefined ? markerTyped(now, caret, event.data ?? "") : undefined) ?? (had && markerIn(had, now, caret));
+    const typed = isTyped && caret !== undefined ? markerTyped(now, caret, event.data ?? "") : undefined;
+    const marker = typed ? { ...typed, seen: copy.revision } : had && markerIn(had, now, caret);
     // A row's cell is no line: what is typed there is no marker.
     const isLine = line.dataset["slot"] === undefined;
     if (isLine && marker) marked.set(ref, marker);

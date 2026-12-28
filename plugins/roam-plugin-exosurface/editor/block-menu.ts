@@ -26,6 +26,8 @@ export interface MenuPage {
   /** The surface as shown now, in reading order. */
   readonly blocks: () => readonly MenuBlock[];
   readonly words: Words;
+  /** Which revision that is of. */
+  readonly revision: () => number;
   /** A ref never used. */
   readonly newRef: () => Ref;
   /** Does `edits` as one act of the person's: shown at once, and taken back with the reason when it is refused. The cursor is then before letter `at` of `caret`, the first without it. */

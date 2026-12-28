@@ -62,6 +62,9 @@ export function shown(value: FieldValue | undefined): string {
   const { number, unit, as } = value;
   return as ?? (unit === "$" ? `$${String(number)}` : unit === "%" || unit === "" ? `${String(number)}${unit}` : `${String(number)} ${unit}`);
 }
+/** What Exo can suggest beside a person's own: a time, an amount with its unit, the words in the place of one, or a line's priority, null for none. */
+export type Suggestible = Exclude<FieldValue, { readonly state: unknown }> | { readonly priority: "high" | "medium" | "low" | null };
+export const suggestibleSaid = (value: Suggestible): string => ("priority" in value ? `${value.priority ?? "no"} priority` : shown(value));
 const numberOf = (value: FieldValue | undefined) => (value !== undefined && "number" in value ? value : undefined);
 
 export function pageOf(blocks: readonly SurfaceBlock[], words: Words): SurfacePage {

@@ -12,7 +12,7 @@
 // with it, when columns close, and undo) and live-sections.ts (what Exo reads by section, and what a value shows).
 import {checkBlock, isName, isOnlyWords, secondPart, slotsOf, withoutStale} from './live-blocks.ts';
 import {allJoined, endedGroups, groupOf, regrouped, together} from './live-group.ts';
-import {exoMayChange, exoMayWrite, keptFromExo} from './live-keep.ts';
+import {exoMayChange, exoMayWrite, keptFromExo, PRIORITY} from './live-keep.ts';
 import {authorId, changedMeanwhile, changedSince, closeColumns, endOf, holdsNewWork, join, move, Places, putBack, Refused, remove, same, takeRound, undo} from './live-moves.ts';
 import type {Entry, Own} from './live-moves.ts';
 import {changedValue, overruledAfter, overruledIn, saidIn, saysSame, standsBeside, suggestionsAfter, valueNamed, type Overruled, type Suggestion} from './live-suggestions.ts';
@@ -133,8 +133,8 @@ export type Edit =
    * Exo its own. `with` keeps it as one group with those, which stand beside it.
    */
   | {do: 'keep'; ref: Ref; keep: Keep['what'] | null; with?: readonly Ref[]}
-  /** Sets the block's priority, which moves nothing. Keep on the words leaves it open to Exo. */
-  | {do: 'priority'; ref: Ref; priority: Block['priority']};
+  /** Sets the block's priority, which moves nothing. Keep on the words leaves it open to Exo. `seen`: a person began to choose it on that revision, as for a value. */
+  | {do: 'priority'; ref: Ref; priority: Block['priority']; seen?: number};
 /** All of `edits` or none. The author's side makes `id` and sends the same one on every retry; the host gives `time`. */
 export interface Operation {id: string; author: Author; time: string; seen: number; /** Exo's always, a person's never: the id of the first transcript entry of Exo's run, which names it within the session. */ round?: number; cause?: CauseId; /** Why, in a few words of Exo's. */ why?: string | undefined; edits: readonly Edit[]}
 export interface Refusal {ok: false; code: Refused['code']; say: string; revision: number; /** Exo's values that stand beside a person's now, by this very refusal. */ suggests?: Suggestion[]}
@@ -199,7 +199,7 @@ class Working {
   /** The blocks this act took into a group, or no longer keeps with their value, and how a line among them without words is open. */
   readonly #grouped = new Map<Ref, NonNullable<Keep['open']>>();
   /** The times and amounts where this operation and someone else's change meet: what stood there before both, and for Exo's operation the block with what it asked for. */
-  readonly #met = new Map<string, {ref: Ref; name: string; was: Pick<Block, 'type' | 'value'>; asked: Block | null}>();
+  readonly #met = new Map<string, {ref: Ref; name: string; was: Pick<Block, 'type' | 'value' | 'priority'>; asked: Block | null}>();
   /** How many edits of Exo's went there and not in. */
   #besides = 0;
   /** Words given with a change of a value, for texts it adds, and the block changed. */
@@ -467,16 +467,15 @@ class Working {
     if (author.kind === 'exo' && changedSince(this.at(ref), seen, author)) throw changedMeanwhile(ref);
   }
   /**
-   * Notes a time or an amount that someone else changed since the author saw it: a person whose value stands over Exo's, or
-   * Exo, whose own does not go in then. True: it does not.
+   * Notes a time, an amount or a priority, by its `name`, that someone else changed since the author saw it, a person since
+   * `began`: a person whose value stands over Exo's, or Exo, whose own does not go in then. True: it does not. `asks`: a block with what the edit gives it.
    */
-  #meets(block: Block, edit: Extract<Edit, {do: 'value'}>, later: readonly OperationRow[]): boolean {
-    const {author, seen} = this.#operation, {ref} = block, name = valueNamed(block, edit.field), key = `${ref} ${String(name)}`, byExo = author.kind === 'exo';
-    const there = this.#surface.blocks.get(ref), other = name === null || there === undefined ? null : changedValue(there, name, byExo ? seen : Math.min(seen, edit.seen ?? seen), later);
+  #meets(block: Block, name: string | null, began: number | undefined, asks: (from: Block) => Block, later: readonly OperationRow[]): boolean {
+    const {author, seen} = this.#operation, {ref} = block, key = `${ref} ${String(name)}`, byExo = author.kind === 'exo';
+    const there = this.#surface.blocks.get(ref), other = name === null || there === undefined ? null : changedValue(there, name, byExo ? seen : Math.min(seen, began ?? seen), later);
     if (name === null || other === null || other.by.kind === author.kind) return false;
     const {was, asked} = this.#met.get(key) ?? {was: other.was, asked: null};
-    const from = asked ?? {...block, value: was.value};
-    this.#met.set(key, {ref, name, was, asked: byExo ? {...from, value: withCell(block.type, from.value, edit.field, edit.value)} : null});
+    this.#met.set(key, {ref, name, was, asked: byExo ? asks(asked ?? (name === PRIORITY ? block : {...block, value: was.value})) : null});
     if (byExo) this.#besides++;
     return byExo;
   }
@@ -486,9 +485,9 @@ class Working {
     for (const {ref, name, was, asked} of this.#met.values()) {
       const there = blocks.get(ref), now = this.blocks.get(ref);
       if (there === undefined || now === undefined) continue;
-      let exos: Pick<Block, 'type' | 'value'> = there;
-      if (asked !== null) {
-        exos = {type: asked.type, value: asked.type === 'input' ? withoutStale(asked, {was: was.value, how: 'changed'}, null).value : asked.value};
+      let exos: Pick<Block, 'type' | 'value' | 'priority'> = asked ?? there;
+      if (asked !== null && name !== PRIORITY) {
+        exos = {...exos, value: asked.type === 'input' ? withoutStale(asked, {was: was.value, how: 'changed'}, null).value : asked.value};
         // What is no value for that block is refused as that. The operation ends here, so nothing sees the block so.
         this.blocks.set(ref, {...now, ...exos});
         checkBlock(this.#places, ref, {made: false, fields: [name], turned: false});
@@ -549,7 +548,7 @@ class Working {
         if (block.type === 'item' ? edit.field !== 'tone' && !isName(cellOf(edit.field)) : !isName(edit.field))
           throw new Refused('invalid', `The block ${edit.ref} has no field ${JSON.stringify(edit.field)} to change${block.type === 'item' ? '; its cells change one at a time, as "cell:<field>"' : ''}.`);
         if (byExo && !exoMayChange(block, edit.field)) throw kept(block);
-        if (this.#meets(block, edit, later)) break;
+        if (this.#meets(block, valueNamed(block, edit.field), edit.seen, from => ({...from, value: withCell(block.type, from.value, edit.field, edit.value)}), later)) break;
         this.#exoHasSeen(edit.ref);
         this.#put(block, {value: withCell(block.type, block.value, edit.field, edit.value)}, {field: edit.field});
         for (const {ref = edit.ref, slot, text} of edit.words ?? []) this.#given.push({of: edit.ref, ref, slot, text});
@@ -569,7 +568,8 @@ class Working {
         this.#keep(block, edit);
         break;
       case 'priority':
-        if (byExo && block.keep?.what === 'value') throw kept(block);
+        if (byExo && !exoMayChange(block, PRIORITY)) throw kept(block);
+        if (this.#meets(block, PRIORITY, edit.seen, from => ({...from, priority: edit.priority}), later)) break;
         this.#exoHasSeen(edit.ref);
         this.#put(block, {priority: edit.priority}, {priority: true});
         break;
