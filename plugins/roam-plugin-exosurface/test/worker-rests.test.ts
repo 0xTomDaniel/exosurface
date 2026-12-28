@@ -58,16 +58,17 @@ const report = async (session: SessionId, cause: string) => {
   const { causes } = await (await follow(server, ann, session)).hears(`the end of ${cause}`, (all) => all.causes.some((one) => one.cause === cause && one.ended !== undefined));
   return causes.map((one) => [one.cause, inWord(one)]);
 };
+/** How far the one clock of this file is put on. It is never put back, as a clock never goes back. */
+let on = 0;
+const now = performance.now.bind(performance);
+Object.defineProperty(performance, "now", { configurable: true, value: () => now() + on });
 /** What the page hears of "one" once the worker was gone for 90 s: the clock is put on until it does. */
 async function toldLater(session: SessionId): ReturnType<typeof report> {
-  const now = performance.now.bind(performance);
-  let on = 0;
-  Object.defineProperty(performance, "now", { configurable: true, value: () => now() + on });
   const clock = setInterval(() => { on += 91_000; }, 50);
   try {
     return await report(session, "one");
   } finally {
-    clearInterval(clock); // It stays on: a clock never goes back.
+    clearInterval(clock);
   }
 }
 /** The worker may come back. Nothing is done for "one", which was told as failed, and trying again is done once. */
