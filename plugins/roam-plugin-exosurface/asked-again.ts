@@ -3,10 +3,10 @@
 // And how its last turn ended, for a server that was away then, and which turn is under way.
 import { allow, constant, deny, until } from "@earendil-works/pi-roam/v1";
 import { conversationId } from "@earendil-works/pi-roam/v1/harness";
-import { type ContextEdit, type Conversation, type EntryRecord, LiveDoc } from "@earendil-works/pi-roam/v1/worker";
+import type { ContextEdit, Conversation, EntryRecord } from "@earendil-works/pi-roam/v1/worker";
 import { SessionHarness, SessionSettings } from "@earendil-works/pi-roam/v1/worker/harness";
 import { ExoConversation, type Repeated } from "./contract.ts";
-import { causeOf, tellBroken } from "./ending.ts";
+import { causeOf, tellBroken, underWay } from "./ending.ts";
 import { surfacesPlugin } from "./plugin.ts";
 import type { ServerCtx, ServerHost } from "./server-host.ts";
 
@@ -38,8 +38,7 @@ export function serveConversation(host: ServerHost): void {
         },
         underWay: async (_asked, ctx) => {
           const own = await opened(ctx);
-          const round = (await own?.open.durable.snapshot(LiveDoc, own.id, ctx))?.run?.first;
-          return round === undefined ? {} : { round };
+          return { causes: own === undefined ? [] : await underWay(own.open.durable, own.id, ctx) };
         },
         askedAgain: async ({ cause, acts }, ctx) => {
           const conversation = await main(ctx);
