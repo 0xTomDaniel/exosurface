@@ -9,6 +9,7 @@ import { drawing, insert, type Insert, plain, rowOf, table, wideTable } from "./
 import { handleOn } from "./moving-hands.ts";
 import { oneServer, skip } from "./one-server.ts";
 import { priorityOn, SORT } from "./priority-hands.ts";
+import { undoingOn } from "./undoing-hands.ts";
 
 const openSurface = await oneServer();
 const step = (ref: string, words: string, time: string, detail = "") => rowOf("day", ref, words, { when: { time }, is: { state: "next" } }, { "cell:how": detail });
@@ -283,6 +284,42 @@ void it("acceptance-item: open comments stay under their row when another person
   await both("a", ["a-3", "a-2", "a-1"]);
   await rightUnder(ann, "a-1", null);
   assert.deepEqual(await ann.browser.evaluate(`[document.activeElement === ${BOX}, ${BOX}.value]`), [true, "Which one"]);
+  noErrors();
+});
+
+void it("acceptance-undo: Ctrl+Z in a reply under a row takes back the reply's own letters alone, in a cell of its table the cell's, and a row moved goes back with its comments under it", { skip }, async (t) => {
+  const { ann, hers, both, revision, noErrors } = await two(t, table("a"));
+  const { undo } = undoingOn(ann.browser);
+  await intoCell(ann, "a-1", "who");
+  await ann.typeEach(" and Bob");
+  await ann.saved((now) => { assert.equal(now.get("a-1")?.words["cell:who"], "Ann and Bob"); });
+  const before = await revision();
+  await commentOn(ann, "a-1");
+  await ann.type("Which one");
+  await undo();
+  await ann.browser.wait(`${BOX}.value === ""`);
+  // With no letters left there, it takes back nothing of the page's either.
+  await undo();
+  assert.deepEqual(await ann.browser.evaluate(`[document.activeElement === ${BOX}, ${BOX}.value]`), [true, ""]);
+  await cellSays(ann, "a-1", "who", "Ann and Bob");
+  assert.equal(await revision(), before);
+
+  // Going on in a cell closes the comments, as going on in a line does.
+  await intoCell(ann, "a-1", "who");
+  await ann.browser.wait(`${BOX} === null`);
+  await undo();
+  await cellSays(ann, "a-1", "who", "Ann");
+  await ann.saved((now) => { assert.equal(now.get("a-1")?.words["cell:who"], "Ann"); });
+
+  await commentOn(ann, "a-1");
+  await hers.drag("a-1", { below: "a-2" });
+  await both("a", ["a-2", "a-1", "a-3"]);
+  await rightUnder(ann, "a-1", "a-3");
+  // In the reply the key is the reply's: the move goes back once the cursor is not there.
+  await ann.browser.evaluate(`${BOX}.blur()`);
+  await undo();
+  await both("a", ["a-1", "a-2", "a-3"]);
+  await rightUnder(ann, "a-1", "a-2");
   noErrors();
 });
 
