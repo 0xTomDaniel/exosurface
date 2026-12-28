@@ -2,10 +2,11 @@
 import assert from "node:assert/strict";
 import { it } from "node:test";
 import type { BlockBody } from "../editor/blocks.ts";
-import { NARROW, openSurface, WIDE } from "../demo/surface-page.ts";
+import { NARROW, WIDE } from "../demo/surface-page.ts";
 import { callout, insert, plain } from "./every-kind.ts";
+import { oneServer, skip } from "./one-server.ts";
 
-const skip = process.env["CHROMIUM_BIN"] ? false : "no headless Chromium here (CHROMIUM_BIN)";
+const openSurface = await oneServer();
 const line = (ref: string, words: string, parent: string | null = null) => insert(ref, plain, { "": words }, parent);
 const group = (ref: string, value: Extract<BlockBody, { type: "group" }>["value"], words?: string, parent: string | null = null) =>
   insert(ref, { type: "group", text: words !== undefined, value } as BlockBody, words === undefined ? {} : { "": words }, parent);
@@ -63,9 +64,10 @@ for (const viewport of [WIDE, NARROW]) {
       assert.equal(refOf(await surface.caret()), "shoes");
       await surface.putCaret("empty");
       await surface.typeEach("/");
-      await surface.press("ArrowDown");
-      await surface.press("ArrowUp");
-      assert.equal(await surface.caret(), "empty: /|");
+      for (const key of ["ArrowDown", "ArrowUp"] as const) {
+        await surface.press(key);
+        assert.equal(await surface.caret(), "empty: /|", `the list takes ${key}`);
+      }
       assert.deepEqual(surface.errors(), []);
     } finally {
       await surface.close();

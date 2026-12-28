@@ -2,11 +2,12 @@
 import assert from "node:assert/strict";
 import { it } from "node:test";
 import { inspect } from "node:util";
-import { openEstimate, PRESS } from "../demo/estimate.ts";
-import { breakable, holdBack, letGo, NARROW, openSurface, WIDE } from "../demo/surface-page.ts";
+import { openEstimate, PRESS, pressLater } from "../demo/estimate.ts";
+import { breakable, holdBack, letGo, NARROW, WIDE } from "../demo/surface-page.ts";
 import { insert, plain } from "./every-kind.ts";
+import { oneServer, skip } from "./one-server.ts";
 
-const skip = process.env["CHROMIUM_BIN"] ? false : "no headless Chromium here (CHROMIUM_BIN)";
+const openSurface = await oneServer();
 const LINE = [insert("b1", plain, { "": "pack bags" })];
 
 void it("says that letters are not saved yet once they are late, moves no line, and is gone when they are saved", { skip }, async () => {
@@ -98,8 +99,8 @@ void it("a second tab has the surface; Use it here takes it back, and a press th
     await letGo(browser);
     await browser.evaluate(`[...document.querySelectorAll(".status button")].find((one) => one.textContent === "Use it here").click()`);
     await estimate.total("42");
-    // One more press behind it: a second turn of the first would be there by now.
-    await estimate.press();
+    // One more press behind it, with a total of its own: a second turn of the first would be there by then.
+    await pressLater(estimate, "1", "427");
     await estimate.ended(3);
     assert.equal(estimate.turns().filter((words) => PRESS.test(words)).length, 2);
     // The first tab took its press back when it lost the surface. The server may note that, and nothing else.
