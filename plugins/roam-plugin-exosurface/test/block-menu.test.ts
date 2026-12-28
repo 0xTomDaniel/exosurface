@@ -202,3 +202,24 @@ void it("only a line that loses nothing can be turned; one that is refused shows
     await surface.close();
   }
 });
+
+void it("a line made a divider is duplicated as one before the document has answered", { skip }, async () => {
+  const surface = await openSurface([line("one", "Pack bags"), line("rule", "")]);
+  try {
+    const hers = handleOn(surface.browser);
+    await surface.putCaret("rule");
+    await holdBack(surface.browser);
+    await surface.typeEach("---");
+    await surface.browser.wait(`document.querySelector('.b[data-id="rule"]').dataset.type === "divider"`);
+    await hers.press("rule");
+    await hers.choose("Duplicate");
+    await letGo(surface.browser);
+    await surface.saved((blocks) => {
+      const [, ...below] = [...blocks.values()];
+      assert.deepEqual(below.map(({ value, slots }) => [value, slots]), [[{ as: "divider" }, []], [{ as: "divider" }, []], [{ as: "plain" }, [""]]]);
+    });
+    assert.deepEqual(surface.errors(), []);
+  } finally {
+    await surface.close();
+  }
+});
