@@ -28,13 +28,13 @@ function lineOf({ exo, sending, waiting, t }: Shown): string {
   return last.state === "nothingToAdd" ? t("exoNothing") : last.state === "done" ? t("exoChanged") : t("exoIdle");
 }
 
-/** `onPause` is absent for a person who may not edit. `children` are other buttons of the bar. */
-export function ExoBar({ onPause, children, ...shown }: Shown & { readonly onPause?: ((paused: boolean) => void) | undefined; readonly children?: ReactNode }) {
+/** `onPause` is absent for a person who may not edit. `note` stands in place of what Exo does. `children` are other buttons of the bar. */
+export function ExoBar({ onPause, note, children, ...shown }: Shown & { readonly note?: string | undefined; readonly onPause?: ((paused: boolean) => void) | undefined; readonly children?: ReactNode }) {
   const { exo: { paused }, t } = shown;
   return (
     <div className="exo-bar">
       <span className={paused ? "dot" : isLooking(shown) ? "dot busy" : "dot on"} />
-      <span className="say" role="status">{lineOf(shown)}</span>
+      <span className="say" role="status">{note ?? lineOf(shown)}</span>
       {children}
       {onPause && <button type="button" onClick={() => { onPause(!paused); }}>{t(paused ? "exoResume" : "exoPause")}</button>}
     </div>

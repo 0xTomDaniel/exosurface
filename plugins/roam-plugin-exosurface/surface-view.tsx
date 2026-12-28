@@ -20,12 +20,12 @@ import { useClearing } from "./editor/keeping-bar.tsx";
 import { type LivePage, openLivePage, scrollerOf, type SentEdit, type Wanted } from "./editor/live-page.ts";
 import { type PickCall, pickIn, sendPick } from "./editor/picking.ts";
 import { type Looking, openLooking } from "./editor/looking.ts";
-import type { NotRead } from "./editor/values.ts";
+import type { NotDone, NotRead } from "./editor/values.ts";
 import type { DiagramPlace } from "./editor/surface-drawing.tsx";
 import type { SurfaceEditorProps } from "./editor/surface-editor.ts";
 import { putInTitle, SurfaceTitle } from "./editor/title.tsx";
 import type { Suggested } from "./editor/suggestion.ts";
-import { Elsewhere, StatusLine, useClearLine, useReason } from "./editor/status-line.tsx";
+import { Elsewhere, StatusLine, useClearLine, useNote, useReason } from "./editor/status-line.tsx";
 import { messages } from "./messages.ts";
 import { type OperateCall, type Operation, operateCall, WrittenSince } from "./operate-call.ts";
 import { OwnPage, type OwnPlace } from "./own-page.tsx";
@@ -187,6 +187,7 @@ function Page({ session, place, title, document, acts, exo }: { readonly session
   const { live } = document.data;
   const pressing = useAction(acts);
   const [said, setSaid] = useReason();
+  const [note, setNote] = useNote();
   /** The newest press was made before the page had the surface. No reason of `said`: beside a press that went it would ask for a second one. */
   const [unsent, setUnsent] = useState(false);
   /** Why the surface cannot be read. */
@@ -266,7 +267,8 @@ function Page({ session, place, title, document, acts, exo }: { readonly session
     if (saved) page?.acted({ id, saved, refs: edit.do === "undo" ? edit.refs : [edit.ref] });
     return saved ?? Promise.resolve();
   });
-  const notRead = useLatest((what: NotRead) => { setSaid(t(what)); });
+  const read = useLatest((at: string, wrong: NotRead | undefined) => { setNote(at, wrong && t(wrong)); });
+  const notDone = useLatest((what: NotDone) => { setSaid(t(what)); });
   const ask = useLatest(async (since: number) => {
     try {
       const told = await (since === 0 ? document.plain.read(BACKGROUND_CONTEXT) : document.plain.changes({ since }, BACKGROUND_CONTEXT));
@@ -289,7 +291,8 @@ function Page({ session, place, title, document, acts, exo }: { readonly session
         above: (at) => putInTitle(name.current, at),
         behind: setBehind,
         letGo: async (one) => { await letGo.current(one); },
-        notRead: (what) => { notRead.current(what); },
+        read: (at, wrong) => { read.current(at, wrong); },
+        notDone: (what) => { notDone.current(what); },
         typedEarly: (ref, until, steps) => { letters.current?.typedEarly(ref, until, steps); },
         movedIn: (ref, use) => { if (letters.current) letters.current.movedIn(ref, use); else use(); },
         neverIn: (ref, why) => { letters.current?.neverIn(ref, why); },
@@ -308,7 +311,7 @@ function Page({ session, place, title, document, acts, exo }: { readonly session
       looking.current = null;
       opened?.close();
     };
-  }, [box, press, look, ask, act, letGo, notRead, comments, marks]);
+  }, [box, press, look, ask, act, letGo, read, notDone, comments, marks]);
   useEffect(() => {
     queueMicrotask(() => { page?.renewed(); });
   }, [page, place.page]);
@@ -354,7 +357,7 @@ function Page({ session, place, title, document, acts, exo }: { readonly session
   ].filter((why) => why !== undefined);
   return (
     <div className="exo-editor">
-      <ExoBar {...status} waiting={waits} t={t} onPause={mayType ? pause : undefined}>
+      <ExoBar {...status} waiting={waits} note={note} t={t} onPause={mayType ? pause : undefined}>
         {presence.find}
         <SurfaceRemoved marks={marks} session={session} newest={live.other} mayEdit={mayType} removed={document.plain.removed} responses={document.plain.responses} />
         {clearing.button}

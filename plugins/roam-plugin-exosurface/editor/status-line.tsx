@@ -34,6 +34,22 @@ export function useReason() {
   return [reason?.text, tell] as const;
 }
 
+/** How long the bar says that a value could not be read. */
+const NOTE_MS = 5_000;
+/** What the bar says for a moment of the time or number that a person wrote. `tell` it why the one `at` a field could not be read, or that it could. */
+export function useNote() {
+  const [note, setNote] = useState<{ readonly text: string; readonly at: string }>();
+  useEffect(() => {
+    if (note === undefined) return;
+    const timer = setTimeout(() => { setNote(undefined); }, NOTE_MS);
+    return () => { clearTimeout(timer); };
+  }, [note]);
+  const tell = useCallback((at: string, text: string | undefined) => {
+    setNote((was) => (text !== undefined ? { text, at } : was?.at === at ? undefined : was));
+  }, []);
+  return [note?.text, tell] as const;
+}
+
 /** Between the line and the foot: the circle's edge, and a little air. */
 const CLEAR = 12;
 /**
