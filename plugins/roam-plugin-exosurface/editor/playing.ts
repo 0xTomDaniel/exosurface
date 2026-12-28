@@ -2,6 +2,7 @@
 // Only the eye sees them come: the letters still to come stand in the line too, hidden, so the page's own reading of a line, a copy
 // and a screen reader have all of it at once. The rules are the prototype's.
 import type { Ref } from "./blocks.ts";
+import { showLook } from "./marked-lines.ts";
 
 /** At least so many letters in a second, and all of them so long after they came. */
 const LETTERS = 350;
@@ -45,7 +46,10 @@ export function openPlaying({ lineOf, steadily, inked }: { readonly lineOf: (ref
     if (!(seen instanceof Text)) line.prepend(seen = new Text());
     while (seen.nextSibling) seen.nextSibling.remove();
     seen.nodeValue = words.slice(0, one.shows);
-    if (one.shows >= words.length) return;
+    if (one.shows >= words.length) {
+      showLook(line);
+      return;
+    }
     const rest = document.createElement("span");
     rest.className = "vh";
     rest.textContent = words.slice(one.shows);

@@ -13,6 +13,7 @@ import { createRoot } from "react-dom/client";
 import { exoCatalog, type ViewProps } from "../../roam-page-code/built/view.js";
 import type { Ref } from "./blocks.ts";
 import { AmountRow, BarRows, fillRow, formOf, inCells, rowed, type RowForm, rowIn, type RowNow, type RowParts, RowsOf, Steps, TableRows, tagOf, underRow } from "./rows.tsx";
+import { showLetters, showLook } from "./marked-lines.ts";
 import { Bars, type ChartProps, Diagram, rounded, SketchedLine, type TableProps, TableView } from "./drawings.tsx";
 import { changesOf, extended, idOf, messagesOf, pageOf, pathOf, refOf, type SurfaceBlock, type SurfacePage, type Words } from "./surface-page.ts";
 
@@ -518,15 +519,22 @@ function newFrame(ref: Ref, layout?: string, form?: RowForm): Frame {
 /** Puts words in a line. In the one being typed in, only the letters that differ, so that the browser keeps the cursor at its letter. */
 function write(line: HTMLElement, words: string): void {
   const was = line.textContent;
-  if (was === words) return;
+  if (was === words) {
+    showLook(line);
+    return;
+  }
+  const isTypedIn = document.activeElement === line;
+  if (isTypedIn) showLetters(line);
   const held = line.firstChild;
   if (!(held instanceof Text) || held.nextSibling) {
     line.textContent = words;
+    showLook(line);
     return;
   }
-  if (document.activeElement !== line) {
+  if (!isTypedIn) {
     // The text stays the same one: a press may just have looked up its place in it.
     held.nodeValue = words;
+    showLook(line);
     return;
   }
   const selection = getSelection();
