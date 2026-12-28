@@ -57,6 +57,9 @@ void test('rule: a section that fits comes in one part, whole, with what is kept
   assert.deepEqual(sectionPart({revision: 7, blocks}, {ref: 'in'}, {letters: LEAST}), {ok: true, revision: 7, next: null, section: {
     ref: 'h', path: ['Budget'], keep: [{ref: 'box', keep: 'words', by: 'person'}],
     blocks: blocks.map(({ref, type, value, parent, words}) => ({ref, type, value, parent, words}))}});
+  const kept = {what: 'words' as const, by: ann, group: '4-one'}, group = [heading('h', 'Budget'), line('one', 'Tram', {keep: kept}), line('two', '', {keep: {...kept, open: 'always'}})];
+  const read = sectionPart({revision: 7, blocks: group}, {ref: 'h'}, {letters: LEAST}), rule = {keep: 'words', by: 'person', group: '4-one'};
+  assert.deepEqual(read.ok && read.section.keep, [{ref: 'one', ...rule}, {ref: 'two', ...rule, open: 'always'}], 'and what is kept as one, with its open lines');
 });
 
 void test('rule: a block larger than the budget is cut inside, says so, and is whole again when its pieces are joined; its neighbours are not cut', () => {

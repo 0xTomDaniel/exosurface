@@ -35,7 +35,7 @@ export const Look = obj({ ref: opt(str()), from: opt(str()), after });
 export const Reading = obj({
   revision,
   section: obj({
-    ref: nullable(str()), path, keep: arr(obj({ ref: str(), keep: oneOf("words", "value"), by: oneOf("person", "exo") })),
+    ref: nullable(str()), path, keep: arr(obj({ ref: str(), keep: oneOf("words", "value"), by: oneOf("person", "exo"), group: opt(str()), open: opt(oneOf("always", "untyped")) })),
     blocks: arr(obj({ ref: str(), type: str(), value: opt(map(anyJson)), valueText: opt(str()), parent: nullable(str()), words: map(str()), cut: opt(obj({ from: int(), to: int(), of: int() })) })),
   }),
   index: opt(arr(obj({ ref: nullable(str()), path, level: int() }))),
@@ -123,7 +123,7 @@ export const threadWritten = (before: readonly Message[], others: readonly Messa
 const PARTS =
   "An answer holds one part of what is long: while `next` is not null there is more, so ask the same again with `after` set to it. `changed`: the surface changed since the first part, so what you read of it may be old; `revision` stays the first part's.";
 const REVISION = "`revision` is that of the answer that gave you the blocks you name here, your turn's start, a read or your own change, not of your latest answer and never of a search; the lowest when they are several, 0 on an empty surface.";
-const ANSWERS = "`answers`: with several acts in your turn, the `act` in the `surface-act` of the one this is for; the first when left out.";
+const ANSWERS = "`answers`: with several acts in your turn, the `act` in the `surface-act` of the one this is for; the first that is not over when left out.";
 const REFUSED = "One that is kept, gone or changed by someone since is refused, and then nothing is changed: read it anew, with read({from: ref}), for its words and a new `revision`.";
 /** What Exo is told of each tool. */
 export const SAYS = {

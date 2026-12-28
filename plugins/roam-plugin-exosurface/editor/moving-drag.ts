@@ -1,0 +1,143 @@
+// A block dragged by its handle on the page, with the mouse, a pen or a finger: what is lifted, the words at the pointer, the mark
+// where it would go, and the page scrolling at its edges. Where it may go is moving.ts. The cursor stays where someone types.
+import type { MenuPage } from "./block-menu.ts";
+import type { Ref } from "./blocks.ts";
+import { type Drop, dragging, dropAt } from "./moving.ts";
+import { isColumns } from "./moving-ahead.ts";
+
+export interface DragOptions extends Pick<MenuPage, "blocks" | "newRef" | "act"> {
+  /** Holds the drawn blocks. */
+  readonly box: HTMLElement;
+  /** What scrolls around it; null: the window. */
+  readonly scroller: HTMLElement | null;
+  readonly frames: ReadonlyMap<Ref, HTMLElement>;
+}
+export interface Dragger {
+  /** A press on the handle of `ref`: a drag once it goes further than a slip of the hand, else `pressed`. */
+  grab(event: PointerEvent, ref: Ref, pressed: () => void): void;
+  /** The blocks are drawn anew: what is dragged may be gone, and the place under the pointer another. */
+  redrawn(): void;
+  /** Lets go without a drop. */
+  cancel(): void;
+}
+/** How far a press may slip. */
+const SLIP = 5;
+
+export function openDragger({ box, scroller, frames, blocks, newRef, act }: DragOptions): Dragger {
+  const overPage = (name: string) => {
+    const element = document.createElement("div");
+    element.className = name;
+    element.popover = "manual";
+    element.ariaHidden = "true";
+    return element;
+  };
+  const [ghost, mark] = [overPage("ghost"), overPage("dropmark")];
+  let drag: { readonly end: () => void; look: boolean } | undefined;
+
+  return {
+    grab(event, ref, pressed) {
+      if (event.button !== 0 || drag) return;
+      const { pointerId, clientX, clientY } = event;
+      let at = { x: clientX, y: clientY };
+      let isOn = false;
+      let isDown = true;
+      let turn = 0;
+      let drop: Drop | undefined;
+      let lifted: readonly HTMLElement[] = [];
+      const life = new AbortController();
+      const { signal } = life;
+      const look = () => {
+        ghost.style.left = `${String(at.x + 12)}px`;
+        ghost.style.top = `${String(at.y + 8)}px`;
+        drop = dropAt({ blocks: blocks(), ref }, { rectOf: (one) => frames.get(one)?.getBoundingClientRect(), page: box.getBoundingClientRect(), wide: innerWidth > 640 }, at);
+        if (drop === undefined) {
+          end();
+          return;
+        }
+        for (const [side, length] of Object.entries(drop.mark)) mark.style.setProperty(side, `${String(length)}px`);
+      };
+      const lift = () => {
+        for (const one of lifted) one.classList.remove("lift");
+        lifted = dragging({ blocks: blocks(), ref }).flatMap((one) => frames.get(one.ref) ?? []);
+        for (const one of lifted) one.classList.add("lift");
+      };
+      const tick = () => {
+        const { top, bottom } = scroller?.getBoundingClientRect() ?? { top: 0, bottom: innerHeight };
+        const by = at.y < Math.max(0, top) + 60 ? -10 : at.y > Math.min(innerHeight, bottom) - 50 ? 10 : 0;
+        if (by !== 0) (scroller ?? window).scrollBy(0, by);
+        if (drag?.look) lift();
+        if (by !== 0 || drag?.look) look();
+        if (!drag) return;
+        drag.look = false;
+        turn = requestAnimationFrame(tick);
+      };
+      const start = () => {
+        isOn = true;
+        // The handle may be moved by what others do meanwhile, and would lose the pointer.
+        box.setPointerCapture(pointerId);
+        box.classList.add("dragging");
+        ghost.textContent = blocks().some((one) => one.ref === ref && isColumns(one)) ? "Columns" : saidBy(frames.get(ref)) || "Block";
+        box.after(mark, ghost);
+        mark.showPopover();
+        ghost.showPopover();
+        lift();
+        turn = requestAnimationFrame(tick);
+      };
+      const end = () => {
+        life.abort();
+        cancelAnimationFrame(turn);
+        drag = undefined;
+        if (!isOn) return;
+        box.classList.remove("dragging");
+        for (const one of lifted) one.classList.remove("lift");
+        mark.remove();
+        ghost.remove();
+        // The browser makes a click of it where the pointer is let go, which after Escape is later.
+        const over = new AbortController();
+        addEventListener("click", (click) => { click.stopPropagation(); }, { capture: true, signal: over.signal });
+        const isOver = () => { setTimeout(() => { over.abort(); }); };
+        if (!isDown) isOver();
+        else for (const name of ["pointerup", "pointercancel", "pointerdown"]) addEventListener(name, isOver, { capture: true, signal: over.signal });
+      };
+      drag = { end, look: false };
+      addEventListener("pointermove", (move) => {
+        if (move.pointerId !== pointerId) return;
+        at = { x: move.clientX, y: move.clientY };
+        if (!isOn && Math.hypot(at.x - clientX, at.y - clientY) < SLIP) return;
+        if (!isOn) start();
+        look();
+      }, { signal });
+      addEventListener("pointerup", (up) => {
+        if (up.pointerId !== pointerId) return;
+        isDown = false;
+        // What is drawn may have changed since the pointer moved last.
+        if (isOn) look();
+        const edits = isOn ? drop?.edits(newRef) ?? [] : [];
+        end();
+        if (edits.length > 0) act(edits);
+        else if (!isOn) pressed();
+      }, { signal });
+      document.addEventListener("scroll", () => { if (drag) drag.look = true; }, { capture: true, signal });
+      addEventListener("pointercancel", (cancel) => {
+        if (cancel.pointerId !== pointerId) return;
+        isDown = false;
+        end();
+      }, { signal });
+      addEventListener("keydown", (key) => {
+        if (key.key !== "Escape") return;
+        key.preventDefault();
+        key.stopPropagation();
+        end();
+      }, { capture: true, signal });
+    },
+    redrawn() { if (drag) drag.look = true; },
+    cancel() { drag?.end(); },
+  };
+}
+
+/** A line in short: its time, words, amount and tick. A moved heading is named alone, without its section. */
+function saidBy(frame: (HTMLElement & { readonly p?: { readonly t: HTMLElement; readonly when: HTMLInputElement; readonly val: HTMLInputElement; readonly ck: HTMLInputElement } }) | undefined): string {
+  if (!frame?.p) return "";
+  const { t, when, val, ck } = frame.p;
+  return [when.hidden ? "" : when.value, t.textContent.trim(), val.hidden ? "" : val.value, ck.hidden ? "" : ck.checked ? "(done)" : "(to do)"].filter((part) => part !== "").join(" ");
+}

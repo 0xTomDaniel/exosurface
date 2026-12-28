@@ -1,7 +1,7 @@
 // What a person has to know of their work on the surface, at the foot of the page, where it moves no line they read or type in:
 // that it is not saved yet, why something was not taken, and words that could not go in, to copy.
 import { useMessages } from "@earendil-works/pi-roam/v1/web";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { type ReactNode, useCallback, useEffect, useRef, useState } from "react";
 import { messages } from "../messages.ts";
 import { type Offered, useLetters, type Why } from "./kept-text.tsx";
 import { scrollerOf } from "./live-page.ts";
@@ -34,45 +34,56 @@ export function useReason() {
   return [reason?.text, tell] as const;
 }
 
-/** Nobody types under `bar`: when it comes or grows, or the cursor moves, the page goes up by as much of the cursor's line as lies under it. */
-function useClearLine(bar: HTMLElement | null) {
+/** Between the line and the foot: the circle's edge, and a little air. */
+const CLEAR = 12;
+/**
+ * Nobody types under the foot, Exo's circle in it: when it grows, the screen gets smaller, as by a phone's keyboard, or the cursor
+ * moves, the page goes up by as much of the person's line as lies under it.
+ */
+export function useClearLine(foot: HTMLElement | null) {
   useEffect(() => {
-    if (bar === null) return;
+    if (foot === null) return;
+    const scroller = scrollerOf(foot);
+    let height = innerHeight;
     const clear = () => {
+      // A line that was in sight before the screen got smaller counts; one the person scrolled away from does not.
+      const sight = Math.max(height, innerHeight);
+      height = innerHeight;
       const field = document.activeElement, selection = getSelection();
       // Someone who selects, or holds the mouse down, moves the page on their own.
-      if (!field?.matches(".exo-editor :is(.txt, input, textarea):not(:active)") || selection?.isCollapsed === false) return;
+      if (!field?.matches(".exo-editor :is(.txt, input, textarea):not(:active, .foot *)") || selection?.isCollapsed === false) return;
       const all = field.getBoundingClientRect();
       const caret = selection?.focusNode && field.contains(selection.focusNode) ? selection.getRangeAt(0).getBoundingClientRect() : all;
-      // In a long text the cursor's own line counts. An empty one has no box of its own.
-      const { top, bottom } = caret.height > 0 ? { top: caret.top, bottom: Math.min(caret.bottom + 8, all.bottom) } : all;
-      const under = Math.ceil(bottom - bar.getBoundingClientRect().top);
-      if (under > 0 && top < innerHeight) (scrollerOf(bar) ?? document.documentElement).scrollBy({ top: under, behavior: "instant" });
+      // Of a text too long for the screen the cursor's own row stays in it. An empty one has no box of its own.
+      const { top } = caret.height > 0 ? caret : all;
+      const room = top - (foot.parentElement?.querySelector(".exo-bar")?.getBoundingClientRect().bottom ?? 0);
+      const under = Math.min(Math.ceil(all.bottom + CLEAR - foot.getBoundingClientRect().top), Math.floor(room) - CLEAR);
+      if (under > 0 && top < sight) (scroller ?? document.documentElement).scrollBy({ top: under, behavior: "instant" });
     };
     const grows = new ResizeObserver(clear);
-    grows.observe(bar);
+    grows.observe(foot);
+    if (scroller) grows.observe(scroller);
     const events = ["selectionchange", "click"] as const;
     for (const what of events) document.addEventListener(what, clear);
     return () => {
       grows.disconnect();
       for (const what of events) document.removeEventListener(what, clear);
     };
-  }, [bar]);
+  }, [foot]);
 }
 
 const REASONS = { mayNotWrite: "mayNotWrite", gone: "gone", place: "noPlace", refused: "notSaved", unknown: "maybeSaved" } as const satisfies Record<Why, string>;
 
-/** Stands inside `KeptLetters`. `waits`: an act of this page is not decided yet. `behind`: the page cannot get what others changed. `wrong`: why something was not taken or came to nothing, or the surface cannot be saved; the same words are said once. */
-export function StatusLine({ waits, behind, wrong }: { readonly waits: boolean; readonly behind: boolean; readonly wrong: readonly string[] }) {
+/** Stands inside `KeptLetters`. `waits`: an act of this page is not decided yet. `behind`: the page cannot get what others changed. `wrong`: why something was not taken or came to nothing, or the surface cannot be saved; the same words are said once. `children`: what else is offered there. */
+export function StatusLine({ waits, behind, wrong, children }: { readonly children?: ReactNode; readonly waits: boolean; readonly behind: boolean; readonly wrong: readonly string[] }) {
   const { t } = useMessages(messages);
   const { unsaved, kept, offered, dismiss } = useLetters();
-  const [bar, setBar] = useState<HTMLElement | null>(null);
-  useClearLine(bar);
   const late = useLate(unsaved || waits);
   const old = useLate(behind);
-  if (!late && !old && kept && wrong.length === 0 && offered.length === 0) return null;
+  if (!children && !late && !old && kept && wrong.length === 0 && offered.length === 0) return null;
   return (
-    <div className="status" ref={setBar}>
+    <div className="status">
+      {children}
       {[...new Set(wrong)].map((why) => <div role="alert" key={why}>{why}</div>)}
       {late && <div role="status">{t("notSavedYet")}</div>}
       {old && <div role="status">{t("behind")}</div>}

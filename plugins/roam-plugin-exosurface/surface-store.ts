@@ -92,6 +92,8 @@ export interface SaveNow {
    * surface says. In a `save` a text that is not in hand ends this run, and the save starts over with it.
    */
   words(ref: string, slot: string): string;
+  /** The block `ref` itself, or the line its words went to at the end of a chain of joins; null when that one is gone too. */
+  standsAt(ref: string): Promise<string | null>;
 }
 /**
  * A caller's own writes with no operation, through `rows`, on its own tables only: `tx` would take others, and must not be
@@ -273,6 +275,8 @@ function parsed(body: string): unknown {
     throw new Unreadable("This surface's saved work cannot be read: a row of it is damaged.");
   }
 }
+/** The line a joined block's words went to, from its saved row; null for a removed one, and for a row that does not say. */
+const intoOf = (body: string): string | null => (parsed(body) as RemovedRow).into ?? null;
 /** What a reader of the document module answered, or a throw that says why. Never an empty surface in its place. */
 function whole<T extends { readonly ok: boolean }>(read: T | { readonly ok: false; readonly reason: string }): Extract<T, { readonly ok: true }> {
   if (!read.ok) throw new Unreadable((read as { readonly reason: string }).reason);
@@ -547,6 +551,16 @@ export function serveStore<Rows extends Forgetting>(host: ServerHost, rowsOf: (s
         return saved;
       }, ctx);
 
+    const standsAt = async (tx: ServerTx, session: SessionId, ref: string): Promise<string | null> => {
+      const passed = new Set<string>();
+      for (let at: string | null = ref; at !== null && !passed.has(at);) {
+        if ((await tx.get(blocks, { session, ref: at })) !== undefined) return at;
+        passed.add(at);
+        const row: { readonly body: string } | undefined = await tx.get(removed, { session, ref: at });
+        at = row === undefined ? null : intoOf(row.body);
+      }
+      return null;
+    };
     /** Runs `use` with what this save sees, and ends the save when a text it read was not in hand. */
     const seeing = async <T>(tx: ServerTx, session: SessionId, inHand: TextsInHand, use: (now: SaveNow) => Promise<T>): Promise<T> => {
       const read = wordsIn(session, (await inHand.read(runIn(tx))).words);
@@ -559,7 +573,7 @@ export function serveStore<Rows extends Forgetting>(host: ServerHost, rowsOf: (s
           throw error;
         }
       };
-      const value = await use({ surface: () => surfaceIn(tx, session), words });
+      const value = await use({ surface: () => surfaceIn(tx, session), words, standsAt: (ref) => standsAt(tx, session, ref) });
       // Also when `use` went on without the words.
       const [miss] = missed;
       if (miss !== undefined) throw miss;
@@ -643,7 +657,7 @@ export function serveStore<Rows extends Forgetting>(host: ServerHost, rowsOf: (s
         saving(mayEdit, ctx, async (tx) => {
           const words = await savedWords(tx, session);
           const finished = await finishIn(tx, session, done, words, () => onOpenPage(tx, page));
-          await alongside?.(tx, callersRows, { version: finished.version, revision: finished.revision }, { surface: () => surfaceIn(tx, session), words });
+          await alongside?.(tx, callersRows, { version: finished.version, revision: finished.revision }, { surface: () => surfaceIn(tx, session), words, standsAt: (ref) => standsAt(tx, session, ref) });
           return finished;
         }),
       endRound: (session, { round, ...by }, mayEdit, ctx) =>
@@ -694,7 +708,7 @@ export function serveStore<Rows extends Forgetting>(host: ServerHost, rowsOf: (s
       ),
       gone: self.queries(
         removed,
-        { map: ({ ref, body }) => ({ ref, into: (parsed(body) as RemovedRow).into ?? null }), reads: ["ref", "body"] },
+        { map: ({ ref, body }) => ({ ref, into: intoOf(body) }), reads: ["ref", "body"] },
         { of: ({ session }: { session: SessionId }) => query(Removed).where((row) => eq(row.session, session)) },
       ),
     };

@@ -3,21 +3,26 @@
 import { BACKGROUND_CONTEXT, isChordError, type SessionId, uuidv7, withCancel } from "@earendil-works/pi-roam/v1";
 import { ErrorLine, type Held, NotAvailable, slotOf, type StoredSlotValue, useAction, useHeld, useHost, useMe, useMessages } from "@earendil-works/pi-roam/v1/web";
 import { Markdown } from "@earendil-works/elanor-markdown/react";
-import { type RefObject, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
+import { type RefObject, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { createPortal } from "react-dom";
 import { type Report, SurfaceActs, SurfaceReport } from "./contract.ts";
 import { type Call, type Delivery, openDelivery, type Settled, WaitingActsSlot, type Waits } from "./deliver.ts";
 import { SurfaceDocument } from "./document-contract.ts";
+import { AskExo, type SentAsk } from "./editor/asking-live.tsx";
 import type { Ref } from "./editor/blocks.ts";
 import { CommentPlaces } from "./editor/comment-places.ts";
+import { SurfaceRemoved, useExoMarks, useRound } from "./editor/exo-marks-live.tsx";
 import { ExoBar, ExoCircle, isLooking } from "./editor/exo-status.tsx";
 import { KeptLetters, useKeptText, useLetters } from "./editor/kept-text.tsx";
 import { useCursorBack } from "./editor/cursor-back.ts";
+import { useClearing } from "./editor/keeping-bar.tsx";
 import { type LivePage, openLivePage, type SentEdit, type Wanted } from "./editor/live-page.ts";
 import { type Looking, openLooking } from "./editor/looking.ts";
 import type { NotRead } from "./editor/values.ts";
 import type { DiagramPlace } from "./editor/surface-drawing.tsx";
-import { Elsewhere, StatusLine, useReason } from "./editor/status-line.tsx";
+import type { SurfaceEditorProps } from "./editor/surface-editor.ts";
+import { putInTitle, SurfaceTitle } from "./editor/title.tsx";
+import { Elsewhere, StatusLine, useClearLine, useReason } from "./editor/status-line.tsx";
 import { messages } from "./messages.ts";
 import { OwnPage, type OwnPlace } from "./own-page.tsx";
 import { SurfaceComments } from "./surface-comments.tsx";
@@ -33,6 +38,8 @@ type Operation = Readonly<{ id: string; seen: number; edits: readonly StoredSlot
 type Finished = Readonly<{ finished: readonly Ref[]; at?: number }>;
 type PageCalls = Readonly<{
   press: Call<Readonly<{ cause: string; ref: string }> & Partial<Finished>, Awaited<ReturnType<Acts["plain"]["press"]>>>;
+  comment: Call<Readonly<{ cause: string; message: string; text: string; on: Readonly<{ block: string; thread: string }> }> & Finished, Awaited<ReturnType<Acts["plain"]["comment"]>>>;
+  request: Call<Readonly<{ cause: string; text: string; ref: string | null; line?: NonNullable<SentAsk["line"]> }> & Finished, Awaited<ReturnType<Acts["plain"]["request"]>>>;
   look: Call<Readonly<{ cause: string }> & Finished, Awaited<ReturnType<Acts["plain"]["look"]>>>;
   operate: Call<Operation, Awaited<ReturnType<Operate>>>;
 }>;
@@ -79,11 +86,19 @@ function useDelivery(session: SessionId, { page, lost }: OwnPlace, document: Doc
       ready: asOf,
       send: ({ finished, ...act }, ctx) => plain.press({ ...act, ...(finished !== undefined && { finished: [...finished] }), page }, ctx),
     };
+    const comment: PageCalls["comment"] = {
+      ready: asOf,
+      send: ({ finished, ...act }, ctx) => plain.comment({ ...act, finished: [...finished], page }, ctx),
+    };
+    const request: PageCalls["request"] = {
+      ready: asOf,
+      send: ({ finished, ...act }, ctx) => plain.request({ ...act, finished: [...finished], page }, ctx),
+    };
     const look: PageCalls["look"] = {
       ready: asOf,
       send: ({ cause, finished, at = 0 }, ctx) => plain.look({ cause, finished: [...finished], at, page }, ctx),
     };
-    const calls = { press, look, operate: { ready, send: (act: Operation, ctx: Parameters<Operate>[1]) => operate(send, act, page, letters.current, ctx) } };
+    const calls = { press, comment, request, look, operate: { ready, send: (act: Operation, ctx: Parameters<Operate>[1]) => operate(send, act, page, letters.current, ctx) } };
     setDelivery(openDelivery<PageCalls>({ page, older: JSON.parse(older) as string[], recordOf: (one) => slotOf(host, WaitingActsSlot, `${session}:${one}`), calls }, context));
     return () => {
       setDelivery(undefined);
@@ -94,11 +109,14 @@ function useDelivery(session: SessionId, { page, lost }: OwnPlace, document: Doc
   return { delivery, waiting };
 }
 
-export function SurfaceOf({ session }: { readonly session: SessionId }) {
-  return <OwnPage session={session}>{(place) => (place.open === false ? <Elsewhere claim={place.claim} /> : <Opened session={session} place={place} />)}</OwnPage>;
+type Title = Pick<SurfaceEditorProps, "name" | "rename">;
+
+export function SurfaceOf({ session: named, ...title }: SurfaceEditorProps) {
+  const session = named as SessionId; // Its host's word for it: a plain string there, Pi Roam's own type here.
+  return <OwnPage session={session}>{(place) => (place.open === false ? <Elsewhere claim={place.claim} /> : <Opened session={session} place={place} title={title} />)}</OwnPage>;
 }
 
-function Opened({ session, place }: { readonly session: SessionId; readonly place: OwnPlace }) {
+function Opened({ session, place, title }: { readonly session: SessionId; readonly place: OwnPlace; readonly title: Title }) {
   const document = useHeld(SurfaceDocument, { session }, ["live"]);
   const acts = useHeld(SurfaceActs, { session }, []);
   const report = useHeld(SurfaceReport, { session }, ["exo"]);
@@ -107,7 +125,7 @@ function Opened({ session, place }: { readonly session: SessionId; readonly plac
     if (hold.kind === "failed") return <ErrorLine text={hold.error} />;
   }
   return document.kind === "ready" && acts.kind === "ready" && report.kind === "ready"
-    ? <Page session={session} place={place} document={document.held} acts={acts.held} exo={report.held.data.exo} />
+    ? <Page session={session} place={place} title={title} document={document.held} acts={acts.held} exo={report.held.data.exo} />
     : null;
 }
 
@@ -167,7 +185,7 @@ function GiveLetters({ into, acts }: { readonly into: RefObject<Letters | null>;
   return null;
 }
 
-function Page({ session, place, document, acts, exo }: { readonly session: SessionId; readonly place: OwnPlace; readonly document: Doc; readonly acts: Acts; readonly exo: Report }) {
+function Page({ session, place, title, document, acts, exo }: { readonly session: SessionId; readonly place: OwnPlace; readonly title: Title; readonly document: Doc; readonly acts: Acts; readonly exo: Report }) {
   const me = useMe();
   const { t } = useMessages(messages);
   const { live } = document.data;
@@ -182,10 +200,14 @@ function Page({ session, place, document, acts, exo }: { readonly session: Sessi
   const revision = useLatest(live.revision);
   const { delivery, waiting } = useDelivery(session, place, document, acts, letters, revision);
   const [comments] = useState(() => new CommentPlaces());
+  const opener = useRef<((block: Ref, thread: string) => void) | null>(null);
   const looking = useRef<Looking>(null);
   const [waits, setWaits] = useState(false);
   const [box, setBox] = useState<HTMLDivElement | null>(null);
   const [page, setPage] = useState<LivePage>();
+  const name = useRef<HTMLElement>(null);
+  const [foot, setFoot] = useState<HTMLElement | null>(null);
+  useClearLine(foot);
   useCursorBack(page, session);
   const [wanted, setWanted] = useState<readonly Wanted[]>([]);
   const [diagrams, setDiagrams] = useState<ReadonlyMap<string, DiagramPlace>>(new Map());
@@ -195,19 +217,23 @@ function Page({ session, place, document, acts, exo }: { readonly session: Sessi
     if (looking.current) looking.current.notTold(finished);
     else untold.current = [...untold.current, ...finished];
   };
-  const press = useLatest((ref: Ref) => {
+  const press = useLatest(async (ref: Ref) => {
     const cause = uuidv7(), made = Date.now();
     // The buttons are drawn before the page's claim is answered: a press made then is dropped, and the person is told.
     setUnsent(delivery === undefined);
     if (delivery === undefined) return;
     // Each press counts, also while others are out: the delivery sends them in this order.
-    void pressing.overlap(async () => {
+    await pressing.overlap(async () => {
       const finished = looking.current?.takeAlong() ?? [];
       const end = await delivery.deliver("press", cause, { cause, ref, finished });
       if (end.how === "refused") notTold(finished);
       setSaid(whyNot(end), made);
     });
   });
+  const sendAsk = useMemo(() => delivery && (({ cause, comment, block, line, text, finished }: SentAsk): Promise<Settled> =>
+    comment === null || block === null
+      ? delivery.deliver("request", cause, { cause, text, ref: block, ...(line && { line }), finished })
+      : delivery.deliver("comment", cause, { cause, message: comment.message, text, on: { block, thread: comment.thread }, finished })), [delivery]);
   const lookSaid = useRef<string>(undefined);
   const saidNow = useLatest(said);
   const look = useLatest((finished: readonly Ref[]) => {
@@ -228,6 +254,7 @@ function Page({ session, place, document, acts, exo }: { readonly session: Sessi
       return end.how === "answered" && end.answer.ok ? end.answer.revision : null;
     });
   });
+  const marks = useExoMarks((edit) => act.current(uuidv7(), [edit as unknown as SentEdit], live.revision) ?? Promise.resolve());
   const notRead = useLatest((what: NotRead) => { setSaid(t(what)); });
   const ask = useLatest(async (since: number) => {
     try {
@@ -247,7 +274,8 @@ function Page({ session, place, document, acts, exo }: { readonly session: Sessi
     // The drawing has a React root of its own, which draws at once: not while this one is at work.
     queueMicrotask(() => {
       if (left) return;
-      opened = openLivePage({ box, pressed: (ref) => { press.current(ref); }, wanted: setWanted, changed: (change) => { looking.current?.changed(change); }, ask: (since) => ask.current(since), act: (id, edits, seen) => act.current(id, edits, seen), newRef: uuidv7, comments,
+      opened = openLivePage({ box, pressed: (ref) => press.current(ref), wanted: setWanted, changed: (change) => { looking.current?.changed(change); }, ask: (since) => ask.current(since), act: (id, edits, seen) => act.current(id, edits, seen), newRef: uuidv7, comments, marks,
+        above: (at) => putInTitle(name.current, at),
         behind: setBehind,
         notRead: (what) => { notRead.current(what); },
         typedEarly: (ref, until, steps) => { letters.current?.typedEarly(ref, until, steps); },
@@ -268,7 +296,7 @@ function Page({ session, place, document, acts, exo }: { readonly session: Sessi
       looking.current = null;
       opened?.close();
     };
-  }, [box, press, look, ask, act, notRead, comments]);
+  }, [box, press, look, ask, act, notRead, comments, marks]);
   useEffect(() => {
     queueMicrotask(() => { page?.renewed(); });
   }, [page, place.page]);
@@ -294,6 +322,8 @@ function Page({ session, place, document, acts, exo }: { readonly session: Sessi
     queueMicrotask(() => { page?.follow(live); });
   }, [page, live]);
   const mayType = place.open === true && live.mayEdit === true;
+  useRound(marks, document.plain.round, live.other, mayType);
+  const clearing = useClearing(mayType ? page : undefined);
   useEffect(() => {
     queueMicrotask(() => { page?.allow(mayType); });
   }, [page, mayType]);
@@ -306,14 +336,18 @@ function Page({ session, place, document, acts, exo }: { readonly session: Sessi
   // A refused act is in its own answer alone, a failed one in the report alone, for as long as that lists it.
   const wrong = [
     live.problem ?? unread, pressing.error ?? (unsent ? t("notSent") : said),
-    ...(me?.kind === "person" ? failuresOf(exo, me.person) : []),
+    ...(me?.kind === "person" ? failuresOf(exo, me.person, (ref) => page?.lines.said(ref) !== null) : []),
     waiting.some(({ kept }) => !kept) ? t("notKept") : undefined,
   ].filter((why) => why !== undefined);
   return (
     <div className="exo-editor">
-      <ExoBar {...status} waiting={waits} t={t} onPause={mayType ? pause : undefined} />
+      <ExoBar {...status} waiting={waits} t={t} onPause={mayType ? pause : undefined}>
+        <SurfaceRemoved marks={marks} session={session} newest={live.other} mayEdit={mayType} removed={document.plain.removed} />
+        {clearing.button}
+      </ExoBar>
+      <SurfaceTitle {...title} field={name} said={setSaid} toLines={(at) => page?.toFirst(at) ?? false} />
       <div ref={setBox} className="sheet" />
-      <SurfaceComments session={session} place={place} places={comments} causes={exo.causes} post={acts.plain.comment} takeAlong={() => looking.current?.takeAlong() ?? []} notTold={notTold}
+      <SurfaceComments opener={opener} session={session} place={place} places={comments} causes={exo.causes} post={acts.plain.comment} takeAlong={() => looking.current?.takeAlong() ?? []} notTold={notTold}
         saved={async () => {
           await delivery?.allSettled();
           await letters.current?.allSaved();
@@ -324,9 +358,14 @@ function Page({ session, place, document, acts, exo }: { readonly session: Sessi
       <KeptLetters session={session} page={place.page} older={place.lost}>
         <GiveLetters into={letters} acts={delivery} />
         {page && wanted.flatMap(({ ref, slots, again }) => slots.map((slot) => <OpenText key={`${ref} ${slot} ${String(again)}`} on={page} block={ref} slot={slot} />))}
-        <div className="foot">
-          <ExoCircle exo={exo} t={t} />
-          <StatusLine waits={waiting.some(({ kind }) => kind !== "look")} behind={behind} wrong={wrong} />
+        <div className="foot" ref={setFoot}>
+          <AskExo session={session} send={sendAsk} newId={uuidv7} takeAlong={() => looking.current?.takeAlong() ?? []} notTold={notTold}
+            box={box} isNew={page !== undefined && mayType && live.revision === 0} asked={(ref) => { looking.current?.asked(ref); }} wordsOf={(ref) => page?.lines.said(ref)?.words ?? ""}
+            posted={(block, thread) => { opener.current?.(block, thread); }}
+            ended={(end) => { void pressing.overlap(() => { setSaid(whyNot(end)); return Promise.resolve(); }); }}>
+            <ExoCircle exo={exo} t={t} />
+          </AskExo>
+          <StatusLine waits={waiting.some(({ kind }) => kind !== "look")} behind={behind} wrong={wrong}>{clearing.offer}</StatusLine>
         </div>
       </KeptLetters>
     </div>
@@ -346,6 +385,6 @@ function whyNot(end: Settled): string | undefined {
   return (end.answer as { readonly say?: string }).say;
 }
 
-/** Why the failed acts of `person` came to nothing, the newest first. A look that failed is the status line's to say. */
-const failuresOf = ({ causes }: Report, person: string): readonly string[] =>
-  causes.flatMap(({ author, kind, state }) => (kind !== "edit" && author.kind === "person" && author.person === person && typeof state !== "string" ? [state.say] : [])).reverse();
+/** Why the failed acts of `person` came to nothing, the newest first. A look that failed is the status line's to say, and one with a thread its receipt's, while the block it is on `isThere`. */
+const failuresOf = ({ causes }: Report, person: string, isThere: (ref: Ref) => boolean): readonly string[] =>
+  causes.flatMap(({ author, kind, ref, thread, state }) => (kind !== "edit" && !(thread !== undefined && ref !== null && isThere(ref)) && author.kind === "person" && author.person === person && typeof state !== "string" ? [state.say] : [])).reverse();
