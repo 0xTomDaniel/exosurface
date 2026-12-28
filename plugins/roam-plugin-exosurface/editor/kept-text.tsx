@@ -13,10 +13,22 @@ import { messages } from "../messages.ts";
 
 export type { LettersState, Offered, Why };
 
+type Host = ReturnType<typeof useHost>;
 const LettersSlot = webPlugin("exosurface.surfaces").pageSlot<Kept>("letters", {
   initial: NOTHING,
   stored: { version: 1, schema: Kept, evict: "last" },
 });
+
+/** The letters of each page, by its host and record: one for as long as the page lives, as its surface can go and come back meanwhile. */
+const pages = new WeakMap<Host, Map<string, Letters>>();
+function lettersOf(host: Host, session: SessionId, page: string): Letters {
+  const known = pages.get(host) ?? new Map<string, Letters>();
+  pages.set(host, known);
+  const record = `${session}|${page}`;
+  const letters = known.get(record) ?? new Letters((one) => slotOf(host, LettersSlot, `${session}|${one}`), page);
+  known.set(record, letters);
+  return letters;
+}
 
 type Session = Extract<CollabText, { kind: "open" }>["session"];
 type Sending = NonNullable<Parameters<typeof useCollabText<"words">>[2]>["wordsEdit"];
@@ -53,7 +65,7 @@ interface KeptLettersProps {
 }
 function OnePage({ session, page, older, children }: KeptLettersProps) {
   const host = useHost();
-  const letters = useMemo(() => new Letters((one) => slotOf(host, LettersSlot, `${session}|${one}`), page), [host, session, page]);
+  const letters = useMemo(() => lettersOf(host, session, page), [host, session, page]);
   // The device's store is one person's: before the page knows whose, it answers nothing.
   const known = useMe() !== undefined;
   const [taken, setTaken] = useState<Letters>();

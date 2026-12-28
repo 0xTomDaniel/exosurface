@@ -5,7 +5,8 @@ import {headingLevel, sectionEnd} from './live-moves.ts';
 import type {Shown} from './live-document.ts';
 import type {Ref} from '../../../../roam-plugin-exosurface/editor/blocks.ts';
 
-interface KeepRule {ref: Ref; keep: 'words' | 'value'; by: 'person' | 'exo'}
+/** `group`: kept as one with the others of that name. `open`: a line of it that Exo may write in. */
+interface KeepRule {ref: Ref; keep: 'words' | 'value'; by: 'person' | 'exo'; group?: string; open?: 'always' | 'untyped'}
 /** `path` is the headings' words, the outermost first, its own last. `keep`: what is kept in it, and around it. */
 export interface Section {ref: Ref | null; path: string[]; blocks: Shown[]; keep: KeepRule[]}
 /** `level` is the heading's, 0 for the opening content, which has a row when there is any. */
@@ -61,7 +62,11 @@ class Sections {
       if (block === undefined) break;
       holding.unshift(block);
     }
-    const keep = [...holding, ...blocks].flatMap(block => block.keep === null ? [] : [{ref: block.ref, keep: block.keep.what, by: block.keep.by.kind}]);
+    const keep = [...holding, ...blocks].flatMap(block => {
+      if (block.keep === null) return [];
+      const {what, by, ...group} = block.keep;
+      return [{ref: block.ref, keep: what, by: by.kind, ...group}];
+    });
     return {ref, path: this.path(ref), blocks, keep};
   }
   index(): IndexRow[] {

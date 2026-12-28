@@ -188,3 +188,48 @@ void it("rule: resolving and reopening need the right to write and the page that
   const sam = await person(server, { name: "Sam" }, context);
   await assert.rejects((await server.client(sam, context)).get(SurfaceThreads, { session }, context), /access/);
 });
+
+void it("rule: the comments of a joined line show on the line it went to, and on that one's when it is joined on; an undo puts them back on their own", async () => {
+  const { session, hers, document } = await lines();
+  assert.ok((await document.act(insert("b3", plain, { "": "Tea" }))).ok);
+  const bobs = await threadsAt(session, bob);
+  await hers.add("1", "b3", "Green?");
+  await hers.add("2", "b2", "At eight?");
+  assert.ok((await document.operate("tea", { do: "join", ref: "b3", into: "b2" })).ok);
+  await bobs.sees("b2", "t-1 1, new 1", "t-2 1, new 1");
+  assert.deepEqual(bobs.shown("b3"), []);
+  assert.ok((await document.operate("dinner", { do: "join", ref: "b2", into: "b1" })).ok);
+  await bobs.sees("b1", "t-1 1, new 1", "t-2 1, new 1");
+  assert.equal(answerOf(await (await on(session, bob)).reply("3", "t-1", "Black.")), "saved");
+  await bobs.sees("b1", "t-1 2, new 0", "t-2 1, new 1");
+  // The comment itself keeps its own line.
+  assert.deepEqual(new Set(hers.messages().map(({ thread, block }) => `${thread} ${block}`)), new Set(["t-1 b3", "t-2 b2"]));
+
+  assert.ok((await document.act({ do: "undo", operation: "dinner" })).ok);
+  await bobs.sees("b2", "t-1 2, new 0", "t-2 1, new 1");
+  assert.ok((await document.act({ do: "undo", operation: "tea" })).ok);
+  await bobs.sees("b3", "t-1 2, new 0");
+  await bobs.sees("b2", "t-2 1, new 1");
+  assert.deepEqual(bobs.shown("b1"), []);
+});
+
+void it("rule: a removed line's comments are told on it, for Removed, with those of the line that was joined to it, and are there when it is back", async () => {
+  const { session, hers, document } = await lines();
+  const bobs = await threadsAt(session, bob);
+  await hers.add("1", "b2", "At eight?");
+  await hers.add("2", "b1", "At one?");
+  assert.ok((await document.act({ do: "join", ref: "b2", into: "b1" })).ok);
+  assert.ok((await document.operate("gone", { do: "remove", ref: "b1" })).ok);
+  await bobs.sees("b1", "t-1 1, new 1", "t-2 1, new 1");
+  assert.ok((await document.act({ do: "putBack", ref: "b1" })).ok);
+  await bobs.sees("b1", "t-1 1, new 1", "t-2 1, new 1");
+});
+
+void it("rule: the comments of a line that is removed and was joined to none are told on that line", async () => {
+  const { session, hers, document } = await lines();
+  const bobs = await threadsAt(session, bob);
+  await hers.add("1", "b2", "At eight?");
+  assert.ok((await document.act({ do: "remove", ref: "b2" })).ok);
+  await bobs.sees("b2", "t-1 1, new 1");
+  assert.deepEqual(bobs.shown("b1"), []);
+});

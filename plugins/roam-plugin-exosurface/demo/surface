@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# A surface open in Pi Roam on its live document, in today's look: `demo/surface open`. What each step shows: demo/surface.ts.
+# A surface open in Pi Roam on its live document, in today's look: `demo/surface open`, `comments`, `exo`
+# or `values`. What each step shows: demo/surface.ts.
 # Needs `just setup` and a headless Chromium (demo/chromium.ts); without one it exits 77.
 set -euo pipefail
 cd "$(dirname "${BASH_SOURCE[0]}")/.."

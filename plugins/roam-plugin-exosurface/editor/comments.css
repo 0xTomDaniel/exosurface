@@ -11,6 +11,8 @@
 .talks p.me{align-self:flex-end;background:var(--you);color:var(--on);border-radius:15px;border-bottom-right-radius:4px}
 .talks p.me b{position:absolute}
 .talks .rec{align-self:flex-end;font-size:12px;margin-top:-3px;padding-right:4px}
+.talks .failed{max-width:min(82%,560px);color:var(--no);text-align:right}
+.talks .failed button{margin-left:8px}
 .thread,.list,.th{grid-template-columns:minmax(0,1fr)}
 .list{display:grid;gap:12px}
 .list:empty{display:none}

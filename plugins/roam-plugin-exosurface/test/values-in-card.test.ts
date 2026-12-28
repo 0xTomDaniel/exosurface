@@ -1,11 +1,11 @@
 // What a person sets inside a card or a toggle on a surface in Pi Roam, in real browsers: as outside one, on the same path.
 import assert from "node:assert/strict";
 import { it } from "node:test";
-import { openSurface } from "../demo/surface-page.ts";
 import type { BlockBody, InputBlock } from "../editor/blocks.ts";
 import { insert } from "./every-kind.ts";
+import { oneServer, skip } from "./one-server.ts";
 
-const skip = process.env["CHROMIUM_BIN"] ? false : "no headless Chromium here (CHROMIUM_BIN)";
+const openSurface = await oneServer();
 const input = (ref: string, value: InputBlock["value"], words: Record<string, string>, parent: string) => insert(ref, { type: "input", text: true, value }, words, parent);
 const todo = (ref: string, words: string, parent: string) => input(ref, { holds: "check", value: false }, { "": words }, parent);
 const group = (ref: string, value: Extract<BlockBody, { type: "group" }>["value"], words: string) => insert(ref, { type: "group", text: true, value } as BlockBody, { "": words });
@@ -80,9 +80,9 @@ void it("a time, a number and a choice in a card are set as outside; what cannot
     for (const said of ["Nights", "Note", "window seat", "Only drawn"]) assert.equal(words.split(said).length, 2, `${said}, once, in: ${words}`);
     const controls = await surface.browser.evaluate<readonly string[]>(
       `[...document.querySelectorAll('[data-id="trip"] :is(input, textarea, select, button, [role="slider"]), [data-id="sample"] :is(input, textarea, select, button)')]
-        .filter((one) => one.offsetParent !== null && !one.closest(".marks")).map((one) => (one.closest(".pane") ? "option" : one.closest(".b").dataset.id) + " " + one.className.split(" ")[0])`,
+        .filter((one) => one.offsetParent !== null && !one.closest(".marks") && !one.matches(".rm") && !one.matches('[data-id="trip"] > .hd, [data-id="sample"] > .hd')).map((one) => (one.closest(".pane") ? "option" : one.closest(".b").dataset.id) + " " + one.className.split(" ")[0])`,
     );
-    assert.deepEqual(controls, ["paid ck", "leave when", "rice val", "option pick", "option pick"]);
+    assert.deepEqual(controls, ["paid ck", "leave when", "rice val", "option pick", "option pick", "nights ", "note "]);
     assert.deepEqual(surface.errors(), []);
   } finally {
     await surface.close();

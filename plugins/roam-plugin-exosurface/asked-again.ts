@@ -1,0 +1,59 @@
+// What Exo's conversation keeps of an act that failed and is asked again, on the session's worker. A person who tries again
+// asks the same words under a new act, and the failed one still stands in the conversation: Exo would read them twice.
+import { allow, constant, deny, until } from "@earendil-works/pi-roam/v1";
+import { conversationId } from "@earendil-works/pi-roam/v1/harness";
+import type { ContextEdit, Conversation, EntryRecord } from "@earendil-works/pi-roam/v1/worker";
+import { SessionHarness, SessionSettings } from "@earendil-works/pi-roam/v1/worker/harness";
+import { ExoConversation, type Repeated } from "./contract.ts";
+import { causeOf } from "./ending.ts";
+import { surfacesPlugin } from "./plugin.ts";
+import type { ServerHost } from "./server-host.ts";
+
+/** Stands in place of the failed act's words. A note on the conversation, so that it does not read as a request itself. */
+const ASKED_AGAIN = "(An earlier message stood here. Its turn stopped early. Its words are in a later message.)";
+/** Only what the model is given changes by it: it says nothing itself. */
+const ASKED_AGAIN_ENTRY = surfacesPlugin.id("asked-again");
+
+export function serveConversation(host: ServerHost): void {
+  host.serve(
+    ExoConversation,
+    (_params, _caller, _admitted, self) => {
+      const [harness, settings] = [self.registry(SessionHarness), self.registry(SessionSettings)];
+      return {
+        askedAgain: async ({ cause, acts }, ctx) => {
+          // A worker this call just started is still opening them.
+          const open = await until(harness, (one) => one !== undefined, ctx);
+          const known = await until(settings, (one) => one !== undefined, ctx);
+          // Without a conversation nothing is in it, and whether the act itself can go is Pi Roam's to say.
+          if (open === undefined || !known?.known) return {};
+          await open.ready(ctx);
+          const conversation = await open.durable.conversation(conversationId(known.main), ctx);
+          if (conversation === undefined) return {};
+          const edits = await editsOf(conversation, acts, ctx);
+          if (edits.length > 0) await conversation.submit({ type: "write", requestId: `${ASKED_AGAIN_ENTRY}:${cause}`, entry: { kind: ASKED_AGAIN_ENTRY, edits } }, ctx);
+          return {};
+        },
+      };
+    },
+    { admit: (_params, caller) => constant(caller.kind === "server" ? allow({}) : deny("exosurface: only the server says what is asked again")) },
+  );
+}
+
+/** Puts `ASKED_AGAIN` in place of each act's words, with what its person had finished before it, found from the newest entry back. */
+async function editsOf(conversation: Conversation, acts: readonly Repeated[], ctx: Parameters<Conversation["entries"]>[3]): Promise<ContextEdit[]> {
+  const wanted = new Map(acts.map(({ cause, changes }) => [cause, changes]));
+  const edits: ContextEdit[] = [];
+  for (let page = await conversation.entries({}, 100, undefined, ctx); ; page = await conversation.entries({}, 100, page.next, ctx)) {
+    for (const entry of page.items) {
+      const cause = causeOf(entry);
+      const changes = cause === undefined ? undefined : wanted.get(cause);
+      if (cause === undefined || changes === undefined) continue;
+      wanted.delete(cause);
+      edits.push({ target: entry.id, action: "replace", messages: withoutWords(entry, changes) });
+    }
+    if (wanted.size === 0 || page.next === undefined) return edits;
+  }
+}
+/** An act's message has who sent it as its first part, and the act as its second (Pi Roam's `inputDraft`). */
+const withoutWords = ({ model = [] }: EntryRecord, changes: string): NonNullable<ContextEdit["messages"]> =>
+  model.map((message) => (message.role === "user" ? { ...message, content: [...(typeof message.content === "string" ? [] : message.content.slice(0, 1)), { type: "text", text: ASKED_AGAIN + changes }] } : message));

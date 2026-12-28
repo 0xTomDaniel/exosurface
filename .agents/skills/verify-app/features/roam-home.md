@@ -58,10 +58,10 @@ Run: `.agents/skills/verify-app/scripts/verify-app drive roam-home`. It runs the
 
 `itinerary` is not in this drive: run `plugins/roam-plugin-exosurface/demo/navigation itinerary`, the demo qc.toml declares for `shared-page#acceptance-page-lasts` and `shared-page#acceptance-no-chat`. Observe exit 0, the itinerary before and after, every word on the reopened page, and `navigation itinerary: ok` at the end.
 
-`naming` is not in this drive: run `plugins/roam-plugin-exosurface/demo/naming name` and `demo/naming rename`. Observe exit 0, the sidebar and the number of naming calls above each `ok:` line, and `naming name: ok` or `naming rename: ok` at the end. The first message is a comment typed on the page. A direct call stands in for the rename at the title, which is not built yet (#510), so they prove no criterion.
+`naming` is not in this drive: run `plugins/roam-plugin-exosurface/demo/naming name` and `demo/naming rename`. Observe exit 0, the sidebar and the number of naming calls above each `ok:` line, and `naming name: ok` or `naming rename: ok` at the end. The first message is a comment typed on the page. A direct call stands in for the rename at the title: in Exo's app the title only shows the name yet (#533), so they prove no criterion.
 
 ## Gotchas
 
-- The title at the top of a surface is not built yet (#510): no demo shows it.
+- The title at the top of a surface shows its name and cannot be renamed there in Exo's app yet (#533). Renaming at a title is shown with a stand-in for Home: `plugins/roam-plugin-exosurface/demo/surface title`.
 - The demo sets the Start app through the setting's own owner-only call, not by pressing it in Preferences.
 - No browser found: one line on stderr and exit 1, never a skip.

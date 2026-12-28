@@ -174,6 +174,20 @@ void it("rule: under a group with a title or a table the cursor goes to that tit
   assert.equal(page.act(BACKSPACE, "e2"), "t 5");
 });
 
+void it("rule: Backspace in the empty first or only line of a card, a toggle or a tab does nothing: their titles take no cursor", () => {
+  const tabs = insert("tabs", { type: "group", text: false, value: { as: "tabs" } }, {});
+  for (const holder of [
+    [insert("g", { type: "group", text: true, value: { as: "card" } }, said("Trip"))],
+    [insert("g", { type: "group", text: true, value: { as: "toggle", open: true } }, said("Trip"))],
+    [tabs, insert("g", { type: "group", text: true, value: { as: "tab" } }, said("Trip"), "tabs")],
+  ]) {
+    const page = open(insert("a", plain, said("one")), ...holder, insert("first", plain, said(""), "g"), insert("second", plain, said(""), "g"));
+    assert.equal(page.act(BACKSPACE, "first"), null);
+    assert.equal(page.act(BACKSPACE, "second"), "first 0");
+    assert.equal(page.act(BACKSPACE, "first"), null, "the only one");
+  }
+});
+
 void it("rule: Backspace in an empty line of a list makes it text first, and under a divider takes the divider", () => {
   const page = open(insert("a", plain, said("one")), insert("d", divider, {}), insert("b", bullet, said("")));
   assert.equal(page.act(BACKSPACE, "b"), "b 0");

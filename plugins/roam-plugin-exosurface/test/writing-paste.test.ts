@@ -1,13 +1,16 @@
 // Pastes on a surface in Pi Roam, in real browsers: shared-page#acceptance-insert and #acceptance-too-large on our own page.
 import assert from "node:assert/strict";
 import { it } from "node:test";
-import { openSurface } from "../demo/surface-page.ts";
 import { insert } from "./every-kind.ts";
-import { drawn, hold, line, same, saved, seen, skip, until } from "./writing-live.ts";
+import { oneServer } from "./one-server.ts";
+import { drawn, hold, line, offeredBy, same, saved, seen, skip, until, watched } from "./writing-live.ts";
+
+const openSurface = await oneServer();
 
 void it("a paste of many lines arrives whole, on a blank surface and inside a line, and typing goes on behind it", { skip }, async () => {
   const surface = await openSurface([]);
   try {
+    await surface.press("Escape"); // At work: the circle does not open by itself (#476).
     const bob = await surface.another("Bob");
     await until("the cursor is there", async () => /^(?!nowhere).*: \|$/.test(await surface.caret()));
     await surface.paste("Pack bags\r\n\r\nBook the train\n");
@@ -30,12 +33,11 @@ void it("a paste of many lines arrives whole, on a blank surface and inside a li
   }
 });
 
-void it("70,000 letters pasted as a thousand lines, and as one line, arrive whole for the writer and a reader", { skip }, async () => {
+void it("70,000 letters pasted as a thousand lines arrive whole for the writer and a reader", { skip }, async () => {
   const surface = await openSurface([line("one", ""), line("two", "")]);
   try {
     const bob = await surface.another("Bob");
     const lines = Array.from({ length: 1000 }, (_, n) => `${String(n).padStart(4, "0")} ${"word ".repeat(13)}`);
-    const long = "letters ".repeat(8750);
     await surface.putCaret("one");
     await surface.paste(lines.join("\n"));
     await surface.typeEach("!");
@@ -43,6 +45,17 @@ void it("70,000 letters pasted as a thousand lines, and as one line, arrive whol
     await until("the lines are saved", async () => same(await saved(surface), all));
     await until("the writer has them", async () => same(await drawn(surface), all));
     await until("the reader has them", async () => same(await drawn(bob), all));
+    assert.deepEqual(surface.errors(), []);
+  } finally {
+    await surface.close();
+  }
+});
+
+void it("70,000 letters pasted as one line arrive whole for the writer and a reader", { skip }, async () => {
+  const surface = await openSurface([line("one", "first"), line("two", "")]);
+  try {
+    const bob = await surface.another("Bob");
+    const long = "letters ".repeat(8750);
     const before = (await surface.exo.read()).revision;
     await surface.putCaret("two");
     // One line of it, as many programs give it: with a break behind it.
@@ -60,8 +73,8 @@ void it("a paste of someone who may write no more is refused, saves nothing, and
   const surface = await openSurface([line("one", "first"), line("two", "")]);
   try {
     const bob = await surface.another("Bob");
-    const kept = (words: string) => bob.browser.evaluate<boolean>(`Object.values(localStorage).some((kept) => kept.includes(${JSON.stringify(words)}) && kept.includes("offered"))`);
     await bob.putCaret("two");
+    const story = await watched(bob);
     const { release } = await hold(bob);
     const many = Array.from({ length: 1000 }, (_, n) => `${String(n)} ${"word ".repeat(13)}end`);
     await bob.paste(many.join("\n"));
@@ -69,8 +82,12 @@ void it("a paste of someone who may write no more is refused, saves nothing, and
     assert.equal((await drawn(bob)).length, 1001);
     await surface.role(bob, "viewer");
     await release();
-    await until("it is taken back", async () => same(await drawn(bob), ["first", ""]));
-    await until("the words are kept", async () => (await kept("999 word")) && (await kept("0 word")) && (await kept("typed after")));
+    await until("it is taken back", async () => same(await drawn(bob), ["first", ""]), story);
+    const missing = async () => {
+      const offered = (await offeredBy(bob)).flatMap((words) => words.split("\n"));
+      return [...many, "typed after"].filter((words) => !offered.includes(words));
+    };
+    await until("the words are offered", async () => (await missing()).length === 0, async () => `missing ${JSON.stringify((await missing()).map((words) => words.slice(0, 12))).slice(0, 200)}, ${await story()}`);
     assert.deepEqual(await saved(surface), ["first", ""]);
     assert.deepEqual(surface.errors(), []);
   } finally {

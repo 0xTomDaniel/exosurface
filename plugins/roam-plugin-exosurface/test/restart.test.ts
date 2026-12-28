@@ -1,10 +1,10 @@
 // Pi Roam restarts under an open surface, in a real browser: what was typed meanwhile is saved.
 import assert from "node:assert/strict";
 import { it } from "node:test";
-import { openSurface } from "../demo/surface-page.ts";
 import { insert, plain } from "./every-kind.ts";
+import { oneServer, skip } from "./one-server.ts";
 
-const skip = process.env["CHROMIUM_BIN"] ? false : "no headless Chromium here (CHROMIUM_BIN)";
+const openSurface = await oneServer();
 
 void it("what a person types while Pi Roam is away is saved once it is back, without a reload", { skip }, async () => {
   const surface = await openSurface([insert("b1", plain, { "": "pack bags" })]);

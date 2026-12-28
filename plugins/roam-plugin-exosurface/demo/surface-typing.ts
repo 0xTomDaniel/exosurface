@@ -26,7 +26,9 @@ export async function typing(): Promise<void> {
   }
   for (const count of [200, 800]) {
     console.log(`${String(count)} blocks, a sentence in the middle, ms a letter keeps the page busy, middle and longest: ${await onSurface(count)}`);
+    if (count === 200) console.log("ok shared-page#acceptance-large-page: 200 blocks, a sentence in the middle: each letter shows as it is typed, and the cursor stays in the line");
   }
+  await captioned();
   console.log("ok: both people's words, after a restart too");
 }
 
@@ -45,6 +47,8 @@ const timed = async (browser: Browser, line: string): Promise<string> => {
       document.execCommand("insertText", false, letter);
       one.getBoundingClientRect();
       took.push(performance.now() - start);
+      const typed = ${JSON.stringify(SENTENCE)}.slice(0, took.length);
+      if (!one.textContent.endsWith(typed) || document.activeElement !== one || getSelection().focusOffset !== getSelection().focusNode.length) throw new Error("not shown, or the cursor is elsewhere, after: " + typed);
     }
     if (!one.textContent.endsWith(${JSON.stringify(SENTENCE)}) || document.activeElement !== one) throw new Error("the sentence is not in the line: " + one.textContent);
     return took;
@@ -59,6 +63,28 @@ async function onSurface(count: number): Promise<string> {
     await surface.browser.evaluate(`${surface.part(middle, ".txt")}.scrollIntoView({ block: "center" })`);
     await surface.putCaret(middle);
     return await timed(surface.browser, surface.part(middle, ".txt"));
+  } finally {
+    await surface.close();
+  }
+}
+
+/** The caption of a chart is edited, and then a comment opened on it. */
+async function captioned(): Promise<void> {
+  const way = (ref: string, name: string, number: number) => insert(ref, { type: "item", text: true, value: { fields: { n: { number, unit: "min" } } } }, { "": name }, "ways");
+  const surface = await openSurface([
+    insert("ways", { type: "items", text: true, value: { show: "bars", fields: [{ id: "n", holds: "number" }] } }, { "": "Ways there", names: "Way", "field:n": "Time" }),
+    way("walk", "Walk", 10), way("tram", "Tram", 5), insert("last", plain, { "": "Go" }),
+  ]);
+  try {
+    await surface.putCaret("ways", 5);
+    await surface.typeEach("to get ");
+    await surface.browser.evaluate(`document.querySelector('.b[data-id="ways"] .marks .cm').click()`);
+    await surface.browser.wait(`document.querySelector(".thread textarea") !== null`);
+    await surface.says("ways", "Ways to get there");
+    const [chart, isBelow] = await surface.browser.evaluate<readonly [string, boolean]>(`[${surface.part("ways", ".viz")}.textContent, document.querySelector(".thread").getBoundingClientRect().top >= ${surface.part("ways", ".viz")}.getBoundingClientRect().bottom]`);
+    assert.deepEqual([chart, isBelow], ["Walk10 minTram5 min", true]);
+    console.log("ok shared-page#acceptance-drawing-caption: the chart shows its values with the new caption, the discussion below it");
+    assert.deepEqual(surface.errors(), []);
   } finally {
     await surface.close();
   }

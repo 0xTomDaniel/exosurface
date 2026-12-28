@@ -91,6 +91,8 @@ const value = (ref: Ref, field: string, to: unknown) => ({do: 'value', ref, fiel
 const drop = (ref: Ref, field: string): Edit => ({do: 'value', ref, field});
 const text = (ref: Ref, old: string, now: string, slot = ''): Edit => ({do: 'text', ref, slot, old, new: now});
 const keep = (ref: Ref, what: 'words' | 'value' | null = 'words'): Edit => ({do: 'keep', ref, keep: what});
+/** Keeps `ref` and the blocks beside it as one group. */
+const together = (ref: Ref, ...others: Ref[]): Edit => ({do: 'keep', ref, keep: 'words', with: others});
 const move = (ref: Ref, before: Ref | null, parent: Ref | null = null): Edit => ({do: 'move', ref, parent, before});
 const remove = (ref: Ref): Edit => ({do: 'remove', ref});
 type Value<T extends BlockBody['type']> = Extract<BlockBody, {type: T}>['value'];
@@ -632,6 +634,157 @@ void test('rule: an empty line takes its first words, also from Exo in a kept gr
   assert.match(desk.refused('kept', exo, [text('open', '', 'Bus')]), /The block k is kept with its value/);
 });
 
+/** Lines a, b (empty), c, a card with one line, and z, of which b, c and the card are a group that Ann keeps. */
+const grouped = () => {
+  const desk = new Desk();
+  desk.act(ann, ...['a', 'b', 'c'].map(ref => insert(ref, line(), ref === 'b' ? '' : ref.toUpperCase())), insert('k', card, 'Hotel'), insert('k1', line(), 'Two nights', 'k'), insert('z', line(), 'Z'));
+  desk.act(ann, together('b', 'c', 'k'));
+  return desk;
+};
+/** The refs kept as one with `ref`, in reading order. */
+const groupOf = (desk: Desk, ref: Ref): string => {
+  const id = desk.held(ref).keep?.group;
+  return id === undefined ? '' : desk.order.filter(one => desk.held(one).keep?.group === id).join(' ');
+};
+
+void test('acceptance-keep-several: blocks beside one another are kept as one, with what stands in them; Stop keeping on any of them ends it for all, each in one act and one undo', () => {
+  const desk = grouped();
+  assert.equal(groupOf(desk, 'c'), 'b c k k1');
+  for (const [edits, code] of [[[together('a', 'z')], 'place'], [[together('a')], 'invalid'], [[together('a', 'a')], 'invalid'], [[together('a', 'none')], 'gone']] as const)
+    desk.refused(code, ann, [...edits]);
+  for (const ref of ['b', 'k1']) assert.match(desk.refused('kept', exo, [remove(ref)]), /group/);
+  const lifted = desk.act(bob, keep('k1', null));
+  assert.deepEqual(desk.order.map(ref => desk.held(ref).keep), desk.order.map(() => null));
+  for (const [ref, other] of [['a', 'c'], ['c', 'k1']] as const) desk.refused('place', ann, [together(ref, other)]);
+  desk.undo(bob, lifted);
+  assert.equal(groupOf(desk, 'b'), 'b c k k1');
+  desk.undo(bob, desk.revision);
+  assert.equal(groupOf(desk, 'b'), '');
+});
+
+void test("rule: a person's Keep takes over a group of Exo's and takes in the whole of one chosen in part; what was locked stays locked; Exo gets nothing a person kept into its own", () => {
+  const desk = grouped();
+  assert.match(desk.refused('kept', exo, [together('a', 'b')]), /a person kept it/);
+  desk.act(ann, keep('z', 'value'));
+  desk.refused('kept', exo, [together('a', 'b', 'c', 'k', 'z')]);
+  desk.act(bob, together('k', 'z'));
+  assert.equal(groupOf(desk, 'z'), 'b c k k1 z');
+  assert.deepEqual(['b', 'z'].map(ref => [desk.held(ref).keep?.what, desk.held(ref).keep?.by]), [['words', bob], ['value', bob]]);
+  desk.act(bob, keep('c', null));
+  desk.act(exo, together('a', 'b'));
+  desk.act(ann, keep('a', 'value'));
+  assert.deepEqual(['a', 'b'].map(ref => [desk.held(ref).keep?.what, desk.held(ref).keep?.by]), [['value', ann], ['words', ann]], 'one of them locked, the whole of it is hers');
+  assert.match(desk.refused('kept', exo, [keep('b', null)]), /a person kept it/);
+});
+
+void test('rule: what a person puts between the blocks of a group or in one, or makes there by Enter, is kept with it; Exo may put nothing there', () => {
+  const desk = grouped();
+  for (const edit of [insert('n', line(), 'New', null, 'c'), move('a', 'c'), insert('n', line(), 'New', 'k')]) desk.refused('kept', exo, [edit]);
+  desk.act(bob, insert('n', line(), 'New', null, 'c'), move('z', 'c'), insert('k2', line(), 'Breakfast', 'k'));
+  assert.equal(groupOf(desk, 'b'), 'b n z c k k1 k2');
+  assert.deepEqual(desk.held('n').keep?.by, ann, 'the one who keeps the group stays the same');
+  desk.act(bob, keep('k', null), move('k', 'a'), together('b', 'n', 'z', 'c'));
+  desk.act(bob, split('c', null, 'after'));
+  assert.equal(groupOf(desk, 'b'), 'b n z c after', 'Enter in its last line');
+  desk.act(ann, insert('last', line()), together('after', 'last'));
+  assert.deepEqual(desk.held('last').keep, {...desk.held('b').keep, open: 'untyped'}, 'a new line after the last, as the page makes it; the group is still his who kept it');
+  desk.act(exo, insert('end', line(), 'End'), insert('top', line(), 'Top', null, 'b'));
+  assert.equal(groupOf(desk, 'b'), 'b n z c after last', 'before it and after it is outside');
+});
+
+void test('rule: a group moves as one, in order, without the lines under a heading that ends it; a section that ends inside a group takes it whole', () => {
+  const desk = new Desk();
+  desk.act(ann, insert('h', heading, 'Day'), insert('a', line(), 'A'), insert('h2', heading, 'Next'), insert('b', line(), 'B'), insert('z', line(), 'Z'));
+  desk.act(ann, together('a', 'h2'));
+  const moved = desk.act(bob, move('h2', 'z'));
+  assert.deepEqual(desk.order, ['h', 'b', 'a', 'h2', 'z']);
+  desk.undo(bob, moved);
+  assert.deepEqual([desk.order.join(' '), groupOf(desk, 'a')], ['h a h2 b z', 'a h2']);
+  desk.act(bob, move('h', null));
+  assert.deepEqual([desk.order.join(' '), groupOf(desk, 'a')], ['b z h a h2', 'a h2']);
+  desk.refused('place', bob, [move('a', 'h2')]);
+});
+
+void test('rule: a block taken out of one in a group stays kept, by itself; none of a group is removed or joined away, and the reason is said', () => {
+  const desk = grouped();
+  for (const edit of [remove('b'), remove('k1'), join('c', 'a')]) assert.match(desk.refused('kept', bob, [edit]), /is kept: stop keeping it before you/);
+  desk.act(bob, move('k1', null));
+  assert.deepEqual([desk.held('k1').keep, groupOf(desk, 'b')], [{what: 'words', by: ann}, 'b c k']);
+});
+
+void test('acceptance-keep-fill: Exo writes in a line of a kept group that was empty when it was kept, more than once, and nowhere else in it; the group stays', () => {
+  const desk = grouped();
+  const filled = desk.act(exo, text('b', '', 'Dinner at Lola'));
+  desk.act(exo, text('b', 'Lola', 'Ramiro'));
+  assert.equal(desk.words['b']?.[''], 'Dinner at Ramiro');
+  for (const edit of [text('c', 'C', 'X'), remove('b'), move('b', null), turnTo('b', heading), split('b', null, 'n'), text('k1', 'Two', 'Three')]) desk.refused('kept', exo, [edit]);
+  assert.equal(groupOf(desk, 'b'), 'b c k k1');
+  desk.undo(exo, desk.revision);
+  desk.undo(exo, filled);
+  assert.equal(desk.words['b'][''], '');
+  desk.act(ann, text('c', 'C', ''));
+  desk.refused('kept', exo, [text('c', '', 'X')]);
+  desk.act(ann, keep('b', 'value'));
+  desk.refused('kept', exo, [text('b', '', 'X')]);
+});
+
+void test('rule: a line that came into a kept group without words is Exo\'s to fill, and its own fill to correct, until a person types in it; one that was empty when the group was kept stays open', () => {
+  const desk = grouped();
+  desk.act(ann, split('k1', null, 'k2'));
+  desk.act(bob, insert('n', line(), '', null, 'c'), insert('m', line(), 'With words', null, 'c'));
+  desk.refused('kept', exo, [text('m', 'With', 'No')]);
+  for (const ref of ['b', 'k2', 'n']) {
+    desk.act(exo, text(ref, '', 'Breakfast'));
+    desk.act(exo, text(ref, 'Breakfast', 'Brunch'));
+  }
+  assert.deepEqual(['b', 'k2', 'n', 'm', 'c'].map(ref => desk.held(ref).keep?.open), ['always', 'untyped', 'untyped', undefined, undefined]);
+  for (const ref of ['b', 'k2']) desk.type(ann, ref, 'Brunch at ten');
+  const said = desk.act(ann, text('n', 'Brunch', 'Lunch'));
+  for (const ref of ['k2', 'n']) desk.refused('kept', exo, [text(ref, 'unch', 'x')]);
+  desk.act(exo, text('b', 'ten', 'nine'));
+  assert.equal(groupOf(desk, 'n'), 'b n m c k k1 k2');
+  desk.undo(ann, said);
+  desk.act(exo, text('n', 'Brunch', 'Supper'));
+});
+
+void test('rule: once the act that made a group is undone, what joined the group since is not kept either; undone again, the group is back', () => {
+  const desk = grouped(), made = desk.revision;
+  desk.act(bob, insert('n', line(), 'New', null, 'c'));
+  const undone = desk.undo(ann, made);
+  assert.deepEqual(desk.order.map(ref => desk.held(ref).keep), desk.order.map(() => null));
+  desk.undo(ann, undone);
+  assert.equal(groupOf(desk, 'c'), 'b n c k k1');
+  const larger = desk.act(ann, together('a', 'b'));
+  desk.act(bob, insert('m', line(), 'More', null, 'c'));
+  desk.undo(ann, larger);
+  assert.deepEqual([desk.held('a').keep, groupOf(desk, 'c')], [null, 'b n m c k k1'], 'one block fewer is still the group');
+});
+
+void test('rule: a block that an undo or a put back returns is not kept when its group was lifted meanwhile; a group that comes back whole is kept again', () => {
+  const desk = grouped(), made = desk.act(bob, split('c', null, 'n')), undone = desk.undo(bob, made);
+  const whole = grouped(), again = whole.undo(ann, whole.act(ann, insert('x', line(), 'X'), insert('y', line(), 'Y'), together('x', 'y')));
+  whole.undo(ann, again);
+  assert.equal(groupOf(whole, 'x'), 'x y');
+  const kept = grouped(), late = kept.undo(bob, kept.act(bob, split('c', null, 'n')));
+  kept.undo(bob, late);
+  assert.equal(groupOf(kept, 'n'), 'b c n k k1', 'the group is still there');
+  desk.act(ann, keep('c', null));
+  desk.undo(bob, undone);
+  assert.equal(desk.held('n').keep, null);
+  desk.act(bob, remove('n'));
+
+  const other = new Desk();
+  other.act(ann, ...['a', 'x', 'b'].map(ref => insert(ref, line(), ref)));
+  other.act(ann, remove('x'));
+  other.act(ann, together('a', 'b'));
+  const back = other.act(ann, putBack('x'));
+  assert.equal(groupOf(other, 'x'), 'a x b');
+  other.undo(ann, back);
+  other.act(ann, keep('a', null));
+  other.act(ann, putBack('x'));
+  assert.deepEqual([other.order.join(' '), other.held('x').keep], ['a x b', null]);
+});
+
 void test('rule: any run of these edits taken back newest first leaves the surface, its words, values, Keep and priorities as they were', () => {
   for (let seed = 1; seed <= 150; seed++) {
     let state = seed;
@@ -652,12 +805,19 @@ void test('rule: any run of these edits taken back newest first leaves the surfa
       const outcome = desk.try(ann, pick<() => Edit[]>([
         () => [split(ref, main.length > 2 ? main.slice(2) : null, `n${String(turn)}`)], () => [join(ref, other)], () => [join(ref, desk.order[desk.order.indexOf(ref) - 1] ?? other)],
         () => [remove(ref)], () => [move(ref, other, parent)], () => [keep(ref, pick(['words', 'value', null])), priority(ref, pick(['high', 'low', null]))],
+        () => { const beside = desk.order.filter(one => desk.held(one).parent === desk.held(ref).parent); return [together(ref, ...beside.slice(beside.indexOf(ref) + 1).slice(0, pick([1, 2, 3])))]; },
         () => gone.length === 0 ? [] : [putBack(pick(gone))], () => main === '' ? [] : [text(ref, main, `${main}!`), move(ref, null)],
         () => [value('i', 'fields', pick([fields.slice(1), fields.slice(0, 2), [...fields, {id: `f${String(turn)}`, holds: 'words'}]]))],
         () => [value('r', 'cell:n', {number: turn, unit: '$'}), value('sum', 'value', turn)], () => [value('c', 'titled', true), text('c', main, main)],
         () => { const [to, gets] = pick(KINDS); return [turnTo(ref, to, desk.held(ref).slots.some(slot => slot !== '') ? {} : gets)]; }, () => main === '' ? [turnTo(ref, divider)] : [text(ref, main, ''), turnTo(ref, divider)], () => [drop('c', 'titled')],
       ])());
       if (outcome.ok) taken++;
+      for (const id of new Set(desk.order.flatMap(one => desk.held(one).keep?.group ?? []))) {
+        const its = (one: Ref | null) => one !== null && desk.held(one).keep?.group === id, tops = desk.order.filter(one => its(one) && !its(desk.held(one).parent));
+        const [top = ''] = tops, beside = desk.order.filter(one => desk.held(one).parent === desk.held(top).parent), from = beside.indexOf(top);
+        assert.deepEqual(beside.slice(from, from + tops.length), tops, 'a group is blocks beside one another');
+        assert.ok(desk.order.every(one => !its(desk.held(one).parent) || its(one)), 'and all that stands in them');
+      }
     }
     assert.ok(taken > 4, 'enough of them are taken to mean something');
     for (const {revision} of desk.acts.slice(first).reverse()) desk.undo(ann, revision);

@@ -173,7 +173,8 @@ export function pageOf(blocks: readonly SurfaceBlock[], words: Words): SurfacePa
         const { action, sends, look } = block.value;
         const context = Object.fromEntries(sends.map((input) => [input, { "@path": `/${input}/value` }]));
         const child = add({ id: idOf(ref, "label"), component: "Text", text: said(ref) });
-        return add({ id, component: "Button", child, variant: look, action: { event: { name: action, context } } });
+        // Their order: an object has names of digits first.
+        return add({ id, component: "Button", child, variant: look, action: { event: { name: action, context } }, ...extension({ exosurface_sends: sends }) });
       }
       case "diagram": {
         const source = add({ id: idOf(ref, "source"), component: "Text", text: said(ref, "source") });
@@ -409,8 +410,8 @@ export function blocksOf(page: SurfacePage): { readonly blocks: readonly Surface
         return;
       }
       case "Button": {
-        const { name, context } = record(record(component["action"])["event"]);
-        put(ref, parent, { type: "button", text: true, value: { action: name, sends: Object.keys(record(context)), look: component["variant"] } }, at(get(component["child"])["text"]));
+        const { name } = record(record(component["action"])["event"]);
+        put(ref, parent, { type: "button", text: true, value: { action: name, sends: beside("exosurface_sends"), look: component["variant"] } }, at(get(component["child"])["text"]));
         return;
       }
       default: {
