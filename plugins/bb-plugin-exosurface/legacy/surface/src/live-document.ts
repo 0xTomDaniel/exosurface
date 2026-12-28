@@ -15,7 +15,7 @@ import {allJoined, endedGroups, groupOf, regrouped, together} from './live-group
 import {exoMayChange, exoMayWrite, keptFromExo} from './live-keep.ts';
 import {authorId, changedMeanwhile, changedSince, closeColumns, endOf, holdsNewWork, join, move, Places, putBack, Refused, remove, same, takeRound, undo} from './live-moves.ts';
 import type {Entry, Own} from './live-moves.ts';
-import {changedValue, saidIn, saysSame, standsBeside, suggestionsAfter, valueNamed, type Suggestion} from './live-suggestions.ts';
+import {changedValue, overruledAfter, overruledIn, saidIn, saysSame, standsBeside, suggestionsAfter, valueNamed, type Overruled, type Suggestion} from './live-suggestions.ts';
 import {messagesOfVersion} from './live-version.ts';
 import type {BlockBody, Ref} from '../../../../roam-plugin-exosurface/editor/blocks.ts';
 import type {Author, CauseId} from '../../../../roam-plugin-exosurface/editor/exo-on-surface.ts';
@@ -148,7 +148,7 @@ export type Outcome = {ok: true; revision: number; repeated: boolean; save: Save
 export type Finished = {ok: true; revision: number; repeated: boolean; version: string | null; save: {operation: OperationRow; version: VersionRow | null} | null} | Refusal;
 type Words = (ref: Ref, slot: string) => string;
 
-export {authorId, exoMayChange, suggestionsAfter, type Suggestion};
+export {authorId, exoMayChange, overruledAfter, overruledIn, suggestionsAfter, type Overruled, type Suggestion};
 
 const gone = (ref: Ref) => new Refused('gone', `The block ${ref} is not on this surface.`);
 const kept = (block: Block) => new Refused('kept', keptFromExo(block));

@@ -1,14 +1,19 @@
 // The step `suggestion` of demo/surface: a person and Exo change the same time or amount, whichever is first, on one surface of a
 // real Pi Roam server that Ann and Bob have open. The person's stands, and Exo's is beside it to use or to let go. Then the lines, a
-// step and a table's cell are pictured at both widths.
+// step and a table's cell are pictured at both widths. Last, Exo works in real turns with its own tools, only the model scripted:
+// it is told once that its time was not taken, and does not set it again.
 import assert from "node:assert/strict";
 import { join } from "node:path";
+import { setTimeout as sleep } from "node:timers/promises";
 import { BACKGROUND_CONTEXT as context } from "@earendil-works/pi-roam/v1";
 import { SurfaceDocument } from "../document-contract.ts";
 import type { InputBlock } from "../editor/blocks.ts";
+import { commenter, screenOf } from "../test/comments/screen.ts";
 import { drawing, insert, rowOf } from "../test/every-kind.ts";
-import { exoOf } from "../test/support.ts";
-import { NARROW, openSurface, WIDE } from "./surface-page.ts";
+import { clientOf, exoOf, personAt, startServer } from "../test/support.ts";
+import { dataIn, startSession, TOOLS, turnsOf } from "./estimate.ts";
+import { scriptedModel } from "./scripted-model.ts";
+import { handsOn, NARROW, openSurface, WIDE } from "./surface-page.ts";
 
 const dollars = (number: number) => ({ number, unit: "$" });
 const input = (ref: string, value: InputBlock["value"], words: string) => insert(ref, { type: "input", text: true, value }, { "": words });
@@ -80,6 +85,7 @@ export async function suggestion(pictures: string): Promise<void> {
     await surface.close();
   }
   for (const viewport of [WIDE, NARROW]) await looks(viewport, pictures);
+  await toldOnce();
   console.log(`pictures: ${pictures}`);
   console.log("ok: a person's time or amount stands over Exo's, which is theirs to take or let go");
 }
@@ -117,5 +123,58 @@ async function looks(viewport: typeof WIDE, pictures: string): Promise<void> {
     assert.deepEqual(surface.errors(), []);
   } finally {
     await surface.close();
+  }
+}
+
+/** What a turn tells Exo of its values that a person's took the place of. */
+const notTaken = (words: string) => ((dataIn(words, "surface-changes") as { readonly changes: readonly { readonly how: string; readonly say?: string }[] } | null)?.changes ?? []).flatMap(({ how, say }) => (how === "not taken" ? [say] : []));
+
+/** An Exo that sets the museum to 09:30 in every turn it gets, until a turn tells it not to: Ann is writing 10:15 there meanwhile. */
+async function toldOnce(): Promise<void> {
+  let sets = 0;
+  let answered = 0;
+  const model = await scriptedModel((request) => {
+    if (request.messages.at(-1)?.role !== "user") return { say: "" };
+    answered += 1;
+    if (turnsOf({ ...model, requests: [request] }).some((words) => notTaken(words).length > 0)) return { say: "" };
+    sets += 1;
+    return { run: `const { revision } = await tools.${TOOLS}__read({});\nawait tools.${TOOLS}__value({ revision, edits: [{ ref: "museum", field: "value", value: "09:30" }] });` };
+  });
+  const server = await startServer();
+  try {
+    const [ann, bob] = [await personAt(server, "Ann"), await personAt(server, "Bob")];
+    const session = await startSession(server, ann, model);
+    assert.ok((await (await clientOf(server, ann, session)).act(...BLOCKS)).ok);
+    const his = await commenter(server, session, bob);
+    const { browser, close } = await screenOf(server, ann, session, WIDE);
+    try {
+      const hands = handsOn(browser);
+      const turns = async (count: number) => {
+        for (const end = Date.now() + 20_000; answered < count;) {
+          assert.ok(Date.now() < end, `turn ${String(count)} within 20 s`);
+          await sleep(20);
+        }
+        return turnsOf(model);
+      };
+      await hands.fill("museum", "10:15");
+      await his.add("one", "museum", "Can we be there at 09:30?");
+      await beside({ browser }, "museum Exo: 09:30");
+      await hands.press("Enter");
+      await beside({ browser }, "museum Exo: 09:30 Use");
+      const [, second = ""] = await turns(2);
+      console.log(`Exo's next turn tells it: ${JSON.stringify(notTaken(second))}`);
+      assert.deepEqual(notTaken(second), ["Your 09:30 for Museum of tiles, with the tickets we bought online was not taken: the person's 10:15 stands. Yours stands beside it as a suggestion; do not set it again unless a person asks for it."]);
+      await his.add("two", "breakfast", "Is there coffee?");
+      const all = await turns(3);
+      assert.deepEqual(all.map((words) => notTaken(words).length), [0, 1, 0], "told once");
+      assert.equal(sets, 1, "Exo set it once, and not again");
+      await hands.values({ museum: "10:15" });
+      await beside({ browser }, "museum Exo: 09:30 Use");
+      console.log("ok   shared-page#acceptance-person-wins: Exo was told once, in the turn after, and did not set its time again");
+    } finally {
+      await close();
+    }
+  } finally {
+    try { await server.close(context); } finally { await model.close(); }
   }
 }

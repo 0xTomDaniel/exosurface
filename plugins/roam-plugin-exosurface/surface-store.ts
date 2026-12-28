@@ -47,6 +47,9 @@ import {
   type Operation,
   type OperationRow,
   type Outcome,
+  type Overruled,
+  overruledAfter,
+  overruledIn,
   readBlock,
   readHead,
   readSurface,
@@ -250,6 +253,13 @@ export interface Since {
   readonly ref: string;
   readonly since: number;
 }
+/** Up to which revisions Exo was told what was taken back of its own, and which of its values lost; without one, none of those is read. */
+interface ToldUpTo {
+  readonly backAfter?: number | undefined;
+  readonly lostAfter?: number | undefined;
+}
+/** A value of Exo's that a person's took the place of unseen, after Exo was told that it was in. */
+export type NotTaken = Overruled & { readonly words: string };
 /** What a person took back of Exo's in one act, of revision `at`: each block as Exo had made it, and as that act left it. */
 export interface TakenBack {
   readonly by: Extract<Author, { kind: "person" }>;
@@ -265,8 +275,8 @@ export interface SurfaceStore<Rows> extends TextStore {
   sinceRead(session: SessionId, since: number, ctx: ServerCtx): Promise<SinceRead>;
   /** What changed after revision `since`, from one save, read by what changed alone. It starts no text. Throws `Unreadable`. */
   changes(session: SessionId, since: number, ctx: ServerCtx): Promise<Changed>;
-  /** Each block asked for as it was at its own revision `since` and as it is now, in that order, and what was taken back of Exo's after revision `backAfter`, from one save. A block that was is asked for from there on. It starts no text. Throws `Unreadable`. */
-  changed(session: SessionId, asked: readonly Since[], backAfter: number | undefined, ctx: ServerCtx): Promise<{ readonly revision: number; readonly blocks: ChangedState[]; readonly back: TakenBack[] }>;
+  /** Each block asked for as it was at its own revision `since` and as it is now, in that order, and what was taken back of Exo's after revision `backAfter`, and which values of its own a person's took the place of unseen after `lostAfter` (`overruled`, each with its line's words), from one save. A block that was is asked for from there on. It starts no text. Throws `Unreadable`. */
+  changed(session: SessionId, asked: readonly Since[], after: ToldUpTo, ctx: ServerCtx): Promise<{ readonly revision: number; readonly blocks: ChangedState[]; readonly back: TakenBack[]; readonly overruled: NotTaken[] }>;
   /** The blocks someone removed that are not back, newest first, from one save. It starts no text. Throws `Unreadable`. */
   removed(session: SessionId, ctx: ServerCtx): Promise<{ readonly revision: number; readonly blocks: RemovedBlock[] }>;
   /** What Exo's latest round, with every round that shares a cause with it, did that is still its doing, from one save; no `rounds` when it did nothing yet. It starts no text. Throws `Unreadable`. */
@@ -290,7 +300,7 @@ export interface SurfaceStore<Rows> extends TextStore {
    * One that `finishes` is a finished change by itself: that save records the version of the surface with it too.
    */
   take(session: SessionId, operation: Operation, texts: TextsInHand, by: { readonly sets: readonly TextWrite[] | null; readonly mayEdit: () => Access; readonly page: PageOf | null; readonly finishes?: boolean | undefined; readonly alongside?: Alongside<Rows> | undefined }, ctx: ServerCtx): Promise<Outcome>;
-  /** Has what `outcome` leaves of Exo's suggestions stand on the surface: told of each operation once it is ruled, in that order. */
+  /** Has what `outcome` leaves of Exo's suggestions stand on the surface, and notes which of its values it has to be told of: told of each operation once it is ruled, in that order. */
   ruled(session: SessionId, outcome: Outcome): void;
   /** Lets one go, if its value still stands there, for someone who may edit, on a page that has the surface. Throws `NoAccess` and `Elsewhere`. */
   letGo(session: SessionId, one: Omit<Suggestion, "at">, by: { readonly mayEdit: () => Access; readonly page: PageOf | null }, ctx: ServerCtx): Promise<void>;
@@ -361,6 +371,8 @@ export function serveStore<Rows extends Forgetting>(host: ServerHost, rowsOf: (s
       if (now !== before && (before !== undefined || now.length > 0)) suggested.set(now.length === 0 ? others : { ...others, [session]: [...now] });
     };
     const standing = (session: SessionId): readonly Suggestion[] => suggested.value[session] ?? [];
+    /** By surface. Which of them Exo was told is what `lostAfter` says: each has the revision it lost in. In memory too, as after a restart nothing stands beside. */
+    const overruled = new Map<SessionId, readonly Suggestion[]>();
 
     /** Runs one step on its text's drafts. */
     const runIn =
@@ -484,7 +496,7 @@ export function serveStore<Rows extends Forgetting>(host: ServerHost, rowsOf: (s
       const { cause } = first.act;
       return { cause: its.every(({ act }) => act.cause === cause) ? cause : null, refs: [...new Set(its.flatMap(({ refs }) => refs))] };
     };
-    const changedIn = async (tx: ServerTx, session: SessionId, asked: readonly Since[], backAfter?: number) => {
+    const changedIn = async (tx: ServerTx, session: SessionId, asked: readonly Since[], { backAfter, lostAfter }: ToldUpTo = {}) => {
       const revision = headOf(await headIn(tx, session));
       const later = await operationsAfter(tx, session, Math.min(revision, ...asked.map(({ since }) => since), backAfter ?? revision));
       const stateSince = async ({ ref, since }: Since): Promise<ChangedState> => {
@@ -514,7 +526,12 @@ export function serveStore<Rows extends Forgetting>(host: ServerHost, rowsOf: (s
       }
       const told: ChangedState[] = [];
       for (const { ref, since } of asked) told.push(await stateSince({ ref, since: Math.max(since, left.get(ref) ?? 0) }));
-      return { revision, blocks: told, back };
+      const lost: NotTaken[] = [];
+      for (const one of overruled.get(session) ?? []) {
+        const row = lostAfter === undefined || one.at <= lostAfter || one.at > revision ? undefined : await tx.get(blocks, { session, ref: one.ref });
+        if (row !== undefined) lost.push({ ...overruledIn(whole(readBlock(parsed(row.body))).block, one, standing(session)), words: (await tx.get(texts, { session, ref: one.ref, slot: "" }))?.words ?? "" });
+      }
+      return { revision, blocks: told, back, overruled: lost };
     };
     const sinceReadIn = async (tx: ServerTx, session: SessionId, since: number): Promise<SinceRead> => {
       const { revision, blocks: now } = await shownIn(tx, session);
@@ -728,7 +745,7 @@ export function serveStore<Rows extends Forgetting>(host: ServerHost, rowsOf: (s
       shown: (session, ctx) => self.tx((tx) => shownIn(tx, session), ctx),
       sinceRead: (session, since, ctx) => self.tx((tx) => sinceReadIn(tx, session, since), ctx),
       changes: (session, since, ctx) => self.tx((tx) => changesIn(tx, session, since), ctx),
-      changed: (session, asked, backAfter, ctx) => self.tx((tx) => changedIn(tx, session, asked, backAfter), ctx),
+      changed: (session, asked, after, ctx) => self.tx((tx) => changedIn(tx, session, asked, after), ctx),
       removed: (session, ctx) => self.tx((tx) => removedIn(tx, session), ctx),
       round: (session, ctx) => self.tx((tx) => roundIn(tx, session), ctx),
       responses: (session, ref, ctx) => self.tx((tx) => responsesIn(tx, session, ref), ctx),
@@ -796,7 +813,12 @@ export function serveStore<Rows extends Forgetting>(host: ServerHost, rowsOf: (s
           await alongside?.(tx, callersRows, { version: version?.id ?? null, revision: outcome.revision });
           return outcome;
         }),
-      ruled: (session, outcome) => { suggest(session, suggestionsAfter(standing(session), outcome)); },
+      ruled: (session, outcome) => {
+        suggest(session, suggestionsAfter(standing(session), outcome));
+        const left = overruledAfter(overruled.get(session) ?? [], outcome);
+        if (left.length > 0) overruled.set(session, left);
+        else overruled.delete(session);
+      },
       letGo: async (session, { ref, field, value }, { mayEdit, page }, ctx) => {
         await saving(mayEdit, ctx, (tx) => onOpenPage(tx, page));
         suggest(session, standing(session).filter((one) => one.ref !== ref || one.field !== field || !isDeepStrictEqual(one.value, value)));
@@ -826,6 +848,7 @@ export function serveStore<Rows extends Forgetting>(host: ServerHost, rowsOf: (s
         await callersRows.forget(tx, session);
       }, ctx);
       suggest(session, []);
+      overruled.delete(session);
       // By what is stored: a text that was only opened has no row in `texts`. After the blocks, without which none starts
       // (`saveStep`). Cut off in between, Pi Roam runs this again.
       const names = new Set<string>();
