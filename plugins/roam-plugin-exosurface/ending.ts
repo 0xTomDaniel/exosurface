@@ -15,6 +15,7 @@ import { drawnInput } from "@earendil-works/pi-roam/v1/harness";
 import {
   type AssistantMessage,
   chord,
+  type Conversation,
   type ConversationId,
   defineExtension,
   defineTask,
@@ -118,14 +119,14 @@ export function endingExtension(session: () => SessionId, seal: ReturnType<typeo
           const causes = await causesIn(api, round, last, context);
           return causes.length === 0 ? undefined : { tasks: [hookTask(Close, { round, causes, how: "ended" })] };
         },
-        // Pi Roam starts no task when a turn was stopped or broke: this is told for as long as the worker lives.
+        // Pi Roam starts no task when a turn was stopped or broke: this is told for as long as the worker lives, then by `tellBroken`.
         onRunEnd: async (end, api, context) => {
           const { first: round, last } = end;
           const reason = end.kind === "answered" ? end.cut : end.reason;
           if (reason === undefined || round === undefined) return;
           const causes = await causesIn(api, round, last, context);
           if (causes.length === 0) return;
-          const how = reason === "aborted" || reason === "reset" ? "stopped" : "broke";
+          const how = howOf(reason);
           telling = telling.then(async () => {
             while ((await tell(session(), (acts, ctx) => acts.over({ round, causes, how }, ctx), context))?.kept !== true) await sleep(AGAIN_MS, context);
           }).catch(untold("end", context));
@@ -140,6 +141,23 @@ export function endingExtension(session: () => SessionId, seal: ReturnType<typeo
       }),
     ],
   });
+}
+
+const howOf = (reason: string): Over["how"] => (reason === "aborted" || reason === "reset" ? "stopped" : "broke");
+/**
+ * Tells how the last turn ended if it was stopped or broke, from what Pi Roam keeps of it until another begins: the worker
+ * that saw the end may be gone with it untold, as when the server closed. Told again it changes nothing. Answers whether nothing is left to tell.
+ */
+export async function tellBroken(session: SessionId, conversation: Conversation, context: ActsCtx): Promise<boolean> {
+  const last = await conversation.commit(async (tx) => {
+    const { run, runFailure } = await tx.doc(LiveDoc, conversation.id);
+    if (run !== undefined || runFailure?.first === undefined) return undefined;
+    const { first: round, reason } = runFailure;
+    // In the same step: an act that comes after it is of another turn.
+    const entries: HookApi["entries"] = (range, limit, next) => tx.scanEntries({ ...range, conversationId: conversation.id }, limit, next);
+    return { round, how: howOf(reason), causes: await causesIn({ entries }, round, undefined, context) };
+  }, context);
+  return last === undefined || last.causes.length === 0 || (await (await actsOf(session, context)).over(last, context)).kept;
 }
 
 /**

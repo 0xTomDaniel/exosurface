@@ -1,13 +1,14 @@
 // What Exo's conversation keeps of an act that failed and is asked again, on the session's worker. A person who tries again
 // asks the same words under a new act, and the failed one still stands in the conversation: Exo would read them twice.
+// And how its last turn ended, for a server that was away then.
 import { allow, constant, deny, until } from "@earendil-works/pi-roam/v1";
 import { conversationId } from "@earendil-works/pi-roam/v1/harness";
 import type { ContextEdit, Conversation, EntryRecord } from "@earendil-works/pi-roam/v1/worker";
 import { SessionHarness, SessionSettings } from "@earendil-works/pi-roam/v1/worker/harness";
 import { ExoConversation, type Repeated } from "./contract.ts";
-import { causeOf } from "./ending.ts";
+import { causeOf, tellBroken } from "./ending.ts";
 import { surfacesPlugin } from "./plugin.ts";
-import type { ServerHost } from "./server-host.ts";
+import type { ServerCtx, ServerHost } from "./server-host.ts";
 
 /** Stands in place of the failed act's words. A note on the conversation, so that it does not read as a request itself. */
 const ASKED_AGAIN = "(An earlier message stood here. Its turn stopped early. Its words are in a later message.)";
@@ -17,17 +18,24 @@ const ASKED_AGAIN_ENTRY = surfacesPlugin.id("asked-again");
 export function serveConversation(host: ServerHost): void {
   host.serve(
     ExoConversation,
-    (_params, _caller, _admitted, self) => {
+    ({ session }, _caller, _admitted, self) => {
       const [harness, settings] = [self.registry(SessionHarness), self.registry(SessionSettings)];
+      const main = async (ctx: ServerCtx): Promise<Conversation | undefined> => {
+        // A worker this call just started is still opening them.
+        const open = await until(harness, (one) => one !== undefined, ctx);
+        const known = await until(settings, (one) => one !== undefined, ctx);
+        if (open === undefined || !known?.known) return undefined;
+        await open.ready(ctx);
+        return open.durable.conversation(conversationId(known.main), ctx);
+      };
       return {
+        tellBroken: async (_asked, ctx) => {
+          const conversation = await main(ctx);
+          return { kept: conversation === undefined || (await tellBroken(session, conversation, ctx)) };
+        },
         askedAgain: async ({ cause, acts }, ctx) => {
-          // A worker this call just started is still opening them.
-          const open = await until(harness, (one) => one !== undefined, ctx);
-          const known = await until(settings, (one) => one !== undefined, ctx);
+          const conversation = await main(ctx);
           // Without a conversation nothing is in it, and whether the act itself can go is Pi Roam's to say.
-          if (open === undefined || !known?.known) return {};
-          await open.ready(ctx);
-          const conversation = await open.durable.conversation(conversationId(known.main), ctx);
           if (conversation === undefined) return {};
           const edits = await editsOf(conversation, acts, ctx);
           if (edits.length > 0) await conversation.submit({ type: "write", requestId: `${ASKED_AGAIN_ENTRY}:${cause}`, entry: { kind: ASKED_AGAIN_ENTRY, edits } }, ctx);
@@ -35,7 +43,7 @@ export function serveConversation(host: ServerHost): void {
         },
       };
     },
-    { admit: (_params, caller) => constant(caller.kind === "server" ? allow({}) : deny("exosurface: only the server says what is asked again")) },
+    { admit: (_params, caller) => constant(caller.kind === "server" ? allow({}) : deny("exosurface: only the server asks this")) },
   );
 }
 
