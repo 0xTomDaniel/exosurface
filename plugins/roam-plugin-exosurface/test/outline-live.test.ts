@@ -167,6 +167,24 @@ void it("a heading chosen in the outline is open itself too, and one in an optio
   assert.deepEqual(ann.errors(), []);
 });
 
+void it("a heading in a closed toggle inside another, chosen in the outline, is seen: both open for her alone, and nothing is saved", { skip }, async (t) => {
+  const toggle = (ref: string, words: string, parent: string | null) => insert(ref, { type: "group", text: true, value: { as: "toggle", open: false } }, { "": words }, parent);
+  const { ann, hers } = await open(t, [...LONG.slice(0, 41), heading("travel", "Travel"), toggle("more", "More", null), line("ferry", "Ferry", "more"), toggle("money", "Money", "more"), heading("budget", "Budget", 2, "money"), line("hotel", "Hotel", "money")]);
+  const bob = await ann.another("Bob");
+  const { revision } = await ann.exo.read();
+  await hers.scrollTo("travel");
+  await hers.fold("travel");
+  await hers.scrollTo("plan");
+  await hers.outline();
+  await hers.jump("Budget");
+  await hers.inView("budget");
+  await hers.inView("hotel");
+  assert.equal(await ann.browser.evaluate("document.activeElement.dataset.id"), "budget", "a key goes on from there");
+  assert.equal(await bob.browser.evaluate(`document.querySelectorAll("details[open]").length + document.querySelectorAll("details").length`), 1, "Bob's one toggle in sight is closed");
+  assert.equal((await ann.exo.read()).revision, revision);
+  assert.deepEqual(ann.errors(), []);
+});
+
 /** Whether the last message of the open thread is seen whole, below the bar. */
 const LAST_SEEN = `((at, bar) => at !== undefined && at.top >= bar.bottom && at.bottom <= innerHeight)([...document.querySelectorAll(".thread .msg")].at(-1)?.getBoundingClientRect(), document.querySelector(".exo-bar").getBoundingClientRect())`;
 

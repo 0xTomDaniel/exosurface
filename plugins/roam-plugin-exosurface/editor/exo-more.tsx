@@ -112,25 +112,31 @@ function useWidth(bar: HTMLElement | null): number {
   return width;
 }
 
+/** Two presses at one place within this are one that was made twice. */
+const QUICK_MS = 500;
+
 /** A button may go, or another come in its place, or get the focus, while a finger or a key is on it: a press counts only where it began, a key held down once, and the second of two quick presses not on a button that came to the place of the first. */
 function useSafePresses(bar: HTMLElement | null): void {
   useEffect(() => {
     if (bar === null) return;
     const buttonAt = ({ target }: Event) => (target instanceof Element ? target.closest("button") : null);
-    let began: Element | null = null, first: { readonly button: Element | null; readonly x: number; readonly y: number } | null = null;
+    /** The press before, also one beside the bar. */
+    let began: Element | null = null, last: { readonly button: Element | null; readonly x: number; readonly y: number; readonly at: number } | null = null;
     const life = new AbortController(), options = { capture: true, signal: life.signal };
-    bar.addEventListener("pointerdown", (event) => { began = buttonAt(event); }, options);
-    // The browser counts quick presses; also one beside the bar may be the first.
-    document.addEventListener("click", (event) => { if (event.detail === 1) first = { button: buttonAt(event), x: event.clientX, y: event.clientY }; }, options);
-    const cameToFirst = (button: Element | null) => {
-      if (button === null || first === null || button === first.button) return false;
+    const cameToLast = (button: Element | null) => {
+      if (button === null || last === null || button === last.button) return false;
       const { left, right, top, bottom } = button.getBoundingClientRect();
-      return first.x >= left && first.x <= right && first.y >= top && first.y <= bottom;
+      return last.x >= left && last.x <= right && last.y >= top && last.y <= bottom;
     };
-    bar.addEventListener("click", (event) => {
-      const button = buttonAt(event);
-      // A key's press has no place, and no count.
-      if (event.detail === 0 || (button === began && (event.detail === 1 || !cameToFirst(button)))) return;
+    bar.addEventListener("pointerdown", (event) => { began = buttonAt(event); }, options);
+    document.addEventListener("click", (event) => {
+      // A key's press has no place.
+      if (event.detail === 0) return;
+      const button = buttonAt(event), { clientX: x, clientY: y, timeStamp: at } = event;
+      // By the time: a browser may count each of them as the first.
+      const isAgain = last !== null && at - last.at < QUICK_MS && cameToLast(button);
+      last = isAgain && last ? { ...last, at } : { button, x, y, at };
+      if (!event.composedPath().includes(bar) || (button === began && !isAgain)) return;
       event.preventDefault();
       event.stopPropagation();
     }, options);

@@ -448,6 +448,9 @@ function ChartView({ props, exo }: ViewProps<ChartProps>) {
   return props.kind === "line" ? <div className="exo-canvas">{exo}</div> : <Bars {...props} />;
 }
 
+/** Exo's own, with the block's name on it: the outline opens it to lead to a heading inside. */
+const ToggleView = ({ id, exo }: Held) => <div data-toggle={refOf(id)}>{exo}</div>;
+
 const CATALOG = exoCatalog({
   Text: lineOr(TextView, isLineOfText),
   Column: todays(ColumnView),
@@ -463,6 +466,7 @@ const CATALOG = exoCatalog({
   Chart: rowed(BarRows, todays(ChartView)),
   Timeline: rowed(Steps, ({ exo }) => exo),
   Metric: rowed(AmountRow, ({ exo }) => exo),
+  Disclosure: ToggleView,
 });
 
 // ---------- a frame ----------

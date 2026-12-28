@@ -48,7 +48,7 @@ export function SurfaceOutline({ folds, session, onReplies }: Props) {
           <Headings folds={folds} onChoose={(ref) => {
             setOpen(false);
             // The drawing has a React root of its own, which draws at once: not while this one is at work.
-            queueMicrotask(() => { folds.goTo(ref); });
+            queueMicrotask(() => { void folds.goTo(ref); });
           }} />
         </nav>
       )}

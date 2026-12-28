@@ -29,6 +29,8 @@ const shows = async (browser: Browser, ...names: readonly string[]) => {
   }
 };
 const says = (browser: Browser, words: string) => browser.wait(`document.querySelector(".exo-bar [role=status]").textContent === ${JSON.stringify(words)}`);
+/** So long after a press that another at its place is one of its own. */
+const LATER = "new Promise((done) => setTimeout(done, 600))";
 const FOCUS = "(document.activeElement.ariaLabel ?? document.activeElement.textContent)";
 
 async function open(t: TestContext, viewport: Viewport) {
@@ -151,6 +153,7 @@ void it("a button that goes under a finger or with the focus: the press lands on
     await press("Pause Exo");
     await shows(browser, "Resume Exo", "Outline", "More. Waiting there: 1 new reply");
     await bob.browser.wait(named("Resume Exo"));
+    await bob.browser.evaluate(LATER);
   };
   for (const [down, up] of [["touchStart", "touchEnd"], ["mousePressed", "mouseReleased"]] as const) {
     await paused();
@@ -340,7 +343,15 @@ for (const [name, key] of [["Enter", { key: "Enter", code: "Enter", windowsVirtu
     assert.deepEqual(ann.errors(), []);
   });
 
-void it("the second press of a quick two on Put back is none on Resume, which comes to its place; a press later is", { skip }, async (t) => {
+/** One press at a place, by hand; to the browser each is the first there: a phone may count a second no other way. */
+const pressAt = async (browser: Browser, by: "finger" | "mouse", place: { readonly x: number; readonly y: number }) => {
+  if (by === "finger") {
+    await browser.call("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [place] });
+    await browser.call("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+  } else for (const type of ["mousePressed", "mouseReleased"]) await browser.call("Input.dispatchMouseEvent", { type, ...place, button: "left", clickCount: 1 });
+};
+
+for (const by of ["finger", "mouse"] as const) void it(`the second press of a quick two on Put back is none on Resume, which comes to its place; a press later is: by ${by}`, { skip }, async (t) => {
   const { ann, browser, press } = await open(t, PHONE);
   await press("More");
   await press("Pause Exo");
@@ -349,22 +360,22 @@ void it("the second press of a quick two on Put back is none on Resume, which co
   await browser.wait(named("Put the others back"));
   // Where both of them stand.
   const place = await browser.evaluate<{ x: number; y: number }>(`((one) => { const { right, top, height } = one.getBoundingClientRect(); return { x: right - 12, y: top + height / 2 }; })(${named("Put the others back")})`);
-  const click = async (clickCount: number) => { for (const type of ["mousePressed", "mouseReleased"]) await browser.call("Input.dispatchMouseEvent", { type, ...place, button: "left", clickCount }); };
-  await click(1);
+  await pressAt(browser, by, place);
   await browser.wait(`${named("Resume Exo")}?.contains(document.elementFromPoint(${String(place.x)}, ${String(place.y)}))`);
-  await click(2);
+  await pressAt(browser, by, place);
   // A resume of hers would be there before a line she writes after it.
   await browser.wait(`document.querySelectorAll(".sheet .b:not(.blank)").length === ${String(LINES.length)}`);
   await ann.putCaret("l0");
   await ann.typeEach("!");
   await ann.saved((now) => { assert.equal(now.get("l0")?.words[""], "Line 0!"); });
   assert.equal(await browser.evaluate(`${named("Resume Exo")} !== undefined`), true, "still paused");
+  await browser.evaluate(LATER);
   await press("Resume Exo");
   await browser.wait(`${named("Resume Exo")} === undefined`);
   assert.deepEqual(ann.errors(), []);
 });
 
-void it("on a phone New replies, once all are read, gives its place to Find Exo or Resume; a quick second press there is none on them, a press later is", { skip }, async (t) => {
+void it("on a phone New replies, once all are read, gives its place to Find Exo or Resume; two quick presses lead to the replies alone, a press later is one on Find Exo", { skip }, async (t) => {
   const { ann, browser, press, replies } = await open(t, PHONE);
   await browser.wait(named("Outline"));
   const { change } = await (await ann.page.server.client(exoOf(ann.session), context)).get(SurfaceActs, { session: ann.session }, context);
@@ -375,12 +386,10 @@ void it("on a phone New replies, once all are read, gives its place to Find Exo 
   // Down the surface the bar stands still at the top.
   await browser.evaluate(`document.querySelector('.b[data-id="l20"]').scrollIntoView({ block: "center" })`);
   const place = await browser.evaluate<{ x: number; y: number }>(`((one) => { const { right, top, height } = one.getBoundingClientRect(); return { x: right - 12, y: top + height / 2 }; })(${named("1 new reply")})`);
-  const click = async (clickCount: number) => { for (const type of ["mousePressed", "mouseReleased"]) await browser.call("Input.dispatchMouseEvent", { type, ...place, button: "left", clickCount }); };
   const isReplyInSight = `[...document.querySelectorAll(".thread .msg")].some((one) => one.textContent.includes("Is this right?") && ((of) => of.top > 40 && of.bottom < innerHeight)(one.getBoundingClientRect()))`;
-  await click(1);
+  for (let n = 0; n < 2; n++) await pressAt(browser, "finger", place);
   await browser.wait(isReplyInSight);
   await shows(browser, "Find Exo", "Outline", "More");
-  await click(2);
   await browser.evaluate("new Promise((done) => setTimeout(done, 300))");
   assert.equal(await browser.evaluate(isReplyInSight), true, "the reply stays in sight");
   await shows(browser, "Find Exo", "Outline", "More");
@@ -389,7 +398,8 @@ void it("on a phone New replies, once all are read, gives its place to Find Exo 
   await shows(browser, "Resume Exo", "Outline", "More. Waiting there: Find Exo");
   await press("Resume Exo");
   await shows(browser, "Find Exo", "Outline", "More");
-  await click(1);
+  await browser.evaluate(LATER);
+  await pressAt(browser, "finger", place);
   await browser.wait(`((at) => at.top > 40 && at.bottom < innerHeight)(document.querySelector('.b[data-id="l49"]').getBoundingClientRect())`);
   assert.deepEqual(ann.errors(), []);
 });

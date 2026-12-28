@@ -21,6 +21,8 @@ export interface FoldsHost {
 
 /** How long a heading that was jumped to has its frame. */
 const LED_MS = 1500;
+/** How long a toggle has to draw what it holds: far more than it takes. */
+const OPENS_MS = 1000;
 
 export class Folds {
   readonly #host: FoldsHost;
@@ -147,11 +149,12 @@ export class Folds {
     this.#host.redraw();
   }
   /** Opens a heading and the folds around it, brings it into view and to the person's hands, and shows for a moment which it is. */
-  goTo(heading: Ref): void {
+  async goTo(heading: Ref): Promise<void> {
     if (this.#folded.delete(heading) || this.#hidden.has(heading)) {
       this.lead([heading]);
       this.#host.redraw();
     }
+    await this.#openToggles(heading);
     const frame = this.#seenAt(heading);
     if (!frame) return;
     frame.tabIndex = -1;
@@ -161,6 +164,18 @@ export class Folds {
     frame.scrollIntoView({ block: "center" });
     frame.classList.add("led");
     setTimeout(() => { frame.classList.remove("led"); }, LED_MS);
+  }
+
+  /** Opens the closed toggles a block stands in, the outermost first, as the person's own press does: for them alone. What one holds is drawn only then. */
+  async #openToggles(ref: Ref): Promise<void> {
+    const around: Ref[] = [];
+    for (let at = this.#around.get(ref); at != null; at = this.#around.get(at)) around.unshift(at);
+    for (const one of around) {
+      const closed = this.#host.box.querySelector<HTMLDetailsElement>(`[data-toggle="${CSS.escape(one)}"] > details:not([open])`);
+      if (closed === null) continue;
+      closed.open = true;
+      for (const end = Date.now() + OPENS_MS; !closed.querySelector(".exo-disclosure-body > *") && Date.now() < end;) await new Promise(requestAnimationFrame);
+    }
   }
 
   /** Where a heading is seen: its frame, or its words where it is drawn without, as in an option of a choice; else the frame of the nearest block it stands in. */

@@ -92,7 +92,7 @@ export class ExoMarks {
     this.#showOnly(response);
     this.#redraw?.([]);
     const { lit, gone } = this.#marks;
-    this.#redraw?.([...lit, ...this.#written.keys(), ...gone.flatMap(({ at }) => ("after" in at ? [at.after] : "before" in at ? [at.before] : []))]);
+    this.#redraw?.([...lit, ...this.#written.keys(), ...gone.flatMap(({ at }) => ("after" in at ? [at.after] : "before" in at ? [at.before] : at.in === null ? [] : [at.in]))]);
     const its = [...[...lit, ...this.#written.keys()].map((ref) => this.#frames.get(ref)?.frame), ...gone.map(({ ref }) => this.#rows.get(ref))].filter((one) => one !== undefined);
     its.reduce<HTMLElement | undefined>((first, one) => (first && first.compareDocumentPosition(one) & Node.DOCUMENT_POSITION_FOLLOWING ? first : one), undefined)?.scrollIntoView({ block: "center" });
   }
