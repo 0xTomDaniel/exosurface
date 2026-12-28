@@ -10,7 +10,7 @@
 //
 // Only a turn that a person's act on the surface started (dispatch.ts) is judged: a session's own chat, its coding work and
 // its subagents end in words as they should.
-import { type Context, isChordError, type JsonValue, reportError, type SessionId, sleep } from "@earendil-works/pi-roam/v1";
+import { bool, type Context, int, isChordError, type JsonValue, lit, nullable, obj, oneOf, reportError, type SessionId, sleep, type Static, union } from "@earendil-works/pi-roam/v1";
 import { drawnInput, inputAuthor } from "@earendil-works/pi-roam/v1/harness";
 import {
   type AssistantMessage,
@@ -33,13 +33,27 @@ import {
   UserEntry,
   type YieldDecision,
 } from "@earendil-works/pi-roam/v1/worker";
-import { ActEntry, type Ended, type Over, SurfaceActs } from "./contract.ts";
+import { ActEntry, Ended, Over, SurfaceActs } from "./contract.ts";
 import { SurfaceDocument } from "./document-contract.ts";
 import type { CauseId } from "./editor/exo-on-surface.ts";
 import { surfacesPlugin } from "./plugin.ts";
 
 /** Every correction begins so, and what follows names the acts that are open. */
 const CORRECTION = "Error: the person did not get that answer. Answer only on this surface: put just the answer itself there, nothing about the press, the message or this error. Then end the turn without any words. Not answered yet: ";
+
+const settles = obj({ phase: lit("settle") });
+/**
+ * What each task here keeps in the session's store while it runs, by its name. A build that starts after a stop goes on from
+ * it, also a newer one: README.md, "Before you publish", before you change any of it.
+ */
+export const KEPT = {
+  ending: { input: obj({ ended: Ended, told: bool() }), checkpoint: settles },
+  over: { input: Over, checkpoint: settles },
+  tell: { input: obj({ told: union([Ended, Over]), after: nullable(int<TaskId>()) }), checkpoint: obj({ phase: oneOf("queue", "tell") }) },
+  seal: { input: obj({ round: int() }), checkpoint: union([obj({ phase: lit("wait") }), obj({ phase: lit("seal"), again: int() })]) },
+};
+type InputOf<Name extends keyof typeof KEPT> = Static<(typeof KEPT)[Name]["input"]>;
+type CheckpointOf<Name extends keyof typeof KEPT> = Static<(typeof KEPT)[Name]["checkpoint"]>;
 
 /** What Exo's turns end with, for every conversation of `session`. */
 export function endingExtension(session: () => SessionId, seal: ReturnType<typeof sealTask>): Extension {
@@ -49,7 +63,7 @@ export function endingExtension(session: () => SessionId, seal: ReturnType<typeo
   let telling: Promise<unknown> = Promise.resolve();
 
   /** Tells the words or the end of a turn until kept, each after the one before. Pi Roam saves it, stays up for it and holds no turn for it. */
-  const Tell = defineTask<{ told: Told; after: TaskId | null }, { phase: "queue" | "tell" }, null>({
+  const Tell = defineTask<InputOf<"tell">, CheckpointOf<"tell">, null>({
     name: TELL,
     version: 1,
     initial: ({ after }) => ({ phase: after === null ? "tell" : "queue" }),
@@ -71,8 +85,8 @@ export function endingExtension(session: () => SessionId, seal: ReturnType<typeo
   };
 
   /** A task a turn that answered ends with; `settle` gives nothing while the server is away, and is asked again. */
-  const lastOf = <Input extends JsonValue>(name: string, settle: (input: Input, context: Context) => Promise<{ later?: Told; result: YieldDecision } | undefined>) =>
-    defineTask<Input, { phase: "settle" }, YieldDecision>({
+  const lastOf = <Input extends JsonValue>(name: "ending" | "over", settle: (input: Input, context: Context) => Promise<{ later?: Told; result: YieldDecision } | undefined>) =>
+    defineTask<Input, Static<typeof settles>, YieldDecision>({
       name: surfacesPlugin.id(name),
       version: 1,
       initial: () => ({ phase: "settle" }),
@@ -89,13 +103,13 @@ export function endingExtension(session: () => SessionId, seal: ReturnType<typeo
       abort,
     });
   /** Tells the words a turn ends with and sends Exo back once. */
-  const Settle = lastOf("ending", async ({ ended, told }: { ended: Ended; told: boolean }, context) => {
+  const Settle = lastOf("ending", async ({ ended, told }: InputOf<"ending">, context) => {
     const late = sleep(HOLDS_MS, context).then(() => ({ kept: false, open: null }) as const);
     const answer = await Promise.race([tell(session(), (acts, ctx) => acts.ended(ended, ctx), context), late]);
     return answer && { ...(!answer.kept && { later: ended }), result: told || answer.open === null ? {} : { continue: CORRECTION + JSON.stringify(answer.open) } };
   });
   /** Hands the end over. The next turn needs the server for its model and breaks when it is just closing, so it waits a moment. */
-  const Close = lastOf("over", async (over: Over, context) => {
+  const Close = lastOf("over", async (over: InputOf<"over">, context) => {
     const late = sleep(HOLDS_MS, context).then(() => ({ kept: false }));
     if ((await Promise.race([tell(session(), () => Promise.resolve({ kept: true }), context), late])) === undefined) await late;
     return { later: over, result: {} };
@@ -183,7 +197,7 @@ export const underWay = (durable: Pick<Conversation, "commit">, conversationId: 
  * worker up, shows nobody Exo at work and is not reached by Stop. When `watch` (dispatch.ts) gives a round's worker up for
  * good, the round stays open in Pi Roam; the next act stops it, and its version is made then.
  */
-export const sealTask = (session: () => SessionId) => defineTask<{ round: number }, { phase: "wait" } | { phase: "seal"; again: number }, null>({
+export const sealTask = (session: () => SessionId) => defineTask<InputOf<"seal">, CheckpointOf<"seal">, null>({
   name: SEAL,
   version: 1,
   initial: () => ({ phase: "wait" }),

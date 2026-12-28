@@ -11,7 +11,7 @@ import serverFacet from "../server.ts";
 import { StoreObject } from "../surface-store.ts";
 import { checkedForms, onHost } from "./saved-forms.ts";
 
-void it("acceptance-safe-update: every table, document, thing value and job the plugin saves has the form that is recorded for its version", async () => {
+void it("acceptance-safe-update: every table, document, thing value, job and session task the plugin saves has the form that is recorded for its version", async () => {
   const { problems } = await checkedForms();
   assert.deepEqual(problems, [], "a form this plugin saves is not as recorded: README.md, \"Before you publish\"");
 });

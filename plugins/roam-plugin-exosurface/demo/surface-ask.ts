@@ -103,19 +103,27 @@ export async function ask(pictures: string): Promise<void> {
       assert.deepEqual(lines, ["Lunch at one", "Tea at five"]);
       console.log("ok shared-page#acceptance-mention: the line shows its own words only, the request is a comment on it");
 
-      await page.clickLine("lunch");
+      assert.ok((await exo.act(insert("nuts", plain, { "": "Nuts at three" }, null, "tea"))).ok);
+      await page.clickLine("nuts");
       await page.browser.evaluate("getSelection().collapse(document.activeElement.firstChild, document.activeElement.textContent.length)");
-      await page.type(" @Exo Exo, or at noon?");
-      await page.clickLine("tea", "lunch");
+      await page.type(" @Exo or at four?");
+      await page.hold();
+      await page.clickLine("tea");
+      const top = await page.top("nuts");
+      await page.release();
       await page.type("!");
       await page.wait(`document.querySelector('.b[data-id="tea"] .txt').textContent === "Tea at five!"`);
-      await page.wait(`[...document.querySelectorAll(".thread .msg")].filter((one) => one.textContent.includes("Exo, or at noon?")).length === 1`);
-      while ((await exo.read()).blocks[1]?.words[""] !== "Tea at five!") await sleep(20);
+      await page.marked("nuts", "1");
+      while ((await exo.read()).blocks[2]?.words[""] !== "Tea at five!") await sleep(20);
+      await page.wait(`document.querySelector(".exo-circle [role=img]").ariaLabel === "Exo is at rest"`);
       const left = (await exo.read()).blocks.map(({ words }) => words[""]);
-      console.log(`a request in the first line, sent by a press on the second, which its comment pushed down before the button came up: ${left.join(" | ")}`);
-      assert.deepEqual(left, ["Lunch at one", "Tea at five!"]);
+      const moved = Math.round((await page.top("nuts")) - top);
+      console.log(`a request in a line, sent by a press on the next: ${left.join(" | ")}; the line shows a count of ${await page.marks("nuts")} and moved by ${String(moved)} pixels`);
+      assert.deepEqual([left, await page.box(), moved], [["Lunch at one", "Nuts at three", "Tea at five!"], null, 0]);
       await pictured("line-left");
-      console.log("ok shared-page#acceptance-mention: leaving the line sends its request once, and the next letter is in the line that was pressed");
+      await page.click("Comments on Nuts at three");
+      await page.shows("You: or at four?");
+      console.log("ok shared-page#acceptance-mention: leaving the line sends its request once; no line moves and no comments open, and a press on the count shows it");
 
       const more = Array.from({ length: 40 }, (_, n) => insert(`more${String(n)}`, plain, { "": `Idea ${String(n + 1)}` }));
       assert.ok((await exo.act(...more)).ok);
