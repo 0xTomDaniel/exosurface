@@ -1,7 +1,7 @@
 // What a page has typed on one surface and Pi Roam has not saved yet, as the device keeps it: one record per page, written
 // in the turn of each letter. Every letter has a number, counted by its page. A page writes its own record only; it takes
 // over what a gone page left by copying it into its own, with "taken up to n" in the same write.
-import { arr, int, lit, map, nul, nullable, num, obj, oneOf, opt, type Static, str, tuple, union } from "@earendil-works/pi-roam/v1";
+import { arr, checkValue, int, lit, map, nul, nullable, num, obj, oneOf, opt, type Static, str, tuple, union } from "@earendil-works/pi-roam/v1";
 import type { SlotHandle } from "@earendil-works/pi-roam/v1/web";
 
 const Counted = int({ min: 0 });
@@ -18,13 +18,10 @@ const Act = union([Put, Cut]);
 export type Act = Static<typeof Act>;
 /** What Pi Roam's typing call was sent, exactly (`Sent`). */
 const SENT = { lineage: str(), client: Counted, seq: Counted, mutations: arr(arr(union([str(), num(), nul()]))) };
-/**
- * `uncertain`: a call with it failed, so it may be saved already. `answered`: Pi Roam has it, but it may have left letters out,
- * unsaid: those whose left neighbour someone took away meanwhile. It stays until the text shows which.
- */
-const Batch = obj({ ...SENT, acts: arr(Act), uncertain: opt(lit(true)), answered: opt(lit(true)) });
+/** `uncertain`: a call with it failed, so it may be saved already. */
+const Batch = obj({ ...SENT, acts: arr(Act), uncertain: opt(lit(true)) });
 export type Batch = Static<typeof Batch>;
-export type Sent = Omit<Batch, "acts" | "uncertain" | "answered">;
+export type Sent = Omit<Batch, "acts" | "uncertain">;
 /**
  * One opening of one text. `acts` are in no batch yet. `left`: its page or its text session is gone, and someone else must
  * bring the rest home. `early`: the act `until` has not made or changed the line yet, so nobody can.
@@ -82,19 +79,28 @@ function parted(acts: readonly Act[], count: number): [Act[], Act[]] {
 }
 const lettersIn = (acts: readonly Act[]) => acts.reduce((sum, act) => sum + ("text" in act ? act.text.length : 0), 0);
 
-/** What a batch does, by the names its letters have in it: made anew, a batch gives them others than they were typed under. */
-export const sentActs = ({ lineage, mutations }: Sent): Act[] =>
-  mutations.map((mutation): Act => {
-    const [tag, bunch, counter, next, at, words] = mutation;
-    const id = (name: unknown, count: unknown): Id => [lineage, String(name), Number(count)];
-    if (tag === 4) return { n: 0, from: id(bunch, counter), to: id(next, at), near: "", cut: "" };
-    const after = bunch === null ? null : id(bunch, counter);
-    // One run goes on (0, 1), or a new one starts (2, 3).
-    return tag === 0 || tag === 1 ? { n: 0, after, near: "", id: id(bunch, Number(counter) + 1), text: String(next) } : { n: 0, after, near: "", id: id(next, at), text: String(words) };
+/** Pi Roam's own form of `mutations`: letters that go on after one, letters in a new run after one or at the start, and letters taken out. */
+const Mutations = arr(union([
+  tuple([union([lit(0), lit(1)]), str(), Counted, str()]),
+  tuple([union([lit(2), lit(3)]), nullable(str()), Counted, str(), Counted, str()]),
+  tuple([lit(4), str(), Counted, str(), Counted, Counted]),
+]));
+const areMutations = (value: unknown): value is Static<typeof Mutations> => checkValue(Mutations, value) === undefined;
+/**
+ * What a batch does, by the names its letters have in it: made anew, a batch gives them others than they were typed under.
+ * In a form that is not known here, by the names they were typed under.
+ */
+export function sentActs({ lineage, mutations, acts }: Batch): readonly Act[] {
+  if (!areMutations(mutations)) return acts;
+  return mutations.map((one): Act => {
+    if (one[0] === 4) return { n: 0, from: [lineage, one[1], one[2]], to: [lineage, one[3], one[4]], near: "", cut: "" };
+    if (one.length === 4) return { n: 0, after: [lineage, one[1], one[2]], near: "", id: [lineage, one[1], one[2] + 1], text: one[3] };
+    return { n: 0, after: one[1] === null ? null : [lineage, one[1], one[2]], near: "", id: [lineage, one[3], one[4]], text: one[5] };
   });
+}
 
 /** The words `acts` leave, as far as they typed them. */
-export function wordsOf(acts: readonly Act[]): string {
+function wordsOf(acts: readonly Act[]): string {
   const letters: { readonly name: string; readonly letter: string }[] = [];
   const nameOf = ([lineage, bunch, counter]: Id, on = 0) => `${lineage} ${bunch} ${String(counter + on)}`;
   const find = (id: Id) => letters.findIndex(({ name }) => name === nameOf(id));
@@ -141,6 +147,12 @@ export class Letters {
   readonly #followers = new Set<() => void>();
   /** The sittings at lines that an act of this page makes or changes, until their text has it. */
   readonly #early = new Map<string, number>();
+  /**
+   * The batches Pi Roam has, by name. It may have left letters out of them, unsaid: those whose left neighbour someone took away
+   * meanwhile. So they stay until the text shows which. Not stored: sent again by a later page, they are answered again and
+   * change nothing.
+   */
+  readonly #answered = new Set<string>();
   /** The acts the document took. */
   readonly #landed = new Set<string>();
 
@@ -314,23 +326,28 @@ export class Letters {
       const same = (batch: Batch) => batch.lineage === lineage && batch.client === client;
       if (sitting.batches.some((batch) => same(batch) && batch.seq === seq)) return sitting;
       // Pi Roam gives up a batch that may be saved when it no longer knows its client; the others it makes anew.
-      const open = sitting.batches.filter((batch) => !batch.answered);
+      const open = sitting.batches.filter((batch) => !this.has(batch));
       const givenUp = open.filter((batch) => batch.client !== client && batch.uncertain);
       this.#offer(sitting, wordsOf(givenUp.flatMap(({ acts }) => acts)), "unknown");
       const again = open.filter((batch) => !same(batch) && !givenUp.includes(batch)).flatMap(({ acts }) => acts);
       const all = [...again, ...sitting.acts];
       const inBatch = mutations.reduce((sum, mutation) => sum + (typeof mutation.at(-1) === "string" ? (mutation.at(-1) as string).length : 0), 0);
       const [acts, later] = lettersIn(all) > BATCH_LETTERS ? parted(all, inBatch) : [all, []];
-      return { ...sitting, batches: [...sitting.batches.filter((batch) => batch.answered ?? same(batch)), { lineage, client, seq, mutations, acts }], acts: later };
+      return { ...sitting, batches: [...sitting.batches.filter((batch) => this.has(batch) || same(batch)), { lineage, client, seq, mutations, acts }], acts: later };
     });
   }
   /** Pi Roam has the batch. */
-  answered(key: number, sent: Sent): void {
-    if (this.sitting(key)?.batches.some((batch) => isSent(batch, sent)))
-      this.#change(key, (sitting) => ({ ...sitting, batches: sitting.batches.map((batch) => (isSent(batch, sent) ? { ...batch, answered: true } : batch)) }));
+  answered(sent: Sent): void {
+    // Its letters can be in the text before the answer is here: then it is looked at and gone.
+    if (this.#now.sittings.some(({ batches }) => batches.some((batch) => isSent(batch, sent)))) this.#answered.add(batchName(sent));
+  }
+  /** Whether Pi Roam said that it has the batch. */
+  has(sent: Sent): boolean {
+    return this.#answered.has(batchName(sent));
   }
   /** The text shows what became of `batches`: `lost` of what they did is not in it, and its words are offered. */
   looked(key: number, batches: readonly Batch[], lost: readonly Act[], why: Why): void {
+    for (const batch of batches) this.#answered.delete(batchName(batch));
     this.#change(key, (sitting) => {
       this.#offer(sitting, wordsOf(lost), why);
       return { ...sitting, batches: sitting.batches.filter((batch) => !batches.includes(batch)) };
@@ -357,7 +374,7 @@ export class Letters {
   }
   /** What is left of the sitting is now only these letters, in no batch, and the batches Pi Roam has. */
   loosen(key: number, acts: readonly Act[]): void {
-    this.#change(key, (sitting) => ({ ...sitting, batches: sitting.batches.filter((batch) => batch.answered), acts: [...acts] }));
+    this.#change(key, (sitting) => ({ ...sitting, batches: sitting.batches.filter((batch) => this.has(batch)), acts: [...acts] }));
   }
   /** Its text session ended before all was saved. */
   leave(key: number): void {
@@ -397,6 +414,7 @@ export class Letters {
   }
 }
 
+const batchName = ({ lineage, client, seq }: Sent) => `${lineage} ${String(client)} ${String(seq)}`;
 const isSent = (batch: Batch, sent: Sent) => batch.seq === sent.seq && batch.client === sent.client && batch.lineage === sent.lineage;
 /** Whether `next` types on right at the end of `before`, in Pi Roam's names and in our numbers. */
 const follows = (before: Put, next: Put) =>
@@ -411,7 +429,7 @@ function rest(kept: Kept, n: number): Kept {
   const sittings = kept.sittings.flatMap((sitting) => {
     // A batch that holds a letter taken before can't go as it is: its later letters go alone.
     const whole = sitting.batches.filter(({ acts }) => acts.length > 0 && acts.every((act) => act.n > n));
-    const loose = sitting.batches.filter((batch) => !whole.includes(batch) && !batch.answered).flatMap(({ acts }) => aboveAll(acts));
+    const loose = sitting.batches.filter((batch) => !whole.includes(batch)).flatMap(({ acts }) => aboveAll(acts));
     return [{ ...sitting, batches: whole, acts: [...loose, ...aboveAll(sitting.acts)] }];
   });
   return { ...kept, sittings: sittings.filter((one) => one.batches.length + one.acts.length > 0), offered: kept.offered.filter(({ id }) => id > n) };
