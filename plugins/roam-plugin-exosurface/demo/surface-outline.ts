@@ -1,12 +1,16 @@
 // The step `outline` of demo/surface: Ann folds sections and jumps by the outline while Bob and Exo change the same surface on a
-// real Pi Roam server. Then the outline, folded headings and a jump are pictured at both widths, in light and dark.
+// real Pi Roam server. Then the outline, folded headings and a jump are pictured at both widths, in light and dark, and what Exo's bar
+// holds, by what is needed, at three widths.
 import assert from "node:assert/strict";
 import { join } from "node:path";
+import { BACKGROUND_CONTEXT as context } from "@earendil-works/pi-roam/v1";
 import type { Browser, Viewport } from "@earendil-works/pi-roam/v1/testing";
+import { SurfaceActs } from "../contract.ts";
 import { commenter } from "../test/comments/screen.ts";
 import { foldingOn, heading, line } from "../test/folding-hands.ts";
+import { DOTS, keepingOn } from "../test/keeping-hands.ts";
 import { handleOn } from "../test/moving-hands.ts";
-import { personAt } from "../test/support.ts";
+import { exoOf, personAt } from "../test/support.ts";
 import { NARROW, openSurface, WIDE } from "./surface-page.ts";
 
 const lines = (day: string, ...all: readonly string[]) => all.map((words, n) => line(`${day}-${String(n)}`, words));
@@ -79,6 +83,7 @@ export async function outline(pictures: string): Promise<void> {
     await surface.close();
   }
   for (const [name, viewport] of [["1100", WIDE], ["390", NARROW]] as const) await looks(name, viewport, pictures);
+  for (const width of [390, 640, 1100]) await bar(width, pictures);
   console.log(`pictures: ${pictures}`);
   console.log("ok: sections folded for one person alone, and the outline leads into them");
 }
@@ -113,6 +118,51 @@ async function looks(name: string, viewport: Viewport, pictures: string): Promis
     await picture("jumped");
     assert.equal(await browser.evaluate(`((page) => page.scrollWidth <= page.clientWidth)(document.querySelector(".exo-editor"))`), true, "nothing goes past the side");
     assert.deepEqual(surface.errors(), []);
+  } finally {
+    await surface.close();
+  }
+}
+
+/** The bar at rest, with each button that is needed, with several of them, and what is under its dots: one row all the time. */
+async function bar(width: number, pictures: string): Promise<void> {
+  const surface = await openSurface(TRIP, { ...(width === 390 ? NARROW : WIDE), width });
+  try {
+    const { browser, page: { server }, session } = surface;
+    const hands = keepingOn(browser);
+    const place = () => browser.evaluate<readonly number[]>(`[".surface-name", '.b[data-id="plan"]'].map((one) => document.querySelector(one).getBoundingClientRect().top)`);
+    let before = await place();
+    const picture = async (what: string) => {
+      await browser.evaluate("new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done)))");
+      assert.deepEqual(await place(), before, `${what}: no line moved`);
+      await browser.screenshot(join(pictures, `bar-${what}-${String(width)}.png`));
+    };
+    await picture("1-rest");
+    const { change } = await (await server.client(exoOf(session), context)).get(SurfaceActs, { session }, context);
+    const { revision } = await surface.exo.read();
+    await change({ id: "write-door", round: 1, asked: { revision, edits: [{ ref: "door", old: "Lock the back door", new: "Lock both doors" }] } }, context);
+    await hands.barHas("Find Exo", true);
+    // The row over what Exo added goes with its next round: that one is above the lines, and none of the bar's.
+    await browser.wait(`![...document.querySelectorAll(".sheet button")].some((one) => one.textContent === "Remove all")`);
+    before = await place();
+    await picture("2-find");
+    const replies = await commenter(server, session, await personAt(server, "Bob"));
+    await replies.add("water", "home-0", "Who waters them?");
+    await replies.reply("water-2", "t-water", "I can.");
+    await hands.barHas("2 new replies", true);
+    await picture("3-replies");
+    await hands.bar("Pause Exo");
+    await hands.barHas("Resume Exo", true);
+    await picture("4-paused");
+    if (width < 1100) {
+      await foldingOn(browser).click(DOTS);
+      await browser.wait(`${DOTS}.ariaExpanded === "true"`);
+      await picture("5-under-the-dots");
+      await surface.press("Escape");
+      await foldingOn(browser).click(`document.querySelector('.exo-bar button[aria-label="Show all of it"]')`);
+      await picture("6-words-whole");
+    }
+    assert.deepEqual(surface.errors(), []);
+    console.log(`ok   ${String(width)} wide: Exo's bar stays one row with Find Exo, new replies and Resume, and no line moves`);
   } finally {
     await surface.close();
   }

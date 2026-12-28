@@ -5,6 +5,7 @@ import { messages } from "../messages.ts";
 import { type ExoCursor, openExoCursor } from "./exo-cursor.ts";
 import type { ExoOnSurface } from "./exo-on-surface.ts";
 import type { Folds } from "./folds.ts";
+import { BarButton } from "./exo-more.tsx";
 import "./exo-cursor.css";
 
 /** `cursor` stands beside the lines in the page, `find` in the bar. `held`: the cursor itself, for whoever draws Exo's words. `scrollerOf`: what scrolls the lines in a box; none: the window. `folds`: what the person folded, once the page is there. */
@@ -31,6 +32,6 @@ export function useExoCursor(box: HTMLElement | null, { at, working }: Pick<ExoO
     // The status line tells a screen reader what Exo does.
     cursor: <div ref={setCursor} className="exo-cursor" aria-hidden="true" hidden><span /></div>,
     // The person's cursor stays in its line.
-    find: isOut && <button type="button" className="find" onPointerDown={(event) => { event.preventDefault(); }} onMouseDown={(event) => { event.preventDefault(); }} onClick={() => { held.current?.find(); }}>{t("findExo")}</button>,
+    find: isOut && <BarButton id="find" name={t("findExo")}><button type="button" className="find" onPointerDown={(event) => { event.preventDefault(); }} onMouseDown={(event) => { event.preventDefault(); }} onClick={() => { held.current?.find(); }}>{t("findExo")}</button></BarButton>,
   };
 }

@@ -8,6 +8,7 @@ import { type Answer, scriptedModel } from "../demo/scripted-model.ts";
 import { NARROW, WIDE } from "../demo/surface-page.ts";
 import { screenOf } from "./comments/screen.ts";
 import { drawing, insert, plain, rowOf, table } from "./every-kind.ts";
+import { DOTS } from "./keeping-hands.ts";
 import { clientOf, exoOf, personAt, startServer } from "./support.ts";
 
 /** What a person sees of Exo's cursor: the line after whose last letter it stands, whether it is faded, and its words, as in "l2: Exo is reading" or "note, faded: Exo"; null: there is none. */
@@ -25,13 +26,19 @@ const CURSOR = `(() => {
   });
   return (on?.dataset.id ?? "at no line's end") + (Number(getComputedStyle(cursor).opacity) < 0.9 ? ", faded: " : ": ") + cursor.innerText;
 })()`;
-const FIND = `[...document.querySelectorAll(".exo-bar button")].some((one) => one.textContent === "Find Exo")`;
+/** Find Exo is in the bar, or on a narrow page waits under its three dots, which say so. */
+const FIND = `[...document.querySelectorAll(".exo-bar button")].some((one) => one.textContent === "Find Exo" || one.ariaLabel?.includes("Find Exo") === true)`;
 type Screen = Awaited<ReturnType<typeof screenOf>>;
 /** Waits until the cursor is so, and Find Exo is offered or not. */
 export const cursorIs = async (one: Pick<Screen, "browser" | "wait">, cursor: string | null, isFindOffered: boolean) => {
   await one.wait(`(${CURSOR}) === ${JSON.stringify(cursor)} && ${FIND} === ${String(isFindOffered)}`).catch(async (error: unknown) => {
     throw new Error(`the cursor is ${String(await one.browser.evaluate(CURSOR))}, Find Exo ${String(await one.browser.evaluate(FIND))}`, { cause: error });
   });
+};
+/** Presses Find Exo with the mouse, from under the dots where it waits there. */
+export const findExo = async (one: Pick<Screen, "browser" | "click" | "has">) => {
+  if (!(await one.has("Find Exo"))) await one.click(await one.browser.evaluate<string>(`${DOTS}.ariaLabel`));
+  await one.click("Find Exo");
 };
 /** The cursor is between the bar, which is there however far the page is scrolled, and the end of the window, and between its two sides. */
 export const isInView = (browser: Browser) => browser.evaluate<boolean>(`((cursor, bar) => bar.top >= 0 && cursor.top > bar.bottom && cursor.bottom < innerHeight && cursor.left >= 0 && cursor.right <= innerWidth)(...[".exo-cursor", ".exo-bar"].map((one) => document.querySelector(one).getBoundingClientRect()))`);

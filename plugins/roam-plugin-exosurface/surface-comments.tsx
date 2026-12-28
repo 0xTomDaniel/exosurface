@@ -54,6 +54,8 @@ interface Props {
   readonly leadsTo?: (block: Ref) => void;
   /** Where the button stands that leads to what the person has not read. */
   readonly news?: HTMLElement | null;
+  /** Gets what that button says, before it is drawn; undefined: there is nothing to lead to. */
+  readonly newsSay?: (words: string | undefined) => void;
   /** What Exo did for each act about a line, and the marks that show it. */
   readonly did: {
     readonly marks: ExoMarks;
@@ -287,7 +289,7 @@ function OnBlocks(props: Props & { readonly live: Live; readonly me: { readonly 
     if (!isOpen) return;
     const life = new AbortController();
     const { signal } = life;
-    const ours = (event: Event) => event.composedPath().some((one) => one === places.host || (one instanceof HTMLElement && (one === props.news || one.classList.contains("marks") || one.classList.contains("menu"))));
+    const ours = (event: Event) => event.composedPath().some((one) => one === places.host || (one instanceof HTMLElement && (one.classList.contains("news") || one.classList.contains("marks") || one.classList.contains("menu"))));
     document.addEventListener("pointerdown", () => { pressing.current = true; }, { capture: true, signal });
     for (const end of ["pointerup", "pointercancel"]) document.addEventListener(end, () => { pressing.current = false; }, { capture: true, signal });
     document.addEventListener("click", (event) => { if (!ours(event)) closing.current(); }, { signal });
@@ -300,7 +302,7 @@ function OnBlocks(props: Props & { readonly live: Live; readonly me: { readonly 
       life.abort();
       isIn.current = false;
     };
-  }, [isOpen, places, closing, props.news]);
+  }, [isOpen, places, closing]);
 
   const newestOf = useLatest((thread: ThreadId) => threads.messages.filter((one) => one.thread === thread).reduce((last, one) => (one.at >= last.at ? one : last), { id: "", at: 0 }).id);
   const reads = useReading(live, threads, person, about?.ref ?? null, places.host, arriving);
@@ -343,6 +345,12 @@ function OnBlocks(props: Props & { readonly live: Live; readonly me: { readonly 
   const commented = useMemo(() => new Set(threads.messages.map(({ block }) => block)), [threads]);
   const unreadOn = (block: Ref) => (commented.has(block) ? threadsOn(threads, block) : []).reduce((sum, one) => sum + unreadIn(threads, one, person), 0);
   const fresh = blocks.map(({ ref, line }) => ({ ref, line, unread: unreadOn(ref) })).filter(({ unread }) => unread > 0);
+  const newsSays = fresh.length > 0 ? t("newReplies", fresh.reduce((sum, { unread }) => sum + unread, 0)) : undefined;
+  const { newsSay } = props;
+  useEffect(() => {
+    newsSay?.(newsSays);
+    return () => { newsSay?.(undefined); };
+  }, [newsSay, newsSays]);
   /** Opens the next block with something unread, below the open one and then from the top. */
   const toNext = () => {
     const down = fresh.toSorted((one, other) => (one.line.compareDocumentPosition(other.line) & Node.DOCUMENT_POSITION_FOLLOWING ? -1 : 1));
@@ -365,9 +373,9 @@ function OnBlocks(props: Props & { readonly live: Live; readonly me: { readonly 
   });
   return (
     <Steady places={places} open={open?.block ?? null}>
-      {props.news && fresh.length > 0 && createPortal(
+      {props.news && newsSays !== undefined && createPortal(
         // The person's cursor stays in its line, but not in the box, which is of another thread then.
-        <button type="button" className="main" onMouseDown={(event) => { if (document.activeElement !== box.current) event.preventDefault(); }} onClick={toNext}>{t("newReplies", fresh.reduce((sum, { unread }) => sum + unread, 0))}</button>,
+        <button type="button" className="main" onMouseDown={(event) => { if (document.activeElement !== box.current) event.preventDefault(); }} onClick={toNext}>{newsSays}</button>,
         props.news,
       )}
       {why !== undefined && (!isShown || refusedOn !== open?.block) && <ErrorLine text={why.say} />}

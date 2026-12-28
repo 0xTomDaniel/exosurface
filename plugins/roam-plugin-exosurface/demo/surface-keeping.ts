@@ -152,15 +152,14 @@ export async function keeping(pictures: string): Promise<void> {
 }
 
 /**
- * Exo removes a line, and its bar gets a button more, on a narrow page a row more; put back, the row goes. Four people have the
+ * Exo removes a line, and its bar gets a button more, on a narrow page under the three dots; put back, the button goes. Four people have the
  * surface open: two at its top with their cursor nowhere, one further down, one in a line.
  */
 async function barGrows(check: (id: string, what: string) => void, pictures: string): Promise<void> {
   const surface = await openSurface([line("trip", "Trip", heading), ...Array.from({ length: 40 }, (_, n) => line(`n${String(n)}`, `Line ${String(n)}`))], WIDE);
   try {
     const [bob, cara, dan] = [await surface.another("Bob"), await surface.another("Cara"), await surface.another("Dan")];
-    // At this width the bar's buttons just fill their row, and one more takes a new one.
-    for (const { browser } of [bob, cara, dan]) await browser.size({ ...NARROW, width: 414 });
+    for (const { browser } of [bob, cara, dan]) await browser.size(NARROW);
     await cara.browser.evaluate(`${cara.part("n30", ".txt")}.scrollIntoView({ block: "center" })`);
     let typedIn = "n2";
     await dan.putCaret(typedIn);
@@ -182,7 +181,7 @@ async function barGrows(check: (id: string, what: string) => void, pictures: str
       return { bar: his.bar, stands: { ann: ann.stands, bob: his.stands, cara: await lineOf(cara, "n30"), dan: await lineOf(dan, typedIn) } };
     };
     const picture = async (name: string) => {
-      for (const [one, width] of [[surface, "1100"], [bob, "414"]] as const) await one.browser.screenshot(join(pictures, `keep-bar-${name}-${width}.png`));
+      for (const [one, width] of [[surface, "1100"], [bob, "390"]] as const) await one.browser.screenshot(join(pictures, `keep-bar-${name}-${width}.png`));
     };
     const before = await seen(false);
     /** To the pixel: the bar's rows are no whole number of them, and a page scrolls by whole ones. */
@@ -196,9 +195,9 @@ async function barGrows(check: (id: string, what: string) => void, pictures: str
     assert.ok((await surface.exo.act({ do: "remove", ref: "n39" })).ok);
     const grown = await seen(true);
     await picture("after");
-    assert.ok(grown.bar > before.bar, "the bar has a row more");
+    assert.equal(grown.bar, before.bar, "the bar stays one row");
     still(grown.stands);
-    check("", "Exo's bar gets a row more: who is at the top sees the whole title below it, at both widths; for one further down and one in a line their line stands still");
+    check("", "Exo's bar gets a button more and stays one row: who is at the top sees the whole title below it, at both widths; for one further down and one in a line their line stands still");
     await keepingOn(surface.browser).bar("Removed 1");
     const back = `document.querySelector('button[aria-label="Put back: Line 39"]')`;
     await surface.browser.wait(back);
@@ -207,7 +206,7 @@ async function barGrows(check: (id: string, what: string) => void, pictures: str
     assert.equal(again.bar, before.bar);
     // Put back takes the person who pressed it to the line.
     still({ ...again.stands, ann: before.stands.ann });
-    check("", "Ann puts the line back and the row goes: the three others see the page as it was, nobody's jumped");
+    check("", "Ann puts the line back and the button goes: the three others see the page as it was, nobody's jumped");
 
     /** The row above what Exo did last, by its button: every page shows it, or none does. */
     const rows = async (button: "Remove all" | "Change all back", there: boolean) => {

@@ -2,9 +2,11 @@
 // listed and what a fold hides is folding.ts and folds.ts; this draws it, and tells the folds which replies are new to this person.
 import type { SessionId } from "@earendil-works/pi-roam/v1";
 import { useHeld, useMe } from "@earendil-works/pi-roam/v1/web";
-import { useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { SurfaceThreads } from "../surface-threads-contract.ts";
+import { useBarPanel } from "./bar-panel.ts";
 import type { Ref } from "./blocks.ts";
+import { BarButton } from "./exo-more.tsx";
 import type { OutlineEntry } from "./folding.ts";
 import type { Folds } from "./folds.ts";
 import { threadsFrom } from "./live-threads.ts";
@@ -18,9 +20,6 @@ interface Props {
   readonly onReplies: (block: Ref, thread: ThreadId) => void;
 }
 
-/** Pixels between the open outline and the foot of the window, and how high it is at least. */
-const [ROOM, LEAST] = [12, 80];
-
 export function SurfaceOutline({ folds, session, onReplies }: Props) {
   const [isOpen, setOpen] = useState(false);
   /** Opened by a key: the focus goes along. By a press the cursor stays in the line it is in. */
@@ -28,37 +27,22 @@ export function SurfaceOutline({ folds, session, onReplies }: Props) {
   const button = useRef<HTMLButtonElement>(null);
   const panel = useRef<HTMLElement>(null);
   useReplies({ folds, session, onReplies });
+  useBarPanel(isOpen, useCallback(() => { setOpen(false); }, []), panel, button);
   useLayoutEffect(() => {
     const all = panel.current;
     if (!isOpen || !all) return;
-    // The bar it hangs from is as high as what is in it: how much is left below is known only here.
-    const fit = () => { all.style.maxHeight = `${String(Math.max(innerHeight - all.getBoundingClientRect().top - ROOM, LEAST))}px`; };
-    fit();
     const here = all.querySelector<HTMLElement>("[aria-current]");
     if (here) all.scrollTop += here.getBoundingClientRect().top - all.getBoundingClientRect().top - (all.clientHeight - here.offsetHeight) / 2;
-    window.addEventListener("resize", fit);
-    return () => { window.removeEventListener("resize", fit); };
   }, [isOpen]);
   useEffect(() => {
-    if (!isOpen) return;
-    const life = new AbortController();
-    if (byKey.current) (panel.current?.querySelector<HTMLElement>("[aria-current]") ?? panel.current?.querySelector("button"))?.focus();
-    document.addEventListener("pointerdown", ({ target }) => {
-      if (target instanceof Node && !panel.current?.contains(target) && !button.current?.contains(target)) setOpen(false);
-    }, { capture: true, signal: life.signal });
-    document.addEventListener("keydown", (event) => {
-      if (event.key !== "Escape") return;
-      if (panel.current?.contains(document.activeElement)) button.current?.focus();
-      setOpen(false);
-    }, { signal: life.signal });
-    return () => { life.abort(); };
+    if (isOpen && byKey.current) (panel.current?.querySelector<HTMLElement>("[aria-current]") ?? panel.current?.querySelector("button"))?.focus();
   }, [isOpen]);
   return (
     <>
-      <button ref={button} type="button" aria-expanded={isOpen} onMouseDown={(event) => { event.preventDefault(); }} onClick={({ detail }) => {
+      <BarButton id="outline" name="Outline"><button ref={button} type="button" aria-expanded={isOpen} onMouseDown={(event) => { event.preventDefault(); }} onClick={({ detail }) => {
         byKey.current = detail === 0;
         setOpen(!isOpen);
-      }}>Outline</button>
+      }}>Outline</button></BarButton>
       {isOpen && (
         <nav ref={panel} className="outline" aria-label="Outline">
           <Headings folds={folds} onChoose={(ref) => {

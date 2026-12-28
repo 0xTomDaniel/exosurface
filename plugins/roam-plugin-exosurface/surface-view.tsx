@@ -13,6 +13,7 @@ import type { Ref } from "./editor/blocks.ts";
 import { CommentPlaces } from "./editor/comment-places.ts";
 import { SurfaceRemoved, useExoMarks, useRound } from "./editor/exo-marks-live.tsx";
 import { useExoCursor } from "./editor/exo-cursor-live.tsx";
+import { BarButton } from "./editor/exo-more.tsx";
 import { ExoBar, ExoCircle, isLooking } from "./editor/exo-status.tsx";
 import { KeptLetters, useKeptText, useLetters } from "./editor/kept-text.tsx";
 import { useCursorBack, useNoField } from "./editor/cursor-back.ts";
@@ -211,6 +212,7 @@ function Page({ session, place, title, document, acts, exo }: { readonly session
   const name = useRef<HTMLElement>(null);
   const [foot, setFoot] = useState<HTMLElement | null>(null);
   const [news, setNews] = useState<HTMLElement | null>(null);
+  const [newsSays, setNewsSays] = useState<string>();
   useClearLine(foot);
   useCursorBack(page, session, letters);
   const [wanted, setWanted] = useState<readonly Wanted[]>([]);
@@ -374,16 +376,16 @@ function Page({ session, place, title, document, acts, exo }: { readonly session
   return (
     <div className="exo-editor">
       <ExoBar {...status} waiting={waits} note={note} t={t} onPause={mayType ? pause : undefined}>
-        <span ref={setNews} className="news" />
+        {newsSays !== undefined && <BarButton id="news" name={newsSays}><span ref={setNews} className="news" /></BarButton>}
         {presence.find}
         {page && <SurfaceOutline folds={page.folds} session={session} onReplies={(block, thread) => { openThread(block, thread, true); }} />}
         <SurfaceRemoved marks={marks} session={session} newest={live.other} mayEdit={mayType} removed={document.plain.removed} responses={document.plain.responses} />
-        {clearing.button}
+        {clearing.button && <BarButton id="clear" name={t("clear")}>{clearing.button}</BarButton>}
       </ExoBar>
       <SurfaceTitle {...title} field={name} said={setSaid} toLines={(at) => page?.toFirst(at) ?? false} />
       <div ref={setBox} className="sheet" />
       {presence.cursor}
-      <SurfaceComments opener={opener} leadsTo={openFolds} news={news} session={session} place={place} places={comments} causes={exo.causes} post={acts.plain.comment} did={{ marks, responses: document.plain.responses, newest: live.other, mayEdit: mayType }} takeAlong={() => looking.current?.takeAlong() ?? []} notTold={notTold}
+      <SurfaceComments opener={opener} leadsTo={openFolds} news={news} newsSay={setNewsSays} session={session} place={place} places={comments} causes={exo.causes} post={acts.plain.comment} did={{ marks, responses: document.plain.responses, newest: live.other, mayEdit: mayType }} takeAlong={() => looking.current?.takeAlong() ?? []} notTold={notTold}
         saved={async () => {
           await delivery?.allSettled();
           await letters.current?.allSaved();

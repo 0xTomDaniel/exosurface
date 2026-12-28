@@ -6,6 +6,7 @@ import { Fragment, type ReactNode, useEffect, useMemo, useRef, useState } from "
 import { SurfaceThreads } from "../surface-threads-contract.ts";
 import { shownWords, UnsentSlot } from "../unsent-comments.ts";
 import type { Ref } from "./blocks.ts";
+import { BarButton } from "./exo-more.tsx";
 import { Bubble } from "./comments.tsx";
 import { threadsFrom } from "./live-threads.ts";
 import { type Removed, type RemovedEntry, removedEntries } from "./removed-list.ts";
@@ -63,9 +64,10 @@ function Listed({ entries, person, onPutBack, answers }: { readonly entries: rea
     setGoing((was) => new Set([...was, ref]));
     void onPutBack(ref).finally(() => { setGoing((was) => new Set([...was].filter((one) => one !== ref))); });
   };
+  const name = `Removed ${String(entries.length)}`;
   return (
     <>
-      <button ref={button} type="button" aria-haspopup="dialog" aria-expanded={isOpen} onClick={() => { setOpen(!isOpen); }}>{`Removed ${String(entries.length)}`}</button>
+      <BarButton id="removed" name={name}><button ref={button} type="button" aria-haspopup="dialog" aria-expanded={isOpen} onClick={() => { setOpen(!isOpen); }}>Removed <span className="count">{entries.length}</span></button></BarButton>
       {isOpen && (
         <div ref={panel} className="gone" role="dialog" aria-label="Removed blocks" onKeyDown={(event) => {
           if (event.key !== "Escape") return;
