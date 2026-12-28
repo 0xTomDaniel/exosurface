@@ -36,6 +36,10 @@ export async function rows(pictures: string): Promise<void> {
       await surface.saved((now) => { assert.deepEqual([...now.values()].filter((one) => one.parent === parent).map(({ ref }) => ref), refs); });
       console.log(`ok   ${what}; both see: ${refs.join(", ")}`);
     };
+    /** The same moment on both screens. */
+    const pictured = async (what: string) => { for (const [who, { browser }] of [["ann", surface], ["bob", bob]] as const) await browser.screenshot(join(pictures, `rows-${what}-${who}.png`)); };
+    await both("the timeline before", "day", ["pack", "train", "door", "go"]);
+    await pictured("before");
     await hers.drag("train", { below: "door" });
     await both("shared-page#acceptance-item: the second step dragged below the third", "day", ["pack", "door", "train", "go"]);
     await surface.browser.wait(`${surface.part("train", ".cm")} !== null`);
@@ -45,6 +49,7 @@ export async function rows(pictures: string): Promise<void> {
     await surface.press("Enter");
     for (const { browser } of [surface, bob]) await browser.wait(`[...document.querySelectorAll(".sheet .bub")].map((one) => one.closest(".b").dataset.id + one.firstChild.data).join() === "train1"`);
     console.log("ok   shared-page#acceptance-item: Ann's comment is counted on that step, for both");
+    await pictured("item");
 
     await surface.putCaret("train", 4);
     await Promise.all([surface.typeEach(" quickly"), his.drag("train", { above: "pack" })]);
@@ -52,6 +57,7 @@ export async function rows(pictures: string): Promise<void> {
     for (const one of [surface, bob]) await one.says("train", "Book quickly the train");
     assert.equal(await surface.caret(), "train: Book quickly| the train");
     console.log("ok   her words are in it once and her cursor is at its letter: Book quickly| the train");
+    await pictured("race");
 
     for (const [parent, first, second, third] of [["costs", "costs-1", "costs-2", "costs-3"], ["ways", "food", "fun", "bed"]] as const) {
       await seen(second);

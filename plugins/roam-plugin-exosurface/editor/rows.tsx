@@ -6,7 +6,6 @@ import type { ViewProps } from "../../roam-page-code/built/view.js";
 import type { FieldId, ItemPart, ItemsBlock, Ref } from "./blocks.ts";
 import type { ChartProps, TableProps } from "./drawings.tsx";
 import { extended, refOf, shown } from "./surface-page.ts";
-import "./rows.css";
 
 type Drawing = ItemsBlock["value"];
 /** What a row's frame is made for: other fields, or another drawing, need another frame. */
