@@ -99,9 +99,10 @@ async function isAway(): Promise<void> {
     await sleep(5);
   }
 }
-/** Kills it at the start that stops the turn too. Its rest, 8 s by now, ends only once the plugin `isOver` with it: until then it is held, and would start. */
+/** Kills it at the start that stops the turn too. The plugin has the rest after that, 2 s, to be `isOver` with it: until then it is held, and would start. */
 async function killForGood(isOver: () => boolean, when?: "starting"): Promise<void> {
-  await killAtEveryStart(3, when);
+  await killAtEveryStart(2, when);
+  await kill(when); // Its rest, 1 s, is left alone: `endRest` has the next one begin at 1 s again.
   await kill(when);
   await eventually("the session let go", isOver);
   await endRest();
