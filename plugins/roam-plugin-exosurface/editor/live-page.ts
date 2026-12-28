@@ -11,14 +11,16 @@ import { openPlaying } from "./playing.ts";
 import { isAtTop, steady } from "./steady.ts";
 import { type Live, type News, SurfaceCopy } from "./surface-copy.ts";
 import { type DrawingOptions, openDrawing, type SurfaceDrawing } from "./surface-drawing.tsx";
-import type { MenuPage } from "./block-menu.ts";
+import { type MenuBlock, type MenuPage, openBlockMenu } from "./block-menu.ts";
 import { allButKept, inGroup, isKept, keepSeveral, openKeptLook } from "./keeping.ts";
 import { openSeveral } from "./keeping-several.ts";
 import { openHandles } from "./moving-handles.ts";
 import { toldOf } from "./moving-items.ts";
+import { type Marker, markerBehind, markerIn, markerTyped, openPriorityTags, typedPriority } from "./priority.ts";
 import type { SurfaceBlock } from "./surface-page.ts";
 import { editOf, fieldAt, lineAt, type SharedText, typeIn, type Typing, writeField } from "./typed.ts";
-import { followControls, type NotRead, type ValueEdit, valueEdits } from "./values.ts";
+import { keyInRow } from "./rows.tsx";
+import { cellEdits, followControls, followField, type NotRead, type ValueEdit, valueEdits } from "./values.ts";
 import { openSlashList } from "./slash-list.ts";
 import { type Act, type Edit, picksFor, type Selection, write } from "./writing.ts";
 
@@ -156,6 +158,8 @@ export function openLivePage({ box, pressed, diagram, wanted, changed, ask, behi
   const ahead = new Ahead();
   /** Until their text is open, and has the act. */
   const early = new Map<Ref, Early>();
+  /** The marker of a priority that the person typed in a line and that is no tag yet. Any other stays text. */
+  const marked = new Map<Ref, Marker>();
   /** The lines whose text the server refused to open: nobody types there until it does. */
   const shut = new Set<Ref>();
   /** How often the texts of a block were opened anew. */
@@ -188,7 +192,7 @@ export function openLivePage({ box, pressed, diagram, wanted, changed, ask, behi
   // Not `words`: while a word is composed that gives what stands in the line, before its text has it.
   const lines: Lines = {
     said: (ref) => {
-      const block = shown.find((one) => one.ref === ref);
+      const block: MenuBlock | undefined = shown.find((one) => one.ref === ref);
       if (block === undefined) return null;
       const slots = copy.block(ref)?.slots ?? (block.text ? [""] : []);
       return saidOf({ ...block, value: { ...block.value }, slots }, (slot) => (slot === "" ? early.get(ref)?.line.now() : undefined) ?? texts.get(keyOf(ref, slot))?.now() ?? copy.words(ref, slot));
@@ -212,7 +216,7 @@ export function openLivePage({ box, pressed, diagram, wanted, changed, ask, behi
   };
   /** Lines and fields take letters once their text is open. */
   const allow = () => {
-    draws(() => { drawing.allow({ line: (ref) => mayType && typings.has(keyOf(ref, "")), values: mayType }); });
+    draws(() => { drawing.allow({ line: (ref, slot = "") => mayType && typings.has(keyOf(ref, slot)), values: mayType }); });
     for (const [ref, field] of fields) {
       // No caret before its text is open: letters typed then would go nowhere.
       field.disabled = !typings.has(keyOf(ref, "value"));
@@ -222,22 +226,27 @@ export function openLivePage({ box, pressed, diagram, wanted, changed, ask, behi
     const { ref, slot, at, until } = back;
     back = undefined;
     if (Date.now() > until || document.activeElement?.contains(box) === false) return;
-    if (slot === "") putCaret(ref, at);
+    if (slot !== "value") putCaret(ref, at, slot);
     else {
       fields.get(ref)?.focus();
       fields.get(ref)?.setSelectionRange(at, at);
     }
   };
+  /** Where the words of a line, or of a row's cell, are typed. */
+  const lineFor = (ref: Ref, slot: string) => {
+    const frame = drawing.frames.get(ref);
+    return slot === "" ? frame?.p?.t : frame?.row?.texts.get(slot);
+  };
   /** Joins an open text to what it is typed in, once both are there. */
   const join = (ref: Ref, slot: string) => {
     const key = keyOf(ref, slot);
     const text = (slot === "" ? early.get(ref)?.line : undefined) ?? texts.get(key);
-    const line = slot === "" ? drawing.frames.get(ref)?.p?.t : undefined;
+    const line = lineFor(ref, slot);
     const field = slot === "value" ? fields.get(ref) : undefined;
     const place = line ? lineAt(line) : field ? fieldAt(field) : undefined;
     if (!text || !place || typings.has(key)) return;
     // What stands there may be older than the text.
-    if (line) drawing.reworded(ref, "");
+    if (line) drawing.reworded(ref, slot);
     else drawField(ref);
     const own: SharedText = {
       now: () => text.now(),
@@ -296,6 +305,7 @@ export function openLivePage({ box, pressed, diagram, wanted, changed, ask, behi
     return true;
   };
   const keptLook = openKeptLook(() => shown);
+  const tags = openPriorityTags({ menu: openBlockMenu(box, life.signal), blocks: () => shown, mayChange: () => mayType, act: (edits) => { menuPage.act(edits); } });
   const drawing: SurfaceDrawing = openDrawing({
     box,
     words: drawnWords,
@@ -304,8 +314,12 @@ export function openLivePage({ box, pressed, diagram, wanted, changed, ask, behi
     picked: (choice, option) => { set(choice, option); },
     moved: (slider, to) => { set(slider, to); },
     framed: (ref, frame) => {
+      // A row whose drawing has other fields now has a new frame: its texts are joined to that.
+      if (frame.row) for (const key of [...typings.keys()]) if (key.startsWith(`${ref} `)) part(key);
+      for (const [cell, field] of frame.row?.values ?? []) followField(field, { set: (said) => { set(ref, said, cell); }, redraw: () => { show(); }, done: () => { putCaret(ref, Infinity); } });
       sight.observe(frame);
       keptLook.framed(ref, frame);
+      tags.framed(ref, frame);
       comments.framed(ref, frame);
       if (drawing.frames.get(ref) === frame) handles.framed(ref, frame);
       marks.framed(ref, frame);
@@ -467,11 +481,11 @@ export function openLivePage({ box, pressed, diagram, wanted, changed, ask, behi
     });
     return { id, saved: answer };
   };
-  /** Gives a block the value the person set, one act; what cannot be done shows the block's value again. */
-  const set = (ref: Ref, said: boolean | string | number) => {
+  /** Gives a block, or a row's `cell`, the value the person set, one act; what cannot be done shows the block's value again. */
+  const set = (ref: Ref, said: boolean | string | number, cell?: string) => {
     const block = shown.find((one) => one.ref === ref);
     if (block === undefined || closed()) return;
-    const edits = valueEdits(block, said);
+    const edits = cell === undefined ? valueEdits(block, said) : cellEdits(shown, ref, cell, String(said));
     if (typeof edits === "string") notRead(edits);
     else if (edits.length > 0) {
       byPerson([ref], () => {
@@ -482,8 +496,8 @@ export function openLivePage({ box, pressed, diagram, wanted, changed, ask, behi
     }
     show();
   };
-  const putCaret = (ref: Ref, at: number) => {
-    const line = drawing.frames.get(ref)?.p?.t;
+  const putCaret = (ref: Ref, at: number, slot = "") => {
+    const line = lineFor(ref, slot);
     if (!line) return;
     line.focus({ preventScroll: true });
     getSelection()?.collapse(line.firstChild ?? line, Math.min(at, line.textContent.length));
@@ -500,6 +514,8 @@ export function openLivePage({ box, pressed, diagram, wanted, changed, ask, behi
         show();
         return sent;
       }, { moved });
+      // What the person chose stands, whatever marker they typed before.
+      if (isDone) for (const edit of edits) if (edit.do === "priority") marked.delete(edit.ref);
       if (isDone && caret !== undefined) putCaret(caret, at);
     },
   };
@@ -552,9 +568,32 @@ export function openLivePage({ box, pressed, diagram, wanted, changed, ask, behi
       return true;
     });
     if (!isDone) return false;
+    const [first] = done.edits;
+    const marker = first?.do === "split" ? marked.get(first.ref) : undefined;
+    const behind = first?.do === "split" && marker ? markerBehind(marker, words(first.ref, ""), words(first.made, "")) : undefined;
+    if (first?.do === "split" && behind) {
+      marked.delete(first.ref);
+      marked.set(first.made, behind);
+    }
     if (done.caret.part === "words") putCaret(done.caret.ref, done.caret.at);
     else drawing.frames.get(done.caret.ref)?.p?.when.focus();
     return true;
+  };
+  /** Makes the marker that the person typed in the line its tag; `at`: where the cursor stays, without it the line is left. False: there is none, or not yet. */
+  const tagTyped = (ref: Ref, at?: number): boolean => {
+    const marker = marked.get(ref);
+    // The document has not got all the words of an early line yet, and the marker goes only with the tag: once the text is open.
+    if (marker === undefined || ref === draft || !mayType || early.has(ref)) return false;
+    const typed = typedPriority(ref, words(ref, ""), marker, at);
+    if (typed || at === undefined) marked.delete(ref);
+    if (typed === undefined) return false;
+    const isDone = byPerson([ref], () => {
+      if (!did([typed.words, typed.tag])) return false;
+      show();
+      return true;
+    });
+    if (isDone && at !== undefined) putCaret(ref, typed.at);
+    return isDone;
   };
   /** Whether a line is there for the cursor, its text open or not. */
   const takesCursor = (ref: Ref) => {
@@ -588,6 +627,7 @@ export function openLivePage({ box, pressed, diagram, wanted, changed, ask, behi
     const selected = getSelection();
     if (slash.key(event)) return;
     if (!on || event.isComposing || !selected?.rangeCount) return;
+    if (drawing.frames.get(on.ref)?.row && keyInRow(event, on.line)) return;
     if (["ArrowUp", "ArrowDown"].includes(event.key)) goOn(event, on, selected.getRangeAt(0));
     if (!["Enter", "Backspace"].includes(event.key)) return;
     const { line, ref } = on;
@@ -612,13 +652,29 @@ export function openLivePage({ box, pressed, diagram, wanted, changed, ask, behi
     if (!on) return;
     const { line, ref } = on;
     const selected = getSelection();
+    const now = line.textContent;
+    const had = marked.get(ref);
+    // Not what is pasted or dropped there.
+    const isTyped = event instanceof InputEvent && event.inputType.startsWith("insert") && !event.inputType.startsWith("insertFrom");
+    const caret = selected?.rangeCount ? startIn(line, selected.getRangeAt(0)) : undefined;
+    const marker = (isTyped && caret !== undefined ? markerTyped(now, caret, event.data ?? "") : undefined) ?? (had && markerIn(had, now, caret));
+    // A row's cell is no line: what is typed there is no marker.
+    const isLine = line.dataset["slot"] === undefined;
+    if (isLine && marker) marked.set(ref, marker);
+    else if (isLine) marked.delete(ref);
     if (event instanceof InputEvent && event.inputType.startsWith("insert") && !event.isComposing && selected?.isCollapsed && selected.rangeCount) {
       const at = startIn(line, selected.getRangeAt(0));
       if (press({ do: "typed" }, { ref, at, to: at })) return;
+      if (isLine && /\s$/.test(words(ref, "").slice(0, at)) && tagTyped(ref, at)) return;
     }
     slash.offer(line, picksFor({ blocks: shown, words }, ref), (pick) => { press({ do: "pick", pick }, { ref, at: 0, to: 0 }); });
   }, { signal: life.signal });
-  box.addEventListener("focusout", () => { slash.close(); }, { signal: life.signal });
+  box.addEventListener("focusout", (event) => {
+    slash.close();
+    const left = lineOf(event);
+    // The window losing the focus is no leaving.
+    if (left && left.line.dataset["slot"] === undefined) queueMicrotask(() => { if (!closed() && document.activeElement !== left.line) tagTyped(left.ref); });
+  }, { signal: life.signal });
   // Before the line itself hears it, which makes one line of what is pasted.
   box.addEventListener("paste", (event) => {
     const on = lineOf(event);
@@ -646,7 +702,7 @@ export function openLivePage({ box, pressed, diagram, wanted, changed, ask, behi
   };
   // Before the browser looks for a place for the cursor.
   box.addEventListener("mousedown", ({ target }) => {
-    const ref = target instanceof Element ? target.closest(".txt")?.closest<HTMLElement>(".b")?.dataset["id"] : undefined;
+    const ref = target instanceof Element ? target.closest(".txt:not([data-slot])")?.closest<HTMLElement>(".b")?.dataset["id"] : undefined;
     if (ref !== undefined) typeEarly(ref);
   }, { capture: true, signal: life.signal });
   /** A press beside a line's words or between two lines puts the cursor at the letter nearest to it: the browser often puts none there. */
@@ -707,6 +763,7 @@ export function openLivePage({ box, pressed, diagram, wanted, changed, ask, behi
     for (const [ref, { saved }] of early) if (saved !== undefined && saved <= copy.revision && !copy.block(ref)) giveUp(ref, "gone");
     draws(() => { drawing.show(now, [...marks.beside(now, words), ...comments.beside(now), ...handles.beside()]); });
     keptLook.drawn();
+    tags.drawn();
     several.drawn();
     for (const ref of early.keys()) {
       join(ref, "");
@@ -810,6 +867,11 @@ export function openLivePage({ box, pressed, diagram, wanted, changed, ask, behi
       join(ref, slot);
       if (slot !== "" && slot !== "value") redraw(ref, slot);
       allow();
+      if (one?.opens) {
+        const line = drawing.frames.get(ref)?.p?.t;
+        const selected = getSelection();
+        tagTyped(ref, line && document.activeElement === line && selected?.rangeCount ? startIn(line, selected.getRangeAt(0)) : undefined);
+      }
       return {
         changed: () => { if (slot !== "" || !holds(ref)) redraw(ref, slot); },
         closed: () => {
@@ -864,7 +926,7 @@ export function openLivePage({ box, pressed, diagram, wanted, changed, ask, behi
       if (ref === undefined || ref === draft || !box.contains(on)) return undefined;
       if (on instanceof HTMLTextAreaElement) return on === fields.get(ref) ? { ref, slot: "value", at: on.selectionStart } : undefined;
       const selected = getSelection();
-      return on instanceof HTMLElement && on.matches(".txt") && selected?.rangeCount ? { ref, slot: "", at: startIn(on, selected.getRangeAt(0)) } : undefined;
+      return on instanceof HTMLElement && on.matches(".txt") && selected?.rangeCount ? { ref, slot: on.dataset["slot"] ?? "", at: startIn(on, selected.getRangeAt(0)) } : undefined;
     },
     toFirst(at) {
       const first = [...shown.map(({ ref }) => ref), ...(draft === undefined ? [] : [draft])].find(takesCursor);

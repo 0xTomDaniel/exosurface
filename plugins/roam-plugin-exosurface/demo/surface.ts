@@ -12,9 +12,12 @@
 //   values  Ann and Bob set each kind of value on one surface, each in a browser, outside a card and in one, and a pick is an act for Exo; then a journal of 28, 56
 //          and 112 days is written in by both, with a restart: every entry is there, and how long a letter, its save and a reload take.
 //   dragging  demo/surface-dragging.ts: Ann drags lines, a section and columns, and Bob sees it; each kind of drag is pictured.
+//   rows   demo/surface-rows.ts: Ann and Bob move, write in and comment on the steps of a timeline, the rows of a table, of bars and of a
+//          list of amounts, and the lines of a card. Pictures at both widths, in light and dark.
 //   title  the surface's name above its lines in two browsers: renamed there and from outside, refused, and left in the middle of a
 //          rename; the keys between it and the first line. It is pictured at both widths, in light and dark (surface-title.ts).
 //   answers   Exo answers comments in their threads: the receipt, and what opens by itself, waits and stays unread. It prints each check.
+//   begins Exo begins a comment, keeps a line and sets a priority by itself, after a finished change: demo/surface-begins.ts.
 //   rounds Exo's latest round, its acts written in the step, is marked on two open pages; each part goes back by one press,
 //          and a removed line also from Removed. Pictures at both widths, in light and dark.
 //   words  Exo writes a paragraph it is asked for: one person sees it come as if typed, one who prefers reduced motion all at once
@@ -23,9 +26,11 @@
 //          dark (surface-presence.ts).
 //   asked  a person asks Exo in comments and by a line; it works in real turns with its own tools, and what it did is marked, goes
 //          back by one press, and leaves what is kept as it is: demo/surface-asked.ts.
+//   responses  Exo answers two comments in one round: two responses, each shown from its comment and taken back by itself, also
+//          after the marks are gone and after a restart (surface-responses.ts). Pictures at both widths.
 //   keep   demo/surface-keeping.ts: Ann keeps blocks, Exo and Bob change what they may, all but the kept is cleared and put back,
 //          and four blocks are kept as one, filled by Exo and copied blank.
-//   menu   demo/surface-menu.ts: two people comment, turn lines into other kinds and duplicate blocks by the handle's menu.
+//   menu   demo/surface-menu.ts: two people comment, turn lines into other kinds and duplicate blocks by the handle's menu, tag lines with a priority and sort them.
 //   ask    asks Exo at the circle and by @Exo, and shows its answers: demo/surface-ask.ts.
 //   blank  an empty surface has the cursor when a row opens it, shows Exo's first lines at its top, and has the circle at its place
 //          above the bottom, at 1100 by 1300 and at 390 by 844 (surface-blank.ts).
@@ -45,6 +50,7 @@ import { everyKind, insert, plain } from "../test/every-kind.ts";
 import { clientOf, exoOf, personAt } from "../test/support.ts";
 import { openItinerary } from "./itinerary.ts";
 import { answers } from "./surface-answers.ts";
+import { begins } from "./surface-begins.ts";
 import { dragging } from "./surface-dragging.ts";
 import { keeping } from "./surface-keeping.ts";
 import { menu } from "./surface-menu.ts";
@@ -53,7 +59,9 @@ import { asked } from "./surface-asked.ts";
 import { circle } from "./surface-circle.ts";
 import { NARROW, openSurface, WIDE } from "./surface-page.ts";
 import { presence } from "./surface-presence.ts";
+import { responses } from "./surface-responses.ts";
 import { rounds } from "./surface-rounds.ts";
+import { rows } from "./surface-rows.ts";
 import { typing } from "./surface-typing.ts";
 import { words } from "./surface-words.ts";
 import { writing } from "./surface-writing.ts";
@@ -265,7 +273,7 @@ async function exo(): Promise<void> {
   }
 }
 
-const STEPS: Readonly<Record<string, () => Promise<void>>> = { presence: () => presence(pictures), open, comments, exo, values, typing, writing: () => writing(pictures), dragging: () => dragging(pictures), title: () => title(pictures), blank: () => blank(pictures), asked: () => asked(pictures), answers: () => answers(pictures), ask: () => ask(pictures), circle: () => circle(pictures), keep: () => keeping(pictures), menu: () => menu(pictures), rounds: async () => rounds(pictures), words: () => words(pictures) };
+const STEPS: Readonly<Record<string, () => Promise<void>>> = { presence: () => presence(pictures), open, comments, exo, values, typing, writing: () => writing(pictures), dragging: () => dragging(pictures), title: () => title(pictures), blank: () => blank(pictures), asked: () => asked(pictures), answers: () => answers(pictures), ask: () => ask(pictures), circle: () => circle(pictures), keep: () => keeping(pictures), menu: () => menu(pictures), rounds: async () => rounds(pictures), begins: () => begins(pictures), rows: () => rows(pictures), responses: () => responses(pictures), words: () => words(pictures) };
 const step = STEPS[process.argv[2] ?? ""];
 if (step === undefined) {
   console.error(`surface: one of ${Object.keys(STEPS).join(", ")}`);

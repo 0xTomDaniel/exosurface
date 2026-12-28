@@ -347,13 +347,13 @@ function Page({ session, place, title, document, acts, exo }: { readonly session
       <ExoBar {...status} waiting={waits} t={t} onPause={mayType ? pause : undefined}>
         <span ref={setNews} className="news" />
         {presence.find}
-        <SurfaceRemoved marks={marks} session={session} newest={live.other} mayEdit={mayType} removed={document.plain.removed} />
+        <SurfaceRemoved marks={marks} session={session} newest={live.other} mayEdit={mayType} removed={document.plain.removed} responses={document.plain.responses} />
         {clearing.button}
       </ExoBar>
       <SurfaceTitle {...title} field={name} said={setSaid} toLines={(at) => page?.toFirst(at) ?? false} />
       <div ref={setBox} className="sheet" />
       {presence.cursor}
-      <SurfaceComments opener={opener} news={news} session={session} place={place} places={comments} causes={exo.causes} post={acts.plain.comment} takeAlong={() => looking.current?.takeAlong() ?? []} notTold={notTold}
+      <SurfaceComments opener={opener} news={news} session={session} place={place} places={comments} causes={exo.causes} post={acts.plain.comment} did={{ marks, responses: document.plain.responses, newest: live.other, mayEdit: mayType }} takeAlong={() => looking.current?.takeAlong() ?? []} notTold={notTold}
         saved={async () => {
           await delivery?.allSettled();
           await letters.current?.allSaved();

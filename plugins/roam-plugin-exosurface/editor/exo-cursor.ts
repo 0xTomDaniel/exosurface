@@ -5,6 +5,8 @@ import type { ExoOnSurface } from "./exo-on-surface.ts";
 
 /** Longer after its last words Exo writes no more: it reads on, or rests. */
 const WRITES_MS = 20_000;
+/** Between the words and the side of their table, in pixels, once Find has scrolled it. */
+const ROOM = 24;
 
 type Seen = Pick<ExoOnSurface, "at" | "working">;
 export interface ExoCursor {
@@ -25,7 +27,9 @@ export function openExoCursor({ box, scroller, cursor, says, out }: { readonly b
   const label = cursor.querySelector("span");
   const line = () => {
     const ref = inked ?? now.at?.ref;
-    const words = ref === undefined ? null : box.querySelector<HTMLElement>(`.b:not(.unseen)[data-id="${CSS.escape(ref)}"]>.ln>.txt`);
+    const block = ref === undefined ? null : box.querySelector(`.b:not(.unseen)[data-id="${CSS.escape(ref)}"]`);
+    // A step's and a row's stand deeper than a line's; those of the blocks inside it are not its own.
+    const words = [...(block?.querySelectorAll<HTMLElement>(".txt") ?? [])].find((one) => one.closest(".b") === block);
     return words?.checkVisibility() ? words : null;
   };
   const doing = (): "writing" | "reading" | "idle" => {
@@ -45,6 +49,10 @@ export function openExoCursor({ box, scroller, cursor, says, out }: { readonly b
       return;
     }
     const { left, top, height } = endOf(words);
+    // Beside what a wide table shows of itself, where the cursor would stand over other words.
+    const table = words.closest(".scroll")?.getBoundingClientRect();
+    const isAside = table !== undefined && (left < table.left || left > table.right);
+    cursor.hidden = isAside;
     const is = doing(), said = is === "reading" ? says.reads : says.is;
     if (label && label.textContent !== said) label.textContent = said;
     cursor.className = `exo-cursor ${is}${inked === null ? "" : " ink"}`;
@@ -53,7 +61,7 @@ export function openExoCursor({ box, scroller, cursor, says, out }: { readonly b
     // The line's marks begin where its words must end.
     cursor.classList.toggle("up", left + (label?.offsetWidth ?? 0) + 8 > words.getBoundingClientRect().right);
     const bar = box.parentElement?.querySelector(".exo-bar")?.getBoundingClientRect().bottom ?? 0;
-    out(top + height <= bar || top >= innerHeight);
+    out(isAside || top + height <= bar || top >= innerHeight);
   };
   /** Once for all that changes before the page is drawn. */
   const soon = () => { frame ||= requestAnimationFrame(place); };
@@ -64,6 +72,8 @@ export function openExoCursor({ box, scroller, cursor, says, out }: { readonly b
   const drawn = new MutationObserver(soon);
   drawn.observe(box, { subtree: true, childList: true, characterData: true, attributeFilter: ["hidden", "class"] });
   scroller.addEventListener("scroll", soon, { passive: true });
+  // A wide table scrolls by itself, and tells only those that listen on the way down.
+  box.addEventListener("scroll", soon, { passive: true, capture: true });
   window.addEventListener("resize", soon);
   return {
     show(next) {
@@ -77,6 +87,10 @@ export function openExoCursor({ box, scroller, cursor, says, out }: { readonly b
     find() {
       const words = line();
       if (words === null) return;
+      const table = words.closest(".scroll");
+      const shown = table?.getBoundingClientRect(), { left: end } = endOf(words);
+      // Sideways to all of the words, or to the end of those that are wider than the table.
+      if (shown && (end < shown.left || end > shown.right)) table?.scrollBy({ left: Math.max(words.getBoundingClientRect().left - shown.left - ROOM, end - shown.right + ROOM), behavior: "instant" });
       // Not to the element, which may be on its way there still.
       const { top, height } = endOf(words);
       scroller.scrollBy({ top: top + height / 2 - innerHeight / 2, behavior: "instant" });
@@ -88,6 +102,7 @@ export function openExoCursor({ box, scroller, cursor, says, out }: { readonly b
       sizes.disconnect();
       drawn.disconnect();
       scroller.removeEventListener("scroll", soon);
+      box.removeEventListener("scroll", soon, { capture: true });
       window.removeEventListener("resize", soon);
     },
   };

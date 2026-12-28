@@ -7,7 +7,7 @@ import { writeEdits } from "../roam-page-code/built/live-write.js";
 import { SurfaceActs } from "./contract.ts";
 import { type Asked, type Dispatch, dispatchesOf, pickText, pressText, withData } from "./dispatch.ts";
 import type { CauseId } from "./editor/exo-on-surface.ts";
-import { changeEdits, insertEdits, moveEdits, removeEdits, threadWritten, valueEdits, type Write, writtenBack } from "./exo-form.ts";
+import { changeEdits, insertEdits, markEdits, moveEdits, removeEdits, threadWritten, valueEdits, type Write, writtenBack } from "./exo-form.ts";
 import { cursorsOf } from "./exo-cursor.ts";
 import { changesOf, knownOf, withChanges } from "./finished.ts";
 import { isUnanswered, letIn, mayLive } from "./access.ts";
@@ -161,14 +161,15 @@ export function serveActs(host: ServerHost): Pick<Surfaces<unknown>, "forget"> {
         /** What Exo is asked, in the save that keeps the act; throws why it is not. */
         readonly ask: (now: SaveNow, tx: ServerTx, rows: ReturnType<typeof rowsOf>) => Promise<Asked>;
       }
-      /** Keeps an act for Exo, once, with what every turn starts with. */
-      const keep = async ({ page, ...act }: Act, { refs, reads, ask }: Asks, ctx: SaveCtx): Promise<Answer> => {
+      /** Keeps an act for Exo, once, with what every turn starts with. Up to revision `seen` nothing that was taken back is left to tell. */
+      const keep = async ({ page, ...act }: Act, { refs, reads, ask }: Asks, seen: number, ctx: SaveCtx): Promise<Answer> => {
         const start = await turnStart(surfaces, { session, refs }, () => mayRead.value, ctx);
         if (!start.ok) return start;
         const told = await surfaces.save({ session, ...(reads && { reads }) }, () => mayEdit.value, ctx, (tx, rows, now) =>
           rows.dispatches.keep(tx, { session, ...act }, async () => {
             if (!(await stillOpen(tx, rows, { session, person: act.person, page }))) throw new Elsewhere();
             const { text, ...asked } = await ask(now, tx, rows);
+            await rows.known.toldBack(tx, session, seen);
             return { ...asked, text: start.told(text) };
           }));
         return told.ok ? kept(told.value) : refused(told);
@@ -204,8 +205,9 @@ export function serveActs(host: ServerHost): Pick<Surfaces<unknown>, "forget"> {
         return isPlaceGone ? { ...told, say: "The place for your line is no longer on the surface. Nothing was sent." } : told;
       };
       /**
-       * Keeps an act with what its person finished before it: one version, one row, one turn, saved together or not at all.
-       * Answers null, with nothing kept, when none of it is to be told. An act that is `Changing`
+       * Keeps an act with what its person finished before it, and what was taken back of Exo's since it last heard of that: one
+       * version, one row, one turn, saved together or not at all. With none of it an act is kept alone, and a look not at all:
+       * then it answers null, also when something was taken back, which starts no turn. An act that is `Changing`
        * is always kept, together with its change; a version of what was finished is recorded just before, as the surface was without it.
        */
       const keepFinished = async ({ page, ...by }: Act, { at = 0, finished = [] }: Finished, asks: Asks | Changing, ctx: SaveCtx): Promise<Answer | null> => {
@@ -219,36 +221,40 @@ export function serveActs(host: ServerHost): Pick<Surfaces<unknown>, "forget"> {
             if (before) return { before };
             if (!(await stillOpen(tx, rows, { session, person: act.person, page }))) throw new Elsewhere();
             if (isLook && (await rows.pauses.standing(tx, session))) return {};
-            return { since: await rows.known.since(tx, session, refs) };
+            return { since: await rows.known.since(tx, session, refs), backAfter: await rows.known.backAfter(tx, session) };
           });
           if (!seen.ok) return refused(seen);
-          const { before, since } = seen.value;
+          const { before, since, backAfter } = seen.value;
           if (before) return kept(before);
           if (since === undefined) return null;
-          const now = await surfaces.changed({ session, blocks: since }, () => mayRead.value, ctx);
+          const now = await surfaces.changed({ session, blocks: since, backAfter }, () => mayRead.value, ctx);
           if (!now.ok) return { ok: false, again: false, say: `${now.reason} Exo was not asked.` };
           if (now.revision < at) return { ok: false, again: false, say: "The surface does not have this change. Exo was not asked." };
-          const told = changesOf(now.blocks);
-          if (told.refs.length === 0 && "ask" in asks) return null;
+          if (isLook && changesOf(now.blocks).refs.length === 0) return null;
+          const told = changesOf(now.blocks, now.back, by.person);
+          if (told.changes.length === 0 && "ask" in asks) return keep({ page, ...by }, asks, now.revision, ctx);
           // An edit is about the first block it names, or the whole surface when that one is gone.
           const [first = null] = now.blocks.flatMap(({ ref, now }) => (ref === finished[0] && now !== null ? [ref] : []));
           const own = "ask" in asks ? asks : await asks.change();
-          const start = await turnStart(("ask" in own ? undefined : own.start) ?? surfaces, { session, refs: [...asks.refs, ...told.refs] }, () => mayRead.value, ctx);
+          const start = await turnStart(("ask" in own ? undefined : own.start) ?? surfaces, { session, refs: [...new Set([...asks.refs, ...told.refs, ...now.back.flatMap(({ blocks }) => blocks.map(({ ref }) => ref))])] }, () => mayRead.value, ctx);
           if (!start.ok) return start;
           try {
             const beside = async (tx: ServerTx, rows: ReturnType<typeof rowsOf>, version: string | null, asks: () => ReturnType<Asks["ask"]>) => {
-              const isOutrun = !isDeepStrictEqual(await rows.known.since(tx, session, refs), since) || (isLook && (await rows.pauses.standing(tx, session)));
+              const isOutrun = !isDeepStrictEqual(await rows.known.since(tx, session, refs), since) || (await rows.known.backAfter(tx, session)) !== backAfter || (isLook && (await rows.pauses.standing(tx, session)));
               if (isOutrun) throw new Outrun();
               await rows.dispatches.keep(tx, act, async () => {
                 const { text, ...asked } = await asks();
-                return { ...asked, ...(isLook && { ref: first }), text: start.told(told.refs.length === 0 ? text : withChanges(text, told.changes, version)) };
+                return { ...asked, ...(isLook && { ref: first }), text: start.told(told.changes.length === 0 ? text : withChanges(text, told.changes, version)) };
               });
+              // What someone changed in a block after it was taken back is not told until it is finished.
+              for (const { at, blocks } of now.back) rows.known.know(tx, session, blocks.map(({ ref }) => ref), at);
               rows.known.know(tx, session, told.refs, now.revision);
+              await rows.known.toldBack(tx, session, now.revision);
             };
             // A finish's id is one of its own among all of the person's: no operation of a page's is called so.
             const finish = (alongside?: Parameters<typeof surfaces.finish>[3]) => surfaces.finish({ session, id: `finished before ${act.cause}`, page, ...(reads && { reads }) }, () => mayEdit.value, ctx, alongside);
             let recorded: string | null = null;
-            if (!("ask" in own) && told.refs.length > 0) {
+            if (!("ask" in own) && told.changes.length > 0) {
               const made = await finish();
               if (!made.ok) return refused(made);
               recorded = made.version;
@@ -265,9 +271,8 @@ export function serveActs(host: ServerHost): Pick<Surfaces<unknown>, "forget"> {
         }
         return { ok: false, again: true, say: "Others are finishing changes here just now. Exo was not asked; send it again." };
       };
-      /** Keeps an act that is told whatever was finished before it, and that with it where there is any. */
-      const keepWith = async (act: Act, before: Finished, asks: Asks, ctx: SaveCtx): Promise<Answer> =>
-        ((before.finished ?? []).length > 0 ? await keepFinished(act, before, asks, ctx) : null) ?? keep(act, asks, ctx);
+      /** Keeps an act that is no look: it always starts its turn. */
+      const keepWith = async (act: Act, before: Finished, asks: Asks, ctx: SaveCtx): Promise<Answer> => (await keepFinished(act, before, asks, ctx)) ?? { ok: true };
       return {
         pause: async ({ page, paused }, ctx) => {
           if (caller.kind !== "person") throw forbidden("exosurface: only a person pauses Exo");
@@ -385,6 +390,7 @@ export function serveActs(host: ServerHost): Pick<Surfaces<unknown>, "forget"> {
         move: (change, ctx) => draw(change, moveEdits, ctx),
         value: (change, ctx) => draw(change, valueEdits, ctx),
         write: (change, ctx) => write(change, ctx),
+        mark: (change, ctx) => draw(change, markEdits, ctx),
         reply: async ({ id, round, cause: first, causes, asked: { thread, text } }, ctx) => {
           if (caller.kind !== "worker") throw forbidden("exosurface: only the session's Exo replies this way");
           const cause = await openOf(first, causes, ctx);
@@ -398,6 +404,18 @@ export function serveActs(host: ServerHost): Pick<Surfaces<unknown>, "forget"> {
           });
           if (!told.ok) throw invalid("args", told.say);
           return { thread };
+        },
+        commentByExo: async ({ id, round, cause: first, causes, asked: { ref, text, answers } }, ctx) => {
+          if (caller.kind !== "worker") throw forbidden("exosurface: only the session's Exo comments this way");
+          const cause = actNamed(answers, await openOf(first, causes, ctx), causes);
+          const told = await surfaces.save({ session }, () => mayEdit.value, ctx, async (tx, { dispatches, threads, turns }, now) => {
+            if (cause !== undefined) await dispatches.stillOn(tx, session, cause);
+            const taken = await threads.take(tx, session, { do: "add", id, at: Date.now(), author: { kind: "exo", session }, block: ref, thread: id, message: id, text }, now);
+            if (!taken.ok) throw invalid("args", taken.code === "gone" ? `The block ${ref} is not on the surface. Nothing was added: find where it belongs now with search or read, and comment there.` : taken.say);
+            if (cause !== undefined) await turns.commented(tx, session, round, cause, (cause) => dispatches.actOf(tx, session, cause));
+          });
+          if (!told.ok) throw invalid("args", told.say);
+          return { thread: id };
         },
         ended: async (ended, ctx) => {
           const told = await ofTurn((tx, { dispatches, turns }) => turns.ended(tx, session, ended, (cause) => dispatches.actOf(tx, session, cause)), ctx);

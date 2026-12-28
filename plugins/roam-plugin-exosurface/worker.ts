@@ -6,7 +6,7 @@ import { serveConversation } from "./asked-again.ts";
 import { SURFACE_TOOLS, SurfaceActs, SurfaceToolsKind } from "./contract.ts";
 import type { CauseId } from "./editor/exo-on-surface.ts";
 import { endingExtension, keepSeal, roundIn, sealTask } from "./ending.ts";
-import { Change, Found, GUIDE, Insert, Look, Move, Reading, Remove, Replied, Reply, Revised, SAYS, Search, Value, Write } from "./exo-form.ts";
+import { Change, Comment, Found, GUIDE, Insert, Look, Mark, Move, Reading, Remove, Replied, Reply, Revised, SAYS, Search, Value, Write } from "./exo-form.ts";
 import { seeingModels, serveAsking } from "./naming/worker.ts";
 import { surfacesPlugin } from "./plugin.ts";
 
@@ -22,8 +22,8 @@ export default defineFacet((host) => {
     const runtime = self.registry(WorkerRuntime);
     const seal = sealTask(() => runtime.value.session);
     /** A tool that changes the surface or its threads. Not for subagents: Exo's turn, which a change names, is not known in theirs. */
-    const changing = <Asked extends typeof Insert | typeof Change | typeof Remove | typeof Move | typeof Value | typeof Write | typeof Reply, Told extends typeof Revised | typeof Replied>(
-      tool: "insert" | "change" | "remove" | "move" | "value" | "write" | "reply",
+    const changing = <Asked extends typeof Insert | typeof Change | typeof Remove | typeof Move | typeof Value | typeof Write | typeof Mark | typeof Reply | typeof Comment, Told extends typeof Revised | typeof Replied>(
+      tool: "insert" | "change" | "remove" | "move" | "value" | "write" | "mark" | "reply" | "comment",
       parameters: Asked,
       told: Told,
       send: (acts: Acts, change: { id: string; round: number; cause?: CauseId; causes: CauseId[]; asked: Static<Asked> }, ctx: ActsCtx) => Promise<Static<Told>>,
@@ -38,7 +38,7 @@ export default defineFacet((host) => {
           const round = await roundIn(api, context);
           if (round === undefined)
             throw invalid("args", "Nothing was changed: Pi Roam does not say which turn this change belongs to.");
-          if (tool !== "reply") await keepSeal(seal, round.round, api, context);
+          if (tool !== "reply" && tool !== "comment") await keepSeal(seal, round.round, api, context);
           const change = { id: uuidv7(), ...round, asked };
           return answered(
             await chord(async (ctx) => send(await actsOf(runtime.value.session, ctx), change, ctx), context),
@@ -71,10 +71,12 @@ export default defineFacet((host) => {
       changing("move", Move, Revised, (acts, change, ctx) => acts.move(change, ctx)),
       changing("value", Value, Revised, (acts, change, ctx) => acts.value(change, ctx)),
       changing("write", Write, Revised, (acts, change, ctx) => acts.write(change, ctx)),
+      changing("mark", Mark, Revised, (acts, change, ctx) => acts.mark(change, ctx)),
       changing("reply", Reply, Replied, (acts, change, ctx) => acts.reply(change, ctx)),
+      changing("comment", Comment, Replied, (acts, change, ctx) => acts.commentByExo(change, ctx)),
     ]);
     switchesTools(self, SurfaceToolsKind, {
-      description: "The surface this session shares with the person: read its sections, search it, put blocks on it, change, move and remove them, write whole sections back and reply to comments.",
+      description: "The surface this session shares with the person: read its sections, search it, put blocks on it, change, move and remove them, write whole sections back, keep them, set their priority, begin comments and reply to them.",
       instructions: GUIDE,
       names: SURFACE_TOOLS,
       seed: "Exosurface",
