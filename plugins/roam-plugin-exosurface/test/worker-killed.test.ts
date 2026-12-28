@@ -1,7 +1,8 @@
 // roam-page-turns#acceptance-return: Exo's turn goes on by itself after its session's worker is killed with SIGKILL, with nobody
 // there; what it saved is there once. A worker that dies at every start is let go, its act is told as failed, and the act behind
-// it goes on. A session that is archived or deleted in Exo's turn is let go, and goes on once it is taken back and opened. On Pi
-// Roam's offline test server with the plugin's own server.ts and worker processes; only the model is scripted.
+// it goes on, or is told as failed too when the last start dies. A session that is archived or deleted in Exo's turn is let go,
+// and goes on once it is taken back and opened. On Pi Roam's offline test server with the plugin's own server.ts and worker
+// processes; only the model is scripted.
 import assert from "node:assert/strict";
 import { after, beforeEach, it } from "node:test";
 import { setTimeout as sleep } from "node:timers/promises";
@@ -367,35 +368,59 @@ void it("lets go of a session that is deleted for good in Exo's turn", async () 
 });
 
 for (const kind of ["press", "comment"] as const) {
-  void it(`answers Try again of a ${kind} that failed while it waited behind a turn that was let go, once, and tells Exo which one is over`, async () => {
+  void it(`tells a ${kind} that waits behind a turn that is let go as failed too, to a page that stays open, with nobody acting, and answers Try again of both, each once`, async () => {
     const asks = async (cause: string, on: { thread: string } | { block: string; thread: string }) => {
       if (kind === "press") await press(cause);
       else assert.deepEqual(await (await acts()).comment({ cause, page: "a page", message: "m", text: "What is left?", on }, context), { ok: true });
     };
+    const open = await follow(server, ann, session);
     exo = never;
     await press("one");
     await eventually("Exo at work", () => requests().length === 1);
     await asks("two", { block: "budget", thread: "t" });
     await accepted("two");
     await killForGood(() => !isWatched());
-    await opened(await server.client(ann, context), session, "a page"); // Has Exo go on, with a worker that dies again.
-    await killForGood(() => !isWatched());
-    assert.deepEqual(await told(), [["one", "failed: broke"], ["two", "failed: broke"]]);
+    await open.hears("both ends, and nothing at work", ({ causes }) => causes.map(inWord).join() === "failed: broke,failed: broke");
     // Pi Roam still has "two" waiting, and gives it to Exo in one turn with the next act.
     exo = ({ messages }) => (messages.at(-1)?.role === "user" ? { run: CHANGE } : { say: "" });
     await asks("three", { thread: "t" });
-    await eventually("its end", () => typeof storedAct(server.dataDir, session, "three")?.["end"] === "string");
+    const isDone = (cause: string) => open.hears(`${cause} done`, ({ causes }) => causes.some((one) => one.cause === cause && inWord(one) === "done"));
+    await isDone("three");
     await letGo();
     // Trying again clears what failed in its own place: the comment's is its thread.
     assert.deepEqual(await told(), [...(kind === "press" ? [] : [["one", "failed: broke"]]), ["three", "done"]]);
     assert.equal(await budget(), "Budget: 900, 42 left");
     assert.equal((await page.read()).revision, 2);
-    const [failed = "", again = ""] = (requests().at(-1)?.messages ?? []).filter(({ role }) => role === "user").map(wordsOf).slice(-2);
+    const asked = requests().map(({ messages }) => messages.filter(({ role }) => role === "user").map(wordsOf));
+    const holding = (...causes: string[]) => asked.filter((words) => words.some((one) => causes.some((cause) => one.includes(`{"act":"${cause}"`))));
+    assert.equal(holding("three").length, 2, "its change, and its end");
+    const [failed = "", again = ""] = holding("two", "three")[0]?.slice(-2) ?? [];
     assert.match(failed, /<surface-act>\{"act":"two"/);
     assert.match(again, /<surface-act>\{"act":"three"/, "in one turn");
     assert.match(again, /<surface-over>\{"acts":\["two"\],"say":"[^"]*Do nothing for them/);
+    if (kind === "press") return; // Both were the same button, and are cleared.
+    await press("four");
+    await isDone("four");
+    await letGo();
+    assert.deepEqual(await told(), [["three", "done"], ["four", "done"]]);
+    assert.equal(await budget(), "Budget: 900, 42 left, 42 left", "each made its change once");
   });
 }
+
+void it("tells a pick that waits behind a turn that is let go as failed too, and what was picked stays", async () => {
+  const meal = { type: "input", text: true, value: { holds: "choice", many: false, picked: [] } } as const;
+  const drawn = await page.act(insert("meal", meal, { "": "Meal" }), insert("fish", { type: "option", text: true, value: { sends: "fish" } }, { "": "Fish" }, "meal"));
+  assert.ok(drawn.ok, JSON.stringify(drawn));
+  const open = await follow(server, ann, session);
+  await atWork();
+  const picked = await (await acts()).pick({ cause: "two", page: "a page", ref: "meal", picked: ["fish"] }, context);
+  assert.ok(picked.ok, JSON.stringify(picked));
+  await accepted("two");
+  await killForGood(() => !isWatched());
+  const { causes } = await open.hears("both ends", ({ causes }) => causes.map(inWord).join() === "failed: broke,failed: broke");
+  assert.deepEqual(causes.map(({ kind }) => kind), ["press", "choice"]);
+  assert.deepEqual((await page.read()).blocks.find(({ ref }) => ref === "meal")?.value["picked"], ["fish"]);
+});
 
 void it("takes a change that names no act for the first of two open ones in its turn, and tells Exo of none that is over", async () => {
   const one = Promise.withResolvers<undefined>();
@@ -481,17 +506,21 @@ async function looksLate(left: () => number): Promise<{ wasLate: () => boolean; 
   return { wasLate: () => isLate, restore: () => { set(runner); } };
 }
 
-void it("counts each death of a worker that dies at once at every start, in a turn and on the way of the act behind it, and stops that turn before it answers the next, also when the look at the worker comes late", async () => {
+void it("counts each death of a worker that dies at once at every start, in a turn and on the way of the act behind it, leaves no act without its end, another person's neither, and stops that turn before it answers the next, also when the look at the worker comes late", async () => {
   await atWork();
   await accepted("one");
+  const ben = await server.client(await personAt(server, "Ben"), context);
+  await opened(ben, session, "his page");
+  assert.deepEqual(await (await ben.get(SurfaceActs, { session }, context)).press({ cause: "his", page: "his page", ref: "go" }, context), { ok: true });
+  await accepted("his");
   await dieAtOnce(4);
   await isGivenUp(() => !isWatched());
-  assert.deepEqual(await told(), [["one", "failed: broke"]]);
+  assert.deepEqual(await told(), [["one", "failed: broke"], ["his", "failed: broke"]]);
 
   await press("two");
   await dieAtOnce(4);
   await isGivenUp(() => isOver("two"));
-  assert.deepEqual(await told(), [["two", "failed: notStarted"]]);
+  assert.deepEqual(await told(), [["his", "failed: broke"], ["two", "failed: notStarted"]]);
   assert.equal(requests().length, 1);
 
   const left = answersThree();
@@ -505,7 +534,7 @@ void it("counts each death of a worker that dies at once at every start, in a tu
   await letGo();
   assert.equal(wasLate(), true);
   assert.equal(left(), 0, "the turn before is not taken up again");
-  assert.deepEqual(await told(), [["three", "done"]]);
+  assert.deepEqual(await told(), [["his", "failed: broke"], ["three", "done"]]);
   assert.equal(await budget(), "Budget: 900, 42 left");
 });
 

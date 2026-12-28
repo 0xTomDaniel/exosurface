@@ -221,24 +221,26 @@ export function serveActs(host: ServerHost): Pick<Surfaces<unknown>, "forget"> {
           const start = await turnStart(("ask" in own ? undefined : own.start) ?? surfaces, { session, refs: [...asks.refs, ...told.refs] }, () => mayRead.value, ctx);
           if (!start.ok) return start;
           try {
-            const beside = async (tx: ServerTx, rows: ReturnType<typeof rowsOf>, asks: () => ReturnType<Asks["ask"]>) => {
+            const beside = async (tx: ServerTx, rows: ReturnType<typeof rowsOf>, version: string | null, asks: () => ReturnType<Asks["ask"]>) => {
               const isOutrun = !isDeepStrictEqual(await rows.known.since(tx, session, refs), since) || (isLook && (await rows.pauses.standing(tx, session)));
               if (isOutrun) throw new Outrun();
               await rows.dispatches.keep(tx, act, async () => {
                 const { text, ...asked } = await asks();
-                return { ...asked, ...(isLook && { ref: first }), text: start.told(told.refs.length === 0 ? text : withChanges(text, told.changes)) };
+                return { ...asked, ...(isLook && { ref: first }), text: start.told(told.refs.length === 0 ? text : withChanges(text, told.changes, version)) };
               });
               rows.known.know(tx, session, told.refs, now.revision);
             };
             // A finish's id is one of its own among all of the person's: no operation of a page's is called so.
             const finish = (alongside?: Parameters<typeof surfaces.finish>[3]) => surfaces.finish({ session, id: `finished before ${act.cause}`, page, ...(reads && { reads }) }, () => mayEdit.value, ctx, alongside);
+            let recorded: string | null = null;
             if (!("ask" in own) && told.refs.length > 0) {
-              const version = await finish();
-              if (!version.ok) return refused(version);
+              const made = await finish();
+              if (!made.ok) return refused(made);
+              recorded = made.version;
             }
             const done = "ask" in own
-              ? await finish((tx, rows, _made, inSave) => beside(tx, rows, () => own.ask(inSave, tx, rows)))
-              : await own.save((tx, rows) => beside(tx, rows, () => Promise.resolve(own.asked)));
+              ? await finish((tx, rows, made, inSave) => beside(tx, rows, made.version, () => own.ask(inSave, tx, rows)))
+              : await own.save((tx, rows) => beside(tx, rows, recorded, () => Promise.resolve(own.asked)));
             if (done.ok) return { ok: true };
             if (done.code === "elsewhere") throw new Elsewhere();
             return refused(done);
@@ -348,9 +350,10 @@ export function serveActs(host: ServerHost): Pick<Surfaces<unknown>, "forget"> {
               },
             }, ctx);
           }),
-        read: async ({ ref, from, after }, ctx) => {
+        read: async ({ ref, from, after, version }, ctx) => {
           const of = from !== undefined ? { from } : ref !== undefined ? { ref } : null;
           const may = () => mayRead.value;
+          if (version !== undefined) return answered(await surfaces.version({ session, version, after, ...of }, may, ctx));
           return answered(await (of === null ? surfaces.index({ session, after }, may, ctx) : surfaces.section({ session, after, ...of }, may, ctx)));
         },
         search: async (asked, ctx) => answered(await surfaces.search({ session, ...asked }, () => mayRead.value, ctx)),
