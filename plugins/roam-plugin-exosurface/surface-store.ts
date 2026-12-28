@@ -74,7 +74,7 @@ import { PAUSES } from "./pause.ts";
 import { surfacesPlugin } from "./plugin.ts";
 import type { ServerCtx, ServerHost, ServerTx } from "./server-host.ts";
 import { isTextOf, LogSchema, nameOf, type Ran, runStep, StepMissed, type TextPlace, type TextsInHand, type TextStep, type TextStore, type TextWords, type TextWrite, wordsAfter, WordsSchema } from "./surface-text.ts";
-import { THREADS } from "./threads-store.ts";
+import { type MadeComment, type threadsOf, THREADS } from "./threads-store.ts";
 import { UNDELIVERED } from "./turns.ts";
 import { versionsOf } from "./versions-store.ts";
 
@@ -130,7 +130,9 @@ type LiveOf<L extends Live> = {
 /** The callers' part of a session's removal: every row they keep of `session`, in the save that takes the surface away. Safe to repeat. */
 export interface Forgetting {
   /** Where the acts of people are kept that Exo's operations name as their cause. */
-  readonly dispatches?: { changedFor(tx: ServerTx, session: SessionId, causes?: readonly string[]): Promise<Changer[]> };
+  readonly dispatches?: { changedFor(tx: ServerTx, session: SessionId, commented: ReadonlySet<string>, causes?: readonly string[]): Promise<Changer[]> };
+  /** The comments: what Exo wrote for an act is part of what it did for it, and is taken back with it. */
+  readonly threads?: Pick<ReturnType<typeof threadsOf>, "madeIn" | "takeBack" | "putAgain">;
   forget(tx: ServerTx, session: SessionId): void | Promise<void>;
 }
 /** What a caller's rows must hold: their removal, and the queries `L` names. */
@@ -219,9 +221,13 @@ export interface Response extends Omit<Changer, "ref" | "savedAt"> {
   readonly at: number;
   readonly rounds: number[];
   readonly blocks: RoundBlock[];
+  readonly comments: ToldComment[];
 }
+/** A comment of a response's: `on` is the line it shows on now, null when that is gone; `own`: it stands in the thread of the act itself. */
+export type ToldComment = Pick<MadeComment, "id" | "text" | "answered"> & { readonly on: string | null; readonly own: boolean };
 /** An operation bears the time it was asked at, which may be this much before it was saved. */
 const LATE_MS = 60_000;
+type Made = Awaited<ReturnType<ReturnType<typeof threadsOf>["madeIn"]>>;
 
 const wordsIn = (session: SessionId, read: (place: TextPlace) => string) => (ref: string, slot: string) => read({ session, ref, slot });
 /** The document said no, or had taken this before: nothing is written, `outcome` is the answer. */
@@ -254,11 +260,6 @@ export interface Since {
   readonly ref: string;
   readonly since: number;
 }
-/** Up to which revisions Exo was told what was taken back of its own, and which of its values lost; without one, none of those is read. */
-interface ToldUpTo {
-  readonly backAfter?: number | undefined;
-  readonly lostAfter?: number | undefined;
-}
 /** A value of Exo's that a person's took the place of unseen, after Exo was told that it was in. */
 export type NotTaken = Overruled & { readonly words: string };
 /** What a person took back of Exo's in one act, of revision `at`: each block as Exo had made it, and as that act left it. */
@@ -276,12 +277,12 @@ export interface SurfaceStore<Rows> extends TextStore {
   sinceRead(session: SessionId, since: number, ctx: ServerCtx): Promise<SinceRead>;
   /** What changed after revision `since`, from one save, read by what changed alone. It starts no text. Throws `Unreadable`. */
   changes(session: SessionId, since: number, ctx: ServerCtx): Promise<Changed>;
-  /** Each block asked for as it was at its own revision `since` and as it is now, in that order, and what was taken back of Exo's after revision `backAfter`, and which values of its own a person's took the place of unseen after `lostAfter` (`overruled`, each with its line's words), from one save. A block that was is asked for from there on. It starts no text. Throws `Unreadable`. */
-  changed(session: SessionId, asked: readonly Since[], after: ToldUpTo, ctx: ServerCtx): Promise<{ readonly revision: number; readonly blocks: ChangedState[]; readonly back: TakenBack[]; readonly overruled: NotTaken[] }>;
+  /** Each block asked for as it was at its own revision `since` and as it is now, in that order, and what was taken back of Exo's after revision `backAfter`, and which values of its own a person's took the place of unseen since then (`overruled`, each with its line's words), from one save. A block that was is asked for from there on. It starts no text. Throws `Unreadable`. */
+  changed(session: SessionId, asked: readonly Since[], backAfter: number | undefined, ctx: ServerCtx): Promise<{ readonly revision: number; readonly blocks: ChangedState[]; readonly back: TakenBack[]; readonly overruled: NotTaken[] }>;
   /** The blocks someone removed that are not back, newest first, from one save. It starts no text. Throws `Unreadable`. */
   removed(session: SessionId, ctx: ServerCtx): Promise<{ readonly revision: number; readonly blocks: RemovedBlock[] }>;
   /** What Exo's latest round, with every round that shares a cause with it, did that is still its doing, from one save; no `rounds` when it did nothing yet. It starts no text. Throws `Unreadable`. */
-  round(session: SessionId, ctx: ServerCtx): Promise<{ readonly revision: number; readonly rounds: number[]; readonly blocks: RoundBlock[]; readonly responses?: Response[] }>;
+  round(session: SessionId, ctx: ServerCtx): Promise<{ readonly revision: number; readonly rounds: number[]; readonly blocks: RoundBlock[]; readonly comments: ToldComment[]; readonly responses?: Response[] }>;
   /** What Exo did for each act about the line `ref` that is still its doing, the oldest act first, from one save: it reads back to the oldest of those acts. It starts no text. Throws `Unreadable`. */
   responses(session: SessionId, ref: string, ctx: ServerCtx): Promise<{ readonly revision: number; readonly responses: Response[] }>;
   /** A surface as saved. Throws `Unreadable`. */
@@ -372,7 +373,7 @@ export function serveStore<Rows extends Forgetting>(host: ServerHost, rowsOf: (s
       if (now !== before && (before !== undefined || now.length > 0)) suggested.set(now.length === 0 ? others : { ...others, [session]: [...now] });
     };
     const standing = (session: SessionId): readonly Suggestion[] => suggested.value[session] ?? [];
-    /** By surface. Which of them Exo was told is what `lostAfter` says: each has the revision it lost in. In memory too, as after a restart nothing stands beside. */
+    /** By surface. Which of them Exo was told is what `backAfter` says: each has the revision it lost in. In memory too, as after a restart nothing stands beside. */
     const overruled = new Map<SessionId, readonly Suggestion[]>();
     /** By surface, while operations are under way there: how many, and what was saved meanwhile, which one of an older revision may still come after. */
     const underWay = new Map<SessionId, { count: number; readonly saved: Outcome[] }>();
@@ -499,7 +500,7 @@ export function serveStore<Rows extends Forgetting>(host: ServerHost, rowsOf: (s
       const { cause } = first.act;
       return { cause: its.every(({ act }) => act.cause === cause) ? cause : null, refs: [...new Set(its.flatMap(({ refs }) => refs))] };
     };
-    const changedIn = async (tx: ServerTx, session: SessionId, asked: readonly Since[], { backAfter, lostAfter }: ToldUpTo = {}) => {
+    const changedIn = async (tx: ServerTx, session: SessionId, asked: readonly Since[], backAfter?: number) => {
       const revision = headOf(await headIn(tx, session));
       const later = await operationsAfter(tx, session, Math.min(revision, ...asked.map(({ since }) => since), backAfter ?? revision));
       const stateSince = async ({ ref, since }: Since): Promise<ChangedState> => {
@@ -531,7 +532,7 @@ export function serveStore<Rows extends Forgetting>(host: ServerHost, rowsOf: (s
       for (const { ref, since } of asked) told.push(await stateSince({ ref, since: Math.max(since, left.get(ref) ?? 0) }));
       const lost: NotTaken[] = [];
       for (const one of overruled.get(session) ?? []) {
-        const row = lostAfter === undefined || one.at <= lostAfter || one.at > revision ? undefined : await tx.get(blocks, { session, ref: one.ref });
+        const row = backAfter === undefined || one.at <= backAfter || one.at > revision ? undefined : await tx.get(blocks, { session, ref: one.ref });
         if (row !== undefined) lost.push({ ...overruledIn(whole(readBlock(parsed(row.body))).block, one, standing(session)), words: (await tx.get(texts, { session, ref: one.ref, slot: "" }))?.words ?? "" });
       }
       return { revision, blocks: told, back, overruled: lost };
@@ -587,36 +588,53 @@ export function serveStore<Rows extends Forgetting>(host: ServerHost, rowsOf: (s
       const none: TextRows = () => ({ last: undefined, earlier: [] });
       return { rounds: latest.rounds, blocks: roundBlocks(surface, latest, (ref) => gone.get(ref), (ref) => rows.get(ref) ?? none) };
     };
+    /** The comments among `made` that were for `act`, as they are told. */
+    const commentsFor = async (tx: ServerTx, session: SessionId, made: Made, act: Pick<Changer, "cause" | "thread">): Promise<ToldComment[]> =>
+      Promise.all(made.filter(({ cause }) => cause === act.cause).map(async ({ id, thread, block, text, answered }) => ({ id, text, answered, on: await standsAt(tx, session, block), own: thread === act.thread })));
+    const madeIn = async (tx: ServerTx, session: SessionId): Promise<Made> => (await callersRows.threads?.madeIn(tx, session)) ?? [];
     /** What Exo did for each of `acts`, but for those of which nothing is left. Nothing was done for one before it was saved. */
-    const answersIn = async (tx: ServerTx, session: SessionId, surface: Surface, acts: readonly Changer[]): Promise<Response[]> => {
+    const answersIn = async (tx: ServerTx, session: SessionId, surface: Surface, acts: readonly Changer[], made: Made): Promise<Response[]> => {
       const told: Response[] = [];
       if (acts.length === 0) return told;
       const since = new Date(Math.min(...acts.map(({ savedAt }) => savedAt)) - LATE_MS).toISOString();
       const past = await actsBackTo(tx, session, ({ time }) => time >= since);
       for (const { ref, savedAt, ...act } of acts) {
         const its = latestRound(past, act.cause);
-        const did = its && (await doneIn(tx, session, surface, its));
-        if (did === null || did.blocks.length === 0) continue;
+        const did = its === null ? { rounds: [], blocks: [] } : await doneIn(tx, session, surface, its);
+        const comments = await commentsFor(tx, session, made, act);
+        // An answer in the act's own thread says itself what Exo did.
+        if (did.blocks.length === 0 && comments.every(({ own }) => own)) continue;
         const on = ref === null ? null : await standsAt(tx, session, ref);
         // A reply in a thread whose line was gone already names none.
-        told.push({ ...act, on, gone: on === null && (ref !== null || act.kind === "comment"), at: savedAt, ...did });
+        told.push({ ...act, on, gone: on === null && (ref !== null || act.kind === "comment"), at: savedAt, ...did, comments });
       }
       return told;
     };
     const roundIn = async (tx: ServerTx, session: SessionId) => {
       const surface = await surfaceIn(tx, session);
       const latest = latestRound(await actsBackTo(tx, session));
-      if (latest === null) return { revision: surface.revision, rounds: [], blocks: [] };
-      const causes = causesIn(latest);
-      const acts = causes.length > 1 ? await callersRows.dispatches?.changedFor(tx, session, causes) : undefined;
-      return { revision: surface.revision, ...(await doneIn(tx, session, surface, latest)), ...(acts !== undefined && { responses: await answersIn(tx, session, surface, acts) }) };
+      if (latest === null) return { revision: surface.revision, rounds: [], blocks: [], comments: [] };
+      const changed = causesIn(latest);
+      const made = await madeIn(tx, session);
+      const causes = new Set([...changed, ...made.flatMap(({ cause, round }) => (latest.rounds.includes(round) ? [cause] : []))]);
+      const acts: Changer[] = [];
+      const comments: ToldComment[] = [];
+      for (const act of (await callersRows.dispatches?.changedFor(tx, session, causes, [...causes])) ?? []) {
+        const its = await commentsFor(tx, session, made, act);
+        // An answer alone in the act's own thread is no response.
+        if (!changed.includes(act.cause) && its.every(({ own }) => own)) continue;
+        acts.push(act);
+        comments.push(...its);
+      }
+      return { revision: surface.revision, ...(await doneIn(tx, session, surface, latest)), comments, ...((changed.length > 1 || acts.length > 1) && { responses: await answersIn(tx, session, surface, acts, made) }) };
     };
     const responsesIn = async (tx: ServerTx, session: SessionId, ref: string) => {
       const surface = await surfaceIn(tx, session);
       const acts: Changer[] = [];
-      for (const act of (await callersRows.dispatches?.changedFor(tx, session)) ?? [])
+      const made = await madeIn(tx, session);
+      for (const act of (await callersRows.dispatches?.changedFor(tx, session, new Set(made.map(({ cause }) => cause)))) ?? [])
         if (act.ref === ref || (act.ref !== null && (await standsAt(tx, session, act.ref)) === ref)) acts.push(act);
-      return { revision: surface.revision, responses: await answersIn(tx, session, surface, acts) };
+      return { revision: surface.revision, responses: await answersIn(tx, session, surface, acts, made) };
     };
     /** The operation an author means by `id`: their own, or for a person else Exo's, which works on a surface as one session. */
     const actIn = async (tx: ServerTx, session: SessionId, author: Author, id: string) => {
@@ -628,6 +646,26 @@ export function serveStore<Rows extends Forgetting>(host: ServerHost, rowsOf: (s
     };
     const putOperation = (tx: ServerTx, session: SessionId, row: OperationRow) => {
       tx.put(operations, { ...keyOf(session, row.author, row.id), revision: row.revision, body: JSON.stringify(row) });
+    };
+    /** The comments that go, or come back, with an undo: those it names, or those that the operation it undoes, or does again, took back. `revision`: the one before it. */
+    const undoComments = async (tx: ServerTx, session: SessionId, { author, edits }: Operation, revision: number): Promise<void> => {
+      const edit = edits.find((one) => one.do === "undo");
+      const { threads } = callersRows;
+      if (edit === undefined || threads === undefined) return;
+      if ("rounds" in edit) {
+        const went = edit.comments !== undefined && (await threads.takeBack(tx, session, { by: revision + 1, ids: edit.comments, cause: edit.cause }));
+        if (!went && edit.refs.length === 0) throw new Answered({ ok: false, code: "changed", say: "Nothing was taken back: someone answered there, or it is taken back already.", revision });
+        return;
+      }
+      let gone = false;
+      let act = await actIn(tx, session, author, edit.operation);
+      while (act?.undoes != null) {
+        const { undoes } = act;
+        gone = !gone;
+        // A version recorded then has that revision too, and takes nothing back.
+        act = (await operationsAfter(tx, session, undoes - 1)).find((one) => one.revision === undoes && one.seen < undoes) ?? null;
+      }
+      if (act?.undid !== undefined) await threads.putAgain(tx, session, act.revision, gone);
     };
     /** `cut` answers the words before and after the mark of a split; null when it has no place. */
     const rule = async (tx: ServerTx, session: SessionId, operation: Operation, words: Parameters<typeof apply>[3], cut: (split: Split) => Cut) => {
@@ -813,6 +851,7 @@ export function serveStore<Rows extends Forgetting>(host: ServerHost, rowsOf: (s
           putOperation(tx, session, { ...save.operation, version: version?.id ?? null });
           if (version !== null) await versions.put(tx, session, version);
           if (operation.round !== undefined) tx.put(rounds, { session, round: operation.round, changed: save.head.revision });
+          await undoComments(tx, session, operation, save.head.revision - 1);
           await alongside?.(tx, callersRows, { version: version?.id ?? null, revision: outcome.revision });
           return outcome;
         }),

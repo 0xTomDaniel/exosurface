@@ -13,14 +13,14 @@ interface Props {
 export function ResponseRow({ marks, response, mayEdit, named }: Props) {
   const isShown = useSyncExternalStore(marks.subscribe, marks.showing) === response.cause;
   const [going, setGoing] = useState(false);
-  const { did, act, canGoBack } = marks.said(response);
+  const { did, act, stays, canGoBack } = marks.said(response);
   // The drawing has a React root of its own, which draws at once: not while this one is at work.
   useEffect(() => { if (isShown) queueMicrotask(() => { marks.renew(response); }); }, [marks, isShown, response]);
   // With the comments closed nothing would say why these blocks are lit.
   useEffect(() => () => { queueMicrotask(() => { marks.hide(response.cause); }); }, [marks, response.cause]);
   return (
     <div className="side did">
-      <span className="dim">{named ? `Exo ${did} for ${act}` : `Exo ${did}`}</span>
+      <span className="dim">{`Exo ${did}${named ? ` for ${act}` : ""}${stays === "" ? "" : ` · ${stays}`}`}</span>
       <button type="button" aria-label={`${isShown ? "Hide" : "Show"}: ${act}`} onClick={() => { queueMicrotask(() => { if (isShown) marks.hide(response.cause); else marks.show(response); }); }}>
         {isShown ? "Hide" : "Show"}
       </button>

@@ -3,6 +3,7 @@
 import { BACKGROUND_CONTEXT, type Contract, type ParamsOf, type Reference } from "@earendil-works/pi-roam/v1";
 import { ErrorLine, useHost, useMessages, useWatch } from "@earendil-works/pi-roam/v1/web";
 import { type ReactNode, useEffect, useState } from "react";
+import { useNoField } from "./editor/cursor-back.ts";
 import { messages } from "./messages.ts";
 
 /** Why it is refused: `newer`, a newer version saved it; `other`, its form is another one; `halfway`, a version stopped while it changed it. */
@@ -53,6 +54,7 @@ export function useRefused<C extends Contract>(Type: C, params: ParamsOf<C> | un
 /** In place of what cannot be opened: a surface, the person's Home, or the list of their surfaces, which has no room for why. */
 export function Refused({ what, why }: { readonly what: "surface" | "home" | "list"; readonly why: Refusal }): ReactNode {
   const { t } = useMessages(messages);
+  useNoField(what !== "list");
   const said = [t(({ surface: "refused", home: "homeRefused", list: "listRefused" } as const)[what])];
   if (why !== "halfway") said.push(t(what === "list" ? "listUntouched" : "untouched"));
   if (why === "newer" && what !== "list") said.push(t("savedByNewer"));

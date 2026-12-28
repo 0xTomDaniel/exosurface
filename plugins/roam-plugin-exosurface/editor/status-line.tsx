@@ -3,6 +3,7 @@
 import { useMessages } from "@earendil-works/pi-roam/v1/web";
 import { type ReactNode, useCallback, useEffect, useRef, useState } from "react";
 import { messages } from "../messages.ts";
+import { useNoField } from "./cursor-back.ts";
 import { type Offered, useLetters, type Why } from "./kept-text.tsx";
 import { scrollerOf } from "./live-page.ts";
 
@@ -32,6 +33,22 @@ export function useReason() {
     setReason((was) => (text !== undefined ? { text, at: Date.now() } : was && (was.at >= made || Date.now() - was.at < READ_MS) ? was : undefined));
   }, []);
   return [reason?.text, tell] as const;
+}
+
+/** How long the bar says that a value could not be read. */
+const NOTE_MS = 5_000;
+/** What the bar says for a moment of the time or number that a person wrote. `tell` it why the one `at` a field could not be read, or that it could. */
+export function useNote() {
+  const [note, setNote] = useState<{ readonly text: string; readonly at: string }>();
+  useEffect(() => {
+    if (note === undefined) return;
+    const timer = setTimeout(() => { setNote(undefined); }, NOTE_MS);
+    return () => { clearTimeout(timer); };
+  }, [note]);
+  const tell = useCallback((at: string, text: string | undefined) => {
+    setNote((was) => (text !== undefined ? { text, at } : was?.at === at ? undefined : was));
+  }, []);
+  return [note?.text, tell] as const;
 }
 
 /** Between the line and the foot: the circle's edge, and a little air. */
@@ -118,6 +135,7 @@ function Refused({ words, why, done }: Offered & { readonly done: () => void }) 
 
 /** In place of a surface that another tab of this browser has. */
 export function Elsewhere({ claim }: { readonly claim: () => void }) {
+  useNoField(true);
   const { t } = useMessages(messages);
   return (
     <div className="exo-editor">

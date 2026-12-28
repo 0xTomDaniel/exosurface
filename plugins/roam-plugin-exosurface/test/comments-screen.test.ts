@@ -7,6 +7,7 @@ import { BACKGROUND_CONTEXT as context, type SessionId } from "@earendil-works/p
 import { person, type TestServer, thingsStore } from "@earendil-works/pi-roam/v1/testing";
 import { PRESS } from "../demo/estimate.ts";
 import { changesIn } from "../demo/itinerary.ts";
+import { NARROW } from "../demo/surface-page.ts";
 import { commentedServer, commenter, screenOf } from "./comments/screen.ts";
 import { everyKind, insert, plain } from "./every-kind.ts";
 import { storedTurns } from "./stored.ts";
@@ -136,6 +137,51 @@ void it("shared-page#acceptance-comment-draft-resolve, -resolve-one, -resolve-la
     await hers.click("Resolved: Food?");
     await hers.shows("Cat: Food?", "You: Not yet", "Resolved · Drinks?");
     assert.ok(await hers.has("Reopen this thread"));
+  } finally {
+    await close();
+  }
+});
+
+void it("shared-page#acceptance-comment-send: on a phone the box is as wide as the comments and its buttons stand below it at the right; on a wide screen all are in one line", { skip }, async () => {
+  const { hers, cat, close } = await open();
+  try {
+    await cat.add("1", "lunch", "Food?");
+    await hers.marked("lunch", "1 new 1");
+    await hers.click("Comments on Lunch at one, 1 new");
+    await hers.boxIs("Reply");
+    /** The room in the comments, and the box and the buttons shown beside it, in their order. */
+    const places = () => hers.browser.evaluate<{ room: readonly [number, number]; box: DOMRect; buttons: readonly DOMRect[]; over: number }>(`(() => {
+      const thread = document.querySelector(".thread"), box = thread.querySelector("textarea"), style = getComputedStyle(thread), at = thread.getBoundingClientRect();
+      const inner = (side) => parseFloat(style["padding" + side]) + parseFloat(style["border" + side + "Width"]);
+      return { room: [at.left + inner("Left"), at.right - inner("Right")], box: box.getBoundingClientRect().toJSON(), over: document.documentElement.scrollWidth - innerWidth,
+        buttons: [...box.parentElement.querySelectorAll("button")].filter((one) => one.checkVisibility()).map((one) => one.getBoundingClientRect().toJSON()) };
+    })()`);
+    const near = (one: number | undefined, other: number, what: string) => { assert.ok(one !== undefined && Math.abs(one - other) < 1, `${what}: ${String(one)} and ${String(other)}`); };
+    const phone = async (count: number) => {
+      const { room: [left, right], box, buttons, over } = await places();
+      near(box.left, left, "the box begins where the comments do");
+      near(box.right, right, "and ends where they do");
+      assert.equal(buttons.length, count);
+      near(buttons.at(-1)?.right, right, "the buttons are at the right");
+      for (const one of buttons) assert.ok(one.top >= box.bottom && one.top === buttons[0]?.top && one.left >= left && one.height >= 24 && one.width >= 24, JSON.stringify(one));
+      assert.ok(over <= 0, "nothing is wider than the page");
+      return box.height;
+    };
+    const wide = await places();
+    for (const one of wide.buttons) assert.ok(one.left >= wide.box.right && one.top < wide.box.bottom && one.bottom > wide.box.top, "beside the box");
+
+    await hers.browser.size(NARROW);
+    const low = await phone(2);
+    await hers.clickBox();
+    await hers.type("Rice, and some fish that we buy at the harbor in the morning, if the boats are back by then");
+    assert.ok(await phone(2) > low, "the box grows with its words");
+    for (const next of ["Send comment", "Resolve this thread"]) {
+      await hers.browser.call("Input.dispatchKeyEvent", { type: "keyDown", key: "Tab", code: "Tab", windowsVirtualKeyCode: 9 });
+      assert.equal(await hers.browser.evaluate("document.activeElement.ariaLabel"), next);
+    }
+    await hers.click("Resolve this thread");
+    await hers.boxIs("Reply and reopen");
+    await phone(1);
   } finally {
     await close();
   }

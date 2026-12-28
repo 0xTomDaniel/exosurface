@@ -123,12 +123,45 @@ void it("a letter stays before the cursor when the page redraws in the moment it
   }
 });
 
+void it("the first letter behind a paste stays before the cursor when other lines leave the screen in the moment it is typed", { skip }, async () => {
+  const surface = await openSurface(Array.from({ length: 200 }, (_, n) => line(`l${String(n)}`, `Line ${String(n)}.`)));
+  try {
+    const { browser } = surface;
+    // The browser's word of which lines are near the screen waits in `notices` while there is such a list.
+    await browser.call("Page.addScriptToEvaluateOnNewDocument", { source: `{
+      const { IntersectionObserver: Its } = window;
+      window.IntersectionObserver = class extends Its {
+        constructor(does, how) {
+          super((seen, own) => {
+            if (window.notices) window.notices.push({ left: seen.some(({ target, isIntersecting }) => target.dataset.id === "l1" && !isIntersecting), tell: () => { does(seen, own); } });
+            else does(seen, own);
+          }, how);
+        }
+      };
+    }` });
+    await browser.reload();
+    await surface.putCaret("l0");
+    const { release } = await hold(surface); // What is pasted is in no document yet.
+    await surface.paste(" Pack bags\nand shoes");
+    await browser.evaluate(`window.notices = []; document.querySelector('.b[data-id="l199"]').scrollIntoView()`);
+    await browser.wait("window.notices.some(({ left }) => left)");
+    await browser.evaluate(`{ const { notices } = window; window.notices = undefined; for (const { tell } of notices) tell(); document.execCommand("insertText", false, "a"); }`);
+    await surface.typeEach("bc");
+    assert.match(await surface.caret(), /: and shoesabc\|$/);
+    await release();
+    await until("it is saved", async () => same((await saved(surface)).slice(0, 3), ["Line 0. Pack bags", "and shoesabc", "Line 1."]));
+    assert.deepEqual(surface.errors(), []);
+  } finally {
+    await surface.close();
+  }
+});
+
 void it("on a narrow screen a tap anywhere on a blank surface puts the cursor in its line", { skip }, async () => {
   const surface = await openSurface([], NARROW);
   try {
     const there = `document.activeElement.matches(".sheet .txt[contenteditable=plaintext-only]") && document.activeElement.offsetHeight > 0`;
     await until("the cursor is there on opening", () => surface.browser.evaluate<boolean>(there));
-    for (const y of [150, 420, 700, 760]) { // Exo's circle is below that.
+    for (const y of [180, 420, 700, 760]) { // Between Exo's bar and its circle.
       await surface.browser.evaluate("document.activeElement.blur()");
       await surface.browser.call("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [{ x: 200, y }] });
       await surface.browser.call("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
@@ -180,6 +213,22 @@ void it("a blank surface has the cursor and nothing else, and shows no empty lin
     await surface.close();
   }
 });
+
+for (const size of [NARROW, WIDE])
+  void it(`an empty line says what can be done in it, in one row, ${String(size.width)} wide`, { skip }, async () => {
+    const surface = await openSurface([insert("one", plain, { "": "Pack bags" })], size);
+    try {
+      await surface.putCaret("one");
+      const high = await surface.browser.evaluate<number>("document.activeElement.offsetHeight");
+      await surface.press("Enter");
+      const hint = `getComputedStyle(document.activeElement, "::before").content`;
+      await until("the empty line has the cursor", () => surface.browser.evaluate<boolean>(`document.activeElement.textContent === "" && ${hint} !== "none"`));
+      assert.deepEqual(await surface.browser.evaluate(`[${hint}, document.activeElement.offsetHeight]`), ['"Write, / for blocks, @Exo to ask"', high]);
+      assert.deepEqual(surface.errors(), []);
+    } finally {
+      await surface.close();
+    }
+  });
 
 const offered = ({ browser }: Surface) => browser.evaluate<readonly string[]>(`[...document.querySelectorAll('[role="option"]')].map((one) => one.textContent)`);
 

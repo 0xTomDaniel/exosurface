@@ -11,7 +11,7 @@ import type {Block, Edit, OperationRow, Shown} from './live-document.ts';
 import type {BlockBody, Ref} from '../../../../roam-plugin-exosurface/editor/blocks.ts';
 import type {Author} from '../../../../roam-plugin-exosurface/editor/exo-on-surface.ts';
 
-type State = NonNullable<ChangedState['now']>;
+type State = Omit<NonNullable<ChangedState['now']>, 'priority' | 'keep'>;
 /** A block as it is written. Without a `parent` it stands where its section does. `priority` is the one it was read with, none for a new one. */
 export interface WrittenBlock extends Omit<State, 'parent'> {ref: Ref; parent?: Ref | null | undefined; priority?: Block['priority'] | undefined}
 /** A section by its heading's ref, null for what stands before the first heading: all its blocks in reading order. One it had that is not among them is to go. */

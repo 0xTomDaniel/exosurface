@@ -24,8 +24,8 @@ export function useExoMarks(takeBack: (act: TakeBack) => Promise<unknown>): ExoM
 /** Between a question that failed and the next, twice as long each time. */
 const FIRST_WAIT_MS = 500;
 const LONGEST_WAIT_MS = 30_000;
-/** The last answer about `of`, asked for again when `newest` rises; none while `of` is null. What could not be had is asked for until it is; a refusal ends that. */
-function useAnswer<T>(ask: Ask<T>, newest: number, of: string | null = ""): T | undefined {
+/** The last answer about `of`, asked for again when `newest` rises or `also` is another; none while `of` is null. What could not be had is asked for until it is; a refusal ends that. */
+function useAnswer<T>(ask: Ask<T>, newest: number, of: string | null = "", also = ""): T | undefined {
   const [answer, setAnswer] = useState<{ readonly of: string | null; readonly told: { readonly revision: number } & T }>();
   const asking = useRef(ask);
   const about = useRef(of);
@@ -51,13 +51,13 @@ function useAnswer<T>(ask: Ask<T>, newest: number, of: string | null = ""): T | 
       left = true;
       clearTimeout(again);
     };
-  }, [newest, of]);
+  }, [newest, of, also]);
   return answer?.of === of ? answer.told : undefined;
 }
 
-/** Draws the marks of Exo's latest round among the blocks. `newest`: the newest revision that was more than typing. */
-export function useRound(marks: ExoMarks, round: Ask<Round>, newest: number, mayEdit: boolean): void {
-  const did = useAnswer(round, newest);
+/** Draws the marks of Exo's latest round among the blocks. `newest`: the newest revision that was more than typing. `also`: another once Exo may have written a comment, which is no change of the surface. */
+export function useRound(marks: ExoMarks, round: Ask<Round>, newest: number, mayEdit: boolean, also: string): void {
+  const did = useAnswer(round, newest, "", also);
   // The drawing has a React root of its own, which draws at once: not while this one is at work.
   useEffect(() => { queueMicrotask(() => { marks.allow(mayEdit); }); }, [marks, mayEdit]);
   useEffect(() => { queueMicrotask(() => { marks.tell(did ?? null); }); }, [marks, did]);
@@ -73,9 +73,9 @@ interface Props {
 }
 /** Asks what Exo did for each act about a line. */
 export type AskResponses = (asked: { readonly ref: Ref }, ctx: typeof BACKGROUND_CONTEXT) => ReturnType<Ask<{ readonly responses: readonly Response[] }>>;
-/** What Exo did for each act about the line `ref`, the oldest first; nothing while `ref` is null. */
-export const useResponses = (responses: AskResponses, ref: Ref | null, newest: number): readonly Response[] =>
-  useAnswer((ctx) => responses({ ref: ref ?? "" }, ctx), newest, ref)?.responses ?? [];
+/** What Exo did for each act about the line `ref`, the oldest first; nothing while `ref` is null. `also` as for `useRound`. */
+export const useResponses = (responses: AskResponses, ref: Ref | null, newest: number, also = ""): readonly Response[] =>
+  useAnswer((ctx) => responses({ ref: ref ?? "" }, ctx), newest, ref, also)?.responses ?? [];
 /** The rows of what Exo did for a line that is gone. */
 function AnswersTo({ of, marks, newest, mayEdit, responses }: Omit<Props, "removed" | "session"> & { readonly of: Ref }) {
   const all = useResponses(responses, of, newest);
