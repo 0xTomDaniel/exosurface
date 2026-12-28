@@ -142,6 +142,7 @@ function OpenText({ on, block, slot }: { readonly on: LivePage; readonly block: 
         now: () => open.text.toString(),
         edit: (from, to, words) => { if (typed.current.kind === "open") typed.current.edit(from, to, words); },
         mark: (at) => open.anchor(at, at + 1),
+        rangeOf: (mark) => open.rangeOf(mark),
       });
       const stop = open.follow(() => { held.changed(); });
       leave = () => {
@@ -238,7 +239,12 @@ function Page({ session, place, title, document, acts, exo }: { readonly session
       return end.how === "answered" && end.answer.ok ? end.answer.revision : null;
     });
   });
-  const marks = useExoMarks((edit) => act.current(uuidv7(), [edit as unknown as SentEdit], live.revision) ?? Promise.resolve());
+  const marks = useExoMarks((edit) => {
+    const id = uuidv7();
+    const saved = act.current(id, [edit as unknown as SentEdit], live.revision);
+    if (saved) page?.acted({ id, saved, refs: edit.do === "undo" ? edit.refs : [edit.ref] });
+    return saved ?? Promise.resolve();
+  });
   const notRead = useLatest((what: NotRead) => { setSaid(t(what)); });
   const ask = useLatest(async (since: number) => {
     try {
