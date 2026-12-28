@@ -47,6 +47,13 @@ export async function commenter(server: TestServer, session: SessionId, who: Per
 }
 
 const TEXTS = `[...document.querySelectorAll(".thread .msg, .thread .res")].map((one) => one.textContent)`;
+/** Each line: its ref and words, "*" with the edge of a mark, and what is said under it; and what stands between the lines. */
+const LINES = `[...document.querySelectorAll(".sheet .b, .sheet .went, .sheet .batch")].map((one) => {
+  const saying = (of) => [...of.childNodes].filter((part) => part.nodeName !== "BUTTON").map((part) => part.textContent).join(" ");
+  if (!one.matches(".b")) return "- " + saying(one);
+  const did = one.querySelector(".exo-did");
+  return one.dataset.id + (one.matches(".add") ? "*" : "") + " " + one.querySelector(".txt").textContent + (did.checkVisibility() ? " / " + saying(did) : "");
+})`;
 const js = JSON.stringify;
 /** The surface of `session` on the screen of `who`. */
 export async function screenOf(server: TestServer, who: Person, session: SessionId, viewport: Viewport = DESKTOP) {
@@ -99,10 +106,12 @@ export async function screenOf(server: TestServer, who: Person, session: Session
     await browser.call("Input.dispatchKeyEvent", { type: "keyUp", key, code: key, windowsVirtualKeyCode: code, modifiers });
   };
   /** Presses the middle of what `find` finds, as a mouse does, out from under the bar at the top or the foot. */
-  const mouse = async (find: string) => {
+  const mouse = async (find: string, clicks: readonly number[] = [1]) => {
     await wait(find);
     const at = await browser.evaluate<{ x: number; y: number }>(`(() => { const one = ${find}; const middle = () => { const q = one.getBoundingClientRect(); return { x: q.left + q.width / 2, y: q.top + q.height / 2 }; }; one.scrollIntoView({ block: "nearest" }); const { x, y } = middle(); if (!one.contains(document.elementFromPoint(x, y))) one.scrollIntoView({ block: "center" }); return middle(); })()`);
-    for (const type of ["mouseMoved", "mousePressed", "mouseReleased"]) await browser.call("Input.dispatchMouseEvent", { type, ...at, button: type === "mouseMoved" ? "none" : "left", clickCount: type === "mouseMoved" ? 0 : 1 });
+    await browser.call("Input.dispatchMouseEvent", { type: "mouseMoved", ...at, button: "none", clickCount: 0 });
+    for (const clickCount of clicks)
+      for (const type of ["mousePressed", "mouseReleased"]) await browser.call("Input.dispatchMouseEvent", { type, ...at, button: "left", clickCount });
   };
   const BOX = `document.querySelector(".thread textarea")`;
   return {
@@ -116,8 +125,19 @@ export async function screenOf(server: TestServer, who: Person, session: Session
       await mouse(line);
       await wait(`document.activeElement === ${line}`);
     },
-    /** Presses the button that the block `ref` is; its drawing may be in shadow roots. */
-    pressBlock: (ref: string) => mouse(`(() => { const all = (node) => [...(node?.shadowRoot?.children ?? []), ...(node?.children ?? [])].flatMap((one) => [one, ...all(one)]); return all(document.querySelector('.b[data-id="${ref}"]')).find((one) => one.matches("button") && !one.closest(".marks")); })()`),
+    /** Presses the button that the block `ref` is; its drawing may be in shadow roots. `clicks`: which one each click is of a quick row, as the browser counts them in one place. */
+    pressBlock: (ref: string, clicks?: readonly number[]) => mouse(`(() => { const all = (node) => [...(node?.shadowRoot?.children ?? []), ...(node?.children ?? [])].flatMap((one) => [one, ...all(one)]); return all(document.querySelector('.b[data-id="${ref}"] .viz')).find((one) => one.matches("button")); })()`, clicks),
+    /** Holds Enter down until it has repeated twice. */
+    holdEnter: async () => {
+      const key = { key: "Enter", code: "Enter", windowsVirtualKeyCode: 13 };
+      for (const autoRepeat of [false, true, true]) await browser.call("Input.dispatchKeyEvent", { type: "keyDown", ...key, text: "\r", autoRepeat });
+      await browser.call("Input.dispatchKeyEvent", { type: "keyUp", ...key });
+    },
+    /** Comments on the line the cursor is in: while its words are on their way the button may still have the name of before. */
+    commentHere: () => mouse(`document.activeElement?.closest(".b")?.querySelector(".marks .cm")`),
+    /** Keeps back all that the page sends, as a connection that hangs does, until `release` or a reload. */
+    hold: () => browser.evaluate(`(() => { const { send } = WebSocket.prototype; const kept = []; WebSocket.prototype.send = function (data) { kept.push([this, data]); }; window.release = () => { WebSocket.prototype.send = send; for (const [socket, data] of kept) send.call(socket, data); }; })()`),
+    release: () => browser.evaluate("window.release()"),
     /** From now on the server's answer to a press or a pause stays on its way, until `letAnswers`. What the page follows live still comes. */
     holdAnswers: () => browser.evaluate("void (window.held = [])"),
     /** Waits for an answer to be held. */
@@ -130,6 +150,7 @@ export async function screenOf(server: TestServer, who: Person, session: Session
     type: async (words: string) => { await browser.call("Input.insertText", { text: words }); },
     enter: () => press("Enter", 13, 0, "\r"),
     shiftEnter: () => press("Enter", 13, 8, "\r"),
+    end: () => press("End", 35),
     escape: () => press("Escape", 27),
     /** The box: its hint, its words, and whether the cursor is in it. null: no comments are open. */
     box: () => browser.evaluate<{ hint: string; words: string; focused: boolean } | null>(`(() => { const one = ${BOX}; return one ? { hint: one.placeholder, words: one.value, focused: document.activeElement === one } : null; })()`),
@@ -139,6 +160,8 @@ export async function screenOf(server: TestServer, who: Person, session: Session
     shows: async (...wanted: string[]) => {
       await wait(`${js(wanted)}.join("|") === ${TEXTS}.join("|")`);
     },
+    /** Waits until the surface shows these lines, with the marks of what Exo did last (LINES). */
+    lines: (...wanted: string[]) => wait(`JSON.stringify(${LINES}) === ${js(js(wanted))}`),
     /** Marks at the end of a block's line: what is drawn there, but for the button that comments. */
     marks: (ref: string) => browser.evaluate<string>(`[...document.querySelectorAll('.b[data-id="${ref}"] .tail button')].map((one) => [...one.childNodes].map((node) => node.textContent).join(" new ")).join(", ")`),
     marked: async (ref: string, wanted: string) => { await wait(`[...document.querySelectorAll('.b[data-id="${ref}"] .tail button')].map((one) => [...one.childNodes].map((node) => node.textContent).join(" new ")).join(", ") === ${js(wanted)}`); },

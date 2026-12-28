@@ -10,6 +10,8 @@ import { leanServer } from "./lean-server.ts";
 export const PACKAGE = "roam-plugin-exosurface";
 
 interface Start {
+  /** The folder of plugins, where it is not this package's own. */
+  readonly folder?: string;
   /** An existing data folder to go on with; a new one when left out. */
   readonly dataDir?: string;
   /** Facets of a test's own, by file name: the file each re-exports, from this package's root. They take the plugin's place. */
@@ -38,6 +40,6 @@ export async function pluginsWith(facets: NonNullable<Start["facets"]>): Promise
 }
 
 /** A server with this plugin. `restart` on it starts the next. */
-export async function startServer({ dataDir, facets }: Start = {}): Promise<TestServer> {
-  return leanServer({ plugins: [facets === undefined ? PLUGIN_FOLDER : await pluginsWith(facets)], ...(dataDir === undefined ? {} : { dataDir }) });
+export async function startServer({ folder = PLUGIN_FOLDER, dataDir, facets }: Start = {}): Promise<TestServer> {
+  return leanServer({ plugins: [facets === undefined ? folder : await pluginsWith(facets)], ...(dataDir === undefined ? {} : { dataDir }) });
 }

@@ -20,7 +20,7 @@ import {
 } from "@earendil-works/pi-roam/v1";
 import { AgentKind } from "@earendil-works/pi-roam/v1/sessions";
 import { builtInPlugin, kindServer, pluginFacet } from "@earendil-works/pi-roam/v1/testing";
-import { Dispatch, DispatchesV1, DispatchesV2, dispatchesOf } from "../dispatch.ts";
+import { Dispatch, DispatchesV1, DispatchesV2, DispatchesV3, dispatchesOf } from "../dispatch.ts";
 import type { CauseId } from "../editor/exo-on-surface.ts";
 
 const probe = plugin("exosurface.dispatch-probe");
@@ -94,12 +94,24 @@ void it("deletes every row of one session in the caller's save, however often it
 
 /** What version 2 added, as an act that ended has it. */
 const ended = { begun: true, changed: true, endedAt: epochNow(), end: "done", listed: true } as const;
-/** The same store as it was in version 2, before an act's row had the person's bare words. */
+/** What version 3 added: the person's bare words. */
+const worded = { ...ended, said: "Go" } as const;
+/** The same store as it was in version 2, before an act's row had the person's bare words, and in version 3, before it had what it asks again. */
 const beforeWords = defineFacet((host) => {
   host.serve(Store, (_params, self) => {
     const rows = self.table(DispatchesV2);
     return {
       keep: (act, ctx) => self.tx((tx) => { tx.put(rows, { ...old(act, 1), ...ended }); return Promise.resolve(true); }, ctx),
+      kept: () => Promise.resolve(null),
+      forget: () => Promise.resolve(null),
+    };
+  });
+});
+const beforeRepeats = defineFacet((host) => {
+  host.serve(Store, (_params, self) => {
+    const rows = self.table(DispatchesV3);
+    return {
+      keep: (act, ctx) => self.tx((tx) => { tx.put(rows, { ...old(act, 1), ...worded }); return Promise.resolve(true); }, ctx),
       kept: () => Promise.resolve(null),
       forget: () => Promise.resolve(null),
     };
@@ -129,14 +141,14 @@ const before = defineFacet((host) => {
   });
 });
 
-void it("opens a store of version 2 with every row whole", async () => {
+for (const [version, was, more] of [[2, beforeWords, ended], [3, beforeRepeats, worded]] as const) void it(`opens a store of version ${String(version)} with every row whole`, async () => {
   const beside = await Promise.all(["sessions", "commands", "files", "harness", "providers"].map((name) => pluginFacet(builtInPlugin(name), "server", context)));
-  const server = await kindServer({ name: probe.name, root: import.meta.dirname, server: beforeWords }, AgentKind, context, beside);
+  const server = await kindServer({ name: probe.name, root: import.meta.dirname, server: was }, AgentKind, context, beside);
   try {
     const act = { session: "old" as SessionId, cause: "one" as CauseId };
     await server.host.root(async (ctx) => (await ctx.get(Store, {})).keep(act, ctx), context);
     await server.world.reload(probe.name, context, facet);
-    assert.deepEqual(await server.host.root(async (ctx) => (await ctx.get(Store, {})).kept(act, ctx), context), { ...old(act, 1), ...ended });
+    assert.deepEqual(await server.host.root(async (ctx) => (await ctx.get(Store, {})).kept(act, ctx), context), { ...old(act, 1), ...more });
   } finally {
     await server.close();
   }

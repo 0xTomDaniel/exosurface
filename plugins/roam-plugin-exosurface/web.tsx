@@ -1,7 +1,7 @@
 // The plugin on the page: Exo's app (home/), and the view of a session's surface.
 import { defineFacet, sessionOf, Translations } from "@earendil-works/pi-roam/v1";
 import { SessionWorkspace } from "@earendil-works/pi-roam/v1/sessions";
-import { thingPage, type WorkspaceViewProps, workspaceView } from "@earendil-works/pi-roam/v1/web";
+import { thingPage, useWorkspace, type WorkspaceViewProps, workspaceView } from "@earendil-works/pi-roam/v1/web";
 import { SurfaceView } from "./contract.ts";
 import { SurfaceTextsKind } from "./document-contract.ts";
 import { contributeHome } from "./home/web.tsx";
@@ -23,6 +23,9 @@ export default defineFacet((_host, self) => {
   self.contribute(Translations, pageTexts);
 });
 
+const INFO = ["info"] as const;
+
 function SurfaceScreenOf({ workspace }: WorkspaceViewProps) {
-  return <SurfaceScreen session={sessionOf(workspace)} />;
+  const held = useWorkspace(workspace, INFO);
+  return <SurfaceScreen session={sessionOf(workspace)} name={held.kind === "ready" ? held.held.data.info.name : ""} />;
 }

@@ -4,11 +4,17 @@ import type { TextAnchor } from "@earendil-works/pi-roam/v1";
 import { Ahead, EarlyLine, secondPart, type Step } from "./ahead.ts";
 import type { BlockBody, Ref } from "./blocks.ts";
 import type { CommentPlaces } from "./comment-places.ts";
+import type { ExoMarks } from "./exo-marks-drawing.ts";
 import type { Change, Lines } from "./finished-changes.ts";
 import { saidOf } from "./looking.ts";
 import { steady } from "./steady.ts";
 import { type Live, type News, SurfaceCopy } from "./surface-copy.ts";
 import { type DrawingOptions, openDrawing, type SurfaceDrawing } from "./surface-drawing.tsx";
+import type { MenuPage } from "./block-menu.ts";
+import { allButKept, inGroup, isKept, keepSeveral, openKeptLook } from "./keeping.ts";
+import { openSeveral } from "./keeping-several.ts";
+import { openHandles } from "./moving-handles.ts";
+import { toldOf } from "./moving-items.ts";
 import type { SurfaceBlock } from "./surface-page.ts";
 import { editOf, fieldAt, lineAt, type SharedText, typeIn, type Typing, writeField } from "./typed.ts";
 import { followControls, type NotRead, type ValueEdit, valueEdits } from "./values.ts";
@@ -36,8 +42,8 @@ interface OpenText extends SharedText {
 }
 export interface LivePageOptions {
   readonly box: HTMLElement;
-  /** The person pressed the button. */
-  readonly pressed: (button: Ref) => void;
+  /** The person pressed the button; ends with the server's answer. */
+  readonly pressed: (button: Ref) => Promise<void>;
   readonly diagram: NonNullable<DrawingOptions["diagram"]>;
   /** The blocks near the screen, and the one the person is in. */
   readonly wanted: (blocks: readonly Wanted[]) => void;
@@ -51,6 +57,7 @@ export interface LivePageOptions {
   /** Whether the last question failed: the page may not show all there is. */
   readonly behind: (is: boolean) => void;
   readonly comments: CommentPlaces;
+  readonly marks: ExoMarks;
   /**
    * Sends the edits of one act under an id of its own, made on revision `seen`, once the letters before it are saved. Answers the revision it is saved
    * in, null when it is refused, which the host tells the person, and undefined when this page will not hear. Undefined at
@@ -67,12 +74,26 @@ export interface LivePageOptions {
   readonly neverIn: (ref: Ref, why: "gone" | "refused") => void;
   /** A ref never used. */
   readonly newRef: () => Ref;
+  /** Arrow up in the first line's first row: puts the cursor before that letter of what stands above the lines; false: it takes none. */
+  readonly above: (at: number) => boolean;
 }
 /** The cursor stands before letter `at` of this text. */
 export interface CursorPlace {
   readonly ref: Ref;
   readonly slot: string;
   readonly at: number;
+}
+/** An act that is on its way. `saved`: the revision that has it, null when it is refused, undefined when this page will not hear. */
+interface Acted {
+  readonly id: string;
+  readonly saved: Promise<number | null | undefined>;
+}
+/** What `clear` took away. */
+export interface Cleared {
+  /** Whether it is saved; the person was told why not. */
+  readonly saved: Promise<boolean>;
+  /** Puts all of it back where it was, as one act, once it was `saved`. Whether that is. */
+  back(): Promise<boolean>;
 }
 export interface LivePage {
   /** The surface as the page holds it now. */
@@ -85,10 +106,14 @@ export interface LivePage {
   opened(ref: Ref, slot: string, text: OpenText): { changed(): void; closed(): void };
   /** One of them cannot be opened. */
   refused(ref: Ref, slot: string): void;
+  /** Removes all that is not kept, as one act of the person's. Null: there is nothing to remove, or nothing can be sent now. */
+  clear(): Cleared | null;
   /** The page has the surface under a new id: what it did under the last is that one's, and comes back as saved. */
   renewed(): void;
   /** Where the person's cursor is; undefined when it is in no text of the document. */
   cursor(): CursorPlace | undefined;
+  /** Puts the cursor before letter `at` of the first line that takes it; false: none does. */
+  toFirst(at: number): boolean;
   /** Puts the cursor there once that text can be typed in, unless `until` is over or the person is elsewhere by then. */
   putBack(place: CursorPlace, until: number): void;
   close(): void;
@@ -100,16 +125,24 @@ const FIRST_WAIT_MS = 500;
 const LONGEST_WAIT_MS = 30_000;
 /** Where a press is not for a line: a control, a drawing or the comments. */
 const NO_LINE = "button, a, input, textarea, select, label, [role=button], .viz, .marks, .thread";
+/** Whether a person types there, in a shadow root too. */
+const isField = (one: Element | null): boolean =>
+  one?.shadowRoot?.activeElement ? isField(one.shadowRoot.activeElement) : one instanceof HTMLElement && (one.isContentEditable || one.matches("input, textarea, select, iframe"));
 const keyOf = (ref: Ref, slot: string) => `${ref} ${slot}`;
 /** Before which letter of the line the selection starts. */
-const startIn = (line: HTMLElement, { startContainer, startOffset }: Range) => {
+export const startIn = (line: HTMLElement, { startContainer, startOffset }: Range) => {
   const before = document.createRange();
   before.setStart(line, 0);
   before.setEnd(startContainer, startOffset);
   return before.toString().length;
 };
+/** Whether the selection is in the first or the last row of the line. */
+export const isInEdgeRow = (line: HTMLElement, range: Range, edge: "first" | "last") => {
+  const [row, all] = [range.getClientRects()[0], line.getBoundingClientRect()];
+  return !row || (edge === "first" ? row.top - all.top : all.bottom - row.bottom) < row.height * 0.8;
+};
 
-export function openLivePage({ box, pressed, diagram, wanted, changed, ask, behind, act, notRead, typedEarly, movedIn, neverIn, newRef, comments }: LivePageOptions): LivePage {
+export function openLivePage({ box, pressed, diagram, wanted, changed, ask, behind, act, notRead, typedEarly, movedIn, neverIn, newRef, above, comments, marks }: LivePageOptions): LivePage {
   const copy = new SurfaceCopy();
   const texts = new Map<string, OpenText>();
   const typings = new Map<string, Typing>();
@@ -130,6 +163,8 @@ export function openLivePage({ box, pressed, diagram, wanted, changed, ask, behi
   let shown: readonly SurfaceBlock[] = [];
   /** The page holds the surface, an empty one too. */
   let known = false;
+  /** It was not drawn to be typed on yet. */
+  let isOpening = true;
   let live: Live | undefined;
   let mayType = false;
   let asking = false;
@@ -153,14 +188,14 @@ export function openLivePage({ box, pressed, diagram, wanted, changed, ask, behi
     order: () => shown.map(({ ref }) => ref),
   };
   /** Does what the person did to these blocks, and tells it as a change of theirs. */
-  const byPerson = <T>(refs: readonly Ref[], does: () => T, typing = false): T => {
+  const byPerson = <T>(refs: readonly Ref[], does: () => T, how: Pick<Change, "typing" | "moved" | "cleared"> = {}): T => {
     const [before, order] = [new Map(refs.map((ref) => [ref, lines.said(ref)])), lines.order()];
     const result = does();
-    changed({ refs, before: { said: (ref) => before.get(ref) ?? null, order: () => order }, after: lines, typing });
+    changed({ refs, before: { said: (ref) => before.get(ref) ?? null, order: () => order }, after: lines, ...how });
     return result;
   };
   const refsOf = (edits: readonly (Edit | ValueEdit)[]) =>
-    edits.flatMap((edit) => (edit.do === "insert" ? [edit.block.ref] : edit.do === "split" ? [edit.ref, edit.made] : edit.do === "join" ? [edit.ref, edit.into] : [edit.ref]));
+    edits.flatMap((edit) => (edit.do === "undo" ? [] : edit.do === "insert" ? [edit.block.ref] : edit.do === "split" ? [edit.ref, edit.made] : edit.do === "join" ? [edit.ref, edit.into] : [edit.ref]));
   const drawField = (ref: Ref) => {
     const field = fields.get(ref);
     if (!field) return;
@@ -198,7 +233,7 @@ export function openLivePage({ box, pressed, diagram, wanted, changed, ask, behi
     else drawField(ref);
     const own: SharedText = {
       now: () => text.now(),
-      edit: (from, to, typed) => { byPerson([ref], () => { text.edit(from, to, typed); }, true); },
+      edit: (from, to, typed) => { byPerson([ref], () => { text.edit(from, to, typed); }, { typing: true }); },
     };
     typings.set(key, typeIn(place, own, () => { redraw(ref, slot); }, copy.block(ref)?.value["long"] === true));
   };
@@ -218,16 +253,22 @@ export function openLivePage({ box, pressed, diagram, wanted, changed, ask, behi
       if (slot !== "value") drawing.reworded(ref, slot);
       drawField(ref);
     });
+    marks.reworded(ref);
   };
+  const keptLook = openKeptLook(() => shown);
   const drawing: SurfaceDrawing = openDrawing({
     box,
     words,
     pressed,
     diagram,
     picked: (choice, option) => { set(choice, option); },
+    moved: (slider, to) => { set(slider, to); },
     framed: (ref, frame) => {
       sight.observe(frame);
+      keptLook.framed(ref, frame);
       comments.framed(ref, frame);
+      if (drawing.frames.get(ref) === frame) handles.framed(ref, frame);
+      marks.framed(ref, frame);
       if (frame.p) followControls(frame.p, { set: (said) => { set(ref, said); }, redraw: () => { show(); }, done: () => { putCaret(ref, Infinity); } });
     },
     hint: "Write, or press / for blocks",
@@ -332,7 +373,7 @@ export function openLivePage({ box, pressed, diagram, wanted, changed, ask, behi
     return lines;
   };
   /** Shows the edits of one act at once and sends them; undefined: they cannot be sent now. `made`: the line that they insert. */
-  const did = (edits: readonly (Edit | ValueEdit)[], made?: EarlyLine): true | undefined => {
+  const did = (edits: readonly (Edit | ValueEdit)[], made?: EarlyLine): Acted | undefined => {
     const sent: SentEdit[] = [];
     for (const edit of edits) {
       const text = edit.do === "split" ? texts.get(keyOf(edit.ref, "")) : undefined;
@@ -372,10 +413,10 @@ export function openLivePage({ box, pressed, diagram, wanted, changed, ask, behi
       }
       show();
     });
-    return true;
+    return { id, saved: answer };
   };
   /** Gives a block the value the person set, one act; what cannot be done shows the block's value again. */
-  const set = (ref: Ref, said: boolean | string) => {
+  const set = (ref: Ref, said: boolean | string | number) => {
     const block = shown.find((one) => one.ref === ref);
     if (block === undefined || closed()) return;
     const edits = valueEdits(block, said);
@@ -396,9 +437,29 @@ export function openLivePage({ box, pressed, diagram, wanted, changed, ask, behi
     getSelection()?.collapse(line.firstChild ?? line, Math.min(at, line.textContent.length));
     line.scrollIntoView({ block: "nearest" });
   };
+  const menuPage: MenuPage = {
+    selectMore: (ref) => { several.start(ref); },
+    words, newRef, blocks: () => shown,
+    act: (edits, caret) => {
+      const { refs, moved } = toldOf(shown, edits);
+      const isDone = byPerson(refs, () => {
+        const sent = did(edits);
+        show();
+        return sent;
+      }, { moved });
+      if (isDone && caret !== undefined) putCaret(caret, 0);
+    },
+  };
+  const several = openSeveral({ box, frames: drawing.frames, blocks: () => shown, mayChange: () => mayType, offered: (chosen) => keepSeveral(chosen, menuPage), signal: life.signal });
+  const handles = openHandles({ box, scroller, frames: drawing.frames, mayChange: () => mayType, signal: life.signal, ...menuPage });
   /** Does what the rules (writing.ts) say of a key, a pick or a paste; false: nothing. */
   const press = (what: Act, selection: Selection): boolean => {
     const blocks = draft === undefined ? shown : [...shown, draftBlock(draft)];
+    // Here, not by the document: were it kept no more by then, the words would go.
+    if (what.do === "backspace" && isKept(blocks, selection.ref)) {
+      notRead("keptStays");
+      return true;
+    }
     const done = write({ blocks, words }, selection, what, newRef);
     if (done === null) return false;
     const isDone = byPerson(refsOf(done.edits), () => {
@@ -413,7 +474,7 @@ export function openLivePage({ box, pressed, diagram, wanted, changed, ask, behi
         const siblings = blocks.filter(({ parent }) => parent === block.parent);
         const before = siblings[siblings.indexOf(block) + 1]?.ref ?? null;
         const all = line.now();
-        if (!did([{ do: "insert", block: { ...secondPart(block), ref: first.made }, words: { "": all.slice(first.at) }, parent: block.parent, before }])) return false;
+        if (!did(inGroup(block, [{ do: "insert", block: { ...secondPart(block), ref: first.made }, words: { "": all.slice(first.at) }, parent: block.parent, before }]))) return false;
         line.edit(first.at, all.length, "");
         redraw(first.ref, "");
       } else if (first?.do === "text" && early.has(first.ref)) {
@@ -451,13 +512,15 @@ export function openLivePage({ box, pressed, diagram, wanted, changed, ask, behi
   const goOn = (event: KeyboardEvent, { line, ref }: { readonly line: HTMLElement; readonly ref: Ref }, range: Range) => {
     if (event.shiftKey || event.ctrlKey || event.metaKey) return;
     const up = event.key === "ArrowUp";
-    const [row, all] = [range.getClientRects()[0], line.getBoundingClientRect()];
-    if (row && (up ? row.top - all.top : all.bottom - row.bottom) >= row.height * 0.8) return;
+    if (!isInEdgeRow(line, range, up ? "first" : "last")) return;
     const order = [...shown.map((block) => block.ref), ...(draft === undefined ? [] : [draft])].filter((one) => one === ref || takesCursor(one));
     const next = order[order.indexOf(ref) + (up ? -1 : 1)];
-    if (next === undefined) return;
-    event.preventDefault();
     const at = startIn(line, range);
+    if (next === undefined) {
+      if (up && above(at)) event.preventDefault();
+      return;
+    }
+    event.preventDefault();
     typeEarly(next);
     putCaret(next, at);
   };
@@ -558,7 +621,9 @@ export function openLivePage({ box, pressed, diagram, wanted, changed, ask, behi
     if (!(event.target instanceof Node) || !mayType || !known) return;
     const last = box.lastElementChild;
     const below = event.target.contains(box) && !(last && event.clientY < last.getBoundingClientRect().bottom);
-    if (!below && !(shown.length === 0 && (event.target.contains(box) || box.contains(event.target)))) {
+    // The title too (title.tsx), but where it is a field itself.
+    const isTitle = event.target instanceof HTMLElement && event.target.closest(".surface-name") !== null && !event.target.isContentEditable;
+    if (!below && !(shown.length === 0 && (event.target.contains(box) || box.contains(event.target) || isTitle))) {
       pressBeside(event);
       return;
     }
@@ -587,7 +652,9 @@ export function openLivePage({ box, pressed, diagram, wanted, changed, ask, behi
     for (const key of typings.keys()) if (!there.has(key.slice(0, key.indexOf(" ")))) part(key);
     // Removed before its text was open. When it comes back it is a line like any other.
     for (const [ref, { saved }] of early) if (saved !== undefined && saved <= copy.revision && !copy.block(ref)) giveUp(ref, "gone");
-    draws(() => { drawing.show(now, comments.beside(now)); });
+    draws(() => { drawing.show(now, [...marks.beside(now, words), ...comments.beside(now), ...handles.beside()]); });
+    keptLook.drawn();
+    several.drawn();
     for (const ref of early.keys()) {
       join(ref, "");
       const frame = drawing.frames.get(ref);
@@ -609,10 +676,13 @@ export function openLivePage({ box, pressed, diagram, wanted, changed, ask, behi
     }
     allow();
     tellWanted();
-    // On a surface with nothing on it the cursor is there, unless the person is elsewhere.
-    if (draft !== undefined && draft !== before && document.activeElement?.contains(box) !== false) putCaret(draft, 0);
+    // On a surface with nothing on it the cursor is there, unless the person is elsewhere. What opened it, as a row of a sidebar, is not.
+    const isElsewhere = isOpening ? isField(document.activeElement) : document.activeElement?.contains(box) === false;
+    if (draft !== undefined && draft !== before && !isElsewhere) putCaret(draft, 0);
+    if (known && mayType) isOpening = false; // Comments and marks have it drawn before it is known.
   };
   comments.drawnBy(() => { show(); });
+  marks.drawnBy(() => { show(); });
   const catchUp = async () => {
     if (asking) return;
     clearTimeout(nextQuestion);
@@ -640,7 +710,8 @@ export function openLivePage({ box, pressed, diagram, wanted, changed, ask, behi
         behind(false);
         copy.take(news, since === 0 ? undefined : since);
         known = true;
-        steady(box, scroller, show);
+        const empty = draft === undefined ? undefined : drawing.frames.get(draft);
+        steady(box, scroller, show, empty?.p?.t.textContent === "" ? empty : undefined);
       }
     } finally {
       asking = false;
@@ -694,6 +765,25 @@ export function openLivePage({ box, pressed, diagram, wanted, changed, ask, behi
       redraw(ref, slot);
       allow();
     },
+    clear() {
+      const { refs, edits } = allButKept(shown);
+      if (!mayType || edits.length === 0) return null;
+      const said = new Map(refs.map((ref) => [ref, lines.said(ref)]));
+      const done = byPerson(refs, () => {
+        const sent = did(edits);
+        show();
+        return sent;
+      }, { cleared: true });
+      return done === undefined ? null : {
+        saved: done.saved.then((revision) => typeof revision === "number"),
+        back: async () => {
+          if (typeof (await did([{ do: "undo", operation: done.id }])?.saved) !== "number") return false;
+          // The page may not hold them yet: they are what they were.
+          changed({ refs, before: { said: () => null, order: lines.order }, after: { said: (ref) => said.get(ref) ?? null }, cleared: true });
+          return true;
+        },
+      };
+    },
     renewed() {
       shut.clear();
       ahead.clear();
@@ -709,6 +799,13 @@ export function openLivePage({ box, pressed, diagram, wanted, changed, ask, behi
       if (on instanceof HTMLTextAreaElement) return on === fields.get(ref) ? { ref, slot: "value", at: on.selectionStart } : undefined;
       const selected = getSelection();
       return on instanceof HTMLElement && on.matches(".txt") && selected?.rangeCount ? { ref, slot: "", at: startIn(on, selected.getRangeAt(0)) } : undefined;
+    },
+    toFirst(at) {
+      const first = [...shown.map(({ ref }) => ref), ...(draft === undefined ? [] : [draft])].find(takesCursor);
+      if (!mayType || first === undefined) return false;
+      typeEarly(first);
+      putCaret(first, at);
+      return true;
     },
     putBack(place, until) {
       back = { ...place, until };

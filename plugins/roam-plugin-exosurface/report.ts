@@ -11,7 +11,7 @@ import { StoreObject } from "./surface-store.ts";
 export const SAYS: Readonly<Record<Failed, string>> = {
   noAccess: "Exo did not get this: you no longer have the right to change this surface. Ask someone who manages it for that right, then try again.",
   notStarted: "Exo did not get this: Pi Roam did not take it. Try again.",
-  broke: "Exo stopped before it was done with this, because something went wrong. What it had changed is still on the surface. Try again.",
+  broke: "Exo stopped before it finished. What it already changed is still here. Try again.",
   undelivered: "Exo answered, but its answer is not on the surface.",
 };
 

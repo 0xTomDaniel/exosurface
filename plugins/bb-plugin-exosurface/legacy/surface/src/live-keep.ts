@@ -30,9 +30,9 @@ export function exoMayChange(block: Pick<Block, 'type' | 'keep'> | undefined, fi
   return block.keep.what === 'words' && new Map(Object.entries(open)).get(field.startsWith('cell:') ? 'fields' : field) === true;
 }
 
-/** Whether Keep lets Exo change the words in the text `slot`: only those typed in an input, which are its value. */
+/** Whether Keep lets Exo change the words in the text `slot`: those typed in an input, which are its value, and those of an open line. */
 export function exoMayWrite({type, keep}: Pick<Block, 'type' | 'keep'>, slot: string): boolean {
-  return keep === null || (keep.what === 'words' && type === 'input' && slot === 'value');
+  return keep === null || (keep.open !== undefined && slot === '') || (keep.what === 'words' && type === 'input' && slot === 'value');
 }
 
 /** What is still open in a block whose words are kept; null when that is nothing. */
@@ -52,7 +52,9 @@ function openIn({type, value}: Pick<Block, 'type' | 'value'>): string | null {
 /** What Exo is told of a kept block that it tried to change: what is protected, and what it may still do. */
 export function keptFromExo(block: Pick<Block, 'ref' | 'type' | 'value' | 'keep'>): string {
   const open = openIn(block), its = block.keep?.by.kind === 'exo' ? ' Exo kept it, so you may also stop keeping it.' : '';
+  const group = block.keep?.group === undefined ? '' : ' in a group';
+  if (block.keep?.open) return `The block ${block.ref} is an open line in a kept group: you may change its words${open === null ? '' : ` and ${open}`}, and comment on it. Only a person may do more with it, or move it or remove it.${its}`;
   return block.keep?.what === 'value'
-    ? `The block ${block.ref} is kept with its value: only a person may change anything in it, move it or remove it. You may still comment on it.${its}`
-    : `The block ${block.ref} is kept: only a person may change its words, move it or remove it, or change what it holds. You may still ${open === null ? '' : `change ${open}, and `}comment on it.${its}`;
+    ? `The block ${block.ref} is kept${group} with its value: only a person may change anything in it, move it or remove it. You may still comment on it.${its}`
+    : `The block ${block.ref} is kept${group}: only a person may change its words, move it or remove it, or change what it holds. You may still ${open === null ? '' : `change ${open}, and `}comment on it.${its}`;
 }
