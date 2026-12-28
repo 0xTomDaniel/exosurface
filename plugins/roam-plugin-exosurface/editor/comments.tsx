@@ -12,6 +12,8 @@ interface ThreadView {
   readonly unread: number;
   /** null: the person has written nothing in it. */
   readonly receipt: Receipt | null;
+  /** What Exo answered all the same, when that is not on the surface: it stands under the receipt. */
+  readonly inWords?: ReactNode;
   /** What Exo did for the thread, by the message it stands under. */
   readonly did?: ReadonlyMap<Message["id"], ReactNode>;
 }
@@ -144,7 +146,7 @@ function ReplyBox({
 }
 
 function OpenThread({
-  view: { thread, newAfter, receipt, did },
+  view: { thread, newAfter, receipt, inWords, did },
   person,
   agent,
   onReopen,
@@ -181,6 +183,7 @@ function OpenThread({
             )}
           </p>
         ),
+        message === newest && !thread.resolved && inWords,
       ])}
       {thread.resolved && (
         <div className="side">

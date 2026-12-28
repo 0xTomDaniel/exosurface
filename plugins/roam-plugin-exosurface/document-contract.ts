@@ -144,13 +144,14 @@ const Edit = union([
   obj({ do: lit("split"), ref: str(), at: nullable(TextAnchor), made: str() }),
   /** Puts the words of `ref` at the end of `into`; `ref` goes. */
   obj({ do: lit("join"), ref: str(), into: str() }),
-  obj({ do: lit("priority"), ref: str(), priority: nullable(oneOf("high", "medium", "low")) }),
+  /** `seen`: the revision a person began to choose it on, as for a value. */
+  obj({ do: lit("priority"), ref: str(), priority: nullable(oneOf("high", "medium", "low")), seen: opt(int({ min: 0 })) }),
   /** `with`: the blocks beside it that are kept as one group with it. Null on any block of a group ends all of it. */
   obj({ do: lit("keep"), ref: str(), keep: nullable(oneOf("words", "value")), with: opt(arr(str(), { min: 1 })) }),
 ]);
-/** A time, an amount with its unit, or the words in the place of one: a `FieldValue` (editor/blocks.ts) but a state. */
-const Said = union([obj({ time: str() }), obj({ number: num(), unit: str(), as: opt(str()) }), obj({ words: str() })]);
-/** Exo's value beside a person's, which stands. `field`: "value", or a cell of a step or a row, `cell:<field>`. `at`: the revision it was ruled on. */
+/** A time, an amount with its unit, or the words in the place of one: a `FieldValue` (editor/blocks.ts) but a state. Or a line's priority, null for none. */
+const Said = union([obj({ priority: nullable(oneOf("high", "medium", "low")) }), obj({ time: str() }), obj({ number: num(), unit: str(), as: opt(str()) }), obj({ words: str() })]);
+/** Exo's value beside a person's, which stands. `field`: "value", a cell of a step or a row, `cell:<field>`, or "priority". `at`: the revision it was ruled on. */
 export const Suggested = obj({ ref: str(), field: str(), value: Said, at: int({ min: 0 }) });
 const Refusal = obj({
   ok: lit(false),

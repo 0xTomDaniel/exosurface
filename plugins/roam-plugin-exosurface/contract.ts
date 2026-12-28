@@ -25,7 +25,9 @@ import { surfacesPlugin } from "./plugin.ts";
 export const SurfaceView = surfacesPlugin.view("surface");
 
 /** A person's act as the session's transcript keeps it: `cause` is its dispatch row's. */
-export const ActEntry = surfacesPlugin.entry<{ cause: CauseId }>("act");
+export const ActEntry = surfacesPlugin.entry<Static<typeof ActData>>("act");
+/** What it keeps. Pi Roam has no version and no step for it, and older turns are read back by it: it stays as it is, and what is new gets an entry of its own. */
+export const ActData = obj({ cause: str<CauseId>() });
 
 /** A failed act that its person asks again. `changes`: what they had finished before it, as Exo read it; "" with none. */
 export const Repeated = obj({ cause: str<CauseId>(), changes: str() });

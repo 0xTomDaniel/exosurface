@@ -23,8 +23,9 @@ export async function writing(pictures: string): Promise<void> {
       if (kinds) assert.deepEqual(now.map((one) => one.slice(0, one.indexOf(" "))), kinds, what);
       console.log(`${what}: ${now.join(", ")}`);
     };
-    // Bob's page takes its time: by now Exo's circle may have opened its input by itself and have the cursor.
-    await surface.click(`document.querySelector(".sheet .txt")`);
+    // Nobody typed for a moment on a new surface: Exo's input opens by itself. Closed, it gives the cursor back to the line.
+    await surface.wait(`document.activeElement?.matches('textarea[aria-label="Ask Exo"]')`);
+    await surface.press("Escape");
     await surface.wait(`document.activeElement?.matches(".sheet .txt")`);
     await surface.typeEach("Pack bags and shoes");
     await check("letters on a blank surface", ["Pack bags and shoes"]);

@@ -1,4 +1,5 @@
 // What is on disk for a surface, read from the server's own store file beside it.
+import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { z } from "zod";
@@ -267,6 +268,29 @@ export function savedByAnother(dataDir: string, form: keyof typeof FORMS): () =>
         again.close();
       }
     };
+  } finally {
+    database.close();
+  }
+}
+
+/** A task's row as Pi Roam keeps it; a status that is not here is an error. */
+const Tasks = z.array(z.object({
+  id: z.number().int(), kind: z.string(), version: z.number().int(), input: z.string(),
+  status: z.enum(["pending", "running", "waiting", "sleeping", "completing", "terminal"]),
+  outcome: z.enum(["completed", "failed", "aborted", "orphaned", "faulted"]).nullable(),
+}).strict().refine(({ status, outcome }) => status !== "terminal" || outcome !== null, "over without an outcome"));
+/** The tasks of this plugin's that the session's own store holds, oldest first: each with the version and the input it is saved in now, and how it ended, null while it is under way. None before its worker made it. */
+export function storedTasks(dataDir: string, surface: string): readonly { readonly id: number; readonly name: string; readonly version: number; readonly input: unknown; readonly end: string | null }[] {
+  const file = join(dataDir, "workers", surface, "store.sqlite");
+  if (!existsSync(file)) return [];
+  // The worker is at work on it, and holds it for a moment as it makes it.
+  const database = new DatabaseSync(file, { readOnly: true, timeout: 10_000 });
+  try {
+    // Pi Roam puts a prefix of its own before the name.
+    const [table] = Named.parse(database.prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name LIKE '%tasks'").all());
+    if (table === undefined) return [];
+    const rows = database.prepare(`SELECT id, kind, status, json_extract(record, '$.version') AS version, json_extract(record, '$.input') AS input, json_extract(record, '$.state.outcome.status') AS outcome FROM ${quoted(table.name)} WHERE kind LIKE ? ORDER BY id`).all(`${PREFIX}%`);
+    return Tasks.parse(rows).map(({ id, kind, status, version, input, outcome }) => ({ id, name: short(kind), version, input: JSON.parse(input) as unknown, end: status === "terminal" ? outcome : null }));
   } finally {
     database.close();
   }

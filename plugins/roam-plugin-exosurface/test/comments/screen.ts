@@ -2,7 +2,7 @@
 // comments. Exo is there with a scripted model.
 import assert from "node:assert/strict";
 import { BACKGROUND_CONTEXT as context, type SessionId } from "@earendil-works/pi-roam/v1";
-import { DESKTOP, targetPath, type TestServer, thingsStore, type Viewport } from "@earendil-works/pi-roam/v1/testing";
+import { type Browser, DESKTOP, targetPath, type TestServer, thingsStore, type Viewport } from "@earendil-works/pi-roam/v1/testing";
 import { SurfaceActs, SurfaceView } from "../../contract.ts";
 import { dataIn, startSession, TOOLS } from "../../demo/estimate.ts";
 import { scriptedModel, wordsOf } from "../../demo/scripted-model.ts";
@@ -21,7 +21,7 @@ export async function commentedServer() {
   });
   const server = await startServer();
   return {
-    server,
+    server, model,
     /** A session of `who`, its Exo there. */
     session: (who: Person) => startSession(server, who, model),
     /** `last`: the server that runs now, after a restart. */
@@ -56,15 +56,15 @@ const LINES = `[...document.querySelectorAll(".sheet .b, .sheet .went, .sheet .b
   return one.dataset.id + (one.matches(".add") ? "*" : "") + " " + one.querySelector(".txt").textContent + (did.checkVisibility() ? " / " + saying(did) : "");
 })`;
 const js = JSON.stringify;
-/** The surface of `session` on the screen of `who`. */
-export async function screenOf(server: TestServer, who: Person, session: SessionId, viewport: Viewport = DESKTOP) {
+/** The surface of `session` on the screen of `who`. `prepare`: what is done to their browser before it opens the surface. */
+export async function screenOf(server: TestServer, who: Person, session: SessionId, viewport: Viewport = DESKTOP, prepare?: (browser: Browser) => Promise<void>) {
   const { name } = who;
   const origin = `http://127.0.0.1:${String(server.port)}`;
   const { pi } = await thingsStore(server.host, context);
   const address = origin + targetPath([pi, session], { kind: "workspace", workspace: session }, { kind: "view", view: SurfaceView });
   const browser = await signedIn(server, who);
   // While `losesAnswers` is set nothing the server sends reaches the page. While `held` is a list, the answers to presses and pauses wait there.
-  await browser.call("Page.addScriptToEvaluateOnNewDocument", { source: `{
+  const connection = `{
     // A frame of Pi Roam's connection: a byte that names its kind, then for a call (3) and for its answer (8) the call's number.
     const bytes = (data) => new Uint8Array(data.buffer ?? data, data.byteOffset ?? 0, data.byteLength);
     const numberOf = (data, kind) => { const all = bytes(data); return all[0] === kind ? all.slice(1, all.findIndex((one, at) => at > 0 && one < 128) + 1).join() : undefined; };
@@ -83,7 +83,7 @@ export async function screenOf(server: TestServer, who: Person, session: Session
         super.send(data);
       }
     };
-  }` });
+  }`;
   /** Waits, but no longer than a person would. */
   const wait = async (what: string) => {
     const over = AbortSignal.timeout(20_000);
@@ -94,7 +94,9 @@ export async function screenOf(server: TestServer, who: Person, session: Session
     await wait(`document.querySelector(".sheet .b .marks button")`);
   };
   try {
+    await browser.call("Page.addScriptToEvaluateOnNewDocument", { source: connection });
     await browser.size(viewport);
+    await prepare?.(browser);
     await open();
   } catch (error) {
     console.error(browser.errors);
@@ -125,24 +127,22 @@ export async function screenOf(server: TestServer, who: Person, session: Session
     browser, wait,
     /** Presses the button of that name. */
     click: (label: string) => mouse(button(label)),
-    /** Presses a line once it can be typed in, and is in it. `over`: the line under the mouse when the button comes up, as the comment that opens under it has pushed the page. */
-    clickLine: async (ref: string, over?: string) => {
-      const lineOf = (one: string) => `document.querySelector('.b[data-id="${one}"] .txt')`;
-      const line = lineOf(ref);
+    /** Presses a line once it can be typed in, and is in it. `up`: what happens before the button comes up, and where it does. */
+    clickLine: async (ref: string, up?: () => Promise<{ x: number; y: number }>) => {
+      const line = `document.querySelector('.b[data-id="${ref}"] .txt')`;
       await wait(`${line}?.contentEditable === "plaintext-only"`);
-      await mouse(line, [1], over === undefined ? undefined : async () => {
-        await wait(`${BOX} && document.querySelector('.b[data-id="${over}"] .tail button')`);
-        return middleOf(lineOf(over));
-      });
+      await mouse(line, [1], up);
       await wait(`document.activeElement === ${line}`);
     },
-    /** Presses in the empty space behind a line's words, where the browser puts no cursor, and is in the line. The button comes up at the same place, once the comment that opens under the line `over` has pushed the page. */
-    clickBeside: async (ref: string, over: string) => {
+    /** The middle of a line's words. */
+    middleOfLine: (ref: string) => middleOf(`document.querySelector('.b[data-id="${ref}"] .txt')`),
+    /** Presses in the empty space behind a line's words, where the browser puts no cursor, and is in the line. The button comes up at the same place, after what happens `meanwhile`. */
+    clickBeside: async (ref: string, meanwhile: () => Promise<unknown>) => {
       const block = `document.querySelector('.b[data-id="${ref}"]')`;
       const at = { ...await browser.evaluate<{ x: number; y: number }>(`(({ right, top, bottom }) => ({ x: right - 2, y: (top + bottom) / 2 }))(${block}.getBoundingClientRect())`), button: "left", clickCount: 1 };
       assert.ok(await browser.evaluate(`document.elementFromPoint(${String(at.x)}, ${String(at.y)}) === ${block}`), "beside the words");
       await browser.call("Input.dispatchMouseEvent", { type: "mousePressed", ...at });
-      await wait(`${BOX} && document.querySelector('.b[data-id="${over}"] .tail button')`);
+      await meanwhile();
       await browser.call("Input.dispatchMouseEvent", { type: "mouseReleased", ...at });
       assert.equal(await browser.evaluate(`document.activeElement.closest(".b")?.dataset.id`), ref);
     },

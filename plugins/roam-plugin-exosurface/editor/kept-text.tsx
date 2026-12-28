@@ -8,6 +8,7 @@ import { BACKGROUND_CONTEXT, isChordError, PluginError, type SessionId, sleep } 
 import { type CollabText, messageOf, plugin as webPlugin, slotOf, useCollabText, useHeld, useHost, useMe } from "@earendil-works/pi-roam/v1/web";
 import { createContext, type ReactNode, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { SurfaceWords, Words } from "../document-contract.ts";
+import { LeftSlot } from "./cursor-back.ts";
 import { type Act, type Batch, type Id, Kept, Letters, type LettersState, nearOf, NOTHING, type Offered, sentActs, type Why } from "./letters.ts";
 import { messages } from "../messages.ts";
 
@@ -71,9 +72,9 @@ function OnePage({ session, page, older, children }: KeptLettersProps) {
   const [taken, setTaken] = useState<Letters>();
   useEffect(() => {
     if (!known || older === undefined || taken === letters) return;
-    letters.takeOver(older);
+    letters.takeOver(older, slotOf(host, LeftSlot, session).read()?.offer);
     setTaken(letters);
-  }, [known, older, letters, taken]);
+  }, [known, older, letters, taken, host, session]);
   const { left } = useSyncExternalStore(letters.follow, () => letters.state);
   const ready = taken === letters;
   const surface = useMemo(() => ({ session, page, letters, ready }), [session, page, letters, ready]);
@@ -87,7 +88,7 @@ function OnePage({ session, page, older, children }: KeptLettersProps) {
   );
 }
 
-type LettersCalls = Pick<Letters, "allSaved" | "dismiss" | "typedEarly" | "movedIn" | "neverIn" | "landed" | "notTaken">;
+type LettersCalls = Pick<Letters, "allSaved" | "dismiss" | "typedEarly" | "movedIn" | "neverIn" | "landed" | "notTaken" | "offerField" | "fieldIn">;
 /** What is not saved, what is offered for copying and why, and the page's calls (letters.ts), for whoever draws it. */
 export function useLetters(): LettersState & LettersCalls {
   const { letters } = useSurface();
@@ -98,6 +99,7 @@ export function useLetters(): LettersState & LettersCalls {
       typedEarly: (ref, until, steps) => { letters.typedEarly(ref, until, steps); }, movedIn: (ref, use) => { letters.movedIn(ref, use); },
       neverIn: (ref, why) => { letters.neverIn(ref, why); },
       landed: (act) => { letters.landed(act); }, notTaken: (act, words) => { letters.notTaken(act, words); },
+      offerField: (ref, words, before) => letters.offerField(ref, words, before), fieldIn: (field) => { letters.fieldIn(field); },
     }),
     [letters, unsaved, kept, offered, elsewhere],
   );

@@ -15,17 +15,17 @@ import { SurfaceRemoved, useExoMarks, useRound } from "./editor/exo-marks-live.t
 import { useExoCursor } from "./editor/exo-cursor-live.tsx";
 import { ExoBar, ExoCircle, isLooking } from "./editor/exo-status.tsx";
 import { KeptLetters, useKeptText, useLetters } from "./editor/kept-text.tsx";
-import { useCursorBack } from "./editor/cursor-back.ts";
+import { useCursorBack, useNoField } from "./editor/cursor-back.ts";
 import { useClearing } from "./editor/keeping-bar.tsx";
 import { type LivePage, openLivePage, scrollerOf, type SentEdit, type Wanted } from "./editor/live-page.ts";
 import { type PickCall, pickIn, sendPick } from "./editor/picking.ts";
 import { type Looking, openLooking } from "./editor/looking.ts";
-import type { NotRead } from "./editor/values.ts";
+import type { NotDone, NotRead } from "./editor/values.ts";
 import type { DiagramPlace } from "./editor/surface-drawing.tsx";
 import type { SurfaceEditorProps } from "./editor/surface-editor.ts";
 import { putInTitle, SurfaceTitle } from "./editor/title.tsx";
 import type { Suggested } from "./editor/suggestion.ts";
-import { Elsewhere, StatusLine, useClearLine, useReason } from "./editor/status-line.tsx";
+import { Elsewhere, StatusLine, useClearLine, useNote, useReason, type Wrong } from "./editor/status-line.tsx";
 import { messages } from "./messages.ts";
 import { type OperateCall, type Operation, operateCall, WrittenSince } from "./operate-call.ts";
 import { OwnPage, type OwnPlace } from "./own-page.tsx";
@@ -114,6 +114,7 @@ function Opened({ session, place, title }: { readonly session: SessionId; readon
   const document = useHeld(SurfaceDocument, { session }, ["live"]);
   const acts = useHeld(SurfaceActs, { session }, []);
   const report = useHeld(SurfaceReport, { session }, ["exo"]);
+  useNoField([document, acts, report].some(({ kind }) => kind === "unavailable"));
   for (const hold of [document, acts, report]) {
     if (hold.kind === "unavailable") return <NotAvailable />;
     if (hold.kind === "failed") return <ErrorLine text={hold.error} />;
@@ -190,6 +191,7 @@ function Page({ session, place, title, document, acts, exo }: { readonly session
   const { live } = document.data;
   const pressing = useAction(acts);
   const [said, setSaid] = useReason();
+  const [note, setNote] = useNote();
   /** The newest press was made before the page had the surface. No reason of `said`: beside a press that went it would ask for a second one. */
   const [unsent, setUnsent] = useState(false);
   /** Why the surface cannot be read. */
@@ -202,11 +204,14 @@ function Page({ session, place, title, document, acts, exo }: { readonly session
   const looking = useRef<Looking>(null);
   const [waits, setWaits] = useState(false);
   const [box, setBox] = useState<HTMLDivElement | null>(null);
+  const presence = useExoCursor(box, exo, scrollerOf);
+  const { held: exoCursor } = presence;
   const [page, setPage] = useState<LivePage>();
   const name = useRef<HTMLElement>(null);
   const [foot, setFoot] = useState<HTMLElement | null>(null);
+  const [news, setNews] = useState<HTMLElement | null>(null);
   useClearLine(foot);
-  useCursorBack(page, session);
+  useCursorBack(page, session, letters);
   const [wanted, setWanted] = useState<readonly Wanted[]>([]);
   const [diagrams, setDiagrams] = useState<ReadonlyMap<string, DiagramPlace>>(new Map());
   /** Of acts that did not reach Exo, before the page asks for looks. */
@@ -267,7 +272,8 @@ function Page({ session, place, title, document, acts, exo }: { readonly session
     if (saved) page?.acted({ id, saved, refs: edit.do === "undo" ? edit.refs : [edit.ref] });
     return saved ?? Promise.resolve();
   });
-  const notRead = useLatest((what: NotRead) => { setSaid(t(what)); });
+  const read = useLatest((at: string, wrong: NotRead | undefined) => { setNote(at, wrong && t(wrong)); });
+  const notDone = useLatest((what: NotDone) => { setSaid(t(what)); });
   const ask = useLatest(async (since: number) => {
     try {
       const told = await (since === 0 ? document.plain.read(BACKGROUND_CONTEXT) : document.plain.changes({ since }, BACKGROUND_CONTEXT));
@@ -289,8 +295,10 @@ function Page({ session, place, title, document, acts, exo }: { readonly session
       opened = openLivePage({ box, pressed: (ref) => press.current(ref), wanted: setWanted, changed: (change) => { looking.current?.changed(change); }, ask: (since) => ask.current(since), me: () => person.current, act: (id, edits, seen) => act.current(id, edits, seen), newRef: uuidv7, comments, marks,
         above: (at) => putInTitle(name.current, at),
         behind: setBehind,
+        inked: (ref) => { exoCursor.current?.ink(ref); },
         letGo: async (one) => { await letGo.current(one); },
-        notRead: (what) => { notRead.current(what); },
+        read: (at, wrong) => { read.current(at, wrong); },
+        notDone: (what) => { notDone.current(what); },
         typedEarly: (ref, until, steps) => { letters.current?.typedEarly(ref, until, steps); },
         movedIn: (ref, use) => { if (letters.current) letters.current.movedIn(ref, use); else use(); },
         neverIn: (ref, why) => { letters.current?.neverIn(ref, why); },
@@ -309,7 +317,7 @@ function Page({ session, place, title, document, acts, exo }: { readonly session
       looking.current = null;
       opened?.close();
     };
-  }, [box, press, look, ask, act, letGo, notRead, comments, marks]);
+  }, [box, press, look, ask, act, letGo, read, notDone, comments, marks, exoCursor]);
   useEffect(() => {
     queueMicrotask(() => { page?.renewed(); });
   }, [page, place.page]);
@@ -336,7 +344,6 @@ function Page({ session, place, title, document, acts, exo }: { readonly session
   }, [page, live]);
   const mayType = place.open === true && live.mayEdit === true;
   useRound(marks, document.plain.round, live.other, mayType, String(exo.working));
-  const presence = useExoCursor(box, exo, scrollerOf);
   const clearing = useClearing(mayType ? page : undefined);
   useEffect(() => {
     queueMicrotask(() => { page?.allow(mayType); });
@@ -348,14 +355,15 @@ function Page({ session, place, title, document, acts, exo }: { readonly session
     void telling.current.overlap(async () => { setSaid([...(await delivery.allSettled()).values()].map(whyNot).find((why) => why !== undefined)); });
   }, [delivery, telling]);
   // A refused act is in its own answer alone, a failed one in the report alone, for as long as that lists it.
-  const wrong = [
+  const wrong: readonly Wrong[] = [
     live.problem ?? unread, pressing.error ?? (unsent ? t("notSent") : said),
     ...(me?.kind === "person" ? failuresOf(exo, me.person, (ref) => page?.lines.said(ref) !== null) : []),
     waiting.some(({ kept }) => !kept) ? t("notKept") : undefined,
-  ].filter((why) => why !== undefined);
+  ].flatMap((one) => (typeof one === "string" ? [{ why: one }] : one ?? []));
   return (
     <div className="exo-editor">
-      <ExoBar {...status} waiting={waits} t={t} onPause={mayType ? pause : undefined}>
+      <ExoBar {...status} waiting={waits} note={note} t={t} onPause={mayType ? pause : undefined}>
+        <span ref={setNews} className="news" />
         {presence.find}
         <SurfaceRemoved marks={marks} session={session} newest={live.other} mayEdit={mayType} removed={document.plain.removed} responses={document.plain.responses} />
         {clearing.button}
@@ -363,7 +371,7 @@ function Page({ session, place, title, document, acts, exo }: { readonly session
       <SurfaceTitle {...title} field={name} said={setSaid} toLines={(at) => page?.toFirst(at) ?? false} />
       <div ref={setBox} className="sheet" />
       {presence.cursor}
-      <SurfaceComments opener={opener} session={session} place={place} places={comments} causes={exo.causes} post={acts.plain.comment} did={{ marks, responses: document.plain.responses, newest: live.other, mayEdit: mayType }} takeAlong={() => looking.current?.takeAlong() ?? []} notTold={notTold}
+      <SurfaceComments opener={opener} news={news} session={session} place={place} places={comments} causes={exo.causes} undelivered={exo.undelivered} post={acts.plain.comment} did={{ marks, responses: document.plain.responses, newest: live.other, mayEdit: mayType }} takeAlong={() => looking.current?.takeAlong() ?? []} notTold={notTold}
         saved={async () => {
           await delivery?.allSettled();
           await letters.current?.allSaved();
@@ -401,6 +409,10 @@ function whyNot(end: Settled): string | undefined {
   return (end.answer as { readonly say?: string }).say;
 }
 
-/** Why the failed acts of `person` came to nothing, the newest first. A look that failed is the status line's to say, and one with a thread its receipt's, while the block it is on `isThere`. */
-const failuresOf = ({ causes }: Report, person: string, isThere: (ref: Ref) => boolean): readonly string[] =>
-  causes.flatMap(({ author, kind, ref, thread, state }) => (kind !== "edit" && !(thread !== undefined && ref !== null && isThere(ref)) && author.kind === "person" && author.person === person && typeof state !== "string" ? [state.say] : [])).reverse();
+/** Why the failed acts of `person` came to nothing, the newest first. A look that failed is the bar's to say, but Exo's words that answer one can be read here alone; and an act with a thread is its receipt's, while the block it is on `isThere`. */
+const failuresOf = ({ causes, undelivered }: Report, person: string, isThere: (ref: Ref) => boolean): readonly Wrong[] =>
+  causes.flatMap(({ cause, author, kind, ref, thread, state }) => {
+    if (typeof state === "string" || author.kind !== "person" || author.person !== person || (thread !== undefined && ref !== null && isThere(ref))) return [];
+    const words = undelivered.find((one) => one.cause === cause)?.text;
+    return kind === "edit" && words === undefined ? [] : [{ why: state.say, cause, words }];
+  }).reverse();

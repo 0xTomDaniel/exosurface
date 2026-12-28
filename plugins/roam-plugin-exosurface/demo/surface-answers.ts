@@ -17,11 +17,12 @@ const TO_60 = `{ const { revision } = await tools.${TOOLS}__read({ ref: "taxi" }
 const DATA = /<(surface-[a-z]+)>.*?<\/\1>/gs;
 /**
  * A trip in a new session of Ann's, and Exo on it. "change ..." has it make the taxi 60 and reply, "ask ..." only reply; while
- * `breaks` its model refuses, "after its change" once it has changed the taxi.
+ * `breaks` its model refuses, "after its change" once it has changed the taxi; while there is something it `says`, it ends in those words alone.
  */
 export async function answeredTrip() {
-  const does: { breaks: boolean | "after its change" } = { breaks: false };
+  const does: { breaks: boolean | "after its change"; says?: string | undefined } = { breaks: false };
   const model = await scriptedModel(({ messages }): Answer => {
+    if (does.says !== undefined) return { say: does.says };
     const asked = messages.slice(messages.findLastIndex(({ role }) => role !== "user") + 1).map(wordsOf);
     const acts = asked.flatMap((words) => {
       const thread = (dataIn(words, "surface-act") as { thread?: string } | null)?.thread;
@@ -42,8 +43,9 @@ export async function answeredTrip() {
   assert.ok((await exo.act(insert("taxi", plain, { "": "Taxi 80" }), insert("bags", plain, { "": "Pack bags" }), ...lines)).ok);
   return {
     server, model, session, ann, bob, does,
-    close: async () => {
-      try { await server.close(context); } finally { await model.close(); }
+    /** `last`: the server that runs now, after a restart. */
+    close: async (last = server) => {
+      try { await last.close(context); } finally { await model.close(); }
     },
   };
 }

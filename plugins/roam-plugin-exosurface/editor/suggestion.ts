@@ -1,14 +1,15 @@
-// Exo's value beside a person's, where both changed the same time or amount: "Exo: 09:30" under the line, or under the value in a
+// Exo's value beside a person's, where both changed the same time or amount, or a line's priority: "Exo: 09:30" under the line, or under the value in a
 // table's cell, to use or to let go. Which ones stand is the document's to say; this draws those the page hands it, in the frames.
-import type { FieldValue, Ref } from "./blocks.ts";
+import type { MenuBlock } from "./block-menu.ts";
+import type { Ref } from "./blocks.ts";
 import type { SurfaceDrawing } from "./surface-drawing.tsx";
-import { shown, type SurfaceBlock } from "./surface-page.ts";
+import { type Suggestible, suggestibleSaid } from "./surface-page.ts";
 
-/** Exo's `value` for a block: `field` is "value", or a cell of a step or a row, `cell:<field>`. */
+/** Exo's `value` for a block: `field` is "value", a cell of a step or a row, `cell:<field>`, or "priority". */
 export interface Suggested {
   readonly ref: Ref;
   readonly field: string;
-  readonly value: Exclude<FieldValue, { readonly state: unknown }>;
+  readonly value: Suggestible;
 }
 interface Shows {
   /** What the block is called. */
@@ -18,8 +19,9 @@ interface Shows {
 }
 type Frame = NonNullable<ReturnType<SurfaceDrawing["frames"]["get"]>>;
 
-/** The time or amount of a block under that name; undefined while it has none. */
-export function valueIn(block: SurfaceBlock, field: string): Suggested["value"] | undefined {
+/** The time, amount or priority of a block under that name; undefined while it has no time or amount. */
+export function valueIn(block: MenuBlock, field: string): Suggestible | undefined {
+  if (field === "priority") return { priority: block.priority ?? null };
   if (block.type === "item") {
     const cell = block.value.fields[field.slice("cell:".length)];
     return cell === undefined || "state" in cell ? undefined : cell;
@@ -33,7 +35,7 @@ export function valueIn(block: SurfaceBlock, field: string): Suggested["value"] 
 
 /** What it stands under: a table's cell keeps it to its own column, any other block has it under the whole line. */
 function above({ p, row }: Frame, field: string): Element | undefined {
-  const cell = row?.values.get(field.slice("cell:".length));
+  const cell = field.startsWith("cell:") ? row?.values.get(field.slice("cell:".length)) : undefined;
   if (cell?.parentElement?.matches("td, .b") === true) return cell;
   return p?.ln.closest(".exo-tl-body") ?? p?.ln;
 }
@@ -58,7 +60,7 @@ export function openSuggestions({ frames, use, letGo }: { readonly frames: Surfa
   };
   const make = ({ ref, field, value }: Suggested, { name, open }: Shows) => {
     const one = { ref, field, value };
-    const said = shown(value);
+    const said = suggestibleSaid(value);
     const buttons = [
       button("use", "Use", `Use ${said} for ${name}`, () => { use(one); }),
       button("x", "", `Let ${said} for ${name} go`, (own) => {
@@ -69,9 +71,10 @@ export function openSuggestions({ frames, use, letGo }: { readonly frames: Surfa
     return element("div", "sug", element("b", "", `Exo: ${said}`), ...(open ? [element("span", "acts", ...buttons)] : []));
   };
   return {
-    /** Shows these and no others, one a value. */
+    /** Shows these and no others, one a value; those of one line under each other, in their order. */
     draw(all: readonly (Suggested & Shows)[]): void {
       const now = new Set<string>();
+      const lowest = new Map<Element, Element>();
       for (const one of all) {
         const frame = frames.get(one.ref);
         const under = frame && above(frame, one.field);
@@ -82,7 +85,9 @@ export function openSuggestions({ frames, use, letGo }: { readonly frames: Surfa
         const last = drawn.get(key);
         const element = last?.says === says ? last.element : make(one, one);
         if (element !== last?.element) last?.element.remove();
-        if (under.nextSibling !== element) under.after(element);
+        const before = lowest.get(under) ?? under;
+        if (before.nextSibling !== element) before.after(element);
+        lowest.set(under, element);
         drawn.set(key, { element, says });
       }
       for (const [key, { element: gone }] of drawn)

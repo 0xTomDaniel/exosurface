@@ -4,6 +4,8 @@
 .went{display:flex;gap:8px;align-items:center;flex-wrap:wrap;font-size:13px;color:var(--dim);padding:3px 4px;border-top:1px dashed var(--line);cursor:auto}
 .went span,.exo-did span{min-width:0;overflow-wrap:anywhere}
 .went b,.batch b,.exo-did b{color:var(--pi);font-weight:600}
+/* What Exo did to a line that is someone's own now. */
+.exo-did.past b{color:inherit}
 .batch{display:flex;gap:8px;align-items:center;font-size:13px;color:var(--dim);padding:8px 4px 2px;cursor:auto}
 .batch button{flex:none}
 .exo-did{display:flex;gap:6px;align-items:center;flex-wrap:wrap;font-size:13px;font-weight:400;line-height:1.4;color:var(--dim);padding:2px 0 4px}

@@ -22,6 +22,8 @@ void it("roam-page-turns#acceptance-working, shared-page#acceptance-cursor-reads
   await bob.browser.evaluate(`document.querySelector('.b[data-id="castle"]').scrollIntoView({ block: "center" })`);
   await cursorIs(bob, "l2: Exo is reading", true);
   assert.ok(await bob.browser.evaluate(`[...document.querySelectorAll("button")].find((one) => one.textContent === "Find Exo").getBoundingClientRect().top >= 0`), "Find Exo is in sight far down the surface");
+  // Pi Roam's page begins where its header ends.
+  assert.equal(await bob.browser.evaluate(`((bar) => bar.getBoundingClientRect().top - bar.closest("main").getBoundingClientRect().top)(document.querySelector(".exo-bar"))`), 0, "no line shows between Pi Roam's header and the bar");
   await bob.click("Find Exo");
   await cursorIs(bob, "l2: Exo is reading", false);
   assert.ok(await isInView(bob.browser));
@@ -31,7 +33,8 @@ void it("roam-page-turns#acceptance-working, shared-page#acceptance-cursor-reads
   for (const one of [ann, bob]) await cursorIs(one, "sunday: Exo is reading", true);
   goOn("writes");
   for (const one of [ann, bob]) await cursorIs(one, "note: Exo", true);
-  assert.equal(await bob.top("l3"), top, "his line stands still");
+  // A page scrolls by whole pixels.
+  assert.ok(Math.abs((await bob.top("l3")) - top) < 1, "his line stands still");
   await bob.click("Find Exo");
   await cursorIs(bob, "note: Exo", false);
   assert.ok(await isInView(bob.browser));
