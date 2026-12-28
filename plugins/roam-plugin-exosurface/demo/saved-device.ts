@@ -165,6 +165,8 @@ async function leaveDevice(own: Own): Promise<string> {
     await hers.click("Comments on Dinner at eight, 1 new");
     await hers.click("Resolve this thread");
     await eventually(() => "the thread to be resolved", () => JSON.stringify(threads.resolved.value).includes("t-two"));
+    // Bob may see it before the answer is at Ann's page: gone by then, the page would leave an act that the server has.
+    await keeps("no act any more", (device) => actsIn(device).length === 0);
     // The next page takes over what this one kept, and notes that.
     await hers.reload();
     await hers.wait(`${OFFERED}.length > 0 && ${mayType("lunch")}`);
