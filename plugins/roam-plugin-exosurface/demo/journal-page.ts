@@ -67,15 +67,20 @@ export async function openLarge() {
   const { browser } = page;
   const { server, origin, as } = page.page;
   const { pi } = await thingsStore(server.host, context);
+  /** The client that reads the surface shown now. */
+  let reader: Awaited<ReturnType<typeof clientOf>> | undefined;
+  const letGo = () => { reader?.release(); reader = undefined; };
   /**
    * Makes a surface, has `write` fill it while the browser shows none, and gives a person's hands on it, for as long as no
    * other is made or opened. `restarts`: the one that Pi Roam may be restarted under; there is one, and none is made after that.
    */
   const surface = async <T>(write: (server: Server, session: SessionId) => Promise<T>, restarts = false) => {
     await browser.open("about:blank");
+    letGo();
     const session = restarts ? page.session : await newSurface(server, as);
     const written = await write(server, session);
     const client = restarts ? undefined : await clientOf(server, exoOf(session), session);
+    reader = client;
     const read = async () => (await (client ?? page.exo).read()).blocks;
     const address = origin + targetPath([pi, session], { kind: "workspace", workspace: session }, { kind: "view", view: SurfaceView });
     return {
@@ -143,7 +148,7 @@ export async function openLarge() {
       },
     };
   };
-  return { page, surface, close: page.close };
+  return { page, surface, close: async () => { letGo(); await page.close(); } };
 }
 
 const typedOn = (entries: readonly Entry[], ref: string, more: string) => entries.map((entry) => (entry.ref === ref ? { ...entry, words: entry.words + more } : entry));
@@ -195,12 +200,17 @@ export async function largePaste(large: Large, say: (line: string) => void): Pro
   await journal.goBelow();
   await large.page.paste(text);
   const saved = await journal.saved(entries.length + pasted.length);
+  // Before the page is opened anew, which would clear it, and after.
+  const asksNothing = async (when: string) => {
+    const told = await large.page.browser.evaluate<string>(`[...document.querySelectorAll(".exo-editor :is(.status, [role=alert], dialog)")].map((one) => one.textContent).join("|")`);
+    assert.equal(told, "", `the page asks for nothing ${when}`);
+  };
+  await asksNothing("after the paste");
   say(`${String(entries.reduce((sum, { words }) => sum + words.length, 0))} letters in ${String(entries.length)} blocks; ${String(text.length)} more pasted at once as ${String(pasted.length)} lines`);
   const now = [...entries, ...pasted.map((words, n) => ({ ref: saved[entries.length + n]?.ref ?? "", type: "text", value: { as: "plain" }, words }))];
   await journal.open(now.length);
   await journal.isWhole(now);
-  const told = await large.page.browser.evaluate<string>(`[...document.querySelectorAll(".exo-editor :is(.status, [role=alert], dialog)")].map((one) => one.textContent).join("|")`);
-  assert.equal(told, "", "the page asks for nothing");
+  await asksNothing("opened again");
 }
 
 interface Measured {

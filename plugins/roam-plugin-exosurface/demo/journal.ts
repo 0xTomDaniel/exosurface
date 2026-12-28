@@ -55,6 +55,7 @@ async function undo(large: Large): Promise<void> {
   await timed("and undoes that", () => ann.act({ do: "undo", operation: "gone" }));
   await section.open(whole.length);
   await section.isWhole(whole);
+  for (const client of [exo, ann]) client.release();
   say("ok: every line is back in its place with its words, after each of the two");
 }
 
