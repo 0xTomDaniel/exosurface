@@ -77,6 +77,21 @@ for (const frames of [30, 60, 240])
     assert.equal(await seen("tram"), tram);
   });
 
+for (const frames of [60, 240])
+  void it(`a later change by Exo to a line that is still coming does not put off its first words, at ${String(frames)} frames a second`, { skip }, async () => {
+    const long = "The tram climbs the hill. ".repeat(70).slice(0, 1800);
+    await told({ first, tram: long });
+    await pass(1000, frames);
+    const { length } = await seen("tram");
+    assert.ok(length > 1000 && length < 1400, `${String(length)} letters after a second`);
+    await told({ first, tram: `${long}!` });
+    assert.equal((await seen("tram")).length, length, "none is taken back or shown at once");
+    await pass(500 + 1000 / frames, frames);
+    assert.ok((await seen("tram")).startsWith(long), "the first words are all there 1.5 seconds after they came");
+    await pass(1500, frames);
+    assert.equal(await seen("tram"), `${long}!`);
+  });
+
 void it("what comes meanwhile does not put off the words before it, and has its own second and a half", { skip }, async () => {
   await told({ first, tram });
   await pass(1000);

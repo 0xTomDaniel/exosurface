@@ -117,7 +117,8 @@ export function openPlaying({ lineOf, steadily, inked }: { readonly lineOf: (ref
         else if (before === undefined && was !== undefined) while (shows < was.length && was[shows] === words[shows]) shows++;
         if (shows >= words.length) continue;
         left.delete(ref);
-        list.push({ ref, line, shows, of: words.length, due: before !== undefined && was === words ? before.due : now + ALL_MS });
+        // What Exo changes in a line that is still played comes in the time of its first words, which it may not put off.
+        list.push({ ref, line, shows, of: words.length, due: before?.due ?? now + ALL_MS });
       }
       for (const one of left.values()) whole(one);
       // What came first is played first.
