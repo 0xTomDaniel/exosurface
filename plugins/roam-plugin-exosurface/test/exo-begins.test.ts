@@ -10,7 +10,7 @@ import { dataIn, TOOLS } from "../demo/estimate.ts";
 import { threadsFrom } from "../editor/live-threads.ts";
 import { threadsOn, unreadIn } from "../editor/threads.ts";
 import { SurfaceThreads } from "../surface-threads-contract.ts";
-import { exoTurns, type Part, READ, reads, type Step, withBlocks, writes } from "./exo-turns.ts";
+import { exoTurns, type Part, READ, reads, readsOne, type Step, withBlocks, writes } from "./exo-turns.ts";
 import { insert } from "./every-kind.ts";
 import { exoOf } from "./support.ts";
 import { heading, line } from "./write-back-surfaces.ts";
@@ -79,6 +79,17 @@ void it("Exo begins a comment on a line, and on one kept with its value: each is
   assert.deepEqual(read, { messages: [{ by: "Exo", text: "Closed on Mondays." }], others: [] });
   assert.deepEqual((await comments("museum", 3)).map(({ says }) => says), [["exo: Closed on Mondays.", "person: Tuesday then?", "exo: Yes."]]);
   assert.deepEqual(await endOf(surface, "a reply"), { state: "answered", undelivered: [] });
+});
+
+void it("rule: when Exo begins a comment by itself, its cursor goes to that line and writes there, and a comment that is refused leaves it where it was", async () => {
+  const { ask, session, person } = await turns.surface("Cleo", line("museum", "Museum"), line("tram", "Tram"));
+  const report = await (await turns.server.client(person, context)).get(SurfaceReport, { session }, context);
+  const isAt = (ref: string, doing: string) => until(report.exo, ({ at }) => at?.ref === ref && at.doing === doing, within(`Exo's cursor ${doing} at ${ref}`, context));
+  await ask("look around", begins("tram", "Line 28 is full by ten."));
+  await isAt("tram", "writing");
+  await ask("and there", readsOne("museum"), begins("nowhere", "Is it far?"));
+  await isAt("museum", "reading");
+  report.release();
 });
 
 void it("a comment of Exo's on a block that is gone is refused with what to do, and nothing is saved; the same call sent again adds nothing", async () => {

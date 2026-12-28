@@ -408,10 +408,11 @@ export function serveActs(host: ServerHost): Pick<Surfaces<unknown>, "forget"> {
         commentByExo: async ({ id, round, cause: first, causes, asked: { ref, text, answers } }, ctx) => {
           if (caller.kind !== "worker") throw forbidden("exosurface: only the session's Exo comments this way");
           const cause = actNamed(answers, await openOf(first, causes, ctx), causes);
-          const told = await surfaces.save({ session }, () => mayEdit.value, ctx, async (tx, { dispatches, threads, turns }, now) => {
+          const told = await surfaces.save({ session }, () => mayEdit.value, ctx, async (tx, { cursors, dispatches, threads, turns }, now) => {
             if (cause !== undefined) await dispatches.stillOn(tx, session, cause);
             const taken = await threads.take(tx, session, { do: "add", id, at: Date.now(), author: { kind: "exo", session }, block: ref, thread: id, message: id, text }, now);
             if (!taken.ok) throw invalid("args", taken.code === "gone" ? `The block ${ref} is not on the surface. Nothing was added: find where it belongs now with search or read, and comment there.` : taken.say);
+            cursors.put(tx, session, ref, "writing");
             if (cause !== undefined) await turns.commented(tx, session, round, cause, (cause) => dispatches.actOf(tx, session, cause));
           });
           if (!told.ok) throw invalid("args", told.say);
