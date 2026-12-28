@@ -15,7 +15,7 @@ let server: TestServer;
 let things: TestThings;
 let tom: PagePerson;
 before(async () => {
-  server = await startRoam();
+  server = await startRoam({ everything: true });
   things = await thingsStore(server.host, context);
   tom = await owner(server, context);
 });
