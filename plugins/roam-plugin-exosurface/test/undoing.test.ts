@@ -7,7 +7,7 @@ import { inNextRound, KEEP } from "./keeping-hands.ts";
 import { handleOn } from "./moving-hands.ts";
 import { oneServer } from "./one-server.ts";
 import { pageClock } from "./page-clock.ts";
-import { undoingOn } from "./undoing-hands.ts";
+import { META, undoingOn } from "./undoing-hands.ts";
 import { hold, line, same, saved, seen, skip, until } from "./writing-live.ts";
 
 const openSurface = await oneServer();
@@ -497,14 +497,14 @@ void it("words and a time in a step's cells go back and forward again, and anoth
   noErrors();
 });
 
-void it("alone, words, a line and words are taken back and done again all the way, to the letter", { skip }, async (t) => {
-  const { ann, both, undo, redo, noErrors } = await two(t, [line("one", "Now ")]);
+void it("alone, words, a line and words are taken back and done again all the way, to the letter, by Ctrl+Z and by a Mac's Cmd+Z", { skip }, async (t) => {
+  const { ann, both, noErrors } = await two(t, [line("one", "Now ")]);
   await ann.putCaret("one");
   await ann.typeEach("milk");
   await ann.press("Enter");
   await ann.typeEach("eggs");
   await both("written", ["Now milk", "eggs"]);
-  for (let round = 0; round < 2; round++) {
+  for (const { undo, redo } of [undoingOn(ann.browser), undoingOn(ann.browser, META)]) {
     for (let times = 0; times < 3; times++) await undo();
     await both("all back", ["Now "]);
     for (let times = 0; times < 3; times++) await redo();

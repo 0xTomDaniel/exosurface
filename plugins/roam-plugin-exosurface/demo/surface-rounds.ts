@@ -3,6 +3,7 @@
 import assert from "node:assert/strict";
 import { join } from "node:path";
 import { BACKGROUND_CONTEXT as context } from "@earendil-works/pi-roam/v1";
+import { SurfaceActs } from "../contract.ts";
 import { SurfaceDocument } from "../document-contract.ts";
 import { commentedServer, commenter, screenOf } from "../test/comments/screen.ts";
 import { insert, plain } from "../test/every-kind.ts";
@@ -31,6 +32,9 @@ export async function rounds(pictures: string): Promise<void> {
       const told = await operate({ id: `exo-${String(++acts)}`, seen: live.value.revision, round, cause: `cause-${String(round)}`, edits }, context);
       assert.ok(told.ok, told.ok ? "" : told.say);
     };
+    const tools = await (await server.client(exoOf(session), context)).get(SurfaceActs, { session }, context);
+    /** What comes with a change that Exo makes with a tool of its own. */
+    const by = (round: number) => ({ id: `exo-${String(++acts)}`, round });
     const hers = await screenOf(server, ann, session, WIDE);
     const his = await screenOf(server, bob, session, NARROW);
     try {
@@ -56,12 +60,23 @@ export async function rounds(pictures: string): Promise<void> {
       const [title = "", museum = "", lunch = "", shop = "", dinner = "", walk = ""] = were;
       await (await commenter(server, session, bob)).add("one", "shop", "Which shop?");
       await hers.marked("shop", "1 new 1");
-      await exo(1, { do: "text", ref: "museum", old: "9:00", new: "10:30" }, { do: "move", ref: "dinner", parent: null, before: "lunch" });
-      await exo(1, { do: "remove", ref: "shop" }, insert("tram", plain, { "": "Tram 28 to the castle" }));
-      const changed = `Museum at 10:30 [Exo changed this Was: ${museum}]`;
-      const [moved, gone, added] = [`${dinner} [Exo moved this]`, `(Exo removed ${shop})`, "Tram 28 to the castle [marked]"];
+      const [open, app, rain] = ["Opens at 10:30 on Saturdays", "The app sells them", "Rain until noon"];
+      const asRead = () => ({ revision: live.value.revision });
+      await tools.change({ ...by(1), asked: { ...asRead(), edits: [{ ref: "museum", old: "9:00", new: "10:30" }], why: open } }, context);
+      await exo(1, { do: "move", ref: "dinner", parent: null, before: "lunch" });
+      await tools.remove({ ...by(1), asked: { ...asRead(), refs: ["shop"], why: app } }, context);
+      await tools.insert({ ...by(1), asked: { ...asRead(), blocks: [{ ref: "tram", type: "text", value: { as: "plain" }, words: { "": "Tram 28 to the castle" } }], why: rain } }, context);
+      const changed = `Museum at 10:30 [Exo changed this ${open} Was: ${museum}]`;
+      const [moved, gone, added] = [`${dinner} [Exo moved this]`, `(Exo removed ${shop} · ${app})`, "Tram 28 to the castle [marked]"];
       await both("Exo's round adds, changes, moves and removes a line", title, "(Exo added 1, changed 1, moved 1 and removed 1 blocks)", changed, moved, lunch, gone, walk, added);
       await picture("marks");
+      for (const one of [hers, his]) {
+        await one.browser.evaluate(`document.querySelector('[data-id="tram"] > .hd').click()`);
+        await one.wait(`document.querySelector("[role=menu] > .dim")?.textContent === ${JSON.stringify(`Added by Exo: ${rain}`)}`);
+      }
+      console.log(`The menu of the line it added says: Added by Exo: ${rain}`);
+      await picture("reason");
+      for (const one of [hers, his]) await one.escape();
       await hers.click("Change back: Museum at 10:30");
       await both("Ann presses Change back", title, museum, "(Exo added 1, moved 1 and removed 1 blocks)", moved, lunch, gone, walk, added);
       await his.click(`Put back: ${shop}`);
