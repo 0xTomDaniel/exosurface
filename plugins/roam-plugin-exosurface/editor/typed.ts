@@ -21,8 +21,8 @@ export function editOf(was: string, now: string, caret = now.length): Edit {
   while (tail < was.length - head && tail < now.length - head && was.at(-1 - tail) === now.at(-1 - tail)) tail++;
   return { from: head, to: was.length - tail, words: now.slice(head, now.length - tail) };
 }
-/** Whether a place in a text is inside a word. */
-const isInWord = (text: string, at: number) => at > 0 && /[\p{L}\p{N}]{2}/u.test(text.slice(at - 1, at + 1));
+/** Whether a place in a text is inside a word, as "can’t" and "10:30" are one: a letter or digit on either side, and no space between. */
+export const isInWord = (text: string, at: number) => /[\p{L}\p{N}]\S*$/u.test(text.slice(0, at)) && /^\S*[\p{L}\p{N}]/u.test(text.slice(at));
 /** Where what stood before letter `left` of `was` goes back in `now`: never inside another's word, else as near as the words tell. */
 export function placeAgain(left: number, was: string, now: string): number {
   if (left === 0) return 0;

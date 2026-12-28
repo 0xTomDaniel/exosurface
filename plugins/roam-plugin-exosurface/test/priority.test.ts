@@ -15,6 +15,7 @@ import { oneServer, skip } from "./one-server.ts";
 import { pageClock } from "./page-clock.ts";
 import { PRIORITIES, priorityOn, SORT } from "./priority-hands.ts";
 import { clientOf, exoOf } from "./support.ts";
+import { undoingOn } from "./undoing-hands.ts";
 import { hold } from "./writing-live.ts";
 
 const openSurface = await oneServer();
@@ -242,6 +243,65 @@ void it("a priority chosen in the menu before the line's text is open stays, wha
     await surface.putCaret(made);
     await surface.typeEach("now");
     await madeAre(surface, ["Call !low now", "high"]);
+    assert.deepEqual(surface.errors(), []);
+  } finally {
+    await surface.close();
+  }
+});
+
+void it("Ctrl+Z takes a sort back as one and Shift+Ctrl+Z does it again; after a typed marker it gives the words and the tag back", { skip }, async () => {
+  const surface = await openSurface(TODOS);
+  try {
+    assert.ok((await surface.exo.act(tagged("a", "low"), tagged("b", "high"), tagged("d", "medium"))).ok);
+    const [hers, her, keys] = [handleOn(surface.browser), priorityOn(surface.browser), undoingOn(surface.browser)];
+    await her.says("d", "Medium");
+    await hers.press("c");
+    await hers.choose(SORT);
+    await hers.shows(["Beta", "Delta", "Gamma", "Alpha", "After the list"]);
+    await surface.saved((blocks) => { assert.deepEqual([...blocks.keys()], ["b", "d", "c", "a", "after"]); });
+    await keys.undo();
+    await hers.shows(["Alpha", "Beta", "Gamma", "Delta", "After the list"]);
+    await surface.saved((blocks) => { assert.deepEqual([...blocks.keys()], ["a", "b", "c", "d", "after"]); });
+    await keys.redo();
+    await hers.shows(["Beta", "Delta", "Gamma", "Alpha", "After the list"]);
+    await surface.saved((blocks) => { assert.deepEqual([...blocks.keys()], ["b", "d", "c", "a", "after"]); });
+
+    await surface.putCaret("a");
+    await surface.typeEach(" !high ");
+    await surface.says("a", "Alpha ");
+    await her.says("a", "High");
+    await keys.undo();
+    await surface.says("a", "Alpha !high ");
+    await her.says("a", "Low");
+    await keys.undo();
+    await surface.says("a", "Alpha");
+    await surface.saved((blocks) => { assert.deepEqual([blocks.get("a")?.words[""], blocks.get("a")?.priority], ["Alpha", "low"]); });
+    assert.deepEqual(surface.errors(), []);
+  } finally {
+    await surface.close();
+  }
+});
+
+void it("a marker that Ctrl+Z took back is no marker any more: the same letters that another writes there stay words", { skip }, async () => {
+  const surface = await openSurface(LINES);
+  try {
+    const bob = await surface.another("Bob");
+    const both = async (ref: string, words: string) => { for (const one of [surface, bob]) await one.says(ref, words); };
+    await surface.putCaret("one");
+    await surface.typeEach(" !high");
+    await both("one", "Pack bags !high");
+    await undoingOn(surface.browser).undo();
+    await both("one", "Pack bags");
+    await bob.putCaret("one");
+    await bob.typeEach(" !high");
+    await both("one", "Pack bags !high");
+    await surface.putCaret("two");
+    await surface.typeEach(".");
+    await both("two", "Book the train.");
+    await surface.saved((blocks) => {
+      assert.equal(blocks.get("two")?.words[""], "Book the train.");
+      assert.deepEqual([blocks.get("one")?.words[""], blocks.get("one")?.priority ?? null], ["Pack bags !high", null]);
+    });
     assert.deepEqual(surface.errors(), []);
   } finally {
     await surface.close();
