@@ -58,7 +58,7 @@ async function told(lines: Readonly<Record<string, string>>, person: readonly st
     const by = person.includes(ref) ? { kind: "person", person: "p", name: "Bob" } : { kind: "exo", session: "s" };
     return { ref, type: "text", value: { as: "plain" }, words: { "": words }, parent: null, slots: [""], priority: null, keep: null, author: by, changedBy: by, at: revision, changedBefore: null, moves: [], typed: revision, other: revision };
   });
-  await browser.evaluate(`window.now = ${JSON.stringify({ revision, order: Object.keys(lines), gone: [], blocks })}; page.follow(${JSON.stringify({ revision, other: revision, recent: [], since: 0, problem: null, mayEdit: false })});`);
+  await browser.evaluate(`window.now = ${JSON.stringify({ revision, order: Object.keys(lines), gone: [], blocks })}; page.follow(${JSON.stringify({ revision, other: revision, recent: [], since: 0, problem: null, mayEdit: false, suggestions: [] })});`);
   for (const [ref, words] of Object.entries(lines)) await browser.wait(`document.querySelector('.b[data-id="${ref}"] .txt')?.textContent === ${JSON.stringify(words)}`);
 }
 const pass = (ms: number, frames = 60) => browser.evaluate(`pass(${String(ms)}, ${String(1000 / frames)})`);

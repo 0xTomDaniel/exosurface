@@ -3,9 +3,12 @@ import assert from "node:assert/strict";
 import { after, it } from "node:test";
 import { setTimeout as pause } from "node:timers/promises";
 import { BACKGROUND_CONTEXT as context } from "@earendil-works/pi-roam/v1";
+import { SurfaceActs } from "../contract.ts";
 import { type handsOn, NARROW, openSurface } from "../demo/surface-page.ts";
 import { editable } from "./applied-again.ts";
+import { commenter } from "./comments/screen.ts";
 import { skip } from "./one-server.ts";
+import { exoOf, personAt } from "./support.ts";
 import { typedThroughBuilds } from "./typed-through-builds.ts";
 import { undoingOn } from "./undoing-hands.ts";
 import { drawn, line, same, saved, until } from "./writing-live.ts";
@@ -311,6 +314,29 @@ void it("they are offered once also when the person goes to another line and the
   await isOffered(cat, "abc");
   await areSaved(surface, [...before, "tram", " home"]);
   await dismissed(cat);
+  await asBefore(surface);
+});
+
+void it("letters typed while the page is away in a line with its comments open under it go into the line", { skip }, async () => {
+  assert.ok(surface);
+  const before = await below(surface);
+  assert.ok((await surface.exo.act(line("d1", "tram"), line("d2", "bus"))).ok);
+  await canTypeIn(surface, "d1");
+  const { server } = surface.page, { session } = surface;
+  await (await commenter(server, session, await personAt(server, "Dan"))).add("asked", "d1", "Exo, which one?");
+  await surface.putCaret("d1");
+  // Exo's answer opens by itself, and leaves her cursor in the line.
+  const { reply } = await (await server.client(exoOf(session), context)).get(SurfaceActs, { session }, context);
+  await reply({ id: "answered", round: 7, asked: { thread: "t-asked", text: "The 28." } }, context);
+  await surface.browser.wait(`document.querySelector(".thread .msg") !== null && document.activeElement.closest(".b")?.dataset.id === "d1"`);
+  await surface.browser.evaluate(HOLDS);
+  const made = await plugins.edit("page");
+  await surface.page.server.apply(context);
+  await isDrawn(surface, made);
+  await surface.typeEach("abc");
+  await surface.browser.evaluate("window.letGo()");
+  await areSaved(surface, [...before, "tramabc", "bus"]);
+  assert.equal(await surface.caret(), "d1: tramabc|");
   await asBefore(surface);
 });
 
