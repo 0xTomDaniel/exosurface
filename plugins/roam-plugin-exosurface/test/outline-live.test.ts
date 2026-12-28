@@ -157,6 +157,44 @@ void it("a heading chosen in the outline is open itself too, and one without a l
   assert.deepEqual(ann.errors(), []);
 });
 
+/** Whether the last message of the open thread is seen whole, below the bar. */
+const LAST_SEEN = `((at, bar) => at !== undefined && at.top >= bar.bottom && at.bottom <= innerHeight)([...document.querySelectorAll(".thread .msg")].at(-1)?.getBoundingClientRect(), document.querySelector(".exo-bar").getBoundingClientRect())`;
+
+void it("new replies at the end of a folded section of 100 lines come into view, from its heading by hand and by key, and from the bar", { skip }, async (t) => {
+  const { ann, hers } = await open(t, [heading("plan", "Itinerary"), ...Array.from({ length: 100 }, (_, n) => line(`day-${String(n)}`, `Day ${String(n)}`)), heading("notes", "Notes"), line("note", "Umbrella")]);
+  const replies = await commenter(ann.page.server, ann.session, await personAt(ann.page.server, "Bob"));
+  const more = async (n: number) => {
+    await hers.fold("plan");
+    await replies.add(`q-${String(n)}`, "day-99", `Question ${String(n)}`);
+    await replies.reply(`r-${String(n)}`, `t-q-${String(n)}`, "And?");
+    await hers.says("plan", "100 lines2 new");
+  };
+  const isRead = async (n: number) => {
+    await ann.browser.wait(LAST_SEEN);
+    await ann.browser.wait(`[...document.querySelectorAll(".thread .msg")].at(-1).textContent.includes("And?")`);
+    await ann.browser.wait(`document.querySelector('.b[data-id="day-99"] .bub:not(.new)')?.textContent === ${JSON.stringify(String(n * 2))}`);
+    await hers.says("plan", "");
+    await ann.press("Escape");
+    await hers.scrollTo("plan");
+  };
+  await hers.scrollTo("note");
+  await ann.putCaret("note", 3);
+  await hers.scrollTo("plan");
+  await more(1);
+  await hers.click(`document.querySelector('.b[data-id="plan"] .fresh')`);
+  await isRead(1);
+  await more(2);
+  await ann.browser.evaluate(`document.querySelector('.b[data-id="plan"] .fresh').focus()`);
+  await ann.press("Enter");
+  await ann.browser.wait(LAST_SEEN);
+  assert.equal(await ann.browser.evaluate(`document.activeElement.matches('.b[data-id="day-99"] .bub')`), true, "a key goes on from the count of that line");
+  await isRead(2);
+  await more(3);
+  await hers.click(`[...document.querySelectorAll(".exo-bar .news button")].at(-1)`);
+  await isRead(3);
+  assert.deepEqual(ann.errors(), []);
+});
+
 for (const [name, viewport] of SIZES)
   void it(`far down a long surface the bar stays, and no line is seen above it, at ${name}`, { skip }, async (t) => {
     const { ann } = await open(t, LONG);

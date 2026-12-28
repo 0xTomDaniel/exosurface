@@ -108,7 +108,12 @@ export class Folds {
   }
   #showReplies(heading: Ref): void {
     const block = this.#under(heading).find((ref) => (this.#fresh.get(ref) ?? 0) > 0);
-    if (block !== undefined) this.#openReplies(block);
+    if (block === undefined) return;
+    const byKey = this.#arrows.get(heading)?.arrow.element.contains(document.activeElement) === true;
+    this.open([block]);
+    this.#openReplies(block);
+    // What was pressed is gone: a key goes on from the count at the line, which opens the same.
+    if (byKey) this.#host.frames.get(block)?.querySelector<HTMLElement>(".marks .bub")?.focus({ preventScroll: true });
   }
 
   /** Folds a heading, or opens it. */

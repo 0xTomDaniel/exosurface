@@ -49,7 +49,9 @@ interface Props {
   /** The comment did not get there: Exo is to hear of these some other way. */
   readonly notTold: (finished: readonly Ref[]) => void;
   /** Gets what opens a block's comments at a thread, without the focus: for a comment sent from elsewhere on the page, once it was taken. */
-  readonly opener?: RefObject<((block: Ref, thread: ThreadId) => void) | null>;
+  readonly opener?: RefObject<((block: Ref, thread: ThreadId, sought?: boolean) => void) | null>;
+  /** The person goes to a block's replies by the bar: opens the folds around it. */
+  readonly leadsTo?: (block: Ref) => void;
   /** Where the button stands that leads to what the person has not read. */
   readonly news?: HTMLElement | null;
   /** What Exo did for each act about a line, and the marks that show it. */
@@ -157,9 +159,9 @@ function OnBlocks(props: Props & { readonly live: Live; readonly me: { readonly 
   const show = (block: Ref, thread: ThreadId | null, focused: boolean, sought = false) => {
     setOpen({ ...(thread === null ? { block: begunOn(unsent, block, joined), thread, newAfter: 0 } : { block, thread, newAfter: readTo(threads, thread, person) }), focused, sought });
   };
-  useImperativeHandle(props.opener, () => (block: Ref, thread: ThreadId) => {
+  useImperativeHandle(props.opener, () => (block: Ref, thread: ThreadId, sought = false) => {
     const byItself = arriving.touched();
-    show(block, thread, false);
+    show(block, thread, false, sought);
     // They had opened by themselves in a fold.
     if (byItself) queueMicrotask(() => { reads.current(); });
   });
@@ -346,6 +348,7 @@ function OnBlocks(props: Props & { readonly live: Live; readonly me: { readonly 
     const next = down[(down.findIndex(({ ref }) => ref === open?.block) + 1) % down.length]?.ref;
     if (next === undefined) return;
     arriving.touched();
+    props.leadsTo?.(next);
     show(next, threadToOpen(threads, next, person), false, true);
   };
   const pressed = useLatest((ref: Ref, does: MarkPress) => {
