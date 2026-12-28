@@ -74,7 +74,7 @@ void it("rule: a table with its rows, or a card with its lines, is one block in 
   assert.deepEqual(versions.map(saidOf), [...Array.from({ length: 50 }, (_, n) => `changed Top ${String(49 - n)}`), "added 12 blocks", "changed Tram", "added Costs", "added Top"]);
 });
 
-void it("rule: the newest two days are open, the other days of this week and each week before it are one group with their count, in the person's own time zone", () => {
+void it("rule: the newest two days are open, the other days of this week and each week before it are one group with their count, named by the days that are left for it, in the person's own time zone", () => {
   const at = (time: string, id = time) => ({ id, time });
   const versions = ["2026-12-28T04:12:00Z", "2026-12-28T03:40:00Z", "2026-12-26T23:12:00Z", "2026-12-25T20:00:00Z", "2026-12-25T19:00:00Z", "2026-12-21T06:30:00Z", "2026-12-14T09:00:00Z", "2026-12-03T09:00:00Z", "2025-12-30T12:00:00Z"].map((time) => at(time));
   const told = daysOf(versions, new Date("2026-12-28T04:14:00Z"), "America/Los_Angeles");
@@ -92,4 +92,8 @@ void it("rule: the newest two days are open, the other days of this week and eac
   assert.equal(first?.versions[0]?.clock, "8:12 PM");
   assert.equal(whenOf("2026-12-26T23:12:00Z", new Date("2026-12-28T04:14:00Z"), "America/Los_Angeles"), "Saturday, December 26, 3:12 PM");
   assert.deepEqual(daysOf([], new Date("2026-12-28T04:14:00Z"), "UTC"), []);
+  const names = (now: string, ...times: string[]) => daysOf(times.map((time) => at(`${time}T12:00:00Z`)), new Date(`${now}T18:00:00Z`), "UTC").map(({ name }) => name);
+  assert.deepEqual(names("2026-12-28", "2026-12-28", "2026-12-27", "2026-12-25", "2026-12-22"), ["Today", "Sunday, December 27", "December 21 to 26"]);
+  assert.deepEqual(names("2026-12-28", "2026-12-27", "2026-12-22", "2026-12-21"), ["Sunday, December 27", "Tuesday, December 22", "Monday, December 21"]);
+  assert.deepEqual(names("2026-12-28", "2026-12-28", "2025-12-31", "2025-12-30"), ["Today", "Wednesday, December 31, 2025", "December 29 to 30, 2025"]);
 });

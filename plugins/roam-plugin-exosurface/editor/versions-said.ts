@@ -64,6 +64,8 @@ export function daysOf<V extends { readonly time: string }>(versions: readonly V
   const mondayOf = (day: number) => day - ((new Date(day).getUTCDay() + 6) % 7) * DAY_MS;
   const today = dayOf(now);
   const groups: { readonly id: string; readonly name: string; readonly isOpen: boolean; readonly versions: (V & { readonly clock: string })[] }[] = [];
+  /** The oldest day that is a group of its own. */
+  let oldest = Infinity;
   for (const version of versions) {
     const time = new Date(version.time);
     const day = dayOf(time);
@@ -73,8 +75,10 @@ export function daysOf<V extends { readonly time: string }>(versions: readonly V
     const id = isDay ? `day ${String(day)}` : `week ${String(monday)}`;
     let group = groups.find((one) => one.id === id);
     if (group === undefined) {
-      group = { id, name: isDay ? dayName(day, today) : weekName(monday, today), isOpen: groups.length < OPEN, versions: [] };
+      // A week is named by the days that no group above has.
+      group = { id, name: isDay ? dayName(day, today) : weekName(monday, Math.min(monday + 6 * DAY_MS, Math.max(monday, oldest - DAY_MS)), today), isOpen: groups.length < OPEN, versions: [] };
       groups.push(group);
+      if (isDay) oldest = day;
     }
     group.versions.push({ ...version, clock: clock(time) });
   }
@@ -84,12 +88,12 @@ const yearOf = (day: number) => new Date(day).getUTCFullYear();
 const date = (day: number, isWithYear: boolean, how: Intl.DateTimeFormatOptions = {}) =>
   inWords("UTC", { month: "long", day: "numeric", ...(isWithYear && { year: "numeric" }), ...how })(new Date(day));
 const dayName = (day: number, today: number): string => (day === today ? "Today" : date(day, yearOf(day) !== yearOf(today), { weekday: "long" }));
-function weekName(monday: number, today: number): string {
-  const sunday = monday + 6 * DAY_MS;
-  const isWithYear = yearOf(monday) !== yearOf(today) || yearOf(sunday) !== yearOf(today);
-  const isOneMonth = new Date(monday).getUTCMonth() === new Date(sunday).getUTCMonth();
-  if (isOneMonth) return `${date(monday, false)} to ${String(new Date(sunday).getUTCDate())}${isWithYear ? `, ${String(yearOf(sunday))}` : ""}`;
-  return `${date(monday, isWithYear)} to ${date(sunday, isWithYear)}`;
+function weekName(monday: number, last: number, today: number): string {
+  if (last === monday) return dayName(monday, today);
+  const isWithYear = yearOf(monday) !== yearOf(today) || yearOf(last) !== yearOf(today);
+  const isOneMonth = new Date(monday).getUTCMonth() === new Date(last).getUTCMonth();
+  if (isOneMonth) return `${date(monday, false)} to ${String(new Date(last).getUTCDate())}${isWithYear ? `, ${String(yearOf(last))}` : ""}`;
+  return `${date(monday, isWithYear)} to ${date(last, isWithYear)}`;
 }
 /** When a version was made, whole: "Saturday, December 26, 3:12 PM". */
 export function whenOf(time: string, now: Date, zone: string): string {
