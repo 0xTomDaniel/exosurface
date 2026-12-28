@@ -13,7 +13,10 @@ export interface ModelRequest {
   readonly tools?: readonly unknown[];
 }
 /** What the script answers: closing words, a script for Roam's code mode to run, or a refusal of the request. */
-export type Answer = { readonly say: string } | { readonly run: string } | { readonly refuse: string };
+export type Answer = ({ readonly say: string } | { readonly run: string } | { readonly refuse: string }) & {
+  /** How many tokens the model server says the request and its answer took; nothing said when left out. */
+  readonly used?: number;
+};
 /** What the model answers to a request; a promise keeps the request open until it settles. */
 export type Script = (request: ModelRequest) => Answer | Promise<Answer>;
 export interface ScriptedModel {
@@ -71,12 +74,12 @@ export async function scriptedModel(answer: Script, aside: Script = () => ({ say
               },
             ],
           };
-    const chunk = (choice: object) =>
-      `data: ${JSON.stringify({ id: `answer_${String(calls)}`, object: "chat.completion.chunk", created: 0, model: "scripted", choices: [{ index: 0, ...choice }] })}\n\n`;
+    const chunk = (choice: object, used?: number) =>
+      `data: ${JSON.stringify({ id: `answer_${String(calls)}`, object: "chat.completion.chunk", created: 0, model: "scripted", choices: [{ index: 0, ...choice }], ...(used === undefined ? {} : { usage: { prompt_tokens: used - 1, completion_tokens: 1, total_tokens: used } }) })}\n\n`;
     response.writeHead(200, { "content-type": "text/event-stream" });
     response.end(
       chunk({ delta, finish_reason: null }) +
-        chunk({ delta: {}, finish_reason: "say" in given ? "stop" : "tool_calls" }) +
+        chunk({ delta: {}, finish_reason: "say" in given ? "stop" : "tool_calls" }, given.used) +
         "data: [DONE]\n\n",
     );
   };

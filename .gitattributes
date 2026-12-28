@@ -14,6 +14,7 @@ plugins/roam-plugin-exosurface/demo/section shell
 plugins/roam-plugin-exosurface/demo/changed shell
 plugins/roam-plugin-exosurface/demo/follow shell
 plugins/roam-plugin-exosurface/demo/cleanup shell
+plugins/roam-plugin-exosurface/demo/compaction shell
 plugins/roam-plugin-exosurface/demo/insert shell
 plugins/roam-plugin-exosurface/demo/keep shell
 plugins/roam-plugin-exosurface/demo/moves shell
