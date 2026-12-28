@@ -104,9 +104,10 @@ export async function blocks(): Promise<void> {
     const away = await removed();
     console.log(`removed: ${away.join(" | ")}`);
     assert.deepEqual(away, ["wish: Exo, put the castle on Tuesday, by exo"]);
+    /** The line is gone from what the surface says, and Exo's mark in its place tells which one it was. */
     const shows = async (when: string) => {
       const { browser } = estimate.page;
-      await limited("the changes on the page", () => browser.wait('person.words().includes("Castle at noon") && !person.words().includes("Exo, put")'), estimate.page);
+      await limited("the changes on the page", () => browser.wait(`(({ content, controls }) => content.some((one) => one.includes("Castle at noon")) && !content.some((one) => one.includes("Exo, put")) && controls.join(" ").includes("Exo removed Exo, put the castle on Tuesday"))(person.page())`), estimate.page);
       console.log(`${when} shows: ${(await browser.evaluate<string>("person.words()")).split("\n").map((one) => one.trim()).filter((one) => one !== "").join(" | ")}`);
     };
     await shows("the open page, without a reload,");
