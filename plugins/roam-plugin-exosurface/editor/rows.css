@@ -15,7 +15,11 @@
 .b[data-type=row] :is(.when,.val){color:var(--fg)}
 .b[data-type=row] .ln{gap:4px}
 .exo-table .b>td:first-child{font-weight:600}
-.exo-table tbody[class*=exo-tone] td:first-child{box-shadow:inset 3px 0 0 var(--tone)}
+/* Exo's theme has its colours in an .exo-canvas alone. The rows that stand outside one, as today's page draws a table and bars, have the same. */
+:is(.rows,[class*=exo-tone]):not(.exo-canvas *){--exo-accent:#3e5fd8;--exo-good:#1c8c80;--exo-caution:#b9770e;--exo-risk:#c2414f;--exo-quiet:var(--dim);--exo-ink:var(--fg);--exo-paper:var(--bg)}
+.rows tbody[class*=exo-tone] td:first-child{box-shadow:inset 3px 0 0 var(--tone)}
+.rows .exo-hl{background:color-mix(in oklab,var(--exo-accent) 7%,var(--exo-paper))}
+.rows thead .exo-hl{color:color-mix(in oklab,var(--exo-accent) 72%,var(--exo-ink))}
 .viz .exo-timeline.rows>li{display:block}
 .b[data-type=step]{display:grid;grid-template-columns:5.2rem 1.4rem minmax(0,1fr);align-items:start}
 .b[data-type=step] .when{width:100%;font-size:inherit;color:inherit;text-align:right}
@@ -30,6 +34,7 @@
 .b[data-type=bar] .txt{flex:0 0 clamp(70px,30%,130px)}
 .b[data-type=bar] .track{padding:0}
 .b[data-type=bar] .track i{height:16px;border-radius:5px;min-width:0}
+[class*=exo-tone]>.b[data-type=bar] .track i{background:var(--tone)}
 .b[data-type=bar] .track i.pi{background:var(--pi)}
 .b[data-type=fill] .ln{font-size:.82rem;color:var(--exo-quiet)}
 .b[data-type=fill] .txt{flex:0 1 auto}
