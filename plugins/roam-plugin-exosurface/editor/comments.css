@@ -30,6 +30,7 @@
 .th .side>button:not(.fold),.th .side .nw{flex:none}
 .th .side .rec{margin:0;align-self:center;flex:none}
 @media (max-width:480px){.th .side{flex-wrap:wrap;justify-content:flex-end}}
+.th .side.did{justify-content:flex-start}
 .thread .in{align-items:flex-end}
 .thread .more{justify-self:start}
 .thread .nw{background:var(--pi);color:var(--on);font-size:11px;font-weight:650;border-radius:8px;padding:1px 7px;margin-left:8px;white-space:nowrap}

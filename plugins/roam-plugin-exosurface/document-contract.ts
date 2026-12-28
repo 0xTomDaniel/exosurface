@@ -67,20 +67,35 @@ const Removed = union([
 ]);
 
 const State = nullable(obj({ type: str(), value: map(unknown()), words: map(str()), parent: nullable(str()) }));
+const did = {
+  rounds: arr(int({ min: 0 })),
+  blocks: arr(obj({ ref: str(), before: State, after: State, moved: bool(), place: nullable(obj({ parent: nullable(str()), before: nullable(str()) })) })),
+};
+/**
+ * All that Exo did for one act of a person's and that is still its doing, in whichever rounds: `blocks` as in `Round`. `on`
+ * is the line the act was about, or the one its words are in now; null when it was about none, or, as `gone` says, that line
+ * is gone. `at`: when the act was saved.
+ */
+const Response = obj({
+  cause: str(), kind: oneOf("edit", "comment", "request", "choice", "press"), name: str(),
+  on: nullable(str()), gone: bool(), thread: opt(str()), at: int({ min: 0 }), ...did,
+});
 /**
  * What Exo's latest round, with every round that shares a cause with it, did that is still its doing: each block as it was
  * before the round's first act on it, null for one it made, and as its last one left it, null for one it removed, which
  * would go back to `place`. In reading order, then the removed ones, each with what it held as one. No `rounds`: Exo did nothing yet.
+ * `responses`: the same by the acts it was for, when they were several; one that was taken back is not among them.
  */
 const Round = union([
   obj({
     ok: lit(true),
     revision: int({ min: 0 }),
-    rounds: arr(int({ min: 0 })),
-    blocks: arr(obj({ ref: str(), before: State, after: State, moved: bool(), place: nullable(obj({ parent: nullable(str()), before: nullable(str()) })) })),
+    ...did,
+    responses: opt(arr(Response)),
   }),
   Unread,
 ]);
+const Responses = union([obj({ ok: lit(true), revision: int({ min: 0 }), responses: arr(Response) }), Unread]);
 
 /** One edit of an operation. Which blocks may stand where and what may change is the document module's to say. */
 const Edit = union([
@@ -105,8 +120,8 @@ const Edit = union([
   obj({ do: lit("move"), ref: str(), parent: nullable(str()), before: nullable(str()) }),
   /** Takes back the operation of that id: the caller's own, or for a person else Exo's. The only edit of its operation. */
   obj({ do: lit("undo"), operation: str({ min: 1 }) }),
-  /** Takes back all that Exo did to those blocks in those rounds, for a person, or none of it when someone changed one since. The only edit of its operation. */
-  obj({ do: lit("undo"), rounds: arr(int({ min: 0 }), { min: 1 }), refs: arr(str(), { min: 1 }) }),
+  /** Takes back all that Exo did to those blocks in those rounds, for a person, or none of it when someone changed one since. With `cause`, only what it did for that act. The only edit of its operation. */
+  obj({ do: lit("undo"), rounds: arr(int({ min: 0 }), { min: 1 }), refs: arr(str(), { min: 1 }), cause: opt(str()) }),
   obj({ do: lit("remove"), ref: str() }),
   /** Puts back a removed block with what went with it, as near as it can to where it stood. The only edit of its operation. */
   obj({ do: lit("putBack"), ref: str() }),
@@ -185,6 +200,8 @@ export const SurfaceDocument = surfacesPlugin.remote("surface-document", {
     removed: method(undefined, Removed),
     /** What Exo did last. */
     round: method(undefined, Round),
+    /** What Exo ever did for the acts about the line `ref`, the oldest act first: each comment, request, edit and press that has something left to show. */
+    responses: method(obj({ ref: str() }), Responses),
   },
 });
 
