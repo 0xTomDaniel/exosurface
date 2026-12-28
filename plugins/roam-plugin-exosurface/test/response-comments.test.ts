@@ -3,22 +3,21 @@
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { after, before, it } from "node:test";
-import { setTimeout as sleep } from "node:timers/promises";
 import { BACKGROUND_CONTEXT as context, until } from "@earendil-works/pi-roam/v1";
-import { within } from "@earendil-works/pi-roam/v1/testing";
+import { owner, within } from "@earendil-works/pi-roam/v1/testing";
 import { SurfaceDocument } from "../document-contract.ts";
 import { TOOLS } from "../demo/estimate.ts";
 import { SurfaceThreads } from "../surface-threads-contract.ts";
 import { exoTurns, type Step } from "./exo-turns.ts";
-import { storedAct } from "./stored.ts";
 import { clientOf, personAt } from "./support.ts";
+import { taken } from "./taken.ts";
 import { line } from "./write-back-surfaces.ts";
 
 let turns: Awaited<ReturnType<typeof exoTurns>>;
 before(async () => {
   turns = await exoTurns();
-  // The first turn of a server is slow.
-  await (await turns.surface("Zed", line("first", "First"))).ask("first");
+  // The first turn and the first tool of a server are slow.
+  await (await turns.surface("Zed", line("first", "First"))).ask("first", `await tools.${TOOLS}__read({}); return {};`);
 });
 after(() => turns.close());
 
@@ -51,7 +50,7 @@ async function trip(name: string) {
     meanwhile: async (cause: string, text: string, block: string) => {
       const { comment } = await acts();
       assert.deepEqual(await comment({ cause, page: "a page", message: `m ${cause}`, text, on: { block, thread: `t ${cause}` } }, context), { ok: true });
-      while (typeof storedAct(turns.server.dataDir, session, cause)?.["acceptedAt"] !== "number") await sleep(20, undefined, { signal: AbortSignal.timeout(5000) });
+      await taken(turns.server, await owner(turns.server, context), session, cause);
     },
     /** The words of the comments, once they are these. */
     written: async (...texts: string[]) => { await until(held.messages, (now) => now.map(({ text }) => text).join() === texts.join(), within(`the comments ${texts.join()}`, context)); },
