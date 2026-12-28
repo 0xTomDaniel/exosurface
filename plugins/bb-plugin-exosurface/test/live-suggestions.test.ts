@@ -157,6 +157,27 @@ void test("rule: Exo is told that its priority stands as a suggestion; where the
   assert.deepEqual(desk.suggested(), {});
 });
 
+void test("rule: where Exo asked for several values at once and the person has set one of them the same, the other is a suggestion all the same, in either order, and Exo is told of both", () => {
+  for (const [other, same, hers, its, exos] of [
+    ['line', 'bags', [tag('line', 'high'), tag('bags', 'high')], [tag('line', 'low'), tag('bags', 'high')], {'line priority': {priority: 'low'}}],
+    ['museum', 'trains', [value('museum', 'value', '10:15'), value('trains', 'value', 180)], [value('museum', 'value', '09:30'), value('trains', 'value', 180)], {'museum value': {time: '09:30'}}],
+  ] as const) for (const edits of [[...its], [...its].reverse()]) {
+    const desk = day(), seen = desk.revision;
+    desk.act(ann, [...hers]);
+    const said = desk.refused('changed', exo, edits, seen);
+    assert.deepEqual(desk.suggested(), exos);
+    assert.match(said, new RegExp(`The block ${other} was changed by someone else since, and theirs stands\\. Your .* stands beside it`));
+    assert.match(said, new RegExp(`The block ${same} was changed by someone else since\\.`));
+  }
+});
+
+void test("rule: a person who turns the line and sets its priority in one act has Exo's beside theirs, for a line keeps its priority when it turns; a value goes with the kind", () => {
+  const desk = day(), seen = desk.revision;
+  desk.act(exo, [tag('museum', 'low'), value('museum', 'value', '09:30')]);
+  desk.act(ann, [tag('museum', 'high'), value('museum', 'value', '10:15'), {do: 'turn', ref: 'museum', block: {type: 'text', text: true, value: {as: 'plain'}}}], seen);
+  assert.deepEqual([desk.tag('museum'), desk.suggested()], ['high', {'museum priority': {priority: 'low'}}]);
+});
+
 void test("rule: a priority's suggestion ends when anyone sets or takes away the priority again, by undo too, or the line goes; not when the line turns, moves or gets another time", () => {
   const ends: [string, Edit][] = [['taken', tag('museum', 'low')], ['set again', tag('museum', 'medium')], ['undone', {do: 'undo', operation: 'op2'}], ['removed', {do: 'remove', ref: 'museum'}]];
   for (const [how, end] of ends) {

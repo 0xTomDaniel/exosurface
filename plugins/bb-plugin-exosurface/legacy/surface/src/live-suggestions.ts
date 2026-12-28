@@ -49,9 +49,10 @@ export function changedValue(block: Block, name: string, since: number, later: r
 }
 
 const told = (value: Suggestible) => 'priority' in value && value.priority === null ? `"${suggestibleSaid(value)}"` : suggestibleSaid(value);
-/** What Exo is told of its values that stand beside a person's. `isAll`: it asked for nothing else. */
-export function standsBeside(suggests: readonly Suggestion[], isAll: boolean): string {
+/** What Exo is told of its values that stand beside a person's. `others`: where a person changed what it asked for too, and nothing of it is a suggestion. `isAll`: it asked for nothing else. */
+export function standsBeside(suggests: readonly Suggestion[], others: ReadonlySet<Ref>, isAll: boolean): string {
   return [...suggests.map(({ref, value}) => `The block ${ref} was changed by someone else since, and theirs stands. Your ${told(value)} stands beside it as a suggestion they can take or let go: do not set it again unless a person asks for it.`),
+    ...[...others].map(ref => `The block ${ref} was changed by someone else since.`),
     ...isAll ? [] : ['You may send your other changes again without it.']].join(' ');
 }
 

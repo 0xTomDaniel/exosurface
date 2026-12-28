@@ -481,7 +481,7 @@ class Working {
   }
   /** Exo's values that are suggestions now: over this person's operation. Exo's own is refused by them. */
   #suggested(): Suggestion[] {
-    const {edits} = this.#operation, {revision, blocks} = this.#surface, suggests: Suggestion[] = [];
+    const {edits} = this.#operation, {revision, blocks} = this.#surface, suggests: Suggestion[] = [], others = new Set<Ref>();
     for (const {ref, name, was, asked} of this.#met.values()) {
       const there = blocks.get(ref), now = this.blocks.get(ref);
       if (there === undefined || now === undefined) continue;
@@ -493,11 +493,13 @@ class Working {
         checkBlock(this.#places, ref, {made: false, fields: [name], turned: false});
       }
       const value = saidIn(exos, name);
-      if (value !== null && now.type === there.type && exoMayChange(now, name) && !saysSame(value, saidIn(was, name)) && !saysSame(value, saidIn(asked === null ? now : there, name)))
+      if (value !== null && (name === PRIORITY || now.type === there.type) && exoMayChange(now, name) && !saysSame(value, saidIn(was, name)) && !saysSame(value, saidIn(asked === null ? now : there, name)))
         suggests.push({ref, field: name, value, at: asked === null ? revision + 1 : revision});
-      else if (asked !== null) throw changedMeanwhile(ref);
+      else if (asked !== null) others.add(ref);
     }
-    if (this.#besides > 0) throw new Refused('changed', standsBeside(suggests, this.#besides === edits.length), suggests);
+    const [other] = others;
+    if (suggests.length === 0 && other !== undefined) throw changedMeanwhile(other);
+    if (this.#besides > 0) throw new Refused('changed', standsBeside(suggests, others, this.#besides === edits.length), suggests);
     return suggests;
   }
   #note(ref: Ref): ChangedBlock {
