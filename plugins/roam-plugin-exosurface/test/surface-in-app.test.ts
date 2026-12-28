@@ -5,12 +5,18 @@ import assert from "node:assert/strict";
 import { after, before, describe, it } from "node:test";
 import { BACKGROUND_CONTEXT as context, type SessionId, type WorkspaceId } from "@earendil-works/pi-roam/v1";
 import { owner, type PagePerson, person, targetPath, type TestServer, type TestThings, thingsStore } from "@earendil-works/pi-roam/v1/testing";
-import { SurfaceView } from "../contract.ts";
+import { SurfaceActs, SurfaceView } from "../contract.ts";
 import { NARROW, WIDE } from "../demo/surface-page.ts";
+import { commenter } from "./comments/screen.ts";
 import { insert, plain } from "./every-kind.ts";
 import { LINES, ROWS, standsUnderTitle, WIDE_TABLE, writesAside, writesInRows } from "./exo-presence.ts";
+import { exoOf } from "./support.ts";
 import { chooseNamer, namingModel } from "./support/naming.ts";
 import { ITS_LINES, ITS_VALUES, makeSession, placeAndSession, put, putItinerary, RoamWindow, savedAs, selected, setModel, setStartApp, startRoam } from "./support/roam-window.ts";
+import { seenUntil, watch } from "./words-seen.ts";
+
+/** The button of Exo's bar that leads to what is new. */
+const NEWS = `[...document.querySelectorAll(".exo-bar button")].find((one) => /new repl/.test(one.textContent) && one.checkVisibility({ opacityProperty: true }))`;
 
 let server: TestServer;
 let things: TestThings;
@@ -82,7 +88,7 @@ void describe("the surface in Exo's app", () => {
     assert.deepEqual(await window.asks(), []);
     assert.deepEqual(await window.drawnByStyle(), [], "no placeholder");
     assert.equal(shown.title, "New surface");
-    assert.deepEqual((await window.words()).all, ["Ben", "New surface", "Home", "New surface", "Notes", "Plan", "Exo can edit this surface.", "Clear all but kept", "Pause Exo", "New surface", "Exo"]);
+    assert.deepEqual((await window.words()).all, ["Ben", "New surface", "Home", "New surface", "Notes", "Plan", "Exo can edit here. A purple edge marks its changes.", "Clear all but kept", "Pause Exo", "New surface", "Exo"]);
     assert.deepEqual([shown.problem, shown.roamScreens], [null, []]);
     assert.deepEqual(window.browser.errors, []);
   });
@@ -172,7 +178,7 @@ void describe("the surface in Exo's app", () => {
       await window.blank();
       assert.equal((await window.named("Trip")).title, "Trip");
       assert.deepEqual(await window.drawnByStyle(), [], "no starter line");
-      assert.deepEqual((await window.words()).all, ["Eli", "New surface", "Home", "Trip", "Exo can edit this surface.", "Removed 4", "Clear all but kept", "Pause Exo", "Trip", "Exo"]);
+      assert.deepEqual((await window.words()).all, ["Eli", "New surface", "Home", "Trip", "Exo can edit here. A purple edge marks its changes.", "Removed 4", "Clear all but kept", "Pause Exo", "Trip", "Exo"]);
     }
     assert.deepEqual(window.browser.errors, []);
   });
@@ -225,6 +231,69 @@ void describe("the surface in Exo's app", () => {
     await window.says("Rome in May");
     assert.equal(model.asked.length, 1);
     assert.match(model.asked[0]?.prompt ?? "", /Plan three days with my parents/);
+    assert.deepEqual(window.browser.errors, []);
+  });
+
+  void it("Exo's bar stands whole at the top of a long surface that is scrolled to its end, at both widths", async () => {
+    const { window, home } = await newcomer("Eve");
+    await put(server, home, ...Array.from({ length: 80 }, (_, at) => insert(`s${String(at)}`, plain, { "": `Stop ${String(at)}` })));
+    await window.browser.wait(`document.querySelector('.b[data-id="s79"] .txt')?.textContent === "Stop 79"`);
+    for (const viewport of [WIDE, NARROW]) {
+      await window.browser.size(viewport);
+      const [scrolled, bar, top] = await window.browser.evaluate<readonly [number, number, number]>(`(async () => {
+        let page = document.querySelector(".exo-editor").parentElement;
+        while (!["auto", "scroll"].includes(getComputedStyle(page).overflowY)) page = page.parentElement;
+        page.scrollTop = page.scrollHeight;
+        await new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done)));
+        return [page.scrollTop, document.querySelector(".exo-bar").getBoundingClientRect().top, page.getBoundingClientRect().top];
+      })()`);
+      assert.ok(scrolled > 1000, "far down");
+      assert.equal(bar, top, `${String(viewport.width)} pixels wide`);
+    }
+    assert.deepEqual(window.browser.errors, []);
+  });
+
+  void it("rule: New replies leads to each reply that came while she was elsewhere, at both widths", async () => {
+    const { who, window, home, place } = await newcomer("Uma");
+    for (const viewport of [WIDE, NARROW]) {
+      const plan = await makeSession(things, place, `Plan ${String(viewport.width)}`, who);
+      await put(server, plan, ...Array.from({ length: 60 }, (_, at) => insert(`s${String(at)}`, plain, { "": `Stop ${String(at)}` })));
+      await window.browser.size(viewport);
+      await window.choose(plan);
+      await window.inView(plan);
+      await window.browser.wait(`document.querySelector('.b[data-id="s59"] .marks button') !== null`);
+      await window.choose(home);
+      await window.inView(home);
+      const hers = await commenter(server, plan, who);
+      const { reply } = await (await server.client(exoOf(plan), context)).get(SurfaceActs, { session: plan }, context);
+      for (const ref of ["s50", "s20"]) {
+        await hers.add(ref, ref, `Is ${ref} open?`);
+        await reply({ id: `reply-${ref}`, round: 1, asked: { thread: `t-${ref}`, text: `Yes, ${ref} is.` } }, context);
+      }
+      await window.choose(plan);
+      await window.inView(plan);
+      for (const [label, words] of [["2 new replies", "Yes, s20 is."], ["1 new reply", "Yes, s50 is."]] as const) {
+        await window.browser.wait(`${NEWS}?.textContent === ${JSON.stringify(label)}`);
+        await window.browser.evaluate(`${NEWS}.click()`);
+        await window.browser.wait(`[...document.querySelectorAll(".thread .msg")].some((one) => one.textContent.includes(${JSON.stringify(words)}) && ((at) => at.top >= document.querySelector(".exo-bar").getBoundingClientRect().bottom && at.bottom <= innerHeight)(one.getBoundingClientRect()))`);
+      }
+      await window.browser.wait(`${NEWS} === undefined`);
+    }
+    assert.deepEqual(window.browser.errors, []);
+  });
+
+  void it("shared-page#acceptance-words-play: Exo's words come as if typed, with its cursor at the last letter shown, at both widths", async () => {
+    const { window, home } = await newcomer("Ivy");
+    const words = "The tram goes up the hill to the castle every ten minutes. ".repeat(12).trim();
+    for (const [ref, viewport] of [["wide", WIDE], ["narrow", NARROW]] as const) {
+      await window.browser.size(viewport);
+      await watch(window.browser, ref);
+      await put(server, home, insert(ref, plain, { "": words }));
+      const coming = (await seenUntil(window.browser, words)).filter(({ eye }) => eye !== "" && eye !== words);
+      assert.ok(coming.length > 5, `it came in ${String(coming.length)} steps`);
+      const astray = coming.filter(({ off }) => off === null || off[0] < 0 || off[0] > 2 || Math.abs(off[1]) > 1);
+      assert.deepEqual(astray.map(({ eye, off }) => [eye.length, off]), [], `${String(viewport.width)} pixels wide`);
+    }
     assert.deepEqual(window.browser.errors, []);
   });
 

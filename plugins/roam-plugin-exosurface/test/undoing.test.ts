@@ -306,7 +306,7 @@ const goAway = async ({ ann }: Awaited<ReturnType<typeof two>>) => {
   await ann.putCaret("last");
   for (const ref of ["one", "two"]) await ann.browser.wait(`document.querySelector('.b[data-id="${ref}"] .txt')?.contentEditable === "false"`);
 };
-void it("a far line pressed and left before its text opens takes no letters any more, with nobody changing anything", { skip }, async (t) => {
+void it("a far line pressed and left before its text opens takes no letters any more, with nobody changing anything, and shows what Exo writes there once the person is back", { skip }, async (t) => {
   const { ann, noErrors } = await two(t, LONG);
   const far = `document.querySelector('.b[data-id="n60"] .txt')`;
   await ann.putCaret("one");
@@ -318,6 +318,12 @@ void it("a far line pressed and left before its text opens takes no letters any 
   await ann.browser.evaluate(`document.querySelector('.b[data-id="one"]').scrollIntoView()`);
   await until("the line is closed", () => ann.browser.evaluate<boolean>(`${far}.contentEditable === "false"`));
   await letGo(ann.browser);
+  assert.ok((await ann.exo.act({ do: "text", ref: "n60", old: "60", new: "60 by Exo" })).ok);
+  await ann.browser.evaluate(`${far}.scrollIntoView({ block: "center" })`);
+  await ann.browser.wait(`${far}.contentEditable === "plaintext-only" && ${far}.innerText === "Line 60 by Exo"`);
+  await ann.putCaret("n60");
+  await ann.typeEach("!");
+  await ann.saved((now) => { assert.equal(now.get("n60")?.words[""], "Line 60 by Exo!"); });
   noErrors();
 });
 const wordsIn = async ({ ann }: Awaited<ReturnType<typeof two>>, ...refs: string[]) => {

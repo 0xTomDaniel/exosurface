@@ -3,7 +3,7 @@
 // says which change the person takes back. Whoever draws the surface hands it each new frame and asks it what stands beside
 // the blocks, as it asks comment-places.ts.
 import type { Ref } from "./blocks.ts";
-import { allSaid, type Mark, type Marks, marksOf, type RoundBlock, type Standing } from "./exo-marks.ts";
+import { allSaid, type Mark, type Marks, marksOf, type Place, type RoundBlock, sameContents, type Standing } from "./exo-marks.ts";
 import { actSaid, asLeft, commentsSaid, type MadeComment, type Response, staysSaid } from "./responses.ts";
 import type { Beside } from "./surface-drawing.tsx";
 import type { SurfaceBlock } from "./surface-page.ts";
@@ -54,6 +54,15 @@ export class ExoMarks {
   /** What the shown response wrote in comments, by the block drawn that has them. */
   #written: ReadonlyMap<Ref, readonly string[]> = new Map();
   #mayEdit = false;
+  /** Of which round, or shown response, the marks were last drawn. */
+  #drawnOf = "";
+  /** That is still so: what a person's own words take from the marks keeps its room, so that no line moves under anyone's hand. */
+  #keeps = false;
+  /** Where the summary and the rows of the round `of` stand. */
+  #top: { readonly of: string; readonly at: Place; readonly hasSummary: boolean } | undefined;
+  /** What is not as Exo left it, also when someone typed back what was there before. What was taken back is soon out of the round. */
+  #edited: ReadonlySet<Ref> = new Set();
+  #width = 0;
   #standing: ReadonlySet<Ref> = new Set();
   readonly #frames = new Map<Ref, Drawn>();
   /** The faint lines, by block, and the summary, by "", or its rows, by their acts. */
@@ -132,6 +141,7 @@ export class ExoMarks {
     const remove = this.#button("", () => ({ do: "remove", ref }));
     remove.className = "rm";
     const did = element("div", "", "exo-did");
+    remove.hidden = did.hidden = true;
     frame.p.ln.append(remove);
     frame.append(did);
     const drawn = { frame, remove, did };
@@ -144,7 +154,17 @@ export class ExoMarks {
     this.#blocks = blocks;
     this.#stays = staysOf(this.#blocks);
     this.#words = words;
+    const round = this.#roundNow();
+    const drawnOf = `${this.#response?.cause ?? ""} ${round}`;
+    this.#keeps = drawnOf === this.#drawnOf;
+    this.#drawnOf = drawnOf;
     [this.#marks, this.#standsNow] = this.#marksNow();
+    const did = (this.#response ?? this.#round)?.blocks ?? [];
+    const now = new Map(this.#standingIn(did).map((block) => [block.ref, block]));
+    this.#edited = new Set(did.flatMap(({ ref, after }) => {
+      const block = now.get(ref);
+      return block === undefined || after === null || sameContents(after, block) ? [] : [ref];
+    }));
     const refs = new Set(blocks.map(({ ref }) => ref));
     this.#written = this.#writtenIn(refs);
     if (refs.size !== this.#standing.size || [...refs].some((ref) => !this.#standing.has(ref))) {
@@ -162,9 +182,12 @@ export class ExoMarks {
     const responses = this.#responses();
     // One response that is all of the round says so itself.
     const isAll = responses.length === 1 && responses[0]?.blocks.length === this.#round?.blocks.length;
-    const hasSummary = summary !== null && (on.size + gone.length > 1 || responses.length > 1) && !isAll;
+    const top = this.#response === null && this.#top?.of === round && (summary !== null || this.#edited.size > 0) && this.#mayStand(this.#top.at, summary?.at) ? this.#top : undefined;
+    const hasSummary = top?.hasSummary === true || (summary !== null && (on.size + gone.length > 1 || responses.length > 1) && !isAll);
+    const at = hasSummary || responses.length > 0 ? (top?.at ?? summary?.at) : undefined;
+    if (this.#response === null) this.#top = at && { of: round, at, hasSummary };
     const rows = [
-      ...(summary === null ? [] : [...(hasSummary ? [this.#summary(summary.words)] : []), ...responses.map((one) => this.#answered(one))].map((row) => ({ element: row, ...summary.at }))),
+      ...(at === undefined ? [] : [...(hasSummary ? [this.#summary(summary?.words ?? "")] : []), ...responses.map((one) => this.#answered(one))].map((row) => ({ element: row, ...at }))),
       ...gone.map(({ ref, words: said, why, at }) => ({ element: this.#gone(ref, said, why), ...at })),
     ];
     const drawn = new Set<Ref>([...(hasSummary ? [""] : []), ...responses.map(rowOf), ...gone.map(({ ref }) => ref)]);
@@ -190,8 +213,30 @@ export class ExoMarks {
     return () => { this.#readers.delete(reader); };
   };
 
+  /** The lines are as wide as this now. Room kept from another width would be a gap. */
+  sized(width: number): void {
+    if (width === this.#width) return;
+    this.#width = width;
+    const dids = [...this.#frames.values()].map(({ did }) => did);
+    for (const one of [...this.#rows.values(), ...dids]) one.style.minHeight = "";
+    // An unseen button could take a row of its own there.
+    for (const did of dids) if (did.classList.contains("past")) for (const one of did.querySelectorAll("button")) one.remove();
+  }
+
   #tellReaders(): void {
     queueMicrotask(() => { for (const reader of this.#readers) reader(); });
+  }
+  #roundNow(): string {
+    return JSON.stringify([this.#round?.rounds, this.#round?.blocks.map(({ ref }) => ref)]);
+  }
+  /** Whether the summary may stay at `at`: what it stands beside is there, and it is still above the `first` mark. */
+  #mayStand(at: Place, first: Place = at): boolean {
+    const orderOf = (place: Place) => {
+      const [ref, by] = "before" in place ? [place.before, -0.5] : ["after" in place ? place.after : place.in, 0.5];
+      return ref === null ? 0 : this.#blocks.findIndex((block) => block.ref === ref) + by;
+    };
+    const ref = "before" in at ? at.before : "after" in at ? at.after : at.in;
+    return (ref === null || this.#standing.has(ref)) && orderOf(at) <= orderOf(first);
   }
   /** The responses with a row each: none beside the one that is shown. */
   #responses(): readonly Response[] {
@@ -215,7 +260,7 @@ export class ExoMarks {
       const standing = this.#standingIn(blocks);
       return [{ ...marksOf(blocks, asLeft(this.#response, standing)), summary: null }, marksOf(blocks, standing)];
     }
-    const marks = this.#round === null ? NOTHING : marksOf(this.#round.blocks, this.#standingIn(this.#round.blocks), this.#responses().length > 0);
+    const marks = this.#round === null ? NOTHING : marksOf(this.#round.blocks, this.#standingIn(this.#round.blocks), true);
     return [marks, marks];
   }
   /** The blocks as they stand now, with the words of those that `did` names. */
@@ -271,6 +316,7 @@ export class ExoMarks {
   #fill(into: HTMLElement, says: string, parts: () => readonly HTMLElement[]): HTMLElement {
     const now = `${says} ${String(this.#mayEdit)}`;
     if (this.#shown.get(into) !== now) {
+      into.style.minHeight = this.#keeps ? `${String(into.getBoundingClientRect().height)}px` : "";
       this.#shown.set(into, now);
       into.replaceChildren(...parts());
     }
@@ -282,10 +328,27 @@ export class ExoMarks {
     const name = this.#words(ref, "") || "empty block";
     const written = this.#written.get(ref) ?? [];
     frame.classList.toggle("add", this.#marks.lit.has(ref) || written.length > 0);
-    remove.hidden = !this.#mayEdit || still?.what !== "added" || this.#stays.has(ref);
+    // Without it a long line would have room for more words in a row.
+    const isLeft = this.#keeps && this.#edited.has(ref) && !remove.hidden;
+    remove.hidden = !isLeft && (!this.#mayEdit || still?.what !== "added" || this.#stays.has(ref));
+    // Neither seen nor reached by a key or a screen reader.
+    remove.style.visibility = isLeft ? "hidden" : "";
+    remove.disabled = isLeft || this.#going.has(JSON.stringify({ do: "remove", ref }));
     remove.setAttribute("aria-label", `Remove: ${name}`);
     const says = mark === undefined || mark.what === "added" ? undefined : mark;
-    did.hidden = says === undefined && written.length === 0;
+    const isOver = says === undefined && written.length === 0;
+    // It was so, and nothing of it can be taken back any more.
+    const isPast = isOver && this.#keeps && this.#edited.has(ref) && !did.hidden;
+    did.classList.toggle("past", isPast);
+    if (isPast) {
+      for (const one of did.querySelectorAll("button")) {
+        one.style.visibility = "hidden";
+        one.disabled = true;
+      }
+      this.#shown.delete(did);
+      return;
+    }
+    did.hidden = isOver;
     if (did.hidden) {
       this.#shown.delete(did);
       did.replaceChildren();
@@ -322,7 +385,7 @@ export class ExoMarks {
   }
   #summary(blocks: string): HTMLElement {
     const [wrote, stays] = [commentsSaid(this.#round?.comments), staysSaid(this.#round?.comments)];
-    const words = `${blocks}${wrote === "" ? "" : ` and ${wrote}`}${stays === "" ? "" : ` · ${stays}`}`;
+    const words = `${[blocks, wrote].filter((one) => one !== "").join(" and ")}${stays === "" ? "" : ` · ${stays}`}`;
     const { on, gone } = this.#marks;
     const goes = new Set(this.#round === null ? [] : this.#refsOf(this.#round));
     const refs = [...[...on.values()].flatMap(({ covers }) => covers).filter((ref) => on.get(ref)?.what !== "added" || goes.has(ref)), ...gone.map(({ ref }) => ref)];
@@ -330,7 +393,8 @@ export class ExoMarks {
     const all = did.size > 1 ? "Take all back" : did.has("added") ? "Remove all" : did.has("changed") ? "Change all back" : did.has("moved") ? "Move all back" : "Put all back";
     return this.#fill(this.#row("", "batch"), JSON.stringify([words, refs, this.#round && commentsOf(this.#round), this.#round?.rounds]), () => {
       const said = element("span");
-      said.append(element("b", "Exo"), ` ${words}`);
+      if (words === "") said.append("Exo's changes were edited since");
+      else said.append(element("b", "Exo"), ` ${words}`);
       return [said, ...(this.#mayEdit && refs.length > 0 ? [this.#button(all, () => this.#undoAll(refs))] : [])];
     });
   }
