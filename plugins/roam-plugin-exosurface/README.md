@@ -90,13 +90,15 @@ A surface saved by a published version opens in every later one. Two things in `
 - `forms.json`: the form of every table, document, thing value and job the plugin saves, by version. `test/saved-forms.test.ts` compares the code with it in under a second and names what differs.
 - `server.sql`: a surface as a build left it on disk, with comments, a kept line, removed lines, a press that waits, and the settings. `demo/surface-update` opens it in the build of now and prints what was saved beside what is shown.
 
-To change what is saved, keep the old version in the code and add the next one with a step from it: `evolveTable` for a table, a higher `version` with `migrate` for a `json` column, a document or a thing value (Pi Roam's `docs/data.md`). A job that outlives a stop (`persist`, as `sending` and `watching` in `dispatch.ts`) gets a higher `version` with `accepts` for each older one: without it Pi Roam holds a run that an older version began, and never ends it. Then `demo/surface-update add` puts the new version in the record; it refuses while anything recorded is changed.
+To change what is saved, keep the old version in the code and add the next one with a step from it: `evolveTable` for a table, a higher `version` with `migrate` for a `json` column, a document or a thing value (Pi Roam's `docs/data.md`). A job that outlives a stop (`persist`, as `sending` and `watching` in `dispatch.ts`) gets a higher `version` with `accepts` for each older one: without it Pi Roam holds a run that an older version began, and never ends it. A tool added to `SURFACE_TOOLS` (`contract.ts`) changes a saved form too, the list of tools that are off: the value `switches` and its kind get their next versions (Pi Roam's `docs/harness.md`, "A tool added later"). Then `demo/surface-update add` puts the new version in the record; it refuses while anything recorded is changed.
 
 Each value in `server.sql` must be as it was after the steps, or the test names it. A step that means to change one says so in a line of `MEANT` (`demo/saved-surface.ts`): the table and column, and what becomes of the old value in its old row. For a step that empties the text of acts that are over:
 
 ```ts
 "surface-store: dispatches.text": (old, row) => (row["endedAt"] === null ? old : ""),
 ```
+
+For a column that is renamed, `undefined` only says that the old one is gone: the test must also show that its values stand in the new one.
 
 Nothing is published yet, so until then the record may be taken anew from the build of now, with one command. Do it a last time from the very build that is published first, and commit it with that release:
 

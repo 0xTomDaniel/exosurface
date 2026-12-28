@@ -13,7 +13,7 @@ void it("acceptance-safe-update: a surface an older build saved shows every word
     const { open, report, typed, whole } = await shownTo(older.server, older.ann, older.session, "a new page");
     assert.deepEqual(older.lost, [], "a step of a table lost or changed what the older build saved in it");
     assert.deepEqual({ typed, ...whole }, { typed: TYPED, ...SAVED_WHOLE });
-    assert.deepEqual(await older.settings(), SETTINGS);
+    assert.deepEqual(await older.settings(), SETTINGS, "the switch someone turned off is off, no other is, and the chosen model is the same");
     const press = () => report.value.causes.find(({ cause }) => cause === PRESSED);
     assert.deepEqual([press()?.ref, press()?.ended], ["go", undefined], "the press waits");
     older.answer();

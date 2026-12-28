@@ -16,7 +16,7 @@ import {
   str,
   union,
 } from "@earendil-works/pi-roam/v1";
-import { toolSwitches } from "@earendil-works/pi-roam/v1/harness";
+import { switchSchemas, toolSwitches } from "@earendil-works/pi-roam/v1/harness";
 import type { CauseId, CauseState, Undelivered } from "./editor/exo-on-surface.ts";
 import { Change, Found, Insert, Look, Move, Reading, Remove, Replied, Reply, Revised, Search, Value, Write } from "./exo-form.ts";
 import { surfacesPlugin } from "./plugin.ts";
@@ -185,4 +185,10 @@ export const SurfaceActs = surfacesPlugin.remote("surface-acts", {
 
 /** Exo's surface tools, each switchable in a place's settings. */
 export const SURFACE_TOOLS = ["read", "search", "insert", "change", "remove", "move", "value", "write", "reply"] as const;
-export const SurfaceToolsKind = surfacesPlugin.thing("tools", toolSwitches(SURFACE_TOOLS, "Exosurface"));
+const { Tool, Disabled } = switchSchemas(SURFACE_TOOLS);
+const SurfaceToolsV1 = surfacesPlugin.thing("tools", toolSwitches(["read", "search", "insert", "change", "remove", "move", "value", "reply"], "Exosurface"));
+/** Version 2 has the switch of `write`. */
+export const SurfaceToolsKind = SurfaceToolsV1.evolve(
+  (kind) => kind.state("disabled", Disabled).method("switchTool", obj({ tool: Tool, on: bool() }), Disabled),
+  { input: obj({ disabled: Disabled }) },
+);

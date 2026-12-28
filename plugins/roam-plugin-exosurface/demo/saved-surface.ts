@@ -32,8 +32,8 @@ export const TYPED = "We leave at nine ";
 export const PRESSED = "waiting press";
 /** What is shown of the surface: beside the first comment one that Exo answered outside the surface, and in its thread when it was asked again. */
 export const SAVED_WHOLE = { ...WHOLE, comments: [...WHOLE.comments, "seat: Is it booked?", "seat: It is booked"] };
-/** What was chosen in Pi Roam's settings for all surfaces: Exo's tools that are off, and the model that names a surface. */
-export const SETTINGS = { off: ["search"], namer: "scripted" };
+/** What was chosen in Pi Roam's settings for all surfaces: Exo's tools that someone turned off, and the model that names a surface, its provider by name. */
+export const SETTINGS = { off: ["search"], namer: { provider: "scripted", model: "scripted", thinking: "off" } };
 
 type Provider = NonNullable<ReturnType<typeof idOf<typeof CompatibleKind>>>;
 
@@ -103,6 +103,13 @@ async function asleep(server: TestServer, session: SessionId): Promise<void> {
   }
 }
 
+/** The scripted model's provider, the only one, as Pi Roam lists it. */
+async function providerRow(host: Awaited<ReturnType<TestServer["client"]>>) {
+  const { list } = await host.get(ThingsList, { workspace: PI_WORKSPACE, kind: CompatibleKind.name, from: "" }, context);
+  const [row] = (await until(list, ({ rows }) => rows.length > 0, within("the scripted model", context))).rows;
+  if (!row) throw new Error("no provider for the scripted model");
+  return row;
+}
 /** This plugin's two settings as `who` holds them. */
 async function heldSettings(server: TestServer, who: PagePerson) {
   const at = async ({ name: kind }: typeof SurfaceToolsKind | typeof ModelsKind) => ({
@@ -117,12 +124,15 @@ async function choose(server: TestServer, owner: PagePerson, provider: Provider)
   const [flips, names] = [withTicks(tools, "edit"), withTicks(models, "edit")];
   if (!flips || !names) throw new Error("the owner may not change the settings");
   await flips.switchTool({ tool: "search", on: false }, context);
-  await names.setNamer({ choice: { provider, model: SETTINGS.namer as ModelId, thinking: "off" } }, context);
+  await names.setNamer({ choice: { provider, model: SETTINGS.namer.model as ModelId, thinking: "off" } }, context);
 }
 async function settingsOf(server: TestServer, who: PagePerson): Promise<typeof SETTINGS> {
   const { tools: { disabled }, models: { namer } } = await heldSettings(server, who);
   if (!disabled || !namer) throw new Error(`${who.name} may not read the settings`);
-  return { off: [...(await until(disabled, () => true, context))], namer: (await until(namer, () => true, context))?.model ?? "none" };
+  const chosen = await until(namer, () => true, context);
+  const row = await providerRow(await server.client(who, context));
+  const provider = idOf(CompatibleKind, row) === chosen?.provider ? row.name : "another";
+  return { off: [...(await until(disabled, () => true, context))], namer: { provider, model: chosen?.model ?? "none", thinking: chosen?.thinking ?? "none" } };
 }
 
 /** Writes a surface with the build of now, as a person and Exo do, stops Pi Roam while a press waits, and keeps what is on disk as text. Gives what of this plugin's has nothing in it: its steps are not seen. */
@@ -134,9 +144,7 @@ export async function takeSurface(): Promise<readonly string[]> {
     const machine = { home: server.home, owner: await owner(server, context) };
     const ann = await personAt(server, "Ann");
     const host = await server.client(ann, context);
-    const { list } = await host.get(ThingsList, { workspace: PI_WORKSPACE, kind: CompatibleKind.name, from: "" }, context);
-    const [row] = (await until(list, ({ rows }) => rows.length > 0, within("the scripted model", context))).rows;
-    const provider = row && idOf(CompatibleKind, row);
+    const provider = idOf(CompatibleKind, await providerRow(host));
     if (!provider) throw new Error("no provider for the scripted model");
     const { session } = await (await host.get(MyHome, {}, context)).newSurface({ act: "new", model: { provider, model: "scripted" as ModelId, thinking: "off" } }, context);
     if (session === null) throw new Error("no surface was made");
