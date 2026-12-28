@@ -286,9 +286,9 @@ export function takeRound(on: Places, {rounds, refs, cause}: {rounds: readonly n
       for (const held of made.has(ref) ? on.whole(ref) : []) if (touched.has(held)) all.add(held);
       continue;
     }
-    const root = removed(ref)?.root ?? ref;
+    const root = rootOf(ref, removed);
     if (!refs.includes(root)) throw new Refused('gone', `The block ${ref} was removed with ${root}, and comes back with it.`);
-    for (const held of touched) if (!on.stands(held) && removed(held)?.root === ref) all.add(held);
+    for (const held of touched) if (!on.stands(held) && removed(held) !== null && rootOf(held, removed) === ref) all.add(held);
   }
   return {refs: all, steps: [...acts].reverse().map(act => ({
     act: {...act, changed: act.changed.filter(({ref}) => all.has(ref))},
@@ -360,6 +360,20 @@ export function undo(on: Places, act: OperationRow, later: readonly OperationRow
   return {changed, counting};
 }
 
+/**
+ * The block that the gone `ref` comes back with: the root its row names, while that is gone by the same act. A version may have brought that
+ * one back without it: then the outermost of those around it that are still gone so, or itself.
+ */
+export function rootOf(ref: Ref, removed: (ref: Ref) => RemovedRow | null | undefined): Ref {
+  const row = removed(ref);
+  if (row == null) return ref;
+  const isWith = (other: RemovedRow | null | undefined): other is RemovedRow => other?.how === row.how && other.root === row.root && other.operation === row.operation && same(other.by, row.by);
+  if (isWith(removed(row.root))) return row.root;
+  let top = row;
+  for (let above = removed(row.was.parent ?? ''); isWith(above); above = removed(above.was.parent ?? '')) top = above;
+  return top.ref;
+}
+
 /** What `act` brought back, by a version, by a put back or by an undo: each block goes again when that is undone. */
 const cameBack = ({changed}: OperationRow): Ref[] => changed.flatMap(({ref, place, how}) => place === 'made' && how !== null ? [ref] : []);
 /**
@@ -381,13 +395,15 @@ export function goneBefore(act: OperationRow): {went: ReadonlyMap<Ref, Operation
   }};
 }
 /**
- * The rows of what goes again, as those before they came back were, when they had gone in more than one act or a version had made one of them other than it
- * went: Removed is as it was then, with what someone wrote there. Else none, and they go together now.
+ * The rows of what goes again, as those before they came back were, when they had gone in more than one act or with others that stayed
+ * gone, or a version had made one of them other than it went: Removed is as it was then, with what someone wrote there. Else none, and
+ * they go together now.
  */
 export function goneAgain(act: OperationRow, went: ReadonlyMap<Ref, OperationRow>, gone: ReadonlyMap<Ref, {block: Block}>): Map<Ref, Omit<RemovedRow, 'revision'>> {
   const rows = new Map<Ref, Omit<RemovedRow, 'revision'>>();
-  let isOther = new Set(cameBack(act).flatMap(ref => went.get(ref)?.revision ?? [])).size > 1;
-  for (const ref of cameBack(act)) {
+  const back = new Set(cameBack(act));
+  let isOther = new Set([...back].flatMap(ref => went.get(ref)?.revision ?? [])).size > 1;
+  for (const ref of back) {
     const from = went.get(ref), one = from?.changed.find(it => it.ref === ref), block = gone.get(ref)?.block;
     if (from === undefined || one?.was == null || one.how === null || block === undefined) continue;
     const {was, how} = one, {id: operation, author: by, time, cause} = from;
@@ -399,6 +415,8 @@ export function goneAgain(act: OperationRow, went: ReadonlyMap<Ref, OperationRow
     };
     const into = how === 'joined' ? from.changed.find(({ref: its, slots}) => its !== ref && slots.length > 0)?.ref : undefined;
     rows.set(ref, {ref, how, was, author: was.author, by, time, cause, operation, root: how === 'removed' ? above(ref) : ref, ...into === undefined ? {} : {into}});
+    // What went inside it and did not come back with it is inside it again.
+    isOther ||= how === 'removed' && from.changed.some(({ref: its, place, how: way}) => place === 'removed' && way === 'removed' && !back.has(its) && above(its) === above(ref));
   }
   if (!isOther) rows.clear();
   return rows;
@@ -445,9 +463,10 @@ export function putBack(on: Places, root: Ref, {act, later, removed}: {act: Oper
   const row = removed(root);
   if (row === null) throw new Refused('gone', `No block ${root} was removed from this surface.`);
   if (row.how !== 'removed') throw new Refused('gone', `The block ${root} was not removed: ${row.how === 'joined' ? 'its line was joined to another' : row.how === 'closed' ? 'it closed when it was no longer needed' : 'the act that made it was undone'}.`);
-  if (row.root !== root) throw new Refused('gone', `The block ${root} was removed with ${row.root}, and comes back with it.`);
+  const its = rootOf(root, removed);
+  if (its !== root) throw new Refused('gone', `The block ${root} was removed with ${its}, and comes back with it.`);
   if (act === null) throw new Refused('gone', `The act that removed ${root} is not known.`);
-  const back = act.changed.flatMap(one => one.place === 'removed' && one.was !== null && removed(one.ref)?.root === root && removed(one.ref)?.operation === act.id ? [{...one, place: one.place, was: one.was}] : []);
+  const back = act.changed.flatMap(one => one.place === 'removed' && one.was !== null && removed(one.ref)?.operation === act.id && rootOf(one.ref, removed) === root ? [{...one, place: one.place, was: one.was}] : []);
   // From the act itself on: what else left in it, such as the column the block stood in, stays away.
   settleBack(on, back, new Map(), {revision: act.revision, later: [act, ...standing(later)]});
   return back;

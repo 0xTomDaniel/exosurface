@@ -216,6 +216,47 @@ void test('rule: Removed is after an undo as it was before: with the words a blo
   assert.equal(desk.words['a '], 'Written since');
 });
 
+void test('rule: what went inside a block that comes back without it, as an older version has it, is in Removed by itself and can be put back; after an undo it is inside again, and after a redo by itself', () => {
+  const desk = deskOf(put('box', group('card'), {'': 'Tickets'}), say('a', 'One'));
+  const version = desk.version();
+  desk.act(put('list', line('bullet'), {'': 'List'}, 'box'), say('in', 'Inside', 'list'), say('tram', 'Tram', 'box'));
+  desk.act({do: 'remove', ref: 'box'});
+  const listed = () => removedBlocks(Object.values(desk.removed), desk.acts).map(({ref, held}) => [ref, held.map(one => one.ref)]).sort(([one], [two]) => String(one) < String(two) ? -1 : 1);
+  const whole = [['box', ['list', 'in', 'tram']]], apart = [['list', ['in']], ['tram', []]];
+  assert.deepEqual(listed(), whole);
+  const back = desk.back(version);
+  assert.deepEqual(listed(), apart);
+  const undo = desk.undo(back);
+  assert.deepEqual(listed(), whole);
+  desk.undo(undo);
+  assert.deepEqual(listed(), apart);
+  const inside = desk.take(ann, [{do: 'putBack', ref: 'in'}]);
+  assert.ok(!inside.ok && inside.code === 'gone');
+  desk.act({do: 'putBack', ref: 'list'});
+  desk.act({do: 'putBack', ref: 'tram'});
+  assert.equal(desk.outline(), 'box box/list list/in box/tram a');
+  // Put back whole after an undo, as if nothing had come between; and removed again without them, they stay by themselves.
+  const other = deskOf(put('box', group('card'), {'': 'Tickets'}), say('a', 'One')), old = other.version();
+  other.act(say('tram', 'Tram', 'box'));
+  other.act({do: 'remove', ref: 'box'});
+  other.undo(other.back(old));
+  other.act({do: 'putBack', ref: 'box'});
+  assert.equal(other.outline(), 'box box/tram a');
+  other.act({do: 'remove', ref: 'box'});
+  other.back(old);
+  other.act({do: 'remove', ref: 'box'});
+  assert.deepEqual(removedBlocks(Object.values(other.removed), other.acts).map(({ref}) => ref).sort(), ['box', 'tram']);
+});
+
+void test('rule: a row that stands in another table than in the version is brought back with what the table it is in has a place for', () => {
+  // The document lets no row leave its table: two surfaces that both have the row stand for one where it did.
+  const costs = put('u', {type: 'items', text: true, value: {show: 'table', fields: [{id: 'cost', holds: 'number'}, {id: 'when', holds: 'time'}]}}, {'': 'Other', names: 'What', 'field:cost': 'Cost', 'field:when': 'When'});
+  const version = deskOf(...table('t')).version(), desk = deskOf(put('t', heading, {'': 'Costs'}), costs, put('t1', {type: 'item', text: true, value: {fields: {cost: {number: 9, unit: '$'}, when: {time: '9:00'}}}}, {'': 'Train'}, 'u'));
+  undone(desk, () => desk.back(version, 't1'));
+  const row = desk.shown().find(({ref}) => ref === 't1');
+  assert.deepEqual([row?.parent, row?.words, row?.value], ['u', {'': 'Flights'}, {fields: {cost: {number: 1, unit: '$'}, when: {time: '9:00'}}}]);
+});
+
 void test('rule: what Exo did in a round is still taken back after one of its blocks was brought back, but for that block', () => {
   const desk = deskOf(say('a', 'One'), say('b', 'Two'));
   const version = desk.version();

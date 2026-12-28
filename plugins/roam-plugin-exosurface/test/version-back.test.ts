@@ -136,6 +136,20 @@ void it("rule: one block is brought back, changed or gone, with the Keep, the pr
   assert.deepEqual(await words(), { a: "One", c: "Third", mine: "Mine" });
 });
 
+void it("rule: a line that went with the card it stood in is in Removed by itself once an older version has the card back without it, and is put back there", async () => {
+  const { page } = await surfaceOf(insert("card", { type: "group", text: true, value: { as: "card" } }, { "": "Tickets" }), line("a", "One"));
+  const old = named(await page.finish("one"));
+  await changed(page, line("tram", "Tram", "card"));
+  await changed(page, { do: "remove", ref: "card" });
+  done(await page.bringBack("back", old));
+  assert.deepEqual(await removed(page), [["tram", { "": "Tram" }]]);
+  await undo(page, "back", "undo");
+  assert.deepEqual((await page.removed()).map(({ ref, held }) => [ref, held.map((one) => one.ref)]), [["card", ["tram"]]]);
+  await undo(page, "undo", "redo");
+  done(await page.act({ do: "putBack", ref: "tram" }));
+  assert.deepEqual((await page.stands()).map(({ ref, parent }) => [ref, parent]), [["card", null], ["tram", "card"], ["a", null]]);
+});
+
 void it("rule: who may only read lists and reads versions and is refused bringing one back, Exo too, and nobody gets at the versions of a surface they may not open", async () => {
   const { session, page } = await surfaceOf(line("a", "One"));
   const old = named(await page.finish("one"));

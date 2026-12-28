@@ -115,7 +115,7 @@ type Cells = Record<string, Block['value'][string]>;
  * the other fields stays. Any other block, and a row whose table comes back with it, is as it was.
  */
 function inItems(was: VersionBlock, old: ReadonlyMap<Ref, VersionBlock>, now: ReadonlyMap<Ref, Shown>, is?: Shown): VersionBlock {
-  const [table, then] = [now.get(was.parent ?? ''), old.get(was.parent ?? '')];
+  const [table, then] = [now.get(is?.parent ?? was.parent ?? ''), old.get(was.parent ?? '')];
   if (was.type !== 'item' || table === undefined || then === undefined) return was;
   // Cast: the fields of a checked items block.
   const fields = (of: VersionBlock) => new Map((of.value['fields'] as unknown as {id: string; holds: string}[]).map(({id, holds: what}) => [id, what]));

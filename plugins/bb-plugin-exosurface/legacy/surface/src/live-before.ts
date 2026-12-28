@@ -2,7 +2,7 @@
 // is in the operations. The words are kept once a run of typing, as the text was before the run, and once for every
 // operation that changes them; nothing is kept for each letter or batch.
 // And the list of the blocks someone removed, from the rows their removal left.
-import {actsOf, lastOf, placeBack, standing} from './live-moves.ts';
+import {actsOf, lastOf, placeBack, rootOf, standing} from './live-moves.ts';
 import type {Block, OperationRow, RemovedRow, Surface} from './live-document.ts';
 import type {Ref} from '../../../../roam-plugin-exosurface/editor/blocks.ts';
 
@@ -88,11 +88,12 @@ export interface RemovedBlock {ref: Ref; block: Omit<Went, 'words' | 'parent' | 
  * operations that removed a block with others inside it.
  */
 export function removedBlocks(rows: readonly RemovedRow[], acts: readonly OperationRow[]): RemovedBlock[] {
-  const roots: RemovedRow[] = [], inside = new Map<Ref, RemovedRow[]>();
+  const roots: RemovedRow[] = [], gone = new Map(rows.map(row => [row.ref, row])), inside = new Map<Ref, RemovedRow[]>();
   for (const row of rows) {
     if (row.how !== 'removed') continue;
-    if (row.root === row.ref) roots.push(row);
-    else inside.set(row.root, [...inside.get(row.root) ?? [], row]);
+    const root = rootOf(row.ref, ref => gone.get(ref));
+    if (root === row.ref) roots.push(row);
+    else inside.set(root, [...inside.get(root) ?? [], row]);
   }
   // An operation has its blocks in reading order, the rows are in none. Its revision is not always theirs: an undo may have them gone again.
   const actOf = (by: OperationRow['author'], id: string) => `${by.kind} ${by.kind === 'person' ? by.person : by.session} ${id}`;
@@ -165,7 +166,7 @@ export function roundBlocks(surface: Surface, {rounds, acts, cause}: LatestRound
   const told = (ref: Ref): RoundBlock[] => {
     const of = (some: readonly OperationRow[]) => some.flatMap(act => act.changed.flatMap(one => one.ref === ref ? [{...one, act}] : []));
     const block = surface.blocks.get(ref), did = of(its), [first] = did, last = lastOf(ref, block !== undefined, its, counting);
-    if (first === undefined || last === null || (block === undefined && removed(ref)?.root !== ref)) return [];
+    if (first === undefined || last === null || (block === undefined && (removed(ref) === undefined || rootOf(ref, removed) !== ref))) return [];
     const later = counting.filter(({revision}) => revision > last.act.revision), since = of(later);
     const at = (slot: string, revision: number) => { const text = texts(ref)(slot); return wordsAt(revision, text.last, text.earlier); };
     const {was} = first, left = since.find(one => one.was !== null)?.was ?? block;
