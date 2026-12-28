@@ -21,7 +21,7 @@ export async function commentedServer() {
   });
   const server = await startServer();
   return {
-    server,
+    server, model,
     /** A session of `who`, its Exo there. */
     session: (who: Person) => startSession(server, who, model),
     /** `last`: the server that runs now, after a restart. */

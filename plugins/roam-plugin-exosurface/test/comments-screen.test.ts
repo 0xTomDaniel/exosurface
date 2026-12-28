@@ -7,6 +7,7 @@ import { BACKGROUND_CONTEXT as context, type SessionId } from "@earendil-works/p
 import { person, type TestServer, thingsStore } from "@earendil-works/pi-roam/v1/testing";
 import { PRESS } from "../demo/estimate.ts";
 import { changesIn } from "../demo/itinerary.ts";
+import { wordsOf } from "../demo/scripted-model.ts";
 import { NARROW } from "../demo/surface-page.ts";
 import { commentedServer, commenter, screenOf } from "./comments/screen.ts";
 import { everyKind, insert, plain } from "./every-kind.ts";
@@ -462,17 +463,28 @@ void it("roam-page-turns#acceptance-press: presses made while the answer to one 
 });
 
 void it("roam-page-turns#acceptance-press: at the top of the page a button stays under a resting mouse when the first letter typed in the line above it moves Exo's summary, and the press reaches Exo once", { skip }, async () => {
-  const { hers, kept, keptAll, close } = await pressing();
+  const { hers, close } = await pressing();
+  /** Exo's summary as it is seen, and where: null when it is not. */
+  const SUMMARY = `(() => {
+    const one = document.querySelector(".sheet .batch");
+    if (!one?.checkVisibility({ visibilityProperty: true, opacityProperty: true })) return null;
+    const at = (of) => of.getBoundingClientRect(), [lunch, go] = ["lunch", "go"].map((ref) => at(document.querySelector('.b[data-id="' + ref + '"]')));
+    return (at(one).bottom <= lunch.top ? "above Lunch: " : at(one).top >= lunch.bottom && at(one).bottom <= go.top ? "between Lunch and go: " : "elsewhere: ") + one.querySelector("span").textContent;
+  })()`;
+  /** The presses Exo's model was given, with the finished changes it was told with each. */
+  const given = () => (running.model.requests.findLast(({ messages }) => messages.some((one) => wordsOf(one).includes("Soup: ")))?.messages ?? []).map(wordsOf)
+    .flatMap((words) => { const press = PRESS.exec(words)?.[1]; return press === undefined ? [] : [[(JSON.parse(press) as { button?: string }).button, changesIn(words).map(({ ref }) => ref)]]; });
   try {
     await hers.clickLine("lunch");
+    await hers.wait(`${SUMMARY} === "above Lunch: Exo added 3 blocks"`);
     const at = { ...await hers.browser.evaluate<{ x: number; y: number }>(`(({ left, top, height }) => ({ x: left + 30, y: top + height / 2 }))(document.querySelector('.b[data-id="go"] .viz').getBoundingClientRect())`), button: "left", clickCount: 1 };
-    await hers.type("Fish: ");
-    // Only then the marks are drawn anew: whoever presses sooner presses what was there before.
-    await hers.wait(`!document.querySelector('.b[data-id="lunch"]').classList.contains("add")`);
+    await hers.type("Soup: ");
+    // Her letters make Lunch hers: the summary goes between Lunch and the button. Were it drawn elsewhere, left where it is or not drawn, this would end too: its words count one block less.
+    await hers.wait(`${SUMMARY} !== "above Lunch: Exo added 3 blocks"`);
     for (const type of ["mousePressed", "mouseReleased"]) await hers.browser.call("Input.dispatchMouseEvent", { type, ...at });
-    await keptAll(1);
+    for (const end = Date.now() + 5000; given().length === 0 && Date.now() < end;) await sleep(20);
     await hers.wait(`!document.querySelector(".foot .status")`);
-    assert.deepEqual(kept(), [["go", ["lunch"]]]);
+    assert.deepEqual(given(), [["go", ["lunch"]]]);
   } finally {
     await close();
   }
