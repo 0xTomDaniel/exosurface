@@ -1,5 +1,5 @@
 // shared-page#acceptance-safe-update: Pi Roam's server started on the store an older build of this plugin left
-// (saved/, taken by demo/surface-update), then the surface as the signed-in person who wrote it reads it.
+// (saved/server.sql), then the surface as the signed-in person who wrote it reads it.
 import assert from "node:assert/strict";
 import { it } from "node:test";
 import { BACKGROUND_CONTEXT as context, until } from "@earendil-works/pi-roam/v1";

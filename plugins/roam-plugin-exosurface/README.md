@@ -113,13 +113,7 @@ Each value in `server.sql` must be as it was after the steps, or the test names 
 
 For a column that is renamed, `undefined` only says that the old one is gone: the test must also show that its values stand in the new one.
 
-Nothing is published yet, so until then the record may be taken anew from the build of now, with one command. Do it a last time from the very build that is published first, and commit it with that release:
-
-```sh
-plugins/roam-plugin-exosurface/demo/surface-update take
-```
-
-From then on never run `take` again: stores of that version are on people's machines.
+The build 591609ff405c is in use with a person's data, so its record is the first published one, as its device is below: nothing in it is ever taken anew. `forms.json` only grows, by `demo/surface-update add`, and `server.sql` stays as it is; a surface of a later build would stand in a file beside it.
 
 ### On people's devices
 

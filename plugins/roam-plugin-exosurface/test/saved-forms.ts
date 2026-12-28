@@ -33,8 +33,6 @@ export async function checkedForms(): Promise<{ readonly forms: Forms; readonly 
   const { forms, unrecorded, broken } = await comparedWith(recordedForms());
   return { forms, problems: [...broken, ...unrecorded] };
 }
-/** Writes the record anew, from the forms of now alone. */
-export const takeForms = async () => { recordForms((await comparedWith({})).forms); };
 /** Adds to the record what is new, and gives it; refused while anything that is in the record is not as it was. */
 export async function addForms(): Promise<readonly string[]> {
   const { forms, unrecorded, broken } = await comparedWith(recordedForms());

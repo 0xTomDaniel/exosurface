@@ -1,21 +1,21 @@
 // A surface saved by an older build of this plugin, opened by the build of now: beside each other what was saved and what its
 // signed-in person is shown. Then a surface stopped in the middle of Exo's turn, opened by a build whose tasks keep another
-// form. What is not as it was ends it with an error. With `take` or `add` it keeps the record of what older
-// builds saved instead (README.md, "Before you publish").
+// form. What is not as it was ends it with an error. With `add` it puts new
+// forms in the record of what older builds saved instead (README.md, "Before you publish").
 import assert from "node:assert/strict";
 import { isDeepStrictEqual } from "node:util";
 import { BACKGROUND_CONTEXT as context, until } from "@earendil-works/pi-roam/v1";
 import { within } from "@earendil-works/pi-roam/v1/testing";
 import { SurfaceActs } from "../contract.ts";
 import { updatable } from "../test/next-build.ts";
-import { addForms, checkedForms, takeForms } from "../test/saved-forms.ts";
+import { addForms, checkedForms } from "../test/saved-forms.ts";
 import { storedTasks } from "../test/stored.ts";
 import { clientOf, personAt } from "../test/support.ts";
 import { drawn, REMOVED, shownTo } from "./backed-up.ts";
 import { PRESS, startSession, TOOLS, turnsOf } from "./estimate.ts";
 import { closing, limited, runDemo } from "./limits.ts";
 import { inWord } from "./report-follower.ts";
-import { openSaved, PRESSED, SAVED_WHOLE as WHOLE, SETTINGS, takeSurface, TYPED } from "./saved-surface.ts";
+import { openSaved, PRESSED, SAVED_WHOLE as WHOLE, SETTINGS, TYPED } from "./saved-surface.ts";
 import { scriptedModel } from "./scripted-model.ts";
 
 const say = (step: string, what: string) => { process.stdout.write(`${step}: ${what}\n`); };
@@ -114,15 +114,8 @@ async function atWork(beside: (what: string, saved: unknown, shown: unknown) => 
 
 const [what = "show", ...more] = process.argv.slice(2);
 runDemo(async () => {
-  if (more.length > 0 || !["show", "take", "add"].includes(what)) throw new Error("usage: surface-update [take | add]");
+  if (more.length > 0 || !["show", "add"].includes(what)) throw new Error("usage: surface-update [add]");
   if (what === "show") return show();
-  if (what === "add") {
-    const added = await addForms();
-    say("added to the record", added.length === 0 ? "nothing, it has every form" : `\n  ${added.join("\n  ")}`);
-    return;
-  }
-  await takeForms();
-  const empty = await takeSurface();
-  say("taken anew", "the record of the forms and the saved surface, both in test/saved");
-  say("nothing saved in", empty.join(", ") || "none: every table and column has something");
+  const added = await addForms();
+  say("added to the record", added.length === 0 ? "nothing, it has every form" : `\n  ${added.join("\n  ")}`);
 });
