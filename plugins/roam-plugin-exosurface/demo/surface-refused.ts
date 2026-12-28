@@ -49,7 +49,8 @@ runDemo(async () => {
   const opened = async (path: string, name: string): Promise<string> => {
     const window = await RoamWindow.signedIn(server, tom);
     await window.open(path);
-    await limited("what the page says", () => window.problem(), window);
+    // In the main part: the sidebar's own may stand there first.
+    await limited("what the page says", () => window.browser.wait(`[...document.querySelectorAll("[data-exo-problem]")].some((one) => one.closest("[data-exo-sidebar]") === null && one.innerText.includes("cannot be opened"))`), window);
     await window.type("Lost words");
     const { all } = await window.words();
     say(`  the page at ${path === "/" ? "the start address" : "the surface"}`, all.join(" | "));

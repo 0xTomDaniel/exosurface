@@ -14,6 +14,7 @@ import type { ModelChoice } from "@earendil-works/pi-roam/v1/harness";
 import { Things } from "@earendil-works/pi-roam/v1/server";
 import { SessionWorkspace } from "@earendil-works/pi-roam/v1/sessions";
 import type { ServerCtx } from "../server-host.ts";
+import { assertOpens } from "../surfaces.ts";
 import { messages } from "./messages.ts";
 import { canRead, openHome, sessionsIn } from "./open-home.ts";
 import { type ActRow, PlaceStore } from "./store.ts";
@@ -35,6 +36,8 @@ export type AsPerson = <T>(work: (ctx: ServerCtx) => Promise<T>) => Promise<T>;
 
 /** The session of `press`, or of the person's act before it that no window has shown yet; undefined when its session was deleted. `ctx` is the server's. */
 export async function makeSurface({ person, act: id, model }: Press, asPerson: AsPerson, ctx: ServerCtx): Promise<SessionId | undefined> {
+  // First: while Pi Roam refuses the surfaces' store, a session made could not be opened, and would stay behind.
+  await assertOpens(ctx);
   const store = await ctx.get(PlaceStore, {});
   const last = await settleAct(person, ctx);
   if (last?.act === id && last.session === undefined) return undefined;

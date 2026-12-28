@@ -3,18 +3,23 @@
 import assert from "node:assert/strict";
 import type { Server } from "node:net";
 import { after, before, describe, it } from "node:test";
-import { BACKGROUND_CONTEXT as context, type SessionId, until } from "@earendil-works/pi-roam/v1";
-import { owner, type PagePerson, type TestServer, thingsStore, within } from "@earendil-works/pi-roam/v1/testing";
+import { setTimeout as sleep } from "node:timers/promises";
+import { BACKGROUND_CONTEXT as context, type SessionId, until, type WorkspaceId } from "@earendil-works/pi-roam/v1";
+import { owner, type PagePerson, person, type TestServer, thingsStore, within } from "@earendil-works/pi-roam/v1/testing";
 import { SurfaceReport } from "../contract.ts";
 import { breakable, doorAt } from "../demo/surface-page.ts";
+import { StoreObject } from "../surface-store.ts";
 import { insert, plain } from "./every-kind.ts";
-import { everyRow, savedByAnother } from "./stored.ts";
-import { makeSession, placeAndSession, put, RoamWindow, savedAs, setStartApp, startRoam } from "./support/roam-window.ts";
+import { pressNew } from "./removal.ts";
+import { everyRow, refuseWords, savedByAnother } from "./stored.ts";
+import { childrenOf, makeSession, placeAndSession, put, RoamWindow, savedAs, setStartApp, startRoam } from "./support/roam-window.ts";
 
 const skip = process.env["CHROMIUM_BIN"] ? false : "no headless Chromium here (CHROMIUM_BIN)";
-const REFUSED = "This surface cannot be opened. Its saved work is untouched.";
+const REFUSED = "This surface cannot be opened.";
+const UNTOUCHED = "Its saved work is untouched.";
 const NEWER = "It was saved by a newer version of Exosurface. Update to open it.";
-const UNLISTED = "Your surfaces cannot be listed. Their saved work is untouched.";
+/** The surfaces in the sidebar, the newest first. */
+const LISTED = ["Trip", "Plan", "Notes"] as const;
 
 /** From the page's first moment: every answer comes late, as from a slow server, and what the page says is wrong is noted. */
 const SLOW = `{
@@ -34,12 +39,15 @@ const SLOW = `{
 
 let server: TestServer;
 let tom: PagePerson;
-/** The page that stays open while the server is stopped and started. */
+/** The page of the test that runs, open while the server is stopped and started. */
 let window: RoamWindow;
 /** Where the server was when that page was loaded, and what leads from there to the one that runs. */
 let port = 0;
 let door: Server | undefined;
-let [plan, notes] = ["", ""] as SessionId[] as [SessionId, SessionId];
+let place: WorkspaceId;
+/** The address of Notes. */
+let address = "";
+let [notes, plan, trip] = ["", "", ""] as SessionId[] as [SessionId, SessionId, SessionId];
 /** Pi Roam stops and starts again, on the same data, where the open page finds it. */
 async function restarted(meanwhile: () => void = () => undefined): Promise<void> {
   const { dataDir } = server;
@@ -52,11 +60,33 @@ async function restarted(meanwhile: () => void = () => undefined): Promise<void>
 const back = () => window.browser.evaluate(`window.back(); dispatchEvent(new Event("online"))`);
 
 /** The words by which surface-refused.tsx knows a refusal: Pi Roam has no other sign of it for a page. */
-async function wordedAs(words: RegExp): Promise<void> {
-  const report = (await server.client(tom, context)).hold(SurfaceReport, { session: notes }, context);
+async function wordedAs(words: RegExp, session = notes): Promise<void> {
+  const report = (await server.client(tom, context)).hold(SurfaceReport, { session }, context);
   const state = await until(report.state, ({ kind }) => kind === "failed", within("Pi Roam to refuse the store", context));
-  assert.match(state.kind === "failed" ? state.cause.error.message : "", words, "Pi Roam words its refusal otherwise: see OWN_STORE and NEWER in surface-refused.tsx");
+  assert.match(state.kind === "failed" ? state.cause.error.message : "", words, "Pi Roam words its refusal otherwise: see OF_A_TABLE and STAYS in surface-refused.tsx");
   report.release();
+}
+/** A new page at `path` in place of the last one: the door is for a page that is open, and loads none. */
+async function openAt(path = "/"): Promise<void> {
+  await RoamWindow.closeAll();
+  ({ port } = server);
+  window = await RoamWindow.signedIn(server, tom);
+  await window.browser.call("Page.addScriptToEvaluateOnNewDocument", { source: SLOW });
+  await window.open(path);
+}
+/** The same with `session` in view, and what cuts it off. */
+async function openSurface(session: SessionId, ...lines: readonly string[]): Promise<void> {
+  await openAt();
+  await window.surface();
+  await breakable(window.browser);
+  await window.choose(session);
+  await window.says(...lines);
+}
+/** Types `words` at the end of the second line. */
+async function typeOn(words: string): Promise<void> {
+  await window.browser.click('.b[data-id="b2"] .txt');
+  await window.browser.call("Input.dispatchKeyEvent", { type: "keyDown", key: "End", code: "End", windowsVirtualKeyCode: 35 });
+  await window.type(words);
 }
 /** Until all that stands below Pi Roam's bar on `page` is `shown`, with nothing to type in. */
 async function refusedOn(page: RoamWindow, ...shown: readonly string[]): Promise<void> {
@@ -67,11 +97,13 @@ async function refusedOn(page: RoamWindow, ...shown: readonly string[]): Promise
   assert.equal(await page.browser.evaluate(`document.querySelectorAll(".sheet, textarea, input, [contenteditable]").length`), 0, "there is nothing to type in");
   assert.equal(await page.browser.evaluate(wanted), true);
 }
-/** The same on a page opened now at `path`. */
-async function openedAt(path: string, ...shown: readonly string[]): Promise<void> {
+/** The same on a new page, opened at each of `paths` in turn. */
+async function openedAt(paths: Readonly<Record<string, readonly string[]>>): Promise<void> {
   const page = await RoamWindow.signedIn(server, tom);
-  await page.open(path);
-  await refusedOn(page, ...shown);
+  for (const [path, shown] of Object.entries(paths)) {
+    await page.open(path);
+    await refusedOn(page, ...shown);
+  }
   assert.deepEqual(page.browser.errors, []);
   await page.close();
 }
@@ -81,20 +113,22 @@ void describe("a surface that cannot be opened", () => {
   before(async () => {
     if (skip) return;
     server = await startRoam();
-    ({ port } = server);
     tom = await owner(server, context);
     await setStartApp(server, tom);
     window = await RoamWindow.signedIn(server, tom);
     await window.open();
-    const { place } = placeAndSession(await window.surface());
+    const home = await window.surface();
+    ({ place } = placeAndSession(home));
     const things = await thingsStore(server.host, context);
     const made = async (name: string) => {
       const session = await makeSession(things, place, name, tom);
-      await put(server, session, insert("b1", plain, { "": `${name} for May` }));
+      await put(server, session, insert("b1", plain, { "": `${name} for May` }), insert("b2", plain, { "": "Ask Ben" }));
       return session;
     };
     notes = await made("Notes");
+    address = home.address.replace(placeAndSession(home).session, notes);
     plan = await made("Plan");
+    trip = await made("Trip");
   });
   after(async () => {
     if (skip) return;
@@ -103,31 +137,47 @@ void describe("a surface that cannot be opened", () => {
   });
 
   void it("a surface that is slow to open, or whose connection or server is away for a moment, is not said to be refused", { skip }, async () => {
+    await openSurface(notes, "Notes for May", "Ask Ben");
     const { browser } = window;
-    await browser.call("Page.addScriptToEvaluateOnNewDocument", { source: SLOW });
-    await window.open();
-    await window.blank();
-    await breakable(browser);
     await window.choose(plan);
-    await window.says("Plan for May");
-    await window.choose(notes);
     await browser.wait(`document.querySelector(".exo-editor") === null`);
     await browser.evaluate("window.cut()");
     await back();
-    await window.says("Notes for May");
+    await window.says("Plan for May", "Ask Ben");
     await restarted();
     await back();
-    await put(server, notes, insert("b2", plain, { "": "Ask Ben" }));
-    await window.says("Notes for May", "Ask Ben");
+    await put(server, plan, insert("b3", plain, { "": "Pack" }));
+    await window.says("Plan for May", "Ask Ben", "Pack");
     assert.deepEqual(await browser.evaluate("window.said"), []);
   });
 
-  void it("shared-page#acceptance-safe-refused: surfaces a newer version saved are said to be untouched, and are; what was typed before stays on the device until they open", { skip }, async () => {
-    const { browser } = window;
-    await browser.click('.b[data-id="b2"] .txt');
-    await browser.call("Input.dispatchKeyEvent", { type: "keyDown", key: "End", code: "End", windowsVirtualKeyCode: 35 });
-    await browser.evaluate("window.cut()");
-    await window.type(" soon");
+  void it("rule: a store that a refused save stopped is not said to be refused: the next New surface starts it again, and the page that waited shows its surface", { skip }, async () => {
+    // Held, as by a page that asks nothing: one that shows a surface, or has just left it, asks, and so starts it again itself.
+    await RoamWindow.closeAll();
+    await restarted();
+    const store = await server.host.get(StoreObject, {}, context);
+    refuseWords(server.dataDir, true);
+    try {
+      await assert.rejects(put(server, trip, insert("b3", plain, { "": "Pack" })), /words refused/);
+    } finally {
+      refuseWords(server.dataDir, false);
+    }
+    await wordedAs(/^waiting for exosurface\.surfaces\.surface-store: .*words refused/, trip);
+    await openAt(address.replace(notes, trip));
+    await window.listing("Home", ...LISTED);
+    // Long enough for the page to be told: with the words taken for a refusal it says so well before.
+    await sleep(1_000);
+    assert.deepEqual(await window.browser.evaluate("window.said"), []);
+    assert.ok((await pressNew(server, await person(server, { name: "Eve" }, context), "a press")).session !== null);
+    await window.says("Trip for May", "Ask Ben");
+    assert.deepEqual(await window.browser.evaluate("window.said"), []);
+    store.release();
+  });
+
+  void it("shared-page#acceptance-safe-refused: surfaces a newer version saved are said to be untouched, and are; New surface makes none; what was typed before stays on the device until they open", { skip }, async () => {
+    await openSurface(notes, "Notes for May", "Ask Ben");
+    await window.browser.evaluate("window.cut()");
+    await typeOn(" soon");
     let asBefore: () => void = () => undefined;
     let rows: readonly string[] = [];
     await restarted(() => {
@@ -137,7 +187,11 @@ void describe("a surface that cannot be opened", () => {
     assert.ok(rows.some((row) => row.includes("Ask Ben")));
     await wordedAs(/^waiting for exosurface\.surfaces\.surface-store: .*: the store has version 2, newer than the code's 1$/);
     await back();
-    await refusedOn(window, "Home", "Plan", "Notes", `${REFUSED} ${NEWER}`);
+    await refusedOn(window, "Home", ...LISTED, `${REFUSED} ${UNTOUCHED} ${NEWER}`);
+    // As a page does that does not know of it yet.
+    const known = await childrenOf(server, place);
+    await assert.rejects(pressNew(server, tom, "a press"), /newer than the code's 1/);
+    assert.deepEqual(await childrenOf(server, place), known);
     assert.deepEqual(everyRow(server.dataDir), rows);
     await restarted(() => {
       assert.deepEqual(everyRow(server.dataDir), rows);
@@ -147,17 +201,30 @@ void describe("a surface that cannot be opened", () => {
     await savedAs(server, notes, "Notes for May", "Ask Ben soon");
   });
 
-  void it("shared-page#acceptance-safe-refused: surfaces saved in another form are said to be untouched, and are, and no cause is given", { skip }, async () => {
-    const { address } = await window.read();
-    let rows: readonly string[] = [];
-    await restarted(() => {
-      savedByAnother(server.dataDir, "other");
-      rows = everyRow(server.dataDir);
+  for (const { form, what, words, list, surface, home } of [
+    {
+      form: "other", what: "shared-page#acceptance-safe-refused: surfaces saved in another form are said to be untouched, and are, and no cause is given",
+      words: /^waiting for exosurface\.surfaces\.surface-store: .*: version 1 is recorded with another definition/,
+      list: ["Your surfaces cannot be listed. Their saved work is untouched."], surface: `${REFUSED} ${UNTOUCHED}`, home: `Your Home cannot be opened. ${UNTOUCHED}`,
+    },
+    {
+      form: "halfway", what: "rule: surfaces that a version stopped changing halfway are not said to be untouched",
+      words: /^waiting for exosurface\.surfaces\.surface-store: .*: version 1 is recorded migrating, but has no data step to resume$/,
+      list: LISTED, surface: REFUSED, home: null,
+    },
+  ] as const)
+    void it(what, { skip }, async () => {
+      let asBefore: () => void = () => undefined;
+      let rows: readonly string[] = [];
+      await restarted(() => {
+        asBefore = savedByAnother(server.dataDir, form);
+        rows = everyRow(server.dataDir);
+      });
+      await wordedAs(words);
+      await openedAt({ [address]: ["Home", ...list, surface], ...(home === null ? {} : { "/": ["Home", ...list, home] }) });
+      await restarted(() => {
+        assert.deepEqual(everyRow(server.dataDir), rows);
+        asBefore();
+      });
     });
-    await wordedAs(/^waiting for exosurface\.surfaces\.surface-store: .*: version 1 is recorded with another definition/);
-    await openedAt(address, "Home", UNLISTED, REFUSED);
-    await openedAt("/", "Home", UNLISTED, "Your Home cannot be opened. Its saved work is untouched.");
-    await server.stop(context);
-    assert.deepEqual(everyRow(server.dataDir), rows);
-  });
 });

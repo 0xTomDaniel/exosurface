@@ -42,21 +42,22 @@ export function ExoAppView({ path, focus }: AppProps): ReactNode {
   );
 }
 
-function Sidebar({ inView }: { readonly inView: string | undefined }): ReactNode {
+function Sidebar({ inView }: { readonly inView: WorkspaceId | undefined }): ReactNode {
   const { t } = useMessages(messages);
   const links = useLinks();
   const hold = useHeld(MyHome, {}, HOME);
   const home = hold.kind === "ready" ? hold.held.data.session : null;
   const surfaces = useHeld(MySurfaces, {}, SURFACES);
   const refused = useRefused(MySurfaces, {});
-  const closed = useRefused(SurfaceReport, home === null ? undefined : { session: home });
+  // Of the surface in view, whose screen holds the same: it costs no other query.
+  const closed = useRefused(SurfaceReport, inView === undefined ? undefined : { session: sessionOf(inView) });
   const refresh = surfaces.kind === "ready" ? surfaces.held.plain.refresh : undefined;
   useEffect(() => {
     refresh?.({}, BACKGROUND_CONTEXT).catch((error: unknown) => { reportError("exosurface: reading the surfaces anew", error); });
   }, [refresh]);
   return (
     <nav aria-label={t("surfaces")} className={styles["sidebar"]} data-exo-sidebar="">
-      {/* One made now could not be opened either, and would stay behind. */}
+      {/* The server would make none. */}
       {closed === undefined && <NewSurface inView={inView} />}
       <a
         aria-current={home !== null && home === inView ? "page" : undefined}
