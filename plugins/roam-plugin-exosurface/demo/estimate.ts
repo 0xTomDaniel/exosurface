@@ -26,6 +26,7 @@ import { Browser, DESKTOP, type OpenedPage, type PagePerson, type TestServer, op
 import { SurfaceDocument } from "../document-contract.ts";
 import { surfacesPlugin } from "../plugin.ts";
 import { closing, limited } from "./limits.ts";
+import { PAGE_WORDS } from "./page-words.ts";
 import { PLUGIN_FOLDER } from "./plugin-folder.ts";
 import { type Answer, type ModelRequest, type Script, type ScriptedModel, scriptedModel, wordsOf } from "./scripted-model.ts";
 
@@ -118,9 +119,10 @@ export const PERSON = `window.person = (() => {
     for (let hit = at(x, y); hit; hit = above(hit)) if (hit === one) return { x, y };
     return null;
   };
-  /** Every word the page shows now, and each total among them. */
+  /** Every word the page shows now, and what of it is which; and each total that a block of the surface says. */
   const words = () => read(document.body);
-  const totals = () => [...words().matchAll(/Total: ([^\\n]*)/g)].map(([, said]) => said.trim());
+  const page = ${PAGE_WORDS};
+  const totals = () => page().content.flatMap((said) => /^Total: (.*)/.exec(said)?.[1] ?? []);
   const total = () => totals()[0] ?? "";
   const light = (colour) => {
     const paint = document.createElement("canvas").getContext("2d");
@@ -143,7 +145,7 @@ export const PERSON = `window.person = (() => {
       label: light(getComputedStyle(said).color),
     };
   };
-  return { field, button, pressable, words, totals, total, look };
+  return { field, button, pressable, words, page, totals, total, look };
 })();`;
 /** In the page, before its first script: what it sends on its connection, and ways to lose that or what comes back. */
 const CONNECTION = `{
