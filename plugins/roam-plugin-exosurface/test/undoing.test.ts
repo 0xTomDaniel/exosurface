@@ -560,25 +560,25 @@ void it("words go back in beside what another made of the letter or the word nex
 });
 
 void it("words go back in behind the whole word when another wrote on at the word before them, undone and done again", { skip }, async (t) => {
-  const { ann, bob, both, undo, redo, noErrors } = await two(t, [line("cut", "Pack bag today"), line("typed", "Pack bag")]);
+  const { ann, bob, both, undo, redo, noErrors } = await two(t, [line("cut", "I can help"), line("typed", "Pack bag")]);
   await ann.putCaret("typed");
   await ann.typeEach(" today");
-  await both("typed", ["Pack bag today", "Pack bag today"]);
+  await both("typed", ["I can help", "Pack bag today"]);
   await undo();
-  await both("taken back", ["Pack bag today", "Pack bag"]);
+  await both("taken back", ["I can help", "Pack bag"]);
   await bob.putCaret("typed");
   await bob.typeEach("gage");
-  await both("he wrote on", ["Pack bag today", "Pack baggage"]);
+  await both("he wrote on", ["I can help", "Pack baggage"]);
   await redo();
-  await both("done again", ["Pack bag today", "Pack baggage today"]);
+  await both("done again", ["I can help", "Pack baggage today"]);
   await ann.putCaret("cut");
-  for (let times = 0; times < 6; times++) await ann.press("Backspace");
-  await both("cut", ["Pack bag", "Pack baggage today"]);
+  for (let times = 0; times < 5; times++) await ann.press("Backspace");
+  await both("cut", ["I can", "Pack baggage today"]);
   await bob.putCaret("cut");
-  await bob.typeEach("gage");
-  await both("he wrote on here too", ["Pack baggage", "Pack baggage today"]);
+  await bob.typeEach("’t");
+  await both("he wrote on here too", ["I can’t", "Pack baggage today"]);
   await undo();
-  await both("the words are back", ["Pack baggage today", "Pack baggage today"]);
+  await both("the words are back", ["I can’t help", "Pack baggage today"]);
   noErrors();
 });
 
