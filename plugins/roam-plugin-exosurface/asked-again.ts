@@ -1,12 +1,12 @@
 // What Exo's conversation keeps of an act that failed and is asked again, on the session's worker. A person who tries again
 // asks the same words under a new act, and the failed one still stands in the conversation: Exo would read them twice.
-// And how its last turn ended, for a server that was away then.
+// And how its last turn ended, for a server that was away then, and which turn is under way.
 import { allow, constant, deny, until } from "@earendil-works/pi-roam/v1";
 import { conversationId } from "@earendil-works/pi-roam/v1/harness";
 import type { ContextEdit, Conversation, EntryRecord } from "@earendil-works/pi-roam/v1/worker";
 import { SessionHarness, SessionSettings } from "@earendil-works/pi-roam/v1/worker/harness";
 import { ExoConversation, type Repeated } from "./contract.ts";
-import { causeOf, tellBroken } from "./ending.ts";
+import { causeOf, tellBroken, underWay } from "./ending.ts";
 import { surfacesPlugin } from "./plugin.ts";
 import type { ServerCtx, ServerHost } from "./server-host.ts";
 
@@ -20,18 +20,25 @@ export function serveConversation(host: ServerHost): void {
     ExoConversation,
     ({ session }, _caller, _admitted, self) => {
       const [harness, settings] = [self.registry(SessionHarness), self.registry(SessionSettings)];
-      const main = async (ctx: ServerCtx): Promise<Conversation | undefined> => {
+      const opened = async (ctx: ServerCtx) => {
         // A worker this call just started is still opening them.
         const open = await until(harness, (one) => one !== undefined, ctx);
         const known = await until(settings, (one) => one !== undefined, ctx);
-        if (open === undefined || !known?.known) return undefined;
-        await open.ready(ctx);
-        return open.durable.conversation(conversationId(known.main), ctx);
+        return open === undefined || !known?.known ? undefined : { open, id: conversationId(known.main) };
+      };
+      const main = async (ctx: ServerCtx): Promise<Conversation | undefined> => {
+        const own = await opened(ctx);
+        await own?.open.ready(ctx);
+        return own?.open.durable.conversation(own.id, ctx);
       };
       return {
         tellBroken: async (_asked, ctx) => {
           const conversation = await main(ctx);
           return conversation === undefined ? { kept: true, broke: false } : tellBroken(session, conversation, ctx);
+        },
+        underWay: async (_asked, ctx) => {
+          const own = await opened(ctx);
+          return { causes: own === undefined ? [] : await underWay(own.open.durable, own.id, ctx) };
         },
         askedAgain: async ({ cause, acts }, ctx) => {
           const conversation = await main(ctx);
