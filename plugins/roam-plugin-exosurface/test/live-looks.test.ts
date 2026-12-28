@@ -50,7 +50,7 @@ void it("shared-page#acceptance-pause: one person pauses Exo for both; what is c
   try {
     const { pass } = await pageClock(surface.browser);
     const bob = await surface.another("Bob");
-    await says(surface, "Exo can edit this surface. Purple edge: last changes.");
+    await says(surface, "Exo can edit here. A purple edge marks its changes.");
     await press(bob, "Pause Exo");
     await Promise.all([surface, bob].map((one) => says(one, "Exo is paused. It still answers when you write @Exo.")));
     await surface.putCaret("b1");
@@ -61,7 +61,7 @@ void it("shared-page#acceptance-pause: one person pauses Exo for both; what is c
     assert.deepEqual(asked(surface), []);
 
     await press(surface, "Resume Exo");
-    await Promise.all([surface, bob].map((one) => says(one, "Exo can edit this surface. Purple edge: last changes.")));
+    await Promise.all([surface, bob].map((one) => says(one, "Exo can edit here. A purple edge marks its changes.")));
     await pass(LEFT);
     assert.deepEqual(asked(surface), []);
     await surface.typeEach(" hotel");
@@ -182,7 +182,7 @@ for (const size of [NARROW, WIDE])
   void it(`what the bar says at rest and while a person writes takes the same room, so that no line moves at the first letter, ${String(size.width)} wide`, { skip }, async () => {
     const surface = await openSurface([line("b1", "pack"), line("b2", "book")], size);
     try {
-      await says(surface, "Exo can edit this surface. Purple edge: last changes.");
+      await says(surface, "Exo can edit here. A purple edge marks its changes.");
       await surface.putCaret("b2");
       const high = () => surface.browser.evaluate<number>(`document.querySelector(".exo-bar").offsetHeight`);
       const before = await high();

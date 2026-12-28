@@ -88,7 +88,7 @@ void describe("the surface in Exo's app", () => {
     assert.deepEqual(await window.asks(), []);
     assert.deepEqual(await window.drawnByStyle(), [], "no placeholder");
     assert.equal(shown.title, "New surface");
-    assert.deepEqual((await window.words()).all, ["Ben", "New surface", "Home", "New surface", "Notes", "Plan", "Exo can edit this surface. Purple edge: last changes.", "Clear all but kept", "Pause Exo", "New surface", "Exo"]);
+    assert.deepEqual((await window.words()).all, ["Ben", "New surface", "Home", "New surface", "Notes", "Plan", "Exo can edit here. A purple edge marks its changes.", "Clear all but kept", "Pause Exo", "New surface", "Exo"]);
     assert.deepEqual([shown.problem, shown.roamScreens], [null, []]);
     assert.deepEqual(window.browser.errors, []);
   });
@@ -178,7 +178,7 @@ void describe("the surface in Exo's app", () => {
       await window.blank();
       assert.equal((await window.named("Trip")).title, "Trip");
       assert.deepEqual(await window.drawnByStyle(), [], "no starter line");
-      assert.deepEqual((await window.words()).all, ["Eli", "New surface", "Home", "Trip", "Exo can edit this surface. Purple edge: last changes.", "Removed 4", "Clear all but kept", "Pause Exo", "Trip", "Exo"]);
+      assert.deepEqual((await window.words()).all, ["Eli", "New surface", "Home", "Trip", "Exo can edit here. A purple edge marks its changes.", "Removed 4", "Clear all but kept", "Pause Exo", "Trip", "Exo"]);
     }
     assert.deepEqual(window.browser.errors, []);
   });
