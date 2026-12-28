@@ -348,7 +348,8 @@ export class RoamWindow {
   /**
    * Deletes or archives `workspace` in Pi Roam's own coding app, opened on the surface at `address`, with the mouse: its row's
    * menu, and Delete once more where Pi Roam asks. Answers what Pi Roam then says is wrong; "not offered" when the menu lacks it.
-   * Of the surface in view Pi Roam says nothing, and shows it again: then it answers "nothing".
+   * Of the surface in view Pi Roam says nothing, leaves it and shows it again, in its own app or in Exo's: then it answers
+   * "nothing", once the surface stands there. A page left while its surface still opens gets a warning of Pi Roam's.
    */
   async railAct(address: string, workspace: WorkspaceId, act: "remove" | "archive"): Promise<string> {
     await this.open(`${new URL(address, "http://pi").pathname}?app=pi.coding.app`);
@@ -360,13 +361,16 @@ export class RoamWindow {
     await this.#shows(`document.querySelector('[data-coding-action="pi.coding.settings"]')?.checkVisibility() === true`);
     const item = `[data-coding-action="pi.coding.${act}"]`;
     if (!(await this.browser.evaluate<boolean>(`document.querySelector(${JSON.stringify(item)}) !== null`))) return "not offered";
+    await this.browser.evaluate(`navigation.addEventListener("navigate", () => { window.exoLeft = true; }, { once: true })`);
     await this.browser.click(item);
     if (act === "remove") {
       await this.#shows(`document.querySelector("[data-things-confirm-go]")?.checkVisibility() === true`);
       await this.browser.click("[data-things-confirm-go]");
     }
-    if (new URL(address, "http://pi").pathname.split("/").at(-1) === id) {
-      await this.#shows(`document.querySelector("[data-things-confirm-go], ${item.replaceAll('"', "'")}") === null`);
+    const { pathname } = new URL(address, "http://pi");
+    if (pathname.split("/").at(-1) === id) {
+      const stands = `(document.querySelector("[data-coding-rail]") !== null || document.querySelector("${SURFACE}")?.checkVisibility() === true)`;
+      await this.#shows(`document.querySelector("[data-things-confirm-go], ${item.replaceAll('"', "'")}") === null && window.exoLeft === true && location.pathname === ${JSON.stringify(pathname)} && ${stands}`);
       return "nothing";
     }
     await this.#shows(`document.querySelector("[data-error-line]")?.checkVisibility() === true`);
