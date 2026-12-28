@@ -15,7 +15,7 @@ interface Bar {
 }
 const BarContext = createContext<Bar>({ tell: () => undefined, placeOf: () => "own" });
 
-/** A button of the bar, for as long as it is there: what is in it goes where the bar has room. `name`: what the dots call it while it waits under them. `isNarrowOnly`: a wide page has it elsewhere. */
+/** A button of the bar, for as long as it is there: what is in it goes where the bar has room. `name`: what the dots call it while it waits under them; "": the button is gone, and only its place is kept. `isNarrowOnly`: a wide page has it elsewhere. */
 export function BarButton({ id, name, isNarrowOnly = false, children }: { readonly id: BarButtonId; readonly name: string; readonly isNarrowOnly?: boolean; readonly children: ReactNode }) {
   const { tell, placeOf } = useContext(BarContext);
   useLayoutEffect(() => {
@@ -38,7 +38,7 @@ export function BarButtons({ bar, children }: { readonly bar: HTMLElement | null
   const dots = useRef<HTMLButtonElement>(null);
   const panel = useRef<HTMLDivElement>(null);
   const width = useWidth(bar);
-  const form = barOf([...there.keys()], width);
+  const form = barOf([...there.keys()], width, [...there.keys()].filter((id) => there.get(id) === ""));
   const isNarrow = form !== null;
   const tell = useCallback((id: BarButtonId, name: string | undefined) => { setThere((was) => withOne(was, id, name)); }, []);
   const give = useCallback((id: BarButtonId, place: HTMLElement | null) => { setPlaces((was) => withOne(was, id, place ?? undefined)); }, []);
@@ -121,7 +121,7 @@ function useSafePresses(bar: HTMLElement | null): void {
     const life = new AbortController(), options = { capture: true, signal: life.signal };
     bar.addEventListener("pointerdown", (event) => { began = buttonAt(event); }, options);
     // The browser counts quick presses; also one beside the bar may be the first.
-    document.addEventListener("mousedown", (event) => { if (event.detail <= 1) first = { button: buttonAt(event), x: event.clientX, y: event.clientY }; }, options);
+    document.addEventListener("click", (event) => { if (event.detail === 1) first = { button: buttonAt(event), x: event.clientX, y: event.clientY }; }, options);
     const cameToFirst = (button: Element | null) => {
       if (button === null || first === null || button === first.button) return false;
       const { left, right, top, bottom } = button.getBoundingClientRect();

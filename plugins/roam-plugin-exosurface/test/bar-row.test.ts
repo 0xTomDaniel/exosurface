@@ -18,9 +18,9 @@ const [RESTS, WAITS, PAUSED] = ["Exo can edit here. A purple edge marks its chan
 const LINES = [heading("plan", "Itinerary"), ...Array.from({ length: 50 }, (_, n) => line(`l${String(n)}`, `Line ${String(n)}`)), insert("gone", plain, { "": "Boat at noon" })];
 
 /** A button of the bar, or of what hangs from it, that a person sees: by its name. */
-const named = (name: string) => `[...document.querySelectorAll(".exo-bar button")].find((one) => one.checkVisibility() && (one.ariaLabel ?? one.textContent) === ${JSON.stringify(name)})`;
+const named = (name: string) => `[...document.querySelectorAll(".exo-bar button")].find((one) => one.checkVisibility({ opacityProperty: true }) && (one.ariaLabel ?? one.textContent) === ${JSON.stringify(name)})`;
 /** The names of the buttons a person sees, from left to right, those of an open panel after them. */
-const NAMES = `[...document.querySelectorAll(".exo-bar button")].filter((one) => one.checkVisibility() && one.ariaLabel !== "Show all of it").map((one) => one.ariaLabel ?? one.textContent)`;
+const NAMES = `[...document.querySelectorAll(".exo-bar button")].filter((one) => one.checkVisibility({ opacityProperty: true }) && one.ariaLabel !== "Show all of it").map((one) => one.ariaLabel ?? one.textContent)`;
 const shows = async (browser: Browser, ...names: readonly string[]) => {
   try {
     await browser.wait(`JSON.stringify(${NAMES}) === ${JSON.stringify(JSON.stringify(names))}`);
@@ -361,5 +361,35 @@ void it("the second press of a quick two on Put back is none on Resume, which co
   assert.equal(await browser.evaluate(`${named("Resume Exo")} !== undefined`), true, "still paused");
   await press("Resume Exo");
   await browser.wait(`${named("Resume Exo")} === undefined`);
+  assert.deepEqual(ann.errors(), []);
+});
+
+void it("on a phone New replies, once all are read, gives its place to Find Exo or Resume; a quick second press there is none on them, a press later is", { skip }, async (t) => {
+  const { ann, browser, press, replies } = await open(t, PHONE);
+  await browser.wait(named("Outline"));
+  const { change } = await (await ann.page.server.client(exoOf(ann.session), context)).get(SurfaceActs, { session: ann.session }, context);
+  await change({ id: "far", round: 1, asked: { revision: (await ann.exo.read()).revision, edits: [{ ref: "l49", old: "Line", new: "Stop" }] } }, context);
+  await shows(browser, "Find Exo", "Outline", "More");
+  await replies.add("one", "l22", "Is this right?");
+  await shows(browser, "1 new reply", "Outline", "More. Waiting there: Find Exo");
+  // Down the surface the bar stands still at the top.
+  await browser.evaluate(`document.querySelector('.b[data-id="l20"]').scrollIntoView({ block: "center" })`);
+  const place = await browser.evaluate<{ x: number; y: number }>(`((one) => { const { right, top, height } = one.getBoundingClientRect(); return { x: right - 12, y: top + height / 2 }; })(${named("1 new reply")})`);
+  const click = async (clickCount: number) => { for (const type of ["mousePressed", "mouseReleased"]) await browser.call("Input.dispatchMouseEvent", { type, ...place, button: "left", clickCount }); };
+  const isReplyInSight = `[...document.querySelectorAll(".thread .msg")].some((one) => one.textContent.includes("Is this right?") && ((of) => of.top > 40 && of.bottom < innerHeight)(one.getBoundingClientRect()))`;
+  await click(1);
+  await browser.wait(isReplyInSight);
+  await shows(browser, "Find Exo", "Outline", "More");
+  await click(2);
+  await browser.evaluate("new Promise((done) => setTimeout(done, 300))");
+  assert.equal(await browser.evaluate(isReplyInSight), true, "the reply stays in sight");
+  await shows(browser, "Find Exo", "Outline", "More");
+  await press("More");
+  await press("Pause Exo");
+  await shows(browser, "Resume Exo", "Outline", "More. Waiting there: Find Exo");
+  await press("Resume Exo");
+  await shows(browser, "Find Exo", "Outline", "More");
+  await click(1);
+  await browser.wait(`((at) => at.top > 40 && at.bottom < innerHeight)(document.querySelector('.b[data-id="l49"]').getBoundingClientRect())`);
   assert.deepEqual(ann.errors(), []);
 });

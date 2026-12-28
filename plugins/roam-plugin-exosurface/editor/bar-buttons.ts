@@ -18,9 +18,10 @@ interface NarrowBar {
   readonly rest: readonly BarButtonId[];
 }
 
-/** What a bar of this `width` does with the buttons that are `there`; null: each stands in its own place. The width alone decides that, so that no button moves to the dots because another came. */
-export function barOf(there: readonly BarButtonId[], width: number): NarrowBar | null {
+/** What a bar of this `width` does with the buttons that are `there`; null: each stands in its own place. The width alone decides that, so that no button moves to the dots because another came. One of `gone` only keeps its place: it has that until a needed one is there, and none under the dots. */
+export function barOf(there: readonly BarButtonId[], width: number, gone: readonly BarButtonId[] = []): NarrowBar | null {
   if (width >= WIDE) return null;
-  const [needed = null, ...waiting] = NEEDED.filter((one) => there.includes(one));
+  const all = NEEDED.filter((one) => there.includes(one));
+  const [needed = all[0] ?? null, ...waiting] = all.filter((one) => !gone.includes(one));
   return { needed, waiting, rest: REST.filter((one) => there.includes(one)) };
 }

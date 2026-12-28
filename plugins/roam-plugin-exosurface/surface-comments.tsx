@@ -54,7 +54,7 @@ interface Props {
   readonly leadsTo?: (block: Ref) => void;
   /** Where the button stands that leads to what the person has not read. */
   readonly news?: HTMLElement | null;
-  /** Gets what that button says, before it is drawn; undefined: there is nothing to lead to. */
+  /** Gets what that button says, before it is drawn; "": it is gone and its place is kept; undefined: there is nothing to lead to. */
   readonly newsSay?: (words: string | undefined) => void;
   /** What Exo did for each act about a line, and the marks that show it. */
   readonly did: {
@@ -344,8 +344,10 @@ function OnBlocks(props: Props & { readonly live: Live; readonly me: { readonly 
   });
   const commented = useMemo(() => new Set(threads.messages.map(({ block }) => block)), [threads]);
   const unreadOn = (block: Ref) => (commented.has(block) ? threadsOn(threads, block) : []).reduce((sum, one) => sum + unreadIn(threads, one, person), 0);
+  /** What the button to them opened is open: its place is kept once all is read and it is gone. A press that comes late would hit what moved there, on a phone "Clear all but kept". */
+  const isPlaceKept = wanted?.sought === true;
   const fresh = blocks.map(({ ref, line }) => ({ ref, line, unread: unreadOn(ref) })).filter(({ unread }) => unread > 0);
-  const newsSays = fresh.length > 0 ? t("newReplies", fresh.reduce((sum, { unread }) => sum + unread, 0)) : undefined;
+  const newsSays = fresh.length > 0 ? t("newReplies", fresh.reduce((sum, { unread }) => sum + unread, 0)) : isPlaceKept ? "" : undefined;
   const { newsSay } = props;
   useEffect(() => {
     newsSay?.(newsSays);
@@ -373,9 +375,14 @@ function OnBlocks(props: Props & { readonly live: Live; readonly me: { readonly 
   });
   return (
     <Steady places={places} open={open?.block ?? null}>
-      {props.news && newsSays !== undefined && createPortal(
+      {props.news && fresh.length > 0 && createPortal(
         // The person's cursor stays in its line, but not in the box, which is of another thread then.
         <button type="button" className="main" onMouseDown={(event) => { if (document.activeElement !== box.current) event.preventDefault(); }} onClick={toNext}>{newsSays}</button>,
+        props.news,
+      )}
+      {props.news && fresh.length === 0 && isPlaceKept && createPortal(
+        // As wide as the button. It takes the press, and the cursor stays where it is.
+        <span className="place" onMouseDown={(event) => { event.preventDefault(); }}><button type="button" inert>{t("newReplies", 0)}</button></span>,
         props.news,
       )}
       {why !== undefined && (!isShown || refusedOn !== open?.block) && <ErrorLine text={why.say} />}

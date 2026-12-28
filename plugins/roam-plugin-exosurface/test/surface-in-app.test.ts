@@ -16,7 +16,7 @@ import { ITS_LINES, ITS_VALUES, makeSession, placeAndSession, put, putItinerary,
 import { seenUntil, watch } from "./words-seen.ts";
 
 /** The button of Exo's bar that leads to what is new. */
-const NEWS = `[...document.querySelectorAll(".exo-bar button")].find((one) => /new repl/.test(one.textContent))`;
+const NEWS = `[...document.querySelectorAll(".exo-bar button")].find((one) => /new repl/.test(one.textContent) && one.checkVisibility({ opacityProperty: true }))`;
 
 let server: TestServer;
 let things: TestThings;

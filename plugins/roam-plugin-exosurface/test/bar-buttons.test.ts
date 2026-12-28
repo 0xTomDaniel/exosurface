@@ -16,6 +16,12 @@ void it("with nothing needed a narrow bar has the outline and the dots alone, an
   assert.deepEqual(barOf(["outline"], PHONE), { needed: null, waiting: [], rest: [] });
 });
 
+void it("a button that only keeps its place has the one beside the outline while no needed button is there, and never waits under the dots", () => {
+  assert.deepEqual(barOf(["news", "outline", "clear"], PHONE, ["news"]), { needed: "news", waiting: [], rest: ["clear"] });
+  for (const one of ["undo", "resume", "find"] as const) assert.deepEqual(barOf(["news", one, "outline", "clear"], PHONE, ["news"]), { needed: one, waiting: [], rest: ["clear"] });
+  assert.equal(barOf(["news", "find", "outline"], DESKTOP, ["news"]), null);
+});
+
 void it("a bar with room for the whole set keeps every button in its own place, whatever is there", () => {
   assert.equal(barOf(["news", "find", "outline", "removed", "clear", "resume"], DESKTOP), null);
   assert.equal(barOf([], DESKTOP), null);
