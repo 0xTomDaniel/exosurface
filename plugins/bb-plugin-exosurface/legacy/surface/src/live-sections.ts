@@ -400,6 +400,7 @@ export function savedIn(row: unknown): Saved | null {
     return {ref, type, value: {...value} as Shown['value'], parent, slots: texts.map(([slot]) => slot), words: Object.fromEntries(texts), keep: null, priority: null, typed: 0, other: 0};
   })};
 }
+// Not strict: each reads the part it needs of a larger row.
 const MadeRow = z.object({
   author: z.discriminatedUnion('kind', [z.object({kind: z.literal('person'), person: z.string().min(1), name: z.string()}), z.object({kind: z.literal('exo'), session: z.string().min(1)})]),
   time: z.iso.datetime(),

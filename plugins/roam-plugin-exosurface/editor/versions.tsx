@@ -207,8 +207,9 @@ export function useVersions({ calls, page, box, name, send, isAgain, diagram }: 
       event.preventDefault();
       leave();
     };
-    document.addEventListener("keydown", key);
-    return () => { document.removeEventListener("keydown", key); };
+    // After the document, where an open panel of the bar takes it.
+    window.addEventListener("keydown", key);
+    return () => { window.removeEventListener("keydown", key); };
   }, [isLooking, leave]);
 
   const blocks = read !== undefined && read.id === atId ? read.blocks : undefined;
@@ -224,7 +225,7 @@ export function useVersions({ calls, page, box, name, send, isAgain, diagram }: 
     setRefused(undefined);
     const end = send({ cause, version, ...(ref !== undefined && { ref }) });
     const act = { isUndone: false };
-    const back = page.acted({ id: cause, turned: () => { act.isUndone = true; }, refs: [...look.lines.map((one) => one.ref), ...look.since.flatMap(({ refs }) => refs)], saved: end.then(revisionOf) });
+    const back = page.acted({ id: cause, turned: () => { act.isUndone = !act.isUndone; }, refs: [...look.lines.map((one) => one.ref), ...look.since.flatMap(({ refs }) => refs)], saved: end.then(revisionOf) });
     const told = await end;
     const revision = revisionOf(told);
     // In one sentence, with its count.

@@ -2,7 +2,7 @@
 // back. What the list says is versions-list.test.ts, what differs version-look.test.ts, what bringing back does version-back.test.ts.
 import assert from "node:assert/strict";
 import { it } from "node:test";
-import type { Viewport } from "@earendil-works/pi-roam/v1/testing";
+import type { Browser, Viewport } from "@earendil-works/pi-roam/v1/testing";
 import { breakable, holdBack, letGo, NARROW, WIDE } from "../demo/surface-page.ts";
 import { follow } from "../demo/report-follower.ts";
 import { insert, plain } from "./every-kind.ts";
@@ -519,14 +519,16 @@ void it("rule: a button that brings back keeps the focus while others change its
   }
 });
 
+/** The version of the act, which the page counts in, is asked for and waits until `letGo`; all else goes out. */
+const holdCount = (browser: Browser) => browser.evaluate(`(() => { const { send } = WebSocket.prototype; const late = []; const read = (data) => typeof data === "string" ? data : new TextDecoder("latin1").decode(data); WebSocket.prototype.send = function (data) { if (/\\{"version":/.test(read(data))) late.push([this, data]); else send.call(this, data); }; window.lateOnes = () => late.length; window.letGo = () => { WebSocket.prototype.send = send; for (const [one, data] of late) send.call(one, data); }; })()`);
+
 void it("rule: who takes the version back by the key before the bar could say that it was brought back is told no more of it, and offered no Undo", { skip }, async () => {
   const surface = await trip();
   try {
     const { page, hands, browser } = surface;
     await hands.look(OLD);
     await hands.sees("Added since: Tram 28");
-    // The version of the act, which the page counts in, is asked for and waits; all else goes out.
-    await browser.evaluate(`(() => { const { send } = WebSocket.prototype; const late = []; const read = (data) => typeof data === "string" ? data : new TextDecoder("latin1").decode(data); WebSocket.prototype.send = function (data) { if (/\\{"version":/.test(read(data))) late.push([this, data]); else send.call(this, data); }; window.lateOnes = () => late.length; window.letGo = () => { WebSocket.prototype.send = send; for (const [one, data] of late) send.call(one, data); }; })()`);
+    await holdCount(browser);
     await hands.press("Bring this version back");
     await browser.wait("window.lateOnes() > 0");
     await hands.press("Back to now");
@@ -702,6 +704,59 @@ void it("rule: a version brought back after a clearing is what a phone's bar off
     await surface.says("museum", "Museum at ten");
     await surface.upToDate();
     assert.deepEqual(await words(page), ["Museum at ten", "Tram 28", "Lunch at one"]);
+  } finally {
+    await surface.close();
+  }
+});
+
+void it("rule: on a phone Escape closes the words of an old version's bar and nothing else; pressed again it leaves the version", { skip }, async () => {
+  const surface = await trip(NARROW);
+  try {
+    const { hands, browser } = surface;
+    const isOpen = `document.querySelector(".old .whole")?.innerText.includes("Nothing changes until you bring it back.") === true`;
+    await hands.look(OLD);
+    await browser.wait(`document.activeElement?.role === "region"`);
+    await surface.press("Tab");
+    await browser.wait(`document.activeElement?.ariaLabel === "Show all of it"`);
+    await surface.press("Enter");
+    await browser.wait(isOpen);
+    await surface.press("Escape");
+    await browser.wait(`!document.querySelector(".old .whole")`);
+    // Leaving would take the version away by now.
+    await browser.evaluate("new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done)))");
+    assert.equal(await browser.evaluate(`document.querySelector(".old")?.checkVisibility() === true`), true, "the version is still there");
+    assert.equal(await browser.evaluate("document.activeElement.ariaLabel"), "Show all of it");
+    await surface.press("Escape");
+    await browser.wait(`!document.querySelector(".old")`);
+    assert.deepEqual(surface.errors(), []);
+  } finally {
+    await surface.close();
+  }
+});
+
+void it("rule: who takes the version back and brings it again by the key before the bar could say so is told of it, and its Undo takes it back", { skip }, async () => {
+  const surface = await trip();
+  try {
+    const { page, hands, browser } = surface;
+    await hands.look(OLD);
+    await hands.sees("Added since: Tram 28");
+    await holdCount(browser);
+    await hands.press("Bring this version back");
+    await browser.wait("window.lateOnes() > 0");
+    await hands.press("Back to now");
+    await hands.sees("Museum at nine");
+    await undoingOn(browser).undo();
+    await surface.says("museum", "Museum at ten");
+    await undoingOn(browser).redo();
+    await surface.says("museum", "Museum at nine");
+    await surface.upToDate();
+    await letGo(browser);
+    await hands.sees("You brought back the version of ");
+    await hands.press("Undo");
+    await surface.says("museum", "Museum at ten");
+    await surface.upToDate();
+    assert.deepEqual(await words(page), ["Museum at ten", "Tram 28", "Lunch at one"]);
+    assert.deepEqual(surface.errors(), []);
   } finally {
     await surface.close();
   }
