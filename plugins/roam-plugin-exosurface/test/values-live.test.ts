@@ -2,11 +2,12 @@
 import assert from "node:assert/strict";
 import { it } from "node:test";
 import type { Browser } from "@earendil-works/pi-roam/v1/testing";
-import { holdBack, letGo, openSurface } from "../demo/surface-page.ts";
+import { holdBack, letGo } from "../demo/surface-page.ts";
 import type { InputBlock } from "../editor/blocks.ts";
 import { insert, plain } from "./every-kind.ts";
+import { oneServer, skip } from "./one-server.ts";
 
-const skip = process.env["CHROMIUM_BIN"] ? false : "no headless Chromium here (CHROMIUM_BIN)";
+const openSurface = await oneServer();
 const input = (ref: string, value: InputBlock["value"], words: string) => insert(ref, { type: "input", text: true, value }, { "": words });
 const option = (ref: string, words: string) => insert(ref, { type: "option", text: true, value: { sends: ref } }, { "": words }, "meal");
 const BLOCKS = [
@@ -136,8 +137,9 @@ void it("why an act was refused is still there to be read after a later act went
     await bob.browser.wait(`!${bob.part("todo", ".ck")}.disabled`);
     await bob.tick("todo");
     await surface.saved((blocks) => { assert.deepEqual(blocks.get("todo")?.value, { holds: "check", value: true }); });
-    // Long enough for the page to be told that this one was taken.
-    await new Promise((done) => setTimeout(done, 1_000));
+    // The page is told that this one was taken before it shows what Exo does after it.
+    assert.ok((await surface.exo.act(insert("later", plain, { "": "from Exo" }))).ok);
+    await bob.says("later", "from Exo");
     assert.ok((await bob.browser.evaluate<string>(`document.querySelector("[role=alert]")?.innerText ?? "gone"`)).includes(why));
     await sixLater(bob.browser);
     await bob.tick("todo");
@@ -161,6 +163,93 @@ void it("the drawing is taken down when the person leaves the surface, and when 
     assert.equal(await hold(), true);
     await surface.browser.call("Runtime.evaluate", { expression: "window.second = open(location.href); undefined", userGesture: true });
     await down();
+    assert.deepEqual(surface.errors(), []);
+  } finally {
+    await surface.close();
+  }
+});
+
+void it("acceptance-units: an amount set without a unit keeps its own, and the next one below starts in it, outside and in a card", { skip }, async () => {
+  const rice = (ref: string, parent?: string) => insert(ref, { type: "input", text: true, value: { holds: "number", value: 20, unit: "kilograms" } }, { "": "Rice" }, parent);
+  const surface = await openSurface([rice("out"), insert("card", { type: "group", text: true, value: { as: "card" } }, { "": "To buy" }), rice("in", "card")]);
+  try {
+    const bob = await surface.another("Bob");
+    for (const [ref, place] of [["out", ".sheet >"], ["in", '[data-id="card"]']] as const) {
+      await surface.fill(ref, "30", "Enter");
+      for (const one of [surface, bob]) await one.values({ [ref]: "30 kilograms" });
+      await surface.putCaret(ref);
+      await surface.press("Enter");
+      await surface.typeEach("Beans");
+      // The other person gives the new one its number.
+      const beans = `[...document.querySelectorAll('${place} .b[data-type="amount"]')].find((one) => one.querySelector(".txt").textContent === "Beans")`;
+      await bob.browser.wait(beans);
+      const next = await bob.browser.evaluate<string>(`${beans}.dataset.id`);
+      await bob.values({ [next]: "0 kilograms" });
+      await bob.fill(next, "5", "Enter");
+      for (const one of [surface, bob]) await one.values({ [ref]: "30 kilograms", [next]: "5 kilograms" });
+      await surface.saved((blocks) => {
+        assert.deepEqual([ref, next].map((one) => blocks.get(one)?.value), [30, 5].map((value) => ({ holds: "number", value, unit: "kilograms" })));
+        assert.equal(blocks.get(next)?.parent, blocks.get(ref)?.parent);
+      });
+    }
+    // Another unit is said with the number, and goes on too.
+    await bob.fill("out", "12 bags", "Enter");
+    await surface.values({ out: "12 bags" });
+    assert.deepEqual(surface.errors(), []);
+  } finally {
+    await surface.close();
+  }
+});
+
+void it("a slider moved by the mouse or by keys is one change, at the end of the move; the other sees it, a refused one goes back", { skip }, async () => {
+  const slider = (ref: string, parent?: string) => insert(ref, { type: "input", text: true, value: { holds: "number", value: 3, unit: "nights", slider: { min: -10, max: 10 } } }, { "": `Stay ${ref}` }, parent);
+  const surface = await openSurface([
+    slider("out"), insert("card", { type: "group", text: true, value: { as: "card" } }, { "": "Trip" }), slider("in", "card"), insert("end", plain, { "": "End" }),
+    insert("unset", { type: "input", text: true, value: { holds: "number", value: null, unit: "nights", slider: { min: 2, max: 9 } } }, { "": "Nobody has set it" }),
+    insert("sample", { type: "group", text: true, value: { as: "card", example: true } }, { "": "How it could look" }), slider("drawn", "sample"),
+  ]);
+  try {
+    const bob = await surface.another("Bob");
+    const value = (ref: string) => surface.exo.read().then(({ blocks }) => (blocks.find((block) => block.ref === ref)?.value as { readonly value: number }).value);
+    const range = (ref: string) => surface.part(ref, "input[type=range]");
+    const stands = (one: typeof bob | typeof surface, ref: string, at: number) => one.browser.wait(`${range(ref)}?.value === "${String(at)}" && ${one.part(ref, "output")}.textContent === "${String(at)} nights"`);
+    assert.equal(await surface.browser.evaluate(`${surface.part("unset", "output")}.textContent`), "");
+    for (const ref of ["out", "in"]) {
+      await surface.browser.wait(`${range(ref)}?.matches(":enabled")`);
+      const before = (await surface.exo.read()).revision;
+      const { left, right, y } = await surface.browser.evaluate<{ readonly left: number; readonly right: number; readonly y: number }>(`((one) => { one.scrollIntoView({ block: "center" }); const { left, right, top, height } = one.getBoundingClientRect(); return { left, right, y: top + height / 2 }; })(${range(ref)})`);
+      const mouse = (type: string, x: number) => surface.browser.call("Input.dispatchMouseEvent", { type, x, y, button: "left", buttons: 1, clickCount: 1 });
+      await mouse("mousePressed", left + (right - left) * 0.65);
+      for (const part of [0.5, 0.3, 0.1]) await mouse("mouseMoved", left + (right - left) * part);
+      await mouse("mouseMoved", left - 20);
+      await stands(surface, ref, -10);
+      assert.deepEqual([await value(ref), (await surface.exo.read()).revision], [3, before], "nothing is saved while it moves");
+      await mouse("mouseReleased", left - 20);
+      await stands(bob, ref, -10);
+      assert.deepEqual([await value(ref), (await surface.exo.read()).revision], [-10, before + 1], "one change");
+      // A key held down.
+      await surface.browser.evaluate(`${range(ref)}.focus()`);
+      const key = (type: string) => surface.browser.call("Input.dispatchKeyEvent", { type, key: "ArrowRight", code: "ArrowRight", windowsVirtualKeyCode: 39 });
+      for (let times = 0; times < 3; times++) await key("keyDown");
+      await stands(surface, ref, -7);
+      assert.equal(await value(ref), -10);
+      await key("keyUp");
+      await stands(bob, ref, -7);
+      assert.deepEqual([await value(ref), (await surface.exo.read()).revision], [-7, before + 2]);
+    }
+    await surface.saved((blocks) => { assert.deepEqual(blocks.get("in")?.value, { holds: "number", value: -7, unit: "nights", slider: { min: -10, max: 10 } }); });
+    assert.equal(await surface.browser.evaluate(`document.querySelectorAll('[data-id="sample"] input[type=range]').length`), 0, "an example has none");
+    await surface.shows("3 nights");
+    // What Bob's page sends stays on its way until his right is gone.
+    await holdBack(bob.browser);
+    await bob.browser.evaluate(`${range("in")}.focus()`);
+    for (const type of ["keyDown", "keyUp"]) await bob.browser.call("Input.dispatchKeyEvent", { type, key: "End", code: "End", windowsVirtualKeyCode: 35 });
+    await stands(bob, "in", 10);
+    await surface.role(bob, "viewer");
+    await letGo(bob.browser);
+    await bob.shows("You do not have the right to do this on this surface.");
+    await stands(bob, "in", -7);
+    await bob.browser.wait(`${range("in")}.matches(":disabled") && ${range("out")}.matches(":disabled")`);
     assert.deepEqual(surface.errors(), []);
   } finally {
     await surface.close();

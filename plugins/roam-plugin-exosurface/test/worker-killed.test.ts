@@ -67,10 +67,8 @@ async function kill(when: "starting" | "running" = "running"): Promise<number> {
     pid = now?.status === when ? now.pid : 0;
     return pid !== 0;
   });
-  if (when === "starting") {
-    process.kill(pid, "SIGSTOP"); // So it gets no further, and is there for longer than a look.
-    await sleep(400);
-  }
+  process.kill(pid, "SIGSTOP"); // So it gets no further, and is there for longer than a look.
+  await sleep(400);
   process.kill(pid, "SIGKILL");
   await eventually("its end", async () => { const now = await worker(); return now === undefined || !("pid" in now) || now.pid !== pid; });
   return pid;
@@ -102,7 +100,8 @@ async function isAway(): Promise<void> {
 /** Kills it at the start that stops the turn too. Its rest, 8 s by now, ends only once the plugin `isOver` with it: until then it is held, and would start. */
 async function killForGood(isOver: () => boolean, when?: "starting"): Promise<void> {
   await killAtEveryStart(3, when);
-  await kill(when);
+  // As it starts, so its stop never gets through.
+  await kill("starting");
   await eventually("the session let go", isOver);
   await endRest();
   await isAway();
@@ -278,9 +277,11 @@ void it("answers Try again after it let go, once, also when the old turn was tak
   // Whatever holds the session's worker has Pi Roam go on with the old turn, as someone who opens its chat does.
   await server.host.root(async (ctx) => {
     const control = await ctx.get(SessionControl, { session });
-    await eventually("the old turn's end", async () => (await control.answer({}, ctx)).state === "idle");
+    const state = async () => (await control.answer({}, ctx)).state;
+    assert.equal(await state(), "working", "no start stopped the old turn");
+    await eventually("the old turn's next request", () => requests().length > 1);
+    await eventually("the old turn's end", async () => (await state()) === "idle");
   }, context);
-  assert.ok(requests().length > 1, "the old turn went on");
   assert.equal(await budget(), "Budget: 900", "and changed nothing");
   await press("two");
   await eventually("the answer", async () => (await budget()) !== "Budget: 900");
@@ -362,6 +363,67 @@ void it("lets go of a session that is deleted for good in Exo's turn", async () 
   await atWork();
   await removeSession(server, session);
   await isLeftAlone();
+});
+
+for (const kind of ["press", "comment"] as const) {
+  void it(`answers Try again of a ${kind} that failed while it waited behind a turn that was let go, once, and tells Exo which one is over`, async () => {
+    const asks = async (cause: string, on: { thread: string } | { block: string; thread: string }) => {
+      if (kind === "press") await press(cause);
+      else assert.deepEqual(await (await acts()).comment({ cause, page: "a page", message: "m", text: "What is left?", on }, context), { ok: true });
+    };
+    exo = never;
+    await press("one");
+    await eventually("Exo at work", () => requests().length === 1);
+    await asks("two", { block: "budget", thread: "t" });
+    await accepted("two");
+    await killForGood(() => !isWatched());
+    await opened(await server.client(ann, context), session, "a page"); // Has Exo go on, with a worker that dies again.
+    await killForGood(() => !isWatched());
+    assert.deepEqual(await told(), [["one", "failed: broke"], ["two", "failed: broke"]]);
+    // Pi Roam still has "two" waiting, and gives it to Exo in one turn with the next act.
+    exo = ({ messages }) => (messages.at(-1)?.role === "user" ? { run: CHANGE } : { say: "" });
+    await asks("three", { thread: "t" });
+    await eventually("its end", () => typeof storedAct(server.dataDir, session, "three")?.["end"] === "string");
+    await letGo();
+    // Trying again clears what failed in its own place: the comment's is its thread.
+    assert.deepEqual(await told(), [...(kind === "press" ? [] : [["one", "failed: broke"]]), ["three", "done"]]);
+    assert.equal(await budget(), "Budget: 900, 42 left");
+    assert.equal((await page.read()).revision, 2);
+    const [failed = "", again = ""] = (requests().at(-1)?.messages ?? []).filter(({ role }) => role === "user").map(wordsOf).slice(-2);
+    assert.match(failed, /<surface-act>\{"act":"two"/);
+    assert.match(again, /<surface-act>\{"act":"three"/, "in one turn");
+    assert.match(again, /<surface-over>\{"acts":\["two"\],"say":"[^"]*Do nothing for them/);
+  });
+}
+
+void it("takes a change that names no act for the first of two open ones in its turn, and tells Exo of none that is over", async () => {
+  const one = Promise.withResolvers<undefined>();
+  exo = () => one.promise.then(() => ({ say: "" }));
+  await press("one");
+  await eventually("Exo at work", () => requests().length === 1);
+  await press("two");
+  await press("three");
+  await accepted("three");
+  exo = ({ messages }) => (messages.at(-1)?.role === "user" ? { run: CHANGE } : { say: "" });
+  one.resolve(undefined);
+  const ends = () => ["one", "two", "three"].map((cause) => storedAct(server.dataDir, session, cause)?.["end"]);
+  await eventually("every end", () => ends().every((end) => typeof end === "string"));
+  await letGo();
+  assert.deepEqual(ends(), ["nothingToAdd", "done", "nothingToAdd"]);
+  assert.equal(await budget(), "Budget: 900, 42 left");
+  assert.equal(requests().length, 3, "both in one turn");
+  assert.doesNotMatch(turns().join("\n"), /surface-over/);
+});
+
+void it("tells an act as failed when its turn changed nothing and held one that was over: Exo's changes may have been refused", async () => {
+  await atWork();
+  const { over } = await (await server.client(exoOf(session), context)).get(SurfaceActs, { session }, context);
+  await over({ round: 1, causes: ["one"], how: "broke" }, context);
+  await press("two");
+  await accepted("two");
+  await over({ round: 2, causes: ["one", "two"], how: "ended" }, context);
+  assert.deepEqual(["one", "two"].map((cause) => storedAct(server.dataDir, session, cause)?.["end"]), ["broke", "broke"]);
+  await server.host.root(async (ctx) => (await ctx.get(SessionControl, { session })).stop({}, ctx), context);
 });
 
 /** Kills the next `count` workers, each as soon as its process is there. Nobody ends their rests: at every look the worker is dead. */

@@ -1,0 +1,13 @@
+/* The marks of Exo's latest round, exo-marks-drawing.ts, in the colors of page.css. */
+@scope (.exo-editor){
+.b.add{box-shadow:-2px 0 0 var(--pi)}
+.went{display:flex;gap:8px;align-items:center;flex-wrap:wrap;font-size:13px;color:var(--dim);padding:3px 4px;border-top:1px dashed var(--line);cursor:auto}
+.went span,.exo-did span{min-width:0;overflow-wrap:anywhere}
+.went b,.batch b,.exo-did b{color:var(--pi);font-weight:600}
+.batch{display:flex;gap:8px;align-items:center;font-size:13px;color:var(--dim);padding:8px 4px 2px;cursor:auto}
+.exo-did{display:flex;gap:6px;align-items:center;flex-wrap:wrap;font-size:13px;font-weight:400;line-height:1.4;color:var(--dim);padding:2px 0 4px}
+.rm{flex:none;width:24px;height:24px;padding:0;border:0;background:none;color:var(--dim);font-size:16px;line-height:1;opacity:0}
+.b:hover>.ln>.rm,.rm:focus-visible{opacity:1}
+.rm:hover{background:var(--soft);color:var(--fg)}
+@media (hover:none){.rm{opacity:.6}}
+}

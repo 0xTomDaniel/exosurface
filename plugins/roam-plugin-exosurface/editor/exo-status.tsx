@@ -1,4 +1,5 @@
 // What Exo is doing, on the open surface: the status line with Pause and Resume above it, and the circle below.
+import type { ReactNode } from "react";
 import type { CauseState, ExoOnSurface } from "./exo-on-surface.ts";
 
 type Say = (key: "exoPaused" | "exoLooks" | "exoWaits" | "exoNothing" | "exoChanged" | "exoIdle" | "exoPause" | "exoResume" | "exoWorks" | "exoRests" | "exoRestsPaused") => string;
@@ -27,13 +28,14 @@ function lineOf({ exo, sending, waiting, t }: Shown): string {
   return last.state === "nothingToAdd" ? t("exoNothing") : last.state === "done" ? t("exoChanged") : t("exoIdle");
 }
 
-/** `onPause` is absent for a person who may not edit. */
-export function ExoBar({ onPause, ...shown }: Shown & { readonly onPause?: ((paused: boolean) => void) | undefined }) {
+/** `onPause` is absent for a person who may not edit. `children` are other buttons of the bar. */
+export function ExoBar({ onPause, children, ...shown }: Shown & { readonly onPause?: ((paused: boolean) => void) | undefined; readonly children?: ReactNode }) {
   const { exo: { paused }, t } = shown;
   return (
     <div className="exo-bar">
       <span className={paused ? "dot" : isLooking(shown) ? "dot busy" : "dot on"} />
       <span className="say" role="status">{lineOf(shown)}</span>
+      {children}
       {onPause && <button type="button" onClick={() => { onPause(!paused); }}>{t(paused ? "exoResume" : "exoPause")}</button>}
     </div>
   );
@@ -43,8 +45,8 @@ export function ExoBar({ onPause, ...shown }: Shown & { readonly onPause?: ((pau
 export function ExoCircle({ exo: { working, paused, causes }, t }: Pick<Shown, "exo" | "t">) {
   const busy = working || causes.some(({ kind, state }) => kind !== "edit" && state === "saved");
   return (
-    <div className="exo-circle">
+    <span className="exo-circle">
       <span role="img" aria-label={t(busy ? "exoWorks" : paused ? "exoRestsPaused" : "exoRests")} className={busy ? "busy" : paused ? "off" : ""}>Exo</span>
-    </div>
+    </span>
   );
 }

@@ -1,0 +1,42 @@
+#!/usr/bin/env bash
+# demo/watched-chromium ARGS...   runs the Chromium that $WATCHED_CHROMIUM names, for as long as whoever started this lives.
+#
+# demo/chromium.ts names it as CHROMIUM_BIN. A killed test runs no code of its own any more, so nobody would end its Chromium
+# or remove its profile: this sees within a second that its parent is gone, and does both. Linux: it reads /proc.
+# Else it is as the Chromium itself to Pi Roam's driver: it passes a SIGTERM on, and ends when its Chromium has, with its code.
+set -m # Chromium gets a process group of its own, so that its helpers end with it.
+now() { local stat; stat=$(<"/proc/$$/stat"); read -r _ parent _ session _ <<<"${stat##*)}"; } # The name before the last ")" may hold anything.
+gone() { [[ $started_by.$parent.$session =~ ^[0-9]+\.[0-9]+\.[0-9]+$ && $parent != "$started_by" ]]; } # Not read is not gone.
+
+now
+started_by=$parent
+# Out of the caller's session: what is sent to all of the caller's group must not end this before its work is done.
+[[ $session == "$$" || ! $session =~ ^[0-9]+$ ]] || exec setsid "$0" "$@"
+
+"$WATCHED_CHROMIUM" "$@" &
+chromium=$!
+asked=
+trap 'asked=${asked:-$SECONDS}; kill -TERM "$chromium" 2>/dev/null' TERM INT HUP
+while kill -0 "$chromium" 2>/dev/null; do
+  now
+  # The driver kills what ignores its SIGTERM after 10 s. That would end this and not Chromium, so this is sooner.
+  if gone || { [[ -n $asked ]] && ((SECONDS - asked >= 5)); }; then
+    kill -KILL -- "-$chromium" 2>/dev/null
+  fi
+  sleep 1 &
+  wait -n "$chromium" "$!"
+done
+wait "$chromium"
+code=$?
+
+now
+if gone; then
+  kill -KILL -- "-$chromium" 2>/dev/null
+  for word in "$@"; do
+    # Only a profile Pi Roam's driver made, never a caller's own.
+    if [[ $word == --user-data-dir=*/pi-roam-browser-* ]]; then
+      for _ in 1 2 3; do rm -rf -- "${word#*=}" 2>/dev/null && break; sleep 0.2; done
+    fi
+  done
+fi
+exit "$code"

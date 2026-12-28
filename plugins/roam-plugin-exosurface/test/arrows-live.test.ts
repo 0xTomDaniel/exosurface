@@ -109,3 +109,29 @@ for (const viewport of [WIDE, NARROW]) {
     }
   });
 }
+
+for (const viewport of [WIDE, NARROW])
+  void it(`the arrows go into a card and an open toggle and out again, at ${String(viewport.width)}`, { skip }, async () => {
+    const surface = await openSurface([
+      line("first", "Our trip"), group("card", { as: "card" }, "Plan"), line("in-card", "Pack bags", "card"), line("also", "Book it", "card"),
+      group("open", { as: "toggle", open: true }, "More"), line("in-open", "Lock the door", "open"),
+      group("shut", { as: "toggle", open: false }, "Less"), line("in-shut", "Not seen", "shut"), line("last", "The end"),
+    ], viewport);
+    try {
+      const all = ["first", "in-card", "also", "in-open", "last"];
+      for (const [key, refs] of [["ArrowDown", all], ["ArrowUp", all.toReversed()]] as const) {
+        await surface.putCaret(refs[0] ?? "", 3);
+        for (const ref of refs.slice(1)) {
+          await surface.press(key);
+          assert.match(await surface.caret(), new RegExp(`^${ref}: ...\\|`), `${key} to ${ref}`);
+          await isInView(surface, ref);
+        }
+      }
+      await surface.press("ArrowDown");
+      await surface.typeEach("!");
+      await surface.saved((blocks) => { assert.equal(blocks.get("in-card")?.words[""], "Pac!k bags"); });
+      assert.deepEqual(surface.errors(), []);
+    } finally {
+      await surface.close();
+    }
+  });
