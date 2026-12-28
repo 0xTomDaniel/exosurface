@@ -7,7 +7,7 @@ import { BACKGROUND_CONTEXT as context, defineFacet, schemaFingerprint } from "@
 import { type KindServer, kindServer, type TestServer } from "@earendil-works/pi-roam/v1/testing";
 import { type Extension, WorkerRuntime } from "@earendil-works/pi-roam/v1/worker";
 import { HarnessPlugins } from "@earendil-works/pi-roam/v1/worker/harness";
-import { ActData } from "../contract.ts";
+import { ActData, ActEntry } from "../contract.ts";
 import { SurfaceTextsKind } from "../document-contract.ts";
 import { surfacesPlugin } from "../plugin.ts";
 import serverFacet from "../server.ts";
@@ -56,6 +56,12 @@ export async function onHost<T>(facet: typeof serverFacet, work: (server: KindSe
   }
 }
 
+/** Notes `one` by `name`; an error when another object, of either facet, has that name: one would hide the other. */
+function note(saved: Map<string, Saved>, name: string, one: Saved): void {
+  if ((saved.get(name)?.keeper ?? one.keeper) !== one.keeper) throw new Error(`${name}: two objects save by this name`);
+  saved.set(name, one);
+}
+
 /** One of the plugin's own facets, which notes in `saved` what each object it serves asks Pi Roam to keep, and in `locals` the objects that may. */
 const noting = (facet: typeof serverFacet, saved: Map<string, Saved>, locals: Served[]): typeof serverFacet =>
   defineFacet((host, self) => {
@@ -70,10 +76,10 @@ const noting = (facet: typeof serverFacet, saved: Map<string, Saved>, locals: Se
             return (...what: unknown[]) => {
               if (member === "contribute" && what[0] === HarnessPlugins)
                 for (const { definition: task } of (what[1] as readonly Extension[]).flatMap(({ tasks = [] }) => tasks))
-                  saved.set(`task: ${short(task.name)}`, { keeper: Type, kind: "task", form: { version: task.version, fingerprint: fingerprintOf(short(task.name)), task } });
+                  note(saved, `task: ${short(task.name)}`, { keeper: Type, kind: "task", form: { version: task.version, fingerprint: fingerprintOf(short(task.name)), task } });
               if (member === "table" || member === "document" || member === "job") {
                 const one = { keeper: Type, kind: member, form: what[0] } as Extract<Saved, { readonly kind: "table" | "document" | "job" }>;
-                if (one.kind === "table" || one.form.persist) saved.set(`${short(Type.name)}: ${short(one.form.name)}`, one);
+                if (one.kind === "table" || one.form.persist) note(saved, `${short(Type.name)}: ${short(one.form.name)}`, one);
               }
               return (does as Make).apply(asks, what);
             };
@@ -92,7 +98,7 @@ const noting = (facet: typeof serverFacet, saved: Map<string, Saved>, locals: Se
 /** All the plugin saves now. Each object is started as Pi Roam starts it, so one that is new is among them. */
 async function savedNow(facets = [serverFacet, workerFacet]): Promise<Map<string, Saved>> {
   // Pi Roam keeps an entry of a session's transcript as it was written, without a version.
-  const saved = new Map<string, Saved>([["entry: act", { keeper: { kind: "entry", name: "act" }, kind: "entry", form: { version: 1, fingerprint: schemaFingerprint(ActData, "act") } }]]);
+  const saved = new Map<string, Saved>([[`entry: ${short(ActEntry.kind)}`, { keeper: { kind: "entry", name: ActEntry.kind }, kind: "entry", form: { version: 1, fingerprint: schemaFingerprint(ActData, ActEntry.kind) } }]]);
   for (const facet of facets) {
     const locals: Served[] = [];
     const started = await onHost(noting(facet, saved, locals), ({ host }) =>

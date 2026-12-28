@@ -41,7 +41,7 @@ import {
 import { ServerRuntime, Things } from "@earendil-works/pi-roam/v1/server";
 import { SessionControl } from "@earendil-works/pi-roam/v1/sessions";
 import { mayLive } from "./access.ts";
-import { ActEntry, ExoConversation, type OpenAct, type Over, Repeated } from "./contract.ts";
+import { type ActData, ActEntry, ExoConversation, type OpenAct, type Over, Repeated } from "./contract.ts";
 import type { CauseId, CauseState } from "./editor/exo-on-surface.ts";
 import { firstWords } from "./naming/first-words.ts";
 import { surfacesPlugin } from "./plugin.ts";
@@ -473,7 +473,7 @@ async function start(
   const text = withData(words, "surface-act", kind === "press" || kind === "edit" ? { act: cause, kind } : { act: cause, kind, ref, thread });
   await host.root(async (root) => {
     const control = await root.get(SessionControl, { session });
-    const entry = { kind: ActEntry.kind, data: { cause } };
+    const entry = { kind: ActEntry.kind, data: { cause } satisfies Static<typeof ActData> };
     const author = kind === "edit" ? ({ kind: "plugin", plugin: surfacesPlugin.name, name: "Exosurface" } as const) : ({ kind: "person", person, name } as const);
     await control.send({ text, author, entry, requestId: cause, whenBusy: "followUp" }, root);
   }, context);

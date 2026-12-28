@@ -14,7 +14,7 @@ const end = { round: 3, causes: ["a press"], how: "ended" };
 const EXAMPLES: Readonly<Record<keyof typeof KEPT, Readonly<Record<string, readonly Kept[]>>>> = {
   ending: { 1: [[{ ended: words, told: false }, { phase: "settle" }]] },
   over: { 1: [[end, { phase: "settle" }]] },
-  tell: { 1: [[{ told: words, after: null }, { phase: "tell" }], [{ told: end, after: 7 }, { phase: "queue" }]] },
+  tell: { 1: [[{ told: words, after: null }, { phase: "tell" }], [{ told: end, after: 7 }, { phase: "queue" }], [{ told: end, after: 7 }, { phase: "tell" }]] },
   seal: { 1: [[{ round: 3 }, { phase: "wait" }], [{ round: 3 }, { phase: "seal", again: 1_000 }]] },
 };
 

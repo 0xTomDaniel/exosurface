@@ -93,7 +93,9 @@ async function atWork(beside: (what: string, saved: unknown, shown: unknown) => 
   assert.deepEqual(stateOf(before.report.value), ["taken"]);
   say("another surface", "Exo has put a line on it for a press on Go and is still at its turn");
   const underWay = () => storedTasks(server.dataDir, session).filter(({ isOver }) => !isOver).map(({ name, version }) => `${name}, version ${String(version)}`);
+  let [stopped] = storedTasks(server.dataDir, session);
   now = await update(() => {
+    [stopped] = storedTasks(server.dataDir, session);
     assert.deepEqual(underWay(), ["seal, version 1"]);
     say("stopped", `Pi Roam, in the middle of that turn; of this plugin's tasks under way: ${underWay().join("; ")}`);
   });
@@ -104,7 +106,7 @@ async function atWork(beside: (what: string, saved: unknown, shown: unknown) => 
   goOn.resolve(undefined);
   await until(after.report, (report) => !report.working && stateOf(report)[0] === "done", within("Exo to end its turn", context));
   await limited("the task to end", async () => { while (underWay().length > 0) await new Promise((done) => setTimeout(done, 20)); }, undefined, 30_000);
-  assert.deepEqual(storedTasks(server.dataDir, session).filter(({ name }) => name === "seal"), [{ name: "seal", version: 2, isOver: true }]);
+  assert.deepEqual(storedTasks(server.dataDir, session).find(({ id }) => id === stopped?.id), { ...stopped, version: 2, input: { kept: stopped?.input }, isOver: true });
   assert.equal(turnsOf(model).filter((words) => PRESS.test(words)).length, 1);
   const { typed, whole } = await shownTo(now, ann, session, "one more page after the update");
   assert.deepEqual([typed, whole.lines], [TYPED, before.whole.lines]);

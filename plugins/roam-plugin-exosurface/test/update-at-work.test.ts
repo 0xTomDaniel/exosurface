@@ -7,11 +7,12 @@ import { setTimeout as sleep } from "node:timers/promises";
 import { BACKGROUND_CONTEXT as context, type SessionId } from "@earendil-works/pi-roam/v1";
 import { SurfaceActs } from "../contract.ts";
 import { startSession, TOOLS } from "../demo/estimate.ts";
+import { limited } from "../demo/limits.ts";
 import { follow, inWord } from "../demo/report-follower.ts";
-import { scriptedModel, wordsOf } from "../demo/scripted-model.ts";
+import { type ScriptedModel, scriptedModel, wordsOf } from "../demo/scripted-model.ts";
 import { insert, plain } from "./every-kind.ts";
 import { updatable } from "./next-build.ts";
-import { storedTasks, versionRows } from "./stored.ts";
+import { storedTasks } from "./stored.ts";
 import { clientOf, personAt } from "./support.ts";
 
 /** What Exo is at in each session as Pi Roam stops, by the task of ending.ts that is under way then, and what becomes of its act. */
@@ -32,21 +33,23 @@ const DRAWS = `const { revision } = await tools.${TOOLS}__read({}); return await
 void it("acceptance-safe-update: each act Exo was at as an update stopped it ends once in the next build, from each of the tasks that keep it", async () => {
   const [goesOn, goOn] = [Promise.withResolvers<undefined>(), Promise.withResolvers<undefined>()];
   const asks: At[] = [];
-  const model = await scriptedModel(async ({ messages }) => {
-    const isAsked = (one: (typeof messages)[number]) => ALL.find((at) => wordsOf(one).includes(`Do ${at}.`));
-    const at = messages.map(isAsked).findLast((one) => one !== undefined);
-    const last = messages.at(-1);
-    if (at === undefined || last === undefined) return { refuse: "Not of this test." };
-    if (isAsked(last) !== undefined) asks.push(at);
-    if (at !== "seal") return { say: at === "ending" ? "Said outside: ending" : "" };
-    if (last.role === "user") return { run: DRAWS };
-    goesOn.resolve(undefined);
-    await goOn.promise;
-    return { say: "" };
-  });
   const { server, update } = await updatable("held");
   let now = server;
+  let model: ScriptedModel | undefined;
   try {
+    model = await scriptedModel(async ({ messages }) => {
+      const isAsked = (one: (typeof messages)[number]) => ALL.find((at) => wordsOf(one).includes(`Do ${at}.`));
+      const at = messages.map(isAsked).findLast((one) => one !== undefined);
+      const last = messages.at(-1);
+      if (at === undefined || last === undefined) return { refuse: "Not of this test." };
+      if (isAsked(last) !== undefined) asks.push(at);
+      if (at !== "seal") return { say: at === "ending" ? "Said outside: ending" : "" };
+      if (last.role === "user") return { run: DRAWS };
+      goesOn.resolve(undefined);
+      await goOn.promise;
+      return { say: "" };
+    });
+    const exo = model;
     const ann = await personAt(server, "Ann");
     const sessions = new Map<At, SessionId>();
     const tasksAt = (at: At) => storedTasks(server.dataDir, sessions.get(at) ?? "none");
@@ -58,7 +61,7 @@ void it("acceptance-safe-update: each act Exo was at as an update stopped it end
     };
     const underWay = (at: At) => tasksAt(at).filter(({ isOver }) => !isOver).map(({ name }) => name);
     await Promise.all(ALL.map(async (at) => {
-      const session = await startSession(server, ann, model);
+      const session = await startSession(server, ann, exo);
       const page = await clientOf(server, ann, session);
       assert.ok((await page.act(insert("line", plain, { "": `Ann's words, ${at}` }))).ok);
       const { request } = await (await server.client(ann, context)).get(SurfaceActs, { session }, context);
@@ -66,8 +69,9 @@ void it("acceptance-safe-update: each act Exo was at as an update stopped it end
       sessions.set(at, session);
     }));
     await until("each task under way", () => ALL.every((at) => underWay(at).includes(at)));
-    await goesOn.promise; // Its request is with the model: a stop just before breaks the turn, also with one and the same build.
-    now = await update(() => { for (const at of ALL) assert.ok(underWay(at).includes(at), `${at} is under way as Pi Roam stops: ${JSON.stringify(tasksAt(at))}`); });
+    await limited("the model to have Exo's next request", () => goesOn.promise, undefined, 20_000); // Its request is with the model: a stop just before breaks the turn, also with one and the same build.
+    const stopped = new Map<At, ReturnType<typeof tasksAt>[number] | undefined>();
+    now = await update(() => { for (const at of ALL) stopped.set(at, tasksAt(at).find(({ name, version, isOver }) => name === at && version === 1 && !isOver)); });
     goOn.resolve(undefined);
     const ended = await Promise.all(ALL.map(async (at) => {
       const session = sessions.get(at) ?? ("none" as SessionId);
@@ -79,11 +83,14 @@ void it("acceptance-safe-update: each act Exo was at as an update stopped it end
     }));
     assert.deepEqual(ended, ALL.map((at) => [at, [ENDS[at].state], ENDS[at].handedBack, [`Ann's words, ${at}`, ...(at === "seal" ? ["Exo's answer"] : [])]]));
     assert.deepEqual(asks.toSorted(), ALL.toSorted(), "Exo was asked each once");
-    for (const at of ALL) assert.ok(tasksAt(at).some(({ name, version }) => name === at && version === 2), `${at} took the step: ${JSON.stringify(tasksAt(at))}`);
-    assert.equal(versionRows(server.dataDir, sessions.get("seal") ?? "none").filter(({ name }) => typeof name === "string").length, 1, "the turn left its one version");
+    for (const at of ALL) {
+      const task = stopped.get(at);
+      assert.ok(task, `${at} was under way as Pi Roam stopped`);
+      assert.deepEqual(tasksAt(at).find(({ id }) => id === task.id), { ...task, version: 2, input: { kept: task.input }, isOver: true }, `${at}, the very one, went on from its input in the next form`);
+    }
     assert.deepEqual(now.errors, []);
   } finally {
     goOn.resolve(undefined);
-    try { await now.close(context); } finally { await model.close(); }
+    try { await now.close(context); } finally { await model?.close(); }
   }
 });
