@@ -208,24 +208,28 @@ async function barGrows(check: (id: string, what: string) => void, pictures: str
     still({ ...again.stands, ann: before.stands.ann });
     check("", "Ann puts the line back and the row goes: the three others see the page as it was, nobody's jumped");
 
-    /** The row above what Exo did last, on every page or on none. */
-    const rows = async (there: boolean) => {
-      for (const { browser } of all) await browser.wait(`Boolean(document.querySelector(".sheet .batch")) === ${String(there)}`);
+    /** The row above what Exo did last, by its button: every page shows it, or none does. */
+    const rows = async (button: "Remove all" | "Change all back", there: boolean) => {
+      for (const { browser } of all) await browser.wait(`[...document.querySelectorAll(".sheet button")].some((one) => one.textContent === "${button}" && one.checkVisibility()) === ${String(there)}`);
     };
     // From here on Dan's page can go up as well as down: at its very top it could not follow a row that goes.
     typedIn = "n12";
     await dan.browser.evaluate(`${dan.part(typedIn, ".txt")}.scrollIntoView({ block: "center" })`);
     await dan.putCaret(typedIn);
     const { stands: stood } = await seen(false);
-    await rows(true);
+    await rows("Remove all", true);
     assert.ok((await surface.exo.actIn(8, { do: "remove", ref: "n38" })).ok);
-    await rows(false);
+    await rows("Remove all", false);
     still({ ...(await seen(true)).stands, ann: stood.ann }, stood);
     check("acceptance-typing-still", "Exo's next round takes the row \"Exo added 41 blocks\" away: for one further down and one in a line their line stands still, and at the top the title stays in sight");
     assert.ok((await surface.exo.actIn(9, { do: "text", ref: "n0", old: "Line 0", new: "Line zero" }, { do: "text", ref: "n1", old: "Line 1", new: "Line one" })).ok);
-    await rows(true);
+    await rows("Change all back", true);
     still({ ...(await seen(true)).stands, ann: stood.ann }, stood);
     check("acceptance-typing-still", "the round after it brings such a row, and one under each line it changed: the same");
+    await dan.typeEach("!");
+    await dan.says(typedIn, "Line 12!");
+    await surface.saved((blocks) => { assert.equal(blocks.get(typedIn)?.words[""], "Line 12!"); });
+    check("acceptance-typing-still", "a letter Dan types then stands in his line");
     assert.deepEqual(surface.errors(), []);
   } finally {
     await surface.close();
