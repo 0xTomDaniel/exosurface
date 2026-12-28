@@ -166,7 +166,7 @@ export class ExoMarks {
     const hasSummary = summary !== null && on.size + gone.length > 1 && !isAll;
     const rows = [
       ...(summary === null ? [] : [...(hasSummary ? [this.#summary(summary.words)] : []), ...responses.map((one) => this.#answered(one))].map((row) => ({ element: row, ...summary.at }))),
-      ...gone.map(({ ref, words: said, at }) => ({ element: this.#gone(ref, said), ...at })),
+      ...gone.map(({ ref, words: said, why, at }) => ({ element: this.#gone(ref, said, why), ...at })),
     ];
     const drawn = new Set<Ref>([...(hasSummary ? [""] : []), ...responses.map(rowOf), ...gone.map(({ ref }) => ref)]);
     for (const ref of this.#rows.keys()) if (!drawn.has(ref)) this.#rows.delete(ref);
@@ -295,6 +295,7 @@ export class ExoMarks {
     const back = still?.what === "moved" ? "Move back" : "Change back";
     this.#fill(did, JSON.stringify([says, still, name, this.#round?.rounds, written]), () => [
       ...(says === undefined ? [] : [element("b", didOf(says))]),
+      ...(says?.why === undefined ? [] : [element("span", says.why)]),
       ...(says?.was == null ? [] : [element("span", `Was: ${says.was}`)]),
       ...written.flatMap((text) => [element("b", "Exo commented"), element("span", text)]),
       ...(this.#mayEdit && says !== undefined && still !== undefined ? [this.#button(back, () => this.#undo(still.covers), `${back}: ${name}`)] : []),
@@ -305,10 +306,10 @@ export class ExoMarks {
     this.#rows.set(ref, row);
     return row;
   }
-  #gone(ref: Ref, words: string): HTMLElement {
-    return this.#fill(this.#row(ref, "went"), words, () => {
+  #gone(ref: Ref, words: string, why?: string): HTMLElement {
+    return this.#fill(this.#row(ref, "went"), JSON.stringify([words, why]), () => {
       const said = element("span");
-      said.append(element("b", "Exo removed"), " ", element("s", words));
+      said.append(element("b", "Exo removed"), " ", element("s", words), ...(why === undefined ? [] : [` · ${why}`]));
       return [said, ...(this.#mayEdit ? [this.#button("Put back", () => ({ do: "putBack", ref }), `Put back: ${words}`)] : [])];
     });
   }

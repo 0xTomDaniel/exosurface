@@ -72,9 +72,9 @@ class Host {
     assert.equal(this.try(exo, edits, {round, ...cause === null ? {} : {cause}}), null);
     return `op${String(this.head.revision)}`;
   }
-  /** What the page is told of Exo's latest round. */
-  round() {
-    const read = readSurface({head: this.head, order: this.order, blocks: Object.values(this.blocks)}), latest = latestRound(this.acts);
+  /** What the page is told of Exo's latest round, or of all it did for `cause`. */
+  round(cause?: string) {
+    const read = readSurface({head: this.head, order: this.order, blocks: Object.values(this.blocks)}), latest = latestRound(this.acts, cause);
     assert.ok(read.ok);
     return latest && {rounds: latest.rounds, blocks: roundBlocks(read.surface, latest, ref => this.gone.get(ref), ref => slot => ({last: this.texts.get(`${ref} ${slot}`), earlier: this.earlier.get(`${ref} ${slot}`) ?? []}))};
   }
@@ -260,6 +260,16 @@ void test('rule: any run of operations and typing is told as it was: exactly whe
   for (const seed of seeds) anyRun(seed);
 });
 
+void test('rule: a reason saved as anything but words is none', () => {
+  const host = new Host();
+  assert.equal(host.act(ann, line('a', 'one')), 'op1');
+  host.exo(2, null, {do: 'text', ref: 'a', old: 'one', new: '1'});
+  for (const [saved, why] of [['Shorter', 'Shorter'], [7, undefined], [{}, undefined], [null, undefined]] as const) {
+    Object.assign(host.acts[1] ?? {}, {why: saved});
+    assert.deepEqual(host.round()?.blocks.map(one => [one.ref, one.why]), [['a', why]]);
+  }
+});
+
 void test('rule: a removed block is one entry with all that went inside it, in reading order with its words; what was removed before on its own is an entry of its own, also after an undo and a redo', () => {
   const host = new Host();
   const put = (ref: string, type: 'group' | 'items' | 'item' | 'text', value: object, words: Record<string, string>, parent: string | null = null) =>
@@ -345,6 +355,19 @@ void test('rule: all that Exo did for one cause is one response, in whichever ro
   const id = `op${String(host.head.revision)}`;
   host.act(ann, {do: 'undo', operation: id});
   assert.deepEqual(host.response('lunch').did, {a: ['one', 'uno'], box: ['', null]}, 'one undo brings all of it back');
+});
+
+void test('rule: each response has the reasons given for its own cause; the round has the last act\'s, and the one before once that is taken back', () => {
+  const host = day(), why = (cause?: string) => Object.fromEntries((host.round(cause)?.blocks ?? []).map(one => [one.ref, [one.why, one.whyMoved]]));
+  const because = (reason: string) => { Object.assign(host.acts.at(-1) ?? {}, {why: reason}); };
+  host.exo(1, 'lunch', text('a', 'one', 'uno'));
+  because('In Italian');
+  host.exo(1, 'tram', text('a', 'uno', 'eins'));
+  host.exo(1, 'tram', take('c'));
+  because('It rains');
+  assert.deepEqual([why('lunch'), why('tram'), why()], [{a: ['In Italian', undefined]}, {a: [undefined, undefined], c: ['It rains', undefined]}, {a: [undefined, undefined], c: ['It rains', undefined]}]);
+  assert.equal(host.unanswer(ann, 'tram'), null);
+  assert.deepEqual([why('lunch'), why('tram'), why()], [{a: ['In Italian', undefined]}, {}, {a: ['In Italian', undefined]}]);
 });
 
 void test('rule: a response is taken back all or none: not when a person, or Exo for another cause, changed one of its blocks since', () => {
