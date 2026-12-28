@@ -23,28 +23,34 @@ export function report({ unread, empty, archived }: Pick<Found, "unread" | "empt
     if (!page.came) return [`${name}: COULD NOT BE READ, a heading and a line stand for it${own(page.cause)}`];
     const { notes, count: { texts, values } } = page;
     const said = times(notes.map(({ part, what, left, words: held }) => `${left ? "left out" : "changed"}: ${part.replace(/ \d+$/, "")}, ${what}${own(held)}`));
-    const missing = times([...texts.missing.map((one) => `not found on the surface: a text${own(one)}`), ...values.missing.map((one) => `not found on the surface: a value, ${words ? one : one.split(" ")[0] ?? ""}`)]);
+    const missing = times([...texts.missing.map((one) => `not found on the surface: ${one.part}, a text${own(one.words)}`), ...values.missing.map((one) => `not found on the surface: ${one.part}, a value, ${words ? one.words : one.words.split(" ")[0] ?? ""}`)]);
     return said.length + missing.length === 0 ? [] : [name, ...[...said, ...missing].map((one) => `    ${one}`)];
   };
   const lines = outcomes.flatMap((one, at) => {
     const surface = `surface ${String(at + 1)}${names ? ` "${one.name}"` : ""}`;
-    if (one.kind === "here already") return [`${surface}: here already, left as it is${one.placed ? "" : "; IT HAS NO PLACE for BB's chat"}`];
+    const here = one.kind !== "here already" ? "" : [
+      "here already, left as it is",
+      ...(one.placed ? [] : ["IT HAS NO PLACE for BB's chat"]),
+      ...(one.taken.length === 0 ? [] : [`its page${one.taken.length === 1 ? "" : "s"} ${one.taken.join(", ")} ${one.taken.length === 1 ? "was" : "were"} taken away since, and ${one.taken.length === 1 ? "stays" : "stay"} away`]),
+      ...(one.pages.length === 0 ? [] : [`${String(one.pages.length)} of its pages ${one.pages.length === 1 ? "was" : "were"} missing and came now: `]),
+    ].join("; ");
+    if (one.kind === "here already" && one.pages.length === 0) return [`${surface}: ${here}`];
     if (one.kind === "failed") return [`${surface}: NOT MADE${own(one.why)}`];
     const came = one.pages.filter((page): page is Came => page.came);
     const sum = (of: (page: Came) => number) => String(came.reduce((all, page) => all + of(page), 0));
     return [
-      `${surface}: pages ${String(one.pages.length)} in, ${String(came.length)} out; texts ${sum(({ count }) => count.texts.in)} in, ${sum(({ count }) => count.texts.found)} out; values ${sum(({ count }) => count.values.in)} in, ${sum(({ count }) => count.values.found)} out; inputs ${sum(({ count }) => count.inputs.in)} in, ${sum(({ count }) => count.inputs.out)} out, ${sum(({ count }) => count.inputs.same)} with their name and what was filled in; ${sum(({ count }) => count.blocks)} blocks; ${sum(({ deepest }) => deepest)} headings at the deepest level; ${sum(({ count }) => count.styled)} bold or italic places now plain${one.name.length > NAME_MAX ? `; its name cut at ${String(NAME_MAX)} letters` : ""}`,
+      `${surface}: ${here}pages ${String(one.pages.length)} in, ${String(came.length)} out; texts ${sum(({ count }) => count.texts.in)} in, ${sum(({ count }) => count.texts.found)} out; values ${sum(({ count }) => count.values.in)} in, ${sum(({ count }) => count.values.found)} out; inputs ${sum(({ count }) => count.inputs.in)} in, ${sum(({ count }) => count.inputs.out)} out, ${sum(({ count }) => count.inputs.same)} with their name and what was filled in; ${sum(({ count }) => count.blocks)} blocks; ${sum(({ deepest }) => deepest)} headings at the deepest level; ${sum(({ count }) => count.styled)} bold or italic places now plain${one.name.length > NAME_MAX ? `; its name cut at ${String(NAME_MAX)} letters` : ""}`,
       ...one.pages.flatMap(pageLines),
     ];
   });
-  const made = outcomes.flatMap((one) => (one.kind === "made" ? [one] : []));
-  const pages = made.flatMap((one) => one.pages);
+  const many = (kind: Outcome["kind"]) => String(outcomes.filter((one) => one.kind === kind).length);
+  const pages = outcomes.flatMap((one) => ("pages" in one ? one.pages : []));
   return {
     lines: [
       ...lines,
       ...unread.map(({ from, why }, at) => `unreadable surface ${String(at + 1)}${names ? ` (${from})` : ""}${own(why)}`),
       ...(archived.length === 0 ? [] : [`${some(archived.length, "surface")} archived in BB, left there${names ? `: ${archived.map((name) => `"${name}"`).join(", ")}` : ""}`]),
-      `${some(outcomes.length + unread.length + empty, "surface")}: ${String(made.length)} made, ${String(outcomes.filter(({ kind }) => kind === "here already").length)} here already, ${String(outcomes.filter(({ kind }) => kind === "failed").length)} not made, ${String(unread.length)} unreadable, ${String(empty)} without a page; ${some(pages.length, "page")} on those made, ${String(pages.filter(({ came }) => !came).length)} of them unreadable`,
+      `${some(outcomes.length + unread.length + empty, "surface")}: ${many("counted") === "0" ? "" : `${many("counted")} only counted, `}${many("made")} made, ${many("here already")} here already, ${many("failed")} not made, ${String(unread.length)} unreadable, ${String(empty)} without a page; ${some(pages.length, "page")} ${many("counted") === "0" ? "came" : "counted"}, ${String(pages.filter(({ came }) => !came).length)} of them unreadable`,
     ],
     allThere: unread.length === 0 && outcomes.every(({ kind }) => kind !== "failed"),
   };

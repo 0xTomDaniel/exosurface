@@ -25,10 +25,13 @@ export interface Note {
   readonly words: string;
   readonly left: boolean;
 }
+export interface Stands { readonly by: ReadonlyMap<Ref, unknown>; readonly inside: ReadonlyMap<unknown, unknown> }
 export interface Translated {
   /** Starts the ref of every block of this page and of no other: how a page is known that is here already. */
   readonly mark: string;
   readonly inserts: readonly Insert[];
+  /** Which part of the page each block stands for, by the block's ref; and the part whose block a title or a button's face stands in. */
+  readonly stands: Stands;
   readonly parts: number;
   readonly notes: readonly Note[];
   /** Headings that would stand deeper than a surface has levels, and so stand at its deepest. */
@@ -111,7 +114,7 @@ const section = (mark: string, name: string): Insert => ({ do: "insert", block: 
 export function torn({ from, name }: Pick<TornPage, "from" | "name">): Translated {
   const mark = markOf(from);
   const line: Insert = { do: "insert", block: { ref: `${mark}1`, type: "text", text: true, value: { as: "plain" } }, words: { "": "This page could not be read, so what it held is not here." }, parent: null, before: null };
-  return { mark, inserts: [section(mark, name), line], parts: 0, notes: [], deepest: 0 };
+  return { mark, inserts: [section(mark, name), line], stands: { by: new Map(), inside: new Map() }, parts: 0, notes: [], deepest: 0 };
 }
 
 const oneLine = (words: string): string => words.replace(/\s+/g, " ").trim();
@@ -124,6 +127,10 @@ export function translated({ from, name, nodes, data }: BbPage): Translated {
   let deepest = 0;
   const notes: Note[] = [];
   const seen = new Set<unknown>();
+  const by = new Map<Ref, unknown>();
+  const inside = new Map<unknown, unknown>();
+  /** The part whose blocks are being made. */
+  let making: unknown;
   let made = 0;
   const next = (): Ref => `${mark}${String(++made)}`;
   /** A button names the inputs it sends wherever they stand, so an input's ref is known before its block is made. */
@@ -133,6 +140,7 @@ export function translated({ from, name, nodes, data }: BbPage): Translated {
   }));
 
   const put = (body: BlockBody, words: Record<string, string>, parent: Ref | null, ref = next()): Ref => {
+    by.set(ref, making);
     inserts.push({ do: "insert", block: { ref, ...body }, words, parent, before: null });
     return ref;
   };
@@ -161,7 +169,10 @@ export function translated({ from, name, nodes, data }: BbPage): Translated {
   const heading = (words: string, level: 1 | 2 | 3 | 4 | 5, parent: Ref | null) => {
     const isName = !headed && parent === null && oneLine(words) === oneLine(name);
     headed = true;
-    if (isName) return;
+    if (isName) {
+      by.set(`${mark}0`, making);
+      return;
+    }
     if (level === 5) deepest += 1;
     put({ type: "text", text: true, value: { as: "heading", level: Math.min(5, level + 1) as 2 | 3 | 4 | 5 } }, { "": words }, parent);
   };
@@ -198,6 +209,7 @@ export function translated({ from, name, nodes, data }: BbPage): Translated {
     const title = byId.get(first);
     if (title?.component !== "Text" || !String(first).endsWith("__title")) return { title: "", ids: list(node.children) };
     enter(title);
+    inside.set(title.id, making);
     return { title: linesOf(said(title, title.text)).flatMap((one) => ("words" in one ? [one.words] : [])).join(" "), ids: rest };
   };
   /** Counts a part as seen, and names what it has that a surface has no place for. */
@@ -209,6 +221,12 @@ export function translated({ from, name, nodes, data }: BbPage): Translated {
   };
 
   function part(id: unknown, parent: Ref | null): void {
+    const outer = making;
+    making = id;
+    blocksOf(id, parent);
+    making = outer;
+  }
+  function blocksOf(id: unknown, parent: Ref | null): void {
     const node = byId.get(id);
     if (node === undefined) {
       notes.push({ part: "a part", what: "the page names it and the copy does not have it", words: String(id), left: true });
@@ -369,7 +387,10 @@ export function translated({ from, name, nodes, data }: BbPage): Translated {
 
   function button(node: PageComponent, parent: Ref | null): void {
     const face = byId.get(node.child);
-    if (face !== undefined) enter(face);
+    if (face !== undefined) {
+      enter(face);
+      inside.set(face.id, node.id);
+    }
     if (face?.component !== "Text") leave(node, "its face, which is no text", JSON.stringify(face ?? node.child));
     const sends: Ref[] = [];
     for (const [key, value] of offeredContext(node)) {
@@ -384,5 +405,5 @@ export function translated({ from, name, nodes, data }: BbPage): Translated {
   const root = byId.get("root");
   if (root !== undefined) part("root", null);
   for (const node of nodes) if (!seen.has(node.id)) leave(node, "a part that stands nowhere on the page", JSON.stringify(node));
-  return { mark, inserts, parts: nodes.filter(({ id }) => id !== "root").length, notes, deepest };
+  return { mark, inserts, stands: { by, inside }, parts: nodes.filter(({ id }) => id !== "root").length, notes, deepest };
 }

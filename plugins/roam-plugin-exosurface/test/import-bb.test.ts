@@ -13,7 +13,9 @@ import { SurfaceActs, SurfaceReport } from "../contract.ts";
 import { SurfaceDocument } from "../document-contract.ts";
 import { EarlierChat } from "../earlier-chat/contract.ts";
 import { MySurfaces } from "../home/contract.ts";
+import { markOf, translated } from "../import-bb/blocks.ts";
 import { pagesIn } from "../import-bb/copy.ts";
+import { compared, type Saved } from "../import-bb/count.ts";
 import { type Connection, importSurfaces, type Outcome } from "../import-bb/import.ts";
 import { originsOf } from "../import-bb/origins.ts";
 import { report } from "../import-bb/report.ts";
@@ -225,13 +227,13 @@ button call default Guest name | Call`));
     for (const [id, filled] of [["every", 6], ["older", 6], ["guest", 1], ["second", 1]] as const) {
       const { count: { texts, values, inputs } } = page(id);
       assert.deepEqual(inputs, { in: filled, out: filled, same: filled }, id);
-      assert.deepEqual([texts.missing, values.missing.filter((one) => !one.startsWith("tone "))], [[], []], id);
+      assert.deepEqual([texts.missing, values.missing], [[], []], id);
     }
     const left = (id: string) => page(id).notes.filter((one) => one.left).map(({ part, what, words }) => `${part}: ${what} ${words}`.trim());
     assert.deepEqual(left("raw"), ["Flow 2: the colours of its steps", 'Button 7: it sends something that is no input from: "Lisbon"']);
     assert.deepEqual(left("more"), ["Metric 7: its bar, as there is no number to fill it by 0.5"]);
     const { count, deepest } = page("more");
-    assert.deepEqual([count.texts.missing, count.values.missing, count.styled, deepest, page("second").deepest], [[], ["share 0.5"], 4, 0, 1]);
+    assert.deepEqual([count.texts.missing, count.values.missing.map(({ words }) => words), count.styled, deepest, page("second").deepest], [[], ["share 0.5"], 4, 0, 1]);
 
     const { lines } = report({ unread, empty: 0, archived: [] }, outcomes, { say: "numbers" });
     assert.match(lines.find((line) => line.startsWith("surface 2:")) ?? "", /^surface 2: pages 4 in, 3 out; .* 1 headings at the deepest level;/);
@@ -298,8 +300,9 @@ button call default Guest name | Call`));
     };
     const whole = [["Torn", "trip-1", ["Torn", "Guest", "Raw", trip.pages.at(-1)?.name], 15], ["Short", "trip-2", ["Loose"], 2]];
     // The first surface: made, its place, its name, its pages, opened. Where the document refuses the page "raw", it saves the others one by
-    // one: stopped after the second, and after what stands for "raw". Last: only the first surface fails, and the run goes on.
-    const runs: { readonly stop: number; readonly refuse: boolean; readonly back?: boolean }[] = [...[1, 2, 3, 4, 5].map((stop) => ({ stop, refuse: false })), ...[5, 6].map((stop) => ({ stop, refuse: true })), { stop: 3, refuse: false, back: true }];
+    // one: stopped after the second, and after what stands for "raw". The last two: only the first surface fails, before its pages or among
+    // them, and the run goes on, so that the next surface's making ends its own.
+    const runs: { readonly stop: number; readonly refuse: boolean; readonly back?: boolean }[] = [...[1, 2, 3, 4, 5].map((stop) => ({ stop, refuse: false })), ...[5, 6].map((stop) => ({ stop, refuse: true })), { stop: 3, refuse: false, back: true }, { stop: 5, refuse: true, back: true }];
     await Promise.all(runs.map(async ({ stop, refuse, back = false }) => {
       const eve = await personAt(server, `Eve ${String(stop)} ${String(refuse)} ${String(back)}`);
       const roam = await server.client(eve, context);
@@ -343,6 +346,55 @@ button call default Guest name | Call`));
     } finally {
       rmSync(folder, { recursive: true, force: true });
     }
+  });
+
+  void it("come to a surface a person has at hand already: the missing ones after what stands there, none that was taken away, all else as it is", async () => {
+    const fay = await personAt(server, "Fay");
+    const roam = await server.client(fay, context);
+    const surfaces = pagesIn(copy).surfaces.slice(1);
+    // The document refuses all pages at once, then the connection is gone after the second.
+    await importSurfaces(through(roam, { page: "s1[", stop: 5 }), surfaces).catch(() => undefined);
+    const { surfaces: list } = await roam.get(MySurfaces, {}, context);
+    const session = (await until(list, (all) => all?.length === 1, within("the surface", context)))?.[0]?.session;
+    assert.ok(session);
+    await opened(roam, session, "a page");
+    const surface = await clientOf(server, fay, session);
+    const guest = markOf("trip-1/guest");
+    assert.ok((await surface.act({ do: "undo", operation: `${markOf("trip-1/torn")}alone` })).ok);
+    assert.ok((await surface.act({ do: "text", ref: `${guest}0`, old: "Guest", new: "My guest" }, { do: "insert", block: { ref: "own", type: "text", text: true, value: { as: "plain" } }, words: { "": "Fay's own" }, parent: null, before: null })).ok);
+    const was = (await surface.read()).blocks.map(({ ref, words }) => [ref, words]);
+
+    const [again] = await importSurfaces(roam, surfaces);
+    const now = (await surface.read()).blocks;
+    assert.deepEqual(now.slice(0, was.length).map(({ ref, words }) => [ref, words]), was);
+    assert.deepEqual(now.slice(was.length).filter(({ parent, value }) => parent === null && value["level"] === 1).map(({ words }) => words[""]), ["Raw", "Second guest, who comes on the late train and stays the night"]);
+    assert.ok(again?.kind === "here already" && again.session === session && again.placed);
+    assert.deepEqual([again.pages.map(({ from, came }) => [from, came]), again.taken], [[["trip-1/raw", true], ["trip-1/second", true]], [1]]);
+    const { lines } = report({ unread: [], empty: 0, archived: [] }, [again], { say: "numbers" });
+    assert.match(lines[0] ?? "", /^surface 1: here already, left as it is; its page 1 was taken away since, and stays away; 2 of its pages were missing and came now: /);
+    assert.deepEqual((await importSurfaces(roam, surfaces)).map((one) => one.kind === "here already" && [one.pages, one.taken]), [[[], [1]]]);
+  });
+
+  void it("are counted part by part: what is lost is named, though its words or its value stand elsewhere on the page", () => {
+    const page = { from: "Home/small", name: "Small", data: { hours: 3 }, nodes: [
+      { id: "root", component: "Column", children: ["nights", "late", "how"] },
+      { id: "nights", component: "Chart", kind: "bar", max: 10, points: [{ label: "Fri", value: 7, note: "slept well" }, { label: "Sat", value: 8 }] },
+      { id: "late", component: "Text", text: "- Fri is late\n- Sat\n- Sat" },
+      { id: "how", component: "Slider", label: "Hours", max: 10, value: { "@path": "/hours" } },
+    ] };
+    const { inserts, stands } = translated(page);
+    const blocks: Saved[] = inserts.map(({ block: { ref, type, value }, words, parent }) => ({ ref, parent, type, value: { ...value }, words }));
+    const lost = (without: (block: Saved) => boolean) => {
+      const { texts, values } = compared(page, blocks.filter((block) => !without(block)), stands);
+      return [...texts.missing, ...values.missing].map(({ part, words }) => `${part}: ${words}`);
+    };
+    assert.deepEqual(lost(() => false), []);
+    assert.deepEqual(lost(({ type, words }) => type === "item" && words[""] === "Fri"), ["Chart: Fri", "Chart: number 7"]);
+    assert.deepEqual(lost(({ type, words }) => type === "item" && words[""] === "Sat"), ["Chart: Sat", "Chart: number 8"]);
+    assert.deepEqual(lost(({ value }) => value["as"] === "caption"), ["Chart: Fri: slept well"]);
+    assert.deepEqual(lost(({ type }) => type === "items"), ["Chart: max 10"]);
+    // One of two that say the same.
+    assert.deepEqual(lost((block) => block === blocks.findLast(({ words }) => words[""] === "Sat")), ["Text: Sat"]);
   });
 
   void it("are read from a copy alone: a folder of BB's own is refused, by a link too", () => {
