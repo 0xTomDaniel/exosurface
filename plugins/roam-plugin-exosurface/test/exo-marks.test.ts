@@ -52,6 +52,14 @@ void it("a line whose contents a person changed since is theirs, one they moved 
   assert.deepEqual(marked([moved("a", was)], { a: line("Museum at noon") }).on["a"], { what: "moved", moved: true, was: null, covers: ["a"] });
 });
 
+void it("a priority or a Keep of Exo's is told also where someone changed the contents since Exo did, with nothing of those: not what they were, nor why Exo had changed them", () => {
+  const set = { ...changed("a", line("Museum at 9"), { ...line("Museum at 10"), priority: "high", keep: "words" }), why: "Doors open at ten" } as const;
+  const marks = ["set its priority to high", "kept it"];
+  assert.deepEqual(marked([set], { a: line("My museum") }).on, { a: { what: "marked", moved: false, was: null, marks, covers: ["a"] } });
+  assert.deepEqual(marked([{ ...set, moved: true, whyMoved: "Nearer to dinner" }], { a: line("My museum") }).on, { a: { what: "moved", moved: true, was: null, marks, why: "Nearer to dinner", covers: ["a"] } });
+  assert.deepEqual(marked([set], { a: line("Museum at 10") }).on, { a: { what: "changed", moved: false, was: "Museum at 9", marks, why: "Doors open at ten", covers: ["a"] } }, "as Exo left it");
+});
+
 void it("what it said before has its time, amount, tick and title", () => {
   const input = (value: Extract<BlockBody, { type: "input" }>["value"]) => state({ type: "input", text: true, value }, { "": "Lunch" });
   const was = (before: State, after: State) => marked([changed("a", before, after)], { a: after }).on["a"]?.was;

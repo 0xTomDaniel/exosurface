@@ -7,6 +7,7 @@ import { SurfaceDocument } from "../document-contract.ts";
 import { commentedServer, commenter, screenOf } from "./comments/screen.ts";
 import { insert, plain } from "./every-kind.ts";
 import { clientOf, exoOf, personAt } from "./support.ts";
+import { undoingOn } from "./undoing-hands.ts";
 
 const skip = process.env["CHROMIUM_BIN"] ? false : "no headless Chromium here (CHROMIUM_BIN)";
 let running: Awaited<ReturnType<typeof commentedServer>>;
@@ -113,6 +114,28 @@ void it("a line someone typed in since is theirs; one press for all that is refu
     await pressed;
     await hers.wait(`document.querySelector(".exo-editor").textContent.includes("The block museum was changed since")`);
     for (const one of [hers, his]) await shows(one, "lunch Lunch at one", "museum Big Museum at 10", "dinner Dinner at eight", "tea* Tea at six / Exo changed this Was: Tea at five");
+  } finally {
+    await close();
+  }
+});
+
+void it("a priority and a Keep that Exo set on lines whose words a person had changed after it say so and nothing of the words; back alone or with all, the words stay, and one undo brings it back", { skip }, async () => {
+  const { hers, his, cats, exo, close } = await open();
+  try {
+    await exo(3, { do: "text", ref: "museum", old: "9", new: "10" }, { do: "text", ref: "dinner", old: "eight", new: "nine" }, { do: "text", ref: "tea", old: "five", new: "six" });
+    for (const [ref, words] of [["museum", "Big "], ["dinner", "Late "]] as const) await (await (await cats.text(ref)).typist()).type(words);
+    await exo(3, { do: "priority", ref: "museum", priority: "high" });
+    await exo(3, { do: "keep", ref: "dinner", keep: "words" });
+    const [lunch, high, kept, tea] = ["lunch Lunch at one", "museum* Big Museum at 10 / Exo set its priority to high", "dinner* Late Dinner at nine / Exo kept it", "tea* Tea at six / Exo changed this Was: Tea at five"];
+    for (const one of [hers, his]) await shows(one, lunch, "- Exo changed 1 and marked 2 blocks", high, kept, tea);
+    await his.click("Change back: Late Dinner at nine");
+    const two = [lunch, "- Exo changed 1 and marked 1 blocks", high, "dinner Late Dinner at nine", tea];
+    for (const one of [hers, his]) await shows(one, ...two);
+    await hers.click("Take all back");
+    for (const one of [hers, his]) await shows(one, lunch, "museum Big Museum at 10", "dinner Late Dinner at nine", "tea Tea at five");
+    assert.deepEqual((await cats.read()).blocks.map(({ priority, keep }) => [priority, keep]), Array.from({ length: 4 }, () => [null, null]));
+    await undoingOn(hers.browser).undo();
+    for (const one of [hers, his]) await shows(one, ...two);
   } finally {
     await close();
   }
