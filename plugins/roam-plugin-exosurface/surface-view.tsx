@@ -328,6 +328,7 @@ function Page({ session, place, title, document, acts, exo }: { readonly session
   return (
     <div className="exo-editor">
       <ExoBar {...status} waiting={waits} t={t} onPause={mayType ? pause : undefined}>
+        {presence.find}
         <SurfaceRemoved marks={marks} session={session} newest={live.other} mayEdit={mayType} removed={document.plain.removed} />
         {clearing.button}
       </ExoBar>
