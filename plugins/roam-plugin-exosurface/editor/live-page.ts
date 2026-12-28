@@ -152,6 +152,8 @@ export function openLivePage({ box, pressed, diagram, wanted, changed, ask, behi
   const ahead = new Ahead();
   /** Until their text is open, and has the act. */
   const early = new Map<Ref, Early>();
+  /** Those of them in which the person typed the marker of a priority: it is looked at again once their text is open. */
+  const marked = new Set<Ref>();
   /** The lines whose text the server refused to open: nobody types there until it does. */
   const shut = new Set<Ref>();
   /** How often the texts of a block were opened anew. */
@@ -480,6 +482,7 @@ export function openLivePage({ box, pressed, diagram, wanted, changed, ask, behi
         const all = line.now();
         if (!did(inGroup(block, [{ do: "insert", block: { ...secondPart(block), ref: first.made }, words: { "": all.slice(first.at) }, parent: block.parent, before }]))) return false;
         line.edit(first.at, all.length, "");
+        if (marked.has(first.ref)) marked.add(first.made);
         redraw(first.ref, "");
       } else if (first?.do === "text" && early.has(first.ref)) {
         // The document has not got all its words yet: this line is typed here, and only the others are the act.
@@ -507,13 +510,11 @@ export function openLivePage({ box, pressed, diagram, wanted, changed, ask, behi
     else drawing.frames.get(done.caret.ref)?.p?.when.focus();
     return true;
   };
-  /** Early lines with the marker of a priority, whose tag waits for their text. */
-  const marked = new Set<Ref>();
   /** Makes the marker of a priority in the line its tag; `at`: where the cursor stays. False: there is none. */
   const tagTyped = (ref: Ref, at?: number): boolean => {
-    const typed = typedPriority(ref, words(ref, ""), at ?? 0);
+    const typed = typedPriority(ref, words(ref, ""), at);
+    // The document has not got all the words of an early line yet, and the marker goes only with the tag: once the text is open.
     if (typed === undefined || ref === draft || !mayType) return false;
-    // The document has not got all its words yet, and the marker goes only with the tag: once the text is open.
     if (early.has(ref)) {
       marked.add(ref);
       return false;
@@ -774,7 +775,7 @@ export function openLivePage({ box, pressed, diagram, wanted, changed, ask, behi
       join(ref, slot);
       if (slot !== "" && slot !== "value") redraw(ref, slot);
       allow();
-      if (slot === "" && !early.has(ref) && marked.delete(ref)) {
+      if (one?.opens && marked.delete(ref)) {
         const line = drawing.frames.get(ref)?.p?.t;
         const selected = getSelection();
         tagTyped(ref, line && document.activeElement === line && selected?.rangeCount ? startIn(line, selected.getRangeAt(0)) : undefined);

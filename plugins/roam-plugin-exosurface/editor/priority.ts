@@ -50,6 +50,8 @@ function sorted(blocks: readonly MenuBlock[], ref: Ref): readonly Edit[] {
 }
 
 const TYPED = /(^|\s)!(high|medium|low)(?=\s|$)/i;
+/** With a space behind it: at the end of the words the person may still go on. */
+const ENDED = /(^|\s)!(high|medium|low)(?=\s)/i;
 export interface TypedPriority {
   /** Takes it out, whatever others type elsewhere in the line meanwhile. */
   readonly words: Edit;
@@ -57,9 +59,9 @@ export interface TypedPriority {
   /** Where the cursor is then. */
   readonly at: number;
 }
-/** The marker of a priority in the words of a line; `at`: the cursor's letter. */
-export function typedPriority(ref: Ref, words: string, at: number): TypedPriority | undefined {
-  const found = TYPED.exec(words);
+/** The marker of a priority in the words of a line. `at`: the letter the cursor is at; without it, it is in no letter of the line, and a marker at the end counts too. */
+export function typedPriority(ref: Ref, words: string, at?: number): TypedPriority | undefined {
+  const found = (at === undefined ? TYPED : ENDED).exec(words);
   const priority = PRIORITIES.find((one) => one === found?.[2]?.toLowerCase());
   if (!found || priority === undefined) return undefined;
   const from = found.index;
@@ -69,7 +71,7 @@ export function typedPriority(ref: Ref, words: string, at: number): TypedPriorit
   let [start, end] = [from, to];
   while (words.indexOf(words.slice(start, end)) !== words.lastIndexOf(words.slice(start, end))) if (end < words.length) end++; else start--;
   return {
-    at: at <= from ? at : Math.max(from, at - (to - from)),
+    at: at === undefined || at <= from ? (at ?? 0) : Math.max(from, at - (to - from)),
     words: { do: "text", ref, old: words.slice(start, end), new: words.slice(start, from) + words.slice(to, end) },
     tag: { do: "priority", ref, priority },
   };
