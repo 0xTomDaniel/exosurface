@@ -1,4 +1,5 @@
 // A session's surface with Exosurface's own theme in Pi Roam's colours: the one screen, in Exo's app (home/app.tsx) and in Pi Roam's own view of the session (web.tsx).
+import type { SessionId } from "@earendil-works/pi-roam/v1";
 import { type ReactNode, useInsertionEffect } from "react";
 import { THEME } from "../roam-page-code/built/view.js";
 import "./editor/button.css";
@@ -7,7 +8,7 @@ import "./editor/exo-status.css";
 import "./editor/block-menu.css";
 import "./editor/keeping.css";
 import "./editor/rows.css";
-import type { SurfaceEditorProps } from "./editor/surface-editor.ts";
+import { useRename } from "./naming/rename.ts";
 import { SurfaceOf } from "./surface-view.tsx";
 
 const HOST_COLOURS = `.exo-canvas{
@@ -19,9 +20,10 @@ const HOST_COLOURS = `.exo-canvas{
 .exo-words textarea:disabled{opacity:1;-webkit-text-fill-color:currentcolor}
 .exo-words textarea{display:block;width:100%;resize:none;field-sizing:content;font:inherit;color:inherit;padding:8px 10px;border:1px solid var(--border);border-radius:8px;background:var(--background)}`;
 
-export function SurfaceScreen(surface: SurfaceEditorProps): ReactNode {
+export function SurfaceScreen({ session, name }: { readonly session: SessionId; readonly name: string }): ReactNode {
   useTheme();
-  return <SurfaceOf {...surface} />;
+  const rename = useRename(session);
+  return <SurfaceOf session={session} name={name} {...(rename && { rename })} />;
 }
 
 /** Exosurface's theme on the document while a surface shows: a constructed sheet, which Pi Roam's security policy takes. */

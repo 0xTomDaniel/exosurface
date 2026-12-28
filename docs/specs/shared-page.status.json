@@ -133,8 +133,13 @@
       "pr": null
     },
     "acceptance-drawing-caption": {
-      "status": "planned",
-      "pr": null
+      "status": "built",
+      "pr": 602,
+      "record": "20261228T044322Z-7687ea2e",
+      "commit": "0aaee00dbc30155d57a7c3f66c0d8a5c77e7a302",
+      "tests": [
+        "plugins/roam-plugin-exosurface/test/chart-caption.test.ts"
+      ]
     },
     "acceptance-drag": {
       "status": "built",
@@ -594,12 +599,22 @@
       "pr": null
     },
     "acceptance-cursor-rests": {
-      "status": "planned",
-      "pr": null
+      "status": "built",
+      "pr": 602,
+      "record": "20261228T044321Z-c21d27d4",
+      "commit": "0aaee00dbc30155d57a7c3f66c0d8a5c77e7a302",
+      "tests": [
+        "plugins/roam-plugin-exosurface/test/exo-cursor.test.ts"
+      ]
     },
     "acceptance-cursor-reads": {
-      "status": "planned",
-      "pr": null
+      "status": "built",
+      "pr": 602,
+      "record": "20261228T044321Z-20871ecb",
+      "commit": "0aaee00dbc30155d57a7c3f66c0d8a5c77e7a302",
+      "tests": [
+        "plugins/roam-plugin-exosurface/test/exo-cursor.test.ts"
+      ]
     },
     "acceptance-typing-still": {
       "status": "built",
@@ -615,8 +630,13 @@
       "pr": null
     },
     "acceptance-find-exo": {
-      "status": "planned",
-      "pr": null
+      "status": "built",
+      "pr": 602,
+      "record": "20261228T044322Z-2121c1ab",
+      "commit": "0aaee00dbc30155d57a7c3f66c0d8a5c77e7a302",
+      "tests": [
+        "plugins/roam-plugin-exosurface/test/exo-cursor.test.ts"
+      ]
     },
     "acceptance-new-page-session": {
       "status": "built",
@@ -628,8 +648,13 @@
       ]
     },
     "acceptance-empty-again": {
-      "status": "planned",
-      "pr": null
+      "status": "built",
+      "pr": 608,
+      "record": "20261228T042954Z-74f2cfde",
+      "commit": "1bee249e712f3677c3d9a38ad32f2e2a91f9c821",
+      "tests": [
+        "plugins/roam-plugin-exosurface/test/surface-in-app.test.ts"
+      ]
     },
     "acceptance-new-page-here": {
       "status": "built",

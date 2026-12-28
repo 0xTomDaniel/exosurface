@@ -75,7 +75,7 @@ const members = {
 };
 
 /**
- * How an act ended. `done`: Exo changed the surface for it, with or without a reply; `answered`: it replied in a thread alone; `undelivered`: its words are not on the surface (turns.ts);
+ * How an act ended. `done`: Exo changed the surface for it, with or without a reply; `answered`: it replied in a thread or began a comment, and no more; `undelivered`: its words are not on the surface (turns.ts);
  * `noAccess` and `notStarted`: it was dropped, as `dropped` says.
  */
 export type End = "done" | "answered" | "nothingToAdd" | "stopped" | Failed;
@@ -324,14 +324,15 @@ export function dispatchesOf(self: RowStore) {
       tx.start(sending, { session }, { key: session });
       return row;
     },
-    /** Exo began the turn that answers these acts. Again, it changes nothing. */
-    began: async (tx: Tx, session: SessionId, causes: readonly CauseId[]): Promise<void> => {
+    /** Exo began the turn that answers these acts. Again, it changes nothing. Gives the block the first new one with one is about. */
+    began: async (tx: Tx, session: SessionId, causes: readonly CauseId[]): Promise<string | undefined> => {
       const acts = await openOf(tx, session, causes);
       const before = await listed(tx, session);
       // Exo looks at the whole surface again: whoever's changes it did not get to before are in this look.
       const look = Math.max(0, ...acts.filter(({ kind }) => kind === "edit").map(({ place }) => place));
       for (const row of before) if (isCleared(row) && row.kind === "edit" && row.place < look) unlist(tx, row);
       for (const { cause } of acts) tx.update(rows, { session, cause }, { begun: true, listed: true });
+      return acts.find(({ begun, ref }) => !begun && ref !== null)?.ref ?? undefined;
     },
     /** Has Exo go on with what it was at when nobody watched its session, as after it was archived and taken back. */
     goOn: async (tx: Tx, session: SessionId): Promise<void> => {

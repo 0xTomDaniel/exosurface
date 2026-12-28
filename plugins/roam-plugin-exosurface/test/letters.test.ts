@@ -151,7 +151,7 @@ void it("a third page takes from the first only what the second did not, also wh
   }));
 
 for (const still of [undefined, 0, 1, 2, 3])
-  void it(`stored batches go in number order however the device hands them out${still === undefined ? "" : `, also when answers are lost after ${String(still)} more, from its first write on`}`, skip, () =>
+  void it(`stored batches go in number order however the device hands them out${still === undefined ? "" : `, also when what Pi Roam sends is lost after ${String(still)} more pieces, from its first write on`}`, skip, () =>
     onSurface("", async ({ ann, next, atNewWrite, changeRecord, type, after }) => {
       const first = await next();
       roam.link.lose("what the page sends");

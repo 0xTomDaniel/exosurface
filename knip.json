@@ -99,6 +99,7 @@
         "demo/navigation.ts",
         "demo/new-surface.ts",
         "demo/working.ts",
+        "demo/home-stays.ts",
         "demo/naming.ts",
         "demo/live-document.ts",
         "demo/comments.ts",

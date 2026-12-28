@@ -220,14 +220,15 @@ function SurfaceInView({ session, parent, focus }: { readonly session: SessionId
   const { t } = useMessages(messages);
   const surface = useHeld(IsSurface, { session, parent }, IS);
   const workspace = useWorkspace(session, INFO);
+  // As in its row in the sidebar, and also of a surface that has none there. Read before any return:
+  // Pi Roam warns of a member held and never read, as on a page left while its surface loads.
+  const name = workspace.kind === "ready" ? workspace.held.data.info.name : "";
   // Access ended, or the surface was archived or removed, while it was in view: Roam has no word for that here.
   if (surface.kind === "unavailable" || workspace.kind === "unavailable") return <Problem text={t("gone")} />;
   if (surface.kind === "loading" || workspace.kind === "loading") return null;
   if (surface.kind === "failed") return <Problem text={surface.error} />;
   if (workspace.kind === "failed") return <Problem text={workspace.error} />;
   if (surface.held.data.is === "other") return <AppCannotShow app={ExoApp} target={focus} />;
-  // As in its row in the sidebar, and also of a surface that has none there.
-  const { name } = workspace.held.data.info;
   return (
     <div className={styles["surface"]} data-exo-surface={session}>
       <SurfaceScreen session={session} name={surface.held.data.is === "home" ? t("home") : name} />
