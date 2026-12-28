@@ -76,7 +76,7 @@ export interface LivePageOptions {
   /** That text is open: `use` types the words there. */
   readonly movedIn: (ref: Ref, use: () => void) => void;
   /** That text will not open: the line was removed, or the server refused it. What was typed early is given back to the person. */
-  readonly neverIn: (ref: Ref, why: "gone" | "refused") => void;
+  readonly neverIn: (ref: Ref, why: "gone" | "refused" | "mayNotWrite") => void;
   /** A ref never used. */
   readonly newRef: () => Ref;
   /** Arrow up in the first line's first row: puts the cursor before that letter of what stands above the lines; false: it takes none. */
@@ -87,6 +87,13 @@ export interface CursorPlace {
   readonly ref: Ref;
   readonly slot: string;
   readonly at: number;
+}
+/** Where the cursor of the page before this one was, in a text that held `words`, and what was `typed` there since that page went. */
+export interface LeftCursor extends CursorPlace {
+  readonly words: string;
+  readonly typed: string;
+  /** The person did not go elsewhere. */
+  readonly stays: boolean;
 }
 /** An act that is on its way. `saved`: the revision that has it, null when it is refused, undefined when this page will not hear. */
 interface Acted {
@@ -119,8 +126,8 @@ export interface LivePage {
   cursor(): CursorPlace | undefined;
   /** Puts the cursor before letter `at` of the first line that takes it; false: none does. */
   toFirst(at: number): boolean;
-  /** Puts the cursor there once that text can be typed in, unless `until` is over or the person is elsewhere by then. */
-  putBack(place: CursorPlace, until: number): void;
+  /** Asks for what the page before left as soon as this one can tell what may be typed in: its letters go in their line, or back to the person, and the cursor where it was if it `stays`. */
+  putBack(take: () => LeftCursor | undefined): void;
   close(): void;
 }
 
@@ -183,7 +190,9 @@ export function openLivePage({ box, pressed, diagram, wanted, changed, ask, behi
   const life = new AbortController();
   const closed = () => life.signal.aborted;
   let told = "";
-  let back: (CursorPlace & { readonly until: number }) | undefined;
+  let back: (() => LeftCursor | undefined) | undefined;
+  /** It was in a cell or a field, whose text is not open yet. */
+  let backIn: CursorPlace | undefined;
 
   const words = (ref: Ref, slot: string) => typings.get(keyOf(ref, slot))?.words() ?? (slot === "" ? early.get(ref)?.line.now() : undefined) ?? texts.get(keyOf(ref, slot))?.now() ?? copy.words(ref, slot);
   /** Lines whose open text has new words from elsewhere, with what they show until the page knows whose those are: Exo's are played. */
@@ -222,15 +231,48 @@ export function openLivePage({ box, pressed, diagram, wanted, changed, ask, behi
       field.disabled = !typings.has(keyOf(ref, "value"));
       field.readOnly = !mayType;
     }
-    if (back === undefined || !mayType || !typings.has(keyOf(back.ref, back.slot))) return;
-    const { ref, slot, at, until } = back;
-    back = undefined;
-    if (Date.now() > until || document.activeElement?.contains(box) === false) return;
+    comeBack();
+    if (backIn === undefined || !mayType || !typings.has(keyOf(backIn.ref, backIn.slot))) return;
+    const { ref, slot, at } = backIn;
+    backIn = undefined;
+    if (document.activeElement?.contains(box) === false) return;
     if (slot !== "value") putCaret(ref, at, slot);
     else {
       fields.get(ref)?.focus();
       fields.get(ref)?.setSelectionRange(at, at);
     }
+  };
+  /** Takes what the page before left, once it is known which lines there are and whether the person may type. */
+  const comeBack = () => {
+    if (back === undefined || !known || !(mayType || live?.mayEdit === false)) return;
+    const left = back();
+    back = undefined;
+    if (left === undefined) return;
+    const { ref, slot, at, words: before, typed, stays } = left;
+    if (slot !== "") {
+      if (stays) backIn = left;
+      return;
+    }
+    // The line as the person had it, until its text is open and has all that was typed before.
+    const line = new EarlyLine(before, (steps) => { typedEarly(ref, undefined, steps); });
+    const put = () => { if (typed !== "") line.edit(at, at, typed); };
+    const isThere = copy.block(ref)?.slots.includes("") === true;
+    if (!mayType || !isThere) {
+      put();
+      neverIn(ref, isThere ? "mayNotWrite" : "gone");
+      return;
+    }
+    if (!stays && typed === "") return;
+    byPerson([ref], () => {
+      const text = texts.get(keyOf(ref, ""));
+      if (text === undefined) early.set(ref, { line, opens: true, saved: 0 });
+      put();
+      if (text) movedIn(ref, () => { line.goesOnIn(text); });
+    }, { typing: true });
+    join(ref, "");
+    redraw(ref, "");
+    allow();
+    if (stays) putCaret(ref, at + typed.length);
   };
   /** Where the words of a line, or of a row's cell, are typed. */
   const lineFor = (ref: Ref, slot: string) => {
@@ -863,6 +905,7 @@ export function openLivePage({ box, pressed, diagram, wanted, changed, ask, behi
     lines,
     follow(now) {
       live = now;
+      comeBack();
       void catchUp();
     },
     allow(typing) {
@@ -953,8 +996,8 @@ export function openLivePage({ box, pressed, diagram, wanted, changed, ask, behi
       putCaret(first, at);
       return true;
     },
-    putBack(place, until) {
-      back = { ...place, until };
+    putBack(take) {
+      back = take;
       allow();
     },
     close() {

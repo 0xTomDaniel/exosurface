@@ -1,53 +1,117 @@
 // New page code is applied while a surface is open: Pi Roam takes the page down and draws the new one. A real Pi Roam and a real browser.
 import assert from "node:assert/strict";
 import { after, it } from "node:test";
+import { setTimeout as pause } from "node:timers/promises";
 import { BACKGROUND_CONTEXT as context } from "@earendil-works/pi-roam/v1";
-import { openSurface } from "../demo/surface-page.ts";
+import { type handsOn, NARROW, openSurface } from "../demo/surface-page.ts";
 import { editable } from "./applied-again.ts";
-import { insert, plain } from "./every-kind.ts";
 import { skip } from "./one-server.ts";
+import { typedThroughBuilds } from "./typed-through-builds.ts";
+import { line, offeredBy, same, saved, until } from "./writing-live.ts";
 
 const plugins = await editable();
-// The server and its first page, which are slow, are there before the test.
-const surface = skip === false ? await openSurface([insert("b1", plain, { "": "pack bags, then go" }), insert("b2", plain, { "": "leave" })], undefined, plugins.folder) : undefined;
+// So many that a person has scrolled down to the ones they type in.
+const above = Array.from({ length: 40 }, (_, n) => `Line ${String(n)}`);
+// The server and the first pages, which are slow, are there before the tests.
+const surface = skip === false ? await openSurface([...above.map((words, n) => line(`a${String(n)}`, words)), line("b1", "pack bags, then go"), line("b2", "leave"), line("b3", "come home")], undefined, plugins.folder) : undefined;
+const others = surface && { bob: await surface.another("Bob"), cat: await surface.another("Cat") };
 after(async () => {
   await surface?.close();
   await plugins.remove();
 });
 
-void it("a person who types while the page is drawn anew types on in their line, and one who was in no line is put in none", { skip }, async () => {
-  assert.ok(surface);
-  const { browser } = surface;
+type Hands = ReturnType<typeof handsOn>;
+/** Once the page asks for its place on the surface anew, all it sends waits for `window.letGo()`: it is drawn, and takes no letters. */
+const HOLDS = `(() => {
+  const { send } = WebSocket.prototype, late = [];
+  window.waits = false;
+  WebSocket.prototype.send = function (data) {
+    window.waits ||= (typeof data === "string" ? data : new TextDecoder().decode(data)).includes("surface-place");
+    if (window.waits) late.push([this, data]);
+    else send.call(this, data);
+  };
+  window.letGo = () => { WebSocket.prototype.send = send; for (const [one, data] of late) send.call(one, data); };
+})()`;
+const isDrawn = ({ browser }: Hands, made: string) => browser.wait(`window.waits && document.querySelector(".exo-editor.${made}") !== null`);
+const isInSight = ({ browser, part }: Hands, ref: string) => browser.evaluate<boolean>(`(({ top, bottom }) => top >= 0 && bottom <= innerHeight)(${part(ref, ".txt")}.getBoundingClientRect())`);
+const areSaved = async (on: NonNullable<typeof surface>, words: readonly string[]) => {
+  await until("every letter is saved, and no other line changes", async () => same(await saved(on), [...above, ...words]), async () => JSON.stringify([words, (await saved(on)).slice(above.length)]));
+};
+/** Types what is in `letters`, with each key that is no letter, and a shortcut, among them. */
+const typesAmongKeys = async (one: Hands, letters: string) => {
+  await one.typeEach(letters.slice(0, 2));
+  for (const key of ["Enter", "Backspace", "Tab", "ArrowUp"] as const) await one.press(key);
+  await one.browser.call("Input.dispatchKeyEvent", { type: "keyDown", key: "a", code: "KeyA", windowsVirtualKeyCode: 65, modifiers: 2, commands: ["selectAll"] });
+  await one.typeEach(letters.slice(2));
+};
+
+void it("a person who types while the page is drawn anew has every letter in their line once and in order, and one who was in no line is put in none", { skip }, async () => {
+  assert.ok(surface && others);
+  const { bob } = others;
   // In the middle of the line: a cursor at the end could be there by chance.
   await surface.putCaret("b1", 9);
-  const bob = await surface.another("Bob");
   await bob.putCaret("b2");
   await bob.browser.evaluate("document.activeElement.blur()");
-  await plugins.edit("page");
-  const apply = { isDone: false };
-  const applying = surface.page.server.apply(context).then(() => { apply.isDone = true; });
-  let typed = "";
-  for (let after = 0; after < 15; after += apply.isDone ? 1 : 0) {
-    const letter = String.fromCharCode(97 + (typed.length % 26));
-    await surface.type(letter);
-    typed += letter;
-    await new Promise((done) => setTimeout(done, 50));
-  }
-  await applying;
-  await browser.wait(`document.querySelector(".exo-editor.applied")`);
-  await surface.type(" END");
-  await browser.wait(`document.querySelector('.b[data-id="b1"] .txt').textContent.endsWith(" END, then go")`);
-  const [line] = await surface.lines();
-  const words = line?.words ?? "";
-  await surface.saved((blocks) => { assert.equal(blocks.get("b1")?.words[""], words); });
-  // Only what was pressed while there was no line is gone, in one place.
-  const kept = words.slice("pack bags".length, -" END, then go".length);
-  let same = 0;
-  while (same < kept.length && kept[same] === typed[same]) same++;
-  assert.ok(typed.endsWith(kept.slice(same)), words);
-  console.log(`letters typed: ${String(typed.length)}, pressed while the page was away: ${String(typed.length - kept.length)}`);
-  assert.ok(typed.length - kept.length <= 5, words);
+  const typed = await typedThroughBuilds(surface, plugins, 1);
+  await areSaved(surface, [`pack bags${typed}, then go`, "leave", "come home"]);
+  await surface.says("b1", `pack bags${typed}, then go`);
+  assert.equal(await surface.caret(), `b1: pack bags${typed}|, then go`);
+  assert.ok(await isInSight(surface, "b1"));
   await bob.browser.wait(`document.querySelector('.exo-editor.applied .b[data-id="b2"] .txt')?.contentEditable === "plaintext-only"`);
   assert.equal(await bob.browser.evaluate(`document.activeElement.closest(".b") === null`), true);
+  assert.deepEqual(surface.errors(), []);
+});
+
+void it("on a phone, letters typed while the new page is on its way for three seconds go to their line", { skip }, async () => {
+  assert.ok(surface && others);
+  const { bob } = others;
+  await bob.browser.size(NARROW);
+  const [first = ""] = (await saved(surface)).slice(above.length);
+  await bob.putCaret("b2", 5);
+  await bob.browser.evaluate(HOLDS);
+  const made = await plugins.edit("page");
+  await surface.page.server.apply(context);
+  await isDrawn(bob, made);
+  await bob.typeEach(" at");
+  await pause(3000);
+  await bob.typeEach(" ten");
+  await bob.browser.evaluate("window.letGo()");
+  await areSaved(surface, [first, "leave at ten", "come home"]);
+  await bob.says("b2", "leave at ten");
+  assert.equal(await bob.caret(), "b2: leave at ten|");
+  assert.ok(await isInSight(bob, "b2"));
+  await bob.browser.size({ width: 1100, height: 900, phone: false });
+  assert.deepEqual(surface.errors(), []);
+});
+
+void it("letters typed while the page is away go to their own line or are offered: when it was removed, when the person may write no more, and when they went elsewhere meanwhile", { skip }, async () => {
+  assert.ok(surface && others);
+  const [ann, bob, cat] = [surface, others.bob, others.cat];
+  const [, second = ""] = (await saved(surface)).slice(above.length);
+  const people = [[ann, "b1"], [bob, "b2"], [cat, "b3"]] as const;
+  for (const [one, ref] of people) {
+    await one.putCaret(ref, 4);
+    await one.browser.evaluate(HOLDS);
+  }
+  const made = await plugins.edit("page");
+  await surface.page.server.apply(context);
+  for (const [one] of people) {
+    await isDrawn(one, made);
+    await typesAmongKeys(one, "abcd");
+  }
+  // Another field: the page has no line yet.
+  await cat.browser.evaluate(`(() => { const other = document.createElement("textarea"); other.id = "other"; document.body.append(other); other.focus(); })()`);
+  await cat.typeEach("other");
+  assert.ok((await surface.exo.act({ do: "remove", ref: "b1" })).ok);
+  await surface.role(bob, "viewer");
+  for (const [one] of people) await one.browser.evaluate("window.letGo()");
+  await areSaved(surface, [second, "comeabcd home"]);
+  assert.deepEqual(await cat.browser.evaluate(`[document.activeElement.id, document.activeElement.value]`), ["other", "other"], "Cat went elsewhere");
+  for (const one of [ann, bob]) {
+    const offered = () => one.browser.evaluate<readonly string[]>(`[...document.querySelectorAll(".refused .said")].map((said) => said.textContent)`);
+    await until("theirs are offered", async () => same(await offered(), ["abcd"]), async () => JSON.stringify(await offered()));
+    assert.deepEqual(await offeredBy(one), ["abcd"], "and on the device");
+  }
+  assert.deepEqual(await offeredBy(cat), []);
   assert.deepEqual(surface.errors(), []);
 });

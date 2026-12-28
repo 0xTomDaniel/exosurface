@@ -62,7 +62,7 @@ A session's surface is its view `Surface`. People type in its lines, several in 
 - Not yet: words of a comment not sent, on a line that someone removes, stay on the device but show nowhere until the line is back (#478). On a line that is joined to another they go along.
 - `demo/comments` has two people comment, read, resolve and reopen through the server's calls, restarts Pi Roam, and prints what each sees. It needs no browser; the page's boxes, `surface-comments.tsx`, are proved by `test/comments-screen.test.ts`.
 - `demo/surface open` opens a surface with one block of every kind on its live document, at 1100 and 390 pixels, and shows a change of Exo's on the open page. Same needs.
-- `demo/surface typing` has two people type in one line, restarts Pi Roam, and prints how long a letter keeps the page busy on 200 and on 800 blocks. Same needs.
+- `demo/surface typing` has two people type in one line, restarts Pi Roam, has one type on while five new builds are drawn, and prints how long a letter keeps the page busy on 200 and on 800 blocks. Same needs.
 - `demo/surface words` has a person ask the scripted Exo for a paragraph and prints each check: it comes as if typed within two seconds, and with reduced motion all of it is there at once. Same needs.
 - `demo/surface presence` has the scripted Exo read and write on a long surface that two people have open, and prints each check: its cursor stands where it reads, writes or last was, faded an hour later, and Find Exo brings it into view. Same needs.
 - `demo/surface dragging` drags lines, a section and columns by their handles in one browser, shows them in another person's, and pictures each kind of drag at both widths. Where a block may go: `editor/moving.ts`, by the live document's own rules; the menu of a handle takes its items from `editor/block-menu.ts`.
@@ -91,7 +91,7 @@ pi-roam plugin install /path/to/this/repository/plugins
 
 The tests and the demos build it themselves. An install from a git address does not work, as it lacks `built/`: clone the repository, run the three commands above in the clone, and give `plugin install` the path of the clone's `plugins/`.
 
-An Apply puts the new build into an open page without a reload. When the page's own code changed, the surface is drawn anew, and the cursor goes back to its place (`editor/cursor-back.ts`). What that loses: a letter or two pressed while there is no page, for about a tenth of a second, and a time or an amount that is half typed.
+An Apply puts the new build into an open page without a reload. When the page's own code changed, the surface is drawn anew, and the cursor goes back to its place (`editor/cursor-back.ts`). What is typed in a line meanwhile goes into that line once the new page can take it, or is offered to copy when it cannot. What that loses: letters pressed in that moment in a cell of a row, a time, an amount or a comment, a time or an amount that is half typed, and a word that is half composed with an input method.
 
 One A2UI and one zod serve the whole page, at the BB plugin's versions: `built/view.js` imports them, as a screen here does. Give every catalog a screen draws from to `bundleCatalogs` of `built/view.js`, or the next Apply fails on A2UI's element names.
 
