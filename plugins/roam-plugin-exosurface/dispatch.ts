@@ -166,6 +166,13 @@ export function serveDispatch(host: ServerHost): void {
   }));
 }
 
+/** The line a request was written as, from what goes with its words (acts.ts); null for any other act. */
+const lineIn = (data: string): string | null => {
+  const [, line] = /^\n<surface-line>(.*?)<\/surface-line>/s.exec(data) ?? [];
+  return line === undefined ? null : (JSON.parse(line) as { readonly ref: string }).ref;
+};
+/** An act Exo changed the surface for: whose it was, and the line and thread it was about. */
+export type Changer = Pick<Dispatch, "cause" | "kind" | "name" | "ref" | "thread" | "savedAt">;
 type Act = Pick<Dispatch, "session" | "cause" | "kind" | "person" | "name">;
 /** `again`: the words `text` begins with, when the person asks once more what they asked before. */
 export type Asked = Pick<Dispatch, "ref" | "thread" | "text" | "said"> & { readonly again?: string };
@@ -285,6 +292,14 @@ export function dispatchesOf(self: RowStore) {
       const row = await tx.get(rows, { session, cause });
       return row && { kind: row.kind, ref: row.ref, ...(row.thread !== undefined && { thread: row.thread }) };
     },
+    /** The acts Exo changed the surface for, the oldest first: of `causes`, else every one of the session. */
+    changedFor: async (tx: Tx, session: SessionId, causes?: readonly CauseId[]): Promise<Changer[]> => {
+      const acts: Dispatch[] = [];
+      if (causes !== undefined) for (const cause of new Set(causes)) acts.push(...[await tx.get(rows, { session, cause })].filter((row) => row !== undefined));
+      else for await (const row of tx.rows(rows, query(Dispatches).where((row) => eq(row.session, session)))) acts.push(row);
+      return acts.filter(({ changed }) => changed).sort((one, two) => one.place - two.place)
+        .map(({ cause, kind, name, ref, thread, savedAt, text, said = "" }) => ({ cause, kind, name, ref: ref ?? lineIn(text.slice(said.length)), savedAt, ...(thread !== undefined && { thread }) }));
+    },
     /**
      * Keeps the act's row, once. `ask` reads the surface in the same transaction and says what Exo is asked; an
      * act already kept answers its row and `ask` is not called. Another person's act under the same cause is refused.
@@ -388,6 +403,17 @@ interface Pressed {
 /** What Exo reads of a press: the person's words for it, then the button, its action and the values it offers as data. */
 export const pressText = ({ text, button, label, action, values }: Pressed): string =>
   withData(text, "surface-press", { button, label, action, values });
+
+interface PickedOption {
+  readonly option: string;
+  readonly label: string;
+  readonly sends: unknown;
+}
+/** What Exo reads of a pick: the choice and what is picked in it now, and before, by their words; then the same as data, with the refs. */
+export const pickText = (pick: { readonly choice: string; readonly label: string; readonly picked: readonly PickedOption[]; readonly before: readonly PickedOption[] }): string => {
+  const said = (options: readonly PickedOption[]) => options.map(({ label }) => label).join(", ");
+  return withData(`▸ ${pick.label}: ${said(pick.picked) || "(empty)"}${pick.before.length > 0 ? ` · before: ${said(pick.before)}` : ""}`, "surface-pick", pick);
+};
 
 const LONGEST_WAIT = 60_000;
 /** Refusals of the input itself: asked again, Pi Roam says the same. */

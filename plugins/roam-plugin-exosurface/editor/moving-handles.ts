@@ -3,7 +3,7 @@
 import { menuOf, type MenuPage, openBlockMenu } from "./block-menu.ts";
 import type { Ref } from "./blocks.ts";
 import { step } from "./moving.ts";
-import { isColumns, onPage } from "./moving-ahead.ts";
+import { isColumns, movable } from "./moving-ahead.ts";
 import { openDragger } from "./moving-drag.ts";
 import type { Beside } from "./surface-drawing.tsx";
 
@@ -73,7 +73,9 @@ export function openHandles({ box, scroller, frames, mayChange, signal, ...page 
     frames.get(ref)?.scrollIntoView({ block: "nearest" });
   }, { signal });
   /** The blocks that have a handle now. A line that is in no document yet has nothing to move or change. */
-  const having = () => onPage(mayChange() ? blocks() : []);
+  const having = () => movable(mayChange() ? blocks() : []);
+  /** The same at the last draw, for the frames that it makes. */
+  let there: ReadonlySet<Ref> = new Set();
   return {
     framed(ref, frame) {
       const handle = handleOf(ref, "Move or change:");
@@ -82,13 +84,13 @@ export function openHandles({ box, scroller, frames, mayChange, signal, ...page 
         frame.p.t.id = `${handle.id}-line`;
         handle.setAttribute("aria-labelledby", `${handle.id} ${frame.p.t.id}`);
       }
-      handle.hidden = !having().has(ref);
+      handle.hidden = !there.has(ref);
       handles.set(ref, handle);
       frame.prepend(handle);
     },
     beside() {
       const now = mayChange() ? blocks() : [];
-      const there = having();
+      there = having();
       for (const [ref, handle] of handles) {
         handle.hidden = !there.has(ref);
         if (!there.has(ref) && !handle.isConnected) handles.delete(ref);

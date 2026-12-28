@@ -18,7 +18,8 @@ import { openHandles } from "./moving-handles.ts";
 import { toldOf } from "./moving-items.ts";
 import type { SurfaceBlock } from "./surface-page.ts";
 import { editOf, fieldAt, lineAt, type SharedText, typeIn, type Typing, writeField } from "./typed.ts";
-import { followControls, type NotRead, type ValueEdit, valueEdits } from "./values.ts";
+import { keyInRow } from "./rows.tsx";
+import { cellEdits, followControls, followField, type NotRead, type ValueEdit, valueEdits } from "./values.ts";
 import { openSlashList } from "./slash-list.ts";
 import { type Did, type NamedText, type Sent, Undoing } from "./undoing.ts";
 import { type Act, type Edit, picksFor, type Selection, write } from "./writing.ts";
@@ -230,7 +231,7 @@ export function openLivePage({ box, pressed, diagram, wanted, changed, ask, me, 
   };
   /** Lines and fields take letters once their text is open. */
   const allow = () => {
-    draws(() => { drawing.allow({ line: (ref) => mayType && typings.has(keyOf(ref, "")), values: mayType }); });
+    draws(() => { drawing.allow({ line: (ref, slot = "") => mayType && typings.has(keyOf(ref, slot)), values: mayType }); });
     for (const [ref, field] of fields) {
       // No caret before its text is open: letters typed then would go nowhere.
       field.disabled = !typings.has(keyOf(ref, "value"));
@@ -240,22 +241,27 @@ export function openLivePage({ box, pressed, diagram, wanted, changed, ask, me, 
     const { ref, slot, at, until } = back;
     back = undefined;
     if (Date.now() > until || document.activeElement?.contains(box) === false) return;
-    if (slot === "") putCaret(ref, at);
+    if (slot !== "value") putCaret(ref, at, slot);
     else {
       fields.get(ref)?.focus();
       fields.get(ref)?.setSelectionRange(at, at);
     }
   };
+  /** Where the words of a line, or of a row's cell, are typed. */
+  const lineFor = (ref: Ref, slot: string) => {
+    const frame = drawing.frames.get(ref);
+    return slot === "" ? frame?.p?.t : frame?.row?.texts.get(slot);
+  };
   /** Joins an open text to what it is typed in, once both are there. */
   const join = (ref: Ref, slot: string) => {
     const key = keyOf(ref, slot);
     const text = (slot === "" ? early.get(ref)?.line : undefined) ?? texts.get(key);
-    const line = slot === "" ? drawing.frames.get(ref)?.p?.t : undefined;
+    const line = lineFor(ref, slot);
     const field = slot === "value" ? fields.get(ref) : undefined;
     const place = line ? lineAt(line) : field ? fieldAt(field) : undefined;
     if (!text || !place || typings.has(key)) return;
     // What stands there may be older than the text.
-    if (line) drawing.reworded(ref, "");
+    if (line) drawing.reworded(ref, slot);
     else drawField(ref);
     const own: SharedText = {
       now: () => text.now(),
@@ -290,6 +296,9 @@ export function openLivePage({ box, pressed, diagram, wanted, changed, ask, me, 
     picked: (choice, option) => { set(choice, option); },
     moved: (slider, to) => { set(slider, to); },
     framed: (ref, frame) => {
+      // A row whose drawing has other fields now has a new frame: its texts are joined to that.
+      if (frame.row) for (const key of [...typings.keys()]) if (key.startsWith(`${ref} `)) part(key);
+      for (const [cell, field] of frame.row?.values ?? []) followField(field, { set: (said) => { set(ref, said, cell); }, redraw: () => { show(); }, done: () => { putCaret(ref, Infinity); } });
       sight.observe(frame);
       keptLook.framed(ref, frame);
       comments.framed(ref, frame);
@@ -480,7 +489,7 @@ export function openLivePage({ box, pressed, diagram, wanted, changed, ask, me, 
       redraw(ref, slot);
       allow();
       if (at === undefined || isAway()) return;
-      if (slot === "") putCaret(ref, at);
+      if (slot !== "value") putCaret(ref, at, slot);
       else {
         fields.get(ref)?.focus();
         fields.get(ref)?.setSelectionRange(at, at);
@@ -523,11 +532,11 @@ export function openLivePage({ box, pressed, diagram, wanted, changed, ask, me, 
   const isInLines = (one: EventTarget | null) => one instanceof Element && box.contains(one) && one.closest(".thread") === null;
   /** The person writes elsewhere, as in a comment or the title. */
   const isAway = () => !isInLines(document.activeElement) && isField(document.activeElement);
-  /** Gives a block the value the person set, one act; what cannot be done shows the block's value again. */
-  const set = (ref: Ref, said: boolean | string | number) => {
+  /** Gives a block, or a row's `cell`, the value the person set, one act; what cannot be done shows the block's value again. */
+  const set = (ref: Ref, said: boolean | string | number, cell?: string) => {
     const block = shown.find((one) => one.ref === ref);
     if (block === undefined || closed()) return;
-    const edits = valueEdits(block, said);
+    const edits = cell === undefined ? valueEdits(block, said) : cellEdits(shown, ref, cell, String(said));
     if (typeof edits === "string") notRead(edits);
     else if (edits.length > 0) {
       byPerson([ref], () => {
@@ -538,8 +547,8 @@ export function openLivePage({ box, pressed, diagram, wanted, changed, ask, me, 
     }
     show();
   };
-  const putCaret = (ref: Ref, at: number) => {
-    const line = drawing.frames.get(ref)?.p?.t;
+  const putCaret = (ref: Ref, at: number, slot = "") => {
+    const line = lineFor(ref, slot);
     if (!line) return;
     line.focus({ preventScroll: true });
     getSelection()?.collapse(line.firstChild ?? line, Math.min(at, line.textContent.length));
@@ -548,14 +557,15 @@ export function openLivePage({ box, pressed, diagram, wanted, changed, ask, me, 
   const menuPage: MenuPage = {
     selectMore: (ref) => { several.start(ref); },
     words, newRef, blocks: () => shown,
-    act: (edits, caret) => {
+    comment: (ref) => { comments.comment(ref); },
+    act: (edits, caret, at = 0) => {
       const { refs, moved } = toldOf(shown, edits);
       const isDone = byPerson(refs, () => {
         const sent = did(edits);
         show();
         return sent;
       }, { moved });
-      if (isDone && caret !== undefined) putCaret(caret, 0);
+      if (isDone && caret !== undefined) putCaret(caret, at);
     },
   };
   const several = openSeveral({ box, frames: drawing.frames, blocks: () => shown, mayChange: () => mayType, offered: (chosen) => keepSeveral(chosen, menuPage), signal: life.signal });
@@ -643,6 +653,7 @@ export function openLivePage({ box, pressed, diagram, wanted, changed, ask, me, 
     const selected = getSelection();
     if (slash.key(event)) return;
     if (!on || event.isComposing || !selected?.rangeCount) return;
+    if (drawing.frames.get(on.ref)?.row && keyInRow(event, on.line)) return;
     if (["ArrowUp", "ArrowDown"].includes(event.key)) goOn(event, on, selected.getRangeAt(0));
     if (!["Enter", "Backspace"].includes(event.key)) return;
     const { line, ref } = on;
@@ -673,7 +684,7 @@ export function openLivePage({ box, pressed, diagram, wanted, changed, ask, me, 
     else undoing.undo();
   };
   /** A time or a number that the person is writing in is theirs until they are done with it: the browser takes back what they wrote. */
-  const isWritingValue = (one: EventTarget | null) => one instanceof HTMLInputElement && (one as HTMLInputElement & { dirty?: boolean }).dirty === true;
+  const isWritingValue = (one: EventTarget | null) => (one instanceof HTMLInputElement || one instanceof HTMLTextAreaElement) && (one as (HTMLInputElement | HTMLTextAreaElement) & { dirty?: boolean }).dirty === true;
   document.addEventListener("keydown", (event) => {
     const { target } = event;
     if (!(event.ctrlKey || event.metaKey) || event.altKey || event.key.toLowerCase() !== "z" || event.isComposing || event.defaultPrevented) return;
@@ -684,7 +695,7 @@ export function openLivePage({ box, pressed, diagram, wanted, changed, ask, me, 
   }, { signal: life.signal });
   // From the browser's menu, and the keys that are only some systems'.
   box.addEventListener("beforeinput", (event) => {
-    if (!event.inputType.startsWith("history") || event.target instanceof HTMLInputElement || !isInLines(event.target)) return;
+    if (!event.inputType.startsWith("history") || event.target instanceof HTMLInputElement || isWritingValue(event.target) || !isInLines(event.target)) return;
     event.stopPropagation();
     // The browser keeps one order for the whole page: from the title or a comment it would come to a line here.
     if (isInLines(document.activeElement)) goBack(event, event.inputType === "historyRedo");
@@ -729,7 +740,7 @@ export function openLivePage({ box, pressed, diagram, wanted, changed, ask, me, 
   };
   // Before the browser looks for a place for the cursor.
   box.addEventListener("mousedown", ({ target }) => {
-    const ref = target instanceof Element ? target.closest(".txt")?.closest<HTMLElement>(".b")?.dataset["id"] : undefined;
+    const ref = target instanceof Element ? target.closest(".txt:not([data-slot])")?.closest<HTMLElement>(".b")?.dataset["id"] : undefined;
     if (ref !== undefined) typeEarly(ref);
   }, { capture: true, signal: life.signal });
   /** A press beside a line's words or between two lines puts the cursor at the letter nearest to it: the browser often puts none there. */
@@ -927,7 +938,9 @@ export function openLivePage({ box, pressed, diagram, wanted, changed, ask, me, 
       };
     },
     acted(act) {
-      undoing.did({ ...act, refs: withHeld(act.refs) });
+      const refs = withHeld(act.refs);
+      // All that goes this way writes or takes away words: a change of Exo's taken back, a line put back or removed.
+      undoing.did({ ...act, refs, writes: refs });
     },
     renewed() {
       undoing.forget();
@@ -944,7 +957,7 @@ export function openLivePage({ box, pressed, diagram, wanted, changed, ask, me, 
       if (ref === undefined || ref === draft || !box.contains(on)) return undefined;
       if (on instanceof HTMLTextAreaElement) return on === fields.get(ref) ? { ref, slot: "value", at: on.selectionStart } : undefined;
       const selected = getSelection();
-      return on instanceof HTMLElement && on.matches(".txt") && selected?.rangeCount ? { ref, slot: "", at: startIn(on, selected.getRangeAt(0)) } : undefined;
+      return on instanceof HTMLElement && on.matches(".txt") && selected?.rangeCount ? { ref, slot: on.dataset["slot"] ?? "", at: startIn(on, selected.getRangeAt(0)) } : undefined;
     },
     toFirst(at) {
       const first = [...shown.map(({ ref }) => ref), ...(draft === undefined ? [] : [draft])].find(takesCursor);
