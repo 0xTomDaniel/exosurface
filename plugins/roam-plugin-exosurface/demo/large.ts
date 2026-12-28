@@ -1,14 +1,15 @@
 // A surface whose index and one section are each larger than the scripted model's window, in a real session: what Exo is
 // given of it in a turn, and what its own tools give it. For the test of reading in parts and for demo/section.
 import { setTimeout as sleep } from "node:timers/promises";
-import { BACKGROUND_CONTEXT as context, type SessionId, until } from "@earendil-works/pi-roam/v1";
+import { BACKGROUND_CONTEXT as context, type SessionId, until, withTicks } from "@earendil-works/pi-roam/v1";
 import { callerKey, SessionAccess } from "@earendil-works/pi-roam/v1/server";
 import { owner, thingsStore, within } from "@earendil-works/pi-roam/v1/testing";
+import type { ConversationView, LiveState } from "@earendil-works/pi-roam/v1/web";
 import { SurfaceActs } from "../contract.ts";
 import { surfacesPlugin } from "../plugin.ts";
 import { insert, plain, table } from "../test/every-kind.ts";
 import { clientOf, exoOf, startServer } from "../test/support.ts";
-import { dataIn, startSession, TOOLS, turnsOf } from "./estimate.ts";
+import { dataIn, mainOf, startSession, TOOLS, turnsOf } from "./estimate.ts";
 import { scriptedModel, wordsOf } from "./scripted-model.ts";
 
 /** The letters that fill the scripted model's window: 200,000 tokens (estimate.ts), four letters each. */
@@ -83,17 +84,13 @@ return told({ first: first.revision, on: { revision: on.revision, changed: on.ch
 export const REFUSED = /^(([\w.-]+\([\w-]+\): )?exosurface: no access to this surface|You do not have the right to read this surface\.|Tool \w+ is not available|exosurface__surfaces__tools__\w+ is no longer given here)$/;
 /** `direct`: what the calls under the tools answered meanwhile. */
 export interface Denied { readonly had: string; readonly told: readonly string[]; readonly direct: readonly string[] }
-/** Reads a part, says on the surface that it has (`begun`), asks on until every way is refused at once, says so there as soon as it may again (`refused`), and tells of it. */
+/** Reads a part, and one of the version `version`, asks on until every way is refused at once, and tells of it. */
 const deniedOf = (version: string) => `${ASK}const failed = async (use) => { try { return "gave " + JSON.stringify(await use()); } catch (error) { return String(error.message); } };
 const first = await ask("read", { ref: "days" });
 const old = await ask("read", { version: "${version}" });
-const note = (ref) => tools.${TOOLS}__insert({ revision: first.revision, blocks: [{ ref, type: "text", value: { as: "plain" }, words: { "": ref } }] });
-await note("begun");
 const ways = [["read", { ref: "days", after: first.next }], ["read", { from: "day-150" }], ["read", {}], ["read", { version: old.version, after: old.next }], ["search", { words: "14 may" }], ["search", { words: "nowhere" }]];
 let refused;
 do { refused = await Promise.all(ways.map(([tool, asked]) => failed(() => ask(tool, asked)))); } while (refused.some((one) => one.startsWith("gave ")));
-// The answer to a note may be lost as the role changes, so it looks whether the note is there.
-do await failed(() => note("refused")); while (!(await failed(() => ask("read", { from: "refused" }))).startsWith("gave "));
 return told({ had: first.section.blocks[2].words[""].slice(0, 20), told: refused });`;
 
 export type Large = Awaited<ReturnType<typeof openLarge>>;
@@ -187,22 +184,22 @@ export async function openLarge() {
         const ask = async () => (await Promise.all([() => Promise.resolve(held), () => worker.get(SurfaceActs, { session }, context)].map((acts) =>
           Promise.all(calls.map((call) => acts().then(call).then((given) => `gave ${JSON.stringify(given).slice(0, 200)}`, (error: unknown) => error instanceof Error ? error.message : String(error))))))).flat();
         let direct: readonly string[] = [];
-        const told = await looks<Omit<Denied, "direct">>(deniedOf(version), async () => {
-          const noted = async (ref: string) => (await page.read()).blocks.some((block) => block.ref === ref);
-          while (!(await noted("begun"))) await sleep(50);
-          // Without its role Exo can tell nobody how far it is. So its role comes back after a while, and goes again only when
-          // Exo had not been refused everything by then: never while it tells of it, as Pi Roam then ends the turn.
-          for (let wait = 500; ; wait *= 3) {
-            await role(server, session, "none");
-            direct = await ask();
-            await sleep(wait);
-            await role(server, session, "editor");
-            for (const end = Date.now() + 5_000; Date.now() < end;) {
-              if (await noted("refused")) return;
-              await sleep(50);
-            }
-          }
-        });
+        // With its role Exo loses its model too, for a while longer than its tools, and Pi Roam then ends the turn. So what its script
+        // told is read where the owner reads it, in the conversation, and not from what the model is asked next.
+        const told = await looks<Omit<Denied, "direct">>(deniedOf(version), async () => (await server.client(tom, context)).root(async (ctx) => {
+          const main = withTicks(await mainOf(session, ctx), "read");
+          if (main === undefined) throw new Error("Tom may not read the conversation");
+          const seen = (what: string, there: (now: ConversationView) => boolean) => until(main.view, (now) => now !== null && there(now as ConversationView), within(what, ctx));
+          await seen("Exo's first part of each", ({ docs }) => [0, 1].every((n) => (docs["pi.live"] as LiveState | undefined)?.nestedTools?.[n]?.status === "done"));
+          await role(server, session, "none");
+          direct = await ask();
+          await seen("what Exo's script told", ({ entries }) => entries.some(({ model: said }) => {
+            const words = said?.[0]?.role === "toolResult" ? wordsOf(said[0]) : "";
+            if (words.includes('<<<{"had"')) answer.resolve(words);
+            return words.includes('<<<{"had"');
+          }));
+          await role(server, session, "editor");
+        }, context));
         return { ...told, direct };
       },
     };
