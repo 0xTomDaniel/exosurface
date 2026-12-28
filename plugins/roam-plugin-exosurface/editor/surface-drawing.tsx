@@ -622,8 +622,11 @@ function fill(frame: Frame): void {
     frame.locked = false;
     p.t.dataset["ph"] = HINTS[type] ?? "";
     p.t.setAttribute("aria-label", NAMES[type] ?? "Text");
+    p.t.role = WHOLE.has(type) ? null : "textbox";
   }
   write(p.t, words);
+  // Unseen it is only a name for the buttons beside it, and in what is unseen a mark would be read too.
+  if (WHOLE.has(type)) p.t.setAttribute("aria-label", withoutMarks(words));
   p.title.hidden = type !== "callout" || title === "";
   if (!p.title.hidden) {
     write(p.title, title);
@@ -737,7 +740,7 @@ export function openDrawing({ box, words, framed, picked, moved = () => undefine
     fill(frame);
     if (!frame.p) return;
     const { t, ck, when, val } = frame.p;
-    const typed = mayType(frame.dataset["id"] ?? "");
+    const typed = !t.hidden && mayType(frame.dataset["id"] ?? "");
     if (typed === frame.locked) {
       t.contentEditable = typed ? "plaintext-only" : "false";
       t.ariaReadOnly = String(!typed);

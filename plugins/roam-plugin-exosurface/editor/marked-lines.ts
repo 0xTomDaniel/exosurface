@@ -22,7 +22,7 @@ function drawn(piece: Piece): Node {
   const [made, open, close] = [document.createElement(TAGS[piece.as]), mark(piece.open), mark(piece.close)];
   made.className = "look";
   if (made instanceof HTMLAnchorElement && piece.address !== undefined) {
-    Object.assign(made, LINK, { href: piece.address });
+    Object.assign(made, LINK, { href: piece.address, title: piece.address });
     // Else the browser takes a press on it for one in the line.
     made.contentEditable = "false";
   }
@@ -100,12 +100,12 @@ export function openMarkedLines({ box, isPressed, steadily, signal }: { readonly
   };
   document.addEventListener("mousedown", (event) => {
     const { target, detail, button } = event;
-    if (button !== 0 || !(target instanceof Element) || !box.contains(target)) return;
+    if (!(target instanceof Element) || !box.contains(target)) return;
     if (target.closest("a.look")) {
-      event.preventDefault(); // The cursor stays where it is; the click opens the address.
+      event.preventDefault(); // The cursor stays where it is; the click opens the address, and the browser has its own menu for it.
       return;
     }
-    if (detail > 1 && turned && turned.line === now()) {
+    if (button === 0 && detail > 1 && turned && turned.line === now()) {
       event.preventDefault();
       const text = turned.line.firstChild;
       const [from, to] = detail === 2 ? wordAt(turned.line.textContent, turned.at) : [0, turned.line.textContent.length];
@@ -149,8 +149,8 @@ export function openMarkedLines({ box, isPressed, steadily, signal }: { readonly
     event.preventDefault();
     link.focus();
   }, { signal });
-  // A key while the button is still down.
-  for (const what of ["keydown", "beforeinput"] as const) box.addEventListener(what, () => {
+  // A key while the button is still down, or the browser's menu.
+  for (const what of ["keydown", "beforeinput", "paste", "cut"] as const) document.addEventListener(what, () => {
     const line = now();
     if (line) showLetters(line);
   }, { capture: true, signal });

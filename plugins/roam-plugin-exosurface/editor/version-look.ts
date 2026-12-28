@@ -55,6 +55,7 @@ function changedTo(was: Standing, is: Standing): string {
   // A to-do says its tick only where that is different.
   const said = (one: Standing) => (isTick(one) && !isTicked ? withoutMarks(one.words[""] ?? "") : lineOf(one)).trim();
   if (said(is) !== said(was)) return said(is) || kindOf(is);
+  if (Object.entries(is.words).some(([slot, words]) => words !== (was.words[slot] ?? ""))) return "the same words, marked differently";
   return is.type === was.type && is.value["as"] === was.value["as"] && is.value["holds"] === was.value["holds"] ? "set differently" : "another kind of block";
 }
 
