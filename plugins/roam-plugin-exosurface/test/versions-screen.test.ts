@@ -190,6 +190,7 @@ void it("shared-page#acceptance-undo: a whole version and one line of it are eac
     assert.deepEqual(await words(page), ["Museum at nine", "Lunch at one", "Walk home"]);
     await keys.undo();
     await surface.says("museum", "Museum at ten");
+    await hands.seesNot("You brought back");
     await surface.upToDate();
     assert.deepEqual(await words(page), ["Museum at ten", "Tram 28", "Lunch at one", "Walk home"]);
     await keys.undo();
@@ -376,7 +377,7 @@ void it("rule: the bar counts the kept blocks that stayed when the act was done,
       await hands.sees("You brought back the version of ");
     };
     await bringWhile("words");
-    await hands.sees("1 kept block stayed.");
+    assert.match(await hands.reads(), /You brought back the version of .+\. 1 kept block stayed\./u, "in one sentence, not a moment later");
     await hands.press("Undo");
     await surface.says("museum", "Museum at ten");
     await bringWhile(null);
@@ -422,6 +423,93 @@ void it("rule: the list takes the focus when it opens and never again: someone e
     done(await page.act(change("lunch", "one", "two")));
     await hands.sees("Lunch at two");
     assert.match(await at(), /^\d+:\d\d [AP]M Ann added 3 blocks$/u);
+  } finally {
+    await surface.close();
+  }
+});
+
+/** What has the focus, by its name or its words. */
+const FOCUS = `((one) => one.getAttribute("aria-label") ?? one.innerText.replace(/\\s+/g, " ").trim())(document.activeElement)`;
+
+void it("rule: Now keeps the focus while the versions come, and Escape still closes the list", { skip }, async () => {
+  const surface = await trip();
+  try {
+    const { hands, browser } = surface;
+    await holdBack(browser);
+    await hands.press("Versions");
+    await hands.sees("Reading the versions");
+    await surface.press("Tab");
+    assert.match(await browser.evaluate<string>(FOCUS), / Now$/u);
+    await letGo(browser);
+    await hands.sees(OLD);
+    assert.match(await browser.evaluate<string>(FOCUS), / Now$/u);
+    await surface.press("Escape");
+    await hands.seesNot(OLD);
+  } finally {
+    await surface.close();
+  }
+});
+
+void it("rule: the kept blocks that stayed are counted also when others made some sixty versions before the page could ask", { skip }, async () => {
+  const surface = await trip();
+  try {
+    const { page, hands, browser } = surface;
+    done(await page.act({ do: "keep", ref: "tram", keep: "words" }));
+    await hands.look(OLD);
+    await hands.sees("Added since: Tram 28");
+    // The act itself goes out; what the page sends after it waits.
+    await browser.evaluate(`(() => { const { send } = WebSocket.prototype; const late = []; let isOut = false; const read = (data) => typeof data === "string" ? data : new TextDecoder("latin1").decode(data); WebSocket.prototype.send = function (data) { if (isOut) late.push([this, data]); else send.call(this, data); isOut ||= read(data).includes('"cause"'); }; window.letGo = () => { WebSocket.prototype.send = send; for (const [one, data] of late) send.call(one, data); }; })()`);
+    await hands.press("Bring this version back");
+    await surface.saved((blocks) => { assert.equal(blocks.get("museum")?.words[""], "Museum at nine"); });
+    for (let n = 0; n < 60; n++) {
+      done(await page.act(change("lunch", n === 0 ? "one" : String(n - 1), String(n))));
+      named(await page.finish(`later ${String(n)}`));
+    }
+    await letGo(browser);
+    await hands.sees("You brought back the version of ");
+    assert.match(await hands.reads(), / 1 kept block stayed\./u);
+  } finally {
+    await surface.close();
+  }
+});
+
+void it("rule: who went back to now before the answer is told there too that nothing was brought back, and why", { skip }, async () => {
+  const surface = await trip();
+  try {
+    const { page, hands, browser } = surface;
+    await hands.look(OLD);
+    await hands.sees("Museum at nine Now: Museum at ten");
+    await holdBack(browser);
+    await hands.press("Bring back: Museum at nine");
+    await hands.sees("Bringing it back");
+    await hands.press("Back to now");
+    done(await page.act(change("museum", "ten", "nine")));
+    await letGo(browser);
+    await hands.sees("“Museum at nine” was not brought back. There was nothing to bring back.");
+    assert.deepEqual(await hands.buttons("Undo"), []);
+  } finally {
+    await surface.close();
+  }
+});
+
+void it("rule: a button that brings back keeps the focus while others change its line; when it goes, the bar has the focus", { skip }, async () => {
+  const surface = await trip();
+  try {
+    const { page, old, hands, browser } = surface;
+    const focus = (name: string) => browser.evaluate(`[...document.querySelectorAll(".exo-editor button")].find((one) => one.checkVisibility() && (one.getAttribute("aria-label") ?? one.innerText) === ${JSON.stringify(name)}).focus()`);
+    await hands.look(OLD);
+    await hands.sees("Museum at nine Now: Museum at ten");
+    await focus("Bring back: Museum at nine");
+    done(await page.act(change("museum", "ten", "eleven")));
+    await hands.sees("Museum at nine Now: Museum at eleven");
+    assert.equal(await browser.evaluate(FOCUS), "Bring back: Museum at nine");
+    done(await page.act(change("museum", "eleven", "nine")));
+    await hands.seesNot("Museum at eleven");
+    assert.match(await browser.evaluate<string>(FOCUS), /^Version of /u);
+    await focus("Bring this version back");
+    done(await page.bringBack("elsewhere", old));
+    await hands.sees("The surface is the same today.");
+    assert.match(await browser.evaluate<string>(FOCUS), /^Version of /u);
   } finally {
     await surface.close();
   }

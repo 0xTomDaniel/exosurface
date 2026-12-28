@@ -86,7 +86,9 @@ export function openVersion({ box, blocks, diagram, bringBack }: VersionDrawingO
     const now = JSON.stringify(says);
     if (shown.get(into) === now) return;
     shown.set(into, now);
+    const { activeElement: held } = document, name = into.contains(held) ? held?.getAttribute("aria-label") : undefined;
     into.replaceChildren(...parts());
+    if (name != null) [...into.querySelectorAll("button")].find((one) => one.getAttribute("aria-label") === name)?.focus({ preventScroll: true });
   };
 
   return {
@@ -109,7 +111,8 @@ export function openVersion({ box, blocks, diagram, bringBack }: VersionDrawingO
           if (alone && may !== null) {
             const button = element("button", "", "Bring back");
             button.type = "button";
-            button.disabled = !may;
+            // Not disabled, which would lose the focus while the act is on its way.
+            button.ariaDisabled = String(!may);
             button.setAttribute("aria-label", `Bring back: ${name}`);
             button.addEventListener("click", () => { bringBack(ref); });
             row.append(button);

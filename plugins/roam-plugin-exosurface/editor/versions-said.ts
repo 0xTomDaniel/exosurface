@@ -41,6 +41,7 @@ export interface Group<V> {
 }
 
 const LOCALE = "en-US";
+export const TODAY = "Today";
 const DAY_MS = 86_400_000;
 /** So many days, the newest, are open. */
 const OPEN = 2;
@@ -87,7 +88,7 @@ export function daysOf<V extends { readonly time: string }>(versions: readonly V
 const yearOf = (day: number) => new Date(day).getUTCFullYear();
 const date = (day: number, isWithYear: boolean, how: Intl.DateTimeFormatOptions = {}) =>
   inWords("UTC", { month: "long", day: "numeric", ...(isWithYear && { year: "numeric" }), ...how })(new Date(day));
-const dayName = (day: number, today: number): string => (day === today ? "Today" : date(day, yearOf(day) !== yearOf(today), { weekday: "long" }));
+const dayName = (day: number, today: number): string => (day === today ? TODAY : date(day, yearOf(day) !== yearOf(today), { weekday: "long" }));
 function weekName(monday: number, last: number, today: number): string {
   if (last === monday) return dayName(monday, today);
   const isWithYear = yearOf(monday) !== yearOf(today) || yearOf(last) !== yearOf(today);

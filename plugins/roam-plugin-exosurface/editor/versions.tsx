@@ -2,7 +2,7 @@
 // is versions-said.ts and version-look.ts; how it looks is versions-list.tsx, version-bar.tsx and versions.css.
 import { BACKGROUND_CONTEXT, uuidv7 } from "@earendil-works/pi-roam/v1";
 import type { Held } from "@earendil-works/pi-roam/v1/web";
-import { type ReactNode, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import { type ReactNode, type RefObject, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import type { SurfaceActs } from "../contract.ts";
 import type { Settled } from "../deliver.ts";
 import type { Ref } from "./blocks.ts";
@@ -53,6 +53,8 @@ export interface Versions {
 
 /** Longer after they came back, the person does something else by now. */
 const BACK_MS = 5_000;
+/** So long the sentence after bringing back waits for its count. */
+const COUNT_MS = 10_000;
 const zone = () => Intl.DateTimeFormat().resolvedOptions().timeZone;
 /** What more the bar says of an old version. */
 function aboutOf(look: Look | undefined, mayBring: boolean): string {
@@ -60,12 +62,25 @@ function aboutOf(look: Look | undefined, mayBring: boolean): string {
   if (!mayBring) return "Looking changes nothing.";
   return look?.isBringable === false ? "Bringing it back would change nothing: what was added since is kept." : "Nothing changes until you bring it back.";
 }
-/** The kept blocks that stayed when `version` was brought back by `act`: what the surface had then, by the version of the act itself, and `version` has not. */
-async function stayedAt(calls: Calls, act: string, version: Blocks): Promise<number> {
-  const { versions } = await calls.versions({}, BACKGROUND_CONTEXT);
-  const made = versions.find((one) => one.act === act);
-  if (made === undefined) throw new Error("the act has no version among the newest");
-  return onlyIn(await readVersion((asked) => calls.read(asked, BACKGROUND_CONTEXT), made.id), version).length;
+/**
+ * The kept blocks that stayed when the act `id` brought `version` back: what the surface had then, by the version of the act itself, and
+ * `version` has not. Not from what the person saw before: others may have kept a block, or let one go, until it was done. null: that is not known.
+ */
+async function stayedAt(calls: Calls, { id, revision }: { readonly id: string; readonly revision: number }, version: Blocks): Promise<number | null> {
+  for (let after: string | null = null; ;) {
+    const part: Awaited<ReturnType<Calls["versions"]>> = await calls.versions(after === null ? {} : { after }, BACKGROUND_CONTEXT);
+    const made = part.versions.find((one) => one.act === id);
+    if (made !== undefined) return onlyIn(await readVersion((asked) => calls.read(asked, BACKGROUND_CONTEXT), made.id), version).length;
+    after = part.next;
+    // Those that follow are older than the act.
+    if (after === null || part.versions.some((one) => one.revision < revision)) return null;
+  }
+}
+/** What the bar adds of them. It does not wait for a connection that is gone: then it says only what is always true. */
+async function stayedIn(...asked: Parameters<typeof stayedAt>): Promise<string> {
+  const late = new Promise<null>((done) => { setTimeout(() => { done(null); }, COUNT_MS); });
+  const many = await Promise.race([stayedAt(...asked).catch(() => null), late]);
+  return many === null ? " What is kept stayed." : many === 0 ? "" : ` ${String(many)} kept ${many === 1 ? "block" : "blocks"} stayed.`;
 }
 const NOT_READ = "This version cannot be read just now.";
 
@@ -112,7 +127,7 @@ export function useVersions({ calls, page, box, name, send, isAgain, diagram }: 
   const [going, setGoing] = useState<string>();
   /** Why the last one was not done. */
   const [refused, setRefused] = useState<string>();
-  const [brought, setBrought] = useState<{ readonly cause: string; readonly words: string; readonly back: () => Promise<boolean> }>();
+  const [brought, setBrought] = useState<{ readonly words: string; readonly back?: () => Promise<boolean> }>();
   const button = useRef<HTMLButtonElement>(null);
   const bar = useRef<HTMLDivElement>(null);
   /** Where the person was when they came to the list. */
@@ -204,18 +219,17 @@ export function useVersions({ calls, page, box, name, send, isAgain, diagram }: 
     const end = send({ cause, version, ...(ref !== undefined && { ref }) });
     const back = page.acted({ id: cause, refs: [...look.lines.map((one) => one.ref), ...look.since.flatMap(({ refs }) => refs)], saved: end.then(revisionOf) });
     const told = await end;
+    const revision = revisionOf(told);
+    // In one sentence, with its count.
+    const stayed = revision == null || ref !== undefined ? "" : await stayedIn(calls, { id: cause, revision }, blocks);
     setGoing(undefined);
     const isHere = looked.current === version;
-    if (revisionOf(told) == null) {
+    if (revision == null) {
       if (isHere) setRefused(whyNot(told));
+      else setBrought({ words: `${line === undefined ? `The version of ${when}` : `“${line}”`} was not brought back. ${whyNot(told)}` });
       return;
     }
-    setBrought({ cause, words: line === undefined ? `You brought back the version of ${when}.` : `You brought back “${line}” from ${when}.`, back });
-    // Not from what the person saw before: others may have kept a block, or let one go, until it was done.
-    if (ref === undefined) stayedAt(calls, cause, blocks).then(
-      (many) => many > 0 ? ` ${String(many)} kept ${many === 1 ? "block" : "blocks"} stayed.` : "",
-      () => " What is kept stayed.",
-    ).then((stayed) => { setBrought((now) => (now?.cause === cause ? { ...now, words: now.words + stayed } : now)); }, () => undefined);
+    setBrought({ words: line === undefined ? `You brought back the version of ${when}.${stayed}` : `You brought back “${line}” from ${when}.`, back });
     if (!isHere) return;
     shows.current = ref;
     leave();
@@ -226,7 +240,7 @@ export function useVersions({ calls, page, box, name, send, isAgain, diagram }: 
     const now = brought;
     setBrought(undefined);
     // Refused, it is offered again; the page says why.
-    if (now !== undefined && !(await now.back())) setBrought((newer) => newer ?? now);
+    if (now?.back !== undefined && !(await now.back())) setBrought((newer) => newer ?? now);
   };
 
   const n = list?.versions.findIndex(({ id }) => id === atId) ?? -1;
@@ -238,7 +252,7 @@ export function useVersions({ calls, page, box, name, send, isAgain, diagram }: 
         {brought && (
           <>
             <span className="say brought" role="status">{brought.words}</span>
-            <button type="button" onClick={() => { void undo(); }}>Undo</button>
+            {brought.back && <button type="button" onClick={() => { void undo(); }}>Undo</button>}
           </>
         )}
         <VersionsList list={list} isFailed={isFailed} opened={opened} zone={zone()} at={atId ?? read?.id} button={button}
@@ -252,7 +266,7 @@ export function useVersions({ calls, page, box, name, send, isAgain, diagram }: 
           onOlder={older && (() => { lookNow(older); })} onNewer={newer && (() => { lookNow(newer); })} onNow={leave}
           onBring={send && look?.isBringable ? () => { void bring(); } : undefined} isGoing={going !== undefined} />
         <h1 className="surface-name"><span>{name}</span></h1>
-        {blocks && <OldSheet key={at.id} blocks={blocks} look={look} may={send === undefined ? null : going === undefined} diagram={diagram} bringBack={latest} />}
+        {blocks && <OldSheet key={at.id} blocks={blocks} look={look} may={send === undefined ? null : going === undefined} diagram={diagram} bringBack={latest} bar={bar} />}
       </div>
     ),
     isLooking,
@@ -273,7 +287,7 @@ function useStands(page: LivePage | undefined) {
   return useSyncExternalStore(subscribe, () => (page === undefined ? undefined : now.current));
 }
 
-function OldSheet({ blocks, look, may, diagram, bringBack }: { readonly blocks: Blocks; readonly look: ReturnType<typeof lookAt> | undefined; readonly may: boolean | null; readonly diagram: Options["diagram"]; readonly bringBack: { readonly current: (ref: Ref) => Promise<void> } }) {
+function OldSheet({ blocks, look, may, diagram, bringBack, bar }: { readonly bar: RefObject<HTMLElement | null>; readonly blocks: Blocks; readonly look: ReturnType<typeof lookAt> | undefined; readonly may: boolean | null; readonly diagram: Options["diagram"]; readonly bringBack: { readonly current: (ref: Ref) => Promise<void> } }) {
   const [box, setBox] = useState<HTMLDivElement | null>(null);
   const [drawing, setDrawing] = useState<VersionDrawing>();
   useEffect(() => {
@@ -292,8 +306,14 @@ function OldSheet({ blocks, look, may, diagram, bringBack }: { readonly blocks: 
     };
   }, [box, blocks, diagram, bringBack]);
   useEffect(() => {
-    queueMicrotask(() => { if (look !== undefined) drawing?.show(look, may); });
-  }, [drawing, look, may]);
+    queueMicrotask(() => {
+      if (look === undefined || drawing === undefined) return;
+      const held = box?.contains(document.activeElement);
+      drawing.show(look, may);
+      // The button that had it is gone.
+      if (held && !box?.contains(document.activeElement)) bar.current?.focus({ preventScroll: true });
+    });
+  }, [drawing, look, may, box, bar]);
   return <div ref={setBox} className="sheet" />;
 }
 

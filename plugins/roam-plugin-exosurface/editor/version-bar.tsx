@@ -1,5 +1,5 @@
 // The bar over an old version: which it is, that looking changes nothing, and the ways on. In the place of the surface's own bar.
-import type { RefObject } from "react";
+import { type RefObject, useLayoutEffect, useRef } from "react";
 
 interface Props {
   readonly bar: RefObject<HTMLDivElement | null>;
@@ -23,10 +23,19 @@ export function VersionBar({ bar, when, said, about, onOlder, onNewer, onNow, on
       <Way words="‹ Older" name="Older version" go={onOlder} />
       <Way words="Newer ›" name="Newer version" go={onNewer} />
       <button type="button" onClick={onNow}>Back to now</button>
-      {onBring && <button type="button" className="main" disabled={isGoing} onClick={onBring}>Bring this version back</button>}
+      {onBring && <Bring bar={bar} isGoing={isGoing} go={onBring} />}
     </div>
   );
 }
 /** Without a way on it keeps the focus, for the way back. */
 const Way = ({ words, name, go }: { readonly words: string; readonly name: string; readonly go: (() => void) | undefined }) =>
   <button type="button" aria-label={name} aria-disabled={go === undefined} onClick={() => { go?.(); }}>{words}</button>;
+function Bring({ bar, isGoing, go }: Pick<Props, "bar" | "isGoing"> & { readonly go: () => void }) {
+  const button = useRef<HTMLButtonElement>(null);
+  useLayoutEffect(() => {
+    const [own, around] = [button.current, bar.current];
+    // It goes when others leave nothing to bring back: the bar takes the focus over.
+    return () => { if (own !== null && document.activeElement === own) around?.focus({ preventScroll: true }); };
+  }, [bar]);
+  return <button ref={button} type="button" className="main" aria-disabled={isGoing} onClick={go}>Bring this version back</button>;
+}

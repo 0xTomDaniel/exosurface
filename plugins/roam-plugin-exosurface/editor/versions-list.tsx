@@ -2,7 +2,7 @@
 // What a line says is versions-said.ts; this draws it and says what the person did.
 import { type RefObject, useEffect, useMemo, useRef, useState } from "react";
 import type { Listed, Version } from "./versions.tsx";
-import { daysOf, type Group, saidOf } from "./versions-said.ts";
+import { daysOf, type Group, saidOf, TODAY } from "./versions-said.ts";
 
 interface Props {
   /** Undefined: nothing of it is here yet. */
@@ -51,7 +51,7 @@ function Panel({ list, isFailed, opened, zone, at, button, onClose, onLeave, onL
   const groups = useMemo(() => daysOf(list?.versions ?? [], opened, zone), [list, opened, zone]);
   const turn = (id: string) => { setTurned((was) => new Set(was.has(id) ? [...was].filter((one) => one !== id) : [...was, id])); };
   const now = <button type="button" className="v" onClick={onClose}><time>{clockOf(opened, zone)}</time><b>Now</b></button>;
-  const isToday = groups[0]?.name === "Today";
+  const lineOf = (version: Version & { readonly clock: string }) => <Line key={version.id} version={version} isAt={version.id === at} onLook={onLook} />;
   return (
     <div ref={panel} className="vers" role="dialog" aria-label="Versions" aria-busy={list?.isWhole !== true && !isFailed} tabIndex={-1} onKeyDown={(event) => {
       if (event.key !== "Escape") return;
@@ -59,11 +59,13 @@ function Panel({ list, isFailed, opened, zone, at, button, onClose, onLeave, onL
       event.stopPropagation();
       onClose();
     }}>
-      {!isToday && <section aria-label="Today"><h2>Today</h2>{now}</section>}
+      {/* One section, there before any version is: Now keeps the focus as they come. */}
+      <section aria-label={TODAY}><h2>{TODAY}</h2>{now}{groups.find(({ name }) => name === TODAY)?.versions.map(lineOf)}</section>
       {groups.map((group, n) => {
         const { id, name, isOpen, versions } = group;
-        const lines = versions.map((version) => <Line key={version.id} version={version} isAt={version.id === at} onLook={onLook} />);
-        if (isOpen) return <section key={id} aria-label={name}><h2>{name}</h2>{n === 0 && isToday && now}{lines}</section>;
+        if (name === TODAY) return null;
+        const lines = versions.map(lineOf);
+        if (isOpen) return <section key={id} aria-label={name}><h2>{name}</h2>{lines}</section>;
         const isShown = turned.has(id);
         return (
           <section key={id} aria-label={name}>
@@ -73,7 +75,7 @@ function Panel({ list, isFailed, opened, zone, at, button, onClose, onLeave, onL
         );
       })}
       {list?.isWhole === true && list.versions.length === 0 && <p>There is no earlier version yet.</p>}
-      {isFailed ? <p>The versions could not be read. <button type="button" onClick={onAgain}>Try again</button></p> : list === undefined && <p>Reading the versions…</p>}
+      {isFailed ? <p>The versions could not be read. <button type="button" onClick={() => { panel.current?.focus({ preventScroll: true }); onAgain(); }}>Try again</button></p> : list === undefined && <p>Reading the versions…</p>}
     </div>
   );
 }
