@@ -3,6 +3,7 @@
 // server with the plugin's own code and worker; what the person sees of it, from an open page.
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
+import { type EventEmitter, once } from "node:events";
 import { after, before, it } from "node:test";
 import { setTimeout as sleep } from "node:timers/promises";
 import { BACKGROUND_CONTEXT as context, isChordError, type SessionId } from "@earendil-works/pi-roam/v1";
@@ -16,10 +17,10 @@ import { type Follower, follow, inWord } from "../demo/report-follower.ts";
 import { type Script, type ScriptedModel, scriptedModel, wordsOf } from "../demo/scripted-model.ts";
 import type { ExoOnSurface } from "../editor/exo-on-surface.ts";
 import { StoreObject } from "../surface-store.ts";
+import { ARRIVES, type Arrival } from "./ending-server.ts";
 import { killWorker } from "./kill-worker.ts";
 import { storedAct } from "./stored.ts";
 import { clientOf, exoOf, personAt, startServer } from "./support.ts";
-import { copyStoppingBefore } from "./support/roam-window.ts";
 
 const skip = process.env["CHROMIUM_BIN"] ? false : "no headless Chromium here (CHROMIUM_BIN)";
 
@@ -289,39 +290,48 @@ void it("keeps a subagent from changing the surface, which it can read, and lets
   assert.match(answer, /refused\W+\w/, "it could not call change");
 });
 
-/** In acts.ts: the server has got the words a turn ended with, and saves them next. */
-const KEEPS_WORDS = "const told = await ofTurn((tx, { dispatches, turns }) => turns.ended(";
-
 void it("keeps the words and gives the correction once the server is back, when it goes away as a turn ends", async () => {
-  const copy = await copyStoppingBefore("acts.ts", KEEPS_WORDS);
+  const arrivals: Arrival[] = [];
+  const held = Promise.withResolvers<undefined>();
+  const arrives = (arrival: Arrival) => {
+    arrivals.push(arrival);
+    void held.promise.then(arrival.goOn);
+  };
+  const said: EventEmitter = process;
+  said.on(ARRIVES, arrives);
   let its = Promise.resolve(server);
   try {
     await server.close(context);
-    its = startServer({ folder: copy.dir });
+    its = startServer({ facets: { "server.ts": "./test/ending-server.ts" } });
     server = await its;
     ann = await personAt(server, "Ann");
     const answer = "Six of them come to 42 in all.";
     const estimate = await estimateWith(outside(answer, () => ({ say: "" })));
+    const arrived = once(said, ARRIVES);
     const cause = await estimate.press();
-    await limited("the server to get Exo's words", () => copy.stopped(), undefined, 30_000);
+    await limited("the server to get Exo's words", () => arrived, undefined, 30_000);
     // It goes with the words in its hands and no answer given: had it answered, its close could break the correction's own request.
     const { host } = server;
     its = server.restart(context);
-    // In one step Pi Roam's close refuses its own process and closes its workers' links, over which no answer goes any more; then it waits for the save.
+    // In one step Pi Roam's close refuses its own process and closes its workers' links, over which no answer goes any more; then it waits for the call.
     const isCutOff = () => host.root(() => Promise.resolve(false), context).catch((error: unknown) => {
       if (isChordError(error, "released")) return true;
       throw error;
     });
     await limited("the server to go", async () => { while (!(await isCutOff())) await sleep(20); }, undefined, 30_000);
-    copy.goOn();
+    held.resolve(undefined);
     server = await its;
     await over(await follow(server, ann, estimate.session), cause);
-    assert.equal(copy.arrivals.length, 2, "Exo's words came once before the server went, and once more when it was back");
+    const [first, again, ...more] = arrivals;
+    assert.deepEqual(first?.ending, { session: estimate.session, round: first?.ending.round, causes: [cause], text: answer });
+    assert.deepEqual(again?.ending, first.ending, "the server that is back gets the same words");
+    assert.notEqual(again.server, first.server);
+    assert.deepEqual(more, [], "each server once");
     assert.equal(estimate.corrections().length, 1, "one correction");
     assert.deepEqual((await estimate.kept()).map(({ text }) => text), [answer]);
   } finally {
-    copy.goOn();
-    try { await (await its).close(context); } finally { await copy.remove(); }
+    held.resolve(undefined);
+    try { await (await its).close(context); } finally { said.off(ARRIVES, arrives); }
   }
 });
 
