@@ -17,7 +17,7 @@
 //   answers   Exo answers comments in their threads: the receipt, and what opens by itself, waits and stays unread. It prints each check.
 //   rounds Exo's latest round, its acts written in the step, is marked on two open pages; each part goes back by one press,
 //          and a removed line also from Removed. Pictures at both widths, in light and dark.
-//   presence  Exo's cursor on two open pages while it reads, writes and rests; pictured at both widths, in light and
+//   presence  Exo's cursor on two open pages while it reads, writes and rests, and Find Exo; pictured at both widths, in light and
 //          dark (surface-presence.ts).
 //   asked  a person asks Exo in comments and by a line; it works in real turns with its own tools, and what it did is marked, goes
 //          back by one press, and leaves what is kept as it is: demo/surface-asked.ts.

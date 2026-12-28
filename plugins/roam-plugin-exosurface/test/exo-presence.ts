@@ -1,6 +1,7 @@
 // Exo at work on a long surface that two people have open, for the test and the demo of its cursor: a real Pi Roam server, only the
 // model is scripted, and each of its steps waits until it is let go.
 import { BACKGROUND_CONTEXT as context } from "@earendil-works/pi-roam/v1";
+import type { Browser } from "@earendil-works/pi-roam/v1/testing";
 import { startSession, TOOLS } from "../demo/estimate.ts";
 import { type Answer, scriptedModel } from "../demo/scripted-model.ts";
 import { NARROW, WIDE } from "../demo/surface-page.ts";
@@ -19,13 +20,16 @@ const CURSOR = `(() => {
   });
   return [on?.dataset.id, ["reading", "writing", "idle"].find((one) => cursor.classList.contains(one)), cursor.textContent].join(" ");
 })()`;
+const FIND = `[...document.querySelectorAll(".exo-bar button")].some((one) => one.textContent === "Find Exo")`;
 type Screen = Awaited<ReturnType<typeof screenOf>>;
-/** Waits until the cursor is so. */
-export const cursorIs = async (one: Screen, cursor: string | null) => {
-  await one.wait(`(${CURSOR}) === ${JSON.stringify(cursor)}`).catch(async (error: unknown) => {
-    throw new Error(`the cursor is ${String(await one.browser.evaluate(CURSOR))}`, { cause: error });
+/** Waits until the cursor is so, and Find Exo is offered or not. */
+export const cursorIs = async (one: Screen, cursor: string | null, isFindOffered: boolean) => {
+  await one.wait(`(${CURSOR}) === ${JSON.stringify(cursor)} && ${FIND} === ${String(isFindOffered)}`).catch(async (error: unknown) => {
+    throw new Error(`the cursor is ${String(await one.browser.evaluate(CURSOR))}, Find Exo ${String(await one.browser.evaluate(FIND))}`, { cause: error });
   });
 };
+/** The cursor is between the bar, which is there however far the page is scrolled, and the end of the window. */
+export const isInView = (browser: Browser) => browser.evaluate<boolean>(`((cursor, bar) => bar.top >= 0 && cursor.top > bar.bottom && cursor.bottom < innerHeight)(...[".exo-cursor", ".exo-bar"].map((one) => document.querySelector(one).getBoundingClientRect()))`);
 
 const NOTE = "The castle opens at ten; take the tram at nine.";
 /** What Exo does once it is asked, one after the other: it reads the last section, writes a line at its end, and is done. */

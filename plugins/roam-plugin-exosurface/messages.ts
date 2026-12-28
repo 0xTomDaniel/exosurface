@@ -43,6 +43,7 @@ export const messages = surfacesPlugin.messages({
     exoRestsPaused: "Exo is paused",
     exo: "Exo",
     exoReads: "Exo is reading",
+    findExo: "Find Exo",
     nameOfSurface: "Name of this surface",
     notRenamed: (name: string) => `The name “${name}” could not be saved. Write it again.`,
   },

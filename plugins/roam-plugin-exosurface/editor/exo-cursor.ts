@@ -2,6 +2,7 @@
 // no part of a block, and moves neither a line nor the person's cursor or page. Look and rules are the prototype's.
 import type { Ref } from "./blocks.ts";
 import type { ExoOnSurface } from "./exo-on-surface.ts";
+import { scrollerOf } from "./live-page.ts";
 
 /** Longer after its last words Exo writes no more: it reads on, or rests. */
 const WRITES_MS = 20_000;
@@ -11,11 +12,13 @@ export interface ExoCursor {
   show(now: Seen): void;
   /** Exo's words are being drawn in that block: the cursor is at the last letter there. null: they all are. */
   ink(ref: Ref | null): void;
+  /** Brings the block Exo is on to the middle of the page. */
+  find(): void;
   close(): void;
 }
 
-/** `cursor`: the element to place, with a span for its words. */
-export function openExoCursor({ box, cursor, says }: { readonly box: HTMLElement; readonly cursor: HTMLElement; readonly says: Readonly<Record<"reads" | "is", string>> }): ExoCursor {
+/** `cursor`: the element to place, with a span for its words. `out`: told whether it is out of view. */
+export function openExoCursor({ box, cursor, says, out }: { readonly box: HTMLElement; readonly cursor: HTMLElement; readonly says: Readonly<Record<"reads" | "is", string>>; readonly out: (isOut: boolean) => void }): ExoCursor {
   let now: Seen = { at: null, working: false };
   let inked: Ref | null = null;
   let frame = 0;
@@ -38,7 +41,10 @@ export function openExoCursor({ box, cursor, says }: { readonly box: HTMLElement
     frame = 0;
     const words = line();
     cursor.hidden = words === null;
-    if (words === null) return;
+    if (words === null) {
+      out(false);
+      return;
+    }
     const { left, top, height } = endOf(words);
     const is = doing(), said = is === "reading" ? says.reads : says.is;
     if (label && label.textContent !== said) label.textContent = said;
@@ -47,6 +53,8 @@ export function openExoCursor({ box, cursor, says }: { readonly box: HTMLElement
     Object.assign(cursor.style, { left: `${String(left + 1 - page.left)}px`, top: `${String(top - page.top)}px`, height: `${String(height)}px` });
     // The line's marks begin where its words must end.
     cursor.classList.toggle("up", left + (label?.offsetWidth ?? 0) + 8 > words.getBoundingClientRect().right);
+    const bar = box.parentElement?.querySelector(".exo-bar")?.getBoundingClientRect().bottom ?? 0;
+    out(top + height <= bar || top >= innerHeight);
   };
   /** Once for all that changes before the page is drawn. */
   const soon = () => { frame ||= requestAnimationFrame(place); };
@@ -54,6 +62,8 @@ export function openExoCursor({ box, cursor, says }: { readonly box: HTMLElement
   sizes.observe(box);
   const drawn = new MutationObserver(soon);
   drawn.observe(box, { subtree: true, childList: true, characterData: true, attributeFilter: ["hidden", "class"] });
+  const scroller: HTMLElement | Window = scrollerOf(box) ?? window;
+  scroller.addEventListener("scroll", soon, { passive: true });
   window.addEventListener("resize", soon);
   return {
     show(next) {
@@ -64,11 +74,16 @@ export function openExoCursor({ box, cursor, says }: { readonly box: HTMLElement
       inked = ref;
       place();
     },
+    find() {
+      line()?.scrollIntoView({ block: "center" });
+      place();
+    },
     close() {
       cancelAnimationFrame(frame);
       clearTimeout(later);
       sizes.disconnect();
       drawn.disconnect();
+      scroller.removeEventListener("scroll", soon);
       window.removeEventListener("resize", soon);
     },
   };
