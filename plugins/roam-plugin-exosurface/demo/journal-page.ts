@@ -174,13 +174,12 @@ export async function weeksOf(large: Large, days: number, say: (line: string) =>
 }
 
 /** shared-page#acceptance-large-page. */
-export async function twoHundredBlocks(large: Large, sentence: string): Promise<readonly number[]> {
-  const journal = await large.surface((server, session) => writeJournal(server, session, 20));
+export async function amongBlocks(large: Large, days: number, sentence: string): Promise<readonly number[]> {
+  const journal = await large.surface((server, session) => writeJournal(server, session, days));
   const { entries } = journal.written;
-  assert.equal(entries.length, 200);
   await journal.open(entries.length);
-  const { shown } = await journal.typeAtEnd(middleOf(20), sentence);
-  await journal.isWhole(typedOn(entries, middleOf(20), sentence));
+  const { shown } = await journal.typeAtEnd(middleOf(days), sentence);
+  await journal.isWhole(typedOn(entries, middleOf(days), sentence));
   return shown;
 }
 

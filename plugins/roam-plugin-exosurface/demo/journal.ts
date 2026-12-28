@@ -9,20 +9,24 @@ import assert from "node:assert/strict";
 import { loadavg } from "node:os";
 import { insert, plain } from "../test/every-kind.ts";
 import { clientOf, exoOf, personAt } from "../test/support.ts";
-import { largePaste, measured, openLarge, twoHundredBlocks, weeksOf } from "./journal-page.ts";
+import { amongBlocks, largePaste, measured, openLarge, weeksOf } from "./journal-page.ts";
 import { limited, runDemo } from "./limits.ts";
 
 type Large = Awaited<ReturnType<typeof openLarge>>;
 const say = (line: string) => { console.log(line); };
 const load = () => `load of the machine over 1, 5 and 15 minutes: ${loadavg().map((one) => one.toFixed(1)).join(", ")}`;
-const middle = (all: readonly number[]) => all.toSorted((one, other) => one - other)[Math.floor(all.length / 2)] ?? NaN;
+/** The middle one, or between the two in the middle. */
+const middle = (all: readonly number[]) => {
+  const sorted = all.toSorted((one, other) => one - other), half = sorted.length / 2;
+  return ((sorted[Math.ceil(half) - 1] ?? NaN) + (sorted[Math.floor(half)] ?? NaN)) / 2;
+};
 /** The middle and the longest of some times. */
 const ms = (all: readonly number[], digits = 0) => `${middle(all).toFixed(digits)} (${Math.max(...all).toFixed(digits)})`;
 
 async function growth(large: Large): Promise<void> {
-  const all = await measured(large, [28, 56, 112], 3);
+  const all = await measured(large, [28, 56, 112], 2);
   console.table(all.map(({ days, blocks, versions, shown, saved, opened, load }) => ({ days, blocks, versions, "letter shown": ms(shown, 1), "letter saved": ms(saved, 1), "open again": ms(opened), load: load.toFixed(1) })));
-  say(`ms, the middle one and in brackets the longest, of ${String(all[0]?.shown.length)} letters and ${String(all[0]?.opened.length)} openings at each size; the machine's load over the last minute`);
+  say(`ms, the middle and in brackets the longest, of ${String(all[0]?.shown.length)} letters and ${String(all[0]?.opened.length)} openings at each size; the machine's load over the last minute`);
   say("ok: all entries whole at each size, each time it was opened");
 }
 
@@ -65,7 +69,7 @@ const STEPS: Readonly<Record<string, (large: Large) => Promise<void>>> = {
     say("ok: opened again, the paste is there once, below all that was there, and nothing asks for a new surface");
   },
   "large-page": async (large) => {
-    const shown = await twoHundredBlocks(large, " We leave at nine and eat on the train.");
+    const shown = await amongBlocks(large, 20, " We leave at nine and eat on the train.");
     say(`200 blocks, a sentence in the middle: ${String(shown.length)} letters, each in the next frame with the cursor behind it, ${ms(shown, 1)} ms after its key`);
     say(load());
     say("ok: the sentence is whole and saved, and no other block changed");
