@@ -323,6 +323,17 @@ void it("shared-page#acceptance-told-reversed: what a person took back of Exo's 
   assert.equal(changesIn(press), undefined);
 });
 
+void it("rule: what was taken back before Exo changed another line is told too, once, on a surface where Exo was told of none yet", async () => {
+  const its = await trip();
+  const { exo, anns, turns } = its;
+  await worked(its);
+  await does(anns, { do: "remove", ref: "fado" });
+  await exo.change({ id: "goes on", round: 2, asked: { revision: (await anns.surface.read()).revision, edits: [{ ref: "taxi", old: "The", new: "A" }] } }, context);
+  await took(anns.press("one"));
+  await took(anns.press("two"));
+  assert.deepEqual((await turns(2)).map((words) => changesIn(words)), [[{ ref: "fado", type: "text", how: "taken back", before: { words: { "": "The fado" } } }], undefined]);
+});
+
 void it("every way to take back is told as taken back, several blocks of one press as one, and what is taken back in a pause comes with what is told next", async () => {
   const its = await trip();
   const { anns, bobs, turns } = its;
@@ -442,6 +453,25 @@ void it("undo and redo: what was told as taken back and is undone is told as it 
   await took(anns.press("last"));
   const back = [{ ...REWORDED, act: "asked" }];
   assert.deepEqual((await turns(4)).map((words) => changesIn(words)), [back, [{ ...REWORDED, how: "changed", before: REWORDED.now, now: REWORDED.before }], back, undefined]);
+});
+
+void it("a priority and a Keep of Exo's that were taken back are told once, with the words; a priority a person sets or takes away on a line Exo knows is told", async () => {
+  const its = await trip();
+  const { anns, turns } = its;
+  await (await makesFor(its))("asked", { do: "text", ref: "b", old: "hotel", new: "hostel" }, { do: "priority", ref: "b", priority: "high" }, { do: "keep", ref: "b", keep: "words" });
+  await does(anns, undoes("b"));
+  await took(anns.press("one"));
+  await does(anns, { do: "priority", ref: "b", priority: "low" });
+  await took(anns.look("a tag", "b"));
+  await turns(2);
+  await does(anns, { do: "priority", ref: "b", priority: null });
+  await took(anns.look("no tag", "b"));
+  const words = { "": "Book hotel" };
+  assert.deepEqual((await turns(3)).map((told) => changesIn(told)), [
+    [{ ...REWORDED, act: "asked", before: { ...REWORDED.before, priority: "high", keep: "words" }, now: { words, priority: null, keep: null } }],
+    [{ ref: "b", type: "text", how: "changed", before: { priority: null }, now: { words, priority: "low" } }],
+    [{ ref: "b", type: "text", how: "changed", before: { priority: "low" }, now: { words, priority: null } }],
+  ]);
 });
 
 /** Exo sets a time on the itinerary in its second round while Ann writes hers, which she began before it: it is told that its own is in, and hers takes its place. */

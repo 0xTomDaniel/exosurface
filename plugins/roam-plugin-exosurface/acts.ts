@@ -221,13 +221,13 @@ export function serveActs(host: ServerHost): Pick<Surfaces<unknown>, "forget"> {
             if (before) return { before };
             if (!(await stillOpen(tx, rows, { session, person: act.person, page }))) throw new Elsewhere();
             if (isLook && (await rows.pauses.standing(tx, session))) return {};
-            return { since: await rows.known.since(tx, session, refs), backAfter: await rows.known.backAfter(tx, session), lostAfter: await rows.known.lostAfter(tx, session) };
+            return { since: await rows.known.since(tx, session, refs), backAfter: await rows.known.backAfter(tx, session) };
           });
           if (!seen.ok) return refused(seen);
-          const { before, since, backAfter, lostAfter } = seen.value;
+          const { before, since, backAfter } = seen.value;
           if (before) return kept(before);
           if (since === undefined) return null;
-          const now = await surfaces.changed({ session, blocks: since, backAfter, lostAfter }, () => mayRead.value, ctx);
+          const now = await surfaces.changed({ session, blocks: since, backAfter }, () => mayRead.value, ctx);
           if (!now.ok) return { ok: false, again: false, say: `${now.reason} Exo was not asked.` };
           if (now.revision < at) return { ok: false, again: false, say: "The surface does not have this change. Exo was not asked." };
           if (isLook && changesOf(now.blocks).refs.length === 0) return null;
@@ -240,7 +240,7 @@ export function serveActs(host: ServerHost): Pick<Surfaces<unknown>, "forget"> {
           if (!start.ok) return start;
           try {
             const beside = async (tx: ServerTx, rows: ReturnType<typeof rowsOf>, version: string | null, asks: () => ReturnType<Asks["ask"]>) => {
-              const isOutrun = !isDeepStrictEqual(await rows.known.since(tx, session, refs), since) || (await rows.known.backAfter(tx, session)) !== backAfter || (await rows.known.lostAfter(tx, session)) !== lostAfter || (isLook && (await rows.pauses.standing(tx, session)));
+              const isOutrun = !isDeepStrictEqual(await rows.known.since(tx, session, refs), since) || (await rows.known.backAfter(tx, session)) !== backAfter || (isLook && (await rows.pauses.standing(tx, session)));
               if (isOutrun) throw new Outrun();
               await rows.dispatches.keep(tx, act, async () => {
                 const { text, ...asked } = await asks();
@@ -396,7 +396,9 @@ export function serveActs(host: ServerHost): Pick<Surfaces<unknown>, "forget"> {
           const cause = await openOf(first, causes, ctx);
           const told = await surfaces.save({ session }, () => mayEdit.value, ctx, async (tx, { cursors, dispatches, threads, turns }, now) => {
             if (cause !== undefined) await dispatches.stillOn(tx, session, cause);
-            const taken = await threads.take(tx, session, { do: "reply", id, at: Date.now(), author: { kind: "exo", session }, thread, message: id, text }, now);
+            // It answers the comments in its own thread, whichever act of the turn is open first.
+            const its = await Promise.all((causes ?? []).map(async (one) => ((await dispatches.actOf(tx, session, one))?.thread === thread ? [one] : [])));
+            const taken = await threads.take(tx, session, { do: "reply", id, at: Date.now(), author: { kind: "exo", session }, thread, message: id, text }, now, madeFor(its.flat()[0] ?? cause, round));
             if (!taken.ok) throw invalid("args", taken.say);
             await turns.replied(tx, session, round, thread, (cause) => dispatches.actOf(tx, session, cause));
             const about = await threads.about(tx, session, thread);
@@ -410,7 +412,7 @@ export function serveActs(host: ServerHost): Pick<Surfaces<unknown>, "forget"> {
           const cause = actNamed(answers, await openOf(first, causes, ctx), causes);
           const told = await surfaces.save({ session }, () => mayEdit.value, ctx, async (tx, { cursors, dispatches, threads, turns }, now) => {
             if (cause !== undefined) await dispatches.stillOn(tx, session, cause);
-            const taken = await threads.take(tx, session, { do: "add", id, at: Date.now(), author: { kind: "exo", session }, block: ref, thread: id, message: id, text }, now);
+            const taken = await threads.take(tx, session, { do: "add", id, at: Date.now(), author: { kind: "exo", session }, block: ref, thread: id, message: id, text }, now, madeFor(cause, round));
             if (!taken.ok) throw invalid("args", taken.code === "gone" ? `The block ${ref} is not on the surface. Nothing was added: find where it belongs now with search or read, and comment there.` : taken.say);
             cursors.put(tx, session, ref, "writing");
             if (cause !== undefined) await turns.commented(tx, session, round, cause, (cause) => dispatches.actOf(tx, session, cause));
@@ -435,6 +437,7 @@ export function serveActs(host: ServerHost): Pick<Surfaces<unknown>, "forget"> {
   return surfaces;
 }
 
+const madeFor = (cause: CauseId | undefined, round: number) => (cause === undefined ? undefined : { cause, round });
 /** The act a change is for: the one Exo names, which must be of its round, else the round's `first` open one. */
 function actNamed(named: string | undefined, first: CauseId | undefined, causes: readonly CauseId[] = []): CauseId | undefined {
   if (named === undefined || causes.includes(named)) return named ?? first;

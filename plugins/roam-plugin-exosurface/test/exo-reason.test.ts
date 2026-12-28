@@ -4,6 +4,7 @@ import assert from "node:assert/strict";
 import { after, before, it } from "node:test";
 import { BACKGROUND_CONTEXT as context } from "@earendil-works/pi-roam/v1";
 import { TOOLS } from "../demo/estimate.ts";
+import { marksOf } from "../editor/exo-marks.ts";
 import { insert, plain } from "./every-kind.ts";
 import { exoTurns, reads } from "./exo-turns.ts";
 import { clientOf, personAt } from "./support.ts";
@@ -75,6 +76,36 @@ void it("rule: the words are those of the act a mark speaks of, or none: not of 
     ["move", { moves: [{ ref: "both" }], why: "It starts last" }],
   ));
   assert.deepEqual(await saidBy(page), { did: { gone: null, moved: ten, twice: null, own: "We walk", both: ten }, moved: { moved: null, both: "It starts last" }, added: {} });
+});
+
+void it("a Keep or a priority alone has its own reason beside its mark, not that of a change Exo took back", async () => {
+  const { page, ask } = await turns.surface("Gus", line("kept", "Museum"), line("high", "Tram"), line("back", "Lunch at 9"), line("bare", "Hotel"));
+  await ask("marks", calls(
+    ["mark", { marks: [{ ref: "kept", keep: "words" }], why: "You chose it" }],
+    ["mark", { marks: [{ ref: "high", priority: "high" }], why: "It leaves first" }],
+    ["change", { edits: [{ ref: "back", old: "9", new: "10" }], why: "Opens at ten" }],
+    ["change", { edits: [{ ref: "back", old: "10", new: "9" }], why: "It was right" }],
+    ["mark", { marks: [{ ref: "back", priority: "low" }], why: "Any time will do" }],
+    ["mark", { marks: [{ ref: "bare", priority: "low" }] }],
+  ));
+  const { on } = marksOf((await page.round()).blocks, (await page.read()).blocks.map(({ ref, type, value, words, parent }) => ({ ref, type, value, words, parent })));
+  assert.deepEqual([...on].map(([ref, { what, why = null }]) => [ref, what, why]), [
+    ["kept", "marked", "You chose it"], ["high", "marked", "It leaves first"], ["back", "marked", "Any time will do"], ["bare", "marked", null],
+  ]);
+});
+
+void it("a Keep or a priority that still counts as Exo's has its own reason, not that of the other one, which a person or Exo itself set back since", async () => {
+  const { page, ask } = await turns.surface("Hal", line("kept", "Museum"), line("high", "Tram"), line("undone", "Lunch"));
+  const [chosen, first] = ["You chose it", "It leaves first"];
+  await ask("marks", calls(
+    ["mark", { marks: [{ ref: "kept", keep: "words" }, { ref: "undone", keep: "words" }], why: chosen }],
+    ["mark", { marks: [{ ref: "kept", priority: "high" }, { ref: "undone", priority: "high" }, { ref: "high", priority: "high" }], why: first }],
+    ["mark", { marks: [{ ref: "high", keep: "words" }], why: chosen }],
+    ["mark", { marks: [{ ref: "undone", priority: null }], why: "It can wait" }],
+  ));
+  assert.ok((await page.act({ do: "priority", ref: "kept", priority: "low" })).ok);
+  assert.ok((await page.act({ do: "keep", ref: "high", keep: null })).ok);
+  assert.deepEqual((await saidBy(page)).did, { kept: chosen, high: first, undone: chosen });
 });
 
 void it("whole sections written back give their reason to what was changed and to what is new", async () => {

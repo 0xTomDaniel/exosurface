@@ -1223,9 +1223,12 @@ export function openLivePage({ box, pressed, diagram, wanted, changed, ask, me, 
           // A line that waits for an act is typed in all the same.
           if (slot !== "" || !early.has(ref)) part(key);
           texts.delete(key);
-          if (closed()) return;
-          allow();
-          void catchUp();
+          // React may be at work, in the middle of a draw of ours: a letter typed just now would be written over by what was drawn before it.
+          queueMicrotask(() => {
+            if (closed()) return;
+            allow();
+            void catchUp();
+          });
         },
       };
     },

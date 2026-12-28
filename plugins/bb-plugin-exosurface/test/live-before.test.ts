@@ -415,7 +415,17 @@ void test('rule: a round is told as each block was before its first act on it an
   assert.deepEqual(host.order, ['a', 'c', 'b'], 'a removed block is told to stand where putting it back sets it');
 });
 
-void test('rule: when Exo keeps, ranks or moves a line after a person changed its contents, the round is told with the contents Exo itself left, so theirs are not its change, and they are never taken back', () => {
+void test('rule: a line that Exo moved and a person moved again since is not told as moved by Exo, whatever Exo did to it after; one that Exo then moved once more is', () => {
+  const host = day(), did = () => (host.round()?.blocks ?? []).map(({ref, moved, after}) => [ref, moved, after?.priority]);
+  host.exo(1, 'ask', place('a', null));
+  host.act(ann, place('a', 'c'));
+  host.exo(1, 'ask', {do: 'priority', ref: 'a', priority: 'high'});
+  assert.deepEqual(did(), [['a', false, 'high']]);
+  host.exo(1, 'ask', place('a', null));
+  assert.deepEqual(did(), [['a', true, 'high']]);
+});
+
+void test('rule: when Exo keeps, ranks or moves a line after a person changed its contents, the round is told with the contents Exo itself left, so theirs are not its change, and they stay when it is taken back', () => {
   const time = (value: string, seen?: number): Edit => ({do: 'value', ref: 'at', field: 'value', value, ...seen === undefined ? {} : {seen}});
   const words = (state: Told | undefined) => [state?.words[''], (state?.value as {value?: unknown} | undefined)?.value].join(' ');
   /** What the round is told to have found in the line and left there, and whether it moved it. */
@@ -433,17 +443,41 @@ void test('rule: when Exo keeps, ranks or moves a line after a person changed it
       if (hers === 'value') host.act(ann, time('11:00', seen)); else host.type('at', 'My museum');
       host.exo(1, 'ask', edit);
       assert.deepEqual(did(host), [['Museum 09:00', hers === 'value' ? 'Museum 10:00' : 'The museum 09:00', isMove]], `${hers}, ${edit.do}`);
-      const {shown} = host;
-      assert.match(host.back(ann, 'at') ?? 'taken', /at was changed/);
-      assert.deepEqual(host.shown, shown);
+      assert.equal(host.back(ann, 'at'), null);
+      const at = host.blocks['at'];
+      assert.deepEqual([host.order.at(-1), at?.keep, at?.priority, at?.value['value'], host.words('at', '')], ['at', null, null, ...hers === 'value' ? ['11:00', 'Museum'] : ['09:00', 'My museum']]);
     }
     const host = start();
     host.exo(1, 'ask', edit);
     host.act(ann, time('11:00'));
     host.exo(1, 'ask', {do: 'priority', ref: 'at', priority: 'low'});
-    assert.deepEqual(did(host), isMove ? [['Museum 09:00', 'Museum 09:00', true]] : [], `only ${edit.do}`);
+    assert.deepEqual(did(host), [['Museum 09:00', 'Museum 09:00', isMove]], `only ${edit.do}`);
     host.exo(1, 'ask', time('12:00'));
     assert.deepEqual(did(host), [['Museum 09:00', 'Museum 12:00', isMove]], 'changed after the person did');
+  }
+});
+
+void test('rule: of a line that Exo changed in several ways, what a person changed again stays theirs and the rest goes back; so in a whole round too, and with one undo it is all there again, with a redo gone again', () => {
+  const high: Edit = {do: 'priority', ref: 'a', priority: 'high'};
+  const type = (host: Host) => { host.type('a', 'mine'); }, moves = (host: Host) => host.act(ann, place('a', 'c'));
+  for (const [first, hers, then, left] of [
+    [text('a', 'one', 'uno'), type, place('a', null), 'a mine,b two,c three,box ,in inside'],
+    [text('a', 'one', 'uno'), type, high, 'a mine,b two,c three,box ,in inside'],
+    [place('a', null), moves, high, 'b two,a one,c three,box ,in inside'],
+    [place('a', null), moves, text('a', 'one', 'uno'), 'b two,a one,c three,box ,in inside'],
+  ] as const) for (const isWhole of [false, true]) {
+    const host = day(), now = () => host.order.map(ref => `${ref} ${host.words(ref, '')}`).join();
+    host.exo(1, 'ask', first, text('b', 'two', 'due'));
+    hers(host);
+    host.exo(1, 'ask', then);
+    const {shown} = host, undoLast = () => host.act(bob, {do: 'undo', operation: `op${String(host.head.revision)}`});
+    assert.equal(host.back(bob, ...isWhole ? [] : ['a']), null, left);
+    const without = [host.shown, host.did()];
+    assert.deepEqual([now(), host.blocks['a']?.priority, Object.keys(host.did())], [isWhole ? left : left.replace('two', 'due'), null, isWhole ? [] : ['b']]);
+    undoLast();
+    assert.deepEqual(host.shown, shown);
+    undoLast();
+    assert.deepEqual([host.shown, host.did()], without, 'redo');
   }
 });
 
@@ -455,6 +489,25 @@ void test('rule: what Exo made and took away, or changed and put back in its rou
   host.exo(1, 'ask', take('new'));
   host.exo(1, 'ask', text('b', '2', 'two'));
   assert.deepEqual(host.did(), {});
+});
+
+void test('rule: a time that Exo sets on a line is told with the label a person gave it before that, not with an older one of Exo\'s; one it made itself is told as it left it', () => {
+  const time = (value: string): Edit => ({do: 'value', ref: 'at', field: 'value', value});
+  const did = (host: Host) => host.round()?.blocks.map(({before, after}) => [before, after].map(one => one && [one.words[''], one.value['value']]));
+  const at: Edit = {do: 'insert', block: {ref: 'at', type: 'input', text: true, value: {holds: 'time', value: '09:00'}}, words: {'': 'Museum'}, parent: null, before: null};
+  const host = day();
+  host.act(ann, at);
+  host.exo(1, 'ask', text('at', 'Museum', 'The museum'));
+  host.type('at', 'My museum');
+  host.exo(1, 'ask', time('10:00'));
+  assert.deepEqual(did(host), [[['My museum', '09:00'], ['My museum', '10:00']]]);
+  host.type('at', 'Our museum', '', 5_000);
+  assert.deepEqual(did(host), [[['My museum', '09:00'], ['My museum', '10:00']]], 'what she types after it is not Exo\'s');
+  const made = day();
+  made.exo(1, 'ask', at);
+  made.type('at', 'My museum');
+  made.exo(1, 'ask', time('10:00'));
+  assert.deepEqual(did(made), [[null, ['Museum', '10:00']]]);
 });
 
 void test('rule: a person takes back one block of a round, all its acts on it and nothing else, and takes that back again', () => {
@@ -535,7 +588,7 @@ void test('rule: what a round wrote in the open line of a kept group is taken ba
   assert.equal(host.back(ann), null);
   assert.deepEqual([host.words('b', ''), host.blocks['b']?.keep?.open, keeps()], ['', 'always', 'false,false,true,true,true']);
   host.exo(2, 'more', {do: 'keep', ref: 'd', keep: 'words', with: ['e']}, {do: 'priority', ref: 'd', priority: 'high'}, line('new', 'new'));
-  assert.deepEqual(host.did(), {new: [null, 'new']}, 'what is only kept says the same as before');
+  assert.deepEqual(host.did(), {d: ['d', 'd'], e: ['e', 'e'], new: [null, 'new']}, 'what is only kept is told too, with the same words');
   assert.equal(host.back(ann, 'd', 'e', 'new'), null);
   assert.equal(keeps(), 'false,false,true,true,true');
 });
