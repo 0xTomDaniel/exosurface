@@ -59,10 +59,10 @@ void it("rule: what someone changed after the first part of a read is not remove
   assert.equal(gone, true, "nobody is stuck");
 });
 
-void it("shared-page#acceptance-section-denied: with a `next` in hand and its right taken away, neither reading on nor searching gives Exo content, headings or matches", async () => {
+void it("shared-page#acceptance-section-denied: with a `next` in hand and its right taken away, neither reading on, also in an old version, nor searching gives Exo content, headings or matches", async () => {
   const { had, told, direct } = await large.denied();
   assert.match(had, /^Day 1: Belem/, "while it had the right");
-  assert.deepEqual([told.length, direct.length], [5, 6]);
+  assert.deepEqual([told.length, direct.length], [6, 8]);
   for (const one of [...told, ...direct]) assert.match(one, REFUSED);
   assert.deepEqual(large.server.errors, []);
 });

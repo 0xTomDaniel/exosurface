@@ -84,10 +84,11 @@ return told({ first: first.revision, on: { revision: on.revision, changed: on.ch
 export const REFUSED = /^(([\w.-]+\([\w-]+\): )?exosurface: no access to this surface|You do not have the right to read this surface\.|Tool \w+ is not available|exosurface__surfaces__tools__\w+ is no longer given here)$/;
 /** `direct`: what the calls under the tools answered meanwhile. */
 export interface Denied { readonly had: string; readonly told: readonly string[]; readonly direct: readonly string[] }
-/** Reads a part, asks on until every way is refused at once, and tells of it. */
-const DENIED = `${ASK}const failed = async (use) => { try { return "gave " + JSON.stringify(await use()); } catch (error) { return String(error.message); } };
+/** Reads a part, and one of the version `version`, asks on until every way is refused at once, and tells of it. */
+const deniedOf = (version: string) => `${ASK}const failed = async (use) => { try { return "gave " + JSON.stringify(await use()); } catch (error) { return String(error.message); } };
 const first = await ask("read", { ref: "days" });
-const ways = [["read", { ref: "days", after: first.next }], ["read", { from: "day-150" }], ["read", {}], ["search", { words: "14 may" }], ["search", { words: "nowhere" }]];
+const old = await ask("read", { version: "${version}" });
+const ways = [["read", { ref: "days", after: first.next }], ["read", { from: "day-150" }], ["read", {}], ["read", { version: old.version, after: old.next }], ["search", { words: "14 may" }], ["search", { words: "nowhere" }]];
 let refused;
 do { refused = await Promise.all(ways.map(([tool, asked]) => failed(() => ask(tool, asked)))); } while (refused.some((one) => one.startsWith("gave ")));
 return told({ had: first.section.blocks[2].words[""].slice(0, 20), told: refused });`;
@@ -172,18 +173,24 @@ export async function openLarge() {
         const held = await worker.get(SurfaceActs, { session }, context);
         const { next } = await held.read({ ref: "days" }, context);
         if (next === null) throw new Error("Itinerary came in one part");
-        const calls: readonly ((on: typeof held) => Promise<unknown>)[] = [(on) => on.read({ ref: "days", after: next }, context), (on) => on.read({}, context), (on) => on.search({ words: "14 may" }, context)];
+        const kept = await page.finish("a version to read");
+        if (!kept.ok || kept.version === null) throw new Error("no version was recorded");
+        const { version } = kept;
+        const old = await held.read({ version }, context);
+        if (old.next === null) throw new Error("the version came in one part");
+        const oldNext = old.next;
+        const calls: readonly ((on: typeof held) => Promise<unknown>)[] = [(on) => on.read({ ref: "days", after: next }, context), (on) => on.read({}, context), (on) => on.read({ version, after: oldNext }, context), (on) => on.search({ words: "14 may" }, context)];
         /** On what it held before, and on what each call of a tool gets anew. */
         const ask = async () => (await Promise.all([() => Promise.resolve(held), () => worker.get(SurfaceActs, { session }, context)].map((acts) =>
           Promise.all(calls.map((call) => acts().then(call).then((given) => `gave ${JSON.stringify(given).slice(0, 200)}`, (error: unknown) => error instanceof Error ? error.message : String(error))))))).flat();
         let direct: readonly string[] = [];
         // With its role Exo loses its model too, for a while longer than its tools, and Pi Roam then ends the turn. So what its script
         // told is read where the owner reads it, in the conversation, and not from what the model is asked next.
-        const told = await looks<Omit<Denied, "direct">>(DENIED, async () => (await server.client(tom, context)).root(async (ctx) => {
+        const told = await looks<Omit<Denied, "direct">>(deniedOf(version), async () => (await server.client(tom, context)).root(async (ctx) => {
           const main = withTicks(await mainOf(session, ctx), "read");
           if (main === undefined) throw new Error("Tom may not read the conversation");
           const seen = (what: string, there: (now: ConversationView) => boolean) => until(main.view, (now) => now !== null && there(now as ConversationView), within(what, ctx));
-          await seen("Exo's first part", ({ docs }) => (docs["pi.live"] as LiveState | undefined)?.nestedTools?.[0]?.status === "done");
+          await seen("Exo's first part of each", ({ docs }) => [0, 1].every((n) => (docs["pi.live"] as LiveState | undefined)?.nestedTools?.[n]?.status === "done"));
           await role(server, session, "none");
           direct = await ask();
           await seen("what Exo's script told", ({ entries }) => entries.some(({ model: said }) => {

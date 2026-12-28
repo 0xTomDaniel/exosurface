@@ -64,5 +64,8 @@ plugins/bb-plugin-exosurface/legacy/surface/vendor/zod3/LICENSE.upstream languag
 spikes/a2a-pi/fixtures/vault/Agenda.base language-exempt
 spikes/ag-ui-pi/fixtures/vault/Agenda.base language-exempt
 
+# A whole store as Pi Roam kept it before versions had parts, compressed: data for one test, not source.
+plugins/roam-plugin-exosurface/test/fixtures/before-version-parts.sqlite.br binary language-exempt
+
 # A surface an older build of the Pi Roam plugin saved, as demo/surface-update writes it: recorded data, not source.
 plugins/roam-plugin-exosurface/test/saved/*.sql language-exempt

@@ -61,7 +61,7 @@ async function overtaken(large: Large): Promise<void> {
 async function denied(large: Large): Promise<void> {
   const { had, told, direct } = await large.denied();
   say("Exo has a part of Itinerary", `${had}...`);
-  say("its right is taken away; it reads on, reads from a match, reads the index and searches twice; then the calls under its tools", "");
+  say("its right is taken away; it reads on, reads from a match, reads the index, reads on in an old version and searches twice; then the calls under its tools", "");
   for (const one of [...told, ...direct]) {
     say("  told", one);
     assert.match(one, REFUSED);

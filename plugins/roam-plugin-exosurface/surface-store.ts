@@ -66,6 +66,7 @@ import type { ServerCtx, ServerHost, ServerTx } from "./server-host.ts";
 import { isTextOf, LogSchema, nameOf, type Ran, runStep, StepMissed, type TextPlace, type TextsInHand, type TextStep, type TextStore, type TextWords, type TextWrite, wordsAfter, WordsSchema } from "./surface-text.ts";
 import { THREADS } from "./threads-store.ts";
 import { UNDELIVERED } from "./turns.ts";
+import { versionsOf } from "./versions-store.ts";
 
 /**
  * Writes that are saved with an accepted operation or finish or not at all, through `rows`: the caller's own helpers, on
@@ -156,7 +157,6 @@ const Operations = surfacesPlugin.table("operations", {
   key: ["session", "kind", "author", "id"],
   indexes: { by_revision: ["session", "revision"] },
 });
-const Versions = surfacesPlugin.table("versions", { version: 1, columns: { session: SessionId, id: str(), revision: int(), body: str() }, key: ["session", "id"] });
 /**
  * Every text that was ever stored for a surface, and its plain words, written in the save that changes the text, which stays
  * the authority: so words are read without starting a text. One that is not here has none. The rest is of its last change.
@@ -264,7 +264,7 @@ export interface SurfaceStore<Rows> extends TextStore {
    * Ends Exo's `round`: one version of the surface when the round changed it since its last one, else none, `version` null. Throws as `finish` does.
    */
   endRound(session: SessionId, ended: Omit<Done, "id"> & { readonly round: number }, mayEdit: () => Access, ctx: ServerCtx): Promise<Finished>;
-  /** A version's row as it was recorded, or null. */
+  /** A version exactly as it was recorded, or null. Throws `Unreadable`. */
   version(session: SessionId, id: string, ctx: ServerCtx): Promise<unknown>;
 }
 
@@ -314,7 +314,7 @@ export function serveStore<Rows extends Forgetting>(host: ServerHost, rowsOf: (s
     const blocks = self.table(Blocks);
     const removed = self.table(Removed);
     const operations = self.table(Operations);
-    const versions = self.table(Versions);
+    const versions = versionsOf(self);
     const texts = self.table(StoredTexts);
     const earlier = self.table(Earlier);
     const rounds = self.table(Rounds);
@@ -526,7 +526,7 @@ export function serveStore<Rows extends Forgetting>(host: ServerHost, rowsOf: (s
       await mayRecord();
       const { operation, version } = finished.save;
       putOperation(tx, session, operation);
-      if (version !== null) tx.put(versions, { session, id: version.id, revision: version.revision, body: JSON.stringify(version) });
+      if (version !== null) await versions.put(tx, session, version);
       return finished;
     };
     /** What `rules` decides with no words in hand, and which it asks for. */
@@ -667,14 +667,12 @@ export function serveStore<Rows extends Forgetting>(host: ServerHost, rowsOf: (s
           return finishIn(tx, session, { ...by, id: endOfRound(round, row.changed), endsRound: true }, await savedWords(tx, session), () => undefined);
         }),
       version: (session, id, ctx) =>
-        self.tx(async (tx) => {
-          const row = await tx.get(versions, { session, id });
-          return row === undefined ? null : parsed(row.body);
-        }, ctx),
+        self.tx(async (tx) => whole(await versions.read(tx, session, id)).version, ctx),
     };
     const forget = async (session: SessionId, ctx: ServerCtx) => {
       await self.tx(async (tx) => {
-        for (const table of [texts, earlier, blocks, removed, operations, versions, rounds]) tx.deleteWhere(table as typeof texts, (row) => eq(row.session, session));
+        for (const table of [texts, earlier, blocks, removed, operations, rounds]) tx.deleteWhere(table as typeof texts, (row) => eq(row.session, session));
+        versions.forget(tx, session);
         tx.delete(orders, { session });
         tx.delete(heads, { session });
         await callersRows.forget(tx, session);
