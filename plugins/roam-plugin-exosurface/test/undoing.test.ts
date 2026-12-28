@@ -103,6 +103,25 @@ void it("a marker, a split, a join, an insert and a line taken away go back in o
   noErrors();
 });
 
+void it("a line joined and split again before its text opens has its words in their order when both are taken back", { skip }, async (t) => {
+  const { ann, both, undo, redo, noErrors } = await two(t, [line("one", "Pack"), line("two", " bags")]);
+  await ann.putCaret("two", 0);
+  const { release } = await hold(ann);
+  await ann.press("Backspace");
+  await ann.press("Enter");
+  await release();
+  await both("joined and split", ["Pack", " bags"]);
+  await undo();
+  await both("joined", ["Pack bags"]);
+  await undo();
+  await both("as at first", ["Pack", " bags"]);
+  await redo();
+  await both("joined again", ["Pack bags"]);
+  await redo();
+  await both("split again", ["Pack", " bags"]);
+  noErrors();
+});
+
 void it("keys pressed at once, in lines whose text is not open yet, are taken back to the first word and done again", { skip }, async (t) => {
   const { ann, both, undo, redo, noErrors } = await two(t, []);
   await ann.press("Escape");
@@ -376,7 +395,8 @@ for (const { what, at, split, all, isLate } of SPLITS)
     await until("hers is out", async () => (await wordsIn(page, his)) === without);
     await bob.typeEach("x");
     await until("his is in", async () => (await wordsIn(page, his)) === (isFirst ? first : "xbags"));
-    await ann.says(his, isFirst ? first : "xbags");
+    // A page that sends nothing takes in no news either: after two that it has not confirmed, the server waits.
+    if (!isLate) await ann.says(his, isFirst ? first : "xbags");
     if (isLate) {
       await new Promise((done) => setTimeout(done, start + 1300 - Date.now()));
       await letGo(ann.browser);
@@ -499,6 +519,72 @@ void it("when nobody says who else typed, the act is taken back all the same and
   await both("nothing but the one before", ["Pack bagsx", "Book"]);
   noErrors();
 });
+
+void it("words go back in beside what another made of the letter or the word next to them, undone and done again", { skip }, async (t) => {
+  const { ann, bob, both, undo, redo, noErrors } = await two(t, [line("middle", "Pack bagz today."), line("end", "Pack bagz today"), line("word", "Pack bag today"), line("before", "Buy fresh apples"), line("again", "Pack bagz"), line("more", "Pack bag")]);
+  const start = ["Pack bagz today.", "Pack bagz today", "Pack bag today", "Buy fresh apples"];
+  /** He puts `words` in place of the `count` letters before letter `at`. */
+  const mend = async (ref: string, at: number, count: number, words: string) => {
+    await bob.putCaret(ref, at);
+    for (let times = 0; times < count; times++) await bob.press("Backspace");
+    await bob.typeEach(words);
+  };
+  for (const ref of ["again", "more"]) {
+    await ann.putCaret(ref);
+    await ann.typeEach(" today");
+  }
+  await both("typed", [...start, "Pack bagz today", "Pack bag today"]);
+  await undo();
+  await undo();
+  await both("taken back", [...start, "Pack bagz", "Pack bag"]);
+  await mend("again", 9, 1, "s");
+  await mend("more", 8, 3, "baggage");
+  await both("mended", [...start, "Pack bags", "Pack baggage"]);
+  await redo();
+  await redo();
+  const done = ["Pack bags today", "Pack baggage today"];
+  await both("done again", [...start, ...done]);
+  for (const [ref, at] of [["middle", 15], ["end", 15], ["word", 14], ["before", 10]] as const) {
+    await ann.putCaret(ref, at);
+    for (let times = 0; times < 6; times++) await ann.press("Backspace");
+  }
+  await both("cut", ["Pack bagz.", "Pack bagz", "Pack bag", "Buy apples", ...done]);
+  await mend("middle", 9, 1, "s");
+  await mend("end", 9, 1, "s");
+  await mend("word", 8, 3, "baggage");
+  await mend("before", 10, 7, " pineapples");
+  await both("all mended", ["Pack bags.", "Pack bags", "Pack baggage", "Buy pineapples", ...done]);
+  for (let times = 0; times < 4; times++) await undo();
+  await both("the words are back", ["Pack bags today.", "Pack bags today", "Pack baggage today", "Buy fresh pineapples", ...done]);
+  noErrors();
+});
+
+const LATE = {
+  "a split": { lines: ["Pack bags big"], cut: "one", at: 4, key: "Enter", written: ["Pack", " bags"], whole: ["Pack bags"] },
+  "a join": { lines: ["Pack", " bags big"], cut: "two", at: 0, key: "Backspace", written: ["Pack bags"], whole: ["Pack", " bags"] },
+} as const;
+for (const [what, { lines, cut, at, key, written, whole }] of Object.entries(LATE))
+  void it(`words taken out before ${what} go back to their place when nobody says in time who else typed`, { skip }, async (t) => {
+    const { ann, both, undo, redo, noErrors } = await two(t, lines.map((words, n) => line(n === 0 ? "one" : "two", words)));
+    await ann.putCaret(cut);
+    for (let times = 0; times < 4; times++) await ann.press("Backspace");
+    await both("cut", whole);
+    await ann.putCaret(cut, at);
+    await ann.press(key);
+    await both(what, written);
+    await holdBack(ann.browser);
+    await undo();
+    await new Promise((done) => setTimeout(done, 1500));
+    await letGo(ann.browser);
+    await both(`${what} is back`, whole);
+    await undo();
+    await both("the words too", lines);
+    await redo();
+    await both("cut again", whole);
+    await redo();
+    await both("all again", written);
+    noErrors();
+  });
 
 void it("a line that does not open in time is not said to be removed, and the next Ctrl+Z takes the same words", { skip }, async (t) => {
   const page = await two(t, LONG);

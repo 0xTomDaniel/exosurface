@@ -4,7 +4,7 @@
 // It knows no page and no connection: its host gives it the texts and sends its acts.
 import type { TextAnchor } from "@earendil-works/pi-roam/v1";
 import type { Ref } from "./blocks.ts";
-import { editOf, type SharedText } from "./typed.ts";
+import { editOf, placeAgain, type SharedText } from "./typed.ts";
 
 /** One text of the surface. */
 export interface TextPlace {
@@ -351,9 +351,11 @@ export class Undoing {
       let last = first + 1;
       while (last < to.length && comes(to[last])) last++;
       const run = to.slice(first, last);
-      const before = to.slice(0, first).findLast((letter) => stands.has(letter));
-      const after = to.slice(last).find((letter) => stands.has(letter));
-      const at = before ? known.letters.indexOf(before) + 1 : after ? known.letters.indexOf(after) : 0;
+      // Beside the letter next to it, if that stands; one further away says little. Else by the words: putting in takes nothing from anybody.
+      const [before, after] = [to[first - 1], to[last]];
+      const others = (letters: readonly Letter[]) => letters.filter((letter) => !comes(letter));
+      const byWords = () => placeAgain(others(to.slice(0, first)).length, wordsOf(others(to)), text.now());
+      const at = before && stands.has(before) ? known.letters.indexOf(before) + 1 : after && stands.has(after) ? known.letters.indexOf(after) : byWords();
       const words = wordsOf(run);
       text.edit(at, at, words);
       known.letters.splice(at, 0, ...run);
