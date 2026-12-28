@@ -5,6 +5,7 @@ import { serveToolSwitches } from "@earendil-works/pi-roam/v1/server/harness";
 import { serveActs } from "./acts.ts";
 import { SURFACE_TOOLS, SurfaceToolsKind } from "./contract.ts";
 import { serveDispatch } from "./dispatch.ts";
+import { serveEarlierChat } from "./earlier-chat/server.ts";
 import { forgetMade, serveHome } from "./home/server.ts";
 import { forgetName, serveNaming } from "./naming/server.ts";
 import { surfacesPlugin } from "./plugin.ts";
@@ -21,6 +22,7 @@ export default defineFacet((host, self) => {
   serveDispatch(host);
   serveNaming(host);
   serveReport(host);
+  serveEarlierChat(host);
   const { forget } = serveActs(host);
   whenRemoved(self, async (session, ctx) => {
     await forget(session, ctx);

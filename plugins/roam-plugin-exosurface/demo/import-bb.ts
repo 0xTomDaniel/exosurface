@@ -176,6 +176,8 @@ async function demo(): Promise<void> {
 
   const second = await run();
   console.log(["\nimported again:", ...report(found, second, { words: false }).lines].join("\n"));
+  assert.ok(second.every((one) => one.kind === "here already" && one.placed), "a surface has no place for BB's chat");
+  console.log("  each has the place for BB's chat, written before anything else");
   assert.deepEqual(second.map((one) => [one.kind, "session" in one && one.session]), first.map((one) => ["here already", "session" in one && one.session]));
   for (const [session, blocks] of surfaces) assert.deepEqual((await (await clientOf(server, as, session, context, "reading", false)).read()).blocks, blocks, "a second run changed a surface");
   console.log("  the same surfaces with the same blocks, and what was typed since still stands");

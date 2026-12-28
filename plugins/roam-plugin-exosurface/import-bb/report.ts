@@ -27,7 +27,7 @@ export function report({ unread, empty }: Pick<Found, "unread" | "empty">, outco
   };
   const lines = outcomes.flatMap((one, at) => {
     const surface = `surface ${String(at + 1)}${words ? ` (${one.from}, "${one.name}")` : ""}`;
-    if (one.kind === "here already") return [`${surface}: here already, left as it is`];
+    if (one.kind === "here already") return [`${surface}: here already, left as it is${one.placed ? "" : "; IT HAS NO PLACE for BB's chat"}`];
     if (one.kind === "failed") return [`${surface}: NOT MADE${own(one.why)}`];
     const came = one.pages.filter((page): page is Came => page.came);
     const sum = (of: (page: Came) => number) => String(came.reduce((all, page) => all + of(page), 0));

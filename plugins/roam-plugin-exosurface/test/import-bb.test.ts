@@ -6,13 +6,17 @@ import { cpSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, stat
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, before, describe, it } from "node:test";
-import { BACKGROUND_CONTEXT as context } from "@earendil-works/pi-roam/v1";
-import type { TestServer } from "@earendil-works/pi-roam/v1/testing";
+import { BACKGROUND_CONTEXT as context, until } from "@earendil-works/pi-roam/v1";
+import { type TestServer, within } from "@earendil-works/pi-roam/v1/testing";
+import { SurfaceActs, SurfaceReport } from "../contract.ts";
+import { SurfaceDocument } from "../document-contract.ts";
+import { EarlierChat } from "../earlier-chat/contract.ts";
+import { MySurfaces } from "../home/contract.ts";
 import { pagesIn } from "../import-bb/copy.ts";
-import { importSurfaces, type Outcome } from "../import-bb/import.ts";
+import { type Connection, importSurfaces, type Outcome } from "../import-bb/import.ts";
 import { report } from "../import-bb/report.ts";
 import { madeUpCopy } from "./bb-copy.ts";
-import { clientOf, personAt, startServer } from "./support.ts";
+import { clientOf, newSurface, opened, personAt, startServer } from "./support.ts";
 
 /** What the page "every" is on a surface, a section of it, written out by hand from test/all-blocks.ts: kind, words, value; indented by what holds it. */
 const EVERY = `
@@ -105,6 +109,36 @@ const bytesIn = (folder: string) => Object.fromEntries(readdirSync(folder, { rec
   const at = statSync(join(folder, name));
   return [name, [at.mtimeMs, at.isFile() ? readFileSync(join(folder, name), "utf8") : ""]];
 }));
+
+/** The calls of the import that change something on the server. */
+const STEPS = ["newSurface", "place", "rename", "operate", "opened"];
+/** A connection that is gone right after the server did its `stop`th step, or with `back` loses only the answer to it, and on which the document refuses a diagram with `page` in its source. */
+function through(roam: Connection, { stop, back = false, page }: { readonly stop?: number; readonly back?: boolean; readonly page?: string }): Connection {
+  let done = 0;
+  const alive = () => {
+    if (done !== stop) return;
+    if (back) done += 1;
+    throw new Error("the run was stopped");
+  };
+  const get = async (...asked: Parameters<Connection["get"]>) => {
+    alive();
+    return new Proxy(await roam.get(...asked), {
+      get: (held, key) => {
+        const member: unknown = Reflect.get(held, key);
+        if (typeof member !== "function" || key === "release") return member;
+        return async (...args: unknown[]) => {
+          alive();
+          const isRefused = page !== undefined && key === "operate" && JSON.stringify(args[0]).includes(page);
+          const answer: unknown = isRefused ? { ok: false, code: "invalid", say: "not this one" } : await Reflect.apply(member, held, args);
+          if (STEPS.includes(String(key)) && !isRefused) done += 1;
+          alive();
+          return answer;
+        };
+      },
+    });
+  };
+  return new Proxy(roam, { get: (host, key) => (key === "get" ? get : (Reflect.get(host, key) as unknown)) });
+}
 
 void describe("Pages from BB", () => {
   let server: TestServer;
@@ -218,6 +252,63 @@ button call default Guest name | Call`));
     assert.deepEqual(second.map((one) => [one.kind, one.from, "session" in one && one.session]), first.map((one) => ["here already", one.from, "session" in one && one.session]));
     assert.deepEqual((await surface.read()).blocks.map(({ words }) => words), [{ "": "Ben's own" }]);
     assert.deepEqual(bytesIn(copy), was);
+  });
+
+  void it("each have a place for BB's chat before anything is said there: written once, seen by nobody, and never after a message", async () => {
+    const [cat, dan] = [await personAt(server, "Cat"), await personAt(server, "Dan")];
+    const roam = await server.client(cat, context);
+    const outcomes = await importSurfaces(roam, pagesIn(copy).surfaces);
+    const { surfaces: list } = await roam.get(MySurfaces, {}, context);
+    assert.deepEqual(outcomes.map(({ kind }) => kind), ["made", "made"], JSON.stringify(outcomes).slice(0, 500));
+    const listed = await until(list, (all) => all?.length === 2, within("both surfaces", context));
+    // Made last, listed first, under its own name: the place moves and names nothing, and Exo is not at work.
+    assert.deepEqual(listed?.map(({ name, working }) => [name, working]), [["Torn", false], ["Home", false]]);
+    for (const thread of ["Home", "trip-1"]) {
+      const chat = await roam.get(EarlierChat, { session: made(outcomes, thread).session }, context);
+      assert.deepEqual([await chat.look({}, context), await chat.place({ thread: "another" }, context)], [{ thread, talked: false }, { thread, talked: false }]);
+    }
+    const { session } = made(outcomes, "trip-1");
+    await assert.rejects(async () => (await (await server.client(dan, context)).get(EarlierChat, { session }, context)).place({ thread: "trip-1" }, context), /exosurface: (no access|only a person)/);
+
+    // A surface of its own, where she asks Exo something first.
+    const own = await newSurface(server, cat);
+    await opened(roam, own, "a page");
+    await (await roam.get(SurfaceActs, { session: own }, context)).request({ cause: "asked", page: "a page", text: "What is this?", ref: null }, context);
+    const { exo } = await roam.get(SurfaceReport, { session: own }, context);
+    await until(exo, ({ causes }) => causes.some(({ state }) => typeof state === "object"), within("Exo to fail, without a model", context));
+    assert.deepEqual(await (await roam.get(EarlierChat, { session: own }, context)).place({ thread: "late" }, context), { thread: null, talked: true });
+  });
+
+  void it("come whole and once when a run was stopped after any of its steps", async () => {
+    const [home, trip] = pagesIn(copy).surfaces;
+    const loose = home?.pages.at(-1);
+    assert.ok(trip && loose);
+    const surfaces = [trip, { ...trip, from: "trip-2", name: "Short", pages: [loose] }];
+    /** What stands on the person's surfaces, in the order they were made. */
+    const standing = async (roam: Connection, count: number) => {
+      const all = (await until((await roam.get(MySurfaces, {}, context)).surfaces, (one) => (one?.length ?? 0) >= count, within(`${String(count)} surfaces`, context))) ?? [];
+      return Promise.all(all.toReversed().map(async ({ session, name }) => {
+        const document = await (await roam.get(SurfaceDocument, { session }, context)).read(context);
+        const { thread } = await (await roam.get(EarlierChat, { session }, context)).look({}, context);
+        return [name, thread, document.ok && document.blocks.filter(({ parent, value }) => parent === null && value["level"] === 1).map(({ words }) => words[""]), document.ok && document.blocks.length];
+      }));
+    };
+    const whole = [["Torn", "trip-1", ["Torn", "Guest", "Raw", trip.pages.at(-1)?.name], 15], ["Short", "trip-2", ["Loose"], 2]];
+    // The first surface: made, its place, its name, its pages, opened. Where the document refuses the page "raw", it saves the others one by
+    // one: stopped after the second, and after what stands for "raw". Last: only the first surface fails, and the run goes on.
+    const runs: { readonly stop: number; readonly refuse: boolean; readonly back?: boolean }[] = [...[1, 2, 3, 4, 5].map((stop) => ({ stop, refuse: false })), ...[5, 6].map((stop) => ({ stop, refuse: true })), { stop: 3, refuse: false, back: true }];
+    await Promise.all(runs.map(async ({ stop, refuse, back = false }) => {
+      const eve = await personAt(server, `Eve ${String(stop)} ${String(refuse)} ${String(back)}`);
+      const roam = await server.client(eve, context);
+      const refusing = refuse ? { page: "s1[" } : {};
+      await importSurfaces(through(roam, { ...refusing, stop, back }), surfaces).catch(() => undefined);
+      const again = await importSurfaces(through(roam, refusing), surfaces);
+      assert.deepEqual(again.flatMap((one) => (one.kind === "failed" ? [one.why] : [])), [], `after step ${String(stop)}`);
+      const [first, ...rest] = whole;
+      assert.deepEqual(await standing(roam, 2), refuse ? [[...(first ?? []).slice(0, 3), 11], ...rest] : whole, `after step ${String(stop)}${refuse ? ", a page refused" : ""}`);
+      const third = await importSurfaces(roam, surfaces);
+      assert.deepEqual(third.map((one) => [one.kind, one.kind === "here already" && one.placed]), [["here already", true], ["here already", true]]);
+    }));
   });
 
   void it("are read from a copy alone: a folder of BB's own is refused, by a link too", () => {

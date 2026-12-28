@@ -281,7 +281,7 @@ const isAway = (error: unknown): boolean =>
 
 type Entries = Awaited<ReturnType<HookApi["entries"]>>;
 /** Every entry of a round so far, oldest first; `pageAt` reads a page of them. */
-async function* entriesOf(pageAt: (next: Entries["next"]) => Promise<Entries>): AsyncGenerator<EntryRecord> {
+export async function* entriesOf(pageAt: (next: Entries["next"]) => Promise<Entries>): AsyncGenerator<EntryRecord> {
   for (let page = await pageAt(undefined); ; page = await pageAt(page.next)) {
     yield* page.items;
     if (page.next === undefined) return;
