@@ -25,7 +25,7 @@
 //          after the marks are gone and after a restart (surface-responses.ts). Pictures at both widths.
 //   keep   demo/surface-keeping.ts: Ann keeps blocks, Exo and Bob change what they may, all but the kept is cleared and put back,
 //          and four blocks are kept as one, filled by Exo and copied blank.
-//   menu   demo/surface-menu.ts: two people comment, turn lines into other kinds and duplicate blocks by the handle's menu.
+//   menu   demo/surface-menu.ts: two people comment, turn lines into other kinds and duplicate blocks by the handle's menu, tag lines with a priority and sort them.
 //   ask    asks Exo at the circle and by @Exo, and shows its answers: demo/surface-ask.ts.
 //   blank  an empty surface has the cursor when a row opens it, shows Exo's first lines at its top, and has the circle at its place
 //          above the bottom, at 1100 by 1300 and at 390 by 844 (surface-blank.ts).

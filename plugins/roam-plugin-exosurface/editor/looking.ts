@@ -113,9 +113,9 @@ function hereIn(box: HTMLElement, composing: boolean, looking: boolean): Here {
 }
 
 /** A block as `FinishedChanges` reads it. Of a table, a drawing or a button something is always there to say. */
-export function saidOf({ type, value, slots }: { readonly type: string; readonly value: Readonly<Record<string, unknown>>; readonly slots: readonly string[] }, words: (slot: string) => string): Said {
+export function saidOf({ type, value, slots, priority }: { readonly type: string; readonly priority?: string | null; readonly value: Readonly<Record<string, unknown>>; readonly slots: readonly string[] }, words: (slot: string) => string): Said {
   const { value: held } = value;
   const own = typeof held === "number" || typeof held === "string" ? String(held) : "";
   const said = [...slots.map(words), own].filter((one) => one.trim() !== "").join("\n");
-  return { kind: JSON.stringify([type, value]), words: said === "" && !["text", "group", "input"].includes(type) ? type : said };
+  return { kind: JSON.stringify([type, value, priority ?? null]), words: said === "" && !["text", "group", "input"].includes(type) ? type : said };
 }
