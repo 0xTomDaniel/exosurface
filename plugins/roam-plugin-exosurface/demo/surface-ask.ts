@@ -103,6 +103,20 @@ export async function ask(pictures: string): Promise<void> {
       assert.deepEqual(lines, ["Lunch at one", "Tea at five"]);
       console.log("ok shared-page#acceptance-mention: the line shows its own words only, the request is a comment on it");
 
+      await page.clickLine("lunch");
+      await page.browser.evaluate("getSelection().collapse(document.activeElement.firstChild, document.activeElement.textContent.length)");
+      await page.type(" @Exo Exo, or at noon?");
+      await page.clickLine("tea", "lunch");
+      await page.type("!");
+      await page.wait(`document.querySelector('.b[data-id="tea"] .txt').textContent === "Tea at five!"`);
+      await page.wait(`[...document.querySelectorAll(".thread .msg")].filter((one) => one.textContent.includes("Exo, or at noon?")).length === 1`);
+      while ((await exo.read()).blocks[1]?.words[""] !== "Tea at five!") await sleep(20);
+      const left = (await exo.read()).blocks.map(({ words }) => words[""]);
+      console.log(`a request in the first line, sent by a press on the second, which its comment pushed down before the button came up: ${left.join(" | ")}`);
+      assert.deepEqual(left, ["Lunch at one", "Tea at five!"]);
+      await pictured("line-left");
+      console.log("ok shared-page#acceptance-mention: leaving the line sends its request once, and the next letter is in the line that was pressed");
+
       const more = Array.from({ length: 40 }, (_, n) => insert(`more${String(n)}`, plain, { "": `Idea ${String(n + 1)}` }));
       assert.ok((await exo.act(...more)).ok);
       await page.wait(`document.querySelector('[data-id="more39"]') !== null`);
