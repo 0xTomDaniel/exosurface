@@ -792,13 +792,31 @@ export function openLivePage({ box, pressed, diagram, wanted, changed, ask, behi
     if (known && mayType) isOpening = false; // Comments and marks have it drawn before it is known.
   };
   comments.drawnBy(() => { show(); });
-  // Exo's rows come and go above lines a person reads or types in.
-  marks.drawnBy(() => {
+  /** From when a button or finger goes down until its click is over; "waits": Exo's rows are to be drawn then. */
+  let button: "none" | "down" | "waits" = "none";
+  // A tap's mouse events come after its pointer is up.
+  for (const what of ["pointerdown", "mousedown"] as const) document.addEventListener(what, () => { if (button === "none") button = "down"; }, { capture: true, signal: life.signal });
+  const pressOver = () => {
+    const waited = button === "waits";
+    button = "none";
+    if (waited && !closed()) drawMarks();
+  };
+  // The click comes right after these.
+  for (const what of ["pointerup", "pointercancel", "mouseup"] as const) document.addEventListener(what, () => { setTimeout(pressOver); }, { capture: true, signal: life.signal });
+  // Let go outside the window, a button is not told of.
+  document.addEventListener("pointermove", ({ buttons }) => { if (buttons === 0 && button !== "none") pressOver(); }, { capture: true, passive: true, signal: life.signal });
+  // Exo's rows come and go above lines a person reads or types in, and never under a press: its click would fall on another line.
+  const drawMarks = () => {
+    if (button !== "none") {
+      button = "waits";
+      return;
+    }
     const last = draft === undefined ? undefined : drawing.frames.get(draft);
     const empty = last?.p?.t.textContent === "" ? last : undefined;
     if (isAtTop(scroller, empty)) show();
     else steady(box, scroller, show, empty);
-  });
+  };
+  marks.drawnBy(drawMarks);
   const catchUp = async () => {
     if (asking) return;
     clearTimeout(nextQuestion);

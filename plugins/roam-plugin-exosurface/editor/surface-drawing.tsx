@@ -518,8 +518,13 @@ function write(line: HTMLElement, words: string): void {
   const was = line.textContent;
   if (was === words) return;
   const held = line.firstChild;
-  if (document.activeElement !== line || !(held instanceof Text) || held.nextSibling) {
+  if (!(held instanceof Text) || held.nextSibling) {
     line.textContent = words;
+    return;
+  }
+  if (document.activeElement !== line) {
+    // The text stays the same one: a press may just have looked up its place in it.
+    held.nodeValue = words;
     return;
   }
   const selection = getSelection();

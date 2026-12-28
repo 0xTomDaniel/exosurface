@@ -83,9 +83,22 @@ const LINK = `(() => {
 
 export const breakable = (browser: Browser) => browser.evaluate(LINK);
 
-/** From now on what this page sends stays on its way, until `letGo`. */
-export const holdBack = (browser: Browser) =>
-  browser.evaluate(`(() => { const { send } = WebSocket.prototype; const late = []; WebSocket.prototype.send = function (...sent) { late.push([this, sent]); }; window.letGo = () => { WebSocket.prototype.send = send; for (const [one, sent] of late) send.apply(one, sent); }; })()`);
+const HOLD = `const { send } = WebSocket.prototype; const late = []; WebSocket.prototype.send = function (...sent) { late.push([this, sent]); }; window.letGo = () => { WebSocket.prototype.send = send; for (const [one, sent] of late) send.apply(one, sent); };`;
+/** From now on what this page sends stays on its way, until `letGo`. Pi Roam then soon sends it nothing more either. */
+export const holdBack = (browser: Browser) => browser.evaluate(`(() => { ${HOLD} })()`);
+/** The same from the moment on in which `words` come to the page, a few of them: Pi Roam packs a long text. `window.letGo` is there from then on. */
+export const holdBackAfter = (browser: Browser, words: string) =>
+  browser.evaluate(`(() => {
+    const { prototype } = MessageEvent, data = Object.getOwnPropertyDescriptor(prototype, "data");
+    Object.defineProperty(prototype, "data", { ...data, get() {
+      const got = data.get.call(this);
+      if (got instanceof ArrayBuffer && new TextDecoder().decode(got).includes(${JSON.stringify(words)})) {
+        Object.defineProperty(prototype, "data", data);
+        ${HOLD}
+      }
+      return got;
+    } });
+  })()`);
 export const letGo = (browser: Browser) => browser.evaluate("window.letGo()");
 
 /** The hands of the person at `browser`. */
@@ -97,15 +110,25 @@ export const handsOn = (browser: Browser) => {
     await browser.call("Input.dispatchKeyEvent", { type: "keyDown", key, ...code, ...(text !== undefined && { text }) });
     await browser.call("Input.dispatchKeyEvent", { type: "keyUp", key, ...code });
   };
-  /** Presses with the mouse in the middle of an element, once nothing lies over it there. */
-  const click = async (one: string) => {
+  /** The middle of an element, once nothing lies over it there. */
+  const middleOf = async (one: string) => {
     const at = `((one) => { one.scrollIntoView({ block: "center" }); const { left, top, width, height } = one.getBoundingClientRect(), x = left + width / 2, y = top + height / 2; return document.elementFromPoint(x, y) === one ? { x, y } : null; })(${one})`;
     await browser.wait(at);
-    const place = await browser.evaluate<{ readonly x: number; readonly y: number }>(at);
+    return browser.evaluate<{ readonly x: number; readonly y: number }>(at);
+  };
+  /** Presses there with the mouse. */
+  const click = async (one: string) => {
+    const place = await middleOf(one);
     for (const type of ["mousePressed", "mouseReleased"]) await browser.call("Input.dispatchMouseEvent", { type, ...place, button: "left", clickCount: 1 });
   };
+  /** Presses there with a finger. */
+  const tap = async (one: string) => {
+    const place = await middleOf(one);
+    await browser.call("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [place] });
+    await browser.call("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+  };
   return {
-    browser, part, click,
+    browser, part, click, tap,
     shows: (said: string) => browser.wait(`${WORDS}.includes(${JSON.stringify(said)})`),
     /** Waits until these blocks show these values. */
     values: async (all: Readonly<Record<string, unknown>>) => { await browser.wait(`((now) => ${JSON.stringify(Object.entries(all))}.every(([ref, value]) => now[ref] === value))(${VALUES})`); },
