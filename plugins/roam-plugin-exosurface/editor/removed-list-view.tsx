@@ -2,7 +2,7 @@
 // comments and Put back. What is listed is removed-list.ts; this draws it and says what the person did.
 import { type SessionId } from "@earendil-works/pi-roam/v1";
 import { useHeld, useMe, usePageSlot } from "@earendil-works/pi-roam/v1/web";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { type ReactNode, useEffect, useMemo, useRef, useState } from "react";
 import { SurfaceThreads } from "../surface-threads-contract.ts";
 import { shownWords, UnsentSlot } from "../unsent-comments.ts";
 import type { Ref } from "./blocks.ts";
@@ -20,9 +20,11 @@ interface Props {
   readonly standing: ReadonlySet<Ref>;
   /** Puts one back and resolves once that is decided. Absent for a person who may not edit. */
   readonly onPutBack: ((ref: Ref) => Promise<unknown>) | undefined;
+  /** The rows of what Exo did for a line that is gone. */
+  readonly answers: (ref: Ref) => ReactNode;
 }
 
-export function RemovedList({ session, removed, standing, onPutBack }: Props) {
+export function RemovedList({ session, removed, standing, onPutBack, answers }: Props) {
   const me = useMe();
   const hold = useHeld(SurfaceThreads, { session }, ["messages", "resolved", "joined", "mine"]);
   const [unsent] = usePageSlot(UnsentSlot, session);
@@ -32,12 +34,12 @@ export function RemovedList({ session, removed, standing, onPutBack }: Props) {
     () => (data === undefined || person === null ? [] : removedEntries({ removed, standing, threads: threadsFrom(data, person), drafts: shownWords(unsent, data.joined) })),
     [data, person, removed, standing, unsent],
   );
-  return entries.length === 0 ? null : <Listed entries={entries} person={person} onPutBack={onPutBack} />;
+  return entries.length === 0 ? null : <Listed entries={entries} person={person} onPutBack={onPutBack} answers={answers} />;
 }
 
 const keyOf = ({ ref }: RemovedEntry) => ref ?? "";
 
-function Listed({ entries, person, onPutBack }: { readonly entries: readonly RemovedEntry[]; readonly person: PersonId | null } & Pick<Props, "onPutBack">) {
+function Listed({ entries, person, onPutBack, answers }: { readonly entries: readonly RemovedEntry[]; readonly person: PersonId | null } & Pick<Props, "onPutBack" | "answers">) {
   const [isOpen, setOpen] = useState(false);
   const [read, setRead] = useState<string | null>(null);
   /** On their way back: a second press would be a second act. */
@@ -80,6 +82,7 @@ function Listed({ entries, person, onPutBack }: { readonly entries: readonly Rem
                 </button>
                 {ref !== null && onPutBack && <button type="button" aria-label={`Put back: ${entry.words}`} disabled={going.has(ref)} onClick={() => { putBack(ref); }}>Put back</button>}
                 {isRead && <Said {...entry} person={person} />}
+                {isRead && ref !== null && answers(ref)}
               </div>
             );
           })}

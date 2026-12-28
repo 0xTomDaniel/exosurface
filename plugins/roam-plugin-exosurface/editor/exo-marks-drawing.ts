@@ -3,7 +3,8 @@
 // says which change the person takes back. Whoever draws the surface hands it each new frame and asks it what stands beside
 // the blocks, as it asks comment-places.ts.
 import type { Ref } from "./blocks.ts";
-import { type Mark, type Marks, marksOf, type RoundBlock } from "./exo-marks.ts";
+import { type Mark, type Marks, marksOf, type RoundBlock, type Standing } from "./exo-marks.ts";
+import { actSaid, asLeft, type Response } from "./responses.ts";
 import type { Beside } from "./surface-drawing.tsx";
 import type { SurfaceBlock } from "./surface-page.ts";
 
@@ -11,10 +12,12 @@ import type { SurfaceBlock } from "./surface-page.ts";
 export interface Round {
   readonly rounds: readonly number[];
   readonly blocks: readonly RoundBlock[];
+  /** The same by the acts it was for, when they were several: each has a row of its own in the summary's place. */
+  readonly responses?: readonly Response[];
 }
 /** One act of a person's: takes back what that round did to these blocks, puts back a removed one, or removes an added one. */
 export type TakeBack =
-  | { readonly do: "undo"; readonly rounds: readonly number[]; readonly refs: readonly Ref[] }
+  | { readonly do: "undo"; readonly rounds: readonly number[]; readonly refs: readonly Ref[]; /** Only what was done for this act. */ readonly cause?: string }
   | { readonly do: "putBack"; readonly ref: Ref }
   | { readonly do: "remove"; readonly ref: Ref };
 
@@ -39,6 +42,8 @@ function element(tag: string, text = "", name = ""): HTMLElement {
 export class ExoMarks {
   readonly #takeBack: (act: TakeBack) => Promise<unknown>;
   #round: Round | null = null;
+  /** Its marks stand in the place of the round's for as long as a person has it shown. */
+  #response: Response | null = null;
   #blocks: readonly Slotted[] = [];
   #stays: ReadonlySet<Ref | null> = new Set();
   #words: Words = () => "";
@@ -46,7 +51,7 @@ export class ExoMarks {
   #mayEdit = false;
   #standing: ReadonlySet<Ref> = new Set();
   readonly #frames = new Map<Ref, Drawn>();
-  /** The faint lines, by block, and the summary, by "". */
+  /** The faint lines, by block, and the summary, by "", or its rows, by their acts. */
   readonly #rows = new Map<Ref, HTMLElement>();
   /** What each element drawn here shows: it is made anew only when that changed, so the focus stays in it. */
   readonly #shown = new WeakMap<HTMLElement, string>();
@@ -64,8 +69,45 @@ export class ExoMarks {
 
   /** What the document tells of the latest round; null: Exo has changed nothing yet. */
   tell(round: Round | null): void {
+    if (JSON.stringify(round?.rounds) !== JSON.stringify(this.#round?.rounds)) this.#showOnly(null);
     this.#round = round;
     this.#redraw?.();
+  }
+  /** Marks what one response did, wherever that is, and brings the first of it into view: until `hide`, or Exo's next round. */
+  show(response: Response): void {
+    this.#showOnly(response);
+    this.#redraw?.();
+    const { lit, gone } = this.#marks;
+    const its = [...[...lit].map((ref) => this.#frames.get(ref)?.frame), ...gone.map(({ ref }) => this.#rows.get(ref))].filter((one) => one !== undefined);
+    its.reduce<HTMLElement | undefined>((first, one) => (first && first.compareDocumentPosition(one) & Node.DOCUMENT_POSITION_FOLLOWING ? first : one), undefined)?.scrollIntoView({ block: "center" });
+  }
+  hide(cause: string): void {
+    if (this.#response?.cause !== cause) return;
+    this.#showOnly(null);
+    this.#redraw?.();
+  }
+  /** The document tells anew of the response that is shown. */
+  renew(response: Response): void {
+    if (this.#response === response || this.#response?.cause !== response.cause) return;
+    this.#response = response;
+    this.#redraw?.();
+  }
+  /** The act whose response is shown. */
+  readonly showing = (): string | null => this.#response?.cause ?? null;
+  #showOnly(response: Response | null): void {
+    if (response === this.#response) return;
+    this.#response = response;
+    this.#tellReaders();
+  }
+  /** A response in words: what Exo did, for which act, and whether a person can take any of it back. */
+  said(response: Response): { readonly did: string; readonly act: string; readonly canGoBack: boolean } {
+    const { on, gone } = marksOf(response.blocks, asLeft(response, this.#standingIn(response.blocks)));
+    const many = Math.max(1, on.size + gone.length);
+    return { did: `changed ${String(many)} ${many === 1 ? "block" : "blocks"}`, act: actSaid(response, response.on === null ? "" : this.#words(response.on, "")), canGoBack: this.#refsOf(response).length > 0 };
+  }
+  /** Takes back a whole response, or nothing of it. */
+  takeBack(response: Response): Promise<unknown> {
+    return this.#act(this.#undoOf(response));
   }
   /** Whether this person may take anything back. */
   allow(mayEdit: boolean): void {
@@ -99,7 +141,7 @@ export class ExoMarks {
     const refs = new Set(blocks.map(({ ref }) => ref));
     if (refs.size !== this.#standing.size || [...refs].some((ref) => !this.#standing.has(ref))) {
       this.#standing = refs;
-      queueMicrotask(() => { for (const reader of this.#readers) reader(); });
+      this.#tellReaders();
     }
     for (const ref of this.#frames.keys()) if (!refs.has(ref)) this.#frames.delete(ref);
     for (const [ref, drawn] of this.#frames) this.#mark(ref, drawn);
@@ -109,17 +151,18 @@ export class ExoMarks {
       queueMicrotask(() => { this.#frames.get(back)?.frame.scrollIntoView({ block: "nearest" }); });
     }
     const { summary, gone } = this.#marks;
+    const responses = this.#responses();
     const rows = [
-      ...(summary === null ? [] : [{ element: this.#summary(summary.words), ...summary.at }]),
+      ...(summary === null ? [] : responses.length > 0 ? responses.map((one) => ({ element: this.#answered(one), ...summary.at })) : [{ element: this.#summary(summary.words), ...summary.at }]),
       ...gone.map(({ ref, words: said, at }) => ({ element: this.#gone(ref, said), ...at })),
     ];
-    const drawn = new Set<Ref>([...(summary === null ? [] : [""]), ...gone.map(({ ref }) => ref)]);
+    const drawn = new Set<Ref>([...(summary === null ? [] : [""]), ...responses.map(rowOf), ...gone.map(({ ref }) => ref)]);
     for (const ref of this.#rows.keys()) if (!drawn.has(ref)) this.#rows.delete(ref);
     return rows;
   }
   /** Someone typed in a block: it may be theirs now. */
   reworded(ref: Ref): void {
-    if (this.#round?.blocks.some((block) => block.ref === ref) !== true) return;
+    if ((this.#response ?? this.#round)?.blocks.some((block) => block.ref === ref) !== true) return;
     const now = this.#marksNow();
     if (now.on.size !== this.#marks.on.size || now.lit.size !== this.#marks.lit.size) queueMicrotask(() => { this.#redraw?.(); });
   }
@@ -136,15 +179,26 @@ export class ExoMarks {
     return () => { this.#readers.delete(reader); };
   };
 
+  #tellReaders(): void {
+    queueMicrotask(() => { for (const reader of this.#readers) reader(); });
+  }
+  /** The responses with a row each: none beside the one that is shown. */
+  #responses(): readonly Response[] {
+    return this.#response === null ? (this.#round?.responses ?? []) : [];
+  }
   #marksNow(): Marks {
-    if (this.#round === null) return NOTHING;
-    const its = new Set(this.#round.blocks.map(({ ref }) => ref));
+    if (this.#response !== null) return { ...marksOf(this.#response.blocks, asLeft(this.#response, this.#standingIn(this.#response.blocks))), summary: null };
+    return this.#round === null ? NOTHING : marksOf(this.#round.blocks, this.#standingIn(this.#round.blocks), this.#responses().length > 0);
+  }
+  /** The blocks as they stand now, with the words of those that `did` names. */
+  #standingIn(did: readonly RoundBlock[]): Standing[] {
+    const its = new Set(did.map(({ ref }) => ref));
     // The words of a block that the round did not change are nothing to it.
     const slots = ({ ref, slots: all = [] }: Slotted) => (its.has(ref) ? all : []);
-    return marksOf(this.#round.blocks, this.#blocks.map((block) => ({
+    return this.#blocks.map((block) => ({
       ref: block.ref, parent: block.parent, type: block.type, value: block.value,
       words: Object.fromEntries(slots(block).map((slot) => [slot, this.#words(block.ref, slot)])),
-    })));
+    }));
   }
 
   async #act(act: TakeBack): Promise<unknown> {
@@ -170,7 +224,15 @@ export class ExoMarks {
     return made;
   }
   #undo(refs: readonly Ref[]): TakeBack | null {
+    if (this.#response !== null) return { do: "undo", rounds: this.#response.rounds, refs, cause: this.#response.cause };
     return this.#round === null ? null : { do: "undo", rounds: this.#round.rounds, refs };
+  }
+  /** All of a response but what was added and is kept since: also what someone changed, so that it goes whole or not at all. */
+  #refsOf({ blocks }: Response): readonly Ref[] {
+    return blocks.filter(({ ref, before }) => before !== null || !this.#stays.has(ref)).map(({ ref }) => ref);
+  }
+  #undoOf(response: Response): TakeBack {
+    return { do: "undo", rounds: response.rounds, refs: this.#refsOf(response), cause: response.cause };
   }
 
   /** Shows `parts` in `into`, unless it shows them already, as `says` names them. */
@@ -213,6 +275,14 @@ export class ExoMarks {
       return [said, ...(this.#mayEdit ? [this.#button("Put back", () => ({ do: "putBack", ref }), `Put back: ${words}`)] : [])];
     });
   }
+  #answered(response: Response): HTMLElement {
+    const { did, act, canGoBack } = this.said(response);
+    return this.#fill(this.#row(rowOf(response), "batch"), JSON.stringify([did, act, response.rounds, this.#refsOf(response)]), () => {
+      const said = element("span");
+      said.append(element("b", "Exo"), ` ${did} for ${act}`);
+      return [said, ...(this.#mayEdit && canGoBack ? [this.#button("Take back", () => this.#undoOf(response), `Take back: ${act}`)] : [])];
+    });
+  }
   #summary(words: string): HTMLElement {
     const { on, gone } = this.#marks;
     const refs = [...[...on.values()].flatMap(({ covers }) => covers).filter((ref) => !(this.#stays.has(ref) && on.get(ref)?.what === "added")), ...gone.map(({ ref }) => ref)];
@@ -225,6 +295,9 @@ export class ExoMarks {
     });
   }
 }
+
+/** Under which name a response has its row; no block has a ref like it. */
+const rowOf = ({ cause }: Response): string => `for ${cause}`;
 
 /** What cannot be removed: each kept block and what holds one. */
 function staysOf(blocks: readonly Slotted[]): ReadonlySet<Ref | null> {

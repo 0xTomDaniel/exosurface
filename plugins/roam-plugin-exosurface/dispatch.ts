@@ -167,6 +167,13 @@ export function serveDispatch(host: ServerHost): void {
   }));
 }
 
+/** The line a request was written as, from what goes with its words (acts.ts); null for any other act. */
+const lineIn = (data: string): string | null => {
+  const [, line] = /^\n<surface-line>(.*?)<\/surface-line>/s.exec(data) ?? [];
+  return line === undefined ? null : (JSON.parse(line) as { readonly ref: string }).ref;
+};
+/** An act Exo changed the surface for: whose it was, and the line and thread it was about. */
+export type Changer = Pick<Dispatch, "cause" | "kind" | "name" | "ref" | "thread" | "savedAt">;
 type Act = Pick<Dispatch, "session" | "cause" | "kind" | "person" | "name">;
 /** `again`: the words `text` begins with, when the person asks once more what they asked before. */
 export type Asked = Pick<Dispatch, "ref" | "thread" | "text" | "said"> & { readonly again?: string };
@@ -284,6 +291,14 @@ export function dispatchesOf(self: RowStore) {
     actOf: async (tx: Tx, session: SessionId, cause: CauseId): Promise<OpenAct | undefined> => {
       const row = await tx.get(rows, { session, cause });
       return row && { kind: row.kind, ref: row.ref, ...(row.thread !== undefined && { thread: row.thread }) };
+    },
+    /** The acts Exo changed the surface for, the oldest first: of `causes`, else every one of the session. */
+    changedFor: async (tx: Tx, session: SessionId, causes?: readonly CauseId[]): Promise<Changer[]> => {
+      const acts: Dispatch[] = [];
+      if (causes !== undefined) for (const cause of new Set(causes)) acts.push(...[await tx.get(rows, { session, cause })].filter((row) => row !== undefined));
+      else for await (const row of tx.rows(rows, query(Dispatches).where((row) => eq(row.session, session)))) acts.push(row);
+      return acts.filter(({ changed }) => changed).sort((one, two) => one.place - two.place)
+        .map(({ cause, kind, name, ref, thread, savedAt, text, said = "" }) => ({ cause, kind, name, ref: ref ?? lineIn(text.slice(said.length)), savedAt, ...(thread !== undefined && { thread }) }));
     },
     /**
      * Keeps the act's row, once. `ask` reads the surface in the same transaction and says what Exo is asked; an
