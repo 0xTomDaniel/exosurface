@@ -1,7 +1,7 @@
 // Ctrl+Z and Shift+Ctrl+Z on one surface, two people in two browsers: shared-page#acceptance-undo.
 import assert from "node:assert/strict";
 import { it, type TestContext } from "node:test";
-import { insert, type Insert } from "./every-kind.ts";
+import { drawing, insert, type Insert, rowOf } from "./every-kind.ts";
 import { holdBack, letGo } from "../demo/surface-page.ts";
 import { inNextRound, KEEP } from "./keeping-hands.ts";
 import { handleOn } from "./moving-hands.ts";
@@ -394,6 +394,74 @@ for (const { what, at, split, all, isLate } of SPLITS)
     await until("split again", async () => (await wordsIn(page, "one", "two")) === `${first}, Book!`, () => wordsIn(page, "one", "two"));
     noErrors();
   });
+
+void it("Turn into and Duplicate from the handle's menu go back and forward again, with the words typed before", { skip }, async (t) => {
+  const { ann, bob, hers, undo, redo, noErrors } = await two(t, [line("one", "Pack"), line("two", "Book")]);
+  const now = async () => JSON.stringify((await ann.exo.read()).blocks.map(({ type, value, words }) => [type, value, words[""]]));
+  const states = [await now()];
+  const then = async (what: string, words: readonly string[]) => {
+    await until(what, async () => (await now()) !== states.at(-1) && same(await saved(ann), words), now);
+    states.push(await now());
+  };
+  await ann.putCaret("one");
+  await ann.typeEach(" bags");
+  await then("typed", ["Pack bags", "Book"]);
+  await hers.press("one");
+  await hers.choose("Turn into…");
+  await hers.choose("To-do");
+  await then("turned", ["Pack bags", "Book"]);
+  await hers.press("one");
+  await hers.choose("Duplicate");
+  await then("twice", ["Pack bags", "Pack bags", "Book"]);
+  const goes = async (to: number) => {
+    await until(`state ${String(to)}`, async () => (await now()) === states[to], now);
+    await until("both see it", async () => same(await seen(ann), await saved(ann)) && same(await seen(bob), await saved(ann)));
+  };
+  for (const to of [2, 1, 0]) {
+    await undo();
+    await goes(to);
+  }
+  for (const to of [1, 2, 3]) {
+    await redo();
+    await goes(to);
+  }
+  noErrors();
+});
+
+void it("words and a time in a step's cells go back and forward again, and another's letters in the same cell stay", { skip }, async (t) => {
+  const { ann, bob, undo, redo, noErrors } = await two(t, [
+    drawing("day", "timeline", [{ id: "when", holds: "time" }, { id: "how", holds: "words" }], "The day"),
+    rowOf("day", "train", "Book the train", { when: { time: "09:00" } }, { "cell:how": "by phone" }),
+  ]);
+  const typeIn = async ({ browser, part, typeEach }: Pick<typeof bob, "browser" | "part" | "typeEach">, words: string) => {
+    const cell = part("train", '[data-slot="cell:how"]');
+    await browser.wait(`${cell}?.contentEditable === "plaintext-only"`);
+    await browser.evaluate(`${part("train", ".txt")}.focus(); ${cell}.focus(); getSelection().selectAllChildren(${cell}); getSelection().collapseToEnd()`);
+    await typeEach(words);
+  };
+  const says = async (how: string, when: string) => {
+    for (const { browser, part } of [ann, bob]) await browser.wait(`${part("train", '[data-slot="cell:how"]')}?.textContent === "${how}" && ${part("train", ".when")}?.value === "${when}"`);
+    await until("saved", async () => {
+      const row = (await ann.exo.read()).blocks.find(({ ref }) => ref === "train");
+      return row?.words["cell:how"] === how && JSON.stringify(row.value) === JSON.stringify({ fields: { when: { time: when } } });
+    }, async () => JSON.stringify((await ann.exo.read()).blocks));
+  };
+  await typeIn(ann, " soon");
+  await says("by phone soon", "09:00");
+  await typeIn(bob, "!");
+  await says("by phone soon!", "09:00");
+  await ann.fill("train", "10:30", "Enter");
+  await says("by phone soon!", "10:30");
+  await undo();
+  await says("by phone soon!", "09:00");
+  await undo();
+  await says("by phone!", "09:00");
+  await redo();
+  await says("by phone soon!", "09:00");
+  await redo();
+  await says("by phone soon!", "10:30");
+  noErrors();
+});
 
 void it("alone, words, a line and words are taken back and done again all the way, to the letter", { skip }, async (t) => {
   const { ann, both, undo, redo, noErrors } = await two(t, [line("one", "Now ")]);
