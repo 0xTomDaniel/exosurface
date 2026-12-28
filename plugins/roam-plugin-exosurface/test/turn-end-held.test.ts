@@ -12,8 +12,8 @@ import { scriptedModel } from "../demo/scripted-model.ts";
 import type { ExoOnSurface } from "../editor/exo-on-surface.ts";
 import { killWorker } from "./kill-worker.ts";
 import { SILENT } from "./silent-server.ts";
-import { storedAct } from "./stored.ts";
 import { clientOf, exoOf, personAt, startServer } from "./support.ts";
+import { taken } from "./taken.ts";
 
 const until = async (what: string, so: () => boolean, ms: number) =>
   limited(what, async () => { while (!so()) await new Promise((done) => setTimeout(done, 20)); }, undefined, ms);
@@ -40,7 +40,7 @@ async function atWork(answer: (asked: string) => string) {
   const free = model.hold();
   const asks = async (cause: string) => {
     assert.deepEqual(await request({ cause, page: "a page", text: `Do ${cause}.`, ref: null }, context), { ok: true });
-    await until(`Pi Roam to accept ${cause}`, () => typeof storedAct(server.dataDir, session, cause)?.["acceptedAt"] === "number", 20_000);
+    await taken(server, ann, session, cause);
   };
   await asks("one");
   await page.hears("that Exo began", ({ working }) => working);

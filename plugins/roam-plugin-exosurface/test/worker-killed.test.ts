@@ -20,6 +20,7 @@ import { insert, plain } from "./every-kind.ts";
 import { removeSession, setArchived } from "./removal.ts";
 import { ownPlacesOf, storedAct } from "./stored.ts";
 import { clientOf, exoOf, opened, personAt, startServer } from "./support.ts";
+import { taken } from "./taken.ts";
 
 const TOOLS = "tools.exosurface__surfaces__tools__";
 const CHANGE = `const { revision } = await ${TOOLS}read({}); await ${TOOLS}change({ revision, edits: [{ ref: "budget", old: "900", new: "900, 42 left" }] });`;
@@ -319,17 +320,25 @@ void it("holds nothing after a turn that ended, nor after one a person stopped",
 });
 
 void it("does not go on by itself with the act behind a turn that a person stopped: it goes with the next one", async () => {
-  await atWork();
+  const report = await follow(server, ann, session);
+  const says = ({ causes }: Awaited<ReturnType<typeof report.hears>>) => causes.map((one) => [one.cause, inWord(one)]);
+  exo = never;
+  await press("one");
+  await report.hears("that Exo began", ({ working }) => working);
+  await eventually("its request", () => requests().length === 1);
   await press("two");
-  await accepted("two");
+  await taken(server, ann, session, "two");
   await server.host.root(async (ctx) => (await ctx.get(SessionControl, { session })).stop({}, ctx), context);
-  await letGo();
+  await report.hears("the stop", ({ causes }) => causes.some(({ cause, ended }) => cause === "one" && ended !== undefined));
+  await letGo(); // Nothing is under way or watched any more.
+  assert.deepEqual(says(await report.hears("the report", () => true)), [["one", "stopped"], ["two", "saved"]]);
   assert.equal(requests().length, 1);
   exo = () => ({ say: "" });
   await press("three");
-  await eventually("the next turn's end", () => isOver("three"));
-  assert.equal(requests().length, 2, "both in one turn");
-  assert.doesNotMatch(JSON.stringify(requests()), /The turn before this one broke/);
+  const last = await report.hears("both ends", ({ causes }) => ["two", "three"].every((cause) => causes.some((one) => one.cause === cause && one.ended !== undefined)));
+  assert.deepEqual(says(last), [["two", "nothingToAdd"], ["three", "nothingToAdd"]]);
+  const next = JSON.stringify(requests()[1]?.messages.map(wordsOf));
+  assert.deepEqual([requests().length, ...["two", "three"].map((cause) => next.split(`{\\"act\\":\\"${cause}\\"`).length - 1)], [2, 1, 1], "each once, in one turn");
 });
 
 /** Exo works on the press "one", and the plugin's job watches it. */
