@@ -10,9 +10,10 @@ import { dataIn, TOOLS } from "../demo/estimate.ts";
 import { threadsFrom } from "../editor/live-threads.ts";
 import { threadsOn, unreadIn } from "../editor/threads.ts";
 import { SurfaceThreads } from "../surface-threads-contract.ts";
-import { exoTurns, type Part, READ, type Step, withBlocks, writes } from "./exo-turns.ts";
+import { exoTurns, type Part, READ, reads, type Step, withBlocks, writes } from "./exo-turns.ts";
+import { insert } from "./every-kind.ts";
 import { exoOf } from "./support.ts";
-import { line } from "./write-back-surfaces.ts";
+import { heading, line } from "./write-back-surfaces.ts";
 
 let turns: Awaited<ReturnType<typeof exoTurns>>;
 before(async () => {
@@ -186,4 +187,17 @@ void it("a priority Exo writes other than it read is refused with all else and s
   const [told] = await ask("as it was read", writes(written((block) => block)));
   assert.equal(told?.refused, undefined);
   assert.deepEqual((await page.read()).blocks.map(({ words, priority }) => [words[""], priority]), [["Museum", "low"], ["Tram 28", null]]);
+});
+
+void it("two sections read before and after a person set a priority go back as they were read, with a word changed", async () => {
+  const { page, ask } = await turns.surface("Hana", insert("one", heading, { "": "Day one" }), line("museum", "Museum"), insert("two", heading, { "": "Day two" }), line("tram", "Tram"));
+  const answers = await ask("read", reads("one"), async () => {
+    assert.ok((await page.act({ do: "priority", ref: "tram", priority: "high" })).ok);
+    return reads("two");
+  });
+  const parts = answers.flatMap((answer) => answer.parts ?? []);
+  assert.equal(new Set(parts.map(({ revision }) => revision)).size, 2);
+  const [told] = await ask("write", writes(withBlocks(parts, (blocks) => blocks.map((block) => (block.ref === "museum" ? { ...block, words: { "": "Museum at ten" } } : block)))));
+  assert.equal(told?.refused, undefined);
+  assert.deepEqual((await page.read()).blocks.map(({ words, priority }) => [words[""], priority]), [["Day one", null], ["Museum at ten", null], ["Day two", null], ["Tram", "high"]]);
 });

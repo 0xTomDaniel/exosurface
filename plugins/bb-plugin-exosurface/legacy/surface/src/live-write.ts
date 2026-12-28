@@ -445,12 +445,14 @@ function astray({read, now, written, writtenTree}: Compared, {edits, tree}: {edi
   return undefined;
 }
 
-/** Refuses a block written with another priority than it had when it was read, whatever it has now: no edit here sets one. */
+/**
+ * Refuses a block written with a priority it neither has now nor had since the oldest read: no edit here sets one. Parts may be read at
+ * different revisions, so one Exo sets back to what it was before a person's change passes too, and that change stays.
+ */
 function checkPriorities({blocks, later}: SinceRead, sections: readonly WrittenSection[]): void {
-  // The first change since has the block as it was until then; one that nothing changed is as now.
-  const were = new Map(blocks.map(({ref, priority}) => [ref, priority]));
-  for (const {changed} of [...later].reverse()) for (const {ref, was} of changed) were.set(ref, was?.priority ?? null);
-  for (const {ref, priority = null} of sections.flatMap(section => section.blocks)) if (priority !== (were.get(ref) ?? null))
+  const had = new Map(blocks.map(({ref, priority}) => [ref, new Set([priority])]));
+  for (const {changed} of later) for (const {ref, was} of changed) had.set(ref, (had.get(ref) ?? new Set()).add(was?.priority ?? null));
+  for (const {ref, priority = null} of sections.flatMap(section => section.blocks)) if (!(had.get(ref) ?? new Set([null])).has(priority))
     throw new Unclear(`The block ${ref} is written with another priority than it was read with. A priority is set with mark: write the block with the one you read, or without one when it is new.`);
 }
 
