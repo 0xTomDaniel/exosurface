@@ -313,7 +313,7 @@ export function translated({ from, name, nodes, data }: BbPage): Translated {
         const fields: ItemsBlock["value"]["fields"] = [...(has("when") ? [{ id: "when", holds: "time" } as const] : []), ...(has("state") ? [{ id: "state", holds: "state" } as const] : []), ...(has("detail") ? [{ id: "detail", holds: "words" } as const] : [])];
         const ref = drawing("", { show: "timeline", fields }, {}, "", parent);
         for (const step of steps) {
-          const when = text(step, "when");
+          const when = inlineWords(text(step, "when"));
           const state = (["done", "now", "next", "later", "blocked"] as const).find((one) => one === prop(step, "state"));
           row(marked(inline(text(step, "label"))), { fields: { ...(when !== "" && { when: { time: when } }), ...(state && { state: { state } }) } }, has("detail") ? { "cell:detail": marked(inline(text(step, "detail"))) } : {}, ref);
         }

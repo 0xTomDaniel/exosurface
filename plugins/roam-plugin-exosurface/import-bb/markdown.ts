@@ -82,9 +82,29 @@ function linesIn(look: readonly Look[]): Look[][] {
 }
 const plain = (look: readonly Look[]): Line[] => linesIn(look).map(saidOf).filter(({ words }) => words.trim() !== "").map((said) => ({ as: "plain", ...said }));
 
-/** Each part with a look, by its kind, its letters and where it leads. */
-export const looksIn = (look: readonly Look[]): string[] => look.flatMap((one) =>
-  typeof one === "string" ? [] : [`${one.as} ${lettersOf(one.inside)}${one.address === undefined ? "" : ` (${one.address})`}`, ...looksIn(one.inside)]);
+/** A look in a line. `said`: its kind, its letters and where it leads. `place`: that, which of the same letters in the line it is, and the line. */
+export interface Placed { readonly said: string; readonly place: string }
+/** Each part of a line with a look. */
+export function looksIn(line: readonly Look[]): Placed[] {
+  const all = lettersOf(line);
+  // Stars and the like may be letters in BB and marks to a surface: the line is the same one without them.
+  const own = all.replace(/[*`[\]\s]/g, "");
+  const walk = (look: readonly Look[], from: number): Placed[] => {
+    let at = from;
+    return look.flatMap((one) => {
+      const start = at;
+      at += lettersOf([one]).length;
+      if (typeof one === "string") return [];
+      const words = lettersOf(one.inside);
+      let before = 0;
+      for (let next = all.indexOf(words); next >= 0 && next < start; next = all.indexOf(words, next + 1)) before += 1;
+      const said = `${one.as} ${words}${one.address === undefined ? "" : ` (${one.address})`}`;
+      return [{ said, place: JSON.stringify([said, before, own]) }, ...walk(one.inside, start)];
+    });
+  };
+  return walk(line, 0);
+}
+const placesIn = (line: readonly Look[]): string[] => looksIn(line).map(({ place }) => place);
 /** Those of `all` that are not in `others`, each of which stands for one. */
 function without(all: readonly string[], others: readonly string[]): string[] {
   const left = [...others];
@@ -101,7 +121,7 @@ const MARKS = { bold: "**", italics: "*", code: "`" } as const;
  * that it would not, such as bold inside a word, leaves its letters without a mark, and so does one that would give other letters a look.
  */
 export function marked({ look }: Said): string {
-  const wanted = looksIn(look);
+  const wanted = placesIn(look);
   const write = (all: readonly Look[], on: ReadonlySet<Look>): string => all.map((one) => {
     if (typeof one === "string") return one;
     const inside = write(one.inside, on);
@@ -111,7 +131,7 @@ export function marked({ look }: Said): string {
   const parts = (all: readonly Look[]): Look[] => all.flatMap((one) => (typeof one === "string" ? [] : [one, ...parts(one.inside)]));
   /** How many looks are not found again, and how many are found that BB does not show. */
   const wrong = (on: ReadonlySet<Look>) => {
-    const read = looksIn(readMarks(write(look, on)));
+    const read = placesIn(readMarks(write(look, on)));
     return { missing: without(wanted, read).length, more: without(read, wanted).length };
   };
   const every = new Set(parts(look));

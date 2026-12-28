@@ -19,7 +19,7 @@ import { pagesIn } from "../import-bb/copy.ts";
 import { compared, KINDS, type Saved } from "../import-bb/count.ts";
 import { type Connection, importSurfaces, type Outcome, whoseHome } from "../import-bb/import.ts";
 import { alone } from "../import-bb/lock.ts";
-import { inline, linesOf, looksIn, marked } from "../import-bb/markdown.ts";
+import { inline, linesOf, type Look, looksIn, marked } from "../import-bb/markdown.ts";
 import { originsIn, originsOf, setAside } from "../import-bb/origins.ts";
 import { report } from "../import-bb/report.ts";
 import { threadsBeside } from "../import-bb/threads.ts";
@@ -561,6 +561,7 @@ button call default Guest name | Call`));
   });
 
   void it("have bold, italics, code and links as BB shows them, by the marks a surface reads; what those cannot say stays letters", () => {
+    const saidIn = (look: readonly Look[]) => looksIn(look).map(({ said }) => said);
     const [bold, italics, link] = ["bold w", "italics w", "link w (https://a.example/p)"];
     /** In BB; on the surface; the looks both have. */
     const same: readonly [string, string, readonly string[]][] = [
@@ -573,11 +574,12 @@ button call default Guest name | Call`));
       ['[w](https://a.example/p "A title")', "[w](https://a.example/p)", [link]],
       ["[w](https://a.example/x_(y))", "[w](https://a.example/x_(y))", ["link w (https://a.example/x_(y))"]],
       ["[**w**](https://a.example/p)", "[**w**](https://a.example/p)", [link, bold]],
+      ["[www.a.example/p](https://a.example/p)", "[www.a.example/p](https://a.example/p)", ["link www.a.example/p (https://a.example/p)"]],
       ["** w** \\_w\\_", "** w** _w_", []],
     ];
     for (const [bb, surface, looks] of same) {
       const said = inline(bb);
-      assert.deepEqual([marked(said), looksIn(said.look), looksIn(readMarks(marked(said)))], [surface, looks, looks], bb);
+      assert.deepEqual([marked(said), saidIn(said.look), saidIn(readMarks(marked(said)))], [surface, looks, looks], bb);
     }
     // A hard break makes two lines, and the bold goes over both.
     assert.deepEqual(linesOf("**one  \ntwo**").map((line) => "look" in line && marked(line)), ["**one**", "**two**"]);
@@ -590,15 +592,34 @@ button call default Guest name | Call`));
       ["`` a`b ``", "a`b", ["code a`b"], []],
       ["\\*w\\* and __w__", "*w* and **w**", [], [italics]],
       ["\\[w](https://a.example/p)", "[w](https://a.example/p)", [], [link]],
+      // The same letters twice in a line: the look is on the one that has it in BB.
+      ["\\*a\\* and *a*", "*a* and *a*", [], ["italics a"]],
+      ["a and *a*", "a and *a*", [], []],
+      // A link must show whom it leads to.
+      ["[https://bank.example](https://other.example/p)", "https://bank.example (https://other.example/p)", ["link https://bank.example (https://other.example/p)"], []],
+      ["[www.bank.example](http://other.example)", "www.bank.example (http://other.example)", ["link www.bank.example (http://other.example)"], []],
+      ["[in](https://ann:secret@bank.example)", "in (https://ann:secret@bank.example)", ["link in (https://ann:secret@bank.example)"], []],
     ];
+    const lost = (component: object) => {
+      const page = { from: "Home/marks", name: "Marks", data: {}, nodes: [{ id: "root", component: "Text", ...component }] };
+      const { inserts, stands } = translated(page);
+      const { looks, misread, texts, values } = compared(page, inserts.map(({ block: { ref, type, value }, words, parent }) => ({ ref, parent, type, value: { ...value }, words })), stands);
+      assert.deepEqual([texts.missing, values.missing], [[], []]);
+      return { inserts, lost: [looks.missing, misread].map((all) => all.map(({ words }) => words)) };
+    };
     for (const [bb, surface, missing, more] of others) {
       assert.equal(marked(inline(bb)), surface, bb);
-      const page = { from: "Home/marks", name: "Marks", data: {}, nodes: [{ id: "root", component: "Text", text: bb }] };
-      const { inserts, stands } = translated(page);
-      const { looks, misread, texts } = compared(page, inserts.map(({ block: { ref, type, value }, words, parent }) => ({ ref, parent, type, value: { ...value }, words })), stands);
-      assert.deepEqual([looks.missing, misread].map((all) => all.map(({ part, words }) => `${part}: ${words}`)), [missing, more].map((all) => all.map((one) => `Text: ${one}`)), bb);
-      assert.deepEqual(texts.missing, [], bb);
+      assert.deepEqual(lost({ text: bb }).lost, [missing, more], bb);
     }
+    // What one line lost is not found in another, where a surface takes letters for the same mark.
+    assert.deepEqual(lost({ text: "\\*w\\*\n\na*w*c" }).lost, [[italics], [italics]]);
+    // Deeper in each other than a surface goes: the other looks stay.
+    const nested = Array.from({ length: 22 }, (_, n) => (n % 2 === 0 ? "**" : "*")).reduceRight((inside, mark, n) => `${mark}${String(n)} ${inside} ${String(n)}${mark}`, "w");
+    const { inserts: [, deep], lost: [missing = [], more] } = lost({ text: nested });
+    assert.deepEqual([missing.length, more, readMarks(deep?.words[""] ?? "").length], [2, [], 1]);
+    // A step's time is a value: its marks come off, and what it looked like is named.
+    const { inserts: [, , step], lost: ofTime } = lost({ component: "Timeline", items: [{ label: "Go", when: "**Mon** at 2*3", state: "now" }] });
+    assert.deepEqual([step?.block.value, ofTime], [{ fields: { when: { time: "Mon at 2*3" }, state: { state: "now" } } }, [["bold Mon"], []]]);
   });
 
   void it("have marks in every place that draws them, and none in a tab's name, a drawing or a line's points", () => {
