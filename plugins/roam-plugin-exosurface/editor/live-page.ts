@@ -10,7 +10,7 @@ import type { Change, Lines } from "./finished-changes.ts";
 import { saidOf } from "./looking.ts";
 import { isAtTop, steady } from "./steady.ts";
 import { openSuggestions, type Suggested, valueIn } from "./suggestion.ts";
-import { type Live, type News, SurfaceCopy } from "./surface-copy.ts";
+import { type Live, type News, type Shown, SurfaceCopy } from "./surface-copy.ts";
 import { type DrawingOptions, openDrawing, type SurfaceDrawing } from "./surface-drawing.tsx";
 import { type MenuBlock, type MenuPage, openBlockMenu } from "./block-menu.ts";
 import { allButKept, inGroup, isKept, keepSeveral, openKeptLook } from "./keeping.ts";
@@ -108,8 +108,12 @@ export interface LivePage {
   refused(ref: Ref, slot: string): void;
   /** Removes all that is not kept, as one act of the person's. Null: there is nothing to remove, or nothing can be sent now. */
   clear(): Cleared | null;
-  /** An act of the person's that went out beside the page's own, on these blocks: one more they can take back. */
-  acted(act: Did): void;
+  /** An act of the person's that went out beside the page's own, on these blocks: one more they can take back. What it gives takes it back at once; whether it is. */
+  acted(act: Did): () => Promise<boolean>;
+  /** The surface as it is saved, with the words as they are now. */
+  readonly stands: () => Stands;
+  /** Calls `reader` each time that may have changed, until what it gives is called. */
+  readonly subscribe: (reader: () => void) => () => void;
   /** The page has the surface under a new id: what it did under the last is that one's, and comes back as saved. */
   renewed(): void;
   /** Where the person's cursor is; undefined when it is in no text of the document. */
@@ -119,6 +123,12 @@ export interface LivePage {
   /** Puts the cursor there once that text can be typed in, unless `until` is over or the person is elsewhere by then. */
   putBack(place: CursorPlace, until: number): void;
   close(): void;
+}
+
+/** The surface at one revision, its blocks in reading order. */
+interface Stands {
+  readonly revision: number;
+  readonly blocks: readonly Shown[];
 }
 
 /** The words behind an undone act come right after its answer, if they come. */
@@ -194,6 +204,8 @@ export function openLivePage({ box, pressed, diagram, wanted, changed, ask, me, 
   /** Each looks whether what it waits for is there. */
   const waits = new Set<() => void>();
   const look = () => { for (const one of [...waits]) one(); };
+  const readers = new Set<() => void>();
+  const tellReaders = () => { for (const reader of readers) reader(); };
   /** Ends once it `holds`, or after `ms`, or with the page. Whether it holds. */
   const until = (holds: () => boolean, ms?: number) => new Promise<boolean>((done) => {
     const end = () => {
@@ -296,6 +308,7 @@ export function openLivePage({ box, pressed, diagram, wanted, changed, ask, me, 
       drawField(ref);
     });
     marks.reworded(ref);
+    tellReaders();
   };
   const keptLook = openKeptLook(() => shown);
   const tags = openPriorityTags({ menu: openBlockMenu(box, life.signal), blocks: () => shown, mayChange: () => mayType, act: (edits) => { menuPage.act(edits); } });
@@ -888,7 +901,8 @@ export function openLivePage({ box, pressed, diagram, wanted, changed, ask, me, 
   }, { capture: true, signal: life.signal });
   /** A press on the empty part of the page and around it: below the last line it is there to write on, on a blank surface anywhere. */
   around.addEventListener("click", (event) => {
-    if (!(event.target instanceof Node) || !mayType || !known || inWords) return;
+    // Not seen while an old version is looked at.
+    if (!(event.target instanceof Node) || !mayType || !known || inWords || !box.checkVisibility()) return;
     const last = box.lastElementChild;
     const below = event.target.contains(box) && !(last && event.clientY < last.getBoundingClientRect().bottom);
     // The title too (title.tsx), but where it is a field itself.
@@ -952,6 +966,7 @@ export function openLivePage({ box, pressed, diagram, wanted, changed, ask, me, 
     const isElsewhere = isOpening ? isField(document.activeElement) : document.activeElement?.contains(box) === false;
     if (draft !== undefined && draft !== before && !isElsewhere) putCaret(draft, 0);
     if (known && mayType) isOpening = false; // Comments and marks have it drawn before it is known.
+    tellReaders();
   };
   comments.drawnBy(() => { show(); });
   // Exo's rows come and go above lines a person reads or types in.
@@ -1084,6 +1099,18 @@ export function openLivePage({ box, pressed, diagram, wanted, changed, ask, me, 
       const refs = withHeld(act.refs);
       // All that goes this way writes or takes away words: a change of Exo's taken back, a line put back or removed.
       undoing.did({ ...act, refs, writes: refs });
+      return () => undoing.takeBack({ ...act, refs, writes: refs });
+    },
+    stands: () => ({
+      revision: copy.revision,
+      blocks: copy.blocks.flatMap(({ ref }) => {
+        const block = copy.block(ref);
+        return block === undefined ? [] : [{ ...block, words: Object.fromEntries(block.slots.map((slot) => [slot, words(ref, slot)])) }];
+      }),
+    }),
+    subscribe(reader) {
+      readers.add(reader);
+      return () => { readers.delete(reader); };
     },
     renewed() {
       undoing.forget();

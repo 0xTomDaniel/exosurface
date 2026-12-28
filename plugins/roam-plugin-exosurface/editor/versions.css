@@ -1,0 +1,32 @@
+/* The list of versions and an old version in the place of the surface, versions-list.tsx, version-bar.tsx and version-drawing.ts, in the colors of page.css. */
+@scope (.exo-editor){
+/* While a person looks at an old version the surface itself stays as it is, unseen. */
+:scope.looks>:not(.old){display:none}
+.exo-bar>button[aria-haspopup][aria-expanded=true]{background:var(--pi);border-color:var(--pi);color:var(--on)}
+.vers{position:absolute;top:calc(100% + 4px);right:12px;z-index:18;width:min(480px,calc(100% - 24px));max-height:70vh;overflow:auto;background:var(--bg);color:var(--fg);border:1px solid var(--line);border-radius:10px;box-shadow:0 8px 28px #0004;padding:10px;font-size:14px;outline:none}
+.vers h2{margin:0;padding:4px 8px;font-size:12px;font-weight:650;color:var(--dim)}
+.vers section+section h2{padding-top:10px}
+.vers button.v{display:grid;grid-template-columns:66px minmax(0,1fr);gap:8px;align-items:baseline;width:100%;border:0;background:none;text-align:left;font-size:14px;padding:6px 8px;overflow-wrap:anywhere}
+.vers button.v:hover,.vers button.v[aria-current]{background:var(--soft)}
+.vers time{color:var(--dim);font-size:13px;white-space:nowrap}
+.vers .exo{color:var(--pi)}
+.vers .person{color:var(--you)}
+.vers button.day{display:flex;justify-content:space-between;gap:12px;width:100%;border:0;border-top:1px solid var(--line);border-radius:0;background:none;text-align:left;font-size:14px;padding:7px 8px}
+.vers button.day span{color:var(--dim);font-size:13px;white-space:nowrap}
+.vers p{margin:0;padding:8px;color:var(--dim)}
+/* What was brought back is said in the place of what Exo does. */
+.exo-bar:has(>.brought)>.say:not(.brought){display:none}
+.exo-bar .brought{color:var(--fg)}
+.old{flex:1 0 auto;display:flex;flex-direction:column}
+.old>.exo-bar{background:color-mix(in srgb,var(--you) 9%,var(--bg));color:var(--fg);outline:none}
+@media (max-width:640px){.old>.exo-bar .say{flex-basis:100%}}
+.old [aria-disabled=true]{opacity:.5;cursor:default}
+.old .sheet{cursor:auto}
+.old .txt:empty::before{content:none}
+.old .dif{border-left:2px solid var(--you);margin-left:-2px;padding-left:4px}
+.differs{font-size:13px;font-weight:400;line-height:1.5;color:var(--dim)}
+.differs .now{display:flex;flex-wrap:wrap;gap:4px 8px;align-items:center;padding:2px 0;overflow-wrap:anywhere}
+.differs .now span{min-width:0}
+.differs .now b{color:var(--you)}
+.differs .since{border-top:1px dashed var(--line);padding:4px;overflow-wrap:anywhere}
+}
