@@ -1,0 +1,258 @@
+// Ctrl+Z and Shift+Ctrl+Z on one surface, two people in two browsers: shared-page#acceptance-undo.
+import assert from "node:assert/strict";
+import { it, type TestContext } from "node:test";
+import { insert, type Insert } from "./every-kind.ts";
+import { inNextRound, KEEP } from "./keeping-hands.ts";
+import { handleOn } from "./moving-hands.ts";
+import { oneServer } from "./one-server.ts";
+import { pageClock } from "./page-clock.ts";
+import { undoingOn } from "./undoing-hands.ts";
+import { hold, line, same, saved, seen, skip, until } from "./writing-live.ts";
+
+const openSurface = await oneServer();
+async function two(t: TestContext, blocks: readonly Insert[]) {
+  const ann = await openSurface(blocks);
+  t.after(() => ann.close());
+  const bob = await ann.another("Bob");
+  /** Both see these lines, and they are saved. */
+  const both = async (what: string, words: readonly string[]) => {
+    const now = async () => JSON.stringify({ ann: await seen(ann), bob: await seen(bob), saved: await saved(ann), says: await ann.browser.evaluate("document.querySelector('.foot')?.innerText") });
+    for (const see of [() => seen(ann), () => seen(bob), async () => (await saved(ann)).filter((one) => one !== undefined)]) await until(what, async () => same(await see(), words), now);
+  };
+  return { ann, bob, both, hers: handleOn(ann.browser), ...undoingOn(ann.browser), noErrors: () => { assert.deepEqual(ann.errors(), []); } };
+}
+
+void it("acceptance-undo: a word typed and a line dragged, undone twice and redone once, leave the word there and the lines in their first order", { skip }, async (t) => {
+  const { ann, both, hers, undo, redo, noErrors } = await two(t, [line("one", "Pack"), line("two", "Book the train")]);
+  await ann.putCaret("one");
+  await ann.typeEach(" bags");
+  await hers.drag("two", { above: "one" });
+  await both("typed and dragged", ["Book the train", "Pack bags"]);
+  await undo();
+  await both("the drag is back", ["Pack bags", "Book the train"]);
+  await undo();
+  await both("the word is gone", ["Pack", "Book the train"]);
+  await redo();
+  await both("the word is there again", ["Pack bags", "Book the train"]);
+  await redo();
+  await both("dragged again", ["Book the train", "Pack bags"]);
+  // Two at once, and a new act ends what could be done again.
+  await undo();
+  await undo();
+  await both("both back", ["Pack", "Book the train"]);
+  await ann.putCaret("two");
+  await ann.typeEach("!");
+  await redo();
+  await both("nothing to do again", ["Pack", "Book the train!"]);
+  // Another page of hers has nothing to take back.
+  await ann.browser.reload();
+  await ann.putCaret("two");
+  await undo();
+  await both("after a reload", ["Pack", "Book the train!"]);
+  noErrors();
+});
+
+void it("a marker, a split, a join, an insert and a line taken away go back in one order, to the letter, and forward again", { skip }, async (t) => {
+  const { ann, both, hers, undo, redo, noErrors } = await two(t, [line("one", "Pack bags"), line("two", "")]);
+  const states: string[][] = [["Pack bags", ""]];
+  const then = async (words: string[]) => {
+    states.push(words);
+    await both(`step ${String(states.length)}`, words);
+  };
+  await ann.putCaret("two");
+  await ann.typeEach("- ");
+  // The marker makes a bullet at once.
+  states.push(["Pack bags", "- "]);
+  await then(["Pack bags", ""]);
+  await ann.typeEach("milk");
+  await then(["Pack bags", "milk"]);
+  await ann.putCaret("one", 4);
+  await ann.press("Enter");
+  await then(["Pack", " bags", "milk"]);
+  await ann.typeEach("two");
+  await then(["Pack", "two bags", "milk"]);
+  for (let times = 0; times < 3; times++) await ann.press("Backspace");
+  await both("typed and taken out in one go", ["Pack", " bags", "milk"]);
+  states.pop();
+  await ann.press("Backspace");
+  await then(["Pack bags", "milk"]);
+  await ann.press("Enter");
+  await then(["Pack", " bags", "milk"]);
+  await ann.putCaret("two");
+  await ann.press("Enter");
+  await then(["Pack", " bags", "milk", ""]);
+  await ann.typeEach("eggs");
+  await then(["Pack", " bags", "milk", "eggs"]);
+  await hers.press("two");
+  await hers.choose("Delete");
+  await then(["Pack", " bags", "eggs"]);
+  // The typing that ended as it began is a step that changes nothing.
+  const empty = 5;
+  const back = states.toReversed();
+  for (const [n, words] of back.slice(1).entries()) {
+    if (states.length - 1 - n === empty) await undo();
+    await undo();
+    await both(`back ${String(n)}`, words);
+  }
+  for (const [n, words] of states.slice(1).entries()) {
+    await redo();
+    if (n + 1 === empty) await redo();
+    await both(`again ${String(n)}`, words);
+  }
+  noErrors();
+});
+
+void it("keys pressed at once, in lines whose text is not open yet, are taken back to the first word and done again", { skip }, async (t) => {
+  const { ann, both, undo, redo, noErrors } = await two(t, []);
+  await ann.press("Escape");
+  await until("the cursor is there", async () => /^(?!nowhere).*: \|$/.test(await ann.caret()));
+  const { release } = await hold(ann);
+  await ann.typeEach("Pack bags");
+  await ann.press("Enter");
+  await ann.typeEach("milk and eggs");
+  await ann.putCaret((await ann.lines())[1]?.ref ?? "", 5);
+  await ann.press("Enter");
+  await release();
+  const all = ["Pack bags", "milk ", "and eggs"];
+  await both("written", all);
+  await undo();
+  await both("the split", ["Pack bags", "milk and eggs"]);
+  await undo();
+  await undo();
+  await both("the second line", ["Pack bags"]);
+  await undo();
+  await until("the surface is empty", async () => (await saved(ann)).length === 0, async () => JSON.stringify([await saved(ann), await ann.words()]));
+  for (let times = 0; times < 4; times++) await redo();
+  await both("again", all);
+  noErrors();
+});
+
+void it("with another typing in the line: only her letters go, and none of his are lost", { skip }, async (t) => {
+  const { ann, bob, both, undo, redo, noErrors } = await two(t, [line("one", "Pack bags"), line("two", "")]);
+  await ann.putCaret("one", 4);
+  await ann.typeEach(" two big");
+  await bob.says("one", "Pack two big bags");
+  for (const [at, words] of [[0, "Now "], [12, "!"], [22, " and go"]] as const) {
+    await bob.putCaret("one", at);
+    await bob.typeEach(words);
+  }
+  await both("his before, between and after", ["Now Pack two! big bags and go", ""]);
+  await undo();
+  await both("hers gone", ["Now Pack! bags and go", ""]);
+  await redo();
+  await both("hers there", ["Now Pack two big! bags and go", ""]);
+
+  // A marker and a split, with his words in the line since: refused with the reason, and the next one goes on.
+  await ann.putCaret("two");
+  await ann.typeEach("- ");
+  await ann.typeEach("milk");
+  await bob.says("two", "milk");
+  await undo();
+  await undo();
+  await both("the marker is back", ["Now Pack two big! bags and go", "- "]);
+  await ann.putCaret("one", 8);
+  await ann.press("Enter");
+  await ann.typeEach("milk");
+  await bob.says("one", "Now Pack");
+  await bob.putCaret("one");
+  await bob.typeEach("?");
+  await both("split", ["Now Pack?", "milk two big! bags and go", "- "]);
+  await undo();
+  await both("her word goes", ["Now Pack?", " two big! bags and go", "- "]);
+  await undo();
+  await ann.shows("was changed since");
+  await both("nothing changes", ["Now Pack?", " two big! bags and go", "- "]);
+  await undo();
+  await both("the act before it", ["Now Pack?", " two big! bags and go", ""]);
+  noErrors();
+});
+
+void it("a drag into columns, a value, Keep and Change back are hers to take back; another's act and Exo's are not", { skip }, async (t) => {
+  const { ann, bob, both, hers, undo, redo, noErrors } = await two(t, [line("one", "Pack bags"), insert("two", { type: "input", text: true, value: { holds: "check", value: false } }, { "": "Book" }), line("three", "Lock the door")]);
+  await inNextRound(ann, { do: "text", ref: "three", old: "Lock the door", new: "Lock the gate" });
+  await both("Exo changed a line", ["Pack bags", "Book", "Lock the gate"]);
+  await undo();
+  const button = `[...document.querySelectorAll("button")].find((one) => one.ariaLabel === "Change back: Lock the gate")`;
+  await ann.browser.wait(button);
+  assert.equal((await saved(ann))[2], "Lock the gate", "never Exo's");
+  await ann.browser.evaluate(`${button}.click()`);
+  await both("changed back", ["Pack bags", "Book", "Lock the door"]);
+  await ann.tick("two");
+  await bob.values({ two: true });
+  await hers.press("one");
+  await hers.choose(KEEP);
+  await until("kept", async () => (await ann.exo.read()).blocks[0]?.keep !== null);
+  await hers.drag("three", { rightOf: "one" });
+  await handleOn(bob.browser).beside("one", "three");
+  await bob.putCaret("two");
+  await bob.typeEach(" it");
+  await undo();
+  await handleOn(bob.browser).full("one");
+  await undo();
+  await until("not kept", async () => (await ann.exo.read()).blocks[0]?.keep === null);
+  await undo();
+  await bob.values({ two: false });
+  await undo();
+  await both("Exo's words again, and his", ["Pack bags", "Book it", "Lock the gate"]);
+  await undo();
+  for (let times = 0; times < 4; times++) await redo();
+  await handleOn(bob.browser).beside("one", "three");
+  await bob.values({ two: true });
+  assert.notEqual((await ann.exo.read()).blocks.find(({ ref }) => ref === "one")?.keep, null);
+  noErrors();
+});
+
+void it("what another moved or removed since stays, the reason shows, and the next Ctrl+Z takes the act before it", { skip }, async (t) => {
+  const { ann, bob, both, hers, undo, noErrors } = await two(t, [line("one", "Pack"), line("two", "Book"), line("three", "Lock"), line("four", "Go")]);
+  const his = handleOn(bob.browser);
+  await ann.putCaret("one");
+  await ann.typeEach(" bags");
+  await ann.putCaret("four");
+  await ann.typeEach(" home");
+  await hers.drag("two", { below: "three" });
+  await both("dragged", ["Pack bags", "Lock", "Book", "Go home"]);
+  await his.drag("two", { above: "one" });
+  await his.press("four");
+  await his.choose("Delete");
+  const now = ["Book", "Pack bags", "Lock"];
+  await both("he moved it and removed another", now);
+  await undo();
+  await ann.shows("was moved by someone else since");
+  await both("nothing changes", now);
+  await undo();
+  await ann.shows("This block was removed.");
+  await both("nor now", now);
+  await undo();
+  await both("the act before", ["Book", "Pack", "Lock"]);
+  noErrors();
+});
+
+void it("a pause of four seconds ends a step, and a comment and any field beside the lines keep the browser's own undo", { skip }, async (t) => {
+  const { ann, both, undo, noErrors } = await two(t, [line("one", "Pack")]);
+  const clock = await pageClock(ann.browser);
+  await ann.putCaret("one");
+  await ann.typeEach(" two");
+  await clock.pass(3000);
+  await ann.typeEach(" big");
+  await clock.pass(4100);
+  await ann.typeEach(" bags");
+  await both("typed", ["Pack two big bags"]);
+  const isAsked = `(() => { window.left = []; document.addEventListener("keydown", (event) => { window.left.push(event.defaultPrevented); }); const field = document.body.appendChild(document.createElement("textarea")); field.focus(); })()`;
+  await ann.browser.evaluate(isAsked);
+  await undo();
+  assert.deepEqual(await ann.browser.evaluate("window.left.filter((one, n) => n >= 0)"), [false], "left to the browser");
+  await both("nothing of the surface goes", ["Pack two big bags"]);
+  await ann.browser.evaluate(`document.querySelector('[aria-label="Comment on Pack two big bags"]').click()`);
+  const box = "document.querySelector('.thread textarea')";
+  await ann.browser.wait(`${box} !== null && document.activeElement === ${box}`);
+  await ann.type("Which?");
+  await undo();
+  await ann.browser.wait(`${box}.value === ""`);
+  await both("nor from a comment", ["Pack two big bags"]);
+  await ann.putCaret("one");
+  await undo();
+  await both("after the pause", ["Pack two big"]);
+  await undo();
+  await both("before it", ["Pack"]);
+  noErrors();
+});

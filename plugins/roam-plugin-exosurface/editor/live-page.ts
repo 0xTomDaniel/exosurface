@@ -19,6 +19,7 @@ import type { SurfaceBlock } from "./surface-page.ts";
 import { editOf, fieldAt, lineAt, type SharedText, typeIn, type Typing, writeField } from "./typed.ts";
 import { followControls, type NotRead, type ValueEdit, valueEdits } from "./values.ts";
 import { openSlashList } from "./slash-list.ts";
+import { type Did, type NamedText, type Sent, Undoing } from "./undoing.ts";
 import { type Act, type Edit, picksFor, type Selection, write } from "./writing.ts";
 
 /** A block whose texts are to be open, all of them. */
@@ -35,10 +36,6 @@ interface Early {
   readonly line: EarlyLine;
   opens: boolean;
   saved?: number;
-}
-/** An open text; `mark` is Pi Roam's mark of a letter in it. */
-interface OpenText extends SharedText {
-  readonly mark: (at: number) => TextAnchor;
 }
 export interface LivePageOptions {
   readonly box: HTMLElement;
@@ -64,7 +61,7 @@ export interface LivePageOptions {
    * once: it cannot be sent now.
    */
   readonly act: (id: string, edits: readonly SentEdit[], seen: number) => Promise<number | null | undefined> | undefined;
-  /** What the person wrote is no time, or no number: their line shows its value again. */
+  /** What the person wrote is no time, or no number, and their line shows its value again; or what they did cannot be done. */
   readonly notRead: (what: NotRead) => void;
   /** Keeps on the device all that was typed in a line since the act `until` made or changed it, until its text has the act; without one, until its text is open. */
   readonly typedEarly: (ref: Ref, until: string | undefined, steps: readonly Step[]) => void;
@@ -83,11 +80,6 @@ export interface CursorPlace {
   readonly slot: string;
   readonly at: number;
 }
-/** An act that is on its way. `saved`: the revision that has it, null when it is refused, undefined when this page will not hear. */
-interface Acted {
-  readonly id: string;
-  readonly saved: Promise<number | null | undefined>;
-}
 /** What `clear` took away. */
 export interface Cleared {
   /** Whether it is saved; the person was told why not. */
@@ -103,11 +95,13 @@ export interface LivePage {
   /** Whether this person may type on this page. */
   allow(typing: boolean): void;
   /** One of the wanted texts is open. The caller says when it `changed`, and that it is `closed` while its words can be read. */
-  opened(ref: Ref, slot: string, text: OpenText): { changed(): void; closed(): void };
+  opened(ref: Ref, slot: string, text: NamedText): { changed(): void; closed(): void };
   /** One of them cannot be opened. */
   refused(ref: Ref, slot: string): void;
   /** Removes all that is not kept, as one act of the person's. Null: there is nothing to remove, or nothing can be sent now. */
   clear(): Cleared | null;
+  /** An act of the person's that went out beside the page's own, on these blocks: one more they can take back. */
+  acted(act: Did): void;
   /** The page has the surface under a new id: what it did under the last is that one's, and comes back as saved. */
   renewed(): void;
   /** Where the person's cursor is; undefined when it is in no text of the document. */
@@ -119,6 +113,8 @@ export interface LivePage {
   close(): void;
 }
 
+/** The words behind an undone act come right after its answer, if they come. */
+const COMES_MS = 3000;
 const PLAIN: BlockBody = { type: "text", text: true, value: { as: "plain" } };
 /** Between a question that failed and the next, twice as long each time. */
 const FIRST_WAIT_MS = 500;
@@ -144,7 +140,7 @@ export const isInEdgeRow = (line: HTMLElement, range: Range, edge: "first" | "la
 
 export function openLivePage({ box, pressed, diagram, wanted, changed, ask, behind, act, notRead, typedEarly, movedIn, neverIn, newRef, above, comments, marks }: LivePageOptions): LivePage {
   const copy = new SurfaceCopy();
-  const texts = new Map<string, OpenText>();
+  const texts = new Map<string, NamedText>();
   const typings = new Map<string, Typing>();
   const fields = new Map<Ref, HTMLTextAreaElement>();
   const near = new Set<Ref>();
@@ -175,6 +171,25 @@ export function openLivePage({ box, pressed, diagram, wanted, changed, ask, behi
   const closed = () => life.signal.aborted;
   let told = "";
   let back: (CursorPlace & { readonly until: number }) | undefined;
+  /** Its texts are to be open wherever it is: an undo changes them. */
+  let undoes: Ref | undefined;
+  /** What the person does now, for the undo of it. */
+  let doing: (Pick<Change, "moved" | "cleared"> & { readonly refs: readonly Ref[] }) | undefined;
+  /** Each looks whether what it waits for is there. */
+  const waits = new Set<() => void>();
+  const look = () => { for (const one of [...waits]) one(); };
+  /** Ends once it `holds`, or after `ms`, or with the page. Whether it holds. */
+  const until = (holds: () => boolean, ms?: number) => new Promise<boolean>((done) => {
+    const end = () => {
+      waits.delete(one);
+      clearTimeout(timer);
+      done(holds());
+    };
+    const one = () => { if (closed() || holds()) end(); };
+    const timer = ms === undefined ? undefined : setTimeout(end, ms);
+    waits.add(one);
+    one();
+  });
 
   const words = (ref: Ref, slot: string) => typings.get(keyOf(ref, slot))?.words() ?? (slot === "" ? early.get(ref)?.line.now() : undefined) ?? texts.get(keyOf(ref, slot))?.now() ?? copy.words(ref, slot);
   // Not `words`: while a word is composed that gives what stands in the line, before its text has it.
@@ -190,7 +205,10 @@ export function openLivePage({ box, pressed, diagram, wanted, changed, ask, behi
   /** Does what the person did to these blocks, and tells it as a change of theirs. */
   const byPerson = <T>(refs: readonly Ref[], does: () => T, how: Pick<Change, "typing" | "moved" | "cleared"> = {}): T => {
     const [before, order] = [new Map(refs.map((ref) => [ref, lines.said(ref)])), lines.order()];
+    const outer = doing;
+    doing = { refs, moved: how.moved, cleared: how.cleared };
     const result = does();
+    doing = outer;
     changed({ refs, before: { said: (ref) => before.get(ref) ?? null, order: () => order }, after: lines, ...how });
     return result;
   };
@@ -233,7 +251,7 @@ export function openLivePage({ box, pressed, diagram, wanted, changed, ask, behi
     else drawField(ref);
     const own: SharedText = {
       now: () => text.now(),
-      edit: (from, to, typed) => { byPerson([ref], () => { text.edit(from, to, typed); }, { typing: true }); },
+      edit: (from, to, typed) => { byPerson([ref], () => { undoing.typed({ ref, slot }, from, to, typed, () => { text.edit(from, to, typed); }); }, { typing: true }); },
     };
     typings.set(key, typeIn(place, own, () => { redraw(ref, slot); }, copy.block(ref)?.value["long"] === true));
   };
@@ -302,7 +320,7 @@ export function openLivePage({ box, pressed, diagram, wanted, changed, ask, behi
     const now = copy.blocks.flatMap(({ ref }): Wanted[] => {
       const slots = copy.block(ref)?.slots ?? [];
       // Words typed before its text was open go in, wherever the line is now.
-      return slots.length > 0 && (early.get(ref)?.line.typed === true || (drawing.frames.has(ref) && (near.has(ref) || ref === inIt))) ? [{ ref, slots, again: again.get(ref) ?? 0 }] : [];
+      return slots.length > 0 && (early.get(ref)?.line.typed === true || (drawing.frames.has(ref) && (near.has(ref) || ref === inIt || ref === undoes))) ? [{ ref, slots, again: again.get(ref) ?? 0 }] : [];
     });
     const say = JSON.stringify(now);
     if (say === told || closed()) return;
@@ -373,7 +391,7 @@ export function openLivePage({ box, pressed, diagram, wanted, changed, ask, behi
     return lines;
   };
   /** Shows the edits of one act at once and sends them; undefined: they cannot be sent now. `made`: the line that they insert. */
-  const did = (edits: readonly (Edit | ValueEdit)[], made?: EarlyLine): Acted | undefined => {
+  const did = (edits: readonly (Edit | ValueEdit)[], made?: EarlyLine): Sent | undefined => {
     const sent: SentEdit[] = [];
     for (const edit of edits) {
       const text = edit.do === "split" ? texts.get(keyOf(edit.ref, "")) : undefined;
@@ -384,6 +402,9 @@ export function openLivePage({ box, pressed, diagram, wanted, changed, ask, behi
     const id = newRef();
     const answer = act(id, sent, copy.revision);
     if (answer === undefined) return undefined;
+    // The undo of an act is no act more to take back.
+    if (edits[0]?.do !== "undo")
+      undoing.did({ id, saved: answer, moved: doing?.moved, cleared: doing?.cleared, refs: withHeld([...(doing?.refs ?? []), ...refsOf(edits)]), made: edits.flatMap((edit) => (edit.do === "insert" ? [edit.block.ref] : edit.do === "split" ? [edit.made] : [])) });
     const lines = linesAfter(id, edits, made);
     const done = ahead.add(edits);
     for (const [ref, one] of lines) {
@@ -415,6 +436,68 @@ export function openLivePage({ box, pressed, diagram, wanted, changed, ask, behi
     });
     return { id, saved: answer };
   };
+  /** These blocks and all that stands in them. */
+  const withHeld = (refs: readonly Ref[]): readonly Ref[] => {
+    const all = new Set(refs);
+    for (const { ref, parent } of shown) if (parent !== null && all.has(parent)) all.add(ref);
+    return [...all];
+  };
+  const stands = (ref: Ref) => shown.some((block) => block.ref === ref);
+  const undoing = new Undoing({
+    text: ({ ref, slot }) => (slot === "" ? early.get(ref)?.line : undefined) ?? texts.get(keyOf(ref, slot)),
+    open: async ({ ref, slot }) => {
+      const isGone = () => !stands(ref) || shut.has(ref);
+      undoes = ref;
+      tellWanted();
+      await until(() => isGone() || texts.has(keyOf(ref, slot)));
+      undoes = undefined;
+      return !closed() && !isGone();
+    },
+    comes: async ({ ref, slot }, holds) => {
+      if (!stands(ref)) return false;
+      undoes = ref;
+      tellWanted();
+      const text = () => (slot === "" && early.has(ref) ? undefined : texts.get(keyOf(ref, slot)));
+      const isThere = await until(() => holds(text()?.now() ?? "") && text() !== undefined, COMES_MS);
+      undoes = undefined;
+      return isThere;
+    },
+    retype: ({ ref, slot }, change) => {
+      const at = byPerson([ref], change);
+      redraw(ref, slot);
+      allow();
+      if (at === undefined || isAway()) return;
+      if (slot === "") putCaret(ref, at);
+      else {
+        fields.get(ref)?.focus();
+        fields.get(ref)?.setSelectionRange(at, at);
+      }
+    },
+    takeBack: ({ id, refs, moved, cleared }) => {
+      const [before, order] = [new Map(refs.map((ref) => [ref, lines.said(ref)])), lines.order()];
+      const sent = did([{ do: "undo", operation: id }]);
+      return sent && {
+        id: sent.id,
+        saved: sent.saved.then(async (revision) => {
+          if (typeof revision !== "number") return revision;
+          await until(() => copy.revision >= revision);
+          if (closed()) return undefined;
+          changed({ refs, before: { said: (ref) => before.get(ref) ?? null, order: () => order }, after: lines, moved, cleared });
+          const first = refs.find(takesCursor);
+          if (first !== undefined && !isAway()) {
+            typeEarly(first);
+            putCaret(first, Infinity);
+          }
+          return revision;
+        }),
+      };
+    },
+    gone: () => { notRead("gone"); },
+  });
+  /** Something of the surface itself: the comments stand among its lines and are not. */
+  const isInLines = (one: EventTarget | null) => one instanceof Element && box.contains(one) && one.closest(".thread") === null;
+  /** The person writes elsewhere, as in a comment or the title. */
+  const isAway = () => !isInLines(document.activeElement) && isField(document.activeElement);
   /** Gives a block the value the person set, one act; what cannot be done shows the block's value again. */
   const set = (ref: Ref, said: boolean | string | number) => {
     const block = shown.find((one) => one.ref === ref);
@@ -462,7 +545,7 @@ export function openLivePage({ box, pressed, diagram, wanted, changed, ask, behi
     }
     const done = write({ blocks, words }, selection, what, newRef);
     if (done === null) return false;
-    const isDone = byPerson(refsOf(done.edits), () => {
+    const isDone = byPerson(refsOf(done.edits), () => undoing.together(() => {
       // The draft is in no document.
       const edits = done.edits.filter((edit) => edit.do !== "remove" || edit.ref !== draft);
       const [first] = edits;
@@ -475,13 +558,13 @@ export function openLivePage({ box, pressed, diagram, wanted, changed, ask, behi
         const before = siblings[siblings.indexOf(block) + 1]?.ref ?? null;
         const all = line.now();
         if (!did(inGroup(block, [{ do: "insert", block: { ...secondPart(block), ref: first.made }, words: { "": all.slice(first.at) }, parent: block.parent, before }]))) return false;
-        line.edit(first.at, all.length, "");
+        undoing.typed({ ref: first.ref, slot: "" }, first.at, all.length, "", () => { line.edit(first.at, all.length, ""); });
         redraw(first.ref, "");
       } else if (first?.do === "text" && early.has(first.ref)) {
         // The document has not got all its words yet: this line is typed here, and only the others are the act.
         if (edits.length > 1 && !did(edits.slice(1))) return false;
         const { from, to, words: put } = editOf(first.old, first.new);
-        early.get(first.ref)?.line.edit(from, to, put);
+        undoing.typed({ ref: first.ref, slot: "" }, from, to, put, () => { early.get(first.ref)?.line.edit(from, to, put); });
         redraw(first.ref, "");
       } else if (edits.length > 0) {
         const last = draft;
@@ -497,7 +580,7 @@ export function openLivePage({ box, pressed, diagram, wanted, changed, ask, behi
       }
       show();
       return true;
-    });
+    }));
     if (!isDone) return false;
     if (done.caret.part === "words") putCaret(done.caret.ref, done.caret.at);
     else drawing.frames.get(done.caret.ref)?.p?.when.focus();
@@ -541,19 +624,47 @@ export function openLivePage({ box, pressed, diagram, wanted, changed, ask, behi
     const at = startIn(line, selected.getRangeAt(0));
     if (event.key === "Enter") {
       event.preventDefault();
-      if (!selected.isCollapsed) {
-        // As typing: what it takes out is saved before the line is made.
-        line.dispatchEvent(new InputEvent("beforeinput"));
-        lineAt(line).put("");
-        line.dispatchEvent(new InputEvent("input", { bubbles: true }));
-      }
-      if (ref !== draft) press({ do: "enter" }, { ref, at, to: at });
+      undoing.together(() => {
+        if (!selected.isCollapsed) {
+          // As typing: what it takes out is saved before the line is made.
+          line.dispatchEvent(new InputEvent("beforeinput"));
+          lineAt(line).put("");
+          line.dispatchEvent(new InputEvent("input", { bubbles: true }));
+        }
+        if (ref !== draft) press({ do: "enter" }, { ref, at, to: at });
+      });
     } else if (at === 0 && selected.isCollapsed) {
       event.preventDefault();
       press({ do: "backspace" }, { ref, at: 0, to: 0 });
     }
   }, { signal: life.signal });
   const slash = openSlashList(box);
+  const goBack = (event: Event, again: boolean) => {
+    event.preventDefault();
+    if (!mayType) return;
+    for (const typing of typings.values()) typing.hear();
+    slash.close();
+    if (again) undoing.redo();
+    else undoing.undo();
+  };
+  /** A time or a number that the person is writing in is theirs until they are done with it: the browser takes back what they wrote. */
+  const isWritingValue = (one: EventTarget | null) => one instanceof HTMLInputElement && (one as HTMLInputElement & { dirty?: boolean }).dirty === true;
+  document.addEventListener("keydown", (event) => {
+    const { target } = event;
+    if (!(event.ctrlKey || event.metaKey) || event.altKey || event.key.toLowerCase() !== "z" || event.isComposing || event.defaultPrevented) return;
+    if (!(target instanceof Element) || isWritingValue(target)) return;
+    // Any other field, as the title or a comment, keeps the browser's own undo; and so does a page that shows another surface.
+    const isOurs = isInLines(target) || (!isField(target) && box.checkVisibility() && (target === document.body || box.parentElement?.contains(target) === true));
+    if (isOurs) goBack(event, event.shiftKey);
+  }, { signal: life.signal });
+  // From the browser's menu, and the keys that are only some systems'.
+  box.addEventListener("beforeinput", (event) => {
+    if (!event.inputType.startsWith("history") || event.target instanceof HTMLInputElement || !isInLines(event.target)) return;
+    event.stopPropagation();
+    // The browser keeps one order for the whole page: from the title or a comment it would come to a line here.
+    if (isInLines(document.activeElement)) goBack(event, event.inputType === "historyRedo");
+    else event.preventDefault();
+  }, { capture: true, signal: life.signal });
   box.addEventListener("input", (event) => {
     const on = lineOf(event);
     if (!on) return;
@@ -667,6 +778,7 @@ export function openLivePage({ box, pressed, diagram, wanted, changed, ask, behi
       if (unseen) frame.p.t.tabIndex = -1;
       else frame.p.t.removeAttribute("tabindex");
     }
+    queueMicrotask(look);
     for (const ref of near) if (!drawing.frames.has(ref)) near.delete(ref);
     draws(() => { for (const ref of fields.keys()) drawField(ref); });
     for (const key of texts.keys()) {
@@ -741,12 +853,19 @@ export function openLivePage({ box, pressed, diagram, wanted, changed, ask, behi
         movedIn(ref, () => { one.line.goesOnIn(text); });
         redraw(ref, slot);
       }
+      undoing.heard({ ref, slot }, "opened");
       join(ref, slot);
       if (slot !== "" && slot !== "value") redraw(ref, slot);
       allow();
+      look();
       return {
-        changed: () => { redraw(ref, slot); },
+        changed: () => {
+          undoing.heard({ ref, slot }, "changed");
+          redraw(ref, slot);
+          look();
+        },
         closed: () => {
+          undoing.heard({ ref, slot }, "closes");
           copy.close(ref); // While its last words can still be read.
           // A line that waits for an act is typed in all the same.
           if (slot !== "" || !early.has(ref)) part(key);
@@ -768,7 +887,6 @@ export function openLivePage({ box, pressed, diagram, wanted, changed, ask, behi
     clear() {
       const { refs, edits } = allButKept(shown);
       if (!mayType || edits.length === 0) return null;
-      const said = new Map(refs.map((ref) => [ref, lines.said(ref)]));
       const done = byPerson(refs, () => {
         const sent = did(edits);
         show();
@@ -777,14 +895,16 @@ export function openLivePage({ box, pressed, diagram, wanted, changed, ask, behi
       return done === undefined ? null : {
         saved: done.saved.then((revision) => typeof revision === "number"),
         back: async () => {
-          if (typeof (await did([{ do: "undo", operation: done.id }])?.saved) !== "number") return false;
-          // The page may not hold them yet: they are what they were.
-          changed({ refs, before: { said: () => null, order: lines.order }, after: { said: (ref) => said.get(ref) ?? null }, cleared: true });
+          if (!(await undoing.takeBack({ ...done, refs, cleared: true }))) return false;
           return true;
         },
       };
     },
+    acted(act) {
+      undoing.did({ ...act, refs: withHeld(act.refs) });
+    },
     renewed() {
+      undoing.forget();
       shut.clear();
       ahead.clear();
       for (const ref of early.keys()) part(keyOf(ref, ""));
@@ -813,6 +933,7 @@ export function openLivePage({ box, pressed, diagram, wanted, changed, ask, behi
     },
     close() {
       life.abort();
+      look();
       slash.close();
       clearTimeout(nextQuestion);
       sight.disconnect();
