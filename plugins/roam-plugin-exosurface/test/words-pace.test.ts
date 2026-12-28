@@ -48,7 +48,7 @@ beforeEach(async () => {
     };
   }
   ${script} document.body.className = "exo-editor"; window.box = document.body.appendChild(Object.assign(document.createElement("div"), { className: "sheet" }));
-  window.page = live.openLivePage({ box, marks: new live.ExoMarks(async () => undefined), comments: new live.CommentPlaces(), diagram() {}, pressed() {}, wanted() {}, changed() {}, behind() {}, act() {}, notRead() {}, typedEarly() {}, movedIn(ref, use) { use(); }, newRef: () => crypto.randomUUID(), ask: async () => now, me: () => "p" });`);
+  window.page = live.openLivePage({ box, marks: new live.ExoMarks(async () => undefined), comments: window.places = new live.CommentPlaces(), diagram() {}, pressed() {}, wanted() {}, changed() {}, behind() {}, act() {}, notRead() {}, typedEarly() {}, movedIn(ref, use) { use(); }, newRef: () => crypto.randomUUID(), ask: async () => now, me: () => "p" });`);
   await told({ first: "Saturday" });
 });
 /** The document has these lines now, the last change of each by Exo but for those of `person`. */
@@ -134,3 +134,18 @@ void it("a line that is still coming is shown whole when the person comes to pre
     await browser.call("Emulation.setEmulatedMedia", { features: [] });
   }
 });
+
+for (const [when, comes] of [["were held back until the page knew whose they are", "in its open text"], ["came before its text was open", "with its text"]] as const)
+  void it(`the comments on a line are told of its words also when they ${when}`, { skip }, async () => {
+    // As the comments do, whose buttons are named by the words of their line.
+    await browser.evaluate(`{
+      places.subscribe(() => { window.names = Object.fromEntries(places.blocks().map(({ ref, line }) => [ref, line.textContent])); });
+      window.words = "";
+      window.text = { now: () => words, edit() {}, mark: () => ({ lineage: "l", start: ["b", 0], end: ["b", 0] }), rangeOf: () => ({ kind: "lost" }) };
+    }`);
+    await told({ first, cake: "" }, ["cake"]);
+    if (comes === "in its open text") await browser.evaluate(`{ const { changed } = page.opened("cake", "", text); window.words = "Then cake"; changed(); }`);
+    else await browser.evaluate(`{ window.words = "Then cake"; page.opened("cake", "", text); }`);
+    await browser.wait(`document.querySelector('.b[data-id="cake"] .txt').textContent === "Then cake"`);
+    assert.equal(await browser.evaluate("names.cake"), "Then cake");
+  });
