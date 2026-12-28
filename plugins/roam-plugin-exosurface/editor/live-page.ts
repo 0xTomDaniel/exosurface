@@ -3,6 +3,7 @@
 import type { TextAnchor } from "@earendil-works/pi-roam/v1";
 import { Ahead, EarlyLine, secondPart, type Step } from "./ahead.ts";
 import type { BlockBody, Ref } from "./blocks.ts";
+import { changedSince } from "../../roam-page-code/built/live-moves.js";
 import type { CommentPlaces } from "./comment-places.ts";
 import type { ExoMarks } from "./exo-marks-drawing.ts";
 import type { Change, Lines } from "./finished-changes.ts";
@@ -488,8 +489,10 @@ export function openLivePage({ box, pressed, diagram, wanted, changed, ask, me, 
     takeBack: ({ id, refs, moved, cleared }) => {
       const [before, order] = [new Map(refs.map((ref) => [ref, lines.said(ref)])), lines.order()];
       const sent = did([{ do: "undo", operation: id }]);
+      const start = performance.now();
       return sent && {
         id: sent.id,
+        inTime: sent.saved.then(() => performance.now() - start <= ASKED_MS),
         saved: sent.saved.then(async (revision) => {
           if (typeof revision !== "number") return revision;
           const isHeld = await until(() => copy.revision >= revision, COMES_MS);
@@ -511,8 +514,7 @@ export function openLivePage({ box, pressed, diagram, wanted, changed, ask, me, 
       return async (refs) => {
         const news = await Promise.race([ask(since), new Promise<undefined>((done) => { setTimeout(done, ASKED_MS); })]);
         const person = me();
-        return !news || news.blocks.some(({ ref, at, changedBy, changedBefore }) => refs.includes(ref) &&
-          [{ at, by: changedBy }, ...(changedBefore ? [changedBefore] : [])].some((one) => one.at > since && !(one.by.kind === "person" && one.by.person === person)));
+        return !news || person === undefined || news.blocks.some((block) => refs.includes(block.ref) && changedSince(block, since, { kind: "person", person, name: "" }));
       };
     },
     gone: () => { notRead("gone"); },

@@ -338,13 +338,17 @@ for (const [what, [act, back]] of Object.entries(AWAY))
 const REST = LONG.slice(1);
 /** She types x at letter `at` of "Pack bags" and splits it at `split`; `all`: the words before the split. */
 const SPLITS = [
-  { what: "the first line, out of sight", at: 4, split: 5, all: "Packx bags" },
-  { what: "the second line, open on her page", at: 5, split: 5, all: "Pack xbags" },
+  { what: "the first line, out of sight", at: 4, split: 5, all: "Packx bags", isLate: false },
+  { what: "the second line, open on her page", at: 5, split: 5, all: "Pack xbags", isLate: false },
+  { what: "the second line while the undo waits to be sent", at: 5, split: 5, all: "Pack xbags", isLate: true },
 ] as const;
-for (const { what, at, split, all } of SPLITS)
+/** The undo of an act stays on its way, and all the page sends after it, until `letGo`; what goes before it goes out. */
+const holdUndo = ({ browser }: Awaited<ReturnType<typeof two>>["ann"]) =>
+  browser.evaluate(`(() => { const { send } = WebSocket.prototype; const late = []; WebSocket.prototype.send = function (data) { const says = typeof data === "string" ? data : new TextDecoder().decode(data); if (late.length > 0 || (says.includes('"operation"') && says.includes('"undo"'))) late.push([this, data]); else send.call(this, data); }; window.kept = () => late.length; window.letGo = () => { WebSocket.prototype.send = send; for (const [one, data] of late) send.call(one, data); }; })()`);
+for (const { what, at, split, all, isLate } of SPLITS)
   void it(`a split taken back keeps the same letter that another put in place of hers in ${what}`, { skip }, async (t) => {
     const page = await two(t, [line("one", "Pack bags"), ...REST]);
-    const { ann, bob, undo, noErrors } = page;
+    const { ann, bob, undo, redo, noErrors } = page;
     const isFirst = split > at;
     const first = all.slice(0, split);
     const says = (one: string) => until(one, async () => (await wordsIn(page, "one")) === one, () => wordsIn(page, "one", "two"));
@@ -361,13 +365,22 @@ for (const { what, at, split, all } of SPLITS)
     const his = isFirst ? "one" : made;
     const without = isFirst ? "Pack" : "bags";
     await bob.says(his, isFirst ? first : "xbags");
+    if (isLate) {
+      await holdUndo(ann);
+      await undo();
+      await ann.browser.wait("window.kept() > 0");
+    }
+    const start = Date.now();
     await bob.putCaret(his, isFirst ? 5 : 1);
     await bob.press("Backspace");
     await until("hers is out", async () => (await wordsIn(page, his)) === without);
     await bob.typeEach("x");
     await until("his is in", async () => (await wordsIn(page, his)) === (isFirst ? first : "xbags"));
     await ann.says(his, isFirst ? first : "xbags");
-    await undo();
+    if (isLate) {
+      await new Promise((done) => setTimeout(done, start + 1300 - Date.now()));
+      await letGo(ann.browser);
+    } else await undo();
     await says(all);
     await undo();
     // The one before it is hers alone, and shows that the last is done.
@@ -375,6 +388,10 @@ for (const { what, at, split, all } of SPLITS)
     await until("her own goes", async () => (await wordsIn(page, "two")) === "Book", () => wordsIn(page, "one", "two"));
     await says(all);
     for (const one of [ann, bob]) await one.says("one", all);
+    // Her x is not put in beside his.
+    await redo();
+    await redo();
+    await until("split again", async () => (await wordsIn(page, "one", "two")) === `${first}, Book!`, () => wordsIn(page, "one", "two"));
     noErrors();
   });
 

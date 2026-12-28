@@ -44,7 +44,7 @@ export interface UndoingHost {
   /** Changes the words of a text by `change`, as one change of the person's; it gives the place for the cursor. */
   readonly retype: (place: TextPlace, change: () => number | undefined) => void;
   /** Takes back the act `did`, once every act before it is decided. Undefined: nothing can be sent now. It ends when the page holds what came of it. */
-  readonly takeBack: (did: Did) => Sent | undefined;
+  readonly takeBack: (did: Did) => (Sent & { /** The server decided it soon: what others did before that is not much. */ readonly inTime: Promise<boolean> }) | undefined;
   /** From what the page holds now on: whether anyone but the person changed one of the blocks since, or it cannot be told. */
   readonly othersSince: () => (refs: readonly Ref[]) => Promise<boolean>;
   /** The line of the words to change is gone: the person is told. */
@@ -262,11 +262,17 @@ export class Undoing {
         turned.push(part);
         continue;
       }
+      // Typing with none of its letters there any more is over: done again it would put them in twice.
+      if (end === "nothing") {
+        step.parts = step.parts.filter((one) => one !== part);
+        continue;
+      }
       // All of a step or none of it.
       for (const one of turned.reverse()) await (isTyped(one) ? this.#turnTyped(one, !isUndo) : this.#turnAct(one));
       if (end === "later") (isUndo ? this.#undo : this.#redo).push(step);
       return;
     }
+    if (step.parts.length === 0) return;
     if (!isUndo) this.#undo.splice(place, 0, step);
     // A new act meanwhile ended what could be done again.
     else if (this.#redo === redo) redo.push(step);
@@ -283,7 +289,8 @@ export class Undoing {
     if (sent === undefined) return "later";
     if (typeof (await sent.saved) !== "number") return "refused";
     Object.assign(part, { id: sent.id, before, others: since });
-    if (!isHers) return "done";
+    // A line that went with it is in no answer: what another did there while the act waited is not known.
+    if (!isHers || !(await sent.inTime)) return "done";
     const anew: (typeof back[number] & { readonly there: readonly Letter[] })[] = [];
     for (const one of back) {
       const words = wordsOf(one.letters);
@@ -297,7 +304,7 @@ export class Undoing {
     }
     return "done";
   }
-  async #turnTyped({ place, was, is }: TypedPart, isUndo: boolean): Promise<"done" | "refused" | "later"> {
+  async #turnTyped({ place, was, is }: TypedPart, isUndo: boolean): Promise<"done" | "nothing" | "refused" | "later"> {
     const [from, to] = isUndo ? [is, was] : [was, is];
     if (!this.#mayChange(place, from, to)) {
       const end = await this.#host.open(place);
@@ -307,8 +314,11 @@ export class Undoing {
         return "refused";
       }
     }
-    this.#host.retype(place, () => this.#change(place, from, to));
-    return "done";
+    let at: number | undefined;
+    this.#host.retype(place, () => (at = this.#change(place, from, to)));
+    // What was typed and taken out again at once is a step all the same.
+    const isEmpty = from.length === to.length && from.every((letter, n) => letter === to[n]);
+    return at === undefined && !isEmpty ? "nothing" : "done";
   }
   /** A line whose text is not open yet knows only the letters typed in it itself: for any other its text must say where it is. */
   #mayChange(place: TextPlace, from: readonly Letter[], to: readonly Letter[]): boolean {
