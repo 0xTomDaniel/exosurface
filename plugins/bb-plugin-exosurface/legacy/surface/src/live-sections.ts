@@ -383,7 +383,7 @@ const VersionRow = z.object({revision: count, messages: z.tuple([
   z.object({updateDataModel: z.object({value: z.record(z.string(), z.record(z.string(), z.unknown()))})}),
 ])});
 /** The blocks of a stored version, in reading order with their words; null when it is not whole. */
-function savedIn(row: unknown): Saved | null {
+export function savedIn(row: unknown): Saved | null {
   if (!VersionRow.safeParse(row).success) return null;
   // As stored, not as parsed: the parser leaves out names it takes for an object's own, and a ref may be one.
   const {revision, messages: [, {updateComponents: {components}}, {updateDataModel: {value: data}}]} = row as {revision: number; messages: [unknown, {updateComponents: Pick<SurfacePage, 'components'>}, {updateDataModel: {value: SurfacePage['data']}}]};

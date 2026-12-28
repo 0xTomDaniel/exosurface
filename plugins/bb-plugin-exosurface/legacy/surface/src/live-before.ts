@@ -65,8 +65,9 @@ export function wentBack(later: readonly OperationRow[]): WentBack[] {
     if (undid !== undefined) return [{act, how: 'undone', over: undid.acts, refs: undid.refs}];
     // An undo of one that is among them too left all as it was before both.
     if (undoes !== null) return later.some(one => one.revision === undoes && one.author.kind === 'person') ? [] : [{act, how: 'undone', over: [undoes], refs: changed.map(({ref}) => ref)}];
-    // A put back brings a block with all it held, which comes after it.
-    const root = changed.find(({place, how}) => place === 'made' && how === 'removed');
+    // A put back brings a block with all it held, which comes after it, and changes no other. A version brought back may change more: that is a change like any other.
+    const isBackAlone = changed.every(({place, slots, fields, turned}) => place === 'made' || (place === null && slots.length + fields.length === 0 && !turned));
+    const root = isBackAlone ? changed.find(({place, how}) => place === 'made' && how === 'removed') : undefined;
     if (root !== undefined) return [{act, how: 'put back', ref: root.ref}];
     const gone = new Set(changed.flatMap(({ref, place, how}) => place === 'removed' && how === 'removed' ? [ref] : []));
     const added = changed.flatMap(({ref, was}) => gone.has(ref) && was !== null && !gone.has(was.parent ?? '') && was.author.kind === 'exo' && was.changedBy.kind === 'exo' && was.changedBefore === null ? [{ref, at: was.at}] : []);
@@ -93,10 +94,11 @@ export function removedBlocks(rows: readonly RemovedRow[], acts: readonly Operat
     if (row.root === row.ref) roots.push(row);
     else inside.set(row.root, [...inside.get(row.root) ?? [], row]);
   }
-  // An operation has its blocks in reading order, the rows are in none.
-  const orders = new Map(acts.map(({revision, changed}) => [revision, changed.map(({ref}) => ref)]));
-  return roots.sort((one, two) => two.revision - one.revision).map(({ref, revision, was: {words, parent, before, ...block}, by, time, cause}) => {
-    const order = orders.get(revision) ?? [], held = (inside.get(ref) ?? []).sort((one, two) => order.indexOf(one.ref) - order.indexOf(two.ref));
+  // An operation has its blocks in reading order, the rows are in none. Its revision is not always theirs: an undo may have them gone again.
+  const actOf = (by: OperationRow['author'], id: string) => `${by.kind} ${by.kind === 'person' ? by.person : by.session} ${id}`;
+  const orders = new Map(acts.map(({author, id, changed}) => [actOf(author, id), changed.map(({ref}) => ref)]));
+  return roots.sort((one, two) => two.revision - one.revision).map(({ref, was: {words, parent, before, ...block}, by, operation, time, cause}) => {
+    const order = orders.get(actOf(by, operation)) ?? [], held = (inside.get(ref) ?? []).sort((one, two) => order.indexOf(one.ref) - order.indexOf(two.ref));
     return {ref, block, words, held: held.map(({ref: its, was}) => ({ref: its, type: was.type, parent: was.parent, words: was.words})), place: {parent, before}, by, when: time, cause};
   });
 }

@@ -70,7 +70,7 @@ export type Written = {ok: true; edits: Edit[]} | {ok: false; reason: string};
 class Unclear extends Error {}
 
 /** Blocks under blocks, each list in reading order; null is the surface itself. */
-class Tree {
+export class Tree {
   readonly #under = new Map<Ref | null, Ref[]>();
   readonly #parent = new Map<Ref, Ref | null>();
   static of(blocks: readonly {ref: Ref; parent: Ref | null}[]): Tree {
@@ -127,6 +127,8 @@ interface Compared {
   read: ReadonlyMap<Ref, State>; now: ReadonlyMap<Ref, Shown>; written: ReadonlyMap<Ref, State>;
   readTree: Tree; nowTree: Tree; writtenTree: Tree;
   gone: ReadonlySet<Ref>; since: number;
+  /** For each block that moves with its kept group, all that move with it. None for Exo, which moves nothing kept. */
+  groups: ReadonlyMap<Ref, readonly Ref[]>;
 }
 
 function compared(on: SinceRead, sections: readonly WrittenSection[], parts: readonly PartBack[]): Compared {
@@ -192,7 +194,7 @@ function compared(on: SinceRead, sections: readonly WrittenSection[], parts: rea
   }
   const reached = new Set(writtenTree.under(null).flatMap(top => writtenTree.whole(top))), lost = [...written.keys()].find(ref => !reached.has(ref));
   if (lost !== undefined) throw new Unclear(`The block ${lost} is written inside itself.`);
-  return {read, now, written, readTree, nowTree: Tree.of(on.blocks), writtenTree, gone, since: on.since};
+  return {read, now, written, readTree, nowTree: Tree.of(on.blocks), writtenTree, gone, since: on.since, groups: new Map()};
 }
 
 // What a block is and says.
@@ -351,7 +353,7 @@ const WEIGHTS: readonly ((isHeading: boolean, isHeaded: boolean) => number)[] = 
 
 /** The edits that bring every block where it is written, by one way to weigh them, and what they cost. */
 function placeEdits(all: Compared, held: ReadonlySet<Ref>, weigh: (typeof WEIGHTS)[number]): {edits: Edit[]; cost: number; tree: Tree} {
-  const {read, now, written, readTree, nowTree, writtenTree, gone, since} = all, tree = nowTree.copy(), edits: Edit[] = [];
+  const {read, now, written, readTree, nowTree, writtenTree, gone, since, groups} = all, tree = nowTree.copy(), edits: Edit[] = [];
   let cost = 0;
   /** What a block is once the values are changed. */
   const kind = (ref: Ref) => {
@@ -363,9 +365,11 @@ function placeEdits(all: Compared, held: ReadonlySet<Ref>, weigh: (typeof WEIGHT
   /** The block with what the document moves along with it. */
   const moving = (ref: Ref): readonly Ref[] => {
     const parent = tree.parent(ref);
+    const group = groups.get(ref);
+    if (group !== undefined) return group;
     if (parent === undefined || !isHeading(ref)) return [ref];
-    const siblings = tree.under(parent), at = siblings.indexOf(ref);
-    return siblings.slice(at, at + sectionEnd(siblings.slice(at).map(kind), 0));
+    const siblings = tree.under(parent), at = siblings.indexOf(ref), section = siblings.slice(at, at + sectionEnd(siblings.slice(at).map(kind), 0));
+    return [...new Set([...section, ...groups.get(section.at(-1) ?? ref) ?? []])];
   };
   const move = (ref: Ref, parent: Ref | null, before: Ref | null) => {
     const its = moving(ref);
@@ -417,6 +421,17 @@ function placeEdits(all: Compared, held: ReadonlySet<Ref>, weigh: (typeof WEIGHT
   return {edits, cost, tree};
 }
 
+/** The same by the way to weigh them that costs least. */
+function leastPlaces(all: Compared, held: ReadonlySet<Ref>): ReturnType<typeof placeEdits> {
+  let places = {edits: [] as Edit[], cost: Infinity, tree: all.nowTree};
+  for (const weigh of WEIGHTS) {
+    const found = placeEdits(all, held, weigh);
+    if (found.cost < places.cost) places = found;
+    if (places.cost <= 1) break;
+  }
+  return places;
+}
+
 /** Under which heading each block of `parent` stands, null for none: the nearest one before it, and of a higher level when it is one itself. */
 function headingsOf(tree: Tree, parent: Ref | null, level: (ref: Ref) => number | null): Map<Ref, Ref | null> {
   const homes = new Map<Ref, Ref | null>(), above: {ref: Ref; level: number}[] = [];
@@ -453,17 +468,27 @@ export function writeEdits(on: SinceRead, sections: readonly WrittenSection[], b
   try {
     const all = compared(on, sections, parts), {values, texts} = contentEdits(all), held = new Set<Ref>();
     for (const {ref, keep} of on.blocks) if (keep !== null) for (let above: Ref | null | undefined = ref; above !== undefined && above !== null; above = all.nowTree.parent(above)) held.add(above);
-    let places = {edits: [] as Edit[], cost: Infinity, tree: all.nowTree};
-    for (const weigh of WEIGHTS) {
-      const found = placeEdits(all, held, weigh);
-      if (found.cost < places.cost) places = found;
-      if (places.cost <= 1) break;
-    }
-    const stray = astray(all, places);
+    const places = leastPlaces(all, held), stray = astray(all, places);
     if (stray !== undefined) throw new Unclear(`Someone moved what stands around the block ${stray} since you read it, so its place is not clear: read it again.`);
     return {ok: true, edits: [...values, ...places.edits, ...texts]};
   } catch (error) {
     if (error instanceof Unclear) return again(error.message);
+    throw error;
+  }
+}
+
+/**
+ * The edits that make the surface `blocks` at `revision` into `tree`, for a person, who may change and move what is kept: a block of `written` as
+ * it is there, any other as it is now. What stands in no place of `tree` is removed. `groups` as in `Compared`.
+ */
+export function editsTo({revision, blocks}: Pick<SinceRead, 'revision' | 'blocks'>, written: ReadonlyMap<Ref, State>, tree: Tree, groups: Compared['groups']): Written {
+  const now = new Map(blocks.map(block => [block.ref, block])), nowTree = Tree.of(blocks);
+  const all: Compared = {read: now, now, written, readTree: nowTree, nowTree, writtenTree: tree, gone: new Set([...now.keys()].filter(ref => !tree.has(ref))), since: revision, groups};
+  try {
+    const {values, texts} = contentEdits(all);
+    return {ok: true, edits: [...values, ...leastPlaces(all, new Set()).edits, ...texts]};
+  } catch (error) {
+    if (error instanceof Unclear) return {ok: false, reason: `${error.message} Nothing was changed.`};
     throw error;
   }
 }

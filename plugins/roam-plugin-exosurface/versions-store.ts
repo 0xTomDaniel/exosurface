@@ -2,8 +2,8 @@
 // is one component of the version's page, or the words and values of one block; what differs from one version to the next is
 // one or two of them. A reader gets every version as it was recorded, letter by letter, and no row of one is ever changed.
 // This file alone knows the form; the rows are made in the store that keeps the surface.
-import { eq, evolveTable, int, query, SessionId, str } from "@earendil-works/pi-roam/v1";
-import type { Finished } from "../roam-page-code/built/live-document.js";
+import { and, eq, evolveTable, int, lte, query, SessionId, str } from "@earendil-works/pi-roam/v1";
+import type { Finished, OperationRow } from "../roam-page-code/built/live-document.js";
 import { surfacesPlugin } from "./plugin.ts";
 import type { ServerTx } from "./server-host.ts";
 import type { RowsSelf } from "./surface-store.ts";
@@ -96,6 +96,13 @@ function together(row: Listed, bodyOf: (number: number) => string): Version {
   return { ...row, messages };
 }
 
+/** One version in the list of them. `act`: the id of the operation or the finish that recorded it, null when no row says it any more. */
+export interface VersionLine extends Pick<Version, "id" | "revision" | "author" | "time"> {
+  readonly act: string | null;
+  /** The act of a person's that Exo recorded it for; null for a person's own. */
+  readonly cause: OperationRow["cause"];
+}
+
 /** The versions, for the store that keeps the surface. */
 export function versionsOf(self: Pick<RowsSelf, "table">) {
   const versions = self.table(Versions);
@@ -146,6 +153,34 @@ export function versionsOf(self: Pick<RowsSelf, "table">) {
       }
       for (const [number, body] of bodies) if (number > before) tx.put(parts, { session, number, body });
       tx.put(versions, { session, id, revision, last, body: JSON.stringify(row) });
+    },
+    /**
+     * The versions, the newest first, `most` at a time: those older than the version `after`, whose id the list before ended with, and
+     * whether there are more. `at` answers every operation of one revision.
+     */
+    list: async (tx: ServerTx, session: SessionId, after: string | undefined, most: number, at: (revision: number) => Promise<readonly OperationRow[]>): Promise<{ readonly ok: true; readonly versions: VersionLine[]; readonly more: boolean } | { readonly ok: false; readonly reason: string }> => {
+      const last = after === undefined ? undefined : await tx.get(versions, { session, id: after });
+      if (after !== undefined && last === undefined) return { ok: false, reason: `This surface has no version ${JSON.stringify(after)}.` };
+      const all = query(Versions).where((one) => (last === undefined ? eq(one.session, session) : and(eq(one.session, session), lte(one.revision, last.revision)))).orderBy((one) => one.revision, "desc");
+      const listed: VersionLine[] = [];
+      let isPast = last === undefined;
+      // By by_revision.
+      for await (const row of tx.rows(versions, all)) {
+        if (!isPast) {
+          isPast = row.id === after;
+          continue;
+        }
+        if (listed.length === most) return { ok: true, versions: listed, more: true };
+        const { id, revision } = row;
+        const rows = await at(revision);
+        const [act] = rows.filter(({ version }) => version === id);
+        const of = act ?? listOf(row);
+        if (of === null) return { ok: false, reason: `The version ${id} of this surface cannot be read: its row is damaged.` };
+        const { author, time } = of;
+        // The end of a round is no act for a cause: the round's last change is, and it made this revision.
+        listed.push({ id, revision, author, time, act: act?.id ?? null, cause: author.kind === "exo" ? (rows.find(({ round }) => round !== null)?.cause ?? null) : null });
+      }
+      return { ok: true, versions: listed, more: false };
     },
     /** A version exactly as it was recorded, null when there is none of that id, or why it cannot be read. */
     read: async (tx: ServerTx, session: SessionId, id: string): Promise<{ readonly ok: true; readonly version: unknown } | { readonly ok: false; readonly reason: string }> => {

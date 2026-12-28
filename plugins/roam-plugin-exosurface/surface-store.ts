@@ -44,6 +44,7 @@ import {
   endOfRound,
   finish,
   type Finished,
+  goneBefore,
   type Operation,
   type OperationRow,
   type Outcome,
@@ -75,7 +76,7 @@ import type { ServerCtx, ServerHost, ServerTx } from "./server-host.ts";
 import { isTextOf, LogSchema, nameOf, type Ran, runStep, StepMissed, type TextPlace, type TextsInHand, type TextStep, type TextStore, type TextWords, type TextWrite, wordsAfter, WordsSchema } from "./surface-text.ts";
 import { THREADS } from "./threads-store.ts";
 import { UNDELIVERED } from "./turns.ts";
-import { versionsOf } from "./versions-store.ts";
+import { type VersionLine, versionsOf } from "./versions-store.ts";
 
 /**
  * Writes that are saved with an accepted operation or finish or not at all, through `rows`: the caller's own helpers, on
@@ -312,6 +313,10 @@ export interface SurfaceStore<Rows> extends TextStore {
   endRound(session: SessionId, ended: Omit<Done, "id"> & { readonly round: number }, mayEdit: () => Access, ctx: ServerCtx): Promise<Finished>;
   /** A version exactly as it was recorded, or null. Throws `Unreadable`. */
   version(session: SessionId, id: string, ctx: ServerCtx): Promise<unknown>;
+  /** The versions, newest first, `most` at a time, from after the version `after` on. Throws `Unreadable`. */
+  versions(session: SessionId, asked: { readonly after?: string | undefined; readonly most: number }, ctx: ServerCtx): Promise<{ readonly versions: VersionLine[]; readonly more: boolean }>;
+  /** The operation of that author and id, once it was taken; null before. */
+  operation(session: SessionId, author: Author, id: string, ctx: ServerCtx): Promise<OperationRow | null>;
 }
 
 function parsed(body: string): unknown {
@@ -636,7 +641,7 @@ export function serveStore<Rows extends Forgetting>(host: ServerHost, rowsOf: (s
         const row = await removedRow(tx, session, ref);
         if (row !== undefined) gone.set(ref, row);
       };
-      for (const edit of edits) if (edit.do === "insert" || edit.do === "split") await look(edit.do === "insert" ? edit.block.ref : edit.made);
+      for (const edit of edits) if (edit.do === "insert" || edit.do === "split" || edit.do === "bringBack") await look(edit.do === "split" ? edit.made : edit.block.ref);
       const before = await operationIn(tx, session, operation.author, operation.id);
       const [undo, putBack, split] = [edits.find((edit) => edit.do === "undo"), edits.find((edit) => edit.do === "putBack"), edits.find((edit) => edit.do === "split")];
       let act = undo === undefined || "rounds" in undo ? null : await actIn(tx, session, operation.author, undo.operation);
@@ -648,7 +653,9 @@ export function serveStore<Rows extends Forgetting>(host: ServerHost, rowsOf: (s
         for (const { ref, place } of act?.changed ?? []) if (place === "removed") await look(ref);
       }
       const values = edits.filter((edit) => edit.do === "value");
-      const since = act?.revision ?? (values.length === 0 ? null : Math.min(operation.seen, ...values.map(({ seen = operation.seen }) => seen)));
+      const grouped = edits.flatMap((edit) => (edit.do === "bringBack" ? (gone.get(edit.block.ref) ?? []) : [])).filter(({ was }) => was.keep?.group !== undefined);
+      const from = [...values.map(({ seen = operation.seen }) => Math.min(operation.seen, seen)), ...(await Promise.all(grouped.map(async ({ by, operation: id, revision }) => ((await operationIn(tx, session, by, id))?.revision ?? revision) - 1)))];
+      const since = act?.revision ?? (from.length === 0 ? null : Math.min(...from));
       let later = since === null ? [] : await operationsAfter(tx, session, since);
       if (undo !== undefined && "rounds" in undo) {
         const acts = await actsBackTo(tx, session, readsOn(undo.rounds));
@@ -657,16 +664,25 @@ export function serveStore<Rows extends Forgetting>(host: ServerHost, rowsOf: (s
         // What Exo removed in them went as those rows say.
         for (const { changed } of later) for (const { ref, place } of changed) if (place === "removed") await look(ref);
       }
-      return apply(await surfaceIn(tx, session), operation, { before, used: (ref) => gone.has(ref), removed: (ref) => gone.get(ref) ?? null, cut: split === undefined ? null : cut(split), act, later }, words);
+      const past = act !== null && undo !== undefined ? goneBefore(act) : null;
+      if (act !== null && past !== null && act.changed.some(({ place, how }) => place === "made" && how !== null))
+        for await (const { body } of tx.rows(operations, query(Operations).where((row) => and(eq(row.session, session), lt(row.revision, act.revision))).orderBy((row) => row.revision, "desc")))
+          if (past.isLast(parsed(body) as OperationRow)) break;
+      return apply(await surfaceIn(tx, session), operation, { before, ...(past !== null && { went: past.went }), used: (ref) => gone.has(ref), removed: (ref) => gone.get(ref) ?? null, cut: split === undefined ? null : cut(split), act, later }, words);
     };
 
+    /** Every operation row of this revision. By by_revision. */
+    const operationsAt = async (tx: ServerTx, session: SessionId, revision: number): Promise<OperationRow[]> => {
+      const at: OperationRow[] = [];
+      for await (const { body } of tx.rows(operations, query(Operations).where((row) => and(eq(row.session, session), eq(row.revision, revision))))) at.push(parsed(body) as OperationRow);
+      return at;
+    };
     /** Records a finished change, once `mayRecord` lets what is new be. */
     const finishIn = async (tx: ServerTx, session: SessionId, done: Done & { readonly endsRound?: boolean }, words: Parameters<typeof finish>[3], mayRecord: () => Promise<void> | void) => {
       const now = await surfaceIn(tx, session);
       const before = await operationIn(tx, session, done.author, done.id);
-      const at: OperationRow[] = [];
-      // By by_revision: a version is large, and the operation that recorded it names it.
-      for await (const { body } of tx.rows(operations, query(Operations).where((row) => and(eq(row.session, session), eq(row.revision, now.revision))))) at.push(parsed(body) as OperationRow);
+      // A version is large, and the operation that recorded it names it.
+      const at = await operationsAt(tx, session, now.revision);
       const finished = finish(now, { ...done, surface: session }, { before, at }, words);
       if (!finished.ok || finished.save === null) throw new Answered(finished);
       await mayRecord();
@@ -852,6 +868,8 @@ export function serveStore<Rows extends Forgetting>(host: ServerHost, rowsOf: (s
         }),
       version: (session, id, ctx) =>
         self.tx(async (tx) => whole(await versions.read(tx, session, id)).version, ctx),
+      versions: (session, { after, most }, ctx) => self.tx(async (tx) => whole(await versions.list(tx, session, after, most, (revision) => operationsAt(tx, session, revision))), ctx),
+      operation: (session, author, id, ctx) => self.tx((tx) => operationIn(tx, session, author, id), ctx),
     };
     const forget = async (session: SessionId, ctx: ServerCtx) => {
       await self.tx(async (tx) => {
@@ -918,5 +936,7 @@ export function serveStore<Rows extends Forgetting>(host: ServerHost, rowsOf: (s
     finish: async (...args) => running().finish(...args),
     endRound: async (...args) => running().endRound(...args),
     version: async (...args) => running().version(...args),
+    versions: async (...args) => running().versions(...args),
+    operation: async (...args) => running().operation(...args),
   };
 }

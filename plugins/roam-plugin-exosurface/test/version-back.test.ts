@@ -1,0 +1,182 @@
+// A person lists the versions of a surface, reads an old one and brings it back, whole or one block of it: through the calls their page
+// makes to a real Roam server. What one act of it does to a surface is the document's own: live-back.test.ts.
+import assert from "node:assert/strict";
+import { after, before, it } from "node:test";
+import { BACKGROUND_CONTEXT as context, type SessionId, uuidv7 } from "@earendil-works/pi-roam/v1";
+import { type PagePerson, person, type TestServer, thingsStore } from "@earendil-works/pi-roam/v1/testing";
+import { everyKind, insert, plain, table } from "./every-kind.ts";
+import { storedRows } from "./stored.ts";
+import { exoOf, clientOf, newSurface, personAt, startServer } from "./support.ts";
+import { done, named, type Stood, type VersionsPage, versionsPage } from "./versions-page.ts";
+
+let server: TestServer;
+let ann: PagePerson;
+let bob: PagePerson;
+before(async () => {
+  server = await startServer();
+  [ann, bob] = [await personAt(server, "Ann"), await personAt(server, "Bob")];
+});
+after(() => server.close(context));
+
+const line = (ref: string, words: string, parent: string | null = null, next: string | null = null) => insert(ref, plain, { "": words }, parent, next);
+const surfaceOf = async (...blocks: Parameters<VersionsPage["act"]>) => {
+  const session = await newSurface(server, ann);
+  const page = await versionsPage(server, ann, session);
+  done(await page.act(...blocks));
+  return { session, page };
+};
+const changed = async (page: VersionsPage, ...edits: Parameters<VersionsPage["act"]>) => { done(await page.act(...edits)); };
+const type = async (page: VersionsPage, ref: string, words: string) => { await (await (await page.text(ref)).typist()).type(words); };
+const undo = async (page: VersionsPage, operation: string, as: string) => done(await page.operate(as, { do: "undo", operation }));
+/** What two of the tests brought back, for the one after a restart: the surface and Removed before it, and the surface after. */
+const broughtBack: { readonly session: SessionId; readonly before: readonly unknown[]; readonly after: readonly Stood[] }[] = [];
+const removed = async (page: VersionsPage) => (await page.removed()).map(({ ref, words }): readonly [string, Readonly<Record<string, string>>] => [ref, words]).sort(([one], [two]) => (one < two ? -1 : 1));
+
+void it("shared-page#acceptance-retained: a person reads an old version in parts while someone else types: it is that version letter by letter, and reading leaves nothing behind", async () => {
+  const { session, page } = await surfaceOf(...everyKind("a"), line("long", "A long letter home. ".repeat(1_000)), line("last", "The end"));
+  const bobs = await versionsPage(server, bob, session, "Bob's page");
+  const [old, was] = [named(await page.finish("one")), await page.stands()];
+  await changed(page, { do: "remove", ref: "last" });
+  named(await page.finish("two"));
+  const rows = storedRows(server.dataDir, session);
+  assert.deepEqual((await page.readVersion(old)).blocks, was);
+  assert.equal((await page.list()).versions.length, 2);
+  assert.deepEqual(storedRows(server.dataDir, session), rows, "reading and listing saved nothing");
+  const { revision } = await page.read();
+  const typist = await (await bobs.text("long")).typist();
+  let typed = 0;
+  const { blocks, parts } = await page.readVersion(old, async () => { await typist.type("Hi "); typed++; });
+  assert.ok(parts > 1);
+  assert.deepEqual(blocks, was);
+  assert.equal((await page.read()).revision, revision + typed, "only Bob's typing changed the surface");
+  assert.deepEqual((await page.list()).versions.map(({ id }) => id).length, 2);
+});
+
+void it("shared-page#acceptance-versions: a version brought back whole reads as it was; what was typed just before has a version of its own, and every version between is still there", async () => {
+  const { session, page } = await surfaceOf(line("a", "Pack bags"), line("b", "Book taxi"), ...table("t"));
+  const [first, was] = [named(await page.finish("one")), await page.stands()];
+  await changed(page, { do: "text", ref: "a", old: "bags", new: "boxes" }, line("new", "Added", null, "b"));
+  await changed(page, { do: "remove", ref: "b" });
+  const [second, between] = [named(await page.finish("two")), await page.stands()];
+  await type(page, "new", "Just typed. ");
+  const [last, gone] = [await page.stands(), await removed(page)];
+
+  const told = done(await page.bringBack("back", first));
+  assert.deepEqual(await page.stands(), was);
+  assert.deepEqual([...told.refs].sort(), ["a", "b", "new"]);
+  const { versions } = await page.list();
+  assert.deepEqual(versions.map(({ author, act }) => [author.kind === "person" && author.name, act?.replace(/^before back.*/, "before")]), [["Ann", "back"], ["Ann", "before"], ["Ann", "two"], ["Ann", "one"]]);
+  const [, justBefore] = versions;
+  assert.deepEqual((await page.readVersion(justBefore?.id ?? "")).blocks, last);
+  assert.deepEqual((await page.readVersion(second)).blocks, between);
+  assert.deepEqual(done(await page.bringBack("back", first)), told, "sent twice, it is one act");
+  assert.equal((await page.list()).versions.length, 4);
+  assert.deepEqual(done(await page.bringBack("nothing", first)).refs, [], "all is so already");
+  assert.equal((await page.list()).versions.length, 4);
+  broughtBack.push({ session, before: [last, gone], after: was });
+});
+
+void it("rule: 60 lines added since are in the version just before, and undo has them all back with 5 in Removed as they were", async () => {
+  const count = (length: number) => Array.from({ length }, (_, n) => String(n + 1));
+  const { session, page } = await surfaceOf(line("top", "Top"), ...count(5).map((n) => line(`gone-${n}`, `Gone ${n}`)));
+  const old = named(await page.finish("one"));
+  await changed(page, { do: "text", ref: "gone-3", old: "Gone 3", new: "Written later" });
+  for (const n of count(5)) await changed(page, { do: "remove", ref: `gone-${n}` });
+  await changed(page, ...count(60).map((n) => line(`line-${n}`, `Line ${n}`)));
+  const [stood, five] = [await page.stands(), await removed(page)];
+  assert.deepEqual([stood.length, five.length], [61, 5]);
+  done(await page.bringBack("first", old));
+  assert.equal((await page.removed()).length, 60);
+  const [, justBefore] = (await page.list()).versions;
+  assert.deepEqual((await page.readVersion(justBefore?.id ?? "")).blocks, stood);
+  await undo(page, "first", "undo");
+  assert.deepEqual([await page.stands(), await removed(page)], [stood, five]);
+  done(await page.bringBack("back", old));
+  broughtBack.push({ session, before: [stood, five], after: await page.stands() });
+});
+
+void it("rule: after a restart one undo takes each of them back whole, with Removed as it was, and redo does it again", async () => {
+  assert.equal(broughtBack.length, 2);
+  server = await server.restart(context);
+  for (const { session, before, after } of broughtBack) {
+    const page = await versionsPage(server, ann, session);
+    await undo(page, "back", "undo it");
+    assert.deepEqual([await page.stands(), await removed(page)], before);
+    await undo(page, "undo it", "redo it");
+    assert.deepEqual(await page.stands(), after);
+    await undo(page, "redo it", "undo again");
+    assert.deepEqual([await page.stands(), await removed(page)], before);
+  }
+  const sixty = await versionsPage(server, ann, broughtBack[1]?.session ?? ("" as SessionId));
+  done(await sixty.act({ do: "putBack", ref: "gone-3" }));
+  assert.equal((await sixty.stands()).find(({ ref }) => ref === "gone-3")?.words[""], "Written later");
+});
+
+void it("rule: one block is brought back, changed or gone, with the Keep, the priority and the comments it had; a kept block added since stays, and so does everything else", async () => {
+  const { page } = await surfaceOf(line("a", "One"), line("b", "Two"), line("c", "Three"));
+  done(await page.acts.pause({ page: "a page", paused: true }, context));
+  done(await page.acts.comment({ cause: uuidv7(), page: "a page", message: uuidv7(), text: "Is this right?", on: { block: "b", thread: "t1" } }, context));
+  await changed(page, { do: "priority", ref: "b", priority: "high" });
+  const old = named(await page.finish("one"));
+  await changed(page, { do: "text", ref: "a", old: "One", new: "First" }, { do: "text", ref: "c", old: "Three", new: "Third" }, line("mine", "Mine"));
+  await changed(page, { do: "keep", ref: "mine", keep: "words" });
+  await changed(page, { do: "join", ref: "b", into: "a" });
+  done(await page.bringBack("a back", old, "a"));
+  done(await page.bringBack("b back", old, "b"));
+  const words = async () => Object.fromEntries((await page.stands()).map((block) => [block.ref, block.words[""]]));
+  assert.deepEqual(await words(), { a: "One", b: "Two", c: "Third", mine: "Mine" });
+  const now = async (ref: string) => (await page.read()).blocks.find((block) => block.ref === ref);
+  assert.equal((await now("b"))?.priority, "high");
+  done(await page.acts.comment({ cause: uuidv7(), page: "a page", message: uuidv7(), text: "Yes", on: { thread: "t1" } }, context));
+  done(await page.bringBack("all back", old));
+  assert.deepEqual(await words(), { a: "One", b: "Two", c: "Three", mine: "Mine" });
+  assert.deepEqual((await now("mine"))?.keep?.what, "words");
+  await undo(page, "all back", "undo");
+  await undo(page, "b back", "undo b");
+  assert.deepEqual(await words(), { a: "One", c: "Third", mine: "Mine" });
+});
+
+void it("rule: who may only read lists and reads versions and is refused bringing one back, Exo too, and nobody gets at the versions of a surface they may not open", async () => {
+  const { session, page } = await surfaceOf(line("a", "One"));
+  const old = named(await page.finish("one"));
+  await changed(page, { do: "remove", ref: "a" });
+  const vic = await versionsPage(server, await person(server, { name: "Vic", in: [(await thingsStore(server.host, context)).pi], role: "viewer" }, context), session);
+  assert.equal((await vic.list()).versions.length, 1);
+  assert.equal((await vic.readVersion(old)).blocks.length, 1);
+  const rows = storedRows(server.dataDir, session);
+  const told = await vic.bringBack("not mine", old);
+  assert.ok(!told.ok && !told.again && told.say.includes("right"), JSON.stringify(told));
+  const none = await page.bringBack("none", "nowhere");
+  assert.ok(!none.ok && none.say.includes('no version "nowhere"'), JSON.stringify(none));
+  assert.deepEqual(storedRows(server.dataDir, session), rows);
+  const exo = await clientOf(server, exoOf(session), session);
+  const edit = { do: "bringBack", block: { ref: "a", ...plain }, words: { "": "x" }, place: { parent: null, before: null } };
+  for (const one of [exo, page]) await assert.rejects(one.act(edit as never), "no caller sends the edit itself");
+  const own = await newSurface(server, ann, { shared: false });
+  await assert.rejects(versionsPage(server, bob, own));
+});
+
+void it("rule: brought back while someone types and adds lines, it is worked out on what is there, and every word is on the surface or in a version", async () => {
+  const { session, page } = await surfaceOf(line("a", "One"), line("b", "Two"));
+  const old = named(await page.finish("one"));
+  await changed(page, { do: "text", ref: "b", old: "Two", new: "Second" });
+  const bobs = await versionsPage(server, bob, session, "Bob's page");
+  const sent = Array.from({ length: 12 }, (_, n) => `w${String(n)}. `);
+  // Each where the caret of a page that has the newest words is.
+  const typing = (async () => { for (const word of sent) await type(bobs, "a", word); })();
+  let tries = 0;
+  const bring = async (): Promise<void> => {
+    const told = await page.bringBack("back", old);
+    if (told.ok) return;
+    assert.ok(told.again && tries++ < 50, told.say);
+    await bring();
+  };
+  await bring();
+  await typing;
+  const texts = [await page.stands()];
+  const { versions } = await page.list();
+  for (const { id } of versions) texts.push((await page.readVersion(id)).blocks);
+  const all = texts.flatMap((blocks) => blocks.map(({ words }) => words[""] ?? ""));
+  for (const word of sent) assert.ok(all.some((text) => text.includes(word.trim())), `${word}is nowhere`);
+  assert.ok(versions.some(({ act }) => act === "back"));
+});

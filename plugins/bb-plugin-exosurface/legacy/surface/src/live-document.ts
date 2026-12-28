@@ -11,9 +11,10 @@
 // live-blocks.ts (what fits a kind and which texts it has), live-moves.ts (where a block may stand, what a move takes
 // with it, when columns close, and undo) and live-sections.ts (what Exo reads by section, and what a value shows).
 import {checkBlock, isName, isOnlyWords, secondPart, slotsOf, withoutStale} from './live-blocks.ts';
+import {isSame} from './live-before.ts';
 import {allJoined, endedGroups, groupOf, regrouped, together} from './live-group.ts';
 import {exoMayChange, exoMayWrite, keptFromExo} from './live-keep.ts';
-import {authorId, changedMeanwhile, changedSince, closeColumns, endOf, holdsNewWork, join, move, Places, putBack, Refused, remove, same, takeRound, undo} from './live-moves.ts';
+import {authorId, changedMeanwhile, changedSince, closeColumns, endOf, goneAgain, goneBefore, holdsNewWork, join, move, Places, putBack, Refused, remove, same, takeRound, undo} from './live-moves.ts';
 import type {Entry, Own} from './live-moves.ts';
 import {changedValue, overruledAfter, overruledIn, saidIn, saysSame, standsBeside, suggestionsAfter, valueNamed, type Overruled, type Suggestion} from './live-suggestions.ts';
 import {messagesOfVersion} from './live-version.ts';
@@ -110,6 +111,12 @@ export type Edit =
    */
   | {do: 'putBack'; ref: Ref}
   /**
+   * Has a block as a version has it, where no other edit can: one that is gone, however it went, stands again under its ref at `place`,
+   * as an insert names one, with the Keep and priority it went with; and a divider, which has no `place` here, is the line it was. What it
+   * held are edits of their own, after it. `words` for a text that it does not have there now are left out. For the server alone, never from a page or Exo.
+   */
+  | {do: 'bringBack'; block: {ref: Ref} & BlockBody; words: Readonly<Record<string, string>>; place: {parent: Ref | null; before: Ref | null} | null}
+  /**
    * Splits a line at a character of its main words. The block keeps those before it, its Keep and what it holds; `made`
    * is a new block right after it with the rest. `at` is the host's own mark of that character, never read here; null is
    * the end. The only edit of its operation, as a join is.
@@ -148,7 +155,7 @@ export type Outcome = {ok: true; revision: number; repeated: boolean; save: Save
 export type Finished = {ok: true; revision: number; repeated: boolean; version: string | null; save: {operation: OperationRow; version: VersionRow | null} | null} | Refusal;
 type Words = (ref: Ref, slot: string) => string;
 
-export {authorId, exoMayChange, overruledAfter, overruledIn, suggestionsAfter, type Overruled, type Suggestion};
+export {authorId, exoMayChange, goneBefore, overruledAfter, overruledIn, suggestionsAfter, type Overruled, type Suggestion};
 
 const gone = (ref: Ref) => new Refused('gone', `The block ${ref} is not on this surface.`);
 const kept = (block: Block) => new Refused('kept', keptFromExo(block));
@@ -189,6 +196,8 @@ class Working {
   #refusal: Refused | null = null;
   /** For an undo or a put back, the acts it goes back over: the one it takes back, or that removed the block, and every later one. */
   #over: readonly OperationRow[] = [];
+  /** For an undo, the rows of blocks that go again as they had gone before. */
+  #again: ReturnType<typeof goneAgain> = new Map();
   /** The line that a joined one's words went to. */
   #into: Ref | null = null;
   /** The value each new block came with. */
@@ -219,12 +228,13 @@ class Working {
     for (const ref of moved) if (blocks.has(ref)) this.#note(ref).place = 'moved';
     for (const [ref, how] of back) this.#note(ref).how = how;
     const removed = [...gone].map(([ref, {block, how, root}]): RemovedRow => {
-      const noted = this.#note(ref);
+      const noted = this.#note(ref), again = this.#again.get(ref);
       noted.place = 'removed';
-      noted.how = how;
+      noted.how = again?.how ?? how;
       // Columns this operation made may have closed in it too: they were as it made them.
       const was = noted.was ?? wasOf(block, null);
       was.words = Object.fromEntries(was.slots.map(slot => [slot, this.#words(ref, slot)]));
+      if (again !== undefined) return {...again, revision: revision + 1};
       return {ref, how, was, author: block.author, by: author, time, revision: revision + 1, cause: cause ?? null, operation: id, root, ...how === 'joined' && this.#into !== null ? {into: this.#into} : {}};
     });
     for (const [ref, noted] of this.#changed) {
@@ -338,6 +348,7 @@ class Working {
       if (entry.how === 'joined') this.#into = changed.find(({ref, slots}) => ref !== entry.ref && slots.length > 0)?.ref ?? null;
       if (entry.place === 'moved' || entry.place === null) this.#giveBack(entry, entry.was, counting.flatMap(one => one.changed.filter(({ref}) => ref === entry.ref).map(it => ({...it, own: own(one)}))));
     }
+    this.#places.allHeld();
     // A group that act made is gone with it, also for what came into it since.
     for (const id of groups) {
       const left = this.order.filter(ref => groupOf(this.at(ref)) === id);
@@ -512,10 +523,12 @@ class Working {
     if (edit.do === 'undo' || edit.do === 'putBack') this.#over = [...act === null ? [] : [act], ...later];
     if (edits.length > 1 && ALONE.has(edit.do)) throw new Refused('invalid', `An edit that is a ${edit.do} is an operation of its own.`);
     if (edit.do === 'insert') { this.#insert(edit); return; }
+    if (edit.do === 'bringBack') { this.#bringBack(edit, known); return; }
     if (edit.do === 'undo') {
       if ('rounds' in edit) { this.#undoRounds(edit, known); return; }
       if (act === null) throw new Refused('gone', `There is no act ${edit.operation} to undo.`);
       this.#undo(act, later, one => same(one.author, act.author));
+      if (known.went !== undefined) this.#again = goneAgain(act, known.went, this.#places.gone);
       return;
     }
     if (edit.do === 'putBack') {
@@ -612,6 +625,30 @@ class Working {
     this.#places.mayChangeIn(block.parent);
     if (block.keep !== null) throw kept(block);
   }
+  #bringBack({block: {ref, type, value: its}, words, place}: Extract<Edit, {do: 'bringBack'}>, {removed, later}: Known): void {
+    if (this.#operation.author.kind !== 'person') throw new Refused('denied', 'Only a person brings back what a version has.');
+    const value = its as Block['value'];
+    if (place === null) {
+      const block = this.at(ref);
+      if (block.type !== 'group' || block.value['as'] !== 'divider' || (type !== 'text' && type !== 'input')) throw new Refused('invalid', `The block ${ref} is no divider that can be a line again.`);
+      this.#put(block, {type, value}, {turned: true});
+      for (const [slot, text] of Object.entries(words)) this.#given.push({of: ref, ref, slot, text});
+      return;
+    }
+    if (this.blocks.has(ref)) throw new Refused('invalid', `The block ${ref} is on this surface already.`);
+    const row = removed(ref);
+    if (row === null) throw new Refused('gone', `No block ${ref} was ever taken from this surface.`);
+    const {keep, priority, author, changedBy, at, changedBefore, moves} = row.was;
+    const block: Block = {ref, type, value, slots: [], parent: place.parent, keep, priority, author, changedBy, at, changedBefore, moves, typed: 0, other: 0};
+    const slots = slotsOf(block, place.parent === null ? null : this.at(place.parent)), texts = Object.fromEntries(slots.map(slot => [slot, words[slot] ?? '']));
+    const isAsItWent = type === row.was.type && isSame(value, row.was.value) && isSame(texts, row.was.words);
+    this.blocks.set(ref, {...block, slots, ...isAsItWent ? {} : changedNow(block, this.#operation.author, this.#surface.revision + 1)});
+    this.#places.back.set(ref, row.how);
+    this.#places.putDown([ref], place);
+    this.#texts.set(ref, new Map(Object.entries(texts)));
+    // Whether the group it was kept in has ended is seen in the acts since it went.
+    if (keep?.group !== undefined && this.#over.length === 0) this.#over = later;
+  }
   #insert({block: {ref, type, text, value}, words, parent, before}: Extract<Edit, {do: 'insert'}>) {
     if (!isName(ref)) throw new Refused('invalid', `The block ${ref} needs a plain name as its ref.`);
     if (this.blocks.has(ref) || this.#surface.blocks.has(ref) || this.#used(ref))
@@ -665,6 +702,8 @@ interface Known {
    * removed the block, as its removed row names it: `operation`, of `by`. Null when there is none.
    */
   act: OperationRow | null;
+  /** For an undo of an act that brought blocks back, the operation in which each had gone: `goneBefore` of live-moves.ts. Else left out. */
+  went?: ReadonlyMap<Ref, OperationRow>;
   /**
    * For a split, the words of the text before and after its mark, as they are in this save. Null for any other edit, and
    * when the mark has no place in the text any more.
@@ -672,7 +711,8 @@ interface Known {
   cut: {before: string; after: string} | null;
   /**
    * Every operation row after `act`, oldest first; for an undo of Exo's rounds, every one from the first act of those on. For changes of values, every
-   * one after the first revision that the operation or one of its edits saw. Else empty.
+   * one after the first revision that the operation or one of its edits saw. For blocks brought back that went kept in a group, every one
+   * from the first of their going on. Else empty.
    */
   later: readonly OperationRow[];
 }
