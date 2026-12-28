@@ -33,6 +33,8 @@ export interface Did extends Sent {
   /** The block the person moved. */
   readonly moved?: Ref | undefined;
   readonly cleared?: boolean | undefined;
+  /** Called each time it is taken back, or done again. */
+  readonly turned?: () => void;
 }
 export interface UndoingHost {
   /** The text as the person types in it now; undefined: none is open. */
@@ -289,6 +291,7 @@ export class Undoing {
     if (sent === undefined) return "later";
     if (typeof (await sent.saved) !== "number") return "refused";
     Object.assign(part, { id: sent.id, before, others: since });
+    part.turned?.();
     // A line that went with it is in no answer: what another did there while the act waited is not known.
     if (!isHers || !(await sent.inTime)) return "done";
     const anew: (typeof back[number] & { readonly there: readonly Letter[] })[] = [];

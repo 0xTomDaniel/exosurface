@@ -27,7 +27,7 @@ import { type Access, isUnanswered, isYes, letIn, mayLive } from "./access.ts";
 import type { ServerCtx, ServerHost, ServerSelf } from "./server-host.ts";
 import { type Alongside, type AlongsideFinish, Answered, type CallersSave, Elsewhere, followed, type Forgetting, type Holding, LIVE, type Live, NEWEST, NoAccess, type NotTaken, type RowsSelf, type OwnStore, type PageOf, type Response, serveStore, type Since, type StillOpen, StoreObject, storeObject, type TakenBack, type ToldComment, Unreadable } from "./surface-store.ts";
 import { type Blocks, whatChanged } from "./version-changes.ts";
-import type { VersionLine } from "./versions-store.ts";
+import type { UnreadableLine, VersionLine } from "./versions-store.ts";
 import { logLoaded, nameOf, refusedAs, serveTexts, StepMissed, textFor, type TextPlace, type TextWrite, together, untilTaken } from "./surface-text.ts";
 
 export type { PageOf, StillOpen } from "./surface-store.ts";
@@ -99,7 +99,7 @@ export interface Surfaces<Rows> {
    */
   version(asked: { readonly session: SessionId; readonly version: string; readonly ref?: string | undefined; readonly from?: string | undefined; readonly after?: string | undefined }, may: MayNow, ctx: ServerCtx): Promise<ReturnType<typeof versionPart>>;
   /** The versions of this surface, the newest first, a part at a time, read as `read` is, each with what it changed since the one before. `after`: the `next` of the part before. */
-  versions(asked: { readonly session: SessionId; readonly after?: string | undefined }, may: MayNow, ctx: ServerCtx): Promise<{ ok: true; versions: (VersionLine & Told)[]; next: string | null } | Unread>;
+  versions(asked: { readonly session: SessionId; readonly after?: string | undefined }, may: MayNow, ctx: ServerCtx): Promise<{ ok: true; versions: ((VersionLine & Told) | UnreadableLine)[]; next: string | null } | Unread>;
   /**
    * Brings `version` back for a person, or with `ref` that block of it alone, as their one operation `id`, with its version. The surface as it
    * was just before has a version of its own first. Worked out on the surface as it is, anew when someone changes that meanwhile.
@@ -357,21 +357,27 @@ export function serveSurfaces<Rows extends Forgetting>(host: ServerHost, rowsOf:
       return searchPart(now, words, { letters: LETTERS, after });
     },
     version: async ({ session, version, after, ...of }, may, ctx) => {
-      const kept = await reading(may, ctx, async () => ({ row: await store.version(session, version, ctx) }));
-      if (!kept.ok) return kept;
-      // Also of another surface's: nothing says that there is one.
-      if (kept.row === null) return { ok: false, reason: `This surface has no version ${JSON.stringify(version)}.` };
-      return versionPart({ surface: session, id: version, row: kept.row }, of, { letters: LETTERS, after });
+      const kept = await reading(may, ctx, async () => {
+        const row = await store.version(session, version, ctx);
+        // Also of another surface's: nothing says that there is one.
+        if (row === null) return { part: { ok: false as const, reason: `This surface has no version ${JSON.stringify(version)}.` } };
+        return { part: versionPart({ surface: session, id: version, row }, of, { letters: LETTERS, after }) };
+      });
+      return kept.ok ? kept.part : kept;
     },
-    versions: async ({ session, after }, may, ctx) => {
-      const listed = await reading(may, ctx, () => store.versions(session, { after, most: LISTED }, ctx));
-      if (!listed.ok) return listed;
-      const { wholes, acts, more } = listed;
+    // All of it is made ready before `reading` asks for the last time whether they may read.
+    versions: ({ session, after }, may, ctx) => reading(may, ctx, async () => {
+      const { wholes, acts, more, versions: lines } = await store.versions(session, { after, most: LISTED }, ctx);
       const blocksOf = (n: number): Blocks | null => { const row = wholes[n]?.() ?? null; return row === null ? null : (savedIn(row)?.blocks ?? null); };
-      const versions: (VersionLine & Told)[] = [];
-      let was = more ? blocksOf(listed.versions.length) : [];
-      for (const [n, line] of [...listed.versions.entries()].reverse()) {
+      const versions: ((VersionLine & Told) | UnreadableLine)[] = [];
+      let was = more ? blocksOf(lines.length) : [];
+      for (const [n, line] of [...lines.entries()].reverse()) {
         const [before, is] = [was, blocksOf(n)];
+        was = is;
+        if ("unreadable" in line) {
+          versions.unshift(line);
+          continue;
+        }
         const act = line.cause === null ? undefined : acts.get(line.cause);
         const about = act?.ref ?? null;
         versions.unshift({
@@ -379,12 +385,11 @@ export function serveSurfaces<Rows extends Forgetting>(host: ServerHost, rowsOf:
           did: before === null || is === null ? null : whatChanged(before, is),
           for: act === undefined ? null : { kind: act.kind, name: act.name, words: about === null ? null : (wordsOf(about, is ?? []) ?? wordsOf(about, before ?? [])) },
         });
-        was = is;
         // A large surface takes a while: others are served between two of its versions.
         await setImmediate();
       }
-      return { ok: true, versions, next: more ? (versions.at(-1)?.id ?? null) : null };
-    },
+      return { versions, next: more ? (versions.at(-1)?.id ?? null) : null };
+    }),
     bringBack: ({ session, id, page, version, ref }, may, ctx) =>
       answering(session, ctx, async (author) => {
         if (author.kind !== "person") throw new Misasked("Only a person brings a version back.");

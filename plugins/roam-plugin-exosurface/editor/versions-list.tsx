@@ -16,7 +16,8 @@ interface Props {
   readonly button: RefObject<HTMLButtonElement | null>;
   /** The person is about to press the button: the cursor is still where it was. */
   readonly before: () => void;
-  readonly onOpen: () => void;
+  /** `isPress`: with the pointer. */
+  readonly onOpen: (isPress: boolean) => void;
   /** The person is done with it. */
   readonly onClose: () => void;
   /** They pressed somewhere else. */
@@ -28,7 +29,7 @@ interface Props {
 export function VersionsList({ opened, button, before, onOpen, onClose, ...list }: Props) {
   return (
     <>
-      <button ref={button} type="button" aria-haspopup="dialog" aria-expanded={opened !== undefined} onPointerDown={() => { if (opened === undefined) before(); }} onClick={opened === undefined ? onOpen : onClose}>Versions</button>
+      <button ref={button} type="button" aria-haspopup="dialog" aria-expanded={opened !== undefined} onPointerDown={() => { if (opened === undefined) before(); }} onClick={({ detail }) => { if (opened === undefined) onOpen(detail > 0); else onClose(); }}>Versions</button>
       {opened && <Panel {...list} opened={opened} button={button} onClose={onClose} />}
     </>
   );
@@ -48,10 +49,10 @@ function Panel({ list, isFailed, opened, zone, at, button, onClose, onLeave, onL
     document.addEventListener("pointerdown", outside, { capture: true });
     return () => { document.removeEventListener("pointerdown", outside, { capture: true }); };
   }, [button, onLeave]);
-  const groups = useMemo(() => daysOf(list?.versions ?? [], opened, zone), [list, opened, zone]);
+  const groups = useMemo(() => daysOf(dated(list?.versions ?? [], opened), opened, zone), [list, opened, zone]);
   const turn = (id: string) => { setTurned((was) => new Set(was.has(id) ? [...was].filter((one) => one !== id) : [...was, id])); };
   const now = <button type="button" className="v" onClick={onClose}><time>{clockOf(opened, zone)}</time><b>Now</b></button>;
-  const lineOf = (version: Version & { readonly clock: string }) => <Line key={version.id} version={version} isAt={version.id === at} onLook={onLook} />;
+  const lineOf = (version: Dated & { readonly clock: string }) => ("unreadable" in version ? <p key={version.id}>This version cannot be read.</p> : <Line key={version.id} version={version} isAt={version.id === at} onLook={onLook} />);
   return (
     <div ref={panel} className="vers" role="dialog" aria-label="Versions" aria-busy={list?.isWhole !== true && !isFailed} tabIndex={-1} onKeyDown={(event) => {
       if (event.key !== "Escape") return;
@@ -80,6 +81,15 @@ function Panel({ list, isFailed, opened, zone, at, button, onClose, onLeave, onL
   );
 }
 
+type Dated = Listed["versions"][number] & { readonly time: string };
+/** One that cannot be read stands under the day of the next newer one. */
+function dated(versions: Listed["versions"], opened: Date): readonly Dated[] {
+  let time = opened.toISOString();
+  return versions.map((one) => {
+    if (!("unreadable" in one)) ({ time } = one);
+    return { ...one, time };
+  });
+}
 function Line({ version, isAt, onLook }: { readonly version: Version & { readonly clock: string }; readonly isAt: boolean; readonly onLook: Props["onLook"] }) {
   const { author, clock, time } = version;
   const isExo = author.kind === "exo";

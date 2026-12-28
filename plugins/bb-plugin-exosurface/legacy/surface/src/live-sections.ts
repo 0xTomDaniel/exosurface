@@ -400,6 +400,15 @@ export function savedIn(row: unknown): Saved | null {
     return {ref, type, value: {...value} as Shown['value'], parent, slots: texts.map(([slot]) => slot), words: Object.fromEntries(texts), keep: null, priority: null, typed: 0, other: 0};
   })};
 }
+const MadeRow = z.object({
+  author: z.discriminatedUnion('kind', [z.object({kind: z.literal('person'), person: z.string().min(1), name: z.string()}), z.object({kind: z.literal('exo'), session: z.string().min(1)})]),
+  time: z.iso.datetime(),
+});
+const ActRow = MadeRow.extend({id: z.string(), version: z.string().nullish(), round: z.number().int().nullish(), cause: z.string().nullish()});
+/** Who made a stored version, and when; null when its row does not say both. */
+export const madeIn = (row: unknown) => MadeRow.safeParse(row).data ?? null;
+/** The same of a stored operation, with its version, its round and its cause. */
+export const actIn = (row: unknown) => ActRow.safeParse(row).data ?? null;
 /**
  * One part of the version `id` of `surface`, stored as `row`: of all its blocks, or as `sectionPart` of the section `ref` or
  * `from` names in it. It is never `changed`, and its `next` goes on in this version of this surface alone.

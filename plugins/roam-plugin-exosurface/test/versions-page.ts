@@ -17,7 +17,7 @@ export async function versionsPage(server: Pick<Server, "client">, who: PagePers
   return {
     ...client,
     acts,
-    /** Every version, the newest first, and how many parts the list came in. */
+    /** Every version, the newest first, apart from them the ids of those that cannot be read, and how many parts the list came in. */
     list: async () => {
       const all = [];
       let parts = 0;
@@ -27,7 +27,7 @@ export async function versionsPage(server: Pick<Server, "client">, who: PagePers
         after = part.next;
         parts++;
       }
-      return { versions: all, parts };
+      return { versions: all.flatMap((one) => ("unreadable" in one ? [] : [one])), unreadable: all.flatMap((one) => ("unreadable" in one ? [one.id] : [])), parts };
     },
     /** One version part by part, put together again. `between` runs after each part. */
     readVersion: async (version: string, between: () => Promise<void> = async () => { /* Nothing. */ }): Promise<{ blocks: Stood[]; parts: number }> => {

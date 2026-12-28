@@ -4,6 +4,7 @@
 // This file alone knows the form; the rows are made in the store that keeps the surface.
 import { and, eq, evolveTable, int, lte, query, SessionId, str } from "@earendil-works/pi-roam/v1";
 import { type Finished, type OperationRow, roundEnded } from "../roam-page-code/built/live-document.js";
+import { actIn, madeIn } from "../roam-page-code/built/live-sections.js";
 import { surfacesPlugin } from "./plugin.ts";
 import type { ServerTx } from "./server-host.ts";
 import type { RowsSelf } from "./surface-store.ts";
@@ -102,6 +103,12 @@ export interface VersionLine extends Pick<Version, "id" | "revision" | "author" 
   /** The act of a person's that Exo recorded it for; null for a person's own. */
   readonly cause: OperationRow["cause"];
 }
+/** One in the list of which neither its row nor an operation says who made it and when. */
+export interface UnreadableLine extends Pick<Version, "id" | "revision"> {
+  readonly unreadable: true;
+}
+/** What is on disk of these operations, checked; a damaged one says nothing. */
+const actsOf = (rows: readonly unknown[]) => rows.flatMap((row) => actIn(row) ?? []);
 /** Puts a listed version together; null when it cannot be read. */
 export type Whole = () => unknown;
 
@@ -160,11 +167,11 @@ export function versionsOf(self: Pick<RowsSelf, "table">) {
      * The versions, the newest first, `most` at a time: those older than the version `after`, whose id the list before ended with, and
      * whether there are more. `at` answers every operation of one revision. `wholes`: each of them, and then the one before the last when there is one.
      */
-    list: async (tx: ServerTx, session: SessionId, after: string | undefined, most: number, at: (revision: number) => Promise<readonly OperationRow[]>): Promise<{ readonly ok: true; readonly versions: VersionLine[]; readonly wholes: readonly Whole[]; readonly more: boolean } | { readonly ok: false; readonly reason: string }> => {
+    list: async (tx: ServerTx, session: SessionId, after: string | undefined, most: number, at: (revision: number) => Promise<readonly OperationRow[]>): Promise<{ readonly ok: true; readonly versions: (VersionLine | UnreadableLine)[]; readonly wholes: readonly Whole[]; readonly more: boolean } | { readonly ok: false; readonly reason: string }> => {
       const last = after === undefined ? undefined : await tx.get(versions, { session, id: after });
       if (after !== undefined && last === undefined) return { ok: false, reason: `This surface has no version ${JSON.stringify(after)}.` };
       const all = query(Versions).where((one) => (last === undefined ? eq(one.session, session) : and(eq(one.session, session), lte(one.revision, last.revision)))).orderBy((one) => one.revision, "desc");
-      const listed: VersionLine[] = [];
+      const listed: (VersionLine | UnreadableLine)[] = [];
       const rows: (Listed | null)[] = [];
       const told = async (more: boolean) => {
         // One of before there were parts is whole already.
@@ -192,16 +199,20 @@ export function versionsOf(self: Pick<RowsSelf, "table">) {
         rows.push(kept);
         if (listed.length === most) return told(true);
         const { id, revision } = row;
-        const acts = await at(revision);
+        const acts = actsOf(await at(revision));
+        const own = madeIn(kept);
         // The one that recorded it: a change finished again at one revision has the same version.
         const its = acts.filter(({ version }) => version === id);
-        const act = its.find(({ time }) => time === kept?.time) ?? its[0];
-        const of = kept ?? act;
-        if (of === undefined) return { ok: false, reason: `The version ${id} of this surface cannot be read: its row is damaged.` };
+        const act = its.find(({ time }) => time === own?.time) ?? its[0];
+        const of = own ?? act;
+        if (of === undefined) {
+          listed.push({ id, revision, unreadable: true });
+          continue;
+        }
         const { author, time } = of;
         // The end of a round is no act for a cause: the last change of that very round is. Others may have changed the surface since.
         const ended = author.kind === "exo" && act !== undefined ? roundEnded(act.id) : null;
-        const last = ended === null ? undefined : (ended.changed === revision ? acts : await at(ended.changed)).find((one) => one.author.kind === "exo" && one.round === ended.round);
+        const last = ended === null ? undefined : (ended.changed === revision ? acts : actsOf(await at(ended.changed))).find((one) => one.author.kind === "exo" && one.round === ended.round);
         listed.push({ id, revision, author, time, act: act?.id ?? null, cause: last?.cause ?? null });
       }
       return told(false);

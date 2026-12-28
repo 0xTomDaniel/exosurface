@@ -9,6 +9,7 @@ import { SurfaceDocument } from "../document-contract.ts";
 import { daysOf, saidOf, whenOf } from "../editor/versions-said.ts";
 import { everyKind, insert, plain, table } from "./every-kind.ts";
 import { exoTurns } from "./exo-turns.ts";
+import { damageVersions, madeAt, versionRows } from "./stored.ts";
 import { exoOf } from "./support.ts";
 import { done, named, versionsPage } from "./versions-page.ts";
 
@@ -127,4 +128,28 @@ void it("rule: the list says of each version what it was for and when it was mad
   const [listed] = (await page.list()).versions.filter(({ id }) => id === hers);
   assert.deepEqual([listed?.time, listed?.act, listed?.cause], [made, "z", null]);
   exos.release();
+});
+
+void it("rule: a version whose own row says no author, or no time there is, is in the list with those of the act that recorded it; with neither it says that it cannot be read, and the list opens all the same", async () => {
+  const surface = await exo.surface("Ann", line("a", "One"));
+  const page = await versionsPage(exo.server, surface.person, surface.session);
+  const ids = [named(await page.finish("first"))];
+  for (const n of [1, 2, 3]) {
+    done(await page.act(line(`l${String(n)}`, `Line ${String(n)}`)));
+    ids.push(named(await page.finish(`f${String(n)}`)));
+  }
+  const { versions } = await page.list();
+  const { dataDir } = exo.server;
+  const [, noAuthor = "", noTime = "", neither = ""] = ids;
+  const damage = (id: string, by: object) => {
+    const row = versionRows(dataDir, surface.session).find(({ name }) => name === id);
+    damageVersions(dataDir, surface.session, id, JSON.stringify({ ...(JSON.parse(row?.body ?? "") as object), ...by }));
+  };
+  damage(noAuthor, { author: undefined });
+  damage(noTime, { time: "bad" });
+  assert.deepEqual((await page.list()).versions.map(({ id, author, time }) => ({ id, author, time })), versions.map(({ id, author, time }) => ({ id, author, time })));
+  madeAt(dataDir, surface.session, new Map([[neither, "bad"]]));
+  const { versions: others, unreadable } = await page.list();
+  assert.deepEqual(unreadable, [neither]);
+  assert.deepEqual(others.map(({ id }) => id), versions.slice(1).map(({ id }) => id));
 });

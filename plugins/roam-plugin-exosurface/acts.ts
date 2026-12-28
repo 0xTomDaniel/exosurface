@@ -373,7 +373,11 @@ export function serveActs(host: ServerHost): Pick<Surfaces<unknown>, "forget"> {
         versions: async (asked, ctx) => {
           const { versions, next } = answered(await surfaces.versions({ session, ...asked }, () => mayRead.value, ctx));
           // Cast: the session of an Exo's own rows is one of Pi Roam's.
-          return { versions: versions.map(({ author, ...line }) => ({ ...line, author: author.kind === "exo" ? { ...author, session: author.session as SessionId } : author })), next };
+          return { versions: versions.map((one) => {
+            if ("unreadable" in one) return one;
+            const { author, ...line } = one;
+            return { ...line, author: author.kind === "exo" ? { ...author, session: author.session as SessionId } : author };
+          }), next };
         },
         bringBack: ({ cause, page, version, ref }, ctx) =>
           byCaller(async () => {

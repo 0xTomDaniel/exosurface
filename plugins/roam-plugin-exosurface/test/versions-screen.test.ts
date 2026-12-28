@@ -7,6 +7,7 @@ import { follow } from "../demo/report-follower.ts";
 import { insert, plain } from "./every-kind.ts";
 import { handleOn } from "./moving-hands.ts";
 import { oneServer, skip } from "./one-server.ts";
+import { madeAt } from "./stored.ts";
 import { undoingOn } from "./undoing-hands.ts";
 import { versionsOn } from "./versions-hands.ts";
 import { done, named, versionsPage } from "./versions-page.ts";
@@ -24,7 +25,7 @@ async function trip() {
   done(await page.act(change("museum", "nine", "ten"), { do: "remove", ref: "walk" }, line("tram", "Tram 28", "lunch")));
   named(await page.finish("second"));
   await surface.upToDate();
-  return { ...surface, page, old, hands: versionsOn(surface.browser), reported: () => follow(surface.page.server, surface.page.as, surface.session) };
+  return { ...surface, page, old, dataDir: surface.page.server.dataDir, hands: versionsOn(surface.browser), reported: () => follow(surface.page.server, surface.page.as, surface.session) };
 }
 const OLD = "added 3 blocks";
 const words = async (page: Awaited<ReturnType<typeof versionsPage>>) => (await page.stands()).map((block) => block.words[""]);
@@ -510,6 +511,79 @@ void it("rule: a button that brings back keeps the focus while others change its
     done(await page.bringBack("elsewhere", old));
     await hands.sees("The surface is the same today.");
     assert.match(await browser.evaluate<string>(FOCUS), /^Version of /u);
+  } finally {
+    await surface.close();
+  }
+});
+
+void it("rule: who takes the version back by the key before the bar could say that it was brought back is told no more of it, and offered no Undo", { skip }, async () => {
+  const surface = await trip();
+  try {
+    const { page, hands, browser } = surface;
+    await hands.look(OLD);
+    await hands.sees("Added since: Tram 28");
+    // The version of the act, which the page counts in, is asked for and waits; all else goes out.
+    await browser.evaluate(`(() => { const { send } = WebSocket.prototype; const late = []; const read = (data) => typeof data === "string" ? data : new TextDecoder("latin1").decode(data); WebSocket.prototype.send = function (data) { if (/\\{"version":/.test(read(data))) late.push([this, data]); else send.call(this, data); }; window.lateOnes = () => late.length; window.letGo = () => { WebSocket.prototype.send = send; for (const [one, data] of late) send.call(one, data); }; })()`);
+    await hands.press("Bring this version back");
+    await browser.wait("window.lateOnes() > 0");
+    await hands.press("Back to now");
+    await hands.sees("Museum at nine");
+    await undoingOn(browser).undo();
+    await surface.says("museum", "Museum at ten");
+    await letGo(browser);
+    // Once the page is done with that act, another may be sent.
+    await hands.look(OLD);
+    await browser.wait(`[...document.querySelectorAll(".exo-editor button")].some((one) => one.innerText === "Bring this version back" && !one.disabled && one.ariaDisabled !== "true")`);
+    await surface.press("Escape");
+    await hands.seesNot("Back to now");
+    assert.doesNotMatch(await hands.reads(), /You brought back/u);
+    assert.deepEqual(await hands.buttons("Undo"), []);
+    await surface.upToDate();
+    assert.deepEqual(await words(page), ["Museum at ten", "Tram 28", "Lunch at one"]);
+  } finally {
+    await surface.close();
+  }
+});
+
+void it("rule: the list leads back to the line it was opened from with the mouse, that once: opened later by the key, it leads back to its button", { skip }, async () => {
+  const surface = await trip();
+  try {
+    const { hands, browser } = surface;
+    await surface.putCaret("lunch");
+    await hands.press("Versions");
+    await hands.sees(OLD);
+    await surface.press("Escape");
+    await browser.wait(`document.activeElement?.closest(".b")?.dataset.id === "lunch"`);
+    await browser.evaluate(`[...document.querySelectorAll(".exo-editor button")].find((one) => one.innerText === "Versions").focus()`);
+    await surface.press("Enter");
+    await hands.sees(OLD);
+    await surface.press("Escape");
+    await hands.seesNot(OLD);
+    await browser.wait(`document.activeElement?.innerText === "Versions"`);
+  } finally {
+    await surface.close();
+  }
+});
+
+void it("rule: a version of which nothing is known any more is a line that says so; the list opens, and Older and Newer pass it by", { skip }, async () => {
+  const surface = await trip();
+  try {
+    const { page, hands, dataDir } = surface;
+    done(await page.act(change("lunch", "one", "two")));
+    const broken = named(await page.finish("third"));
+    done(await page.act(change("lunch", "two", "three")));
+    named(await page.finish("fourth"));
+    madeAt(dataDir, surface.session, new Map([[broken, "bad"]]));
+    await hands.press("Versions");
+    await hands.sees("This version cannot be read.");
+    await hands.press("changed Lunch at three");
+    await hands.press("Older");
+    await hands.press("Older");
+    await hands.sees("Lunch at one Now: Lunch at three");
+    await hands.press("Newer");
+    await hands.press("Newer");
+    await hands.sees("The surface is the same today.");
+    assert.deepEqual(surface.errors(), []);
   } finally {
     await surface.close();
   }

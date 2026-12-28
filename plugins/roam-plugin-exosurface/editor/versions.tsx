@@ -18,10 +18,11 @@ import { whenOf } from "./versions-said.ts";
 import "./versions.css";
 
 type Calls = Held<typeof SurfaceActs>["plain"];
-export type Version = Awaited<ReturnType<Calls["versions"]>>["versions"][number];
+type Line = Awaited<ReturnType<Calls["versions"]>>["versions"][number];
+export type Version = Exclude<Line, { readonly unreadable: true }>;
 /** The newest first. `isWhole`: the oldest is among them. */
 export interface Listed {
-  readonly versions: readonly Version[];
+  readonly versions: readonly Line[];
   readonly isWhole: boolean;
 }
 /** Bringing a version back, or `ref` of it alone, as the page's delivery sends it. */
@@ -67,7 +68,7 @@ function aboutOf(look: Look | undefined, mayBring: boolean): string {
 async function stayedAt(calls: Calls, { id, revision }: { readonly id: string; readonly revision: number }, version: Blocks): Promise<number | null> {
   for (let after: string | null = null; ;) {
     const part: Awaited<ReturnType<Calls["versions"]>> = await calls.versions(after === null ? {} : { after }, BACKGROUND_CONTEXT);
-    const made = part.versions.find((one) => one.act === id);
+    const made = part.versions.find((one) => !("unreadable" in one) && one.act === id);
     if (made !== undefined) return onlyIn(await readVersion((asked) => calls.read(asked, BACKGROUND_CONTEXT), made.id), version).length;
     after = part.next;
     // Those that follow are older than the act.
@@ -96,7 +97,7 @@ function useList(calls: Calls) {
     // Not the lines of last time: newer ones would push them down as the person presses one.
     setList(undefined);
     try {
-      const all: Version[] = [];
+      const all: Line[] = [];
       for (let after: string | null = null, isWhole = false; !isWhole;) {
         const part: Awaited<ReturnType<Calls["versions"]>> = await calls.versions(after === null ? {} : { after }, BACKGROUND_CONTEXT);
         if (mine !== run.current) return;
@@ -128,7 +129,7 @@ export function useVersions({ calls, page, box, name, send, isAgain, diagram }: 
   const [brought, setBrought] = useState<{ readonly words: string; readonly back?: () => Promise<boolean> }>();
   const button = useRef<HTMLButtonElement>(null);
   const bar = useRef<HTMLDivElement>(null);
-  /** Where the person was when they came to the list. */
+  /** Where the person was when they came to the list; no cursor when they came by the key. */
   const was = useRef<{ cursor: CursorPlace | undefined; scrolled: number }>({ cursor: undefined, scrolled: 0 });
   /** The line to show when the surface is back. */
   const shows = useRef<Ref>(undefined);
@@ -145,7 +146,9 @@ export function useVersions({ calls, page, box, name, send, isAgain, diagram }: 
       if (cursor === undefined || page?.returnTo(cursor) !== true) button.current?.focus({ preventScroll: true });
     });
   }, [page]);
-  const open = () => {
+  const open = (isPress: boolean) => {
+    // One remembered at a press is for that opening alone.
+    if (!isPress && at === undefined) was.current.cursor = undefined;
     setOpened(new Date());
     void load();
   };
@@ -214,12 +217,15 @@ export function useVersions({ calls, page, box, name, send, isAgain, diagram }: 
     setGoing(cause);
     setRefused(undefined);
     const end = send({ cause, version, ...(ref !== undefined && { ref }) });
-    const back = page.acted({ id: cause, refs: [...look.lines.map((one) => one.ref), ...look.since.flatMap(({ refs }) => refs)], saved: end.then(revisionOf) });
+    const act = { isUndone: false };
+    const back = page.acted({ id: cause, turned: () => { act.isUndone = true; }, refs: [...look.lines.map((one) => one.ref), ...look.since.flatMap(({ refs }) => refs)], saved: end.then(revisionOf) });
     const told = await end;
     const revision = revisionOf(told);
     // In one sentence, with its count.
     const stayed = revision == null || ref !== undefined ? "" : await stayedIn(calls, { id: cause, revision }, blocks);
     setGoing(undefined);
+    // Taken back while its count was on its way: there is no more to say of it, or to take back.
+    if (act.isUndone) return;
     const isHere = looked.current === version;
     if (revision == null) {
       if (isHere) setRefused(whyNot(told));
@@ -240,8 +246,9 @@ export function useVersions({ calls, page, box, name, send, isAgain, diagram }: 
     if (now?.back !== undefined && !(await now.back())) setBrought((newer) => newer ?? now);
   };
 
-  const n = list?.versions.findIndex(({ id }) => id === atId) ?? -1;
-  const [older, newer] = n < 0 ? [] : [list?.versions[n + 1], list?.versions[n - 1]];
+  const readable = list?.versions.flatMap((one) => ("unreadable" in one ? [] : [one])) ?? [];
+  const n = readable.findIndex(({ id }) => id === atId);
+  const [older, newer] = n < 0 ? [] : [readable[n + 1], readable[n - 1]];
   const said = going !== undefined ? (isAgain ? "Not saved yet. It keeps trying." : "Bringing it back…") : (refused ?? (blocks === null ? NOT_READ : undefined));
   return {
     inBar: (
