@@ -9,7 +9,8 @@ import { fileURLToPath } from "node:url";
 import { build } from "esbuild";
 import { BACKGROUND_CONTEXT as context, SIGN_IN_STORAGE } from "@earendil-works/pi-roam/v1";
 import { SignIns } from "@earendil-works/pi-roam/v1/server/sign-in";
-import { Browser, DESKTOP, targetPath, testServer, thingsStore } from "@earendil-works/pi-roam/v1/testing";
+import { Browser, DESKTOP, targetPath, thingsStore } from "@earendil-works/pi-roam/v1/testing";
+import { wholeServer } from "../test/lean-server.ts";
 import { clientOf, newSurface, personAt } from "../test/support.ts";
 import type { Kept, LettersState } from "../editor/letters.ts";
 import { LettersView, type Told } from "./letters-page/plugin.ts";
@@ -149,7 +150,7 @@ export type Roam = Awaited<ReturnType<typeof openRoam>>;
 /** Starts Pi Roam with the real plugin and the demo's page, a browser signed in as Ann, and Ben beside her. */
 export async function openRoam() {
   const page = await pagePlugin();
-  const server = await testServer({ plugins: [PLUGIN_FOLDER, page.at] }, context);
+  const server = await wholeServer({ plugins: [PLUGIN_FOLDER, page.at] });
   const link = await connection(server.port);
   const [ann, ben] = [await personAt(server, "Ann"), await personAt(server, "Ben")];
   const browser = await Browser.start();
