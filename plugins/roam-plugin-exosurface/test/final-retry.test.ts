@@ -14,11 +14,12 @@ import { SurfaceActs } from "../contract.ts";
 import { BLOCKS, drawTotal, exo, openEstimate, PRESS, startSession, turnsOf } from "../demo/estimate.ts";
 import { limited } from "../demo/limits.ts";
 import { onSurface, outside, told, watchWords } from "../demo/outside.ts";
-import { follow } from "../demo/report-follower.ts";
+import { follow, inWord } from "../demo/report-follower.ts";
 import { type Script, type ScriptedModel, scriptedModel, wordsOf } from "../demo/scripted-model.ts";
+import type { ExoOnSurface } from "../editor/exo-on-surface.ts";
 import { StoreObject } from "../surface-store.ts";
 import { killWorker } from "./kill-worker.ts";
-import { storedAct, storedRows } from "./stored.ts";
+import { storedAct } from "./stored.ts";
 import { clientOf, exoOf, personAt, startServer } from "./support.ts";
 
 const skip = process.env["CHROMIUM_BIN"] ? false : "no headless Chromium here (CHROMIUM_BIN)";
@@ -154,7 +155,7 @@ void it("corrects an answer outside the surface once, also after a change on it,
   const says = exoThat();
   const estimate = await estimateWith(says.script);
   const first = await estimate.press();
-  await estimate.over(first);
+  assert.equal(outcome(await estimate.over(first), first), "done");
   assert.equal(await estimate.total(), "Total: 42");
   assert.equal(estimate.corrections().length, 1, "one correction");
   assert.match(estimate.corrections()[0] ?? "", /only on this surface/);
@@ -162,11 +163,10 @@ void it("corrects an answer outside the surface once, also after a change on it,
 
   says.now = "a change, then words";
   const second = await estimate.press();
-  await estimate.over(second);
+  assert.equal(outcome(await estimate.over(second), second), "done");
   assert.equal(estimate.corrections().length, 1, "one correction, also after a change on the surface");
   assert.equal(await estimate.total(), "Total: 42");
-  // The drawing, the first answer, then the change of the second press and its answer after the correction.
-  assert.deepEqual(changesOf(server, estimate.session), [null, first, second, second].map((cause, at) => ({ revision: at + 1, cause })));
+  assert.equal(await revisionOf(server, estimate.session), 4, "the drawing, the first answer, then the change of the second press and its answer after the correction");
 
   says.now = "nothing";
   await estimate.over(await estimate.press());
@@ -238,10 +238,10 @@ void it("corrects a turn that answers several presses once, and keeps its words 
     });
     const behind = [await estimate.press(), await estimate.press()];
     answer();
-    await estimate.over(behind[1] ?? "");
+    const report = await estimate.over(behind[1] ?? "");
     assert.equal(estimate.turns().length, before + 4, "the three presses, and one correction for the two");
     assert.equal(estimate.corrections().length, 1);
-    return { first: { causes: [first], text: words }, both: { causes: behind, text: words } };
+    return { first: { causes: [first], text: words }, both: { causes: behind, text: words }, outcomes: behind.map((cause) => outcome(report, cause)) };
   };
   const { first, both } = await threePresses();
   assert.deepEqual(await kept(), [first, both], "the turn's words name both presses");
@@ -251,19 +251,14 @@ void it("corrects a turn that answers several presses once, and keeps its words 
   assert.equal(await estimate.total(), "Total: 42");
   assert.deepEqual(await kept(), [first, both, answered.first], "one answer on the surface answers both");
   // The change names the first of the two; its round, the same as in the transcript, finds the other.
-  assert.deepEqual(changesOf(server, estimate.session), [
-    { revision: 1, cause: null }, // Drawn for no press.
-    { revision: 2, cause: answered.both.causes[0] },
-  ]);
+  assert.deepEqual(answered.outcomes, ["done", "nothingToAdd"]);
+  assert.equal(await revisionOf(server, estimate.session), 2, "the drawing, and one change for both");
 });
 
-/** Exo's changes of a surface as saved, each with the act it names. */
-function changesOf({ dataDir }: TestServer, session: SessionId): readonly { readonly revision: number; readonly cause: string | null }[] {
-  const operations = [...storedRows(dataDir, session)].filter(([key]) => key.startsWith("operations exo"));
-  // The end of each round has a row too, with the version it left.
-  const made = operations.map(([, body]) => JSON.parse(body) as { revision: number; cause: string | null; version: string | null }).filter(({ version }) => version === null);
-  return made.map(({ revision, cause }) => ({ revision, cause })).sort((one, two) => one.revision - two.revision);
-}
+/** The surface's revision, which counts its changes; the end of a round is none. */
+const revisionOf = async (on: TestServer, session: SessionId): Promise<number> => (await (await clientOf(on, exoOf(session), session)).read()).revision;
+/** What the page says became of the act `cause`. */
+const outcome = ({ causes }: ExoOnSurface, cause: string) => causes.filter((one) => one.cause === cause).map(inWord)[0];
 
 void it("keeps the words of an Exo that may only read the surface, corrects it once and ends the turn", async () => {
   const answer = "Six of them come to 42 in all.";
@@ -362,9 +357,7 @@ void it("corrects an answer outside the surface once, and the open page shows on
     assert.equal(estimate.turns().length, 6, "no correction for a silent end");
 
     assert.deepEqual(await undelivered(its, estimate.session), [], "nothing is left for a fallback");
-    const [first, second] = await estimate.delivered();
-    // The drawing was asked for in the session's own chat, so it names no act.
-    assert.deepEqual(changesOf(its, estimate.session).map(({ cause }) => cause), [null, first, second, second]);
+    assert.equal(await revisionOf(its, estimate.session), 6, "the drawing, the two values typed, the first answer, then the change of the second press and its answer");
     assert.equal(await browser.evaluate("person.totals().length"), 1);
     const shown = await words();
     assert.match(shown, /42[^]*soon[^]*42/);
