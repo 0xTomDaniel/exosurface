@@ -95,5 +95,6 @@ export function changesOf(blocks: readonly ChangedState[]): { readonly refs: rea
   return { refs: all.map(({ ref }) => ref), changes };
 }
 
-/** What Exo reads of an act with what was finished before it. */
-export const withChanges = (words: string, changes: readonly Change[]): string => withData(words, "surface-changes", { changes });
+/** What Exo reads of an act with what was finished before it; `version`: the one those changes were recorded in. */
+export const withChanges = (words: string, changes: readonly Change[], version: string | null): string =>
+  withData(words, "surface-changes", { ...(version !== null && { version }), changes });

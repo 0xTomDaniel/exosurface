@@ -26,7 +26,7 @@ function surface(outline: string): Shown[] {
       priority: null, author: ann, changedBy: ann, at: 1, changedBefore: null, moves: [], typed: 1, other: 1};
   });
 }
-const refs = (blocks: readonly Shown[] | undefined) => blocks?.map(({ref}) => ref).join(' ');
+const refs = (blocks: readonly Pick<Shown, 'ref'>[] | undefined) => blocks?.map(({ref}) => ref).join(' ');
 /** The section a block is in, `ref | its blocks`. */
 const around = (blocks: Shown[], ref: string) => { const {section} = contextOf(blocks, ref); return section && `${String(section.ref)} | ${String(refs(section.blocks))}`; };
 
