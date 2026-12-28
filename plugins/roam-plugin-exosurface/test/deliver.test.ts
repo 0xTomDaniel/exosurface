@@ -30,14 +30,14 @@ type Device = Pick<ReturnType<typeof device>, "recordOf">;
 function pageOn(t: TestContext, on: Device, page: string, older: readonly string[], answer: (act: Act, nth: number) => unknown, ready: (act: Act) => Promise<Act> = (one) => Promise.resolve(one)) {
   const { context, cancel } = withCancel(BACKGROUND_CONTEXT);
   t.after(() => { cancel(); });
-  const sent: string[] = [];
+  const [sent, dropped]: [string[], string[]] = [[], []];
   const send = (one: Act) =>
     new Promise<unknown>((done) => {
       sent.push(one.words);
       done(answer(one, sent.length));
     });
-  const delivery = openDelivery({ page, older, recordOf: on.recordOf, calls: { edit: { ready, send } } }, context);
-  return { delivery, sent, die: () => { cancel(new Error("the page is gone")); }, make: (one: Act) => delivery.deliver("edit", one.id, one) };
+  const delivery = openDelivery({ page, older, recordOf: on.recordOf, calls: { edit: { ready, send, dropped: (one: Act) => { dropped.push(one.id); } } } }, context);
+  return { delivery, sent, dropped, die: () => { cancel(new Error("the page is gone")); }, make: (one: Act) => delivery.deliver("edit", one.id, one) };
 }
 const how = (ends: ReadonlyMap<string, Settled>) => [...ends].map(([id, end]) => [id, end.how]);
 const soon = () => new Promise((done) => setTimeout(done, 20));
@@ -115,6 +115,19 @@ void it("ends an act that cannot be made ready as refused, never sends it, and g
   const page = pageOn(t, device(), "p1", [], () => true, (one) => (one.id === "bad" ? Promise.reject(why) : Promise.resolve(one)));
   assert.deepEqual(await Promise.all([page.make(act("bad")), page.make(act("good"))]), [{ how: "refused", error: why }, { how: "answered", answer: true }]);
   assert.deepEqual(page.sent, ["good"]);
+});
+
+void it("drops nothing once its page's surface went, also when the refusal comes right then: the act waits for whoever opens it next", async (t) => {
+  const on = device();
+  const page = pageOn(t, on, "p1", [], () => {
+    page.die();
+    return { ok: false };
+  });
+  assert.equal((await page.make(act("a"))).how, "unknown");
+  assert.deepEqual([page.dropped, on.recordOf("p1").read().acts.map(({ id }) => id)], [[], ["a"]]);
+  const next = pageOn(t, on, "p1", [], () => ({ ok: false }));
+  assert.deepEqual(how(await next.delivery.allSettled()), [["a", "refused"]]);
+  assert.deepEqual([next.dropped, on.recordOf("p1").read().acts], [["a"], []]);
 });
 
 void it("says when the device keeps nothing, and leaves an act of a kind this page does not know where it is", async (t) => {

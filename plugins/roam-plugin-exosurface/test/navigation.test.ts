@@ -2,34 +2,60 @@
 // offline test server. What is written on the surfaces: surface-in-app.test.ts.
 import assert from "node:assert/strict";
 import { after, before, it } from "node:test";
+import { inspect } from "node:util";
 import { BACKGROUND_CONTEXT as context, type SessionId, type WorkspaceId } from "@earendil-works/pi-roam/v1";
 import { owner, type PagePerson, person, type TestServer, type TestThings, thingsStore } from "@earendil-works/pi-roam/v1/testing";
 import { openHome } from "../home/open-home.ts";
 import { childrenOf, copyStoppingBefore, joinGroup, leaveGroup, makeGroup, makeSession, placeAndSession, RoamWindow, selected, setStartApp, share, type Shown, startRoam, type StoppingCopy, touch } from "./support/roam-window.ts";
 
+/** What a stop ends with (`dieThere`). */
+const ENDED = "the test ended this at its stop";
+/** Where the server begins to open a person's Home, and to read their list. */
+const OPENS_HOME = "          home ??= inTurn(";
+const READS_LIST = "          await asPerson((theirs) =>";
+
+let copy: StoppingCopy;
 let server: TestServer;
 let things: TestThings;
 let tom: PagePerson;
 before(async () => {
-  server = await startRoam();
+  copy = await copyStoppingBefore("home/server.ts", OPENS_HOME, READS_LIST);
+  copy.goOn(); // It stops only for who a test names.
+  server = await startRoam({ plugin: copy.dir });
   things = await thingsStore(server.host, context);
   tom = await owner(server, context);
   await setStartApp(server, tom);
 });
 after(async () => {
   try {
-    assert.deepEqual(server.errors, []);
+    await RoamWindow.closeAll();
+    // The last test has one list fail; nothing else did, in the whole run.
+    assert.deepEqual(server.errors.filter((error) => !inspect(error).includes(ENDED)), []);
   } finally {
+    copy.dieThere();
     await server.close(context);
+    await copy.remove();
   }
 });
 
-interface Opened {
+interface Homed {
   readonly who: PagePerson;
-  readonly window: RoamWindow;
   readonly home: SessionId;
   readonly place: WorkspaceId;
+}
+interface Opened extends Homed {
+  readonly window: RoamWindow;
   readonly address: string;
+}
+
+/** Someone with a Home and no window, as nobody looks at theirs. */
+async function homed(name: string): Promise<Homed> {
+  const who = await person(server, { name }, context);
+  const home = await server.host.root((asServer) => openHome(who.person, asServer), context);
+  assert.ok(home !== undefined);
+  const { parent } = (await things.workspace(home, context)) ?? {};
+  assert.ok(parent !== undefined);
+  return { who, home, place: parent };
 }
 
 /** `who` with Exo open on their Home. */
@@ -73,7 +99,7 @@ void it("lists Home, then a person's own surfaces by latest activity, and no oth
 });
 
 void it("lists for an owner of the Pi only what is shared with them or their group, from that surface's next change on", async () => {
-  const [ada, toms] = await Promise.all([newcomer("Ada"), atHome(tom)]);
+  const [ada, toms] = await Promise.all([homed("Ada"), atHome(tom)]);
   const alone = await makeSession(things, ada.place, "Ada alone", ada.who);
   const direct = await makeSession(things, ada.place, "Direct", ada.who);
   const grouped = await makeSession(things, ada.place, "Grouped", ada.who);
@@ -97,11 +123,11 @@ void it("lists for an owner of the Pi only what is shared with them or their gro
     await toms.window.open(`/at/w/${session}`);
     assert.deepEqual(names(await toms.window.inView(session)), ["Home"], "hidden, not locked");
   }
-  await Promise.all([ada.window.close(), toms.window.close()]);
+  await toms.window.close();
 });
 
 void it("shows an owner of the Pi a new and an ended share when they open Exo again", async () => {
-  const [ben, toms] = await Promise.all([newcomer("Ben"), atHome(tom)]);
+  const [ben, toms] = await Promise.all([homed("Ben"), atHome(tom)]);
   const work = await makeSession(things, ben.place, "Work", ben.who);
   await toms.window.listing("Home");
   await share(things, work, party(tom), ben.who);
@@ -117,11 +143,11 @@ void it("shows an owner of the Pi a new and an ended share when they open Exo ag
   await things.unsetRole({ workspace: work, party: party(tom) }, context);
   await second.window.open();
   await second.window.listing("Home");
-  await Promise.all([ben.window.close(), toms.window.close(), second.window.close()]);
+  await Promise.all([toms.window.close(), second.window.close()]);
 });
 
 void it("lists another person's Home only when that Home was shared, as an ordinary row", async () => {
-  const [ida, kim] = await Promise.all([newcomer("Ida"), newcomer("Kim")]);
+  const [ida, kim] = await Promise.all([homed("Ida"), newcomer("Kim")]);
   const work = await makeSession(things, ida.place, "Work", ida.who);
   await share(things, work, party(kim.who), ida.who);
   await kim.window.listing("Home", "Work");
@@ -132,11 +158,11 @@ void it("lists another person's Home only when that Home was shared, as an ordin
     { name: "Home", icon: null, current: false },
     { name: "Work", icon: null, current: false },
   ]);
-  await Promise.all([ida.window.close(), kim.window.close()]);
+  await kim.window.close();
 });
 
 void it("lists a shared surface for a guest who comes by its link, before they have a Home", async () => {
-  const eli = await newcomer("Eli");
+  const eli = await homed("Eli");
   const guest = await person(server, { name: "Fay" }, context);
   const work = await makeSession(things, eli.place, "Work", eli.who);
   await share(things, work, party(guest), eli.who);
@@ -151,72 +177,37 @@ void it("lists a shared surface for a guest who comes by its link, before they h
   await window.choose(""); // her Home's row, before it has a session
   await window.inViewBut(work);
   assert.equal(selected(await window.listing("Home", "Work")), "Home");
-  await Promise.all([eli.window.close(), window.close()]);
+  await window.close();
 });
 
 void it("lists what is shared later with someone who has no role left in the Pi, without a reload", async () => {
-  const [amy, sue] = await Promise.all([newcomer("Amy"), newcomer("Sue")]);
+  const [amy, sue] = await Promise.all([homed("Amy"), newcomer("Sue")]);
   const work = await makeSession(things, amy.place, "Work", amy.who);
   await things.removeWorkspace({ workspace: sue.place, parent: things.pi }, context);
   await sue.window.open();
   await sue.window.problem(); // her Home is gone, and Exo makes no other
   await share(things, work, party(sue.who), amy.who);
   await sue.window.listing("Home", "Work");
-  await Promise.all([amy.window.close(), sue.window.close()]);
+  await sue.window.close();
 });
-
-/** Runs `play` on a server of its own whose plugin stops just before `statement` of `file`. */
-async function stoppingBefore(file: string, statement: string, play: (copy: StoppingCopy, other: TestServer, maker: PagePerson, guest: PagePerson, work: SessionId) => Promise<void>): Promise<void> {
-  const copy = await copyStoppingBefore(file, statement);
-  try {
-    const other = await startRoam({ plugin: copy.dir });
-    try {
-      const maker = await owner(other, context);
-      await setStartApp(other, maker);
-      const its = await thingsStore(other.host, context);
-      const home = await other.host.root((asServer) => openHome(maker.person, asServer), context); // the test's own code: it does not stop
-      assert.ok(home !== undefined);
-      const { parent } = (await its.workspace(home, context)) ?? {};
-      assert.ok(parent !== undefined);
-      await play(copy, other, maker, await person(other, { name: "Guy" }, context), await makeSession(its, parent, "Work", maker));
-    } finally {
-      copy.goOn();
-      await RoamWindow.closeAll();
-      await other.close(context);
-    }
-  } finally {
-    await copy.remove();
-  }
-}
 
 void it("lists what is shared with a newcomer whose place is never made", async () => {
-  await stoppingBefore("home/open-home.ts", "  const saved = await placeOf", async (copy, other, maker, guest, work) => {
-    const window = await RoamWindow.signedIn(other, guest);
-    await window.open();
-    await copy.stopped();
-    await window.listing("Home");
-    await share(await thingsStore(other.host, context), work, party(guest), maker);
-    await window.listing("Home", "Work");
-    assert.deepEqual(other.errors, []);
-  });
-});
-
-void it("says so when the list fails, until the next good one", async () => {
-  await stoppingBefore("home/my-surfaces.ts", "  const store = await ctx.get(PlaceStore", async (copy, other, maker, guest, work) => {
-    await share(await thingsStore(other.host, context), work, party(guest), maker);
-    const window = await RoamWindow.signedIn(other, guest);
-    await window.open();
-    await copy.stopped();
-    await window.surface();
-    copy.dieThere();
-    assert.match((await window.problem()).problem ?? "", /could not list your surfaces/u);
-    copy.goOn(); // Chord starts it again by itself
-    assert.equal((await window.listing("Home", "Work")).problem, null);
-  });
+  const [ivy, guy] = [await homed("Ivy"), await person(server, { name: "Guy" }, context)];
+  const work = await makeSession(things, ivy.place, "Work", ivy.who);
+  copy.stopAt(guy.person, OPENS_HOME);
+  const window = await RoamWindow.signedIn(server, guy);
+  await window.open();
+  await copy.stoppedFor(guy.person);
+  await window.listing("Home");
+  await share(things, work, party(guy), ivy.who);
+  await window.listing("Home", "Work");
+  assert.deepEqual(server.errors, []);
+  await window.close();
+  copy.goOn();
 });
 
 void it("takes the row and the surface away at once when access ends", async () => {
-  const [lea, max] = await Promise.all([newcomer("Lea"), newcomer("Max")]);
+  const [lea, max] = await Promise.all([homed("Lea"), newcomer("Max")]);
   const work = await makeSession(things, lea.place, "Work", lea.who);
   await share(things, work, party(max.who), lea.who);
   await max.window.listing("Home", "Work");
@@ -228,7 +219,7 @@ void it("takes the row and the surface away at once when access ends", async () 
   assert.deepEqual([lost.session, names(await max.window.listing("Home"))], [null, ["Home"]]);
   await max.window.open();
   assert.deepEqual(names(await max.window.inView(max.home)), ["Home"]);
-  await Promise.all([lea.window.close(), max.window.close()]);
+  await max.window.close();
 });
 
 void it("opens rows, links and Back in the one window, and Home at the start address", async () => {
@@ -256,7 +247,7 @@ void it("opens rows, links and Back in the one window, and Home at the start add
 });
 
 void it("lists a surface shared with a group for its members, and nothing for the group's role on a whole place", async () => {
-  const [zoe, gil] = await Promise.all([newcomer("Zoe"), newcomer("Gil")]);
+  const [zoe, gil] = await Promise.all([homed("Zoe"), newcomer("Gil")]);
   const [shared, other] = [await makeSession(things, zoe.place, "Shared", zoe.who), await makeSession(things, zoe.place, "Other", zoe.who)];
   const crew = await makeGroup(things, "Crew", gil.who);
   await share(things, zoe.place, { kind: "group", group: crew }, zoe.who);
@@ -272,12 +263,12 @@ void it("lists a surface shared with a group for its members, and nothing for th
   await gil.window.listing("Home");
   await joinGroup(things, crew, gil.who);
   await gil.window.listing("Home", "Shared"); // shared with the group before he joined it
-  await Promise.all([zoe.window.close(), gil.window.close()]);
+  await gil.window.close();
 });
 
 // How the two relate in Pi Roam 1.11.0, which the README tells.
 void it("a role on a place opens every surface in it; a role on one surface opens nothing else", async () => {
-  const [ora, pam, quin] = await Promise.all([newcomer("Ora"), newcomer("Pam"), newcomer("Quin")]);
+  const [ora, pam, quin] = await Promise.all([homed("Ora"), newcomer("Pam"), newcomer("Quin")]);
   const one = await makeSession(things, ora.place, "One", ora.who);
   const two = await makeSession(things, ora.place, "Two", ora.who);
   await share(things, ora.place, party(pam.who), ora.who);
@@ -292,5 +283,22 @@ void it("a role on a place opens every surface in it; a role on one surface open
   await share(things, one, party(pam.who), ora.who);
   await touch(things, one, Date.now() + 1000);
   await pam.window.listing("Home", "One"); // the place's role alone lists neither Two nor its maker's Home
-  await Promise.all([ora.window.close(), pam.window.close(), quin.window.close()]);
+  await Promise.all([pam.window.close(), quin.window.close()]);
+});
+
+// Last, as it is the one that has the server report an error.
+void it("says so when the list fails, until the next good one", async () => {
+  const [ivo, gus] = [await homed("Ivo"), await person(server, { name: "Gus" }, context)];
+  await share(things, await makeSession(things, ivo.place, "Work", ivo.who), party(gus), ivo.who);
+  assert.deepEqual(server.errors, []);
+  copy.stopAt(gus.person, READS_LIST);
+  const window = await RoamWindow.signedIn(server, gus);
+  await window.open();
+  await copy.stoppedFor(gus.person);
+  await window.surface();
+  copy.dieThere();
+  assert.match((await window.problem()).problem ?? "", /could not list your surfaces/u);
+  copy.goOn(); // Chord starts it again by itself
+  assert.equal((await window.listing("Home", "Work")).problem, null);
+  await window.close();
 });

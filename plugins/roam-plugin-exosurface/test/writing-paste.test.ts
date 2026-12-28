@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { it } from "node:test";
 import { insert } from "./every-kind.ts";
 import { oneServer } from "./one-server.ts";
-import { drawn, hold, line, same, saved, seen, skip, until } from "./writing-live.ts";
+import { drawn, hold, line, offeredBy, same, saved, seen, skip, until, watched } from "./writing-live.ts";
 
 const openSurface = await oneServer();
 
@@ -73,8 +73,8 @@ void it("a paste of someone who may write no more is refused, saves nothing, and
   const surface = await openSurface([line("one", "first"), line("two", "")]);
   try {
     const bob = await surface.another("Bob");
-    const kept = (words: string) => bob.browser.evaluate<boolean>(`Object.values(localStorage).some((kept) => kept.includes(${JSON.stringify(words)}) && kept.includes("offered"))`);
     await bob.putCaret("two");
+    const story = await watched(bob);
     const { release } = await hold(bob);
     const many = Array.from({ length: 1000 }, (_, n) => `${String(n)} ${"word ".repeat(13)}end`);
     await bob.paste(many.join("\n"));
@@ -82,8 +82,12 @@ void it("a paste of someone who may write no more is refused, saves nothing, and
     assert.equal((await drawn(bob)).length, 1001);
     await surface.role(bob, "viewer");
     await release();
-    await until("it is taken back", async () => same(await drawn(bob), ["first", ""]));
-    await until("the words are kept", async () => (await kept("999 word")) && (await kept("0 word")) && (await kept("typed after")));
+    await until("it is taken back", async () => same(await drawn(bob), ["first", ""]), story);
+    const missing = async () => {
+      const offered = (await offeredBy(bob)).flatMap((words) => words.split("\n"));
+      return [...many, "typed after"].filter((words) => !offered.includes(words));
+    };
+    await until("the words are offered", async () => (await missing()).length === 0, async () => `missing ${JSON.stringify((await missing()).map((words) => words.slice(0, 12))).slice(0, 200)}, ${await story()}`);
     assert.deepEqual(await saved(surface), ["first", ""]);
     assert.deepEqual(surface.errors(), []);
   } finally {
