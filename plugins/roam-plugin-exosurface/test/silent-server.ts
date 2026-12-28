@@ -16,7 +16,7 @@ interface Derives {
 type Factory = (params: unknown, caller: { readonly kind: string }, admitted: unknown, self: Derives) => object;
 
 /** `held` with `own` in place of its `key`. Its other methods stay its own: they are no use on another object. */
-const having = <T extends object>(held: T, key: string, own: unknown): T => new Proxy(held, {
+export const having = <T extends object>(held: T, key: string, own: unknown): T => new Proxy(held, {
   get: (_target, asked) => {
     if (asked === key) return own;
     const member: unknown = Reflect.get(held, asked, held);
