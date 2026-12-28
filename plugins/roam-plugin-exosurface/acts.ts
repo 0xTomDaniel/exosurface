@@ -2,10 +2,10 @@
 // of the document's store; the rows beside it are made here, by `rowsOf`.
 import { isDeepStrictEqual } from "node:util";
 import { allow, deny, forbidden, invalid, type SessionId, type Static } from "@earendil-works/pi-roam/v1";
-import type { Block, Surface } from "../roam-page-code/built/live-document.js";
+import type { Block, Shown, Surface } from "../roam-page-code/built/live-document.js";
 import { writeEdits } from "../roam-page-code/built/live-write.js";
 import { SurfaceActs } from "./contract.ts";
-import { type Asked, type Dispatch, dispatchesOf, pressText, withData } from "./dispatch.ts";
+import { type Asked, type Dispatch, dispatchesOf, pickText, pressText, withData } from "./dispatch.ts";
 import type { CauseId } from "./editor/exo-on-surface.ts";
 import { changeEdits, insertEdits, markEdits, moveEdits, removeEdits, threadWritten, valueEdits, type Write, writtenBack } from "./exo-form.ts";
 import { changesOf, knownOf, withChanges } from "./finished.ts";
@@ -52,11 +52,12 @@ class Outrun extends Error {}
 /** How often an act is worked out anew because it was outrun. */
 const TRIES = 5;
 
-type Answer = { ok: true } | { ok: false; again: boolean; say: string };
-const refused = ({ code, say }: { readonly code: string; readonly say: string }): Answer => ({ ok: false, again: code === "busy", say });
+interface NotActed { ok: false; again: boolean; say: string }
+type Answer = { ok: true } | NotActed;
+const refused = ({ code, say }: { readonly code: string; readonly say: string }): NotActed => ({ ok: false, again: code === "busy", say });
 /** An act that is kept, also when it is delivered again after it was dropped (dispatch.ts): then the person hears why it started nothing. */
 const kept = ({ dropped }: Pick<Dispatch, "dropped">): Answer => (dropped === undefined ? { ok: true } : { ok: false, again: false, say: SAYS[dropped] });
-const UNANSWERED: Answer = { ok: false, again: true, say: "Pi Roam does not say now who may do this here. Exo was not asked; send it again." };
+const UNANSWERED: NotActed = { ok: false, again: true, say: "Pi Roam does not say now who may do this here. Exo was not asked; send it again." };
 /** The blocks Exo's edits are about. */
 const editedBy = (edits: readonly SurfaceEdit[]) => edits.flatMap((edit) => (edit.do === "insert" ? [edit.block.ref] : "ref" in edit ? [edit.ref] : []));
 
@@ -127,7 +128,7 @@ export function serveActs(host: ServerHost): Pick<Surfaces<unknown>, "forget"> {
         return { kept: false };
       };
       /** Runs an act of a person's: who acts is the signed-in caller, never anything the page says. Its no is their answer. */
-      const byCaller = async (act: (by: Pick<Dispatch, "person" | "name">) => Promise<Answer>): Promise<Answer> => {
+      const byCaller = async <Done extends { ok: true }>(act: (by: Pick<Dispatch, "person" | "name">) => Promise<Done | NotActed>): Promise<Done | NotActed> => {
         if (caller.kind !== "person") throw forbidden("exosurface: only a person acts this way");
         try {
           return await act({ person: caller.person, name: caller.name });
@@ -161,12 +162,26 @@ export function serveActs(host: ServerHost): Pick<Surfaces<unknown>, "forget"> {
         readonly at?: number | undefined;
         readonly finished?: readonly string[] | undefined;
       }
+      type Alongside = (tx: ServerTx, rows: ReturnType<typeof rowsOf>) => Promise<void>;
+      /** An act that changes the surface too. */
+      interface Changes {
+        readonly asked: Asked;
+        /** Where its turn's start is read, when that is to have the change. */
+        readonly start?: Parameters<typeof turnStart>[0];
+        /** Saves `alongside` with the change, or neither. */
+        readonly save: (alongside: Alongside) => ReturnType<typeof surfaces.operate>;
+      }
+      /** `change`: works it out, anew in each try. `refs` as in `Asks`. */
+      interface Changing {
+        readonly refs: readonly string[];
+        readonly change: () => Promise<Changes>;
+      }
       /** The person's words for the whole surface, and where they are to stand on it as a line. */
       type OnLine = Readonly<{ text: string; line: Readonly<{ ref: string; parent: string | null; before: string | null }> }>;
       /** Saves `alongside` with the request's line, a new one, or neither. */
-      const putLine = async ({ text, line: { ref, parent, before } }: OnLine, { cause, page, at }: Pick<Act, "cause" | "page"> & { readonly at: number }, ctx: SaveCtx, alongside: (tx: ServerTx, rows: ReturnType<typeof rowsOf>) => Promise<void>) => {
+      const putLine = async ({ text, line: { ref, parent, before } }: OnLine, { cause, page, at }: Pick<Act, "cause" | "page"> & { readonly at: number }, ctx: SaveCtx, alongside: Alongside) => {
         const put: SurfaceEdit = { do: "insert", block: { ref, type: "text", text: true, value: { as: "plain" } }, words: { "": text }, parent, before };
-        const told = await surfaces.operate({ session, id: `line of ${cause}`, page, seen: at, edits: [put] }, () => mayEdit.value, ctx, async (tx, rows, { revision }) => {
+        const told = await surfaces.operate({ session, id: `line of ${cause}`, page, seen: at, finishes: true, edits: [put] }, () => mayEdit.value, ctx, async (tx, rows, { revision }) => {
           await alongside(tx, rows);
           rows.known.know(tx, session, [ref], revision);
         });
@@ -175,12 +190,13 @@ export function serveActs(host: ServerHost): Pick<Surfaces<unknown>, "forget"> {
       };
       /**
        * Keeps an act with what its person finished before it: one version, one row, one turn, saved together or not at all.
-       * Answers null, with nothing kept, when none of it is to be told. With `onLine` the request's line and its act are always
-       * kept, together; a version of what was finished is recorded just before, as the surface was without the line.
+       * Answers null, with nothing kept, when none of it is to be told. An act that is `Changing`
+       * is always kept, together with its change; a version of what was finished is recorded just before, as the surface was without it.
        */
-      const keepFinished = async ({ page, ...by }: Act, { at = 0, finished = [] }: Finished, { refs: about, reads, ask }: Asks, ctx: SaveCtx, onLine?: OnLine): Promise<Answer | null> => {
+      const keepFinished = async ({ page, ...by }: Act, { at = 0, finished = [] }: Finished, asks: Asks | Changing, ctx: SaveCtx): Promise<Answer | null> => {
         const act = { session, ...by };
         const isLook = act.kind === "edit";
+        const reads = "ask" in asks ? asks.reads : undefined;
         const refs = [...new Set(finished)];
         for (let left = TRIES; left > 0; left--) {
           const seen = await surfaces.save({ session }, () => mayEdit.value, ctx, async (tx, rows) => {
@@ -198,10 +214,11 @@ export function serveActs(host: ServerHost): Pick<Surfaces<unknown>, "forget"> {
           if (!now.ok) return { ok: false, again: false, say: `${now.reason} Exo was not asked.` };
           if (now.revision < at) return { ok: false, again: false, say: "The surface does not have this change. Exo was not asked." };
           const told = changesOf(now.blocks);
-          if (told.refs.length === 0 && onLine === undefined) return null;
+          if (told.refs.length === 0 && "ask" in asks) return null;
           // An edit is about the first block it names, or the whole surface when that one is gone.
           const [first = null] = now.blocks.flatMap(({ ref, now }) => (ref === finished[0] && now !== null ? [ref] : []));
-          const start = await turnStart(surfaces, { session, refs: [...about, ...told.refs] }, () => mayRead.value, ctx);
+          const own = "ask" in asks ? asks : await asks.change();
+          const start = await turnStart(("ask" in own ? undefined : own.start) ?? surfaces, { session, refs: [...asks.refs, ...told.refs] }, () => mayRead.value, ctx);
           if (!start.ok) return start;
           try {
             const beside = async (tx: ServerTx, rows: ReturnType<typeof rowsOf>, version: string | null, asks: () => ReturnType<Asks["ask"]>) => {
@@ -216,14 +233,14 @@ export function serveActs(host: ServerHost): Pick<Surfaces<unknown>, "forget"> {
             // A finish's id is one of its own among all of the person's: no operation of a page's is called so.
             const finish = (alongside?: Parameters<typeof surfaces.finish>[3]) => surfaces.finish({ session, id: `finished before ${act.cause}`, page, ...(reads && { reads }) }, () => mayEdit.value, ctx, alongside);
             let recorded: string | null = null;
-            if (onLine !== undefined && told.refs.length > 0) {
+            if (!("ask" in own) && told.refs.length > 0) {
               const made = await finish();
               if (!made.ok) return refused(made);
               recorded = made.version;
             }
-            const done = onLine === undefined
-              ? await finish((tx, rows, made, inSave) => beside(tx, rows, made.version, () => ask(inSave, tx, rows)))
-              : await putLine(onLine, { cause: act.cause, page, at }, ctx, (tx, rows) => beside(tx, rows, recorded, () => Promise.resolve({ ref: null, said: onLine.text, text: withData(onLine.text, "surface-line", { ref: onLine.line.ref }) })));
+            const done = "ask" in own
+              ? await finish((tx, rows, made, inSave) => beside(tx, rows, made.version, () => own.ask(inSave, tx, rows)))
+              : await own.save((tx, rows) => beside(tx, rows, recorded, () => Promise.resolve(own.asked)));
             if (done.ok) return { ok: true };
             if (done.code === "elsewhere") throw new Elsewhere();
             return refused(done);
@@ -257,6 +274,30 @@ export function serveActs(host: ServerHost): Pick<Surfaces<unknown>, "forget"> {
             reads: (surface) => offered(surface, ref).reads,
             ask: async (now) => ({ ref, text: pressed(await now.surface(), ref, (of, slot) => now.words(of, slot)) }),
           }, ctx)),
+        pick: ({ cause, page, ref, picked, at = 0, finished }, ctx) =>
+          byCaller(async (by) => {
+            const operation = { session, id: cause, page, seen: at };
+            const told = await keepFinished({ kind: "choice", cause, ...by, page }, { at, finished }, { refs: [ref], change: async () => {
+              const now = await surfaces.read(session, () => mayRead.value, ctx);
+              if (!now.ok) throw new NoAct(`${now.reason} Nothing was sent.`);
+              const text = pickedIn(now.blocks, ref, picked);
+              // As this save leaves it: on any other revision it is worked out anew.
+              const after = { ...now, revision: now.revision + 1, blocks: now.blocks.map((block) => (block.ref === ref ? { ...block, value: { ...block.value, picked } } : block)) };
+              return {
+                asked: { ref, text },
+                start: { read: () => Promise.resolve(after) },
+                save: (alongside) => surfaces.operate({ ...operation, finishes: true, edits: [{ do: "value", ref, field: "picked", value: picked }] }, () => mayEdit.value, ctx, async (tx, rows, { revision }) => {
+                  if (revision !== after.revision) throw new Outrun();
+                  await alongside(tx, rows);
+                  rows.known.know(tx, session, [ref], revision);
+                }),
+              };
+            } }, ctx);
+            if (told?.ok === false) return told;
+            // Taken by now, also when it was sent before: asked again, it only says in which revision.
+            const taken = await surfaces.operate({ ...operation, edits: [] }, () => mayEdit.value, ctx);
+            return taken.ok ? { ok: true, revision: taken.revision } : refused(taken);
+          }),
         request: ({ cause, page, text, ref, line, ...before }, ctx) =>
           byCaller(async (by) => {
             const act: Act = { kind: "request", cause, ...by, page };
@@ -271,7 +312,10 @@ export function serveActs(host: ServerHost): Pick<Surfaces<unknown>, "forget"> {
             if (line === undefined) return keepWith(act, before, asks, ctx);
             if (ref !== null) throw invalid("args", "a request with a line is about the whole surface");
             if (text.trim() === "") throw new NoAct("The request is empty. Nothing was sent.");
-            return (await keepFinished(act, before, asks, ctx, { text, line })) ?? { ok: true };
+            return (await keepFinished(act, before, { refs: [], change: () => Promise.resolve({
+              asked: { ref: null, said: text, text: withData(text, "surface-line", { ref: line.ref }) },
+              save: (alongside) => putLine({ text, line }, { cause, page, at: before.at ?? 0 }, ctx, alongside),
+            }) }, ctx)) ?? { ok: true };
           }),
         comment: ({ cause, page, message, text, on, ...before }, ctx) =>
           byCaller(async (by) => {
@@ -377,7 +421,7 @@ function answered<T extends { readonly ok: true } | { readonly ok: false; readon
 type Found<T> = T extends { readonly ok: true } ? Omit<T, "ok"> : never;
 
 /** Whether a block stands in a group that is marked as an example: nothing in one is real. */
-function inExample({ blocks }: Surface, { parent }: Block): boolean {
+function inExample({ blocks }: { readonly blocks: ReadonlyMap<string, Block> }, { parent }: Block): boolean {
   for (let above = parent; above !== null; ) {
     const group = blocks.get(above);
     if (group === undefined) return false;
@@ -413,6 +457,22 @@ function pressed(surface: Surface, ref: string, words: Words): string {
     button: ref, label, action,
     values: Object.fromEntries(values.map(({ ref, value }) => [ref, value])),
   });
+}
+
+/** What Exo reads of a pick in the choice `ref`, from the surface before it. Throws why it is none. */
+function pickedIn(shown: readonly Shown[], ref: string, picked: readonly string[]): string {
+  const blocks = new Map(shown.map((block) => [block.ref, block]));
+  const choice = blocks.get(ref);
+  const before = choice?.type === "input" && choice.value["holds"] === "choice" ? choice.value["picked"] : undefined;
+  const optionsOf = (refs: readonly unknown[]) => refs.flatMap((name) => {
+    const option = typeof name === "string" ? blocks.get(name) : undefined;
+    return option?.type === "option" && option.parent === ref ? [{ option: option.ref, label: option.words[""] ?? "", sends: option.value["sends"] }] : [];
+  });
+  const now = optionsOf(picked);
+  if (choice === undefined || !Array.isArray(before) || now.length < picked.length) throw new NoAct("This choice or its option is no longer on the surface. Nothing was sent.");
+  if (inExample({ blocks }, choice)) throw new NoAct("This choice is part of an example. Nothing was sent.");
+  if (isDeepStrictEqual(before, picked)) throw new NoAct("This is picked already. Nothing was sent.");
+  return pickText({ choice: ref, label: choice.words[""] ?? "", picked: now, before: optionsOf(before) });
 }
 
 type Offered = string | number | boolean | null | { readonly number: number; readonly unit: string } | readonly string[];
