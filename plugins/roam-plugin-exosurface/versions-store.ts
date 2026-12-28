@@ -122,7 +122,7 @@ export function versionsOf(self: Pick<RowsSelf, "table">) {
     const [part] = (await tx.page(parts, query(Parts).where((one) => eq(one.session, session)).orderBy((one) => one.number, "desc"), 1)).items;
     const known = new Map<string, number>();
     // One that is damaged is no reason to refuse a finish: its parts are kept anew.
-    const list = row === undefined || row.last === 0 ? null : listOf(row.body);
+    const list = row === undefined || row.last === 0 ? null : listOf(row);
     if (list !== null) for (const [number, body] of await partsOf(tx, session, list)) known.set(body, number);
     return { known, last: Math.max(row?.last ?? 0, part?.number ?? 0) };
   };
@@ -152,7 +152,7 @@ export function versionsOf(self: Pick<RowsSelf, "table">) {
       const row = await tx.get(versions, { session, id });
       if (row === undefined) return { ok: true, version: null };
       const unreadable = (why: string) => ({ ok: false, reason: `The version ${id} of this surface cannot be read: ${why}.` }) as const;
-      const version = listOf(row.body);
+      const version = listOf(row);
       if (version === null) return unreadable("its row is damaged");
       if (row.last === 0) return { ok: true, version };
       const bodies = await partsOf(tx, session, version);
@@ -174,11 +174,11 @@ export function versionsOf(self: Pick<RowsSelf, "table">) {
     },
   };
 }
-/** The body of a version's row; null for a damaged one. */
-function listOf(body: string): Listed | null {
+/** The body of a version's row; null for a damaged one. Where `last` is 0 its messages are the version's own. */
+function listOf({ last, body }: { readonly last: number; readonly body: string }): Listed | null {
   try {
     const read = JSON.parse(body) as Listed;
-    return Array.isArray(read.messages) ? read : null;
+    return Array.isArray(read.messages) && (last === 0 || read.messages.every(Number.isSafeInteger)) ? read : null;
   } catch {
     return null;
   }
