@@ -1,10 +1,12 @@
 // The connection breaks once in the moment the page opens its texts, in a real browser on a real Pi Roam server: without a reload
-// every line and field comes back to be typed in, and what was typed before its text was open is saved, once.
+// every line and field comes back to be typed in, and what was typed before its text was open is saved, once. So too when the disk
+// refuses a save in that moment, once it takes writes again.
 import assert from "node:assert/strict";
 import { it, type TestContext } from "node:test";
 import type { Browser } from "@earendil-works/pi-roam/v1/testing";
 import { insert, plain } from "./every-kind.ts";
 import { oneServer, skip } from "./one-server.ts";
+import { refuseSteps } from "./stored.ts";
 
 const LINES = [
   insert("lunch", plain, { "": "Lunch" }),
@@ -121,4 +123,62 @@ void it("what another person types in the same line during the cut stands beside
   for (const one of [ann, bob]) await one.says("lunch", "Our big Lunch at one!");
   await ann.saved((blocks) => { assert.equal(blocks.get("lunch")?.words[""], "Our big Lunch at one!"); });
   assert.deepEqual(ann.errors(), []);
+});
+
+const SAYS_SO = `(document.querySelector(".status")?.innerText.includes("This surface could not be saved.") === true)`;
+/** From its next load on the page notes in `window.steady` each time that sentence comes and goes. */
+const notesTheSentence = (browser: Browser) => browser.call("Page.addScriptToEvaluateOnNewDocument", { source: `
+  window.steady = [];
+  new MutationObserver(() => { const says = ${SAYS_SO}; if (window.steady.at(-1) !== says) window.steady.push(says); }).observe(document, { subtree: true, childList: true, characterData: true });` });
+
+void it("rule: texts that the disk refuses to open say so steadily, and once it takes writes again they open with what was typed before and meanwhile, once", { skip }, async (t) => {
+  const ann = await openSurface([...LINES, insert("tea", plain, { "": "Tea" })]);
+  t.after(() => ann.close());
+  const { browser } = ann, { dataDir } = ann.page.server;
+  await notesTheSentence(browser);
+  await ann.putCaret("lunch");
+  refuseSteps(dataDir, true);
+  try {
+    await ann.type(" at one");
+    await browser.wait(SAYS_SO);
+    await browser.reload();
+    await browser.wait(SAYS_SO);
+    await ann.click(ann.part("tea", ".txt"));
+    await ann.type(" at four");
+    const { errors } = ann.page.server, before = errors.length;
+    while (errors.length < before + 2) await new Promise((done) => setTimeout(done, 20));
+    assert.deepEqual(await browser.evaluate("window.steady"), [false, true]);
+  } finally {
+    refuseSteps(dataDir, false);
+  }
+  await browser.wait(OPEN);
+  await browser.wait(`document.querySelector(".status") === null`);
+  await ann.says("lunch", "Lunch at one");
+  await ann.says("tea", "Tea at four");
+  await ann.type("!");
+  await ann.saved((blocks) => { assert.deepEqual([...blocks.values()].map(({ words }) => words[""]), ["Lunch at one", "Note", "Tea at four!"]); });
+  assert.deepEqual(await browser.evaluate("window.steady"), [false, true, false]);
+});
+
+void it("rule: texts that the disk refused to open open by themselves on a page where nobody typed anything", { skip }, async (t) => {
+  const ann = await openSurface(LINES);
+  t.after(() => ann.close());
+  const { browser } = ann, { dataDir, errors } = ann.page.server;
+  await browser.wait(OPEN);
+  await notesTheSentence(browser);
+  refuseSteps(dataDir, true);
+  try {
+    await browser.reload();
+    await browser.wait(SAYS_SO);
+    // Another's call starts the store, which the texts stop again.
+    const before = errors.length;
+    await ann.exo.read();
+    while (errors.length === before) await new Promise((done) => setTimeout(done, 20));
+  } finally {
+    refuseSteps(dataDir, false);
+  }
+  // From here on nobody asks for anything on the surface: that would start the store too.
+  await browser.wait(OPEN);
+  await browser.wait(`document.querySelector(".status") === null`);
+  assert.deepEqual(await browser.evaluate("window.steady"), [false, true, false]);
 });

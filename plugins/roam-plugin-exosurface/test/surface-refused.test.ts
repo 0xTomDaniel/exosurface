@@ -5,10 +5,11 @@ import type { Server } from "node:net";
 import { after, afterEach, before, describe, it } from "node:test";
 import { setTimeout as sleep } from "node:timers/promises";
 import { BACKGROUND_CONTEXT as context, type SessionId, until, type WorkspaceId } from "@earendil-works/pi-roam/v1";
-import { owner, type PagePerson, person, type TestServer, thingsStore, within } from "@earendil-works/pi-roam/v1/testing";
+import { owner, type PagePerson, type TestServer, thingsStore, within } from "@earendil-works/pi-roam/v1/testing";
 import { SurfaceReport } from "../contract.ts";
 import { limited } from "../demo/limits.ts";
 import { breakable, doorAt } from "../demo/surface-page.ts";
+import { PlaceStore } from "../home/store.ts";
 import { StoreObject } from "../surface-store.ts";
 import { insert, plain } from "./every-kind.ts";
 import { pressNew } from "./removal.ts";
@@ -17,6 +18,7 @@ import { childrenOf, makeSession, placeAndSession, put, RoamWindow, savedAs, set
 
 const skip = process.env["CHROMIUM_BIN"] ? false : "no headless Chromium here (CHROMIUM_BIN)";
 const REFUSED = "This surface cannot be opened.";
+const NOT_SAVED = "This surface could not be saved.";
 const UNTOUCHED = "Its saved work is untouched.";
 const NEWER = "It was saved by a newer version of Exosurface. Update to open it.";
 /** The surfaces in the sidebar, the newest first. */
@@ -172,7 +174,7 @@ void describe("a surface that cannot be opened", () => {
     assert.deepEqual(await browser.evaluate("window.said"), []);
   });
 
-  void it("rule: a store that a refused save stopped is not said to be refused: the next New surface starts it again, and the page that waited shows its surface", { skip }, async () => {
+  void it("rule: a store that a refused save stopped is not said to be refused: a page opened then starts it again itself, and shows every saved word", { skip }, async () => {
     // Held, as by a page that asks nothing: one that shows a surface, or has just left it, asks, and so starts it again itself.
     await soon("the last page to close", () => RoamWindow.closeAll(), null);
     await restarted();
@@ -185,14 +187,57 @@ void describe("a surface that cannot be opened", () => {
     }
     await wordedAs(/^waiting for exosurface\.surfaces\.surface-store: .*words refused/, trip);
     await openAt(address.replace(notes, trip));
-    await soon("the list of surfaces", () => window.listing("Home", ...LISTED));
-    // Long enough for the page to be told: with the words taken for a refusal it says so well before.
-    await sleep(1_000);
-    assert.deepEqual(await window.browser.evaluate("window.said"), []);
-    assert.ok((await pressNew(server, await person(server, { name: "Eve" }, context), "a press")).session !== null);
     await says("Trip for May", "Ask Ben");
     assert.deepEqual(await window.browser.evaluate("window.said"), []);
     store.release();
+  });
+
+  void it("rule: Home opens by itself after its own store was stopped by a refused save", { skip }, async () => {
+    await soon("the last page to close", () => RoamWindow.closeAll(), null);
+    await restarted();
+    const store = await server.host.get(PlaceStore, {}, context);
+    refuseWords(server.dataDir, true, "acts");
+    try {
+      await assert.rejects(pressNew(server, tom, "a press"), /words refused/);
+    } finally {
+      refuseWords(server.dataDir, false, "acts");
+    }
+    await soon("the store to stop", () => until(store.state, ({ kind }) => kind === "failed", within("the store to stop", context)));
+    await openAt();
+    await soon("Home in view", () => window.surface());
+    await soon("the list of surfaces", () => window.listing("Home", ...LISTED));
+    assert.deepEqual(await window.browser.evaluate("window.said"), []);
+    store.release();
+  });
+
+  void it("rule: while the disk refuses, a page opened anew shows the surface and says steadily that it could not be saved; then the letters it kept go in, once, and the sentence goes", { skip }, async () => {
+    await restarted();
+    await openSurface(trip, "Trip for May", "Ask Ben");
+    const { browser } = window;
+    await browser.call("Page.addScriptToEvaluateOnNewDocument", { source: `
+      window.steady = [];
+      new MutationObserver(() => {
+        const says = document.querySelector(".status")?.innerText.includes(${JSON.stringify(NOT_SAVED)}) === true;
+        if (window.steady.at(-1) !== says) window.steady.push(says);
+      }).observe(document, { subtree: true, childList: true, characterData: true });` });
+    const isSaid = `document.querySelector(".status")?.innerText.includes(${JSON.stringify(NOT_SAVED)}) === true`;
+    refuseWords(server.dataDir, true);
+    try {
+      await typeOn(" soon");
+      await soon("the sentence", () => browser.wait(isSaid));
+      await browser.reload();
+      await says("Trip for May", "Ask Ben");
+      await soon("the sentence on the new page", () => browser.wait(isSaid));
+      const before = server.errors.length;
+      await soon("two more tries to save", async () => { while (server.errors.length < before + 2) await sleep(20); });
+      assert.deepEqual(await browser.evaluate("window.steady"), [false, true], "it does not come and go with each try");
+    } finally {
+      refuseWords(server.dataDir, false);
+    }
+    await says("Trip for May", "Ask Ben soon");
+    await soon("the words to be saved", () => savedAs(server, trip, "Trip for May", "Ask Ben soon"));
+    await soon("the sentence to go", () => browser.wait(`document.querySelector(".status") === null`));
+    assert.deepEqual(await browser.evaluate("window.steady"), [false, true, false]);
   });
 
   void it("shared-page#acceptance-safe-refused: surfaces a newer version saved are said to be untouched, and are; New surface makes none; what was typed before stays on the device until they open", { skip }, async () => {
@@ -206,8 +251,11 @@ void describe("a surface that cannot be opened", () => {
     });
     assert.ok(rows.some((row) => row.includes("Ask Ben")));
     await wordedAs(/^waiting for exosurface\.surfaces\.surface-store: .*: the store has version 2, newer than the code's 1$/);
+    // Pi Roam reports each start that fails.
+    const before = server.errors.length;
     await back();
     await refusedOn(window, "Home", ...LISTED, `${REFUSED} ${UNTOUCHED} ${NEWER}`);
+    assert.deepEqual(server.errors.slice(before), [], "no page tries to start a store that is refused for good");
     // As a page does that does not know of it yet.
     const known = await childrenOf(server, place);
     await assert.rejects(pressNew(server, tom, "a press"), /newer than the code's 1/);
