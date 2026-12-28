@@ -35,7 +35,7 @@ async function newcomer(name: string): Promise<Opened> {
 void describe("the surface in Exo's app", () => {
   before(async () => {
     model = await namingModel();
-    server = await startRoam();
+    server = await startRoam({ everything: true });
     things = await thingsStore(server.host, context);
     const tom = await owner(server, context);
     await setStartApp(server, tom);
