@@ -6,8 +6,8 @@ import { after, it } from "node:test";
 import { BACKGROUND_CONTEXT as context } from "@earendil-works/pi-roam/v1";
 import { thingsStore } from "@earendil-works/pi-roam/v1/testing";
 import { inOrder, readBack } from "./read-back.ts";
-import { breaks, changes, eventually, exoAtWork, thinking } from "./rounds.ts";
-import { refuseVersions, storedAct } from "./stored.ts";
+import { breaks, changes, eventually, exoAtWork, thinking, versionsRead } from "./rounds.ts";
+import { refuseVersions, storedAct, versionRows } from "./stored.ts";
 import { clientOf } from "./support.ts";
 
 const exo = await exoAtWork();
@@ -75,7 +75,7 @@ void it("rule: a round whose worker is killed and that is taken up again leaves 
 });
 
 void it("rule: a version that cannot be saved holds up neither the turn's end nor the next turn, and is there once it can", async () => {
-  const { session, page, versions, version, chat, request, rested } = await exo.surfaceOf();
+  const { session, page, version, chat, request, rested } = await exo.surfaceOf();
   refuseVersions(exo.server.dataDir, true);
   try {
     exo.answers(changes("b2", "one", "1"));
@@ -84,7 +84,7 @@ void it("rule: a version that cannot be saved holds up neither the turn's end no
     await rested();
     await chat("only look");
     await rested();
-    assert.equal(versions().length, 0);
+    assert.deepEqual(versionRows(exo.server.dataDir, session), [], "no version, and no part of one");
     assert.equal((await page.read()).blocks[1]?.words[""], "1", "the change is there");
   } finally {
     refuseVersions(exo.server.dataDir, false);
@@ -128,7 +128,8 @@ void it("rule: a round under way while the server stops and starts again leaves 
   await cut.asked;
   await exo.restart();
   await eventually("the version", () => versions().length > 0);
-  const { blocks } = await (await clientOf(exo.server, exo.ann, session)).read();
-  assert.deepEqual(versions().map(readBack), [inOrder(blocks)]);
+  const page = await clientOf(exo.server, exo.ann, session);
+  const { blocks } = await page.read();
+  assert.deepEqual((await versionsRead(page, versions())).map(readBack), [inOrder(blocks)]);
   assert.deepEqual(blocks.map(({ words }) => words[""]), [".", "before", "after"]);
 });

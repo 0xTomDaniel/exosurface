@@ -33,7 +33,15 @@ export async function eventually(what: string, done: () => Promise<boolean> | bo
   }
 }
 
-interface Version { readonly id: string; readonly revision: number; readonly author: { readonly kind: string }; readonly messages: readonly unknown[] }
+/** The versions `ids` as `client` reads them, oldest first. */
+export async function versionsRead(client: Pick<Awaited<ReturnType<typeof clientOf>>, "version">, ids: readonly string[]) {
+  const read = await Promise.all(ids.map(async (id) => {
+    const version = await client.version(id);
+    assert.ok(version !== null, `the version ${id} is there`);
+    return version;
+  }));
+  return read.sort((one, two) => one.revision - two.revision);
+}
 
 /** The server, its one person and its Exo. `answers`: what Exo answers to its next requests, one each; with none left it ends its turn. */
 export async function exoAtWork() {
@@ -46,9 +54,8 @@ export async function exoAtWork() {
     const session = await startSession(server, ann, model);
     const page = await clientOf(server, ann, session);
     assert.ok((await page.act(insert("b1", plain, { "": "." }), insert("b2", plain, { "": "one" }), insert("b3", plain, { "": "two" }))).ok);
-    /** Every version there is, oldest first. */
-    const versions = () => [...storedRows(server.dataDir, session)].flatMap(([key, body]) => (key.startsWith("versions ") ? [JSON.parse(body) as Version] : []))
-      .sort((one, two) => one.revision - two.revision);
+    /** The id of every version there is. */
+    const versions = () => [...storedRows(server.dataDir, session).keys()].flatMap((key) => (key.startsWith("versions ") ? [key.slice("versions ".length)] : []));
     type Root = Parameters<Parameters<typeof server.host.root>[0]>[0];
     const heldBy = (ctx: Root) => ctx.get(SessionControl, { session });
     const control = <T>(use: (held: Awaited<ReturnType<typeof heldBy>>, ctx: Root) => Promise<T>) => server.host.root(async (ctx) => use(await heldBy(ctx), ctx), context);
@@ -58,7 +65,7 @@ export async function exoAtWork() {
       /** The `count`th version, once it is there and no other, as what it holds. */
       version: async (count: number) => {
         await eventually(`version ${String(count)}`, () => versions().length >= count);
-        const made = versions()[count - 1];
+        const made = (await versionsRead(page, versions()))[count - 1];
         assert.ok(made !== undefined && versions().length === count, `${String(versions().length)} versions, not ${String(count)}`);
         return { by: made.author.kind, held: readBack(made) };
       },
