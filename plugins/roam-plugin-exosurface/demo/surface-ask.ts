@@ -8,6 +8,8 @@ import { commentedServer, screenOf } from "../test/comments/screen.ts";
 import { insert, plain } from "../test/every-kind.ts";
 import { clientOf, exoOf, personAt, startServer } from "../test/support.ts";
 import { dataIn, drawTotal, PRESS, startSession, TOOLS } from "./estimate.ts";
+import { limited } from "./limits.ts";
+import { PAGE_WORDS, type PageWords } from "./page-words.ts";
 import { type Script, scriptedModel, wordsOf } from "./scripted-model.ts";
 import { handsOn, NARROW, openSurface, WIDE } from "./surface-page.ts";
 
@@ -75,6 +77,14 @@ async function estimated(pictures: string): Promise<void> {
         assert.deepEqual(await browser.evaluate(`(() => { ${all} const editor = new Set(all(document.querySelector('.b[data-id="go"]'))); return seen.filter((one) => editor.has(one) && one.matches("button") && one.textContent.trim() === "Work it out").map((one) => one.disabled); })()`), [false], "a button to update it");
         console.log(`the request's words stand in: ${copies.join(", ") || "nothing"}; beside the surface, what takes words: ${chats.join(", ") || "nothing"}`);
         assert.deepEqual([copies.filter((one) => one !== "a removed line"), chats], [[], []]);
+        // The last letters may still come as if typed.
+        await page.wait(`JSON.stringify((${PAGE_WORDS})().content) === ${JSON.stringify(JSON.stringify(drawn))}`);
+        const words = await browser.evaluate<PageWords>(`(${PAGE_WORDS})()`);
+        console.log(`every word on the page: ${JSON.stringify(words)}`);
+        // Beside the surface only her own name, which is Pi Roam's; on it its title, its blocks, Exo's line, and no comments: a transcript would be more, wherever it stood.
+        const { content, title, told, other, outside } = words;
+        assert.deepEqual({ content, title, told, other, outside }, { content: drawn, title: ["Estimate"], told: ["Exo looked and changed the surface."], other: [], outside: ["Ann"] });
+        assert.deepEqual(await page.texts(), [], "no comments are open");
         await browser.screenshot(join(pictures, "ask-estimate-1100.png"));
         console.log("ok roam-page-turns#acceptance-ask: the estimate, its quantity and its button are there, with no chat and no copy of the request");
 
@@ -118,8 +128,8 @@ export async function ask(pictures: string): Promise<void> {
       look();
     }` });
     await browser.reload();
-    await browser.wait(`document.querySelector(".asking .box") !== null`);
-    await browser.wait(`${SAYS} !== "closed"`);
+    await blank.wait(`document.querySelector(".asking .box") !== null`);
+    await blank.wait(`${SAYS} !== "closed"`);
     // The page is looked at once a frame: what came last is in the list from the next one on.
     await browser.evaluate("new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(() => done(null))))");
     console.log(`a moment later, by itself: ${await browser.evaluate<string>(SAYS)}`);
@@ -207,7 +217,7 @@ export async function ask(pictures: string): Promise<void> {
       await page.type("!");
       await page.wait(`document.querySelector('.b[data-id="tea"] .txt').textContent === "Tea at five!"`);
       await page.marked("nuts", "1");
-      while ((await exo.read()).blocks[2]?.words[""] !== "Tea at five!") await sleep(20);
+      await limited("the letter to be saved", async () => { while ((await exo.read()).blocks[2]?.words[""] !== "Tea at five!") await sleep(20); }, page, 60_000);
       await page.wait(`document.querySelector(".exo-circle [role=img]").ariaLabel === "Exo is at rest"`);
       const left = (await exo.read()).blocks.map(({ words }) => words[""]);
       const moved = Math.round((await page.top("nuts")) - top);
@@ -255,7 +265,7 @@ async function noted(): Promise<void> {
   try {
     const { browser } = surface;
     await browser.reload();
-    await browser.wait(`document.querySelector(".exo-circle")?.checkVisibility() && document.activeElement.matches(".sheet .txt[contenteditable=plaintext-only]")`);
+    await surface.wait(`document.querySelector(".exo-circle")?.checkVisibility() && document.activeElement.matches(".sheet .txt[contenteditable=plaintext-only]")`);
     const note = "Pack the small bags";
     for (const letter of note) {
       await surface.type(letter);

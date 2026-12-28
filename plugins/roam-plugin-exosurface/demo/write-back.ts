@@ -1,11 +1,14 @@
 // Exo reads a surface and writes it back as a whole, in a scripted turn: demo/insert. Printed: the surface, what is saved as
 // changed after each write, and what Exo was told. Any step that is not as it should be ends it with an error.
 import assert from "node:assert/strict";
+import { setTimeout as sleep } from "node:timers/promises";
 import { screenOf } from "../test/comments/screen.ts";
 import { insert, type Insert } from "../test/every-kind.ts";
 import { type Answer, exoTurns, type Part, READ, withBlocks, writes } from "../test/exo-turns.ts";
 import { actsOn, EQUAL, EVERY, heading, KEPT, line, orders, PAIRS, SAID } from "../test/write-back-surfaces.ts";
+import { limited } from "./limits.ts";
 import { shownIn, watchPage } from "./outside.ts";
+import { handsOn } from "./surface-page.ts";
 
 type Say = (step: string, what: unknown) => void;
 /** What a block was and is, by what the surface says Exo did last. */
@@ -114,7 +117,7 @@ export const WRITES: Readonly<Record<string, (say: Say) => Promise<void>>> = {
     assert.match(refused.refused ?? "", /The block lunch is kept/);
     say("ok", "refused: the kept words stand, and there is no version");
   }),
-  /** Ann, who has the surface open, saves another quantity once Exo has made its whole new surface, before that is saved. */
+  /** Ann, who has the surface open, types another quantity there once Exo has made its whole new surface; it is saved before that is. */
   stale: (say) => withSurface(say, ESTIMATE, async ({ page, person, session, server, ask, show, told, version }) => {
     const hers = await screenOf(server, person, session);
     try {
@@ -124,8 +127,17 @@ export const WRITES: Readonly<Record<string, (say: Say) => Promise<void>>> = {
       let standing: Awaited<ReturnType<typeof show>> | undefined;
       const answers = await ask("another quantity", READ, async (read) => {
         const proposal = writes(withBlocks(partsIn(read), (blocks) => blocks.map((block) => (block.ref === "quantity" ? { ...block, value: { ...block.value, value: 20 } } : block.ref === "total" ? { ...block, words: { "": "Total: 140" } } : block))));
-        assert.ok((await page.act({ do: "value", ref: "quantity", field: "value", value: 9 })).ok);
-        standing = await show("once Ann set the quantity to 9, after Exo made its proposal");
+        const hands = handsOn(hers.browser);
+        await hands.click(hands.part("quantity", ".val"));
+        await hands.fill("quantity", "9", "Enter");
+        await limited("Ann's 9 to be saved", async () => {
+          for (;;) {
+            const value = (await page.read()).blocks.find(({ ref }) => ref === "quantity")?.value;
+            if (value && "value" in value && value["value"] === 9) return;
+            await sleep(20);
+          }
+        }, hers, 60_000);
+        standing = await show("once Ann typed 9 over the quantity on her page and it was saved, after Exo made its proposal");
         return proposal;
       });
       const refused = answers.at(-1) ?? {};

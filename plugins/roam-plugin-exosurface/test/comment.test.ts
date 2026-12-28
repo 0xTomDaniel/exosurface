@@ -10,6 +10,7 @@ import { actIn, dataIn, startSession, turnsOf } from "../demo/estimate.ts";
 import { type Script, type ScriptedModel, scriptedModel, wordsOf } from "../demo/scripted-model.ts";
 import { SurfaceActs } from "../contract.ts";
 import { StoreObject } from "../surface-store.ts";
+import { SurfaceThreads } from "../surface-threads-contract.ts";
 import { insert, plain } from "./every-kind.ts";
 import { storedAct, storedRows } from "./stored.ts";
 import { clientOf, exoOf, opened, personAt, startServer } from "./support.ts";
@@ -100,6 +101,29 @@ void it("roam-page-turns#acceptance-queued-pages, acceptance-answer-here: takes 
   ]);
   assert.deepEqual(messages.filter((line) => line.startsWith("t-days")), ["t-days on itinerary, Ann: Bari first", "t-days on itinerary, Exo: About t-days"]);
   assert.deepEqual(undelivered, [], "a reply is the answer: its words outside are not kept");
+  assert.deepEqual(server.errors, []);
+});
+
+void it("roam-page-turns#acceptance-isolation: a question goes to Exo in the session it was asked in, and its answer too, while the person opens another of theirs with the same block", async () => {
+  const other = await startSession(server, ann, model);
+  assert.ok((await (await clientOf(server, exoOf(other), other)).act(insert("budget", plain, { "": "Budget: 500" }))).ok);
+  const client = await server.client(ann, context);
+  const answer = model.hold();
+  assert.deepEqual(await (await actsOf(ann)).comment({ cause: "one", page: "a page", message: "m1", text: "Too much?", on: { block: "budget", thread: "t-budget" } }, context), { ok: true });
+  await eventually("Exo asked", () => turnsOf(model).length === 1);
+
+  const there = await clientOf(server, ann, other);
+  const [threads, before] = [await client.get(SurfaceThreads, { session: other }, context), await there.read()];
+  answer();
+  const asked = await client.get(SurfaceThreads, { session }, context);
+  await eventually("the answer where it was asked", () => asked.messages.value.length === 2);
+  await eventually("the turn's last request", () => model.requests.at(-1)?.messages.at(-1)?.role === "tool");
+
+  assert.deepEqual(asked.messages.value.map(({ thread, block, author, text }) => [thread, block, author.kind, text]), [["t-budget", "budget", "person", "Too much?"], ["t-budget", "budget", "exo", "About t-budget"]]);
+  assert.deepEqual([threads.messages.value, await there.read()], [[], before], "the other surface is as it was");
+  const turns = turnsOf(model);
+  assert.equal(turns.length, 1, "Exo was asked in one session");
+  assert.ok(turns[0]?.includes("Budget: 900") && !turns[0].includes("Budget: 500"), "with the surface it was asked on");
   assert.deepEqual(server.errors, []);
 });
 

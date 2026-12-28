@@ -26,41 +26,43 @@ export const outside = (answer: string, then: Script): Script => (request) => {
 /** Exo's answer to the newest press on the surface, as the estimate's own script gives it. */
 export const onSurface = (request: ModelRequest): Answer => exo({ messages: sincePress(request).slice(0, 1) });
 
-/** Keeps every text the open page shows from now on, frame by frame, so words that showed only for a moment are found too. */
-export async function watchWords({ page }: Estimate): Promise<() => Promise<string>> {
-  await limited("a watch on the page's words", () => page.browser.evaluate(`void (() => {
-    window.shownWords = [];
+/** In the page: keeps every text it shows, frame by frame, so words that showed only for a moment are found too. Run again it forgets what it saw, and stays the one that looks. */
+const WATCH = `${PERSON}
+  {
+    const now = () => document.body === null ? "" : person.words();
+    const looks = window.shownWords !== undefined;
+    window.shownWords = [now()];
     const look = () => {
-      const now = person.words();
-      if (now !== window.shownWords.at(-1)) window.shownWords.push(now);
+      const words = now();
+      if (words !== window.shownWords.at(-1)) window.shownWords.push(words);
       requestAnimationFrame(look);
     };
-    look();
-  })()`), page);
-  return () => limited("the words the page showed", () => page.browser.evaluate<string>("window.shownWords.join('\\n')"), page);
-}
-
+    if (!looks) requestAnimationFrame(look);
+  }`;
 /**
- * Keeps every text the page in this browser shows from now on, frame by frame, also on each page it opens next. `until`: the texts of
- * the page that is open, once the last of them has these words.
+ * Keeps every text the page in this browser shows from now on, also on each page it opens next. `seen`: the texts of the page that is
+ * open; `until`: the same, once the last of them has these words.
  */
 export async function watchPage(browser: Browser) {
-  const watch = `${PERSON}
-    window.shownWords = [];
-    const look = () => {
-      const now = document.body === null ? "" : person.words();
-      if (now !== window.shownWords.at(-1)) window.shownWords.push(now);
-      requestAnimationFrame(look);
-    };
-    look();`;
-  await browser.call("Page.addScriptToEvaluateOnNewDocument", { source: `{ ${watch} }` });
-  await browser.evaluate(`void (() => { ${watch} })()`);
+  await limited("a watch on the page's words", async () => {
+    await browser.call("Page.addScriptToEvaluateOnNewDocument", { source: WATCH });
+    await browser.evaluate(`void (() => { ${WATCH} })()`);
+  }, { browser });
+  // The page is looked at once a frame: what came last is in the list from the next one on.
+  const seen = () => limited("the words the page showed", () =>
+    browser.evaluate<readonly string[]>("new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(() => done(window.shownWords))))"), { browser });
   return {
-    until: (words: string) => limited(`the page to show: ${words}`, async () => {
-      await browser.wait(`window.shownWords.at(-1).includes(${JSON.stringify(words)})`);
-      return browser.evaluate<readonly string[]>("window.shownWords");
-    }, { browser }, 60_000),
+    seen,
+    until: async (words: string) => {
+      await limited(`the page to show: ${words}`, () => browser.wait(`window.shownWords.at(-1).includes(${JSON.stringify(words)})`), { browser }, 60_000);
+      return seen();
+    },
   };
+}
+/** The same on an open estimate, as one text. */
+export async function watchWords({ page }: Estimate): Promise<() => Promise<string>> {
+  const { seen } = await watchPage(page.browser);
+  return async () => (await seen()).join("\n");
 }
 /** What a request has for Exo alone: the names of its data, how it is to answer, and the names of the act and its thread. */
 export const forExoAlone = (request: string): readonly string[] => {
