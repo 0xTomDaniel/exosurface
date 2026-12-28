@@ -16,10 +16,10 @@ export function timeOf(said: string): string | null {
   const hour = late === "pm" && Number(hours) < 12 ? Number(hours) + 12 : late === "am" && Number(hours) === 12 ? 0 : Number(hours);
   return hour > 23 || Number(minutes) > 59 ? null : `${String(hour).padStart(2, "0")}:${minutes.padStart(2, "0")}`;
 }
-/** A number and its unit, which is `unit` when none is written; null when it is no number. */
+/** A number and its unit, which is `unit` when none is written; null when it is no number, or has words behind it that its dollar sign leaves no place for. */
 function readNumber<Unit>(said: string, unit: Unit): { readonly value: number; readonly unit: string | Unit } | null {
   const [, dollars, digits, after = ""] = /^(\$)?\s*(\d[\d,]*\.?\d*|\.\d+)\s*(.{0,16})$/.exec(said.trim() || "0") ?? [];
-  if (digits === undefined) return null;
+  if (digits === undefined || (dollars !== undefined && after.trim() !== "")) return null;
   const value = Number(digits.replaceAll(",", ""));
   return Number.isFinite(value) ? { value, unit: dollars ?? (after.trim() || unit) } : null;
 }

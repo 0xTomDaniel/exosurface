@@ -13,7 +13,7 @@ void it("an amount keeps its unit unless another is written", () => {
   assert.deepEqual(valueEdits(amount, "1,250.5 pages"), [set("value", 1250.5), set("unit", "pages")]);
   assert.deepEqual(valueEdits(amount, " $20 "), [set("unit", "$")]);
   assert.deepEqual(valueEdits(amount, "20 kilograms"), [], "nothing changed");
-  assert.equal(valueEdits(amount, "lots"), "notNumber");
+  assert.deepEqual(["lots", "$12oops", "$12 a month"].map((said) => valueEdits(amount, said)), ["notNumber", "notNumber", "notNumber"]);
 });
 
 void it("a time is read as people write it, and may be taken away", () => {

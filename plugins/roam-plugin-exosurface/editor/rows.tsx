@@ -218,9 +218,21 @@ export function Steps({ rows: { form, held, labels, draw } }: { readonly rows: R
     </ol>
   );
 }
-export function BarRows({ rows: { form, held, labels, draw }, held: { props: { points, max } } }: { readonly rows: Rows; readonly held: ViewProps<ChartProps> }) {
-  const most = max ?? Math.max(1, ...points.map(({ value }) => value));
-  return <div>{held.map((row, at) => draw({ ref: row.ref, form, now: { value: row.value, labels, share: Math.max(0, (100 * (points[at]?.value ?? 0)) / most) } }, "div"))}</div>;
+/** Bars compare like units, and a percentage is out of 100. A `max` has no unit: it counts while all bars have the same. */
+export function BarRows({ rows: { form, held, labels, draw }, held: { props: { max } } }: { readonly rows: Rows; readonly held: ViewProps<ChartProps> }) {
+  const field = form.fields.find(({ holds }) => holds === "number")?.id ?? "";
+  const amountOf = ({ value }: Held) => {
+    const cell = value.fields[field];
+    return cell && "number" in cell ? cell : undefined;
+  };
+  const amounts = held.flatMap((row) => amountOf(row) ?? []);
+  const own = amounts.every(({ unit }) => unit === amounts[0]?.unit) ? max : undefined;
+  const shareOf = (row: Held) => {
+    const { number, unit } = amountOf(row) ?? { number: 0, unit: "" };
+    const most = unit === "%" ? 100 : (own ?? Math.max(1, ...amounts.filter((one) => one.unit === unit).map((one) => one.number)));
+    return Math.min(100, Math.max(0, (100 * number) / most));
+  };
+  return <div>{held.map((row) => draw({ ref: row.ref, form, now: { value: row.value, labels, share: shareOf(row) } }, "div"))}</div>;
 }
 /** One of a list of amounts, each a component of its own. */
 export function AmountRow({ rows: { form, held, labels, draw }, held: { id, props: { progress } } }: { readonly rows: Rows; readonly held: ViewProps<{ readonly progress?: number }> }) {

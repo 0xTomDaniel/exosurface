@@ -124,9 +124,12 @@ void it("acceptance-item: a person types in a row's name and its words, and sets
   await bob.browser.wait(`${bob.part("a-2", ".val")}.value === "$95.5"`);
   await ann.saved((now) => { assert.deepEqual(now.get("a-2")?.value, { fields: { cost: { number: 95.5, unit: "$" } } }); });
   assert.equal(await revision(), before + 1);
-  await ann.fill("a-2", "lots", "Enter");
-  await ann.shows("Use a number, like 50 or 30 pages.");
-  await ann.browser.wait(`${ann.part("a-2", ".val")}.value === "$95.5"`);
+  for (const said of ["$12oops", "lots"]) {
+    await ann.fill("a-2", said, "Enter");
+    await ann.shows("Use a number, like 50 or 30 pages.");
+    await ann.browser.wait(`${ann.part("a-2", ".val")}.value === "$95.5"`);
+  }
+  assert.equal(await revision(), before + 1, "nothing is saved");
   await both("a", ["a-1", "a-2", "a-3"]);
   noErrors();
 });
@@ -181,5 +184,35 @@ void it("acceptance-item: a table's columns stay in line, a long name wraps betw
       assert.equal(await browser.evaluate(`((one) => { one.scrollIntoView({ block: "center" }); const { left, top, width, height } = one.getBoundingClientRect(); return document.elementFromPoint(left + width / 2, top + height / 2) === one; })(${hers.handle(ref)})`), true, `the handle of ${ref} at ${String(size.width)}`);
     }
   }
+  noErrors();
+});
+
+void it("acceptance-item: the menu of a row has Comment and Duplicate and no Turn into; a duplicate stands right below with all its cells, and a comment opens with the row outlined", { skip }, async (t) => {
+  const { ann, hers, both, noErrors } = await two(t, table("a"));
+  await hers.press("a-1");
+  const items = await hers.items();
+  assert.deepEqual(["Comment", "Duplicate", "Turn into…"].map((name) => items.includes(name)), [true, true, false], items.join());
+  await hers.choose("Duplicate");
+  await ann.browser.wait(`document.querySelectorAll('[data-id="a"] tr.b').length === 4`);
+  const copy = await ann.browser.evaluate<string>(`document.querySelectorAll('[data-id="a"] tr.b')[1].dataset.id`);
+  await both("a", ["a-1", copy, "a-2", "a-3"]);
+  await ann.saved((now) => { assert.deepEqual([now.get(copy)?.words, now.get(copy)?.value], [{ "": "Flights", "cell:who": "Ann" }, { fields: { cost: { number: 1200, unit: "$", as: "$1,200" } } }]); });
+  await hers.press(copy);
+  await hers.choose("Comment");
+  await ann.browser.wait(`document.activeElement === document.querySelector(".thread textarea")`);
+  assert.deepEqual(await ann.browser.evaluate(`[...document.querySelectorAll(".about")].map((one) => one.dataset.id)`), [copy]);
+  noErrors();
+});
+
+void it("rule: bars compare like units, and a percentage is out of 100", { skip }, async (t) => {
+  const part = (n: number, number: number) => rowOf("p", `p-${String(n)}`, "Part", { n: { number, unit: "%" } });
+  const { ann, bob, noErrors } = await two(t, [...amounts("b", "bars"), drawing("p", "bars", [{ id: "n", holds: "number" }], "Done"), part(1, 25), part(2, 50)]);
+  const wide = (refs: readonly string[], widths: readonly string[]) => bob.browser.wait(`${JSON.stringify(refs)}.map((ref) => document.querySelector('[data-id="' + ref + '"] .track i').style.width).join() === "${widths.join()}"`);
+  await wide(["p-1", "p-2"], ["25%", "50%"]);
+  await ann.fill("b-3", "350", "Enter");
+  await wide(["b-1", "b-3"], ["100%", "50%"]);
+  await ann.fill("b-1", "5 kg", "Enter");
+  await ann.fill("b-2", "175", "Enter");
+  await wide(["b-1", "b-2", "b-3"], ["100%", "50%", "100%"]);
   noErrors();
 });
