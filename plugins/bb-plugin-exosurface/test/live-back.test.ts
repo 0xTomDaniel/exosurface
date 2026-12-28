@@ -500,38 +500,58 @@ function placed(desk: Desk, why: string): void {
 }
 type Held = Pick<Shown, 'type' | 'value' | 'words'>;
 type Placed = Held & Pick<Shown, 'ref' | 'parent'>;
-const columnsIn = (table: Held | undefined) => (table?.type === 'items' ? table.value['fields'] : []) as unknown as {id: string; holds: string}[];
+interface Column {id: string; holds: string}
+const columnsIn = (table: Held | undefined) => (table?.type === 'items' ? table.value['fields'] : []) as unknown as Column[];
 const cellsIn = (row: Held | undefined) => (row?.value['fields'] ?? {}) as Shown['value'];
+/** Whether a row that is kept since, and that the version has not, has something in the column `id` of `table`. */
+const isKeptIn = (now: readonly Shown[], had: ReadonlySet<Ref>, table: Ref, id: string) =>
+  now.some(row => row.parent === table && row.keep !== null && !had.has(row.ref) && (Object.hasOwn(cellsIn(row), id) || (row.words[`cell:${id}`] ?? '') !== ''));
 /**
- * What each block of the version `was` must be once all of it is brought back over `now`: as in the version. But a column that the version has not,
- * or has for something else, and that a row kept since has something in, is there as it is now, with what each row has in it now.
+ * What holds of any table and its rows once a whole version is back, `was` in it, `then` just before and `now`: each column is the version's, or
+ * is as it was just before since a kept row has something in it. The version's have its names and cells, in its order; the others those of just before.
  */
-function wanted(was: readonly Placed[], now: readonly Shown[]): Map<Ref, Held> {
-  const old = new Map(was.map(block => [block.ref, block])), today = new Map(now.map(block => [block.ref, block]));
-  /** The columns of today that stay, by table. */
-  const staying = new Map(was.map(({ref}) => {
-    const kinds = new Map(columnsIn(old.get(ref)).map(({id, holds}) => [id, holds])), kept = now.filter(row => row.parent === ref && row.keep !== null && !old.has(row.ref));
-    return [ref, columnsIn(today.get(ref)).filter(({id, holds}) => kinds.get(id) !== holds && kept.some(row => Object.hasOwn(cellsIn(row), id) || (row.words[`cell:${id}`] ?? '') !== ''))] as const;
-  }));
-  return new Map(was.map(({ref, type, value, words, parent}): [Ref, Held] => {
-    const then = today.get(ref), stay = staying.get(type === 'item' ? parent ?? '' : ref) ?? [], ids = new Set(stay.map(({id}) => id));
-    const isOwn = (slot: string) => !/^(?:cell|field):/.test(slot) || !ids.has(slot.slice(slot.indexOf(':') + 1));
-    const own = Object.fromEntries(Object.entries(words).filter(([slot]) => isOwn(slot)));
-    if (type === 'items') {
-      // The version's columns in their order, each new one behind the one it stands behind now.
-      const all = columnsIn({type, value, words}).map(one => stay.find(({id}) => id === one.id) ?? one);
-      for (const one of stay) if (!all.some(({id}) => id === one.id)) {
-        const here = columnsIn(then).map(({id}) => id), before = here.slice(0, here.indexOf(one.id)).reverse().find(id => all.some(it => it.id === id));
-        all.splice(before === undefined ? 0 : all.findIndex(({id}) => id === before) + 1, 0, one);
-      }
-      return [ref, {type, value: {...value, fields: all}, words: {...own, ...Object.fromEntries(stay.map(({id}) => [`field:${id}`, then?.words[`field:${id}`] ?? '']))}}];
+function columnsHold(table: Ref, was: ReadonlyMap<Ref, Placed>, then: ReadonlyMap<Ref, Shown>, now: ReadonlyMap<Ref, Shown>, at: string): void {
+  const [old, today, all] = [was, then, now].map(blocks => columnsIn(blocks.get(table))) as [Column[], Column[], Column[]], had = new Set(was.keys());
+  const ids = all.map(({id}) => id), kindIn = (columns: readonly Column[], id: string) => columns.find(one => one.id === id)?.holds;
+  assert.equal(new Set(ids).size, ids.length, `${at}: no column twice`);
+  assert.deepEqual(ids.filter(id => kindIn(old, id) !== undefined), old.map(({id}) => id), `${at}: every column of the version, in its order`);
+  const rows = [...was.values()].filter(({parent, type}) => parent === table && type === 'item');
+  for (const {id, holds} of all) {
+    const isOld = kindIn(old, id) === holds, why = `${at}: column ${id}`, its = isOld ? was : then;
+    assert.ok(isOld || (kindIn(today, id) === holds && isKeptIn([...then.values()], had, table, id)), `${why} is the version's or stays for a kept row`);
+    assert.equal(now.get(table)?.words[`field:${id}`], its.get(table)?.words[`field:${id}`], `${why}: its name`);
+    for (const {ref} of rows) {
+      const [is, from] = [now.get(ref), its.get(ref)];
+      assert.deepEqual([cellsIn(is)[id], is?.words[`cell:${id}`] ?? ''], [cellsIn(from)[id], from?.words[`cell:${id}`] ?? ''], `${why}: ${ref}`);
     }
-    if (type !== 'item') return [ref, {type, value, words}];
-    const cells = [...Object.entries(cellsIn({type, value, words})).filter(([id]) => !ids.has(id)), ...Object.entries(cellsIn(then)).filter(([id]) => ids.has(id))];
-    const said = stay.flatMap(({id, holds}) => holds === 'words' ? [[`cell:${id}`, then?.words[`cell:${id}`] ?? '']] : []);
-    return [ref, {type, value: {...value, fields: Object.fromEntries(cells)}, words: {...own, ...Object.fromEntries(said) as Record<string, string>}}];
-  }));
+  }
 }
+/** A block without its columns, or its cells in them. */
+const besideColumns = ({type, value, words}: Held) => type !== 'items' && type !== 'item' ? {type, value, words}
+  : {type, value: {...value, fields: null}, words: Object.fromEntries(Object.entries(words).filter(([slot]) => !/^(?:cell|field):/.test(slot)))};
+
+void test('rule: a whole version comes back around the columns that a kept row has something in: a new one and one that holds something else since stay, one that went is there again, and a new one that no kept row uses goes', () => {
+  const DAY = {id: 'day', holds: 'words'} as const, SEAT = {id: 'seat', holds: 'words'} as const, SPARE = {id: 'spare', holds: 'words'} as const, PAID = {id: 'cost', holds: 'words'} as const;
+  const row = (ref: Ref, words: Record<string, string>, cells: Record<string, {number: number; unit: string}> = {}): Edit => put(ref, {type: 'item', text: true, value: {fields: cells}}, words, 't');
+  const desk = deskOf(
+    put('t', {type: 'items', text: true, value: {show: 'table', fields: [{id: 'who', holds: 'words'}, {id: 'cost', holds: 'number'}, DAY]}}, {'': 'Costs', names: 'What', 'field:who': 'Who', 'field:cost': 'Cost', 'field:day': 'Day'}),
+    row('taxi', {'': 'Taxi', 'cell:who': 'Ann', 'cell:day': 'Monday'}, {cost: {number: 2, unit: '$'}}),
+    row('boat', {'': 'Boat', 'cell:who': 'Bob', 'cell:day': 'Friday'}, {cost: {number: 7, unit: '$'}}),
+  );
+  const version = desk.version();
+  desk.act(fields(WHO));
+  desk.act(fields(SEAT, PAID, WHO, SPARE));
+  desk.act(...[['seat', '', 'Seat'], ['cost', '', 'Paid by'], ['spare', '', 'Spare']].map(([id = '', old = '', now = '']): Edit => ({do: 'text', ref: 't', slot: `field:${id}`, old, new: now})));
+  desk.act({do: 'text', ref: 'taxi', slot: 'cell:who', old: 'Ann', new: 'Cat'}, {do: 'text', ref: 'taxi', slot: 'cell:cost', old: '', new: 'By card'}, {do: 'text', ref: 'taxi', slot: 'cell:spare', old: '', new: 'Nothing'}, {do: 'remove', ref: 'boat'});
+  desk.act(row('tram', {'': 'Tram', 'cell:seat': '12A', 'cell:cost': 'In cash', 'cell:who': 'Dan', 'cell:spare': ''}), {do: 'keep', ref: 'tram', keep: 'words'});
+  undone(desk, () => desk.back(version));
+  assert.deepEqual(desk.holds(), [
+    {ref: 't', type: 'items', parent: null, value: {show: 'table', fields: [SEAT, WHO, PAID, DAY]}, words: {'': 'Costs', names: 'What', 'field:seat': 'Seat', 'field:who': 'Who', 'field:cost': 'Paid by', 'field:day': 'Day'}},
+    {ref: 'taxi', type: 'item', parent: 't', value: {fields: {}}, words: {'': 'Taxi', 'cell:seat': '', 'cell:who': 'Ann', 'cell:cost': 'By card', 'cell:day': 'Monday'}},
+    {ref: 'tram', type: 'item', parent: 't', value: {fields: {}}, words: {'': 'Tram', 'cell:seat': '12A', 'cell:who': 'Dan', 'cell:cost': 'In cash', 'cell:day': ''}},
+    {ref: 'boat', type: 'item', parent: 't', value: {fields: {}}, words: {'': 'Boat', 'cell:seat': '', 'cell:who': 'Bob', 'cell:cost': '', 'cell:day': 'Friday'}},
+  ]);
+});
 void test('rule: from any surface with kept rows, groups, joins and columns that came and went, a version or one block of it comes back without a lost block, a lost kept word or a comment with no place, and undo and redo are exact', () => {
   let whole = 0, alone = 0;
   for (let seed = 1; seed <= 150; seed++) {
@@ -566,7 +586,6 @@ void test('rule: from any surface with kept rows, groups, joins and columns that
       const why = `seed ${String(seed)}, ${only ?? 'whole'}`, before = desk.shown(), told = desk.edits(version, only), had = new Set(version.map(block => block.ref));
       if (only === undefined) assert.ok(told.ok, why);
       if (!told.ok || (only !== undefined && told.edits.length === 0)) continue;
-      const want = only === undefined ? wanted(was, before) : new Map<Ref, Held>();
       if (only !== undefined && !desk.take(ann, told.edits).ok) continue;
       // Columns whose blocks all stand elsewhere close again at once: nothing came back.
       if (only !== undefined && desk.acts.at(-1)?.changed.length === 0) continue;
@@ -583,12 +602,13 @@ void test('rule: from any surface with kept rows, groups, joins and columns that
         assert.ok(now, `${why}: ${block.ref} is there`);
         assert.equal(said(now), said(block), `${why}: ${block.ref}`);
       }
-      for (const [its, {type, value, words}] of want) {
-        const now = after.get(its), at = `${why}: ${its}`;
+      if (only === undefined) for (const block of was) {
+        const now = after.get(block.ref), at = `${why}: ${block.ref}`, {value} = block;
         // Columns that a kept group left with one column close, as after every act.
-        if (now === undefined && type === 'group' && (value['as'] === 'columns' || value['as'] === 'stack') && desk.removed[its]?.how === 'closed' && before.some(({keep}) => keep?.group !== undefined)) continue;
+        if (now === undefined && block.type === 'group' && (value['as'] === 'columns' || value['as'] === 'stack') && desk.removed[block.ref]?.how === 'closed' && before.some(({keep}) => keep?.group !== undefined)) continue;
         assert.ok(now, `${at} is there`);
-        assert.deepEqual([now.type, now.value, now.words], [type, value, words], at);
+        assert.deepEqual(besideColumns(now), besideColumns(block), at);
+        if (block.type === 'items') columnsHold(block.ref, new Map(was.map(one => [one.ref, one])), new Map(before.map(one => [one.ref, one])), after, at);
       }
       if (only !== undefined && random(2) === 0) desk.undo(desk.acts.at(-1)?.id ?? '');
     }
