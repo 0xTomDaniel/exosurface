@@ -151,6 +151,7 @@ function OpenText({ on, block, slot }: { readonly on: LivePage; readonly block: 
         now: () => open.text.toString(),
         edit: (from, to, words) => { if (typed.current.kind === "open") typed.current.edit(from, to, words); },
         mark: (at) => open.anchor(at, at + 1),
+        rangeOf: (mark) => open.rangeOf(mark),
       });
       const stop = open.follow(() => { held.changed(); });
       leave = () => {
@@ -180,6 +181,7 @@ function GiveLetters({ into, acts }: { readonly into: RefObject<Letters | null>;
 
 function Page({ session, place, title, document, acts, exo }: { readonly session: SessionId; readonly place: OwnPlace; readonly title: Title; readonly document: Doc; readonly acts: Acts; readonly exo: Report }) {
   const me = useMe();
+  const person = useLatest(me?.kind === "person" ? me.person : undefined);
   const { t } = useMessages(messages);
   const { live } = document.data;
   const pressing = useAction(acts);
@@ -251,7 +253,12 @@ function Page({ session, place, title, document, acts, exo }: { readonly session
       return end.how === "answered" && end.answer.ok ? end.answer.revision : null;
     });
   });
-  const marks = useExoMarks((edit) => act.current(uuidv7(), [edit as unknown as SentEdit], live.revision) ?? Promise.resolve());
+  const marks = useExoMarks((edit) => {
+    const id = uuidv7();
+    const saved = act.current(id, [edit as unknown as SentEdit], live.revision);
+    if (saved) page?.acted({ id, saved, refs: edit.do === "undo" ? edit.refs : [edit.ref] });
+    return saved ?? Promise.resolve();
+  });
   const notRead = useLatest((what: NotRead) => { setSaid(t(what)); });
   const ask = useLatest(async (since: number) => {
     try {
@@ -271,7 +278,7 @@ function Page({ session, place, title, document, acts, exo }: { readonly session
     // The drawing has a React root of its own, which draws at once: not while this one is at work.
     queueMicrotask(() => {
       if (left) return;
-      opened = openLivePage({ box, pressed: (ref) => press.current(ref), wanted: setWanted, changed: (change) => { looking.current?.changed(change); }, ask: (since) => ask.current(since), act: (id, edits, seen) => act.current(id, edits, seen), newRef: uuidv7, comments, marks,
+      opened = openLivePage({ box, pressed: (ref) => press.current(ref), wanted: setWanted, changed: (change) => { looking.current?.changed(change); }, ask: (since) => ask.current(since), me: () => person.current, act: (id, edits, seen) => act.current(id, edits, seen), newRef: uuidv7, comments, marks,
         above: (at) => putInTitle(name.current, at),
         behind: setBehind,
         notRead: (what) => { notRead.current(what); },
