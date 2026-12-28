@@ -142,7 +142,7 @@ runDemo(async () => {
     const failed = ended.flatMap((one) => (one.status === "rejected" ? [one.reason as unknown] : []));
     if (failed.length > 0) throw new AggregateError(failed, "the demo did not clean up");
   });
-  server = await limited("Pi Roam's start", () => startRoam({ dataDir: join(work, "data") }));
+  server = await limited("Pi Roam's start", () => startRoam({ everything: true, dataDir: join(work, "data") }));
   server = await homeStays(server);
   assert.deepEqual(server.errors, [], "Pi Roam reported no error");
   console.log("home-stays: ok");

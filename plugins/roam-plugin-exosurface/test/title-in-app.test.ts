@@ -43,7 +43,7 @@ void describe("the title of a surface in Exo's app", () => {
     model = await namingModel(writesPlan);
     plugins = await editable();
     await tellsOver(plugins.folder);
-    server = await startRoam({ plugin: plugins.folder });
+    server = await startRoam({ everything: true, plugin: plugins.folder });
     things = await thingsStore(server.host, context);
     tom = await owner(server, context);
     await setStartApp(server, tom);

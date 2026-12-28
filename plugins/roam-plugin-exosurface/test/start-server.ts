@@ -3,9 +3,9 @@ import { rmSync } from "node:fs";
 import { cp, mkdtemp, realpath, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { basename, join } from "node:path";
-import { BACKGROUND_CONTEXT as context } from "@earendil-works/pi-roam/v1";
-import { type TestServer, testServer } from "@earendil-works/pi-roam/v1/testing";
+import type { TestServer } from "@earendil-works/pi-roam/v1/testing";
 import { PLUGIN_FOLDER } from "../demo/plugin-folder.ts";
+import { leanServer } from "./lean-server.ts";
 
 export const PACKAGE = "roam-plugin-exosurface";
 
@@ -41,5 +41,5 @@ export async function pluginsWith(facets: NonNullable<Start["facets"]>): Promise
 
 /** A server with this plugin. `restart` on it starts the next. */
 export async function startServer({ folder = PLUGIN_FOLDER, dataDir, facets }: Start = {}): Promise<TestServer> {
-  return testServer({ plugins: [facets === undefined ? folder : await pluginsWith(facets)], ...(dataDir === undefined ? {} : { dataDir }) }, context);
+  return leanServer({ plugins: [facets === undefined ? folder : await pluginsWith(facets)], ...(dataDir === undefined ? {} : { dataDir }) });
 }

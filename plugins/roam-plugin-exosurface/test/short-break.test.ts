@@ -236,3 +236,28 @@ for (const when of ["while it is connected", "during a break"] as const) void it
     await surface.close();
   }
 });
+
+for (const roam of ["well", "silent"] as const) void it(`a tab closed in the turn of the last letter has every letter once when the surface is opened again, Roam ${roam}`, { skip }, async () => {
+  const surface = await open(LINES);
+  const { browser } = surface;
+  try {
+    const text = `window.second?.document.querySelector('.b[data-id="lunch"] .txt')`;
+    await browser.call("Runtime.evaluate", { expression: "window.second = open(location.href); undefined", userGesture: true });
+    await browser.wait(`${text}?.contentEditable === "plaintext-only"`);
+    await browser.evaluate(`(() => {
+      const { second } = window, line = ${text};
+      if (${JSON.stringify(roam)} === "silent") second.WebSocket.prototype.send = () => undefined;
+      line.focus();
+      second.getSelection().selectAllChildren(line);
+      second.getSelection().collapseToEnd();
+      for (const letter of " sharp") second.document.execCommand("insertText", false, letter);
+      second.close();
+    })()`);
+    await browser.reload();
+    await surface.says("lunch", "Lunch one sharp");
+    await surface.saved((blocks) => { assert.deepEqual([...blocks.values()].map(({ words }) => words[""]).sort(), ["Dinner at eight", "Lunch one sharp"]); });
+    assert.deepEqual(surface.errors(), []);
+  } finally {
+    await surface.close();
+  }
+});

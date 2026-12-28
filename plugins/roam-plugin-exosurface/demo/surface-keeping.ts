@@ -21,7 +21,8 @@ const BLOCKS = [
 export async function keeping(pictures: string): Promise<void> {
   const surface = await openSurface(BLOCKS, WIDE);
   let checks = 0;
-  const check = (id: string, what: string) => { console.log(`ok ${String(++checks)} ${id}: ${what}`); };
+  /** `id`: the criterion it shows; "" where Exo is not asked, as `asked` shows that one. */
+  const check = (id: string, what: string) => { console.log(`ok ${String(++checks)}${id && ` shared-page#${id}`}: ${what}`); };
   try {
     const bob = await surface.another("Bob");
     await bob.browser.size(NARROW);
@@ -62,13 +63,13 @@ export async function keeping(pictures: string): Promise<void> {
     await surface.values({ dinner: "20:00" });
     await surface.says("dinner", "Dinner by the river");
     await both("dinner", "kept");
-    check("acceptance-keep-value", "Exo moves the kept time by an hour: 20:00 beside the same words, still kept");
+    check("", "Exo moves the kept time by an hour: 20:00 beside the same words, still kept");
     await choose("bags", STOP);
     await both("bags", "");
     assert.ok((await surface.exo.act({ do: "text", ref: "bags", old: "bags", new: "lunch" })).ok);
     for (const one of [surface, bob]) await one.says("bags", "Pack lunch");
     await both("day", "kept");
-    check("acceptance-keep-heading", "under the kept heading Exo changes a line; the heading is still kept");
+    check("", "under the kept heading Exo changes a line; the heading is still kept");
     await bob.putCaret("dinner");
     await bob.typeEach(" with Ann");
     for (const one of [surface, bob]) await one.says("dinner", "Dinner by the river with Ann");
@@ -135,15 +136,47 @@ export async function keeping(pictures: string): Promise<void> {
     for (const page of [hers, his]) await page.marked("bags");
     assert.equal((await surface.exo.act({ do: "text", ref: "dinner", old: "river", new: "lake" })).ok, false);
     for (const page of [hers, his]) await page.together(group);
-    check("acceptance-keep-fill", "Exo writes in the line that was empty, with its mark, and may not in the others; the group is still kept");
+    check("", "Exo writes in the line that was empty, with its mark, and may not in the others; the group is still kept");
     await choose("taxi", COPY);
     const first = ["Monday", "Tickets and cash", "Dinner by the river with Ann", "Taxi"], blank = ["Monday", "", "Dinner by the river with Ann", "Taxi"];
     for (const page of [hers, his]) await page.shows([...first, ...blank, "Two nights", "Book the train"]);
-    check("acceptance-keep-copy", "a blank copy stands below: the same words, time and amount, and its open line empty");
+    check("acceptance-keep-copy", "a blank copy stands below: the same words, time and amount, and its open line empty; the first is as it was");
     await picture("copy", "1100", "390");
     assert.deepEqual(surface.errors(), []);
   } finally {
     await surface.close();
   }
+  await copied(check);
   console.log(`pictures: ${pictures}`);
+}
+
+/** A kept group with columns, its open line filled in, and a blank copy of it. */
+async function copied(check: (id: string, what: string) => void): Promise<void> {
+  const stack: BlockBody = { type: "group", text: true, value: { as: "stack" } };
+  const inside = (ref: string, words: string, body: BlockBody, parent: string) => insert(ref, body, { "": words }, parent);
+  const surface = await openSurface([
+    line("day", "Tuesday", heading), insert("both", { type: "group", text: false, value: { as: "columns" } }, {}),
+    inside("left", "", stack, "both"), inside("must", "Must see", plain, "left"), inside("right", "", stack, "both"), inside("open", "", plain, "right"), line("last", "Go"),
+  ], WIDE);
+  try {
+    const [hers, hand] = [keepingOn(surface.browser), handleOn(surface.browser)];
+    assert.ok((await surface.exo.act({ do: "keep", ref: "day", keep: "words", with: ["both"] })).ok);
+    await surface.putCaret("open");
+    await surface.typeEach("The old mill");
+    await surface.saved((blocks) => { assert.equal(blocks.get("open")?.words[""], "The old mill"); });
+    const was = (await surface.exo.read()).blocks;
+    await hand.press("day");
+    await hand.choose(COPY);
+    await hers.shows(["Tuesday", "Must see", "The old mill", "Tuesday", "Must see", "", "Go"]);
+    await surface.saved((blocks) => { assert.equal(blocks.size, 13); });
+    const now = (await surface.exo.read()).blocks;
+    assert.deepEqual(now.filter(({ ref }) => was.some((block) => block.ref === ref)), was);
+    const [must = "", open = ""] = [now[9]?.ref, now[11]?.ref];
+    await hand.beside("must", "open");
+    await hand.beside(must, open);
+    check("acceptance-keep-copy", "a kept group with columns: its copy has the two side by side too, with the filled line empty, and the first is as it was");
+    assert.deepEqual(surface.errors(), []);
+  } finally {
+    await surface.close();
+  }
 }

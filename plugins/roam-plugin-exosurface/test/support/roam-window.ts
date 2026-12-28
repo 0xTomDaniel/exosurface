@@ -21,14 +21,16 @@ import { ExoApp } from "../../home/contract.ts";
 import { HomeKeeperKind, HomesStayKind } from "../../home/stays/contract.ts";
 import { type Insert, insert, plain } from "../every-kind.ts";
 import { clientOf, exoOf } from "../support.ts";
+import { leanServer } from "../lean-server.ts";
 
 /** This package, wherever the folder handed to Pi Roam is. */
 const PACKAGE = fileURLToPath(new URL("../../", import.meta.url));
 
-/** A server with Exo; `dataDir`: the data an earlier, stopped server left. */
-export function startRoam(options: { readonly plugin?: string; readonly dataDir?: string } = {}): Promise<TestServer> {
-  const { plugin = PLUGIN_FOLDER, dataDir } = options;
-  return testServer({ plugins: [plugin], ...(dataDir === undefined ? {} : { dataDir }) }, context);
+/** A server with Exo; `dataDir`: the data an earlier, stopped server left. `everything`: with every plugin Pi Roam has, for who says that none of its own screens is drawn. */
+export function startRoam(options: { readonly plugin?: string; readonly dataDir?: string; readonly everything?: boolean } = {}): Promise<TestServer> {
+  const { plugin = PLUGIN_FOLDER, dataDir, everything = false } = options;
+  const start = { plugins: [plugin], ...(dataDir === undefined ? {} : { dataDir }) };
+  return everything ? testServer(start, context) : leanServer(start);
 }
 
 /** Sets Pi's Start app as an owner's Preferences does: through the setting's own owner-only tick. */

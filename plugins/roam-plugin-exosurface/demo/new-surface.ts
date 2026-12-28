@@ -246,7 +246,7 @@ runDemo(async () => {
   });
   await JOURNEYS[name]({
     start: (options = {}) => {
-      const starting = startRoam({ ...options, dataDir: join(work, "data") });
+      const starting = startRoam({ everything: true, ...options, dataDir: join(work, "data") });
       servers.push(starting);
       return limited("Pi Roam's start", () => starting);
     },

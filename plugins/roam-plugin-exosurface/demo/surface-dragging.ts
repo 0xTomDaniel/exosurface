@@ -31,21 +31,21 @@ export async function dragging(pictures: string): Promise<void> {
       console.log(`ok   ${what}; both see: ${words.join(", ")}`);
     };
     await bob.putCaret("milk", 2);
+    await hers.drag("food", { below: "bags" });
+    await both("shared-page#acceptance-section: a heading dragged below another section, with its three lines", ["The way", "Book the train", "Pack bags", "Food", "Bread", "Milk", "Eggs"]);
     await hers.drag("bags", { below: "bread" });
-    await both("a line dragged between two others", ["Food", "Bread", "Pack bags", "Milk", "Eggs", "The way", "Book the train"]);
+    await both("shared-page#acceptance-drag: a line dragged between two others", ["The way", "Book the train", "Food", "Bread", "Pack bags", "Milk", "Eggs"]);
     assert.equal(await bob.caret(), "milk: Mi|lk");
     console.log("ok   Bob's cursor stayed where he types: milk: Mi|lk");
-    await hers.drag("food", { below: "train" });
-    await both("a heading dragged below another section, with its lines", ["The way", "Book the train", "Food", "Bread", "Pack bags", "Milk", "Eggs"]);
     await hers.drag("eggs", { rightOf: "train" });
     for (const one of [hers, his]) await one.beside("train", "eggs");
-    console.log("ok   a line dragged to another's right edge; both see the two side by side");
+    console.log("ok   shared-page#acceptance-columns: a line dragged to another's right edge; both see the two side by side");
     for (const colors of ["light", "dark"] as const) {
       await surface.browser.colorScheme(colors);
       await surface.browser.screenshot(join(pictures, `dragging-columns-${colors}.png`));
     }
     await hers.drag("eggs", { below: "milk" });
-    await both("the only line of a column dragged out; the other has the full width", ["The way", "Book the train", "Food", "Bread", "Pack bags", "Milk", "Eggs"]);
+    await both("shared-page#acceptance-columns-close: the only line of a column dragged out; the other has the full width", ["The way", "Book the train", "Food", "Bread", "Pack bags", "Milk", "Eggs"]);
     for (const one of [hers, his]) await one.full("train");
 
     await holdBack(surface.browser);
@@ -55,7 +55,7 @@ export async function dragging(pictures: string): Promise<void> {
     await his.shows(accepted);
     await letGo(surface.browser);
     await surface.shows("was moved by someone else since");
-    await both("an older move changes nothing, and Ann reads why", accepted);
+    await both("shared-page#acceptance-conflicting-move: an older move changes nothing, and Ann reads why", accepted);
     assert.deepEqual(surface.errors(), []);
   } finally {
     await surface.close();
