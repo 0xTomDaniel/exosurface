@@ -12,6 +12,8 @@
 //   values  Ann and Bob set each kind of value on one surface, each in a browser, outside a card and in one, and a pick is an act for Exo; then a journal of 28, 56
 //          and 112 days is written in by both, with a restart: every entry is there, and how long a letter, its save and a reload take.
 //   dragging  demo/surface-dragging.ts: Ann drags lines, a section and columns, and Bob sees it; each kind of drag is pictured.
+//   undo   Ann types, splits, drags into columns and removes while Bob types; Ctrl+Z takes all of it back and Shift+Ctrl+Z does it
+//          again (surface-undo.ts).
 //   rows   demo/surface-rows.ts: Ann and Bob move, write in and comment on the steps of a timeline, the rows of a table, of bars and of a
 //          list of amounts, and the lines of a card. Pictures at both widths, in light and dark.
 //   title  the surface's name above its lines in two browsers: renamed there and from outside, refused, and left in the middle of a
@@ -60,6 +62,7 @@ import { writing } from "./surface-writing.ts";
 import { values } from "./surface-values.ts";
 import { title } from "./surface-title.ts";
 import { blank } from "./surface-blank.ts";
+import { undoing } from "./surface-undo.ts";
 
 const pictures = process.env["QC_SCREENSHOTS"] ?? mkdtempSync(join(tmpdir(), "exosurface-surface-"));
 
@@ -265,7 +268,7 @@ async function exo(): Promise<void> {
   }
 }
 
-const STEPS: Readonly<Record<string, () => Promise<void>>> = { open, comments, exo, values, typing, writing: () => writing(pictures), dragging: () => dragging(pictures), rows: () => rows(pictures), title: () => title(pictures), blank: () => blank(pictures), asked: () => asked(pictures), responses: () => responses(pictures), answers: () => answers(pictures), ask: () => ask(pictures), circle: () => circle(pictures), keep: () => keeping(pictures), menu: () => menu(pictures), rounds: async () => rounds(pictures) };
+const STEPS: Readonly<Record<string, () => Promise<void>>> = { open, comments, exo, values, typing, writing: () => writing(pictures), dragging: () => dragging(pictures), undo: () => undoing(pictures), rows: () => rows(pictures), title: () => title(pictures), blank: () => blank(pictures), asked: () => asked(pictures), responses: () => responses(pictures), answers: () => answers(pictures), ask: () => ask(pictures), circle: () => circle(pictures), keep: () => keeping(pictures), menu: () => menu(pictures), rounds: async () => rounds(pictures) };
 const step = STEPS[process.argv[2] ?? ""];
 if (step === undefined) {
   console.error(`surface: one of ${Object.keys(STEPS).join(", ")}`);
