@@ -101,9 +101,9 @@ void it("a folded heading says how many replies in it are new, and choosing them
   await hers.click(`document.querySelector('.b[data-id="travel"] .fresh')`);
   await ann.browser.wait(`document.querySelector(".thread")?.checkVisibility() && [...document.querySelectorAll(".thread .msg")].length === 2`);
   await hers.says("travel", "");
-  assert.deepEqual(await ann.browser.evaluate(`[...document.querySelectorAll(".b.about")].map((one) => one.dataset.id)`), ["hotel"]);
+  assert.ok(await ann.browser.evaluate<boolean>(`document.querySelector(".thread").textContent.includes("About: Hotel")`));
   // Read now, so it holds nothing new when it is folded again, and the open comments go with their line.
-  await ann.browser.wait(`document.querySelector('.b[data-id="hotel"] .bub:not(.new)') !== null`);
+  await ann.browser.wait(`document.querySelector('.b[data-id="hotel"] button[aria-label="Comments on Hotel"]') !== null`);
   await hers.fold("travel");
   await hers.says("travel", "3 lines");
   assert.equal(await ann.browser.evaluate(`document.querySelector(".thread")?.checkVisibility() ?? false`), false);
@@ -159,9 +159,11 @@ void it("a heading chosen in the outline is open itself too, and one in an optio
   await hers.jump("Sauce");
   const words = `[...document.querySelectorAll('.b[data-id="meal"] div')].findLast((one) => one.textContent === "Sauce")`;
   await ann.browser.wait(`((at, bar) => at.top >= bar.bottom && at.bottom <= innerHeight - 60)(${words}.getBoundingClientRect(), document.querySelector(".exo-bar").getBoundingClientRect())`);
-  assert.equal(await ann.browser.evaluate(`${words}.classList.contains("led") && document.activeElement === ${words}`), true, "it is shown which, and a key goes on from there");
+  const { isIn, edge, width, color } = await ann.browser.evaluate<{ readonly isIn: boolean; readonly edge: string; readonly width: number; readonly color: string }>(`((one) => { const { outlineStyle, outlineWidth, outlineColor } = getComputedStyle(one); return { isIn: document.activeElement === one, edge: outlineStyle, width: parseFloat(outlineWidth), color: outlineColor }; })(${words})`);
+  assert.ok(isIn, "a key goes on from there");
+  assert.ok(edge === "solid" && width >= 2 && !/, 0\)|transparent/.test(color), `a line around it shows which it is: ${edge} ${String(width)} ${color}`);
   assert.ok(await ann.browser.evaluate<boolean>(`document.querySelector('.b[data-id="meal"]').getBoundingClientRect().height > 2 * innerHeight`), "the choice is taller than two windows");
-  assert.equal(await ann.browser.evaluate(`document.querySelector('.b[data-id="meal"] .fold')`), null, "one in an option folds nothing");
+  assert.deepEqual(await ann.browser.evaluate(`[...document.querySelectorAll('.b[data-id="meal"] [aria-expanded]')].map((one) => one.ariaLabel)`), ["Move or change:"], "in the choice only its handle opens anything: no button there folds");
   assert.deepEqual(ann.errors(), []);
 });
 
@@ -180,7 +182,7 @@ void it("new replies at the end of a folded section of 100 lines come into view,
   const isRead = async (n: number) => {
     await ann.browser.wait(LAST_SEEN);
     await ann.browser.wait(`[...document.querySelectorAll(".thread .msg")].at(-1).textContent.includes("And?")`);
-    await ann.browser.wait(`document.querySelector('.b[data-id="day-99"] .bub:not(.new)')?.textContent === ${JSON.stringify(String(n * 2))}`);
+    await ann.browser.wait(`document.querySelector('.b[data-id="day-99"] button[aria-label="Comments on Day 99"]')?.textContent === ${JSON.stringify(String(n * 2))}`);
     await hers.says("plan", "");
     await ann.press("Escape");
     await hers.scrollTo("plan");
@@ -195,7 +197,7 @@ void it("new replies at the end of a folded section of 100 lines come into view,
   await ann.browser.evaluate(`document.querySelector('.b[data-id="plan"] .fresh').focus()`);
   await ann.press("Enter");
   await ann.browser.wait(LAST_SEEN);
-  assert.equal(await ann.browser.evaluate(`document.activeElement.matches('.b[data-id="day-99"] .bub')`), true, "a key goes on from the count of that line");
+  assert.equal(await ann.browser.evaluate(`document.activeElement.ariaLabel.startsWith("Comments on Day 99")`), true, "a key goes on from the count of that line");
   await isRead(2);
   await more(3);
   await hers.click(`[...document.querySelectorAll(".exo-bar .news button")].at(-1)`);
