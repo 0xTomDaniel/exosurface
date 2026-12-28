@@ -4,6 +4,7 @@ import type { BlockMenu, MenuBlock, MenuItem, MenuPage, MenuPart } from "./block
 import type { Ref } from "./blocks.ts";
 import { isColumns, sectionEndAt } from "./moving-ahead.ts";
 import { isSameKind } from "./turning.ts";
+import { editOf } from "./typed.ts";
 import type { Edit } from "./writing.ts";
 
 type Priority = NonNullable<MenuBlock["priority"]>;
@@ -49,9 +50,32 @@ function sorted(blocks: readonly MenuBlock[], ref: Ref): readonly Edit[] {
   return order.flatMap((line, n): Edit[] => (line === lines[n] ? [] : [{ do: "move", ref: line.ref, parent: line.parent, before: order[n + 1]?.ref ?? behind }])).reverse();
 }
 
-const TYPED = /(^|\s)!(high|medium|low)(?=\s|$)/i;
-/** With a space behind it: at the end of the words the person may still go on. */
-const ENDED = /(^|\s)!(high|medium|low)(?=\s)/i;
+/** A marker that a person typed: where it stands in the words of its line, as they were then. */
+export interface Marker {
+  readonly from: number;
+  readonly to: number;
+  readonly words: string;
+}
+/** The marker whose last letter is in `typed`, the letters that the person just typed before letter `at` of `words`. */
+export function markerTyped(words: string, at: number, typed: string): Marker | undefined {
+  const [, marker = "", behind = ""] = /(?:^|\s)(!(?:high|medium|low))(\s*)$/i.exec(words.slice(0, at)) ?? [];
+  if (marker === "" || behind.length >= typed.length) return undefined;
+  const to = at - behind.length;
+  return { from: to - marker.length, to, words };
+}
+/** The same marker in the words as they are `now`; undefined: a letter of it was changed. */
+export function markerIn(marker: Marker, now: string): Marker | undefined {
+  if (marker.words === now) return marker;
+  const { from, to, words } = editOf(marker.words, now);
+  if (from >= marker.to) return { ...marker, words: now };
+  const longer = words.length - (to - from);
+  return to <= marker.from ? { from: marker.from + longer, to: marker.to + longer, words: now } : undefined;
+}
+/** The marker in the second part of its line, which is split into these two; undefined: it is not there. */
+export function markerBehind(marker: Marker, first: string, second: string): Marker | undefined {
+  const now = markerIn(marker, first + second);
+  return now && now.from >= first.length ? { from: now.from - first.length, to: now.to - first.length, words: second } : undefined;
+}
 export interface TypedPriority {
   /** Takes it out, whatever others type elsewhere in the line meanwhile. */
   readonly words: Edit;
@@ -59,13 +83,14 @@ export interface TypedPriority {
   /** Where the cursor is then. */
   readonly at: number;
 }
-/** The marker of a priority in the words of a line. `at`: the letter the cursor is at; without it, it is in no letter of the line, and a marker at the end counts too. */
-export function typedPriority(ref: Ref, words: string, at?: number): TypedPriority | undefined {
-  const found = (at === undefined ? TYPED : ENDED).exec(words);
-  const priority = PRIORITIES.find((one) => one === found?.[2]?.toLowerCase());
-  if (!found || priority === undefined) return undefined;
-  const from = found.index;
-  let to = from + found[0].length;
+/** What makes the marker in the words of a line its tag. `at`: the letter the cursor is at, and then a marker at the end of the words does not count yet: the person may go on. */
+export function typedPriority(ref: Ref, words: string, typed: Marker, at?: number): TypedPriority | undefined {
+  const marker = markerIn(typed, words);
+  if (marker === undefined || /\S/.test(words.charAt(marker.from - 1) + words.charAt(marker.to)) || (at !== undefined && marker.to === words.length)) return undefined;
+  const priority = PRIORITIES.find((one) => `!${one}` === words.slice(marker.from, marker.to).toLowerCase());
+  if (priority === undefined) return undefined;
+  const from = Math.max(0, marker.from - 1);
+  let { to } = marker;
   if (from === 0) while (/\s/.test(words.charAt(to))) to++;
   // Words that the text has once.
   let [start, end] = [from, to];

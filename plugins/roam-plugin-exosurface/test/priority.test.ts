@@ -271,6 +271,38 @@ void it("a duplicate of a line that has the letters of a marker keeps them and i
   }
 });
 
+void it("a marker that stands in the saved words stays when the line is only visited, and when another is typed beside it or erased again", { skip }, async () => {
+  const surface = await openSurface([line("try", "Try !low here"), line("other", "Other")]);
+  try {
+    assert.ok((await surface.exo.act(tagged("try", "high"))).ok);
+    await priorityOn(surface.browser).says("try", "High");
+    /** Leaves the line, and waits until the server has a letter typed after all that this did. */
+    const left = async (words: string, priority: string) => {
+      await surface.putCaret("other");
+      const { words: was } = (await surface.exo.read()).blocks.find(({ ref }) => ref === "other") ?? {};
+      await surface.typeEach(".");
+      await surface.saved((blocks) => { assert.equal(blocks.get("other")?.words[""], `${was?.[""] ?? ""}.`); });
+      await surface.saved((blocks) => { assert.deepEqual([blocks.get("try")?.words[""], blocks.get("try")?.priority], [words, priority]); });
+    };
+    await surface.putCaret("try", 8);
+    await left("Try !low here", "high");
+    await surface.putCaret("try", 8);
+    await surface.typeEach(" ");
+    await left("Try !low  here", "high");
+    await surface.putCaret("try");
+    await surface.typeEach(" !low");
+    for (let back = 5; back > 0; back--) await surface.press("Backspace");
+    await left("Try !low  here", "high");
+    await surface.putCaret("try");
+    await surface.typeEach(" !medium");
+    await left("Try !low  here", "medium");
+    await surface.says("try", "Try !low  here");
+    assert.deepEqual(surface.errors(), []);
+  } finally {
+    await surface.close();
+  }
+});
+
 /** A surface with `blocks` whose Exo is there with the scripted model. `asked`: the blocks each request to it tells as changed, once the page's clock is past the pause after a change (2.5 s). */
 async function withExo(blocks: readonly Insert[], edits: Parameters<Awaited<ReturnType<typeof clientOf>>["act"]>, does: (one: {
   readonly hers: ReturnType<typeof handleOn>;

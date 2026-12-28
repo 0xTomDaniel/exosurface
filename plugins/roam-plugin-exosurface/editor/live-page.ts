@@ -15,7 +15,7 @@ import { allButKept, inGroup, isKept, keepSeveral, openKeptLook } from "./keepin
 import { openSeveral } from "./keeping-several.ts";
 import { openHandles } from "./moving-handles.ts";
 import { toldOf } from "./moving-items.ts";
-import { openPriorityTags, typedPriority } from "./priority.ts";
+import { type Marker, markerBehind, markerIn, markerTyped, openPriorityTags, typedPriority } from "./priority.ts";
 import type { SurfaceBlock } from "./surface-page.ts";
 import { editOf, fieldAt, lineAt, type SharedText, typeIn, type Typing, writeField } from "./typed.ts";
 import { followControls, type NotRead, type ValueEdit, valueEdits } from "./values.ts";
@@ -152,8 +152,8 @@ export function openLivePage({ box, pressed, diagram, wanted, changed, ask, behi
   const ahead = new Ahead();
   /** Until their text is open, and has the act. */
   const early = new Map<Ref, Early>();
-  /** Those of them in which the person typed the marker of a priority: it is looked at again once their text is open. */
-  const marked = new Set<Ref>();
+  /** The marker of a priority that the person typed in a line and that is no tag yet. Any other stays text. */
+  const marked = new Map<Ref, Marker>();
   /** The lines whose text the server refused to open: nobody types there until it does. */
   const shut = new Set<Ref>();
   /** How often the texts of a block were opened anew. */
@@ -482,7 +482,6 @@ export function openLivePage({ box, pressed, diagram, wanted, changed, ask, behi
         const all = line.now();
         if (!did(inGroup(block, [{ do: "insert", block: { ...secondPart(block), ref: first.made }, words: { "": all.slice(first.at) }, parent: block.parent, before }]))) return false;
         line.edit(first.at, all.length, "");
-        if (marked.has(first.ref)) marked.add(first.made);
         redraw(first.ref, "");
       } else if (first?.do === "text" && early.has(first.ref)) {
         // The document has not got all its words yet: this line is typed here, and only the others are the act.
@@ -506,19 +505,25 @@ export function openLivePage({ box, pressed, diagram, wanted, changed, ask, behi
       return true;
     });
     if (!isDone) return false;
+    const [first] = done.edits;
+    const marker = first?.do === "split" ? marked.get(first.ref) : undefined;
+    const behind = first?.do === "split" && marker ? markerBehind(marker, words(first.ref, ""), words(first.made, "")) : undefined;
+    if (first?.do === "split" && behind) {
+      marked.delete(first.ref);
+      marked.set(first.made, behind);
+    }
     if (done.caret.part === "words") putCaret(done.caret.ref, done.caret.at);
     else drawing.frames.get(done.caret.ref)?.p?.when.focus();
     return true;
   };
-  /** Makes the marker of a priority in the line its tag; `at`: where the cursor stays. False: there is none. */
+  /** Makes the marker that the person typed in the line its tag; `at`: where the cursor stays, without it the line is left. False: there is none, or not yet. */
   const tagTyped = (ref: Ref, at?: number): boolean => {
-    const typed = typedPriority(ref, words(ref, ""), at);
+    const marker = marked.get(ref);
     // The document has not got all the words of an early line yet, and the marker goes only with the tag: once the text is open.
-    if (typed === undefined || ref === draft || !mayType) return false;
-    if (early.has(ref)) {
-      marked.add(ref);
-      return false;
-    }
+    if (marker === undefined || ref === draft || !mayType || early.has(ref)) return false;
+    const typed = typedPriority(ref, words(ref, ""), marker, at);
+    if (typed || at === undefined) marked.delete(ref);
+    if (typed === undefined) return false;
     const isDone = byPerson([ref], () => {
       if (!did([typed.words, typed.tag])) return false;
       show();
@@ -583,6 +588,13 @@ export function openLivePage({ box, pressed, diagram, wanted, changed, ask, behi
     if (!on) return;
     const { line, ref } = on;
     const selected = getSelection();
+    const now = line.textContent;
+    const had = marked.get(ref);
+    // Not what is pasted or dropped there.
+    const isTyped = event instanceof InputEvent && event.inputType.startsWith("insert") && !event.inputType.startsWith("insertFrom");
+    const marker = (isTyped && selected?.rangeCount ? markerTyped(now, startIn(line, selected.getRangeAt(0)), event.data ?? "") : undefined) ?? (had && markerIn(had, now));
+    if (marker) marked.set(ref, marker);
+    else marked.delete(ref);
     if (event instanceof InputEvent && event.inputType.startsWith("insert") && !event.isComposing && selected?.isCollapsed && selected.rangeCount) {
       const at = startIn(line, selected.getRangeAt(0));
       if (press({ do: "typed" }, { ref, at, to: at })) return;
@@ -775,7 +787,7 @@ export function openLivePage({ box, pressed, diagram, wanted, changed, ask, behi
       join(ref, slot);
       if (slot !== "" && slot !== "value") redraw(ref, slot);
       allow();
-      if (one?.opens && marked.delete(ref)) {
+      if (one?.opens) {
         const line = drawing.frames.get(ref)?.p?.t;
         const selected = getSelection();
         tagTyped(ref, line && document.activeElement === line && selected?.rangeCount ? startIn(line, selected.getRangeAt(0)) : undefined);
