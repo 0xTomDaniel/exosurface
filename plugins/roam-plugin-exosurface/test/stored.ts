@@ -283,7 +283,8 @@ const Tasks = z.array(z.object({
 export function storedTasks(dataDir: string, surface: string): readonly { readonly id: number; readonly name: string; readonly version: number; readonly input: unknown; readonly end: string | null }[] {
   const file = join(dataDir, "workers", surface, "store.sqlite");
   if (!existsSync(file)) return [];
-  const database = new DatabaseSync(file, { readOnly: true });
+  // The worker is at work on it, and holds it for a moment as it makes it.
+  const database = new DatabaseSync(file, { readOnly: true, timeout: 10_000 });
   try {
     // Pi Roam puts a prefix of its own before the name.
     const [table] = Named.parse(database.prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name LIKE '%tasks'").all());
