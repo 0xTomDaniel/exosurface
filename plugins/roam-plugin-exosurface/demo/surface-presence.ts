@@ -2,7 +2,7 @@
 // Exo works in a real turn with its own tools; only the model is scripted.
 import assert from "node:assert/strict";
 import { join } from "node:path";
-import { cursorIs, isInView, presence as onSurface } from "../test/exo-presence.ts";
+import { cursorIs, findExo, isInView, presence as onSurface } from "../test/exo-presence.ts";
 import { NARROW } from "./surface-page.ts";
 
 export async function presence(pictures: string): Promise<void> {
@@ -28,14 +28,26 @@ export async function presence(pictures: string): Promise<void> {
     await both("l2: Exo is reading", false);
     await picture("reads", [ann, bob]);
     console.log("ok shared-page#acceptance-cursor-reads: Ann commented on a line; on both pages Exo's cursor is there and says it is reading");
+    /** What the circle says, the line Ann's cursor is in with the letter before it, and where that line stands. */
+    const hers = () => ann.browser.evaluate<readonly unknown[]>(`[document.querySelector(".exo-circle [role=img]").ariaLabel, document.activeElement.closest(".b")?.dataset.id, getSelection().focusOffset, document.activeElement.getBoundingClientRect().top]`);
+    assert.deepEqual([(await ann.box())?.focused, await ann.browser.evaluate(`document.querySelector(".exo-circle [role=img]").ariaLabel`)], [true, "Exo is working"], "her cursor is still where she wrote");
+    await ann.clickLine("l5");
+    await ann.boxIs(null);
+    await ann.browser.evaluate("getSelection().collapse(document.activeElement.firstChild, 2)");
+    await cursorIs(ann, "l2: Exo is reading", false);
+    const before = await hers();
+    assert.deepEqual(before.slice(0, 3), ["Exo is working", "l5", 2]);
     goOn("reads");
     await both("sunday: Exo is reading", true);
+    assert.deepEqual(await hers(), before);
     goOn("writes");
     await both("note: Exo", true);
+    assert.deepEqual(await hers(), before);
+    console.log("ok roam-page-turns#acceptance-working: the circle says Exo is working, its cursor is where it reads and writes, and Ann's cursor stays before the same letter of her line, which stands still");
     console.log("Exo reads the last section and writes a line there, out of view on both pages");
     await picture("find", [ann, bob]);
     for (const one of [ann, bob]) {
-      await one.click("Find Exo");
+      await findExo(one);
       await cursorIs(one, "note: Exo", false);
       assert.ok(await isInView(one.browser));
     }
@@ -45,7 +57,7 @@ export async function presence(pictures: string): Promise<void> {
     const later = [await trip.anHourLater(), await trip.anHourLater(NARROW)];
     for (const one of later) {
       await cursorIs(one, "note, faded: Exo", true);
-      await one.click("Find Exo");
+      await findExo(one);
       await cursorIs(one, "note, faded: Exo", false);
     }
     await picture("rests", later);

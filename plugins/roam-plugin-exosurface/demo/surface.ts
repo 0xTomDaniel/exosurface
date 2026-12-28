@@ -42,6 +42,9 @@
 //          above the bottom, at 1100 by 1300 and at 390 by 844 (surface-blank.ts).
 //   circle  the line a person types in goes up from under Exo's circle: at a tap, as it grows, at Enter and in a smaller window; it is
 //          pictured at 1100 by 1300 and at 390 by 844 (surface-circle.ts).
+//   outline  Ann folds sections and jumps by the outline while Bob and Exo change the same surface (surface-outline.ts). Pictures at
+//          both widths, in light and dark. A new reply opens the fold it is in, folds are gone when the surface is opened again, and
+//          the bar is one row: on a phone with a reply that is new, and at three widths with each button that is needed.
 // Pictures go to $QC_SCREENSHOTS where it is set, else to a temporary folder it names.
 import assert from "node:assert/strict";
 import { mkdtempSync } from "node:fs";
@@ -63,6 +66,7 @@ import { menu } from "./surface-menu.ts";
 import { ask } from "./surface-ask.ts";
 import { asked } from "./surface-asked.ts";
 import { circle } from "./surface-circle.ts";
+import { outline } from "./surface-outline.ts";
 import { NARROW, openSurface, WIDE } from "./surface-page.ts";
 import { presence } from "./surface-presence.ts";
 import { responses } from "./surface-responses.ts";
@@ -313,7 +317,7 @@ async function exo(): Promise<void> {
   }
 }
 
-const STEPS: Readonly<Record<string, () => Promise<void>>> = { presence: () => presence(pictures), open, comments, exo, values, typing, writing: () => writing(pictures), dragging: () => dragging(pictures), title: () => title(pictures), blank: () => blank(pictures), asked: () => asked(pictures), answers: () => answers(pictures), ask: () => ask(pictures), circle: () => circle(pictures), keep: () => keeping(pictures), menu: () => menu(pictures), rounds: async () => rounds(pictures), begins: () => begins(pictures), rows: () => rows(pictures), suggestion: () => suggestion(pictures), responses: () => responses(pictures), words: () => words(pictures), undo: () => undoing(pictures), versions: () => versions(pictures) };
+const STEPS: Readonly<Record<string, () => Promise<void>>> = { presence: () => presence(pictures), open, comments, exo, values, typing, writing: () => writing(pictures), dragging: () => dragging(pictures), title: () => title(pictures), blank: () => blank(pictures), asked: () => asked(pictures), answers: () => answers(pictures), ask: () => ask(pictures), circle: () => circle(pictures), keep: () => keeping(pictures), menu: () => menu(pictures), outline: () => outline(pictures), rounds: async () => rounds(pictures), begins: () => begins(pictures), rows: () => rows(pictures), suggestion: () => suggestion(pictures), responses: () => responses(pictures), words: () => words(pictures), undo: () => undoing(pictures), versions: () => versions(pictures) };
 const step = STEPS[process.argv[2] ?? ""];
 if (step === undefined) {
   console.error(`surface: one of ${Object.keys(STEPS).join(", ")}`);

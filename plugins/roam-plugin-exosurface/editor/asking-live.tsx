@@ -6,7 +6,7 @@ import { type ReactNode, useEffect, useLayoutEffect, useRef, useState } from "re
 import type { Settled } from "../deliver.ts";
 import { type About, Asking, type AskingAt, broughtTo } from "./asking.tsx";
 import "./asking.css";
-import { followLines, type LineAsk } from "./asking-line.ts";
+import { followLines, type LineAsk, OWN_LINE } from "./asking-line.ts";
 import type { Ref } from "./blocks.ts";
 
 /** The stored form, version 1: fields are only added, each `opt`, or a browser's older record is refused and its words are lost. */
@@ -52,7 +52,7 @@ function blockIn(box: HTMLElement | null): About {
 const LINE = 40;
 /** Where a new line is in view: the lowest place between two of the surface's own blocks that is above the circle. Its last block counts for nothing while it is empty: it may be the line to write in, which is in no document. */
 function placeInView(box: HTMLElement | null, wordsOf: (ref: Ref) => string): { readonly parent: null; readonly before: Ref | null } {
-  const blocks = [...(box?.children ?? [])].flatMap((one) => (one instanceof HTMLElement && one.dataset["id"] !== undefined ? [{ ref: one.dataset["id"], at: one.getBoundingClientRect() }] : []));
+  const blocks = [...(box?.children ?? [])].flatMap((one) => (one instanceof HTMLElement && one.dataset["id"] !== undefined && one.checkVisibility() ? [{ ref: one.dataset["id"], at: one.getBoundingClientRect() }] : []));
   const last = blocks.at(-1);
   if (last !== undefined && wordsOf(last.ref).trim() === "") blocks.pop();
   const end = (box?.parentElement?.querySelector(".foot")?.getBoundingClientRect().top ?? innerHeight) - LINE;
@@ -102,7 +102,7 @@ export function AskExo({ session, box, wordsOf, isNew, send, newId, asked, takeA
   useLayoutEffect(() => {
     again.current = () => { if (send) for (const ask of asks.sent) void follow(ask, send(ask)); };
   });
-  const ask = (about: Pick<SentAsk, "block" | "comment" | "line">, text: string) => {
+  const ask = (about: Pick<SentAsk, "block" | "comment" | "line">, text: string, isInLine = false) => {
     if (send === undefined) return;
     const one = { cause: newId(), ...about, text, finished: [...takeAlong()] };
     setAsks((was) => ({ ...was, sent: [...was.sent, one] }));
@@ -110,7 +110,11 @@ export function AskExo({ session, box, wordsOf, isNew, send, newId, asked, takeA
     void follow(one, end);
     void end.then(({ how }) => {
       // Not over a comment the person is writing meanwhile.
-      if (how === "answered" && one.block !== null && one.comment && !document.activeElement?.closest(".thread")) posted(one.block, one.comment.thread);
+      const active = document.activeElement;
+      if (how !== "answered" || one.block === null || !one.comment || active?.closest(".thread")) return;
+      // Nor once they have gone on to another line: that would move the lines they aim at. One from a line opens only while the cursor is in that very line, not in another field of its row.
+      const at = blockIn(box);
+      if (isInLine ? at === one.block && active?.matches(OWN_LINE) : at === one.block || at === null) posted(one.block, one.comment.thread);
     });
   };
   const commentOn = (block: Ref) => ({ block, comment: { message: newId(), thread: newId() } });
@@ -120,7 +124,7 @@ export function AskExo({ session, box, wordsOf, isNew, send, newId, asked, takeA
       can: () => send !== undefined,
       ask: (one) => {
         asked(one.ref);
-        ask(one.whole ? { block: one.ref, comment: null } : commentOn(one.ref), one.text);
+        ask(one.whole ? { block: one.ref, comment: null } : commentOn(one.ref), one.text, true);
       },
     };
   });

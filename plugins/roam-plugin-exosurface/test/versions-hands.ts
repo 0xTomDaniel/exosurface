@@ -8,6 +8,11 @@ const named = (name: string) => `${BUTTONS}.find((one) => (one.getAttribute("ari
 export function versionsOn(browser: Browser) {
   /** With the mouse, once nothing lies over it. */
   const press = async (name: string) => {
+    // On a narrow page the list's button waits under the three dots.
+    if (name === "Versions") {
+      await browser.wait(`${named(name)} !== undefined || ${named("More")} !== undefined`);
+      if (await browser.evaluate<boolean>(`${named(name)} === undefined`)) await press("More");
+    }
     const at = `((one) => { if (!one || one.disabled || one.ariaDisabled === "true") return null; one.scrollIntoView({ block: "nearest" }); const { left, top, width, height } = one.getBoundingClientRect(), x = left + width / 2, y = top + height / 2; return one.contains(document.elementFromPoint(x, y)) ? { x, y } : null; })(${named(name)})`;
     await browser.wait(at);
     const place = await browser.evaluate<{ readonly x: number; readonly y: number }>(at);

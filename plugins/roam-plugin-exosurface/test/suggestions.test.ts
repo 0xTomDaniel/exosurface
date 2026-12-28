@@ -44,7 +44,7 @@ const roleOf = async (who: Awaited<ReturnType<typeof personAt>>, session: Sessio
   await things.setRole({ workspace: session, party: party ?? by, role, source: by, by }, context);
 };
 
-void it("rule: Exo's late value stands beside the person's for everybody, a page opened anew too, until one of them lets it go", async () => {
+void it("rule, roam-page-turns#acceptance-stale: Exo's late value stands beside the person's for everybody, a page opened anew too, until one of them lets it go", async () => {
   const surface = await withTime("late");
   const { bob, session, hers, his, exos } = surface;
   const told = await annFirst(surface);

@@ -2,6 +2,9 @@
   "chosen: chosen": {
     "1": "7bac4a2e581ce24f"
   },
+  "entry: act": {
+    "1": "2da1bda9bf35dad8"
+  },
   "naming: names": {
     "1": "9d99bf534ab4b872"
   },
@@ -99,6 +102,18 @@
     "1": "f4250e9ac2dc7103",
     "2": "894fd9e333c112fe",
     "3": "6921441b115ff43c"
+  },
+  "task: ending": {
+    "1": "8e23cd948a9ad183"
+  },
+  "task: over": {
+    "1": "c864b222f07e7571"
+  },
+  "task: seal": {
+    "1": "bcf8924b459521a4"
+  },
+  "task: tell": {
+    "1": "493492380e82fb81"
   },
   "words-store: words-keys": {
     "1": "45c69af2e5b5b049"

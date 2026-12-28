@@ -9,6 +9,7 @@ import { signedIn } from "../test/browsers.ts";
 import { insert, type Insert, plain } from "../test/every-kind.ts";
 import { clientOf, exoOf, newSurface, personAt } from "../test/support.ts";
 import { startServer } from "../test/start-server.ts";
+import { limited } from "./limits.ts";
 import { handsOn, WIDE } from "./surface-page.ts";
 
 const NOTE = 500;
@@ -80,8 +81,8 @@ export async function keepJournal(days: number, timed = false): Promise<{ readon
     const last = `day${String(days)}-todo2`;
 
     /** Goes to a line as a person does: its text opens once it is near. */
-    const goTo = async ({ browser, part, putCaret }: ReturnType<typeof handsOn>, ref: string, at?: number) => {
-      await browser.wait(part(ref, ".txt"));
+    const goTo = async ({ browser, part, putCaret, wait }: ReturnType<typeof handsOn>, ref: string, at?: number) => {
+      await wait(part(ref, ".txt"));
       await browser.evaluate(`${part(ref, ".txt")}.scrollIntoView({ block: "center" })`);
       await putCaret(ref, at);
     };
@@ -126,21 +127,21 @@ export async function keepJournal(days: number, timed = false): Promise<{ readon
   }
 }
 
-async function timesOf({ browser, putCaret, typeEach }: ReturnType<typeof handsOn>, ref: string): Promise<Times> {
+async function timesOf({ browser, putCaret, typeEach, wait }: ReturnType<typeof handsOn>, ref: string): Promise<Times> {
   const reopened: number[] = [];
   for (let times = 0; times < 3; times++) {
     await browser.reload();
-    reopened.push(await browser.evaluate<number>(`new Promise((done) => { (function look() {
+    reopened.push(await limited("the line after a reload", () => browser.evaluate<number>(`new Promise((done) => { (function look() {
       const line = document.querySelector('.b[data-id="${ref}"] .txt');
       line?.scrollIntoView({ block: "center" });
       if (line?.contentEditable === "plaintext-only") done(performance.now()); else requestAnimationFrame(look);
-    })(); })`));
+    })(); })`), { browser }, 60_000));
   }
   await browser.evaluate(CLOCK);
   await putCaret(ref);
   for (const letter of "and home by the bridge") {
     await typeEach(letter);
-    await browser.wait("letters.at(-1).shown !== undefined && letters.at(-1).saved !== undefined");
+    await wait("letters.at(-1).shown !== undefined && letters.at(-1).saved !== undefined");
   }
   const letters = await browser.evaluate<readonly { readonly shown: number; readonly saved: number }[]>("letters");
   return { shown: middle(letters.map(({ shown }) => shown)), saved: middle(letters.map(({ saved }) => saved)), reopened: middle(reopened) };

@@ -17,22 +17,23 @@ const TO_60 = `{ const { revision } = await tools.${TOOLS}__read({ ref: "taxi" }
 const DATA = /<(surface-[a-z]+)>.*?<\/\1>/gs;
 /**
  * A trip in a new session of Ann's, and Exo on it. "change ..." has it make the taxi 60 and reply, "ask ..." only reply; while
- * `breaks` its model refuses, "after its change" once it has changed the taxi.
+ * `breaks` its model refuses, "after its change" once it has changed the taxi; while there is something it `says`, it ends in those words alone.
  */
 export async function answeredTrip() {
-  const does: { breaks: boolean | "after its change" } = { breaks: false };
+  const does: { breaks: boolean | "after its change"; says?: string | undefined } = { breaks: false };
   const model = await scriptedModel(({ messages }): Answer => {
+    if (does.says !== undefined) return { say: does.says };
     const asked = messages.slice(messages.findLastIndex(({ role }) => role !== "user") + 1).map(wordsOf);
     const acts = asked.flatMap((words) => {
       const thread = (dataIn(words, "surface-act") as { thread?: string } | null)?.thread;
-      return thread === undefined ? [] : [{ thread, changes: /\bchange\b/i.test(words.replace(DATA, "")) }];
+      return thread === undefined ? [] : [{ thread, changes: /\bchange\b/i.test(words.replace(DATA, "")), three: /\bthree\b/i.test(words.replace(DATA, "")) }];
     });
     if (does.breaks === true && acts.length > 0) return { refuse: "the model is out of order" };
     if (does.breaks === "after its change") return acts.length === 0 ? { refuse: "the model is out of order" } : { run: TO_60 };
     if (acts.length === 0) return { say: "" };
-    return { run: acts.map(({ thread, changes }) => (changes
+    return { run: acts.map(({ thread, changes, three }) => (changes
       ? `${TO_60} await tools.${TOOLS}__reply({ thread: "${thread}", text: "It is 60 now." });`
-      : `await tools.${TOOLS}__reply({ thread: "${thread}", text: "Two fit." });`)).join("\n") };
+      : `await tools.${TOOLS}__reply({ thread: "${thread}", text: "${three ? "Three do not." : "Two fit."}" });`)).join("\n") };
   });
   const server = await startServer();
   const [ann, bob] = [await personAt(server, "Ann"), await personAt(server, "Bob")];
@@ -42,8 +43,9 @@ export async function answeredTrip() {
   assert.ok((await exo.act(insert("taxi", plain, { "": "Taxi 80" }), insert("bags", plain, { "": "Pack bags" }), ...lines)).ok);
   return {
     server, model, session, ann, bob, does,
-    close: async () => {
-      try { await server.close(context); } finally { await model.close(); }
+    /** `last`: the server that runs now, after a restart. */
+    close: async (last = server) => {
+      try { await last.close(context); } finally { await model.close(); }
     },
   };
 }
@@ -143,6 +145,34 @@ export async function answers(pictures: string): Promise<void> {
       free();
       await hers.wait(`!document.querySelector(".thread .failed") && [...document.querySelectorAll(".th.on .msg")].at(-1)?.textContent.startsWith("Exo: Two fit.")`);
       check("Exo answers in the same thread");
+
+      for (const [line, question] of [["Line 10", "How many in the first room?"], ["Line 11", "How many in the second room?"]] as const) {
+        await hers.click(`Comment on ${line}`);
+        await hers.type(question);
+        await hers.enter();
+        await hers.shows(`You: ${question}`, "Exo: Two fit.New");
+        await hers.marked(line === "Line 10" ? "line-10" : "line-11", "2"); // She has read it.
+      }
+      free = trip.model.hold();
+      await hers.click("Comments on Line 10");
+      await hers.clickBox();
+      await hers.type("And three?");
+      await hers.enter();
+      await receipt(hers, "Seen");
+      await hers.click("Comments on Line 11");
+      const second = ["You: How many in the second room?", "Exo: Two fit."];
+      await hers.shows(...second);
+      const lines = `JSON.stringify([...document.querySelectorAll(".sheet .b .txt")].map((one) => one.textContent))`;
+      const before = await hers.browser.evaluate<string>(lines);
+      free();
+      await hers.marked("line-10", "4 new 1");
+      const said = "document.body.innerText.split('Three do not.').length - 1";
+      assert.equal(await hers.browser.evaluate(said), 0, "nowhere on the page yet but as a count");
+      assert.deepEqual([await hers.texts(), await hers.marks("line-11"), await hers.browser.evaluate(lines)], [second, "2", before], "nothing came to the second discussion, nor on the surface");
+      await hers.click("Comments on Line 10, 1 new");
+      await hers.shows("You: How many in the first room?", "Exo: Two fit.", "You: And three?", "Exo: Three do not.New");
+      assert.equal(await hers.browser.evaluate(said), 1, "there, and nowhere else on the page");
+      console.log(`ok ${String(++checks)} roam-page-turns#acceptance-answer-here: Ann asked in the first discussion and went to the second: the reply stands in the first alone, not in the second nor on the surface`);
       assert.deepEqual([hers.errors(), his.errors(), trip.server.errors], [[], [], []]);
     } finally {
       await hers.close();

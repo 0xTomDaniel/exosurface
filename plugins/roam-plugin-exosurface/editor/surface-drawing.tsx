@@ -353,7 +353,7 @@ function TextView({ props: { text = "", variant }, id, metadata }: TextHeld) {
   if (sketched) return <SketchedLine {...sketched} words={text} />;
   if (id.startsWith("title_")) return text === "" ? null : <h4>{text}</h4>;
   if (id.startsWith("source_")) return <Diagram source={text} other={<OtherDiagram id={id} source={text} />} />;
-  return variant === "caption" ? <div className="note">{text}</div> : <div>{text}</div>;
+  return variant === "caption" ? <div className="note">{text}</div> : <div data-heading={typeof level === "number" ? refOf(id) : undefined}>{text}</div>;
 }
 /** A diagram the page draws, where it does. */
 function OtherDiagram({ id, source }: { readonly id: string; readonly source: string }) {
@@ -448,6 +448,9 @@ function ChartView({ props, exo }: ViewProps<ChartProps>) {
   return props.kind === "line" ? <div className="exo-canvas">{exo}</div> : <Bars {...props} />;
 }
 
+/** Exo's own, with the block's name on it: the outline opens it to lead to a heading inside. */
+const ToggleView = ({ id, exo }: Held) => <div data-toggle={refOf(id)}>{exo}</div>;
+
 const CATALOG = exoCatalog({
   Text: lineOr(TextView, isLineOfText),
   Column: todays(ColumnView),
@@ -463,6 +466,7 @@ const CATALOG = exoCatalog({
   Chart: rowed(BarRows, todays(ChartView)),
   Timeline: rowed(Steps, ({ exo }) => exo),
   Metric: rowed(AmountRow, ({ exo }) => exo),
+  Disclosure: ToggleView,
 });
 
 // ---------- a frame ----------

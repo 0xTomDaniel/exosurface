@@ -54,7 +54,7 @@ async function answered(client: Awaited<ReturnType<typeof clientOf>>, ...refs: s
   }
 }
 
-void it("starts one turn for a request with no block, however often it is delivered, and Exo's block is on the live surface", async () => {
+void it("roam-page-turns#acceptance-ask: starts one turn for a request with no block, however often it is delivered, and Exo's block is on the live surface", async () => {
   const page = await clientOf(server, ann, session);
   const { request } = await actsOf(ann);
   const ask = { cause: "one", page: "a page", text: "Plan <a trip> to Rome", ref: null };

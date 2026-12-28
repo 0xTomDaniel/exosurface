@@ -6,7 +6,7 @@ import { setTimeout as sleep } from "node:timers/promises";
 import { BACKGROUND_CONTEXT as context } from "@earendil-works/pi-roam/v1";
 import { TOOLS } from "../demo/estimate.ts";
 import { SurfaceDocument } from "../document-contract.ts";
-import { daysOf, saidOf, whenOf } from "../editor/versions-said.ts";
+import { daysOf, saidOf, shortlyOf, whenOf } from "../editor/versions-said.ts";
 import { everyKind, insert, plain, table } from "./every-kind.ts";
 import { exoTurns } from "./exo-turns.ts";
 import { damageVersions, madeAt, versionRows } from "./stored.ts";
@@ -95,6 +95,7 @@ void it("rule: the newest two days are open, the other days of this week and eac
   const [first] = told;
   assert.equal(first?.versions[0]?.clock, "8:12 PM");
   assert.equal(whenOf("2026-12-26T23:12:00Z", new Date("2026-12-28T04:14:00Z"), "America/Los_Angeles"), "Saturday, December 26, 3:12 PM");
+  assert.equal(shortlyOf("2026-12-26T23:12:00Z", "America/Los_Angeles"), "Dec 26, 3:12 PM");
   assert.deepEqual(daysOf([], new Date("2026-12-28T04:14:00Z"), "UTC"), []);
   const names = (now: string, ...times: string[]) => daysOf(times.map((time) => at(`${time}T12:00:00Z`)), new Date(`${now}T18:00:00Z`), "UTC").map(({ name }) => name);
   assert.deepEqual(names("2026-12-28", "2026-12-28", "2026-12-27", "2026-12-25", "2026-12-22"), ["Today", "Sunday, December 27", "December 21 to 26"]);

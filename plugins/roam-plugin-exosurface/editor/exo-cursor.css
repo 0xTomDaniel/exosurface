@@ -9,8 +9,6 @@
 .exo-cursor.ink{transition:none;animation:none}
 .exo-cursor.writing{animation:exo-writes .8s steps(2,jump-none) infinite}
 /* Find Exo stands beside what the bar says, so that a narrow page needs no row more for it. */
-.exo-bar .find{margin-block:-6px}
-.exo-bar:has(.find) .say{flex-basis:150px}
 @media (prefers-reduced-motion:reduce){.exo-cursor{transition:none}.exo-cursor.writing{animation:none}}
 }
 @keyframes exo-writes{50%{background:transparent}}

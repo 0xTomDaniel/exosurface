@@ -1,6 +1,7 @@
 // The button "Versions" in the bar and the list it opens: a line for each version, under its day, older days and weeks as one line each.
 // What a line says is versions-said.ts; this draws it and says what the person did.
 import { type RefObject, useEffect, useMemo, useRef, useState } from "react";
+import { BarButton } from "./exo-more.tsx";
 import type { Listed, Version } from "./versions.tsx";
 import { daysOf, type Group, saidOf, TODAY } from "./versions-said.ts";
 
@@ -29,7 +30,7 @@ interface Props {
 export function VersionsList({ opened, button, before, onOpen, onClose, ...list }: Props) {
   return (
     <>
-      <button ref={button} type="button" aria-haspopup="dialog" aria-expanded={opened !== undefined} onPointerDown={() => { if (opened === undefined) before(); }} onClick={({ detail }) => { if (opened === undefined) onOpen(detail > 0); else onClose(); }}>Versions</button>
+      <BarButton id="versions" name="Versions"><button ref={button} type="button" aria-haspopup="dialog" aria-expanded={opened !== undefined} onPointerDown={() => { if (opened === undefined) before(); }} onClick={({ detail }) => { if (opened === undefined) onOpen(detail > 0); else onClose(); }}>Versions</button></BarButton>
       {opened && <Panel {...list} opened={opened} button={button} onClose={onClose} />}
     </>
   );

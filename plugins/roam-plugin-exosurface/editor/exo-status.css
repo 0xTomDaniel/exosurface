@@ -1,16 +1,38 @@
 /* The status line and the circle, exo-status.tsx, in the colors of page.css. */
 @scope (.exo-editor){
-/* A line of it has whole pixels: when Find Exo comes or goes at phone width the bar is a row higher or lower, and the page can scroll only by whole ones to keep the lines still. */
-.exo-bar{flex:none;line-height:22px;position:sticky;top:0;z-index:5;background:var(--bg);border-bottom:1px solid var(--line);padding:8px 20px;display:flex;gap:8px 12px;align-items:center;flex-wrap:wrap;font-size:13px;color:var(--dim);min-height:46px}
+/* One row, always as high: no line below it moves, whatever it says and whichever buttons come or go. */
+.exo-bar{flex:none;line-height:22px;position:sticky;top:0;z-index:5;background:var(--bg);border-bottom:1px solid var(--line);height:48px;padding:0 20px;display:flex;gap:12px;align-items:center;font-size:13px;color:var(--dim)}
 /* In Pi Roam's own view of a session, not in Exo's app, the page has an edge of 16px above the surface, in which lines would show over the bar. */
 :scope:not([data-exo-surface] *)>.exo-bar{top:-16px}
-.exo-bar .say{flex:1 1 220px}
-/* Holds New replies (surface-comments.tsx), which stands beside what the bar says, as Find Exo does. */
-.exo-bar .news{display:contents}
-.exo-bar .news button{margin-block:-6px}
-.exo-bar:has(.news button) .say{flex-basis:150px}
-/* Where what it says at rest takes two rows, all of it does: no line moves when it says something else, as at the first letter a person types. */
-@media (max-width:1000px){.exo-bar .say{min-height:round(up,2lh,1px);align-content:center}}
+.exo-bar>.in-bar button{flex:none;white-space:nowrap}
+.exo-bar .words{flex:1 1 0;min-width:0;position:relative}
+.exo-bar .say{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.exo-bar .long{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;white-space:normal;line-height:20px}
+/* Over the words, which stay what a screen reader is told. */
+.show-whole{position:absolute;inset:-6px 0;border:0;background:none;padding:0}
+.long+.show-whole{inset:-3px 0}
+.in-bar,.news{display:contents}
+/* Where New replies was (surface-comments.tsx): as wide, and nothing to see. */
+.exo-bar .place{display:grid;opacity:0}
+.exo-bar>.in-bar:is([data-button=undo],[data-button=resume],[data-button=news],[data-button=find]) button{background:var(--bg);border-color:var(--pi);color:var(--pi);font-weight:600}
+/* Beside the dots there is room for what it does; its name stays whole. */
+.exo-bar:has(>.dots)>[data-button=resume] .whom{display:none}
+.dots{flex:none;font-weight:700}
+/* Beside the dots the outline is a picture of itself, and keeps its name. */
+.dots,.exo-bar:has(>.dots)>[data-button=outline]>button{position:relative;width:34px;height:30px;padding:0}
+.exo-bar:has(>.dots){gap:8px;padding:0 12px 0 16px}
+.exo-bar:has(>.dots)>[data-button=outline]>button{font-size:0}
+.exo-bar:has(>.dots)>[data-button=outline]>button::before{content:"";position:absolute;inset:0;margin:auto;width:14px;height:12px;background:linear-gradient(currentColor 0 0) 0 0/9px 2px,linear-gradient(currentColor 0 0) 3px 5px/11px 2px,linear-gradient(currentColor 0 0) 3px 10px/8px 2px;background-repeat:no-repeat}
+.waits{position:absolute;top:-3px;right:-3px;width:9px;height:9px;border-radius:50%;background:var(--pi);box-shadow:0 0 0 2px var(--bg)}
+.under-dots,.whole{position:absolute;top:calc(100% + 4px);z-index:18;overflow:auto;overscroll-behavior:contain;background:var(--bg);color:var(--fg);border:1px solid var(--line);border-radius:10px;box-shadow:0 8px 28px #0004;padding:6px;font-size:14px}
+.under-dots{right:12px;width:230px}
+.under-dots>.in-bar{display:block}
+.under-dots button{display:flex;justify-content:space-between;width:100%;border:0;background:none;padding:8px 12px;border-radius:8px;font-size:14px;text-align:left}
+.under-dots button:hover{background:var(--soft)}
+.under-dots .count{color:var(--dim)}
+.under-dots>:is([data-button=undo],[data-button=resume],[data-button=news],[data-button=find]) button{color:var(--pi);font-weight:600}
+.under-dots>[data-button=pause]:not(:first-child){border-top:1px solid var(--line);margin-top:4px;padding-top:4px}
+.whole{left:12px;right:12px;padding:10px 12px;overflow-wrap:anywhere}
 .exo-bar .dot{width:9px;height:9px;border-radius:50%;background:var(--line);flex:none}
 .exo-bar .dot.on,.exo-bar .dot.busy{background:var(--pi)}
 .exo-bar .dot.busy{animation:exo-dot 1s infinite alternate}

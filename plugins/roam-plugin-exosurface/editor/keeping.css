@@ -8,6 +8,8 @@
 .together:not(.together .together)::after{content:"";position:absolute;left:-3px;top:0;bottom:0;border-left:2px solid color-mix(in srgb,var(--dim) 50%,var(--bg));pointer-events:none}
 .together:not(.starts,.together .together)::after{top:-14px}
 .cleared{display:flex;gap:6px 12px;align-items:center;flex-wrap:wrap;color:var(--fg)}
+/* A narrow bar has the button. */
+:scope:has(>.exo-bar>.dots) .cleared button{display:none}
 .chosen{background:color-mix(in srgb,var(--you) 14%,transparent);border-radius:5px}
 .chosen>.hd{opacity:1;color:var(--you)}
 }

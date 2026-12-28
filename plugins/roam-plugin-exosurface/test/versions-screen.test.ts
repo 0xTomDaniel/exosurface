@@ -2,9 +2,12 @@
 // back. What the list says is versions-list.test.ts, what differs version-look.test.ts, what bringing back does version-back.test.ts.
 import assert from "node:assert/strict";
 import { it } from "node:test";
-import { breakable, holdBack, letGo } from "../demo/surface-page.ts";
+import type { Viewport } from "@earendil-works/pi-roam/v1/testing";
+import { breakable, holdBack, letGo, NARROW, WIDE } from "../demo/surface-page.ts";
 import { follow } from "../demo/report-follower.ts";
 import { insert, plain } from "./every-kind.ts";
+import { foldingOn, heading } from "./folding-hands.ts";
+import { keepingOn } from "./keeping-hands.ts";
 import { handleOn } from "./moving-hands.ts";
 import { oneServer, skip } from "./one-server.ts";
 import { madeAt } from "./stored.ts";
@@ -17,8 +20,8 @@ const line = (ref: string, words: string, next: string | null = null) => insert(
 const change = (ref: string, old: string, words: string) => ({ do: "text", ref, old, new: words }) as const;
 
 /** Ann's page on a surface with an old version, "added 3 blocks", from which three lines differ today. */
-async function trip() {
-  const surface = await openSurface([]);
+async function trip(viewport?: Viewport) {
+  const surface = await openSurface([], viewport);
   const page = await versionsPage(surface.page.server, surface.page.as, surface.session);
   done(await page.act(line("museum", "Museum at nine"), line("lunch", "Lunch at one"), line("walk", "Walk home")));
   const old = named(await page.finish("first"));
@@ -584,6 +587,121 @@ void it("rule: a version of which nothing is known any more is a line that says 
     await hands.press("Newer");
     await hands.sees("The surface is the same today.");
     assert.deepEqual(surface.errors(), []);
+  } finally {
+    await surface.close();
+  }
+});
+
+/** The names of the buttons a person sees in the row of the bar, from left to right. */
+const ROW = `[...document.querySelectorAll(".exo-bar button")].filter((one) => one.checkVisibility() && one.ariaLabel !== "Show all of it").sort((one, two) => one.getBoundingClientRect().left - two.getBoundingClientRect().left).map((one) => one.ariaLabel ?? one.textContent)`;
+
+for (const [what, viewport, looking, brought] of [
+  ["a phone", NARROW, ["Older version", "Newer version", "Back to now", "Bring this version back"], ["Undo", "Outline", "More"]],
+  ["a wide page", WIDE, ["Older version", "Newer version", "Back to now", "Bring this version back"], ["Undo", "Outline", "Versions", "Removed 1", "Clear all but kept", "Pause Exo"]],
+] as const)
+  void it(`rule: on ${what} the bar of an old version and what is said after bringing it back are one row as high as the bar before, and no line moves as they come and go`, { skip }, async () => {
+    const surface = await trip(viewport);
+    try {
+      const { hands, browser } = surface;
+      /** The bar's height, where the title stands, whether every button is inside the bar, and that nothing is wider than the page. */
+      const stands = () => browser.evaluate<readonly unknown[]>(`(([bar, title]) => {
+        const { top, right, bottom, height } = bar.getBoundingClientRect();
+        const isIn = [...bar.querySelectorAll("button")].filter((one) => one.checkVisibility()).every((one) => { const at = one.getBoundingClientRect(); return at.top >= top && at.bottom <= bottom && at.right <= right; });
+        return [height, title.getBoundingClientRect().top, isIn, document.documentElement.scrollWidth <= innerWidth];
+      })([".exo-bar", ".surface-name"].map((one) => [...document.querySelectorAll(one)].find((it) => it.checkVisibility())))`);
+      const before = await stands();
+      assert.deepEqual([before[0], before[2], before[3]], [48, true, true]);
+      await hands.look(OLD);
+      await hands.sees("Museum at nine Now: Museum at ten");
+      assert.deepEqual(await stands(), before);
+      assert.deepEqual(await browser.evaluate(ROW), looking);
+      if (viewport === NARROW) {
+        // The time is whole in its two lines.
+        assert.equal(await browser.evaluate(`(([say, time]) => time.right <= say.right && time.bottom <= say.bottom + 1)([".exo-bar .long", ".exo-bar .long .narrow"].map((one) => { const at = document.querySelector(one); const range = document.createRange(); range.selectNodeContents(at); return one.endsWith("narrow") ? range.getBoundingClientRect() : at.getBoundingClientRect(); }))`), true);
+      }
+      await hands.press("Back to now");
+      await hands.seesNot("Back to now");
+      assert.deepEqual(await stands(), before);
+      await hands.look(OLD);
+      await hands.press("Bring this version back");
+      await hands.sees("You brought back the version of ");
+      await browser.wait(`JSON.stringify(${ROW}) === ${JSON.stringify(JSON.stringify(brought))}`);
+      assert.deepEqual(await stands(), before);
+      if (viewport === NARROW) {
+        await hands.press("Show all of it");
+        await browser.wait(`document.querySelector(".exo-bar .whole")?.textContent.startsWith("You brought back the version of ")`);
+      }
+      await hands.press("Undo");
+      await surface.says("museum", "Museum at ten");
+      await hands.seesNot("You brought back");
+      assert.deepEqual(await stands(), before);
+      assert.deepEqual(surface.errors(), []);
+    } finally {
+      await surface.close();
+    }
+  });
+
+void it("rule: on a phone the list is opened from the three dots, by finger and by key, and leads back to them", { skip }, async () => {
+  const surface = await trip(NARROW);
+  try {
+    const { hands, browser } = surface;
+    const isAtDots = `document.activeElement?.ariaLabel === "More"`;
+    await browser.evaluate(`document.querySelector(".exo-bar > .dots").focus()`);
+    await surface.press("Enter");
+    await browser.wait(`document.activeElement?.innerText === "Versions"`);
+    await surface.press("Enter");
+    await hands.sees(OLD);
+    await browser.wait(`document.activeElement?.getAttribute("role") === "dialog"`);
+    await surface.press("Escape");
+    await hands.seesNot(OLD);
+    await browser.wait(isAtDots);
+    await surface.putCaret("lunch");
+    await hands.look(OLD);
+    await hands.press("Back to now");
+    await browser.wait(`document.activeElement?.closest(".b")?.dataset.id === "lunch"`);
+  } finally {
+    await surface.close();
+  }
+});
+
+void it("rule: an old version stands with everything open, and back at now what the person had folded is folded", { skip }, async () => {
+  const surface = await trip();
+  try {
+    const { page, hands, browser } = surface;
+    done(await page.act(heading("day", "Saturday"), line("boat", "Boat at noon")));
+    named(await page.finish("with a heading"));
+    done(await page.act(change("boat", "noon", "two")));
+    await surface.upToDate();
+    const folds = foldingOn(browser);
+    await folds.fold("day");
+    await folds.says("day", "1 line");
+    await hands.look("added 2 blocks");
+    await hands.sees("Boat at noon Now: Boat at two");
+    await hands.press("Back to now");
+    await hands.seesNot("Back to now");
+    await folds.says("day", "1 line");
+    await hands.seesNot("Boat at two");
+  } finally {
+    await surface.close();
+  }
+});
+
+void it("rule: a version brought back after a clearing is what a phone's bar offers to undo first, alone; then it offers to put the cleared lines back", { skip }, async () => {
+  const surface = await trip(NARROW);
+  try {
+    const { page, hands, browser } = surface;
+    await keepingOn(browser).bar("Clear all but kept");
+    await browser.wait(`JSON.stringify(${ROW}) === '["Put the others back","Outline","More"]'`);
+    await hands.look(OLD);
+    await hands.press("Bring this version back");
+    await browser.wait(`JSON.stringify(${ROW}) === '["Undo","Outline","More"]'`);
+    await hands.press("Undo");
+    await browser.wait(`JSON.stringify(${ROW}) === '["Put the others back","Outline","More"]'`);
+    await browser.evaluate("new Promise((done) => setTimeout(done, 600))");
+    await hands.press("Put the others back");
+    await surface.says("museum", "Museum at ten");
+    await surface.upToDate();
+    assert.deepEqual(await words(page), ["Museum at ten", "Tram 28", "Lunch at one"]);
   } finally {
     await surface.close();
   }

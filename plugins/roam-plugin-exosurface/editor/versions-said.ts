@@ -102,3 +102,5 @@ export function whenOf(time: string, now: Date, zone: string): string {
   const [day, today] = [dayOf(at), dayOf(now)];
   return `${date(day, yearOf(day) !== yearOf(today), { weekday: "long" })}, ${inWords(zone, { hour: "numeric", minute: "2-digit" })(at)}`;
 }
+/** The same for a narrow bar: "Dec 26, 3:12 PM". */
+export const shortlyOf = (time: string, zone: string): string => inWords(zone, { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" })(new Date(time));

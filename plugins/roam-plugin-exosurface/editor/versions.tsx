@@ -7,6 +7,7 @@ import type { SurfaceActs } from "../contract.ts";
 import type { Settled } from "../deliver.ts";
 import type { Ref } from "./blocks.ts";
 import { type CursorPlace, type LivePage, scrollerOf } from "./live-page.ts";
+import { BarButton } from "./exo-more.tsx";
 import type { DiagramPlace } from "./surface-drawing.tsx";
 import { VersionBar } from "./version-bar.tsx";
 import { type Blocks, nameOf, onlyIn } from "./version-blocks.ts";
@@ -14,7 +15,7 @@ import { openVersion, type VersionDrawing } from "./version-drawing.ts";
 import { type Look, lookAt } from "./version-look.ts";
 import { readVersion } from "./version-read.ts";
 import { VersionsList } from "./versions-list.tsx";
-import { whenOf } from "./versions-said.ts";
+import { shortlyOf, whenOf } from "./versions-said.ts";
 import "./versions.css";
 
 type Calls = Held<typeof SurfaceActs>["plain"];
@@ -43,8 +44,12 @@ interface Options {
   readonly diagram: (id: string, to: DiagramPlace | null) => void;
 }
 export interface Versions {
-  /** For the bar: what was brought back, and the button that opens the list. */
-  readonly inBar: ReactNode;
+  /** For the bar, in the place of what Exo does: what was brought back. */
+  readonly said: string | undefined;
+  /** The button of the bar that takes that back; null: there is nothing to take back. */
+  readonly undo: ReactNode;
+  /** The button of the bar that opens the list, and the list. */
+  readonly button: ReactNode;
   /** The old version, in the place of the surface while a person looks at it. */
   readonly look: ReactNode;
   readonly isLooking: boolean;
@@ -139,13 +144,11 @@ export function useVersions({ calls, page, box, name, send, isAgain, diagram }: 
     looked.current = atId;
   }, [atId]);
 
+  /** Where nothing has the focus, which a line needs. On a narrow page the list's button is under the dots, which are closed then. */
   const goBack = useCallback(() => {
     const { cursor } = was.current;
-    // Once what had the focus is gone: the line takes it only from nobody.
-    setTimeout(() => {
-      if (cursor === undefined || page?.returnTo(cursor) !== true) button.current?.focus({ preventScroll: true });
-    });
-  }, [page]);
+    if (cursor === undefined || page?.returnTo(cursor) !== true) (button.current ?? box?.parentElement?.querySelector<HTMLElement>(":scope > .exo-bar > .dots"))?.focus({ preventScroll: true });
+  }, [page, box]);
   const open = (isPress: boolean) => {
     // One remembered at a press is for that opening alone.
     if (!isPress && at === undefined) was.current.cursor = undefined;
@@ -153,8 +156,10 @@ export function useVersions({ calls, page, box, name, send, isAgain, diagram }: 
     void load();
   };
   const closeList = () => {
-    setOpened(undefined);
+    // Before the list goes: the bar would lead the focus from it to a button of its own.
+    if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
     goBack();
+    setOpened(undefined);
   };
   const lookNow = (version: Version) => {
     if (at === undefined && box !== null) was.current.scrolled = (scrollerOf(box) ?? document.scrollingElement)?.scrollTop ?? 0;
@@ -165,7 +170,8 @@ export function useVersions({ calls, page, box, name, send, isAgain, diagram }: 
   const leave = useCallback(() => {
     setAt(undefined);
     setRefused(undefined);
-    goBack();
+    // Once the surface is seen again.
+    setTimeout(goBack);
   }, [goBack]);
 
   useEffect(() => {
@@ -251,22 +257,16 @@ export function useVersions({ calls, page, box, name, send, isAgain, diagram }: 
   const [older, newer] = n < 0 ? [] : [readable[n + 1], readable[n - 1]];
   const said = going !== undefined ? (isAgain ? "Not saved yet. It keeps trying." : "Bringing it back…") : (refused ?? (blocks === null ? NOT_READ : undefined));
   return {
-    inBar: (
-      <>
-        {brought && (
-          <>
-            <span className="say brought" role="status">{brought.words}</span>
-            {brought.back && <button type="button" onClick={() => { void undo(); }}>Undo</button>}
-          </>
-        )}
-        <VersionsList list={list} isFailed={isFailed} opened={opened} zone={zone()} at={atId ?? read?.id} button={button}
+    said: brought?.words,
+    undo: brought?.back ? <BarButton id="undo" name="Undo"><button type="button" onClick={() => { void undo(); }}>Undo</button></BarButton> : null,
+    button: (
+      <VersionsList list={list} isFailed={isFailed} opened={opened} zone={zone()} at={atId ?? read?.id} button={button}
           before={() => { was.current.cursor = page?.cursor(); }}
           onOpen={open} onClose={closeList} onLeave={() => { setOpened(undefined); }} onLook={lookNow} onAgain={() => { void load(); }} />
-      </>
     ),
     look: at && when !== undefined && (
       <div className="old">
-        <VersionBar bar={bar} when={when} said={said} about={aboutOf(look, send !== undefined)}
+        <VersionBar bar={bar} when={when} shortly={shortlyOf(at.time, zone())} said={said} about={aboutOf(look, send !== undefined)}
           onOlder={older && (() => { lookNow(older); })} onNewer={newer && (() => { lookNow(newer); })} onNow={leave}
           onBring={send && look?.isBringable ? () => { void bring(); } : undefined} isGoing={going !== undefined} />
         <h1 className="surface-name"><span>{name}</span></h1>

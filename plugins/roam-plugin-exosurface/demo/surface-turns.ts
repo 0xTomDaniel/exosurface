@@ -2,6 +2,7 @@
 // receipt lost (`once`), with the only view closed while Exo works (`return`) or with Pi Roam restarted after it (`restart`);
 // or with the right to change the surface taken from the person, then from Exo (`denied`);
 // or an answer outside the surface and its one correction (`final-retry`);
+// or two answers in words alone, also when asked once more, and where the person reads them (`final-words`, in-words.ts);
 // or a time changed and finished, which Exo answers unasked (`finished-change`);
 // or a line changed and finished, with all Exo is told of it and nothing of that on the page (`told-once`, told-once.ts);
 // or a note of Exo's removed by its mark, which Exo hears of with the next finished change (`told-reversed`, told-reversed.ts);
@@ -19,6 +20,7 @@ import { blocks } from "./blocks.ts";
 import { comment } from "./comment.ts";
 import { actIn, type Estimate, exo, notTheOwner, openEstimate, PRESS, pressLater, receipts } from "./estimate.ts";
 import { fill } from "./fill-line.ts";
+import { finalWords } from "./in-words.ts";
 import { follow, inWord } from "./report-follower.ts";
 import { changesIn, openItinerary } from "./itinerary.ts";
 import { limited, runDemo } from "./limits.ts";
@@ -26,6 +28,7 @@ import { BREAKDOWN, NOTE, openTogether } from "./together.ts";
 import { onSurface, outside, told, watchWords } from "./outside.ts";
 import { wordsOf } from "./scripted-model.ts";
 import { sections } from "./sections.ts";
+import { holdBack } from "./surface-page.ts";
 import { toldOnce } from "./told-once.ts";
 import { toldReversed } from "./told-reversed.ts";
 import { versionsOfRounds } from "./versions.ts";
@@ -398,12 +401,48 @@ async function together(): Promise<void> {
   } finally {
     await page.close();
   }
-  console.log("ok: a quantity saved by itself, and a whole note with its caret beside Exo's breakdown on the same open page");
+  await returnTogether();
+  console.log("ok: a quantity saved by itself, a whole note with its caret beside Exo's breakdown on the same open page, and both after the page was closed on them");
 }
 
-const scenario = { press, once, return: comeBack, restart, denied, "final-retry": finalRetry, "finished-change": finishedChange, "told-once": toldOnce, "told-reversed": toldReversed, sections, together, comment, fill, blocks, follow: followed, "worker-killed": workerKilled, versions: versionsOfRounds, runtime }[process.argv[2] ?? ""];
+/** Closes the only page while Exo works and before any letter of the note has left it, and opens the surface again in that browser. */
+async function returnTogether(): Promise<void> {
+  const { page, type, brokenDown } = await openTogether();
+  try {
+    const { browser } = page.page;
+    const address = await limited("the page's address", () => browser.evaluate<string>("location.href"), page.page);
+    const saved = async () => (await page.saved()).find(({ ref }) => ref === "note")?.words["value"];
+    const answer = page.model.hold();
+    await page.press();
+    await page.received(2);
+    await limited("the page's connection to hang", () => holdBack(browser), page.page);
+    await page.fill(NOTE, "L");
+    await type("eave it at the back door");
+    // Another page in its place: this one is gone at once, with what it had not sent.
+    await limited("the page to close", () => browser.open("about:blank"), page.page);
+    assert.equal(await saved(), "", "the page closed before the note was saved");
+    assert.ok(!(await page.saved()).some(({ words }) => BREAKDOWN.includes(words[""] ?? "")), "and before Exo finished");
+    console.log(`Exo is at work; types in ${NOTE}, and closes the only page before a letter of it is saved`);
+    answer();
+    await page.ended(2);
+    await page.rested();
+    assert.equal(await saved(), "", "Exo finished with no page open");
+    await limited("the surface to open again", () => browser.open(address), page.page);
+    const lines = await brokenDown();
+    await page.savedAs({ note: "Leave it at the back door" });
+    const note = await page.field(NOTE);
+    console.log(`Exo has finished; the reopened surface shows ${NOTE}: ${note}, and ${lines.filter((line) => BREAKDOWN.includes(line)).join(" | ")}`);
+    assert.equal(note, "Leave it at the back door");
+    assert.deepEqual(lines.filter((line) => BREAKDOWN.includes(line)), BREAKDOWN);
+    console.log("ok roam-page-turns#acceptance-return-together: the whole note, its last letter too, and Exo's completed breakdown");
+  } finally {
+    await page.close();
+  }
+}
+
+const scenario = { press, once, return: comeBack, restart, denied, "final-retry": finalRetry, "final-words": finalWords, "finished-change": finishedChange, "told-once": toldOnce, "told-reversed": toldReversed, sections, together, comment, fill, blocks, follow: followed, "worker-killed": workerKilled, versions: versionsOfRounds, runtime }[process.argv[2] ?? ""];
 if (!scenario) {
-  console.error("usage: demo/surface-turns <press|once|return|restart|denied|final-retry|finished-change|told-once|told-reversed|sections|together|comment|fill|blocks|follow|worker-killed|versions|runtime>");
+  console.error("usage: demo/surface-turns <press|once|return|restart|denied|final-retry|final-words|finished-change|told-once|told-reversed|sections|together|comment|fill|blocks|follow|worker-killed|versions|runtime>");
   process.exitCode = 2;
 } else if (!process.env["CHROMIUM_BIN"]) {
   console.error("surface-turns: no headless Chromium shell in PLAYWRIGHT_BROWSERS_PATH");

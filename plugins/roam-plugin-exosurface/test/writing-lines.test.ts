@@ -44,7 +44,7 @@ void it("Enter makes a line below or above, and the letters typed right after it
   }
 });
 
-void it("Enter inside a line splits it and Backspace at a line's start joins it, with the letters typed right after", { skip }, async () => {
+void it("acceptance-line-edit: Enter inside a line splits it and Backspace at a line's start joins it, with the letters typed right after", { skip }, async () => {
   const surface = await openSurface([line("one", "Pack bags and shoes"), line("two", "last")]);
   try {
     const bob = await surface.another("Bob");
@@ -161,7 +161,7 @@ void it("on a narrow screen a tap anywhere on a blank surface puts the cursor in
   try {
     const there = `document.activeElement.matches(".sheet .txt[contenteditable=plaintext-only]") && document.activeElement.offsetHeight > 0`;
     await until("the cursor is there on opening", () => surface.browser.evaluate<boolean>(there));
-    for (const y of [180, 420, 700, 760]) { // Between Exo's bar and its circle.
+    for (const y of [130, 420, 700, 760]) { // Between Exo's bar and its circle, the first above the title's words, which are a field of their own.
       await surface.browser.evaluate("document.activeElement.blur()");
       await surface.browser.call("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [{ x: 200, y }] });
       await surface.browser.call("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
@@ -232,7 +232,7 @@ for (const size of [NARROW, WIDE])
 
 const offered = ({ browser }: Surface) => browser.evaluate<readonly string[]>(`[...document.querySelectorAll('[role="option"]')].map((one) => one.textContent)`);
 
-void it("a slash offers blocks, and the one picked takes the line's place", { skip }, async () => {
+void it("acceptance-insert: a slash offers blocks, and the one picked takes the line's place", { skip }, async () => {
   const surface = await openSurface([line("one", "first")]);
   try {
     const kinds = async () => (await surface.exo.read()).blocks.map(({ type, value }) => [type, value]);

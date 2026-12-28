@@ -1,26 +1,22 @@
 // A surface as a build of this plugin left it on disk when Pi Roam stopped, and the same surface opened by the build of now: what
 // demo/surface-update.ts and test/surface-update.test.ts share. Pi Roam's server store is kept as text, a row a line. Pi Roam
 // opens it and carries everything over itself.
-import { execFileSync } from "node:child_process";
-import { readFileSync, writeFileSync } from "node:fs";
+import { readFileSync } from "node:fs";
 import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { homedir, hostname, tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { DatabaseSync, type SQLOutputValue } from "node:sqlite";
 import { setTimeout as pause } from "node:timers/promises";
 import { fileURLToPath } from "node:url";
-import { BACKGROUND_CONTEXT as context, idOf, PI_WORKSPACE, type PersonId, type SessionId, ThingsList, until, withTicks } from "@earendil-works/pi-roam/v1";
-import { CompatibleKind, type ModelId } from "@earendil-works/pi-roam/v1/providers";
+import { BACKGROUND_CONTEXT as context, idOf, PI_WORKSPACE, type PersonId, type SessionId, ThingsList, until } from "@earendil-works/pi-roam/v1";
+import { CompatibleKind } from "@earendil-works/pi-roam/v1/providers";
 import { OneThing } from "@earendil-works/pi-roam/v1/server";
-import { owner, type PagePerson, type TestServer, within } from "@earendil-works/pi-roam/v1/testing";
-import { SURFACE_TOOLS, SurfaceActs, SurfaceReport, SurfaceToolsKind } from "../contract.ts";
-import { MyHome } from "../home/contract.ts";
+import { type PagePerson, type TestServer, within } from "@earendil-works/pi-roam/v1/testing";
+import { SURFACE_TOOLS, SurfaceToolsKind } from "../contract.ts";
 import { ModelsKind } from "../naming/contract.ts";
-import { SurfaceThreads } from "../surface-threads-contract.ts";
 import { openKeepers } from "../test/saved-forms.ts";
-import { storedAct } from "../test/stored.ts";
-import { clientOf, personAt, startServer } from "../test/support.ts";
-import { drawn, REMOVED, SHORTER, WHOLE } from "./backed-up.ts";
+import { startServer } from "../test/support.ts";
+import { WHOLE } from "./backed-up.ts";
 import { PRESS, TOOLS, turnsOf } from "./estimate.ts";
 import { type ScriptedModel, scriptedModel, wordsOf } from "./scripted-model.ts";
 
@@ -35,15 +31,13 @@ export const SAVED_WHOLE = { ...WHOLE, comments: [...WHOLE.comments, "seat: Is i
 /** What was chosen in Pi Roam's settings for all surfaces: Exo's tools that someone turned off, and the model that names a surface, its provider by name. */
 export const SETTINGS = { off: ["search"], namer: { provider: "scripted", model: "scripted", thinking: "off" } };
 
-type Provider = NonNullable<ReturnType<typeof idOf<typeof CompatibleKind>>>;
-
-const storeOf = (dataDir: string) => join(dataDir, "server", "store.sqlite");
+export const storeOf = (dataDir: string) => join(dataDir, "server", "store.sqlite");
 const named = (name: string) => `"${name.replaceAll('"', '""')}"`;
-/** What Pi Roam notes of its own kinds, anew at each start: most of the text, and nothing anybody saved. */
-const OF_ROAM = new Set(["pi.things.store:pi.things.kind-forms", "pi.things.store:pi.things.request-forms"]);
+/** What Pi Roam notes of its own kinds, anew at each start: most of the text, and nothing anybody saved. And who is signed in: whoever opens the store signs in anew. */
+const OF_ROAM = new Set(["pi.things.store:pi.things.kind-forms", "pi.things.store:pi.things.request-forms", "pi.sign-in.sign-ins:pi.sign-in.sign-ins"]);
 
 /** The store file as SQL that makes it again: each table, its rows, its indexes. */
-function textOf(file: string): string {
+export function textOf(file: string): string {
   const database = new DatabaseSync(file, { readOnly: true });
   try {
     const made = database.prepare("SELECT type, name, sql FROM sqlite_master WHERE sql IS NOT NULL AND name NOT LIKE 'sqlite_%' ORDER BY type = 'index', name").all();
@@ -62,7 +56,7 @@ function textOf(file: string): string {
 }
 
 /** `text` without the machine it was taken on; an error when anything of that is left. */
-function unnamed(text: string, { home, owner: { person, name } }: { readonly home: string; readonly owner: PagePerson }): string {
+export function unnamed(text: string, { home, owner: { person, name } }: { readonly home: string; readonly owner: PagePerson }): string {
   // Pi Roam names its owner after the machine's user. That one made nothing here, so the name stands in their own row alone.
   const own = `VALUES ('${person}', '${name.replaceAll("'", "''")}'`;
   const clean = text.replaceAll(home, HOME).replaceAll(own, `VALUES ('${person}', 'Owner'`);
@@ -75,30 +69,21 @@ function unnamed(text: string, { home, owner: { person, name } }: { readonly hom
 }
 
 const isPress = (words: string) => PRESS.test(words);
-/** Exo: its first turn shortens a line and removes one; the second comment it answers outside the surface, also when told so, and asked again in its thread; a press it answers with a line, on which it says in a comment which of its tools are off, and which it gives a priority. */
-const model = () => {
-  let isSentBack = false;
-  return scriptedModel(({ messages }) => {
+/** Exo: the press it answers with a line, on which it says in a comment which of its tools are off, and which it gives a priority. */
+const model = () =>
+  scriptedModel(({ messages }) => {
     const last = messages.at(-1);
-    if (last?.role !== "user") return { say: "" };
-    const words = wordsOf(last);
-    const isSaidOutside = !isSentBack && words.includes("Is it booked?");
-    isSentBack ||= words.includes("did not get that answer");
-    if (isSaidOutside || words.includes("did not get that answer")) return { say: "It is booked." };
-    if (words.includes("Is it booked?")) return { run: `return await tools.${TOOLS}__reply({ thread: "t2", text: "It is booked" });` };
-    if (isPress(words))
-      return { run: `const { revision } = await tools.${TOOLS}__read({}); const put = await tools.${TOOLS}__insert({ revision, blocks: [{ ref: "answer", type: "text", value: { as: "plain" }, words: { "": "Exo answered the press" } }] });
+    if (last?.role !== "user" || !isPress(wordsOf(last))) return { say: "" };
+    return { run: `const { revision } = await tools.${TOOLS}__read({}); const put = await tools.${TOOLS}__insert({ revision, blocks: [{ ref: "answer", type: "text", value: { as: "plain" }, words: { "": "Exo answered the press" } }] });
 const off = ${JSON.stringify(SURFACE_TOOLS)}.filter((tool) => { try { return typeof tools["${TOOLS}__" + tool] !== "function"; } catch { return true; } });
 await tools.${TOOLS}__comment({ ref: "answer", text: "Off: " + off.join(", ") });
 return await tools.${TOOLS}__mark({ revision: put.revision, marks: [{ ref: "answer", priority: "high" }] });` };
-    return { run: `const { revision } = await tools.${TOOLS}__read({}); const next = await tools.${TOOLS}__change({ revision, edits: [${JSON.stringify(SHORTER)}] }); return await tools.${TOOLS}__remove({ revision: next.revision, refs: [${JSON.stringify(REMOVED)}] });` };
   });
-};
-const modelsFile = ({ baseUrl }: ScriptedModel) =>
+export const modelsFile = ({ baseUrl }: ScriptedModel) =>
   JSON.stringify({ providers: { scripted: { api: "openai-completions", baseUrl, apiKey: "offline", models: [{ id: "scripted", contextWindow: 200_000, maxTokens: 8_000 }] } } });
 
 /** Waits until Pi Roam let the session's worker go, as it does once nothing is under way or waits there. */
-async function asleep(server: TestServer, session: SessionId): Promise<void> {
+export async function asleep(server: TestServer, session: SessionId): Promise<void> {
   const end = Date.now() + 30_000;
   while (Object.hasOwn(await server.workers(context), session)) {
     if (Date.now() > end) throw new Error("Exo's session did not go to sleep within 30 s");
@@ -122,13 +107,6 @@ async function heldSettings(server: TestServer, who: PagePerson) {
   const host = await server.client(who, context);
   return { tools: await host.get(SurfaceToolsKind.contract, await at(SurfaceToolsKind), context), models: await host.get(ModelsKind.contract, await at(ModelsKind), context) };
 }
-async function choose(server: TestServer, owner: PagePerson, provider: Provider): Promise<void> {
-  const { tools, models } = await heldSettings(server, owner);
-  const [flips, names] = [withTicks(tools, "edit"), withTicks(models, "edit")];
-  if (!flips || !names) throw new Error("the owner may not change the settings");
-  await flips.switchTool({ tool: "search", on: false }, context);
-  await names.setNamer({ choice: { provider, model: SETTINGS.namer.model as ModelId, thinking: "off" } }, context);
-}
 async function settingsOf(server: TestServer, who: PagePerson): Promise<typeof SETTINGS> {
   const { tools: { disabled }, models: { namer } } = await heldSettings(server, who);
   if (!disabled || !namer) throw new Error(`${who.name} may not read the settings`);
@@ -136,58 +114,6 @@ async function settingsOf(server: TestServer, who: PagePerson): Promise<typeof S
   const row = await providerRow(await server.client(who, context));
   const provider = idOf(CompatibleKind, row) === chosen?.provider ? row.name : "another";
   return { off: [...(await until(disabled, () => true, context))], namer: { provider, model: chosen?.model ?? "none", thinking: chosen?.thinking ?? "none" } };
-}
-
-/** Writes a surface with the build of now, as a person and Exo do, stops Pi Roam while a press waits, and keeps what is on disk as text. Gives what of this plugin's has nothing in it: its steps are not seen. */
-export async function takeSurface(): Promise<readonly string[]> {
-  const exo = await model();
-  const server = await startServer();
-  try {
-    await writeFile(join(server.dataDir, "models.json"), modelsFile(exo));
-    const machine = { home: server.home, owner: await owner(server, context) };
-    const ann = await personAt(server, "Ann");
-    const host = await server.client(ann, context);
-    const provider = idOf(CompatibleKind, await providerRow(host));
-    if (!provider) throw new Error("no provider for the scripted model");
-    const { session } = await (await host.get(MyHome, {}, context)).newSurface({ act: "new", model: { provider, model: "scripted" as ModelId, thinking: "off" } }, context);
-    if (session === null) throw new Error("no surface was made");
-    const page = await clientOf(server, ann, session);
-    await drawn(page);
-    const typist = await (await page.text("diary")).typist();
-    for (const word of TYPED.split(/(?<= )/)) await typist.type(word);
-    const finished = await page.finish("a finished change");
-    if (!finished.ok) throw new Error(finished.say);
-    const acts = await host.get(SurfaceActs, { session }, context);
-    const report = await host.get(SurfaceReport, { session }, context);
-    const threads = await host.get(SurfaceThreads, { session }, context);
-    await acts.comment({ cause: "comment", page: "a page", message: "m1", text: "Is it far?", on: { block: "bags", thread: "t1" } }, context);
-    await until(report.exo, ({ causes }) => causes.some(({ cause, state }) => cause === "comment" && state === "done"), within("Exo to answer the comment", context));
-    await threads.read({ thread: "t1", message: "m1" }, context);
-    const ask = async (cause: string, on: { block: string; thread: string } | { thread: string }) => {
-      const kept = await acts.comment({ cause, page: "a page", message: "m2", text: "Is it booked?", on }, context);
-      if (!kept.ok) throw new Error(kept.say);
-      await until(report.exo, ({ causes }) => causes.some((one) => one.cause === cause && one.ended !== undefined), within(`Exo to end ${cause}`, context));
-    };
-    await ask("second comment", { block: "seat", thread: "t2" });
-    await ask("asked again", { thread: "t2" });
-    await threads.resolve({ act: "resolved", thread: "t2", page: "a page" }, context);
-    // For everybody on the surface, and off again: its row stays.
-    for (const paused of [true, false]) await acts.pause({ page: "a page", paused }, context);
-    // Exo's session sleeps, so the press waits in the plugin's own rows while Pi Roam wakes it; the stop comes first.
-    await asleep(server, session);
-    await choose(server, machine.owner, provider);
-    const pressed = await acts.press({ cause: PRESSED, ref: "go", page: "a page" }, context);
-    if (!pressed.ok) throw new Error(pressed.say);
-    await server.stop(context);
-    if (storedAct(server.dataDir, session, PRESSED)?.["waiting"] !== 1 || exo.requests.some(({ messages }) => messages.some((one) => isPress(wordsOf(one)))))
-      throw new Error("Pi Roam had the press before it stopped: take it again");
-    const build = execFileSync("git", ["rev-parse", "--short=12", "HEAD"], { cwd: dirname(SAVED), encoding: "utf8" }).trim();
-    // Not the store of Exo's session: nothing a surface shows is in it, and Pi Roam wakes the session without it, with an empty conversation.
-    writeFileSync(SAVED, `-- Taken by demo/surface-update take, from the build ${build}.\n${unnamed(textOf(storeOf(server.dataDir)), machine)}`);
-    return emptyIn(storeOf(server.dataDir));
-  } finally {
-    try { await server.close(context); } finally { await exo.close(); }
-  }
 }
 
 type Row = Readonly<Record<string, SQLOutputValue>>;
@@ -205,12 +131,6 @@ function rowsOf(file: string): Rows {
     database.close();
   }
 }
-/** This plugin's tables without a row and columns without a value. */
-const emptyIn = (file: string): string[] => [...rowsOf(file)].flatMap(([table, rows]) => {
-  const all = [...rows.values()];
-  if (all.length === 0) return [table];
-  return Object.keys(all[0] ?? {}).filter((column) => all.every((row) => row[column] === null)).map((column) => `${table}.${column}`);
-});
 
 /**
  * Where a step means to change what was saved, a line each: by table and column as they were, what it makes of the old value in
@@ -251,14 +171,20 @@ function savedText(version: 1 | 2): string {
   }, text);
 }
 
-/** The older build's store made again in a new place, where the press waits, and the build of now started on it. Exo's model waits until `answer`. `switches`: the version its switches were saved in. */
-export async function openSaved(switches: 1 | 2 = 1) {
+/** The store that `text` makes, in a new data folder. */
+export async function laidOut(text: string) {
   const folder = await mkdtemp(join(tmpdir(), "exosurface-older-"));
   const dataDir = join(folder, "data");
   const store = storeOf(dataDir);
   await mkdir(dirname(store), { recursive: true });
   const database = new DatabaseSync(store);
-  try { database.exec(`BEGIN; ${savedText(switches).replaceAll(HOME, join(folder, "home"))} COMMIT;`); } finally { database.close(); }
+  try { database.exec(`BEGIN; ${text.replaceAll(HOME, join(folder, "home"))} COMMIT;`); } finally { database.close(); }
+  return { folder, dataDir, store };
+}
+
+/** The older build's store made again in a new place, where the press waits, and the build of now started on it. Exo's model waits until `answer`. `switches`: the version its switches were saved in. */
+export async function openSaved(switches: 1 | 2 = 1) {
+  const { folder, dataDir, store } = await laidOut(savedText(switches));
   const before = rowsOf(store);
   const [act] = [...before].flatMap(([table, rows]) => (table === "surface-store: dispatches" ? [...rows.values()].filter(({ cause, waiting }) => cause === PRESSED && waiting === 1) : []));
   if (act === undefined) throw new Error("no press waits in the older build's store");
