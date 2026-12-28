@@ -41,16 +41,42 @@ const round = (...responses: Response[]): Round => ({ rounds: [4], blocks: respo
 const rows = (blocks: Readonly<Record<Ref, State>>, told: Round, { mayEdit = true, kept = [] }: { readonly mayEdit?: boolean; readonly kept?: readonly Ref[] } = {}) =>
   browser.evaluate<readonly string[]>(`(() => { now = ${JSON.stringify(Object.entries(blocks).map(([ref, one]) => ({ ref, ...one, slots: [""], keep: kept.includes(ref) ? {} : null })))}; marks.allow(${String(mayEdit)}); marks.tell(${JSON.stringify(told)}); return ${ROWS}; })()`);
 const ROWS = `[...document.body.children].map((row) => [...row.children].map((part) => part.textContent).join(" | "))`;
-const taken = (name: string) => browser.evaluate<TakeBack>(`(() => { [...document.querySelectorAll("button")].find((one) => one.ariaLabel === ${JSON.stringify(name)}).click(); return acts.at(-1); })()`);
+const taken = (name: string) => browser.evaluate<TakeBack>(`(() => { [...document.querySelectorAll("button")].find((one) => [one.ariaLabel, one.textContent].includes(${JSON.stringify(name)})).click(); return acts.at(-1); })()`);
 
 const museum = did("museum", line("Museum at 9"), line("Museum at 10"));
 const [hers, his] = [response("a", "Ann", "lunch", museum, did("tram", null, line("Tram 28"))), response("b", "Bob", null, did("taxi", line("Taxi"), null))];
+const WHOLE = "Exo added 1, changed 1 and removed 1 blocks | Take all back";
 const NOW = { museum: line("Museum at 10"), lunch: line("Lunch"), tram: line("Tram 28") };
 
 void it("shared-page#acceptance-two-responses: each response has a row that names its act, also when one is left, and only a person who may edit can take it back", { skip }, async () => {
-  assert.deepEqual(await rows(NOW, round(hers, his)), ["Exo changed 2 blocks for Ann's comment on Lunch | Take back", "Exo changed 1 block for Bob's comment on a line that is gone | Take back", "Exo removed Taxi | Put back"]);
-  assert.deepEqual(await rows(NOW, round(hers, his), { mayEdit: false }), ["Exo changed 2 blocks for Ann's comment on Lunch", "Exo changed 1 block for Bob's comment on a line that is gone", "Exo removed Taxi"]);
+  assert.deepEqual(await rows(NOW, round(hers, his)), [WHOLE, "Exo changed 2 blocks for Ann's comment on Lunch | Take back", "Exo changed 1 block for Bob's comment on a line that is gone | Take back", "Exo removed Taxi | Put back"]);
+  assert.deepEqual(await rows(NOW, round(hers, his), { mayEdit: false }), ["Exo added 1, changed 1 and removed 1 blocks", "Exo changed 2 blocks for Ann's comment on Lunch", "Exo changed 1 block for Bob's comment on a line that is gone", "Exo removed Taxi"]);
   assert.deepEqual(await rows(NOW, round(his)), ["Exo changed 1 block for Bob's comment on a line that is gone | Take back", "Exo removed Taxi | Put back"]);
+});
+
+void it("shared-page#acceptance-two-responses: the whole round goes back by its own line above the responses, also where one act is not among them; with one response left that covers it, there is one line", { skip }, async () => {
+  assert.equal((await rows(NOW, round(hers, his)))[0], WHOLE);
+  assert.deepEqual(await taken("Take all back"), { do: "undo", rounds: [4], refs: ["museum", "tram", "taxi"] });
+  assert.deepEqual(await rows(NOW, round(hers)), ["Exo changed 2 blocks for Ann's comment on Lunch | Take back"]);
+  assert.deepEqual(await rows(NOW, { ...round(hers, his), responses: [hers] }), [WHOLE, "Exo changed 2 blocks for Ann's comment on Lunch | Take back", "Exo removed Taxi | Put back"]);
+});
+
+void it("rule: while a response is shown, a line that someone rewrote since is still lit, and no button of it touches their words", { skip }, async () => {
+  const walk: RoundBlock = { ...did("walk", line("Walk"), line("Walk home")), moved: true };
+  const shown = response("a", "Ann", "lunch", ...hers.blocks, walk);
+  const stands = { ...NOW, walk: line("Walk home") };
+  const buttons = `Object.fromEntries(Object.entries(frames).map(([ref, one]) => [ref, [one.classList.contains("add"), ...[...one.querySelectorAll("button")].filter((button) => !button.hidden).map((button) => button.textContent)]]))`;
+  await rows(stands, round(shown));
+  await browser.evaluate(`(() => { window.frames = {}; for (const ref of ["museum", "tram", "walk"]) {
+    const [frame, ln, t] = ["div", "div", "div"].map((tag) => document.createElement(tag)); frame.append(ln); frame.p = { ln, t }; frames[ref] = frame; marks.framed(ref, frame);
+  } marks.show(${JSON.stringify(shown)}); })()`);
+  assert.deepEqual(await browser.evaluate(buttons), { museum: [true, "Change back"], tram: [true, "×"], walk: [true, "Change back"] });
+  const typed = async (ref: Ref, words: string) =>
+    browser.evaluate(`(async () => { now.find((one) => one.ref === ${JSON.stringify(ref)}).words = { "": ${JSON.stringify(words)} }; marks.reworded(${JSON.stringify(ref)}); await Promise.resolve(); return ${buttons}; })()`);
+  assert.deepEqual(await typed("tram", "Bob's own words"), { museum: [true, "Change back"], tram: [true], walk: [true, "Change back"] });
+  assert.deepEqual(await typed("museum", "Museum at noon"), { museum: [true], tram: [true], walk: [true, "Change back"] });
+  assert.deepEqual(await rows({ ...stands, tram: line("Bob's own words"), museum: line("Museum at noon"), walk: line("Taxi") }, round(shown)), []);
+  assert.deepEqual(await browser.evaluate(buttons), { museum: [true], tram: [true], walk: [true, "Move back"] });
 });
 
 void it("a response is taken back with what someone changed since, so that it goes whole or is refused, but without what was added and is kept", { skip }, async () => {

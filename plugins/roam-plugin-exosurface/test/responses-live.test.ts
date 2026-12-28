@@ -2,8 +2,11 @@
 // The whole story, with a restart, is demo/surface responses.
 import assert from "node:assert/strict";
 import { after, before, it } from "node:test";
-import { BOTH, LATER, ROWS, saturday, TICKETS } from "../demo/surface-responses.ts";
+import { BACKGROUND_CONTEXT as context } from "@earendil-works/pi-roam/v1";
+import { BOTH, LATER, ROWS, saturday } from "../demo/surface-responses.ts";
 import { screenOf } from "./comments/screen.ts";
+import { insert, plain } from "./every-kind.ts";
+import { clientOf } from "./support.ts";
 
 const skip = process.env["CHROMIUM_BIN"] ? false : "no headless Chromium here (CHROMIUM_BIN)";
 let day: Awaited<ReturnType<typeof saturday>>;
@@ -30,7 +33,6 @@ void it("shared-page#acceptance-two-responses, -response-again, -reverse-after-m
   await hers.click("Take back: Bob's comment on Dinner at eight");
   const left = [`- ${LATER}`, "museum* Museum at ten / Exo changed this Was: Museum at nine", "lunch Lunch at one", "shop Buy tickets at the shop", "tram* Tram 28 to the castle", "castle Castle", "dinner Dinner at eight", "walk Walk home by the river"];
   for (const one of [hers, his]) await one.lines(...left);
-  assert.ok(!left.includes(`- ${TICKETS}`));
 
   await his.click(OPEN);
   await his.click(SHOW);
@@ -50,4 +52,16 @@ void it("shared-page#acceptance-two-responses, -response-again, -reverse-after-m
     await rows(one);
   }
   assert.deepEqual([hers.errors(), his.errors(), day.server().errors], [[], [], []]);
+});
+
+void it("shared-page#acceptance-response-again: a comment on a line inside a group that someone removed shows its response in Removed, under the group", { skip }, async () => {
+  // The page she comments from: one that lost the surface to another would not get it back.
+  const ann = await clientOf(day.server(), day.ann, day.session, context, "their page");
+  assert.ok((await ann.act(insert("sunday", { type: "group", text: true, value: { as: "card" } }, { "": "Sunday" }), insert("brunch", plain, { "": "Brunch" }, "sunday"))).ok);
+  await day.ask("brunch", "sunday");
+  assert.ok((await ann.act({ do: "remove", ref: "sunday" })).ok);
+  await hers.reload();
+  await hers.click("Removed 1");
+  await hers.click("Show Sunday");
+  await hers.wait(`[...document.querySelectorAll(".gone .side")].map((one) => one.textContent).join() === "Exo changed 2 blocks for Ann's comment on a line that is goneShowTake back"`);
 });

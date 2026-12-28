@@ -12,7 +12,7 @@ import type { SurfaceBlock } from "./surface-page.ts";
 export interface Round {
   readonly rounds: readonly number[];
   readonly blocks: readonly RoundBlock[];
-  /** The same by the acts it was for, when they were several: each has a row of its own in the summary's place. */
+  /** The same by the acts it was for, when they were several: each has a row of its own under the summary. */
   readonly responses?: readonly Response[];
 }
 /** One act of a person's: takes back what that round did to these blocks, puts back a removed one, or removes an added one. */
@@ -48,6 +48,8 @@ export class ExoMarks {
   #stays: ReadonlySet<Ref | null> = new Set();
   #words: Words = () => "";
   #marks: Marks = NOTHING;
+  /** The marks of the blocks as they stand now, for the buttons: a shown response also lights what someone changed since. */
+  #standsNow: Marks = NOTHING;
   #mayEdit = false;
   #standing: ReadonlySet<Ref> = new Set();
   readonly #frames = new Map<Ref, Drawn>();
@@ -137,7 +139,7 @@ export class ExoMarks {
     this.#blocks = blocks;
     this.#stays = staysOf(this.#blocks);
     this.#words = words;
-    this.#marks = this.#marksNow();
+    [this.#marks, this.#standsNow] = this.#marksNow();
     const refs = new Set(blocks.map(({ ref }) => ref));
     if (refs.size !== this.#standing.size || [...refs].some((ref) => !this.#standing.has(ref))) {
       this.#standing = refs;
@@ -150,21 +152,24 @@ export class ExoMarks {
       this.#back = null;
       queueMicrotask(() => { this.#frames.get(back)?.frame.scrollIntoView({ block: "nearest" }); });
     }
-    const { summary, gone } = this.#marks;
+    const { summary, gone, on } = this.#marks;
     const responses = this.#responses();
+    // One response that is all of the round says so itself.
+    const isAll = responses.length === 1 && responses[0]?.blocks.length === this.#round?.blocks.length;
+    const hasSummary = summary !== null && on.size + gone.length > 1 && !isAll;
     const rows = [
-      ...(summary === null ? [] : responses.length > 0 ? responses.map((one) => ({ element: this.#answered(one), ...summary.at })) : [{ element: this.#summary(summary.words), ...summary.at }]),
+      ...(summary === null ? [] : [...(hasSummary ? [this.#summary(summary.words)] : []), ...responses.map((one) => this.#answered(one))].map((row) => ({ element: row, ...summary.at }))),
       ...gone.map(({ ref, words: said, at }) => ({ element: this.#gone(ref, said), ...at })),
     ];
-    const drawn = new Set<Ref>([...(summary === null ? [] : [""]), ...responses.map(rowOf), ...gone.map(({ ref }) => ref)]);
+    const drawn = new Set<Ref>([...(hasSummary ? [""] : []), ...responses.map(rowOf), ...gone.map(({ ref }) => ref)]);
     for (const ref of this.#rows.keys()) if (!drawn.has(ref)) this.#rows.delete(ref);
     return rows;
   }
   /** Someone typed in a block: it may be theirs now. */
   reworded(ref: Ref): void {
     if ((this.#response ?? this.#round)?.blocks.some((block) => block.ref === ref) !== true) return;
-    const now = this.#marksNow();
-    if (now.on.size !== this.#marks.on.size || now.lit.size !== this.#marks.lit.size) queueMicrotask(() => { this.#redraw?.(); });
+    const [now, stands] = this.#marksNow();
+    if (now.on.size !== this.#marks.on.size || now.lit.size !== this.#marks.lit.size || stands.on.size !== this.#standsNow.on.size) queueMicrotask(() => { this.#redraw?.(); });
   }
 
   /** Puts a removed block back, and shows it once it stands. */
@@ -186,9 +191,15 @@ export class ExoMarks {
   #responses(): readonly Response[] {
     return this.#response === null ? (this.#round?.responses ?? []) : [];
   }
-  #marksNow(): Marks {
-    if (this.#response !== null) return { ...marksOf(this.#response.blocks, asLeft(this.#response, this.#standingIn(this.#response.blocks))), summary: null };
-    return this.#round === null ? NOTHING : marksOf(this.#round.blocks, this.#standingIn(this.#round.blocks), this.#responses().length > 0);
+  /** What is marked, and what of it the buttons may still take back: the same but for a shown response. */
+  #marksNow(): readonly [Marks, Marks] {
+    if (this.#response !== null) {
+      const { blocks } = this.#response;
+      const standing = this.#standingIn(blocks);
+      return [{ ...marksOf(blocks, asLeft(this.#response, standing)), summary: null }, marksOf(blocks, standing)];
+    }
+    const marks = this.#round === null ? NOTHING : marksOf(this.#round.blocks, this.#standingIn(this.#round.blocks), this.#responses().length > 0);
+    return [marks, marks];
   }
   /** The blocks as they stand now, with the words of those that `did` names. */
   #standingIn(did: readonly RoundBlock[]): Standing[] {
@@ -246,9 +257,10 @@ export class ExoMarks {
   }
   #mark(ref: Ref, { frame, remove, did }: Drawn): void {
     const mark = this.#marks.on.get(ref);
+    const still = this.#standsNow.on.get(ref);
     const name = this.#words(ref, "") || "empty block";
     frame.classList.toggle("add", this.#marks.lit.has(ref));
-    remove.hidden = !this.#mayEdit || mark?.what !== "added" || this.#stays.has(ref);
+    remove.hidden = !this.#mayEdit || still?.what !== "added" || this.#stays.has(ref);
     remove.setAttribute("aria-label", `Remove: ${name}`);
     did.hidden = mark === undefined || mark.what === "added";
     if (mark === undefined || mark.what === "added") {
@@ -256,11 +268,11 @@ export class ExoMarks {
       did.replaceChildren();
       return;
     }
-    const back = mark.what === "changed" ? "Change back" : "Move back";
-    this.#fill(did, JSON.stringify([mark, name, this.#round?.rounds]), () => [
+    const back = still?.what === "changed" ? "Change back" : "Move back";
+    this.#fill(did, JSON.stringify([mark, still, name, this.#round?.rounds]), () => [
       element("b", didOf(mark)),
       ...(mark.was === null ? [] : [element("span", `Was: ${mark.was}`)]),
-      ...(this.#mayEdit ? [this.#button(back, () => this.#undo(mark.covers), `${back}: ${name}`)] : []),
+      ...(this.#mayEdit && still !== undefined ? [this.#button(back, () => this.#undo(still.covers), `${back}: ${name}`)] : []),
     ]);
   }
   #row(ref: Ref, name: string): HTMLElement {

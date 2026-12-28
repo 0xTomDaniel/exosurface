@@ -2,7 +2,7 @@
 // comments and Put back. What is listed is removed-list.ts; this draws it and says what the person did.
 import { type SessionId } from "@earendil-works/pi-roam/v1";
 import { useHeld, useMe, usePageSlot } from "@earendil-works/pi-roam/v1/web";
-import { type ReactNode, useEffect, useMemo, useRef, useState } from "react";
+import { Fragment, type ReactNode, useEffect, useMemo, useRef, useState } from "react";
 import { SurfaceThreads } from "../surface-threads-contract.ts";
 import { shownWords, UnsentSlot } from "../unsent-comments.ts";
 import type { Ref } from "./blocks.ts";
@@ -38,6 +38,8 @@ export function RemovedList({ session, removed, standing, onPutBack, answers }: 
 }
 
 const keyOf = ({ ref }: RemovedEntry) => ref ?? "";
+/** The line itself, and those inside it whose comments stand under it. */
+const linesOf = ({ ref, threads }: RemovedEntry) => [...new Set([...(ref === null ? [] : [ref]), ...threads.map(({ block }) => block)])];
 
 function Listed({ entries, person, onPutBack, answers }: { readonly entries: readonly RemovedEntry[]; readonly person: PersonId | null } & Pick<Props, "onPutBack" | "answers">) {
   const [isOpen, setOpen] = useState(false);
@@ -82,7 +84,7 @@ function Listed({ entries, person, onPutBack, answers }: { readonly entries: rea
                 </button>
                 {ref !== null && onPutBack && <button type="button" aria-label={`Put back: ${entry.words}`} disabled={going.has(ref)} onClick={() => { putBack(ref); }}>Put back</button>}
                 {isRead && <Said {...entry} person={person} />}
-                {isRead && ref !== null && answers(ref)}
+                {isRead && linesOf(entry).map((line) => <Fragment key={line}>{answers(line)}</Fragment>)}
               </div>
             );
           })}

@@ -28,6 +28,8 @@ const ASKED = {
     await tools.${TOOLS}__change({ revision: await now(), edits: [{ ref: "walk", old: "Walk home by the river", new: "Taxi home" }], answers: ${answers} });` },
   castle: { text: "The castle is open until six", answer: "It says so now.", does: (answers: string) => `
     await tools.${TOOLS}__change({ revision: await now(), edits: [{ ref: "castle", old: "Castle", new: "Castle, open until six" }], answers: ${answers} });` },
+  sunday: { text: "Sunday is too full", answer: "Saturday starts later.", does: (answers: string) => `
+    await tools.${TOOLS}__change({ revision: await now(), edits: [{ ref: "museum", old: "nine", new: "eleven" }, { ref: "lunch", old: "one", new: "three" }], answers: ${answers} });` },
   price: { text: "Exo, add the price of the museum", answer: null, does: (answers: string) => `
     await tools.${TOOLS}__insert({ revision: await now(), blocks: [{ ref: "price", type: "text", value: { as: "plain" }, words: { "": "The museum is $12" }, before: "lunch" }], answers: ${answers} });
     await tools.${TOOLS}__remove({ revision: await now(), refs: ["asked"], answers: ${answers} });` },
@@ -105,12 +107,12 @@ export async function saturday() {
 }
 
 export const LATER = "Exo changed 2 blocks for Ann's comment on Lunch at one";
-export const TICKETS = "Exo changed 2 blocks for Bob's comment on Dinner at eight";
+const TICKETS = "Exo changed 2 blocks for Bob's comment on Dinner at eight";
 /** What the open comments say Exo did, each row with its buttons. */
 export const ROWS = `[...document.querySelectorAll(".thread .side")].filter((one) => one.textContent.startsWith("Exo ")).map((one) => [...one.children].map((part) => part.textContent).join(" | "))`;
-/** The lines of the page as a person sees them once both were answered, with the marks and the two rows. */
+/** The lines of the page as a person sees them once both were answered, with the marks, the round's summary and the two rows. */
 export const BOTH = [
-  `- ${LATER}`, `- ${TICKETS}`, "museum* Museum at ten / Exo changed this Was: Museum at nine", "lunch Lunch at one", "- Exo removed Buy tickets at the shop",
+  "- Exo added 1, changed 2 and removed 1 blocks", `- ${LATER}`, `- ${TICKETS}`, "museum* Museum at ten / Exo changed this Was: Museum at nine", "lunch Lunch at one", "- Exo removed Buy tickets at the shop",
   "tram* Tram 28 to the castle", "castle Castle", "dinner Dinner at eight", "walk* Taxi home / Exo changed this Was: Walk home by the river",
 ];
 
@@ -133,6 +135,15 @@ export async function responses(pictures: string): Promise<void> {
         await one.browser.screenshot(join(pictures, `responses-${name}-${String(width)}.png`));
       }
     };
+    const restart = async () => {
+      assert.deepEqual([hers.errors(), his.errors(), day.server().errors], [[], [], []]);
+      // One after the other: the last page's close ends Chromium, which would cut off a close still under way.
+      await hers.close();
+      await his.close();
+      await day.restart();
+      console.log("Pi Roam is restarted");
+      [hers, his] = await open();
+    };
     try {
       await both(...BOTH);
       ok("shared-page#acceptance-two-responses: both pages show one round as two responses, each naming its comment");
@@ -150,6 +161,9 @@ export async function responses(pictures: string): Promise<void> {
       for (const one of [hers, his]) await one.click("Close comments");
       await both(...BOTH);
       ok("the row in the thread shows that response alone, and with the comments closed the marks are the round's again");
+      await restart();
+      await both(...BOTH);
+      ok("shared-page#acceptance-two-responses: after a restart both pages show the two responses again");
       await hers.click("Take back: Bob's comment on Dinner at eight");
       await both(`- ${LATER}`, "museum* Museum at ten / Exo changed this Was: Museum at nine", "lunch Lunch at one", "shop Buy tickets at the shop", "tram* Tram 28 to the castle", "castle Castle", "dinner Dinner at eight", "walk Walk home by the river");
       ok("shared-page#acceptance-two-responses: Ann takes back what Exo did for Bob's comment; what it did for hers stays");
@@ -167,13 +181,7 @@ export async function responses(pictures: string): Promise<void> {
         ok("shared-page#acceptance-response-again: opened later, the comment shows both blocks as its response");
       };
       await again();
-      assert.deepEqual([hers.errors(), his.errors(), day.server().errors], [[], [], []]);
-      // One after the other: the last page's close ends Chromium, which would cut off a close still under way.
-      await hers.close();
-      await his.close();
-      await day.restart();
-      console.log("Pi Roam is restarted");
-      [hers, his] = await open();
+      await restart();
       await both(...after);
       await again();
       await hers.click("Take back: Ann's comment on Lunch at one");
