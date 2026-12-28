@@ -1,0 +1,11 @@
+#!/usr/bin/env bash
+# A surface is typed on while Pi Roam's own backup copies it to a folder, and Pi Roam's own restore brings it back on an empty
+# machine: demo/backup.ts, the steps of docs/surface-backup.md. Pi Roam is started as a person starts it, `pi-roam start`, in
+# home folders of the demo's own. Needs `just setup-dependencies`; no browser. Writes under TMPDIR alone, loopback only.
+set -euo pipefail
+cd "$(dirname "${BASH_SOURCE[0]}")/.."
+PATH="$(just pinned-path)" # the Node mise.toml pins (justfile)
+echo "backup: node $(node --version)" >&2 # stdout is the demo's result
+node ../roam-page-code/build.ts
+exec demo/in-own-root demo/with-roots-etc timeout --kill-after=30 170 node --disable-warning=ExperimentalWarning \
+  --import @earendil-works/pi-roam/v1/testing/register demo/backup.ts
