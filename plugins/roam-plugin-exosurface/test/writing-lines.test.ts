@@ -44,7 +44,7 @@ void it("Enter makes a line below or above, and the letters typed right after it
   }
 });
 
-void it("Enter inside a line splits it and Backspace at a line's start joins it, with the letters typed right after", { skip }, async () => {
+void it("acceptance-line-edit: Enter inside a line splits it and Backspace at a line's start joins it, with the letters typed right after", { skip }, async () => {
   const surface = await openSurface([line("one", "Pack bags and shoes"), line("two", "last")]);
   try {
     const bob = await surface.another("Bob");
@@ -216,7 +216,7 @@ void it("a blank surface has the cursor and nothing else, and shows no empty lin
 
 const offered = ({ browser }: Surface) => browser.evaluate<readonly string[]>(`[...document.querySelectorAll('[role="option"]')].map((one) => one.textContent)`);
 
-void it("a slash offers blocks, and the one picked takes the line's place", { skip }, async () => {
+void it("acceptance-insert: a slash offers blocks, and the one picked takes the line's place", { skip }, async () => {
   const surface = await openSurface([line("one", "first")]);
   try {
     const kinds = async () => (await surface.exo.read()).blocks.map(({ type, value }) => [type, value]);

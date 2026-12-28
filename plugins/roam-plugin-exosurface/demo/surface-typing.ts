@@ -21,6 +21,7 @@ export async function typing(): Promise<void> {
     const anew = await surface.openedAnew();
     await anew.says("b1", both);
     console.log(`after a restart of Pi Roam the page shows: "${(await anew.lines())[0]?.words ?? ""}"`);
+    console.log("ok shared-page#acceptance-two-type: one typed at the start of the line while the other typed at its end, and both see both words");
   } finally {
     await surface.close();
   }

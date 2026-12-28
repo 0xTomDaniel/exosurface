@@ -10,6 +10,7 @@ import { insert, type Insert } from "../test/every-kind.ts";
 import { signedIn } from "../test/browsers.ts";
 import { pageOf } from "../test/lean-server.ts";
 import { clientOf, exoOf, newSurface, personAt } from "../test/support.ts";
+import { limited } from "./limits.ts";
 import { PLUGIN_FOLDER } from "./plugin-folder.ts";
 
 export const NARROW: Viewport = { width: 390, height: 844, phone: true };
@@ -91,6 +92,8 @@ export const letGo = (browser: Browser) => browser.evaluate("window.letGo()");
 
 /** The hands of the person at `browser`. */
 export const handsOn = (browser: Browser) => {
+  /** Waits for this on the page. What never comes ends the demo red: Pi Roam's own wait has no limit. */
+  const wait = (what: string) => limited(what, () => browser.wait(what), { browser }, 60_000);
   const part = (ref: string, which: string) => `document.querySelector('.b[data-id="${ref}"] ${which}')`;
   const line = (ref: string) => part(ref, ".txt");
   const press = async (key: keyof typeof KEYS) => {
@@ -100,29 +103,29 @@ export const handsOn = (browser: Browser) => {
   };
   /** Presses with the mouse in the middle of an element, once nothing lies over it there. */
   const click = async (one: string) => {
-    const at = `((one) => { one.scrollIntoView({ block: "center" }); const { left, top, width, height } = one.getBoundingClientRect(), x = left + width / 2, y = top + height / 2; return document.elementFromPoint(x, y) === one ? { x, y } : null; })(${one})`;
-    await browser.wait(at);
+    const at = `((one) => { one.scrollIntoView({ block: "center" }); const { left, top, width, height } = one.getBoundingClientRect(), x = left + width / 2, y = top + height / 2; return one.contains(document.elementFromPoint(x, y)) ? { x, y } : null; })(${one})`;
+    await wait(at);
     const place = await browser.evaluate<{ readonly x: number; readonly y: number }>(at);
     for (const type of ["mousePressed", "mouseReleased"]) await browser.call("Input.dispatchMouseEvent", { type, ...place, button: "left", clickCount: 1 });
   };
   return {
-    browser, part,
-    shows: (said: string) => browser.wait(`${WORDS}.includes(${JSON.stringify(said)})`),
+    browser, part, click, wait,
+    shows: (said: string) => wait(`${WORDS}.includes(${JSON.stringify(said)})`),
     /** Waits until these blocks show these values. */
-    values: async (all: Readonly<Record<string, unknown>>) => { await browser.wait(`((now) => ${JSON.stringify(Object.entries(all))}.every(([ref, value]) => now[ref] === value))(${VALUES})`); },
+    values: async (all: Readonly<Record<string, unknown>>) => { await wait(`((now) => ${JSON.stringify(Object.entries(all))}.every(([ref, value]) => now[ref] === value))(${VALUES})`); },
     tick: async (ref: string) => {
-      await browser.wait(`${part(ref, ".ck")}?.disabled === false`);
+      await wait(`${part(ref, ".ck")}?.disabled === false`);
       await click(part(ref, ".ck"));
     },
     pick: async (option: string) => {
       const button = `document.querySelector('.pick[aria-label="Pick: ${option}"]')`;
-      await browser.wait(`${button}?.disabled === false`);
+      await wait(`${button}?.disabled === false`);
       await click(button);
     },
     /** Types over a time or an amount; `end`: the key after it. */
     fill: async (ref: string, words: string, end?: "Enter") => {
       const field = `(${part(ref, ".when:not([hidden])")} ?? ${part(ref, ".val:not([hidden])")})`;
-      await browser.wait(`${field}?.readOnly === false`);
+      await wait(`${field}?.readOnly === false`);
       await browser.evaluate(`${field}.focus(); ${field}.select()`);
       await browser.call("Input.insertText", { text: words });
       if (end) await press(end);
@@ -130,7 +133,7 @@ export const handsOn = (browser: Browser) => {
     lines: () => browser.evaluate<readonly Line[]>(LINES),
     /** Puts the caret in a line that can be typed in, before letter `at`; at its end without it. */
     putCaret: async (ref: string, at?: number) => {
-      await browser.wait(`${line(ref)}?.contentEditable === "plaintext-only"`);
+      await wait(`${line(ref)}?.contentEditable === "plaintext-only"`);
       await browser.evaluate(`(() => { const one = ${line(ref)}; one.focus(); getSelection().collapse(one.firstChild ?? one, ${at === undefined ? "one.textContent.length" : String(at)}); })()`);
     },
     type: async (words: string) => { await browser.call("Input.insertText", { text: words }); },
@@ -143,7 +146,7 @@ export const handsOn = (browser: Browser) => {
     },
     /** The line with the focus, and its words with the caret as "|". */
     caret: () => browser.evaluate<string>(`(() => { const { focusNode, focusOffset } = getSelection(); const one = document.activeElement; const at = focusNode === one ? 0 : focusOffset; return (one.closest(".b")?.dataset.id ?? "nowhere") + ": " + one.textContent.slice(0, at) + "|" + one.textContent.slice(at); })()`),
-    says: async (ref: string, words: string) => { await browser.wait(`${line(ref)}?.textContent === ${JSON.stringify(words)}`); },
+    says: async (ref: string, words: string) => { await wait(`${line(ref)}?.textContent === ${JSON.stringify(words)}`); },
   };
 };
 

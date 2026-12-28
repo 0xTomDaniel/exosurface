@@ -35,6 +35,7 @@ export async function values(): Promise<void> {
       await bob.says(beans, "Beans");
       await bob.fill(beans, "5", "Enter");
       await both("Ann adds an amount below, Bob writes 5 in it", { [beans]: "5 kilograms" });
+      console.log(`ok shared-page#acceptance-units: ${card ? "in a card" : "on the page"}, 30 without a unit is 30 kilograms, and the amount started below it is in kilograms too`);
       await bob.pick("Soup");
       await both("Bob picks an option", { meal: "Soup" });
       const report = await follow(surface.page.server, surface.page.as, surface.session);
