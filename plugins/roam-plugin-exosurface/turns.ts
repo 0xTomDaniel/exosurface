@@ -36,7 +36,7 @@ const Turns = surfacesPlugin.table("turns", {
   key: ["session", "round"],
 });
 
-/** What Exo answered in comments, by round: the threads it replied in, and under `thread` too the cause of each act that is no comment and for which it began one. */
+/** What Exo answered in comments, by round: the threads it replied in, and under `thread` too the cause of each act that is no comment and for which it began one. Both are ids made anew each time, so none is ever the other's. */
 const Replies = surfacesPlugin.table("turn-replies", { version: 1, columns: { session: SessionId, round: int(), thread: str() }, key: ["session", "round", "thread"] });
 
 /** The act of a cause as its dispatch row has it. */
