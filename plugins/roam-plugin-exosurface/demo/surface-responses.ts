@@ -113,6 +113,8 @@ export const LATER = "Exo changed 2 blocks for Ann's comment on Lunch at one";
 const TICKETS = "Exo changed 2 blocks for Bob's comment on Dinner at eight";
 /** What the open comments say Exo did, each row with its buttons. */
 export const ROWS = `[...document.querySelectorAll(".thread .side")].filter((one) => one.textContent.startsWith("Exo ")).map((one) => [...one.children].map((part) => part.textContent).join(" | "))`;
+/** Waits two frames, so that what changes slowly has begun; then until it has ended. */
+export const STILL = `new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(async () => { await Promise.allSettled(document.getAnimations().filter((one) => one.effect.getComputedTiming().endTime !== Infinity).map((one) => one.finished)); done(true); })))`;
 /** The lines of the page as a person sees them once both were answered, with the marks, the round's summary and the two rows. */
 export const BOTH = [
   "- Exo added 1, changed 2 and removed 1 blocks", `- ${LATER}`, `- ${TICKETS}`, "museum* Museum at ten / Exo changed this Was: Museum at nine", "lunch Lunch at one", "- Exo removed Buy tickets at the shop",
@@ -133,8 +135,7 @@ export async function responses(pictures: string): Promise<void> {
     const picture = async (name: string) => {
       for (const [one, { width }] of [[hers, wide], [his, narrow]] as const) {
         assert.ok((await one.browser.evaluate<number>("document.documentElement.scrollWidth - innerWidth")) <= 0, "nothing wider than the page");
-        // Two frames, so that what changes slowly has begun; then until it has ended.
-        await one.browser.evaluate(`new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(async () => { await Promise.allSettled(document.getAnimations().filter((one) => one.effect.getComputedTiming().endTime !== Infinity).map((one) => one.finished)); done(true); })))`);
+        await one.browser.evaluate(STILL);
         await one.browser.screenshot(join(pictures, `responses-${name}-${String(width)}.png`));
       }
     };

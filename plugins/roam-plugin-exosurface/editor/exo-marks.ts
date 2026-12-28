@@ -188,6 +188,7 @@ export function marksOf(round: readonly RoundBlock[], blocks: readonly Standing[
     const count = (what: Mark["what"]) => [...on.values()].filter((mark) => mark.what === what).length;
     const parts = ([["added", count("added")], ["changed", count("changed")], ["moved", count("moved")], ["marked", count("marked")], ["removed", gone.length]] as const).flatMap(([did, many]) => (many === 0 ? [] : [`${did} ${String(many)}`]));
     const last = parts.pop() ?? "";
+    const all = on.size + gone.length;
     /** The one in the page's own column that a block stands in. */
     const row = (ref: Ref): Ref => {
       const up = outOf(ref);
@@ -202,6 +203,6 @@ export function marksOf(round: readonly RoundBlock[], blocks: readonly Standing[
     const first = places.reduce((one, other) => (orderOf(other) < orderOf(one) ? other : one));
     const named = "before" in first ? first.before : "after" in first ? first.after : first.in;
     const at: Place = named === null ? first : outOf(named) === null && "after" in first ? first : { before: row(named) };
-    return { words: `${parts.length > 0 ? `${parts.join(", ")} and ` : ""}${last} blocks`, at };
+    return { words: `${parts.length > 0 ? `${parts.join(", ")} and ` : ""}${last} ${all === 1 ? "block" : "blocks"}`, at };
   }
 }
