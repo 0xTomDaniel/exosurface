@@ -4,6 +4,7 @@ import type { Ref } from "./blocks.ts";
 import { commentItems } from "./comment-places.ts";
 import { keepItems, selectItems } from "./keeping.ts";
 import { deleteItems, moveItems } from "./moving-items.ts";
+import { priorityItems } from "./priority.ts";
 import type { Shown } from "./surface-copy.ts";
 import type { SurfaceBlock, Words } from "./surface-page.ts";
 import { duplicateItems, turnItems } from "./turning.ts";
@@ -37,7 +38,7 @@ export interface MenuPage {
 export type MenuPart = (block: MenuBlock, page: MenuPage) => readonly MenuItem[];
 
 /** What the menu holds, from the top. A new part is a line here. */
-const PARTS: readonly MenuPart[] = [commentItems, keepItems, turnItems, duplicateItems, selectItems, moveItems, deleteItems];
+const PARTS: readonly MenuPart[] = [commentItems, keepItems, priorityItems, turnItems, duplicateItems, selectItems, moveItems, deleteItems];
 export const menuOf = (block: MenuBlock, page: MenuPage): Menu => ({ items: PARTS.flatMap((part) => part(block, page)) });
 
 export interface BlockMenu {
