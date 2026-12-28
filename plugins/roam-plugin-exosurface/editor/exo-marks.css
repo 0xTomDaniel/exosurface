@@ -5,6 +5,7 @@
 .went span,.exo-did span{min-width:0;overflow-wrap:anywhere}
 .went b,.batch b,.exo-did b{color:var(--pi);font-weight:600}
 .batch{display:flex;gap:8px;align-items:center;font-size:13px;color:var(--dim);padding:8px 4px 2px;cursor:auto}
+.batch button{flex:none}
 .exo-did{display:flex;gap:6px;align-items:center;flex-wrap:wrap;font-size:13px;font-weight:400;line-height:1.4;color:var(--dim);padding:2px 0 4px}
 .rm{flex:none;width:24px;height:24px;padding:0;border:0;background:none;color:var(--dim);font-size:16px;line-height:1;opacity:0}
 /* No text of the page, as a block's handle. */
