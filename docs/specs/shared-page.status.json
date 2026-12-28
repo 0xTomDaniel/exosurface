@@ -5,63 +5,63 @@
   "criteria": {
     "acceptance-no-chat": {
       "status": "built",
-      "pr": 632,
-      "record": "20261228T122534Z-dbdf1b0d",
-      "commit": "9bb9b3ce5f213bb7cd7715aaac65120f8d95e406",
+      "pr": 585,
+      "record": "20261228T124217Z-bab5512f",
+      "commit": "714f6334b0bf12870698c02ae6ed4866a7bebf24",
       "tests": [
         "plugins/roam-plugin-exosurface/test/surface-in-app.test.ts"
       ]
     },
     "acceptance-first-circle": {
       "status": "built",
-      "pr": 632,
-      "record": "20261228T122545Z-6b1783ac",
-      "commit": "9bb9b3ce5f213bb7cd7715aaac65120f8d95e406",
+      "pr": 570,
+      "record": "20261228T124218Z-25804d06",
+      "commit": "714f6334b0bf12870698c02ae6ed4866a7bebf24",
       "tests": [
         "plugins/roam-plugin-exosurface/test/asking.test.ts"
       ]
     },
     "acceptance-first-typing": {
       "status": "built",
-      "pr": 632,
-      "record": "20261228T122545Z-d5de8475",
-      "commit": "9bb9b3ce5f213bb7cd7715aaac65120f8d95e406",
+      "pr": 622,
+      "record": "20261228T124218Z-850c6624",
+      "commit": "714f6334b0bf12870698c02ae6ed4866a7bebf24",
       "tests": [
         "plugins/roam-plugin-exosurface/test/asking.test.ts"
       ]
     },
     "acceptance-circle-draft": {
       "status": "built",
-      "pr": 632,
-      "record": "20261228T122546Z-421dbd97",
-      "commit": "9bb9b3ce5f213bb7cd7715aaac65120f8d95e406",
+      "pr": 570,
+      "record": "20261228T124218Z-e4dafd3d",
+      "commit": "714f6334b0bf12870698c02ae6ed4866a7bebf24",
       "tests": [
         "plugins/roam-plugin-exosurface/test/asking.test.ts"
       ]
     },
     "acceptance-ask-opens": {
       "status": "built",
-      "pr": 632,
-      "record": "20261228T122546Z-a169f6ce",
-      "commit": "9bb9b3ce5f213bb7cd7715aaac65120f8d95e406",
+      "pr": 570,
+      "record": "20261228T124219Z-4fc3a69e",
+      "commit": "714f6334b0bf12870698c02ae6ed4866a7bebf24",
       "tests": [
         "plugins/roam-plugin-exosurface/test/asking.test.ts"
       ]
     },
     "acceptance-ask-on-block": {
       "status": "built",
-      "pr": 632,
-      "record": "20261228T122547Z-0ea9df60",
-      "commit": "9bb9b3ce5f213bb7cd7715aaac65120f8d95e406",
+      "pr": 601,
+      "record": "20261228T124219Z-b0372d1b",
+      "commit": "714f6334b0bf12870698c02ae6ed4866a7bebf24",
       "tests": [
         "plugins/roam-plugin-exosurface/test/asking.test.ts"
       ]
     },
     "acceptance-ask-on-page": {
       "status": "built",
-      "pr": 632,
-      "record": "20261228T122547Z-6db69fb9",
-      "commit": "9bb9b3ce5f213bb7cd7715aaac65120f8d95e406",
+      "pr": 600,
+      "record": "20261228T124220Z-1e3dd4e4",
+      "commit": "714f6334b0bf12870698c02ae6ed4866a7bebf24",
       "tests": [
         "plugins/roam-plugin-exosurface/test/asking.test.ts",
         "plugins/roam-plugin-exosurface/test/request.test.ts"
@@ -69,27 +69,27 @@
     },
     "acceptance-mention": {
       "status": "built",
-      "pr": 632,
-      "record": "20261228T122547Z-d395087e",
-      "commit": "9bb9b3ce5f213bb7cd7715aaac65120f8d95e406",
+      "pr": 601,
+      "record": "20261228T124220Z-7c70b28d",
+      "commit": "714f6334b0bf12870698c02ae6ed4866a7bebf24",
       "tests": [
         "plugins/roam-plugin-exosurface/test/asking.test.ts"
       ]
     },
     "acceptance-look-starts": {
       "status": "built",
-      "pr": 632,
-      "record": "20261228T122540Z-4ebc2a11",
-      "commit": "9bb9b3ce5f213bb7cd7715aaac65120f8d95e406",
+      "pr": 600,
+      "record": "20261228T124220Z-e1ff179b",
+      "commit": "714f6334b0bf12870698c02ae6ed4866a7bebf24",
       "tests": [
         "plugins/roam-plugin-exosurface/test/live-looks.test.ts"
       ]
     },
     "acceptance-look-waits": {
       "status": "built",
-      "pr": 632,
-      "record": "20261228T122541Z-158e61dd",
-      "commit": "9bb9b3ce5f213bb7cd7715aaac65120f8d95e406",
+      "pr": 600,
+      "record": "20261228T124221Z-4f290206",
+      "commit": "714f6334b0bf12870698c02ae6ed4866a7bebf24",
       "tests": [
         "plugins/roam-plugin-exosurface/test/live-looks.test.ts"
       ]
@@ -105,9 +105,9 @@
     },
     "acceptance-pause": {
       "status": "built",
-      "pr": 632,
-      "record": "20261228T122541Z-72a2ec9d",
-      "commit": "9bb9b3ce5f213bb7cd7715aaac65120f8d95e406",
+      "pr": 600,
+      "record": "20261228T124221Z-ad9fcbff",
+      "commit": "714f6334b0bf12870698c02ae6ed4866a7bebf24",
       "tests": [
         "plugins/roam-plugin-exosurface/test/live-looks.test.ts"
       ]
@@ -122,9 +122,9 @@
     },
     "acceptance-priority": {
       "status": "built",
-      "pr": 632,
-      "record": "20261228T122553Z-ec7e592e",
-      "commit": "9bb9b3ce5f213bb7cd7715aaac65120f8d95e406",
+      "pr": 623,
+      "record": "20261228T124222Z-1872cc71",
+      "commit": "714f6334b0bf12870698c02ae6ed4866a7bebf24",
       "tests": [
         "plugins/roam-plugin-exosurface/test/priority.test.ts"
       ]
@@ -148,45 +148,45 @@
     },
     "acceptance-drag": {
       "status": "built",
-      "pr": 632,
-      "record": "20261228T122558Z-71d10aac",
-      "commit": "9bb9b3ce5f213bb7cd7715aaac65120f8d95e406",
+      "pr": 600,
+      "record": "20261228T124222Z-76fe48de",
+      "commit": "714f6334b0bf12870698c02ae6ed4866a7bebf24",
       "tests": [
         "plugins/roam-plugin-exosurface/test/dragging.test.ts"
       ]
     },
     "acceptance-columns": {
       "status": "built",
-      "pr": 632,
-      "record": "20261228T122559Z-3cf8ee4f",
-      "commit": "9bb9b3ce5f213bb7cd7715aaac65120f8d95e406",
+      "pr": 600,
+      "record": "20261228T124222Z-d5f5ff9e",
+      "commit": "714f6334b0bf12870698c02ae6ed4866a7bebf24",
       "tests": [
         "plugins/roam-plugin-exosurface/test/dragging.test.ts"
       ]
     },
     "acceptance-columns-close": {
       "status": "built",
-      "pr": 632,
-      "record": "20261228T122559Z-9c4948b9",
-      "commit": "9bb9b3ce5f213bb7cd7715aaac65120f8d95e406",
+      "pr": 600,
+      "record": "20261228T124223Z-40411c42",
+      "commit": "714f6334b0bf12870698c02ae6ed4866a7bebf24",
       "tests": [
         "plugins/roam-plugin-exosurface/test/dragging.test.ts"
       ]
     },
     "acceptance-section": {
       "status": "built",
-      "pr": 632,
-      "record": "20261228T122600Z-0905f932",
-      "commit": "9bb9b3ce5f213bb7cd7715aaac65120f8d95e406",
+      "pr": 600,
+      "record": "20261228T124223Z-9eb684ef",
+      "commit": "714f6334b0bf12870698c02ae6ed4866a7bebf24",
       "tests": [
         "plugins/roam-plugin-exosurface/test/dragging.test.ts"
       ]
     },
     "acceptance-item": {
       "status": "built",
-      "pr": 632,
-      "record": "20261228T122602Z-0a656959",
-      "commit": "9bb9b3ce5f213bb7cd7715aaac65120f8d95e406",
+      "pr": 615,
+      "record": "20261228T124224Z-0a32ef01",
+      "commit": "714f6334b0bf12870698c02ae6ed4866a7bebf24",
       "tests": [
         "plugins/roam-plugin-exosurface/test/rows.test.ts",
         "plugins/roam-plugin-exosurface/test/moving.test.ts"
@@ -194,9 +194,9 @@
     },
     "acceptance-added": {
       "status": "built",
-      "pr": 632,
-      "record": "20261228T122550Z-5698cc50",
-      "commit": "9bb9b3ce5f213bb7cd7715aaac65120f8d95e406",
+      "pr": 600,
+      "record": "20261228T124224Z-690c51ac",
+      "commit": "714f6334b0bf12870698c02ae6ed4866a7bebf24",
       "tests": [
         "plugins/roam-plugin-exosurface/test/exo-marks-live.test.ts",
         "plugins/roam-plugin-exosurface/test/exo-marks-together.test.ts"
@@ -204,9 +204,9 @@
     },
     "acceptance-changed": {
       "status": "built",
-      "pr": 632,
-      "record": "20261228T122550Z-b479faa8",
-      "commit": "9bb9b3ce5f213bb7cd7715aaac65120f8d95e406",
+      "pr": 600,
+      "record": "20261228T124224Z-cc3f086a",
+      "commit": "714f6334b0bf12870698c02ae6ed4866a7bebf24",
       "tests": [
         "plugins/roam-plugin-exosurface/test/exo-marks-live.test.ts",
         "plugins/roam-plugin-exosurface/test/exo-marks-together.test.ts"
@@ -214,9 +214,9 @@
     },
     "acceptance-change-back": {
       "status": "built",
-      "pr": 632,
-      "record": "20261228T122551Z-e87c186b",
-      "commit": "9bb9b3ce5f213bb7cd7715aaac65120f8d95e406",
+      "pr": 600,
+      "record": "20261228T124225Z-3644ef0a",
+      "commit": "714f6334b0bf12870698c02ae6ed4866a7bebf24",
       "tests": [
         "plugins/roam-plugin-exosurface/test/exo-marks-live.test.ts",
         "plugins/roam-plugin-exosurface/test/exo-marks-together.test.ts"
@@ -224,9 +224,9 @@
     },
     "acceptance-removed": {
       "status": "built",
-      "pr": 632,
-      "record": "20261228T122551Z-816b9761",
-      "commit": "9bb9b3ce5f213bb7cd7715aaac65120f8d95e406",
+      "pr": 600,
+      "record": "20261228T124225Z-94482d98",
+      "commit": "714f6334b0bf12870698c02ae6ed4866a7bebf24",
       "tests": [
         "plugins/roam-plugin-exosurface/test/exo-marks-together.test.ts",
         "plugins/roam-plugin-exosurface/test/exo-tools-seen.test.ts",
@@ -235,9 +235,9 @@
     },
     "acceptance-put-back": {
       "status": "built",
-      "pr": 632,
-      "record": "20261228T122552Z-56c42705",
-      "commit": "9bb9b3ce5f213bb7cd7715aaac65120f8d95e406",
+      "pr": 601,
+      "record": "20261228T124225Z-f34bddbf",
+      "commit": "714f6334b0bf12870698c02ae6ed4866a7bebf24",
       "tests": [
         "plugins/roam-plugin-exosurface/test/exo-marks-live.test.ts",
         "plugins/roam-plugin-exosurface/test/exo-marks-together.test.ts"
@@ -245,9 +245,9 @@
     },
     "acceptance-moved": {
       "status": "built",
-      "pr": 632,
-      "record": "20261228T122551Z-209ebbb0",
-      "commit": "9bb9b3ce5f213bb7cd7715aaac65120f8d95e406",
+      "pr": 600,
+      "record": "20261228T124226Z-5cd535f3",
+      "commit": "714f6334b0bf12870698c02ae6ed4866a7bebf24",
       "tests": [
         "plugins/roam-plugin-exosurface/test/exo-marks-together.test.ts",
         "plugins/roam-plugin-exosurface/test/exo-tools-seen.test.ts",
@@ -256,18 +256,18 @@
     },
     "acceptance-request-goes": {
       "status": "built",
-      "pr": 632,
-      "record": "20261228T122553Z-898b1d5a",
-      "commit": "9bb9b3ce5f213bb7cd7715aaac65120f8d95e406",
+      "pr": 600,
+      "record": "20261228T124226Z-be985a93",
+      "commit": "714f6334b0bf12870698c02ae6ed4866a7bebf24",
       "tests": [
         "plugins/roam-plugin-exosurface/test/blocks-turn.test.ts"
       ]
     },
     "acceptance-marks-clear": {
       "status": "built",
-      "pr": 632,
-      "record": "20261228T122552Z-b83a4dea",
-      "commit": "9bb9b3ce5f213bb7cd7715aaac65120f8d95e406",
+      "pr": 600,
+      "record": "20261228T124227Z-2b2fa759",
+      "commit": "714f6334b0bf12870698c02ae6ed4866a7bebf24",
       "tests": [
         "plugins/roam-plugin-exosurface/test/exo-marks-live.test.ts",
         "plugins/roam-plugin-exosurface/test/exo-marks-together.test.ts"
@@ -275,9 +275,9 @@
     },
     "acceptance-two-responses": {
       "status": "built",
-      "pr": 632,
-      "record": "20261228T122607Z-4a73ba04",
-      "commit": "9bb9b3ce5f213bb7cd7715aaac65120f8d95e406",
+      "pr": 615,
+      "record": "20261228T124227Z-97b5bf81",
+      "commit": "714f6334b0bf12870698c02ae6ed4866a7bebf24",
       "tests": [
         "plugins/roam-plugin-exosurface/test/responses.test.ts",
         "plugins/roam-plugin-exosurface/test/responses-live.test.ts",
@@ -287,9 +287,9 @@
     },
     "acceptance-response-again": {
       "status": "built",
-      "pr": 632,
-      "record": "20261228T122607Z-aabfd421",
-      "commit": "9bb9b3ce5f213bb7cd7715aaac65120f8d95e406",
+      "pr": 615,
+      "record": "20261228T124228Z-09229b84",
+      "commit": "714f6334b0bf12870698c02ae6ed4866a7bebf24",
       "tests": [
         "plugins/roam-plugin-exosurface/test/responses.test.ts",
         "plugins/roam-plugin-exosurface/test/responses-live.test.ts",
@@ -299,27 +299,27 @@
     },
     "acceptance-removed-list": {
       "status": "built",
-      "pr": 632,
-      "record": "20261228T122553Z-245b7675",
-      "commit": "9bb9b3ce5f213bb7cd7715aaac65120f8d95e406",
+      "pr": 601,
+      "record": "20261228T124228Z-6f586852",
+      "commit": "714f6334b0bf12870698c02ae6ed4866a7bebf24",
       "tests": [
         "plugins/roam-plugin-exosurface/test/exo-marks-together.test.ts"
       ]
     },
     "acceptance-keep": {
       "status": "built",
-      "pr": 632,
-      "record": "20261228T122555Z-92720c8f",
-      "commit": "9bb9b3ce5f213bb7cd7715aaac65120f8d95e406",
+      "pr": 601,
+      "record": "20261228T124228Z-d4d5868e",
+      "commit": "714f6334b0bf12870698c02ae6ed4866a7bebf24",
       "tests": [
         "plugins/roam-plugin-exosurface/test/keeping.test.ts"
       ]
     },
     "acceptance-reverse-after-marks": {
       "status": "built",
-      "pr": 632,
-      "record": "20261228T122608Z-1e587954",
-      "commit": "9bb9b3ce5f213bb7cd7715aaac65120f8d95e406",
+      "pr": 615,
+      "record": "20261228T124229Z-4791ef36",
+      "commit": "714f6334b0bf12870698c02ae6ed4866a7bebf24",
       "tests": [
         "plugins/roam-plugin-exosurface/test/responses.test.ts",
         "plugins/roam-plugin-exosurface/test/responses-live.test.ts",
@@ -329,9 +329,9 @@
     },
     "acceptance-keep-after-read": {
       "status": "built",
-      "pr": 632,
-      "record": "20261228T122543Z-175d8576",
-      "commit": "9bb9b3ce5f213bb7cd7715aaac65120f8d95e406",
+      "pr": 600,
+      "record": "20261228T124229Z-a58e0998",
+      "commit": "714f6334b0bf12870698c02ae6ed4866a7bebf24",
       "tests": [
         "plugins/roam-plugin-exosurface/test/write-back.test.ts",
         "plugins/bb-plugin-exosurface/test/live-write.test.ts"
@@ -340,8 +340,8 @@
     "acceptance-keep-refused": {
       "status": "built",
       "pr": 600,
-      "record": "20261228T122608Z-e647f019",
-      "commit": "9bb9b3ce5f213bb7cd7715aaac65120f8d95e406",
+      "record": "20261228T124230Z-109cc572",
+      "commit": "714f6334b0bf12870698c02ae6ed4866a7bebf24",
       "tests": [
         "plugins/roam-plugin-exosurface/test/keep.test.ts",
         "plugins/bb-plugin-exosurface/test/live-keep.test.ts"
@@ -349,9 +349,9 @@
     },
     "acceptance-keep-value": {
       "status": "built",
-      "pr": 632,
-      "record": "20261228T122554Z-5d299050",
-      "commit": "9bb9b3ce5f213bb7cd7715aaac65120f8d95e406",
+      "pr": 601,
+      "record": "20261228T124230Z-7316af27",
+      "commit": "714f6334b0bf12870698c02ae6ed4866a7bebf24",
       "tests": [
         "plugins/roam-plugin-exosurface/test/keeping.test.ts",
         "plugins/roam-plugin-exosurface/test/blocks-turn.test.ts"
@@ -360,8 +360,8 @@
     "acceptance-keep-locked": {
       "status": "built",
       "pr": 600,
-      "record": "20261228T122609Z-5298ccc9",
-      "commit": "9bb9b3ce5f213bb7cd7715aaac65120f8d95e406",
+      "record": "20261228T124230Z-da083665",
+      "commit": "714f6334b0bf12870698c02ae6ed4866a7bebf24",
       "tests": [
         "plugins/roam-plugin-exosurface/test/keep.test.ts",
         "plugins/bb-plugin-exosurface/test/live-keep.test.ts"
@@ -369,36 +369,36 @@
     },
     "acceptance-keep-heading": {
       "status": "built",
-      "pr": 632,
-      "record": "20261228T122554Z-bf6a591a",
-      "commit": "9bb9b3ce5f213bb7cd7715aaac65120f8d95e406",
+      "pr": 601,
+      "record": "20261228T124231Z-4df3eeef",
+      "commit": "714f6334b0bf12870698c02ae6ed4866a7bebf24",
       "tests": [
         "plugins/roam-plugin-exosurface/test/keeping.test.ts"
       ]
     },
     "acceptance-keep-person": {
       "status": "built",
-      "pr": 632,
-      "record": "20261228T122555Z-f1c0f661",
-      "commit": "9bb9b3ce5f213bb7cd7715aaac65120f8d95e406",
+      "pr": 601,
+      "record": "20261228T124231Z-b61b98f9",
+      "commit": "714f6334b0bf12870698c02ae6ed4866a7bebf24",
       "tests": [
         "plugins/roam-plugin-exosurface/test/keeping.test.ts"
       ]
     },
     "acceptance-keep-no-delete": {
       "status": "built",
-      "pr": 632,
-      "record": "20261228T122556Z-5e9a7d6a",
-      "commit": "9bb9b3ce5f213bb7cd7715aaac65120f8d95e406",
+      "pr": 601,
+      "record": "20261228T124232Z-2fe229ce",
+      "commit": "714f6334b0bf12870698c02ae6ed4866a7bebf24",
       "tests": [
         "plugins/roam-plugin-exosurface/test/keeping.test.ts"
       ]
     },
     "acceptance-keep-exo": {
       "status": "built",
-      "pr": 632,
-      "record": "20261228T122556Z-bfdf5796",
-      "commit": "9bb9b3ce5f213bb7cd7715aaac65120f8d95e406",
+      "pr": 601,
+      "record": "20261228T124232Z-913bbaa9",
+      "commit": "714f6334b0bf12870698c02ae6ed4866a7bebf24",
       "tests": [
         "plugins/roam-plugin-exosurface/test/keeping.test.ts"
       ]
@@ -406,8 +406,8 @@
     "acceptance-keep-exo-lift": {
       "status": "built",
       "pr": 600,
-      "record": "20261228T122609Z-b8b27ab1",
-      "commit": "9bb9b3ce5f213bb7cd7715aaac65120f8d95e406",
+      "record": "20261228T124232Z-f18e0a82",
+      "commit": "714f6334b0bf12870698c02ae6ed4866a7bebf24",
       "tests": [
         "plugins/roam-plugin-exosurface/test/keep.test.ts",
         "plugins/bb-plugin-exosurface/test/live-keep.test.ts"
@@ -415,18 +415,18 @@
     },
     "acceptance-keep-several": {
       "status": "built",
-      "pr": 632,
-      "record": "20261228T122557Z-30cc6061",
-      "commit": "9bb9b3ce5f213bb7cd7715aaac65120f8d95e406",
+      "pr": 601,
+      "record": "20261228T124233Z-60f8ebea",
+      "commit": "714f6334b0bf12870698c02ae6ed4866a7bebf24",
       "tests": [
         "plugins/roam-plugin-exosurface/test/keeping-group.test.ts"
       ]
     },
     "acceptance-keep-fill": {
       "status": "built",
-      "pr": 632,
-      "record": "20261228T122555Z-3042f70c",
-      "commit": "9bb9b3ce5f213bb7cd7715aaac65120f8d95e406",
+      "pr": 601,
+      "record": "20261228T124233Z-c3c61b3a",
+      "commit": "714f6334b0bf12870698c02ae6ed4866a7bebf24",
       "tests": [
         "plugins/roam-plugin-exosurface/test/keeping-group.test.ts",
         "plugins/roam-plugin-exosurface/test/fill-line.test.ts"
@@ -434,54 +434,54 @@
     },
     "acceptance-keep-copy": {
       "status": "built",
-      "pr": 632,
-      "record": "20261228T122557Z-95c93d83",
-      "commit": "9bb9b3ce5f213bb7cd7715aaac65120f8d95e406",
+      "pr": 601,
+      "record": "20261228T124234Z-35e16b63",
+      "commit": "714f6334b0bf12870698c02ae6ed4866a7bebf24",
       "tests": [
         "plugins/roam-plugin-exosurface/test/keeping-group.test.ts"
       ]
     },
     "acceptance-clear": {
       "status": "built",
-      "pr": 632,
-      "record": "20261228T122558Z-0e90b9b6",
-      "commit": "9bb9b3ce5f213bb7cd7715aaac65120f8d95e406",
+      "pr": 601,
+      "record": "20261228T124234Z-988b43e0",
+      "commit": "714f6334b0bf12870698c02ae6ed4866a7bebf24",
       "tests": [
         "plugins/roam-plugin-exosurface/test/keeping.test.ts"
       ]
     },
     "acceptance-comment-button": {
       "status": "built",
-      "pr": 632,
-      "record": "20261228T122535Z-a24a99d8",
-      "commit": "9bb9b3ce5f213bb7cd7715aaac65120f8d95e406",
+      "pr": 601,
+      "record": "20261228T124235Z-07773c14",
+      "commit": "714f6334b0bf12870698c02ae6ed4866a7bebf24",
       "tests": [
         "plugins/roam-plugin-exosurface/test/comments-screen.test.ts"
       ]
     },
     "acceptance-comment-send": {
       "status": "built",
-      "pr": 632,
-      "record": "20261228T122536Z-0ccdc01a",
-      "commit": "9bb9b3ce5f213bb7cd7715aaac65120f8d95e406",
+      "pr": 601,
+      "record": "20261228T124235Z-66a58e50",
+      "commit": "714f6334b0bf12870698c02ae6ed4866a7bebf24",
       "tests": [
         "plugins/roam-plugin-exosurface/test/comments-screen.test.ts"
       ]
     },
     "acceptance-comment-topic": {
       "status": "built",
-      "pr": 632,
-      "record": "20261228T122536Z-6a7a8b34",
-      "commit": "9bb9b3ce5f213bb7cd7715aaac65120f8d95e406",
+      "pr": 601,
+      "record": "20261228T124235Z-c6527d80",
+      "commit": "714f6334b0bf12870698c02ae6ed4866a7bebf24",
       "tests": [
         "plugins/roam-plugin-exosurface/test/comments-screen.test.ts"
       ]
     },
     "acceptance-comment-receipt": {
       "status": "built",
-      "pr": 632,
-      "record": "20261228T122548Z-429b789e",
-      "commit": "9bb9b3ce5f213bb7cd7715aaac65120f8d95e406",
+      "pr": 601,
+      "record": "20261228T124236Z-318da8e2",
+      "commit": "714f6334b0bf12870698c02ae6ed4866a7bebf24",
       "tests": [
         "plugins/roam-plugin-exosurface/test/receipt-live.test.ts",
         "plugins/roam-plugin-exosurface/test/exo-tools-seen.test.ts"
@@ -489,36 +489,36 @@
     },
     "acceptance-comment-restore": {
       "status": "built",
-      "pr": 632,
-      "record": "20261228T122536Z-c7611b32",
-      "commit": "9bb9b3ce5f213bb7cd7715aaac65120f8d95e406",
+      "pr": 601,
+      "record": "20261228T124236Z-94b32b54",
+      "commit": "714f6334b0bf12870698c02ae6ed4866a7bebf24",
       "tests": [
         "plugins/roam-plugin-exosurface/test/comments-screen.test.ts"
       ]
     },
     "acceptance-comment-draft-resolve": {
       "status": "built",
-      "pr": 632,
-      "record": "20261228T122537Z-3170f9ed",
-      "commit": "9bb9b3ce5f213bb7cd7715aaac65120f8d95e406",
+      "pr": 601,
+      "record": "20261228T124237Z-02a8c2b9",
+      "commit": "714f6334b0bf12870698c02ae6ed4866a7bebf24",
       "tests": [
         "plugins/roam-plugin-exosurface/test/comments-screen.test.ts"
       ]
     },
     "acceptance-comment-reply-reopens": {
       "status": "built",
-      "pr": 632,
-      "record": "20261228T122537Z-8f389c88",
-      "commit": "9bb9b3ce5f213bb7cd7715aaac65120f8d95e406",
+      "pr": 601,
+      "record": "20261228T124237Z-6a001946",
+      "commit": "714f6334b0bf12870698c02ae6ed4866a7bebf24",
       "tests": [
         "plugins/roam-plugin-exosurface/test/comments-screen.test.ts"
       ]
     },
     "acceptance-comment-unread": {
       "status": "built",
-      "pr": 632,
-      "record": "20261228T122548Z-aa1e6d0c",
-      "commit": "9bb9b3ce5f213bb7cd7715aaac65120f8d95e406",
+      "pr": 601,
+      "record": "20261228T124237Z-d3dc5b1a",
+      "commit": "714f6334b0bf12870698c02ae6ed4866a7bebf24",
       "tests": [
         "plugins/roam-plugin-exosurface/test/arriving-live.test.ts",
         "plugins/roam-plugin-exosurface/test/arriving.test.ts"
@@ -526,9 +526,9 @@
     },
     "acceptance-comment-end-typing": {
       "status": "built",
-      "pr": 632,
-      "record": "20261228T122549Z-17a570ff",
-      "commit": "9bb9b3ce5f213bb7cd7715aaac65120f8d95e406",
+      "pr": 601,
+      "record": "20261228T124238Z-4d80ade8",
+      "commit": "714f6334b0bf12870698c02ae6ed4866a7bebf24",
       "tests": [
         "plugins/roam-plugin-exosurface/test/arriving-live.test.ts",
         "plugins/roam-plugin-exosurface/test/arriving.test.ts"
@@ -536,45 +536,45 @@
     },
     "acceptance-comments-open": {
       "status": "built",
-      "pr": 632,
-      "record": "20261228T122537Z-ef65c044",
-      "commit": "9bb9b3ce5f213bb7cd7715aaac65120f8d95e406",
+      "pr": 601,
+      "record": "20261228T124238Z-ace3bc28",
+      "commit": "714f6334b0bf12870698c02ae6ed4866a7bebf24",
       "tests": [
         "plugins/roam-plugin-exosurface/test/comments-screen.test.ts"
       ]
     },
     "acceptance-resolve-one": {
       "status": "built",
-      "pr": 632,
-      "record": "20261228T122538Z-5acba02a",
-      "commit": "9bb9b3ce5f213bb7cd7715aaac65120f8d95e406",
+      "pr": 601,
+      "record": "20261228T124239Z-1fb49f21",
+      "commit": "714f6334b0bf12870698c02ae6ed4866a7bebf24",
       "tests": [
         "plugins/roam-plugin-exosurface/test/comments-screen.test.ts"
       ]
     },
     "acceptance-resolve-last": {
       "status": "built",
-      "pr": 632,
-      "record": "20261228T122538Z-bb0139c4",
-      "commit": "9bb9b3ce5f213bb7cd7715aaac65120f8d95e406",
+      "pr": 601,
+      "record": "20261228T124239Z-874f74ff",
+      "commit": "714f6334b0bf12870698c02ae6ed4866a7bebf24",
       "tests": [
         "plugins/roam-plugin-exosurface/test/comments-screen.test.ts"
       ]
     },
     "acceptance-reopen": {
       "status": "built",
-      "pr": 632,
-      "record": "20261228T122539Z-274f260f",
-      "commit": "9bb9b3ce5f213bb7cd7715aaac65120f8d95e406",
+      "pr": 601,
+      "record": "20261228T124239Z-f0cfe85a",
+      "commit": "714f6334b0bf12870698c02ae6ed4866a7bebf24",
       "tests": [
         "plugins/roam-plugin-exosurface/test/comments-screen.test.ts"
       ]
     },
     "acceptance-comment-opens": {
       "status": "built",
-      "pr": 632,
-      "record": "20261228T122549Z-79e1d705",
-      "commit": "9bb9b3ce5f213bb7cd7715aaac65120f8d95e406",
+      "pr": 601,
+      "record": "20261228T124240Z-6689efad",
+      "commit": "714f6334b0bf12870698c02ae6ed4866a7bebf24",
       "tests": [
         "plugins/roam-plugin-exosurface/test/arriving-live.test.ts",
         "plugins/roam-plugin-exosurface/test/arriving.test.ts"
@@ -582,9 +582,9 @@
     },
     "acceptance-comment-waits": {
       "status": "built",
-      "pr": 632,
-      "record": "20261228T122549Z-e2de51ca",
-      "commit": "9bb9b3ce5f213bb7cd7715aaac65120f8d95e406",
+      "pr": 601,
+      "record": "20261228T124240Z-c873ea77",
+      "commit": "714f6334b0bf12870698c02ae6ed4866a7bebf24",
       "tests": [
         "plugins/roam-plugin-exosurface/test/arriving-live.test.ts",
         "plugins/roam-plugin-exosurface/test/arriving.test.ts"
@@ -592,9 +592,9 @@
     },
     "acceptance-draft": {
       "status": "built",
-      "pr": 632,
-      "record": "20261228T122539Z-86f65607",
-      "commit": "9bb9b3ce5f213bb7cd7715aaac65120f8d95e406",
+      "pr": 601,
+      "record": "20261228T124241Z-3497184d",
+      "commit": "714f6334b0bf12870698c02ae6ed4866a7bebf24",
       "tests": [
         "plugins/roam-plugin-exosurface/test/comments-screen.test.ts"
       ]
@@ -628,9 +628,9 @@
     },
     "acceptance-typing-still": {
       "status": "built",
-      "pr": 632,
-      "record": "20261228T122603Z-3249c07b",
-      "commit": "9bb9b3ce5f213bb7cd7715aaac65120f8d95e406",
+      "pr": 570,
+      "record": "20261228T124241Z-93266815",
+      "commit": "714f6334b0bf12870698c02ae6ed4866a7bebf24",
       "tests": [
         "plugins/roam-plugin-exosurface/test/live-looks.test.ts"
       ]
@@ -655,9 +655,9 @@
     },
     "acceptance-new-page-session": {
       "status": "built",
-      "pr": 632,
-      "record": "20261228T122533Z-accaf020",
-      "commit": "9bb9b3ce5f213bb7cd7715aaac65120f8d95e406",
+      "pr": 585,
+      "record": "20261228T124241Z-f1cc4410",
+      "commit": "714f6334b0bf12870698c02ae6ed4866a7bebf24",
       "tests": [
         "plugins/roam-plugin-exosurface/test/surface-in-app.test.ts"
       ]
@@ -673,18 +673,18 @@
     },
     "acceptance-new-page-here": {
       "status": "built",
-      "pr": 632,
-      "record": "20261228T122534Z-20dfea45",
-      "commit": "9bb9b3ce5f213bb7cd7715aaac65120f8d95e406",
+      "pr": 585,
+      "record": "20261228T124242Z-612ff067",
+      "commit": "714f6334b0bf12870698c02ae6ed4866a7bebf24",
       "tests": [
         "plugins/roam-plugin-exosurface/test/surface-in-app.test.ts"
       ]
     },
     "acceptance-page-lasts": {
       "status": "built",
-      "pr": 632,
-      "record": "20261228T122534Z-7e2a0337",
-      "commit": "9bb9b3ce5f213bb7cd7715aaac65120f8d95e406",
+      "pr": 585,
+      "record": "20261228T124242Z-c4b6911a",
+      "commit": "714f6334b0bf12870698c02ae6ed4866a7bebf24",
       "tests": [
         "plugins/roam-plugin-exosurface/test/surface-in-app.test.ts"
       ]
@@ -695,11 +695,12 @@
     },
     "acceptance-person-wins": {
       "status": "built",
-      "pr": 632,
-      "record": "20261228T122602Z-69435794",
-      "commit": "9bb9b3ce5f213bb7cd7715aaac65120f8d95e406",
+      "pr": 633,
+      "record": "20261228T124243Z-301dad62",
+      "commit": "714f6334b0bf12870698c02ae6ed4866a7bebf24",
       "tests": [
         "plugins/bb-plugin-exosurface/test/live-suggestions.test.ts",
+        "plugins/bb-plugin-exosurface/test/live-before.test.ts",
         "plugins/roam-plugin-exosurface/test/suggestions.test.ts",
         "plugins/roam-plugin-exosurface/test/suggestion-live.test.ts",
         "plugins/roam-plugin-exosurface/test/operate-call.test.ts",
@@ -708,9 +709,9 @@
     },
     "acceptance-unread-each": {
       "status": "built",
-      "pr": 632,
-      "record": "20261228T122539Z-e4dc24e9",
-      "commit": "9bb9b3ce5f213bb7cd7715aaac65120f8d95e406",
+      "pr": 601,
+      "record": "20261228T124243Z-923cd079",
+      "commit": "714f6334b0bf12870698c02ae6ed4866a7bebf24",
       "tests": [
         "plugins/roam-plugin-exosurface/test/comments-screen.test.ts"
       ]
@@ -737,27 +738,27 @@
     },
     "acceptance-large-page": {
       "status": "built",
-      "pr": 632,
-      "record": "20261228T122604Z-cd3c81b0",
-      "commit": "9bb9b3ce5f213bb7cd7715aaac65120f8d95e406",
+      "pr": 601,
+      "record": "20261228T124244Z-08e86ea9",
+      "commit": "714f6334b0bf12870698c02ae6ed4866a7bebf24",
       "tests": [
         "plugins/roam-plugin-exosurface/test/journal-steps.test.ts"
       ]
     },
     "acceptance-growth": {
       "status": "built",
-      "pr": 632,
-      "record": "20261228T122604Z-07beb4ae",
-      "commit": "9bb9b3ce5f213bb7cd7715aaac65120f8d95e406",
+      "pr": 601,
+      "record": "20261228T124244Z-671f92d9",
+      "commit": "714f6334b0bf12870698c02ae6ed4866a7bebf24",
       "tests": [
         "plugins/roam-plugin-exosurface/test/journal-steps.test.ts"
       ]
     },
     "acceptance-weeks": {
       "status": "built",
-      "pr": 632,
-      "record": "20261228T122603Z-9b61fcea",
-      "commit": "9bb9b3ce5f213bb7cd7715aaac65120f8d95e406",
+      "pr": 601,
+      "record": "20261228T124244Z-c5edb68f",
+      "commit": "714f6334b0bf12870698c02ae6ed4866a7bebf24",
       "tests": [
         "plugins/roam-plugin-exosurface/test/journal-steps.test.ts",
         "plugins/roam-plugin-exosurface/test/journal.test.ts"
@@ -765,9 +766,9 @@
     },
     "acceptance-item-refs": {
       "status": "built",
-      "pr": 632,
-      "record": "20261228T122543Z-768d49a9",
-      "commit": "9bb9b3ce5f213bb7cd7715aaac65120f8d95e406",
+      "pr": 600,
+      "record": "20261228T124245Z-30ba0711",
+      "commit": "714f6334b0bf12870698c02ae6ed4866a7bebf24",
       "tests": [
         "plugins/roam-plugin-exosurface/test/write-back.test.ts",
         "plugins/bb-plugin-exosurface/test/live-write.test.ts"
@@ -775,18 +776,18 @@
     },
     "acceptance-move-race": {
       "status": "built",
-      "pr": 632,
-      "record": "20261228T122602Z-c79ad4fd",
-      "commit": "9bb9b3ce5f213bb7cd7715aaac65120f8d95e406",
+      "pr": 615,
+      "record": "20261228T124245Z-96a10b3d",
+      "commit": "714f6334b0bf12870698c02ae6ed4866a7bebf24",
       "tests": [
         "plugins/roam-plugin-exosurface/test/rows.test.ts"
       ]
     },
     "acceptance-conflicting-move": {
       "status": "built",
-      "pr": 632,
-      "record": "20261228T122600Z-68fe8a60",
-      "commit": "9bb9b3ce5f213bb7cd7715aaac65120f8d95e406",
+      "pr": 600,
+      "record": "20261228T124246Z-07529255",
+      "commit": "714f6334b0bf12870698c02ae6ed4866a7bebf24",
       "tests": [
         "plugins/roam-plugin-exosurface/test/dragging.test.ts"
       ]
@@ -794,8 +795,8 @@
     "acceptance-versions": {
       "status": "built",
       "pr": 600,
-      "record": "20261228T122610Z-24ec13ff",
-      "commit": "9bb9b3ce5f213bb7cd7715aaac65120f8d95e406",
+      "record": "20261228T124246Z-6706514b",
+      "commit": "714f6334b0bf12870698c02ae6ed4866a7bebf24",
       "tests": [
         "plugins/roam-plugin-exosurface/test/round-ends.test.ts",
         "plugins/roam-plugin-exosurface/test/versions.test.ts"
@@ -803,9 +804,9 @@
     },
     "acceptance-retained": {
       "status": "built",
-      "pr": 632,
-      "record": "20261228T122545Z-094fbbef",
-      "commit": "9bb9b3ce5f213bb7cd7715aaac65120f8d95e406",
+      "pr": 600,
+      "record": "20261228T124246Z-c595d333",
+      "commit": "714f6334b0bf12870698c02ae6ed4866a7bebf24",
       "tests": [
         "plugins/roam-plugin-exosurface/test/retained.test.ts",
         "plugins/roam-plugin-exosurface/test/parts.test.ts",
@@ -815,9 +816,9 @@
     },
     "acceptance-too-large": {
       "status": "built",
-      "pr": 632,
-      "record": "20261228T122604Z-69a8af2e",
-      "commit": "9bb9b3ce5f213bb7cd7715aaac65120f8d95e406",
+      "pr": 601,
+      "record": "20261228T124247Z-2f7c11f5",
+      "commit": "714f6334b0bf12870698c02ae6ed4866a7bebf24",
       "tests": [
         "plugins/roam-plugin-exosurface/test/writing-paste.test.ts",
         "plugins/roam-plugin-exosurface/test/long-table.test.ts"
@@ -825,9 +826,9 @@
     },
     "acceptance-section-context": {
       "status": "built",
-      "pr": 632,
-      "record": "20261228T122543Z-d60fb113",
-      "commit": "9bb9b3ce5f213bb7cd7715aaac65120f8d95e406",
+      "pr": 600,
+      "record": "20261228T124247Z-8da6714a",
+      "commit": "714f6334b0bf12870698c02ae6ed4866a7bebf24",
       "tests": [
         "plugins/roam-plugin-exosurface/test/parts.test.ts",
         "plugins/bb-plugin-exosurface/test/live-parts.test.ts"
@@ -835,9 +836,9 @@
     },
     "acceptance-section-search": {
       "status": "built",
-      "pr": 632,
-      "record": "20261228T122544Z-420a515d",
-      "commit": "9bb9b3ce5f213bb7cd7715aaac65120f8d95e406",
+      "pr": 600,
+      "record": "20261228T124247Z-ed82200e",
+      "commit": "714f6334b0bf12870698c02ae6ed4866a7bebf24",
       "tests": [
         "plugins/roam-plugin-exosurface/test/parts.test.ts",
         "plugins/bb-plugin-exosurface/test/live-parts.test.ts"
@@ -845,9 +846,9 @@
     },
     "acceptance-section-denied": {
       "status": "built",
-      "pr": 632,
-      "record": "20261228T122544Z-9fc4aaa9",
-      "commit": "9bb9b3ce5f213bb7cd7715aaac65120f8d95e406",
+      "pr": 600,
+      "record": "20261228T124248Z-5d091e48",
+      "commit": "714f6334b0bf12870698c02ae6ed4866a7bebf24",
       "tests": [
         "plugins/roam-plugin-exosurface/test/parts.test.ts",
         "plugins/bb-plugin-exosurface/test/live-parts.test.ts"
@@ -855,9 +856,9 @@
     },
     "acceptance-told-once": {
       "status": "built",
-      "pr": 632,
-      "record": "20261228T122541Z-cf5309ff",
-      "commit": "9bb9b3ce5f213bb7cd7715aaac65120f8d95e406",
+      "pr": 600,
+      "record": "20261228T124248Z-c69ab41f",
+      "commit": "714f6334b0bf12870698c02ae6ed4866a7bebf24",
       "tests": [
         "plugins/roam-plugin-exosurface/test/finished-change.test.ts",
         "plugins/roam-plugin-exosurface/test/look.test.ts",
@@ -866,18 +867,18 @@
     },
     "acceptance-told-reversed": {
       "status": "built",
-      "pr": 632,
-      "record": "20261228T122542Z-3e1ead17",
-      "commit": "9bb9b3ce5f213bb7cd7715aaac65120f8d95e406",
+      "pr": 622,
+      "record": "20261228T124249Z-34c02f6d",
+      "commit": "714f6334b0bf12870698c02ae6ed4866a7bebf24",
       "tests": [
         "plugins/roam-plugin-exosurface/test/look.test.ts"
       ]
     },
     "acceptance-round-trip": {
       "status": "built",
-      "pr": 632,
-      "record": "20261228T122542Z-a36e52c1",
-      "commit": "9bb9b3ce5f213bb7cd7715aaac65120f8d95e406",
+      "pr": 600,
+      "record": "20261228T124249Z-92620a69",
+      "commit": "714f6334b0bf12870698c02ae6ed4866a7bebf24",
       "tests": [
         "plugins/roam-plugin-exosurface/test/write-back.test.ts",
         "plugins/bb-plugin-exosurface/test/live-write.test.ts"
@@ -886,8 +887,8 @@
     "acceptance-stored": {
       "status": "built",
       "pr": 600,
-      "record": "20261228T122610Z-84892e78",
-      "commit": "9bb9b3ce5f213bb7cd7715aaac65120f8d95e406",
+      "record": "20261228T124249Z-f130bf0f",
+      "commit": "714f6334b0bf12870698c02ae6ed4866a7bebf24",
       "tests": [
         "plugins/roam-plugin-exosurface/test/versions.test.ts",
         "plugins/roam-plugin-exosurface/test/version-parts.test.ts",
@@ -896,9 +897,9 @@
     },
     "acceptance-safe-update": {
       "status": "built",
-      "pr": 632,
-      "record": "20261228T122605Z-a2a5a1a9",
-      "commit": "9bb9b3ce5f213bb7cd7715aaac65120f8d95e406",
+      "pr": 600,
+      "record": "20261228T124250Z-5c58aa45",
+      "commit": "714f6334b0bf12870698c02ae6ed4866a7bebf24",
       "tests": [
         "plugins/roam-plugin-exosurface/test/surface-update.test.ts",
         "plugins/roam-plugin-exosurface/test/saved-forms.test.ts"
@@ -910,9 +911,9 @@
     },
     "acceptance-safe-refused": {
       "status": "built",
-      "pr": 632,
-      "record": "20261228T122608Z-87464939",
-      "commit": "9bb9b3ce5f213bb7cd7715aaac65120f8d95e406",
+      "pr": 635,
+      "record": "20261228T124250Z-ba113a52",
+      "commit": "714f6334b0bf12870698c02ae6ed4866a7bebf24",
       "tests": [
         "plugins/roam-plugin-exosurface/test/surface-refused.test.ts"
       ]
@@ -927,18 +928,18 @@
     },
     "acceptance-safe-backup": {
       "status": "built",
-      "pr": 632,
-      "record": "20261228T122605Z-409f9773",
-      "commit": "9bb9b3ce5f213bb7cd7715aaac65120f8d95e406",
+      "pr": 600,
+      "record": "20261228T124251Z-25b000bd",
+      "commit": "714f6334b0bf12870698c02ae6ed4866a7bebf24",
       "tests": [
         "plugins/roam-plugin-exosurface/test/backup.test.ts"
       ]
     },
     "acceptance-undo": {
       "status": "built",
-      "pr": 632,
-      "record": "20261228T122558Z-d2c3cd7d",
-      "commit": "9bb9b3ce5f213bb7cd7715aaac65120f8d95e406",
+      "pr": 634,
+      "record": "20261228T124251Z-8992457a",
+      "commit": "714f6334b0bf12870698c02ae6ed4866a7bebf24",
       "tests": [
         "plugins/roam-plugin-exosurface/test/undoing.test.ts"
       ]
