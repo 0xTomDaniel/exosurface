@@ -1,12 +1,13 @@
 // Exo's cursor on the open surface of two people, on a real Pi Roam server with only the model scripted.
 import assert from "node:assert/strict";
 import { after, it } from "node:test";
-import { NARROW } from "../demo/surface-page.ts";
-import { cursorIs, isInView, NOTE, presence } from "./exo-presence.ts";
-import { skip } from "./one-server.ts";
+import { NARROW, WIDE } from "../demo/surface-page.ts";
+import { cursorIs, isInView, LINES, NOTE, presence, ROWS, standsUnderTitle, writesInRows } from "./exo-presence.ts";
+import { oneServer, skip } from "./one-server.ts";
 
 const trip = skip === false ? await presence() : undefined;
 after(() => trip?.close());
+const openSurface = await oneServer();
 
 void it("shared-page#acceptance-cursor-reads, acceptance-find-exo: Exo's cursor is at the line it was asked about, then at what it reads and writes; Find Exo brings it into view, and nothing of it moves a person's cursor or page", { skip }, async () => {
   assert.ok(trip);
@@ -55,3 +56,25 @@ void it("shared-page#acceptance-cursor-rests: an hour later the cursor stands fa
   await cursorIs(later, null, false);
   assert.deepEqual(trip.errors(), []);
 });
+
+for (const [where, viewport] of [["1100", WIDE], ["390", NARROW]] as const) {
+  void it(`shared-page#acceptance-cursor-reads, acceptance-find-exo: the cursor stands at the words of a step, a row, an amount and a line in a card, and Find Exo leads to each, ${where} wide`, { skip }, async () => {
+    const page = await openSurface(ROWS, viewport);
+    try {
+      await writesInRows(page.page.server, page.session, page.browser);
+      assert.deepEqual(page.errors(), []);
+    } finally {
+      await page.close();
+    }
+  });
+
+  void it(`presence-cursor: the cursor stays at its line while the title above takes a second row and gives it back, ${where} wide`, { skip }, async () => {
+    const page = await openSurface(LINES, viewport);
+    try {
+      await standsUnderTitle(page.page.server, page.session, page.browser);
+      assert.deepEqual(page.errors(), []);
+    } finally {
+      await page.close();
+    }
+  });
+}

@@ -6,7 +6,9 @@ import { after, before, describe, it } from "node:test";
 import { BACKGROUND_CONTEXT as context, type SessionId, type WorkspaceId } from "@earendil-works/pi-roam/v1";
 import { owner, type PagePerson, person, targetPath, type TestServer, type TestThings, thingsStore } from "@earendil-works/pi-roam/v1/testing";
 import { SurfaceView } from "../contract.ts";
+import { NARROW, WIDE } from "../demo/surface-page.ts";
 import { insert, plain } from "./every-kind.ts";
+import { LINES, ROWS, standsUnderTitle, writesInRows } from "./exo-presence.ts";
 import { chooseNamer, namingModel } from "./support/naming.ts";
 import { ITS_LINES, ITS_VALUES, makeSession, placeAndSession, put, putItinerary, RoamWindow, savedAs, selected, setModel, setStartApp, startRoam } from "./support/roam-window.ts";
 
@@ -195,6 +197,21 @@ void describe("the surface in Exo's app", () => {
     assert.deepEqual(shown.roamScreens, []);
     assert.deepEqual(window.browser.errors, []);
   });
+
+  for (const [where, viewport] of [["1100", WIDE], ["390", NARROW]] as const)
+    void it(`shared-page#acceptance-cursor-reads, acceptance-find-exo: Exo's cursor stands at the words of a row, and at its line under a title that grows, ${where} wide`, async () => {
+      const { who, window, place } = await newcomer(`Gus ${where}`);
+      await window.browser.size(viewport);
+      for (const [name, blocks, check] of [["Lines", LINES, standsUnderTitle], ["Rows", ROWS, writesInRows]] as const) {
+        const trip = await makeSession(things, place, name, who);
+        await put(server, trip, ...blocks);
+        await window.choose(trip);
+        await window.inView(trip);
+        await window.browser.wait(`document.querySelector('.b[data-id="l39"] .txt')?.textContent === "Stop 39"`);
+        await check(server, trip, window.browser);
+      }
+      assert.deepEqual(window.browser.errors, []);
+    });
 
   void it("roam-home#naming: the first comment a person sends on a new surface names it in the sidebar", async () => {
     const { window, home } = await newcomer("Lea");

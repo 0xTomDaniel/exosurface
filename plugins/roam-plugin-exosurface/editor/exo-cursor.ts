@@ -25,7 +25,9 @@ export function openExoCursor({ box, scroller, cursor, says, out }: { readonly b
   const label = cursor.querySelector("span");
   const line = () => {
     const ref = inked ?? now.at?.ref;
-    const words = ref === undefined ? null : box.querySelector<HTMLElement>(`.b:not(.unseen)[data-id="${CSS.escape(ref)}"]>.ln>.txt`);
+    const block = ref === undefined ? null : box.querySelector(`.b:not(.unseen)[data-id="${CSS.escape(ref)}"]`);
+    // A step's and a row's stand deeper than a line's; those of the blocks inside it are not its own.
+    const words = [...(block?.querySelectorAll<HTMLElement>(".txt") ?? [])].find((one) => one.closest(".b") === block);
     return words?.checkVisibility() ? words : null;
   };
   const doing = (): "writing" | "reading" | "idle" => {
@@ -59,9 +61,13 @@ export function openExoCursor({ box, scroller, cursor, says, out }: { readonly b
   const soon = () => { frame ||= requestAnimationFrame(place); };
   const sizes = new ResizeObserver(soon);
   sizes.observe(box);
+  // What stands above the lines moves them as it grows, and changes nothing in them.
+  if (box.parentElement) sizes.observe(box.parentElement);
   const drawn = new MutationObserver(soon);
   drawn.observe(box, { subtree: true, childList: true, characterData: true, attributeFilter: ["hidden", "class"] });
   scroller.addEventListener("scroll", soon, { passive: true });
+  // A wide table scrolls by itself, and tells only those that listen on the way down.
+  box.addEventListener("scroll", soon, { passive: true, capture: true });
   window.addEventListener("resize", soon);
   return {
     show(next) {
@@ -86,6 +92,7 @@ export function openExoCursor({ box, scroller, cursor, says, out }: { readonly b
       sizes.disconnect();
       drawn.disconnect();
       scroller.removeEventListener("scroll", soon);
+      box.removeEventListener("scroll", soon, { capture: true });
       window.removeEventListener("resize", soon);
     },
   };

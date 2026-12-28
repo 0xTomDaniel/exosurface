@@ -1,13 +1,14 @@
 // Exo at work on a long surface that two people have open, for the test and the demo of its cursor: a real Pi Roam server, only the
 // model is scripted, and each of its steps waits until it is let go.
-import { BACKGROUND_CONTEXT as context } from "@earendil-works/pi-roam/v1";
-import type { Browser } from "@earendil-works/pi-roam/v1/testing";
+import { BACKGROUND_CONTEXT as context, type SessionId } from "@earendil-works/pi-roam/v1";
+import { SurfaceActs } from "../contract.ts";
+import type { Browser, TestServer } from "@earendil-works/pi-roam/v1/testing";
 import { startSession, TOOLS } from "../demo/estimate.ts";
 import { type Answer, scriptedModel } from "../demo/scripted-model.ts";
 import { NARROW, WIDE } from "../demo/surface-page.ts";
 import { screenOf } from "./comments/screen.ts";
-import { insert, plain } from "./every-kind.ts";
-import { clientOf, personAt, startServer } from "./support.ts";
+import { drawing, insert, plain, rowOf, table } from "./every-kind.ts";
+import { clientOf, exoOf, personAt, startServer } from "./support.ts";
 
 /** What a person sees of Exo's cursor: the line after whose last letter it stands, whether it is faded, and its words, as in "l2: Exo is reading" or "note, faded: Exo"; null: there is none. */
 const CURSOR = `(() => {
@@ -27,13 +28,64 @@ const CURSOR = `(() => {
 const FIND = `[...document.querySelectorAll(".exo-bar button")].some((one) => one.textContent === "Find Exo")`;
 type Screen = Awaited<ReturnType<typeof screenOf>>;
 /** Waits until the cursor is so, and Find Exo is offered or not. */
-export const cursorIs = async (one: Screen, cursor: string | null, isFindOffered: boolean) => {
+export const cursorIs = async (one: Pick<Screen, "browser" | "wait">, cursor: string | null, isFindOffered: boolean) => {
   await one.wait(`(${CURSOR}) === ${JSON.stringify(cursor)} && ${FIND} === ${String(isFindOffered)}`).catch(async (error: unknown) => {
     throw new Error(`the cursor is ${String(await one.browser.evaluate(CURSOR))}, Find Exo ${String(await one.browser.evaluate(FIND))}`, { cause: error });
   });
 };
 /** The cursor is between the bar, which is there however far the page is scrolled, and the end of the window. */
 export const isInView = (browser: Browser) => browser.evaluate<boolean>(`((cursor, bar) => bar.top >= 0 && cursor.top > bar.bottom && cursor.bottom < innerHeight)(...[".exo-cursor", ".exo-bar"].map((one) => document.querySelector(one).getBoundingClientRect()))`);
+
+/** A first line, and so many more that it is not in view at the end. */
+export const LINES = [insert("friday", plain, { "": "Friday" }), ...Array.from({ length: 40 }, (_, at) => insert(`l${String(at)}`, plain, { "": `Stop ${String(at)}` }))];
+/** One of each kind of row and a line in a card, above those lines. */
+export const ROWS = [
+  drawing("day", "timeline", [{ id: "when", holds: "time" }, { id: "how", holds: "words" }], "The day"),
+  rowOf("day", "step", "Train", { when: { time: "09:00" } }, { "cell:how": "by phone" }),
+  ...table("costs"),
+  drawing("bars", "bars", [{ id: "n", holds: "number" }], "Amounts"), rowOf("bars", "bar", "Food", { n: { number: 7, unit: "$" } }),
+  drawing("fills", "fills", [{ id: "n", holds: "number" }], "Left"), rowOf("fills", "fill", "Taxi", { n: { number: 8, unit: "$" } }),
+  insert("card", { type: "group", text: true, value: { as: "card" } }, { "": "Hotel" }), insert("inside", plain, { "": "Two rooms" }, "card"),
+  ...LINES,
+];
+/** Exo writes in lines and rows of ROWS, one after the other: its cursor is at the end of each one's own words, and Find Exo leads there from the end of the page. */
+export async function writesInRows(server: TestServer, session: SessionId, browser: Browser): Promise<void> {
+  const client = await server.client(exoOf(session), context);
+  const { change, read } = await client.get(SurfaceActs, { session }, context);
+  const one = { browser, wait: (what: string) => browser.wait(what) };
+  for (const [ref, words] of [["step", "Train"], ["costs-2", "Taxi"], ["day", "The day"], ["bar", "Food"], ["fill", "Taxi"], ["inside", "Two rooms"]] as const) {
+    await browser.evaluate(`document.querySelector('.b[data-id="l39"]').scrollIntoView({ block: "end" })`);
+    const { revision } = await read({}, context) as { readonly revision: number };
+    await change({ id: `write-${ref}`, round: 1, asked: { revision, edits: [{ ref, old: words, new: `${words}, again` }] } }, context);
+    await cursorIs(one, `${ref}: Exo`, true);
+    await browser.evaluate(`[...document.querySelectorAll(".exo-bar button")].find((one) => one.textContent === "Find Exo").click()`);
+    await cursorIs(one, `${ref}: Exo`, false);
+    if (!(await isInView(browser))) throw new Error(`Find Exo does not lead to ${ref}`);
+  }
+}
+/** Exo writes in the first line; then the title above it takes a second row and gives it back, and the cursor stays at its line. */
+export async function standsUnderTitle(server: TestServer, session: SessionId, browser: Browser): Promise<void> {
+  const { change, read } = await (await server.client(exoOf(session), context)).get(SurfaceActs, { session }, context);
+  const one = { browser, wait: (what: string) => browser.wait(what) };
+  const { revision } = await read({}, context) as { readonly revision: number };
+  await change({ id: "write-first", round: 1, asked: { revision, edits: [{ ref: "friday", old: "Friday", new: "On Friday" }] } }, context);
+  await cursorIs(one, "friday: Exo", false);
+  // What the change itself draws is over: nothing but the title moves from here.
+  await browser.evaluate(`new Promise((done) => {
+    const still = () => { drawn.disconnect(); done(); };
+    let end = setTimeout(still, 700);
+    const drawn = new MutationObserver(() => { clearTimeout(end); end = setTimeout(still, 700); });
+    drawn.observe(document.querySelector(".sheet"), { subtree: true, childList: true, characterData: true, attributes: true });
+  })`);
+  const title = `document.querySelector(".surface-name span")`;
+  const height = await browser.evaluate<number>(`${title}.getBoundingClientRect().height`);
+  for (const [name, grows] of [["Our trip to the castle on the hill, ".repeat(4), true], ["Trip", false]] as const) {
+    await browser.evaluate(`{ ${title}.focus(); getSelection().selectAllChildren(${title}); }`);
+    await browser.call("Input.insertText", { text: name });
+    await browser.wait(`(${title}.getBoundingClientRect().height > ${String(height + 10)}) === ${String(grows)}`);
+    await cursorIs(one, "friday: Exo", false);
+  }
+}
 
 /** What Exo writes in the line "note". */
 export const NOTE = "The castle opens at ten; take the tram at nine.";
