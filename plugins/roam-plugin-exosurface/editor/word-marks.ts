@@ -117,13 +117,15 @@ function pair(all: (Piece | Stars)[], open: Open, last: Stars): void {
 }
 /** An address of the web that shows whom it leads to: no name and password in it, and words that are an address themselves are of the same place. */
 function isWeb(address: string, said: string): boolean {
-  const to = /^https?:\/\//i.test(address) ? URL.parse(address) : null;
+  const to = /^https?:\/\//i.test(address) ? read(address) : null;
   if (to?.username !== "" || to.password !== "") return false;
   const words = said.replace(/\p{Cf}/gu, "").trim();
   if (!/^(?:https?:\/\/|www\.)\S*$/i.test(words)) return true;
-  const shown = URL.parse(/^www/i.test(words) ? `https://${words}` : words);
+  const shown = read(/^www/i.test(words) ? `https://${words}` : words);
   return placeOf(shown) === placeOf(to);
 }
+/** Not URL.parse: Safari has that only since 18. */
+const read = (address: string) => (URL.canParse(address) ? new URL(address) : null);
 const placeOf = (one: URL | null) => one?.host.replace(/^www\./, "");
 
 /** The words as they are read where they stand elsewhere: in a list, in a name. */
