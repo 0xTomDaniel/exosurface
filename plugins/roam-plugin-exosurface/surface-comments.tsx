@@ -16,6 +16,7 @@ import "./editor/comment-marks.css";
 import { linesOf, threadsFrom } from "./editor/live-threads.ts";
 import type { ExoMarks } from "./editor/exo-marks-drawing.ts";
 import { type AskResponses, useResponses } from "./editor/exo-marks-live.tsx";
+import { InWords } from "./editor/in-words.tsx";
 import { receiptOf } from "./editor/receipt.ts";
 import { ResponseRow } from "./editor/response-row.tsx";
 import { type Response, under } from "./editor/responses.ts";
@@ -42,6 +43,8 @@ interface Props {
   readonly post: Post;
   /** What became of each act for Exo. */
   readonly causes: Report["causes"];
+  /** What Exo answered in words that are not on the surface, by act. */
+  readonly undelivered: Report["undelivered"];
   /** Resolves once what the person did before is saved, words and new lines, with the revision the page has then: a comment is on those, and whoever answers it reads them. */
   readonly saved: () => Promise<number>;
   /** What the person finished and Exo has not heard of: it goes along with a comment. */
@@ -323,14 +326,18 @@ function OnBlocks(props: Props & { readonly live: Live; readonly me: { readonly 
   const rowsOf = (its: readonly Response[], named = false) => its.map((one) => <ResponseRow key={one.cause} marks={marks} response={one} mayEdit={mayEdit} named={named} />);
   const views = onBlock.map((thread) => {
     const receipt = receiptOf(thread, person, props.causes);
-    const isTrying = receipt !== null && typeof receipt === "object" && "failed" in receipt && trying.includes(againAfter(receipt.cause));
+    const failed = receipt !== null && typeof receipt === "object" && "failed" in receipt ? receipt.cause : undefined;
+    const isTrying = failed !== undefined && trying.includes(againAfter(failed));
+    const isTold = !isTrying && !unsent.sent.some((one) => one.thread === thread.id);
+    const inWords = isTold ? props.undelivered.find(({ cause }) => cause === failed) : undefined;
     return {
       thread,
       newAfter: thread.id === open?.thread ? open.newAfter : readTo(threads, thread.id, person),
       unread: unreadIn(threads, thread, person),
       // None while that message is on its way.
       did: new Map(Object.entries(Object.groupBy(answers.filter((one) => one.thread === thread.id), (one) => under(one, thread.messages) ?? "")).map(([message, its = []]) => [message, rowsOf(its)])),
-      receipt: isTrying || unsent.sent.some((one) => one.thread === thread.id) ? null : receipt,
+      receipt: isTold ? receipt : null,
+      inWords: inWords && <InWords key="words" text={inWords.text} />,
     };
   });
   const commented = useMemo(() => new Set(threads.messages.map(({ block }) => block)), [threads]);

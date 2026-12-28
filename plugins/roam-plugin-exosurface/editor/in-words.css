@@ -1,0 +1,9 @@
+/* Exo's answer in words, in-words.tsx, in the colors of page.css. A long one scrolls in here. */
+@scope (.exo-editor){
+.in-words{flex:none;max-width:min(100%,560px);max-height:30vh;overflow:auto;padding:7px 12px;border:1px solid var(--line);border-radius:8px;background:var(--bg);color:var(--fg);font-size:14px;line-height:1.5;white-space:pre-wrap;overflow-wrap:anywhere;cursor:auto}
+/* The button makes the row of the sentence no higher. */
+.answered{flex:none;display:flex;gap:12px;align-items:center}
+.answered button{flex:none;margin-block:-6px}
+/* About six lines of it: the foot stands over the surface. */
+.foot .in-words{max-height:min(calc(6lh + 16px),20vh)}
+}

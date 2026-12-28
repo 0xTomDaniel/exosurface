@@ -2,6 +2,7 @@
 // receipt lost (`once`), with the only view closed while Exo works (`return`) or with Pi Roam restarted after it (`restart`);
 // or with the right to change the surface taken from the person, then from Exo (`denied`);
 // or an answer outside the surface and its one correction (`final-retry`);
+// or two answers in words alone, also when asked once more, and where the person reads them (`final-words`, in-words.ts);
 // or a time changed and finished, which Exo answers unasked (`finished-change`);
 // or a line changed and finished, with all Exo is told of it and nothing of that on the page (`told-once`, told-once.ts);
 // or a note of Exo's removed by its mark, which Exo hears of with the next finished change (`told-reversed`, told-reversed.ts);
@@ -19,6 +20,7 @@ import { blocks } from "./blocks.ts";
 import { comment } from "./comment.ts";
 import { actIn, type Estimate, exo, notTheOwner, openEstimate, PRESS, pressLater, receipts } from "./estimate.ts";
 import { fill } from "./fill-line.ts";
+import { finalWords } from "./in-words.ts";
 import { follow, inWord } from "./report-follower.ts";
 import { changesIn, openItinerary } from "./itinerary.ts";
 import { limited, runDemo } from "./limits.ts";
@@ -401,9 +403,9 @@ async function together(): Promise<void> {
   console.log("ok: a quantity saved by itself, and a whole note with its caret beside Exo's breakdown on the same open page");
 }
 
-const scenario = { press, once, return: comeBack, restart, denied, "final-retry": finalRetry, "finished-change": finishedChange, "told-once": toldOnce, "told-reversed": toldReversed, sections, together, comment, fill, blocks, follow: followed, "worker-killed": workerKilled, versions: versionsOfRounds, runtime }[process.argv[2] ?? ""];
+const scenario = { press, once, return: comeBack, restart, denied, "final-retry": finalRetry, "final-words": finalWords, "finished-change": finishedChange, "told-once": toldOnce, "told-reversed": toldReversed, sections, together, comment, fill, blocks, follow: followed, "worker-killed": workerKilled, versions: versionsOfRounds, runtime }[process.argv[2] ?? ""];
 if (!scenario) {
-  console.error("usage: demo/surface-turns <press|once|return|restart|denied|final-retry|finished-change|told-once|told-reversed|sections|together|comment|fill|blocks|follow|worker-killed|versions|runtime>");
+  console.error("usage: demo/surface-turns <press|once|return|restart|denied|final-retry|final-words|finished-change|told-once|told-reversed|sections|together|comment|fill|blocks|follow|worker-killed|versions|runtime>");
   process.exitCode = 2;
 } else if (!process.env["CHROMIUM_BIN"]) {
   console.error("surface-turns: no headless Chromium shell in PLAYWRIGHT_BROWSERS_PATH");
