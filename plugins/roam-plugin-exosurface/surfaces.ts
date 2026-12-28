@@ -103,7 +103,7 @@ export interface Surfaces<Rows> {
   /**
    * Brings `version` back for a person, or with `ref` that block of it alone, as their one operation `id`, with its version. The surface as it
    * was just before has a version of its own first. Worked out on the surface as it is, anew when someone changes that meanwhile.
-   * `refs`: the blocks it changed, in reading order; none, and nothing saved, when all was so already. The same id is taken once.
+   * `refs`: the blocks it changed, in reading order; none, and no version, when all was so already. The same id is taken once.
    */
   bringBack(asked: { readonly session: SessionId; readonly id: string; readonly page: string; readonly version: string; readonly ref?: string | undefined }, may: { readonly read: MayNow; readonly edit: MayNow }, ctx: ServerCtx): Promise<(Taken & { refs: string[] }) | SurfaceRefusal>;
   /** The blocks someone removed that are not back, newest first, read as `read` is: one entry for a block with all that went inside it, `held`. No joined line, closed column or what an undo took away. */
@@ -404,7 +404,12 @@ export function serveSurfaces<Rows extends Forgetting>(host: ServerHost, rowsOf:
           if (!now.ok) throw new Unreadable(now.reason);
           const told = backEdits(now, old.blocks, ref);
           if (!told.ok) return { ok: false as const, code: "invalid" as const, say: told.reason, revision: now.revision };
-          if (told.edits.length === 0) return { ok: true as const, revision: now.revision, repeated: false, refs: [] };
+          if (told.edits.length === 0) {
+            // Recorded too: sent again once others wrote, it would bring back what stands no more.
+            const isTaken = await store.changedNothing(session, { id, author, time: new Date().toISOString(), revision: now.revision }, { mayEdit: may.edit, page: pageOf(ctx.principal, session, page) }, ctx);
+            if (isTaken) return { ok: true as const, revision: now.revision, repeated: false, refs: [] };
+            continue;
+          }
           const operation = { id, seen: now.revision, edits: told.edits };
           // What the document refuses here it refuses whatever the words are, so nothing is recorded for it.
           const { outcome } = await store.foresee(session, { ...operation, author, time: "" }, ctx);

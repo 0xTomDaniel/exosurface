@@ -251,6 +251,27 @@ void it("rule: who may only read lists and reads versions and is refused bringin
   await assert.rejects(versionsPage(server, bob, own));
 });
 
+void it("rule: a version brought back where all was so already is one act too: sent again after someone wrote, it leaves their words and answers as it did", async () => {
+  const { session, page } = await surfaceOf(line("a", "One"), line("b", "Two"));
+  const old = named(await page.finish("one"));
+  const bobs = await versionsPage(server, bob, session, "Bob's page");
+  const { versions } = await page.list();
+  const { revision } = await page.read();
+  // By Bob too, who has no version of his own at this revision.
+  const asked = [() => page.bringBack("whole", old), () => page.bringBack("one line", old, "a"), () => bobs.bringBack("Bob's", old)];
+  const first = [];
+  for (const ask of asked) first.push(done(await ask()));
+  assert.deepEqual(first, asked.map(() => ({ ok: true, revision, refs: [] })));
+  assert.deepEqual((await page.list()).versions, versions, "nothing changed, so there is no version more");
+
+  await type(bobs, "a", "Bob was here. ");
+  await changed(bobs, line("bobs", "Bob's line"));
+  const all = await allTold(page, session);
+  for (const [n, ask] of asked.entries()) assert.deepEqual(await ask(), first[n]);
+  assert.equal((await page.operate("undo", { do: "undo", operation: "whole" })).ok, false, "there is nothing of it to undo");
+  assert.deepEqual(await allTold(page, session), all);
+});
+
 void it("rule: brought back while someone types and adds lines, it is worked out on what is there, and every word is on the surface or in a version", async () => {
   const { session, page } = await surfaceOf(line("a", "One"), line("b", "Two"));
   const old = named(await page.finish("one"));

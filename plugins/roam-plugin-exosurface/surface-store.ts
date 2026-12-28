@@ -310,6 +310,11 @@ export interface SurfaceStore<Rows> extends TextStore {
   /** Records a finished change with `alongside`, in one save, its version made of the words as that save finds them. It starts no text and waits for none. Throws `Answered`, `Unreadable` and `Elsewhere`. */
   finish(session: SessionId, done: Done, by: { readonly mayEdit: () => Access; readonly page: PageOf | null; readonly alongside?: AlongsideFinish<Rows> | undefined }, ctx: ServerCtx): Promise<Finished>;
   /**
+   * Records that the act `done` changed nothing on the surface as it was at `revision`: as a finished change is, but with no
+   * version. False, and nothing saved, when that is not the newest any more, or when its author did an act of that id. Throws `Elsewhere`.
+   */
+  changedNothing(session: SessionId, done: Done & { readonly revision: number }, by: { readonly mayEdit: () => Access; readonly page: PageOf | null }, ctx: ServerCtx): Promise<boolean>;
+  /**
    * Ends Exo's `round`: one version of the surface when the round changed it since its last one, else none, `version` null. Throws as `finish` does.
    */
   endRound(session: SessionId, ended: Omit<Done, "id"> & { readonly round: number }, mayEdit: () => Access, ctx: ServerCtx): Promise<Finished>;
@@ -906,6 +911,13 @@ export function serveStore<Rows extends Forgetting>(host: ServerHost, rowsOf: (s
           await alongside?.(tx, callersRows, { version: finished.version, revision: finished.revision }, { surface: () => surfaceIn(tx, session), words, standsAt: (ref) => standsAt(tx, session, ref) });
           return finished;
         }),
+      changedNothing: (session, { id, author, time, revision }, { mayEdit, page }, ctx) =>
+        saving(mayEdit, ctx, async (tx) => {
+          if (headOf(await headIn(tx, session)) !== revision || (await operationIn(tx, session, author, id)) !== null) return false;
+          await onOpenPage(tx, page);
+          putOperation(tx, session, { author, id, time, seen: revision, revision, undoes: null, version: null, round: null, cause: null, changed: [] });
+          return true;
+        }),
       endRound: (session, { round, ...by }, mayEdit, ctx) =>
         saving(mayEdit, ctx, async (tx) => {
           const row = await tx.get(rounds, { session, round });
@@ -986,6 +998,7 @@ export function serveStore<Rows extends Forgetting>(host: ServerHost, rowsOf: (s
     ruling: async (...args) => running().ruling(...args),
     letGo: async (...args) => running().letGo(...args),
     finish: async (...args) => running().finish(...args),
+    changedNothing: async (...args) => running().changedNothing(...args),
     endRound: async (...args) => running().endRound(...args),
     version: async (...args) => running().version(...args),
     versions: async (...args) => running().versions(...args),
