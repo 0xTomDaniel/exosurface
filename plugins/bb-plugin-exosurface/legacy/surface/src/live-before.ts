@@ -51,10 +51,10 @@ export function changedSince(ref: Ref, since: number, block: Block | undefined, 
 }
 
 /**
- * An act of a person's that took back what was done before it: the act of revision `over`, for the blocks `refs`; a removal, whose
+ * An act of a person's that took back what was done before it: the acts of revisions `over`, for the blocks `refs`; a removal, whose
  * block `ref` it put back; or `added`, which Exo had made and nobody else changed, each with the revision Exo last changed it in.
  */
-export type WentBack = {act: OperationRow} & ({how: 'undone'; over: number; refs: Ref[]} | {how: 'put back'; ref: Ref} | {how: 'removed'; added: {ref: Ref; at: number}[]});
+export type WentBack = {act: OperationRow} & ({how: 'undone'; over: number[]; refs: Ref[]} | {how: 'put back'; ref: Ref} | {how: 'removed'; added: {ref: Ref; at: number}[]});
 /** Those among `later` that were not undone since; `later` is every operation after a revision, the oldest first. Whose the act was that they took back is not said here. */
 export function wentBack(later: readonly OperationRow[]): WentBack[] {
   const undone = new Set<number>();
@@ -62,8 +62,8 @@ export function wentBack(later: readonly OperationRow[]): WentBack[] {
   return later.flatMap((act): WentBack[] => {
     const {author, revision, undoes, undid, changed} = act;
     if (author.kind !== 'person' || undone.has(revision)) return [];
-    const over = undid === undefined ? undoes : undid.acts.at(-1) ?? null;
-    if (over !== null) return [{act, how: 'undone', over, refs: undid?.refs ?? changed.map(({ref}) => ref)}];
+    if (undid !== undefined) return [{act, how: 'undone', over: undid.acts, refs: undid.refs}];
+    if (undoes !== null) return [{act, how: 'undone', over: [undoes], refs: changed.map(({ref}) => ref)}];
     // A put back brings a block with all it held, which comes after it.
     const root = changed.find(({place, how}) => place === 'made' && how === 'removed');
     if (root !== undefined) return [{act, how: 'put back', ref: root.ref}];

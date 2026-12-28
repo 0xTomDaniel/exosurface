@@ -217,11 +217,11 @@ export function serveActs(host: ServerHost): Pick<Surfaces<unknown>, "forget"> {
           if (now.revision < at) return { ok: false, again: false, say: "The surface does not have this change. Exo was not asked." };
           if (isLook && changesOf(now.blocks).refs.length === 0) return null;
           const told = changesOf(now.blocks, now.back, by.person);
-          if (told.refs.length === 0 && "ask" in asks) return keep({ page, ...by }, asks, now.revision, ctx);
+          if (told.changes.length === 0 && "ask" in asks) return keep({ page, ...by }, asks, now.revision, ctx);
           // An edit is about the first block it names, or the whole surface when that one is gone.
           const [first = null] = now.blocks.flatMap(({ ref, now }) => (ref === finished[0] && now !== null ? [ref] : []));
           const own = "ask" in asks ? asks : await asks.change();
-          const start = await turnStart(("ask" in own ? undefined : own.start) ?? surfaces, { session, refs: [...asks.refs, ...told.refs] }, () => mayRead.value, ctx);
+          const start = await turnStart(("ask" in own ? undefined : own.start) ?? surfaces, { session, refs: [...new Set([...asks.refs, ...told.refs, ...now.back.flatMap(({ blocks }) => blocks.map(({ ref }) => ref))])] }, () => mayRead.value, ctx);
           if (!start.ok) return start;
           try {
             const beside = async (tx: ServerTx, rows: ReturnType<typeof rowsOf>, version: string | null, asks: () => ReturnType<Asks["ask"]>) => {
@@ -229,15 +229,17 @@ export function serveActs(host: ServerHost): Pick<Surfaces<unknown>, "forget"> {
               if (isOutrun) throw new Outrun();
               await rows.dispatches.keep(tx, act, async () => {
                 const { text, ...asked } = await asks();
-                return { ...asked, ...(isLook && { ref: first }), text: start.told(told.refs.length === 0 ? text : withChanges(text, told.changes, version)) };
+                return { ...asked, ...(isLook && { ref: first }), text: start.told(told.changes.length === 0 ? text : withChanges(text, told.changes, version)) };
               });
+              // What someone changed in a block after it was taken back is not told until it is finished.
+              for (const { at, blocks } of now.back) rows.known.know(tx, session, blocks.map(({ ref }) => ref), at);
               rows.known.know(tx, session, told.refs, now.revision);
               await rows.known.toldBack(tx, session, now.revision);
             };
             // A finish's id is one of its own among all of the person's: no operation of a page's is called so.
             const finish = (alongside?: Parameters<typeof surfaces.finish>[3]) => surfaces.finish({ session, id: `finished before ${act.cause}`, page, ...(reads && { reads }) }, () => mayEdit.value, ctx, alongside);
             let recorded: string | null = null;
-            if (!("ask" in own) && told.refs.length > 0) {
+            if (!("ask" in own) && told.changes.length > 0) {
               const made = await finish();
               if (!made.ok) return refused(made);
               recorded = made.version;

@@ -102,6 +102,7 @@ export interface Surfaces<Rows> {
    * What stood in each of `blocks` at its revision `since` and what stands there now, in that order, read as `read` is.
    * Where someone was typing in a text at `since`, `before` has its words from before they began. `back`: what people took back
    * of Exo's after revision `backAfter` and did not undo since, each act by itself, the oldest first; none without it.
+   * What stood in a block that was is then what that act left.
    */
   changed(asked: { readonly session: SessionId; readonly blocks: readonly Since[]; readonly backAfter?: number }, may: MayNow, ctx: ServerCtx): Promise<{ ok: true; revision: number; blocks: ChangedState[]; back: TakenBack[] } | Unread>;
   /** Records one version of the surface now, or names the one this author has at its revision, with `alongside` in the same save. The same author and id are taken once. It waits for no text. */

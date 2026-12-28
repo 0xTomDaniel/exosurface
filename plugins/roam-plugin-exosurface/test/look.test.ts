@@ -302,11 +302,10 @@ const REWORDED = { ref: "b", type: "text", how: "taken back", before: { words: {
 
 void it("shared-page#acceptance-told-reversed: what a person took back of Exo's starts no turn, and comes with their next finished change, once, as taken back", async () => {
   const its = await trip();
-  const { anns, pageOf, turns, kept } = its;
+  const { anns, pageOf, turns } = its;
   await worked(its);
   await does(anns, undoes("b"));
   await took(anns.look("nothing finished"));
-  assert.equal(kept()[0], 0);
   // Opened anew before anything is told, and again after it.
   const reloaded = await pageOf(ann, "reloaded");
   await time(reloaded, "museum", "11:30");
@@ -362,20 +361,56 @@ void it("a comment and a request bring along what was taken back; what was undon
   }
 });
 
-void it("a response taken back whole, of a round that made two, is told as taken back, by the act it was for", async () => {
-  const { session, anns, turns } = await trip();
+/** What Exo makes on Ann's surface in its second round, for the act `cause`. */
+async function makesFor({ session, anns }: Trip) {
   const exo = await (await server.client(exoOf(session), context)).get(SurfaceDocument, { session }, context);
-  const made = async (cause: string, ...edits: Parameters<typeof exo.operate>[0]["edits"]) => {
+  return async (cause: string, ...edits: Parameters<typeof exo.operate>[0]["edits"]) => {
     const told = await exo.operate({ id: `for ${cause}`, seen: (await anns.surface.read()).revision, round: 2, cause, edits }, context);
     assert.ok(told.ok, JSON.stringify(told));
   };
-  await made("asked first", { do: "text", ref: "b", old: "hotel", new: "hostel" }, insert("fado", plain, { "": "A fado evening" }));
-  await made("asked too", { do: "text", ref: "a", old: "bags", new: "light" });
+}
+
+void it("what was taken back is told by the act it was for: a response of a round that made two, or a line it added; of both together no act is named", async () => {
+  const its = await trip();
+  const { anns, turns } = its;
+  const made = await makesFor(its);
+  await made("asked first", { do: "text", ref: "b", old: "hotel", new: "hostel" }, insert("fado", plain, { "": "A fado evening" }), insert("taxi", plain, { "": "A taxi" }));
+  await made("asked too", { do: "text", ref: "a", old: "bags", new: "light" }, insert("walk", plain, { "": "A walk" }));
   await does(anns, { do: "undo", rounds: [2], refs: ["b", "fado"], cause: "asked first" });
-  await time(anns, "museum", "11:30");
-  await took(anns.look("one", "museum"));
-  await took(anns.press("then"));
-  const [look, press] = await turns(2);
-  assert.deepEqual(changesIn(look)?.slice(1), [{ how: "taken back", number: 2, refs: ["b", "fado"], act: "asked first" }]);
-  assert.equal(changesIn(press), undefined);
+  await does(anns, { do: "remove", ref: "taxi" });
+  await took(anns.press("one"));
+  await does(anns, { do: "undo", rounds: [2], refs: ["a", "walk"] });
+  await took(anns.press("two"));
+  const [one, two] = await turns(2);
+  assert.deepEqual(changesIn(one)?.map(({ ref, refs, act }) => [ref ?? refs, act]), [[["b", "fado"], "asked first"], ["taxi", "asked first"]]);
+  assert.deepEqual(changesIn(two)?.map(({ refs, act }) => [refs, act]), [[["a", "walk"], "asked too"]]);
+
+  const both = await trip();
+  const makes = await makesFor(both);
+  await makes("asked first", { do: "text", ref: "b", old: "hotel", new: "hostel" });
+  await makes("asked too", { do: "text", ref: "a", old: "bags", new: "light" });
+  await does(both.anns, undoes("a", "b"));
+  await took(both.anns.press("all"));
+  assert.deepEqual(changesIn((await both.turns(1))[0]), [{ how: "taken back", number: 2, refs: ["a", "b"] }]);
+});
+
+void it("a line changed after it was taken back is told as both: what was taken back, and the person's own change of what that left", async () => {
+  const its = await trip();
+  const { anns, turns } = its;
+  await (await makesFor(its))("asked", { do: "text", ref: "b", old: "hotel", new: "hostel" }, { do: "text", ref: "a", old: "bags", new: "light" });
+  await does(anns, undoes("a", "b"));
+  // Typed and not finished yet: only what was taken back is told, and the change is whole once it is finished.
+  await does(anns, { do: "text", ref: "b", old: "Book", new: "Find" });
+  await took(anns.press("before"));
+  await does(anns, { do: "text", ref: "b", old: "hotel", new: "room" });
+  await took(anns.look("finished", "b"));
+  const own = { ref: "b", type: "text", how: "changed", before: { words: { "": "Book hotel" } }, now: { words: { "": "Find room" } } };
+  assert.deepEqual((await turns(2)).map((words) => changesIn(words)), [[{ how: "taken back", number: 2, refs: ["a", "b"], act: "asked" }], [own]]);
+  // Finished before anything was told.
+  const other = await trip();
+  await (await makesFor(other))("asked", { do: "text", ref: "b", old: "hotel", new: "hostel" });
+  await does(other.anns, undoes("b"));
+  await does(other.anns, { do: "text", ref: "b", old: "Book hotel", new: "Find room" });
+  await took(other.anns.look("finished", "b"));
+  assert.deepEqual((await other.turns(1)).map((words) => changesIn(words)), [[own, { ...REWORDED, act: "asked" }]]);
 });

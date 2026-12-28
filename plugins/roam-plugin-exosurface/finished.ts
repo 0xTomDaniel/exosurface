@@ -98,35 +98,33 @@ function changeOf(changed: ChangedState): Change | undefined {
 const WHOLE = 20_000;
 
 /** What was taken back in one act, as one change: `before` is what Exo had made. */
-function backOf({ by, cause, blocks }: TakenBack, teller: string): { readonly refs: readonly string[]; readonly changes: readonly Change[] } {
+function backOf({ by, cause, blocks }: TakenBack, teller: string): readonly Change[] {
   const its = blocks.flatMap((block) => changeOf(block) ?? []);
   const refs = its.flatMap(({ ref }) => ref ?? []);
   const [one] = its;
-  if (one === undefined) return { refs, changes: [] };
+  if (one === undefined) return [];
   const whose = { ...(cause !== null && { act: cause }), ...(by.person !== teller && { by: by.name }) };
-  return { refs, changes: [{ ...(its.length === 1 ? one : { number: refs.length, refs }), how: "taken back", ...whose }] };
+  return [{ ...(its.length === 1 ? one : { number: refs.length, refs }), how: "taken back", ...whose }];
 }
 
 /**
  * The changes among `blocks` that Exo does not know, in their order, then those removed: several of them are one; and last
- * what was taken `back` of its own, told by an act of the person `teller`.
+ * what was taken `back` of its own, told by an act of the person `teller`. `refs` are only those of `blocks`.
  */
 export function changesOf(blocks: readonly ChangedState[], back: readonly TakenBack[] = [], teller = ""): { readonly refs: readonly string[]; readonly changes: readonly Change[] } {
-  const reversed = back.map((one) => backOf(one, teller));
-  const its = new Set(reversed.flatMap(({ refs }) => refs));
   const all = blocks.flatMap((block) => {
-    const change = its.has(block.ref) ? undefined : changeOf(block);
+    const change = changeOf(block);
     return change === undefined ? [] : [{ ref: block.ref, change, gone: block.now === null }];
   });
   const gone = all.filter(({ gone }) => gone);
   const together: Change[] = gone.length > 1 ? [{ how: "removed", number: gone.length, refs: gone.map(({ ref }) => ref) }] : gone.map(({ change }) => change);
   let left = WHOLE;
-  const changes = [...all.filter(({ gone }) => !gone).map(({ change }) => change), ...together, ...reversed.flatMap(({ changes }) => changes)].map((change) => {
+  const changes = [...all.filter(({ gone }) => !gone).map(({ change }) => change), ...together, ...back.flatMap((one) => backOf(one, teller))].map((change) => {
     left -= JSON.stringify(change).length;
     if (left >= 0) return change;
     return Object.fromEntries(Object.entries(change).filter(([part]) => part !== "before" && part !== "now")) as unknown as Change;
   });
-  return { refs: [...all.map(({ ref }) => ref), ...its], changes };
+  return { refs: all.map(({ ref }) => ref), changes };
 }
 
 /** What Exo reads of an act with what was finished before it; `version`: the one those changes were recorded in. */
