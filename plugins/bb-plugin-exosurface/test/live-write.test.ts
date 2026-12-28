@@ -171,6 +171,35 @@ void test('rule: a kept block stays where others change around it; one that woul
   }
 });
 
+void test('rule: what is kept as one stays whole: other words in it, a block added to it, taken from it or moved in, out or within refuses the whole; its open line and what stands around it Exo may still write', () => {
+  const card = {type: 'group', value: {as: 'card'} as Value};
+  const kept = () => {
+    const host = surfaceOf(block('mon', 'Monday', heading()), block('museum', 'The museum at ten'), block('lunch', 'Lunch'), block('box', 'Tickets', card), block('tram', 'Tram', undefined, 'box'), block('blank', ''), block('walk', 'Walk'), block('fado', 'Fado'));
+    host.act({do: 'keep', ref: 'museum', keep: 'words', with: ['lunch', 'box', 'blank']});
+    return host;
+  };
+  const all = ['mon', 'museum', 'lunch', 'box', 'tram', 'blank', 'walk', 'fado'], without = (...refs: string[]) => all.filter(ref => !refs.includes(ref));
+  type Change = (blocks: Map<string, WrittenBlock & {parent: string | null}>) => string[];
+  const within = (ref: string, words: string, parent: string | null, order: string[], as = body('plain')): Change => by => { by.set(ref, block(ref, words, as, parent)); return order; };
+  const changes: Record<string, Change> = {
+    'other words': within('lunch', 'Late lunch', null, all), 'other words further in': within('tram', 'Bus', 'box', all), 'another kind': within('lunch', 'Lunch', null, all, body('bullet')),
+    'a new block between two': within('new', 'New', null, ['mon', 'museum', 'new', 'lunch', 'box', 'tram', 'blank', 'walk', 'fado']), 'a new block further in': within('new', 'New', 'box', ['mon', 'museum', 'lunch', 'box', 'tram', 'new', 'blank', 'walk', 'fado']),
+    'one gone': () => without('lunch'), 'one gone further in': () => without('tram'), 'all gone': () => without('museum', 'lunch', 'box', 'tram', 'blank'), 'its section gone': () => [],
+    'one moved out': () => ['mon', 'museum', 'box', 'tram', 'blank', 'walk', 'lunch', 'fado'], 'one moved within': () => ['mon', 'lunch', 'museum', 'box', 'tram', 'blank', 'walk', 'fado'], 'one moved further in': within('lunch', 'Lunch', 'box', ['mon', 'museum', 'box', 'tram', 'lunch', 'blank', 'walk', 'fado']),
+    'another moved between two': () => ['mon', 'museum', 'walk', 'lunch', 'box', 'tram', 'blank', 'fado'], 'another moved further in': within('walk', 'Walk', 'box', ['mon', 'museum', 'lunch', 'box', 'tram', 'walk', 'blank', 'fado']),
+  };
+  for (const [what, change] of Object.entries(changes)) {
+    const host = kept(), before = host.state();
+    // What is taken without it goes with it.
+    const told = rewritten(host, by => { by.set('fado', block('fado', 'Fado at nine')); return change(by); });
+    assert.match(String(told), /in a(?: kept)? group.*only a person may.*Nothing was changed/is, what);
+    assert.deepEqual(host.state(), before, what);
+  }
+  assert.deepEqual(rewritten(kept(), () => all), []);
+  assert.deepEqual(rewritten(kept(), within('blank', 'Tea', null, all)), ['blank:  > Tea']);
+  assert.deepEqual(rewritten(kept(), () => ['mon', 'walk', 'museum', 'lunch', 'box', 'tram', 'blank']), ['move walk to null/museum', 'remove fado']);
+});
+
 void test('rule: what someone did since the read stands while Exo gives it back as it read it; a difference in the same block refuses the whole', () => {
   const later = () => {
     const host = trip(), read = host.read();
