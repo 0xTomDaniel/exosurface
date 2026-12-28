@@ -59,7 +59,10 @@ async function open(name: string) {
       await screen.clickLine(ref);
       await screen.type("Now: ");
       await screen.enter();
-      while (!(await exo.read()).blocks.some((one) => one.ref === ref && one.words[""]?.includes("Now: "))) await sleep(20);
+      for (const end = Date.now() + 20_000; !(await exo.read()).blocks.some((one) => one.ref === ref && one.words[""]?.includes("Now: "));) {
+        assert.ok(Date.now() < end, `the change of ${ref} is not saved`);
+        await sleep(20);
+      }
     },
     /** The finished blocks each turn tells, once there are `count` turns. */
     told: async (count: number) => {
