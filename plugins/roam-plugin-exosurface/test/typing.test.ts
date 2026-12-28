@@ -1,10 +1,10 @@
 // People typing in the lines of a surface in Pi Roam, in real browsers: shared-page#acceptance-two-type on our own page.
 import assert from "node:assert/strict";
 import { it } from "node:test";
-import { openSurface } from "../demo/surface-page.ts";
 import { insert, plain } from "./every-kind.ts";
+import { oneServer, skip } from "./one-server.ts";
 
-const skip = process.env["CHROMIUM_BIN"] ? false : "no headless Chromium here (CHROMIUM_BIN)";
+const openSurface = await oneServer();
 const line = (ref: string, words: string, before: string | null = null) => insert(ref, plain, { "": words }, null, before);
 
 void it("two people type at the start and the end of one line at once; both see both, each keeps the caret", { skip }, async () => {

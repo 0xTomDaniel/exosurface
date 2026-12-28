@@ -3,10 +3,10 @@ import assert from "node:assert/strict";
 import { it } from "node:test";
 import { BACKGROUND_CONTEXT as context, until } from "@earendil-works/pi-roam/v1";
 import { within } from "@earendil-works/pi-roam/v1/testing";
-import { openSurface } from "../demo/surface-page.ts";
 import { insert, plain } from "./every-kind.ts";
+import { oneServer, skip } from "./one-server.ts";
 
-const skip = process.env["CHROMIUM_BIN"] ? false : "no headless Chromium here (CHROMIUM_BIN)";
+const openSurface = await oneServer();
 const line = (ref: string, words: string, before: string | null = null) => insert(ref, plain, { "": words }, null, before);
 const many = Array.from({ length: 120 }, (_, n) => line(`l${String(n)}`, `line ${String(n)}`));
 

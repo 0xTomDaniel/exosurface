@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { registerHooks } from "node:module";
 import { it } from "node:test";
 import type { BlockBody } from "../editor/blocks.ts";
-import { blocksOf, messagesOf, pageOf, type SurfaceBlock } from "../editor/surface-page.ts";
+import { blocksOf, changesOf, idOf, messagesOf, pageOf, type SurfaceBlock } from "../editor/surface-page.ts";
 import { everyKind, insert, plain, table } from "./every-kind.ts";
 
 // The checks under a Roam surface's limits, as plugins/roam-page-code/build.ts bundles them.
@@ -33,15 +33,46 @@ const HOLDERS = [
 ];
 
 void it("one of every kind passes both checks and reads back to the same blocks and words", () => {
-  for (const all of [everyKind("1-a_b"), HOLDERS, table("costs")]) {
-    const words = new Map(all.flatMap(({ block, words: said }) => Object.entries(said).map(([slot, one]) => [`${block.ref} ${slot}`, one])));
-    const blocks: SurfaceBlock[] = all.map(({ block, parent }) => ({ ...block, parent }));
-    const page = pageOf(blocks, (ref, slot) => words.get(`${ref} ${slot}`) ?? "");
-    const messages = messagesOf(page, "surface", EXO_CATALOG);
-    checkPageMessages(messages);
-    validateSnapshot({ revision: 1, messages });
-    const back = blocksOf(JSON.parse(JSON.stringify(page)) as typeof page);
-    assert.deepEqual(back.blocks, blocks);
-    assert.deepEqual(new Map([...back.words].sort()), new Map([...words].sort()));
+  for (const all of [everyKind("1-a_b"), HOLDERS, table("costs")]) readsBack(all);
+});
+
+function readsBack(all: readonly ReturnType<typeof insert>[]): void {
+  const words = new Map(all.flatMap(({ block, words: said }) => Object.entries(said).map(([slot, one]) => [`${block.ref} ${slot}`, one])));
+  const blocks: SurfaceBlock[] = all.map(({ block, parent }) => ({ ...block, parent }));
+  const page = pageOf(blocks, (ref, slot) => words.get(`${ref} ${slot}`) ?? "");
+  const messages = messagesOf(page, "surface", EXO_CATALOG);
+  checkPageMessages(messages);
+  validateSnapshot({ revision: 1, messages });
+  const back = blocksOf(JSON.parse(JSON.stringify(page)) as typeof page);
+  assert.deepEqual(back.blocks, blocks);
+  assert.deepEqual(new Map([...back.words].sort()), new Map([...words].sort()));
+}
+
+void it("reads back as saved: a slider nobody has set, words of spaces alone, and what a button sends, in its order", () => {
+  const slider: BlockBody = { type: "input", text: true, value: { holds: "number", value: null, unit: "nights", slider: { min: 2, max: 9 } } };
+  const check: BlockBody = { type: "input", text: true, value: { holds: "check", value: false } };
+  for (const said of ["", " ", "  ", " a "]) {
+    const all = [
+      insert("stay", slider, { "": said }), insert("10", check, { "": said }), insert("9", check, { "": said }),
+      insert("go", { type: "button", text: true, value: { action: "go", sends: ["stay", "10", "9"], look: "default" } }, { "": said }),
+      insert("mind", { type: "text", text: true, value: { as: "callout", titled: true } }, { "": said, title: said }),
+      insert("more", { type: "group", text: true, value: { as: "toggle", open: false, summarized: true } }, { "": said, summary: said }),
+      insert("fills", items("fills", [["n", "number"]]), { "": said, names: said, "field:n": said }), insert("fill", row({}), { "": said }, "fills"),
+    ];
+    readsBack(all);
   }
+});
+
+void it("A2UI is sent only what changed: a letter in a card is one value, a new line there is its own component and the card's list", () => {
+  const all = [...HOLDERS, insert("last", plain, { "": "After it" })];
+  const pageWith = (said: Readonly<Record<string, string>>, blocks: readonly ReturnType<typeof insert>[]) =>
+    pageOf(blocks.map(({ block, parent }) => ({ ...block, parent })), (ref, slot) => said[`${ref} ${slot}`] ?? blocks.find(({ block }) => block.ref === ref)?.words[slot] ?? "");
+  const was = pageWith({}, all);
+  assert.deepEqual(changesOf(was, pageWith({}, all), "surface"), []);
+  const typed = { "card-1 ": "In the card!" };
+  const letter = pageWith(typed, all);
+  assert.deepEqual(changesOf(was, letter, "surface"), [{ version: "1.0", updateDataModel: { surfaceId: "surface", path: "/card-1/text", value: "In the card!" } }]);
+  const more = pageWith(typed, [...all, insert("card-2", plain, { "": "" }, "card")]);
+  const sent = changesOf(letter, more, "surface") as readonly { readonly updateDataModel?: { readonly path: string }; readonly updateComponents?: { readonly components: readonly { readonly id: string }[] } }[];
+  assert.deepEqual(sent.map(({ updateDataModel, updateComponents }) => updateDataModel?.path ?? updateComponents?.components.map(({ id }) => id).sort()), ["/card-2", [idOf("card", "body"), idOf("card-2")].sort()]);
 });

@@ -22,6 +22,8 @@ export const SurfaceThreads = surfacesPlugin.remote("surface-threads", {
     messages: arr(ThreadMessage),
     /** The resolved threads, and since when. */
     resolved: arr(ThreadTime),
+    /** The lines that are joined to another now, and to which: a comment keeps the line it was written on, and is shown on that one. */
+    joined: arr(obj({ ref: str(), into: str() })),
     /** What the caller alone has read: up to `since` nothing is new to them, nor in a thread up to its time. null: not known yet. */
     mine: nullable(obj({ since: int({ min: 0 }), upTo: arr(ThreadTime) })),
   },

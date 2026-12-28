@@ -18,6 +18,8 @@ export interface Looking {
   follow(exo: { readonly paused: boolean; readonly looking: boolean }): void;
   /** The person changed something. */
   changed(change: Omit<Change, "at">): void;
+  /** The line went to Exo as a request: it needs no look. */
+  asked(ref: Ref): void;
   /** What an act that Exo hears of anyway, such as a press, brings along: no look is asked for it later. */
   takeAlong(): readonly Ref[];
   /** That act did not reach Exo: these go with the next look. */
@@ -78,6 +80,10 @@ export function openLooking({ box, lines, look, waits }: LookingOptions): Lookin
       changes.changed({ ...change, at: Date.now() });
       arm();
     },
+    asked(ref) {
+      changes.asked(ref);
+      arm();
+    },
     takeAlong() {
       const finished = changes.takeAlong(lines, hereIn(box, composing, exo.looking));
       arm();
@@ -101,8 +107,9 @@ function hereIn(box: HTMLElement, composing: boolean, looking: boolean): Here {
   const element = document.activeElement;
   const ref = box.contains(element) ? refOf(element) : undefined;
   const words = element instanceof HTMLTextAreaElement ? element.value : (element?.textContent ?? "");
+  const busy = composing || document.querySelector(".exo-editor :is(.menu,.dragging)") !== null;
   // The list a slash opens names itself on its line while it is open.
-  return { line: ref === undefined ? null : { ref, words }, slash: element?.hasAttribute("aria-controls") === true, busy: composing, looking };
+  return { line: ref === undefined ? null : { ref, words }, slash: element?.hasAttribute("aria-controls") === true, busy, looking };
 }
 
 /** A block as `FinishedChanges` reads it. Of a table, a drawing or a button something is always there to say. */

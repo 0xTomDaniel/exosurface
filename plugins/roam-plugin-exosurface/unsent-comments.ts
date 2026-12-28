@@ -2,7 +2,9 @@
 // answer is not in. A sent one stays here until it is seen among the comments, so its words are never only in a call.
 import { arr, bool, map, obj, opt, type Static, str } from "@earendil-works/pi-roam/v1";
 import { plugin } from "@earendil-works/pi-roam/v1/web";
-import { draftKey, type Message, type PersonId, type Threads } from "./editor/threads.ts";
+import type { Ref } from "./editor/blocks.ts";
+import { type Joined, linesOf } from "./editor/live-threads.ts";
+import { draftKey, type Drafts, type Message, type PersonId, type Threads } from "./editor/threads.ts";
 
 /** The stored form, version 1: fields are only added, each `opt`, or a browser's older record is refused and its words are lost. */
 const Unsent = obj({
@@ -38,6 +40,20 @@ export function written({ words, sent }: Unsent, key: string, now: string): Unse
 export function sending(unsent: Unsent, from: string, comment: SentComment): Unsent {
   const { words, sent } = written(unsent, from, "");
   return { words, sent: [...sent, comment] };
+}
+const newOn = (words: Unsent["words"], ref: Ref): string => words[draftKey({ newOn: ref })] ?? "";
+/** The line on which the new comment that shows on `line` was begun: that line, or one joined to it that has words when it has none. Its words stay under that one, so they go back with it. */
+export function begunOn({ words }: Unsent, line: Ref, joined: readonly Joined[]): Ref {
+  const lineOf = linesOf(joined);
+  return [line, ...joined.map(({ ref }) => ref).filter((ref) => lineOf(ref) === line)].find((ref) => newOn(words, ref).trim() !== "") ?? line;
+}
+/** The words by the line they show on. */
+export function shownWords(unsent: Unsent, joined: readonly Joined[]): Drafts {
+  const shown = new Map(Object.entries(unsent.words));
+  const lineOf = linesOf(joined);
+  for (const { ref } of joined) shown.delete(draftKey({ newOn: ref }));
+  for (const line of new Set(joined.map(({ ref }) => lineOf(ref)))) shown.set(draftKey({ newOn: line }), newOn(unsent.words, begunOn(unsent, line, joined)));
+  return shown;
 }
 /** The comment will not arrive: its words go back in front of what was written there since. A reply to a thread that is not there becomes a new comment. */
 export function takenBack(unsent: Unsent, comment: SentComment, isThere: (thread: string) => boolean): Unsent {

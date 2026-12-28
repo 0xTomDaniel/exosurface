@@ -1,7 +1,7 @@
 // The comments of a surface, and what is pressed on it while an answer is still on its way, on the screens of two people, in real
 // browsers on a real Pi Roam server; only the model is scripted.
 import assert from "node:assert/strict";
-import { after, before, it } from "node:test";
+import { after, it } from "node:test";
 import { setTimeout as sleep } from "node:timers/promises";
 import { BACKGROUND_CONTEXT as context, type SessionId } from "@earendil-works/pi-roam/v1";
 import { person, type TestServer, thingsStore } from "@earendil-works/pi-roam/v1/testing";
@@ -19,12 +19,12 @@ let ann: Awaited<ReturnType<typeof personAt>>;
 let bob: typeof ann;
 let cat: typeof ann;
 if (skip === false) {
-  before(async () => {
-    running = await commentedServer();
-    server = running.server;
-    [ann, bob, cat] = [await personAt(server, "Ann"), await personAt(server, "Bob"), await personAt(server, "Cat")];
-  });
+  // Not in a hook, whose time is the first test's: the start, and the first page, are slow.
+  running = await commentedServer();
   after(() => running.close());
+  server = running.server;
+  [ann, bob, cat] = [await personAt(server, "Ann"), await personAt(server, "Bob"), await personAt(server, "Cat")];
+  await (await open()).close();
 }
 
 /** A surface of three lines, open at Ann's and, asked for, at Bob's. */
@@ -151,8 +151,85 @@ void it("shared-page#acceptance-comments-open: the comments of a line in a colum
     assert.deepEqual(await hers.under(), { after: "a-columns", about: ["a-line"] });
     await hers.type("Which ba");
     assert.ok((await exo.act({ do: "move", ref: "a-line", parent: null, before: "a-heading" })).ok);
-    await hers.wait(`document.querySelector(".sheet").firstElementChild.dataset.id === "a-line"`);
+    await hers.wait(`document.querySelector(".sheet > .b").dataset.id === "a-line"`);
     assert.deepEqual([await hers.under(), await hers.box()], [{ after: "a-line", about: ["a-line"] }, { hint: "New comment", words: "Which ba", focused: true }]);
+  } finally {
+    await close();
+  }
+});
+
+void it("rule: the comments of a line that is joined to another show on that one, unsent words of a reply too, and on their own again after an undo", { skip }, async () => {
+  const { hers, his, cat, exo, close } = await open(true);
+  try {
+    await cat.add("1", "dinner", "Fish or rice?");
+    await hers.click("Comments on Dinner at eight, 1 new");
+    await hers.marked("dinner", "1");
+    await hers.clickBox();
+    await hers.type("Rice, and");
+    assert.ok((await exo.operate("joined", { do: "join", ref: "dinner", into: "lunch" })).ok);
+    await his.marked("lunch", "1 new 1");
+    await hers.marked("lunch", "1");
+    await hers.shows("Cat: Fish or rice?New");
+    assert.deepEqual([await hers.box(), await hers.under()], [{ hint: "Reply", words: "Rice, and", focused: true }, { after: "lunch", about: ["lunch"] }]);
+    await hers.escape();
+    await hers.marked("lunch", "Draft, 1");
+    assert.ok((await exo.act({ do: "undo", operation: "joined" })).ok);
+    await his.marked("dinner", "1 new 1");
+    await hers.marked("dinner", "Draft, 1");
+    assert.deepEqual([await hers.marks("lunch"), await his.marks("lunch")], ["", ""]);
+  } finally {
+    await close();
+  }
+});
+
+void it("rule: a line is joined to another while someone writes a new comment on it: the box goes along with the words and the cursor, an undo brings it back, and what is sent goes to the line it stands on", { skip }, async () => {
+  const { hers, his, exo, close } = await open(true);
+  try {
+    await hers.click("Comment on Dinner at eight");
+    await hers.type("Rice fish?");
+    await hers.browser.evaluate(`document.querySelector(".thread textarea").setSelectionRange(5, 5)`);
+    assert.ok((await exo.operate("once", { do: "join", ref: "dinner", into: "lunch" })).ok);
+    await hers.wait(`document.querySelector(".b.about")?.dataset.id === "lunch" && !document.querySelector('.b[data-id="dinner"]')`);
+    await hers.type("or ");
+    assert.deepEqual([await hers.box(), await hers.under()], [{ hint: "New comment", words: "Rice or fish?", focused: true }, { after: "lunch", about: ["lunch"] }]);
+    assert.ok((await exo.act({ do: "undo", operation: "once" })).ok);
+    await hers.wait(`document.querySelector(".b.about")?.dataset.id === "dinner"`);
+    assert.deepEqual([await hers.box(), await hers.under()], [{ hint: "New comment", words: "Rice or fish?", focused: true }, { after: "dinner", about: ["dinner"] }]);
+    await hers.escape();
+    await hers.marked("dinner", "Draft");
+    assert.equal(await hers.marks("lunch"), "", "on one line only");
+
+    assert.ok((await exo.operate("again", { do: "join", ref: "dinner", into: "lunch" })).ok);
+    await hers.marked("lunch", "Draft");
+    await hers.click("Unsent comment on Lunch at oneDinner at eight");
+    await hers.enter();
+    await his.marked("lunch", "1 new 1");
+    assert.ok((await exo.act({ do: "undo", operation: "again" })).ok);
+    await hers.wait(`document.querySelector('.b[data-id="dinner"]')`);
+    await hers.marked("lunch", "1");
+    assert.equal(await hers.marks("dinner"), "", "it was sent from the line it stood on");
+  } finally {
+    await close();
+  }
+});
+
+void it("rule: a new comment refused because its line was joined meanwhile has its words on the line it went to, and sent again it goes there", { skip }, async () => {
+  const { hers, his, exo, close } = await open(true);
+  try {
+    await hers.click("Comment on Dinner at eight");
+    await hers.type("Rice?");
+    await hers.hold();
+    await hers.enter();
+    await hers.shows("You: Rice?");
+    assert.ok((await exo.act({ do: "join", ref: "dinner", into: "lunch" })).ok);
+    await his.wait(`!document.querySelector('.b[data-id="dinner"]')`);
+    await hers.release();
+    await hers.refusal("This block is no longer on the surface. Your comment was not added.");
+    assert.deepEqual([await hers.box(), await hers.under()], [{ hint: "New comment", words: "Rice?", focused: true }, { after: "lunch", about: ["lunch"] }]);
+    await hers.enter();
+    await his.marked("lunch", "1 new 1");
+    await hers.shows("You: Rice?");
+    assert.equal((await hers.box())?.words, "");
   } finally {
     await close();
   }
@@ -272,6 +349,34 @@ void it("rule: a comment that arrives takes no focus and moves no line under the
   }
 });
 
+void it("rule: a comment behind a press and a new line that hang waits with its words and goes by itself, after them, once; also from the page loaded next", { skip }, async () => {
+  const { hers, his, exo, close } = await open(true);
+  try {
+    assert.ok((await exo.act(insert("book", { type: "button", text: true, value: { action: "book", sends: [], look: "primary" } }, { "": "Book it" }))).ok);
+    for (const [words, goesOn] of [["Soup first", () => hers.release()], ["Then cake", () => hers.reload()]] as const) {
+      await hers.clickLine("lunch");
+      await hers.hold();
+      await hers.pressBlock("book");
+      await hers.clickLine("lunch");
+      await hers.end();
+      await hers.enter();
+      await hers.type(words);
+      await hers.commentHere();
+      await hers.type(`Who makes it: ${words}?`);
+      await hers.enter();
+      await hers.shows(`You: Who makes it: ${words}?`);
+      await new Promise((done) => setTimeout(done, 1500));
+      assert.equal(await his.has(`Comments on ${words}, 1 new`), false);
+      await goesOn();
+      await his.waitFor(`Comments on ${words}, 1 new`);
+      await hers.waitFor(`Comments on ${words}`);
+      assert.equal(await hers.has(`Unsent comment on ${words}`), false);
+    }
+  } finally {
+    await close();
+  }
+});
+
 const button = (ref: string, words: string) => insert(ref, { type: "button", text: true, value: { action: ref, sends: [], look: "primary" } }, { "": words });
 /** Ann on a surface with a line and two buttons. */
 async function pressing() {
@@ -305,6 +410,36 @@ void it("roam-page-turns#acceptance-press: presses made while the answer to one 
     assert.deepEqual(kept(), [["go", ["lunch"]], ["go", []], ["book", []]]);
     await hers.wait(`!document.querySelector(".foot .status")`);
     assert.equal(kept().length, 3);
+  } finally {
+    await close();
+  }
+});
+
+void it("roam-page-turns#acceptance-press: a double click is one press and shows at once that it was taken; the button again later, or another right after it, is one more", { skip }, async () => {
+  const { hers, kept, keptAll, close } = await pressing();
+  const taken = (ref: string, is: boolean) => hers.wait(`(document.querySelector('.b[data-id="${ref}"] [aria-busy=true]') !== null) === ${String(is)}`);
+  const asked = () => kept().map(([ref]) => ref);
+  try {
+    await hers.holdAnswers();
+    await hers.pressBlock("go", [1, 2]);
+    await hers.answered();
+    await taken("go", true);
+    await taken("book", false);
+    await hers.pressBlock("go");
+    // A browser may count on over a button beside the one before.
+    await hers.pressBlock("book", [2, 3]);
+    await taken("book", true);
+    await hers.letAnswers();
+    await keptAll(3);
+    await taken("go", false);
+    await taken("book", false);
+    // The last button has the focus.
+    await hers.holdEnter();
+    await keptAll(4);
+    await taken("book", false);
+    await hers.pressBlock("go");
+    await keptAll(5);
+    assert.deepEqual(asked(), ["go", "go", "book", "book", "go"]);
   } finally {
     await close();
   }

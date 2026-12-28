@@ -15,6 +15,10 @@ export const messages = surfacesPlugin.messages({
     notSent: "This was not sent. Press it again.",
     notTime: "Use a time like 14:00 or 2pm.",
     notNumber: "Use a number, like 50 or 30 pages.",
+    keptStays: "Kept blocks can't be removed. Choose “Stop keeping” first.",
+    clear: "Clear all but kept",
+    cleared: "Cleared everything that isn't kept.",
+    clearedBack: "Put the others back",
     notSavedYet: "Not saved yet.",
     behind: "This page does not show the newest changes yet. It keeps trying.",
     lettersNotKept: "This browser cannot keep what you type. Leave this page open until it is saved.",
@@ -37,6 +41,8 @@ export const messages = surfacesPlugin.messages({
     exoWorks: "Exo is working",
     exoRests: "Exo is at rest",
     exoRestsPaused: "Exo is paused",
+    nameOfSurface: "Name of this surface",
+    notRenamed: (name: string) => `The name “${name}” could not be saved. Write it again.`,
   },
 });
 
