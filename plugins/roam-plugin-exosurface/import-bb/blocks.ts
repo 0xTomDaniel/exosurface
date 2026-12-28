@@ -4,7 +4,7 @@ import { createHash } from "node:crypto";
 import { atPath, boundPath, isRecord, list, offeredContext, type PageComponent, prop } from "../../bb-plugin-exosurface/legacy/surface/src/workspace.ts";
 import { boundHeadingLevel } from "../../bb-plugin-exosurface/src/page-messages.ts";
 import type { BlockBody, FieldId, FieldValue, ItemPart, ItemsBlock, Ref } from "../editor/blocks.ts";
-import type { BbPage } from "./copy.ts";
+import type { BbPage, TornPage } from "./copy.ts";
 import { inlineWords, type Line, linesOf } from "./markdown.ts";
 
 /** One new block, as the document's `operate` takes it. */
@@ -31,6 +31,8 @@ export interface Translated {
   readonly inserts: readonly Insert[];
   readonly parts: number;
   readonly notes: readonly Note[];
+  /** Headings that would stand deeper than a surface has levels, and so stand at its deepest. */
+  readonly deepest: number;
 }
 
 /** The props of each part that have a place on a surface, besides its id and kind. */
@@ -58,7 +60,7 @@ const CARRIED: Readonly<Record<string, readonly string[]>> = {
 
 const HELD = "what a point of a list holds stands below it";
 
-const markOf = (from: string): string => `bb${createHash("sha256").update(from).digest("hex").slice(0, 12)}-`;
+export const markOf = (from: string): string => `bb${createHash("sha256").update(from).digest("hex").slice(0, 12)}-`;
 
 /** A value of the page's data as BB writes it in a text. */
 export const asText = (value: unknown): string =>
@@ -102,10 +104,24 @@ const toned = (of: unknown): Pick<ItemPart["value"], "tone"> => {
   return tone === undefined ? {} : { tone };
 };
 
-export function translated({ from, nodes, data }: BbPage): Translated {
+/** The heading a page's section stands under. */
+const section = (mark: string, name: string): Insert => ({ do: "insert", block: { ref: `${mark}0`, type: "text", text: true, value: { as: "heading", level: 1 } }, words: { "": name }, parent: null, before: null });
+
+/** What stands for a page that did not come: its heading and one line. */
+export function torn({ from, name }: Pick<TornPage, "from" | "name">): Translated {
+  const mark = markOf(from);
+  const line: Insert = { do: "insert", block: { ref: `${mark}1`, type: "text", text: true, value: { as: "plain" } }, words: { "": "This page could not be read, so what it held is not here." }, parent: null, before: null };
+  return { mark, inserts: [section(mark, name), line], parts: 0, notes: [], deepest: 0 };
+}
+
+const oneLine = (words: string): string => words.replace(/\s+/g, " ").trim();
+
+export function translated({ from, name, nodes, data }: BbPage): Translated {
   const mark = markOf(from);
   const byId = new Map(nodes.map((node) => [node.id, node]));
-  const inserts: Insert[] = [];
+  const inserts: Insert[] = [section(mark, name)];
+  let headed = false;
+  let deepest = 0;
   const notes: Note[] = [];
   const seen = new Set<unknown>();
   let made = 0;
@@ -141,7 +157,14 @@ export function translated({ from, nodes, data }: BbPage): Translated {
   };
 
   const line = (words: string, parent: Ref | null, as: "plain" | "caption" = "plain") => put({ type: "text", text: true, value: { as } }, { "": words }, parent);
-  const heading = (words: string, level: 1 | 2 | 3 | 4 | 5, parent: Ref | null) => put({ type: "text", text: true, value: { as: "heading", level } }, { "": words }, parent);
+  /** One level below the section's. The page's first heading gave the section its name: there it is, and not a second time. */
+  const heading = (words: string, level: 1 | 2 | 3 | 4 | 5, parent: Ref | null) => {
+    const isName = !headed && parent === null && oneLine(words) === oneLine(name);
+    headed = true;
+    if (isName) return;
+    if (level === 5) deepest += 1;
+    put({ type: "text", text: true, value: { as: "heading", level: Math.min(5, level + 1) as 2 | 3 | 4 | 5 } }, { "": words }, parent);
+  };
   const drawing = (caption: string, value: ItemsBlock["value"], names: Record<FieldId, string>, name: string, parent: Ref | null) =>
     put({ type: "items", text: true, value }, { "": caption, names: name, ...Object.fromEntries(value.fields.map(({ id }) => [`field:${id}`, names[id] ?? ""])) }, parent);
   const row = (words: string, value: ItemPart["value"], cells: Record<string, string>, parent: Ref) => put({ type: "item", text: true, value }, { "": words, ...cells }, parent);
@@ -361,5 +384,5 @@ export function translated({ from, nodes, data }: BbPage): Translated {
   const root = byId.get("root");
   if (root !== undefined) part("root", null);
   for (const node of nodes) if (!seen.has(node.id)) leave(node, "a part that stands nowhere on the page", JSON.stringify(node));
-  return { mark, inserts, parts: nodes.filter(({ id }) => id !== "root").length, notes };
+  return { mark, inserts, parts: nodes.filter(({ id }) => id !== "root").length, notes, deepest };
 }

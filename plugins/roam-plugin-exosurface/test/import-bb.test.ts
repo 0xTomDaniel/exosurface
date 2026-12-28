@@ -1,4 +1,5 @@
-// Ticket #666: pages kept in BB's Exosurface, imported from a copy, stand as surfaces with the same words and values. Through
+// Ticket #666: the pages of a surface in BB's Exosurface, imported from a copy, stand as sections of one surface with the same words
+// and values. Through
 // the import itself, on Pi Roam's offline test server; what is on a surface is read back from its document.
 import assert from "node:assert/strict";
 import { cpSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, symlinkSync } from "node:fs";
@@ -8,21 +9,22 @@ import { after, before, describe, it } from "node:test";
 import { BACKGROUND_CONTEXT as context } from "@earendil-works/pi-roam/v1";
 import type { TestServer } from "@earendil-works/pi-roam/v1/testing";
 import { pagesIn } from "../import-bb/copy.ts";
-import { importPages, type Outcome } from "../import-bb/import.ts";
+import { importSurfaces, type Outcome } from "../import-bb/import.ts";
+import { report } from "../import-bb/report.ts";
 import { madeUpCopy } from "./bb-copy.ts";
 import { clientOf, personAt, startServer } from "./support.ts";
 
-/** What the page "every" is on a surface, written out by hand from test/all-blocks.ts: kind, words, value; indented by what holds it. */
+/** What the page "every" is on a surface, a section of it, written out by hand from test/all-blocks.ts: kind, words, value; indented by what holds it. */
 const EVERY = `
-text heading 2 | Every block
+text heading 1 | Every block
 text plain | Read this first.
-text heading 1 | Plan review
+text heading 2 | Plan review
 text caption | Small print
-text heading 3 | Section
+text heading 4 | Section
 group columns
   group stack |
     group card | Card
-      text heading 3 | Inner
+      text heading 4 | Inner
       text plain | Deep text
   group stack |
     text callout caution | Watch the edge. | title: Heads up
@@ -31,7 +33,7 @@ group toggle open | More | summary: Two extra blocks
     item good | Done | number 50% of 100%
   text caption | half way
   group divider
-text heading 3 | Steps
+text heading 4 | Steps
 text bullet | First
 text bullet | Second
 text plain | nested
@@ -108,7 +110,8 @@ void describe("Pages from BB", () => {
   let server: TestServer;
   let copy: string;
   before(async () => {
-    copy = madeUpCopy();
+    copy = mkdtempSync(join(tmpdir(), "bb-copy-"));
+    madeUpCopy(copy);
     server = await startServer();
   });
   after(async () => {
@@ -120,18 +123,23 @@ void describe("Pages from BB", () => {
     return one?.kind === "made" ? one : assert.fail(JSON.stringify(one));
   };
 
-  void it("stand as surfaces, each part a block with its words and values, in the page's order; what has no place is named", async () => {
+  void it("stand as sections of their surface in BB's order, each part a block with its words and values; what has no place is named", async () => {
     const ann = await personAt(server, "Ann");
-    const found = pagesIn(copy);
-    assert.deepEqual(found.pages.map(({ from, name }) => [from, name]), [["Home/every", "Every block"], ["Home/older", "Earlier blocks"], ["Home/more", "Odds and ends"], ["trip-1/guest", "Guest"], ["trip-1/raw", "Raw"]]);
-    assert.deepEqual(found.notKept, ["Home/loose"]);
-    assert.deepEqual(found.unread.map(({ from }) => from), ["trip-1/torn"]);
+    const { surfaces, unread } = pagesIn(copy);
+    const title = "What BB calls this thread, in more than the forty-eight letters of a page's name";
+    const named = (titles: [string, string][]) => pagesIn(copy, new Map(titles)).surfaces.map(({ name }) => name);
+    assert.deepEqual([named([["trip-1", title]]), named([["trip-1", " "]])], [["Home", title], ["Home", "Torn"]]);
+    assert.deepEqual([unread, surfaces.map(({ from, name, pages }) => [from, name, pages.map((page) => [page.from.split("/")[1], page.name, "why" in page])])], [[], [
+      ["Home", "Home", [["every", "Every block", false], ["older", "Earlier blocks", false], ["more", "Odds and ends", false], ["loose", "Loose", false]]],
+      ["trip-1", "Torn", [["torn", "Torn", true], ["guest", "Guest", false], ["raw", "Raw", false], ["second", "Second guest, who comes on the late train and stays the night", false]]],
+    ]]);
 
-    const outcomes = await importPages(await server.client(ann, context), found.pages);
+    assert.deepEqual(surfaces.map(({ written: { sessionId, epoch } }) => [sessionId, epoch]), [["made-up", "made-up"], ["made-up", "made-up"]]);
+    const outcomes = await importSurfaces(await server.client(ann, context), surfaces);
     const linesOf = async (from: string) => written((await (await clientOf(server, ann, made(outcomes, from).session)).read()).blocks);
-    assert.equal(spaced(await linesOf("Home/every")), spaced(EVERY));
-    assert.equal(spaced(await linesOf("Home/older")), spaced(EVERY.replace("Every block", "Earlier blocks")), "the earlier form of the same page");
-    assert.equal(spaced(await linesOf("Home/more")), spaced(`
+    // "older" is the earlier form of the same page.
+    assert.equal(spaced(await linesOf("Home")), spaced(`${EVERY}
+${EVERY.replace("Every block", "Earlier blocks")}
 text heading 1 | Odds and ends
 text plain | Seats are 2*3, the file is a_b, and this is bold.
 text plain | Book at the office (https://example.org/book).
@@ -148,41 +156,63 @@ items fills | | names:  | field:number:  | field:goal:
 items bars | Nights | names:  | field:number: 
   item | Fri | number 7.5 h
   item risk | Sat | number 1200 h
-text caption | Fri: slept well`));
-    assert.equal(spaced(await linesOf("trip-1/guest")), "text heading 2 | Grace Hopper\ninput words | Guest name | value: Grace Hopper");
-
-    assert.equal(spaced(await linesOf("trip-1/raw")), spaced(`
+text caption | Fri: slept well
+text heading 1 | Loose
+text plain | Nobody kept this.`));
+    assert.equal(spaced(await linesOf("trip-1")), spaced(`
+text heading 1 | Torn
+text plain | This page could not be read, so what it held is not here.
+text heading 1 | Guest
+text heading 3 | Grace Hopper
+input words | Guest name | value: Grace Hopper
+text heading 1 | Raw
 diagram | | source: flowchart LR;s1["1#46; Say #34;hi#34; #35;1"];s2["Wait"];s1 -->|"if late"| s2
 text bullet | Ann
 text bullet | Ben
 input words | Pin | value: 0042
-button call default Pin | Call`));
+button call default Pin | Call
+text heading 1 | Second guest, who comes on the late train and stays the night
+text heading 5 | Deep down
+input words | Guest name | value: Alan
+button call default Guest name | Call`));
 
-    for (const from of ["Home/every", "Home/older", "trip-1/guest"]) {
-      const { count: { texts, values, inputs } } = made(outcomes, from);
-      const filled = from === "trip-1/guest" ? 1 : 6;
-      assert.deepEqual(inputs, { in: filled, out: filled, same: filled }, from);
-      assert.deepEqual([texts.missing, values.missing.filter((one) => !one.startsWith("tone "))], [[], []], from);
+    // "guest" and "second" have an input of the same id and path: the button sends that of its own page.
+    const { blocks } = await (await clientOf(server, ann, made(outcomes, "trip-1").session)).read();
+    const button = blocks.at(-1);
+    assert.deepEqual((button?.value["sends"] as readonly string[]).map((ref) => blocks.find((block) => block.ref === ref)?.words["value"]), ["Alan"]);
+
+    const page = (id: string) => {
+      const one = outcomes.flatMap((outcome) => (outcome.kind === "made" ? outcome.pages : [])).find(({ from }) => from.endsWith(`/${id}`));
+      return one?.came === true ? one : assert.fail(JSON.stringify(one));
+    };
+    for (const [id, filled] of [["every", 6], ["older", 6], ["guest", 1], ["second", 1]] as const) {
+      const { count: { texts, values, inputs } } = page(id);
+      assert.deepEqual(inputs, { in: filled, out: filled, same: filled }, id);
+      assert.deepEqual([texts.missing, values.missing.filter((one) => !one.startsWith("tone "))], [[], []], id);
     }
-    const left = (from: string) => made(outcomes, from).notes.filter((one) => one.left).map(({ part, what, words }) => `${part}: ${what} ${words}`.trim());
-    assert.deepEqual(left("trip-1/raw"), ["Flow 2: the colours of its steps", 'Button 7: it sends something that is no input from: "Lisbon"']);
-    const { count } = made(outcomes, "Home/more");
-    assert.deepEqual(left("Home/more"), ["Metric 7: its bar, as there is no number to fill it by 0.5"]);
-    assert.deepEqual([count.texts.missing, count.values.missing], [[], ["share 0.5"]]);
+    const left = (id: string) => page(id).notes.filter((one) => one.left).map(({ part, what, words }) => `${part}: ${what} ${words}`.trim());
+    assert.deepEqual(left("raw"), ["Flow 2: the colours of its steps", 'Button 7: it sends something that is no input from: "Lisbon"']);
+    assert.deepEqual(left("more"), ["Metric 7: its bar, as there is no number to fill it by 0.5"]);
+    const { count, deepest } = page("more");
+    assert.deepEqual([count.texts.missing, count.values.missing, count.styled, deepest, page("second").deepest], [[], ["share 0.5"], 4, 0, 1]);
+
+    const { lines } = report({ unread, empty: 0 }, outcomes, { words: false });
+    assert.match(lines.find((line) => line.startsWith("surface 2:")) ?? "", /^surface 2: pages 4 in, 3 out; .* 1 headings at the deepest level;/);
+    assert.ok(lines.includes("  page 1: COULD NOT BE READ, a heading and a line stand for it") && lines.includes("    left out: Flow, the colours of its steps x1"), lines.join("\n"));
+    assert.doesNotMatch(lines.join("\n"), /Every|Odds|Guest|Torn|Second|Lisbon|trip-1/);
   });
 
   void it("come once: a second run makes nothing, keeps what a person did since, and the copy stays as it was", async () => {
     const ben = await personAt(server, "Ben");
     const was = bytesIn(copy);
-    const { pages } = pagesIn(copy);
-    const run = async () => importPages(await server.client(ben, context), pages);
+    const { surfaces } = pagesIn(copy);
+    const run = async () => importSurfaces(await server.client(ben, context), surfaces);
     const first = await run();
-    const { session } = made(first, "trip-1/guest");
+    const { session } = made(first, "trip-1");
     const surface = await clientOf(server, ben, session);
-    const { blocks: [heading, field] } = await surface.read();
-    assert.ok(heading && field);
+    const { blocks } = await surface.read();
     // Everything that came is removed and a line of Ben's own stands there: still the page that came.
-    assert.ok((await surface.act({ do: "remove", ref: heading.ref }, { do: "remove", ref: field.ref }, { do: "insert", block: { ref: "own", type: "text", text: true, value: { as: "plain" } }, words: { "": "Ben's own" }, parent: null, before: null })).ok);
+    assert.ok((await surface.act(...blocks.map(({ ref }) => ({ do: "remove" as const, ref })), { do: "insert", block: { ref: "own", type: "text", text: true, value: { as: "plain" } }, words: { "": "Ben's own" }, parent: null, before: null })).ok);
 
     const second = await run();
     assert.deepEqual(second.map((one) => [one.kind, one.from, "session" in one && one.session]), first.map((one) => ["here already", one.from, "session" in one && one.session]));
@@ -201,8 +231,8 @@ button call default Pin | Call`));
       for (const path of [live, join(live, "state"), folder, join(folder, "link")]) assert.throws(() => pagesIn(path), /a folder BB itself uses/, path);
       mkdirSync(join(folder, "out"));
       symlinkSync(join(live, "state", "workspace"), join(folder, "out", "workspace"));
-      const { pages, unread } = pagesIn(join(folder, "out"));
-      assert.deepEqual([pages, unread.map(({ why }) => why.includes("a folder BB itself uses"))], [[], [true]]);
+      const { surfaces, unread } = pagesIn(join(folder, "out"));
+      assert.deepEqual([surfaces, unread.map(({ why }) => why.includes("a folder BB itself uses"))], [[], [true]]);
     } finally {
       if (before === undefined) delete process.env["BB_DATA_DIR"];
       else process.env["BB_DATA_DIR"] = before;

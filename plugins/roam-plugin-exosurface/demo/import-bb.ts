@@ -11,13 +11,14 @@ import { Browser, owner, targetPath, thingsStore, within } from "@earendil-works
 import { SurfaceView } from "../contract.ts";
 import { MyHome } from "../home/contract.ts";
 import { type BbPage, pagesIn } from "../import-bb/copy.ts";
-import { importPages } from "../import-bb/import.ts";
+import { importSurfaces } from "../import-bb/import.ts";
 import { report } from "../import-bb/report.ts";
 import { madeUpCopy } from "../test/bb-copy.ts";
 import { pageOf } from "../test/lean-server.ts";
 import { clientOf } from "../test/support.ts";
 import { requireChromium } from "./chromium.ts";
 import { closing, limited, runDemo } from "./limits.ts";
+import { wholePicture } from "./picture.ts";
 import { PLUGIN_FOLDER } from "./plugin-folder.ts";
 import { handsOn, WIDE } from "./surface-page.ts";
 
@@ -33,15 +34,10 @@ const digest = (folder: string) => {
   return hash.digest("hex");
 };
 
-/** The whole of what `element` shows, in one picture. */
 async function pictured(browser: Browser, element: string, name: string): Promise<void> {
-  const height = await browser.evaluate<number>(`Math.ceil(${element}.scrollHeight)`);
-  await browser.size({ ...WIDE, height: Math.min(6000, height + 160) });
-  await browser.evaluate("new Promise((drawn) => requestAnimationFrame(() => requestAnimationFrame(drawn)))");
   const path = join(PICTURES, `${name}.png`);
-  await browser.screenshot(path);
+  await wholePicture(browser, element, path, WIDE);
   console.log(`  picture: ${path}`);
-  await browser.size(WIDE);
 }
 
 /** Pictures of the pages as BB draws them. */
@@ -78,21 +74,23 @@ async function asInBb(pages: readonly BbPage[], folder: string): Promise<void> {
 
 async function demo(): Promise<void> {
   requireChromium();
-  const [copy, own] = [madeUpCopy(), mkdtempSync(join(tmpdir(), "import-bb-"))];
+  const [copy, own] = [mkdtempSync(join(tmpdir(), "bb-copy-")), mkdtempSync(join(tmpdir(), "import-bb-"))];
   closing("the made-up copy", () => { for (const one of [copy, own]) rmSync(one, { recursive: true, force: true }); return Promise.resolve(); });
+  madeUpCopy(copy);
   const was = digest(copy);
   const found = pagesIn(copy);
-  console.log(`a made-up copy with ${String(found.pages.length)} kept pages that can be read; as BB draws them:`);
-  await asInBb(found.pages, own);
+  const pages = found.surfaces.flatMap((one) => one.pages.flatMap((page) => ("why" in page ? [] : [page])));
+  console.log(`a made-up copy with ${String(found.surfaces.length)} surfaces and ${String(pages.length)} pages that can be read; as BB draws them:`);
+  await asInBb(pages, own);
 
   const page = await limited("Pi Roam", () => pageOf({ plugins: [PLUGIN_FOLDER], as: owner, viewport: WIDE }));
   closing("Pi Roam", () => page.close(context));
   const { server, browser, as } = page;
-  const run = async () => limited("the import", async () => importPages(await server.client(as, context), found.pages));
+  const run = async () => limited("the import", async () => importSurfaces(await server.client(as, context), found.surfaces));
   const first = await run();
   const said = report(found, first, { words: true });
   console.log(["\nimported:", ...said.lines].join("\n"));
-  assert.ok(said.allCame);
+  assert.deepEqual(first.flatMap((one) => (one.kind === "made" ? one.pages.flatMap((page) => (page.came ? [] : [page.from])) : [one.kind])), ["trip-1/torn"]);
 
   const mine = await (await server.client(as, context)).get(MyHome, {}, context);
   const place = await until(mine.place, (known) => known !== null, within("the person's place", context));
@@ -112,7 +110,7 @@ async function demo(): Promise<void> {
     assert.ok(last);
     await hands.wait(`document.querySelector('[data-id="${last.ref}"]')`);
     if (blocks.some(({ type }) => type === "diagram")) await hands.wait(`document.querySelectorAll(".sheet svg[id^=mermaid], .sheet svg[aria-roledescription]").length > 0`);
-    await pictured(browser, `(document.querySelector(".sheet").parentElement)`, `page-${String(at + 1)}-in-pi-roam`);
+    await pictured(browser, `(document.querySelector(".sheet").parentElement)`, `surface-${String(at + 1)}-in-pi-roam`);
 
     // What a person can see: letters that take room on the page and are in no part that is hidden.
     const read = `((read) => read(document.querySelector(".sheet")))(function read(node) {
@@ -129,8 +127,8 @@ async function demo(): Promise<void> {
       return isBehind || isShut(block.parent);
     };
     const unseen = blocks.flatMap(({ words, parent }) => Object.entries(words).flatMap(([slot, said]) => (slot === "source" || onPage.includes(said.replace(/\s+/g, " ").trim()) ? [] : [{ said, shut: isShut(parent) }])));
-    assert.deepEqual(unseen.filter(({ shut }) => !shut), [], `page ${String(at + 1)}: saved, and nobody can see it`);
-    console.log(`  page ${String(at + 1)}: all saved words can be seen, ${String(unseen.length)} of them in a tab that is not open`);
+    assert.deepEqual(unseen.filter(({ shut }) => !shut), [], `surface ${String(at + 1)}: saved, and nobody can see it`);
+    console.log(`  surface ${String(at + 1)}: all saved words can be seen, ${String(unseen.length)} of them in a tab that is not open`);
 
     for (const { ref, type, value, words } of blocks) {
       const kind = type === "item" ? `a row's name` : [type, ...["as", "show", "holds"].flatMap((key) => (typeof value[key] === "string" ? [value[key]] : []))].join(" ");
@@ -139,7 +137,7 @@ async function demo(): Promise<void> {
         for (const end = Date.now() + 10_000; ; await new Promise((done) => setTimeout(done, 20))) {
           const block = await now();
           if (block !== undefined && holds(block)) return;
-          assert.ok(Date.now() < end, `${what} of page ${String(at + 1)} is not saved: ${JSON.stringify(block)}`);
+          assert.ok(Date.now() < end, `${what} of surface ${String(at + 1)} is not saved: ${JSON.stringify(block)}`);
         }
       };
       const takes = await browser.evaluate<boolean>(`(() => { const line = ${hands.part(ref, ".txt")}; return line?.contentEditable === "plaintext-only" && line.checkVisibility(); })()`);

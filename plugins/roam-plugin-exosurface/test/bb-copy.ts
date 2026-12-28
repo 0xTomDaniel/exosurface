@@ -1,10 +1,9 @@
-// A made-up copy of Exosurface's state folder in BB, written by BB's own code in a temporary folder: for the import's test and
+// A made-up copy of Exosurface's state folder in BB, written by BB's own code in a folder its caller made and removes: for the import's test and
 // demo. Home has a page of every part Exo writes ("every") and the same page in the earlier form it was once stored in
 // ("older"), both from the BB plugin's own test; what these do not have is on "more"; "loose" is a page nobody kept. The
 // surface "trip-1" has "guest", an earlier page whose heading follows a field, "raw", and "torn", which no longer holds together.
-import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
-import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { z } from "zod";
 import { page, STORED_V091 } from "../../bb-plugin-exosurface/test/all-blocks.ts";
@@ -51,14 +50,27 @@ const RAW = [
   ] } },
   { version: "1.0", updateDataModel: { surfaceId: "raw", path: "/", value: { pin: "0042" } } },
 ];
+/** The page "second", which nobody kept: the ids and the path of "guest" again, a heading as deep as they go, and a name over 48 letters. */
+const LONG = "Second guest, who comes on the late train and stays the night";
+const SECOND = [
+  { version: "1.0", createSurface: { surfaceId: "second", catalogId: "urn:exosurface:catalog:exo-visual:v1" } },
+  { version: "1.0", updateComponents: { surfaceId: "second", components: [
+    { id: "root", component: "Column", children: ["name", "deep", "who", "call"] },
+    { id: "name", component: "Text", text: `# ${LONG}` },
+    { id: "deep", component: "Text", text: "##### Deep down" },
+    { id: "who", component: "TextField", label: "Guest name", value: { "@path": "/who" } },
+    { id: "call", component: "Button", child: "face", action: { event: { name: "call", context: { who: { "@path": "/who" } } } } },
+    { id: "face", component: "Text", text: "Call" },
+  ] } },
+  { version: "1.0", updateDataModel: { surfaceId: "second", path: "/", value: { who: "Alan" } } },
+];
 const TORN = [
   { version: "1.0", createSurface: { surfaceId: "torn", catalogId: "urn:exosurface:catalog:exo-visual:v1" } },
   { version: "1.0", updateComponents: { surfaceId: "torn", components: [{ id: "root", component: "Column", children: ["root"] }] } },
   { version: "1.0", updateDataModel: { surfaceId: "torn", path: "/", value: {} } },
 ];
 
-export function madeUpCopy(): string {
-  const folder = mkdtempSync(join(tmpdir(), "bb-copy-"));
+export function madeUpCopy(folder: string): void {
   const write = (home: string, messages: readonly unknown[], kept: readonly string[]) => {
     sharedPages(home).write(
       { epoch: "made-up", snapshot: validateSnapshot({ revision: 3, messages, kept }), earlier: [], updates: [] },
@@ -68,10 +80,9 @@ export function madeUpCopy(): string {
   write(folder, [...snapshotToA2ui(page("every", "Every block")), ...STORED_V091, ...snapshotToA2ui(`${MORE}\n- region "Loose" [ref=loose]:\n  - text: Nobody kept this.`)], ["every", "older", "more"]);
   const trip = join(folder, "threads", "trip-1");
   mkdirSync(trip, { recursive: true });
-  write(trip, [...GUEST, ...RAW], ["guest", "raw"]);
+  write(trip, [...GUEST, ...SECOND, ...RAW], ["guest", "raw"]);
   // BB's code writes no page that is torn.
   const file = join(trip, "workspace", "latest.json");
   const saved = z.object({ workspace: z.object({ messages: z.array(z.unknown()) }).passthrough() }).passthrough().parse(JSON.parse(readFileSync(file, "utf8")));
   writeFileSync(file, JSON.stringify({ ...saved, workspace: { ...saved.workspace, messages: [...saved.workspace.messages, ...TORN], kept: ["torn", "guest", "raw"] } }));
-  return folder;
 }

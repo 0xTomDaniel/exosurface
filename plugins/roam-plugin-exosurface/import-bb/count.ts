@@ -3,11 +3,12 @@
 import { boundPath, list, offeredContext, type PageComponent, atPath, prop } from "../../bb-plugin-exosurface/legacy/surface/src/workspace.ts";
 import { asText } from "./blocks.ts";
 import type { BbPage } from "./copy.ts";
-import { inlineWords, type Line, linesOf } from "./markdown.ts";
+import { inlineWords, type Line, linesOf, styledIn } from "./markdown.ts";
 
 /** A block as the document reads it back. */
 export interface Saved {
   readonly ref: string;
+  readonly parent: string | null;
   readonly type: string;
   readonly value: Readonly<Record<string, unknown>>;
   readonly words: Readonly<Record<string, string>>;
@@ -23,20 +24,25 @@ const trimmed = (words: string) => words.replace(/\s+/g, " ").trim();
 const wordsIn = (lines: readonly Line[]): string[] => lines.flatMap((one) => (one.as === "divider" ? [] : one.as === "table" ? one.rows.flat() : one.as === "bullet" ? [one.words, ...wordsIn(one.under)] : [one.words]));
 
 /** What the parts of a page say and hold. A value is its kind and itself: "state done". */
-function heldBy({ nodes, data }: Pick<BbPage, "nodes" | "data">): { readonly texts: string[]; readonly values: string[] } {
+function heldBy({ nodes, data }: Pick<BbPage, "nodes" | "data">): { readonly texts: string[]; readonly values: string[]; readonly styled: number } {
+  let styled = 0;
   const texts: string[] = [];
   const values: string[] = [];
   const read = (value: unknown) => {
     const path = boundPath(value);
     return path === undefined ? value : atPath(data, path);
   };
-  const inline = (value: unknown) => { texts.push(inlineWords(asText(read(value)))); };
+  const inline = (value: unknown) => {
+    texts.push(inlineWords(asText(read(value))));
+    styled += styledIn(asText(read(value)));
+  };
   const typed = (value: unknown) => { texts.push(asText(read(value))); };
   const value = (kind: string, held: unknown) => { if (held !== undefined) values.push(`${kind} ${asText(held)}`); };
   const one = (node: PageComponent) => {
     switch (node.component) {
       case "Text": case "Callout":
         texts.push(...wordsIn(linesOf(asText(read(node.text)))));
+        styled += styledIn(asText(read(node.text)));
         break;
       case "Tabs":
         for (const tab of list(node.tabs)) typed(prop(tab, "title"));
@@ -87,7 +93,7 @@ function heldBy({ nodes, data }: Pick<BbPage, "nodes" | "data">): { readonly tex
     value("column", node.highlightColumn);
   };
   for (const node of nodes) one(node);
-  return { texts: texts.map(trimmed).filter((words) => words !== ""), values };
+  return { texts: texts.map(trimmed).filter((words) => words !== ""), values, styled };
 }
 
 const unescaped = (source: string) => source.replace(/#(\d+);/g, (_, code: string) => String.fromCharCode(Number(code)));
@@ -173,6 +179,10 @@ export interface Compared {
   /** How many inputs were there and are here, and how many in a row have their name and what was filled in. */
   readonly inputs: { readonly in: number; readonly out: number; readonly same: number };
   readonly blocks: number;
+  /** Places that are bold or italic in BB, and plain on the surface. */
+  readonly styled: number;
+  /** Every text of the page, as it was looked for. */
+  readonly looked: readonly string[];
 }
 export function compared(page: BbPage, blocks: readonly Saved[]): Compared {
   const [was, now] = [heldBy(page), heldOn(blocks)];
@@ -182,5 +192,7 @@ export function compared(page: BbPage, blocks: readonly Saved[]): Compared {
     values: counted(was.values, now.values),
     inputs: { in: before.length, out: after.length, same: before.filter((one, at) => one === after[at]).length },
     blocks: blocks.length,
+    styled: was.styled,
+    looked: was.texts,
   };
 }

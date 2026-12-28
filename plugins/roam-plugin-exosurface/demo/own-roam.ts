@@ -16,8 +16,8 @@ type Files = Readonly<Record<string, Readonly<Record<string, unknown>>>>;
 
 const command = join(dirname(createRequire(import.meta.url).resolve("@earendil-works/pi-roam/tsconfig.plugin.json")), "..", "dist", "pi-roam.js");
 
-/** A machine whose only home is `home`, made here, with the plugin named in its `pi.json` beside what `files` say. */
-export async function machineAt(home: string, files: Files = {}) {
+/** A machine whose only home is `home`, made here, with the plugin named in its `pi.json` beside what `files` say; `port`: a free one unless given. */
+export async function machineAt(home: string, files: Files = {}, port = "0") {
   const env = {
     PATH: process.env["PATH"], TMPDIR: process.env["TMPDIR"], HOME: home,
     XDG_CONFIG_HOME: join(home, "config"), XDG_DATA_HOME: join(home, "data"), XDG_STATE_HOME: join(home, "state"), XDG_CACHE_HOME: join(home, "cache"),
@@ -53,7 +53,7 @@ export async function machineAt(home: string, files: Files = {}) {
      * Signs the owner in with the link it prints, and gives what a signed-in page has: who it is, and connections of theirs alone.
      */
     start: async (...how: readonly string[]): Promise<Pick<Server, "client"> & { readonly owner: PiRoamPrincipal }> => {
-      const printed = await roam(...(how.length === 0 ? ["start"] : how), "--port", "0");
+      const printed = await roam(...(how.length === 0 ? ["start"] : how), "--port", port);
       const link = /http:\/\/127\.0\.0\.1:\d+\/_pi-roam\/sign-in\/owner\/#\S+/.exec(printed)?.[0];
       if (link === undefined) throw new Error(`no owner link in: ${printed}`);
       const { origin, pathname, hash } = new URL(link);
@@ -78,6 +78,8 @@ export async function machineAt(home: string, files: Files = {}) {
       };
       return { owner, client };
     },
+    /** Another link for its owner, for a browser: the one that `start` used is spent. */
+    link: async () => /http:\/\/127\.0\.0\.1:\d+\/_pi-roam\/sign-in\/owner\/#\S+/.exec(await roam("start"))?.[0],
     /** Closes its pages and stops its Pi Roam and the supervisor, by their own command. */
     stop: async () => {
       for (const close of open) close();

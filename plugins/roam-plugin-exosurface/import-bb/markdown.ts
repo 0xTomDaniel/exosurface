@@ -97,3 +97,9 @@ export function linesOf(text: string): readonly Line[] {
   };
   return until();
 }
+
+/** How many places of a text are bold or italic in BB. */
+export function styledIn(text: string): number {
+  const count = (tokens: readonly Token[]): number => tokens.reduce((sum, { type, children }) => sum + (type === "strong_open" || type === "em_open" ? 1 : 0) + count(children ?? []), 0);
+  return count(grammar.parse(text, {}));
+}

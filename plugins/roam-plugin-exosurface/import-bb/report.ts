@@ -1,33 +1,49 @@
-// What an import says. Pages go by their number in the copy: no name and no word of a page is in it, so that it can be shown
-// for a person's own pages, unless `words` asks for them.
-import type { Outcome } from "./import.ts";
+// What an import says. Surfaces and pages go by their number in the copy: no name and no word of a page is in it, so that it can be
+// shown for a person's own pages, unless `words` asks for them.
+import { NAME_MAX } from "@earendil-works/pi-roam/v1";
 import type { Found } from "./copy.ts";
+import type { Outcome, PageOutcome } from "./import.ts";
 
 const some = (count: number, one: string) => `${String(count)} ${one}${count === 1 ? "" : "s"}`;
+type Came = Extract<PageOutcome, { readonly came: true }>;
 
-/** The lines of the report, and whether every page that could be read came or was here. */
-export function report({ unread, notKept }: Pick<Found, "unread" | "notKept">, outcomes: readonly Outcome[], { words }: { readonly words: boolean }): { readonly lines: readonly string[]; readonly allCame: boolean } {
+/** The same said once, and how many times. */
+function times(all: readonly string[]): string[] {
+  const counts = new Map<string, number>();
+  for (const one of all) counts.set(one, (counts.get(one) ?? 0) + 1);
+  return [...counts].map(([one, count]) => `${one} x${String(count)}`);
+}
+
+/** The lines of the report, and whether every surface came or was here, with all of its pages. */
+export function report({ unread, empty }: Pick<Found, "unread" | "empty">, outcomes: readonly Outcome[], { words }: { readonly words: boolean }): { readonly lines: readonly string[]; readonly allCame: boolean } {
   const own = (said: string) => (words && said !== "" ? `: ${said}` : "");
+  const pageLines = (page: PageOutcome, at: number): string[] => {
+    const name = `  page ${String(at + 1)}${words ? ` "${page.name}"` : ""}`;
+    if (!page.came) return [`${name}: COULD NOT BE READ, a heading and a line stand for it${own(page.cause)}`];
+    const { notes, count: { texts, values } } = page;
+    const said = times(notes.map(({ part, what, left, words: held }) => `${left ? "left out" : "changed"}: ${part.replace(/ \d+$/, "")}, ${what}${own(held)}`));
+    const missing = times([...texts.missing.map((one) => `not found on the surface: a text${own(one)}`), ...values.missing.map((one) => `not found on the surface: a value, ${words ? one : one.split(" ")[0] ?? ""}`)]);
+    return said.length + missing.length === 0 ? [] : [name, ...[...said, ...missing].map((one) => `    ${one}`)];
+  };
   const lines = outcomes.flatMap((one, at) => {
-    const page = `page ${String(at + 1)}${words ? ` (${one.from}, "${one.name}")` : ""}`;
-    if (one.kind === "here already") return [`${page}: here already, left as it is`];
-    if (one.kind === "failed") return [`${page}: NOT MADE${own(one.why)}`];
-    const { parts, notes, count: { texts, values, inputs, blocks } } = one;
-    const noted = new Set(notes.map(({ part }) => part));
-    const left = new Set(notes.filter((note) => note.left).map(({ part }) => part));
+    const surface = `surface ${String(at + 1)}${words ? ` (${one.from}, "${one.name}")` : ""}`;
+    if (one.kind === "here already") return [`${surface}: here already, left as it is`];
+    if (one.kind === "failed") return [`${surface}: NOT MADE${own(one.why)}`];
+    const came = one.pages.filter((page): page is Came => page.came);
+    const sum = (of: (page: Came) => number) => String(came.reduce((all, page) => all + of(page), 0));
     return [
-      `${page}: made. ${some(parts, "part")} in, ${String(parts - noted.size)} carried whole, ${String(noted.size - left.size)} changed, ${String(left.size)} with something left out; ${some(blocks, "block")}`,
-      `  texts: ${String(texts.in)} in, ${String(texts.found)} on the surface; values: ${String(values.in)} in, ${String(values.found)} on the surface; inputs: ${String(inputs.in)} in, ${String(inputs.out)} on the surface, ${String(inputs.same)} with their name and what was filled in`,
-      ...notes.map((note) => `  ${note.left ? "left out" : "changed"}: ${note.part}: ${note.what}${own(note.words)}`),
-      ...[...texts.missing, ...values.missing].map((what) => `  not found on the surface: a ${texts.missing.includes(what) ? "text" : "value"}${own(what)}`),
+      `${surface}: pages ${String(one.pages.length)} in, ${String(came.length)} out; texts ${sum(({ count }) => count.texts.in)} in, ${sum(({ count }) => count.texts.found)} out; values ${sum(({ count }) => count.values.in)} in, ${sum(({ count }) => count.values.found)} out; inputs ${sum(({ count }) => count.inputs.in)} in, ${sum(({ count }) => count.inputs.out)} out, ${sum(({ count }) => count.inputs.same)} with their name and what was filled in; ${sum(({ count }) => count.blocks)} blocks; ${sum(({ deepest }) => deepest)} headings at the deepest level; ${sum(({ count }) => count.styled)} bold or italic places now plain${one.name.length > NAME_MAX ? `; its name cut at ${String(NAME_MAX)} letters` : ""}`,
+      ...one.pages.flatMap(pageLines),
     ];
   });
+  const made = outcomes.flatMap((one) => (one.kind === "made" ? [one] : []));
+  const pages = made.flatMap((one) => one.pages);
   return {
     lines: [
       ...lines,
-      ...unread.map(({ from, why }, at) => `unreadable page ${String(at + 1)}${words ? ` (${from}): ${why}` : ": BB's own rules refuse it"}`),
-      `${some(outcomes.length, "kept page")}: ${String(outcomes.filter(({ kind }) => kind === "made").length)} made, ${String(outcomes.filter(({ kind }) => kind === "here already").length)} here already, ${String(outcomes.filter(({ kind }) => kind === "failed").length)} not made; ${String(unread.length)} unreadable; ${some(notKept.length, "page")} not kept in BB and so left there`,
+      ...unread.map(({ from, why }, at) => `unreadable surface ${String(at + 1)}${words ? ` (${from}): ${why}` : ""}`),
+      `${some(outcomes.length + unread.length + empty, "surface")}: ${String(made.length)} made, ${String(outcomes.filter(({ kind }) => kind === "here already").length)} here already, ${String(outcomes.filter(({ kind }) => kind === "failed").length)} not made, ${String(unread.length)} unreadable, ${String(empty)} without a page; ${some(pages.length, "page")} on those made, ${String(pages.filter(({ came }) => !came).length)} of them unreadable`,
     ],
-    allCame: outcomes.every(({ kind }) => kind !== "failed"),
+    allCame: unread.length === 0 && outcomes.every((one) => one.kind === "here already" || one.kind === "made" && one.pages.every(({ came }) => came)),
   };
 }

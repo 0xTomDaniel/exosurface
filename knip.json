@@ -116,6 +116,7 @@
         "demo/compaction.ts",
         "demo/insert.ts",
         "demo/import-bb.ts",
+        "demo/import-bb-trial.ts",
         "demo/bb-page.tsx",
         "demo/keep.ts",
         "demo/moves.ts",
