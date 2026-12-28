@@ -39,7 +39,7 @@
     "acceptance-switch": {
       "status": "built",
       "pr": 601,
-      "record": "20261228T061031Z-02c664a2",
+      "record": "20261228T061424Z-1d3613d3",
       "commit": "29be68d85d7bb4892992e2d341a00fe4f1af9bea",
       "tests": [
         "plugins/roam-plugin-exosurface/test/surface-in-app.test.ts",
