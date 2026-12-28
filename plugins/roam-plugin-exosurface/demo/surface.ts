@@ -229,7 +229,7 @@ async function exo(): Promise<void> {
       await shows("Ann", browser, line, circle);
       if (bob) await shows("Bob", bob, line, circle);
     };
-    await both("Exo can edit this surface.", "Exo is at rest");
+    await both("Exo can edit this surface. Purple edge: last changes.", "Exo is at rest");
     const answer = trip.model.hold();
     /** Changes the museum's time and places the cursor in the line below. */
     const change = async (time: string) => {
@@ -245,6 +245,14 @@ async function exo(): Promise<void> {
     answer();
     console.log(`Exo's answer on the open page: ${(await trip.noted()).find((line) => line.startsWith("Travel note")) ?? ""}`);
     await both("Exo looked and changed the surface.", "Exo is at rest");
+    const marked = `JSON.stringify([...document.querySelectorAll(".sheet .b.add, .sheet .exo-did, .sheet .went, .sheet .batch")].map((one) => one.textContent))`;
+    const marksBefore = await browser.evaluate(marked);
+    const looks = trip.turns().length;
+    await trip.retype("Tram to Belem", "12:15");
+    await browser.evaluate(`person.field("Museum").focus()`);
+    await both("Exo looked and had nothing to add.", "Exo is at rest");
+    assert.deepEqual([trip.turns().length, await browser.evaluate(marked)], [looks + 1, marksBefore]);
+    console.log("ok shared-page#acceptance-look-nothing: Ann changes the tram's time; Exo looks once and has nothing to add, both pages say so, and no block has a new mark");
     const press = (on: Browser, words: string) => on.evaluate(`[...document.querySelectorAll(".exo-bar button")].find((one) => one.textContent === "${words}").click()`);
     await press(bob, "Pause Exo");
     console.log("Bob pauses Exo");
@@ -259,7 +267,7 @@ async function exo(): Promise<void> {
     assert.equal(trip.turns().length, turns, "no look while Exo is paused");
     await press(browser, "Resume Exo");
     console.log("Ann changes the time again, and resumes Exo");
-    await both("Exo looked and changed the surface.", "Exo is at rest");
+    await both("Exo looked and had nothing to add.", "Exo is at rest");
     await sleep(3500);
     assert.equal(trip.turns().length, turns, "nothing of the pause is sent later");
     const line = await openSurface([insert("pack", plain, { "": "Pack" })], WIDE);

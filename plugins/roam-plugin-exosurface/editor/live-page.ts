@@ -22,7 +22,7 @@ import { type Marker, markerBehind, markerIn, markerTyped, openPriorityTags, typ
 import { shown as valueSaid, type SurfaceBlock } from "./surface-page.ts";
 import { editOf, fieldAt, lineAt, type SharedText, typeIn, type Typing, writeField } from "./typed.ts";
 import { keyInRow } from "./rows.tsx";
-import { cellEdits, followControls, followField, type NotRead, suggestedEdits, type ValueEdit, valueEdits } from "./values.ts";
+import { cellEdits, followControls, followField, type NotDone, type NotRead, suggestedEdits, type ValueEdit, valueEdits } from "./values.ts";
 import { openSlashList } from "./slash-list.ts";
 import { type Did, type NamedText, type Sent, Undoing } from "./undoing.ts";
 import { type Act, type Edit, picksFor, type Selection, write } from "./writing.ts";
@@ -72,8 +72,10 @@ export interface LivePageOptions {
   readonly act: (id: string, edits: readonly SentEdit[], seen: number) => Promise<number | null | undefined> | undefined;
   /** The person lets Exo's suggestion go; ends with the server's answer. It never fails. */
   readonly letGo: (one: Suggested) => Promise<void>;
-  /** What the person wrote is no time, or no number, and their line shows its value again; or what they did cannot be done. */
-  readonly notRead: (what: NotRead) => void;
+  /** What the person wrote at that field is no time, or no number, and it shows its value again; undefined: it could be read. */
+  readonly read: (at: string, wrong: NotRead | undefined) => void;
+  /** What the person did cannot be done. */
+  readonly notDone: (what: NotDone) => void;
   /** Keeps on the device all that was typed in a line since the act `until` made or changed it, until its text has the act; without one, until its text is open. */
   readonly typedEarly: (ref: Ref, until: string | undefined, steps: readonly Step[]) => void;
   /** That text is open: `use` types the words there. */
@@ -166,7 +168,7 @@ export const isInEdgeRow = (line: HTMLElement, range: Range, edge: "first" | "la
   return !row || (edge === "first" ? row.top - all.top : all.bottom - row.bottom) < row.height * 0.8;
 };
 
-export function openLivePage({ box, pressed, diagram, wanted, changed, ask, me, behind, act, letGo, notRead, typedEarly, movedIn, neverIn, newRef, above, comments, marks, inked = () => undefined }: LivePageOptions): LivePage {
+export function openLivePage({ box, pressed, diagram, wanted, changed, ask, me, behind, act, letGo, read, notDone, typedEarly, movedIn, neverIn, newRef, above, comments, marks, inked = () => undefined }: LivePageOptions): LivePage {
   const copy = new SurfaceCopy();
   const texts = new Map<string, NamedText>();
   const typings = new Map<string, Typing>();
@@ -457,7 +459,6 @@ export function openLivePage({ box, pressed, diagram, wanted, changed, ask, me, 
       marks.framed(ref, frame);
       if (frame.p) followControls(frame.p, { ...writes(ref, "value"), set: (said) => { set(ref, said); }, done: () => { putCaret(ref, Infinity); } });
     },
-    hint: "Write, or press / for blocks",
     field: (ref, place) => {
       if (place === null) {
         part(keyOf(ref, "value"));
@@ -736,7 +737,7 @@ export function openLivePage({ box, pressed, diagram, wanted, changed, ask, me, 
         return !news || person === undefined || news.blocks.some((block) => refs.includes(block.ref) && changedSince(block, since, { kind: "person", person, name: "" }));
       };
     },
-    gone: () => { notRead("gone"); },
+    gone: () => { notDone("gone"); },
   });
   /** Something of the surface itself: the comments stand among its lines and are not. */
   const isInLines = (one: EventTarget | null) => one instanceof Element && box.contains(one) && one.closest(".thread") === null;
@@ -750,8 +751,9 @@ export function openLivePage({ box, pressed, diagram, wanted, changed, ask, me, 
     const began = writing.get(key);
     const decided = () => { if (writing.get(key) === began) writing.delete(key); };
     const edits = cell === undefined ? valueEdits(block, said, began?.block) : cellEdits(shown, ref, cell, String(said), began?.block);
-    if (typeof edits === "string") notRead(edits);
-    else if (edits.length > 0) {
+    const wrong = typeof edits === "string" ? edits : undefined;
+    read(key, wrong);
+    if (typeof edits !== "string" && edits.length > 0) {
       byPerson([ref], () => {
         // Exo's change of it that came while they wrote is one they had not seen.
         const sent = did(began === undefined || began.since >= copy.revision ? edits : edits.map((edit) => ({ ...edit, seen: began.since })));
@@ -794,7 +796,7 @@ export function openLivePage({ box, pressed, diagram, wanted, changed, ask, me, 
     const blocks = draft === undefined ? shown : [...shown, draftBlock(draft)];
     // Here, not by the document: were it kept no more by then, the words would go.
     if (what.do === "backspace" && isKept(blocks, selection.ref)) {
-      notRead("keptStays");
+      notDone("keptStays");
       return true;
     }
     const done = write({ blocks, words }, selection, what, newRef);

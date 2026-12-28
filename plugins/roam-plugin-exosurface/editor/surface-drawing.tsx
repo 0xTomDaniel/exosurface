@@ -66,8 +66,6 @@ export interface DrawingOptions {
   readonly field?: (ref: Ref, place: HTMLElement | null) => void;
   /** Where the page itself draws a diagram that is not steps in lanes, one `id` a place; null: that place is gone. Without it its source stands there. */
   readonly diagram?: (id: string, to: DiagramPlace | null) => void;
-  /** What an empty line of text says, where the page cannot do all that the prototype's can. */
-  readonly hint?: string;
 }
 export interface DiagramPlace {
   readonly place: HTMLElement;
@@ -470,7 +468,7 @@ const CATALOG = exoCatalog({
 // ---------- a frame ----------
 
 const HINTS: Readonly<Record<string, string>> = {
-  view: "Caption", text: "Write, press / for blocks, or @Pi to ask", h1: "Page title", h2: "Heading", bullet: "List item",
+  view: "Caption", text: "Write, / for blocks, @Exo to ask", h1: "Page title", h2: "Heading", bullet: "List item",
   todo: "To-do", time: "What happens?", amount: "What for?", callout: "Callout",
 };
 const NAMES: Readonly<Record<string, string>> = {
@@ -592,7 +590,7 @@ function money({ value, unit, as }: NonNullable<Line["amount"]>): string {
 /** Drawn by one view whole, its words too. */
 const WHOLE = new Set(["own", "slider"]);
 /** Makes a frame show its line. */
-function fill(frame: Frame, hint = HINTS["text"]): void {
+function fill(frame: Frame): void {
   const { p, line } = frame;
   if (!p || !line) return;
   const { type, words, title = "", tone = "", done = false, when = "", amount } = line;
@@ -608,7 +606,7 @@ function fill(frame: Frame, hint = HINTS["text"]): void {
     p.viz.hidden = type !== "view" && !WHOLE.has(type);
     p.t.contentEditable = "plaintext-only";
     frame.locked = false;
-    p.t.dataset["ph"] = (type === "text" ? hint : HINTS[type]) ?? "";
+    p.t.dataset["ph"] = HINTS[type] ?? "";
     p.t.setAttribute("aria-label", NAMES[type] ?? "Text");
   }
   write(p.t, words);
@@ -663,7 +661,7 @@ const SURFACE = "surface";
 const buttonOf = (event: Event) =>
   event.composedPath().find((one): one is A2uiWebComponentElement => (one as Partial<A2uiWebComponentElement>).node?.type === "Button");
 
-export function openDrawing({ box, words, framed, picked, moved = () => undefined, pressed, field, diagram, hint }: DrawingOptions): SurfaceDrawing {
+export function openDrawing({ box, words, framed, picked, moved = () => undefined, pressed, field, diagram }: DrawingOptions): SurfaceDrawing {
   const frames = new Map<Ref, Frame>();
   /** The button the last click was on. */
   let clicked: A2uiWebComponentElement | undefined;
@@ -722,7 +720,7 @@ export function openDrawing({ box, words, framed, picked, moved = () => undefine
       return;
     }
     if (frame.line && WHOLE.has(frame.line.type)) frame.line = { ...frame.line, words: words(frame.dataset["id"] ?? "", "") };
-    fill(frame, hint);
+    fill(frame);
     if (!frame.p) return;
     const { t, ck, when, val } = frame.p;
     const typed = mayType(frame.dataset["id"] ?? "");

@@ -261,7 +261,7 @@ async function itinerary(stage: Stage): Promise<void> {
     const { content, title, told, other, outside } = await later.browser.evaluate<PageWords>("person.page()");
     // Beside the surface: her own name, which is Pi Roam's, and the sidebar. On it: its title, its line on Exo and its blocks.
     assert.deepEqual({ content, title, told, other, outside }, {
-      content: ITS_LINES, title: ["Trip"], told: ["Exo can edit this surface."], other: [], outside: ["Nia", "New surface", "Home", "New surface", "Trip"],
+      content: ITS_LINES, title: ["Trip"], told: ["Exo can edit this surface. Purple edge: last changes."], other: [], outside: ["Nia", "New surface", "Home", "New surface", "Trip"],
     });
     return shown;
   });
@@ -309,7 +309,7 @@ async function emptied(stage: Stage): Promise<void> {
     console.log(`    every word on the page: ${all.join(" | ")}`);
     console.log(`    words only the style draws on the surface, as a starter line would be: ${drawn.join(" | ") || "none"}`);
     // Her own name is Pi Roam's; then the sidebar, and the surface with its line on Exo and its buttons, its title and the circle.
-    assert.deepEqual([all, drawn], [["Nia", "New surface", "Home", "Trip", "Exo can edit this surface.", "Removed 4", "Clear all but kept", "Pause Exo", "Trip", "Exo"], []]);
+    assert.deepEqual([all, drawn], [["Nia", "New surface", "Home", "Trip", "Exo can edit this surface. Purple edge: last changes.", "Removed 4", "Clear all but kept", "Pause Exo", "Trip", "Exo"], []]);
     console.log("  ok: there is no starter line");
   };
   await window.choose(trip);

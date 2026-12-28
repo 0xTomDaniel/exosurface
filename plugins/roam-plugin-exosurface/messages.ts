@@ -42,7 +42,7 @@ export const messages = surfacesPlugin.messages({
     exoWaits: "Waiting for you to finish…",
     exoNothing: "Exo looked and had nothing to add.",
     exoChanged: "Exo looked and changed the surface.",
-    exoIdle: "Exo can edit this surface.",
+    exoIdle: "Exo can edit this surface. Purple edge: last changes.",
     exoPause: "Pause Exo",
     exoResume: "Resume Exo",
     exoWorks: "Exo is working",
