@@ -538,8 +538,9 @@ interface Acts {
  * goes on; one that nobody holds stays dead, its turn "working" for good. A worker that dies at every start is not tried for
  * ever: its turn's acts are told as failed, the last start stops the turn, and Exo goes on with the acts behind it. When that
  * start dies too, the session is let go: the acts behind are told as failed as well, though Pi Roam still has them. An act
- * sent after that stops the turn first (`stopLeft`) and tells Exo that they are over. One that was on its way already may not:
- * what Exo does for them is refused then (`stillOn`), and the act is done or told as failed.
+ * kept after that tells Exo that they are over, and stops the turn first unless a worker runs by then (`stopLeft`). One that
+ * was on its way already may do neither: it waits behind the old turn if that is taken up again, and only a change that names
+ * an act that is over is refused (`stillOn`), not one Exo makes for it under another act's name.
  * A session that is archived or deleted is let go at once: taken back, its turn goes on once a page opens the surface (`goOn`).
  * A call that waits for a person's yes counts as work, so its worker stays up. The count begins anew with each turn, and after
  * a stop of the server. Each death counts, however soon after the start (`deathsOf`). One that dies before Pi Roam accepted

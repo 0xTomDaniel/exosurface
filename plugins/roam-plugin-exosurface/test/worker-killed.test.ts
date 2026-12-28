@@ -391,9 +391,10 @@ for (const kind of ["press", "comment"] as const) {
     assert.deepEqual(await told(), [...(kind === "press" ? [] : [["one", "failed: broke"]]), ["three", "done"]]);
     assert.equal(await budget(), "Budget: 900, 42 left");
     assert.equal((await page.read()).revision, 2);
-    const answers = requests().map(({ messages }) => messages.filter(({ role }) => role === "user").map(wordsOf)).filter((words) => words.some((one) => one.includes('{"act":"three"')));
-    assert.equal(answers.length, 2, "its change, and its end");
-    const [failed = "", again = ""] = answers.at(-1)?.slice(-2) ?? [];
+    const asked = requests().map(({ messages }) => messages.filter(({ role }) => role === "user").map(wordsOf));
+    const holding = (...causes: string[]) => asked.filter((words) => words.some((one) => causes.some((cause) => one.includes(`{"act":"${cause}"`))));
+    assert.equal(holding("three").length, 2, "its change, and its end");
+    const [failed = "", again = ""] = holding("two", "three")[0]?.slice(-2) ?? [];
     assert.match(failed, /<surface-act>\{"act":"two"/);
     assert.match(again, /<surface-act>\{"act":"three"/, "in one turn");
     assert.match(again, /<surface-over>\{"acts":\["two"\],"say":"[^"]*Do nothing for them/);
