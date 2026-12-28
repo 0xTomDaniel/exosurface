@@ -110,7 +110,11 @@ void it("rule: a line whose priority or Keep alone Exo set is a change of its ow
   assert.deepEqual(await taken("Take all back"), { do: "undo", rounds: [4], refs: ["lunch", "tram"] });
   assert.deepEqual(await browser.evaluate(`marks.said(${JSON.stringify({ ...its, blocks: [tagged] })})`), { did: "marked 1 block", act: "Ann's comment on Lunch", stays: "", canGoBack: true });
   await browser.evaluate(`(() => { const [frame, ln, t] = ["div", "div", "div"].map((tag) => document.createElement(tag)); frame.append(ln); frame.p = { ln, t }; window.lunch = frame; marks.framed("lunch", frame); })()`);
-  assert.equal(await browser.evaluate(`lunch.querySelector(".exo-did").textContent`), "Exo set its priority to high and kept itChange back");
+  const said = `lunch.querySelector(".exo-did").textContent`;
+  assert.equal(await browser.evaluate(said), "Exo set its priority to high and kept itChange back");
+  await rows(NOW, { rounds: [5], blocks: [{ ...tagged, before: line("Dinner"), why: "It is noon" }] });
+  assert.equal(await browser.evaluate(said), "Exo changed this and set its priority to high and kept itIt is noonWas: DinnerChange back");
+  assert.equal(await browser.evaluate(`(async () => { now.find((one) => one.ref === "lunch").words = { "": "Late lunch" }; marks.reworded("lunch"); await Promise.resolve(); return ${said}; })()`), "Exo set its priority to high and kept itChange back", "someone typed in it");
 });
 
 void it("shared-page#acceptance-response-again: a shown response has its marks in the place of the round's until it is hidden or Exo's next round", { skip }, async () => {
