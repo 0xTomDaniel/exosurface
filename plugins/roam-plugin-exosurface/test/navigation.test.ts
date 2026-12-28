@@ -2,9 +2,12 @@
 // offline test server. What is written on the surfaces: surface-in-app.test.ts.
 import assert from "node:assert/strict";
 import { after, before, it } from "node:test";
+import { setTimeout as sleep } from "node:timers/promises";
 import { inspect } from "node:util";
-import { BACKGROUND_CONTEXT as context, type SessionId, type WorkspaceId } from "@earendil-works/pi-roam/v1";
+import { BACKGROUND_CONTEXT as context, binaryCodec, type SessionId, type WorkspaceId } from "@earendil-works/pi-roam/v1";
 import { owner, type PagePerson, person, type TestServer, type TestThings, thingsStore } from "@earendil-works/pi-roam/v1/testing";
+import { z } from "zod/v4";
+import { MyHome } from "../home/contract.ts";
 import { openHome } from "../home/open-home.ts";
 import { childrenOf, copyStoppingBefore, joinGroup, leaveGroup, makeGroup, makeSession, placeAndSession, RoamWindow, selected, setStartApp, share, type Shown, startRoam, type StoppingCopy, touch } from "./support/roam-window.ts";
 
@@ -285,6 +288,89 @@ void it("a role on a place opens every surface in it; a role on one surface open
   await pam.window.listing("Home", "One"); // the place's role alone lists neither Two nor its maker's Home
   await Promise.all([pam.window.close(), quin.window.close()]);
 });
+
+/** In the page: `links`, for each connection to Pi Roam the frames that went over it, in base64. */
+const KEEP_FRAMES = `{
+  window.links = [];
+  window.WebSocket = class extends WebSocket {
+    frames = [];
+    constructor(...of) {
+      super(...of);
+      window.links.push(this.frames);
+      this.addEventListener("message", ({ data }) => { this.keep(data); });
+    }
+    keep(data) { this.frames.push(btoa(Array.from(new Uint8Array(data.buffer ?? data, data.byteOffset ?? 0, data.byteLength), (byte) => String.fromCharCode(byte)).join(""))); }
+    send(data) {
+      this.keep(data);
+      super.send(data);
+    }
+  };
+}`;
+/** `links`, as the page gives them. */
+const Links = z.array(z.array(z.base64()));
+/** Of Pi Roam's messages, those that tell of a call on Home's own object and of its answer. */
+const HomeCall = z.discriminatedUnion("kind", [
+  z.object({ kind: z.literal("hold"), hold: z.number(), type: z.string() }),
+  z.object({ kind: z.literal("call"), hold: z.number(), call: z.number() }),
+  z.object({ kind: z.literal("result"), call: z.number(), value: z.union([z.string(), z.instanceof(Uint8Array).transform((bytes) => new TextDecoder().decode(bytes))]).optional() }),
+  z.object({ kind: z.literal("error"), call: z.number(), error: z.unknown() }),
+]);
+/** What Home's `open` answers when all went well; no other method of Home's answers so. */
+const HomeOpen = z.strictObject({ kind: z.literal("open"), session: z.string() });
+
+/** Waits until the page has got the answer that its Home is open, and gives Home's session. */
+async function homeAnswer({ browser }: RoamWindow): Promise<string> {
+  let last: unknown = "none";
+  const end = performance.now() + 30_000;
+  while (performance.now() < end) {
+    for (const frames of Links.parse(await browser.evaluate("links"))) {
+      const [holds, calls] = [new Set<number>(), new Set<number>()];
+      for (const frame of frames) {
+        const { data: message } = HomeCall.safeParse(binaryCodec.decode(new Uint8Array(Buffer.from(frame, "base64"))));
+        if (message?.kind === "hold" && message.type === MyHome.name) holds.add(message.hold);
+        if (message?.kind === "call" && holds.has(message.hold)) calls.add(message.call);
+        if ((message?.kind !== "result" && message?.kind !== "error") || !calls.has(message.call)) continue;
+        last = message.kind === "error" ? message.error : message.value;
+        const { data: answer } = HomeOpen.safeParse(typeof last === "string" ? JSON.parse(last) : undefined);
+        if (answer !== undefined) return answer.session;
+      }
+    }
+    await sleep(20);
+  }
+  throw new Error(`Waited 30 s for the answer that Home is open. The last answer to a call on Home: ${inspect(last)}`);
+}
+
+for (const way of ["Home's row", "Try again"])
+  void it(`stays on the surface a person went to before their Home had opened, after ${way}`, async () => {
+    const [ulla, ned] = [await homed("Ulla"), await person(server, { name: "Ned" }, context)];
+    const work = await makeSession(things, ulla.place, "Work", ulla.who);
+    await share(things, work, party(ned), ulla.who);
+    copy.stopAt(ned.person, OPENS_HOME);
+    const window = await RoamWindow.signedIn(server, ned);
+    await window.browser.call("Page.addScriptToEvaluateOnNewDocument", { source: KEEP_FRAMES });
+    await window.open(`/at/w/${work}`);
+    const { address } = await window.inView(work);
+    await window.listing("Home", "Work");
+    await window.choose(""); // Home's row, before it has a session
+    await copy.stoppedFor(ned.person);
+    if (way === "Try again") {
+      copy.dieThere();
+      await window.problem();
+      await window.tryAgain();
+      await window.browser.wait(`document.querySelector("[data-exo-problem]") === null`);
+    }
+    await window.choose(work);
+    await window.inView(work);
+    copy.goOn();
+    const home = await homeAnswer(window);
+    assert.notEqual(home, work);
+    // A page works off what Pi Roam sends it in order: once it shows this, it is done with the answer.
+    await things.renameWorkspace({ workspace: work, name: "Work, later" }, context);
+    await window.listing("Home", "Work, later");
+    const now = await window.read();
+    assert.deepEqual([now.address, now.session], [address, work]);
+    await window.close();
+  });
 
 // Last, as it is the one that has the server report an error.
 void it("says so when the list fails, until the next good one", async () => {
