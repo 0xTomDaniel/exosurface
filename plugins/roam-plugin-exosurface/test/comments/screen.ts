@@ -64,7 +64,7 @@ export async function screenOf(server: TestServer, who: Person, session: Session
   const address = origin + targetPath([pi, session], { kind: "workspace", workspace: session }, { kind: "view", view: SurfaceView });
   const browser = await signedIn(server, who);
   // While `losesAnswers` is set nothing the server sends reaches the page. While `held` is a list, the answers to presses and pauses wait there.
-  await browser.call("Page.addScriptToEvaluateOnNewDocument", { source: `{
+  const connection = `{
     // A frame of Pi Roam's connection: a byte that names its kind, then for a call (3) and for its answer (8) the call's number.
     const bytes = (data) => new Uint8Array(data.buffer ?? data, data.byteOffset ?? 0, data.byteLength);
     const numberOf = (data, kind) => { const all = bytes(data); return all[0] === kind ? all.slice(1, all.findIndex((one, at) => at > 0 && one < 128) + 1).join() : undefined; };
@@ -83,7 +83,7 @@ export async function screenOf(server: TestServer, who: Person, session: Session
         super.send(data);
       }
     };
-  }` });
+  }`;
   /** Waits, but no longer than a person would. */
   const wait = async (what: string) => {
     const over = AbortSignal.timeout(20_000);
@@ -94,6 +94,7 @@ export async function screenOf(server: TestServer, who: Person, session: Session
     await wait(`document.querySelector(".sheet .b .marks button")`);
   };
   try {
+    await browser.call("Page.addScriptToEvaluateOnNewDocument", { source: connection });
     await browser.size(viewport);
     await prepare?.(browser);
     await open();
