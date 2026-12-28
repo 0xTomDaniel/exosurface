@@ -404,6 +404,17 @@ interface Pressed {
 export const pressText = ({ text, button, label, action, values }: Pressed): string =>
   withData(text, "surface-press", { button, label, action, values });
 
+interface PickedOption {
+  readonly option: string;
+  readonly label: string;
+  readonly sends: unknown;
+}
+/** What Exo reads of a pick: the choice and what is picked in it now, and before, by their words; then the same as data, with the refs. */
+export const pickText = (pick: { readonly choice: string; readonly label: string; readonly picked: readonly PickedOption[]; readonly before: readonly PickedOption[] }): string => {
+  const said = (options: readonly PickedOption[]) => options.map(({ label }) => label).join(", ");
+  return withData(`▸ ${pick.label}: ${said(pick.picked) || "(empty)"}${pick.before.length > 0 ? ` · before: ${said(pick.before)}` : ""}`, "surface-pick", pick);
+};
+
 const LONGEST_WAIT = 60_000;
 /** Refusals of the input itself: asked again, Pi Roam says the same. */
 const FOR_GOOD: ReadonlySet<string> = new Set(["invalid", "forbidden", "too_large"]);
