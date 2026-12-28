@@ -51,6 +51,8 @@ export interface LivePageOptions {
    * which the host tells the person, and the page asks no more until the server tells it something. It never fails.
    */
   readonly ask: (since: number) => Promise<News | null | undefined>;
+  /** The person at the page, while that is known. */
+  readonly me: () => string | undefined;
   /** Whether the last question failed: the page may not show all there is. */
   readonly behind: (is: boolean) => void;
   readonly comments: CommentPlaces;
@@ -115,6 +117,8 @@ export interface LivePage {
 
 /** The words behind an undone act come right after its answer, if they come. */
 const COMES_MS = 3000;
+/** How long an undo waits to hear who else changed its lines. */
+const ASKED_MS = 1000;
 const PLAIN: BlockBody = { type: "text", text: true, value: { as: "plain" } };
 /** Between a question that failed and the next, twice as long each time. */
 const FIRST_WAIT_MS = 500;
@@ -138,7 +142,7 @@ export const isInEdgeRow = (line: HTMLElement, range: Range, edge: "first" | "la
   return !row || (edge === "first" ? row.top - all.top : all.bottom - row.bottom) < row.height * 0.8;
 };
 
-export function openLivePage({ box, pressed, diagram, wanted, changed, ask, behind, act, notRead, typedEarly, movedIn, neverIn, newRef, above, comments, marks }: LivePageOptions): LivePage {
+export function openLivePage({ box, pressed, diagram, wanted, changed, ask, me, behind, act, notRead, typedEarly, movedIn, neverIn, newRef, above, comments, marks }: LivePageOptions): LivePage {
   const copy = new SurfaceCopy();
   const texts = new Map<string, NamedText>();
   const typings = new Map<string, Typing>();
@@ -499,6 +503,16 @@ export function openLivePage({ box, pressed, diagram, wanted, changed, ask, behi
           }
           return revision;
         }),
+      };
+    },
+    // Asked of the server: of a line whose text is open the page does not hear who typed in it. Only for this: the page takes its news itself.
+    othersSince: () => {
+      const since = copy.revision;
+      return async (refs) => {
+        const news = await Promise.race([ask(since), new Promise<undefined>((done) => { setTimeout(done, ASKED_MS); })]);
+        const person = me();
+        return !news || news.blocks.some(({ ref, at, changedBy, changedBefore }) => refs.includes(ref) &&
+          [{ at, by: changedBy }, ...(changedBefore ? [changedBefore] : [])].some((one) => one.at > since && !(one.by.kind === "person" && one.by.person === person)));
       };
     },
     gone: () => { notRead("gone"); },

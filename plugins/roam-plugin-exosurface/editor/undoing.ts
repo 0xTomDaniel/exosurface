@@ -45,6 +45,8 @@ export interface UndoingHost {
   readonly retype: (place: TextPlace, change: () => number | undefined) => void;
   /** Takes back the act `did`, once every act before it is decided. Undefined: nothing can be sent now. It ends when the page holds what came of it. */
   readonly takeBack: (did: Did) => Sent | undefined;
+  /** From what the page holds now on: whether anyone but the person changed one of the blocks since, or it cannot be told. */
+  readonly othersSince: () => (refs: readonly Ref[]) => Promise<boolean>;
   /** The line of the words to change is gone: the person is told. */
   readonly gone: () => void;
 }
@@ -79,6 +81,8 @@ interface TypedPart {
 interface ActPart extends Did {
   /** The letters its blocks had before it: when it is taken back, these stand there again under new names. */
   before: ReadonlyMap<string, readonly Letter[]>;
+  /** Asked of what was done since `before` was read. */
+  others: ReturnType<UndoingHost["othersSince"]>;
 }
 type Part = TypedPart | ActPart;
 interface Step {
@@ -181,14 +185,14 @@ export class Undoing {
 
   /** The person's act goes out. Told before the page shows it. */
   did(act: Did): void {
-    const part: ActPart = { ...act, before: this.#lettersIn(act.refs) };
+    const part: ActPart = { ...act, before: this.#lettersIn(act.refs), others: this.#host.othersSince() };
     this.together(() => { this.#now?.push(part); });
     void act.saved.then((revision) => { if (revision === null) this.#drop(part); });
   }
   /** Takes back that act now, whatever was done since. Whether it is. */
   async takeBack(act: Did): Promise<boolean> {
     const known = [...this.#undo, ...this.#redo].flatMap(({ parts }) => parts).find((one): one is ActPart => !isTyped(one) && one.id === act.id);
-    const part = known ?? { ...act, before: new Map() };
+    const part = known ?? { ...act, before: new Map(), others: this.#host.othersSince() };
     if ((await this.#turnAct(part)) !== "done") return false;
     this.#drop(part);
     return true;
@@ -270,22 +274,26 @@ export class Undoing {
 
   async #turnAct(part: ActPart): Promise<"done" | "refused" | "later"> {
     if (typeof (await part.saved) !== "number") return "refused";
-    const before = this.#lettersIn(part.refs);
+    const { writes = [], others } = part;
+    const back = [...part.before].map(([key, letters]) => ({ key, place: placeOf(key), letters })).filter(({ place }) => writes.includes(place.ref));
+    // Equal words do not say who typed them. Asked before it goes too: a block may go with it.
+    const isHers = back.length > 0 && !(await others(writes));
+    const [before, since] = [this.#lettersIn(part.refs), this.#host.othersSince()];
     const sent = this.#host.takeBack(part);
     if (sent === undefined) return "later";
     if (typeof (await sent.saved) !== "number") return "refused";
-    const back = part.before;
-    Object.assign(part, { id: sent.id, before });
-    for (const [key, letters] of back) {
-      if (part.writes?.includes(placeOf(key).ref) !== true) continue;
-      const words = wordsOf(letters);
-      // Others may have typed there; until all the words are there it is not what the act left.
-      await this.#host.comes(placeOf(key), (now) => {
-        const { from, to } = editOf(words, now);
-        return from === to;
-      });
-      const text = this.#host.text(placeOf(key));
-      if (text && isNamed(text) && text.now() === words) this.#look(placeOf(key), true, { letters, stood: new Set(before.get(key)) });
+    Object.assign(part, { id: sent.id, before, others: since });
+    if (!isHers) return "done";
+    const anew: (typeof back[number] & { readonly there: readonly Letter[] })[] = [];
+    for (const one of back) {
+      const words = wordsOf(one.letters);
+      if (await this.#host.comes(one.place, (now) => now === words)) anew.push({ ...one, there: this.#look(one.place, true)?.letters ?? [] });
+    }
+    if (anew.length === 0 || (await others(writes))) return "done";
+    for (const { key, place, letters, there } of anew) {
+      // What came while it was asked is not in the answer.
+      const now = this.#look(place, true)?.letters ?? [];
+      if (now.length === there.length && now.every((letter, n) => letter === there[n])) this.#look(place, true, { letters, stood: new Set(before.get(key)) });
     }
     return "done";
   }

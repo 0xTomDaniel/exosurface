@@ -335,6 +335,86 @@ for (const [what, [act, back]] of Object.entries(AWAY))
     noErrors();
   });
 
+const REST = LONG.slice(1);
+/** She types x at letter `at` of "Pack bags" and splits it at `split`; `all`: the words before the split. */
+const SPLITS = [
+  { what: "the first line, out of sight", at: 4, split: 5, all: "Packx bags" },
+  { what: "the second line, open on her page", at: 5, split: 5, all: "Pack xbags" },
+] as const;
+for (const { what, at, split, all } of SPLITS)
+  void it(`a split taken back keeps the same letter that another put in place of hers in ${what}`, { skip }, async (t) => {
+    const page = await two(t, [line("one", "Pack bags"), ...REST]);
+    const { ann, bob, undo, noErrors } = page;
+    const isFirst = split > at;
+    const first = all.slice(0, split);
+    const says = (one: string) => until(one, async () => (await wordsIn(page, "one")) === one, () => wordsIn(page, "one", "two"));
+    await ann.putCaret("two");
+    await ann.typeEach("!");
+    await ann.putCaret("one", at);
+    await ann.typeEach("x");
+    await says(all);
+    await ann.putCaret("one", split);
+    await ann.press("Enter");
+    await says(first);
+    const made = (await ann.exo.read()).blocks[1]?.ref ?? "";
+    if (isFirst) await goAway(page);
+    const his = isFirst ? "one" : made;
+    const without = isFirst ? "Pack" : "bags";
+    await bob.says(his, isFirst ? first : "xbags");
+    await bob.putCaret(his, isFirst ? 5 : 1);
+    await bob.press("Backspace");
+    await until("hers is out", async () => (await wordsIn(page, his)) === without);
+    await bob.typeEach("x");
+    await until("his is in", async () => (await wordsIn(page, his)) === (isFirst ? first : "xbags"));
+    await ann.says(his, isFirst ? first : "xbags");
+    await undo();
+    await says(all);
+    await undo();
+    // The one before it is hers alone, and shows that the last is done.
+    await undo();
+    await until("her own goes", async () => (await wordsIn(page, "two")) === "Book", () => wordsIn(page, "one", "two"));
+    await says(all);
+    for (const one of [ann, bob]) await one.says("one", all);
+    noErrors();
+  });
+
+void it("alone, words, a line and words are taken back and done again all the way, to the letter", { skip }, async (t) => {
+  const { ann, both, undo, redo, noErrors } = await two(t, [line("one", "Now ")]);
+  await ann.putCaret("one");
+  await ann.typeEach("milk");
+  await ann.press("Enter");
+  await ann.typeEach("eggs");
+  await both("written", ["Now milk", "eggs"]);
+  for (let round = 0; round < 2; round++) {
+    for (let times = 0; times < 3; times++) await undo();
+    await both("all back", ["Now "]);
+    for (let times = 0; times < 3; times++) await redo();
+    await both("all again", ["Now milk", "eggs"]);
+  }
+  noErrors();
+});
+
+void it("when nobody says who else typed, the act is taken back all the same and her letters in it stay", { skip }, async (t) => {
+  const { ann, both, undo, noErrors } = await two(t, [line("one", "Pack bags"), line("two", "Book")]);
+  await ann.putCaret("two");
+  await ann.typeEach("!");
+  await ann.putCaret("one");
+  await ann.typeEach("x");
+  await ann.putCaret("one", 4);
+  await ann.press("Enter");
+  await both("split", ["Pack", " bagsx", "Book!"]);
+  // No answer comes for longer than the page waits for one.
+  await holdBack(ann.browser);
+  await undo();
+  await new Promise((done) => setTimeout(done, 1500));
+  await letGo(ann.browser);
+  await both("the split is back", ["Pack bagsx", "Book!"]);
+  await undo();
+  await undo();
+  await both("nothing but the one before", ["Pack bagsx", "Book"]);
+  noErrors();
+});
+
 void it("a line that does not open in time is not said to be removed, and the next Ctrl+Z takes the same words", { skip }, async (t) => {
   const page = await two(t, LONG);
   const { ann, undo, noErrors } = page;

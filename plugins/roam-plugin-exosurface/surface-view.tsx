@@ -172,6 +172,7 @@ function GiveLetters({ into, acts }: { readonly into: RefObject<Letters | null>;
 
 function Page({ session, place, title, document, acts, exo }: { readonly session: SessionId; readonly place: OwnPlace; readonly title: Title; readonly document: Doc; readonly acts: Acts; readonly exo: Report }) {
   const me = useMe();
+  const person = useLatest(me?.kind === "person" ? me.person : undefined);
   const { t } = useMessages(messages);
   const { live } = document.data;
   const pressing = useAction(acts);
@@ -264,7 +265,7 @@ function Page({ session, place, title, document, acts, exo }: { readonly session
     // The drawing has a React root of its own, which draws at once: not while this one is at work.
     queueMicrotask(() => {
       if (left) return;
-      opened = openLivePage({ box, pressed: (ref) => press.current(ref), wanted: setWanted, changed: (change) => { looking.current?.changed(change); }, ask: (since) => ask.current(since), act: (id, edits, seen) => act.current(id, edits, seen), newRef: uuidv7, comments, marks,
+      opened = openLivePage({ box, pressed: (ref) => press.current(ref), wanted: setWanted, changed: (change) => { looking.current?.changed(change); }, ask: (since) => ask.current(since), me: () => person.current, act: (id, edits, seen) => act.current(id, edits, seen), newRef: uuidv7, comments, marks,
         above: (at) => putInTitle(name.current, at),
         behind: setBehind,
         notRead: (what) => { notRead.current(what); },
