@@ -30,7 +30,7 @@ void it("Pi Roam's typing call takes our own copy of CodeMirror's change sets wh
   const { ben, open, type, saved, shown, words } = await roam.surface("start end");
   await open("one", false);
   const his = await (await ben.text("line-0")).typist();
-  const typing = type("one", "abcdefghijklmnopqrstuvwxyz", { at: 6, gap: 20 });
+  const typing = type("one", "abcdefghijklmnopqrstuvwxyz", { behind: "start ", gap: 20 });
   for (const letter of "0123456789") await his.type(letter);
   await typing;
   await saved("one");
