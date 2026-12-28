@@ -11,6 +11,8 @@
 .show-whole{position:absolute;inset:-6px 0;border:0;background:none;padding:0}
 .in-bar,.news{display:contents}
 .exo-bar>.in-bar:is([data-button=undo],[data-button=resume],[data-button=news],[data-button=find]) button{background:var(--bg);border-color:var(--pi);color:var(--pi);font-weight:600}
+/* Beside the dots there is room for what it does; its name stays whole. */
+.exo-bar:has(>.dots)>[data-button=resume] .whom{display:none}
 .dots{flex:none;font-weight:700}
 /* Beside the dots the outline is a picture of itself, and keeps its name. */
 .dots,.exo-bar:has(>.dots)>[data-button=outline]>button{position:relative;width:34px;height:30px;padding:0}
@@ -26,7 +28,6 @@
 .under-dots .count{color:var(--dim)}
 .under-dots>:is([data-button=undo],[data-button=resume],[data-button=news],[data-button=find]) button{color:var(--pi);font-weight:600}
 .under-dots>[data-button=pause]:not(:first-child){border-top:1px solid var(--line);margin-top:4px;padding-top:4px}
-.words:has(.whole){position:static}
 .whole{left:12px;right:12px;padding:10px 12px;overflow-wrap:anywhere}
 .exo-bar .dot{width:9px;height:9px;border-radius:50%;background:var(--line);flex:none}
 .exo-bar .dot.on,.exo-bar .dot.busy{background:var(--pi)}

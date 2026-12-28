@@ -44,6 +44,8 @@ export function BarButtons({ bar, children }: { readonly bar: HTMLElement | null
   const give = useCallback((id: BarButtonId, place: HTMLElement | null) => { setPlaces((was) => withOne(was, id, place ?? undefined)); }, []);
   const context = useMemo<Bar>(() => ({ tell, placeOf: (id) => (!isNarrow || id === "outline" ? "own" : places.get(id)) }), [tell, isNarrow, places]);
   const under = form ? [...form.waiting, ...form.rest] : [];
+  // What is not drawn is closed: it does not come back by itself.
+  if (isOpen && under.length === 0) setOpen(false);
   const isShown = isOpen && under.length > 0;
   const close = useCallback(() => { setOpen(false); }, []);
   useBarPanel(isShown, close, panel, dots);
@@ -128,7 +130,7 @@ function useSafePresses(bar: HTMLElement | null): void {
   }, [bar]);
 }
 
-/** Where a button goes that has the focus, the focus goes to one that stays: the dots, or the outline. */
+/** Where a button goes that has the focus, the focus goes to the one that came for it, as Resume for Pause, or to one that stays: the dots, or the outline. */
 function useKeptFocus(bar: HTMLElement | null): void {
   useEffect(() => {
     if (bar === null) return;
@@ -139,8 +141,9 @@ function useKeptFocus(bar: HTMLElement | null): void {
     bar.addEventListener("focusout", () => { queueMicrotask(() => { if (last?.isConnected === true && document.activeElement !== last) last = null; }); }, { signal });
     const goes = new MutationObserver(() => {
       if (last === null || last.isConnected) return;
+      const gone = last.closest<HTMLElement>("[data-button]")?.dataset["button"], next = gone === "pause" ? "resume" : gone === "resume" ? "pause" : undefined;
       last = null;
-      if (document.activeElement === document.body) (bar.querySelector<HTMLElement>(":scope > .dots") ?? bar.querySelector<HTMLElement>(":scope > .in-bar > button"))?.focus({ preventScroll: true });
+      if (document.activeElement === document.body) (bar.querySelector<HTMLElement>(`:scope > [data-button="${String(next)}"] > button`) ?? bar.querySelector<HTMLElement>(":scope > .dots") ?? bar.querySelector<HTMLElement>(":scope > .in-bar > button"))?.focus({ preventScroll: true });
     });
     goes.observe(bar, { childList: true, subtree: true });
     return () => {

@@ -46,7 +46,8 @@ export function ExoBar({ onPause, note, children, ...shown }: Shown & { readonly
       <Words words={note ?? lineOf(shown)} t={t} />
       <BarButtons bar={bar}>
         {children}
-        {onPause && <BarButton id={paused ? "resume" : "pause"} name={press}><button type="button" onClick={() => { onPause(!paused); }}>{press}</button></BarButton>}
+        {/* By what it does: a press on Pause is none on Resume. */}
+        {onPause && <BarButton key={press} id={paused ? "resume" : "pause"} name={press}><button type="button" aria-label={press} onClick={() => { onPause(!paused); }}>{paused ? <>Resume<span className="whom"> Exo</span></> : press}</button></BarButton>}
       </BarButtons>
     </div>
   );
@@ -66,14 +67,16 @@ function Words({ words, t }: { readonly words: string; readonly t: Say }) {
     sizes.observe(all);
     return () => { sizes.disconnect(); };
   }, [words]);
-  const isShown = isCut && isOpen;
-  useBarPanel(isShown, useCallback(() => { setOpen(false); }, []), whole, button);
+  if (isOpen && !isCut) setOpen(false);
+  useBarPanel(isOpen, useCallback(() => { setOpen(false); }, []), whole, button);
   return (
-    <span className="words">
-      <span ref={say} className="say" role="status">{words}</span>
-      {isCut && <button ref={button} type="button" className="show-whole" aria-label={t("barWhole")} aria-expanded={isShown} onMouseDown={(event) => { event.preventDefault(); }} onClick={() => { setOpen(!isShown); }} />}
-      {isShown && <div ref={whole} className="whole">{words}</div>}
-    </span>
+    <>
+      <span className="words">
+        <span ref={say} className="say" role="status">{words}</span>
+        {isCut && <button ref={button} type="button" className="show-whole" aria-label={t("barWhole")} aria-expanded={isOpen} onMouseDown={(event) => { event.preventDefault(); }} onClick={() => { setOpen(!isOpen); }} />}
+      </span>
+      {isCut && isOpen && <div ref={whole} className="whole">{words}</div>}
+    </>
   );
 }
 

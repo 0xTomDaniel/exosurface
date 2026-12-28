@@ -158,6 +158,8 @@ async function bar(width: number, pictures: string): Promise<void> {
       await browser.wait(`${DOTS}.ariaExpanded === "true"`);
       await picture("5-under-the-dots");
       await surface.press("Escape");
+    }
+    if (width === 390) {
       await foldingOn(browser).click(`document.querySelector('.exo-bar button[aria-label="Show all of it"]')`);
       await picture("6-words-whole");
     }

@@ -204,3 +204,93 @@ void it("an open outline longer than the window ends above its foot, also when t
   await ann.browser.wait(`${end} === -12`);
   assert.deepEqual(ann.errors(), []);
 });
+
+void it("a paused surface says on a phone that Exo is paused, beside a button that reads Resume and is called Resume Exo; a wide bar has the whole name", { skip }, async (t) => {
+  const { ann, browser, press } = await open(t, PHONE);
+  await press("More");
+  await press("Pause Exo");
+  await says(browser, PAUSED);
+  await browser.wait(named("Resume Exo"));
+  const reads = () => browser.evaluate<string>(`${named("Resume Exo")}.innerText`);
+  assert.equal(await reads(), "Resume");
+  // The letters that are seen end before the dots that stand for the rest.
+  const [end, room] = await browser.evaluate<readonly [number, number]>(`(() => {
+    const say = document.querySelector(".exo-bar [role=status]"), seen = document.createRange();
+    seen.setStart(say.firstChild, 0);
+    seen.setEnd(say.firstChild, "Exo is paused.".length);
+    return [seen.getBoundingClientRect().right, say.getBoundingClientRect().right - parseFloat(getComputedStyle(say).fontSize)];
+  })()`);
+  assert.ok(end <= room, `the sentence ends at ${String(end)}, the room at ${String(room)}`);
+  await browser.size({ ...PHONE, width: 1100 });
+  await browser.wait(`!${DOTS}`);
+  assert.equal(await reads(), "Resume Exo");
+  assert.deepEqual(ann.errors(), []);
+});
+
+void it("a tap on Find Exo, new replies or Resume while the whole words are open does what the button says", { skip }, async (t) => {
+  const { ann, browser, press, replies } = await open(t, PHONE);
+  /** Taps where the button stands, whatever lies over it. */
+  const tapWithWordsOpen = async (name: string) => {
+    await browser.wait(named(name));
+    await press("Show all of it");
+    await browser.wait(`${named("Show all of it")}.ariaExpanded === "true"`);
+    const place = await browser.evaluate<{ x: number; y: number }>(`((one) => { const { left, top, width, height } = one.getBoundingClientRect(); return { x: left + width / 2, y: top + height / 2 }; })(${named(name)})`);
+    await browser.call("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [place] });
+    await browser.call("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+  };
+  const { change } = await (await ann.page.server.client(exoOf(ann.session), context)).get(SurfaceActs, { session: ann.session }, context);
+  const { revision } = await ann.exo.read();
+  await change({ id: "write-far", round: 1, asked: { revision, edits: [{ ref: "l48", old: "Line", new: "Stop" }] } }, context);
+  await tapWithWordsOpen("Find Exo");
+  await browser.wait(`((one) => one.top > 100 && one.bottom < innerHeight)(document.querySelector('.b[data-id="l48"]').getBoundingClientRect())`);
+  await replies.add("one", "l5", "Is this right?");
+  await tapWithWordsOpen("1 new reply");
+  await browser.wait(`[...document.querySelectorAll(".thread .msg")].some((one) => one.textContent.includes("Is this right?"))`);
+  await press("More");
+  await press("Pause Exo");
+  await says(browser, PAUSED);
+  await tapWithWordsOpen("Resume Exo");
+  await browser.wait(`document.querySelector(".exo-bar [role=status]").textContent !== ${JSON.stringify(PAUSED)}`);
+  assert.deepEqual(ann.errors(), []);
+});
+
+void it("Pause held down in a wide bar while Bob pauses does not make Exo go on; the focus stays with it when she pauses by key", { skip }, async (t) => {
+  const { ann, browser } = await open(t, { ...PHONE, width: 1100, phone: false });
+  const bob = await ann.another("Bob");
+  await bob.browser.size({ ...PHONE, width: 1100, phone: false });
+  await browser.wait(named("Pause Exo"));
+  const place = await browser.evaluate<{ x: number; y: number }>(`((one) => { const { left, top, width, height } = one.getBoundingClientRect(); return { x: left + width / 2, y: top + height / 2 }; })(${named("Pause Exo")})`);
+  await browser.call("Input.dispatchMouseEvent", { type: "mousePressed", ...place, button: "left", clickCount: 1 });
+  await foldingOn(bob.browser).click(named("Pause Exo"));
+  await browser.wait(named("Resume Exo"));
+  await browser.call("Input.dispatchMouseEvent", { type: "mouseReleased", ...place, button: "left", clickCount: 1 });
+  // What she did reached the others by the time that a line of hers does.
+  await ann.putCaret("l0");
+  await ann.typeEach("!");
+  await bob.says("l0", "Line 0!");
+  assert.deepEqual(await Promise.all([browser, bob.browser].map((one) => one.evaluate(`${named("Resume Exo")} !== undefined`))), [true, true], "still paused");
+  await browser.evaluate(`${named("Resume Exo")}.focus()`);
+  await ann.press("Enter");
+  await browser.wait(`${FOCUS} === "Pause Exo"`);
+  assert.deepEqual(ann.errors(), []);
+});
+
+void it("a panel that a wider page put away stays away when the page is narrow again", { skip }, async (t) => {
+  const { ann, browser, press } = await open(t, PHONE);
+  const isOpen = (name: string) => `${named(name)}?.ariaExpanded === "true"`;
+  const wide = async (is: boolean) => {
+    await browser.size({ ...PHONE, width: is ? 1100 : 390 });
+    await browser.wait(`Boolean(${DOTS}) === ${String(!is)}`);
+  };
+  for (const name of ["More", "Show all of it"]) {
+    await press(name);
+    await browser.wait(isOpen(name));
+    await wide(true);
+    await press("Outline");
+    await wide(false);
+    await browser.wait(named(name));
+    assert.deepEqual([await browser.evaluate(isOpen(name)), await browser.evaluate(isOpen("Outline"))], [false, true], name);
+    await ann.press("Escape");
+  }
+  assert.deepEqual(ann.errors(), []);
+});
