@@ -26,10 +26,11 @@
     "acceptance-home-stays": {
       "status": "built",
       "pr": 612,
-      "record": "20261228T195003Z-664efbe8",
-      "commit": "df8e56cc66376900bc464c6219b3bf9e66e353b0",
+      "record": "20261228T225828Z-a6187f84",
+      "commit": "c8e9301f0e56ecd2d51e09e562349b4fb17c340f",
       "tests": [
-        "plugins/roam-plugin-exosurface/test/home-stays.test.ts"
+        "plugins/roam-plugin-exosurface/test/home-stays.test.ts",
+        "plugins/roam-plugin-exosurface/test/kept-from-exo.test.ts"
       ]
     },
     "acceptance-list": {
@@ -101,8 +102,8 @@
     "acceptance-name": {
       "status": "built",
       "pr": 612,
-      "record": "20261228T195005Z-1f593a7c",
-      "commit": "df8e56cc66376900bc464c6219b3bf9e66e353b0",
+      "record": "20261228T225830Z-85115325",
+      "commit": "c8e9301f0e56ecd2d51e09e562349b4fb17c340f",
       "tests": [
         "plugins/roam-plugin-exosurface/test/title-in-app.test.ts",
         "plugins/roam-plugin-exosurface/test/naming.test.ts"

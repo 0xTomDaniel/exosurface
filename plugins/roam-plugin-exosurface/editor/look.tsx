@@ -8,6 +8,6 @@ function Pieces({ all }: { readonly all: readonly Piece[] }) {
   return all.map((one, at) => {
     if (typeof one === "string") return <Fragment key={at}>{one}</Fragment>;
     const Tag = TAGS[one.as];
-    return <Tag key={at} className="look" {...(one.as === "link" && { href: one.address, ...LINK })}><Pieces all={one.inside} /></Tag>;
+    return <Tag key={at} className="look" {...(one.as === "link" && { href: one.address, title: one.address, ...LINK })}><Pieces all={one.inside} /></Tag>;
   });
 }

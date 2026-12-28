@@ -1,6 +1,6 @@
 // A person's Home that nobody can delete, and the work saved on it (roam-home#acceptance-home-stays), printed step by step and
 // checked. Real: Pi Roam's server, its own screens and calls, the plugin, Chromium, the pi.json in the test server's own
-// folder. Set by the demo, not by a person's hand: that Exo drew the itinerary.
+// folder. Set by the demo, not by a person's hand: that Exo drew the itinerary. Scripted: the model, which has Exo try.
 import assert from "node:assert/strict";
 import { mkdtemp, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -8,10 +8,12 @@ import { join } from "node:path";
 import { BACKGROUND_CONTEXT as context, type PiRoamPrincipal, type SessionId, type WorkspaceId } from "@earendil-works/pi-roam/v1";
 import { owner, person, type TestServer, thingsStore } from "@earendil-works/pi-roam/v1/testing";
 import { HomeKeeperKind, HomesStayKind } from "../home/stays/contract.ts";
-import { agentWithAdmin, archive, ITS_LINES, ITS_VALUES, livesIn, lockIs, makeSession, moving, placeAndSession, putItinerary, remove, RoamWindow, setStartApp, startRoam, thingOf } from "../test/support/roam-window.ts";
+import { areArchived, exoTries, REFUSED as EXO_REFUSED, runsWhatIsSaid } from "../test/support/exo-tries.ts";
+import { agentWithAdmin, archive, ITS_LINES, ITS_VALUES, livesIn, lockIs, makeSession, moving, placeAndSession, putItinerary, remove, RoamWindow, setModel, setStartApp, startRoam, thingOf } from "../test/support/roam-window.ts";
 import { requireChromium } from "./chromium.ts";
 import { closing, limited, runDemo } from "./limits.ts";
 import { picture } from "./picture.ts";
+import { type ScriptedModel, scriptedModel } from "./scripted-model.ts";
 
 const STEP_MS = 30_000;
 /** What Pi Roam's own screens say when the lock refuses. */
@@ -24,10 +26,11 @@ const SAID = { remove: "deletes", archive: "archives" };
 const step = <T>(window: RoamWindow | undefined, what: string, work: () => Promise<T>): Promise<T> => limited(what, work, window, STEP_MS);
 const workspaceOf = (session: SessionId) => session as string as WorkspaceId;
 
-async function homeStays(server: TestServer): Promise<TestServer> {
+async function homeStays(server: TestServer, model: ScriptedModel): Promise<TestServer> {
   const { pi } = await thingsStore(server.host, context);
   const tom = await owner(server, context);
   await setStartApp(server, tom);
+  await setModel(server, tom, model.baseUrl);
   const mia = await person(server, { name: "Mia" }, context);
   await step(undefined, "the lock in pi.json", () => lockIs(server, true));
   console.log("The server starts. It has put the lock into the Pi's own pi.json, which was not there:");
@@ -101,6 +104,17 @@ async function homeStays(server: TestServer): Promise<TestServer> {
   }
   await sameHome(hers);
 
+  await his.open(first.address); // Pi Roam's own view of Plan would keep its worker up, and so hide that Exo is at rest.
+  for (const [where, its, other] of [["Home", session, plan], ["Plan", plan, session]] as const) {
+    console.log(`Exo itself, asked by Mia on ${where}, with the tools it has there, from a script of its own:`);
+    const told = await step(hers, `Exo to try on ${where}`, () => exoTries({ server, model }, mia, its, { other }));
+    for (const [what, why] of Object.entries(told)) console.log(`  ${what}: ${why}`);
+    assert.deepEqual(told, EXO_REFUSED);
+    assert.deepEqual(await areArchived(server, session, plan), [false, false]);
+    console.log("  ok: neither Home nor Plan is archived or gone once Exo's turn is over");
+  }
+  await sameHome(hers);
+
   const keeper = await thingOf(server, mia, HomeKeeperKind, home);
   console.log("Mia moves what keeps her Home out of it, into her place.");
   const since = performance.now();
@@ -134,18 +148,19 @@ if (process.argv.length > 2) {
 requireChromium();
 runDemo(async () => {
   const work = await mkdtemp(join(tmpdir(), "exo-home-stays-demo-"));
+  const model = await scriptedModel(runsWhatIsSaid);
   let server: TestServer | undefined;
   closing("the windows, the server and its data", async () => {
     // Each is tried, also when one before it failed.
     const ended = [];
-    for (const end of [() => RoamWindow.closeAll(), async () => server?.close(context), () => rm(work, { recursive: true, force: true })]) {
+    for (const end of [() => RoamWindow.closeAll(), async () => server?.close(context), () => model.close(), () => rm(work, { recursive: true, force: true })]) {
       ended.push(...(await Promise.allSettled([end()])));
     }
     const failed = ended.flatMap((one) => (one.status === "rejected" ? [one.reason as unknown] : []));
     if (failed.length > 0) throw new AggregateError(failed, "the demo did not clean up");
   });
   server = await limited("Pi Roam's start", () => startRoam({ everything: true, dataDir: join(work, "data") }));
-  server = await homeStays(server);
+  server = await homeStays(server, model);
   assert.deepEqual(server.errors, [], "Pi Roam reported no error");
   console.log("home-stays: ok");
 });

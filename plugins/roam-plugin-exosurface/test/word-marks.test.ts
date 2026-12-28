@@ -38,6 +38,21 @@ void it("rule: the pieces hold every letter in its order, whatever the words are
   }
 });
 
+void it("rule: a line of any length is read at once, whatever stars are in it", () => {
+  const start = performance.now();
+  for (const words of ["2*3 ", "a* ", "*a ", "**a ", "a** *b ", "*a **b ", '"*a" '].map((one) => one.repeat(40_000)).concat("*".repeat(20_000), "*a ".repeat(5_000) + "a* ".repeat(5_000)))
+    assert.equal(letters(readMarks(words)), words);
+  assert.ok(performance.now() - start < 2_000);
+});
+
+void it("rule: a link shows whom it leads to: words that are the address of another place, and a name or password in the address, make it none", () => {
+  for (const words of [
+    "[https://bank.example](https://other.example)", "[www.bank.example/in](https://other.example/in)", "[**HTTP://bank.example**](https://bank.example.other.example)", "[\u200bhttps://bank.example](https://other.example)",
+    "[in](https://bank.example@other.example)", "[in](https://ann:secret@bank.example)",
+  ]) assert.equal(drawn(readMarks(words)).includes("l<"), false, words);
+  for (const words of ["[https://bank.example](https://bank.example/in?a=1)", "[www.bank.example](http://bank.example)", "[bank](https://other.example)", "[see https://bank.example too](https://other.example)"]) assert.match(drawn(readMarks(words)), /^l</, words);
+});
+
 void it("rule: elsewhere the words stand without marks and addresses", () => {
   assert.equal(withoutMarks("Ask **Bob** for `keys`, *soon*: [the map](https://maps.example)"), "Ask Bob for keys, soon: the map");
 });
