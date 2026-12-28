@@ -15,15 +15,15 @@ interface Bar {
 }
 const BarContext = createContext<Bar>({ tell: () => undefined, placeOf: () => "own" });
 
-/** A button of the bar, for as long as it is there: what is in it goes where the bar has room. `name`: what the dots call it while it waits under them. */
-export function BarButton({ id, name, children }: { readonly id: BarButtonId; readonly name: string; readonly children: ReactNode }) {
+/** A button of the bar, for as long as it is there: what is in it goes where the bar has room. `name`: what the dots call it while it waits under them. `isNarrowOnly`: a wide page has it elsewhere. */
+export function BarButton({ id, name, isNarrowOnly = false, children }: { readonly id: BarButtonId; readonly name: string; readonly isNarrowOnly?: boolean; readonly children: ReactNode }) {
   const { tell, placeOf } = useContext(BarContext);
   useLayoutEffect(() => {
     tell(id, name);
     return () => { tell(id, undefined); };
   }, [tell, id, name]);
   const place = placeOf(id);
-  if (place === undefined) return null;
+  if (place === undefined || (place === "own" && isNarrowOnly)) return null;
   return place === "own" ? <span className="in-bar" data-button={id}>{children}</span> : createPortal(children, place);
 }
 

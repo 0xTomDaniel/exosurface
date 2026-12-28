@@ -380,7 +380,7 @@ function Page({ session, place, title, document, acts, exo }: { readonly session
         {presence.find}
         {page && <SurfaceOutline folds={page.folds} session={session} onReplies={(block, thread) => { openThread(block, thread, true); }} />}
         <SurfaceRemoved marks={marks} session={session} newest={live.other} mayEdit={mayType} removed={document.plain.removed} responses={document.plain.responses} />
-        {clearing.button && <BarButton id="clear" name={t("clear")}>{clearing.button}</BarButton>}
+        {clearing.button}
       </ExoBar>
       <SurfaceTitle {...title} field={name} said={setSaid} toLines={(at) => page?.toFirst(at) ?? false} />
       <div ref={setBox} className="sheet" />

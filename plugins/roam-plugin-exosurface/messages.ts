@@ -26,6 +26,7 @@ export const messages = surfacesPlugin.messages({
     clear: "Clear all but kept",
     cleared: "Cleared everything that isn't kept.",
     clearedBack: "Put the others back",
+    clearedBackShort: "Put back",
     notSavedYet: "Not saved yet.",
     behind: "This page does not show the newest changes yet. It keeps trying.",
     lettersNotKept: "This browser cannot keep what you type. Leave this page open until it is saved.",

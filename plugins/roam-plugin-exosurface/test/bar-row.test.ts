@@ -294,3 +294,26 @@ void it("a panel that a wider page put away stays away when the page is narrow a
   }
   assert.deepEqual(ann.errors(), []);
 });
+
+void it("while the foot offers to put back what was cleared, a phone's bar has Put back first, before Resume, and the foot its words alone; a wide page has the button at the foot", { skip }, async (t) => {
+  const { ann, browser, press } = await open(t, PHONE);
+  const foot = () => browser.evaluate<string>(`[...document.querySelectorAll(".foot [role=status]")].map((one) => one.innerText.trim()).join()`);
+  await press("More");
+  await press("Pause Exo");
+  await press("More");
+  await press("Clear all but kept");
+  await shows(browser, "Put the others back", "Outline", "More. Waiting there: Resume Exo");
+  assert.equal(await browser.evaluate(`${named("Put the others back")}.innerText`), "Put back");
+  assert.equal(await foot(), "Cleared everything that isn't kept.");
+  await browser.size({ ...PHONE, width: 1100 });
+  await browser.wait(`!${DOTS}`);
+  assert.equal(await browser.evaluate(`${named("Put the others back")} === undefined`), true, "not in a wide bar");
+  assert.match(await foot(), /Put the others back$/);
+  await browser.size(PHONE);
+  await press("Put the others back");
+  await browser.wait(`document.querySelectorAll(".sheet .b:not(.blank)").length === ${String(LINES.length)}`);
+  // The page went to the lines that are back.
+  await shows(browser, "Resume Exo", "Outline", "More");
+  assert.equal(await foot(), "");
+  assert.deepEqual(ann.errors(), []);
+});

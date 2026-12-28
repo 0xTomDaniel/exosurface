@@ -23,10 +23,14 @@ async function two(t: TestContext) {
   const bob = await ann.another("Bob");
   return { ann, bob, hers: { ...foldingOn(ann.browser), ...handleOn(ann.browser) }, his: { ...foldingOn(bob.browser), ...handleOn(bob.browser) } };
 }
-const Found = z.object({ result: z.object({ objectId: z.string() }) });
-const Buttons = z.object({ nodes: z.array(z.object({
-  name: z.object({ value: z.string() }).optional(),
-  properties: z.array(z.object({ name: z.string(), value: z.object({ value: z.unknown().optional() }) })).optional(),
+/** What the browser answers, whole: a field it does not name is an error. What is not read here is `unknown`. */
+const Found = z.strictObject({ result: z.strictObject({ type: z.literal("object"), subtype: z.literal("node"), className: z.string(), description: z.string(), objectId: z.string() }) });
+const Said = z.strictObject({ type: z.string(), value: z.unknown().optional(), relatedNodes: z.unknown().optional(), sources: z.unknown().optional() });
+const Buttons = z.strictObject({ nodes: z.array(z.strictObject({
+  nodeId: z.string(), ignored: z.boolean(), ignoredReasons: z.unknown().optional(), role: Said.optional(), chromeRole: Said.optional(),
+  name: Said.extend({ value: z.string() }).optional(), description: Said.optional(), value: Said.optional(),
+  properties: z.array(z.strictObject({ name: z.string(), value: Said })).optional(),
+  parentId: z.string().optional(), childIds: z.array(z.string()).optional(), backendDOMNodeId: z.number().int().optional(), frameId: z.string().optional(),
 })) });
 /** The buttons of the surface as a screen reader has them, each with whether it is expanded. */
 async function buttonsIn(browser: Browser) {
