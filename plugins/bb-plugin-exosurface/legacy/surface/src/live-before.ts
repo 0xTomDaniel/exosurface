@@ -90,7 +90,7 @@ export interface HeldBlock {ref: Ref; type: string; parent: Ref | null; words: W
  */
 export interface RemovedBlock {ref: Ref; block: Omit<Went, 'words' | 'parent' | 'before'>; words: Went['words']; held: HeldBlock[]; place: Pick<Went, 'parent' | 'before'>; by: RemovedRow['by']; when: string; cause: RemovedRow['cause']}
 /**
- * The blocks someone removed, the newest first: no joined line, closed column or what an undo took away. `acts` has the
+ * The blocks someone removed, the last removed first, also after an undo had them gone again: no joined line, closed column or what an undo took away. `acts` has the
  * operations that removed a block with others inside it.
  */
 export function removedBlocks(rows: readonly RemovedRow[], acts: readonly OperationRow[]): RemovedBlock[] {
@@ -104,7 +104,7 @@ export function removedBlocks(rows: readonly RemovedRow[], acts: readonly Operat
   // An operation has its blocks in reading order, the rows are in none. Its revision is not always theirs: an undo may have them gone again.
   const actOf = (by: OperationRow['author'], id: string) => `${by.kind} ${by.kind === 'person' ? by.person : by.session} ${id}`;
   const orders = new Map(acts.map(({author, id, changed}) => [actOf(author, id), changed.map(({ref}) => ref)]));
-  return roots.sort((one, two) => two.revision - one.revision).map(({ref, was: {words, parent, before, ...block}, by, operation, time, cause}) => {
+  return roots.sort((one, two) => one.time === two.time ? two.revision - one.revision : one.time < two.time ? 1 : -1).map(({ref, was: {words, parent, before, ...block}, by, operation, time, cause}) => {
     const order = orders.get(actOf(by, operation)) ?? [], held = (inside.get(ref) ?? []).sort((one, two) => order.indexOf(one.ref) - order.indexOf(two.ref));
     return {ref, block, words, held: held.map(({ref: its, was}) => ({ref: its, type: was.type, parent: was.parent, words: was.words})), place: {parent, before}, by, when: time, cause};
   });

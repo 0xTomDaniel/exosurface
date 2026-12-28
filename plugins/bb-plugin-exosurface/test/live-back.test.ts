@@ -41,7 +41,7 @@ class Desk {
     const past = act === null || first?.do !== 'undo' ? null : goneBefore(act);
     if (act !== null && past !== null) this.acts.filter(({revision}) => revision < act.revision).reverse().some(past.isLast);
     const known = {before: null, ...past !== null && {went: past.went}, used: (ref: Ref) => gone(ref) !== null, removed: gone, cut: null, act, later: this.acts.filter(({revision}) => revision > since)};
-    const outcome = apply(this.#surface(), {id: `op${String(this.head.revision + 1)}`, author, time: '2026-12-28T10:00:00.000Z', seen, edits, ...author.kind === 'exo' ? {round: 1, why: 'So it is complete'} : {}}, known, (ref, slot) => this.words[`${ref} ${slot}`] ?? '');
+    const outcome = apply(this.#surface(), {id: `op${String(this.head.revision + 1)}`, author, time: new Date(Date.UTC(2026, 11, 28, 10, this.head.revision)).toISOString(), seen, edits, ...author.kind === 'exo' ? {round: 1, why: 'So it is complete'} : {}}, known, (ref, slot) => this.words[`${ref} ${slot}`] ?? '');
     this.standing = suggestionsAfter(this.standing, outcome);
     if (!outcome.ok) return outcome;
     const {save} = outcome;
@@ -94,8 +94,8 @@ class Desk {
     return this.act(...told.edits);
   }
   undo(operation: string): string { return this.act({do: 'undo', operation}); }
-  /** All that stands, with Keep and priority, and what the Removed list has. */
-  state() { return {blocks: this.shown().map(({ref, type, value, words, parent, keep, priority}) => ({ref, type, value, words, parent, keep, priority})), removed: removedBlocks(Object.values(this.removed), this.acts).map(({ref, words}): [Ref, Record<string, string>] => [ref, words]).sort(([one], [two]) => one < two ? -1 : 1)}; }
+  /** All that stands, with Keep and priority, what the Removed list has, the newest first, and the line that has the words and comments of each joined one. */
+  state() { return {blocks: this.shown().map(({ref, type, value, words, parent, keep, priority}) => ({ref, type, value, words, parent, keep, priority})), removed: removedBlocks(Object.values(this.removed).sort((one, two) => one.ref < two.ref ? -1 : 1), this.acts).map(({ref, words}): [Ref, Record<string, string>] => [ref, words]), joined: Object.values(this.removed).flatMap(({ref, into}) => into === undefined ? [] : [[ref, into]]).sort()}; }
   outline(): string { return this.shown().map(({ref, parent}) => parent === null ? ref : `${parent}/${ref}`).join(' '); }
 }
 
@@ -211,7 +211,7 @@ void test('rule: Removed is after an undo as it was before: with the words a blo
   desk.act({do: 'remove', ref: 'in'});
   desk.act({do: 'turn', ref: 'l', block: heading});
   desk.act({do: 'remove', ref: 'l'});
-  const removed = [['a', {'': 'Written since'}], ['in', {'': 'Inside'}], ['l', {'': 'List'}]];
+  const removed = [['l', {'': 'List'}], ['in', {'': 'Inside'}], ['a', {'': 'Written since'}]];
   assert.deepEqual(desk.state().removed, removed);
   undone(desk, () => desk.back(version));
   desk.undo(desk.acts.at(-1)?.id ?? '');
@@ -352,6 +352,84 @@ void test('rule: only a person brings back, only a block that went, and what was
   assert.deepEqual(desk.edits(version), {ok: true, edits: []});
 });
 
+const NOTE = {id: 'note', holds: 'words'}, WHO = {id: 'who', holds: 'words'}, COST = {id: 'cost', holds: 'number'};
+const fields = (...value: {id: string; holds: string}[]): Edit => ({do: 'value', ref: 't', field: 'fields', value});
+/** The table's columns, and what a row says and holds. */
+const ruled = (desk: Desk, row: Ref) => {
+  const its = desk.shown().find(({ref}) => ref === row);
+  return [(desk.blocks['t']?.value['fields'] as unknown as {id: string}[]).map(({id}) => id), its?.words, its?.value['fields']];
+};
+
+void test('rule: a table brought back alone keeps the columns added since and has those that went again: no row loses a word or a value', () => {
+  const desk = deskOf(...table('t'));
+  const version = desk.version();
+  desk.act(fields(WHO, NOTE, COST, {id: 'left', holds: 'number'}));
+  desk.act({do: 'text', ref: 't', old: 'Costs', new: 'Prices'}, {do: 'text', ref: 't', slot: 'field:note', old: '', new: 'Note'}, {do: 'text', ref: 't1', slot: 'cell:note', old: '', new: 'By the window'}, {do: 'value', ref: 't1', field: 'cell:left', value: {number: 3, unit: ''}});
+  undone(desk, () => desk.back(version, 't'));
+  assert.deepEqual(ruled(desk, 't1'), [['who', 'note', 'cost', 'left'], {'': 'Flights', 'cell:who': 'Ann', 'cell:note': 'By the window'}, {cost: {number: 1, unit: '$'}, left: {number: 3, unit: ''}}]);
+  assert.deepEqual([desk.words['t '], desk.words['t field:note']], ['Costs', 'Note']);
+  desk.act(fields(NOTE, COST));
+  undone(desk, () => desk.back(version, 't'));
+  assert.deepEqual([...ruled(desk, 't1').slice(0, 2), desk.words['t field:who']], [['note', 'who', 'cost'], {'': 'Flights', 'cell:who': '', 'cell:note': 'By the window'}, 'Who']);
+  // A column that holds something else since stays as it is, with what stands in it.
+  desk.act(fields({id: 'who', holds: 'number'}, NOTE, COST));
+  desk.act({do: 'value', ref: 't1', field: 'cell:who', value: {number: 2, unit: ''}});
+  assert.deepEqual(desk.edits(version, 't'), {ok: true, edits: []});
+});
+
+void test('rule: a row kept since keeps its words and values when a whole version comes back: a column of its table stays for it, empty in the rows of the version; one that no kept row has anything in goes', () => {
+  const desk = deskOf(...table('t'));
+  const version = desk.version(), row: Edit = put('mine', {type: 'item', text: true, value: {fields: {left: {number: 4, unit: ''}}}}, {'': 'Tram', 'cell:who': '', 'cell:note': 'Line 28', 'cell:more': ''}, 't');
+  desk.act(fields(WHO, NOTE, COST, {id: 'left', holds: 'number'}, {id: 'more', holds: 'words'}));
+  desk.act(row, {do: 'text', ref: 't1', slot: 'cell:note', old: '', new: 'By the window'}, {do: 'text', ref: 't1', slot: 'cell:more', old: '', new: 'More'});
+  desk.act({do: 'keep', ref: 'mine', keep: 'words'});
+  undone(desk, () => desk.back(version));
+  assert.deepEqual(ruled(desk, 'mine'), [['who', 'note', 'cost', 'left'], {'': 'Tram', 'cell:who': '', 'cell:note': 'Line 28'}, {left: {number: 4, unit: ''}}]);
+  assert.deepEqual(ruled(desk, 't1').slice(1), [{'': 'Flights', 'cell:who': 'Ann', 'cell:note': ''}, {cost: {number: 1, unit: '$'}}]);
+  assert.deepEqual(desk.edits(version), {ok: true, edits: []}, 'all is as it was but what is kept');
+});
+
+void test('rule: a kept group stays one where a version had one of its blocks in another: none ends in itself, and each has its words again', () => {
+  const desk = deskOf(put('b', group('card'), {'': 'Box'}), say('a', 'One', 'b'), say('c', 'Two'));
+  const version = desk.version();
+  desk.act({do: 'move', ref: 'a', parent: null, before: 'b'});
+  desk.act({do: 'keep', ref: 'a', keep: 'words', with: ['b']});
+  desk.act({do: 'text', ref: 'a', old: 'One', new: 'First'}, {do: 'text', ref: 'c', old: 'Two', new: 'Second'});
+  undone(desk, () => desk.back(version));
+  assert.equal(desk.outline(), 'a b c');
+  assert.deepEqual(['a ', 'b ', 'c '].map(key => desk.words[key]), ['One', 'Box', 'Two']);
+});
+
+void test('rule: a version whose blocks stand in each other is refused in words', () => {
+  const desk = deskOf(say('c', 'Two'));
+  const box = (ref: Ref, parent: Ref) => ({ref, type: 'group', value: {as: 'card'}, words: {'': 'Box'}, parent});
+  const told = desk.edits([...desk.version(), box('a', 'b'), box('b', 'a')]);
+  assert.match(told.ok ? '' : told.reason, /Nothing was changed/);
+});
+
+void test('rule: a joined line brought back alone is at the other line again after an undo, and so are its comments', () => {
+  const desk = deskOf(say('a', 'One'), say('b', 'Two'));
+  const version = desk.version();
+  desk.act({do: 'join', ref: 'b', into: 'a'});
+  undone(desk, () => desk.back(version, 'b'));
+  desk.undo(desk.acts.at(-1)?.id ?? '');
+  assert.deepEqual(desk.state().joined, [['b', 'a']]);
+});
+
+void test('rule: Removed has its order again after an undo, also around what did not come back', () => {
+  const desk = deskOf(say('a', 'One'), say('b', 'Two'), say('c', 'Three'));
+  const version = desk.version();
+  desk.act(say('new', 'New'));
+  for (const ref of ['b', 'new', 'a', 'c']) desk.act({do: 'remove', ref});
+  const order = () => desk.state().removed.map(([ref]) => ref);
+  undone(desk, () => desk.back(version));
+  desk.undo(desk.acts.at(-1)?.id ?? '');
+  assert.deepEqual(order(), ['c', 'a', 'new', 'b']);
+  undone(desk, () => desk.back(version, 'b'));
+  desk.undo(desk.acts.at(-1)?.id ?? '');
+  assert.deepEqual(order(), ['c', 'a', 'new', 'b']);
+});
+
 void test('rule: from any surface to any earlier version of it: it reads as that version, and undo and redo are exact', () => {
   let done = 0;
   for (let seed = 1; done < 40; seed++) {
@@ -376,4 +454,79 @@ void test('rule: from any surface to any earlier version of it: it reads as that
     if (told.edits.length > 0) undone(desk, () => desk.back(version));
     assert.deepEqual(desk.holds(), was, `seed ${String(seed)}`);
   }
+});
+
+/** What a block says and holds, without what is empty: a table's rows get an empty cell with each new column. */
+const said = ({words, value}: Shown) => JSON.stringify([Object.entries(words).filter(([, text]) => text !== '').sort(), Object.entries((value['fields'] ?? value) as Record<string, unknown>).sort()]);
+/** Each joined line leads to one that stands or is itself in Removed, so its comments have a place. */
+function placed(desk: Desk, why: string): void {
+  for (const {ref} of Object.values(desk.removed)) {
+    const seen = new Set<Ref>();
+    for (let at: Ref | undefined = ref; at !== undefined;) {
+      const row: RemovedRow | undefined = desk.removed[at];
+      assert.ok(!seen.has(at) && (row !== undefined || desk.order.includes(at)), why);
+      seen.add(at);
+      assert.ok(row?.how !== 'joined' || row.into, why);
+      at = row?.how === 'joined' ? row.into : undefined;
+    }
+  }
+}
+void test('rule: from any surface with kept rows, groups, joins and columns that came and went, a version or one block of it comes back without a lost block, a lost kept word or a comment with no place, and undo and redo are exact', () => {
+  let whole = 0, alone = 0;
+  for (let seed = 1; seed <= 150; seed++) {
+    const random = randomOf(seed), desk = new Desk(), one = <T>(of: readonly T[]) => of[random(of.length)];
+    desk.act(...anySurface(random, 10) as Edit[], ...table('t'), say('a', 'One'), say('b', 'Two'), put('box', group('card'), {'': 'Box'}), say('in', 'Inside', 'box'));
+    const version = desk.drawn(), was = desk.holds();
+    if (version === null) continue;
+    for (let n = 0; n < 16; n++) {
+      const [at, to, last, id] = [one(desk.shown()), one(desk.shown()), one(desk.acts), `n${String(n)}`];
+      if (at === undefined || to === undefined || last === undefined) break;
+      const beside = desk.shown().filter(({parent}) => parent === at.parent), rows = desk.shown().filter(({type}) => type === 'items'), its = one(rows), lines = desk.shown().filter(({type}) => type === 'text');
+      const [slot, text] = one(Object.entries(at.words)) ?? ['', ''], columns = (its?.value['fields'] ?? []) as unknown as {id: string; holds: string}[];
+      const row = its && put(id, {type: 'item', text: true, value: {fields: {}}}, {'': 'Row', ...Object.fromEntries(columns.flatMap(({id: name, holds}) => holds === 'words' ? [[`cell:${name}`, 'Said']] : []))}, its.ref);
+      const some: Edit[][] = [
+        [{do: 'remove', ref: at.ref}], [{do: 'move', ref: at.ref, parent: to.parent, before: to.ref}], [{do: 'move', ref: at.ref, parent: to.ref, before: null}],
+        [say(id, 'New', to.parent, to.ref), ...random(2) === 0 ? [{do: 'keep', ref: id, keep: 'words'} as const] : []],
+        [{do: 'join', ref: one(lines)?.ref ?? '', into: one(lines)?.ref ?? ''}],
+        [{do: 'keep', ref: at.ref, keep: 'words', with: [one(beside)?.ref ?? '']}], [{do: 'keep', ref: at.ref, keep: random(3) === 0 ? null : 'words'}],
+        text === '' ? [{do: 'text', ref: at.ref, slot, old: '', new: 'First words'}] : [{do: 'text', ref: at.ref, slot, old: text, new: 'Other words'}],
+        its ? [{do: 'value', ref: its.ref, field: 'fields', value: [...columns, {id, holds: random(3) === 0 ? 'number' : 'words'}]}] : [],
+        its ? [{do: 'value', ref: its.ref, field: 'fields', value: columns.filter(column => column !== one(columns))}] : [],
+        its ? [{do: 'value', ref: its.ref, field: 'fields', value: columns.map(column => random(2) === 0 ? column : {...column, holds: 'words'})}] : [],
+        row ? [row, ...random(2) === 0 ? [{do: 'keep', ref: id, keep: 'words'} as const] : []] : [],
+        [{do: 'undo', operation: last.id}],
+      ];
+      const edits = one(some) ?? [];
+      // What the document refuses is simply not done.
+      if (edits.length > 0 && !(edits[0]?.do === 'undo' && last.id === 'op1')) desk.take(ann, edits);
+    }
+    const ref = one(version)?.ref ?? '';
+    for (const only of [ref, 't', undefined]) {
+      const why = `seed ${String(seed)}, ${only ?? 'whole'}`, before = desk.shown(), told = desk.edits(version, only), had = new Set(version.map(block => block.ref));
+      if (only === undefined) assert.ok(told.ok, why);
+      if (!told.ok || told.edits.length === 0) continue;
+      if (only !== undefined && !desk.take(ann, told.edits).ok) continue;
+      // Columns whose blocks all stand elsewhere close again at once: nothing came back.
+      if (only !== undefined && desk.acts.at(-1)?.changed.length === 0) continue;
+      if (only !== undefined) desk.undo(desk.acts.at(-1)?.id ?? '');
+      undone(desk, () => desk.back(version, only));
+      if (only === undefined) whole++; else alone++;
+      placed(desk, why);
+      const after = new Map(desk.shown().map(block => [block.ref, block]));
+      for (const block of before) {
+        if (only === undefined ? block.keep === null || had.has(block.ref) : block.ref === only) continue;
+        const now = after.get(block.ref);
+        assert.ok(now, `${why}: ${block.ref} is there`);
+        assert.equal(said(now), said(block), `${why}: ${block.ref}`);
+      }
+      const holding = (its: Pick<Shown, 'value'>, slot: string) => (its.value['fields'] as unknown as {id: string; holds: string}[] | undefined)?.find(({id}) => `field:${id}` === slot)?.holds;
+      // A column that holds something else now stays as it is for a kept row, its name too.
+      if (only === undefined) for (const old of was) {
+        const now = after.get(old.ref);
+        for (const [slot, text] of Object.entries(old.words)) if (now?.words[slot] !== undefined && (!slot.startsWith('field:') || holding(now, slot) === holding(old, slot))) assert.equal(now.words[slot], text, `${why}: ${old.ref} ${slot}`);
+      }
+      if (only !== undefined && random(2) === 0) desk.undo(desk.acts.at(-1)?.id ?? '');
+    }
+  }
+  assert.ok(whole > 100 && alone > 60, `${String(whole)} whole, ${String(alone)} alone`);
 });

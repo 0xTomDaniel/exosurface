@@ -386,7 +386,7 @@ class Working {
     if (!turned && fields.length > 0 && since.some(one => one.turned)) throw holdsNewWork(ref);
     if (since.some(one => !one.own && ((turned === true && (one.turned ?? one.fields.length > 0)) || (keep && one.keep) || (priority && one.priority) || one.fields.some(field => fields.includes(field))))) throw changedMeanwhile(ref);
     let {value} = turned ? was : block;
-    if (!turned) for (const field of fields) value = withCell(block.type, value, field, block.type === 'item' && field !== 'tone' ? cellsOf(was.value)[cellOf(field)] : was.value[field]);
+    if (!turned) for (const field of fields) value = withCell(block.type, value, field, block.type === 'item' && field !== 'tone' ? ownOf(cellsOf(was.value), cellOf(field)) : ownOf(was.value, field));
     // A spelling comes back only with the number and the unit it was of.
     if (!turned && block.type === 'input') ({value} = withoutStale({...block, value}, {was: was.value, how: 'changed'}, null));
     for (const field of fields) this.#put(this.at(ref), {value}, {field});
@@ -704,6 +704,8 @@ function whyOf({why = ''}: Operation): string | null {
 }
 /** The edits that are an operation of their own. */
 const ALONE = new Set<Edit['do']>(['undo', 'putBack', 'split', 'join']);
+/** A field may have the name of something every object has. */
+const ownOf = (value: Block['value'], field: string): Json | undefined => Object.hasOwn(value, field) ? value[field] : undefined;
 const cellsOf = (value: Block['value']) => (value['fields'] ?? {}) as Block['value'];
 /** `value` of a block of that type with one field or, of an item, one cell set or taken away. */
 const withCell = (type: string, value: Block['value'], field: string, to: Json | undefined): Block['value'] =>

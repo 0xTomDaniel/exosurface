@@ -103,6 +103,16 @@ export class Tree {
     for (const ref of refs) this.#parent.delete(ref);
   }
   whole(ref: Ref): Ref[] { return [ref, ...this.under(ref).flatMap(child => this.whole(child))]; }
+  /** Whether every block is reached from the surface, once. */
+  isWhole(): boolean {
+    const seen = new Set<Ref>(), next = [...this.under(null)];
+    for (let ref = next.pop(); ref !== undefined; ref = next.pop()) {
+      if (seen.has(ref)) return false;
+      seen.add(ref);
+      next.push(...this.under(ref));
+    }
+    return seen.size === this.#parent.size;
+  }
   /** Whether `ref` stands in one of `refs`, however deep. */
   isIn(refs: ReadonlySet<Ref>, ref: Ref): boolean {
     for (let above = this.#parent.get(ref); above !== undefined && above !== null; above = this.#parent.get(above)) if (refs.has(above)) return true;
