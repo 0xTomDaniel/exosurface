@@ -69,10 +69,16 @@ const Removed = union([
   Unread,
 ]);
 
-const State = nullable(obj({ type: str(), value: map(unknown()), words: map(str()), parent: nullable(str()) }));
+/** `priority`, `keep`: none when it has none; of a Keep, what of it is kept. */
+const State = nullable(obj({ type: str(), value: map(unknown()), words: map(str()), parent: nullable(str()), priority: opt(oneOf("high", "medium", "low")), keep: opt(oneOf("words", "value")) }));
 const did = {
   rounds: arr(int({ min: 0 })),
   blocks: arr(obj({ ref: str(), before: State, after: State, moved: bool(), why: opt(str()), whyMoved: opt(str()), place: nullable(obj({ parent: nullable(str()), before: nullable(str()) })) })),
+  /**
+   * What Exo wrote in comments for it, the oldest first. `on`: the line it shows on now, null when that is gone. `answered`:
+   * someone wrote after it, so it stays when the rest is taken back. `own`: it is in the thread of the act itself.
+   */
+  comments: arr(obj({ id: str(), on: nullable(str()), text: str(), answered: bool(), own: bool() })),
 };
 /**
  * All that Exo did for one act of a person's and that is still its doing, in whichever rounds: `blocks` as in `Round`. `on`
@@ -126,8 +132,8 @@ const Edit = union([
   obj({ do: lit("move"), ref: str(), parent: nullable(str()), before: nullable(str()) }),
   /** Takes back the operation of that id: the caller's own, or for a person else Exo's. The only edit of its operation. */
   obj({ do: lit("undo"), operation: str({ min: 1 }) }),
-  /** Takes back all that Exo did to those blocks in those rounds, for a person, or none of it when someone changed one since. With `cause`, only what it did for that act. The only edit of its operation. */
-  obj({ do: lit("undo"), rounds: arr(int({ min: 0 }), { min: 1 }), refs: arr(str(), { min: 1 }), cause: opt(str()) }),
+  /** Takes back what Exo did to those blocks in those rounds, for a person: all of them, or none when one is refused. What someone changed again on a block stays theirs and the rest of it goes back; one where nothing else of Exo's is left is refused. With `cause`, only what it did for that act. `comments`: with them what it wrote there, but for each that someone answered; there may be nothing else to take back. The only edit of its operation. */
+  obj({ do: lit("undo"), rounds: arr(int({ min: 0 })), refs: arr(str()), cause: opt(str()), comments: opt(arr(str(), { min: 1 })) }),
   obj({ do: lit("remove"), ref: str() }),
   /** Puts back a removed block with what went with it, as near as it can to where it stood. The only edit of its operation. */
   obj({ do: lit("putBack"), ref: str() }),

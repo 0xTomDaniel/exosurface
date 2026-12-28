@@ -2,7 +2,7 @@
 // Kept for that is one revision a block, never words: the earlier ones are the live document's. This file alone makes the rows,
 // in the store that keeps the surface.
 import { isDeepStrictEqual } from "node:util";
-import { eq, int, query, SessionId, str } from "@earendil-works/pi-roam/v1";
+import { eq, int, SessionId, str } from "@earendil-works/pi-roam/v1";
 import type { ChangedState } from "../roam-page-code/built/live-before.js";
 import { withData } from "./dispatch.ts";
 import { surfacesPlugin } from "./plugin.ts";
@@ -26,16 +26,8 @@ export function knownOf(self: Pick<RowsSelf, "table">) {
     know: (tx: ServerTx, session: SessionId, refs: readonly string[], revision: number): void => {
       for (const ref of new Set(refs)) tx.put(rows, { session, ref, revision });
     },
-    /** After which revision what people took back is told. On a surface that has no row for it yet, after the last thing Exo knows. */
-    backAfter: async (tx: ServerTx, session: SessionId): Promise<number> => {
-      const told = await tx.get(rows, { session, ref: BACK });
-      if (told !== undefined) return told.revision;
-      let last = 0;
-      for await (const { revision } of tx.rows(rows, query(Known).where((row) => eq(row.session, session)))) last = Math.max(last, revision);
-      return last;
-    },
-    /** After which revision its values that lost are told. Not after what it changed itself since: that told it of none. */
-    lostAfter: async (tx: ServerTx, session: SessionId): Promise<number> => (await tx.get(rows, { session, ref: BACK }))?.revision ?? 0,
+    /** After which revision what people took back, or wrote over unseen, is told; 0: Exo was told of none yet. Not after what it changed itself since: that told it of none. */
+    backAfter: async (tx: ServerTx, session: SessionId): Promise<number> => (await tx.get(rows, { session, ref: BACK }))?.revision ?? 0,
     /** Exo was told all that was taken back, or lost, up to `revision`. */
     toldBack: async (tx: ServerTx, session: SessionId, revision: number): Promise<void> => {
       const told = await tx.get(rows, { session, ref: BACK });
@@ -49,6 +41,8 @@ export function knownOf(self: Pick<RowsSelf, "table">) {
 }
 
 type State = NonNullable<ChangedState["now"]>;
+/** A priority or a Keep that is not there is null. */
+type Told = Partial<Omit<State, "priority" | "keep"> & { readonly [K in "priority" | "keep"]: State[K] | null }>;
 interface Change {
   /** None for blocks removed, or taken back, together: they are `refs`. */
   readonly ref?: string;
@@ -62,9 +56,9 @@ interface Change {
   /** Of a value of its own that a person's took the place of: all there is to say. */
   readonly say?: string;
   /** Only what is not as it was. */
-  readonly before?: Partial<State>;
+  readonly before?: Told;
   /** All its words, and of the rest what is not as it was. */
-  readonly now?: Partial<State>;
+  readonly now?: Told;
 }
 
 const same = (one: unknown, other: unknown) => isDeepStrictEqual(one, other);
@@ -74,18 +68,20 @@ const isBlank = ({ before, now }: ChangedState) =>
 /** A moved heading takes its section along. */
 const movedOf = ({ type, value }: State) => (type === "text" && value["as"] === "heading" ? "moved, with its section" : "moved");
 
-/** One block's change; undefined when it is as Exo knew it, or never was there. */
-function changeOf(changed: ChangedState): Change | undefined {
+/** One block's change, of what was taken back its Keep too; undefined when it is as Exo knew it, or never was there. */
+function changeOf(changed: ChangedState, isBack = false): Change | undefined {
   const { ref, before, now, moved } = changed;
   if (isBlank(changed)) return undefined;
   if (now === null) return before === null ? undefined : { ref, type: before.type, how: "removed", before: { words: before.words } };
-  const { type, value, words, parent } = now;
-  if (before === null) return { ref, type, how: "new", now: { value, words, parent } };
+  const { type, value, words, parent, priority, keep } = now;
+  if (before === null) return { ref, type, how: "new", now: { value, words, parent, ...(priority !== undefined && { priority }) } };
   const reworded = Object.fromEntries(Object.entries(before.words).filter(([slot, old]) => words[slot] !== old));
   const parts = {
     ...(before.type !== type && { type: before.type }),
     ...(!same(before.value, value) && { value: before.value }),
     ...((Object.keys(reworded).length > 0 || !same(Object.keys(before.words).sort(), Object.keys(words).sort())) && { words: reworded }),
+    ...(before.priority !== priority && { priority: before.priority ?? null }),
+    ...(isBack && before.keep !== keep && { keep: before.keep ?? null }),
   };
   const isChanged = Object.keys(parts).length > 0;
   if (!isChanged && !moved) return undefined;
@@ -94,7 +90,7 @@ function changeOf(changed: ChangedState): Change | undefined {
     ref, type,
     how: [...(isChanged ? ["changed"] : []), ...(moved ? [movedOf(now)] : [])].join(" and "),
     ...(Object.keys(was).length > 0 && { before: was }),
-    now: { ...("value" in was && { value }), words, ...("parent" in was && { parent }) },
+    now: { ...("value" in was && { value }), words, ...("parent" in was && { parent }), ...("priority" in was && { priority: priority ?? null }), ...("keep" in was && { keep: keep ?? null }) },
   };
 }
 
@@ -103,7 +99,7 @@ const WHOLE = 20_000;
 
 /** What was taken back in one act, as one change: `before` is what Exo had made. */
 function backOf({ by, cause, blocks }: TakenBack, teller: string): readonly Change[] {
-  const its = blocks.flatMap((block) => changeOf(block) ?? []);
+  const its = blocks.flatMap((block) => changeOf(block, true) ?? []);
   const refs = its.flatMap(({ ref }) => ref ?? []);
   const [one] = its;
   if (one === undefined) return [];

@@ -86,6 +86,33 @@ void it("a response is taken back with what someone changed since, so that it go
   assert.deepEqual(await taken("Take back: Ann's comment on Lunch"), { do: "undo", rounds: [4], refs: ["museum"], cause: "a" });
 });
 
+void it("rule: a response is told and taken back with the comments nobody answered", { skip }, async () => {
+  const wrote = (id: string, on: Ref, answered = false, own = false) => ({ id, on, text: `About ${on}`, answered, own });
+  const its = { ...hers, comments: [wrote("one", "lunch"), wrote("two", "museum", true), wrote("three", "lunch", false, true)] };
+  const only = { ...response("c", "Cat", "lunch"), rounds: [], comments: [wrote("four", "lunch")] };
+  const told: Round = { ...round(its, his), comments: its.comments };
+  assert.deepEqual((await rows(NOW, told)).slice(0, 2), ["Exo added 1, changed 1 and removed 1 blocks and wrote 2 comments · 1 comment stays: someone answered it | Take all back", "Exo changed 2 blocks and wrote 2 comments for Ann's comment on Lunch · 1 comment stays: someone answered it | Take back"]);
+  assert.deepEqual(await taken("Take all back"), { do: "undo", rounds: [4], refs: ["museum", "tram", "taxi"], comments: ["one", "three"] });
+  assert.deepEqual(await taken("Take back: Ann's comment on Lunch"), { do: "undo", rounds: [4], refs: ["museum", "tram"], cause: "a", comments: ["one", "three"] });
+  const change = response("a", "Ann", "lunch", museum);
+  assert.deepEqual(await rows(NOW, { ...round(change, only), comments: only.comments }), ["Exo changed 1 block and wrote 1 comment | Take all back", "Exo changed 1 block for Ann's comment on Lunch | Take back", "Exo wrote 1 comment for Cat's comment on Lunch | Take back"]);
+  const said = (one: Response) => browser.evaluate(`marks.said(${JSON.stringify(one)})`);
+  const act = "Cat's comment on Lunch";
+  assert.deepEqual(await said(only), { did: "wrote 1 comment", act, stays: "", canGoBack: true });
+  assert.deepEqual(await said({ ...only, comments: [wrote("four", "lunch", true)] }), { did: "wrote 1 comment", act, stays: "1 comment stays: someone answered it", canGoBack: false });
+});
+
+void it("rule: a line whose priority or Keep alone Exo set is a change of its own in the summary and the response, and says what was set; an added line Exo kept itself goes back too", { skip }, async () => {
+  const tagged = { ...did("lunch", line("Lunch"), line("Lunch")), after: { ...line("Lunch"), priority: "high", keep: "words" } } as const;
+  const kept: RoundBlock = { ...did("tram", null, line("Tram 28")), after: { ...line("Tram 28"), keep: "words" } };
+  const its = response("a", "Ann", "lunch", tagged, kept);
+  assert.deepEqual(await rows(NOW, { rounds: [4], blocks: its.blocks }, { kept: ["tram"] }), ["Exo added 1 and marked 1 blocks | Take all back"]);
+  assert.deepEqual(await taken("Take all back"), { do: "undo", rounds: [4], refs: ["lunch", "tram"] });
+  assert.deepEqual(await browser.evaluate(`marks.said(${JSON.stringify({ ...its, blocks: [tagged] })})`), { did: "marked 1 block", act: "Ann's comment on Lunch", stays: "", canGoBack: true });
+  await browser.evaluate(`(() => { const [frame, ln, t] = ["div", "div", "div"].map((tag) => document.createElement(tag)); frame.append(ln); frame.p = { ln, t }; window.lunch = frame; marks.framed("lunch", frame); })()`);
+  assert.equal(await browser.evaluate(`lunch.querySelector(".exo-did").textContent`), "Exo set its priority to high and kept itChange back");
+});
+
 void it("shared-page#acceptance-response-again: a shown response has its marks in the place of the round's until it is hidden or Exo's next round", { skip }, async () => {
   const shown = (act: string) => browser.evaluate<readonly [string | null, readonly string[]]>(`(() => { ${act}; return [marks.showing(), ${ROWS}]; })()`);
   const latest: Round = { rounds: [9], blocks: [did("lunch", line("Late lunch"), line("Lunch")), did("walk", line("Walk"), null)] };
