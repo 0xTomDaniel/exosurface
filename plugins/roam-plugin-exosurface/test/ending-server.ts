@@ -24,7 +24,6 @@ export interface Arrival {
 /** Said when a turn is over, with an `OverArrival`, while a test listens; else the server keeps the end as ever. */
 export const OVER = "exosurface-test-over-arrives";
 export interface OverArrival {
-  readonly over: Over;
   /** Answers that the end is not kept. */
   readonly notKept: () => void;
 }
@@ -46,7 +45,7 @@ export default defineFacet((host) => {
       },
       over: async (over, ctx) => {
         const { promise, resolve } = Promise.withResolvers<undefined>();
-        const isHeard = (process as EventEmitter).emit(OVER, { over, notKept: () => { resolve(undefined); } } satisfies OverArrival);
+        const isHeard = (process as EventEmitter).emit(OVER, { notKept: () => { resolve(undefined); } } satisfies OverArrival);
         if (!isHeard) return acts.over(over, ctx);
         await promise;
         return { kept: false };

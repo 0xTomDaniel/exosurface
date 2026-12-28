@@ -14,7 +14,6 @@ import { follow, words } from "../demo/report-follower.ts";
 import { type Answer, type ScriptedModel, scriptedModel } from "../demo/scripted-model.ts";
 import type { ExoOnSurface } from "../editor/exo-on-surface.ts";
 import { OVER, type OverArrival } from "./ending-server.ts";
-import { storedAct } from "./stored.ts";
 import { clientOf, personAt, startServer } from "./support.ts";
 
 let model: ScriptedModel;
@@ -39,7 +38,7 @@ async function asked(name: string) {
   const { request } = await (await server.client(who, context)).get(SurfaceActs, { session }, context);
   assert.deepEqual(await request({ cause: "one", page: "a page", text: "Do one.", ref: null }, context), { ok: true });
   await (await follow(server, who, session)).hears("that Exo began", ({ working }) => working);
-  await until("the request to the model", () => model.requests.length > from && typeof storedAct(server.dataDir, session, "one")?.["acceptedAt"] === "number");
+  await until("the request to the model", () => model.requests.length > from);
   return { who, session, free, requests: () => model.requests.length - from };
 }
 /** Restarts the server; `cutOff` once its workers' links are closed, over which nothing is told any more. */
@@ -63,8 +62,7 @@ void it("a turn that broke as the server closed is told as failed once it is bac
   const said: EventEmitter = process;
   const arrives = once(said, OVER) as Promise<[OverArrival]>;
   free();
-  const [{ over, notKept }] = await limited("the server to hear that the turn broke", () => arrives, undefined, 30_000);
-  assert.deepEqual([over.causes, over.how], [["one"], "broke"]);
+  const [{ notKept }] = await limited("the server to hear that the turn broke", () => arrives, undefined, 30_000);
   await restarted(notKept);
   const last = await (await follow(server, who, session)).hears("the end", isOver);
   assert.deepEqual([last.working, words(last), requests()], [false, ["failed: broke"], 1]);

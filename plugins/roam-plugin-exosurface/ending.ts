@@ -151,11 +151,13 @@ const howOf = (reason: string): Over["how"] => (reason === "aborted" || reason =
 export async function tellBroken(session: SessionId, conversation: Conversation, context: ActsCtx): Promise<boolean> {
   const last = await conversation.commit(async (tx) => {
     const { run, runFailure } = await tx.doc(LiveDoc, conversation.id);
-    return run === undefined && runFailure?.first !== undefined ? { round: runFailure.first, how: howOf(runFailure.reason) } : undefined;
+    if (run !== undefined || runFailure?.first === undefined) return undefined;
+    const { first: round, reason } = runFailure;
+    // In the same step: an act that comes after it is of another turn.
+    const entries: HookApi["entries"] = (range, limit, next) => tx.scanEntries({ ...range, conversationId: conversation.id }, limit, next);
+    return { round, how: howOf(reason), causes: await causesIn({ entries }, round, undefined, context) };
   }, context);
-  if (last === undefined) return true;
-  const causes = await causesIn(conversation, last.round, undefined, context);
-  return causes.length === 0 || (await (await actsOf(session, context)).over({ ...last, causes }, context)).kept;
+  return last === undefined || last.causes.length === 0 || (await (await actsOf(session, context)).over(last, context)).kept;
 }
 
 /**
