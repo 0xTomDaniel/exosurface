@@ -10,7 +10,8 @@ export class JointAct<Step> {
   readonly steps: Promise<readonly { readonly text: string; readonly step: Step }[]>;
   readonly #all = Promise.withResolvers<readonly { readonly text: string; readonly step: Step }[]>();
   readonly #held = new Map<string, { readonly step: Step; readonly answer: PromiseWithResolvers<unknown> }>();
-  readonly #taken = new Set<string>();
+  /** The texts whose step has not come yet. */
+  readonly #awaited: Set<string>;
   readonly #texts: readonly string[];
   readonly #timer: NodeJS.Timeout;
   readonly #signal: AbortSignal | undefined;
@@ -21,6 +22,7 @@ export class JointAct<Step> {
 
   constructor(texts: readonly string[], limitMs: number, signal: AbortSignal | undefined) {
     this.#texts = texts;
+    this.#awaited = new Set(texts);
     this.#signal = signal;
     this.steps = this.#all.promise;
     // Whoever waits hears it; an act nobody waits for yet is no unhandled failure.
@@ -36,13 +38,13 @@ export class JointAct<Step> {
 
   /** Whether `text`'s step is this act's: only its first one is; what it does afterwards is its own. */
   takes(text: string): boolean {
-    return this.#texts.includes(text) && !this.#taken.has(text);
+    return this.#awaited.has(text);
   }
 
   /** Hands in `text`'s step without running it; answers what `answer` gives it. */
   hold(text: string, step: Step): Promise<unknown> {
     if (this.#ended !== undefined) return Promise.reject(asError(this.#ended.error));
-    this.#taken.add(text);
+    this.#awaited.delete(text);
     const answer = Promise.withResolvers<unknown>();
     this.#held.set(text, { step, answer });
     this.#whenComplete();
