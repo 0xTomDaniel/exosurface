@@ -1,5 +1,5 @@
 // The setting of Exo's models on the server: which model names surfaces, and whether Exo can ask it.
-import { awaitWithContext, constant, type NativeWatchable, nul, obj, type SessionId, type ThingId, union, until, type WorkspaceId } from "@earendil-works/pi-roam/v1";
+import { awaitWithContext, BACKGROUND_CONTEXT, constant, type NativeWatchable, nul, obj, type SessionId, type ThingId, union, until, withCancel, type WorkspaceId } from "@earendil-works/pi-roam/v1";
 import { ModelChoice } from "@earendil-works/pi-roam/v1/harness";
 import { builtInKindOf, CompatibleKind, NO_CONFIG, SessionModels } from "@earendil-works/pi-roam/v1/providers";
 import { OneThing, ServerRuntime, Things, thingServer } from "@earendil-works/pi-roam/v1/server";
@@ -21,7 +21,12 @@ export function serveModels(host: ServerHost): void {
       const known = self.derive([canAsk], ([now]) => now);
       const runtime = self.registry(ServerRuntime);
       // As the server: a routine's own context names no caller, and Pi Roam lists models for one only.
-      self.onLive((ctx) => runtime.value.host.root((server) => followCanAsk(namer, (round) => runtime.value.host.root(round, ctx), server, (now) => { canAsk.set(now); }), ctx));
+      self.onLive((ctx) => {
+        // Ended just after `ctx`: that may end inside a commit, where Pi Roam lets nothing go.
+        const { context: own, cancel } = withCancel(BACKGROUND_CONTEXT);
+        ctx.abortSignal?.addEventListener("abort", () => { queueMicrotask(cancel); }, { once: true });
+        return runtime.value.host.root((server) => followCanAsk(namer, (round) => runtime.value.host.root(round, own), server, (now) => { canAsk.set(now); }), own);
+      });
       return {
         namer: () => namer,
         shippedNamer: () => shipped,
