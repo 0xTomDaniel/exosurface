@@ -26,6 +26,8 @@ export class Folds {
   readonly #host: FoldsHost;
   readonly #folded = new Set<Ref>();
   #folding = new Folding([]);
+  /** The block each block stands in. */
+  #around: ReadonlyMap<Ref, Ref | null> = new Map();
   #hidden: ReadonlySet<Ref> = new Set();
   /** What the person did there: the folds around it open with the next draw. */
   readonly #led = new Set<Ref>();
@@ -45,6 +47,7 @@ export class Folds {
   /** These blocks are drawn right after this. True: others are hidden now than were. */
   prepare(blocks: readonly SurfaceBlock[]): boolean {
     this.#folding = new Folding(blocks);
+    this.#around = new Map(blocks.map(({ ref, parent }) => [ref, parent]));
     // A heading that went, is none any more or has no lines left hides nothing: what stands there later is seen.
     for (const ref of this.#folded) if (this.#folding.lines(ref) === 0) this.#folded.delete(ref);
     if (this.#folded.size > 0) {
@@ -121,9 +124,12 @@ export class Folds {
   hides(ref: Ref): boolean {
     return this.#hidden.has(ref);
   }
-  /** The next draw opens the folds around these: the person did something there. */
+  /** The next draw opens the folds around these, where they stand now and where they stand then: the person did something there. */
   lead(refs: readonly Ref[]): void {
-    for (const ref of refs) this.#led.add(ref);
+    for (const ref of refs) {
+      this.#openAround(ref);
+      this.#led.add(ref);
+    }
   }
   /** The same once each of them stands on the surface. */
   await(refs: readonly Ref[]): void {
@@ -136,10 +142,13 @@ export class Folds {
     this.lead(refs);
     this.#host.redraw();
   }
-  /** Opens the folds around a block, brings it into view and to the person's hands, and shows for a moment which it is. */
-  goTo(ref: Ref): void {
-    this.open([ref]);
-    const frame = this.#host.frames.get(ref);
+  /** Opens a heading and the folds around it, brings it into view and to the person's hands, and shows for a moment which it is. */
+  goTo(heading: Ref): void {
+    if (this.#folded.delete(heading) || this.#hidden.has(heading)) {
+      this.lead([heading]);
+      this.#host.redraw();
+    }
+    const frame = this.#seenAt(heading);
     if (!frame) return;
     frame.tabIndex = -1;
     frame.focus({ preventScroll: true });
@@ -148,6 +157,15 @@ export class Folds {
     frame.scrollIntoView({ block: "center" });
     frame.classList.add("led");
     setTimeout(() => { frame.classList.remove("led"); }, LED_MS);
+  }
+
+  /** The frame of a block; of one that is drawn without, as in an option of a choice, that of the nearest it stands in. */
+  #seenAt(ref: Ref): Frame | undefined {
+    for (let at: Ref | null | undefined = ref; at != null; at = this.#around.get(at)) {
+      const frame = this.#host.frames.get(at);
+      if (frame?.checkVisibility() === true) return frame;
+    }
+    return undefined;
   }
 
   /** How many replies are new to the person on each block, and what opens those of one. */

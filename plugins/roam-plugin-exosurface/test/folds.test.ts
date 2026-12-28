@@ -2,10 +2,14 @@
 // hidden: nothing that cannot be seen is changed.
 import assert from "node:assert/strict";
 import { it, type TestContext } from "node:test";
+import { BACKGROUND_CONTEXT as context, until } from "@earendil-works/pi-roam/v1";
+import { type Browser, within } from "@earendil-works/pi-roam/v1/testing";
+import { z } from "zod";
+import { SurfaceReport } from "../contract.ts";
 import { foldingOn, heading, line } from "./folding-hands.ts";
+import { KEEP, keepingOn } from "./keeping-hands.ts";
 import { handleOn } from "./moving-hands.ts";
 import { oneServer, skip } from "./one-server.ts";
-import { storedTurns } from "./stored.ts";
 import { undoingOn } from "./undoing-hands.ts";
 
 const TRIP = [heading("travel", "Travel"), line("out", "Out at seven"), line("back", "Back at noon"), heading("plan", "Itinerary"), line("museum", "Museum at ten"), heading("sunday", "Sunday", 2), line("market", "Market"), heading("budget", "Budget"), line("hotel", "Hotel")];
@@ -18,6 +22,17 @@ async function two(t: TestContext) {
   const bob = await ann.another("Bob");
   return { ann, bob, hers: { ...foldingOn(ann.browser), ...handleOn(ann.browser) }, his: { ...foldingOn(bob.browser), ...handleOn(bob.browser) } };
 }
+const Found = z.object({ result: z.object({ objectId: z.string() }) });
+const Buttons = z.object({ nodes: z.array(z.object({
+  name: z.object({ value: z.string() }).optional(),
+  properties: z.array(z.object({ name: z.string(), value: z.object({ value: z.unknown().optional() }) })).optional(),
+})) });
+/** The buttons of the surface as a screen reader has them, each with whether it is expanded. */
+async function buttonsIn(browser: Browser) {
+  const { result: { objectId } } = Found.parse(await browser.call("Runtime.evaluate", { expression: `document.querySelector(".exo-editor")` }));
+  const { nodes } = Buttons.parse(await browser.call("Accessibility.queryAXTree", { objectId, role: "button" }));
+  return nodes.map(({ name, properties }) => [name?.value ?? "", properties?.find((one) => one.name === "expanded")?.value.value] as const);
+}
 const ALL = ["Travel", "Out at seven", "Back at noon", "Itinerary", "Museum at ten", "Sunday", "Market", "Budget", "Hotel"];
 const FOLDED = ["Travel", "Itinerary", "Museum at ten", "Sunday", "Market", "Budget", "Hotel"];
 
@@ -25,14 +40,15 @@ void it("acceptance-fold-section and -fold-local: Itinerary folds up to Budget f
   const { ann, bob, hers, his } = await two(t);
   await ann.putCaret("hotel", 2);
   const { revision } = await ann.exo.read();
+  const report = await (await ann.page.server.client(ann.page.as, context)).get(SurfaceReport, { session: ann.session }, context);
+  const { causes } = await until(report.exo, () => true, within("the report", context));
   await hers.fold("plan");
   await hers.shows(["Travel", "Out at seven", "Back at noon", "Itinerary", "Budget", "Hotel"]);
   await hers.says("plan", "3 lines");
   assert.equal(await ann.caret(), "hotel: Ho|tel", "she types on where she was");
   await his.shows(ALL);
   assert.equal((await ann.exo.read()).revision, revision, "nothing is saved");
-  const { nodes } = (await ann.browser.call("Accessibility.getFullAXTree")) as { readonly nodes: readonly { readonly name?: { readonly value: string }; readonly role?: { readonly value: string }; readonly properties?: readonly { readonly name: string; readonly value: { readonly value: unknown } }[] }[] };
-  const arrows = nodes.filter(({ name, role }) => role?.value === "button" && (name?.value ?? "").includes(" under ")).map(({ name, properties }) => [name?.value, properties?.find((one) => one.name === "expanded")?.value.value]);
+  const arrows = (await buttonsIn(ann.browser)).filter(([name]) => name.includes(" under "));
   assert.deepEqual(arrows, [["2 lines under Travel", true], ["3 lines under Itinerary", false], ["1 line under Budget", true]]);
 
   await bob.putCaret("museum");
@@ -43,7 +59,8 @@ void it("acceptance-fold-section and -fold-local: Itinerary folds up to Budget f
   const now = ALL.map((words) => (words === "Museum at ten" ? "Museum at ten!" : words));
   await hers.shows(now);
   await his.shows(now);
-  assert.deepEqual(storedTurns(ann.page.server.dataDir, ann.session).filter((words) => !words.includes("Museum at ten!")), [], "no turn for a fold");
+  assert.deepEqual((await until(report.exo, () => true, within("the report", context))).causes, causes, "Exo was told of nothing");
+  report.release();
   assert.deepEqual(ann.errors(), []);
 });
 
@@ -134,5 +151,39 @@ void it("her own undo opens the fold around what comes back", { skip }, async (t
   await hers.shows(FOLDED);
   await undoingOn(ann.browser).undo();
   await hers.shows(ALL);
+  assert.deepEqual(ann.errors(), []);
+});
+
+void it("Clear all but kept opens the folded sections it takes lines from, and so does putting them back", { skip }, async (t) => {
+  const { ann, hers } = await two(t);
+  for (const ref of ["travel", "back"]) {
+    await hers.press(ref);
+    await hers.choose(KEEP);
+    await ann.browser.wait(`document.querySelector('.b[data-id="${ref}"] .pin')?.checkVisibility()`);
+  }
+  await hers.fold("travel");
+  await hers.shows(FOLDED);
+  await keepingOn(ann.browser).bar("Clear all but kept");
+  await hers.shows(["Travel", "Back at noon"]);
+  await hers.fold("travel");
+  await hers.shows(["Travel"]);
+  await keepingOn(ann.browser).bar("Put the others back");
+  await hers.shows(ALL);
+  assert.deepEqual(ann.errors(), []);
+});
+
+void it("undo and redo of a line in a section that was folded since open it", { skip }, async (t) => {
+  const { ann, hers } = await two(t);
+  await ann.putCaret("back");
+  await ann.press("Enter");
+  const withLine = [...ALL.slice(0, 3), "", ...ALL.slice(3)];
+  await hers.shows(withLine);
+  await ann.saved((now) => { assert.equal(now.size, 10); });
+  for (const [does, then] of [["undo", ALL], ["redo", withLine]] as const) {
+    await hers.fold("travel");
+    await hers.shows(FOLDED);
+    await undoingOn(ann.browser)[does]();
+    await hers.shows(then);
+  }
   assert.deepEqual(ann.errors(), []);
 });

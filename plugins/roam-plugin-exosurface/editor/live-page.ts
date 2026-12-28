@@ -592,8 +592,8 @@ export function openLivePage({ box, pressed, diagram, wanted, changed, ask, me, 
     }
     return lines;
   };
-  /** Shows the edits of one act at once and sends them; undefined: they cannot be sent now. `made`: the line that they insert. */
-  const did = (edits: readonly (Edit | ValueEdit)[], made?: EarlyLine): Sent | undefined => {
+  /** Shows the edits of one act at once and sends them; undefined: they cannot be sent now. `made`: the line that they insert. `touches`: the blocks whose folds open before; Keep changes no line. */
+  const did = (edits: readonly (Edit | ValueEdit)[], made?: EarlyLine, touches: readonly Ref[] = refsOf(edits.filter((edit) => edit.do !== "keep"))): Sent | undefined => {
     const sent: SentEdit[] = [];
     for (const edit of edits) {
       const text = edit.do === "split" ? texts.get(keyOf(edit.ref, "")) : undefined;
@@ -604,13 +604,14 @@ export function openLivePage({ box, pressed, diagram, wanted, changed, ask, me, 
     const id = newRef();
     const answer = act(id, sent, copy.revision);
     if (answer === undefined) return undefined;
+    folds.open(touches);
     // The undo of an act is no act more to take back.
     if (edits[0]?.do !== "undo")
       undoing.did({ id, saved: answer, moved: doing?.moved, cleared: doing?.cleared, refs: withHeld([...(doing?.refs ?? []), ...refsOf(edits)]), writes: writtenBy(edits), made: edits.flatMap((edit) => (edit.do === "insert" ? [edit.block.ref] : edit.do === "split" ? [edit.made] : [])) });
     const lines = linesAfter(id, edits, made);
     const done = ahead.add(edits);
-    // A fold opens before what the person does could go out of their sight in it. Keep changes no line.
-    folds.lead(refsOf(edits.filter((edit) => edit.do !== "keep")));
+    // And those around where they stand now.
+    folds.lead(touches);
     for (const [ref, one] of lines) {
       if (one === undefined) {
         // What was typed in it is saved by its open text, goes on in the line it is joined to, or went with it.
@@ -722,7 +723,7 @@ export function openLivePage({ box, pressed, diagram, wanted, changed, ask, me, 
     },
     takeBack: ({ id, refs, moved, cleared }) => {
       const [before, order] = [new Map(refs.map((ref) => [ref, lines.said(ref)])), lines.order()];
-      const sent = did([{ do: "undo", operation: id }]);
+      const sent = did([{ do: "undo", operation: id }], undefined, refs);
       const start = performance.now();
       return sent && {
         id: sent.id,
@@ -1293,6 +1294,7 @@ export function openLivePage({ box, pressed, diagram, wanted, changed, ask, me, 
       const refs = withHeld(act.refs);
       // All that goes this way writes or takes away words: a change of Exo's taken back, a line put back or removed.
       undoing.did({ ...act, refs, writes: refs });
+      folds.open(refs);
       folds.await(refs);
       void act.saved.then(async (revision) => { if (typeof revision === "number" && await until(() => copy.revision >= revision, COMES_MS) && !closed()) folds.open(refs); });
     },

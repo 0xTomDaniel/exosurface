@@ -30,6 +30,8 @@ export function foldingOn(browser: Browser) {
   };
   return {
     arrow, click,
+    /** Scrolls a block to the middle of the window. */
+    scrollTo: async (ref: string) => { await browser.evaluate(`document.querySelector('.b[data-id="${ref}"]').scrollIntoView({ block: "center" })`); },
     /** Presses the arrow of a heading: it folds, or opens. */
     fold: (ref: string) => click(arrow(ref)),
     /** What stands behind a heading: "" while it is open. */

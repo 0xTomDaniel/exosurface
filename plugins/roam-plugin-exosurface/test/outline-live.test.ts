@@ -3,6 +3,7 @@
 import assert from "node:assert/strict";
 import { it, type TestContext } from "node:test";
 import { commenter } from "./comments/screen.ts";
+import { insert } from "./every-kind.ts";
 import { foldingOn, heading, line } from "./folding-hands.ts";
 import { handleOn } from "./moving-hands.ts";
 import { oneServer, skip } from "./one-server.ts";
@@ -14,6 +15,7 @@ async function open(t: TestContext, blocks: Parameters<typeof openSurface>[0]) {
   t.after(() => ann.close());
   return { ann, hers: { ...foldingOn(ann.browser), ...handleOn(ann.browser) } };
 }
+const SIZES = [["1100", { width: 1100, height: 900, phone: false }], ["390", { width: 390, height: 844, phone: true }]] as const;
 /** Longer than the window. */
 const LONG = [
   heading("plan", "Itinerary"), ...Array.from({ length: 40 }, (_, n) => line(`day-${String(n)}`, `Day ${String(n)}`)),
@@ -27,16 +29,10 @@ void it("acceptance-outline-jump: Budget chosen in the outline opens Travel arou
   await hers.lists("Itinerary <", "Travel", "  Budget", "Notes");
   await hers.jump("Notes");
   await hers.inView("notes");
-  const bar = await ann.browser.evaluate<{ readonly bar: number; readonly top: number; readonly scrolled: number }>(`(() => {
-    let scroller = document.querySelector(".exo-editor");
-    while (!["auto", "scroll"].includes(getComputedStyle(scroller).overflowY)) scroller = scroller.parentElement;
-    return { bar: document.querySelector(".exo-bar").getBoundingClientRect().top, top: scroller.getBoundingClientRect().top, scrolled: scroller.scrollTop };
-  })()`);
-  assert.ok(bar.scrolled > 400 && bar.bar >= bar.top && bar.bar < bar.top + 40, `far down the bar with the outline stays at the top: ${JSON.stringify(bar)}`);
   await hers.fold("notes");
   await hers.fold("travel");
   await hers.says("travel", "3 lines");
-  await ann.browser.evaluate(`document.querySelector('.b[data-id="plan"]').scrollIntoView({ block: "center" })`);
+  await hers.scrollTo("plan");
   await hers.outline();
   await hers.lists("Itinerary", "Travel, folded", "  Budget", "Notes, folded <");
   await hers.jump("Budget");
@@ -91,7 +87,7 @@ void it("a folded heading says how many replies in it are new, and choosing them
   const { server } = ann.page;
   const bob = await personAt(server, "Bob");
   const replies = await commenter(server, ann.session, bob);
-  await ann.browser.evaluate(`document.querySelector('.b[data-id="hotel"]').scrollIntoView({ block: "center" })`);
+  await hers.scrollTo("hotel");
   await hers.fold("travel");
   await replies.add("price", "hotel", "Is that the price?");
   await replies.reply("again", "t-price", "Or per night?");
@@ -111,11 +107,11 @@ void it("a folded heading says how many replies in it are new, and choosing them
   assert.deepEqual(ann.errors(), []);
 });
 
-for (const [name, viewport] of [["1100", { width: 1100, height: 900, phone: false }], ["390", { width: 390, height: 844, phone: true }], ["390, a low window", { width: 390, height: 420, phone: true }]] as const)
+for (const [name, viewport] of [...SIZES, ["390, a low window", { width: 390, height: 420, phone: true }]] as const)
   void it(`an outline of 40 headings at ${name} ends inside the window, scrolls by itself and opens where the person is`, { skip }, async (t) => {
     const { ann, hers } = await open(t, Array.from({ length: 40 }, (_, n) => [heading(`h-${String(n)}`, `Part ${String(n)}`), line(`l-${String(n)}`, "Words")]).flat());
     await ann.browser.size(viewport);
-    await ann.browser.evaluate(`document.querySelector('.b[data-id="l-34"]').scrollIntoView({ block: "center" })`);
+    await hers.scrollTo("l-34");
     await ann.putCaret("l-34");
     await hers.outline();
     const seen = () => ann.browser.evaluate<{ readonly panel: readonly number[]; readonly here: readonly number[]; readonly page: number }>(`(() => {
@@ -134,5 +130,49 @@ for (const [name, viewport] of [["1100", { width: 1100, height: 900, phone: fals
     await ann.browser.evaluate("new Promise((done) => setTimeout(done, 300))");
     const now = await seen();
     assert.equal(now.page, was.page, "the page behind did not scroll");
+    assert.deepEqual(ann.errors(), []);
+  });
+
+void it("a heading chosen in the outline is open itself too, and one without a line of its own leads to what it stands in", { skip }, async (t) => {
+  const { ann, hers } = await open(t, [
+    ...LONG, heading("food", "Food"), insert("meal", { type: "input", text: true, value: { holds: "choice", many: false, picked: [] } }, { "": "Meal" }),
+    insert("fish", { type: "option", text: true, value: { sends: "fish" } }, { "": "Fish" }, "meal"), heading("sauce", "Sauce", 2, "fish"), line("lemon", "Lemon", "fish"),
+  ]);
+  await hers.scrollTo("notes");
+  for (const ref of ["notes", "budget", "travel"]) await hers.fold(ref);
+  await hers.outline();
+  await hers.jump("Budget");
+  await hers.inView("hotel");
+  await hers.says("travel", "");
+  await hers.says("budget", "");
+  await hers.says("notes", "1 line");
+  await hers.fold("travel");
+  await hers.outline();
+  await hers.jump("Travel");
+  await hers.inView("out");
+  await hers.scrollTo("plan");
+  await hers.outline();
+  await hers.jump("Sauce");
+  await hers.inView("meal");
+  assert.deepEqual(ann.errors(), []);
+});
+
+for (const [name, viewport] of SIZES)
+  void it(`far down a long surface the bar stays, and no line is seen above it, at ${name}`, { skip }, async (t) => {
+    const { ann } = await open(t, LONG);
+    await ann.browser.size(viewport);
+    await foldingOn(ann.browser).scrollTo("day-20");
+    // From where the page's own part begins, below Pi Roam's header, to the foot of the bar.
+    const seen = await ann.browser.evaluate<{ readonly points: number; readonly others: readonly string[] }>(`(() => {
+      let scroller = document.querySelector(".exo-editor");
+      while (!["auto", "scroll"].includes(getComputedStyle(scroller).overflowY)) scroller = scroller.parentElement;
+      const { top } = scroller.getBoundingClientRect(), { left, right, bottom } = document.querySelector(".exo-bar").getBoundingClientRect();
+      if (scroller.scrollTop < 200) throw new Error("not scrolled");
+      const all = [];
+      for (let y = Math.ceil(top) + 1; y < Math.max(bottom, top + 40) - 1; y += 2) for (let x = left + 2; x < right; x += 20) all.push(document.elementFromPoint(x, y));
+      return { points: all.length, others: [...new Set(all.filter((one) => !one?.closest(".exo-bar")).map((one) => one?.className ?? "none"))] };
+    })()`);
+    assert.ok(seen.points > 100);
+    assert.deepEqual(seen.others, [], "only the bar");
     assert.deepEqual(ann.errors(), []);
   });
