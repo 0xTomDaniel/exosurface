@@ -1,5 +1,5 @@
 // The plugin's server facet: each person's Home, what is done on a session's surface, the acts' way to Exo, and Exo's surface tools' switches.
-import { defineFacet } from "@earendil-works/pi-roam/v1";
+import { defineFacet, type Static } from "@earendil-works/pi-roam/v1";
 import { switchesValue } from "@earendil-works/pi-roam/v1/harness";
 import { serveToolSwitches } from "@earendil-works/pi-roam/v1/server/harness";
 import { serveActs } from "./acts.ts";
@@ -11,7 +11,9 @@ import { surfacesPlugin } from "./plugin.ts";
 import { serveReport } from "./report.ts";
 import { whenRemoved } from "./surface-text.ts";
 
-const ToolSwitches = surfacesPlugin.thingValue(SurfaceToolsKind, "switches", switchesValue(SURFACE_TOOLS));
+const Switches = switchesValue(SURFACE_TOOLS);
+/** The tools that are off. Version 2 knows `write`, which is on where version 1 saved the list. */
+const ToolSwitches = surfacesPlugin.thingValue(SurfaceToolsKind, "switches", { ...Switches, version: 2, migrate: (old) => old as Static<typeof Switches.schema> });
 
 export default defineFacet((host, self) => {
   serveHome(host);

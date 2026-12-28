@@ -7,6 +7,7 @@ import { join, sep } from "node:path";
 import { after, before, it } from "node:test";
 import { BACKGROUND_CONTEXT as context, FilePolicy, type PiRoamPrincipal, type Reference, type SessionId, sessionOf, sleep, until, uuidv7, withTicks, type WorkspaceId } from "@earendil-works/pi-roam/v1";
 import { owner, type PagePerson, person, type TestServer, thingsStore, within } from "@earendil-works/pi-roam/v1/testing";
+import { openSaved } from "../demo/saved-surface.ts";
 import { MyHome } from "../home/contract.ts";
 import { HomeKeeperKind, HomesStayKind } from "../home/stays/contract.ts";
 import { PlaceStore } from "../home/store.ts";
@@ -153,6 +154,19 @@ void it("roam-home#acceptance-home-stays: a Home from before is kept from the se
   } finally {
     await copy.remove();
     await rm(dataDir, { recursive: true, force: true });
+  }
+});
+
+void it("roam-home#acceptance-home-stays: the Home in the store an older build left opens as the same one, and is kept", async () => {
+  const older = await openSaved();
+  try {
+    assert.deepEqual(older.lost, []);
+    const recorded = await recordedHome(older.server, older.ann);
+    assert.deepEqual(await keptHomeOf(older.server, older.ann), recorded);
+    await lockIs(older.server, true);
+    await assert.rejects(remove(older.server, await owner(older.server, context), recorded.place, recorded.home), KEPT);
+  } finally {
+    await older.close();
   }
 });
 

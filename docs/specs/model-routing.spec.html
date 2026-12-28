@@ -104,6 +104,7 @@ pi_provider = "openai"</code></pre>
 <tr><td><code>google</code></td><td>512K tokens</td></tr>
 </tbody></table></div>
 <p data-anchor="compact-agents">Every Pi agent Exo starts that keeps a conversation across turns compacts at its model's point; Pi still does the compaction itself. A one-shot helper with no session, such as naming, has nothing to compact.</p>
+<p data-anchor="compact-roam">In Pi Roam, Pi Roam does the compaction itself, at the shipped points, for every model a surface can use and for the subagents working there. It begins to compact at the point, not before. A model with no point, or whose context window leaves no room for its point, compacts where Pi Roam would without Exo. The personal settings below and Exo's diagnostics are not part of Pi Roam, where models are chosen in its own settings.</p>
 <p data-anchor="compact-personal">Personal settings in <code>~/.config/exo/exosurface.toml</code> set or replace a vendor's or a model's point after restarting Exo, layered as for the main choice. Any vendor may be named. As in <a href="#validation">validation</a>, a malformed entry is a configuration error, and so is a point that is not a positive whole number of tokens.</p>
 <pre data-anchor="compact-toml"><code>[compaction]
 anthropic = 300000

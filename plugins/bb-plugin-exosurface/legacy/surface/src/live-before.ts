@@ -23,6 +23,8 @@ export function earlierWords(last: (Rewording & {words: string}) | undefined, ch
   const since = change.time - last.time;
   return change.typed && last.typed && since >= 0 && since < PAUSE_MS ? null : {revision: change.revision, after: last.revision, words: last.words};
 }
+/** Whether the next letter would go on the run of typing whose last batch is `last`: then the words as they are at `time` are kept nowhere. */
+export const isMidTyping = (last: Rewording, time: number): boolean => last.typed && time - last.time < PAUSE_MS;
 /** A text at revision `since`; where someone was typing then, as it was before they began. `earlier` has all its rows, the oldest first. */
 function wordsAt(since: number, last: (Rewording & {words: string}) | undefined, earlier: readonly EarlierWords[]): string {
   if (last === undefined || last.revision <= since) return last?.words ?? '';
@@ -116,7 +118,8 @@ export function latestRound(acts: readonly OperationRow[]): LatestRound | null {
  * the last act on it left it, null when the round removed it; `place` is then where it would stand if it were put back now.
  */
 export interface RoundBlock {ref: Ref; before: State | null; after: State | null; moved: boolean; place: {parent: Ref | null; before: Ref | null} | null}
-const isSame = (one: unknown, two: unknown): boolean => typeof one !== 'object' || one === null || typeof two !== 'object' || two === null ? one === two
+/** Whether two JSON values are the same, whatever the order of their keys. */
+export const isSame = (one: unknown, two: unknown): boolean => typeof one !== 'object' || one === null || typeof two !== 'object' || two === null ? one === two
   : Array.isArray(one) === Array.isArray(two) && Object.keys(one).length === Object.keys(two).length && Object.entries(one).every(([key, its]) => Object.hasOwn(two, key) && isSame(its, (two as Record<string, unknown>)[key]));
 /**
  * The blocks that Exo's latest round changed and that are still its doing: in reading order, then those it removed, each of

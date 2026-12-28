@@ -123,13 +123,18 @@ void it("rule: a right that goes, or an answer that stops, between the first che
 });
 
 void it("rule: a right to read that goes while a read is on its way gives no words, whatever is read", async () => {
+  const kept = await ann.finish("a version to read");
+  assert.ok(kept.ok && kept.version !== null);
+  const { version } = kept;
   const reads: ((may: () => Access) => Promise<{ readonly ok: boolean }>)[] = [
     (may) => surfaces.read(session, may, ann.ctx),
     (may) => surfaces.context({ session, ref: "b1" }, may, ann.ctx),
     (may) => surfaces.section({ session, ref: null }, may, ann.ctx),
+    (may) => surfaces.index({ session }, may, ann.ctx),
     (may) => surfaces.search({ session, words: "one" }, may, ann.ctx),
     (may) => surfaces.changed({ session, blocks: [{ ref: "b1", since: 1 }] }, may, ann.ctx),
     (may) => surfaces.removed(session, may, ann.ctx),
+    (may) => surfaces.version({ session, version }, may, ann.ctx),
   ];
   const told = [];
   for (const read of reads) {
