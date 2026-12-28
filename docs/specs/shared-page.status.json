@@ -813,6 +813,10 @@
       "tests": [
         "plugins/roam-plugin-exosurface/test/backup.test.ts"
       ]
+    },
+    "acceptance-undo": {
+      "status": "planned",
+      "pr": null
     }
   }
 }
