@@ -60,7 +60,7 @@ async function dinner() {
   };
   const anns = await pageOf(ann);
   return {
-    anns, bobs: await pageOf(bob),
+    session, anns, bobs: await pageOf(bob),
     picked: async (ref: string) => (await anns.surface.read()).blocks.find((block) => block.ref === ref)?.value["picked"],
     /** What each version of the surface holds, the oldest first. */
     versions: async () => {
@@ -157,4 +157,15 @@ void it("nothing is saved or told of a pick in an example, of an option that is 
   assert.deepEqual([(await anns.surface.read()).revision, await picked("drawn")], [revision, []]);
   assert.ok((await anns.pick("then", "meal", ["fish"])).ok);
   assert.deepEqual(pickIn((await turns(1))[0]), { choice: "meal", label: "The meal", picked: [FISH], before: [] });
+});
+
+void it("a pick brings along what was taken back of Exo's before it, once", async () => {
+  const { session, anns, turns } = await dinner();
+  const exo = await clientOf(server, exoOf(session), session);
+  assert.ok((await exo.operate("rewords", { do: "text", ref: "line", old: "bags", new: "light" })).ok);
+  assert.ok((await anns.surface.act({ do: "undo", operation: "rewords" })).ok);
+  assert.ok((await anns.pick("one", "meal", ["fish"])).ok);
+  assert.ok((await anns.pick("two", "meal", ["soup"])).ok);
+  const [one = "", two = ""] = await turns(2);
+  assert.deepEqual([one, two].map((words) => changesIn(words).map(({ ref, how, before, now }) => [ref, how, before?.words[""], now.words[""]])), [[["line", "taken back", "Pack light", "Pack bags"]], []]);
 });
