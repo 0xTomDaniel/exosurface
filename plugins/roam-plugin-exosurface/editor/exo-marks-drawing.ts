@@ -61,7 +61,7 @@ export class ExoMarks {
   readonly #going = new Set<string>();
   /** Put back by this person: shown to them where it stands. */
   #back: Ref | null = null;
-  #redraw: (() => void) | undefined;
+  #redraw: ((leadsTo?: readonly Ref[]) => void) | undefined;
   readonly #readers = new Set<() => void>();
 
   /** `takeBack` resolves once the act is decided; why it was refused is the caller's to say. */
@@ -80,6 +80,7 @@ export class ExoMarks {
     this.#showOnly(response);
     this.#redraw?.();
     const { lit, gone } = this.#marks;
+    this.#redraw?.([...lit, ...gone.flatMap(({ at }) => ("after" in at ? [at.after] : "before" in at ? [at.before] : []))]);
     const its = [...[...lit].map((ref) => this.#frames.get(ref)?.frame), ...gone.map(({ ref }) => this.#rows.get(ref))].filter((one) => one !== undefined);
     its.reduce<HTMLElement | undefined>((first, one) => (first && first.compareDocumentPosition(one) & Node.DOCUMENT_POSITION_FOLLOWING ? first : one), undefined)?.scrollIntoView({ block: "center" });
   }
@@ -117,7 +118,8 @@ export class ExoMarks {
     this.#mayEdit = mayEdit;
     this.#redraw?.();
   }
-  drawnBy(redraw: (() => void) | undefined): void {
+  /** `leadsTo`: the person asked to see these. */
+  drawnBy(redraw: ((leadsTo?: readonly Ref[]) => void) | undefined): void {
     this.#redraw = redraw;
   }
 

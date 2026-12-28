@@ -151,7 +151,12 @@ function OnBlocks(props: Props & { readonly live: Live; readonly me: { readonly 
   const show = (block: Ref, thread: ThreadId | null, focused: boolean) => {
     setOpen({ ...(thread === null ? { block: begunOn(unsent, block, joined), thread, newAfter: 0 } : { block, thread, newAfter: readTo(threads, thread, person) }), focused });
   };
-  useImperativeHandle(props.opener, () => (block: Ref, thread: ThreadId) => { show(block, thread, false); });
+  useImperativeHandle(props.opener, () => (block: Ref, thread: ThreadId) => {
+    const byItself = arriving.touched();
+    show(block, thread, false);
+    // They had opened by themselves in a fold.
+    if (byItself) queueMicrotask(() => { reads.current(); });
+  });
   const showBlock = (block: Ref, focused: boolean) => {
     const draft = draftOn(threads, words, block);
     show(block, draft === null ? threadToOpen(threads, block, person) : "replyTo" in draft ? draft.replyTo : null, focused);

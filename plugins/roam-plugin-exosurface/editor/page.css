@@ -3,7 +3,8 @@
 @scope (.exo-editor){
 *{box-sizing:border-box}
 [hidden]{display:none!important}
-:scope{display:flex;flex-direction:column;min-height:100%;background:var(--bg);color:var(--fg);font:16px/1.5 system-ui,sans-serif;user-select:text;-webkit-user-select:text}
+/* It never shrinks below what is on it: the bar and the foot stay in view only as far as it reaches. */
+:scope{display:flex;flex:none;flex-direction:column;min-height:100%;background:var(--bg);color:var(--fg);font:16px/1.5 system-ui,sans-serif;user-select:text;-webkit-user-select:text}
 button.main{background:var(--pi);border-color:var(--pi);color:var(--on);font-weight:600}
 .vh{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
 .status{position:sticky;bottom:0;z-index:5;background:var(--bg);border-top:1px solid var(--line);padding:8px 20px;display:flex;flex-direction:column;gap:8px;max-height:40vh;overflow:auto;font-size:13px;color:var(--dim)}

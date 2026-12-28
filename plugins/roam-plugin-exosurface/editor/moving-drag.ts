@@ -24,6 +24,11 @@ export interface Dragger {
 const SLIP = 5;
 
 export function openDragger({ box, scroller, frames, blocks, newRef, act }: DragOptions): Dragger {
+  /** One that is folded away stands nowhere. */
+  const rectOf = (ref: Ref) => {
+    const frame = frames.get(ref);
+    return frame?.checkVisibility() === true ? frame.getBoundingClientRect() : undefined;
+  };
   const overPage = (name: string) => {
     const element = document.createElement("div");
     element.className = name;
@@ -49,7 +54,7 @@ export function openDragger({ box, scroller, frames, blocks, newRef, act }: Drag
       const look = () => {
         ghost.style.left = `${String(at.x + 12)}px`;
         ghost.style.top = `${String(at.y + 8)}px`;
-        drop = dropAt({ blocks: blocks(), ref }, { rectOf: (one) => frames.get(one)?.getBoundingClientRect(), page: box.getBoundingClientRect(), wide: innerWidth > 640 }, at);
+        drop = dropAt({ blocks: blocks(), ref }, { rectOf, page: box.getBoundingClientRect(), wide: innerWidth > 640 }, at);
         if (drop === undefined) {
           end();
           return;

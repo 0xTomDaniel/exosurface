@@ -22,6 +22,7 @@ import { type Looking, openLooking } from "./editor/looking.ts";
 import type { NotRead } from "./editor/values.ts";
 import type { DiagramPlace } from "./editor/surface-drawing.tsx";
 import type { SurfaceEditorProps } from "./editor/surface-editor.ts";
+import { SurfaceOutline } from "./editor/outline.tsx";
 import { putInTitle, SurfaceTitle } from "./editor/title.tsx";
 import type { Suggested } from "./editor/suggestion.ts";
 import { Elsewhere, StatusLine, useClearLine, useReason } from "./editor/status-line.tsx";
@@ -226,10 +227,18 @@ function Page({ session, place, title, document, acts, exo }: { readonly session
       setSaid(whyNot(end), made);
     });
   });
-  const sendAsk = useMemo(() => delivery && (({ cause, comment, block, line, text, finished }: SentAsk): Promise<Settled> =>
-    comment === null || block === null
+  const openPage = useLatest(page);
+  const sendAsk = useMemo(() => delivery && (({ cause, comment, block, line, text, finished }: SentAsk): Promise<Settled> => {
+    if (line) openPage.current?.folds.await([line.ref]);
+    return comment === null || block === null
       ? delivery.deliver("request", cause, { cause, text, ref: block, ...(line && { line }), finished })
-      : delivery.deliver("comment", cause, { cause, message: comment.message, text, on: { block, thread: comment.thread }, finished })), [delivery]);
+      : delivery.deliver("comment", cause, { cause, message: comment.message, text, on: { block, thread: comment.thread }, finished });
+  }), [delivery, openPage]);
+  /** Opens a thread on its line, and the folds around that. */
+  const openThread = (block: Ref, thread: string) => {
+    queueMicrotask(() => { page?.folds.open([block]); });
+    opener.current?.(block, thread);
+  };
   const lookSaid = useRef<string>(undefined);
   const saidNow = useLatest(said);
   const look = useLatest((finished: readonly Ref[]) => {
@@ -353,6 +362,7 @@ function Page({ session, place, title, document, acts, exo }: { readonly session
   return (
     <div className="exo-editor">
       <ExoBar {...status} waiting={waits} t={t} onPause={mayType ? pause : undefined}>
+        {page && <SurfaceOutline folds={page.folds} session={session} onReplies={openThread} />}
         <SurfaceRemoved marks={marks} session={session} newest={live.other} mayEdit={mayType} removed={document.plain.removed} responses={document.plain.responses} />
         {clearing.button}
       </ExoBar>
@@ -372,7 +382,7 @@ function Page({ session, place, title, document, acts, exo }: { readonly session
         <div className="foot" ref={setFoot}>
           <AskExo session={session} send={sendAsk} newId={uuidv7} takeAlong={() => looking.current?.takeAlong() ?? []} notTold={notTold}
             box={box} isNew={page !== undefined && mayType && live.revision === 0} asked={(ref) => { looking.current?.asked(ref); }} wordsOf={(ref) => page?.lines.said(ref)?.words ?? ""}
-            posted={(block, thread) => { opener.current?.(block, thread); }}
+            posted={openThread}
             ended={(end) => { void pressing.overlap(() => { setSaid(whyNot(end)); return Promise.resolve(); }); }}>
             <ExoCircle exo={exo} t={t} />
           </AskExo>

@@ -93,7 +93,8 @@ export function dropAt({ blocks, ref }: Dragged, { rectOf, page, wide }: Drawn, 
     const line = lines[n];
     return line && rectOf(line.ref);
   };
-  const [next, last] = [rectAt(at), rectAt(at - 1)];
+  // Behind a folded heading, below that.
+  const [next, last] = [rectAt(at), lines.slice(0, at).flatMap(({ ref: one }) => rectOf(one) ?? []).at(-1)];
   const around = (parent === null ? undefined : rectOf(parent)) ?? page;
   const { left, width } = next ?? last ?? around;
   const before = lines[at]?.ref ?? null;
