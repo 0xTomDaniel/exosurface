@@ -10,6 +10,7 @@ import { commenter, screenOf } from "./comments/screen.ts";
 import { insert, plain } from "./every-kind.ts";
 import { skip } from "./one-server.ts";
 import { clientOf } from "./support.ts";
+import { undoingOn } from "./undoing-hands.ts";
 
 const trip = skip === false ? await answeredTrip() : undefined;
 const hers = trip && await screenOf(trip.server, trip.ann, trip.session);
@@ -92,4 +93,34 @@ void it("rule: of a look and a comment that ended in one round, a change speaks,
     await says(wanted);
   }
   report.release();
+});
+
+void it("Ctrl+Z with New replies there takes back what she typed, before and after she presses it, and no reply", { skip }, async () => {
+  assert.ok(trip && hers);
+  const { server, session, bob } = trip;
+  const { undo, redo } = undoingOn(hers.browser);
+  const lineIs = (ref: string, words: string) => hers.wait(`document.querySelector('.b[data-id="${ref}"] .txt').textContent === ${JSON.stringify(words)}`);
+  for (const ref of ["line-6", "line-7"]) {
+    await hers.clickLine(ref);
+    await hers.end();
+    await hers.type(" now");
+  }
+  await (await commenter(server, session, bob)).add("five", "line-9", "Is nine right?");
+  // Exo's answer too, and what she has not read of before.
+  const news = `[...document.querySelectorAll(".exo-bar button")].map((one) => one.textContent).find((one) => one.includes("new repl"))`;
+  await hers.marked("line-9", "2 new 2");
+  const label = await hers.browser.evaluate<string>(news);
+  await undo();
+  await lineIs("line-7", "Line 7");
+  assert.equal(await hers.browser.evaluate(news), label);
+  await hers.click(label);
+  await hers.wait(`document.querySelector(".thread .msg") !== null`);
+  const texts = await hers.texts();
+  await undo();
+  await lineIs("line-6", "Line 6");
+  await redo();
+  await redo();
+  for (const ref of ["line-6", "line-7"]) await lineIs(ref, `Line ${ref.slice(5)} now`);
+  assert.deepEqual(await hers.texts(), texts, "the comments stay open as they were");
+  assert.deepEqual([hers.errors(), server.errors], [[], []]);
 });

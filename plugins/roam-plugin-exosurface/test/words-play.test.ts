@@ -2,7 +2,7 @@
 import assert from "node:assert/strict";
 import { it } from "node:test";
 import { holdBackAfter, letGo, NARROW, WIDE } from "../demo/surface-page.ts";
-import { insert, plain } from "./every-kind.ts";
+import { drawing, insert, plain, rowOf, table } from "./every-kind.ts";
 import { oneServer, skip } from "./one-server.ts";
 import { calm, seenOf, seenUntil, watch } from "./words-seen.ts";
 
@@ -27,6 +27,34 @@ for (const [where, viewport] of WIDTHS)
       assert.deepEqual(astray.map(({ eye, off }) => [eye.length, off]), [], "Exo's cursor stands at the last letter shown");
       // Nothing here says where Exo is but its words: once they are all there, so is no cursor.
       await page.browser.wait(`!document.querySelector(".exo-cursor").checkVisibility()`);
+      assert.deepEqual(page.errors(), []);
+    } finally {
+      await page.close();
+    }
+  });
+
+for (const [where, viewport] of WIDTHS)
+  void it(`rule: Exo's words in a new step, a new row of a table and a line with a priority come as if typed too, with its cursor at the last letter, ${where} wide`, { skip }, async () => {
+    const tram = line("tram", "Tram");
+    const page = await openSurface([tram, drawing("day", "timeline", [{ id: "how", holds: "words" }], "The day"), rowOf("day", "first", "Wake", {}, { "cell:how": "" }), ...table("costs")], viewport);
+    try {
+      assert.ok((await page.exo.act({ do: "priority", ref: "tram", priority: "high" })).ok);
+      await page.browser.wait(`${page.part("tram", ".pri")} !== null`);
+      const words = PARAGRAPH.slice(0, 400);
+      for (const [ref, from, act] of [
+        ["step", "", rowOf("day", "step", words, {}, { "cell:how": "" })],
+        ["row", "", rowOf("costs", "row", words, {}, { "cell:who": "" })],
+        ["tram", "T", { do: "text", ref: "tram", old: "Tram", new: words }],
+      ] as const) {
+        await watch(page.browser, ref);
+        assert.ok((await page.exo.act(act)).ok);
+        const seen = (await seenUntil(page.browser, words)).filter(({ all }) => all === words);
+        const coming = seen.filter(({ eye }) => eye !== "" && eye !== words);
+        assert.ok(coming.length > 5, `${ref} came in ${String(coming.length)} steps`);
+        assert.ok(coming.every(({ eye }) => words.startsWith(eye) && eye.startsWith(from)));
+        const astray = coming.filter(({ off }) => off === null || off[0] < 0 || off[0] > 2 || Math.abs(off[1]) > 1);
+        assert.deepEqual(astray.map(({ eye, off }) => [eye.length, off]), [], `Exo's cursor in ${ref}`);
+      }
       assert.deepEqual(page.errors(), []);
     } finally {
       await page.close();

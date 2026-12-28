@@ -27,7 +27,7 @@ const DRAWN = `(line) => {
 export const seenOf = (ref: string) => `(${DRAWN})(document.querySelector('.b[data-id="${ref}"] .txt')).map((one) => one.data).join("")`;
 /** From now on the page notes each change of what that line shows. */
 export const watch = (browser: Browser, ref: string) => browser.evaluate(`{
-  const seen = window.seen = [], drawn = ${DRAWN};
+  const seen = window.seen = [], drawn = ${DRAWN}, drawnNow = new MessageChannel();
   const off = (letters) => {
     const cursor = document.querySelector(".exo-cursor");
     if (!letters || !cursor?.checkVisibility()) return null;
@@ -43,8 +43,10 @@ export const watch = (browser: Browser, ref: string) => browser.evaluate(`{
       const texts = drawn(line), eye = texts.map((one) => one.data).join("");
       if (seen.at(-1)?.eye !== eye) seen.push({ eye, all: line.textContent, off: off(texts.at(-1)), at: performance.now() });
     }
-    if (window.seen === seen) requestAnimationFrame(look);
+    if (window.seen === seen) requestAnimationFrame(() => { drawnNow.port2.postMessage(null); });
   };
+  // Once the frame is drawn, with all that others do in it.
+  drawnNow.port1.onmessage = look;
   look();
 }`);
 /** Waits until the line shows these words, and gives all it showed since. */
