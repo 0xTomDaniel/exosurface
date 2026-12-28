@@ -1,5 +1,6 @@
 // A surface open in the browsers of several people on one real Pi Roam server, and what a person sees and does there with its
 // comments. Exo is there with a scripted model.
+import assert from "node:assert/strict";
 import { BACKGROUND_CONTEXT as context, type SessionId } from "@earendil-works/pi-roam/v1";
 import { DESKTOP, targetPath, type TestServer, thingsStore, type Viewport } from "@earendil-works/pi-roam/v1/testing";
 import { SurfaceActs, SurfaceView } from "../../contract.ts";
@@ -134,6 +135,16 @@ export async function screenOf(server: TestServer, who: Person, session: Session
         return middleOf(lineOf(over));
       });
       await wait(`document.activeElement === ${line}`);
+    },
+    /** Presses in the empty space behind a line's words, where the browser puts no cursor, and is in the line. The button comes up at the same place, once the comment that opens under the line `over` has pushed the page. */
+    clickBeside: async (ref: string, over: string) => {
+      const block = `document.querySelector('.b[data-id="${ref}"]')`;
+      const at = { ...await browser.evaluate<{ x: number; y: number }>(`(({ right, top, bottom }) => ({ x: right - 2, y: (top + bottom) / 2 }))(${block}.getBoundingClientRect())`), button: "left", clickCount: 1 };
+      assert.ok(await browser.evaluate(`document.elementFromPoint(${String(at.x)}, ${String(at.y)}) === ${block}`), "beside the words");
+      await browser.call("Input.dispatchMouseEvent", { type: "mousePressed", ...at });
+      await wait(`${BOX} && document.querySelector('.b[data-id="${over}"] .tail button')`);
+      await browser.call("Input.dispatchMouseEvent", { type: "mouseReleased", ...at });
+      assert.equal(await browser.evaluate(`document.activeElement.closest(".b")?.dataset.id`), ref);
     },
     /** Presses the button that the block `ref` is; its drawing may be in shadow roots. `clicks`: which one each click is of a quick row, as the browser counts them in one place. */
     pressBlock: (ref: string, clicks?: readonly number[]) => mouse(`(() => { const all = (node) => [...(node?.shadowRoot?.children ?? []), ...(node?.children ?? [])].flatMap((one) => [one, ...all(one)]); return all(document.querySelector('.b[data-id="${ref}"] .viz')).find((one) => one.matches("button")); })()`, clicks),

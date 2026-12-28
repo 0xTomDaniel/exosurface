@@ -8,6 +8,7 @@ import type { BlockBody } from "../editor/blocks.ts";
 import { drawing, insert, type Insert, plain, rowOf, table, wideTable } from "./every-kind.ts";
 import { handleOn } from "./moving-hands.ts";
 import { oneServer, skip } from "./one-server.ts";
+import { priorityOn, SORT } from "./priority-hands.ts";
 
 const openSurface = await oneServer();
 const step = (ref: string, words: string, time: string, detail = "") => rowOf("day", ref, words, { when: { time }, is: { state: "next" } }, { "cell:how": detail });
@@ -269,6 +270,20 @@ void it("acceptance-item: a reply being written keeps its words, cursor and comp
       noErrors();
     });
   }
+});
+
+void it("acceptance-item: open comments stay under their row when another person sorts its drawing by priority, and so does the reply being written", { skip }, async (t) => {
+  const { ann, bob, his, both, noErrors } = await two(t, table("a"));
+  assert.ok((await ann.exo.act({ do: "priority", ref: "a-1", priority: "low" }, { do: "priority", ref: "a-3", priority: "high" })).ok);
+  await priorityOn(bob.browser).says("a-3", "High");
+  await commentOn(ann, "a-1");
+  await ann.typeEach("Which one");
+  await his.press("a-2");
+  await his.choose(SORT);
+  await both("a", ["a-3", "a-2", "a-1"]);
+  await rightUnder(ann, "a-1", null);
+  assert.deepEqual(await ann.browser.evaluate(`[document.activeElement === ${BOX}, ${BOX}.value]`), [true, "Which one"]);
+  noErrors();
 });
 
 void it("acceptance-item: open comments leave a wide table's columns as they are and stay in view when it is scrolled sideways", { skip }, async (t) => {

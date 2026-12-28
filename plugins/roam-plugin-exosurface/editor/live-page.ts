@@ -653,30 +653,42 @@ export function openLivePage({ box, pressed, diagram, wanted, changed, ask, behi
     const ref = target instanceof Element ? target.closest(".txt:not([data-slot])")?.closest<HTMLElement>(".b")?.dataset["id"] : undefined;
     if (ref !== undefined) typeEarly(ref);
   }, { capture: true, signal: life.signal });
-  /** A press beside a line's words or between two lines puts the cursor at the letter nearest to it: the browser often puts none there. */
-  const pressBeside = ({ target, clientX: x, clientY: y }: MouseEvent) => {
-    if (!(target instanceof Element) || !box.contains(target) || target.closest(NO_LINE) || target.closest(".txt") || getSelection()?.isCollapsed === false) return;
-    let best: { readonly ref: Ref; readonly line: HTMLElement; readonly x: number; readonly y: number; readonly far: number } | undefined;
+  /** The line nearest to a press beside a line's words or between two lines, and where in it. */
+  const lineBeside = ({ target, clientX: x, clientY: y }: MouseEvent) => {
+    if (!(target instanceof Element) || !box.contains(target) || target.closest(NO_LINE) || target.closest(".txt")) return undefined;
+    const pressed = target.closest<HTMLElement>(".b")?.dataset["id"];
+    let best: { readonly ref: Ref; readonly x: number; readonly y: number; readonly isBefore: boolean; readonly far: number } | undefined;
     for (const [ref, { p }] of drawing.frames) {
       if (!p || !takesCursor(ref)) continue;
       const { left, right, top, bottom } = p.t.getBoundingClientRect();
       // Inside its box, where a letter is found.
       const [nearX, nearY] = [Math.max(left + 1, Math.min(x, right - 1)), Math.max(top + 1, Math.min(y, bottom - 1))];
-      const far = Math.hypot(nearX - x, nearY - y);
-      if (best === undefined || far < best.far) best = { ref, line: p.t, x: nearX, y: nearY, far };
+      // What stands behind the words of the block that is pressed takes them no further away.
+      const far = Math.hypot(ref === pressed ? 0 : nearX - x, nearY - y);
+      if (best === undefined || far < best.far) best = { ref, x: nearX - left, y: nearY - top, isBefore: x < nearX, far };
     }
-    if (best === undefined) return;
-    const { ref, line } = best;
-    typeEarly(ref);
-    const at = "caretPositionFromPoint" in document ? document.caretPositionFromPoint(best.x, best.y) : null;
+    return best;
+  };
+  /** Puts the cursor at the letter nearest to a press beside the lines, wherever that line is by now: the browser often puts none there. */
+  const pressBeside = ({ target }: MouseEvent) => {
+    const line = beside && drawing.frames.get(beside.ref)?.p?.t;
+    if (!beside || !line || !takesCursor(beside.ref) || !(target instanceof Element) || !box.contains(target) || target.closest(NO_LINE) || getSelection()?.isCollapsed === false) return;
+    typeEarly(beside.ref);
+    const { left, top } = line.getBoundingClientRect();
+    const at = "caretPositionFromPoint" in document ? document.caretPositionFromPoint(left + beside.x, top + beside.y) : null;
     line.focus({ preventScroll: true });
     if (at && line.contains(at.offsetNode)) getSelection()?.collapse(at.offsetNode, at.offset);
-    else getSelection()?.collapse(line, x < best.x ? 0 : line.childNodes.length);
+    else getSelection()?.collapse(line, beside.isBefore ? 0 : line.childNodes.length);
   };
   const around = scroller ?? document.body;
   /** The last press began in a line's words: the browser has put the cursor there, wherever the button comes up. */
   let inWords = false;
-  around.addEventListener("mousedown", ({ target }) => { inWords = target instanceof Element && box.contains(target) && target.closest(".txt") !== null; }, { capture: true, signal: life.signal });
+  /** And where one beside them began: a comment that opens then pushes the lines. */
+  let beside: ReturnType<typeof lineBeside>;
+  around.addEventListener("mousedown", (event) => {
+    inWords = event.target instanceof Element && box.contains(event.target) && event.target.closest(".txt") !== null;
+    beside = lineBeside(event);
+  }, { capture: true, signal: life.signal });
   /** A press on the empty part of the page and around it: below the last line it is there to write on, on a blank surface anywhere. */
   around.addEventListener("click", (event) => {
     if (!(event.target instanceof Node) || !mayType || !known || inWords) return;
