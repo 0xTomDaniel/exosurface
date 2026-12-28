@@ -222,10 +222,12 @@ export async function openRoam() {
         /** Opens the surface in a tab of its own, in place of the one of that name; `wholly`: until it shows the lines. */
         open: async (tab: string, module: boolean, wholly = true) => {
           const told: Told = { module, tab: randomUUID() };
-          const opened = await browser.evaluate<boolean>(
-            `(() => { tabs[${JSON.stringify(tab)}]?.close(); const one = window.open(${JSON.stringify(path)}, ${JSON.stringify(JSON.stringify(told))}, "popup,width=900,height=700"); tabs[${JSON.stringify(tab)}] = one; return one !== null; })()`,
-          );
-          if (!opened) throw new Error("the browser opened no tab");
+          // As a person's press: a full Chrome opens no tab for a page by itself.
+          await browser.call("Runtime.evaluate", {
+            userGesture: true,
+            expression: `tabs[${JSON.stringify(tab)}]?.close(); tabs[${JSON.stringify(tab)}] = window.open(${JSON.stringify(path)}, ${JSON.stringify(JSON.stringify(told))}, "popup,width=900,height=700"); undefined`,
+          });
+          if (await browser.evaluate<boolean>(`!tabs[${JSON.stringify(tab)}]`)) throw new Error("the browser opened no tab");
           if (wholly) await drawn(tab);
         },
         placed,
