@@ -45,6 +45,22 @@ const copyItems: MenuPart = ({ keep }, page) => {
 /** The group once more right below itself, kept the same way: its words and values as they are, the lines that were empty when it was kept empty again. */
 function blankCopy(blocks: readonly MenuBlock[], group: string, { words, newRef }: Pick<MenuPage, "words" | "newRef">): readonly Edit[] | undefined {
   const its = blocks.filter(({ keep }) => keep?.group === group);
+  const open = new Set(its.flatMap(({ ref, keep }) => (keep?.open === "always" ? [ref] : [])));
+  const copy = copied(blocks, its, { newRef, words: (ref, slot) => (slot === "" && open.has(ref) ? "" : words(ref, slot)) });
+  if (copy === undefined) return undefined;
+  const { refs, inserts, tops: [first, ...others] } = copy;
+  const locked = its.flatMap(({ ref, keep }): Edit[] => (keep?.what === "value" ? [{ do: "keep", ref: refs.get(ref) ?? "", keep: "value" }] : []));
+  return [...inserts, { do: "keep", ref: first, keep: "words", ...(others.length > 0 && { with: others }) }, ...locked];
+}
+interface Copy {
+  /** The copy's ref of each block. */
+  readonly refs: ReadonlyMap<Ref, Ref>;
+  /** Those of the copy that stand in no other of it. */
+  readonly tops: readonly [Ref, ...Ref[]];
+  readonly inserts: readonly Edit[];
+}
+/** `its`, each with all it holds, once more right below the last of them, under refs of their own and kept by nobody. */
+export function copied(blocks: readonly MenuBlock[], its: readonly MenuBlock[], { words, newRef }: Pick<MenuPage, "words" | "newRef">): Copy | undefined {
   const refs = new Map(its.map(({ ref }) => [ref, newRef()]));
   const tops = its.filter(({ parent }) => parent === null || !refs.has(parent));
   const [first, ...others] = tops.map(({ ref }) => refs.get(ref) ?? "");
@@ -52,18 +68,17 @@ function blankCopy(blocks: readonly MenuBlock[], group: string, { words, newRef 
   if (first === undefined || last === undefined) return undefined;
   const siblings = blocks.filter(({ parent }) => parent === last.parent);
   const before = siblings[siblings.indexOf(last) + 1]?.ref ?? null;
-  const inserts = its.map(({ ref, type, text, value, slots, parent, keep }): Edit => {
+  const inserts = its.map(({ ref, type, text, value, slots, parent }): Edit => {
     const isTop = parent === null || !refs.has(parent);
     return {
       do: "insert",
       block: { type, text, value: withRefs(value, refs), ref: refs.get(ref) ?? "" } as BlockBody & { ref: Ref },
-      words: Object.fromEntries((slots ?? (text ? [""] : [])).map((slot) => [slot, slot === "" && keep?.open === "always" ? "" : words(ref, slot)])),
+      words: Object.fromEntries((slots ?? (text ? [""] : [])).map((slot) => [slot, words(ref, slot)])),
       parent: isTop ? parent : (refs.get(parent) ?? null),
       before: isTop ? before : null,
     };
   });
-  const locked = its.flatMap(({ ref, keep }): Edit[] => (keep?.what === "value" ? [{ do: "keep", ref: refs.get(ref) ?? "", keep: "value" }] : []));
-  return [...inserts, { do: "keep", ref: first, keep: "words", ...(others.length > 0 && { with: others }) }, ...locked];
+  return { refs, tops: [first, ...others], inserts };
 }
 /** A value whose picks and offered inputs are those of the copy. */
 const withRefs = (value: MenuBlock["value"], refs: ReadonlyMap<Ref, Ref>) =>
