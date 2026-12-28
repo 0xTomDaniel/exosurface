@@ -285,7 +285,7 @@ runDemo(async () => {
     const failed = ended.flatMap((one) => (one.status === "rejected" ? [one.reason as unknown] : []));
     if (failed.length > 0) throw new AggregateError(failed, "the demo did not clean up");
   });
-  const server = await limited("Pi Roam's start", () => (starting = startRoam({ dataDir: join(work, "data") })));
+  const server = await limited("Pi Roam's start", () => (starting = startRoam({ everything: true, dataDir: join(work, "data") })));
   const tom = await owner(server, context);
   await setStartApp(server, tom);
   await JOURNEYS[name]({ server, tom, things: await thingsStore(server.host, context) });
