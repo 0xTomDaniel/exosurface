@@ -23,6 +23,24 @@ export function onPage(blocks: readonly SurfaceBlock[]): ReadonlySet<Ref> {
   return new Set(blocks.filter(({ parent }) => places.has(parent)).map(({ ref }) => ref));
 }
 
+/** The blocks that have a handle: those of the page's own places, the lines in a card, and the steps and rows of a drawing. A line chart is one block. */
+export function movable(blocks: readonly SurfaceBlock[]): ReadonlySet<Ref> {
+  const page = onPage(blocks);
+  const holders = new Set<Ref | null>(blocks.filter(({ type, value }) => (type === "group" && value.as === "card") || (type === "items" && value.show !== "line")).map(({ ref }) => ref));
+  return new Set(blocks.filter(({ ref, parent }) => page.has(ref) || holders.has(parent)).map(({ ref }) => ref));
+}
+/** What the block never leaves when it moves: a step its drawing, a line in a card that card. null: it goes anywhere on the page. */
+export function staysIn(blocks: readonly SurfaceBlock[], ref: Ref): Ref | null {
+  const byRef = new Map(blocks.map((block) => [block.ref, block]));
+  const above = (block: SurfaceBlock | undefined) => (block?.parent == null ? undefined : byRef.get(block.parent));
+  const own = above(byRef.get(ref));
+  for (let holder = own; holder !== undefined; holder = above(holder)) {
+    const around = above(holder);
+    if (!isColumns(holder) && !(around && isColumns(around))) return own?.ref ?? null;
+  }
+  return null;
+}
+
 /** The blocks beside each other that move with `ref`, in order: a heading takes its section, and one of a kept group all of it. */
 export function movingWith(blocks: readonly SurfaceBlock[], ref: Ref): readonly SurfaceBlock[] {
   if (!blocks.some((one) => one.ref === ref)) return [];

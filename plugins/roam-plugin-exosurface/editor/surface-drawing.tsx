@@ -12,6 +12,7 @@ import { createPortal, flushSync } from "react-dom";
 import { createRoot } from "react-dom/client";
 import { exoCatalog, type ViewProps } from "../../roam-page-code/built/view.js";
 import type { Ref } from "./blocks.ts";
+import { AmountRow, BarRows, fillRow, formOf, inCells, rowed, type RowForm, rowIn, type RowNow, type RowParts, RowsOf, Steps, TableRows, tagOf } from "./rows.tsx";
 import { Bars, type ChartProps, Diagram, rounded, SketchedLine, type TableProps, TableView } from "./drawings.tsx";
 import { changesOf, extended, idOf, messagesOf, pageOf, pathOf, refOf, type SurfaceBlock, type SurfacePage, type Words } from "./surface-page.ts";
 
@@ -25,6 +26,8 @@ interface Line {
   readonly done?: boolean;
   readonly when?: string;
   readonly amount?: { readonly value: number; readonly unit: string; readonly as?: string };
+  /** Of a step or a row. */
+  readonly row?: RowNow;
 }
 /** The parts of a block's line. A field with `dirty` set holds typing that is not taken yet, and is left alone. */
 interface Parts {
@@ -41,8 +44,8 @@ interface Parts {
   /** The drawing area. */
   readonly viz: HTMLElement;
 }
-/** A block's element: `p` are its parts, which a row of columns and a column have not. */
-type Frame = HTMLElement & { p?: Parts; line?: Line; drawnAs?: string; locked?: boolean };
+/** A block's element: `p` are its parts, which a row of columns and a column have not; `row` those of a step or a table's row beside them. */
+type Frame = HTMLElement & { p?: Parts; row?: RowParts; line?: Line; drawnAs?: string; locked?: boolean };
 
 /** An element of the page's own among the blocks: beside a block, or in a column (null: the page) that holds none. */
 export type Beside = { readonly element: HTMLElement } & ({ readonly before: Ref } | { readonly after: Ref } | { readonly in: Ref | null });
@@ -78,8 +81,8 @@ export interface SurfaceDrawing {
   show(blocks: readonly SurfaceBlock[], beside?: readonly Beside[]): void;
   /** The words of one slot changed, and nothing else. */
   reworded(ref: Ref, slot: string): void;
-  /** What of the page can be changed; a button is pressed all the same. At first all of it. */
-  allow(changes: { readonly line: (ref: Ref) => boolean; readonly values: boolean }): void;
+  /** What of the page can be changed; a button is pressed all the same. At first all of it. `slot`: of a row's cell. */
+  allow(changes: { readonly line: (ref: Ref, slot?: string) => boolean; readonly values: boolean }): void;
   close(): void;
 }
 
@@ -87,7 +90,7 @@ export interface SurfaceDrawing {
 
 /** What the views need of the drawing they are in. */
 interface Inside {
-  readonly frameOf: (ref: Ref, layout?: "cols" | "col") => Frame;
+  readonly frameOf: (ref: Ref, layout?: "cols" | "col", form?: RowForm) => Frame;
   readonly picked: DrawingOptions["picked"];
   readonly moved: NonNullable<DrawingOptions["moved"]>;
   readonly field: DrawingOptions["field"];
@@ -160,18 +163,21 @@ function Block({ id, children }: { readonly id: string; readonly children: React
 const InExos = createContext(false);
 /** Inside a group that is an example: nothing there is real, or can be set. */
 const InExample = createContext(false);
-/** A line inside a drawing, in the frame it has outside one. */
-function InnerLine({ id, children }: { readonly id: string; readonly children: ReactNode }) {
+/** A line inside a drawing, in the frame it has outside one; or a step or a row, in the frame its drawing makes for it. */
+function InnerLine({ id, children, as: Place = "div", className, row }: { readonly id: string; readonly children?: ReactNode; readonly as?: "tbody" | "li" | "div"; readonly className?: string | undefined; readonly row?: { readonly form: RowForm; readonly now: RowNow } }) {
   const { frameOf, hold, settle } = useDrawing();
-  const place = useRef<HTMLDivElement>(null);
-  const frame = frameOf(refOf(id) ?? "");
+  const place = useRef<HTMLElement>(null);
+  const frame = frameOf(refOf(id) ?? "", undefined, row?.form);
   useLayoutEffect(() => {
-    place.current?.append(frame);
+    place.current?.replaceChildren(frame);
     return hold(frame);
   }, [frame, hold]);
   // Its view has said by now what it shows.
-  useLayoutEffect(() => { settle(frame); });
-  return <div ref={place}><Filled.Provider value={frame}>{frame.p && createPortal(children, frame.p.viz)}</Filled.Provider></div>;
+  useLayoutEffect(() => {
+    if (row) frame.line = { type: "row", words: "", row: row.now };
+    settle(frame);
+  });
+  return <Place ref={(element: HTMLElement | null) => { place.current = element; }} className={className}><Filled.Provider value={frame}>{frame.p && createPortal(children, frame.p.viz)}</Filled.Provider></Place>;
 }
 /** A view whose block can be set in its line, also where the block has no frame of its own; `Sample` in an example. */
 function settable<Props>(View: (held: ViewProps<Props>) => ReactNode, Sample: (held: ViewProps<Props>) => ReactNode): (held: ViewProps<Props>) => ReactNode {
@@ -268,6 +274,7 @@ function PlainColumn(held: Held) {
 function Drawn(held: Held) {
   const [first, ...rest] = useChildren(held);
   const bullet = useContext(Bullet);
+  const exos = useContext(InExos);
   const [choice, setChoice] = useState<Choice>({ picked: [], options: [] });
   const ref = refOf(held.id) ?? "";
   useLine({ type: bullet ? "bullet" : "view" });
@@ -277,7 +284,7 @@ function Drawn(held: Held) {
     <>
       <Choosing.Provider value={setChoice}>{first !== undefined && held.buildChild(first)}</Choosing.Provider>
       <Filled.Provider value={null}>
-        {picks ? <Chosen.Provider value={{ ref, choice }}><div className="panes">{inside}</div></Chosen.Provider> : inside}
+        {picks ? <Chosen.Provider value={{ ref, choice }}><div className="panes">{inside}</div></Chosen.Provider> : <RowsOf metadata={held.metadata} exos={exos} draw={({ ref: one, form, now }, as, className) => <InnerLine key={one} id={idOf(one)} as={as} className={className} row={{ form, now }} />}>{inside}</RowsOf>}
       </Filled.Provider>
     </>
   );
@@ -454,8 +461,10 @@ const CATALOG = exoCatalog({
   TextField: TextFieldView,
   Slider: settable(SliderView, ReadValue),
   ChoicePicker: todays(ChoicePickerView),
-  Table: todays(({ props }: ViewProps<TableProps>) => <TableView {...props} />),
-  Chart: todays(ChartView),
+  Table: rowed(TableRows, todays(({ props }: ViewProps<TableProps>) => <TableView {...props} />)),
+  Chart: rowed(BarRows, todays(ChartView)),
+  Timeline: rowed(Steps, ({ exo }) => exo),
+  Metric: rowed(AmountRow, ({ exo }) => exo),
 });
 
 // ---------- a frame ----------
@@ -474,8 +483,8 @@ function element<Tag extends keyof HTMLElementTagNameMap>(tag: Tag, className: s
   return made;
 }
 
-function newFrame(ref: Ref, layout?: string): Frame {
-  const frame: Frame = element("div", layout ?? "b");
+function newFrame(ref: Ref, layout?: string, form?: RowForm): Frame {
+  const frame: Frame = element(form ? tagOf(form) : "div", layout ?? "b");
   frame.dataset["id"] = ref;
   if (layout !== undefined) return frame;
   const parts: Parts = {
@@ -492,8 +501,13 @@ function newFrame(ref: Ref, layout?: string): Frame {
   t.spellcheck = true;
   t.setAttribute("role", "textbox");
   track.append(element("i", ""));
-  ln.append(title, dot, ck, when, t, track, val, rule);
-  frame.append(ln, viz);
+  if (form) {
+    frame.row = rowIn(frame, parts, form);
+    when.hidden = val.hidden = ck.hidden = true; // It has fields of its own.
+  } else {
+    ln.append(title, dot, ck, when, t, track, val, rule);
+    frame.append(ln, viz);
+  }
   frame.p = parts;
   frame.locked = false;
   return frame;
@@ -682,20 +696,26 @@ export function openDrawing({ box, words, framed, picked, moved = () => undefine
   if (!made) throw new Error("A2UI made no surface");
   const surface: SurfaceModel<ReactCatalogComponent> = made;
 
-  const frameOf: Inside["frameOf"] = (ref, layout) => {
+  const frameOf: Inside["frameOf"] = (ref, layout, form) => {
     const there = frames.get(ref);
-    if (there) return there;
-    const made = newFrame(ref, layout);
+    if (there && there.row?.form === (form && formOf(form))) return there;
+    const made = newFrame(ref, layout, form);
     frames.set(ref, made);
     if (layout === undefined) framed(ref, made);
+    inCells(made);
     return made;
   };
   const root = createRoot(document.createElement("div"));
   let mayChange = true;
-  let mayType: (ref: Ref) => boolean = () => true;
+  let mayType: (ref: Ref, slot?: string) => boolean = () => true;
   /** Those of the lines inside drawings: React holds their places. */
   const inner = new Set<Frame>();
   const settle = (frame: Frame) => {
+    if (frame.row) {
+      const ref = frame.dataset["id"] ?? "";
+      if (frame.line?.row) fillRow(frame.row, frame.line.row, { words: (slot) => words(ref, slot), write, mayType: (slot) => mayType(ref, slot), mayChange });
+      return;
+    }
     if (frame.line && WHOLE.has(frame.line.type)) frame.line = { ...frame.line, words: words(frame.dataset["id"] ?? "", "") };
     fill(frame, hint);
     if (!frame.p) return;
@@ -772,6 +792,12 @@ export function openDrawing({ box, words, framed, picked, moved = () => undefine
       });
     },
     reworded(ref, slot) {
+      const row = frames.get(ref);
+      // Its frame shows its words by itself. A2UI has them with the next draw, not the whole table at each letter.
+      if (row?.row) {
+        settle(row);
+        return;
+      }
       const path = pathOf(page, ref, slot);
       if (path === undefined) {
         this.show(blocks, beside);
@@ -827,9 +853,15 @@ function place(plan: readonly (readonly [HTMLElement, readonly HTMLElement[]])[]
 function keepingFocus(move: () => void): void {
   const active = document.activeElement;
   const { anchorNode, anchorOffset = 0, focusNode, focusOffset = 0 } = getSelection() ?? {};
+  const words = active?.textContent;
   move();
-  if (!(active instanceof HTMLElement) || active === document.body || !active.isConnected || document.activeElement === active) return;
-  active.focus({ preventScroll: true });
+  if (!(active instanceof HTMLElement) || active === document.body || !active.isConnected) return;
+  if (document.activeElement !== active) active.focus({ preventScroll: true });
+  else {
+    // React may have given the focus back by itself, with the cursor at the start. Where the words changed the cursor went with its letter.
+    const now = getSelection();
+    if (active.textContent !== words || (now?.anchorNode === anchorNode && now?.anchorOffset === anchorOffset && now.focusNode === focusNode && now.focusOffset === focusOffset)) return;
+  }
   if (anchorNode && focusNode && active.contains(anchorNode)) {
     const within = (node: Node, at: number) => Math.min(at, node instanceof Text ? node.length : node.childNodes.length);
     getSelection()?.setBaseAndExtent(anchorNode, within(anchorNode, anchorOffset), focusNode, within(focusNode, focusOffset));
