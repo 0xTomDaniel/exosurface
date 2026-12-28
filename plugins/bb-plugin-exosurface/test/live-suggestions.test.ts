@@ -12,6 +12,7 @@ const exo: Author = {kind: 'exo', session: 's1'};
 const insert = (ref: Ref, body: BlockBody, parent: Ref | null = null, words: Record<string, string> = {'': ''}): Edit => ({do: 'insert', block: {ref, ...body}, words, parent, before: null});
 const value = (ref: Ref, field: string, to: Extract<Edit, {do: 'value'}>['value'], seen?: number): Edit => ({do: 'value', ref, field, ...to === undefined ? {} : {value: to}, ...seen === undefined ? {} : {seen}});
 const keep = (ref: Ref, to: 'words' | 'value' | null): Edit => ({do: 'keep', ref, keep: to});
+const tag = (ref: Ref, priority: Extract<Edit, {do: 'priority'}>['priority']): Edit => ({do: 'priority', ref, priority});
 
 /** A host that keeps rows as JSON, and beside them the suggestions that stand. */
 class Desk {
@@ -52,6 +53,7 @@ class Desk {
   }
   /** What stands in a block, and every suggestion there is, by block and field. */
   at(ref: Ref) { return this.rows.blocks[ref]?.value; }
+  tag(ref: Ref) { return this.rows.blocks[ref]?.priority; }
   suggested() { return Object.fromEntries(this.standing.map(({ref, field, value: said}) => [`${ref} ${field}`, said])); }
 }
 const day = () => {
@@ -66,8 +68,10 @@ const day = () => {
 };
 
 /** Ann and Exo both start from what stood there; whichever comes first, the same must stand after. */
-const race = (first: 'person' | 'exo', hers: Edit[], its: Edit[]) => {
-  const desk = day(), seen = desk.revision;
+const race = (first: 'person' | 'exo', hers: Edit[], its: Edit[], before: Edit[] = []) => {
+  const desk = day();
+  if (before.length > 0) desk.act(bob, before);
+  const seen = desk.revision;
   if (first === 'person') { desk.act(ann, hers, seen); desk.try(exo, its, seen); } else { desk.act(exo, its, seen); desk.act(ann, hers, seen); }
   return desk;
 };
@@ -81,6 +85,16 @@ for (const first of ['person', 'exo'] as const) {
     const cells = race(first, [value('step', 'cell:at', {time: '10:15'}), value('step', 'cell:cost', {number: 8, unit: '$'})], [value('step', 'cell:at', {time: '09:30'}), value('step', 'cell:cost', {number: 7, unit: '$'})]);
     assert.deepEqual([cells.at('step')?.['fields'], cells.suggested()],
       [{at: {time: '10:15'}, cost: {number: 8, unit: '$'}, is: {state: 'next'}}, {'step cell:at': {time: '09:30'}, 'step cell:cost': {number: 7, unit: '$'}}]);
+  });
+  void test(`acceptance-person-wins: a person and Exo set or take away the priority of the same line, ${first} first; the person's stands and Exo's is a suggestion, beside that of its time too`, () => {
+    for (const [was, hers, its] of [[null, 'high', 'low'], ['medium', 'high', null], ['medium', null, 'high']] as const) {
+      const desk = race(first, [tag('line', hers)], [tag('line', its)], [tag('line', was)]);
+      assert.deepEqual([desk.tag('line'), desk.suggested()], [hers, {'line priority': {priority: its}}]);
+    }
+    const both = race(first, [tag('museum', 'high'), value('museum', 'value', '10:15')], [tag('museum', 'low'), value('museum', 'value', '09:30')]);
+    assert.deepEqual([both.tag('museum'), both.at('museum')?.['value'], both.suggested()], ['high', '10:15', {'museum priority': {priority: 'low'}, 'museum value': {time: '09:30'}}]);
+    for (const [was, hers, its] of [[null, 'high', 'high'], ['high', null, null], ['medium', 'high', 'medium']] as const)
+      assert.deepEqual(race(first, [tag('line', hers)], [tag('line', its)], [tag('line', was)]).suggested(), {}, JSON.stringify([was, hers, its]));
   });
   void test(`rule: no suggestion where both values are the same, as saved, or where Exo's is empty, no time and no amount; ${first} first`, () => {
     for (const [hers, its] of [
@@ -126,6 +140,54 @@ void test("rule: a kept value is refused as ever, without a suggestion, and keep
   assert.deepEqual(desk.suggested(), {});
   desk.refused('kept', exo, [value('museum', 'value', '09:30')], seen);
   assert.deepEqual(desk.suggested(), {});
+});
+
+void test("rule: Exo is told that its priority stands as a suggestion; where the person changed something else of the line, or keeps its value, it is refused without one", () => {
+  const desk = day(), seen = desk.act(bob, [tag('line', 'medium')]);
+  desk.act(ann, [tag('line', 'high'), value('bags', 'value', true)]);
+  assert.match(desk.refused('changed', exo, [tag('line', 'low')], seen), /^The block line was changed by someone else since, and theirs stands\. Your low priority stands beside it as a suggestion .*do not set it again unless a person asks for it\. Nothing was changed\.$/);
+  assert.match(desk.refused('changed', exo, [tag('line', null)], seen), /Your "no priority" stands beside it/);
+  assert.doesNotMatch(desk.refused('changed', exo, [tag('bags', 'low')], seen), /suggestion/);
+  assert.deepEqual(desk.suggested(), {'line priority': {priority: null}}, 'the newest alone');
+  desk.act(ann, [keep('line', 'words')]);
+  assert.deepEqual(desk.suggested(), {'line priority': {priority: null}}, 'its words alone are kept');
+  desk.act(ann, [keep('line', 'value')]);
+  assert.deepEqual(desk.suggested(), {});
+  desk.refused('kept', exo, [tag('line', 'low')], seen);
+  assert.deepEqual(desk.suggested(), {});
+});
+
+void test("rule: where Exo asked for several values at once and the person has set one of them the same, the other is a suggestion all the same, in either order, and Exo is told of both", () => {
+  for (const [other, same, hers, its, exos] of [
+    ['line', 'bags', [tag('line', 'high'), tag('bags', 'high')], [tag('line', 'low'), tag('bags', 'high')], {'line priority': {priority: 'low'}}],
+    ['museum', 'trains', [value('museum', 'value', '10:15'), value('trains', 'value', 180)], [value('museum', 'value', '09:30'), value('trains', 'value', 180)], {'museum value': {time: '09:30'}}],
+  ] as const) for (const edits of [[...its], [...its].reverse()]) {
+    const desk = day(), seen = desk.revision;
+    desk.act(ann, [...hers]);
+    const said = desk.refused('changed', exo, edits, seen);
+    assert.deepEqual(desk.suggested(), exos);
+    assert.match(said, new RegExp(`The block ${other} was changed by someone else since, and theirs stands\\. Your .* stands beside it`));
+    assert.match(said, new RegExp(`The block ${same} was changed by someone else since\\.`));
+  }
+});
+
+void test("rule: a person who turns the line and sets its priority in one act has Exo's beside theirs, for a line keeps its priority when it turns; a value goes with the kind", () => {
+  const desk = day(), seen = desk.revision;
+  desk.act(exo, [tag('museum', 'low'), value('museum', 'value', '09:30')]);
+  desk.act(ann, [tag('museum', 'high'), value('museum', 'value', '10:15'), {do: 'turn', ref: 'museum', block: {type: 'text', text: true, value: {as: 'plain'}}}], seen);
+  assert.deepEqual([desk.tag('museum'), desk.suggested()], ['high', {'museum priority': {priority: 'low'}}]);
+});
+
+void test("rule: a priority's suggestion ends when anyone sets or takes away the priority again, by undo too, or the line goes; not when the line turns, moves or gets another time", () => {
+  const ends: [string, Edit][] = [['taken', tag('museum', 'low')], ['set again', tag('museum', 'medium')], ['undone', {do: 'undo', operation: 'op2'}], ['removed', {do: 'remove', ref: 'museum'}]];
+  for (const [how, end] of ends) {
+    const desk = race('person', [tag('museum', 'high')], [tag('museum', 'low')]);
+    desk.act(bob, [value('museum', 'value', '12:00'), {do: 'move', ref: 'museum', parent: null, before: null}]);
+    if (how !== 'undone') desk.act(bob, [{do: 'turn', ref: 'museum', block: {type: 'text', text: true, value: {as: 'plain'}}}]);
+    assert.deepEqual(desk.suggested(), {'museum priority': {priority: 'low'}});
+    desk.act(ann, [end]);
+    assert.deepEqual(desk.suggested(), {}, how);
+  }
 });
 
 void test('rule: a suggestion ends when anyone changes that value again, by undo too, or the block turns or goes; not by a change of anything else', () => {

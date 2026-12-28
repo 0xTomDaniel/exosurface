@@ -51,8 +51,6 @@ export interface Versions {
   readonly changed: () => void;
 }
 
-/** Longer after they came back, the person does something else by now. */
-const BACK_MS = 5_000;
 /** So long the sentence after bringing back waits for its count. */
 const COUNT_MS = 10_000;
 const zone = () => Intl.DateTimeFormat().resolvedOptions().timeZone;
@@ -144,8 +142,7 @@ export function useVersions({ calls, page, box, name, send, isAgain, diagram }: 
     const { cursor } = was.current;
     // Once what had the focus is gone: the line takes it only from nobody.
     setTimeout(() => {
-      if (cursor === undefined) button.current?.focus({ preventScroll: true });
-      else page?.putBack(cursor, Date.now() + BACK_MS);
+      if (cursor === undefined || page?.returnTo(cursor) !== true) button.current?.focus({ preventScroll: true });
     });
   }, [page]);
   const open = () => {

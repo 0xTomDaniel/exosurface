@@ -4,6 +4,7 @@ import type { Ref } from "./blocks.ts";
 import { commentItems } from "./comment-places.ts";
 import { saidOfAdded } from "./exo-reason.ts";
 import { keepItems, selectItems } from "./keeping.ts";
+import { keepAt } from "./list-place.ts";
 import { deleteItems, moveItems } from "./moving-items.ts";
 import { priorityItems } from "./priority.ts";
 import type { Shown } from "./surface-copy.ts";
@@ -26,6 +27,8 @@ export interface MenuPage {
   /** The surface as shown now, in reading order. */
   readonly blocks: () => readonly MenuBlock[];
   readonly words: Words;
+  /** Which revision that is of. */
+  readonly revision: () => number;
   /** A ref never used. */
   readonly newRef: () => Ref;
   /** Does `edits` as one act of the person's: shown at once, and taken back with the reason when it is refused. The cursor is then before letter `at` of `caret`, the first without it. */
@@ -57,6 +60,7 @@ export function openBlockMenu(beside: HTMLElement, signal: AbortSignal): BlockMe
   let from: HTMLElement | undefined;
   let items: readonly HTMLButtonElement[] = [];
   let at = 0;
+  let leave: () => void = () => undefined;
 
   const close = () => {
     if (!from) return;
@@ -64,7 +68,7 @@ export function openBlockMenu(beside: HTMLElement, signal: AbortSignal): BlockMe
     from.setAttribute("aria-expanded", "false");
     from = undefined;
     box.remove();
-    document.removeEventListener("scroll", place, true);
+    leave();
     back?.focus({ preventScroll: true });
   };
   const go = (to: number) => {
@@ -72,14 +76,6 @@ export function openBlockMenu(beside: HTMLElement, signal: AbortSignal): BlockMe
     for (const [n, item] of items.entries()) item.classList.toggle("at", n === at);
     items[at]?.focus({ preventScroll: true });
     items[at]?.scrollIntoView({ block: "nearest" });
-  };
-  /** Under the button, or above it where there is no room below. */
-  const place = () => {
-    if (!from) return;
-    const { left, top, bottom } = from.getBoundingClientRect();
-    const { offsetHeight: high, offsetWidth: wide } = box;
-    box.style.left = `${String(Math.max(6, Math.min(left, innerWidth - wide - 10)))}px`;
-    box.style.top = `${String(bottom + high + 8 > innerHeight && top > high ? top - high - 4 : bottom + 4)}px`;
   };
   const itemOf = (offered: MenuItem, n: number) => {
     const item = document.createElement("button");
@@ -109,8 +105,7 @@ export function openBlockMenu(beside: HTMLElement, signal: AbortSignal): BlockMe
     beside.after(box);
     box.showPopover();
     button.setAttribute("aria-expanded", "true");
-    document.addEventListener("scroll", place, true);
-    place();
+    leave = keepAt(box, button, 10);
     go(0);
   };
   box.addEventListener("keydown", (event) => {

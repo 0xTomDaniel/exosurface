@@ -10,6 +10,7 @@ import { handleOn } from "./moving-hands.ts";
 import { oneServer, skip } from "./one-server.ts";
 import { priorityOn, SORT } from "./priority-hands.ts";
 import { undoingOn } from "./undoing-hands.ts";
+import { seenUntil, watch } from "./words-seen.ts";
 
 const openSurface = await oneServer();
 const step = (ref: string, words: string, time: string, detail = "") => rowOf("day", ref, words, { when: { time }, is: { state: "next" } }, { "cell:how": detail });
@@ -271,6 +272,21 @@ void it("acceptance-item: a reply being written keeps its words, cursor and comp
       noErrors();
     });
   }
+});
+
+void it("acceptance-item: Exo's words in a row come as if typed under a reply being written, which stays right under the row and keeps its words and cursor", { skip }, async (t) => {
+  const { ann, noErrors } = await two(t, table("a"));
+  await commentOn(ann, "a-1");
+  await ann.typeEach("Which one");
+  await ann.browser.evaluate(`${BOX}.setSelectionRange(5, 5)`);
+  const words = "The tram goes up the hill to the castle every ten minutes. ".repeat(6).trim();
+  await watch(ann.browser, "a-1");
+  assert.ok((await ann.exo.act({ do: "text", ref: "a-1", old: "Flights", new: words })).ok);
+  const coming = (await seenUntil(ann.browser, words)).filter(({ all, eye }) => all === words && eye !== words);
+  assert.ok(coming.length > 5 && coming.every(({ eye }) => words.startsWith(eye)), `it came in ${String(coming.length)} steps`);
+  await rightUnder(ann, "a-1", "a-2");
+  assert.deepEqual(await ann.browser.evaluate(`[document.activeElement === ${BOX}, ${BOX}.value, ${BOX}.selectionStart]`), [true, "Which one", 5]);
+  noErrors();
 });
 
 void it("acceptance-item: open comments stay under their row when another person sorts its drawing by priority, and so does the reply being written", { skip }, async (t) => {

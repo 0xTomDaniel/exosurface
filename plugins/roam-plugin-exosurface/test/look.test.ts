@@ -549,3 +549,22 @@ void it("rule: of a value of its own that lost Exo hears what is so by then: let
     [`${NOT_TAKEN} Do ${AGAIN}`], [`Your 09:40 for Museum was not taken: the person's 10:45 stands. Do ${AGAIN}`], undefined, undefined,
   ]);
 });
+
+void it("rule: a priority of Exo's that was in first and lost, also one it took away, is told once in the same words", async () => {
+  const its = await trip();
+  const { exo, anns, turns } = its;
+  const lost = async (exos: "low" | null, hers: "high" | "medium") => {
+    const { revision } = await anns.surface.read();
+    assert.deepEqual(await exo.mark({ id: `tag ${String(exos)}`, round: 2, asked: { revision, marks: [{ ref: "b", priority: exos }] } }, context), { revision: revision + 1 });
+    await does(anns, { do: "priority", ref: "b", priority: hers, seen: revision });
+  };
+  await lost("low", "high");
+  await took(anns.press("one"));
+  await took(anns.press("two"));
+  await lost(null, "medium");
+  await took(anns.press("three"));
+  const beside = `Yours stands beside it as a suggestion; do ${AGAIN}`;
+  assert.deepEqual((await turns(3)).map((words) => saidOf(words)), [
+    [`Your low priority for Book hotel was not taken: the person's high priority stands. ${beside}`], undefined, [`Your "no priority" for Book hotel was not taken: the person's medium priority stands. ${beside}`],
+  ]);
+});

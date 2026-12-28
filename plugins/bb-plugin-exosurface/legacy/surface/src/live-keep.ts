@@ -4,6 +4,8 @@
 import type {Block} from './live-document.ts';
 import type {BlockBody} from '../../../../roam-plugin-exosurface/editor/blocks.ts';
 
+/** The name that a block's priority has among its values. */
+export const PRIORITY = 'priority';
 type FieldOf<Value> = Value extends unknown ? keyof Value : never;
 type Table = {readonly [Type in BlockBody['type']]: Readonly<Record<FieldOf<Extract<BlockBody, {type: Type}>['value']>, boolean>>};
 /**
@@ -22,10 +24,11 @@ const OPEN_UNDER_KEEP: Table = {
   button: {action: false, sends: false, look: false},
   diagram: {},
 };
-/** Whether Keep lets Exo change `field` of `block`'s value; `cell:<field>` is a cell of an item. */
+/** Whether Keep lets Exo change `field` of `block`'s value, or its priority under that name; `cell:<field>` is a cell of an item. */
 export function exoMayChange(block: Pick<Block, 'type' | 'keep'> | undefined, field: string): boolean {
   if (block === undefined) return false;
   if (block.keep === null) return true;
+  if (field === PRIORITY) return block.keep.what !== 'value';
   const open = new Map(Object.entries(OPEN_UNDER_KEEP)).get(block.type) ?? {};
   return block.keep.what === 'words' && new Map(Object.entries(open)).get(field.startsWith('cell:') ? 'fields' : field) === true;
 }

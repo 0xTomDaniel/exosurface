@@ -12,16 +12,18 @@ const NAMES: Readonly<Record<Priority, string>> = { high: "High", medium: "Mediu
 const PRIORITIES = ["high", "medium", "low"] as const;
 const rankOf = ({ priority }: MenuBlock) => (priority ? { high: 0, medium: 1, low: 3 }[priority] : 2);
 
-const choices = (ref: Ref, act: MenuPage["act"]): readonly MenuItem[] =>
-  [...PRIORITIES, null].map((priority) => ({ name: priority ? NAMES[priority] : "No priority", run: () => { act([{ do: "priority", ref, priority }]); } }));
+/** `seen`: the revision on which the menu opened. What Exo changed under it is not seen. */
+const choices = (ref: Ref, act: MenuPage["act"], seen: number): readonly MenuItem[] =>
+  [...PRIORITIES, null].map((priority) => ({ name: priority ? NAMES[priority] : "No priority", run: () => { act([{ do: "priority", ref, priority, seen }]); } }));
 
-export const priorityItems: MenuPart = (block, { blocks, act }) => {
+export const priorityItems: MenuPart = (block, { blocks, act, revision }) => {
   // Columns have no line for a tag.
   if (isColumns(block)) return [];
   const { ref } = block;
+  const seen = revision();
   const { lines } = runOf(blocks(), ref);
   return [
-    { name: "Priority…", menu: () => ({ title: "Or type !high, !medium or !low", items: choices(ref, act) }) },
+    { name: "Priority…", menu: () => ({ title: "Or type !high, !medium or !low", items: choices(ref, act, seen) }) },
     ...(lines.length > 1 && lines.some(({ priority }) => priority) ? [{ name: "Sort list by priority", run: () => {
       const edits = sorted(blocks(), ref);
       if (edits.length > 0) act(edits);
@@ -55,6 +57,8 @@ export interface Marker {
   readonly from: number;
   readonly to: number;
   readonly words: string;
+  /** The revision they typed it on. */
+  readonly seen?: number;
 }
 /** The marker whose last letter is in `typed`, the letters that the person just typed before letter `at` of `words`. */
 export function markerTyped(words: string, at: number, typed: string): Marker | undefined {
@@ -69,12 +73,12 @@ export function markerIn(marker: Marker, now: string, caret?: number): Marker | 
   const { from, to, words } = editOf(marker.words, now, caret);
   if (from >= marker.to) return { ...marker, words: now };
   const longer = words.length - (to - from);
-  return to <= marker.from ? { from: marker.from + longer, to: marker.to + longer, words: now } : undefined;
+  return to <= marker.from ? { ...marker, from: marker.from + longer, to: marker.to + longer, words: now } : undefined;
 }
 /** The marker in the second part of its line, which is split into these two; undefined: it is not there. */
 export function markerBehind(marker: Marker, first: string, second: string): Marker | undefined {
   const now = markerIn(marker, first + second);
-  return now && now.from >= first.length ? { from: now.from - first.length, to: now.to - first.length, words: second } : undefined;
+  return now && now.from >= first.length ? { ...now, from: now.from - first.length, to: now.to - first.length, words: second } : undefined;
 }
 export interface TypedPriority {
   /** Takes it out, whatever others type elsewhere in the line meanwhile. */
@@ -101,7 +105,7 @@ export function typedPriority(ref: Ref, words: string, typed: Marker, at?: numbe
   return {
     at: at === undefined || at <= from ? (at ?? 0) : Math.max(from, at - (to - from)),
     words: { do: "text", ref, old: words.slice(start, end), new: words.slice(start, from) + words.slice(to, end) },
-    tag: { do: "priority", ref, priority },
+    tag: { do: "priority", ref, priority, ...(marker.seen !== undefined && { seen: marker.seen }) },
   };
 }
 
@@ -112,7 +116,7 @@ export interface PriorityTags {
   /** The blocks were just drawn. */
   drawn(): void;
 }
-interface PriorityTagsOptions extends Pick<MenuPage, "blocks" | "act"> {
+interface PriorityTagsOptions extends Pick<MenuPage, "blocks" | "act" | "revision"> {
   /** The menu a tag opens. */
   readonly menu: BlockMenu;
   /** Whether this person may change the surface now. */
@@ -120,7 +124,7 @@ interface PriorityTagsOptions extends Pick<MenuPage, "blocks" | "act"> {
 }
 let named = 0;
 /** The tag at the end of each line with a priority; a press opens its menu. */
-export function openPriorityTags({ menu, blocks, act, mayChange }: PriorityTagsOptions): PriorityTags {
+export function openPriorityTags({ menu, blocks, act, revision, mayChange }: PriorityTagsOptions): PriorityTags {
   const tags = new Map<Frame, { readonly ref: Ref; readonly tail: HTMLElement; readonly tag: HTMLButtonElement }>();
   const draw = (frame: Frame, priority: MenuBlock["priority"]) => {
     const one = tags.get(frame);
@@ -151,7 +155,7 @@ export function openPriorityTags({ menu, blocks, act, mayChange }: PriorityTagsO
       tag.id = `exo-priority-${String(++named)}`;
       tag.setAttribute("aria-haspopup", "menu");
       tag.setAttribute("aria-expanded", "false");
-      tag.addEventListener("click", () => { menu.open(tag, { title: "Priority", items: choices(ref, act) }); });
+      tag.addEventListener("click", () => { menu.open(tag, { title: "Priority", items: choices(ref, act, revision()) }); });
       tail.append(tag);
       tags.set(frame, { ref, tail, tag });
       draw(frame, blocks().find((block) => block.ref === ref)?.priority);

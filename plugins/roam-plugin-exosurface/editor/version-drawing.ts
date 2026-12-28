@@ -54,7 +54,6 @@ export function openVersion({ box, blocks, diagram, bringBack }: VersionDrawingO
       place.replaceChildren(field);
       writeField(field, words(ref, "value"));
     },
-    hint: "",
   });
   // Cast: what is read of a version is what was saved in it, and that fits its kind.
   const all = blocks.map((block) => ({ ...block, text: "" in block.words }) as unknown as SurfaceBlock);
