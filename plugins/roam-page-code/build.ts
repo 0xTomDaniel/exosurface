@@ -6,15 +6,17 @@
 //   node build.ts --check  fails when a file of built/ is missing or older than its source
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { basename, join } from "node:path";
+import { pathToFileURL } from "node:url";
 import { build, type BuildOptions, type Plugin } from "esbuild";
 import { shippedNamer } from "../bb-plugin-exosurface/legacy/primary/src/main-settings.ts";
 
 /** What is bundled, and why. `on`: where it runs. A new need is a line here, never a second build. */
-const ENTRIES: readonly { readonly source: string; readonly on: "server" | "page"; readonly why: string }[] = [
+const ENTRIES: readonly { readonly source: string; readonly on: "server" | "worker" | "page"; readonly why: string }[] = [
   { source: "../bb-plugin-exosurface/legacy/surface/src/live-document.ts", on: "server", why: "the live document's rules, which check with ajv, zod and A2UI's schemas" },
   { source: "../bb-plugin-exosurface/legacy/surface/src/live-sections.ts", on: "server", why: "the live document read by section, in a file that imports as the BB plugin's do" },
   { source: "../bb-plugin-exosurface/legacy/surface/src/live-before.ts", on: "server", why: "what stood in a block before a change, in a file that imports as the BB plugin's do" },
   { source: "shipped-models.ts", on: "server", why: "the models config/defaults.toml ships: Pi Roam is handed plugins/ alone, which lacks that file" },
+  { source: "compaction-point.ts", on: "worker", why: "the point config/defaults.toml ships for a model, by the BB plugin's own rule" },
   { source: "view.tsx", on: "page", why: "the page drawn by the BB plugin's own A2UI renderer, blocks and theme" },
 ];
 
@@ -29,9 +31,46 @@ const LIMITS: Plugin = {
   },
 };
 
-const OPTIONS: Record<"server" | "page", BuildOptions> = {
+/** What RULE reads of Pi's catalog. */
+interface Catalog {
+  getBuiltinProviders(): readonly string[];
+  getBuiltinModels(provider: string): readonly { readonly id: string; readonly contextWindow: number }[];
+}
+/**
+ * The BB plugin's settings reader for a session's worker, whose memory Pi Roam budgets: its rule as it is, with stand-ins for
+ * what it reads. The one file there is config/defaults.toml as of now, so nobody's personal settings are ever in it. Of Pi's
+ * catalog it has what places an ID without a vendor: IDs and windows. `shippedNamer` below has checked that file with the
+ * real zod, so zod checks nothing here.
+ */
+const RULE: Plugin = {
+  name: "rule",
+  setup: (bundling) => {
+    const standIn = (namespace: string, filter: RegExp, contents: (path: string) => Promise<string>) => {
+      bundling.onResolve({ filter }, async ({ path, resolveDir, kind, pluginData }) => {
+        if (pluginData === RULE) return undefined;
+        return { path, namespace, pluginData: (await bundling.resolve(path, { resolveDir, kind, pluginData: RULE })).path };
+      });
+      bundling.onLoad({ filter: /./, namespace }, async ({ pluginData }) => ({ contents: await contents(String(pluginData)) }));
+    };
+    standIn("defaults", /^node:fs$/, async () => {
+      const defaults = await readFile(join(HERE, "../../config/defaults.toml"), "utf8");
+      return `export const existsSync = () => false; export const readFileSync = () => ${JSON.stringify(defaults)};`;
+    });
+    standIn("checked", /^zod$/, () => Promise.resolve(`export const z = new Proxy(() => z, { get: (_, name) => name === "safeParse" ? (data) => ({ success: true, data }) : z });`));
+    standIn("catalog", /^@earendil-works\/pi-ai\/providers\/all$/, async (path) => {
+      const catalog = (await import(pathToFileURL(path).href)) as Catalog;
+      const bare = catalog.getBuiltinProviders().map((provider) =>
+        [provider, catalog.getBuiltinModels(provider).filter(({ id }) => !id.includes("/")).map(({ id, contextWindow }) => ({ id, provider, contextWindow }))] as const);
+      return `const listed = ${JSON.stringify(Object.fromEntries(bare))};
+export const getBuiltinProviders = () => Object.keys(listed); export const getBuiltinModels = (provider) => listed[provider];`;
+    });
+  },
+};
+
+const OPTIONS: Record<"server" | "worker" | "page", BuildOptions> = {
   // Read from ../../config/defaults.toml by the BB plugin's own reader, for shipped-models.ts.
   server: { platform: "node", define: { SHIPPED_NAMER: JSON.stringify(shippedNamer(HERE)) } },
+  worker: { platform: "node", plugins: [LIMITS, RULE] },
   page: { platform: "browser", jsx: "automatic", external: ["react", "react-dom", "@a2ui/*", "zod"] },
 };
 
@@ -41,8 +80,8 @@ async function bundles(): Promise<{ readonly path: string; readonly text: string
     ENTRIES.map(async ({ source, on }) => {
       const outfile = join(HERE, "built", basename(source).replace(/\.tsx?$/, ".js"));
       const { metafile, outputFiles } = await build({
-        ...OPTIONS[on], absWorkingDir: HERE, entryPoints: [source], outfile, bundle: true, format: "esm", target: "es2022",
-        logLevel: "warning", metafile: true, write: false, plugins: [LIMITS],
+        plugins: [LIMITS], ...OPTIONS[on], absWorkingDir: HERE, entryPoints: [source], outfile, bundle: true, format: "esm", target: "es2022",
+        logLevel: "warning", metafile: true, write: false,
       });
       const once = on === "page" ? /node_modules\/(react|react-dom|@a2ui\/[^/]+|zod)\// : /node_modules\/react(-dom)?\//;
       const second = Object.keys(metafile.inputs).find((file) => once.test(file));
