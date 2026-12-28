@@ -10,6 +10,7 @@ import { changesIn } from "../demo/itinerary.ts";
 import { scriptedModel } from "../demo/scripted-model.ts";
 import { screenOf } from "./comments/screen.ts";
 import { insert, plain } from "./every-kind.ts";
+import { pageClock } from "./page-clock.ts";
 import { clientOf, exoOf, personAt, startServer } from "./support.ts";
 
 const skip = process.env["CHROMIUM_BIN"] ? false : "no headless Chromium here (CHROMIUM_BIN)";
@@ -42,6 +43,7 @@ async function open(name: string) {
   const first = model.requests.length;
   let before = 0;
   const screen = await screenOf(server, who, session);
+  const { pass } = await pageClock(screen.browser);
   const all = () => turnsOf({ ...model, requests: model.requests.slice(first) });
   const turns = () => all().slice(before);
   const role = async (now: "editor" | "viewer") => {
@@ -49,7 +51,7 @@ async function open(name: string) {
     await (await thingsStore(server.host, context)).setRole({ workspace: session, party: { kind: "person", person: who.person }, role: now, source: by, by }, context);
   };
   return {
-    screen, role,
+    screen, role, pass,
     /** What Exo gets is counted from here on. */
     fromHere: () => { before = all().length; },
     /** Finishes a change of this line, saved. */
@@ -138,7 +140,7 @@ for (const { what, first, does, refused } of ACTS)
   for (const anew of [true, false])
     void it(`rule: what was finished before ${what} that is refused${anew ? " after a reload" : ""} goes with the next look, once`, { skip }, async () => {
       const at = await open("Ann");
-      const { screen, role, finish, told, fromHere, close } = at;
+      const { screen, role, pass, finish, told, fromHere, close } = at;
       try {
         await first?.(at);
         fromHere();
@@ -148,6 +150,10 @@ for (const { what, first, does, refused } of ACTS)
         await role("viewer");
         await (anew ? screen.reload() : screen.release());
         await refused(screen);
+        if (anew) {
+          await pass(10_000); // Longer than any look waits: none goes that would be refused as well.
+          assert.deepEqual(await told(0), []);
+        }
         await role("editor");
         assert.deepEqual(await told(1), [["line"]]);
         // A press takes along at once what is left to tell: this one change alone.

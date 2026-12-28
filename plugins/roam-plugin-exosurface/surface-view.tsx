@@ -312,8 +312,8 @@ function Page({ session, place, title, document, acts, exo }: { readonly session
   const { paused } = exo;
   const looks = waiting.filter(({ kind }) => kind === "look");
   const status = { exo, sending: looks.some(({ state }) => state !== "again") };
-  // While the page has no delivery, as when it takes the surface back, a look would go nowhere.
-  const isLookOpen = delivery === undefined || looks.length > 0 || isLooking(status);
+  // While the page has no delivery, as when it takes the surface back, a look would go nowhere; of a person who may not edit it would be refused.
+  const isLookOpen = delivery === undefined || live.mayEdit !== true || looks.length > 0 || isLooking(status);
   useEffect(() => {
     queueMicrotask(() => { looking.current?.follow({ paused, looking: isLookOpen }); });
   }, [page, paused, isLookOpen]);
