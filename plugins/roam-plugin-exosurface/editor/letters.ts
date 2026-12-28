@@ -24,7 +24,8 @@ export type Batch = Static<typeof Batch>;
 export type Sent = Omit<Batch, "acts" | "uncertain">;
 /**
  * One opening of one text. `acts` are in no batch yet. `left`: its page or its text session is gone, and someone else must
- * bring the rest home. `early`: the act `until` has not made or changed the line yet, so nobody can.
+ * bring the rest home. `early`: the act `until` has not made or changed the line yet, so nobody can. `until` without it: the
+ * name under which a page that went kept them for the next one (`goesOn`).
  */
 const Sitting = obj({ key: Counted, ref: str(), slot: str(), left: opt(lit(true)), early: opt(lit(true)), until: opt(str()), batches: arr(Batch), acts: arr(Act) });
 type Sitting = Static<typeof Sitting>;
@@ -155,6 +156,12 @@ export class Letters {
   readonly #answered = new Set<string>();
   /** The acts the document took. */
   readonly #landed = new Set<string>();
+  /** Up to which number each older page's letters are in this page's record or another's. */
+  readonly #seen = new Map<string, number>();
+  /** What older pages left is in this page's record. */
+  #hasOlder = false;
+  /** This page itself puts in what was typed under this name (`goesOn`). */
+  #handed: string | undefined;
 
   constructor(slotOf: (page: string) => SlotHandle<Kept>, page: string) {
     this.#slotOf = slotOf;
@@ -187,12 +194,19 @@ export class Letters {
    * Copies what the pages `older` left into this page's record, in one write; theirs stay as they are, since one may be
    * alive and write once more. Pi Roam's page slot reads a record once: a letter written after this goes to the next page
    * that opens, which finds its number above the noted one. Again when this page's surface went and came back: then what was
-   * typed early in the lines that went is left too, as nobody there brings it home any more.
+   * typed early in the lines that went is left too, as nobody there brings it home any more. `handed`: what `goesOn` kept under
+   * that name is not brought home, as the page asks for it itself.
    */
-  takeOver(older: readonly string[]): void {
+  takeOver(older: readonly string[], handed?: string): void {
     const gone = new Set(this.#early.values());
     this.#early.clear();
-    const seen = new Map(Object.entries(this.#now.taken));
+    this.#hasOlder = true;
+    this.#handed = handed;
+    this.#copy(older, (one) => (gone.has(one.key) ? { ...one, left: true } : one));
+  }
+  #copy(older: readonly string[], ownAs: (own: Sitting) => Sitting = (own) => own): void {
+    const seen = this.#seen;
+    for (const [page, n] of Object.entries(this.#now.taken)) seen.set(page, Math.max(n, seen.get(page) ?? 0));
     const taken: Record<string, number> = { ...this.#now.taken };
     const found: Kept[] = [];
     // Newest first: a newer page's note says what of an older one's went into the newer one's record.
@@ -221,8 +235,32 @@ export class Letters {
       })),
     );
     const offered = found.flatMap((kept) => kept.offered.map((one) => ({ ...one, id: ++last })));
-    const own = this.#now.sittings.map((one): Sitting => (gone.has(one.key) ? { ...one, left: true } : one));
-    this.#write({ last, taken, sittings: [...sittings, ...own], offered: [...offered, ...this.#now.offered] });
+    this.#write({ last, taken, sittings: [...sittings, ...this.#now.sittings.map(ownAs)], offered: [...offered, ...this.#now.offered] });
+  }
+  /**
+   * This page goes while the person types on in a line, behind its words `before`: gives what keeps their letters, under the name
+   * `until`. The next page of the tab asks for them by it (`handed`); any other brings them home as all that a gone page left.
+   */
+  goesOn(ref: string, until: string, before: string): { readonly page: string; readonly type: (letters: string) => void } {
+    const key = this.sit(ref, "");
+    this.#change(key, (sitting) => ({ ...sitting, until }));
+    let typed = "";
+    return { page: this.#page, type: (text) => {
+      const near = nearOf(before + typed);
+      this.typed(key, { after: typed !== "" ? ["", ref, typed.length - 1] : near === "" ? null : ["", "", 0], near, id: ["", ref, typed.length], text });
+      typed += text;
+    } };
+  }
+  /** What `page` kept under the name `until` and no other page took; undefined while this one does not know what older ones left. */
+  handed(page: string, until: string): string | undefined {
+    if (!this.#hasOlder) return undefined;
+    // Letters may have come since.
+    if (page !== this.#page) this.#copy([page]);
+    return wordsOf(this.#now.sittings.filter((one) => one.until === until).flatMap(({ acts }) => acts));
+  }
+  /** They are in this page now. */
+  handedIn(until: string): void {
+    this.#write({ ...this.#now, sittings: this.#now.sittings.filter((one) => one.until !== until) });
   }
 
   /** Makes every change of `use` one write. */
@@ -279,7 +317,7 @@ export class Letters {
     if (!this.#now.sittings.some((one) => one.early && !waits(one))) return;
     this.#write({ ...this.#now, sittings: this.#now.sittings.map((one) => {
       const { key, ref, slot, left, batches, acts } = one;
-      return waits(one) ? one : { key, ref, slot, ...(left && { left }), batches, acts };
+      return !one.early || waits(one) ? one : { key, ref, slot, ...(left && { left }), batches, acts };
     }) });
   }
   /** The document refused the act: the `words` it had for new lines are offered, and what was typed in its lines since. */
@@ -404,7 +442,7 @@ export class Letters {
     // Stored first: what is told below is on the device.
     const kept = mine.set({ ...next, sittings });
     if (sittings.length + next.offered.length + Object.keys(next.taken).length === 0) mine.remove();
-    const left = next.sittings.filter((one) => one.left && !one.early);
+    const left = next.sittings.filter((one) => one.left && !one.early && (one.until === undefined || one.until !== this.#handed));
     const same = left.length === this.#state.left.length && left.every((one, at) => one.key === this.#state.left[at]?.key);
     const unsaved = sittings.length > 0;
     const unsent = sittings.some((one) => !one.early);

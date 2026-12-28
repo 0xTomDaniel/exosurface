@@ -209,7 +209,7 @@ function Page({ session, place, title, document, acts, exo }: { readonly session
   const [foot, setFoot] = useState<HTMLElement | null>(null);
   const [news, setNews] = useState<HTMLElement | null>(null);
   useClearLine(foot);
-  useCursorBack(page, session);
+  useCursorBack(page, session, letters);
   const [wanted, setWanted] = useState<readonly Wanted[]>([]);
   const [diagrams, setDiagrams] = useState<ReadonlyMap<string, DiagramPlace>>(new Map());
   /** Of acts that did not reach Exo, before the page asks for looks. */

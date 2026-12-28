@@ -317,6 +317,55 @@ void it("they are offered once also when the person goes to another line and the
   await asBefore(surface);
 });
 
+for (const [ref, when, isThere] of [["e1", "before the next page has them", false], ["e2", "right after the next page has them", true]] as const)
+  void it(`letters typed while the page is away are in their line once when the person loads the page again ${when}`, { skip }, async () => {
+    assert.ok(surface && others);
+    const { cat } = others;
+    const words = [...(await below(surface)), "tramabc home"];
+    assert.ok((await surface.exo.act(line(ref, "tram home"))).ok);
+    await canTypeIn(cat, ref);
+    await cat.putCaret(ref, 4);
+    await cat.browser.evaluate(HOLDS);
+    const made = await plugins.edit("page");
+    await surface.page.server.apply(context);
+    await isDrawn(cat, made);
+    await cat.typeEach("abc");
+    if (isThere) {
+      await cat.browser.evaluate("window.letGo()");
+      await cat.browser.wait(`document.activeElement.closest(".b")?.dataset.id === "${ref}"`);
+    }
+    await cat.browser.reload();
+    await areSaved(surface, words);
+    await cat.says(ref, "tramabc home");
+    await isOfferedNothing(cat, ref);
+    await areSaved(surface, words);
+    await asBefore(surface);
+  });
+
+void it("they are in their line once also when another tab of the browser has the surface before the next page", { skip }, async () => {
+  assert.ok(surface && others);
+  const { cat } = others;
+  const before = await below(surface);
+  assert.ok((await surface.exo.act(line("f1", "tram home"))).ok);
+  await canTypeIn(cat, "f1");
+  await cat.putCaret("f1", 4);
+  await cat.browser.evaluate(HOLDS);
+  const made = await plugins.edit("page");
+  await surface.page.server.apply(context);
+  await isDrawn(cat, made);
+  await cat.typeEach("abc");
+  await cat.browser.call("Runtime.evaluate", { expression: "window.second = open(location.href); undefined", userGesture: true });
+  await areSaved(surface, [...before, "tramabc home"]);
+  // Then the first tab takes the surface back.
+  await cat.browser.evaluate("window.letGo()");
+  await canTypeIn(cat, "f1");
+  await cat.says("f1", "tramabc home");
+  await cat.browser.evaluate("window.second.close()");
+  await isOfferedNothing(cat, "f1");
+  await areSaved(surface, [...before, "tramabc home"]);
+  await asBefore(surface);
+});
+
 void it("letters typed while the page is away in a line with its comments open under it go into the line", { skip }, async () => {
   assert.ok(surface);
   const before = await below(surface);
