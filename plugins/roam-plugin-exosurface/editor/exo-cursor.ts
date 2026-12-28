@@ -59,6 +59,8 @@ export function openExoCursor({ box, scroller, cursor, says, out }: { readonly b
   const soon = () => { frame ||= requestAnimationFrame(place); };
   const sizes = new ResizeObserver(soon);
   sizes.observe(box);
+  // What stands above the lines moves them as it grows, and changes nothing in them.
+  if (box.parentElement) sizes.observe(box.parentElement);
   const drawn = new MutationObserver(soon);
   drawn.observe(box, { subtree: true, childList: true, characterData: true, attributeFilter: ["hidden", "class"] });
   scroller.addEventListener("scroll", soon, { passive: true });

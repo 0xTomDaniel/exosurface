@@ -5,12 +5,17 @@ import assert from "node:assert/strict";
 import { after, before, describe, it } from "node:test";
 import { BACKGROUND_CONTEXT as context, type SessionId, type WorkspaceId } from "@earendil-works/pi-roam/v1";
 import { owner, type PagePerson, person, targetPath, type TestServer, type TestThings, thingsStore } from "@earendil-works/pi-roam/v1/testing";
-import { SurfaceView } from "../contract.ts";
+import { SurfaceActs, SurfaceView } from "../contract.ts";
 import { NARROW, WIDE } from "../demo/surface-page.ts";
+import { commenter } from "./comments/screen.ts";
 import { insert, plain } from "./every-kind.ts";
+import { exoOf } from "./support.ts";
 import { chooseNamer, namingModel } from "./support/naming.ts";
 import { ITS_LINES, ITS_VALUES, makeSession, placeAndSession, put, putItinerary, RoamWindow, savedAs, selected, setModel, setStartApp, startRoam } from "./support/roam-window.ts";
 import { seenUntil, watch } from "./words-seen.ts";
+
+/** The button of Exo's bar that leads to what is new. */
+const NEWS = `[...document.querySelectorAll(".exo-bar button")].find((one) => /new repl/.test(one.textContent))`;
 
 let server: TestServer;
 let things: TestThings;
@@ -228,6 +233,35 @@ void describe("the surface in Exo's app", () => {
       })()`);
       assert.ok(scrolled > 1000, "far down");
       assert.equal(bar, top, `${String(viewport.width)} pixels wide`);
+    }
+    assert.deepEqual(window.browser.errors, []);
+  });
+
+  void it("rule: New replies leads to each reply that came while she was elsewhere, at both widths", async () => {
+    const { who, window, home, place } = await newcomer("Uma");
+    for (const viewport of [WIDE, NARROW]) {
+      const plan = await makeSession(things, place, `Plan ${String(viewport.width)}`, who);
+      await put(server, plan, ...Array.from({ length: 60 }, (_, at) => insert(`s${String(at)}`, plain, { "": `Stop ${String(at)}` })));
+      await window.browser.size(viewport);
+      await window.choose(plan);
+      await window.inView(plan);
+      await window.browser.wait(`document.querySelector('.b[data-id="s59"] .marks button') !== null`);
+      await window.choose(home);
+      await window.inView(home);
+      const hers = await commenter(server, plan, who);
+      const { reply } = await (await server.client(exoOf(plan), context)).get(SurfaceActs, { session: plan }, context);
+      for (const ref of ["s50", "s20"]) {
+        await hers.add(ref, ref, `Is ${ref} open?`);
+        await reply({ id: `reply-${ref}`, round: 1, asked: { thread: `t-${ref}`, text: `Yes, ${ref} is.` } }, context);
+      }
+      await window.choose(plan);
+      await window.inView(plan);
+      for (const [label, words] of [["2 new replies", "Yes, s20 is."], ["1 new reply", "Yes, s50 is."]] as const) {
+        await window.browser.wait(`${NEWS}?.textContent === ${JSON.stringify(label)}`);
+        await window.browser.evaluate(`${NEWS}.click()`);
+        await window.browser.wait(`[...document.querySelectorAll(".thread .msg")].some((one) => one.textContent.includes(${JSON.stringify(words)}) && ((at) => at.top >= document.querySelector(".exo-bar").getBoundingClientRect().bottom && at.bottom <= innerHeight)(one.getBoundingClientRect()))`);
+      }
+      await window.browser.wait(`${NEWS} === undefined`);
     }
     assert.deepEqual(window.browser.errors, []);
   });

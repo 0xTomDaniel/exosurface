@@ -4,6 +4,10 @@
 /* In Pi Roam's own view of a session, not in Exo's app, the page has an edge of 16px above the surface, in which lines would show over the bar. */
 :scope:not([data-exo-surface] *)>.exo-bar{top:-16px}
 .exo-bar .say{flex:1 1 220px}
+/* Holds New replies (surface-comments.tsx), which stands beside what the bar says, as Find Exo does. */
+.exo-bar .news{display:contents}
+.exo-bar .news button{margin-block:-6px}
+.exo-bar:has(.news button) .say{flex-basis:150px}
 .exo-bar .dot{width:9px;height:9px;border-radius:50%;background:var(--line);flex:none}
 .exo-bar .dot.on,.exo-bar .dot.busy{background:var(--pi)}
 .exo-bar .dot.busy{animation:exo-dot 1s infinite alternate}

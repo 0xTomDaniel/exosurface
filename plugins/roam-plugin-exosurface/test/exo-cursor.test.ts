@@ -32,7 +32,8 @@ void it("shared-page#acceptance-cursor-reads, acceptance-find-exo: Exo's cursor 
   for (const one of [ann, bob]) await cursorIs(one, "sunday: Exo is reading", true);
   goOn("writes");
   for (const one of [ann, bob]) await cursorIs(one, "note: Exo", true);
-  assert.equal(await bob.top("l3"), top, "his line stands still");
+  // A page scrolls by whole pixels.
+  assert.ok(Math.abs((await bob.top("l3")) - top) < 1, "his line stands still");
   await bob.click("Find Exo");
   await cursorIs(bob, "note: Exo", false);
   assert.ok(await isInView(bob.browser));

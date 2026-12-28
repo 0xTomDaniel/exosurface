@@ -45,6 +45,7 @@ export const messages = surfacesPlugin.messages({
     exo: "Exo",
     exoReads: "Exo is reading",
     findExo: "Find Exo",
+    newReplies: (count: number) => (count === 1 ? "1 new reply" : `${String(count)} new replies`),
     nameOfSurface: "Name of this surface",
     notRenamed: (name: string) => `The name “${name}” could not be saved. Write it again.`,
   },

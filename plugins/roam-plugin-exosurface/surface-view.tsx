@@ -203,6 +203,7 @@ function Page({ session, place, title, document, acts, exo }: { readonly session
   const [page, setPage] = useState<LivePage>();
   const name = useRef<HTMLElement>(null);
   const [foot, setFoot] = useState<HTMLElement | null>(null);
+  const [news, setNews] = useState<HTMLElement | null>(null);
   useClearLine(foot);
   useCursorBack(page, session);
   const [wanted, setWanted] = useState<readonly Wanted[]>([]);
@@ -344,6 +345,7 @@ function Page({ session, place, title, document, acts, exo }: { readonly session
   return (
     <div className="exo-editor">
       <ExoBar {...status} waiting={waits} t={t} onPause={mayType ? pause : undefined}>
+        <span ref={setNews} className="news" />
         {presence.find}
         <SurfaceRemoved marks={marks} session={session} newest={live.other} mayEdit={mayType} removed={document.plain.removed} />
         {clearing.button}
@@ -351,7 +353,7 @@ function Page({ session, place, title, document, acts, exo }: { readonly session
       <SurfaceTitle {...title} field={name} said={setSaid} toLines={(at) => page?.toFirst(at) ?? false} />
       <div ref={setBox} className="sheet" />
       {presence.cursor}
-      <SurfaceComments opener={opener} session={session} place={place} places={comments} causes={exo.causes} post={acts.plain.comment} takeAlong={() => looking.current?.takeAlong() ?? []} notTold={notTold}
+      <SurfaceComments opener={opener} news={news} session={session} place={place} places={comments} causes={exo.causes} post={acts.plain.comment} takeAlong={() => looking.current?.takeAlong() ?? []} notTold={notTold}
         saved={async () => {
           await delivery?.allSettled();
           await letters.current?.allSaved();
