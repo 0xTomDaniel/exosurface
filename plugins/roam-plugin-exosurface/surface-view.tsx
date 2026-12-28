@@ -15,7 +15,7 @@ import { SurfaceRemoved, useExoMarks, useRound } from "./editor/exo-marks-live.t
 import { useExoCursor } from "./editor/exo-cursor-live.tsx";
 import { ExoBar, ExoCircle, isLooking } from "./editor/exo-status.tsx";
 import { KeptLetters, useKeptText, useLetters } from "./editor/kept-text.tsx";
-import { useCursorBack } from "./editor/cursor-back.ts";
+import { useCursorBack, useNoField } from "./editor/cursor-back.ts";
 import { useClearing } from "./editor/keeping-bar.tsx";
 import { type LivePage, openLivePage, scrollerOf, type SentEdit, type Wanted } from "./editor/live-page.ts";
 import { type PickCall, pickIn, sendPick } from "./editor/picking.ts";
@@ -114,6 +114,7 @@ function Opened({ session, place, title }: { readonly session: SessionId; readon
   const document = useHeld(SurfaceDocument, { session }, ["live"]);
   const acts = useHeld(SurfaceActs, { session }, []);
   const report = useHeld(SurfaceReport, { session }, ["exo"]);
+  useNoField([document, acts, report].some(({ kind }) => kind === "unavailable"));
   for (const hold of [document, acts, report]) {
     if (hold.kind === "unavailable") return <NotAvailable />;
     if (hold.kind === "failed") return <ErrorLine text={hold.error} />;

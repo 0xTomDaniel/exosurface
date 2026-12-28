@@ -132,8 +132,8 @@ export interface LivePage {
   cursor(): (CursorPlace & Pick<LeftCursor, "isNew">) | undefined;
   /** Puts the cursor before letter `at` of the first line that takes it; false: none does. */
   toFirst(at: number): boolean;
-  /** Asks for what the page before left as soon as this one can tell what may be typed in: its letters go in their line, or back to the person, and the cursor where it was if it `stays`. "later": it is not known yet. */
-  putBack(left: () => LeftCursor | "later" | undefined): void;
+  /** Asks for what the page before left as soon as this one can tell what may be typed in: its letters go in their line, or back to the person, and the cursor where it was if it `stays`. */
+  putBack(left: () => LeftCursor | undefined): void;
   close(): void;
 }
 
@@ -206,7 +206,7 @@ export function openLivePage({ box, pressed, diagram, wanted, changed, ask, me, 
   const life = new AbortController();
   const closed = () => life.signal.aborted;
   let told = "";
-  let back: (() => LeftCursor | "later" | undefined) | undefined;
+  let back: (() => LeftCursor | undefined) | undefined;
   let nextBack: ReturnType<typeof setTimeout> | undefined;
   /** It was in a cell or a field, whose text is not open yet. */
   let backIn: CursorPlace | undefined;
@@ -292,13 +292,13 @@ export function openLivePage({ box, pressed, diagram, wanted, changed, ask, me, 
     back = undefined;
     const left = from();
     if (left === undefined) return;
-    if (left === "later" || (mayType && left.isNew && !begin(left))) {
+    const { ref, slot, at, words: before, typed, stays, isNew } = left;
+    if (mayType && isNew && !begin(left)) {
       back = from;
       clearTimeout(nextBack);
       nextBack = setTimeout(comeBack, AGAIN_MS);
       return;
     }
-    const { ref, slot, at, words: before, typed, stays, isNew } = left;
     left.taken();
     if (mayType && isNew) return;
     if (slot !== "") {
