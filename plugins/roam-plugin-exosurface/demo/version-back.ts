@@ -37,6 +37,7 @@ try {
   let typed = 0;
   const read = await page.readVersion(first, async () => { await typist.type("Hi "); typed++; });
   say(`\nAnn reads that version in ${String(read.parts)} parts while Bob types ${String(typed)} times:`);
+  check("it came in more than one part", read.parts > 1, true);
   check("the parts are that version, letter by letter", read.blocks, old);
   check("reading made no version", (await page.list()).versions.length, 1);
 
@@ -47,15 +48,16 @@ try {
   const [before, gone] = [await page.stands(), await removed()];
   say(`\nThen Ann removed "Book taxi", added 60 lines and one that she keeps, and is typing: ${String(before.length)} blocks.`);
 
-  done(await page.bringBack("back", first));
+  const answer = done(await page.bringBack("back", first));
   say("\nAnn brings the first version back:");
   check("every block is as it was, and the kept one stays", await page.stands(), [...old, before.find(({ ref }) => ref === "kept")]);
-  check("the 60 lines are in Removed", (await removed()).length, 60);
+  const added = before.filter(({ ref }) => ref.startsWith("new-")).map(({ ref, words }) => `${ref}: ${words[""] ?? ""}`).sort();
+  check("the 60 lines are in Removed, each with its words", [added.length, await removed()], [60, added]);
   const { versions } = await page.list();
   say("  the versions now, the newest first:");
   for (const { id, author, time, act } of versions) say(`    ${id}  ${time}  ${author.kind === "person" ? author.name : "Exo"}  ${String(act)}`);
   check("the version just before has all 60, whole and in order, with the words typed last", (await page.readVersion(versions[1]?.id ?? "")).blocks, before);
-  check("the same act sent again brings nothing back twice", [done(await page.bringBack("back", first)).revision, (await page.list()).versions.length], [(await page.read()).revision, versions.length]);
+  check("the same act sent again brings nothing back twice", [done(await page.bringBack("back", first)), (await page.read()).revision, (await page.list()).versions], [answer, answer.revision, versions]);
 
   server = await server.restart(context);
   page = await versionsPage(server, ann, session);

@@ -390,6 +390,8 @@ export function serveSurfaces<Rows extends Forgetting>(host: ServerHost, rowsOf:
           if (!outcome.ok) return { ok: false as const, code: outcome.code, say: outcome.say, revision: outcome.revision };
           const kept = await surfaces.finish({ session, id: `before ${id} at ${String(now.revision)}`, page }, may.edit, ctx);
           if (!kept.ok) return kept;
+          // Another act has that id, and what stands now would be in no version.
+          if (kept.version === null) throw new Misasked("The name of this act was used before; bring the version back under a new one.");
           if (kept.revision !== now.revision) continue;
           try {
             const done = await surfaces.operate({ session, page, finishes: true, ...operation }, may.edit, ctx, (_tx, _rows, { revision }) => {
