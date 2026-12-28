@@ -11,7 +11,7 @@ import serverFacet from "../server.ts";
 import { StoreObject } from "../surface-store.ts";
 import { checkedForms, onHost } from "./saved-forms.ts";
 
-void it("acceptance-safe-update: every table, document and thing value the plugin saves has the form that is recorded for its version", async () => {
+void it("acceptance-safe-update: every table, document, thing value and job the plugin saves has the form that is recorded for its version", async () => {
   const { problems } = await checkedForms();
   assert.deepEqual(problems, [], "a form this plugin saves is not as recorded: README.md, \"Before you publish\"");
 });
@@ -48,7 +48,7 @@ void it("acceptance-safe-update: a table that grew on main opens from its versio
     await world.reload(surfacesPlugin.name, context, serverFacet);
     await host.root((ctx) => ctx.get(StoreObject, {}), context);
     const now = rows();
-    // What the versions since added, as they give it to an act from before them.
-    assert.deepEqual(now, before.map((row) => ({ ...row, begun: 0, changed: 0, endedAt: null, end: null, listed: 0, said: null, repeats: null, repeats$v: null, $v: now[0]?.["$v"] })));
+    // What the versions since added, as they give it to an act from before them. None of them has a step that writes the row, so Pi Roam keeps its version 1 on it.
+    assert.deepEqual(now, before.map((row) => ({ ...row, begun: 0, changed: 0, endedAt: null, end: null, listed: 0, said: null, repeats: null, repeats$v: null, $v: 1 })));
   });
 });

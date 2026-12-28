@@ -47,6 +47,9 @@
   "surface-store: rounds": {
     "1": "10f1e5db097024ca"
   },
+  "surface-store: sending": {
+    "1": "9b62435cfdbc7355"
+  },
   "surface-store: texts": {
     "1": "f0b2f5c3cc31a734"
   },
@@ -73,6 +76,9 @@
   },
   "surface-store: versions": {
     "1": "6433b69bab7e05f4"
+  },
+  "surface-store: watching": {
+    "1": "05df0f8f96c5903c"
   },
   "surface-store: words-log": {
     "1": "90e45fd2af0bc1bf"

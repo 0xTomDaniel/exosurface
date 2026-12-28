@@ -7,9 +7,9 @@ import { BACKGROUND_CONTEXT as context, until } from "@earendil-works/pi-roam/v1
 import { within } from "@earendil-works/pi-roam/v1/testing";
 import { SurfaceActs } from "../contract.ts";
 import { addForms, checkedForms, takeForms } from "../test/saved-forms.ts";
-import { REMOVED, shownTo, WHOLE } from "./backed-up.ts";
+import { REMOVED, shownTo } from "./backed-up.ts";
 import { closing, runDemo } from "./limits.ts";
-import { openSaved, PRESSED, takeSurface, TYPED } from "./saved-surface.ts";
+import { openSaved, PRESSED, SAVED_WHOLE as WHOLE, SETTINGS, takeSurface, TYPED } from "./saved-surface.ts";
 
 const say = (step: string, what: string) => { process.stdout.write(`${step}: ${what}\n`); };
 const inWords = (what: unknown): string => (typeof what === "string" ? what : Array.isArray(what) ? what.map(inWords).join(" | ") : JSON.stringify(what));
@@ -18,7 +18,7 @@ async function show(): Promise<void> {
   const { forms, problems } = await checkedForms();
   assert.deepEqual(problems, []);
   const grown = Object.entries(forms).filter(([, versions]) => Object.keys(versions).length > 1).map(([name, versions]) => `${name}, now version ${String(Object.keys(versions).length)}`);
-  say("forms", `all ${String(Object.keys(forms).length)} tables, documents and values this plugin saves are as recorded; grown since their first version: ${grown.join("; ") || "none"}`);
+  say("forms", `all ${String(Object.keys(forms).length)} tables, documents, values and jobs this plugin saves are as recorded; grown since their first version: ${grown.join("; ") || "none"}`);
 
   const older = await openSaved();
   closing("Pi Roam and the scripted model", older.close);
@@ -35,8 +35,9 @@ async function show(): Promise<void> {
   beside("the kept line, Window seat, and what is kept of it", WHOLE.kept, whole.kept);
   beside("the lines that were removed, and by whom", WHOLE.removed, whole.removed);
   beside("what Exo changed, before and after", WHOLE.byExo, whole.byExo);
-  assert.deepEqual(older.lost(), []);
-  say("on disk", "every row the older build saved is still there");
+  beside("the settings", SETTINGS, await older.settings());
+  assert.deepEqual(older.lost, []);
+  say("on disk", "every row the older build saved is still there, and each of its values as it was");
 
   const press = report.value.causes.find(({ cause }) => cause === PRESSED);
   assert.ok(press !== undefined && press.ended === undefined, "the press waits");
@@ -65,6 +66,7 @@ runDemo(async () => {
     return;
   }
   await takeForms();
-  await takeSurface();
+  const empty = await takeSurface();
   say("taken anew", "the record of the forms and the saved surface, both in test/saved");
+  say("nothing saved in", empty.join(", ") || "none: every table and column has something");
 });

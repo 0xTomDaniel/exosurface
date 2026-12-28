@@ -4,15 +4,16 @@ import assert from "node:assert/strict";
 import { it } from "node:test";
 import { BACKGROUND_CONTEXT as context, until } from "@earendil-works/pi-roam/v1";
 import { within } from "@earendil-works/pi-roam/v1/testing";
-import { REMOVED, shownTo, WHOLE } from "../demo/backed-up.ts";
-import { openSaved, PRESSED, TYPED } from "../demo/saved-surface.ts";
+import { REMOVED, shownTo } from "../demo/backed-up.ts";
+import { openSaved, PRESSED, SAVED_WHOLE, SETTINGS, TYPED } from "../demo/saved-surface.ts";
 
 void it("acceptance-safe-update: a surface an older build saved shows every word, the comment, the kept and the removed lines, and its waiting press reaches Exo once", async () => {
   const older = await openSaved();
   try {
     const { open, report, typed, whole } = await shownTo(older.server, older.ann, older.session, "a new page");
-    assert.deepEqual(older.lost(), [], "a step of a table lost what the older build saved in it");
-    assert.deepEqual({ typed, ...whole }, { typed: TYPED, ...WHOLE });
+    assert.deepEqual(older.lost, [], "a step of a table lost or changed what the older build saved in it");
+    assert.deepEqual({ typed, ...whole }, { typed: TYPED, ...SAVED_WHOLE });
+    assert.deepEqual(await older.settings(), SETTINGS);
     const press = () => report.value.causes.find(({ cause }) => cause === PRESSED);
     assert.deepEqual([press()?.ref, press()?.ended], ["go", undefined], "the press waits");
     older.answer();
