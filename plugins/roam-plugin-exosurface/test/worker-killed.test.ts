@@ -384,20 +384,22 @@ for (const kind of ["press", "comment"] as const) {
     // Pi Roam still has "two" waiting, and gives it to Exo in one turn with the next act.
     exo = ({ messages }) => (messages.at(-1)?.role === "user" ? { run: CHANGE } : { say: "" });
     await asks("three", { thread: "t" });
-    await eventually("its end", () => typeof storedAct(server.dataDir, session, "three")?.["end"] === "string");
+    const isDone = (cause: string) => open.hears(`${cause} done`, ({ causes }) => causes.some((one) => one.cause === cause && inWord(one) === "done"));
+    await isDone("three");
     await letGo();
     // Trying again clears what failed in its own place: the comment's is its thread.
     assert.deepEqual(await told(), [...(kind === "press" ? [] : [["one", "failed: broke"]]), ["three", "done"]]);
     assert.equal(await budget(), "Budget: 900, 42 left");
     assert.equal((await page.read()).revision, 2);
-    assert.equal(requests().length, 3, "the turn that broke, and one for both");
-    const [failed = "", again = ""] = (requests().at(-1)?.messages ?? []).filter(({ role }) => role === "user").map(wordsOf).slice(-2);
+    const answers = requests().map(({ messages }) => messages.filter(({ role }) => role === "user").map(wordsOf)).filter((words) => words.some((one) => one.includes('{"act":"three"')));
+    assert.equal(answers.length, 2, "its change, and its end");
+    const [failed = "", again = ""] = answers.at(-1)?.slice(-2) ?? [];
     assert.match(failed, /<surface-act>\{"act":"two"/);
     assert.match(again, /<surface-act>\{"act":"three"/, "in one turn");
     assert.match(again, /<surface-over>\{"acts":\["two"\],"say":"[^"]*Do nothing for them/);
     if (kind === "press") return; // Both were the same button, and are cleared.
     await press("four");
-    await eventually("its end", () => typeof storedAct(server.dataDir, session, "four")?.["end"] === "string");
+    await isDone("four");
     await letGo();
     assert.deepEqual(await told(), [["three", "done"], ["four", "done"]]);
     assert.equal(await budget(), "Budget: 900, 42 left, 42 left", "each made its change once");
