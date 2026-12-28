@@ -9,7 +9,7 @@ import type { ExoMarks } from "./exo-marks-drawing.ts";
 import type { Change, Lines } from "./finished-changes.ts";
 import { saidOf } from "./looking.ts";
 import { openPlaying } from "./playing.ts";
-import { isAtTop, steady } from "./steady.ts";
+import { giveRoom, hasRoom, isAtTop, steady } from "./steady.ts";
 import { openSuggestions, type Suggested, valueIn } from "./suggestion.ts";
 import { type Live, type News, SurfaceCopy } from "./surface-copy.ts";
 import { type DrawingOptions, openDrawing, type SurfaceDrawing } from "./surface-drawing.tsx";
@@ -1128,10 +1128,15 @@ export function openLivePage({ box, pressed, diagram, wanted, changed, ask, me, 
     }
     const last = draft === undefined ? undefined : drawing.frames.get(draft);
     const empty = last?.p?.t.textContent === "" ? last : undefined;
-    if (isAtTop(scroller, empty)) show();
-    else steady(box, scroller, show, empty);
+    if (isAtTop(scroller, empty)) {
+      box.style.marginTop = "";
+      show();
+    } else steady(box, scroller, show, empty, true);
   };
   marks.drawnBy(drawMarks);
+  // The room that a row of Exo's left above the lines stays no longer than the person is in them, or scrolls.
+  box.addEventListener("focusout", () => { setTimeout(() => { if (!closed() && hasRoom(box) && isAtTop(scroller)) drawMarks(); }); }, { signal: life.signal });
+  (scroller ?? document).addEventListener("scroll", () => { giveRoom(box, scroller); }, { passive: true, signal: life.signal });
   const catchUp = async () => {
     if (asking) return;
     clearTimeout(nextQuestion);
