@@ -5,6 +5,7 @@ import { allow, constant, defineFacet, forbidden, method, nullable, obj, arr, Se
 import { mayLive } from "../access.ts";
 import { type Dispatch, dispatchesOf, serveDispatch } from "../dispatch.ts";
 import { openPagesOf } from "../open-page.ts";
+import { cursorsOf } from "../exo-cursor.ts";
 import { pausesOf } from "../pause.ts";
 import { surfacesPlugin } from "../plugin.ts";
 import type { ServerTx } from "../server-host.ts";
@@ -28,10 +29,10 @@ export const Asking = surfacesPlugin.remote("test-asking", {
 });
 
 const rowsOf = (self: RowsSelf) => {
-  const own = { dispatches: dispatchesOf(self), pages: openPagesOf(self), pauses: pausesOf(self), turns: turnsOf(self), threads: threadsOf(self) };
+  const own = { cursors: cursorsOf(self), dispatches: dispatchesOf(self), pages: openPagesOf(self), pauses: pausesOf(self), turns: turnsOf(self), threads: threadsOf(self) };
   return {
     ...own,
-    live: { ...own.pages.live, ...own.pauses.live, ...own.dispatches.live, undelivered: own.turns.undelivered, ...own.threads.live },
+    live: { ...own.cursors.live, ...own.pages.live, ...own.pauses.live, ...own.dispatches.live, undelivered: own.turns.undelivered, ...own.threads.live },
     forget: (tx: ServerTx, session: SessionId) => { for (const rows of Object.values(own)) rows.forget(tx, session); },
   };
 };

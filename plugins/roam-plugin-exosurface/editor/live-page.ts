@@ -7,7 +7,7 @@ import type { CommentPlaces } from "./comment-places.ts";
 import type { ExoMarks } from "./exo-marks-drawing.ts";
 import type { Change, Lines } from "./finished-changes.ts";
 import { saidOf } from "./looking.ts";
-import { steady } from "./steady.ts";
+import { isAtTop, steady } from "./steady.ts";
 import { type Live, type News, SurfaceCopy } from "./surface-copy.ts";
 import { type DrawingOptions, openDrawing, type SurfaceDrawing } from "./surface-drawing.tsx";
 import type { MenuPage } from "./block-menu.ts";
@@ -683,7 +683,13 @@ export function openLivePage({ box, pressed, diagram, wanted, changed, ask, behi
     if (known && mayType) isOpening = false; // Comments and marks have it drawn before it is known.
   };
   comments.drawnBy(() => { show(); });
-  marks.drawnBy(() => { show(); });
+  // Exo's rows come and go above lines a person reads or types in.
+  marks.drawnBy(() => {
+    const last = draft === undefined ? undefined : drawing.frames.get(draft);
+    const empty = last?.p?.t.textContent === "" ? last : undefined;
+    if (isAtTop(scroller, empty)) show();
+    else steady(box, scroller, show, empty);
+  });
   const catchUp = async () => {
     if (asking) return;
     clearTimeout(nextQuestion);
