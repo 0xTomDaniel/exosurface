@@ -537,7 +537,7 @@ class Working {
       if ('rounds' in edit) { this.#undoRounds(edit, known); return; }
       if (act === null) throw new Refused('gone', `There is no act ${edit.operation} to undo.`);
       this.#undo(act, later, one => same(one.author, act.author));
-      if (known.went !== undefined) this.#again = goneAgain(act, known.went, this.#places.gone);
+      if (known.went !== undefined) this.#again = goneAgain(act, known.went, this.#places, known.removed);
       return;
     }
     if (edit.do === 'putBack') {
@@ -720,7 +720,7 @@ interface Known {
   before: OperationRow | null;
   /** Whether a removed block had this ref. */
   used: (ref: Ref) => boolean;
-  /** The row of a block that is gone from the surface; null for any other. */
+  /** The row of a block that is gone from the surface; null for any other. For an undo with `went`, those too that a line joined then leads to. */
   removed: (ref: Ref) => RemovedRow | null;
   /**
    * For an undo, the act it takes back: the author's own of that id, else for a person Exo's. For a put back, the act that

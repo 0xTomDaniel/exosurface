@@ -377,7 +377,7 @@ void test('rule: a table brought back alone keeps the columns added since and ha
   assert.deepEqual(desk.edits(version, 't'), {ok: true, edits: []});
 });
 
-void test('rule: a row kept since keeps its words and values when a whole version comes back: a column of its table stays for it, empty in the rows of the version; one that no kept row has anything in goes', () => {
+void test('rule: a row kept since keeps its words and values when a whole version comes back: a column of its table stays for it, with all that stands in it; one that no kept row has anything in goes', () => {
   const desk = deskOf(...table('t'));
   const version = desk.version(), row: Edit = put('mine', {type: 'item', text: true, value: {fields: {left: {number: 4, unit: ''}}}}, {'': 'Tram', 'cell:who': '', 'cell:note': 'Line 28', 'cell:more': ''}, 't');
   desk.act(fields(WHO, NOTE, COST, {id: 'left', holds: 'number'}, {id: 'more', holds: 'words'}));
@@ -385,8 +385,20 @@ void test('rule: a row kept since keeps its words and values when a whole versio
   desk.act({do: 'keep', ref: 'mine', keep: 'words'});
   undone(desk, () => desk.back(version));
   assert.deepEqual(ruled(desk, 'mine'), [['who', 'note', 'cost', 'left'], {'': 'Tram', 'cell:who': '', 'cell:note': 'Line 28'}, {left: {number: 4, unit: ''}}]);
-  assert.deepEqual(ruled(desk, 't1').slice(1), [{'': 'Flights', 'cell:who': 'Ann', 'cell:note': ''}, {cost: {number: 1, unit: '$'}}]);
+  assert.deepEqual(ruled(desk, 't1').slice(1), [{'': 'Flights', 'cell:who': 'Ann', 'cell:note': 'By the window'}, {cost: {number: 1, unit: '$'}}]);
   assert.deepEqual(desk.edits(version), {ok: true, edits: []}, 'all is as it was but what is kept');
+});
+
+void test('rule: a column that holds something else since, and stays for a kept row, stays with all it holds: no row loses the cell it has now, and one that is gone comes back empty in it', () => {
+  for (const parent of [null, 'box']) {
+    const [head, ...rows] = table('t'), desk = deskOf(put('box', group('card'), {'': 'Box'}), ...head?.do === 'insert' ? [{...head, parent}] : [], ...rows);
+    const version = desk.version(), who = (number: number) => ({who: {number, unit: ''}});
+    desk.act(fields({id: 'who', holds: 'number'}, COST));
+    desk.act({do: 'value', ref: 't1', field: 'cell:who', value: who(8).who}, {do: 'value', ref: 't1', field: 'cell:cost', value: {number: 9, unit: '$'}}, {do: 'remove', ref: 't2'}, put('mine', {type: 'item', text: true, value: {fields: who(3)}}, {'': 'Tram'}, 't'));
+    desk.act({do: 'keep', ref: 'mine', keep: 'words'});
+    undone(desk, () => desk.back(version));
+    assert.deepEqual(['t1', 't2', 'mine'].map(ref => ruled(desk, ref).slice(1)), [[{'': 'Flights'}, {...who(8), cost: {number: 1, unit: '$'}}], [{'': 'Taxi'}, {cost: {number: 2, unit: '$'}}], [{'': 'Tram'}, who(3)]]);
+  }
 });
 
 void test('rule: a kept group stays one where a version had one of its blocks in another: none ends in itself, and each has its words again', () => {
@@ -414,6 +426,21 @@ void test('rule: a joined line brought back alone is at the other line again aft
   undone(desk, () => desk.back(version, 'b'));
   desk.undo(desk.acts.at(-1)?.id ?? '');
   assert.deepEqual(desk.state().joined, [['b', 'a']]);
+});
+
+void test('rule: an undo that would join two lines into each other, straight or by a third, is refused in words and changes nothing', () => {
+  for (const between of [false, true]) {
+    const desk = deskOf(say('a', 'One'), say('b', 'Two'), say('c', ''));
+    const version = desk.version();
+    desk.act({do: 'join', ref: 'b', into: 'a'});
+    desk.act({do: 'text', ref: 'a', old: 'OneTwo', new: ''});
+    if (between) desk.act({do: 'join', ref: 'a', into: 'c'});
+    const back = desk.back(version, 'b');
+    desk.act({do: 'join', ref: between ? 'c' : 'a', into: 'b'});
+    const before = desk.state(), told = desk.take(ann, [{do: 'undo', operation: back}]);
+    assert.match(told.ok ? '' : told.say, /joined.*Nothing was changed/);
+    assert.deepEqual(desk.state(), before);
+  }
 });
 
 void test('rule: Removed has its order again after an undo, also around what did not come back', () => {
@@ -519,11 +546,23 @@ void test('rule: from any surface with kept rows, groups, joins and columns that
         assert.ok(now, `${why}: ${block.ref} is there`);
         assert.equal(said(now), said(block), `${why}: ${block.ref}`);
       }
-      const holding = (its: Pick<Shown, 'value'>, slot: string) => (its.value['fields'] as unknown as {id: string; holds: string}[] | undefined)?.find(({id}) => `field:${id}` === slot)?.holds;
-      // A column that holds something else now stays as it is for a kept row, its name too.
       if (only === undefined) for (const old of was) {
-        const now = after.get(old.ref);
-        for (const [slot, text] of Object.entries(old.words)) if (now?.words[slot] !== undefined && (!slot.startsWith('field:') || holding(now, slot) === holding(old, slot))) assert.equal(now.words[slot], text, `${why}: ${old.ref} ${slot}`);
+        const now = after.get(old.ref), then = before.find(({ref: its}) => its === old.ref), at = `${why}: ${old.ref}`;
+        // Columns that a kept group left with one column close, as after every act.
+        if (now === undefined && desk.removed[old.ref]?.how === 'closed') continue;
+        assert.ok(now, `${at} is there`);
+        assert.equal(now.type, old.type, at);
+        const kindsIn = (all: readonly Pick<Shown, 'ref' | 'value'>[], table: Ref | null) => new Map((all.find(({ref: its}) => its === table)?.value['fields'] as unknown as {id: string; holds: string}[] | undefined ?? []).map(({id, holds}) => [id, holds]));
+        const table = old.type === 'item' ? old.parent : old.ref, [here, there] = [kindsIn([...after.values()], table), kindsIn(was, table)];
+        /** What a cell or a column's name must be: the version's, or in a column that stays what it is today. */
+        const right = <T>(id: string, its: T, todays: T): T => here.get(id) === there.get(id) ? its : todays;
+        for (const [slot, text] of Object.entries(now.words)) {
+          const [, id] = /^(?:cell|field):(.*)$/.exec(slot) ?? [];
+          assert.equal(text, id === undefined ? old.words[slot] : right(id, old.words[slot], then?.words[slot] ?? ''), `${at} ${slot}`);
+        }
+        if (old.type !== 'item') { assert.deepEqual({...now.value, fields: null}, {...old.value, fields: null}, at); continue; }
+        const cells = (of: Pick<Shown, 'value'> | undefined) => (of?.value['fields'] ?? {}) as Record<string, unknown>, own = (of: Pick<Shown, 'value'> | undefined, id: string) => Object.hasOwn(cells(of), id) ? cells(of)[id] : undefined;
+        for (const id of here.keys()) assert.deepEqual(own(now, id), right(id, own(old, id), own(then, id)), `${at} ${id}`);
       }
       if (only !== undefined && random(2) === 0) desk.undo(desk.acts.at(-1)?.id ?? '');
     }

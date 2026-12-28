@@ -422,14 +422,14 @@ export function goneBefore(act: OperationRow): {went: ReadonlyMap<Ref, Operation
 }
 /**
  * The rows of what goes again, as those before they came back were: Removed is as it was then, with what someone wrote there, and the
- * comments of a joined line are at the other one.
+ * comments of a joined line are at the other one. Refuses a line that would be joined to one whose own words are in it now: neither would stand.
  */
-export function goneAgain(act: OperationRow, went: ReadonlyMap<Ref, OperationRow>, gone: ReadonlyMap<Ref, unknown>): Map<Ref, Omit<RemovedRow, 'revision'>> {
+export function goneAgain(act: OperationRow, went: ReadonlyMap<Ref, OperationRow>, on: Places, removed: (ref: Ref) => RemovedRow | null): Map<Ref, Omit<RemovedRow, 'revision'>> {
   const rows = new Map<Ref, Omit<RemovedRow, 'revision'>>();
   const back = new Set(cameBack(act));
   for (const ref of back) {
     const from = went.get(ref), one = from?.changed.find(it => it.ref === ref);
-    if (from === undefined || one?.was == null || one.how === null || !gone.has(ref)) continue;
+    if (from === undefined || one?.was == null || one.how === null || !on.gone.has(ref)) continue;
     const {was, how} = one, {id: operation, author: by, time, cause} = from;
     const above = (at: Ref): Ref => {
       const it = from.changed.find(({ref: its}) => its === at), up = it?.was?.parent;
@@ -437,6 +437,13 @@ export function goneAgain(act: OperationRow, went: ReadonlyMap<Ref, OperationRow
     };
     const into = how === 'joined' ? from.changed.find(({ref: its, slots}) => its !== ref && slots.length > 0)?.ref : undefined;
     rows.set(ref, {ref, how, was, author: was.author, by, time, cause, operation, root: how === 'removed' ? above(ref) : ref, ...into === undefined ? {} : {into}});
+  }
+  for (const ref of rows.keys()) {
+    const passed = new Set<Ref>();
+    for (let at: Ref | undefined = ref; at !== undefined && !on.stands(at); at = (rows.get(at) ?? removed(at))?.into) {
+      if (passed.has(at)) throw new Refused('changed', `The line ${ref} was joined to another, whose words were joined to it since.`);
+      passed.add(at);
+    }
   }
   return rows;
 }

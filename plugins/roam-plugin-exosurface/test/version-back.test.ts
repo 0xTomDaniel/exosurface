@@ -123,6 +123,14 @@ void it("rule: a table brought back alone keeps the words in a column added sinc
   await undo(page, "line back", "undo");
   await bobs.sees("a", "t1 1, new 1");
   assert.deepEqual(bobs.shown("b"), []);
+
+  done(await page.bringBack("again", old, "b"));
+  const his = await versionsPage(server, bob, session, "Bob's page");
+  await changed(his, { do: "text", ref: "a", old: "OneTwo", new: "" });
+  await changed(his, { do: "join", ref: "a", into: "b" });
+  const ring = await page.operate("no ring", { do: "undo", operation: "again" });
+  assert.ok(!ring.ok && ring.say.includes("joined"), JSON.stringify(ring));
+  await bobs.sees("b", "t1 1, new 1");
 });
 
 void it("rule: 60 lines added since are in the version just before, and undo has them all back with 5 in Removed as they were", async () => {

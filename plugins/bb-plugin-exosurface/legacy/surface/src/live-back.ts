@@ -1,8 +1,8 @@
 // An old version of a surface, or one block of it, brought back: which edits of the live document make the surface as it is now into
 // that. They are for one operation of a person's, so one undo takes all of it back. A Keep holds: a kept block that the version
 // does not have stays where it is, with what it holds and with the blocks it stands in, and a kept group stays together.
-// A kept row keeps its columns too: one that the version has not, or has for something else, stays as it is now, empty in the version's
-// own rows. A block brought back alone changes no other: a table then keeps every column it was given since.
+// A kept row keeps its columns too: one that the version has not, or has for something else, stays as it is now,
+// with all that stands in it, and is empty in a row that comes back. A block brought back alone changes no other: a table then keeps every column it was given since.
 // Comments, Keep and priorities are in no version, and no edit made here sets them.
 import {groupOf} from './live-group.ts';
 import {holds} from './live-moves.ts';
@@ -84,10 +84,14 @@ function wholeBack({blocks}: Now, version: readonly VersionBlock[]): Target {
     const {table, staying} = withColumns(was, is, id => kept.some(({value, words}) => (words[`cell:${id}`] ?? '') !== '' || Object.hasOwn(cellsOf({value}), id)));
     if (staying.length === 0) continue;
     written.set(ref, table);
-    const empty = Object.fromEntries(staying.flatMap(({id, holds: what}) => what === 'words' ? [[`cell:${id}`, '']] : []));
     for (const row of version) if (row.parent === ref) {
-      const its = inItems(row, old, written);
-      written.set(row.ref, {...its, words: {...its.words, ...empty}});
+      const its = inItems(row, old, written), today = now.get(row.ref), cells = {...cellsOf(its)}, words = {...its.words};
+      for (const {id, holds: what} of staying) {
+        const cell = today && Object.entries(cellsOf(today)).find(([name]) => name === id)?.[1];
+        if (cell !== undefined) cells[id] = cell;
+        if (what === 'words') words[`cell:${id}`] = today?.words[`cell:${id}`] ?? '';
+      }
+      written.set(row.ref, {...its, value: {...its.value, fields: cells}, words});
     }
   }
   return {blocks: written, tree};
