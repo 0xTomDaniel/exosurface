@@ -33,7 +33,7 @@ void it("keeps a quantity that was changed and left, and nothing of it is a mess
   }
 });
 
-void it("keeps a note whole, and the caret in it, while Exo's breakdown arrives above it on the open page", { skip }, async () => {
+void it("roam-page-turns#acceptance-return-together: keeps a note whole, and the caret in it, while Exo's breakdown arrives above it on the open page", { skip }, async () => {
   const { page, key, type, caretIn, brokenDown } = await openTogether();
   try {
     const { browser, server } = page.page;

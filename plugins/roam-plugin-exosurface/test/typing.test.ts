@@ -7,7 +7,7 @@ import { oneServer, skip } from "./one-server.ts";
 const openSurface = await oneServer();
 const line = (ref: string, words: string, before: string | null = null) => insert(ref, plain, { "": words }, null, before);
 
-void it("two people type at the start and the end of one line at once; both see both, each keeps the caret", { skip }, async () => {
+void it("acceptance-two-type: two people type at the start and the end of one line at once; both see both, each keeps the caret", { skip }, async () => {
   const surface = await openSurface([line("one", "first line"), line("b1", "pack bags"), line("two", "last line")]);
   try {
     const bob = await surface.another("Bob");

@@ -121,7 +121,7 @@ void it("takes a press once when the server answers five deliveries of it", { sk
   assert.deepEqual(faults(cuts), []);
 });
 
-void it("shows the quantity sent and Exo's estimate after the only view was closed while Exo worked", { skip }, async () => {
+void it("roam-page-turns#acceptance-return-together: shows the quantity sent and Exo's estimate after the only view was closed while Exo worked", { skip }, async () => {
   const sent = await typed("3");
   const [turns, pressed] = [estimate.turns().length, presses()];
   const answer = estimate.model.hold();
