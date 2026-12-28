@@ -111,7 +111,7 @@ export class ExoMarks {
     const { summary, gone } = this.#marks;
     const rows = [
       ...(summary === null ? [] : [{ element: this.#summary(summary.words), ...summary.at }]),
-      ...gone.map(({ ref, words: said, at }) => ({ element: this.#gone(ref, said), ...at })),
+      ...gone.map(({ ref, words: said, why, at }) => ({ element: this.#gone(ref, said, why), ...at })),
     ];
     const drawn = new Set<Ref>([...(summary === null ? [] : [""]), ...gone.map(({ ref }) => ref)]);
     for (const ref of this.#rows.keys()) if (!drawn.has(ref)) this.#rows.delete(ref);
@@ -197,6 +197,7 @@ export class ExoMarks {
     const back = mark.what === "changed" ? "Change back" : "Move back";
     this.#fill(did, JSON.stringify([mark, name, this.#round?.rounds]), () => [
       element("b", didOf(mark)),
+      ...(mark.why === undefined ? [] : [element("span", mark.why)]),
       ...(mark.was === null ? [] : [element("span", `Was: ${mark.was}`)]),
       ...(this.#mayEdit ? [this.#button(back, () => this.#undo(mark.covers), `${back}: ${name}`)] : []),
     ]);
@@ -206,10 +207,10 @@ export class ExoMarks {
     this.#rows.set(ref, row);
     return row;
   }
-  #gone(ref: Ref, words: string): HTMLElement {
-    return this.#fill(this.#row(ref, "went"), words, () => {
+  #gone(ref: Ref, words: string, why?: string): HTMLElement {
+    return this.#fill(this.#row(ref, "went"), JSON.stringify([words, why]), () => {
       const said = element("span");
-      said.append(element("b", "Exo removed"), " ", element("s", words));
+      said.append(element("b", "Exo removed"), " ", element("s", words), ...(why === undefined ? [] : [` · ${why}`]));
       return [said, ...(this.#mayEdit ? [this.#button("Put back", () => ({ do: "putBack", ref }), `Put back: ${words}`)] : [])];
     });
   }

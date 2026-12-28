@@ -18,6 +18,10 @@ void it("acceptance-safe-update: a surface an older build saved shows every word
   const older = await openSaved();
   try {
     const { open, report, typed, whole } = await shownTo(older.server, older.ann, older.session, "a new page");
+    const before = await open.read();
+    assert.deepEqual(before.blocks.filter(({ added }) => added !== undefined), [], "what Exo added then says nothing of it");
+    const round = await open.round();
+    assert.deepEqual([round.blocks.length > 0, round.blocks.filter(({ why }) => why !== undefined)], [true, []], "and what it did last has no reason");
     assert.deepEqual(older.lost, [], "a step of a table lost or changed what the older build saved in it");
     assert.deepEqual({ typed, ...whole }, { typed: TYPED, ...SAVED_WHOLE });
     assert.deepEqual(await older.settings(), SETTINGS, "the switch someone turned off is off, no other is, and the chosen model is the same");

@@ -1,6 +1,7 @@
 // The menu of a block's handle: its frame, the form of what stands in it, and the list of those who put something in it.
 // It opens under the button it belongs to; arrows, Enter, Escape or a press. What an item does is its owner's.
 import type { Ref } from "./blocks.ts";
+import { saidOfAdded } from "./exo-reason.ts";
 import { keepItems, selectItems } from "./keeping.ts";
 import { deleteItems, moveItems } from "./moving-items.ts";
 import type { Shown } from "./surface-copy.ts";
@@ -16,7 +17,7 @@ export interface Menu {
   readonly items: readonly MenuItem[];
 }
 /** A block as the menu is asked for it. One that is only here yet has no `keep` and no `priority`. */
-export type MenuBlock = SurfaceBlock & Partial<Pick<Shown, "keep" | "priority" | "slots">>;
+export type MenuBlock = SurfaceBlock & Partial<Pick<Shown, "keep" | "priority" | "slots" | "added">>;
 /** The page, for what an item does. An item reads it when it runs: the surface may have changed since the menu opened. */
 export interface MenuPage {
   /** The surface as shown now, in reading order. */
@@ -34,7 +35,7 @@ export type MenuPart = (block: MenuBlock, page: MenuPage) => readonly MenuItem[]
 
 /** What the menu holds, from the top. A new part is a line here. */
 const PARTS: readonly MenuPart[] = [keepItems, selectItems, moveItems, deleteItems];
-export const menuOf = (block: MenuBlock, page: MenuPage): Menu => ({ items: PARTS.flatMap((part) => part(block, page)) });
+export const menuOf = (block: MenuBlock, page: MenuPage): Menu => ({ ...saidOfAdded(block), items: PARTS.flatMap((part) => part(block, page)) });
 
 export interface BlockMenu {
   /** Opens under `from`, which has an id, and the focus again once the menu closes. */

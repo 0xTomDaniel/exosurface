@@ -49,18 +49,20 @@ export const Search = obj({ words: str(), after });
 export const Found = obj({ revision, ...on, matches: arr(obj({ ref: str(), slot: opt(str()), section: nullable(str()), path, excerpt: str() })) });
 /** Which act of the round a change is for, by the id Exo got it with. */
 const answers = opt(str());
-export const Insert = obj({ revision, blocks: arr(Written, { min: 1 }), answers });
+/** What a change comes with beside itself. */
+const change = { answers, /** Why, in a few words for the person. */ why: opt(str()) };
+export const Insert = obj({ revision, blocks: arr(Written, { min: 1 }), ...change });
 export const Change = obj({
   revision,
   edits: arr(obj({ ref: str(), slot: opt(str()), old: str(), new: str() }), { min: 1 }),
-  answers,
+  ...change,
 });
-export const Remove = obj({ revision, refs: arr(str(), { min: 1 }), answers });
-export const Move = obj({ revision, moves: arr(obj({ ref: str(), parent: opt(nullable(str())), before: opt(nullable(str())) }), { min: 1 }), answers });
+export const Remove = obj({ revision, refs: arr(str(), { min: 1 }), ...change });
+export const Move = obj({ revision, moves: arr(obj({ ref: str(), parent: opt(nullable(str())), before: opt(nullable(str())) }), { min: 1 }), ...change });
 export const Value = obj({
   revision,
   edits: arr(obj({ ref: str(), field: str(), value: opt(anyJson), words: opt(arr(obj({ ref: opt(str()), slot: str(), text: str() }))) }), { min: 1 }),
-  answers,
+  ...change,
 });
 /** One answer of `read`, handed back: `Reading` as it came, with the section's blocks as they are to be. Its `path`, `keep` and `index` say nothing here, nor does a block's `priority`. */
 const PartBack = obj({
@@ -75,9 +77,9 @@ const PartBack = obj({
   next: opt(nullable(str())),
   changed: opt(anyJson),
 });
-export const Write = obj({ parts: arr(PartBack, { min: 1 }), answers });
+export const Write = obj({ parts: arr(PartBack, { min: 1 }), ...change });
 /** What is not named of a block stays; null takes it away. */
-export const Mark = obj({ revision, marks: arr(obj({ ref: str(), keep: opt(nullable(oneOf("words", "value"))), priority: opt(nullable(Priority)) }), { min: 1 }), answers });
+export const Mark = obj({ revision, marks: arr(obj({ ref: str(), keep: opt(nullable(oneOf("words", "value"))), priority: opt(nullable(Priority)) }), { min: 1 }), ...change });
 export const Revised = obj({ revision });
 export const Reply = obj({ thread: str(), text: str() });
 export const Comment = obj({ ref: str(), text: str(), answers });
@@ -141,6 +143,7 @@ const PARTS =
   "An answer holds one part of what is long: while `next` is not null there is more, so ask the same again with `after` set to it. `changed`: the surface changed since the first part, so what you read of it may be old; `revision` stays the first part's.";
 const REVISION = "`revision` is that of the answer that gave you the blocks you name here, your turn's start, a read or your own change, not of your latest answer and never of a search; the lowest when they are several, 0 on an empty surface.";
 const ANSWERS = "`answers`: with several acts in your turn, the `act` in the `surface-act` of the one this is for; the first that is not over when left out.";
+const WHY = "`why`: a few words for the person, at most 100 letters, when the reason is not plain from the change itself.";
 const REFUSED = "One that is kept, gone or changed by someone since is refused, and then nothing is changed: read it anew, with read({from: ref}), for its words and a new `revision`.";
 /** What Exo is told of each tool. */
 export const SAYS = {
@@ -154,24 +157,24 @@ export const SAYS = {
   search:
     "Finds words anywhere on the surface as it is saved now, in headings and content, folded ones too, upper and lower case alike. Each match has the block's `ref`, the `section` it is in, its heading path and an excerpt; read({from: ref}) gives what stands there, and the `revision` to change it with: a search's is for no change. " + PARTS,
   insert:
-    `Puts new blocks on the surface, all or none, each in the last place under \`parent\` (none: the surface itself) or before its child \`before\`. ${REVISION} ${ANSWERS} ` +
+    `Puts new blocks on the surface, all or none, each in the last place under \`parent\` (none: the surface itself) or before its child \`before\`. ${REVISION} ${ANSWERS} ${WHY} ` +
     "A block has a new ref (1 to 80 letters, digits, - or _), a type, a value, and in `words` each text it has by slot, \"\" for its main words; an empty text is \"\". " +
     'Types: text, value {as: "plain" | "caption" | "bullet"}, {as: "heading", level: 1 to 5} or {as: "callout", tone?, titled?: true with a "title" slot}. ' +
     'group, value {as: "stack" | "card" | "tab", or "toggle" with open}, and {as: "columns" | "tabs" | "divider"} without words. ' +
     'input, its label the main words, value {holds: "words"} with what is typed in the slot "value", {holds: "number", value, unit}, {holds: "time", value}, {holds: "check", value} or {holds: "choice", many, picked} holding option blocks, value {sends}. ' +
     'button, its label the main words, value {action, sends: the refs of the inputs whose values it offers, look: "default" | "primary" | "borderless"}. ' +
     'items, value {show, fields} with the slots "names" and "field:<id>", holding item blocks, value {fields}. diagram, value {}, its Mermaid source in the slot "source".',
-  change: `Replaces exact words in blocks that are there, all or none: \`old\` must occur once in the text \`slot\` ("" when left out) of \`ref\`. For a text without words \`old\` is "", and \`new\` its first words. ${REVISION} ${ANSWERS}`,
-  remove: `Removes blocks with all they hold, all or none; a person can put them back, with their comments. A line that asked you for something goes this way once you have done it. ${REFUSED} ${REVISION} ${ANSWERS}`,
-  move: `Moves blocks, each with all it holds and a heading with its section, all or none: to the last place under \`parent\` (none: the surface itself) or before its child \`before\`. Ref, words and comments stay, so never remove and insert instead. ${REFUSED} ${REVISION} ${ANSWERS}`,
-  value: `Sets one \`field\` of a block's value an edit, all or none; without \`value\` it takes the field away. An input's time, number or tick is the field "value", a choice's "picked"; an item's cell is "cell:<field>". Words are changed with change, also those typed in an input. \`words\`: the first ones of texts this adds. A block whose words are kept may still get a new time, number, tick, pick or state. ${REFUSED} ${REVISION} ${ANSWERS}`,
+  change: `Replaces exact words in blocks that are there, all or none: \`old\` must occur once in the text \`slot\` ("" when left out) of \`ref\`. For a text without words \`old\` is "", and \`new\` its first words. ${REVISION} ${ANSWERS} ${WHY}`,
+  remove: `Removes blocks with all they hold, all or none; a person can put them back, with their comments. A line that asked you for something goes this way once you have done it. ${REFUSED} ${REVISION} ${ANSWERS} ${WHY}`,
+  move: `Moves blocks, each with all it holds and a heading with its section, all or none: to the last place under \`parent\` (none: the surface itself) or before its child \`before\`. Ref, words and comments stay, so never remove and insert instead. ${REFUSED} ${REVISION} ${ANSWERS} ${WHY}`,
+  value: `Sets one \`field\` of a block's value an edit, all or none; without \`value\` it takes the field away. An input's time, number or tick is the field "value", a choice's "picked"; an item's cell is "cell:<field>". Words are changed with change, also those typed in an input. \`words\`: the first ones of texts this adds. A block whose words are kept may still get a new time, number, tick, pick or state. ${REFUSED} ${REVISION} ${ANSWERS} ${WHY}`,
   write:
     "Writes whole sections back, for many changes at once; for one line change is better. `parts`: what `read` answered, each answer whole and as it came, but with `section.blocks` as you want them, in reading order. Only what is different changes, all or none: " +
     "a block at another place is moved, one with a new ref is new, one that is missing is removed. Give both sections when a block goes from one to the other. What you give back as you read it is left alone, also when someone typed in it since. Keep and `priority` are not changed here, but with mark. " +
-    `What is kept, gone or changed by someone since is refused, and then nothing is changed. After that, and after any change of your own, read each section again whole, with its \`ref\` and not with \`from\`, before you write it. ${ANSWERS}`,
+    `What is kept, gone or changed by someone since is refused, and then nothing is changed. After that, and after any change of your own, read each section again whole, with its \`ref\` and not with \`from\`, before you write it. ${ANSWERS} ${WHY}`,
   mark:
     "Keeps blocks and sets how much they matter, all or none; nothing moves. `keep`: \"words\" keeps a block's words and place, \"value\" its value too, null stops keeping it. Keep only what the person clearly relies on. " +
-    `What a person kept is not yours to stop keeping: that is refused. \`priority\`: "high", "medium" or "low", null takes it away. What you leave out stays. ${REVISION} ${ANSWERS}`,
+    `What a person kept is not yours to stop keeping: that is refused. \`priority\`: "high", "medium" or "low", null takes it away. What you leave out stays. ${REVISION} ${ANSWERS} ${WHY}`,
   comment: `Begins a new comment on the block \`ref\`, also a kept one: for what the person should know or decide there, not for a change you can make. It answers a finished change or a request, never a person's comment: use reply in its thread for that. ${ANSWERS}`,
   reply: "Puts your answer in a comment thread, where the person asked. `thread` is the one named in the comment's `surface-act`: with several comments, reply in each one's own.",
 } as const;

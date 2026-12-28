@@ -77,12 +77,12 @@ export function serveActs(host: ServerHost): Pick<Surfaces<unknown>, "forget"> {
         return (open.ok ? open.value : undefined) ?? first;
       };
       interface Draw<Asked> { readonly id: string; readonly round: number; readonly cause?: CauseId | undefined; readonly causes?: readonly CauseId[] | undefined; readonly asked: Asked }
-      const draw = async <Asked extends { readonly revision: number; readonly answers?: string | undefined }>(
+      const draw = async <Asked extends { readonly revision: number; readonly answers?: string | undefined; readonly why?: string | undefined }>(
         { id, round, cause: first, causes, asked }: Draw<Asked>, editsOf: (asked: Asked) => SurfaceEdit[], ctx: Parameters<typeof surfaces.operate>[2], on?: number,
       ) => {
         if (caller.kind !== "worker") throw forbidden("exosurface: only the session's Exo draws this way");
         const cause = actNamed(asked.answers, await openOf(first, causes, ctx), causes);
-        const operation = { id, round, seen: asked.revision, edits: editsOf(asked) };
+        const operation = { id, round, seen: asked.revision, why: asked.why, edits: editsOf(asked) };
         const told = await surfaces.operate({ session, ...operation, ...(cause !== undefined && { cause }) }, () => mayEdit.value, ctx,
           async (tx, { dispatches, known, turns }, { revision }) => {
             // Its edits were worked out on revision `on`, and hold for no other.
@@ -97,11 +97,11 @@ export function serveActs(host: ServerHost): Pick<Surfaces<unknown>, "forget"> {
         return { revision: told.revision === asked.revision + 1 ? told.revision : asked.revision };
       };
       /** Exo's sections written back: what is different from what it read, as one change, worked out anew when someone was quicker. */
-      const write = async ({ asked: { parts, answers }, ...change }: Draw<Static<typeof Write>>, ctx: Parameters<typeof surfaces.operate>[2]) => {
+      const write = async ({ asked: { parts, answers, why }, ...change }: Draw<Static<typeof Write>>, ctx: Parameters<typeof surfaces.operate>[2]) => {
         if (caller.kind !== "worker") throw forbidden("exosurface: only the session's Exo draws this way");
         const back = writtenBack(parts);
         if (!back.ok) throw invalid("args", back.reason);
-        const asked = { revision: back.seen, answers };
+        const asked = { revision: back.seen, answers, why };
         for (let left = TRIES; left > 0; left--) {
           const now = answered(await surfaces.sinceRead({ session, since: back.seen }, () => mayRead.value, ctx));
           // Sent again after it was taken: the same id is answered as it was, whatever it would come to now.

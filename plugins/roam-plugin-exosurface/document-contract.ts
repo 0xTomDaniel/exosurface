@@ -29,6 +29,8 @@ const about = {
   priority: nullable(oneOf("high", "medium", "low")),
   /** `group`: kept as one with the other blocks of that name. `open`: a line of it that Exo may write in: always, or until a person does. */
   keep: nullable(obj({ what: oneOf("words", "value"), by: Author, group: opt(str()), open: opt(oneOf("always", "untyped")) })),
+  /** Exo put it there and no person has changed its contents since; `why` in Exo's words, when it gave some. */
+  added: opt(obj({ why: opt(str()) })),
   author: Author,
   changedBy: Author,
   at: int({ min: 0 }),
@@ -70,14 +72,14 @@ const State = nullable(obj({ type: str(), value: map(unknown()), words: map(str(
 /**
  * What Exo's latest round, with every round that shares a cause with it, did that is still its doing: each block as it was
  * before the round's first act on it, null for one it made, and as its last one left it, null for one it removed, which
- * would go back to `place`. In reading order, then the removed ones, each with what it held as one. No `rounds`: Exo did nothing yet.
+ * would go back to `place`. `why`: Exo's reason, when it gave one, but for one it made: that is in the block's `added`. In reading order, then the removed ones, each with what it held as one. No `rounds`: Exo did nothing yet.
  */
 const Round = union([
   obj({
     ok: lit(true),
     revision: int({ min: 0 }),
     rounds: arr(int({ min: 0 })),
-    blocks: arr(obj({ ref: str(), before: State, after: State, moved: bool(), place: nullable(obj({ parent: nullable(str()), before: nullable(str()) })) })),
+    blocks: arr(obj({ ref: str(), before: State, after: State, moved: bool(), why: opt(str()), place: nullable(obj({ parent: nullable(str()), before: nullable(str()) })) })),
   }),
   Unread,
 ]);

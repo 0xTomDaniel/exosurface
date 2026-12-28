@@ -116,8 +116,9 @@ export function latestRound(acts: readonly OperationRow[]): LatestRound | null {
 /**
  * What Exo's round did to a block. `before`: as it was before the first act on it, null when the round made it. `after`: as
  * the last act on it left it, null when the round removed it; `place` is then where it would stand if it were put back now.
+ * `why`: the last reason Exo gave for a change of it that still counts; of one the round made, the block has it (`added`).
  */
-export interface RoundBlock {ref: Ref; before: State | null; after: State | null; moved: boolean; place: {parent: Ref | null; before: Ref | null} | null}
+export interface RoundBlock {ref: Ref; before: State | null; after: State | null; moved: boolean; why?: string; place: {parent: Ref | null; before: Ref | null} | null}
 /** Whether two JSON values are the same, whatever the order of their keys. */
 export const isSame = (one: unknown, two: unknown): boolean => typeof one !== 'object' || one === null || typeof two !== 'object' || two === null ? one === two
   : Array.isArray(one) === Array.isArray(two) && Object.keys(one).length === Object.keys(two).length && Object.entries(one).every(([key, its]) => Object.hasOwn(two, key) && isSame(its, (two as Record<string, unknown>)[key]));
@@ -140,7 +141,9 @@ export function roundBlocks(surface: Surface, {rounds, acts}: LatestRound, remov
     const moved = before !== null && after !== null && did.some(({place}) => place === 'moved') && !since.some(({place}) => place === 'moved');
     if (!moved && isSame(before && {...before, parent: null}, after && {...after, parent: null})) return [];
     const place = after === null && last.one.was !== null ? placeBack(surface, last.act, last.one.was, later) : null;
-    return [{ref, before, after, moved, place}];
+    // Keep and priority carry no mark, so their reason is none of its.
+    const why = before === null ? undefined : did.filter(({act, place: went, slots, fields, turned}) => act.why !== undefined && (went !== null || slots.length + fields.length > 0 || turned)).at(-1)?.act.why;
+    return [{ref, before, after, moved, place, ...why !== undefined && {why}}];
   };
   return [...surface.order.filter(ref => refs.has(ref)), ...[...refs].filter(ref => !surface.blocks.has(ref))].flatMap(told);
 }
