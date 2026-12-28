@@ -59,6 +59,7 @@ For BB, see <a href="./pages-and-activity.spec.html">the workspace and activity 
 <p data-user-story data-anchor="story-outline" data-user-facing="true" data-guided-journey="no">As a person working on a long surface, I can jump to a heading and fold away sections I am not using, so I can focus without splitting up the work.</p>
 <p data-user-story data-anchor="story-pages" data-user-facing="true" data-guided-journey="no">As a person starting separate work, I open a new surface and write straight away without disturbing my other work.</p>
 <p data-user-story data-anchor="story-people" data-user-facing="true" data-guided-journey="no">As a person sharing a surface with other people, we all edit at once and nobody's words are lost, so we can work on it together.</p>
+<p data-user-story data-anchor="story-safe" data-user-facing="true" data-guided-journey="no">As a person who keeps real work on surfaces, I find all of it again after an update, after damage to another surface and from a backup, so I can trust a surface with it.</p>
 <p data-user-story data-anchor="story-exo" data-user-facing="false">As Exo, I receive each finished change once with its section and a section index, so I can search and read related work without fitting the entire surface into a request.</p>
 </section>
 
@@ -163,6 +164,12 @@ For BB, see <a href="./pages-and-activity.spec.html">the workspace and activity 
 <p data-acceptance-criterion data-anchor="acceptance-told-reversed" data-story="story-exo story-exo-changes"><span data-acceptance-scenario>Given Exo on a shared surface, When a person reverses one of Exo's changes, then finishes another change,</span> <span data-acceptance-observable>Then Exo receives the reversal with that change; no screen shows it.</span></p>
 <p data-acceptance-criterion data-anchor="acceptance-round-trip" data-story="story-exo"><span data-acceptance-scenario>Given Exo on a shared surface with columns, a timeline, a kept group and comments, When Exo reads the surface and writes the same snapshot back,</span> <span data-acceptance-observable>Then every block shows the same content in the same place, with its ref, its keep and its comments; no screen shows it.</span></p>
 <p data-acceptance-criterion data-anchor="acceptance-stored" data-story="story-exo"><span data-acceptance-scenario>Given a person on a shared surface, When the person moves a block, then types in another,</span> <span data-acceptance-observable>Then the version stored is A2UI 1.0, valid against Exo's catalog, and holds nothing about keeps, comments or responses; no screen shows it.</span></p>
+<p data-acceptance-criterion data-anchor="acceptance-safe-update" data-story="story-safe"><span data-acceptance-scenario>Given a person whose surface with comments, kept blocks, a press Exo has not answered and a block Exo removed was saved by a published version (a fixture must be added to provide it), When the person opens the surface in a later version,</span> <span data-acceptance-observable>Then the surface shows every word, comment and kept block, the press still waiting, and what Exo removed ready to be put back.</span></p>
+<p data-acceptance-criterion data-anchor="acceptance-safe-device" data-story="story-safe"><span data-acceptance-scenario>Given a person whose device holds letters and a press that an earlier published version could not save yet (a fixture must be added to provide it), When the person opens the surface in a later version,</span> <span data-acceptance-observable>Then the letters stand in their line and the press goes to Exo once.</span></p>
+<p data-acceptance-criterion data-anchor="acceptance-safe-refused" data-story="story-safe"><span data-acceptance-scenario>Given a person whose saved surfaces the running version cannot open (a fixture must be added to provide it; needs an induced failure: the saved surfaces are of a form this version does not know), When the person opens a surface,</span> <span data-acceptance-observable>Then the page says in plain words that the surface cannot be opened and that its saved work is untouched.</span></p>
+<p data-acceptance-criterion data-anchor="acceptance-safe-damage" data-story="story-safe"><span data-acceptance-scenario>Given a person with two surfaces, one of which holds a text that is damaged where it is saved (a fixture must be added to provide it; needs an induced failure: one saved text is unreadable), When the person opens the damaged surface, then opens the other one and types in it,</span> <span data-acceptance-observable>Then the other surface shows its words and saves what is typed.</span></p>
+<p data-acceptance-criterion data-anchor="acceptance-safe-damage-told" data-story="story-safe"><span data-acceptance-scenario>Given a person with a surface that holds a text that is damaged where it is saved (a fixture must be added to provide it; needs an induced failure: one saved text is unreadable), When the person opens that surface,</span> <span data-acceptance-observable>Then the page says that this surface cannot be opened, and its saved work stays untouched.</span></p>
+<p data-acceptance-criterion data-anchor="acceptance-safe-backup" data-story="story-safe"><span data-acceptance-scenario>Given a person whose surfaces were backed up while someone was typing on one of them (a fixture must be added to provide it), When the person brings the backup back on an empty machine, then opens that surface,</span> <span data-acceptance-observable>Then the surface shows every word that was saved before the backup began.</span></p>
 </section>
 
 <section data-spec-section="modular-boundaries" data-anchor="modular-boundaries" id="modular-boundaries">
@@ -352,6 +359,16 @@ For BB, see <a href="./pages-and-activity.spec.html">the workspace and activity 
 <div class="clauses" data-anchor="together-clauses">
 <p class="clause" data-anchor="together-who"><span class="clause-id">W1</span> A comment or a change shows which person made it.</p>
 <p class="clause" data-anchor="together-permissions"><span class="clause-id">W2</span> Exo does on a surface only what its permissions there allow, as a person does.</p>
+</div>
+</section>
+
+<section data-anchor="safe" id="safe">
+<h2>Saved work stays safe</h2>
+<div class="clauses" data-anchor="safe-clauses">
+<p class="clause" data-anchor="safe-update"><span class="clause-id">S1</span> A surface saved by a published version opens in every later one with all it holds: words, comments, keeps, presses that wait and what Exo removed. The same holds for what a page keeps on the person's device until it is saved.</p>
+<p class="clause" data-anchor="safe-refused"><span class="clause-id">S2</span> When saved work cannot be opened, the page says so in plain words. Nothing is shown empty in its place, and what is saved is left as it is.</p>
+<p class="clause" data-anchor="safe-damage"><span class="clause-id">S3</span> Damage to one text makes only its own surface unavailable. Every other surface goes on.</p>
+<p class="clause" data-anchor="safe-backup"><span class="clause-id">S4</span> Surfaces can be backed up while people work on them. A backup brought back on an empty machine holds every word that was saved before it began.</p>
 </div>
 </section>
 
