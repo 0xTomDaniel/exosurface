@@ -461,6 +461,23 @@ void it("roam-page-turns#acceptance-press: presses made while the answer to one 
   }
 });
 
+void it("roam-page-turns#acceptance-press: at the top of the page a button stays under a resting mouse when the first letter typed in the line above it moves Exo's summary, and the press reaches Exo once", { skip }, async () => {
+  const { hers, kept, keptAll, close } = await pressing();
+  try {
+    await hers.clickLine("lunch");
+    const at = { ...await hers.browser.evaluate<{ x: number; y: number }>(`(({ left, top, height }) => ({ x: left + 30, y: top + height / 2 }))(document.querySelector('.b[data-id="go"] .viz').getBoundingClientRect())`), button: "left", clickCount: 1 };
+    await hers.type("Fish: ");
+    // Only then the marks are drawn anew: whoever presses sooner presses what was there before.
+    await hers.wait(`!document.querySelector('.b[data-id="lunch"]').classList.contains("add")`);
+    for (const type of ["mousePressed", "mouseReleased"]) await hers.browser.call("Input.dispatchMouseEvent", { type, ...at });
+    await keptAll(1);
+    await hers.wait(`!document.querySelector(".foot .status")`);
+    assert.deepEqual(kept(), [["go", ["lunch"]]]);
+  } finally {
+    await close();
+  }
+});
+
 void it("roam-page-turns#acceptance-press: a double click is one press and shows at once that it was taken; the button again later, or another right after it, is one more", { skip }, async () => {
   const { hers, kept, keptAll, close } = await pressing();
   const taken = (ref: string, is: boolean) => hers.wait(`(document.querySelector('.b[data-id="${ref}"] [aria-busy=true]') !== null) === ${String(is)}`);

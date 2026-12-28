@@ -248,58 +248,6 @@ for (const where of ["on", "beside"]) void it(`shared-page#acceptance-mention: a
   }
 });
 
-void it("rule: at the top of the page no line moves when the first letter a person types in one of two lines of Exo's takes the summary away, nor when it is back, and a press lands on the line under the finger", { skip }, async () => {
-  const { hers, close } = await open();
-  try {
-    await hers.clickLine("lunch");
-    const tops = async () => [await hers.top("lunch"), await hers.top("tea")];
-    const before = await tops();
-    await hers.type("x");
-    await hers.wait(`document.querySelector(".batch") === null`);
-    assert.deepEqual(await tops(), before, "the summary went");
-    for (const type of ["keyDown", "keyUp"]) await hers.browser.call("Input.dispatchKeyEvent", { type, key: "Backspace", code: "Backspace", windowsVirtualKeyCode: 8 });
-    await hers.wait(`document.querySelector(".batch") !== null`);
-    assert.deepEqual(await tops(), before, "the summary is back");
-    await hers.type("x");
-    await hers.wait(`document.querySelector(".batch") === null`);
-    const at = { ...await hers.browser.evaluate<{ x: number }>(`({ x: document.querySelector('.b[data-id="tea"] .txt').getBoundingClientRect().left + 20 })`), y: (before[1] ?? 0) + 14, button: "left", clickCount: 1 };
-    for (const type of ["mousePressed", "mouseReleased"]) await hers.browser.call("Input.dispatchMouseEvent", { type, ...at });
-    assert.equal(await hers.browser.evaluate(`document.activeElement.closest(".b")?.dataset.id`), "tea");
-    assert.deepEqual(await tops(), before, "under the press");
-  } finally {
-    await close();
-  }
-});
-
-void it("rule: the room that Exo's summary left above the lines goes when the person scrolls, which moves the lines by no more than that, and when they leave the lines", { skip }, async () => {
-  const { hers, close } = await open();
-  try {
-    const scrollTo = (top: number) => hers.browser.evaluate(`new Promise((done) => { let one = document.querySelector(".sheet"); while (one.scrollHeight <= one.clientHeight || getComputedStyle(one).overflowY === "visible") one = one.parentElement; one.scrollTop = ${String(top)}; requestAnimationFrame(() => requestAnimationFrame(() => done(one.scrollTop))); })`);
-    const summary = await hers.browser.evaluate<number>(`document.querySelector(".batch").getBoundingClientRect().height`);
-    await hers.clickLine("lunch");
-    const before = await hers.top("lunch");
-    const isAt = async (top: number, why: string) => { assert.ok(Math.abs(await hers.top("lunch") - top) < 1, `${why}: ${String(await hers.top("lunch"))}, not ${String(top)}`); };
-    await hers.type("x");
-    await hers.wait(`document.querySelector(".batch") === null`);
-    await isAt(before, "the summary went");
-    await scrollTo(60);
-    await isAt(before - 60, "scrolled by 60");
-    await scrollTo(0);
-    await isAt(before - summary, "no room is left");
-    for (const type of ["keyDown", "keyUp"]) await hers.browser.call("Input.dispatchKeyEvent", { type, key: "Backspace", code: "Backspace", windowsVirtualKeyCode: 8 });
-    await hers.wait(`document.querySelector(".batch") !== null`);
-    await isAt(before - summary, "the summary is back");
-    await scrollTo(0);
-    await hers.type("x");
-    await hers.wait(`document.querySelector(".batch") === null`);
-    await isAt(before, "the summary went again");
-    await hers.browser.evaluate("document.activeElement.blur()");
-    await hers.wait(`Math.abs(document.querySelector('.b[data-id="lunch"]').getBoundingClientRect().top - ${String(before - summary)}) < 1`);
-  } finally {
-    await close();
-  }
-});
-
 void it("rule: a line that starts with @Exo is itself the request, and stands there without a comment", { skip }, async () => {
   const surface = await open();
   const { exo, hers, turns, close } = surface;
