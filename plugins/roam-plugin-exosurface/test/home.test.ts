@@ -2,30 +2,60 @@
 // the surfaces: surface-in-app.test.ts.
 import assert from "node:assert/strict";
 import { after, before, it } from "node:test";
-import { BACKGROUND_CONTEXT as context, sessionOf } from "@earendil-works/pi-roam/v1";
+import { BACKGROUND_CONTEXT as context, type SessionId, sessionOf, type WorkspaceId } from "@earendil-works/pi-roam/v1";
 import { SessionWorkspace } from "@earendil-works/pi-roam/v1/sessions";
-import { owner, type PagePerson, person, type TestServer, thingsStore } from "@earendil-works/pi-roam/v1/testing";
+import { owner, type PagePerson, person, type TestServer, type TestThings, thingsStore } from "@earendil-works/pi-roam/v1/testing";
 import { ExoApp } from "../home/contract.ts";
+import { openHome } from "../home/open-home.ts";
 import { childrenOf, placeAndSession, RoamWindow, setStartApp, startRoam } from "./support/roam-window.ts";
 
 const HOME_ROW = { name: "Home", icon: "home", current: true };
 
 let server: TestServer;
+let things: TestThings;
 let tom: PagePerson;
 before(async () => {
   server = await startRoam();
+  things = await thingsStore(server.host, context);
   tom = await owner(server, context);
-  await setStartApp(server, tom);
 });
 after(() => server.close(context));
 
+/** A window of `who`, on a Pi that starts with Exo. */
+async function windowOf(who: PagePerson): Promise<RoamWindow> {
+  await setStartApp(server, tom);
+  return RoamWindow.signedIn(server, who);
+}
+
+/** The Home of someone who has no window, and its address. */
+async function homed(who: PagePerson): Promise<{ readonly place: WorkspaceId; readonly session: SessionId; readonly address: string }> {
+  const session = await server.host.root((asServer) => openHome(who.person, asServer), context);
+  assert.ok(session !== undefined);
+  const { parent: place } = (await things.workspace(session, context)) ?? {};
+  assert.ok(place !== undefined);
+  return { place, session, address: `/w/${things.pi}/${place}/${session}?app=${ExoApp}` };
+}
+
+// First, as no test takes the Start app away again. Its owner is not Tom, who first opens Exo in the next test.
+void it("tells only an owner that Exo is not the Start app, until it is", async () => {
+  const ada = await person(server, { name: "Ada" }, context);
+  await things.setOwner({ person: ada.person, owner: true }, context);
+  const [hers, bobs] = await Promise.all([RoamWindow.signedIn(server, ada), RoamWindow.signedIn(server, await person(server, { name: "Bob" }, context))]);
+  await Promise.all([hers.open(`/?app=${ExoApp}`), bobs.open(`/?app=${ExoApp}`)]);
+  await hers.browser.wait(`document.querySelector("[data-exo-start-app-note]")?.checkVisibility() === true`);
+  assert.match((await hers.surface()).startAppNote ?? "", /not the Start app/u);
+  assert.equal((await bobs.surface()).startAppNote, null);
+  await setStartApp(server, ada);
+  await hers.browser.wait(`document.querySelector("[data-exo-start-app-note]") === null`);
+  await Promise.all([hers.close(), bobs.close()]);
+});
+
 void it("roam-home#acceptance-first: opens on the same Home every time, once in the sidebar", async () => {
-  const things = await thingsStore(server.host, context);
   const decoy = await things.makeWorkspace(
     { workspace: things.pi, kind: SessionWorkspace.name, name: "Home", input: {}, by: { kind: "person", person: tom.person } },
     context,
   );
-  const [one, two] = await Promise.all([RoamWindow.signedIn(server, tom), RoamWindow.signedIn(server, tom)]);
+  const [one, two] = await Promise.all([windowOf(tom), windowOf(tom)]);
   await Promise.all([one.open(), two.open()]);
   const [first, second] = await Promise.all([one.surface(), two.surface()]);
   assert.ok(first.session !== null);
@@ -34,13 +64,13 @@ void it("roam-home#acceptance-first: opens on the same Home every time, once in 
   assert.deepEqual(first.sidebar, [HOME_ROW]);
   await Promise.all([one.close(), two.close()]);
 
-  const again = await RoamWindow.signedIn(server, tom);
+  const again = await windowOf(tom);
   await again.open();
   const reopened = await again.surface();
   assert.deepEqual(reopened, first, "closed and opened again: the same Home, address and sidebar");
   assert.deepEqual(reopened.roamScreens, []);
 
-  const mia = await RoamWindow.signedIn(server, await person(server, { name: "Mia" }, context));
+  const mia = await windowOf(await person(server, { name: "Mia" }, context));
   await mia.open();
   const hers = await mia.surface();
   assert.notEqual(hers.session, first.session, "another person has a Home of their own");
@@ -51,8 +81,7 @@ void it("roam-home#acceptance-first: opens on the same Home every time, once in 
 });
 
 void it("roam-home#acceptance-first: reports a Home it can't read, and makes no other", async () => {
-  const things = await thingsStore(server.host, context);
-  const window = await RoamWindow.signedIn(server, await person(server, { name: "Una" }, context));
+  const window = await windowOf(await person(server, { name: "Una" }, context));
   await window.open();
   const first = await window.surface();
   const { place, session } = placeAndSession(first);
@@ -75,64 +104,39 @@ void it("roam-home#acceptance-first: reports a Home it can't read, and makes no 
 });
 
 void it("takes only a session in a person's place for a surface", async () => {
-  const things = await thingsStore(server.host, context);
   const elsewhere = await things.makeWorkspace(
     { workspace: things.pi, kind: SessionWorkspace.name, name: "Home", input: {}, by: { kind: "person", person: tom.person } },
     context,
   );
-  const window = await RoamWindow.signedIn(server, tom);
+  const window = await windowOf(tom);
   await window.open(`/w/${things.pi}/${elsewhere}?app=${ExoApp}`);
   assert.equal((await window.cannotShow()).session, null);
   await window.close();
 });
 
-void it("tells only an owner that Exo is not the Start app, until it is", async () => {
-  const other = await startRoam();
-  try {
-    const ada = await owner(other, context);
-    const [hers, bobs] = await Promise.all([RoamWindow.signedIn(other, ada), RoamWindow.signedIn(other, await person(other, { name: "Bob" }, context))]);
-    await Promise.all([hers.open(`/?app=${ExoApp}`), bobs.open(`/?app=${ExoApp}`)]);
-    await hers.browser.wait(`document.querySelector("[data-exo-start-app-note]")?.checkVisibility() === true`);
-    assert.match((await hers.surface()).startAppNote ?? "", /not the Start app/u);
-    assert.equal((await bobs.surface()).startAppNote, null);
-    await setStartApp(other, ada);
-    await hers.browser.wait(`document.querySelector("[data-exo-start-app-note]") === null`);
-    await Promise.all([hers.close(), bobs.close()]);
-  } finally {
-    await other.close(context);
-  }
-});
-
 void it("Pi Roam lets an owner of the whole Pi list and open another person's Home", async () => {
-  const window = await RoamWindow.signedIn(server, await person(server, { name: "Eve" }, context));
-  await window.open();
-  const eves = await window.surface();
-  const { place, session } = placeAndSession(eves);
+  const { place, session, address } = await homed(await person(server, { name: "Eve" }, context));
   assert.deepEqual(await childrenOf(server, place, { reader: tom }), [session]);
-  const toms = await RoamWindow.signedIn(server, tom);
-  await toms.open(eves.address);
+  const toms = await windowOf(tom);
+  await toms.open(address);
   assert.equal((await toms.surface()).session, session);
-  await Promise.all([window.close(), toms.close()]);
+  await toms.close();
 });
 
 void it("Pi Roam opens one shared surface to a person and refuses them its maker's Home", async () => {
-  const things = await thingsStore(server.host, context);
   const maker = await person(server, { name: "Ida" }, context);
   const guest = await person(server, { name: "Kim" }, context);
-  const window = await RoamWindow.signedIn(server, maker);
-  await window.open();
-  const home = await window.surface();
-  const { place, session } = placeAndSession(home);
+  const { place, session, address } = await homed(maker);
   const by = { kind: "person", person: maker.person } as const;
   const shared = await things.makeWorkspace({ workspace: place, kind: SessionWorkspace.name, name: "Work", input: {}, by }, context);
   await things.setRole({ workspace: shared, party: { kind: "person", person: guest.person }, role: "editor", source: by, by }, context);
 
-  const guests = await RoamWindow.signedIn(server, guest);
+  const guests = await windowOf(guest);
   await guests.open(`/at/w/${shared}`);
   assert.equal((await guests.surface()).session, sessionOf(shared));
-  await guests.open(home.address);
+  await guests.open(address);
   assert.equal((await guests.notAvailable()).session, null);
   assert.deepEqual(await childrenOf(server, place, { reader: guest }), [shared], "of the maker's place, only the shared surface");
   assert.notEqual(session, shared);
-  await Promise.all([window.close(), guests.close()]);
+  await guests.close();
 });
