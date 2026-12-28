@@ -375,6 +375,30 @@ for (const by of ["finger", "mouse"] as const) void it(`the second press of a qu
   assert.deepEqual(ann.errors(), []);
 });
 
+void it("one who taps on is heard: after Put back a press at 200 ms is none on Resume, one at 600 ms is", { skip }, async (t) => {
+  const { ann, browser, press } = await open(t, PHONE);
+  await press("More");
+  await press("Pause Exo");
+  await press("More");
+  await press("Clear all but kept");
+  await browser.wait(named("Put the others back"));
+  await browser.evaluate(LATER);
+  const place = await browser.evaluate<{ x: number; y: number }>(`((one) => { const { right, top, height } = one.getBoundingClientRect(); return { x: right - 12, y: top + height / 2 }; })(${named("Put the others back")})`);
+  await browser.evaluate(`void (window.presses = [], window.addEventListener("click", ({ timeStamp }) => { presses.push(timeStamp); }, true))`);
+  const since = (ms: number) => browser.evaluate(`new Promise((done) => setTimeout(done, presses[0] + ${String(ms)} - performance.now()))`);
+  await pressAt(browser, "mouse", place);
+  await browser.wait(`${named("Resume Exo")}?.contains(document.elementFromPoint(${String(place.x)}, ${String(place.y)}))`);
+  await since(200);
+  await pressAt(browser, "mouse", place);
+  await since(590);
+  assert.equal(await browser.evaluate(`${named("Resume Exo")} !== undefined`), true, "still paused");
+  await pressAt(browser, "mouse", place);
+  await browser.wait(`${named("Resume Exo")} === undefined`);
+  const [first = 0, second = 0, third = 0] = await browser.evaluate<readonly number[]>("presses");
+  assert.ok(second - first < 500 && third - second < 500, `pressed at ${String(second - first)} and ${String(third - first)} ms`);
+  assert.deepEqual(ann.errors(), []);
+});
+
 void it("on a phone New replies, once all are read, gives its place to Find Exo or Resume; two quick presses lead to the replies alone, a press later is one on Find Exo", { skip }, async (t) => {
   const { ann, browser, press, replies } = await open(t, PHONE);
   await browser.wait(named("Outline"));

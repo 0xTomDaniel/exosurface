@@ -120,7 +120,7 @@ function useSafePresses(bar: HTMLElement | null): void {
   useEffect(() => {
     if (bar === null) return;
     const buttonAt = ({ target }: Event) => (target instanceof Element ? target.closest("button") : null);
-    /** The press before, also one beside the bar. */
+    /** `last`: the press before that was taken, also one beside the bar. One that was not does not count: who taps on and on is heard. */
     let began: Element | null = null, last: { readonly button: Element | null; readonly x: number; readonly y: number; readonly at: number } | null = null;
     const life = new AbortController(), options = { capture: true, signal: life.signal };
     const cameToLast = (button: Element | null) => {
@@ -135,8 +135,10 @@ function useSafePresses(bar: HTMLElement | null): void {
       const button = buttonAt(event), { clientX: x, clientY: y, timeStamp: at } = event;
       // By the time: a browser may count each of them as the first.
       const isAgain = last !== null && at - last.at < QUICK_MS && cameToLast(button);
-      last = isAgain && last ? { ...last, at } : { button, x, y, at };
-      if (!event.composedPath().includes(bar) || (button === began && !isAgain)) return;
+      if (!event.composedPath().includes(bar) || (button === began && !isAgain)) {
+        last = { button, x, y, at };
+        return;
+      }
       event.preventDefault();
       event.stopPropagation();
     }, options);
