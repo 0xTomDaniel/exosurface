@@ -6,6 +6,7 @@ import { holdBack, letGo } from "../demo/surface-page.ts";
 import { drawing, insert, plain, rowOf } from "./every-kind.ts";
 import { oneServer, skip } from "./one-server.ts";
 import { undoingOn } from "./undoing-hands.ts";
+import { done, named, versionsPage } from "./versions-page.ts";
 
 const openSurface = await oneServer();
 const OFFERED = `[...document.querySelectorAll('.refused[role="group"] .said')].map((one) => one.textContent)`;
@@ -44,6 +45,32 @@ for (const who of ["Exo", "another person"] as const)
       await surface.close();
     }
   });
+
+void it("words typed in a line while another person brings back a version without it: what was saved is in the version just before, the rest is offered, each letter once", { skip }, async () => {
+  const surface = await openSurface([insert("top", plain, { "": "Top" })]);
+  try {
+    const bob = await surface.another("Bob");
+    const his = await versionsPage(surface.page.server, { ...surface.page.as, person: bob.person }, surface.session, "his calls");
+    const old = named(await his.finish("without it"));
+    done(await his.act(insert("castle", plain, { "": LINE })));
+    await surface.putCaret("castle");
+    await surface.typeEach(" sharp");
+    await surface.saved((blocks) => { assert.equal(blocks.get("castle")?.words[""], `${LINE} sharp`); });
+    await holdBack(surface.browser);
+    await surface.typeEach(TYPED);
+    done(await his.bringBack("back", old));
+    await letGo(surface.browser);
+    await surface.browser.wait(`${OFFERED}.join("").length >= ${String(TYPED.length)}`);
+    for (const { browser } of [surface, bob]) await browser.wait(`!document.querySelector('.b[data-id="castle"]')`);
+    // In one piece or more, as they were sent.
+    assert.equal(await surface.browser.evaluate(`${OFFERED}.join("")`), TYPED);
+    const [, justBefore] = (await his.list()).versions;
+    assert.deepEqual((await his.readVersion(justBefore?.id ?? "")).blocks.map(({ words }) => words[""]), ["Top", `${LINE} sharp`]);
+    assert.deepEqual(surface.errors(), []);
+  } finally {
+    await surface.close();
+  }
+});
 
 void it("a sentence typed right behind a word and taken back by Ctrl+Z, while another replaces the word, is not offered; done again it stands behind his", { skip }, async () => {
   const surface = await openSurface([insert("castle", plain, { "": LINE })]);
