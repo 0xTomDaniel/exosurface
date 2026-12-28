@@ -78,7 +78,7 @@ export class ExoMarks {
   /** Marks what one response did, wherever that is, and brings the first of it into view: until `hide`, or Exo's next round. */
   show(response: Response): void {
     this.#showOnly(response);
-    this.#redraw?.();
+    this.#redraw?.([]);
     const { lit, gone } = this.#marks;
     this.#redraw?.([...lit, ...gone.flatMap(({ at }) => ("after" in at ? [at.after] : "before" in at ? [at.before] : []))]);
     const its = [...[...lit].map((ref) => this.#frames.get(ref)?.frame), ...gone.map(({ ref }) => this.#rows.get(ref))].filter((one) => one !== undefined);
@@ -161,7 +161,7 @@ export class ExoMarks {
     const hasSummary = summary !== null && on.size + gone.length > 1 && !isAll;
     const rows = [
       ...(summary === null ? [] : [...(hasSummary ? [this.#summary(summary.words)] : []), ...responses.map((one) => this.#answered(one))].map((row) => ({ element: row, ...summary.at }))),
-      ...gone.map(({ ref, words: said, at }) => ({ element: this.#gone(ref, said), ...at })),
+      ...gone.map(({ ref, words: said, why, at }) => ({ element: this.#gone(ref, said, why), ...at })),
     ];
     const drawn = new Set<Ref>([...(hasSummary ? [""] : []), ...responses.map(rowOf), ...gone.map(({ ref }) => ref)]);
     for (const ref of this.#rows.keys()) if (!drawn.has(ref)) this.#rows.delete(ref);
@@ -273,6 +273,7 @@ export class ExoMarks {
     const back = still?.what === "changed" ? "Change back" : "Move back";
     this.#fill(did, JSON.stringify([mark, still, name, this.#round?.rounds]), () => [
       element("b", didOf(mark)),
+      ...(mark.why === undefined ? [] : [element("span", mark.why)]),
       ...(mark.was === null ? [] : [element("span", `Was: ${mark.was}`)]),
       ...(this.#mayEdit && still !== undefined ? [this.#button(back, () => this.#undo(still.covers), `${back}: ${name}`)] : []),
     ]);
@@ -282,10 +283,10 @@ export class ExoMarks {
     this.#rows.set(ref, row);
     return row;
   }
-  #gone(ref: Ref, words: string): HTMLElement {
-    return this.#fill(this.#row(ref, "went"), words, () => {
+  #gone(ref: Ref, words: string, why?: string): HTMLElement {
+    return this.#fill(this.#row(ref, "went"), JSON.stringify([words, why]), () => {
       const said = element("span");
-      said.append(element("b", "Exo removed"), " ", element("s", words));
+      said.append(element("b", "Exo removed"), " ", element("s", words), ...(why === undefined ? [] : [` · ${why}`]));
       return [said, ...(this.#mayEdit ? [this.#button("Put back", () => ({ do: "putBack", ref }), `Put back: ${words}`)] : [])];
     });
   }

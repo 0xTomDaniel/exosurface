@@ -9,7 +9,8 @@
     "1": "2f42ecabfc4b567a"
   },
   "place-store: places": {
-    "1": "c6075f99a703a516"
+    "1": "c6075f99a703a516",
+    "2": "9ab50cc983c02dfa"
   },
   "surface-store: blocks": {
     "1": "004dbabc544d36f1"
@@ -22,6 +23,9 @@
   },
   "surface-store: earlier-words": {
     "1": "7db61dfb248d06ec"
+  },
+  "surface-store: exo-cursors": {
+    "1": "a3b99ba3cd5d914a"
   },
   "surface-store: heads": {
     "1": "c4d12f0caa39b96d"
@@ -92,7 +96,8 @@
   },
   "switches: switches": {
     "1": "f4250e9ac2dc7103",
-    "2": "894fd9e333c112fe"
+    "2": "894fd9e333c112fe",
+    "3": "6921441b115ff43c"
   },
   "words-store: words-keys": {
     "1": "45c69af2e5b5b049"

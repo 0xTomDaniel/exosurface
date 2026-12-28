@@ -46,6 +46,11 @@ export class CommentPlaces {
     this.#tell();
   }
 
+  /** A line shows other words now: its marks are named by them. */
+  reworded(): void {
+    this.#tell();
+  }
+
   /** Tells the readers of the blocks, once they are drawn. */
   #tell(): void {
     if (this.#telling) return;
@@ -65,7 +70,7 @@ export class CommentPlaces {
     if (this.#open === null || !this.#parents.has(this.#open)) return [];
     let row = this.#open;
     for (let up = this.#parents.get(row); up != null && this.#parents.has(up); up = this.#parents.get(up)) row = up;
-    return [{ element: this.host, after: row }];
+    return [{ element: this.host, under: this.#open, after: row }];
   }
 
   /** Whoever draws says how it draws the same blocks again, with what is beside them now. */

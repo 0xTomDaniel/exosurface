@@ -1,0 +1,11 @@
+#!/usr/bin/env bash
+# roam-home#acceptance-home-stays: who tries to delete and archive a person's Home, in a real headless
+# Chromium on Pi Roam's offline test server. The demo itself is demo/home-stays.ts (in the TypeScript gate).
+# Exit 0 only when every check of it held.
+set -euo pipefail
+demo=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
+PATH="$(cd "$demo/../../.." && just pinned-path)" # the Node mise.toml pins (justfile)
+cd "$demo/.."
+node ../roam-page-code/build.ts # before the sandbox, where the checkout is read-only
+# Every wait of the demo has its own limit; were it to hang all the same, this ends it and all it started.
+exec timeout -k 40 240 "$demo/in-own-root" node --disable-warning=ExperimentalWarning --import ./demo/chromium.ts --import @earendil-works/pi-roam/v1/testing/register demo/home-stays.ts "$@"

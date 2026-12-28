@@ -12,7 +12,7 @@ import { createPortal, flushSync } from "react-dom";
 import { createRoot } from "react-dom/client";
 import { exoCatalog, type ViewProps } from "../../roam-page-code/built/view.js";
 import type { Ref } from "./blocks.ts";
-import { AmountRow, BarRows, fillRow, formOf, inCells, rowed, type RowForm, rowIn, type RowNow, type RowParts, RowsOf, Steps, TableRows, tagOf } from "./rows.tsx";
+import { AmountRow, BarRows, fillRow, formOf, inCells, rowed, type RowForm, rowIn, type RowNow, type RowParts, RowsOf, Steps, TableRows, tagOf, underRow } from "./rows.tsx";
 import { Bars, type ChartProps, Diagram, rounded, SketchedLine, type TableProps, TableView } from "./drawings.tsx";
 import { changesOf, extended, idOf, messagesOf, pageOf, pathOf, refOf, type SurfaceBlock, type SurfacePage, type Words } from "./surface-page.ts";
 
@@ -48,7 +48,7 @@ interface Parts {
 type Frame = HTMLElement & { p?: Parts; row?: RowParts; line?: Line; drawnAs?: string; locked?: boolean };
 
 /** An element of the page's own among the blocks: beside a block, or in a column (null: the page) that holds none. */
-export type Beside = { readonly element: HTMLElement } & ({ readonly before: Ref } | { readonly after: Ref } | { readonly in: Ref | null });
+export type Beside = { readonly element: HTMLElement } & ({ readonly before: Ref } | { /** Right under this step or row, where that is drawn. */ readonly under?: Ref; readonly after: Ref } | { readonly in: Ref | null });
 
 export interface DrawingOptions {
   /** Holds the blocks, and nothing else but what `show` is given beside them. */
@@ -518,8 +518,13 @@ function write(line: HTMLElement, words: string): void {
   const was = line.textContent;
   if (was === words) return;
   const held = line.firstChild;
-  if (document.activeElement !== line || !(held instanceof Text) || held.nextSibling) {
+  if (!(held instanceof Text) || held.nextSibling) {
     line.textContent = words;
+    return;
+  }
+  if (document.activeElement !== line) {
+    // The text stays the same one: a press may just have looked up its place in it.
+    held.nodeValue = words;
     return;
   }
   const selection = getSelection();
@@ -749,11 +754,24 @@ export function openDrawing({ box, words, framed, picked, moved = () => undefine
   };
   render();
 
+  /** What stands among the rows of a drawing, under one of them. */
+  let shell: HTMLElement | undefined;
   /** Puts every frame where A2UI's surface says, and takes away those of blocks it no longer has. */
   function arrange(): void {
-    const plan: [HTMLElement, HTMLElement[]][] = [];
+    const plan: (readonly [HTMLElement, readonly HTMLElement[]])[] = [];
+    const was = shell;
+    shell = undefined;
+    const outside: Beside[] = [];
+    for (const one of beside) {
+      const row = "under" in one ? frames.get(one.under) : undefined;
+      const put = row?.row && box.contains(row) ? underRow(row, one.element, was) : undefined;
+      if (put) {
+        plan.push(...put.plan);
+        shell = put.shell;
+      } else outside.push(one);
+    }
     const stand = new Set<Ref>();
-    const at = (where: "before" | "after" | "in", ref: Ref | null) => beside.filter((one) => where in one && Object.values(one).includes(ref)).map(({ element: own }) => own);
+    const at = (where: "before" | "after" | "in", ref: Ref | null) => outside.filter((one) => Object.entries(one).some(([key, value]) => key === where && value === ref)).map(({ element: own }) => own);
     const walk = (into: HTMLElement, id: string, ref: Ref | null) => {
       const ids = childrenOf(surface, id);
       const held = ids.flatMap((one) => (one.startsWith("list_") ? childrenOf(surface, one) : [one])).flatMap((one) => refOf(one) ?? []);
@@ -769,6 +787,7 @@ export function openDrawing({ box, words, framed, picked, moved = () => undefine
     walk(box, "root", null);
     for (const [ref, frame] of frames) if (!stand.has(ref) && !inner.has(frame)) frames.delete(ref);
     place(plan);
+    if (was !== shell && outside.every(({ element: own }) => own !== was)) was?.remove();
   }
 
   function draw(messages: readonly unknown[]): void {

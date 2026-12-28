@@ -3,8 +3,8 @@ import { appendFile } from "node:fs/promises";
 import { join } from "node:path";
 import { setTimeout as pause } from "node:timers/promises";
 import { BACKGROUND_CONTEXT as context, isChordError } from "@earendil-works/pi-roam/v1";
-import { testServer } from "@earendil-works/pi-roam/v1/testing";
 import { insert, plain } from "./every-kind.ts";
+import { wholeServer } from "./lean-server.ts";
 import { PACKAGE, pluginsWith } from "./start-server.ts";
 import { clientOf, newSurface, personAt } from "./support.ts";
 
@@ -13,7 +13,7 @@ type Typist = Awaited<ReturnType<Awaited<ReturnType<Awaited<ReturnType<typeof cl
 /** Ann types small letters and Bob capitals, before, during and after each of `updates` updates, on the pages they opened first. */
 export async function typedThroughUpdates(updates: number) {
   const folder = await pluginsWith({});
-  const server = await testServer({ plugins: [folder] }, context);
+  const server = await wholeServer({ plugins: [folder] });
   try {
     const [ann, bob] = [await personAt(server, "Ann"), await personAt(server, "Bob")];
     const surface = await newSurface(server, ann);

@@ -22,10 +22,15 @@ function lineOf({ exo, sending, waiting, t }: Shown): string {
   if (exo.paused) return t("exoPaused");
   if (isLooking({ exo, sending })) return t("exoLooks");
   if (waiting) return t("exoWaits");
-  const last = exo.causes.filter(({ kind, ended }) => kind === "edit" && ended !== undefined).sort((a, b) => ((a.ended ?? "") < (b.ended ?? "") ? 1 : -1))[0];
-  if (last === undefined) return t("exoIdle");
-  if (typeof last.state === "object") return last.state.say;
-  return last.state === "nothingToAdd" ? t("exoNothing") : last.state === "done" ? t("exoChanged") : t("exoIdle");
+  // What ended in one round ended at one moment.
+  const newest = exo.causes.reduce((latest, { ended = "" }) => (ended > latest ? ended : latest), "");
+  const last = exo.causes.filter(({ ended }) => ended !== undefined && ended === newest);
+  if (last.some(({ state }) => state === "done")) return t("exoChanged");
+  // Why another act failed is told where the person made it.
+  const failed = last.flatMap(({ kind, state }) => (kind === "edit" && typeof state === "object" ? [state.say] : []))[0];
+  if (failed !== undefined) return failed;
+  // "Nothing to add" is of a look alone: beside an answer it would deny that one.
+  return last.length > 0 && last.every(({ kind, state }) => kind === "edit" && state === "nothingToAdd") ? t("exoNothing") : t("exoIdle");
 }
 
 /** `onPause` is absent for a person who may not edit. `children` are other buttons of the bar. */

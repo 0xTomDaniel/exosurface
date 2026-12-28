@@ -19,6 +19,9 @@ export interface RoundBlock {
   /** As the round left it; null: the round removed it, with all that was in it. */
   readonly after: State | null;
   readonly moved: boolean;
+  /** Exo's reason for what it says now or for its removal, and for its move, when it gave one. */
+  readonly why?: string | undefined;
+  readonly whyMoved?: string | undefined;
   /** Of a removed one: where it would stand now. `before` null is the last place in `parent`. */
   readonly place: { readonly parent: Ref | null; readonly before: Ref | null } | null;
 }
@@ -30,6 +33,8 @@ export interface Mark {
   readonly moved: boolean;
   /** What it said before, in one line; null: that is not what changed. */
   readonly was: string | null;
+  /** Why, in Exo's words. */
+  readonly why?: string | undefined;
   /** The blocks whose changes are taken back with this mark: a heading's section moves with it, a table shows for its rows. None: someone set it since, and it goes only by its own button. */
   readonly covers: readonly Ref[];
 }
@@ -41,7 +46,7 @@ export interface Marks {
   /** The blocks with the edge of a mark, also those that a heading's mark speaks for. */
   readonly lit: ReadonlySet<Ref>;
   /** The blocks Exo removed, in the round's order. */
-  readonly gone: readonly { readonly ref: Ref; readonly words: string; readonly at: Place }[];
+  readonly gone: readonly { readonly ref: Ref; readonly words: string; readonly why?: string | undefined; readonly at: Place }[];
   /** null: the round did one thing, which says so itself. Drawn before a faint line at the same place. */
   readonly summary: { readonly words: string; readonly at: Place } | null;
 }
@@ -91,6 +96,8 @@ const levelOf = ({ type, value }: State): number => (type === "text" && value["a
 const PARTS: readonly string[] = ["item", "option", "tab"];
 const isLayout = ({ type, value }: State) => type === "group" && (value["as"] === "columns" || value["as"] === "stack");
 
+const because = (why: string | undefined) => (why === undefined ? {} : { why });
+
 /** The marks of `round` on `blocks`, which are all that stand on the surface now, in reading order. `sums`: they have a summary also where the round did one thing. */
 export function marksOf(round: readonly RoundBlock[], blocks: readonly Standing[], sums = false): Marks {
   const now = new Map(blocks.map((block, at) => [block.ref, { ...block, at }]));
@@ -98,14 +105,14 @@ export function marksOf(round: readonly RoundBlock[], blocks: readonly Standing[
 
   /** What still stands of the round: a block whose contents someone changed since is theirs, but it was moved all the same. */
   const standing = new Map<Ref, Omit<Mark, "covers"> & { readonly before: State | null }>();
-  for (const { ref, before, after, moved } of round) {
+  for (const { ref, before, after, moved, why, whyMoved } of round) {
     const block = now.get(ref);
     if (block === undefined || after === null || isLayout(block)) continue;
     const isExos = sameContents(after, block);
     if (before === null) {
       if (isExos) standing.set(ref, { what: "added", moved: false, was: null, before });
-    } else if (isExos && !sameContents(before, after)) standing.set(ref, { what: "changed", moved, was: lineOf(before) || EMPTY, before });
-    else if (moved) standing.set(ref, { what: "moved", moved, was: null, before });
+    } else if (isExos && !sameContents(before, after)) standing.set(ref, { what: "changed", moved, was: lineOf(before) || EMPTY, ...because(why), before });
+    else if (moved) standing.set(ref, { what: "moved", moved, was: null, ...because(whyMoved), before });
   }
 
   const made = new Set(round.filter(({ before }) => before === null).map(({ ref }) => ref));
@@ -127,7 +134,8 @@ export function marksOf(round: readonly RoundBlock[], blocks: readonly Standing[
         continue;
       }
       const was = [its?.was, mark.what === "changed" ? mark.was : null].filter((one) => one != null).join(" · ");
-      on.set(holder, { what: "changed", moved: its?.moved ?? false, was: was === "" ? null : was, covers: [...(its?.covers ?? []), ref] });
+      const why = [...new Set([its?.why, mark.why].filter((one) => one !== undefined))].join(" · ");
+      on.set(holder, { what: "changed", moved: its?.moved ?? false, was: was === "" ? null : was, ...because(why || undefined), covers: [...(its?.covers ?? []), ref] });
       lit.add(holder);
       continue;
     }
@@ -138,8 +146,8 @@ export function marksOf(round: readonly RoundBlock[], blocks: readonly Standing[
         if (levelOf(one) <= levelOf(block)) break;
         if (standing.get(one.ref)?.what === "moved") section.push(one.ref);
       }
-    const { what, moved, was } = mark;
-    on.set(ref, { what, moved, was, covers: [ref, ...section] });
+    const { what, moved, was, why } = mark;
+    on.set(ref, { what, moved, was, ...because(why), covers: [ref, ...section] });
     for (const one of [ref, ...section]) {
       lit.add(one);
       spokenFor.add(one);
@@ -152,8 +160,8 @@ export function marksOf(round: readonly RoundBlock[], blocks: readonly Standing[
     const last = blocks.findLast((block) => block.parent === inside);
     return last ? { after: last.ref } : { in: inside };
   };
-  const gone = round.flatMap(({ ref, before, after, place }) =>
-    after !== null || before === null || place === null || now.has(ref) || isBlank(before) || isLayout(before) ? [] : [{ ref, words: lineOf(before) || EMPTY, at: placeOf(place) }]);
+  const gone = round.flatMap(({ ref, before, after, place, why }) =>
+    after !== null || before === null || place === null || now.has(ref) || isBlank(before) || isLayout(before) ? [] : [{ ref, words: lineOf(before) || EMPTY, ...because(why), at: placeOf(place) }]);
 
   return { on, lit, gone, summary: on.size + gone.length > (sums ? 0 : 1) ? summaryOf() : null };
 

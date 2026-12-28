@@ -12,11 +12,12 @@ import { AskExo, type SentAsk } from "./editor/asking-live.tsx";
 import type { Ref } from "./editor/blocks.ts";
 import { CommentPlaces } from "./editor/comment-places.ts";
 import { SurfaceRemoved, useExoMarks, useRound } from "./editor/exo-marks-live.tsx";
+import { useExoCursor } from "./editor/exo-cursor-live.tsx";
 import { ExoBar, ExoCircle, isLooking } from "./editor/exo-status.tsx";
 import { KeptLetters, useKeptText, useLetters } from "./editor/kept-text.tsx";
 import { useCursorBack } from "./editor/cursor-back.ts";
 import { useClearing } from "./editor/keeping-bar.tsx";
-import { type LivePage, openLivePage, type SentEdit, type Wanted } from "./editor/live-page.ts";
+import { type LivePage, openLivePage, scrollerOf, type SentEdit, type Wanted } from "./editor/live-page.ts";
 import { type PickCall, pickIn, sendPick } from "./editor/picking.ts";
 import { type Looking, openLooking } from "./editor/looking.ts";
 import type { NotRead } from "./editor/values.ts";
@@ -118,8 +119,11 @@ function Opened({ session, place, title }: { readonly session: SessionId; readon
     if (hold.kind === "unavailable") return <NotAvailable />;
     if (hold.kind === "failed") return <ErrorLine text={hold.error} />;
   }
-  return document.kind === "ready" && acts.kind === "ready" && report.kind === "ready"
-    ? <Page session={session} place={place} title={title} document={document.held} acts={acts.held} exo={report.held.data.exo} />
+  // Read here too: Pi Roam warns of a page that is left before the others are there, and never read what it holds.
+  const live = document.kind === "ready" ? document.held.data.live : undefined;
+  const exo = report.kind === "ready" ? report.held.data.exo : undefined;
+  return live !== undefined && document.kind === "ready" && acts.kind === "ready" && exo !== undefined
+    ? <Page session={session} place={place} title={title} document={document.held} acts={acts.held} exo={exo} />
     : null;
 }
 
@@ -199,9 +203,12 @@ function Page({ session, place, title, document, acts, exo }: { readonly session
   const looking = useRef<Looking>(null);
   const [waits, setWaits] = useState(false);
   const [box, setBox] = useState<HTMLDivElement | null>(null);
+  const presence = useExoCursor(box, exo, scrollerOf);
+  const { held: exoCursor } = presence;
   const [page, setPage] = useState<LivePage>();
   const name = useRef<HTMLElement>(null);
   const [foot, setFoot] = useState<HTMLElement | null>(null);
+  const [news, setNews] = useState<HTMLElement | null>(null);
   useClearLine(foot);
   useCursorBack(page, session);
   const [wanted, setWanted] = useState<readonly Wanted[]>([]);
@@ -296,6 +303,7 @@ function Page({ session, place, title, document, acts, exo }: { readonly session
       opened = openLivePage({ box, pressed: (ref) => press.current(ref), wanted: setWanted, changed: (change) => { looking.current?.changed(change); }, ask: (since) => ask.current(since), me: () => person.current, act: (id, edits, seen) => act.current(id, edits, seen), newRef: uuidv7, comments, marks,
         above: (at) => putInTitle(name.current, at),
         behind: setBehind,
+        inked: (ref) => { exoCursor.current?.ink(ref); },
         letGo: async (one) => { await letGo.current(one); },
         notRead: (what) => { notRead.current(what); },
         typedEarly: (ref, until, steps) => { letters.current?.typedEarly(ref, until, steps); },
@@ -316,7 +324,7 @@ function Page({ session, place, title, document, acts, exo }: { readonly session
       looking.current = null;
       opened?.close();
     };
-  }, [box, press, look, ask, act, letGo, notRead, comments, marks]);
+  }, [box, press, look, ask, act, letGo, notRead, comments, marks, exoCursor]);
   useEffect(() => {
     queueMicrotask(() => { page?.renewed(); });
   }, [page, place.page]);
@@ -362,13 +370,16 @@ function Page({ session, place, title, document, acts, exo }: { readonly session
   return (
     <div className="exo-editor">
       <ExoBar {...status} waiting={waits} t={t} onPause={mayType ? pause : undefined}>
+        <span ref={setNews} className="news" />
+        {presence.find}
         {page && <SurfaceOutline folds={page.folds} session={session} onReplies={openThread} />}
         <SurfaceRemoved marks={marks} session={session} newest={live.other} mayEdit={mayType} removed={document.plain.removed} responses={document.plain.responses} />
         {clearing.button}
       </ExoBar>
       <SurfaceTitle {...title} field={name} said={setSaid} toLines={(at) => page?.toFirst(at) ?? false} />
       <div ref={setBox} className="sheet" />
-      <SurfaceComments opener={opener} session={session} place={place} places={comments} causes={exo.causes} post={acts.plain.comment} did={{ marks, responses: document.plain.responses, newest: live.other, mayEdit: mayType }} takeAlong={() => looking.current?.takeAlong() ?? []} notTold={notTold}
+      {presence.cursor}
+      <SurfaceComments opener={opener} news={news} session={session} place={place} places={comments} causes={exo.causes} post={acts.plain.comment} did={{ marks, responses: document.plain.responses, newest: live.other, mayEdit: mayType }} takeAlong={() => looking.current?.takeAlong() ?? []} notTold={notTold}
         saved={async () => {
           await delivery?.allSettled();
           await letters.current?.allSaved();

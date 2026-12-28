@@ -99,7 +99,8 @@ export function dropAt({ blocks, ref }: Dragged, { rectOf, page, wide }: Drawn, 
   const { left, width } = next ?? last ?? around;
   const before = lines[at]?.ref ?? null;
   return {
-    mark: { left, top: next ? (last ? (last.bottom + next.top) / 2 : next.top) - 1 : last ? last.bottom : around.top, width, height: 3 },
+    // Between the two, and by the next one where comments are open between them.
+    mark: { left, top: next ? (last ? Math.max((last.bottom + next.top) / 2, next.top - 4) : next.top) - 1 : last ? last.bottom : around.top, width, height: 3 },
     edits: () => (stands(blocks, taken, parent, before) ? [] : [move(parent, before)]),
   };
 }

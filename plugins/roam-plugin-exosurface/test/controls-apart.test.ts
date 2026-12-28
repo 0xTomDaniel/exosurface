@@ -57,14 +57,14 @@ interface Node {
   readonly value?: { readonly value: string };
 }
 
-void it("a screen reader has the marks' buttons beside a line, by name, and in the line's field its own words only", { skip }, async () => {
+void it("a screen reader has the marks' buttons beside a line, by name, and in the title's and each line's field its own words only", { skip }, async () => {
   assert.ok(page);
   const { nodes } = (await page.hers.browser.call("Accessibility.getFullAXTree")) as { readonly nodes: readonly Node[] };
   const byId = new Map(nodes.map((node) => [node.nodeId, node]));
   const isField = ({ role }: Node) => role?.value === "textbox";
   const fieldOf = (node: Node): Node | undefined => { for (let at: Node | undefined = node; at; at = byId.get(at.parentId ?? "")) if (isField(at)) return at; return undefined; };
   assert.deepEqual(nodes.filter(isField).map(({ name, value }) => [name?.value, value?.value ?? ""]), [
-    ["Text", "Museum at ten"], ["Time for Lunch", "14:00"], ["Time and plan", "Lunch"], ["Text", "Tram 28"], ["Text", "Castle"], ["Text", "Rest"],
+    ["Name of this surface", "Estimate"], ["Text", "Museum at ten"], ["Time for Lunch", "14:00"], ["Time and plan", "Lunch"], ["Text", "Tram 28"], ["Text", "Castle"], ["Text", "Rest"],
   ]);
   const shown = nodes.filter(({ ignored }) => !ignored);
   const buttons = shown.filter(({ role }) => role?.value === "button");
@@ -72,7 +72,7 @@ void it("a screen reader has the marks' buttons beside a line, by name, and in t
     assert.equal(buttons.filter((one) => one.name?.value === name).length, 1, `${name} among ${buttons.map((one) => one.name?.value).join(" | ")}`);
   const inField = shown.filter((one) => one.role?.value === "StaticText" && fieldOf(one) !== undefined).map((one) => [fieldOf(one)?.value?.value, one.name?.value]);
   assert.deepEqual(inField, inField.map(([, words]) => [words, words]), "a field has no other words in it");
-  assert.equal(inField.length, 6);
+  assert.equal(inField.length, 7);
   assert.deepEqual(buttons.filter(fieldOf), [], "no button is in a field");
 });
 

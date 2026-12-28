@@ -7,7 +7,7 @@ export interface PageWords {
   readonly title: readonly string[];
   /** What the bar above the blocks and the foot under them tell, but for the names of their buttons. */
   readonly told: readonly string[];
-  /** The names of the surface's buttons, and what the marks and the comments beside its blocks say. */
+  /** The names of the surface's buttons, and what the marks, the comments and Exo's cursor beside its blocks say. */
   readonly controls: readonly string[];
   /** On the surface, and none of these: nothing of the surface's own is. */
   readonly other: readonly string[];
@@ -25,7 +25,7 @@ export const PAGE_WORDS = `() => {
     one.matches(".exo-editor") ? "other"
       : within === "outside" ? within
       : one.matches(".viz, .b") ? "content"
-      : one.matches(".exo-did, .sug, .marks, .folds, .batch, .went, .thread") ? "controls"
+      : one.matches(".exo-did, .sug, .exo-cursor, .marks, .folds, .batch, .went, .thread") ? "controls"
       : one.matches("button") && one.closest(".viz") === null && one.getRootNode() === document ? "controls"
       : one.matches(".exo-bar, .foot") ? "told"
       : one.matches(".surface-name") ? "title"

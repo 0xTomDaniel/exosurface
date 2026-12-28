@@ -9,7 +9,8 @@ import { fileURLToPath } from "node:url";
 import { build } from "esbuild";
 import { BACKGROUND_CONTEXT as context, SIGN_IN_STORAGE } from "@earendil-works/pi-roam/v1";
 import { SignIns } from "@earendil-works/pi-roam/v1/server/sign-in";
-import { Browser, DESKTOP, targetPath, testServer, thingsStore } from "@earendil-works/pi-roam/v1/testing";
+import { Browser, DESKTOP, targetPath, thingsStore } from "@earendil-works/pi-roam/v1/testing";
+import { wholeServer } from "../test/lean-server.ts";
 import { clientOf, newSurface, personAt } from "../test/support.ts";
 import type { Kept, LettersState } from "../editor/letters.ts";
 import { LettersView, type Told } from "./letters-page/plugin.ts";
@@ -48,7 +49,7 @@ const renamed = (bytes: Buffer, from: number, to: number) =>
 /** Passes bytes between a browser and the server on `port`, and loses them when told to. */
 async function connection(port: number) {
   const open = new Set<{ loses?: Loses; still?: number; readonly live: () => boolean; readonly end: () => void }>();
-  /** Told of each answer that is lost. */
+  /** Told of each piece of what Pi Roam sends that is lost. */
   let lostOne: (() => void) | undefined;
   const ours = () => (between.address() as AddressInfo).port;
   const between = createServer((page: Socket) => {
@@ -86,11 +87,11 @@ async function connection(port: number) {
   await new Promise<void>((done) => between.listen(0, "127.0.0.1", done));
   return {
     origin: `http://127.0.0.1:${String(ours())}`,
-    /** `still`: so many answers come through before. */
+    /** `still`: so many pieces of what Pi Roam sends, as the connection cuts it, come through before. */
     lose: (loses: Loses, still = 0) => {
       for (const one of open) if (one.live()) [one.loses, one.still] = [loses, still];
     },
-    /** An answer is lost from now on. */
+    /** Resolves when the next piece of what Pi Roam sends is lost. */
     lostAnswer: () => new Promise<void>((done) => { lostOne = done; }),
     /** The open connections break; a page makes a new one by itself. */
     breakOff: () => {
@@ -114,10 +115,11 @@ window.leave = () => {
   for (const one of Object.values(tabs)) one.close();
 };
 window.line = (tab, ref) => tabs[tab].document.querySelector('[data-line="' + ref + '"]');
-window.typeIn = async (tab, ref, words, { gap = 8, at, then } = {}) => {
+window.typeIn = async (tab, ref, words, { gap = 8, at, behind, then } = {}) => {
   const one = line(tab, ref), { document } = tabs[tab];
   one.focus();
-  const caret = at ?? one.value.length;
+  if (behind !== undefined && !one.value.includes(behind)) throw new Error("not in the line: " + behind);
+  const caret = behind === undefined ? at ?? one.value.length : one.value.indexOf(behind) + behind.length;
   one.setSelectionRange(caret, caret);
   for (const [n, letter] of [...words].entries()) {
     if (n > 0 && gap > 0) await new Promise((done) => setTimeout(done, gap));
@@ -153,7 +155,7 @@ export type Roam = Awaited<ReturnType<typeof openRoam>>;
 /** Starts Pi Roam with the real plugin and the demo's page, a browser signed in as Ann, and Ben beside her. */
 export async function openRoam() {
   const page = await pagePlugin();
-  const server = await testServer({ plugins: [PLUGIN_FOLDER, page.at] }, context);
+  const server = await wholeServer({ plugins: [PLUGIN_FOLDER, page.at] });
   const link = await connection(server.port);
   const [ann, ben] = [await personAt(server, "Ann"), await personAt(server, "Ben")];
   const browser = await Browser.start();
@@ -285,7 +287,8 @@ export async function openRoam() {
           const { held } = await his.text("line-0");
           for (let n = 0; n < 1_030; n++) await held.wordsOpen({}, context);
         },
-        type: (tab: string, words: string, how: { readonly ref?: string; readonly gap?: number; readonly at?: number; readonly then?: "reload" | "close" } = {}) =>
+        /** `behind`: these words of the line, wherever they stand when the cursor is put there, as another person may type before them. */
+        type: (tab: string, words: string, how: { readonly ref?: string; readonly gap?: number; readonly at?: number; readonly behind?: string; readonly then?: "reload" | "close" } = {}) =>
           wait("the letters to be typed", () => run<null>("typeIn", tab, how.ref ?? "line-0", words, how)),
         shown: (tab: string, ref = "line-0") => browser.evaluate<string>(`line(${JSON.stringify(tab)}, ${JSON.stringify(ref)}).value`),
         /** Waits until everything typed in the tab is saved, and what a page before it left is settled. */
