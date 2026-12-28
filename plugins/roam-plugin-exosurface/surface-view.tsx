@@ -319,7 +319,7 @@ function Page({ session, place, title, document, acts, exo }: { readonly session
     queueMicrotask(() => { page?.follow(live); });
   }, [page, live]);
   const mayType = place.open === true && live.mayEdit === true;
-  useRound(marks, document.plain.round, live.other, mayType);
+  useRound(marks, document.plain.round, live.other, mayType, String(exo.working));
   const presence = useExoCursor(box, exo, scrollerOf);
   const clearing = useClearing(mayType ? page : undefined);
   useEffect(() => {

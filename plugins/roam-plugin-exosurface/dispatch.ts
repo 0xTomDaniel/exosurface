@@ -292,12 +292,12 @@ export function dispatchesOf(self: RowStore) {
       const row = await tx.get(rows, { session, cause });
       return row && { kind: row.kind, ref: row.ref, ...(row.thread !== undefined && { thread: row.thread }) };
     },
-    /** The acts Exo changed the surface for, the oldest first: of `causes`, else every one of the session. */
-    changedFor: async (tx: Tx, session: SessionId, causes?: readonly CauseId[]): Promise<Changer[]> => {
+    /** The acts Exo changed the surface for, or that `commented` names, the oldest first: of `causes`, else every one of the session. */
+    changedFor: async (tx: Tx, session: SessionId, commented: ReadonlySet<string>, causes?: readonly CauseId[]): Promise<Changer[]> => {
       const acts: Dispatch[] = [];
       if (causes !== undefined) for (const cause of new Set(causes)) acts.push(...[await tx.get(rows, { session, cause })].filter((row) => row !== undefined));
       else for await (const row of tx.rows(rows, query(Dispatches).where((row) => eq(row.session, session)))) acts.push(row);
-      return acts.filter(({ changed }) => changed).sort((one, two) => one.place - two.place)
+      return acts.filter(({ changed, cause }) => changed || commented.has(cause)).sort((one, two) => one.place - two.place)
         .map(({ cause, kind, name, ref, thread, savedAt, text, said = "" }) => ({ cause, kind, name, ref: ref ?? lineIn(text.slice(said.length)), savedAt, ...(thread !== undefined && { thread }) }));
     },
     /**

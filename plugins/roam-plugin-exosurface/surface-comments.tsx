@@ -298,7 +298,7 @@ function OnBlocks(props: Props & { readonly live: Live; readonly me: { readonly 
 
   const openOn = open?.block ?? null;
   const { marks, responses, newest: lately, mayEdit } = props.did;
-  const answers = useResponses(responses, openOn, lately);
+  const answers = useResponses(responses, openOn, lately, `${String(messages.length)} ${messages.at(-1)?.id ?? ""}`);
   const ofBlock = answers.filter((one) => one.thread === undefined);
   const rowsOf = (its: readonly Response[], named = false) => its.map((one) => <ResponseRow key={one.cause} marks={marks} response={one} mayEdit={mayEdit} named={named} />);
   const views = onBlock.map((thread) => {

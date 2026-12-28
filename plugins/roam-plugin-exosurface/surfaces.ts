@@ -21,7 +21,7 @@ import { ActEnded } from "./joint-act.ts";
 import { surfacesPlugin } from "./plugin.ts";
 import { type Access, isUnanswered, isYes, letIn, mayLive } from "./access.ts";
 import type { ServerCtx, ServerHost, ServerSelf } from "./server-host.ts";
-import { type Alongside, type AlongsideFinish, Answered, type CallersSave, Elsewhere, followed, type Forgetting, type Holding, LIVE, type Live, NEWEST, NoAccess, type RowsSelf, type OwnStore, type PageOf, type Response, serveStore, type Since, type StillOpen, storeObject, Unreadable } from "./surface-store.ts";
+import { type Alongside, type AlongsideFinish, Answered, type CallersSave, Elsewhere, followed, type Forgetting, type Holding, LIVE, type Live, NEWEST, NoAccess, type RowsSelf, type OwnStore, type PageOf, type Response, serveStore, type Since, type StillOpen, storeObject, type ToldComment, Unreadable } from "./surface-store.ts";
 import { logLoaded, nameOf, refusedAs, serveTexts, StepMissed, textFor, type TextPlace, type TextWrite, together, untilTaken } from "./surface-text.ts";
 
 export type { PageOf, StillOpen } from "./surface-store.ts";
@@ -95,7 +95,7 @@ export interface Surfaces<Rows> {
   /** The blocks someone removed that are not back, newest first, read as `read` is: one entry for a block with all that went inside it, `held`. No joined line, closed column or what an undo took away. */
   removed(session: SessionId, may: MayNow, ctx: ServerCtx): Promise<{ ok: true; revision: number; blocks: RemovedBlock[] } | Unread>;
   /** What Exo's latest round, with every round that shares a cause with it, did that is still its doing, read as `read` is. No `rounds` when Exo did nothing yet. */
-  round(session: SessionId, may: MayNow, ctx: ServerCtx): Promise<{ ok: true; revision: number; rounds: number[]; blocks: RoundBlock[]; responses?: Response[] } | Unread>;
+  round(session: SessionId, may: MayNow, ctx: ServerCtx): Promise<{ ok: true; revision: number; rounds: number[]; blocks: RoundBlock[]; comments: ToldComment[]; responses?: Response[] } | Unread>;
   /** What Exo did for each act about the line `ref` that is still its doing, the oldest act first, read as `read` is. */
   responses(asked: { readonly session: SessionId; readonly ref: string }, may: MayNow, ctx: ServerCtx): Promise<{ ok: true; revision: number; responses: Response[] } | Unread>;
   /**

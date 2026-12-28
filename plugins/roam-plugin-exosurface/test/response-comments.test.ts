@@ -1,0 +1,99 @@
+// A response of Exo's with the comments it wrote for the same act, through the surface's server methods on Pi Roam's offline test
+// server: Exo's own tools in real turns, with only the model scripted. How a page shows them: response-comments-live.test.ts.
+import assert from "node:assert/strict";
+import { randomUUID } from "node:crypto";
+import { after, before, it } from "node:test";
+import { BACKGROUND_CONTEXT as context, until } from "@earendil-works/pi-roam/v1";
+import { within } from "@earendil-works/pi-roam/v1/testing";
+import { SurfaceDocument } from "../document-contract.ts";
+import { TOOLS } from "../demo/estimate.ts";
+import { SurfaceThreads } from "../surface-threads-contract.ts";
+import { exoTurns, type Step } from "./exo-turns.ts";
+import { line } from "./write-back-surfaces.ts";
+
+let turns: Awaited<ReturnType<typeof exoTurns>>;
+before(async () => {
+  turns = await exoTurns();
+  // The first turn of a server is slow.
+  await (await turns.surface("Zed", line("first", "First"))).ask("first");
+});
+after(() => turns.close());
+
+const comments = (ref: string, text: string) => `return await tools.${TOOLS}__comment(${JSON.stringify({ ref, text })});`;
+const replies = (thread: string, text: string) => `return await tools.${TOOLS}__reply(${JSON.stringify({ thread, text })});`;
+const changes = (ref: string, old: string, to: string) => `const { revision } = await tools.${TOOLS}__read({}); return await tools.${TOOLS}__change({ revision, edits: [${JSON.stringify({ ref, old, new: to })}] });`;
+
+/** A surface of three lines, with what a person's page has of its responses and comments. */
+async function trip(name: string) {
+  const surface = await turns.surface(name, line("museum", "Museum at nine"), line("tram", "Tram"), line("bags", "Pack bags"));
+  const { session, person, page, acts, during } = surface;
+  const client = await turns.server.client(person, context);
+  const [document, held] = [await client.get(SurfaceDocument, { session }, context), await client.get(SurfaceThreads, { session }, context)];
+  const about = async (ref: string) => {
+    const told = await document.responses({ ref }, context);
+    assert.ok(told.ok);
+    return told.responses;
+  };
+  return {
+    page, about,
+    /** The words of the comments, once they are these. */
+    written: async (...texts: string[]) => { await until(held.messages, (now) => now.map(({ text }) => text).join() === texts.join(), within(`the comments ${texts.join()}`, context)); },
+    words: async () => (await page.read()).blocks.map(({ words }) => words[""]),
+    comment: async (cause: string, text: string, on: { block: string; thread: string } | { thread: string }, ...steps: Step[]) => {
+      const { comment } = await acts();
+      await during(cause, () => comment({ cause, page: "a page", message: `m ${cause}`, text, on }, context), steps);
+    },
+    /** Takes back all that is told of the response to an act about `ref`, as the operation `id`. */
+    back: async (ref: string, id: string = randomUUID()) => {
+      const [one] = await about(ref);
+      assert.ok(one);
+      return page.operate(id, { do: "undo", rounds: one.rounds, refs: one.blocks.map((block) => block.ref), cause: one.cause, comments: one.comments.map((comment) => comment.id) });
+    },
+  };
+}
+type Response = Awaited<ReturnType<Awaited<ReturnType<typeof trip>>["about"]>>[number];
+const short = ({ blocks, comments: its }: Response) => [blocks.map(({ ref }) => ref), its.map(({ on, text, answered, own }) => [on, text, answered, own])];
+
+void it("acceptance: a response is told with the comments Exo wrote for it, also on lines it did not change; both go back in one act, come again when that is undone, and go when it is done again", async () => {
+  const { page, about, written, words, comment, back } = await trip("Ann");
+  await comment("ten", "Ten is better", { block: "museum", thread: "t" }, changes("museum", "nine", "ten"), comments("tram", "Leave at 9:30."), comments("bags", "Do it before."), replies("t", "Done."));
+  const whole = [["museum"], [["tram", "Leave at 9:30.", false, false], ["bags", "Do it before.", false, false], ["museum", "Done.", false, true]]];
+  assert.deepEqual((await about("museum")).map(short), [whole]);
+  const all = ["Ten is better", "Leave at 9:30.", "Do it before.", "Done."];
+  await written(...all);
+  const { revision } = await page.read();
+  const isTaken = (told: Awaited<ReturnType<typeof back>>) => { assert.ok(told.ok, told.ok ? "" : told.say); };
+  isTaken(await back("museum", "back"));
+  await written("Ten is better");
+  assert.deepEqual([await words(), await about("museum"), (await page.read()).revision], [["Museum at nine", "Tram", "Pack bags"], [], revision + 1]);
+  isTaken(await page.operate("again", { do: "undo", operation: "back" }));
+  await written(...all);
+  assert.deepEqual([(await words())[0], (await about("museum")).map(short)], ["Museum at ten", [whole]]);
+  isTaken(await page.operate("back again", { do: "undo", operation: "again" }));
+  await written("Ten is better");
+  assert.equal((await words())[0], "Museum at nine");
+});
+
+void it("acceptance: a response that made only a comment is told and taken back; an answered comment stays, and an answer alone in the act's own thread is no response", async () => {
+  const { about, written, comment, back } = await trip("Ben");
+  await comment("far", "Is it far?", { block: "museum", thread: "far" }, comments("tram", "Ten minutes."), comments("bags", "Take water."), replies("far", "No."));
+  assert.deepEqual((await about("museum")).map(short), [[[], [["tram", "Ten minutes.", false, false], ["bags", "Take water.", false, false], ["museum", "No.", false, true]]]]);
+  const [thread] = await about("museum").then(([one]) => one?.comments.map(({ id }) => id) ?? []);
+  assert.ok(thread);
+  await comment("thanks", "Good", { thread }, replies(thread, "You are welcome."));
+  assert.deepEqual(await about("tram"), []);
+  assert.ok((await back("museum")).ok);
+  await written("Is it far?", "Ten minutes.", "Good", "You are welcome.");
+  assert.deepEqual((await about("museum")).map(short), [[[], [["tram", "Ten minutes.", true, false]]]]);
+  const none = await back("museum");
+  assert.match(none.ok ? "taken" : none.say, /Nothing was taken back: someone answered there/);
+});
+
+void it("acceptance: when someone changed a block of the response since, its comments stay too", async () => {
+  const { page, written, comment, back } = await trip("Cleo");
+  await comment("ten", "Ten is better", { block: "museum", thread: "t" }, changes("museum", "nine", "ten"), comments("tram", "Leave at 9:30."));
+  assert.ok((await page.act({ do: "text", ref: "museum", old: "ten", new: "noon" })).ok);
+  const refused = await back("museum");
+  assert.match(refused.ok ? "taken" : refused.say, /museum was changed since/);
+  await written("Ten is better", "Leave at 9:30.");
+});

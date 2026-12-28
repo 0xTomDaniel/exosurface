@@ -391,7 +391,9 @@ export function serveActs(host: ServerHost): Pick<Surfaces<unknown>, "forget"> {
           const cause = await openOf(first, causes, ctx);
           const told = await surfaces.save({ session }, () => mayEdit.value, ctx, async (tx, { cursors, dispatches, threads, turns }, now) => {
             if (cause !== undefined) await dispatches.stillOn(tx, session, cause);
-            const taken = await threads.take(tx, session, { do: "reply", id, at: Date.now(), author: { kind: "exo", session }, thread, message: id, text }, now);
+            // It answers the comments in its own thread, whichever act of the turn is open first.
+            const its = await Promise.all((causes ?? []).map(async (one) => ((await dispatches.actOf(tx, session, one))?.thread === thread ? [one] : [])));
+            const taken = await threads.take(tx, session, { do: "reply", id, at: Date.now(), author: { kind: "exo", session }, thread, message: id, text }, now, its.flat()[0] ?? cause);
             if (!taken.ok) throw invalid("args", taken.say);
             await turns.replied(tx, session, round, thread, (cause) => dispatches.actOf(tx, session, cause));
             const about = await threads.about(tx, session, thread);
@@ -405,7 +407,7 @@ export function serveActs(host: ServerHost): Pick<Surfaces<unknown>, "forget"> {
           const cause = actNamed(answers, await openOf(first, causes, ctx), causes);
           const told = await surfaces.save({ session }, () => mayEdit.value, ctx, async (tx, { dispatches, threads, turns }, now) => {
             if (cause !== undefined) await dispatches.stillOn(tx, session, cause);
-            const taken = await threads.take(tx, session, { do: "add", id, at: Date.now(), author: { kind: "exo", session }, block: ref, thread: id, message: id, text }, now);
+            const taken = await threads.take(tx, session, { do: "add", id, at: Date.now(), author: { kind: "exo", session }, block: ref, thread: id, message: id, text }, now, cause);
             if (!taken.ok) throw invalid("args", taken.code === "gone" ? `The block ${ref} is not on the surface. Nothing was added: find where it belongs now with search or read, and comment there.` : taken.say);
             if (cause !== undefined) await turns.commented(tx, session, round, cause, (cause) => dispatches.actOf(tx, session, cause));
           });

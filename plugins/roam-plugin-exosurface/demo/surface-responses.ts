@@ -18,6 +18,8 @@ const DAY = [
   ["museum", "Museum at nine"], ["lunch", "Lunch at one"], ["shop", "Buy tickets at the shop"], ["castle", "Castle"],
   ["dinner", "Dinner at eight"], ["walk", "Walk home by the river"],
 ] as const;
+/** What Exo writes on the last line for the comment on the castle. */
+const HILL = "From the castle it is downhill all the way.";
 /** What people write, and what Exo then does elsewhere on the surface, before it answers there. */
 const ASKED = {
   later: { text: "Lunch is at two now", answer: "I moved the morning.", does: (answers: string) => `
@@ -27,7 +29,8 @@ const ASKED = {
     await tools.${TOOLS}__remove({ revision: await now(), refs: ["shop"], answers: ${answers} });
     await tools.${TOOLS}__change({ revision: await now(), edits: [{ ref: "walk", old: "Walk home by the river", new: "Taxi home" }], answers: ${answers} });` },
   castle: { text: "The castle is open until six", answer: "It says so now.", does: (answers: string) => `
-    await tools.${TOOLS}__change({ revision: await now(), edits: [{ ref: "castle", old: "Castle", new: "Castle, open until six" }], answers: ${answers} });` },
+    await tools.${TOOLS}__change({ revision: await now(), edits: [{ ref: "castle", old: "Castle", new: "Castle, open until six" }], answers: ${answers} });
+    await tools.${TOOLS}__comment({ ref: "walk", text: ${JSON.stringify(HILL)}, answers: ${answers} });` },
   sunday: { text: "Sunday is too full", answer: "Saturday starts later.", does: (answers: string) => `
     await tools.${TOOLS}__change({ revision: await now(), edits: [{ ref: "museum", old: "nine", new: "eleven" }, { ref: "lunch", old: "one", new: "three" }], answers: ${answers} });` },
   price: { text: "Exo, add the price of the museum", answer: null, does: (answers: string) => `
@@ -188,6 +191,18 @@ export async function responses(pictures: string): Promise<void> {
       await both("museum Museum at nine", "lunch Lunch at one", "shop Buy tickets at the shop", castle, "dinner Dinner at eight", "walk Walk home by the river");
       await rows(hers);
       ok("shared-page#acceptance-reverse-after-marks: Ann takes it back after its marks are gone and after a restart; the castle stays");
+      await hers.click("Comments on Castle, open until six, 1 new");
+      await rows(hers, "Exo changed 1 block and wrote 1 comment | Show | Take back");
+      await hers.click("Show: Ann's comment on Castle, open until six");
+      await his.click("Comments on Castle, open until six, 2 new");
+      await his.click("Show: Ann's comment on Castle, open until six");
+      await both("museum Museum at nine", "lunch Lunch at one", "shop Buy tickets at the shop", castle, "dinner Dinner at eight", `walk* Walk home by the river / Exo commented ${HILL}`);
+      await picture("comment");
+      ok("a response shows its comment too, on a line it did not change");
+      await hers.click("Take back: Ann's comment on Castle, open until six");
+      await both("museum Museum at nine", "lunch Lunch at one", "shop Buy tickets at the shop", "castle Castle", "dinner Dinner at eight", "walk Walk home by the river");
+      for (const one of [hers, his]) await one.marked("walk", "");
+      ok("taken back, its line and its comment are gone together");
       await day.request();
       await hers.reload();
       const removed = await hers.browser.evaluate<string>(`[...document.querySelectorAll(".exo-bar button")].find((one) => one.textContent.startsWith("Removed ")).textContent`);
@@ -196,7 +211,7 @@ export async function responses(pictures: string): Promise<void> {
       await hers.wait(`document.querySelector(".gone .side")?.textContent === "Exo changed 2 blocks for Ann's requestShowTake back"`);
       await hers.browser.screenshot(join(pictures, "responses-removed-1100.png"));
       await hers.click("Take back: Ann's request");
-      await hers.lines("museum Museum at nine", "lunch Lunch at one", "shop Buy tickets at the shop", "castle Castle, open until six", "dinner Dinner at eight", "walk Walk home by the river", "asked Exo, add the price of the museum");
+      await hers.lines("museum Museum at nine", "lunch Lunch at one", "shop Buy tickets at the shop", "castle Castle", "dinner Dinner at eight", "walk Walk home by the river", "asked Exo, add the price of the museum");
       ok("a request whose line Exo removed has its response at that line in Removed, and goes back whole from there");
       assert.deepEqual([hers.errors(), his.errors(), day.server().errors], [[], [], []]);
     } finally {
