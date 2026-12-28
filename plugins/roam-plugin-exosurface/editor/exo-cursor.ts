@@ -2,6 +2,7 @@
 // no part of a block, and moves neither a line nor the person's cursor or page. Look and rules are the prototype's.
 import type { Ref } from "./blocks.ts";
 import type { ExoOnSurface } from "./exo-on-surface.ts";
+import type { Folds } from "./folds.ts";
 
 /** Longer after its last words Exo writes no more: it reads on, or rests. */
 const WRITES_MS = 20_000;
@@ -18,15 +19,16 @@ export interface ExoCursor {
   close(): void;
 }
 
-/** `cursor`: the element to place, with a span for its words. `scroller`: what scrolls the lines. `out`: told whether it is out of view. */
-export function openExoCursor({ box, scroller, cursor, says, out }: { readonly box: HTMLElement; readonly scroller: HTMLElement | Window; readonly cursor: HTMLElement; readonly says: Readonly<Record<"reads" | "is", string>>; readonly out: (isOut: boolean) => void }): ExoCursor {
+/** `cursor`: the element to place, with a span for its words. `scroller`: what scrolls the lines. `out`: told whether it is out of view. `folds`: what the person folded, once the page is there; in a fold there is no cursor, and Find opens it. */
+export function openExoCursor({ box, scroller, cursor, says, out, folds }: { readonly box: HTMLElement; readonly scroller: HTMLElement | Window; readonly cursor: HTMLElement; readonly says: Readonly<Record<"reads" | "is", string>>; readonly out: (isOut: boolean) => void; readonly folds: () => Pick<Folds, "hides" | "open"> | undefined }): ExoCursor {
   let now: Seen = { at: null, working: false };
   let inked: Ref | null = null;
   let frame = 0;
   let later: ReturnType<typeof setTimeout> | undefined;
   const label = cursor.querySelector("span");
+  const refNow = () => inked ?? now.at?.ref;
   const line = () => {
-    const ref = inked ?? now.at?.ref;
+    const ref = refNow();
     const block = ref === undefined ? null : box.querySelector(`.b:not(.unseen)[data-id="${CSS.escape(ref)}"]`);
     // A step's and a row's stand deeper than a line's; those of the blocks inside it are not its own.
     const words = [...(block?.querySelectorAll<HTMLElement>(".txt") ?? [])].find((one) => one.closest(".b") === block);
@@ -45,7 +47,8 @@ export function openExoCursor({ box, scroller, cursor, says, out }: { readonly b
     const words = line();
     cursor.hidden = words === null;
     if (words === null) {
-      out(false);
+      const ref = refNow();
+      out(ref !== undefined && folds()?.hides(ref) === true);
       return;
     }
     const { left, top, height } = endOf(words);
@@ -85,6 +88,8 @@ export function openExoCursor({ box, scroller, cursor, says, out }: { readonly b
       place();
     },
     find() {
+      const ref = refNow();
+      if (ref !== undefined) folds()?.open([ref]);
       const words = line();
       if (words === null) return;
       const table = words.closest(".scroll");

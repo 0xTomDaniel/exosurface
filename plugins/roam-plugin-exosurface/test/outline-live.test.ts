@@ -3,11 +3,14 @@
 import assert from "node:assert/strict";
 import { it, type TestContext } from "node:test";
 import { commenter } from "./comments/screen.ts";
+import { BACKGROUND_CONTEXT as context } from "@earendil-works/pi-roam/v1";
+import { SurfaceActs } from "../contract.ts";
 import { insert } from "./every-kind.ts";
+import { cursorIs, isInView } from "./exo-presence.ts";
 import { foldingOn, heading, line } from "./folding-hands.ts";
 import { handleOn } from "./moving-hands.ts";
 import { oneServer, skip } from "./one-server.ts";
-import { personAt } from "./support.ts";
+import { exoOf, personAt } from "./support.ts";
 
 const openSurface = await oneServer();
 async function open(t: TestContext, blocks: Parameters<typeof openSurface>[0]) {
@@ -192,6 +195,23 @@ void it("new replies at the end of a folded section of 100 lines come into view,
   await more(3);
   await hers.click(`[...document.querySelectorAll(".exo-bar .news button")].at(-1)`);
   await isRead(3);
+  assert.deepEqual(ann.errors(), []);
+});
+
+void it("Exo's cursor is not shown while Exo is in a folded section, and Find Exo opens it and leads there", { skip }, async (t) => {
+  const { ann, hers } = await open(t, LONG);
+  const one = { browser: ann.browser, wait: (what: string) => ann.browser.wait(what) };
+  await hers.scrollTo("travel");
+  await hers.fold("travel");
+  const { change } = await (await ann.page.server.client(exoOf(ann.session), context)).get(SurfaceActs, { session: ann.session }, context);
+  const { revision } = await ann.exo.read();
+  await change({ id: "write-hotel", round: 1, asked: { revision, edits: [{ ref: "hotel", old: "Hotel", new: "Hotel 300" }] } }, context);
+  await cursorIs(one, null, true);
+  await hers.says("travel", "3 lines");
+  await hers.click(`[...document.querySelectorAll(".exo-bar button")].find((one) => one.textContent === "Find Exo")`);
+  await cursorIs(one, "hotel: Exo", false);
+  await hers.says("travel", "");
+  assert.ok(await isInView(ann.browser));
   assert.deepEqual(ann.errors(), []);
 });
 

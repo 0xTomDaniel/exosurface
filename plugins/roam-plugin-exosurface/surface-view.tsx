@@ -203,9 +203,9 @@ function Page({ session, place, title, document, acts, exo }: { readonly session
   const looking = useRef<Looking>(null);
   const [waits, setWaits] = useState(false);
   const [box, setBox] = useState<HTMLDivElement | null>(null);
-  const presence = useExoCursor(box, exo, scrollerOf);
-  const { held: exoCursor } = presence;
   const [page, setPage] = useState<LivePage>();
+  const presence = useExoCursor(box, exo, scrollerOf, page?.folds);
+  const { held: exoCursor } = presence;
   const name = useRef<HTMLElement>(null);
   const [foot, setFoot] = useState<HTMLElement | null>(null);
   const [news, setNews] = useState<HTMLElement | null>(null);
