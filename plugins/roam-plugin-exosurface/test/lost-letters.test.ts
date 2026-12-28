@@ -3,7 +3,7 @@
 import assert from "node:assert/strict";
 import { it } from "node:test";
 import { holdBack, letGo } from "../demo/surface-page.ts";
-import { insert, plain } from "./every-kind.ts";
+import { drawing, insert, plain, rowOf } from "./every-kind.ts";
 import { oneServer, skip } from "./one-server.ts";
 
 const openSurface = await oneServer();
@@ -61,3 +61,34 @@ void it("words typed in a field right behind a word that Exo replaces meanwhile 
     await surface.close();
   }
 });
+
+for (const [what, slot, words, old, now] of [
+  ["a step's name", "", "Book the train", "train", "Book the bus"],
+  ["the detail of a step", "cell:how", "by phone", "phone", "by bus"],
+] as const)
+  void it(`a sentence typed in ${what} right behind a word that Exo replaces meanwhile is offered whole, once`, { skip }, async () => {
+    const surface = await openSurface([
+      drawing("day", "timeline", [{ id: "when", holds: "time" }, { id: "how", holds: "words" }], "The day"),
+      rowOf("day", "train", "Book the train", { when: { time: "09:00" } }, { "cell:how": "by phone" }),
+    ]);
+    try {
+      const { browser } = surface;
+      const bob = await surface.another("Bob");
+      const place = surface.part("train", slot === "" ? ".txt" : `[data-slot="${slot}"]`);
+      await surface.putCaret("train");
+      await browser.wait(`${place}?.contentEditable === "plaintext-only"`);
+      await browser.evaluate(`${place}.focus(); getSelection().selectAllChildren(${place}); getSelection().collapseToEnd()`);
+      await holdBack(browser);
+      assert.ok((await surface.exo.act({ do: "text", ref: "train", ...(slot !== "" && { slot }), old, new: "bus" })).ok);
+      await surface.typeEach(TYPED);
+      assert.equal(await browser.evaluate(`${place}.textContent`), words + TYPED);
+      await letGo(browser);
+      await browser.wait(`${OFFERED}.length > 0`);
+      for (const one of [browser, bob.browser]) await one.wait(`${place}.textContent === ${JSON.stringify(now)}`);
+      await surface.saved((blocks) => { assert.equal(blocks.get("train")?.words[slot], now); });
+      assert.deepEqual(await browser.evaluate(OFFERED), [TYPED]);
+      assert.deepEqual(surface.errors(), []);
+    } finally {
+      await surface.close();
+    }
+  });

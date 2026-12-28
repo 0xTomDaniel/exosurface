@@ -233,11 +233,10 @@ class Typing {
       if (seen.length > 0) this.#letters.looked(this.#key, seen, [], "place");
       return;
     }
-    // Nothing is on its way any more, answered or not: what is not in the text now never comes.
+    // Nothing is on its way any more, answered or not: what is not in the text now never comes, and that its letters' names tell for sure.
     const [lost, why] = leftOut(session, batches);
-    const isUnsure = batches.some((batch) => batch.uncertain && !this.#letters.has(batch));
     this.#letters.together(() => {
-      if (batches.length > 0) this.#letters.looked(this.#key, batches, lost, isUnsure ? "unknown" : why);
+      if (batches.length > 0) this.#letters.looked(this.#key, batches, lost, why);
       if (sitting.acts.length > 0) this.#letters.loosen(this.#key, []);
     });
   }
