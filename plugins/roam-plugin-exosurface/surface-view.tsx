@@ -1,7 +1,7 @@
 // The page of a session's surface in Pi Roam: its live document, drawn and typed in by the editor (editor/live-page.ts). This file
 // joins that to Pi Roam, and sends what a person presses. What a press sends is decided on the server: the page names the button alone.
 import { BACKGROUND_CONTEXT, isChordError, type SessionId, uuidv7, withCancel } from "@earendil-works/pi-roam/v1";
-import { ErrorLine, type Held, NotAvailable, slotOf, type StoredSlotValue, useAction, useHeld, useHost, useMe, useMessages } from "@earendil-works/pi-roam/v1/web";
+import { ErrorLine, type Held, NotAvailable, slotOf, useAction, useHeld, useHost, useMe, useMessages } from "@earendil-works/pi-roam/v1/web";
 import { Markdown } from "@earendil-works/elanor-markdown/react";
 import { type RefObject, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { createPortal } from "react-dom";
@@ -24,6 +24,7 @@ import type { SurfaceEditorProps } from "./editor/surface-editor.ts";
 import { putInTitle, SurfaceTitle } from "./editor/title.tsx";
 import { Elsewhere, StatusLine, useClearLine, useReason } from "./editor/status-line.tsx";
 import { messages } from "./messages.ts";
+import { type OperateCall, type Operation, operateCall } from "./operate-call.ts";
 import { OwnPage, type OwnPlace } from "./own-page.tsx";
 import { SurfaceComments } from "./surface-comments.tsx";
 
@@ -31,9 +32,6 @@ type Doc = Held<typeof SurfaceDocument, ["live"]>;
 type Acts = Held<typeof SurfaceActs>;
 
 type Letters = ReturnType<typeof useLetters>;
-type Operate = Doc["plain"]["operate"];
-/** What `operate` is sent, as the device keeps it. */
-type Operation = Readonly<{ id: string; seen: number; edits: readonly StoredSlotValue[] }>;
 /** What the person finished before an act, and the revision the page had saved when it asked: none until the act is first sent. */
 type Finished = Readonly<{ finished: readonly Ref[]; at?: number }>;
 type PageCalls = Readonly<{
@@ -41,25 +39,9 @@ type PageCalls = Readonly<{
   comment: Call<Readonly<{ cause: string; message: string; text: string; on: Readonly<{ block: string; thread: string }> }> & Finished, Awaited<ReturnType<Acts["plain"]["comment"]>>>;
   request: Call<Readonly<{ cause: string; text: string; ref: string | null; line?: NonNullable<SentAsk["line"]> }> & Finished, Awaited<ReturnType<Acts["plain"]["request"]>>>;
   look: Call<Readonly<{ cause: string }> & Finished, Awaited<ReturnType<Acts["plain"]["look"]>>>;
-  operate: Call<Operation, Awaited<ReturnType<Operate>>>;
+  operate: OperateCall;
 }>;
 const NOTHING: readonly Waits[] = [];
-
-/** Sends an act on the lines, and says what became of the lines it makes to the letters typed in them, before the next act goes. */
-async function operate(send: Operate, act: Operation, page: string, letters: Letters | null, ctx: Parameters<Operate>[1]) {
-  const edits = act.edits as unknown as readonly SentEdit[];
-  // An act that makes no line leaves the words of the line it is on.
-  const words = !edits.some((edit) => edit.do === "insert") ? "" : edits.flatMap((edit) => (edit.do === "insert" && edit.words[""] ? [edit.words[""]] : edit.do === "text" ? [edit.new] : [])).join("\n");
-  try {
-    const answer = await send({ ...act, page, edits: act.edits as unknown as Parameters<Operate>[0]["edits"] }, ctx);
-    if (answer.ok) letters?.landed(act.id);
-    else if (answer.code !== "busy" && answer.code !== "elsewhere") letters?.notTaken(act.id, words);
-    return answer;
-  } catch (error) {
-    if (isChordError(error) && ["invalid", "forbidden", "too_large"].includes(error.code)) letters?.notTaken(act.id, words);
-    throw error;
-  }
-}
 
 /** Sends the page's presses, looks and acts on the lines, and first what the pages before it left. None before the page's claim is answered. */
 function useDelivery(session: SessionId, { page, lost }: OwnPlace, document: Doc, acts: Acts, letters: RefObject<Letters | null>, revision: RefObject<number>) {
@@ -98,7 +80,7 @@ function useDelivery(session: SessionId, { page, lost }: OwnPlace, document: Doc
       ready: asOf,
       send: ({ cause, finished, at = 0 }, ctx) => plain.look({ cause, finished: [...finished], at, page }, ctx),
     };
-    const calls = { press, comment, request, look, operate: { ready, send: (act: Operation, ctx: Parameters<Operate>[1]) => operate(send, act, page, letters.current, ctx) } };
+    const calls = { press, comment, request, look, operate: { ready, ...operateCall(send, page, () => letters.current) } };
     setDelivery(openDelivery<PageCalls>({ page, older: JSON.parse(older) as string[], recordOf: (one) => slotOf(host, WaitingActsSlot, `${session}:${one}`), calls }, context));
     return () => {
       setDelivery(undefined);
