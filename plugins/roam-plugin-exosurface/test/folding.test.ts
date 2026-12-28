@@ -49,6 +49,8 @@ void it("a folded heading hides all up to the next one of its level or higher, w
   assert.deepEqual(hides("itinerary"), ["stops", "museum", "castle", "rule"]);
   assert.deepEqual(hides("to-pack", "out", "gone"), [], "nothing under it, no heading, and no block");
   assert.deepEqual(["travel", "itinerary", "to-pack"].map((ref) => folding.lines(ref)), [4, 3, 0], "a divider is no line");
+  assert.deepEqual(["travel", "to-pack", "out"].map((ref) => folding.holds(ref)), [true, false, false]);
+  assert.equal(new Folding(blocksOf("trip h1\nrule divider\nlast h1")).holds("trip"), true, "a divider is something to hide");
   assert.deepEqual(["hotel", "budget", "travel", "castle", "before"].map((ref) => folding.around(ref)), [["budget", "travel"], ["travel"], [], ["itinerary"], []]);
 });
 

@@ -136,10 +136,11 @@ for (const [name, viewport] of [...SIZES, ["390, a low window", { width: 390, he
     assert.deepEqual(ann.errors(), []);
   });
 
-void it("a heading chosen in the outline is open itself too, and one without a line of its own leads to what it stands in", { skip }, async (t) => {
+void it("a heading chosen in the outline is open itself too, and one in an option of a tall choice comes into view", { skip }, async (t) => {
   const { ann, hers } = await open(t, [
     ...LONG, heading("food", "Food"), insert("meal", { type: "input", text: true, value: { holds: "choice", many: false, picked: [] } }, { "": "Meal" }),
-    insert("fish", { type: "option", text: true, value: { sends: "fish" } }, { "": "Fish" }, "meal"), heading("sauce", "Sauce", 2, "fish"), line("lemon", "Lemon", "fish"),
+    insert("fish", { type: "option", text: true, value: { sends: "fish" } }, { "": "Fish" }, "meal"),
+    ...Array.from({ length: 90 }, (_, n) => line(`step-${String(n)}`, `Step ${String(n)}`, "fish")), heading("sauce", "Sauce", 2, "fish"), line("lemon", "Lemon", "fish"),
   ]);
   await hers.scrollTo("notes");
   for (const ref of ["notes", "budget", "travel"]) await hers.fold(ref);
@@ -156,7 +157,11 @@ void it("a heading chosen in the outline is open itself too, and one without a l
   await hers.scrollTo("plan");
   await hers.outline();
   await hers.jump("Sauce");
-  await hers.inView("meal");
+  const words = `[...document.querySelectorAll('.b[data-id="meal"] div')].findLast((one) => one.textContent === "Sauce")`;
+  await ann.browser.wait(`((at, bar) => at.top >= bar.bottom && at.bottom <= innerHeight - 60)(${words}.getBoundingClientRect(), document.querySelector(".exo-bar").getBoundingClientRect())`);
+  assert.equal(await ann.browser.evaluate(`${words}.classList.contains("led") && document.activeElement === ${words}`), true, "it is shown which, and a key goes on from there");
+  assert.ok(await ann.browser.evaluate<boolean>(`document.querySelector('.b[data-id="meal"]').getBoundingClientRect().height > 2 * innerHeight`), "the choice is taller than two windows");
+  assert.equal(await ann.browser.evaluate(`document.querySelector('.b[data-id="meal"] .fold')`), null, "one in an option folds nothing");
   assert.deepEqual(ann.errors(), []);
 });
 

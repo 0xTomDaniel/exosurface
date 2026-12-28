@@ -8,11 +8,12 @@
 .b[data-type=h2] .folds{min-height:27px}
 .fold{border:0;background:none;color:var(--dim);display:inline-flex;gap:6px;align-items:center;font-size:13px;font-weight:400;line-height:24px;min-height:24px;padding:0 6px;white-space:nowrap}
 .fold:hover{background:var(--soft)}
+.fold span:empty{display:none}
 .fold svg{width:12px;height:12px}
 .fold.shut{background:var(--soft);border-radius:12px;padding:0 10px}
 .fold.shut svg{transform:rotate(-90deg)}
 .fresh{border:0;background:var(--pi);color:var(--on);border-radius:9px;font-size:11px;font-weight:700;line-height:18px;padding:0 7px;white-space:nowrap}
 /* A line in a card stands in a place of its own there, which would leave a gap. */
 .stack>div:has(>.b[hidden]){display:none}
-.b.led{outline:2px solid var(--pi);outline-offset:2px}
+.led{outline:2px solid var(--pi);outline-offset:2px}
 }

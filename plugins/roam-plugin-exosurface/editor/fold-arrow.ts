@@ -43,11 +43,11 @@ export function foldArrow(words: HTMLElement, { fold, replies }: { readonly fold
   return {
     element,
     draw({ isFolded, lines, fresh: many }) {
-      const holds = count(lines, "line", "lines");
+      const holds = lines === 0 ? "" : count(lines, "line", "lines");
       arrow.classList.toggle("shut", isFolded);
       arrow.setAttribute("aria-expanded", String(!isFolded));
       said.textContent = isFolded ? holds : "";
-      name(arrow, `${holds} under`);
+      name(arrow, `${holds || "What is"} under`);
       if (many === 0) fresh.remove();
       else {
         fresh.textContent = `${String(many)} new`;

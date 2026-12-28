@@ -23,6 +23,8 @@ export class Folding {
   /** The innermost heading whose section each block is in; of a heading the one it stands under. */
   readonly #home = new Map<Ref, Ref | null>();
   readonly #lines = new Map<Ref, number>();
+  /** The headings with anything under them, a divider or a drawing too. */
+  readonly #holding = new Set<Ref>();
   readonly #order: readonly Ref[];
 
   constructor(blocks: readonly SurfaceBlock[]) {
@@ -42,7 +44,11 @@ export class Folding {
     place(null, null, false);
     this.headings = this.#order.filter((ref) => this.#lines.has(ref));
     const columns = new Set<Ref | null>(blocks.filter(isColumns).map(({ ref }) => ref));
-    for (const { ref, text, parent } of blocks) if (text && !columns.has(parent)) for (const heading of this.around(ref)) this.#lines.set(heading, this.lines(heading) + 1);
+    for (const { ref, text, parent } of blocks)
+      for (const heading of this.around(ref)) {
+        this.#holding.add(heading);
+        if (text && !columns.has(parent)) this.#lines.set(heading, this.lines(heading) + 1);
+      }
   }
 
   /** The heading a block is right under, or for a heading the one around it. */
@@ -55,7 +61,14 @@ export class Folding {
     for (let at = this.homeOf(ref); at !== null; at = this.homeOf(at)) all.push(at);
     return all;
   }
-  /** How many lines a heading hides when it is folded; 0 for what is no heading. */
+  isHeading(ref: Ref): boolean {
+    return this.#lines.has(ref);
+  }
+  /** Whether a heading has anything to hide. */
+  holds(heading: Ref): boolean {
+    return this.#holding.has(heading);
+  }
+  /** How many lines of text a heading hides when it is folded; 0 for what is no heading. */
   lines(heading: Ref): number {
     return this.#lines.get(heading) ?? 0;
   }

@@ -6,6 +6,7 @@ import { BACKGROUND_CONTEXT as context, until } from "@earendil-works/pi-roam/v1
 import { type Browser, within } from "@earendil-works/pi-roam/v1/testing";
 import { z } from "zod";
 import { SurfaceReport } from "../contract.ts";
+import { insert } from "./every-kind.ts";
 import { foldingOn, heading, line } from "./folding-hands.ts";
 import { KEEP, keepingOn } from "./keeping-hands.ts";
 import { handleOn } from "./moving-hands.ts";
@@ -184,6 +185,30 @@ void it("undo and redo of a line in a section that was folded since open it", { 
     await hers.shows(FOLDED);
     await undoingOn(ann.browser)[does]();
     await hers.shows(then);
+  }
+  assert.deepEqual(ann.errors(), []);
+});
+
+void it("a section without a line of text folds too, and one whose last text goes stays folded", { skip }, async (t) => {
+  const rule = (ref: string) => insert(ref, { type: "group", text: false, value: { as: "divider" } }, {});
+  const ann = await openSurface([heading("trip", "Trip"), line("out", "Out at seven"), rule("rule-1"), heading("plain", "Plain"), rule("rule-2"), heading("last", "Last")]);
+  t.after(() => ann.close());
+  const hers = foldingOn(ann.browser);
+  const isSeen = async (ref: string, is: boolean) => { await ann.browser.wait(`document.querySelector('.b[data-id="${ref}"]')?.checkVisibility() === ${String(is)}`); };
+  const arrows = async () => (await buttonsIn(ann.browser)).filter(([name]) => name.includes(" under "));
+  await hers.fold("plain");
+  await isSeen("rule-2", false);
+  await hers.says("plain", "");
+  await hers.fold("trip");
+  await hers.says("trip", "1 line");
+  assert.deepEqual(await arrows(), [["1 line under Trip", false], ["What is under Plain", false]]);
+  assert.ok((await ann.exo.act({ do: "remove", ref: "out" })).ok);
+  await hers.says("trip", "");
+  await isSeen("rule-1", false);
+  assert.deepEqual(await arrows(), [["What is under Trip", false], ["What is under Plain", false]]);
+  for (const [ref, rules] of [["trip", "rule-1"], ["plain", "rule-2"]] as const) {
+    await hers.fold(ref);
+    await isSeen(rules, true);
   }
   assert.deepEqual(ann.errors(), []);
 });

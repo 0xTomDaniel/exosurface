@@ -48,8 +48,8 @@ export class Folds {
   prepare(blocks: readonly SurfaceBlock[]): boolean {
     this.#folding = new Folding(blocks);
     this.#around = new Map(blocks.map(({ ref, parent }) => [ref, parent]));
-    // A heading that went, is none any more or has no lines left hides nothing: what stands there later is seen.
-    for (const ref of this.#folded) if (this.#folding.lines(ref) === 0) this.#folded.delete(ref);
+    // A heading that went, is none any more or has nothing left under it hides nothing: what stands there later is seen.
+    for (const ref of this.#folded) if (!this.#folding.holds(ref)) this.#folded.delete(ref);
     if (this.#folded.size > 0) {
       const stands = new Set(blocks.map(({ ref }) => ref));
       for (const ref of this.#led) this.#openAround(ref);
@@ -84,30 +84,29 @@ export class Folds {
       this.#arrange();
     });
   }
-  /** Gives each heading that has lines its arrow. */
+  /** Gives each heading that has something under it its arrow. One in an option of a choice gets none: a heading folds the section it moves, and nobody moves one there. */
   #arrange(): void {
     for (const [ref, { frame, arrow }] of this.#arrows)
-      if (this.#folding.lines(ref) === 0 || this.#host.frames.get(ref) !== frame) {
+      if (!this.#folding.holds(ref) || this.#host.frames.get(ref) !== frame) {
         arrow.element.remove();
         this.#arrows.delete(ref);
       }
+    const fresh = new Map<Ref, number>();
+    for (const [block, count] of this.#fresh) for (const heading of this.#folding.around(block)) fresh.set(heading, (fresh.get(heading) ?? 0) + count);
     for (const ref of this.#folding.headings) {
-      const [frame, lines] = [this.#host.frames.get(ref), this.#folding.lines(ref)];
-      if (!frame?.p || lines === 0) continue;
+      const frame = this.#host.frames.get(ref);
+      if (!frame?.p || !this.#folding.holds(ref)) continue;
       let one = this.#arrows.get(ref);
       if (one === undefined) {
         one = { frame, arrow: foldArrow(frame.p.t, { fold: () => { this.toggle(ref); }, replies: () => { this.#showReplies(ref); } }) };
         this.#arrows.set(ref, one);
       }
       const isFolded = this.#folded.has(ref);
-      one.arrow.draw({ isFolded, lines, fresh: isFolded ? this.#under(ref).reduce((sum, block) => sum + (this.#fresh.get(block) ?? 0), 0) : 0 });
+      one.arrow.draw({ isFolded, lines: this.#folding.lines(ref), fresh: isFolded ? fresh.get(ref) ?? 0 : 0 });
     }
   }
-  #under(heading: Ref): readonly Ref[] {
-    return [...this.#folding.hidden(new Set([heading]))];
-  }
   #showReplies(heading: Ref): void {
-    const block = this.#under(heading).find((ref) => (this.#fresh.get(ref) ?? 0) > 0);
+    const block = [...this.#folding.hidden(new Set([heading]))].find((ref) => (this.#fresh.get(ref) ?? 0) > 0);
     if (block === undefined) return;
     const byKey = this.#arrows.get(heading)?.arrow.element.contains(document.activeElement) === true;
     this.open([block]);
@@ -164,8 +163,10 @@ export class Folds {
     setTimeout(() => { frame.classList.remove("led"); }, LED_MS);
   }
 
-  /** The frame of a block; of one that is drawn without, as in an option of a choice, that of the nearest it stands in. */
-  #seenAt(ref: Ref): Frame | undefined {
+  /** Where a heading is seen: its frame, or its words where it is drawn without, as in an option of a choice; else the frame of the nearest block it stands in. */
+  #seenAt(ref: Ref): HTMLElement | undefined {
+    const words = this.#host.box.querySelector<HTMLElement>(`[data-heading="${CSS.escape(ref)}"]`);
+    if (words?.checkVisibility() === true) return words;
     for (let at: Ref | null | undefined = ref; at != null; at = this.#around.get(at)) {
       const frame = this.#host.frames.get(at);
       if (frame?.checkVisibility() === true) return frame;
@@ -182,7 +183,9 @@ export class Folds {
   }
   /** The words of a block changed. */
   reworded(ref: Ref): void {
-    if (this.#folding.headings.includes(ref)) this.#tell();
+    // Each letter comes by here: with the outline closed it is only made anew when it is opened.
+    if (this.#readers.size === 0) this.#outline = undefined;
+    else if (this.#folding.isHeading(ref)) this.#tell();
   }
   /** The headings as they are now: the same array until something of them changes. */
   readonly outline = (): readonly OutlineEntry[] =>
@@ -200,6 +203,6 @@ export class Folds {
     const top = this.#host.box.parentElement?.querySelector(".exo-bar")?.getBoundingClientRect().bottom ?? 0;
     const ref = this.#host.here() ?? [...this.#host.box.querySelectorAll<HTMLElement>(".b")].find((one) => one.getBoundingClientRect().bottom > top)?.dataset["id"];
     if (ref === undefined) return null;
-    return this.#folding.headings.includes(ref) ? ref : this.#folding.homeOf(ref);
+    return this.#folding.isHeading(ref) ? ref : this.#folding.homeOf(ref);
   }
 }
