@@ -1,6 +1,7 @@
 // What is on disk for a surface, read from the server's own store file beside it.
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
+import { z } from "zod";
 
 const PREFIX = "exosurface.surfaces.";
 
@@ -212,6 +213,60 @@ export function damageVersions(dataDir: string, surface: string, name: string | 
       ? database.prepare(`DELETE FROM ${table} WHERE session = ? AND "${column}" = ?`).run(surface, name)
       : database.prepare(`UPDATE ${table} SET body = ? WHERE session = ? AND "${column}" = ?`).run(body, surface, name);
     if (Number(done.changes) !== 1) throw new Error(`there is no ${column} ${String(name)}`);
+  } finally {
+    database.close();
+  }
+}
+
+// What is read here goes into SQL or back into the file: what is not text there is an error, never made into some.
+const Named = z.array(z.object({ name: z.string() }).strict());
+const Forms = z.array(z.object({ name: z.string(), definition: z.string() }).strict());
+const quoted = (name: string) => `"${name.replaceAll('"', '""')}"`;
+
+/** Everything this plugin has on disk, whoever's: the rows of its tables, its texts, and the form recorded of each. Two looks at the same data are equal. */
+export function everyRow(dataDir: string): readonly string[] {
+  const database = new DatabaseSync(storeOf(dataDir), { readOnly: true });
+  try {
+    const all = (from: string, sql: string, ...given: string[]) => database.prepare(sql).all(...given).map((row) => `${from} ${JSON.stringify(row)}`);
+    const tables = Named.parse(database.prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name LIKE ?").all(`${PREFIX}%`));
+    return [
+      ...tables.flatMap(({ name }) => all(name, `SELECT * FROM ${quoted(name)}`)),
+      ...all("form", "SELECT * FROM chord_tables WHERE name LIKE ?", `${PREFIX}%`),
+      ...all("document", "SELECT * FROM chord_documents WHERE owner LIKE ?", `${PREFIX}%`),
+      ...all("revision", "SELECT r.* FROM chord_revisions r JOIN chord_documents d ON d.id = r.document_id WHERE d.owner LIKE ?", `${PREFIX}%`),
+    ].sort();
+  } finally {
+    database.close();
+  }
+}
+
+/** What each says of which tables. */
+const FORMS = {
+  newer: ["'$.version', json_extract(definition, '$.version') + 1", `${PREFIX}%.blocks`],
+  other: ["'$.fingerprint', 'another'", `${PREFIX}%`],
+  halfway: ["'$.state', 'migrating'", `${PREFIX}%.blocks`],
+} as const;
+/**
+ * Has the store file say that a version unknown to the running one saved it: `newer`, the blocks' table one version further, as
+ * after going back to an older version; `other`, every table of the plugin in another form; `halfway`, the blocks' table being
+ * changed by a version that stopped. Its server is stopped meanwhile.
+ * Gives what makes the file say again what it said.
+ */
+export function savedByAnother(dataDir: string, form: keyof typeof FORMS): () => void {
+  const database = new DatabaseSync(storeOf(dataDir), { timeout: 10_000 });
+  try {
+    const [what, where] = FORMS[form];
+    const were = Forms.parse(database.prepare("SELECT name, definition FROM chord_tables WHERE name LIKE ?").all(where));
+    if (were.length === 0) throw new Error("the plugin has no such table");
+    database.prepare(`UPDATE chord_tables SET definition = json_set(definition, ${what}) WHERE name LIKE ?`).run(where);
+    return () => {
+      const again = new DatabaseSync(storeOf(dataDir), { timeout: 10_000 });
+      try {
+        for (const { name, definition } of were) again.prepare("UPDATE chord_tables SET definition = ? WHERE name = ?").run(definition, name);
+      } finally {
+        again.close();
+      }
+    };
   } finally {
     database.close();
   }
