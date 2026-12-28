@@ -7,9 +7,10 @@
 //   node test-parts.ts --record RUN|FILE    writes test-times.json from a CI run's log (`gh run view RUN --log`, or a
 //                                           file with it); reads no standard input
 // As a reporter of `node --test` (the default export) it prints the line of each file's time that --record reads, and
-// makes the part red over a skipped test (#562): green means that every test ran. A test that can not run in CI stands in
-// allowed-skips.json, by file and name, with the reason and what proves its rule instead. That list only gets shorter:
-// a test on it that is not skipped, or is not there, is red too, until it leaves the list.
+// makes the part red over a skipped test (#562): green means that every test ran. One marked todo counts as skipped:
+// node passes it also when it fails. A test that can not run in CI stands in allowed-skips.json, by file and name, with
+// the reason and what proves its rule instead. That list only gets shorter: a test on it that is not skipped, or is not
+// there, is red too, until it leaves the list.
 import { spawnSync } from 'node:child_process';
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { join, relative, resolve } from 'node:path';
@@ -105,6 +106,9 @@ function main([mode, ...args]: string[]): string {
   throw new Error('takes --files I/N, --show GROUP N or --record RUN|FILE');
 }
 
+/** Why a test is marked so, or undefined when it is not. */
+const reasonOf = (mark: string | boolean | undefined): string | undefined => (mark === undefined || mark === false ? undefined : typeof mark === 'string' && mark !== '' ? mark : 'no reason given');
+
 /** What is wrong with these skipped tests: those not allowed, and those allowed that were not skipped. */
 function wrongSkips(seen: Map<string, Map<string, string | undefined>>): string[] {
   const allowed = allowedSchema.parse(JSON.parse(readFileSync(allowedFile, 'utf8')));
@@ -132,7 +136,8 @@ export default async function* ofPart(events: AsyncIterable<TestEvent>): AsyncGe
     const tests = seen.get(file) ?? new Map<string, string | undefined>();
     seen.set(file, tests);
     if (!whole) {
-      const why = data.skip === undefined || data.skip === false ? undefined : typeof data.skip === 'string' && data.skip !== '' ? data.skip : 'no reason given';
+      const said = reasonOf(data.todo);
+      const why = reasonOf(data.skip) ?? (said === undefined ? undefined : `todo: ${said}`);
       // Of two tests with one name, one that is not skipped hides none that is.
       tests.set(data.name, tests.get(data.name) ?? why);
     } else if (!file.startsWith('..')) yield `test file time: ${file} ${data.details.duration_ms.toFixed(0)} ms\n`;

@@ -106,19 +106,23 @@ void test('gate-parts: a skipped test makes its part red and is named with its r
   const bb = 'bb-plugin-exosurface/test', roam = 'roam-plugin-exosurface/test';
   const skipped = (name: string, why: string) => `test('${name}', { skip: '${why}' }, () => {});`;
   const runs = (name: string) => `test('${name}', () => {});`;
-  /** Each file is alone in its part. What its part must say, or nothing when it is green. */
-  const cases: Record<string, [body: string, says?: string[]]> = {
+  const fails = `throw new Error('fails')`;
+  const list = 'on the list plugins/bb-plugin-exosurface/scripts/allowed-skips.json, but';
+  /** Each file is alone in its part. What its part says of it in red; nothing when it is green. */
+  const cases: Record<string, [body: string, ...red: string[]]> = {
     [`${bb}/runs.test.ts`]: [runs('one')],
-    [`${bb}/planted.test.ts`]: [skipped('planted in BB', 'no such tool'), ['planted.test.ts: planted in BB', 'no such tool']],
+    [`${bb}/planted.test.ts`]: [skipped('planted in BB', 'no such tool'), 'planted in BB (no such tool)'],
     [`${bb}/listed.test.ts`]: [skipped('may skip', 'known')],
-    [`${roam}/runs.test.ts`]: [runs('one')],
-    [`${roam}/planted.test.ts`]: [skipped('planted in Pi Roam', 'only when asked'), ['planted.test.ts: planted in Pi Roam', 'only when asked']],
-    [`${roam}/as-it-runs.test.ts`]: [`test('gives up', (t) => { t.skip('not today'); });`, ['as-it-runs.test.ts: gives up', 'not today']],
-    [`${roam}/group.test.ts`]: [`describe('a group', { skip: 'all of it' }, () => { ${runs('inner')} });`, ['group.test.ts: a group', 'all of it']],
+    [`${roam}/planted.test.ts`]: [skipped('planted in Pi Roam', 'only when asked'), 'planted in Pi Roam (only when asked)'],
+    [`${roam}/as-it-runs.test.ts`]: [`test('gives up', (t) => { t.skip('not today'); });`, 'gives up (not today)'],
+    [`${roam}/group.test.ts`]: [`describe('a group', { skip: 'all of it' }, () => { ${runs('inner')} });`, 'a group (all of it)'],
+    // node takes a test marked todo for passed, also one that fails.
+    [`${roam}/todo.test.ts`]: [`test('put off', { todo: 'next week' }, () => { ${fails}; }); test('puts itself off', (t) => { t.todo(); ${fails}; });`,
+      'put off (todo: next week)', 'puts itself off (todo: no reason given)'],
     [`${roam}/listed.test.ts`]: [`${skipped('may skip', 'known')} ${runs('one')}`],
-    [`${roam}/not-all.test.ts`]: [`${skipped('may skip', 'known')} ${skipped('another', 'new')}`, ['not-all.test.ts: another', 'new']],
-    [`${roam}/listed-runs.test.ts`]: [runs('may skip'), ['listed-runs.test.ts: may skip']],
-    [`${roam}/listed-gone.test.ts`]: [runs('one'), ['listed-gone.test.ts: may skip']],
+    [`${roam}/not-all.test.ts`]: [`${skipped('may skip', 'known')} ${skipped('another', 'new')}`, 'another (new)'],
+    [`${roam}/listed-runs.test.ts`]: [runs('may skip'), `may skip: ${list} it ran`],
+    [`${roam}/listed-gone.test.ts`]: [runs('one'), `may skip: ${list} there is no such test`],
   };
   const listed = Object.keys(cases).filter((file) => /listed|not-all/u.test(file)).map((file) => ({ file: `plugins/${file}`, reason: 'known', instead: 'a demo', tests: ['may skip'] }));
   const bodies = Object.fromEntries(Object.entries(cases).map(([file, [body]]) => [file, body]));
@@ -127,11 +131,9 @@ void test('gate-parts: a skipped test makes its part red and is named with its r
   assert.deepEqual(parts.map(({ file }) => file).sort(), Object.keys(cases).sort());
   for (const { part, file } of parts) {
     const { status, stdout, stderr } = gate('--part', part);
-    const says = cases[file]?.[1];
-    assert.equal(status === 0, says === undefined, `${file}: exit ${String(status)}\n${stdout}${stderr}`);
-    const named = stdout.split('\n').filter((line) => line.startsWith('skipped tests: RED'));
-    assert.equal(named.length, says === undefined ? 0 : 1, stdout);
-    for (const word of says ?? []) assert.ok(named[0]?.includes(word), `${word} not in: ${String(named[0])}`);
+    const [, ...red] = cases[file] ?? [''];
+    assert.equal(status === 0, red.length === 0, `${file}: exit ${String(status)}\n${stdout}${stderr}`);
+    assert.deepEqual(stdout.split('\n').filter((line) => line.startsWith('skipped tests: RED')), red.map((one) => `skipped tests: RED plugins/${file}: ${one}`));
   }
   const partOf = (file: string) => parts.find((one) => one.file === file)?.part ?? '';
   const emptyList = treeWithTests(t, bodies, []);
