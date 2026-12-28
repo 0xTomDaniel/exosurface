@@ -112,31 +112,23 @@ function useWidth(bar: HTMLElement | null): number {
   return width;
 }
 
-/** Two presses at one place within this are one that was made twice. */
-const QUICK_MS = 500;
+/** So soon after Put back a press on Resume is the second of a double tap: Resume has come to the place it was made at. */
+const DOUBLE_MS = 500;
 
-/** A button may go, or another come in its place, or get the focus, while a finger or a key is on it: a press counts only where it began, a key held down once, and the second of two quick presses not on a button that came to the place of the first. */
+/** A button may go, or another come in its place, or get the focus, while a finger or a key is on it: a press counts only where it began, and a key held down once. A double tap on Put back does not let Exo go on for everyone. */
 function useSafePresses(bar: HTMLElement | null): void {
   useEffect(() => {
     if (bar === null) return;
     const buttonAt = ({ target }: Event) => (target instanceof Element ? target.closest("button") : null);
-    /** `last`: the press before that was taken, also one beside the bar. One that was not does not count: who taps on and on is heard. */
-    let began: Element | null = null, last: { readonly button: Element | null; readonly x: number; readonly y: number; readonly at: number } | null = null;
+    let began: Element | null = null, undone = -Infinity;
     const life = new AbortController(), options = { capture: true, signal: life.signal };
-    const cameToLast = (button: Element | null) => {
-      if (button === null || last === null || button === last.button) return false;
-      const { left, right, top, bottom } = button.getBoundingClientRect();
-      return last.x >= left && last.x <= right && last.y >= top && last.y <= bottom;
-    };
     bar.addEventListener("pointerdown", (event) => { began = buttonAt(event); }, options);
-    document.addEventListener("click", (event) => {
+    bar.addEventListener("click", (event) => {
       // A key's press has no place.
       if (event.detail === 0) return;
-      const button = buttonAt(event), { clientX: x, clientY: y, timeStamp: at } = event;
-      // By the time: a browser may count each of them as the first.
-      const isAgain = last !== null && at - last.at < QUICK_MS && cameToLast(button);
-      if (!event.composedPath().includes(bar) || (button === began && !isAgain)) {
-        last = { button, x, y, at };
+      const button = buttonAt(event), id = button?.closest<HTMLElement>("[data-button]")?.dataset["button"];
+      if (button === began && !(id === "resume" && event.timeStamp - undone < DOUBLE_MS)) {
+        if (id === "undo") undone = event.timeStamp;
         return;
       }
       event.preventDefault();
