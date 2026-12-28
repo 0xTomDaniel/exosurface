@@ -5,12 +5,11 @@ import { mkdir, writeFile } from "node:fs/promises";
 import { createRequire } from "node:module";
 import { dirname, join } from "node:path";
 import { promisify } from "node:util";
-import { BACKGROUND_CONTEXT as context, createHost, type PiRoamPrincipal, webSocketLink } from "@earendil-works/pi-roam/v1";
-import { z } from "zod";
+import type { PiRoamPrincipal } from "@earendil-works/pi-roam/v1";
+import { asOwner } from "../import-bb/as-owner.ts";
 import { PLUGIN_FOLDER } from "./plugin-folder.ts";
 import type { Server } from "../test/support.ts";
 
-type Client = Awaited<ReturnType<Server["client"]>>;
 /** The files of a Pi's config folder, by name, each as the JSON it holds. */
 type Files = Readonly<Record<string, Readonly<Record<string, unknown>>>>;
 
@@ -45,6 +44,8 @@ export async function machineAt(home: string, files: Files = {}, port = "0") {
   process.once("exit", () => { spawnSync(process.execPath, [command, "stop"], { env, cwd: home, timeout: 15_000 }); });
   const open = new Set<() => void>();
   return {
+    /** What a command run on this machine has around it. */
+    env,
     /** Where its Pi Roam keeps its data, as a test server's `dataDir`; not there before the first start. */
     dataDir: join(home, "data", "pi", "pis", "default"),
     write,
@@ -54,29 +55,9 @@ export async function machineAt(home: string, files: Files = {}, port = "0") {
      */
     start: async (...how: readonly string[]): Promise<Pick<Server, "client"> & { readonly owner: PiRoamPrincipal }> => {
       const printed = await roam(...(how.length === 0 ? ["start"] : how), "--port", port);
-      const link = /http:\/\/127\.0\.0\.1:\d+\/_pi-roam\/sign-in\/owner\/#\S+/.exec(printed)?.[0];
-      if (link === undefined) throw new Error(`no owner link in: ${printed}`);
-      const { origin, pathname, hash } = new URL(link);
-      const answer = await fetch(`${origin}${pathname}`, { method: "POST", headers: { "content-type": "application/json", origin }, body: JSON.stringify({ token: hash.slice(1) }) });
-      if (!answer.ok) throw new Error(`not signed in: ${String(answer.status)}`);
-      const { token } = z.object({ token: z.string() }).parse(await answer.json());
-      // The server takes who it is from the token; the name here is never sent.
-      const owner = { kind: "person", person: "owner", name: "" } as unknown as PiRoamPrincipal;
-      const client = async (who: PiRoamPrincipal): Promise<Client> => {
-        if (who !== owner) throw new Error("only its owner is signed in on this machine");
-        const socket = new WebSocket(`${origin.replace("http", "ws")}/chord`, ["chord", `pi.token.${token}`]);
-        await new Promise<void>((resolve, reject) => {
-          socket.onopen = () => { resolve(); };
-          socket.onerror = () => { reject(new Error(`no connection to ${origin}`)); };
-        });
-        const host = createHost({ onError: () => undefined });
-        host.connect(webSocketLink(socket), { principal: { kind: "server" } }, context);
-        await host.load([], context);
-        open.add(() => { socket.close(); void host.close(context).catch(() => undefined); });
-        // Cast: PiRoamPrincipal is no Principal under this package's compiler rules (server-host.ts).
-        return host as unknown as Client;
-      };
-      return { owner, client };
+      const me = await asOwner(printed);
+      open.add(me.close);
+      return me;
     },
     /** Another link for its owner, for a browser: the one that `start` used is spent. */
     link: async () => /http:\/\/127\.0\.0\.1:\d+\/_pi-roam\/sign-in\/owner\/#\S+/.exec(await roam("start"))?.[0],

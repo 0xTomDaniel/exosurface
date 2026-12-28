@@ -2,7 +2,7 @@
 // FOLDER/report and FOLDER/check.json, the surfaces' addresses and every text looked for, and FOLDER/origins.json, where each came from, and runs until it is ended. A file FOLDER/new-link has it write another link.
 //   node demo/import-bb-trial.ts FOLDER COPY PORT HOST   HOST: a name it is to answer to as well, or ""
 import { existsSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
-import { dirname, join } from "node:path";
+import { join } from "node:path";
 import { BACKGROUND_CONTEXT as context, DefaultApp, idOf, PI_WORKSPACE, ThingsList, until, withTicks, Workspace } from "@earendil-works/pi-roam/v1";
 import { BackupKind } from "@earendil-works/pi-roam/v1/backup";
 import { PublicAddressKind } from "@earendil-works/pi-roam/v1/public-address";
@@ -10,11 +10,12 @@ import { targetPath, within } from "@earendil-works/pi-roam/v1/testing";
 import { z } from "zod";
 import { SurfaceView } from "../contract.ts";
 import { ExoApp, MyHome } from "../home/contract.ts";
-import { markOf } from "../import-bb/blocks.ts";
 import { pagesIn } from "../import-bb/copy.ts";
 import { importSurfaces } from "../import-bb/import.ts";
 import type { Saved } from "../import-bb/count.ts";
+import { originsOf } from "../import-bb/origins.ts";
 import { report } from "../import-bb/report.ts";
+import { threadsBeside } from "../import-bb/threads.ts";
 import { closing, runDemo } from "./limits.ts";
 import { machineAt } from "./own-roam.ts";
 
@@ -65,28 +66,15 @@ runDemo(async () => {
     await address.change({ add: [host] }, context);
   }
 
-  // {"<thread id>": "title"} beside the copy, if someone put it there. An error of the parser's would show some of it.
-  const names = join(dirname(copy), "names.json");
-  const titles = new Map<string, string>();
-  try {
-    if (existsSync(names)) for (const [thread, title] of Object.entries(z.record(z.unknown()).parse(JSON.parse(readFileSync(names, "utf8"))))) if (typeof title === "string") titles.set(thread, title);
-  } catch {
-    throw new Error("names.json beside the copy cannot be read");
-  }
-  const found = pagesIn(copy, titles);
+  const threads = threadsBeside(copy);
+  const found = pagesIn(copy, threads);
   const outcomes = await importSurfaces(connection, found.surfaces);
-  const { lines } = report(found, outcomes, { words: false });
+  const { lines } = report(found, outcomes, { say: "numbers" });
 
   const { place } = await connection.get(MyHome, {}, context);
   const home = await until(place, (known) => known !== null, within("the person's place", context));
   if (home === null) throw new Error("no place of the person's");
-  // For what may come later of the same threads. A mark is a hash of thread and page, so it leads back by this file alone.
-  named("origins.json", JSON.stringify(outcomes.flatMap((one, n) => {
-    const { [n]: surface } = found.surfaces;
-    if (surface === undefined) return [];
-    const { sessionId, epoch, at: date } = surface.written;
-    return [{ surface: n + 1, session: "session" in one ? one.session : null, thread: surface.from, sessionId, epoch, date, pages: surface.pages.map(({ from }) => ({ id: from.slice(surface.from.length + 1), mark: markOf(from) })) }];
-  }), null, 1));
+  named("origins.json", originsOf(found, outcomes));
   named("check.json", JSON.stringify(outcomes.flatMap((one, at) => (one.kind !== "made" ? [] : [{
     surface: at + 1,
     path: targetPath([pi.workspace, home, one.session], { kind: "workspace", workspace: one.session }, { kind: "view", view: SurfaceView }),
@@ -102,7 +90,7 @@ runDemo(async () => {
   await linked();
   const { device } = z.object({ device: z.string() }).parse(JSON.parse(readFileSync(join(machine.dataDir, "backup-device.json"), "utf8")));
   named("report", [
-    ...lines, `${String(found.surfaces.filter(({ from, name }) => titles.get(from)?.trim() === name).length)} surfaces have the title of their thread`, `device id, made here: ${device}`, "backup: off, with no target", "",
+    ...lines, `${String(found.surfaces.filter(({ from, name }) => name !== "" && threads.get(from)?.title === name).length)} surfaces have the title of their thread`, `device id, made here: ${device}`, "backup: off, with no target", "",
   ].join("\n"));
   // Until the service is ended.
   for (;;) {

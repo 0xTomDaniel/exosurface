@@ -1,5 +1,5 @@
 // What an import says. Surfaces and pages go by their number in the copy: no name and no word of a page is in it, so that it can be
-// shown for a person's own pages, unless `words` asks for them.
+// shown for a person's own pages, unless `say` asks for the names, for their own screen, or for all words.
 import { NAME_MAX } from "@earendil-works/pi-roam/v1";
 import type { Found } from "./copy.ts";
 import type { Outcome, PageOutcome } from "./import.ts";
@@ -14,11 +14,12 @@ function times(all: readonly string[]): string[] {
   return [...counts].map(([one, count]) => `${one} x${String(count)}`);
 }
 
-/** The lines of the report, and whether every surface came or was here, with all of its pages. */
-export function report({ unread, empty }: Pick<Found, "unread" | "empty">, outcomes: readonly Outcome[], { words }: { readonly words: boolean }): { readonly lines: readonly string[]; readonly allCame: boolean } {
+/** The lines of the report; whether every surface that was to come is there now. */
+export function report({ unread, empty, archived }: Pick<Found, "unread" | "empty" | "archived">, outcomes: readonly Outcome[], { say }: { readonly say: "numbers" | "names" | "words" }): { readonly lines: readonly string[]; readonly allThere: boolean } {
+  const [names, words] = [say !== "numbers", say === "words"];
   const own = (said: string) => (words && said !== "" ? `: ${said}` : "");
   const pageLines = (page: PageOutcome, at: number): string[] => {
-    const name = `  page ${String(at + 1)}${words ? ` "${page.name}"` : ""}`;
+    const name = `  page ${String(at + 1)}${names ? ` "${page.name}"` : ""}`;
     if (!page.came) return [`${name}: COULD NOT BE READ, a heading and a line stand for it${own(page.cause)}`];
     const { notes, count: { texts, values } } = page;
     const said = times(notes.map(({ part, what, left, words: held }) => `${left ? "left out" : "changed"}: ${part.replace(/ \d+$/, "")}, ${what}${own(held)}`));
@@ -26,7 +27,7 @@ export function report({ unread, empty }: Pick<Found, "unread" | "empty">, outco
     return said.length + missing.length === 0 ? [] : [name, ...[...said, ...missing].map((one) => `    ${one}`)];
   };
   const lines = outcomes.flatMap((one, at) => {
-    const surface = `surface ${String(at + 1)}${words ? ` (${one.from}, "${one.name}")` : ""}`;
+    const surface = `surface ${String(at + 1)}${names ? ` "${one.name}"` : ""}`;
     if (one.kind === "here already") return [`${surface}: here already, left as it is${one.placed ? "" : "; IT HAS NO PLACE for BB's chat"}`];
     if (one.kind === "failed") return [`${surface}: NOT MADE${own(one.why)}`];
     const came = one.pages.filter((page): page is Came => page.came);
@@ -41,9 +42,10 @@ export function report({ unread, empty }: Pick<Found, "unread" | "empty">, outco
   return {
     lines: [
       ...lines,
-      ...unread.map(({ from, why }, at) => `unreadable surface ${String(at + 1)}${words ? ` (${from}): ${why}` : ""}`),
+      ...unread.map(({ from, why }, at) => `unreadable surface ${String(at + 1)}${names ? ` (${from})` : ""}${own(why)}`),
+      ...(archived.length === 0 ? [] : [`${some(archived.length, "surface")} archived in BB, left there${names ? `: ${archived.map((name) => `"${name}"`).join(", ")}` : ""}`]),
       `${some(outcomes.length + unread.length + empty, "surface")}: ${String(made.length)} made, ${String(outcomes.filter(({ kind }) => kind === "here already").length)} here already, ${String(outcomes.filter(({ kind }) => kind === "failed").length)} not made, ${String(unread.length)} unreadable, ${String(empty)} without a page; ${some(pages.length, "page")} on those made, ${String(pages.filter(({ came }) => !came).length)} of them unreadable`,
     ],
-    allCame: unread.length === 0 && outcomes.every((one) => one.kind === "here already" || one.kind === "made" && one.pages.every(({ came }) => came)),
+    allThere: unread.length === 0 && outcomes.every(({ kind }) => kind !== "failed"),
   };
 }

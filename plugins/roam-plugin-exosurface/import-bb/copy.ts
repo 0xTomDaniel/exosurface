@@ -1,12 +1,16 @@
 // The pages in a copy of BB's Exosurface state folder: `workspace/latest.json` for Home, `threads/<thread>/workspace/latest.json`
 // for every other surface. The copy is only ever read, and a folder that BB itself may be using is refused before it is opened.
-import { existsSync, readdirSync, readFileSync, realpathSync, statSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync, realpathSync as inLetters, statSync } from "node:fs";
 import { homedir } from "node:os";
 import { join, relative, sep } from "node:path";
 import { z } from "zod";
 import { moduleData, moduleIds, moduleNodes, type PageComponent, prop, validateSnapshot } from "../../bb-plugin-exosurface/legacy/surface/src/workspace.ts";
 import { nativeFocus, surfaceTitle } from "../../bb-plugin-exosurface/legacy/surface/src/stage.ts";
 import { linesOf } from "./markdown.ts";
+import type { Thread } from "./threads.ts";
+
+/** As the disk has it: macOS takes a path in any mix of capitals. */
+const { native: realpathSync } = inLetters;
 
 export interface BbPage {
   /** Where it was: its surface in the copy, and its id there. The same in every copy. */
@@ -27,16 +31,20 @@ export interface BbSurface {
   /** "Home", else what BB calls the thread, which is not in the copy but given with it, else its first page's name. */
   readonly name: string;
   readonly pages: readonly (BbPage | TornPage)[];
+  /** What BB knows of the thread, as far as it was given. */
+  readonly thread?: Thread;
   /** What its file says of itself: the session of Exo's that wrote it, its epoch, and when the file was written. */
   readonly written: { readonly sessionId: unknown; readonly epoch: unknown; readonly at: string };
 }
 export interface Found {
-  /** The one written last comes last. */
+  /** The one last at work comes last: by BB's date of the thread, else by its file's. */
   readonly surfaces: readonly BbSurface[];
   /** Surfaces of which nothing could be read, and why. */
   readonly unread: readonly { readonly from: string; readonly why: string }[];
   /** How many surfaces have no page. */
   readonly empty: number;
+  /** The names of those archived in BB, which stay behind unless they are asked for. */
+  readonly archived: readonly string[];
 }
 
 const stored = z.object({ sessionId: z.unknown(), epoch: z.unknown(), workspace: z.object({ revision: z.unknown(), messages: z.array(z.record(z.string(), z.unknown())), kept: z.array(z.string()).optional(), incremental: z.unknown(), layout: z.object({ focus: z.string().optional() }).optional().catch(undefined) }).nullable() });
@@ -57,14 +65,14 @@ function notLive(path: string): string {
 
 const message = (error: unknown) => (error instanceof Error ? error.message : String(error)).split("\n").join(" ").slice(0, 300);
 
-/** `titles`: what BB calls each thread, by its id, as far as known. */
-export function pagesIn(copy: string, titles: ReadonlyMap<string, string> = new Map()): Found {
+/** `threads`: what BB knows of each thread, by its id. `archived`: those archived there come too. */
+export function pagesIn(copy: string, threadsKnown: ReadonlyMap<string, Thread> = new Map(), { archived = false }: { readonly archived?: boolean } = {}): Found {
   const root = notLive(copy);
   const threads = join(root, "threads");
   const homes = [root, ...(existsSync(threads) ? readdirSync(threads).sort().map((thread) => join(threads, thread)) : [])];
   const files = homes.map((home) => ({ home, file: join(home, "workspace", "latest.json") })).filter(({ file }) => existsSync(file));
   if (files.length === 0) throw new Error(`${copy} holds no workspace/latest.json: name a copy of Exosurface's own state folder in BB.`);
-  const found = { surfaces: [] as BbSurface[], unread: [] as { from: string; why: string }[], empty: 0 };
+  const found = { surfaces: [] as BbSurface[], unread: [] as { from: string; why: string }[], empty: 0, archived: [] as string[] };
   for (const { home, file } of files) {
     const surface = home === root ? "Home" : relative(threads, home);
     try {
@@ -72,14 +80,18 @@ export function pagesIn(copy: string, titles: ReadonlyMap<string, string> = new 
       const { workspace, sessionId, epoch } = stored.parse(JSON.parse(readFileSync(file, "utf8")));
       const pages = workspace === null ? [] : pagesOf(surface, workspace);
       const [first] = pages;
-      const title = titles.get(surface)?.trim() ?? "";
+      const thread = home === root ? undefined : threadsKnown.get(surface);
+      const title = home === root ? "Home" : thread?.title ?? "";
+      const name = title === "" ? first?.name ?? "" : title;
       if (first === undefined) found.empty += 1;
-      else found.surfaces.push({ from: surface, name: home === root ? "Home" : title === "" ? first.name : title, pages, written: { sessionId, epoch, at: statSync(file).mtime.toISOString() } });
+      else if (thread?.archived !== undefined && !archived) found.archived.push(name);
+      else found.surfaces.push({ from: surface, name, pages, ...(thread !== undefined && { thread }), written: { sessionId, epoch, at: statSync(file).mtime.toISOString() } });
     } catch (error) {
       found.unread.push({ from: surface, why: message(error) });
     }
   }
-  found.surfaces.sort((one, other) => Date.parse(one.written.at) - Date.parse(other.written.at));
+  const lastAt = ({ thread, written }: BbSurface) => Date.parse(thread?.updated ?? written.at);
+  found.surfaces.sort((one, other) => lastAt(one) - lastAt(other));
   return found;
 }
 

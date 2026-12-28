@@ -1,15 +1,19 @@
 // The demo behind demo/import-bb. Each step prints what it saw and checks it; the first that is not as it should be ends it.
 import assert from "node:assert/strict";
+import { execFile, spawn } from "node:child_process";
+import { once } from "node:events";
 import { createHash } from "node:crypto";
-import { mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { cpSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
+import { promisify } from "node:util";
 import { build } from "esbuild";
 import { BACKGROUND_CONTEXT as context, type SessionId, until } from "@earendil-works/pi-roam/v1";
+import { MySignIns } from "@earendil-works/pi-roam/v1/sign-in";
 import { Browser, owner, targetPath, thingsStore, within } from "@earendil-works/pi-roam/v1/testing";
 import { SurfaceView } from "../contract.ts";
-import { MyHome } from "../home/contract.ts";
+import { MyHome, MySurfaces } from "../home/contract.ts";
 import { type BbPage, pagesIn } from "../import-bb/copy.ts";
 import { importSurfaces } from "../import-bb/import.ts";
 import { report } from "../import-bb/report.ts";
@@ -18,6 +22,7 @@ import { pageOf } from "../test/lean-server.ts";
 import { clientOf } from "../test/support.ts";
 import { requireChromium } from "./chromium.ts";
 import { closing, limited, runDemo } from "./limits.ts";
+import { machineAt } from "./own-roam.ts";
 import { wholePicture } from "./picture.ts";
 import { PLUGIN_FOLDER } from "./plugin-folder.ts";
 import { handsOn, WIDE } from "./surface-page.ts";
@@ -72,6 +77,53 @@ async function asInBb(pages: readonly BbPage[], folder: string): Promise<void> {
   await close();
 }
 
+/** The command as a person runs it, into a Pi Roam run by its own command, on a machine of its own. */
+async function byCommand(own: string): Promise<void> {
+  const [home, kept] = [mkdtempSync(join(tmpdir(), "import-bb-home-")), join(own, "kept")];
+  const copy = join(kept, "state");
+  mkdirSync(copy, { recursive: true });
+  madeUpCopy(copy);
+  cpSync(join(copy, "threads", "trip-1"), join(copy, "threads", "trip-2"), { recursive: true });
+  const about = (title: string, archivedAt: number | null) => ({ title, createdAt: Date.UTC(2020, 0, 1), updatedAt: Date.UTC(2020, 0, 2), archivedAt });
+  writeFileSync(join(kept, "names-dates.json"), JSON.stringify({ "trip-1": about("Boat", null), "trip-2": about("Old train", Date.UTC(2020, 0, 3)) }));
+  const was = digest(copy);
+  const machine = await machineAt(home);
+  // Its command runs in `home`, so that goes last.
+  const end = closing("the machine", async () => { await machine.stop(); rmSync(home, { recursive: true, force: true }); });
+  const args = (...more: string[]) => ["--disable-warning=ExperimentalWarning", "import-bb/command.ts", copy, "--pi", "default", ...more];
+  const how = { cwd: join(import.meta.dirname, ".."), env: machine.env };
+  const command = (...more: string[]) => limited("the command", async () => (await promisify(execFile)(process.execPath, args(...more), how)).stdout);
+  await assert.rejects(command(), /no Pi Roam runs there \(--pi default\): start it first/);
+  console.log("\nthe command, where no Pi Roam runs: refused, none started");
+
+  const { owner: person, client } = await limited("Pi Roam by its command", () => machine.start());
+  const roam = await client(person, context);
+  const { surfaces } = await roam.get(MySurfaces, {}, context);
+  const names = async (count: number) => (await until(surfaces, (all) => (all?.length ?? 0) >= count, within(`${String(count)} surfaces`, context)))?.map(({ name }) => name);
+  const { list } = await roam.get(MySignIns, {}, context);
+  const signIns = async () => (await until(list, () => true, context)).rows.length;
+
+  const stopped = spawn(process.execPath, args(), { ...how, stdio: "ignore" });
+  await names(1);
+  stopped.kill("SIGKILL");
+  await once(stopped, "exit");
+  const before = await signIns();
+  const said = await command();
+  console.log(`killed at its first surface, then run again:\n${said}`);
+  assert.match(said, /1 surface archived in BB, left there: "Old train"/);
+  assert.deepEqual((await names(2))?.toSorted(), ["Boat", "Home"]);
+  const origins = join(kept, "origins.json");
+  assert.equal(statSync(origins).mode & 0o777, 0o600);
+  const all = JSON.parse(readFileSync(origins, "utf8")) as { readonly by: { readonly version: string; readonly commit: string | null }; readonly surfaces: readonly { readonly thread: string; readonly session: string | null }[] };
+  assert.deepEqual(all.surfaces.map(({ thread, session }) => [thread, session !== null]), [["trip-1", true], ["Home", true]]);
+  assert.match(await command("--archived"), /1 made, 2 here already/);
+  assert.deepEqual((await names(3))?.toSorted(), ["Boat", "Home", "Old train"]);
+  await until(list, ({ rows }) => rows.length === before, within("the command's own sign-ins to end", context));
+  assert.equal(digest(copy), was);
+  console.log("  with --archived the one left behind came too; no sign-in of a finished run is left; the copy is as before");
+  await end();
+}
+
 async function demo(): Promise<void> {
   requireChromium();
   const [copy, own] = [mkdtempSync(join(tmpdir(), "bb-copy-")), mkdtempSync(join(tmpdir(), "import-bb-"))];
@@ -88,7 +140,7 @@ async function demo(): Promise<void> {
   const { server, browser, as } = page;
   const run = async () => limited("the import", async () => importSurfaces(await server.client(as, context), found.surfaces));
   const first = await run();
-  const said = report(found, first, { words: true });
+  const said = report(found, first, { say: "words" });
   console.log(["\nimported:", ...said.lines].join("\n"));
   assert.deepEqual(first.flatMap((one) => (one.kind === "made" ? one.pages.flatMap((page) => (page.came ? [] : [page.from])) : [one.kind])), ["trip-1/torn"]);
 
@@ -175,7 +227,7 @@ async function demo(): Promise<void> {
   console.log(`  typed in and saved: ${kinds(true)}\n  not typed in, by today's editor: ${kinds(false)}`);
 
   const second = await run();
-  console.log(["\nimported again:", ...report(found, second, { words: false }).lines].join("\n"));
+  console.log(["\nimported again:", ...report(found, second, { say: "numbers" }).lines].join("\n"));
   assert.ok(second.every((one) => one.kind === "here already" && one.placed), "a surface has no place for BB's chat");
   console.log("  each has the place for BB's chat, written before anything else");
   assert.deepEqual(second.map((one) => [one.kind, "session" in one && one.session]), first.map((one) => ["here already", "session" in one && one.session]));
@@ -184,6 +236,7 @@ async function demo(): Promise<void> {
   assert.equal(digest(copy), was);
   console.log(`  the copy is byte for byte as before: sha256 ${was}`);
   assert.deepEqual([browser.errors, server.errors], [[], []]);
+  await byCommand(own);
   console.log("import-bb: ok");
 }
 runDemo(demo);

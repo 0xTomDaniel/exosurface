@@ -2,19 +2,22 @@
 // and values. Through
 // the import itself, on Pi Roam's offline test server; what is on a surface is read back from its document.
 import assert from "node:assert/strict";
-import { cpSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, symlinkSync } from "node:fs";
+import { cpSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, before, describe, it } from "node:test";
 import { BACKGROUND_CONTEXT as context, until } from "@earendil-works/pi-roam/v1";
 import { type TestServer, within } from "@earendil-works/pi-roam/v1/testing";
+import { z } from "zod";
 import { SurfaceActs, SurfaceReport } from "../contract.ts";
 import { SurfaceDocument } from "../document-contract.ts";
 import { EarlierChat } from "../earlier-chat/contract.ts";
 import { MySurfaces } from "../home/contract.ts";
 import { pagesIn } from "../import-bb/copy.ts";
 import { type Connection, importSurfaces, type Outcome } from "../import-bb/import.ts";
+import { originsOf } from "../import-bb/origins.ts";
 import { report } from "../import-bb/report.ts";
+import { threadsBeside } from "../import-bb/threads.ts";
 import { madeUpCopy } from "./bb-copy.ts";
 import { clientOf, newSurface, opened, personAt, startServer } from "./support.ts";
 
@@ -161,8 +164,8 @@ void describe("Pages from BB", () => {
     const ann = await personAt(server, "Ann");
     const { surfaces, unread } = pagesIn(copy);
     const title = "What BB calls this thread, in more than the forty-eight letters of a page's name";
-    const named = (titles: [string, string][]) => pagesIn(copy, new Map(titles)).surfaces.map(({ name }) => name);
-    assert.deepEqual([named([["trip-1", title]]), named([["trip-1", " "]])], [["Home", title], ["Home", "Torn"]]);
+    const named = (titles: [string, string][]) => pagesIn(copy, new Map(titles.map(([id, one]) => [id, { title: one }]))).surfaces.map(({ name }) => name);
+    assert.deepEqual([named([["trip-1", title]]), named([["trip-1", ""]])], [["Home", title], ["Home", "Torn"]]);
     assert.deepEqual([unread, surfaces.map(({ from, name, pages }) => [from, name, pages.map((page) => [page.from.split("/")[1], page.name, "why" in page])])], [[], [
       ["Home", "Home", [["every", "Every block", false], ["older", "Earlier blocks", false], ["more", "Odds and ends", false], ["loose", "Loose", false]]],
       ["trip-1", "Torn", [["torn", "Torn", true], ["guest", "Guest", false], ["raw", "Raw", false], ["second", "Second guest, who comes on the late train and stays the night", false]]],
@@ -230,7 +233,7 @@ button call default Guest name | Call`));
     const { count, deepest } = page("more");
     assert.deepEqual([count.texts.missing, count.values.missing, count.styled, deepest, page("second").deepest], [[], ["share 0.5"], 4, 0, 1]);
 
-    const { lines } = report({ unread, empty: 0 }, outcomes, { words: false });
+    const { lines } = report({ unread, empty: 0, archived: [] }, outcomes, { say: "numbers" });
     assert.match(lines.find((line) => line.startsWith("surface 2:")) ?? "", /^surface 2: pages 4 in, 3 out; .* 1 headings at the deepest level;/);
     assert.ok(lines.includes("  page 1: COULD NOT BE READ, a heading and a line stand for it") && lines.includes("    left out: Flow, the colours of its steps x1"), lines.join("\n"));
     assert.doesNotMatch(lines.join("\n"), /Every|Odds|Guest|Torn|Second|Lisbon|trip-1/);
@@ -309,6 +312,37 @@ button call default Guest name | Call`));
       const third = await importSurfaces(roam, surfaces);
       assert.deepEqual(third.map((one) => [one.kind, one.kind === "here already" && one.placed]), [["here already", true], ["here already", true]]);
     }));
+  });
+
+  void it("come with what BB knows of each thread: the one last at work last, its dates in the origins, one archived there left behind unless asked for", () => {
+    const folder = mkdtempSync(join(tmpdir(), "bb-dates-"));
+    try {
+      const state = join(folder, "state");
+      madeUpCopy(state);
+      for (const id of ["trip-2", "trip-3"]) cpSync(join(state, "threads", "trip-1"), join(state, "threads", id), { recursive: true });
+      const day = (n: number) => Date.UTC(2020, 0, n);
+      const about = (title: string, updated: number, archivedAt: number | null = null) => ({ title, createdAt: day(1), updatedAt: day(updated), archivedAt });
+      writeFileSync(join(folder, "names.json"), JSON.stringify({ "trip-1": "Older name" }));
+      assert.deepEqual(threadsBeside(state).get("trip-1"), { title: "Older name" });
+      writeFileSync(join(folder, "names-dates.json"), JSON.stringify({ "trip-1": about("Boat", 9), "trip-2": about(" ", 3), "trip-3": about("Old train", 5, day(6)) }));
+
+      const found = pagesIn(state, threadsBeside(state));
+      // Home has no date in BB: its file was written just now.
+      assert.deepEqual([found.surfaces.map(({ from, name }) => [from, name]), found.archived], [[["trip-2", "Torn"], ["trip-1", "Boat"], ["Home", "Home"]], ["Old train"]]);
+      assert.deepEqual(pagesIn(state, threadsBeside(state), { archived: true }).surfaces.map(({ from }) => from), ["trip-2", "trip-3", "trip-1", "Home"]);
+      const said = (say: "numbers" | "names") => report(found, [], { say }).lines.find((line) => line.includes("archived"));
+      assert.deepEqual([said("numbers"), said("names")], ["1 surface archived in BB, left there", '1 surface archived in BB, left there: "Old train"']);
+
+      const origins = z.object({ by: z.object({ version: z.string() }).passthrough(), surfaces: z.array(z.record(z.unknown())) }).parse(JSON.parse(originsOf(found, []))).surfaces;
+      assert.deepEqual(origins.map(({ thread, created, updated }) => [thread, created, updated]), [
+        ["trip-2", "2020-01-01T00:00:00.000Z", "2020-01-03T00:00:00.000Z"], ["trip-1", "2020-01-01T00:00:00.000Z", "2020-01-09T00:00:00.000Z"], ["Home", undefined, undefined],
+      ]);
+
+      writeFileSync(join(folder, "names-dates.json"), JSON.stringify({ "trip-1": { title: "Boat", updatedAt: "Tuesday" } }));
+      assert.throws(() => threadsBeside(state), (error: unknown) => error instanceof Error && error.message.includes("is not as it should be") && !/Boat|Tuesday/.test(error.message));
+    } finally {
+      rmSync(folder, { recursive: true, force: true });
+    }
   });
 
   void it("are read from a copy alone: a folder of BB's own is refused, by a link too", () => {
