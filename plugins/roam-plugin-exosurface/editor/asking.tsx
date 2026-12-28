@@ -3,6 +3,7 @@
 import { type ReactNode, useEffect, useId, useLayoutEffect, useRef } from "react";
 import type { Ref } from "./blocks.ts";
 import { whileSeen } from "./seen.ts";
+import { withoutMarks } from "./word-marks.ts";
 
 /** What the words are about; null: the whole surface. */
 export type About = Ref | null;
@@ -108,7 +109,7 @@ export function Asking({ agent, whole, at, onAt, here, wordsOf, unsent, onUnsent
     <div className="asking" ref={root}>
       <div className="box" hidden={!at.open}>
         <div className="top">
-          <span className="what">{about === null ? `About the whole ${whole}` : `About: ${wordsOf(about)}`}</span>
+          <span className="what">{about === null ? `About the whole ${whole}` : `About: ${withoutMarks(wordsOf(about))}`}</span>
           {about !== null && <button type="button" onClick={() => { toWhole(about); box.current?.focus(); }}>{`Whole ${whole}`}</button>}
         </div>
         <div className="in">

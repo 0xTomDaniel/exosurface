@@ -80,7 +80,7 @@ void it("rule: a drag over a drawn line selects what it goes over, and arrows go
     await surface.says("b", "Take **both** keys");
     await surface.putCaret("a", 6);
     await surface.press("ArrowDown");
-    assert.equal(await surface.caret(), "b: Take *|*both** keys");
+    assert.equal(await surface.caret(), "b: Take **|both** keys", "beside the two stars, not between them");
     assert.equal(await looks.reads("b"), "Take **both** keys");
     await surface.putCaret("c", 9);
     await looks.until("b", "Take both keys");

@@ -18,6 +18,7 @@ import { type MenuBlock, type MenuPage, openBlockMenu } from "./block-menu.ts";
 import { allButKept, inGroup, isKept, keepSeveral, openKeptLook } from "./keeping.ts";
 import { openSeveral } from "./keeping-several.ts";
 import { letterAt, openMarkedLines } from "./marked-lines.ts";
+import { besideMarks, withoutMarks } from "./word-marks.ts";
 import { openHandles } from "./moving-handles.ts";
 import { toldOf } from "./moving-items.ts";
 import { type Marker, markerBehind, markerIn, markerTyped, openPriorityTags, typedPriority } from "./priority.ts";
@@ -277,7 +278,7 @@ export function openLivePage({ box, pressed, diagram, wanted, changed, ask, me, 
     const field = fields.get(ref);
     if (!field) return;
     writeField(field, words(ref, "value"));
-    field.setAttribute("aria-label", words(ref, ""));
+    field.setAttribute("aria-label", withoutMarks(words(ref, "")));
   };
   /** Lines and fields take letters once their text is open. */
   const allow = () => {
@@ -918,7 +919,7 @@ export function openLivePage({ box, pressed, diagram, wanted, changed, ask, me, 
     }
     event.preventDefault();
     typeEarly(next);
-    putCaret(next, at);
+    putCaret(next, besideMarks(words(next, ""), at));
   };
   /** The line that an event is in, when it is typed in. */
   const lineOf = ({ target }: Event) => {

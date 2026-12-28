@@ -13,7 +13,9 @@ import { createRoot } from "react-dom/client";
 import { exoCatalog, type ViewProps } from "../../roam-page-code/built/view.js";
 import type { Ref } from "./blocks.ts";
 import { AmountRow, BarRows, fillRow, formOf, inCells, rowed, type RowForm, rowIn, type RowNow, type RowParts, RowsOf, Steps, TableRows, tagOf, underRow } from "./rows.tsx";
+import { Look } from "./look.tsx";
 import { showLetters, showLook } from "./marked-lines.ts";
+import { withoutMarks } from "./word-marks.ts";
 import { Bars, type ChartProps, Diagram, rounded, SketchedLine, type TableProps, TableView } from "./drawings.tsx";
 import { changesOf, extended, idOf, messagesOf, pageOf, pathOf, refOf, type SurfaceBlock, type SurfacePage, type Words } from "./surface-page.ts";
 
@@ -324,9 +326,9 @@ function Option(held: Held) {
   const on = choice.picked.includes(own);
   return (
     <div className={`pane${on ? " sel" : choice.picked.length > 0 ? " unsel" : ""}`}>
-      <h4>{label}</h4>
+      <h4><Look words={label} /></h4>
       <Chosen.Provider value={null}>{ids.map((id) => held.buildChild(id))}</Chosen.Provider>
-      {!example && <button type="button" className={`pick${on ? " main" : ""}`} aria-label={`${on ? "Picked: " : "Pick: "}${label}`} aria-pressed={on} disabled={!mayChange} onClick={() => { picked(ref, own); }}>
+      {!example && <button type="button" className={`pick${on ? " main" : ""}`} aria-label={`${on ? "Picked: " : "Pick: "}${withoutMarks(label)}`} aria-pressed={on} disabled={!mayChange} onClick={() => { picked(ref, own); }}>
         {on ? "Picked" : "Pick this"}
       </button>}
     </div>
@@ -339,7 +341,7 @@ function ChoicePickerView({ props: { label = "", options, value } }: ViewProps<{
   useLayoutEffect(() => {
     choosing(JSON.parse(choice) as Choice);
   }, [choosing, choice]);
-  return useContext(Filled) || label === "" ? null : <h4>{label}</h4>;
+  return useContext(Filled) || label === "" ? null : <h4><Look words={label} /></h4>;
 }
 
 type TextHeld = ViewProps<{ readonly text?: string; readonly variant?: string }>;
@@ -352,9 +354,9 @@ function TextView({ props: { text = "", variant }, id, metadata }: TextHeld) {
   if (filled) return null;
   const sketched = extended(metadata, "exosurface_sketched") as { readonly line: string; readonly width: number } | undefined;
   if (sketched) return <SketchedLine {...sketched} words={text} />;
-  if (id.startsWith("title_")) return text === "" ? null : <h4>{text}</h4>;
+  if (id.startsWith("title_")) return text === "" ? null : <h4><Look words={text} /></h4>;
   if (id.startsWith("source_")) return <Diagram source={text} other={<OtherDiagram id={id} source={text} />} />;
-  return variant === "caption" ? <div className="note">{text}</div> : <div data-heading={typeof level === "number" ? refOf(id) : undefined}>{text}</div>;
+  return variant === "caption" ? <div className="note"><Look words={text} /></div> : <div data-heading={typeof level === "number" ? refOf(id) : undefined}><Look words={text} /></div>;
 }
 /** A diagram the page draws, where it does. */
 function OtherDiagram({ id, source }: { readonly id: string; readonly source: string }) {
@@ -368,7 +370,7 @@ function OtherDiagram({ id, source }: { readonly id: string; readonly source: st
 }
 function CalloutView({ props: { text = "", title = "", tone = "note" } }: ViewProps<{ readonly text?: string; readonly title?: string; readonly tone?: string }>) {
   useLine({ type: "callout", words: text, title, tone });
-  return useContext(Filled) ? null : <div className="put">{title && <h4>{title}</h4>}{text}</div>;
+  return useContext(Filled) ? null : <div className="put">{title && <h4><Look words={title} /></h4>}<Look words={text} /></div>;
 }
 function DividerView() {
   useLine({ type: "divider", words: "" });
@@ -379,7 +381,7 @@ function CheckBoxView({ props: { label = "", value = false } }: CheckBoxHeld) {
   useLine({ type: "todo", words: label, done: value });
   return null;
 }
-const SampleCheckBox = ({ props: { label = "", value = false } }: CheckBoxHeld) => <div>{`${value ? "✓ " : ""}${label}`}</div>;
+const SampleCheckBox = ({ props: { label = "", value = false } }: CheckBoxHeld) => <div>{value && "✓ "}<Look words={label} /></div>;
 /** The place of a field's editor. */
 function TypedField({ of, field }: { readonly of: Ref; readonly field: NonNullable<DrawingOptions["field"]> }) {
   const place = useRef<HTMLDivElement>(null);
@@ -397,7 +399,7 @@ function ReadValue(held: FieldHeld) {
   const { props: { label = "", value = "" } } = held;
   const number = numberOf(held);
   const shown = number?.unset ? "" : number && value !== "" ? money({ ...number, value: Number(value) }) : String(value);
-  return <div className="read"><span className="note">{label}</span> <span>{shown}</span></div>;
+  return <div className="read"><span className="note"><Look words={label} /></span> <span>{shown}</span></div>;
 }
 function ValueView(held: FieldHeld) {
   const { props: { label = "", value = "" } } = held;
@@ -411,7 +413,7 @@ function WordsView(held: FieldHeld) {
   const { field } = useDrawing();
   const ref = refOf(id);
   if (field && ref !== undefined) return <TypedField of={ref} field={field} />;
-  return exo ? <div className="exo-canvas">{exo}</div> : <div>{`${label} ${String(value)}`}</div>;
+  return exo ? <div className="exo-canvas">{exo}</div> : <div><Look words={label} />{` ${String(value)}`}</div>;
 }
 const TextFieldView = settable((held: FieldHeld) => (numberOf(held) || isTime(held) ? <ValueView {...held} /> : <WordsView {...held} />), ReadValue);
 type SliderHeld = ViewProps<{ readonly label?: string; readonly value?: number; readonly min?: number; readonly max: number }>;
@@ -439,7 +441,7 @@ function SliderView(held: SliderHeld) {
   });
   return (
     <label className="slides">
-      <span>{label}</span> <output>{said}</output>
+      <span><Look words={label} /></span> <output>{said}</output>
       <input ref={input} type="range" min={min} max={max} value={hand ?? value} aria-valuetext={said} disabled={!mayChange}
         onChange={({ target }) => { setHand(target.valueAsNumber); }} onKeyDown={() => { byKey.current = true; }} onKeyUp={leave} onBlur={leave} />
     </label>
@@ -624,11 +626,11 @@ function fill(frame: Frame): void {
   write(p.t, words);
   p.title.hidden = type !== "callout" || title === "";
   if (!p.title.hidden) {
-    p.title.textContent = title;
+    write(p.title, title);
     // The catalog's own look of a title, in its colour for the tone.
     p.title.className = `exo-canvas exo-callout-title exo-callout-${tone}`;
   }
-  const name = words || "empty block";
+  const name = withoutMarks(words) || "empty block";
   frame.classList.toggle("done", type === "todo" && done);
   if (type === "todo") {
     p.ck.checked = done;

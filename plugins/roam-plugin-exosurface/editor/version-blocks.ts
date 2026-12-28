@@ -2,6 +2,7 @@
 // the versions, on the server, and for looking at one, on the page.
 import type { Ref } from "./blocks.ts";
 import type { State } from "./exo-marks.ts";
+import { withoutMarks } from "./word-marks.ts";
 
 /** A block as a version has it. */
 export type Standing = Pick<State, "type" | "value" | "words" | "parent"> & { readonly ref: Ref };
@@ -19,7 +20,7 @@ export function nameOf(ref: Ref, blocks: Blocks): string | null {
   for (const { ref: one, parent, words } of blocks) {
     if (parent !== null && inside.has(parent)) inside.add(one);
     if (!inside.has(one)) continue;
-    const said = [words[""] ?? "", ...Object.values(words)].map((text) => text.replace(/\s+/gu, " ").trim()).find((text) => text !== "");
+    const said = [words[""] ?? "", ...Object.values(words)].map((text) => withoutMarks(text).replace(/\s+/gu, " ").trim()).find((text) => text !== "");
     if (said !== undefined) return said.length > LONGEST ? `${said.slice(0, LONGEST).trimEnd()}…` : said;
   }
   return null;

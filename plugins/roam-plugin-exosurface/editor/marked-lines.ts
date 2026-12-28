@@ -4,9 +4,9 @@
 // A press must reach the letter that the person saw. So a line that is pressed keeps its look until the press is over: the browser
 // puts the cursor there, or selects, and only then the line turns, the cursor at its letter.
 import { type Piece, readMarks } from "./word-marks.ts";
-import "./marked-lines.css";
 
-const TAGS = { bold: "strong", italics: "em", code: "code", link: "a" } as const;
+export const TAGS = { bold: "strong", italics: "em", code: "code", link: "a" } as const;
+export const LINK = { target: "_blank", rel: "noopener noreferrer" } as const;
 /** The line a button or a finger is down on: what it shows stays as it is. */
 let pressed: HTMLElement | undefined;
 
@@ -22,15 +22,14 @@ function drawn(piece: Piece): Node {
   const [made, open, close] = [document.createElement(TAGS[piece.as]), mark(piece.open), mark(piece.close)];
   made.className = "look";
   if (made instanceof HTMLAnchorElement && piece.address !== undefined) {
-    made.href = piece.address;
-    made.target = "_blank";
-    made.rel = "noopener noreferrer";
+    Object.assign(made, LINK, { href: piece.address });
     // Else the browser takes a press on it for one in the line.
     made.contentEditable = "false";
   }
   made.append(open, ...piece.inside.map(drawn), close);
   return made;
 }
+const hasLink = (piece: Piece): boolean => typeof piece !== "string" && (piece.as === "link" || piece.inside.some(hasLink));
 function mark(letters: string): HTMLElement {
   const made = document.createElement("span");
   made.className = "mk";
@@ -128,6 +127,27 @@ export function openMarkedLines({ box, isPressed, steadily, signal }: { readonly
       if (isPressed()) left.add(target);
       else showLook(target);
     });
+  }, { signal });
+  // What is copied has the marks, so that it is the same where it is pasted.
+  document.addEventListener("copy", (event) => {
+    const selection = getSelection();
+    const marks = [...document.querySelectorAll<HTMLElement>(".mk")].filter((one) => selection?.containsNode(one, true));
+    if (marks.length === 0) return;
+    for (const one of marks) one.style.display = "inline";
+    event.clipboardData?.setData("text/plain", String(selection));
+    for (const one of marks) one.style.display = "";
+    event.preventDefault();
+  }, { signal });
+  // The links of a line are behind it for the Tab key: with the cursor in it they are letters.
+  box.addEventListener("keydown", (event) => {
+    const line = now();
+    if (event.key !== "Tab" || event.shiftKey || event.ctrlKey || event.altKey || event.metaKey || event.isComposing || !line || !readMarks(line.textContent).some(hasLink)) return;
+    line.blur();
+    showLook(line);
+    const link = line.querySelector<HTMLElement>("a.look");
+    if (!link) return;
+    event.preventDefault();
+    link.focus();
   }, { signal });
   // A key while the button is still down.
   for (const what of ["keydown", "beforeinput"] as const) box.addEventListener(what, () => {

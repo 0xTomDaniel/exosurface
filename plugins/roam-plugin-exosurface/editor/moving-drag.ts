@@ -4,6 +4,7 @@ import type { MenuPage } from "./block-menu.ts";
 import type { Ref } from "./blocks.ts";
 import { type Drop, dragging, dropAt } from "./moving.ts";
 import { isColumns } from "./moving-ahead.ts";
+import { withoutMarks } from "./word-marks.ts";
 
 export interface DragOptions extends Pick<MenuPage, "blocks" | "newRef" | "act"> {
   /** Holds the drawn blocks. */
@@ -145,5 +146,5 @@ export function openDragger({ box, scroller, frames, blocks, newRef, act }: Drag
 function saidBy(frame: (HTMLElement & { readonly p?: { readonly t: HTMLElement; readonly when: HTMLInputElement; readonly val: HTMLInputElement; readonly ck: HTMLInputElement } }) | undefined): string {
   if (!frame?.p) return "";
   const { t, when, val, ck } = frame.p;
-  return [when.hidden ? "" : when.value, t.textContent.trim(), val.hidden ? "" : val.value, ck.hidden ? "" : ck.checked ? "(done)" : "(to do)"].filter((part) => part !== "").join(" ");
+  return [when.hidden ? "" : when.value, withoutMarks(t.textContent).trim(), val.hidden ? "" : val.value, ck.hidden ? "" : ck.checked ? "(done)" : "(to do)"].filter((part) => part !== "").join(" ");
 }

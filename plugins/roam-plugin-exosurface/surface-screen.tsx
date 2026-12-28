@@ -10,6 +10,7 @@ import "./editor/keeping.css";
 import "./editor/rows.css";
 import "./editor/suggestion.css";
 import "./editor/fold-arrow.css";
+import "./editor/marked-lines.css";
 import { SurfaceReport } from "./contract.ts";
 import { useRename } from "./naming/rename.ts";
 import { Refused, useRefused } from "./surface-refused.tsx";

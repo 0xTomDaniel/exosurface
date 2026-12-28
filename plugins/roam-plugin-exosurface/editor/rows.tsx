@@ -4,8 +4,10 @@
 import { createContext, type ReactNode, useContext } from "react";
 import type { ViewProps } from "../../roam-page-code/built/view.js";
 import type { FieldId, ItemPart, ItemsBlock, Ref } from "./blocks.ts";
+import { Look } from "./look.tsx";
 import type { ChartProps, TableProps } from "./drawings.tsx";
 import { extended, refOf, shown } from "./surface-page.ts";
+import { withoutMarks } from "./word-marks.ts";
 
 type Drawing = ItemsBlock["value"];
 /** What a row's frame is made for: other fields, or another drawing, need another frame. */
@@ -120,10 +122,10 @@ export interface Fills {
 }
 /** Makes a row show its block as it is now. */
 export function fillRow({ texts, values, states, bar }: RowParts, { value, labels, share, highlight }: RowNow, { words, write, mayType, mayChange }: Fills): void {
-  const name = words("") || "empty block";
+  const name = withoutMarks(words("")) || "empty block";
   const called = (field: FieldId, other: string) => {
     const { [field]: label = "" } = labels;
-    return `${label === "" ? other : label} for ${name}`;
+    return `${label === "" ? other : withoutMarks(label)} for ${name}`;
   };
   for (const [slot, line] of texts) {
     write(line, words(slot));
@@ -223,7 +225,7 @@ export function TableRows({ rows: { form, held, exos, draw }, held: { props: { c
   return (
     <div className="scroll rows">
       <table className={exos ? "exo-table" : ""}>
-        <thead><tr>{columns.map((name, at) => <th key={at} scope="col" className={at === highlightColumn ? "exo-hl" : ""}>{name}</th>)}</tr></thead>
+        <thead><tr>{columns.map((name, at) => <th key={at} scope="col" className={at === highlightColumn ? "exo-hl" : ""}><Look words={name} /></th>)}</tr></thead>
         {held.map((row) => draw({ ref: row.ref, form, now: { value: row.value, labels, highlight: highlightColumn } }, "tbody", toneOf(row)))}
       </table>
     </div>

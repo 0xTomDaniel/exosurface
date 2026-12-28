@@ -3,6 +3,7 @@
 // that is gone are left out, whatever became of the line.
 import type { Ref } from "./blocks.ts";
 import { lineOf, type State } from "./exo-marks.ts";
+import { withoutMarks } from "./word-marks.ts";
 import { draftKey, type Drafts, type Thread, type Threads, threadsOn } from "./threads.ts";
 
 /** A removed block as the document tells it: `held` is all that went inside it, in reading order. */
@@ -40,7 +41,7 @@ export function removedEntries({ removed, standing, threads, drafts }: { readonl
     const refs = [ref, ...held.map((one) => one.ref)];
     for (const one of refs) listed.add(one);
     const said = saidOn(refs);
-    const line = lineOf({ ...block, words }).trim() || (held.map((one) => one.words[""]?.trim()).find(Boolean) ?? "");
+    const line = lineOf({ ...block, words }).trim() || (held.map((one) => withoutMarks(one.words[""] ?? "").trim()).find(Boolean) ?? "");
     if (said.threads.length + said.unsent.length === 0 && ((line === "" && block.type === "text") || ++without > WITHOUT)) return [];
     return [{ ref, words: line || "Empty block", when, ...said }];
   });

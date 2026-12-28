@@ -92,5 +92,15 @@ function pair(all: (Piece | Stars)[], last: Stars): void {
 const isWeb = (address: string) => /^https?:\/\//i.test(address) && URL.canParse(address);
 
 /** The words as they are read where they stand elsewhere: in a list, in a name. */
-export const withoutMarks = (words: string): string => saidBy(readMarks(words));
-const saidBy = (pieces: readonly Piece[]): string => pieces.map((one) => (typeof one === "string" ? one : saidBy(one.inside))).join("");
+export const withoutMarks = (words: string): string => partsOf(readMarks(words)).map(({ said, isMark }) => (isMark ? "" : said)).join("");
+const partsOf = (pieces: readonly Piece[]): readonly { readonly said: string; readonly isMark: boolean }[] =>
+  pieces.flatMap((one) => (typeof one === "string" ? [{ said: one, isMark: false }] : [{ said: one.open, isMark: true }, ...partsOf(one.inside), { said: one.close, isMark: true }]));
+
+/** The place `at` in the words; for one between the letters of a mark, or of marks side by side, their nearer end. */
+export function besideMarks(words: string, at: number): number {
+  const all = partsOf(readMarks(words)).map(({ said, isMark }) => (isMark ? "*" : " ").repeat(said.length)).join("");
+  if (all[at - 1] !== "*" || all[at] !== "*") return at;
+  const [from, to] = [all.lastIndexOf(" ", at) + 1, all.indexOf(" ", at)];
+  const end = to < 0 ? all.length : to;
+  return at - from < end - at ? from : end;
+}

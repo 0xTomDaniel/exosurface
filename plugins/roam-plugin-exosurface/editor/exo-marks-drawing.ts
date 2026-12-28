@@ -7,6 +7,7 @@ import { allSaid, type Mark, type Marks, marksOf, type Place, type RoundBlock, s
 import { actSaid, asLeft, commentsSaid, type MadeComment, type Response, staysSaid } from "./responses.ts";
 import type { Beside } from "./surface-drawing.tsx";
 import type { SurfaceBlock } from "./surface-page.ts";
+import { withoutMarks } from "./word-marks.ts";
 
 /** Exo's latest round that changed the surface: `rounds` names it, with those that worked for the same act of a person's. */
 export interface Round {
@@ -120,7 +121,7 @@ export class ExoMarks {
     const { blocks, comments = [] } = response;
     const wrote = commentsSaid(comments);
     const did = [...(blocks.length > 0 || wrote === "" ? [allSaid(marks)] : []), ...(wrote === "" ? [] : [wrote])].join(" and ");
-    return { did, stays: staysSaid(comments), act: actSaid(response, response.on === null ? "" : this.#words(response.on, "")), canGoBack: this.#refsOf(response).length > 0 || comments.some(({ own, answered }) => !own && !answered) };
+    return { did, stays: staysSaid(comments), act: actSaid(response, response.on === null ? "" : withoutMarks(this.#words(response.on, ""))), canGoBack: this.#refsOf(response).length > 0 || comments.some(({ own, answered }) => !own && !answered) };
   }
   /** Takes back a whole response, or nothing of it. */
   takeBack(response: Response): Promise<unknown> {
@@ -327,7 +328,7 @@ export class ExoMarks {
   #mark(ref: Ref, { frame, remove, did }: Drawn): void {
     const mark = this.#marks.on.get(ref);
     const still = this.#standsNow.on.get(ref);
-    const name = this.#words(ref, "") || "empty block";
+    const name = withoutMarks(this.#words(ref, "")) || "empty block";
     const written = this.#written.get(ref) ?? [];
     frame.classList.toggle("add", this.#marks.lit.has(ref) || written.length > 0);
     // Without it a long line would have room for more words in a row.

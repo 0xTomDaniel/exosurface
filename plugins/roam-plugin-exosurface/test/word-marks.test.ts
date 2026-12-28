@@ -1,7 +1,7 @@
 // The marks in a line's words (editor/word-marks.ts): which letters are marks, and that no letter is lost.
 import assert from "node:assert/strict";
 import { it } from "node:test";
-import { type Piece, readMarks, withoutMarks } from "../editor/word-marks.ts";
+import { besideMarks, type Piece, readMarks, withoutMarks } from "../editor/word-marks.ts";
 
 /** What is drawn, in short: each marked part in brackets behind the first letter of its look. */
 const drawn = (pieces: readonly Piece[]): string => pieces.map((one) => (typeof one === "string" ? one : `${one.as[0] ?? ""}<${drawn(one.inside)}>`)).join("");
@@ -40,4 +40,12 @@ void it("rule: the pieces hold every letter in its order, whatever the words are
 
 void it("rule: elsewhere the words stand without marks and addresses", () => {
   assert.equal(withoutMarks("Ask **Bob** for `keys`, *soon*: [the map](https://maps.example)"), "Ask Bob for keys, soon: the map");
+});
+
+void it("rule: a place between the letters of a mark is moved to its nearer end; any other stays", () => {
+  const beside = (words: string) => Array.from({ length: words.length + 1 }, (_, at) => besideMarks(words, at));
+  assert.deepEqual(beside("a **b** c"), [0, 1, 2, 4, 4, 5, 7, 7, 8, 9]);
+  assert.deepEqual(beside("***b***"), [0, 0, 3, 3, 4, 4, 7, 7]);
+  assert.deepEqual(beside("[b](http://c.de)"), [0, 1, 2, 2, 2, 2, 2, 2, 2, 16, 16, 16, 16, 16, 16, 16, 16]);
+  assert.deepEqual(beside("2**3 `"), [0, 1, 2, 3, 4, 5, 6]);
 });
