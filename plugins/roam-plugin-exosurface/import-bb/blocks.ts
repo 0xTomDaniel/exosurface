@@ -110,10 +110,11 @@ const toned = (of: unknown): Pick<ItemPart["value"], "tone"> => {
 /** The heading a page's section stands under. */
 const section = (mark: string, name: string): Insert => ({ do: "insert", block: { ref: `${mark}0`, type: "text", text: true, value: { as: "heading", level: 1 } }, words: { "": name }, parent: null, before: null });
 
+export const STAND_IN = "This page could not be read, so what it held is not here.";
 /** What stands for a page that did not come: its heading and one line. */
 export function torn({ from, name }: Pick<TornPage, "from" | "name">): Translated {
   const mark = markOf(from);
-  const line: Insert = { do: "insert", block: { ref: `${mark}1`, type: "text", text: true, value: { as: "plain" } }, words: { "": "This page could not be read, so what it held is not here." }, parent: null, before: null };
+  const line: Insert = { do: "insert", block: { ref: `${mark}1`, type: "text", text: true, value: { as: "plain" } }, words: { "": STAND_IN }, parent: null, before: null };
   return { mark, inserts: [section(mark, name), line], stands: { by: new Map(), inside: new Map() }, parts: 0, notes: [], deepest: 0 };
 }
 

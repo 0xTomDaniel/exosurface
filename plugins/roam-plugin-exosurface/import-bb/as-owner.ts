@@ -1,12 +1,13 @@
 // The owner of a Pi Roam on this machine, signed in as its page would be, by the link its own command prints. Loopback only.
-import { BACKGROUND_CONTEXT as context, createHost, type PiRoamPrincipal, webSocketLink } from "@earendil-works/pi-roam/v1";
+// Pi Roam's /v1 has no way in for a command, so this does what its sign-in page does; Pi Roam is pinned to 1.11.0.
+import { BACKGROUND_CONTEXT as context, createHost, type PiRoamPrincipal, SIGN_OUT_PATH, webSocketLink } from "@earendil-works/pi-roam/v1";
 import type { TestServer } from "@earendil-works/pi-roam/v1/testing";
 import { z } from "zod";
 
 type Client = Awaited<ReturnType<TestServer["client"]>>;
 
 /** `printed`: what `pi-roam start` said, with the link in it. Its use ends the link. */
-export async function asOwner(printed: string): Promise<{ readonly owner: PiRoamPrincipal; readonly token: string; readonly client: (who: PiRoamPrincipal) => Promise<Client>; readonly close: () => void }> {
+export async function asOwner(printed: string): Promise<{ readonly owner: PiRoamPrincipal; readonly client: (who: PiRoamPrincipal) => Promise<Client>; readonly close: () => void; readonly signOut: () => Promise<void> }> {
   const link = /http:\/\/127\.0\.0\.1:\d+\/_pi-roam\/sign-in\/owner\/#\S+/.exec(printed)?.[0];
   if (link === undefined) throw new Error("Pi Roam printed no link for its owner");
   const { origin, pathname, hash } = new URL(link);
@@ -30,5 +31,6 @@ export async function asOwner(printed: string): Promise<{ readonly owner: PiRoam
     // Cast: PiRoamPrincipal is no Principal under this package's compiler rules (server-host.ts).
     return host as unknown as Client;
   };
-  return { owner, token, client, close: () => { for (const close of open) close(); open.clear(); } };
+  const close = () => { for (const one of open) one(); open.clear(); };
+  return { owner, client, close, signOut: async () => { close(); await fetch(`${origin}${SIGN_OUT_PATH}`, { method: "POST", headers: { authorization: `Bearer ${token}` } }).catch(() => undefined); } };
 }

@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { execFile, spawn } from "node:child_process";
 import { once } from "node:events";
 import { createHash } from "node:crypto";
-import { cpSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
@@ -16,7 +16,7 @@ import { z } from "zod";
 import { SurfaceView } from "../contract.ts";
 import { MyHome, MySurfaces } from "../home/contract.ts";
 import { type BbPage, pagesIn } from "../import-bb/copy.ts";
-import { madeUpCopy } from "../test/bb-copy.ts";
+import { madeUpMove } from "../test/bb-copy.ts";
 import { clientOf } from "../test/support.ts";
 import { requireChromium } from "./chromium.ts";
 import { closing, limited, runDemo } from "./limits.ts";
@@ -83,21 +83,23 @@ async function demo(): Promise<void> {
   const machine = await machineAt(home);
   // Its command runs in `home`, so that goes last.
   const end = closing("the machine", async () => { await machine.stop(); for (const one of [own, home]) rmSync(one, { recursive: true, force: true }); });
-  const copy = join(own, "state");
-  mkdirSync(copy);
-  madeUpCopy(copy);
-  cpSync(join(copy, "threads", "trip-1"), join(copy, "threads", "trip-2"), { recursive: true });
-  const about = (title: string, archivedAt: number | null) => ({ title, createdAt: Date.UTC(2020, 0, 1), updatedAt: Date.UTC(2020, 0, 2), archivedAt });
-  writeFileSync(join(own, "names-dates.json"), JSON.stringify({ "trip-1": about("Boat", null), "trip-2": about("Old train", Date.UTC(2020, 0, 3)) }));
+  const copy = madeUpMove(own);
   const was = digest(copy);
   const pages = pagesIn(copy).surfaces.filter(({ from }) => from !== "trip-2").flatMap((one) => one.pages.flatMap((page) => ("why" in page ? [] : [page])));
   console.log(`a made-up copy with ${String(pages.length)} different pages that can be read; as BB draws them:`);
   await asInBb(pages, own);
 
-  // As a person runs it, by its words alone.
   const args = (...more: string[]) => ["--disable-warning=ExperimentalWarning", "import-bb/command.ts", copy, "--pi", "default", ...more];
   const how = { cwd: join(import.meta.dirname, ".."), env: machine.env };
-  const command = (...more: string[]) => limited("the command", async () => (await promisify(execFile)(process.execPath, args(...more), how)).stdout);
+  /** What it printed. It ends with 1, as a page that cannot be read has only a line that says so. */
+  const command = (...more: string[]) => limited("the command", async () => promisify(execFile)(process.execPath, args(...more), how).then(
+    () => assert.fail("a page that cannot be read is not told by the exit"),
+    (error: unknown) => {
+      const { code, stdout } = error as { code?: unknown; stdout?: string };
+      if (code !== 1 || !stdout?.includes("surface ")) throw error;
+      return stdout;
+    },
+  ));
   await assert.rejects(command(), /no Pi Roam runs there \(--pi default\): start it first/);
   console.log("\nthe command, where no Pi Roam runs: refused, none started");
 
@@ -117,13 +119,15 @@ async function demo(): Promise<void> {
   const said = await command();
   console.log(`held at its first surface: a second one is refused; killed there, then run again:\n${said}`);
   assert.match(said, /1 surface archived in BB, left there: "Old train"/);
-  assert.deepEqual(await names(2), ["Boat", "Home"]);
+  assert.match(said, /^BB's Home goes into the Home of .+$/m);
+  assert.deepEqual(await names(1), ["Boat"]);
   await until(signIns, ({ rows }) => rows.length === signedIn, within("the command's own sign-in to end", context));
   const origins = join(own, "origins.json");
   assert.equal(statSync(origins).mode & 0o777, 0o600);
   const read = () => Origins.parse(JSON.parse(readFileSync(origins, "utf8"))).surfaces;
   assert.deepEqual(read().map(({ thread }) => thread), ["trip-1", "Home"]);
   const sessions = read().map(({ session }) => session);
+  assert.equal(sessions[1], await until((await host.get(MyHome, {}, context)).session, () => true, context), "BB's Home is not in the person's own");
 
   const link = await machine.link();
   assert.ok(link !== undefined);
@@ -215,12 +219,12 @@ async function demo(): Promise<void> {
 
   const second = await command();
   console.log(`\nimported again:\n${second}`);
-  assert.equal(second.match(/: here already, left as it is$/gm)?.length, 2, "a surface has no place for BB's chat, or something came again");
+  assert.equal(second.match(/(here already|in the person's own Home); left as it is(; page 1 NOT THERE: only a line that says so)?$/gm)?.length, 2, "a surface has no place for BB's chat, or something came again");
   assert.deepEqual(read().map(({ session }) => session), sessions);
   for (const [session, blocks] of surfaces) assert.deepEqual((await (await clientOf(roam, roam.owner, session, context, "reading", false)).read()).blocks, blocks, "a second run changed a surface");
   console.log("  the same surfaces with the same blocks, each with the place for BB's chat, and what was typed since still stands");
-  assert.match(await command("--archived"), /1 made, 2 here already/);
-  assert.deepEqual(await names(3), ["Boat", "Home", "Old train"]);
+  assert.match(await command("--archived"), /1 made, 1 here already, 1 in Home/);
+  assert.deepEqual(await names(2), ["Boat", "Old train"]);
   assert.equal(digest(copy), was);
   console.log(`  with --archived the one left behind came too; the copy is byte for byte as before: sha256 ${was}`);
   assert.deepEqual(browser.errors, []);

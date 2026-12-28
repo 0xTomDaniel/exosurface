@@ -2,7 +2,7 @@
 // demo. Home has a page of every part Exo writes ("every") and the same page in the earlier form it was once stored in
 // ("older"), both from the BB plugin's own test; what these do not have is on "more"; "loose" is a page nobody kept. The
 // surface "trip-1" has "guest", an earlier page whose heading follows a field, "raw", and "torn", which no longer holds together.
-import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { cpSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { join } from "node:path";
 import { z } from "zod";
@@ -85,4 +85,15 @@ export function madeUpCopy(folder: string): void {
   const file = join(trip, "workspace", "latest.json");
   const saved = z.object({ workspace: z.object({ messages: z.array(z.unknown()) }).passthrough() }).passthrough().parse(JSON.parse(readFileSync(file, "utf8")));
   writeFileSync(file, JSON.stringify({ ...saved, workspace: { ...saved.workspace, messages: [...saved.workspace.messages, ...TORN], kept: ["torn", "guest", "raw"] } }));
+}
+
+/** What a person has before an import: the copy in `folder`/state, and beside it what BB knows of its threads, "trip-2" archived there. */
+export function madeUpMove(folder: string): string {
+  const copy = join(folder, "state");
+  mkdirSync(copy);
+  madeUpCopy(copy);
+  cpSync(join(copy, "threads", "trip-1"), join(copy, "threads", "trip-2"), { recursive: true });
+  const about = (title: string, archivedAt: number | null) => ({ title, createdAt: Date.UTC(2020, 0, 1), updatedAt: Date.UTC(2020, 0, 2), archivedAt });
+  writeFileSync(join(folder, "names-dates.json"), JSON.stringify({ "trip-1": about("Boat", null), "trip-2": about("Old train", Date.UTC(2020, 0, 3)) }));
+  return copy;
 }

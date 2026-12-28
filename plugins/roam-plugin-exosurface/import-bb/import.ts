@@ -2,40 +2,40 @@
 // surface's own document. A page is known by the refs of its blocks, those removed since too, so a second run finds it and leaves it alone.
 // It does not say that a change is finished: that would start Exo on every page.
 import { randomUUID } from "node:crypto";
-import { BACKGROUND_CONTEXT as context, NAME_MAX, type SessionId, until } from "@earendil-works/pi-roam/v1";
+import { BACKGROUND_CONTEXT as context, Me, NAME_MAX, PI_WORKSPACE, type SessionId, until, Workspace } from "@earendil-works/pi-roam/v1";
 import type { TestServer } from "@earendil-works/pi-roam/v1/testing";
 import { SurfacePlace } from "../contract.ts";
 import { SurfaceDocument } from "../document-contract.ts";
 import { EarlierChat } from "../earlier-chat/contract.ts";
-import { MyHome, MySurfaces } from "../home/contract.ts";
+import { MyHome, MySurfaces, Place } from "../home/contract.ts";
+import { SURFACE_NAME } from "../home/new-surface.ts";
 import { SurfaceName } from "../naming/contract.ts";
-import { markOf, type Note, torn, type Translated, translated } from "./blocks.ts";
-import type { BbPage, BbSurface, TornPage } from "./copy.ts";
+import { markOf, type Note, STAND_IN, torn, type Translated, translated } from "./blocks.ts";
+import { type BbPage, type BbSurface, HOME, type TornPage } from "./copy.ts";
 import { type Compared, compared, type Saved } from "./count.ts";
 
 /** A person's connection to Pi Roam. */
 export type Connection = Awaited<ReturnType<TestServer["client"]>>;
-/** What came of one page. `cause`: why it is only a heading and a line on its surface. */
-export type PageOutcome = { readonly from: string; readonly name: string } & (
+/** What came of one page. `at`: which of its surface's pages it is, from 1. `cause`: why it is only a heading and a line on its surface. */
+export type PageOutcome = { readonly at: number; readonly from: string; readonly name: string } & (
   | { readonly came: true; readonly parts: number; readonly notes: readonly Note[]; readonly deepest: number; readonly count: Compared }
   | { readonly came: false; readonly cause: string }
 );
-/** `besides`: another surface has the place for this chat too, as a person wrote on it before its pages came, so it is theirs. */
+/**
+ * `into`: a surface made now, one that was here, or the person's Home. `placed`: its transcript has the place for BB's chat. `pages`: those
+ * that came now. `taken`: the pages that came once and of which nothing stands there any more; `standIns`: those of which only the
+ * line stands that says they could not be read. Both by their numbers.
+ */
 export type Outcome = { readonly from: string; readonly name: string } & (
-  | { readonly kind: "made"; readonly session: SessionId; readonly besides: boolean; readonly pages: readonly PageOutcome[] }
-  /**
-   * `placed`: the first of its transcript is the place for BB's chat. `pages`: those that were missing and came now. `taken`: the
-   * numbers of those that came once and of which nothing stands there any more.
-   */
-  | { readonly kind: "here already"; readonly session: SessionId; readonly besides: boolean; readonly placed: boolean; readonly pages: readonly PageOutcome[]; readonly taken: readonly number[] }
+  | { readonly kind: "there"; readonly into: "new" | "here" | "Home"; readonly session: SessionId; readonly placed: boolean; readonly pages: readonly PageOutcome[]; readonly taken: readonly number[]; readonly standIns: readonly number[] }
+  | { readonly kind: "failed"; readonly why: string }
   /** Only read, and counted as it would come. */
   | { readonly kind: "counted"; readonly pages: readonly PageOutcome[] }
-  | { readonly kind: "failed"; readonly why: string }
 );
 /** A page on its way: its blocks, and why they are only a heading and a line. */
 interface Coming { readonly page: BbPage | TornPage; readonly blocks: Translated; readonly cause?: string }
-/** The refs of a surface's blocks, and of those that someone removed. */
-interface Refs { readonly now: readonly string[]; readonly gone: readonly string[] }
+/** The blocks of a surface, and the refs of those that someone removed. */
+interface Standing { readonly now: readonly Saved[]; readonly gone: readonly string[] }
 
 const said = (error: unknown) => (error instanceof Error ? error.message : String(error));
 
@@ -48,44 +48,63 @@ function coming(page: BbPage | TornPage): Coming {
   }
 }
 
+/** Whose Home BB's Home goes into, and how many other people have a place of Exo's in this Pi, as far as this person sees. */
+export async function whoseHome(roam: Connection): Promise<{ readonly name: string; readonly others: number }> {
+  const mine = await homeOf(roam);
+  const me = await roam.get(Me, {}, context);
+  const pi = await roam.get(Workspace, { workspace: PI_WORKSPACE }, context);
+  try {
+    const own = await until(mine.place, () => true, context);
+    const { rows } = await until(pi.children, () => true, context);
+    const caller = await until(me.me, () => true, context);
+    return { name: caller.kind === "person" ? caller.name : "", others: rows.filter(({ kind, workspace }) => kind === Place.name && workspace !== own).length };
+  } finally {
+    pi.release();
+    me.release();
+    mine.release();
+  }
+}
+
 /**
- * Each surface in steps, and one that stopped goes on from them, in the next run too: made; the place for BB's chat, while nothing
- * is said there yet; its name; its pages; opened, which ends its making. One that has its place and no page is known by the place.
- * One that has some of its pages gets the missing ones, whoever has opened it since; all else on it stays as it is.
+ * BB's Home goes into the person's own, each other surface into one of its own, in steps, and one that stopped goes on from them, in the
+ * next run too: made; the place for BB's chat, while nothing is said there yet; its name; its pages; opened, which ends its making.
+ * A surface is known by the marks of its pages, else by its place, whatever stands on it. Pages that are missing come after what stands
+ * there, whoever has opened it since; all else on it stays as it is.
  */
 export async function importSurfaces(roam: Connection, surfaces: readonly BbSurface[]): Promise<Outcome[]> {
   const mine = await homeOf(roam);
   try {
-    const here = await refsOnSurfaces(roam);
-    const begun = new Map<string, SessionId>();
-    const theirs = new Set<string>();
+    const here = await standingOn(roam, (await sessionsOf(roam)).keys());
+    const placed = new Map<string, SessionId>();
     for (const [session, { now, gone }] of here) {
-      const refs = [...now, ...gone];
+      const refs = [...now.map(({ ref }) => ref), ...gone];
       if (surfaces.some(({ pages }) => pages.some((page) => isOn(page, refs)))) continue;
       const { thread } = await chatOn(roam, session, (chat) => chat.look({}, context));
-      if (thread !== null && refs.length > 0) theirs.add(thread);
-      else if (thread !== null) begun.set(thread, session);
+      if (thread !== null) placed.set(thread, session);
     }
     const outcomes: Outcome[] = [];
     for (const { from, name, pages } of surfaces) {
       try {
-        const [there, { now, gone } = { now: [], gone: [] }] = [...here].find(([, all]) => pages.some((page) => isOn(page, [...all.now, ...all.gone]))) ?? [];
-        const missing = pages.filter((page) => !isOn(page, [...now, ...gone]));
-        const session = there ?? begun.get(from) ?? (await newSurface(roam, mine, from, here));
-        const { came, saved } = missing.length === 0 ? { came: [], saved: [] } : await filled(roam, session, there === undefined ? name : null, missing.map(coming));
+        const marked = [...here].find(([, { now, gone }]) => pages.some((page) => isOn(page, [...now.map(({ ref }) => ref), ...gone])))?.[0];
+        const known = from === HOME ? await homeSession(mine) : marked ?? placed.get(from);
+        const session = known ?? (await newSurface(roam, mine, from, here));
+        const { now, gone } = (from === HOME ? (await standingOn(roam, [session])) : here).get(session) ?? { now: [], gone: [] };
+        const missing = pages.filter((page) => !isOn(page, [...now.map(({ ref }) => ref), ...gone]));
+        // In Home the pages come all the same where somebody talked already; elsewhere the place made the surface ours.
+        const { thread } = await chatOn(roam, session, (chat) => (from === HOME ? chat.place({ thread: from }, context) : chat.look({}, context)));
+        const { came, saved } = missing.length === 0 ? { came: [], saved: now } : await filled(roam, session, from === HOME ? null : name, missing.map(coming));
         // Also where nothing was missing: a run that stopped right after the blocks were saved left the making open, and the next New
         // surface would be this one.
         await mine.opened({ session }, context);
-        // The document does nothing twice: what it took once and has no block of was taken away, by an undo or a joined line, which its
-        // list of removed blocks leaves out.
+        // The document does nothing twice: what it took once and has no block of was taken away, by an undo or a joined line too, which
+        // its list of removed blocks leaves out.
         const refs = saved.map(({ ref }) => ref);
-        const outcome = came.filter(({ page }) => isOn(page, refs)).map((one) => outcomeOf(one, saved));
-        if (there === undefined) outcomes.push({ kind: "made", from, name, session, besides: theirs.has(from), pages: outcome });
-        else {
-          const { thread } = await chatOn(roam, there, (chat) => chat.look({}, context));
-          const isTaken = (page: BbPage | TornPage) => !isOn(page, [...now, ...refs]);
-          outcomes.push({ kind: "here already", from, name, session, besides: theirs.has(from), placed: thread === from, pages: outcome, taken: pages.flatMap((page, at) => (isTaken(page) ? [at + 1] : [])) });
-        }
+        const numbers = (which: (page: BbPage | TornPage) => boolean) => pages.flatMap((page, at) => (which(page) ? [at + 1] : []));
+        outcomes.push({
+          kind: "there", into: from === HOME ? "Home" : known === undefined ? "new" : "here", from, name, session, placed: thread === from,
+          pages: came.filter(({ page }) => isOn(page, refs)).map((one) => outcomeOf(one, pages.indexOf(one.page) + 1, saved)),
+          taken: numbers((page) => !isOn(page, refs)), standIns: numbers((page) => isStandIn(page, saved)),
+        });
       } catch (error) {
         outcomes.push({ kind: "failed", from, name, why: said(error) });
       }
@@ -96,20 +115,28 @@ export async function importSurfaces(roam: Connection, surfaces: readonly BbSurf
   }
 }
 
+/** The person's Home, made by the plugin's own way if they have none. */
+async function homeSession(mine: Awaited<ReturnType<typeof homeOf>>): Promise<SessionId> {
+  const opened = await mine.open({}, context);
+  if (opened.kind !== "open") throw new Error("the person's Home cannot be opened");
+  return opened.session;
+}
+
 /** What came of a page, by the blocks the document has now. */
-function outcomeOf({ page, blocks: { mark, parts, notes, deepest, stands }, cause }: Coming, saved: readonly Saved[]): PageOutcome {
-  const own = { from: page.from, name: page.name };
+function outcomeOf({ page, blocks: { mark, parts, notes, deepest, stands }, cause }: Coming, at: number, saved: readonly Saved[]): PageOutcome {
+  const own = { at, from: page.from, name: page.name };
   if ("why" in page || cause !== undefined) return { ...own, came: false, cause: cause ?? "" };
   return { ...own, came: true, parts, notes, deepest, count: compared(page, saved.filter(({ ref }) => ref.startsWith(mark)), stands) };
 }
 
 /** What would come of each surface: its blocks as they would be sent, counted against its pages. It needs no Pi Roam. */
-export const counted = (surfaces: readonly BbSurface[]): Outcome[] => surfaces.map(({ from, name, pages }) => ({ kind: "counted", from, name, pages: pages.map((page) => {
+export const counted = (surfaces: readonly BbSurface[]): Outcome[] => surfaces.map(({ from, name, pages }) => ({ kind: "counted", from, name, pages: pages.map((page, at) => {
   const one = coming(page);
-  return outcomeOf(one, one.blocks.inserts.map(({ block: { ref, type, value }, words, parent }) => ({ ref, parent, type, value: { ...value }, words })));
+  return outcomeOf(one, at + 1, one.blocks.inserts.map(({ block: { ref, type, value }, words, parent }) => ({ ref, parent, type, value: { ...value }, words })));
 }) }));
 
 const isOn = (page: BbPage | TornPage, refs: readonly string[]) => refs.some((ref) => ref.startsWith(markOf(page.from)));
+const isStandIn = (page: BbPage | TornPage, blocks: readonly Saved[]) => blocks.some(({ ref, words }) => ref === `${markOf(page.from)}1` && words[""]?.includes(STAND_IN) === true);
 
 async function chatOn<T>(roam: Connection, session: SessionId, ask: (chat: Awaited<ReturnType<typeof chatOf>>) => Promise<T>): Promise<T> {
   const chat = await chatOf(roam, session);
@@ -122,7 +149,7 @@ async function chatOn<T>(roam: Connection, session: SessionId, ask: (chat: Await
 const chatOf = (roam: Connection, session: SessionId) => roam.get(EarlierChat, { session }, context);
 
 /** A new surface that has the place for the chat of BB's `thread`. */
-async function newSurface(roam: Connection, mine: Awaited<ReturnType<typeof homeOf>>, thread: string, here: ReadonlyMap<SessionId, Refs>): Promise<SessionId> {
+async function newSurface(roam: Connection, mine: Awaited<ReturnType<typeof homeOf>>, thread: string, here: ReadonlyMap<SessionId, Standing>): Promise<SessionId> {
   for (let tries = 0; tries < 2; tries += 1) {
     const { session } = await mine.newSurface({ act: randomUUID(), model: null }, context);
     if (session === null) break;
@@ -136,32 +163,36 @@ async function newSurface(roam: Connection, mine: Awaited<ReturnType<typeof home
 }
 const homeOf = (roam: Connection) => roam.get(MyHome, {}, context);
 
-/** The refs of every block on the person's surfaces, and of those removed from them. */
-async function refsOnSurfaces(roam: Connection): Promise<Map<SessionId, Refs>> {
+/** The person's surfaces and their names, without their Home. */
+async function sessionsOf(roam: Connection): Promise<ReadonlyMap<SessionId, string>> {
   const list = await roam.get(MySurfaces, {}, context);
   try {
-    const surfaces = (await until(list.surfaces, (known) => known !== null, context)) ?? [];
-    const refs = new Map<SessionId, Refs>();
-    for (const { session } of surfaces) {
-      const document = await roam.get(SurfaceDocument, { session }, context);
-      try {
-        const [now, gone] = [await document.read(context), await document.removed(context)];
-        // Unread, it may hold a page already: going on could make that page twice.
-        if (!now.ok || !gone.ok) throw new Error(`the surface ${session} cannot be read`);
-        refs.set(session, { now: now.blocks.map(({ ref }) => ref), gone: gone.blocks.flatMap(({ ref, held }) => [ref, ...held.map((one) => one.ref)]) });
-      } finally {
-        document.release();
-      }
-    }
-    return refs;
+    return new Map(((await until(list.surfaces, (known) => known !== null, context)) ?? []).map(({ session, name }) => [session, name]));
   } finally {
     list.release();
   }
 }
 
+/** What stands on each of these surfaces, and the refs of what was removed from them. */
+async function standingOn(roam: Connection, sessions: Iterable<SessionId>): Promise<Map<SessionId, Standing>> {
+  const all = new Map<SessionId, Standing>();
+  for (const session of sessions) {
+    const document = await documentOf(roam, session);
+    try {
+      const [now, gone] = [await document.read(context), await document.removed(context)];
+      // Unread, it may hold a page already: going on could make that page twice.
+      if (!now.ok || !gone.ok) throw new Error(`the surface ${session} cannot be read`);
+      all.set(session, { now: now.blocks, gone: gone.blocks.flatMap(({ ref, held }) => [ref, ...held.map((one) => one.ref)]) });
+    } finally {
+      document.release();
+    }
+  }
+  return all;
+}
+
 const documentOf = (roam: Connection, session: SessionId) => roam.get(SurfaceDocument, { session }, context);
 
-/** Names the surface, unless `name` is null, and puts these pages after what stands there, in one operation; what came, and what the document has then. */
+/** Names the surface, unless `name` is null or someone named it since it was made, and puts these pages after what stands there, in one operation; what came, and what the document has then. */
 async function filled(roam: Connection, session: SessionId, name: string | null, pages: readonly Coming[]) {
   const page = randomUUID();
   const place = await roam.get(SurfacePlace, { session, browser: "bb-import", page }, context);
@@ -180,7 +211,7 @@ async function filled(roam: Connection, session: SessionId, name: string | null,
   };
   try {
     await until(place.open, (open) => open !== null, context);
-    if (name !== null) {
+    if (name !== null && (await sessionsOf(roam)).get(session) === SURFACE_NAME) {
       const named = await title.rename({ name: name.slice(0, NAME_MAX) }, context);
       if (!named.ok) throw new Error(`the surface cannot be named: ${named.why}`);
     }

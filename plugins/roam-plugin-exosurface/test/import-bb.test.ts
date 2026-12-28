@@ -6,20 +6,21 @@ import { cpSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, stat
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, before, describe, it } from "node:test";
-import { BACKGROUND_CONTEXT as context, until } from "@earendil-works/pi-roam/v1";
-import { type TestServer, within } from "@earendil-works/pi-roam/v1/testing";
+import { BACKGROUND_CONTEXT as context, type SessionId, until } from "@earendil-works/pi-roam/v1";
+import { owner, type TestServer, within } from "@earendil-works/pi-roam/v1/testing";
 import { z } from "zod";
 import { SurfaceActs, SurfaceReport } from "../contract.ts";
 import { SurfaceDocument } from "../document-contract.ts";
 import { EarlierChat } from "../earlier-chat/contract.ts";
-import { MySurfaces } from "../home/contract.ts";
+import { MyHome, MySurfaces } from "../home/contract.ts";
 import { markOf, translated } from "../import-bb/blocks.ts";
 import { pagesIn } from "../import-bb/copy.ts";
 import { compared, type Saved } from "../import-bb/count.ts";
-import { type Connection, importSurfaces, type Outcome } from "../import-bb/import.ts";
-import { originsOf } from "../import-bb/origins.ts";
+import { type Connection, importSurfaces, type Outcome, whoseHome } from "../import-bb/import.ts";
+import { originsIn, originsOf } from "../import-bb/origins.ts";
 import { report } from "../import-bb/report.ts";
 import { threadsBeside } from "../import-bb/threads.ts";
+import { SurfaceName } from "../naming/contract.ts";
 import { madeUpCopy } from "./bb-copy.ts";
 import { clientOf, newSurface, opened, personAt, startServer } from "./support.ts";
 
@@ -159,7 +160,7 @@ void describe("Pages from BB", () => {
   });
   const made = (outcomes: readonly Outcome[], from: string) => {
     const one = outcomes.find((outcome) => outcome.from === from);
-    return one?.kind === "made" ? one : assert.fail(JSON.stringify(one));
+    return one?.kind === "there" ? one : assert.fail(JSON.stringify(one));
   };
 
   void it("stand as sections of their surface in BB's order, each part a block with its words and values; what has no place is named", async () => {
@@ -221,7 +222,7 @@ button call default Guest name | Call`));
     assert.deepEqual((button?.value["sends"] as readonly string[]).map((ref) => blocks.find((block) => block.ref === ref)?.words["value"]), ["Alan"]);
 
     const page = (id: string) => {
-      const one = outcomes.flatMap((outcome) => (outcome.kind === "made" ? outcome.pages : [])).find(({ from }) => from.endsWith(`/${id}`));
+      const one = outcomes.flatMap((outcome) => (outcome.kind === "there" ? outcome.pages : [])).find(({ from }) => from.endsWith(`/${id}`));
       return one?.came === true ? one : assert.fail(JSON.stringify(one));
     };
     for (const [id, filled] of [["every", 6], ["older", 6], ["guest", 1], ["second", 1]] as const) {
@@ -235,8 +236,8 @@ button call default Guest name | Call`));
     const { count, deepest } = page("more");
     assert.deepEqual([count.texts.missing, count.values.missing.map(({ words }) => words), count.styled, deepest, page("second").deepest], [[], ["share 0.5"], 4, 0, 1]);
 
-    const { lines } = report({ unread, empty: 0, archived: [] }, outcomes, { say: "numbers" });
-    assert.match(lines.find((line) => line.startsWith("surface 2:")) ?? "", /^surface 2: pages 4 in, 3 out; .* 1 headings at the deepest level;/);
+    const { lines } = report({ unread, empty: 0, archived: [], fileless: 0, unknown: 0 }, outcomes, { say: "numbers" });
+    assert.match(lines.find((line) => line.startsWith("surface 2:")) ?? "", /^surface 2: page 1 NOT THERE: only a line that says so; pages 4 in, 3 out; .* 1 headings at the deepest level;/);
     assert.ok(lines.includes("  page 1: COULD NOT BE READ, a heading and a line stand for it") && lines.includes("    left out: Flow, the colours of its steps x1"), lines.join("\n"));
     assert.doesNotMatch(lines.join("\n"), /Every|Odds|Guest|Torn|Second|Lisbon|trip-1/);
   });
@@ -254,7 +255,8 @@ button call default Guest name | Call`));
     assert.ok((await surface.act(...blocks.map(({ ref }) => ({ do: "remove" as const, ref })), { do: "insert", block: { ref: "own", type: "text", text: true, value: { as: "plain" } }, words: { "": "Ben's own" }, parent: null, before: null })).ok);
 
     const second = await run();
-    assert.deepEqual(second.map((one) => [one.kind, one.from, "session" in one && one.session]), first.map((one) => ["here already", one.from, "session" in one && one.session]));
+    assert.deepEqual(second.map((one) => [one.kind, one.from, "session" in one && one.session]), first.map((one) => ["there", one.from, "session" in one && one.session]));
+    assert.deepEqual(second.map((one) => one.kind === "there" && [one.into, one.pages, one.taken]), [["Home", [], []], ["here", [], [1, 2, 3, 4]]]);
     assert.deepEqual((await surface.read()).blocks.map(({ words }) => words), [{ "": "Ben's own" }]);
     assert.deepEqual(bytesIn(copy), was);
   });
@@ -263,11 +265,12 @@ button call default Guest name | Call`));
     const [cat, dan] = [await personAt(server, "Cat"), await personAt(server, "Dan")];
     const roam = await server.client(cat, context);
     const outcomes = await importSurfaces(roam, pagesIn(copy).surfaces);
-    const { surfaces: list } = await roam.get(MySurfaces, {}, context);
-    assert.deepEqual(outcomes.map(({ kind }) => kind), ["made", "made"], JSON.stringify(outcomes).slice(0, 500));
-    const listed = await until(list, (all) => all?.length === 2, within("both surfaces", context));
-    // Made last, listed first, under its own name: the place moves and names nothing, and Exo is not at work.
-    assert.deepEqual(listed?.map(({ name, working }) => [name, working]), [["Torn", false], ["Home", false]]);
+    const { surfaces: list, homeWorking } = await roam.get(MySurfaces, {}, context);
+    assert.deepEqual(outcomes.map((one) => one.kind === "there" && one.into), ["Home", "new"], JSON.stringify(outcomes).slice(0, 500));
+    const listed = await until(list, (all) => all?.length === 1, within("the surface beside Home", context));
+    // No second surface named Home, and Exo is at work on neither.
+    assert.equal(await until(homeWorking, () => true, context), false);
+    assert.deepEqual(listed?.map(({ name, working }) => [name, working]), [["Torn", false]]);
     for (const thread of ["Home", "trip-1"]) {
       const chat = await roam.get(EarlierChat, { session: made(outcomes, thread).session }, context);
       assert.deepEqual([await chat.look({}, context), await chat.place({ thread: "another" }, context)], [{ thread, talked: false }, { thread, talked: false }]);
@@ -313,7 +316,7 @@ button call default Guest name | Call`));
       const [first, ...rest] = whole;
       assert.deepEqual(await standing(roam, 2), refuse ? [[...(first ?? []).slice(0, 3), 11], ...rest] : whole, `after step ${String(stop)}${refuse ? ", a page refused" : ""}`);
       const third = await importSurfaces(roam, surfaces);
-      assert.deepEqual(third.map((one) => [one.kind, one.kind === "here already" && one.placed]), [["here already", true], ["here already", true]]);
+      assert.deepEqual(third.map((one) => one.kind === "there" && [one.into, one.placed, one.pages]), [["here", true, []], ["here", true, []]]);
     }));
   });
 
@@ -336,10 +339,26 @@ button call default Guest name | Call`));
       const said = (say: "numbers" | "names") => report(found, [], { say }).lines.find((line) => line.includes("archived"));
       assert.deepEqual([said("numbers"), said("names")], ["1 surface archived in BB, left there", '1 surface archived in BB, left there: "Old train"']);
 
-      const origins = z.object({ by: z.object({ version: z.string() }).passthrough(), surfaces: z.array(z.record(z.unknown())) }).parse(JSON.parse(originsOf(found, []))).surfaces;
+      const origins = z.object({ surfaces: z.array(z.record(z.unknown())) }).parse(JSON.parse(originsOf("a pi", found, []))).surfaces;
       assert.deepEqual(origins.map(({ thread, created, updated }) => [thread, created, updated]), [
         ["trip-2", "2020-01-01T00:00:00.000Z", "2020-01-03T00:00:00.000Z"], ["trip-1", "2020-01-01T00:00:00.000Z", "2020-01-09T00:00:00.000Z"], ["Home", undefined, undefined],
       ]);
+
+      // A run adds to what the file has: the archived one stays in it, and a surface that failed keeps its session.
+      const all = pagesIn(state, threadsBeside(state), { archived: true });
+      const file = join(folder, "origins.json");
+      const there = (from: string, session: string): Outcome => ({ kind: "there", into: "new", from, name: "", session: session as SessionId, placed: true, pages: [], taken: [], standIns: [] });
+      writeFileSync(file, originsOf("a pi", all, all.surfaces.map(({ from }) => there(from, `s-${from}`))));
+      const sessionsIn = (written: string) => { writeFileSync(file, written); return originsIn(file)?.surfaces.map(({ thread, session }) => [thread, session]); };
+      const now: Outcome[] = [{ kind: "failed", from: "trip-2", name: "", why: "" }, there("trip-1", "s-trip-1"), there("Home", "s-Home")];
+      const known = originsIn(file);
+      assert.deepEqual(sessionsIn(originsOf("a pi", found, now, known)), [["trip-2", "s-trip-2"], ["trip-1", "s-trip-1"], ["Home", "s-Home"], ["trip-3", "s-trip-3"]]);
+      assert.deepEqual(sessionsIn(originsOf("another pi", found, now, known)), [["trip-2", null], ["trip-1", "s-trip-1"], ["Home", "s-Home"]]);
+
+      rmSync(join(state, "threads", "trip-3", "workspace"), { recursive: true });
+      rmSync(join(state, "threads", "trip-2"), { recursive: true });
+      const { fileless, unknown } = pagesIn(state, threadsBeside(state));
+      assert.deepEqual([fileless, unknown], [1, 1]);
 
       writeFileSync(join(folder, "names-dates.json"), JSON.stringify({ "trip-1": { title: "Boat", updatedAt: "Tuesday" } }));
       assert.throws(() => threadsBeside(state), (error: unknown) => error instanceof Error && error.message.includes("is not as it should be") && !/Boat|Tuesday/.test(error.message));
@@ -368,31 +387,97 @@ button call default Guest name | Call`));
     const now = (await surface.read()).blocks;
     assert.deepEqual(now.slice(0, was.length).map(({ ref, words }) => [ref, words]), was);
     assert.deepEqual(now.slice(was.length).filter(({ parent, value }) => parent === null && value["level"] === 1).map(({ words }) => words[""]), ["Raw", "Second guest, who comes on the late train and stays the night"]);
-    assert.ok(again?.kind === "here already" && again.session === session && again.placed);
+    assert.ok(again?.kind === "there" && again.into === "here" && again.session === session && again.placed);
     assert.deepEqual([again.pages.map(({ from, came }) => [from, came]), again.taken], [[["trip-1/raw", true], ["trip-1/second", true]], [1]]);
-    const { lines } = report({ unread: [], empty: 0, archived: [] }, [again], { say: "numbers" });
-    assert.match(lines[0] ?? "", /^surface 1: here already, left as it is; its page 1 was taken away since, and stays away; 2 of its pages were missing and came now: /);
-    assert.deepEqual((await importSurfaces(roam, surfaces)).map((one) => one.kind === "here already" && [one.pages, one.taken]), [[[], [1]]]);
+    const { lines } = report({ unread: [], empty: 0, archived: [], fileless: 0, unknown: 0 }, [again], { say: "numbers" });
+    assert.match(lines[0] ?? "", /^surface 1: here already; pages 3, 4 came now, after what stands there; page 1 taken away since, not brought again; pages 2 in, /);
+    assert.deepEqual((await importSurfaces(roam, surfaces)).map((one) => one.kind === "there" && [one.pages, one.taken]), [[[], [1]]]);
   });
 
-  void it("leave a surface to whoever wrote on it before its pages came: they come to another one, and the report names the place left on the first", async () => {
+  void it("are known by the place of their thread, whatever stands there: after what a person wrote, under the name they gave, and never on a second surface", async () => {
     const gus = await personAt(server, "Gus");
     const roam = await server.client(gus, context);
     const surfaces = pagesIn(copy).surfaces.slice(1);
-    // Gone once the first surface has its place.
+    // Gone once the surface has its place.
     await importSurfaces(through(roam, { stop: 2 }), surfaces).catch(() => undefined);
-    const session = (await until((await roam.get(MySurfaces, {}, context)).surfaces, (all) => all?.length === 1, within("the surface", context)))?.[0]?.session;
+    const { surfaces: list } = await roam.get(MySurfaces, {}, context);
+    const session = (await until(list, (all) => all?.length === 1, within("the surface", context)))?.[0]?.session;
     assert.ok(session);
     await opened(roam, session, "a page");
     const surface = await clientOf(server, gus, session);
-    assert.ok((await surface.act({ do: "insert", block: { ref: "own", type: "text", text: true, value: { as: "plain" } }, words: { "": "Gus's own" }, parent: null, before: null })).ok);
-    for (const kind of ["made", "here already"]) {
-      const outcomes = await importSurfaces(roam, surfaces);
-      const [one] = outcomes;
-      assert.ok(one !== undefined && "session" in one && one.kind === kind && one.session !== session);
-      assert.ok(report({ unread: [], empty: 0, archived: [] }, outcomes, { say: "numbers" }).lines.some((line) => line.includes("another surface, which someone wrote on")));
-    }
-    assert.deepEqual((await surface.read()).blocks.map(({ words }) => words), [{ "": "Gus's own" }]);
+    const line = (ref: string) => ({ do: "insert" as const, block: { ref, type: "text", text: true, value: { as: "plain" } }, words: { "": "Gus's own" }, parent: null, before: null });
+    assert.ok((await surface.act(line("own"))).ok);
+    assert.ok((await (await roam.get(SurfaceName, { session }, context)).rename({ name: "Gus's name" }, context)).ok);
+
+    const [came] = await importSurfaces(roam, surfaces);
+    // Named in every later run too, as long as only its line stands.
+    const { lines, allThere } = report({ unread: [], empty: 0, archived: [], fileless: 0, unknown: 0 }, await importSurfaces(roam, surfaces), { say: "numbers" });
+    assert.deepEqual([lines[0], allThere], ["surface 1: here already; left as it is; page 1 NOT THERE: only a line that says so", false]);
+    assert.ok(came?.kind === "there" && came.into === "here" && came.session === session && came.pages.length === 4);
+    const { blocks } = await surface.read();
+    assert.deepEqual([blocks[0]?.ref, blocks[1]?.words[""]], ["own", "Torn"]);
+
+    // The one operation that brought them all is undone, which the document's list of removed blocks leaves out.
+    assert.ok((await surface.act({ do: "undo", operation: `${markOf(surfaces[0]?.pages.map(({ from }) => from).join("\n") ?? "")}import` })).ok);
+    const [again] = await importSurfaces(roam, surfaces);
+    assert.ok(again?.kind === "there" && again.session === session);
+    assert.deepEqual([again.pages, again.taken, (await surface.read()).blocks.map(({ ref }) => ref)], [[], [1, 2, 3, 4], ["own"]]);
+    assert.deepEqual((await until(list, () => true, context))?.map(({ name }) => name), ["Gus's name"]);
+  });
+
+  void it("of BB's Home go into the person's own Home: after what stands there, whole after a stop at any step, and without a place once someone talked there", async () => {
+    const [bbHome] = pagesIn(copy).surfaces;
+    assert.ok(bbHome);
+    const names = bbHome.pages.map(({ name }) => name);
+    const line = (ref: string, value: object, words: string) => ({ do: "insert" as const, block: { ref, type: "text", text: true, value: { ...value } }, words: { "": words }, parent: null, before: null });
+    const own = [line("mine", { as: "heading", level: 1 }, "My days"), line("note", { as: "plain" }, "Buy stamps")];
+    // Place, pages, opened. Then where the document refuses the drawings, so that the pages go one by one.
+    const runs = [...[1, 2, 3].map((stop) => ({ stop })), { stop: 3, page: "s1[" }];
+    await Promise.all(runs.map(async (how, n) => {
+      const hal = await personAt(server, `Hal ${String(n)}`);
+      const roam = await server.client(hal, context);
+      const mine = await roam.get(MyHome, {}, context);
+      const { open } = mine;
+      const home = await open({}, context);
+      assert.ok(home.kind === "open");
+      await opened(roam, home.session, "a page");
+      const surface = await clientOf(server, hal, home.session);
+      assert.ok((await surface.act(...own)).ok);
+      await importSurfaces(through(roam, how), [bbHome]).catch(() => undefined);
+      for (const run of ["again", "a third time"]) {
+        const [outcome] = await importSurfaces(roam, [bbHome]);
+        assert.ok(outcome?.kind === "there" && outcome.into === "Home" && outcome.session === home.session && outcome.placed, run);
+        const { blocks } = await surface.read();
+        assert.deepEqual(blocks.filter(({ parent, value }) => parent === null && value["level"] === 1).map(({ words }) => words[""]), ["My days", ...names], `stopped after ${String(how.stop)}, ${run}`);
+        assert.deepEqual(blocks.slice(0, 2).map(({ ref, words }) => [ref, words[""]]), [["mine", "My days"], ["note", "Buy stamps"]]);
+      }
+      assert.deepEqual(await until((await roam.get(MySurfaces, {}, context)).surfaces, (all) => all !== null, context), []);
+      // Taken away by its person: it stays away.
+      const { blocks } = await surface.read();
+      const last = bbHome.pages.at(-1);
+      assert.ok(last);
+      assert.ok((await surface.act(...blocks.filter(({ ref }) => ref.startsWith(markOf(last.from))).map(({ ref }) => ({ do: "remove" as const, ref })))).ok);
+      const [after] = await importSurfaces(roam, [bbHome]);
+      assert.ok(after?.kind === "there");
+      assert.deepEqual([after.pages, after.taken], [[], [4]]);
+    }));
+
+    const ida = await personAt(server, "Ida");
+    const roam = await server.client(ida, context);
+    const home = await (await roam.get(MyHome, {}, context)).open({}, context);
+    assert.ok(home.kind === "open");
+    const { session } = home;
+    await opened(roam, session, "a page");
+    await (await roam.get(SurfaceActs, { session }, context)).request({ cause: "asked", page: "a page", text: "What is this?", ref: null }, context);
+    const { exo } = await roam.get(SurfaceReport, { session }, context);
+    await until(exo, ({ causes }) => causes.some(({ state }) => typeof state === "object"), within("Exo to fail, without a model", context));
+    const outcomes = await importSurfaces(roam, [bbHome]);
+    assert.ok(outcomes[0]?.kind === "there" && !outcomes[0].placed && outcomes[0].pages.length === 4);
+    const { lines, allThere } = report({ unread: [], empty: 0, archived: [], fileless: 0, unknown: 0 }, outcomes, { say: "numbers" });
+    assert.ok(allThere && lines[0]?.includes("Home was talked in already: BB's old Home chat has no place above it"));
+    assert.equal((await whoseHome(roam)).name, "Ida");
+    // The Pi's owner is told of the others.
+    assert.ok((await whoseHome(await server.client(await owner(server, context), context))).others > runs.length);
   });
 
   void it("have a page's name once, though a smaller heading stands above it", () => {

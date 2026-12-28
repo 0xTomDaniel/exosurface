@@ -12,6 +12,9 @@ import type { Thread } from "./threads.ts";
 /** As the disk has it: macOS takes a path in any mix of capitals. */
 const { native: realpathSync } = inLetters;
 
+/** BB's Home, as `from` and as its name. */
+export const HOME = "Home";
+
 export interface BbPage {
   /** Where it was: its surface in the copy, and its id there. The same in every copy. */
   readonly from: string;
@@ -45,6 +48,10 @@ export interface Found {
   readonly empty: number;
   /** The names of those archived in BB, which stay behind unless they are asked for. */
   readonly archived: readonly string[];
+  /** How many folders of threads have no file of pages: threads that never had one, or a copy that is not whole. */
+  readonly fileless: number;
+  /** How many threads are named beside the copy and not in it. */
+  readonly unknown: number;
 }
 
 const stored = z.object({ sessionId: z.unknown(), epoch: z.unknown(), workspace: z.object({ revision: z.unknown(), messages: z.array(z.record(z.string(), z.unknown())), kept: z.array(z.string()).optional(), incremental: z.unknown(), layout: z.object({ focus: z.string().optional() }).optional().catch(undefined) }).nullable() });
@@ -70,18 +77,20 @@ export function pagesIn(copy: string, threadsKnown: ReadonlyMap<string, Thread> 
   const root = notLive(copy);
   const threads = join(root, "threads");
   const homes = [root, ...(existsSync(threads) ? readdirSync(threads).sort().map((thread) => join(threads, thread)) : [])];
-  const files = homes.map((home) => ({ home, file: join(home, "workspace", "latest.json") })).filter(({ file }) => existsSync(file));
+  // A file among them, as macOS leaves some, is no thread.
+  const folders = homes.filter((home) => statSync(home).isDirectory());
+  const files = folders.map((home) => ({ home, file: join(home, "workspace", "latest.json") })).filter(({ file }) => existsSync(file));
   if (files.length === 0) throw new Error(`${copy} holds no workspace/latest.json: name a copy of Exosurface's own state folder in BB.`);
-  const found = { surfaces: [] as BbSurface[], unread: [] as { from: string; why: string }[], empty: 0, archived: [] as string[] };
+  const found = { surfaces: [] as BbSurface[], unread: [] as { from: string; why: string }[], empty: 0, archived: [] as string[], fileless: folders.slice(1).length - files.filter(({ home }) => home !== root).length, unknown: [...threadsKnown.keys()].filter((id) => !folders.includes(join(threads, id))).length };
   for (const { home, file } of files) {
-    const surface = home === root ? "Home" : relative(threads, home);
+    const surface = home === root ? HOME : relative(threads, home);
     try {
       notLive(file); // A link in the copy may lead out of it.
       const { workspace, sessionId, epoch } = stored.parse(JSON.parse(readFileSync(file, "utf8")));
       const pages = workspace === null ? [] : pagesOf(surface, workspace);
       const [first] = pages;
       const thread = home === root ? undefined : threadsKnown.get(surface);
-      const title = home === root ? "Home" : thread?.title ?? "";
+      const title = home === root ? HOME : thread?.title ?? "";
       const name = title === "" ? first?.name ?? "" : title;
       if (first === undefined) found.empty += 1;
       else if (thread?.archived !== undefined && !archived) found.archived.push(name);

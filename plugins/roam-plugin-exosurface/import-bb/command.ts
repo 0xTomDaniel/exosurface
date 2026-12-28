@@ -5,30 +5,27 @@
 // --count: brings nothing and asks no Pi Roam; says in numbers and kinds alone, no name and no word, what of each page would come.
 // --archived: takes the threads that are archived in BB as well. origins.json, written beside the copy, says what came from where.
 import { spawnSync } from "node:child_process";
-import { createHash } from "node:crypto";
 import { renameSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
-import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { parseArgs } from "node:util";
-import { BACKGROUND_CONTEXT as context } from "@earendil-works/pi-roam/v1";
-import { MySignIns, signInOf } from "@earendil-works/pi-roam/v1/sign-in";
 import { asOwner } from "./as-owner.ts";
 import { pagesIn } from "./copy.ts";
-import { counted, importSurfaces } from "./import.ts";
-import { originsOf } from "./origins.ts";
+import { counted, importSurfaces, whoseHome } from "./import.ts";
+import { originsIn, originsOf } from "./origins.ts";
 import { report } from "./report.ts";
 import { threadsBeside } from "./threads.ts";
 
 const USAGE = "usage: node import-bb/command.ts COPY --pi NAME | --dir FOLDER | --count [--archived]";
 
 /**
- * This run alone on the Pi Roam whose data is in `data`, until the process ends: a second one would make surfaces twice. Held by a lock on a
- * file, which the system lets go of however the process ends; by SQLite, as Node has no such lock of its own.
+ * This run alone on the Pi Roam whose data is in `data`, until the process ends: a second one would make surfaces twice. Held by a lock on an
+ * empty file there, which the system lets go of however the process ends, so the file that stays means nothing; by SQLite, as Node has
+ * no such lock of its own. Not in the temporary folder, which on macOS is another one in another login.
  */
 function alone(data: string): DatabaseSync {
-  const lock = new DatabaseSync(join(tmpdir(), `exosurface-import-${createHash("sha256").update(data).digest("hex").slice(0, 16)}.lock`));
+  const lock = new DatabaseSync(join(data, "exosurface-import.lock"));
   try {
     lock.exec("BEGIN EXCLUSIVE");
   } catch {
@@ -53,22 +50,28 @@ async function run(): Promise<boolean> {
   // `start` would start one that does not run, and maybe another than was meant.
   const { status, stdout } = piRoam("status");
   if (status !== 0) throw new Error(`no Pi Roam runs there (${which.join(" ")}): start it first`);
-  const lock = alone(/^ *data directory +(.+)$/m.exec(stdout)?.[1] ?? which.join(" "));
+  const data = /^ *data directory +(.+)$/m.exec(stdout)?.[1];
+  if (data === undefined) throw new Error("pi-roam status names no data directory");
+  const lock = alone(data);
   const me = await asOwner(piRoam("start").stdout);
-  const roam = await me.client(me.owner);
   try {
-    const outcomes = await importSurfaces(roam, found.surfaces);
+    const roam = await me.client(me.owner);
+    const { name, others } = await whoseHome(roam);
+    console.log(`BB's Home goes into the Home of ${name === "" ? "this Pi's owner" : name}${others === 0 ? "" : `; ${String(others)} more in this Pi have an Exo of their own`}`);
     const origins = join(dirname(resolve(copy)), "origins.json");
-    writeFileSync(`${origins}.part`, originsOf(found, outcomes), { mode: 0o600 });
+    // Read first: one that cannot be read is not written over.
+    const known = originsIn(origins);
+    const outcomes = await importSurfaces(roam, found.surfaces);
+    // Another Pi's stays as it was, under a name of its own.
+    if (known !== undefined && known.into !== data) renameSync(origins, join(dirname(origins), `origins-until-${new Date().toISOString().replaceAll(":", "-")}.json`));
+    writeFileSync(`${origins}.part`, originsOf(data, found, outcomes, known), { mode: 0o600 });
     renameSync(`${origins}.part`, origins);
     const { lines, allThere } = report(found, outcomes, { say: "names" });
     console.log([...lines, `what came from where: ${origins}`].join("\n"));
     return allThere;
   } finally {
     // Its sign-in was for this run alone.
-    const signIn = signInOf(me.token);
-    if (signIn !== undefined) await roam.get(MySignIns, {}, context).then((mine) => mine.revoke({ signIn }, context)).catch(() => undefined);
-    me.close();
+    await me.signOut();
     lock.close();
   }
 }
