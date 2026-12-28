@@ -499,8 +499,8 @@
     "acceptance-told-once": {
       "status": "built",
       "pr": 530,
-      "record": "20261227T225633Z-1dc9dbf5",
-      "commit": "f7158afdcfd16bde9fa730570576b35e98d172d6",
+      "record": "20261228T012903Z-512a5df4",
+      "commit": "34c7a5cfbbc49df1118b75ebfda4263473fb573a",
       "tests": [
         "plugins/roam-plugin-exosurface/test/finished-change.test.ts",
         "plugins/roam-plugin-exosurface/test/look.test.ts",
@@ -548,8 +548,8 @@
     "acceptance-safe-backup": {
       "status": "built",
       "pr": 569,
-      "record": "20261228T001641Z-8c4d90f2",
-      "commit": "5d14505a3ed045c75bb77dd9e6b5624c195f320d",
+      "record": "20261228T012903Z-9b5e5dc8",
+      "commit": "34c7a5cfbbc49df1118b75ebfda4263473fb573a",
       "tests": [
         "plugins/roam-plugin-exosurface/test/backup.test.ts"
       ]

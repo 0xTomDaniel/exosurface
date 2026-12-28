@@ -67,7 +67,7 @@ async function kill(when: "starting" | "running" = "running"): Promise<number> {
     pid = now?.status === when ? now.pid : 0;
     return pid !== 0;
   });
-  process.kill(pid, "SIGSTOP"); // So it gets no further, and is there for longer than a look: the death of one that lives shorter may not be counted (#564).
+  process.kill(pid, "SIGSTOP"); // So it gets no further, and is there for longer than a look.
   await sleep(400);
   process.kill(pid, "SIGKILL");
   await eventually("its end", async () => { const now = await worker(); return now === undefined || !("pid" in now) || now.pid !== pid; });
@@ -97,9 +97,10 @@ async function isAway(): Promise<void> {
     await sleep(5);
   }
 }
-/** Kills it at the start that stops the turn too. Its rest, 8 s by now, ends only once the plugin `isOver` with it: until then it is held, and would start. */
+/** Kills it at the start that stops the turn too. The plugin has the rest after that, 2 s, to be `isOver` with it: until then it is held, and would start. */
 async function killForGood(isOver: () => boolean, when?: "starting"): Promise<void> {
-  await killAtEveryStart(3, when);
+  await killAtEveryStart(2, when);
+  await kill(when); // Its rest, 1 s, is left alone: `endRest` has the next one begin at 1 s again.
   // As it starts, so its stop never gets through.
   await kill("starting");
   await eventually("the session let go", isOver);
@@ -363,4 +364,145 @@ void it("lets go of a session that is deleted for good in Exo's turn", async () 
   await atWork();
   await removeSession(server, session);
   await isLeftAlone();
+});
+
+/** Kills the next `count` workers, each as soon as its process is there: at every look the worker is dead. It ends the rests but the last two: those are 1 and 2 s then, so the plugin has 2 s to let go. */
+async function dieAtOnce(count: number): Promise<void> {
+  const killed = new Set<number>();
+  while (killed.size < count) {
+    if (killed.size > 0 && killed.size < count - 1) {
+      await sleep(400); // Longer than a look of dispatch.ts, far under the shortest rest.
+      await endRest();
+    }
+    await eventually("the next death", async () => {
+      const now = await worker();
+      if (now === undefined || !("pid" in now) || killed.has(now.pid)) return false;
+      process.kill(now.pid, "SIGKILL");
+      killed.add(now.pid);
+      return true;
+    });
+    await eventually("its end", async () => (await worker())?.status === "failed");
+  }
+}
+/** The session is let go once the plugin `isOver` with it, and no worker comes back. */
+async function isGivenUp(isOver: () => boolean): Promise<void> {
+  await eventually("the session let go", isOver);
+  await endRest();
+  await isAway();
+}
+const isOver = (cause: string) => typeof storedAct(server.dataDir, session, cause)?.["end"] === "string";
+
+/** Exo answers the act "three" alone; counts how often it is asked to go on with the turn before it. */
+function answersThree(): () => number {
+  let left = 0;
+  exo = ({ messages }) => {
+    if (messages.at(-1)?.role !== "user") return { say: "" };
+    if (messages.some((message) => wordsOf(message).includes('{"act":"three"'))) return { run: CHANGE };
+    left += 1;
+    return never();
+  };
+  return () => left;
+}
+/** The next look at the runner comes late: a worker that was woken before it is at the turn before again. */
+async function looksLate(left: () => number): Promise<{ wasLate: () => boolean; restore: () => void }> {
+  const runtime = (await server.host.registry(ServerRuntime, context)).value;
+  const runner = runtime.runner.bind(runtime);
+  const set = (value: typeof runner) => { Object.defineProperty(runtime, "runner", { configurable: true, value }); };
+  let isLate = false;
+  set(async (ctx) => {
+    if (!isLate) {
+      isLate = true;
+      await sleep(500); // A held worker is there at once.
+      if ((await worker()) !== undefined) await eventually("the turn before, taken up again", () => left() > 0);
+    }
+    return runner(ctx);
+  });
+  return { wasLate: () => isLate, restore: () => { set(runner); } };
+}
+
+void it("counts each death of a worker that dies at once at every start, in a turn and on the way of the act behind it, and stops that turn before it answers the next, also when the look at the worker comes late", async () => {
+  await atWork();
+  await accepted("one");
+  await dieAtOnce(4);
+  await isGivenUp(() => !isWatched());
+  assert.deepEqual(await told(), [["one", "failed: broke"]]);
+
+  await press("two");
+  await dieAtOnce(4);
+  await isGivenUp(() => isOver("two"));
+  assert.deepEqual(await told(), [["two", "failed: notStarted"]]);
+  assert.equal(requests().length, 1);
+
+  const left = answersThree();
+  const { wasLate, restore } = await looksLate(left);
+  try {
+    await press("three");
+    await eventually("its end", () => isOver("three"));
+  } finally {
+    restore();
+  }
+  await letGo();
+  assert.equal(wasLate(), true);
+  assert.equal(left(), 0, "the turn before is not taken up again");
+  assert.deepEqual(await told(), [["three", "done"]]);
+  assert.equal(await budget(), "Budget: 900, 42 left");
+});
+
+void it("counts each death of a worker that dies at once at every start before Pi Roam has the act: it is let go and says that it was not started", async () => {
+  exo = never;
+  await press("one");
+  await dieAtOnce(4);
+  await isGivenUp(() => isOver("one"));
+  assert.deepEqual(await told(), [["one", "failed: notStarted"]]);
+  assert.equal(requests().length, 0);
+});
+
+/** Others take a hold on the session's worker, one after the other, while it is dead. Each makes every hold on it fail again. */
+async function heldByOthers(): Promise<void> {
+  const others = [];
+  try {
+    while (others.length < 5 && (await worker())?.status === "failed") {
+      const other = server.host.hold(SessionControl, { session }, context);
+      others.push(other);
+      const states = await other.state.watch(context);
+      await new Promise<void>((again) => { states.start(() => { again(); return Promise.resolve(); }); });
+    }
+  } finally {
+    for (const other of others) other.release();
+  }
+}
+
+void it("counts one death as one: with one just before the act came, and whoever else holds the dead worker", async () => {
+  await server.host.root(async (ctx) => { await (await ctx.get(SessionControl, { session })).answer({}, ctx); }, context);
+  await kill();
+  const thinks = opensAt(1, CHANGE);
+  await press("one");
+  await heldByOthers();
+  await endRest();
+  await thinks;
+  await accepted("one");
+  await eventually("the job", isWatched);
+  await kill();
+  await heldByOthers();
+  await endRest();
+  await wentOn(3);
+  assert.deepEqual(await told(), [["one", "done"]]);
+  assert.equal(await budget(), "Budget: 900, 42 left");
+});
+
+void it("counts no worker that was stopped and asked for again as a death: its turn goes on and is done", async () => {
+  await atWork();
+  await accepted("one");
+  const runner = await (await server.host.registry(ServerRuntime, context)).value.runner(context);
+  for (let left = 3; left > 0; left -= 1) {
+    await eventually("a worker that runs", async () => (await worker())?.status === "running");
+    await runner?.stop(session);
+    await sleep(400); // The hold fails and is looked at, longer than a look of dispatch.ts.
+    if (left === 1) exo = ({ messages }) => (messages.at(-1)?.role === "user" ? { run: CHANGE } : { say: "" });
+    runner?.retry(session);
+  }
+  await eventually("its end", () => isOver("one"));
+  await letGo();
+  assert.deepEqual(await told(), [["one", "done"]]);
+  assert.equal(await budget(), "Budget: 900, 42 left");
 });

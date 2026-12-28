@@ -234,7 +234,7 @@ export function dispatchesOf(self: RowStore) {
         const row = await self.tx((tx) => firstWaiting(tx, session), ctx);
         if (!row) return {};
         const isBehind = await self.tx((tx) => isBehindBroken(tx, row), ctx);
-        const passed = await unlessDying(runtime.value, session, (own) => passOn(runtime.value, row, isBehind, own), ctx);
+        const passed = await unlessDying(runtime.value, session, (own, wakes) => passOn(runtime.value, row, isBehind, wakes, own), ctx);
         if (passed.dropped === undefined) await firstWords(row, ctx);
         await self.tx(async (tx) => {
           tx.update(rows, { session, cause: row.cause }, { waiting: false, ...passed });
@@ -370,18 +370,22 @@ async function passOn(
   runtime: Pick<ServerRuntime, "host" | "runner">,
   row: Dispatch,
   isBehindBroken: boolean,
+  wakes: () => void,
   ctx: Context,
 ): Promise<Pick<Dispatch, "acceptedAt" | "dropped">> {
   let breaks = 0;
-  let mayBeLeft = isBehindBroken;
+  let isLeft = isBehindBroken ? undefined : false;
   for (let wait = 1_000; ; wait = Math.min(wait * 2, LONGEST_WAIT)) {
     try {
       // While Pi Roam does not say, the act waits: only a real no drops it.
       const given = await runtime.host.root(async (root) =>
         until((await root.get(Right, { session: row.session, person: row.person })).given, (access) => access !== "no answer", root), ctx);
       if (given === "no") return { dropped: "noAccess" };
-      if (mayBeLeft) await stopLeft(runtime, row.session, ctx);
-      mayBeLeft = false; // Once: from here on the turn under way may be this act's own.
+      // Before the worker is woken for this act, and kept until the stop went through: with a worker that lived already, what is under way is someone's.
+      isLeft ??= (await runtime.runner(ctx))?.state()[row.session]?.status !== "running";
+      wakes(); // Not before: nobody without the right starts a worker.
+      if (isLeft) await stopLeft(runtime, row.session, ctx);
+      isLeft = false; // Once: from here on the turn under way may be this act's own.
       await start(runtime, row, ctx);
       return { acceptedAt: epochNow() };
     } catch (error) {
@@ -411,49 +415,67 @@ async function start(
   }, context);
 }
 
-/** Stops the turn a dead worker left, before Pi Roam goes on with it. With a worker that lives, what is under way is someone's. */
-async function stopLeft({ host, runner }: Pick<ServerRuntime, "host" | "runner">, session: SessionId, ctx: Context): Promise<void> {
-  await host.root(async (root) => {
-    if ((await runner(root))?.state()[session]?.status !== "running") await (await root.get(SessionControl, { session })).stop({}, root);
-  }, ctx);
+/** Stops the turn a dead worker left, before Pi Roam goes on with it. */
+async function stopLeft({ host }: Pick<ServerRuntime, "host">, session: SessionId, ctx: Context): Promise<void> {
+  await host.root(async (root) => { await (await root.get(SessionControl, { session })).stop({}, root); }, ctx);
 }
 
 /** How often one turn's worker is started again. The last start stops the turn. */
 const STARTS = 3;
-/** Pi Roam keeps a dead worker "failed" for 1 s at least before it starts another: no death falls between two looks. */
+/** How often the deaths counted so far are looked at. It decides how soon they tell, not how many are seen (`deathsOf`). */
 const LOOK_EVERY = 250;
 const ASK_EVERY = 1_000;
 /** Pi Roam starts the acts behind a stopped turn only with another input. */
 const GO_ON = "The turn before this one broke and is over. Answer only what is new here.";
 
-/** Looks whether the session's worker is dead now, and whether it died since the last look. */
-function deathsOf({ runner }: Pick<ServerRuntime, "runner">, session: SessionId) {
-  let wasDead = false;
-  return async (ctx: Context): Promise<{ readonly isDead: boolean; readonly died: boolean }> => {
-    const isDead = (await runner(ctx))?.state()[session]?.status === "failed";
-    const died = isDead && !wasDead;
-    wasDead = isDead;
-    return { isDead, died };
+/**
+ * Counts the deaths of the session's worker until `ctx` ends, by a hold: Pi Roam starts a held worker again, and each death
+ * fails the hold, however short the life was. One that is dead as the count begins counts as one. A hold fails too when the
+ * worker is stopped until someone asks for it again, so the runner says whether it died; and it fails anew, with no start in
+ * between, when another hold is taken on a dead worker.
+ */
+function deathsOf({ host, runner }: Pick<ServerRuntime, "host" | "runner">, session: SessionId, ctx: Context): () => number {
+  ctx.abortSignal?.throwIfAborted();
+  let deaths = 0;
+  let wasFailed = false;
+  const held = host.hold(SessionControl, { session }, ctx);
+  ctx.abortSignal?.addEventListener("abort", () => { held.release(); }, { once: true }); // Nothing else ends a hold.
+  /** The hold may fail just before the runner sees the worker's end, which it then tells for 1 s at least. */
+  const isDead = async () => {
+    for (let left = 50; left > 0; left -= 1) {
+      if ((await runner(ctx))?.state()[session]?.status === "failed") return true;
+      await sleep(10, ctx);
+    }
+    return false;
   };
+  const count = async ({ kind }: typeof held.state.value) => {
+    const isNew = kind === "failed" && !wasFailed;
+    wasFailed = kind === "failed";
+    if (isNew && (await isDead().catch(() => false))) deaths += 1;
+  };
+  void (async () => {
+    const states = await held.state.watch(ctx);
+    await count(states.value);
+    states.start(async (call) => { if (call.kind === "value") await count(call.value); });
+  })().catch(() => undefined); // Only when `ctx` ended.
+  return () => deaths;
 }
 
-/** Passes an act on, and gives up once the session's worker died as often meanwhile as in one turn that is let go: held, it would be started again for ever. */
+/** Passes an act on, and gives up at the fourth death of the session's worker since it `wakes` it, as in one turn that is let go: held, it would be started again for ever. */
 async function unlessDying(
-  runtime: Pick<ServerRuntime, "runner">,
+  runtime: Pick<ServerRuntime, "host" | "runner">,
   session: SessionId,
-  pass: (ctx: Context) => ReturnType<typeof passOn>,
+  pass: (ctx: Context, wakes: () => void) => ReturnType<typeof passOn>,
   ctx: Context,
 ): ReturnType<typeof passOn> {
   const { context, cancel } = withCancel(ctx);
+  let deaths: ReturnType<typeof deathsOf> | undefined;
   const dying = async (): ReturnType<typeof passOn> => {
-    const look = deathsOf(runtime, session);
-    for (let died = 0; ;) {
-      if ((await look(context)).died && ++died > STARTS) return { dropped: "notStarted" };
-      await sleep(LOOK_EVERY, context);
-    }
+    while ((deaths?.() ?? 0) <= STARTS) await sleep(LOOK_EVERY, context);
+    return { dropped: "notStarted" };
   };
   try {
-    return await Promise.race([pass(context), dying()]);
+    return await Promise.race([pass(context, () => { deaths ??= deathsOf(runtime, session, context); }), dying()]);
   } finally {
     cancel();
   }
@@ -476,7 +498,8 @@ interface Acts {
  * start dies too, the session is let go, and the next act stops the turn first (`stopLeft`).
  * A session that is archived or deleted is let go at once: taken back, its turn goes on once a page opens the surface (`goOn`).
  * A call that waits for a person's yes counts as work, so its worker stays up. The count begins anew with each turn, and after
- * a stop of the server. One that dies before Pi Roam accepted the act is not counted here but by `unlessDying`.
+ * a stop of the server. Each death counts, however soon after the start (`deathsOf`). One that dies before Pi Roam accepted
+ * the act is not counted here but by `unlessDying`.
  */
 function watch(runtime: Pick<ServerRuntime, "host" | "runner">, session: SessionId, acts: Acts, ctx: Context): Promise<{ looked: EpochMs }> {
   return runtime.host.root(async (root) => {
@@ -505,10 +528,11 @@ function watch(runtime: Pick<ServerRuntime, "host" | "runner">, session: Session
       atRest = looked;
     };
     let asking = false;
-    const look = deathsOf(runtime, session);
+    let deaths: ReturnType<typeof deathsOf> | undefined;
+    let counted = 0;
     for (;;) {
-      const now = await look(root);
-      if (now.died) {
+      const isDead = (await runtime.runner(root))?.state()[session]?.status === "failed";
+      for (const all = deaths?.() ?? 0; counted < all; counted += 1) {
         const act = died < STARTS ? await acts.first() : diedAt; // From the last start on, its acts have their end.
         died = act === diedAt ? died + 1 : 1;
         diedAt = act;
@@ -519,7 +543,8 @@ function watch(runtime: Pick<ServerRuntime, "host" | "runner">, session: Session
       // Pi Roam refuses a held session that is archived and starts its worker anew each time; to a deleted one it answers nothing.
       const [place] = await things.archivedOf({ workspaces: [session] }, root);
       if (place === undefined || place.archived) return { looked: epochNow() };
-      if (!now.isDead && !asking) {
+      deaths ??= deathsOf(runtime, session, root);
+      if (!isDead && !asking) {
         asking = true;
         // A question waits for a worker that lives, over any that die meanwhile, so the looks go on beside it.
         void ask().catch(() => undefined).finally(() => { asking = false; }); // Refused: it is asked again.
