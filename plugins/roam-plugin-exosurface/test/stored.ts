@@ -23,7 +23,7 @@ export function rowsIn(file: string, surface: string): Map<string, string> {
       for (const row of database.prepare(`SELECT * FROM "${table}" WHERE session = ?`).all(surface)) {
         // A block's row goes by its ref, an operation's by its author and id.
         // Of a text's earlier words there are several, by revision.
-        const key = [row["kind"], row["author"], row["ref"] ?? row["id"], row["slot"], row["after"] === undefined ? undefined : row["revision"]].filter((part) => part !== undefined);
+        const key = [row["kind"], row["author"], row["ref"] ?? row["id"], row["slot"], row["number"], row["after"] === undefined ? undefined : row["revision"]].filter((part) => part !== undefined);
         found.set([short(table), ...key].join(" "), String(row["body"] ?? row["words"] ?? ""));
       }
     }
@@ -191,15 +191,16 @@ export function versionRows(dataDir: string, surface: string): readonly { readon
     database.close();
   }
 }
-/** Puts `body` in the place of what a part of versions holds, or with null takes the part away. Restart its server then. */
-export function damagePart(dataDir: string, surface: string, number: number, body: string | null): void {
+/** Puts `body` in the place of what a row of `versionRows` holds, or with null takes the row away. Restart its server then. */
+export function damageVersions(dataDir: string, surface: string, name: string | number, body: string | null): void {
   const database = new DatabaseSync(storeOf(dataDir), { timeout: 10_000 });
   try {
-    const table = `"${PREFIX}surface-store:${PREFIX}version-parts"`;
+    const [last, column] = typeof name === "number" ? ["version-parts", "number"] : ["versions", "id"];
+    const table = `"${PREFIX}surface-store:${PREFIX}${last}"`;
     const done = body === null
-      ? database.prepare(`DELETE FROM ${table} WHERE session = ? AND number = ?`).run(surface, number)
-      : database.prepare(`UPDATE ${table} SET body = ? WHERE session = ? AND number = ?`).run(body, surface, number);
-    if (Number(done.changes) !== 1) throw new Error(`there is no part ${String(number)}`);
+      ? database.prepare(`DELETE FROM ${table} WHERE session = ? AND "${column}" = ?`).run(surface, name)
+      : database.prepare(`UPDATE ${table} SET body = ? WHERE session = ? AND "${column}" = ?`).run(body, surface, name);
+    if (Number(done.changes) !== 1) throw new Error(`there is no ${column} ${String(name)}`);
   } finally {
     database.close();
   }

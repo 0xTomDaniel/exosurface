@@ -16,7 +16,7 @@ import { surfacesPlugin } from "../plugin.ts";
 import { versionsOf } from "../versions-store.ts";
 import { anySurface, randomOf } from "./any-surface.ts";
 import { everyKind, insert, plain, table } from "./every-kind.ts";
-import { damagePart, versionRows } from "./stored.ts";
+import { damageVersions, versionRows } from "./stored.ts";
 import { clientOf, exoOf, newSurface, personAt, startServer } from "./support.ts";
 
 let server: TestServer;
@@ -90,7 +90,7 @@ void it("rule: with every piece of a journal finished by itself the versions tak
   for (const { id, messages } of [first, kept[6], kept.at(-1)].filter((one) => one !== undefined)) assert.equal(await messagesOf(again, id), messages);
 });
 
-void it("rule: a part that is damaged or missing makes the versions with it unreadable, by their id and the part's number; others, the surface and its next version are whole", async () => {
+void it("rule: a part that is damaged or missing, or a damaged row, makes the versions with it unreadable, by their id and what is wrong; others, the surface and its next version are whole", async () => {
   const { surface, mine } = await surfaceOf(line("b1", "Pack bags"), line("b2", "Book taxi"));
   const first = named(await mine.finish("one"));
   assert.ok((await mine.act({ do: "text", ref: "b1", old: "bags", new: "boxes" })).ok);
@@ -102,9 +102,13 @@ void it("rule: a part that is damaged or missing makes the versions with it unre
   const fourth = named(await mine.finish("four"));
   const numberOf = (words: string) => Number(versionRows(server.dataDir, surface).find(({ body }) => body.startsWith('"') && body.includes(words))?.name);
   const [bags, boxes, door] = [numberOf("Pack bags"), numberOf("Pack boxes"), numberOf("Lock the door")];
-  damagePart(server.dataDir, surface, bags, "damaged");
-  damagePart(server.dataDir, surface, boxes, null);
-  damagePart(server.dataDir, surface, door, null);
+  damageVersions(server.dataDir, surface, bags, "damaged");
+  damageVersions(server.dataDir, surface, boxes, null);
+  damageVersions(server.dataDir, surface, door, null);
+  // On another surface the newest version's own row: it names something that is no number.
+  const other = await surfaceOf(line("b1", "Pack bags"));
+  const row = named(await other.mine.finish("one"));
+  damageVersions(server.dataDir, other.surface, row, JSON.stringify({ messages: ["one"] }));
   server = await server.restart(context);
   const again = await clientOf(server, ann, surface);
   await assert.rejects(again.version(first), new RegExp(`version ${first} .*part ${String(bags)} is damaged`));
@@ -115,6 +119,10 @@ void it("rule: a part that is damaged or missing makes the versions with it unre
   // A part of the newest version is gone, so the next one keeps it anew.
   assert.ok((await again.act(line("b4", "Feed the cat"))).ok);
   assert.equal(await messagesOf(again, named(await again.finish("five"))), await messagesNow(again, surface));
+  const beside = await clientOf(server, ann, other.surface);
+  await assert.rejects(beside.version(row), new RegExp(`version ${row} .*its row is damaged`));
+  assert.ok((await beside.act(line("b2", "Book taxi"))).ok);
+  assert.equal(await messagesOf(beside, named(await beside.finish("two"))), await messagesNow(beside, other.surface));
 });
 
 void it("rule: two who finish at one moment get a version each, both whole", async () => {
@@ -171,7 +179,7 @@ const keeping = defineFacet((host) => {
   });
 });
 
-void it("rule: a version whose root does not hold what no other component does, or whose messages are of another form, comes back exact; saves at one moment and one that failed use no number twice", async () => {
+void it("rule: a version whose root does not hold what no other component does, or whose words look like data, comes back exact; saves at one moment and one that failed use no number twice", async () => {
   const folder = await mkdtemp(join(await realpath(tmpdir()), "exosurface-versions-"));
   const store = await openStore(sqliteBackend(await openNodeSqliteDatabase(join(folder, "store.db"))), context);
   const host = createHost<{ kind: "server" }>({ address: Server(), principal: { kind: "server" }, principalKey: callerKey, store, onError: () => undefined });
