@@ -5,6 +5,7 @@ import { after, afterEach, it } from "node:test";
 import { BACKGROUND_CONTEXT as context } from "@earendil-works/pi-roam/v1";
 import type { Viewport } from "@earendil-works/pi-roam/v1/testing";
 import { answersAre, boxesIn, comments, LONG, type Place, SENTENCE, showsAnswer, wordsTrip } from "../demo/in-words.ts";
+import { follow, inWord } from "../demo/report-follower.ts";
 import { receipt } from "../demo/surface-answers.ts";
 import { NARROW, WIDE } from "../demo/surface-page.ts";
 import { screenOf } from "./comments/screen.ts";
@@ -146,6 +147,8 @@ void it("rule: at the foot each answer in words stands beside its own sentence, 
 
 void it("rule: words that answer a finished change are at the foot too, once for all that they answer, and Hide this takes them away whole; a look that failed without words is the bar's alone", { skip }, async () => {
   const { on, does, model } = await screen("ann", WIDE);
+  assert.ok(trip && server);
+  const report = await follow(server, trip.ann, trip.session);
   const before = await on.browser.evaluate<number>(`${ALERTS}.length`);
   const told = (many: number) => on.wait(`${ALERTS}.length === ${String(many)}`);
   const { pass } = await pageClock(on.browser); // It loads the page anew.
@@ -156,7 +159,6 @@ void it("rule: words that answer a finished change are at the foot too, once for
     await on.type("Now: ");
     await on.enter();
   };
-  const sent = model.requests.length;
   does.says = undefined;
   does.breaks = "after its change"; // To a look it refuses.
   await finishes("line-6");
@@ -172,10 +174,13 @@ void it("rule: words that answer a finished change are at the foot too, once for
   await bar("Exo is looking at your change…");
   // A second act that the same words answer.
   await on.pressBlock("go");
-  await on.wait(`document.querySelector(".exo-circle [role=img]").ariaLabel === "Exo is working"`);
+  const { causes } = await report.hears("the look and the press, both kept", (now) => ["edit", "press"].every((kind) => now.causes.some((one) => one.kind === kind && one.ended === undefined)));
+  const both = causes.filter(({ ended }) => ended === undefined).map(({ cause }) => cause);
+  assert.equal(both.length, 2);
   free();
-  await on.wait(`document.querySelector(".exo-circle [role=img]").ariaLabel === "Exo is at rest"`);
-  assert.ok(model.requests.length > sent);
+  const over = await report.hears("the end of both", (now) => both.every((cause) => now.causes.some((one) => one.cause === cause && one.ended !== undefined)));
+  assert.deepEqual(over.causes.filter(({ cause }) => both.includes(cause)).map(inWord), ["failed: undelivered", "failed: undelivered"]);
+  assert.deepEqual(over.undelivered.filter(({ cause }) => both.includes(cause)).map(({ text }) => text), ["Both are fine.", "Both are fine."]);
   await told(before + 1);
   await showsAnswer(on, "Both are fine.");
   await on.click("Hide this");
