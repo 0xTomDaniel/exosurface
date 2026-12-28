@@ -10,11 +10,12 @@ import { saidOf } from "./looking.ts";
 import { steady } from "./steady.ts";
 import { type Live, type News, SurfaceCopy } from "./surface-copy.ts";
 import { type DrawingOptions, openDrawing, type SurfaceDrawing } from "./surface-drawing.tsx";
-import type { MenuPage } from "./block-menu.ts";
+import { type MenuBlock, type MenuPage, openBlockMenu } from "./block-menu.ts";
 import { allButKept, inGroup, isKept, keepSeveral, openKeptLook } from "./keeping.ts";
 import { openSeveral } from "./keeping-several.ts";
 import { openHandles } from "./moving-handles.ts";
 import { toldOf } from "./moving-items.ts";
+import { openPriorityTags, typedPriority } from "./priority.ts";
 import type { SurfaceBlock } from "./surface-page.ts";
 import { editOf, fieldAt, lineAt, type SharedText, typeIn, type Typing, writeField } from "./typed.ts";
 import { followControls, type NotRead, type ValueEdit, valueEdits } from "./values.ts";
@@ -180,7 +181,7 @@ export function openLivePage({ box, pressed, diagram, wanted, changed, ask, behi
   // Not `words`: while a word is composed that gives what stands in the line, before its text has it.
   const lines: Lines = {
     said: (ref) => {
-      const block = shown.find((one) => one.ref === ref);
+      const block: MenuBlock | undefined = shown.find((one) => one.ref === ref);
       if (block === undefined) return null;
       const slots = copy.block(ref)?.slots ?? (block.text ? [""] : []);
       return saidOf({ ...block, value: { ...block.value }, slots }, (slot) => (slot === "" ? early.get(ref)?.line.now() : undefined) ?? texts.get(keyOf(ref, slot))?.now() ?? copy.words(ref, slot));
@@ -256,6 +257,7 @@ export function openLivePage({ box, pressed, diagram, wanted, changed, ask, behi
     marks.reworded(ref);
   };
   const keptLook = openKeptLook(() => shown);
+  const tags = openPriorityTags({ menu: openBlockMenu(box, life.signal), blocks: () => shown, mayChange: () => mayType, act: (edits) => { menuPage.act(edits); } });
   const drawing: SurfaceDrawing = openDrawing({
     box,
     words,
@@ -266,6 +268,7 @@ export function openLivePage({ box, pressed, diagram, wanted, changed, ask, behi
     framed: (ref, frame) => {
       sight.observe(frame);
       keptLook.framed(ref, frame);
+      tags.framed(ref, frame);
       comments.framed(ref, frame);
       if (drawing.frames.get(ref) === frame) handles.framed(ref, frame);
       marks.framed(ref, frame);
@@ -504,6 +507,22 @@ export function openLivePage({ box, pressed, diagram, wanted, changed, ask, behi
     else drawing.frames.get(done.caret.ref)?.p?.when.focus();
     return true;
   };
+  /** Makes the marker of a priority in the line its tag; `at`: where the cursor stays. False: there is none. */
+  const tagTyped = (ref: Ref, at?: number): boolean => {
+    const typed = typedPriority(ref, words(ref, ""), at ?? 0);
+    if (typed === undefined || ref === draft || !mayType) return false;
+    const isDone = byPerson([ref], () => {
+      // The document has not got all its words yet: the marker is taken out as typing, and the tag alone is the act.
+      const line = early.get(ref)?.line;
+      if (!did(line ? [typed.tag] : [typed.words, typed.tag])) return false;
+      line?.edit(typed.from, typed.to, "");
+      if (line) redraw(ref, "");
+      show();
+      return true;
+    });
+    if (isDone && at !== undefined) putCaret(ref, typed.at);
+    return isDone;
+  };
   /** Whether a line is there for the cursor, its text open or not. */
   const takesCursor = (ref: Ref) => {
     const line = drawing.frames.get(ref)?.p?.t;
@@ -563,10 +582,16 @@ export function openLivePage({ box, pressed, diagram, wanted, changed, ask, behi
     if (event instanceof InputEvent && event.inputType.startsWith("insert") && !event.isComposing && selected?.isCollapsed && selected.rangeCount) {
       const at = startIn(line, selected.getRangeAt(0));
       if (press({ do: "typed" }, { ref, at, to: at })) return;
+      if (/\s$/.test(words(ref, "").slice(0, at)) && tagTyped(ref, at)) return;
     }
     slash.offer(line, picksFor({ blocks: shown, words }, ref), (pick) => { press({ do: "pick", pick }, { ref, at: 0, to: 0 }); });
   }, { signal: life.signal });
-  box.addEventListener("focusout", () => { slash.close(); }, { signal: life.signal });
+  box.addEventListener("focusout", (event) => {
+    slash.close();
+    const left = lineOf(event);
+    // The window losing the focus is no leaving.
+    if (left) queueMicrotask(() => { if (!closed() && document.activeElement !== left.line) tagTyped(left.ref); });
+  }, { signal: life.signal });
   // Before the line itself hears it, which makes one line of what is pasted.
   box.addEventListener("paste", (event) => {
     const on = lineOf(event);
@@ -655,6 +680,7 @@ export function openLivePage({ box, pressed, diagram, wanted, changed, ask, behi
     for (const [ref, { saved }] of early) if (saved !== undefined && saved <= copy.revision && !copy.block(ref)) giveUp(ref, "gone");
     draws(() => { drawing.show(now, [...marks.beside(now, words), ...comments.beside(now), ...handles.beside()]); });
     keptLook.drawn();
+    tags.drawn();
     several.drawn();
     for (const ref of early.keys()) {
       join(ref, "");
