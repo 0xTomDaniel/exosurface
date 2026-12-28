@@ -27,7 +27,7 @@ const DRAWN = `(line) => {
 export const seenOf = (ref: string) => `(${DRAWN})(document.querySelector('.b[data-id="${ref}"] .txt')).map((one) => one.data).join("")`;
 /** From now on the page notes each change of what that line shows. */
 export const watch = (browser: Browser, ref: string) => browser.evaluate(`{
-  const seen = window.seen = [], drawn = ${DRAWN}, drawnNow = new MessageChannel();
+  const seen = window.seen = [], drawn = ${DRAWN};
   const off = (letters) => {
     const cursor = document.querySelector(".exo-cursor");
     if (!letters || !cursor?.checkVisibility()) return null;
@@ -43,10 +43,10 @@ export const watch = (browser: Browser, ref: string) => browser.evaluate(`{
       const texts = drawn(line), eye = texts.map((one) => one.data).join("");
       if (seen.at(-1)?.eye !== eye) seen.push({ eye, all: line.textContent, off: off(texts.at(-1)), at: performance.now() });
     }
-    if (window.seen === seen) requestAnimationFrame(() => { drawnNow.port2.postMessage(null); });
+    if (window.seen === seen) requestAnimationFrame(() => { frame.disconnect(); frame.observe(document.body); });
   };
-  // Once the frame is drawn, with all that others do in it.
-  drawnNow.port1.onmessage = look;
+  // It is told in the frame itself, after all that others do in it. In a task behind the frame the page may be on its way to the next one, as nobody sees it.
+  const frame = new ResizeObserver(look);
   look();
 }`);
 /** Waits until the line shows these words, and gives all it showed since. */
