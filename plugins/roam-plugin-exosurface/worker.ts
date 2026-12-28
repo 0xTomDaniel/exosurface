@@ -2,6 +2,7 @@
 import { agentTool, contribute, defineFacet, invalid, type SessionId, type Static, uuidv7 } from "@earendil-works/pi-roam/v1";
 import { chord, WorkerRuntime } from "@earendil-works/pi-roam/v1/worker";
 import { answered, defineTool, HarnessPlugins, switchedTools, switchesTools } from "@earendil-works/pi-roam/v1/worker/harness";
+import { serveConversation } from "./asked-again.ts";
 import { SURFACE_TOOLS, SurfaceActs, SurfaceToolsKind } from "./contract.ts";
 import type { CauseId } from "./editor/exo-on-surface.ts";
 import { endingExtension, roundIn } from "./ending.ts";
@@ -14,6 +15,7 @@ const actsOf = (session: SessionId, ctx: ActsCtx) => ctx.get(SurfaceActs, { sess
 type Acts = Awaited<ReturnType<typeof actsOf>>;
 
 export default defineFacet((host) => {
+  serveConversation(host);
   serveAsking(host);
   // A registry is read from an object, so the tools come from one of their own.
   contribute(host, surfacesPlugin.id("tools"), (self) => {

@@ -2,27 +2,31 @@
 // The screen is editor/comments.tsx, the places on the page are editor/comment-places.ts, and the rules are editor/threads.ts.
 import { BACKGROUND_CONTEXT, type SessionId, uuidv7, withCancel } from "@earendil-works/pi-roam/v1";
 import { ErrorLine, type Held, slotOf, useAction, useHeld, useHost, useMe, usePageSlot } from "@earendil-works/pi-roam/v1/web";
-import { Component, memo, type ReactNode, type RefObject, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import { Component, memo, type ReactNode, type RefObject, useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { createPortal } from "react-dom";
 import type { Report, SurfaceActs } from "./contract.ts";
 import { type Call, type Delivery, openDelivery, type Settled, WaitingActsSlot } from "./deliver.ts";
+import { Arriving } from "./editor/arriving.ts";
+import { type Writing, watchWriting } from "./editor/arriving-here.ts";
 import type { Ref } from "./editor/blocks.ts";
 import type { CommentPlaces } from "./editor/comment-places.ts";
-import { Comments, type Receipt } from "./editor/comments.tsx";
+import { Comments } from "./editor/comments.tsx";
 import "./editor/comments.css";
 import "./editor/comment-marks.css";
-import { threadsFrom } from "./editor/live-threads.ts";
-import { draftKey, draftOn, isBy, type PersonId, type Thread, type ThreadId, type Threads, threadsOn, threadToOpen, type Time, unreadIn } from "./editor/threads.ts";
+import { linesOf, threadsFrom } from "./editor/live-threads.ts";
+import { receiptOf } from "./editor/receipt.ts";
+import { steady } from "./editor/steady.ts";
+import { draftKey, draftOn, isBy, type PersonId, type ThreadId, type Threads, threadsOn, threadToOpen, type Time, unreadIn } from "./editor/threads.ts";
 import type { OwnPlace } from "./own-page.tsx";
 import { SurfaceThreads } from "./surface-threads-contract.ts";
-import { arrived, type SentComment, sending, takenBack, UnsentSlot, withSent, written } from "./unsent-comments.ts";
+import { arrived, begunOn, type SentComment, sending, shownWords, takenBack, UnsentSlot, withSent, written } from "./unsent-comments.ts";
 
 /** A new thread on a block, its id made by the page, or a reply. */
 type Comment = Readonly<{ cause: string; message: string; text: string; on: Readonly<{ block: string; thread: string }> | Readonly<{ thread: string }>; finished?: readonly Ref[]; at?: number }>;
 /** Sends one comment, as an act of `page`: the one way a comment is posted. */
 type Post = Held<typeof SurfaceActs>["plain"]["comment"];
 
-type Live = Held<typeof SurfaceThreads, ["messages", "resolved", "mine"]>;
+type Live = Held<typeof SurfaceThreads, ["messages", "resolved", "joined", "mine"]>;
 type OnThread = Readonly<{ act: string; thread: string }>;
 type Calls = Readonly<{ comment: Call<Comment, unknown>; resolve: Call<OnThread, unknown>; reopen: Call<OnThread, unknown> }>;
 
@@ -39,11 +43,13 @@ interface Props {
   readonly takeAlong: () => readonly Ref[];
   /** The comment did not get there: Exo is to hear of these some other way. */
   readonly notTold: (finished: readonly Ref[]) => void;
+  /** Gets what opens a block's comments at a thread, without the focus: for a comment sent from elsewhere on the page, once it was taken. */
+  readonly opener?: RefObject<((block: Ref, thread: ThreadId) => void) | null>;
 }
 
 export function SurfaceComments(props: Props) {
   const me = useMe();
-  const hold = useHeld(SurfaceThreads, { session: props.session }, ["messages", "resolved", "mine"]);
+  const hold = useHeld(SurfaceThreads, { session: props.session }, ["messages", "resolved", "joined", "mine"]);
   if (hold.kind === "failed") return <ErrorLine text={hold.error} />;
   return hold.kind === "ready" && me?.kind === "person" ? <OnBlocks {...props} live={hold.held} me={{ person: me.person, name: me.name }} /> : null;
 }
@@ -93,57 +99,74 @@ interface Open {
   readonly thread: ThreadId | null;
   /** In that thread, others' messages later than this are marked New for as long as it is open. */
   readonly newAfter: Time;
+  /** The box takes the focus once it is drawn. */
+  readonly focused: boolean;
 }
 
 function OnBlocks(props: Props & { readonly live: Live; readonly me: { readonly person: PersonId; readonly name: string } }) {
   const { session, places, live, me } = props;
-  const { messages, resolved, mine } = live.data;
+  const { messages, resolved, joined, mine } = live.data;
   const { person, name } = me;
   const [unsent, setUnsent] = usePageSlot(UnsentSlot, session);
-  const threads = useMemo(() => withSent(threadsFrom({ messages, resolved, mine }, person), unsent.sent, { person, name }), [messages, resolved, mine, unsent.sent, person, name]);
-  const words = useMemo(() => new Map(Object.entries(unsent.words)), [unsent.words]);
+  const lineOf = useMemo(() => linesOf(joined), [joined]);
+  const threads = useMemo(() => {
+    const sent = unsent.sent.map((one) => ({ ...one, block: lineOf(one.block) }));
+    return withSent(threadsFrom({ messages, resolved, joined, mine }, person), sent, { person, name });
+  }, [messages, resolved, joined, mine, unsent.sent, lineOf, person, name]);
+  const words = useMemo(() => shownWords(unsent, joined), [unsent, joined]);
   const blocks = useSyncExternalStore(places.subscribe, places.blocks);
   const [wanted, setOpen] = useState<Open | null>(null);
+  /** The tries the person asked for on this page: the failure before one is not shown any more. */
+  const [trying, setTrying] = useState<readonly string[]>([]);
   const [why, setWhy] = useState<{ readonly block: Ref; readonly say: string }>();
+  const refusedOn = why && lineOf(why.block);
   const acting = useAction();
   const delivery = useSending(props, live);
   const box = useRef<HTMLTextAreaElement>(null);
 
-  const about = wanted && blocks.find(({ ref }) => ref === wanted.block);
-  const onBlock = about ? threadsOn(threads, about.ref) : [];
+  const line = wanted && lineOf(wanted.block);
+  // The page hears of the lines and of what was joined one after the other: for a moment the box may be on a line that is not drawn. It stays as it is, off the page.
+  const about = blocks.find(({ ref }) => ref === line);
+  const isShown = about !== undefined;
+  const onBlock = line === null ? [] : threadsOn(threads, line);
   // A thread that never got there is a new comment again.
-  const open = about ? { ...wanted, thread: onBlock.some(({ id }) => id === wanted.thread) ? wanted.thread : null } : null;
-  const key = open && draftKey(open.thread === null ? { newOn: open.block } : { replyTo: open.thread });
+  const open = wanted && line !== null ? { block: line, begunOn: wanted.block, newAfter: wanted.newAfter, thread: onBlock.some(({ id }) => id === wanted.thread) ? wanted.thread : null } : null;
+  const key = open && draftKey(open.thread === null ? { newOn: open.begunOn } : { replyTo: open.thread });
 
-  /** What takes the focus once it is drawn: the box, or a block's mark. Part of the draw that shows it, so that no earlier one uses it up. */
-  const [focus, setFocus] = useState<{ readonly on: "box" } | { readonly mark: Ref } | null>(null);
+  /** The block whose mark takes the focus once its comments are closed. */
+  const back = useRef<Ref>(null);
+  const [arriving] = useState(() => new Arriving());
   const show = (block: Ref, thread: ThreadId | null, focused: boolean) => {
-    if (focused) setFocus({ on: "box" });
-    setOpen({ block, thread, newAfter: thread === null ? 0 : readTo(threads, thread, person) });
+    setOpen({ ...(thread === null ? { block: begunOn(unsent, block, joined), thread, newAfter: 0 } : { block, thread, newAfter: readTo(threads, thread, person) }), focused });
   };
+  useImperativeHandle(props.opener, () => (block: Ref, thread: ThreadId) => { show(block, thread, false); });
   const showBlock = (block: Ref, focused: boolean) => {
     const draft = draftOn(threads, words, block);
     show(block, draft === null ? threadToOpen(threads, block, person) : "replyTo" in draft ? draft.replyTo : null, focused);
   };
   /** The button pressed goes away, and the focus would go with it. */
-  const stay = () => { setFocus({ on: "box" }); };
-  const close = (back: boolean) => {
-    if (back && open) setFocus({ mark: open.block });
+  const stay = () => { setOpen((was) => was && { ...was, focused: true }); };
+  const close = (toMark: boolean) => {
+    back.current = toMark && open ? open.block : null;
     setOpen(null);
-    if (open?.block === why?.block) setWhy(undefined);
+    if (open?.block === refusedOn) setWhy(undefined);
   };
-  useLayoutEffect(() => {
-    places.open(open?.block ?? null);
-  }, [places, open?.block]);
-  useEffect(() => () => { places.open(null); }, [places]);
-  // After the page stands still again.
+  useEffect(() => () => { queueMicrotask(() => { places.open(null); }); }, [places]);
+  /** The cursor is in the open comments, or was when they went off the page. */
+  const isIn = useRef(false);
   useEffect(() => {
-    if (focus === null) return;
-    if ("on" in focus) {
-      box.current?.focus({ preventScroll: true });
-      box.current?.parentElement?.scrollIntoView({ block: "nearest" });
-    } else places.blocks().find(({ ref }) => ref === focus.mark)?.marks.querySelector("button")?.focus({ preventScroll: true });
-  }, [focus, places]);
+    if (isShown && isIn.current && document.activeElement === document.body) queueMicrotask(() => { typeIn(box.current); });
+  }, [isShown]);
+  // After the page stands still again. Asked for with what is open, so that no draw before it takes the focus for nothing.
+  const markOf = useLatest((block: Ref) => blocks.find(({ ref }) => ref === block)?.marks.querySelector("button"));
+  useEffect(() => {
+    // The box is on the page only once that is drawn.
+    if (wanted?.focused) queueMicrotask(() => { typeIn(box.current); });
+    else if (wanted === null && back.current !== null) {
+      markOf.current(back.current)?.focus({ preventScroll: true });
+      back.current = null;
+    }
+  }, [wanted, markOf]);
 
   /** Why an act of comments was not taken; undefined when it was, or when it is not decided here. */
   const refusal = async (end: Promise<Settled>): Promise<string | undefined> => {
@@ -187,8 +210,22 @@ function OnBlocks(props: Props & { readonly live: Live; readonly me: { readonly 
     const comment = { cause, message, thread, block, first: open.thread === null, text, finished: [...props.takeAlong()] };
     setWhy(undefined);
     setUnsent((was) => sending(was, key, comment));
-    setOpen({ block, thread, newAfter: newest(threads, thread) });
+    setOpen({ block, thread, newAfter: newest(threads, thread), focused: false });
     void follow(comment, delivery.deliver("comment", cause, { cause, message, text, on: comment.first ? { block, thread } : { thread }, finished: comment.finished }));
+  };
+  /** Asks the person's newest message in a thread again, after `failed`: a new act on the same message. */
+  const again = async (block: Ref, thread: ThreadId, failed: string) => {
+    const last = onBlock.find(({ id }) => id === thread)?.messages.findLast((one) => isBy(one, person));
+    if (delivery === undefined || last === undefined) return;
+    const cause = againAfter(failed);
+    const finished = props.takeAlong();
+    setWhy(undefined);
+    setTrying((was) => [...was, cause]);
+    const say = await refusal(delivery.deliver("comment", cause, { cause, message: last.id, text: last.text, on: { thread }, finished }));
+    if (say === undefined) return;
+    setTrying((was) => was.filter((one) => one !== cause));
+    props.notTold(finished);
+    setWhy({ block, say });
   };
   const act = async (does: "resolve" | "reopen", block: Ref, thread: ThreadId) => {
     const id = uuidv7();
@@ -207,7 +244,8 @@ function OnBlocks(props: Props & { readonly live: Live; readonly me: { readonly 
   };
 
   // A press or the focus elsewhere closes the comments, once the press has landed.
-  const closing = useLatest(close);
+  // Off the page, with a line that is not drawn, they stay open for when it is back.
+  const closing = useLatest(() => { if (isShown) close(false); });
   const isOpen = open !== null;
   const pressing = useRef(false);
   useEffect(() => {
@@ -217,30 +255,52 @@ function OnBlocks(props: Props & { readonly live: Live; readonly me: { readonly 
     const ours = (event: Event) => event.composedPath().some((one) => one === places.host || (one instanceof HTMLElement && one.classList.contains("marks")));
     document.addEventListener("pointerdown", () => { pressing.current = true; }, { capture: true, signal });
     for (const end of ["pointerup", "pointercancel"]) document.addEventListener(end, () => { pressing.current = false; }, { capture: true, signal });
-    document.addEventListener("click", (event) => { if (!ours(event)) closing.current(false); }, { signal });
+    document.addEventListener("click", (event) => { if (!ours(event)) closing.current(); }, { signal });
+    places.host.addEventListener("focusin", () => { isIn.current = true; }, { signal });
     places.host.addEventListener("focusout", ({ relatedTarget }) => {
-      if (!pressing.current && relatedTarget instanceof Node && !places.host.contains(relatedTarget)) closing.current(false);
+      if (relatedTarget !== null) isIn.current = false;
+      if (!pressing.current && relatedTarget instanceof Node && !places.host.contains(relatedTarget)) closing.current();
     }, { signal });
-    return () => { life.abort(); };
+    return () => {
+      life.abort();
+      isIn.current = false;
+    };
   }, [isOpen, places, closing]);
 
-  const reads = useReading(live, threads, person, open?.block ?? null, places.host);
+  const reads = useReading(live, threads, person, about?.ref ?? null, places.host, arriving);
+  useLayoutEffect(() => { arriving.shows(open?.block ?? null); }, [arriving, open?.block]);
+  useArriving(arriving, threads.messages, places.host, (at, busy) => {
+    const writing = box.current !== null && (box.current.value.trim() !== "" || document.activeElement === box.current);
+    const to = arriving.toOpen(at, threads, { person: mine === null ? null : person, busy, open: open && { block: open.block, thread: open.thread, writing } });
+    if (to !== null) show(to.block, to.thread, false);
+  });
 
-  const views = onBlock.map((thread) => ({
-    thread,
-    newAfter: thread.id === open?.thread ? open.newAfter : readTo(threads, thread.id, person),
-    unread: unreadIn(threads, thread, person),
-    receipt: receiptOf(thread, person, unsent.sent, props.causes),
-  }));
+  const views = onBlock.map((thread) => {
+    const receipt = receiptOf(thread, person, props.causes);
+    const isTrying = receipt !== null && typeof receipt === "object" && "failed" in receipt && trying.includes(againAfter(receipt.cause));
+    return {
+      thread,
+      newAfter: thread.id === open?.thread ? open.newAfter : readTo(threads, thread.id, person),
+      unread: unreadIn(threads, thread, person),
+      // None while that message is on its way.
+      receipt: isTrying || unsent.sent.some((one) => one.thread === thread.id) ? null : receipt,
+    };
+  });
   const commented = useMemo(() => new Set(threads.messages.map(({ block }) => block)), [threads]);
   const pressed = useLatest((ref: Ref, does: MarkPress) => {
     const isIt = open?.block === ref;
+    const byItself = arriving.touched();
+    // Pressed where they opened by themselves, the count reads them.
+    if (isIt && does === "count" && byItself) {
+      reads.current();
+      return;
+    }
     if (isIt && (does === "count" || (does === "comment" && onBlock.every((one) => one.resolved)))) close(false);
     else showBlock(ref, does !== "count");
   });
   return (
-    <Steady places={places}>
-      {why !== undefined && why.block !== open?.block && <ErrorLine text={why.say} />}
+    <Steady places={places} open={open?.block ?? null}>
+      {why !== undefined && (!isShown || refusedOn !== open?.block) && <ErrorLine text={why.say} />}
       {blocks.map(({ ref, line, marks }) => {
         const all = commented.has(ref) ? threadsOn(threads, ref) : [];
         const those = all.filter((one) => !one.resolved);
@@ -278,10 +338,17 @@ function OnBlocks(props: Props & { readonly live: Live; readonly me: { readonly 
               stay();
               void act("reopen", open.block, thread);
             }}
+            onAgain={(thread, failed) => {
+              stay();
+              void again(open.block, thread, failed);
+            }}
             onClose={() => { close(true); }}
-            onTouched={() => { reads.current(); }}
+            onTouched={() => {
+              arriving.touched();
+              reads.current();
+            }}
           />
-          {why?.block === open.block && <p role="alert" className="refused">{why.say}</p>}
+          {why !== undefined && refusedOn === open.block && <p role="alert" className="refused">{why.say}</p>}
         </div>,
         places.host,
       )}
@@ -289,6 +356,12 @@ function OnBlocks(props: Props & { readonly live: Live; readonly me: { readonly 
   );
 }
 
+function typeIn(box: HTMLTextAreaElement | null): void {
+  box?.focus({ preventScroll: true });
+  box?.parentElement?.scrollIntoView({ block: "nearest" });
+}
+/** The try after a failed act: always the same one, so that two presses or two windows ask once. */
+const againAfter = (failed: string): string => `${failed}+`;
 function readTo({ readers }: Threads, thread: ThreadId, person: PersonId): Time {
   const reader = readers.get(person);
   return Math.max(reader?.since ?? 0, reader?.upTo.get(thread) ?? 0);
@@ -296,25 +369,41 @@ function readTo({ readers }: Threads, thread: ThreadId, person: PersonId): Time 
 function newest({ messages }: Threads, thread: ThreadId): Time {
   return messages.reduce((latest, one) => (one.thread === thread ? Math.max(latest, one.at) : latest), 0);
 }
-/** How far Exo is with the person's newest message; none while it is on its way. */
-function receiptOf({ id, messages }: Thread, person: PersonId, sent: readonly SentComment[], causes: Report["causes"]): Receipt | null {
-  const mine = messages.findLast((one) => isBy(one, person));
-  if (!mine || sent.some(({ message }) => message === mine.id)) return null;
-  const act = causes.filter(({ thread, author }) => thread === id && author.kind === "person" && author.person === person).reduce<Report["causes"][number] | undefined>((last, one) => (last !== undefined && last.saved >= one.saved ? last : one), undefined);
-  if (act?.state === "done" && act.ended !== undefined) return { done: Date.parse(act.ended) - Date.parse(act.saved) };
-  if (act !== undefined) return act.state === "saved" || typeof act.state === "object" ? "sent" : "seen";
-  // Of an older message the report says nothing any more.
-  return messages.some(({ author, at }) => author.kind === "exo" && at > mine.at) ? "seen" : "sent";
+/** Asks `look` whenever a comment of Exo's that has come may open by itself. */
+function useArriving(arriving: Arriving, messages: Threads["messages"], comments: HTMLElement, look: (at: Time, busy: boolean) => void): void {
+  const now = useLatest(look);
+  const writing = useRef<Writing>(null);
+  useEffect(() => {
+    const watched = watchWriting(comments, () => { arriving.wrote(Date.now()); });
+    writing.current = watched;
+    return () => { watched.close(); };
+  }, [arriving, comments]);
+  useEffect(() => {
+    arriving.told(Date.now(), messages);
+    let timer = 0;
+    const again = () => {
+      if (arriving.due === null) return;
+      timer = window.setTimeout(() => {
+        now.current(Date.now(), writing.current?.busy() === true);
+        again();
+      }, Math.max(0, arriving.due - Date.now()));
+    };
+    again();
+    return () => { clearTimeout(timer); };
+  }, [arriving, messages, now]);
 }
 
-/** Saves what the person has read: a thread up to others' last message, once that has been on the screen for a moment. What it gives saves it at once. */
-function useReading({ plain }: Live, threads: Threads, person: PersonId, block: Ref | null, host: HTMLElement): RefObject<() => void> {
+/**
+ * Saves what the person has read: a thread up to others' last message, once that has been on the screen for a moment, unless
+ * it opened by itself and was not touched. What it gives saves it at once.
+ */
+function useReading({ plain }: Live, threads: Threads, person: PersonId, block: Ref | null, host: HTMLElement, arriving: Arriving): RefObject<() => void> {
   const now = useRef<() => void>(() => undefined);
   const told = useRef(new Map<ThreadId, string>());
   useEffect(() => {
     if (block === null) return;
     const look = () => {
-      if (document.hidden) return;
+      if (document.hidden || arriving.untouched !== null) return;
       const screen = scrollerOf(host)?.getBoundingClientRect() ?? { top: 0, bottom: innerHeight };
       for (const { id, messages } of threadsOn(threads, block)) {
         const last = messages.findLast((one) => !isBy(one, person));
@@ -340,7 +429,7 @@ function useReading({ plain }: Live, threads: Threads, person: PersonId, block: 
       clearTimeout(timer);
       life.abort();
     };
-  }, [plain, threads, person, block, host]);
+  }, [plain, threads, person, block, host, arriving]);
   return now;
 }
 
@@ -388,8 +477,8 @@ interface Anchor {
   readonly element: Element;
   readonly top: number;
 }
-/** Whatever changes inside it, the line or box the person is in keeps the focus and its place on the screen: the page scrolls by what came in above. */
-class Steady extends Component<{ readonly places: CommentPlaces; readonly children: ReactNode }> {
+/** Whatever changes inside it, the comments of `open` coming or going too, the line or box the person is in keeps the focus and its place on the screen: the page scrolls by what came in above. */
+class Steady extends Component<{ readonly places: CommentPlaces; readonly open: Ref | null; readonly children: ReactNode }> {
   override getSnapshotBeforeUpdate(): readonly Anchor[] {
     const { host, blocks } = this.props.places;
     const frames = blocks().flatMap(({ marks }) => marks.closest(".b") ?? []);
@@ -401,7 +490,14 @@ class Steady extends Component<{ readonly places: CommentPlaces; readonly childr
     const line = active instanceof HTMLTextAreaElement && host.contains(active) ? active : active?.closest(".b");
     return [line, frames.find(seen)].flatMap((element) => (element && seen(element) ? [{ element, top: element.getBoundingClientRect().top }] : []));
   }
-  override componentDidUpdate(_props: unknown, _state: unknown, anchors: readonly Anchor[]): void {
+  override componentDidUpdate(was: Readonly<{ open: Ref | null }>, _state: unknown, anchors: readonly Anchor[]): void {
+    const { places, open } = this.props;
+    // It draws the page again, which has a React root of its own: not while this one is at work.
+    queueMicrotask(() => {
+      const sheet = places.blocks()[0]?.marks.closest<HTMLElement>(".sheet");
+      if (sheet && open !== was.open) steady(sheet, scrollerOf(sheet), () => { places.open(open); });
+      else places.open(open);
+    });
     // A thread that goes, as a refused comment's does, has the box in it for a moment.
     const [first] = anchors;
     if (first?.element instanceof HTMLTextAreaElement && first.element.isConnected && document.activeElement !== first.element) first.element.focus({ preventScroll: true });

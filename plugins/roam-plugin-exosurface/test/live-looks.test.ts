@@ -3,12 +3,13 @@ import assert from "node:assert/strict";
 import { it } from "node:test";
 import { setTimeout as sleep } from "node:timers/promises";
 import { changesIn } from "../demo/itinerary.ts";
-import { openSurface } from "../demo/surface-page.ts";
 import type { InputBlock } from "../editor/blocks.ts";
 import { insert, plain } from "./every-kind.ts";
+import { oneServer, skip } from "./one-server.ts";
+import { pageClock } from "./page-clock.ts";
 import { storedTurns } from "./stored.ts";
 
-const skip = process.env["CHROMIUM_BIN"] ? false : "no headless Chromium here (CHROMIUM_BIN)";
+const openSurface = await oneServer();
 const line = (ref: string, words: string, before: string | null = null) => insert(ref, plain, { "": words }, null, before);
 type Surface = Awaited<ReturnType<typeof openSurface>>;
 type Hands = Pick<Surface, "browser">;
@@ -35,10 +36,18 @@ async function untilAsked(surface: Surface, count: number): Promise<void> {
 }
 // Longer than the pause after a changed line is left (2.5 s).
 const LEFT = 3500;
+/** Until the server has taken a letter that the page sent after all it did before: an act for Exo would be kept by then. */
+async function untilTaken(surface: Surface, ref: string): Promise<void> {
+  await surface.putCaret(ref);
+  const words = (await surface.exo.read()).blocks.find((block) => block.ref === ref)?.words[""] ?? "";
+  await surface.typeEach(".");
+  await surface.saved((blocks) => { assert.equal(blocks.get(ref)?.words[""], `${words}.`); });
+}
 
 void it("shared-page#acceptance-pause: one person pauses Exo for both; what is changed meanwhile is asked neither then nor on resuming", { skip }, async () => {
   const surface = await openSurface([line("b1", "pack"), line("b2", "book")]);
   try {
+    const { pass } = await pageClock(surface.browser);
     const bob = await surface.another("Bob");
     await says(surface, "Exo can edit this surface.");
     await press(bob, "Pause Exo");
@@ -47,15 +56,16 @@ void it("shared-page#acceptance-pause: one person pauses Exo for both; what is c
     await surface.typeEach(" bags");
     await surface.putCaret("b2");
     await bob.says("b1", "pack bags");
-    await sleep(LEFT);
+    await pass(LEFT);
     assert.deepEqual(asked(surface), []);
 
     await press(surface, "Resume Exo");
     await Promise.all([surface, bob].map((one) => says(one, "Exo can edit this surface.")));
-    await sleep(LEFT);
+    await pass(LEFT);
     assert.deepEqual(asked(surface), []);
     await surface.typeEach(" hotel");
     await surface.putCaret("b1");
+    await pass(LEFT);
     await untilAsked(surface, 1);
     assert.deepEqual(asked(surface), [["b2"]]);
     assert.deepEqual(surface.errors(), []);
@@ -67,17 +77,20 @@ void it("shared-page#acceptance-pause: one person pauses Exo for both; what is c
 void it("shared-page#acceptance-look-waits: at half a sentence the page waits, and asks once for all when the line is left", { skip }, async () => {
   const surface = await openSurface([line("b1", "pack"), line("b2", "book")]);
   try {
+    const { pass } = await pageClock(surface.browser);
     await surface.putCaret("b2");
     await surface.typeEach(" hotel");
     await surface.putCaret("b1");
     await surface.typeEach(" bags and");
     await says(surface, "Waiting for you to finish…");
-    await sleep(8000); // Longer than the pause on a whole thought (6 s).
+    await pass(8000); // Longer than the pause on a whole thought (6 s).
     assert.deepEqual(asked(surface), []);
     await says(surface, "Waiting for you to finish…");
     await surface.putCaret("b2");
+    await pass(LEFT);
     await untilAsked(surface, 1);
-    await sleep(LEFT);
+    await pass(LEFT);
+    await untilTaken(surface, "b2");
     assert.deepEqual(asked(surface), [["b1", "b2"]]);
     assert.deepEqual(surface.errors(), []);
   } finally {
@@ -89,19 +102,22 @@ void it("rule: a tick, a time and a new line are finished changes, told once and
   const input = (ref: string, value: InputBlock["value"], words: string) => insert(ref, { type: "input", text: true, value }, { "": words });
   const surface = await openSurface([input("todo", { holds: "check", value: false }, "Pack bags"), input("time", { holds: "time", value: "09:00" }, "Leave"), line("b1", "pack")]);
   try {
+    const { pass } = await pageClock(surface.browser);
     await surface.tick("todo");
     await surface.values({ todo: true });
     await surface.tick("todo");
     await surface.values({ todo: false });
-    await sleep(LEFT);
+    await pass(LEFT);
     assert.deepEqual(asked(surface), []);
     await surface.putCaret("b1");
     await surface.press("Enter");
     await surface.typeEach("milk");
     await surface.tick("todo");
     await surface.fill("time", "2pm", "Enter");
+    await pass(LEFT);
     await untilAsked(surface, 1);
-    await sleep(LEFT);
+    await pass(LEFT);
+    await untilTaken(surface, "b1");
     const [refs = [], ...more] = asked(surface);
     const [made, ...others] = refs.filter((ref) => !["todo", "time"].includes(ref));
     assert.deepEqual([refs.slice(0, 2), others, more], [["todo", "time"], [], []]);
@@ -115,20 +131,25 @@ void it("rule: a tick, a time and a new line are finished changes, told once and
 void it("rule: Enter inside a line tells both of its parts, once; Backspace that joins them again before the look tells nothing", { skip }, async () => {
   const surface = await openSurface([line("b1", "pack bags"), line("b2", "book")]);
   try {
+    const { pass } = await pageClock(surface.browser);
     await surface.putCaret("b1", 4);
     await surface.press("Enter");
     await surface.says("b1", "pack");
     await surface.press("Backspace");
     await surface.says("b1", "pack bags");
     await surface.putCaret("b2");
-    await sleep(LEFT);
+    await pass(LEFT);
     assert.deepEqual(asked(surface), []);
     await surface.putCaret("b1", 4);
     await surface.press("Enter");
     await surface.says("b1", "pack");
     await surface.putCaret("b2");
+    const left = Date.now();
+    // This once the page's clock goes on by itself.
     await untilAsked(surface, 1);
-    await sleep(LEFT);
+    assert.ok(Date.now() - left > 2000, "after the pause, not at once");
+    await pass(LEFT);
+    await untilTaken(surface, "b2");
     const [[first, made = "", ...others] = [], ...more] = asked(surface);
     assert.deepEqual([first, others, more], ["b1", [], []]);
     await surface.says(made, " bags");

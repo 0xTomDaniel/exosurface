@@ -124,6 +124,7 @@
         "test/beside/server.ts",
         "test/comments/server.ts",
         "test/page/web.tsx",
+        "test/title-host.tsx",
         "test/naming/web.tsx",
         "test/crash-child.ts"
       ],

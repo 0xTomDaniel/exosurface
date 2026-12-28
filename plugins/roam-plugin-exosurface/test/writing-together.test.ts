@@ -1,14 +1,18 @@
 // Writing while the page changes under it, by others or by itself, in real browsers: shared-page#acceptance-insert on our own page.
 import assert from "node:assert/strict";
 import { it } from "node:test";
-import { openSurface } from "../demo/surface-page.ts";
 import { insert, plain } from "./every-kind.ts";
+import { oneServer } from "./one-server.ts";
 import { drawn, hold, line, same, saved, skip, type Surface, until } from "./writing-live.ts";
+
+const openSurface = await oneServer();
 
 void it("two people start on a blank surface at once; both keep their words", { skip }, async () => {
   const surface = await openSurface([]);
   try {
+    await surface.press("Escape"); // At work: the circle does not open by itself (#476).
     const bob = await surface.another("Bob");
+    await bob.press("Escape");
     for (const one of [surface, bob]) await until("the cursor is on the blank surface", async () => /^(?!nowhere).*: \|$/.test(await one.caret()));
     assert.deepEqual(await saved(surface), [], "nothing is saved before a letter is typed");
     await Promise.all([surface.typeEach("Pack bags"), bob.typeEach("Book the train")]);
