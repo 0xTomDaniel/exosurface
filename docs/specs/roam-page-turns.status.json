@@ -6,8 +6,8 @@
     "acceptance-edit-alone": {
       "status": "built",
       "pr": 600,
-      "record": "20261228T102746Z-c89cc5b3",
-      "commit": "035e859f216d67eda20113c1f617c7aa58b80358",
+      "record": "20261228T104952Z-9f772361",
+      "commit": "6adc78f4368e648d982a981c3b4b762ba82b9646",
       "tests": [
         "plugins/roam-plugin-exosurface/test/together.test.ts"
       ]
@@ -15,8 +15,8 @@
     "acceptance-work-alongside": {
       "status": "built",
       "pr": 600,
-      "record": "20261228T102747Z-302537e7",
-      "commit": "035e859f216d67eda20113c1f617c7aa58b80358",
+      "record": "20261228T104953Z-069b7473",
+      "commit": "6adc78f4368e648d982a981c3b4b762ba82b9646",
       "tests": [
         "plugins/roam-plugin-exosurface/test/together.test.ts"
       ]
@@ -44,8 +44,8 @@
     "acceptance-finished-change": {
       "status": "built",
       "pr": 600,
-      "record": "20261228T102747Z-8a4d2272",
-      "commit": "035e859f216d67eda20113c1f617c7aa58b80358",
+      "record": "20261228T104953Z-6269984e",
+      "commit": "6adc78f4368e648d982a981c3b4b762ba82b9646",
       "tests": [
         "plugins/roam-plugin-exosurface/test/finished-change.test.ts",
         "plugins/roam-plugin-exosurface/test/look.test.ts",
@@ -64,8 +64,8 @@
     "acceptance-final-retry": {
       "status": "built",
       "pr": 620,
-      "record": "20261228T102747Z-e5169cc2",
-      "commit": "035e859f216d67eda20113c1f617c7aa58b80358",
+      "record": "20261228T104953Z-c7e3d01d",
+      "commit": "6adc78f4368e648d982a981c3b4b762ba82b9646",
       "tests": [
         "plugins/roam-plugin-exosurface/test/final-retry.test.ts"
       ]
@@ -85,8 +85,8 @@
     "acceptance-press": {
       "status": "built",
       "pr": 600,
-      "record": "20261228T102748Z-51c2e55d",
-      "commit": "035e859f216d67eda20113c1f617c7aa58b80358",
+      "record": "20261228T104954Z-31c4accc",
+      "commit": "6adc78f4368e648d982a981c3b4b762ba82b9646",
       "tests": [
         "plugins/roam-plugin-exosurface/test/press.test.ts"
       ]
@@ -98,8 +98,8 @@
     "acceptance-return": {
       "status": "built",
       "pr": 638,
-      "record": "20261228T102748Z-b2353cb5",
-      "commit": "035e859f216d67eda20113c1f617c7aa58b80358",
+      "record": "20261228T104954Z-92299ffa",
+      "commit": "6adc78f4368e648d982a981c3b4b762ba82b9646",
       "tests": [
         "plugins/roam-plugin-exosurface/test/return.test.ts",
         "plugins/roam-plugin-exosurface/test/worker-killed.test.ts"
@@ -108,8 +108,8 @@
     "acceptance-restart": {
       "status": "built",
       "pr": 600,
-      "record": "20261228T102749Z-1eb6ad8b",
-      "commit": "035e859f216d67eda20113c1f617c7aa58b80358",
+      "record": "20261228T104954Z-f352266b",
+      "commit": "6adc78f4368e648d982a981c3b4b762ba82b9646",
       "tests": [
         "plugins/roam-plugin-exosurface/test/return.test.ts"
       ]
@@ -121,8 +121,8 @@
     "acceptance-retry": {
       "status": "built",
       "pr": 600,
-      "record": "20261228T102749Z-7acadc3a",
-      "commit": "035e859f216d67eda20113c1f617c7aa58b80358",
+      "record": "20261228T104955Z-73d4a203",
+      "commit": "6adc78f4368e648d982a981c3b4b762ba82b9646",
       "tests": [
         "plugins/roam-plugin-exosurface/test/return.test.ts",
         "plugins/roam-plugin-exosurface/test/queue.test.ts",
@@ -133,8 +133,8 @@
     "acceptance-denied": {
       "status": "built",
       "pr": 600,
-      "record": "20261228T102749Z-d9f65fb2",
-      "commit": "035e859f216d67eda20113c1f617c7aa58b80358",
+      "record": "20261228T104955Z-d40e431a",
+      "commit": "6adc78f4368e648d982a981c3b4b762ba82b9646",
       "tests": [
         "plugins/roam-plugin-exosurface/test/denied.test.ts",
         "plugins/roam-plugin-exosurface/test/access.test.ts",
@@ -145,8 +145,8 @@
     "acceptance-runtime": {
       "status": "built",
       "pr": 581,
-      "record": "20261228T102750Z-43cced5b",
-      "commit": "035e859f216d67eda20113c1f617c7aa58b80358",
+      "record": "20261228T104956Z-3eeb5e42",
+      "commit": "6adc78f4368e648d982a981c3b4b762ba82b9646",
       "tests": [
         "plugins/roam-plugin-exosurface/test/runtime.test.ts",
         "plugins/roam-plugin-exosurface/test/layout.test.ts",
