@@ -1,7 +1,6 @@
 // Where the blocks of a live surface stand, and how that changes: moving, removing, closing columns, and undo from the
 // record each act leaves. The rules of live-document.ts for places; it calls them while it works an operation out.
 import {groupOf, topsOf} from './live-group.ts';
-import {isSame} from './live-before.ts';
 import {keptFromExo} from './live-keep.ts';
 import type {Block, ChangedBlock, OperationRow, RemovedRow, Surface} from './live-document.ts';
 import type {Suggestion} from './live-suggestions.ts';
@@ -422,30 +421,30 @@ export function goneBefore(act: OperationRow): {went: ReadonlyMap<Ref, Operation
   }};
 }
 /**
- * The rows of what goes again, as those before they came back were, when they had gone in more than one act or with others that stayed
- * gone, or a version had made one of them other than it went: Removed is as it was then, with what someone wrote there. Else none, and
- * they go together now.
+ * The rows of what goes again, as those before they came back were: Removed is as it was then, with what someone wrote there, and the
+ * comments of a joined line are at the other one. Refuses a line that would be joined to one whose own words are in it now: neither would stand.
  */
-export function goneAgain(act: OperationRow, went: ReadonlyMap<Ref, OperationRow>, gone: ReadonlyMap<Ref, {block: Block}>): Map<Ref, Omit<RemovedRow, 'revision'>> {
+export function goneAgain(act: OperationRow, went: ReadonlyMap<Ref, OperationRow>, on: Places, removed: (ref: Ref) => RemovedRow | null): Map<Ref, Omit<RemovedRow, 'revision'>> {
   const rows = new Map<Ref, Omit<RemovedRow, 'revision'>>();
   const back = new Set(cameBack(act));
-  let isOther = new Set([...back].flatMap(ref => went.get(ref)?.revision ?? [])).size > 1;
   for (const ref of back) {
-    const from = went.get(ref), one = from?.changed.find(it => it.ref === ref), block = gone.get(ref)?.block;
-    if (from === undefined || one?.was == null || one.how === null || block === undefined) continue;
+    const from = went.get(ref), one = from?.changed.find(it => it.ref === ref);
+    if (from === undefined || one?.was == null || one.how === null || !on.gone.has(ref)) continue;
     const {was, how} = one, {id: operation, author: by, time, cause} = from;
-    const left = act.changed.find(it => it.ref === ref)?.left ?? {};
-    isOther ||= was.type !== block.type || was.parent !== block.parent || !isSame(was.value, block.value) || !isSame(was.words, left);
     const above = (at: Ref): Ref => {
       const it = from.changed.find(({ref: its}) => its === at), up = it?.was?.parent;
       return up != null && from.changed.some(({ref: its, place, how: way}) => its === up && place === 'removed' && way === 'removed') ? above(up) : at;
     };
     const into = how === 'joined' ? from.changed.find(({ref: its, slots}) => its !== ref && slots.length > 0)?.ref : undefined;
     rows.set(ref, {ref, how, was, author: was.author, by, time, cause, operation, root: how === 'removed' ? above(ref) : ref, ...into === undefined ? {} : {into}});
-    // What went inside it and did not come back with it is inside it again.
-    isOther ||= how === 'removed' && from.changed.some(({ref: its, place, how: way}) => place === 'removed' && way === 'removed' && !back.has(its) && above(its) === above(ref));
   }
-  if (!isOther) rows.clear();
+  for (const ref of rows.keys()) {
+    const passed = new Set<Ref>();
+    for (let at: Ref | undefined = ref; at !== undefined && !on.stands(at); at = (rows.get(at) ?? removed(at))?.into) {
+      if (passed.has(at)) throw new Refused('changed', `The line ${ref} was joined to another, whose words were joined to it since.`);
+      passed.add(at);
+    }
+  }
   return rows;
 }
 

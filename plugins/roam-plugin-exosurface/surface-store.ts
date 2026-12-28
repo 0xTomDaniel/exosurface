@@ -710,6 +710,9 @@ export function serveStore<Rows extends Forgetting>(host: ServerHost, rowsOf: (s
       if (act !== null && past !== null && act.changed.some(({ place, how }) => place === "made" && how !== null))
         for await (const { body } of tx.rows(operations, query(Operations).where((row) => and(eq(row.session, session), lt(row.revision, act.revision))).orderBy((row) => row.revision, "desc")))
           if (past.isLast(parsed(body) as OperationRow)) break;
+      // Where the words of each joined line went, and on from there.
+      for (const { changed } of past?.went.values() ?? []) if (changed.some(({ how }) => how === "joined"))
+        for (const { ref } of changed) for (let at: string | undefined = ref; at !== undefined && !gone.has(at); at = gone.get(at)?.into) await look(at);
       return apply(await surfaceIn(tx, session), operation, { before, ...(past !== null && { went: past.went }), used: (ref) => gone.has(ref), removed: (ref) => gone.get(ref) ?? null, cut: split === undefined ? null : cut(split), act, later }, words);
     };
 

@@ -386,7 +386,7 @@ class Working {
     if (!turned && fields.length > 0 && since.some(one => one.turned)) throw holdsNewWork(ref);
     if (since.some(one => !one.own && ((turned === true && (one.turned ?? one.fields.length > 0)) || (keep && one.keep) || (priority && one.priority) || one.fields.some(field => fields.includes(field))))) throw changedMeanwhile(ref);
     let {value} = turned ? was : block;
-    if (!turned) for (const field of fields) value = withCell(block.type, value, field, block.type === 'item' && field !== 'tone' ? cellsOf(was.value)[cellOf(field)] : was.value[field]);
+    if (!turned) for (const field of fields) value = withCell(block.type, value, field, block.type === 'item' && field !== 'tone' ? ownOf(cellsOf(was.value), cellOf(field)) : ownOf(was.value, field));
     // A spelling comes back only with the number and the unit it was of.
     if (!turned && block.type === 'input') ({value} = withoutStale({...block, value}, {was: was.value, how: 'changed'}, null));
     for (const field of fields) this.#put(this.at(ref), {value}, {field});
@@ -537,7 +537,7 @@ class Working {
       if ('rounds' in edit) { this.#undoRounds(edit, known); return; }
       if (act === null) throw new Refused('gone', `There is no act ${edit.operation} to undo.`);
       this.#undo(act, later, one => same(one.author, act.author));
-      if (known.went !== undefined) this.#again = goneAgain(act, known.went, this.#places.gone);
+      if (known.went !== undefined) this.#again = goneAgain(act, known.went, this.#places, known.removed);
       return;
     }
     if (edit.do === 'putBack') {
@@ -704,6 +704,8 @@ function whyOf({why = ''}: Operation): string | null {
 }
 /** The edits that are an operation of their own. */
 const ALONE = new Set<Edit['do']>(['undo', 'putBack', 'split', 'join']);
+/** A field may have the name of something every object has. */
+const ownOf = (value: Block['value'], field: string): Json | undefined => Object.hasOwn(value, field) ? value[field] : undefined;
 const cellsOf = (value: Block['value']) => (value['fields'] ?? {}) as Block['value'];
 /** `value` of a block of that type with one field or, of an item, one cell set or taken away. */
 const withCell = (type: string, value: Block['value'], field: string, to: Json | undefined): Block['value'] =>
@@ -718,7 +720,7 @@ interface Known {
   before: OperationRow | null;
   /** Whether a removed block had this ref. */
   used: (ref: Ref) => boolean;
-  /** The row of a block that is gone from the surface; null for any other. */
+  /** The row of a block that is gone from the surface; null for any other. For an undo with `went`, those too that a line joined then leads to. */
   removed: (ref: Ref) => RemovedRow | null;
   /**
    * For an undo, the act it takes back: the author's own of that id, else for a person Exo's. For a put back, the act that

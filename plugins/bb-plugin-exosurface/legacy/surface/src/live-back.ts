@@ -1,6 +1,8 @@
 // An old version of a surface, or one block of it, brought back: which edits of the live document make the surface as it is now into
 // that. They are for one operation of a person's, so one undo takes all of it back. A Keep holds: a kept block that the version
 // does not have stays where it is, with what it holds and with the blocks it stands in, and a kept group stays together.
+// A kept row keeps its columns too: one that the version has not, or has for something else, stays as it is now,
+// with all that stands in it, and is empty in a row that comes back. A block brought back alone changes no other: a table then keeps every column it was given since.
 // Comments, Keep and priorities are in no version, and no edit made here sets them.
 import {groupOf} from './live-group.ts';
 import {holds} from './live-moves.ts';
@@ -23,6 +25,7 @@ const refused = (why: string): Written => ({ok: false, reason: `${why} Nothing w
 export function backEdits(now: Now, version: readonly VersionBlock[], ref?: Ref): Written {
   const written = ref === undefined ? wholeBack(now, version) : oneBack(now, version, ref);
   if (typeof written === 'string') return refused(written);
+  if (!written.tree.isWhole()) return refused('Not every block would have a place on the surface.');
   const told = editsTo(now, written.blocks, written.tree, groupsOf(now.blocks));
   return told.ok ? {ok: true, edits: asBroughtBack(told.edits, now, written.blocks)} : told;
 }
@@ -66,20 +69,58 @@ function wholeBack({blocks}: Now, version: readonly VersionBlock[]): Target {
     tree.put([ref], parent, before);
   }
   for (const refs of new Set(groupsOf(blocks).values())) {
-    const [first, ...others] = refs.filter(ref => tree.has(ref)), parent = first === undefined ? undefined : tree.parent(first);
-    if (first === undefined || parent === undefined || others.length === 0) continue;
-    const all = new Set([first, ...others]), its = tree.under(parent), before = its.slice(its.indexOf(first)).find(ref => !all.has(ref)) ?? null;
+    // The version may have one of them inside another: they stand where the first that is in none of them does.
+    const its = refs.filter(ref => tree.has(ref)), all = new Set(its), first = its.find(ref => !tree.isIn(all, ref)), parent = first === undefined ? undefined : tree.parent(first);
+    if (first === undefined || parent === undefined || its.length === 1) continue;
+    const siblings = tree.under(parent), before = siblings.slice(siblings.indexOf(first)).find(ref => !all.has(ref)) ?? null;
     tree.take(all);
-    tree.put([first, ...others], parent, before);
+    tree.put(its, parent, before);
   }
-  return {blocks: old, tree};
+  const written = new Map(old);
+  for (const [ref, was] of old) {
+    const is = now.get(ref);
+    if (was.type !== 'items' || is?.type !== 'items') continue;
+    const kept = nowTree.under(ref).flatMap(row => stays.has(row) && !old.has(row) ? now.get(row) ?? [] : []);
+    const {table, staying} = withColumns(was, is, id => kept.some(({value, words}) => (words[`cell:${id}`] ?? '') !== '' || Object.hasOwn(cellsOf({value}), id)));
+    if (staying.length === 0) continue;
+    written.set(ref, table);
+    for (const row of version) if (row.parent === ref) {
+      const its = inItems(row, old, written), today = now.get(row.ref), cells = {...cellsOf(its)}, words = {...its.words};
+      for (const {id, holds: what} of staying) {
+        const cell = today && Object.entries(cellsOf(today)).find(([name]) => name === id)?.[1];
+        if (cell !== undefined) cells[id] = cell;
+        if (what === 'words') words[`cell:${id}`] = today?.words[`cell:${id}`] ?? '';
+      }
+      written.set(row.ref, {...its, value: {...its.value, fields: cells}, words});
+    }
+  }
+  return {blocks: written, tree};
+}
+
+interface Column {id: string; holds: string}
+// Cast: the fields of a checked items block.
+const columnsOf = ({value}: VersionBlock) => value['fields'] as unknown as readonly Column[];
+/** A table as it `was`, with those columns it has now and had not, or had for something else, that are to stay: each behind the one it stands behind now, under its name of now. */
+function withColumns(was: VersionBlock, is: VersionBlock, stays: (id: string) => boolean): {table: VersionBlock; staying: Column[]} {
+  const here = columnsOf(is), then = new Map(columnsOf(was).map(one => [one.id, one])), staying = here.filter(({id, holds: what}) => then.get(id)?.holds !== what && stays(id));
+  const own = new Map(staying.map(one => [one.id, one])), all = columnsOf(was).map(one => own.get(one.id) ?? one);
+  for (const column of staying) {
+    if (then.has(column.id)) continue;
+    const last = here.slice(0, here.indexOf(column)).filter(({id}) => all.some(one => one.id === id)).at(-1);
+    all.splice(all.findIndex(({id}) => id === last?.id) + 1, 0, column);
+  }
+  const names = Object.fromEntries(staying.map(({id}) => [`field:${id}`, is.words[`field:${id}`] ?? '']));
+  return {table: {...was, value: {...was.value, fields: all.map(one => ({...one}))}, words: {...was.words, ...names}}, staying};
 }
 
 /** Why it cannot be brought back, in words, or how. */
 function oneBack({blocks}: Now, version: readonly VersionBlock[], ref: Ref): Target | string {
   const old = byRef(version), now = byRef(blocks), was = old.get(ref), is = now.get(ref), tree = Tree.of(blocks);
   if (was === undefined) return `The version has no block ${ref}.`;
-  if (is !== undefined) return {blocks: new Map([[ref, {...inItems(was, old, now, is), parent: is.parent}]]), tree};
+  if (is !== undefined) {
+    const its = was.type === 'items' && is.type === 'items' ? withColumns(was, is, () => true).table : inItems(was, old, now, is);
+    return {blocks: new Map([[ref, {...its, parent: is.parent}]]), tree};
+  }
   const oldTree = Tree.of(version), back = new Map<Ref, VersionBlock>();
   let {parent} = was, beside = ref;
   // What it stood in is gone too: it stands where that did.
@@ -110,20 +151,20 @@ function oneBack({blocks}: Now, version: readonly VersionBlock[], ref: Ref): Tar
 }
 
 type Cells = Record<string, Block['value'][string]>;
+const cellsOf = ({value}: Pick<VersionBlock, 'value'>) => (value['fields'] ?? {}) as Cells;
 /**
  * A row or a step as it was, in the table as it is now: only what stands in a field that both have, holding the same. What `is` in
  * the other fields stays. Any other block, and a row whose table comes back with it, is as it was.
  */
-function inItems(was: VersionBlock, old: ReadonlyMap<Ref, VersionBlock>, now: ReadonlyMap<Ref, Shown>, is?: Shown): VersionBlock {
+function inItems(was: VersionBlock, old: ReadonlyMap<Ref, VersionBlock>, now: ReadonlyMap<Ref, VersionBlock>, is?: Shown): VersionBlock {
   const [table, then] = [now.get(is?.parent ?? was.parent ?? ''), old.get(was.parent ?? '')];
   if (was.type !== 'item' || table === undefined || then === undefined) return was;
-  // Cast: the fields of a checked items block.
-  const fields = (of: VersionBlock) => new Map((of.value['fields'] as unknown as {id: string; holds: string}[]).map(({id, holds: what}) => [id, what]));
+  const fields = (of: VersionBlock) => new Map(columnsOf(of).map(({id, holds: what}) => [id, what]));
   const [here, there] = [fields(table), fields(then)], both = (id: string) => here.has(id) && here.get(id) === there.get(id);
   const slotIn = (slot: string) => !slot.startsWith('cell:') || both(slot.slice('cell:'.length));
   const mixed = <T>(mine: Record<string, T>, its: Record<string, T> | undefined, isBack: (name: string) => boolean): Record<string, T> =>
     Object.fromEntries([...Object.entries(its ?? {}).filter(([name]) => !isBack(name)), ...Object.entries(mine).filter(([name]) => isBack(name))]);
-  return {...was, value: {...was.value, fields: mixed((was.value['fields'] ?? {}) as Cells, is?.value['fields'] as Cells | undefined, both)}, words: mixed(was.words, is?.words, slotIn)};
+  return {...was, value: {...was.value, fields: mixed(cellsOf(was), is && cellsOf(is), both)}, words: mixed(was.words, is?.words, slotIn)};
 }
 
 /** `edits` where only a version can say what a block is: one that is gone comes back under its own ref, and a line and a divider become each other. */

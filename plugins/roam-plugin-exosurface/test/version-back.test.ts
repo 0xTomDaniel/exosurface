@@ -6,7 +6,9 @@ import { BACKGROUND_CONTEXT as context, type SessionId, until, uuidv7 } from "@e
 import { type PagePerson, person, type TestServer, thingsStore, within } from "@earendil-works/pi-roam/v1/testing";
 import { follow } from "../demo/report-follower.ts";
 import { SurfaceDocument } from "../document-contract.ts";
+import { reader } from "./comments/people.ts";
 import { everyKind, insert, plain, table } from "./every-kind.ts";
+import { refuseVersions } from "./stored.ts";
 import { exoOf, clientOf, newSurface, personAt, startServer } from "./support.ts";
 import { done, named, type Stood, type VersionsPage, versionsPage } from "./versions-page.ts";
 
@@ -72,8 +74,9 @@ void it("shared-page#acceptance-versions: a version brought back whole reads as 
   assert.deepEqual(await page.stands(), was);
   assert.deepEqual([...told.refs].sort(), ["a", "b", "new"]);
   const { versions } = await page.list();
-  assert.deepEqual(versions.map(({ author, act }) => [author.kind === "person" && author.name, act?.replace(/^before back.*/, "before")]), [["Ann", "back"], ["Ann", "before"], ["Ann", "two"], ["Ann", "one"]]);
-  const [, justBefore] = versions;
+  assert.deepEqual(versions.map(({ author }) => author.kind === "person" && author.name), ["Ann", "Ann", "Ann", "Ann"]);
+  const [brought, justBefore, ...older] = versions;
+  assert.deepEqual([brought, ...older].map((version) => version?.act), ["back", "two", "one"]);
   assert.deepEqual((await page.readVersion(justBefore?.id ?? "")).blocks, last);
   assert.deepEqual((await page.readVersion(second)).blocks, between);
   assert.deepEqual(done(await page.bringBack("back", first)), told, "sent twice, it is one act");
@@ -83,19 +86,51 @@ void it("shared-page#acceptance-versions: a version brought back whole reads as 
   broughtBack.push({ session, before: [last, gone], after: was });
 });
 
-void it("rule: nothing is brought back when the version of what stood just before cannot be made, as the name of its act was used for another", async () => {
+void it("rule: nothing is brought back while the version of what stood just before cannot be saved; once it can, the same act does it", async () => {
   const { session, page } = await surfaceOf(line("a", "One"));
   const old = named(await page.finish("one"));
-  const { revision } = await page.read();
-  done(await page.operate(`before back at ${String(revision + 1)}`, { do: "text", ref: "a", old: "One", new: "Written since" }));
+  await changed(page, { do: "text", ref: "a", old: "One", new: "Written since" });
   const all = await allTold(page, session);
-  assert.equal(all.revision, revision + 1);
-  const answer = await page.bringBack("back", old);
-  assert.ok(!answer.ok && !answer.again, JSON.stringify(answer));
-  assert.deepEqual(await allTold(page, session), all);
-  done(await page.bringBack("another", old));
+  refuseVersions(server.dataDir, true);
+  try {
+    const answer = await page.bringBack("back", old).catch(() => null);
+    assert.ok(answer?.ok !== true, JSON.stringify(answer));
+    assert.deepEqual(await allTold(page, session), all);
+  } finally {
+    refuseVersions(server.dataDir, false);
+  }
+  done(await page.bringBack("back", old));
+  assert.equal((await page.stands())[0]?.words[""], "One");
   const [, justBefore] = (await page.list()).versions;
   assert.equal((await page.readVersion(justBefore?.id ?? "")).blocks[0]?.words[""], "Written since");
+});
+
+void it("rule: a table brought back alone keeps the words in a column added since, and a joined line brought back alone has its comment at the other line again after an undo", async () => {
+  const { session, page } = await surfaceOf(line("a", "One"), line("b", "Two"), ...table("t"));
+  const bobs = await reader(server, session, bob);
+  done(await page.acts.pause({ page: "a page", paused: true }, context));
+  done(await page.acts.comment({ cause: uuidv7(), page: "a page", message: uuidv7(), text: "Is this right?", on: { block: "b", thread: "t1" } }, context));
+  const old = named(await page.finish("one"));
+  await changed(page, { do: "value", ref: "t", field: "fields", value: [{ id: "who", holds: "words" }, { id: "cost", holds: "number" }, { id: "note", holds: "words" }] });
+  await changed(page, { do: "text", ref: "t", old: "Costs", new: "Prices" }, { do: "text", ref: "t-1", slot: "cell:note", old: "", new: "By the window" });
+  await changed(page, { do: "join", ref: "b", into: "a" });
+  await bobs.sees("a", "t1 1, new 1");
+  const words = async (ref: string) => (await page.stands()).find((block) => block.ref === ref)?.words;
+  done(await page.bringBack("table back", old, "t"));
+  assert.deepEqual([(await words("t"))?.[""], (await words("t-1"))?.["cell:note"]], ["Costs", "By the window"]);
+  done(await page.bringBack("line back", old, "b"));
+  await bobs.sees("b", "t1 1, new 1");
+  await undo(page, "line back", "undo");
+  await bobs.sees("a", "t1 1, new 1");
+  assert.deepEqual(bobs.shown("b"), []);
+
+  done(await page.bringBack("again", old, "b"));
+  const his = await versionsPage(server, bob, session, "Bob's page");
+  await changed(his, { do: "text", ref: "a", old: "OneTwo", new: "" });
+  await changed(his, { do: "join", ref: "a", into: "b" });
+  const ring = await page.operate("no ring", { do: "undo", operation: "again" });
+  assert.ok(!ring.ok && ring.say.includes("joined"), JSON.stringify(ring));
+  await bobs.sees("b", "t1 1, new 1");
 });
 
 void it("rule: 60 lines added since are in the version just before, and undo has them all back with 5 in Removed as they were", async () => {
@@ -106,12 +141,15 @@ void it("rule: 60 lines added since are in the version just before, and undo has
   for (const n of count(5)) await changed(page, { do: "remove", ref: `gone-${n}` });
   await changed(page, ...count(60).map((n) => line(`line-${n}`, `Line ${n}`)));
   const [stood, five] = [await page.stands(), await removed(page)];
+  const listed = (await page.removed()).map(({ ref }) => ref);
+  assert.deepEqual(listed, ["gone-5", "gone-4", "gone-3", "gone-2", "gone-1"]);
   assert.deepEqual([stood.length, five.length], [61, 5]);
   done(await page.bringBack("first", old));
   assert.equal((await page.removed()).length, 60);
   const [, justBefore] = (await page.list()).versions;
   assert.deepEqual((await page.readVersion(justBefore?.id ?? "")).blocks, stood);
   await undo(page, "first", "undo");
+  assert.deepEqual((await page.removed()).map(({ ref }) => ref), listed);
   assert.deepEqual([await page.stands(), await removed(page)], [stood, five]);
   done(await page.bringBack("back", old));
   broughtBack.push({ session, before: [stood, five], after: await page.stands() });
