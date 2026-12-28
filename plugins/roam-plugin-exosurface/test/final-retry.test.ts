@@ -100,6 +100,26 @@ function endingTook(dataDir: string, session: string): number {
   }
 }
 
+/** An Exo that answers a press outside the surface, and on it once corrected; or as `now` says. */
+function exoThat() {
+  const wrong = outside("Six of them come to 42 in all.", onSurface);
+  const says: { now: "words" | "a change, then words" | "nothing"; readonly script: Script } = {
+    now: "words",
+    script: (request) => {
+      const last = request.messages.at(-1);
+      if (says.now === "nothing") return { say: "" };
+      // Its answer is on the surface by then: a closing remark is no second answer.
+      if (last?.role === "tool" && told(request).length > 0) return { say: "Done." };
+      if (says.now === "a change, then words") {
+        if (last?.role === "tool") return { say: "All of them come to 42 again." };
+        if (last && PRESS.test(wordsOf(last))) return drawTotal("soon");
+      }
+      return wrong(request);
+    },
+  };
+  return says;
+}
+
 // First here: it kills the one session worker there is, and the workers of other tests' sessions stay a while.
 void it("gives no second correction, also when the session's worker dies in between", async () => {
   const asked = Promise.withResolvers<undefined>();
@@ -131,31 +151,24 @@ void it("gives no second correction, also when the session's worker dies in betw
 
 void it("corrects an answer outside the surface once, also after a change on it, and a silent end never", async () => {
   const errors = server.errors.length; // A worker was killed on this server before.
-  const wrong = outside("Six of them come to 42 in all.", onSurface);
-  let exoDoes: "words" | "a change, then words" | "nothing" = "words";
-  const estimate = await estimateWith((request) => {
-    const last = request.messages.at(-1);
-    if (exoDoes === "nothing") return { say: "" };
-    // Its answer is on the surface by then: a closing remark is no second answer.
-    if (last?.role === "tool" && told(request).length > 0) return { say: "Done." };
-    if (exoDoes === "a change, then words") {
-      if (last?.role === "tool") return { say: "All of them come to 42 again." };
-      if (last && PRESS.test(wordsOf(last))) return drawTotal("soon");
-    }
-    return wrong(request);
-  });
-  await estimate.over(await estimate.press());
+  const says = exoThat();
+  const estimate = await estimateWith(says.script);
+  const first = await estimate.press();
+  await estimate.over(first);
   assert.equal(await estimate.total(), "Total: 42");
   assert.equal(estimate.corrections().length, 1, "one correction");
   assert.match(estimate.corrections()[0] ?? "", /only on this surface/);
   assert.equal(estimate.turns().length, 2, "the press and its correction: nothing sent again");
 
-  exoDoes = "a change, then words";
-  await estimate.over(await estimate.press());
+  says.now = "a change, then words";
+  const second = await estimate.press();
+  await estimate.over(second);
   assert.equal(estimate.corrections().length, 1, "one correction, also after a change on the surface");
   assert.equal(await estimate.total(), "Total: 42");
+  // The drawing, the first answer, then the change of the second press and its answer after the correction.
+  assert.deepEqual(changesOf(server, estimate.session), [null, first, second, second].map((cause, at) => ({ revision: at + 1, cause })));
 
-  exoDoes = "nothing";
+  says.now = "nothing";
   await estimate.over(await estimate.press());
   assert.equal(estimate.turns().length, 5, "no correction for a silent end");
   assert.deepEqual(await estimate.kept(), [], "nothing is left for a fallback");
@@ -320,10 +333,8 @@ void it("keeps the words and gives the correction once the server is back, when 
 });
 
 void it("corrects an answer outside the surface once, and the open page shows only the answer on it", { skip }, async () => {
-  const wrong = outside("Six of them come to 42 in all.", onSurface);
-  const estimate = await openEstimate("light", (request) =>
-    // Its answer is on the surface by then: a closing remark is no second answer.
-    request.messages.at(-1)?.role === "tool" && told(request).length > 0 ? { say: "Done." } : wrong(request));
+  const says = exoThat();
+  const estimate = await openEstimate("light", says.script);
   try {
     const { browser, server: its } = estimate.page;
     const words = await watchWords(estimate);
@@ -333,16 +344,29 @@ void it("corrects an answer outside the surface once, and the open page shows on
     await estimate.total("42");
     await estimate.ended(3); // The drawing, the answer outside and the remark after the one on the surface.
     await estimate.rested();
-
     assert.equal(told(estimate.model.requests.at(-1)).length, 1, "one correction");
     assert.equal(estimate.turns().length, 3, "the drawing, the press and its correction: nothing sent again");
+
+    says.now = "a change, then words";
+    await estimate.press();
+    await estimate.ended(4);
+    await estimate.rested();
+    assert.equal(told(estimate.model.requests.at(-1)).length, 1, "one correction, also after a change on the surface");
+    assert.equal(await estimate.shown(), "42");
+
+    says.now = "nothing";
+    await estimate.press();
+    await estimate.ended(6);
+    await estimate.rested();
+    assert.equal(estimate.turns().length, 6, "no correction for a silent end");
+
     assert.deepEqual(await undelivered(its, estimate.session), [], "nothing is left for a fallback");
-    const [press] = await estimate.delivered();
+    const [first, second] = await estimate.delivered();
     // The drawing was asked for in the session's own chat, so it names no act.
-    assert.deepEqual(changesOf(its, estimate.session).map(({ cause }) => cause), [null, press]);
+    assert.deepEqual(changesOf(its, estimate.session).map(({ cause }) => cause), [null, first, second, second]);
     assert.equal(await browser.evaluate("person.totals().length"), 1);
     const shown = await words();
-    assert.match(shown, /none yet[^]*42/);
+    assert.match(shown, /42[^]*soon[^]*42/);
     assert.doesNotMatch(shown, /of them come|Done|only on this surface|error/i);
     assert.deepEqual(browser.errors, []);
     assert.deepEqual(its.errors, []);
