@@ -415,6 +415,16 @@ void test('rule: a round is told as each block was before its first act on it an
   assert.deepEqual(host.order, ['a', 'c', 'b'], 'a removed block is told to stand where putting it back sets it');
 });
 
+void test('rule: a line that Exo moved and a person moved again since is not told as moved by Exo, whatever Exo did to it after; one that Exo then moved once more is', () => {
+  const host = day(), did = () => (host.round()?.blocks ?? []).map(({ref, moved, after}) => [ref, moved, after?.priority]);
+  host.exo(1, 'ask', place('a', null));
+  host.act(ann, place('a', 'c'));
+  host.exo(1, 'ask', {do: 'priority', ref: 'a', priority: 'high'});
+  assert.deepEqual(did(), [['a', false, 'high']]);
+  host.exo(1, 'ask', place('a', null));
+  assert.deepEqual(did(), [['a', true, 'high']]);
+});
+
 void test('rule: when Exo keeps, ranks or moves a line after a person changed its contents, the round is told with the contents Exo itself left, so theirs are not its change, and they are never taken back', () => {
   const time = (value: string, seen?: number): Edit => ({do: 'value', ref: 'at', field: 'value', value, ...seen === undefined ? {} : {seen}});
   const words = (state: Told | undefined) => [state?.words[''], (state?.value as {value?: unknown} | undefined)?.value].join(' ');

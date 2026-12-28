@@ -173,7 +173,7 @@ export function roundBlocks(surface: Surface, {rounds, acts, cause}: LatestRound
     const of = (some: readonly OperationRow[]) => some.flatMap(act => act.changed.flatMap(one => one.ref === ref ? [{...one, act}] : []));
     const block = surface.blocks.get(ref), did = of(its), [first] = did, last = lastOf(ref, block !== undefined, its, counting);
     if (first === undefined || last === null || (block === undefined && removed(ref)?.root !== ref)) return [];
-    const later = counting.filter(({revision}) => revision > last.act.revision), since = of(later);
+    const later = counting.filter(({revision}) => revision > last.act.revision), movedAt = did.filter(({place}) => place === 'moved').at(-1)?.act.revision;
     const at = (slot: string, revision: number) => { const text = texts(ref)(slot); return wordsAt(revision, text.last, text.earlier); };
     const {was} = first, leftBy = (revision: number) => of(counting).find(one => one.act.revision > revision && one.was !== null)?.was ?? block;
     const before = was === null ? null : state(was, slot => was.words[slot] ?? at(slot, first.act.revision - 1));
@@ -188,7 +188,7 @@ export function roundBlocks(surface: Surface, {rounds, acts, cause}: LatestRound
     const stood = left === undefined ? null : state(left, () => '');
     const after = block === undefined || stood === null || contents === null ? null
       : marked({...contents, parent: stood.parent}, isTheirs('priority') ? before : stood, isTheirs('keep') ? before : stood);
-    const moved = before !== null && after !== null && did.some(({place}) => place === 'moved') && !since.some(({place}) => place === 'moved');
+    const moved = before !== null && after !== null && movedAt !== undefined && !of(counting).some(({place, act}) => place === 'moved' && act.revision > movedAt);
     if (!moved && isSame(before && {...before, parent: null}, after && {...after, parent: null})) return [];
     const place = after === null && last.one.was !== null ? placeBack(surface, last.act, last.one.was, later) : null;
     // The rows are as they were saved: a reason may be anything.
