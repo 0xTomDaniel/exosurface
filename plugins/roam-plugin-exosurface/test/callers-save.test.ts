@@ -127,6 +127,7 @@ void it("rule: a right to read that goes while a read is on its way gives no wor
     (may) => surfaces.read(session, may, ann.ctx),
     (may) => surfaces.context({ session, ref: "b1" }, may, ann.ctx),
     (may) => surfaces.section({ session, ref: null }, may, ann.ctx),
+    (may) => surfaces.index({ session }, may, ann.ctx),
     (may) => surfaces.search({ session, words: "one" }, may, ann.ctx),
     (may) => surfaces.changed({ session, blocks: [{ ref: "b1", since: 1 }] }, may, ann.ctx),
     (may) => surfaces.removed(session, may, ann.ctx),

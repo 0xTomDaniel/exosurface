@@ -6,7 +6,7 @@ import { serveConversation } from "./asked-again.ts";
 import { SURFACE_TOOLS, SurfaceActs, SurfaceToolsKind } from "./contract.ts";
 import type { CauseId } from "./editor/exo-on-surface.ts";
 import { endingExtension, roundIn } from "./ending.ts";
-import { Change, Found, GUIDE, Insert, Look, Move, Reading, Remove, Replied, Reply, Revised, SAYS, Search, Value } from "./exo-form.ts";
+import { Change, Found, GUIDE, Insert, Look, Move, Reading, Remove, Replied, Reply, Revised, SAYS, Search, Value, Write } from "./exo-form.ts";
 import { seeingModels, serveAsking } from "./naming/worker.ts";
 import { surfacesPlugin } from "./plugin.ts";
 
@@ -21,8 +21,8 @@ export default defineFacet((host) => {
   contribute(host, surfacesPlugin.id("tools"), (self) => {
     const runtime = self.registry(WorkerRuntime);
     /** A tool that changes the surface or its threads. Not for subagents: Exo's turn, which a change names, is not known in theirs. */
-    const changing = <Asked extends typeof Insert | typeof Change | typeof Remove | typeof Move | typeof Value | typeof Reply, Told extends typeof Revised | typeof Replied>(
-      tool: "insert" | "change" | "remove" | "move" | "value" | "reply",
+    const changing = <Asked extends typeof Insert | typeof Change | typeof Remove | typeof Move | typeof Value | typeof Write | typeof Reply, Told extends typeof Revised | typeof Replied>(
+      tool: "insert" | "change" | "remove" | "move" | "value" | "write" | "reply",
       parameters: Asked,
       told: Told,
       send: (acts: Acts, change: { id: string; round: number; cause?: CauseId; causes: CauseId[]; asked: Static<Asked> }, ctx: ActsCtx) => Promise<Static<Told>>,
@@ -68,10 +68,11 @@ export default defineFacet((host) => {
       changing("remove", Remove, Revised, (acts, change, ctx) => acts.remove(change, ctx)),
       changing("move", Move, Revised, (acts, change, ctx) => acts.move(change, ctx)),
       changing("value", Value, Revised, (acts, change, ctx) => acts.value(change, ctx)),
+      changing("write", Write, Revised, (acts, change, ctx) => acts.write(change, ctx)),
       changing("reply", Reply, Replied, (acts, change, ctx) => acts.reply(change, ctx)),
     ]);
     switchesTools(self, SurfaceToolsKind, {
-      description: "The surface this session shares with the person: read its sections, search it, put blocks on it, change, move and remove them and reply to comments.",
+      description: "The surface this session shares with the person: read its sections, search it, put blocks on it, change, move and remove them, write whole sections back and reply to comments.",
       instructions: GUIDE,
       names: SURFACE_TOOLS,
       seed: "Exosurface",
