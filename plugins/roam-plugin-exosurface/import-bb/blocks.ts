@@ -123,7 +123,7 @@ export function translated({ from, name, nodes, data }: BbPage): Translated {
   const mark = markOf(from);
   const byId = new Map(nodes.map((node) => [node.id, node]));
   const inserts: Insert[] = [section(mark, name)];
-  let headed = false;
+  let named = false;
   let deepest = 0;
   const notes: Note[] = [];
   const seen = new Set<unknown>();
@@ -165,11 +165,11 @@ export function translated({ from, name, nodes, data }: BbPage): Translated {
   };
 
   const line = (words: string, parent: Ref | null, as: "plain" | "caption" = "plain") => put({ type: "text", text: true, value: { as } }, { "": words }, parent);
-  /** One level below the section's. The page's first heading gave the section its name: there it is, and not a second time. */
+  /** One level below the section's. The heading that gave the section its name is there, and not a second time. */
   const heading = (words: string, level: 1 | 2 | 3 | 4 | 5, parent: Ref | null) => {
-    const isName = !headed && parent === null && oneLine(words) === oneLine(name);
-    headed = true;
+    const isName = !named && parent === null && oneLine(words) === oneLine(name);
     if (isName) {
+      named = true;
       by.set(`${mark}0`, making);
       return;
     }

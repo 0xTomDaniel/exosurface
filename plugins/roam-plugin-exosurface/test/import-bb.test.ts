@@ -375,6 +375,35 @@ button call default Guest name | Call`));
     assert.deepEqual((await importSurfaces(roam, surfaces)).map((one) => one.kind === "here already" && [one.pages, one.taken]), [[[], [1]]]);
   });
 
+  void it("leave a surface to whoever wrote on it before its pages came: they come to another one, and the report names the place left on the first", async () => {
+    const gus = await personAt(server, "Gus");
+    const roam = await server.client(gus, context);
+    const surfaces = pagesIn(copy).surfaces.slice(1);
+    // Gone once the first surface has its place.
+    await importSurfaces(through(roam, { stop: 2 }), surfaces).catch(() => undefined);
+    const session = (await until((await roam.get(MySurfaces, {}, context)).surfaces, (all) => all?.length === 1, within("the surface", context)))?.[0]?.session;
+    assert.ok(session);
+    await opened(roam, session, "a page");
+    const surface = await clientOf(server, gus, session);
+    assert.ok((await surface.act({ do: "insert", block: { ref: "own", type: "text", text: true, value: { as: "plain" } }, words: { "": "Gus's own" }, parent: null, before: null })).ok);
+    for (const kind of ["made", "here already"]) {
+      const outcomes = await importSurfaces(roam, surfaces);
+      const [one] = outcomes;
+      assert.ok(one !== undefined && "session" in one && one.kind === kind && one.session !== session);
+      assert.ok(report({ unread: [], empty: 0, archived: [] }, outcomes, { say: "numbers" }).lines.some((line) => line.includes("another surface, which someone wrote on")));
+    }
+    assert.deepEqual((await surface.read()).blocks.map(({ words }) => words), [{ "": "Gus's own" }]);
+  });
+
+  void it("have a page's name once, though a smaller heading stands above it", () => {
+    const { inserts } = translated({ from: "Home/late", name: "Trip", data: {}, nodes: [
+      { id: "root", component: "Column", children: ["over", "name"] },
+      { id: "over", component: "Text", text: "### Draft" },
+      { id: "name", component: "Text", text: "# Trip" },
+    ] });
+    assert.deepEqual(inserts.map(({ words }) => words[""]), ["Trip", "Draft"]);
+  });
+
   void it("are counted part by part: what is lost is named, though its words or its value stand elsewhere on the page", () => {
     const page = { from: "Home/small", name: "Small", data: { hours: 3 }, nodes: [
       { id: "root", component: "Column", children: ["nights", "late", "how"] },

@@ -5,7 +5,7 @@ import { surfacesPlugin } from "../plugin.ts";
 
 /**
  * Data alone: the model never gets it, and no page draws it. `thread`: BB's id of the conversation, "Home" for the person's own;
- * `imported`: when this was written. Pi Roam keeps no version of an entry, so it stays as it is, and a changed one is a new kind.
+ * `imported`: when this was written. Pi Roam keeps no version of an entry, so `version` says which form one has.
  */
 export const EarlierChatEntry = surfacesPlugin.entry<{ readonly version: 1; readonly from: "bb"; readonly thread: string; readonly imported: string }>("earlier-chat");
 

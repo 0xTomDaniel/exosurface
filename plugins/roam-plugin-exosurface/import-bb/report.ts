@@ -34,12 +34,14 @@ export function report({ unread, empty, archived }: Pick<Found, "unread" | "empt
       ...(one.taken.length === 0 ? [] : [`its page${one.taken.length === 1 ? "" : "s"} ${one.taken.join(", ")} ${one.taken.length === 1 ? "was" : "were"} taken away since, and ${one.taken.length === 1 ? "stays" : "stay"} away`]),
       ...(one.pages.length === 0 ? [] : [`${String(one.pages.length)} of its pages ${one.pages.length === 1 ? "was" : "were"} missing and came now: `]),
     ].join("; ");
-    if (one.kind === "here already" && one.pages.length === 0) return [`${surface}: ${here}`];
+    const besides = "besides" in one && one.besides ? ["  another surface, which someone wrote on before its pages came, has the place for this chat too; it stays as it is"] : [];
+    if (one.kind === "here already" && one.pages.length === 0) return [`${surface}: ${here}`, ...besides];
     if (one.kind === "failed") return [`${surface}: NOT MADE${own(one.why)}`];
     const came = one.pages.filter((page): page is Came => page.came);
     const sum = (of: (page: Came) => number) => String(came.reduce((all, page) => all + of(page), 0));
     return [
       `${surface}: ${here}pages ${String(one.pages.length)} in, ${String(came.length)} out; texts ${sum(({ count }) => count.texts.in)} in, ${sum(({ count }) => count.texts.found)} out; values ${sum(({ count }) => count.values.in)} in, ${sum(({ count }) => count.values.found)} out; inputs ${sum(({ count }) => count.inputs.in)} in, ${sum(({ count }) => count.inputs.out)} out, ${sum(({ count }) => count.inputs.same)} with their name and what was filled in; ${sum(({ count }) => count.blocks)} blocks; ${sum(({ deepest }) => deepest)} headings at the deepest level; ${sum(({ count }) => count.styled)} bold or italic places now plain${one.name.length > NAME_MAX ? `; its name cut at ${String(NAME_MAX)} letters` : ""}`,
+      ...besides,
       ...one.pages.flatMap(pageLines),
     ];
   });

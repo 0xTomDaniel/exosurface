@@ -9,22 +9,19 @@ import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 import { promisify } from "node:util";
 import { build } from "esbuild";
-import { BACKGROUND_CONTEXT as context, type SessionId, until } from "@earendil-works/pi-roam/v1";
+import { BACKGROUND_CONTEXT as context, PI_WORKSPACE, type SessionId, until, Workspace } from "@earendil-works/pi-roam/v1";
 import { MySignIns } from "@earendil-works/pi-roam/v1/sign-in";
-import { Browser, owner, targetPath, thingsStore, within } from "@earendil-works/pi-roam/v1/testing";
+import { Browser, targetPath, within } from "@earendil-works/pi-roam/v1/testing";
+import { z } from "zod";
 import { SurfaceView } from "../contract.ts";
 import { MyHome, MySurfaces } from "../home/contract.ts";
 import { type BbPage, pagesIn } from "../import-bb/copy.ts";
-import { importSurfaces } from "../import-bb/import.ts";
-import { report } from "../import-bb/report.ts";
 import { madeUpCopy } from "../test/bb-copy.ts";
-import { pageOf } from "../test/lean-server.ts";
 import { clientOf } from "../test/support.ts";
 import { requireChromium } from "./chromium.ts";
 import { closing, limited, runDemo } from "./limits.ts";
 import { machineAt } from "./own-roam.ts";
 import { wholePicture } from "./picture.ts";
-import { PLUGIN_FOLDER } from "./plugin-folder.ts";
 import { handsOn, WIDE } from "./surface-page.ts";
 
 const PICTURES = process.env["QC_SCREENSHOTS"] ?? mkdtempSync(join(tmpdir(), "import-bb-pictures-"));
@@ -77,86 +74,76 @@ async function asInBb(pages: readonly BbPage[], folder: string): Promise<void> {
   await close();
 }
 
-/** The command as a person runs it, into a Pi Roam run by its own command, on a machine of its own. */
-async function byCommand(own: string): Promise<void> {
-  const [home, kept] = [mkdtempSync(join(tmpdir(), "import-bb-home-")), join(own, "kept")];
-  const copy = join(kept, "state");
-  mkdirSync(copy, { recursive: true });
+/** What the command writes beside the copy. */
+const Origins = z.object({ surfaces: z.array(z.object({ thread: z.string(), session: z.string().transform((id) => id as SessionId) })) });
+
+async function demo(): Promise<void> {
+  requireChromium();
+  const [own, home] = [mkdtempSync(join(tmpdir(), "import-bb-")), mkdtempSync(join(tmpdir(), "import-bb-home-"))];
+  const machine = await machineAt(home);
+  // Its command runs in `home`, so that goes last.
+  const end = closing("the machine", async () => { await machine.stop(); for (const one of [own, home]) rmSync(one, { recursive: true, force: true }); });
+  const copy = join(own, "state");
+  mkdirSync(copy);
   madeUpCopy(copy);
   cpSync(join(copy, "threads", "trip-1"), join(copy, "threads", "trip-2"), { recursive: true });
   const about = (title: string, archivedAt: number | null) => ({ title, createdAt: Date.UTC(2020, 0, 1), updatedAt: Date.UTC(2020, 0, 2), archivedAt });
-  writeFileSync(join(kept, "names-dates.json"), JSON.stringify({ "trip-1": about("Boat", null), "trip-2": about("Old train", Date.UTC(2020, 0, 3)) }));
+  writeFileSync(join(own, "names-dates.json"), JSON.stringify({ "trip-1": about("Boat", null), "trip-2": about("Old train", Date.UTC(2020, 0, 3)) }));
   const was = digest(copy);
-  const machine = await machineAt(home);
-  // Its command runs in `home`, so that goes last.
-  const end = closing("the machine", async () => { await machine.stop(); rmSync(home, { recursive: true, force: true }); });
+  const pages = pagesIn(copy).surfaces.filter(({ from }) => from !== "trip-2").flatMap((one) => one.pages.flatMap((page) => ("why" in page ? [] : [page])));
+  console.log(`a made-up copy with ${String(pages.length)} different pages that can be read; as BB draws them:`);
+  await asInBb(pages, own);
+
+  // As a person runs it, by its words alone.
   const args = (...more: string[]) => ["--disable-warning=ExperimentalWarning", "import-bb/command.ts", copy, "--pi", "default", ...more];
   const how = { cwd: join(import.meta.dirname, ".."), env: machine.env };
   const command = (...more: string[]) => limited("the command", async () => (await promisify(execFile)(process.execPath, args(...more), how)).stdout);
   await assert.rejects(command(), /no Pi Roam runs there \(--pi default\): start it first/);
   console.log("\nthe command, where no Pi Roam runs: refused, none started");
 
-  const { owner: person, client } = await limited("Pi Roam by its command", () => machine.start());
-  const roam = await client(person, context);
-  const { surfaces } = await roam.get(MySurfaces, {}, context);
-  const names = async (count: number) => (await until(surfaces, (all) => (all?.length ?? 0) >= count, within(`${String(count)} surfaces`, context)))?.map(({ name }) => name);
-  const { list } = await roam.get(MySignIns, {}, context);
-  const signIns = async () => (await until(list, () => true, context)).rows.length;
+  const roam = await limited("Pi Roam by its command", () => machine.start());
+  const host = await roam.client(roam.owner, context);
+  const { surfaces: list } = await host.get(MySurfaces, {}, context);
+  const names = async (count: number) => (await until(list, (all) => (all?.length ?? 0) >= count, within(`${String(count)} surfaces`, context)))?.map(({ name }) => name).toSorted();
+  const { list: signIns } = await host.get(MySignIns, {}, context);
 
   const stopped = spawn(process.execPath, args(), { ...how, stdio: "ignore" });
   await names(1);
+  stopped.kill("SIGSTOP");
+  await assert.rejects(command(), /another import into this Pi Roam is at work/);
   stopped.kill("SIGKILL");
   await once(stopped, "exit");
-  const before = await signIns();
+  const { rows: { length: signedIn } } = await until(signIns, () => true, context);
   const said = await command();
-  console.log(`killed at its first surface, then run again:\n${said}`);
+  console.log(`held at its first surface: a second one is refused; killed there, then run again:\n${said}`);
   assert.match(said, /1 surface archived in BB, left there: "Old train"/);
-  assert.deepEqual((await names(2))?.toSorted(), ["Boat", "Home"]);
-  const origins = join(kept, "origins.json");
+  assert.deepEqual(await names(2), ["Boat", "Home"]);
+  await until(signIns, ({ rows }) => rows.length === signedIn, within("the command's own sign-in to end", context));
+  const origins = join(own, "origins.json");
   assert.equal(statSync(origins).mode & 0o777, 0o600);
-  const all = JSON.parse(readFileSync(origins, "utf8")) as { readonly by: { readonly version: string; readonly commit: string | null }; readonly surfaces: readonly { readonly thread: string; readonly session: string | null }[] };
-  assert.deepEqual(all.surfaces.map(({ thread, session }) => [thread, session !== null]), [["trip-1", true], ["Home", true]]);
-  assert.match(await command("--archived"), /1 made, 2 here already/);
-  assert.deepEqual((await names(3))?.toSorted(), ["Boat", "Home", "Old train"]);
-  await until(list, ({ rows }) => rows.length === before, within("the command's own sign-ins to end", context));
-  assert.equal(digest(copy), was);
-  console.log("  with --archived the one left behind came too; no sign-in of a finished run is left; the copy is as before");
-  await end();
-}
+  const read = () => Origins.parse(JSON.parse(readFileSync(origins, "utf8"))).surfaces;
+  assert.deepEqual(read().map(({ thread }) => thread), ["trip-1", "Home"]);
+  const sessions = read().map(({ session }) => session);
 
-async function demo(): Promise<void> {
-  requireChromium();
-  const [copy, own] = [mkdtempSync(join(tmpdir(), "bb-copy-")), mkdtempSync(join(tmpdir(), "import-bb-"))];
-  closing("the made-up copy", () => { for (const one of [copy, own]) rmSync(one, { recursive: true, force: true }); return Promise.resolve(); });
-  madeUpCopy(copy);
-  const was = digest(copy);
-  const found = pagesIn(copy);
-  const pages = found.surfaces.flatMap((one) => one.pages.flatMap((page) => ("why" in page ? [] : [page])));
-  console.log(`a made-up copy with ${String(found.surfaces.length)} surfaces and ${String(pages.length)} pages that can be read; as BB draws them:`);
-  await asInBb(pages, own);
-
-  const page = await limited("Pi Roam", () => pageOf({ plugins: [PLUGIN_FOLDER], as: owner, viewport: WIDE }));
-  closing("Pi Roam", () => page.close(context));
-  const { server, browser, as } = page;
-  const run = async () => limited("the import", async () => importSurfaces(await server.client(as, context), found.surfaces));
-  const first = await run();
-  const said = report(found, first, { say: "words" });
-  console.log(["\nimported:", ...said.lines].join("\n"));
-  assert.deepEqual(first.flatMap((one) => (one.kind === "made" ? one.pages.flatMap((page) => (page.came ? [] : [page.from])) : [one.kind])), ["trip-1/torn"]);
-
-  const mine = await (await server.client(as, context)).get(MyHome, {}, context);
-  const place = await until(mine.place, (known) => known !== null, within("the person's place", context));
-  assert.ok(place !== null);
-  const { pi } = await thingsStore(server.host, context);
+  const link = await machine.link();
+  assert.ok(link !== undefined);
+  const { origin } = new URL(link);
+  const browser = await Browser.start();
+  closing("Pi Roam's page", () => browser.close());
+  await browser.size(WIDE);
+  await browser.open(link);
+  await limited("the owner to be signed in", () => browser.wait(`!location.pathname.includes("sign-in")`), { browser });
+  const { info } = await host.get(Workspace, { workspace: PI_WORKSPACE }, context);
+  const pi = await until(info, (known) => known.present, within("Pi's own workspace", context));
+  const place = await until((await host.get(MyHome, {}, context)).place, (known) => known !== null, within("the person's place", context));
+  assert.ok(pi.present && place !== null);
   const hands = handsOn(browser);
   const typed = new Map<string, boolean>();
   const surfaces = new Map<SessionId, Awaited<ReturnType<Awaited<ReturnType<typeof clientOf>>["read"]>>["blocks"]>();
   console.log("\neach as a surface; then a person types a letter into every line that takes one:");
-  for (const [at, one] of first.entries()) {
-    assert.ok(one.kind === "made");
-    const { session } = one;
-    await page.open(targetPath([pi, place, session], { kind: "workspace", workspace: session }, { kind: "view", view: SurfaceView }));
-    const surface = await clientOf(server, as, session, context, "reading", false);
+  for (const [at, session] of sessions.entries()) {
+    await browser.open(origin + targetPath([pi.workspace, place, session], { kind: "workspace", workspace: session }, { kind: "view", view: SurfaceView }));
+    const surface = await clientOf(roam, roam.owner, session, context, "reading", false);
     const { blocks } = await surface.read();
     const last = blocks.findLast(({ type, parent }) => type !== "option" && type !== "item" && parent === null);
     assert.ok(last);
@@ -226,17 +213,18 @@ async function demo(): Promise<void> {
   const kinds = (yes: boolean) => [...typed].flatMap(([kind, can]) => (can === yes ? [kind] : [])).join(", ");
   console.log(`  typed in and saved: ${kinds(true)}\n  not typed in, by today's editor: ${kinds(false)}`);
 
-  const second = await run();
-  console.log(["\nimported again:", ...report(found, second, { say: "numbers" }).lines].join("\n"));
-  assert.ok(second.every((one) => one.kind === "here already" && one.placed), "a surface has no place for BB's chat");
-  console.log("  each has the place for BB's chat, written before anything else");
-  assert.deepEqual(second.map((one) => [one.kind, "session" in one && one.session]), first.map((one) => ["here already", "session" in one && one.session]));
-  for (const [session, blocks] of surfaces) assert.deepEqual((await (await clientOf(server, as, session, context, "reading", false)).read()).blocks, blocks, "a second run changed a surface");
-  console.log("  the same surfaces with the same blocks, and what was typed since still stands");
+  const second = await command();
+  console.log(`\nimported again:\n${second}`);
+  assert.equal(second.match(/: here already, left as it is$/gm)?.length, 2, "a surface has no place for BB's chat, or something came again");
+  assert.deepEqual(read().map(({ session }) => session), sessions);
+  for (const [session, blocks] of surfaces) assert.deepEqual((await (await clientOf(roam, roam.owner, session, context, "reading", false)).read()).blocks, blocks, "a second run changed a surface");
+  console.log("  the same surfaces with the same blocks, each with the place for BB's chat, and what was typed since still stands");
+  assert.match(await command("--archived"), /1 made, 2 here already/);
+  assert.deepEqual(await names(3), ["Boat", "Home", "Old train"]);
   assert.equal(digest(copy), was);
-  console.log(`  the copy is byte for byte as before: sha256 ${was}`);
-  assert.deepEqual([browser.errors, server.errors], [[], []]);
-  await byCommand(own);
+  console.log(`  with --archived the one left behind came too; the copy is byte for byte as before: sha256 ${was}`);
+  assert.deepEqual(browser.errors, []);
+  await end();
   console.log("import-bb: ok");
 }
 runDemo(demo);

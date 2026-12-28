@@ -59,6 +59,8 @@ export async function machineAt(home: string, files: Files = {}) {
       open.add(me.close);
       return me;
     },
+    /** Another link for its owner, for a browser: the one that `start` used is spent. */
+    link: async () => /http:\/\/127\.0\.0\.1:\d+\/_pi-roam\/sign-in\/owner\/#\S+/.exec(await roam("start"))?.[0],
     /** Closes its pages and stops its Pi Roam and the supervisor, by their own command. */
     stop: async () => {
       for (const close of open) close();

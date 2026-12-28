@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# Pages kept in BB's Exosurface come to Pi Roam as surfaces (#666): made-up pages of every kind of part, from a made-up copy, on
-# Pi Roam's offline test server in a real headless Chromium: demo/import-bb.ts. Pictures of both sides go to $QC_SCREENSHOTS, else to
+# Pages kept in BB's Exosurface come to Pi Roam as surfaces (#666): made-up pages of every kind of part, from a made-up copy, by
+# the command a person runs, into a Pi Roam run by its own command on a home of its own, in a real headless Chromium: demo/import-bb.ts. Pictures of both sides go to $QC_SCREENSHOTS, else to
 # a temporary folder it names. Needs `just setup-dependencies`. Writes under TMPDIR alone, loopback only; reads nobody's pages.
 set -euo pipefail
 cd "$(dirname "${BASH_SOURCE[0]}")/.."

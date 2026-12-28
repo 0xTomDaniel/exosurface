@@ -5,9 +5,12 @@
 // --count: brings nothing and asks no Pi Roam; says in numbers and kinds alone, no name and no word, what of each page would come.
 // --archived: takes the threads that are archived in BB as well. origins.json, written beside the copy, says what came from where.
 import { spawnSync } from "node:child_process";
+import { createHash } from "node:crypto";
 import { renameSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
+import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
+import { DatabaseSync } from "node:sqlite";
 import { parseArgs } from "node:util";
 import { BACKGROUND_CONTEXT as context } from "@earendil-works/pi-roam/v1";
 import { MySignIns, signInOf } from "@earendil-works/pi-roam/v1/sign-in";
@@ -19,6 +22,20 @@ import { report } from "./report.ts";
 import { threadsBeside } from "./threads.ts";
 
 const USAGE = "usage: node import-bb/command.ts COPY --pi NAME | --dir FOLDER | --count [--archived]";
+
+/**
+ * This run alone on the Pi Roam whose data is in `data`, until the process ends: a second one would make surfaces twice. Held by a lock on a
+ * file, which the system lets go of however the process ends; by SQLite, as Node has no such lock of its own.
+ */
+function alone(data: string): DatabaseSync {
+  const lock = new DatabaseSync(join(tmpdir(), `exosurface-import-${createHash("sha256").update(data).digest("hex").slice(0, 16)}.lock`));
+  try {
+    lock.exec("BEGIN EXCLUSIVE");
+  } catch {
+    throw new Error("another import into this Pi Roam is at work: wait until it has ended");
+  }
+  return lock;
+}
 
 async function run(): Promise<boolean> {
   const { positionals: [copy, ...more], values: { pi, dir, count = false, archived = false } } = parseArgs({ allowPositionals: true, options: { pi: { type: "string" }, dir: { type: "string" }, count: { type: "boolean" }, archived: { type: "boolean" } } });
@@ -34,7 +51,9 @@ async function run(): Promise<boolean> {
     return allThere;
   }
   // `start` would start one that does not run, and maybe another than was meant.
-  if (piRoam("status").status !== 0) throw new Error(`no Pi Roam runs there (${which.join(" ")}): start it first`);
+  const { status, stdout } = piRoam("status");
+  if (status !== 0) throw new Error(`no Pi Roam runs there (${which.join(" ")}): start it first`);
+  const lock = alone(/^ *data directory +(.+)$/m.exec(stdout)?.[1] ?? which.join(" "));
   const me = await asOwner(piRoam("start").stdout);
   const roam = await me.client(me.owner);
   try {
@@ -50,6 +69,7 @@ async function run(): Promise<boolean> {
     const signIn = signInOf(me.token);
     if (signIn !== undefined) await roam.get(MySignIns, {}, context).then((mine) => mine.revoke({ signIn }, context)).catch(() => undefined);
     me.close();
+    lock.close();
   }
 }
 

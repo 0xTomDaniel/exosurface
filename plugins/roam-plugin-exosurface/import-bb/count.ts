@@ -1,6 +1,7 @@
 // The texts and values of a BB page, and which of them are on a surface: read off the page and off the saved blocks by
 // themselves, so that whatever the translation loses is found and named. Of the translation it takes one thing: which part each block
-// stands for (`Stands`), as a part's words are looked for in its own blocks alone.
+// stands for (`Stands`), as a part's words are looked for in its own blocks alone. It cannot see what the reader of Markdown both use
+// leaves out (markdown.ts): a link's title, a link's definition that no text uses, the language of code, the marks of struck words.
 import { boundPath, list, offeredContext, type PageComponent, atPath, prop } from "../../bb-plugin-exosurface/legacy/surface/src/workspace.ts";
 import { asText, type Stands } from "./blocks.ts";
 import type { BbPage } from "./copy.ts";

@@ -20,13 +20,14 @@ export type PageOutcome = { readonly from: string; readonly name: string } & (
   | { readonly came: true; readonly parts: number; readonly notes: readonly Note[]; readonly deepest: number; readonly count: Compared }
   | { readonly came: false; readonly cause: string }
 );
+/** `besides`: another surface has the place for this chat too, as a person wrote on it before its pages came, so it is theirs. */
 export type Outcome = { readonly from: string; readonly name: string } & (
-  | { readonly kind: "made"; readonly session: SessionId; readonly pages: readonly PageOutcome[] }
+  | { readonly kind: "made"; readonly session: SessionId; readonly besides: boolean; readonly pages: readonly PageOutcome[] }
   /**
    * `placed`: the first of its transcript is the place for BB's chat. `pages`: those that were missing and came now. `taken`: the
    * numbers of those that came once and of which nothing stands there any more.
    */
-  | { readonly kind: "here already"; readonly session: SessionId; readonly placed: boolean; readonly pages: readonly PageOutcome[]; readonly taken: readonly number[] }
+  | { readonly kind: "here already"; readonly session: SessionId; readonly besides: boolean; readonly placed: boolean; readonly pages: readonly PageOutcome[]; readonly taken: readonly number[] }
   /** Only read, and counted as it would come. */
   | { readonly kind: "counted"; readonly pages: readonly PageOutcome[] }
   | { readonly kind: "failed"; readonly why: string }
@@ -57,9 +58,13 @@ export async function importSurfaces(roam: Connection, surfaces: readonly BbSurf
   try {
     const here = await refsOnSurfaces(roam);
     const begun = new Map<string, SessionId>();
-    for (const [session, refs] of here) {
-      const { thread } = refs.now.length + refs.gone.length > 0 ? { thread: null } : await chatOn(roam, session, (chat) => chat.look({}, context));
-      if (thread !== null) begun.set(thread, session);
+    const theirs = new Set<string>();
+    for (const [session, { now, gone }] of here) {
+      const refs = [...now, ...gone];
+      if (surfaces.some(({ pages }) => pages.some((page) => isOn(page, refs)))) continue;
+      const { thread } = await chatOn(roam, session, (chat) => chat.look({}, context));
+      if (thread !== null && refs.length > 0) theirs.add(thread);
+      else if (thread !== null) begun.set(thread, session);
     }
     const outcomes: Outcome[] = [];
     for (const { from, name, pages } of surfaces) {
@@ -75,11 +80,11 @@ export async function importSurfaces(roam: Connection, surfaces: readonly BbSurf
         // list of removed blocks leaves out.
         const refs = saved.map(({ ref }) => ref);
         const outcome = came.filter(({ page }) => isOn(page, refs)).map((one) => outcomeOf(one, saved));
-        if (there === undefined) outcomes.push({ kind: "made", from, name, session, pages: outcome });
+        if (there === undefined) outcomes.push({ kind: "made", from, name, session, besides: theirs.has(from), pages: outcome });
         else {
           const { thread } = await chatOn(roam, there, (chat) => chat.look({}, context));
           const isTaken = (page: BbPage | TornPage) => !isOn(page, [...now, ...refs]);
-          outcomes.push({ kind: "here already", from, name, session, placed: thread === from, pages: outcome, taken: pages.flatMap((page, at) => (isTaken(page) ? [at + 1] : [])) });
+          outcomes.push({ kind: "here already", from, name, session, besides: theirs.has(from), placed: thread === from, pages: outcome, taken: pages.flatMap((page, at) => (isTaken(page) ? [at + 1] : [])) });
         }
       } catch (error) {
         outcomes.push({ kind: "failed", from, name, why: said(error) });
