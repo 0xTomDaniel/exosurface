@@ -110,3 +110,29 @@ void it("a folded heading says how many replies in it are new, and choosing them
   assert.equal(await ann.browser.evaluate(`document.querySelector(".thread")?.checkVisibility() ?? false`), false);
   assert.deepEqual(ann.errors(), []);
 });
+
+for (const [name, viewport] of [["1100", { width: 1100, height: 900, phone: false }], ["390", { width: 390, height: 844, phone: true }], ["390, a low window", { width: 390, height: 420, phone: true }]] as const)
+  void it(`an outline of 40 headings at ${name} ends inside the window, scrolls by itself and opens where the person is`, { skip }, async (t) => {
+    const { ann, hers } = await open(t, Array.from({ length: 40 }, (_, n) => [heading(`h-${String(n)}`, `Part ${String(n)}`), line(`l-${String(n)}`, "Words")]).flat());
+    await ann.browser.size(viewport);
+    await ann.browser.evaluate(`document.querySelector('.b[data-id="l-34"]').scrollIntoView({ block: "center" })`);
+    await ann.putCaret("l-34");
+    await hers.outline();
+    const seen = () => ann.browser.evaluate<{ readonly panel: readonly number[]; readonly here: readonly number[]; readonly page: number }>(`(() => {
+      const panel = document.querySelector("nav.outline"), ends = (one) => (({ top, bottom }) => [top, bottom])(one.getBoundingClientRect());
+      return { panel: ends(panel), here: ends(panel.querySelector("[aria-current]")), page: document.querySelector('.b[data-id="l-34"]').getBoundingClientRect().top };
+    })()`);
+    await ann.browser.wait(`document.querySelector("nav.outline [aria-current]")?.textContent === "Part 34"`);
+    const { panel: [top = 0, bottom = 0], here: [from = 0, to = 0], ...was } = await seen();
+    assert.ok(top >= 0 && bottom <= viewport.height, `the panel from ${String(top)} to ${String(bottom)}`);
+    assert.ok(from >= top && to <= bottom, `Part 34 from ${String(from)} to ${String(to)}`);
+    // On past both of its ends, and what is behind stays.
+    for (const [by, first] of [[-9000, true], [9000, false]] as const) {
+      for (let times = 0; times < 3; times++) await ann.browser.call("Input.dispatchMouseEvent", { type: "mouseWheel", x: viewport.width - 100, y: (top + bottom) / 2, deltaX: 0, deltaY: by });
+      await ann.browser.wait(`((panel) => ${first ? "panel.scrollTop === 0" : "panel.scrollTop > 0 && panel.scrollTop + panel.clientHeight >= panel.scrollHeight - 1"})(document.querySelector("nav.outline"))`);
+    }
+    await ann.browser.evaluate("new Promise((done) => setTimeout(done, 300))");
+    const now = await seen();
+    assert.equal(now.page, was.page, "the page behind did not scroll");
+    assert.deepEqual(ann.errors(), []);
+  });

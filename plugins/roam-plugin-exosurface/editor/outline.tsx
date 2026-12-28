@@ -18,6 +18,9 @@ interface Props {
   readonly onReplies: (block: Ref, thread: ThreadId) => void;
 }
 
+/** Pixels between the open outline and the foot of the window, and how high it is at least. */
+const [ROOM, LEAST] = [12, 80];
+
 export function SurfaceOutline({ folds, session, onReplies }: Props) {
   const [isOpen, setOpen] = useState(false);
   /** Opened by a key: the focus goes along. By a press the cursor stays in the line it is in. */
@@ -25,6 +28,17 @@ export function SurfaceOutline({ folds, session, onReplies }: Props) {
   const button = useRef<HTMLButtonElement>(null);
   const panel = useRef<HTMLElement>(null);
   useReplies({ folds, session, onReplies });
+  useLayoutEffect(() => {
+    const all = panel.current;
+    if (!isOpen || !all) return;
+    // The bar it hangs from is as high as what is in it: how much is left below is known only here.
+    const fit = () => { all.style.maxHeight = `${String(Math.max(innerHeight - all.getBoundingClientRect().top - ROOM, LEAST))}px`; };
+    fit();
+    const here = all.querySelector<HTMLElement>("[aria-current]");
+    if (here) all.scrollTop += here.getBoundingClientRect().top - all.getBoundingClientRect().top - (all.clientHeight - here.offsetHeight) / 2;
+    window.addEventListener("resize", fit);
+    return () => { window.removeEventListener("resize", fit); };
+  }, [isOpen]);
   useEffect(() => {
     if (!isOpen) return;
     const life = new AbortController();
