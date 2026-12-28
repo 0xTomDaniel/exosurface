@@ -414,3 +414,31 @@ void it("a line changed after it was taken back is told as both: what was taken 
   await took(other.anns.look("finished", "b"));
   assert.deepEqual((await other.turns(1)).map((words) => changesIn(words)), [[own, { ...REWORDED, act: "asked" }]]);
 });
+
+void it("Ctrl+Z and Shift+Ctrl+Z: what was told as taken back and is undone is told as it stands again; done again it is taken back, once; one's own act undone is not", async () => {
+  const its = await trip();
+  const { anns, turns } = its;
+  await (await makesFor(its))("asked", { do: "text", ref: "b", old: "hotel", new: "hostel" });
+  const act = async (id: string, edit: Parameters<Page["surface"]["operate"]>[1]) => { assert.ok((await anns.surface.operate(id, edit)).ok, id); };
+  const undo = (id: string, operation: string) => act(id, { do: "undo", operation });
+  await act("back", undoes("b"));
+  // Undone and done again before anything is told: one take back.
+  await undo("undone early", "back");
+  await undo("again early", "undone early");
+  await took(anns.press("told"));
+  // The page names what an undo changed, as any change of the person's.
+  await undo("undone", "again early");
+  await took(anns.look("stands again", "b"));
+  await undo("again", "undone");
+  await act("own", { do: "text", ref: "a", old: "bags", new: "light" });
+  await undo("own undone", "own");
+  await took(anns.look("starts no turn", "a", "b"));
+  await took(anns.press("told again"));
+  // Neither is there anything to tell of one that was undone and done again since.
+  await undo("undone late", "again");
+  await undo("again late", "undone late");
+  await took(anns.look("nothing", "b"));
+  await took(anns.press("last"));
+  const back = [{ ...REWORDED, act: "asked" }];
+  assert.deepEqual((await turns(4)).map((words) => changesIn(words)), [back, [{ ...REWORDED, how: "changed", before: REWORDED.now, now: REWORDED.before }], back, undefined]);
+});

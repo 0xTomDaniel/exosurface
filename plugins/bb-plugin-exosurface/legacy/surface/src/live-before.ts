@@ -63,7 +63,8 @@ export function wentBack(later: readonly OperationRow[]): WentBack[] {
     const {author, revision, undoes, undid, changed} = act;
     if (author.kind !== 'person' || undone.has(revision)) return [];
     if (undid !== undefined) return [{act, how: 'undone', over: undid.acts, refs: undid.refs}];
-    if (undoes !== null) return [{act, how: 'undone', over: [undoes], refs: changed.map(({ref}) => ref)}];
+    // An undo of one that is among them too left all as it was before both.
+    if (undoes !== null) return later.some(one => one.revision === undoes && one.author.kind === 'person') ? [] : [{act, how: 'undone', over: [undoes], refs: changed.map(({ref}) => ref)}];
     // A put back brings a block with all it held, which comes after it.
     const root = changed.find(({place, how}) => place === 'made' && how === 'removed');
     if (root !== undefined) return [{act, how: 'put back', ref: root.ref}];
