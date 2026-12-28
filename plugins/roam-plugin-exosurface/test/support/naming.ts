@@ -24,10 +24,23 @@ import { clientOf } from "../support.ts";
 export const SAVE_FAILS = "Save fails";
 export const SAVE_HANGS = "Save hangs";
 
-/** The surfaces whose naming is over, whichever way: a name is written or never will be. The plugin's copy tells it. */
-export const namingOver = new Set<unknown>();
+const over = new Set<unknown>();
 const OVER = "exosurface-test:naming-over";
-subscribe(OVER, (session) => { namingOver.add(session); });
+subscribe(OVER, (session) => { over.add(session); });
+/** Waits until the naming of `session` is over, whichever way: nothing writes a name there afterwards. The server runs a copy that tells it (`tellsOver`). */
+export async function nameOver(session: SessionId): Promise<void> {
+  for (const end = Date.now() + 30_000; !over.has(session); await new Promise((done) => setTimeout(done, 20))) {
+    if (Date.now() > end) throw new Error("the naming did not end");
+  }
+}
+/** Has the copy of the plugin in `folder` tell when a naming is over. */
+export async function tellsOver(folder: string): Promise<void> {
+  const file = join(folder, PACKAGE, "naming/server.ts");
+  const code = await readFile(file, "utf8");
+  const failed = 'reportError("exosurface: a surface keeps the name New surface", error);\n          })';
+  if (code.split(failed).length !== 2) throw new Error(`naming/server.ts no longer ends a naming by ${failed}`);
+  await writeFile(file, `import { channel } from "node:diagnostics_channel";\n${code}`.replace(failed, `${failed}.finally(() => { channel(${JSON.stringify(OVER)}).publish(session); })`));
+}
 
 /** The plugin without the surface's drawing, whose packages the copy lacks, with the two saves above, and telling when a naming is over. */
 export async function namingPlugins(): Promise<string> {
@@ -37,14 +50,13 @@ export async function namingPlugins(): Promise<string> {
   const names = await readFile(store, "utf8");
   const saves = "first: async ({ session, words }, ctx) => {";
   if (names.split(saves).length !== 2) throw new Error(`naming/server.ts no longer saves the first words by ${saves}`);
-  const failed = 'reportError("exosurface: a surface keeps the name New surface", error);\n          })';
-  if (names.split(failed).length !== 2) throw new Error(`naming/server.ts no longer ends a naming by ${failed}`);
-  await writeFile(store, `import { channel } from "node:diagnostics_channel";\n${names}`.replace(failed, `${failed}.finally(() => { channel(${JSON.stringify(OVER)}).publish(session); })`).replace(saves, `${saves}
+  await writeFile(store, names.replace(saves, `${saves}
         if (words === ${JSON.stringify(SAVE_FAILS)}) throw new Error("the disk is full");
         if (words === ${JSON.stringify(SAVE_HANGS)}) {
           await new Promise((done) => setTimeout(done, 10_000)); // Not for ever: a server that stops would wait for it.
           throw new Error("the disk hung");
         }`));
+  await tellsOver(folder);
   return folder;
 }
 

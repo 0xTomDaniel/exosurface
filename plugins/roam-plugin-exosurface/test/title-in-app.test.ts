@@ -5,12 +5,14 @@ import { after, before, describe, it } from "node:test";
 import { BACKGROUND_CONTEXT as context, NAME_MAX, type SessionId, type WorkspaceId } from "@earendil-works/pi-roam/v1";
 import { owner, type PagePerson, person, targetPath, type TestServer, type TestThings, thingsStore } from "@earendil-works/pi-roam/v1/testing";
 import { SurfaceView } from "../contract.ts";
-import { chooseNamer, nameOf, namingModel, PLAN, rename, REQUEST, writesPlan } from "./support/naming.ts";
+import { editable } from "./applied-again.ts";
+import { chooseNamer, nameOf, nameOver, namingModel, PLAN, rename, REQUEST, tellsOver, writesPlan } from "./support/naming.ts";
 import { ITS_LINES, ITS_VALUES, makeSession, placeAndSession, putItinerary, RoamWindow, setModel, setStartApp, share, startRoam } from "./support/roam-window.ts";
 
 let server: TestServer;
 let things: TestThings;
 let tom: PagePerson;
+let plugins: Awaited<ReturnType<typeof editable>>;
 let model: Awaited<ReturnType<typeof namingModel>>;
 
 interface Opened {
@@ -39,7 +41,9 @@ async function onNewSurface(name: string): Promise<Opened> {
 void describe("the title of a surface in Exo's app", () => {
   before(async () => {
     model = await namingModel(writesPlan);
-    server = await startRoam();
+    plugins = await editable();
+    await tellsOver(plugins.folder);
+    server = await startRoam({ plugin: plugins.folder });
     things = await thingsStore(server.host, context);
     tom = await owner(server, context);
     await setStartApp(server, tom);
@@ -51,7 +55,7 @@ void describe("the title of a surface in Exo's app", () => {
       await RoamWindow.closeAll();
       assert.deepEqual(server.errors, []);
     } finally {
-      try { await server.close(context); } finally { await model.close(); }
+      try { await server.close(context); } finally { await model.close(); await plugins.remove(); }
     }
   });
 
@@ -78,6 +82,7 @@ void describe("the title of a surface in Exo's app", () => {
     await window.retitle("  Our   trip ");
     await window.named("Our trip");
     release();
+    await nameOver(surface);
     await window.browser.reload();
     await window.inView(surface);
     await window.says(REQUEST, ...PLAN);

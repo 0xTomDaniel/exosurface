@@ -14,9 +14,9 @@ import type { ProviderId } from "@earendil-works/pi-roam/v1/providers";
 import { callsAnswer, owner, type PagePerson, person, TEST_MODEL_PROVIDER, testModelProvider, testServer, type TestServer, type TestThings, thingsStore, within } from "@earendil-works/pi-roam/v1/testing";
 import { shippedNamer as built } from "../../roam-page-code/built/shipped-models.js";
 import { wordsOf } from "../demo/scripted-model.ts";
-import { chooseNamer, modelsSetting, nameOf, namingModel, namingOver, namingPlugins, renameElsewhere, requestAtOnce, SAVE_FAILS, SAVE_HANGS, send, settingPath, unsignedProvider, useBeside } from "./support/naming.ts";
+import { chooseNamer, modelsSetting, nameOf, nameOver, namingModel, namingPlugins, rename, renameElsewhere, requestAtOnce, SAVE_FAILS, SAVE_HANGS, send, settingPath, unsignedProvider, useBeside } from "./support/naming.ts";
 import { placeAndSession, RoamWindow, setModel, setStartApp } from "./support/roam-window.ts";
-import { gone, removeSession, SENDING } from "./removal.ts";
+import { gone, pressNew, removeSession, SENDING } from "./removal.ts";
 import { ownPlacesOf } from "./stored.ts";
 
 let server: TestServer;
@@ -63,8 +63,6 @@ async function oneActLater({ who, surface }: Pick<Opened, "who" | "surface">): P
   await send(server, who, surface, "press", words);
   await eventually(() => model.turns.some(({ messages }) => messages.some((message) => wordsOf(message).includes(words))), () => "Exo has the press");
 }
-/** Waits until the naming of `surface` is over: nothing writes a name there afterwards. */
-const nameOver = (surface: SessionId) => eventually(() => namingOver.has(surface), () => "the naming is over");
 const names = async (window: RoamWindow) => {
   const { sidebar } = await window.read();
   return sidebar.map(({ name }) => name);
@@ -176,6 +174,14 @@ void describe("the name of a surface", () => {
     release();
     await window.named("Party plan");
     await window.close();
+  });
+
+  void it("refuses a blank name itself, whatever a page sends", async () => {
+    const who = await person(server, { name: "Fay" }, context);
+    const { session } = await pressNew(server, who, "a press");
+    assert.ok(session !== null);
+    assert.deepEqual(await rename(server, who, session, "   "), { ok: false, why: "blank" });
+    assert.equal(await nameOf(server, session), "New surface");
   });
 
   void it("leaves a name given elsewhere in Pi Roam while the model is asked", async () => {
