@@ -828,6 +828,11 @@ export function changes(rows: {head: unknown; order?: unknown; blocks: readonly 
  * So one call sent again finds its version, and a round that went on after its end gets another for what it did since.
  */
 export const endOfRound = (round: number, changed: number) => `end of round ${String(round)} at ${String(changed)}`;
+/** The round that such an id is of, and the revision it last changed the surface in; null for any other id. */
+export function roundEnded(id: string): {round: number; changed: number} | null {
+  const [, round, changed] = /^end of round (\d+) at (\d+)$/.exec(id) ?? [];
+  return round === undefined || changed === undefined ? null : {round: Number(round), changed: Number(changed)};
+}
 /**
  * Records the finished change `done.id`: one version of the surface now, or the one its author has at this revision, since
  * they changed nothing after it. Another author's is not theirs, however alike, nor is another round's when this `endsRound`.

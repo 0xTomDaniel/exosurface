@@ -3,7 +3,7 @@
 // one or two of them. A reader gets every version as it was recorded, letter by letter, and no row of one is ever changed.
 // This file alone knows the form; the rows are made in the store that keeps the surface.
 import { and, eq, evolveTable, int, lte, query, SessionId, str } from "@earendil-works/pi-roam/v1";
-import type { Finished, OperationRow } from "../roam-page-code/built/live-document.js";
+import { type Finished, type OperationRow, roundEnded } from "../roam-page-code/built/live-document.js";
 import { surfacesPlugin } from "./plugin.ts";
 import type { ServerTx } from "./server-host.ts";
 import type { RowsSelf } from "./surface-store.ts";
@@ -193,12 +193,16 @@ export function versionsOf(self: Pick<RowsSelf, "table">) {
         if (listed.length === most) return told(true);
         const { id, revision } = row;
         const acts = await at(revision);
-        const [act] = acts.filter(({ version }) => version === id);
-        const of = act ?? kept;
-        if (of === null) return { ok: false, reason: `The version ${id} of this surface cannot be read: its row is damaged.` };
+        // The one that recorded it: a change finished again at one revision has the same version.
+        const its = acts.filter(({ version }) => version === id);
+        const act = its.find(({ time }) => time === kept?.time) ?? its[0];
+        const of = kept ?? act;
+        if (of === undefined) return { ok: false, reason: `The version ${id} of this surface cannot be read: its row is damaged.` };
         const { author, time } = of;
-        // The end of a round is no act for a cause: the round's last change is, and it made this revision.
-        listed.push({ id, revision, author, time, act: act?.id ?? null, cause: author.kind === "exo" ? (acts.find(({ round }) => round !== null)?.cause ?? null) : null });
+        // The end of a round is no act for a cause: the last change of that very round is. Others may have changed the surface since.
+        const ended = author.kind === "exo" && act !== undefined ? roundEnded(act.id) : null;
+        const last = ended === null ? undefined : (ended.changed === revision ? acts : await at(ended.changed)).find((one) => one.author.kind === "exo" && one.round === ended.round);
+        listed.push({ id, revision, author, time, act: act?.id ?? null, cause: last?.cause ?? null });
       }
       return told(false);
     },

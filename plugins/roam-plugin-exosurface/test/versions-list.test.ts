@@ -2,11 +2,14 @@
 // real Roam server, and the page's own wording and days on what those answer. When there is a version: versions.test.ts.
 import assert from "node:assert/strict";
 import { after, before, it } from "node:test";
+import { setTimeout as sleep } from "node:timers/promises";
 import { BACKGROUND_CONTEXT as context } from "@earendil-works/pi-roam/v1";
 import { TOOLS } from "../demo/estimate.ts";
+import { SurfaceDocument } from "../document-contract.ts";
 import { daysOf, saidOf, whenOf } from "../editor/versions-said.ts";
 import { everyKind, insert, plain, table } from "./every-kind.ts";
 import { exoTurns } from "./exo-turns.ts";
+import { exoOf } from "./support.ts";
 import { done, named, versionsPage } from "./versions-page.ts";
 
 let exo: Awaited<ReturnType<typeof exoTurns>>;
@@ -96,4 +99,32 @@ void it("rule: the newest two days are open, the other days of this week and eac
   assert.deepEqual(names("2026-12-28", "2026-12-28", "2026-12-27", "2026-12-25", "2026-12-22"), ["Today", "Sunday, December 27", "December 21 to 26"]);
   assert.deepEqual(names("2026-12-28", "2026-12-27", "2026-12-22", "2026-12-21"), ["Sunday, December 27", "Tuesday, December 22", "Monday, December 21"]);
   assert.deepEqual(names("2026-12-28", "2026-12-28", "2025-12-31", "2025-12-30"), ["Today", "Wednesday, December 31, 2025", "December 29 to 30, 2025"]);
+});
+
+void it("rule: the list says of each version what it was for and when it was made: two rounds that end at one revision, and one that ends after someone typed, each have their own cause; a change finished twice has the time of its version", async () => {
+  const { session, person } = await exo.surface("Ann", line("b1", "one"), line("b2", "two"));
+  const page = await versionsPage(exo.server, person, session);
+  const exos = await (await exo.server.client(exoOf(session), context)).get(SurfaceDocument, { session }, context);
+  const change = (ref: string, old: string, words: string) => ({ do: "text", ref, old, new: words }) as const;
+  const does = async (round: number, cause: string, edit: ReturnType<typeof change>) => { done(await exos.operate({ id: cause, seen: (await page.read()).revision, round, cause, edits: [edit] }, context)); };
+  await does(3, "asked first", change("b1", "one", "1"));
+  await does(4, "asked second", change("b2", "two", "2"));
+  const [first, second] = [named(await exos.endRound({ round: 3 }, context)), named(await exos.endRound({ round: 4 }, context))];
+  await does(5, "asked third", change("b1", "1", "one"));
+  await (await (await page.text("b2")).typist()).type("> ");
+  const third = named(await exos.endRound({ round: 5 }, context));
+  const causes = async () => new Map((await page.list()).versions.map(({ id, cause }) => [id, cause]));
+  assert.deepEqual(await causes(), new Map([[third, "asked third"], [second, "asked second"], [first, "asked first"]]));
+
+  const hers = named(await page.finish("z"));
+  // Its name comes first where the acts of one revision are read.
+  for (const again of ["a", "b"]) {
+    // A later time than that of the version.
+    await sleep(5);
+    assert.equal(named(await page.finish(again)), hers);
+  }
+  const made = (await page.version(hers))?.time;
+  const [listed] = (await page.list()).versions.filter(({ id }) => id === hers);
+  assert.deepEqual([listed?.time, listed?.act, listed?.cause], [made, "z", null]);
+  exos.release();
 });
