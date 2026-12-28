@@ -189,6 +189,8 @@ function Page({ session, place, title, document, acts, exo }: { readonly session
   const looking = useRef<Looking>(null);
   const [waits, setWaits] = useState(false);
   const [box, setBox] = useState<HTMLDivElement | null>(null);
+  const presence = useExoCursor(box, exo, scrollerOf);
+  const { held: exoCursor } = presence;
   const [page, setPage] = useState<LivePage>();
   const name = useRef<HTMLElement>(null);
   const [foot, setFoot] = useState<HTMLElement | null>(null);
@@ -262,6 +264,7 @@ function Page({ session, place, title, document, acts, exo }: { readonly session
       opened = openLivePage({ box, pressed: (ref) => press.current(ref), wanted: setWanted, changed: (change) => { looking.current?.changed(change); }, ask: (since) => ask.current(since), act: (id, edits, seen) => act.current(id, edits, seen), newRef: uuidv7, comments, marks,
         above: (at) => putInTitle(name.current, at),
         behind: setBehind,
+        inked: (ref) => { exoCursor.current?.ink(ref); },
         notRead: (what) => { notRead.current(what); },
         typedEarly: (ref, until, steps) => { letters.current?.typedEarly(ref, until, steps); },
         movedIn: (ref, use) => { if (letters.current) letters.current.movedIn(ref, use); else use(); },
@@ -281,7 +284,7 @@ function Page({ session, place, title, document, acts, exo }: { readonly session
       looking.current = null;
       opened?.close();
     };
-  }, [box, press, look, ask, act, notRead, comments, marks]);
+  }, [box, press, look, ask, act, notRead, comments, marks, exoCursor]);
   useEffect(() => {
     queueMicrotask(() => { page?.renewed(); });
   }, [page, place.page]);
@@ -308,7 +311,6 @@ function Page({ session, place, title, document, acts, exo }: { readonly session
   }, [page, live]);
   const mayType = place.open === true && live.mayEdit === true;
   useRound(marks, document.plain.round, live.other, mayType);
-  const presence = useExoCursor(box, exo, scrollerOf);
   const clearing = useClearing(mayType ? page : undefined);
   useEffect(() => {
     queueMicrotask(() => { page?.allow(mayType); });

@@ -25,8 +25,8 @@ export interface Playing {
   close(): void;
 }
 
-/** `lineOf`: where a block's words stand, if they do. `steadily` draws without moving what the person looks at. */
-export function openPlaying({ lineOf, steadily }: { readonly lineOf: (ref: Ref) => HTMLElement | undefined; readonly steadily: (draw: () => void) => void }): Playing {
+/** `lineOf`: where a block's words stand, if they do. `steadily` draws without moving what the person looks at. `inked`: letters were drawn, and this line is written in now; null: all is shown. */
+export function openPlaying({ lineOf, steadily, inked }: { readonly lineOf: (ref: Ref) => HTMLElement | undefined; readonly steadily: (draw: () => void) => void; readonly inked: (ref: Ref | null) => void }): Playing {
   /** The lines still being played, the first one now, each with how many letters it shows. */
   let list: { readonly ref: Ref; shows: number }[] = [];
   let rate = LETTERS;
@@ -46,6 +46,7 @@ export function openPlaying({ lineOf, steadily }: { readonly lineOf: (ref: Ref) 
     rest.textContent = words.slice(shows);
     line.replaceChildren(words.slice(0, shows), rest);
   };
+  const tell = () => { inked(list[0]?.ref ?? null); };
   const play = (now: number) => {
     let letters = Math.floor(Math.max(0, ((now - last) / 1000) * rate));
     if (letters >= 1) {
@@ -60,6 +61,7 @@ export function openPlaying({ lineOf, steadily }: { readonly lineOf: (ref: Ref) 
           if (one.shows >= all) list.shift();
         }
       });
+      tell();
     }
     frame = list.length > 0 ? requestAnimationFrame(play) : 0;
   };
@@ -68,7 +70,10 @@ export function openPlaying({ lineOf, steadily }: { readonly lineOf: (ref: Ref) 
     arrive(lines) {
       const left = new Map(list.map((one) => [one.ref, one]));
       list = [];
-      if (!this.may()) return;
+      if (!this.may()) {
+        tell();
+        return;
+      }
       let total = 0;
       for (const { ref, was, byExo } of lines) {
         const line = lineOf(ref);
@@ -87,6 +92,7 @@ export function openPlaying({ lineOf, steadily }: { readonly lineOf: (ref: Ref) 
       rate = Math.max(LETTERS, total / SECONDS);
       last = performance.now();
       this.drawn();
+      tell();
       if (list.length > 0) frame ||= requestAnimationFrame(play);
     },
     drawn() {
@@ -97,6 +103,7 @@ export function openPlaying({ lineOf, steadily }: { readonly lineOf: (ref: Ref) 
       if (one === undefined) return;
       list = list.filter((other) => other !== one);
       draw({ ref, shows: Infinity });
+      tell();
     },
     close() {
       cancelAnimationFrame(frame);

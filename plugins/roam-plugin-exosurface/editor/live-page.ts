@@ -59,6 +59,8 @@ export interface LivePageOptions {
   readonly behind: (is: boolean) => void;
   readonly comments: CommentPlaces;
   readonly marks: ExoMarks;
+  /** Letters of Exo's were just drawn as if typed, in that block; null: none are left to draw. */
+  readonly inked?: (ref: Ref | null) => void;
   /**
    * Sends the edits of one act under an id of its own, made on revision `seen`, once the letters before it are saved. Answers the revision it is saved
    * in, null when it is refused, which the host tells the person, and undefined when this page will not hear. Undefined at
@@ -145,7 +147,7 @@ export const isInEdgeRow = (line: HTMLElement, range: Range, edge: "first" | "la
   return !row || (edge === "first" ? row.top - all.top : all.bottom - row.bottom) < row.height * 0.8;
 };
 
-export function openLivePage({ box, pressed, diagram, wanted, changed, ask, behind, act, notRead, typedEarly, movedIn, neverIn, newRef, above, comments, marks }: LivePageOptions): LivePage {
+export function openLivePage({ box, pressed, diagram, wanted, changed, ask, behind, act, notRead, typedEarly, movedIn, neverIn, newRef, above, comments, marks, inked = () => undefined }: LivePageOptions): LivePage {
   const copy = new SurfaceCopy();
   const texts = new Map<string, OpenText>();
   const typings = new Map<string, Typing>();
@@ -331,7 +333,7 @@ export function openLivePage({ box, pressed, diagram, wanted, changed, ask, behi
     const line = drawing.frames.get(ref)?.p?.t;
     return line?.hidden === false ? line : undefined;
   };
-  const playing = openPlaying({ lineOf: lineOn, steadily: (draw) => { steady(box, scroller, draw); } });
+  const playing = openPlaying({ lineOf: lineOn, steadily: (draw) => { steady(box, scroller, draw); }, inked });
   // Before the cursor has its place in the line.
   for (const what of ["mousedown", "focusin"] as const)
     box.addEventListener(what, ({ target }) => {
