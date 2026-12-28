@@ -6,6 +6,7 @@ import { breakable, holdBack, letGo } from "../demo/surface-page.ts";
 import { follow } from "../demo/report-follower.ts";
 import { insert, plain } from "./every-kind.ts";
 import { oneServer, skip } from "./one-server.ts";
+import { undoingOn } from "./undoing-hands.ts";
 import { versionsOn } from "./versions-hands.ts";
 import { done, named, versionsPage } from "./versions-page.ts";
 
@@ -166,6 +167,72 @@ void it("rule: a version that Exo or someone else has put back meanwhile changes
     done(await page.bringBack("elsewhere", old));
     await hands.sees("The surface is the same today.");
     assert.deepEqual(await hands.buttons("Bring"), []);
+  } finally {
+    await surface.close();
+  }
+});
+
+void it("shared-page#acceptance-undo: a whole version and one line of it are each one act for the key too: Ctrl+Z takes back the line, then the version", { skip }, async () => {
+  const surface = await trip();
+  try {
+    const { page, hands } = surface;
+    const keys = undoingOn(surface.browser);
+    await hands.look(OLD);
+    await hands.press("Bring back: Walk home");
+    await hands.sees("You brought back “Walk home” from ");
+    await surface.upToDate();
+    assert.deepEqual(await words(page), ["Museum at ten", "Tram 28", "Lunch at one", "Walk home"]);
+    await hands.look(OLD);
+    await hands.press("Bring this version back");
+    await hands.sees("You brought back the version of ");
+    await surface.upToDate();
+    assert.deepEqual(await words(page), ["Museum at nine", "Lunch at one", "Walk home"]);
+    await keys.undo();
+    await surface.says("museum", "Museum at ten");
+    await surface.upToDate();
+    assert.deepEqual(await words(page), ["Museum at ten", "Tram 28", "Lunch at one", "Walk home"]);
+    await keys.undo();
+    await hands.seesNot("Walk home");
+    await surface.upToDate();
+    assert.deepEqual(await words(page), ["Museum at ten", "Tram 28", "Lunch at one"]);
+  } finally {
+    await surface.close();
+  }
+});
+
+void it("rule: by the keyboard alone a person opens the list and a version, each with its name and state, and Escape leads back; letters still on their way when they went to look are saved", { skip }, async () => {
+  const surface = await trip();
+  try {
+    const { page, hands, browser } = surface;
+    /** What has the focus: its role, its name and whether it is open. */
+    const at = () => browser.evaluate<string>(`((one) => [one.getAttribute("role") ?? one.localName, one.getAttribute("aria-label") ?? one.innerText.replace(/\\s+/g, " ").trim(), one.getAttribute("aria-expanded") ?? ""].join("|"))(document.activeElement)`);
+    const enter = async () => { await surface.press("Enter"); };
+    await surface.putCaret("lunch");
+    await holdBack(browser);
+    await surface.typeEach(" or two");
+    await browser.evaluate(`[...document.querySelectorAll(".exo-editor button")].find((one) => one.innerText === "Versions").focus()`);
+    assert.equal(await at(), "button|Versions|false");
+    await enter();
+    await browser.wait(`document.activeElement?.getAttribute("role") === "dialog"`);
+    assert.equal(await at(), "dialog|Versions|");
+    await letGo(browser);
+    await hands.sees("added 3 blocks");
+    await surface.press("Escape");
+    await browser.wait(`document.activeElement?.innerText === "Versions"`);
+    assert.equal(await at(), "button|Versions|false");
+    await enter();
+    await hands.sees("added 3 blocks");
+    await surface.press("Tab");
+    assert.match(await at(), /^button\|\d+:\d\d [AP]M Now\|$/u);
+    for (let n = 0; n < 9 && !(await at()).includes("added 3 blocks"); n++) await surface.press("Tab");
+    await enter();
+    await hands.sees("Nothing changes until you bring it back.");
+    assert.match(await at(), /^region\|Version of .+\|$/u);
+    await hands.sees("Lunch at one Now: Lunch at one or two");
+    await surface.press("Escape");
+    await browser.wait(`document.activeElement?.innerText === "Versions"`);
+    await surface.upToDate();
+    assert.deepEqual(await words(page), ["Museum at ten", "Tram 28", "Lunch at one or two"]);
   } finally {
     await surface.close();
   }
