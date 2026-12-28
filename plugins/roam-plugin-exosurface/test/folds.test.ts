@@ -212,3 +212,17 @@ void it("a section without a line of text folds too, and one whose last text goe
   }
   assert.deepEqual(ann.errors(), []);
 });
+
+void it("acceptance-fold-again: both of two folded sections are open when she opens the surface again", { skip }, async (t) => {
+  const ann = await openSurface([heading("one", "Friday"), line("a", "Train"), heading("two", "Saturday"), line("b", "Boat")]);
+  t.after(() => ann.close());
+  const hers = foldingOn(ann.browser);
+  for (const ref of ["one", "two"]) {
+    await hers.fold(ref);
+    await hers.says(ref, "1 line");
+  }
+  const { browser } = await ann.openedAnew();
+  for (const ref of ["one", "two"]) await foldingOn(browser).says(ref, "");
+  for (const ref of ["a", "b"]) assert.equal(await browser.evaluate(`document.querySelector('.b[data-id="${ref}"]').checkVisibility()`), true, ref);
+  assert.deepEqual(ann.errors(), []);
+});

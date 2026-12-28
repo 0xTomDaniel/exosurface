@@ -41,7 +41,8 @@
 //   circle  the line a person types in goes up from under Exo's circle: at a tap, as it grows, at Enter and in a smaller window; it is
 //          pictured at 1100 by 1300 and at 390 by 844 (surface-circle.ts).
 //   outline  Ann folds sections and jumps by the outline while Bob and Exo change the same surface (surface-outline.ts). Pictures at
-//          both widths, in light and dark.
+//          both widths, in light and dark. A new reply opens the fold it is in, folds are gone when the surface is opened again, and
+//          the bar is one row: on a phone with a reply that is new, and at three widths with each button that is needed.
 // Pictures go to $QC_SCREENSHOTS where it is set, else to a temporary folder it names.
 import assert from "node:assert/strict";
 import { mkdtempSync } from "node:fs";

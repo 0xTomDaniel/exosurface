@@ -83,6 +83,8 @@ export async function outline(pictures: string): Promise<void> {
     await surface.close();
   }
   for (const [name, viewport] of [["1100", WIDE], ["390", NARROW]] as const) await looks(name, viewport, pictures);
+  for (const [name, viewport] of [["1100", WIDE], ["390", NARROW]] as const) await opens(name, viewport, pictures);
+  await phone(pictures);
   for (const width of [390, 640, 1100]) await bar(width, pictures);
   console.log(`pictures: ${pictures}`);
   console.log("ok: sections folded for one person alone, and the outline leads into them");
@@ -117,6 +119,89 @@ async function looks(name: string, viewport: Viewport, pictures: string): Promis
     await hers.inView("budget");
     await picture("jumped");
     assert.equal(await browser.evaluate(`((page) => page.scrollWidth <= page.clientWidth)(document.querySelector(".exo-editor"))`), true, "nothing goes past the side");
+    assert.deepEqual(surface.errors(), []);
+  } finally {
+    await surface.close();
+  }
+}
+
+/** What opens a fold: a new reply that is led to, and the surface opened again. */
+async function opens(name: string, viewport: Viewport, pictures: string): Promise<void> {
+  const surface = await openSurface(TRIP, viewport);
+  try {
+    const { browser, page: { server }, session } = surface;
+    const hers = foldingOn(browser);
+    const picture = (what: string) => browser.screenshot(join(pictures, `outline-${what}-${name}.png`));
+    const reply = `[...document.querySelectorAll(".thread .msg")].find((one) => one.textContent.includes("It is booked."))`;
+    await hers.fold("saturday");
+    await hers.says("saturday", "4 lines");
+    const replies = await commenter(server, session, await personAt(server, "Bob"));
+    await replies.add("boat", "saturday-1", "It is booked.");
+    await hers.says("saturday", "4 lines1 new");
+    assert.equal(await inFold(browser, "saturday-1"), true);
+    await picture("7-reply-in-fold");
+    await hers.click(barButton("1 new reply"));
+    await browser.wait(`${reply}?.checkVisibility() === true`);
+    await hers.inView("saturday-1");
+    await hers.says("saturday", "");
+    // Under its line: nothing but the comments between it and the next.
+    const [line, said, next] = await browser.evaluate<readonly [number, number, number]>(`[document.querySelector('.b[data-id="saturday-1"]').getBoundingClientRect().top, ${reply}.getBoundingClientRect().top, document.querySelector('.b[data-id="saturday-2"]').getBoundingClientRect().top]`);
+    assert.ok(line < said && said < next, `the line at ${String(line)}, the reply at ${String(said)}, the next line at ${String(next)}`);
+    await picture("8-reply-led-to");
+    console.log(`ok   shared-page#acceptance-fold-opens: Saturday is folded, ${name} wide; Ann presses 1 new reply in Exo's bar: Saturday is open, and "It is booked." shows under Boat at noon`);
+
+    await hers.fold("friday");
+    await hers.fold("sunday");
+    await hers.says("friday", "4 lines");
+    await hers.says("sunday", "3 lines");
+    await picture("9-two-folded");
+    await browser.evaluate("location.reload()");
+    const again = await surface.openedAnew();
+    await again.browser.size(viewport);
+    for (const [what, one] of [["the page loaded again", browser], ["a fresh page", again.browser]] as const) {
+      await one.wait(`document.querySelector('.b[data-id="sunday-2"]')?.checkVisibility() === true`);
+      assert.deepEqual([await inFold(one, "friday-0"), await inFold(one, "sunday-0")], [false, false], what);
+      for (const ref of ["friday", "sunday"]) await foldingOn(one).says(ref, "");
+    }
+    await again.browser.screenshot(join(pictures, `outline-10-opened-again-${name}.png`));
+    console.log(`ok   shared-page#acceptance-fold-again: Ann folds Friday and Sunday, ${name} wide, and opens the surface again, on the page loaded anew and on a fresh one: both sections are open`);
+    assert.deepEqual(surface.errors(), []);
+  } finally {
+    await surface.close();
+  }
+}
+
+/** A button of Exo's bar that is seen, by its name. */
+const barButton = (name: string) => `[...document.querySelectorAll(".exo-bar button")].find((one) => one.checkVisibility() && (one.ariaLabel ?? one.textContent) === ${JSON.stringify(name)})`;
+
+/** The bar on a phone with a reply that is new, before and after Ann pauses Exo from its menu. */
+async function phone(pictures: string): Promise<void> {
+  const surface = await openSurface(TRIP, NARROW);
+  try {
+    const { browser, page: { server }, session } = surface;
+    const { click } = foldingOn(browser);
+    const replies = await commenter(server, session, await personAt(server, "Bob"));
+    await replies.add("boat", "home-0", "Who waters them?");
+    await browser.wait(barButton("1 new reply"));
+    await browser.screenshot(join(pictures, "bar-0-phone-reply-390.png"));
+    await click(DOTS);
+    await click(barButton("Pause Exo"));
+    await browser.wait(barButton("Resume Exo"));
+    await browser.screenshot(join(pictures, "bar-0-phone-paused-390.png"));
+    await click(DOTS);
+    await browser.wait(barButton("1 new reply"));
+    /** The bar as it is read: its words, the buttons of its row, and those of the open menu; and how many rows the first two take. */
+    const { says, row, menu, rows } = await browser.evaluate<{ says: string; row: readonly string[]; menu: readonly string[]; rows: number }>(`(() => {
+      const bar = document.querySelector(".exo-bar"), { bottom } = bar.getBoundingClientRect(), say = bar.querySelector("[role=status]");
+      const all = [...bar.querySelectorAll("button")].filter((one) => one.checkVisibility() && one.ariaLabel !== "Show all of it");
+      const name = (one) => one.ariaLabel ?? one.textContent, isIn = (one) => one.getBoundingClientRect().top < bottom;
+      const middles = [say, ...all.filter(isIn)].map((one) => { const { top, height } = one.getBoundingClientRect(); return Math.round((top + height / 2) / 4); });
+      return { says: say.textContent, row: all.filter(isIn).map(name), menu: all.filter((one) => !isIn(one)).map(name), rows: new Set(middles).size };
+    })()`);
+    assert.ok(says.startsWith("Exo is paused."), says);
+    assert.deepEqual({ row, menu, rows }, { row: ["Resume Exo", "Outline", "More. Waiting there: 1 new reply"], menu: ["1 new reply", "Clear all but kept"], rows: 1 });
+    await browser.screenshot(join(pictures, "bar-0-phone-menu-390.png"));
+    console.log(`ok   shared-page#acceptance-bar-narrow: Ann pauses Exo from the menu of its bar on a phone and opens the menu again: one row, "Exo is paused.", ${row.join(" | ")}; in the menu ${menu.join(" | ")}`);
     assert.deepEqual(surface.errors(), []);
   } finally {
     await surface.close();
