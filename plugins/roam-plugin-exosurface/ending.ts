@@ -146,9 +146,9 @@ export function endingExtension(session: () => SessionId, seal: ReturnType<typeo
 const howOf = (reason: string): Over["how"] => (reason === "aborted" || reason === "reset" ? "stopped" : "broke");
 /**
  * Tells how the last turn ended if it was stopped or broke, from what Pi Roam keeps of it until another begins: the worker
- * that saw the end may be gone with it untold, as when the server closed. Told again it changes nothing. Answers whether nothing is left to tell.
+ * that saw the end may be gone with it untold, as when the server closed. Told again it changes nothing. `kept`: nothing is left to tell.
  */
-export async function tellBroken(session: SessionId, conversation: Conversation, context: ActsCtx): Promise<boolean> {
+export async function tellBroken(session: SessionId, conversation: Conversation, context: ActsCtx): Promise<{ kept: boolean; broke: boolean }> {
   const last = await conversation.commit(async (tx) => {
     const { run, runFailure } = await tx.doc(LiveDoc, conversation.id);
     if (run !== undefined || runFailure?.first === undefined) return undefined;
@@ -157,7 +157,8 @@ export async function tellBroken(session: SessionId, conversation: Conversation,
     const entries: HookApi["entries"] = (range, limit, next) => tx.scanEntries({ ...range, conversationId: conversation.id }, limit, next);
     return { round, how: howOf(reason), causes: await causesIn({ entries }, round, undefined, context) };
   }, context);
-  return last === undefined || last.causes.length === 0 || (await (await actsOf(session, context)).over(last, context)).kept;
+  const kept = last === undefined || last.causes.length === 0 || (await (await actsOf(session, context)).over(last, context)).kept;
+  return { kept, broke: last?.how === "broke" };
 }
 
 /**

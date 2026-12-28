@@ -6,8 +6,9 @@ import { mkdtemp, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { BACKGROUND_CONTEXT as context } from "@earendil-works/pi-roam/v1";
-import { type TestServer, testServer, type TestServerOptions } from "@earendil-works/pi-roam/v1/testing";
+import { type OpenedPage, type OpenPageOptions, type owner, type TestServer, testServer, type TestServerOptions } from "@earendil-works/pi-roam/v1/testing";
 import { withEntry } from "../home/stays/entry.ts";
+import { signedIn } from "./browsers.ts";
 
 /**
  * What is left out, by its folder in Pi Roam's `plugins/`. Exosurface imports none of them, and none that stays requires
@@ -45,6 +46,33 @@ async function afterFirstStart(options: Options): Promise<Options> {
   const dataDir = await mkdtemp(join(tmpdir(), "exo-server-")); // the server's own from here: its close removes it
   await writeFile(join(dataDir, "pi.json"), withEntry("") ?? "", { mode: 0o600 });
   return { ...options, dataDir };
+}
+
+/** Whether this is a test file's process: `node --test` says so there. A demo shows Pi Roam as a person has it, with everything. */
+const inTest = Boolean(process.env["NODE_TEST_CONTEXT"]);
+
+/** For the helpers in demo/ that tests use too: the lean server in a test, the whole one in a demo. */
+export const serverOf = (options: Options): Promise<TestServer> => (inTest ? leanServer(options) : wholeServer(options));
+/** The same with a browser on it, signed in as `as`. Not by Pi Roam's `openPage`: that takes no data folder, and says nothing of it. */
+export async function pageOf({ plugins, as: signIn, viewport, colorScheme }: Pick<OpenPageOptions, "plugins" | "viewport" | "colorScheme"> & { readonly as: typeof owner }): Promise<OpenedPage> {
+  const server = await serverOf({ plugins });
+  try {
+    const as = await signIn(server, context);
+    const browser = await signedIn(server, as);
+    const close: OpenedPage["close"] = async (ctx) => { try { await browser.close(); } finally { await server.close(ctx); } };
+    const origin = `http://127.0.0.1:${String(server.port)}`;
+    try {
+      await browser.size(viewport);
+      if (colorScheme !== undefined) await browser.colorScheme(colorScheme);
+    } catch (error) {
+      await browser.close();
+      throw error;
+    }
+    return { server, browser, as, origin, open: (path) => browser.open(origin + path), close };
+  } catch (error) {
+    await server.close(context);
+    throw error;
+  }
 }
 
 /**

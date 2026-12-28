@@ -2,11 +2,12 @@
 import assert from "node:assert/strict";
 import { it } from "node:test";
 import { setTimeout as sleep } from "node:timers/promises";
-import { longTable, openSurface } from "../demo/surface-page.ts";
+import { longTable } from "../demo/surface-page.ts";
 import type { BlockBody } from "../editor/blocks.ts";
 import { everyKind, insert, plain } from "./every-kind.ts";
+import { oneServer, skip } from "./one-server.ts";
 
-const skip = process.env["CHROMIUM_BIN"] ? false : "no headless Chromium here (CHROMIUM_BIN)";
+const openSurface = await oneServer();
 
 void it("draws every kind of block of the live document, in today's look, and follows Exo's next change", { skip }, async () => {
   const surface = await openSurface(everyKind("a"));
@@ -21,7 +22,9 @@ void it("draws every kind of block of the live document, in today's look, and fo
     await surface.shows("window seat"); // Its editor opens after the page is drawn.
     const words = await surface.words();
     for (const said of ["Flights", "Who pays", "$1,200", "about 40", "Day 1", "More", "Note", "Fish", "Rice", "Book it", "The way", "airport"]) assert.ok(words.includes(said), `${said} in: ${words}`);
-    assert.ok((await browser.evaluate<number>(`document.documentElement.scrollWidth - innerWidth`)) <= 0, "nothing wider than the page");
+    // Not the document alone: what is around the sheet scrolls or cuts on its own.
+    const wider = `(() => { const all = []; for (let one = document.querySelector(".sheet"); one; one = one.parentElement) if (one.scrollWidth > one.clientWidth) all.push(one.className || one.nodeName); return all; })()`;
+    assert.deepEqual(await browser.evaluate<readonly string[]>(wider), [], "nothing wider than the page");
 
     const { exo } = surface;
     const title = () => browser.evaluate<string>(`(({ offsetHeight, innerText }) => offsetHeight > 0 ? innerText : "not to be seen")(document.querySelector('[data-id="a-callout"] .exo-callout-title') ?? {})`);
