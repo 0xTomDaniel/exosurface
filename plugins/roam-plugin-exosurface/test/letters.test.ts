@@ -234,3 +234,39 @@ for (const lost of ["what the page sends", "what Pi Roam answers"] as const)
       await claimAnew("two");
       assert.deepEqual(await after("two"), { words: "start ABCDEF12GH3", offered: [] });
     }));
+
+/** What Pi Roam leaves out, as its left neighbour is gone, though it answers that it has the batch. */
+const LEFT_OUT = [{ words: "abc and lunch", why: "place" }];
+for (const how of ["is closed", "goes on once its connection is back"] as const)
+  for (const lost of ["what the page sends", "what Pi Roam answers"] as const)
+    void it(`what was typed right behind a word that another person takes away is offered once, ${lost} lost, when the page ${how}`, skip, () =>
+      onSurface("at nine", async ({ ben, next, type, after }) => {
+        await next();
+        roam.link.lose(lost);
+        const typing = () => type("one", "abc and lunch", how === "is closed" ? { then: "close" } : {});
+        // Her words come to Pi Roam after his change either way.
+        if (lost === "what the page sends") await typing();
+        assert.ok((await ben.act({ do: "text", ref: "line-0", old: "nine", new: "ten" })).ok);
+        if (lost === "what Pi Roam answers") await typing();
+        if (how === "is closed") await next();
+        else roam.link.breakOff();
+        assert.deepEqual(await after(), { words: "at ten", offered: LEFT_OUT });
+      }));
+
+void it("letters that went in are not offered when the answer comes late, nor when another person took them out before it", skip, () =>
+  onSurface("at nine", async ({ ben, next, type, close, words, after }) => {
+    for (const how of ["stays", "is closed"] as const) {
+      await next();
+      const before = await words();
+      roam.link.lose("what Pi Roam answers");
+      // In one go: without an answer nothing more is sent.
+      await type("one", " abc", { gap: 0 });
+      while ((await words()) !== `${before} abc`) await new Promise((done) => setTimeout(done, 20));
+      if (how === "is closed") {
+        await close("one");
+        assert.ok((await ben.act({ do: "text", ref: "line-0", old: " abc abc", new: " two" })).ok);
+        await next();
+      } else roam.link.breakOff();
+      assert.deepEqual(await after(), { words: how === "stays" ? "at nine abc" : "at nine two", offered: [] });
+    }
+  }));
