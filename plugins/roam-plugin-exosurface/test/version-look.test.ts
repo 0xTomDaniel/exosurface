@@ -31,6 +31,15 @@ const looks = async (page: VersionsPage, id: string) => {
   return lookAt(version, await page.read());
 };
 
+void it("rule: a column that got another name is set differently, one that was only made bold has the same words, marked differently", async () => {
+  for (const [name, now] of [["Payer", "set differently"], ["Who  pays", "set differently"], ["Who **pays**", "the same words, marked differently"]] as const) {
+    const page = await surfaceOf(...table("t"));
+    const old = named(await page.finish("one"));
+    done(await page.act({ do: "text", ref: "t", slot: "field:who", old: "Who pays", new: name }));
+    assert.deepEqual((await looks(page, old)).lines, [{ ref: "t", now, alone: true }], name);
+  }
+});
+
 void it("shared-page#acceptance-retained: each line that is different today says what it is now, by its words, its tick, its place or that it is gone; what was added since is named where it stands, and no other line says anything", async () => {
   const page = await surfaceOf(
     line("sat", "Saturday"), line("museum", "Museum at nine"), line("lunch", "Lunch at one"), line("tickets", "Buy tickets at the shop"), line("castle", "Castle"), line("dinner", "Dinner at eight"), line("walk", "Walk home"),

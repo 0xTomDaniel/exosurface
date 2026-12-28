@@ -53,6 +53,12 @@ void it("rule: a link shows whom it leads to: words that are the address of anot
   for (const words of ["[https://bank.example](https://bank.example/in?a=1)", "[www.bank.example](http://bank.example)", "[bank](https://other.example)", "[see https://bank.example too](https://other.example)"]) assert.match(drawn(readMarks(words)), /^l</, words);
 });
 
+void it("rule: links are read without URL.parse, which Safari has only since 18", (t) => {
+  t.mock.method(URL, "parse", () => { throw new TypeError("URL.parse is not a function"); });
+  assert.equal(drawn(readMarks("[www.bank.example](https://bank.example)")), "l<www.bank.example>");
+  assert.equal(drawn(readMarks("[a](https://[)")), "[a](https://[)");
+});
+
 void it("rule: elsewhere the words stand without marks and addresses", () => {
   assert.equal(withoutMarks("Ask **Bob** for `keys`, *soon*: [the map](https://maps.example)"), "Ask Bob for keys, soon: the map");
 });
