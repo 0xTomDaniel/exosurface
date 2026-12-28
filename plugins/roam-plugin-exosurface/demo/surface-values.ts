@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import type { InputBlock } from "../editor/blocks.ts";
 import { insert } from "../test/every-kind.ts";
 import { keepJournal } from "./journal.ts";
+import { follow } from "./report-follower.ts";
 import { openSurface, WIDE } from "./surface-page.ts";
 
 export async function values(): Promise<void> {
@@ -36,6 +37,9 @@ export async function values(): Promise<void> {
       await both("Ann adds an amount below, Bob writes 5 in it", { [beans]: "5 kilograms" });
       await bob.pick("Soup");
       await both("Bob picks an option", { meal: "Soup" });
+      const report = await follow(surface.page.server, surface.page.as, surface.session);
+      await report.hears("Bob's pick", ({ causes }) => causes.some(({ kind, ref, author }) => kind === "choice" && ref === "meal" && author.kind === "person" && author.name === "Bob"));
+      console.log("Exo has Bob's pick as an act of its own");
       const slider = (one: Pick<typeof bob, "part">) => one.part("nights", "input[type=range]");
       await surface.browser.wait(`${slider(surface)}?.matches(":enabled")`);
       await surface.browser.evaluate(`${slider(surface)}.focus()`);
