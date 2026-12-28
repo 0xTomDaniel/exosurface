@@ -1,0 +1,185 @@
+// How a surface's versions are stored: each is a list of its parts, and a part's content is kept once, under a number. A part
+// is one component of the version's page, or the words and values of one block; what differs from one version to the next is
+// one or two of them. A reader gets every version as it was recorded, letter by letter, and no row of one is ever changed.
+// This file alone knows the form; the rows are made in the store that keeps the surface.
+import { eq, evolveTable, int, query, SessionId, str } from "@earendil-works/pi-roam/v1";
+import type { Finished } from "../roam-page-code/built/live-document.js";
+import { surfacesPlugin } from "./plugin.ts";
+import type { ServerTx } from "./server-host.ts";
+import type { RowsSelf } from "./surface-store.ts";
+
+const VersionsV1 = surfacesPlugin.table("versions", { version: 1, columns: { session: SessionId, id: str(), revision: int(), body: str() }, key: ["session", "id"] });
+/**
+ * `last`: the highest number given to a part when it was saved, and `body` is then the version with the numbers of its parts
+ * in the place of its messages; 0: `body` is the whole version, as each was before there were parts.
+ */
+const Versions = evolveTable(VersionsV1, (table) => table.add("last", int({ default: 0 })).index("by_revision", ["session", "revision", "id"]));
+/** Parts, and lists of the numbers of parts. */
+const Parts = surfacesPlugin.table("version-parts", { version: 1, columns: { session: SessionId, number: int(), body: str() }, key: ["session", "number"] });
+
+type Version = NonNullable<NonNullable<Extract<Finished, { ok: true }>["save"]>["version"]>;
+/** `messages`: the number of the messages without their components and data, then those of the lists of parts. */
+type Listed = Omit<Version, "messages"> & { readonly messages: readonly number[] };
+interface Component {
+  readonly id: string;
+  readonly children?: readonly string[];
+  readonly child?: string;
+  readonly tabs?: readonly { readonly child: string }[];
+}
+type Messages = [object, { updateComponents: { components: readonly unknown[] } }, { updateDataModel: { value: object } }];
+
+/** A part that a version names and that cannot be read. */
+class Broken extends Error {}
+/** Reads `body`, which `isWhole` must hold for. */
+function readPart<T>(number: number, body: string, isWhole: (read: T) => boolean): T {
+  try {
+    const read = JSON.parse(body) as T;
+    if (isWhole(read)) return read;
+  } catch {
+    // Said below.
+  }
+  throw new Broken(`its part ${String(number)} is damaged`);
+}
+const listIn = (number: number, body: string) => readPart<number[]>(number, body, (read) => Array.isArray(read) && read.length > 0 && read.every(Number.isSafeInteger));
+
+/** The component that holds all the others. It changes with every new line, so it is not kept: it holds, in order, those that no other one does. */
+function rootOf(components: readonly Component[]): object {
+  const held = new Set(components.flatMap(({ children = [], child, tabs = [] }) => [...children, child, ...tabs.map((tab) => tab.child)]));
+  return { id: "root", component: "Column", children: components.map(({ id }) => id).filter((id) => !held.has(id)) };
+}
+
+/** A list ends after a number that this divides. So a new part changes the list it comes in, and no other one. */
+const ENDS = 16;
+/** Takes a version apart. `numberOf` gives a part its number. */
+function listed(version: Version, numberOf: (body: string) => number): Listed {
+  const [create, ofComponents, ofData] = version.messages as Messages;
+  const { updateComponents } = ofComponents;
+  const { updateDataModel } = ofData;
+  const messages = JSON.stringify([
+    create,
+    { ...ofComponents, updateComponents: { ...updateComponents, components: [] } },
+    { ...ofData, updateDataModel: { ...updateDataModel, value: {} } },
+  ]);
+  const data = Object.entries(updateDataModel.value).map(([ref, held]) => ({ ref, body: `${JSON.stringify(ref)}:${JSON.stringify(held)}` }));
+  // The data of a block stands after the component that reads it, so that a new line changes one list and not two.
+  const bodies: string[] = [];
+  for (const component of updateComponents.components.slice(0, -1)) {
+    const body = JSON.stringify(component);
+    bodies.push(body);
+    while (data[0] !== undefined && body.includes(`"/${data[0].ref}/`)) bodies.push(data.shift()?.body ?? "");
+  }
+  const lists: number[][] = [];
+  let open: number[] = [];
+  for (const number of [...bodies, ...data.map(({ body }) => body)].map(numberOf)) {
+    open.push(number);
+    if (number % ENDS !== 0) continue;
+    lists.push(open);
+    open = [];
+  }
+  if (open.length > 0) lists.push(open);
+  return { ...version, messages: [messages, ...lists.map((list) => JSON.stringify(list))].map(numberOf) };
+}
+/** Puts a version together again. `bodyOf` throws `Broken` for a part that is not there. */
+function together(row: Listed, bodyOf: (number: number) => string): Version {
+  const [first = 0, ...lists] = row.messages;
+  const messages = readPart<Messages>(first, bodyOf(first), (read: readonly unknown[]) => Array.isArray(read) && read.length === 3);
+  const components: Component[] = [];
+  // Without the names every object has: a ref may be one of them.
+  const value = Object.create(null) as Record<string, unknown>;
+  for (const number of lists.flatMap((list) => listIn(list, bodyOf(list)))) {
+    const body = bodyOf(number);
+    if (body.startsWith("{")) components.push(readPart<Component>(number, body, ({ id }) => typeof id === "string"));
+    else for (const [ref, held] of Object.entries(readPart<object>(number, `{${body}}`, (read) => Object.keys(read).length === 1))) value[ref] = held;
+  }
+  messages[1].updateComponents.components = [...components, rootOf(components)];
+  messages[2].updateDataModel.value = value;
+  return { ...row, messages };
+}
+
+/** The versions, for the store that keeps the surface. */
+export function versionsOf(self: Pick<RowsSelf, "table">) {
+  const versions = self.table(Versions);
+  const parts = self.table(Parts);
+  /** Those of these parts that are there, by their numbers. */
+  const bodiesOf = async (tx: ServerTx, session: SessionId, numbers: readonly number[]) =>
+    new Map((await Promise.all(numbers.map((number) => tx.get(parts, { session, number })))).flatMap((part) => (part === undefined ? [] : [[part.number, part.body] as const])));
+  /** The parts of a version that are there, its lists too. A list that cannot be read names none. */
+  const partsOf = async (tx: ServerTx, session: SessionId, { messages }: Listed): Promise<Map<number, string>> => {
+    const lists = await bodiesOf(tx, session, messages);
+    const named = messages.slice(1).flatMap((list) => {
+      try {
+        return listIn(list, lists.get(list) ?? "");
+      } catch {
+        return [];
+      }
+    });
+    return new Map([...lists, ...(await bodiesOf(tx, session, named))]);
+  };
+  /** The parts of the newest version, by what is in them, and the highest number there is. */
+  const newest = async (tx: ServerTx, session: SessionId) => {
+    // By by_revision.
+    const [row] = (await tx.page(versions, query(Versions).where((one) => eq(one.session, session)).orderBy((one) => one.revision, "desc"), 1)).items;
+    const [part] = (await tx.page(parts, query(Parts).where((one) => eq(one.session, session)).orderBy((one) => one.number, "desc"), 1)).items;
+    const known = new Map<string, number>();
+    // One that is damaged is no reason to refuse a finish: its parts are kept anew.
+    const list = row === undefined || row.last === 0 ? null : listOf(row.body);
+    if (list !== null) for (const [number, body] of await partsOf(tx, session, list)) known.set(body, number);
+    return { known, last: Math.max(row?.last ?? 0, part?.number ?? 0) };
+  };
+  return {
+    /** Keeps a version, once: what is in the newest one already is not kept again. */
+    put: async (tx: ServerTx, session: SessionId, version: Version): Promise<void> => {
+      const { id, revision } = version;
+      const { known, last: before } = await newest(tx, session);
+      let last = before;
+      const row = listed(version, (body) => {
+        const number = known.get(body) ?? ++last;
+        known.set(body, number);
+        return number;
+      });
+      const bodies = new Map([...known].map(([body, number]) => [number, body]));
+      const whole = JSON.stringify(version);
+      // No rule about what is in a version can lose any of it: one that would not come back the same is kept whole.
+      if (JSON.stringify(together(row, (number) => bodies.get(number) ?? "")) !== whole) {
+        tx.put(versions, { session, id, revision, last: 0, body: whole });
+        return;
+      }
+      for (const [number, body] of bodies) if (number > before) tx.put(parts, { session, number, body });
+      tx.put(versions, { session, id, revision, last, body: JSON.stringify(row) });
+    },
+    /** A version exactly as it was recorded, null when there is none of that id, or why it cannot be read. */
+    read: async (tx: ServerTx, session: SessionId, id: string): Promise<{ readonly ok: true; readonly version: unknown } | { readonly ok: false; readonly reason: string }> => {
+      const row = await tx.get(versions, { session, id });
+      if (row === undefined) return { ok: true, version: null };
+      const unreadable = (why: string) => ({ ok: false, reason: `The version ${id} of this surface cannot be read: ${why}.` }) as const;
+      const version = listOf(row.body);
+      if (version === null) return unreadable("its row is damaged");
+      if (row.last === 0) return { ok: true, version };
+      const bodies = await partsOf(tx, session, version);
+      try {
+        return { ok: true, version: together(version, (number) => {
+          const body = bodies.get(number);
+          if (body === undefined) throw new Broken(`its part ${String(number)} is missing`);
+          return body;
+        }) };
+      } catch (error) {
+        if (!(error instanceof Broken)) throw error;
+        return unreadable(error.message);
+      }
+    },
+    /** Deletes every row of a session that is removed for good. */
+    forget: (tx: ServerTx, session: SessionId): void => {
+      tx.deleteWhere(versions, (row) => eq(row.session, session));
+      tx.deleteWhere(parts, (row) => eq(row.session, session));
+    },
+  };
+}
+/** The body of a version's row; null for a damaged one. */
+function listOf(body: string): Listed | null {
+  try {
+    const read = JSON.parse(body) as Listed;
+    return Array.isArray(read.messages) ? read : null;
+  } catch {
+    return null;
+  }
+}
