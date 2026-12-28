@@ -348,8 +348,8 @@ export class RoamWindow {
   /**
    * Deletes or archives `workspace` in Pi Roam's own coding app, opened on the surface at `address`, with the mouse: its row's
    * menu, and Delete once more where Pi Roam asks. Answers what Pi Roam then says is wrong; "not offered" when the menu lacks it.
-   * Of the surface in view Pi Roam says nothing, leaves it and shows it again, in its own app or in Exo's: then it answers
-   * "nothing", once the surface stands there. A page left while its surface still opens gets a warning of Pi Roam's.
+   * The surface in view Pi Roam leaves and shows again, in its own app or in Exo's: once it stands there, this answers what
+   * is then said to be wrong, or "nothing". A page left while its surface still opens gets a warning of Pi Roam's.
    */
   async railAct(address: string, workspace: WorkspaceId, act: "remove" | "archive"): Promise<string> {
     await this.open(`${new URL(address, "http://pi").pathname}?app=pi.coding.app`);
@@ -371,7 +371,8 @@ export class RoamWindow {
     if (pathname.split("/").at(-1) === id) {
       const stands = `(document.querySelector("[data-coding-rail]") !== null || document.querySelector("${SURFACE}")?.checkVisibility() === true)`;
       await this.#shows(`document.querySelector("[data-things-confirm-go], ${item.replaceAll('"', "'")}") === null && window.exoLeft === true && location.pathname === ${JSON.stringify(pathname)} && ${stands}`);
-      return "nothing";
+      const isWrong = await this.browser.evaluate<boolean>(`document.querySelector("[data-error-line]")?.checkVisibility() === true`);
+      return isWrong ? this.browser.text("[data-error-line]") : "nothing";
     }
     await this.#shows(`document.querySelector("[data-error-line]")?.checkVisibility() === true`);
     return this.browser.text("[data-error-line]");

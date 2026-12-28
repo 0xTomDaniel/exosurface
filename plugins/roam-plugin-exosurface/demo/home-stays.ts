@@ -82,7 +82,9 @@ async function homeStays(server: TestServer): Promise<TestServer> {
   await sameHome(hers);
   console.log("The same with her Home itself in view:");
   for (const act of ACTS) {
-    console.log(`  Mia ${SAID[act]} her Home, and Pi Roam's screen says: ${await step(hers, `Mia ${SAID[act]} Home`, () => hers.railAct(first.address, home, act))}`);
+    const told = await step(hers, `Mia ${SAID[act]} Home`, () => hers.railAct(first.address, home, act));
+    console.log(`  Mia ${SAID[act]} her Home, and Pi Roam's screen says: ${told}`);
+    assert.equal(told, "nothing");
     await sameHome(hers);
   }
 
