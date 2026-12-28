@@ -113,7 +113,43 @@ void it("a line someone typed in since is theirs; one press for all that is refu
     await typist.type("Big ");
     await pressed;
     await hers.wait(`document.querySelector(".exo-editor").textContent.includes("The block museum was changed since")`);
-    for (const one of [hers, his]) await shows(one, "lunch Lunch at one", "museum Big Museum at 10", "dinner Dinner at eight", "tea* Tea at six / Exo changed this Was: Tea at five");
+    for (const one of [hers, his]) await shows(one, "lunch Lunch at one", "- Exo changed 1 block", "museum Big Museum at 10 / Exo changed this Was: Museum at 9", "dinner Dinner at eight", "tea* Tea at six / Exo changed this Was: Tea at five");
+  } finally {
+    await close();
+  }
+});
+
+void it("shared-page#acceptance-marks-clear: what a person types in Exo's lines moves no line on either page, the summary says what is still Exo's, and Exo's next round takes it away", { skip }, async () => {
+  const { hers, his, exo, close } = await open();
+  const places = (screen: Screen) => screen.browser.evaluate<readonly number[]>(`[...document.querySelectorAll(".sheet .b, .sheet .batch")].map((one) => one.getBoundingClientRect().top)`);
+  const was = { museum: "Exo changed this Was: Museum at 9", tea: "Exo changed this Was: Tea at five" };
+  try {
+    await exo(3, { do: "text", ref: "museum", old: "9", new: "10" }, { do: "text", ref: "tea", old: "five", new: "six" });
+    for (const one of [hers, his]) await shows(one, "lunch Lunch at one", "- Exo changed 2 blocks", `museum* Museum at 10 / ${was.museum}`, "dinner Dinner at eight", `tea* Tea at six / ${was.tea}`);
+    await his.clickLine("dinner");
+    await hers.clickLine("museum");
+    const before = [await places(hers), await places(his)];
+    await hers.end();
+    await hers.type("!");
+    for (const one of [hers, his]) await shows(one, "lunch Lunch at one", "- Exo changed 1 block", `museum Museum at 10! / ${was.museum}`, "dinner Dinner at eight", `tea* Tea at six / ${was.tea}`);
+    assert.deepEqual([await places(hers), await places(his)], before, "one line is hers");
+    await hers.clickLine("tea");
+    await hers.end();
+    await hers.type("!");
+    for (const one of [hers, his]) await shows(one, "lunch Lunch at one", "- Exo's changes were edited since", `museum Museum at 10! / ${was.museum}`, "dinner Dinner at eight", `tea Tea at six! / ${was.tea}`);
+    assert.deepEqual([await places(hers), await places(his)], before, "both are");
+    // Nor by a key or a script: what cannot have the focus is not read as a button either.
+    assert.deepEqual(await hers.browser.evaluate(`[...document.querySelectorAll(".batch button, .exo-did button")].map((one) => { one.focus(); one.click(); return [document.activeElement === one, one.checkVisibility({ visibilityProperty: true })]; })`), [[false, false], [false, false]], "nothing is left to take back");
+    const { undo, redo } = undoingOn(hers.browser);
+    await undo();
+    for (const one of [hers, his]) await shows(one, "lunch Lunch at one", "- Exo changed 1 block", `museum Museum at 10! / ${was.museum}`, "dinner Dinner at eight", `tea* Tea at six / ${was.tea}`);
+    assert.deepEqual([await places(hers), await places(his)], before, "the letter is undone");
+    assert.equal(await hers.browser.evaluate(`[...document.querySelectorAll(".exo-did button")].filter((one) => one.checkVisibility({ visibilityProperty: true }) && !one.disabled).map((one) => one.ariaLabel).join()`), "Change back: Tea at six");
+    await redo();
+    for (const one of [hers, his]) await shows(one, "lunch Lunch at one", "- Exo's changes were edited since", `museum Museum at 10! / ${was.museum}`, "dinner Dinner at eight", `tea Tea at six! / ${was.tea}`);
+    assert.deepEqual([await places(hers), await places(his)], before, "and typed again");
+    await exo(4, { do: "text", ref: "dinner", old: "eight", new: "nine" });
+    for (const one of [hers, his]) await shows(one, "lunch Lunch at one", "museum Museum at 10!", "dinner* Dinner at nine / Exo changed this Was: Dinner at eight", "tea Tea at six!");
   } finally {
     await close();
   }

@@ -65,7 +65,7 @@ void it("rule: while a response is shown, a line that someone rewrote since is s
   const walk: RoundBlock = { ...did("walk", line("Walk"), line("Walk home")), moved: true };
   const shown = response("a", "Ann", "lunch", ...hers.blocks, walk);
   const stands = { ...NOW, walk: line("Walk home") };
-  const buttons = `Object.fromEntries(Object.entries(frames).map(([ref, one]) => [ref, [one.classList.contains("add"), ...[...one.querySelectorAll("button")].filter((button) => !button.hidden).map((button) => button.textContent || button.ariaLabel)]]))`;
+  const buttons = `Object.fromEntries(Object.entries(frames).map(([ref, one]) => [ref, [one.classList.contains("add"), ...[...one.querySelectorAll("button")].filter((button) => !button.hidden && button.style.visibility !== "hidden").map((button) => button.textContent || button.ariaLabel)]]))`;
   await rows(stands, round(shown));
   await browser.evaluate(`(() => { window.frames = {}; for (const ref of ["museum", "tram", "walk"]) {
     const [frame, ln, t] = ["div", "div", "div"].map((tag) => document.createElement(tag)); frame.append(ln); frame.p = { ln, t }; frames[ref] = frame; marks.framed(ref, frame);

@@ -52,7 +52,7 @@ async function told(surface: Surface, round: Round | null, { mayEdit = true, kee
 }
 /** Each line as a person sees it: "[ref] words", with "*" where it has the edge of a mark, what is said under it and its buttons; and what stands between the lines. */
 const SHOWN = `(() => {
-  const seen = (one) => one.checkVisibility();
+  const seen = (one) => one.checkVisibility({ visibilityProperty: true });
   const saying = (one) => [...one.childNodes].flatMap((part) => part.nodeName === "BUTTON" ? (seen(part) ? ["<" + (part.ariaLabel ?? part.textContent) + ">"] : []) : [part.textContent]).join(" ").trim();
   return [...document.querySelectorAll(".sheet .b, .sheet .went, .sheet .batch")].map((one) => {
     if (!one.matches(".b")) return "- " + saying(one);
@@ -140,6 +140,26 @@ void it("a line someone changed since is theirs, and a person who may not edit s
   await told(NOW, FOUR, { mayEdit: false });
   assert.deepEqual((await shown()).filter((one) => one.includes("<")), []);
   assert.equal((await shown()).filter((one) => one.includes("Exo")).length, 4);
+});
+
+void it("rule: the summary keeps its height when someone's change makes its words fewer, and no gap when the page is wider since", { skip }, async () => {
+  const width = async (px: number) => { await browser.evaluate(`(async () => { box.style.width = "${String(px)}px"; await new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))); })()`); };
+  const height = () => browser.evaluate<number>(`document.querySelector(".batch").getBoundingClientRect().height`);
+  await width(280);
+  await told(NOW, FOUR);
+  const before = await height();
+  await told({ ...NOW, museum: line("Museum at noon") }, FOUR);
+  assert.equal((await shown())[1], "- Exo added 1, moved 1 and removed 1 blocks <Take all back>");
+  assert.equal(await height(), before);
+  const past = () => browser.evaluate<number>(`document.querySelector('[data-id="museum"] .exo-did').getBoundingClientRect().height`);
+  await width(900);
+  const row = await past();
+  const wide = await height();
+  assert.ok(wide < before, `${String(wide)} of ${String(before)}`);
+  assert.equal(await browser.evaluate(`document.querySelector(".batch").style.minHeight`), "");
+  // There the words have room, and its button would take a row of its own.
+  await width(400);
+  assert.equal(await past(), row, "the words alone take one row");
 });
 
 void it("the button in focus keeps it while others change the surface", { skip }, async () => {
