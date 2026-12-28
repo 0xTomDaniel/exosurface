@@ -262,11 +262,35 @@ export function lastOf(ref: Ref, stands: boolean, its: readonly OperationRow[], 
   return counting.some(later => later.revision > act.revision && ['made', 'removed'].includes(did(later)?.place ?? '')) ? null : {act, one};
 }
 
+/**
+ * Of what `acts` of Exo's did to the block `ref`, one entry an act, what is still Exo's: not a move, a value or a text that someone
+ * else changed after the last of them that did. All of it when nothing else is left, or when one of them made, removed or turned the
+ * block: that goes back whole or is refused.
+ */
+function stillTheirs(on: Places, ref: Ref, acts: readonly OperationRow[], counting: readonly OperationRow[]): (one: ChangedBlock) => ChangedBlock {
+  const of = (some: readonly OperationRow[]) => some.flatMap(({revision, changed}) => changed.filter(one => one.ref === ref).map(one => ({...one, revision})));
+  const did = of(acts), others = of(counting.filter(({revision}) => !acts.some(act => act.revision === revision)));
+  const all = (one: ChangedBlock) => one, block = on.stands(ref) ? on.block(ref) : null;
+  if (block === null || did.some(({place}) => place === 'made' || place === 'removed') || [...did, ...others].some(({turned}) => turned)) return all;
+  const isLost = (has: (one: ChangedBlock) => boolean) => {
+    const last = did.filter(has).at(-1)?.revision;
+    return last !== undefined && others.some(one => one.revision > last && has(one));
+  };
+  // The fields of an input are one value: a number with its unit.
+  const isField = (field: string) => ({fields}: ChangedBlock) => block.type === 'input' ? fields.length > 0 : fields.includes(field);
+  const isMoved = ({place}: ChangedBlock) => place === 'moved';
+  // Typing leaves no act, so a text is held against what the last act left in it.
+  const isReworded = (slot: string) => block.slots.includes(slot) && on.acting.words(ref, slot) !== did.flatMap(({left}) => left?.[slot] ?? []).at(-1);
+  const place = isLost(isMoved), slots = new Set(did.flatMap(one => one.slots).filter(isReworded)), fields = new Set(did.flatMap(one => one.fields).filter(field => isLost(isField(field))));
+  const still = (one: ChangedBlock) => ({...one, place: place ? null : one.place, slots: one.slots.filter(slot => !slots.has(slot)), fields: one.fields.filter(field => !fields.has(field))});
+  const isLeft = did.map(still).some(one => isMoved(one) || one.slots.length + one.fields.length > 0) || (['keep', 'priority'] as const).some(mark => did.some(one => one[mark]) && !isLost(one => one[mark]));
+  return isLeft ? still : all;
+}
 /** What a round's undo takes back, one act after another, the newest first; `later` is what counts after each. */
 export interface TakenRound {refs: Set<Ref>; steps: {act: OperationRow; later: OperationRow[]}[]}
 /**
  * How to take back all that `rounds` did to `refs`, with `cause` only what they did for it, and to what goes or comes with them: what else they changed inside a
- * block they made, and what they removed with one. `later` is every operation from the first of those rounds on.
+ * block they made, and what they removed with one. What someone else changed again on a block stays theirs. `later` is every operation from the first of those rounds on.
  */
 export function takeRound(on: Places, {rounds, refs, cause}: {rounds: readonly number[]; refs: readonly Ref[]; cause?: string}, later: readonly OperationRow[], removed: (ref: Ref) => RemovedRow | null): TakenRound {
   const acts = actsOf(rounds, later, cause), counting = standing(later), all = new Set(refs), touched = new Set(acts.flatMap(({changed}) => changed.map(({ref}) => ref)));
@@ -281,8 +305,9 @@ export function takeRound(on: Places, {rounds, refs, cause}: {rounds: readonly n
     if (!refs.includes(root)) throw new Refused('gone', `The block ${ref} was removed with ${root}, and comes back with it.`);
     for (const held of touched) if (!on.stands(held) && removed(held)?.root === ref) all.add(held);
   }
+  const still = new Map([...all].map(ref => [ref, stillTheirs(on, ref, acts, counting)]));
   return {refs: all, steps: [...acts].reverse().map(act => ({
-    act: {...act, changed: act.changed.filter(({ref}) => all.has(ref))},
+    act: {...act, changed: act.changed.flatMap(one => still.get(one.ref)?.(one) ?? [])},
     later: counting.filter(({revision}) => revision > act.revision).map(one => acts.some(({revision}) => revision === one.revision) ? without(one, all) : one),
   })).filter(({act}) => act.changed.length > 0)};
 }
