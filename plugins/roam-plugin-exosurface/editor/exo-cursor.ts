@@ -5,6 +5,8 @@ import type { ExoOnSurface } from "./exo-on-surface.ts";
 
 /** Longer after its last words Exo writes no more: it reads on, or rests. */
 const WRITES_MS = 20_000;
+/** Between the words and the side of their table, in pixels, once Find has scrolled it. */
+const ROOM = 24;
 
 type Seen = Pick<ExoOnSurface, "at" | "working">;
 export interface ExoCursor {
@@ -85,8 +87,10 @@ export function openExoCursor({ box, scroller, cursor, says, out }: { readonly b
     find() {
       const words = line();
       if (words === null) return;
-      // Sideways, in a wide table.
-      words.scrollIntoView({ block: "nearest", inline: "nearest", behavior: "instant" });
+      const table = words.closest(".scroll");
+      const shown = table?.getBoundingClientRect(), { left: end } = endOf(words);
+      // Sideways to all of the words, or to the end of those that are wider than the table.
+      if (shown && (end < shown.left || end > shown.right)) table?.scrollBy({ left: Math.max(words.getBoundingClientRect().left - shown.left - ROOM, end - shown.right + ROOM), behavior: "instant" });
       // Not to the element, which may be on its way there still.
       const { top, height } = endOf(words);
       scroller.scrollBy({ top: top + height / 2 - innerHeight / 2, behavior: "instant" });

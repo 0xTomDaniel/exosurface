@@ -49,10 +49,13 @@ export const ROWS = [
   ...LINES,
 ];
 const COLUMNS = Array.from({ length: 9 }, (_, at) => `c${String(at)}`);
+const LONG = "Donaudampfschiffahrt".repeat(10);
 /** A table too wide for any window, above those lines. */
 export const WIDE_TABLE = [
   drawing("wide", "table", COLUMNS.map((id) => ({ id, holds: "words" })), "Costs"),
   rowOf("wide", "wide-row", "Flights", {}, Object.fromEntries(COLUMNS.map((id) => [`cell:${id}`, "Accommodation-and-transportation"]))),
+  // One word, wider than any window.
+  rowOf("wide", "long-row", LONG, {}, Object.fromEntries(COLUMNS.map((id) => [`cell:${id}`, ""]))),
   ...LINES,
 ];
 /** Exo writes in lines and rows of ROWS, one after the other: its cursor is at the end of each one's own words, and Find Exo leads there from the end of the page. */
@@ -70,34 +73,26 @@ export async function writesInRows(server: TestServer, session: SessionId, brows
     if (!(await isInView(browser))) throw new Error(`Find Exo does not lead to ${ref}`);
   }
 }
-/** Exo writes in a row of a table that the person has scrolled to its last column: the table stays so, and Find Exo leads to the row's own words. */
+/** Exo writes in two rows of a table that the person has scrolled sideways, so that the end of the row's own words is out of sight: the table stays so, and Find Exo leads there, to all of the words where they fit. */
 export async function writesAside(server: TestServer, session: SessionId, browser: Browser): Promise<void> {
   const { change, read } = await (await server.client(exoOf(session), context)).get(SurfaceActs, { session }, context);
   const one = { browser, wait: (what: string) => browser.wait(what) };
-  /** Where the table starts, and its row's first words start and end, on the screen. */
-  const sides = () => browser.evaluate<readonly [number, number, number]>(`(() => {
-    const words = document.querySelector('.b[data-id="wide-row"] .txt'), all = document.createRange();
-    all.selectNodeContents(words);
-    const { left, right } = all.getBoundingClientRect();
-    let table = words;
-    while (table.scrollWidth <= table.clientWidth || getComputedStyle(table).overflowX === "visible") table = table.parentElement;
-    return [table.getBoundingClientRect().left, left, right];
-  })()`);
-  await browser.evaluate(`(() => {
-    for (let one = document.querySelector('.b[data-id="wide-row"] .txt'); one; one = one.parentElement)
-      if (one.scrollWidth > one.clientWidth && getComputedStyle(one).overflowX !== "visible") { one.scrollLeft = one.scrollWidth; return; }
-  })()`);
-  const [edge, , end] = await sides();
-  if (end >= edge) throw new Error(`the row's first words end at ${String(end)}, in sight from ${String(edge)} on`);
-  const { revision } = await read({}, context) as { readonly revision: number };
-  await change({ id: "write-wide", round: 1, asked: { revision, edits: [{ ref: "wide-row", old: "Flights", new: "Flight" }] } }, context);
-  await browser.wait(`document.querySelector('.b[data-id="wide-row"] .txt').textContent === "Flight"`);
-  await cursorIs(one, null, true);
-  if ((await sides())[2] >= edge) throw new Error("the table was scrolled for the person");
-  await browser.evaluate(`[...document.querySelectorAll(".exo-bar button")].find((one) => one.textContent === "Find Exo").click()`);
-  await cursorIs(one, "wide-row: Exo", false);
-  const [from, starts, ends] = await sides();
-  if (!(await isInView(browser)) || starts < from || ends > (await browser.evaluate<number>("innerWidth"))) throw new Error(`Find Exo leads to ${String(starts)} to ${String(ends)}`);
+  for (const [ref, was, now, scrolled] of [["wide-row", "Flights", "Flight", "table.scrollWidth"], ["long-row", LONG, `${LONG}en`, "words.offsetWidth / 4"]] as const) {
+    const at = `const words = document.querySelector('.b[data-id="${ref}"] .txt'); let table = words; while (table.scrollWidth <= table.clientWidth || getComputedStyle(table).overflowX === "visible") table = table.parentElement;`;
+    /** What the table shows, and where the row's own words are, on the screen. */
+    const sides = () => browser.evaluate<{ from: number; to: number; starts: number; ends: number }>(`(() => { ${at} const all = document.createRange(); all.selectNodeContents(words); const { left, right } = all.getBoundingClientRect(), shown = table.getBoundingClientRect(); return { from: shown.left, to: shown.right, starts: left, ends: right }; })()`);
+    const isOut = ({ from, to, ends }: Awaited<ReturnType<typeof sides>>) => ends < from || ends > to;
+    await browser.evaluate(`{ ${at} table.scrollLeft = ${scrolled}; }`);
+    const { revision } = await read({}, context) as { readonly revision: number };
+    await change({ id: `write-${ref}`, round: 1, asked: { revision, edits: [{ ref, old: was, new: now }] } }, context);
+    await browser.wait(`document.querySelector('.b[data-id="${ref}"] .txt').textContent === ${JSON.stringify(now)}`);
+    await cursorIs(one, null, true);
+    if (!isOut(await sides())) throw new Error(`the end of ${ref} is in sight before the press`);
+    await browser.evaluate(`[...document.querySelectorAll(".exo-bar button")].find((one) => one.textContent === "Find Exo").click()`);
+    await cursorIs(one, `${ref}: Exo`, false);
+    const { from, to, starts, ends } = await sides();
+    if (!(await isInView(browser)) || (ends - starts < to - from && starts < from)) throw new Error(`Find Exo leads to ${String(starts)} to ${String(ends)} in ${String(from)} to ${String(to)}`);
+  }
 }
 /** Exo writes in the first line; then the title above it takes a second row and gives it back, and the cursor stays at its line. */
 export async function standsUnderTitle(server: TestServer, session: SessionId, browser: Browser): Promise<void> {
