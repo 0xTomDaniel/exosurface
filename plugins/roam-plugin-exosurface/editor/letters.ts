@@ -18,10 +18,13 @@ const Act = union([Put, Cut]);
 export type Act = Static<typeof Act>;
 /** What Pi Roam's typing call was sent, exactly (`Sent`). */
 const SENT = { lineage: str(), client: Counted, seq: Counted, mutations: arr(arr(union([str(), num(), nul()]))) };
-/** `uncertain`: a call with it failed, so it may be saved already. */
-const Batch = obj({ ...SENT, acts: arr(Act), uncertain: opt(lit(true)) });
-type Batch = Static<typeof Batch>;
-export type Sent = Omit<Batch, "acts" | "uncertain">;
+/**
+ * `uncertain`: a call with it failed, so it may be saved already. `answered`: Pi Roam has it, but it may have left letters out,
+ * unsaid: those whose left neighbour someone took away meanwhile. It stays until the text shows which.
+ */
+const Batch = obj({ ...SENT, acts: arr(Act), uncertain: opt(lit(true)), answered: opt(lit(true)) });
+export type Batch = Static<typeof Batch>;
+export type Sent = Omit<Batch, "acts" | "uncertain" | "answered">;
 /**
  * One opening of one text. `acts` are in no batch yet. `left`: its page or its text session is gone, and someone else must
  * bring the rest home. `early`: the act `until` has not made or changed the line yet, so nobody can.
@@ -79,8 +82,19 @@ function parted(acts: readonly Act[], count: number): [Act[], Act[]] {
 }
 const lettersIn = (acts: readonly Act[]) => acts.reduce((sum, act) => sum + ("text" in act ? act.text.length : 0), 0);
 
+/** What a batch does, by the names its letters have in it: made anew, a batch gives them others than they were typed under. */
+export const sentActs = ({ lineage, mutations }: Sent): Act[] =>
+  mutations.map((mutation): Act => {
+    const [tag, bunch, counter, next, at, words] = mutation;
+    const id = (name: unknown, count: unknown): Id => [lineage, String(name), Number(count)];
+    if (tag === 4) return { n: 0, from: id(bunch, counter), to: id(next, at), near: "", cut: "" };
+    const after = bunch === null ? null : id(bunch, counter);
+    // One run goes on (0, 1), or a new one starts (2, 3).
+    return tag === 0 || tag === 1 ? { n: 0, after, near: "", id: id(bunch, Number(counter) + 1), text: String(next) } : { n: 0, after, near: "", id: id(next, at), text: String(words) };
+  });
+
 /** The words `acts` leave, as far as they typed them. */
-function wordsOf(acts: readonly Act[]): string {
+export function wordsOf(acts: readonly Act[]): string {
   const letters: { readonly name: string; readonly letter: string }[] = [];
   const nameOf = ([lineage, bunch, counter]: Id, on = 0) => `${lineage} ${bunch} ${String(counter + on)}`;
   const find = (id: Id) => letters.findIndex(({ name }) => name === nameOf(id));
@@ -300,18 +314,27 @@ export class Letters {
       const same = (batch: Batch) => batch.lineage === lineage && batch.client === client;
       if (sitting.batches.some((batch) => same(batch) && batch.seq === seq)) return sitting;
       // Pi Roam gives up a batch that may be saved when it no longer knows its client; the others it makes anew.
-      const givenUp = sitting.batches.filter((batch) => batch.client !== client && batch.uncertain);
+      const open = sitting.batches.filter((batch) => !batch.answered);
+      const givenUp = open.filter((batch) => batch.client !== client && batch.uncertain);
       this.#offer(sitting, wordsOf(givenUp.flatMap(({ acts }) => acts)), "unknown");
-      const again = sitting.batches.filter((batch) => !same(batch) && !givenUp.includes(batch)).flatMap(({ acts }) => acts);
+      const again = open.filter((batch) => !same(batch) && !givenUp.includes(batch)).flatMap(({ acts }) => acts);
       const all = [...again, ...sitting.acts];
       const inBatch = mutations.reduce((sum, mutation) => sum + (typeof mutation.at(-1) === "string" ? (mutation.at(-1) as string).length : 0), 0);
       const [acts, later] = lettersIn(all) > BATCH_LETTERS ? parted(all, inBatch) : [all, []];
-      return { ...sitting, batches: [...sitting.batches.filter(same), { lineage, client, seq, mutations, acts }], acts: later };
+      return { ...sitting, batches: [...sitting.batches.filter((batch) => batch.answered ?? same(batch)), { lineage, client, seq, mutations, acts }], acts: later };
     });
   }
-  /** The batch is saved. */
+  /** Pi Roam has the batch. */
   answered(key: number, sent: Sent): void {
-    this.#change(key, (sitting) => ({ ...sitting, batches: sitting.batches.filter((batch) => !isSent(batch, sent)) }));
+    if (this.sitting(key)?.batches.some((batch) => isSent(batch, sent)))
+      this.#change(key, (sitting) => ({ ...sitting, batches: sitting.batches.map((batch) => (isSent(batch, sent) ? { ...batch, answered: true } : batch)) }));
+  }
+  /** The text shows what became of `batches`: `lost` of what they did is not in it, and its words are offered. */
+  looked(key: number, batches: readonly Batch[], lost: readonly Act[], why: Why): void {
+    this.#change(key, (sitting) => {
+      this.#offer(sitting, wordsOf(lost), why);
+      return { ...sitting, batches: sitting.batches.filter((batch) => !batches.includes(batch)) };
+    });
   }
   /** Its call failed: it may be saved. */
   failed(key: number, sent: Sent): void {
@@ -332,9 +355,9 @@ export class Letters {
       };
     });
   }
-  /** What is left of the sitting is now only these letters, in no batch. */
+  /** What is left of the sitting is now only these letters, in no batch, and the batches Pi Roam has. */
   loosen(key: number, acts: readonly Act[]): void {
-    this.#change(key, (sitting) => ({ ...sitting, batches: [], acts: [...acts] }));
+    this.#change(key, (sitting) => ({ ...sitting, batches: sitting.batches.filter((batch) => batch.answered), acts: [...acts] }));
   }
   /** Its text session ended before all was saved. */
   leave(key: number): void {
@@ -388,7 +411,7 @@ function rest(kept: Kept, n: number): Kept {
   const sittings = kept.sittings.flatMap((sitting) => {
     // A batch that holds a letter taken before can't go as it is: its later letters go alone.
     const whole = sitting.batches.filter(({ acts }) => acts.length > 0 && acts.every((act) => act.n > n));
-    const loose = sitting.batches.filter((batch) => !whole.includes(batch)).flatMap(({ acts }) => aboveAll(acts));
+    const loose = sitting.batches.filter((batch) => !whole.includes(batch) && !batch.answered).flatMap(({ acts }) => aboveAll(acts));
     return [{ ...sitting, batches: whole, acts: [...loose, ...aboveAll(sitting.acts)] }];
   });
   return { ...kept, sittings: sittings.filter((one) => one.batches.length + one.acts.length > 0), offered: kept.offered.filter(({ id }) => id > n) };
