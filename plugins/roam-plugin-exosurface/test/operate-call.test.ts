@@ -35,7 +35,7 @@ async function keptAfter(t: TestContext, edits: readonly object[], end: () => un
     return true;
   } };
   const send = (() => Promise.resolve().then(end)) as unknown as Parameters<typeof operateCall>[0];
-  const delivery = openDelivery({ page: "page", older: [], recordOf: () => watched, calls: { operate: { ...operateCall(send, "page", () => letters), ...(ready && { ready }) } } }, context);
+  const delivery = openDelivery({ page: "page", older: [], recordOf: () => watched, calls: { operate: { ...operateCall(send, "page", letters), ...(ready && { ready }) } } }, context);
   const done = delivery.deliver("operate", "act", { id: "act", seen: 1, edits } as unknown as Operation);
   letters.typedEarly("two", "act", [{ near: "", cut: "", words: "typed after" }]);
   assert.equal((await done).how, "refused");

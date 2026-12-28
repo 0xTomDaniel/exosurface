@@ -19,15 +19,15 @@ function wordsOf(edits: readonly SentEdit[]): string {
   return all.filter((words) => words !== "").join("\n");
 }
 
-/** `letters`: those of the page's own claim, as they are when an act ends. */
-export function operateCall(send: Operate, page: string, letters: () => Pick<Letters, "landed" | "notTaken"> | null): Pick<OperateCall, "send" | "dropped"> {
+/** `letters`: those of the page whose delivery it is. None is no call: an act without anyone to take its words stays on the device. */
+export function operateCall(send: Operate, page: string, letters: Pick<Letters, "landed" | "notTaken">): Pick<OperateCall, "send" | "dropped"> {
   return {
     send: async (act, ctx) => {
       const answer = await send({ ...act, page, edits: act.edits as unknown as Parameters<Operate>[0]["edits"] }, ctx);
       // Before the next act goes: the letters typed in the lines this one made go home.
-      if (answer.ok) letters()?.landed(act.id);
+      if (answer.ok) letters.landed(act.id);
       return answer;
     },
-    dropped: ({ id, edits }) => { letters()?.notTaken(id, wordsOf(edits as unknown as readonly SentEdit[])); },
+    dropped: ({ id, edits }) => { letters.notTaken(id, wordsOf(edits as unknown as readonly SentEdit[])); },
   };
 }

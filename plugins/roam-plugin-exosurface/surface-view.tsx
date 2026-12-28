@@ -52,11 +52,13 @@ function useDelivery(session: SessionId, { page, lost }: OwnPlace, document: Doc
   // As one word: the same pages in a new list are no reason to open it again.
   const older = lost && JSON.stringify(lost);
   useEffect(() => {
-    if (older === undefined) return;
+    // This page's own, there before this runs. Without them no act goes, and none is dropped: nobody would get its words.
+    const own = letters.current;
+    if (older === undefined || own === null) return;
     const { context, cancel } = withCancel(BACKGROUND_CONTEXT);
     /** The words typed so far are saved first: the server offers and tells what is saved, and an act on the lines is on those words. */
     const ready = async <A,>(act: A) => {
-      await letters.current?.allSaved();
+      await own.allSaved();
       return act;
     };
     const asOf = async <A extends Partial<Finished>>(act: A): Promise<A> => {
@@ -80,7 +82,7 @@ function useDelivery(session: SessionId, { page, lost }: OwnPlace, document: Doc
       ready: asOf,
       send: ({ cause, finished, at = 0 }, ctx) => plain.look({ cause, finished: [...finished], at, page }, ctx),
     };
-    const calls = { press, comment, request, look, operate: { ready, ...operateCall(send, page, () => letters.current) } };
+    const calls = { press, comment, request, look, operate: { ready, ...operateCall(send, page, own) } };
     setDelivery(openDelivery<PageCalls>({ page, older: JSON.parse(older) as string[], recordOf: (one) => slotOf(host, WaitingActsSlot, `${session}:${one}`), calls }, context));
     return () => {
       setDelivery(undefined);
