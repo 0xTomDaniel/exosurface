@@ -57,3 +57,6 @@ plugins/bb-plugin-exosurface/legacy/surface/vendor/zod3/LICENSE.upstream languag
 # Obsidian Bases fixture data in the spike test vaults.
 spikes/a2a-pi/fixtures/vault/Agenda.base language-exempt
 spikes/ag-ui-pi/fixtures/vault/Agenda.base language-exempt
+
+# A whole store as Pi Roam kept it before versions had parts, compressed: data for one test, not source.
+plugins/roam-plugin-exosurface/test/fixtures/before-version-parts.sqlite.br binary language-exempt

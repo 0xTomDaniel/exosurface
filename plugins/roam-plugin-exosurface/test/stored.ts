@@ -180,3 +180,27 @@ export function addThreadMarks(dataDir: string, surface: string): void {
     database.close();
   }
 }
+
+/** The rows that hold the versions of `surface`: a version by its id, a part of versions by its number. */
+export function versionRows(dataDir: string, surface: string): readonly { readonly name: string | number; readonly body: string }[] {
+  const database = new DatabaseSync(storeOf(dataDir), { readOnly: true });
+  try {
+    const rowsOf = (table: string, name: string) => database.prepare(`SELECT "${name}" AS name, body FROM "${PREFIX}surface-store:${PREFIX}${table}" WHERE session = ?`).all(surface);
+    return [...rowsOf("versions", "id"), ...rowsOf("version-parts", "number")].map(({ name, body }) => ({ name: typeof name === "number" ? name : String(name), body: String(body) }));
+  } finally {
+    database.close();
+  }
+}
+/** Puts `body` in the place of what a part of versions holds, or with null takes the part away. Restart its server then. */
+export function damagePart(dataDir: string, surface: string, number: number, body: string | null): void {
+  const database = new DatabaseSync(storeOf(dataDir), { timeout: 10_000 });
+  try {
+    const table = `"${PREFIX}surface-store:${PREFIX}version-parts"`;
+    const done = body === null
+      ? database.prepare(`DELETE FROM ${table} WHERE session = ? AND number = ?`).run(surface, number)
+      : database.prepare(`UPDATE ${table} SET body = ? WHERE session = ? AND number = ?`).run(body, surface, number);
+    if (Number(done.changes) !== 1) throw new Error(`there is no part ${String(number)}`);
+  } finally {
+    database.close();
+  }
+}
