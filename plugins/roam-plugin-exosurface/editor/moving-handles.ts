@@ -3,7 +3,7 @@
 import { menuOf, type MenuPage, openBlockMenu } from "./block-menu.ts";
 import type { Ref } from "./blocks.ts";
 import { step } from "./moving.ts";
-import { isColumns, onPage } from "./moving-ahead.ts";
+import { isColumns, movable } from "./moving-ahead.ts";
 import { openDragger } from "./moving-drag.ts";
 import type { Beside } from "./surface-drawing.tsx";
 
@@ -73,7 +73,7 @@ export function openHandles({ box, scroller, frames, mayChange, signal, ...page 
     frames.get(ref)?.scrollIntoView({ block: "nearest" });
   }, { signal });
   /** The blocks that have a handle now. A line that is in no document yet has nothing to move or change. */
-  const having = () => onPage(mayChange() ? blocks() : []);
+  const having = () => movable(mayChange() ? blocks() : []);
   return {
     framed(ref, frame) {
       const handle = handleOf(ref, "Move or change:");

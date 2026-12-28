@@ -3,18 +3,21 @@ import assert from "node:assert/strict";
 import { it } from "node:test";
 import type { BlockBody, Ref } from "../editor/blocks.ts";
 import { dropAt, type Rect, step } from "../editor/moving.ts";
+import { movable } from "../editor/moving-ahead.ts";
 import type { SurfaceBlock } from "../editor/surface-page.ts";
 import { apply, type Block } from "../../roam-page-code/built/live-document.js";
 
 const text = (value: Extract<BlockBody, { type: "text" }>["value"]): BlockBody => ({ type: "text", text: true, value });
 const KINDS = {
   line: text({ as: "plain" }), h1: text({ as: "heading", level: 1 }), h2: text({ as: "heading", level: 2 }),
+  card: { type: "group", text: true, value: { as: "card" } }, item: { type: "item", text: true, value: { fields: {} } },
+  steps: { type: "items", text: true, value: { show: "timeline", fields: [] } }, bars: { type: "items", text: true, value: { show: "line", fields: [] } },
   columns: { type: "group", text: false, value: { as: "columns" } }, column: { type: "group", text: true, value: { as: "stack" } },
 } satisfies Record<string, BlockBody>;
 const rect = (left: number, top: number, width: number, height: number): Rect => ({ left, top, width, height, right: left + width, bottom: top + height });
 
 /**
- * A page 800 wide from 40, each line 20 high right below the last. An outline: `ref` or `ref kind`, two spaces for each level;
+ * A page 800 wide from 40, each line 20 high right below the last, and what a card or a drawing holds below its own. An outline: `ref` or `ref kind`, two spaces for each level;
  * columns share the width.
  */
 function page(outline: string) {
@@ -31,10 +34,10 @@ function page(outline: string) {
   const under = (parent: Ref | null) => blocks.filter((block) => block.parent === parent);
   const put = (parent: Ref | null, left: number, top: number, width: number): number => {
     let at = top;
-    for (const { ref } of under(parent)) {
-      const columns = under(ref);
+    for (const { ref, value } of under(parent)) {
+      const columns = "as" in value && value.as === "columns" ? under(ref) : [];
       const each = width / columns.length;
-      const bottom = columns.length === 0 ? at + 20 : Math.max(...columns.map((column, n) => put(column.ref, left + n * each, at, each)));
+      const bottom = columns.length === 0 ? put(ref, left, at + 20, width) : Math.max(...columns.map((column, n) => put(column.ref, left + n * each, at, each)));
       for (const [n, column] of columns.entries()) rects.set(column.ref, rect(left + n * each, at, each, bottom - at));
       rects.set(ref, rect(left, at, width, bottom - at));
       at = bottom;
@@ -99,6 +102,36 @@ void it("a heading goes with its section, and never into it", () => {
   assert.equal(drop("two", 800, 25).then, "one new1 new1/new2 new2/1a new1/new3 new3/two new3/2a 1b 1c");
   // The heading beside it takes its own section into the column.
   assert.equal(drop("1b", 800, 5).then, "new1 new1/new2 new2/one new2/1a new2/1c new1/new3 new3/1b two 2a");
+});
+
+void it("acceptance-item: a step goes among the steps of its own drawing and nowhere else, wherever it is let go; one step up or down too", () => {
+  const { blocks, drop, saved } = page("a\nt steps\n  1 item\n  2 item\n  3 item\n  4 item\nk columns\n  l column\n    b\n  r column\n    u steps\n      5 item\n      6 item");
+  const now = (steps: string) => `a t ${steps} k k/l l/b k/r r/u u/5 u/6`;
+  assert.deepEqual(drop("2", 300, 85).then, "as it was", "above the third's middle");
+  const { edits, then } = drop("2", 300, 95);
+  assert.deepEqual([edits, then], [[{ do: "move", ref: "2", parent: "t", before: "4" }], now("t/1 t/3 t/2 t/4")]);
+  for (const x of [20, 300, 830, 900])
+    for (let y = -50; y < 400; y += 5) {
+      const { then } = drop("2", x, y);
+      assert.ok(then === "as it was" || [now("t/2 t/1 t/3 t/4"), now("t/1 t/3 t/2 t/4"), now("t/1 t/3 t/4 t/2")].includes(then), `${String(x)}, ${String(y)}: ${then}`);
+    }
+  assert.match(drop("5", 100, 5).then, / u\/5 u\/6$|^as it was$/, "one in a column stays in its drawing too");
+  assert.deepEqual([step(blocks, "2", "down"), step(blocks, "1", "up"), step(blocks, "4", "down")], [{ do: "move", ref: "2", parent: "t", before: "4" }, null, null]);
+  assert.equal(saved([{ do: "move", ref: "2", parent: "t", before: "4" }]), now("t/1 t/3 t/2 t/4"));
+});
+
+void it("rule: a line in a card goes among the lines of its card, and one of the page into no card", () => {
+  const { blocks, drop } = page("a\nc card\n  1\n  2\n  3\nb");
+  for (const x of [20, 300, 830])
+    for (let y = -20; y < 200; y += 5) assert.match(drop("1", x, y).then, /^(as it was|a c (c\/\d ?){3} b)$/);
+  assert.equal(drop("1", 300, 500).then, "a c c/2 c/3 c/1 b");
+  for (let y = -20; y < 200; y += 5) assert.doesNotMatch(drop("a", 300, y).then, /\/a/);
+  assert.deepEqual([step(blocks, "3", "up"), step(blocks, "3", "down")], [{ do: "move", ref: "3", parent: "c", before: "2" }, null]);
+});
+
+void it("rule: steps, rows and the lines of a card have a handle; the points of a line chart have none", () => {
+  const { blocks } = page("a\nt steps\n  1 item\nl bars\n  2 item\nc card\n  3\n  u steps\n    4 item");
+  assert.deepEqual([...movable(blocks)], ["a", "t", "1", "l", "c", "3", "u", "4"]);
 });
 
 void it("the document takes every place that is offered for any block", () => {

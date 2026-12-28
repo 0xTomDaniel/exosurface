@@ -11,8 +11,8 @@ const MENU = `document.querySelector("[role=menu]")`;
 const SEEN = `[...document.querySelectorAll(".sheet .b")].filter((one) => one.checkVisibility({ checkOpacity: true })).map((one) => one.querySelector(".txt").textContent)`;
 
 export function handleOn(browser: Browser) {
-  /** Of a line, or the one above columns. */
-  const handle = (ref: string) => `document.querySelector('[data-id="${ref}"] > .hd, .over:has(+ [data-id="${ref}"]) > .hd')`;
+  /** Of a line, a step or a row, or the one above columns. */
+  const handle = (ref: string) => `document.querySelector('[data-id="${ref}"] > .hd, tr[data-id="${ref}"] > td > .hd, .over:has(+ [data-id="${ref}"]) > .hd')`;
   const box = (ref: string) => browser.evaluate<Readonly<Record<"left" | "top" | "right" | "bottom" | "width", number>>>(`document.querySelector('[data-id="${ref}"]').getBoundingClientRect().toJSON()`);
   const mouse = (type: "mousePressed" | "mouseMoved" | "mouseReleased", { x, y }: Point, buttons = type === "mouseReleased" ? 0 : 1) =>
     browser.call("Input.dispatchMouseEvent", { type, x, y, button: type === "mouseMoved" && buttons === 0 ? "none" : "left", buttons, clickCount: 1 });

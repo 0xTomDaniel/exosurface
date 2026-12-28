@@ -79,6 +79,11 @@ function change(all: SurfaceBlock[], edit: Edit | ValueEdit): void {
   else if (edit.do === "keep") all.splice(0, all.length, ...keptAs(all, edit));
   else if (edit.do === "value") {
     const block = all[at(edit.ref)];
+    if (block?.type === "item") {
+      const fields: Record<string, unknown> = { ...block.value.fields, [edit.field.slice("cell:".length)]: edit.value };
+      // Cast: a cell its field takes (values.ts); without a value it is empty.
+      all[at(edit.ref)] = { ...block, value: { ...block.value, fields: Object.fromEntries(Object.entries(fields).filter(([, cell]) => cell !== undefined)) } } as SurfaceBlock;
+    }
     if (block?.type !== "input") return;
     const value: Record<string, unknown> = { ...block.value, [edit.field]: edit.value };
     // A number's own spelling is not that of the new one.

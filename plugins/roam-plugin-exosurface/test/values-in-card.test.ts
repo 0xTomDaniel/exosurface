@@ -80,7 +80,7 @@ void it("a time, a number and a choice in a card are set as outside; what cannot
     for (const said of ["Nights", "Note", "window seat", "Only drawn"]) assert.equal(words.split(said).length, 2, `${said}, once, in: ${words}`);
     const controls = await surface.browser.evaluate<readonly string[]>(
       `[...document.querySelectorAll('[data-id="trip"] :is(input, textarea, select, button, [role="slider"]), [data-id="sample"] :is(input, textarea, select, button)')]
-        .filter((one) => one.offsetParent !== null && !one.closest(".marks") && !one.matches(".rm") && !one.matches('[data-id="trip"] > .hd, [data-id="sample"] > .hd')).map((one) => (one.closest(".pane") ? "option" : one.closest(".b").dataset.id) + " " + one.className.split(" ")[0])`,
+        .filter((one) => one.offsetParent !== null && !one.closest(".marks") && !one.matches(".rm") && !one.matches('[data-id="trip"] .hd, [data-id="sample"] > .hd')).map((one) => (one.closest(".pane") ? "option" : one.closest(".b").dataset.id) + " " + one.className.split(" ")[0])`,
     );
     assert.deepEqual(controls, ["paid ck", "leave when", "rice val", "option pick", "option pick", "nights ", "note "]);
     assert.deepEqual(surface.errors(), []);
