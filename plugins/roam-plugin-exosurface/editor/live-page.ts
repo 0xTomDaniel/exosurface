@@ -1133,6 +1133,8 @@ export function openLivePage({ box, pressed, diagram, wanted, changed, ask, me, 
     else steady(box, scroller, show, empty);
   };
   marks.drawnBy(drawMarks);
+  const widths = new ResizeObserver(() => { marks.sized(box.clientWidth); });
+  widths.observe(box);
   const catchUp = async () => {
     if (asking) return;
     clearTimeout(nextQuestion);
@@ -1300,6 +1302,7 @@ export function openLivePage({ box, pressed, diagram, wanted, changed, ask, me, 
       clearTimeout(nextBack);
       playing.close();
       sight.disconnect();
+      widths.disconnect();
       for (const key of [...typings.keys()]) part(key);
       drawing.close();
     },
