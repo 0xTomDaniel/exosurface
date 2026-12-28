@@ -102,6 +102,8 @@ export interface VersionLine extends Pick<Version, "id" | "revision" | "author" 
   /** The act of a person's that Exo recorded it for; null for a person's own. */
   readonly cause: OperationRow["cause"];
 }
+/** Puts a listed version together; null when it cannot be read. */
+export type Whole = () => unknown;
 
 /** The versions, for the store that keeps the surface. */
 export function versionsOf(self: Pick<RowsSelf, "table">) {
@@ -110,17 +112,17 @@ export function versionsOf(self: Pick<RowsSelf, "table">) {
   /** Those of these parts that are there, by their numbers. */
   const bodiesOf = async (tx: ServerTx, session: SessionId, numbers: readonly number[]) =>
     new Map((await Promise.all(numbers.map((number) => tx.get(parts, { session, number })))).flatMap((part) => (part === undefined ? [] : [[part.number, part.body] as const])));
-  /** The parts of a version that are there, its lists too. A list that cannot be read names none. */
-  const partsOf = async (tx: ServerTx, session: SessionId, { messages }: Listed): Promise<Map<number, string>> => {
-    const lists = await bodiesOf(tx, session, messages);
-    const named = messages.slice(1).flatMap((list) => {
+  /** The parts of these versions that are there, each once, their lists too. A list that cannot be read names none. */
+  const partsOf = async (tx: ServerTx, session: SessionId, ...of: readonly Pick<Listed, "messages">[]): Promise<Map<number, string>> => {
+    const lists = await bodiesOf(tx, session, [...new Set(of.flatMap(({ messages }) => messages))]);
+    const named = new Set([...new Set(of.flatMap(({ messages }) => messages.slice(1)))].flatMap((list) => {
       try {
         return listIn(list, lists.get(list) ?? "");
       } catch {
         return [];
       }
-    });
-    return new Map([...lists, ...(await bodiesOf(tx, session, named))]);
+    }));
+    return new Map([...lists, ...(await bodiesOf(tx, session, [...named]))]);
   };
   /** The parts of the newest version, by what is in them, and the highest number there is. */
   const newest = async (tx: ServerTx, session: SessionId) => {
@@ -156,13 +158,29 @@ export function versionsOf(self: Pick<RowsSelf, "table">) {
     },
     /**
      * The versions, the newest first, `most` at a time: those older than the version `after`, whose id the list before ended with, and
-     * whether there are more. `at` answers every operation of one revision.
+     * whether there are more. `at` answers every operation of one revision. `wholes`: each of them, and then the one before the last when there is one.
      */
-    list: async (tx: ServerTx, session: SessionId, after: string | undefined, most: number, at: (revision: number) => Promise<readonly OperationRow[]>): Promise<{ readonly ok: true; readonly versions: VersionLine[]; readonly more: boolean } | { readonly ok: false; readonly reason: string }> => {
+    list: async (tx: ServerTx, session: SessionId, after: string | undefined, most: number, at: (revision: number) => Promise<readonly OperationRow[]>): Promise<{ readonly ok: true; readonly versions: VersionLine[]; readonly wholes: readonly Whole[]; readonly more: boolean } | { readonly ok: false; readonly reason: string }> => {
       const last = after === undefined ? undefined : await tx.get(versions, { session, id: after });
       if (after !== undefined && last === undefined) return { ok: false, reason: `This surface has no version ${JSON.stringify(after)}.` };
       const all = query(Versions).where((one) => (last === undefined ? eq(one.session, session) : and(eq(one.session, session), lte(one.revision, last.revision)))).orderBy((one) => one.revision, "desc");
       const listed: VersionLine[] = [];
+      const rows: (Listed | null)[] = [];
+      const told = async (more: boolean) => {
+        // One of before there were parts is whole already.
+        const inParts = rows.flatMap((row) => (row?.messages.every(Number.isSafeInteger) ? [row] : []));
+        const bodies = await partsOf(tx, session, ...inParts);
+        const wholes = rows.map((row): Whole => () => {
+          if (row === null || !inParts.includes(row)) return row;
+          try {
+            return together(row, (number) => bodies.get(number) ?? "");
+          } catch (error) {
+            if (error instanceof Broken) return null;
+            throw error;
+          }
+        });
+        return { ok: true, versions: listed, wholes, more } as const;
+      };
       let isPast = last === undefined;
       // By by_revision.
       for await (const row of tx.rows(versions, all)) {
@@ -170,17 +188,19 @@ export function versionsOf(self: Pick<RowsSelf, "table">) {
           isPast = row.id === after;
           continue;
         }
-        if (listed.length === most) return { ok: true, versions: listed, more: true };
+        const kept = listOf(row);
+        rows.push(kept);
+        if (listed.length === most) return told(true);
         const { id, revision } = row;
-        const rows = await at(revision);
-        const [act] = rows.filter(({ version }) => version === id);
-        const of = act ?? listOf(row);
+        const acts = await at(revision);
+        const [act] = acts.filter(({ version }) => version === id);
+        const of = act ?? kept;
         if (of === null) return { ok: false, reason: `The version ${id} of this surface cannot be read: its row is damaged.` };
         const { author, time } = of;
         // The end of a round is no act for a cause: the round's last change is, and it made this revision.
-        listed.push({ id, revision, author, time, act: act?.id ?? null, cause: author.kind === "exo" ? (rows.find(({ round }) => round !== null)?.cause ?? null) : null });
+        listed.push({ id, revision, author, time, act: act?.id ?? null, cause: author.kind === "exo" ? (acts.find(({ round }) => round !== null)?.cause ?? null) : null });
       }
-      return { ok: true, versions: listed, more: false };
+      return told(false);
     },
     /** A version exactly as it was recorded, null when there is none of that id, or why it cannot be read. */
     read: async (tx: ServerTx, session: SessionId, id: string): Promise<{ readonly ok: true; readonly version: unknown } | { readonly ok: false; readonly reason: string }> => {

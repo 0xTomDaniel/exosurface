@@ -137,8 +137,16 @@ const at = int({ min: 0 });
 const finished = arr(str());
 /** `finished` and `at` as in `look`: what was finished just before an act goes along, in the act's one turn. */
 const before = { at: opt(at), finished: opt(finished) };
-/** One version in the list: who made it and when, and in which act, `act`, the id of the operation or finish. `cause`: the act of a person's that Exo made it for. */
-const VersionLine = obj({ id: str(), revision: int(), author: by, time: str(), act: nullable(str()), cause: nullable(str()) });
+/**
+ * One version in the list: who made it and when, and in which act, `act`, the id of the operation or finish. `cause`: the act of a person's that
+ * Exo made it for, and `for` what that was, with the words of the block it was about. `did`: what it changed since the version before it,
+ * `many` blocks, or one by its `words`; null when that cannot be told plainly, or is nothing a version holds, as a priority.
+ */
+const VersionLine = obj({
+  id: str(), revision: int(), author: by, time: str(), act: nullable(str()), cause: nullable(str()),
+  did: nullable(obj({ did: oneOf("added", "changed", "removed", "moved", "ticked", "unticked"), many: int({ min: 1 }), words: nullable(str()) })),
+  for: nullable(obj({ kind: oneOf("edit", "comment", "request", "choice", "press"), name: str(), words: nullable(str()) })),
+});
 /** What is done on a session's live document beside editing it in place: a person's acts for Exo, and Exo's reading and changes. */
 export const SurfaceActs = surfacesPlugin.remote("surface-acts", {
   version: 1,

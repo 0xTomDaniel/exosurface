@@ -152,6 +152,7 @@
         "build.ts",
         "compaction-point.ts",
         "limits.ts",
+        "page-back.ts",
         "shipped-models.ts",
         "view.tsx",
         "built/*.ts"

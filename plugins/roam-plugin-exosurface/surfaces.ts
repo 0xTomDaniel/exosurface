@@ -1,5 +1,6 @@
 // What can be done to a surface, on top of its store: take an operation, record a version, read it. The page turns call
 // `operate` with writes of their own, saved with the edit or not at all.
+import { setImmediate } from "node:timers/promises";
 import {
   allow,
   deny,
@@ -17,12 +18,15 @@ import { contextOf, type IndexRow, indexPart, savedIn, searchPart, type Section,
 import { type MidTyping, partMark, type SinceRead } from "../roam-page-code/built/live-write.js";
 import { SurfaceDocument, SurfaceWords } from "./document-contract.ts";
 import type { Author } from "./editor/exo-on-surface.ts";
+import { nameOf as wordsOf } from "./editor/version-blocks.ts";
+import type { Told } from "./editor/versions-said.ts";
 import { LETTERS } from "./exo-form.ts";
 import { ActEnded } from "./joint-act.ts";
 import { surfacesPlugin } from "./plugin.ts";
 import { type Access, isUnanswered, isYes, letIn, mayLive } from "./access.ts";
 import type { ServerCtx, ServerHost, ServerSelf } from "./server-host.ts";
 import { type Alongside, type AlongsideFinish, Answered, type CallersSave, Elsewhere, followed, type Forgetting, type Holding, LIVE, type Live, NEWEST, NoAccess, type NotTaken, type RowsSelf, type OwnStore, type PageOf, type Response, serveStore, type Since, type StillOpen, StoreObject, storeObject, type TakenBack, type ToldComment, Unreadable } from "./surface-store.ts";
+import { type Blocks, whatChanged } from "./version-changes.ts";
 import type { VersionLine } from "./versions-store.ts";
 import { logLoaded, nameOf, refusedAs, serveTexts, StepMissed, textFor, type TextPlace, type TextWrite, together, untilTaken } from "./surface-text.ts";
 
@@ -94,8 +98,8 @@ export interface Surfaces<Rows> {
    * order, or with `ref` or `from` that section as it was then. `after` as in `section`, for this version alone.
    */
   version(asked: { readonly session: SessionId; readonly version: string; readonly ref?: string | undefined; readonly from?: string | undefined; readonly after?: string | undefined }, may: MayNow, ctx: ServerCtx): Promise<ReturnType<typeof versionPart>>;
-  /** The versions of this surface, the newest first, a part at a time, read as `read` is. `after`: the `next` of the part before. */
-  versions(asked: { readonly session: SessionId; readonly after?: string | undefined }, may: MayNow, ctx: ServerCtx): Promise<{ ok: true; versions: VersionLine[]; next: string | null } | Unread>;
+  /** The versions of this surface, the newest first, a part at a time, read as `read` is, each with what it changed since the one before. `after`: the `next` of the part before. */
+  versions(asked: { readonly session: SessionId; readonly after?: string | undefined }, may: MayNow, ctx: ServerCtx): Promise<{ ok: true; versions: (VersionLine & Told)[]; next: string | null } | Unread>;
   /**
    * Brings `version` back for a person, or with `ref` that block of it alone, as their one operation `id`, with its version. The surface as it
    * was just before has a version of its own first. Worked out on the surface as it is, anew when someone changes that meanwhile.
@@ -361,7 +365,25 @@ export function serveSurfaces<Rows extends Forgetting>(host: ServerHost, rowsOf:
     },
     versions: async ({ session, after }, may, ctx) => {
       const listed = await reading(may, ctx, () => store.versions(session, { after, most: LISTED }, ctx));
-      return listed.ok ? { ok: true, versions: listed.versions, next: listed.more ? (listed.versions.at(-1)?.id ?? null) : null } : listed;
+      if (!listed.ok) return listed;
+      const { wholes, acts, more } = listed;
+      const blocksOf = (n: number): Blocks | null => { const row = wholes[n]?.() ?? null; return row === null ? null : (savedIn(row)?.blocks ?? null); };
+      const versions: (VersionLine & Told)[] = [];
+      let was = more ? blocksOf(listed.versions.length) : [];
+      for (const [n, line] of [...listed.versions.entries()].reverse()) {
+        const [before, is] = [was, blocksOf(n)];
+        const act = line.cause === null ? undefined : acts.get(line.cause);
+        const about = act?.ref ?? null;
+        versions.unshift({
+          ...line,
+          did: before === null || is === null ? null : whatChanged(before, is),
+          for: act === undefined ? null : { kind: act.kind, name: act.name, words: about === null ? null : (wordsOf(about, is ?? []) ?? wordsOf(about, before ?? [])) },
+        });
+        was = is;
+        // A large surface takes a while: others are served between two of its versions.
+        await setImmediate();
+      }
+      return { ok: true, versions, next: more ? (versions.at(-1)?.id ?? null) : null };
     },
     bringBack: ({ session, id, page, version, ref }, may, ctx) =>
       answering(session, ctx, async (author) => {
