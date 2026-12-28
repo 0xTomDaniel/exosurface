@@ -128,7 +128,7 @@ void it("on a narrow screen a tap anywhere on a blank surface puts the cursor in
   try {
     const there = `document.activeElement.matches(".sheet .txt[contenteditable=plaintext-only]") && document.activeElement.offsetHeight > 0`;
     await until("the cursor is there on opening", () => surface.browser.evaluate<boolean>(there));
-    for (const y of [150, 420, 700, 760]) { // Exo's circle is below that.
+    for (const y of [180, 420, 700, 760]) { // Between Exo's bar and its circle.
       await surface.browser.evaluate("document.activeElement.blur()");
       await surface.browser.call("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [{ x: 200, y }] });
       await surface.browser.call("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
@@ -180,6 +180,22 @@ void it("a blank surface has the cursor and nothing else, and shows no empty lin
     await surface.close();
   }
 });
+
+for (const size of [NARROW, WIDE])
+  void it(`an empty line says what can be done in it, in one row, ${String(size.width)} wide`, { skip }, async () => {
+    const surface = await openSurface([insert("one", plain, { "": "Pack bags" })], size);
+    try {
+      await surface.putCaret("one");
+      const high = await surface.browser.evaluate<number>("document.activeElement.offsetHeight");
+      await surface.press("Enter");
+      const hint = `getComputedStyle(document.activeElement, "::before").content`;
+      await until("the empty line has the cursor", () => surface.browser.evaluate<boolean>(`document.activeElement.textContent === "" && ${hint} !== "none"`));
+      assert.deepEqual(await surface.browser.evaluate(`[${hint}, document.activeElement.offsetHeight]`), ['"Write, / for blocks, @Exo to ask"', high]);
+      assert.deepEqual(surface.errors(), []);
+    } finally {
+      await surface.close();
+    }
+  });
 
 const offered = ({ browser }: Surface) => browser.evaluate<readonly string[]>(`[...document.querySelectorAll('[role="option"]')].map((one) => one.textContent)`);
 

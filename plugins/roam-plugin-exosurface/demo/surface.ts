@@ -226,7 +226,7 @@ async function exo(): Promise<void> {
       await shows("Ann", browser, line, circle);
       if (bob) await shows("Bob", bob, line, circle);
     };
-    await both("Exo can edit this surface.", "Exo is at rest");
+    await both("Exo can edit this surface. Purple edge: last changes.", "Exo is at rest");
     const answer = trip.model.hold();
     /** Changes the museum's time and places the cursor in the line below. */
     const change = async (time: string) => {

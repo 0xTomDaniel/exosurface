@@ -320,7 +320,6 @@ export function openLivePage({ box, pressed, diagram, wanted, changed, ask, me, 
       marks.framed(ref, frame);
       if (frame.p) followControls(frame.p, { ...writes(ref, "value"), set: (said) => { set(ref, said); }, done: () => { putCaret(ref, Infinity); } });
     },
-    hint: "Write, or press / for blocks",
     field: (ref, place) => {
       if (place === null) {
         part(keyOf(ref, "value"));

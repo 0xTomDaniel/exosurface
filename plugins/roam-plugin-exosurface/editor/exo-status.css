@@ -2,6 +2,8 @@
 @scope (.exo-editor){
 .exo-bar{flex:none;position:sticky;top:0;z-index:5;background:var(--bg);border-bottom:1px solid var(--line);padding:8px 20px;display:flex;gap:8px 12px;align-items:center;flex-wrap:wrap;font-size:13px;color:var(--dim);min-height:46px}
 .exo-bar .say{flex:1 1 220px}
+/* Where what it says at rest takes two rows, all of it does: no line moves when it says something else, as at the first letter a person types. */
+@media (max-width:1000px){.exo-bar .say{min-height:round(up,2lh,1px);align-content:center}}
 .exo-bar .dot{width:9px;height:9px;border-radius:50%;background:var(--line);flex:none}
 .exo-bar .dot.on,.exo-bar .dot.busy{background:var(--pi)}
 .exo-bar .dot.busy{animation:exo-dot 1s infinite alternate}
