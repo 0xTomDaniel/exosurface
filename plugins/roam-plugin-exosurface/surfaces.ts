@@ -21,7 +21,7 @@ import { ActEnded } from "./joint-act.ts";
 import { surfacesPlugin } from "./plugin.ts";
 import { type Access, isUnanswered, isYes, letIn, mayLive } from "./access.ts";
 import type { ServerCtx, ServerHost, ServerSelf } from "./server-host.ts";
-import { type Alongside, type AlongsideFinish, Answered, type CallersSave, Elsewhere, followed, type Forgetting, type Holding, LIVE, type Live, NEWEST, NoAccess, type RowsSelf, type OwnStore, type PageOf, serveStore, type Since, type StillOpen, storeObject, Unreadable } from "./surface-store.ts";
+import { type Alongside, type AlongsideFinish, Answered, type CallersSave, Elsewhere, followed, type Forgetting, type Holding, LIVE, type Live, NEWEST, NoAccess, type RowsSelf, type OwnStore, type PageOf, type Response, serveStore, type Since, type StillOpen, storeObject, Unreadable } from "./surface-store.ts";
 import { logLoaded, nameOf, refusedAs, serveTexts, StepMissed, textFor, type TextPlace, type TextWrite, together, untilTaken } from "./surface-text.ts";
 
 export type { PageOf, StillOpen } from "./surface-store.ts";
@@ -43,6 +43,8 @@ interface Asked extends Omit<Operation, "author" | "time"> {
   readonly session: SessionId;
   /** The page a person sends it from; none for Exo. */
   readonly page?: string;
+  /** It is a finished change by itself: the version of the surface with it is recorded in the same save. */
+  readonly finishes?: true;
 }
 /** Whether the caller has the right to it at this moment, to edit the session or for a `save` maybe only to read it, from an object that holds the answer: the save itself asks. */
 type MayNow = () => Access;
@@ -93,7 +95,9 @@ export interface Surfaces<Rows> {
   /** The blocks someone removed that are not back, newest first, read as `read` is: one entry for a block with all that went inside it, `held`. No joined line, closed column or what an undo took away. */
   removed(session: SessionId, may: MayNow, ctx: ServerCtx): Promise<{ ok: true; revision: number; blocks: RemovedBlock[] } | Unread>;
   /** What Exo's latest round, with every round that shares a cause with it, did that is still its doing, read as `read` is. No `rounds` when Exo did nothing yet. */
-  round(session: SessionId, may: MayNow, ctx: ServerCtx): Promise<{ ok: true; revision: number; rounds: number[]; blocks: RoundBlock[] } | Unread>;
+  round(session: SessionId, may: MayNow, ctx: ServerCtx): Promise<{ ok: true; revision: number; rounds: number[]; blocks: RoundBlock[]; responses?: Response[] } | Unread>;
+  /** What Exo did for each act about the line `ref` that is still its doing, the oldest act first, read as `read` is. */
+  responses(asked: { readonly session: SessionId; readonly ref: string }, may: MayNow, ctx: ServerCtx): Promise<{ ok: true; revision: number; responses: Response[] } | Unread>;
   /**
    * What stood in each of `blocks` at its revision `since` and what stands there now, in that order, read as `read` is.
    * Where someone was typing in a text at `since`, `before` has its words from before they began.
@@ -262,7 +266,7 @@ export function serveSurfaces<Rows extends Forgetting>(host: ServerHost, rowsOf:
   };
 
   const surfaces: Surfaces<Rows> = {
-    operate: async ({ session, page, ...asked }, mayEdit, ctx, alongside) => {
+    operate: async ({ session, page, finishes, ...asked }, mayEdit, ctx, alongside) => {
       const outcome = await answering(session, ctx, async (author) => {
         const from = pageOf(ctx.principal, session, page);
         const writes = planned(session, asked.edits);
@@ -274,7 +278,7 @@ export function serveSurfaces<Rows extends Forgetting>(host: ServerHost, rowsOf:
           // The words an act changes or judges by are read in the same save as it. A refusal without them may be wrong: then a
           // save only looks, and what it would set comes with the next try.
           const sets = ruled ?? (foreseen.ok ? guessed : null);
-          return together({ asked: [...asks, ...places], marks, writes: sets === null ? [] : [...writes, ...sets] }, ctx, (texts) => store.take(session, operation, texts, { sets, mayEdit, page: from, alongside: wrapped(alongside) }, ctx));
+          return together({ asked: [...asks, ...places], marks, writes: sets === null ? [] : [...writes, ...sets] }, ctx, (texts) => store.take(session, operation, texts, { sets, mayEdit, page: from, finishes, alongside: wrapped(alongside) }, ctx));
         });
       });
       return outcome.ok ? { ok: true, revision: outcome.revision, repeated: outcome.repeated } : outcome;
@@ -283,6 +287,7 @@ export function serveSurfaces<Rows extends Forgetting>(host: ServerHost, rowsOf:
     sinceRead: async ({ session, since }, may, ctx) => reading(may, ctx, () => store.sinceRead(session, since, ctx)),
     removed: async (session, may, ctx) => reading(may, ctx, () => store.removed(session, ctx)),
     round: async (session, may, ctx) => reading(may, ctx, () => store.round(session, ctx)),
+    responses: async ({ session, ref }, may, ctx) => reading(may, ctx, () => store.responses(session, ref, ctx)),
     changed: async ({ session, blocks }, may, ctx) => reading(may, ctx, () => store.changed(session, blocks, ctx)),
     context: async ({ session, ref }, may, ctx) => {
       const now = await surfaces.read(session, may, ctx);
@@ -364,6 +369,7 @@ export function serveSurfaces<Rows extends Forgetting>(host: ServerHost, rowsOf:
         },
         removed: (ctx) => surfaces.removed(session, () => "yes", ctx),
         round: (ctx) => surfaces.round(session, () => "yes", ctx),
+        responses: ({ ref }, ctx) => surfaces.responses({ session, ref }, () => "yes", ctx),
         changes: ({ since }, ctx) => reading(() => "yes", ctx, () => store.changes(session, since, ctx)),
       };
     },
