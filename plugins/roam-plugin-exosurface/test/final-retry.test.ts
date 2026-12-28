@@ -3,21 +3,21 @@
 // server with the plugin's own code and worker; what the person sees of it, from an open page.
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
-import { globSync } from "node:fs";
-import { dirname, join } from "node:path";
-import { DatabaseSync } from "node:sqlite";
+import { type EventEmitter, once } from "node:events";
 import { after, before, it } from "node:test";
-import { BACKGROUND_CONTEXT as context, type SessionId } from "@earendil-works/pi-roam/v1";
+import { setTimeout as sleep } from "node:timers/promises";
+import { BACKGROUND_CONTEXT as context, isChordError, type SessionId } from "@earendil-works/pi-roam/v1";
 import { SessionControl } from "@earendil-works/pi-roam/v1/sessions";
 import { type PagePerson, type TestServer, thingsStore } from "@earendil-works/pi-roam/v1/testing";
 import { SurfaceActs } from "../contract.ts";
 import { BLOCKS, drawTotal, exo, openEstimate, PRESS, startSession, turnsOf } from "../demo/estimate.ts";
 import { limited } from "../demo/limits.ts";
 import { onSurface, outside, told, watchWords } from "../demo/outside.ts";
-import { follow, inWord } from "../demo/report-follower.ts";
+import { type Follower, follow, inWord } from "../demo/report-follower.ts";
 import { type Script, type ScriptedModel, scriptedModel, wordsOf } from "../demo/scripted-model.ts";
 import type { ExoOnSurface } from "../editor/exo-on-surface.ts";
 import { StoreObject } from "../surface-store.ts";
+import { ARRIVES, type Arrival } from "./ending-server.ts";
 import { killWorker } from "./kill-worker.ts";
 import { storedAct } from "./stored.ts";
 import { clientOf, exoOf, personAt, startServer } from "./support.ts";
@@ -70,8 +70,7 @@ async function estimateWith(does: Script) {
       }, undefined, 20_000);
       return cause;
     },
-    /** Waits for the turn that answers `cause` to be over: nothing more comes in it. */
-    over: (cause: string) => report.hears("the end of the press", ({ causes }) => causes.some((one) => one.cause === cause && one.ended !== undefined)),
+    over: (cause: string) => over(report, cause),
     /** The total as saved. */
     total: async () => {
       const read = await (await clientOf(server, ann, session)).read();
@@ -81,25 +80,15 @@ async function estimateWith(does: Script) {
   };
 }
 
+/** Waits for the turn that answers `cause` to be over: nothing more comes in it. */
+const over = (report: Follower, cause: string) =>
+  report.hears("the end of the press", ({ causes }) => causes.some((one) => one.cause === cause && one.ended !== undefined));
 /** Waits for Exo to have got its correction. */
 const corrects = (got: Promise<unknown>) => limited("Exo to get its correction", () => got, undefined, 30_000);
 
 /** The answers kept for the visible fallback. */
 const undelivered = (on: TestServer, session: SessionId) =>
   on.host.root(async (ctx) => (await (await ctx.get(StoreObject, {})).undelivered.ofSession.page({ session }, 10, ctx)).items, context);
-
-/** How long the session's worker took to settle its last ending, in ms, as Pi Roam's own record of the task has it. */
-function endingTook(dataDir: string, session: string): number {
-  const [file = ""] = globSync(`**/workers/${session}/store.sqlite`, { cwd: dirname(dataDir) });
-  const database = new DatabaseSync(join(dirname(dataDir), file), { readOnly: true });
-  try {
-    const last = `SELECT record FROM "pi.harness.durable:tasks" WHERE kind = 'exosurface.surfaces.ending' ORDER BY id DESC LIMIT 1`;
-    const { startedAt, endedAt } = JSON.parse(String(database.prepare(last).get()?.["record"])) as { startedAt: number; endedAt: number };
-    return endedAt - startedAt;
-  } finally {
-    database.close();
-  }
-}
 
 /** An Exo that answers a press outside the surface, and on it once corrected; or as `now` says. */
 function exoThat() {
@@ -302,30 +291,48 @@ void it("keeps a subagent from changing the surface, which it can read, and lets
 });
 
 void it("keeps the words and gives the correction once the server is back, when it goes away as a turn ends", async () => {
-  const pressed = Promise.withResolvers<undefined>();
-  const leaving = Promise.withResolvers<undefined>();
-  const corrected = Promise.withResolvers<undefined>();
-  const answer = "Six of them come to 42 in all.";
-  const estimate = await estimateWith(async (request) => {
-    const last = request.messages.at(-1);
-    if (last && PRESS.test(wordsOf(last))) {
-      pressed.resolve(undefined);
-      await leaving.promise;
-    }
-    return outside(answer, () => {
-      corrected.resolve(undefined);
-      return { say: "" };
-    })(request);
-  });
-  await estimate.press();
-  await pressed.promise;
-  const back = server.restart(context);
-  leaving.resolve(undefined); // The worker gets Exo's words once its server has begun to close.
-  server = await back;
-  await corrects(corrected.promise);
-  assert.ok(endingTook(server.dataDir, estimate.session) >= 1_000, "the server was away: the words waited to be sent again");
-  assert.equal(estimate.corrections().length, 1, "one correction");
-  assert.deepEqual((await estimate.kept()).map(({ text }) => text), [answer]);
+  const arrivals: Arrival[] = [];
+  const held = Promise.withResolvers<undefined>();
+  const arrives = (arrival: Arrival) => {
+    arrivals.push(arrival);
+    void held.promise.then(arrival.goOn);
+  };
+  const said: EventEmitter = process;
+  said.on(ARRIVES, arrives);
+  let its = Promise.resolve(server);
+  try {
+    await server.close(context);
+    its = startServer({ facets: { "server.ts": "./test/ending-server.ts" } });
+    server = await its;
+    ann = await personAt(server, "Ann");
+    const answer = "Six of them come to 42 in all.";
+    const estimate = await estimateWith(outside(answer, () => ({ say: "" })));
+    const arrived = once(said, ARRIVES);
+    const cause = await estimate.press();
+    await limited("the server to get Exo's words", () => arrived, undefined, 30_000);
+    // It goes with the words in its hands and no answer given: had it answered, its close could break the correction's own request.
+    const { host } = server;
+    its = server.restart(context);
+    // In one step Pi Roam's close refuses its own process and closes its workers' links, over which no answer goes any more; then it waits for the call.
+    const isCutOff = () => host.root(() => Promise.resolve(false), context).catch((error: unknown) => {
+      if (isChordError(error, "released")) return true;
+      throw error;
+    });
+    await limited("the server to go", async () => { while (!(await isCutOff())) await sleep(20); }, undefined, 30_000);
+    held.resolve(undefined);
+    server = await its;
+    await over(await follow(server, ann, estimate.session), cause);
+    const [first, again, ...more] = arrivals;
+    assert.deepEqual(first?.ending, { session: estimate.session, round: first?.ending.round, causes: [cause], text: answer });
+    assert.deepEqual(again?.ending, first.ending, "the server that is back gets the same words");
+    assert.notEqual(again.server, first.server);
+    assert.deepEqual(more, [], "each server once");
+    assert.equal(estimate.corrections().length, 1, "one correction");
+    assert.deepEqual((await estimate.kept()).map(({ text }) => text), [answer]);
+  } finally {
+    held.resolve(undefined);
+    try { await (await its).close(context); } finally { said.off(ARRIVES, arrives); }
+  }
 });
 
 void it("corrects an answer outside the surface once, and the open page shows only the answer on it", { skip }, async () => {
