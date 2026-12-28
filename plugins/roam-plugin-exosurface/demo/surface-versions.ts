@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 import { BACKGROUND_CONTEXT as context } from "@earendil-works/pi-roam/v1";
 import { owner, type TestServer, type Viewport } from "@earendil-works/pi-roam/v1/testing";
-import { insert, plain } from "../test/every-kind.ts";
+import { insert } from "../test/every-kind.ts";
 import { startServer } from "../test/start-server.ts";
 import { madeAt } from "../test/stored.ts";
 import { setModel } from "../test/support/roam-window.ts";
@@ -14,10 +14,9 @@ import { done, named, versionsPage } from "../test/versions-page.ts";
 import { TOOLS } from "./estimate.ts";
 import { scriptedModel } from "./scripted-model.ts";
 import { NARROW, openSurface, WIDE } from "./surface-page.ts";
+import { change, checks, line, pictured } from "./versions-checks.ts";
 
-const line = (ref: string, words: string, next: string | null = null) => insert(ref, plain, { "": words }, null, next);
 const check = (ref: string, words: string) => insert(ref, { type: "input", text: true, value: { holds: "check", value: false } }, { "": words });
-const change = (ref: string, old: string, words: string) => ({ do: "text", ref, old, new: words }) as const;
 
 /** The page's clock stands at `moment` when the page opens, and goes on from there: `new Date()` and `Date.now()` alike. */
 const clockAt = (moment: string) => `{
@@ -49,7 +48,10 @@ export async function versions(pictures: string): Promise<void> {
   try {
     const exo = await scriptedExo(server);
     try {
-      for (const viewport of [WIDE, NARROW]) await one(server, exo, viewport, pictures);
+      for (const viewport of [WIDE, NARROW]) {
+        await one(server, exo, viewport, pictures);
+        await checks(server, exo, viewport, pictures);
+      }
       for (const moment of MOMENTS) await listAt(server, exo, moment);
     } finally {
       await exo.close();
@@ -152,11 +154,7 @@ async function one(server: TestServer, exo: Exo, viewport: Viewport, pictures: s
   try {
     const { page, bob } = await trip(surface, exo);
     const hands = versionsOn(surface.browser);
-    const picture = async (what: string) => {
-      // Two frames, so that what glides is under way; then until it stands.
-      await surface.browser.evaluate(`new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(async () => { await Promise.allSettled(document.getAnimations().filter((one) => one.effect.getComputedTiming().endTime !== Infinity).map((one) => one.finished)); done(true); })))`);
-      await surface.browser.screenshot(join(pictures, `versions-${what}-${width}.png`));
-    };
+    const picture = (what: string) => pictured(surface.browser, join(pictures, `versions-${what}-${width}.png`));
     const fits = async () => { assert.ok((await surface.browser.evaluate<number>("document.documentElement.scrollWidth - innerWidth")) <= 0, "nothing wider than the page"); };
     const before = JSON.stringify([await page.list(), (await page.read()).revision]);
 
