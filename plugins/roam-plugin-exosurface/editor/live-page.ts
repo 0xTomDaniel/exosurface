@@ -272,8 +272,10 @@ export function openLivePage({ box, pressed, diagram, wanted, changed, ask, me, 
     const place = line ? lineAt(line) : field ? fieldAt(field) : undefined;
     if (!text || !place || typings.has(key)) return;
     // What stands there may be older than the text.
-    if (line) drawing.reworded(ref, slot);
-    else drawField(ref);
+    if (line) {
+      drawing.reworded(ref, slot);
+      if (slot === "") comments.reworded();
+    } else drawField(ref);
     const own: SharedText = {
       now: () => text.now(),
       edit: (from, to, typed) => { byPerson([ref], () => { undoing.typed({ ref, slot }, from, to, typed, () => { text.edit(from, to, typed); }); }, { typing: true }); },
@@ -298,6 +300,8 @@ export function openLivePage({ box, pressed, diagram, wanted, changed, ask, me, 
       drawField(ref);
     });
     marks.reworded(ref);
+    // Not for each letter of her own: that would draw the comments anew each time.
+    if (slot === "" && lineFor(ref, "") !== document.activeElement) comments.reworded();
   };
   /** Shows the words that are there now, all of them. */
   const showAll = (ref: Ref) => {
