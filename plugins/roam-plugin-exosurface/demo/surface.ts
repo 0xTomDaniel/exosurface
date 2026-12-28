@@ -21,6 +21,8 @@
 //          and a removed line also from Removed. Pictures at both widths, in light and dark.
 //   asked  a person asks Exo in comments and by a line; it works in real turns with its own tools, and what it did is marked, goes
 //          back by one press, and leaves what is kept as it is: demo/surface-asked.ts.
+//   responses  Exo answers two comments in one round: two responses, each shown from its comment and taken back by itself, also
+//          after the marks are gone and after a restart (surface-responses.ts). Pictures at both widths.
 //   keep   demo/surface-keeping.ts: Ann keeps blocks, Exo and Bob change what they may, all but the kept is cleared and put back,
 //          and four blocks are kept as one, filled by Exo and copied blank.
 //   menu   demo/surface-menu.ts: two people comment, turn lines into other kinds and duplicate blocks by the handle's menu.
@@ -50,6 +52,7 @@ import { ask } from "./surface-ask.ts";
 import { asked } from "./surface-asked.ts";
 import { circle } from "./surface-circle.ts";
 import { NARROW, openSurface, WIDE } from "./surface-page.ts";
+import { responses } from "./surface-responses.ts";
 import { rounds } from "./surface-rounds.ts";
 import { rows } from "./surface-rows.ts";
 import { typing } from "./surface-typing.ts";
@@ -262,7 +265,7 @@ async function exo(): Promise<void> {
   }
 }
 
-const STEPS: Readonly<Record<string, () => Promise<void>>> = { open, comments, exo, values, typing, writing: () => writing(pictures), dragging: () => dragging(pictures), rows: () => rows(pictures), title: () => title(pictures), blank: () => blank(pictures), asked: () => asked(pictures), answers: () => answers(pictures), ask: () => ask(pictures), circle: () => circle(pictures), keep: () => keeping(pictures), menu: () => menu(pictures), rounds: async () => rounds(pictures) };
+const STEPS: Readonly<Record<string, () => Promise<void>>> = { open, comments, exo, values, typing, writing: () => writing(pictures), dragging: () => dragging(pictures), rows: () => rows(pictures), title: () => title(pictures), blank: () => blank(pictures), asked: () => asked(pictures), responses: () => responses(pictures), answers: () => answers(pictures), ask: () => ask(pictures), circle: () => circle(pictures), keep: () => keeping(pictures), menu: () => menu(pictures), rounds: async () => rounds(pictures) };
 const step = STEPS[process.argv[2] ?? ""];
 if (step === undefined) {
   console.error(`surface: one of ${Object.keys(STEPS).join(", ")}`);
