@@ -64,14 +64,14 @@ export const Value = obj({
   edits: arr(obj({ ref: str(), field: str(), value: opt(anyJson), words: opt(arr(obj({ ref: opt(str()), slot: str(), text: str() }))) }), { min: 1 }),
   ...change,
 });
-/** One answer of `read`, handed back: `Reading` as it came, with the section's blocks as they are to be. Its `path`, `keep` and `index` say nothing here, nor does a block's `priority`. */
+/** One answer of `read`, handed back: `Reading` as it came, with the section's blocks as they are to be. Its `path`, `keep` and `index` say nothing here, and a block's `priority` is to be the one it was read with. */
 const PartBack = obj({
   revision,
   version: opt(str()),
   asRead: opt(str()),
   section: obj({
     ref: nullable(str()), path: opt(path), keep: opt(arr(anyJson)),
-    blocks: arr(obj({ ref: str(), type: str(), value: opt(map(anyJson)), valueText: opt(str()), words: map(str()), parent: opt(nullable(str())), priority: opt(anyJson), cut: opt(anyJson) })),
+    blocks: arr(obj({ ref: str(), type: str(), value: opt(map(anyJson)), valueText: opt(str()), words: map(str()), parent: opt(nullable(str())), priority: opt(nullable(Priority)), cut: opt(anyJson) })),
   }),
   index: opt(arr(anyJson)),
   next: opt(nullable(str())),
@@ -114,10 +114,10 @@ export function writtenBack(parts: Static<typeof Write>["parts"]): { readonly ok
     marked.push({ revision, section: ref, mark: asRead });
     const section = sections.get(ref) ?? { blocks: [], next };
     section.next = next;
-    for (const { value, valueText, cut, ref: its, type, words, parent } of blocks) {
+    for (const { value, valueText, cut, ...block } of blocks) {
       if (cut !== undefined || valueText !== undefined || value === undefined)
-        return { ok: false, reason: `The block ${its} was read only in part, so it cannot be written back. Use change, value, move or remove for what is different here. Nothing was changed.` };
-      section.blocks.push({ ref: its, type, words, parent, value });
+        return { ok: false, reason: `The block ${block.ref} was read only in part, so it cannot be written back. Use change, value, move or remove for what is different here. Nothing was changed.` };
+      section.blocks.push({ ...block, value });
     }
     sections.set(ref, section);
   }
@@ -170,7 +170,7 @@ export const SAYS = {
   value: `Sets one \`field\` of a block's value an edit, all or none; without \`value\` it takes the field away. An input's time, number or tick is the field "value", a choice's "picked"; an item's cell is "cell:<field>". Words are changed with change, also those typed in an input. \`words\`: the first ones of texts this adds. A block whose words are kept may still get a new time, number, tick, pick or state. ${REFUSED} ${REVISION} ${ANSWERS} ${WHY}`,
   write:
     "Writes whole sections back, for many changes at once; for one line change is better. `parts`: what `read` answered, each answer whole and as it came, but with `section.blocks` as you want them, in reading order. Only what is different changes, all or none: " +
-    "a block at another place is moved, one with a new ref is new, one that is missing is removed. Give both sections when a block goes from one to the other. What you give back as you read it is left alone, also when someone typed in it since. Keep and `priority` are not changed here, but with mark. " +
+    "a block at another place is moved, one with a new ref is new, one that is missing is removed. Give both sections when a block goes from one to the other. What you give back as you read it is left alone, also when someone typed in it since. Keep and `priority` are changed with mark, not here: a block with another `priority` than you read is refused. " +
     `What is kept, gone or changed by someone since is refused, and then nothing is changed. After that, and after any change of your own, read each section again whole, with its \`ref\` and not with \`from\`, before you write it. ${ANSWERS} ${WHY}`,
   mark:
     "Keeps blocks and sets how much they matter, all or none; nothing moves. `keep`: \"words\" keeps a block's words and place, \"value\" its value too, null stops keeping it. Keep only what the person clearly relies on. " +

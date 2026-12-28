@@ -10,9 +10,10 @@ import { dataIn, TOOLS } from "../demo/estimate.ts";
 import { threadsFrom } from "../editor/live-threads.ts";
 import { threadsOn, unreadIn } from "../editor/threads.ts";
 import { SurfaceThreads } from "../surface-threads-contract.ts";
-import { exoTurns, READ, type Step, writes } from "./exo-turns.ts";
+import { exoTurns, type Part, READ, reads, type Step, withBlocks, writes } from "./exo-turns.ts";
+import { insert } from "./every-kind.ts";
 import { exoOf } from "./support.ts";
-import { line } from "./write-back-surfaces.ts";
+import { heading, line } from "./write-back-surfaces.ts";
 
 let turns: Awaited<ReturnType<typeof exoTurns>>;
 before(async () => {
@@ -22,6 +23,7 @@ before(async () => {
 });
 after(() => turns.close());
 
+type Block = Part["section"]["blocks"][number];
 type Surface = Awaited<ReturnType<typeof turns.surface>>;
 /** Exo calls one tool; the script gives back what it answered, or why it was refused. */
 const calls = (tool: string, asked: object) => `return await tools.${TOOLS}__${tool}(${JSON.stringify(asked)}).catch((error) => ({ refused: String(error.message) }));`;
@@ -89,8 +91,12 @@ void it("a comment of Exo's on a block that is gone is refused with what to do, 
   assert.deepEqual([await comments("tram", 0), await endOf(surface, "on what is gone")], [[], { state: "nothingToAdd", undelivered: [] }]);
 
   const { commentByExo } = await (await turns.server.client(exoOf(session), context)).get(SurfaceActs, { session }, context);
-  const call = { id: "one call", round: 1, asked: { ref: "museum", text: "Closed on Mondays." } };
-  assert.deepEqual(await commentByExo(call, context), await commentByExo(call, context));
+  const call = { id: "one call", round: 1, cause: "sent again", causes: ["sent again"], asked: { ref: "museum", text: "Closed on Mondays." } };
+  await ask("sent again", async () => {
+    assert.deepEqual(await commentByExo(call, context), await commentByExo(call, context));
+    return "return {};";
+  });
+  await assert.rejects(commentByExo({ ...call, id: "too late" }, context), /this turn is over/);
   assert.deepEqual((await comments("museum", 1)).map(({ says }) => says), [["exo: Closed on Mondays."]]);
 });
 
@@ -157,4 +163,41 @@ void it("Exo sets and takes away a priority and nothing moves; read tells it, of
   // A version has no `asRead`, which each part of a read of now has.
   const [old] = await ask("as it was", `return { parts: [{ asRead: "", ...await tools.${TOOLS}__read(${JSON.stringify({ version: drawn.version })}) }] };`);
   assert.deepEqual(old?.parts?.flatMap(({ section }) => section.blocks.map((block) => [block.ref, "priority" in block])), [["museum", false], ["tram", false], ["lunch", false]]);
+});
+
+void it("a priority Exo writes other than it read is refused with all else and sent to mark; as it was read it passes, and one a person set since stays", async () => {
+  const surface = await turns.surface("Gus", line("museum", "Museum"), line("tram", "Tram"));
+  const { page, ask } = surface;
+  const sets = async (ref: string, priority: "high" | "low") => { assert.ok((await page.act({ do: "priority", ref, priority })).ok); };
+  await sets("museum", "high");
+  const [read] = await ask("read", READ);
+  const parts = read?.parts;
+  assert.ok(parts);
+  /** The parts with a new word in the tram's line, and the museum as `museum` makes it. */
+  const written = (museum: (block: Block) => Block) => withBlocks(parts, (blocks) => blocks.map((block) => (block.ref === "museum" ? museum(block) : { ...block, words: { "": "Tram 28" } })));
+  const before = await page.read();
+  const others = { "another": (block: Block) => ({ ...block, priority: "low" }), "none": (block: Block) => ({ ...block, priority: undefined }) };
+  for (const [cause, museum] of Object.entries(others)) {
+    const [told] = await ask(cause, writes(written(museum)));
+    assert.match(told?.refused ?? "", /The block museum .*priority.* mark.*Nothing was changed/s);
+    assert.deepEqual(await page.read(), before);
+  }
+
+  await sets("museum", "low");
+  const [told] = await ask("as it was read", writes(written((block) => block)));
+  assert.equal(told?.refused, undefined);
+  assert.deepEqual((await page.read()).blocks.map(({ words, priority }) => [words[""], priority]), [["Museum", "low"], ["Tram 28", null]]);
+});
+
+void it("two sections read before and after a person set a priority go back as they were read, with a word changed", async () => {
+  const { page, ask } = await turns.surface("Hana", insert("one", heading, { "": "Day one" }), line("museum", "Museum"), insert("two", heading, { "": "Day two" }), line("tram", "Tram"));
+  const answers = await ask("read", reads("one"), async () => {
+    assert.ok((await page.act({ do: "priority", ref: "tram", priority: "high" })).ok);
+    return reads("two");
+  });
+  const parts = answers.flatMap((answer) => answer.parts ?? []);
+  assert.equal(new Set(parts.map(({ revision }) => revision)).size, 2);
+  const [told] = await ask("write", writes(withBlocks(parts, (blocks) => blocks.map((block) => (block.ref === "museum" ? { ...block, words: { "": "Museum at ten" } } : block)))));
+  assert.equal(told?.refused, undefined);
+  assert.deepEqual((await page.read()).blocks.map(({ words, priority }) => [words[""], priority]), [["Day one", null], ["Museum at ten", null], ["Day two", null], ["Tram", "high"]]);
 });

@@ -1,4 +1,5 @@
 // A person's hands on the handles beside a surface's blocks, in a real browser, for the tests and the demo.
+import assert from "node:assert/strict";
 import type { Browser } from "@earendil-works/pi-roam/v1/testing";
 
 interface Point {
@@ -24,6 +25,11 @@ export function handleOn(browser: Browser) {
     await mouse("mousePressed", at);
     await mouse("mouseReleased", at);
   };
+  const tap = async (one: string) => {
+    await browser.call("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [await middle(one)] });
+    await browser.call("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] });
+  };
+  const itemOf = (name: string) => `[...${MENU}.querySelectorAll("[role=menuitem]")].find((item) => item.textContent === ${JSON.stringify(name)})`;
   const items = () => browser.evaluate<readonly string[]>(`[...(${MENU}?.querySelectorAll("[role=menuitem]") ?? [])].map((item) => item.textContent)`);
   let at: Point = { x: 0, y: 0 };
   /** Drags the handle of a block to a place, and holds it there. */
@@ -72,7 +78,22 @@ export function handleOn(browser: Browser) {
       for (const type of ["keyDown", "keyUp"]) await browser.call("Input.dispatchKeyEvent", { type, key, code: key, windowsVirtualKeyCode: 13, ...(type === "keyDown" && { text: "\r" }) });
       await browser.wait(MENU);
     },
-    choose: async (name: string) => { await click(`[...${MENU}.querySelectorAll("[role=menuitem]")].find((item) => item.textContent === ${JSON.stringify(name)})`); },
+    choose: async (name: string) => { await click(itemOf(name)); },
+    /** Opens the menu with a finger, and takes these one after the other. */
+    tap: async (ref: string, ...names: readonly string[]) => {
+      await there(ref, true);
+      await tap(handle(ref));
+      await browser.wait(MENU);
+      for (const name of names) await tap(itemOf(name));
+    },
+    /** Goes down the open menu with the arrow to these one after the other, each taken with Enter. */
+    byKeys: async (press: (key: "ArrowDown" | "Enter") => Promise<void>, ...names: readonly string[]) => {
+      for (const name of names) {
+        for (let left = (await items()).indexOf(name); left > 0; left--) await press("ArrowDown");
+        assert.equal(await browser.evaluate("document.activeElement.textContent"), name);
+        await press("Enter");
+      }
+    },
     /** Waits until the page shows these lines, in this order. */
     shows: async (words: readonly string[]) => { await browser.wait(`JSON.stringify(${SEEN}) === ${JSON.stringify(JSON.stringify(words))}`); },
   };
