@@ -578,6 +578,8 @@ function watch(runtime: Pick<ServerRuntime, "host" | "runner">, session: Session
     const things = await root.get(Things, {});
     const hold = () => root.get(SessionControl, { session });
     let control: Awaited<ReturnType<typeof hold>> | undefined;
+    const talk = () => root.get(ExoConversation, { session });
+    let conversation: Awaited<ReturnType<typeof talk>> | undefined;
     let died = 0;
     let diedAt: CauseId | undefined;
     let atRest: EpochMs | undefined;
@@ -596,6 +598,18 @@ function watch(runtime: Pick<ServerRuntime, "host" | "runner">, session: Session
       } else if ((await control.answer({}, root)).state !== "idle") {
         await sleep(ASK_EVERY, root);
         return;
+      } else if ((await acts.first()) !== undefined) {
+        // An end still to come, or one nobody heard: the turn broke as the server closed, or its worker died with it untold.
+        conversation ??= await talk();
+        const told = await conversation.tellBroken({}, root).catch((error: unknown) => {
+          if (!isChordError(error) || !FOR_GOOD.has(error.code)) throw error;
+          reportError("exosurface: the end of a turn was not told", error, root);
+          return { kept: true };
+        });
+        if (!told.kept) {
+          await sleep(ASK_EVERY, root);
+          return;
+        }
       }
       atRest = looked;
     };

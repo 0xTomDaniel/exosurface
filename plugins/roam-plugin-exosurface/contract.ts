@@ -42,6 +42,8 @@ export const ExoConversation = surfacesPlugin.remote("exo-conversation", {
      * All else stays, and the session's transcript keeps the words. Again under the same cause, or for an act Exo never got, it changes nothing.
      */
     askedAgain: method(obj({ cause: str<CauseId>(), acts: arr(Repeated) }), obj({})),
+    /** Tells the server once more how the last turn ended, if it was stopped or broke. Not `kept`: to be asked again. */
+    tellBroken: method(obj({}), obj({ kept: bool() })),
   },
 });
 
