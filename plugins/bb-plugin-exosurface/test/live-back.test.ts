@@ -553,7 +553,7 @@ void test('rule: a whole version comes back around the columns that a kept row h
   ]);
 });
 void test('rule: from any surface with kept rows, groups, joins and columns that came and went, a version or one block of it comes back without a lost block, a lost kept word or a comment with no place, and undo and redo are exact', () => {
-  let whole = 0, alone = 0;
+  let whole = 0, alone = 0, apart = 0;
   for (let seed = 1; seed <= 150; seed++) {
     const random = randomOf(seed), desk = new Desk(), one = <T>(of: readonly T[]) => of[random(of.length)];
     desk.act(...anySurface(random, 10) as Edit[], ...table('t'), say('a', 'One'), say('b', 'Two'), put('box', group('card'), {'': 'Box'}), say('in', 'Inside', 'box'));
@@ -585,8 +585,15 @@ void test('rule: from any surface with kept rows, groups, joins and columns that
     for (const only of [ref, 't', undefined]) {
       const why = `seed ${String(seed)}, ${only ?? 'whole'}`, before = desk.shown(), told = desk.edits(version, only), had = new Set(version.map(block => block.ref));
       if (only === undefined) assert.ok(told.ok, why);
-      if (!told.ok || (only !== undefined && told.edits.length === 0)) continue;
-      if (only !== undefined && !desk.take(ann, told.edits).ok) continue;
+      if (!told.ok) {
+        // The one reason there is: a row or a step alone, without what it is a part of.
+        const parent: Ref | null = version.find(block => block.ref === only)?.parent ?? null;
+        assert.ok(parent !== null && !desk.order.includes(parent) && told.reason.includes('is a part of'), `${why}: ${told.reason}`);
+        apart++;
+        continue;
+      }
+      if (only !== undefined && told.edits.length === 0) continue;
+      if (only !== undefined) assert.ok(desk.take(ann, told.edits).ok, why);
       // Columns whose blocks all stand elsewhere close again at once: nothing came back.
       if (only !== undefined && desk.acts.at(-1)?.changed.length === 0) continue;
       if (only !== undefined) desk.undo(desk.acts.at(-1)?.id ?? '');
@@ -614,4 +621,5 @@ void test('rule: from any surface with kept rows, groups, joins and columns that
     }
   }
   assert.ok(whole > 100 && alone > 60, `${String(whole)} whole, ${String(alone)} alone`);
+  assert.ok(apart <= 5, `${String(apart)} refused`);
 });

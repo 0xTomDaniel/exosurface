@@ -37,8 +37,6 @@ const allTold = async (page: VersionsPage, session: SessionId) => {
   const exo = await (await follow(server, ann, session)).hears("how Exo stands", () => true);
   return { revision, blocks, removed: await page.removed(), versions: (await page.list()).versions, exo };
 };
-/** What two of the tests brought back, for the one after a restart: the surface and Removed before it, and the surface after. */
-const broughtBack: { readonly session: SessionId; readonly before: readonly unknown[]; readonly after: readonly Stood[] }[] = [];
 const removed = async (page: VersionsPage) => (await page.removed()).map(({ ref, words }): readonly [string, Readonly<Record<string, string>>] => [ref, words]).sort(([one], [two]) => (one < two ? -1 : 1));
 
 void it("shared-page#acceptance-retained: a person reads an old version in parts while someone else types: it is that version letter by letter, and reading leaves nothing behind", async () => {
@@ -62,13 +60,13 @@ void it("shared-page#acceptance-retained: a person reads an old version in parts
 });
 
 void it("shared-page#acceptance-versions: a version brought back whole reads as it was; what was typed just before has a version of its own, and every version between is still there", async () => {
-  const { session, page } = await surfaceOf(line("a", "Pack bags"), line("b", "Book taxi"), ...table("t"));
+  const { page } = await surfaceOf(line("a", "Pack bags"), line("b", "Book taxi"), ...table("t"));
   const [first, was] = [named(await page.finish("one")), await page.stands()];
   await changed(page, { do: "text", ref: "a", old: "bags", new: "boxes" }, line("new", "Added", null, "b"));
   await changed(page, { do: "remove", ref: "b" });
   const [second, between] = [named(await page.finish("two")), await page.stands()];
   await type(page, "new", "Just typed. ");
-  const [last, gone] = [await page.stands(), await removed(page)];
+  const last = await page.stands();
 
   const told = done(await page.bringBack("back", first));
   assert.deepEqual(await page.stands(), was);
@@ -83,7 +81,6 @@ void it("shared-page#acceptance-versions: a version brought back whole reads as 
   assert.equal((await page.list()).versions.length, 4);
   assert.deepEqual(done(await page.bringBack("nothing", first)).refs, [], "all is so already");
   assert.equal((await page.list()).versions.length, 4);
-  broughtBack.push({ session, before: [last, gone], after: was });
 });
 
 void it("rule: nothing is brought back while the version of what stood just before cannot be saved; once it can, the same act does it", async () => {
@@ -135,7 +132,7 @@ void it("rule: a table brought back alone keeps the words in a column added sinc
 
 void it("rule: 60 lines added since are in the version just before, and undo has them all back with 5 in Removed as they were", async () => {
   const count = (length: number) => Array.from({ length }, (_, n) => String(n + 1));
-  const { session, page } = await surfaceOf(line("top", "Top"), ...count(5).map((n) => line(`gone-${n}`, `Gone ${n}`)));
+  const { page } = await surfaceOf(line("top", "Top"), ...count(5).map((n) => line(`gone-${n}`, `Gone ${n}`)));
   const old = named(await page.finish("one"));
   await changed(page, { do: "text", ref: "gone-3", old: "Gone 3", new: "Written later" });
   for (const n of count(5)) await changed(page, { do: "remove", ref: `gone-${n}` });
@@ -151,12 +148,23 @@ void it("rule: 60 lines added since are in the version just before, and undo has
   await undo(page, "first", "undo");
   assert.deepEqual((await page.removed()).map(({ ref }) => ref), listed);
   assert.deepEqual([await page.stands(), await removed(page)], [stood, five]);
-  done(await page.bringBack("back", old));
-  broughtBack.push({ session, before: [stood, five], after: await page.stands() });
 });
 
 void it("rule: after a restart one undo takes each of them back whole, with Removed as it was, and redo does it again", async () => {
-  assert.equal(broughtBack.length, 2);
+  const [few, many] = [await surfaceOf(line("a", "Pack bags"), line("b", "Book taxi"), ...table("t")), await surfaceOf(line("top", "Top"), line("gone-1", "Gone 1"), line("gone-3", "Gone 3"))];
+  const [fewOld, manyOld] = [named(await few.page.finish("one")), named(await many.page.finish("one"))];
+  await changed(few.page, { do: "text", ref: "a", old: "bags", new: "boxes" }, line("new", "Added", null, "b"));
+  await changed(few.page, { do: "remove", ref: "b" });
+  await type(few.page, "new", "Just typed. ");
+  await changed(many.page, { do: "text", ref: "gone-3", old: "Gone 3", new: "Written later" });
+  for (const ref of ["gone-1", "gone-3"]) await changed(many.page, { do: "remove", ref });
+  await changed(many.page, ...Array.from({ length: 60 }, (_, n) => line(`line-${String(n)}`, `Line ${String(n)}`)));
+  const broughtBack: { readonly session: SessionId; readonly before: readonly unknown[]; readonly after: readonly Stood[] }[] = [];
+  for (const [{ session, page }, old] of [[few, fewOld], [many, manyOld]] as const) {
+    const before = [await page.stands(), await removed(page)];
+    done(await page.bringBack("back", old));
+    broughtBack.push({ session, before, after: await page.stands() });
+  }
   server = await server.restart(context);
   for (const { session, before, after } of broughtBack) {
     const page = await versionsPage(server, ann, session);
@@ -167,7 +175,7 @@ void it("rule: after a restart one undo takes each of them back whole, with Remo
     await undo(page, "redo it", "undo again");
     assert.deepEqual([await page.stands(), await removed(page)], before);
   }
-  const sixty = await versionsPage(server, ann, broughtBack[1]?.session ?? ("" as SessionId));
+  const sixty = await versionsPage(server, ann, many.session);
   done(await sixty.act({ do: "putBack", ref: "gone-3" }));
   assert.equal((await sixty.stands()).find(({ ref }) => ref === "gone-3")?.words[""], "Written later");
 });

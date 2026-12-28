@@ -23,6 +23,8 @@ void it("shared-page#acceptance-comment-receipt: Seen when Exo begins, Done with
       await hers.reload();
       await hers.click("Comments on Taxi 60");
       await receipt(hers, "Done in under a minute");
+      // What Exo did comes later than the comments and moves the box down: pressed before, the press would miss it.
+      await hers.wait(`document.querySelector(".thread")?.innerText.includes("Exo changed 1 block")`);
       await hers.clickBox();
       await hers.type("Thanks, ask again");
       await hers.enter();
