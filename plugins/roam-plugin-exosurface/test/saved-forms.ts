@@ -1,29 +1,34 @@
 // The form of all this plugin saves: each table, document, thing value and job its server and worker facets hand to Pi Roam, by
 // Pi Roam's own version and fingerprint, which are what Pi Roam compares when it opens an older store. saved/forms.json is the record.
+// Of a session's task Pi Roam compares the version alone, so its fingerprint is taken here, of what `KEPT` says it keeps.
 import { readFileSync, writeFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
-import { BACKGROUND_CONTEXT as context, defineFacet } from "@earendil-works/pi-roam/v1";
+import { BACKGROUND_CONTEXT as context, defineFacet, schemaFingerprint } from "@earendil-works/pi-roam/v1";
 import { type KindServer, kindServer, type TestServer } from "@earendil-works/pi-roam/v1/testing";
-import { WorkerRuntime } from "@earendil-works/pi-roam/v1/worker";
+import { type Extension, WorkerRuntime } from "@earendil-works/pi-roam/v1/worker";
+import { HarnessPlugins } from "@earendil-works/pi-roam/v1/worker/harness";
+import { ActData } from "../contract.ts";
 import { SurfaceTextsKind } from "../document-contract.ts";
 import { surfacesPlugin } from "../plugin.ts";
 import serverFacet from "../server.ts";
 import type { ServerHost } from "../server-host.ts";
 import workerFacet from "../worker.ts";
+import { fingerprintOf, type Task, uncarried } from "./saved-tasks.ts";
 
 type Table = NonNullable<ReturnType<typeof surfacesPlugin.table>["evolution"]>["previous"];
 type Document = ReturnType<typeof surfacesPlugin.document>;
 type Job = ReturnType<typeof surfacesPlugin.job>;
 interface Served { readonly kind: string; readonly name: string }
 /** What is saved, and the object that keeps it. */
-type Saved = { readonly keeper: Served } & ({ readonly kind: "table"; readonly form: Table } | { readonly kind: "document"; readonly form: Document } | { readonly kind: "job"; readonly form: Job });
+type Saved = { readonly keeper: Served } & ({ readonly kind: "table"; readonly form: Table } | { readonly kind: "document"; readonly form: Document } | { readonly kind: "job"; readonly form: Job }
+  | { readonly kind: "task"; readonly form: { readonly version: number; readonly fingerprint: string; readonly task: Task } } | { readonly kind: "entry"; readonly form: { readonly version: 1; readonly fingerprint: string } });
 /** By the object that keeps it and its own name, both without the plugin's: the fingerprint of each version. */
 type Forms = Readonly<Record<string, Readonly<Record<string, string>>>>;
 
 const RECORD = fileURLToPath(new URL("saved/forms.json", import.meta.url));
 const recordedForms = () => JSON.parse(readFileSync(RECORD, "utf8")) as Forms;
 const recordForms = (forms: Forms) => { writeFileSync(RECORD, `${JSON.stringify(forms, null, 2)}\n`); };
-/** The forms as the code has them now, and what is wrong with them beside the record, each problem by the name of its table, document, value or job. */
+/** The forms as the code has them now, and what is wrong with them beside the record, each problem by the name of its table, document, value, job, task or entry. */
 export async function checkedForms(): Promise<{ readonly forms: Forms; readonly problems: readonly string[] }> {
   const { forms, unrecorded, broken } = await comparedWith(recordedForms());
   return { forms, problems: [...broken, ...unrecorded] };
@@ -65,8 +70,11 @@ const noting = (facet: typeof serverFacet, saved: Map<string, Saved>, locals: Se
             const does = asks[member];
             if (typeof does !== "function") return does;
             return (...what: unknown[]) => {
+              if (member === "contribute" && what[0] === HarnessPlugins)
+                for (const { definition: task } of (what[1] as readonly Extension[]).flatMap(({ tasks = [] }) => tasks))
+                  saved.set(`task: ${short(task.name)}`, { keeper: Type, kind: "task", form: { version: task.version, fingerprint: fingerprintOf(short(task.name)), task } });
               if (member === "table" || member === "document" || member === "job") {
-                const one = { keeper: Type, kind: member, form: what[0] } as Saved;
+                const one = { keeper: Type, kind: member, form: what[0] } as Extract<Saved, { readonly kind: "table" | "document" | "job" }>;
                 if (one.kind === "table" || one.form.persist) saved.set(`${short(Type.name)}: ${short(one.form.name)}`, one);
               }
               return (does as Make).apply(asks, what);
@@ -85,7 +93,8 @@ const noting = (facet: typeof serverFacet, saved: Map<string, Saved>, locals: Se
 
 /** All the plugin saves now. Each object is started as Pi Roam starts it, so one that is new is among them. */
 async function savedNow(facets = [serverFacet, workerFacet]): Promise<Map<string, Saved>> {
-  const saved = new Map<string, Saved>();
+  // Pi Roam keeps an entry of a session's transcript as it was written, without a version.
+  const saved = new Map<string, Saved>([["entry: act", { keeper: { kind: "entry", name: "act" }, kind: "entry", form: { version: 1, fingerprint: schemaFingerprint(ActData, "act") } }]]);
   for (const facet of facets) {
     const locals: Served[] = [];
     const started = await onHost(noting(facet, saved, locals), ({ host }) =>
@@ -103,12 +112,12 @@ async function savedNow(facets = [serverFacet, workerFacet]): Promise<Map<string
  * object keeps as it opens it, and not before. An error when one cannot be opened.
  */
 export async function openKeepers({ host }: Pick<TestServer, "host">): Promise<void> {
-  const keepers = new Set([...(await savedNow([serverFacet])).values()].map(({ keeper }) => keeper));
+  const keepers = new Set([...(await savedNow([serverFacet])).values()].filter(({ kind }) => kind !== "entry").map(({ keeper }) => keeper));
   await host.root((ctx) => Promise.all([...keepers].map((Type) => ctx.get(Type as never, {} as never))), context);
 }
 
 /** Every version that the code still knows of a form, oldest first: a table's whole history, of anything else its newest. */
-function versionsOf(one: Saved): readonly (Table | Document | Job)[] {
+function versionsOf(one: Saved): readonly Pick<Table, "version" | "fingerprint">[] {
   if (one.kind !== "table") return [one.form];
   const versions: Table[] = [];
   for (let at: Table | undefined = one.form; at !== undefined; at = at.evolution?.previous) versions.unshift(at);
@@ -145,8 +154,10 @@ async function comparedWith(recorded: Forms): Promise<{ readonly forms: Forms; r
     // An older version of anything but a table is in the record alone.
     forms[name] = one.kind === "table" ? now : { ...known, ...now };
     if (one.kind === "table") broken.push(...unread(one.form).map((what) => `${name}: ${what}`));
+    if (one.kind === "task") broken.push(...uncarried(short(one.form.task.name), one.form.task, [...new Set([...Object.keys(known), ...Object.keys(now)])]).map((what) => `${name}: ${what}`));
     for (const [version, fingerprint] of Object.entries(now)) {
       if (known[version] === undefined) unrecorded.push(`${name}: version ${version} is not in the record`);
+      else if (known[version] !== fingerprint && one.kind === "entry") broken.push(`${name}: its form changed. Nothing carries the ones that are in transcripts already: leave it, and give what is new an entry of its own`);
       else if (known[version] !== fingerprint) broken.push(`${name}: its form changed at version ${version}. Give it a new version and a step from this one`);
     }
     for (const version of Object.keys(known).filter((version) => now[version] === undefined)) {
@@ -158,9 +169,9 @@ async function comparedWith(recorded: Forms): Promise<{ readonly forms: Forms; r
   return { forms, unrecorded, broken };
 }
 
-/** Whether there is a step for what version `from` saved. */
-const carries = (one: Saved & { readonly kind: "document" | "job" }, from: number): boolean =>
-  one.kind === "job" ? one.form.accepts[from] !== undefined : hasStep(() => one.form.migrate({}, from, context));
+/** Whether there is a step for what version `from` saved. Of a task `uncarried` says it. */
+const carries = (one: Exclude<Saved, { readonly kind: "table" }>, from: number): boolean =>
+  one.kind === "job" ? one.form.accepts[from] !== undefined : one.kind !== "document" || hasStep(() => one.form.migrate({}, from, context));
 /** Whether `read`, of an older value, finds a step for it: without one Pi Roam says so before it looks at the value. */
 function hasStep(read: () => unknown): boolean {
   try {

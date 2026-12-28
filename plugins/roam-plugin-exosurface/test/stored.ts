@@ -1,4 +1,5 @@
 // What is on disk for a surface, read from the server's own store file beside it.
+import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { z } from "zod";
@@ -267,6 +268,22 @@ export function savedByAnother(dataDir: string, form: keyof typeof FORMS): () =>
         again.close();
       }
     };
+  } finally {
+    database.close();
+  }
+}
+
+/** The tasks of this plugin's that the session's own store holds, oldest first: the name, the version it was saved by, and whether it is over. None before its worker made it. */
+export function storedTasks(dataDir: string, surface: string): readonly { readonly name: string; readonly version: number; readonly isOver: boolean }[] {
+  const file = join(dataDir, "workers", surface, "store.sqlite");
+  if (!existsSync(file)) return [];
+  const database = new DatabaseSync(file, { readOnly: true });
+  try {
+    // Pi Roam puts a prefix of its own before the name.
+    const table = database.prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name LIKE '%tasks'").get()?.["name"];
+    if (table === undefined) return [];
+    return database.prepare(`SELECT kind, status, json_extract(record, '$.version') AS version FROM "${String(table)}" WHERE kind LIKE ? ORDER BY id`).all(`${PREFIX}%`)
+      .map(({ kind, status, version }) => ({ name: short(kind), version: Number(version), isOver: status === "terminal" }));
   } finally {
     database.close();
   }
