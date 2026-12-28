@@ -1,0 +1,22 @@
+#!/usr/bin/env bash
+# demo/with-roots-etc COMMAND...   starts a command where the real `pi-roam start` can start; inside demo/in-own-root.
+#
+# Unlike the test server, `pi-roam start` looks for the machine's own rules in /etc/pi, and refuses when / or /etc is not
+# root's. A sandbox that maps the user's id alone shows root's folders as nobody's. There, and only there, the command runs in one
+# more sandbox that shows the user as root, with an /etc of the user's own that holds the same files read-only. It gains no
+# right by that, and Pi Roam's check stays as it is.
+set -euo pipefail
+(($#)) || { echo "usage: with-roots-etc COMMAND..." >&2; exit 2; }
+
+if [[ $(stat -c %u /etc) == 0 ]]; then exec "$@"; fi
+
+sandbox=(bwrap --die-with-parent --unshare-user --uid 0 --gid 0 --bind / / --dev-bind /dev /dev --tmpfs /etc)
+for entry in /etc/* /etc/.[!.]*; do
+  if [[ -L $entry ]]; then
+    sandbox+=(--symlink "$(readlink "$entry")" "$entry")
+  elif [[ -r $entry ]]; then
+    sandbox+=(--ro-bind "$entry" "$entry")
+  fi
+done
+why=$("${sandbox[@]}" true 2>&1) || { echo "with-roots-etc: /etc does not belong to root, and the sandbox that mends it can't start: ${why//$'\n'/; }" >&2; exit 1; }
+exec "${sandbox[@]}" "$@"

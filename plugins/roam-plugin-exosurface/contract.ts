@@ -10,6 +10,7 @@ import {
   oneOf,
   opt,
   Server,
+  Session,
   SessionId,
   type Static,
   str,
@@ -17,7 +18,7 @@ import {
 } from "@earendil-works/pi-roam/v1";
 import { toolSwitches } from "@earendil-works/pi-roam/v1/harness";
 import type { CauseId, CauseState, Undelivered } from "./editor/exo-on-surface.ts";
-import { Change, Found, Insert, Look, Move, Reading, Remove, Replied, Reply, Revised, Search, Value } from "./exo-form.ts";
+import { Change, Found, Insert, Look, Move, Reading, Remove, Replied, Reply, Revised, Search, Value, Write } from "./exo-form.ts";
 import { surfacesPlugin } from "./plugin.ts";
 
 /** The view that shows a session's surface. */
@@ -25,6 +26,24 @@ export const SurfaceView = surfacesPlugin.view("surface");
 
 /** A person's act as the session's transcript keeps it: `cause` is its dispatch row's. */
 export const ActEntry = surfacesPlugin.entry<{ cause: CauseId }>("act");
+
+/** A failed act that its person asks again. `changes`: what they had finished before it, as Exo read it; "" with none. */
+export const Repeated = obj({ cause: str<CauseId>(), changes: str() });
+export type Repeated = Static<typeof Repeated>;
+/** Exo's conversation, on the session's worker, for the server alone. */
+export const ExoConversation = surfacesPlugin.remote("exo-conversation", {
+  version: 1,
+  params: { session: SessionId },
+  hostAddress: ({ session }) => Session({ session }),
+  admission: obj({}),
+  methods: {
+    /**
+     * Takes these acts' words out of what the model is given from its next turn on: they come again with an act under `cause`.
+     * All else stays, and the session's transcript keeps the words. Again under the same cause, or for an act Exo never got, it changes nothing.
+     */
+    askedAgain: method(obj({ cause: str<CauseId>(), acts: arr(Repeated) }), obj({})),
+  },
+});
 
 /** A round, one turn of Exo's, that ended with words outside the surface. `round`: its run's first entry; `causes`: the acts it answers. */
 export const Ended = obj({ round: int(), causes: arr(str<CauseId>()), text: str() });
@@ -127,11 +146,16 @@ export const SurfaceActs = surfacesPlugin.remote("surface-acts", {
     pause: method(obj({ page: byPerson.page, paused: bool() }), Acted),
     /** Keeps the press of button `ref`, with the values it offers as saved. */
     press: method(obj({ ...byPerson, ...before, ref: str() }), Acted),
-    /** Keeps a person's request in their own words, about block `ref` or the whole surface. */
-    request: method(obj({ ...byPerson, ...before, text: str(), ref: nullable(str()) }), Acted),
+    /**
+     * Keeps a person's request in their own words, about block `ref` or the whole surface. With `line`, for one about the whole
+     * surface, its words stand there too: a new plain line `line.ref` under `parent`, before its child `before` (null: last),
+     * in the same save, or neither is kept.
+     */
+    request: method(obj({ ...byPerson, ...before, text: str(), ref: nullable(str()), line: opt(obj({ ref: str({ min: 1, max: 200 }), parent: nullable(str()), before: nullable(str()) })) }), Acted),
     /**
      * Keeps a person's comment in its thread, and the act for Exo with it: a new thread on `block`, its id made by the page, or
-     * a reply in one that is there. `message`: the message's own id, made by the page.
+     * a reply in one that is there. `message`: the message's own id, made by the page. Under a new cause, a reply that is there
+     * already, the same person's with the same words, is asked again: it stays once in its thread.
      */
     comment: method(obj({ ...byPerson, ...before, message: str({ min: 1, max: 200 }), text: str(), on: union([obj({ block: str(), thread: str({ min: 1, max: 200 }) }), obj({ thread: str() })]) }), Acted),
     /**
@@ -146,6 +170,8 @@ export const SurfaceActs = surfacesPlugin.remote("surface-acts", {
     remove: method(obj({ ...byExo, asked: Remove }), Revised),
     move: method(obj({ ...byExo, asked: Move }), Revised),
     value: method(obj({ ...byExo, asked: Value }), Revised),
+    /** Exo's sections written back as a whole: what is different, as one change. Nothing is saved when nothing is. */
+    write: method(obj({ ...byExo, asked: Write }), Revised),
     /** Puts a reply of Exo's in a thread: the answer to the comments there. */
     reply: method(obj({ ...byExo, asked: Reply }), Replied),
     /** Keeps the words a round ended with, until Exo answers on the surface. Not `kept`: it could not be saved now, and is to be sent again. `open`: the acts of the round that have no answer yet; null when it has answered and the words are nothing to keep. */
@@ -158,5 +184,5 @@ export const SurfaceActs = surfacesPlugin.remote("surface-acts", {
 });
 
 /** Exo's surface tools, each switchable in a place's settings. */
-export const SURFACE_TOOLS = ["read", "search", "insert", "change", "remove", "move", "value", "reply"] as const;
+export const SURFACE_TOOLS = ["read", "search", "insert", "change", "remove", "move", "value", "write", "reply"] as const;
 export const SurfaceToolsKind = surfacesPlugin.thing("tools", toolSwitches(SURFACE_TOOLS, "Exosurface"));

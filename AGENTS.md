@@ -14,7 +14,7 @@ Repo skills: typescript, pnpm, nodejs, verify-app
 - `./scripts/build`: real owner and runtime artifacts in `plugins/bb-plugin-exosurface/dist` and generated resources.
 - `pnpm --dir plugins/bb-plugin-exosurface exec bb plugin build`: native BB host/server/app packaging. Use an isolated `BB_DATA_DIR`, no service or provider calls.
 - `.agents/skills/verify-app/scripts/verify-app run`: offline drive of one `demo/surfaces` scenario plus an evidence record; no live BB. Skill: [.agents/skills/verify-app](.agents/skills/verify-app/SKILL.md).
-- Narrow harness: `plugins/bb-plugin-exosurface/scripts/check [test file ...]`, paths relative to caller when present, otherwise plugin directory. `--parts` names the parts CI runs, `--part NAME` runs one, `--split` shows the test files and expected time of each. The times (`scripts/test-times.json`) are written by `node plugins/bb-plugin-exosurface/scripts/test-parts.ts --record RUN`, never by hand.
+- Narrow harness: `plugins/bb-plugin-exosurface/scripts/check [test file ...]`, paths relative to caller when present, otherwise plugin directory. `--parts` names the parts CI runs, `--part NAME` runs one, `--split` shows the test files and expected time of each. The times (`scripts/test-times.json`) are written by `node plugins/bb-plugin-exosurface/scripts/test-parts.ts --record RUN`, never by hand. In a part a skipped test is red unless `scripts/allowed-skips.json` lists it; that list only gets shorter.
 
 ## Layout and pins
 

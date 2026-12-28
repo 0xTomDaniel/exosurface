@@ -41,7 +41,7 @@ export async function reader(server: TestServer, session: SessionId, who: Person
   const held = await client.get(SurfaceThreads, { session }, context);
   /** Each thread on `block`: how many messages, how many are new to them, and whether it is resolved. */
   const shown = (block: string) => {
-    const threads = threadsFrom({ messages: held.messages.value, resolved: held.resolved.value, mine: held.mine.value }, who.person);
+    const threads = threadsFrom({ messages: held.messages.value, resolved: held.resolved.value, joined: held.joined.value, mine: held.mine.value }, who.person);
     return threadsOn(threads, block).map((thread) => `${thread.id} ${String(thread.messages.length)}, new ${String(unreadIn(threads, thread, who.person))}${thread.resolved ? ", resolved" : ""}`);
   };
   await until(held.mine, (mine) => mine !== null, within(`${who.name}'s own marks`, context));
@@ -52,7 +52,7 @@ export async function reader(server: TestServer, session: SessionId, who: Person
     sees: async (block: string, ...wanted: string[]) => {
       const enough = within(`${wanted.join("; ")} at ${who.name}'s`, context);
       const right = () => shown(block).join("; ") === wanted.join("; ");
-      await Promise.race([held.messages, held.resolved, held.mine].map((part) => until(part as typeof held.messages, right, enough)));
+      await Promise.race([held.messages, held.resolved, held.joined, held.mine].map((part) => until(part as typeof held.messages, right, enough)));
     },
     resolve: (act: string, thread: string, page = "a page") => held.resolve({ act, page, thread }, context),
     reopen: (act: string, thread: string, page = "a page") => held.reopen({ act, page, thread }, context),

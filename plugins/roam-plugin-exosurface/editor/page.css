@@ -3,7 +3,7 @@
 @scope (.exo-editor){
 *{box-sizing:border-box}
 [hidden]{display:none!important}
-:scope{background:var(--bg);color:var(--fg);font:16px/1.5 system-ui,sans-serif;user-select:text;-webkit-user-select:text}
+:scope{display:flex;flex-direction:column;min-height:100%;background:var(--bg);color:var(--fg);font:16px/1.5 system-ui,sans-serif;user-select:text;-webkit-user-select:text}
 button.main{background:var(--pi);border-color:var(--pi);color:var(--on);font-weight:600}
 .vh{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
 .status{position:sticky;bottom:0;z-index:5;background:var(--bg);border-top:1px solid var(--line);padding:8px 20px;display:flex;flex-direction:column;gap:8px;max-height:40vh;overflow:auto;font-size:13px;color:var(--dim)}
@@ -11,7 +11,10 @@ button.main{background:var(--pi);border-color:var(--pi);color:var(--on);font-wei
 .foot .status{position:relative;pointer-events:auto;box-shadow:0 20px var(--bg)}
 .refused{display:flex;gap:6px 12px;align-items:center;flex-wrap:wrap}
 .said{flex:1 1 280px;min-width:0;white-space:pre-wrap;overflow-wrap:anywhere;color:var(--fg)}
-.sheet{max-width:900px;min-height:80vh;margin:auto;padding:28px 24px 30vh 40px;cursor:text}
+/* As high as the window at least, so that the foot stands at the bottom of a short surface too, and the page has room to scroll by what is drawn above a person's line. */
+.sheet{flex:1 0 auto;width:100%;max-width:900px;min-height:100vh;margin:0 auto;padding:28px 24px 30vh 40px;cursor:text}
+/* With nothing on it the room that is left is enough, and nothing scrolls. */
+.sheet:not(:has(.b:not(.blank))){min-height:0}
 .b{position:relative;border-radius:5px;padding:2px 4px;cursor:auto}
 .b{transition:box-shadow .9s}
 .ln{display:flex;align-items:flex-start;gap:8px;min-width:0}
@@ -54,16 +57,25 @@ button.main{background:var(--pi);border-color:var(--pi);color:var(--on);font-wei
 .b[data-type=view]{margin:10px 0}
 .b[data-type=view]>.ln>.txt{font-size:18px;font-weight:650}
 .viz .exo-canvas{padding:0;overflow:visible}
-.viz .stack{display:grid;gap:8px}
+.viz .stack{display:grid;grid-template-columns:minmax(0,1fr);gap:8px}
 .viz .panes{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(230px,100%),1fr));gap:14px}
 .viz .pane{border:1px solid var(--line);border-radius:12px;padding:12px;display:flex;flex-direction:column;gap:9px;min-width:0;background:var(--bg)}
 .viz h4{margin:0;font-size:14px;font-weight:650}
 .viz .note{color:var(--dim);font-size:13px}
 .viz .read{display:flex;gap:8px;align-items:baseline;white-space:pre-wrap;overflow-wrap:anywhere}
-/* A slider is set nowhere yet: on a line of its own it stands inert, inside a drawing only its words and value do. */
-.viz .a2ui-slider-container:not([inert] *){margin:0}
-.viz .a2ui-slider-header:not([inert] *){font-weight:400}
-.viz .a2ui-slider:not([inert] *){display:none}
+/* What Exo draws whole has its marks beside its name, in the column of the lines' marks, a card inside its edge; a button at its middle, a slider after its number. */
+.b[data-type=own]>.ln{position:absolute;z-index:1;top:22px;right:4px}
+.b[data-type=own]:has(>.viz>[data-kind=Card])>.ln{right:14px}
+.b[data-type=own]:has(>.viz>[data-kind=Button]){display:flex;align-items:center;gap:8px}
+.b[data-type=own]>.viz:has(>[data-kind=Button]){flex:1;min-width:0}
+.b[data-type=own]:has(>.viz>[data-kind=Button])>.ln{position:static;order:1}
+.b[data-type=own] .stack>:first-child h4{padding-right:30px}
+.b[data-type=slider]{display:flex;gap:8px}
+.b[data-type=slider]>.viz{flex:1;min-width:0}
+.b[data-type=slider]>.ln{order:1;padding-top:6px}
+.slides{display:flex;flex-wrap:wrap;gap:4px 12px;font-size:16px}
+.slides span{flex:1;min-width:0;overflow-wrap:anywhere}
+.slides input{flex:0 0 100%;margin:0;accent-color:var(--you)}
 .viz .sk{display:grid;gap:8px;background:var(--soft);border-radius:9px;padding:12px}
 .viz .ln1{height:9px;border-radius:5px;background:color-mix(in srgb,var(--dim) 45%,transparent);position:relative}
 .viz .ln1.head{height:14px;background:color-mix(in srgb,var(--fg) 60%,transparent)}

@@ -1,10 +1,11 @@
 #!/usr/bin/env bash
-# One of every kind of block put on a surface by Exo, one operation sent twice and one refused, on Pi Roam's offline test
-# server: demo/insert.ts. Needs `just setup-dependencies`; no browser. Writes under TMPDIR alone, loopback only.
+# One of every kind of block put on a surface by Exo, one operation sent twice and one refused, then a surface Exo writes back
+# as a whole, on Pi Roam's offline test server: demo/insert.ts. `demo/insert <changes|round-trip|keep-after-read|item-refs>` does
+# one way of writing back alone. Needs `just setup-dependencies`; no browser. Writes under TMPDIR alone, loopback only.
 set -euo pipefail
 cd "$(dirname "${BASH_SOURCE[0]}")/.."
 PATH="$(just pinned-path)" # the Node mise.toml pins (justfile)
 echo "insert: node $(node --version)" >&2 # stdout is the demo's result
 node ../roam-page-code/build.ts
 exec demo/in-own-root timeout --kill-after=10 120 node --disable-warning=ExperimentalWarning \
-  --import @earendil-works/pi-roam/v1/testing/register demo/insert.ts
+  --import @earendil-works/pi-roam/v1/testing/register demo/insert.ts "$@"

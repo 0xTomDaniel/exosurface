@@ -11,6 +11,7 @@ import { owner, type PagePerson, person, type TestServer, thingsStore } from "@e
 import { childrenOf, copyStoppingBefore, makeSession, placeAndSession, RoamWindow, savedAs, setOwnRole, setStartApp, type Shown, startRoam, type StoppingCopy } from "../test/support/roam-window.ts";
 import { requireChromium } from "./chromium.ts";
 import { closing, limited, runDemo } from "./limits.ts";
+import type { PageWords } from "./page-words.ts";
 import { picture } from "./picture.ts";
 
 /** The longest one check waits for the page. */
@@ -152,8 +153,11 @@ async function opensNew(stage: Stage): Promise<void> {
     await window.blank();
     assert.deepEqual(await window.asks(), [], "something asks for input");
     assert.deepEqual(await window.drawnByStyle(), [], "the style draws words on the blank surface");
-    // Her own name is Pi Roam's; then the sidebar, and the surface with its line on Exo and the circle: no title, no other word.
-    assert.deepEqual((await window.words()).all, ["Mia", "New surface", "Home", "New surface", "Notes", "Plan", "Exo can edit this surface.", "Pause Exo", "Exo"]);
+    const { content, title, told, other, outside } = await window.browser.evaluate<PageWords>("person.page()");
+    // Beside the surface: her own name, which is Pi Roam's, and the sidebar. On it: the name it has as its title, and its line on Exo.
+    assert.deepEqual({ content, title, told, other, outside }, {
+      content: [], title: ["New surface"], told: ["Exo can edit this surface."], other: [], outside: ["Mia", "New surface", "Home", "New surface", "Notes", "Plan"],
+    });
     const now = await window.read();
     assert.deepEqual(now.roamScreens, []);
     return now;
@@ -218,7 +222,7 @@ runDemo(async () => {
   });
   await JOURNEYS[name]({
     start: (options = {}) => {
-      const starting = startRoam({ ...options, dataDir: join(work, "data") });
+      const starting = startRoam({ everything: true, ...options, dataDir: join(work, "data") });
       servers.push(starting);
       return limited("Pi Roam's start", () => starting);
     },

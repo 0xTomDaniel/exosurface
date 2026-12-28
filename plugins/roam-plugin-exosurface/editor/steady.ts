@@ -2,17 +2,18 @@
 
 /**
  * Draws, then scrolls by as much as the line the person is in has moved; where they are in none in sight, the first block in
- * sight. A page too short to scroll that far gets the room for it below its last block.
+ * sight. A page too short to scroll that far gets the room for it below its last block. `untyped`: an empty line that goes below
+ * what comes, and holds nothing.
  */
-export function steady(box: HTMLElement, scroller: HTMLElement | null, draw: () => void): void {
+export function steady(box: HTMLElement, scroller: HTMLElement | null, draw: () => void, untyped?: Element): void {
   const scrolled = scroller ?? document.documentElement;
   const [top, bottom] = scroller ? [scroller.getBoundingClientRect().top, scroller.getBoundingClientRect().bottom] : [0, innerHeight];
   const inSight = (one: Element) => {
     const at = one.getBoundingClientRect();
     return at.bottom > top && at.top < bottom;
   };
-  const line = box.contains(document.activeElement) ? document.activeElement : null;
-  const kept = line !== null && inSight(line) ? line : [...box.querySelectorAll(".b")].find(inSight);
+  const line = box.contains(document.activeElement) && untyped?.contains(document.activeElement) !== true ? document.activeElement : null;
+  const kept = line !== null && inSight(line) ? line : [...box.querySelectorAll(".b")].find((one) => one !== untyped && inSight(one));
   const before = kept?.getBoundingClientRect().top ?? 0;
   // The browser's own way of doing this would add to ours.
   scrolled.style.overflowAnchor = "none";

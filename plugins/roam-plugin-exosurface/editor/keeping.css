@@ -1,0 +1,13 @@
+/* The look of a kept block and of chosen ones. */
+@scope (.exo-editor){
+.pin{flex:none;font-weight:400}
+/* A card's words end before what stands in its corner. */
+.b[data-type=own]:has(>.ln>.pin:not([hidden])) .stack>:first-child h4{padding-right:120px}
+/* One line down beside a group, over the gaps between its blocks. */
+.together:not(.together .together){position:relative}
+.together:not(.together .together)::after{content:"";position:absolute;left:-3px;top:0;bottom:0;border-left:2px solid color-mix(in srgb,var(--dim) 50%,var(--bg));pointer-events:none}
+.together:not(.starts,.together .together)::after{top:-14px}
+.cleared{display:flex;gap:6px 12px;align-items:center;flex-wrap:wrap;color:var(--fg)}
+.chosen{background:color-mix(in srgb,var(--you) 14%,transparent);border-radius:5px}
+.chosen>.hd{opacity:1;color:var(--you)}
+}

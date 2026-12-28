@@ -1,0 +1,14 @@
+/* The input at Exo's circle, asking.tsx, in the colors of page.css. Between and beside its parts it takes no clicks from the surface. */
+@scope (.exo-editor){
+.asking{position:relative;display:flex;justify-content:center;padding-bottom:20px;pointer-events:none}
+.asking .go{padding:0;border:0;border-radius:50%;background:none;pointer-events:auto}
+.asking .circle{display:block}
+/* On the circle itself, whose shadow would cover it. */
+.asking .go:focus-visible{outline:none}
+.asking .go:focus-visible :not(:has(*)){outline:2px solid var(--you);outline-offset:1px}
+.asking .box{position:absolute;bottom:calc(100% + 10px);left:50%;transform:translateX(-50%);pointer-events:auto;width:min(560px,calc(100% - 24px));background:var(--bg);border:1px solid var(--pi);border-radius:14px;box-shadow:0 0 0 4px var(--bg),0 10px 44px 14px var(--sh);padding:9px 10px;display:grid;grid-template-columns:minmax(0,1fr);gap:7px;font-size:14px}
+.asking .box .top{display:flex;gap:6px;align-items:center;min-width:0}
+.asking .box .what{flex:1;min-width:0;color:var(--dim);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:13px}
+.asking .box .in{display:flex;gap:6px;align-items:flex-end}
+.asking .box textarea{flex:1;min-width:0;resize:none;field-sizing:content;max-height:160px;font:inherit;font-size:15px;line-height:1.4;color:inherit;background:var(--soft);border:1px solid var(--line);border-radius:8px;padding:6px 9px}
+}

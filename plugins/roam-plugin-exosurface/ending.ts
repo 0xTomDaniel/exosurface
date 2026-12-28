@@ -240,7 +240,7 @@ async function* entriesOf(pageAt: (next: Entries["next"]) => Promise<Entries>): 
   }
 }
 /** The act an entry is, if it is one. Cast: only dispatch.ts writes this kind, always with its cause. */
-const causeOf = (entry: EntryRecord): CauseId | undefined =>
+export const causeOf = (entry: EntryRecord): CauseId | undefined =>
   entry.kind === ActEntry.kind ? (drawnInput(entry)?.data as { cause: CauseId }).cause : undefined;
 
 /** The acts a round that is over answered. */
