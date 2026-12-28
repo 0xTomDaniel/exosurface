@@ -1,0 +1,13 @@
+#!/usr/bin/env bash
+# What a page of an older build left on a person's device, and the surface opened on that device by the build of now, in a real
+# headless Chromium on Pi Roam's offline test server (demo/surface-device.ts).
+#   demo/surface-device        shows it
+#   demo/surface-device take   keeps the device of the build of now too, beside the older ones
+# When to take one: README.md, "Before you publish". Needs `just setup-dependencies`. Loopback only.
+set -euo pipefail
+cd "$(dirname "${BASH_SOURCE[0]}")/.."
+PATH="$(just pinned-path)" # the Node mise.toml pins (justfile)
+echo "surface-device: node $(node --version)" >&2 # stdout is the demo's result
+node ../roam-page-code/build.ts
+exec timeout --kill-after=40 170 demo/in-own-root node --disable-warning=ExperimentalWarning --import ./demo/chromium.ts \
+  --import @earendil-works/pi-roam/v1/testing/register demo/surface-device.ts "$@"

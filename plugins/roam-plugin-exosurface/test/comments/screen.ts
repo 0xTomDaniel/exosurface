@@ -2,7 +2,7 @@
 // comments. Exo is there with a scripted model.
 import assert from "node:assert/strict";
 import { BACKGROUND_CONTEXT as context, type SessionId } from "@earendil-works/pi-roam/v1";
-import { DESKTOP, targetPath, type TestServer, thingsStore, type Viewport } from "@earendil-works/pi-roam/v1/testing";
+import { type Browser, DESKTOP, targetPath, type TestServer, thingsStore, type Viewport } from "@earendil-works/pi-roam/v1/testing";
 import { SurfaceActs, SurfaceView } from "../../contract.ts";
 import { dataIn, startSession, TOOLS } from "../../demo/estimate.ts";
 import { scriptedModel, wordsOf } from "../../demo/scripted-model.ts";
@@ -56,8 +56,8 @@ const LINES = `[...document.querySelectorAll(".sheet .b, .sheet .went, .sheet .b
   return one.dataset.id + (one.matches(".add") ? "*" : "") + " " + one.querySelector(".txt").textContent + (did.checkVisibility() ? " / " + saying(did) : "");
 })`;
 const js = JSON.stringify;
-/** The surface of `session` on the screen of `who`. */
-export async function screenOf(server: TestServer, who: Person, session: SessionId, viewport: Viewport = DESKTOP) {
+/** The surface of `session` on the screen of `who`. `prepare`: what is done to their browser before it opens the surface. */
+export async function screenOf(server: TestServer, who: Person, session: SessionId, viewport: Viewport = DESKTOP, prepare?: (browser: Browser) => Promise<void>) {
   const { name } = who;
   const origin = `http://127.0.0.1:${String(server.port)}`;
   const { pi } = await thingsStore(server.host, context);
@@ -95,6 +95,7 @@ export async function screenOf(server: TestServer, who: Person, session: Session
   };
   try {
     await browser.size(viewport);
+    await prepare?.(browser);
     await open();
   } catch (error) {
     console.error(browser.errors);

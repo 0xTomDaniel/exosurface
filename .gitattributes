@@ -24,6 +24,7 @@ plugins/roam-plugin-exosurface/demo/update shell
 plugins/roam-plugin-exosurface/demo/surface-update shell
 plugins/roam-plugin-exosurface/demo/in-own-root shell
 plugins/roam-plugin-exosurface/demo/backup shell
+plugins/roam-plugin-exosurface/demo/surface-device shell
 plugins/roam-plugin-exosurface/demo/surface-refused shell
 plugins/roam-plugin-exosurface/demo/with-roots-etc shell
 plugins/roam-plugin-exosurface/demo/home shell
