@@ -12,6 +12,7 @@ import { follow, inWord } from "../demo/report-follower.ts";
 import { type ScriptedModel, scriptedModel, wordsOf } from "../demo/scripted-model.ts";
 import { insert, plain } from "./every-kind.ts";
 import { updatable } from "./next-build.ts";
+import { unlikeKept } from "./saved-tasks.ts";
 import { storedTasks } from "./stored.ts";
 import { clientOf, personAt } from "./support.ts";
 
@@ -59,7 +60,7 @@ void it("acceptance-safe-update: each act Exo was at as an update stopped it end
         await sleep(5);
       }
     };
-    const underWay = (at: At) => tasksAt(at).filter(({ isOver }) => !isOver).map(({ name }) => name);
+    const underWay = (at: At) => tasksAt(at).filter(({ end }) => end === null).map(({ name }) => name);
     await Promise.all(ALL.map(async (at) => {
       const session = await startSession(server, ann, exo);
       const page = await clientOf(server, ann, session);
@@ -71,7 +72,7 @@ void it("acceptance-safe-update: each act Exo was at as an update stopped it end
     await until("each task under way", () => ALL.every((at) => underWay(at).includes(at)));
     await limited("the model to have Exo's next request", () => goesOn.promise, undefined, 20_000); // Its request is with the model: a stop just before breaks the turn, also with one and the same build.
     const stopped = new Map<At, ReturnType<typeof tasksAt>[number] | undefined>();
-    now = await update(() => { for (const at of ALL) stopped.set(at, tasksAt(at).find(({ name, version, isOver }) => name === at && version === 1 && !isOver)); });
+    now = await update(() => { for (const at of ALL) stopped.set(at, tasksAt(at).find(({ name, version, end }) => name === at && version === 1 && end === null)); });
     goOn.resolve(undefined);
     const ended = await Promise.all(ALL.map(async (at) => {
       const session = sessions.get(at) ?? ("none" as SessionId);
@@ -86,7 +87,8 @@ void it("acceptance-safe-update: each act Exo was at as an update stopped it end
     for (const at of ALL) {
       const task = stopped.get(at);
       assert.ok(task, `${at} was under way as Pi Roam stopped`);
-      assert.deepEqual(tasksAt(at).find(({ id }) => id === task.id), { ...task, version: 2, input: { kept: task.input }, isOver: true }, `${at}, the very one, went on from its input in the next form`);
+      assert.equal(unlikeKept(at, task.input), undefined, `${at} kept what KEPT says`);
+      assert.deepEqual(tasksAt(at).find(({ id }) => id === task.id), { ...task, version: 2, input: { kept: task.input }, end: "completed" }, `${at}, the very one, went on from its input in the next form`);
     }
     assert.deepEqual(now.errors, []);
   } finally {

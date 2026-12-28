@@ -26,6 +26,9 @@ function known(name: string): keyof typeof KEPT {
 /** The fingerprint of all that the task `name` keeps while it runs. */
 export const fingerprintOf = (name: string): string => schemaFingerprint(obj(KEPT[known(name)]), name);
 
+/** Why `input` is not what the task `name` keeps now; undefined when it is. */
+export const unlikeKept = (name: string, input: unknown): string | undefined => checkValue(KEPT[known(name)].input, input);
+
 /** What is wrong with the way from each of `versions` to `task`, by its `name`. */
 export function uncarried(name: string, task: Task, versions: readonly string[]): readonly string[] {
   return versions.flatMap((version) => {

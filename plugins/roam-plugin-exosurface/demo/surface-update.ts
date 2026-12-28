@@ -9,6 +9,7 @@ import { within } from "@earendil-works/pi-roam/v1/testing";
 import { SurfaceActs } from "../contract.ts";
 import { updatable } from "../test/next-build.ts";
 import { addForms, checkedForms } from "../test/saved-forms.ts";
+import { unlikeKept } from "../test/saved-tasks.ts";
 import { storedTasks } from "../test/stored.ts";
 import { clientOf, personAt } from "../test/support.ts";
 import { drawn, REMOVED, shownTo } from "./backed-up.ts";
@@ -92,7 +93,7 @@ async function atWork(beside: (what: string, saved: unknown, shown: unknown) => 
   const stateOf = ({ causes }: typeof before.report.value) => causes.filter(({ cause }) => cause === PRESSED).map(inWord);
   assert.deepEqual(stateOf(before.report.value), ["taken"]);
   say("another surface", "Exo has put a line on it for a press on Go and is still at its turn");
-  const underWay = () => storedTasks(server.dataDir, session).filter(({ isOver }) => !isOver).map(({ name, version }) => `${name}, version ${String(version)}`);
+  const underWay = () => storedTasks(server.dataDir, session).filter(({ end }) => end === null).map(({ name, version }) => `${name}, version ${String(version)}`);
   let [stopped] = storedTasks(server.dataDir, session);
   now = await update(() => {
     [stopped] = storedTasks(server.dataDir, session);
@@ -106,7 +107,8 @@ async function atWork(beside: (what: string, saved: unknown, shown: unknown) => 
   goOn.resolve(undefined);
   await until(after.report, (report) => !report.working && stateOf(report)[0] === "done", within("Exo to end its turn", context));
   await limited("the task to end", async () => { while (underWay().length > 0) await new Promise((done) => setTimeout(done, 20)); }, undefined, 30_000);
-  assert.deepEqual(storedTasks(server.dataDir, session).find(({ id }) => id === stopped?.id), { ...stopped, version: 2, input: { kept: stopped?.input }, isOver: true });
+  assert.equal(unlikeKept("seal", stopped?.input), undefined);
+  assert.deepEqual(storedTasks(server.dataDir, session).find(({ id }) => id === stopped?.id), { ...stopped, version: 2, input: { kept: stopped?.input }, end: "completed" });
   assert.equal(turnsOf(model).filter((words) => PRESS.test(words)).length, 1);
   const { typed, whole } = await shownTo(now, ann, session, "one more page after the update");
   assert.deepEqual([typed, whole.lines], [TYPED, before.whole.lines]);
