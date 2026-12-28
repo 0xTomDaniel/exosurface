@@ -94,6 +94,20 @@ void it("a Keep or a priority alone has its own reason beside its mark, not that
   ]);
 });
 
+void it("a Keep or a priority that still counts as Exo's has its own reason, not that of the other one, which a person or Exo itself set back since", async () => {
+  const { page, ask } = await turns.surface("Hal", line("kept", "Museum"), line("high", "Tram"), line("undone", "Lunch"));
+  const [chosen, first] = ["You chose it", "It leaves first"];
+  await ask("marks", calls(
+    ["mark", { marks: [{ ref: "kept", keep: "words" }, { ref: "undone", keep: "words" }], why: chosen }],
+    ["mark", { marks: [{ ref: "kept", priority: "high" }, { ref: "undone", priority: "high" }, { ref: "high", priority: "high" }], why: first }],
+    ["mark", { marks: [{ ref: "high", keep: "words" }], why: chosen }],
+    ["mark", { marks: [{ ref: "undone", priority: null }], why: "It can wait" }],
+  ));
+  assert.ok((await page.act({ do: "priority", ref: "kept", priority: "low" })).ok);
+  assert.ok((await page.act({ do: "keep", ref: "high", keep: null })).ok);
+  assert.deepEqual((await saidBy(page)).did, { kept: chosen, high: first, undone: chosen });
+});
+
 void it("whole sections written back give their reason to what was changed and to what is new", async () => {
   const { page, ask } = await turns.surface("Ben", line("a", "Museum"), line("b", "Tram"));
   await ask("back", reads("a"), ({ parts = [] }) => {
