@@ -7,7 +7,7 @@ import { writeEdits } from "../roam-page-code/built/live-write.js";
 import { SurfaceActs } from "./contract.ts";
 import { type Asked, type Dispatch, dispatchesOf, pressText, withData } from "./dispatch.ts";
 import type { CauseId } from "./editor/exo-on-surface.ts";
-import { changeEdits, insertEdits, moveEdits, removeEdits, threadWritten, valueEdits, type Write, writtenBack } from "./exo-form.ts";
+import { changeEdits, insertEdits, markEdits, moveEdits, removeEdits, threadWritten, valueEdits, type Write, writtenBack } from "./exo-form.ts";
 import { changesOf, knownOf, withChanges } from "./finished.ts";
 import { isUnanswered, letIn, mayLive } from "./access.ts";
 import { openPagesOf } from "./open-page.ts";
@@ -316,6 +316,7 @@ export function serveActs(host: ServerHost): Pick<Surfaces<unknown>, "forget"> {
         move: (change, ctx) => draw(change, moveEdits, ctx),
         value: (change, ctx) => draw(change, valueEdits, ctx),
         write: (change, ctx) => write(change, ctx),
+        mark: (change, ctx) => draw(change, markEdits, ctx),
         reply: async ({ id, round, cause: first, causes, asked: { thread, text } }, ctx) => {
           if (caller.kind !== "worker") throw forbidden("exosurface: only the session's Exo replies this way");
           const cause = await openOf(first, causes, ctx);
@@ -327,6 +328,18 @@ export function serveActs(host: ServerHost): Pick<Surfaces<unknown>, "forget"> {
           });
           if (!told.ok) throw invalid("args", told.say);
           return { thread };
+        },
+        commentByExo: async ({ id, round, cause: first, causes, asked: { ref, text, answers } }, ctx) => {
+          if (caller.kind !== "worker") throw forbidden("exosurface: only the session's Exo comments this way");
+          const cause = actNamed(answers, await openOf(first, causes, ctx), causes);
+          const told = await surfaces.save({ session }, () => mayEdit.value, ctx, async (tx, { dispatches, threads, turns }, now) => {
+            if (cause !== undefined) await dispatches.stillOn(tx, session, cause);
+            const taken = await threads.take(tx, session, { do: "add", id, at: Date.now(), author: { kind: "exo", session }, block: ref, thread: id, message: id, text }, now);
+            if (!taken.ok) throw invalid("args", taken.code === "gone" ? `The block ${ref} is not on the surface. Nothing was added: find where it belongs now with search or read, and comment there.` : taken.say);
+            if (cause !== undefined) await turns.commented(tx, session, round, cause, (cause) => dispatches.actOf(tx, session, cause));
+          });
+          if (!told.ok) throw invalid("args", told.say);
+          return { thread: id };
         },
         ended: async (ended, ctx) => {
           const told = await ofTurn((tx, { dispatches, turns }) => turns.ended(tx, session, ended, (cause) => dispatches.actOf(tx, session, cause)), ctx);

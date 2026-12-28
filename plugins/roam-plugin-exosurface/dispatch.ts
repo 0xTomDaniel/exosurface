@@ -76,7 +76,7 @@ const members = {
 };
 
 /**
- * How an act ended. `done`: Exo changed the surface for it, with or without a reply; `answered`: it replied in a thread alone; `undelivered`: its words are not on the surface (turns.ts);
+ * How an act ended. `done`: Exo changed the surface for it, with or without a reply; `answered`: it replied in a thread or began a comment, and no more; `undelivered`: its words are not on the surface (turns.ts);
  * `noAccess` and `notStarted`: it was dropped, as `dropped` says.
  */
 export type End = "done" | "answered" | "nothingToAdd" | "stopped" | Failed;

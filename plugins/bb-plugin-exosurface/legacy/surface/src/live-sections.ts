@@ -155,7 +155,7 @@ type Part<Rows> = ({ok: true; revision: number; next: string | null; changed?: t
  * other, each text counted one longer than it is, and the pieces joined text by text are the block. A long value then
  * comes first, as the JSON it is written in, in `valueText`.
  */
-export interface BlockRead {ref: Ref; type: string; value?: Shown['value']; valueText?: string; parent: Ref | null; words: Record<string, string>; cut?: {from: number; to: number; of: number}}
+export interface BlockRead {ref: Ref; type: string; value?: Shown['value']; valueText?: string; parent: Ref | null; /** None is not said. */ priority?: NonNullable<Shown['priority']>; words: Record<string, string>; cut?: {from: number; to: number; of: number}}
 /** One part of a section. `keep`: the rules of its blocks, and of the nearest kept blocks around them. */
 export interface SectionPart {ref: Ref | null; path: string[]; keep: KeepRule[]; blocks: BlockRead[]}
 
@@ -216,11 +216,12 @@ function textsOf({value, words}: Shown): {isLong: boolean; texts: {slot: string 
   const texts = [...isLong ? [{slot: null, text: JSON.stringify(value)}] : [], ...Object.entries(words).map(([slot, text]) => ({slot, text}))];
   return {isLong, texts, of: texts.reduce((sum, {text}) => sum + text.length + 1, 0)};
 }
-const readOf = ({ref, type, value, parent, words}: Shown): BlockRead => ({ref, type, value, parent, words});
+const priorityOf = ({priority}: Shown): Pick<BlockRead, 'priority'> => priority === null ? {} : {priority};
+const readOf = (block: Shown): BlockRead => { const {ref, type, value, parent, words} = block; return {ref, type, value, parent, ...priorityOf(block), words}; };
 /** The piece of a block from `from` on that is written in `room` letters. */
 function pieceOf(block: Shown, from: number, room: number): BlockRead & {cut: {from: number; to: number; of: number}} {
   const {ref, type, value, parent} = block, {isLong, texts, of} = textsOf(block);
-  const piece = {ref, type, ...isLong ? {} : {value}, parent, words: {} as Record<string, string>, cut: {from, to: from, of}};
+  const piece = {ref, type, ...isLong ? {} : {value}, parent, ...priorityOf(block), words: {} as Record<string, string>, cut: {from, to: from, of}};
   let left = room - written({...piece, cut: {from: of, to: of, of}}), start = 0;
   for (const {slot, text} of texts) {
     const at = piece.cut.to - start;

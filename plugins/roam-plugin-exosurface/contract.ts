@@ -18,7 +18,7 @@ import {
 } from "@earendil-works/pi-roam/v1";
 import { switchSchemas, toolSwitches } from "@earendil-works/pi-roam/v1/harness";
 import type { CauseId, CauseState, Undelivered } from "./editor/exo-on-surface.ts";
-import { Change, Found, Insert, Look, Move, Reading, Remove, Replied, Reply, Revised, Search, Value, Write } from "./exo-form.ts";
+import { Change, Comment, Found, Insert, Look, Mark, Move, Reading, Remove, Replied, Reply, Revised, Search, Value, Write } from "./exo-form.ts";
 import { surfacesPlugin } from "./plugin.ts";
 
 /** The view that shows a session's surface. */
@@ -172,8 +172,12 @@ export const SurfaceActs = surfacesPlugin.remote("surface-acts", {
     value: method(obj({ ...byExo, asked: Value }), Revised),
     /** Exo's sections written back as a whole: what is different, as one change. Nothing is saved when nothing is. */
     write: method(obj({ ...byExo, asked: Write }), Revised),
+    /** Keeps blocks, stops keeping them, and sets their priority. */
+    mark: method(obj({ ...byExo, asked: Mark }), Revised),
     /** Puts a reply of Exo's in a thread: the answer to the comments there. */
     reply: method(obj({ ...byExo, asked: Reply }), Replied),
+    /** Begins a thread of Exo's on a block, named by the change's id. It answers an act that is no comment. */
+    commentByExo: method(obj({ ...byExo, asked: Comment }), Replied),
     /** Keeps the words a round ended with, until Exo answers on the surface. Not `kept`: it could not be saved now, and is to be sent again. `open`: the acts of the round that have no answer yet; null when it has answered and the words are nothing to keep. */
     ended: method(Ended, obj({ kept: bool(), open: nullable(arr(OpenAct)) })),
     /** Exo began a round that answers these acts. Told again it changes nothing. `kept` as above. */
@@ -184,11 +188,17 @@ export const SurfaceActs = surfacesPlugin.remote("surface-acts", {
 });
 
 /** Exo's surface tools, each switchable in a place's settings. */
-export const SURFACE_TOOLS = ["read", "search", "insert", "change", "remove", "move", "value", "write", "reply"] as const;
-const { Tool, Disabled } = switchSchemas(SURFACE_TOOLS);
+export const SURFACE_TOOLS = ["read", "search", "insert", "change", "remove", "move", "value", "write", "mark", "reply", "comment"] as const;
+const V2 = switchSchemas(["read", "search", "insert", "change", "remove", "move", "value", "write", "reply"]);
+const V3 = switchSchemas(SURFACE_TOOLS);
 const SurfaceToolsV1 = surfacesPlugin.thing("tools", toolSwitches(["read", "search", "insert", "change", "remove", "move", "value", "reply"], "Exosurface"));
 /** Version 2 has the switch of `write`. */
-export const SurfaceToolsKind = SurfaceToolsV1.evolve(
-  (kind) => kind.state("disabled", Disabled).method("switchTool", obj({ tool: Tool, on: bool() }), Disabled),
-  { input: obj({ disabled: Disabled }) },
+const SurfaceToolsV2 = SurfaceToolsV1.evolve(
+  (kind) => kind.state("disabled", V2.Disabled).method("switchTool", obj({ tool: V2.Tool, on: bool() }), V2.Disabled),
+  { input: obj({ disabled: V2.Disabled }) },
+);
+/** Version 3 has those of `mark` and `comment`. */
+export const SurfaceToolsKind = SurfaceToolsV2.evolve(
+  (kind) => kind.state("disabled", V3.Disabled).method("switchTool", obj({ tool: V3.Tool, on: bool() }), V3.Disabled),
+  { input: obj({ disabled: V3.Disabled }) },
 );

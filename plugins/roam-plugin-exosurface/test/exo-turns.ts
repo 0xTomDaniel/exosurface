@@ -11,14 +11,14 @@ import { SurfaceThreads } from "../surface-threads-contract.ts";
 import type { Insert } from "./every-kind.ts";
 import { clientOf, exoOf, personAt, startServer } from "./support.ts";
 
-/** What a script of Exo's gives back: what `write` answered or why it was refused, or the parts of a read. What more a part has goes back with it. */
+/** What a script of Exo's gives back: what its last call answered or why it was refused, or the parts of a read. What more a part has goes back with it. */
 const Block = z.looseObject({ ref: z.string(), type: z.string(), value: z.record(z.string(), z.unknown()).optional(), parent: z.string().nullable(), words: z.record(z.string(), z.string()), cut: z.unknown().optional() });
 const Part = z.looseObject({ revision: z.int(), asRead: z.string(), next: z.string().nullable(), section: z.looseObject({ ref: z.string().nullable(), blocks: z.array(Block) }) });
 export type Part = z.infer<typeof Part>;
-const Answer = z.strictObject({ revision: z.int().optional(), refused: z.string().optional(), parts: z.array(Part).optional() });
+const Answer = z.strictObject({ revision: z.int().optional(), thread: z.string().optional(), refused: z.string().optional(), parts: z.array(Part).optional() });
 export type Answer = z.infer<typeof Answer>;
-/** A script of Exo's, or what makes one of what the script before it gave back. */
-export type Step = string | ((last: Answer) => string | Promise<string>);
+/** A script of Exo's, or what makes one of what the script before it gave back and the newest words Exo was told; `say`: words outside the surface. */
+export type Step = string | { readonly say: string } | ((last: Answer, told: string) => string | Promise<string>);
 
 const ALL = `const parts = [], index = [], had = new Set();
 const all = async (asked) => {
@@ -72,7 +72,9 @@ export async function exoTurns() {
           const last = messages.at(-1);
           if (last?.role === "tool") gave.push(answerIn(wordsOf(last)));
           const next = left.shift();
-          return next === undefined ? { say: "" } : { run: typeof next === "string" ? next : await next(gave.at(-1) ?? {}) };
+          if (next === undefined) return { say: "" };
+          if (typeof next === "object") return next;
+          return { run: typeof next === "string" ? next : await next(gave.at(-1) ?? {}, wordsOf(messages.findLast(({ role }) => role === "user") ?? { role: "user" })) };
         };
         const told = await act();
         if (!isDeepStrictEqual(told, { ok: true })) throw new Error(JSON.stringify(told));
@@ -83,7 +85,7 @@ export async function exoTurns() {
       };
       let said = 0;
       return {
-        session, page,
+        session, page, person, acts, during,
         /** The person asks under `cause`, and Exo runs `steps`. */
         ask: async (cause: string, ...steps: readonly Step[]) => {
           const { request } = await acts();
