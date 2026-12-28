@@ -2,7 +2,7 @@
 import type { Browser } from "@earendil-works/pi-roam/v1/testing";
 
 /** The buttons a person sees, by their names. */
-const BUTTONS = `[...document.querySelectorAll(".exo-editor button")].filter((one) => one.checkVisibility())`;
+const BUTTONS = `[...document.querySelectorAll(".exo-editor button")].filter((one) => one.checkVisibility({ visibilityProperty: true }))`;
 const named = (name: string) => `${BUTTONS}.find((one) => (one.getAttribute("aria-label") ?? one.innerText.replace(/\\s+/g, " ").trim()).includes(${JSON.stringify(name)}))`;
 
 export function versionsOn(browser: Browser) {

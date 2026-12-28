@@ -16,8 +16,8 @@ interface Props {
   readonly onOlder: (() => void) | undefined;
   readonly onNewer: (() => void) | undefined;
   readonly onNow: () => void;
-  /** Absent for a person who may only read, and where it would change nothing. */
-  readonly onBring: (() => void) | undefined;
+  /** Absent for a person who may only read. null: it would change nothing, or that is not known yet; its place stays, so that no press on another button lands on it. */
+  readonly onBring: (() => void) | null | undefined;
   readonly isGoing: boolean;
 }
 
@@ -31,13 +31,14 @@ export function VersionBar({ bar, when, shortly, said, about, onOlder, onNewer, 
       <Way before="‹ " word="Older" name="Older version" go={onOlder} />
       <Way word="Newer" after=" ›" name="Newer version" go={onNewer} />
       <button type="button" aria-label="Back to now" onClick={onNow}><span className="wide">Back to now</span><span className="narrow">Now</span></button>
-      {onBring && <Bring bar={bar} isGoing={isGoing} go={onBring} />}
+      {onBring === null ? <button type="button" className="main none" disabled>{BRING}</button> : onBring && <Bring bar={bar} isGoing={isGoing} go={onBring} />}
     </div>
   );
 }
 /** Without a way on it keeps the focus, for the way back. On a narrow page it is its arrow alone. */
 const Way = ({ before = "", word, after = "", name, go }: { readonly before?: string; readonly word: string; readonly after?: string; readonly name: string; readonly go: (() => void) | undefined }) =>
   <button type="button" aria-label={name} aria-disabled={go === undefined} onClick={() => { go?.(); }}>{before}<span className="wide">{word}</span>{after}</button>;
+const BRING = <><span className="wide">Bring this version back</span><span className="narrow">Bring back</span></>;
 function Bring({ bar, isGoing, go }: Pick<Props, "bar" | "isGoing"> & { readonly go: () => void }) {
   const button = useRef<HTMLButtonElement>(null);
   useLayoutEffect(() => {
@@ -45,5 +46,5 @@ function Bring({ bar, isGoing, go }: Pick<Props, "bar" | "isGoing"> & { readonly
     // It goes when others leave nothing to bring back: the bar takes the focus over.
     return () => { if (own !== null && document.activeElement === own) around?.focus({ preventScroll: true }); };
   }, [bar]);
-  return <button ref={button} type="button" className="main" aria-label="Bring this version back" aria-disabled={isGoing} onClick={go}><span className="wide">Bring this version back</span><span className="narrow">Bring back</span></button>;
+  return <button ref={button} type="button" className="main" aria-label="Bring this version back" aria-disabled={isGoing} onClick={go}>{BRING}</button>;
 }

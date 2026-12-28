@@ -19,6 +19,7 @@
 /* As under the surface's own bar (exo-status.css). */
 :scope:not([data-exo-surface] *)>.old>.exo-bar{top:-16px}
 .old .narrow{display:none}
+.old .none{visibility:hidden}
 /* As narrow as the bar that has the three dots (bar-buttons.ts). */
 @container old (max-width:839px){
 .old>.exo-bar{gap:8px;padding:0 12px 0 16px}

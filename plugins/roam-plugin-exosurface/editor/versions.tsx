@@ -269,7 +269,7 @@ export function useVersions({ calls, page, box, name, send, isAgain, diagram }: 
       <div className="old">
         <VersionBar bar={bar} when={when} shortly={shortlyOf(at.time, zone())} said={said} about={aboutOf(look, send !== undefined)}
           onOlder={older && (() => { lookNow(older); })} onNewer={newer && (() => { lookNow(newer); })} onNow={leave}
-          onBring={send && look?.isBringable ? () => { void bring(); } : undefined} isGoing={going !== undefined} />
+          onBring={send && (look?.isBringable ? () => { void bring(); } : null)} isGoing={going !== undefined} />
         <h1 className="surface-name"><span>{name}</span></h1>
         {blocks && <OldSheet key={at.id} blocks={blocks} look={look} may={send === undefined ? null : going === undefined} diagram={diagram} bringBack={latest} bar={bar} />}
       </div>

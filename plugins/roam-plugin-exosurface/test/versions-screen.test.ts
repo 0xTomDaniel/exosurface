@@ -287,9 +287,10 @@ void it("rule: a line held in a drag while the list and then an old version open
     assert.equal((await page.read()).revision, revision);
     await key(OLD);
     await hands.sees("Museum at nine Now: Museum at ten");
-    await hers.letGo();
     // The click of letting go is the drag's, until the browser has told of it.
-    await browser.evaluate("new Promise((done) => { setTimeout(done, 100); })");
+    await browser.evaluate(`void (window.isLetGo = false, addEventListener("pointerup", () => { setTimeout(() => { window.isLetGo = true; }); }, { capture: true, once: true }))`);
+    await hers.letGo();
+    await browser.wait("window.isLetGo");
     await hands.press("Back to now");
     await hands.seesNot("Museum at nine");
     assert.deepEqual(await hers.lifted(), []);
@@ -519,8 +520,8 @@ void it("rule: a button that brings back keeps the focus while others change its
   }
 });
 
-/** The version of the act, which the page counts in, is asked for and waits until `letGo`; all else goes out. */
-const holdCount = (browser: Browser) => browser.evaluate(`(() => { const { send } = WebSocket.prototype; const late = []; const read = (data) => typeof data === "string" ? data : new TextDecoder("latin1").decode(data); WebSocket.prototype.send = function (data) { if (/\\{"version":/.test(read(data))) late.push([this, data]); else send.call(this, data); }; window.lateOnes = () => late.length; window.letGo = () => { WebSocket.prototype.send = send; for (const [one, data] of late) send.call(one, data); }; })()`);
+/** What the page asks to read of a version waits until `letGo`; all else goes out. */
+const holdReading = (browser: Browser) => browser.evaluate(`(() => { const { send } = WebSocket.prototype; const late = []; const read = (data) => typeof data === "string" ? data : new TextDecoder("latin1").decode(data); WebSocket.prototype.send = function (data) { if (/\\{"version":/.test(read(data))) late.push([this, data]); else send.call(this, data); }; window.lateOnes = () => late.length; window.letGo = () => { WebSocket.prototype.send = send; for (const [one, data] of late) send.call(one, data); }; })()`);
 
 void it("rule: who takes the version back by the key before the bar could say that it was brought back is told no more of it, and offered no Undo", { skip }, async () => {
   const surface = await trip();
@@ -528,7 +529,7 @@ void it("rule: who takes the version back by the key before the bar could say th
     const { page, hands, browser } = surface;
     await hands.look(OLD);
     await hands.sees("Added since: Tram 28");
-    await holdCount(browser);
+    await holdReading(browser);
     await hands.press("Bring this version back");
     await browser.wait("window.lateOnes() > 0");
     await hands.press("Back to now");
@@ -699,7 +700,6 @@ void it("rule: a version brought back after a clearing is what a phone's bar off
     await browser.wait(`JSON.stringify(${ROW}) === '["Undo","Outline","More"]'`);
     await hands.press("Undo");
     await browser.wait(`JSON.stringify(${ROW}) === '["Put the others back","Outline","More"]'`);
-    await browser.evaluate("new Promise((done) => setTimeout(done, 600))");
     await hands.press("Put the others back");
     await surface.says("museum", "Museum at ten");
     await surface.upToDate();
@@ -740,7 +740,7 @@ void it("rule: who takes the version back and brings it again by the key before 
     const { page, hands, browser } = surface;
     await hands.look(OLD);
     await hands.sees("Added since: Tram 28");
-    await holdCount(browser);
+    await holdReading(browser);
     await hands.press("Bring this version back");
     await browser.wait("window.lateOnes() > 0");
     await hands.press("Back to now");
@@ -761,3 +761,27 @@ void it("rule: who takes the version back and brings it again by the key before 
     await surface.close();
   }
 });
+
+for (const [what, viewport] of [["a phone", NARROW], ["a wide page", WIDE]] as const)
+  void it(`rule: on ${what} no button of an old version's bar moves as the version comes, or where there is nothing to bring back: a press on Back to now never brings back`, { skip }, async () => {
+    const surface = await trip(viewport);
+    try {
+      const { hands, browser } = surface;
+      const stand = () => browser.evaluate<readonly number[]>(`["Older version", "Newer version", "Back to now"].map((name) => document.querySelector('.old [aria-label="' + name + '"]').getBoundingClientRect().left)`);
+      await holdReading(browser);
+      await hands.look(OLD);
+      const before = await stand();
+      assert.deepEqual(await hands.buttons("Bring"), []);
+      await letGo(browser);
+      await hands.sees("Added since: Tram 28");
+      assert.deepEqual(await hands.buttons("Bring this version back"), ["Bring this version back"]);
+      assert.deepEqual(await stand(), before);
+      await hands.press("Newer");
+      await browser.wait(`document.querySelector(".old .sheet")?.innerText.includes("Museum at ten") === true`);
+      assert.deepEqual(await hands.buttons("Bring"), []);
+      assert.deepEqual(await stand(), before);
+      assert.deepEqual(surface.errors(), []);
+    } finally {
+      await surface.close();
+    }
+  });
