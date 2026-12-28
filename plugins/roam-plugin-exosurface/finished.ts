@@ -2,7 +2,7 @@
 // Kept for that is one revision a block, never words: the earlier ones are the live document's. This file alone makes the rows,
 // in the store that keeps the surface.
 import { isDeepStrictEqual } from "node:util";
-import { eq, int, query, SessionId, str } from "@earendil-works/pi-roam/v1";
+import { eq, int, SessionId, str } from "@earendil-works/pi-roam/v1";
 import type { ChangedState } from "../roam-page-code/built/live-before.js";
 import { withData } from "./dispatch.ts";
 import { surfacesPlugin } from "./plugin.ts";
@@ -26,14 +26,8 @@ export function knownOf(self: Pick<RowsSelf, "table">) {
     know: (tx: ServerTx, session: SessionId, refs: readonly string[], revision: number): void => {
       for (const ref of new Set(refs)) tx.put(rows, { session, ref, revision });
     },
-    /** After which revision what people took back is told. On a surface that has no row for it yet, after the last thing Exo knows. */
-    backAfter: async (tx: ServerTx, session: SessionId): Promise<number> => {
-      const told = await tx.get(rows, { session, ref: BACK });
-      if (told !== undefined) return told.revision;
-      let last = 0;
-      for await (const { revision } of tx.rows(rows, query(Known).where((row) => eq(row.session, session)))) last = Math.max(last, revision);
-      return last;
-    },
+    /** After which revision what people took back is told; 0: Exo was told of none yet. Not after what it changed itself since: that told it of none. */
+    backAfter: async (tx: ServerTx, session: SessionId): Promise<number> => (await tx.get(rows, { session, ref: BACK }))?.revision ?? 0,
     /** Exo was told all that was taken back up to `revision`. */
     toldBack: async (tx: ServerTx, session: SessionId, revision: number): Promise<void> => {
       const told = await tx.get(rows, { session, ref: BACK });

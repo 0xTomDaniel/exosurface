@@ -323,6 +323,17 @@ void it("shared-page#acceptance-told-reversed: what a person took back of Exo's 
   assert.equal(changesIn(press), undefined);
 });
 
+void it("rule: what was taken back before Exo changed another line is told too, once, on a surface where Exo was told of none yet", async () => {
+  const its = await trip();
+  const { exo, anns, turns } = its;
+  await worked(its);
+  await does(anns, { do: "remove", ref: "fado" });
+  await exo.change({ id: "goes on", round: 2, asked: { revision: (await anns.surface.read()).revision, edits: [{ ref: "taxi", old: "The", new: "A" }] } }, context);
+  await took(anns.press("one"));
+  await took(anns.press("two"));
+  assert.deepEqual((await turns(2)).map((words) => changesIn(words)), [[{ ref: "fado", type: "text", how: "taken back", before: { words: { "": "The fado" } } }], undefined]);
+});
+
 void it("every way to take back is told as taken back, several blocks of one press as one, and what is taken back in a pause comes with what is told next", async () => {
   const its = await trip();
   const { anns, bobs, turns } = its;
