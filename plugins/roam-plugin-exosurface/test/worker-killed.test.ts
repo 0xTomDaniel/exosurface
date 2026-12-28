@@ -407,6 +407,21 @@ for (const kind of ["press", "comment"] as const) {
   });
 }
 
+void it("tells a pick that waits behind a turn that is let go as failed too, and what was picked stays", async () => {
+  const meal = { type: "input", text: true, value: { holds: "choice", many: false, picked: [] } } as const;
+  const drawn = await page.act(insert("meal", meal, { "": "Meal" }), insert("fish", { type: "option", text: true, value: { sends: "fish" } }, { "": "Fish" }, "meal"));
+  assert.ok(drawn.ok, JSON.stringify(drawn));
+  const open = await follow(server, ann, session);
+  await atWork();
+  const picked = await (await acts()).pick({ cause: "two", page: "a page", ref: "meal", picked: ["fish"] }, context);
+  assert.ok(picked.ok, JSON.stringify(picked));
+  await accepted("two");
+  await killForGood(() => !isWatched());
+  const { causes } = await open.hears("both ends", ({ causes }) => causes.map(inWord).join() === "failed: broke,failed: broke");
+  assert.deepEqual(causes.map(({ kind }) => kind), ["press", "choice"]);
+  assert.deepEqual((await page.read()).blocks.find(({ ref }) => ref === "meal")?.value["picked"], ["fish"]);
+});
+
 void it("takes a change that names no act for the first of two open ones in its turn, and tells Exo of none that is over", async () => {
   const one = Promise.withResolvers<undefined>();
   exo = () => one.promise.then(() => ({ say: "" }));

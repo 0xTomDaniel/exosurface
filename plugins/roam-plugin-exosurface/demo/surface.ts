@@ -9,7 +9,7 @@
 //          a sentence it waits. Only the model is scripted.
 //   typing two people type in one line, Pi Roam restarts, and the time a letter takes at 200 and 800 blocks is printed
 //          (surface-typing.ts).
-//   values  Ann and Bob set each kind of value on one surface, each in a browser, outside a card and in one; then a journal of 28, 56
+//   values  Ann and Bob set each kind of value on one surface, each in a browser, outside a card and in one, and a pick is an act for Exo; then a journal of 28, 56
 //          and 112 days is written in by both, with a restart: every entry is there, and how long a letter, its save and a reload take.
 //   dragging  demo/surface-dragging.ts: Ann drags lines, a section and columns, and Bob sees it; each kind of drag is pictured.
 //   title  the surface's name above its lines in two browsers: renamed there and from outside, refused, and left in the middle of a

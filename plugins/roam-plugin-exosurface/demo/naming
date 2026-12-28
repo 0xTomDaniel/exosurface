@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # A surface's name, in a real headless Chromium on Pi Roam's offline test server, with a real session worker and a scripted model:
-#   demo/naming name     named once from the first request, and what is left when the naming call fails
-#   demo/naming rename   a name the person gives while Exo's is on its way, and one given before the first request
+#   demo/naming name     roam-home#acceptance-name: named once from the first request, and what is left when the naming call fails
+#   demo/naming rename   roam-home#acceptance-rename-race and -rename; a rename refused, and who may not rename
 # The demo itself is demo/naming.ts (in the TypeScript gate); it says what stands in. Exit 0 only when every check held.
 set -euo pipefail
 demo=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)

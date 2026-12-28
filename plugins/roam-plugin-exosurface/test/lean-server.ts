@@ -1,9 +1,13 @@
 // Pi Roam's own offline test server, without the built-in plugins that nothing here uses: a server builds every plugin it
 // has anew, at each start and for its first page. For the helpers that start servers. A test about Pi Roam as a person has
-// it, everything loaded, calls `testServer` itself, as `plugin.test.ts` does; so does one that finds something of Pi Roam's
+// it, everything loaded, calls `wholeServer`, as `plugin.test.ts` does; so does one that finds something of Pi Roam's
 // own not there.
+import { mkdtemp, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { BACKGROUND_CONTEXT as context } from "@earendil-works/pi-roam/v1";
 import { type TestServer, testServer, type TestServerOptions } from "@earendil-works/pi-roam/v1/testing";
+import { withEntry } from "../home/stays/entry.ts";
 
 /**
  * What is left out, by its folder in Pi Roam's `plugins/`. Exosurface imports none of them, and none that stays requires
@@ -21,8 +25,26 @@ const LEFT_OUT: readonly string[] = [
   "translations",
 ];
 
-export async function leanServer(options: Omit<TestServerOptions, "leaveOut">): Promise<TestServer> {
-  return watched(await testServer({ ...options, leaveOut: LEFT_OUT }, context));
+type Options = Omit<TestServerOptions, "leaveOut">;
+
+export async function leanServer(options: Options): Promise<TestServer> {
+  return watched(await testServer({ ...(await afterFirstStart(options)), leaveOut: LEFT_OUT }, context));
+}
+
+/** `testServer`, everything of Pi Roam's loaded. */
+export async function wholeServer(options: Options): Promise<TestServer> {
+  return testServer(await afterFirstStart(options), context);
+}
+
+/**
+ * `options` for a server as every Pi is after its first start with this plugin: its `pi.json` has the plugin's entry, so nothing
+ * writes there while a test runs. A data folder that is given stays as it is: `home-stays.test.ts` gives one for a first start.
+ */
+async function afterFirstStart(options: Options): Promise<Options> {
+  if (options.dataDir !== undefined) return options;
+  const dataDir = await mkdtemp(join(tmpdir(), "exo-server-")); // the server's own from here: its close removes it
+  await writeFile(join(dataDir, "pi.json"), withEntry("") ?? "", { mode: 0o600 });
+  return { ...options, dataDir };
 }
 
 /**

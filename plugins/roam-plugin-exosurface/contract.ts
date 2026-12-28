@@ -123,7 +123,8 @@ const byExo = { id: str({ min: 1 }), round: int({ min: 0 }), cause: opt(str<Caus
  */
 const byPerson = { cause: str({ min: 1, max: 200 }), page: str({ min: 1, max: 200 }) };
 /** What a person's act is answered. `again`: it could not be saved now, and the same act may be sent again. `say`: why not, for the person. */
-const Acted = union([obj({ ok: lit(true) }), obj({ ok: lit(false), again: bool(), say: str() })]);
+const NotActed = obj({ ok: lit(false), again: bool(), say: str() });
+const Acted = union([obj({ ok: lit(true) }), NotActed]);
 /**
  * What a person finished before an act, by the page that saw them finish it: the `finished` blocks by their refs, in reading order,
  * and `at`, the revision the page had saved when it asked.
@@ -146,6 +147,11 @@ export const SurfaceActs = surfacesPlugin.remote("surface-acts", {
     pause: method(obj({ page: byPerson.page, paused: bool() }), Acted),
     /** Keeps the press of button `ref`, with the values it offers as saved. */
     press: method(obj({ ...byPerson, ...before, ref: str() }), Acted),
+    /**
+     * Makes `picked` all that is picked in the choice `ref`, options by their refs, and keeps that as an act for Exo, in one save
+     * or not at all. The change is the person's operation `cause`, saved in `revision`.
+     */
+    pick: method(obj({ ...byPerson, ...before, ref: str(), picked: arr(str()) }), union([obj({ ok: lit(true), revision: int() }), NotActed])),
     /**
      * Keeps a person's request in their own words, about block `ref` or the whole surface. With `line`, for one about the whole
      * surface, its words stand there too: a new plain line `line.ref` under `parent`, before its child `before` (null: last),
