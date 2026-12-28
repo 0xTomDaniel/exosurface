@@ -1,0 +1,12 @@
+/* Exo's cursor, exo-cursor.ts, in the colors of page.css. */
+@scope (.exo-editor){
+:scope{position:relative}
+.exo-cursor{position:absolute;z-index:4;width:2px;background:var(--pi);border-radius:1px;pointer-events:none;transition:left .14s linear,top .14s linear}
+.exo-cursor span{position:absolute;left:4px;top:50%;transform:translateY(-50%);background:var(--pi);color:var(--on);font-size:11px;font-weight:650;line-height:16px;padding:0 6px;border-radius:8px;white-space:nowrap}
+.exo-cursor.up span{left:auto;right:0;top:-16px;transform:none;border-radius:8px 8px 0 8px}
+.exo-cursor.idle{opacity:.55}
+.exo-cursor.ink{transition:none;animation:none}
+.exo-cursor.writing{animation:exo-writes .8s steps(2,jump-none) infinite}
+@media (prefers-reduced-motion:reduce){.exo-cursor{transition:none}.exo-cursor.writing{animation:none}}
+}
+@keyframes exo-writes{50%{background:transparent}}

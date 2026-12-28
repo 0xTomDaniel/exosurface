@@ -12,6 +12,7 @@ import { AskExo, type SentAsk } from "./editor/asking-live.tsx";
 import type { Ref } from "./editor/blocks.ts";
 import { CommentPlaces } from "./editor/comment-places.ts";
 import { SurfaceRemoved, useExoMarks, useRound } from "./editor/exo-marks-live.tsx";
+import { useExoCursor } from "./editor/exo-cursor-live.tsx";
 import { ExoBar, ExoCircle, isLooking } from "./editor/exo-status.tsx";
 import { KeptLetters, useKeptText, useLetters } from "./editor/kept-text.tsx";
 import { useCursorBack } from "./editor/cursor-back.ts";
@@ -307,6 +308,7 @@ function Page({ session, place, title, document, acts, exo }: { readonly session
   }, [page, live]);
   const mayType = place.open === true && live.mayEdit === true;
   useRound(marks, document.plain.round, live.other, mayType);
+  const presence = useExoCursor(box, exo);
   const clearing = useClearing(mayType ? page : undefined);
   useEffect(() => {
     queueMicrotask(() => { page?.allow(mayType); });
@@ -331,6 +333,7 @@ function Page({ session, place, title, document, acts, exo }: { readonly session
       </ExoBar>
       <SurfaceTitle {...title} field={name} said={setSaid} toLines={(at) => page?.toFirst(at) ?? false} />
       <div ref={setBox} className="sheet" />
+      {presence.cursor}
       <SurfaceComments opener={opener} session={session} place={place} places={comments} causes={exo.causes} post={acts.plain.comment} takeAlong={() => looking.current?.takeAlong() ?? []} notTold={notTold}
         saved={async () => {
           await delivery?.allSettled();
