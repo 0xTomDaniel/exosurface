@@ -691,7 +691,7 @@ export function serveStore<Rows extends Forgetting>(host: ServerHost, rowsOf: (s
         // What went with it went in that act.
         for (const { ref, place } of act?.changed ?? []) if (place === "removed") await look(ref);
       }
-      const values = edits.filter((edit) => edit.do === "value");
+      const values = edits.filter((edit) => edit.do === "value" || edit.do === "priority");
       const grouped = edits.flatMap((edit) => (edit.do === "bringBack" ? (gone.get(edit.block.ref) ?? []) : [])).filter(({ was }) => was.keep?.group !== undefined);
       const from = [...values.map(({ seen = operation.seen }) => Math.min(operation.seen, seen)), ...(await Promise.all(grouped.map(async ({ by, operation: id, revision }) => ((await operationIn(tx, session, by, id))?.revision ?? revision) - 1)))];
       const since = act?.revision ?? (from.length === 0 ? null : Math.min(...from));

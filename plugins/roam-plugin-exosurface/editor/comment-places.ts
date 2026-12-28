@@ -46,6 +46,11 @@ export class CommentPlaces {
     this.#tell();
   }
 
+  /** A line shows other words now: its marks are named by them. */
+  reworded(): void {
+    this.#tell();
+  }
+
   /** Tells the readers of the blocks, once they are drawn. */
   #tell(): void {
     if (this.#telling) return;

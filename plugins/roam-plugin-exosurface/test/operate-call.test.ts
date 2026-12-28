@@ -84,11 +84,12 @@ void it("rule: since when a value was written goes to the server and never to th
     return openDelivery({ page, older: page === "page" ? [] : ["page"], recordOf: (one) => (one === "page" ? watched : record<WaitingActs>({ last: 0, acts: [], taken: {} })), calls: { operate: operateCall(send, page, letters, since) } }, context);
   };
   const time = { do: "value", ref: "museum", field: "value", value: "10:15" } as const;
+  const tag = { do: "priority", ref: "museum", priority: "high" } as const;
   const since = new WrittenSince();
   const first = open("page", since, () => new Promise(() => undefined)); // The page is gone before the answer.
-  void first.deliver("operate", "act", { id: "act", seen: 2, edits: since.kept("act", [{ ...time, seen: 1 }]) } as unknown as Operation);
+  void first.deliver("operate", "act", { id: "act", seen: 2, edits: since.kept("act", [{ ...time, seen: 1 }, { ...tag, seen: 1 }]) } as unknown as Operation);
   await new Promise(setImmediate);
   await open("later", new WrittenSince(), () => ({ ok: true })).settled("act");
-  assert.deepEqual(sent, [[{ ...time, seen: 1 }], [time]]);
+  assert.deepEqual(sent, [[{ ...time, seen: 1 }, { ...tag, seen: 1 }], [time, tag]]);
   assert.ok(kept.length > 0 && kept.every((one) => !one.includes('"seen":1')), "on the device");
 });

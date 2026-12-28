@@ -163,7 +163,7 @@ async function opensNew(stage: Stage): Promise<void> {
     const { content, title, told, other, outside } = await window.browser.evaluate<PageWords>("person.page()");
     // Beside the surface: her own name, which is Pi Roam's, and the sidebar. On it: the name it has as its title, and its line on Exo.
     assert.deepEqual({ content, title, told, other, outside }, {
-      content: [], title: ["New surface"], told: ["Exo can edit this surface."], other: [], outside: ["Mia", "New surface", "Home", "New surface", "Notes", "Plan"],
+      content: [], title: ["New surface"], told: ["Exo can edit here. A purple edge marks its changes."], other: [], outside: ["Mia", "New surface", "Home", "New surface", "Notes", "Plan"],
     });
     const now = await window.read();
     assert.equal(now.title, "New surface");

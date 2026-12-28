@@ -2,9 +2,10 @@
 // makes to a real Roam server. What one act of it does to a surface is the document's own: live-back.test.ts.
 import assert from "node:assert/strict";
 import { after, before, it } from "node:test";
-import { BACKGROUND_CONTEXT as context, type SessionId, uuidv7 } from "@earendil-works/pi-roam/v1";
-import { type PagePerson, person, type TestServer, thingsStore } from "@earendil-works/pi-roam/v1/testing";
+import { BACKGROUND_CONTEXT as context, type SessionId, until, uuidv7 } from "@earendil-works/pi-roam/v1";
+import { type PagePerson, person, type TestServer, thingsStore, within } from "@earendil-works/pi-roam/v1/testing";
 import { follow } from "../demo/report-follower.ts";
+import { SurfaceDocument } from "../document-contract.ts";
 import { everyKind, insert, plain, table } from "./every-kind.ts";
 import { exoOf, clientOf, newSurface, personAt, startServer } from "./support.ts";
 import { done, named, type Stood, type VersionsPage, versionsPage } from "./versions-page.ts";
@@ -155,6 +156,27 @@ void it("rule: one block is brought back, changed or gone, with the Keep, the pr
   await undo(page, "all back", "undo");
   await undo(page, "b back", "undo b");
   assert.deepEqual(await words(), { a: "One", c: "Third", mine: "Mine" });
+});
+
+void it("rule: a version that sets a time ends Exo's suggestion beside it for every page, and a time of Exo's that it takes the place of is no part of what Exo did, until it is undone", async () => {
+  const input = (ref: string, value: string) => insert(ref, { type: "input", text: true, value: { holds: "time", value } }, { "": ref });
+  const { session, page } = await surfaceOf(input("museum", "09:00"), input("tram", "07:00"));
+  const old = named(await page.finish("one"));
+  const exos = await (await server.client(exoOf(session), context)).get(SurfaceDocument, { session }, context);
+  const time = (ref: string, value: string) => ({ do: "value", ref, field: "value", value }) as const;
+  const { revision: seen } = done(await exos.operate({ id: "tram", seen: (await page.read()).revision, round: 7, edits: [time("tram", "08:00")] }, context));
+  await changed(page, time("museum", "10:15"));
+  assert.equal((await exos.operate({ id: "museum", seen, round: 7, edits: [time("museum", "09:30")] }, context)).ok, false);
+  const beside = (many: number) => until(page.live, ({ suggestions }) => suggestions.length === many, within(`${String(many)} suggestions`, context));
+  const now = async () => [done(await exos.round(context)).blocks.map(({ ref }) => ref), (await page.read()).blocks.map(({ value }) => value["value"])];
+  await beside(1);
+  assert.deepEqual(await now(), [["tram"], ["10:15", "08:00"]]);
+  done(await page.bringBack("back", old));
+  await beside(0);
+  assert.deepEqual(await now(), [[], ["09:00", "07:00"]]);
+  await undo(page, "back", "undo");
+  assert.deepEqual(await now(), [["tram"], ["10:15", "08:00"]]);
+  exos.release();
 });
 
 void it("rule: a line that went with the card it stood in is in Removed by itself once an older version has the card back without it, and is put back there", async () => {

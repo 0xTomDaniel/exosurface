@@ -6,8 +6,8 @@ import type {BlockBody, Ref} from '../../roam-plugin-exosurface/editor/blocks.ts
 import type {Author} from '../../roam-plugin-exosurface/editor/exo-on-surface.ts';
 import {anySurface, randomOf} from '../../roam-plugin-exosurface/test/any-surface.ts';
 import {backEdits, type VersionBlock} from '../legacy/surface/src/live-back.ts';
-import {removedBlocks} from '../legacy/surface/src/live-before.ts';
-import {apply, finish, readSurface, type Block, type Edit, type OperationRow, type RemovedRow, type Shown} from '../legacy/surface/src/live-document.ts';
+import {latestRound, removedBlocks, roundBlocks} from '../legacy/surface/src/live-before.ts';
+import {apply, finish, readSurface, suggestionsAfter, type Block, type Edit, type OperationRow, type RemovedRow, type Shown, type Suggestion} from '../legacy/surface/src/live-document.ts';
 import {goneBefore} from '../legacy/surface/src/live-moves.ts';
 import {savedIn} from '../legacy/surface/src/live-sections.ts';
 
@@ -26,19 +26,23 @@ class Desk {
   words = named<string>();
   removed = named<RemovedRow>();
   acts: OperationRow[] = [];
+  /** Exo's suggestions that stand. */
+  standing: readonly Suggestion[] = [];
   #surface() {
     const read = readSurface({head: this.head.revision === 0 ? undefined : this.head, order: this.order, blocks: Object.values(this.blocks)});
     assert.ok(read.ok);
     return read.surface;
   }
-  take(author: Author, edits: readonly Edit[]) {
+  /** `seen`: the revision the author made the edits on. */
+  take(author: Author, edits: readonly Edit[], seen = this.head.revision) {
     const [first] = edits, gone = (ref: Ref) => json(this.removed[ref] ?? null);
     const act = first?.do === 'undo' && 'operation' in first ? this.acts.find(({id}) => id === first.operation) ?? null : first?.do === 'putBack' ? this.acts.find(({id}) => id === this.removed[first.ref]?.operation) ?? null : null;
-    const since = first?.do === 'undo' && 'rounds' in first ? 0 : act?.revision ?? Math.min(this.head.revision, ...edits.flatMap(edit => edit.do === 'bringBack' ? this.acts.find(({id}) => id === this.removed[edit.block.ref]?.operation)?.revision ?? [] : []).map(revision => revision - 1));
+    const since = first?.do === 'undo' && 'rounds' in first ? 0 : act?.revision ?? Math.min(seen, ...edits.flatMap(edit => edit.do === 'bringBack' ? this.acts.find(({id}) => id === this.removed[edit.block.ref]?.operation)?.revision ?? [] : []).map(revision => revision - 1));
     const past = act === null || first?.do !== 'undo' ? null : goneBefore(act);
     if (act !== null && past !== null) this.acts.filter(({revision}) => revision < act.revision).reverse().some(past.isLast);
     const known = {before: null, ...past !== null && {went: past.went}, used: (ref: Ref) => gone(ref) !== null, removed: gone, cut: null, act, later: this.acts.filter(({revision}) => revision > since)};
-    const outcome = apply(this.#surface(), {id: `op${String(this.head.revision + 1)}`, author, time: '2026-12-28T10:00:00.000Z', seen: this.head.revision, edits, ...author.kind === 'exo' ? {round: 1, why: 'So it is complete'} : {}}, known, (ref, slot) => this.words[`${ref} ${slot}`] ?? '');
+    const outcome = apply(this.#surface(), {id: `op${String(this.head.revision + 1)}`, author, time: '2026-12-28T10:00:00.000Z', seen, edits, ...author.kind === 'exo' ? {round: 1, why: 'So it is complete'} : {}}, known, (ref, slot) => this.words[`${ref} ${slot}`] ?? '');
+    this.standing = suggestionsAfter(this.standing, outcome);
     if (!outcome.ok) return outcome;
     const {save} = outcome;
     assert.ok(save);
@@ -279,6 +283,59 @@ void test('rule: what Exo did in a round is still taken back after one of its bl
   assert.ok(!took.ok && took.code === 'gone');
   desk.act({do: 'undo', rounds: [1], refs: ['a']});
   assert.deepEqual(desk.shown().map(({ref, words}) => [ref, words['']]), [['a', 'One'], ['b', 'Two']]);
+});
+
+const at = (value: string): Edit => ({do: 'value', ref: 'at', field: 'value', value}), cost = (number: number): Edit => ({do: 'value', ref: 't1', field: 'cell:cost', value: {number, unit: '$'}});
+const tag = (ref: Ref, priority: 'high' | 'low' | null): Edit => ({do: 'priority', ref, priority});
+const timed = () => deskOf(put('at', {type: 'input', text: true, value: {holds: 'time', value: '09:00'}}, {'': 'Museum'}), say('a', 'One'), ...table('t'));
+
+void test('rule: a time and an amount of Exo\'s that a version took the place of are no part of its round any more, its priority still is; after an undo of the version all of it is, and after a redo not', () => {
+  const desk = timed(), version = desk.version();
+  desk.by(exo, at('10:00'), cost(7), tag('a', 'high'));
+  const told = () => {
+    const latest = latestRound(desk.acts);
+    assert.ok(latest);
+    return roundBlocks({...desk.head, order: desk.order, blocks: new Map(Object.entries(desk.blocks))}, latest, ref => desk.removed[ref], () => () => ({last: undefined, earlier: []})).map(({ref}) => ref);
+  };
+  assert.deepEqual(told(), ['at', 'a', 't1']);
+  const undo = desk.undo(desk.back(version));
+  assert.deepEqual(told(), ['at', 'a', 't1']);
+  desk.undo(undo);
+  assert.deepEqual([told(), desk.blocks['at']?.value['value'], desk.blocks['a']?.priority], [['a'], '09:00', 'high']);
+  desk.act({do: 'undo', rounds: [1], refs: told()});
+  assert.deepEqual([told(), desk.blocks['a']?.priority, desk.edits(version)], [[], null, {ok: true, edits: []}]);
+});
+
+void test('rule: a version brought back is to Exo\'s suggestions what the same change by hand is: that of a time it sets ends, that of a time it leaves and of a priority stays, and a line it takes away has none', () => {
+  const beside = () => {
+    const desk = timed(), older = desk.version();
+    desk.act(say('new', 'New'));
+    const seen = desk.head.revision;
+    desk.act(at('10:15'), tag('at', 'high'), tag('new', 'high'));
+    const latest = desk.version();
+    desk.act({do: 'text', ref: 'a', old: 'One', new: 'Two'});
+    for (const edit of [at('09:30'), tag('at', 'low'), tag('new', 'low')]) assert.ok(!desk.take(exo, [edit], seen).ok);
+    return {desk, older, latest, has: () => desk.standing.map(({ref, field}) => `${ref} ${field}`)};
+  };
+  const all = ['at value', 'at priority', 'new priority'];
+  const one = beside();
+  assert.deepEqual(one.has(), all);
+  one.desk.back(one.latest);
+  assert.deepEqual(one.has(), all, 'the time and the lines are as in that version');
+  one.desk.back(one.older);
+  assert.deepEqual([one.has(), one.desk.blocks['at']?.value['value'], one.desk.blocks['at']?.priority], [['at priority'], '09:00', 'high']);
+  const hand = beside();
+  hand.desk.act(at('09:00'), {do: 'remove', ref: 'new'});
+  assert.deepEqual(hand.has(), one.has());
+});
+
+void test('rule: Exo\'s time from before a version was brought back does not go in over it, and is a suggestion beside it', () => {
+  const desk = timed(), version = desk.version();
+  desk.act(at('10:15'), cost(5));
+  const seen = desk.head.revision;
+  desk.back(version);
+  assert.ok(!desk.take(exo, [at('09:30'), cost(7)], seen).ok);
+  assert.deepEqual([desk.blocks['at']?.value['value'], desk.standing.map(({field, value}) => [field, value])], ['09:00', [['value', {time: '09:30'}], ['cell:cost', {number: 7, unit: '$'}]]]);
 });
 
 void test('rule: only a person brings back, only a block that went, and what was brought back is nothing to bring back again', () => {
