@@ -6,8 +6,10 @@ import type { Suggested } from "./suggestion.ts";
 import { shown, type SurfaceBlock } from "./surface-page.ts";
 
 export type ValueEdit = Extract<Edit, { do: "value" }>;
-/** What the page says at once of what a person did, and asks nobody: what they wrote is no value, the block is kept, or it is gone. */
-export type NotRead = "notTime" | "notNumber" | "keptStays" | "gone";
+/** Why what a person wrote is no value. */
+export type NotRead = "notTime" | "notNumber";
+/** What the page says at once of what a person did, and asks nobody: the block is kept, or it is gone. */
+export type NotDone = "keptStays" | "gone";
 
 /** "14:00" of a time as people write it; null when it is none. */
 export function timeOf(said: string): string | null {
@@ -79,8 +81,9 @@ export function cellEdits(blocks: readonly SurfaceBlock[], ref: Ref, field: Fiel
   return was !== undefined && "number" in was && was.number === now.value && was.unit === now.unit ? [] : set({ number: now.value, unit: now.unit });
 }
 
-/** The edits that give a block the time or amount that Exo suggests: an ordinary change of the person's, made on what they see now. */
-export function suggestedEdits(block: SurfaceBlock, { ref, field, value }: Suggested): readonly ValueEdit[] {
+/** The edits that give a block the time, amount or priority that Exo suggests: an ordinary change of the person's, made on what they see now. */
+export function suggestedEdits(block: SurfaceBlock, { ref, field, value }: Suggested): readonly (ValueEdit | Extract<Edit, { do: "priority" }>)[] {
+  if ("priority" in value) return [{ do: "priority", ref, priority: value.priority }];
   if (block.type === "item") return [{ do: "value", ref, field, value: { ...value } }];
   const parts = "time" in value ? { value: value.time } : "number" in value ? { value: value.number, unit: value.unit, ...(value.as !== undefined && { as: value.as }) } : {};
   return Object.entries(parts).map(([part, said]) => ({ do: "value", ref, field: part, value: said }));

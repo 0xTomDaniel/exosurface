@@ -1,14 +1,20 @@
-// shared-page#acceptance-person-wins in real browsers on a real Pi Roam server: a person and Exo change the same time or amount,
-// the person's stands whichever comes first, and Exo's stands beside it to use or to let go.
+// shared-page#acceptance-person-wins in real browsers on a real Pi Roam server: a person and Exo change the same time, amount
+// or priority, the person's stands whichever comes first, and Exo's stands beside it to use or to let go.
 import assert from "node:assert/strict";
 import { it } from "node:test";
 import { BACKGROUND_CONTEXT as context } from "@earendil-works/pi-roam/v1";
+import { SurfaceActs } from "../contract.ts";
 import { SurfaceDocument } from "../document-contract.ts";
 import type { InputBlock } from "../editor/blocks.ts";
 import { drawing, insert, rowOf } from "./every-kind.ts";
+import { NARROW } from "../demo/surface-page.ts";
+import { cursorIs } from "./exo-presence.ts";
+import { handleOn } from "./moving-hands.ts";
 import { oneServer, skip } from "./one-server.ts";
+import { priorityOn } from "./priority-hands.ts";
 import { exoOf } from "./support.ts";
 import { undoingOn } from "./undoing-hands.ts";
+import { seenUntil, watch } from "./words-seen.ts";
 
 const openSurface = await oneServer();
 type Surface = Awaited<ReturnType<typeof openSurface>>;
@@ -33,12 +39,12 @@ const type = async (surface: Surface, ref: string, field: string, words: string)
   await surface.browser.evaluate(`${one}.focus(); ${one}.select()`);
   await surface.typeEach(words);
 };
-/** Exo sets one value, made on what it saw at revision `seen`. */
+/** Exo sets one value, or with the field "priority" that, made on what it saw at revision `seen`. */
 async function exoSets({ page, session, exo }: Surface, seen: number | null, ref: string, field: string, value: unknown) {
   const held = await (await page.server.client(exoOf(session), context)).get(SurfaceDocument, { session }, context);
   try {
     const { revision } = await exo.read();
-    return await held.operate({ id: `${ref} ${JSON.stringify(value)} ${String(revision)}`, seen: seen ?? revision, round: 7, edits: [{ do: "value", ref, field, value }] }, context);
+    return await held.operate({ id: `${ref} ${JSON.stringify(value)} ${String(revision)}`, seen: seen ?? revision, round: 7, edits: [field === "priority" ? { do: "priority", ref, priority: value as "low" | null } : { do: "value", ref, field, value }] }, context);
   } finally {
     held.release();
   }
@@ -82,6 +88,31 @@ void it("shared-page#acceptance-person-wins: Exo's change comes while the person
     await press(bob, "Let $180 for Trains go");
     await Promise.all([beside(surface), beside(bob)]);
     await surface.values({ trains: "$200" });
+    assert.deepEqual(surface.errors(), []);
+  } finally {
+    await surface.close();
+  }
+});
+
+void it("rule: a suggestion comes beside a value while Exo's words still come in its line, which go on as if typed", { skip }, async () => {
+  const surface = await openSurface(BLOCKS);
+  try {
+    const seen = await revisionOf(surface);
+    await surface.fill("museum", "10:15", "Enter");
+    await surface.values({ museum: "10:15" });
+    await surface.browser.evaluate("document.activeElement.blur()");
+    const words = "The museum on the hill, with the view of the river and the bridge. ".repeat(13).trim();
+    await watch(surface.browser, "museum");
+    // What was seen when it came.
+    await surface.browser.evaluate(`new MutationObserver((_, own) => { if (!document.querySelector(".sug")) return; own.disconnect(); window.then = window.seen.at(-1).eye; }).observe(document.querySelector(".sheet"), { childList: true, subtree: true })`);
+    assert.ok((await surface.exo.act({ do: "text", ref: "museum", old: "Museum", new: words })).ok);
+    await surface.browser.wait("window.seen.length > 3");
+    assert.equal((await exoSets(surface, seen, "museum", "value", "09:30")).ok, false);
+    await beside(surface, "museum Exo: 09:30 Use");
+    const steps = (await seenUntil(surface.browser, words)).filter(({ all }) => all === words).map(({ eye }) => eye);
+    const then = await surface.browser.evaluate<string>("window.then");
+    assert.ok(then !== words && steps.indexOf(then) < steps.length - 2, `it came at ${String(then.length)} of ${String(words.length)} letters`);
+    assert.ok(steps.every((eye, n) => words.startsWith(eye) && eye.length > (steps[n - 1]?.length ?? -1)), "letter after letter");
     assert.deepEqual(surface.errors(), []);
   } finally {
     await surface.close();
@@ -146,7 +177,7 @@ async function twoThatUndo() {
   const both = async (values: Readonly<Record<string, string>>, ...all: readonly string[]) => {
     await Promise.all([surface, bob].map(async (one) => { await one.values(values); await beside(one, ...all); }));
   };
-  return { surface, both, ...undoingOn(surface.browser) };
+  return { surface, bob, both, ...undoingOn(surface.browser) };
 }
 
 void it("shared-page#acceptance-undo: Exo's value taken with Use is one act of hers: undone her own is back, beside nothing; done again it is Exo's", { skip }, async () => {
@@ -199,6 +230,80 @@ void it("shared-page#acceptance-undo: her value that stands over Exo's, undone, 
     await undo();
     await undo();
     await both({ museum: "09:00", trains: "$180" });
+    assert.deepEqual(surface.errors(), []);
+  } finally {
+    await surface.close();
+  }
+});
+
+void it("shared-page#acceptance-person-wins: Exo tags the line while the person's menu is open; theirs stands and Exo's beside it for both; Use is one act, which one undo takes back", { skip }, async () => {
+  const { surface, bob, undo } = await twoThatUndo();
+  try {
+    const [hers, his] = [priorityOn(surface.browser), priorityOn(bob.browser)];
+    const both = async (said: string, ...all: readonly string[]) => { await Promise.all([hers.says("museum", said), his.says("museum", said), beside(surface, ...all), beside(bob, ...all)]); };
+    await handleOn(surface.browser).press("museum");
+    await handleOn(surface.browser).choose("Priority…");
+    assert.ok((await exoSets(surface, null, "museum", "priority", "low")).ok);
+    await both("Low");
+    await handleOn(surface.browser).choose("High");
+    await both("High", "museum Exo: low priority Use");
+    const before = await revisionOf(surface);
+    await press(surface, "Use low priority for Museum");
+    await both("Low");
+    assert.equal(await revisionOf(surface), before + 1);
+    await undo();
+    await both("High");
+    assert.deepEqual(surface.errors(), []);
+  } finally {
+    await surface.close();
+  }
+});
+
+void it("shared-page#acceptance-person-wins: the person's typed tag was first; Exo's \"no priority\" stands under its time's suggestion, neither moves the other, and × lets it go for both", { skip }, async () => {
+  const surface = await openSurface(BLOCKS);
+  try {
+    const bob = await surface.another("Bob");
+    assert.ok((await exoSets(surface, null, "museum", "priority", "medium")).ok);
+    await priorityOn(surface.browser).says("museum", "Medium");
+    const seen = await revisionOf(surface);
+    await surface.fill("museum", "10:15", "Enter");
+    await surface.putCaret("museum", 0);
+    await surface.typeEach("!high ");
+    await priorityOn(bob.browser).says("museum", "High");
+    assert.equal((await exoSets(surface, seen, "museum", "value", "09:30")).ok, false);
+    assert.equal((await exoSets(surface, seen, "museum", "priority", null)).ok, false);
+    const all = ["museum Exo: 09:30 Use", "museum Exo: no priority Use"];
+    await Promise.all([beside(surface, ...all), beside(bob, ...all)]);
+    // Drawn again, the focus stays in it.
+    await bob.browser.evaluate(`document.querySelector('.sug [aria-label="Use 09:30 for Museum"]').focus()`);
+    await surface.fill("trains", "250", "Enter");
+    await bob.values({ trains: "$250" });
+    assert.equal(await bob.browser.evaluate("document.activeElement.ariaLabel"), "Use 09:30 for Museum");
+    await press(bob, "Let no priority for Museum go");
+    await Promise.all([beside(surface, "museum Exo: 09:30 Use"), beside(bob, "museum Exo: 09:30 Use")]);
+    await priorityOn(surface.browser).says("museum", "High");
+    assert.deepEqual(surface.errors(), []);
+  } finally {
+    await surface.close();
+  }
+});
+
+void it("rule: a suggestion stays where Exo's cursor comes to its line, wide and narrow", { skip }, async () => {
+  const surface = await openSurface(BLOCKS);
+  try {
+    const seen = await revisionOf(surface);
+    await surface.fill("museum", "10:15", "Enter");
+    await surface.values({ museum: "10:15" });
+    assert.equal((await exoSets(surface, seen, "museum", "value", "09:30")).ok, false);
+    const { mark, read } = await (await surface.page.server.client(exoOf(surface.session), context)).get(SurfaceActs, { session: surface.session }, context);
+    const { revision } = await read({}, context) as { readonly revision: number };
+    await mark({ id: "tags", round: 7, asked: { revision, marks: [{ ref: "museum", priority: "high" }] } }, context);
+    await priorityOn(surface.browser).says("museum", "High");
+    for (const narrow of [false, true]) {
+      if (narrow) await surface.browser.size(NARROW);
+      await cursorIs({ browser: surface.browser, wait: (what) => surface.browser.wait(what) }, "museum: Exo", false);
+      await beside(surface, "museum Exo: 09:30 Use");
+    }
     assert.deepEqual(surface.errors(), []);
   } finally {
     await surface.close();

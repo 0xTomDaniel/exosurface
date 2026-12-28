@@ -2,10 +2,11 @@
 import assert from "node:assert/strict";
 import { it } from "node:test";
 import type { Browser } from "@earendil-works/pi-roam/v1/testing";
-import { holdBack, letGo } from "../demo/surface-page.ts";
+import { holdBack, letGo, NARROW, WIDE } from "../demo/surface-page.ts";
 import type { InputBlock } from "../editor/blocks.ts";
 import { insert, plain } from "./every-kind.ts";
 import { oneServer, skip } from "./one-server.ts";
+import { pageClock } from "./page-clock.ts";
 
 const openSurface = await oneServer();
 const input = (ref: string, value: InputBlock["value"], words: string) => insert(ref, { type: "input", text: true, value }, { "": words });
@@ -88,39 +89,43 @@ void it("a refused change shows the surface's value again, and why; without the 
 const stopClock = (browser: Browser) => browser.evaluate("(() => { const { now } = Date, at = now(); Date.now = () => at; window.sixLater = () => { Date.now = () => now() + 6_000; }; })()");
 const sixLater = (browser: Browser) => browser.evaluate("window.sixLater()");
 
-void it("says why a word is no number and a wrong time no time, where the person sees it far down the page, and a later act leaves it to be read", { skip }, async () => {
-  const lines = Array.from({ length: 60 }, (_, n) => insert(`l${String(n)}`, plain, { "": `line ${String(n)}` }));
-  const surface = await openSurface([...lines, ...BLOCKS]);
-  try {
-    const { browser } = surface;
-    /** The reason is on the screen, with nothing over it, while its field is. */
-    const seen = async (why: string, field: string) => {
-      await browser.wait(`((alert) => { if (alert?.innerText.trim() !== ${JSON.stringify(why)}) return false;
-        const inView = (one) => { const { top, bottom, left, width } = one.getBoundingClientRect(), hit = document.elementFromPoint(left + width / 2, (top + bottom) / 2); return top >= 0 && bottom <= innerHeight && (one === hit || one.contains(hit)); };
-        return inView(alert) && inView(${field}); })(document.querySelector("[role=alert]"))`);
-    };
-    await stopClock(browser);
-    await browser.evaluate(`${surface.part("rice", ".val")}.scrollIntoView({ block: "center" })`);
-    await surface.fill("rice", "lots", "Enter");
-    await surface.values({ rice: "20 kilograms" });
-    await seen("Use a number, like 50 or 30 pages.", surface.part("rice", ".val"));
-    // An act that goes well right after it.
-    await surface.tick("todo");
-    await surface.saved((blocks) => { assert.deepEqual(blocks.get("todo")?.value, { holds: "check", value: true }); });
-    await seen("Use a number, like 50 or 30 pages.", surface.part("rice", ".val"));
-    await surface.fill("time", "noon", "Enter");
-    await surface.values({ time: "09:00" });
-    await seen("Use a time like 14:00 or 2pm.", surface.part("time", ".when"));
-    // It could be read by now: it stands until the next act that goes well.
-    await sixLater(browser);
-    await seen("Use a time like 14:00 or 2pm.", surface.part("time", ".when"));
-    await surface.fill("time", "12:00", "Enter");
-    await browser.wait(`document.querySelector("[role=alert]") === null`);
-    assert.deepEqual(surface.errors(), []);
-  } finally {
-    await surface.close();
-  }
-});
+for (const size of [NARROW, WIDE])
+  void it(`a time or a number that cannot be read is said in Exo's bar, moves nothing, and goes after five seconds or once it can be read, ${String(size.width)} wide`, { skip }, async () => {
+    const lines = Array.from({ length: 60 }, (_, n) => insert(`l${String(n)}`, plain, { "": `line ${String(n)}` }));
+    const surface = await openSurface([...lines, ...BLOCKS], size);
+    try {
+      const { browser } = surface;
+      const { pass } = await pageClock(browser);
+      await surface.values({ rice: "20 kilograms", time: "09:00" });
+      const bar = () => browser.evaluate<string>(`document.querySelector(".exo-bar [role=status]").textContent`);
+      const says = (words: string) => browser.wait(`document.querySelector(".exo-bar [role=status]").textContent === ${JSON.stringify(words)}`);
+      /** Where the circle, the bar's end and the field stand, and what the foot of the page says. */
+      const stands = () => browser.evaluate(`[...[".exo-circle [role=img]", ".exo-bar", '[data-id="rice"]'].map((one) => Math.round(document.querySelector(one).getBoundingClientRect().bottom)), document.querySelector(".foot .status")?.textContent ?? ""]`);
+      const [NUMBER, TIME] = ["Use a number, like 50 or 30 pages.", "Use a time like 14:00 or 2pm."];
+      await browser.evaluate(`${surface.part("rice", ".val")}.scrollIntoView({ block: "center" })`);
+      const before = await stands();
+      await surface.fill("rice", "lots", "Enter");
+      await says(NUMBER);
+      await surface.values({ rice: "20 kilograms" });
+      assert.deepEqual(await stands(), before);
+      // An act that goes well right after it leaves it to be read.
+      await surface.tick("todo");
+      await surface.saved((blocks) => { assert.deepEqual(blocks.get("todo")?.value, { holds: "check", value: true }); });
+      await pass(3_000);
+      assert.equal(await bar(), NUMBER);
+      await pass(2_500);
+      assert.notEqual(await bar(), NUMBER);
+      await surface.fill("time", "noon", "Enter");
+      await says(TIME);
+      await surface.values({ time: "09:00" });
+      // The time it has is right too, and changes nothing.
+      await surface.fill("time", "9:00", "Enter");
+      await browser.wait(`document.querySelector(".exo-bar [role=status]").textContent !== ${JSON.stringify(TIME)}`);
+      assert.deepEqual(surface.errors(), []);
+    } finally {
+      await surface.close();
+    }
+  });
 
 void it("why an act was refused is still there to be read after a later act went well", { skip }, async () => {
   const surface = await openSurface(BLOCKS);

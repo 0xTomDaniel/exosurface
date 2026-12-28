@@ -3,6 +3,7 @@ import { type SessionId, str, uuidv7 } from "@earendil-works/pi-roam/v1";
 import { ErrorLine, NotAvailable, plugin, slotOf, useHeld, useHost, useMe } from "@earendil-works/pi-roam/v1/web";
 import { type ReactNode, useEffect, useState } from "react";
 import { SurfacePlace } from "./contract.ts";
+import { useNoField } from "./editor/cursor-back.ts";
 
 /** The browser's own id for its person. */
 const BrowserSlot = plugin("exosurface.surfaces").pageSlot<string>("browser", {
@@ -46,6 +47,7 @@ function Claiming({ session, children }: Parameters<typeof OwnPage>[0]) {
   useEffect(() => {
     if (lost !== null) setAnswered({ page, lost });
   }, [page, lost]);
+  useNoField(place.kind === "unavailable");
   if (place.kind === "failed") return <ErrorLine text={place.error} />;
   if (place.kind === "unavailable") return <NotAvailable />;
   const older = lost ?? (answered?.page === page ? answered.lost : undefined);

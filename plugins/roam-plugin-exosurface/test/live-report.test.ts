@@ -39,11 +39,12 @@ void it("shared-page#acceptance-look-starts, acceptance-look-nothing: says withi
     await estimate.page.browser.reload();
     await says(estimate, LOOKS);
     await circle(estimate, "Exo is working");
-    const before = await estimate.saved();
+    const marked = () => estimate.page.browser.evaluate(`[...document.querySelectorAll(".sheet .b.add, .sheet .exo-did, .sheet .went, .sheet .batch")].map((one) => one.textContent)`);
+    const before = [await estimate.saved(), await marked()];
     free();
     await says(estimate, NOTHING);
     await circle(estimate, "Exo is at rest");
-    assert.deepEqual(await estimate.saved(), before);
+    assert.deepEqual([await estimate.saved(), await marked()], before, "nothing is changed, and no block has a new mark");
     assert.equal(estimate.turns().length, 2, "one look");
     assert.deepEqual([estimate.page.browser.errors, estimate.page.server.errors], [[], []]);
   } finally {

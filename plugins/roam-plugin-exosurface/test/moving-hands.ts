@@ -48,7 +48,7 @@ export function handleOn(browser: Browser) {
   };
   const letGo = () => mouse("mouseReleased", at);
   return {
-    handle, there, mouse, middle, items, lift, letGo,
+    handle, there, mouse, middle, items, lift, letGo, touch: tap,
     drag: async (ref: string, to: To) => {
       await lift(ref, to);
       await letGo();

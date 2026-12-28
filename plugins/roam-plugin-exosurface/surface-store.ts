@@ -686,7 +686,7 @@ export function serveStore<Rows extends Forgetting>(host: ServerHost, rowsOf: (s
         // What went with it went in that act.
         for (const { ref, place } of act?.changed ?? []) if (place === "removed") await look(ref);
       }
-      const values = edits.filter((edit) => edit.do === "value");
+      const values = edits.filter((edit) => edit.do === "value" || edit.do === "priority");
       const since = act?.revision ?? (values.length === 0 ? null : Math.min(operation.seen, ...values.map(({ seen = operation.seen }) => seen)));
       let later = since === null ? [] : await operationsAfter(tx, session, since);
       if (undo !== undefined && "rounds" in undo) {

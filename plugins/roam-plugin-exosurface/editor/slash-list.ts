@@ -1,4 +1,5 @@
 // The list a slash opens under the line it is typed in: arrows, Enter, Escape or a press. The cursor stays in the line.
+import { keepAt } from "./list-place.ts";
 import type { Pick } from "./writing.ts";
 
 export interface SlashList {
@@ -20,16 +21,15 @@ export function openSlashList(beside: HTMLElement): SlashList {
   list.setAttribute("aria-label", "Blocks");
   let open: { readonly line: HTMLElement; readonly picks: readonly Pick[]; readonly picked: (pick: Pick) => void } | undefined;
   let at = 0;
+  let leave: () => void = () => undefined;
 
   const close = () => {
     if (!open) return;
     for (const name of ["aria-controls", "aria-activedescendant", "aria-autocomplete"]) open.line.removeAttribute(name);
     open = undefined;
     list.remove();
-    document.removeEventListener("scroll", follow, true);
+    leave();
   };
-  /** The line went elsewhere on the screen. */
-  const follow = () => { if (open) place(open.line); };
   const go = (to: number) => {
     if (!open) return;
     at = (to + open.picks.length) % open.picks.length;
@@ -42,13 +42,6 @@ export function openSlashList(beside: HTMLElement): SlashList {
     const [pick, picked] = [open?.picks[n], open?.picked];
     close();
     if (pick) picked?.(pick);
-  };
-  /** Under the line, or above it where there is more room. */
-  const place = (line: HTMLElement) => {
-    const { left, top, bottom } = line.getBoundingClientRect();
-    const { offsetHeight: high, offsetWidth: wide } = list;
-    list.style.left = `${String(Math.max(6, Math.min(left, innerWidth - wide - 6)))}px`;
-    list.style.top = `${String(bottom + high + 8 > innerHeight && top > high ? top - high - 4 : bottom + 4)}px`;
   };
   return {
     close,
@@ -74,11 +67,11 @@ export function openSlashList(beside: HTMLElement): SlashList {
       if (!list.isConnected) {
         beside.after(list);
         list.showPopover();
-        document.addEventListener("scroll", follow, true);
         line.setAttribute("aria-controls", list.id);
         line.setAttribute("aria-autocomplete", "list");
       }
-      place(line);
+      leave();
+      leave = keepAt(list, line, 6);
       go(0);
     },
     key(event) {

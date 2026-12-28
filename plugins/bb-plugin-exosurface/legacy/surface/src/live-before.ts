@@ -3,6 +3,7 @@
 // operation that changes them; nothing is kept for each letter or batch.
 // And the list of the blocks someone removed, from the rows their removal left.
 import {actsOf, lastOf, placeBack, standing} from './live-moves.ts';
+import {valueNamed} from './live-suggestions.ts';
 import type {Block, OperationRow, RemovedRow, Surface} from './live-document.ts';
 import type {Ref} from '../../../../roam-plugin-exosurface/editor/blocks.ts';
 
@@ -162,10 +163,16 @@ export interface RoundBlock {ref: Ref; before: State | null; after: State | null
 /** Whether two JSON values are the same, whatever the order of their keys. */
 export const isSame = (one: unknown, two: unknown): boolean => typeof one !== 'object' || one === null || typeof two !== 'object' || two === null ? one === two
   : Array.isArray(one) === Array.isArray(two) && Object.keys(one).length === Object.keys(two).length && Object.entries(one).every(([key, its]) => Object.hasOwn(two, key) && isSame(its, (two as Record<string, unknown>)[key]));
+/** The values of a block by the names of their fields, a cell's as an edit has it. */
+function valuesOf({type, value: {fields, ...rest}}: State): [string, unknown][] {
+  if (type !== 'item') return Object.entries({fields, ...rest});
+  return [...Object.entries(rest), ...Object.entries((fields ?? {}) as Record<string, unknown>).map(([id, cell]): [string, unknown] => [`cell:${id}`, cell])];
+}
 /**
  * The blocks that Exo's latest round changed and that are still its doing: in reading order, then those it removed, each of
  * them with what went inside it as one. What it changed and put back is not among them, nor what someone put back, took
- * away or moved since. A priority or a Keep that someone else set since is theirs: `after` has the one from before. `removed` answers the row of a block that is gone.
+ * away or moved since. A priority or a Keep that someone else set since is theirs: `after` has the one from before. So is a
+ * time, a tick or a cell: `after` has it as Exo left it, but a block with nothing else of Exo's is not among them. `removed` answers the row of a block that is gone.
  */
 export function roundBlocks(surface: Surface, {rounds, acts, cause}: LatestRound, removed: (ref: Ref) => RemovedRow | undefined, texts: (ref: Ref) => TextRows): RoundBlock[] {
   const counting = standing(acts), its = actsOf(rounds, acts, cause), refs = new Set(its.flatMap(({changed}) => changed.map(({ref}) => ref)));
@@ -191,7 +198,14 @@ export function roundBlocks(surface: Surface, {rounds, acts, cause}: LatestRound
     const after = block === undefined || stood === null || contents === null ? null
       : marked({...contents, parent: stood.parent}, isTheirs('priority') ? before : stood, isTheirs('keep') ? before : stood);
     const moved = before !== null && after !== null && movedAt !== undefined && !of(counting).some(({place, act}) => place === 'moved' && act.revision > movedAt);
-    if (!moved && isSame(before && {...before, parent: null}, after && {...after, parent: null})) return [];
+    /** A number and its unit are one. */
+    const named = (field: string) => (contents && valueNamed(contents, field)) ?? field;
+    const lost = new Set(did.flatMap(({fields}) => fields.map(named)).filter(name => {
+      const setsIt = ({fields}: {fields: readonly string[]}) => fields.some(field => named(field) === name), last = did.filter(setsIt).at(-1)?.act.revision ?? 0;
+      return of(counting).some(one => setsIt(one) && one.act.revision > last && !own.has(one.act.revision));
+    }));
+    const standingIn = (one: State | null) => one && {...one, parent: null, value: Object.fromEntries(valuesOf(one).filter(([field]) => !lost.has(named(field))))};
+    if (!moved && isSame(standingIn(before), standingIn(after))) return [];
     const place = after === null && last.one.was !== null ? placeBack(surface, last.act, last.one.was, later) : null;
     // The rows are as they were saved: a reason may be anything.
     const said = (act: OperationRow | undefined) => typeof act?.why === 'string' ? act.why : undefined;
