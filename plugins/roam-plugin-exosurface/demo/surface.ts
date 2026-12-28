@@ -19,6 +19,8 @@
 //          and a removed line also from Removed. Pictures at both widths, in light and dark.
 //   words  Exo writes a paragraph it is asked for: one person sees it come as if typed, one who prefers reduced motion all at once
 //          (surface-words.ts).
+//   presence  Exo's cursor on two open pages while it reads, writes and rests, and Find Exo; pictured at both widths, in light and
+//          dark (surface-presence.ts).
 //   asked  a person asks Exo in comments and by a line; it works in real turns with its own tools, and what it did is marked, goes
 //          back by one press, and leaves what is kept as it is: demo/surface-asked.ts.
 //   keep   demo/surface-keeping.ts: Ann keeps blocks, Exo and Bob change what they may, all but the kept is cleared and put back,
@@ -48,6 +50,7 @@ import { ask } from "./surface-ask.ts";
 import { asked } from "./surface-asked.ts";
 import { circle } from "./surface-circle.ts";
 import { NARROW, openSurface, WIDE } from "./surface-page.ts";
+import { presence } from "./surface-presence.ts";
 import { rounds } from "./surface-rounds.ts";
 import { typing } from "./surface-typing.ts";
 import { words } from "./surface-words.ts";
@@ -260,7 +263,7 @@ async function exo(): Promise<void> {
   }
 }
 
-const STEPS: Readonly<Record<string, () => Promise<void>>> = { open, comments, exo, values, typing, writing: () => writing(pictures), dragging: () => dragging(pictures), title: () => title(pictures), blank: () => blank(pictures), asked: () => asked(pictures), answers: () => answers(pictures), ask: () => ask(pictures), circle: () => circle(pictures), keep: () => keeping(pictures), rounds: async () => rounds(pictures), words: () => words(pictures) };
+const STEPS: Readonly<Record<string, () => Promise<void>>> = { presence: () => presence(pictures), open, comments, exo, values, typing, writing: () => writing(pictures), dragging: () => dragging(pictures), title: () => title(pictures), blank: () => blank(pictures), asked: () => asked(pictures), answers: () => answers(pictures), ask: () => ask(pictures), circle: () => circle(pictures), keep: () => keeping(pictures), rounds: async () => rounds(pictures), words: () => words(pictures) };
 const step = STEPS[process.argv[2] ?? ""];
 if (step === undefined) {
   console.error(`surface: one of ${Object.keys(STEPS).join(", ")}`);

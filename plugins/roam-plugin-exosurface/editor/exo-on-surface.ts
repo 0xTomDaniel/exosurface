@@ -26,8 +26,11 @@ export interface ExoOnSurface {
    * choice and a press.
    */
   readonly paused: boolean;
-  /** Exo's cursor; null: it never worked here. */
-  readonly at: { readonly ref: Ref; readonly doing: "reading" | "writing" | "resting" } | null;
+  /**
+   * Exo's cursor: the block it read or wrote last, which may be gone by now, and since when (ISO 8601, UTC); null: it never worked
+   * here. Whether it still does or rests there, the page works out by the time and by `working`.
+   */
+  readonly at: { readonly ref: Ref; readonly doing: "reading" | "writing"; readonly since: string } | null;
   /**
    * Listed are: every open cause ("saved", "taken"); the newest ended one per thread and author, since each person sees a
    * receipt under their own newest message; the newest ended one without a thread, for the status line; and every failed

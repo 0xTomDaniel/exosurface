@@ -45,6 +45,7 @@ A session's surface is its view `Surface`. People type in its lines, several in 
 - `report.ts`: what becomes of each act, live and from saved rows: saved, taken when Exo begins, then how it ended, or why it failed in a sentence for the person. `ending.ts` tells the begin and the end from the session's worker.
 - `deliver.ts`: a person's act waits on the device until the server has decided it, and goes again under the same id. The next page that has the surface sends what a closed one left. One that is refused gives its words back before it leaves the device (`operate-call.ts`).
 - `editor/looking.ts`: the open page asks for Exo's look once a person has finished a change, never while they are in the middle of one. Pause Exo, above the surface, stops these looks for everybody on it. A press and a comment take what was finished just before along in their one turn; if they are refused, it goes with the next look.
+- `compaction.ts`: Pi Roam compacts Exo's context by itself, from the point `config/defaults.toml` ships for the model, as of the last build; a model without a point, or with a window too small for it, keeps Pi Roam's own settings. `demo/compaction` prints a conversation just below and just past the point of each vendor, and has Exo find words from before a compaction again.
 - `demo/insert` puts one of every kind of block on a surface as Exo, sends that operation twice, tries one that is refused, and prints the outcomes and the surface. Then Exo reads a surface and writes it back as a whole; `changes`, `round-trip`, `keep-after-read` or `item-refs` does one such case alone.
 - `demo/moves` moves a line, a section, a step, a row, a bullet and a column's line, takes each back, and prints the order of the refs before, after and after the undo.
 - `editor/asking-live.tsx`: asking Exo from the page. The circle's input says what the words will be about and keeps unsent ones on the device, for each block; sent about a block they are a comment on it, sent about the whole surface a line in the part in view, saved with the request or not at all. "@Exo" and a request at the end of a line does the same by Enter or by leaving the line; a line that starts with it is itself the request. A question that is refused comes back into the input, with the reason. On a new surface the input opens by itself, once, unless the person is already at work.
@@ -56,6 +57,7 @@ A session's surface is its view `Surface`. People type in its lines, several in 
 - `demo/surface open` opens a surface with one block of every kind on its live document, at 1100 and 390 pixels, and shows a change of Exo's on the open page. Same needs.
 - `demo/surface typing` has two people type in one line, restarts Pi Roam, and prints how long a letter keeps the page busy on 200 and on 800 blocks. Same needs.
 - `demo/surface words` has a person ask the scripted Exo for a paragraph and prints each check: it comes as if typed within two seconds, and with reduced motion all of it is there at once. Same needs.
+- `demo/surface presence` has the scripted Exo read and write on a long surface that two people have open, and prints each check: its cursor stands where it reads, writes or last was, faded an hour later, and Find Exo brings it into view. Same needs.
 - `demo/surface dragging` drags lines, a section and columns by their handles in one browser, shows them in another person's, and pictures each kind of drag at both widths. Where a block may go: `editor/moving.ts`, by the live document's own rules; the menu of a handle takes its items from `editor/block-menu.ts`.
 - `demo/surface blank` opens an empty surface and has Exo write its first lines there, and prints each check: the cursor is there without a click, the first lines stand in view, and Exo's circle is at its place. Same needs.
 - `demo/surface title` shows the surface's name above its lines to two people, renames it there and from outside, refuses a rename, and prints each check. The rename comes from whoever hosts the surface (`editor/surface-editor.ts`), so in the session's own view and in Exo's app the name is only shown yet (#533); the demo has a stand-in for Home. Same needs.
@@ -84,6 +86,31 @@ An Apply puts the new build into an open page without a reload. When the page's 
 
 One A2UI and one zod serve the whole page, at the BB plugin's versions: `built/view.js` imports them, as a screen here does. Give every catalog a screen draws from to `bundleCatalogs` of `built/view.js`, or the next Apply fails on A2UI's element names.
 
+## Before you publish
+
+A surface saved by a published version opens in every later one. Two things in `test/saved/` hold that:
+
+- `forms.json`: the form of every table, document, thing value and job the plugin saves, by version. `test/saved-forms.test.ts` compares the code with it in under a second and names what differs.
+- `server.sql`: a surface as a build left it on disk, with comments, a kept line, removed lines, a press that waits, and the settings. `demo/surface-update` opens it in the build of now and prints what was saved beside what is shown.
+
+To change what is saved, keep the old version in the code and add the next one with a step from it: `evolveTable` for a table, a higher `version` with `migrate` for a `json` column, a document or a thing value (Pi Roam's `docs/data.md`). A job that outlives a stop (`persist`, as `sending` and `watching` in `dispatch.ts`) gets a higher `version` with `accepts` for each older one: without it Pi Roam holds a run that an older version began, and never ends it. A tool added to `SURFACE_TOOLS` (`contract.ts`) changes a saved form too, the list of tools that are off: the value `switches` and its kind get their next versions (Pi Roam's `docs/harness.md`, "A tool added later"). Then `demo/surface-update add` puts the new version in the record; it refuses while anything recorded is changed.
+
+Each value in `server.sql` must be as it was after the steps, or the test names it. A step that means to change one says so in a line of `MEANT` (`demo/saved-surface.ts`): the table and column, and what becomes of the old value in its old row. For a step that empties the text of acts that are over:
+
+```ts
+"surface-store: dispatches.text": (old, row) => (row["endedAt"] === null ? old : ""),
+```
+
+For a column that is renamed, `undefined` only says that the old one is gone: the test must also show that its values stand in the new one.
+
+Nothing is published yet, so until then the record may be taken anew from the build of now, with one command. Do it a last time from the very build that is published first, and commit it with that release:
+
+```sh
+plugins/roam-plugin-exosurface/demo/surface-update take
+```
+
+From then on never run `take` again: stores of that version are on people's machines.
+
 ## Trying it
 
 From the repository root, after `just setup`:
@@ -93,6 +120,7 @@ From the repository root, after `just setup`:
 - `plugins/roam-plugin-exosurface/demo/new-surface refused` shows Pi Roam refusing a new surface and a half-made one gone on with, and `demo/new-surface new` a new one written on at once.
 - `plugins/roam-plugin-exosurface/demo/naming name` shows a surface named from its first request, and one that keeps New surface when the call fails; `demo/naming rename` shows a person's own name winning. The first message is a comment typed on the page; a direct call stands in for the rename at the title.
 - `plugins/roam-plugin-exosurface/demo/working` shows the mark on a surface left while Exo works there, and gone once Exo is done.
+- `plugins/roam-plugin-exosurface/demo/surface-update` opens a surface an older build saved and shows it whole. No browser.
 - `pnpm --dir plugins/roam-plugin-exosurface test` runs the tests on Pi Roam's offline test server.
 
 All take the Chromium that `CHROMIUM_BIN` names, else Playwright's headless shell (`PLAYWRIGHT_BROWSERS_PATH`, or its usual folder). `demo/watched-chromium` starts it, so that a run that is killed leaves no Chromium and no profile behind.
