@@ -16,7 +16,7 @@ void it("rule: Exo's latest round is told as its blocks stood before and after i
     const surface = await newSurface(server, ann);
     const [mine, his, exo] = [await clientOf(server, ann, surface), await clientOf(server, bob, surface, context, "his page"), await clientOf(server, exoOf(surface), surface)];
     assert.ok((await mine.act(line("a", "museum"), line("b", "tram"), line("c", "lunch"), card("box", "Trip"), line("in", "Monday", "box"))).ok);
-    assert.deepEqual(await mine.round(), { ok: true, revision: 1, rounds: [], blocks: [] });
+    assert.deepEqual(await mine.round(), { ok: true, revision: 1, rounds: [], blocks: [], comments: [] });
     await (await (await mine.text("a")).typist()).type("the ");
     assert.ok((await exo.act({ do: "text", ref: "a", old: "museum", new: "castle" }, { do: "text", ref: "b", old: "tram", new: "bus" }, { do: "move", ref: "c", parent: null, before: "a" })).ok);
     assert.ok((await exo.act({ do: "remove", ref: "box" }, line("new", "dinner"))).ok);

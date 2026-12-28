@@ -44,7 +44,9 @@ const AsksSlot = plugin("exosurface.surfaces").pageSlot<Asks>("asks", {
 function blockIn(box: HTMLElement | null): About {
   const active = document.activeElement;
   if (!box?.contains(active)) return null;
-  return (active?.closest<HTMLElement>(".b") ?? box.querySelector<HTMLElement>(".b.about"))?.dataset["id"] ?? null;
+  // The comments of a row stand in its drawing's block.
+  const own = active?.closest(".thread") ? null : active?.closest<HTMLElement>(".b");
+  return (own ?? box.querySelector<HTMLElement>(".b.about"))?.dataset["id"] ?? null;
 }
 /** Room for one line above the circle. */
 const LINE = 40;
@@ -73,8 +75,6 @@ export interface AskExoProps {
   readonly asked: (ref: Ref) => void;
   /** What the person finished and Exo has not heard of, to go along. */
   readonly takeAlong: () => readonly Ref[];
-  /** The question did not get there: Exo is to hear of these some other way. */
-  readonly notTold: (finished: readonly Ref[]) => void;
   /** A question sent on this page is there now, in this new thread. */
   readonly posted: (block: Ref, thread: string) => void;
   /** How one ended, for the person to be told why it was not taken. */
@@ -82,7 +82,7 @@ export interface AskExoProps {
   readonly children: ReactNode;
 }
 
-export function AskExo({ session, box, wordsOf, isNew, send, newId, asked, takeAlong, notTold, posted, ended, children }: AskExoProps) {
+export function AskExo({ session, box, wordsOf, isNew, send, newId, asked, takeAlong, posted, ended, children }: AskExoProps) {
   const [asks, setAsks] = usePageSlot(AsksSlot, session);
   const [at, setAt] = useState<AskingAt>({ about: null, open: false });
   const follow = async (ask: SentAsk, end: Promise<Settled>) => {
@@ -96,7 +96,6 @@ export function AskExo({ session, box, wordsOf, isNew, send, newId, asked, takeA
     }));
     ended(how);
     if (how.how !== "refused") return;
-    notTold(ask.finished);
     setAt((was) => (was.open ? was : { about: ask.block, open: true, quiet: isTyping() }));
   };
   const again = useRef<() => void>(() => undefined);

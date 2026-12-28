@@ -1,9 +1,14 @@
 // Pi Roam's own offline test server, without the built-in plugins that nothing here uses: a server builds every plugin it
 // has anew, at each start and for its first page. For the helpers that start servers. A test about Pi Roam as a person has
-// it, everything loaded, calls `testServer` itself, as `plugin.test.ts` does; so does one that finds something of Pi Roam's
+// it, everything loaded, calls `wholeServer`, as `plugin.test.ts` does; so does one that finds something of Pi Roam's
 // own not there.
+import { mkdtemp, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { BACKGROUND_CONTEXT as context } from "@earendil-works/pi-roam/v1";
-import { type OpenedPage, openPage, type OpenPageOptions, type TestServer, testServer, type TestServerOptions } from "@earendil-works/pi-roam/v1/testing";
+import { type OpenedPage, type OpenPageOptions, type owner, type TestServer, testServer, type TestServerOptions } from "@earendil-works/pi-roam/v1/testing";
+import { withEntry } from "../home/stays/entry.ts";
+import { signedIn } from "./browsers.ts";
 
 /**
  * What is left out, by its folder in Pi Roam's `plugins/`. Exosurface imports none of them, and none that stays requires
@@ -21,21 +26,53 @@ const LEFT_OUT: readonly string[] = [
   "translations",
 ];
 
-export async function leanServer(options: Omit<TestServerOptions, "leaveOut">): Promise<TestServer> {
-  return watched(await testServer({ ...options, leaveOut: LEFT_OUT }, context));
+type Options = Omit<TestServerOptions, "leaveOut">;
+
+export async function leanServer(options: Options): Promise<TestServer> {
+  return watched(await testServer({ ...(await afterFirstStart(options)), leaveOut: LEFT_OUT }, context));
+}
+
+/** `testServer`, everything of Pi Roam's loaded. */
+export async function wholeServer(options: Options): Promise<TestServer> {
+  return testServer(await afterFirstStart(options), context);
+}
+
+/**
+ * `options` for a server as every Pi is after its first start with this plugin: its `pi.json` has the plugin's entry, so nothing
+ * writes there while a test runs. A data folder that is given stays as it is: `home-stays.test.ts` gives one for a first start.
+ */
+async function afterFirstStart(options: Options): Promise<Options> {
+  if (options.dataDir !== undefined) return options;
+  const dataDir = await mkdtemp(join(tmpdir(), "exo-server-")); // the server's own from here: its close removes it
+  await writeFile(join(dataDir, "pi.json"), withEntry("") ?? "", { mode: 0o600 });
+  return { ...options, dataDir };
 }
 
 /** Whether this is a test file's process: `node --test` says so there. A demo shows Pi Roam as a person has it, with everything. */
 const inTest = Boolean(process.env["NODE_TEST_CONTEXT"]);
 
 /** For the helpers in demo/ that tests use too: the lean server in a test, the whole one in a demo. */
-export const serverOf = (options: Omit<TestServerOptions, "leaveOut">): Promise<TestServer> => (inTest ? leanServer(options) : testServer(options, context));
-/** The same with a browser on it. */
-export async function pageOf(options: Omit<OpenPageOptions, "leaveOut">): Promise<OpenedPage> {
-  if (!inTest) return openPage(options, context);
-  const page = await openPage({ ...options, leaveOut: LEFT_OUT }, context);
-  const server = watched(page.server);
-  return { ...page, server, close: async (ctx) => { try { await page.browser.close(); } finally { await server.close(ctx); } } };
+export const serverOf = (options: Options): Promise<TestServer> => (inTest ? leanServer(options) : wholeServer(options));
+/** The same with a browser on it, signed in as `as`. Not by Pi Roam's `openPage`: that takes no data folder, and says nothing of it. */
+export async function pageOf({ plugins, as: signIn, viewport, colorScheme }: Pick<OpenPageOptions, "plugins" | "viewport" | "colorScheme"> & { readonly as: typeof owner }): Promise<OpenedPage> {
+  const server = await serverOf({ plugins });
+  try {
+    const as = await signIn(server, context);
+    const browser = await signedIn(server, as);
+    const close: OpenedPage["close"] = async (ctx) => { try { await browser.close(); } finally { await server.close(ctx); } };
+    const origin = `http://127.0.0.1:${String(server.port)}`;
+    try {
+      await browser.size(viewport);
+      if (colorScheme !== undefined) await browser.colorScheme(colorScheme);
+    } catch (error) {
+      await browser.close();
+      throw error;
+    }
+    return { server, browser, as, origin, open: (path) => browser.open(origin + path), close };
+  } catch (error) {
+    await server.close(context);
+    throw error;
+  }
 }
 
 /**

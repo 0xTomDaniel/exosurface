@@ -1,5 +1,6 @@
 // The texts people read of this plugin on Pi Roam's own screens.
 import { messages as homeMessages } from "./home/messages.ts";
+import { messages as homesStayMessages } from "./home/stays/messages.ts";
 import { messages as namingMessages } from "./naming/messages.ts";
 import { surfacesPlugin } from "./plugin.ts";
 
@@ -47,6 +48,9 @@ export const messages = surfacesPlugin.messages({
     exoWorks: "Exo is working",
     exoRests: "Exo is at rest",
     exoRestsPaused: "Exo is paused",
+    exo: "Exo",
+    exoReads: "Exo is reading",
+    findExo: "Find Exo",
     nameOfSurface: "Name of this surface",
     notRenamed: (name: string) => `The name “${name}” could not be saved. Write it again.`,
   },
@@ -59,5 +63,6 @@ export const messages = surfacesPlugin.messages({
 export const pageTexts = [
   ...messages.translations,
   ...homeMessages.translations,
+  ...homesStayMessages.translations,
   ...namingMessages.translations,
 ];

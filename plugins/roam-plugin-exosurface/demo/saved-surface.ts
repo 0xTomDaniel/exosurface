@@ -13,7 +13,7 @@ import { BACKGROUND_CONTEXT as context, idOf, PI_WORKSPACE, type PersonId, type 
 import { CompatibleKind, type ModelId } from "@earendil-works/pi-roam/v1/providers";
 import { OneThing } from "@earendil-works/pi-roam/v1/server";
 import { owner, type PagePerson, type TestServer, within } from "@earendil-works/pi-roam/v1/testing";
-import { SurfaceActs, SurfaceReport, SurfaceToolsKind } from "../contract.ts";
+import { SURFACE_TOOLS, SurfaceActs, SurfaceReport, SurfaceToolsKind } from "../contract.ts";
 import { MyHome } from "../home/contract.ts";
 import { ModelsKind } from "../naming/contract.ts";
 import { SurfaceThreads } from "../surface-threads-contract.ts";
@@ -75,7 +75,7 @@ function unnamed(text: string, { home, owner: { person, name } }: { readonly hom
 }
 
 const isPress = (words: string) => PRESS.test(words);
-/** Exo: its first turn shortens a line and removes one; the second comment it answers outside the surface, also when told so, and asked again in its thread; a press it answers with a line. */
+/** Exo: its first turn shortens a line and removes one; the second comment it answers outside the surface, also when told so, and asked again in its thread; a press it answers with a line, on which it says in a comment which of its tools are off, and which it gives a priority. */
 const model = () => {
   let isSentBack = false;
   return scriptedModel(({ messages }) => {
@@ -87,7 +87,10 @@ const model = () => {
     if (isSaidOutside || words.includes("did not get that answer")) return { say: "It is booked." };
     if (words.includes("Is it booked?")) return { run: `return await tools.${TOOLS}__reply({ thread: "t2", text: "It is booked" });` };
     if (isPress(words))
-      return { run: `const { revision } = await tools.${TOOLS}__read({}); return await tools.${TOOLS}__insert({ revision, blocks: [{ ref: "answer", type: "text", value: { as: "plain" }, words: { "": "Exo answered the press" } }] });` };
+      return { run: `const { revision } = await tools.${TOOLS}__read({}); const put = await tools.${TOOLS}__insert({ revision, blocks: [{ ref: "answer", type: "text", value: { as: "plain" }, words: { "": "Exo answered the press" } }] });
+const off = ${JSON.stringify(SURFACE_TOOLS)}.filter((tool) => { try { return typeof tools["${TOOLS}__" + tool] !== "function"; } catch { return true; } });
+await tools.${TOOLS}__comment({ ref: "answer", text: "Off: " + off.join(", ") });
+return await tools.${TOOLS}__mark({ revision: put.revision, marks: [{ ref: "answer", priority: "high" }] });` };
     return { run: `const { revision } = await tools.${TOOLS}__read({}); const next = await tools.${TOOLS}__change({ revision, edits: [${JSON.stringify(SHORTER)}] }); return await tools.${TOOLS}__remove({ revision: next.revision, refs: [${JSON.stringify(REMOVED)}] });` };
   });
 };
@@ -231,14 +234,31 @@ function lost(before: Rows, now: Rows): string[] {
   }));
 }
 
-/** The older build's store made again in a new place, where the press waits, and the build of now started on it. Exo's model waits until `answer`. */
-export async function openSaved() {
+/**
+ * What a build whose switches had version 2, with `write` among them, saved otherwise than the one of the record, whose have version 1:
+ * nothing else, as a `take` with that build showed. There someone turned `write` off too.
+ */
+const SWITCHES_2 = [
+  ["1, 1, 'f4250e9ac2dc7103', NULL)", "1, 2, '894fd9e333c112fe', NULL)"],
+  [`'base', 1, '{"value":["search"]}')`, `'base', 2, '{"value":["search","write"]}')`],
+] as const;
+/** The record's text, with its switches as `version` saved them. */
+function savedText(version: 1 | 2): string {
+  const text = readFileSync(SAVED, "utf8");
+  return version === 1 ? text : SWITCHES_2.reduce((now, [one, two]) => {
+    if (now.split(one).length !== 2) throw new Error(`the older build's store does not have once: ${one}`);
+    return now.replace(one, two);
+  }, text);
+}
+
+/** The older build's store made again in a new place, where the press waits, and the build of now started on it. Exo's model waits until `answer`. `switches`: the version its switches were saved in. */
+export async function openSaved(switches: 1 | 2 = 1) {
   const folder = await mkdtemp(join(tmpdir(), "exosurface-older-"));
   const dataDir = join(folder, "data");
   const store = storeOf(dataDir);
   await mkdir(dirname(store), { recursive: true });
   const database = new DatabaseSync(store);
-  try { database.exec(`BEGIN; ${readFileSync(SAVED, "utf8").replaceAll(HOME, join(folder, "home"))} COMMIT;`); } finally { database.close(); }
+  try { database.exec(`BEGIN; ${savedText(switches).replaceAll(HOME, join(folder, "home"))} COMMIT;`); } finally { database.close(); }
   const before = rowsOf(store);
   const [act] = [...before].flatMap(([table, rows]) => (table === "surface-store: dispatches" ? [...rows.values()].filter(({ cause, waiting }) => cause === PRESSED && waiting === 1) : []));
   if (act === undefined) throw new Error("no press waits in the older build's store");

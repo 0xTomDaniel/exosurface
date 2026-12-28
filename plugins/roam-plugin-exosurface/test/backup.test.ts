@@ -9,6 +9,7 @@ import { BACKGROUND_CONTEXT as context, sqliteBackend } from "@earendil-works/pi
 import { FileSyncStateStore, FileSystemSyncRemote, NodeExecutionEnv, openNodeSqliteDatabase, pullSession } from "@earendil-works/pi-roam/v1/server";
 import { owner } from "@earendil-works/pi-roam/v1/testing";
 import { backupInto, caughtUp, drawn, typingOn, wordsUpTo } from "../demo/backed-up.ts";
+import { withEntry } from "../home/stays/entry.ts";
 import { rowsIn } from "./stored.ts";
 import { clientOf, newSurface, startServer } from "./support.ts";
 
@@ -41,7 +42,7 @@ void it("acceptance-safe-backup: the backup of a surface someone types on holds 
     await typing.more(22);
     // The backup begins here: Pi Roam has no word of it before the file is written.
     const began = typing.saved();
-    await writeFile(join(server.dataDir, "pi.json"), JSON.stringify(backupInto(drive)));
+    await writeFile(join(server.dataDir, "pi.json"), withEntry(JSON.stringify(backupInto(drive))) ?? "");
     await caughtUp(server, ann);
     assert.ok(typing.saved() > began, "words went on being saved while the copy was made");
     // Taken out while the typing goes on: what is read is the copy as it was then.

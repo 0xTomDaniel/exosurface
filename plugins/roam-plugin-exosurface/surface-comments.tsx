@@ -19,7 +19,7 @@ import { type AskResponses, useResponses } from "./editor/exo-marks-live.tsx";
 import { receiptOf } from "./editor/receipt.ts";
 import { ResponseRow } from "./editor/response-row.tsx";
 import { type Response, under } from "./editor/responses.ts";
-import { steady } from "./editor/steady.ts";
+import { isAtTop, steady } from "./editor/steady.ts";
 import { draftKey, draftOn, isBy, type PersonId, type ThreadId, type Threads, threadsOn, threadToOpen, type Time, unreadIn } from "./editor/threads.ts";
 import type { OwnPlace } from "./own-page.tsx";
 import { SurfaceThreads } from "./surface-threads-contract.ts";
@@ -75,10 +75,10 @@ function useLatest<T>(now: T): RefObject<T> {
   return latest;
 }
 
-function useSending({ session, place: { page, lost }, saved, post }: Props, live: Live) {
+function useSending({ session, place: { page, lost }, saved, post, notTold }: Props, live: Live) {
   const host = useHost();
   const { plain } = live;
-  const now = useLatest({ post, saved });
+  const now = useLatest({ post, saved, notTold });
   const [delivery, setDelivery] = useState<Delivery<Calls>>();
   const older = lost && JSON.stringify(lost);
   useEffect(() => {
@@ -91,6 +91,8 @@ function useSending({ session, place: { page, lost }, saved, post }: Props, live
           return act.finished === undefined ? act : { ...act, at };
         },
         send: ({ finished, ...act }, ctx) => now.current.post({ ...act, ...(finished !== undefined && { finished: [...finished] }), page }, ctx),
+        // Also one that an older page left, and a try again.
+        dropped: ({ finished = [] }) => { now.current.notTold(finished); },
       },
       resolve: { send: (act, ctx) => plain.resolve({ ...act, page }, ctx) },
       reopen: { send: (act, ctx) => plain.reopen({ ...act, page }, ctx) },
@@ -200,11 +202,8 @@ function OnBlocks(props: Props & { readonly live: Live; readonly me: { readonly 
     return told.kind === "failed" ? told.error : told.value;
   };
   const isThere = useLatest((thread: string) => messages.some((one) => one.thread === thread));
-  /** The comment did not get there: its words go back to be sent again, and what it took along to the next look. */
-  const takeBack = (comment: SentComment) => {
-    setUnsent((was) => takenBack(was, comment, isThere.current));
-    props.notTold(comment.finished ?? []);
-  };
+  /** The comment did not get there: its words go back to be sent again. */
+  const takeBack = (comment: SentComment) => { setUnsent((was) => takenBack(was, comment, isThere.current)); };
   const follow = async (comment: SentComment, end: Promise<Settled>) => {
     const say = await refusal(end);
     if (say === undefined) return;
@@ -218,7 +217,10 @@ function OnBlocks(props: Props & { readonly live: Live; readonly me: { readonly 
     const waiting = new Set(delivery.waiting().map(({ id }) => id));
     for (const comment of unsent.sent)
       if (waiting.has(comment.cause)) void follow(comment, delivery.settled(comment.cause));
-      else if (!messages.some(({ id }) => id === comment.message)) takeBack(comment);
+      else if (!messages.some(({ id }) => id === comment.message)) {
+        takeBack(comment);
+        props.notTold(comment.finished ?? []); // No act that could be refused holds them.
+      }
   });
   useEffect(() => { before.current(); }, [delivery, before]);
 
@@ -245,7 +247,6 @@ function OnBlocks(props: Props & { readonly live: Live; readonly me: { readonly 
     const say = await refusal(delivery.deliver("comment", cause, { cause, message: last.id, text: last.text, on: { thread }, finished }));
     if (say === undefined) return;
     setTrying((was) => was.filter((one) => one !== cause));
-    props.notTold(finished);
     setWhy({ block, say });
   };
   const act = async (does: "resolve" | "reopen", block: Ref, thread: ThreadId) => {
@@ -298,7 +299,7 @@ function OnBlocks(props: Props & { readonly live: Live; readonly me: { readonly 
 
   const openOn = open?.block ?? null;
   const { marks, responses, newest: lately, mayEdit } = props.did;
-  const answers = useResponses(responses, openOn, lately);
+  const answers = useResponses(responses, openOn, lately, `${String(messages.length)} ${messages.at(-1)?.id ?? ""}`);
   const ofBlock = answers.filter((one) => one.thread === undefined);
   const rowsOf = (its: readonly Response[], named = false) => its.map((one) => <ResponseRow key={one.cause} marks={marks} response={one} mayEdit={mayEdit} named={named} />);
   const views = onBlock.map((thread) => {
@@ -505,7 +506,7 @@ interface Anchor {
   readonly element: Element;
   readonly top: number;
 }
-/** Whatever changes inside it, the comments of `open` coming or going too, the line or box the person is in keeps the focus and its place on the screen: the page scrolls by what came in above. */
+/** Whatever changes inside it, the comments of `open` coming or going too, the line or box the person is in keeps the focus and its place on the screen: the page scrolls by what came in above. Not at the page's top while nobody types. */
 class Steady extends Component<{ readonly places: CommentPlaces; readonly open: Ref | null; readonly children: ReactNode }> {
   override getSnapshotBeforeUpdate(): readonly Anchor[] {
     const { host, blocks } = this.props.places;
@@ -516,6 +517,8 @@ class Steady extends Component<{ readonly places: CommentPlaces; readonly open: 
     };
     const active = document.activeElement;
     const line = active instanceof HTMLTextAreaElement && host.contains(active) ? active : active?.closest(".b");
+    const [first] = frames;
+    if (first instanceof HTMLElement && isAtTop(scrollerOf(first))) return [];
     return [line, frames.find(seen)].flatMap((element) => (element && seen(element) ? [{ element, top: element.getBoundingClientRect().top }] : []));
   }
   override componentDidUpdate(was: Readonly<{ open: Ref | null }>, _state: unknown, anchors: readonly Anchor[]): void {

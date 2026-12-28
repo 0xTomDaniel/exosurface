@@ -123,6 +123,39 @@ void it("a letter stays before the cursor when the page redraws in the moment it
   }
 });
 
+void it("the first letter behind a paste stays before the cursor when other lines leave the screen in the moment it is typed", { skip }, async () => {
+  const surface = await openSurface(Array.from({ length: 200 }, (_, n) => line(`l${String(n)}`, `Line ${String(n)}.`)));
+  try {
+    const { browser } = surface;
+    // The browser's word of which lines are near the screen waits in `notices` while there is such a list.
+    await browser.call("Page.addScriptToEvaluateOnNewDocument", { source: `{
+      const { IntersectionObserver: Its } = window;
+      window.IntersectionObserver = class extends Its {
+        constructor(does, how) {
+          super((seen, own) => {
+            if (window.notices) window.notices.push({ left: seen.some(({ target, isIntersecting }) => target.dataset.id === "l1" && !isIntersecting), tell: () => { does(seen, own); } });
+            else does(seen, own);
+          }, how);
+        }
+      };
+    }` });
+    await browser.reload();
+    await surface.putCaret("l0");
+    const { release } = await hold(surface); // What is pasted is in no document yet.
+    await surface.paste(" Pack bags\nand shoes");
+    await browser.evaluate(`window.notices = []; document.querySelector('.b[data-id="l199"]').scrollIntoView()`);
+    await browser.wait("window.notices.some(({ left }) => left)");
+    await browser.evaluate(`{ const { notices } = window; window.notices = undefined; for (const { tell } of notices) tell(); document.execCommand("insertText", false, "a"); }`);
+    await surface.typeEach("bc");
+    assert.match(await surface.caret(), /: and shoesabc\|$/);
+    await release();
+    await until("it is saved", async () => same((await saved(surface)).slice(0, 3), ["Line 0. Pack bags", "and shoesabc", "Line 1."]));
+    assert.deepEqual(surface.errors(), []);
+  } finally {
+    await surface.close();
+  }
+});
+
 void it("on a narrow screen a tap anywhere on a blank surface puts the cursor in its line", { skip }, async () => {
   const surface = await openSurface([], NARROW);
   try {
@@ -321,8 +354,9 @@ for (const [how, viewport] of [["a click", WIDE], ["a tap", NARROW]] as const)
         await press(point);
         await surface.type("x");
         if ((await count()) !== before + 1) lost.push(`${point.hit} at ${String(point.x)}, ${String(point.y)}`);
-        // The lines stay where they are.
         else await surface.press("Backspace");
+        // Typing moves the row above Exo's blocks, and the page scrolls by it to hold the line still: back to where the points were taken.
+        await surface.browser.evaluate(`(() => { for (let one = document.querySelector(".sheet"); one !== null; one = one.parentElement) one.scrollTop = 0; })()`);
       }
       assert.deepEqual(lost, [], "every letter typed then is in a line");
       // The dot of a bullet is at the start of its words; what is marked stays marked, and a tick is a tick.

@@ -12,11 +12,12 @@ import { AskExo, type SentAsk } from "./editor/asking-live.tsx";
 import type { Ref } from "./editor/blocks.ts";
 import { CommentPlaces } from "./editor/comment-places.ts";
 import { SurfaceRemoved, useExoMarks, useRound } from "./editor/exo-marks-live.tsx";
+import { useExoCursor } from "./editor/exo-cursor-live.tsx";
 import { ExoBar, ExoCircle, isLooking } from "./editor/exo-status.tsx";
 import { KeptLetters, useKeptText, useLetters } from "./editor/kept-text.tsx";
 import { useCursorBack } from "./editor/cursor-back.ts";
 import { useClearing } from "./editor/keeping-bar.tsx";
-import { type LivePage, openLivePage, type SentEdit, type Wanted } from "./editor/live-page.ts";
+import { type LivePage, openLivePage, scrollerOf, type SentEdit, type Wanted } from "./editor/live-page.ts";
 import { type PickCall, pickIn, sendPick } from "./editor/picking.ts";
 import { type Looking, openLooking } from "./editor/looking.ts";
 import type { NotRead } from "./editor/values.ts";
@@ -68,17 +69,19 @@ function useDelivery(session: SessionId, { page, lost }: OwnPlace, document: Doc
       await ready(act);
       return act.finished === undefined ? act : { ...act, at: revision.current };
     };
+    /** For each act that takes along what was finished before it, one that an older page left too: refused, that goes with this page's next look. */
+    const along = { ready: asOf, dropped: ({ finished = [] }: Partial<Finished>) => { notTold.current(finished); } };
     // An older page's act too goes as this page's.
     const press: PageCalls["press"] = {
-      ready: asOf,
+      ...along,
       send: ({ finished, ...act }, ctx) => plain.press({ ...act, ...(finished !== undefined && { finished: [...finished] }), page }, ctx),
     };
     const comment: PageCalls["comment"] = {
-      ready: asOf,
+      ...along,
       send: ({ finished, ...act }, ctx) => plain.comment({ ...act, finished: [...finished], page }, ctx),
     };
     const request: PageCalls["request"] = {
-      ready: asOf,
+      ...along,
       send: ({ finished, ...act }, ctx) => plain.request({ ...act, finished: [...finished], page }, ctx),
     };
     const look: PageCalls["look"] = {
@@ -86,10 +89,8 @@ function useDelivery(session: SessionId, { page, lost }: OwnPlace, document: Doc
       send: ({ cause, finished, at = 0 }, ctx) => plain.look({ cause, finished: [...finished], at, page }, ctx),
     };
     const pick: PageCalls["pick"] = {
-      ready: asOf,
+      ...along,
       send: ({ finished, picked, ...act }, ctx) => plain.pick({ ...act, picked: [...picked], finished: [...finished], page }, ctx),
-      // Also one that an older page left: what was finished before it goes with this page's next look.
-      dropped: ({ finished }) => { notTold.current(finished); },
     };
     const calls = { press, pick, comment, request, look, operate: { ready, ...operateCall(send, page, own, since) } };
     setDelivery(openDelivery<PageCalls>({ page, older: JSON.parse(older) as string[], recordOf: (one) => slotOf(host, WaitingActsSlot, `${session}:${one}`), calls }, context));
@@ -117,8 +118,11 @@ function Opened({ session, place, title }: { readonly session: SessionId; readon
     if (hold.kind === "unavailable") return <NotAvailable />;
     if (hold.kind === "failed") return <ErrorLine text={hold.error} />;
   }
-  return document.kind === "ready" && acts.kind === "ready" && report.kind === "ready"
-    ? <Page session={session} place={place} title={title} document={document.held} acts={acts.held} exo={report.held.data.exo} />
+  // Read here too: Pi Roam warns of a page that is left before the others are there, and never read what it holds.
+  const live = document.kind === "ready" ? document.held.data.live : undefined;
+  const exo = report.kind === "ready" ? report.held.data.exo : undefined;
+  return live !== undefined && document.kind === "ready" && acts.kind === "ready" && exo !== undefined
+    ? <Page session={session} place={place} title={title} document={document.held} acts={acts.held} exo={exo} />
     : null;
 }
 
@@ -221,9 +225,7 @@ function Page({ session, place, title, document, acts, exo }: { readonly session
     // Each press counts, also while others are out: the delivery sends them in this order.
     await pressing.overlap(async () => {
       const finished = looking.current?.takeAlong() ?? [];
-      const end = await delivery.deliver("press", cause, { cause, ref, finished });
-      if (end.how === "refused") notTold(finished);
-      setSaid(whyNot(end), made);
+      setSaid(whyNot(await delivery.deliver("press", cause, { cause, ref, finished })), made);
     });
   });
   const sendAsk = useMemo(() => delivery && (({ cause, comment, block, line, text, finished }: SentAsk): Promise<Settled> =>
@@ -314,8 +316,8 @@ function Page({ session, place, title, document, acts, exo }: { readonly session
   const { paused } = exo;
   const looks = waiting.filter(({ kind }) => kind === "look");
   const status = { exo, sending: looks.some(({ state }) => state !== "again") };
-  // While the page has no delivery, as when it takes the surface back, a look would go nowhere.
-  const isLookOpen = delivery === undefined || looks.length > 0 || isLooking(status);
+  // While the page has no delivery, as when it takes the surface back, a look would go nowhere; of a person who may not edit it would be refused.
+  const isLookOpen = delivery === undefined || live.mayEdit !== true || looks.length > 0 || isLooking(status);
   useEffect(() => {
     queueMicrotask(() => { looking.current?.follow({ paused, looking: isLookOpen }); });
   }, [page, paused, isLookOpen]);
@@ -333,7 +335,8 @@ function Page({ session, place, title, document, acts, exo }: { readonly session
     queueMicrotask(() => { page?.follow(live); });
   }, [page, live]);
   const mayType = place.open === true && live.mayEdit === true;
-  useRound(marks, document.plain.round, live.other, mayType);
+  useRound(marks, document.plain.round, live.other, mayType, String(exo.working));
+  const presence = useExoCursor(box, exo, scrollerOf);
   const clearing = useClearing(mayType ? page : undefined);
   useEffect(() => {
     queueMicrotask(() => { page?.allow(mayType); });
@@ -353,11 +356,13 @@ function Page({ session, place, title, document, acts, exo }: { readonly session
   return (
     <div className="exo-editor">
       <ExoBar {...status} waiting={waits} t={t} onPause={mayType ? pause : undefined}>
+        {presence.find}
         <SurfaceRemoved marks={marks} session={session} newest={live.other} mayEdit={mayType} removed={document.plain.removed} responses={document.plain.responses} />
         {clearing.button}
       </ExoBar>
       <SurfaceTitle {...title} field={name} said={setSaid} toLines={(at) => page?.toFirst(at) ?? false} />
       <div ref={setBox} className="sheet" />
+      {presence.cursor}
       <SurfaceComments opener={opener} session={session} place={place} places={comments} causes={exo.causes} post={acts.plain.comment} did={{ marks, responses: document.plain.responses, newest: live.other, mayEdit: mayType }} takeAlong={() => looking.current?.takeAlong() ?? []} notTold={notTold}
         saved={async () => {
           await delivery?.allSettled();
@@ -370,7 +375,7 @@ function Page({ session, place, title, document, acts, exo }: { readonly session
         <GiveLetters into={letters} acts={delivery} />
         {page && wanted.flatMap(({ ref, slots, again }) => slots.map((slot) => <OpenText key={`${ref} ${slot} ${String(again)}`} on={page} block={ref} slot={slot} />))}
         <div className="foot" ref={setFoot}>
-          <AskExo session={session} send={sendAsk} newId={uuidv7} takeAlong={() => looking.current?.takeAlong() ?? []} notTold={notTold}
+          <AskExo session={session} send={sendAsk} newId={uuidv7} takeAlong={() => looking.current?.takeAlong() ?? []}
             box={box} isNew={page !== undefined && mayType && live.revision === 0} asked={(ref) => { looking.current?.asked(ref); }} wordsOf={(ref) => page?.lines.said(ref)?.words ?? ""}
             posted={(block, thread) => { opener.current?.(block, thread); }}
             ended={(end) => { void pressing.overlap(() => { setSaid(whyNot(end)); return Promise.resolve(); }); }}>

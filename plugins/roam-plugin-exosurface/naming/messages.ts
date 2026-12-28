@@ -16,6 +16,5 @@ export const messages = surfacesPlugin.messages({
     notAllowed: "You may not rename this surface.",
     blank: "A surface's name cannot be empty.",
     long: "This name is too long.",
-    notRenamed: "The surface was not renamed. Try again.",
   },
 }, "naming");

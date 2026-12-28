@@ -11,9 +11,9 @@ import type {Block, Edit, OperationRow, Shown} from './live-document.ts';
 import type {BlockBody, Ref} from '../../../../roam-plugin-exosurface/editor/blocks.ts';
 import type {Author} from '../../../../roam-plugin-exosurface/editor/exo-on-surface.ts';
 
-type State = NonNullable<ChangedState['now']>;
-/** A block as it is written. Without a `parent` it stands where its section does. */
-export interface WrittenBlock extends Omit<State, 'parent'> {ref: Ref; parent?: Ref | null | undefined}
+type State = Omit<NonNullable<ChangedState['now']>, 'priority' | 'keep'>;
+/** A block as it is written. Without a `parent` it stands where its section does. `priority` is the one it was read with, none for a new one. */
+export interface WrittenBlock extends Omit<State, 'parent'> {ref: Ref; parent?: Ref | null | undefined; priority?: Block['priority'] | undefined}
 /** A section by its heading's ref, null for what stands before the first heading: all its blocks in reading order. One it had that is not among them is to go. */
 export interface WrittenSection {ref: Ref | null; blocks: readonly WrittenBlock[]}
 /**
@@ -445,13 +445,26 @@ function astray({read, now, written, writtenTree}: Compared, {edits, tree}: {edi
   return undefined;
 }
 
+/**
+ * Refuses a block written with a priority it neither has now nor had since the oldest read: no edit here sets one. Parts may be read at
+ * different revisions, so one Exo sets back to what it was before a person's change passes too, and that change stays.
+ */
+function checkPriorities({blocks, later}: SinceRead, sections: readonly WrittenSection[]): void {
+  const had = new Map(blocks.map(({ref, priority}) => [ref, new Set([priority])]));
+  for (const {changed} of later) for (const {ref, was} of changed) had.set(ref, (had.get(ref) ?? new Set()).add(was?.priority ?? null));
+  for (const {ref, priority = null} of sections.flatMap(section => section.blocks)) if (!(had.get(ref) ?? new Set([null])).has(priority))
+    throw new Unclear(`The block ${ref} is written with another priority than it was read with. A priority is set with mark: write the block with the one you read, or without one when it is new.`);
+}
+
 /** The edits that make the surface as it was read into the one with `sections` as they are written by `by`, on the surface as it is now. `parts`: every part that was read of them, with its `partMark`. */
 export function writeEdits(on: SinceRead, sections: readonly WrittenSection[], by: Author, parts: readonly PartBack[]): Written {
   const again = (why: string): Written => ({ok: false, reason: `${why} Nothing was changed.`});
   if (on.revision < on.since) return again(`There is no revision ${String(on.since)} of this surface yet.`);
   if (on.later.some(({author, changed}) => changed.length > 0 && same(author, by))) return again('You changed the surface yourself since you read it: read it again before you write it.');
   try {
-    const all = compared(on, sections, parts), {values, texts} = contentEdits(all), held = new Set<Ref>();
+    const all = compared(on, sections, parts);
+    checkPriorities(on, sections);
+    const {values, texts} = contentEdits(all), held = new Set<Ref>();
     for (const {ref, keep} of on.blocks) if (keep !== null) for (let above: Ref | null | undefined = ref; above !== undefined && above !== null; above = all.nowTree.parent(above)) held.add(above);
     let places = {edits: [] as Edit[], cost: Infinity, tree: all.nowTree};
     for (const weigh of WEIGHTS) {

@@ -234,13 +234,21 @@ export async function openSurface(blocks: readonly Insert[], viewport: Viewport 
       },
       /**
        * Pi Roam stops and starts again under the open page; `meanwhile` happens before the page finds it.
-       * A test server comes back at another port, so the old one leads there.
+       * A test server comes back at another port, so the old one leads there, for the pages that are open.
        */
       restarted: async (meanwhile?: () => Promise<void>) => {
         running = await running.restart(context);
         exo = await clientOf(running, exoOf(session), session);
         await meanwhile?.();
         door = await doorAt(Number(new URL(page.origin).port), running);
+      },
+      /** The same person opens the surface anew, at the address Pi Roam has now: its security policy lets a page run scripts from no other. */
+      openedAnew: async () => {
+        const fresh = await signedIn(running, page.as);
+        others.push(fresh);
+        await fresh.open(`http://127.0.0.1:${String(running.port)}${address}`);
+        await upToDate(fresh);
+        return handsOn(fresh);
       },
       words: () => browser.evaluate<string>(WORDS),
       errors: () => [...browser.errors, ...others.flatMap(({ errors }) => errors), ...server.errors.slice(before)],
