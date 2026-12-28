@@ -46,7 +46,7 @@ export interface Mark {
 }
 type PlaceOf<T> = T extends unknown ? Omit<T, "element"> : never;
 /** Beside which block something of the marks stands. */
-type Place = PlaceOf<Beside>;
+export type Place = PlaceOf<Beside>;
 export interface Marks {
   readonly on: ReadonlyMap<Ref, Mark>;
   /** The blocks with the edge of a mark, also those that a heading's mark speaks for. */
@@ -95,7 +95,7 @@ function same(one: unknown, other: unknown): boolean {
   const [mine, theirs] = [Object.entries(one), new Map(Object.entries(other))];
   return Array.isArray(one) === Array.isArray(other) && mine.length === theirs.size && mine.every(([name, value]) => theirs.has(name) && same(value, theirs.get(name)));
 }
-const sameContents = (one: State, other: State) => one.type === other.type && same(one.value, other.value) && same(one.words, other.words);
+export const sameContents = (one: State, other: State) => one.type === other.type && same(one.value, other.value) && same(one.words, other.words);
 
 /** What Exo did to the priority and the Keep of a block, in words. */
 const marksSaid = (before: State, after: State): readonly string[] => {
